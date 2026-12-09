@@ -57,10 +57,9 @@ func decisionRig(t *testing.T) (*Runner, *fakeStore) {
 	return r, store
 }
 
-// The night's answer, words and all, files when it carries the decision:
-// the words land as findings, the field decides, the approval resolves as
-// confirmed. The same words without a decision are refused and nothing is
-// stored, so the answered-but-unconfirmed limbo cannot be written.
+// The night's answer, words and all, files when it carries the decision. The words land as
+// findings, the field decides, and the approval resolves as confirmed. The same words with
+// no decision are refused and nothing is stored.
 func TestFlavouredConfirmationFilesThroughDecision(t *testing.T) {
 	ctx := context.Background()
 	r, store := decisionRig(t)
@@ -155,14 +154,13 @@ func TestTheAskTeachesTheDecisions(t *testing.T) {
 	}
 }
 
-// The filing names what it reached: storing a revision files no cards,
-// and FilePlan reports whether the human's confirmation waits on it. A
-// plan with criteria waits; one whose spec sits unchanged under an
-// answered confirmation files with no further gate.
+// The filing names what it reached. Storing a revision files no cards, and FilePlan
+// reports whether the human's confirmation waits on it. A plan with criteria waits, and
+// one whose spec sits unchanged under an answered confirmation files with no further gate.
 func TestFilePlanNamesTheGateItReached(t *testing.T) {
 	ctx := context.Background()
 	plan := Task{ID: "t-plan", Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: "linkshort/linkshort"}
-	runner, _, store := newTestRunner(t, plan, newFakeKube(), &fakeObjectStore{})
+	runner, _, _, store := soloRig(t, plan)
 	runner.cfg.Policy = func() policy.Version { return fixtureVersion(t) }
 	b, err := json.Marshal(testPlan())
 	if err != nil {
@@ -184,11 +182,9 @@ func TestFilePlanNamesTheGateItReached(t *testing.T) {
 	}
 }
 
-// The console's comment of a decided confirmation is its echo, whatever
-// the decision carries: a bare confirm, a confirm with words, a revise
-// with words. Intake records each as signalled and sends no change
-// request; a comment that only looks like one, the old choice word on a
-// confirmed row, is a change request.
+// The console's comment of a decided confirmation is its echo, whatever the decision
+// carries. Intake records each as signalled and sends no change request. A comment that
+// only looks like one, the old choice word on a confirmed row, is a change request.
 func TestIntakeKnowsADecidedConfirmation(t *testing.T) {
 	ctx := context.Background()
 	in, store, _ := newTestIntake(t)
@@ -220,7 +216,7 @@ func TestIntakeKnowsADecidedConfirmation(t *testing.T) {
 func TestAReviseFixesNoSpec(t *testing.T) {
 	ctx := context.Background()
 	plan := Task{ID: "t-plan", Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: "linkshort/linkshort"}
-	runner, _, store := newTestRunner(t, plan, newFakeKube(), &fakeObjectStore{})
+	runner, _, _, store := soloRig(t, plan)
 	runner.cfg.Policy = func() policy.Version { return fixtureVersion(t) }
 	p := testPlan()
 	b, _ := json.Marshal(p)

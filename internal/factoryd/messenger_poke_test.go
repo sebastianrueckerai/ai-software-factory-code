@@ -6,27 +6,14 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
-// The poke's messenger half (roadmap 145): a member's effective level
-// joins them to a project's recipients, and the poke transaction writes
-// one outbox row per connection whose level passes the row's level. A
-// member of the notify list keeps their inbox row at off; an explicit row
-// joins a member the notify list misses; a repeat writes nothing; a
-// project with messengers false writes none; a queued row's outbox row
-// follows the row's landing id.
+// A member's effective level joins them to a project's recipients, and the poke transaction
+// writes one outbox row per connection whose level passes the row's level. A repeat or a
+// project with messengers false writes none, and a queued row's outbox row follows its landing id.
 func TestPGStorePokeDeliveries(t *testing.T) {
-	dsn := schematest.DSN(t, "messenger-poke")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.db.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE messenger_codes, messenger_links, notify_levels, notify_deliveries, chat_messages, chat_conversations, tasks, events CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "messenger-poke", `TRUNCATE messenger_codes, messenger_links, notify_levels, notify_deliveries, chat_messages, chat_conversations, tasks, events CASCADE`)
 	bind := func(login, venue, address string) {
 		t.Helper()
 		code, err := s.IssueMessengerCode(ctx, login)

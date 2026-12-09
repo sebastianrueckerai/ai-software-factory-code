@@ -16,7 +16,6 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 )
 
@@ -96,16 +95,8 @@ func sums(t *testing.T, reader *sdkmetric.ManualReader, name string) map[string]
 // ci_runs is append-only: the first finished run of a commit carries the
 // push time every later figure reads, so a re-run never rewrites it.
 func TestPGStoreRecordCIRun(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE ci_runs`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE ci_runs`)
 	at := time.Date(2026, 10, 19, 9, 59, 58, 0, time.UTC)
 	if err := s.RecordCIRun(ctx, "sf/ai-software-factory-code", "c62cd2d1", at, 315000); err != nil {
 		t.Fatal(err)
@@ -135,13 +126,8 @@ func TestPGStoreRecordCIRun(t *testing.T) {
 // The merge queue writes the card's merge commit once: the first write
 // stands, so a re-merged pull request never rewrites the delivery fact.
 func TestPGStoreSetTaskMergeCommit(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd", "")
 	if _, err := s.db.ExecContext(ctx,
 		`INSERT INTO tasks (id, budget_eur, spent_eur, status, repository, kind, source, finished_at, track) VALUES ('t1', 1, 0, 'done', 'sf/r', 'agent', 'webhook', now(), 'direct')`); err != nil {
 		t.Fatal(err)
@@ -164,13 +150,8 @@ func TestPGStoreSetTaskMergeCommit(t *testing.T) {
 // An unknown task id drops the merge-commit fact with a log line; the
 // re-pass of a card whose commit already stands stays quiet.
 func TestPGStoreSetTaskMergeCommitUnknownTaskLogs(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd", "")
 	if _, err := s.db.ExecContext(ctx,
 		`INSERT INTO tasks (id, budget_eur, spent_eur, status, repository, kind, source, finished_at, track) VALUES ('u1', 1, 0, 'done', 'sf/r', 'agent', 'webhook', now(), 'direct')`); err != nil {
 		t.Fatal(err)
@@ -382,11 +363,7 @@ func seedMetricsFigures(t *testing.T, s *PGStore) {
 
 func metricsStore(t *testing.T) *PGStore {
 	t.Helper()
-	s, err := OpenStore(context.Background(), schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = s.Close() })
+	s := pgStore(t, "factoryd", "")
 	return s
 }
 
@@ -682,10 +659,9 @@ func TestMetricsWindowEdges(t *testing.T) {
 	}
 }
 
-// Weeks are seven aligned buckets that end where the window does: a fact
-// at SparkStart opens bucket 0, a fact just before To closes bucket 6, a
-// fact at To belongs to none. The SparkStart fact is outside the window,
-// so it counts in the spark only (all else pinned by TestMetricsFigures).
+// Weeks are seven aligned buckets that end where the window does. A fact at
+// SparkStart opens bucket 0, a fact just before To closes bucket 6, and a fact
+// at To belongs to none.
 func TestMetricsWeekBuckets(t *testing.T) {
 	s := metricsStore(t)
 	seedMetricsFigures(t, s)
@@ -712,14 +688,9 @@ func TestMetricsWeekBuckets(t *testing.T) {
 	}
 }
 
-// TestMetricsFactEventIdentities pins the event payloads' contract: one
-// row and one id per identity, whichever retry records it first, an
-// unkeyed row never dropped, and a legacy row — the migration leaves
-// every historical event — recorded as the store always recorded it.
-// A filing's extras cannot disagree with its canonical detail —
-// revision, origin and, on a card's own row, card and key come from
-// the fact — nor forge a card's membership on a revision's row, while
-// the benign extras survive and the caller's map stays its own.
+// The event payloads' contract: one row and one id per identity, an unkeyed
+// row never dropped and a legacy row recorded as before. A filing's extras
+// cannot override its canonical detail.
 func TestMetricsFactEventIdentities(t *testing.T) {
 	s := metricsStore(t)
 	ctx := context.Background()
@@ -1017,14 +988,9 @@ func seedEconCard(t *testing.T, s *PGStore, repo, id, size, head string, ins, de
 	}
 }
 
-// TestDivideConquerEconomicsSQL seeds (small,100,3), (small,300,5),
-// (medium,200,5) and (medium,400,7) — size, changed lines, actual euros
-// — and pins both economics panels' table-to-report numbers: 20 EUR
-// over 1000 merged lines and the per-size fits intercepting at small
-// 2.00 and medium 3.00. The undefined states read unavailable, or are
-// named in the coverage — no variance, no card, no merged line, no
-// spend — never an invented zero, and a fit that falls with lines keeps
-// its negative intercept.
+// Both economics panels' table-to-report numbers: EUR per merged line and the
+// per-size intercepts. Undefined states read unavailable or are named in the
+// coverage, never an invented zero.
 func TestDivideConquerEconomicsSQL(t *testing.T) {
 	s := seedEconStore(t)
 	from, to := metricsTestWindow()
@@ -1179,13 +1145,9 @@ func TestDivideConquerEconomicsSQL(t *testing.T) {
 	}
 }
 
-// TestDivideConquerEconomicsWindowsSQL pins the panels' cohorts: a card
-// belongs to the span its first merge opens — window, previous window
-// or weekly bucket — and a duplicate merge re-merges it into none of
-// them. A card's euros are its whole ledger life, a row dated past the
-// window included, while the spend figure keeps reading the window's
-// rows alone; a card without a merge never enters, and the other
-// project's card answers only its own report.
+// A card belongs to the span its first merge opens, and a duplicate merge
+// re-merges it into none. A card's euros are its whole ledger life, and a card
+// without a merge never enters.
 func TestDivideConquerEconomicsWindowsSQL(t *testing.T) {
 	s := seedEconStore(t)
 	from, to := metricsTestWindow()

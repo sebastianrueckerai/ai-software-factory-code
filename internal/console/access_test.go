@@ -15,13 +15,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// The access table guards every write (roadmap 185): each POST route and
-// each write tool refuses a member who lacks the table's role in the
-// role's words — the page by its status and body, the tool by the same
-// refusal — and nothing underneath runs: no event row, no Forgejo call,
-// no recorded action. bob writes demo only, so the factory's pages, its
-// code's cards and its approval requests refuse him; alice writes the
-// factory's code only, so demo's chat and its exports refuse her.
+// The access table guards every write. Each POST route and each write tool refuses
+// a human who lacks the table's role, and nothing underneath runs: no event row, no
+// Forgejo call, no recorded action.
 func TestAccessTableRefusesEveryWrite(t *testing.T) {
 	r, _, _ := newChatRig(t)
 	members(r)
@@ -161,11 +157,9 @@ func TestAccessTableRefusesEveryWrite(t *testing.T) {
 	}
 }
 
-// The completeness check fails a route or tool the access table misses,
-// and an entry no route or tool has (roadmap 185): New refuses to start
-// a console whose tables and the table disagree, so a route or tool
-// added without its rule, or a rule left over after its route or tool
-// went, cannot ship.
+// The completeness check fails a route or tool the access table misses, and an
+// entry no route or tool has. New refuses to start a console whose tables and the
+// access table disagree.
 func TestAccessTableCatchesAMissingEntry(t *testing.T) {
 	c := &Console{}
 	if err := c.checkAccess(); err != nil {
@@ -214,12 +208,9 @@ func TestEveryWriteToolHasItsCheck(t *testing.T) {
 	}
 }
 
-// A member holding the rule's roles passes the same dispatcher (roadmap
-// 185): every POST route reaches its handler in the holder's session —
-// anything but the rule's refusal — and every write tool admits the
-// holder's turn. alice writes and approves the factory's code, so she
-// holds the factory's, the code's cards' and its requests' rules; bob
-// writes and approves demo, so he holds its project's rules.
+// A human holding the rule's roles passes the same dispatcher. Every POST route
+// reaches its handler in the holder's session, and every write tool admits the
+// holder's turn.
 func TestAccessTableAdmitsRoleHolders(t *testing.T) {
 	r, _, _ := newChatRig(t)
 	members(r)
@@ -303,10 +294,9 @@ func TestAccessTableAdmitsRoleHolders(t *testing.T) {
 	}
 }
 
-// A chat task's timeline is a card of its project (the fix round of
-// roadmap 185): the writer main served it to still reads it, the costs
-// page's row links it, and a member who writes the project gets the
-// table's writer refusal.
+// A chat task's timeline is a card of its project. The writer main served it to
+// still reads it, the costs page's row links it, and a human who writes the project
+// gets the table's writer refusal.
 func TestChatTimelineIsACard(t *testing.T) {
 	r, chat, _ := newChatRig(t)
 	members(r)
@@ -331,12 +321,9 @@ func TestChatTimelineIsACard(t *testing.T) {
 	}
 }
 
-// A card's console link names it by its project and its number, a card
-// without a number by its task id: cardIn resolves both, a project's chat
-// reaches no other project's card by either, and a number no card of the
-// project holds, a number 0 and a malformed link name none. The drawer's
-// route takes the link with its slash escaped and renders the card it
-// names, the link on its content.
+// A card's console link names it by its project and number, or by its task id when
+// it has no number. cardIn resolves both and never reaches another project's card.
+// The drawer's route renders the card the link names.
 func TestCardInResolvesACardsLink(t *testing.T) {
 	r, _, _ := newChatRig(t)
 	ck, s := r.loggedIn(t)
@@ -388,12 +375,9 @@ func TestCardInResolvesACardsLink(t *testing.T) {
 	}
 }
 
-// The opened card's answers keep their doors' rules: a writer who is no
-// approver sees the merge disabled beside the line that says so, and gets
-// 403 for an approver's answer, on a merge case (approve_merge), on a
-// card's own door (retry, replan, room) and on any case that offers one
-// (replan and room on a gate stop), and nothing changes. A case's other
-// actions leave out what the writer may not press.
+// The opened card's answers keep their doors' rules. A writer who is no approver
+// sees the merge disabled and gets 403 for an approver's answer, and nothing
+// changes. A case's other actions leave out what the writer may not press.
 func TestAWriterPressesNoApproversAnswer(t *testing.T) {
 	r := newRig(t)
 	withRequestCards(r)

@@ -10,20 +10,15 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// Hand-derived for the asks of cards #12 and #14 of sf/acme, which the
-// provider's wait took at 10:00: at 10:10 the pass files no card, at 10:17
-// one card on the project's repository, asking at once, its face naming
-// the 17 minutes, the provider's last words and the two cards; a second
-// pass files none. A call on big allowed at 10:18, read at 10:19, gives
-// both steps a due at 10:54 with their cases' wakes and a case_climbed row
-// each, and closes the card with the call's time: one issue filed, one
-// closed.
+// Two cards' asks taken by the provider's wait at 10:00: the pass files no card at 10:10 and one
+// card at 10:17, and a second pass files none. A big call allowed at 10:18 gives both steps a due
+// and wakes, and closes the card.
 func TestProviderOutageCards(t *testing.T) {
 	words := func(at time.Time) string { return (Moment{At: at.UTC(), Layout: LayoutWords}).Words() }
 	ctx := context.Background()
 	forgejo, fj := newAlertForgejo(t)
-	runner, _, store := newTestRunner(t, Task{ID: "t-1", Kind: "agent", Status: "running", Objective: "x", Repository: "sf/acme", IssueNumber: 12,
-		Track: policy.TrackDirect, Size: "small", BudgetEUR: 3}, newFakeKube(), &fakeObjectStore{})
+	runner, _, _, store := soloRig(t, Task{ID: "t-1", Kind: "agent", Status: "running", Objective: "x", Repository: "sf/acme", IssueNumber: 12,
+		Track: policy.TrackDirect, Size: "small", BudgetEUR: 3})
 	runner.forgejo = forgejo
 	store.projects = []Project{{Name: "acme", Repository: "sf/acme", MergeRule: "human", Agents: "coder"}}
 	if err := store.CreateTask(ctx, Task{ID: "t-2", Kind: "agent", Status: "running", Objective: "y", Repository: "sf/acme", IssueNumber: 14,

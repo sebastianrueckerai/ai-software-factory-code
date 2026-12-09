@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 func keeperAt(h, m int) time.Time { return time.Date(2026, 10, 29, h, m, 0, 0, time.UTC) }
@@ -364,11 +363,8 @@ func TestReleaseKeeperOffersTheReplansOfTheLongestHeldPlan(t *testing.T) {
 	}
 }
 
-// The ask's question_asked row carries the open plans' states for the
-// roll-held case: by hand from the rig, plan #12 has t-a and t-d merged or
-// done (2), t-e closed and left out, so 4 cards in all; it waits on #45
-// failed and #46 queued, in issue order. The hold began with the first merge
-// at 10:00.
+// The ask's question_asked row carries the open plans' states for the roll-held case: card counts,
+// what each plan waits on in issue order, and the time the hold began.
 func TestReleaseKeeperAsksWithThePlansStatesAsFacts(t *testing.T) {
 	f := &chainForgejo{}
 	k, store, clock := newKeeper(t, f)
@@ -523,10 +519,8 @@ func (s *cancelAfterAsk) PutReleaseHold(ctx context.Context, repository string, 
 	return landed, err
 }
 
-// A standing ask's note Forgejo refuses for good keeps the ask's time: no
-// retry each minute, and the refusal is logged. The ask, filed on fix #40,
-// has its issue, #31, from its face; fix #41 merges at 11:10 and its note is
-// refused at 11:15; at 11:16 no fix merged since 11:15, so nothing is said.
+// A standing ask's note that Forgejo refuses for good keeps the ask's time. There is no retry each
+// minute, and the refusal is logged once.
 func TestReleaseKeeperKeepsTheAskTimeOfARefusedNote(t *testing.T) {
 	ctx := context.Background()
 	logs := captureLog(t)
@@ -598,11 +592,7 @@ func (s *deployNowAfterAsk) PutReleaseHold(ctx context.Context, repository strin
 // reads back cut to them, one cut to them reads back equal.
 func TestPGReleaseTimesKeepMicroseconds(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_release_micro"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_release_micro", "")
 	at := time.Date(2026, 10, 29, 16, 0, 0, 123456789, time.UTC)
 	for _, c := range []struct {
 		repository string
@@ -945,10 +935,8 @@ func TestReleaseKeeperDeployNowRefusesARedMain(t *testing.T) {
 	}
 }
 
-// A Deploy now outlives a move of main: while the plan is open, the next
-// pass runs the promote job of the released commit's newest run, though
-// another commit's run is main's newest now; it waits while that run runs,
-// and clears a commit no run read names.
+// A Deploy now outlives a move of main while the plan is open. The next pass runs the promote job
+// of the released commit's newest run, and waits while that run runs.
 func TestReleaseKeeperDeployNowOutlivesAMoveOfMain(t *testing.T) {
 	ctx := context.Background()
 	moved := pushRun(22, "e2e2e2e2e2", "running")
@@ -1036,9 +1024,8 @@ func TestReplanChoice(t *testing.T) {
 	}
 }
 
-// The hold names what a plan waits on through the successors its cards
-// were cut into: t-b failed into a successor that runs as #50, so the plan
-// waits on #50 running, not on #45 failed.
+// The hold names what a plan waits on through the successors its cards were cut into, not the
+// failed card.
 func TestHoldPlansNameTheSuccessorACardWasCutInto(t *testing.T) {
 	k, store, _ := newKeeper(t, &chainForgejo{})
 	succ := SuccessorID("t-b")
@@ -1052,9 +1039,8 @@ func TestHoldPlansNameTheSuccessorACardWasCutInto(t *testing.T) {
 	}
 }
 
-// Hand-derived: the plan of the hold closed, so the pass at 18:00 ends the
-// hold and closes ask #77. It first withdraws the ask's live case with the
-// end note's first sentence as a clause.
+// When the plan of the hold has closed, the pass ends the hold and closes the ask. It first
+// withdraws the ask's live case with the end note's first sentence as a clause.
 func TestReleaseKeeperWithdrawsTheAskWhenNoPlanHoldsProduction(t *testing.T) {
 	k, _, store, _ := endedHold(t, demoCommit, pushRun(21, demoCommit, "success"))
 	if _, _, err := store.OpenCase(context.Background(), Case{TaskID: "t-ask", Repository: demoRepo, Kind: CaseOther, StateKey: "k", Problem: "Production is held."}); err != nil {

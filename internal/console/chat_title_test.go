@@ -11,11 +11,9 @@ import (
 	"time"
 )
 
-// The first message names the thread once (roadmap 304): the naming call
-// goes out on the chat's task with the cheap alias and the first
-// message's text, its cleaned answer lands as the thread's title in the
-// switcher, no later message names again, and an empty answer leaves
-// today's head standing.
+// The first message names the thread once: the naming call goes out on the chat's
+// task with the cheap alias, and its cleaned answer becomes the title. No later
+// message names again, and an empty answer leaves the head standing.
 func TestChatNamesTheThread(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	ck, s := r.loggedIn(t)

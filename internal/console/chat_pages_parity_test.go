@@ -40,10 +40,9 @@ func routeParity(c *Console, routes []getRoute) error {
 // handBuilt is a route registered outside getRoutes and postRoutes.
 var handBuilt = regexp.MustCompile(`mux\.Handle(Func)?\("(GET |POST )?/`)
 
-// Every GET route comes from getRoutes and names a tool or an exception
-// Each tool answers alice, who writes the factory's code,
-// and bob, who writes only demo, as its page does: the page shows and
-// the tool reads, or the tool refuses in the page's words.
+// Every GET route comes from getRoutes and names a tool or an exception. Each tool answers
+// alice, who writes the factory's code, and bob, who writes only demo, as its page does: the
+// page shows and the tool reads, or the tool refuses in the page's words.
 func TestEveryConsolePageIsAChatTool(t *testing.T) {
 	r := newRig(t)
 	members(r)
@@ -172,11 +171,9 @@ func pageFixture(r *rig) {
 		}}
 }
 
-// Each page read over the fixture, as the agent reads it in a turn with
-// no OK and no event row: the open and all alerts, the resources with
-// the commission's actions on its server's row (promote only for an
-// approver), every project, the policy's limits, caps, risk classes and
-// approvers, and the month's ledger by day, card and tier.
+// Each page read over the fixture, as the agent reads it in a turn with no OK and no event
+// row: alerts, resources with the commission's actions, projects, the policy's limits, caps,
+// risk classes and approvers, and the month's ledger.
 func TestPageReadToolsOverFixtures(t *testing.T) {
 	r, _, g := newChatRig(t)
 	pageFixture(r)
@@ -234,10 +231,9 @@ func TestAlertsTextNamesAClearedAlert(t *testing.T) {
 	})
 }
 
-// Each page write is a proposal naming what it does; its Do it calls the
-// function the page's button calls, which the fake records, and leaves
-// the button's event rows, via chat. A same_cause verdict's proposal
-// names the first card and the card it closes, by issue, else by task id.
+// Each page write is a proposal naming what it does. Its Do it calls the function the page's
+// button calls, which the fake records, and leaves the button's event rows, via chat. A
+// same_cause proposal names the first card and the card it closes.
 func TestPageWriteToolsProduceProposals(t *testing.T) {
 	r, _, g := newChatRig(t)
 	pageFixture(r)
@@ -274,10 +270,9 @@ func (noPolicy) CurrentPolicy(context.Context) (policy.Version, bool, error) {
 	return policy.Version{}, false, errors.New("pq: connection refused")
 }
 
-// Bob writes demo only: each factory button and, from demo's chat, each
-// page write is refused in the words the factory's pages answer him
-// with, the buttons before any policy read, the chat at the proposal and,
-// with no OK asked, at the run; nothing is judged, promoted or released.
+// Bob writes demo only: each factory button and, from demo's chat, each page write is refused
+// in the words the factory's pages answer him with. Buttons refuse before any policy read,
+// the chat at the proposal, and nothing is judged, promoted or released.
 func TestPageWritesRefuseNonWriters(t *testing.T) {
 	r, _, g := newChatRig(t)
 	pageFixture(r)

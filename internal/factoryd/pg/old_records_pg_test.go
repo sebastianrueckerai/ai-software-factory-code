@@ -32,10 +32,8 @@ func TestATripWritesNoEscalationRowAndNoAlert(t *testing.T) {
 	}
 }
 
-// The reconcile reads the human's answers by the anchors of the card's ask
-// cases: a trusted comment after the case's face answers the stop it asked,
-// tagged with its first line, and none after the face's withdrawal does.
-// The withdrawal goes through the activity a gate beside the checks uses.
+// The reconcile reads the human's answers by the anchors of the card's ask cases. A trusted comment
+// after the case's face answers the stop it asked, and none after the face's withdrawal does.
 func TestReconcileReadsTheAnswersByTheAnchorsOfTheAskCases(t *testing.T) {
 	g := newTripRig(t, "success")
 	rung1Off(g.r)

@@ -9,11 +9,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
-// Every monitor flag asks in words: a sentence about the card, with no
-// flag's name, no parenthesis and no underscore. A notice states its fact
-// and offers "Noted" and "Not now"; an ask offers the answer that fits it
-// where that can happen, then "It is fine, go on" and "Not now". A wait
-// says it lasted more than its limit, which stays true on a stored face.
+// Every monitor flag asks in words: a sentence about the card with no flag name, no
+// parenthesis and no underscore. A notice offers "Noted" and "Not now", and an ask offers
+// the answer that fits, then "It is fine, go on" and "Not now".
 func TestEveryFlagAsksInWords(t *testing.T) {
 	noticed := []string{"Noted", "Not now"}
 	fine := []string{"It is fine, go on", "Not now"}
@@ -81,10 +79,8 @@ func TestEveryFlagAsksInWords(t *testing.T) {
 	}
 }
 
-// An ended card's open issue asks about the issue, not the work: its lines
-// say the card ended and what the open issue means, its story offers no
-// session, and each of its answers and other actions can happen on the
-// ended card, with no second settle beside "Leave the issue open".
+// An ended card's open issue asks about the issue, not the work. Its story offers no session,
+// and each answer can happen on the ended card, with no second settle beside "Leave the issue open".
 func TestAnEndedCardsOpenIssueCanBeAnswered(t *testing.T) {
 	for _, x := range facedFixtures(t) {
 		if x.fx.Group != facefixtures.GroupFlag || x.fx.Kind != "issue_open_after_end" {
@@ -157,12 +153,8 @@ func TestNoAnswerOnAnEndedCardIsRefused(t *testing.T) {
 	}
 }
 
-// A helper's ask stands as a page of its parent, so its face names the
-// step where it would name the card: the screening's session, "End the
-// screening" with what its end leaves the card, the step's wait, and the
-// session an extra answer starts. Its
-// inbox message names the parent, the card the page stands on, and the
-// step that asks.
+// A helper's ask stands as a page of its parent, so its face names the step where it would
+// name the card. Its inbox message names the parent, the card the page stands on and the step.
 func TestAHelpersPageNamesItsStep(t *testing.T) {
 	want := map[string]struct{ ask, end, effect string }{
 		factoryd.SourceScreening: {"No machine could start the screening's session. Try again, or end the screening?", "End the screening",

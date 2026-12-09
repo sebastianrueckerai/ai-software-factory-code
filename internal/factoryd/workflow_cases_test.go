@@ -37,10 +37,9 @@ func (h *workflowHarness) onWaitChecks(heads *[]string) {
 		})
 }
 
-// A run at its session cap with pull request #9 open on c3: rung 0 takes
-// the stop with route_approval, so no one is asked and no session opens.
-// The head goes through the gates to its approval, and the merge ends the
-// card.
+// A run at its session cap takes rung 0's route_approval with no one asked and no
+// session opened. The head goes through the gates to its approval, and the merge
+// ends the card.
 func TestWorkflowTakesRungZerosResolutionWithoutWaiting(t *testing.T) {
 	h := newWorkflowHarness(t)
 	h.state = RunState{Status: "running", PR: PullRequest{Number: 9}, Head: "c3", Findings: []string{"reviewer sebastian requested changes: keep the flag"},
@@ -65,10 +64,8 @@ func TestWorkflowTakesRungZerosResolutionWithoutWaiting(t *testing.T) {
 	}
 }
 
-// At the session cap the human extends the card by one session: the run
-// reads raised_sessions 1 on the row, and the fourth session runs with the
-// cap at four and the note among the answers. The answer buys nothing of
-// its own.
+// At the session cap a human's extend of one session lands as raised_sessions on the
+// row, so the fourth session runs with the cap at four. The answer buys nothing of its own.
 func TestWorkflowResumesOnCaseResolvedExtend(t *testing.T) {
 	h := newWorkflowHarness(t)
 	h.state = RunState{Status: "running", Usage: TaskUsage{AgentTime: 12 * time.Minute, Attempts: 3}}
@@ -145,10 +142,8 @@ func TestWorkflowFinishesIntoTheSuccessorFromAnyWait(t *testing.T) {
 	})
 }
 
-// The console's answer posts comment 7 as the human and resolves the case,
-// and the webhook's copy of comment 7 comes too. Either order, the answer
-// is one: the typed resolution counts, the wait ends once, and a later
-// wait files the copy under nothing new.
+// The console's answer and the webhook's copy of the same comment count as one answer.
+// The wait ends once, and a later wait files the copy under nothing new.
 func TestWorkflowDedupesTheWebhookCopyOfTheAnswer(t *testing.T) {
 	license := Resolution{Action: ActHandover, Args: map[string]any{"model": "stronger"}, Note: "use MIT"}
 	answered := `sebastian, to "Which license?": use MIT`
@@ -169,8 +164,7 @@ func TestWorkflowDedupesTheWebhookCopyOfTheAnswer(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newWorkflowHarness(t)
 			h.escalationIDs = []int64{5, 9}
-			year := SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "The agent asks: Which year?", Asked: &AskFacts{Question: "Which year?", Why: "none", Recommendation: "2026"}, Kind: CaseAgentEscalate}
-			h.onSessions(licenseQuestion, year, pushed("s3", "c3"))
+			h.onSessions(licenseQuestion, yearQuestion, pushed("s3", "c3"))
 			h.onChecks(ChecksResult{State: ChecksSuccess})
 			tc.first(h)
 			h.signalAfter(2*time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "2026", Comment: 10})
@@ -203,12 +197,7 @@ func TestWorkflowWithdrawsTheCaseWhenTheCapTurns(t *testing.T) {
 			}
 			return Funding{}, nil
 		})
-	h.onChecks(ChecksResult{State: ChecksSuccess})
-	h.signalAfter(5*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q, want done", final)
-	}
+	h.mergedAfterChecks(t, 5*time.Hour)
 	if want := []string{"701 the UTC day turned"}; !slices.Equal(h.ended, want) {
 		t.Fatalf("EndCase calls %q, want %q", h.ended, want)
 	}
@@ -377,12 +366,9 @@ func TestWorkflowPlainAnswerAtTheShareStopBuysNoShare(t *testing.T) {
 	}
 }
 
-// A gate's wait takes the case's resolution: rerun_checks runs the head's
-// checks again and the gates run once on the head the rerun made, the
-// review and the audit beside its checks, the audit given the stages'
-// second pass as its round; handover to the stronger model
-// makes the next session's model that one; successor closes the card into
-// one.
+// A gate's wait takes the case's resolution: rerun_checks reruns the checks and the
+// gates, handover makes the next session's model the stronger one, and successor
+// closes the card into one.
 func TestWorkflowGateWaitTakesRerunAndHandover(t *testing.T) {
 	gate := func(t *testing.T, res Resolution, reviews ...Review) (*gateHarness, *[]string, *[]string) {
 		g := newGateHarnessWith(t, stagesWorkflow(3, withAudit), func(g *gateHarness) { g.reviews = reviews })
@@ -499,11 +485,8 @@ func TestWorkflowRerunsTheChecksAtTheLoopsTop(t *testing.T) {
 	}
 }
 
-// Rung 0's resolution of the question the review beside the checks asked
-// is the review stage's answer, and no one is asked: reverify reviews the
-// head again after the green checks; rerun_checks runs c1's checks again,
-// and the review and the audit run once on c1r, beside its checks;
-// successor closes the card into one.
+// Rung 0's resolution answers the review stage with no one asked: reverify reviews the
+// head again, rerun_checks reruns the checks and the gates, successor closes the card.
 func TestStagesRungZeroAnswersTheReviewBesideTheChecks(t *testing.T) {
 	beside := func(t *testing.T, res Resolution) *gateHarness {
 		g := besideTheChecks(t, 3*time.Hour)
@@ -567,10 +550,8 @@ func TestStagesRungZeroAnswersTheReviewBesideTheChecks(t *testing.T) {
 	})
 }
 
-// The review and the audit beside the checks both trip, and their stops
-// share case 701, as the store keeps one live case per stop: the one
-// reverify answers both asks, so after the green checks the review and
-// the audit run again on c1, sequentially, and the approval is requested.
+// A review and an audit that both trip share one case. One reverify answers both asks,
+// so after the green checks both run again in sequence and the approval is requested.
 func TestStagesOneCaseAnswersTheReviewAndTheAuditBesideTheChecks(t *testing.T) {
 	g := newGateHarnessWith(t, stagesWorkflow(3, withAudit), func(g *gateHarness) { g.reviewDelay, g.auditDelay = 3*time.Hour, 3*time.Hour })
 	g.rungOne = true
@@ -598,13 +579,8 @@ func TestStagesOneCaseAnswersTheReviewAndTheAuditBesideTheChecks(t *testing.T) {
 	}
 }
 
-// The typed answer of a case the run does not wait on, as the question
-// the review asked beside the checks answered while the run waits on the
-// session cap, is kept for the wait that comes to the case: the extend
-// buys the fourth session, its pass trips the review's stop, whose case
-// the repeat guard holds, and the wait takes the answer at once — no one
-// is asked, the review runs again sequentially after the green checks,
-// and the answer buys no session of its own.
+// The typed answer of a case the run does not wait on is kept for the wait that later
+// comes to that case, and that wait takes it at once with no one asked and no session bought.
 func TestWorkflowKeepsAnotherCasesResolutionForItsOwnWait(t *testing.T) {
 	g := newGateHarnessWith(t, stagesWorkflow(3, nil), func(g *gateHarness) { g.reviewDelay = 3 * time.Hour })
 	g.state = RunState{Status: "running", Usage: TaskUsage{AgentTime: 12 * time.Minute, Attempts: 3}}
@@ -640,13 +616,9 @@ func TestWorkflowKeepsAnotherCasesResolutionForItsOwnWait(t *testing.T) {
 	}
 }
 
-// A case that asks the run's question again, as the heal pass opens one
-// when the case a run waits on ended with no answer, is the run's: the
-// healed run waiting on case 701 takes the reverify of case 709, whose
-// Again is 701, as its answer, and the pull request's head c3 goes through
-// the checks with no session. The same reverify with no Again is another
-// case's: it waits for a wait that comes to case 709, and the run waits on
-// to the merge with no check.
+// A case that asks the run's question again, as the heal pass opens one, is the run's
+// own: the run takes its reverify as the answer. The same reverify without that link
+// belongs to another case and is not taken.
 func TestWorkflowTakesTheResolutionOfTheCaseThatAsksItsQuestionAgain(t *testing.T) {
 	run := func(t *testing.T, again int64) []string {
 		h := newWorkflowHarness(t)
@@ -672,10 +644,8 @@ func TestWorkflowTakesTheResolutionOfTheCaseThatAsksItsQuestionAgain(t *testing.
 	}
 }
 
-// In a run from before the case queue the same answer is dropped, and the
-// question must be answered again once it is asked: the run waits the
-// quarter hour between the stop's ask and the second answer, so its
-// approval comes at 4h30m, not 4h20m.
+// A run from before the case queue drops the same answer, so the question must be
+// answered again once it is asked and the approval comes a quarter hour later.
 func TestWorkflowBeforeCaseQueueWaitsForTheAnswerAgain(t *testing.T) {
 	g := newGateHarnessWith(t, stagesWorkflow(3, nil), func(g *gateHarness) { g.reviewDelay = 3 * time.Hour })
 	g.beforeCaseQueue()
@@ -706,10 +676,8 @@ func TestWorkflowBeforeCaseQueueWaitsForTheAnswerAgain(t *testing.T) {
 	}
 }
 
-// A healed run's waits take the case's resolution: the human's wait
-// reverifies the pull request's head with no session, the cap's wait
-// hands the next session to the stronger model, and the screening's
-// closes the card into a successor.
+// A healed run's waits take the case's resolution: the human's wait reverifies the
+// head, the cap's wait hands over to the stronger model, and the screening's closes into a successor.
 func TestWorkflowHealedWaitsTakeTheResolution(t *testing.T) {
 	t.Run("the human's wait", func(t *testing.T) {
 		h := newWorkflowHarness(t)
@@ -759,10 +727,8 @@ func TestWorkflowHealedWaitsTakeTheResolution(t *testing.T) {
 	})
 }
 
-// Under the cases gate a writer's change request at the session cap is
-// still the human's answer: the unverified head c2 reaches its approval,
-// the change request sent there buys the fourth session, and no cap card
-// opens. The session it buys is sebastian's draw against the pool.
+// Under the cases gate a writer's change request at the session cap still counts as the
+// human's answer. It buys the fourth session as that human's draw, and no cap card opens.
 func TestWorkflowChangeRequestAtTheCapBuysTheSession(t *testing.T) {
 	h := newWorkflowHarness(t)
 	h.branchHead = "c2"
@@ -835,14 +801,9 @@ func agentChangeRequestAtTheCap(t *testing.T, agentDraw func() error, first ...T
 	return h, steps, grants, draws
 }
 
-// By hand: the project agent's change request at the cap with the pool
-// full (versionAgentDraw): factory-chat is no person, so the session it
-// would buy is rung 2's draw, which the pool refuses. The grant goes back,
-// on the card's row too while the card waits (no extra attempt a restart
-// would read back), no fourth session runs on it, and the card asks a human
-// with the change request; the human's extend (a raised session on the
-// row) starts the fourth session after that one card. Nothing draws at
-// rung 3.
+// The project agent's change request at the cap with the pool full buys no session.
+// The grant goes back and the card asks a human, whose extend starts the fourth session.
+// Nothing draws at rung 3.
 func TestWorkflowAgentChangeRequestAtAFullPoolAsksAHuman(t *testing.T) {
 	h, steps, grants, draws := agentChangeRequestAtTheCap(t, func() error {
 		return temporal.NewNonRetryableApplicationError("the escalation pool leaves nothing this month: only the human draws more", ErrDrawRefused, nil)
@@ -873,78 +834,57 @@ func TestWorkflowAgentChangeRequestAtAFullPoolAsksAHuman(t *testing.T) {
 	}
 }
 
-// By hand: the project agent's change request at the cap with room in the
-// pool draws one session at rung 2, by factory-chat, keyed to the run's
-// grant, and buys the fourth session with the request in its findings; no
-// one is asked and nothing draws at rung 3.
-func TestWorkflowAgentChangeRequestAtTheCapDrawsRungTwo(t *testing.T) {
-	h, steps, grants, draws := agentChangeRequestAtTheCap(t, func() error { return nil })
-
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q, finals %v", final, h.finals)
-	}
-	if want := []string{"session 1 after 0 cards", "session 2 after 0 cards", "session 3 after 0 cards", "pr c2 after 0 cards", "approval c2",
-		"session 4 after 0 cards", "pr c4 after 0 cards", "approval c4"}; !slices.Equal(*steps, want) || len(h.escalated) != 0 {
-		t.Fatalf("steps %q, asked %q; want %q and no one asked", *steps, h.escalated, want)
-	}
-	change := "reviewer factory-chat requested changes: keep the old flag"
-	if s := h.sessions[3]; s.Attempt != 4 || !slices.Equal(s.Findings, []string{change}) || h.usage[len(h.usage)-1].ExtraAttempts != 1 {
-		t.Fatalf("fourth session %+v, usage %+v; want attempt 4 with the change request, one attempt granted", s, h.usage[len(h.usage)-1])
-	}
-	if want := []string{fmt.Sprintf("factory-chat %+v %s", policy.Draw{Sessions: 1}, "card_extended default-test-run-id 1 0s")}; !slices.Equal(*draws, want) || len(*grants) != 0 {
-		t.Fatalf("agent draws %q, rung 3 grants %q; want %q and none", *draws, *grants, want)
-	}
-}
-
-// By hand: a person's change request and the project agent's arrive in one
-// drain at the cap, the agent's last, with the pool full. The person's wins
-// the drain's writer, so the session is sebastian's rung 3 grant, which the
-// pool does not bound: no agent draw, no one asked, and the fourth session
-// runs with both requests in its findings.
-func TestWorkflowAPersonsChangeRequestWinsAMixedDrain(t *testing.T) {
-	h, steps, grants, draws := agentChangeRequestAtTheCap(t, func() error {
+// A change request at the cap that no one is asked about buys the fourth session. The
+// project agent's draws at rung 2 while the pool has room, a human's draws at rung 3.
+// A run from before versionAgentDraw draws the agent's at rung 3.
+func TestWorkflowChangeRequestAtTheCapBuysTheFourthSession(t *testing.T) {
+	full := func() error {
 		return temporal.NewNonRetryableApplicationError("the escalation pool leaves nothing this month: only the human draws more", ErrDrawRefused, nil)
-	}, TaskSignal{Author: "sebastian", Body: "rename it", PR: 9})
+	}
+	agent := "reviewer factory-chat requested changes: keep the old flag"
+	drew := func(by string) []string {
+		return []string{fmt.Sprintf("%s %+v %s", by, policy.Draw{Sessions: 1}, "card_extended default-test-run-id 1 0s")}
+	}
+	for _, tc := range []struct {
+		name          string
+		draw          func() error
+		person        []TaskSignal
+		before        bool
+		draws, grants []string
+		findings      []string // nil: not asserted
+		agentDraw     bool     // the fourth session is attempt 4 with one attempt granted
+	}{
+		{name: "the agent's at rung 2", draw: func() error { return nil }, draws: drew("factory-chat"), findings: []string{agent}, agentDraw: true},
+		{name: "a person's in a mixed drain", draw: full, person: []TaskSignal{{Author: "sebastian", Body: "rename it", PR: 9}}, grants: drew("sebastian"),
+			findings: []string{"reviewer sebastian requested changes: rename it", agent}},
+		{name: "a run from before the agent's draw", draw: func() error { return nil }, before: true, grants: drew("factory-chat")},
+	} {
+		h, steps, grants, draws := agentChangeRequestAtTheCap(t, tc.draw, tc.person...)
+		if tc.before {
+			h.beforeAgentDraw()
+		}
 
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q, finals %v", final, h.finals)
-	}
-	if want := []string{"session 1 after 0 cards", "session 2 after 0 cards", "session 3 after 0 cards", "pr c2 after 0 cards", "approval c2",
-		"session 4 after 0 cards", "pr c4 after 0 cards", "approval c4"}; !slices.Equal(*steps, want) || len(h.escalated) != 0 {
-		t.Fatalf("steps %q, asked %q; want %q and no one asked", *steps, h.escalated, want)
-	}
-	if want := []string{"reviewer sebastian requested changes: rename it", "reviewer factory-chat requested changes: keep the old flag"}; !slices.Equal(h.sessions[3].Findings, want) {
-		t.Fatalf("fourth session's findings %q, want %q", h.sessions[3].Findings, want)
-	}
-	if want := []string{fmt.Sprintf("sebastian %+v %s", policy.Draw{Sessions: 1}, "card_extended default-test-run-id 1 0s")}; !slices.Equal(*grants, want) || len(*draws) != 0 {
-		t.Fatalf("rung 3 grants %q, agent draws %q; want %q and none", *grants, *draws, want)
+		if final := h.run(t); final != "done" {
+			t.Fatalf("%s: final = %q, finals %v", tc.name, final, h.finals)
+		}
+		if want := []string{"session 1 after 0 cards", "session 2 after 0 cards", "session 3 after 0 cards", "pr c2 after 0 cards", "approval c2",
+			"session 4 after 0 cards", "pr c4 after 0 cards", "approval c4"}; !slices.Equal(*steps, want) || len(h.escalated) != 0 {
+			t.Fatalf("%s: steps %q, asked %q; want %q and no one asked", tc.name, *steps, h.escalated, want)
+		}
+		if tc.findings != nil && !slices.Equal(h.sessions[3].Findings, tc.findings) {
+			t.Fatalf("%s: fourth session's findings %q, want %q", tc.name, h.sessions[3].Findings, tc.findings)
+		}
+		if tc.agentDraw && (h.sessions[3].Attempt != 4 || h.usage[len(h.usage)-1].ExtraAttempts != 1) {
+			t.Fatalf("%s: fourth session %+v, usage %+v; want attempt 4, one attempt granted", tc.name, h.sessions[3], h.usage[len(h.usage)-1])
+		}
+		if !slices.Equal(*draws, tc.draws) || !slices.Equal(*grants, tc.grants) {
+			t.Fatalf("%s: agent draws %q, rung 3 grants %q; want %q and %q", tc.name, *draws, *grants, tc.draws, tc.grants)
+		}
 	}
 }
 
-// A run from before versionAgentDraw draws the project agent's change
-// request at the cap at rung 3, as every writer's, unbounded by the pool:
-// the fourth session runs and no agent draw is made.
-func TestWorkflowAgentChangeRequestFromBeforeAgentDrawDrawsRungThree(t *testing.T) {
-	h, steps, grants, draws := agentChangeRequestAtTheCap(t, func() error { return nil })
-	h.beforeAgentDraw()
-
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q, finals %v", final, h.finals)
-	}
-	if want := []string{"session 1 after 0 cards", "session 2 after 0 cards", "session 3 after 0 cards", "pr c2 after 0 cards", "approval c2",
-		"session 4 after 0 cards", "pr c4 after 0 cards", "approval c4"}; !slices.Equal(*steps, want) || len(h.escalated) != 0 {
-		t.Fatalf("steps %q, asked %q; want %q and no one asked", *steps, h.escalated, want)
-	}
-	if want := []string{fmt.Sprintf("factory-chat %+v %s", policy.Draw{Sessions: 1}, "card_extended default-test-run-id 1 0s")}; !slices.Equal(*grants, want) || len(*draws) != 0 {
-		t.Fatalf("rung 3 grants %q, agent draws %q; want %q and none", *grants, *draws, want)
-	}
-}
-
-// The audit's gap verdict at the session cap — the hold-out settlement's
-// findings, which name no writer — buys its session as the factory's own
-// draw (versionAuditDraw): rung 0 against the pool, keyed to the run
-// (grantKey), and no cap card opens. The session it buys carries the
-// audit's finding.
+// The audit's gap verdict at the session cap buys its session as the factory's own
+// draw at rung 0 against the pool, and no cap card opens. The session carries the finding.
 func TestWorkflowAuditGapAtTheCapIsTheFactoryDraw(t *testing.T) {
 	finding := "Every key turn lands in the log (hold-out key_log): the audit found a real gap the spec names and the plan's proof does not cover; work the criterion."
 	g := newGateHarness(t, func(g *gateHarness) {
@@ -987,10 +927,8 @@ func TestWorkflowAuditGapAtTheCapIsTheFactoryDraw(t *testing.T) {
 	}
 }
 
-// The pool empty, the same audit gap at the cap buys no session: the
-// factory's draw refuses, the bought session and its time go back, and
-// the card asks a human, whose extend on the console (a raised session
-// on the row) starts the next session with the audit's finding.
+// With the pool empty the same audit gap buys no session. The draw refuses, the bought
+// session goes back, and the card asks a human, whose extend starts the next session.
 func TestWorkflowAuditGapAtAnEmptyPoolAsksAHuman(t *testing.T) {
 	finding := "Every key turn lands in the log (hold-out key_log): the audit found a real gap the spec names and the plan's proof does not cover; work the criterion."
 	g := newGateHarness(t, func(g *gateHarness) {
@@ -1107,10 +1045,8 @@ func TestWorkflowBudgetFloorWaitsForAFund(t *testing.T) {
 	}
 }
 
-// Under the cases gate the answer to a session that took no number still
-// buys its slice of agent time: 19 of the 20 minutes went on a session
-// with no model answer, so the answer grants 4 minutes and the session
-// after it runs on the same number.
+// Under the cases gate the answer to a session that took no number still buys its
+// slice of agent time, and the session after it runs on the same number.
 func TestWorkflowAnswerToAnUncountedSessionKeepsItsSlice(t *testing.T) {
 	h := newWorkflowHarness(t)
 	h.env.OnActivity(ActivityRunSession, mock.Anything, mock.Anything).After(19 * time.Minute).Return(
@@ -1167,14 +1103,9 @@ func TestWorkflowEscalationWaitsForAHumanAnswer(t *testing.T) {
 	}
 }
 
-// The slice a human answer buys is a quarter of the task's resolved agent
-// time, floored at min(minSession, WallClockCap) so the attempt it buys is
-// never born under the 5 minutes a session needs to start. Each case's first
-// session ends with no model answer, all but one minute of the cap spent, so
-// the grant tops the one minute up to the slice: ExtraTime is the slice less
-// that minute, rounded up to a whole minute (7m30s - 1m = 6m30s is 7m); a
-// run from before the room window keeps the 6m30s. The session after it (1
-// minute, inside even the smallest slice) takes the number the first left.
+// The slice a human answer buys is a quarter of the resolved agent time, floored so the
+// attempt can start. The grant tops the time left up to that slice, rounded up to a
+// whole minute, and a run from before the room window keeps the unrounded value.
 func TestAnswerSliceIsAQuarterOfTheAgentTime(t *testing.T) {
 	for name, tc := range map[string]struct {
 		cap       time.Duration
@@ -1222,34 +1153,49 @@ func TestAnswerSliceIsAQuarterOfTheAgentTime(t *testing.T) {
 	}
 }
 
-// The agent-time cap with a pushed head under the cases gate: c1's red
-// checks go to the time cap's card, an extend of ten minutes on the row
-// runs the next session with them, and the answer buys no time of its
-// own.
+// At the agent-time cap with a head, an extend runs the next session and buys no time of
+// its own. A restart with a change request pending on a head counts that head as judged.
 func TestWorkflowTimeCapWithAHeadAsks(t *testing.T) {
-	h := newWorkflowHarness(t)
-	h.branchHead = "c1"
-	h.state = RunState{Status: "running", Usage: TaskUsage{AgentTime: 20 * time.Minute, Attempts: 1}}
-	var steps []string
-	h.onVerify(&steps, []SessionResult{pushed("s2", "c2")}, gosecRed, ChecksResult{State: ChecksSuccess})
-	extend := Resolution{Action: ActExtend, Args: map[string]any{"agent_time_s": 600}}
-	h.env.RegisterDelayedCallback(func() {
-		h.rowUsage.RaisedTime = 10 * time.Minute
-		h.env.SignalWorkflow(SignalCaseResolved, caseResolved(701, extend, 605))
-	}, time.Hour)
-	h.signalAfter(3*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
+	const change = "reviewer sebastian requested changes: rename it"
+	for _, tc := range []struct {
+		name      string
+		state     RunState
+		checks    []ChecksResult
+		steps     []string
+		asked     string
+		findings0 []string
+	}{
+		{"red checks", RunState{Status: "running", Usage: TaskUsage{AgentTime: 20 * time.Minute, Attempts: 1}}, []ChecksResult{gosecRed, {State: ChecksSuccess}},
+			[]string{"pr c1 after 0 cards", "session 2 after 1 cards", "pr c2 after 1 cards", "approval c2"},
+			TimeCapReachedLadder + "\nlast: checks findings went back to the agent\n- checks, round 1: gosec G706", []string{"gosec G706"}},
+		{"an adopted head", RunState{Status: "in-review", PR: PullRequest{Number: 9}, Head: "c1", Findings: []string{change}, Usage: TaskUsage{AgentTime: 20 * time.Minute, Attempts: 1}}, nil,
+			[]string{"session 2 after 1 cards", "pr c2 after 1 cards", "approval c2"},
+			TimeCapReachedLadder + "\nlast: no session produced a result\n- " + change, nil},
+	} {
+		h := newWorkflowHarness(t)
+		h.branchHead = "c1"
+		h.state = tc.state
+		var steps []string
+		h.onVerify(&steps, []SessionResult{pushed("s2", "c2")}, tc.checks...)
+		extend := Resolution{Action: ActExtend, Args: map[string]any{"agent_time_s": 600}}
+		h.env.RegisterDelayedCallback(func() {
+			h.rowUsage.RaisedTime = 10 * time.Minute
+			h.env.SignalWorkflow(SignalCaseResolved, caseResolved(701, extend, 605))
+		}, time.Hour)
+		h.signalAfter(3*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
 
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q, finals %v", final, h.finals)
-	}
-	if want := []string{"pr c1 after 0 cards", "session 2 after 1 cards", "pr c2 after 1 cards", "approval c2"}; !slices.Equal(steps, want) {
-		t.Fatalf("steps = %q, want %q", steps, want)
-	}
-	if want := []string{TimeCapReachedLadder + "\nlast: checks findings went back to the agent\n- checks, round 1: gosec G706"}; !slices.Equal(h.escalated, want) {
-		t.Fatalf("asked %q, want %q", h.escalated, want)
-	}
-	if !slices.Equal(h.sessions[0].Findings, []string{"gosec G706"}) || h.usage[len(h.usage)-1].ExtraTime != 0 {
-		t.Fatalf("session %+v, usage %+v; want the checks finding and no time the answer bought", h.sessions[0], h.usage[len(h.usage)-1])
+		if final := h.run(t); final != "done" {
+			t.Fatalf("%s: final = %q, finals %v", tc.name, final, h.finals)
+		}
+		if !slices.Equal(steps, tc.steps) {
+			t.Fatalf("%s: steps = %q, want %q", tc.name, steps, tc.steps)
+		}
+		if !slices.Equal(h.escalated, []string{tc.asked}) {
+			t.Fatalf("%s: asked %q, want %q", tc.name, h.escalated, tc.asked)
+		}
+		if tc.findings0 != nil && (!slices.Equal(h.sessions[0].Findings, tc.findings0) || h.usage[len(h.usage)-1].ExtraTime != 0) {
+			t.Fatalf("%s: session %+v, usage %+v; want the checks finding and no time the answer bought", tc.name, h.sessions[0], h.usage[len(h.usage)-1])
+		}
 	}
 }
 
@@ -1325,10 +1271,8 @@ func TestCheckinSpendStopTellsItsTripTheStop(t *testing.T) {
 	}
 }
 
-// A close resolution reaches the run while Act's close of the issue is on
-// its way: the run waits for the issue's close and ends on it, with no ask
-// again, no gate run again and no session, at the session cap, at a
-// gate's wait and on a failed dependency alike.
+// A close resolution waits for the issue's close and ends the run on it, with no ask
+// again, no gate run and no session, at the cap, at a gate's wait and on a failed dependency.
 func TestWorkflowCloseWaitsForTheIssuesClose(t *testing.T) {
 	closing := Resolution{Action: ActClose}
 	closed := [2]string{"closed", ReasonIssueClosed + " without merge"}
@@ -1416,11 +1360,8 @@ func TestWorkflowWaitChecksResolutionRunsTheChecksWaitAgain(t *testing.T) {
 	}
 }
 
-// A rung's verdicts ride its resolution to the run: once the resolution is
-// taken they stand with the check-ins' verdicts, so the next check-in's ask
-// counts the finding a rung dropped as dropped before, and the last review
-// carries the drop for the next review to read: both as a gate check-in's
-// drop does. A run from before the change takes none.
+// A rung's verdicts ride its resolution to the run. The next check-in's ask counts a
+// dropped finding as dropped before, and the next review reads the drop. An older run takes none.
 func TestTakingAResolutionFeedsTheRunsVerdicts(t *testing.T) {
 	const finding = "TasksByPR is undefined"
 	drop := map[string]CheckVerdict{finding: {State: CheckDropped, Evidence: "tasks.go:12 at head: TasksByPR is declared"}}
@@ -1493,10 +1434,8 @@ func TestCheckinAskCountsARepeatByFindingID(t *testing.T) {
 	}
 }
 
-// A verdict that names the earlier finding it repeats joins that finding's
-// group: the ask lists one earlier finding with both confirmations, and the
-// finding in either wording counts them; a wording the check-ins never
-// judged counts none.
+// A verdict that names the earlier finding it repeats joins that finding's group. The ask
+// lists one earlier finding with both confirmations, and a wording never judged counts none.
 func TestCheckinAskGroupsNamedRepeats(t *testing.T) {
 	const first, second, fresh = "notRunRow skips the row", "the guard drops the audit row", "an unrelated finding"
 	priors := []map[string]CheckVerdict{
@@ -1522,10 +1461,8 @@ func TestCheckinAskGroupsNamedRepeats(t *testing.T) {
 	}
 }
 
-// The plan loop's wait at the session cap ends its case when it returns with
-// no answer of it: a writer's comment while rung 1 holds the case or the
-// human has its face, the issue's close, and the plan's questions answered.
-// Rung 1's own answer ends nothing.
+// The plan loop's wait at the session cap ends its case when it returns with no answer
+// of it: a comment rung 1 or a human holds, the issue's close, or the plan's questions answered.
 func TestPlanWaitEndsTheCaseOfAWaitItLeaves(t *testing.T) {
 	invalid := []string{"plan: card web: size huge: split it; a card is one package, one page or one set of endpoints"}
 	run := func(held bool, sigs func(h *planHarness)) []string {
@@ -1613,11 +1550,8 @@ func TestGroupRevertCardHasTwoSessions(t *testing.T) {
 	}
 }
 
-// A card's agent time follows its size: the sizing
-// step's large card gets one and a half of the class's 20 minutes, so a
-// 25-minute session that pushes is within its time, where the class's time
-// alone would have reached the cap; a small card gets half, so a 10-minute
-// session without a push reaches it and the card asks for time.
+// A card's agent time follows its size. A large card gets one and a half times the class's
+// time and a small card gets half, so the same session is within or at the cap by size.
 func TestSizedCardAgentTimeFollowsItsSize(t *testing.T) {
 	for name, tc := range map[string]struct {
 		size   string
@@ -1659,10 +1593,8 @@ func TestSizedCardAgentTimeFollowsItsSize(t *testing.T) {
 	}
 }
 
-// The last session stops with work in progress (a redirect with c2): at the
-// session cap c2 goes through verification; its red checks go to the one
-// cap case, not to an approval card, and the session the extend buys gets
-// them.
+// At the session cap an unverified head goes through verification. Its red checks go to
+// the one cap case, not to an approval card, and the session the extend buys gets them.
 func TestSessionCapVerifiesUnverifiedHead(t *testing.T) {
 	h := newWorkflowHarness(t)
 	h.branchHead = "c2"
@@ -1691,35 +1623,6 @@ func TestSessionCapVerifiesUnverifiedHead(t *testing.T) {
 	}
 	if h.sessions[3].StartRef != "c2" || !slices.Equal(h.sessions[3].Findings, []string{"gosec G706"}) {
 		t.Fatalf("fourth session = %+v, want it from c2 with the checks finding", h.sessions[3])
-	}
-}
-
-// A run restarted with a change request pending on its PR's head c1 and the
-// whole 20m used: c1 counts as judged, so the time cap's case opens with no
-// second verification of c1.
-func TestTimeCapAdoptedHeadIsJudged(t *testing.T) {
-	h := newWorkflowHarness(t)
-	h.branchHead = "c1"
-	change := "reviewer sebastian requested changes: rename it"
-	h.state = RunState{Status: "in-review", PR: PullRequest{Number: 9}, Head: "c1", Findings: []string{change},
-		Usage: TaskUsage{AgentTime: 20 * time.Minute, Attempts: 1}}
-	var steps []string
-	h.onVerify(&steps, []SessionResult{pushed("s2", "c2")})
-	extend := Resolution{Action: ActExtend, Args: map[string]any{"agent_time_s": 600}}
-	h.env.RegisterDelayedCallback(func() {
-		h.rowUsage.RaisedTime = 10 * time.Minute
-		h.env.SignalWorkflow(SignalCaseResolved, caseResolved(701, extend, 605))
-	}, time.Hour)
-	h.signalAfter(3*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q, finals = %v", final, h.finals)
-	}
-	if want := []string{"session 2 after 1 cards", "pr c2 after 1 cards", "approval c2"}; !slices.Equal(steps, want) {
-		t.Fatalf("steps = %v, want %v", steps, want)
-	}
-	if want := []string{TimeCapReachedLadder + "\nlast: no session produced a result\n- " + change}; !slices.Equal(h.escalated, want) {
-		t.Fatalf("asked %q, want %q", h.escalated, want)
 	}
 }
 
@@ -1791,15 +1694,9 @@ func TestWorkflowSessionThatCannotStartTakesNoAgentTime(t *testing.T) {
 	}
 }
 
-// A trip that rung 1 holds returns no comment: its face comes later, from
-// the hand-up. The face's case_faced signal tells the run the comment, and a
-// plain reply to the face then runs the next step as it does after a trip's
-// own comment. A reply that came before the signal is counted when it lands.
-// A comment written before the face is no answer to it. With no signal the
-// reply reads the face from the store: one the store holds counts the reply
-// as the signal would, and with none the reply counts for nothing and the
-// card waits. That a run that waited on a case before the change takes the
-// signal is pinned by the spliced replay.
+// A trip that rung 1 holds returns no comment, so its face comes later. The face's signal
+// tells the run the comment and a plain reply then runs the next step. Without the signal
+// the reply reads the face from the store, and with none the reply counts for nothing.
 func TestWorkflowCountsTheReplyToAFacePostedAfterTheTrip(t *testing.T) {
 	run := func(t *testing.T, faceAt, replyAt time.Duration, reply int64, stored CaseState) ([]string, int) {
 		h := newWorkflowHarness(t)
@@ -1845,13 +1742,9 @@ func TestWorkflowCountsTheReplyToAFacePostedAfterTheTrip(t *testing.T) {
 	}
 }
 
-// The face of a case that asks the run's question again is the run's face:
-// with rung 1 holding the trip's case 701, the face of case 709, whose
-// Again is 701, on comment 610 makes 610 the escalation the wait counts
-// replies after. A reply on 612 runs the next step; one on 605, older than
-// that face, answers nothing. The same face with no Again is another
-// case's, and the reply on 612 is kept for a face of case 701 that never
-// comes.
+// The face of a case that asks the run's question again is the run's face. A reply after
+// it runs the next step and an older one answers nothing. The same face with no link
+// is another case's, and its reply is kept for a face that never comes.
 func TestWorkflowCountsTheReplyToTheFaceOfTheCaseThatAsksItsQuestionAgain(t *testing.T) {
 	run := func(t *testing.T, again, reply int64) []string {
 		h := newWorkflowHarness(t)
@@ -1883,19 +1776,24 @@ func TestWorkflowCountsTheReplyToTheFaceOfTheCaseThatAsksItsQuestionAgain(t *tes
 	}
 }
 
-// A run that asked before holds a second trip with rung 1: a reply that
-// comes before the face's signal is newer than every question, so it is kept
-// for the face, not filed under the older question, and it runs the next
-// step when the signal lands.
+// yearAfterLicense is a card that asks the license (escalation 5) and then
+// the year (9) and pushes c3: the human answers the license at 1h with
+// comment 7, and rung 1 holds every stop from 30 minutes.
+func yearAfterLicense(t *testing.T) *workflowHarness {
+	h := newWorkflowHarness(t)
+	h.escalationIDs = []int64{5, 9}
+	h.onSessions(licenseQuestion, yearQuestion, pushed("s3", "c3"))
+	h.onChecks(ChecksResult{State: ChecksSuccess})
+	h.signalAfter(time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "use MIT", Comment: 7})
+	h.env.RegisterDelayedCallback(func() { h.rungOne = true }, 30*time.Minute)
+	return h
+}
+
+// With rung 1 holding a second trip, a reply that comes before the face's signal is newer
+// than every question. It is kept for the face and runs the next step when the signal lands.
 func TestWorkflowKeepsARepliesBeforeTheFaceOfASecondQuestion(t *testing.T) {
 	run := func(faceAt, replyAt time.Duration) int {
-		h := newWorkflowHarness(t)
-		h.escalationIDs = []int64{5, 9}
-		year := SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "The agent asks: Which year?", Asked: &AskFacts{Question: "Which year?", Why: "none", Recommendation: "2026"}, Kind: CaseAgentEscalate}
-		h.onSessions(licenseQuestion, year, pushed("s3", "c3"))
-		h.onChecks(ChecksResult{State: ChecksSuccess})
-		h.signalAfter(time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "use MIT", Comment: 7})
-		h.env.RegisterDelayedCallback(func() { h.rungOne = true }, 30*time.Minute)
+		h := yearAfterLicense(t)
 		h.signalAfter(faceAt, SignalCaseFaced, TaskSignal{Author: FactoryDecider, Comment: 11, Case: &CaseSignal{CaseID: 702, Rung: 3, By: FactoryDecider, Comment: 11}})
 		h.signalAfter(replyAt, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "2026", Comment: 12})
 		h.signalAfter(5*time.Hour, SignalIssueClosed, TaskSignal{Author: "sebastian"})
@@ -1908,12 +1806,8 @@ func TestWorkflowKeepsARepliesBeforeTheFaceOfASecondQuestion(t *testing.T) {
 	}
 }
 
-// A second reply to the license question (5, answered by 7) comes while rung
-// 1 holds the year question and the face is unknown: it is kept, and when the
-// wait learns the face (11), from its signal or from the store on the next
-// reply (12), or when rung 1's own answer ends the wait, it is filed under
-// the license question it answers, so the next session reads it beside the
-// year's answer.
+// A reply kept while the face is unknown is filed under the older question it answers once
+// the wait learns the face or rung 1 ends it, so the next session reads it with that answer.
 func TestWorkflowFilesAKeptReplyUnderTheOlderQuestionItAnswers(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -1938,13 +1832,7 @@ func TestWorkflowFilesAKeptReplyUnderTheOlderQuestionItAnswers(t *testing.T) {
 				Res: Resolution{Action: ActContinue, Note: "take 2026"}}})
 		}, `to "Which year?": take 2026`},
 	} {
-		h := newWorkflowHarness(t)
-		h.escalationIDs = []int64{5, 9}
-		year := SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "The agent asks: Which year?", Asked: &AskFacts{Question: "Which year?", Why: "none", Recommendation: "2026"}, Kind: CaseAgentEscalate}
-		h.onSessions(licenseQuestion, year, pushed("s3", "c3"))
-		h.onChecks(ChecksResult{State: ChecksSuccess})
-		h.signalAfter(time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "use MIT", Comment: 7})
-		h.env.RegisterDelayedCallback(func() { h.rungOne = true }, 30*time.Minute)
+		h := yearAfterLicense(t)
 		h.signalAfter(90*time.Minute, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "and MIT for the docs too", Comment: 8})
 		tc.end(h, h.env.Now())
 		h.signalAfter(5*time.Hour, SignalIssueClosed, TaskSignal{Author: "sebastian"})
@@ -1971,8 +1859,7 @@ func TestWorkflowFilesAKeptReplyUnderTheOlderQuestionItAnswers(t *testing.T) {
 func twoHeldStops(t *testing.T, sigs func(h *workflowHarness)) (answers []string, summary string) {
 	h := newWorkflowHarness(t)
 	h.rungOne = true
-	year := SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "The agent asks: Which year?", Asked: &AskFacts{Question: "Which year?", Why: "none", Recommendation: "2026"}, Kind: CaseAgentEscalate}
-	h.onSessions(licenseQuestion, year, pushed("s3", "c3"))
+	h.onSessions(licenseQuestion, yearQuestion, pushed("s3", "c3"))
 	h.onChecks(ChecksResult{State: ChecksSuccess})
 	sigs(h)
 	h.signalAfter(5*time.Hour, SignalIssueClosed, TaskSignal{Author: "sebastian"})
@@ -2032,18 +1919,10 @@ func TestWorkflowTakesCopiesOfACaseResolvedInsideItsWaits(t *testing.T) {
 	}
 }
 
-// A stale copy of an older face of the case the run waits on, which comes
-// after its newer face (650), changes nothing: a late comment written
-// between the two faces is no answer to the year question rung 1 held, and
-// the reply to the newer face is.
+// A stale copy of an older face that arrives after a newer face changes nothing. A late
+// comment between the two faces is no answer, and the reply to the newer face is.
 func TestWorkflowTakesNoFaceOlderThanItsEscalation(t *testing.T) {
-	h := newWorkflowHarness(t)
-	h.escalationIDs = []int64{5, 9}
-	year := SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "The agent asks: Which year?", Asked: &AskFacts{Question: "Which year?", Why: "none", Recommendation: "2026"}, Kind: CaseAgentEscalate}
-	h.onSessions(licenseQuestion, year, pushed("s3", "c3"))
-	h.onChecks(ChecksResult{State: ChecksSuccess})
-	h.signalAfter(time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "use MIT", Comment: 7})
-	h.env.RegisterDelayedCallback(func() { h.rungOne = true }, 30*time.Minute)
+	h := yearAfterLicense(t)
 	h.signalAfter(2*time.Hour, SignalCaseFaced, TaskSignal{Author: FactoryDecider, Comment: 650, Case: &CaseSignal{CaseID: 702, Rung: 3, By: FactoryDecider, Comment: 650}})
 	h.signalAfter(130*time.Minute, SignalCaseFaced, TaskSignal{Author: FactoryDecider, Comment: 601, Case: &CaseSignal{CaseID: 702, Rung: 3, By: FactoryDecider, Comment: 601}})
 	h.signalAfter(150*time.Minute, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "what about the old question", Comment: 620})
@@ -2112,10 +1991,8 @@ func TestWorkflowTakesASecondCopyOfACaseSignalAsNoOp(t *testing.T) {
 	}
 }
 
-// Rung 1 holds the trip's case and resolves it itself while a comment the
-// face never came for waits: the comment is recorded once, as no answer,
-// when the wait ends; when the store says the case ended with no face, no
-// face comes, so it is recorded when it comes.
+// When rung 1 resolves the case itself, a comment kept for a face that never came is
+// recorded once as no answer. If the store says no face comes, it is recorded when it arrives.
 func TestWorkflowRecordsACommentKeptForAFaceThatNeverCame(t *testing.T) {
 	run := func(stored CaseState) []recordedStep {
 		h := newWorkflowHarness(t)
@@ -2161,9 +2038,8 @@ func TestWorkflowRecordsACommentKeptForAFaceThatNeverCame(t *testing.T) {
 func TestWorkflowFilesAReplyOlderThanTheNewestQuestionAtOnce(t *testing.T) {
 	h := newWorkflowHarness(t)
 	h.escalationIDs = []int64{5, 9}
-	year := SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "The agent asks: Which year?", Asked: &AskFacts{Question: "Which year?", Why: "none", Recommendation: "2026"}, Kind: CaseAgentEscalate}
 	month := SessionResult{Outcome: OutcomeEscalate, SessionID: "s3", Reason: "The agent asks: Which month?", Asked: &AskFacts{Question: "Which month?", Why: "none", Recommendation: "May"}, Kind: CaseAgentEscalate}
-	h.onSessions(licenseQuestion, year, month)
+	h.onSessions(licenseQuestion, yearQuestion, month)
 	h.signalAfter(time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "use MIT", Comment: 7})
 	h.signalAfter(2*time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "2026", Comment: 10})
 	h.env.RegisterDelayedCallback(func() { h.rungOne = true }, 90*time.Minute)
@@ -2181,10 +2057,8 @@ func TestWorkflowFilesAReplyOlderThanTheNewestQuestionAtOnce(t *testing.T) {
 	}
 }
 
-// A wait on a case that returns without the case's answer ends the case,
-// with what moved the run on: a change request, the pull request's close,
-// the switch to the planner. Rung 1 holds the case (701), or the human has
-// its face: no case outlives its wait.
+// A wait on a case that returns without the case's answer ends the case, whatever moved
+// the run on. No case outlives its wait, whether rung 1 holds it or a human has its face.
 func TestWorkflowEndsTheCaseOfAWaitItLeaves(t *testing.T) {
 	run := func(held bool, at time.Duration, name string, sig TaskSignal) []string {
 		h := newWorkflowHarness(t)
@@ -2226,12 +2100,9 @@ func TestWorkflowEndsTheCaseOfAWaitItLeaves(t *testing.T) {
 	}
 }
 
-// The real gate-beside flow with the ask held by rung 1 (the review's trip
-// at 15 minutes, red checks at 20): its face's signal gives the ask its
-// comment, so the red checks withdraw that question, and the human's reply
-// to the face, in either order with the signal, reaches the next session;
-// stopped before any face, the ask has nothing to withdraw and its case
-// ends, so rung 1 faces no question that no longer stands.
+// In the real gate-beside flow with the ask held by rung 1, the face's signal gives the ask
+// its comment and the red checks withdraw it. A reply to the face reaches the next session,
+// and a stop before any face ends the case.
 func TestBesideAskHeldByRungOneThroughTheRealFlow(t *testing.T) {
 	run := func(faceAt, replyAt time.Duration) (withdrawn []string, answers []string, ended []string) {
 		g := newGateHarnessWith(t, stagesWorkflow(3, withAudit), func(g *gateHarness) { g.reviewDelay, g.auditDelay = 3*time.Hour, 3*time.Hour })
@@ -2275,10 +2146,8 @@ func TestBesideAskHeldByRungOneThroughTheRealFlow(t *testing.T) {
 	}
 }
 
-// The run ends while a gate beside the checks has an ask rung 1 holds (the
-// review's trip at 15 minutes, the pull request closed at 30, the checks
-// still waiting): the run's end closes the questions it asked and ends the
-// held ask's case, so rung 1 faces no question on a card no run holds.
+// When the run ends while a gate beside the checks has an ask rung 1 holds, the run's end
+// closes the questions it asked and ends the held ask's case, so rung 1 faces no dead question.
 func TestTheRunsEndEndsTheCaseOfABesideAskRungOneHolds(t *testing.T) {
 	g := newGateHarnessWith(t, stagesWorkflow(3, withAudit), func(g *gateHarness) { g.reviewDelay, g.auditDelay = 3*time.Hour, 3*time.Hour })
 	g.rungOne = true
@@ -2306,7 +2175,6 @@ func TestWorkflowFilesTheConsolesAnswerToALateFaceOnce(t *testing.T) {
 			h.rungOne = true
 			h.state = RunState{Status: "running", Usage: TaskUsage{AgentTime: 12 * time.Minute, Attempts: 3}}
 			h.onSessions(pushed("s4", "c4"))
-			h.onChecks(ChecksResult{State: ChecksSuccess})
 			extend := Resolution{Action: ActExtend, Args: map[string]any{"sessions": 1}, Note: "one more, then stop"}
 			h.signalAfter(30*time.Minute, SignalCaseFaced, TaskSignal{Author: FactoryDecider, Comment: 601, Case: &CaseSignal{CaseID: 701, Rung: 3, By: FactoryDecider, Comment: 601}})
 			h.env.RegisterDelayedCallback(func() {
@@ -2314,10 +2182,7 @@ func TestWorkflowFilesTheConsolesAnswerToALateFaceOnce(t *testing.T) {
 				h.env.SignalWorkflow(SignalCaseResolved, caseResolved(701, extend, 650))
 			}, time.Hour)
 			h.signalAfter(copyAt, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "one more, then stop", Comment: 650})
-			h.signalAfter(3*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-			if final := h.run(t); final != "done" {
-				t.Fatalf("final = %q, finals %v", final, h.finals)
-			}
+			h.mergedAfterChecks(t, 3*time.Hour)
 			if len(h.sessions) != 1 || len(h.sessions[0].Answers) != 1 {
 				t.Fatalf("sessions %+v, want one session with the answer once", h.sessions)
 			}
@@ -2377,10 +2242,8 @@ func TestStopBesideWithdrawsOnlyAnAskWithItsFaceComment(t *testing.T) {
 	}
 }
 
-// The earlier findings a statement lists are the 21 groups' most recently
-// judged 20, newest first: a finding judged in the first check-in and again
-// in the last stays on the list, and the one judged only once, earliest,
-// leaves it.
+// The earlier findings a statement lists are the most recently judged groups, newest first.
+// A group judged early and again late stays on the list, and one judged once, earliest, leaves it.
 func TestCheckinAskListsTheMostRecentlyJudgedGroups(t *testing.T) {
 	var priors []map[string]CheckVerdict
 	text := func(i int) string { return fmt.Sprintf("finding number %d", i) }

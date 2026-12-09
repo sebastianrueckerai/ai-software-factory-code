@@ -63,10 +63,9 @@ func TestAContinuationStartsItsDrawBoundOver(t *testing.T) {
 	}
 }
 
-// A proposal lands on the face of its own case: the question_asked row of
-// that case, and for a case that is no monitor flag's the card's question.
-// A flag's face, newer beside the ask, keeps its row untouched by the ask's
-// proposal, and the flag's proposal leaves the ask's question alone.
+// A proposal lands on the face of its own case: that case's question_asked row, and for a case
+// that is no monitor flag's the card's question. A flag's face and the ask's keep
+// each other's rows and question untouched.
 func TestSetQuestionProposalWritesTheFaceOfItsCase(t *testing.T) {
 	ctx := context.Background()
 	s := cardCaseStore(t, "proposal")

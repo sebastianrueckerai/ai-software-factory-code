@@ -25,10 +25,8 @@ import (
 // dropWhy is the why of a drop as the tests' answers carry it.
 const dropWhy = `"why":"The line at main already declares the function."`
 
-// A drop's evidence is one kind, whole, and a drop and a remark carry
-// their why. Each broken shape is refused naming the finding and the
-// field, and a confirm carries neither: evidence and why on a confirm
-// are neither kept nor read.
+// A drop's evidence is one kind, whole, and a drop and a remark carry their why. Each broken shape is
+// refused naming the finding and the field, and a confirm keeps neither evidence nor why.
 func TestParseCheckinAnswerChecksTheEvidenceShape(t *testing.T) {
 	ask := &CheckInAsk{Moment: CheckInGate, Findings: []CheckFinding{{Text: "a", Source: "review"}, {Text: "TasksByPR is undefined", Source: "review"}}}
 	answer := func(f2 string) string {
@@ -82,10 +80,8 @@ func TestParseCheckinAnswerChecksTheEvidenceShape(t *testing.T) {
 	}
 }
 
-// Code reads a drop's evidence at the call, whatever its kind, and the
-// verdict keeps what code read with its why. Evidence code cannot read
-// refuses the answer, naming the finding, the fault and the kinds of
-// evidence there are. Only a drop's evidence is read: a confirm's is not.
+// Code reads a drop's evidence at the call, whatever its kind, and the verdict keeps what it read with
+// its why. Evidence code cannot read refuses the answer. Only a drop's evidence is read, not a confirm's.
 func TestCheckinReadsTheCitedEvidenceAtTheCall(t *testing.T) {
 	ask := &CheckInAsk{Moment: CheckInGate, ParentSession: "s-1", Findings: []CheckFinding{{Text: "TasksByPR is undefined", Source: "review"}}}
 	wrong := `{"findings":[{"id":"f1","verdict":"dropped","evidence":{"kind":"line","path":"internal/factoryd/store.go","line":9999,"ref":"main"},` + dropWhy + `}],"decision":"reverify"}`
@@ -146,10 +142,8 @@ func (l evidenceTools) Tool(_ context.Context, name string, args map[string]any)
 	return "", false, errors.New("no evidence reads so")
 }
 
-// A record line a verdict cites is kept as the record shows it: a
-// command with its command, its exit and the tail of its output, its
-// exit not recorded when the record holds none, and any other line as
-// its text.
+// A record line a verdict cites is kept as the record shows it. A command keeps its exit and the tail
+// of its output, with the exit not recorded when the record holds none, and any other line keeps its text.
 func TestRecordEvidenceKeepsTheCommandWithItsExitAndOutput(t *testing.T) {
 	got := recordEvidence(4, `{"time":"2026-12-03T10:02:00Z","kind":"command","detail":{"command":"go test ./internal/factoryd/","exit":0,"output":"ok  \tfactoryd\t3.1s\n"}}`)
 	if want := "record 4: $ go test ./internal/factoryd/\n(exit 0)\nok  \tfactoryd\t3.1s"; got != want {
@@ -400,10 +394,8 @@ func (c *scriptedChat) Call(ctx context.Context, _, alias string, in CheckinRequ
 
 type scriptedTools struct{ out map[string]string }
 
-// A conversation whose answer call the time cap cuts stops as at the call
-// cap: the evidence call is cut where the answer's reserve begins, the
-// forced answer call at the cap, and the human ask carries the time
-// stop with the time the conversation had.
+// A conversation whose answer call the time cap cuts stops as at the call cap. The evidence call is cut
+// where the answer's reserve begins, and the human ask carries the time stop.
 func TestCheckinTimeCapIsTheFailedCheckinsStop(t *testing.T) {
 	ask := &CheckInAsk{Moment: CheckInGate, ParentSession: "s-parent-9"}
 	chat := &scriptedChat{delay: time.Second, answers: []CheckinResponse{{ToolName: "grep", ToolArgs: map[string]any{"pattern": "x"}}}}
@@ -441,13 +433,8 @@ func (c *toolsUntilLast) Call(ctx context.Context, _, _ string, in CheckinReques
 	return CheckinResponse{ToolName: "grep", ToolArgs: map[string]any{"pattern": "x"}}, nil
 }
 
-// A model that would read until its calls run out still answers within
-// the time cap, long before the call cap. The answer is due at 700ms, the
-// cap less half of it, the policy's per-call time being longer; calls
-// take 180ms. Evidence calls start at 0, 180ms and 360ms, when one more
-// still ends before 700ms; at 540ms none would, so the fourth call is
-// the forced answer call, and no evidence call is started only to be
-// cut.
+// A model that would read until its calls run out still answers within the time cap. The answer is due
+// before the cap, so no evidence call is started only to be cut, and the last call is the forced answer call.
 func TestCheckinTimeCapLeavesTheAnswerCall(t *testing.T) {
 	ask := &CheckInAsk{Moment: CheckInGate, ParentSession: "s-parent-9"}
 	chat := &toolsUntilLast{delay: 180 * time.Millisecond}
@@ -710,14 +697,8 @@ func TestParseCheckinAnswerNamesTheFinding(t *testing.T) {
 	})
 }
 
-// The conversation's evidence calls post the answer tool beside the
-// evidence tools, and its last call posts only the answer tool, forced
-// by tool_choice, with the moment's schema; the ask for the answer names
-// the tool, and every tool answer before it tells the judge the calls it
-// has left.
-//
-// This test replaces TestCheckinLastCallCarriesNoToolsAndAsksForTheAnswer:
-// the last call no longer carries no tools, it posts the forced answer tool.
+// The evidence calls post the answer tool beside the evidence tools. The last call posts only the
+// answer tool, forced by tool_choice, and every tool answer tells the judge the calls it has left.
 func TestCheckinLastCallForcesTheAnswerTool(t *testing.T) {
 	ask := &CheckInAsk{Moment: CheckInSession, ParentSession: "s-live-1", Trip: &TripReport{Detector: TripRepetition}}
 	chat := &scriptedChat{answers: []CheckinResponse{
@@ -882,11 +863,8 @@ func TestCheckinCardFactsKeepsTheFactsWhenTheDigestFails(t *testing.T) {
 	}
 }
 
-// The check-in's card_step is one step of the card's digest in full, by
-// the number its line carries, read in factoryd; a number the digest
-// lacks is an error the model reads. A step of the check-in's parent
-// session points at transcript_read, which reads that session's record;
-// another session's step names no transcript read the check-in holds.
+// The check-in's card_step is one step of the card's digest in full, read in factoryd. A number the
+// digest lacks is an error the model reads. A parent session's step points at transcript_read.
 func TestCheckinCardStepReturnsOneStep(t *testing.T) {
 	g := skeletonRig(t)
 	tools := &runnerTools{r: g.r, taskID: "t1410", ask: &CheckInAsk{ParentSession: "s-1-41"}}
@@ -912,10 +890,8 @@ func TestCheckinCardStepReturnsOneStep(t *testing.T) {
 	}
 }
 
-// runnerTools answers the transcript and card questions itself and runs
-// the workspace tools through the worker's /tool endpoint: the local
-// answers, the posted ones with their bearer, a non-200 the model sees,
-// the output cut at the cap, and a run that outlives its timeout named.
+// runnerTools answers the transcript and card questions itself and runs the workspace tools through the
+// worker's /tool endpoint. A non-200 is seen by the model, long output is cut, and a timeout is named.
 func TestRunnerTools(t *testing.T) {
 	kube := newFakeKube()
 	kube.pods["ns1/p1"] = &fakePod{ns: "ns1", name: "p1"}
@@ -1060,11 +1036,8 @@ func TestCheckinStatementMoments(t *testing.T) {
 	}
 }
 
-// A stuck trip's statement names the stuck rule that held after the
-// delivered guidance, in the factory's words only, and what a handover
-// does on it: the work moves to the stronger model off the top rung, and
-// on it the next session starts from the note. The check-in decides with
-// both.
+// A stuck trip's statement names the stuck rule that held after the guidance, in the factory's words
+// only, and what a handover does on it: work moves to the stronger model, or the next session starts from the note.
 func TestCheckinStatementNamesTheStuckRule(t *testing.T) {
 	const detail = `tool read called 3 times with the same arguments {"filePath":"/w/a.go"} after 2 nudges`
 	const stuck = "stuck after the supervisor's message: same_call: " + detail
@@ -1273,12 +1246,8 @@ func TestParseCheckinAnswerRefusesOutsideItsEnums(t *testing.T) {
 	}
 }
 
-// While a merge conflict stands on the head the session starts on, the
-// gate's check-in is offered no reverify: its decision enum and its
-// persona's answer shape hold handover and hand_up alone, the persona
-// names no reverify, a reverify that drops every finding is refused naming
-// them, which the same ask with no conflict takes, and the statement says
-// the conflict.
+// While a merge conflict stands on the head, the gate's check-in is offered no reverify. Its decision
+// enum and persona hold handover and hand_up alone, a reverify that drops every finding is refused, and the statement names the conflict.
 func TestGateCheckinOffersNoReverifyOnAMergeConflict(t *testing.T) {
 	ask := &CheckInAsk{Moment: CheckInGate, Findings: []CheckFinding{{Text: "f", Source: "review"}}}
 	dropped := `{"findings":[{"text":"f","verdict":"dropped","evidence":{"kind":"line","path":"internal/factoryd/store.go","line":672,"ref":"main"},` + dropWhy + `}],"decision":"reverify"}`
@@ -1299,11 +1268,8 @@ func TestGateCheckinOffersNoReverifyOnAMergeConflict(t *testing.T) {
 	}
 }
 
-// A replan's reason holds the model's words alone, and code puts the
-// card's gate fact before them: on the plan's criteria-gate trigger the
-// planner reads the pull request's number and the gate its merge press
-// runs, the record keeps what the check-in wrote, and a pull request that
-// is not the trigger, or none, adds nothing.
+// A replan's reason holds the model's words alone, and code puts the card's gate fact before them. On
+// the criteria-gate trigger the planner reads the pull request's number. Any other pull request adds nothing.
 func TestReplanReasonNamesTheGateTriggerFromCode(t *testing.T) {
 	answer := `{"decision":"replan","reason":"the rest of the card is two packages"}`
 	for name, c := range map[string]struct {
@@ -1340,10 +1306,8 @@ func TestCheckinToolsHoldNoRun(t *testing.T) {
 	}
 }
 
-// The gateway's request body carries tool_choice when the call forces a
-// tool, in the named-function form the gateway accepts, and leaves the
-// field out when the call forces none; a call made for a card names the
-// card's classes, which the provider-limit hold holds it under.
+// The gateway's request body carries tool_choice in the named-function form when the call forces a
+// tool, and leaves it out otherwise. A call made for a card names the card's classes.
 func TestCheckinGatewayPostsToolChoice(t *testing.T) {
 	var bodies [][]byte
 	var cards []string
@@ -1550,10 +1514,8 @@ func TestCheckinGatewayTruncatedAnswerArgumentsGetTheRepairRound(t *testing.T) {
 	}
 }
 
-// An answer cut at its limit (finish_reason length) is unreadable for that
-// cause: the repair round tells the model so, and the second cut answer
-// sends the check-in to the human naming the cause and the limit the
-// gateway gave, as its output-limit header says.
+// An answer cut at its limit (finish_reason length) is unreadable for that cause. The repair round
+// tells the model so, and a second cut sends the check-in to the human naming the cause and the limit.
 func TestCheckinGatewayCutAnswerNamesItsLimit(t *testing.T) {
 	var inputs []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1700,10 +1662,8 @@ func TestCostStateAndPaceAgreeOnTheSessionRoom(t *testing.T) {
 	}
 }
 
-// A finding the review worded anew, named by the check-in as a repeat of an
-// earlier one, counts the earlier finding's verdicts as its own priors: two
-// earlier confirmations against a bound of two hand it to the human, and the
-// verdict keeps the id it repeats for the rounds after.
+// A finding the review worded anew, named by the check-in as a repeat, counts the earlier finding's
+// verdicts as its own priors. Enough earlier confirmations hand it to the human, and the verdict keeps the repeated id.
 func TestCheckinAnswerRepeatsCountTowardTheBound(t *testing.T) {
 	const earlier = "0123456789ab"
 	ask := &CheckInAsk{Moment: CheckInGate,
@@ -1770,12 +1730,8 @@ func TestMomentAnswerSchemaOffersRepeatsOnlyWithPriors(t *testing.T) {
 	}
 }
 
-// Each moment's answer schema takes its decision enum from the rungs' one
-// action list: the enum holds Offered's names for the moment's facts plus
-// hand_up — the session continue, handover and replan while the ask offers
-// the cut; the gate handover and the reverify that drops every finding;
-// the dead handover alone — and none of the moments' own old names,
-// which the rungs' vocabulary replaced.
+// Each moment's answer schema takes its decision enum from the rungs' one action list: the names
+// Offered gives for the moment's facts plus hand_up, and none of the moments' own old names.
 func TestMomentAnswerSchemaEnumsAreOfferedsNamesForTheFacts(t *testing.T) {
 	running := CaseFacts{Running: true}
 	stopped := CaseFacts{Attempts: 1, SessionCap: 3, AgentTimeS: 60, AgentTimeCapS: 3600, SessionLeastS: 600, LeftEUR: 5, FloorEUR: 1}
@@ -1823,14 +1779,8 @@ func TestMomentAnswerSchemaEnumsAreOfferedsNamesForTheFacts(t *testing.T) {
 	}
 }
 
-// [moments_answer_from_offered] Each moment's answer schema takes its
-// decision enum from the rungs' one action list: the enum equals the
-// names Offered lists for the moment's facts — the session continue,
-// handover and replan while the ask offers the cut, the gate handover
-// and the reverify that drops every finding, the dead handover alone —
-// plus hand_up below them, in the action table's order. The want list is
-// read off the table itself: every action Offered gives the check-in's
-// rung on the facts under which the moment offers it.
+// Each moment's answer schema enum equals the names Offered lists for the moment's facts, plus hand_up
+// below them, in the action table's order. The want list is read off the table itself.
 func TestMomentAnswerSchemaEnumsEqualOfferedsNamesForTheFactsPlusHandUp(t *testing.T) {
 	running := CaseFacts{Running: true}
 	stopped := CaseFacts{Attempts: 1, SessionCap: 3, AgentTimeS: 60, AgentTimeCapS: 3600, SessionLeastS: 600, LeftEUR: 5, FloorEUR: 1}

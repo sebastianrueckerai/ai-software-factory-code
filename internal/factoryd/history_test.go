@@ -219,12 +219,9 @@ func credentialHits(s string, secrets, commits []string) []string {
 	return hits
 }
 
-// A whole task, session to merge, in the Temporal test environment with
-// the real activities: no payload its history holds, and no activity
-// error, carries a credential. Every token lives inside the activity that
-// mints or reads it; the workflow passes the task id. The canary run's
-// agent echoes the merge token in its last message: the scan sees it in
-// RunSession's result, so the recording covers what the history holds.
+// A whole task, session to merge, in the Temporal test environment with the real activities:
+// no payload its history holds, and no activity error, carries a credential. The canary run's
+// agent echoes the merge token, so the scan covers what the history holds.
 func TestTaskHistoryCarriesNoCredential(t *testing.T) {
 	if hits := taskHistoryHits(t, "added the check target"); len(hits) != 0 {
 		for _, hit := range hits {
@@ -243,8 +240,7 @@ func taskHistoryHits(t *testing.T, summary string) []string {
 	t.Helper()
 	task := Task{ID: "t1", Status: "queued", Kind: "agent", Objective: "Add a make check target", Repository: "sf/repo", SHA: histBase,
 		IssueNumber: 4, Source: "api", Author: "sebastian", AuthorWriter: true, RequiredCapabilities: []string{policy.ClassCoder}, BudgetEUR: 2, Track: "direct"}
-	kube := newFakeKube()
-	runner, _, store := newTestRunner(t, task, kube, &fakeObjectStore{})
+	runner, kube, _, store := soloRig(t, task)
 	pinned := testPolicyVersion()
 	pinned.Projects["repo"] = policy.ProjectConfig{Repository: "sf/repo", Agents: policy.AgentsCoder, Process: "maintenance"}
 	runner.cfg.PolicyVersion = func(_ context.Context, id int64) (policy.Version, bool, error) { return pinned, id == pinned.ID, nil }

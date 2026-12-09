@@ -32,9 +32,8 @@ func TestWaitsDefaultsFieldByField(t *testing.T) {
 	}
 }
 
-// A project file may shorten a bound below policy.yaml's and never
-// lengthen one. Where the fixture's policy.yaml sets none, the bound is the
-// default's: queued 2h, no_push_sessions 3. Where it shortens one, the
+// A project file may shorten a bound below policy.yaml's and never lengthen one. Where the
+// fixture's policy.yaml sets none, the bound is the default's. Where it shortens one, the
 // project's bound is held to policy.yaml's, not to the default.
 func TestProjectWaitsMayOnlyShorten(t *testing.T) {
 	with := func(policy, project string) map[string][]byte {
@@ -161,10 +160,9 @@ func TestWaitsJSON(t *testing.T) {
 	}
 }
 
-// The checks wait's bound for a repository is its project's waits.checks
-// (never longer than policy.yaml's: a longer one is refused at parse), else
-// policy.yaml's, else the default; an explicit bounds: WaitChecks overrides
-// both.
+// The checks wait's bound for a repository is its project's waits.checks, else policy.yaml's,
+// else the default. A longer project bound is refused at parse, and an explicit WaitChecks
+// bound overrides all.
 func TestChecksBoundOfARepository(t *testing.T) {
 	with := func(policy, project string) Tree {
 		files := fixtureTree(t)

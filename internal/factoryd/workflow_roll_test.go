@@ -85,10 +85,8 @@ func TestWorkflowRollGoesStraightToChecks(t *testing.T) {
 	}
 }
 
-// A roll's checks wait past its bound waits on the human, and rung 0 takes
-// the stop from the human once every check on the head is green: its
-// case_resolved, the factory's on rung 0 with no comment and the finding as
-// its note, runs the wait again on r1, and the roll merges as before.
+// A roll whose checks wait past their bound waits on the human. Rung 0 takes the stop once every
+// check on the head is green, runs the wait again, and the roll merges as before.
 func TestWorkflowRollWaitsAgainWhenRungZeroTakesItsChecksStop(t *testing.T) {
 	g, _ := newRollHarness(t, "r1")
 	g.env.OnActivity(ActivityOpenPullRequest, mock.Anything, "t1", mock.Anything).Return(PullRequest{Number: 9}, nil)
@@ -116,10 +114,8 @@ func TestWorkflowRollWaitsAgainWhenRungZeroTakesItsChecksStop(t *testing.T) {
 	}
 }
 
-// A roll ends done when its rollout is confirmed: the
-// approval's merge is not its end — the run waits for the images it
-// merged to run on their Deployments (AwaitRollout) and finishes done
-// naming what went live, never the wall-clock cap.
+// A roll ends done when its rollout is confirmed. The approval's merge is not its end: the run
+// waits for the merged images to run on their Deployments and names what went live.
 func TestWorkflowRollEndsDoneWhenRolloutConfirms(t *testing.T) {
 	g, _ := newRollHarness(t, "r1")
 	g.rollout = []RolloutResult{{Confirmed: true, Live: []string{"factoryd"}}}
@@ -210,10 +206,8 @@ func TestWorkflowRollHealAdoptsItsPullRequest(t *testing.T) {
 	}
 }
 
-// A fold the previous round's RollCommit already wrote (inserted between
-// its drain and its read) wakes the approval wait on an unmoved head: the
-// run takes the head through the stages again and never counts the fold
-// as a finding.
+// A fold the previous round already wrote wakes the approval wait on an unmoved head. The run
+// takes the head through the stages again and never counts the fold as a finding.
 func TestWorkflowRollFoldOnAnUnmovedHeadIsNoFinding(t *testing.T) {
 	g, commits := newRollHarness(t, "r1")
 	g.onChecks(ChecksResult{State: ChecksSuccess})
@@ -267,12 +261,8 @@ func TestWorkflowNoRollIgnoresAStrayRollFolded(t *testing.T) {
 			return "", nil
 		})
 	h.onSessions(pushed("s1", "c1"))
-	h.onChecks(ChecksResult{State: ChecksSuccess})
 	h.signalAfter(time.Hour, SignalRollFolded, TaskSignal{Author: "factory-agent", PR: 9, Body: "roll c2c2c2c: worker folded in"})
-	h.signalAfter(2*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q, finals %v", final, h.finals)
-	}
+	h.mergedAfterChecks(t, 2*time.Hour)
 	if len(h.sessions) != 1 {
 		t.Fatalf("sessions = %+v, want the one", h.sessions)
 	}
@@ -337,10 +327,8 @@ func overBound(session string) SessionResult {
 		Findings: []string{"previous session ended without a pushed commit: " + refusal}}
 }
 
-// A session that ends on the named push refusal closes the card into a
-// successor instead of looping: the successor activity runs once with the
-// refusal's findings and the open pull request, the card finishes closed
-// with a reason naming the successor by its issue, and nobody is asked.
+// A session that ends on the named push refusal closes the card into a successor instead of
+// looping. The card finishes closed with a reason naming the successor, and nobody is asked.
 func TestPushOverBoundClosesIntoASuccessor(t *testing.T) {
 	h := newWorkflowHarness(t)
 	h.taskConfig = askTaskConfig()
@@ -369,10 +357,8 @@ func TestPushOverBoundClosesIntoASuccessor(t *testing.T) {
 	}
 }
 
-// The second over-bound end of a line comes back from RunSession as an
-// escalation (TestSecondOverBoundEndOpensACase): the workflow asks the
-// human with its reason, which opens the card's case, and files no
-// successor.
+// The second over-bound end of a line comes back from RunSession as an escalation. The workflow
+// asks the human with its reason, which opens the card's case, and files no successor.
 func TestSecondOverBoundEndFilesNoSuccessor(t *testing.T) {
 	h := newWorkflowHarness(t)
 	h.taskConfig = askTaskConfig()
@@ -393,11 +379,8 @@ func TestSecondOverBoundEndFilesNoSuccessor(t *testing.T) {
 	}
 }
 
-// A typed answer that names the successor exit closes the card into its
-// successor only in a run from before versionNoTypedSuccessor: that run
-// files the successor with the work state instead of buying another
-// session, and finishes closed naming it. Since the gate the same answer
-// files no successor; the successor is an answer of the case's face.
+// A typed answer that names the successor exit closes the card into a successor only in a run
+// from before versionNoTypedSuccessor. Since that gate the same answer files no successor.
 func TestATypedSuccessorAnswerClosesTheCardOnlyBeforeItsGate(t *testing.T) {
 	for _, before := range []bool{true, false} {
 		h := newWorkflowHarness(t)
@@ -442,13 +425,9 @@ func TestATypedSuccessorAnswerClosesTheCardOnlyBeforeItsGate(t *testing.T) {
 	}
 }
 
-// The successor activity files one card: the stuck card's objective with
-// the findings so far, the carried pull request and its size and budget,
-// queued on the direct track on an issue labelled like a filed card's,
-// started under the work bound, its old card's key and revision in its
-// plan, and answers it by its issue. It continues the old card's branch at the
-// old card's base b0; an old card with no branch leaves it no base of its
-// own, so it starts from main's tip.
+// The successor activity files one card: the stuck card's objective with the findings so far,
+// the carried pull request, its size and budget, and its old card's key and revision in its plan.
+// It continues the old card's branch at the old base, or starts from main's tip with no branch.
 func TestSuccessorFilesOneCard(t *testing.T) {
 	for name, tc := range map[string]struct {
 		branch bool
@@ -496,11 +475,8 @@ func TestSuccessorFilesOneCard(t *testing.T) {
 	}
 }
 
-// A successor takes over the stuck card's edges: it waits on what the old
-// card waited on, and the card that waited on the old card waits on the
-// successor, so the old card's closed end leaves it waiting with no ended
-// dependency, and the successor's end wakes it and starts it. The issues
-// show the same waits.
+// A successor takes over the stuck card's edges. It waits on what the old card waited on, and the
+// card that waited on the old card waits on the successor, whose end wakes it.
 func TestSuccessorTakesOverTheDependents(t *testing.T) {
 	ctx := context.Background()
 	r, store, _, fj, _ := newRetryRig(t)
@@ -538,73 +514,41 @@ func TestSuccessorTakesOverTheDependents(t *testing.T) {
 	}
 }
 
-// A successor filing that stopped between its issue and its row runs again
-// to the same one card: the marker holds the issue, the row's identity
-// holds the card, and no second issue is filed.
+// A successor filing that stopped between its issue and its row runs again to the same one card
+// and files no second issue. The marker search finds an issue that closed in the meantime.
 func TestSuccessorRetryFilesNoSecondIssue(t *testing.T) {
-	ctx := context.Background()
-	r, store, _, fj, _ := newRetryRig(t)
-	fj.failLabel = 1
-	if _, err := r.Successor(ctx, SuccessorInput{TaskID: "t-a", PR: 9, Findings: "\n- one finding"}); err == nil {
-		t.Fatal("the first filing must stop at its labels")
-	}
-	id := SuccessorID("t-a")
-	_, err := r.Successor(ctx, SuccessorInput{TaskID: "t-a", PR: 9, Findings: "\n- one finding"})
-	if err != nil {
-		t.Fatalf("the second filing = %v", err)
-	}
-	var filed []*planIssue
-	for n := int64(1); n <= fj.next; n++ {
-		if is := fj.issues[n]; is != nil && strings.Contains(is.body, successorMarker("t-a")) {
-			filed = append(filed, is)
+	for name, closed := range map[string]bool{"open": false, "closed in the window": true} {
+		ctx := context.Background()
+		r, store, _, fj, _ := newRetryRig(t)
+		fj.failLabel = 1
+		if _, err := r.Successor(ctx, SuccessorInput{TaskID: "t-a", PR: 9, Findings: "\n- one finding"}); err == nil {
+			t.Fatalf("%s: the first filing must stop at its labels", name)
 		}
-	}
-	if len(filed) != 1 {
-		t.Fatalf("issues with the marker = %d, want one", len(filed))
-	}
-	if store.tasks[id].IssueNumber != 9 {
-		t.Fatalf("the successor row's issue = %d, want 9", store.tasks[id].IssueNumber)
+		if closed {
+			fj.mu.Lock()
+			fj.issues[9].state = "closed"
+			fj.mu.Unlock()
+		}
+		if _, err := r.Successor(ctx, SuccessorInput{TaskID: "t-a", PR: 9, Findings: "\n- one finding"}); err != nil {
+			t.Fatalf("%s: the second filing = %v", name, err)
+		}
+		var filed []*planIssue
+		for n := int64(1); n <= fj.next; n++ {
+			if is := fj.issues[n]; is != nil && strings.Contains(is.body, successorMarker("t-a")) {
+				filed = append(filed, is)
+			}
+		}
+		if len(filed) != 1 {
+			t.Fatalf("%s: issues with the marker = %d, want one", name, len(filed))
+		}
+		if store.tasks[SuccessorID("t-a")].IssueNumber != 9 {
+			t.Fatalf("%s: the successor row's issue = %d, want 9", name, store.tasks[SuccessorID("t-a")].IssueNumber)
+		}
 	}
 }
 
-// A successor's issue that closed inside the retry window — filed, then
-// closed by a human or a rule before the retry lands — is still found:
-// the marker search reads closed issues too, so the retry files no
-// second issue.
-func TestSuccessorFindsItsIssueClosed(t *testing.T) {
-	ctx := context.Background()
-	r, store, _, fj, _ := newRetryRig(t)
-	fj.failLabel = 1
-	if _, err := r.Successor(ctx, SuccessorInput{TaskID: "t-a", PR: 9, Findings: "\n- one finding"}); err == nil {
-		t.Fatal("the first filing must stop at its labels")
-	}
-	fj.mu.Lock()
-	fj.issues[9].state = "closed"
-	fj.mu.Unlock()
-	id := SuccessorID("t-a")
-	_, err := r.Successor(ctx, SuccessorInput{TaskID: "t-a", PR: 9, Findings: "\n- one finding"})
-	if err != nil {
-		t.Fatalf("the refiling = %v", err)
-	}
-	var filed []*planIssue
-	for n := int64(1); n <= fj.next; n++ {
-		if is := fj.issues[n]; is != nil && strings.Contains(is.body, successorMarker("t-a")) {
-			filed = append(filed, is)
-		}
-	}
-	if len(filed) != 1 {
-		t.Fatalf("issues with the marker = %d, want one", len(filed))
-	}
-	if store.tasks[id].IssueNumber != 9 {
-		t.Fatalf("the successor row's issue = %d, want 9", store.tasks[id].IssueNumber)
-	}
-}
-
-// A successor continues any branch the old card holds, not only an interim
-// commit over its line bound: work the old card took on through its from
-// sits there too. The branch is copied to the successor's own at the old
-// card's base, its brief names the start, and a cut of the successor finds
-// the work on its branch, so the replan must name it in a from.
+// A successor continues any branch the old card holds, not only an interim commit over its line
+// bound. The branch is copied to the successor's own at the old card's base, and its brief names the start.
 func TestSuccessorContinuesAnyBranchTheOldCardHolds(t *testing.T) {
 	ctx := context.Background()
 	r, store, _, fj, _ := newRetryRig(t)
@@ -626,11 +570,8 @@ func TestSuccessorContinuesAnyBranchTheOldCardHolds(t *testing.T) {
 	}
 }
 
-// An over-bound result closes into a successor that continues the old
-// card's branch: the branch is copied to the successor's own, so its first
-// session starts at the interim head (startRef reads the branch first) and
-// its clone, which fetches the start's branch when the start is missing,
-// holds the work.
+// An over-bound result closes into a successor that continues the old card's branch. The branch
+// is copied to the successor's own, so its first session starts at the interim head.
 func TestSuccessorOfOverBoundWorkStartsAtTheInterimHead(t *testing.T) {
 	ctx := context.Background()
 	r, store, _, fj, _ := newRetryRig(t)
@@ -750,10 +691,8 @@ func TestWorkflowRollWithNothingToRollEndsDone(t *testing.T) {
 	}
 }
 
-// A roll recorded on a dev server before the change, whose RollCommit failed
-// with a terminal error, ended failed there and replays on today's code: the
-// change's marker is read only where RollCommit fails, which the recording
-// took the old way. The test refuses a recording without that failure.
+// A roll recorded before the change, whose RollCommit failed with a terminal error, replays on
+// today's code. The test refuses a recording without that failure.
 func TestWorkflowReplaysARollRecordedBeforeNothingToRoll(t *testing.T) {
 	f := "testdata/devserver-roll-commit-failed.json"
 	hist := loadHistory(t, f)
@@ -788,94 +727,49 @@ func rollRevertHarness(t *testing.T, rollout []RolloutResult, watched RollWatche
 	return g, &asked
 }
 
-// A rollout the cap passes unconfirmed is reverted: the roll ends failed in
-// words that name the pull request that reverts it and the images that run
-// again, after the revert's own rollout is confirmed on that pull request.
-func TestWorkflowRollRevertsAnUnconfirmedRollout(t *testing.T) {
-	g, asked := rollRevertHarness(t, []RolloutResult{{}, {Confirmed: true, Live: []string{"factoryd"}}}, RollWatched{}, RollReverted{PR: 12})
-	if final := g.run(t); final != "failed" {
-		t.Fatalf("final = %q, finals %v", final, g.finals)
-	}
-	if want := []string{"9 the rollout is not confirmed within the wall-clock cap"}; !slices.Equal(*asked, want) {
-		t.Fatalf("reverts asked %q, want %q", *asked, want)
-	}
-	reason := g.finals[0][1]
-	for _, want := range []string{"the rollout is not confirmed within the wall-clock cap", "pull request #12 reverted it, and the previous images run again"} {
-		if !strings.Contains(reason, want) {
-			t.Fatalf("reason = %q, want it to name %q", reason, want)
+// A roll whose merge went through ends by its rollout, its watch time and its revert. A rollout
+// that is not confirmed in time, or fails its watch, is reverted. A revert that does not merge
+// names the human's choice and leaves the cluster as it was.
+func TestWorkflowRollEndsByItsRolloutAndItsRevert(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		rollout  []RolloutResult
+		watched  RollWatched
+		reverted RollReverted
+		final    string
+		asked    []string // nil: not asserted
+		reasons  []string
+		rollouts int // the rollout steps; 0: not asserted
+	}{
+		{"an unconfirmed rollout", []RolloutResult{{}, {Confirmed: true, Live: []string{"factoryd"}}}, RollWatched{}, RollReverted{PR: 12}, "failed",
+			[]string{"9 the rollout is not confirmed within the wall-clock cap"},
+			[]string{"the rollout is not confirmed within the wall-clock cap", "pull request #12 reverted it, and the previous images run again"}, 2},
+		{"what the watch finds", []RolloutResult{{Confirmed: true, Live: []string{"factory-gateway"}}}, RollWatched{Why: "the gateway answers its health path with 503"}, RollReverted{PR: 12}, "failed",
+			[]string{"9 the gateway answers its health path with 503"},
+			[]string{"rollout live: factory-gateway; the gateway answers its health path with 503; pull request #12 reverted it"}, 0},
+		{"watched and held", []RolloutResult{{Confirmed: true, Live: []string{"factoryd"}}}, RollWatched{}, RollReverted{PR: 12}, "done",
+			[]string{}, []string{"no smoke check or alert failed in the 10m0s after it"}, 0},
+		{"a revert pull request that does not merge", []RolloutResult{{}}, RollWatched{}, RollReverted{PR: 12, Why: "the bot's merge failed: refused"}, "failed", nil,
+			[]string{"pull request #12 reverts it and did not merge: the bot's merge failed: refused. Merge it once it can, or revert the roll's merge on main by hand."}, 0},
+		{"a revert that does not merge", []RolloutResult{{}}, RollWatched{}, RollReverted{Why: "the revert of abc1234 conflicts with main, which moved on since the merge"}, "failed", nil,
+			[]string{"the revert did not merge: the revert of abc1234 conflicts with main, which moved on since the merge. Revert the roll's merge on main by hand."}, 1},
+		{"a revert not confirmed", []RolloutResult{{}}, RollWatched{}, RollReverted{PR: 12}, "failed", nil,
+			[]string{"pull request #12 reverted it, and the previous images do not run within 30m0s. Look at the Deployments of the factory namespace."}, 0},
+	} {
+		g, asked := rollRevertHarness(t, tc.rollout, tc.watched, tc.reverted)
+		if final := g.run(t); final != tc.final {
+			t.Fatalf("%s: final = %q, finals %v", tc.name, final, g.finals)
 		}
-	}
-	if n := strings.Count(strings.Join(g.steps, ","), "rollout"); n != 2 {
-		t.Fatalf("steps = %v, want the roll's rollout wait and the revert's", g.steps)
-	}
-}
-
-// A rollout that is confirmed and then fails its watch time is reverted the
-// same way, with the watch's finding as the why.
-func TestWorkflowRollRevertsWhatTheWatchFinds(t *testing.T) {
-	g, asked := rollRevertHarness(t, []RolloutResult{{Confirmed: true, Live: []string{"factory-gateway"}}}, RollWatched{Why: "the gateway answers its health path with 503"}, RollReverted{PR: 12})
-	if final := g.run(t); final != "failed" {
-		t.Fatalf("final = %q, finals %v", final, g.finals)
-	}
-	if want := []string{"9 the gateway answers its health path with 503"}; !slices.Equal(*asked, want) {
-		t.Fatalf("reverts asked %q, want %q", *asked, want)
-	}
-	if reason := g.finals[0][1]; !strings.Contains(reason, "rollout live: factory-gateway; the gateway answers its health path with 503; pull request #12 reverted it") {
-		t.Fatalf("reason = %q", reason)
-	}
-}
-
-// A roll that holds through its watch time ends done and reverts nothing.
-func TestWorkflowRollWatchedAndHeldEndsDone(t *testing.T) {
-	g, asked := rollRevertHarness(t, []RolloutResult{{Confirmed: true, Live: []string{"factoryd"}}}, RollWatched{}, RollReverted{PR: 12})
-	if final := g.run(t); final != "done" {
-		t.Fatalf("final = %q, finals %v", final, g.finals)
-	}
-	if len(*asked) != 0 {
-		t.Fatalf("reverts asked %q, want none", *asked)
-	}
-	if reason := g.finals[0][1]; !strings.Contains(reason, "no smoke check or alert failed in the 10m0s after it") {
-		t.Fatalf("reason = %q", reason)
-	}
-}
-
-// A revert whose pull request stands open but did not merge names that pull
-// request and the human's choice: merge it, or revert by hand.
-func TestWorkflowRollRevertPullRequestThatDoesNotMergeIsNamed(t *testing.T) {
-	g, _ := rollRevertHarness(t, []RolloutResult{{}}, RollWatched{}, RollReverted{PR: 12, Why: "the bot's merge failed: refused"})
-	if final := g.run(t); final != "failed" {
-		t.Fatalf("final = %q, finals %v", final, g.finals)
-	}
-	want := "pull request #12 reverts it and did not merge: the bot's merge failed: refused. Merge it once it can, or revert the roll's merge on main by hand."
-	if reason := g.finals[0][1]; !strings.Contains(reason, want) {
-		t.Fatalf("reason = %q, want it to contain %q", reason, want)
-	}
-}
-
-// A revert that does not merge leaves the cluster as it was: the roll ends
-// failed, and the reason names what stands in the way and what a human does.
-func TestWorkflowRollRevertThatDoesNotMergeNamesTheHumansStep(t *testing.T) {
-	g, _ := rollRevertHarness(t, []RolloutResult{{}}, RollWatched{}, RollReverted{Why: "the revert of abc1234 conflicts with main, which moved on since the merge"})
-	if final := g.run(t); final != "failed" {
-		t.Fatalf("final = %q, finals %v", final, g.finals)
-	}
-	reason := g.finals[0][1]
-	if !strings.Contains(reason, "the revert did not merge: the revert of abc1234 conflicts with main, which moved on since the merge. Revert the roll's merge on main by hand.") {
-		t.Fatalf("reason = %q", reason)
-	}
-	if n := strings.Count(strings.Join(g.steps, ","), "rollout"); n != 1 {
-		t.Fatalf("steps = %v: the revert's rollout was awaited though no revert merged", g.steps)
-	}
-}
-
-// The revert's rollout never confirms: the roll ends failed and names the
-// pull request and where to look.
-func TestWorkflowRollRevertNotConfirmedNamesWhereToLook(t *testing.T) {
-	g, _ := rollRevertHarness(t, []RolloutResult{{}}, RollWatched{}, RollReverted{PR: 12})
-	if final := g.run(t); final != "failed" {
-		t.Fatalf("final = %q, finals %v", final, g.finals)
-	}
-	if reason := g.finals[0][1]; !strings.Contains(reason, "pull request #12 reverted it, and the previous images do not run within 30m0s. Look at the Deployments of the factory namespace.") {
-		t.Fatalf("reason = %q", reason)
+		if tc.asked != nil && !slices.Equal(*asked, tc.asked) {
+			t.Fatalf("%s: reverts asked %q, want %q", tc.name, *asked, tc.asked)
+		}
+		for _, want := range tc.reasons {
+			if reason := g.finals[0][1]; !strings.Contains(reason, want) {
+				t.Fatalf("%s: reason = %q, want it to name %q", tc.name, reason, want)
+			}
+		}
+		if n := strings.Count(strings.Join(g.steps, ","), "rollout"); tc.rollouts != 0 && n != tc.rollouts {
+			t.Fatalf("%s: steps = %v, want %d rollout waits", tc.name, g.steps, tc.rollouts)
+		}
 	}
 }

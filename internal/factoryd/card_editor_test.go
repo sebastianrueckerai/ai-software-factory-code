@@ -163,6 +163,20 @@ func editGateway(status int, body string) *httptest.Server {
 	}))
 }
 
+// editPass runs the editor's pass and fails the test on its error.
+func editPass(t *testing.T, w *CardEditor) {
+	t.Helper()
+	editPass(t, w)
+}
+
+// editPasses runs the editor's pass n times over its cases.
+func editPasses(t *testing.T, w *CardEditor, n int) {
+	t.Helper()
+	for range n {
+		editPass(t, w)
+	}
+}
+
 func editCase() Case {
 	return Case{ID: 5, TaskID: "t1", Repository: "o/r", Kind: CaseCheckinHuman, Status: CaseAtHuman}
 }
@@ -235,9 +249,8 @@ func TestCardEditorRefusalNamesTheReplacement(t *testing.T) {
 	}
 }
 
-// A case at the human gets its edit from one call booked on the project's
-// chat task, not the card; the facts carry the steps' findings and the
-// digest's head line, each effect lands on its choice's value in the
+// A case at the human gets its edit from one call booked on the project's chat task, not the
+// card. The facts carry the steps' findings, each effect lands on its choice's value in the
 // choices' order, and the edit holds the ask it read.
 func TestCardEditorEditsACaseOnTheJudgmentBudget(t *testing.T) {
 	var body []byte
@@ -254,9 +267,7 @@ func TestCardEditorEditsACaseOnTheJudgmentBudget(t *testing.T) {
 	store := editCaseStore(c,
 		CaseStep{ID: 1, Rung: 1, Actor: CheckinDecider, Found: "the check-in found a green build", Outcome: StepHandedUp},
 		CaseStep{ID: 2, Rung: 2, Actor: "factory agent", Found: "rung two found the last review approved", Decision: ActExtend, Grounds: "one more session ends it", Outcome: StepHandedUp})
-	if err := cardEditor(store, gw).Pass(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	editPass(t, cardEditor(store, gw))
 	if task != "t-chat-proj-2026-11" || purpose != policy.PurposeBrief || card != policy.ClassCoder {
 		t.Fatalf("the call's task %q purpose %q card %q, want the chat task t-chat-proj-2026-11, brief and the card's class coder", task, purpose, card)
 	}
@@ -305,9 +316,7 @@ func TestCardEditorRefusesASumInTheSummary(t *testing.T) {
 	}))
 	defer gw.Close()
 	store := editCaseStore(editCase())
-	if err := cardEditor(store, gw).Pass(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	editPass(t, cardEditor(store, gw))
 	if len(bodies) != 2 || !strings.Contains(bodies[1], "`summary` names the sum") {
 		t.Fatalf("rung 1 lacks the refusal: %v", bodies)
 	}
@@ -333,9 +342,7 @@ func TestCardEditorReadsTheCardsLife(t *testing.T) {
 		read = append(read, taskID)
 		return editLife(ctx, taskID)
 	}
-	if err := w.Pass(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	editPass(t, w)
 	if len(read) != 1 || read[0] != "t1" {
 		t.Fatalf("the editor read the lives of %v, want t1's once", read)
 	}
@@ -354,9 +361,7 @@ func TestCardEditorReadsTheCardsLife(t *testing.T) {
 	w.CardDigest = func(context.Context, string) (CardDigest, error) {
 		return CardDigest{}, errors.New("the timeline does not read")
 	}
-	if err := w.Pass(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	editPass(t, w)
 	if body != nil || store.marks[5] != "the card's life: the timeline does not read" || len(store.events) != 1 {
 		t.Fatalf("an unread life: call %s, mark %q, events %v; want no call, the case marked and the failure recorded", body, store.marks[5], store.events)
 	}
@@ -382,9 +387,7 @@ func TestCardEditorTakesThePolicysTimeout(t *testing.T) {
 			v.Document.Limits.SupervisorTimeout = tt.bound
 			return v
 		}
-		if err := w.Pass(context.Background()); err != nil {
-			t.Fatal(err)
-		}
+		editPass(t, w)
 		if _, filed := store.edits[5]; filed != tt.filed || (store.marks[5] != "") == tt.filed {
 			t.Fatalf("bound %s: filed %v, failure %q; want filed %v", tt.bound, filed, store.marks[5], tt.filed)
 		}
@@ -405,9 +408,7 @@ func TestCardEditorFallback(t *testing.T) {
 			gw := editGateway(tt.status, tt.body)
 			defer gw.Close()
 			store := editCaseStore(editCase())
-			if err := cardEditor(store, gw).Pass(context.Background()); err != nil {
-				t.Fatal(err)
-			}
+			editPass(t, cardEditor(store, gw))
 			if _, ok := store.edits[5]; ok {
 				t.Fatal("a failed call filed an edit")
 			}
@@ -432,11 +433,7 @@ func TestCardEditorMarksTerminalFailures(t *testing.T) {
 	w.CardDigest = func(context.Context, string) (CardDigest, error) {
 		return CardDigest{}, terminalError("the card has no timeline")
 	}
-	for range 2 {
-		if err := w.Pass(context.Background()); err != nil {
-			t.Fatal(err)
-		}
-	}
+	editPasses(t, w, 2)
 	if want := EditTerminal + "the card's life: the card has no timeline"; !strings.HasPrefix(store.marks[5], want) {
 		t.Fatalf("the mark %q, want it to open with %q", store.marks[5], want)
 	}
@@ -445,11 +442,9 @@ func TestCardEditorMarksTerminalFailures(t *testing.T) {
 	}
 }
 
-// The edit rides the brief purpose, so the gateway takes it on the judgment
-// budget, and names the card's class, which the provider-limit hold holds
-// it under; a refusal marks the case with the gateway's decision and
-// reason. The next pass's refusal of the same kind, whose reason names
-// other figures, keeps the mark and records no second edit_failed.
+// The edit rides the brief purpose, so the gateway takes it on the judgment budget. A
+// refusal marks the case with the gateway's decision and reason, and the next pass's refusal
+// of the same kind keeps the mark and records no second edit_failed.
 func TestCardEditorMarksARefusal(t *testing.T) {
 	for _, tt := range []struct {
 		decision, message, mark string
@@ -472,11 +467,7 @@ func TestCardEditorMarksARefusal(t *testing.T) {
 		}))
 		store := editCaseStore(editCase())
 		w := cardEditor(store, gw)
-		for range 2 {
-			if err := w.Pass(context.Background()); err != nil {
-				t.Fatal(err)
-			}
-		}
+		editPasses(t, w, 2)
 		gw.Close()
 		if purpose != policy.PurposeBrief || card != policy.ClassCoder {
 			t.Errorf("%s: the call's purpose is %q, its card %q; want %q and the card's class coder", tt.decision, purpose, card, policy.PurposeBrief)
@@ -498,11 +489,7 @@ func TestCardEditorMarksASpentJudgmentBudgetOnce(t *testing.T) {
 	defer gw.Close()
 	store := editCaseStore(editCase())
 	w := cardEditor(store, gw)
-	for range 2 {
-		if err := w.Pass(context.Background()); err != nil {
-			t.Fatal(err)
-		}
-	}
+	editPasses(t, w, 2)
 	if want := "judgment budget spent"; store.marks[5] != want {
 		t.Fatalf("the case's mark = %q, want %q", store.marks[5], want)
 	}
@@ -527,9 +514,7 @@ func TestCardEditorMasksSecretsInTheCaseFacts(t *testing.T) {
 	defer gw.Close()
 	store := editCaseStore(editCase(),
 		CaseStep{ID: 1, Rung: 1, Found: "cloned https://user:pass@host/r.git with Authorization: Bearer abc123def456ghi789", Outcome: StepHandedUp})
-	if err := cardEditor(store, gw).Pass(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	editPass(t, cardEditor(store, gw))
 	for _, leak := range []string{"user:pass", "abc123def456ghi789"} {
 		if strings.Contains(string(body), leak) {
 			t.Errorf("the facts carry %q: %s", leak, body)
@@ -556,11 +541,7 @@ func TestCardEditorSkipsASpentProjectAndTakesItUpAgain(t *testing.T) {
 	store := editCaseStore(editCase())
 	store.chatSpent = 1e6
 	w := cardEditor(store, gw)
-	for range 2 {
-		if err := w.Pass(context.Background()); err != nil {
-			t.Fatal(err)
-		}
-	}
+	editPasses(t, w, 2)
 	if calls != 0 || store.marks[5] != "judgment budget spent" || len(store.events) != 1 {
 		t.Fatalf("calls %d, mark %q, events %d; want no call, the mark once and one event", calls, store.marks[5], len(store.events))
 	}
@@ -569,9 +550,7 @@ func TestCardEditorSkipsASpentProjectAndTakesItUpAgain(t *testing.T) {
 		t.Fatalf("the face's info = %q, want the digest's", face.Info)
 	}
 	store.chatSpent = 0
-	if err := w.Pass(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	editPass(t, w)
 	if calls != 1 || store.edits[5].Headline != "The check-in stopped the card on an edit outside the exporter." {
 		t.Fatalf("after the raise: calls %d, edit %+v; want one call and the edit", calls, store.edits[5])
 	}
@@ -657,9 +636,7 @@ func TestCardEditorMasksLineStartTokensAndQuotedHeaders(t *testing.T) {
 	store := editCaseStore(editCase(),
 		CaseStep{ID: 1, Rung: 1, Found: "the request:\nAuthorization: token " + token + "\nBearer " + bearer + "\nend", Outcome: StepHandedUp},
 		CaseStep{ID: 2, Rung: 2, Found: `it ran curl -H "Authorization: Bearer ` + bearer + `" https://host/x`, Outcome: StepHandedUp})
-	if err := cardEditor(store, gw).Pass(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	editPass(t, cardEditor(store, gw))
 	if _, ok := store.edits[5]; !ok || len(store.marks) != 0 {
 		t.Fatalf("edits %v, marks %v; want the edit filed", store.edits, store.marks)
 	}
@@ -679,9 +656,7 @@ func TestCardEditorPassTakesAShareOfEachProject(t *testing.T) {
 	gw := editGateway(http.StatusOK, `{}`)
 	defer gw.Close()
 	store := &fakeEditStore{}
-	if err := cardEditor(store, gw).Pass(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	editPass(t, cardEditor(store, gw))
 	if !slices.Equal(store.perRepo, []int{10}) {
 		t.Fatalf("the shares asked = %v, want one of 10 (20 over the version's two projects)", store.perRepo)
 	}
@@ -702,18 +677,12 @@ func TestCardEditorMakesNoCallToARefusingBudgetUntilItGrows(t *testing.T) {
 	store := editCaseStore(editCase())
 	store.cases = append(store.cases, Case{ID: 6, TaskID: "t1", Repository: "o/r", Kind: CasePolicyClass, Status: CaseAtHuman})
 	w := cardEditor(store, gw)
-	for range 5 {
-		if err := w.Pass(context.Background()); err != nil {
-			t.Fatal(err)
-		}
-	}
+	editPasses(t, w, 5)
 	if calls != 1 || len(store.events) != 2 {
 		t.Fatalf("calls %d, events %d after five passes; want one call (the second case waits too) and one event per case", calls, len(store.events))
 	}
 	store.chatRaise = 1
-	if err := w.Pass(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	editPass(t, w)
 	if calls != 2 {
 		t.Fatalf("calls %d after the raise, want a second", calls)
 	}
@@ -728,12 +697,9 @@ func (c frozenChat) Call(ctx context.Context, taskID, alias string, in CheckinRe
 		&policy.Refusal{Decision: gateway.RefusedProviderLimit, Reason: "Usage limit reached for 5 hour", Until: c.until})
 }
 
-// The named refusal of a frozen class sets the case's wake and the pass
-// skips a case whose wake is ahead, so the edit waits at the wake and the
-// case-wake pass is the retry driver: one row per freeze, the wake at the
-// reset plus the margin, the pass waking the case then. A check-in inside
-// the same hold records "not run, the class is frozen until <reset>" and
-// raises no flag.
+// The named refusal of a frozen class sets the case's wake, and the pass skips a case whose
+// wake is ahead. The wake is the reset plus the margin, and the pass wakes the case then.
+// A check-in inside the same hold records that the class is frozen and raises no flag.
 func TestEditWakeAtReset(t *testing.T) {
 	g := newMonitorRig(t)
 	ctx := context.Background()
@@ -850,9 +816,7 @@ func TestCardEditorEditsAHumanCardAsThePolicysClassesBrief(t *testing.T) {
 		v.Document.Classes = map[string]policy.Class{"alpha": {}, "beta": {SupervisorModel: "bb"}, policy.ClassCoder: {SupervisorModel: "supervisor"}}
 		return v
 	}
-	if err := w.Pass(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	editPass(t, w)
 	if model != "bb" || card != "alpha,beta,coder" {
 		t.Fatalf("the call's model %q card %q, want bb and alpha,beta,coder", model, card)
 	}

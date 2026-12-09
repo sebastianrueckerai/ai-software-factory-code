@@ -163,14 +163,8 @@ func seedBlindPlan(t *testing.T, store *fakeStore, p Plan, rows []PlanProof) {
 	}
 }
 
-// The gate's runs of a plan's criteria, in plan order, on its proof rows,
-// then the hold-outs in idx order: an invariant makes no run, it reads the head's checks, keeping its suite as a
-// directory of the repository; a stored proof runs blind with its file, a
-// flagged one too, which makes no entry and opens; an opened proof runs
-// by suite and name from the tree; a test criterion without a stored or
-// opened row is held, late when the store happened without it, and never
-// opens; a judgement criterion's proof runs and is held as a test
-// criterion's, and a human one's runs, and it makes no run without one.
+// The gate runs a plan's criteria in plan order on their proof rows, then the hold-outs in idx order.
+// An invariant makes no run and reads the head's checks. A test criterion with no stored or opened row is held.
 func TestGateRunsOpenAndHoldTheProofs(t *testing.T) {
 	rows := blindRows()
 	runs := gateRuns(blindPlan(), rows)
@@ -218,11 +212,8 @@ func TestGateRunsOpenAndHoldTheProofs(t *testing.T) {
 	}
 }
 
-// A carried test criterion (kind test naming its suite and its test's
-// name) runs from the tree as an opened proof does, its suite through
-// goPackage and no file, and never a held row - not even once a store
-// happened without it, where a criterion of the same kind that names
-// neither (filed before a kind test criterion named them) is held, late.
+// A carried test criterion (kind test naming its suite and test) runs from the tree like an opened proof,
+// through goPackage and with no file. It is never a held row, even when a store happened without it.
 func TestGateRunsACarriedTestFromTheTree(t *testing.T) {
 	p := Plan{Criteria: []PlanCriterion{
 		{ID: "door_open", Kind: CriterionTest, Claim: "a door opens for its key", Inputs: "POST /doors/1/open with key 7", Expected: "200",
@@ -258,10 +249,8 @@ func TestGateRunsACarriedTestFromTheTree(t *testing.T) {
 	}
 }
 
-// An opened proof's finding names the criterion or the hold-out, why it
-// opened at the head, its path, its claim with its inputs and expected
-// numbers, its code and the output the builder needs; a flagged one had
-// no blind try and has no output.
+// An opened proof's finding names the criterion or hold-out, why it opened, its path, claim, code and
+// the output the builder needs. A flagged proof had no blind try and has no output.
 func TestOpenedFindingCarriesTheCriterionTheCodeAndTheOutput(t *testing.T) {
 	runs := gateRuns(blindPlan(), blindRows())
 	const sizeText = "The criterion: A size over the bound is refused. Inputs: POST /api/sizes with 3.75 against a bound of 3.5. Expected: 400 and no row in the store."
@@ -301,12 +290,8 @@ func TestOpenedFindingCarriesTheCriterionTheCodeAndTheOutput(t *testing.T) {
 	}
 }
 
-// The report's verdicts, hand-derived one per outcome and kind: only a
-// pass meets its criterion; an outcome the run lost is no report (a gate
-// that runs and reports nothing does not pass); a held criterion is unmet
-// without a run and no finding, since the builder cannot act on it, and
-// a late one is a card line, for the human; the evidence is one line of
-// at most 200 characters.
+// Only a pass meets its criterion. A lost outcome is no report, so the gate does not pass.
+// A held criterion is unmet with no run and no finding. The evidence is one line of at most 200 characters.
 func TestCriteriaReportVerdicts(t *testing.T) {
 	held := "criterion t_held: no stored proof yet"
 	late := "Criterion t_late has no stored proof: the prover filed before a later revision added it."
@@ -417,13 +402,8 @@ func TestShortenEvidenceCutsOnACharacterBoundary(t *testing.T) {
 	}
 }
 
-// A run's outcome, or why there is none: the entry never reported (the
-// worker's own error first), check test wrote no report (its exit and the
-// output's last line say why), or the report's reading. A package that
-// did not build is followed by the compiler's errors: gotestsum's ===
-// Errors block, at most 20 lines, or the output's last lines less the
-// module downloads and pg-test.sh's banner, so the card's line shows the
-// compiler's line.
+// A run's outcome, or why there is none: no report from the entry, no report from the check, or the report.
+// A package that did not build is followed by the compiler's errors, at most 20 lines.
 func TestProofResultReadsTheRunOrSaysWhyThereIsNone(t *testing.T) {
 	moved := "proofs mode: refs/pull/9/head is at c2, not the gated head c1: the pull request moved"
 	busy := "another bash check (pid 7) runs in this checkout: wait for it to end, then run this one again"
@@ -598,10 +578,8 @@ func TestGateCriteriaRunsOnADeltaCard(t *testing.T) {
 	}
 }
 
-// The successor that carries the integration card's key runs the gate on
-// its own head as the card would; the rows land on the plan-filed
-// integration card, where the plan's rows stand. Its sessions get the
-// gate's opened proofs.
+// The successor that carries the integration card's key runs the gate on its own head.
+// Its rows land on the plan-filed integration card, and its sessions get the gate's opened proofs.
 func TestGateCriteriaRunsOnASuccessorOfTheIntegrationCard(t *testing.T) {
 	ctx := context.Background()
 	kube := newFakeKube()
@@ -644,12 +622,8 @@ func TestGateCriteriaRunsOnASuccessorOfTheIntegrationCard(t *testing.T) {
 	}
 }
 
-// A plan that names no criteria names no proof: a card finding for the
-// human, no sandbox, no stand. A plan whose gate criteria are all tests or judgements runs
-// no sandbox either: each, with no stored proof yet, is its unmet row and
-// no finding, a test one's the gate's and a judgement one's with no
-// verdict, so the plan's close never counts it unjudged and the builder
-// is never sent after a proof it cannot write.
+// A plan with no criteria names no proof: a card finding for the human, no sandbox, no stand.
+// A plan whose criteria are all tests or judgements runs no sandbox. Each is an unmet row with no finding.
 func TestGateCriteriaFindsAPlanWithoutARun(t *testing.T) {
 	const held = "criterion green_login: no stored proof yet"
 	for name, criteria := range map[string]string{
@@ -704,10 +678,8 @@ func TestGateCriteriaFindsAPlanWithoutARun(t *testing.T) {
 	}
 }
 
-// A gate run on a card's pull request records the head it judged and
-// wrote the plan's rows for, on the card: the plan's close counts those
-// rows as main's only when the pull request merged at that head. A run on
-// main's head records none: the plan's own record of the run serves it.
+// A gate run on a card's pull request records the head it judged. The plan's close counts those rows
+// as main's only when the pull request merged at that head. A run on main's head records none.
 func TestGateCriteriaRecordsTheHeadItJudged(t *testing.T) {
 	const criterion = `{"id":"green_login","kind":"test","claim":"a login with the right password answers 200",` +
 		`"inputs":"POST /login as ada with the right password","expected":"200 and a session cookie"}`
@@ -721,7 +693,7 @@ func TestGateCriteriaRecordsTheHeadItJudged(t *testing.T) {
 		{"on main's head", 0, "m1", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r, _, store := newTestRunner(t, seedCriteriaPlan(t), newFakeKube(), &fakeObjectStore{})
+			r, _, _, store := soloRig(t, seedCriteriaPlan(t))
 			seedPlan(t, store, map[string]string{"integ": RoleIntegration}, criterion)
 			if _, err := execActivity(t, r, ActivityGateCriteria, "t1", tc.pr, tc.head, ""); err != nil {
 				t.Fatal(err)
@@ -739,11 +711,8 @@ func TestGateCriteriaRecordsTheHeadItJudged(t *testing.T) {
 	}
 }
 
-// An invariant criterion reads the required checks of the checked head,
-// which a cheap queue turn leaves at the head before its sync: the run's
-// record then names no head, so no merge matches it and the plan's close
-// runs the gate on main. With the checks of the judged head itself, the
-// record names that head.
+// An invariant criterion reads the checks of the checked head. When they are another head's, the record
+// names no head, so no merge matches it and the close runs the gate on main.
 func TestGateCriteriaRecordsNoHeadForAnotherHeadsChecks(t *testing.T) {
 	for _, tc := range []struct {
 		name, checked, want string
@@ -753,7 +722,7 @@ func TestGateCriteriaRecordsNoHeadForAnotherHeadsChecks(t *testing.T) {
 		{"no checked head", "", "9@c1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r, hub, store := newTestRunner(t, seedCriteriaPlan(t), newFakeKube(), &fakeObjectStore{})
+			r, _, hub, store := soloRig(t, seedCriteriaPlan(t))
 			seedBlindPlan(t, store, Plan{Criteria: []PlanCriterion{{ID: "all_green", Kind: CriterionInvariant, Suite: "./..."}}}, nil)
 			hub.statuses = map[string]string{cmp.Or(tc.checked, "c1"): statusBody("success", [4]string{"success", "pr / check", "", ""})}
 			if _, err := runCriteriaChecked(t, r, tc.checked); err != nil {
@@ -772,12 +741,8 @@ func TestGateCriteriaRecordsNoHeadForAnotherHeadsChecks(t *testing.T) {
 	}
 }
 
-// A gate run on the pull request of a card that ended undelivered, as an
-// attempt still running after a human closed the card, writes no row: the
-// rows on the plan's integration card stand as they were, and its error is
-// terminal, so no retry runs the proofs pod again. The card's own run
-// while it is open writes them, as the close's run on main and its run on
-// a merged integration card's pull request.
+// A gate run on the pull request of a card that ended undelivered writes no row, and its error is
+// terminal. The card's own run while it is open, and the close's run on main, write rows.
 func TestGateCriteriaOfACardThatEndedWritesNoRow(t *testing.T) {
 	const criterion = `{"id":"green_login","kind":"test","claim":"a login with the right password answers 200",` +
 		`"inputs":"POST /login as ada with the right password","expected":"200 and a session cookie"}`
@@ -797,7 +762,7 @@ func TestGateCriteriaOfACardThatEndedWritesNoRow(t *testing.T) {
 			ctx := context.Background()
 			task := seedCriteriaPlan(t)
 			task.Status, task.MergeCommit = tc.status, tc.merge
-			r, _, store := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
+			r, _, _, store := soloRig(t, task)
 			seedPlan(t, store, map[string]string{"integ": RoleIntegration}, criterion)
 			old := []CriterionVerdict{{Criterion: "green_login", Verdict: "met", Evidence: "before", Kind: CriterionTest}}
 			if err := store.PutCriteriaVerdicts(ctx, "t1", CriteriaSourceGate, FactoryDecider, old); err != nil {
@@ -812,12 +777,8 @@ func TestGateCriteriaOfACardThatEndedWritesNoRow(t *testing.T) {
 	}
 }
 
-// The gate runs a carried test criterion's named test from the head's
-// tree with no proof row: present and green it meets its criterion, and
-// absent at the head is a builder finding naming the missing test, its
-// unmet row's evidence the same line. Never a held row or a card line,
-// and never the prover's wait - under a policy that runs a prover, the
-// plan owes no proof, so no proofsNotStored ask.
+// The gate runs a carried test criterion's named test from the head's tree with no proof row. Present
+// and green it is met. Absent it is a builder finding. It is never held and never waits for the prover.
 func TestGateCriteriaRunsACarriedTestFromTheTree(t *testing.T) {
 	ctx := context.Background()
 	const criterion = `{"id":"door_open","kind":"test","claim":"a door opens for its key","inputs":"POST /doors/1/open with key 7","expected":"200",` +
@@ -895,10 +856,8 @@ func TestGateCriteriaRunsACarriedTestFromTheTree(t *testing.T) {
 	}
 }
 
-// The gate on main's head, pr 0, fetches the head it was given by its
-// commit, which stands though main moves on,
-// writes its rows on the integration card as on a pull request's head, and
-// comments on no pull request.
+// The gate on main's head fetches the head it was given and writes its rows on the integration card.
+// It comments on no pull request.
 func TestGateCriteriaOnMainFetchesMainAndCommentsOnNoPullRequest(t *testing.T) {
 	kube := newFakeKube()
 	objects := &fakeObjectStore{}
@@ -932,12 +891,8 @@ func TestGateCriteriaOnMainFetchesMainAndCommentsOnNoPullRequest(t *testing.T) {
 	}
 }
 
-// A test criterion whose proof the plan's prover has not stored yet asks
-// the human to wait, while the prover is open or still to open: the held
-// rows stand, and the answer runs the gate again. A prover that ended
-// without a store, or one that never opens because the plan's foundation
-// card ended closed or failed, asks nothing: each test criterion is an
-// unmet row.
+// A test criterion whose proof the prover has not stored yet asks the human to wait, and the answer
+// runs the gate again. A prover that ended without a store, or never opens, asks nothing.
 func TestGateCriteriaWaitsForAProverThatIsNotDone(t *testing.T) {
 	const tests = `{"id":"green_login","kind":"test","claim":"a login answers 200","inputs":"POST /login","expected":"200"},` +
 		`{"id":"door","kind":"test","claim":"a door opens","inputs":"POST /doors/1/open","expected":"200"}`
@@ -958,8 +913,7 @@ func TestGateCriteriaWaitsForAProverThatIsNotDone(t *testing.T) {
 		{"a foundation card failed", "", "failed", proverPolicy, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			kube := newFakeKube()
-			r, _, store := newTestRunner(t, seedCriteriaPlan(t), kube, &fakeObjectStore{})
+			r, _, _, store := soloRig(t, seedCriteriaPlan(t))
 			r.cfg.Policy = tc.policy
 			roles := map[string]string{"integ": RoleIntegration}
 			if tc.foundation != "" {
@@ -1016,12 +970,8 @@ func TestGateCriteriaWaitingRunsNoPod(t *testing.T) {
 	}
 }
 
-// A judgement criterion a later revision added after the prover filed is
-// held as a test criterion is: its line and a card finding say so, for
-// the human, since no session can prove it, and its row is an unmet
-// judgement with no verdict, so it counts as judged. A
-// plan of such criteria alone runs nothing and says so on the pull
-// request.
+// A judgement criterion added after the prover filed is held like a test criterion. Its line and a card
+// finding say so, and its row is an unmet judgement with no verdict. A plan of such criteria runs nothing.
 func TestGateCriteriaHoldsALateJudgementCriterion(t *testing.T) {
 	kube := newFakeKube()
 	objects := &fakeObjectStore{}
@@ -1052,10 +1002,8 @@ func TestGateCriteriaHoldsALateJudgementCriterion(t *testing.T) {
 	}
 }
 
-// A judgement or a human criterion's proof is the prover's too: a plan
-// with no test criterion waits for it as well and runs nothing. The
-// judgement criterion's row is unmet with no verdict, held; the human
-// one gets none.
+// A judgement or human criterion's proof is the prover's too: a plan with no test criterion waits
+// for it and runs nothing. The judgement row is unmet and held, and the human one gets none.
 func TestGateCriteriaWaitsForAJudgementOrHumanProof(t *testing.T) {
 	for kind, tc := range map[string]struct {
 		criterion string
@@ -1067,8 +1015,7 @@ func TestGateCriteriaWaitsForAJudgementOrHumanProof(t *testing.T) {
 		CriterionHuman: {`{"id":"pages_ok","kind":"human","claim":"The pages read well","evidence":"Open /sizes"}`, nil},
 	} {
 		t.Run(kind, func(t *testing.T) {
-			kube := newFakeKube()
-			r, hub, store := newTestRunner(t, seedCriteriaPlan(t), kube, &fakeObjectStore{})
+			r, kube, hub, store := soloRig(t, seedCriteriaPlan(t))
 			r.cfg.Policy = proverPolicy
 			seedPlan(t, store, map[string]string{"integ": RoleIntegration}, tc.criterion+`,{"id":"all_green","kind":"invariant","suite":"./..."}`)
 			store.tasks["t-prove"] = Task{ID: "t-prove", Status: "running", Repository: "sf/repo", Parent: "plan1", Source: SourceProver, Kind: "agent"}
@@ -1105,15 +1052,9 @@ func seedProofRows(t *testing.T, store *fakeStore) {
 	}
 }
 
-// The gate runs the plan's stored proofs and invariants in one sandbox
-// pod, its list posted to the worker's message port under a bearer only
-// the pod's hash names, never in the pod's spec. A stored proof is
-// written first, an opened one runs from the tree; a flagged proof makes
-// no run and opens, a criterion's or a hold-out's. A criterion with no
-// proof once the store happened came after the prover filed: its unmet
-// row says so, and so does a finding. The stored hold-outs run last,
-// blind: a green one's verdict is on the timeline line alone, by entry
-// id, and nothing the gate writes names it.
+// The gate runs the stored proofs and invariants in one sandbox pod, its list posted to the worker
+// under a bearer that only the pod's hash names. Stored proofs run first, opened ones from the tree,
+// and the hold-outs last, blind: a green one's verdict is on the timeline line alone, by entry id.
 func TestGateCriteriaRunsTheStoredProofs(t *testing.T) {
 	kube := newFakeKube()
 	objects := &fakeObjectStore{}
@@ -1249,13 +1190,9 @@ func runCriteriaWithPods(t *testing.T, r *Runner, kube *fakeKube, bodies ...stri
 	return res, errs
 }
 
-// The gate's one blind try per stored proof: a green one stays stored and
-// meets its criterion, blind; any other outcome, and a flagged proof,
-// opens it: the finding carries the criterion, the code and the output,
-// a proof_opened event on the card and on the plan records it, and its
-// row turns opened. An opened proof runs from the tree, marked changed
-// when its file there is not its code. A green hold-out stays out of
-// every surface; one that opens is named by its own id, its claim public.
+// The gate makes one blind try per stored proof. A green one stays stored and meets its criterion.
+// Any other outcome opens it with a finding, a proof_opened event and an opened row. A green hold-out
+// stays out of every surface, and one that opens is named by its own id.
 func TestGateCriteriaOpensTheBlindProofsThatAreNotGreen(t *testing.T) {
 	ctx := context.Background()
 	kube := newFakeKube()
@@ -1400,11 +1337,8 @@ func TestGateCriteriaOpensTheBlindProofsThatAreNotGreen(t *testing.T) {
 	}
 }
 
-// An opened proof runs from the tree at the head: a path that holds no
-// file there makes no run, and the finding names the path and carries the
-// code; a file there runs, and a red run is its line, as any criterion's;
-// a file past Forgejo's answer bound runs too, changed. None opens
-// anything.
+// An opened proof runs from the tree at the head. A path with no file there makes no run, and the
+// finding names the path. A file there runs, and a file past Forgejo's answer bound runs as changed.
 func TestGateCriteriaRunsAnOpenProofFromTheTree(t *testing.T) {
 	ctx := context.Background()
 	plan := Plan{Criteria: blindPlan().Criteria[1:2]}
@@ -1485,8 +1419,7 @@ func TestGateCriteriaOpensAProofOnce(t *testing.T) {
 		return len(rows) == 1 && rows[0].State == ProofOpened
 	}
 
-	kube := newFakeKube()
-	r, _, store := newTestRunner(t, seedCriteriaPlan(t), kube, &fakeObjectStore{})
+	r, kube, _, store := soloRig(t, seedCriteriaPlan(t))
 	proofsWorker(t, r)
 	seedBlindPlan(t, store, plan, blindRows()[:1])
 	results, errs := runCriteriaWithPods(t, r, kube, red)
@@ -1521,12 +1454,8 @@ func TestGateCriteriaOpensAProofOnce(t *testing.T) {
 	}
 }
 
-// A blind proof the worker never started had no try: a pod that ended
-// before it, or an entry the worker could not start (its budget ran out,
-// or its file could not be placed). It stays
-// stored and opens nothing; a criterion's row is unmet and its line,
-// which carries no code, is the finding; a hold-out stays out of every
-// surface, its verdict on the line unrunnable.
+// A blind proof the worker never started had no try. It stays stored and opens nothing. A criterion's
+// row is unmet with a line and no code, and a hold-out stays out of every surface.
 func TestGateCriteriaKeepsABlindProofThePodNeverRan(t *testing.T) {
 	ctx := context.Background()
 	plan := Plan{Criteria: []PlanCriterion{{ID: "all_green", Kind: CriterionInvariant, Suite: "./..."}, blindPlan().Criteria[0]}}
@@ -1613,8 +1542,7 @@ func TestGateCriteriaEscalatesAWorkerThatRanNoEntry(t *testing.T) {
 // activity runs again: a gate without its stored proofs would mark every
 // test criterion unmet. No pod, no row.
 func TestGateCriteriaRetriesAProofsReadThatFails(t *testing.T) {
-	kube := newFakeKube()
-	r, hub, store := newTestRunner(t, seedCriteriaPlan(t), kube, &fakeObjectStore{})
+	r, kube, hub, store := soloRig(t, seedCriteriaPlan(t))
 	seedProofRows(t, store)
 	r.store = &proofsUnread{store}
 	if _, err := runCriteria(t, r); err == nil || !strings.Contains(err.Error(), "plan_proofs: connection reset") {
@@ -1632,11 +1560,8 @@ func (proofsUnread) PlanProofs(context.Context, string) ([]PlanProof, error) {
 	return nil, errors.New("plan_proofs: connection reset")
 }
 
-// A proofs pod that does not take its list fails the gate, and the
-// activity runs again; nothing ran, so nothing lands. A worker that fails
-// (5xx) is asked again within the wait; one that refuses the list (4xx),
-// or a pod that has ended, is asked once or not at all, since no retry
-// changes its answer.
+// A proofs pod that does not take its list fails the gate, and the activity runs again. A worker
+// that fails (5xx) is asked again. One that refuses the list (4xx), or a pod that has ended, is not.
 func TestGateCriteriaFailsWhenThePodTakesNoList(t *testing.T) {
 	const wait = 2 * time.Second
 	for _, tc := range []struct {
@@ -1685,8 +1610,7 @@ func TestGateCriteriaFailsWhenThePodTakesNoList(t *testing.T) {
 // A list past the worker's bound would be refused at every try: the gate
 // fails for good, naming the size, and no pod starts.
 func TestGateCriteriaRefusesAListPastTheWorkersBound(t *testing.T) {
-	kube := newFakeKube()
-	r, _, store := newTestRunner(t, seedCriteriaPlan(t), kube, &fakeObjectStore{})
+	r, kube, _, store := soloRig(t, seedCriteriaPlan(t))
 	worker := proofsWorker(t, r)
 	seedPlan(t, store, map[string]string{"integ": RoleIntegration},
 		`{"id":"size_bound","kind":"test","claim":"c","inputs":"i","expected":"e"}`)
@@ -1704,10 +1628,8 @@ func TestGateCriteriaRefusesAListPastTheWorkersBound(t *testing.T) {
 	}
 }
 
-// A proofs pod whose log ends before its closing line (killed, evicted,
-// drained) keeps the runs it reported; the criterion it did not reach is
-// no report, saying the pod ended early, an unmet row, and the gate does
-// not fail while no hold-out went unreached.
+// A proofs pod whose log ends before its closing line keeps the runs it reported. The criterion it
+// did not reach is no report and an unmet row, and the gate does not fail while no hold-out went unreached.
 func TestGateCriteriaKeepsTheRunsOfAPodThatEndedEarly(t *testing.T) {
 	kube := newFakeKube()
 	objects := &fakeObjectStore{}
@@ -1806,11 +1728,8 @@ func (hungDelete) DeleteNamespace(ctx context.Context, _ string) error {
 	return ctx.Err()
 }
 
-// GateCriteria outside an activity, as the criteria gate pass runs it,
-// ends with its context: the proofs pod never leaves Pending, so the gate
-// waits on its start until the context's 100 ms end, and the sandbox's
-// teardown, detached from that context, ends at forgetNamespaceBound
-// (50 ms here) although the namespace delete hangs.
+// GateCriteria outside an activity ends with its context when the proofs pod never leaves Pending.
+// The sandbox's teardown, detached from that context, ends at forgetNamespaceBound although the delete hangs.
 func TestGateCriteriaEndsWithItsContext(t *testing.T) {
 	defer func(d time.Duration) { forgetNamespaceBound = d }(forgetNamespaceBound)
 	forgetNamespaceBound = 50 * time.Millisecond
@@ -1923,8 +1842,7 @@ func TestGateCriteriaInvariantFollowsGreenChecks(t *testing.T) {
 		"the checked head's checks": {"abcdef0123456789", "abcdef0123456789", "abcdef01"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			kube := newFakeKube()
-			r, hub, store := newTestRunner(t, seedCriteriaPlan(t), kube, &fakeObjectStore{})
+			r, kube, hub, store := soloRig(t, seedCriteriaPlan(t))
 			worker := proofsWorker(t, r)
 			seedBlindPlan(t, store, invariantPlan(), blindRows()[:1])
 			hub.statuses = map[string]string{tc.read: statusBody("success", [4]string{"success", "pr / check", "", ""})}
@@ -1959,7 +1877,7 @@ func TestGateCriteriaInvariantFollowsGreenChecks(t *testing.T) {
 // Red checks leave the invariant unmet, their findings in its line, and
 // the criterion in the result's findings.
 func TestGateCriteriaInvariantUnmetOnRedChecks(t *testing.T) {
-	r, hub, store := newTestRunner(t, seedCriteriaPlan(t), newFakeKube(), &fakeObjectStore{})
+	r, _, hub, store := soloRig(t, seedCriteriaPlan(t))
 	seedBlindPlan(t, store, Plan{Criteria: []PlanCriterion{{ID: "all_green", Kind: CriterionInvariant, Suite: "./..."}}}, nil)
 	hub.statuses = map[string]string{"c1": statusBody("failure", [4]string{"failure", "pr / check", "", ""})}
 	res, err := runCriteria(t, r)
@@ -1978,7 +1896,7 @@ func TestGateCriteriaInvariantUnmetOnRedChecks(t *testing.T) {
 // Checks still running leave the invariant no row, an older head's met
 // row included, and a card line; the next press runs the gate again.
 func TestGateCriteriaInvariantHeldOnPendingChecks(t *testing.T) {
-	r, hub, store := newTestRunner(t, seedCriteriaPlan(t), newFakeKube(), &fakeObjectStore{})
+	r, _, hub, store := soloRig(t, seedCriteriaPlan(t))
 	seedBlindPlan(t, store, Plan{Criteria: []PlanCriterion{{ID: "all_green", Kind: CriterionInvariant, Suite: "./..."}}}, nil)
 	if err := store.PutCriteriaVerdicts(context.Background(), "t1", CriteriaSourceGate, FactoryDecider,
 		[]CriterionVerdict{{Criterion: "all_green", Verdict: "met", Evidence: "the required checks passed on 0ldhead0", Kind: CriterionInvariant}}); err != nil {
@@ -2002,8 +1920,7 @@ func TestGateCriteriaInvariantHeldOnPendingChecks(t *testing.T) {
 
 // A plan whose only criterion is an invariant starts no pod.
 func TestGateCriteriaInvariantOnlyRunsNoPod(t *testing.T) {
-	kube := newFakeKube()
-	r, hub, store := newTestRunner(t, seedCriteriaPlan(t), kube, &fakeObjectStore{})
+	r, kube, hub, store := soloRig(t, seedCriteriaPlan(t))
 	seedBlindPlan(t, store, Plan{Criteria: []PlanCriterion{{ID: "all_green", Kind: CriterionInvariant, Suite: "./..."}}}, nil)
 	hub.statuses = map[string]string{"c1": statusBody("success", [4]string{"success", "pr / check", "", ""})}
 	if _, err := runCriteria(t, r); err != nil {
@@ -2036,10 +1953,8 @@ func openedGuards(hub *forgejoHub, ids ...string) (Plan, []PlanProof) {
 	return plan, rows
 }
 
-// The report's line for an invariant, by what the checks of head 0123456789
-// said: a failure's line keeps the first line of each finding, its finding
-// all of them; a failure with none names no checks; pending is a card line
-// and a line, and no proof row.
+// The report's line for an invariant, by what the checks of the head said. A failure's line keeps
+// the first line of each finding, and one with none names no checks. Pending is a card line, not a proof row.
 func TestCriteriaReportInvariantOnChecks(t *testing.T) {
 	const head = "0123456789"
 	run := []criterionRun{{id: "all_green", kind: CriterionInvariant, suite: "./...", checks: true}}

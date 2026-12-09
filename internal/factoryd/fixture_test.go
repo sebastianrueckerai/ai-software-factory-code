@@ -43,14 +43,7 @@ type fixtureSeed struct {
 func newFixtureSeed(t *testing.T, id string, issue int64) fixtureSeed {
 	t.Helper()
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "fixture"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { s.Close() })
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, events, audit, approval_requests, cases CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "fixture", `TRUNCATE tasks, events, audit, approval_requests, cases CASCADE`)
 	if err := s.CreateTask(ctx, Task{ID: id, Kind: "agent", BudgetEUR: 5, Status: "running", Repository: "sf/r", IssueNumber: issue,
 		Track: "direct", Source: "webhook", Size: "medium", CreatedAt: fixtureStart, Objective: "Filter the divide panels by repository."}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
@@ -83,12 +76,9 @@ func (g fixtureSeed) session(t *testing.T, id string, attempt, from, to int, out
 		"summary": summary, "started": rfc3339(fixtureAt(from))})
 }
 
-// The seeded card: three sessions (pushed, no push, pushed) with 2 + 1 + 3
-// audit rows, a review of two findings the first session's check-in
-// judged, checks red then green, and a session-cap case a person's extend
-// with a fund of 1.50 EUR resolved. The golden is written from this seed:
-// costs 0.40 + 0.35, 0.20 and 0.50 + 0.25 + 0.25; agent times 10, 5 and 12
-// minutes; the answer at minute 50 is 3000 s; the budget 5 + 1.5.
+// The export of a seeded card of three sessions equals its golden. The golden carries the audit
+// rows, the review, the checks, a resolved session-cap case, the costs, the agent times and the
+// budget the seed implies.
 func TestExportFixtureOfASeededCardEqualsItsGolden(t *testing.T) {
 	ctx := context.Background()
 	g := newFixtureSeed(t, "t-fx", 1410)
@@ -189,10 +179,9 @@ func (g fixtureSeed) export(t *testing.T, issue int64) (Fixture, string) {
 	return got, string(body)
 }
 
-// Every text path the export carries is scrubbed and sanitized: a distinct
-// userinfo URL and a bearer value sit in each source, and each leaves
-// masked and defanged at its own place. A path that
-// copies its text raw leaves its own marker unmasked.
+// Every text path the export carries is scrubbed and sanitized. A URL with userinfo and a
+// bearer value sit in each source and leave masked and defanged, and a path that copies its
+// text raw leaves its own marker unmasked.
 func TestExportFixtureMasksEveryTextPath(t *testing.T) {
 	ctx := context.Background()
 	g := newFixtureSeed(t, "t-lk", 1420)
@@ -264,10 +253,9 @@ func TestExportFixtureMasksEveryTextPath(t *testing.T) {
 	}
 }
 
-// The mask names the configured terms: a configured host, the card's
-// repository and another project's, a login of the card's records and an
-// approver of the policy become stand-ins in any text and key. A login
-// never leaves as an actor.
+// The mask names the configured terms. A configured host, the card's repository, another
+// project's, a login of the card's records and a policy approver become stand-ins in any text
+// and key, and a login never leaves as an actor.
 func TestExportFixtureMasksConfiguredTerms(t *testing.T) {
 	ctx := context.Background()
 	g := newFixtureSeed(t, "t-mk", 1430)
@@ -328,12 +316,9 @@ func TestExportFixtureRefusesWhatLooksPersonal(t *testing.T) {
 	}
 }
 
-// The review and the audit that never ran leave only their fact rows:
-// the gates hold them with the reason, the finished ones with the verdict
-// and the findings of their timeline lines, and an audit that gave no
-// verdict is no finding. Sorted by time: the review of c1 (minute 10),
-// the audit of c1 (11), the refused review of c2 (20), the refused audit
-// of c2 (21), the old audit line of c3 (30).
+// The review and the audit that never ran leave only their fact rows. The gates hold them with
+// the reason, the finished ones with the verdict and the findings of their timeline lines, and
+// an audit that gave no verdict is no finding. The gates sort by time.
 func TestExportFixtureReadsGatesFromFactRows(t *testing.T) {
 	g := newFixtureSeed(t, "t-gt", 1450)
 	g.line(t, "t-gt", 10, "model_review", map[string]any{"commit": "c1", "verdict": "concerns", "findings": []string{findingA}, "round": 1})
@@ -367,18 +352,9 @@ func TestExportFixtureHoldsRefusalsInTheirSession(t *testing.T) {
 	}
 }
 
-// Every kind of the codebase's answerKinds is an answer, with its own
-// action when the row names none. A merge or plan decision, or a close,
-// names the kind of the approval request it settles (settle.go), never a
-// question's: the merge approvals are merge_approval, the plan's changes
-// plan_confirmation, a close after a decided request none, a close of an
-// open merge request merge_approval. A question's answer with no ask has no
-// kind. The roles: factoryd, a login by the console a human, by the chat the
-// project agent. A board close, as the console writes it (the human's login,
-// a note), answers no case: it has no kind whatever request is open, so the
-// closes at 38 min (the plan request decided) and 50 min (a merge request
-// open) both have none; their notes are the human's, "superseded" being 10
-// bytes and "closed" 6.
+// Every answer kind of the codebase is an answer with its own action when the row names none.
+// A merge decision, a plan decision or a close names the kind of the approval request it
+// settles, and a board close or an answer with no ask has no kind. The role follows the actor.
 func TestExportFixtureNamesAnApprovalDecisionsRequestKind(t *testing.T) {
 	ctx := context.Background()
 	g := newFixtureSeed(t, "t-an", 1460)
@@ -409,11 +385,9 @@ func TestExportFixtureNamesAnApprovalDecisionsRequestKind(t *testing.T) {
 	}
 }
 
-// The asks the writers write: factoryd's ladder ask names its case by
-// case_id, with a reason and no source and no case_kind, and the chat's ask
-// names no case. The ask's kind is its case's through case_id, else the
-// kind the ladder opens a case of for such a row, which a plain answer
-// takes from the newest ask.
+// An ask's kind is its case's through case_id, else the kind the ladder opens a case of for
+// such a row. The chat's ask names no case, and a plain answer takes its kind from the
+// newest ask.
 func TestExportFixtureTakesAnAsksKindFromItsCase(t *testing.T) {
 	ctx := context.Background()
 	g := newTripRig(t, "success")
@@ -578,10 +552,9 @@ func TestExportFixtureScrubsLineOnlyNotesAndRecordReasons(t *testing.T) {
 	}
 }
 
-// Each login of the card's records is masked wherever a text names it,
-// whichever record names the login: the policy's approvers, the card's
-// author, the actor of an event, and the rung 2 actor of a case's
-// resolution and of its step.
+// Each login of the card's records is masked wherever a text names it, whichever record names
+// the login: the policy's approvers, the card's author, the actor of an event, and the rung 2
+// actor of a case's resolution and of its step.
 func TestExportFixtureMasksLoginsFromEverySource(t *testing.T) {
 	ctx := context.Background()
 	g := newFixtureSeed(t, "t-lg", 1490)
@@ -614,10 +587,9 @@ func fixtureError(t *testing.T, g fixtureSeed, issue int64) string {
 	return err.Error()
 }
 
-// An IPv4 address becomes a placeholder, a URL on a configured host or an
-// inside host goes whole with its path, an scp-style remote of a configured
-// host and the factory's own identities have fixed stand-ins. A full-width
-// at sign reads as the sign: the email and the mention it makes are refused.
+// An IPv4 address becomes a placeholder, and a URL on a configured or inside host goes whole
+// with its path. An scp-style remote of a configured host and the factory's own identities
+// have fixed stand-ins. A full-width at sign reads as the sign, so the email and mention are refused.
 func TestExportFixtureMasksAddressesURLsAndIdentities(t *testing.T) {
 	g := newFixtureSeed(t, "t-ad", 1500)
 	g.ex.Hosts = []string{"git.corp.example"}
@@ -804,11 +776,9 @@ func TestExportFixtureMasksEscapedHosts(t *testing.T) {
 	}
 }
 
-// IPv6 addresses, a user at an IP, a URL on an IP host and a configured
-// host with no scheme go whole; a time stays; a URL on a public host keeps
-// its host and loses its path, query and fragment, but the code
-// repository's own path on GitHub stays, and a repository whose name only
-// starts like it does not; a full-width login is the login.
+// IPv6 addresses, a user at an IP, a URL on an IP host and a configured host with no scheme go
+// whole. A URL on a public host keeps its host and loses its path, query and fragment, and a
+// full-width login is the login.
 func TestExportFixtureMasksTheRestOfTheLeakProbe(t *testing.T) {
 	g := newFixtureSeed(t, "t-lp", 1570)
 	g.ex.Hosts = []string{"git.corp.example"}
@@ -833,10 +803,9 @@ func TestExportFixtureMasksTheRestOfTheLeakProbe(t *testing.T) {
 	}
 }
 
-// A run of hex digits and colons is an address only standing alone, with
-// a digit and two groups, and as net.ParseIP reads it: scope operators, a
-// word with no digit and slices stay; an address with a zone or an IPv4
-// tail goes.
+// A run of hex digits and colons is an address only standing alone, with a digit and two groups,
+// as net.ParseIP reads it. Scope operators, a word with no digit and slices stay, and an
+// address with a zone or an IPv4 tail goes.
 func TestExportFixtureKeepsCodeThatLooksLikeAnAddress(t *testing.T) {
 	g := newFixtureSeed(t, "t-cd", 1575)
 	g.session(t, "t-cd", 1, 1, 2, "no_push", "",
@@ -848,10 +817,9 @@ func TestExportFixtureKeepsCodeThatLooksLikeAnAddress(t *testing.T) {
 	}
 }
 
-// Each refusal names the export's own list that clears it, never the
-// policy's approvers, and the list clears it: an unknown contributor's
-// login or mail domain goes into FIXTURE_MASK and is masked, a code
-// annotation goes into FIXTURE_KEEP and stays.
+// Each refusal names the export's own list that clears it, never the policy's approvers. An
+// unknown login or mail domain goes into FIXTURE_MASK and is masked, and a code annotation goes
+// into FIXTURE_KEEP and stays.
 func TestExportFixtureRefusalsClearOnTheirNamedList(t *testing.T) {
 	for _, tc := range []struct {
 		name, text, list, want string

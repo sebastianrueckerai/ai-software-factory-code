@@ -7,8 +7,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // seededProject is demo-app naming a small template that uses every field
@@ -182,16 +180,8 @@ func TestReadyAtAfterCleanReconcile(t *testing.T) {
 
 // The column is set once and read back with the project.
 func TestPGProjectReady(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM projects WHERE name NOT IN ('ai-software-factory-code', 'ai-software-factory-infra')`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `DELETE FROM projects WHERE name NOT IN ('ai-software-factory-code', 'ai-software-factory-infra')`)
 	if _, _, err := s.RecordPolicy(ctx, "project-ready", projectTree(t)); err != nil {
 		t.Fatal(err)
 	}

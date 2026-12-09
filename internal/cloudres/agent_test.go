@@ -685,12 +685,9 @@ func TestApprovalCoversItsOwnViolationsAndPendingIsCapped(t *testing.T) {
 	}
 }
 
-// An overrun is the row's that overran, measured against its own share of
-// the reservation: a cx23 for 60 minutes with 20 GB reserves 0.0096 for the
-// server and 1.144/730 = 0.0015671 for the volume. The server lives into
-// its second hour (2 x 0.0096 = 0.0192 against its 0.0096), the volume
-// stays in its first (0.0015671, its whole share): one overrun, the
-// server's, and the volume's share is still held for it.
+// An overrun is the row's that overran, measured against its own share of the reservation.
+// The server lives into its second hour and the volume stays in its first, so one overrun
+// is booked, the server's, and the volume's share is still held.
 func TestOverrunIsTheRowThatOverran(t *testing.T) {
 	db := agentDB(t)
 	ctx := context.Background()
@@ -796,10 +793,9 @@ func TestPromoteWithinStandingBlock(t *testing.T) {
 	}
 }
 
-// A commission holds the card's gate reserve out of its headroom when the
-// request carries one: a card of 0.50 EUR with nothing spent and a reserve
-// of 0.50 has a ceiling of 0, so the reservation (about 0.0255 EUR) is
-// refused with the money stop's figures; without the reserve it is held.
+// A commission holds the card's gate reserve out of its headroom when the request carries
+// one. A card whose reserve takes all its budget has a ceiling of 0 and the reservation is
+// refused with the money stop's figures. Without the reserve it is held.
 func TestReserveHoldsTheGateReserveOut(t *testing.T) {
 	db := agentDB(t)
 	ctx := context.Background()

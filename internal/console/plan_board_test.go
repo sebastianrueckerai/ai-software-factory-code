@@ -139,10 +139,8 @@ func TestBoardHasNoLaneColumn(t *testing.T) {
 	}
 }
 
-// A plan's card can name a plan the board's own read does not list: one
-// of another project, open (before roadmap 269 the board read it among
-// every project's cards), or a finished one. The card's place still names
-// the plan — planIssue reads the parent itself — while the board shows
+// A plan's card can name a plan the board's own read does not list, such as one of another
+// project or a finished one. The card's place still names the plan, while the board shows
 // none of the other project's cards.
 func TestBoardPlanParentOutsideItsCards(t *testing.T) {
 	r := newRig(t)
@@ -185,13 +183,9 @@ func planRevision(task string, n int, sha string) factoryd.PlanRevision {
 	return factoryd.PlanRevision{TaskID: task, Revision: n, Plan: plan, SHA256: sha}
 }
 
-// Roadmap 225, the plan card: while a revision waits for the answers to
-// its open questions, Needs you shows the question and no raw text of the
-// plan; the opened card asks it, each choice an answer and the human's
-// own words, bounded as the plan takes them, its head naming the plan.
-// It offers no Accept and no Reject, to an approver or a writer, and
-// their routes are gone; Request changes stays the plan's door. A plan at
-// its session cap reads the cap line on the card alone.
+// While a revision waits for answers to its open questions, Needs you shows the question and
+// no raw plan text, and the opened card offers no Accept and no Reject to anyone.
+// Request changes stays the plan's door, and a plan at its session cap reads the cap line.
 func TestPlanCardOffersNoAcceptOrReject(t *testing.T) {
 	r := newRig(t)
 	planRig(r)
@@ -421,11 +415,9 @@ func TestACardCutIntoASuccessorShowsNoRetry(t *testing.T) {
 	}
 }
 
-// Item 119: a failed card of a plan that holds its key shows Retry on its
-// opened card to an approver, and so does one whose retry stopped before
-// its replacement got an issue; a done card, a failed card retried (its
-// replacement on an issue) and a failed task of no plan show none, nor
-// does any card to a writer who is no approver, nor any small card.
+// A failed card of a plan that holds its key shows Retry on its opened card to an approver,
+// and so does one whose retry stopped before its replacement got an issue. A done card, a
+// retried failed card, a failed task of no plan, a writer and a small card see none.
 func TestFailedPlanCardShowsRetry(t *testing.T) {
 	r := newRig(t)
 	withLinkshort(r)
@@ -487,10 +479,8 @@ func TestAFailedPlanCardsSuccessorShowsRetry(t *testing.T) {
 	}
 }
 
-// Item 119: Retry, by an approver, files the replacement (factoryd's
-// RetryCard), which starts once a work slot is free: the console
-// labels nothing. A refusal answers 409 with its sentence; a writer who
-// is no approver gets 403 and nothing happens.
+// Retry, by an approver, files the replacement, which starts once a work slot is free. A
+// refusal answers 409 with its sentence, and a writer who is no approver gets 403.
 func TestRetryFilesTheReplacement(t *testing.T) {
 	r := newRig(t)
 	withLinkshort(r)
@@ -527,10 +517,9 @@ func TestRetryFilesTheReplacement(t *testing.T) {
 	}
 }
 
-// Item 1131: the go choice of a card that waits on a person hands its
-// work to the factory (factoryd's Go), notes the new issue on the card's
-// issue and closes it; a card whose question does not offer it, and a card
-// already closed, refuse and file nothing.
+// The go choice of a card that waits on a person hands its work to the factory, notes the
+// new issue on the card's issue and closes it. A card whose question does not offer it, and
+// a card already closed, refuse and file nothing.
 func TestGoHandsTheWaitingCardOver(t *testing.T) {
 	r := newRig(t)
 	waiting := humanAsk("t-wait", 15, factoryd.QuestionChoice{Value: "go", Label: "Have the factory do it"}, factoryd.QuestionChoice{Value: "close", Label: "Done"})
@@ -587,10 +576,8 @@ func TestGoHandsTheWaitingCardOver(t *testing.T) {
 	}
 }
 
-// A revision that takes merged cards off main names them in its Confirm's
-// effect, each linked to its card as every effect's refs are, and each
-// card's reason in the full brief, a blank reason none.
-// The chat's read keeps its own line.
+// A revision that takes merged cards off main names them in its Confirm's effect, each
+// linked to its card, and each card's reason in the full brief. The chat's read keeps its own line.
 func TestPlanViewsShowTakeOffMain(t *testing.T) {
 	r := newRig(t)
 	planRig(r)
@@ -625,12 +612,9 @@ func TestPlanViewsShowTakeOffMain(t *testing.T) {
 	}
 }
 
-// A typed or chat answer that is a choice's label up to case, surrounding
-// space and end punctuation is that choice: the chat's "Have the factory
-// do it." hands the routine card over, files no comment of its own words,
-// and closes the card on the factory's note. Words that match no choice on
-// a card that offers choices are refused with the labels, on the chat's
-// answer tool as on the button, and post nothing.
+// A typed or chat answer that is a choice's label up to case, space and end punctuation is
+// that choice and hands the card over with no comment of its own words. Words that match no
+// choice are refused with the labels, on the chat's tool as on the button, and post nothing.
 func TestWordsThatNameTheGoChoiceHandTheCardOver(t *testing.T) {
 	const comments = "/api/v1/repos/sf/code/issues/15/comments"
 	newCard := func() *rig {

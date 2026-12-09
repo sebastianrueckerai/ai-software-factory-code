@@ -9,12 +9,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
-// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). The
-// criteria_ask_ids migration gives each older criteria ask the criteria
-// it named: a gap and a never-judged ask from their approval_requested
-// rows, a gap with no such row from its reason; a never-judged ask with
-// neither keeps its spec, as do an ask that names its criteria already and
-// a merge ask. A second run changes nothing.
+// The criteria_ask_ids migration gives each older criteria ask the criteria it named, from
+// its approval_requested row or else its reason. An ask with neither keeps its spec. A
+// second run changes nothing. Requires FACTORYD_TEST_DATABASE_URL.
 func TestCriteriaAskIDsMigration(t *testing.T) {
 	ctx := context.Background()
 	db, err := sql.Open("pgx", schematest.DSN(t, "factoryd_criteria_ask_ids"))

@@ -118,12 +118,9 @@ func TestDigestKeepsTheFilesEditedLast(t *testing.T) {
 	}
 }
 
-// Roadmap 201: where a model reads a bash command (a finding, the
-// digest, the supervisor's record) CommandLine cuts it like a tool's
-// string argument: its first 512 bytes, "…", its size and the first 8
-// bytes of its SHA-256. A short one stands whole. Two long failing
-// commands alike in their first 512 bytes, with one output, read as two
-// lines with two signatures.
+// Where a model reads a bash command, CommandLine cuts it like a tool's string argument: its
+// first 512 bytes, its size and a hash prefix. A short one stands whole, and two long commands
+// alike in their first 512 bytes read as two lines with two signatures.
 func TestCommandLineIsCutWhereAModelReadsIt(t *testing.T) {
 	a := strings.Repeat("a", 512) + strings.Repeat("b", 488)
 	b := strings.Repeat("a", 512) + strings.Repeat("c", 488)
@@ -372,13 +369,9 @@ func testSupervisorModel(url string) *SupervisorModel {
 	}
 }
 
-// An answer that stops at its answer limit (finish_reason length: a
-// reasoning model thought the limit away and two bytes of answer are
-// left) is rung 1 of the answer ladder, at the same limit, 1000 + 8000
-// tokens, and low thinking depth: reasoning_effort low, and no
-// allowed_openai_params, which the gateway sets and refuses from a
-// caller. The second answer is chat's, marked low. An answer that ends is
-// asked once, with neither field.
+// An answer that stops at its answer limit is asked once more at the same limit and low
+// thinking depth, and the second answer is chat's, marked low. An answer that ends is asked
+// once, with neither field.
 func TestChatAsksACutAnswerOnceMoreAtLowThinkingDepth(t *testing.T) {
 	ll := &fakeLiteLLM{finishes: []string{"length", "stop"}, contents: []string{`{"`, `{"findings":[]}`}}
 	a, err := testSupervisorModel(ll.srv(t).URL).chat(context.Background(), "t1", "big", time.Minute, testPrompt(t, "security-audit", auditFacts{}), map[string]any{})

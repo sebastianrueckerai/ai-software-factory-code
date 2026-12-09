@@ -36,10 +36,8 @@ func recutRig(t *testing.T, cardID string) (*Runner, *fakeStore, *prForgejo) {
 	return r, store, fj
 }
 
-// TestPersonsReplanFilesRevision: a person presses Replan naming a card
-// that holds the plan's criteria-gate trigger: the card stops, and the
-// replan the press cut files the change it named — the named revision is
-// recorded before the card's end, and the press's note names the revision.
+// A human presses Replan naming a card that holds the plan's criteria-gate trigger.
+// The card stops and the replan files the named revision before the card's end.
 func TestPersonsReplanFilesRevision(t *testing.T) {
 	r, store, _ := recutRig(t, "t1")
 	note, err := r.Replan(context.Background(), "t1", ReplanAsk{By: "ana", Comment: "re-file the integration"})

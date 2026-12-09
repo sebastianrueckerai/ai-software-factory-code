@@ -98,13 +98,9 @@ func TestProjectMetricsJSON(t *testing.T) {
 	}
 }
 
-// TestDivideConquerMetricsContract pins the additive divide-and-conquer
-// block: the asked window's dates reach the figures port, every field
-// the JSON has always carried survives, the page keeps its shape with
-// the block in the report, and the block keeps unknown, undefined and
-// zero apart. The fixture's window sits inside its CoveredFrom: the
-// measured values are covered ones; the zero CoveredFrom of
-// pre-coverage reads as the zero time, unknown, its own check below.
+// TestDivideConquerMetricsContract pins the additive divide-and-conquer block: the asked window's
+// dates reach the figures port, every field the JSON carried survives, the page keeps its shape,
+// and the block keeps unknown, undefined and zero apart.
 func TestDivideConquerMetricsContract(t *testing.T) {
 	r := newRig(t)
 	report := metricsFiguresReport()
@@ -329,13 +325,9 @@ func dividePanelsReport() factoryd.DivideConquer {
 	}
 }
 
-// TestDivideConquerMetricPanels drives the real authenticated metrics
-// route over the fake figures seam and pins the twelve
-// divide-and-conquer panels (roadmap 336): the literal heading, every
-// panel's proof label and own numbers — the named comparisons' current,
-// prior and seven-week figures among them — the three states of
-// measured zero, unknown evidence and undefined kept apart, and the old
-// deck, the auth floor and the additive JSON untouched.
+// TestDivideConquerMetricPanels drives the real authenticated metrics route over the fake figures
+// seam and pins the twelve divide-and-conquer panels: heading, proof labels and own numbers, and
+// measured zero, unknown and undefined kept apart. The old deck, auth floor and JSON are untouched.
 func TestDivideConquerMetricPanels(t *testing.T) {
 	r := newRig(t)
 	report := metricsFiguresReport()
@@ -624,10 +616,8 @@ func TestProjectMetricsPage(t *testing.T) {
 	}
 }
 
-// TestMetricsFormatters pins every deck string the rows read from.
-// The session-time rows read the report's figures: the two shares with
-// their move and spark, and the hours by class and tool beside the full
-// check's median and the longest command.
+// The session-time rows read the report's figures: the two shares with their move and spark, and
+// the hours by class and tool beside the full check's median and the longest command.
 func TestProjectMetricsSessionTime(t *testing.T) {
 	r := newRig(t)
 	r.figures.report = factoryd.MetricsReport{Repository: "sf/code", SessionTime: factoryd.SessionTime{

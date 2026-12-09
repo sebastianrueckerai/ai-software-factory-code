@@ -14,7 +14,6 @@ import (
 	"go.temporal.io/sdk/converter"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 func activityInto[T any](t *testing.T, val converter.EncodedValue, err error) T {
@@ -56,19 +55,11 @@ func TestFileFactoryPRTaskCreatesCardAndLinksPR(t *testing.T) {
 	}
 }
 
-// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL): a factory
-// pull request card runs no session, only its model gates, so it is filed
-// with the policy's task default, 2 EUR of testCardBudget. On the database
-// the gateway grants from, the review's largest call, a whole diff part
-// and its prompt (64 KiB, a token a byte at 3e-6 EUR) at the gates' output
-// limit of 18432 tokens at 1.5e-5 EUR, takes its hold of 0.473088 EUR, and
-// the audit's like call beside it takes one too.
+// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). A factory pull request card
+// runs no session, only its model gates, so it is filed with the policy's task default.
+// The review's largest call and the audit's like call each take a hold the budget covers.
 func TestFactoryPRCardFundsItsGates(t *testing.T) {
-	s, err := OpenStore(t.Context(), schematest.DSN(t, "factoryd_factory_card"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_factory_card", "")
 	ctx := t.Context()
 	f, _ := fileStub(t)
 	for _, source := range []string{SourceGitHubSync, SourceSchemaCopy, SourceTemplateUpdate, SourceRevert} {
@@ -99,11 +90,9 @@ func TestFactoryPRCardFundsItsGates(t *testing.T) {
 	}
 }
 
-// FileFactoryPRTask inserts the card's row with its pull request linked,
-// one statement: a store that refuses the insert leaves no row and starts
-// no run, and no card stands queued without its pull request, which a link
-// written after the row once could leave when it failed. A card asked for
-// no pull request at all is refused before its issue is filed.
+// FileFactoryPRTask inserts the card's row with its pull request linked, in one statement.
+// A store that refuses the insert leaves no row and starts no run. A card asked for no
+// pull request is refused before its issue is filed.
 func TestFileFactoryPRTaskInsertsThePullRequestWithTheRow(t *testing.T) {
 	ctx := context.Background()
 	f, labels := fileStub(t)
@@ -251,11 +240,9 @@ func reconcileInto(t *testing.T, r *Runner) RunState {
 	return activityInto[RunState](t, val, err)
 }
 
-// The card's verify path on the real activities end to end: Reconcile
-// adopts the pull request recorded on the row, the card moves to
-// in-review, its checks are green on the adopted head, and a human's
-// approval merges that very pull request as factory-merge — no session,
-// no OpenPullRequest, no branch lookup (roadmap 187).
+// The card's verify path on the real activities, end to end. Reconcile adopts the pull
+// request recorded on the row, and a human's approval merges that very pull request as
+// factory-merge, with no session and no branch lookup.
 func TestFactoryPRCardRealActivitiesMergeTheAdoptedPR(t *testing.T) {
 	fj := newOrphanForgejo()
 	card := Task{ID: "t1", Kind: "agent", Status: "queued", Objective: "Copy the schemas of abc123", Repository: "demo-app/demo-app",
@@ -323,12 +310,9 @@ func TestFactoryPRCardRealActivitiesMergeTheAdoptedPR(t *testing.T) {
 	}
 }
 
-// The card of each factory pull request source runs its linked pull
-// request through the gates the way a roll does: running first, then
-// in-review past the stages. The state machine refuses in-review from
-// queued (finding 224), so the run's states say running before in-review.
-// No session, no RollCommit: nothing writes the card's branch, the pull
-// request exists; the adopted head reaches the gates as it is.
+// The card of each factory pull request source runs its linked pull request through the
+// gates the way a roll does: running first, then in-review. It starts no session and
+// writes no branch. The adopted head reaches the gates as it is.
 func TestFactoryPRCardRunsItsGatesFromRunning(t *testing.T) {
 	for name, source := range map[string]string{
 		"github sync": SourceGitHubSync, "schema copy": SourceSchemaCopy, "template update": SourceTemplateUpdate,
@@ -373,11 +357,9 @@ func TestFactoryPRCardRunsItsGatesFromRunning(t *testing.T) {
 	}
 }
 
-// A factory pull request card the heal pass restarts in a waiting state
-// (a gate's escalation, an information request) is known by its source
-// first: its run takes the gates on its linked pull request again, asks
-// no one again and starts no session, which the waiting state's answer
-// would otherwise buy it.
+// A factory pull request card the heal pass restarts in a waiting state is known by its
+// source first. Its run takes the gates on its linked pull request again, asks no one
+// again and starts no session.
 func TestFactoryPRCardRestartedWhileWaitingRunsNoSession(t *testing.T) {
 	for _, st := range []RunState{
 		{Status: "waiting-human", Question: "the review's supervisor asks whether the copy may merge"},
@@ -423,10 +405,9 @@ func TestFactoryPRCardWithoutItsPullRequestFails(t *testing.T) {
 	}
 }
 
-// A factory pull request card has no agent: the findings a stage would
-// send an agent's card back with, red checks and the review's concerns,
-// go to a human's approval, whose card names each once; no session runs
-// and the card never fails for want of an agent. The approval merges it.
+// A factory pull request card has no agent. Red checks and the review's concerns go to a
+// human's approval, whose card names each once. No session runs, and the approval merges
+// the pull request.
 func TestFactoryPRCardTakesItsFindingsToAHuman(t *testing.T) {
 	red := "check \"pr / check (pull_request)\": failure"
 	concern := "ci.yml: the smoke job has no trigger"
@@ -450,11 +431,9 @@ func TestFactoryPRCardTakesItsFindingsToAHuman(t *testing.T) {
 	}
 }
 
-// A factory pull request card's approval fits its head (roadmap 264): on
-// red checks its request says so, which the console turns into a re-run
-// and a close in place of a merge; a re-run runs them again on an empty
-// commit, waits for them and asks again, and on green the approval merges
-// the new head.
+// A factory pull request card's approval fits its head. On red checks its request says
+// so, and the console turns it into a re-run and a close in place of a merge. A re-run
+// asks again, and on green the approval merges the new head.
 func TestFactoryPRCardRerunsItsRedChecks(t *testing.T) {
 	red := "check \"pr / check (pull_request)\": failure"
 	g := newGateHarness(t, func(g *gateHarness) {
@@ -481,12 +460,9 @@ func TestFactoryPRCardRerunsItsRedChecks(t *testing.T) {
 	}
 }
 
-// A factory pull request card whose head's checks have not started when
-// the approval reads it is pending, not red: a request opened on that
-// read would record red checks, which the console turns into a refusal
-// to merge — the card parks un-approvable. The approval waits the checks
-// out and asks on their green conclusion, which
-// the approval merges.
+// A factory pull request card whose head's checks have not started is pending, not red.
+// The approval waits the checks out and asks on their green conclusion, which the
+// approval merges.
 func TestFactoryPRCardWaitsOutItsPendingHead(t *testing.T) {
 	pending := `no check has reported on c7 yet`
 	g := newGateHarness(t, func(g *gateHarness) {
@@ -506,10 +482,9 @@ func TestFactoryPRCardWaitsOutItsPendingHead(t *testing.T) {
 	}
 }
 
-// A factory pull request card whose pending head waits out red asks on
-// the red conclusion, not the read: the request records red checks, which
-// the console answers with the re-run and the close in place of a merge,
-// and a re-run asks again on the green head it makes.
+// A factory pull request card whose pending head waits out red asks on the red
+// conclusion, not on the first read. The request records red checks, and a re-run asks
+// again on the green head it makes.
 func TestFactoryPRCardWaitsOutItsPendingHeadToRed(t *testing.T) {
 	red := `check "pr / check": failure — 1 test failed (https://git.example/sf/r/actions/runs/95)`
 	pending := `no check has reported on c7 yet`
@@ -596,10 +571,9 @@ func (o *orphanForgejo) callList() []string {
 	return slices.Clone(o.calls)
 }
 
-// At full auto a mechanical pull request merges on the merge rule and the
-// checks: the review's concern stays on the pull request and sends no
-// card (spec 7.2 rule 2). At merge rule human the same card goes to a
-// human, as before.
+// At full auto a mechanical pull request merges on the merge rule and the checks. The
+// review's concern stays on the pull request and sends no card. At merge rule human the
+// same card goes to a human.
 func TestMechanicalPRMergesAtFullAutoDespiteAFinding(t *testing.T) {
 	concern := "ci.yml: the smoke job has no trigger"
 	card := func(rule string) func(*gateHarness) {

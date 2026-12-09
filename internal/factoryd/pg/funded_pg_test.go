@@ -7,26 +7,14 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
-// The first raise a session's money ask offers always opens the session,
-// on every cent of budget and spend: the ceiling the floor reads and the
-// raise the ask computes round alike, so the 0.40 EUR reserve, which no
-// binary float holds, never leaves the card one ulp short. The grid is
-// budgets of 1.00 to 1.30 EUR, every spend from budget - 0.90 to
-// budget + 0.10, the cheap floor 0.30 and the frontier floor 0.60, with
-// no hold and with one of 0.10 EUR outstanding, on the real store.
+// The first raise a session's money ask offers always opens the session, on every cent of
+// budget and spend. The floor and the ask round alike, so the reserve never leaves the
+// card one ulp short. The grid runs on the real store.
 func TestTheFirstRaiseOpensTheSessionOnEveryCent(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_grid"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.DB().ExecContext(ctx, `TRUNCATE tasks, holds, ledger, audit CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd_grid", `TRUNCATE tasks, holds, ledger, audit CASCADE`)
 	if err := s.PgInsertTask(ctx, Task{ID: "t-grid", Repository: "o/r", Kind: "agent", Status: "running", BudgetEUR: 1, Objective: "b", Track: "direct"}, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -92,23 +80,12 @@ func TestTheFirstRaiseOpensTheSessionOnEveryCent(t *testing.T) {
 	}
 }
 
-// States off the cent grid: the exact left of budget 1.23, spent 0.6915512
-// and held 0.0176213 is 0.5208275, on a half micro-euro, where float noise
-// rounded it up before the raise and down after it; budget 1.00, spent
-// 0.3000225 and held 0.10 has a left of 1.00 - (0.30 + 0.10) = 0.5999775 on
-// a half too, which the micro grid of the SQL reads makes 1.00 - (0.300023 +
-// 0.10) = 0.599977 for the floor and the ask alike. The first raise opens
-// the session, and the floor and the ask read one left. The edge state's
-// floor is 0.300828: its ceiling 0.5208275 - 0.40 reads 0.120828 before the
-// raise, so the raise is 0.300828 - 0.120828 = 0.18 exactly; a left that
-// then reads 0.520827 leaves a ceiling of 0.300827, one micro-euro short.
+// States off the cent grid open the session too. The floor and the ask read one left,
+// rounded to the micro grid of the SQL reads, so float noise never leaves the raise one
+// micro-euro short.
 func TestTheFirstRaiseOpensTheSessionOffTheCentGrid(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_grid_off"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_grid_off", "")
 	v := testPolicyVersion()
 	prices := aliasPrices{"big": {In: 3e-6, CacheRead: 3e-7, Out: 1.5e-5, MaxOutput: 32768},
 		"small": {In: 1e-6, CacheRead: 1e-7, Out: 4e-6, MaxOutput: 32768}}

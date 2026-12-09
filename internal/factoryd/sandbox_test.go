@@ -70,13 +70,9 @@ func TestFactoryStackEgressHoldsNoPublicGoHost(t *testing.T) {
 	}
 }
 
-// FactoryStack is the factory image's stack as an images.yaml image: Go
-// at the version Dockerfile.sandbox's golang base pins, from
-// upstream-files.txt's golang line, Node at the line upstream-files.txt
-// pins with its sha256 and Dockerfile.sandbox's NODE_VERSION names, the
-// final stage's Go env and PATH, and the factory image's registries; it
-// passes the file's checks. A bump that moves one of the files and not
-// the other fails here.
+// FactoryStack is the factory image's stack as an images.yaml image: Go at the
+// version Dockerfile.sandbox pins and Node at the line upstream-files.txt pins. It
+// passes the file's checks, and a bump that moves one file and not the other fails.
 func TestFactoryStackIsTheFactoryImage(t *testing.T) {
 	dockerfile := sandboxDockerfile(t)
 	golang := regexp.MustCompile(`golang:(\d+\.\d+\.\d+)@`).FindStringSubmatch(dockerfile)
@@ -206,10 +202,9 @@ func signedImageRunner(t *testing.T, signer *ecdsa.PrivateKey) (*Runner, string,
 	return &Runner{cfg: cfg, Imager: rig.im}, digest, rig
 }
 
-// A card runs on the image it names, else on default, as the policy in
-// force pins it and the images key signed it; an unpinned default runs
-// the factory's image, and an unpinned variant is refused for good: it
-// waits for its image.
+// A card runs on the image it names, else on default, as the policy in force pins
+// it. An unpinned default runs the factory's image, and an unpinned variant is
+// refused for good: it waits for its image.
 func TestTaskImage(t *testing.T) {
 	r, digest := imageRunner(t)
 	ctx := context.Background()
@@ -259,11 +254,9 @@ func TestTaskImageRefusesAnUnsignedPin(t *testing.T) {
 	}
 }
 
-// Every pod of a card runs its worker on the image its sandbox resolved,
-// which the task row records with the names the sandbox reaches: the
-// image's own, beside the gateway's and Git's, held by the lease loop too.
-// Its init containers, the token-holding clone and fetch among them, run
-// the factory's image. An unpinned variant leaves no namespace.
+// Every pod of a card runs its worker on the image its sandbox resolved, which the
+// task row records. Its init containers run the factory's image, and an unpinned
+// variant leaves no namespace.
 func TestSandboxRunsOnTheCardsImage(t *testing.T) {
 	r, digest := imageRunner(t)
 	ref := "store.test/sf/sandbox-demo-app.browser@" + digest
@@ -423,10 +416,9 @@ func TestHarnessCopyReadsWhatTheImageInstalls(t *testing.T) {
 	}
 }
 
-// opencode's switches belong to the harness, not to an image: a session's
-// worker sets the ones that keep opencode from phoning home past the
-// egress allowlist, whatever image it runs, and Dockerfile.sandbox sets
-// none of them.
+// opencode's switches belong to the harness, not to an image. A session's worker
+// sets the ones that keep opencode from phoning home past the egress allowlist,
+// and Dockerfile.sandbox sets none.
 func TestSessionPodTurnsOpencodesFetchesOff(t *testing.T) {
 	pod := (&Runner{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}}).workerPodSpec(Task{ID: "t1"}, sessionSpec{id: "s-1"})
 	env := containerEnv(pod["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any))
@@ -444,10 +436,9 @@ func TestSessionPodTurnsOpencodesFetchesOff(t *testing.T) {
 	}
 }
 
-// Every go test a session's agent runs is bounded the way bash check is
-// (#1542, #1543): GOFLAGS pins two test binaries at once while keeping
-// the image's -mod=mod, and GOMEMLIMIT holds each go process under half
-// the pod's 8Gi.
+// Every go test a session's agent runs is bounded as bash check is. GOFLAGS pins
+// two test binaries at once and keeps the image's -mod=mod, and GOMEMLIMIT holds
+// each go process under half the pod's 8Gi.
 func TestSessionPodBoundsGoTest(t *testing.T) {
 	pod := (&Runner{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}}).workerPodSpec(Task{ID: "t1"}, sessionSpec{id: "s-1"})
 	env := containerEnv(pod["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any))

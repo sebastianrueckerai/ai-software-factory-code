@@ -234,11 +234,9 @@ func TestBoardDigestNamesAQueuedCardWithoutAnIssue(t *testing.T) {
 	}
 }
 
-// The queue reads what admit stored, each card's reason and how long it
-// has held, and works out none of its own: #1500's dependency is open and
-// the project's cap has room, and a slot is free for #1501. A card admit
-// never refused is next, or has no issue. An age under a minute shows
-// none.
+// The queue reads what admit stored, each card's reason and how long it has held, and works out
+// none of its own. A card admit never refused is next or has no issue, and an age under a
+// minute shows none.
 func TestBoardDigestReadsTheStoredQueueReason(t *testing.T) {
 	g := newBoardRig(policy.ProjectConfig{WorkInProgress: 3, Budget: &policy.ProjectBudget{MonthEUR: 10}})
 	g.card("t9", 9, "running", GateSession, 0, nil)
@@ -269,10 +267,8 @@ func TestBoardDigestReadsTheStoredQueueReason(t *testing.T) {
 	}
 }
 
-// A cap whose count a human reset names the press after its figures: its
-// time in UTC, dated when it was pressed on an earlier UTC day than the
-// digest's, who, and the count it ended. The month without one names
-// none.
+// A cap whose count a human reset names the press after its figures: its time in UTC, dated when
+// pressed on an earlier day than the digest's, who, and the count it ended. A month without one names none.
 func TestBoardDigestNamesReset(t *testing.T) {
 	g := newBoardRig(policy.ProjectConfig{WorkInProgress: 3, Budget: &policy.ProjectBudget{MonthEUR: 10}})
 	v := g.r.cfg.Policy()

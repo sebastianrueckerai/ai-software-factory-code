@@ -96,15 +96,9 @@ func faceSays(t *testing.T, face string, started bool, asked string) {
 	}
 }
 
-// What a reply does at each stop whose reply buys a session, driven through
-// the run, against what the stop's face says of it: with agent time left,
-// with it spent, at the session limit, where the stop ends the last of the
-// card's three sessions, and with the budget short of a session from the
-// stop on. With room the reply starts the next session, with the comment
-// among its answers. With the time spent or the sessions used up it starts
-// none and the run asks that cap next, unless the answer buys back what the
-// stopped session took (buysTime). With the budget short it starts none
-// and the run asks the budget floor, whatever the answer buys.
+// A reply at each stop that buys a session, driven through the run, against what the stop's face
+// says. With room the reply starts the next session. With time spent, sessions used up or the
+// budget short it starts none and the run asks that cap next, unless the answer buys time back.
 func TestReplyAtStopsThatBuyASession(t *testing.T) {
 	stopped := func(res SessionResult) func(*testing.T, bool) *workflowHarness {
 		return func(t *testing.T, spent bool) *workflowHarness {
@@ -212,12 +206,8 @@ func TestReplyAtStopsThatBuyASession(t *testing.T) {
 	}
 }
 
-// A reply at the session cap, the agent-time cap or the budget floor
-// starts no session: the run asks the stop again, and the face says a reply
-// alone starts none and names every answer the face holds: the floor's
-// "Give more room", whose money is the 0.22 EUR the 0.08 a session may
-// spend lacks of the 0.30 an opening needs, well under the card's limit of
-// 6 EUR and the project's 41.20 EUR left this month.
+// A reply at the session cap, the agent-time cap or the budget floor starts no session. The run
+// asks the stop again, and the face says a reply alone starts none and names every answer it holds.
 func TestReplyAtACapStartsNone(t *testing.T) {
 	for name, tc := range map[string]struct {
 		usage   TaskUsage
@@ -254,11 +244,9 @@ func TestReplyAtACapStartsNone(t *testing.T) {
 	}
 }
 
-// A provider that refuses, pods that never start and sessions the platform
-// ended ask only when the card has room: they spend no agent time and take
-// no number, so a card whose time is spent, whose sessions are used up or
-// whose budget funds no session asks that stop before any of them. With
-// room the reply starts the next session.
+// A provider that refuses, pods that never start and sessions the platform ended ask only when
+// the card has room, since they spend no agent time and take no number. With room the reply
+// starts the next session.
 func TestReplyAtProviderAndPodStops(t *testing.T) {
 	builders := map[string]func(t *testing.T, spent bool) (*workflowHarness, string){
 		"provider refused": func(t *testing.T, spent bool) (*workflowHarness, string) {
@@ -338,10 +326,8 @@ func TestHumanCardRunsNoSession(t *testing.T) {
 	}
 }
 
-// A trip carries the model the run's next session opens on, the one whose
-// floor the stop's facts weigh: the start rung's after a plain stop, the
-// stronger rung's after a retry_stronger, which the next session runs on.
-// A run from before the change carries none.
+// A trip carries the model the run's next session opens on, the one whose floor the stop's facts
+// weigh. A plain stop carries the start rung's, a retry_stronger the stronger rung's.
 func TestTripCarriesTheNextSessionsModel(t *testing.T) {
 	climb := SessionResult{Outcome: OutcomeRetryStronger, SessionID: "s1", Summary: "too hard", Findings: []string{"needs the stronger rung"}}
 	stop := SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Summary: "stopped", Reason: "a stop the factory cannot name", Kind: CaseOther}
@@ -373,11 +359,8 @@ func TestTripCarriesTheNextSessionsModel(t *testing.T) {
 	}
 }
 
-// A check-in share stop at the gate, which follows the gates' findings on
-// the open pull request's head c1: the reply takes c1 through the gates
-// again, with no session, at the session limit too, and the face says so.
-// The review's concerns on the first round send the card back; on the
-// second it approves, and the card merges.
+// A check-in share stop at the gate follows the gates' findings on the open pull request's head.
+// The reply takes the head through the gates again with no session, and the face says so.
 func TestReplyAtAShareStopWithThePullRequestOpen(t *testing.T) {
 	for name, before := range map[string]int{"time left": 0, "session limit": testWorkflowConfig.MaxSessions - 2} {
 		t.Run(name, func(t *testing.T) {
@@ -410,12 +393,9 @@ func TestReplyAtAShareStopWithThePullRequestOpen(t *testing.T) {
 	}
 }
 
-// A plan card's planner asks a human with its agent time short. While its
-// automatic second session is still to come, the reply tops the time up to
-// half the cap and the planner runs again; once that session is spent, the
-// reply asks the planner's agent-time cap. The face, on the plan's facts,
-// says which: the class's 20 minutes halved is 10, at least the 5 a
-// session needs, so the top-up is due while RetryTime is 0.
+// A plan card's planner asks a human with its agent time short. While its automatic second
+// session is still to come, the reply tops the time up and the planner runs again. Once that
+// session is spent, the reply asks the planner's agent-time cap.
 func TestReplyAtAPlanStopByItsAutomaticSession(t *testing.T) {
 	for name, tc := range map[string]struct {
 		usage   TaskUsage
@@ -470,12 +450,9 @@ func TestReplyAtADependencyStop(t *testing.T) {
 	}
 }
 
-// A check-in stop repeated on an unchanged head and unchanged limits is the
-// deadlock. With sessions left a reply starts one, which the check-in stops
-// again, so the deadlock repeats; with the last session run the reply asks
-// the session cap. The face says which: 3 sessions ran (s1 and the two
-// stopped ones) of 6, or of 3. The first stop's face, a goal conflict with
-// the pull request open, says a reply starts a new attempt, as it did.
+// A check-in stop repeated on an unchanged head and limits is the deadlock. With sessions left a
+// reply starts one and the deadlock repeats, and with the last session run the reply asks the
+// session cap. The face says which.
 func TestReplyAtTheDeadlock(t *testing.T) {
 	const deadlock = CheckinSpendAsk + DeadlockAskMark
 	for name, sessions := range map[string]int{"sessions left": 6, "session limit": 3} {
@@ -517,12 +494,9 @@ func TestReplyAtTheDeadlock(t *testing.T) {
 	}
 }
 
-// A stop whose reply meets a day cap that binds before the card's short
-// budget: the reply starts no session, the run waits on the day cap until
-// the UTC day turns, then asks the budget floor. The face, on facts that
-// hold the day cap's wait (its question line, lifting at the turn after the
-// stop) and the short money, names the day cap first and the floor after
-// it; the cap wait's own face, which waits on the cap, names the floor.
+// A reply that meets a day cap binding before the card's short budget starts no session. The
+// run waits on the day cap until the UTC day turns, then asks the budget floor, and the face
+// names the day cap first and the floor after it.
 func TestReplyWhileADayCapBindsBeforeTheBudget(t *testing.T) {
 	const state = "0.010000 EUR of the day's 20.00 EUR (budget.day_eur) is free, and a session on factory/small needs 0.300000 EUR"
 	h := newWorkflowHarness(t)

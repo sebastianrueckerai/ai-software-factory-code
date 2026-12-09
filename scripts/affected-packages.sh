@@ -10,7 +10,10 @@
 # Fail open to more testing, never less. One exception: a diff confined
 # to k8s/ selects ./internal/reproducible/... only, the package whose
 # tests read the pins and the manifests; a roll cut from a green main
-# need not re-run the whole suite for a manifest tweak.
+# need not re-run the whole suite for a manifest tweak. A diff that
+# touches a _test.go file or .test-budget adds ./scripts, whose guards
+# read every test file and the budget. A diff of .test-budget alone
+# selects ./scripts only.
 set -euo pipefail
 base=${1:?usage: $0 <base>}
 cd "$(git rev-parse --show-toplevel)"
@@ -23,6 +26,12 @@ if ! echo "$changed" | grep -qv '^k8s/'; then
   echo "a diff confined to k8s/: the reproducible package" >&2
   echo "./internal/reproducible/..."
   exit 0
+fi
+guards=""
+if echo "$changed" | grep -qE '(_test\.go|^\.test-budget)$'; then
+  guards=$(go list ./scripts) || full "go list failed on ./scripts"
+  changed=$(echo "$changed" | grep -v '^\.test-budget$' || true)
+  if [ -z "$changed" ]; then echo "$guards"; exit 0; fi
 fi
 if echo "$changed" | grep -qvE '\.go$'; then full "a non-Go input changed"; fi
 mapfile -t dirs < <(echo "$changed" | while IFS= read -r f; do dirname "$f"; done | sort -u)
@@ -42,6 +51,6 @@ pkgs=$(
     ' | sort -u
 ) || pkgs=""
 [ -n "$pkgs" ] || full "the walk named no package"
-pkgs=$(printf '%s\n' "$pkgs" | paste -sd' ')
+pkgs=$(printf '%s\n' $pkgs $guards | sort -u | paste -sd' ')
 echo "packages to test: $pkgs" >&2
 echo "$pkgs"

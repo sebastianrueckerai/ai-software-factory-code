@@ -61,10 +61,8 @@ func reproEnvs(t *testing.T, remote, sha, command string) {
 func nolog(string, ...any) {}
 
 // The repro mode probes the sandbox's egress before the repository's code
-// runs: a sandbox more open than its policy, a gateway that does not
-// answer (transient), or an env without the probe's targets reports a
-// start failure instead of a repro, and the command never runs; a closed
-// sandbox runs it. The probe holds the sandbox to the env's targets.
+// runs. An open sandbox, a silent gateway or an env without targets reports a
+// start failure and the command never runs, and a closed sandbox runs it.
 func TestReproProbesTheEgressBeforeTheCommand(t *testing.T) {
 	closed := closedSandbox(t)
 	open := closed
@@ -337,11 +335,9 @@ func TestReproRunsAtTheBase(t *testing.T) {
 	}
 }
 
-// With OVERLAY_PKG the base's tree gets the head's test files and testdata
-// of that package alone (regular files only, the base's own removed): a
-// test the head extends runs its new body on the base's code, a test the
-// head adds whole runs, another package's tests stay the base's, a head
-// without the package directory fails the fetch.
+// With OVERLAY_PKG the base's tree gets the head's test files and testdata of
+// that package alone. Other packages stay the base's, and a head without the
+// package directory fails the fetch.
 func TestReproOverlaysTheHeadsTestsAtTheBase(t *testing.T) {
 	run := func(args ...string) string {
 		t.Helper()
@@ -533,10 +529,8 @@ func TestReproHasNoGitMetadata(t *testing.T) {
 	}
 }
 
-// A repro worker that is not its container's init reports why as a start
-// failure at step init, the egress probe's path, and neither probes nor
-// runs the command: factoryd reads the start escalation, not a pod that
-// exited without a report.
+// A repro worker that is not its container's init reports a start failure at
+// step init, and neither probes nor runs the command.
 func TestReproModeReportsAWorkerThatIsNoInit(t *testing.T) {
 	ws := t.TempDir()
 	if err := os.Mkdir(filepath.Join(ws, "repo"), 0o700); err != nil {
@@ -680,10 +674,8 @@ func listed(proofs ...harness.Proof) func() ([]harness.Proof, error) {
 	return func() ([]harness.Proof, error) { return proofs, nil }
 }
 
-// The proofs mode runs bash check test with the entry's suite, and its
-// name only when given, each with a report path and an artifacts
-// directory of its own outside the tree, and returns what the check left,
-// each run started whatever its exit.
+// The proofs mode runs bash check test per entry with its suite, and its name
+// only when given. Each run has its own report path and artifacts directory.
 func TestProofsRunCheckTestPerEntry(t *testing.T) {
 	ws, repo := proofsWorkspace(t, proofsCheck)
 	proofsEnvs(t)
@@ -737,12 +729,9 @@ func TestProofsRunCheckTestPerEntry(t *testing.T) {
 	}
 }
 
-// A test its suite's directory declares no more runs in the one directory
-// that declares it, which the run names, a subtest by its whole name; two
-// that declare it keep the suite and are named. A test in place, an entry
-// with a file and a suite of more than one directory run as named. The
-// search reads what go reads: no testdata, vendor, dot or underscore
-// directory, no link and no file past maxTestFile.
+// A test its suite's directory declares no more runs in the one directory that
+// declares it, and two that declare it keep the suite and are named. The
+// search reads what go reads and skips testdata, vendor and links.
 func TestProofsRunAMovedTestWhereItWent(t *testing.T) {
 	declares := func(pkg string) string {
 		return "package " + pkg + "\n\nimport \"testing\"\n\nfunc TestX(t *testing.T) {}\n"
@@ -1067,11 +1056,9 @@ printf '</testsuites>\n'
 	}
 }
 
-// Each entry has its timeout, and all share the run's budget: an entry
-// its own timeout ends had its try and timed out; one the budget cuts
-// short says so, timed out and had no try, as one it does not reach,
-// which does not start. An entry before them ran, its try complete. An
-// entry the budget shortens that ends before the deadline had its try.
+// Each entry has its own timeout and all share the run's budget. An entry the
+// budget cuts short says it timed out, one it does not reach does not start,
+// and an entry that finished before the deadline had its try.
 func TestProofsTimeOutPerEntryAndWithinTheBudget(t *testing.T) {
 	list := []harness.Proof{{ID: "first", Suite: "./a", Name: "TestA"}, {ID: "slow", Suite: "./slow"}, {ID: "fast", Suite: "./b", Name: "TestB"}}
 	first := harness.ProofRun{ID: "first", Exit: 1, Started: true}
@@ -1247,10 +1234,9 @@ func sandboxEnvs(t *testing.T) {
 	}
 }
 
-// The proofs mode takes its list over the message port before anything
-// else: a post without the session's bearer, or with no list, is refused
-// and the wait goes on; the list posted runs. The port is closed by the
-// time a check runs, and no check sees the bearer's hash.
+// The proofs mode takes its list over the message port before anything else. A
+// post without the session's bearer or with no list is refused, and the port is
+// closed by the time a check runs.
 func TestProofsTakeTheListOverTheMessagePort(t *testing.T) {
 	addr := loopbackPort(t)
 	ws, _ := proofsWorkspace(t, proofsCheck)

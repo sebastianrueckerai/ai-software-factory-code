@@ -92,13 +92,9 @@ func routineDetail(more map[string]any) map[string]any {
 
 const depsBlock = "routines:\n  - name: dependency-update\n    title: Dependency update\n    schedule:\n      - cron: 0 6 * * 4\n    files: agent\n"
 
-// routine_write proposes the routine as the YAML it writes, and nothing
-// commits until Do it. Do it commits the project file with the routine
-// appended and every other line kept, through a pull request it merges,
-// and records one routine_written row via chat. A second write of the
-// same name replaces the entry and writes its brief beside it. Each
-// proposal holds the routine it replaces, none for a new one
-// (routineSeen).
+// routine_write proposes the routine as the YAML it writes, and Do it commits
+// the project file with it appended and every other line kept. A second write
+// of a name replaces the entry and its brief. Each proposal holds what it replaces.
 func TestRoutineWriteProposesThenCommitsTheProjectFile(t *testing.T) {
 	r, g, infra, files := routineRig(t)
 	ck, s := r.loggedIn(t)
@@ -166,10 +162,9 @@ func TestRoutineWriteProposesThenCommitsTheProjectFile(t *testing.T) {
 // the routine.
 const routineKept = " The routine is kept. A call with the same `name` and without `brief_text` retries it with the fields you send laid over it."
 
-// A schedule the routine's check refuses comes back as the tool's
-// result, naming the fault, before any proposal: nothing is proposed or
-// committed and the agent answers on. A trigger that sets none of its
-// keys is refused too.
+// A schedule the routine's check refuses comes back as the tool's result,
+// naming the fault, before any proposal. A trigger that sets none of its keys
+// is refused too.
 func TestRoutineWriteRefusesABadSchedule(t *testing.T) {
 	r, g, infra, _ := routineRig(t)
 	ck, s := r.loggedIn(t)
@@ -192,10 +187,8 @@ func TestRoutineWriteRefusesABadSchedule(t *testing.T) {
 }
 
 // routine_delete proposes the routine it takes out, and Do it commits the
-// project file without it, the routines key gone with the last one, and
-// deletes its brief, which no other routine names; one routine_deleted
-// row via chat. A brief another routine names stays, and a routine of
-// policy.yaml or none at all is refused.
+// project file without it and deletes its brief. A brief another routine names
+// stays, and a routine of policy.yaml or none at all is refused.
 func TestRoutineDeleteRemovesTheRoutineAndItsBrief(t *testing.T) {
 	r, g, infra, files := routineRig(t)
 	ck, s := r.loggedIn(t)
@@ -252,10 +245,8 @@ func TestRoutineDeleteRemovesTheRoutineAndItsBrief(t *testing.T) {
 	}
 }
 
-// The routines read is one line per routine of the chat's project: its
-// name, title, schedule in words, what it files, the keys it sets of
-// while_open, missed and tell, its next run, its last run with the
-// card, and the open card; a project without routines says so.
+// The routines read is one line per routine of the chat's project, with its
+// schedule, last and next run and open card. A project without routines says so.
 func TestRoutinesReadListsTheProject(t *testing.T) {
 	r, _, g := newChatRig(t)
 	audit := factoryd.RoutineView{Project: "ai-software-factory-code",
@@ -289,10 +280,8 @@ func TestRoutinesReadListsTheProject(t *testing.T) {
 	equal(t, "demo-app's", read("demo-app"), "Project demo-app has no routines.")
 }
 
-// routine_run is the board's Run now through the chat: proposed at
-// manual, then the run's outcome as its result and one routine_run_now
-// row via chat. routine_skip sets the Skip once and with undo clears it,
-// one routine_skipped row via chat each.
+// routine_run is the board's Run now through the chat, proposed at manual.
+// routine_skip sets the Skip once, and its undo clears it. Each records one row.
 func TestChatRoutineRunAndSkip(t *testing.T) {
 	wait, poll := runNowWait, runNowPoll
 	runNowWait, runNowPoll = 50*time.Millisecond, 5*time.Millisecond
@@ -329,10 +318,9 @@ func TestChatRoutineRunAndSkip(t *testing.T) {
 		factoryd.Event{Repository: "sf/code", Kind: factoryd.EventRoutineSkipped, Detail: routine(map[string]any{"undo": true})})
 }
 
-// The routine edits keep every other line and comment of the file: a
-// change replaces the entry of its name in place, the comment above it
-// kept, a new routine goes last, and a deletion takes its entry out, the
-// routines key with the last one.
+// The routine edits keep every other line and comment of the file. A change
+// replaces its entry in place, a new routine goes last, and a deletion takes
+// its entry out.
 func TestRoutineEditsKeepTheFile(t *testing.T) {
 	const head = "# the code project\nrepository: sf/code # its repository\n"
 	raw := []byte(head + "routines:\n  # the bump\n  - name: weekly-bump\n    title: Bump\n    schedule:\n      - cron: \"0 6 * * 1\"\n    files: human\n")
@@ -463,10 +451,9 @@ func TestRoutineWriteMovesItsBrief(t *testing.T) {
 		"delete factory/routines/deps.md blob1\n"})
 }
 
-// A change keeps the comments of the entry it replaces where their keys
-// stay: the entry's own, a value's line comment and a key's foot comment.
-// A deletion keeps the routines key's comments while a routine stays, and
-// every comment of the other entries and of the file.
+// A change keeps the comments of the entry it replaces where their keys stay.
+// A deletion keeps the routines key's comments while a routine stays, and every
+// comment of the other entries and of the file.
 func TestRoutineEditsKeepTheComments(t *testing.T) {
 	const top = "# the project\nrepository: sf/code # its repository\n# the routines\nroutines: # all of them\n"
 	const bump = "  # the bump\n  - name: weekly-bump # the bump's name\n    title: Bump\n    schedule:\n      - cron: \"0 6 * * 1\"\n" +

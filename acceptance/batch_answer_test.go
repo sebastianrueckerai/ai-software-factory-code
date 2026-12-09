@@ -27,7 +27,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/console"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -441,8 +440,9 @@ func (f *accBatchApprovals) row(id int64) factoryd.ApprovalRequest {
 // accBatchStore is factoryd's Store seam for the plan business logic: the
 // fixture's task rows, plan questions and approval requests.
 type accBatchStore struct {
-	tasks     *accBatchTasks
-	approvals *accBatchApprovals
+	factoryd.Store // nil: a method the fixture does not hold panics
+	tasks          *accBatchTasks
+	approvals      *accBatchApprovals
 }
 
 func (s *accBatchStore) Task(ctx context.Context, id string) (factoryd.Task, bool, error) {
@@ -453,29 +453,10 @@ func (s *accBatchStore) SetAdmitted(ctx context.Context, id string) error {
 	return s.tasks.SetAdmitted(ctx, id)
 }
 
-func (s *accBatchStore) SetNodeWait(context.Context, string, string) error {
-	panic("unused")
-}
-
-func (s *accBatchStore) SetQueueReason(context.Context, string, string, time.Time) error {
-	panic("unused")
-}
-
-func (s *accBatchStore) SetCardHold(context.Context, string, factoryd.CardHold) (bool, error) {
-	panic("unused")
-}
-
-func (s *accBatchStore) EndCardHold(context.Context, string, string) (bool, error) { panic("unused") }
-func (s *accBatchStore) HeldOn(context.Context, string) ([]factoryd.Task, error)   { panic("unused") }
-
 func (s *accBatchStore) SlotHolders(context.Context) ([]factoryd.Task, error) { return nil, nil }
 
 func (s *accBatchStore) CountAdmitted(ctx context.Context, repository string) (int, error) {
 	return s.tasks.CountAdmitted(ctx, repository)
-}
-
-func (s *accBatchStore) SetResumeWait(context.Context, string, string, time.Time) (bool, error) {
-	panic("unused")
 }
 
 func (s *accBatchStore) ResumeWaiters(context.Context, string) ([]factoryd.Task, error) {
@@ -559,51 +540,6 @@ func (s *accBatchStore) ResolveApprovals(ctx context.Context, taskID, kind, stat
 	return s.approvals.ResolveApprovals(ctx, taskID, kind, status, by, note)
 }
 
-// The rest of factoryd's Store: the fixture plan flow touches none of it.
-func (s *accBatchStore) CreateTask(ctx context.Context, t factoryd.Task) error { panic("unused") }
-func (s *accBatchStore) CardBrief(context.Context, string) (factoryd.CardBrief, error) {
-	panic("unused")
-}
-func (s *accBatchStore) SessionBriefs(context.Context, string) ([]factoryd.SessionBrief, error) {
-	panic("unused")
-}
-func (s *accBatchStore) TransitionTask(ctx context.Context, id string, from []string, to string) error {
-	panic("unused")
-}
-func (s *accBatchStore) CloseTask(ctx context.Context, id string, from []string, final, reason string) error {
-	panic("unused")
-}
-func (s *accBatchStore) EndClosed(ctx context.Context, id string, from []string, reason string) error {
-	panic("unused")
-}
-func (s *accBatchStore) MarkStarted(ctx context.Context, id string) error { panic("unused") }
-func (s *accBatchStore) ListTasksByStatus(ctx context.Context, status string) ([]factoryd.Task, error) {
-	panic("unused")
-}
-func (s *accBatchStore) FreezeCards(ctx context.Context, status string) ([]factoryd.Task, error) {
-	panic("unused")
-}
-func (s *accBatchStore) RecentlyFinishedTasks(ctx context.Context, within time.Duration) ([]string, error) {
-	panic("unused")
-}
-func (s *accBatchStore) SettleSpend(ctx context.Context, id string, reported float64) (bool, error) {
-	panic("unused")
-}
-func (s *accBatchStore) UnsettledTasks(ctx context.Context, olderThan time.Duration) ([]string, error) {
-	panic("unused")
-}
-func (s *accBatchStore) SettleSpendFinal(ctx context.Context, id string, reported float64) (bool, error) {
-	panic("unused")
-}
-func (s *accBatchStore) RecordRefusal(ctx context.Context, repository string, issue int64, key, reason, bodySHA string) error {
-	panic("unused")
-}
-func (s *accBatchStore) IntakeRefusals(ctx context.Context, repository string, issue int64) ([]factoryd.IntakeRefusal, error) {
-	panic("unused")
-}
-func (s *accBatchStore) TaskByIssue(ctx context.Context, repository string, issueNumber int64) (factoryd.Task, bool, error) {
-	panic("unused")
-}
 func (s *accBatchStore) TaskCallTotals(_ context.Context, _ string) (factoryd.TaskCallTotals, error) {
 	return factoryd.TaskCallTotals{}, nil
 }
@@ -617,132 +553,8 @@ func (s *accBatchStore) TasksByPR(ctx context.Context, repository string, pr int
 func (s *accBatchStore) TasksByRuling(ctx context.Context, repository, ruling string) ([]factoryd.Task, error) {
 	return s.tasks.TasksByRuling(ctx, repository, ruling)
 }
-func (s *accBatchStore) SetQuestionInfo(ctx context.Context, taskID string, commentID int64, info string) error {
-	panic("unused")
-}
-func (s *accBatchStore) SetQuestionProposal(ctx context.Context, taskID string, caseID int64, recommendation, by string, preselected map[string]any) error {
-	panic("unused")
-}
-func (s *accBatchStore) InsertIntakeEvent(ctx context.Context, e factoryd.IntakeEvent) (int64, error) {
-	panic("unused")
-}
-func (s *accBatchStore) DeleteIntakeEvent(ctx context.Context, id int64) error {
-	panic("unused")
-}
-func (s *accBatchStore) ConfirmFactoryClose(ctx context.Context, taskID string, issue int64) error {
-	panic("unused")
-}
-func (s *accBatchStore) UnconfirmedFactoryCloses(ctx context.Context, olderThan time.Duration, limit int) ([]factoryd.IntakeEvent, error) {
-	panic("unused")
-}
-func (s *accBatchStore) ReleaseHandover(ctx context.Context, taskID string) error {
-	panic("unused")
-}
-func (s *accBatchStore) IntakeEvents(ctx context.Context, taskID string) ([]factoryd.IntakeEvent, error) {
-	panic("unused")
-}
-func (s *accBatchStore) AskAnchors(ctx context.Context, taskID string) ([]factoryd.AskAnchor, error) {
-	panic("unused")
-}
-func (s *accBatchStore) TouchedByPerson(ctx context.Context, taskID string, bots ...string) (bool, error) {
-	panic("unused")
-}
-func (s *accBatchStore) SetSignalled(ctx context.Context, id int64, signalled bool) (bool, error) {
-	panic("unused")
-}
-func (s *accBatchStore) UnaddressedChangeRequests(ctx context.Context, taskID string) ([]factoryd.IntakeEvent, error) {
-	panic("unused")
-}
-func (s *accBatchStore) SetTaskPR(ctx context.Context, id string, number int64) error {
-	panic("unused")
-}
-func (s *accBatchStore) SetAgentSummary(ctx context.Context, id, summary string) error {
-	panic("unused")
-}
-func (s *accBatchStore) SetAgentRepro(ctx context.Context, id string, repro answers.ReproAnswer) error {
-	panic("unused")
-}
-func (s *accBatchStore) CapRefusal(ctx context.Context, taskID string, since time.Time) (*factoryd.CapRefusal, error) {
-	panic("unused")
-}
-func (s *accBatchStore) ProviderRefusal(ctx context.Context, taskID string, since time.Time) (decision, reason string, ok bool, err error) {
-	panic("unused")
-}
-func (s *accBatchStore) ModelAnswered(ctx context.Context, taskID string, since time.Time) (bool, error) {
-	panic("unused")
-}
-func (s *accBatchStore) CheckinSpent(context.Context, string) (float64, error) {
-	panic("unused")
-}
-func (s *accBatchStore) SpendAndCallsBetween(context.Context, string, time.Time, time.Time) (factoryd.CallWindow, error) {
-	panic("unused")
-}
-func (s *accBatchStore) NewestCallAt(context.Context, string) (time.Time, error) {
-	panic("unused")
-}
-func (s *accBatchStore) TaskSpendSince(context.Context, string, time.Time) (float64, error) {
-	panic("unused")
-}
-func (s *accBatchStore) TaskEvents(context.Context, string, int) ([]factoryd.Event, error) {
-	panic("unused")
-}
-func (s *accBatchStore) TaskEventsOfKind(context.Context, string, string, int) ([]factoryd.Event, error) {
-	panic("unused")
-}
-func (s *accBatchStore) Dependencies(context.Context, string) ([]factoryd.Dependency, error) {
-	panic("unused")
-}
-func (s *accBatchStore) BoardTasks(context.Context, string) ([]factoryd.BoardTask, error) {
-	panic("unused")
-}
-func (s *accBatchStore) OpenPlans(context.Context, string) ([]factoryd.Task, error) {
-	panic("unused")
-}
-func (s *accBatchStore) Enforced(context.Context, time.Time) (policy.Enforced, error) {
-	panic("unused")
-}
-func (s *accBatchStore) NewestCapReset(context.Context, string, string, time.Time) (*policy.CapReset, error) {
-	panic("unused")
-}
-func (s *accBatchStore) Free(ctx context.Context, r policy.HoldRequest) (policy.TaskFree, policy.Free, error) {
-	panic("unused")
-}
-func (s *accBatchStore) CalibrateEstimate(ctx context.Context, r policy.HoldRequest) (policy.HoldRequest, int, error) {
-	panic("unused")
-}
-func (s *accBatchStore) Opening(ctx context.Context, taskID, ref string) (policy.Opening, error) {
-	panic("unused")
-}
-func (s *accBatchStore) SetTaskModelAlias(ctx context.Context, id, alias string) error {
-	panic("unused")
-}
-func (s *accBatchStore) PauseQueue(ctx context.Context, p factoryd.QueuePause) (bool, error) {
-	panic("unused")
-}
 func (s *accBatchStore) QueuePause(ctx context.Context, project string) (factoryd.QueuePause, bool, error) {
 	return factoryd.QueuePause{}, false, nil
-}
-func (s *accBatchStore) SetQueuePauseRevert(ctx context.Context, project, taskID string) error {
-	panic("unused")
-}
-func (s *accBatchStore) ChainHeadRow(ctx context.Context, repository string) (string, string, bool, error) {
-	panic("unused")
-}
-func (s *accBatchStore) ClearQueuePause(ctx context.Context, project string) error { panic("unused") }
-func (s *accBatchStore) PutLiveSession(ctx context.Context, l factoryd.LiveSession) error {
-	panic("unused")
-}
-func (s *accBatchStore) SetLiveSessionLines(ctx context.Context, taskID string, lines int) error {
-	panic("unused")
-}
-func (s *accBatchStore) SetLiveSessionDeadline(ctx context.Context, taskID, owner string, deadline time.Time, added time.Duration, budget float64) error {
-	panic("unused")
-}
-func (s *accBatchStore) SetLiveSessionPod(ctx context.Context, taskID, owner, uid, node, boot string, running, deadline time.Time) error {
-	panic("unused")
-}
-func (s *accBatchStore) SetLiveSessionStopping(ctx context.Context, taskID, owner string, at time.Time) error {
-	panic("unused")
 }
 func (s *accBatchStore) LiveSession(ctx context.Context, taskID string) (factoryd.LiveSession, bool, error) {
 	return factoryd.LiveSession{}, false, nil
@@ -754,446 +566,16 @@ func (s *accBatchStore) ReleaseLiveSession(ctx context.Context, taskID, owner st
 func (s *accBatchStore) TakeLiveSession(ctx context.Context, taskID, from, to string) (bool, error) {
 	return true, nil
 }
-func (s *accBatchStore) CreateHumanCard(context.Context, factoryd.Task, factoryd.HumanAsk) (factoryd.Task, bool, error) {
-	panic("unused")
-}
-func (s *accBatchStore) StandingQuestion(context.Context, string, string) (factoryd.Task, bool, error) {
-	panic("unused")
-}
-func (s *accBatchStore) AddAskLine(context.Context, string, string, string) error {
-	panic("unused")
-}
-func (s *accBatchStore) SwitchToPlan(ctx context.Context, id string, capabilities []string) (bool, error) {
-	panic("unused")
-}
-func (s *accBatchStore) ProjectByRepository(ctx context.Context, repository string) (factoryd.Project, bool, error) {
-	panic("unused")
-}
-func (s *accBatchStore) SetTaskUsage(ctx context.Context, id string, u factoryd.TaskUsage) error {
-	panic("unused")
-}
-func (s *accBatchStore) ResetTaskUsage(ctx context.Context, id string) error {
-	panic("unused")
-}
-func (s *accBatchStore) SetTaskProofLines(ctx context.Context, id string, lines int) error {
-	panic("unused")
-}
-func (s *accBatchStore) SetTaskSizeBudget(ctx context.Context, id, size string, heldCents int64, eur float64) error {
-	panic("unused")
-}
-func (s *accBatchStore) DeliverySeen(ctx context.Context, id string) (bool, error) { panic("unused") }
-func (s *accBatchStore) RecordDelivery(ctx context.Context, id string) error       { panic("unused") }
-func (s *accBatchStore) PruneDeliveries(ctx context.Context, age time.Duration) error {
-	panic("unused")
-}
-func (s *accBatchStore) Record(ctx context.Context, e factoryd.Event) (int64, error) {
-	panic("unused")
-}
-func (s *accBatchStore) AlertByFingerprint(ctx context.Context, kind, fingerprint string) (factoryd.Alert, bool, error) {
-	panic("unused")
-}
-func (s *accBatchStore) OpenCase(ctx context.Context, c factoryd.Case) (factoryd.Case, bool, error) {
-	panic("unused")
-}
-func (s *accBatchStore) AppendCaseStep(ctx context.Context, st factoryd.CaseStep) (int64, error) {
-	panic("unused")
-}
-func (s *accBatchStore) EndCaseStep(ctx context.Context, st factoryd.CaseStep) error {
-	panic("unused")
-}
-func (s *accBatchStore) EnsureChatTask(ctx context.Context, name, repository string, budget float64, at time.Time) (factoryd.Task, error) {
-	panic("unused")
-}
-func (s *accBatchStore) ToHuman(ctx context.Context, id int64) error {
-	panic("unused")
-}
-func (s *accBatchStore) StartRung1Step(ctx context.Context, taskID string, limit int, st factoryd.CaseStep) (int64, bool, error) {
-	panic("unused")
-}
-func (s *accBatchStore) AppendCaseProblem(ctx context.Context, id int64, suffix string) error {
-	panic("unused")
-}
-func (s *accBatchStore) SetCaseFact(ctx context.Context, id int64, key, value string) error {
-	panic("unused")
-}
-func (s *accBatchStore) SetCaseFacts(ctx context.Context, id int64, facts map[string]any) error {
-	panic("unused")
-}
-func (s *accBatchStore) SetCaseWake(ctx context.Context, id int64, rung int, on []string, at *time.Time) error {
-	panic("unused")
-}
-func (s *accBatchStore) StartRungStep(ctx context.Context, st factoryd.CaseStep) (int64, error) {
-	panic("unused")
-}
-func (s *accBatchStore) PendingCaseSignals(ctx context.Context, at time.Time, limit int) ([]factoryd.PendingSignal, error) {
-	panic("unused")
-}
-func (s *accBatchStore) SettleCaseSignal(ctx context.Context, caseID int64, name string, done bool) error {
-	panic("unused")
-}
-func (s *accBatchStore) DueCases(ctx context.Context, now time.Time, limit int) ([]factoryd.Case, error) {
-	panic("unused")
-}
-func (s *accBatchStore) ExpireSteps(ctx context.Context, now time.Time) ([]factoryd.CaseStep, error) {
-	panic("unused")
-}
-
-func (s *accBatchStore) WaitCaseStep(ctx context.Context, id int64, found string) error {
-	panic("unused")
-}
-
-func (s *accBatchStore) ProviderWaits(ctx context.Context) ([]factoryd.WaitingStep, error) {
-	panic("unused")
-}
-
-func (s *accBatchStore) RearmCaseSteps(ctx context.Context, ids []int64, due time.Time) ([]int64, error) {
-	panic("unused")
-}
-
-func (s *accBatchStore) ProviderOutageCards(ctx context.Context) ([]factoryd.Task, error) {
-	panic("unused")
-}
-func (s *accBatchStore) MonitorEvents(ctx context.Context, after int64, kinds []string, limit int) ([]factoryd.Event, error) {
-	panic("unused")
-}
-func (s *accBatchStore) SetMonitorCursor(ctx context.Context, eventID int64) error {
-	panic("unused")
-}
-func (s *accBatchStore) FlaggedEnds(ctx context.Context) ([]string, error) {
-	panic("unused")
-}
-func (s *accBatchStore) ResolveCase(ctx context.Context, id int64, r factoryd.CaseResolution, d *factoryd.CaseDraw, st *factoryd.CaseStep, _ *factoryd.TaskSignal) error {
-	panic("unused")
-}
-func (s *accBatchStore) WithdrawCase(ctx context.Context, id int64, reason string) error {
-	panic("unused")
-}
-func (s *accBatchStore) CaseByID(ctx context.Context, id int64) (factoryd.Case, error) {
-	panic("unused")
-}
-func (s *accBatchStore) OpenCasesOf(ctx context.Context, taskID string) ([]factoryd.Case, error) {
-	panic("unused")
-}
-func (s *accBatchStore) NewestAskCase(ctx context.Context, taskID string) (factoryd.Case, error) {
-	panic("unused")
-}
-func (s *accBatchStore) ModelAnsweredSince(context.Context, string, time.Time) (time.Time, error) {
-	panic("unused")
-}
-func (s *accBatchStore) SessionsStartedSince(context.Context, time.Time) (int, error) {
-	panic("unused")
-}
-func (s *accBatchStore) PlatformDeaths(context.Context, time.Time) ([]factoryd.PodDeath, error) {
-	panic("unused")
-}
-func (s *accBatchStore) CasesOf(ctx context.Context, taskID string) ([]factoryd.Case, error) {
-	panic("unused")
-}
 func (s *accBatchStore) SetCaseFace(context.Context, int64, map[string]any) error {
 	return nil
 }
-
-func (s *accBatchStore) CaseSteps(ctx context.Context, caseID int64) ([]factoryd.CaseStep, error) {
-	panic("unused")
-}
-func (s *accBatchStore) OpenCasesIn(ctx context.Context, repository string) ([]factoryd.Case, error) {
-	panic("unused")
-}
-func (s *accBatchStore) ReconcileCases(ctx context.Context, repository string) (factoryd.CaseHealReport, error) {
-	panic("unused")
-}
-func (s *accBatchStore) InsertSession(ctx context.Context, sess factoryd.Session) error {
-	panic("unused")
-}
-func (s *accBatchStore) Session(ctx context.Context, id string) (factoryd.Session, bool, error) {
-	panic("unused")
-}
-func (s *accBatchStore) RecentSessions(ctx context.Context, taskID string, before time.Time, n int) ([]factoryd.Session, error) {
-	panic("unused")
-}
-func (s *accBatchStore) UpdateSession(ctx context.Context, id string, findings []string, restartState []byte) error {
-	panic("unused")
-}
-func (s *accBatchStore) SetTaskRisk(ctx context.Context, id, class string) error { panic("unused") }
-func (s *accBatchStore) SetTaskAlertFingerprint(ctx context.Context, id, fingerprint string) error {
-	panic("unused")
-}
-func (s *accBatchStore) SetTaskImage(ctx context.Context, id, digest string, egress []string) error {
-	panic("unused")
-}
-func (s *accBatchStore) SetTaskImageName(ctx context.Context, id, image string) error {
-	panic("unused")
-}
-func (s *accBatchStore) SetObjective(ctx context.Context, id, objective string) error {
-	panic("unused")
-}
 func (s *accBatchStore) ImagePark(ctx context.Context, task string) (factoryd.ImagePark, bool, error) {
 	return factoryd.ImagePark{}, false, nil
-}
-func (s *accBatchStore) ParkImage(ctx context.Context, p factoryd.ImagePark, waits bool) (factoryd.ImagePark, error) {
-	panic("unused")
-}
-func (s *accBatchStore) OpenToolCard(ctx context.Context, repository, target string) (factoryd.Task, bool, error) {
-	panic("unused")
-}
-func (s *accBatchStore) SetTaskMergeCommit(ctx context.Context, id, commit string) error {
-	panic("unused")
-}
-func (s *accBatchStore) PutMergeReceipt(context.Context, string, factoryd.MergeReceipt) (bool, error) {
-	panic("unused")
-}
-func (s *accBatchStore) MergeReceipt(context.Context, string) (factoryd.MergeReceipt, bool, error) {
-	panic("unused")
-}
-func (s *accBatchStore) OpenApproval(ctx context.Context, a factoryd.ApprovalRequest) (int64, error) {
-	panic("unused")
-}
-func (s *accBatchStore) DecideApproval(ctx context.Context, id int64, kind, status, by, note string) error {
-	panic("unused")
-}
-func (s *accBatchStore) UndecideApproval(ctx context.Context, id int64, reason string) error {
-	panic("unused")
-}
-func (s *accBatchStore) ReopenApproval(ctx context.Context, taskID, kind, note string) error {
-	panic("unused")
-}
-func (s *accBatchStore) NewestApproval(ctx context.Context, taskID, kind string) (factoryd.ApprovalRequest, bool, error) {
-	panic("unused")
-}
-func (s *accBatchStore) SetGate(ctx context.Context, id, gate string, since time.Time) error {
-	panic("unused")
-}
-func (s *accBatchStore) InsertAlert(ctx context.Context, a factoryd.Alert) (int64, error) {
-	panic("unused")
-}
-func (s *accBatchStore) ResolveAlert(ctx context.Context, id int64, kind, verdict, by string, detail map[string]any) error {
-	panic("unused")
-}
-func (s *accBatchStore) JudgeOpenTaskAlerts(ctx context.Context, taskID, verdict, by string) error {
-	panic("unused")
-}
-func (s *accBatchStore) JudgeTaskAlerts(ctx context.Context, taskID, kind, verdict, by string) error {
-	panic("unused")
-}
-func (s *accBatchStore) ScreeningLetRun(ctx context.Context, taskID string) (bool, error) {
-	panic("unused")
-}
-func (s *accBatchStore) OpenReportTask(ctx context.Context, t factoryd.Task) (factoryd.Task, error) {
-	panic("unused")
-}
-func (s *accBatchStore) ReportOf(ctx context.Context, parent, source string) (factoryd.Task, bool, error) {
-	panic("unused")
-}
-func (s *accBatchStore) TasksByParent(ctx context.Context, id string) ([]factoryd.Task, error) {
-	panic("unused")
-}
-func (s *accBatchStore) PlanCards(ctx context.Context, plan string) ([]factoryd.Task, error) {
-	panic("unused")
-}
-
-func (s *accBatchStore) OpenGroups(context.Context) (map[string][]factoryd.Group, error) {
-	panic("unused")
-}
-
-func (s *accBatchStore) PlanClosed(context.Context, string) (time.Time, bool, error) {
-	panic("unused")
-}
-
-func (s *accBatchStore) PlanClosesToFinish(context.Context) (map[string]string, error) {
-	panic("unused")
-}
-
-func (s *accBatchStore) PlanMerged(context.Context, string) (bool, error) {
-	panic("unused")
-}
-
-func (s *accBatchStore) PlansBetweenRounds(context.Context) ([]string, error) {
-	panic("unused")
-}
-
-func (s *accBatchStore) Release(context.Context, string) (factoryd.Release, error) {
-	panic("unused")
-}
-
-func (s *accBatchStore) Releases(context.Context) ([]factoryd.Release, error) {
-	panic("unused")
-}
-
-func (s *accBatchStore) RecordReleaseAsk(context.Context, string, string, bool, time.Time) error {
-	panic("unused")
-}
-
-func (s *accBatchStore) PutReleaseHold(context.Context, string, time.Time, time.Time, time.Time, time.Time) (bool, error) {
-	panic("unused")
-}
-
-func (s *accBatchStore) SetDeployNow(context.Context, string, string, time.Time, factoryd.Event) error {
-	panic("unused")
-}
-
-func (s *accBatchStore) ClearDeployNow(context.Context, string, string) error {
-	panic("unused")
-}
-
-func (s *accBatchStore) EndReleaseHold(context.Context, string, factoryd.Event) error {
-	panic("unused")
-}
-
-func (s *accBatchStore) ClearToldHeld(context.Context, string, string) error {
-	panic("unused")
-}
-
-func (s *accBatchStore) FixesMergedSince(context.Context, string, time.Time) ([]factoryd.Task, error) {
-	panic("unused")
-}
-
-func (s *accBatchStore) SetTaskPlanRevision(context.Context, string, int) error {
-	panic("unused")
-}
-
-func (s *accBatchStore) UpdatePlanCardBrief(context.Context, string, factoryd.Task) error {
-	panic("unused")
-}
-
-func (s *accBatchStore) PutCriteriaVerdicts(context.Context, string, string, string, []factoryd.CriterionVerdict) error {
-	panic("unused")
-}
-
-func (s *accBatchStore) ClosePlanWithWaivers(context.Context, string, string, func(context.Context) (factoryd.PlanClose, error)) error {
-	panic("unused")
-}
-
-func (s *accBatchStore) DeleteVerdictsButApprover(context.Context, string, string) error {
-	panic("unused")
-}
-
-func (s *accBatchStore) CriteriaVerdicts(context.Context, string) ([]factoryd.CriterionVerdict, error) {
-	panic("unused")
-}
-
-func (s *accBatchStore) CriteriaVerdictTasks(context.Context) ([]string, error) { panic("unused") }
-
-func (s *accBatchStore) PlansAwaitingCriteria(context.Context) ([]string, error) { panic("unused") }
-
-func (s *accBatchStore) PutGateVerdicts(context.Context, string, string, string, []factoryd.CriterionVerdict, []string) error {
-	panic("unused")
-}
-
-func (s *accBatchStore) PlanCatches(context.Context, string) ([]factoryd.PlanCatch, error) {
-	panic("unused")
-}
-func (s *accBatchStore) AddTaskDeps(ctx context.Context, id string, dependsOn []string) error {
-	panic("unused")
-}
-func (s *accBatchStore) RemoveTaskDeps(ctx context.Context, id string, dependsOn []string) error {
-	panic("unused")
-}
-func (s *accBatchStore) OpenDependencies(ctx context.Context, id string) ([]factoryd.Dependency, error) {
-	panic("unused")
-}
-func (s *accBatchStore) WaitingDependents(ctx context.Context, id string) ([]string, error) {
-	panic("unused")
-}
-func (s *accBatchStore) Dependents(ctx context.Context, id string) ([]factoryd.Dependency, error) {
-	panic("unused")
-}
-func (s *accBatchStore) ReplaceCard(ctx context.Context, id, status string, t factoryd.Task) (bool, error) {
-	panic("unused")
-}
-func (s *accBatchStore) CreateSuccessor(ctx context.Context, id string, t factoryd.Task) error {
-	panic("unused")
-}
-func (s *accBatchStore) MoveDependents(ctx context.Context, from, to string) ([]string, error) {
-	panic("unused")
-}
-func (s *accBatchStore) FundCard(ctx context.Context, id string, eur, ceiling float64, e factoryd.Event) (float64, float64, error) {
-	panic("unused")
-}
-func (s *accBatchStore) PoolDrawn(ctx context.Context, repository string, month time.Time) (policy.Draw, error) {
-	panic("unused")
-}
-func (s *accBatchStore) CardDrawn(ctx context.Context, taskID string) (policy.Draw, error) {
-	panic("unused")
-}
-func (s *accBatchStore) DrawCard(ctx context.Context, taskID string, d factoryd.CaseDraw) (bool, error) {
-	panic("unused")
-}
-func (s *accBatchStore) AddPlanRevision(ctx context.Context, id string, plan json.RawMessage, sha string) (int, error) {
-	panic("unused")
-}
-func (s *accBatchStore) SetPlanDraft(ctx context.Context, id string, plan json.RawMessage, findings []string) error {
-	panic("unused")
-}
-func (s *accBatchStore) DeletePlanDraft(ctx context.Context, id string) error {
-	panic("unused")
-}
-func (s *accBatchStore) PlanDraft(ctx context.Context, id string) (factoryd.PlanDraft, bool, error) {
-	panic("unused")
-}
-func (s *accBatchStore) PutPlanQuestions(ctx context.Context, id string, revision int, qs []factoryd.PlanQuestion) (bool, error) {
-	panic("unused")
-}
-func (s *accBatchStore) PutPlanConfirmation(ctx context.Context, id string, revision int, q factoryd.PlanQuestion) (int, bool, error) {
-	panic("unused")
-}
-func (s *accBatchStore) PlanConfirmed(ctx context.Context, id string) (int, bool, error) {
-	panic("unused")
-}
-func (s *accBatchStore) PutPlanCatches(ctx context.Context, id string, revision int, kind, finder string, details []string) (bool, error) {
-	panic("unused")
 }
 
 // AnswerPlanQuestion is factoryd.PGStore.AnswerPlanQuestion on the fixture's // rows: an unknown number answers ErrNotFound, an answered one ErrAnswered.
 func (s *accBatchStore) AnswerPlanQuestion(ctx context.Context, id string, revision, idx int, decision, answer, by string) error {
 	return s.tasks.answerBatch(id, revision, []factoryd.PlanAnswer{{Idx: idx, Text: answer, Decision: decision}}, by)
-}
-func (s *accBatchStore) CreatePlanCard(ctx context.Context, t factoryd.Task) (factoryd.Task, error) {
-	panic("unused")
-}
-func (s *accBatchStore) SetTaskIssue(ctx context.Context, id string, issue int64) error {
-	panic("unused")
-}
-func (s *accBatchStore) UncommittedRolls(ctx context.Context, taskID string) ([]factoryd.RollRequest, error) {
-	panic("unused")
-}
-func (s *accBatchStore) TaskRolls(ctx context.Context, taskID string) ([]factoryd.RollRequest, error) {
-	panic("unused")
-}
-func (s *accBatchStore) ForgetRollRequest(ctx context.Context, sha string) error {
-	panic("unused")
-}
-func (s *accBatchStore) MarkRollsCommitted(ctx context.Context, taskID string, shas []string, head string) error {
-	panic("unused")
-}
-func (s *accBatchStore) RollHead(ctx context.Context, taskID string) (string, error) { panic("unused") }
-func (s *accBatchStore) RebaseRolls(ctx context.Context, taskID, head string) (bool, error) {
-	panic("unused")
-}
-func (s *accBatchStore) SetTaskSHA(ctx context.Context, id, sha string) error { panic("unused") }
-func (s *accBatchStore) EnterQueue(ctx context.Context, project, taskID string) (factoryd.QueueSpot, error) {
-	panic("unused")
-}
-func (s *accBatchStore) MergeQueuePlaces(ctx context.Context) (map[string]factoryd.QueuePlace, error) {
-	panic("unused")
-}
-func (s *accBatchStore) QueueHead(ctx context.Context, project string) (string, bool, error) {
-	panic("unused")
-}
-func (s *accBatchStore) LeaveQueue(ctx context.Context, taskID string) (project string, left bool, err error) {
-	panic("unused")
-}
-func (s *accBatchStore) WaitingQueueHeads(ctx context.Context) ([]string, error) { panic("unused") }
-func (s *accBatchStore) RoutineRunOfTask(ctx context.Context, taskID string) (factoryd.RoutineRun, bool, error) {
-	panic("unused")
-}
-func (s *accBatchStore) EndRoutineRun(ctx context.Context, project, routine string, run int, outcome, note, taskID string, issue int64, costEUR float64) error {
-	panic("unused")
-}
-func (s *accBatchStore) SetBumpLoopRun(context.Context, string, string, int, string, string) error {
-	panic("unused")
-}
-func (s *accBatchStore) BumpRunsInFlight(context.Context) ([]factoryd.RoutineRun, error) {
-	panic("unused")
 }
 func (*accBatchStore) MonthSpend(context.Context, time.Time) (factoryd.MonthSpend, error) {
 	return factoryd.MonthSpend{}, nil
@@ -1864,12 +1246,9 @@ func (r *batchRig) postChat(message string) (int, []string) {
 	return resp.StatusCode, events
 }
 
-// TestOneMessageAnswersAllPlanQuestionsInOneTurn is plan #506's acceptance
-// item (card batch-answer-acceptance, 3 of 3): the member's one message
-// answering the plan's three questions produces exactly one answer tool
-// call carrying all three answers, all three answers are stored, all
-// three comments are posted on the issue, and the plan's approval
-// resolves as superseded.
+// One message of a human answering the plan's three questions produces exactly one answer tool
+// call carrying all three answers. All three answers are stored and commented on the issue, and
+// the plan's approval resolves as superseded.
 func TestOneMessageAnswersAllPlanQuestionsInOneTurn(t *testing.T) {
 	r := newBatchRig(t)
 	r.gw.replies = [][]string{
@@ -1991,14 +1370,6 @@ func (f *accBatchChat) SaveSummary(context.Context, string, string, int64, facto
 func (f *accBatchChat) ThreadTokens(context.Context, string, time.Time) (int, error) { return 0, nil }
 
 func (f *accBatchChat) ThreadTotals(context.Context, string) (int, float64, error) { return 0, 0, nil }
-
-func (s *accBatchStore) OverHoldCall(ctx context.Context, taskID string, since time.Time) (*factoryd.OverHoldCall, error) {
-	panic("unused")
-}
-
-func (s *accBatchStore) BudgetRefused(ctx context.Context, taskID string, since time.Time) (bool, error) {
-	panic("unused")
-}
 
 func (s *accBatchStore) PauseQueueForRevert(context.Context, factoryd.QueuePause) (bool, error) {
 	return false, nil

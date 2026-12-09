@@ -63,14 +63,9 @@ func freshRig(t *testing.T) *rig {
 	return r
 }
 
-// TestAcceptanceFreshContextPerTurn sends two messages with a card-state
-// change between them: the first turn sets #5's accent through the
-// agent's own tool and the fixture board, naming it
-// "#5", the second reads it as 5, with no board read between. Each
-// turn's system message opens with the guide, ends with the status and
-// images lines and holds
-// no card; the
-// second turn's card read answers the card in its new state.
+// Two messages with a card-state change between them. Each turn's system message opens
+// with the guide, ends with the status and images lines and holds no card, and the second
+// turn's card read answers the card in its new state.
 func TestAcceptanceFreshContextPerTurn(t *testing.T) {
 	r := freshRig(t)
 	r.gateway.replies = [][]string{
@@ -181,11 +176,9 @@ func TestAcceptanceToolResultTimestamps(t *testing.T) {
 	}
 }
 
-// TestAcceptanceEarlierReadLeftOut reads a card by its issue number,
-// mutates it through the agent's own set_accent, then sends another
-// message: the replayed card read is its time, its age and the call to
-// read again, without the card it read, the write's result is whole, and the
-// same turn's fresh read of "#5" shows the new state.
+// A card read, then mutated through the agent's own set_accent, then another message. The
+// replayed card read shrinks to its time, its age and the call to read again, the write's
+// result stays whole, and a fresh read in the same turn shows the new state.
 func TestAcceptanceEarlierReadLeftOut(t *testing.T) {
 	r := freshRig(t)
 	r.gateway.replies = [][]string{

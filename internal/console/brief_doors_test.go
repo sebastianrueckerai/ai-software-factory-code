@@ -119,10 +119,9 @@ func filedBrief(r *rig) (string, string) {
 	return why, summary
 }
 
-// Every filing door of the console checks the brief its writer wrote: the
-// live title of card #2100 comes back in the door's own channel with
-// CheckBrief's words, and the accepted brief files, its issue opening
-// with the why line and the summary the intake stores.
+// Every filing door of the console checks the brief its writer wrote. A refused title comes
+// back in the door's own channel with CheckBrief's words, and the accepted brief files, its
+// issue opening with the why line and the summary the intake stores.
 func TestEveryFilingDoorChecksTheBrief(t *testing.T) {
 	type door struct {
 		name string
@@ -256,11 +255,9 @@ func TestTheThirdRefusedNewCardFilesMarkedUnchecked(t *testing.T) {
 	}
 }
 
-// A refused new_card is kept: the retry sends the corrected fields alone
-// and files the card with the kept text, judged whole as a fresh call, at
-// the proposal and at the run. A call with a title or a body is whole and
-// inherits nothing, and a retry with nothing kept in its thread, none
-// refused or the kept one filed, is refused.
+// A refused new_card is kept: the retry sends the corrected fields alone and files the card
+// with the kept text, judged whole, at the proposal and at the run. A call with a title or a
+// body inherits nothing, and a retry with nothing kept is refused.
 func TestARefusedNewCardKeepsTheRest(t *testing.T) {
 	const (
 		badWhy  = "The board needs it. The human asked."
@@ -361,12 +358,9 @@ func TestARefusedNewCardKeepsTheRest(t *testing.T) {
 	})
 }
 
-// A kept card's retry is laid over the kept card, then judged by every
-// filing check, at the proposal and at the run; a retry those checks
-// refuse is kept in turn, so the next retry lays its fields over both and
-// files the card. An ask's bound new_card is judged as sent: it neither
-// retries the kept card nor is kept, and a retry after it still finds the
-// kept card.
+// A kept card's retry is laid over the kept card and judged by every filing check, at the
+// proposal and at the run. A retry those checks refuse is kept in turn. An ask's bound
+// new_card is judged as sent and neither retries nor replaces the kept card.
 func TestAKeptCardMeetsTheFilingChecks(t *testing.T) {
 	const (
 		badWhy  = "The board needs it. The human asked."
@@ -495,12 +489,9 @@ func TestAKeptCardMeetsTheFilingChecks(t *testing.T) {
 	})
 }
 
-// edit, answer's file_card, escalate and routine_write keep a refused call
-// as new_card does: the retry sends the field alone and lands the kept
-// long text byte for byte; a call with a long
-// argument inherits nothing; a kept call of another card, case or tool is
-// never used; and a retry with nothing kept is refused with the tool's
-// words, or runs as sent where a field left out keeps its value.
+// edit, answer's file_card, escalate and routine_write keep a refused call as new_card does:
+// the retry sends the field alone and lands the kept text byte for byte. A kept call of
+// another card, case or tool is never used, and a retry with nothing kept is refused.
 func TestEveryToolKeepsItsRefusedCall(t *testing.T) {
 	const (
 		badWhy  = "The board needs it. The human asked."
@@ -731,12 +722,9 @@ func TestOneResponsesFilingsShareATry(t *testing.T) {
 	}
 }
 
-// A human's file_card on the case form files as the New task form does: a
-// face that offers it renders its file-as-written box, a brief the door
-// refuses comes back with the way to file it as written,
-// and with file as written ticked it files, marked unchecked. A title no
-// issue can carry is refused for what it is, ticked or not, with no word
-// of the box.
+// A human's file_card on the case form files as the New task form does. A brief the door
+// refuses comes back with the way to file it as written, and with that ticked it files,
+// marked unchecked. A title no issue can carry is refused, ticked or not.
 func TestCaseFormFilesAsWritten(t *testing.T) {
 	r := newRig(t)
 	ck, s := r.loggedIn(t)
@@ -790,11 +778,9 @@ func TestCaseFormFilesAsWritten(t *testing.T) {
 	}
 }
 
-// A human's Do it of the project agent's proposal posts the card under the
-// human's own account, yet the card stays the agent's: its card_filed row
-// names the chat as the writer and carries the door's mark (the documents
-// could not be read at the Do it, so it files unchecked), and the card the
-// intake may have made before the row is marked from it.
+// A human's Do it of the project agent's proposal posts the card under the human's account,
+// yet the card stays the agent's: its card_filed row names the chat as the writer and carries
+// the door's mark, and the card the intake made before the row is marked from it.
 func TestAConfirmedChatCardStaysTheAgents(t *testing.T) {
 	r, g := newWritesRig(t)
 	instructed(t, r.chat, "sf/code", "sebastian", "new_card")
@@ -829,10 +815,8 @@ func TestAConfirmedChatCardStaysTheAgents(t *testing.T) {
 	equal(t, "the cards marked", r.tasks.marked, []string{"sf/code#41 The board needs it."})
 }
 
-// The New task form mirrors each shape of its brief on the issue, and the
-// mirror reads back as the form's why line, summary and text: a summary
-// without a why line included. The intake stores what it reads
-// (factoryd's TestIntakeStoresEveryBriefShape).
+// The New task form mirrors each shape of its brief on the issue, and the mirror reads back
+// as the form's why line, summary and text. The intake stores what it reads.
 func TestNewTaskMirrorsEveryBriefShape(t *testing.T) {
 	const text = "The cache drops entries on reload."
 	for _, c := range []struct{ why, summary string }{
@@ -855,10 +839,9 @@ func TestNewTaskMirrorsEveryBriefShape(t *testing.T) {
 	}
 }
 
-// A human's text stays as written at every door a human files or edits
-// through, as at the webhook and the task API: the New task form, the
-// case form's file_card and the edit of a human's issue take a text that
-// names no card (#999) at the first try, unrefused and unmarked.
+// A human's text stays as written at every door a human files or edits through. The New task
+// form, the case form's file_card and the edit of a human's issue take a text that names no
+// card at the first try, unrefused and unmarked.
 func TestAHumansTextPassesEveryHumanDoor(t *testing.T) {
 	const text = "Like #999 did."
 	r, ev := newRigWithEvents(t)

@@ -105,10 +105,8 @@ func replanSteps(t *testing.T, r *Runner, id string) []ReplanStep {
 
 func reopens(r *Runner) []reopenCall { return r.cfg.Workflows.(*fakeWorkflows).reopens }
 
-// A child's cut sends its plan back to the planner: the plan records the
-// replan with the child's work, takes its own cards' waits on the child,
-// on their issues too, and reopens queued with its counters at zero and
-// no finish. A second cut finds the replan running and joins it.
+// A child's cut sends its plan back to the planner: the plan records the replan, moves its cards'
+// waits onto itself and reopens queued. A second cut finds the replan running and joins it.
 func TestReplanChildCutsItsPlan(t *testing.T) {
 	r, store, fj := replanRig(t, "done", 2)
 	if got := replanChild(t, r, "c", "w"); got != (ReplanChildResult{Reason: "cut: plan #10 replans its work"}) {
@@ -164,11 +162,9 @@ func successorRig(t *testing.T, status string) (*Runner, *fakeStore, *prForgejo,
 	return r, store, fj, succ
 }
 
-// A plan card's successor is its key's card in its plan: its cut sends its
-// plan back to the planner, the step naming the successor, and the plan's
-// cards that wait on it wait on the plan. The plan's record holds it under
-// its key, so a revision that names no card from the key is refused while
-// the successor's branch holds a commit, and one that does is not.
+// A plan card's successor is its key's card in its plan, and its cut sends the plan back to the
+// planner. A revision that names no card from the key is refused while the successor's branch holds
+// a commit.
 func TestReplanChildOfASuccessorCutsItsPlan(t *testing.T) {
 	ctx := context.Background()
 	r, store, fj, succ := successorRig(t, "done")
@@ -196,10 +192,9 @@ func TestReplanChildOfASuccessorCutsItsPlan(t *testing.T) {
 	}
 }
 
-// A key whose card failed into a successor that the pending replan neither
-// cuts nor stops, the cut being another card's, is judged by the
-// successor: a revision may keep the key while the successor runs, and
-// take it off main once it merged.
+// A key whose card failed into a successor that the pending replan neither cuts nor stops is judged
+// by the successor. A revision may keep the key while the successor runs, and take it off main once
+// it merged.
 func TestReplanFindingsJudgeAKeyByItsSuccessor(t *testing.T) {
 	ctx := context.Background()
 	r, store, _, succ := successorRig(t, "done")
@@ -618,10 +613,9 @@ func addRevisions(t *testing.T, store *fakeStore, plans ...string) {
 	}
 }
 
-// The planner's filing also waits for the started open cards whose key
-// the newest revision drops, with no replan pending: restartChildren
-// stops them. A kept card, a delta card that no revision holds and a
-// dropped card that ended do not hold it.
+// The planner's filing waits for the started open cards whose key the newest revision drops, and
+// restartChildren stops them. A kept card, a delta card and a dropped card that ended do not hold
+// it.
 func TestReplanStoppedWaitsForDroppedCards(t *testing.T) {
 	ctx := context.Background()
 	r, store, _ := replanRig(t, "running", 0)
@@ -748,11 +742,9 @@ func callAt(fj *prForgejo, call string) int {
 	return slices.Index(fj.calls, call)
 }
 
-// A person's Replan of a done plan records the step with the started open
-// cards it stops, reopens the plan, then stops each: a card with a live
-// session is asked to stop, one without ends closed and hands its waits to
-// the plan, which is queued by then. An unstarted card, a merged one and
-// one closing run on.
+// A person's Replan of a done plan records the step, reopens the plan, then stops each started open
+// card. A card with a live session is asked to stop, and one without ends closed and hands its
+// waits to the plan.
 func TestReplanOfAPlanStopsItsStartedCards(t *testing.T) {
 	r, store, fj := replanRig(t, "done", 2)
 	startPlanCards(t, store)
@@ -889,11 +881,9 @@ func TestReplanPendingOnADonePlanReopensIt(t *testing.T) {
 	}
 }
 
-// With the step's stop made, a failed plan with a replan pending is
-// reopened as a done one is, and the press answers the step's note; a
-// queued one is reopened as well, its issue opened, and a running or
-// waiting plan's run bare, which a run that runs answers as a no-op: both
-// found the replan complete, so the press is refused.
+// With the step's stop made, a failed plan with a replan pending is reopened as a done one is. A
+// queued, running or waiting plan counts as reopened, and the press is refused as the replan is
+// complete.
 func TestReplanPendingHealsTheReopen(t *testing.T) {
 	for _, tc := range []struct {
 		status, after string
@@ -927,10 +917,9 @@ func TestReplanPendingHealsTheReopen(t *testing.T) {
 	}
 }
 
-// Concern 1: a replan whose reopen failed after its step stopped nothing.
-// The next press, whoever makes it, completes it: the plan reopened, each
-// stop made, the first press's note; the planner then finds them stopped
-// with the first press's words.
+// A replan whose reopen failed after its step stopped nothing is completed by the next press,
+// whoever makes it. The plan reopens, each stop is made, and the planner finds the stops with the
+// first press's words.
 func TestReplanCompletesAReplanWhoseReopenFailed(t *testing.T) {
 	ctx := context.Background()
 	r, store, _ := replanRig(t, "done", 2)
@@ -1457,12 +1446,9 @@ func TestReplanFindings(t *testing.T) {
 	}
 }
 
-// A revision's from that names the key of a successor its replan cut or
-// stopped goes on from the successor's branch, which holds the work of the
-// failed card it carried on and its own: the new card copies the
-// successor's branch, c9, and its brief names #32, not the failed card's c7
-// and #31. The successor's own cut and a rung's replan of it, which stops
-// it for its plan, read alike.
+// A revision's from that names the key of a successor its replan cut or stopped goes on from the
+// successor's branch. The new card copies that branch, and its brief names the successor, not the
+// failed card.
 func TestReplanFromASuccessorsKeyContinuesItsBranch(t *testing.T) {
 	ctx := context.Background()
 	pinned := fixtureVersion(t)
@@ -1508,10 +1494,9 @@ func TestReplanFromASuccessorsKeyContinuesItsBranch(t *testing.T) {
 	}
 }
 
-// The replan's state reads the record: each started open card's entry in
-// the revision it started against, a delta card's none; the merged cards;
-// the cut card and whether its branch holds work; and the plan card itself
-// among the old cards when its replan is its own.
+// The replan's state reads the record: each started open card's entry, the merged cards and the cut
+// card. It also tells whether the cut card's branch holds work and whether the plan card is among
+// the old cards.
 func TestReplanState(t *testing.T) {
 	ctx := context.Background()
 	r, store, fj := replanRig(t, "running", 0)
@@ -1586,11 +1571,9 @@ func TestReplanState(t *testing.T) {
 	}
 }
 
-// Review Focus 2 end to end: a cut moves its sibling's wait onto the plan,
-// the revision makes the sibling wait on the new card that carries the cut
-// work too, and once the plan ends done the sibling waits on that card,
-// not on an ended one. The filing records the replan, which ends the
-// pending state.
+// A cut moves its sibling's wait onto the plan, and the revision makes the sibling wait on the new
+// card that carries the cut work. Once the plan ends done the sibling waits on that card, not on an
+// ended one.
 func TestCutSiblingWaitsOnTheNewCard(t *testing.T) {
 	ctx := context.Background()
 	r, store, _, fj, _ := fileRig(t, testPlan())
@@ -1704,13 +1687,9 @@ func verdictOf(t *testing.T, r *Runner, id string) []cardVerdict {
 	return out
 }
 
-// A replan's filing records what it did with the old cards: kept by key,
-// changed into the card whose from names it, dropped, and the new cards
-// added, on the plan's issue with the person's words, as the plan's step
-// and event and as each old card's step. A card closed before the replan
-// is no old card. A cut says on its card's issue what it was cut into, at
-// which session and spend; a direct card's cut reads them from its switch,
-// whose counters went to zero.
+// A replan's filing records what it did with each old card: kept, changed, dropped, and the new
+// cards added. It writes them on the plan's issue with the person's words and as each old card's
+// step, and a card closed before the replan is no old card.
 func TestRecordReplanCounts(t *testing.T) {
 	ctx := context.Background()
 	at := time.Now().Add(time.Hour).UTC()
@@ -1921,9 +1900,8 @@ func (s *stepFails) Put(ctx context.Context, key string, body []byte) error {
 	return s.fakeObjectStore.Put(ctx, key, body)
 }
 
-// The plan's replanned step ends the replan, so the filing fails when it
-// cannot be written, the replan stays pending, and the retry records it
-// once. A comment of the record that Forgejo refuses fails it too, before
+// The plan's replanned step ends the replan, so a filing that cannot be written leaves the replan
+// pending. The retry records it once, and a record comment that Forgejo refuses fails it before
 // that step.
 func TestRecordReplanFailureFailsTheFiling(t *testing.T) {
 	ctx := context.Background()
@@ -2002,8 +1980,7 @@ var personReplan = map[string]any{"origin": ReplanPerson, "by": "ana", "comment"
 func oldCardsRig(t *testing.T, step map[string]any) (*Runner, *fakeStore, *fakeKube, *forgejoHub, string) {
 	t.Helper()
 	ctx := context.Background()
-	kube := newFakeKube()
-	r, hub, store := newTestRunner(t, recordPlanTask(), kube, &fakeObjectStore{})
+	r, kube, hub, store := soloRig(t, recordPlanTask())
 	r.timeline.now = func() time.Time { return replanAt }
 	pinned := fixtureVersion(t)
 	r.cfg.PolicyVersion = func(_ context.Context, id int64) (policy.Version, bool, error) { return pinned, id == 7, nil }
@@ -2090,16 +2067,9 @@ var oldCardLines = []string{
 	"#31 Redirect UI (feature, key ui): stopped for this replan, its work on the branch of #31; spent 1.75 of 3.00 EUR in 2 sessions; its record is card-31.md",
 }
 
-// A replan's record names each old card in one finding after the opener,
-// fetches the branches of the cards that did not merge and hold work, and
-// writes one file per card, from one read of its timeline: its state with
-// its final reason, its reviews, its stage findings, its criteria
-// verdicts, the check-in's notes and the working state of its newest
-// session before the replan that left one, with how that session ended,
-// sanitised and cut at 16 KiB. A final reason may be the agent's words: no
-// finding holds it. A cut's opener holds the card's own words, so it goes
-// in the fence, not the findings; a direct card's own work is its plan's.
-// Nothing pending: no record.
+// A replan's record names each old card in one finding, fetches the branches of unmerged cards that
+// hold work, and writes one file per card. Each file holds the card's state, reviews, findings and
+// newest session state, cut at 16 KiB. An agent's words go in the fence.
 func TestReplanRecord(t *testing.T) {
 	ctx := context.Background()
 	r, store, _, _, _ := oldCardsRig(t, nil)
@@ -2172,8 +2142,7 @@ func TestReplanRecord(t *testing.T) {
 	// a direct card's own cut: its counters went to zero at the switch, so
 	// its to_plan step tells them, and its sessions since the replan are
 	// its planner's
-	kube := newFakeKube()
-	r, hub, store := newTestRunner(t, recordPlanTask(), kube, &fakeObjectStore{})
+	r, _, hub, store := soloRig(t, recordPlanTask())
 	hub.branches = map[string]string{"factory/t-plan": "d4"}
 	for _, s := range []struct {
 		id   string
@@ -2255,11 +2224,8 @@ func stepsWithoutTime(t *testing.T, g *groupRevertRig) []ReplanStep {
 	return steps
 }
 
-// A person's Replan with off main records the step with off_main and the
-// started open cards it stops, then takes the plan's merged cards still
-// on main off main, the integration card among them; a card taken off
-// main before stays out. The plan stays done and its started card runs on
-// until the revert ends. The note is the stops' and the revert's.
+// A person's Replan with off main records the step with the stops, then takes the plan's merged
+// cards off main. The plan stays done and its started card runs on until the revert ends.
 func TestReplanOffMain(t *testing.T) {
 	ctx := context.Background()
 	g := offMainRig(t)
@@ -2456,10 +2422,9 @@ func TestReplanOffMainCompletesAnUnstartedRevert(t *testing.T) {
 	}
 }
 
-// A revert that cannot start lifts its pause with no card; the off-main
-// replan that waits for it ends with a step that names the error, the plan
-// is told once and stays done, and a person can replan again. It holds for
-// the press and for the minute pass's heal of a lost filing.
+// A revert that cannot start lifts its pause with no card, and the replan ends with a step that
+// names the error. The plan is told once and stays done, and a person can replan again, by the
+// press and by the minute pass.
 func TestOffMainRevertThatCannotStart(t *testing.T) {
 	ctx := context.Background()
 	cause := "revert plan #10's merges: git push: the fork is gone"
@@ -2505,10 +2470,9 @@ func TestOffMainRevertThatCannotStart(t *testing.T) {
 	ended(t, g)
 }
 
-// A child's cut while its plan waits for an off-main revert is refused:
-// the planner runs once the revert has ended, and the plan stays done.
-// With the revert's card filed the refusal names it; before, it says the
-// revert must end first.
+// A child's cut while its plan waits for an off-main revert is refused and the plan stays done.
+// With the revert's card filed the refusal names it, and before that it says the revert must end
+// first.
 func TestReplanChildDuringAnOffMainRevert(t *testing.T) {
 	ctx := context.Background()
 	for _, tc := range []struct {
@@ -2660,10 +2624,8 @@ func TestReplanChildStoppedAtTheRevertsEnd(t *testing.T) {
 	}
 }
 
-// The off-main revert's end stops the plan's cards that started while it
-// ran, beside the press's: before the pause lifts, with the end's step
-// already naming them, so the planner waits for each and its record reads
-// each as stopped.
+// The off-main revert's end stops the plan's cards that started while it ran, before the pause
+// lifts. The planner waits for each, and its record reads each as stopped.
 func TestOffMainRevertEndStopsTheCardsThatStartedSince(t *testing.T) {
 	ctx := context.Background()
 	g := revertEndRig(t)
@@ -2708,10 +2670,8 @@ func TestOffMainRevertEndStopsTheCardsThatStartedSince(t *testing.T) {
 	}
 }
 
-// An end run again while the replan is still pending (its first run left
-// the pause standing), after the planner filed revision 2, leaves that
-// revision's started card alone: only cards of the revision the replan
-// was asked at, or earlier, started during the revert.
+// An end run again while the replan is pending leaves the started card of a newer revision alone.
+// Only cards of the revision the replan was asked at, or earlier, started during the revert.
 func TestOffMainRevertEndRunAgainLeavesTheNewRevisionsCards(t *testing.T) {
 	ctx := context.Background()
 	g := revertEndRig(t)
@@ -2734,10 +2694,8 @@ func TestOffMainRevertEndRunAgainLeavesTheNewRevisionsCards(t *testing.T) {
 	}
 }
 
-// A revert card that ended before its end was carried out (its hook lost,
-// the minute pass not yet run) refuses a press and a child's cut with its
-// state: the press records nothing, and the replan still waits for the
-// end.
+// A revert card that ended before its end was carried out refuses a press and a child's cut with
+// its state. The press records nothing, and the replan still waits for the end.
 func TestReplanWhileARevertsEndIsPending(t *testing.T) {
 	ctx := context.Background()
 	g := revertEndRig(t)
@@ -3123,12 +3081,9 @@ func TestImpasseLeavesALoneFailureAlone(t *testing.T) {
 	}
 }
 
-// A plan's leaf that failed with no card waiting on it is no impasse, and
-// the plan's close check owns the wait: one dependency_failed case on the
-// plan card, keyed by the leaf, faced beside the plan at rest and resting at
-// the human, with no second case on the next pass. The leaf's Retry or
-// Close moves the plan: the case ends once the leaf no longer stands
-// failed, and the plan closes once its cards are done or closed.
+// A plan's leaf that failed with no card waiting on it opens one dependency_failed case at the
+// human, and no second case on the next pass. The leaf's Retry or Close ends the case, and the plan
+// closes once its cards are done or closed.
 func TestAPlansFailedLeafIsACaseAtTheHumanUntilRetryOrClose(t *testing.T) {
 	for _, answer := range []string{"retry", "close"} {
 		t.Run(answer, func(t *testing.T) {
@@ -3259,10 +3214,9 @@ func TestTheCloseChecksCloseOfAClosedPlanCardEndsItsWait(t *testing.T) {
 	}
 }
 
-// The plan's wait on its failed card has a face of its own: its answers
-// are the failed card's retry and its end, Act's Retry files the replacement and
-// Act's Close closes the failed card, and that close opens no case at the
-// next pass: the plan closes once its cards are done or closed.
+// The plan's wait on its failed card has a face of its own, answered by the failed card's Retry or
+// Close through Act. A close opens no case at the next pass, and the plan closes once its cards are
+// done or closed.
 func TestThePlansWaitOnItsFailedCardHasAFaceOfItsOwn(t *testing.T) {
 	waitCase := func(t *testing.T) (*Runner, *fakeStore, *planForgejo, Case) {
 		t.Helper()
@@ -3426,10 +3380,8 @@ func TestImpasseRefusalNamesTheState(t *testing.T) {
 	}
 }
 
-// A planned card's case on its failed dependency, answered with replan
-// and the dependency's id, sends the dependency's work to the plan's
-// planner: the card now waits on the plan, and the case ends with what
-// was done.
+// A planned card's case on its failed dependency, answered with replan, sends the dependency's work
+// to the plan's planner. The card then waits on the plan, and the case ends with what was done.
 func TestActReplanSendsADependencysWorkToThePlanner(t *testing.T) {
 	ctx := context.Background()
 	r, store, _ := impasseRig(t)

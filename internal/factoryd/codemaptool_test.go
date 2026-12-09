@@ -87,10 +87,9 @@ func runCodemapTool(t *testing.T, name, args string, exit int, env ...string) (c
 	return run, dir
 }
 
-// Each tool runs codemap in the session's directory with its flags, then
-// -- and the path or symbol, a flag only for an argument sent, and answers
-// its output; the schema requires the path or the symbol alone, and the
-// text is the pinned one.
+// Each tool runs codemap in the session's directory with its flags, then -- and the path or
+// symbol, a flag only for an argument sent, and answers its output. The schema requires the
+// path or the symbol alone.
 func TestCodemapToolsRunTheBinary(t *testing.T) {
 	for _, c := range []struct{ name, args, argv, required string }{
 		{"outline", `{"path": "a.go", "detail": "code", "from": 3}`, "outline -detail code -from 3 -- a.go", "path"},
@@ -108,10 +107,8 @@ func TestCodemapToolsRunTheBinary(t *testing.T) {
 	}
 }
 
-// A refusal, exit 1, is the answer the model reads, a path that starts
-// with a dash among them; a usage error, exit 2, fails the call with what
-// codemap said, and a call without its path or symbol, which opencode does
-// not hold to the schema, fails naming it.
+// A refusal, exit 1, is the answer the model reads. A usage error, exit 2, fails the call with
+// what codemap said, and so does a call without its path or symbol.
 func TestCodemapToolsAnswerARefusalAndFailOnUsage(t *testing.T) {
 	run, dir := runCodemapTool(t, "outline", `{"path": "nope.go"}`, 1)
 	if run.Error != nil || run.Result == nil || *run.Result != "in "+dir+"\noutline -- nope.go\n" {
@@ -204,10 +201,9 @@ func readHint(t *testing.T, config, args string, files map[string]int) string {
 	return text
 }
 
-// A whole read of a code file over 300 lines ends with the line that
-// names outline, its path the one outline takes; a file of 300 lines, a
-// ranged read, a text file, a file outside the tree and a session that
-// denies outline read the result unchanged.
+// A whole read of a code file over 300 lines ends with the line that names outline. A file of
+// 300 lines, a ranged read, a text file, a file outside the tree and a session that denies
+// outline read the result unchanged.
 func TestReadOfALongCodeFileNamesOutline(t *testing.T) {
 	allowed := `{"permission":{"skill":"deny"}}`
 	files := map[string]int{"a.go": 301, "b.ts": 301, "c.py": 400, "short.go": 300, "notes.md": 301}

@@ -84,9 +84,8 @@ func TestHeldFactorydAnswersHealthAndRefusesTheRest(t *testing.T) {
 	}
 }
 
-// The boot retries a failed store open instead of exiting: a node churn
-// hangs the dial and an exit restart-looped factoryd, so the open is
-// retried every 5s until the boot's wait has passed, then the last
+// The boot retries a failed store open instead of exiting, since a node churn hangs the dial and an
+// exit restart-looped factoryd. It retries every 5s until the boot's wait has passed, then the last
 // error answers.
 func TestBootStoreRetriesUntilDeadline(t *testing.T) {
 	tries := 0
@@ -584,11 +583,9 @@ func TestCreateTaskHandlerReproCommand(t *testing.T) {
 	}
 }
 
-// A terminal signal cancels the running session; the cancel reaches the
-// activity in the answer to its next heartbeat. The SDK holds heartbeats
-// back up to 80% of the 2-minute heartbeat timeout, capped at its 60 s
-// default, unless the worker caps it lower: the cap and the activities'
-// heartbeat interval bound the cancel at 10 s.
+// A terminal signal cancels the running session, and the cancel reaches the activity in the answer
+// to its next heartbeat. The worker's cap and the activities' heartbeat interval bound the cancel
+// at 10 s, below the SDK's slower default.
 func TestACancelReachesARunningActivityWithinTenSeconds(t *testing.T) {
 	if got := workerOptions(nil).MaxHeartbeatThrottleInterval; got != 10*time.Second {
 		t.Fatalf("heartbeat throttle cap = %s, want 10s", got)
@@ -623,10 +620,9 @@ func TestCreateTaskHandlerRefusesWhereNoAgentWorks(t *testing.T) {
 	}
 }
 
-// The task API files a human's issue as the webhook does, on the last
-// try: its title, why line and summary pass the door or mark the card
-// unchecked, and its text stays as written, so a reference in it is not
-// looked up (the stub answers no issue read).
+// The task API files a human's issue as the webhook does, on the last try: its title, why line and
+// summary pass the door or mark the card unchecked, and its text stays as written, so a reference
+// in it is not looked up.
 func TestCreateTaskHandlerFilesAHumansBriefAsWritten(t *testing.T) {
 	for _, c := range []struct {
 		objective string
@@ -650,11 +646,9 @@ type projectRows []factoryd.Project
 
 func (p projectRows) Projects(context.Context) ([]factoryd.Project, error) { return p, nil }
 
-// The console's writer lists: every project agents work on,
-// and the factory's own code project, which lists factoryd's namespace. A
-// project whose writers cannot be read keeps its last list for 5 minutes,
-// then is left out, and one never read is left out at once; the own
-// project's failure fails the lists.
+// The console's writer lists cover every project agents work on and the factory's own code project.
+// A project whose writers cannot be read keeps its last list for a while, then is left out, and one
+// never read is left out at once. The own project's failure fails the lists.
 func TestConsoleWriters(t *testing.T) {
 	coder := func(name, repo string, ns ...string) factoryd.Project {
 		return factoryd.Project{Name: name, Repository: repo, Objects: policy.ObjectsSeed, Agents: policy.AgentsCoder, File: true, Namespaces: ns}
@@ -752,11 +746,9 @@ func (r *shutdownRecorder) Stop() { r.record("workerStop") }
 
 func (r *shutdownRecorder) Release() error { r.record("workLockReleased"); return nil }
 
-// The shutdown's order (roadmap 189, Stage 18 item 3.15): when the process
-// context ends (SIGTERM), the CI spawner's own cancellable context goes
-// first, then the temporal worker stops, then SweepCIMachines deletes
-// every labelled machine on a fresh 30-second context, then the work lock
-// goes to the next factoryd, and only then do the servers shut down.
+// On shutdown the CI spawner's context goes first, then the temporal worker stops, then
+// SweepCIMachines deletes every labelled machine on a fresh context, then the work lock goes to the
+// next factoryd, and only then do the servers shut down.
 func TestShutdownSweepsCIMachinesBeforeExit(t *testing.T) {
 	rec := &shutdownRecorder{}
 	ctx, cancel := context.WithCancel(context.Background())

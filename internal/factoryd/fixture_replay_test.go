@@ -25,7 +25,6 @@ import (
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // The replay harness runs one exported card through TaskWorkflow in
@@ -279,15 +278,7 @@ func replayTree(t *testing.T, fx Fixture) policy.Tree {
 
 func newReplayRig(t *testing.T, fx Fixture) *replayRig {
 	t.Helper()
-	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "replay"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { s.db.Close() })
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE cases, events, intake_events, tasks, approval_requests, plan_revisions, plan_questions CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "replay", `TRUNCATE cases, events, intake_events, tasks, approval_requests, plan_revisions, plan_questions CASCADE`)
 	g := &replayRig{t: t, fx: fx, s: s, signalled: map[string][]string{}, reviewN: map[string]int{}, auditN: map[string]int{}, checksN: map[string]int{}, forge: &replayForge{checks: map[string]string{}, failed: map[string][]FixtureFailedTest{}}}
 	v := policy.Version{ID: 7, Tree: replayTree(t, fx)}
 	v.Document.Budget.SessionFloorCheapEUR, v.Document.Budget.SessionFloorFrontierEUR = 0.3, 0.3
@@ -1140,10 +1131,9 @@ func TestReplayHarnessRefusesASessionTheRecordDoesNotHave(t *testing.T) {
 	}
 }
 
-// The fixtures' cards run through the ladder; each file's expect is derived by
-// hand in the comment above the names. The last check restates what
-// TestReplayHarnessAssertsTheExpectExactly proves of the compare: an expect
-// whose first resolved_by_rung is one off does not match.
+// The fixtures' cards run through the ladder, and each file's expect is derived by hand in the
+// comment above the names. The last check restates that an expect whose first resolved_by_rung is
+// one off does not match.
 func TestReplayFixtures(t *testing.T) {
 	for _, name := range replayFixtureNames {
 		t.Run(name, func(t *testing.T) {

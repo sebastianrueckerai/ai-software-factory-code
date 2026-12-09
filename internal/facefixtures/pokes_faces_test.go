@@ -43,10 +43,8 @@ func TestCardMessageComesFromTheFace(t *testing.T) {
 	}
 }
 
-// Every template of the inbox's pokes, written with the gallery's facts,
-// keeps its bound: an ask's message is at most 280 characters, a notice
-// one line of at most 160, and a button the factory offers takes the
-// vocabulary's label.
+// Every template of the inbox's pokes keeps its bound: an ask's message is at most 280
+// characters, a notice one line of at most 160, and a button takes the vocabulary's label.
 func TestEveryPokeKeepsItsBound(t *testing.T) {
 	var events []struct {
 		e    factoryd.Event

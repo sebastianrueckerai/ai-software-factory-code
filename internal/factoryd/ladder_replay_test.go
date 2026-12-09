@@ -17,19 +17,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// The recorded-answer ledger: each fixture compresses the facts the design's
-// table (escalation-ladder-redesign-2026-10-15.md, section 4, the table at
-// 244) recorded. #836's TasksByPR exists at store.go:672 on main and the
-// checks were green; #838's sync with main turned the checks red and the
-// human named the one-line fix; #839's fund died at 0.15 EUR, its two starved
-// sessions counted as attempts, and the human named two tests and their fix;
-// #854's session burnt 4.89 EUR of the 5 EUR fund and the review returned
-// eight findings of which seven were false, four naming code that sat in
-// another part of the diff, two contradicting the prototype, one a misread.
-// Every model role here is stubbed by its recorded answer and the check-in
-// by a scripted verdict, until the live validation
-// (escalation-ladder-validation.md, section 2) runs the ladder against real
-// cards.
+// The recorded-answer ledger: each fixture compresses the facts of one of the
+// design's eight problems. Every model role is stubbed by its recorded answer and
+// the check-in by a scripted verdict.
 func TestLadderReplaysTheEightProblems(t *testing.T) {
 	// #837, design section 4 problem 1 and its replay row: a concerns that
 	// carries only an opinion becomes a remark — it blocks nothing, starts
@@ -355,12 +345,9 @@ func newLiveGateHarness(t *testing.T) *liveGateHarness {
 	return l
 }
 
-// The three check-in moments the eight do not carry, replayed beside them:
-// the in-session trip (plan E's session moment), the spend trip's
-// handover, and the dead session's ask. Unlike the eight, whose sessions
-// are recorded results, these run the real RunSession activity inside the
-// gate harness, so every ask, answer, step and session count below is the
-// landed code's own.
+// The three check-in moments the eight do not carry: the in-session trip, the
+// spend trip's handover and the dead session's ask. These run the real RunSession
+// activity inside the gate harness, so every ask, answer and step is landed code's.
 func TestLadderReplaysTheCheckinMoments(t *testing.T) {
 	// plan E's session moment, the churn round: a session circles writes —
 	// a.go returns to a content it had while `go test ./...` fails again

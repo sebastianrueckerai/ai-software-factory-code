@@ -25,10 +25,8 @@ agents_md: false
 budget_words: 1
 `
 
-// A harness session is offered only what its profile names: 7 of the 9
-// harness tools a profile may keep, the 3 tools no step keeps and 28 of
-// the 29 gateway tools are denied, 7 + 3 + 28 = 38 keys, and its standing
-// text replaces the harness preamble.
+// A harness session is offered only what its profile names. The harness tools a profile
+// does not keep, the tools no step keeps and the gateway tools it does not name are denied, and its standing text replaces the harness preamble.
 func TestSessionConfigDeniesWhatTheProfileDrops(t *testing.T) {
 	c, err := load(fstest.MapFS{"profiles/s.yaml": {Data: []byte(sessionProfile)}, "chunks/s.md": {Data: []byte("S\n")}}, testWriting)
 	if err != nil {
@@ -90,11 +88,8 @@ func TestSessionConfigAlwaysDeniesTheConstants(t *testing.T) {
 	}
 }
 
-// A project's change reaches the session's permissions. coding-card keeps
-// all 9 built-in tools and 12 of the 29 gateway tools: 3 + 0 + (29 - 12) =
-// 20 denies; without outline and uses, 22. planner-spec keeps 6 built-in
-// tools and 6 gateway tools, manual among them: 3 + 3 + (29 - 6) = 29
-// denies; a skill added is a topic of manual and opens no tool: 29.
+// A project's change reaches the session's permissions. Each step's deny count follows the
+// built-in and gateway tools it keeps, and a skill added is a topic of manual and opens no tool.
 func TestSessionConfigTakesTheStepChange(t *testing.T) {
 	permission := func(step string, change policy.StepChange) map[string]any {
 		t.Helper()

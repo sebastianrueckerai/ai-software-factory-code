@@ -9,10 +9,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// A project that declares a sandbox companion has it in its session: the
-// read token covers it, the clone container gets its URL and the worker
-// container is told where the clone puts it. A companion without sandbox
-// pins only: none of the three.
+// A project that declares a sandbox companion has it in its session: the read token covers it, the clone
+// container gets its URL and the worker is told where the clone puts it. A companion without sandbox pins gets none of the three.
 func TestSessionClonesTheProjectsCompanions(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
@@ -30,8 +28,7 @@ func TestSessionClonesTheProjectsCompanions(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			task := Task{ID: "t1", Status: "running", Objective: "fix it", Repository: "sf/x", SHA: "abc123", BudgetEUR: 2, Track: "direct"}
-			kube := newFakeKube()
-			runner, hub, store := newTestRunner(t, task, kube, &fakeObjectStore{})
+			runner, kube, hub, store := soloRig(t, task)
 			store.projects = []Project{{Name: "x", Repository: "sf/x", Companions: []policy.Companion{tc.companion}}}
 			v := testPolicyVersion()
 			v.Projects["x"] = policy.ProjectConfig{Repository: "sf/x", Agents: policy.AgentsCoder, Companions: []policy.Companion{tc.companion}}

@@ -12,14 +12,9 @@ import (
 	"time"
 )
 
-// The merge queue's sync (stage11-design.md 1.4, its one unverified
-// assumption): the bot, a write collaborator of a private project
-// repository whose main is protected, updates a pull request whose head is
-// a branch of its own fork with style merge; the head then holds main's
-// commit. An up-to-date branch's update moves nothing; a main that
-// conflicts with the branch answers 409. SyncWithMain on the same pull
-// request moves it, moves nothing when up to date, answers a retried
-// move, and reports the conflict.
+// The bot, a write collaborator of a private repository whose main is protected,
+// updates a pull request from its own fork with style merge. An up-to-date branch
+// moves nothing and a conflict answers 409. SyncWithMain does the same.
 func TestUpdateBranchAsBotOnFork(t *testing.T) {
 	base, a := startForgejo(t)
 	ctx := context.Background()
@@ -216,13 +211,9 @@ func TestCopyBranchOnFork(t *testing.T) {
 	}
 }
 
-// Forgejo 17 puts an open pull request back to checking when its base
-// moves, and reports mergeable false until the check ends: the merge gate
-// waits it out. The test pushes to the base a commit that conflicts with
-// the head, waits for the pull request to read not mergeable, then removes
-// that commit from the base and times how long the pull request takes to
-// read mergeable again: only a finished check can turn it true. The time
-// sizes the gate's bound on an idle Forgejo with one open pull request.
+// Forgejo 17 puts an open pull request back to checking when its base moves, and
+// reports mergeable false until the check ends. The test times how long a pull
+// request takes to read mergeable again, which sizes the merge gate's bound.
 func TestMergeableAfterAPushToTheBase(t *testing.T) {
 	base, a := startForgejo(t)
 	ctx := context.Background()
@@ -294,13 +285,9 @@ func TestMergeableAfterAPushToTheBase(t *testing.T) {
 	}
 }
 
-// The change set of a pull request on Forgejo 17.0.1, each read right
-// after the move it judges: the same before and after an update from main
-// that touches none of its files, though the head moved; different after a
-// push that moves one line within its hunk, and after a push that only
-// changes the bytes of a binary file. The branch inserts a check before
-// line 10 of a 40-line file and adds a binary file; main gains another
-// file.
+// The change set of a pull request on Forgejo 17.0.1 stays the same after an
+// update from main that touches none of its files. It differs after a push that
+// moves one line within its hunk, and after a push that changes a binary file.
 func TestChangeSetOnForgejo17(t *testing.T) {
 	base, a := startForgejo(t)
 	ctx := context.Background()

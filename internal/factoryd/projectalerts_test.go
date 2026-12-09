@@ -11,8 +11,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 type fakeAlerts struct {
@@ -325,10 +323,9 @@ func TestAlertsCacheKeyHasDigest(t *testing.T) {
 	}
 }
 
-// A confirmed staging wait (every Deployment runs the asked digest and is
-// rolled out) writes one project_rolls row: the repository, the namespace,
-// the digest and the deploy commit the wait passed. A poll that still
-// waits records nothing, and the cached answer records no second row.
+// A confirmed staging wait writes one project_rolls row: the repository, the namespace, the
+// digest and the deploy commit. A poll that still waits records nothing, and the cached
+// answer records no second row.
 func TestProjectAlertsRecordsARoll(t *testing.T) {
 	_, alerts, kube, h, token := alertsRig(t)
 	digest := "sha256:" + strings.Repeat("c", 64)
@@ -387,16 +384,8 @@ func TestProjectAlertsRecordsARoll(t *testing.T) {
 // The rolls table keeps one row per repository and digest: a second
 // confirmation of the same digest writes nothing, the next digest does.
 func TestPGStoreProjectRolls(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE project_rolls`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE project_rolls`)
 	at := time.Date(2026, 10, 19, 9, 0, 0, 0, time.UTC)
 	if err := s.RecordProjectRoll(ctx, "demo-app/demo-app", "demo-staging", "sha256:aa", "abc1234", at); err != nil {
 		t.Fatal(err)
@@ -421,11 +410,9 @@ func TestPGStoreProjectRolls(t *testing.T) {
 	}
 }
 
-// The roll write sits at a trust boundary: the poller names the digest and
-// the commit, so only a sha256 digest and a hex commit (or none) reach the
-// table. A bad shape records nothing, and the answer the promotion reads
-// stays the same. The write outlives the request: a poll cancelled right
-// after its confirmation still lands its row.
+// The roll write sits at a trust boundary: only a sha256 digest and a hex commit (or none)
+// reach the table. A bad shape records nothing, and the write outlives the request, so a poll
+// cancelled after its confirmation still lands its row.
 func TestProjectAlertsRollShapeAndLiveContext(t *testing.T) {
 	_, alerts, kube, h, token := alertsRig(t)
 	running := func(digest string) {
@@ -478,21 +465,11 @@ func TestProjectAlertsRollShapeAndLiveContext(t *testing.T) {
 	}
 }
 
-// A confirmation whose poll named no commit does not pin the row: a later
-// confirmed poll with the commit repairs it, so a project whose rendered
-// workflow predates the template's commit parameter loses no lead time. A
-// row that has its commit keeps it.
+// A confirmation whose poll named no commit does not pin the row. A later confirmed poll
+// with the commit repairs it, and a row that has its commit keeps it.
 func TestPGStoreProjectRollCommitRepairs(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE project_rolls`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE project_rolls`)
 	at := time.Date(2026, 10, 19, 9, 0, 0, 0, time.UTC)
 	if err := s.RecordProjectRoll(ctx, "demo-app/demo-app", "demo-staging", "sha256:aa", "", at); err != nil {
 		t.Fatal(err)

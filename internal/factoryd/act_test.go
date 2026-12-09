@@ -11,7 +11,6 @@ import (
 	"reflect"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -37,18 +36,9 @@ func TestCardLink(t *testing.T) {
 	}
 }
 
-// A card t1 of the facts rig: an approved green head h2 under a fund that
-// bought nothing, the money short of an opening and no retryable
-// dependency (TestTripFactsReadsTheCard). With no case, rung 1's close is
-// refused with the one action rung 1 may take on a card that waits on no
-// case, a replan, and a successor is refused for want of a case. On its
-// case 7, rung 1's close is refused with what rung 1 may take: route to
-// approval, re-verify, a successor, a replan, a withdrawal and a note. An
-// action the table does not hold is refused with the human's: re-verify,
-// a successor, a replan, a close and a note, no extend after the fund that
-// bought nothing, and no confirm_audit, as the rig's audit finding is at
-// no file. With case 7 live, an
-// answer with no case is refused naming it. Nothing is written.
+// Act refuses an action the table does not offer for the card's state, naming the
+// actions that fit, and writes nothing. It covers a close with no case, a close on a
+// case, an extend after a fund that bought nothing, and confirm_audit on a finding at no file.
 func TestActRefusesAnActionTheTableDoesNotOffer(t *testing.T) {
 	g := newFactsRig(t)
 	g.card()
@@ -98,16 +88,9 @@ func TestActRefusesAnActionTheTableDoesNotOffer(t *testing.T) {
 	}
 }
 
-// With no case, a room of 1 on a running card gives it the money a
-// session's worth lacks: 4.75 EUR spent over 3 sessions is 1.58 EUR a
-// session (4.75 / 3, above the rig's opening), and 5.15 - 4.75 = 0.40 EUR
-// left less the 0.40 reserve leaves nothing, so the press adds 1.59 EUR
-// (rounded up to the cent), from 5.15 to 6.74 EUR under the card's limit
-// of 10, and writes the card_funded row as a pool draw of rung 3 with the
-// room, the estimate and the head, checks and findings it was weighed on.
-// Its 12 minutes left and its 1 start left hold the session's worth, so
-// no extend row. No case is resolved, and no answer row, comment or
-// signal follows.
+// With no case, a room of 1 on a running card draws the money one session's worth lacks.
+// It writes the card_funded row as a rung 3 pool draw, adds no extend row, resolves no case
+// and writes no answer row, comment or signal.
 func TestActWithNoCaseGivesTheCardRoom(t *testing.T) {
 	g := newFactsRig(t)
 	card := g.store.tasks["t1"]
@@ -144,9 +127,8 @@ func TestActWithNoCaseGivesTheCardRoom(t *testing.T) {
 	}
 }
 
-// The retry rig's card t-b (#6) waits on its failed dependency t-a (#5).
-// alice's retry on t-b's case 3 files #9 in place of #5 before the case
-// resolves with it, and the step says so.
+// A retry on a card waiting on a failed dependency files a replacement issue for it
+// before the case resolves, and the step says so.
 func TestActRetriesTheFailedDependency(t *testing.T) {
 	r, store, _, _, wf := newRetryRig(t)
 	store.cases = []Case{{ID: 3, TaskID: "t-b", Kind: CaseDependencyFailed, Status: CaseAtHuman}}
@@ -186,9 +168,8 @@ func readable(store *fakeStore, id string) {
 	store.tasks[id] = k
 }
 
-// When the case cannot end after the retry filed its replacement, the
-// error leads with what ran, so the human reads that #9 exists, and the
-// room drawn beside it, which rolled back, is in neither Did nor Drawn.
+// When the case cannot end after the retry filed its replacement, the error leads with
+// what ran. The room drawn beside it, which rolled back, is in neither Did nor Drawn.
 func TestActSaysWhatRanWhenTheCaseCannotEnd(t *testing.T) {
 	r, store, _, _, _ := newRetryRig(t)
 	readable(store, "t-b")
@@ -204,10 +185,8 @@ func TestActSaysWhatRanWhenTheCaseCannotEnd(t *testing.T) {
 	}
 }
 
-// A replan on a waiting direct card's case sends it to the planner before
-// the case resolves. A replan the planner cannot take, a card waiting on
-// its screening, is refused as Replan refuses it, and the case stays open
-// with nothing posted.
+// A replan on a waiting direct card's case sends it to the planner before the case
+// resolves. A replan the planner cannot take is refused and the case stays open.
 func TestActReplansAndARefusedReplanLeavesTheCaseOpen(t *testing.T) {
 	ctx := context.Background()
 	r, store, fj := directReplanRig(t, "waiting-human")
@@ -236,11 +215,8 @@ func TestActReplansAndARefusedReplanLeavesTheCaseOpen(t *testing.T) {
 	}
 }
 
-// The check-in's replan of a direct card whose pull request #9 has its
-// checks on head c7 still running is refused, naming the head, the pull
-// request a replan would close and what fits, and nothing moves. With the
-// checks settled, green or red, the replan goes through as before: the
-// to_plan signal, and the case resolved.
+// The check-in's replan is refused while the head's checks still run, naming the head,
+// the pull request it would close and what fits. With the checks settled it goes through.
 func TestTheCheckinsReplanWaitsForTheHeadsChecks(t *testing.T) {
 	ctx := context.Background()
 	for state, refused := range map[string]bool{"pending": true, "success": false, "failure": false} {
@@ -271,11 +247,8 @@ func TestTheCheckinsReplanWaitsForTheHeadsChecks(t *testing.T) {
 	}
 }
 
-// "I cannot do this" on a plan's card for a human returns it to the plan's
-// planner with the human's words: the plan's replan step carries them and
-// stops the card, and the case resolves. A card in no plan, or a press with
-// no words, is refused with the state and the fitting answer, and nothing
-// moves.
+// "I cannot do this" on a plan's human card returns it to the plan's planner with the
+// human's words and resolves the case. A card in no plan, or a press with no words, is refused.
 func TestHandBackReturnsTheCardToItsPlanner(t *testing.T) {
 	ctx := context.Background()
 	const why = "The runner's build files are not mine to change."
@@ -370,10 +343,8 @@ func humanCardRig(t *testing.T) factsRig {
 	return g
 }
 
-// "I did it" and "End the card" are two answers. Act refuses "I did it"
-// while the card waits for a card that is not done, naming that card and
-// the answers that fit, and nothing moves; "End the card" takes the
-// human's words and ends the case. Only a human hands the card back.
+// Act refuses "I did it" while the card waits for a card that is not done, and nothing
+// moves. "End the card" takes the human's words and ends the case.
 func TestIDidItWaitsForTheCardBeforeIt(t *testing.T) {
 	ctx := context.Background()
 	g := humanCardRig(t)
@@ -418,11 +389,8 @@ func TestIDidItWaitsForTheCardBeforeIt(t *testing.T) {
 	}
 }
 
-// End the card on a plan's human card ends it closed: the issue's close,
-// which may reach factoryd before Act ends the case, takes the answer that
-// ended the card, so the card after it finds its dependency ended closed
-// and asks the human (dependency_closed). "I did it" ends it done, and the
-// card after it starts.
+// End the card on a plan's human card ends it closed, so the card after it asks the human
+// (dependency_closed). "I did it" ends it done, and the card after it starts.
 func TestEndTheCardEndsAHumanCardClosed(t *testing.T) {
 	ctx := context.Background()
 	for _, tc := range []struct {
@@ -507,10 +475,8 @@ func TestNotNowAfterAFailedEndTheCard(t *testing.T) {
 	}
 }
 
-// No pull request the factory opened on a project without agents merges or
-// closes without a human: the project agent's merge and rejection are
-// refused at the card, naming the state and that a human presses them; the
-// human's are taken.
+// On a project without agents, the project agent's merge and rejection of a factory pull
+// request are refused at the card, naming that a human presses them. The human's are taken.
 func TestAFactoryPullRequestWaitsForAHuman(t *testing.T) {
 	ctx := context.Background()
 	for _, action := range []string{ActApproveMerge, ActDenyMerge} {
@@ -579,11 +545,8 @@ func TestActKeysRungZeroOnFactoryd(t *testing.T) {
 	}
 }
 
-// Card t-b (#6) and card t-c (#7) wait on failed t-a (#5), each on its
-// own dependency case. alice's retry on t-b's case files #9 in place of
-// #5, which both cards then wait on. Her retry on t-c's case, the same
-// failed dependency, files nothing more: it resolves the case naming #9,
-// and #9 is the one replacement.
+// Two cards wait on one failed dependency, each on its own case. The first retry files the
+// replacement. The second files nothing more and resolves its case naming that replacement.
 func TestActRetryOfARetriedDependencyNamesTheReplacement(t *testing.T) {
 	for _, second := range []ActInput{{By: "alice", Rung: 3}, {By: FactoryDecider, Rung: 0}} {
 		retriedTwice(t, second)
@@ -622,12 +585,9 @@ func retriedTwice(t *testing.T, second ActInput) {
 	}
 }
 
-// A card stopped at its agent time cap takes a room of 1: its 20 minutes
-// used of 20 over 3 sessions make 400 seconds a session's worth, rounded
-// up to 7 minutes, and its money left (0.25 less the 0.40 reserve) needs
-// 1.58 + 0.15 = 1.74 EUR, which passes the 5.00 EUR limit by 1.74. The
-// human's press raises the limit, the agent time and the budget and
-// resolves the stop.
+// A card stopped at its agent time cap takes a room of 1 that covers one session's worth
+// of time and money. The human's press raises the limit, the agent time and the budget,
+// and resolves the stop.
 func TestActGivesTheTimeCapItsSessionsWorth(t *testing.T) {
 	g := newFactsRig(t)
 	card := g.store.tasks["t1"]
@@ -652,11 +612,9 @@ func TestActGivesTheTimeCapItsSessionsWorth(t *testing.T) {
 	}
 }
 
-// An agent's question at its session cap is the cap's case first. Rung 2's
-// extend on the case while it sits on rung 2 is refused, so the rung hands
-// it up with the extend as its recommendation. The human's extend draws the session and leaves the question
-// open, unanswered and unsignalled, and the face stored again is the
-// question's, with the agent's answers.
+// An agent's question at its session cap is the cap's case first. Rung 2's extend is
+// handed up. The human's extend draws the session and leaves the question open, and the
+// face stored again is the question's.
 func TestAnExtendOnAQuestionAtTheCapLeavesTheQuestionOpen(t *testing.T) {
 	g := newFactsRig(t)
 	ctx := context.Background()
@@ -715,12 +673,8 @@ func TestAnExtendOnAQuestionAtTheCapLeavesTheQuestionOpen(t *testing.T) {
 	}
 }
 
-// The project agent's room in a human's thread on a card whose question
-// waits at the human, out of money, draws: the question stays open,
-// unanswered, and its face is stored again, the question's once the money
-// funds a session. 4.50 of 5.00 EUR spent leaves 0.50 EUR, 0.10 past the
-// reserve, under the rig's opening; its one session cost 4.50 EUR, so a
-// room of 1 adds 4.40 EUR, a budget of 9.40 under the limit of 10.
+// The project agent's room on a card whose question waits at the human, out of money,
+// draws the funds. The question stays open and unanswered, and its face is stored again.
 func TestTheChatsRoomOnAWaitingQuestionDrawsAndLeavesItOpen(t *testing.T) {
 	g := newFactsRig(t)
 	ctx := context.Background()
@@ -742,12 +696,8 @@ func TestTheChatsRoomOnAWaitingQuestionDrawsAndLeavesItOpen(t *testing.T) {
 	}
 }
 
-// The minute pass keeps an agent's question's face with its caps, both
-// ways, on facts read whole, with no timer of its own: a cap that binds
-// after the ask stores the cap's face; a cap that lifts, at its reset or by
-// a raise outside the card, stores the question with the agent's answers;
-// a move from one cap to another stores the new cap's; a face that still
-// fits, or facts whose limits could not be read, store nothing.
+// The minute pass keeps a question's face in step with its caps. A binding cap stores the
+// cap's face, a lifted cap stores the question, and a face that still fits stores nothing.
 func TestTheOffersPassKeepsAQuestionsFaceWithItsCaps(t *testing.T) {
 	g := newFactsRig(t)
 	ctx := context.Background()
@@ -829,10 +779,8 @@ func TestActRefusesRoomOnAnEndedCard(t *testing.T) {
 	}
 }
 
-// A grant the run made itself, the session a change request bought at the
-// cap, is the writer's: a card_extended row of rung 3, a human's, that the
-// pool does not count, and no raise on the card's row, whose run granted
-// it already.
+// A grant the run made itself is a card_extended row of rung 3 that the pool does not
+// count, with no raise on the card's row.
 func TestRecordGrantLeavesThePool(t *testing.T) {
 	g := newFactsRig(t)
 	ctx := context.Background()
@@ -854,10 +802,8 @@ func TestRecordGrantLeavesThePool(t *testing.T) {
 	}
 }
 
-// The audit's grant at a cap, which no writer's answer bought, is the
-// factory's own draw (versionAuditDraw): a card_extended row of rung 0
-// that the pool counts, that raises nothing on the card's row and is
-// refused past a bound as a typed draw-refused, never a raise.
+// The audit's grant at a cap is the factory's own draw: a rung 0 card_extended row that
+// the pool counts and that raises nothing. Past a bound it is refused as a typed draw-refused.
 func TestAuditDrawIsTheFactoryRungZeroDraw(t *testing.T) {
 	g := newFactsRig(t)
 	ctx := context.Background()
@@ -883,10 +829,8 @@ func TestAuditDrawIsTheFactoryRungZeroDraw(t *testing.T) {
 	}
 }
 
-// By hand: the project agent's change request at the cap is rung 2's draw:
-// a card_extended row of rung 2 by factory-chat that the pool counts,
-// raising nothing on the card's row, and refused past the pool with a
-// typed draw-refused, as rung 2's own extend is.
+// The project agent's change request at the cap is rung 2's draw: a pool-counted row that
+// raises nothing on the card's row, refused past the pool with a typed draw-refused.
 func TestAgentDrawIsRungTwosDrawAgainstThePool(t *testing.T) {
 	g := newFactsRig(t)
 	ctx := context.Background()
@@ -916,10 +860,8 @@ func TestAgentDrawIsRungTwosDrawAgainstThePool(t *testing.T) {
 	}
 }
 
-// Forgejo was down when a retry of failed t-a (#5) filed its replacement's
-// issue: the replacement stands in its place and t-b waits on it, with no
-// issue. alice's retry on t-b's case finishes that retry: #9 is filed for
-// the replacement and #5 closes, and the case resolves naming #9.
+// A retry stopped before it filed the replacement's issue is finished by a later retry on
+// the waiting card's case: the issue is filed, the failed card closes, and the case resolves.
 func TestActFinishesAStoppedRetry(t *testing.T) {
 	const replacement = "t-33198a8c2c69"
 	r, store, _, fj, _ := newRetryRig(t)
@@ -942,10 +884,8 @@ func TestActFinishesAStoppedRetry(t *testing.T) {
 	}
 }
 
-// The fake ends a case as PGStore's endCase does: the webhook's copy of
-// comment 77 resolved case 3 as a plain answer, and the answer that posted
-// 77 resolves it again with its own action. An answer on another comment
-// finds it ended.
+// The fake ends a case as PGStore's endCase does. A webhook copy that resolved the case as
+// a plain answer is resolved again by the answer that posted the comment.
 func TestFakeResolveCaseTakesOverTheWebhooksCopy(t *testing.T) {
 	ctx := context.Background()
 	store := newFakeStore()
@@ -1009,11 +949,8 @@ func TestHumanChoiceTakesNoRoomAndNoArgs(t *testing.T) {
 	}
 }
 
-// The agent card's settle with a park arg reaches Act as a settle: the
-// case resolves, the ruling is the answer's row, and the run hears
-// case_resolved. A human card's "Not now" (its park) keeps its case live
-// as the chain stall's rerun_again does: the card goes on waiting with its
-// ask open, the press a step on its case, no ruling and no run signalled.
+// An agent card's settle with a park arg resolves the case and signals the run. A human
+// card's "Not now" keeps its case live, with its ask open and no run signalled.
 func TestASettleEndsTheCaseAndAHumanCardsParkKeepsIt(t *testing.T) {
 	g := newFactsRig(t)
 	g.card()
@@ -1083,14 +1020,8 @@ func TestASettleEndsTheCaseAndAHumanCardsParkKeepsIt(t *testing.T) {
 	}
 }
 
-// The human's confirm_audit on the gate stop's case records the audit
-// findings it names by their ids as audit_finding_confirmed steps, each
-// the finding's whole text with who and why, and ends the case; a second
-// one of a finding already recorded records nothing again. Of the newest
-// audit's two findings, the one at no file is never recorded. The project
-// agent's press, a press without a reason, one naming no finding, one
-// naming an id no open finding has, one naming a finding by its text and
-// one naming the finding at no file are refused, and write nothing.
+// A human's confirm_audit records the named audit findings as audit_finding_confirmed steps
+// and ends the case. Repeats record nothing again. Presses the table does not allow are refused.
 func TestActConfirmAuditRecordsAPersonsConfirmations(t *testing.T) {
 	g := newFactsRig(t)
 	g.card()
@@ -1173,11 +1104,8 @@ func TestActConfirmAuditRecordsAPersonsConfirmations(t *testing.T) {
 	}
 }
 
-// The card's box, confirm_audit and the gate read one finding the same
-// way, by its id (FindingID): two findings of the head's audit that differ
-// only in letter case have one id and one box, and one press confirms
-// both. It records one confirmation, under the text the card shows, and
-// the gate covers each of the two.
+// Findings that differ only in letter case share one id (FindingID). One press confirms
+// both, records one confirmation, and the gate covers each of the two.
 func TestActConfirmAuditCoversFindingsOfOneID(t *testing.T) {
 	g := newFactsRig(t)
 	g.card()
@@ -1262,12 +1190,8 @@ func TestActConfirmAuditClearsExactlyTheTickedFindings(t *testing.T) {
 	}
 }
 
-// A rung's recommendation on an agent's question lives in the case's
-// steps, and the face follows it through a cap: asked with room, the
-// rung's switch of the model leads with its grounds; the session cap binds
-// and the pass stores the cap's face, which cannot lead it; the cap lifts,
-// and the pass stores the question with the rung's pick and its grounds
-// leading again.
+// A rung's recommendation on an agent's question lives in the case's steps. The face
+// follows it through a cap: the cap's face drops it and the lifted cap leads with it again.
 func TestAQuestionKeepsItsRecommendationThroughACap(t *testing.T) {
 	g := newFactsRig(t)
 	ctx := context.Background()
@@ -1336,12 +1260,8 @@ func TestAQuestionsFaceWaitsForWholeReads(t *testing.T) {
 	}
 }
 
-// The minute pass withdraws a card's asks a newer ask at the human
-// replaced: an answer on the card ends its newest live ask only, so an
-// older one at the human, or still on a rung, can never be answered. The
-// newest ask and the asks answered by their own number (a merge, a
-// monitor flag) stay. A newer ask still on a rung replaces nothing yet:
-// settled there, it leaves the older one the card's live ask again.
+// The minute pass withdraws an ask that a newer ask at the human replaced. The newest ask
+// and asks answered by their own number stay. A newer ask still on a rung replaces nothing yet.
 func TestTheMinutePassWithdrawsAnAskANewerOneReplaced(t *testing.T) {
 	g := newFactsRig(t)
 	ctx := context.Background()
@@ -1390,10 +1310,8 @@ func TestAWithdrawnQuestionBesideAFlagMovesItsCard(t *testing.T) {
 	}
 }
 
-// A replaced ask whose face reached the human withdraws without moving its
-// card: the card still waits on the human with the newer ask and its
-// answers, and the issue says the older question needs no answer. A case
-// whose answer lock is held is Act's to end, and the pass leaves it.
+// A replaced ask withdraws without moving its card: the card still waits on the human with
+// the newer ask. A case whose answer lock is held is Act's to end, and the pass leaves it.
 func TestTheMinutePassWithdrawsAReplacedAskAndTheCardStillWaits(t *testing.T) {
 	g := newFactsRig(t)
 	ctx := context.Background()
@@ -1453,13 +1371,9 @@ func TestTheMinutePassWithdrawsAReplacedAskAndTheCardStillWaits(t *testing.T) {
 // until the press on the ask that opens then has ended, or 300 ms passed:
 // the door's press reads the card from before the ask's press gave room.
 // laterAsk pauses the door's press between its first read of the card's
-// asks and the rest of its work. The fake store's cases have no lock, and
-// the press that waits here and a case a test adds meanwhile come from two
-// goroutines: every read of the cases through this store takes mu, and the
-// test takes it around its add.
+// asks and the rest of its work.
 type laterAsk struct {
 	Store
-	mu   *sync.Mutex   // the store's cases, which the door's goroutine and a test may touch at once
 	read chan struct{} // closed once the door read the card's asks
 	go_  chan struct{} // closed once the ask's press ended
 }
@@ -1467,9 +1381,7 @@ type laterAsk struct {
 type pressKey struct{}
 
 func (s laterAsk) NewestAskCase(ctx context.Context, taskID string) (Case, error) {
-	s.mu.Lock()
 	c, err := s.Store.NewestAskCase(ctx, taskID)
-	s.mu.Unlock()
 	if ctx.Value(pressKey{}) == "door" {
 		close(s.read)
 		select {
@@ -1480,21 +1392,8 @@ func (s laterAsk) NewestAskCase(ctx context.Context, taskID string) (Case, error
 	return c, err
 }
 
-func (s laterAsk) CasesOf(ctx context.Context, taskID string) ([]Case, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.Store.CasesOf(ctx, taskID)
-}
-
-// A press ahead of time on the card's door and a press on an ask that
-// opened after the door read the card's asks, both on one readout, are
-// taken one after the other: one gives. By hand: t1 ran 3 sessions in 42
-// minutes for 3.60 EUR of 6.00, under 3 + 1 sessions and 15 + 45 minutes,
-// with a reserve of 0.40, so a session's worth is 14 minutes and 1.20 EUR
-// and the room now is min(4 - 3, 18 / 14, 2.00 / 1.20) = 1. One more needs
-// 1 start, 2 x 14 - 18 = 10 minutes and 2 x 1.20 - 2.00 = 0.40 EUR: the
-// card then holds 2 raised sessions, 55 minutes and 6.40 EUR. Once given,
-// the room now is 2, so the other press's guard of 1 is refused.
+// Two room presses on one readout are taken one after the other, and only the first gives.
+// The room now drops, so the second press's guard is refused.
 func TestARoomOnTheDoorAndOneOnANewAskGiveOnce(t *testing.T) {
 	g := newFactsRig(t)
 	card := g.store.tasks["t1"]
@@ -1502,7 +1401,7 @@ func TestARoomOnTheDoorAndOneOnANewAskGiveOnce(t *testing.T) {
 	card.Usage = TaskUsage{Attempts: 3, AgentTime: 42 * time.Minute, RaisedSessions: 1, RaisedTime: 45 * time.Minute}
 	g.store.tasks["t1"] = card
 	press := map[string]any{"sessions": 1, "money": true, "shown_now": "1", "shown_starts": "1", "shown_agent_time_s": "600", "shown_eur": "0.40", "shown_limit": "0.00"}
-	hold := laterAsk{Store: g.store, mu: &sync.Mutex{}, read: make(chan struct{}), go_: make(chan struct{})}
+	hold := laterAsk{Store: g.store, read: make(chan struct{}), go_: make(chan struct{})}
 	g.r.store = hold
 	door, ask := make(chan error, 1), make(chan error, 1)
 	go func() {
@@ -1510,9 +1409,9 @@ func TestARoomOnTheDoorAndOneOnANewAskGiveOnce(t *testing.T) {
 		door <- err
 	}()
 	<-hold.read
-	hold.mu.Lock()
+	g.store.casesMu.Lock()
 	g.store.cases = append(g.store.cases, Case{ID: 7, TaskID: "t1", Kind: CaseCheckinShare, Status: CaseAtHuman})
-	hold.mu.Unlock()
+	g.store.casesMu.Unlock()
 	go func() {
 		_, err := g.r.Act(context.Background(), ActInput{TaskID: "t1", CaseID: 7, By: "sebastian", Via: ViaButton, Rung: 3, Res: extendBy(press),
 			Post: func(context.Context) (int64, error) { return 1, nil }})

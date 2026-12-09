@@ -53,12 +53,9 @@ func slotOf(t *testing.T, r *rig, ck *http.Cookie, caseID int64) string {
 	return approvalFaceOf(t, opened, "t-plan")
 }
 
-// A plan with three questions and its confirmation is one row of Needs you,
-// "1 of 4": slot 1 is question 1, the planner's recommended choice
-// suggested with its grounds and the planner as its writer, an answer per
-// choice and the human's own words, and no text of the revision. Its next
-// arrow opens slot 2, whose own recommendation leads, and the last slot is
-// the confirmation's two answers.
+// A plan with three questions and its confirmation is one row of Needs you, "1 of 4". Slot 1 is
+// question 1 with the planner's recommended choice, an answer per choice and the human's own words.
+// Its next arrow opens slot 2, and the last slot is the confirmation's two answers.
 func TestAPlansQuestionsAreSlotsOfOneRow(t *testing.T) {
 	r := newRig(t)
 	slotsRig(r)
@@ -264,10 +261,8 @@ func TestTheConfirmationWhyClaimsNoAnsweredQuestions(t *testing.T) {
 	}
 }
 
-// The plan's two asks each send one answer alone: the question's answer
-// ask, a choice per answer to /tasks/{id}/plan/answer and no decision; the
-// confirmation's, Confirm and Ask for changes, its decision and no choice;
-// no fund beside either. Each send lands one row of the card.
+// The plan's two asks each send one answer alone. The question sends a choice and no decision,
+// the confirmation sends a decision and no choice, and no fund sits beside either.
 func TestPlanFacesDecideThroughTheSharedPartial(t *testing.T) {
 	r := newRig(t)
 	slotsRig(r)

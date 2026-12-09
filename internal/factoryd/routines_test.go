@@ -410,10 +410,9 @@ func TestRunNowStartsARunDueNow(t *testing.T) {
 	}
 }
 
-// Skip and Runs reach the store under the routine's key, the project for
-// its own and "" for the factory's template pass a project's board
-// shows, and refuse a routine the project does not run without writing a
-// row; RunOfTask reads the store.
+// Skip and Runs reach the store under the routine's key, the project for its own and ""
+// for the factory's template. They refuse a routine the project does not run without
+// writing a row. RunOfTask reads the store.
 func TestRoutineActsReachTheStoreByKey(t *testing.T) {
 	ctx := t.Context()
 	r, store, _, _, _ := routinesRig(t)

@@ -16,11 +16,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// The plan's door takes each criterion with its promise, the claim in
-// plain words a human reads on the board: one missing or past 80 runes is
-// refused, each in a line that names the criterion and what to write. A
-// question offers at most 3 choices, as the human's own words are the
-// fourth answer on its face.
+// The plan's door takes each criterion with its promise, a plain claim of at most 80 runes. A missing or
+// longer one is refused in a line that names the criterion. A question offers at most 3 choices.
 func TestPromiseIsChecked(t *testing.T) {
 	file := func(edit func(*Plan)) []string {
 		t.Helper()
@@ -58,15 +55,8 @@ func TestPromiseIsChecked(t *testing.T) {
 	}
 }
 
-// A press of "Run the tests now" on a plan whose last card closed without a
-// merge hands the plan to the criteria gate pass, which runs the tests of
-// its promises no verdict judged at main's head in one pod and writes one
-// verdict per promise on that card: size_bound's stored proof fails,
-// door's passes, the invariant all_green reads the head's required checks
-// and runs in no pod, and the review model judges the page reads_calm's
-// test wrote. group_open has no proof, so no test runs for it and no row
-// stands; the hold-out runs nowhere, and pages_ok waits for a human. The
-// case stays at the human: the rows settle the request.
+// A press of "Run the tests now" on a plan whose last card closed without a merge hands the plan to the
+// criteria gate pass. It runs the unjudged promises' tests at main's head in one pod and writes one verdict per promise on that card.
 func TestRunCriteriaRunsTheGate(t *testing.T) {
 	ctx := context.Background()
 	p := proofsAtMainPlan()
@@ -149,11 +139,8 @@ func TestRunCriteriaRunsTheGate(t *testing.T) {
 	}
 }
 
-// "Drop this promise" on the last open promise of a done plan closes the
-// plan on the next close check: nine promises stand met, the drop waives
-// the tenth, the plan records plan_closed and its criteria request ends
-// approved, as every promise is met or dropped. Before the drop the plan
-// stays open.
+// Dropping the last open promise of a done plan closes the plan on the next close check. The plan
+// records plan_closed and its criteria request ends approved. Before the drop the plan stays open.
 func TestDroppingTheLastPromiseClosesThePlan(t *testing.T) {
 	ctx := context.Background()
 	r, s, _ := tenCriteriaPlan(t, "done")
@@ -189,13 +176,8 @@ func TestDroppingTheLastPromiseClosesThePlan(t *testing.T) {
 	}
 }
 
-// A plan whose last card, #2011, closed without a merge has its tests run
-// at main's head once every card ended, and the run settles no promise:
-// the close check then opens the criteria-never-judged request with why
-// in words, and each of its 5 promises asks on a page of its own: the
-// plan finished and no test checked them, what stays blocked, the promise,
-// why no test ran and that none checked it, and exactly "Run the tests
-// now" and "Drop this promise".
+// A plan whose last card closed without a merge has its tests run at main's head, and the run settles
+// no promise. The close check then opens the criteria-never-judged request, and each promise asks on its own page.
 func TestCriteriaNeverJudgedTellsWhy(t *testing.T) {
 	ctx := context.Background()
 	r, s, _ := tenCriteriaPlan(t, "closed")
@@ -243,10 +225,8 @@ func TestCriteriaNeverJudgedTellsWhy(t *testing.T) {
 	}
 }
 
-// A request asked before its case held its promises reads them on the
-// next close check, as they stand: those it asks about, those nothing
-// judged yet, the plan's count, and for criteria never judged those a run
-// can check. Its ask then counts them, never "0 promises".
+// A request asked before its case held its promises reads them on the next close check, as they stand.
+// Its ask then counts them, never "0 promises".
 func TestAPendingRequestCountsItsPromisesAsTheyStand(t *testing.T) {
 	ctx := context.Background()
 	ids := []string{"k1", "k2", "k3", "k4", "k5", "k6", "k7", "k8", "k9", "k10"}
@@ -319,13 +299,8 @@ func TestAPendingRequestCountsItsPromisesAsTheyStand(t *testing.T) {
 	}
 }
 
-// Each page of a never-judged request tells what is true of its promise
-// and offers what can happen to it: a verdict that stands reads its line
-// and takes the gap's answers; a human's promise with no verdict is the
-// human's to judge; a promise a run can check offers the run until a run
-// is on its way, and after it what that run did; one no test checks says
-// so and offers the missing part. The head counts the promises no test
-// checked apart from those not met.
+// Each page of a never-judged request tells what is true of its promise and offers what can happen to
+// it: a standing verdict, a human's judgement, a run to start, or what the run did. The head counts untested promises apart.
 func TestTheNeverJudgedPagesFollowEachPromise(t *testing.T) {
 	const notRun = "The last card, #2011, closed without a merge, so the factory never ran the plan's tests."
 	at := time.Date(2026, 11, 17, 14, 2, 0, 0, time.UTC)
@@ -441,11 +416,8 @@ func (g *proofsAtMainRig) asked() []string {
 	return out
 }
 
-// A press of Run the tests now is on record before any pass runs it: a
-// restart that loses the queue in memory loses no press, as the close
-// check queues it again; and a run whose start no outcome followed past
-// the pass's bound is cut, saying why, so its page offers the run again.
-// A second press while one is on its way is refused.
+// A press of Run the tests now is on record before any pass runs it, so a restart loses no press. A run
+// with no outcome past the pass's bound is cut with its why, and a second press while one is on its way is refused.
 func TestARunPressedSurvivesARestart(t *testing.T) {
 	ctx := context.Background()
 	g, c := askedRig(t)
@@ -476,10 +448,8 @@ func TestARunPressedSurvivesARestart(t *testing.T) {
 	}
 }
 
-// The tests a human asked for meet the criteria gate's own guard: a card
-// whose spend limit leaves no room for the gate reserve records no_room
-// and starts no pod, and a sandbox that does not run records its cut with
-// why it stopped, which the promise's page shows.
+// The tests a human asked for meet the criteria gate's own guard. A card with no room under its spend
+// limit records no_room and starts no pod, and a sandbox that does not run records its cut with why.
 func TestTheAskedTestsMeetTheGatesGuard(t *testing.T) {
 	ctx := context.Background()
 	run := func(t *testing.T, g *proofsAtMainRig, c Case) {
@@ -529,11 +499,8 @@ func TestTheAskedTestsMeetTheGatesGuard(t *testing.T) {
 	})
 }
 
-// A plan question's choices each say what they change: the door refuses a
-// question without a line per choice. On its face each
-// choice's effect is its line, and the story names the plan's outcome in
-// one line. A question stored before the lines were asked sends its
-// choice to the planner.
+// A plan question's choices each say what they change, and the door refuses a question without a line
+// per choice. A question stored before the lines were asked sends its choice to the planner.
 func TestAPlanQuestionSaysWhatEachChoiceChanges(t *testing.T) {
 	q := PlanQuestion{Text: "Which rows does the feed read?", Choices: []string{"One day", "One week"}, Recommended: "One week",
 		Grounds: "A week holds the rows a human looks back on.", Changes: []string{"The feed reads one day of rows.", "The feed reads a week of rows."}}
@@ -582,10 +549,8 @@ func TestAPlanQuestionSaysWhatEachChoiceChanges(t *testing.T) {
 	}
 }
 
-// The gate's row reads back in its parts through the one reader: its
-// state, and its line without the state and the criterion's lead, which
-// the face and the console's brief both show. A row another writer wrote
-// reads whole.
+// The gate's row reads back in its parts through the one reader: its state, and its line without the
+// state and the criterion's lead. A row another writer wrote reads whole.
 func TestGateEvidenceReadsWhatTheGateWrote(t *testing.T) {
 	run := criterionRun{id: "size_bound", kind: CriterionTest, suite: "./proofs/size_bound", name: "TestSizeBound"}
 	for _, tc := range []struct {

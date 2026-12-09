@@ -37,10 +37,9 @@ func (a tokenAuth) Authenticate(r *http.Request) (gateway.Identity, error) {
 	return gateway.Identity{}, errors.New("not a session's token")
 }
 
-// The worker's harness builds the session's prompt, stores its first turn
-// through the gateway on the session's own token, and prompts the model
-// with it. The card's sessions then read one row: the turn the first
-// model call got, the repository map and the sandbox facts among it.
+// The worker's harness stores the session's first turn through the gateway on the
+// session's own token and prompts the model with it. The card's sessions then
+// read one row, with the repository map and the sandbox facts among it.
 func TestRunSessionStoresItsBrief(t *testing.T) {
 	ctx := context.Background()
 	s := pgSessionStore(t)
@@ -101,10 +100,9 @@ func TestRunSessionStoresItsBrief(t *testing.T) {
 	}
 }
 
-// A session's text is stored as its number among its card's sessions,
-// oldest first. The same text again is the same store; another text for a
-// session that has one is refused, and so is a session of another card or
-// none.
+// A session's text is stored as its number among its card's sessions, oldest
+// first. The same text again is the same store. Another text for a session that
+// has one is refused, and so is a session of another card or none.
 func TestStoreSessionBriefNumbersTheCardsSessions(t *testing.T) {
 	ctx := context.Background()
 	s := pgSessionStore(t)

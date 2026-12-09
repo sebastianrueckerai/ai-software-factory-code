@@ -10,22 +10,13 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // drawStore is an empty store with agent card id of budget eur on sf/r,
 // issue 9.
 func drawStore(t *testing.T, id string, eur float64) *PGStore {
 	t.Helper()
-	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "draws"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { s.Close() })
-	if _, err := s.DB().ExecContext(ctx, `TRUNCATE tasks, events CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "draws", `TRUNCATE tasks, events CASCADE`)
 	drawCard(t, s, id, 9, eur)
 	return s
 }
@@ -54,10 +45,9 @@ func drawAt(d string) time.Time {
 	return at
 }
 
-// The month's pool is the sum of the repository's draw rows in the UTC
-// month: 1 session, 1800 s and 0 EUR of the extend plus 2.5 EUR of the
-// fund. The fund with no pool key, last month's draw, next month's and
-// another repository's are left out.
+// The month's pool is the sum of the repository's draw rows in the UTC month.
+// The fund with no pool key, other months' draws and another repository's are
+// left out.
 func TestPoolDrawnSumsTheMonthsPoolRows(t *testing.T) {
 	ctx := context.Background()
 	s := drawStore(t, "t-p", 5)
@@ -81,10 +71,8 @@ func TestPoolDrawnSumsTheMonthsPoolRows(t *testing.T) {
 	}
 }
 
-// A human's reset restarts the pool's count: of sf/r's 2.5 EUR and 4 EUR
-// draws, the reset ends a count of 6.5 EUR, and only the session and the
-// 1 EUR drawn after it count. Another repository's pool keeps its 7 EUR,
-// and sf/r's card keeps its own draws.
+// A human's reset restarts the pool's count: only the draws after it count.
+// Another repository's pool keeps its draws, and a card keeps its own.
 func TestPoolDrawnCountsSinceTheReset(t *testing.T) {
 	ctx := context.Background()
 	s := drawStore(t, "t-p", 5)
@@ -177,10 +165,9 @@ func TestCardDrawnCountsRungsZeroAndOne(t *testing.T) {
 	}
 }
 
-// An extend draw raises the sessions and the agent time
-// in one write, and its card_extended row carries each part: 20 minutes
-// is 1200 s, and no money moves. The row is a human's, of rung 3, so the
-// month's pool leaves it out. A card that does not exist is ErrNotFound.
+// An extend draw raises the sessions and the agent time in one write, and its
+// card_extended row carries each part. No money moves, and the pool leaves the
+// row out. A card that does not exist is ErrNotFound.
 func TestExtendDrawRaisesTimeAndWritesTheRow(t *testing.T) {
 	ctx := context.Background()
 	s := drawStore(t, "t-x", 2)
@@ -214,12 +201,9 @@ func TestExtendDrawRaisesTimeAndWritesTheRow(t *testing.T) {
 	}
 }
 
-// A card's ceiling, once raised, bounds every fund: a raise of 1 EUR on a
-// card of 5 EUR under the policy's ceiling of 5 makes 6, where a fund of 2
-// is refused with the budget it met and one of 1 lands on 6. The raise's
-// card_funded row moves no money and is no pool draw. A raise below a
-// cent is refused, two raises both count, and a card's own ceiling wins
-// over the policy's.
+// A card's ceiling, once raised, bounds every fund. A fund above it is refused
+// with the budget it met, and a card's own ceiling wins over the policy's. A
+// raise moves no money and is no pool draw.
 func TestFundCardStopsAtTheCardsCeiling(t *testing.T) {
 	ctx := context.Background()
 	s := drawStore(t, "t-f", 5)
@@ -326,14 +310,9 @@ func TestSizeGateBudgetMoveRecordsAFund(t *testing.T) {
 	}
 }
 
-// A grant through the fund and extend paths raises the card's budget and
-// its session ceiling by the grant alone, and leaves the gate reserve
-// whole. Card of 5.00 EUR with 4.60 spent has 0.40 free, which the 0.40 EUR
-// reserve takes whole: the session ceiling is 0, the gates' free 0.40. A
-// fund of 1.00 (FundCard, the board's Fund) makes the ceiling 1.00 and the
-// gates' free 1.40; an extend of 1.00 EUR (DrawCard, the rungs' extend)
-// makes them 2.00 and 2.40. The reserve stays 0.40 and still fits inside the
-// gates' free.
+// A grant through the fund and extend paths raises the card's budget and its
+// session ceiling by the grant alone. The gate reserve stays whole and still
+// fits inside the gates' free.
 func TestAGrantLeavesTheGateReserveWhole(t *testing.T) {
 	ctx := context.Background()
 	s := drawStore(t, "t-g", 5)

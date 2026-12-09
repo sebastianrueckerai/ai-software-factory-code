@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // The Waker wakes the project agent's turn on the events the agent itself
@@ -67,11 +66,7 @@ func (f *fakeWakeStarter) recorded() []wakeCall {
 // autonomous project wake-proj of sf/wake with member sebastian.
 func newWakeRig(t *testing.T, projects map[string]policy.ProjectConfig) (*Waker, *PGStore, *fakeWakeStarter, *time.Time) {
 	t.Helper()
-	s, err := OpenStore(t.Context(), schematest.DSN(t, "waker"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { s.db.Close() })
+	s := pgStore(t, "waker", "")
 	for _, table := range []string{"events", "tasks", "cases", "chat_messages", "chat_conversations", "chat_watches", "chat_timers",
 		"chat_wake_cursor", "chat_wake_state", "chat_intake", "roadmap_pull"} {
 		if _, err := s.db.ExecContext(t.Context(), `TRUNCATE `+table+` CASCADE`); err != nil {
@@ -240,11 +235,8 @@ func TestWakerBatchesCases(t *testing.T) {
 	}
 }
 
-// A reprocessed batch wakes once: the row read again, the cursor set back
-// behind it, finds its mark standing. The same case handed to rung 2 again
-// by a row of its own, as the retake pass hands a case it did not judge
-// (judgeAgain), wakes a second time, and the first row read again still
-// wakes nobody.
+// A reprocessed batch wakes once: the row read again, with the cursor set back, finds its mark standing.
+// The same case handed to rung 2 again by a row of its own wakes a second time.
 func TestWakerTheSameRowWakesOnceAndAClimbAgainWakes(t *testing.T) {
 	w, s, starter, clock := newWakeRig(t, nil)
 	first := wakeClimb(t, s, "sf/wake", "t-1", "Raise the month cap?")
@@ -289,11 +281,8 @@ func wakeApproval(t *testing.T, s *PGStore, repository, task string, issue int64
 	return id
 }
 
-// No approval row wakes: at full auto, where a merge's would be the
-// agent's to decide, a merge's, a plan's, a criteria gap's and a criteria
-// rerun's rows start no turn and leave no mark, for a merge's and a
-// criteria request's case climbs to rung 2 on its own; a climbed case after
-// them wakes alone, and its pass moves the cursor past them all.
+// No approval row wakes: a merge's, a plan's, a criteria gap's and a criteria rerun's rows start no
+// turn and leave no mark. A climbed case after them wakes alone, and its pass moves the cursor past them all.
 func TestWakeApprovalRowsWakeNobody(t *testing.T) {
 	w, s, starter, _ := newWakeRig(t, map[string]policy.ProjectConfig{
 		"wake-proj": {Repository: "sf/wake", Autonomy: policy.AutonomyAutonomous, MergeRule: policy.MergeAuto,
@@ -334,10 +323,8 @@ func drainPass(t *testing.T, w *Waker) error {
 	return err
 }
 
-// A wake turn runs on its own goroutine: Pass returns while it runs,
-// another project's timer fires in the same pass, the running wake's own
-// timer row stands until its turn ends, and no second wake of that
-// project starts beside it.
+// A wake turn runs on its own goroutine, so Pass returns while it runs. Another project's timer fires in
+// the same pass, the running wake's timer row stands, and no second wake of that project starts.
 func TestWakerPassesWhileAWakeTurnRuns(t *testing.T) {
 	w, s, starter, clock := newWakeRig(t, map[string]policy.ProjectConfig{
 		"a-proj": {Repository: "sf/a", Autonomy: policy.AutonomyAutonomous, Notify: []string{"sebastian"}},
@@ -435,11 +422,8 @@ func TestWakerTurnRateCaps(t *testing.T) {
 	}
 }
 
-// A wake the console refuses because the chat stands at its budget
-// (ErrChatUnfunded) is held as a refused one, whatever woke it: no card is
-// filed, the cooldown is marked, and the cause stays (the cursor behind
-// the climb or the move, the timer's row), so once the chat is funded the
-// pass after the cooldown wakes the same turn.
+// A wake the console refuses because the chat is at its budget is held as a refused one. No card is filed
+// and the cooldown is marked, and once the chat is funded the pass after the cooldown wakes the same turn.
 func TestWakerHoldsWhatAStoppedChatRefuses(t *testing.T) {
 	for _, tc := range []struct {
 		name, birth, text string
@@ -512,12 +496,8 @@ func TestWakerHoldsWhatAStoppedChatRefuses(t *testing.T) {
 	}
 }
 
-// No ask wakes the agent, the Waker reads none: a factory card's ask, a
-// month cap's or a chat budget's, one the factory answered as it asked it,
-// a plan's question, the planner's row or its face's, factoryd's own human
-// card's held ask and its face, for each case climbs to rung 2 on its own
-// case_climbed or reaches the human with no rung able to run. The cursor
-// stays where the Waker's own rows leave it.
+// No ask wakes the agent: the Waker reads none of a factory card's, a month cap's, a chat budget's, a
+// plan's or factoryd's own human card's. Each climbs to rung 2 on its own or reaches the human. The cursor stays where the Waker's own rows leave it.
 func TestWakerWakesOnNoAsk(t *testing.T) {
 	w, s, starter, _ := newWakeRig(t, nil)
 	before := wakeCursorOf(t, s, "sf/wake")
@@ -615,11 +595,8 @@ func TestWakeTextNamesCards(t *testing.T) {
 	}
 }
 
-// A case whose statement offers extend ends with give_room, the chat's
-// tool for room, beside answer for its other actions; a case that offers
-// none, or names extend as not offered, ends with answer as before. The
-// statement's lines are statementOf's: "- extend", "- extend, with money
-// false: ..." and "- extend: not offered: ...".
+// A case whose statement offers extend ends with give_room beside answer. A case that offers none, or
+// names extend as not offered, ends with answer as before.
 func TestTheWakeNamesGiveRoomWhereTheCaseOffersRoom(t *testing.T) {
 	w, s, starter, _ := newWakeRig(t, nil)
 	statements := map[string]string{
@@ -832,11 +809,8 @@ func refillWaiting(t *testing.T, s *PGStore) {
 	}
 }
 
-// The roadmap pull: an open intake, a queue below the threshold and a
-// roadmap head the project never pulled wake one turn on the member's
-// inbox, birth queue_refill, and the wake stamps the head it read, so a
-// turn that files nothing never refires on the same roadmap and a changed
-// roadmap pulls once more.
+// An open intake, a queue below the threshold and a roadmap head the project never pulled wake one turn
+// on the member's inbox. The wake stamps the head it read, so a turn that files nothing never refires on the same roadmap, and a changed roadmap pulls once more.
 func TestWakerWakesOnTheRoadmapPull(t *testing.T) {
 	w, s, starter, clock, roadmap := refillRig(t, 2)
 	refillWaiting(t, s)
@@ -883,10 +857,8 @@ func TestWakerWakesOnTheRoadmapPull(t *testing.T) {
 	}
 }
 
-// The pull's refusals, one pin each: a closed intake stops the pull
-// alone, the queue at the threshold holds it, the stamped head holds it,
-// and a project with no threshold — or no document repository — never
-// reads the roadmap at all.
+// The pull's refusals, one pin each: a closed intake, a queue at the threshold and a stamped head each
+// hold it. A project with no threshold or no document repository never reads the roadmap.
 func TestWakerRefillRefusals(t *testing.T) {
 	cases := []struct {
 		name      string

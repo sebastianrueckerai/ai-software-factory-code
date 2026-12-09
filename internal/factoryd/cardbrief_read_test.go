@@ -12,7 +12,6 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // briefPlan is the seeded plan of three cards: the foundation k1, the
@@ -101,22 +100,13 @@ func seedBriefPlan(t *testing.T, s *PGStore) (plan Task, cards []Task) {
 // pgBriefStore is a store emptied of tasks and plans for the brief's tests.
 func pgBriefStore(t *testing.T) *PGStore {
 	t.Helper()
-	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { s.db.Close() })
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, task_deps, plan_revisions, plan_questions CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks, task_deps, plan_revisions, plan_questions CASCADE`)
 	return s
 }
 
-// The brief of a plan's second card holds its place in the plan, the
-// plan's three cards with their states, the plan's outcome and glossary,
-// the one question a human answered and what the card it depends on
-// delivered, as the store holds them.
+// The brief of a plan's second card holds its place in the plan, the plan's
+// cards with their states, its outcome and glossary, the answered question and
+// what the card it depends on delivered.
 func TestCardBriefOfAPlanChild(t *testing.T) {
 	ctx := context.Background()
 	s := pgBriefStore(t)
@@ -156,11 +146,9 @@ func TestCardBriefOfAPlanChild(t *testing.T) {
 	}
 }
 
-// A card that continues a plan's card belongs to the same plan, at the
-// same place: the successor of a plan's card, the replacement of its
-// retry, and the agent card a human handed a plan's card for a human to,
-// which takes its place in the plan as the retry's replacement does: its
-// key, its dependencies and its dependents.
+// A card that continues a plan's card belongs to the same plan at the same
+// place. This holds for a successor, a retry's replacement and an agent card a
+// human handed the card to.
 func TestSuccessorKeepsThePlan(t *testing.T) {
 	ctx := context.Background()
 	// the plan as card t-a (#5, links-api) of testPlan holds it; its own
@@ -255,12 +243,9 @@ func handOverRig(t *testing.T) (*Runner, *fakeStore, *codeIssues) {
 	return r, store, issues
 }
 
-// The agent card a human hands a plan's card to is filed as a retry files
-// a replacement: it keeps the card's author and standing, its priority,
-// its rung and its size, follows the plan's process, and gets its size's
-// budget. Forgejo shows the waits it took over: its issue depends on the
-// foundation's, and redirects' issue on its issue instead of the human
-// card's.
+// The agent card a human hands a plan's card to is filed as a retry files a
+// replacement. It keeps the author, standing, priority, rung and size, follows
+// the plan's process, and takes over the waits in Forgejo.
 func TestHandOverCarriesWhatARetryCarries(t *testing.T) {
 	ctx := context.Background()
 	r, store, issues := handOverRig(t)
@@ -303,11 +288,9 @@ func TestHandOverCarriesWhatARetryCarries(t *testing.T) {
 	}
 }
 
-// An outside account's issue that waited on a human (its project ran no
-// agents) and is handed to the factory keeps its author and standing, as
-// its retry would, so the screening its process runs on an outsider's
-// issue runs, and keeps the budget its text asked for. The factory's own
-// card, a routine's, hands over with no author: it has no outside text.
+// An outside account's issue handed to the factory keeps its author and
+// standing as a retry would, so its screening runs, and keeps the asked budget.
+// A routine's card hands over with no author.
 func TestGoKeepsTheOutsidersStandingAndTheAskedBudget(t *testing.T) {
 	ctx := context.Background()
 	r, store, _, _ := routineRunner(t, routineTree(t))
@@ -430,10 +413,9 @@ func TestAPlanBelongsToNoPlan(t *testing.T) {
 	}
 }
 
-// The agent's text of a plan's card holds, in order, the title, the why
-// line, the summary, the full text with the acceptance items, the plan's
-// outcome, the question a human answered and what the card it depends on
-// delivered.
+// The agent's text of a plan's card holds, in order, the title, why line,
+// summary, full text, the plan's outcome, the answered question and what the
+// card it depends on delivered.
 func TestAgentTextHoldsTheBrief(t *testing.T) {
 	ctx := context.Background()
 	s := pgBriefStore(t)

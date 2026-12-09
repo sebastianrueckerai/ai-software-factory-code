@@ -6,21 +6,14 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
-// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). A failed
-// card outside a plan holds no key and is replaced once by its
-// replacement's id: the replacement takes its dependents; a second
-// replacement with that id and the replacement of a card that did not
-// fail are refused and change nothing.
+// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). A failed card outside a plan
+// is replaced once by its replacement's id, which takes its dependents. A second replacement
+// and the replacement of a card that did not fail are refused and change nothing.
 func TestPGStoreReplacesACardOutsideAPlan(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_retry_direct"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_retry_direct", "")
 	for _, tk := range []Task{
 		{ID: "t-d", Status: "failed", IssueNumber: 5},
 		{ID: "t-w", Status: "waiting-deps", IssueNumber: 6},
@@ -64,18 +57,12 @@ func TestPGStoreReplacesACardOutsideAPlan(t *testing.T) {
 	}
 }
 
-// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). A plan's
-// card waiting on a human is handed to an agent card in one transaction:
-// the human card lets go of its key, which the agent card holds under the
-// key's unique index, with the human card's dependency and dependent; a
-// card that does not wait on a human is not replaced as one.
+// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). A plan's card that waits on a
+// human is handed to an agent card in one transaction, with its key and its edges. A card that
+// does not wait on a human is not replaced as one.
 func TestPGStoreHandsAPlansCardOver(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_hand_over"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_hand_over", "")
 	for _, tk := range []Task{
 		{ID: "t-plan", Status: "running", IssueNumber: 1, Kind: "agent", Track: policy.TrackPlan, Source: "webhook"},
 		{ID: "t-f", Status: "done", IssueNumber: 4, Kind: "agent", Track: policy.TrackDirect, Source: SourcePlan, Parent: "t-plan", PlanKey: "foundation"},
@@ -122,18 +109,12 @@ func TestPGStoreHandsAPlansCardOver(t *testing.T) {
 	}
 }
 
-// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). A plan
-// child's successor lands with the old card's key, revision and edges in
-// one transaction: it depends on the old card's dependency, and the
-// sibling that waited on the old card waits on the successor; the old card
-// keeps its own row and key.
+// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). A plan child's successor lands
+// with the old card's key, revision and edges in one transaction. The old card keeps its own
+// row and key.
 func TestPGStoreSuccessorTakesOverTheEdges(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_successor_edges"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_successor_edges", "")
 	for _, tk := range []Task{
 		{ID: "t-plan", Status: "done", IssueNumber: 1, Source: "webhook", Track: policy.TrackPlan},
 		{ID: "t-f", Status: "done", IssueNumber: 4, PlanKey: "foundation"},

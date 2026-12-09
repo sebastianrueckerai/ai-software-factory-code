@@ -186,14 +186,9 @@ func posting(id int64, before func()) func(context.Context) (int64, error) {
 	}
 }
 
-// The human's room of 1 on the live case a trip waits on resolves it and
-// raises the card's caps in one transaction. Before its first session a
-// session's worth of the large card is a quarter of its 15 minutes, at
-// least 5, and its 3 starts and 15 minutes hold 3, so the room adds 1
-// start and 5 minutes, and no money at an opening of 0: the case reads resolved
-// by sebastian on rung 3 with extend, its step says what was drawn, and
-// the card_extended row is a pool draw of rung 3 naming the case. A second
-// answer finds the case ended, names the first, and draws nothing.
+// The human's room of 1 on the live case a trip waits on resolves it and raises the
+// card's caps in one transaction. The case reads resolved with extend, and its draw is a
+// pool draw of rung 3. A second answer finds the case ended and draws nothing.
 func TestActResolvesAndDrawsInOneTransaction(t *testing.T) {
 	g := newActRig(t)
 	g.tripWaits(t)
@@ -239,10 +234,8 @@ func TestActResolvesAndDrawsInOneTransaction(t *testing.T) {
 	}
 }
 
-// Another card drew the whole pool this month: 30 sessions, 30 hours and
-// 60 EUR. Rung 2's room of 1 is refused naming the pool. The
-// human's goes through and draws nothing from the pool: the month reads
-// the 30 sessions drawn before it.
+// When another card drew the whole pool this month, rung 2's room is refused naming the
+// pool. The human's room goes through and draws nothing from the pool.
 func TestActRefusesARungsDrawPastThePool(t *testing.T) {
 	g := newActRig(t)
 	ctx := context.Background()
@@ -272,12 +265,9 @@ func TestActRefusesARungsDrawPastThePool(t *testing.T) {
 	}
 }
 
-// A refused answer and a note call no Post. With no Post, Act posts
-// factoryd's comment on the card's issue, naming the human and the action.
-// case_resolved carries the case, the rung, the answer and that comment,
-// and answer_whole the comment. The answer row is a session_granted: its
-// draw holds a session. A caller's Post is called once, its comment is not
-// posted again by factoryd and rides in both signals.
+// A refused answer and a note call no Post. Otherwise Act posts factoryd's comment on
+// the card's issue, and case_resolved and answer_whole carry it. A caller's Post is called
+// once and its comment is not posted again.
 func TestActSignalsTheRunAndPostsTheComment(t *testing.T) {
 	g := newActRig(t)
 	ctx := context.Background()
@@ -385,11 +375,9 @@ func TestEndCaseWithdrawsWithTheReason(t *testing.T) {
 	}
 }
 
-// The run's end of a wait on an ask at the human of a card with no issue,
-// as the sizing helper of #2286 waited on 2026-11-24, writes the one row
-// that records the close: by the factory, naming the case, with the
-// reason and the moment the reason names. The events writer withdraws the
-// case by that row, and the card leaves waiting-human.
+// The run's end of a wait on an ask at the human of a card with no issue writes the one
+// row that records the close, by the factory, with the reason. The events writer withdraws
+// the case by that row, and the card leaves waiting-human.
 func TestEndCaseOfAnAskOnACardWithNoIssueWritesItsRow(t *testing.T) {
 	g := newActRig(t)
 	ctx := context.Background()
@@ -438,15 +426,9 @@ func TestEndCaseOfAnOpenCaseWritesNoRow(t *testing.T) {
 	}
 }
 
-// A room of 2 on a card 2 sessions in, its 3.00 EUR budget spent, passes
-// the policy's ceiling of 5. A session's worth is 3.00 / 2 = 1.50 EUR;
-// 0.00 EUR is left, less the 0.40 reserve, and 1 of its 3 starts, so the
-// room adds 1 start and 2 x 1.50 + 0.40 = 3.40 EUR, a budget of 6.40,
-// which passes the limit by 1.40. The human's press writes the raise of
-// the limit first, then the start, then the money, in the one transaction
-// that resolves the case: the ceiling's row is off the pool, the start's
-// and the money's rows are pool rows of rung 3, a human's, which the pool
-// does not count.
+// A room on a card that spent its budget and passes the policy's ceiling writes the
+// ceiling raise, then the start, then the money, in the one transaction that resolves the
+// case. The ceiling's row is off the pool and the other rows are rung 3 rows.
 func TestActRaisesTheCeilingThenFundsInOneTransaction(t *testing.T) {
 	g := newActRig(t)
 	g.tripWaits(t)
@@ -474,15 +456,9 @@ func TestActRaisesTheCeilingThenFundsInOneTransaction(t *testing.T) {
 	}
 }
 
-// A room press is never the evidence of its own failure. The rig's card
-// ran no session ever, so its first press writes the card's only event: a
-// pool draw of rung 3 on the empty head and checks. The guard weighs no
-// draw on a card with no session (boughtNothing false on the facts), so
-// the second press is taken with no bought-nothing refusal, and the card
-// gets room on without running once. Before its first session a session's
-// worth is a quarter of its 15 minutes, at least 5, and the opening, which
-// the rig's policy leaves at 0: 3 starts and 15 minutes hold 3, so each
-// press adds 1 start and 5 minutes and no money.
+// A room press is never the evidence of its own failure. The guard weighs no draw on a
+// card with no session, so a second press is not refused as bought nothing, and the card
+// gets room without ever running.
 func TestARoomPressIsNotBoughtNothing(t *testing.T) {
 	g := newActRig(t)
 	g.tripWaits(t)
@@ -524,10 +500,8 @@ func TestARoomPressIsNotBoughtNothing(t *testing.T) {
 	}
 }
 
-// The human's close of a card with an issue records the close answer,
-// then posts the note and closes the issue as factoryd's recorded close,
-// which the webhook then ends the card on. The case reads resolved with
-// close.
+// The human's close of a card with an issue records the close answer, posts the note and
+// closes the issue as factoryd's recorded close. The case reads resolved with close.
 func TestActClosesTheIssueAsFactory(t *testing.T) {
 	g := newActRig(t)
 	ctx := context.Background()
@@ -548,10 +522,9 @@ func TestActClosesTheIssueAsFactory(t *testing.T) {
 	}
 }
 
-// The human's comment comes after the close: a close Forgejo refuses
-// leaves the case open with nothing posted and no close answer, and once
-// the close goes through, Post runs on the closed issue and factoryd posts
-// no comment of its own, one close answer standing.
+// The human's comment comes after the close. A close Forgejo refuses leaves the case
+// open with nothing posted. Once the close goes through, Post runs on the closed issue and
+// factoryd posts no comment of its own.
 func TestActPostsTheHumansCommentAfterTheClose(t *testing.T) {
 	g := newActRig(t)
 	ctx := context.Background()
@@ -610,10 +583,9 @@ func TestActWithdrawalWithNoNoteNamesWhoWithdrew(t *testing.T) {
 	}
 }
 
-// The webhook's copy of the human's comment may resolve the case between
-// Post and the transaction: Act's answer on that very comment resolves it
-// again with its action and draw. A case the copy of another comment
-// resolved stays ended as that answer, and the run hears nothing more.
+// The webhook's copy of the human's comment may resolve the case between Post and the
+// transaction. Act's answer on that very comment resolves it again with its action and
+// draw. A case another comment resolved stays ended as that answer.
 func TestActTakesOverTheWebhooksCopyOfItsComment(t *testing.T) {
 	g := newActRig(t)
 	g.tripWaits(t)
@@ -648,11 +620,9 @@ func TestActTakesOverTheWebhooksCopyOfItsComment(t *testing.T) {
 	}
 }
 
-// factoryd withdraws a case the card outgrew on rung 0, withdraw being
-// the factory's own: the case reads withdrawn by factoryd with the
-// reason, its step says so, and no comment, answer row or signal follows.
-// The case is at the human, so its question_withdrawn row says why, and it
-// was never faced, so the row names no withdrawal comment.
+// factoryd withdraws a case the card outgrew on rung 0. The case reads withdrawn by
+// factoryd with the reason, and no comment, answer row or signal follows. A case never
+// faced gets a withdrawal row naming no comment.
 func TestActWithdrawsTheCase(t *testing.T) {
 	g := newActRig(t)
 	if _, err := g.r.Act(context.Background(), ActInput{TaskID: "t1", CaseID: g.c.ID, By: FactoryDecider, Rung: 0,
@@ -675,11 +645,9 @@ func TestActWithdrawsTheCase(t *testing.T) {
 	}
 }
 
-// Rung 0's withdrawal of a case at the human posts its note exactly where
-// the case's face asked. A session cap faced at comment 400 gets the note
-// as comment 501, which its question_withdrawn row names. A merge approval
-// gets none and its row names none: a merge's face posts no comment, and
-// its kind alone keeps the note off, even beside a face step naming 400.
+// Rung 0's withdrawal of a case at the human posts its note exactly where the case's face
+// asked, and the withdrawal row names that comment. A merge approval gets no note,
+// because its kind keeps the note off.
 func TestActWithdrawalPostsItsNoteWhereTheFaceAsked(t *testing.T) {
 	for _, tc := range []struct {
 		kind       CaseKind
@@ -757,10 +725,9 @@ func TestActDrawsThePoolOnceUnderTwoAnswers(t *testing.T) {
 	}
 }
 
-// The resolution's transaction weighs the draw against the pool again
-// under the project's lock: with the pool's 30 sessions drawn, a draw of
-// one more the facts let through is refused, the case stays live and
-// nothing is drawn. The human's draw, with no bound, goes through.
+// The resolution's transaction weighs the draw against the pool again under the
+// project's lock. A bounded draw the pool cannot hold is refused and the case stays live.
+// The human's draw, with no bound, goes through.
 func TestResolveCaseWeighsThePoolUnderItsLock(t *testing.T) {
 	g := newActRig(t)
 	ctx := context.Background()
@@ -785,12 +752,8 @@ func TestResolveCaseWeighsThePoolUnderItsLock(t *testing.T) {
 	}
 }
 
-// A pool drawn past its 30 sessions, 30 hours and 60 EUR, to 49 sessions,
-// 52554 s and 84.30 EUR, by rung 2 before a change lowered it. Under the
-// lock rung 2's room of 2 without money, a session and 30 minutes, is
-// refused naming the room of 1 below it, its 30 minutes alone, which the
-// pool's 924 minutes hold; that draw lands: a part drawn past its bound
-// refuses only a draw that asks for some of it.
+// A pool drawn past its bounds refuses only a draw that asks for some of the overdrawn
+// part. The refusal names the smaller room that still fits, and that draw lands.
 func TestResolveCaseNamesTheFitOfAnOverdrawnPool(t *testing.T) {
 	g := newActRig(t)
 	ctx := context.Background()
@@ -822,10 +785,8 @@ func TestResolveCaseNamesTheFitOfAnOverdrawnPool(t *testing.T) {
 	}
 }
 
-// The store names a fit among the rooms below the one asked, as
-// drawWithin does: with the pool's 30 hours drawn, rung 2's room of 2 at
-// an agent time cap, a session and 30 minutes, has below it a room of 1
-// that needs a minute, so nothing fits, not the session alone.
+// The store names a fit among the rooms below the one asked, as drawWithin does. When
+// no smaller room fits the pool, nothing fits and the refusal names none.
 func TestResolveCaseNamesNoFitWhenNoRoomBelowFits(t *testing.T) {
 	g := newActRig(t)
 	ctx := context.Background()
@@ -844,10 +805,9 @@ func TestResolveCaseNamesNoFitWhenNoRoomBelowFits(t *testing.T) {
 	}
 }
 
-// The card's draw bound is weighed in the transaction too: with rung 1's
-// draws of 3 sessions on t1, the whole bound of a large card, rung 1's
-// draw of one more is refused naming the bound and the case stays live.
-// Rung 2 draws past the card's bound, within the pool.
+// The card's draw bound is weighed in the transaction too. A rung 1 draw past the bound
+// is refused naming the bound and the case stays live. Rung 2 draws past the card's bound
+// within the pool.
 func TestResolveCaseWeighsTheCardsDrawBoundUnderTheLock(t *testing.T) {
 	g := newActRig(t)
 	ctx := context.Background()
@@ -1113,11 +1073,9 @@ func TestTripCaseKeepsTheCheckinStop(t *testing.T) {
 	}
 }
 
-// alice and bob both close t1's live case at once. alice's answer holds
-// the case from its read to its end: her close of #12 runs and her Post
-// waits while bob's answer comes. bob's waits for the case, then finds it
-// resolved by alice with close and is refused, with no close and no Post
-// of his run: one close of #12, one Post.
+// Two humans closing one live case at once cannot both run. The first answer holds the
+// case from its read to its end. The second waits, finds the case resolved, and is
+// refused with no close and no Post of its own.
 func TestActHoldsTheCaseFromItsReadToItsEnd(t *testing.T) {
 	g := newActRig(t)
 	ctx := context.Background()
@@ -1172,11 +1130,9 @@ func TestActHoldsTheCaseFromItsReadToItsEnd(t *testing.T) {
 	}
 }
 
-// RecordGrant retried after its commit (a timeout, a crash) writes nothing
-// twice: the second run of the same identity drops its row on the events'
-// identity, adds nothing to the card's row, and publishes nothing. The
-// one row is a human's grant, of rung 3, which the month's pool does not
-// count.
+// RecordGrant retried after its commit writes nothing twice. The second run of the same
+// identity drops its row, adds nothing to the card's row and publishes nothing. The one
+// row is a human's grant, which the month's pool does not count.
 func TestRecordGrantIsOnceByItsIdentity(t *testing.T) {
 	g := newActRig(t)
 	ctx := context.Background()
@@ -1204,10 +1160,8 @@ func TestRecordGrantIsOnceByItsIdentity(t *testing.T) {
 	}
 }
 
-// By hand, on Postgres: the project agent's draw at the cap is rung 2's,
-// a card_extended row by factory-chat that the pool counts, and refused
-// past the pool (drawFits weighs rung 2 against it) with a typed
-// draw-refused and no second row.
+// On Postgres, the project agent's draw at the cap is rung 2's, a card_extended row the
+// pool counts. Past the pool it is refused with a typed draw-refused and no second row.
 func TestAgentDrawIsBoundedByThePool(t *testing.T) {
 	g := newActRig(t)
 	ctx := context.Background()
@@ -1229,11 +1183,9 @@ func TestAgentDrawIsBoundedByThePool(t *testing.T) {
 	}
 }
 
-// By hand, on Postgres: a retry after the commit of a draw that filled its
-// bound meets its own row's identity and is refused nothing, so the run
-// keeps the session it bought, and the pool holds the one row. The agent's
-// draw of 30 sessions fills the default pool of 30; the audit's rung 0 draw
-// of 3 fills the large card's draw bound of 3.
+// On Postgres, a retry after the commit of a draw that filled its bound meets its own
+// row's identity and is refused nothing. The run keeps the session it bought, and the
+// pool holds the one row.
 func TestARetriedDrawThatFilledItsBoundPasses(t *testing.T) {
 	key := IdentityKey(EventCardExtended, "run-1", "1", "0s")
 	for _, c := range []struct {
@@ -1265,10 +1217,9 @@ func TestARetriedDrawThatFilledItsBoundPasses(t *testing.T) {
 	}
 }
 
-// By hand: a person's change request at the cap that bought agent time
-// counts one extra_time intervention, and RecordGrant retried after its
-// commit with the same identity writes no second row, so it counts no
-// second one.
+// A person's change request at the cap that bought agent time counts one extra_time
+// intervention. RecordGrant retried with the same identity writes no second row and
+// counts no second one.
 func TestRecordGrantCountsItsInterventionOnce(t *testing.T) {
 	g := newActRig(t)
 	m, reader := testMetrics(t)
@@ -1282,10 +1233,9 @@ func TestRecordGrantCountsItsInterventionOnce(t *testing.T) {
 	wantSums(t, sums(t, reader, "factory.human.intervention"), map[string]float64{"kind=extra_time,process=none,track=direct": 1})
 }
 
-// An answer on a trip's fresh case before the trip writes its step: the
-// case's trip fact marks it a trip's under the gate all the same, so the
-// human's extend of one session there raises the card's row, which the run
-// reads.
+// An answer on a trip's fresh case before the trip writes its step still counts as a
+// trip's, because the case's trip fact marks it. The human's extend raises the card's row,
+// which the run reads.
 func TestAnExtendOnAFreshTripCaseRaisesTheRow(t *testing.T) {
 	g := newActRig(t)
 	ctx := context.Background()
@@ -1302,10 +1252,8 @@ func TestAnExtendOnAFreshTripCaseRaisesTheRow(t *testing.T) {
 	}
 }
 
-// Two grants of one run at one attempt value, the session cap's and then
-// the agent time's after a session that took no number, are two rows, 1
-// session and 300 s; a retry of the second writes nothing more. Both are
-// a human's grants, which the month's pool does not count.
+// Two grants of one run at one attempt value are two rows, and a retry of the second
+// writes nothing more. Both are a human's grants, which the month's pool does not count.
 func TestRecordGrantKeysEachGrant(t *testing.T) {
 	g := newActRig(t)
 	ctx := context.Background()

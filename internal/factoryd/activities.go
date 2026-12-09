@@ -1718,15 +1718,12 @@ func (r *Runner) wipCommit(ctx context.Context, repo Repo, sha string) (wip bool
 	return email == wipEmail, parent, err
 }
 
-// wipCommitOn is wipCommit on the repository headRepo, "owner/name" as a
-// pull request names the holder of its head. An empty or unreadable name
-// falls back to the agent's fork, which is where a card's own work sits.
-func (r *Runner) wipCommitOn(ctx context.Context, repo Repo, headRepo, sha string) (wip bool, parent string, err error) {
-	owner, name, ok := strings.Cut(headRepo, "/")
-	if !ok || owner == "" || name == "" {
-		return r.wipCommit(ctx, repo, sha)
-	}
-	email, parent, err := r.forgejo.CommitCommitter(ctx, owner, name, sha)
+// wipCommitOfPR is wipCommit on sha, a pull request's head, read on its
+// base repository repo: Forgejo keeps the head there (refs/pull/N/head)
+// wherever the branch lives, and the fork that holds it may be one
+// factoryd's token cannot read, factory-projects' for a template update.
+func (r *Runner) wipCommitOfPR(ctx context.Context, repo Repo, sha string) (wip bool, parent string, err error) {
+	email, parent, err := r.forgejo.CommitCommitter(ctx, repo.Owner, repo.Name, sha)
 	return email == wipEmail, parent, err
 }
 
@@ -2382,15 +2379,10 @@ func (r *Runner) CopyUpstreamImages(ctx context.Context, taskID, commit string) 
 			return nil, err
 		}
 	}
+	// a pull request's head is on its base repository (wipCommitOfPR)
 	holder := r.forgejo.Fork(repo)
 	if t.PRNumber != 0 {
-		st, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, t.PRNumber)
-		if err != nil {
-			return nil, err
-		}
-		if holder, err = SplitRepo(cmp.Or(st.HeadRepo, repo.String())); err != nil {
-			return nil, err
-		}
+		holder = repo
 	}
 	files := map[string][]byte{}
 	var lacks []string
@@ -2672,10 +2664,7 @@ func (r *Runner) Reconcile(ctx context.Context, taskID string) (RunState, error)
 		st.PRClosed = true
 	default:
 		st.PR, st.Head = PullRequest{Number: pr.Number, URL: pr.URL}, pr.HeadSHA
-		// the head lives where the pull request says, which is the agent's
-		// fork for a card's own work and another fork for a pull request the
-		// factory opened itself, a template update's for one
-		if st.Unfinished, _, err = r.wipCommitOn(ctx, repo, pr.HeadRepo, pr.HeadSHA); err != nil {
+		if st.Unfinished, _, err = r.wipCommitOfPR(ctx, repo, pr.HeadSHA); err != nil {
 			return RunState{}, err
 		}
 		pending, err := r.store.UnaddressedChangeRequests(ctx, taskID)

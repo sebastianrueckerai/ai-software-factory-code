@@ -15,8 +15,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 const agentDiff = `diff --git a/slug.go b/slug.go
@@ -82,11 +80,9 @@ const readmeDiff = `diff --git a/README.md b/README.md
 +A second line.
 `
 
-// A later pull request reverts an agent's when, for every file the
-// agent's changed, it adds exactly the lines the agent's removed and
-// removes exactly the lines it added (context and line numbers aside); a
-// file it leaves alone, a change in the same direction or a different
-// edit of the same file is no revert. More files besides are allowed.
+// A later pull request reverts an agent's when, for every file the agent changed, it adds exactly
+// the lines the agent removed and removes exactly the lines it added. A file it leaves alone, a
+// change in the same direction or a different edit is no revert. More files are allowed.
 func TestRevertsRule(t *testing.T) {
 	for name, tc := range map[string]struct {
 		later string
@@ -242,14 +238,9 @@ func change(file, from, to string) string {
 	return fmt.Sprintf("diff --git a/%[1]s b/%[1]s\n--- a/%[1]s\n+++ b/%[1]s\n@@ -1,2 +1,2 @@\n package x\n-%[2]s\n+%[3]s\n", file, from, to)
 }
 
-// The daily pass marks a merged agent pull request reverted by a pull
-// request merged on the same repository after the task finished and
-// within 14 days of it, at the revert's merge, and each task whose alert
-// refiled after its fix; each mark counts factory.task.reverted{project}
-// once, however often the pass runs.
-// The pass writes each candidate's diff size to its task: the files the
-// "diff --git" headers name, the hunks' inserted and deleted lines. An
-// empty diff (a pull request Forgejo cut off) writes nothing.
+// The daily pass marks a merged agent pull request reverted by a later merged one within 14 days,
+// and counts factory.task.reverted once per mark however often it runs. It writes each candidate's
+// diff size to its task, and an empty diff writes nothing.
 func TestRevertPassWritesDiffSizes(t *testing.T) {
 	now := time.Date(2026, 9, 29, 12, 0, 0, 0, time.UTC)
 	at := func(d time.Duration) *time.Time { v := now.Add(d); return &v }
@@ -284,13 +275,8 @@ func TestRevertPassWritesDiffSizes(t *testing.T) {
 // SetDiffSize lands on the task row: the counts the pass counted, NULL
 // before the pass first saw the pull request.
 func TestPGStoreDiffSizes(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd", "")
 	if err := s.CreateTask(ctx, Task{ID: "t-diff", RiskClass: "standard", BudgetEUR: 1, Status: "done", Objective: "o", Repository: "sf/r", Track: "direct"}); err != nil {
 		t.Fatal(err)
 	}
@@ -381,16 +367,8 @@ func TestRevertPass(t *testing.T) {
 }
 
 func TestPGStoreRevertMarks(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, sessions, alerts CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks, sessions, alerts CASCADE`)
 	mk := func(id, status, source string, pr int64, finishedAgo time.Duration) {
 		t.Helper()
 		if err := s.CreateTask(ctx, Task{ID: id, RiskClass: "standard", BudgetEUR: 1, Status: "queued", Objective: "o", Repository: "sf/r", Source: source, Track: "direct"}); err != nil {
@@ -476,11 +454,8 @@ func TestPGStoreRevertMarks(t *testing.T) {
 	}
 }
 
-// The revert of demo-app #6 as git writes it: the agent moved the zero-run
-// loop below the character loop, and the revert's diff moves the character
-// loop above it instead, so the lines each side adds and removes differ
-// while the net change of the file is the exact opposite. The rule
-// compares the net change.
+// A revert as git writes it moves the agent's loop the other way, so the lines each side adds and
+// removes differ while the net change of the file is the exact opposite. The rule compares the net change.
 func TestRevertsRuleTakesTheNetChange(t *testing.T) {
 	agent, err := os.ReadFile("testdata/revert-agent-pr6.diff")
 	if err != nil {

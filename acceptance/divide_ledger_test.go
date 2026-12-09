@@ -20,18 +20,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// TestDivideConquerLedgerIntegrity drives the producers that write the
-// panels' rows — the Runner's session start and terminal end, gate
-// reading and model review, the ReleaseKeeper's hold end and Deploy now —
-// over a real PostgreSQL store, through exported factoryd.NewRunner on
-// fake Kube, Forgejo, session and store collaborators, no port nil. A
-// replayed or retried write leaves the one row its identity keeps, with
-// the instants and linkage of the first; a refused write is the caller's
-// error and its retry lands; a separate attempt is its own row. The
-// PostgreSQL supplement the panels read is verified through those
-// producer-event retries, not through settlement rows. (The applied cut
-// and the replan and round filings sit behind a Temporal workflow and a
-// plan model; their producers' retries are proved in internal/factoryd.)
+// Drives the producers that write the panels' rows over a real PostgreSQL store, through
+// exported factoryd.NewRunner on fake collaborators. A retry of a producer event lands on the same row and a separate attempt is its own row.
 func TestDivideConquerLedgerIntegrity(t *testing.T) {
 	ctx := context.Background()
 

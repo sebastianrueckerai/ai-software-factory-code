@@ -113,10 +113,9 @@ func TestEditProjectFileStates(t *testing.T) {
 	}
 }
 
-// The level control's change (roadmap 239, C14): the project file read
-// with the config token and judged the loader's way, then committed by
-// the approver on a branch whose pull request they open and merge; one
-// event names the change. A file the loader refuses commits nothing.
+// The level control reads the project file with the config token and judges it
+// the loader's way, then the approver commits, opens and merges. One event
+// names the change, and a file the loader refuses commits nothing.
 func TestSetAutonomyFilesAndMergesAsTheApprover(t *testing.T) {
 	r := newRig(t)
 	infra := withInfra(t, r)

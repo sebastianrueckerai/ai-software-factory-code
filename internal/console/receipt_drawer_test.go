@@ -38,12 +38,9 @@ func seededReceipt() factoryd.MergeReceipt {
 	}}
 }
 
-// The drawer's receipt tab shows the task's stored receipt: every fact —
-// the task, the base and head, the diff's hash, the policy version,
-// every gate's command, exit code and verdict, the cost, each human
-// decision — and the model's assessments under their source labels,
-// after the facts. A task with no stored receipt gets the tab's empty
-// state, no fact values.
+// The drawer's receipt tab shows the task's stored receipt: every fact, then the model's
+// assessments under their source labels. A task with no stored receipt gets the tab's
+// empty state, with no fact values.
 func TestCardDrawerReceiptTab(t *testing.T) {
 	r := newRig(t)
 	r.tasks.tasks = []factoryd.BoardTask{

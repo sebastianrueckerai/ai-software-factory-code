@@ -22,9 +22,8 @@ func holdOf(r *rig, id string) *factoryd.CardHold {
 	return k.Hold
 }
 
-// The chat holds plan #30's card #31 on the lone card #33, a card of no
-// plan, on the human's typed line: the hold names #33 as its release card
-// and the human as who held it, and one card_held row records it.
+// The chat holds a plan's card on a lone card on the human's typed line.
+// The hold names the release card and the human who held it, and one card_held row records it.
 func TestChatHoldsACardOnTheHumansWord(t *testing.T) {
 	r, _, g := newChatRig(t)
 	withPlan(r)
@@ -51,10 +50,9 @@ func TestChatHoldsACardOnTheHumansWord(t *testing.T) {
 		`applied {"result":"` + stop + `","tool":"hold_card"}`, `text {"text":"Stopped."}`, `done {}`})
 }
 
-// A wake's turn runs on no line the human typed: its hold_card, its
-// release_hold and its close of the held card are refused, each naming
-// what fits, and the hold stands. The human's typed line then releases
-// the hold, and closes the other held card.
+// A wake's turn runs on no line the human typed, so its hold, release and close of the
+// held card are refused, each naming what fits, and the hold stands.
+// The human's typed line then releases the hold and closes the other held card.
 func TestChatReleasesAHoldOnlyOnTheHumansLine(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	withPlan(r)
@@ -109,9 +107,9 @@ func TestChatReleasesAHoldOnlyOnTheHumansLine(t *testing.T) {
 		factoryd.Event{Repository: "sf/code", TaskID: "t-d2", IssueNumber: 34, Kind: factoryd.EventCardClosed, Detail: map[string]any{"note": "superseded"}})
 }
 
-// The drawer's Hold and Release run the same actions as buttons: a hold
-// on #33 by its issue number, one card_held row, then the release, one
-// card_hold_ended row. Every refusal names the state and what fits.
+// The drawer's Hold and Release run the same actions as buttons: a hold by issue number
+// with one card_held row, then the release with one card_hold_ended row.
+// Every refusal names the state and what fits.
 func TestHoldButtonsAndTheirRefusals(t *testing.T) {
 	r, _ := newWritesRig(t)
 	withPlan(r)
@@ -391,10 +389,9 @@ func TestAPlansPlanningRunTakesNoHold(t *testing.T) {
 	}
 }
 
-// The drawer of a running card offers Put on hold with what the hold does
-// to a started card; a held card that waits in Queued after its session
-// offers Release the hold with the started line. A card that has not
-// started keeps the lines it had.
+// The drawer of a running card offers Put on hold with what the hold does to a started card.
+// A held card that waits in Queued after its session offers Release the hold with the started line.
+// A card that has not started keeps its own lines.
 func TestTheDrawerOffersTheStartedVariants(t *testing.T) {
 	r, _ := newWritesRig(t)
 	withPlan(r)
@@ -466,11 +463,9 @@ func (s *rereadFails) Task(ctx context.Context, id string) (factoryd.Task, bool,
 	return s.Tasks.Task(ctx, id)
 }
 
-// A hold the store refuses is judged on the card read again; a read that
-// fails then refuses naming the card and the read, never a card #0, and
-// nothing is held. A card in waiting-deps whose dependencies all ended
-// before the store's write reads holdable still: the refusal says the
-// hold came too late and that it fits once the card runs.
+// A hold the store refuses is judged on the card read again, and a failed read refuses
+// naming the card and the read. A waiting-deps card whose dependencies all ended reads
+// holdable still, and the refusal says the hold came too late.
 func TestAHoldWhoseRereadFailsSaysSo(t *testing.T) {
 	r, _ := newWritesRig(t)
 	withPlan(r)
@@ -499,10 +494,9 @@ func TestAHoldWhoseRereadFailsSaysSo(t *testing.T) {
 	}
 }
 
-// The board's face shows a hold in the card's waits line, and a release
-// card that ended failed or closed in the line's own words; the opened
-// card that has not started offers its writer Put on hold, and a held one
-// Release the hold and Hold again; a card that waits for an answer offers neither.
+// The board's face shows a hold in the card's waits line, and a release card that ended failed
+// or closed in its own words. The opened card offers its writer Put on hold, a held one
+// Release the hold and Hold again, and a card that waits for an answer offers neither.
 func TestBoardShowsTheHoldAndTheDrawerOffersIt(t *testing.T) {
 	r, _ := newWritesRig(t)
 	withPlan(r)
@@ -558,10 +552,8 @@ func TestBoardShowsTheHoldAndTheDrawerOffersIt(t *testing.T) {
 	}
 }
 
-// The agent's own replan of a held card is refused naming the hold, on a
-// card of no plan, which would go to its planner itself, and on a plan's
-// card, whose planner could file its work under a new key that no hold
-// holds. Neither reaches factoryd's Replan.
+// The agent's own replan of a held card is refused naming the hold, on a card of no plan
+// and on a plan's card alike. Neither reaches factoryd's Replan.
 func TestTheAgentsReplanOfAHeldCard(t *testing.T) {
 	r, _ := newWritesRig(t)
 	withPlan(r)
@@ -585,12 +577,9 @@ func TestTheAgentsReplanOfAHeldCard(t *testing.T) {
 	equal(t, "the replans asked", len(asked), 0)
 }
 
-// A plan's close waives its open criteria, a requirement of the spec the
-// human drops: at autonomous, plan #51 with two criteria open, a typed line
-// that asks nothing of the kind and the model's close of the plan yield a
-// proposal and no close, as a wake's close does; the human's press closes
-// it as the approver. Plan #50, which holds no open criterion, closes at
-// once.
+// A plan's close waives its open criteria, which the human drops.
+// At autonomous, a typed line that asks nothing of the kind and the model's close yield a
+// proposal and no close. The human's press closes it as the approver. A plan with no open criterion closes at once.
 func TestAPlansCloseWaivesOnlyOnTheHumansPress(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	r.ledger.files = map[string]policy.ProjectConfig{"ai-software-factory-code": {Repository: "sf/code", Autonomy: policy.AutonomyAutonomous}}

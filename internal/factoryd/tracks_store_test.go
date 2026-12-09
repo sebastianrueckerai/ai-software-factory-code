@@ -8,24 +8,16 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 const trackMigration = "factoryd/20261103100000_task_track.sql"
 
-// The track migration on a database in the state before it: an agent row
-// of lane plan takes the plan track, every other agent row (a lane ready
-// card, a roll, a screening, a finished card) the direct track, a person's
-// card none, and a backlog card and an open write-up of one end closed with
-// their finish stamped. Then
-// the schema refuses an agent row without a track.
+// The track migration on a database in the state before it. A plan-lane agent row
+// takes the plan track, every other agent row the direct track, and a human's card
+// none. Then the schema refuses an agent row without a track.
 func TestTrackMigrationBackfill(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_track"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_track", "")
 	for _, q := range []string{
 		`ALTER TABLE tasks DROP CONSTRAINT tasks_agent_track`,
 		`ALTER TABLE tasks DROP COLUMN track`,
@@ -93,14 +85,7 @@ func TestTrackMigrationBackfill(t *testing.T) {
 // opens once per parent, beside the many plan cards of one parent.
 func TestOpenReportTaskAfterNarrowedIndex(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks CASCADE`)
 	parent := Task{ID: "t-plan", RiskClass: "standard", BudgetEUR: 2, Status: "running", Objective: "o", Repository: "sf/r", IssueNumber: 1, Source: "webhook",
 		Track: "plan", Process: "spec"}
 	if err := s.CreateTask(ctx, parent); err != nil {
@@ -139,21 +124,12 @@ func TestOpenReportTaskAfterNarrowedIndex(t *testing.T) {
 	}
 }
 
-// OpenCardsByTrack reads the open agent cards, each with its track, the
-// project whose file in force names its repository and the process it
-// follows (a row with none, a roll, takes the project's in force):
-// finished cards, a person's cards and repositories of no project are
-// left out.
+// OpenCardsByTrack reads the open agent cards, each with its track, its project and
+// the process it follows. Finished cards, a human's cards and repositories of no
+// project are left out.
 func TestOpenCardsByTrack(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks CASCADE`)
 	if _, _, err := s.RecordPolicy(ctx, "open-cards", fixtureVersion(t).Tree); err != nil {
 		t.Fatal(err)
 	}

@@ -320,10 +320,9 @@ func TestEscalateSessionNeedsTheSessionToTakeIt(t *testing.T) {
 	}
 }
 
-// The agent's request_tool reaches the session as a missing_tool ask, the
-// tool and the need trimmed and no choices; the intake event records both.
-// A tool of 1 to 80 characters and a need of 1 to 600 pass, as at the
-// gateway.
+// The agent's request_tool reaches the session as a missing_tool ask, the tool and
+// the need trimmed and no choices. A tool of 1 to 80 characters and a need of 1 to
+// 600 pass, as at the gateway.
 func TestEscalationHandlerToolRequest(t *testing.T) {
 	store := newFakeStore()
 	store.CreateTask(t.Context(), Task{ID: "t-run", Status: "running", Track: "direct"})
@@ -359,10 +358,9 @@ func TestEscalationHandlerToolRequest(t *testing.T) {
 	}
 }
 
-// The agent's request_cut reaches the session as a cut ask, the reason
-// and each part trimmed and no choices; the intake event records the
-// reason and the parts. A reason of 1 to 4000 bytes and 2 to 5 parts of
-// 1 to 400 bytes on one line pass, as at the gateway.
+// The agent's request_cut reaches the session as a cut ask, the reason and each
+// part trimmed and no choices. A reason of 1 to 4000 bytes and 2 to 5 parts of 1 to
+// 400 bytes on one line pass, as at the gateway.
 func TestEscalationHandlerCut(t *testing.T) {
 	store := newFakeStore()
 	store.CreateTask(t.Context(), Task{ID: "t-run", Status: "running", Track: "direct"})
@@ -542,7 +540,7 @@ func TestRunSessionAgentInfoRequest(t *testing.T) {
 // recommendation.
 func TestRunSessionKeepsTheAgentsLastWord(t *testing.T) {
 	task := Task{ID: "t1", Status: "running", Objective: "fix the slug", Repository: "sf/ai-software-factory-code", SHA: "abc123", BudgetEUR: 2, Track: "direct"}
-	runner, _, store := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
+	runner, _, _, store := soloRig(t, task)
 	last := "Fixed the slug check.\nThe report's URL is gone, and the check refused every dash."
 	logs := envLine(harness.Event{Kind: harness.EventFinished, Time: time.Now(), Detail: map[string]any{"success": true, "summary": last}}) + "\n" +
 		pushedLine("c0ffee") + "\n" + resultLine(true, "pushed branch factory/t1 at c0ffee")
@@ -569,7 +567,7 @@ func TestRunSessionKeepsTheAgentsLastWord(t *testing.T) {
 // refusal as its reason: no later session could spend, whatever it tried.
 func TestRunSessionParksAtTheMonthCap(t *testing.T) {
 	task := Task{ID: "t1", Status: "running", Objective: "fix the slug", Repository: "sf/ai-software-factory-code", SHA: "abc123", BudgetEUR: 2, Track: "direct"}
-	runner, _, store := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
+	runner, _, _, store := soloRig(t, task)
 	refusal := "free headroom 0.000100 EUR (task 1.900000, day 19.000000, month 0.000100) fits 25 output tokens after at most 4000 input tokens, below the minimum call of 1024; the month cap budget.month_eur in policy.yaml is spent, and only a human resets its count in the console's status panel or raises it by a commit"
 	store.capRefusals = map[string]CapRefusal{"t1": {Refusal: policy.Refusal{Decision: policy.RefusedMonthCap, Reason: refusal}}}
 	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"}, nil,
@@ -595,13 +593,12 @@ func TestRunSessionParksAtTheMonthCap(t *testing.T) {
 	}
 }
 
-// A session the gateway refused at the day cap (card #784, 2026-10-14
-// 20:43Z) ends day_cap with the refusal and whether the gateway allowed a
-// call of it before: its card names the refusal and resumes on its own,
-// once the day's headroom funds a session or at the next 00:00 UTC.
+// A session the gateway refused at the day cap ends day_cap with the refusal. Its
+// card names the refusal and resumes on its own once the day's headroom funds a
+// session or at the next 00:00 UTC.
 func TestRunSessionWaitsForTheDayCap(t *testing.T) {
 	task := Task{ID: "t1", Status: "running", Objective: "fix main", Repository: "sf/ai-software-factory-code", SHA: "abc123", BudgetEUR: 2, Track: "direct"}
-	runner, _, store := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
+	runner, _, _, store := soloRig(t, task)
 	refusal := "free headroom -23.44 EUR (task 2.00, day -23.44, month 54.55) fits 0 output tokens after a request of 61234 bytes (at most 61234 prompt tokens), below the minimum call of 1024"
 	capped := CapRefusal{Refusal: policy.Refusal{Decision: policy.RefusedDayCap, Reason: refusal}, At: time.Date(2026, 10, 14, 20, 43, 31, 0, time.UTC), Allowed: true}
 	store.capRefusals = map[string]CapRefusal{"t1": capped}
@@ -628,11 +625,9 @@ func TestRunSessionWaitsForTheDayCap(t *testing.T) {
 	}
 }
 
-// A session whose first model call the provider refused, with no call
-// allowed after, ends provider_refused with the provider's status and the
-// worker's message; a refusal after work, a refusal the
-// provider's status names no outage of, and a session the audit holds no
-// call of end no_push as before.
+// A session whose first model call the provider refused ends provider_refused with
+// the provider's status and the worker's message. A refusal after work ends no_push
+// as before.
 func TestRunSessionNamesAProviderRefusal(t *testing.T) {
 	task := Task{ID: "t1", Status: "running", Objective: "fix the slug", Repository: "sf/ai-software-factory-code", SHA: "abc123", BudgetEUR: 2, Track: "direct"}
 	const said = "DashscopeException: budget exhausted (status 429)"
@@ -652,7 +647,7 @@ func TestRunSessionNamesAProviderRefusal(t *testing.T) {
 		"after work or no call":     {"", OutcomeNoPush, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
-			runner, _, store := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
+			runner, _, _, store := soloRig(t, task)
 			if tc.audit != "" {
 				store.providerRefusals = map[string]string{"t1": tc.audit}
 			}
@@ -666,7 +661,7 @@ func TestRunSessionNamesAProviderRefusal(t *testing.T) {
 		})
 	}
 	// the month cap is the factory's own refusal: a human raises it
-	runner, _, store := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
+	runner, _, _, store := soloRig(t, task)
 	store.providerRefusals = map[string]string{"t1": "upstream 429"}
 	store.capRefusals = map[string]CapRefusal{"t1": {Refusal: policy.Refusal{Decision: policy.RefusedMonthCap, Reason: "spent"}}}
 	if res, err := runSession(t, nil, runner, SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"}, nil, resultLine(false, said)); err != nil || res.Outcome != OutcomeEscalate {
@@ -674,12 +669,9 @@ func TestRunSessionNamesAProviderRefusal(t *testing.T) {
 	}
 }
 
-// A session whose first call the gateway refused with a named provider
-// limit ends provider_refused carrying the reset and the provider's
-// words: the card holds to the reset (versionProviderFreeze), the status
-// the gateway answered with. A reason whose reset does not read names a
-// refusal with no moment, which keeps today's ladder: the card backs off
-// 2, 4, 8, 16 and 30 minutes rather than holding to nothing.
+// A session whose first call the gateway refused with a named provider limit ends
+// provider_refused carrying the reset, and the card holds to the reset. A reason
+// whose reset does not read keeps the card's ordinary backoff.
 func TestRunSessionNamesAProviderLimitRefusal(t *testing.T) {
 	task := Task{ID: "t1", Status: "running", Objective: "fix the slug", Repository: "sf/ai-software-factory-code", SHA: "abc123", BudgetEUR: 2, Track: "direct"}
 	const said = "Rate limit reached (status 429)"
@@ -697,7 +689,7 @@ func TestRunSessionNamesAProviderLimitRefusal(t *testing.T) {
 		"an unreadable reset": {fmt.Sprintf(audit, "six o'clock", "soon"), OutcomeProviderRefused, time.Time{}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			runner, _, store := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
+			runner, _, _, store := soloRig(t, task)
 			store.providerRefusals = map[string]string{"t1": tc.reason}
 			store.providerDecisions = map[string]string{"t1": gateway.RefusedProviderLimit}
 			res, err := runSession(t, nil, runner, SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"}, nil, resultLine(false, said))
@@ -724,7 +716,7 @@ func TestRunSessionFailedSessionsLine(t *testing.T) {
 			"previous session ended without a pushed commit: APIError: context window exceeded (status 400)"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			runner, _, _ := newTestRunner(t, supervisedTask("t2"), newFakeKube(), &fakeObjectStore{})
+			runner, _, _, _ := soloRig(t, supervisedTask("t2"))
 			worker := &fakeWorkerEndpoint{status: http.StatusNoContent}
 			worker.start(t, runner)
 			said, logs := tc.said, reads(0, 2)
@@ -743,12 +735,9 @@ func TestRunSessionFailedSessionsLine(t *testing.T) {
 	}
 }
 
-// A session whose model call crossed its cost hold (card #756, audit row
-// 46726) ends naming the call's state: the worker's line says how the last
-// step finished, and the gateway's booking adds the prompt, cached and
-// output tokens, the cost, the hold and the fitting action, an output at
-// its limit a shorter output, one below it a smaller context. The line
-// reaches the next brief and the card, its last line and its history.
+// A session whose model call crossed its cost hold ends naming the call's state:
+// how the last step finished, the tokens, the cost, the hold and the fitting
+// action. The line reaches the next brief and the card.
 func TestRunSessionNamesACostHoldCrossing(t *testing.T) {
 	p := &opencodeParser{}
 	p.line([]byte(`{"type":"step_finish","sessionID":"ses_x","part":{"reason":"length","tokens":{"input":13784,"output":24576,"reasoning":0,"cache":{"read":8896,"write":0}},"cost":0}}`), func(harness.Event) {})
@@ -769,7 +758,7 @@ func TestRunSessionNamesACostHoldCrossing(t *testing.T) {
 		"no call crossed its hold": {nil, said},
 	} {
 		t.Run(name, func(t *testing.T) {
-			runner, _, store := newTestRunner(t, supervisedTask("t2"), newFakeKube(), &fakeObjectStore{})
+			runner, _, _, store := soloRig(t, supervisedTask("t2"))
 			if tc.call != nil {
 				store.overHolds = map[string]OverHoldCall{"t2": *tc.call}
 			}
@@ -795,7 +784,7 @@ func TestRunSessionNamesACostHoldCrossing(t *testing.T) {
 // human with the refusal, which names the file a human raises the cap in.
 func TestProjectCapRefusalEscalates(t *testing.T) {
 	task := Task{ID: "t1", Status: "running", Objective: "add the stats page", Repository: "sf/ai-software-factory-code", SHA: "abc123", BudgetEUR: 2, Track: "direct"}
-	runner, _, store := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
+	runner, _, _, store := soloRig(t, task)
 	refusal := "free headroom -0.000100 EUR (task 1.900000, day 19.000000, month 49.000000, project -0.000100) fits 0 output tokens after at most 4000 input tokens, below the minimum call of 1024; " +
 		"the project cap budget.month_eur in projects/linkshort.yaml is spent, and only a human resets its count in the console's status panel or raises it by a commit"
 	store.capRefusals = map[string]CapRefusal{"t1": {Refusal: policy.Refusal{Decision: policy.RefusedProjectCap, Reason: refusal}}}
@@ -815,11 +804,9 @@ func TestProjectCapRefusalEscalates(t *testing.T) {
 	}
 }
 
-// closeIssueAsFactory records the close with its comment, posts the
-// comment, closes the issue and confirms the record. A step that fails
-// returns its error and leaves the record unconfirmed; a second call
-// finishes the close, the recorded comment on the issue once. A comment
-// Forgejo refuses is left out, and the close goes on.
+// closeIssueAsFactory records the close with its comment, posts the comment, closes
+// the issue and confirms the record. A failed step leaves the record unconfirmed,
+// and a second call finishes the close.
 func TestCloseIssueAsFactory(t *testing.T) {
 	ctx := context.Background()
 	card := Task{ID: "t-a", Repository: "linkshort/linkshort", IssueNumber: 5, Track: "direct"}
@@ -1034,7 +1021,7 @@ func TestAnEscalationsRecommendationNamesNoMachinery(t *testing.T) {
 // are refused with the fault and the fix, one question reaches the session.
 func TestRequestInfoRefusesTwoQuestions(t *testing.T) {
 	task := Task{ID: "t-a", Kind: "agent", Status: "running", Track: policy.TrackDirect, Repository: "sf/ai-software-factory-code", IssueNumber: 5}
-	r, _, _ := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
+	r, _, _, _ := soloRig(t, task)
 	r.supervisor = testSupervisorModel(labelByText(t, map[string]bool{"What broke? Where?": true}))
 	store := newFakeStore()
 	store.CreateTask(t.Context(), task)
@@ -1054,11 +1041,9 @@ func TestRequestInfoRefusesTwoQuestions(t *testing.T) {
 	}
 }
 
-// An escalation's facts stay typed from the call to the card's face: the
-// case keeps the question, the why, the recommendation and the picked
-// choice as fields, the face shows the why as the agent typed it and
-// suggests the picked choice on the recommendation, and no line of prose
-// carries them.
+// An escalation's facts stay typed from the call to the card's face. The case keeps
+// the question, the why, the recommendation and the picked choice as fields, and no
+// line of prose carries them.
 func TestAnEscalationsFactsStayTypedToTheFace(t *testing.T) {
 	card := Task{ID: "t1", Kind: "agent", Status: "waiting-human", Repository: "sf/repo", IssueNumber: 4, Track: "direct"}
 	ask := AgentAsk{Kind: AskEscalation, Question: "Which license does the new package take?",
@@ -1113,15 +1098,12 @@ func TestAnEscalationStoredBeforeItsFactsShowsItsStopAsItStands(t *testing.T) {
 	}
 }
 
-// The door checks an escalation's question, and a request for
-// information's question and needs, as the fields of an ask. On the last
-// try the words pass as written, and only the field that still broke a
-// rule is named: the story quotes that field whole and marks it, the ask
-// and the why line stay the kind's own, and the reason stands whole in the
-// story.
+// The door checks an escalation's question and needs as the fields of an ask. On
+// the last try the words pass as written, and only the field that still broke a
+// rule is named and marked in the story.
 func TestAnEscalationsDoorNamesTheFieldItPassedUnchecked(t *testing.T) {
 	task := Task{ID: "t-why", Repository: "sf/ai-software-factory-code", Kind: "agent", Status: "running", Track: policy.TrackDirect, IssueNumber: 5}
-	r, _, _ := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
+	r, _, _, _ := soloRig(t, task)
 	r.supervisor = testSupervisorModel(labelByText(t, map[string]bool{"Fund it? Park it?": true}))
 	admit := func(id string, ask AgentAsk, refused string) []string {
 		t.Helper()

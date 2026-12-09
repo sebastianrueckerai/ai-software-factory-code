@@ -70,10 +70,9 @@ func guarded(resolve func(context.Context, string) ([]net.IP, error)) (*EgressGu
 	return &EgressGuard{Resolve: resolve, Dial: d.dial}, d
 }
 
-// TestEgressGuardRefusesNonPublicAddresses: a resolver that answers a
-// loopback, private, metadata, link-local, CGNAT, unspecified or
-// multicast address is refused, the rule named with the host and the
-// address, and nothing is dialed (roadmap 42).
+// A resolver that answers a loopback, private, metadata, link-local, CGNAT, unspecified or
+// multicast address is refused, the rule named with the host and the address, and nothing is
+// dialed.
 func TestEgressGuardRefusesNonPublicAddresses(t *testing.T) {
 	for _, tc := range []struct {
 		ip   string

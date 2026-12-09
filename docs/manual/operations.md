@@ -21,7 +21,13 @@ makes before it ends, tests only the packages that
 `scripts/affected-packages.sh` selects for the change since `origin/HEAD`,
 without the race detector and two at a time: the packages that import a
 changed one, test imports included, or the whole suite when a non-Go file
-changed. `pr.yml` tests a pull
+changed. A change to a `_test.go` file or to `.test-budget` adds
+`./scripts`, whose guards hold each package directory's test lines to its
+line in `.test-budget`. A count may only fall, and a commit that lowers
+one lowers its line. A test's doc comment has at most three lines and
+names no card, issue, pull request or date. The count of test types whose
+name starts with fake, stub, mem or acc may only fall, as the `fakes` line
+of `.test-budget` holds it. `pr.yml` tests a pull
 request's selection by the base's copy of the same script, so a pull
 request cannot pick its own tests. `CHECK_REPORT=<file> bash check test
 <suite> [<name>]` runs one package, or the one named test in it, under
@@ -401,11 +407,18 @@ database, and the scan carries the date.
   card of the routine is open.
 - **Every other finding.** A finding with no fixed version, or whose
   package no listed unit names, or on a project without an update
-  routine, files one human card of the routine (source `routine`), once
-  for each project and vulnerability. Its case goes to the project agent
-  first, then to a human. The card names the package, its version, the
-  lockfile, the CVSS score, the fixed versions or that none exists, and why
-  no update moves it.
+  routine, goes on the project's one open human card of the routine
+  (source `routine`): "Decide what <project> does about <n> known
+  vulnerabilities no update moves". The first such finding files the card;
+  its case goes to the project agent first, then to a human. The card
+  lists the findings by package and version, each with its advisory IDs
+  and the fixed version where OSV names one, and says why no update moves
+  a fixable one. Each later scan writes the card's text, and its issue's
+  title and body, again with the current list instead of commenting; a
+  finding the scan no longer finds leaves the list. When the list is
+  empty, the scan closes the card with a comment saying so. A card a
+  human or the agent closed while findings remain is followed by a new
+  one at the next scan.
 - **The report.** The run reports each act, each ecosystem the copy
   lacks, and each main it could not scan, with why, as one inbox row by
   the routine's `tell`. A run that found nothing ends `no change`.

@@ -48,9 +48,8 @@ const secretTestDiff = "diff --git a/internal/x/x_test.go b/internal/x/x_test.go
 	"+\t_ = password\n" +
 	" }\n"
 
-// Checklist item 4 names configuration files by path and leaves source code
-// that merely names policy or workflow types to the model review (#259's
-// audit flagged internal/policy/policy.go and internal/factoryd/workflow.go).
+// Checklist item 4 names configuration files by path and leaves source code that merely
+// names policy or workflow types to the model review.
 func TestAuditPromptItemFourIsConfigurationFiles(t *testing.T) {
 	var item string
 	for _, line := range strings.Split(auditItemDescription(t), "\n") {
@@ -66,10 +65,8 @@ func TestAuditPromptItemFourIsConfigurationFiles(t *testing.T) {
 	}
 }
 
-// The answer ladder refuses what is no audit: an answer with no findings
-// key and a stray verdict is refused on rung 1, and an item that is no
-// checklist number on rung 2, each by its lines; rung 3's answer is the
-// audit's.
+// The answer ladder refuses what is no audit: an answer with no findings key and a stray
+// verdict on rung 1, and an item that is no checklist number on rung 2. Rung 3's answer is the audit's.
 func TestGateAuditRefusesWhatIsNoAudit(t *testing.T) {
 	ll := &fakeLiteLLM{contents: []string{`{"verdict":"clear"}`, `{"findings":[{"item":7,"file":"b.go","why":"y"}]}`,
 		`{"findings":[{"item":2,"file":"k8s/egress.yaml","line":12,"why":"allows api.example.org"}]}`}}
@@ -183,11 +180,8 @@ func TestAuditItemDescribesTheChecklist(t *testing.T) {
 	}
 }
 
-// A planted password in a test file: the pre-check finds it at its file
-// and line without the value, the model's findings join, and the call is
-// the coder class's audit model on the task's account with purpose audit.
-// The timeline records the audit with its verdict, the deployment and
-// its start; no comment reaches the pull request.
+// A planted password in a test file: the pre-check finds it at its file and line without
+// the value, and the model's findings join. The timeline records the audit and no comment reaches the pull request.
 func TestGateAuditFindsAPlantedSecret(t *testing.T) {
 	fj := &gateForgejo{diff: secretTestDiff}
 	ll := &fakeLiteLLM{content: `{"findings":[{"item":1,"file":"internal/x/x_test.go","line":4,"why":"a password literal and a token ghp_aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789 in a test"}]}`,
@@ -226,11 +220,8 @@ func TestGateAuditFindsAPlantedSecret(t *testing.T) {
 	startedWithin(t, objects, "audit", from)
 }
 
-// A person's confirmations (audit_finding_confirmed steps on the
-// timeline, who, why and when each) settle the audit's verdict past the
-// findings they cover: the two findings here, the pre-check hit and the
-// model's, stand covered and the verdict is clear, the confirmations
-// beside it on the step.
+// A human's audit_finding_confirmed steps settle the audit's verdict past the findings they
+// cover. Both findings here stand covered and the verdict is clear.
 func TestGateAuditSettlesPastAPersonsConfirmations(t *testing.T) {
 	fj := &gateForgejo{diff: secretTestDiff}
 	ll := &fakeLiteLLM{content: `{"findings":[{"item":1,"file":"internal/x/x_test.go","line":4,"why":"a password literal in a test"}]}`}
@@ -315,9 +306,7 @@ func TestGateAuditConfirmationCoversItsFindingAlone(t *testing.T) {
 	}
 }
 
-// A confirmation's cover leaves a trace on the audit step of the head it
-// covered on: covered lists the finding as the audit raised it at c1, its
-// text keying the confirmation the step carries beside it, while the
+// A confirmation's cover leaves a trace on the audit step of the head it covered on. The
 // finding it does not cover holds the verdict.
 func TestGateAuditRecordsWhatAConfirmationCovered(t *testing.T) {
 	fj := &gateForgejo{diff: "diff --git a/internal/x/x_test.go b/internal/x/x_test.go\n--- a/internal/x/x_test.go\n+++ b/internal/x/x_test.go\n@@ -1 +1,2 @@\n package x\n+var rig = 1\n" +
@@ -406,10 +395,8 @@ func TestGateAuditClear(t *testing.T) {
 	}
 }
 
-// No verdict is never a pass: an unparseable answer, an answer cut at its
-// limit of 9000 tokens twice, a call its timeout cut, a gateway
-// refusal, a failed call and a policy without an audit model are each a
-// finding that names why.
+// No verdict is never a pass. An unparseable answer, an answer cut at its limit twice, a
+// timeout, a gateway refusal, a failed call and a policy without an audit model are each a finding that names why.
 func TestGateAuditWithoutAVerdictIsAFinding(t *testing.T) {
 	const invalidAudit = "the audit's answer is invalid: step security-audit on card t1: no answer of its shape after 3 calls, the last on premium: "
 	for name, tc := range map[string]struct {
@@ -571,12 +558,9 @@ func TestGateAuditCountsThePartsFindingsByText(t *testing.T) {
 	}
 }
 
-// The model may list as many findings as the card does, so no cut is
-// silent: 25 findings are all listed, and clear once a human confirmed the
-// 25. An answer of 50, the most one answer lists, may have left findings
-// out, and one more finding at no file says so: confirming the 50 leaves
-// the verdict at findings. 60, past a tenth over the 50 (55), are no
-// answer: the answer ladder refuses them on every rung.
+// No cut is silent. 25 findings are all listed, and clear once a human confirmed them.
+// An answer of 50 may have left findings out, so confirming the 50 leaves the verdict at
+// findings. An answer of 60 is no answer: the answer ladder refuses it on every rung.
 func TestGateAuditNeverClearsPastWhatTheModelListed(t *testing.T) {
 	diff := ""
 	for f := range 10 {
@@ -635,10 +619,8 @@ func TestGateAuditNeverClearsPastWhatTheModelListed(t *testing.T) {
 	}
 }
 
-// Findings a confirmation covers leave the list before its cap. Every one
-// of 60 model findings (10 a part, six parts) at f00.go covered: a clear
-// verdict. 60 pre-check hits in x.env, confirmed: clear. 60 more in y.env
-// beside them: the card lists y.env's, its why counting the other 59.
+// Findings a confirmation covers leave the list before its cap. Covering all of 60 model
+// findings or 60 pre-check hits gives a clear verdict. Hits in a second file stay listed.
 func TestGateAuditListsTheUnconfirmedFindings(t *testing.T) {
 	var ten []string
 	for i := range 10 {
@@ -673,11 +655,8 @@ func TestGateAuditListsTheUnconfirmedFindings(t *testing.T) {
 	}
 }
 
-// The model's file is a path of the diff: itself, or itself without a
-// leading b/, ./ or /, so one confirmation covers it however a run wrote
-// it. A file the diff does not hold leaves the finding at no file, which no
-// confirmation covers, and the why names what the model wrote; a finding
-// the model gave no file stays as it is.
+// The model's file is a path of the diff, with or without a leading b/, ./ or /. A file the
+// diff does not hold leaves the finding at no file. A finding with no file stays as it is.
 func TestGateAuditMapsTheModelsFileOntoTheDiff(t *testing.T) {
 	ll := &fakeLiteLLM{content: `{"findings":[{"item":1,"file":"b/internal/x/x_test.go","line":4,"why":"w1"},` +
 		`{"item":1,"file":"./internal/x/x_test.go","line":4,"why":"w2"},{"item":1,"file":"/internal/x/x_test.go","line":5,"why":"w3"},` +
@@ -727,10 +706,8 @@ func TestAuditPromptsCarryNoForm(t *testing.T) {
 	}
 }
 
-// Two files of 30 KiB: two audit calls, each with its part, and the
-// findings of both. The call on part 1 alone carries the pull request and
-// the whole diff's concurrency summary under the audit prompt; the call on
-// part 2 carries its diff and part under the part prompt.
+// Two files of 30 KiB make two audit calls with the findings of both. Only the call on
+// part 1 carries the pull request and the whole diff's concurrency summary.
 func TestGateAuditReadsTheDiffInParts(t *testing.T) {
 	diff := diffFile("a.go", 30<<10, "\tgo func() {") + diffFile("b.go", 30<<10)
 	ll := &fakeLiteLLM{answer: func(user string) string {
@@ -785,11 +762,8 @@ func TestGateAuditPartWithoutAVerdict(t *testing.T) {
 	}
 }
 
-// A part's answer that does not parse is never cut by the parts' cap: part
-// 1 lists 50 findings at no path of the diff, each a text of its own, and
-// part 2 answers no JSON. The list keeps part 1's maximum, part 2's
-// no-verdict finding and part 1's 50, with no "... and N more", and the
-// attempt's fact row records the audit as not run, its reason part 2's.
+// A part's answer that does not parse is never cut by the parts' cap. The list keeps part
+// 2's no-verdict finding and part 1's 50, and the attempt's fact row records the audit as not run.
 func TestGateAuditKeepsAPartsNoVerdictPastTheCap(t *testing.T) {
 	diff := diffFile("a.go", 30<<10) + diffFile("b.go", 30<<10)
 	var entries []string
@@ -826,10 +800,8 @@ func TestGateAuditReadsFourParts(t *testing.T) {
 	}
 }
 
-// The four parts' calls wait on the gateway at once, and the findings
-// stay in part order whatever order the answers came in. The gateway
-// counts the calls at once: the secret pre-check over 160 KiB takes over a
-// second under the race detector, so the activity's time says nothing.
+// The parts' calls wait on the gateway at once, and the findings stay in part order
+// whatever order the answers came in.
 func TestGateAuditPartsRunInParallel(t *testing.T) {
 	ll := &fakeLiteLLM{delay: 200 * time.Millisecond, answer: func(user string) string {
 		for k, file := range []string{"a.go", "b.go", "c.go", "d.go"} {
@@ -892,10 +864,8 @@ func TestGateAuditNeverShowsThePlantedSecret(t *testing.T) {
 	}
 }
 
-// The pre-check's hits count toward its cap of 50 by their text, an item
-// at a file: 60 hits in f.env are one finding, at the first line, its why
-// counting the other 59, and g.env's hit stands beside it. One hit in each
-// of 60 files: 50 findings and one that counts the other 10.
+// The pre-check's hits count toward its cap of 50 by their text. 60 hits in one file are one
+// finding, and one hit in each of 60 files gives 50 findings and one that counts the rest.
 func TestGateAuditCapsThePreCheck(t *testing.T) {
 	const kind = "password, secret or token assigned a literal"
 	hits := func(path string, n int) string {
@@ -942,11 +912,8 @@ func TestGateAuditKeepsThePreChecksPath(t *testing.T) {
 	}
 }
 
-// Every audit attempt is a gate_audit row beside its timeline line, keyed
-// by the card, the head and the stages' round: a clear audit ran, a
-// second attempt of one round on one head writes no second row, a second
-// round adds its own, and an audit the card cannot pay for did not run
-// and says why.
+// Every audit attempt is a gate_audit row keyed by the card, the head and the round. A
+// second attempt of one round on one head writes no second row, and an audit the card cannot pay for says why.
 func TestAuditRecordsItsAttemptAsAnEvent(t *testing.T) {
 	fj := &gateForgejo{diff: "diff --git a/Makefile b/Makefile\n--- a/Makefile\n+++ b/Makefile\n@@ -1 +1,2 @@\n all:\n+check:\n"}
 	r, _ := newAuditRunner(t, fj, &fakeLiteLLM{content: `{"findings":[]}`}, true)

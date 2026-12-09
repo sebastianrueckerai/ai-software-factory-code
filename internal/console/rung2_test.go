@@ -64,11 +64,9 @@ func TestACaseWakeRunsOnBigAtAnyPremiumSpend(t *testing.T) {
 	}
 }
 
-// The analysis of a case rung 2 holds hands it up: the seam gets the card,
-// the case, the found text, the typed recommendation with its grounds and the
-// turn's reads, and the tool answers that the card waits at its face. A
-// refusal comes back as a 409 with its words; a case rung 2 does not hold
-// records the analysis in the ask as before.
+// The analysis of a case rung 2 holds hands it up with the found text, the typed
+// recommendation and the turn's reads. A refusal comes back as a 409 with its
+// words, and a case rung 2 does not hold records the analysis in the ask.
 func TestAttachAnalysisHandsUpACaseRungTwoHolds(t *testing.T) {
 	r, _, _ := newChatRig(t)
 	_, s := r.loggedIn(t)
@@ -136,12 +134,9 @@ func usage(eur float64) string {
 	return string(b)
 }
 
-// A real wake turn (StartWake) carries the reads hook: the hand-up gets the
-// turn's read tool calls. The turn's cost is the sum of the usage.cost of its
-// own model calls, 0.15 and 0.25 EUR, shared evenly over the two cases the
-// wake named (0.20 each); the thread's audit total (1.00 EUR before, 2.00
-// after) and the chat task's spend (0.70 EUR during the turn) are read by
-// nothing.
+// A real wake turn carries the reads hook, so the hand-up gets the turn's read
+// tool calls. The turn's cost is its own model calls' usage.cost, shared evenly
+// over the cases the wake named, and not the thread's audit total or chat spend.
 func TestAWakeTurnRecordsItsReadsAndBooksItsOwnCost(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	conv, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
@@ -223,16 +218,9 @@ func TestRungTwoAnswerCarriesTheWakeTurnsReads(t *testing.T) {
 	}
 }
 
-// Only the Waker's answer on a case, and its room for the card's stop,
-// skip the chat's confirm list, and Act's autonomy rule judges them. By
-// hand: with answer, give_room, retry and set_autonomy on the list, a
-// member's turn proposes an answer on a case and a room; so does a wake
-// turn that is no Waker's (a refill's resume); the Waker's turns, wake_ask
-// and case_climbed, run them as rung 2's, the room on the card's live case
-// 5; the Waker's answer with no case proposes, and so does its room on a
-// card with no live case, #14, which Act would give on no case at any
-// level; the Waker's other tools propose even with a stray case_id, a
-// retry of #15, a failed card, among them.
+// Only the Waker's answer on a case, and its room for the card's live case, skip
+// the chat's confirm list. A human's turn or a refill's resume proposes them, as
+// do the Waker's answer with no case and its other tools.
 func TestOnlyTheWakersAnswerOnACaseSkipsTheChatsConfirm(t *testing.T) {
 	r, _, _ := newChatRig(t)
 	caseCard(r)
@@ -327,10 +315,8 @@ func TestAWakeTurnsChoiceOnAHumanCardRunsNoWorkWhereActProposes(t *testing.T) {
 }
 
 // The work of a human card's choice runs inside Act, after Act accepted the
-// answer. By hand: where Act refuses the answer or finds the case ended,
-// at full auto for rung 2 and for a human alike, no replan runs and the
-// issue stays open; the caller reads the refusal. Where Act accepts, the
-// work runs once.
+// answer. Where Act refuses or finds the case ended, no replan runs and the issue
+// stays open. Where Act accepts, the work runs once.
 func TestAHumanCardChoiceRunsItsWorkOnlyWhereActAccepts(t *testing.T) {
 	ended := factoryd.ErrCaseEnded{Case: factoryd.Case{ID: 4, Status: factoryd.CaseResolved}}
 	for _, tc := range []struct {
@@ -362,11 +348,9 @@ func TestAHumanCardChoiceRunsItsWorkOnlyWhereActAccepts(t *testing.T) {
 	}
 }
 
-// factoryd's own human card takes no answer while its case climbs, but rung
-// 2's own: a human's press is refused naming the case, and nothing is acted
-// on or closed; rung 2's choice in its wake on the case goes to its work
-// through Act on rung 2, and the card, which has no issue, closes with no
-// forge call.
+// A human card takes no answer while its case climbs, but rung 2's own. A human's
+// press is refused naming the case. Rung 2's choice runs its work through Act, and
+// the card, which has no issue, closes with no forge call.
 func TestAHeldHumanCardTakesOnlyRungTwosAnswerBeforeItsFace(t *testing.T) {
 	r := newRig(t)
 	held := stallCard()
@@ -401,10 +385,9 @@ func TestAHeldHumanCardTakesOnlyRungTwosAnswerBeforeItsFace(t *testing.T) {
 	}
 }
 
-// Every model call the turn makes counts, not only the main stream: a wake
-// whose first call the provider refuses for its context compacts the thread
-// (a second call, a compaction) and answers on a third. The compaction costs
-// 0.20 EUR and the answer 0.10 EUR; the case's rung 2 step gets 0.30.
+// Every model call the turn makes counts, not only the main stream. A wake whose
+// first call is refused for its context compacts the thread and answers on a
+// third, and the case's rung 2 step gets the cost of both.
 func TestAWakeTurnBooksItsCompactionCallToo(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	conv, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
@@ -483,10 +466,9 @@ func TestTwoWakeTurnsAtOnceBookTheirOwnCosts(t *testing.T) {
 	}
 }
 
-// A wake queued on a thread whose note another turn reads, and a failed
-// turn's retry, book on the cases they were woken for: the book of a thread
-// holds its wakes' cases and the cost of each turn that ran for them, and the
-// last turn settles it.
+// A wake queued on a thread whose note another turn reads, and a failed turn's
+// retry, book on the cases they were woken for. The thread's book holds those
+// cases and each turn's cost, and the last turn settles it.
 func TestAThreadsWakeBookSettlesOnTheTurnThatEndsIt(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	conv, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
@@ -524,11 +506,9 @@ func TestAThreadsWakeBookSettlesOnTheTurnThatEndsIt(t *testing.T) {
 	}
 }
 
-// A wake's turn that the refused-rounds stop ends hands its case to the
-// human at once, as a rung that did not answer does: the factory agent
-// held the case, Act refused its answer five times, and the turn stopped.
-// Rung 2's step ends handed up, saying the agent did not answer, the case
-// is at the human, and its face says so in the factory's own words.
+// A wake's turn that the refused-rounds stop ends hands its case to the human at
+// once. Rung 2's step ends handed up, saying the agent did not answer, and the
+// face says so in the factory's own words.
 func TestAWakesStopHandsItsCaseToTheHuman(t *testing.T) {
 	ra := newRealAct(t, "t-hq", 51, factoryd.SourceProductionHeld, raHeldQuestion(), policy.AutonomyAutonomous)
 	ctx := t.Context()

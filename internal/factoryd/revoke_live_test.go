@@ -12,11 +12,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 )
 
-// Live check that completion's revocation refuses both task credentials.
-// It mints a Forgejo token and a LiteLLM key exactly as a task run does,
-// proves both work, runs the completion reconcile, and proves both are then
-// refused. Credential values never leave the process. Skipped unless every
-// FACTORYD_LIVE_* variable is set.
+// Live check that completion's revocation refuses a task's Forgejo token and LiteLLM key.
+// It proves both work, runs the completion reconcile and proves both are then refused.
+// Skipped unless every FACTORYD_LIVE_* variable is set.
 func TestLiveRevocationRefusesTaskCredentials(t *testing.T) {
 	env := map[string]string{}
 	for _, k := range []string{"FACTORYD_LIVE_FORGEJO_URL", "FACTORYD_LIVE_FORGEJO_BOT_PASSWORD", "FACTORYD_LIVE_LITELLM_URL", "FACTORYD_LIVE_LITELLM_MASTER_KEY"} {

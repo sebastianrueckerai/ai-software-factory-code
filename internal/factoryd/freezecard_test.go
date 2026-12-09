@@ -287,13 +287,9 @@ func freezeWatcher(store *freezeStore, forgejo *Forgejo, now *time.Time) *Freeze
 		Current: func() policy.Version { return policy.Version{Tree: policy.Tree{Document: doc}} }}
 }
 
-// Hand-derived against the plan's test 5: one hold on big with nine frozen
-// cards files one card the moment it arms, whatever the reset's distance;
-// it names the words, the countdown and the count, holds no slot and asks
-// nothing. A re-arm updates the same card. A self-resume leaves it five
-// minutes and then it closes on its own. Past waits.provider_limit the
-// freeze card asks once and no work card asks. (The retry press's at-once
-// close is the freeze-close-on-retry card's item.)
+// One hold on the big class with nine frozen cards files one freeze card at once. It names the words, the
+// countdown and the count, holds no slot and asks nothing. A re-arm updates it, a self-resume closes it
+// after five minutes, and past waits.provider_limit only the freeze card asks.
 func TestFreezeCardOnePerClass(t *testing.T) {
 	ctx := context.Background()
 	store := &freezeStore{fakeStore: newFakeStore()}
@@ -425,11 +421,8 @@ func TestFreezeCardOnePerClass(t *testing.T) {
 	freezeAsks(t, store)
 }
 
-// Hand-derived against the plan's retry-press tests: the press closes the
-// card at once, with no five-minute grace, and matches the class's own
-// card only; after the press a first success keeps it closed on
-// class_resumed, and a first dated refusal re-arms the hold and updates
-// the same card — no second card, no ask.
+// The retry press closes the class's own card at once, with no five-minute grace. After it, a first
+// success keeps the card closed and a first dated refusal re-arms the same card with no ask.
 func TestFreezeCardCloseOnRetry(t *testing.T) {
 	ctx := context.Background()
 	store := &freezeStore{fakeStore: newFakeStore()}
@@ -546,13 +539,9 @@ func TestFreezeCardCloseOnRetry(t *testing.T) {
 	}
 }
 
-// Hand-derived against the plan's restart case: the press's close lives
-// in the watcher's memory, so a factoryd restart between the press and
-// the probe's answer must not lose it. A fresh watcher on the same store
-// adopts the class's done card as closed — a first success keeps it done,
-// a first dated refusal re-arms the same card, no second card, no ask —
-// while a class whose card ended its episode on a self-resume still gets
-// a new card for a new hold.
+// A restart between the retry press and the probe's answer loses nothing. A fresh watcher adopts the done
+// card as closed, so a success keeps it done and a dated refusal re-arms it. A card that ended on a
+// self-resume still gets a new card for a new hold.
 func TestFreezeCardCloseSurvivesRestart(t *testing.T) {
 	ctx := context.Background()
 	store := &freezeStore{fakeStore: newFakeStore()}
@@ -825,13 +814,9 @@ func TestFreezeCardRestartMidFreezeSpeaksOnce(t *testing.T) {
 	freezeAsks(t, store)
 }
 
-// A restart mid-freeze adopts the reset on the card's face: the class_frozen
-// a restarted gateway writes when its first call meets the reset the card
-// already holds is the same freeze, so the fresh watcher neither rewrites
-// the face nor comments a re-arm. The provider's words, which the face
-// shows first, name other resets in the face's own wording, mid-line and
-// on a line of their own; the face's reset line is read. A new reset still
-// re-arms the card.
+// A restart mid-freeze adopts the reset on the card's face. The same reset again neither rewrites the
+// face nor comments a re-arm, the provider's words naming other resets do not confuse the read, and a
+// new reset still re-arms the card.
 func TestFreezeCardRestartKeepsTheResetOnItsFace(t *testing.T) {
 	ctx := context.Background()
 	store := &freezeStore{fakeStore: newFakeStore()}
@@ -870,10 +855,8 @@ func TestFreezeCardRestartKeepsTheResetOnItsFace(t *testing.T) {
 	}
 }
 
-// An arm whose repository the watcher holds in memory without its card
-// adopts the class's open card off the store, and the reset on its face
-// with it: an arm that repeats that reset re-arms nothing, so the face
-// stands and its issue takes no comment.
+// An arm for a repository the watcher holds without its card adopts the open card and the reset on its
+// face from the store. An arm that repeats that reset re-arms nothing and adds no comment.
 func TestFreezeCardArmAdoptsTheResetOfTheOpenCard(t *testing.T) {
 	ctx := context.Background()
 	store := &freezeStore{fakeStore: newFakeStore()}
@@ -904,11 +887,8 @@ func TestFreezeCardArmAdoptsTheResetOfTheOpenCard(t *testing.T) {
 	}
 }
 
-// The gateway's hold is the class's in every repository, and its lapse
-// writes one class_resumed, on the repository of the call that found it
-// lapsed. Two repositories hold an open card of the big class; the one
-// class_resumed on sf/acme resumes both: the held time on each face, then
-// five minutes, then each closes on its own.
+// The gateway writes one class_resumed for a lapsed hold, on one repository. It resumes the open card of
+// every repository that holds the class: each face shows the held time, then each closes after five minutes.
 func TestFreezeCardSelfResumeClosesEveryRepositorysCard(t *testing.T) {
 	ctx := context.Background()
 	store := &freezeStore{fakeStore: newFakeStore()}
@@ -984,11 +964,8 @@ func twoRepoCards(t *testing.T, store *freezeStore, w *FreezeCard, base time.Tim
 	return cards
 }
 
-// The class resumes at 13:30, which starts both repositories' five-minute
-// closes; at 13:32, inside them, one of sf/acme's cards meets a dated
-// refusal and the class re-arms to 22:00. The arm re-arms both cards: each
-// face holds the new reset (in 8h 28m) again, and neither closes at 13:35,
-// nor after a restart of the watcher.
+// A dated refusal inside the five-minute close of a resumed class re-arms the cards of every repository.
+// Each face holds the new reset again and neither card closes, not even after a watcher restart.
 func TestFreezeCardReArmCancelsEveryRepositorysPendingClose(t *testing.T) {
 	ctx := context.Background()
 	store := &freezeStore{fakeStore: newFakeStore()}
@@ -1042,10 +1019,8 @@ func (s *failOnce) FaceFreezeCard(ctx context.Context, id, face, info string, sa
 	return s.freezeStore.FaceFreezeCard(ctx, id, face, info, said)
 }
 
-// The class_resumed row of 13:30 reaches the watcher at 13:31, and sf/other's
-// face write fails once; the watcher reads the row again at 13:33. Both
-// cards then hold the same resume: held 1h 30m, closing at 13:35, the row's
-// own time plus five minutes, and both close then.
+// When a face write fails once, the watcher reads the class_resumed row again. Both cards then hold the
+// same resume, closing five minutes after the row's own time, and both close then.
 func TestFreezeCardResumeStampsEveryCardFromTheRow(t *testing.T) {
 	ctx := context.Background()
 	store := &freezeStore{fakeStore: newFakeStore()}
@@ -1082,13 +1057,9 @@ func TestFreezeCardResumeStampsEveryCardFromTheRow(t *testing.T) {
 	}
 }
 
-// An arm whose reset the card already holds re-arms it whenever the card
-// does not stand open on that freeze. Right after an early press the
-// provider still limits to the same moment: that class_frozen reopens the
-// card the press closed, with the frozen face, and says so. Inside a
-// resume's five minutes — the recheck lapse's resume and its probe — it
-// cancels the close and brings the frozen face back, unsaid. On an open,
-// frozen card it is a true duplicate and writes nothing.
+// An arm whose reset the card already holds re-arms the card whenever it is not open on that freeze: after
+// a press it reopens it and says so, inside a resume's five minutes it cancels the close unsaid. On an
+// open frozen card it is a true duplicate and writes nothing.
 func TestFreezeCardSameResetArm(t *testing.T) {
 	base := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
 	reset := base.Add(5 * time.Hour).Format(time.RFC3339)
@@ -1192,12 +1163,8 @@ func mainsFreezeFace(words, count, since string) string {
 		"This card holds no work slot and asks nothing. It updates on a re-arm, and closes itself five minutes after the class resumes."
 }
 
-// A freeze card an older factoryd filed says in its title and its face that
-// it asks nothing, and the board answers a card only through its case. The
-// watcher that adopts it writes the face as it writes every freeze card's,
-// with the class, the reset and the provider's words of the old face and
-// the count of now, and asks once with that face; the next watcher, after a
-// restart, finds the case and asks no second time.
+// A freeze card filed by an older factoryd that asks nothing is adopted with a rewritten face and asks
+// once. The next watcher after a restart finds the case and asks no second time.
 func TestFreezeCardAdoptedWithNoCaseAsks(t *testing.T) {
 	ctx := context.Background()
 	store := &freezeStore{fakeStore: newFakeStore()}
@@ -1240,10 +1207,8 @@ func TestFreezeCardAdoptedWithNoCaseAsks(t *testing.T) {
 	}
 }
 
-// A human answered big's card with Noted at 12:01: the answer ended the
-// card's case and recorded the close, and the row waits for the close's
-// webhook. The watcher's pass at 12:02 finds a waiting card with no live
-// case and a close in flight, and asks no second time.
+// A human answer ends the card's case and records the close, and the row waits for the close's webhook.
+// A pass that finds a waiting card with no live case and a close in flight asks no second time.
 func TestFreezeCardCloseInFlightAsksNoMore(t *testing.T) {
 	ctx := context.Background()
 	store := &freezeStore{fakeStore: newFakeStore()}
@@ -1277,10 +1242,8 @@ func TestFreezeCardCloseInFlightAsksNoMore(t *testing.T) {
 	}
 }
 
-// A card whose case ended while its row still waits held its ask: the
-// watcher's next pass asks no second time, and so does a restarted
-// watcher's. Only a card that never held an ask is made to ask
-// (TestFreezeCardAdoptedWithNoCaseAsks).
+// A card whose case ended while its row still waits held its ask, so the next pass and a restarted
+// watcher ask no second time. Only a card that never held an ask is made to ask.
 func TestFreezeCardWhoseCaseEndedAsksNoMore(t *testing.T) {
 	ctx := context.Background()
 	store := &freezeStore{fakeStore: newFakeStore()}
@@ -1456,11 +1419,8 @@ func commentsSaying(fj *alertForgejo, said string) int {
 	return n
 }
 
-// Hand-derived from the press's episode: the press at 13:00 closes the
-// card whose face holds the reset 17:00. A dated refusal three days later
-// lies past that reset: a new episode, which files a new card and leaves
-// the pressed one done and unsaid — in the watcher that pressed and, by
-// the card's face, in a fresh one after a restart.
+// A dated refusal past the reset on a pressed card's face starts a new episode. It files a new card and
+// leaves the pressed one done and unsaid, in the same watcher and in a fresh one after a restart.
 func TestFreezeCardPressEpisodeEndsAtItsReset(t *testing.T) {
 	base := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
 	for name, restart := range map[string]bool{"in the watcher that pressed": false, "after a restart": true} {
@@ -1503,12 +1463,8 @@ func TestFreezeCardPressEpisodeEndsAtItsReset(t *testing.T) {
 	}
 }
 
-// Hand-derived from the shared hold: sf/acme and sf/other each hold the big
-// class's card to the reset 17:00, and the press closes both. sf/acme's
-// dated refusal at 13:00, to 18:00, lies inside both cards' reset: it
-// reopens both repositories' cards, each with the re-arm's word and the new
-// reset, and files none — in the watcher that pressed and, by the cards'
-// faces, after a restart.
+// A dated refusal inside the reset of cards the press closed reopens the cards of every repository
+// with the re-arm's word and the new reset, and files none. This holds after a restart too.
 func TestFreezeCardArmReopensEveryPressClosedCard(t *testing.T) {
 	base := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
 	for name, restart := range map[string]bool{"in the watcher that pressed": false, "after a restart": true} {
@@ -1557,12 +1513,8 @@ func TestFreezeCardArmReopensEveryPressClosedCard(t *testing.T) {
 	}
 }
 
-// Hand-derived from a card that closes, reopens and closes again: each
-// close is its own and says so. The press at 12:10 closes #1, a dated
-// refusal at 12:20 reopens it, the same presser's second press at 12:30
-// closes it again, with the same words: the issue carries the press's
-// close twice. A refusal at 12:40 reopens it once more, the class resumes
-// on its own at 12:50, and five minutes on its close says the freeze ended.
+// Each close of a card that closes, reopens and closes again is its own and says so. The issue carries
+// the press's close twice, and the close after a self-resume says the freeze ended.
 func TestFreezeCardEveryCloseSaysItsOwn(t *testing.T) {
 	ctx := context.Background()
 	store := &freezeStore{fakeStore: newFakeStore()}
@@ -1612,10 +1564,8 @@ func TestFreezeCardEveryCloseSaysItsOwn(t *testing.T) {
 	}
 }
 
-// Hand-derived from a long freeze's recheck lapse: the card asked once at
-// 24 hours. The gateway's recheck lapse then writes class_resumed and its
-// probe the same reset again: the frozen face comes back with the ask on
-// it, and nothing is said, neither a re-arm nor a second ask.
+// After a long freeze's card has asked once, the gateway's recheck lapse and its probe bring the frozen
+// face back with the ask on it. Nothing is said, neither a re-arm nor a second ask.
 func TestFreezeCardRecheckLapseStaysQuiet(t *testing.T) {
 	ctx := context.Background()
 	store := &freezeStore{fakeStore: newFakeStore()}
@@ -1652,11 +1602,8 @@ func TestFreezeCardRecheckLapseStaysQuiet(t *testing.T) {
 	}
 }
 
-// Hand-derived from a press whose one write the store refuses: nothing
-// changed, so the card stays open on its frozen face and no issue call is
-// made, the press answers the failure, and the press's class_resumed
-// starts the card's five-minute close: at 12:16 the card and its issue
-// close.
+// When the store refuses the press's one write, the card stays open on its frozen face and no issue
+// call is made. The press's class_resumed then starts the five-minute close, and the card and issue close.
 func TestFreezeCardPressCloseFailureClosesLater(t *testing.T) {
 	ctx := context.Background()
 	store := &freezeStore{fakeStore: newFakeStore()}
@@ -1691,11 +1638,8 @@ func TestFreezeCardPressCloseFailureClosesLater(t *testing.T) {
 	}
 }
 
-// Hand-derived from the watcher meeting the press half way: the press's
-// class_resumed lands and the watcher writes the resumed face before the
-// press closes the card. The press writes its own face, with the reset 17:00
-// the watcher held, so after a restart the probe's dated refusal before it
-// reopens the same card: no second card.
+// When a press closes a card after the watcher wrote the resumed face, the press keeps the reset the
+// watcher held. After a restart a dated refusal before that reset reopens the same card, with no second card.
 func TestFreezeCardPressAfterAResumeKeepsItsEpisode(t *testing.T) {
 	ctx := context.Background()
 	store := &freezeStore{fakeStore: newFakeStore()}
@@ -1737,11 +1681,8 @@ func TestFreezeCardPressAfterAResumeKeepsItsEpisode(t *testing.T) {
 	}
 }
 
-// Hand-derived from the webhook outrunning the watcher: each close's
-// webhook moves the card to done before the watcher does. The press at
-// 12:10 still succeeds and keeps its card closed in memory, so the
-// same-reset refusal at 12:20 reopens it; the self-resume at 12:30 closes
-// it at 12:36 with no error and wakes the frozen card t1.
+// When a close's webhook moves the card to done before the watcher does, the press still keeps its
+// card closed in memory. A same-reset refusal reopens it and a self-resume closes it with no error and wakes the frozen card.
 func TestFreezeCardCloseOutrunByItsWebhook(t *testing.T) {
 	ctx := context.Background()
 	store := &freezeStore{fakeStore: newFakeStore()}
@@ -1787,14 +1728,8 @@ func TestFreezeCardCloseOutrunByItsWebhook(t *testing.T) {
 	}
 }
 
-// Hand-derived from a self-resume at 12:00: sf/acme's card holds the big
-// class's freeze over t1 and t2, running in sf/acme, t3, queued there, and
-// t4, running in sf/other, whose calls the hold answered and which so has
-// no card of its own. A resume that holds five minutes means the lapse's
-// probe was served: at 12:05 the card closes and the running frozen cards
-// of every repository wake, once, however often the watcher checks on. A
-// class_frozen inside the five minutes, with the same reset or a new one,
-// means the class froze again: nothing wakes.
+// A resume that holds five minutes means the lapse's probe was served. The card closes and the running
+// frozen cards of every repository wake once. A class_frozen inside the five minutes wakes nothing.
 func TestFreezeCardResumeThatHoldsWakesTheFrozenCards(t *testing.T) {
 	base := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
 	reset := base.Add(5 * time.Hour).Format(time.RFC3339)
@@ -1844,12 +1779,8 @@ func TestFreezeCardResumeThatHoldsWakesTheFrozenCards(t *testing.T) {
 	}
 }
 
-// Hand-derived from a reopen whose Forgejo call fails: the press closed
-// #1 at 12:10, and the dated refusal at 12:20 opens the card in the store
-// and meets a Forgejo that fails the issue's reopen. The pass ends past
-// the row with the card waiting and asking again, its issue still closed
-// and the reopen owed; the next pass opens the issue, with one re-arm
-// comment, owes nothing and asks no third time.
+// When Forgejo fails the issue's reopen after a dated refusal, the card opens in the store and the
+// reopen stays owed. The next pass reopens the issue with one re-arm comment and asks no further time.
 func TestFreezeCardFailedReopenTriesAgain(t *testing.T) {
 	ctx := context.Background()
 	store := &freezeStore{fakeStore: newFakeStore()}
@@ -1926,14 +1857,8 @@ func TestFreezeCardAsksOnceAcrossReArms(t *testing.T) {
 	}
 }
 
-// Hand-derived from a press-closed card whose issue was deleted: #1 of the
-// big class, closed by the press at 12:10, then deleted in Forgejo. At
-// 12:20 one pass reads big's arm, whose reopen Forgejo answers 404, and
-// small's first arm. The refusal stops nothing: the pass ends with no
-// error and the cursor past both rows. #1 is given up, its refusal on its
-// face and on its row, and the arm in hand files big's replacement #2 in
-// the same pass, before small's card #3. Big's next arm at 12:30 updates
-// #2.
+// A 404 on the reopen of a deleted issue stops nothing. The pass ends with no error, the card is given
+// up with the refusal on its face and row, and a replacement files in the same pass, before the other class.
 func TestFreezeCardRefusedReopenStopsNothing(t *testing.T) {
 	ctx := context.Background()
 	store := &freezeStore{fakeStore: newFakeStore()}
@@ -1983,16 +1908,8 @@ func TestFreezeCardRefusedReopenStopsNothing(t *testing.T) {
 	}
 }
 
-// Hand-derived from two open cards whose issues were deleted: big's #1,
-// whose class resumed at 13:00, and small's #2, frozen since 12:00. At
-// 13:00 the next day big's close meets the 404 and so does small's
-// 24-hour ask. Neither stops the pass: both cards end done. Big's close
-// is the store's one write, so #1 ends under its resumed face, and
-// Forgejo's refusal of the gone issue is logged; big resumed, so its card
-// has no successor. Small's ask needs its issue: #2 ends with the refusal
-// on its face and its row. Small is still frozen: its replacement #3 files at once with the words
-// and the reset, keeps the episode's clock and makes the ask that was due,
-// once.
+// Neither a 404 on a close nor a 404 on the 24-hour ask stops the pass. Both cards end done, a resumed
+// class's card has no successor, and a still frozen class's replacement files at once and makes the ask that was due, once.
 func TestFreezeCardRefusedIssueEndsTheCard(t *testing.T) {
 	ctx := context.Background()
 	store := &freezeStore{fakeStore: newFakeStore()}
@@ -2040,17 +1957,9 @@ func TestFreezeCardRefusedIssueEndsTheCard(t *testing.T) {
 	}
 }
 
-// Hand-derived from a press-closed card whose bot loses its rights: #1 of
-// the big class, closed by the press at 12:10, after which Forgejo answers
-// 403 on it. At 12:20 one pass reads big's arm, which opens #1 in the
-// store and whose issue reopen meets the 403, and small's first arm: the
-// pass ends with no error and the cursor past both, small's #2 files, and
-// #1 waits under its holding face with the reopen owed, its issue closed
-// and no refusal recorded. The pass at 12:25 meets the 403 again and
-// still owes it. Once the credential is fixed, the 12:30 pass opens #1's
-// issue with one re-arm comment and no new card. A class that resumes
-// before the fix puts #1 on its resumed face, to close itself at 12:31,
-// and the 12:30 pass opens the issue of the card that still waits.
+// A 403 on the reopen is tried again. The card waits under its holding face with the reopen owed and no
+// refusal recorded, other classes still file, and each later pass reopens the issue once Forgejo takes
+// the bot, with one re-arm comment and no new card. A class that resumes first puts the card on its resumed face.
 func TestFreezeCardForbiddenReopenIsTriedAgain(t *testing.T) {
 	base := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
 	for name, resumes := range map[string]bool{"the credential is fixed": false, "the class resumes before the fix": true} {
@@ -2111,12 +2020,8 @@ func TestFreezeCardForbiddenReopenIsTriedAgain(t *testing.T) {
 	}
 }
 
-// Hand-derived from filings Forgejo refuses. A 404 on the issue's
-// creation means the repository is gone or out of the bot's reach: the
-// pass ends with no card and logs what happened and what a human fixes,
-// naming no card, and the class's next arm files it once Forgejo takes it.
-// A 403 keeps the arm, so the pass after the fix files the card with no
-// new arm.
+// A 404 on a filing ends the pass with no card and logs what happened and what a human fixes. The next
+// arm files once Forgejo takes it. A 403 keeps the arm, so the pass after the fix files the card.
 func TestFreezeCardFilingRefusal(t *testing.T) {
 	base := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
 	for _, status := range []int{http.StatusNotFound, http.StatusForbidden} {
@@ -2161,14 +2066,8 @@ func TestFreezeCardFilingRefusal(t *testing.T) {
 	}
 }
 
-// Hand-derived from five ends of three freeze cards, each card counted
-// once in factory.task.outcome. The press closes big's #1, the watcher
-// moving the row (1). A refusal inside its reset opens #1 again, and its
-// close five minutes after a self-resume counts nothing more (0). The
-// press closes small's #2, the watcher moving the row before Forgejo
-// closes the issue (1); a refusal opens #2 again and a human's close ends
-// it through the webhook, which counts nothing more (0). The webhook ends
-// plain's #3, which never ended before (1).
+// Each freeze card is counted once in factory.task.outcome, however its end comes: the press, a
+// self-resume close, a human's close or a webhook. Reopening a card does not count its later end again.
 func TestFreezeCardCountsItsEndOnce(t *testing.T) {
 	ctx := context.Background()
 	store := &freezeStore{fakeStore: newFakeStore()}
@@ -2244,13 +2143,8 @@ func freezeSpoke(t *testing.T, store *freezeStore, fj *alertForgejo, number int6
 	return strings.Count(freezeCardOn(t, store, number).Objective, freezeSpokeLead), comments
 }
 
-// Hand-derived from a 401 that a restart cures, the bot's password being
-// read once at start. Big's arm at 12:00 meets the 401 on its filing: no
-// card, the cursor past the row. The watcher built anew at 12:10 over the
-// same store, Forgejo taking the bot again, files the card on its first
-// pass with no new row, once: the pass after files nothing. A watcher
-// built anew once more files nothing either. A freeze whose reset passed
-// before the restart files nothing.
+// A filing that a 401 refused is kept and survives a restart. A watcher built anew files the card on
+// its first pass once, with no new row, and files nothing for a freeze whose reset passed.
 func TestFreezeCardKeptArmSurvivesARestart(t *testing.T) {
 	base := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
 	for name, restart := range map[string]time.Duration{"the reset is ahead": 10 * time.Minute, "the reset passed": 6 * time.Hour} {
@@ -2290,12 +2184,8 @@ func TestFreezeCardKeptArmSurvivesARestart(t *testing.T) {
 	}
 }
 
-// Hand-derived from a reopen a restart cures: the press closed big's #1
-// at 12:10, and the dated refusal at 12:20 opens #1 in the store and
-// meets a 401 on the issue's reopen: #1 waits, its issue closed and the
-// reopen owed, the cursor past the row. The watcher built anew at 12:30,
-// Forgejo taking the bot again, opens the issue on its first pass with
-// one re-arm comment and no second card; the pass after adds nothing.
+// A reopen that a 401 refused stays owed across a restart. A watcher built anew opens the issue on its
+// first pass with one re-arm comment and no second card, and the pass after adds nothing.
 func TestFreezeCardKeptReopenSurvivesARestart(t *testing.T) {
 	ctx := context.Background()
 	store := &freezeStore{fakeStore: newFakeStore()}
@@ -2338,14 +2228,8 @@ func TestFreezeCardKeptReopenSurvivesARestart(t *testing.T) {
 	}
 }
 
-// Hand-derived from an ask Forgejo refuses: small's #1, frozen at 12:00
-// with a reset 30 hours out, owes its ask from 12:00 the next day. The
-// passes at 13:00, 13:01 and 13:02 that day meet a 401 on the comment:
-// the card is kept, no ask on its face or its issue. With the restart, a
-// watcher built anew over the same store makes the pass at 13:03, Forgejo
-// taking the bot again; without, the same watcher does. Either way the
-// ask stands once on the face and once on the issue, and the passes after
-// add none.
+// An ask that Forgejo refuses is kept, with no ask on the face or the issue. When Forgejo takes the bot,
+// with or without a restart, the ask stands once on the face and once on the issue and no pass adds more.
 func TestFreezeCardKeptAskIsMadeOnce(t *testing.T) {
 	base := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
 	for name, restart := range map[string]bool{"the same watcher": false, "a restarted watcher": true} {
@@ -2387,19 +2271,9 @@ func TestFreezeCardKeptAskIsMadeOnce(t *testing.T) {
 	}
 }
 
-// Hand-derived from a replacement whose filing fails. Small's #1, frozen
-// at 12:00 with a reset 30 hours out, is deleted; its ask at 13:00 the
-// next day meets the 404, the card is given up, and the replacement's
-// filing fails too.
-//   - A 404: nothing is kept.
-//   - A 403, then the class resumes at 14:00: the kept filing is dropped.
-//   - A 500 that lasts past the reset: each pass keeps the filing and
-//     ends, until the reset at 18:00, after which the filing is dropped.
-//
-// In all three a new freeze 72 hours after the first files #2 on its own
-// clock: no ask at once, the ask 24 hours later.
-//   - A 500 that ends: the pass at 13:02 files #2 on the episode's clock,
-//     and it makes the ask that was due, once.
+// A replacement whose filing fails is dropped on a 404, on a 403 once the class resumes and on a 500
+// once the reset passes. A new freeze then files on its own clock. A 500 that ends files the replacement
+// on the episode's clock and makes the ask that was due, once.
 func TestFreezeCardFailedReplacement(t *testing.T) {
 	base := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
 	for name, status := range map[string]int{"a 404": http.StatusNotFound, "a 403 and a resume": http.StatusForbidden,
@@ -2465,15 +2339,8 @@ func TestFreezeCardFailedReplacement(t *testing.T) {
 	}
 }
 
-// Hand-derived from a close Forgejo refuses: big's #1 resumed at 12:00,
-// and from 12:05 every call on its issue answers 401. The pass at 12:05
-// ends the card in the store's one write and wakes the class's two
-// running cards, in both repositories; its issue stays open, the close
-// recorded and not confirmed. The passes at 12:06 and 12:07 wake none
-// again. The outage outlasts the two minutes a close waits for its
-// finish: the pass and the heal pass at 12:08 meet the 401 and keep the
-// close owed. Once Forgejo takes the bot, the pass at 12:10 posts the
-// close's one comment, closes the issue and confirms the record.
+// A close that Forgejo refuses ends the card in the store and wakes the running cards once. The close
+// stays owed past the outage, and the next successful pass posts its one comment, closes the issue and confirms the record.
 func TestFreezeCardRefusedCloseEndsTheCardAndWakesOnce(t *testing.T) {
 	ctx := context.Background()
 	store := &freezeStore{fakeStore: newFakeStore()}
@@ -2550,9 +2417,7 @@ func freezeUnconfirmed(t *testing.T, store *freezeStore) []IntakeEvent {
 	return half
 }
 
-// Hand-derived from the heal pass and a freeze card's close: #1 is done,
-// its close recorded three minutes ago and not confirmed, its issue open.
-// The heal pass leaves it: the watcher finishes a freeze card's close in
+// The heal pass leaves a freeze card's recorded close to the watcher. The watcher finishes that close in
 // its own pass, where no reopen runs beside it.
 func TestHealLeavesAFreezeCardsCloseToTheWatcher(t *testing.T) {
 	ctx := context.Background()
@@ -2575,12 +2440,8 @@ func TestHealLeavesAFreezeCardsCloseToTheWatcher(t *testing.T) {
 	}
 }
 
-// Hand-derived from a wake whose read of the frozen cards fails: big's #1
-// resumed at 12:00, and at 12:05 the pass closes it while the store fails
-// the read of the class's frozen cards, as at a shutdown. No card wakes
-// in that pass. The resume still held five minutes and no wake of it is
-// recorded, so the pass at 12:06, by a watcher built anew, wakes the
-// running card once, and the pass at 12:07 wakes none again.
+// When the store fails the read of the frozen cards at a close, no card wakes in that pass. A watcher
+// built anew wakes the running card once on the next pass and no later pass wakes it again.
 func TestFreezeCardWakeSurvivesAFailedRead(t *testing.T) {
 	h := newFreezeTable(t)
 	h.at(-time.Hour)
@@ -2607,13 +2468,8 @@ func TestFreezeCardWakeSurvivesAFailedRead(t *testing.T) {
 	}
 }
 
-// Hand-derived from a human's close note that quotes the press: big's #1,
-// frozen at 12:00 to the reset 17:00, which a human closes through the
-// console at 12:40, the note quoting the press's words on a later line.
-// The record's first line tells whose close it is, so this close is the
-// human's: a dated refusal of the same reset at 12:50, and a watcher built
-// anew, leave #1 done under its face with no re-arm comment and no second
-// card.
+// A close by a human whose note quotes the press is still the human's close, because the record's first
+// line tells whose it is. A dated refusal of the same reset and a restart leave the card done, with no comment and no second card.
 func TestFreezeCardHumanCloseQuotingThePressStaysClosed(t *testing.T) {
 	p := newFreezeProbe(t)
 	note := "sebastian closed this card.\n\n```\nsebastian's retry press cleared the big class's freeze\n```"
@@ -2628,12 +2484,8 @@ func TestFreezeCardHumanCloseQuotingThePressStaysClosed(t *testing.T) {
 	}
 }
 
-// Hand-derived from the statuses Forgejo answers a filing with. A 401 and
-// a 403 are the bot's credential or its rights. A 400 and a 423 are not:
-// the line names the status and that Forgejo will not take the request. A
-// 422 is given up, as a 404 is, but no repository or access is missing:
-// the line says Forgejo cannot process the filing. Each line names the
-// state and what follows.
+// The line a refused filing logs names the status and what follows. A 401 and a 403 name the bot's
+// credential or rights, a 400 and a 423 say Forgejo will not take the request, and a 422 says it cannot process the filing.
 func TestFreezeCardRefusalNamesItsStatus(t *testing.T) {
 	const credential, restores = "a human fixes the bot's credential or its rights", "a human restores the repository or the bot's access to it"
 	for status, want := range map[int]string{
@@ -2664,15 +2516,8 @@ func TestFreezeCardRefusalNamesItsStatus(t *testing.T) {
 	}
 }
 
-// Hand-derived from a card that holds two freezes. Big's #1 freezes at
-// 12:00 with a reset five days out and asks at 13:00 the next day, naming
-// the freeze since 12:00. The press closes it at 14:00, and the dated
-// refusal at 14:02 opens it again: a new freeze, since 14:02, with no ask.
-// With the restart a watcher built anew makes the passes from 15:00 on. At
-// 15:00 nothing is asked: the new freeze is 58 minutes old. At 15:00 the
-// day after, 24 hours and 58 minutes in, the card asks for its second
-// freeze, a second comment that names 14:02, and the face holds that ask
-// alone. The pass after adds none.
+// A card that holds two freezes asks for its own freeze. After a press and a dated refusal, the new
+// freeze is too young to ask. A day later the card asks for the second freeze alone, once, naming its start.
 func TestFreezeCardReopenedCardAsksForItsOwnFreeze(t *testing.T) {
 	base := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
 	for name, restart := range map[string]bool{"the same watcher": false, "a restarted watcher": true} {
@@ -2723,13 +2568,8 @@ func TestFreezeCardReopenedCardAsksForItsOwnFreeze(t *testing.T) {
 	}
 }
 
-// Hand-derived from a replacement that waits on a restart: small's #1,
-// frozen at 12:00 with a reset 30 hours out, is deleted, its ask at 13:00
-// the next day meets the 404 and the card is given up, its face keeping
-// the reset and the freeze's start. The replacement's filing meets a 401.
-// A watcher built anew at 13:10, Forgejo taking the bot again, files #2
-// for the standing freeze on the clock of the given-up card, and it makes
-// the ask that was due, naming the freeze since 12:00, once.
+// A replacement that waits on a restart keeps the clock of the given-up card. A watcher built anew files
+// it once Forgejo takes the bot and makes the ask that was due, naming the freeze's start, once.
 func TestFreezeCardReplacementKeepsItsClockOverARestart(t *testing.T) {
 	ctx := context.Background()
 	store := &freezeStore{fakeStore: newFakeStore()}
@@ -2765,12 +2605,8 @@ func TestFreezeCardReplacementKeepsItsClockOverARestart(t *testing.T) {
 	}
 }
 
-// Hand-derived from a freeze card a human closed by hand: big's #1,
-// frozen at 12:00 to the reset 17:00, whose issue a human closes at 12:30,
-// the webhook ending the card with its frozen face. Watchers built anew at
-// 13:00 and at 14:00 file nothing: the human closed the card of this
-// reset. A dated refusal at 18:00 names the reset 23:00, a new freeze,
-// and files #2.
+// A freeze card a human closed by hand stays closed over a restart. Watchers built anew file nothing for
+// that reset, and a dated refusal naming a new reset files a new card.
 func TestFreezeCardClosedByAHumanStaysClosedOverARestart(t *testing.T) {
 	ctx := context.Background()
 	store := &freezeStore{fakeStore: newFakeStore()}
@@ -2803,12 +2639,8 @@ func TestFreezeCardClosedByAHumanStaysClosedOverARestart(t *testing.T) {
 	}
 }
 
-// Hand-derived from a Forgejo that fails one class's filing: small's arm
-// at 12:00 meets a 500 beside big's, which files #1. The pass ends with
-// the cursor past both rows. At 12:05 the 500 still stands and big's
-// class_resumed arrives: the pass reads it, and #1 takes the resumed
-// face. At 12:10 the 500 still stands: #1 closes. Once Forgejo answers,
-// the 12:11 pass files small's #2 with no new row.
+// A Forgejo that fails one class's filing stops no other class. The failed class files its card on a
+// later pass with no new row, once Forgejo answers, while the other class's card resumes and closes.
 func TestFreezeCardFailedFilingStopsNoOtherClass(t *testing.T) {
 	ctx := context.Background()
 	store := &freezeStore{fakeStore: newFakeStore()}
@@ -2846,10 +2678,8 @@ func TestFreezeCardFailedFilingStopsNoOtherClass(t *testing.T) {
 	}
 }
 
-// Hand-derived from the record of a close the reopen takes off its issue:
-// the press closes big's #1, its close recorded and confirmed, and a
-// dated refusal opens it again. The record stays confirmed, as the
-// store's does, so no heal pass reads it as a close left half done.
+// The record of a close that a reopen takes off its issue stays confirmed, as the store's does. No heal
+// pass then reads it as a close left half done.
 func TestFreezeCardForgottenCloseStaysConfirmed(t *testing.T) {
 	ctx := context.Background()
 	store := &freezeStore{fakeStore: newFakeStore()}
@@ -3359,19 +3189,9 @@ func (h *freezeTable) cards() string {
 	return strings.Join(out, "; ")
 }
 
-// Hand-derived: the state table of one class in one repository, every
-// card state under every event, each cell also with the watcher built
-// anew between the state and the event. The big class freezes at 12:00 to
-// the reset R1, five days out; R2 is six days out. Each state is built by
-// 13:58 at the latest and each event lands at 14:00, the two ticks at
-// 14:05 and at 13:00 the next day. One more pass a minute later must
-// change nothing. A cell names the cards the store then holds and the
-// comments the event posted. Each cell then runs its fault dimension
-// (freezeFaults), with the exceptions freezeTableExceptions names. In the
-// pending filing state Forgejo answers
-// the filing 401 through the event and answers again for the pass after
-// it. The refusal deletes the issues that stand (a filing answers 404) and
-// passes at 13:00 the next day.
+// The state table of one class in one repository: every card state under every event, each also with
+// the watcher built anew between them. Each cell names the cards the store holds and the comments
+// posted, runs its fault dimension, and a further pass changes nothing.
 func TestFreezeCardStateTable(t *testing.T) {
 	type cell struct {
 		cards    string
@@ -3562,12 +3382,8 @@ var freezeTableExceptions = func() map[string]map[string]freezeFaultException {
 		"pending filing/class_resumed": filed, "pending filing/class_resumed/after a restart": filed}
 }()
 
-// Hand-derived from a human's close the watcher lives through: big's #1,
-// frozen at 12:00 to the reset 17:00 the next day, whose issue a human
-// closes at 12:30. The same watcher reads a dated refusal at 13:00 that
-// names a new reset: #1 keeps its face and gets no comment, and #2 files
-// for the new freeze. At 13:00 the next day nothing asks on #1; #2 asks
-// once at 13:01, 24 hours into its own freeze.
+// A card a human closed keeps its face and gets no comment when a dated refusal names a new reset. The
+// new freeze files its own card, and only that card asks, 24 hours into its own freeze.
 func TestFreezeCardClosedByAHumanUnderTheWatcher(t *testing.T) {
 	ctx := context.Background()
 	store := &freezeStore{fakeStore: newFakeStore()}
@@ -3601,13 +3417,8 @@ func TestFreezeCardClosedByAHumanUnderTheWatcher(t *testing.T) {
 	}
 }
 
-// Hand-derived from two freezes with the same reset: small's #1, frozen
-// at 12:00 to the reset 18:00 the next day, is deleted and given up at its
-// ask at 13:00 the next day, and #2 replaces it on #1's clock. The class
-// resumes at 14:00, which ends #1's freeze and takes the reset and the
-// start off its face; #2 closes at 14:05. A refusal at 15:00 names the
-// same reset: #3 files for a new freeze, on its own clock, and asks
-// nothing at 15:01.
+// The clock of a given-up card ends with its freeze. When the class resumes and a later refusal names
+// the same reset, the new freeze files a card on its own clock and asks nothing at once.
 func TestFreezeCardGivenUpClockEndsWithItsFreeze(t *testing.T) {
 	ctx := context.Background()
 	store := &freezeStore{fakeStore: newFakeStore()}
@@ -3646,10 +3457,8 @@ func TestFreezeCardGivenUpClockEndsWithItsFreeze(t *testing.T) {
 	}
 }
 
-// Hand-derived from a filing Forgejo takes a day late: big's arm at 12:00
-// meets a 401 until 13:00 the next day. The card filed then names the
-// freeze since 12:00, the arm's own time, and makes the ask that was due
-// on the same pass, once.
+// A filing that Forgejo takes late keeps the arm's own time. The card names the freeze since the arm and
+// makes the ask that was due on the same pass, once.
 func TestFreezeCardKeptFilingKeepsTheArmsClock(t *testing.T) {
 	ctx := context.Background()
 	store := &freezeStore{fakeStore: newFakeStore()}
@@ -3730,13 +3539,8 @@ func (p *freezeProbe) close(at time.Duration, said string, webhook bool) {
 	}
 }
 
-// Hand-derived from a press whose close the webhook ended: at 12:10 the
-// gateway clears the hold and writes the press's class_resumed on #1's
-// card, the press's close of #1 is recorded and its webhook ends the card,
-// which keeps the holding face. The hold never armed again. A watcher
-// built anew passes at 12:11 and 12:12: the press's row is after the arm
-// of 12:00, so no freeze stands and the press's row makes no arm again:
-// #1 stays done with no re-arm comment.
+// A press whose close the webhook ended does not arm again. A watcher built anew reads the press's row
+// as no freeze and leaves the card done with no re-arm comment.
 func TestFreezeCardPressAnsweredByItsRow(t *testing.T) {
 	p := newFreezeProbe(t)
 	p.store.rows = append(p.store.rows, FreezeEvent{ID: 2, Repository: "sf/acme", TaskID: freezeCardOn(t, p.store, 1).ID, At: p.base.Add(10 * time.Minute), Kind: "class_resumed", Class: "big"})
@@ -3750,12 +3554,8 @@ func TestFreezeCardPressAnsweredByItsRow(t *testing.T) {
 	}
 }
 
-// Hand-derived from a human's close in flight: the console records the
-// close of #1 and closes its issue at 12:10, and the row waits on the
-// webhook. A watcher built anew passes at 12:11: the record, newer than
-// the freeze of 12:00, stays on the issue, so the webhook's close counts
-// as factoryd's recorded one. The card then ends, and the passes at 12:12
-// and, by another new watcher, 12:13 leave it as the human closed it.
+// A human's close in flight keeps its record on the issue across a restart. The webhook's close then
+// counts as the recorded one, and later passes leave the card as the human closed it.
 func TestFreezeCardHumanCloseInFlightKeepsItsRecord(t *testing.T) {
 	ctx := context.Background()
 	p := newFreezeProbe(t)
@@ -3831,14 +3631,9 @@ func lostClose(reaches string) map[string]freezeFaultException {
 	return out
 }
 
-// Hand-derived from a reopen the class's resume follows in one pass: #1,
-// which the press closed at 13:58, meets at 14:00 a dated refusal of its
-// reset and then the class's resume, both read by one pass. Without a
-// fault #1 opens again, with the re-arm's comment, and takes the resumed
-// face; at 14:05 it closes itself with the self-resume's comment, its end
-// counted once, by the press, and the resume that held wakes the frozen
-// card once. Every write and call failing once, with a restart too, ends
-// there.
+// A dated refusal and the class's resume read in one pass reopen the card with the re-arm's comment and
+// put it on its resumed face. It closes itself later, its end counted once and the frozen card woken once.
+// Every write and call failing once, with a restart too, ends the same.
 func TestFreezeCardFaultsOfAReopenTheResumeFollows(t *testing.T) {
 	freezeScenario(t, pressedCard, func(h *freezeTable) {
 		h.row("class_frozen", 5)
@@ -3847,13 +3642,9 @@ func TestFreezeCardFaultsOfAReopenTheResumeFollows(t *testing.T) {
 	}, "#1 done resumed R1 | open  | 3 comments, 1 ends, 1 wakes", nil)
 }
 
-// Hand-derived from a freeze that arms and resumes in one pass with no
-// card: the dated refusal of 14:00 files #1 and the resume of the same
-// pass puts it on its resumed face. At 14:05 #1 closes itself with one
-// comment, its end counted, and the frozen card wakes once. A filing that
-// failed is made once more when the pass comes to the class's resume, and
-// takes on the issue of a filing Forgejo made and answered with an error,
-// so no issue stands without its card.
+// A freeze that arms and resumes in one pass with no card files a card on its resumed face. It closes
+// itself with one comment and wakes the frozen card once. A failed filing is made once more and
+// adopts the issue of a filing that Forgejo made and answered with an error.
 func TestFreezeCardFaultsOfAFilingTheResumeFollows(t *testing.T) {
 	freezeScenario(t, func(h *freezeTable) { h.at(2 * time.Hour) }, func(h *freezeTable) {
 		h.row("class_frozen", 5)
@@ -3862,13 +3653,8 @@ func TestFreezeCardFaultsOfAFilingTheResumeFollows(t *testing.T) {
 	}, "#1 done resumed R1 | open  | 1 comments, 1 ends, 1 wakes", nil)
 }
 
-// Hand-derived from a press and a re-arm in one second and a human's close
-// after them: #1 is pressed closed at 14:00 and a dated refusal of the
-// same second opens it again; the pass after it changes nothing. Then a
-// human closes #1 through the console. Without a fault #1 ends done under
-// its holding face, its issue closed, with three comments: the press's,
-// the re-arm's and the human's. No later pass opens it again, whichever
-// write or call of the reopen failed once, with a restart too.
+// A human's close after a press and a re-arm in one second ends the card done under its holding face,
+// with the press's, the re-arm's and the human's comments. No later pass opens it again, whichever write of the reopen failed once.
 func TestFreezeCardFaultsOfAReopenAHumanThenCloses(t *testing.T) {
 	freezeScenario(t, func(h *freezeTable) {
 		frozenCard(h)
@@ -3881,16 +3667,8 @@ func TestFreezeCardFaultsOfAReopenAHumanThenCloses(t *testing.T) {
 	}, "#1 done frozen R1 | open  | 3 comments, 1 ends, 0 wakes", lostClose("#1 waiting frozen R1 | open #1 | 2 comments, 1 ends, 0 wakes"))
 }
 
-// Hand-derived from a human's close while a reopen is owed: the press
-// closed #1 at 13:58, and the dated refusal of 14:00 opens the card in the
-// store while Forgejo answers 502 on its issue, so the issue stays closed
-// and its reopen is owed. Forgejo answers again and a human closes the
-// waiting card through the console: the close is recorded and its comment
-// posted, and no webhook follows, as the issue was closed already. The
-// human's close wins: the next pass ends the row, settles the owed reopen
-// with no call and posts no re-arm comment. #1 ends done, its issue
-// closed, with the press's comment and the human's, its end counted once,
-// by the press.
+// A human's close of a card whose reopen is owed wins. The next pass ends the row, settles the owed
+// reopen with no call and posts no re-arm comment, and the card's end is counted once, by the press.
 func TestFreezeCardFaultsOfAHumanCloseWhileTheReopenIsOwed(t *testing.T) {
 	freezeScenario(t, pressedCard, func(h *freezeTable) {
 		h.fj.refuse = map[int64]int{1: http.StatusBadGateway}
@@ -3902,12 +3680,8 @@ func TestFreezeCardFaultsOfAHumanCloseWhileTheReopenIsOwed(t *testing.T) {
 	}, "#1 done frozen R1 | open  | 2 comments, 1 ends, 0 wakes", lostClose("#1 waiting frozen R1 | open #1 | 2 comments, 1 ends, 0 wakes"))
 }
 
-// Hand-derived from a human's close inside the five-minute hold: #1's
-// class resumed at 13:58 and a human closes the card through the console
-// at 14:00, with the webhook of that close and without it. The card ends
-// done under its resumed face with the human's one comment, its end
-// counted once. The resume held five minutes, so the frozen card wakes
-// once at 14:03, whoever closed the freeze card.
+// A human's close inside the five-minute hold, with or without its webhook, ends the card done under its
+// resumed face with one comment, counted once. The resume held, so the frozen card wakes once.
 func TestFreezeCardFaultsOfAHumanCloseInsideTheHold(t *testing.T) {
 	for name, webhook := range map[string]bool{"the webhook lands": true, "no webhook lands": false} {
 		t.Run(name, func(t *testing.T) {
@@ -3928,11 +3702,8 @@ func TestFreezeCardFaultsOfAHumanCloseInsideTheHold(t *testing.T) {
 	}
 }
 
-// Hand-derived from one class armed by two repositories: sf/acme's dated
-// refusal and then sf/other's, of one reset, read by one pass. Without a
-// fault each repository holds its own open card. A filing Forgejo did not
-// take is made again by the next pass, and by a watcher built anew, in
-// either repository.
+// When two repositories arm one class, each holds its own open card. A filing Forgejo did not take is
+// made again by the next pass or by a watcher built anew, in either repository.
 func TestFreezeCardFaultsOfTwoRepositoriesFilings(t *testing.T) {
 	freezeScenario(t, func(h *freezeTable) {}, func(h *freezeTable) {
 		h.rowIn("sf/acme", "class_frozen", 5)
@@ -3941,16 +3712,8 @@ func TestFreezeCardFaultsOfTwoRepositoriesFilings(t *testing.T) {
 	}, "#1 waiting frozen R1; #2 waiting frozen R1 | open #1 #2 | 0 comments, 0 ends, 0 wakes", nil)
 }
 
-// Hand-derived from a card one human presses twice and the provider
-// refuses twice: #1 is pressed closed at 13:50, a dated refusal of its
-// reset opens it again at 13:55, the same human presses again at 14:00,
-// and a dated refusal of the same reset opens it again at 14:01. The
-// second close's comment has the words of the first, and the two re-arm
-// comments differ only in their times. Without a fault #1 waits again
-// with four comments. Every close and every reopen posts its own comment,
-// whichever write or call failed once, with a restart too. A press that
-// was lost leaves the card on its resumed face, which the refusal of
-// 14:01 puts back on its holding face with no comment.
+// When one human presses twice and the provider refuses twice, every close and every reopen posts its own
+// comment, whichever write or call failed once, with a restart too. A lost press leaves the resumed face, which the next refusal puts back on its holding face.
 func TestFreezeCardFaultsOfASecondPressByTheSameHuman(t *testing.T) {
 	freezeScenario(t, func(h *freezeTable) {
 		h.row("class_frozen", 5)
@@ -3971,12 +3734,8 @@ func TestFreezeCardFaultsOfASecondPressByTheSameHuman(t *testing.T) {
 	}, "#1 waiting frozen R1 | open #1 | 4 comments, 1 ends, 0 wakes", lostPress("#1 waiting frozen R1 | open #1 | 2 comments, 1 ends, 0 wakes"))
 }
 
-// Hand-derived from a re-arm inside the two minutes a close waits for its
-// finish: #1 is pressed closed at 14:00 and a dated refusal of its reset
-// opens it again at 14:01. Without a fault #1 waits again with the
-// press's comment and the re-arm's. A press's comment whose post failed is
-// still posted, though the reopen took the close's record off the issue
-// before any pass could finish the close.
+// A re-arm inside the two minutes a close waits for its finish leaves the card waiting again with the
+// press's comment and the re-arm's. A press comment whose post failed is still posted.
 func TestFreezeCardFaultsOfAReArmRightAfterThePress(t *testing.T) {
 	freezeScenario(t, frozenCard, func(h *freezeTable) {
 		h.press()
@@ -3987,14 +3746,8 @@ func TestFreezeCardFaultsOfAReArmRightAfterThePress(t *testing.T) {
 	}, "#1 waiting frozen R1 | open #1 | 2 comments, 1 ends, 0 wakes", lostPress("#1 waiting frozen R1 | open #1 | 0 comments, 0 ends, 0 wakes"))
 }
 
-// Hand-derived from one repository whose Forgejo calls do not answer: one
-// pass reads the big class's dated refusal in sf/broken, whose every call
-// answers 500, the big class's resume, and the small class's dated refusal
-// in sf/acme. The pass ends past all three rows: sf/acme files small's #1
-// at once, and no card is filed for big, whose freeze is over. Big's
-// resume held, so big's frozen card wakes at 12:05. Small resumes at
-// 12:10, its card closes itself at 12:15 and small's frozen card wakes
-// then. sf/broken answers 500 through all thirty passes.
+// One repository whose Forgejo answers 500 to every call stops no other class. The pass ends past
+// every row, the healthy repository files its card at once, and a class that resumed wakes and closes as usual.
 func TestFreezeCardOneRepositorysForgejoStopsNoOtherClass(t *testing.T) {
 	h := newFreezeTable(t)
 	h.store.tasks["work-small"] = Task{ID: "work-small", Kind: "agent", Status: "running", Repository: "sf/acme", RequiredCapabilities: []string{"small"}}
@@ -4030,12 +3783,8 @@ func TestFreezeCardOneRepositorysForgejoStopsNoOtherClass(t *testing.T) {
 	}
 }
 
-// Hand-derived from a gateway row whose repository is no owner/name: one
-// pass reads the big class's dated refusal in "nonsense", the big class's
-// resume, and the small class's dated refusal in sf/acme. No card can be
-// filed in "nonsense". The pass still ends past all three rows, sf/acme
-// files small's #1, and the next pass does the same nothing: one row that
-// cannot be served holds no other class.
+// A gateway row whose repository is not owner/name cannot be served and holds no other class. The pass
+// ends past every row, the other repository files its card, and the next pass does nothing more.
 func TestFreezeCardAMalformedRepositoryStopsNoOtherClass(t *testing.T) {
 	h := newFreezeTable(t)
 	for i, row := range []FreezeEvent{
@@ -4058,21 +3807,9 @@ func TestFreezeCardAMalformedRepositoryStopsNoOtherClass(t *testing.T) {
 	}
 }
 
-// Hand-derived from an arm between a press's two halves: #1 is frozen to
-// R1. At 14:00 the press clears the gateway's hold, which writes the
-// press's class_resumed. A running card then calls the provider, whose
-// dated refusal of R1 arms the hold again, and a pass reads both rows
-// while #1 is still open: the resume, then the arm, so #1 holds its frozen
-// face. Only then the press closes #1. The arm's row is after the press's
-// own class_resumed, so the press did not answer it and the freeze stands:
-// the next pass opens #1 again with the re-arm's comment. Without a fault
-// #1 waits with the press's comment and the re-arm's, its end counted
-// once, and no card wakes, as the class is frozen. A press whose write
-// failed changed nothing, and the human presses again, at once or after
-// the next pass: that press clears the hold the arm armed, and its
-// class_resumed is after the arm, so it answered the arm too. #1 then
-// stays closed with the press's one comment, its end counted once, and the
-// resume that held wakes the frozen card.
+// An arm that lands between a press's two halves leaves the freeze standing, so the next pass reopens
+// the card with the re-arm's comment. A press that clears the hold the arm armed answers the arm too and
+// leaves the card closed with one comment, counted once, and the resume that held wakes the frozen card.
 func TestFreezeCardFaultsOfAnArmBetweenAPressesClearAndItsClose(t *testing.T) {
 	second := freezeFaultException{"the press's write failed and the press made again cleared the hold the arm armed: no freeze stands", "#1 done pressed R1 | open  | 1 comments, 1 ends, 1 wakes"}
 	secondPress := map[string]freezeFaultException{"EndFreezeCard": second, "EndFreezeCard/restart": second,
@@ -4088,12 +3825,8 @@ func TestFreezeCardFaultsOfAnArmBetweenAPressesClearAndItsClose(t *testing.T) {
 	}, "#1 waiting frozen R1 | open #1 | 2 comments, 1 ends, 0 wakes", secondPress)
 }
 
-// Hand-derived from a read of the held resumes that fails once: big's #1
-// is frozen at 12:00 and its class resumes at 12:10. The pass at 12:10
-// writes the cursor past the resume, and the store then fails the read of
-// the held resumes, so that pass ends in the error. The passes from 12:11
-// read the rows again: #1 closes itself at 12:15, and the resume that held
-// five minutes wakes the running card once.
+// A failed read of the held resumes loses no wake. The passes after the error read the rows again, the
+// card closes itself, and the resume that held wakes the running card once.
 func TestFreezeCardAFailedReadOfTheHeldResumesLosesNoWake(t *testing.T) {
 	h := newFreezeTable(t)
 	h.row("class_frozen", 5)
@@ -4113,13 +3846,8 @@ func TestFreezeCardAFailedReadOfTheHeldResumesLosesNoWake(t *testing.T) {
 	}
 }
 
-// Hand-derived from a read of the standing freezes that fails once: the
-// big class freezes at 12:00 while sf/acme's Forgejo does not answer, so
-// the pass files no card, and writes the cursor past the arm. The store
-// then fails the read of the standing freezes, and that pass ends in the
-// error. Forgejo answers again at 12:01: the freeze stands by the rows, so
-// that pass files #1 with the arm's reset, and the pass at 12:02 files no
-// second card.
+// A failed read of the standing freezes loses no arm. When Forgejo answers again, the freeze stands by
+// the rows and the next pass files the card with the arm's reset, and no second card follows.
 func TestFreezeCardAFailedReadOfTheStandingFreezesLosesNoArm(t *testing.T) {
 	h := newFreezeTable(t)
 	h.row("class_frozen", 5)
@@ -4142,18 +3870,9 @@ func TestFreezeCardAFailedReadOfTheStandingFreezesLosesNoArm(t *testing.T) {
 	}
 }
 
-// Hand-derived from a lapse and its re-arm that land just before a press:
-// #1 is frozen to R1 since 12:00. At 14:00 the gateway's hold lapses, the
-// probe's dated refusal of R1 arms it again, and a human presses, all
-// before the watcher's next pass. The press closes #1 with its comment.
-// The pass then reads the lapse, the re-arm and the press's row in one
-// batch. The press's row is after both arms, so the press answered them:
-// no arm opens #1 again. Without a fault #1 stays closed by the press with
-// the press's one comment, its end counted once, and the press's resume
-// that held wakes the frozen card once. A press that was lost leaves #1
-// open: the pass puts it on its resumed face, which takes no press, and it
-// closes itself at 14:05 with the self-resume's comment, its end counted
-// once, as every card's end is.
+// A lapse and its re-arm that land just before a press are answered by the press, because its row is
+// after both arms. The card stays closed with the press's one comment, counted once, and the frozen card wakes once.
+// A lost press leaves the card to close itself after the resume.
 func TestFreezeCardFaultsOfALapseAndItsReArmRightBeforeThePress(t *testing.T) {
 	freezeScenario(t, frozenCard, func(h *freezeTable) {
 		h.row("class_resumed", 5)
@@ -4163,10 +3882,8 @@ func TestFreezeCardFaultsOfALapseAndItsReArmRightBeforeThePress(t *testing.T) {
 	}, "#1 done pressed R1 | open  | 1 comments, 1 ends, 1 wakes", lostPress("#1 done resumed R1 | open  | 1 comments, 1 ends, 1 wakes"))
 }
 
-// Hand-derived: big froze at 12:00 on 21 November with its reset 30 hours
-// on, and the card asked at 25 hours. The class resumed at 13:05 on the 22nd
-// (held 25 hours 5 minutes) and the card closes itself five minutes later:
-// it first withdraws its ask with the comment's first sentence as a clause.
+// When a freeze ends, the card first withdraws its ask with the comment's first sentence as a clause,
+// and then closes itself.
 func TestFreezeCardWithdrawsItsAskWhenItsFreezeEnds(t *testing.T) {
 	ctx := context.Background()
 	store := &freezeStore{fakeStore: newFakeStore()}

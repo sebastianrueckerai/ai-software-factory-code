@@ -205,37 +205,8 @@ func rowKinds(store *freezeStore) []string {
 	return out
 }
 
-// TestRetrySwitchEndsFreeze proves the retry switch from both of its entry
-// points, on the real gateway and the real watcher: the freeze card's
-// Retry now, the switch's RetryFreeze, which Act runs for an approver's
-// answer on the card's ask, and the chat's retry of a frozen
-// card, Act's ActRetry on t2 by the project agent, which reaches the
-// switch through Runner.RetryFreeze. In each, sf/other's t5 meets zai's
-// dated refusal first, to 09:45; the gateway restarts, which forgets the
-// hold, and sf/acme's t2 meets it to 09:30: the big class's hold stands
-// armed over t1 (in the workflow rig), t2 and t5, and each repository
-// holds its open freeze card. A press the gateway refuses moves nothing.
-// A press clears the hold, one class_resumed row on the pressing card,
-// closes both repositories' freeze cards at once before it wakes the three
-// frozen cards, and leaves alone the small card, the queued big card and
-// t6, whose first class with a provider is small. t1's probe at the press
-// is served, as is every woken card's next call, and the card stays
-// closed on class_resumed: the freeze ended for all. A new dated refusal
-// re-arms sf/acme's same card. The second press's probe meets zai's
-// refusal naming a new reset, 11:05, which re-arms the gateway's hold:
-// every frozen card's next call meets it, t1 waits to it, the card takes
-// it, and no one is asked. The hold's named refusal reaches the tool error
-// path of a session of the frozen class: its digest and its image look,
-// whose calls run through the chat's model door on the card's account,
-// refuse naming the decision, zai's words, the new reset, that the session
-// goes on without the tool's answer, and the answer that ends the freeze
-// sooner. The hold is the class's in both repositories, so each re-arm
-// inside the reset a pressed card held reopens both cards, and each press
-// closes both again, every close with its own comment naming who pressed,
-// and each press leaves its freeze_retried row: who, how, the class, the
-// cards closed and woken. The switch refuses a work card and a done freeze
-// card by their state, and a press with no hold armed and no frozen card
-// leaves its class_resumed row and closes its card alone.
+// The retry switch ends a freeze from each entry point, on the real gateway and the real watcher: the
+// freeze card's Retry now, an approver's answer on its ask, and the chat's retry. A press clears the hold, closes the freeze cards of both repositories, wakes the frozen cards, and leaves other classes alone. A new dated refusal re-arms the cards, and each press leaves its own comment and row.
 func TestRetrySwitchEndsFreeze(t *testing.T) {
 	for _, entry := range []struct {
 		name    string
@@ -558,13 +529,8 @@ func retrySwitchEndsFreeze(t *testing.T, by, via string, press func(sw *RetrySwi
 	}
 }
 
-// A retry press signalled before a session starts is that session's probe:
-// the start drops it (retry-press-drop), so the card's next dated wait runs
-// to its reset. Each session takes two minutes. s1 meets a plain refusal
-// (the two-minute ladder step, which takes no press), s2 a dated one to
-// 10:30, s3 pushes. A press mid-s1 is dropped at s2's start: s3 starts at
-// the reset. A press mid-s2 came after its start: it ends the wait at once.
-// A run from before the change keeps the mid-s1 press for the wait too.
+// A retry press signalled before a session starts is that session's probe, so the start drops it and the
+// next dated wait runs to its reset. A press after the session started ends the wait at once.
 func TestRetryPressBeforeASessionEndsNoLaterWait(t *testing.T) {
 	const words = "rate limit exceeded until 2026-10-14 18:30:00 (Asia/Singapore)"
 	for name, tc := range map[string]struct {
@@ -594,12 +560,8 @@ func TestRetryPressBeforeASessionEndsNoLaterWait(t *testing.T) {
 					waits = append(waits, w)
 					return nil
 				})
-			h.onChecks(ChecksResult{State: ChecksSuccess})
 			h.signalAfter(tc.press, SignalProviderRetry, TaskSignal{Author: "sebastian"})
-			h.signalAfter(5*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-			if final := h.run(t); final != "done" {
-				t.Fatalf("final = %q, want done", final)
-			}
+			h.mergedAfterChecks(t, 5*time.Hour)
 			if !sameTimes(ended, tc.ended) {
 				t.Fatalf("sessions ended at %v, want %v", ended, tc.ended)
 			}
@@ -649,21 +611,8 @@ func TestFreezeCardRefusesAWatcherWithoutItsPolicyReader(t *testing.T) {
 	}
 }
 
-// The retry rig's coder and big classes name the zai provider, and its open
-// freeze card t-fz (#8) holds t-z (#7), which waits on the provider-limit
-// wait to a reset at 16:00; the clock reads 12:00. A retry with no task_id
-// on t-z, a human's on rung 3, and one on t-fz itself, the project agent's
-// on rung 2, each press the retry switch on t-fz and refuse nothing; the
-// factory's own rung 0 presses nothing. A thawed card takes the per-card
-// path: t-b's retry files its failed dependency again, while every other
-// card is refused with its state and what follows: t-y, waiting on the
-// provider under a class that names none, with no refusal recorded; t-x, a
-// coder card in its session; t-w, a coder card on the undated ladder's
-// two-minute step to 12:01; t-u, a coder card whose limit's reset 11:00
-// passed; t-v, a big card waiting to 16:00 with no big freeze card open;
-// t-fr, the plain class's freeze card whose class resumed on its own; and
-// t-fd, a done freeze card. With the freeze cards unread, t-z's retry is
-// refused as unknown.
+// A retry on a frozen case presses the retry switch on the freeze card, whether a human's on rung 3 or
+// the project agent's on rung 2, and the factory's own rung 0 presses nothing. Every card the switch does not own is refused with its state and what follows.
 func TestActRetryOnAFrozenCaseRunsTheRetrySwitch(t *testing.T) {
 	ctx := context.Background()
 	r, store, objects, _, _ := newRetryRig(t)
@@ -765,10 +714,8 @@ func TestActRetryOnAFrozenCaseRunsTheRetrySwitch(t *testing.T) {
 	}
 }
 
-// The freeze card asks as a human card, and Retry now is its own answer: a
-// human's press on its case runs the retry switch on the card and ends the
-// case, rung 1's is refused as any answer of a human card is, and
-// the switch's refusal comes back as Act's with the case still open.
+// The freeze card's Retry now is its own answer. A human's press on its case runs the retry switch and
+// ends the case, rung 1's press is refused, and the switch's refusal comes back as Act's with the case still open.
 func TestTheFreezeCardsRetryNowRunsTheRetrySwitch(t *testing.T) {
 	ctx := context.Background()
 	g := newFactsRig(t)
@@ -877,10 +824,8 @@ func TestRetrySwitchPressOutlivesItsCaller(t *testing.T) {
 	}
 }
 
-// Hand-derived from a class that resumed on its own: the gateway's lapse
-// row lands this minute and the card's face closes itself 5 minutes on. A
-// press on it names that state and what follows, and moves nothing: the
-// hold stands, no card wakes, no row is written.
+// A press on a class that resumed on its own names that state and what follows. It moves nothing: the
+// hold stands, no card wakes and no row is written.
 func TestRetrySwitchRefusesAResumedClass(t *testing.T) {
 	resumedAt := time.Now().UTC().Truncate(time.Minute)
 	reset := resumedAt.Add(2 * time.Hour)

@@ -53,9 +53,8 @@ func caseURL(card string, id int) string {
 	return "/projects/" + casesProject + "/cards/" + card + "/cases/" + string(rune('0'+id))
 }
 
-// A card that holds cases at the human is one row of Needs you, the card
-// with the oldest face first, showing its oldest case with its place among
-// them; the carousel appears for more than one case and its arrows address
+// A card that holds cases at the human is one row of Needs you, showing its oldest case with
+// its place among them. The carousel appears for more than one case, and its arrows address
 // the neighbours by case id.
 func TestNeedsYouShowsOneRowPerCardAndACarouselForMany(t *testing.T) {
 	r := newRig(t)
@@ -135,12 +134,9 @@ func TestBoardReadKeepsTheCaseInView(t *testing.T) {
 	}
 }
 
-// The suggested answer's press sits on the case that is the card's live
-// ask, the newest live case an answer ends, and nowhere else. The board
-// shows the asks the store holds at the human: an older ask the minute pass
-// has not withdrawn yet is a page with no press, and so is an at-human ask
-// while a newer live ask is still with the ladder. A post that names
-// another case is refused with the live ask named.
+// The suggested answer's press sits on the case that is the card's live ask and nowhere
+// else. An older ask the minute pass has not withdrawn, and an at-human ask while a newer
+// live ask is with the ladder, are pages with no press. A post naming another case is refused.
 func TestAnswerFormsSitOnTheLiveAsksCaseOnly(t *testing.T) {
 	r := newRig(t)
 	seatCases(r)
@@ -222,10 +218,9 @@ func TestBoardReadMakesOneCaseReadAndNoDigest(t *testing.T) {
 	}
 }
 
-// A card is counted once: a merge card with its case reads as many need
-// you as the column holds, and a running card with a case at the human
-// shows in Needs you alone. The merge's answer is the opened card's,
-// once.
+// A card is counted once: a merge card with its case reads as many need you as the column
+// holds, and a running card with a case at the human shows in Needs you alone. The merge's
+// answer is the opened card's, once.
 func TestACardWithACaseCountsOnceAndShowsOnce(t *testing.T) {
 	r := newRig(t)
 	r.tasks.set("", factoryd.Task{ID: "t-mc", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 8, PRNumber: 10, BudgetEUR: 2},
@@ -261,11 +256,9 @@ func TestACardWithACaseCountsOnceAndShowsOnce(t *testing.T) {
 	}
 }
 
-// A plan's confirmation case with extra promises waiting opens on the first
-// of them on its small card; the plan's approval is the opened card's,
-// once: the extra promise's answers in its ask and, in its full brief, the
-// extra promises with their state. The small card holds no other raw text
-// of the revision: not its summary, its spec, its criteria.
+// A plan's confirmation case with extra promises opens on the first of them on its small
+// card. The plan's approval is the opened card's, once. The small card holds no other raw
+// text of the revision.
 func TestAPlansCaseHoldsItsApprovalOnce(t *testing.T) {
 	r := newRig(t)
 	holdoutsRig(r, factoryd.PlanQuestion{Kind: factoryd.QuestionConfirmation})
@@ -295,10 +288,8 @@ func TestAPlansCaseHoldsItsApprovalOnce(t *testing.T) {
 	}
 }
 
-// Every text the face reads is scrubbed: URL userinfo and a bearer value
-// come out masked in the card editor's summary and detail, the
-// recommendation the ask carries and the ask's info, which the opened card
-// shows.
+// Every text the face reads is scrubbed: URL userinfo and a bearer value come out masked in
+// the card editor's summary and detail, the ask's recommendation and its info.
 func TestCaseFaceMasksEveryTextItReads(t *testing.T) {
 	const url, bearer = "https://user:pass@git.example/x", "Authorization: Bearer abc123def456ghi789jkl012mno345"
 	r := newRig(t)
@@ -402,10 +393,8 @@ func TestAnswerFormsNeedTheQuestionsComment(t *testing.T) {
 	}
 }
 
-// A plan at its session cap has a session cap case and a pending plan
-// approval that case does not answer, its revision's question faced too:
-// the card is one row, counted once, and the plan's approval is the opened
-// card's, once.
+// A plan at its session cap has a session cap case and a pending plan approval that case
+// does not answer. The card is one row, counted once, and the approval is the opened card's.
 func TestACardsApprovalWithNoCaseOfItsOwnSitsInItsRow(t *testing.T) {
 	r := newRig(t)
 	planRig(r)
@@ -474,11 +463,9 @@ func TestCaseFaceScrubsTheQuestionAndNamesTheRecommendationsWriter(t *testing.T)
 	}
 }
 
-// The opened card shows the card editor's levels, masked: the headline as
-// the question with no why line under it, what the card spent in how many
-// sessions as the story, the
-// summary in the summary's place, each choice's effect sentence beside its
-// button and the detail in its fold, and the ask's info beside them.
+// The opened card shows the card editor's levels, masked: the headline as the question, the
+// spend as the story, the summary, each choice's effect beside its button and the detail in
+// its fold, and the ask's info beside them.
 func TestCaseFaceShowsTheEditMasked(t *testing.T) {
 	const url, bearer = "https://user:pass@git.example/x", "Authorization: Bearer abc123def456ghi789jkl012mno345"
 	r := newRig(t)
@@ -580,11 +567,9 @@ func TestAnAnswerNamingACaseWithNoLiveAskSaysSo(t *testing.T) {
 	}
 }
 
-// A card that holds a case and a pending resource request asks both as
-// pages of one carousel, the request first as it leads the card's asks, on
-// the board and on the opened card alike: the small card and the opened
-// card open on the same page and count 2 of them, and the next page asks
-// the case.
+// A card that holds a case and a pending resource request asks both as pages of one
+// carousel, the request first, on the board and on the opened card alike. Both open on the
+// same page and count 2, and the next page asks the case.
 func TestACasesCardAsksItsResourceRequestAsAPage(t *testing.T) {
 	r := newRig(t)
 	withRequestCards(r)

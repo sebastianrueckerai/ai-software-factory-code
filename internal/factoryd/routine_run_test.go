@@ -86,7 +86,13 @@ func (c *codeIssues) handler(t *testing.T) http.HandlerFunc {
 				return
 			}
 			n, _ := strconv.ParseInt(strings.TrimPrefix(path, "issues/"), 10, 64)
-			c.closed = append(c.closed, n)
+			var in map[string]string
+			if json.NewDecoder(r.Body).Decode(&in); in["body"] != "" {
+				c.issues[n-71] = in["title"] + "\n\n" + in["body"]
+				w.WriteHeader(http.StatusCreated)
+			} else {
+				c.closed = append(c.closed, n)
+			}
 			json.NewEncoder(w).Encode(map[string]any{}) // #nosec G104 -- test stub
 		case r.Method == http.MethodGet && strings.HasSuffix(path, "/labels"):
 			n, _ := strconv.ParseInt(strings.TrimSuffix(strings.TrimPrefix(path, "issues/"), "/labels"), 10, 64)
@@ -228,14 +234,9 @@ func onlyTask(t *testing.T, store *fakeStore) Task {
 	return Task{}
 }
 
-// The weekly bump at its due: a human card on the code repository, the
-// brief's text as its question with the run's provenance, waiting for its
-// face with no issue, its card_created recorded. The run stays open with
-// its card and its routine_ran event names the card, which pokes no one.
-// The card's question_asked row is held, so it pokes no one either; it
-// carries the labels human and routine and the decider line, the routine,
-// the run and the schedule, for the face's issue and poke. A human card
-// files the same under tell quiet. Hand-derived: no issue is filed.
+// The weekly bump at its due files a human card on the code repository, with
+// the brief as its question and no issue. The run stays open with its card, and
+// the card's question_asked row is held and pokes no one.
 func TestRoutineRunFilesAHumanCard(t *testing.T) {
 	ctx := context.Background()
 	r, store, issues, _ := routineRunner(t, humanBumpTree(t))
@@ -309,15 +310,9 @@ func TestRoutineRunFilesAHumanCard(t *testing.T) {
 	}
 }
 
-// The go action on the weekly bump's waiting card: the factory files the
-// work as an agent card in the shape every agent routine's card takes,
-// its objective the card's own words with who handed it over named (the
-// bump names no skill, so no skill line), and the run's row points at
-// the new card: the hold keeps holding and the run ends with the new
-// card, not the waiting one, which stays as it was for the close that
-// follows. A second go is refused: the run no longer names the card.
-// Hand-derived: the run's card has no issue before its face, so the
-// hand-over is the first issue, #71; the budget the fixture's default 2.
+// The go action on a waiting routine card files an agent card in the shape
+// every agent routine's card takes, and the run's row points at the new card.
+// A second go is refused because the run no longer names the card.
 func TestGoHandsTheCardOver(t *testing.T) {
 	ctx := context.Background()
 	r, store, issues, wf := routineRunner(t, humanBumpTree(t))
@@ -374,10 +369,8 @@ func TestGoHandsTheCardOver(t *testing.T) {
 	}
 }
 
-// Two hands race the go of one waiting card: the filing is slow, the
-// second hand arrives while the first is still filing, and the hand-over
-// claim refuses it, so the agent card is filed at most once. Hand-derived:
-// the run's card has no issue, so the refusal names it by its id.
+// Two hands race the go of one waiting card. The hand-over claim refuses the
+// second, so the agent card is filed at most once.
 func TestGoFilesOnceWhenTwoHandsRace(t *testing.T) {
 	ctx := context.Background()
 	r, store, issues, _ := routineRunner(t, humanBumpTree(t))
@@ -496,13 +489,9 @@ func TestGoRefusedAndAPlainCard(t *testing.T) {
 	}
 }
 
-// While the last run's card #781 is open, a routine that holds files
-// nothing: the run ends held, names the card in its note and keeps no
-// task of its own, so the card's end finds the run that filed it. A held
-// run is board material and pokes nobody, under tell inbox too (rule 7).
-// File files a second card beside it, which waits out of sight with no
-// issue until its case reaches a human. Once #781 ends, the next run
-// files.
+// While the last run's card is open, a routine that holds files nothing. The
+// run ends held, names the card in its note and keeps no task, and pokes
+// nobody. File files a second card, and once the first ends the next run files.
 func TestRoutineRunHeldWhileOpen(t *testing.T) {
 	ctx := context.Background()
 	onTime := time.Now().Truncate(time.Minute)
@@ -600,10 +589,9 @@ func TestRoutineRunSkipsOnce(t *testing.T) {
 	}
 }
 
-// A cron run that begins long after its due, the factory down at the
-// time: file-once files it as if on time, skip ends it skipped with the
-// time it missed in the factory's zone, Europe/Berlin. A skip routine's
-// run on time files.
+// A cron run that begins long after its due is filed as if on time under
+// file-once. Under skip it ends skipped with the missed time in the factory's
+// zone, and a skip routine on time files.
 func TestRoutineRunMissed(t *testing.T) {
 	ctx := context.Background()
 	due := time.Date(2026, 10, 12, 6, 0, 0, 0, berlin) // Mon 06:00, days before the test runs
@@ -632,12 +620,9 @@ func TestRoutineRunMissed(t *testing.T) {
 	}
 }
 
-// The audit at its twentieth merge: an agent card through the intake
-// every agent card the factory files takes, on the project's direct track,
-// queued and started, labelled routine, a label every repository carries.
-// Its objective is the routine's title and the brief,
-// its budget the policy's default (2 EUR in the fixture), and its issue
-// names the run. Tell inbox pokes the filing.
+// An agent routine files an agent card through the intake on the project's
+// direct track, queued and started, labelled routine. Its objective is the
+// title and brief, its budget the policy's default, and its issue names the run.
 func TestRoutineRunFilesAnAgentCard(t *testing.T) {
 	ctx := context.Background()
 	tree := humanBumpTree(t)
@@ -685,12 +670,9 @@ func TestRoutineRunFilesAnAgentCard(t *testing.T) {
 	}
 }
 
-// The live toggle, read when the run fires: a weekly-bump flipped to run
-// on its own files the agent card of a routine with no skill (no skill
-// line in its words); an audit flipped to need the human files a human
-// card that waits for its face, with its question and no issue; the undo follows the
-// config again; a pull-request routine ignores the toggle. Hand-derived:
-// the agent card's issue is #71, the budget the fixture's default 2.
+// The live toggle is read when the run fires. A weekly-bump flipped to run on
+// its own files an agent card, an audit flipped to need the human files a human
+// card, and a pull-request routine ignores the toggle.
 func TestRoutineRunNeedsMeToggle(t *testing.T) {
 	ctx := context.Background()
 	no, yes := false, true
@@ -789,12 +771,9 @@ func TestRoutineRunNeedsMeToggle(t *testing.T) {
 	}
 }
 
-// policy.yaml's template pass runs the registrar's pass over every
-// project: the cards it filed are the run's note, a pass that filed none
-// ends no change, and the factory's routine pokes no inbox, even under
-// tell inbox; its log line names it without a project. A failed pass
-// fails the attempt and leaves the run open, so the retry runs the pass
-// again.
+// policy.yaml's template pass runs the registrar's pass over every project.
+// The cards it filed are the run's note, and the factory's routine pokes no
+// inbox. A failed pass fails the attempt and leaves the run open for a retry.
 func TestRoutineRunRunsTheTemplatePass(t *testing.T) {
 	ctx := context.Background()
 	tree := humanBumpTree(t)
@@ -947,10 +926,9 @@ func TestRoutineRunRetryFilesTheCardWhoseRowFailed(t *testing.T) {
 	}
 }
 
-// A routine's card that ends ends the run that filed it: the final state
-// is its outcome, its cost the card's spend, and the run its note keeps.
-// A later run held while the card was open, which names it in its note
-// only, stays as it was.
+// A routine's card that ends ends the run that filed it, with the card's final
+// state as its outcome and its spend as the run's cost. A later held run stays
+// as it was.
 func TestTaskEndedFinishesTheRun(t *testing.T) {
 	ctx := context.Background()
 	store := newFakeStore()
@@ -1060,13 +1038,9 @@ func TestGoRefusedOnAProjectWithoutAgents(t *testing.T) {
 	}
 }
 
-// A long-waits report lists the cards whose case has been at a human for
-// more than 24 hours, oldest wait first: a case at the human 25 h and
-// another 30 h are listed, one at the human 23 h is not, nor a case that
-// left the human (resolved), nor one still with a rung (open). Both
-// lines name the card, the project, the ask and the first time at the
-// human. A second run the same day writes no second item, and a day
-// with no long wait writes none.
+// A long-waits report lists the cards whose case has been at a human for more
+// than 24 hours, oldest wait first. A resolved or open case is not listed, and
+// a second run the same day or a day with no long wait writes no item.
 func TestRoutineRunLongWaitsListsCardsPastADay(t *testing.T) {
 	ctx := context.Background()
 	tree := humanBumpTree(t)

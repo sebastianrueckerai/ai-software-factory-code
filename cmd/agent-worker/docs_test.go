@@ -13,10 +13,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 )
 
-// With DOCS_URL set the clone container also clones the document
-// repository's text files into ws/docs and leaves its images out; a
-// document repository that cannot be cloned leaves the task repository's
-// clone intact and records why, for the brief.
+// With DOCS_URL set the clone container also clones the document repository's text files into
+// ws/docs and leaves its images out. A document repository that cannot be cloned leaves the
+// task repository's clone intact and records why.
 func TestCloneModeClonesTheDocuments(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
@@ -110,10 +109,8 @@ func TestCloneModeClonesTheDocuments(t *testing.T) {
 	})
 }
 
-// A card's relative document links resolve against the clone, so the
-// agent reads the linked file instead of searching for it; neither .git
-// nor a symlink is a document. A session without a cloned document
-// repository has no links.
+// A card's relative document links resolve against the clone. A link to a missing document or
+// an issue with no links resolves to nothing.
 func TestBriefResolvesTheIssuesDocumentLinks(t *testing.T) {
 	dir := t.TempDir()
 	for _, name := range []string{"docs/plans/2026-10-14-lane-collapse.md", ".git/HEAD"} {

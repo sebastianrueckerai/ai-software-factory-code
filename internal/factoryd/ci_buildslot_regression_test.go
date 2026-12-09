@@ -9,17 +9,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 )
 
-// The CI queue p95 alert (factory.ci.job.queue): a build job whose runner
-// pod finished is held off a second VM for ciReclaimWindow, and the cap
-// handed its slot back only once the teardown had deleted every row of that
-// VM. A deleting server row counted as live — "its IP is not yet released" —
-// although its delete had been accepted: what still existed was the
-// firewall, which the provider answers resource_in_use for until the
-// server's attachment is gone, so the release gave up on it with its rows
-// left open. One teardown therefore pinned a slot through the reclaim window
-// plus the collector passes that finish an interrupted release, and builds
-// queued behind the two-VM cap waited minutes past it. A deleting row holds
-// no slot: its delete is already asked for, and the collector owns its rest.
+// A build job whose runner pod finished is held off a second VM for the reclaim
+// window. A deleting server row holds no slot, since its delete is already
+// asked for and the collector owns its rest.
 func TestCISpawnerReusesABuildSlotWhileItsFirewallStillDeleting(t *testing.T) {
 	kube := newFakeKube()
 	hub := &ciHub{jobs: []CIJob{{ID: 70, Name: "image", RunsOn: []string{"pr-untrusted-build"}, Status: "waiting"}}}

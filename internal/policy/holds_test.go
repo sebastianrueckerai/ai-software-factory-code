@@ -7,13 +7,8 @@ import (
 	"testing"
 )
 
-// The gate reserve holds a card's budget for its gates (issue #1636): a
-// session's call fits budget - spent - reserve, and its refused_budget
-// refusal at the session ceiling — the money stop — names what the card
-// spent and what the model review and the audit keep. A gate call keeps
-// the full budget - spent: the review and the audit of a card whose
-// sessions spent to the ceiling run without a fund, and a grant raises
-// the ceiling by its grant alone, the reserve whole.
+// The gate reserve holds a card's budget for its gates. A session's call fits budget minus spent minus
+// reserve, and its refusal names what the card spent and what the review and audit keep. A gate call keeps the full remainder, and a grant raises the ceiling by itself.
 func TestGateReserveCeiling(t *testing.T) {
 	db := testDB(t)
 	ctx := context.Background()

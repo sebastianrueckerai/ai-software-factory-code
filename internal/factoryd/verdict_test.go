@@ -84,14 +84,9 @@ func TestEffectiveVerdictAndOpenCriteria(t *testing.T) {
 	}
 }
 
-// The standing row of a criterion ranks the approver's over the gate's,
-// the gate's over the judgement call's and the judgement call's over the
-// review's of a run from before. A row of another kind than the plan's
-// criterion is stale: a revision that dropped the criterion and a later
-// one that brought its id back as another kind leave the old kind's rows
-// behind. Such a row never stands, so the gate's old row does not outrank
-// the review's fresh one, and a criterion with stale rows alone is never
-// judged.
+// A criterion's standing row ranks the approver's over the gate's, the gate's
+// over the judgement call's and that over an old review's. A row of another
+// kind than the plan's criterion is stale and never stands.
 func TestStandingRow(t *testing.T) {
 	inv := PlanCriterion{ID: "c1", Kind: CriterionInvariant}
 	jc1 := PlanCriterion{ID: "c1", Kind: CriterionJudgement}
@@ -267,10 +262,9 @@ func TestGrantCriteria(t *testing.T) {
 	}
 }
 
-// A grant counts the open criteria as the plan's close does: once the
-// integration card's merge is no record of the head its gate judged, the
-// review's met on c1 judges no head on main and settles nothing, so the
-// grant covers c1 beside c2 and c3.
+// A grant counts the open criteria as the plan's close does: a review's met
+// row judges no head on main once the merge is no record of it, so it settles
+// nothing.
 func TestGrantCriteriaCountsAsTheCloseDoes(t *testing.T) {
 	ctx := context.Background()
 	s := seedVerdictPlan(t, "t-plan", "t-int", "done")
@@ -346,10 +340,8 @@ func featureAnswer(string) string {
 	return `{"verdict":"approve","summary":"the wiring is sound","strict_improvement":true,"findings":[]}`
 }
 
-// The integration card's review reads its own diff in one call. It judges
-// no criterion: the criteria gate settles the test, invariant and
-// judgement ones and the approver the human ones, so the review writes no
-// row.
+// The integration card's review reads its own diff in one call and judges no
+// criterion. The criteria gate and the approver settle them, so it writes no row.
 func TestIntegrationReviewJudgesNoCriterion(t *testing.T) {
 	r, store := featureRunner(t, "I", map[string]int64{"A": 11, "B": 12}, featureDiffs)
 	ll := &fakeLiteLLM{answer: featureAnswer}
@@ -422,10 +414,8 @@ func TestIntegrationReviewBudgetRefusalIsANote(t *testing.T) {
 	}
 }
 
-// Pinned at HEAD: the integration card's review the month cap refuses
-// leaves its trace on the pull request (the comment with the note), the
-// timeline (the model_review step) and the facts (the attempt, never
-// reviewed), and writes no verdict row.
+// A review the month cap refuses leaves its trace on the pull request, the
+// timeline and the facts, and writes no verdict row.
 func TestRefusedIntegrationReviewLeavesItsTrace(t *testing.T) {
 	task := gateTask
 	task.Source, task.Parent, task.PlanKey, task.IssueNumber = SourcePlan, "t-plan", "I", 9
@@ -658,11 +648,8 @@ func TestPlanCloseCheckClosesAndGaps(t *testing.T) {
 	}
 }
 
-// A denied criteria ask is matched on its kind and the criteria its spec
-// names, not on its words: a gap denied under the words of an older
-// factory, and a never-judged ask denied under another cause, do not ask
-// again for the same criteria; a denied ask of other criteria does not
-// hold a new one.
+// A denied criteria ask holds on its kind and its criteria, not on its words:
+// the same criteria do not ask again, other criteria do.
 func TestADeniedCriteriaAskHoldsOnItsCriteria(t *testing.T) {
 	ctx := context.Background()
 	deny := func(t *testing.T, s *fakeStore, kind, reason, spec string) {
@@ -754,12 +741,8 @@ func TestGrantAgainOnTheSameRevision(t *testing.T) {
 }
 
 // The close tells a judgement that never happened from one that failed:
-// with the cards final and the criteria gate run without a row for them,
-// criteria without a row file one criteria_rerun
-// ask naming the criteria gate for its own and the human for the human
-// ones, whatever the review's note, the unmet ones named beside them;
-// unmet rows alone file today's gap ask. A pending ask of either kind
-// stops the other, and the close resolves both.
+// criteria without a row file a criteria_rerun ask, unmet rows alone file the
+// gap ask. A pending ask of either kind stops the other.
 func TestPlanCloseCheckSplitsNeverJudgedFromUnmet(t *testing.T) {
 	ctx := context.Background()
 	note := "model review refused by the gateway (refused_month_cap): month headroom 0.00 EUR"
@@ -1022,10 +1005,8 @@ func TestPlanCloseCheckAddsNoCommentAfterAllChildrenDone(t *testing.T) {
 	}
 }
 
-// closePlan closes the plan's open issue with its comment, as factoryd's
-// own close, before it records plan_closed: 15 closed plans stood open. A
-// plan whose issue a person closed already gets its comment once and no
-// second close.
+// closePlan closes the plan's open issue with its comment before it records
+// plan_closed. An issue a person closed already gets its comment once.
 func TestClosePlanClosesItsIssue(t *testing.T) {
 	ctx := context.Background()
 	want := []string{"#1 Every card of this plan is done or closed, so the plan is closed."}
@@ -1186,7 +1167,7 @@ func TestCriteriaPassLeavesAPlanUnderReplan(t *testing.T) {
 		status string
 		replan bool
 	}{{"queued", true}, {"closed", true}, {"closed", false}} {
-		cr, _, _ := newTestRunner(t, Task{ID: "t-other", Kind: "agent", Track: policy.TrackDirect, Repository: "sf/code"}, newFakeKube(), &fakeObjectStore{})
+		cr, _, _, _ := soloRig(t, Task{ID: "t-other", Kind: "agent", Track: policy.TrackDirect, Repository: "sf/code"})
 		cs := seedVerdictPlan(t, "t-plan", "t-int", "done")
 		cr.store, cr.forgejo = cs, planIssues(t)
 		p := cs.tasks["t-plan"]
@@ -1213,10 +1194,8 @@ func TestCriteriaPassLeavesAPlanUnderReplan(t *testing.T) {
 	}
 }
 
-// A plan at rest is a final one with no replan pending, done or failed,
-// and a closed one whatever its step: a person's close ends a pending
-// replan. Each closes once its cards are, and a done or failed one not
-// under its replan.
+// A plan at rest is a final one with no replan pending, or a closed one. Each
+// closes once its cards are final, and a done or failed one not under a replan.
 func TestPlanCloseCheckClosesAFinalPlan(t *testing.T) {
 	ctx := context.Background()
 	for status, closes := range map[string]int{"done": 0, "failed": 0, "closed": 1} {
@@ -1509,11 +1488,9 @@ func TestClosedPlanCardKeepsItsCriteriaApprovalUntilAnApproverCloses(t *testing.
 	}
 }
 
-// The production hold reads the same rule as the close: rows the gate wrote
-// at the head of the closed integration card settle nothing, so c1 and c3
-// stay open and hold the merged plan, and a person's close of the plan card
-// closes nothing while they do. Once a run on main is on record for the
-// cards as they stand, the rows settle and nothing is open.
+// The production hold reads the close's rule: rows written at a head that
+// never reached main settle nothing and hold the plan open. A run on main
+// settles them.
 func TestPlanOpenHoldsOnRowsOffMain(t *testing.T) {
 	ctx := context.Background()
 	s := seedVerdictPlan(t, "t-plan", "t-int", "closed")
@@ -1545,10 +1522,9 @@ func TestPlanOpenHoldsOnRowsOffMain(t *testing.T) {
 	}
 }
 
-// A human's confirmation of the delivered cards meets every open
-// criterion at once, their line the evidence, and the sweep that follows
-// ends the request and closes the plan. A child not done or merged
-// refuses naming the child; nothing open records nothing.
+// A human's confirmation of the delivered cards meets every open criterion
+// with their line as evidence, and the sweep closes the plan. A child not done
+// or merged refuses naming it.
 func TestConfirmDeliveredCriteria(t *testing.T) {
 	ctx := context.Background()
 	s := seedVerdictPlan(t, "t-plan", "t-int", "done")
@@ -1664,10 +1640,9 @@ func TestConfirmDeliveredCriteria(t *testing.T) {
 	}
 }
 
-// PlanDelivered: a card done, merged or closed, the last with no successor
-// (a replan cut it, or a person closed it), delivers; a card failed or
-// still running does not, and is named; a card cut into a successor
-// stands as the successor, open while it runs.
+// PlanDelivered takes a done, merged or closed card with no successor. A card
+// failed or running does not deliver and is named. A card cut into a successor
+// stands as the successor.
 func TestPlanDeliveredTakesAClosedCard(t *testing.T) {
 	ctx := context.Background()
 	for _, c := range []struct {
@@ -1698,12 +1673,9 @@ func TestPlanDeliveredTakesAClosedCard(t *testing.T) {
 	}
 }
 
-// A plan whose integration card ended closed with no pull request (it
-// proved and pushed nothing) and three gate criteria never judged takes
-// the human's confirmation with their line: three met rows of source
-// approver on the integration card, the line their evidence. An empty
-// line is refused while a card ended closed, and taken once every card
-// is done or merged.
+// A plan whose integration card closed with no pull request takes the human's
+// confirmation of its never-judged gate criteria as approver rows. An empty
+// line is refused while a card ended closed.
 func TestConfirmDeliveredCriteriaOverAClosedIntegrationCard(t *testing.T) {
 	ctx := context.Background()
 	seed := func(status string) *fakeStore {
@@ -1767,10 +1739,8 @@ func offMainPlan(t *testing.T) *fakeStore {
 	return s
 }
 
-// The gate's met rows on a head that never reached main settle nothing:
-// beside the human's waiver of c2, their confirmation meets c1 and c3 over
-// the gate's rows, and the sweep approves the criteria request and closes
-// the plan.
+// The gate's met rows on a head that never reached main settle nothing. The
+// human's confirmation meets those criteria and the sweep closes the plan.
 func TestConfirmOverGateRowsOffMainClosesThePlan(t *testing.T) {
 	ctx := context.Background()
 	s := offMainPlan(t)
@@ -1874,10 +1844,8 @@ func TestPlanCloseCheckAsksNoGapWhileASuccessorRuns(t *testing.T) {
 	}
 }
 
-// A granted card answers a gap before the next ask: while a delta due
-// stands undrafted, no gap ask opens and a pending one is withdrawn as
-// approved by factoryd, so a later identical gap asks again; a card still
-// running withdraws it the same way.
+// A granted card answers a gap before the next ask: while a delta due stands
+// undrafted or a card runs, no gap ask opens and a pending one is withdrawn.
 func TestPlanCloseCheckAsksNoGapWhileADueStands(t *testing.T) {
 	ctx := context.Background()
 	s := seedVerdictPlan(t, "t-gap", "t-gap-int", "done")
@@ -1934,13 +1902,9 @@ func TestPlanCloseCheckAsksNoGapWhileADueStands(t *testing.T) {
 	}
 }
 
-// Rows the gate wrote at the head of an integration card that closed
-// unmerged judged no head on main and settle nothing, an invariant's as a
-// test criterion's: the plan is not closed on them, the gate runs on
-// main's head m1 and first withdraws them (a timeline line names them),
-// and its rows decide. The invariant met on main closes the plan (c1
-// stands on the approver's row); a test criterion red on main keeps the
-// plan open and opens the gap ask naming it.
+// Rows the gate wrote at the head of a closed unmerged integration card settle
+// nothing. The gate runs on main, withdraws them and its rows decide: a met
+// invariant closes the plan, a red test criterion opens the gap ask.
 func TestPlanCloseJudgesOffMainRowsOnMain(t *testing.T) {
 	ctx := context.Background()
 	for _, c := range []struct {
@@ -1999,15 +1963,9 @@ func TestPlanCloseJudgesOffMainRowsOnMain(t *testing.T) {
 	}
 }
 
-// An approver's Close of a plan with a merged card waives only the
-// criteria nothing settles. A criterion the gate's newest run on main met
-// (its record at 10-02 12:00) stays met, though the human closed the
-// failed card since and the gate has not run for the cards as they stand.
-// It is waived when that met holds no more: a card merged after the run
-// (10-03), the newest record of a run names no met (a later cut whose rows
-// read failed), or the criterion was met only at the head of a closed
-// card's unmerged pull request. The human criterion c2, which no row
-// settles, is waived in every case.
+// An approver's Close waives only the criteria nothing settles. A criterion
+// the gate's newest run on main met stays met, unless that met holds no more.
+// A human criterion is waived in every case.
 func TestCloseHeldPlanKeepsWhatTheGateMetOnMain(t *testing.T) {
 	ctx := context.Background()
 	ran := time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC)
@@ -2079,15 +2037,9 @@ func TestCloseHeldPlanKeepsWhatTheGateMetOnMain(t *testing.T) {
 	}
 }
 
-// The reviewer's cases: the gate's run on the merged integration card's
-// pull request (started 10-02 11:00, its outcome at 12:00) met c1, the gap
-// ask on c3 opened, and a human closed the plan card, so the gate never
-// runs again. Then the work that met c1 left main: the revert pass marked
-// the integration card reverted, dated 10-03 after the run, or dated 08:00
-// before it, as a revert that merged on main before the run and that the
-// pass found only after; or a card merged at 11:30, while the run ran. An
-// approver's Close waives c1 with c3, and a writer's Close of a plan whose
-// open criteria the run had all met is refused for want of an approver.
+// A gate run's met rows count for the close only while main still holds the
+// work. Once a revert or a later merge undoes it, an approver's Close waives
+// the criterion and a writer's Close is refused.
 func TestCloseHeldPlanTakesNoMetFromARunMainNoLongerHolds(t *testing.T) {
 	ctx := context.Background()
 	revert := func(at time.Time) func(*fakeStore) {
@@ -2153,13 +2105,8 @@ func TestCloseHeldPlanTakesNoMetFromARunMainNoLongerHolds(t *testing.T) {
 	}
 }
 
-// A run on the merged integration card's pull request whose merge was
-// already reverted on main, though the revert pass had not marked it yet,
-// met c1 and c3 at a head main no longer holds. Once the pass marks the
-// card reverted, those rows settle nothing: the plan does not close, the
-// gate is due again for the plan as it stands and runs on main's head m1,
-// withdrawing c1 and c3 first, and its rows decide: c1 red on main asks
-// the gap.
+// A gate run whose merge main had already reverted settles nothing once the
+// revert pass marks the card. The gate is due again on main and its rows decide.
 func TestARevertMarkedAfterTheRunMakesTheGateDueOnMain(t *testing.T) {
 	ctx := context.Background()
 	r, s, calls := mainGatePlan(t, nil, func(*fakeStore) {}, func(call int, s *fakeStore, taskID string) (CriteriaResult, error) {
@@ -2193,19 +2140,9 @@ func TestARevertMarkedAfterTheRunMakesTheGateDueOnMain(t *testing.T) {
 	}
 }
 
-// Rule (a) counts the integration card's rows as main's only when its pull
-// request merged at the head its gate judged. Feature card F (the
-// foundation) merged and its gate-judged work stands in c1's met row,
-// which the integration card's gate wrote at head h1. While the merge ask
-// waited, F's merge was reverted on main (dated 08:00, before the
-// integration card merged at 09:00), and the press synced the pull request
-// to h2 and merged it without a gate run. The plan does not close: the
-// gate runs on main's head, withdraws c1 and c3, finds c1 red, and the gap
-// ask opens. When the pull request merged at h1, the gate's head, the rows
-// settle and the plan closes with no gate run. A human's merge in Forgejo
-// of another head (h3) runs the gate on main as the sync does, and so does
-// a merge at h1 when the gate read another head's checks, which leaves its
-// record without a head.
+// The integration card's rows count as main's only when its pull request
+// merged at the head its gate judged. Any other head, or a revert of the work,
+// runs the gate on main and withdraws the rows.
 func TestPlanGateCountsRowsOnlyForTheHeadThatMerged(t *testing.T) {
 	ctx := context.Background()
 	for _, c := range []struct {
@@ -2285,11 +2222,8 @@ func waivedOn(ctx context.Context, s *fakeStore, id string) []string {
 	return waived
 }
 
-// A run on main cut after it wrote rows (its judgement step failed) wrote
-// them for main's head: they stand. Rows for every criterion close the plan
-// on the next pass; a criterion it left without a row runs the gate once
-// more, and after the second cut the rerun ask names it, the human's
-// confirmation with their evidence settles it, and the plan closes.
+// A run on main cut after it wrote rows keeps them. A criterion without a row
+// runs the gate once more, then the rerun ask names it and a human settles it.
 func TestCriteriaGateOnMainCutAfterItsRowsDoesNotHang(t *testing.T) {
 	ctx := context.Background()
 	cut := errors.New("the judgement calls timed out")
@@ -2326,12 +2260,9 @@ func TestCriteriaGateOnMainCutAfterItsRowsDoesNotHang(t *testing.T) {
 	})
 }
 
-// A plan with no merged card and no approver's row is visited by no open
-// group and, once the run on main withdrew the rows of its closed
-// integration card, by no row: the sweep still visits it, as every
-// last-round plan at rest with criteria and no plan_closed. Main's branch
-// unreadable for good cuts the first run (Forgejo's 404); the next sweep
-// runs the gate again, and its rows close the plan.
+// The sweep visits a plan at rest with criteria and no plan_closed, even when
+// no group and no row marks it. A cut run on main is run again and its rows
+// close the plan.
 func TestCriteriaPassVisitsAPlanWhoseRowsWereWithdrawn(t *testing.T) {
 	ctx := context.Background()
 	fj := &prForgejo{mainHead: "m1", branchGone: true}
@@ -2364,15 +2295,9 @@ func TestCriteriaPassVisitsAPlanWhoseRowsWereWithdrawn(t *testing.T) {
 	}
 }
 
-// A card of the plan that ends after the gate's last run makes the gate due
-// again on main: a delta card done with nothing pushed (its proofs met at
-// main), the failed integration card retried and closed, or retried and
-// failed again after its own gate met the criteria at a head that never
-// merged, which settles nothing. The first run
-// on main finds c1 red and the gap ask opens; once the card ends, a second
-// run finds c1 green and the plan closes. Each state of the cards keeps
-// the attempt bound: a gate that errors after the card ends runs twice for
-// that state and then asks, however many passes follow.
+// A card that ends after the gate's last run makes the gate due again on main.
+// Each state of the cards keeps the attempt bound: a gate that errors runs
+// twice for that state and then asks.
 func TestCriteriaGateRunsAgainWhenACardEndsAfterIt(t *testing.T) {
 	ctx := context.Background()
 	redThenGreen := func(call int, s *fakeStore, taskID string) (CriteriaResult, error) {
@@ -2443,12 +2368,9 @@ func TestCriteriaGateRunsAgainWhenACardEndsAfterIt(t *testing.T) {
 	}
 }
 
-// The gate on main judged c1 unmet and the gap ask opened; a card granted
-// for it wrote met rows at its own pull request's head and closed
-// unmerged. Those rows judged no head on main: the plan does not close on
-// them. The card's end makes the gate due again: it runs on main a second
-// time, withdraws the card's rows, finds c1 still red, and the gap ask
-// on c1 opens again.
+// Met rows a delta card wrote at its own unmerged pull request's head judge no
+// head on main. The card's end makes the gate run on main again, which
+// withdraws them and keeps the gap ask open.
 func TestPlanCloseIgnoresTheRowsOfADeltaCardThatNeverMerged(t *testing.T) {
 	ctx := context.Background()
 	r, s, calls := mainGatePlan(t, nil, integrationAs("closed", 0, ""), func(_ int, s *fakeStore, taskID string) (CriteriaResult, error) {
@@ -2482,13 +2404,9 @@ func TestPlanCloseIgnoresTheRowsOfADeltaCardThatNeverMerged(t *testing.T) {
 	}
 }
 
-// A plan whose integration card ended closed closes once a delta card of the
-// plan whose own pull request reached main, done or merged, stands and its
-// gate met every criterion on the rows. A delta card done with nothing
-// merged (its work was on main already) judged no head on main: the gate
-// is queued to run on main, and the ask stands meanwhile. A merged card a
-// later revision dropped is no delta card: the rows judge no head on main,
-// and while that card is merged, not final, the ask is withdrawn.
+// A plan whose integration card closed closes once a delta card that reached
+// main has its gate rows meeting every criterion. A delta card with nothing
+// merged queues the gate on main, and a dropped merged card withdraws the ask.
 func TestPlanCloseTakesADeltaCardTheGateMet(t *testing.T) {
 	ctx := context.Background()
 	key := deltaKey("t-plan", 1, []PlanCatch{{Detail: "c1 grant 9"}})
@@ -2542,11 +2460,8 @@ func TestPlanCloseTakesADeltaCardTheGateMet(t *testing.T) {
 	}
 }
 
-// The integration card's rows judge main when it merged (09:00) and no
-// card of the plan merged or was reverted after it, by merge time, not by
-// finish: a card merged at 08:00 and done at 10:00 leaves them on main, one
-// merged at 09:30 does not, nor one reverted at 10:00, nor the integration
-// card's own revert.
+// The integration card's rows judge main only if no card of the plan merged
+// or was reverted after it, by merge time and not by finish time.
 func TestPlanGateReadsMergeTimesAndReverts(t *testing.T) {
 	ctx := context.Background()
 	at := func(h, m int) *time.Time { v := time.Date(2026, 10, 1, h, m, 0, 0, time.UTC); return &v }
@@ -2665,11 +2580,9 @@ func sweep(ctx context.Context, r *Runner) {
 	r.CriteriaGatePass(ctx)
 }
 
-// A done plan whose gate-judged criteria hold no row waits for the
-// criteria gate instead of asking: the gate runs once on the integration
-// card, which holds the gate reserve of the policy (0.40 EUR) free: a card
-// with 0.00 EUR left is raised by 0.40, one with 0.20 left by 0.20, one
-// with 4.00 left not at all. Its rows close the plan with no ask.
+// A done plan whose gate-judged criteria hold no row waits for the gate
+// instead of asking. The gate runs on the integration card with the policy's
+// gate reserve raised to free, and its rows close the plan with no ask.
 func TestCriteriaGatePassRunsTheGateOnTheReserve(t *testing.T) {
 	ctx := context.Background()
 	for _, c := range []struct {
@@ -2737,17 +2650,9 @@ func TestCriteriaGatePassRunsPastThePassBound(t *testing.T) {
 	}
 }
 
-// What a gate pass does with a gate that is cut, escalates, writes no rows,
-// cannot be recorded, cannot read its pull request or has no room under the
-// card's ceiling: the runs it makes, the ask it opens and the budget it
-// leaves. A cut gate runs once more, then the human is asked. A lost
-// outcome write leaves an attempt that started with no outcome, which the
-// next pass counts as a cut. A run is not made when its start cannot be
-// recorded. The test
-// policy's card ceiling is 5.00 and its reserve 0.40: ceiling 5.20 over
-// 5.00 spent refuses 0.40, 4.60 spent of 5.00 leaves 0.40 with no raise,
-// 5.30 spent of 5.00 (left -0.30) is raised by 0.70 to leave 0.40. A
-// server error leaves the gate due, a missing pull request asks.
+// A gate pass makes the runs, opens the ask and leaves the budget that a cut,
+// failed, unrecorded or unreadable gate calls for. A cut gate runs once more,
+// then the human is asked, and the card ceiling bounds the reserve it raises.
 func TestCriteriaGatePassRunsAndAsks(t *testing.T) {
 	ctx := context.Background()
 	lose := func(drop func(Event) bool, timeline bool) func(*testing.T, *Runner, *fakeStore) {
@@ -2957,12 +2862,9 @@ func integrationAs(status string, pr int64, merge string) func(*fakeStore) {
 	}
 }
 
-// A plan card a human closes while the gate's run on main's head runs,
-// after the run withdrew the closed integration card's rows and before it
-// wrote one, leaves the plan with no row and no merge: no row and no open
-// group brings the sweep back to it. Its run on main's head on record does:
-// the sweep visits the closed plan, nothing holds production, and the plan
-// closes.
+// A plan card a human closes while the gate runs on main leaves no row and no
+// merge. The run on record brings the sweep back, nothing holds production
+// and the plan closes.
 func TestCriteriaPassClosesAPlanClosedDuringItsRunOnMain(t *testing.T) {
 	ctx := context.Background()
 	r, s, calls := mainGatePlan(t, nil, integrationAs("closed", 2085, ""), func(_ int, s *fakeStore, _ string) (CriteriaResult, error) {
@@ -2986,15 +2888,9 @@ func TestCriteriaPassClosesAPlanClosedDuringItsRunOnMain(t *testing.T) {
 	}
 }
 
-// An integration card whose work reached main through no pull request of
-// its own leaves the gate criteria to the criteria gate on main's head: a
-// card closed with no pull request (it proved and pushed nothing), one
-// closed with its pull request unmerged, a done one with no pull request,
-// one failed into a successor that is done, and one failed with none. The
-// gate runs once on m1 with pr 0, its ran record carries pr 0, its rows
-// close the plan, and no ask opens. A done card whose pull request merged
-// keeps the gate on that head, h9; an integration card still running runs
-// no gate.
+// An integration card whose work reached main through no pull request of its
+// own leaves the criteria to one gate run on main's head, and its rows close
+// the plan with no ask. A merged card keeps the gate on its head.
 func TestPlanCloseRunsTheGateAtMainWhenTheIntegrationCardPushedNothing(t *testing.T) {
 	ctx := context.Background()
 	failedIntoDone := func(s *fakeStore) {
@@ -3052,11 +2948,9 @@ func TestPlanCloseRunsTheGateAtMainWhenTheIntegrationCardPushedNothing(t *testin
 	}
 }
 
-// The gate on main's head keeps the gate's attempts: checks still running
-// at m1 record pending and spend no attempt, a pass within the bound reads
-// m1's checks alone, and once they conclude the gate runs again on the
-// same attempt and its rows close the plan. A gate that errors is cut
-// twice, and then the criteria_rerun ask opens.
+// The gate on main's head keeps its attempts: running checks record pending
+// and spend none, and a gate that errors is cut twice before the criteria_rerun
+// ask opens.
 func TestCriteriaGateAtMainKeepsTheAttempts(t *testing.T) {
 	ctx := context.Background()
 	t.Run("pending", func(t *testing.T) {
@@ -3474,11 +3368,8 @@ func TestCriteriaGateRunsOnceForEachRoundsIntegrationCard(t *testing.T) {
 	}
 }
 
-// While the second attempt runs, its rows (started 1, cut 1, started 2)
-// count two attempts, but the gate runs in this process: the minute's
-// criteria pass opens no ask, comments on no issue and records no
-// approval_requested row. The run's met rows then close the plan, with
-// no ask ever opened.
+// A gate that runs in this process is no cut. The criteria pass opens no ask
+// and records no request, and the run's met rows close the plan.
 func TestCriteriaGateRunningIsNoCut(t *testing.T) {
 	ctx := context.Background()
 	fj := &prForgejo{pulls: map[int64]string{9: `{"number":9,"state":"closed","merged":true,"head":{"sha":"h9"},"base":{"ref_name":"main"}}`}}
@@ -3524,11 +3415,9 @@ func TestCriteriaGateRunningIsNoCut(t *testing.T) {
 	}
 }
 
-// A pass in the middle of a run decides nothing on the rows of the
-// moment. The gate writes c1 and c3 met, the pass runs, then the gate takes
-// c3's row back, as it does for a criterion its pod did not reach. The
-// plan does not close mid-run; after the run c3 stands never judged and
-// the human is asked about c3 alone.
+// A pass in the middle of a run decides nothing on the rows of the moment.
+// The plan does not close mid-run, and after it the human is asked about the
+// criterion left never judged alone.
 func TestCriteriaGateRunLeavesThePlanAlone(t *testing.T) {
 	ctx := context.Background()
 	closesDuring := -1
@@ -3551,11 +3440,8 @@ func TestCriteriaGateRunLeavesThePlanAlone(t *testing.T) {
 	}
 }
 
-// A run that starts while a close check reads: the check passed the
-// running guard before the run began and then read the run's started row,
-// attempt 2 after a cut, so two attempts and the gate not due. It asks
-// nothing: the run's outcome decides. Once that outcome is a second cut,
-// the next pass asks.
+// A run that starts while a close check reads asks nothing, because the run's
+// outcome decides. Once that outcome is a second cut, the next pass asks.
 func TestCriteriaGateStartedDuringTheCloseCheck(t *testing.T) {
 	ctx := context.Background()
 	r, s := gatePlan(t, 5, 5, func(*fakeStore) func(context.Context, string, int64, string, string) (CriteriaResult, error) {
@@ -3745,10 +3631,8 @@ func TestPlanCloseWords(t *testing.T) {
 	}
 }
 
-// A done plan with ten open criteria and a merged card: the close waives
-// all ten with the note and records plan_closed with its words in the same
-// write, so a sweep right after finds the plan closed and changes nothing,
-// whether or not the issue has closed yet. The plan's pending criteria ask
+// The close of a done plan waives its open criteria and records plan_closed in
+// one write, so a later sweep changes nothing. The plan's pending criteria ask
 // ends with it.
 func TestCloseHeldPlanRecordsPlanClosedWithTheWaivers(t *testing.T) {
 	ctx := context.Background()
@@ -3913,13 +3797,9 @@ func reruns(s *fakeStore) []Event {
 	})
 }
 
-// A plan's criteria case whose gate last ran on aaa while main stands at
-// bbb runs the gate once more, on main, on rung 0: one rerun row naming
-// the integration card, the cards' mark and bbb, the plan in the gate's
-// queue, the gate due again past its done run, one step of rung 0, and the
-// case held at rung 0 for the gate's 50 minutes and one minute's pass. The
-// queued gate holds it again, and once the gate left the queue the step
-// stops the row, wherever main stands then.
+// A criteria case whose gate last ran before main moved runs the gate once
+// more on main with one rerun row. The queued gate holds the case, and once it
+// left the queue the step stops the row.
 func TestTheCriteriaGateRunsOnceMoreWhenMainMoved(t *testing.T) {
 	ctx := context.Background()
 	r, s, fj, c, _ := rerunRig(t, "bbb", "aaa", nil)
@@ -3968,11 +3848,9 @@ func TestTheCriteriaGateRunsOnceMoreWhenMainMoved(t *testing.T) {
 	}
 }
 
-// The rerun row fires where main moved past the gate's last judgment and
-// a gate-judged criterion is open: not on main still at the run's commit,
-// not on a case whose open criterion only a human judges, and on a gap the
-// integration card's own pull request gate left, with no run on record.
-// A main it cannot read hands the case up with why.
+// The rerun row fires where main moved past the gate's last judgment and a
+// gate-judged criterion is open. A main it cannot read hands the case up with
+// why.
 func TestTheRerunRowFiresOnlyWhereTheGateCouldMeetACriterion(t *testing.T) {
 	ctx := context.Background()
 	for _, tc := range []struct {
@@ -4013,10 +3891,8 @@ func TestTheRerunRowFiresOnlyWhereTheGateCouldMeetACriterion(t *testing.T) {
 	})
 }
 
-// The rerun row fires only where the gate would run on main now: under a
-// pending replan, on a closed plan card and on a plan whose close row
-// stands it does not fire, with main moved past the gate's run, and the
-// case climbs at once, with no hold.
+// The rerun row does not fire under a pending replan, on a closed plan card or
+// on a plan whose close row stands. The case climbs at once with no hold.
 func TestTheRerunRowFiresOnlyWhereTheGateWouldRun(t *testing.T) {
 	ctx := context.Background()
 	for _, tc := range []struct {
@@ -4044,10 +3920,8 @@ func TestTheRerunRowFiresOnlyWhereTheGateWouldRun(t *testing.T) {
 	}
 }
 
-// The gate run again meets every open criterion on main: it runs on main's
-// head, not on the integration card's pull request, the close check then
-// resolves the criteria request by factoryd, and the outcomes on record
-// are the old run, the rerun and the new run, each the first attempt.
+// A rerun that meets every open criterion runs on main's head, and the close
+// check then resolves the criteria request by factoryd.
 func TestARerunThatMeetsTheCriteriaResolvesTheRequestByFactoryd(t *testing.T) {
 	ctx := context.Background()
 	r, s, _, c, calls := rerunRig(t, "bbb", "aaa", gateMet)
@@ -4160,10 +4034,8 @@ func TestCriteriaGatePassEndsPendingChecksPastTheBound(t *testing.T) {
 	}
 }
 
-// A restart between the started record of a later run and its outcome
-// leaves started newest: the bound still counts from the first pending
-// record, so a gate run past it that finds the checks running ends as ran
-// instead of recording a fresh pending.
+// A restart leaves the started record newest. The pending bound still counts
+// from the first pending record, so a run past it ends as ran.
 func TestCriteriaGatePassKeepsThePendingBoundAcrossARestart(t *testing.T) {
 	ctx := context.Background()
 	r, s, calls, now := pendingGate(t, []string{checksRunning}, CriteriaResult{Pending: true})

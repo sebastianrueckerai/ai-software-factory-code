@@ -11,10 +11,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
-// Requires a disposable Postgres. The card_brief migration moves a
-// human's summary into the summary, so no text a human wrote is lost,
-// keeps its column for the factoryd of the release before, and gives every row an empty why line and a checked
-// brief. A second run changes nothing.
+// Requires a disposable Postgres. The card_brief migration moves a human's summary into the
+// summary, so no text a human wrote is lost, and gives every row an empty why line and a
+// checked brief. A second run changes nothing.
 func TestCardBriefMigrationKeepsTheHumansSummary(t *testing.T) {
 	ctx := context.Background()
 	db, err := sql.Open("pgx", schematest.DSN(t, "factoryd_card_brief"))

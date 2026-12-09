@@ -54,10 +54,12 @@ func (r *Registrar) TemplateUpdates(ctx context.Context) (cards int, err error) 
 }
 
 // templateUpdate renders p's template as the seed does and compares main's
-// .forgejo/ files with it, deploy/smoke.sh, which the card that owns
-// deploy/ fills, only when main lacks it, and its whole deploy/ when main
-// has none. It keeps the pull request to the files that differ: opened,
-// brought to them, or closed when none does.
+// .forgejo/ files with it. The files of factory/, the factory's own part of
+// a project such as factory/update.yaml, and deploy/smoke.sh, which the card
+// that owns deploy/ fills, come only when main lacks them: the project owns
+// them after. Its whole deploy/ comes when main has none. It keeps the pull
+// request to the files that differ: opened, brought to them, or closed when
+// none does.
 func (r *Registrar) templateUpdate(ctx context.Context, p Project) (Change, error) {
 	if p.TemplateFiles == nil {
 		return "", fmt.Errorf("template %q is not in the configuration version in force", p.Template)
@@ -77,7 +79,8 @@ func (r *Registrar) templateUpdate(ctx context.Context, p Project) (Change, erro
 			want[path], why[path] = content, "deploy/ missing"
 			continue
 		}
-		if !strings.HasPrefix(path, ".forgejo/") && path != "deploy/smoke.sh" {
+		factorys := strings.HasPrefix(path, ".forgejo/")
+		if !factorys && !strings.HasPrefix(path, "factory/") && path != "deploy/smoke.sh" {
 			continue
 		}
 		have, _, err := f.FileContent(ctx, repo.Owner, repo.Name, "main", path)
@@ -86,7 +89,7 @@ func (r *Registrar) templateUpdate(ctx context.Context, p Project) (Change, erro
 			want[path], why[path] = content, "missing"
 		case err != nil:
 			return "", err
-		case path != "deploy/smoke.sh" && !bytes.Equal(have, content):
+		case factorys && !bytes.Equal(have, content):
 			want[path], why[path] = content, "differs"
 		}
 	}

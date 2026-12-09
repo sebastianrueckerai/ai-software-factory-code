@@ -63,8 +63,7 @@ func TestSettledCards(t *testing.T) {
 // version, in force and pinned as 7.
 func filePlanRig(t *testing.T) (*Runner, *fakeStore, *fakeKube) {
 	t.Helper()
-	kube := newFakeKube()
-	r, _, store := newTestRunner(t, recordPlanTask(), kube, &fakeObjectStore{})
+	r, kube, _, store := soloRig(t, recordPlanTask())
 	v := fixtureVersion(t)
 	r.cfg.Policy = func() policy.Version { return v }
 	r.cfg.PolicyVersion = func(_ context.Context, id int64) (policy.Version, bool, error) { return v, id == 7, nil }
@@ -175,10 +174,8 @@ func TestFilePlanFilesARoundOnTopOfTheSettled(t *testing.T) {
 	}
 }
 
-// A key of round 1 whose card failed into a successor that merged is
-// settled as a merged card is, the same in the planner's last plan and in
-// the round's filing: the last plan leaves all three cards of round 1 out,
-// and the filing puts their entries first.
+// A key of round 1 whose card failed into a merged successor is settled as a merged card is.
+// The planner's last plan leaves those cards out, and the round's filing puts their entries first.
 func TestARoundSettlesAKeyItsSuccessorMerged(t *testing.T) {
 	rig := func(t *testing.T) (*Runner, *fakeStore, *fakeKube, Plan) {
 		t.Helper()
@@ -380,10 +377,8 @@ func TestRunPlanReadsTheTimelineOnce(t *testing.T) {
 	}
 }
 
-// The planner's last plan leaves out the merged cards of earlier rounds,
-// which factoryd keeps, and carries none of factoryd's round stamps. A
-// round with nothing settled, and a person's replan of a plan filed
-// before rounds, read as today.
+// The planner's last plan leaves out the merged cards of earlier rounds and carries none of
+// factoryd's round stamps. A round with nothing settled and a plan filed before rounds read as before.
 func TestRunPlanShowsTheRoundWithoutTheSettled(t *testing.T) {
 	round2 := roundOne()
 	round2.Round, round2.Cards = 0, []PlanCard{}
@@ -526,10 +521,8 @@ func fileRound(t *testing.T, r *Runner, store *fakeStore, n int) ChildrenResult 
 	return res
 }
 
-// A round files its own cards. The merged cards of earlier rounds are
-// looked up for the plan's comment alone: no issue, dependency, branch or
-// start of theirs, though one started from an old card. The comment lists
-// every card with its issue and its round.
+// A round files its own cards. The merged cards of earlier rounds are looked up for the plan's
+// comment alone, with no issue, dependency, branch or start. The comment lists every card.
 func TestFileRevisionFilesOnlyTheRound(t *testing.T) {
 	one, two := roundOne(), twoRounds()
 	one.Cards[1].From, two.Cards[1].From = "links-old", "links-old"
@@ -609,10 +602,8 @@ func TestTheLastRoundFilesOverASettledDeployOwner(t *testing.T) {
 	}
 }
 
-// The plan's comment names the round: the outline still to plan, or that
-// the round is the last. A later round's table carries each card's round,
-// and its details blocks are the round's cards. A plan filed before rounds
-// reads as before.
+// The plan's comment names the round: the outline still to plan, or that the round is the last.
+// A later round's table carries each card's round, and a plan filed before rounds reads as before.
 func TestPlanCommentNamesTheRound(t *testing.T) {
 	details := func(body string) []string {
 		var out []string
@@ -756,10 +747,8 @@ func TestDeltaCardJoinsTheLastRound(t *testing.T) {
 	}
 }
 
-// The question bound is the writer's (the last step's filing): a stored revision
-// whose answered question runs to 400 characters, as one filed before the
-// bound may, still files its round, and a delta round on it still files
-// its card.
+// The question bound is the writer's. A stored revision whose answered question runs to 400
+// characters still files its round, and a delta round on it still files its card.
 func TestStoredPlanKeepsAQuestionOverTheBound(t *testing.T) {
 	long := []PlanQuestion{{Text: strings.Repeat("q", 400), Choices: []string{"7 days", "30 days"}}}
 	two := twoRounds()
@@ -793,10 +782,8 @@ func TestDeltaCardIsAFeature(t *testing.T) {
 	}
 }
 
-// A card that breaks a plan rule goes back to the model with the rule it
-// broke, and the corrected answer files: the grant holds through one
-// wrong answer. The second call's input labels the refused answer itself:
-// what it holds, then the answer as the model gave it and the rule.
+// A card that breaks a plan rule goes back to the model with the rule it broke, and the
+// corrected answer files. The second call's input labels the refused answer and the rule.
 func TestDeltaRoundCorrectsABrokenRule(t *testing.T) {
 	broken := `{"card": {"directories": [], "title": "Fix the stats", "why": "So each redirect counts once in the stats.", "summary": "It counts each redirect once. A test follows two redirects and reads two clicks.", "brief": "Count each redirect once.", "depends_on": ["nowhere"], ` +
 		`"acceptance": [{"criterion": "redirect_302", "text": "TestStats in internal/stats: two redirects: clicks 2"}], "size": "small"}}`
@@ -919,10 +906,8 @@ func catchesOfKind(t *testing.T, store *fakeStore, kind string) int {
 	return n
 }
 
-// A delta round whose three calls time out ends refused once, although the
-// pass's own context ends before the round does: the round's reads and
-// writes run on its own context. The timeout is recorded as a timeout, and
-// the prompt's list of refused answers holds none.
+// A delta round whose three calls time out ends refused once, although the pass's own context
+// ends first, because the round's reads and writes run on its own context.
 func TestDeltaPassRefusesATimedOutRoundOnceBeyondThePass(t *testing.T) {
 	model := &fakeLiteLLM{content: `{}`, delay: 400 * time.Millisecond}
 	r, store, objs := deltaPassRig(t, model, 100*time.Millisecond)
@@ -973,10 +958,8 @@ func TestDeltaPassRefusesARoundOfCutAnswers(t *testing.T) {
 const deltaCardAnswer = `{"card": {"directories": [], "title": "Fix the stats", "why": "So each redirect counts once in the stats.", "summary": "It counts each redirect once. A test follows two redirects and reads two clicks.", "brief": "Count each redirect once.", "depends_on": ["stats"], ` +
 	`"acceptance": [{"criterion": "redirect_302", "text": "TestStats in internal/stats: two redirects: clicks 2"}], "size": "small"}}`
 
-// DeltaPass runs a due round: the card is filed under its deterministic
-// key and the due is marked filed. The first round starts although less
-// than a whole round of the live bound is left, as after a supervisor
-// timeout raised since boot.
+// DeltaPass runs a due round: the card is filed under its deterministic key and the due is
+// marked filed. The first round starts although less than a whole round of the bound is left.
 func TestDeltaPassRunsADueRound(t *testing.T) {
 	model := &fakeLiteLLM{content: deltaCardAnswer}
 	r, store, _ := deltaPassRig(t, model, time.Second)
@@ -1017,10 +1000,8 @@ func TestDeltaRoundFilesOneCardForADueRunTwice(t *testing.T) {
 	}
 }
 
-// Each delta pass starts after the plan the last one ended on: a plan
-// whose round stays due (the gateway answers 500) does not hold back the
-// plan after it. A pass with less than a round left runs its first round
-// only.
+// Each delta pass starts after the plan the last one ended on, so a plan whose round stays due
+// does not hold back the next plan. A pass with less than a round left runs its first round only.
 func TestDeltaPassGoesRoundRobin(t *testing.T) {
 	model := &fakeLiteLLM{status: 500}
 	r, store, _ := deltaPassRig(t, model, time.Minute)
@@ -1209,11 +1190,8 @@ func setStatus(store *fakeStore, id, status string) {
 // roundTwoStep is the replan step that starts roundRig's second round.
 var roundTwoStep = []ReplanStep{{Origin: ReplanRound, Revision: 1, Round: 2, Time: replanAt}}
 
-// A plan whose round is done and whose outline still holds parts goes
-// back to its planner for the next round: the replan step of round 2,
-// the plan queued with its counters at zero and its workflow reopened,
-// its open issue left as it is. The second check finds the plan queued
-// and does nothing.
+// A plan whose round is done and whose outline still holds parts goes back to its planner for
+// the next round, with its counters at zero and its workflow reopened. A second check does nothing.
 func TestRoundCheckStartsTheNextRound(t *testing.T) {
 	r, store, fj := roundRig(t)
 	for check := 1; check <= 2; check++ {
@@ -1252,11 +1230,8 @@ func TestRoundCheckFollowsACardsSuccessor(t *testing.T) {
 	}
 }
 
-// A plan whose issue a writer closed when its next round would start was
-// closed by a person, whose close the webhook did not end: the plan card
-// ends closed, nothing starts and the issue stays closed, as when the
-// round's step was written and its reopen lost. The close check then
-// closes the group, every card being done.
+// A plan whose issue a writer closed when its next round would start ends closed, though the
+// webhook did not end it. Nothing starts, the issue stays closed, and the close check closes the group.
 func TestRoundCheckEndsAPlanWhoseIssueIsClosed(t *testing.T) {
 	ctx := context.Background()
 	for _, written := range []bool{false, true} {
@@ -1282,11 +1257,8 @@ func TestRoundCheckEndsAPlanWhoseIssueIsClosed(t *testing.T) {
 	}
 }
 
-// A close the webhook does not count does not count at a round's start
-// either: an author without write access, the bot account without
-// factoryd's record of its close, a timeline that names no closer. The
-// issue opens again and the round starts. The bot's close factoryd
-// recorded ends the plan, as a writer's does.
+// A close the webhook does not count does not count at a round's start either: an author without
+// write access, the bot without factoryd's record, a timeline with no closer. The round starts.
 func TestRoundCheckCountsTheWebhooksClosesAlone(t *testing.T) {
 	ctx := context.Background()
 	for _, tc := range []struct {
@@ -1455,12 +1427,9 @@ func TestCriteriaPassStartsTheNextRound(t *testing.T) {
 	}
 }
 
-// Review Focus 5: a person's replan of a plan whose round is complete
-// files the next round, and its step names it; the round check then adds
-// no step and no reopen, though the plan is done again, its reopen lost.
-// A round that still runs replans itself, and a plan filed before rounds
-// replans as it did: their step names no round. A last round that is
-// complete files a round after it.
+// A human's replan of a plan whose round is complete files the next round and its step names it.
+// The round check then adds no step and no reopen. A running round or a plan filed before
+// rounds replans as before.
 func TestReplanAfterACompleteRoundFilesTheNext(t *testing.T) {
 	ctx := context.Background()
 	r, store, _ := roundRig(t)
@@ -1512,10 +1481,8 @@ func TestReplanAfterACompleteRoundFilesTheNext(t *testing.T) {
 	}
 }
 
-// A round's replan opens its planner's record with the round, and the
-// merged cards of earlier rounds, which the plan keeps as they are, have
-// no line, file or branch there: a card of the round that closed has. A
-// person's replan that files a round says so after its opener.
+// A round's replan opens its planner's record with the round. The merged cards of earlier rounds
+// have no line, file or branch there, and a card of the round that closed has.
 func TestReplanRecordOpensARound(t *testing.T) {
 	ctx := context.Background()
 	record := func(t *testing.T, step map[string]any, closed bool) replanRecord {
@@ -1554,10 +1521,8 @@ func TestReplanRecordOpensARound(t *testing.T) {
 	}
 }
 
-// A round's filing records its cards, in filing order, on the plan's
-// issue once, with the parts still to plan or that it is the last round;
-// the plan's replanned step and its event name them. An old card gets no
-// step, and no card is counted kept or dropped.
+// A round's filing records its cards in filing order on the plan's issue once, with the parts
+// still to plan or that it is the last round. An old card gets no step and is not counted.
 func TestRecordReplanOfARound(t *testing.T) {
 	ctx := context.Background()
 	console := extras(2)
@@ -1647,13 +1612,9 @@ func deltaAnswerOf(t *testing.T, s string) DeltaAnswer {
 	return a
 }
 
-// A one-card plan whose card is its own integration takes a delta card:
-// the plan's first-round shape (one foundation card, no feature card
-// behind the integration card) does not judge the delta card, and the
-// card may name the integration card it builds on. The delta card joins
-// the integration card's round, which then holds two cards, so the
-// integration card no longer carries the plan's test criteria: the
-// delta card itself cites them and its directories hold their suite.
+// A one-card plan whose card is its own integration takes a delta card. The first-round shape
+// does not judge it, and it joins the integration card's round, which then holds two cards.
+// The delta card cites the test criteria and its directories hold their suite.
 func TestOneCardPlanTakesADeltaCard(t *testing.T) {
 	p := testPlan()
 	p.Round = 1
@@ -1675,10 +1636,8 @@ func TestOneCardPlanTakesADeltaCard(t *testing.T) {
 	}
 }
 
-// A done plan in its last round whose issue a writer closed, the webhook
-// missed, ends closed on the sweep, as the webhook's close does; a close
-// that does not count (the bot's, unrecorded) leaves it done, and so does
-// an open issue.
+// A done plan in its last round whose issue a writer closed, with the webhook missed, ends closed
+// on the sweep. A close that does not count leaves it done, and so does an open issue.
 func TestRoundCheckEndsAClosedPlanInItsLastRound(t *testing.T) {
 	ctx := context.Background()
 	last := roundOne()
@@ -1724,10 +1683,9 @@ func deltaInputOf(t *testing.T, model *fakeLiteLLM) []deltaCriterion {
 	return in.Criteria
 }
 
-// The delta round hands the planner each open criterion with its state: unmet
-// from its row, or never judged, beside it the reason of the criteria gate's
-// run on the plan as it stands. A run on an earlier state of the plan, its
-// mark another, gives no reason.
+// The delta round hands the planner each open criterion with its state, unmet or never judged,
+// and the reason of the criteria gate's run on the plan as it stands. A run on an earlier state
+// gives no reason.
 func TestTheDeltaRoundNamesEachCriterionsStateAndTheGatesReason(t *testing.T) {
 	const reason = "The required checks were still running on abcdef12 after 50 minutes"
 	for _, tc := range []struct {
@@ -1775,11 +1733,8 @@ func TestTheDeltaRoundNamesEachCriterionsStateAndTheGatesReason(t *testing.T) {
 	}
 }
 
-// The delta round reads the criteria as the plan's close does: once the
-// integration card's merge is no record of the head its gate judged, its
-// rows judge no head on main and settle nothing, so links_crud and
-// all_green, met on those rows, are open beside redirect_302, and each is
-// never judged on rows that settle.
+// The delta round reads the criteria as the plan's close does. Once the integration card's merge
+// is no record of the head its gate judged, its rows settle nothing, so those criteria are open.
 func TestTheDeltaRoundReadsTheCriteriaAsTheCloseDoes(t *testing.T) {
 	ctx := context.Background()
 	model := &fakeLiteLLM{content: `{"card": {"title": "x"}}`}

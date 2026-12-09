@@ -12,14 +12,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
-// Requires a disposable Postgres. The merge_case_review migration gives a
-// live merge case opened before RequestCase wrote them the facts the
-// merge's face reads, from its approval's spec: whether the model review
-// approved the head (an approve with no note), the review's verdict when
-// it ran, and how many findings the review and the security audit raised.
-// A case that holds them keeps them; an ended case, a case of another kind
-// and a case whose spec holds no review stay as they are; no merge case
-// keeps the review's summary; and a second run changes nothing.
+// Needs a disposable Postgres. The migration gives a live merge case opened before RequestCase
+// wrote them the facts the merge's face reads, from its approval's spec. A case that holds them,
+// an ended case, a case of another kind and a case with no review stay as they are, and a second run changes nothing.
 func TestMergeCaseReviewMigrationGivesOldCasesTheReviewsPick(t *testing.T) {
 	ctx := context.Background()
 	db, err := sql.Open("pgx", schematest.DSN(t, "factoryd_merge_case_review"))

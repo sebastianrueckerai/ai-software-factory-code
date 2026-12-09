@@ -172,10 +172,8 @@ func TestOneAnswerCommentEndsOneCase(t *testing.T) {
 	}
 }
 
-// An answer row that names its case resolves that case, not the newest
-// ask, and nothing when that case ended. A row with no case whose comment
-// already answered a case of the card (Act resolved it first) ends no
-// second one.
+// An answer row that names its case resolves that case, not the newest ask, and nothing when that
+// case ended. A row with no case whose comment already answered a case of the card ends no second one.
 func TestAnAnswerNamingItsCaseResolvesThatCase(t *testing.T) {
 	s := caseEventStore(t)
 	askAgent(t, s, "Which file should change?", 27001)
@@ -300,12 +298,8 @@ func answerOn(t *testing.T, s *PGStore, taskID string, issue int64, kind, actor,
 	}
 }
 
-// The reply-alone contract, seeded as a table of all six kinds: a live
-// ask of every kind whose ladder line reads "A reply alone starts no attempt" —
-// the five caps and the budget floor — stays live under a
-// question_answered row that names no action, the webhook's copy of a
-// comment on the card's issue, and each card's newest live ask is
-// unchanged, the budget floor's fund ask included.
+// A reply alone starts no attempt. A live ask of each of the six kinds stays live under a
+// question_answered row that names no action, and each card's newest live ask is unchanged.
 func TestAnEmptyAnswerKeepsAReplyAloneAskLive(t *testing.T) {
 	ctx := context.Background()
 	s := caseEventStore(t)
@@ -339,10 +333,8 @@ func TestAnEmptyAnswerKeepsAReplyAloneAskLive(t *testing.T) {
 	}
 }
 
-// An answer that carries its action still answers a cap ask: a
-// question_answered row naming extend with agent time resolves the
-// agent-time cap case, and a session_granted row at a session cap
-// resolves it as today, a grant being itself the action.
+// An answer that carries its action still answers a cap ask. A question_answered row naming
+// extend with agent time resolves the agent-time cap case, and so does a session_granted row.
 func TestAnActionBearingAnswerStillResolvesACapAsk(t *testing.T) {
 	ctx := context.Background()
 	s := caseEventStore(t)
@@ -471,11 +463,8 @@ func TestEveryWayOutOfPendingEndsTheMergeCase(t *testing.T) {
 	}
 }
 
-// A decision whose signal failed is undone: the merge case it resolved is
-// open again at rung 0 with a step of rung 0 by factoryd, handed up, that
-// says why, and no second case opens, so the digest reads no answer that
-// changed nothing. The wake it carried before its end gives way to one due
-// now: the case climbs again at once.
+// A decision whose signal failed is undone. The merge case it resolved opens again at rung 0 with
+// a step by factoryd that says why, and no second case opens. Its earlier wake gives way to one due now.
 func TestUndecideApprovalReopensTheMergeCaseItsDecisionResolved(t *testing.T) {
 	ctx := context.Background()
 	s := caseEventStore(t)
@@ -552,12 +541,9 @@ func TestAPlanAnswerResolvesItsQuestionsCase(t *testing.T) {
 	}
 }
 
-// A planner's row opens its case open at rung 0, due at the row, with no
-// step: the case climbs to its face. The identical re-file's confirmation,
-// which the factory answers in the same filing (settled), opens its case
-// with no wake, so no rung takes it before that answer. A face's row whose
-// case ended opens no case again, and an answer row whose question holds
-// no stored answer resolves nothing.
+// A planner's row opens its case at rung 0 with no step, and the case climbs to its face. An
+// identical re-file's confirmation opens its case with no wake. A face's row whose case ended
+// opens none, and an answer row with no stored answer resolves nothing.
 func TestAPlannersRowOpensItsCaseOnTheRungs(t *testing.T) {
 	ctx := context.Background()
 	s := caseEventStore(t)
@@ -769,10 +755,8 @@ func withRoom(detail map[string]any) map[string]any {
 	return detail
 }
 
-// An ask that names no case still opens its case and is stamped with the
-// case's id, so the desk finds it; a proposal on one of two cases at the
-// human lands on its own case's face alone, and a recommendation's words
-// show only when it names an answer.
+// An ask that names no case still opens its case and is stamped with the case's id, so the desk
+// finds it. A proposal on one of two cases lands on its own case's face alone.
 func TestTheDeskFindsEveryAskByItsCaseAndAProposalLandsOnItsOwn(t *testing.T) {
 	ctx := context.Background()
 	s := caseEventStore(t)
@@ -882,12 +866,8 @@ func TestTheBoardReadsOnlyTheAskRowsOfItsOwnCard(t *testing.T) {
 	}
 }
 
-// CreateHumanCard writes the card's row and its ask row in one transaction:
-// an ask the store refuses leaves no card, the ask row carries the card's id
-// and issue, a card of the id that stands answers itself and writes no
-// second ask, a plan card whose key already has its row answers that row and
-// writes no second ask, and the ask of the card, held for its face, opens
-// its case on the rungs.
+// CreateHumanCard writes the card's row and its ask row in one transaction, or neither. An
+// existing card or plan key answers itself and writes no second ask, and the ask opens its case.
 func TestCreateHumanCardWritesTheCardAndItsAskOrNeither(t *testing.T) {
 	ctx := context.Background()
 	s := caseEventStore(t)
@@ -931,13 +911,8 @@ func TestCreateHumanCardWritesTheCardAndItsAskOrNeither(t *testing.T) {
 	}
 }
 
-// Every way a card comes to ask leaves it a live case: a human card filed
-// with its ask and an agent's ask by its words open one that climbs from
-// rung 0, an ask that names its case at a rung is its face and passes the
-// door only once rung 2 handed the case up, an ask by words that meets its
-// live case at a rung leaves it there, and so does a restart's ask again.
-// An ask with no words is refused, so no event stands for it and no card
-// is filed with it.
+// Every way a card comes to ask leaves it a live case. A new ask opens one that climbs from rung
+// 0, an ask that meets its live case leaves it there, and an ask with no words is refused.
 func TestEveryAskingCardHoldsALiveCase(t *testing.T) {
 	ctx := context.Background()
 	s := caseEventStore(t)
@@ -1030,10 +1005,8 @@ func TestEveryAskingCardHoldsALiveCase(t *testing.T) {
 	}
 }
 
-// The criteria pass resolves a plan's criteria_rerun requests on every pass;
-// with none pending it decides nothing, so the plan's criteria case, which
-// its pending criteria request owns and which opens at rung 0, stays live
-// until that request is decided.
+// The criteria pass resolves a plan's criteria_rerun requests on every pass. With none pending it
+// decides nothing, so the plan's criteria case stays live until that request is decided.
 func TestAResolveWithNothingDecidedLeavesThePlansCriteriaCase(t *testing.T) {
 	ctx := context.Background()
 	s := caseEventStore(t)
@@ -1068,11 +1041,8 @@ func TestAResolveWithNothingDecidedLeavesThePlansCriteriaCase(t *testing.T) {
 	}
 }
 
-// Three asks reach the human at their opening, through the door, with no
-// wake: the judgment budget's card and the factory's month cap card, whose
-// kinds the kind table names exceptions, with the face's step of rung 3
-// alone, and the chat's escalation, whose filing is rung 2's step before
-// it. Each case is the human's, on rung 3.
+// Three asks reach the human at their opening, through the door, with no wake: the judgment
+// budget's card, the factory's month cap card and the chat's escalation. Each case is on rung 3.
 func TestTheThreeAsksAtOnceReachTheHumanThroughTheDoor(t *testing.T) {
 	ctx := context.Background()
 	s := caseEventStore(t)

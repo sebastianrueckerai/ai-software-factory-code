@@ -9,12 +9,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 )
 
-// A revision's card that continues an old card goes on with its raises. By
-// hand: the old card raised one session, 30 minutes of agent time, 200
-// lines and its ceiling to 9.00, above the policy's 5.00; the new row holds
-// the same four, at the size's own budget, and one card_extended row names
-// the old card with pool false. An old card whose ceiling stays at the
-// policy's passes no ceiling on.
+// A revision's card that continues an old card goes on with its raises: sessions,
+// agent time, lines and the raised ceiling. One card_extended row names the old
+// card, and an old card whose ceiling stays at the policy's passes none on.
 func TestFileChildrenCarriesTheRaisesOfTheCardItContinues(t *testing.T) {
 	ctx := context.Background()
 	pinned := fixtureVersion(t)

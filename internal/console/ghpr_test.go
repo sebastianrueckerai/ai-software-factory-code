@@ -13,12 +13,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
-// An export in mode pull_requests adds no push mirror, stores its mode,
-// which the projects page shows with the last sync and Sync latest beside
-// Remove, and gives its project's failed cards one more try; an unknown
-// mode is refused. Sync latest answers at once and runs factoryd's sync as
-// the approver, its result one github_synced row, a failure's too; a
-// writer is refused, and a project without an export answers 404.
+// An export in mode pull_requests adds no push mirror, stores its mode and shows it on the
+// projects page. Sync latest runs factoryd's sync as the approver and records one
+// github_synced row. An unknown mode, a writer and a project without an export are refused.
 func TestGithubPullRequestMode(t *testing.T) {
 	r := newRig(t)
 	ck, s := r.loggedIn(t)

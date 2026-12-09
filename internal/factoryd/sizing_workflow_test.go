@@ -77,10 +77,9 @@ func TestSizingKeepsASmallCardDirect(t *testing.T) {
 	}
 }
 
-// A person's card the sizing finds medium turns plan-track before any
-// coding session: the card is running when BecomePlan runs, the program
-// runs again on the plan card's config, and the planner's clean revision
-// files its cards.
+// A person's card the sizing finds medium turns plan-track before any coding session: the card is
+// running when BecomePlan runs, the program runs again on the plan card's config, and the planner's
+// clean revision files its cards.
 func TestSizingSendsAMediumCardToThePlanLoop(t *testing.T) {
 	h, calls := toPlanHarness(t, becomeSwitched, timedSession{res: pushed("s1", "c1")})
 	h.taskConfig, h.state.Source = sizedConfig(), "webhook"
@@ -382,10 +381,8 @@ func TestAThinIssuesAnswerIsScreenedBeforeTheSizing(t *testing.T) {
 	}
 }
 
-// The sizing and the planner read the answers the screening passed, from
-// the workflow: a comment the outsider posts after the wait, here during
-// the sizing, reaches neither the sizing nor the planner, and no screening
-// reads it.
+// The sizing and the planner read the answers the screening passed, from the workflow: a comment
+// the outsider posts after the wait reaches neither of them, and no screening reads it.
 func TestAThinIssuesLaterCommentReachesNeitherTheSizingNorThePlanner(t *testing.T) {
 	h, _ := toPlanHarness(t, becomeSwitched, timedSession{res: pushed("s1", "c1")})
 	h.taskConfig, h.state.Source, h.state.Standing = sizedConfig(), "webhook", harness.StandingOutside

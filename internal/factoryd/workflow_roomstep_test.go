@@ -17,10 +17,8 @@ import (
 	"go.temporal.io/sdk/workflow"
 )
 
-// A card of 50 minutes, 42 used, waits 3 hours in the room step. The
-// session's window is the 150 minutes the card's agent time gives it, not
-// shortened by the wait, and the 50 minute cap does not end the card: no
-// clock of the card ran in the step.
+// A card of 50 minutes, 42 used, waits 3 hours in the room step. The session window is the 150
+// minutes the agent time gives it, not shortened by the wait, and the cap does not end the card.
 func TestTheRoomWaitIsAStepBeforeTheSessionAndRunsNoClockOfTheCard(t *testing.T) {
 	cfg := testWorkflowConfig
 	cfg.MaxSessions, cfg.WallClockCap = 4, 50*time.Minute
@@ -34,11 +32,7 @@ func TestTheRoomWaitIsAStepBeforeTheSessionAndRunsNoClockOfTheCard(t *testing.T)
 			h.windows = append(h.windows, activity.GetInfo(ctx).StartToCloseTimeout)
 			return pushed("s4", "c4"), nil
 		})
-	h.onChecks(ChecksResult{State: ChecksSuccess})
-	h.signalAfter(6*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q, finals %v", final, h.finals)
-	}
+	h.mergedAfterChecks(t, 6*time.Hour)
 	i := slices.Index(*order, ActivityAwaitRoom)
 	if i < 0 || i+1 >= len(*order) || (*order)[i+1] != ActivityRunSession || slices.Contains((*order)[i+2:], ActivityAwaitRoom) {
 		t.Fatalf("activities %q, want one AwaitRoom right before the one RunSession", *order)
@@ -63,11 +57,7 @@ func TestASessionThatLostItsRoomWaitsForRoomAgain(t *testing.T) {
 			}
 			return pushed("s1", "c1"), nil
 		})
-	h.onChecks(ChecksResult{State: ChecksSuccess})
-	h.signalAfter(3*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q, finals %v", final, h.finals)
-	}
+	h.mergedAfterChecks(t, 3*time.Hour)
 	var seq []string
 	for _, a := range *order {
 		if a == ActivityAwaitRoom || a == ActivityRunSession {
@@ -89,11 +79,7 @@ func TestARunFromBeforeTheRoomStepHasNoRoomStep(t *testing.T) {
 	h.env.OnGetVersion("room-step", workflow.DefaultVersion, versionRoomStep).Return(workflow.DefaultVersion)
 	order := h.activityOrder()
 	h.onSessions(pushed("s1", "c1"))
-	h.onChecks(ChecksResult{State: ChecksSuccess})
-	h.signalAfter(3*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q, finals %v", final, h.finals)
-	}
+	h.mergedAfterChecks(t, 3*time.Hour)
 	if slices.Contains(*order, ActivityAwaitRoom) || h.sessions[0].RoomWaited {
 		t.Fatalf("activities %q, RoomWaited %v; want no room step", *order, h.sessions[0].RoomWaited)
 	}

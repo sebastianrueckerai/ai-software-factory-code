@@ -80,10 +80,9 @@ const wantSizingQuestion = "Your step sizes one card before any coding session r
 	"Which size fits the whole change the issue asks for, its tests included?\n\n" +
 	"Sizes by changed lines: small at most 300, medium at most 600, large anything more. Which size fits the whole change the card in `state` needs?"
 
-// The label model sizes a small card at 0.96, above small's 0.9: the
-// card stays direct at a small card's budget, and the card's line is
-// code's, with the probability. The question is the step's paragraph and
-// bounds, the sizes in their fixed order, the state the card's issue.
+// The label model sizes a small card above small's bound, so the card stays
+// direct at a small card's budget. The card's line is code's, with the
+// probability.
 func TestSizeCardKeepsASmallCardDirect(t *testing.T) {
 	ll := sizedBy("small", 0.96)
 	r, store, objects := sizingRig(t, sizingCard(), ll)
@@ -127,12 +126,9 @@ func TestSizeCardSendsAMediumCardToThePlanner(t *testing.T) {
 		"model": "label", "p": 0.91, "plan": true, "held_cents": 500.0, "budget_eur": 5.0})
 }
 
-// A label below its bound never stands alone: the class's review model
-// answers the same question as a typed answer, on the card's account
-// under sizing, and the card's line names the alias that answered, the
-// label and why. Medium at 0.55 is below 0.70, small at 0.85 below
-// small's 0.90; 0.6996 reads 0.70 at two decimals, so it shows at four
-// below 0.7000. Big's size huge, twice, is no size: premium answers it.
+// A label below its bound never stands alone. The class's review model answers
+// the same question as a typed answer, and the card's line names the alias
+// that answered, the label and why.
 func TestSizeCardAsksTheChatModelBelowTheBound(t *testing.T) {
 	for _, tc := range []struct {
 		label, answer, why, by string
@@ -513,10 +509,9 @@ func TestSizeCardWithoutAReviewModel(t *testing.T) {
 		"reason": "the card's classes name no model for sizing, which answers below the label's bound"})
 }
 
-// The sizing reads the answers the workflow passes in beside its issue: a
-// thin issue's screened answer reaches its state, and a comment the
-// author posted after the wait, which the intake events keep as well,
-// does not.
+// The sizing reads the answers the workflow passes in beside its issue. A thin
+// issue's screened answer reaches its state, and a comment the author posted
+// after the wait does not.
 func TestSizeCardReadsTheAuthorsAnswers(t *testing.T) {
 	ll := sizedBy("small", 0.96)
 	r, store, _ := sizingRig(t, sizingCard(), ll)

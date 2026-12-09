@@ -86,14 +86,9 @@ func aheadRow() factoryd.CaseFacts {
 		SessionCap: 4, AgentTimeCapS: 60 * 60, MonthLeftEUR: 50}
 }
 
-// The give_room proposal names the room the member presses Do it on, as
-// RoomFor works it out when the proposal is made: the count the call
-// names, 1 when it names none, and the money left out when it says so. On
-// the ahead-of-time row 2 more aim at 3: 2 starts, 3 x 14 - 18 = 24
-// minutes, 3 x 1.20 - 2.10 = 1.50 EUR and a budget of 7.50, past the 7.00
-// limit by 0.50; 1 more aims at 2: 1 start, 10 minutes and 0.30 EUR. With
-// 0.10 EUR left this month, which pays for no session's worth, no proposal
-// is made, and the agent reads why.
+// The give_room proposal names the room the human presses Do it on, as RoomFor works it out.
+// It names the count the call gives, one when none, and the money left out when the call says so.
+// With too little money left for a session's worth, no proposal is made and the agent reads why.
 func TestGiveRoomProposalNamesTheRoom(t *testing.T) {
 	for args, room := range map[string]string{
 		`{"task_id":"t-cap","sessions":2,"text":"go"}`:               `2 sessions' worth (24 min, 1.50 EUR, the spend limit raised from 7.00 to 7.50 EUR and 2 more sessions to start)`,

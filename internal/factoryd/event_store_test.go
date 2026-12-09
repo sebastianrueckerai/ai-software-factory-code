@@ -9,21 +9,11 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 func TestPGStoreEventsRecordAndList(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.db.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE events CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE events CASCADE`)
 	id1, err := s.Record(ctx, Event{Repository: "sf/r", TaskID: "t-1", IssueNumber: 5, Kind: EventCardFiled, Actor: "alice", Via: ViaButton, Detail: map[string]any{"track": "direct"}})
 	if err != nil {
 		t.Fatalf("Record 1: %v", err)
@@ -83,16 +73,8 @@ func TestPGStoreEventsRecordAndList(t *testing.T) {
 }
 
 func TestPGStoreEventsNewestTaskEvents(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.db.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE events CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE events CASCADE`)
 	s.Record(ctx, Event{Repository: "sf/r", TaskID: "t-1", Kind: EventCardFiled, Actor: "alice", Via: ViaButton})
 	time.Sleep(time.Millisecond)
 	s.Record(ctx, Event{Repository: "sf/r", TaskID: "t-1", Kind: EventCardRetried, Actor: "bob", Via: ViaButton})
@@ -146,16 +128,8 @@ func TestPGStoreFiledPR(t *testing.T) {
 }
 
 func TestPGStoreRecordEventLeavesRow(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.db.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE events, tasks CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE events, tasks CASCADE`)
 	if err := s.CreateTask(ctx, Task{ID: "t-ev", Repository: "sf/r", IssueNumber: 7, Kind: "agent", Status: "running", Track: "direct"}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
@@ -178,16 +152,8 @@ func TestPGStoreRecordEventLeavesRow(t *testing.T) {
 // FiledFor answers the actor and the unchecked mark of the console's card_filed row of exactly
 // that repository's issue, none for another issue, repository or kind.
 func TestPGStoreFiledFor(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.db.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE events, tasks CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE events, tasks CASCADE`)
 	for _, e := range []Event{
 		{Repository: "sf/r", IssueNumber: 7, Kind: EventCardRetried, Actor: "alice", Via: ViaChat},
 		{Repository: "sf/r", IssueNumber: 7, Kind: EventCardFiled, Actor: "sebastian", Via: ViaChat},
@@ -236,13 +202,8 @@ func TestPGStoreFiledFor(t *testing.T) {
 }
 
 func TestPGStoreEventRequiresRepositoryAndKind(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.db.Close()
+	s := pgStore(t, "factoryd", "")
 	if _, err := s.Record(ctx, Event{Kind: "x", Actor: "a", Via: "button"}); err == nil {
 		t.Fatal("Record without repository should fail")
 	}
@@ -255,16 +216,8 @@ func TestPGStoreEventRequiresRepositoryAndKind(t *testing.T) {
 // band's removal — but their rows live on, and a project's events list
 // leaves them out.
 func TestPGStoreLeavesHistoricalPulseEventsOut(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.db.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE events CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE events CASCADE`)
 	for _, kind := range []string{EventCardRetried, EventPulseComputing, EventPulse} {
 		if _, err := s.Record(ctx, Event{Repository: "sf/r", Kind: kind, Actor: FactoryDecider, Via: ViaFactoryd}); err != nil {
 			t.Fatal(err)
@@ -276,21 +229,11 @@ func TestPGStoreLeavesHistoricalPulseEventsOut(t *testing.T) {
 	}
 }
 
-// Record publishes the row it stored: the id it answers and the time the
-// table gave it when the caller set none. A second row naming the same
-// answer comment is no row: Record answers 0 and publishes nothing, also
-// for the webhook's answer of the comment a grant named.
+// Record publishes the row it stored: the id it answers and the time the table gave it. A second
+// row naming the same answer comment is no row, so Record answers 0 and publishes nothing.
 func TestPGStoreRecordPublishesTheStoredRow(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.db.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE events CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE events CASCADE`)
 	bus := NewEventBus()
 	s.SetBus(bus)
 	ch := make(chan Event, 4)
@@ -330,23 +273,11 @@ func TestPGStoreRecordPublishesTheStoredRow(t *testing.T) {
 	}
 }
 
-// Every status or gate change of the store leaves one task_status row by
-// factoryd, with the task's repository and issue and its status and gate
-// after the change, and publishes it; an update that changes neither (the
-// same gate again, a start of a running task) or whose condition matches
-// no row (a transition from a status the task is not in, a gate on a
-// final task) leaves none.
+// Every status or gate change of the store leaves one task_status row by factoryd, with the task's
+// repository, issue, status and gate, and publishes it. An update that changes nothing leaves none.
 func TestPGStoreStatusChangesLeaveTaskStatusRows(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.db.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE events, tasks, cases CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE events, tasks, cases CASCADE`)
 	bus := NewEventBus()
 	s.SetBus(bus)
 	published := make(chan Event, 16)
@@ -443,16 +374,8 @@ func receive(t *testing.T, ch chan Event) Event {
 // TaskEventsFor is TaskEvents for many cards at once: each card its own
 // newest-first rows under its own limit, a card with no event no entry.
 func TestPGStoreTaskEventsFor(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.db.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE events CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE events CASCADE`)
 	s.Record(ctx, Event{Repository: "sf/r", TaskID: "t-1", Kind: EventCardFiled, Actor: "alice", Via: ViaButton})
 	time.Sleep(time.Millisecond)
 	s.Record(ctx, Event{Repository: "sf/r", TaskID: "t-1", Kind: EventCardRetried, Actor: "bob", Via: ViaButton})
@@ -482,14 +405,7 @@ func TestPGStoreTaskEventsFor(t *testing.T) {
 func fundStore(t *testing.T) *PGStore {
 	t.Helper()
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { s.Close() })
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, events CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks, events CASCADE`)
 	if err := s.CreateTask(ctx, Task{ID: "t-c", BudgetEUR: 2, Status: "waiting-human", Repository: "sf/r", IssueNumber: 7, Track: "direct"}); err != nil {
 		t.Fatal(err)
 	}
@@ -570,14 +486,7 @@ func TestFundCardCapHoldsUnderParallelTurns(t *testing.T) {
 // of other kinds that follow them, of the one task only.
 func TestPGStoreTaskEventsOfKind(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.db.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE events CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE events CASCADE`)
 	first, _ := s.Record(ctx, Event{Repository: "sf/r", TaskID: "t-1", Kind: EventChatBudgetSpent, Actor: "factoryd", Via: ViaFactoryd})
 	second, _ := s.Record(ctx, Event{Repository: "sf/r", TaskID: "t-1", Kind: EventChatBudgetSpent, Actor: "factoryd", Via: ViaFactoryd})
 	s.Record(ctx, Event{Repository: "sf/r", TaskID: "t-2", Kind: EventChatBudgetSpent, Actor: "factoryd", Via: ViaFactoryd})
@@ -598,14 +507,7 @@ func TestPGStoreTaskEventsOfKind(t *testing.T) {
 // source, once, and leaves another source's ask as it was.
 func TestPGStoreAddAskLine(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.db.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE events CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE events CASCADE`)
 	ask := func(source string) int64 {
 		id, err := s.Record(ctx, Event{Repository: "sf/r", TaskID: "t-1", Kind: EventQuestionAsked, Actor: "factoryd", Via: ViaFactoryd,
 			Detail: map[string]any{"source": source, "info": "Step x answered for card #1."}})

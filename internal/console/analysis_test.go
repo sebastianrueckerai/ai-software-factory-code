@@ -10,11 +10,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
-// attach_analysis records what the wake turn found inside the card's open
-// ask: the tool resolves the card, hands its found and its recommendation
-// to the factory's AttachAnalysis and names the card. An ask already
-// settled refuses naming the ask — its kind, its state and its actor; a
-// card with no ask row refuses with the way to file one.
+// attach_analysis records what the wake turn found inside the card's open ask. It refuses an ask
+// already settled, naming its kind, state and actor, and a card with no ask row, naming how to file one.
 func TestAttachAnalysisTool(t *testing.T) {
 	r, _, _ := newChatRig(t)
 	_, s := r.loggedIn(t)
@@ -82,10 +79,8 @@ func TestAttachAnalysisTool(t *testing.T) {
 	}
 }
 
-// The chat's doors that file a recommendation hold it to the check every
-// writer of grounds meets (factoryd.GroundsFaults): a name of the
-// factory's machinery is refused and named, so the agent writes it again,
-// and nothing is filed.
+// The chat's doors that file a recommendation hold it to the check every writer of grounds meets.
+// A name of the factory's machinery is refused and named, and nothing is filed.
 func TestTheChatsRecommendationsNameNoMachinery(t *testing.T) {
 	r, _, _ := newChatRig(t)
 	_, s := r.loggedIn(t)

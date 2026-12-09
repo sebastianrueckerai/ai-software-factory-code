@@ -59,7 +59,7 @@ func TestAWakeReplyIsReadOnBigThenOnPremium(t *testing.T) {
 		{call(1, "read_reply", read)},
 		{call(2, "read_reply", read)},
 	}
-	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, factoryd.WakeTimer, "The timer fired.", nil); err != nil {
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, factoryd.WakeCard, "The card moved.", nil); err != nil {
 		t.Fatal(err)
 	}
 	if !waitFor(t, 5*time.Second, func() bool {
@@ -76,4 +76,46 @@ func TestAWakeReplyIsReadOnBigThenOnPremium(t *testing.T) {
 	equal(t, "the models of the three turns", models, []any{policy.Big, policy.Big, policy.Premium})
 	equal(t, "the case opens once", opened, 1)
 	equal(t, "the outcomes of the two reads", outcomes, []string{factoryd.ReplyAsk, factoryd.ReplyAsk})
+}
+
+// A timer wake's reply opens no case, be it plain text or an ask row: the
+// text stays in the thread, and no turn reads it or sets the next timer.
+// A case's own turn ends in text without a second case.
+func TestAWakeReplyOpensNoCaseFromATimerWakeOrACaseWake(t *testing.T) {
+	const asked = `{"ask":"Keep the file or move the line?","choices":["keep the file","move the line"]}`
+	for _, c := range []struct {
+		name, birth, kind, text string
+		replies                 [][]string
+	}{
+		{"a timer wake's plain text", factoryd.WakeTimer, "", "Nothing to do.", [][]string{{say("Nothing to do.")}}},
+		// the first call of a tool hands out its skill and runs nothing
+		{"a timer wake's ask row", factoryd.WakeTimer, factoryd.MessageAsk, "Keep the file or move the line?", [][]string{{call(1, "ask", asked)}, {call(2, "ask", asked)}}},
+		{"a case wake's plain text", factoryd.EventCaseClimbed, "", "All read.", [][]string{{say("All read.")}}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r, chat, g := newChatRig(t)
+			var opened int
+			r.c.cfg.OpenWakeReply = func(context.Context, string, string, string) (int64, error) {
+				opened++
+				return 0, nil
+			}
+			conv, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
+			if err != nil {
+				t.Fatal(err)
+			}
+			g.replies = c.replies
+			if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, c.birth, "The wake's note.", nil); err != nil {
+				t.Fatal(err)
+			}
+			rows, err := chat.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 20)
+			if err != nil {
+				t.Fatal(err)
+			}
+			last := rows[len(rows)-1]
+			if last.Role != "assistant" || last.Kind != c.kind || last.Content != c.text {
+				t.Fatalf("the wake's last row = %+v", rows)
+			}
+			equal(t, "the cases the reply opened", opened, 0)
+		})
+	}
 }

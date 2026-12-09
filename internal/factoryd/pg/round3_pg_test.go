@@ -59,11 +59,9 @@ func TestAConfirmedCriteriaRequestGetsNoCaseFromTheHeal(t *testing.T) {
 	}
 }
 
-// The factory's month cap card opens a factory_month_cap case, which the
-// door passes to the human at its opening by the kind's exception: no rung
-// step, rung 3 and no wake. Its question's choices answer it through the
-// real Act: "Noted" closes the card, "Not now" keeps its case open and the
-// card keeps its wait.
+// The factory's month cap card opens a factory_month_cap case that the door passes to the
+// human at its opening, rung 3 with no wake. "Noted" closes the card, and "Not now"
+// keeps the case open and the card waiting.
 func TestAMonthCapHumanCardIsAnsweredByItsChoices(t *testing.T) {
 	for _, tc := range []struct {
 		value  string

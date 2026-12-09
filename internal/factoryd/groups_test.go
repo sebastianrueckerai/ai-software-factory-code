@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 func TestGroupOf(t *testing.T) {
@@ -56,23 +55,12 @@ func TestInPlan(t *testing.T) {
 	}
 }
 
-// The open groups on main: p6 (its merge the day before p1's, so the
-// plan ids' order is not the groups'), p1 (three children, two merged,
-// the merge events' earliest 09:00 although c3 finished at 09:05) and p5
-// (a merge commit and no event, so its child's finish) in sf/r, p4
-// (merged by a person: an event and no merge commit) in sf/q. p2 has no
-// merged child, p3 is closed, d1 is a direct card, and p7's only merged
-// child c9 was taken off main again. p8's key one was cut: its card c10
-// failed, and its successor b10, filed after it, merged and opened the
-// group; each key counts once, as its newest card, so p8 holds one merged
-// child and one queued.
+// The open groups on main are the plans with a merged child, ordered by the group's earliest merge
+// event, one per repository. Each key counts once, as its newest card. Closed plans, direct cards
+// and children taken off main do not open a group.
 func TestOpenGroups(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_groups"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_groups", "")
 	for _, q := range []string{
 		`INSERT INTO tasks (id, budget_eur, spent_eur, status, repository, kind, source, parent_task, track, plan_key, issue_number, merge_commit, finished_at) VALUES
 			('p1', 1, 0, 'done', 'sf/r', 'agent', 'webhook', NULL, 'plan', NULL, 1, '', '2026-09-30T00:00:00Z'),
@@ -156,19 +144,12 @@ func TestOpenGroups(t *testing.T) {
 	}
 }
 
-// The plans between rounds are the done or closed plan cards without a
-// plan_closed row whose newest revision holds an outline: p1, p7, whose
-// card a person closed, and p8, whose newest revision added one. p2's
-// newest revision dropped its outline, p3 runs, p4 and the closed p9 are
-// closed by their rows, p5's outline is empty and p6's null.
+// The plans between rounds are the done or closed plan cards without a plan_closed row whose newest
+// revision holds an outline. A plan whose newest revision dropped its outline, a running plan and a
+// plan closed by its row are not between rounds.
 func TestPlansBetweenRounds(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_rounds"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `INSERT INTO tasks (id, budget_eur, spent_eur, status, repository, kind, source, track, issue_number, finished_at) VALUES
+	s := pgStore(t, "factoryd_rounds", `INSERT INTO tasks (id, budget_eur, spent_eur, status, repository, kind, source, track, issue_number, finished_at) VALUES
 		('p1', 1, 0, 'done', 'sf/r', 'agent', 'webhook', 'plan', 1, '2026-10-01T09:00:00Z'),
 		('p2', 1, 0, 'done', 'sf/r', 'agent', 'webhook', 'plan', 2, '2026-10-01T09:00:00Z'),
 		('p3', 1, 0, 'running', 'sf/r', 'agent', 'webhook', 'plan', 3, NULL),
@@ -177,9 +158,7 @@ func TestPlansBetweenRounds(t *testing.T) {
 		('p6', 1, 0, 'done', 'sf/r', 'agent', 'webhook', 'plan', 6, '2026-10-01T09:00:00Z'),
 		('p7', 1, 0, 'closed', 'sf/r', 'agent', 'webhook', 'plan', 7, '2026-10-01T09:00:00Z'),
 		('p8', 1, 0, 'done', 'sf/q', 'agent', 'webhook', 'plan', 8, '2026-10-01T09:00:00Z'),
-		('p9', 1, 0, 'closed', 'sf/r', 'agent', 'webhook', 'plan', 9, '2026-10-01T09:00:00Z')`); err != nil {
-		t.Fatal(err)
-	}
+		('p9', 1, 0, 'closed', 'sf/r', 'agent', 'webhook', 'plan', 9, '2026-10-01T09:00:00Z')`)
 	outline, last := `{"round": 1, "outline": ["the console"]}`, `{"round": 2}`
 	for _, r := range []struct{ id, plan string }{
 		{"p1", outline}, {"p2", outline}, {"p2", last}, {"p3", outline}, {"p4", outline},
@@ -199,26 +178,12 @@ func TestPlansBetweenRounds(t *testing.T) {
 	}
 }
 
-// The plans awaiting their criteria are the plan cards done or failed
-// without a plan_closed row whose newest revision names criteria and no
-// later round, with that revision's integration card filed and every card
-// final or merged: the done a1, whose cards ended closed and merged, and
-// the failed a2 whose outline is null, and a12, which a human closed
-// after a run of the gate on main's head. a3's row closed it, a4 has
-// rounds to come, a5 runs, a6 names no criteria, a7's newest revision
-// dropped them, a8 a human closed with no run of the gate, a9's
-// integration card still runs, a10 filed no integration card, a11's card
-// under the integration card's key is another revision's feature card,
-// and a13, closed, had its run on the integration card's pull request.
-// a14's and a15's integration cards were cut: a14's successor still runs,
-// a15's merged.
+// The plans awaiting their criteria are the done or failed plan cards without a plan_closed row
+// whose newest revision names criteria and has no later round. The revision's integration card must
+// be filed and every card final or merged. A cut integration card counts through its successor.
 func TestPlansAwaitingCriteria(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_awaiting_criteria"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_awaiting_criteria", "")
 	const fin = "'2026-10-01T09:00:00Z'"
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO tasks (id, budget_eur, spent_eur, status, repository, kind, source, track, issue_number, finished_at, parent_task, plan_key) VALUES
 		('a1', 1, 0, 'done', 'sf/r', 'agent', 'webhook', 'plan', 1, `+fin+`, NULL, NULL), ('a2', 1, 0, 'failed', 'sf/r', 'agent', 'webhook', 'plan', 2, `+fin+`, NULL, NULL),
@@ -278,19 +243,12 @@ func TestPlansAwaitingCriteria(t *testing.T) {
 	}
 }
 
-// A gate run's rows land on the integration card unless the card whose
-// pull request it judged ended undelivered: closed, failed or done with
-// nothing merged refuse; open, done with its merge, merged and a run with
-// no pull request write. The rows of drop go with the write, the
-// approver's stay. A card's end that waits on a write's lock is seen by
-// the write: it lands no row after the end.
+// A gate run's rows land on the integration card unless the card whose pull request it judged ended
+// undelivered. A card's end that waits on a write's lock is seen by the write, so no row lands
+// after the end.
 func TestPutGateVerdictsRefusesACardThatEndedUndelivered(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_gate_verdicts"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_gate_verdicts", "")
 	const fin = "'2026-10-01T09:00:00Z'"
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO tasks (id, budget_eur, spent_eur, status, repository, kind, source, track, issue_number, finished_at, merge_commit) VALUES
 		('g-int', 1, 0, 'closed', 'sf/r', 'agent', 'plan', 'direct', 1, `+fin+`, ''), ('g-open', 1, 0, 'in-review', 'sf/r', 'agent', 'plan', 'direct', 2, NULL, ''),
@@ -357,21 +315,12 @@ func TestPutGateVerdictsRefusesACardThatEndedUndelivered(t *testing.T) {
 
 const planClosedBackfill = "factoryd/20261104100000_plan_closed_backfill.sql"
 
-// The backfill closes, quietly, each plan without criteria whose cards
-// are all done or closed: #509, #558, #852 (its failed card was retried
-// and let go of its key) and #1305 (its newest revision dropped the
-// criteria). #1293 keeps its own close. Open stay #1300 (a queued card),
-// #1301 (a failed card), #1302 (a merged card waiting for its chain),
-// #1303 (no card yet), #1304 (its newest revision holds criteria) and the
-// direct card d-1 with its delegated card done. A second run adds nothing.
-// A row says it closed when the plan's newest card finished.
+// The backfill closes, quietly, each plan without criteria whose cards are all done or closed, and
+// a plan that kept its own close stays. Plans with a queued, failed or unfinished card, a newest
+// revision holding criteria, or no card yet stay open. A second run adds nothing.
 func TestPlanClosedBackfill(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_plan_closed_backfill"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_plan_closed_backfill", "")
 	for _, q := range []string{
 		`INSERT INTO tasks (id, budget_eur, spent_eur, status, repository, kind, source, parent_task, track, plan_key, issue_number, finished_at) VALUES
 			('t-509', 1, 0, 'done', 'sf/r', 'agent', 'webhook', NULL, 'plan', NULL, 509, now()),
@@ -454,22 +403,12 @@ func TestPlanClosedBackfill(t *testing.T) {
 	}
 }
 
-// The plans of sf/r with a card in the merge queue: p1's c1 holds a queue
-// entry, p2's c2 waits in gate merge-queue outside it (held back for
-// another group). p3's c3 is in review out of the queue, p4's c4 is in
-// sf/q's queue, p5's c5 failed in gate merge-queue, and d1, a direct card,
-// is in the queue but no plan's. p7's c7 waits for its approval out of the
-// queue, which its turn re-enters before the merge: it counts too. p8's
-// c8 was cut, and its successor s8, which carries its key, waits in gate
-// merge-queue.
+// The queued plans of a repository are those with a card in its merge queue or waiting in gate
+// merge-queue, or waiting for approval out of the queue. A cut card counts through its successor. A
+// card in review, in another queue, failed in the gate or direct does not count.
 func TestQueuedPlans(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_queuedplans"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `INSERT INTO tasks (id, budget_eur, spent_eur, status, repository, kind, source, parent_task, track, plan_key, issue_number, gate, finished_at) VALUES
+	s := pgStore(t, "factoryd_queuedplans", `INSERT INTO tasks (id, budget_eur, spent_eur, status, repository, kind, source, parent_task, track, plan_key, issue_number, gate, finished_at) VALUES
 			('p1', 1, 0, 'done', 'sf/r', 'agent', 'webhook', NULL, 'plan', NULL, 1, '', '2026-10-01T00:00:00Z'),
 			('c1', 1, 0, 'in-review', 'sf/r', 'agent', 'plan', 'p1', 'direct', 'one', 11, '', NULL),
 			('p2', 1, 0, 'done', 'sf/r', 'agent', 'webhook', NULL, 'plan', NULL, 2, '', '2026-10-01T00:00:00Z'),
@@ -487,9 +426,7 @@ func TestQueuedPlans(t *testing.T) {
 			('p8', 1, 0, 'done', 'sf/r', 'agent', 'webhook', NULL, 'plan', NULL, 8, '', '2026-10-01T00:00:00Z'),
 			('c8', 1, 0, 'failed', 'sf/r', 'agent', 'plan', 'p8', 'direct', 'one', 81, '', '2026-10-01T00:00:00Z'),
 			('s8', 1, 0, 'in-review', 'sf/r', 'agent', 'successor', 'p8', 'direct', 'one', 82, 'merge-queue', NULL),
-			('d1', 1, 0, 'in-review', 'sf/r', 'agent', 'webhook', NULL, 'direct', NULL, 9, '', NULL)`); err != nil {
-		t.Fatal(err)
-	}
+			('d1', 1, 0, 'in-review', 'sf/r', 'agent', 'webhook', NULL, 'direct', NULL, 9, '', NULL)`)
 	for _, e := range [][2]string{{"sf/r", "c1"}, {"sf/q", "c4"}, {"sf/r", "d1"}} {
 		if _, err := s.EnterQueue(ctx, e[0], e[1]); err != nil {
 			t.Fatal(err)

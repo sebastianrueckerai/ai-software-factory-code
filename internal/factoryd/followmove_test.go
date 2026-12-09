@@ -149,10 +149,9 @@ func (m *moveRun) steps() []string {
 	return out
 }
 
-// A move of lane alone: the checks are green, the bot merges, Flux's statuses
-// are success on the merge commit, the dependencies and the small class
-// answer, nothing alerts for the settle time, and the next run starts at
-// once. Each step is a comment on the pull request and an event.
+// A move of lane alone runs the whole good path: the checks are green, the bot merges, Flux
+// reports success on the merge commit and nothing alerts for the settle time. The next run
+// starts at once, and each step is a comment on the pull request and an event.
 func TestFollowMoveAloneGoodPath(t *testing.T) {
 	m := newMoveRun(t)
 	m.workflow(t)
@@ -417,10 +416,9 @@ func wantText(t *testing.T, got string, want ...string) {
 	}
 }
 
-// A merged move whose judgment fails is returned: the revert of its merge
-// commit goes to a pull request that merges as the move did, Flux's statuses
-// on it are success, and one failure card tells the part, both versions,
-// what failed with its text, that the return held, and the part's words.
+// A merged move whose judgment fails is returned. The revert goes to a pull request that
+// merges as the move did, and one failure card tells the part, both versions, what failed
+// and that the return held.
 func TestFollowMoveJudgmentFailureReturnsAndFilesOneCard(t *testing.T) {
 	calls := stubRevert(t, "")
 	m := newMoveRun(t)
@@ -522,11 +520,9 @@ func TestFollowFailureCardHoldsTheRuns(t *testing.T) {
 	m.failureCard(t)
 }
 
-// A failure card whose move did not merge closes by itself once the lists
-// carry another version of its part: the target's first branch has no pull
-// request then, so the run withdraws the card's ask, closes the card and
-// goes on to the move of the new target. A card whose merged move the
-// factory could not return stays, and holds the runs.
+// A failure card whose move did not merge closes by itself once the lists carry another
+// version of its part, and the run goes on to the move of the new target. A card whose
+// merged move the factory could not return stays and holds the runs.
 func TestFollowFailureCardClosesOnceItsTargetIsGone(t *testing.T) {
 	for name, tc := range map[string]struct {
 		held bool
@@ -653,10 +649,9 @@ func TestFollowReturnMergesThePushedHead(t *testing.T) {
 	}
 }
 
-// Flux posts its status on the revision it applied, which is main's head: a
-// move whose merge commit Flux skipped is judged on the later commit of main
-// that contains it. A later commit that does not contain it counts for
-// nothing.
+// Flux posts its status on main's head. A move whose merge commit Flux skipped is judged on
+// the later commit of main that contains it, and a later commit that does not contain it
+// counts for nothing.
 func TestFollowJudgeReadsLaterCommitsOfMain(t *testing.T) {
 	good := []CommitStatus{{State: "success", Context: "flux/flux-system"}, {State: "success", Context: "flux/platform"}}
 	for name, tc := range map[string]struct {
@@ -683,10 +678,9 @@ func TestFollowJudgeReadsLaterCommitsOfMain(t *testing.T) {
 
 const pushCheck = "config-check / config-check (push)"
 
-// A move whose merge commit passes Flux but fails the repository's own push
-// check is no good move: the chain is judged as the chain poller judges a
-// head, so the red CI run fails the judgment at once, the revert goes out,
-// and the failure card names the run with its link and the check with its text.
+// A move whose merge commit passes Flux but fails the repository's own push check is no
+// good move. The red CI run fails the judgment at once, the revert goes out, and the failure
+// card names the run with its link and the check with its text.
 func TestFollowMoveRedPushCheckFailsAndReturns(t *testing.T) {
 	stubRevert(t, "")
 	m := newMoveRun(t)

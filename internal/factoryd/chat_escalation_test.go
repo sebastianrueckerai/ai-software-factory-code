@@ -25,10 +25,9 @@ func TestEscalateToHumanKeepsTheCardsIDAndLabels(t *testing.T) {
 	}
 }
 
-// The chat's escalation: a human-lane card in Needs you as the bot, its
-// question fenced and its choices listed in the body, its why the card's
-// why line, and the
-// question_asked row the inbox's poke reads (roadmap 239).
+// The chat's escalation files a human-lane card in Needs you as the bot, with the question
+// fenced and the choices listed in the body. It also writes the question_asked row that
+// the inbox's poke reads.
 func TestEscalateToHuman(t *testing.T) {
 	ctx := context.Background()
 	f, labels := fileStub(t)
@@ -136,10 +135,9 @@ func TestEscalateToHumanWithAnAct(t *testing.T) {
 	}
 }
 
-// An escalation factoryd files itself, as the stall card: the card wears
-// its source and commit, the issue says factoryd asks and never the chat
-// agent, and its question_asked row is factoryd's, so the wake reads it
-// as no agent's own doing.
+// An escalation factoryd files itself, as the stall card, wears its source and commit.
+// The issue says factoryd asks and never the chat agent, and the question_asked row is
+// factoryd's, so the wake reads it as no agent's own doing.
 func TestEscalateToHumanOfFactoryd(t *testing.T) {
 	ctx := context.Background()
 	f, _ := fileStub(t)

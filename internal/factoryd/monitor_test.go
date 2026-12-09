@@ -15,14 +15,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// A flag's case keys on the state it fired on. An event flag's detail
-// names its event. A flag on the head's state keys on the head, the newest
-// judged line's commit, h2. A wait keys on its kind and start: a run quiet
-// since 11:00, a queue held since 09:00, whose wait_over_bound is left to
-// queued_over_bound. A failed dependency opens no case: the run's own
-// trip takes it. An ended card opens a case only for a case at the human
-// no rung judged and for what it left open where Finish closes it, a
-// merged or closing one none.
+// A flag's case keys on the state it fired on. An event flag keys on its event,
+// a head flag on the head's commit, and a wait on its kind and start. A failed
+// dependency opens no case, and an ended card opens one only if nothing closed it.
 func TestMonitorFlagStates(t *testing.T) {
 	at := time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC)
 	held := at.Add(-3 * time.Hour)
@@ -89,10 +84,9 @@ func TestMonitorLeavesAFailedDependencyToItsRun(t *testing.T) {
 	}
 }
 
-// A flag's issue line names the answers the board shows on its face, as
-// every stop's does: the card goes on, and no line sends the human to the
-// chat. A quiet run's flag offers the rescue first. An ended card's line
-// is AskHuman's, from its row's face (monitor_pg_test.go).
+// A flag's issue line names the answers the board shows on its face. The card
+// goes on and no line sends the human to the chat. A quiet run's flag offers
+// the rescue first.
 func TestAFlagsIssueLineNamesItsAnswers(t *testing.T) {
 	quiet := Case{Kind: CaseMonitorFlag, Facts: map[string]any{"flag": "wait_over_bound", "wait": "run_quiet", "bound": "30m"}}
 	want := "The card goes on meanwhile. Press “Rescue the work into a new card”, “It is fine, go on” or “Not now” on the board."
@@ -101,17 +95,9 @@ func TestAFlagsIssueLineNamesItsAnswers(t *testing.T) {
 	}
 }
 
-// A checks wait's stop at the human whose checks are green goes on with no
-// human: the pass takes it on rung 0 with wait_checks, the run is told, and
-// the timeline holds one question_withdrawn row of the question (the
-// Postgres test reads that comment). Only a reader the row needs keeps it
-// off: an unreadable timeline does not, nor does a model nobody can price,
-// which fails the floor's read (the roll card whose checks turned green
-// while LiteLLM priced no model), nor a wait_checks a human answered on the
-// head before, nor rung 0's own wait when a runner came. A stop that came
-// back after rung 0 ran the wait on green checks stays at the human, and so
-// does one whose checks cannot be read: one step says why, however often
-// the pass runs.
+// A checks wait's stop at the human whose checks are green goes on with no human.
+// The pass takes it on rung 0, the run is told and the timeline holds one
+// withdrawal row. An unreadable timeline, an unpriced model or a repeat keeps it at the human.
 func TestRetakeTakesAGreenChecksWaitOnTheFactsItsRowNeeds(t *testing.T) {
 	stop := Case{ID: 7, TaskID: "t1", Repository: "demo-app/demo-app", Kind: CaseGateStop, Status: CaseAtHuman,
 		Facts: map[string]any{"gate": ActivityWaitChecks, "head": "h2", "model": "small"}}
@@ -206,11 +192,9 @@ func capRetakeRig(t *testing.T, attempts int) (factsRig, Case) {
 	return g, c
 }
 
-// The re-take resumes a card whose month cap's count a human reset while
-// its ask waited: sebastian's reset at 11:30:32 frees the month, and the
-// pass at 11:31 resolves the case on rung 0 with resume, its reason the
-// reset and its moment, the row records the withdrawal with both, and the
-// run hears it. With the month still spent and no reset it takes nothing.
+// The re-take resumes a card whose month cap's count a human reset while its ask
+// waited. The pass resolves the case on rung 0 with resume, records the
+// withdrawal and tells the run. With the month still spent it takes nothing.
 func TestRetakeTakesAMonthCapAskWhoseCountWasReset(t *testing.T) {
 	ctx := context.Background()
 	g, c := capRetakeRig(t, 0)
@@ -245,10 +229,9 @@ func TestRetakeTakesAMonthCapAskWhoseCountWasReset(t *testing.T) {
 	}
 }
 
-// A lifted cap on a card whose sessions are spent takes nothing: resume is
-// refused at the session cap, so the ask stays with the human with no row
-// and no signal, and one step of rung 0 says why, however often the pass
-// runs.
+// A lifted cap on a card whose sessions are spent takes nothing. Resume is
+// refused at the session cap, so the ask stays with the human and one step of
+// rung 0 says why, however often the pass runs.
 func TestRetakeLeavesALiftedCapAtTheSessionCap(t *testing.T) {
 	ctx := context.Background()
 	g, c := capRetakeRig(t, 10)
@@ -307,10 +290,8 @@ func providerRig(t *testing.T) (factsRig, Case) {
 }
 
 // A provider stop on big resumes once a call on big answers after the stop
-// opened, whichever card made it: another card's call at 05:43:10 resolves
-// the case on rung 0 with resume, naming the call and its moment, and the
-// run hears it. A call on small alone, or one on big before the stop, takes
-// nothing.
+// opened, whichever card made it. A call on small alone, or on big before the
+// stop, takes nothing.
 func TestRetakeResumesAProviderStopOnceItsModelAnswers(t *testing.T) {
 	ctx := context.Background()
 	for _, tc := range []struct {
@@ -371,13 +352,9 @@ func TestAProviderStopThatCameBackStaysWithTheHuman(t *testing.T) {
 	}
 }
 
-// The night of 2026-11-24, on the rig's day: a month cap case opened at
-// 11:03:25 went to rung 2, due at 11:38:26, and rung 2 never answered;
-// sebastian reset the month's count at 11:30:32. The wake at 11:38:27
-// expires the step, and the climb from rung 2 checks the cause before the
-// face: the case resolves on rung 0 with resume for the reset, nobody is
-// asked, and the run hears it. With the month still spent and no reset,
-// the climb asks the human as before.
+// When a rung's step expires on a month cap case whose count a human reset, the
+// climb checks the cause before the face. The case resolves on rung 0 with
+// resume and nobody is asked. With the month still spent, the climb asks the human.
 func TestClimbAfterAnExpiredRungTakesALiftedCap(t *testing.T) {
 	ctx := context.Background()
 	for _, reset := range []bool{true, false} {
@@ -440,11 +417,9 @@ func TestClimbUnderTheCasesLockSkipsTheCheck(t *testing.T) {
 	}
 }
 
-// The re-take reads a card only for a case at the human of a kind rung 0
-// tries a Fire row on: a human card's case, whose kind names none and
-// whose steps say no rung missed it, costs no read of its card, and a day
-// cap's, opened today, whose cap_wait row finds the card's own budget short
-// of a session, costs one read of t1's timeline and takes nothing.
+// The re-take reads a card only for a case of a kind rung 0 tries a Fire row on.
+// A human card's case costs no read. A day cap's case costs one read of the
+// timeline and takes nothing while the budget is short of a session.
 func TestRetakeReadsOnlyKindsWithAFiringRow(t *testing.T) {
 	ctx := context.Background()
 	g := newFactsRig(t)
@@ -484,11 +459,9 @@ func TestRetakeResumesACardWithNoModelAnswerOnceItsModelAnswers(t *testing.T) {
 	}
 }
 
-// A card whose pods did not start, and one whose sessions the platform
-// ended, resume once sessions run again: two sessions of other cards
-// started at 05:10 and 05:20, after the stop opened at 05:00, and the
-// platform ended none since. No session started since the stop takes
-// nothing, and neither does a session the platform ended at 05:30.
+// A card whose pods did not start, and one whose sessions the platform ended,
+// resume once sessions of other cards run again. No session started since the
+// stop takes nothing, and neither does a session the platform ended.
 func TestRetakeResumesAPlatformStopOnceSessionsRunAgain(t *testing.T) {
 	ctx := context.Background()
 	started := func(g factsRig) {
@@ -536,10 +509,9 @@ func TestRetakeResumesAPlatformStopOnceSessionsRunAgain(t *testing.T) {
 	}
 }
 
-// A checks wait's stop that found no runner on its jobs goes on once a
-// runner takes one: the stop's facts say no_runner, the head's checks are
-// still pending and one job has started, so the pass runs the wait again. While
-// every job still waits for a runner the stop stays, with nothing written.
+// A checks wait's stop that found no runner goes on once a runner takes a job,
+// so the pass runs the wait again. While every job still waits for a runner,
+// the stop stays and nothing is written.
 func TestRetakeResumesAChecksWaitOnceARunnerTakesItsJobs(t *testing.T) {
 	ctx := context.Background()
 	for name, tc := range map[string]struct {
@@ -644,11 +616,9 @@ func givenToRungTwo(t *testing.T, g factsRig, c Case, steps, events int) {
 	}
 }
 
-// A case at the human no rung judged, for the provider refused rung 2's
-// step at 05:05, goes to rung 2 once more when a call on big answers after
-// the refusal, at 05:19, whichever card made it: two passes give it to rung
-// 2 once (givenToRungTwo). A call on big during the refused step, or on small
-// alone, writes nothing.
+// A case at the human that the provider's refusal kept from rung 2 goes to rung
+// 2 once more when a call on big answers after the refusal, whichever card
+// made it. A call during the refused step, or on small alone, writes nothing.
 func TestRetakeAsksRungTwoAgainOnceTheProviderAnswers(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -692,11 +662,9 @@ func TestRetakeAsksRungTwoNoThirdTime(t *testing.T) {
 	}
 }
 
-// A case at the human whose rung 2 never ran, for the judgment budget was
-// spent, goes to rung 2 once the budget leaves a call room: with the month
-// spent the passes write nothing, the step that says so standing; once the
-// chat task has spent nothing, two passes give the case to rung 2 once
-// (givenToRungTwo).
+// A case at the human whose rung 2 never ran for the spent judgment budget goes
+// to rung 2 once the budget leaves a call room. While the month is spent the
+// passes write nothing.
 func TestRetakeAsksRungTwoOnceTheJudgmentBudgetLeavesRoom(t *testing.T) {
 	g, c := judgeAgainRig(t)
 	g.store.caseSteps[c.ID] = []CaseStep{
@@ -715,10 +683,8 @@ func TestRetakeAsksRungTwoOnceTheJudgmentBudgetLeavesRoom(t *testing.T) {
 	givenToRungTwo(t, g, c, steps, events)
 }
 
-// A due ask a spent budget keeps off leaves one step that says so: big
-// answered after rung 2's refusal, but the chat task's month is spent, so
-// two passes write one step of rung 0 that names the spent budget and no
-// rung 2 step.
+// A due ask that a spent budget keeps off leaves one step that says so. Two
+// passes write one rung 0 step naming the spent budget and no rung 2 step.
 func TestRetakeNamesTheBudgetThatKeepsADueAskOff(t *testing.T) {
 	g, c := judgeAgainRig(t)
 	g.store.answeredCalls = []fakeCall{{alias: "big", at: factsAt(5, 19)}}

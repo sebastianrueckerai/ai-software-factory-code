@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // Each poke class's row, hand-derived from the event and its card
@@ -202,11 +201,9 @@ func TestPokeOf(t *testing.T) {
 	}
 }
 
-// A helper's poke names its step on the parent, the card the step stands
-// on: a withdrawn ask, a flag's and a failure say "the screening of #2003",
-// never the parent alone, and a failed helper offers no retry, which
-// files no report again. Its ask names the parent and says which step
-// asks; its end done is the parent's to tell.
+// A helper's poke names its step on the parent, the card the step stands on. A
+// failed helper offers no retry. Its ask names the parent and says which step
+// asks.
 func TestAHelpersPokesNameItsStep(t *testing.T) {
 	parent := Task{ID: "t-c", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 2003, Objective: "Board export: import a snapshot back"}
 	screening := Task{ID: "t-screen", Kind: "agent", Status: "failed", Repository: "sf/code", Source: SourceScreening, Parent: "t-c"}
@@ -244,12 +241,9 @@ func TestAHelpersPokesNameItsStep(t *testing.T) {
 	}
 }
 
-// The merged inform is one poke at the merge move, its words the chain's
-// facts as the pass reads them (detail's chain, repair and covered —
-// Pass's late read): running tells the chain, a red chain names the
-// repair on it, and a chain that already covers the card — the poller
-// concluded between merge and poke — informs nobody, its done poke its
-// only tell.
+// The merged inform is one poke at the merge move, its words the chain's facts as
+// the pass reads them. A chain that already covers the card informs nobody, and
+// its done poke is its only tell.
 func TestMergedPokeInformsOnce(t *testing.T) {
 	merged := Task{ID: "t-1", Kind: "agent", IssueNumber: 603, Status: "merged", FinishedAt: justNow(), Track: "direct"}
 	merge := func(chain string, repair float64, covered bool) Event {
@@ -309,17 +303,11 @@ func TestChatBudgetPokeDeliversAtNeedsYou(t *testing.T) {
 	}
 }
 
-// The writer on a real database: the first pass starts at the newest
-// event, so no history pokes; each poke lands in the inbox thread of the
-// project's notify list, else its approvers; a repeat of the newest poke
-// about a card counts on its row; an event that pokes nobody moves the
-// cursor only.
+// The writer on a real database. The first pass starts at the newest event, so no
+// history pokes. Each poke lands in the inbox thread of the project's notify list,
+// else its approvers, and a repeat counts on its row.
 func TestPGStorePokes(t *testing.T) {
-	s, err := OpenStore(t.Context(), schematest.DSN(t, "factoryd_pokes"))
-	if err != nil {
-		t.Fatalf("no database: %v", err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_pokes", "")
 	if _, err := s.db.Exec(`TRUNCATE chat_messages, chat_conversations, chat_seen, chat_poke_cursor, events, tasks, chain_runs CASCADE`); err != nil {
 		t.Fatal(err)
 	}
@@ -495,17 +483,11 @@ func TestFinishRecordsTheIssueCommentsReason(t *testing.T) {
 	}
 }
 
-// Finish lands a merged card in merged after its cleanup, so a pass can
-// read the merge while the card is on its way there: one in review or
-// closing in a project whose chain runs informs as a merged one does; a
-// roll, a card of a project without a chain and one of a repository no
-// project file names end done at the merge and inform nobody.
+// Finish lands a merged card in merged after its cleanup, so a pass can read the
+// merge while the card is on its way there. Such a card in a project whose chain
+// runs informs as a merged one does.
 func TestTheMergedInformReachesACardOnItsWayToMerged(t *testing.T) {
-	s, err := OpenStore(t.Context(), schematest.DSN(t, "factoryd_pokes"))
-	if err != nil {
-		t.Fatalf("no database: %v", err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_pokes", "")
 	if _, err := s.db.Exec(`TRUNCATE chat_messages, chat_conversations, chat_seen, chat_poke_cursor, events, tasks, chain_runs CASCADE`); err != nil {
 		t.Fatal(err)
 	}
@@ -568,13 +550,10 @@ func (l *busyLine) Behind(_, login string, _ int64) (bool, func(...int64)) {
 	}
 }
 
-// A level change pokes the project's other members and not the member who
-// set it: they know what they set (Sebastian, 2026-10-21).
+// A level change pokes the project's other members and not the member who set it,
+// because they know what they set.
 func TestPGStorePokeLevelChangeTellsTheOthers(t *testing.T) {
-	s, err := OpenStore(t.Context(), schematest.DSN(t, "factoryd_pokes_level"))
-	if err != nil {
-		t.Fatalf("no database: %v", err)
-	}
+	s := pgStore(t, "factoryd_pokes_level", "")
 	ctx := t.Context()
 	tree := policy.Tree{Projects: map[string]policy.ProjectConfig{"code": {Repository: "sf/code", Notify: []string{"sebastian", "bob"}}}}
 	p := &Poker{Store: s, Current: func() policy.Version { return policy.Version{Tree: tree} }, Line: &busyLine{busy: map[string]bool{}, landed: map[string][]int64{}}}
@@ -599,18 +578,11 @@ func TestPGStorePokeLevelChangeTellsTheOthers(t *testing.T) {
 	}
 }
 
-// The card's own ask and a monitor's reach the inbox in one pass, both
-// rows written after both asks: the monitor's withdrawal names its case,
-// so it settles that row alone, read through either inbox read and the
-// messenger's copy, and its own row names the case. On the card once it
-// ended, the monitor's ask that asks its issue closed stays open until a
-// row names its case, and another monitor's ask moves on.
+// The card's own ask and a monitor's reach the inbox in one pass. The monitor's
+// withdrawal names its case, so it settles that row alone, and another monitor's
+// ask moves on.
 func TestTheInboxSettlesAMonitorsAskByItsCase(t *testing.T) {
-	s, err := OpenStore(t.Context(), schematest.DSN(t, "factoryd_poke_cases"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_poke_cases", "")
 	ctx := t.Context()
 	if _, err := s.db.Exec(`TRUNCATE chat_messages, chat_conversations, chat_seen, chat_poke_cursor, events, tasks, cases CASCADE`); err != nil {
 		t.Fatal(err)
@@ -741,10 +713,9 @@ func TestTheInboxSettlesAMonitorsAskByItsCase(t *testing.T) {
 	}
 }
 
-// Rows written before the inbox's buttons took the vocabulary's labels
-// offer the old words, which no press resolves: the migration renames a
-// request's and a failure's buttons to the labels and leaves an ask's
-// choices, which are its asker's own words, as they are.
+// The migration renames the old buttons of a request and a failure to the
+// vocabulary's labels. It leaves an ask's choices, its asker's own words, as they
+// are.
 func TestTheChoiceLabelsMigrationRenamesTheOldButtons(t *testing.T) {
 	s := newAskStore(t)
 	ctx := t.Context()
@@ -812,10 +783,8 @@ func TestAnAsksMessageDropsAWhyPastItsBound(t *testing.T) {
 	}
 }
 
-// An ask's row keeps, beside its words, the moments its words name: the
-// cap's turn its why says, not the start its story says, which the row
-// leaves to the card. The words stay in UTC, for the messengers and the
-// agents.
+// An ask's row keeps, beside its words, the moments its words name. The words stay
+// in UTC, for the messengers and the agents.
 func TestAPokeKeepsTheMomentsItsWordsName(t *testing.T) {
 	turn, fired := time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC), time.Date(2026, 7, 1, 10, 30, 0, 0, time.UTC)
 	var said Moments
@@ -839,11 +808,7 @@ func TestAPokeKeepsTheMomentsItsWordsName(t *testing.T) {
 // A chat row keeps its moments: they read back beside its words, and a row
 // with none reads back with none.
 func TestAChatRowKeepsItsMoments(t *testing.T) {
-	s, err := OpenStore(t.Context(), schematest.DSN(t, "factoryd_chat_moments"))
-	if err != nil {
-		t.Fatalf("no database: %v", err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_chat_moments", "")
 	ctx := t.Context()
 	if _, err := s.db.Exec(`TRUNCATE chat_messages, chat_conversations CASCADE`); err != nil {
 		t.Fatal(err)
@@ -864,10 +829,8 @@ func TestAChatRowKeepsItsMoments(t *testing.T) {
 	}
 }
 
-// A refusal names each answer by the key an agent types, and a human
-// reads the answer's label: a key with its variant reads the variant's
-// label, a key no answer has stays as it is, and the name of a field an
-// agent passes, in brackets, goes.
+// A refusal names each answer by the label a human reads. A key with a variant
+// reads the variant's label, and a key no answer has stays as it is.
 func TestForHumanNamesTheAnswersByTheirLabels(t *testing.T) {
 	for _, tc := range []struct{ in, want string }{
 		{"the human may take `extend`, `close` and `note`", "the human may take “Give more room”, “End the card” and “Not now”"},
@@ -883,18 +846,11 @@ func TestForHumanNamesTheAnswersByTheirLabels(t *testing.T) {
 	}
 }
 
-// A hold whose release card ends failed or closed releases nothing, and the
-// human hears it once: #31 of plan #30 fails, ending twice as a retried end
-// may, and each inbox the project tells gets one poke about held card #6,
-// naming #31, its plan, how it ended and the two ways on; #8, held on
-// another card, and the done end of #33, a release card too, poke nobody,
-// and no case opens. The poke is an inform, delivered at needs-you.
+// A hold whose release card ends failed or closed releases nothing, and the human
+// hears it once, even when the end repeats. A hold on another card and a done end
+// poke nobody, and no case opens.
 func TestAStrandedHoldPokesTheHumanOnce(t *testing.T) {
-	s, err := OpenStore(t.Context(), schematest.DSN(t, "factoryd_stranded"))
-	if err != nil {
-		t.Fatalf("no database: %v", err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_stranded", "")
 	if _, err := s.db.Exec(`TRUNCATE chat_messages, chat_conversations, chat_seen, chat_poke_cursor, events, tasks, cases CASCADE`); err != nil {
 		t.Fatal(err)
 	}

@@ -31,11 +31,8 @@ func testJobs() *ciHub {
 	}}
 }
 
-// A runner pod requests its job's size and 7 GiB of storage: test 4500Mi
-// and 2 CPUs, changes 256Mi and 250m. A node of 8 GiB holds both; the poll
-// promises what it places, so a node of 4.5 GiB takes test and not changes
-// beside it, though alone it fits either. A pod no node holds yet takes its
-// room, and nodes that cannot be read take none.
+// A runner pod requests its job's size and 7 GiB of storage. A node holds the pods it fits, the poll
+// promises what it places, a pod no node holds yet takes its room, and nodes that cannot be read take none.
 func TestCISpawnerSpawnsOnlyWhatFitsTheNodes(t *testing.T) {
 	node := func(mem int64) []NodeStorage {
 		return []NodeStorage{{Name: "n1", Allocatable: 100 * gi, AllocatableCPU: 4000, AllocatableMemory: mem}}
@@ -77,11 +74,8 @@ func sizedRepos(spawner *CISpawner, sizes *policy.CIConfig) {
 	spawner.cfg.Placer.Repos = spawner.cfg.Repos
 }
 
-// The room reserves the 10 GiB cap of every cache the factory runs (a
-// project's agents' cache; a CI job's cache is its own pod's) on every
-// node, once per cache, whether or not a pod mounts it: the directory
-// outlives its pods. Two pods of 7 GiB with one project's cache need
-// 14 + 10 = 24 GiB.
+// The room reserves the 10 GiB cap of every cache the factory runs on every node, once per cache,
+// whether or not a pod mounts it. Two pods of 7 GiB with one project's cache need 24 GiB.
 func TestCISpawnerReservesEveryCachesCapOnEveryNode(t *testing.T) {
 	demo := CIRepo{Repo: codeCIRepos[0].Repo, Token: "registrar-tok", AgentCache: "cache-agent-demo", CacheGiB: 10}
 	for name, tc := range map[string]struct {
@@ -110,10 +104,8 @@ func TestCISpawnerReservesEveryCachesCapOnEveryNode(t *testing.T) {
 	}
 }
 
-// The runner pod is pinned to the node the room chose, with a required
-// node affinity on the node's name, so the scheduler cannot place it on
-// a node whose room the reserve took: the 7 GiB pod fits n2 (60 - 10 = 50
-// free) and not n1 (16 - 10 = 6).
+// The runner pod is pinned to the node the room chose, with a required node affinity on the node's name.
+// The scheduler cannot then place it on a node whose room the reserve took.
 func TestCISpawnerPinsThePodToTheNodeItChose(t *testing.T) {
 	kube := newFakeKube()
 	kube.nodes = []NodeStorage{{Name: "n1", Allocatable: 16 * gi, AllocatableCPU: 8000, AllocatableMemory: 16 * gi},
@@ -176,11 +168,8 @@ func TestCISpawnerPutsNoTwoHeavyJobsOnANodeWithRoomForOne(t *testing.T) {
 	}
 }
 
-// A job no node has room for gets no pod, so the spawner raises the cause
-// itself once the job has waited 10 minutes: at 10:00 the node's 16 GiB
-// leave no room beside the cache's 10, at 10:09 nothing is raised, at
-// 10:10 the cause stands from 10:10, and once the node has 17 GiB the job
-// gets its pod and the cause is gone.
+// A job no node has room for gets no pod, so the spawner raises the cause itself once the job has waited
+// 10 minutes. Once a node has room the job gets its pod and the cause is gone.
 func TestCISpawnerRaisesAJobNoNodeHasRoomFor(t *testing.T) {
 	kube := newFakeKube()
 	kube.nodes = []NodeStorage{{Name: "n1", Allocatable: 16 * gi, AllocatableCPU: 8000, AllocatableMemory: 8 * gi}}
@@ -218,12 +207,8 @@ func TestCISpawnerRaisesAJobNoNodeHasRoomFor(t *testing.T) {
 	}
 }
 
-// A node with room for the pod's storage but not for its memory (1 GiB, with
-// 2 GiB allocatable and 1.5 GiB requested), or its CPU (1 CPU, with 1.5 CPU
-// allocatable and 1 CPU requested), takes no pod; a node with a NoSchedule or
-// NoExecute taint, which a runner pod does not tolerate, takes none either,
-// however much it has free: the pod goes to the untainted n3, and a taint
-// that only prefers (PreferNoSchedule) does not keep it off.
+// A node short of memory or CPU for the pod takes no pod, and neither does a node with a NoSchedule or
+// NoExecute taint the pod does not tolerate. A taint that only prefers (PreferNoSchedule) does not keep it off.
 func TestCISpawnerFitsCPUMemoryAndTaintsBesideStorage(t *testing.T) {
 	big := 200 * gi
 	for name, tc := range map[string]struct {
@@ -282,13 +267,8 @@ func TestCacheClaimRequestsTheCap(t *testing.T) {
 	}
 }
 
-// The real client reads the schedulable nodes (a cordoned or NotReady one
-// gives no room) and every live pod of the cluster, in every namespace,
-// page by page, as the scheduler counts them: a pod's request is the larger
-// of its containers' sum and its largest init container, plus its
-// overhead; a pod with no node counts on the node a required node
-// affinity on the node's name pins it to, else it is unplaced; a pod with
-// a quantity it cannot read fills its node.
+// The real client reads the schedulable nodes and every live pod of the cluster, page by page, as the
+// scheduler counts them. A pod with no node counts on the node an affinity pins it to, and one with an unreadable quantity fills its node.
 func TestNodeStorageReadsNodesAndPodRequests(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -392,10 +372,8 @@ func TestCISpawnerReadsNodesOnlyForAWaitingJob(t *testing.T) {
 	}
 }
 
-// A smoke runner requests 7 GiB as every runner does. The node keeps 10
-// GiB for the project's agents' cache (the smoke test's repository names
-// one): with 10 + 7 = 17 GiB it takes the first waiting smoke job, and the
-// second stays queued.
+// A smoke runner requests 7 GiB as every runner does. The node keeps the project's agents' cache, takes
+// the first waiting smoke job, and the second stays queued.
 func TestCISpawnerFitsSmokeRunnersToo(t *testing.T) {
 	kube := newFakeKube()
 	kube.nodes = []NodeStorage{{Name: "n1", Allocatable: 17 * gi, AllocatableCPU: 8000, AllocatableMemory: 16 * gi}}

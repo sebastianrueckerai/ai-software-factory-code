@@ -9,16 +9,11 @@ import (
 	"strings"
 	"sync"
 	"testing"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
-// Telegram's connect flow (roadmap 145) against a fake API: boot reads the
-// bot's name and points Telegram at the console's webhook with the
-// token-derived secret; /start binds a private chat with its one-time code
-// and says whose it is; /stop drops the bind; a group chat and a stray
-// message get nothing but the fixed line; a refused call never names the
-// token.
+// Telegram's connect flow against a fake API: boot points Telegram at the
+// console's webhook, /start binds a private chat with its one-time code, and /stop
+// drops the bind. Strays get the fixed line, and no refusal names the token.
 func TestTelegram(t *testing.T) {
 	var mu sync.Mutex
 	var calls []string
@@ -56,16 +51,8 @@ func TestTelegram(t *testing.T) {
 	}))
 	defer api.Close()
 
-	dsn := schematest.DSN(t, "telegram")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.db.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE messenger_codes, messenger_links, notify_levels, notify_deliveries CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "telegram", `TRUNCATE messenger_codes, messenger_links, notify_levels, notify_deliveries CASCADE`)
 
 	tg := &Telegram{Token: "bot-key", BaseURL: api.URL, PublicURL: "https://console.example", Store: s}
 	if secret := TelegramSecret("bot-key"); len(secret) != 64 || secret == TelegramSecret("other-key") {

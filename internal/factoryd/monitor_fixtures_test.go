@@ -222,10 +222,9 @@ var monitorStores = map[string]func(*testing.T) Store{
 	"fake": func(*testing.T) Store { return newFakeStore() },
 }
 
-// The first read plants the cursor at the newest event and answers
-// nothing: no history raises a flag. Later reads answer the monitor's
-// kinds past the cursor and past after, oldest first, up to the limit.
-// The cursor moves forward only.
+// The first read plants the cursor at the newest event and answers nothing. Later reads answer
+// the monitor's kinds past the cursor, oldest first, up to the limit. The cursor moves
+// forward only.
 func TestMonitorPlantsTheCursorAtTheNewestEvent(t *testing.T) {
 	for name, open := range monitorStores {
 		t.Run(name, func(t *testing.T) {

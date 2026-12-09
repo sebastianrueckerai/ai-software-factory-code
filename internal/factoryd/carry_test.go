@@ -196,11 +196,8 @@ func TestWorkingStateListsThirtyFilesAndCountsTheRest(t *testing.T) {
 	}
 }
 
-// The largest brief factoryd can push fits the worker's cap: eight record
-// files at their cap, a todo list, a stop reason and 30 changed
-// paths at PATH_MAX past their bounds, a handover at the policy's largest
-// checkin_handover_chars (8000) and opened proofs of the 512 KiB of code
-// the prover files, all of "<", which JSON escapes to six bytes.
+// The largest brief factoryd can push fits the worker's cap: every part at its bound, with
+// proofs of all "<", which JSON escapes to six bytes.
 func TestTheLargestBriefPushFitsTheWorkersCap(t *testing.T) {
 	lt := func(n int) string { return strings.Repeat("<", n) }
 	var todos [][2]string

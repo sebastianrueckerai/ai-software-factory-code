@@ -5,20 +5,11 @@ import (
 	"reflect"
 	"testing"
 	"time"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 func TestPGStoreRollRequests(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE roll_requests, tasks CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE roll_requests, tasks CASCADE`)
 	const repo = "sf/ai-software-factory-code"
 	task := func(id, status string) {
 		t.Helper()
@@ -179,14 +170,7 @@ func TestPGStoreRollRequests(t *testing.T) {
 // when the branch sits at a marking of the task's at all.
 func TestPGStoreRebaseRolls(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE roll_requests, tasks CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE roll_requests, tasks CASCADE`)
 	if err := s.CreateTask(ctx, Task{ID: "rt1", Status: "in-review", Repository: "sf/ai-software-factory-code", Kind: "agent", Source: SourceRoll, Track: "direct"}); err != nil {
 		t.Fatal(err)
 	}
@@ -233,14 +217,7 @@ func TestPGStoreRebaseRolls(t *testing.T) {
 
 func TestARollRequestSettlesOnAMergedRollTask(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE roll_requests, tasks CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE roll_requests, tasks CASCADE`)
 	const repo = "sf/ai-software-factory-code"
 	for i, c := range []struct{ task, status, sha string }{
 		{"rt1", "merged", "m"}, {"rt2", "failed", "f"}, {"rt3", "running", "r"},
@@ -290,20 +267,11 @@ func TestARollRequestSettlesOnAMergedRollTask(t *testing.T) {
 	}
 }
 
-// A roll that settles failed ends the Deploy now window of its commit in
-// the same statement that settles it: a poll that dies right after the
-// settle cannot leave the window standing, for no later poll sees the
-// settled request again. Another commit's window stands.
+// A roll that settles failed ends the Deploy now window of its commit in the same statement
+// that settles it, so a dying poll cannot leave the window standing. Another commit's window stands.
 func TestASettledFailedRollEndsItsReleaseWindow(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE roll_requests, tasks, releases CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE roll_requests, tasks, releases CASCADE`)
 	const repo = "sf/ai-software-factory-code"
 	at := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
 	if err := s.CreateTask(ctx, Task{ID: "rt1", Status: "failed", Repository: repo, Kind: "agent", Source: SourceRoll, Track: "direct"}); err != nil {
@@ -343,22 +311,11 @@ func TestASettledFailedRollEndsItsReleaseWindow(t *testing.T) {
 	}
 }
 
-// The newest merged roll retires the cards whose reason it took away, in
-// the order they were filed: the failed roll cards filed before it that
-// carry no newer run, the roll ladder's human card asked before it settled,
-// and the human card of a refused commit older than its run. A card whose
-// close factoryd recorded, a newer card, another repository's and a card of
-// another source stay.
+// The newest merged roll retires the cards whose reason it took away, in the order they were
+// filed. A card whose close factoryd recorded, a newer card, another repository's and another source's stay.
 func TestPGStoreRollRetirees(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE roll_requests, tasks, intake_events CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE roll_requests, tasks, intake_events CASCADE`)
 	const repo = "sf/ai-software-factory-code"
 	at := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
 	card := func(id, repository, kind, source, status string, issue int64, minute int) {

@@ -50,12 +50,9 @@ func assetPosts(r *rig) []string {
 	return out
 }
 
-// A card filed with attachments names them in its body, before the field
-// lines doFileCard ends it with, and then
-// carries them as assets of its issue: the stored bytes under the asset
-// names, in the order given, in the form field attachment. The rig's tools
-// run as the agent in the human's turn, so the issue and its images go up
-// with the project agent's token.
+// A card filed with attachments names them in its body, before the field lines. It then
+// carries them as assets of its issue, in the order given, in the form field attachment,
+// uploaded with the project agent's token.
 func TestChatNewCardUploadsTheThreadsImages(t *testing.T) {
 	r, _, jpg, post := assetRig(t)
 	args := `{"title":"Fix the button","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"It is red.","track":"direct","track_reason":"one fix","size":"small","acceptance":["The button is blue"],"attachments":["img2","img1"]}`

@@ -9,11 +9,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// The sweep deletes a fork branch of a card that ended 30 days ago or more,
-// and a plan's salvage branch once the plan closed 30 days ago or more,
-// and no other: not a younger end, a live card, a branch with no card row,
-// a plan that closed later than its last filing, a plan that did not
-// close, nor a branch that is neither a card's nor a plan's salvage.
+// The sweep deletes a fork branch of a card that ended 30 days ago or more, and
+// a plan's salvage branch once the plan closed 30 days ago or more. A younger
+// end, a live card, an unknown branch or an unclosed plan keeps its branch.
 func TestSweepBranches(t *testing.T) {
 	ctx := context.Background()
 	day := func(s string) *time.Time {

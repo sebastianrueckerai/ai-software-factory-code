@@ -358,10 +358,9 @@ func shortRuns(t *testing.T) {
 	t.Cleanup(func() { upstreamDeadline, upstreamStartGrace, upstreamSweepSlack = d, g, s })
 }
 
-// The pod runs the CI runner image at factoryd's pin over a Secret that holds
-// the run's minted token and the files the activity read, main's two scripts
-// among them: its program runs those scripts and no file of the head, and
-// its one env is the store the scripts write.
+// The pod runs the CI runner image at factoryd's pin over a Secret that holds the
+// run's minted token and the files the activity read. Its program runs main's
+// scripts and no file of the head.
 func TestUpstreamPodRunsMainsScriptsOverTheHeadsFilesInTheRunnerImage(t *testing.T) {
 	u := newUpstreamPod(t)
 	k := podKube(u)
@@ -467,11 +466,9 @@ func TestUpstreamPodRunsMainsScriptsOverTheHeadsFilesInTheRunnerImage(t *testing
 	}
 }
 
-// The pod's program, run with stub scripts and crane: the files land at
-// their repository paths in a directory of its own, crane logs into the
-// store's host with the run's login, both scripts run there whatever the
-// first one ended with, and each line a script could not copy comes again
-// at the end, led by the finding mark, with a failed exit.
+// The pod's program, run with stub scripts and crane, lands the files at their
+// repository paths and runs both scripts whatever the first ended with. Each line a
+// script could not copy comes again at the end with a failed exit.
 func TestUpstreamPodProgramRunsBothScriptsAndRepeatsWhatTheyCouldNotCopy(t *testing.T) {
 	for name, c := range map[string]struct {
 		copyExit, filesExit string
@@ -833,10 +830,9 @@ func TestUpstreamPodRefusesARunnerImageWithoutADigest(t *testing.T) {
 	}
 }
 
-// A line whose host the pod's egress does not admit is a finding that names
-// the host, beside what the pod copies: an https line by its URL's host, an
-// image line by its registry, docker.io's being index.docker.io as crane
-// names it.
+// A line whose host the pod's egress does not admit is a finding that names the
+// host, beside what the pod copies. An https line names its URL's host and an image
+// line its registry.
 func TestUpstreamPodNamesAHostOutsideItsEgress(t *testing.T) {
 	u := newUpstreamPod(t)
 	files := copyFiles()
@@ -979,14 +975,9 @@ func podEgressFor(t *testing.T, host string) (resolves, admits bool) {
 	return resolves, admits
 }
 
-// The real scripts run over the real lists, go.mod, go.sum and plugin
-// lockfile, crane, curl and go sent through a proxy that records each host
-// a tool dials and refuses it. npm reconnects to a refusing proxy without
-// end, so its hosts are read where npm ci reads them: each resolved URL of
-// the lockfile, and its registry. Each host is admitted by name, or is the
-// store, which the pod resolves and reaches through the edge gateway; and
-// each entry of upstreamFQDNs is such a host or one of upstreamSecondHops,
-// so the list names the hosts the tools use and no other.
+// The real scripts run over the real lists through a proxy that records each host a
+// tool dials. Each host is admitted by name or is the store, and each entry of
+// upstreamFQDNs is such a host or one of upstreamSecondHops.
 func TestUpstreamPodEgressAdmitsEveryHostTheScriptsDial(t *testing.T) {
 	for _, tool := range []string{"crane", "curl"} {
 		if _, err := exec.LookPath(tool); err != nil {
@@ -1080,12 +1071,9 @@ func TestUpstreamPodEgressAdmitsEveryHostTheScriptsDial(t *testing.T) {
 	}
 }
 
-// The edge gateway's Envoy is an L7 load balancer that enforces a pod's own
-// egress policy on its upstream leg too (enforce_policy_on_l7lb in its
-// bpf_metadata, and cilium.l7policy on the forgejo-http cluster): a pod that
-// reaches the store's public host needs entity ingress on 443 for the first
-// leg and Forgejo's HTTP port for the second, or the Envoy answers 403
-// "Access denied". The copy pod reaches the store as a build runner does.
+// The edge gateway's Envoy enforces a pod's own egress policy on its upstream leg
+// too. A pod that reaches the store's public host needs entity ingress on 443 and
+// Forgejo's HTTP port, as a build runner does.
 func TestUpstreamPodReachesTheStoreAsTheBuildRunnerDoes(t *testing.T) {
 	runner := (&CISpawner{cfg: CIConfig{GitBaseURL: "http://forgejo-http.forgejo.svc.cluster.local:3000", RegistryHost: storeHost}}).
 		ciEgressSpec(&BuildVM{IPv4: "10.0.0.5"}, CIRepo{}, "")
@@ -1183,10 +1171,9 @@ func TestUpstreamPodPolicyIsExactlyTheWrittenOne(t *testing.T) {
 	requirePolicy(t, upstreamEgressSpec(storeHost))
 }
 
-// pr.yml's changes job, which image-build needs, runs .forgejo/store-holds.sh
-// over the images it selected, so a missing copy fails before a build VM is
-// made; the script waits out the longest copy, since an open pull request's
-// checks start at the push, beside the copy of the pushed head.
+// pr.yml's changes job runs .forgejo/store-holds.sh over the selected images, so a
+// missing copy fails before a build VM is made. The script waits out the longest
+// copy.
 func TestTheStoreCheckRunsBeforeTheBuildVMAndWaitsOutTheLongestCopy(t *testing.T) {
 	script, err := os.ReadFile("../../.forgejo/store-holds.sh")
 	if err != nil {
@@ -1365,13 +1352,13 @@ func TestCopyUpstreamImagesActivityErrorIsScrubbed(t *testing.T) {
 	}
 }
 
-func TestCopyUpstreamImagesActivityReadsAnOpenPullRequestsHeadRepository(t *testing.T) {
+func TestCopyUpstreamImagesActivityReadsAnOpenPullRequestsHeadOnItsBase(t *testing.T) {
 	u := newUpstreamPod(t)
 	var secret map[string]string
 	podKube(u).run = func(s map[string]string) (string, int32) { secret = s; return "", 0 }
 	head := headFiles()
 	head["upstream-images.txt"] = []byte(goLine + "\n# the fork's line\n")
-	raw := rawAt(rawAt(rawAt(map[string]string{}, "sf/repo@base", headFiles()), "someone/fork@c1", head), "sf/repo@main", copyFiles())
+	raw := rawAt(rawAt(rawAt(map[string]string{}, "sf/repo@base", headFiles()), "sf/repo@c1", head), "sf/repo@main", copyFiles())
 	fj := &prForgejo{
 		pulls: map[int64]string{12: `{"number":12,"state":"open","html_url":"https://git.example/sf/repo/pulls/12","head":{"sha":"c1","ref":"factory/schema-abc","repo":{"full_name":"someone/fork"}},"base":{"ref_name":"main"}}`},
 		raw:   raw,
@@ -1381,6 +1368,6 @@ func TestCopyUpstreamImagesActivityReadsAnOpenPullRequestsHeadRepository(t *test
 	r := copyRunner(t, task, fj, u)
 	copyFindings(t, r)
 	if secret["upstream-images.txt"] != goLine+"\n# the fork's line\n" {
-		t.Errorf("the pod's list = %q, want the pull request's head repository's", secret["upstream-images.txt"])
+		t.Errorf("the pod's list = %q, want the pull request's head on its base", secret["upstream-images.txt"])
 	}
 }

@@ -297,10 +297,9 @@ func TestSuperviseGateAuditReadsItsLastResult(t *testing.T) {
 	}
 }
 
-// The bundle the gate supervisor's model reads carries the deterministic
-// cost and state block beside its existing state and elapsed fields: the
-// task row's settled figures and status, and the call totals from the
-// store.
+// The bundle the gate supervisor's model reads carries a deterministic cost and
+// state block: the task row's settled figures and status, and the call totals
+// from the store.
 func TestSuperviseGateBundleCarriesTheCostState(t *testing.T) {
 	c := newGateCase(t, ActivityGateAudit, `{"action":"wait","diagnosis":"the model is slow"}`, nil)
 	tk := c.store.tasks["t1"]
@@ -328,10 +327,9 @@ func TestSuperviseGateBundleCarriesTheCostState(t *testing.T) {
 	}
 }
 
-// A model gate's last result is in the bundle once: in the timeline's
-// tail when the tail holds its step whole, else as last_result, a step the
-// tail cuts by its opening brace alone included; a timeline without the
-// step says so.
+// A model gate's last result is in the bundle once: in the timeline's tail
+// when the tail holds its step whole, else as last_result. A timeline without
+// the step says so.
 func TestSuperviseGateLastResultOnlyBeyondTheTail(t *testing.T) {
 	head, end := `{"step":"audit","time":"2026-09-28T10:00:00Z","commit":"c0","verdict":"findings","why":"`, `"}`+"\n"
 	step := func(why int) string { return head + strings.Repeat("w", why) + end }
@@ -437,10 +435,9 @@ func TestSuperviseGateEndedRunIsNoise(t *testing.T) {
 	}
 }
 
-// A trip the workflow dropped, its run ended, is the attempt that ended
-// before the supervisor looked: its alert is noise with that diagnosis,
-// without a model call; a second call, a retry after a lost completion,
-// leaves it so.
+// A trip the workflow dropped, its run ended, is an attempt that ended before
+// the supervisor looked. Its alert is judged noise without a model call, and a
+// second call leaves it so.
 func TestDropTripJudgesTheAlertAsAnEndedAttempt(t *testing.T) {
 	c := newGateCase(t, ActivityModelReview, `{"action":"cancel","diagnosis":"x"}`, nil)
 	trip := GateTrip{Activity: ActivityModelReview, ActivityID: "ModelReview-1", Attempt: 1, AlertID: c.alert}
@@ -456,12 +453,9 @@ func TestDropTripJudgesTheAlertAsAnEndedAttempt(t *testing.T) {
 	}
 }
 
-// WithdrawQuestion withdraws a beside gate's question when the head it
-// was asked on went back: the task is in review again, on the issue too,
-// a comment there says why no answer is needed, the withdrawal ends the
-// ask's answers at its comment, 701, which it returns, and the
-// question_withdrawn row, which names the case, and the timeline step carry the question, its comment and why. A second call,
-// the task in review already, leaves the state as it is.
+// WithdrawQuestion withdraws a beside gate's question when the head it was
+// asked on went back. The task returns to review with a comment on the issue,
+// and a second call leaves the state as it is.
 func TestWithdrawQuestionTellsTheIssueAndTheCard(t *testing.T) {
 	fj := &prForgejo{labels: map[int64][]string{4: {"agent", "state/waiting-human"}}}
 	r, store, objects := newActivityRunner(t, withStatus(prTask, "waiting-human"), fj)
@@ -572,9 +566,8 @@ func TestSuperviseGateScrubsTheWholeBundle(t *testing.T) {
 }
 
 // The gate supervisor's bundle carries an outside account's card brief
-// sanitised the same way the agent's own brief is: the gate supervisor is
-// another reader of untrusted issue text. Its title is the card's, one
-// line.
+// sanitised as the agent's own brief is, because untrusted issue text has
+// another reader here. Its title is the card's, one line.
 func TestSuperviseGateSanitisesAnOutsidersObjective(t *testing.T) {
 	c := newGateCase(t, ActivityWaitChecks, `{"action":"wait","diagnosis":"x"}`, map[string]string{
 		"GET /api/v1/repos/sf/r/commits/c1/status": `{"state":"pending","statuses":[]}`,
@@ -606,10 +599,9 @@ func TestSuperviseGateObjectiveWithoutIntakeFields(t *testing.T) {
 	}
 }
 
-// After the session the task's namespace is gone, and a secret read there
-// is refused (403, no role binding left), not "not found": a check wait's
-// bundle has no tokens to scrub of and is not withheld. With a sandbox
-// running, a refused read still withholds the bundle.
+// After the session the task's namespace is gone and a secret read is refused,
+// so a check wait's bundle is not withheld. With a sandbox running, a refused
+// read still withholds the bundle.
 func TestSuperviseGateReadsTokensOnlyWhileASandboxRuns(t *testing.T) {
 	c := newGateCase(t, ActivityWaitChecks, `{"action":"wait","diagnosis":"checks run"}`, map[string]string{
 		"GET /api/v1/repos/sf/r/commits/c1/status": `{"state":"pending","statuses":[]}`,
@@ -676,10 +668,9 @@ func TestSuperviseGateOfARollAsksNoModel(t *testing.T) {
 	}
 }
 
-// [roll_trip_state_in_face] A roll's checks trip escalates with no model
-// call, and its diagnosis names the combined status, the green jobs and the
-// job still running; the stop's face carries it as the gate supervisor's
-// reason.
+// A roll's checks trip escalates with no model call. Its diagnosis names the
+// combined status, the green jobs and the job still running, and the stop's
+// face carries it as the reason.
 func TestSuperviseGateOfARollNamesTheChecksState(t *testing.T) {
 	c := newGateCase(t, ActivityWaitChecks, `{"action":"wait","diagnosis":"never asked"}`, map[string]string{
 		"GET /api/v1/repos/sf/r/commits/c1/status": `{"state":"pending","statuses":[` +
@@ -740,12 +731,9 @@ func TestWithdrawQuestionWithNoCaseFailsWithoutRetry(t *testing.T) {
 	}
 }
 
-// The gate supervisor recommends a human's answer in a field of its own,
-// whose values are the answers the stop's face can hold: the bundle lists
-// them in the vocabulary's words, the parser keeps a listed one on an
-// escalation and drops any other, the stop's case keeps it and the
-// recommendation as typed facts beside a reason that holds the diagnosis
-// alone, and the prompt names no answer.
+// The gate supervisor recommends a human's answer in a field of its own. The
+// parser keeps a listed answer and drops any other, and the case keeps it as a
+// typed fact beside a reason that holds the diagnosis alone.
 func TestTheGateSupervisorRecommendsAnAnswerByField(t *testing.T) {
 	var labels []string
 	for _, c := range gateAnswerChoices(ActivityModelReview) {
@@ -806,9 +794,8 @@ func gateStopFace(reason string, asked *AskFacts, refused bool) Facts {
 }
 
 // The answers the supervisor is offered are the answers a stop's face can
-// hold, with a refused review and without, so its recommendation leads on
-// either face: a fresh card on the face of a refused review, which no
-// other stop's face holds.
+// hold, with a refused review and without. A fresh card is offered only on the
+// face of a refused review.
 func TestTheGateSupervisorIsOfferedEveryAnswerOfTheStopsFace(t *testing.T) {
 	if got, want := GateStopAnswers(ActivityModelReview), []string{"reverify", "continue", "replan", "close", "extend", "reverify/overrule", "successor"}; !slices.Equal(got, want) {
 		t.Errorf("a review stop's answers = %q, want %q", got, want)

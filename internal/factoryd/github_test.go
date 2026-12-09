@@ -297,15 +297,8 @@ func (p *pullsRig) exportState() string {
 	return m.State
 }
 
-// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL): in mode
-// pull_requests each card done since the export was put has its pull
-// request's head pushed to GitHub as its branch and one pull request opened
-// there, its number, URL and state on the card; a card done before is left
-// alone; a token without the pull request permission leaves the card's
-// failed line, which no pass retries, and a put of the same remote and mode
-// keeps since and gives it one more try; the states are read at most every
-// 5 minutes, one call per open pull request of a card done since; the
-// export counts the open ones.
+// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). In mode pull_requests each card done
+// since the export was put gets its head pushed to GitHub and one pull request opened. A failed card is retried only by a new put, states are read at most every 5 minutes, and the export counts the open ones.
 func TestGitHubPullRequests(t *testing.T) {
 	p, ctx := newPullsRig(t), context.Background()
 	p.done("t-old", "Before", 6)
@@ -370,11 +363,8 @@ func TestGitHubPullRequests(t *testing.T) {
 	}
 }
 
-// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL): a GitHub
-// repository the token cannot read fails the card with a plain line and
-// fetches nothing; so does a project repository over the cap; a push
-// GitHub rejects fails it; a push that cannot reach GitHub leaves it for
-// the next pass.
+// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). A repository the token cannot read, one
+// over the cap and a push GitHub rejects fail the card with a plain line. A push that cannot reach GitHub leaves it for the next pass.
 func TestGitHubCardFailures(t *testing.T) {
 	p, ctx := newPullsRig(t), context.Background()
 	p.export("acme/app")
@@ -414,12 +404,8 @@ func TestGitHubCardFailures(t *testing.T) {
 	equalStrings(t, "GitHub API calls", p.gh.took(), []string{read, read, read, read})
 }
 
-// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL): Sync latest
-// opens nothing while GitHub's default branch is main's or the last sync's;
-// a commit on GitHub becomes the bot's fork's branch github/sync-<short
-// sha> with one pull request to main as the bot; a commit that changes
-// .forgejo/ is refused and pushes nothing, and so is a history main does
-// not share. Each answer is the export row's last sync.
+// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). Sync latest opens nothing while GitHub's
+// default branch is main's or the last sync's. A new commit becomes a fork branch with one pull request. A commit that changes .forgejo/ or a history main does not share is refused.
 func TestGitHubSync(t *testing.T) {
 	store, ctx := chatStore(t), context.Background()
 	g := newGitRig(t)
@@ -496,10 +482,8 @@ func TestGitHubSync(t *testing.T) {
 	}
 }
 
-// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL): at most
-// every 5 minutes, and never while a git operation runs, the pass deletes
-// the bot's fork's github/sync-* branches with no open pull request, and
-// no other branch.
+// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). At most every 5 minutes, and never while
+// a git operation runs, the pass deletes the fork's github/sync-* branches that have no open pull request.
 func TestGitHubSyncBranches(t *testing.T) {
 	p, ctx := newPullsRig(t), context.Background()
 	if err := p.store.PutMirror(ctx, Mirror{Project: "demo-app", Direction: MirrorExport, Remote: "acme/app", Username: "u", Token: "ghp-tok"}); err != nil {

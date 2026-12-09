@@ -148,13 +148,9 @@ func (g factsRig) timeline(t *testing.T) {
 	}
 }
 
-// The newest session of the timeline is what a stop's story tells: it
-// cost the 0.70 EUR spent between its start and its end, it pushed h2,
-// which the review judged, and the head it started from, h1, held two
-// review findings. A newer session that pushed h3, which no gate judged,
-// names h2's findings with no gate on its head; at the card's head h2 it
-// names none, the review judging h2. One that pushed nothing says so, and
-// one whose pod never started says it never ran.
+// A stop's story tells the newest session of the timeline: its cost, the head it pushed, and the
+// review findings on the head it started from. A newer session that pushed a head no gate judged
+// names the older findings. A session that pushed nothing or never started says so.
 func TestTripFactsReadTheLastSession(t *testing.T) {
 	g := newFactsRig(t)
 	g.card()
@@ -218,36 +214,9 @@ func TestTripFactsReadTheLastSession(t *testing.T) {
 	}
 }
 
-// The facts of a card read from its row, its events, its timeline, the
-// checks of its head, its configuration, its dependencies, its cases and
-// the draws, by hand:
-//   - the checks ran again on h1, not on h2: until a case on h2 does
-//   - sessions 3 + 1 raised = 4; agent time 10m, 15m (900 s) for a large
-//     card, + 5m raised = 1200 s, 480 s used; a session needs min(5m, 15m)
-//     = 300 s
-//   - spent 4.50 + 0.25 held = 4.75, left 0.25; an opening on small needs
-//     its recorded opening, 0.607001, above the cheap floor 0.30; the
-//     ceiling task_max_eur 5; the gate reserve is the default 0.40
-//   - the pool 30, 30h, 60 less November's draws: 1 session and 5 minutes
-//     at 09:00 and t2's 1.00 = 29, 29h55m, 59.00; the 0.50 at 10:04 is a
-//     human's, of rung 3, which the pool does not count
-//   - the card draw 2, 1h, 4 of a medium card is 3, 1h30m, 6 for a large
-//     one, less t1's draws of rungs 0 and 1: 1 session, 5 minutes, and
-//     October's 2.00 = 2, 1h25m, 4.00
-//   - the findings' texts are the review's at 09:45 and the audit's at 09:46,
-//     in that order, and each gate's own is its 09:4x one's alone
-//   - the time draw is the newest pool row that raised agent time: the
-//     09:00 extend of 300 s on h1, red, no findings recorded, with the
-//     pushes of s2 and s3 after it
-//   - no answer of the issue's author bought a session yet: its grant is
-//     left
-//   - the policy's limits are 20 EUR a day and 50 a month, demo-app's file
-//     sets none, and a session may spend the default 60 percent with
-//     nothing pushed; with nothing spent this month the month's money
-//     left is the whole 50
-//
-// An interim commit at the head starts no checks ([skip ci]): its checks
-// are none, not pending, so no rung waits for them to settle.
+// A card's facts read from its row, events, timeline, head checks, configuration, dependencies,
+// cases and draws, derived by hand in the assertions. An interim commit at the head ([skip ci])
+// starts no checks, so its checks are none, not pending, and no rung waits for them to settle.
 func TestTripFactsReadsNoChecksOnAnInterimHead(t *testing.T) {
 	g := newFactsRig(t)
 	g.card()
@@ -322,10 +291,9 @@ func TestTripFactsReadsTheCard(t *testing.T) {
 	}
 }
 
-// The facts read the card's branch on the fork: a branch at c9 whose merge
-// base with main is c1 holds work main lacks, a branch at c9 whose merge
-// base is c9 itself holds none main lacks, no branch holds none, and a
-// compare that fails reads nothing and names its reader.
+// The facts read the card's branch on the fork. A branch whose merge base with main is older
+// holds work main lacks, one whose merge base is itself holds none, no branch holds none, and a
+// failed compare reads nothing and names its reader.
 func TestTripFactsReadsTheBranch(t *testing.T) {
 	for name, tc := range map[string]struct {
 		branch     string
@@ -339,7 +307,7 @@ func TestTripFactsReadsTheBranch(t *testing.T) {
 		"a compare that fails":   {"c9", nil, false, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			r, hub, store := newTestRunner(t, gateTask, newFakeKube(), &fakeObjectStore{})
+			r, _, hub, store := soloRig(t, gateTask)
 			hub.branchHead, hub.mergeBases = tc.branch, tc.mergeBases
 			f, err := r.tripFacts(context.Background(), store.tasks["t1"], "", "")
 			if err != nil {
@@ -378,11 +346,9 @@ func TestTripFactsReadsTheGatesUnmetCriteria(t *testing.T) {
 	}
 }
 
-// A merge conflict stands on the head the newest merge_conflict line
-// names, with that line's refusal: none on a head no line names, none on
-// no head, none on an empty timeline, and none once the pull request's
-// head moved outside the run to another head after it, by the merge
-// gate's line or the synchronize webhook's event.
+// A merge conflict stands on the head the newest merge_conflict line names, with that line's
+// refusal. None stands on a head no line names, on no head, or on an empty timeline, or once the
+// pull request's head moved on outside the run.
 func TestStandingConflictIsTheNewestRefusalOnTheHead(t *testing.T) {
 	const conflict = `{"step":"merge_conflict","commit":"aaa","refusal":"X"}` + "\n"
 	one := []byte(conflict + `{"step":"pushed","commit":"bbb"}` + "\n")
@@ -473,12 +439,9 @@ func TestTripFactsNamesWhatItCouldNotRead(t *testing.T) {
 	}
 }
 
-// The floor is the one of the model the run's next session opens on. With
-// no opening recorded, small's is the cheap floor, 0.30, and big's the
-// frontier floor, 0.60. Spent 4.10 of 5 with nothing held leaves 0.90,
-// less the 0.40 reserve 0.50 for a session: enough on small, short on big,
-// so a card whose next session climbs to big (a retry_stronger's) reads
-// short, and its face asks the budget floor.
+// The floor is the one of the model the run's next session opens on. With no opening recorded,
+// small's is the cheap floor (0.30) and big's the frontier floor (0.60). With 0.50 left for a
+// session, small is funded and big is short, so a card that climbs to big reads short.
 func TestTripFactsWeighTheFloorOfTheNextSessionsModel(t *testing.T) {
 	g := newFactsRig(t)
 	g.store.openings = nil
@@ -509,10 +472,8 @@ func TestTripFactsWeighTheFloorOfTheNextSessionsModel(t *testing.T) {
 	}
 }
 
-// With no price source the run's floor funds every session, so the facts
-// read it funded too, though the card's 0.25 left less the 0.40 reserve
-// is under the cheap floor of 0.30 a priced floor would ask. A model the
-// facts do not know is no such case: they weigh the policy's floor.
+// With no price source the run's floor funds every session, so the facts read it funded too. A
+// model the facts do not know is no such case, and they weigh the policy's floor.
 func TestTripFactsFundASessionNoPriceWeighs(t *testing.T) {
 	g := newFactsRig(t)
 	priced, err := g.r.tripFacts(context.Background(), g.store.tasks["t1"], "", "")
@@ -551,14 +512,9 @@ func pressedRoom(t *testing.T, f Facts) float64 {
 	return room.EUR
 }
 
-// A floor case asks the opening price the run's next session needs: the
-// case's need is the raise the refusal text names, so money of exactly it
-// clears SessionFunded and a cent less does not. Spent 4.40 of 5 with
-// nothing held leaves 0.60, less the 0.40 reserve 0.20 for a session, and
-// the recorded opening on small needs 0.607001: the raise and the case's
-// need are both 0.41, and 0.20 + 0.40 = 0.60 stays short. "Give more room"
-// opens with a room of 1, a session's worth of 4.40 / 3 = 1.47 EUR from
-// the card's 3 sessions, which adds 1.47 - 0.20 = 1.27 EUR.
+// A floor case asks the opening price the run's next session needs. Money of exactly the raise
+// clears SessionFunded and a cent less does not. "Give more room" adds a session's worth of the
+// card's spend over its sessions, less what the card has left.
 func TestFloorCaseAsksTheOpeningPrice(t *testing.T) {
 	g := newFactsRig(t)
 	card := g.store.tasks["t1"]
@@ -606,12 +562,8 @@ func TestFloorCaseAsksTheOpeningPrice(t *testing.T) {
 	}
 }
 
-// A plan card's agent time is its class's, unsized as the plan loop reads
-// it, and its automatic second session is due while it has not run and
-// half the class's time is at least what a session needs. The rig's class
-// gives 10m: unsized 600 s plus the 300 s raised is 900 s (a large card's
-// sized cap is 1200 s), a session needs min(5m, 10m) = 300 s, and half of
-// 10m, 5m, is at least that.
+// A plan card's agent time is its class's, unsized as the plan loop reads it. Its automatic
+// second session is due while it has not run and half the class's time covers a session.
 func TestTripFactsReadAPlansAutomaticSession(t *testing.T) {
 	g := newFactsRig(t)
 	card := g.store.tasks["t1"]
@@ -629,14 +581,9 @@ func TestTripFactsReadAPlansAutomaticSession(t *testing.T) {
 	}
 }
 
-// The run's floor weighs the day, month and project caps beside the card's
-// budget, its calls in flight netted, and the tighter refuses. The rig's
-// card has 0.50 less the 0.40 reserve, 0.10, for a session, under the
-// 0.607001 its opening on small needs. With 0.05 EUR of the day free the day
-// cap binds first: the facts hold its wait, which lifts at the UTC day's
-// turn, 2026-11-04T00:00:00Z, and the face names it before the budget
-// floor. With the day ample the budget binds and the face asks the floor.
-// The month's 50 EUR and the project, which has no cap, never bind.
+// The run's floor weighs the day, month and project caps beside the card's budget, and the
+// tighter refuses. A nearly spent day binds first and the face names it, an ample day leaves
+// the budget to bind. The month and the project never bind.
 func TestTripFactsWeighTheCapThatBindsFirst(t *testing.T) {
 	g := newFactsRig(t)
 	inf := math.Inf(1)
@@ -672,10 +619,8 @@ func TestTripFactsWeighTheCapThatBindsFirst(t *testing.T) {
 	}
 }
 
-// An extend of lines alone and an extend of nothing draw nothing from the
-// pool: their rows, written after the fund at 10:04 on h2, are
-// no last draw, so the fund stays the last; a card with no other row has
-// no last draw at all.
+// An extend of lines alone and an extend of nothing draw nothing from the pool. Their rows are
+// no last draw, so the earlier fund stays the last, and a card with no other row has none.
 func TestEventFactsPassOverADrawOfNothing(t *testing.T) {
 	row := func(at time.Time, kind string, detail map[string]any) Event {
 		d := map[string]any{"pool": true, "head": "h2", "checks": "green", "sessions": 0.0, "agent_time_s": 0.0, "amount_eur": 0.0}
@@ -753,10 +698,8 @@ func TestACaseOfAMergeApprovalCarriesTheRiskClassAndTheHumanClasses(t *testing.T
 	}
 }
 
-// Only a queued work card with no issue carries NoIssue, which lifts the
-// refusal of close on its flag case: a report card runs with no issue by
-// design, and a card with an issue is a live card whose flag a close does not
-// answer.
+// Only a queued work card with no issue carries NoIssue, which lifts the refusal of close on
+// its flag case. A report card runs with no issue by design, and a card with an issue is live.
 func TestNoIssueHoldsOnlyForAQueuedWorkCardNeverLinked(t *testing.T) {
 	for name, tc := range map[string]struct {
 		task Task
@@ -850,13 +793,9 @@ func roomRig(t *testing.T, s roomStore, project string) (*Runner, Task) {
 	return &Runner{store: s, objects: &fakeObjectStore{}, cfg: cfg, now: func() time.Time { return factsNow }}, card
 }
 
-// By hand: a medium card's agent time is the policy's 60 minutes, 3600
-// s, its cap and its sized cap with nothing added, and a session needs
-// the 5 minutes of minSession; the next session on small opens at the
-// cheap floor of 0.30 EUR, above its cheapest call; the month's money
-// left is min(project 50 - 12 spent - 3 held, factory 200 - 40) = 35. A
-// store whose Free fails names the floor and the month, the two readers
-// of it, and leaves the month's money 0.
+// A medium card's agent time is the policy's, the next session on small opens at the cheap floor,
+// and the month's money left is the lesser of the project's and the factory's remainders. A
+// store whose Free fails names the floor and the month and leaves the month's money 0.
 func TestRoomFactsReadsTheCapTheFloorAndTheMonth(t *testing.T) {
 	r, card := roomRig(t, roomStore{fakeStore: newFakeStore(), monthSpent: 40, projectSpent: 12, projectHeld: 3}, "budget: {month_eur: 50}\n")
 	got, err := r.RoomFacts(context.Background(), card)
@@ -885,11 +824,9 @@ func TestMonthLeftWithoutAProjectCap(t *testing.T) {
 	}
 }
 
-// The next session's model is the one the card's live ask names, as Act
-// reads its facts at the press (FactsAtCase): t1 runs on small, the
-// ladder's start, whose session floor is the cheap 0.30 EUR; once its ask
-// at the session cap names big, a frontier model, its room is priced at
-// the frontier floor of 0.60 EUR.
+// The next session's model is the one the card's live ask names, as Act reads its facts at the
+// press. A card on small is priced at the cheap floor, and once its ask names big, at the
+// frontier floor.
 func TestRoomFactsReadTheModelTheCardsAskNames(t *testing.T) {
 	s := roomStore{fakeStore: newFakeStore()}
 	r, card := roomRig(t, s, "")

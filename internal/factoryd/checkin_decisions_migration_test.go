@@ -11,13 +11,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
-// Requires a disposable Postgres. The checkin_decisions migration moves
-// the decision values case_steps holds onto the rungs' one action list,
-// from the rows the store wrote before the change: the moment's human
-// answer reads hand_up and the dropped-all reverify, while rows of other
-// decisions and empty decisions stay. The read side is the one reader:
-// the migrated hand_up step is the hand-up whose reason is what the
-// moment found. A second run changes nothing.
+// Requires a disposable Postgres. The checkin_decisions migration moves the
+// stored decision values onto the rungs' one action list and leaves other
+// decisions alone. A second run changes nothing.
 func TestCheckinDecisionsMigrationMovesStoredDecisionsOntoTheRungsNames(t *testing.T) {
 	ctx := context.Background()
 	db, err := sql.Open("pgx", schematest.DSN(t, "factoryd_checkin_decisions"))

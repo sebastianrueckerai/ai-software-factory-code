@@ -40,7 +40,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 )
 
@@ -472,7 +471,7 @@ func (f *prForgejo) srv(t *testing.T) *httptest.Server {
 
 func newActivityRunner(t *testing.T, task Task, fj *prForgejo) (*Runner, *fakeStore, *fakeObjectStore) {
 	t.Helper()
-	runner, _, store := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
+	runner, _, _, store := soloRig(t, task)
 	runner.forgejo = &Forgejo{BaseURL: fj.srv(t).URL, BotUser: "factory-agent", BotPassword: "bot-pw", Seeded: testSeeded}
 	runner.completion.Forgejo = runner.forgejo
 	return runner, store, runner.objects.(*fakeObjectStore)
@@ -520,11 +519,8 @@ func TestTerminalForgejoErrorsEndRetries(t *testing.T) {
 	}
 }
 
-// An activity step's name goes in front of its error, and a terminal error
-// stays terminal. The server's retry reads the top failure, whose type and
-// non-retryable flag Temporal's failure converter takes off the returned
-// error itself: a %w wrap of a terminal error is a retryable failure, a
-// named one is not. Any other error stays wrapped, its sentinel in reach.
+// An activity step's name goes in front of its error and a terminal error stays terminal.
+// Any other error stays wrapped, with its sentinel in reach.
 func TestNamedKeepsATerminalErrorTerminal(t *testing.T) {
 	fc := temporal.GetDefaultFailureConverter()
 	gone := terminalError("task t9 not found")
@@ -546,7 +542,7 @@ func TestNamedKeepsATerminalErrorTerminal(t *testing.T) {
 // A session whose start fails before session_start names the step: the
 // task row of an unknown task, terminal as it was.
 func TestRunSessionNamesItsStepBeforeTheSessionStarts(t *testing.T) {
-	runner, _, _ := newTestRunner(t, Task{ID: "t1", Status: "running", Objective: "x", Repository: "sf/repo", Track: "direct"}, newFakeKube(), &fakeObjectStore{})
+	runner, _, _, _ := soloRig(t, Task{ID: "t1", Status: "running", Objective: "x", Repository: "sf/repo", Track: "direct"})
 	_, err := execActivity(t, runner, ActivityRunSession, SessionInput{TaskID: "nope", Attempt: 1, Model: "m"})
 	var app *temporal.ApplicationError
 	if !errors.As(err, &app) || app.Message() != "task: task nope not found" || !app.NonRetryable() {
@@ -567,12 +563,9 @@ func (s *stubActivityNext) ExecuteActivity(context.Context, *interceptor.Execute
 	return nil, s.err
 }
 
-// Every activity error crossing the worker boundary is scrubbed of
-// factoryd's configured secrets. A message a scrub changes keeps its
-// ApplicationError type and non-retryable flag but carries no cause, so
-// Temporal does not record it twice (today's bug); a message nothing
-// changes is the exact same error value; a cancellation never reaches the
-// scrub at all.
+// Every activity error crossing the worker boundary is scrubbed of the configured secrets.
+// A changed message keeps its type and non-retryable flag but loses its cause.
+// An unchanged error is returned as is, and a cancellation never reaches the scrub.
 func TestActivityErrorsScrubbed(t *testing.T) {
 	const secret = "the-forgejo-bot-password-value"
 	run := func(err error) error {
@@ -694,121 +687,47 @@ func TestOpenPullRequestOpensOnceThenReuses(t *testing.T) {
 	}
 }
 
-func TestOpenPullRequestRefusesWorkflowDirChanges(t *testing.T) {
-	// edited, deleted (renamed away), added, and a case variant: each makes the entry differ from the base's
+// A push whose workflow directory entry is neither the stamped base's,
+// main's nor the merge-base's is refused terminally, naming the
+// merge-base, and opens no pull request.
+func TestOpenPullRequestWorkflowDirRule(t *testing.T) {
+	merged := map[string][]string{"c1": {"base", "m1"}, "mhead": {"m1"}, "m1": {"base"}}
 	for name, tc := range map[string]struct {
 		forgejo, github, upper map[string]string
-		want                   string
+		mainHead               string
+		parents                map[string][]string
+		refusal                []string // in the terminal refusal; nil: the pull request opens
 	}{
-		"edited":       {forgejo: map[string]string{"base": "f0", "c1": "f1"}, want: ".forgejo/"},
-		"deleted":      {forgejo: map[string]string{"base": "f0", "c1": ""}, want: ".forgejo/"},
-		"added":        {forgejo: map[string]string{"base": "", "c1": "f1"}, want: ".forgejo/"},
-		"github-added": {github: map[string]string{"c1": "g1"}, want: ".github/"},
-		// .FORGEJO beside an untouched .forgejo
-		"case-variant-added": {upper: map[string]string{"c1": "v1"}, want: ".forgejo/"},
+		"edited":             {forgejo: map[string]string{"base": "f0", "c1": "f1"}, refusal: []string{"changes .forgejo/"}},
+		"deleted":            {forgejo: map[string]string{"base": "f0", "c1": ""}, refusal: []string{"changes .forgejo/"}},
+		"added":              {forgejo: map[string]string{"base": "", "c1": "f1"}, refusal: []string{"changes .forgejo/"}},
+		"github-added":       {github: map[string]string{"c1": "g1"}, refusal: []string{"changes .github/"}},
+		"case-variant-added": {upper: map[string]string{"c1": "v1"}, refusal: []string{"changes .forgejo/"}},
 		// .forgejo renamed to .FORGEJO, its tree id kept
-		"renamed-to-a-case-variant": {forgejo: map[string]string{"c1": ""}, upper: map[string]string{"c1": "f0"}, want: ".forgejo/"},
+		"renamed-to-a-case-variant":   {forgejo: map[string]string{"c1": ""}, upper: map[string]string{"c1": "f0"}, refusal: []string{"changes .forgejo/"}},
+		"main's edit through a merge": {forgejo: map[string]string{"base": "f0", "c1": "m0", "mhead": "m0"}, mainHead: "mhead"},
+		"an older main's edit":        {forgejo: map[string]string{"base": "f0", "c1": "f1", "m1": "f1", "mhead": "f2"}, mainHead: "mhead", parents: merged},
+		"the branch's own edit past a merge": {forgejo: map[string]string{"base": "f0", "c1": "f9", "m1": "f1", "mhead": "f2"}, mainHead: "mhead", parents: merged,
+			refusal: []string{"changes .forgejo/", "merge-base m1"}},
+		"an unmerged branch's edit": {forgejo: map[string]string{"base": "f0", "c1": "f1", "mhead": "f2"}, mainHead: "mhead",
+			parents: map[string][]string{"c1": {"base"}, "mhead": {"base"}}, refusal: []string{"changes .forgejo/", "merge-base base"}},
+		"the stamped base's entry, main moved on": {forgejo: map[string]string{"base": "f0", "c1": "f0", "mhead": "m9"}, mainHead: "mhead"},
+		"neither the base's nor main's entry":     {forgejo: map[string]string{"base": "f0", "c1": "f9", "mhead": "m8"}, mainHead: "mhead", refusal: []string{"changes .forgejo/"}},
 	} {
-		fj := &prForgejo{forgejo: tc.forgejo, github: tc.github, upper: tc.upper}
-		r, _, _ := newActivityRunner(t, prTask, fj)
-		_, err := execActivity(t, r, ActivityOpenPullRequest, "t1", "c1")
-		if err == nil || !strings.Contains(err.Error(), "changes "+tc.want) || !isTerminal(err) {
-			t.Fatalf("%s: err = %v, want a terminal refusal naming %s", name, err, tc.want)
-		}
-		if len(fj.created) != 0 {
-			t.Fatalf("%s: a pull request was opened for a workflow directory change", name)
-		}
-	}
-}
-
-// A branch that merges main forward carries main's own workflow edit: the
-// entry at its head is one main holds, so the pull request opens (the
-// same entry on the task's own commit, made without merging, matches
-// neither the base's nor main's and stays refused above).
-func TestOpenPullRequestAllowsMainsWorkflowEditsThroughAMerge(t *testing.T) {
-	fj := &prForgejo{forgejo: map[string]string{"base": "f0", "c1": "m0", "mhead": "m0"}, mainHead: "mhead"}
-	r, _, _ := newActivityRunner(t, prTask, fj)
-
-	if _, err := execActivity(t, r, ActivityOpenPullRequest, "t1", "c1"); err != nil {
-		t.Fatalf("OpenPullRequest: %v, want no refusal: the workflow entry came from main through the merge", err)
-	}
-	if len(fj.created) != 1 {
-		t.Fatalf("pull requests created = %d, want 1", len(fj.created))
-	}
-}
-
-// Card #654's fourth attempt: the branch merged a main the head has since
-// passed, so its .forgejo/ entry is that main's own — neither the task
-// base's nor the head's. The entry at the merge-base is the branch's
-// content came-from-main proof: the pull request opens.
-func TestOpenPullRequestAllowsAMergedOlderMainsWorkflowEdits(t *testing.T) {
-	fj := &prForgejo{forgejo: map[string]string{"base": "f0", "c1": "f1", "m1": "f1", "mhead": "f2"}, mainHead: "mhead",
-		parents: map[string][]string{"c1": {"base", "m1"}, "mhead": {"m1"}, "m1": {"base"}}}
-	r, _, _ := newActivityRunner(t, prTask, fj)
-
-	if _, err := execActivity(t, r, ActivityOpenPullRequest, "t1", "c1"); err != nil {
-		t.Fatalf("OpenPullRequest: %v, want no refusal: the workflow entry came from the older main through the merge", err)
-	}
-	if len(fj.created) != 1 {
-		t.Fatalf("pull requests created = %d, want 1", len(fj.created))
-	}
-}
-
-// An entry the merge-base holds no more than the base and the head is the
-// branch's own edit: the branch dies whatever main it merged, and the
-// refusal names the merge-base alongside base and head.
-func TestOpenPullRequestRefusesTheBranchsOwnWorkflowEditPastAMerge(t *testing.T) {
-	fj := &prForgejo{forgejo: map[string]string{"base": "f0", "c1": "f9", "m1": "f1", "mhead": "f2"}, mainHead: "mhead",
-		parents: map[string][]string{"c1": {"base", "m1"}, "mhead": {"m1"}, "m1": {"base"}}}
-	r, _, _ := newActivityRunner(t, prTask, fj)
-
-	_, err := execActivity(t, r, ActivityOpenPullRequest, "t1", "c1")
-	if err == nil || !isTerminal(err) || !strings.Contains(err.Error(), "changes .forgejo/") || !strings.Contains(err.Error(), "merge-base m1") {
-		t.Fatalf("err = %v, want a terminal refusal naming the merge-base m1", err)
-	}
-	if len(fj.created) != 0 {
-		t.Fatalf("a pull request was opened for a workflow directory change")
-	}
-}
-
-// A branch that merged nothing has the task base for its merge-base: the
-// refusal stands exactly as before the merge-base was read, against base
-// and head alone.
-func TestOpenPullRequestRefusesAnUnmergedBranchsWorkflowEdit(t *testing.T) {
-	fj := &prForgejo{forgejo: map[string]string{"base": "f0", "c1": "f1", "mhead": "f2"}, mainHead: "mhead",
-		parents: map[string][]string{"c1": {"base"}, "mhead": {"base"}}}
-	r, _, _ := newActivityRunner(t, prTask, fj)
-
-	_, err := execActivity(t, r, ActivityOpenPullRequest, "t1", "c1")
-	if err == nil || !isTerminal(err) || !strings.Contains(err.Error(), "changes .forgejo/") || !strings.Contains(err.Error(), "merge-base base") {
-		t.Fatalf("err = %v, want today's refusal with the base as the merge-base", err)
-	}
-	if len(fj.created) != 0 {
-		t.Fatalf("a pull request was opened for a workflow directory change")
-	}
-}
-
-// The gate's base is the task's stamp, the fork point the branch was cut
-// from: a branch whose .forgejo/ entry equals the stamped base's passes
-// even when main's entry has since changed, and a branch whose entry
-// equals neither the base's nor main's stays refused (task
-// t-0c9745c86d12, whose clean branch a re-stamped base had made look like
-// the task's own workflow edit).
-func TestOpenPullRequestComparesAgainstTheStampedBase(t *testing.T) {
-	fj := &prForgejo{forgejo: map[string]string{"base": "f0", "c1": "f0", "mhead": "m9"}, mainHead: "mhead"}
-	r, _, _ := newActivityRunner(t, prTask, fj)
-	if _, err := execActivity(t, r, ActivityOpenPullRequest, "t1", "c1"); err != nil {
-		t.Fatalf("OpenPullRequest: %v, want no refusal: the branch's .forgejo/ equals the stamped base's, main's own later edit notwithstanding", err)
-	}
-	if len(fj.created) != 1 {
-		t.Fatalf("pull requests created = %d, want 1", len(fj.created))
-	}
-
-	fj = &prForgejo{forgejo: map[string]string{"base": "f0", "c1": "f9", "mhead": "m8"}, mainHead: "mhead"}
-	r, _, _ = newActivityRunner(t, prTask, fj)
-	_, err := execActivity(t, r, ActivityOpenPullRequest, "t1", "c1")
-	if err == nil || !strings.Contains(err.Error(), "changes .forgejo/") || !isTerminal(err) {
-		t.Fatalf("err = %v, want a terminal refusal naming .forgejo/: the entry equals neither the base's nor main's", err)
+		t.Run(name, func(t *testing.T) {
+			fj := &prForgejo{forgejo: tc.forgejo, github: tc.github, upper: tc.upper, mainHead: tc.mainHead, parents: tc.parents}
+			r, _, _ := newActivityRunner(t, prTask, fj)
+			_, err := execActivity(t, r, ActivityOpenPullRequest, "t1", "c1")
+			if tc.refusal == nil {
+				if err != nil || len(fj.created) != 1 {
+					t.Fatalf("OpenPullRequest: %v, created %d; want one pull request opened", err, len(fj.created))
+				}
+				return
+			}
+			if err == nil || !isTerminal(err) || slices.ContainsFunc(tc.refusal, func(s string) bool { return !strings.Contains(err.Error(), s) }) || len(fj.created) != 0 {
+				t.Fatalf("err = %v, created %d; want a terminal refusal naming %q and no pull request", err, len(fj.created), tc.refusal)
+			}
+		})
 	}
 }
 
@@ -895,11 +814,8 @@ func TestWaitChecksMapsCombinedStatus(t *testing.T) {
 	}
 }
 
-// HeadChecks reads the head's combined status once, without the checks
-// wait's polling: green passes, a failure answers its failing check as
-// WaitChecks reports it, and a head whose checks have not settled — some
-// still running, or none reported yet — answers pending with those
-// checks as the findings, which the approval stage waits out.
+// HeadChecks reads the head's combined status once, without polling.
+// Green passes, a failure names its failing check, and unsettled checks answer pending.
 func TestHeadChecksReadsTheHeadOnce(t *testing.T) {
 	fj := &prForgejo{
 		statusesBySHA: map[string][]string{
@@ -1023,15 +939,8 @@ func pairRig(t *testing.T, head, main []stepLog) (*Runner, *prForgejo) {
 // stepLog is a failed step's name and its log.
 type stepLog struct{ name, log string }
 
-// When a head check fails and main fails the same check, the finding says
-// main fails it too only when main fails it the same way: every test the
-// head's failed steps name failing fails on main too, in whichever step,
-// and every failed step that names no test failed on main under its name.
-// The check pairs main's push run ci / check with the pull request's
-// pr / check. A gofmt failure beside main's flaky test, a test failure
-// beside a gofmt failure, and a main whose steps cannot be read get no
-// note: the session and the supervisor then treat the failure as the
-// card's own.
+// The finding says main fails a check too only when main fails it the same way.
+// A mismatch between the failing tests or steps, or an unreadable main, gets no note.
 func TestWaitChecksNamesMainFailureOnWhatFailed(t *testing.T) {
 	gofmt := stepLog{"gofmt", "not gofmt-formatted:\ninternal/a.go\n"}
 	flaky := "--- FAIL: TestFlaky (1.00s)\nFAIL\tgithub.com/x/internal/factoryd\t9.1s\n"
@@ -1057,12 +966,8 @@ func TestWaitChecksNamesMainFailureOnWhatFailed(t *testing.T) {
 	}
 }
 
-// The checks gate's excerpt of a red job is Forgejo's failed steps, each
-// under its heading, never lines of the log that read like the runner's
-// own. One job's excerpt has 40 lines and 4096 bytes: two blocks have 20
-// lines and 2047 bytes each, the 36-byte heading and its newline among
-// them. The tests step keeps its last 19 lines: 18 lines of 26 bytes and
-// the runner's 34-byte line, 502 bytes.
+// The excerpt of a red job is Forgejo's failed steps, each under its heading.
+// One job's excerpt stays within 40 lines and 4096 bytes.
 func TestWaitChecksExcerptIsForgejosFailedSteps(t *testing.T) {
 	exit := runnerLogPrefix + " RUN exit status 1"
 	gofmt := []string{"not gofmt-formatted:", "internal/a.go", exit}
@@ -1177,10 +1082,8 @@ func TestChecksFindingCarriesExcerpt(t *testing.T) {
 	}
 }
 
-// checksResult never appends a tail a log fetch could not read (log fetch
-// failure must not sink an otherwise-known finding), and skips fetching
-// altogether when logOf is nil (gates.go's merge check: it never reads
-// findings, so it passes none).
+// checksResult appends no tail when a log fetch fails, so a known finding survives.
+// It fetches no log at all when logOf is nil.
 func TestChecksFindingSkipsUnreadableLog(t *testing.T) {
 	cs := CombinedStatus{State: "failure", Statuses: []CommitStatus{
 		{State: "failure", Context: "pr / check", TargetURL: "/sf/repo/actions/runs/7/jobs/0", Description: "Failure after 2m"},
@@ -1196,80 +1099,43 @@ func TestChecksFindingSkipsUnreadableLog(t *testing.T) {
 	}
 }
 
-// logTail keeps 40 lines "line 1".."line 50" down to lines 11 to 50 when
-// they fit easily under the byte cap.
-func TestLogTailLineCap(t *testing.T) {
-	var log strings.Builder
+// logTail keeps the last 40 lines without their timestamps and cuts a tail
+// past 4096 bytes by whole lines from the front, a single line at a UTF-8
+// rune boundary.
+func TestLogTail(t *testing.T) {
+	var fifty, last40 []string
 	for i := 1; i <= 50; i++ {
-		fmt.Fprintf(&log, "line %d\n", i)
+		fifty = append(fifty, fmt.Sprintf("line %d", i))
 	}
-	var want strings.Builder
-	for i := 11; i <= 50; i++ {
-		fmt.Fprintf(&want, "line %d\n", i)
+	last40 = fifty[10:]
+	wide := make([]string, 40)
+	for i := range wide {
+		wide[i] = fmt.Sprintf("%3d ", i+1) + strings.Repeat("x", 123) // 127 bytes
 	}
-	if got, want := logTail(log.String(), jobLogMaxLines, jobLogMaxBytes), strings.TrimRight(want.String(), "\n"); got != want {
-		t.Fatalf("logTail = %q, want %q", got, want)
-	}
-}
-
-// logTail cuts a too-long tail down to the byte cap by dropping whole
-// lines from the front, never mid-line: 40 lines of 128 bytes (5120 bytes,
-// none dropped by the 40-line cap) need their first 8 lines (1024 bytes)
-// gone to reach 4095 bytes, the largest whole-line count at or under 4096.
-func TestLogTailCapped(t *testing.T) {
-	lines := make([]string, 40)
-	for i := range lines {
-		lines[i] = fmt.Sprintf("%3d ", i+1) + strings.Repeat("x", 123) // 127 bytes
-	}
-	log := strings.Join(lines, "\n") + "\n" // 40 * 128 = 5120 bytes
-	want := strings.Join(lines[8:], "\n")   // 32 lines: 32*127 + 31 = 4095 bytes
-	if len(want) != 4095 {
-		t.Fatalf("test setup: want is %d bytes, want 4095", len(want))
-	}
-	if got := logTail(log, jobLogMaxLines, jobLogMaxBytes); got != want {
-		t.Fatalf("logTail = %q (%d bytes), want %q (%d bytes)", got, len(got), want, len(want))
-	}
-}
-
-// logTail strips each surviving line's leading Forgejo Actions timestamp
-// before the byte cap ever sees it, freeing that budget for the line's own
-// text (M2, review-task115.md).
-func TestLogTailStripsTimestamp(t *testing.T) {
-	log := "2026-09-30T22:50:22.9434409Z go test ./...\n2026-09-30T22:50:23.1234567Z ok\n"
-	want := "go test ./...\nok"
-	if got := logTail(log, jobLogMaxLines, jobLogMaxBytes); got != want {
-		t.Fatalf("logTail = %q, want %q", got, want)
+	for _, tc := range []struct {
+		name, log, want string
+		logBytes, bytes int // len(log) and len(want), the hand-derived sizes; 0: not checked
+	}{
+		{name: "the line cap", log: strings.Join(fifty, "\n") + "\n", want: strings.Join(last40, "\n")},
+		// 40 lines of 128 bytes are 5120 bytes: dropping the first 8 leaves
+		// 32*127 + 31 bytes, the most whole lines at or under 4096
+		{name: "the byte cap drops whole lines", log: strings.Join(wide, "\n") + "\n", want: strings.Join(wide[8:], "\n"), bytes: 4095},
+		{name: "timestamps stripped", log: "2026-09-30T22:50:22.9434409Z go test ./...\n2026-09-30T22:50:23.1234567Z ok\n", want: "go test ./...\nok"},
+		// 1666 "€" of 3 bytes plus "ab" is 5000 bytes: the naive cut at 904
+		// falls inside the 302nd "€", so the cut moves to 906
+		{name: "a rune-safe cut", log: strings.Repeat("€", 1666) + "ab", want: strings.Repeat("€", 1364) + "ab", logBytes: 5000, bytes: 4094},
+	} {
+		if tc.bytes != 0 && len(tc.want) != tc.bytes || tc.logBytes != 0 && len(tc.log) != tc.logBytes {
+			t.Fatalf("%s: test setup: log is %d bytes, want %d; want is %d bytes, want %d", tc.name, len(tc.log), tc.logBytes, len(tc.want), tc.bytes)
+		}
+		if got := logTail(tc.log, jobLogMaxLines, jobLogMaxBytes); got != tc.want || !utf8.ValidString(got) {
+			t.Errorf("%s: logTail = %q (%d bytes), want %q (%d bytes), valid UTF-8", tc.name, got, len(got), tc.want, len(tc.want))
+		}
 	}
 }
 
-// logTail's hard cut for a single line past the byte cap moves forward to
-// a UTF-8 rune boundary rather than splitting one in half (M3,
-// review-task115.md): 1666 "€" (3 bytes each) plus "ab" is 5000 bytes; the
-// naive tail[904:] would begin mid-rune (904 falls inside the 302nd "€"),
-// so the cut advances to byte 906, the last 1364 "€" plus "ab" (4094
-// bytes).
-func TestLogTailRuneSafeCut(t *testing.T) {
-	line := strings.Repeat("€", 1666) + "ab"
-	if len(line) != 5000 {
-		t.Fatalf("test setup: line is %d bytes, want 5000", len(line))
-	}
-	want := strings.Repeat("€", 1364) + "ab"
-	if len(want) != 4094 {
-		t.Fatalf("test setup: want is %d bytes, want 4094", len(want))
-	}
-	got := logTail(line, jobLogMaxLines, jobLogMaxBytes)
-	if got != want {
-		t.Fatalf("logTail = %q (%d bytes), want %q (%d bytes)", got, len(got), want, len(want))
-	}
-	if !utf8.ValidString(got) {
-		t.Fatalf("logTail = %q is not valid UTF-8", got)
-	}
-}
-
-// The WaitChecks closure only fetches a failed status's log when its
-// target lands under the task's own owner/repo/actions/runs/: a crafted
-// target_url could otherwise send the bot's broadly-collaborating session
-// fetching another project's log (M1, review-task115.md).
+// WaitChecks fetches a failed status's log only when its target is under the task's own
+// repository's actions runs, so a crafted target URL cannot fetch another project's log.
 func TestWaitChecksRejectsForeignLogTarget(t *testing.T) {
 	foreign := [4]string{"failure", "pr / check", "https://evil.example/sf/repo/actions/runs/7/jobs/0", "Failure after 2m"}
 	fj := &prForgejo{statuses: []string{statusBody("failure", foreign)}}
@@ -1289,10 +1155,9 @@ func TestWaitChecksRejectsForeignLogTarget(t *testing.T) {
 	}
 }
 
-// When the checks finish, the checks step lists the head's jobs: name,
-// status, queue and run seconds. A factory project's jobs are read with
-// the projects token (its organisation's owner), a seed project's with
-// the Actions token its file names.
+// When the checks finish, the checks step lists the head's jobs with name, status,
+// queue and run seconds. A factory project's jobs use the projects token.
+// A seed project's jobs use the Actions token its file names.
 func TestWaitChecksRecordsTheHeadsJobs(t *testing.T) {
 	for _, factory := range []bool{false, true} {
 		testWaitChecksRecordsTheHeadsJobs(t, factory)
@@ -1330,10 +1195,8 @@ func testWaitChecksRecordsTheHeadsJobs(t *testing.T, factory bool) {
 	}
 }
 
-// The wait the approval stage runs on a pending head
-// keeps the real activity's bound: a head whose checks never settle — some
-// still running, or none reported yet, the read a request opened before its
-// run started answers — ends in the checks timeout, not a red read.
+// The wait on a pending head keeps the real activity's bound.
+// Checks that never settle end in the checks timeout, not in a red read.
 func TestWaitChecksTimesOutWhilePending(t *testing.T) {
 	for name, body := range map[string]string{
 		"a check is still running": statusBody("pending", [4]string{"pending", "pr / image-build", "", ""}),
@@ -1468,11 +1331,8 @@ func TestFinishDoneFromInReview(t *testing.T) {
 	}
 }
 
-// A card that ends done closes its issue where its end left it open: a
-// factory-PR card's pull request carries no "Closes #N" (card #1333), and
-// a card a live run covers has no pull request. An
-// issue the merge's "Closes #N" closed takes no write, and a plan card,
-// done each time a revision files its cards, keeps its issue open.
+// A card that ends done closes its issue where its end left it open.
+// An issue the merge already closed takes no write, and a plan card keeps its issue open.
 func TestFinishDoneClosesTheIssueOfAnEndedCard(t *testing.T) {
 	merged := `{"number":12,"state":"closed","merged":true,"merge_commit_sha":"m12"}`
 	covered := `live: covered by CI run 5`
@@ -1507,11 +1367,9 @@ func TestFinishDoneClosesTheIssueOfAnEndedCard(t *testing.T) {
 	}
 }
 
-// A card that ends closed stores why. The run's own reason stands; one that
-// says only that the issue closed gives way to the card's records: the
-// close answer of a case or the console, recorded ahead of the close, else
-// the first sentence of the factory's close record, else the close of a
-// human in Forgejo. A merged card a human closes stores the run's end too.
+// A card that ends closed stores why. The run's own reason stands unless it only says
+// that the issue closed, and then the card's records give the reason, in a fixed order.
+// A merged card a human closes stores the run's end too.
 func TestAClosedCardStoresWhyItClosed(t *testing.T) {
 	answer := func(by, note string) func(*fakeStore) {
 		return func(s *fakeStore) {
@@ -1656,79 +1514,63 @@ func mergedAt(number int64, commit string) string {
 	return fmt.Sprintf(`{"number":%d,"state":"closed","merged":true,"merge_commit_sha":%q}`, number, commit)
 }
 
-// A merged pull request in a project whose chain runs ends its card in
-// merged: Forgejo's merge commit recorded on the card, every cleanup of a
-// done card run at the merge, the final step naming merged, and no
-// task_ended before the chain covers it.
-func TestFinishEndsAMergedPullRequestInMerged(t *testing.T) {
-	r, hub, store, objects := chainRunner(t, mergedCard, policy.ChainModeRun)
-	hub.pulls = map[int64]string{7: mergedAt(7, "m7")}
-	if _, err := execActivity(t, r, ActivityFinish, "t1", "done", "pull request merged"); err != nil {
-		t.Fatal(err)
-	}
-	if got, _, _ := store.Task(context.Background(), "t1"); got.Status != "merged" || got.MergeCommit != "m7" {
-		t.Fatalf("status = %q, merge commit %q; want merged at m7", got.Status, got.MergeCommit)
-	}
-	if !slices.Equal(hub.revoked, []int64{1, 2}) {
-		t.Fatalf("revoked = %v, want the card's two tokens", hub.revoked)
-	}
-	if _, on := store.liveSessions["t1"]; on {
-		t.Fatal("the live session survived the merge")
-	}
-	if got := taskEnds(t, objects, "t1"); len(got) != 0 {
-		t.Fatalf("task_ended = %q, want none at the merge", got)
-	}
-	if got := timelineStep(t, objects, "t1", "final"); got["state"] != "merged" || got["reason"] != "pull request merged" {
-		t.Fatalf("final step = %v, want merged with the merge's reason", got)
-	}
-}
-
-// A card whose merge commit is recorded merged: no read asks Forgejo.
-func TestFinishTakesARecordedMergeCommitAsMerged(t *testing.T) {
-	card := mergedCard
-	card.MergeCommit = "m7"
-	r, hub, store, _ := chainRunner(t, card, policy.ChainModeRun)
-	if _, err := execActivity(t, r, ActivityFinish, "t1", "done", "pull request merged"); err != nil {
-		t.Fatal(err)
-	}
-	if got, _, _ := store.Task(context.Background(), "t1"); got.Status != "merged" {
-		t.Fatalf("status = %q, want merged", got.Status)
-	}
-	if slices.ContainsFunc(hub.calls, func(c string) bool { return strings.HasPrefix(c, "pull ") }) {
-		t.Fatalf("calls = %v, want no pull request read", hub.calls)
-	}
-}
-
-// A done card whose pull request never merged — a live run's cover after
-// an earlier attempt opened one — ends done as any card without a merge,
-// and so does one whose read Forgejo answers in a way no retry changes: a
-// pull request it no longer has, a refusal. Every cleanup runs, no merge
-// commit, task_ended at once.
-func TestFinishEndsAnUnmergedPullRequestDone(t *testing.T) {
+// Finish of a done card ends it merged until a running chain covers it, or
+// done at once for a roll, a chain of none, an unnamed repository or an
+// unmerged pull request; a card already merged stays as it is.
+func TestFinishOfADoneCard(t *testing.T) {
+	const merged, rolled, covered = "pull request merged", "pull request merged; rollout live: factoryd", "live: covered by CI run 5"
+	recorded, gone := mergedCard, mergedCard
+	recorded.MergeCommit, gone.Repository = "m7", "sf/gone"
+	roll := withSource(mergedCard, SourceRoll)
+	m7 := map[int64]string{7: mergedAt(7, "m7")}
+	open := map[int64]string{7: `{"number":7,"state":"open","merged":false}`}
 	for name, tc := range map[string]struct {
-		pulls  map[int64]string
-		status int
+		card               Task
+		mode, reason       string
+		pulls              map[int64]string
+		pullStatus         int
+		status, commit     string
+		ended              []string
+		cleaned, finalStep bool
 	}{
-		"open":          {pulls: map[int64]string{7: `{"number":7,"state":"open","merged":false}`}},
-		"gone":          {},
-		"forbidden":     {status: http.StatusForbidden},
-		"unprocessable": {status: http.StatusUnprocessableEntity},
+		"merged where the chain runs":   {card: mergedCard, mode: policy.ChainModeRun, reason: merged, pulls: m7, status: "merged", commit: "m7", cleaned: true, finalStep: true},
+		"a recorded merge commit":       {card: recorded, mode: policy.ChainModeRun, reason: merged, status: "merged", commit: "m7", cleaned: true},
+		"a roll merged by hand":         {card: roll, mode: policy.ChainModeRun, reason: rolled, pulls: m7, status: "done", commit: "m7", ended: []string{"done: " + rolled}, cleaned: true},
+		"a roll":                        {card: roll, mode: policy.ChainModeRun, reason: rolled, status: "done", ended: []string{"done: " + rolled}, cleaned: true},
+		"a project whose chain is none": {card: mergedCard, mode: chainModeNone, reason: merged, pulls: m7, status: "done", commit: "m7", ended: []string{"done: " + merged}, cleaned: true},
+		"a repository no file names":    {card: gone, mode: policy.ChainModeRun, reason: merged, pulls: m7, status: "done", commit: "m7", ended: []string{"done: " + merged}, cleaned: true},
+		"an open pull request":          {card: mergedCard, mode: policy.ChainModeRun, reason: covered, pulls: open, status: "done", ended: []string{"done: " + covered}, cleaned: true},
+		"a pull request Forgejo lacks":  {card: mergedCard, mode: policy.ChainModeRun, reason: covered, status: "done", ended: []string{"done: " + covered}, cleaned: true},
+		"a forbidden read":              {card: mergedCard, mode: policy.ChainModeRun, reason: covered, pullStatus: http.StatusForbidden, status: "done", ended: []string{"done: " + covered}, cleaned: true},
+		"an unprocessable read":         {card: mergedCard, mode: policy.ChainModeRun, reason: covered, pullStatus: http.StatusUnprocessableEntity, status: "done", ended: []string{"done: " + covered}, cleaned: true},
+		"a card already merged":         {card: withStatus(mergedCard, "merged"), mode: policy.ChainModeRun, reason: merged, status: "merged"},
 	} {
-		r, hub, store, objects := chainRunner(t, mergedCard, policy.ChainModeRun)
-		hub.pulls, hub.pullStatus = tc.pulls, map[int64]int{7: tc.status}
-		reason := `live: covered by CI run 5`
-		if _, err := execActivity(t, r, ActivityFinish, "t1", "done", reason); err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		if got, _, _ := store.Task(context.Background(), "t1"); got.Status != "done" || got.MergeCommit != "" {
-			t.Fatalf("%s: status = %q, merge commit %q; want done, none", name, got.Status, got.MergeCommit)
-		}
-		if _, on := store.liveSessions["t1"]; on || !slices.Equal(hub.revoked, []int64{1, 2}) {
-			t.Fatalf("%s: live session %v, revoked %v; want the cleanup run", name, on, hub.revoked)
-		}
-		if got := taskEnds(t, objects, "t1"); !slices.Equal(got, []string{"done: " + reason}) {
-			t.Fatalf("%s: task_ended = %q", name, got)
-		}
+		t.Run(name, func(t *testing.T) {
+			r, hub, store, objects := chainRunner(t, tc.card, tc.mode)
+			hub.pulls, hub.pullStatus = tc.pulls, map[int64]int{7: tc.pullStatus}
+			if _, err := execActivity(t, r, ActivityFinish, "t1", "done", tc.reason); err != nil {
+				t.Fatal(err)
+			}
+			got, _, _ := store.Task(context.Background(), "t1")
+			if ends := taskEnds(t, objects, "t1"); got.Status != tc.status || got.MergeCommit != tc.commit || !slices.Equal(ends, tc.ended) {
+				t.Fatalf("status %q, merge commit %q, task_ended %q; want %q, %q, %q", got.Status, got.MergeCommit, ends, tc.status, tc.commit, tc.ended)
+			}
+			want := []int64{1, 2}
+			if !tc.cleaned {
+				want = nil
+			}
+			if _, live := store.liveSessions["t1"]; live == tc.cleaned || !slices.Equal(hub.revoked, want) {
+				t.Fatalf("live session %v, revoked %v; want the cleanup run: %v", live, hub.revoked, tc.cleaned)
+			}
+			if tc.card.MergeCommit != "" && slices.ContainsFunc(hub.calls, func(c string) bool { return strings.HasPrefix(c, "pull ") }) {
+				t.Fatalf("calls = %v, want no pull request read", hub.calls)
+			}
+			if tc.finalStep {
+				if step := timelineStep(t, objects, "t1", "final"); step["state"] != "merged" || step["reason"] != merged {
+					t.Fatalf("final step = %v, want merged with the merge's reason", step)
+				}
+			}
+		})
 	}
 }
 
@@ -1776,62 +1618,6 @@ func TestEndCoveredKeepsAMergedCardMergedWhenItsRecheckFails(t *testing.T) {
 	}
 }
 
-// A roll a human merged in Forgejo ends done as every roll does, its
-// merge commit read and recorded: the factory merge's own record never
-// ran, and without it the roll has no carry row and leaves Finished.
-func TestFinishRecordsAHandMergedRollsMergeCommit(t *testing.T) {
-	r, hub, store, objects := chainRunner(t, withSource(mergedCard, SourceRoll), policy.ChainModeRun)
-	hub.pulls = map[int64]string{7: mergedAt(7, "m7")}
-	if _, err := execActivity(t, r, ActivityFinish, "t1", "done", "pull request merged; rollout live: factoryd"); err != nil {
-		t.Fatal(err)
-	}
-	if got, _, _ := store.Task(context.Background(), "t1"); got.Status != "done" || got.MergeCommit != "m7" {
-		t.Fatalf("status = %q, merge commit %q; want done at m7", got.Status, got.MergeCommit)
-	}
-	if got := taskEnds(t, objects, "t1"); !slices.Equal(got, []string{"done: pull request merged; rollout live: factoryd"}) {
-		t.Fatalf("task_ended = %q", got)
-	}
-}
-
-// A roll measures its own live (its rollout) before it finishes: it ends
-// done at once.
-func TestFinishEndsARollDone(t *testing.T) {
-	r, _, store, objects := chainRunner(t, withSource(mergedCard, SourceRoll), policy.ChainModeRun)
-	if _, err := execActivity(t, r, ActivityFinish, "t1", "done", "pull request merged; rollout live: factoryd"); err != nil {
-		t.Fatal(err)
-	}
-	if got, _, _ := store.Task(context.Background(), "t1"); got.Status != "done" {
-		t.Fatalf("status = %q, want done", got.Status)
-	}
-	if got := taskEnds(t, objects, "t1"); !slices.Equal(got, []string{"done: pull request merged; rollout live: factoryd"}) {
-		t.Fatalf("task_ended = %q", got)
-	}
-}
-
-// A project whose chain is none is live at the merge: done at once, its
-// merge commit recorded. So is a repository no project file names: it
-// runs no chain.
-func TestFinishEndsANoneModeProjectDone(t *testing.T) {
-	gone := mergedCard
-	gone.Repository = "sf/gone"
-	for _, tc := range []struct {
-		card Task
-		mode string
-	}{{mergedCard, chainModeNone}, {gone, policy.ChainModeRun}} {
-		r, hub, store, objects := chainRunner(t, tc.card, tc.mode)
-		hub.pulls = map[int64]string{7: mergedAt(7, "m7")}
-		if _, err := execActivity(t, r, ActivityFinish, "t1", "done", "pull request merged"); err != nil {
-			t.Fatal(err)
-		}
-		if got, _, _ := store.Task(context.Background(), "t1"); got.Status != "done" || got.MergeCommit != "m7" {
-			t.Fatalf("%s: status = %q, merge commit %q; want done at m7", tc.card.Repository, got.Status, got.MergeCommit)
-		}
-		if got := taskEnds(t, objects, "t1"); !slices.Equal(got, []string{"done: pull request merged"}) {
-			t.Fatalf("%s: task_ended = %q", tc.card.Repository, got)
-		}
-	}
-}
-
 // The chain covering a merged card ends it done, task_ended naming the
 // run; a second end of the done card changes nothing.
 func TestEndCoveredEndsAMergedCardDone(t *testing.T) {
@@ -1875,26 +1661,6 @@ func TestCloseMergedEndsAMergedCardClosed(t *testing.T) {
 	}
 }
 
-// A retried Finish of the merge — its first attempt moved the card to
-// merged, the worker died before it reported — finds the card merged and
-// changes nothing: no done, no task_ended, no cleanup again. Only the
-// chain's EndCovered ends a merged card.
-func TestFinishLeavesAMergedCardMerged(t *testing.T) {
-	r, hub, store, objects := chainRunner(t, withStatus(mergedCard, "merged"), policy.ChainModeRun)
-	if _, err := execActivity(t, r, ActivityFinish, "t1", "done", "pull request merged"); err != nil {
-		t.Fatal(err)
-	}
-	if got, _, _ := store.Task(context.Background(), "t1"); got.Status != "merged" {
-		t.Fatalf("status = %q, want merged", got.Status)
-	}
-	if got := taskEnds(t, objects, "t1"); len(got) != 0 {
-		t.Fatalf("task_ended = %q, want none", got)
-	}
-	if _, on := store.liveSessions["t1"]; !on || len(hub.revoked) != 0 {
-		t.Fatalf("live session %v, revoked %v; want nothing touched", on, hub.revoked)
-	}
-}
-
 // A workflow restarted by the heal pass for a task already closing (its
 // first workflow died mid-completion) cannot run it again: the refusal is
 // terminal, so the new workflow goes straight to Finish.
@@ -1909,10 +1675,8 @@ func TestSetStateRefusesAFinishingTaskTerminally(t *testing.T) {
 	}
 }
 
-// Finish never fails terminally on a task it cannot fully read: a bad
-// repository still completes it (uncommented), a vanished task is a no-op.
-// A terminal Finish would fail the workflow and the heal pass would
-// restart it forever.
+// Finish never fails terminally on a task it cannot fully read.
+// A bad repository still completes the task, and a vanished task is a no-op.
 func TestFinishCompletesATaskWithABrokenRepository(t *testing.T) {
 	task := prTask
 	task.Repository = "no-slash"
@@ -1997,10 +1761,8 @@ func TestFinishRetriesUntilThePullRequestIsClosed(t *testing.T) {
 	}
 }
 
-// A card a change request closed, whose pull request Finish closed and
-// whose issue close keeps failing, waits at closing with the end its run
-// decided: a run restarted on it finishes closed, where reading the
-// closed pull request again would fail it.
+// A card a change request closed waits at closing with the end its run decided
+// when its issue close keeps failing. A restarted run then finishes it closed.
 func TestFinishStoresTheEndBeforeItsCleanup(t *testing.T) {
 	open := `{"number":12,"state":"open","merged":false,"html_url":"u12","head":{"ref":"factory/t1","sha":"c7","repo":{"full_name":"factory-agent/repo"}}}`
 	fj := &prForgejo{pulls: map[int64]string{12: open}, issueStuck: true}
@@ -2015,10 +1777,8 @@ func TestFinishStoresTheEndBeforeItsCleanup(t *testing.T) {
 	}
 }
 
-// A card closed into its successor, whose Finish cannot read its pull
-// request, waits at closing with that end: Finish stores it before its
-// first Forgejo read, so a run restarted on the card finishes it closed
-// and never takes it up beside its successor.
+// A card closed into its successor waits at closing with that end when Finish cannot
+// read its pull request. A restarted run finishes it closed beside its successor.
 func TestFinishStoresTheEndBeforeItsFirstRead(t *testing.T) {
 	open := `{"number":12,"state":"open","merged":false,"html_url":"u12","head":{"ref":"factory/t1","sha":"c7","repo":{"full_name":"factory-agent/repo"}}}`
 	fj := &prForgejo{pulls: map[int64]string{12: open}, pullsDown: true}
@@ -2242,10 +2002,8 @@ func TestReconcileCountsABotCloseOnlyWhenRecorded(t *testing.T) {
 	}
 }
 
-// A fresh workflow's Reconcile counts a close of the issue only by a user
-// who writes the repository, as the webhook does: a non-writer's close
-// ends nothing when a run starts, and one the intake recorded as untrusted
-// is not looked up again.
+// Reconcile counts a close of the issue only by a user who writes the repository.
+// A non-writer's close ends nothing, and an untrusted one is not looked up again.
 func TestReconcileCountsAnIssueCloseOnlyByAWriter(t *testing.T) {
 	for _, tc := range []struct {
 		name, closer string
@@ -2269,10 +2027,8 @@ func TestReconcileCountsAnIssueCloseOnlyByAWriter(t *testing.T) {
 	}
 }
 
-// A fresh run's answers to an information request end where the card's
-// next stage began after it, its timeline's session here: a comment the
-// author posts after it is no answer. A sizing that began before the
-// request bounds nothing, though its line was written after it.
+// A fresh run's answers to an information request end where the card's next stage began.
+// A comment the author posts after that is no answer.
 func TestReconcileEndsTheAnswersAtTheNextStage(t *testing.T) {
 	r, store, objects := newActivityRunner(t, withStatus(prTask, "running"), &prForgejo{})
 	ctx := context.Background()
@@ -2299,11 +2055,9 @@ func TestReconcileEndsTheAnswersAtTheNextStage(t *testing.T) {
 	}
 }
 
-// Reconcile rebuilds the human's answers from the intake
-// events, newest first: every trusted issue comment newer than an
-// escalation's comment, tagged with that escalation's question; a healed
-// re-ask keeps the question it re-asks and its choices. A comment before any escalation,
-// an untrusted one and a bot's are no answers.
+// Reconcile rebuilds the human's answers from the intake events, newest first, each tagged
+// with its escalation's question. A comment before any escalation, an untrusted one
+// and a bot's are no answers.
 func TestReconcileRebuildsTheAnswers(t *testing.T) {
 	r, store, _ := newActivityRunner(t, withStatus(prTask, "waiting-human"), &prForgejo{})
 	at := time.Date(2026, 10, 14, 8, 0, 0, 0, time.UTC)
@@ -2353,18 +2107,9 @@ func TestReconcileRebuildsTheAnswers(t *testing.T) {
 	}
 }
 
-// A work card's run restarted after rung 1 answered a stop gets rung 1's
-// note back from Reconcile, though no issue comment carries it (Act posts
-// none for rung 1). It is keyed as the live run keys it: under no face, as
-// rung 1 answers before one, and its case. So it comes once, after the
-// answers to the faces, which come newest face first. A human's note that
-// an Act caller with no Post resolved a faced case with comes under that
-// face. A resolution of rung 0, whose note the live run takes as no
-// answer, and the human's resolutions that came with their comments add
-// nothing. Nor do a merge denial's reason and a monitor flag's settle
-// note: the live run waits on neither case. The denial's reason reaches
-// the run once, as the change request its review left. The restarted
-// run's next session gets the answers and the change request so.
+// A work card's run restarted after rung 1 answered a stop gets rung 1's note back.
+// Reconcile keys it as the live run does and adds nothing for the notes the live run
+// takes as no answer. The next session gets the answers and the change request.
 func TestReconcileRebuildsRungOnesNoteForTheNextSession(t *testing.T) {
 	open := `{"number":9,"state":"open","merged":false,"html_url":"u9","head":{"ref":"factory/t1","sha":"c7","repo":{"full_name":"factory-agent/repo"}}}`
 	r, store, _ := newActivityRunner(t, withPR(prTask, 9), &prForgejo{pulls: map[int64]string{9: open}})
@@ -2446,100 +2191,63 @@ func trusted(id int64, body string) IntakeEvent {
 	return IntakeEvent{Kind: "issue_comment", Author: "sebastian", Body: body, CommentID: id, Trusted: true}
 }
 
-// Roadmap 237: the rebuilt answers read as the live run keeps them,
-// newest first, each ask's comments in the order they were written.
-func TestAnswersFromKeepsAnAsksCommentsInOrder(t *testing.T) {
-	answers, _, _ := AnswersFrom([]IntakeEvent{trusted(101, "part 1"), trusted(102, "part 2"), trusted(201, "a"), trusted(202, "b")},
-		[]AskAnchor{agentAt(100, "Which file?"), agentAt(200, "Which text?")}, nil)
-	want := []string{`sebastian, to "Which text?": a`, `sebastian, to "Which text?": b`,
-		`sebastian, to "Which file?": part 1`, `sebastian, to "Which file?": part 2`}
-	if !slices.Equal(answers, want) {
-		t.Fatalf("answers = %q, want %q", answers, want)
-	}
-}
-
-// The project agent's answer reads to the agent as the project agent's,
-// a person's by their login, and the heading calls neither human.
-func TestAnswersFromNamesTheProjectAgent(t *testing.T) {
-	answers, _, _ := AnswersFrom([]IntakeEvent{
-		{Kind: "issue_comment", Author: ChatUser, Body: "the cache file", CommentID: 101, Trusted: true},
-		trusted(102, "the config too"),
-	}, []AskAnchor{agentAt(100, "Which file?")}, nil)
-	want := []string{`the project agent factory-chat, to "Which file?": the cache file`, `sebastian, to "Which file?": the config too`}
-	if !slices.Equal(answers, want) {
-		t.Fatalf("answers = %q, want %q", answers, want)
-	}
+// The rebuilt answers read as the live run keeps them: newest ask first,
+// each comment by its id, a withdrawal ending an ask, a resolution ending
+// none, and every face of a case its own anchor.
+func TestAnswersFrom(t *testing.T) {
 	if strings.Contains(strings.ToLower(answersHeading), "human") || !strings.Contains(answersHeading, "the project agent factory-chat") {
 		t.Fatalf("heading = %q, want it to name the project agent and call no answerer human", answersHeading)
 	}
-}
-
-// A withdrawn ask's answers end at its withdrawal's comment: 101 answers
-// 100, 104 after the withdrawal 103 nothing; the withdrawal of an earlier
-// question leaves a later one's answers as they are.
-func TestAnswersFromEndsAWithdrawnAsksAnswers(t *testing.T) {
+	resolved := Case{ID: 4, TaskID: "t1", Kind: CaseAgentEscalate, Status: CaseResolved, Problem: "Which file?"}
+	resolvedAnchors := askAnchorsOf([]Case{resolved}, []CaseStep{{CaseID: 4, Rung: 3, Actor: FactoryDecider, CommentID: 100}}, nil, nil)
+	if len(resolvedAnchors) != 1 || resolvedAnchors[0].Comment != 100 || resolvedAnchors[0].Withdrawn != 0 {
+		t.Fatalf("anchors = %+v, want one open anchor at comment 100 for the resolved case", resolvedAnchors)
+	}
 	review := "The gate supervisor stopped ModelReview (attempt 1) past its bound of 10m0s: hangs"
 	audit := "The gate supervisor stopped GateAudit (attempt 1) past its bound of 10m0s: hangs"
-	answers, _, _ := AnswersFrom([]IntakeEvent{trusted(101, "gateway restarted"), trusted(104, "by the way"), trusted(301, "a"), trusted(303, "b")},
-		[]AskAnchor{withdrawnAt(askAt(100, review), 103), withdrawnAt(agentAt(200, "Which text?"), 302), askAt(300, audit)}, nil)
-	want := []string{`sebastian, to "` + audit + `": a`, `sebastian, to "` + audit + `": b`, `sebastian, to "` + review + `": gateway restarted`}
-	if !slices.Equal(answers, want) {
-		t.Fatalf("answers = %q, want %q", answers, want)
+	face := AskAnchor{CaseID: 1, Comment: 100, Question: "Which file?", Body: "The agent asks: Which file?"}
+	again := face
+	again.Comment = 120
+	for _, tc := range []struct {
+		name     string
+		events   []IntakeEvent
+		anchors  []AskAnchor
+		want     []string
+		question string // "": not checked
+	}{
+		{name: "each ask's comments in order", events: []IntakeEvent{trusted(101, "part 1"), trusted(102, "part 2"), trusted(201, "a"), trusted(202, "b")},
+			anchors: []AskAnchor{agentAt(100, "Which file?"), agentAt(200, "Which text?")},
+			want:    []string{`sebastian, to "Which text?": a`, `sebastian, to "Which text?": b`, `sebastian, to "Which file?": part 1`, `sebastian, to "Which file?": part 2`}},
+		{name: "the project agent's answer", events: []IntakeEvent{{Kind: "issue_comment", Author: ChatUser, Body: "the cache file", CommentID: 101, Trusted: true}, trusted(102, "the config too")},
+			anchors: []AskAnchor{agentAt(100, "Which file?")},
+			want:    []string{`the project agent factory-chat, to "Which file?": the cache file`, `sebastian, to "Which file?": the config too`}},
+		// 101 answers 100, 104 after the withdrawal 103 nothing
+		{name: "a withdrawn ask", events: []IntakeEvent{trusted(101, "gateway restarted"), trusted(104, "by the way"), trusted(301, "a"), trusted(303, "b")},
+			anchors: []AskAnchor{withdrawnAt(askAt(100, review), 103), withdrawnAt(agentAt(200, "Which text?"), 302), askAt(300, audit)},
+			want:    []string{`sebastian, to "` + audit + `": a`, `sebastian, to "` + audit + `": b`, `sebastian, to "` + review + `": gateway restarted`}},
+		{name: "a resolved case's anchor", events: []IntakeEvent{trusted(110, "main.go")}, anchors: resolvedAnchors,
+			want: []string{`sebastian, to "Which file?": main.go`}},
+		// 150 and 250 come after the later ask 200 and the information
+		// request 300 and answer 100 and 200; 301 answers the information
+		// request; 405, after 400's withdrawal at 410, still answers 400,
+		// and 420 nothing
+		{name: "an answer by its comment id", events: []IntakeEvent{trusted(101, "a1"), trusted(201, "b1"), trusted(150, "a2"), {Kind: IntakeInfoRequest, CommentID: 300}, trusted(301, "the log"),
+			trusted(405, "d1"), trusted(420, "d2"), trusted(250, "b2")},
+			anchors: []AskAnchor{agentAt(100, "Which file?"), agentAt(200, "Which text?"), withdrawnAt(agentAt(400, "Which port?"), 410)},
+			want: []string{`sebastian, to "Which port?": d1`, `sebastian, to "Which text?": b1`, `sebastian, to "Which text?": b2`,
+				`sebastian, to "Which file?": a1`, `sebastian, to "Which file?": a2`}},
+		{name: "every face of a case", events: []IntakeEvent{trusted(110, "between"), trusted(130, "after")}, anchors: []AskAnchor{face, again},
+			want: []string{`sebastian, to "Which file?": after`, `sebastian, to "Which file?": between`}, question: "Which file?"},
+	} {
+		answers, question, _ := AnswersFrom(tc.events, tc.anchors, nil)
+		if !slices.Equal(answers, tc.want) || tc.question != "" && question != tc.question {
+			t.Errorf("%s: answers = %q, question %q; want %q, %q", tc.name, answers, question, tc.want, tc.question)
+		}
 	}
 }
 
-// An anchor ends only at a withdrawal, not at its case's resolution: the
-// live run reads the answers by the open wait, so a resolved case's anchor
-// stays and a comment after its face still answers it, as the live run's
-// own read does.
-func TestAnAskAnchorDoesNotEndAtItsCasesResolution(t *testing.T) {
-	resolved := Case{ID: 4, TaskID: "t1", Kind: CaseAgentEscalate, Status: CaseResolved, Problem: "Which file?"}
-	anchors := askAnchorsOf([]Case{resolved}, []CaseStep{{CaseID: 4, Rung: 3, Actor: FactoryDecider, CommentID: 100}}, nil, nil)
-	if len(anchors) != 1 || anchors[0].Comment != 100 || anchors[0].Withdrawn != 0 {
-		t.Fatalf("anchors = %+v, want one open anchor at comment 100 for the resolved case", anchors)
-	}
-	answers, _, _ := AnswersFrom([]IntakeEvent{trusted(110, "main.go")}, anchors, nil)
-	if want := []string{`sebastian, to "Which file?": main.go`}; !slices.Equal(answers, want) {
-		t.Fatalf("answers = %q, want %q", answers, want)
-	}
-}
-
-// A comment answers by its id, whenever its webhook came: 150 and 250,
-// delivered after the later ask 200 and the information request 300,
-// answer 100 and 200, the asks put last before them; 301 answers the
-// information request, no ask; 405, delivered after 400's withdrawal at 410,
-// still answers 400, and 420 nothing. Newest ask first, each one's answers
-// in their comments' order.
-func TestAnswersFromReadsAnAnswerByItsCommentID(t *testing.T) {
-	answers, _, _ := AnswersFrom([]IntakeEvent{
-		trusted(101, "a1"), trusted(201, "b1"), trusted(150, "a2"), {Kind: IntakeInfoRequest, CommentID: 300}, trusted(301, "the log"),
-		trusted(405, "d1"), trusted(420, "d2"), trusted(250, "b2"),
-	}, []AskAnchor{agentAt(100, "Which file?"), agentAt(200, "Which text?"),
-		withdrawnAt(agentAt(400, "Which port?"), 410)}, nil)
-	want := []string{`sebastian, to "Which port?": d1`, `sebastian, to "Which text?": b1`, `sebastian, to "Which text?": b2`,
-		`sebastian, to "Which file?": a1`, `sebastian, to "Which file?": a2`}
-	if !slices.Equal(answers, want) {
-		t.Fatalf("answers = %q, want %q", answers, want)
-	}
-}
-
-// A second face of a case is an anchor of its own: a comment between the
-// first face and the re-ask answers the first, one after the re-ask the
-// second, each tagged with the case's question.
-func TestAnswersFromTakesEveryFaceOfACaseAsAnAnchor(t *testing.T) {
-	first := AskAnchor{CaseID: 1, Comment: 100, Question: "Which file?", Body: "The agent asks: Which file?"}
-	again := AskAnchor{CaseID: 1, Comment: 120, Question: "Which file?", Body: "The agent asks: Which file?"}
-	answers, question, _ := AnswersFrom([]IntakeEvent{trusted(110, "between"), trusted(130, "after")}, []AskAnchor{first, again}, nil)
-	want := []string{`sebastian, to "Which file?": after`, `sebastian, to "Which file?": between`}
-	if !slices.Equal(answers, want) || question != "Which file?" {
-		t.Fatalf("answers = %q, question %q; want %q", answers, question, want)
-	}
-}
-
-// Reconcile reports the card's screening passed when its own screening
-// recorded a clear verdict, or when a person let its suspect screening run
-// (the screening alert judged noise); an answer's screening, a suspect
-// verdict still open or none at all is no pass.
+// Reconcile reports the screening passed on a clear verdict of the card's own screening,
+// or when a human let a suspect screening run. Any other case is no pass.
 func TestReconcileReportsWhetherTheScreeningPassed(t *testing.T) {
 	for name, tc := range map[string]struct {
 		timeline string
@@ -2568,12 +2276,9 @@ func TestReconcileReportsWhetherTheScreeningPassed(t *testing.T) {
 	}
 }
 
-// Reconcile rebuilds the stage memory from the timeline (review M1): each
-// stage's returns to the agent, every finding sent there or to the card
-// at the cap, the model reviews oldest first, the last round, and
-// whether a retry_stronger climbed (sessions by attempt). The
-// finding_adjudicated steps land on the reviews that found them, by the
-// approval that overruled them (roadmap 192).
+// Reconcile rebuilds the stage memory from the timeline: each stage's returns, the findings
+// sent, the model reviews oldest first, the last round and whether a retry climbed.
+// Adjudicated findings land on the reviews that found them.
 func TestReconcileRebuildsTheStageMemory(t *testing.T) {
 	r, _, objects := newActivityRunner(t, withStatus(prTask, "in-review"), &prForgejo{})
 	objects.Put(context.Background(), "sessions/t1/timeline.jsonl", []byte(
@@ -2611,13 +2316,9 @@ func TestReconcileRebuildsTheStageMemory(t *testing.T) {
 	}
 }
 
-// Reconcile merges a check-in step's verdicts onto the review of its
-// round and rebuilds the priors list the guards read, so a restart
-// between the drop and the re-review still hands the re-review the drop
-// record and the next check-in its priors ("two loops must be
-// impossible"); the drop itself was consumed before the restart, so
-// gateFindings is not rebuilt (the workflow degrades to today's round,
-// pinned by its own test).
+// Reconcile merges a check-in step's verdicts onto the review of its round and rebuilds
+// the priors list the guards read, so a restart hands the next check-in its priors.
+// The consumed drop is not rebuilt as gate findings.
 func TestReconcileRebuildsCheckinVerdicts(t *testing.T) {
 	r, _, objects := newActivityRunner(t, withStatus(prTask, "in-review"), &prForgejo{})
 	objects.Put(context.Background(), "sessions/t1/timeline.jsonl", []byte(
@@ -2674,12 +2375,9 @@ func TestEscalateNamesAWaitThatEndsOnItsOwn(t *testing.T) {
 	}
 }
 
-// The agent's choices ride with its escalation, sanitised like the reason
-// since a click posts one as the member's comment: on the timeline's
-// escalated step, and in the question_asked row's detail beside the question,
-// the comment and its case. A healed
-// re-ask's row names the question it asks again and the live case it asks
-// in. An escalation without choices records none.
+// The agent's choices ride with its escalation, sanitised like the reason, on the
+// escalated step and in the question_asked row. A healed re-ask names the question
+// and case it asks again. An escalation without choices records none.
 func TestEscalateRecordsTheChoices(t *testing.T) {
 	// a card with room for a session, so the agent's answers can happen
 	task := prTask
@@ -2774,10 +2472,8 @@ func TestRerunChecksPushesOneEmptyCommit(t *testing.T) {
 	}
 }
 
-// A factory pull request card's checks run again on its pull request's
-// head (roadmap 264): a template update's on factory-projects' fork as
-// factory-projects, a schema copy's on the bot's fork as the bot. A head
-// on any other fork refuses, naming where its checks run again.
+// A factory pull request card's checks run again on its pull request's head, on the fork
+// and as the user that owns that head. A head on any other fork refuses and says where.
 func TestRerunChecksOfAFactoryPullRequest(t *testing.T) {
 	pull := func(repo, ref string) string {
 		return fmt.Sprintf(`{"number":12,"state":"open","head":{"ref":%q,"sha":"c1","repo":{"full_name":%q}}}`, ref, repo)
@@ -2919,10 +2615,8 @@ func TestEscalateATaskWithoutAnIssue(t *testing.T) {
 	}
 }
 
-// A session that stops on a tool refusal puts the refusal in its ask's
-// info block, verbatim: the blocker reaches the human without
-// agent-side reporting (card #1345), and a session whose last tool call
-// completed quotes nothing.
+// A session that stops on a tool refusal puts the refusal verbatim in its ask's info block.
+// A session whose last tool call completed quotes nothing.
 func TestEscalateQuotesTheLastToolRefusal(t *testing.T) {
 	const refusal = "Refused: criterion t-c1: gh is not an allowed tool; criterion t-c2: the tool holds no issue write"
 	refusalSession := strings.Join([]string{
@@ -3018,8 +2712,8 @@ func TestFinishJudgesTheTasksSigNozAlert(t *testing.T) {
 	}
 }
 
-// A human who closes an alert's issue without a merge but labels it real
-// (a duplicate of a real alert, #210) judges the alert real, not noise.
+// A human who closes an alert's issue without a merge but labels it real judges the
+// alert real, not noise.
 func TestFinishJudgesAnAlertClosedAsRealReal(t *testing.T) {
 	for _, c := range []struct {
 		labels []string
@@ -3121,10 +2815,8 @@ func fixtureVersion(t *testing.T) policy.Version {
 	return policy.Version{ID: 7, Commit: "c7", Tree: tree}
 }
 
-// TaskConfig reads the task's project in the pinned version and takes its
-// process and the class of its track, and whether the project switches the audit on;
-// a report task runs its own class's session. The version in force
-// differs, and is never read.
+// TaskConfig reads the task's project in the pinned version, with its process, its track's
+// class and whether the audit is on. It never reads the version in force.
 func TestTaskConfigFromProcess(t *testing.T) {
 	pinned := fixtureVersion(t)
 	current := pinned
@@ -3400,11 +3092,9 @@ type T struct{ S int ` + "`json:\"spec\"`" + ` }
 	}
 }
 
-// An alert card's pre-check (roadmap 181, Stage 18 item 3.12) reads its
-// alerts row, the one record of whether the alert fires, SigNoz's alert or
-// factoryd's Flux alert alike: it passes while no resolve follows the
-// row's start, closes the card once one does (a transient burst files no
-// work), and passes again once the alert fired anew.
+// An alert card's pre-check reads its alerts row, the one record of whether the alert fires.
+// It passes while no resolve follows the start, closes the card once one does,
+// and passes again once the alert fires anew.
 func TestAlertPreCheckReadsTheAlertsRow(t *testing.T) {
 	for _, fp := range []string{"fp-burst", "flux/demo-staging/demo-app"} {
 		t.Run(fp, func(t *testing.T) {
@@ -3519,10 +3209,8 @@ func (g *capRig) check(t *testing.T, in CapCheck) CapResumed {
 	return res
 }
 
-// The day cap's wait ends only once the free headroom funds the session
-// that runs next, its rung's floor too: with 0.10 EUR of the day free the
-// cheapest call (0.01536) fits but the frontier floor (0.60) does not, so
-// the wait goes on. At 40 - 39.30 = 0.70 EUR free the floor fits.
+// The day cap's wait ends only once the free headroom funds the session that runs next,
+// including its rung's floor. The cheapest call fitting is not enough.
 func TestCapResumeDayFloor(t *testing.T) {
 	g := newCapRig(t)
 	g.day = 39.90
@@ -3559,11 +3247,9 @@ func TestCapResumeMonthRaise(t *testing.T) {
 	}
 }
 
-// The gateway may enforce the previous version for 30 s after a load: a
-// raise activated 10 s ago has not settled, and the answer says when it
-// does. A refusal at or after that moment came under the version in
-// force, so the cap as enforced refused it and a floor that funds does not
-// end the wait; one before the activation is lifted by it.
+// The gateway may enforce the previous version for a while after a load, and the answer
+// says when it settles. A refusal at or after that moment came under the version in force,
+// so a funding floor does not end the wait. A refusal before the activation is lifted.
 func TestCapResumeWaitsForTheVersionToSettle(t *testing.T) {
 	g := newCapRig(t)
 	g.month = 544
@@ -3617,13 +3303,9 @@ func (p *countedPrices) Price(ctx context.Context, alias string) (policy.Price, 
 	return p.stubPrices.Price(ctx, alias)
 }
 
-// A wait on the day cap refused at 13:00 under a version that settled at
-// 12:00 ends on no check: the cap as enforced refused it, so the floor is
-// not read, though 39 EUR of the day are free. A month reset at 14:00
-// lifts no day cap. A day reset at 14:02 changes no version yet restarts
-// the count: the check reads the floor, which funds, and the end names
-// the reset. A project's wait ends on a reset of its own repository's
-// count alone.
+// A day cap wait refused under a settled version ends on no check, though headroom is free.
+// A month reset lifts no day cap. A day reset restarts the count, so the check reads the
+// floor and the end names the reset. A project's wait ends on its own repository's reset.
 func TestCapResumeAfterReset(t *testing.T) {
 	g := newCapRig(t)
 	at := func(h, m int) time.Time { return time.Date(2026, 11, 20, h, m, 0, 0, time.UTC) }
@@ -3664,12 +3346,9 @@ func TestCapResumeAfterReset(t *testing.T) {
 	}
 }
 
-// A wait's own check that ends it names the newest reset of the cap's
-// period when that is newer than the version in force, as the check
-// before the ask does: today's day reset at 14:02, a month reset of 18
-// November, dated. Yesterday's reset, one older than the version, and a
-// read of the resets that fails leave the version's words: the read only
-// words the end.
+// A wait's own check that ends it names the newest reset of the cap's period when that is
+// newer than the version in force. An older reset or a failed read of resets leaves the
+// version's words.
 func TestCapResumeNamesTheResetOnTheWaitsChecks(t *testing.T) {
 	at := func(d, h, m int) time.Time { return time.Date(2026, 11, d, h, m, 0, 0, time.UTC) }
 	for _, tc := range []struct {
@@ -3709,11 +3388,8 @@ func TestCapResumeNamesTheResetOnTheWaitsChecks(t *testing.T) {
 	}
 }
 
-// A wait ends when the floor now refuses for another reason, which its own
-// question names: 5 - 4.9 = 0.10 EUR of the task's budget is under the
-// floor of 0.60 while the month has 56 EUR free. An unpriced model, and a
-// factory with no prices, wait for the turn, which ends a wait however
-// spent the period.
+// A wait ends when the floor now refuses for another reason, which its own question names.
+// An unpriced model and a factory with no prices wait for the turn of the period.
 func TestCapResumeOtherRefusalsAndTheTurn(t *testing.T) {
 	g := newCapRig(t)
 	g.v.Document.Budget.MonthEUR = 600
@@ -3771,10 +3447,9 @@ func TestCapResumeDayTurn(t *testing.T) {
 	}
 }
 
-// A healed run reads a cap's wait from the task's last ask: the words of
-// the ask's case, a stop that waits on a cap which resumes on its own, and
-// the turn of the cap's period after the ask; a later ask, a cap only a
-// human lifts, or no ask asks otherwise.
+// A healed run reads a cap's wait from the task's last ask: a stop that waits on a cap
+// which resumes on its own, and the turn of the cap's period after the ask.
+// A later ask, a cap only a human lifts, or no ask gives no wait.
 func TestCapWaitOf(t *testing.T) {
 	day := CapWaitReason(policy.RefusedDayCap, capGateway(policy.RefusedDayCap), "spent", oct(15, 0, 0))
 	month := CapWaitReason(policy.RefusedMonthCap, capGateway(policy.RefusedMonthCap), "spent", time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
@@ -3840,11 +3515,9 @@ func TestMonthTurn(t *testing.T) {
 	}
 }
 
-// The reasons of a wait on a cap, written out: the day's is the pinned
-// dayReason, and a project's names its file from the state, else "the
-// project's file". The first line is the card's question row, cut at 300
-// characters: every cap's row holds its actions within them, a project's for a
-// project of a realistic name.
+// The reasons of a wait on a cap: the day's is the pinned dayReason and a project's names
+// its file from the state, else "the project's file". The first line is the card's
+// question row, cut at 300 characters.
 func TestCapWaitReason(t *testing.T) {
 	nov1 := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 	day := "free headroom -23.44 EUR (task 2.00, day -23.44, month 54.55)"
@@ -3958,26 +3631,9 @@ func (p aliasPrices) Price(_ context.Context, alias string) (policy.Price, error
 	return policy.Price{}, fmt.Errorf("LiteLLM has no model %q", alias)
 }
 
-// The fund's floor is a session's opening (roadmap 243): every call that
-// started before its first one ended, each priced at its own alias's rate
-// and summed as the holds take them. Card #704: 0.11 EUR of its 5.00 left
-// on big (3e-6 in, 1.5e-5 out); small is 1e-6 in, 4e-6
-// out. Of the newest sessions, s1 opened with two calls asking 24,576 output
-// tokens each, which the gateway holds at a token a byte without an
-// earlier call of the task: 44,342 × 3e-6 + 24,576 × 1.5e-5 = 0.501666 on
-// big and 7,031 × 1e-6 + 24,576 × 4e-6 = 0.105335 on
-// small, 0.607001 together, more than s2's one call of 43,683 bytes
-// (0.499689). The fund's floor refuses — the session's ceiling holds the
-// 0.40 gate reserve out of the 0.11 free, -0.29, and the refusal names
-// what the card spent and the 0.11 the review and the audit still keep —
-// and the card is fundable. At 0.71 free (0.31 under the ceiling) it still refuses; an
-// earlier big call of 10,144 prompt
-// tokens in 44,342 bytes calibrates that call's prompt to 10,144 tokens
-// with a quarter's margin, 0.03804 + 0.36864 + 0.105335 = 0.512015 EUR,
-// which 0.96 free (0.56 under the ceiling) funds. An opening call on an
-// alias nobody prices refuses the
-// fund. With no opening on the alias the floor measures every alias's;
-// with none at all, the cheapest call.
+// The fund's floor is a session's opening: every call that started before its first one
+// ended, each priced at its own alias's rate and summed as the gateway's holds are.
+// It refuses when the free money under the ceiling is short, and names what is spent and kept.
 func TestSessionFundedPricesASessionsOpening(t *testing.T) {
 	prices := aliasPrices{"big": {In: 3e-6, CacheRead: 3e-7, Out: 1.5e-5, MaxOutput: 32768},
 		"small": {In: 1e-6, CacheRead: 1e-7, Out: 4e-6, MaxOutput: 32768}}
@@ -4038,12 +3694,9 @@ func TestSessionFundedPricesASessionsOpening(t *testing.T) {
 	}
 }
 
-// A session needs more than its opening calls: the floor of its rung (budget.session_floor_*_eur)
-// is the least free budget it starts on. Card of 5 EUR with 4.50 spent has 0.50 free, 0.40 of it
-// the session's ceiling with the 0.10 gate reserve (limits.gate_reserve_eur) held out: the
-// frontier floor 0.60 refuses, naming 0.600000 EUR and the spent and held EUR; the cheap
-// floor 0.30 funds. At 4.80 spent (0.20 free, 0.10 under the ceiling) the
-// cheap floor refuses too. With the floor absent only the opening decides.
+// A session needs the floor of its rung (budget.session_floor_*_eur) as its least free
+// budget, with the gate reserve held out of the ceiling. The refusal names the floor,
+// the spent and the held money. With the floor absent only the opening decides.
 func TestSessionFundedAsksTheFloorOfTheRung(t *testing.T) {
 	store := newFakeStore()
 	if err := store.CreateTask(context.Background(), Task{ID: "t-1", Status: "waiting-human", BudgetEUR: 5, SpentEUR: 4.5, Track: "direct"}); err != nil {
@@ -4084,26 +3737,31 @@ func TestSessionFundedAsksTheFloorOfTheRung(t *testing.T) {
 	}
 }
 
-// A plan class's session_model is the model its session is
-// funded on, above the start rung: the planner's premium session at 0.50
-// free asks the frontier floor 0.60 and names premium, though the plan
-// loop passes the stronger rung.
-func TestSessionFundedPricesTheClassSessionModel(t *testing.T) {
-	store := newFakeStore()
-	if err := store.CreateTask(context.Background(), Task{ID: "t-2", Status: "waiting-human", BudgetEUR: 5, SpentEUR: 4.5, Track: "plan",
-		RequiredCapabilities: []string{"planner"}}); err != nil {
-		t.Fatal(err)
-	}
+// planFundingRig is a runner over store whose policy has the session floors
+// 0.30 and 0.60 EUR and a planner class whose sessions run on premium, at
+// prices of 3e-6 in, 3e-7 cache read and 1.5e-5 out per token.
+func planFundingRig(store *fakeStore) (*Runner, policy.Version) {
 	v := testPolicyVersion()
 	v.Tree.Document.Budget.SessionFloorCheapEUR = 0.3
 	v.Tree.Document.Budget.SessionFloorFrontierEUR = 0.6
 	v.Tree.Document.Classes["planner"] = policy.Class{Session: policy.SessionPlan, Models: []string{policy.Small, policy.Big, policy.Premium},
 		SessionModel: policy.Premium}
 	v.Tree.Document.Prices.MaxOutputTokens[policy.Premium] = 32768
-	r := &Runner{store: store, cfg: RunnerConfig{
+	return &Runner{store: store, objects: &fakeObjectStore{}, cfg: RunnerConfig{
 		Prices: stubPrices{price: policy.Price{In: 3e-6, CacheRead: 3e-7, Out: 1.5e-5, MaxOutput: 32768}},
 		Policy: func() policy.Version { return v },
-		Models: ModelLadder{Start: "factory/small", Stronger: "factory/big"}}}
+		Models: ModelLadder{Start: "factory/small", Stronger: "factory/big"}}}, v
+}
+
+// A plan class's session_model is the model its session is funded on, above the start rung.
+// The planner's premium session asks the frontier floor and names premium.
+func TestSessionFundedPricesTheClassSessionModel(t *testing.T) {
+	store := newFakeStore()
+	if err := store.CreateTask(context.Background(), Task{ID: "t-2", Status: "waiting-human", BudgetEUR: 5, SpentEUR: 4.5, Track: "plan",
+		RequiredCapabilities: []string{"planner"}}); err != nil {
+		t.Fatal(err)
+	}
+	r, v := planFundingRig(store)
 	floor, err := r.Funding(context.Background(), "t-2", "factory/big")
 	if err != nil || !strings.Contains(floor.Why, "a session on factory/premium needs 0.60 EUR (the session floor of its model, budget.session_floor_frontier_eur in policy.yaml)") {
 		t.Fatalf("premium plan session at 0.50 free = (%q, %v), want the frontier floor on factory/premium", floor.Why, err)
@@ -4113,22 +3771,9 @@ func TestSessionFundedPricesTheClassSessionModel(t *testing.T) {
 	}
 }
 
-// The money ask states the figures the floor counts, and its first raise
-// funds the session. The planner's premium session asks the frontier
-// floor 0.60, and the ceiling is budget - spent - holds - the 0.40 gate
-// reserve; the ask reads what the card spent and what is left of the
-// reserve for the review and the audit, min(0.40, budget - spent - holds).
-// Budget 5.00, spent 3.80 and a hold of 0.40 leave 0.80 free, 0.40 of it
-// held for the gates, and a ceiling of 0.40: the first raise is the
-// shortfall 0.20, and at 5.20 (0.60) the floor funds the session. At 4.25
-// spent 0.35 is free and held, the ceiling is -0.05, and the raise covers
-// the 0.05 the gates spent of the reserve too: 0.60 + 0.05 = 0.65; at 4.50
-// spent 0.10 is held and the ceiling -0.30: 0.90. With no hold and
-// 4.5004 spent, the ceiling 0.0996 is read down to 0.099, never up to
-// 0.100, so the raise is 0.60 - 0.099 = 0.501, rounded up to 0.51, and at
-// 5.51 (0.6096) the floor funds the session. The face's why names the
-// raise, and a room of 1 adds it: before the card's first session a
-// session's worth is the opening's 0.60.
+// The money ask states the figures the floor counts, and its first raise funds the session.
+// The raise covers the shortfall under the ceiling and the reserve the gates spent,
+// with the ceiling read down to the cent. A room of 1 adds that raise.
 func TestBudgetAskFirstRaiseFundsTheSession(t *testing.T) {
 	store := newFakeStore()
 	if err := store.CreateTask(context.Background(), Task{ID: "t-2", Status: "waiting-human", BudgetEUR: 5, SpentEUR: 4.5, Track: "plan",
@@ -4136,16 +3781,7 @@ func TestBudgetAskFirstRaiseFundsTheSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	store.held = map[string]policy.TaskFree{"t-2": {Held: 0.4, Holds: 1, Expires: time.Date(2026, 10, 14, 19, 35, 3, 0, time.UTC)}}
-	v := testPolicyVersion()
-	v.Tree.Document.Budget.SessionFloorCheapEUR = 0.3
-	v.Tree.Document.Budget.SessionFloorFrontierEUR = 0.6
-	v.Tree.Document.Classes["planner"] = policy.Class{Session: policy.SessionPlan, Models: []string{policy.Small, policy.Big, policy.Premium},
-		SessionModel: policy.Premium}
-	v.Tree.Document.Prices.MaxOutputTokens[policy.Premium] = 32768
-	r := &Runner{store: store, objects: &fakeObjectStore{}, cfg: RunnerConfig{
-		Prices: stubPrices{price: policy.Price{In: 3e-6, CacheRead: 3e-7, Out: 1.5e-5, MaxOutput: 32768}},
-		Policy: func() policy.Version { return v },
-		Models: ModelLadder{Start: "factory/small", Stronger: "factory/big"}}}
+	r, _ := planFundingRig(store)
 	ctx := context.Background()
 	ask := func(budget, spent, raise float64) {
 		t.Helper()
@@ -4196,32 +3832,19 @@ func TestBudgetAskFirstRaiseFundsTheSession(t *testing.T) {
 	ask(5, 4.5004, 0.51)
 }
 
-// At its spend limit a card out of money is let go on by one press of
-// "Give more room": 4.50 of 5.00 EUR spent with the limit at 5.00, a
-// session on factory/big needs 0.60 EUR and the review and the audit 0.40
-// EUR, so before its first session a room of 1 is 0.50 EUR short. The
-// press raises the limit by 0.50 EUR and adds 0.50 EUR, and the next
-// session is funded.
+// At its spend limit a card out of money goes on after one press of "Give more room".
+// The press raises the limit and adds the shortfall, and the next session is funded.
 func TestARaiseAtTheSpendLimitFundsTheNextSession(t *testing.T) {
 	store := newFakeStore()
 	if err := store.CreateTask(context.Background(), Task{ID: "t-3", Status: "waiting-human", BudgetEUR: 5, SpentEUR: 4.5, Track: "plan",
 		Repository: "sf/repo", Process: "maintenance", RequiredCapabilities: []string{"planner"}, CeilingEUR: 5}); err != nil {
 		t.Fatal(err)
 	}
-	v := testPolicyVersion()
+	r, v := planFundingRig(store)
 	// the plan track, so the card's config, which its room is worked out from, reads
 	p := v.Processes["maintenance"]
 	p.Tracks.Plan = &policy.Track{Class: "planner"}
 	v.Processes["maintenance"] = p
-	v.Tree.Document.Budget.SessionFloorCheapEUR = 0.3
-	v.Tree.Document.Budget.SessionFloorFrontierEUR = 0.6
-	v.Tree.Document.Classes["planner"] = policy.Class{Session: policy.SessionPlan, Models: []string{policy.Small, policy.Big, policy.Premium},
-		SessionModel: policy.Premium}
-	v.Tree.Document.Prices.MaxOutputTokens[policy.Premium] = 32768
-	r := &Runner{store: store, objects: &fakeObjectStore{}, cfg: RunnerConfig{
-		Prices: stubPrices{price: policy.Price{In: 3e-6, CacheRead: 3e-7, Out: 1.5e-5, MaxOutput: 32768}},
-		Policy: func() policy.Version { return v },
-		Models: ModelLadder{Start: "factory/small", Stronger: "factory/big"}}}
 	ctx := context.Background()
 	if floor, err := r.Funding(ctx, "t-3", "factory/big"); err != nil || !floor.Budget() {
 		t.Fatalf("(%q, %v), want the money ask", floor.Why, err)
@@ -4268,15 +3891,9 @@ func TestFundedPassesACardWhoseClassHasNoSessionModel(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	v := testPolicyVersion()
-	v.Tree.Document.Budget.SessionFloorCheapEUR = 0.3
-	v.Tree.Document.Budget.SessionFloorFrontierEUR = 0.6
-	v.Tree.Document.Classes["planner"] = policy.Class{Session: policy.SessionPlan, Models: []string{policy.Small, policy.Big, policy.Premium},
-		SessionModel: policy.Premium}
-	v.Tree.Document.Prices.MaxOutputTokens[policy.Premium] = 32768
+	r, _ := planFundingRig(store)
 	asked := &askedPrices{price: policy.Price{In: 3e-6, CacheRead: 3e-7, Out: 1.5e-5, MaxOutput: 32768}}
-	r := &Runner{store: store, cfg: RunnerConfig{Prices: asked, Policy: func() policy.Version { return v },
-		Models: ModelLadder{Start: "factory/small", Stronger: "factory/big"}}}
+	r.cfg.Prices = asked
 	ctx := context.Background()
 
 	if floor, err := r.Funding(ctx, "t-coder", ""); err != nil || floor.Why != "" || len(asked.aliases) != 0 {
@@ -4289,14 +3906,9 @@ func TestFundedPassesACardWhoseClassHasNoSessionModel(t *testing.T) {
 	}
 }
 
-// The fund's floor checks the day's, the month's and the project's month
-// headroom too (roadmap 243): 3 EUR of the task's budget is free, but 0.01
-// EUR under a cap cannot fund the 0.01536 it prices with no opening
-// recorded. The
-// refusal names the cap and the commit that raises it; no raise of the
-// task's budget answers it, so the board offers no Fund, while the card's
-// escalation counts as one for money; CapDecision names its cap, which
-// the console's answer passes and the workflow waits out at the day cap.
+// The fund's floor checks the day's, the month's and the project's month headroom too.
+// The refusal names the cap and the commit that raises it, and the board offers no Fund.
+// CapDecision names its cap, which the console's answer passes and the day cap wait uses.
 func TestSessionFundedChecksTheCaps(t *testing.T) {
 	frontier := policy.Price{In: 3e-6, CacheRead: 3e-7, Out: 1.5e-5, MaxOutput: 32768}
 	store := newFakeStore()
@@ -4339,30 +3951,11 @@ func TestSessionFundedChecksTheCaps(t *testing.T) {
 	}
 }
 
-// On the database factoryd and the gateway share, the fund's floor and
-// the gateway's holds of a session's opening agree (roadmap 243), on the
-// card's own recorded sessions alone (TestReadOpeningWindowsTheTasksOwnSessions):
-// s-x, t-704's own, opened with 44,342 bytes on big and 7,031
-// on small, each asking 24,576 output tokens; its third call started
-// after the first ended and is no part of it, but calibrates the task's
-// prompts: the big call prices 10,144 tokens with a quarter's margin
-// (0.03804 + 0.36864 EUR) and the small one its own row's 1,607
-// (0.002009 + 0.098304), 0.506993 EUR together. Taken in that order,
-// each at its alias's price and the session ceiling holding the 0.40
-// gate reserve out, at 0.11 free the first hold is refused; at 0.31 free
-// (-0.09 under the ceiling) too; at 0.71 free (0.31 under it) the first
-// takes it all, clamped, and the second is refused — the trap of a floor
-// that prices one call; at 1.02 free (0.62 under it) both fit, while
-// 0.62 free (0.22 under it) refuses, the reserve unpaid. The day cap is
-// read the same: 19.70 EUR booked today beside s-x's 0.05 leaves 0.25 of
-// the day's 20, which the first hold takes nearly all of, clamped, and
-// the second cannot fit, refused at the day cap.
+// On the shared database, the fund's floor and the gateway's holds of a session's opening
+// agree, on the card's own recorded sessions alone. The holds refuse, clamp or fit as the
+// free money under the ceiling and the day cap allow.
 func TestSessionFundedAgreesWithTheGateway(t *testing.T) {
-	s, err := OpenStore(t.Context(), schematest.DSN(t, "factoryd_floor"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_floor", "")
 	ctx := t.Context()
 	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, holds, ledger, audit CASCADE`); err != nil {
 		t.Fatal(err)
@@ -4422,22 +4015,11 @@ func TestSessionFundedAgreesWithTheGateway(t *testing.T) {
 	agree("the day spent", 5.91, "refused_day_cap", "the day cap cannot fund a call: Answer, and the attempt waits on its own")
 }
 
-// A fresh card affords its first session (roadmap 243): the opening price
-// reads the card's own task's sessions, never the project's newest
-// openings. t-fresh holds the default 5 EUR budget with no ledger row of
-// its own; t-rich, another task on the same alias big, opened with three
-// calls at once of 2,000,000 bytes asking 32,768 output tokens each,
-// which price 7.099560 EUR — above the card's whole budget, which the
-// project-wide reading of old refused it at birth. SessionFunded funds
-// the card: its need is the frontier floor of its rung, 2.36 EUR here
-// (budget.session_floor_frontier_eur), the cheapest call alone beneath it
-// at 0.015360 EUR, not t-rich's opening.
+// A fresh card affords its first session. The opening price reads the card's own task's
+// sessions, never another task's openings, so an expensive neighbour refuses nothing.
+// SessionFunded funds the card on the frontier floor of its rung.
 func TestSessionFundedPricesOnlyTheTasksOwnOpenings(t *testing.T) {
-	s, err := OpenStore(t.Context(), schematest.DSN(t, "factoryd_own"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_own", "")
 	ctx := t.Context()
 	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, holds, ledger, audit CASCADE`); err != nil {
 		t.Fatal(err)
@@ -4484,10 +4066,8 @@ func TestSessionFundedPricesOnlyTheTasksOwnOpenings(t *testing.T) {
 	}
 }
 
-// A session that pushed goes to verification even when its check-in's
-// decision raced the finish, and a mid-session handover that ended the
-// session on a trip names the trip in its summary with the record riding:
-// the outcome's own shape decides, the check-in rides beside it.
+// A session that pushed goes to verification even when its check-in decision raced the finish.
+// A handover that ended the session on a trip names the trip in its summary.
 func TestSessionResultPushBeatsCheckin(t *testing.T) {
 	ride := &CheckInOutcome{Decision: RungHandUp, Reason: "a human decides the merge",
 		Record: &CheckInRecord{Moment: CheckInSession, Session: "s1"}}
@@ -4545,10 +4125,8 @@ func TestSessionResultOfAReplan(t *testing.T) {
 	}
 }
 
-// Where the over-bound work went leads the findings on every path a session
-// ends by, and the path's own findings follow it: the wall-clock stop's
-// report, a check-in's handover and decision, the content filter's
-// escalation and the plain result.
+// The note on where the over-bound work went leads the findings on every path a session
+// ends by, and the path's own findings follow it.
 func TestTheOverBoundNoteLeadsTheFindingsOnEveryPath(t *testing.T) {
 	note := overBoundNote + " factory/t1 at c-wip"
 	refused := &harness.Result{Summary: "push failed: " + ErrPushOverBound.Error(), OverBound: &harness.OverBound{Over: 50, Bound: 300}}
@@ -4617,10 +4195,8 @@ func TestReplanTextOfAnAgentCutKeepsItsParts(t *testing.T) {
 	}
 }
 
-// The floor's need is rounded up to the micro-euro where it is read, so the
-// ask and the case's money fact name one fund, which the stop leaves to them. A cheap floor of
-// 0.3000004 reads 0.300001; at a room of 1.00 - 0.30 - 0.40 = 0.30 a room
-// of 1 lacks 0.000001, which rounds up to the cent: 0.01.
+// The floor's need is rounded up to the micro-euro where it is read, so the ask and the
+// case's money fact name one fund. A room of 1 lacking a micro-euro rounds up to the cent.
 func TestTheFloorIsRoundedUpWhereItIsRead(t *testing.T) {
 	store := newFakeStore()
 	if err := store.CreateTask(context.Background(), Task{ID: "t-1", Status: "waiting-human", BudgetEUR: 1, SpentEUR: 0.3, Track: "direct"}); err != nil {
@@ -4744,9 +4320,8 @@ func TestWaitChecksRedAfterTheOneRerun(t *testing.T) {
 	}
 }
 
-// A runner pod the kubelet kills or evicts leaves a log cut after its last
-// package: no kill marker, no closing line, no FAIL line. The job is re-run
-// once, and a second such end names the runner's death and is not re-run.
+// A runner pod the kubelet kills leaves a log cut with no kill marker and no closing line.
+// The job is re-run once and a second such end names the runner's death.
 // A log with its closing line ends a job that failed for itself.
 func TestWaitChecksRerunsAJobWhoseRunnerDied(t *testing.T) {
 	cut := "2026-11-11T09:00:00.0000000Z ok  \tpkg/a\t1.2s\n2026-11-11T09:00:01.0000000Z ok  \tpkg/b\t3.4s\n"
@@ -4798,10 +4373,8 @@ func TestWaitChecksNeverRerunsAnAttemptTwoJob(t *testing.T) {
 	}
 }
 
-// A real test failure is red as before at the first poll, its finding
-// with its log's tail, no re-run, though a sibling job of the run still
-// runs; the failed job's log was read and judged, then read once more for
-// the excerpt, whose steps Forgejo does not list here.
+// A real test failure is red at the first poll with its log's tail and no re-run,
+// even while a sibling job still runs.
 func TestWaitChecksNeverRerunsAFailingTest(t *testing.T) {
 	r, fj, _ := killedRig(t, []string{killedFail},
 		[]ActionJob{{ID: 12, Name: "check", Status: "failure", Attempt: 1}, {ID: 14, Name: "image-build", Status: "running", Attempt: 1}})
@@ -4879,11 +4452,9 @@ func TestWaitChecksScrubsForgejoErrorsInItsFindings(t *testing.T) {
 	}
 }
 
-// The runner's UUID comes from the opening line forgejo-runner 13 writes,
-// the log's first line only: a recorded live log gives its runner, later
-// lines that look like an opening line change nothing, and runner 12's
-// line, an opening line below the first or a runner named by no UUID
-// gives none.
+// The runner's UUID comes from the opening line of the log's first line only.
+// Later lines that look like an opening line, an older runner's line, a line below
+// the first or a runner with no UUID give none.
 func TestRunnerUUIDOfLog(t *testing.T) {
 	live, err := os.ReadFile("testdata/joblog-run3840-test.log")
 	if err != nil {
@@ -4935,10 +4506,9 @@ func killedDeaths(r *Runner, records map[string]DeathRecord) *fakeClusterStore {
 
 var guardDeath = DeathRecord{Class: DeathPlatform, Rule: RuleGuardKill, At: time.Date(2026, 11, 23, 10, 5, 0, 0, time.UTC)}
 
-// A killed job whose pod the platform ended is re-run at attempts 1 and 2,
-// each with the platform's note; at attempt 3 it is red, its note saying
-// no further re-run follows. A red job with no kill marker is not re-run
-// though the platform ended its pod.
+// A job killed when the platform ended its pod is re-run at attempts 1 and 2 with the
+// platform's note. At attempt 3 it is red and says no further re-run follows.
+// A red job with no kill marker is not re-run.
 func TestWaitChecksRerunsAPlatformKillTwice(t *testing.T) {
 	r, fj, objects := killedRig(t, []string{killedFail},
 		[]ActionJob{{ID: 11, Name: "check", Status: "failure", Attempt: 1}},
@@ -4976,10 +4546,8 @@ func TestWaitChecksRerunsAPlatformKillTwice(t *testing.T) {
 	}
 }
 
-// A job killed by its own pod's limit is not re-run, and its note names
-// the limit with its value when the record holds one. A pod that reached
-// its deadline was killed by its own time limit: its runner died, and the
-// job's note says so.
+// A job killed by its own pod's limit is not re-run, and its note names the limit and its
+// value when the record holds one. A pod that reached its deadline says its time limit.
 func TestWaitChecksNeverRerunsAnOwnLimitKill(t *testing.T) {
 	// the record of a pod the kubelet ended at its deadline, as Classify
 	// writes it from the pod's reason
@@ -5149,16 +4717,12 @@ func TestKilledBySignal(t *testing.T) {
 	}
 }
 
-// LimitResume reads the class's models of the version in force in one
-// namespace with the model the refused session ran on: the class's models
-// are the gateway's aliases ("small", "big"), the session's model may carry
-// the opencode provider prefix ("factory/small"), and a mismatch there
-// would end every provider-limit hold at its first policy load. The hold
-// keeps while the class still runs the alias and ends when the version in
-// force moved the class off it.
+// LimitResume reads the class's models in one namespace with the refused session's model,
+// which may carry the provider prefix. The hold keeps while the class still runs the alias
+// and ends when the version in force moved the class off it.
 func TestLimitResumeReadsTheClasssModelsInOneNamespace(t *testing.T) {
 	task := Task{ID: "t1", Status: "running", Objective: "fix the slug", Repository: "sf/repo", Process: "maintenance", SHA: "abc123", BudgetEUR: 2, Track: "direct"}
-	runner, _, _ := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
+	runner, _, _, _ := soloRig(t, task)
 	for _, model := range []string{"factory/small", "small"} {
 		if moved, err := runner.LimitResume(context.Background(), "t1", model); err != nil || moved {
 			t.Fatalf("LimitResume(%q) = %v, %v, want no move: the coder class holds small", model, moved, err)
@@ -5177,38 +4741,23 @@ func TestLimitResumeReadsTheClasssModelsInOneNamespace(t *testing.T) {
 	}
 }
 
-// The head of a pull request lives where the pull request says: on the
-// agent's fork for a card's own work, and on another fork for a pull
-// request the factory opened itself, a template update's for one. Reading
-// it on the agent's fork answered "not found" and failed the card: on
-// 2026-12-08 the template update of loadtest/loadtest ended that way.
-func TestWipCommitReadsTheHeadsOwnRepository(t *testing.T) {
+// A pull request's head is read on its base repository, which keeps it
+// wherever the branch lives: factory-projects' fork is one factoryd's token
+// cannot read.
+func TestWipCommitOfPRReadsTheBaseRepository(t *testing.T) {
 	var paths []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		paths = append(paths, r.URL.Path)
-		if !strings.Contains(r.URL.Path, "/git/commits/c9") {
-			http.NotFound(w, r)
-			return
-		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"sha": "c9", "parents": []map[string]string{{"sha": "base"}},
 			"commit": map[string]any{"committer": map[string]string{"email": wipEmail}}})
 	}))
 	defer srv.Close()
 	r := &Runner{forgejo: &Forgejo{BaseURL: srv.URL, HTTP: srv.Client(), BotUser: "factory-agent"}}
-	repo := Repo{Owner: "loadtest", Name: "loadtest"}
-	for _, tc := range []struct {
-		name, head, want string
-	}{
-		{"another fork of the factory", "factory-projects/loadtest", "/api/v1/repos/factory-projects/loadtest/git/commits/c9"},
-		{"no head repository named", "", "/api/v1/repos/factory-agent/loadtest/git/commits/c9"},
-	} {
-		paths = nil
-		wip, parent, err := r.wipCommitOn(context.Background(), repo, tc.head, "c9")
-		if err != nil || !wip || parent != "base" {
-			t.Fatalf("%s: wip %v, parent %q, err %v; want the interim commit and its parent", tc.name, wip, parent, err)
-		}
-		if len(paths) != 1 || paths[0] != tc.want {
-			t.Fatalf("%s: read %q, want %q", tc.name, paths, tc.want)
-		}
+	wip, parent, err := r.wipCommitOfPR(context.Background(), Repo{Owner: "loadtest", Name: "loadtest"}, "c9")
+	if err != nil || !wip || parent != "base" {
+		t.Fatalf("wip %v, parent %q, err %v; want the interim commit and its parent", wip, parent, err)
+	}
+	if want := "/api/v1/repos/loadtest/loadtest/git/commits/c9"; len(paths) != 1 || paths[0] != want {
+		t.Fatalf("read %q, want %q", paths, want)
 	}
 }

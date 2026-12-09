@@ -4,31 +4,20 @@ import (
 	"context"
 	"testing"
 	"time"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // pgStores are the stores whose queue reason and slot count must agree:
 // Postgres; the fake runs in internal/factoryd.
 var pgStores = map[string]func(*testing.T) Store{
 	"postgres": func(t *testing.T) Store {
-		s, err := OpenStore(context.Background(), schematest.DSN(t, "queue_reason"))
-		if err != nil {
-			t.Fatalf("OpenStore: %v", err)
-		}
-		t.Cleanup(func() { s.PgDB().Close() })
-		if _, err := s.PgDB().ExecContext(context.Background(), `TRUNCATE tasks CASCADE`); err != nil {
-			t.Fatalf("truncate: %v", err)
-		}
+		s := pgStore(t, "queue_reason", `TRUNCATE tasks CASCADE`)
 		return s
 	},
 }
 
-// A refusal that repeats the stored reason keeps the time of the first, as
-// does the count's at new numbers, a new reason restarts it. The
-// admission's stamp clears both too, and an admitted card takes no reason,
-// though a refusal read before its admission writes one. The board's read
-// carries what the card's read does.
+// A refusal that repeats the stored reason keeps the time of the first, and a new reason
+// restarts it. The admission's stamp clears both, and an admitted card takes no reason.
+// The board's read carries what the card's read does.
 func TestSetQueueReasonKeepsTheFirstRefusalTime(t *testing.T) {
 	for name, open := range pgStores {
 		t.Run(name, func(t *testing.T) {

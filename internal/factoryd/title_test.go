@@ -5,10 +5,8 @@ import (
 	"testing"
 )
 
-// CardTitle is the objective's first paragraph, the title as the issue
-// was filed, whole: never the body's first sentence run into it, never
-// cut, and never the plan's key. Hand-derived: the objective a filing
-// stores is the issue title, a blank line, then the body (IssueObjective).
+// CardTitle is the objective's first paragraph, the title as the issue was filed, whole.
+// It is never the body's first sentence, never cut, and never the plan's key.
 func TestCardTitle(t *testing.T) {
 	long := strings.TrimSuffix(strings.Repeat("abcdefghij ", 10), " ")
 	for _, tc := range []struct {

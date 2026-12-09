@@ -28,11 +28,8 @@ import (
 	"go.temporal.io/sdk/workflow"
 )
 
-// TestCIQueueAlertRequiresSustainedHighQueue (roadmap 181, Stage 18 item
-// 3.12): the "CI queue p95 above 5 minutes" rule fires only when the queue
-// time stayed high over its whole evaluation window — matchType 2 ("all
-// the times") with requireMinPoints and a full window's 10 points — so one
-// spike at 555 s files no card.
+// The "CI queue p95 above 5 minutes" rule fires only when the queue time stayed
+// high over its whole evaluation window, so one spike files no card.
 func TestCIQueueAlertRequiresSustainedHighQueue(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "k8s", "platform", "signoz", "project-rules", "ci-queue-p95.json"))
 	if err != nil {
@@ -91,13 +88,9 @@ func TestCIQueueAlertRequiresSustainedHighQueue(t *testing.T) {
 	}
 }
 
-// TestCapacityAlertRoutesToHuman (roadmap 181, Stage 18 item 3.12): an
-// alert whose rule carries the capacity label files a human card even on a
-// project with agents — a coding agent can only raise a limit, the
-// decision needs evidence. The webhook is posted as SigNoz posts it; the
-// card waits for its face with no issue, and its question and the task row
-// are read back from the intake's own store, the intake's Forgejo holding
-// no issue.
+// An alert whose rule carries the capacity label files a human card even on a
+// project with agents, since the decision needs evidence. The card waits for its
+// face with no issue.
 func TestCapacityAlertRoutesToHuman(t *testing.T) {
 	rig := newIntakeRig(t)
 	rig.projects.m["demo-app"] = demoProjectWithAgents()
@@ -133,13 +126,9 @@ func TestCapacityAlertRoutesToHuman(t *testing.T) {
 	}
 }
 
-// TestAlertPreCheckClosesTransientBurst (roadmap 181, Stage 18 item 3.12):
-// the burst came and went. The webhook files its card on a project with
-// agents; its resolve delivery is lost, and the intake's sweep asks the
-// real SigNoz client, which no longer lists the fingerprint active, and
-// resolves the alert's row. Before the card's first model call the real
-// pre-check activity reads that row: the workflow closes the card itself,
-// failed, and the session that would have called the model never runs.
+// A burst came and went and its resolve delivery is lost. The intake's sweep
+// resolves the alert's row, the pre-check closes the card as failed, and no
+// session calls the model.
 func TestAlertPreCheckClosesTransientBurst(t *testing.T) {
 	signozCalls := 0
 	signoz := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

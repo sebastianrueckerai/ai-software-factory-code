@@ -394,10 +394,9 @@ func TestConfigCheckRefusesALanesBlock(t *testing.T) {
 	}
 }
 
-// TestManualHoldsAllCaps runs the manual command over a copy of the
-// manual page: the marked section is rewritten with the generated table,
-// 36 rows in the schema's order, a second run writes the same bytes, wrong
-// flags exit 2 and a file without both markers exits 1.
+// The manual command rewrites the marked section of a copy of the manual page
+// with the generated table in the schema's order. A second run writes the same
+// bytes, wrong flags exit 2 and a file without both markers exits 1.
 func TestManualHoldsAllCaps(t *testing.T) {
 	doc, err := os.ReadFile("../../docs/manual/policy.md")
 	if err != nil {

@@ -17,10 +17,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// A running card's drawer reads the session supervisor's check-in step:
-// the one checkin its timeline holds, written with the detector that
-// tripped and the guidance, renders its redirect decision in the steps
-// table's Supervisor column on the Activity tab.
+// A running card's drawer reads the supervisor's check-in step. Its detector and guidance render
+// the redirect decision in the steps table's Supervisor column on the Activity tab.
 func TestAcceptanceCheckinDecisionInDrawer(t *testing.T) {
 	r, _, _ := NewAcceptanceRig(t, false, nil)
 	ck, _ := r.Login(t)

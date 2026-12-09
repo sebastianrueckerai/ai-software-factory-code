@@ -878,10 +878,9 @@ func newRegisterRig(t *testing.T) *registerRig {
 	return &registerRig{kv: kv, fj: fj, kube: kube, store: store, reg: reg, logs: captureLog(t)}
 }
 
-// register-project on an empty Forgejo and cluster: the admin makes the
-// organisation (owned by factory-projects), the repository, the CI user in
-// team ci and every token; the projects token keeps the rest. A second run
-// writes nothing and logs only "no change".
+// register-project on an empty Forgejo and cluster makes the organisation, the
+// repository, the CI user, the team and every token. A second run writes
+// nothing and logs only "no change".
 func TestRegisterIsIdempotent(t *testing.T) {
 	rig := newRegisterRig(t)
 	ctx := context.Background()
@@ -1087,10 +1086,9 @@ func TestRegistrationObjects(t *testing.T) {
 	}
 }
 
-// A factory project's file whose registration cannot read the Forgejo
-// admin's login from OpenBao: the registration fails and says why, its
-// Forgejo objects wait, its cluster objects come at once, its Flux source
-// once the tokens exist.
+// When registration cannot read the Forgejo admin's login from OpenBao, it
+// fails and says why. The project's Forgejo objects wait, its cluster objects
+// come at once, and its Flux source comes once the tokens exist.
 func TestProjectFileWaitsForRegistration(t *testing.T) {
 	rig := newRegisterRig(t)
 	rig.kv.err = errors.New("openbao kv factory/forgejo-admin: openbao answered 403: permission denied")
@@ -1153,10 +1151,9 @@ func TestAdminFromOpenBao(t *testing.T) {
 	}
 }
 
-// A reconcile of a factory project whose row has no tokens registers it
-// first: organisation, repository, CI user, team, the row's three tokens
-// (and the registry token into its Actions secrets), then the Forgejo
-// steps from the seed on, with the minted tokens in the cluster's.
+// A reconcile of a factory project whose row has no tokens registers it first:
+// organisation, repository, CI user, team and tokens. The Forgejo steps from
+// the seed follow, with the minted tokens in the cluster's.
 func TestReconcileRegistersUnregisteredProject(t *testing.T) {
 	rig := newRegisterRig(t)
 	p := seededProject()
@@ -1311,11 +1308,9 @@ func TestRegistrationFollowsSettings(t *testing.T) {
 	}
 }
 
-// A project registered before the merge gate had its user gets it on its
-// next reconcile: the row lacks the gate token, so the admin
-// makes factory-gate a write collaborator and mints its token alone, and
-// main's protection takes it beside the approvers; a second reconcile
-// changes nothing.
+// A project registered before the merge gate had its user gets it on the next
+// reconcile. The admin makes factory-gate a write collaborator, mints its token
+// alone and adds it to main's protection. A second reconcile changes nothing.
 func TestReconcileGivesARegisteredProjectTheGate(t *testing.T) {
 	rig := newRegisterRig(t)
 	ctx := context.Background()
@@ -1363,11 +1358,9 @@ func TestReconcileGivesARegisteredProjectTheGate(t *testing.T) {
 	}
 }
 
-// A project registered before the project agent had its own user gets it
-// on its next reconcile: the row lacks the chat token, so the admin makes
-// factory-chat a write collaborator and mints its token alone, write on
-// the repository and its issues; main's protection names it on no
-// whitelist. A second reconcile changes nothing.
+// A project registered before the project agent had its own user gets it on the
+// next reconcile. The admin makes factory-chat a write collaborator and mints
+// its token alone. A second reconcile changes nothing.
 func TestReconcileGivesARegisteredProjectTheChatBot(t *testing.T) {
 	rig := newRegisterRig(t)
 	ctx := context.Background()
@@ -1455,11 +1448,9 @@ func TestRegistrationTakesTheProjectsApprovers(t *testing.T) {
 	}
 }
 
-// Backlog 24, members: factoryd owns who
-// administers a factory project's repository. A member (permission write)
-// stays; a collaborator with admin who is not the bot, the merge user, the
-// gate user or an approver of the project leaves. The chat user stays and
-// is put back to write: the project agent's user never administers.
+// factoryd owns who administers a factory project's repository. A write
+// collaborator stays, and an admin who is no bot, gate or approver leaves. The
+// chat user stays and is put back to write.
 func TestReconcileRemovesOnlyAdminsItDoesNotKeep(t *testing.T) {
 	rig := newRegisterRig(t)
 	ctx := context.Background()
@@ -1509,10 +1500,9 @@ func TestDeployKeyHeals(t *testing.T) {
 	}
 }
 
-// Backlog 20: a project file's egress hosts are all its
-// namespaces reach outside the cluster, on 443 only, by name; Cilium
-// learns a name's addresses from the DNS answers its proxy sees, so the
-// DNS rule gets a visibility rule that still allows every lookup.
+// A project file's egress hosts are all its namespaces reach outside the
+// cluster, on 443 only, by name. The DNS rule gets a visibility rule that
+// still allows every lookup.
 func TestProjectEgressReachesOnlyTheFilesHosts(t *testing.T) {
 	rig := newRegisterRig(t)
 	p := demoProject()
@@ -1552,10 +1542,8 @@ func TestStagingAdmitsOnlyTheProjectsSmokeRunners(t *testing.T) {
 }
 
 // Registration mirrors the staging namespace's generated secrets into the
-// Actions secret STAGING_SECRETS, KEY=value lines, and the staging
-// Service's address into STAGING_URL; a reconcile finding both as it left
-// them writes nothing, a changed value is written again, and no value
-// reaches the log.
+// Actions secret STAGING_SECRETS and its Service address into STAGING_URL. A
+// reconcile writes only a changed value, and no value reaches the log.
 func TestStagingSecretsMirrored(t *testing.T) {
 	rig := newRegisterRig(t)
 	ctx := context.Background()
@@ -1654,12 +1642,9 @@ func TestStagingSecretsWithoutSecrets(t *testing.T) {
 	}
 }
 
-// STAGING_SECRETS takes, after the file's entries, every key of each
-// Opaque Secret Flux applied for the project's staging Kustomization, by
-// Secret name and key; not a Secret of another type, of another
-// Kustomization or without Flux's labels. The poll writes it again when a
-// value changes or a Secret comes, and not when nothing changed or the
-// project is not ready.
+// STAGING_SECRETS takes every key of each Opaque Secret Flux applied for the
+// project's staging Kustomization, and no other Secret. The poll writes it
+// again only when a value changes or a Secret comes and the project is ready.
 func TestStagingSecretsTakeFluxSecrets(t *testing.T) {
 	rig := newRegisterRig(t)
 	ctx := context.Background()
@@ -1892,11 +1877,9 @@ func TestMainPushedStartsTheProjectsRoutines(t *testing.T) {
 	}
 }
 
-// Item 69: a Forgejo rebuilt without its git storage keeps deploy's
-// protection but not the branch, and Forgejo refuses to create a branch
-// its protection covers. That is no failure: roll.sh starts deploy on the
-// next roll, and the steps after the branch (fork, labels, deploy key,
-// FACTORY_READ_TOKEN, FACTORY_SSH_HOST_KEY) still run.
+// A Forgejo rebuilt without its git storage keeps deploy's protection but not
+// the branch, and refuses to create it. That is no failure: the steps after the
+// branch still run.
 func TestReconcileGoesOnWhenDeployProtectionRefusesTheBranch(t *testing.T) {
 	rig := newRegisterRig(t)
 	key := "ssh-ed25519 AAAAone"
@@ -1988,11 +1971,9 @@ func TestPollRaisesTheFluxAlertsOfReadyFactoryProjects(t *testing.T) {
 	}
 }
 
-// A seed project's reconcile keeps the labels and (agents
-// coder) the bot's fork as the bot, reads the webhook with the project's
-// read token and each namespace's factory/project label, reports them, and
-// creates nothing else: no factory-projects call, no hook, no cluster
-// object.
+// A seed project's reconcile keeps the labels and the bot's fork, reads the
+// webhook and each namespace's project label, and reports them. It creates
+// nothing else.
 func TestSeedProjectIsReadAndReported(t *testing.T) {
 	rig := newRegisterRig(t)
 	rig.reg.Forgejo.Seeded = testSeeded

@@ -242,12 +242,8 @@ func TestWorkflowWaitsForASlotBeforeItsSession(t *testing.T) {
 	h := newWorkflowHarness(t)
 	p := newSlotProbe(h, 1)
 	h.onSessions(pushed("s1", "c1"))
-	h.onChecks(ChecksResult{State: ChecksSuccess})
 	p.wake(time.Hour)
-	h.signalAfter(3*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q, finals %v", final, h.finals)
-	}
+	h.mergedAfterChecks(t, 3*time.Hour)
 	if len(p.at) != 2 || len(h.sessions) != 1 {
 		t.Fatalf("asks = %d, sessions = %d, want 2 asks and 1 session", len(p.at), len(h.sessions))
 	}
@@ -331,11 +327,9 @@ func TestHealPassStartsAndWakesAResumedWaiter(t *testing.T) {
 	}
 }
 
-// The heal pass restarts every held waiter whose run died, as any waiter,
-// but wakes one only once its hold no longer stands: its release card ended
-// done. A held card with no release card, or one whose release card still
-// runs, gets no slot_free: a wake a minute would grow its run's history to
-// Temporal's limit within days.
+// The heal pass restarts every held waiter whose run died, but wakes one only once its
+// release card ended done. A held card with no release card, or one whose release card
+// still runs, gets no slot_free.
 func TestHealPassWakesAHeldWaiterOnlyOnceItsReleaseCardEnded(t *testing.T) {
 	ctx := context.Background()
 	store := newFakeStore()
@@ -371,10 +365,9 @@ func TestHealPassWakesAHeldWaiterOnlyOnceItsReleaseCardEnded(t *testing.T) {
 	}
 }
 
-// The run the heal pass starts for a held card parked queued, whose run
-// died, asks for its slot before any session: the hold parks the card again
-// where it waits, no session starts, and no one is woken. The run waits
-// until the issue's close ends it.
+// The run the heal pass starts for a held card parked queued asks for its slot before any
+// session. The hold parks the card again, no session starts, no one is woken, and the run
+// waits until the issue's close ends it.
 func TestARestartedRunOfAParkedHeldCardParksAgain(t *testing.T) {
 	at := time.Date(2026, 11, 21, 9, 0, 0, 0, time.UTC)
 	store := newFakeStore()
@@ -406,10 +399,8 @@ func TestARestartedRunOfAParkedHeldCardParksAgain(t *testing.T) {
 	}
 }
 
-// The planner's session after a plan answer starts through the work
-// bound: the card asks AdmitResume at each session start and the second
-// session waits until the ask is granted. A run from before the change
-// (the marker answers DefaultVersion) never asks.
+// The planner's session after a plan answer starts through the work bound. The card asks
+// AdmitResume at each session start, and the second session waits until the ask is granted.
 func TestPlanLoopSessionsPassTheWorkBound(t *testing.T) {
 	for name, before := range map[string]bool{"current": false, "before the change": true} {
 		t.Run(name, func(t *testing.T) {
@@ -638,10 +629,9 @@ func (s releasedInThePark) SetResumeWait(ctx context.Context, id, reason string,
 	return s.fakeStore.SetResumeWait(ctx, id, reason, now)
 }
 
-// A release between AdmitResume's read of the hold and its park leaves the
-// running card nothing to park for: the park moves nothing, and the card,
-// read again, passes today's admission and runs on in its slot. No card
-// takes the slot and no wake goes out.
+// A release between AdmitResume's read of the hold and its park leaves the running card
+// nothing to park for. The park moves nothing, the card runs on in its slot, and no wake
+// goes out.
 func TestAReleaseInsideTheParkLetsTheCardRunOn(t *testing.T) {
 	ctx := context.Background()
 	at := time.Date(2026, 11, 21, 9, 0, 0, 0, time.UTC)

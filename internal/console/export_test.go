@@ -141,15 +141,9 @@ func (f *fakeMirrors) took() []string {
 
 const ghToken = "ghp_5ecretV4lue"
 
-// The chat's github_export takes the remote alone and pushes with the
-// login and token the projects page's form stored. Without a token its
-// proposal is refused with the form's link and nothing reaches Forgejo;
-// with one, Do it replaces an earlier push mirror to the remote, adds the
-// new one with the stored token, syncs it, stores the row and leaves one
-// github_export_set row with the remote. A token gone before Do it, a
-// member who is no approver and a seed project are refused with nothing
-// reaching Forgejo. No stream line, conversation row, proposal row, event
-// or log line holds the token.
+// The chat's github_export takes the remote alone and pushes with the token the projects
+// page's form stored. Without a token its proposal is refused with the form's link. With one,
+// Do it replaces an earlier push mirror. No stream line, row, event or log line holds the token.
 func TestChatGithubExport(t *testing.T) {
 	var logs bytes.Buffer
 	log.SetOutput(&logs)
@@ -232,11 +226,9 @@ func TestChatGithubExport(t *testing.T) {
 	}
 }
 
-// The projects page shows a factory project's export and, to an approver
-// alone, the form and the Remove button; the form's remote must be
-// owner/name; a refused add logs Forgejo's answer without the token;
-// Remove deletes the push mirror and the row with one
-// github_export_removed row.
+// The projects page shows a factory project's export and, to an approver alone, the form and
+// the Remove button. The remote must be owner/name. A refused add logs Forgejo's answer
+// without the token. Remove deletes the push mirror and the row with one removal event.
 func TestProjectsPageGithubExport(t *testing.T) {
 	r := newRig(t)
 	ck, s := r.loggedIn(t)
@@ -327,13 +319,9 @@ func TestStatusLineGithubExport(t *testing.T) {
 	}
 }
 
-// The form asks for a GitHub repository and a token. With them it files
-// the same project file and pull request as without, the import row put
-// between them, the token for registration alone; the project_filed row
-// names the source; no file, pull request, event or log line holds the
-// token. A row it cannot store opens no pull request; a filing Forgejo
-// refuses leaves the row; a bad source or token is refused without the
-// token on the page; a form without a source drops a stale import row.
+// The form asks for a GitHub repository and a token, and files the project file and pull
+// request with the import row between them. No file, pull request, event or log line holds
+// the token. A row it cannot store opens no pull request. A bad source or token is refused.
 func TestNewProjectImportsFromGitHub(t *testing.T) {
 	r := newRig(t)
 	infra := withInfra(t, r)
@@ -447,12 +435,9 @@ func importForm(csrf string) url.Values {
 	return form
 }
 
-// A failed filing takes its import row and token with it once no pull
-// request of the filing can merge, and says the filing was undone: a pull
-// request that does not open, or one the row cannot record, closed as the
-// human, or whose branch is deleted. If neither the close nor the delete
-// succeeds, the row stays, so a merge still imports, and the console names
-// the pull request and the branch left. None leaves an event.
+// A failed filing takes its import row and token with it once no pull request of the filing
+// can merge, and says it was undone. The pull request is closed as the human or its branch
+// deleted. If neither succeeds, the row stays and the console names what is left.
 func TestFailedFilingDropsItsImport(t *testing.T) {
 	r := newRig(t)
 	infra := withInfra(t, r)
@@ -525,11 +510,9 @@ func TestFailedFilingDropsItsImport(t *testing.T) {
 	}
 }
 
-// A pull request whose opening answers an error may have opened all the
-// same: the filing reads infra's open pull requests with the config token
-// and keeps the one from its branch into main, not a fork's of that name,
-// recording it on the import row and in the project_filed event instead
-// of deleting the row.
+// A pull request whose opening answers an error may have opened all the same. The filing
+// reads infra's open pull requests and keeps the one from its branch into main, not a fork's,
+// recording it on the import row and in the project_filed event instead of deleting the row.
 func TestFilingKeepsAPullRequestOpenedDespiteAnError(t *testing.T) {
 	r := newRig(t)
 	infra := withInfra(t, r)
@@ -560,10 +543,9 @@ func TestFilingKeepsAPullRequestOpenedDespiteAnError(t *testing.T) {
 	}
 }
 
-// The project_filed event is part of the filing: when it cannot be
-// written, the filing fails as a whole. Its pull request is closed and its
-// branch deleted as the human, and its import row goes, so the panel never
-// lacks a filing's pull request.
+// The project_filed event is part of the filing. When it cannot be written, the filing fails
+// as a whole: its pull request is closed and its branch deleted as the human, and its import
+// row goes.
 func TestFilingFailsWithoutItsEvent(t *testing.T) {
 	r := newRig(t)
 	infra := withInfra(t, r)
@@ -597,11 +579,9 @@ func TestFilingFailsWithoutItsEvent(t *testing.T) {
 	}
 }
 
-// An import row adds the step "Imported from GitHub" after the
-// repository's: waiting before the load, running until registration's
-// migrate and during it with its start, then done with its time or failed
-// with the row's state. The start and the time read in the reader's zone:
-// 14:00 UTC in October is 16:00 CEST, 09:00 UTC in December 10:00 CET.
+// An import row adds the step "Imported from GitHub" after the repository's: waiting before
+// the load, running during registration, then done with its time or failed with the row's
+// state. The start and the time read in the reader's zone.
 func TestStatusShowsGitHubImport(t *testing.T) {
 	october, december := time.Date(2026, 10, 11, 14, 0, 0, 0, time.UTC), time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 	for _, c := range []struct {

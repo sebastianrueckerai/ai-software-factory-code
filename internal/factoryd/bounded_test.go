@@ -265,9 +265,8 @@ func TestPullQueuedAdmitsInFilingOrder(t *testing.T) {
 	}
 }
 
-// Forgejo stamps an issue's time in whole seconds, so a burst of filings
-// shares one created_at; the issue number, not the random task id, breaks
-// the tie (live 2026-10-14: #652 jumped #651 this way)
+// Forgejo stamps an issue's time in whole seconds, so a burst of filings shares one
+// created_at. The issue number, not the random task id, breaks the tie.
 func TestPullQueuedAdmitsASameSecondBurstInIssueOrder(t *testing.T) {
 	ctx := context.Background()
 	base := time.Now().Truncate(time.Second)
@@ -298,41 +297,23 @@ func TestTaskEndedHandsTheFreedSlotToTheOldestQueuedCard(t *testing.T) {
 	}
 }
 
-// A card parked on a person holds no work slot (roadmap 233): moved to
-// waiting-human it stops counting, so the slot it held frees at once.
-func TestCountAdmittedDropsAWaitingHumanCard(t *testing.T) {
+// A card parked on a person, waiting-human or waiting-poster (a fund after
+// a cap), holds no work slot: it stops counting, so its slot frees at once.
+func TestCountAdmittedDropsACardWaitingOnAPerson(t *testing.T) {
 	ctx := context.Background()
-	store, _, _ := boundedFixture(t, 2,
-		Task{ID: "t-run", Repository: "demo/app", Kind: "agent", Track: "direct", Status: "running"},
-		Task{ID: "t-wh", Repository: "demo/app", Kind: "agent", Track: "direct", Status: "running"})
-	before, err := store.CountAdmitted(ctx, "demo/app")
-	if err != nil || before != 2 {
-		t.Fatalf("admitted before = (%d, %v), want 2", before, err)
-	}
-	if err := store.TransitionTask(ctx, "t-wh", []string{"running"}, "waiting-human"); err != nil {
-		t.Fatal(err)
-	}
-	if n, _ := store.CountAdmitted(ctx, "demo/app"); n != before-1 {
-		t.Fatalf("admitted with a card waiting on a human = %d, want %d (the parked card frees its slot)", n, before-1)
-	}
-}
-
-// waiting-poster parks on a person too: a fund after a cap. It stops
-// counting the same way.
-func TestCountAdmittedDropsAWaitingPosterCard(t *testing.T) {
-	ctx := context.Background()
-	store, _, _ := boundedFixture(t, 2,
-		Task{ID: "t-run", Repository: "demo/app", Kind: "agent", Track: "direct", Status: "running"},
-		Task{ID: "t-wp", Repository: "demo/app", Kind: "agent", Track: "direct", Status: "running"})
-	before, err := store.CountAdmitted(ctx, "demo/app")
-	if err != nil || before != 2 {
-		t.Fatalf("admitted before = (%d, %v), want 2", before, err)
-	}
-	if err := store.TransitionTask(ctx, "t-wp", []string{"running"}, "waiting-poster"); err != nil {
-		t.Fatal(err)
-	}
-	if n, _ := store.CountAdmitted(ctx, "demo/app"); n != before-1 {
-		t.Fatalf("admitted with a card waiting on its poster = %d, want %d (the parked card frees its slot)", n, before-1)
+	for _, status := range []string{"waiting-human", "waiting-poster"} {
+		store, _, _ := boundedFixture(t, 2,
+			Task{ID: "t-run", Repository: "demo/app", Kind: "agent", Track: "direct", Status: "running"},
+			Task{ID: "t-w", Repository: "demo/app", Kind: "agent", Track: "direct", Status: "running"})
+		if before, err := store.CountAdmitted(ctx, "demo/app"); err != nil || before != 2 {
+			t.Fatalf("admitted before = (%d, %v), want 2", before, err)
+		}
+		if err := store.TransitionTask(ctx, "t-w", []string{"running"}, status); err != nil {
+			t.Fatal(err)
+		}
+		if n, _ := store.CountAdmitted(ctx, "demo/app"); n != 1 {
+			t.Errorf("admitted with a card %s = %d, want 1 (the parked card frees its slot)", status, n)
+		}
 	}
 }
 
@@ -354,10 +335,8 @@ func TestPullQueuedAdmitsWhileAWaitingHumanCardParks(t *testing.T) {
 	}
 }
 
-// The answer resumes the parked card as running even at a full bound
-// (roadmap 233): the bound admits work, it does not guarantee a
-// never-exceeded invariant; the overshoot lasts one gate pass and touches
-// only the card the person just unblocked.
+// The answer resumes the parked card as running even at a full bound. The overshoot lasts
+// one gate pass and touches only the card the person just unblocked.
 func TestWaitingHumanCardAnsweredAtAFullBoundResumesRunning(t *testing.T) {
 	ctx := context.Background()
 	store, rec, bounded := boundedFixture(t, 1,
@@ -383,11 +362,9 @@ func TestWaitingHumanCardAnsweredAtAFullBoundResumesRunning(t *testing.T) {
 	}
 }
 
-// A queued card whose dependency is open (running, or failed and waiting
-// for its retry) is not admitted and holds no slot, though one is free;
-// once the dependency is done, the pull its end runs starts it.
-// A close reaches a card the bound keeps queued, its dependency's failure
-// included: its workflow ends it closed, and it takes no slot.
+// A queued card whose dependency is open is not admitted and holds no slot, though one is
+// free. Once the dependency is done, the pull starts it. A close reaches a queued card and
+// takes no slot.
 func TestBoundedSignalLetsACloseThrough(t *testing.T) {
 	ctx := context.Background()
 	store, rec, bounded := boundedFixture(t, 1,
@@ -516,11 +493,8 @@ func TestParkingOnAPersonPullsTheNextQueuedCard(t *testing.T) {
 	}
 }
 
-// A card frees its slot the moment it waits on a person's approval or on
-// a dependency: entering the wait pulls the next queued card of the
-// project into the slot, and the card keeps its first admission. The
-// bound of 2 is full with the waiting card and its running dependency
-// until then.
+// A card frees its slot the moment it waits on a person's approval or on a dependency. The
+// wait pulls the next queued card into the slot, and the card keeps its first admission.
 func TestEnteringAWaitPullsTheNextQueuedCard(t *testing.T) {
 	for name, tc := range map[string]struct {
 		status, gate, activity string
@@ -563,11 +537,8 @@ func TestEnteringAWaitPullsTheNextQueuedCard(t *testing.T) {
 	}
 }
 
-// A card takes its slot again when it resumes, over the bound, as an
-// answered card does: the approved card back in its merge queue turn and
-// the card whose dependency is done (MarkStarted) count again though the
-// running card fills the bound of 1. The resumed card keeps its first
-// admission, and the queued card stays out.
+// A card takes its slot again when it resumes, over the bound, as an answered card does. The
+// resumed card keeps its first admission, and the queued card stays out.
 func TestApprovedCardResumesOverTheBound(t *testing.T) {
 	ctx := context.Background()
 	first := time.Now().Add(-time.Hour)

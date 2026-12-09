@@ -152,15 +152,9 @@ func TestChatInboxAskStandsPastAPoke(t *testing.T) {
 	equal(t, "the ask after the press", ask().Settled, true)
 }
 
-// A failed card's “Try the failed card again” and “Not now” stand while
-// they still apply: the thread read past the poke, a read again, the
-// failure's events before its row and a comment after it leave it open
-// with its buttons, where the poke without choices beside it reads seen,
-// the inbox read lists it open, and the switcher's badge counts it once
-// as needing the human, read or not, and its card as waiting. The human's
-// press settles it at the press's time, and so does the first event after
-// it that moves the card on, with its word, actor and time; the badge
-// counts it no more.
+// A failed card's choice poke stands open while it still applies: reading past it or a
+// comment after it leaves it open with its buttons, and the badge counts it once. A human's
+// press settles it, and so does the first event that moves the card on.
 func TestChatInboxChoicePokeStandsUntilItsCardMovesOn(t *testing.T) {
 	moved := func(kind, actor string, min int) *factoryd.Event {
 		return &factoryd.Event{Kind: kind, Actor: actor, At: at.Add(time.Duration(min) * time.Minute)}
@@ -296,9 +290,8 @@ func TestChoiceSettleTakesTheParentsEnd(t *testing.T) {
 	}
 }
 
-// An open ask leads the first page whatever its age, then the rest newest
-// first: #13 waits on a human, the two pokes about #11 nobody has read. A
-// page below before leaves the ask out, though it is older.
+// An open ask leads the first page whatever its age, then the rest newest first. A page
+// below before leaves the ask out, though it is older.
 func TestChatInboxListsOpenAsksFirst(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	ids := inboxRows(t, chat, "sebastian",
@@ -338,12 +331,9 @@ func TestChatInboxFiltersByQuery(t *testing.T) {
 	}
 }
 
-// A page holds 20 rows besides the open asks and names the id the next
-// one reads below; the last page says the window ends, and a page below
-// the oldest row is empty. A failed card's open answers, older
-// than 25 pokes, leads the first page as an open ask does and never shows
-// again. The open asks, 25 of them between 23 pokes, fill the first page
-// whole and never show again.
+// A page holds 20 rows besides the open asks and names the id the next one reads below.
+// The last page says the window ends, and a page below the oldest row is empty. Open asks
+// lead the first page and never show again below.
 func TestChatInboxPagesWithBefore(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	r.tasks.mu.Lock()
@@ -403,9 +393,8 @@ func TestChatInboxPagesWithBefore(t *testing.T) {
 	equal(t, "the pokes past it", out[1], head+strings.Join(second, "\n")+"\nThat is the whole window.")
 }
 
-// A settled ask reads its reason line as the page shows it: #13's answer
-// an hour after the row, #11's card no longer waiting on a human with no
-// event since the row.
+// A settled ask reads its reason line as the page shows it: an answer an hour after the
+// row, or a card no longer waiting on a human with no event since the row.
 func TestChatInboxNamesSettledReasons(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	ids := inboxRows(t, chat, "sebastian",

@@ -103,10 +103,8 @@ func take(t *testing.T, p *Placer, need PodNeed) map[string]int {
 	return nil
 }
 
-// Alone, the nodes hold floor(free / need) of each kind, bound by memory:
-// small sessions 6 + 6 + 7 = 19 (6478.95/1024, 7092.95/1024,
-// 7911.95/1024), coding sessions 1 + 1 + 1 and heavy CI jobs 1 + 1 + 1
-// (4096Mi and 4500Mi each). Storage (63.51 GiB) and CPU (7950m) bind none.
+// Alone, the nodes hold floor(free / need) of each kind, bound by memory. Storage and CPU
+// bind none of them.
 func TestPlacerOnProductionNodesAlone(t *testing.T) {
 	for name, c := range map[string]struct {
 		need PodNeed
@@ -122,11 +120,8 @@ func TestPlacerOnProductionNodesAlone(t *testing.T) {
 	}
 }
 
-// Mixed: each pod goes to the node with the most memory free. Three coding
-// sessions take sf-2, sf-1 and sf-0 and leave 2382.95Mi, 2996.95Mi and
-// 3815.95Mi: 2 + 2 + 3 small sessions, no heavy CI job. Two heavy CI jobs
-// first take sf-2 (3411.95Mi left) and sf-1 (2592.95Mi left): one coding
-// session fits, on sf-0 (2382.95Mi left), then 2 + 2 + 3 small sessions.
+// Mixed, each pod goes to the node with the most memory free. Coding sessions and heavy CI
+// jobs placed first shrink what the small sessions and the next heavy pods fit.
 func TestPlacerOnProductionNodesMixed(t *testing.T) {
 	p := testPlacer(prodNodes(), codeCaches)
 	if got := take(t, p, codingNeed); !reflect.DeepEqual(got, map[string]int{"sf-0": 1, "sf-1": 1, "sf-2": 1}) {
@@ -152,11 +147,9 @@ func TestPlacerOnProductionNodesMixed(t *testing.T) {
 	}
 }
 
-// sf-2 alone takes work: it has 7911.95Mi free, room for one heavy CI job
-// of 4500Mi and not two. The second is refused while the first is
-// promised, and after the first pod is created and counts on its node,
-// its promise still standing: the pod counts once. A small session still
-// fits beside it.
+// A node with room for one heavy CI job and not two takes one. The second is refused while
+// the first is promised, and the pod counts once after it is created. A small session
+// still fits beside it.
 func TestPlacerPutsNoSecondHeavyCIJobOnANodeWithRoomForOne(t *testing.T) {
 	kube := prodNodes()
 	for i := range 2 {
@@ -221,11 +214,8 @@ func TestAdmissionPlacesEachHolderOnANodeBeforeTheNewCard(t *testing.T) {
 	}
 }
 
-// One node whose platform requests 1024Mi. h1's pod runs and its 4096Mi
-// sit in the node's requested: 12929.95 - 1024 - 4096 = 7809.95Mi left. h2
-// holds a slot and has no pod: it reserves 4096Mi, leaving 3713.95Mi, so a
-// new heavy card (4096Mi) is refused and a light one (1024Mi) is not.
-// Without h2 the new heavy card fits.
+// A slot holder without a pod reserves its need on its node. A new heavy card is then
+// refused and a light one is not, and without the holder the heavy card fits.
 func TestASlotHolderWithoutAPodReservesItsNeed(t *testing.T) {
 	kube := newFakeKube()
 	kube.nodes = []NodeStorage{{Name: "a", Allocatable: nodeDisk, Requested: 7 * gib, AllocatableCPU: nodeCPU, RequestedCPU: 500,

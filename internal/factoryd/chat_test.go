@@ -11,16 +11,11 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 func chatStore(t *testing.T) *PGStore {
 	t.Helper()
-	s, err := OpenStore(t.Context(), schematest.DSN(t, "factoryd_chat"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { s.db.Close() })
+	s := pgStore(t, "factoryd_chat", "")
 	s.SetSealKey([]byte("0123456789abcdef0123456789abcdef"))
 	if _, err := s.db.ExecContext(t.Context(), `TRUNCATE tasks, chat_messages, chat_attachments, chat_conversations, chat_proposals, chat_seen, ledger, events, audit, cap_resets CASCADE`); err != nil {
 		t.Fatalf("truncate: %v", err)
@@ -28,10 +23,8 @@ func chatStore(t *testing.T) *PGStore {
 	return s
 }
 
-// A project's chat task is filed once a month, running, with the month's
-// budget; a later call that month changes nothing, the next month files a
-// new task and closes the last month's as its month ended, and none is a
-// card of the board.
+// A project's chat task is filed once a month, running, with the month's budget. A later call
+// that month changes nothing, the next month files a new task and closes the last one, and none is a card.
 func TestPGStoreChatTaskPerMonth(t *testing.T) {
 	s, ctx := chatStore(t), context.Background()
 	oct := time.Date(2026, 10, 11, 9, 0, 0, 0, time.UTC)
@@ -221,12 +214,9 @@ func TestPGStoreProjectMonthSpend(t *testing.T) {
 	}
 }
 
-// A project's month counts from its newest reset, as the gateway's
-// project headroom does: a's chat booked 30 EUR at the month's start and
-// was refused at the cap, a human reset a's count, and a's card booked
-// 10 EUR after it. a counts 10, none of it the chat's, 40 in all, no hit,
-// and the reset ended a count of 30. b's 5 EUR count whole, with no
-// reset. The press is the real clock's, the rows around it.
+// A project's month counts from its newest reset, as the gateway's project headroom does. The
+// chat's booking before the reset is not counted, the card's after it is, and another project
+// without a reset counts whole.
 func TestProjectMonthSpendFollowsReset(t *testing.T) {
 	s, ctx := chatStore(t), context.Background()
 	now := time.Now().UTC()
@@ -334,11 +324,9 @@ func TestPGStoreBudgetStoppedThreads(t *testing.T) {
 	}
 }
 
-// The badge's ask rows are login's escalations and pokes about a card on
-// repository, every thread's, oldest first, with their choices. A poke
-// with choices carries the time of the human's first press or words after
-// it in its own thread; a wake's row, the agent's row, a press in another
-// thread or another human's press is none.
+// The badge's ask rows are login's escalations and pokes about a card on a repository, every
+// thread's, oldest first, with their choices. A poke carries the time of the human's first press
+// or words after it in its own thread.
 func TestPGStoreChatAsks(t *testing.T) {
 	s, ctx := chatStore(t), context.Background()
 	failed := func(task string, n int64) ChatMessage {
@@ -403,11 +391,8 @@ func TestPGStoreChatAsks(t *testing.T) {
 	}
 }
 
-// The open asks are login's ask rows on repository that no later row of
-// their thread closed, every thread's, oldest first: an ask the human
-// answered by a press or in words is closed, bound or not, and so is one
-// a later ask replaced; a wake's row and the agent's row close nothing.
-// ChatAskByID reads one ask row's closing times for the messenger edit.
+// The open asks are login's ask rows on a repository that no later row of their thread closed,
+// oldest first. An answered or replaced ask is closed, and ChatAskByID reads one ask row's closing times.
 func TestPGStoreOpenChatAsks(t *testing.T) {
 	s, ctx := chatStore(t), context.Background()
 	ids := map[string]int64{}
@@ -568,15 +553,9 @@ func TestPGStoreTakeProposal(t *testing.T) {
 	}
 }
 
-// An ask binding is a proposal row of kind ask with the choice whose
-// press runs it and no expiry: stored and taken as a proposal is, the
-// choice carried both ways. The thread's live read answers the bindings
-// of its open asks with their tools, a day later as at once, and a purge
-// leaves them; another thread's or another human's read does not, nor
-// does a binding no ask row names. Once a later row closes the ask, its
-// binding is dead to the read and the purge deletes it. A binding that
-// the rule before stored with an expiry lives no longer than that. The
-// store refuses an ask binding with an expiry and a proposal without one.
+// An ask binding is a proposal row of kind ask with the choice whose press runs it and no expiry.
+// The thread's live read answers the bindings of its open asks and a purge leaves them. Once a later
+// row closes the ask, the binding is dead to the read and the purge deletes it.
 func TestPGStoreAskBinds(t *testing.T) {
 	s, ctx := chatStore(t), context.Background()
 	now := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
@@ -732,11 +711,9 @@ func TestPGStorePurgeProposals(t *testing.T) {
 	}
 }
 
-// A member's rows land in their current conversation: 1 until they start
-// a new one, which is one past their highest with rows, so a second start
-// without a message keeps the number. ChatMessages reads the current one
-// unless told another, Conversations lists those with rows, newest first,
-// and another member's or project's conversation stays as it was.
+// A human's rows land in their current conversation, 1 until they start a new one, so a second
+// start without a message keeps the number. ChatMessages reads the current one unless told another,
+// and another human's or project's conversation stays as it was.
 func TestPGStoreChatConversations(t *testing.T) {
 	s, ctx := chatStore(t), context.Background()
 	add := func(repo, login, content string) {
@@ -812,14 +789,9 @@ func TestPGStoreChatConversations(t *testing.T) {
 	}
 }
 
-// ProposalStates answers each token's state in the order asked: pending
-// while unused and unexpired, used once taken, expired after its time; a
-// token with no proposal row of the member on the project counts as
-// expired, as does an undo's or another member's. A row that holds a pool
-// capture carries its safe preview with its state, pending, used or
-// expired alike — the display fields with checked-cent figures, never the
-// capture's source — and a capture that previews no whole cents carries
-// none while its state stands.
+// ProposalStates answers each token's state in the order asked: pending, used or expired. A token
+// with no proposal row of the human on the project counts as expired. A pool capture's row carries
+// its safe preview with its state, and a capture that previews no whole cents carries none.
 func TestPGStoreProposalStates(t *testing.T) {
 	s, ctx := chatStore(t), context.Background()
 	now := time.Date(2026, 10, 11, 9, 0, 0, 0, time.UTC)
@@ -889,12 +861,9 @@ func TestPGStoreLiveSessionKeepsItsSpendBaseline(t *testing.T) {
 	}
 }
 
-// The live row keeps the agent time added its deadline counts and the
-// budget the session took: a row written without them, as an older
-// factoryd wrote it, reads none, and one written with them reads them back.
-// A raise moves the deadline and both, for the row's owner alone, and
-// nothing else of it: the lines the loop consumed and the owner stand, so a
-// reattach resumes the log where it was with the lengthened deadline.
+// The live row keeps the agent time added and the budget the session took, and a row written
+// without them reads none. A raise moves the deadline and both for the row's owner alone, and a
+// reattach resumes the log where it was.
 func TestPGStoreLiveSessionDeadlineMovesAlone(t *testing.T) {
 	s, ctx := chatStore(t), context.Background()
 	task, err := s.EnsureChatTask(ctx, "linkshort", "linkshort/linkshort", 5, time.Date(2026, 10, 11, 9, 0, 0, 0, time.UTC))
@@ -974,9 +943,8 @@ func TestPGStoreLiveSessionOwnerIsACompareAndSet(t *testing.T) {
 	}
 }
 
-// ProjectMonthSpend's Hit is a refused_project_cap row of a task of the
-// repository in the month: another repository's row and last month's stay
-// out. Hand-derived on 2026-10-11.
+// ProjectMonthSpend's Hit is a refused_project_cap row of a task of the repository in the month.
+// Another repository's row and last month's stay out.
 func TestPGStoreProjectMonthSpendHit(t *testing.T) {
 	s, ctx := chatStore(t), context.Background()
 	oct := time.Date(2026, 10, 11, 9, 0, 0, 0, time.UTC)

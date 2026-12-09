@@ -15,17 +15,10 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
-// The outbox's sender (roadmap 145) against fake venues and a real store:
-// a due row sends once with the project's name and the card's link; a
-// row whose ask settled before its send says nothing; a member who no
-// longer writes the project loses their level and their row; the venue's
-// rate limit defers without a try; a refused chat unlinks; a busy venue
-// backs off through the whole ladder before it fails closed; a sent ask
-// edits to its reason once the settle rule closes it, and skips the edit
-// without a panic when its venue left the config.
+// The outbox's sender against fake venues and a real store: a due row sends once, a settled ask says
+// nothing, and a human who no longer writes the project loses their row. Rate limits defer, a refused chat unlinks, and a busy venue backs off before it fails closed.
 func TestSender(t *testing.T) {
 	var mu sync.Mutex
 	var calls []string
@@ -84,13 +77,8 @@ func TestSender(t *testing.T) {
 	}))
 	defer discordAPI.Close()
 
-	dsn := schematest.DSN(t, "sender")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.db.Close()
+	s := pgStore(t, "sender", "")
 	for _, q := range []string{`TRUNCATE messenger_codes, messenger_links, notify_levels, notify_deliveries, chat_messages, tasks, events, projects CASCADE`,
 		`DELETE FROM policy_activations`, `DELETE FROM policy_versions`} {
 		if _, err := s.db.ExecContext(ctx, q); err != nil {
@@ -331,15 +319,8 @@ func TestSender(t *testing.T) {
 	}
 }
 
-// The chat's ask notifies its human as an escalation does: AddAsk queues
-// its copy in the row's own write under the needs-you level the human's
-// derived default passes, and nothing for a human below it or for a
-// project whose messengers are off. The sender carries it with a link to
-// the project's screen with the ask's thread open, and edits it once the
-// human answers it, by a press or in words, bound or not. An ask that
-// repeats the open ask it supersedes, the same question with the same
-// choices, sends nothing: the first copy stands for it and is edited when
-// the repeat closes.
+// The chat's ask notifies its human as an escalation does: AddAsk queues its copy under the needs-you
+// level, and nothing for a human below it. The sender edits the copy once the ask is answered, and a repeated ask sends nothing.
 func TestSenderAsk(t *testing.T) {
 	var mu sync.Mutex
 	var calls []string
@@ -360,11 +341,7 @@ func TestSenderAsk(t *testing.T) {
 	}))
 	defer api.Close()
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "sender_ask"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.db.Close()
+	s := pgStore(t, "sender_ask", "")
 	for _, q := range []string{`TRUNCATE messenger_codes, messenger_links, notify_levels, notify_deliveries, chat_messages, chat_proposals, projects CASCADE`,
 		`DELETE FROM policy_activations`, `DELETE FROM policy_versions`} {
 		if _, err := s.db.ExecContext(ctx, q); err != nil {

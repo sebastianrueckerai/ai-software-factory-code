@@ -6,10 +6,9 @@ import (
 	"testing"
 )
 
-// errsentence_catchall_arms_form: errSentence's two catch-all arms —
-// any error no specific arm maps, and a Forgejo refusal whose cause is
-// no API answer — put the chat's refusal in Task 8's form: what failed,
-// the error, the next action, and no factoryd log pointer.
+// errSentence's two catch-all arms, any error no specific arm maps and a Forgejo refusal
+// whose cause is no API answer, put the chat's refusal in the form: what failed, the error,
+// the next action, and no factoryd log pointer.
 func TestProofErrSentenceCatchAllArmsInForm(t *testing.T) {
 	t.Run("an unmapped error", func(t *testing.T) {
 		r, _ := batchAnswerRig(t)

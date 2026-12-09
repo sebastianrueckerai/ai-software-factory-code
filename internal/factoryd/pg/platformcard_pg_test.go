@@ -10,22 +10,13 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
-// Hand-derived: PlatformCards lists the platform cards of every repository
-// in any status, newest first, and no card of another source.
-// FacePlatformCard writes the open card's face and what its ask knows
-// together, and on a card of another source, or on none, it writes nothing
-// and answers ErrNotFound. Requires a disposable Postgres
-// (FACTORYD_TEST_DATABASE_URL).
+// PlatformCards lists the platform cards of every repository in any status, newest first, and no card of
+// another source. FacePlatformCard writes the open card's face and its ask together, and on another source or none answers ErrNotFound. Needs a disposable Postgres.
 func TestPlatformCardFaceIsOneWritePG(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "pg_platformcard"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { s.DB().Close() })
+	s := pgStore(t, "pg_platformcard", "")
 	base := time.Date(2026, 11, 23, 10, 0, 0, 0, time.UTC)
 	ask := factoryd.HumanAsk{Q: factoryd.HumanQuestion{Ask: "The platform keeps ending the factory's work. Check the nodes.", Info: "the first face"},
 		By: "factoryd", Asker: factoryd.SourcePlatformDeaths, Via: ViaFactoryd}
@@ -97,11 +88,7 @@ func TestPlatformCardFaceIsOneWritePG(t *testing.T) {
 // not the one at 10:00 itself nor the card_created row at 13:00.
 func TestSessionsStartedSincePG(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "pg_sessions_started"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { s.DB().Close() })
+	s := pgStore(t, "pg_sessions_started", "")
 	base := time.Date(2026, 11, 23, 10, 0, 0, 0, time.UTC)
 	for i, e := range []Event{
 		{Kind: factoryd.EventSessionStarted, TaskID: "a", At: base},

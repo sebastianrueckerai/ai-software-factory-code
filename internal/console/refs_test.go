@@ -58,10 +58,8 @@ func ref(n int, href string, tab bool, of string) string {
 	return fmt.Sprintf(`<a class="ref-link" href="%s"%s>#%d</a> <span class="ref-of">(%s)</span>`, href, t, n, of)
 }
 
-// Each #N names its target: a card on the board opens its drawer, a card
-// the board does not hold too, a pull request and an issue open in
-// Forgejo, and each is followed by its title and its state in words, the
-// state alone for a card without a title.
+// Each reference names its target: a card opens its drawer, a pull request and an issue
+// open in Forgejo, and each is followed by its title and state in words.
 func TestLinkRefsNamesTheTarget(t *testing.T) {
 	r, ctx, v := refsRig(t)
 	r.tasks.tasks = append(r.tasks.tasks,
@@ -94,10 +92,8 @@ func TestLinkRefsNamesTheTarget(t *testing.T) {
 	}
 }
 
-// A number the board holds costs no read, and one it does not is read
-// once per render, however often a face names it: 80 cards that each name
-// the card before them and the same pull request read the store twice and
-// Forgejo twice.
+// A number the board holds costs no read. One it does not is read once per render, however
+// often a face names it.
 func TestLinkRefsReadsOnlyWhatTheBoardLacks(t *testing.T) {
 	r, ctx, v := refsRig(t)
 	r.fg.issueReads = map[string]map[string]any{
@@ -210,10 +206,8 @@ func TestLinkRefsLinksACommitByItsWholeHash(t *testing.T) {
 		template.HTML("Main is red at "+link(merged)+". Merges "+link(head)+" as you. The roll of "+link(fact)+" failed, not "+link("1234567")+"."))
 }
 
-// The first use of each term on a face is marked, whole words only, in
-// any case and in the plural, and recorded in the order of first use; a
-// later use, a use another text of the face marked, and a use inside a
-// link, code or a reference's title stay plain.
+// The first use of each term on a face is marked, whole words only, in any case and in the
+// plural. A later use, and a use inside a link, code or a reference's title, stay plain.
 func TestExplainTermsMarksFirstUseOnly(t *testing.T) {
 	seen := map[string]int{}
 	equal(t, "the ask", explainTerms("The Session stopped &amp; two sessions ran past the session cap.", seen),
@@ -256,10 +250,8 @@ func TestExplainTermsComposesWithLinkRefs(t *testing.T) {
 	equal(t, "the terms a second pass reads", glosses(again), []gloss{{"check-in", factoryd.Terms["check-in"]}})
 }
 
-// A card's own text speaks of the product, where a factory word may name
-// the product's own thing: it takes linkRefs alone, and only the text the
-// factory composes takes factoryText. factoryText cannot tell the two
-// apart itself, so the door a caller picks is the rule.
+// A card's own text takes linkRefs alone, and only the text the factory composes takes
+// factoryText. factoryText cannot tell the two apart, so the door a caller picks is the rule.
 func TestFactoryWordsOnlyInFactoryText(t *testing.T) {
 	r, ctx, v := refsRig(t)
 	product := "Store the session in a cookie and add a payment gateway."

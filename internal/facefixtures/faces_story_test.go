@@ -14,10 +14,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// Every ask on a work card tells its story from the facts of its case:
-// what the card carries, what its sessions spent and what stopped it with
-// its numbers, and what is left with what one more session costs. Each
-// line below is read off the fixture's facts by hand.
+// Every ask on a work card tells its story from the facts of its case: what the card carries,
+// what its sessions spent, what stopped it, and what is left. Each line is read off the
+// fixture's facts by hand.
 func TestWorkAsksTellTheirStory(t *testing.T) {
 	green := "No finding is open, and the checks are green. One more session costs about 0.48 EUR."
 	noPrice := "No finding is open, and the checks are green."
@@ -121,10 +120,9 @@ func TestWorkAsksTellTheirStory(t *testing.T) {
 	}
 }
 
-// For #2004's facts as the plan fixed them, three sessions spent the
-// card's 4.00 EUR; before the last 10 review findings were open, 8 are
-// open now, and the review judged the new head: the story states both
-// counts and credits the session with no fix.
+// For the plan's fixed facts, three sessions spent the card's 4.00 EUR. Ten review findings
+// were open before the last session and 8 are open now. The story states both counts and
+// credits the session with no fix.
 func TestTheStoryOf2004(t *testing.T) {
 	x := fixture(t, facefixtures.GroupCase, string(factoryd.CaseBudgetFloor))
 	f := x.facts
@@ -165,13 +163,9 @@ func TestTheStoryOf2004(t *testing.T) {
 	}
 }
 
-// The readout on #2004's facts as the plan fixed them: 0.00 EUR left and
-// 0.40 held for the gates leave -0.40, which shows as none. A session's
-// worth is 1500 s / 3 = 8 min and 4.00 / 3 = 1.33 EUR; the room of 1 adds
-// 1.33 + 0.40 = 1.74 EUR, rounded up to the cent, then 1.74 - 0.40 = 1.34
-// EUR, and 1 start, as the 3 sessions spent the cap of 3; the 7200 - 1500
-// s = 95 minutes left hold the time. Without its money the row shows none
-// left too.
+// On the plan's fixed facts, 0.00 EUR left and 0.40 held for the gates leave -0.40, which
+// shows as none. The room of 1 adds one session's money, rounded up to the cent, and 1 start.
+// Without its money the row shows none left too.
 func TestTheReadoutOf2004SaysNoneLeft(t *testing.T) {
 	x := fixture(t, facefixtures.GroupCase, string(factoryd.CaseBudgetFloor))
 	f := x.facts.CaseFacts
@@ -193,10 +187,9 @@ func TestTheReadoutOf2004SaysNoneLeft(t *testing.T) {
 	}
 }
 
-// A finding the review words anew after the last session is open: of the
-// 3 review findings open before it, the review raises one in other words
-// and one as before, so the story counts 3 before and 2 open now, and no
-// line of the face credits the session with a fix.
+// A finding the review words anew after the last session is open. Of 3 review findings open
+// before it, the review raises one in other words and one as before, so the story counts 3
+// before and 2 open now, and no line credits the session with a fix.
 func TestARewordedFindingIsStillOpen(t *testing.T) {
 	x := fixture(t, facefixtures.GroupCase, string(factoryd.CaseBudgetFloor))
 	f := x.facts
@@ -258,9 +251,8 @@ func TestAStopOnStartsCountsNoSessions(t *testing.T) {
 	}
 }
 
-// The why adds what the story lacks: a dependency's why says what the card
-// cannot do without it, a content filter's why says why the card waits for
-// a human instead of sending the request again, and a spend stop's why
+// The why adds what the story lacks. A dependency's why says what the card cannot do without
+// it, a content filter's why says why the card waits for a human, and a spend stop's why
 // names the rule, not the spend the money line names.
 func TestTheWhyAddsWhatTheStoryLacks(t *testing.T) {
 	for kind, want := range map[factoryd.CaseKind]string{
@@ -288,12 +280,9 @@ func TestAPlansWaitTellsThePlansStory(t *testing.T) {
 	}
 }
 
-// The last session's line counts a gate's findings only where that gate
-// judged the new head: the review's two findings before it count once the
-// review judged the new head; the audit's eight, which the audit has not
-// judged on the new head, count as nothing. The left line alone names the
-// gates that have not checked the newest change, in one phrase, and says
-// no finding is open once none is, the checks red or green.
+// The last session's line counts a gate's findings only where that gate judged the new head.
+// The review's two findings count once it judged. The audit's eight count as nothing. The
+// left line names the gates that have not checked the newest change and says no finding is open once none is.
 func TestTheLastSessionClaimsNoFixItsGateHasNotJudged(t *testing.T) {
 	ids := func(prefix string, n int) []string {
 		var out []string
@@ -347,11 +336,9 @@ func TestTheLastSessionClaimsNoFixItsGateHasNotJudged(t *testing.T) {
 	}
 }
 
-// The card editor's edit of the newest ask stands over the composed face:
-// the headline is the ask, no why line stands, the summary and the detail
-// are the edit's, each offer's effect is the edit's sentence for it, the
-// money line is what the card spent, and the story keeps only texts quoted
-// under their writer. An edit of an older ask leaves the composed face.
+// The card editor's edit of the newest ask stands over the composed face. The headline is
+// the ask, no why line stands, and the summary, detail and offers are the edit's. The story
+// keeps only texts quoted under their writer. An edit of an older ask leaves the face.
 func TestAnEditStandsOverTheComposedFace(t *testing.T) {
 	x := fixture(t, facefixtures.GroupCase, string(factoryd.CaseCheckinHuman))
 	c := *x.fx.Case
@@ -386,11 +373,9 @@ func TestAnEditStandsOverTheComposedFace(t *testing.T) {
 	}
 }
 
-// An issue line that says what to press names only answers the board shows
-// for the case, by their labels, as the face composes them: every quoted
-// answer of every case fixture's line is one of its face's answers, never
-// one of More, which the board does not show. A findings stop with a
-// session left runs too. No line names the old forms.
+// An issue line that says what to press names only answers the board shows for the case, by
+// their labels. Every quoted answer is one of its face's answers, never one of More. A
+// findings stop with a session left runs too. No line names the old forms.
 func TestTheIssueNamesOnlyTheBoardsAnswers(t *testing.T) {
 	quoted := regexp.MustCompile(`“([^”]+)”`)
 	named := map[string]bool{}

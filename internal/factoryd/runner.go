@@ -2634,7 +2634,9 @@ func (r *Runner) canClimb(s sessionSpec) bool {
 
 // switchModel switches the running session to the stronger model: the gateway
 // admits its calls on the new alias from the next one (tasks.model_alias)
-// and the worker names the model on every later prompt. The session's
+// and the worker names the model on every later prompt. The switch reaches
+// the worker as the supervisor's guidance: the session's own step takes a
+// typed brief, and the worker refuses plain text under it. The session's
 // record and the events table keep the switch.
 func (r *Runner) switchModel(ctx context.Context, t Task, s *sessionSpec, ns, pod string, sup *Supervisor, trip *Trip, d Decision) error {
 	from, to := s.model, r.cfg.Models.Stronger
@@ -2642,7 +2644,7 @@ func (r *Runner) switchModel(ctx context.Context, t Task, s *sessionSpec, ns, po
 		return err
 	}
 	text := fmt.Sprintf("factoryd: this session continues on the stronger model, %s: %s. Carry on from where you are.", aliasOf(to), d.Reason)
-	if err := r.postWorker(ctx, ns, pod, s.messageToken, "/message", map[string]string{"step": s.step, "text": text, "model": to}); err != nil {
+	if err := r.postWorker(ctx, ns, pod, s.messageToken, "/message", map[string]string{"step": "supervisor-guidance", "text": text, "model": to}); err != nil {
 		if undo := r.store.SetTaskModelAlias(ctx, t.ID, aliasOf(from)); undo != nil {
 			log.Printf("task %s: restore the session's alias: %v", t.ID, undo)
 		}

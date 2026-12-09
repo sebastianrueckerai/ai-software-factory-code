@@ -75,13 +75,9 @@ func screenRig(t *testing.T) (*rig, *http.Cookie) {
 	return r, ck
 }
 
-// As C8 amends it: the four columns are a view over the task
-// states. Every status lands in exactly one column, running, closing and
-// in review together in In progress, waiting on the author in Needs you
-// for every viewer, the author or not (roadmap 225: a person is the next
-// actor); Needs you also holds the human lane (the approval requests, the escalation,
-// the human task), oldest waiting first, their forms on their opened cards; the headers count the column;
-// another project's card is on no column.
+// The four columns are a view over the task states. Every status lands in exactly one column,
+// and Needs you also holds the human lane, oldest waiting first, with forms on the opened cards.
+// The headers count the column. Another project's card is on no column.
 func TestFourColumnsPlaceEveryStatus(t *testing.T) {
 	r, ck := screenRig(t)
 	body := r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck).Body.String()
@@ -204,12 +200,9 @@ func TestNeedsYouCardShowsTheQuestionNotTheHistory(t *testing.T) {
 	}
 }
 
-// The status line: the project, its state word, n working, n need you
-// (the Needs you column, whatever the accent), the day's spend against
-// the day cap and the month spend against the month cap: the enforced
-// month spend of the whole factory under the policy's cap, the project's
-// own spend under its file's budget.month_eur, another project's rows
-// left out there. The pool's words stand in the panel.
+// The status line shows the project, its state word, how many work and how many need a human,
+// and the day and month spend against their caps. The month spend is the factory's under the
+// policy cap and the project's own under its budget, and another project's rows stay out.
 func TestStatusLineFigures(t *testing.T) {
 	r, ck := screenRig(t)
 	withLinkshort(r)
@@ -267,10 +260,8 @@ func TestStatusLineFigures(t *testing.T) {
 	}
 }
 
-// The dependencies whisper (roadmap 299): no cell while every row is up,
-// a red cell when one is down, an amber one when one is degraded, and
-// the panel behind the strip always carries the list, "unknown" when
-// the prober has written nothing.
+// The dependencies show no cell while every row is up, a red cell when one is down and an
+// amber one when one is degraded. The panel always lists them, "unknown" before the prober writes.
 func TestStatusLineDependencies(t *testing.T) {
 	r, ck := screenRig(t)
 	line := func() string {
@@ -321,10 +312,8 @@ func TestStatusLineDependencies(t *testing.T) {
 	}
 }
 
-// The status line is one thin strip; the panel with the spend detail,
-// the provider and the configuration sits behind the strip's click: a
-// closed details whose summary is the strip. C20's "renders always,
-// without an expand control" line misrecorded the standing want.
+// The status line is one thin strip. The panel with the spend detail, the provider and the
+// configuration sits behind the strip's click, in a closed details whose summary is the strip.
 func TestStatusLineStripExpandsThePanel(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
@@ -411,10 +400,9 @@ func TestBoardShowsOneProjectTheViewerWrites(t *testing.T) {
 	}
 }
 
-// The fine state is a mark in the need's text: waiting on the author,
-// retrying (the newest session ended for a retry), stale (no event for
-// half an hour), in a small card's foot or a Needs-you card's band; failed
-// and closed are the state's own words.
+// The fine state is a mark in the need's text: waiting on the author, retrying or stale.
+// It shows in a small card's foot or a Needs you card's band. Failed and closed are the
+// state's own words.
 func TestCardFineChips(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
@@ -455,10 +443,8 @@ func TestCardFineChips(t *testing.T) {
 	}
 }
 
-// A card whose newest session the model provider refused waits on it:
-// its chip says so and the status line counts it as
-// waiting, not working, so a project with no other card working idles;
-// the next session_start makes it working again.
+// A card whose newest session the model provider refused shows a waiting chip, and the
+// status line counts it as waiting, not working. The next session_start makes it working again.
 func TestCardWaitingOnTheProvider(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
@@ -499,10 +485,9 @@ func TestCardWaitingOnTheProvider(t *testing.T) {
 	}
 }
 
-// The page holds the drawer, empty and hidden, every card's open link
-// opens it by #card=<project>/<number>, and the ? list names the keys Escape and ?; the
-// script binds them on the board only, never with a modifier, and the
-// head's script paints the theme chosen and moves the page nowhere.
+// The page holds the empty hidden drawer, every card's open link opens it by #card=, and the
+// ? list names the keys. The script binds them on the board only, never with a modifier.
+// The head's script paints the chosen theme and moves the page nowhere.
 func TestKeysAndDrawerOnThePage(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
@@ -589,10 +574,9 @@ func drawerTabMarkup(id, name, title string, on bool) string {
 		`/drawer?tab=` + name + `" hx-target="#drawer" hx-swap="innerHTML">` + title + `</button>`
 }
 
-// The drawer's Overview is the opened card: the tabs, the title, the
-// brief's body, the cards it waits on that are not done in their live
-// state, its plan with this card marked and the link to the plan's card,
-// the full timeline, and a pending merge's reviews and audit.
+// The drawer's Overview is the opened card: the tabs, title, brief body, the live state of
+// the cards it waits on, its plan with this card marked, the full timeline, and for a pending
+// merge the reviews and audit.
 func TestDrawerOverview(t *testing.T) {
 	r, ck := drawerRig(t)
 	// the plan's rows name the children by key, and the board's waiting
@@ -713,10 +697,9 @@ func TestDrawerActivity(t *testing.T) {
 	}
 }
 
-// The Supervisor column reads the runner's checkin step: the session
-// supervisor's decision renders beside it, a review checkin (round,
-// verdicts; no detector, no guidance) keeps its plain row and leaves the
-// column empty, on the drawer's Activity and the timeline page alike.
+// The Supervisor column shows the session supervisor's decision from the runner's checkin step.
+// A review checkin keeps its plain row and leaves the column empty, in the Activity tab and on
+// the timeline page alike.
 func TestDrawerShowsTheCheckinDecision(t *testing.T) {
 	r, ck := drawerRig(t)
 	for _, body := range []string{
@@ -766,12 +749,9 @@ func TestDrawerFiles(t *testing.T) {
 	}
 }
 
-// The drawer's Chat: a running card opens on it, with its newest
-// session's agent text and the steers sent within that session in time
-// order, each keyed as the stream's copy is, and no box of its own: a
-// word to the session is an answer of the opened card; a card whose
-// session ended opens on Overview and shows them read-only;
-// a card without a session says so.
+// A running card opens on its Chat tab with its newest session's agent text and steers in time
+// order, and no box of its own. A card whose session ended opens on Overview and shows them
+// read-only, and a card without a session says so.
 func TestDrawerChat(t *testing.T) {
 	r, ck := drawerRig(t)
 	r.c.cfg.Steer = func(context.Context, string, string, string) error { return nil }
@@ -858,12 +838,9 @@ func TestDrawerChatShowsNoProversTranscript(t *testing.T) {
 	}
 }
 
-// A word to the running session is "Tell the running session" among the
-// opened card's other actions, the one way a human steers it: the steer
-// function at once with the words trimmed, and its row with the text; a
-// GitHub token in it reaches neither the session, the row nor the
-// stream. A card that runs no session does not offer it and refuses it.
-// The Session tab holds no box of its own, and the old door is gone.
+// "Tell the running session" is the one way a human steers it. The words are trimmed, a GitHub
+// token reaches neither the session, the row nor the stream, and a card with no session neither
+// offers the action nor accepts it. The Session tab holds no box of its own.
 func TestTellTheRunningSession(t *testing.T) {
 	r, _ := drawerRig(t)
 	var steered []string
@@ -1003,10 +980,8 @@ func TestEscalatedCardAsksNoVerdict(t *testing.T) {
 	}
 }
 
-// The approval cards' forms carry the board's filter and land on it: an
-// approval of another project's merge goes back to that project's board.
-// Each answer is its own send, and the decision lands on the card: its
-// request decided by the sender and one row. An approve that names
+// The approval cards' forms carry the board's filter and land on it, also for another project's
+// merge. Each answer is its own send and the decision lands on the card. An approve that names
 // another answer decides nothing.
 func TestApprovalFormsKeepTheBoard(t *testing.T) {
 	r := newRig(t)
@@ -1057,12 +1032,9 @@ func TestApprovalFormsKeepTheBoard(t *testing.T) {
 			detail: map[string]any{"pr": int64(9), "action": "request_changes"}})
 }
 
-// The merge item on the four-column board is a small card that asks its
-// merge, with its model review's pick as its one press and no facts. Its
-// opened card asks the merge with why a human decides it, the model
-// review's pick and each answer's effect, one send per answer and no fund
-// beside them, and its full brief holds the facts: the risk, the
-// migration, the reviews, the recommendation and why a human (item 4).
+// The merge item on the board is a small card with the model review's pick as its one press and
+// no facts. Its opened card asks the merge with one send per answer and no fund beside them,
+// and its full brief holds the facts: risk, migration, reviews, recommendation.
 func TestNeedsYouMergeItemIsBrief(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
@@ -1107,9 +1079,8 @@ func TestNeedsYouMergeItemIsBrief(t *testing.T) {
 	}
 }
 
-// The 2026-10-17 ruling: a needs-you card is compact on the board and
-// opens its task's drawer by its title, exactly like a face card — a
-// door only for the one who writes the project, whose drawer it is.
+// A needs-you card is compact on the board and opens its task's drawer by its title, like a
+// face card, a door only for the human who writes the project.
 func TestNeedsYouCardOpensItsDrawer(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
@@ -1127,11 +1098,9 @@ func TestNeedsYouCardOpensItsDrawer(t *testing.T) {
 	}
 }
 
-// The four columns hold their cards by arrival, the newest on top
-// (Sebastian, 2026-10-14): Queued by filing, In progress by admission,
-// Done by finishing, whatever order the store gave them; a card without
-// the time keeps its filing time, and the store's order holds among
-// equals.
+// The four columns hold their cards newest on top, by filing, admission or finishing, whatever
+// order the store gave. A card without the time keeps its filing time, and ties keep the
+// store's order.
 func TestColumnsHoldTheNewestCardOnTop(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
@@ -1172,13 +1141,9 @@ func TestColumnsHoldTheNewestCardOnTop(t *testing.T) {
 	}
 }
 
-// The find (C13) narrows every column to its terms and the head reads
-// "n of m": a word against what the face says (the ref, the title, the
-// question), is:, status: and by: against the facts, every term matching;
-// an emptied column says "none match" and the Needs you column keeps its
-// amber (lit) from its whole count. The forms, the board's query and the
-// clear link carry q, and the status panel keeps its two sections with
-// the whole project's figures.
+// The find narrows every column to its terms and the head reads "n of m". Words match the face,
+// is:, status: and by: match the facts, and an emptied column says "none match". The Needs you
+// amber follows the whole count, and the status panel keeps the whole project's figures.
 func TestFindNarrowsTheColumns(t *testing.T) {
 	r, ck := screenRig(t)
 	page := func(q string) string {
@@ -1254,11 +1219,8 @@ func TestFindNarrowsTheColumns(t *testing.T) {
 // itself; console.js writes its query into the URL.
 const findForm = `<form class="find" id="find" role="search" method="get" action="/" hx-get="/" hx-trigger="input changed delay:250ms" hx-target="#board" hx-select="#board" hx-swap="outerHTML" hx-preserve>`
 
-// htmx keeps a field marked hx-preserve by moving the live element into the
-// answer it is about to swap in: a marked field inside a marked form (the
-// find box inside the find's form) is carried out of the form into content
-// the swap discards, and the field vanishes from the page. No preserved
-// element may sit inside another.
+// htmx moves a field marked hx-preserve into the answer it swaps in, so a preserved field
+// inside a preserved form vanishes from the page. No preserved element may sit inside another.
 func TestNoPreservedElementSitsInsideAnother(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
@@ -1309,12 +1271,9 @@ func TestFilterQueryCarriesTheFind(t *testing.T) {
 	}
 }
 
-// The column menus (C13): Queued, In progress and Done take their order
-// and their show from the query, arrival newest first and every card
-// otherwise; the head says the non-default choices under it with a way
-// back and marks its ▾; the forms keep the choices; a value a menu does
-// not offer reads as the default; the show narrows under the find's
-// whole count.
+// The Queued, In progress and Done menus take their order and show from the query, and the
+// head names the non-default choices with a way back. The forms keep the choices, an unknown
+// value reads as the default, and the show narrows under the find's whole count.
 func TestColumnMenusOrderAndShow(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
@@ -1406,14 +1365,9 @@ func TestColumnMenusOrderAndShow(t *testing.T) {
 	}
 }
 
-// The Done column reads its finished cards a page at a time, past the
-// 300 one read once bounded the board to: the newest 50 of the week,
-// then the form of the next page, which htmx asks for
-// once the viewer scrolls to it and its button asks for by keyboard, or
-// without script asks for the board showing 50 more. A page starts after
-// the card the one before ended with, ties on the stamp by id, so a card
-// finishing meanwhile repeats none; the head counts them all and no line
-// says the board stops. A find or a show reads them all.
+// The Done column reads its finished cards a page at a time, 50 of the week, then a form for
+// the next page. A page starts after the card the one before ended with, so a card finishing
+// meanwhile repeats none. The head counts them all, and a find or a show reads them all.
 func TestDonePagesItsFinishedCards(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
@@ -1611,10 +1565,8 @@ func TestFinishedPageReadsItsColumnAlone(t *testing.T) {
 	}
 }
 
-// A plan's name is a find word and a plan: value: plan:558 matches the
-// cards of plan 558 and the plan's own card, by issue number exactly and never a name that merely contains 558, any
-// other value is a case-insensitive part of the name; the opened card's
-// head names the plan, linked to the plan's card.
+// A plan's name is a find word and a plan: value. An issue number matches exactly, any other
+// value is a case-insensitive part of the name, and the opened card's head links the plan.
 func TestFindAndDrawerSpeakThePlanName(t *testing.T) {
 	r := newRig(t)
 	withLinkshort(r)
@@ -1702,11 +1654,8 @@ func TestNoWideView(t *testing.T) {
 	}
 }
 
-// A running card frozen on a named provider limit splits its clocks: a
-// ten-hour building stage with six hours and 48 minutes of it frozen
-// reads "3 h 12 min, frozen 6 h 48 min", and its flag carries the
-// provider's words and the reset it named, 14:42:45 UTC on 20 November,
-// as a moment: 15:42 CET.
+// A running card frozen on a named provider limit splits its clocks into working time and
+// frozen time. Its flag carries the provider's words and the named reset as a moment.
 func TestCardFrozenOnAProviderLimitSplitsItsClocks(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
@@ -1777,12 +1726,9 @@ func statusOf(t *testing.T, body string) (strip, spend string) {
 	return body[start:panel], body[from : from+strings.Index(body[from:], "</section>")]
 }
 
-// The strip always shows the day cell under a day cap (20 EUR), slim: one
-// EUR, a gauge and its percent in the title. 2 EUR is 10 percent, plain;
-// 17 EUR is 85, amber; 10 EUR with a refusal today is red and says the cap
-// refuses calls until its count resets. The panel's notes name the reset
-// beside the period's turn: at 22:00 UTC on 24 November the day's is 25
-// November at 01:00 CET, read again in the browser's zone.
+// The strip always shows the day cell under a day cap, slim, with a gauge and its percent in
+// the title. The cell turns amber near the cap and red once a refusal happened today. The panel
+// names when the day's count resets, read again in the browser's zone.
 func TestStripDayAlways(t *testing.T) {
 	r, ck := screenRig(t)
 	r.c.clock = func() time.Time { return time.Date(2026, 11, 24, 22, 0, 0, 0, time.UTC) }
@@ -1815,11 +1761,9 @@ func TestStripDayAlways(t *testing.T) {
 	}
 }
 
-// Another limit than the day and the month shows on the strip only once
-// it is hit, as one red cell: the premium cap at 90 percent does not, at
-// its cap it does; the pool's row and words stand in the panel, and the
-// strip names the pool only overdrawn; LiteLLM's backstop shows its row in the
-// panel and its cell once its spend reaches its max.
+// A limit other than the day and the month shows on the strip only once it is hit, as one red
+// cell. The panel always shows the pool's row and the LiteLLM backstop's row, and the strip
+// names the pool only when overdrawn and the backstop once its spend reaches its max.
 func TestStripOtherLimitsOnlyWhenHit(t *testing.T) {
 	r, ck := screenRig(t)
 	r.c.clock = func() time.Time { return time.Date(2026, 11, 20, 16, 0, 0, 0, time.UTC) }
@@ -1876,17 +1820,8 @@ func TestStripOtherLimitsOnlyWhenHit(t *testing.T) {
 	}
 }
 
-// A reset in force marks its cell with ↺ and its title names it; the
-// panel's row then counts since the reset, and a trace line under it says
-// who reset it, when, the count it ended and the period's whole: 0.40 EUR
-// since sebastian's reset at 14:02 UTC, 20 Nov 15:02 CET, after 19.62 make
-// 20.02 today; under
-// the factory's month cap 12 since a reset after 48 make 60; under the
-// project's own cap, 10 booked after its reset and 30 before make 40;
-// under the premium cap of 50, its count of 50 since a reset after 44
-// makes 94 and hits the cap, whose strip cell names the reset, its moment
-// left to the panel's trace, which the browser reads in its zone. The board
-// reads one pinned clock, 16:00 UTC on the reset's day. Each cap's Reset
+// A reset in force marks its cell with ↺ and the panel's row counts since the reset, with a
+// trace line of who reset it, when, the count it ended and the period's whole. Each cap's Reset
 // names the reset it shows, the one a press saw.
 func TestStripShowsReset(t *testing.T) {
 	r, ck := screenRig(t)
@@ -1951,15 +1886,9 @@ func TestStripShowsReset(t *testing.T) {
 	seen(spend, "/caps/premium/reset", "6")
 }
 
-// Each Spend row's label says when its count resets by itself, read in
-// Europe/Berlin until the browser reads it in its own zone: at 16:00 UTC
-// on 20 November the day's at the UTC day's turn, 21 November at 01:00
-// CET; the month's, under the factory's cap and under a project's own,
-// and the premium's on 1 December at 01:00 CET; LiteLLM's backstop when
-// LiteLLM resets its spend, 07:31:20 UTC on 26 November, 08:31 CET to the
-// minute, and nothing without that moment. At 22:00 UTC on 24 November
-// the day turns on 25 November at 01:00 CET; at 10:00 UTC on 15 July,
-// in summer, on 16 July at 02:00 CEST and the month on 1 August.
+// Each Spend row's label says when its count resets by itself, read in Europe/Berlin until the
+// browser reads its own zone. It covers the day, the month, the premium cap and LiteLLM's
+// backstop, and summer time shifts the hour.
 func TestSpendRowsSayWhenTheirCountsReset(t *testing.T) {
 	r, ck := screenRig(t)
 	r.c.clock = func() time.Time { return time.Date(2026, 11, 20, 16, 0, 0, 0, time.UTC) }
@@ -2001,11 +1930,9 @@ func TestSpendRowsSayWhenTheirCountsReset(t *testing.T) {
 		`<span class="lbl">this month `+turn("2026-08-01T00:00:00Z", "1 August at 02:00 CEST")+`</span>`)
 }
 
-// Reset stands on a cap's row for who may reset it: a writer of the
-// factory's code the day's, the factory month's and the premium's, an
-// approver of a project its own month cap's; an approver who writes no
-// factory code none under the factory's month cap, and a reader none at
-// all.
+// Reset stands on a cap's row for who may reset it: a writer of the factory's code, an approver
+// of a project for its own month cap. An approver who writes no factory code gets none for the
+// factory cap, and a reader gets none at all.
 func TestResetButtonsByRight(t *testing.T) {
 	r, _, _ := capRig(t)
 	r.ledger.premiumCap = 40
@@ -2063,10 +1990,8 @@ func TestResetButtonsByRight(t *testing.T) {
 	r.c.cfg.HTTP = plain
 }
 
-// A LiteLLM that hangs costs the board at most backstopWait once a
-// minute: the first board answers within it and says the backstop could
-// not be read; the next, within the read's minute, asks LiteLLM nothing
-// and answers at once with the same line.
+// A LiteLLM that hangs costs the board at most backstopWait once a minute. The first board says
+// the backstop could not be read, and the next within the minute asks LiteLLM nothing.
 func TestASlowBackstopLeavesTheBoardOnTime(t *testing.T) {
 	r, ck := screenRig(t)
 	var asked atomic.Int32

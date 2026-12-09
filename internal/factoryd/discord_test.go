@@ -11,15 +11,11 @@ import (
 	"strings"
 	"sync"
 	"testing"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
-// Discord's connect flow (roadmap 145) against a fake API: the authorize
-// page asks for identify only and returns to the console; the callback's
-// code becomes the member's DM channel, the bind replaces an earlier
-// one, a member sharing no server with the bot is told to join, and a
-// refused call never names the client secret or the bot token.
+// Discord's connect flow against a fake API: the authorize page asks for identify only, the
+// callback's code becomes the human's DM channel, and a rebind replaces the old one. A refused
+// call never names the client secret or the bot token.
 func TestDiscord(t *testing.T) {
 	var mu sync.Mutex
 	var calls []string
@@ -70,16 +66,8 @@ func TestDiscord(t *testing.T) {
 	}))
 	defer api.Close()
 
-	dsn := schematest.DSN(t, "discord")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.db.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE messenger_codes, messenger_links, notify_levels, notify_deliveries CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "discord", `TRUNCATE messenger_codes, messenger_links, notify_levels, notify_deliveries CASCADE`)
 
 	d := &Discord{ClientID: "cid", ClientSecret: "s3cret", BotToken: "bot-token",
 		BaseURL: api.URL, PublicURL: "https://console.example", Store: s}

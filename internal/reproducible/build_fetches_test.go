@@ -127,14 +127,8 @@ func outsideFetches(name string, lines []string, allowed map[string]bool) []stri
 	return out
 }
 
-// Every build-time fetch the build files name resolves to the store's
-// host or a registry or cache mirror or the factory's control plane
-// ci.yml itself names (roadmap 203, step 3): every ADD, wget and curl
-// URL, every FROM, the go module and npm restore paths — apt's dated
-// snapshot and PGDG archive aside, roadmap 242's deliberate exception.
-// Anything else names an upstream the store fronts — a build must not
-// even name one, let alone reach it: the build VM's own rules deny those
-// hosts (TestTheBuildVMDeniesEveryUpstreamFileHost).
+// Every build-time fetch the build files name resolves to the store's host, a registry or cache
+// mirror, or the control plane ci.yml names. A build must not even name an upstream the store fronts.
 func TestEveryBuildFetchResolvesToTheStoreOrAMirror(t *testing.T) {
 	allowed := buildFetchHosts(t)
 	for f, raw := range buildFetchFiles(t) {
@@ -148,12 +142,8 @@ func TestEveryBuildFetchResolvesToTheStoreOrAMirror(t *testing.T) {
 	}
 }
 
-// The fetch guard names the file and the URL of everything outside the
-// store and ci.yml's mirrors: an unpinned FROM, an ADD of github.com, a
-// wget of nodejs.org, a workflow's curl of code.forgejo.org, a Go
-// source's fetch of www.postgresql.org, and an ${UPSTREAM} that points
-// anywhere but the store. Hand-derived fixtures; the store's own shapes
-// stay silent.
+// The fetch guard names the file and the URL of everything outside the store and ci.yml's mirrors.
+// Fixtures are hand-derived, and the store's own shapes stay silent.
 func TestOutsideFetchesAreNamedWithTheirFileAndURL(t *testing.T) {
 	allowed := map[string]bool{"git.aisoftwarefactory.world": true}
 	storeARG := "ARG UPSTREAM=" + store
@@ -249,11 +239,8 @@ func TestOutsideFetchesAreNamedWithTheirFileAndURL(t *testing.T) {
 	}
 }
 
-// The store fronts the hosts upstream-files.txt downloads from; the
-// build VM's own user-data rules deny exactly them (roadmap 203, step
-// 3), so a build that names one anyway cannot reach it. The two lists
-// travel together: a new upstream line without its deny rule fails
-// here, and a deny rule for a host the store does not front fails too.
+// The build VM's user-data rules deny exactly the hosts upstream-files.txt downloads from. A new
+// upstream line without its deny rule fails, and so does a deny rule for a host the store does not front.
 func TestTheBuildVMDeniesEveryUpstreamFileHost(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "internal", "factoryd", "buildvm.go"))
 	if err != nil {
@@ -290,13 +277,8 @@ func TestTheBuildVMDeniesEveryUpstreamFileHost(t *testing.T) {
 	}
 }
 
-// The image-build job's own budget is 60 minutes (roadmap 203, step 3):
-// run 2376's cold compile of the three images was cancelled by the job's
-// 45-minute activeDeadlineSeconds at 44m26s, while each buildctl still
-// had budget of its own (pr.yml gives it 2700 s). The pod deadline and
-// the build VM's lease both hang off this constant, so the slowest
-// serial path — runner start, checkout, the crane cache pulls, three
-// parallel 45-minute builds and the push — must fit it.
+// The image-build job's budget is 60 minutes. The pod deadline and the build VM's lease both hang
+// off this constant, so the slowest serial path must fit it.
 func TestTheImageBuildJobGetsAnHour(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "cmd", "factoryd", "main.go"))
 	if err != nil {

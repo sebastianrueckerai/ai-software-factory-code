@@ -166,10 +166,9 @@ func TestLiteLLMBlock(t *testing.T) {
 	}
 }
 
-// CallSpend sums the spend rows LiteLLM wrote for one hold's calls, found
-// by the hold id the gateway tags upstream calls with. The deployed
-// LiteLLM (controller probe, 2026-10-16) requires start_date and end_date
-// both, with the date's space as %20, and keys rows by the token's SHA-256.
+// CallSpend sums the spend rows LiteLLM wrote for one hold's calls, found by
+// the hold id the gateway tags calls with. LiteLLM needs both dates and keys
+// rows by the token's SHA-256.
 func TestLiteLLMCallSpendSumsTheRowsOfAHold(t *testing.T) {
 	var gotQuery, gotAuth string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

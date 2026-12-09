@@ -633,11 +633,9 @@ func skipPings(t *testing.T, br *bufio.Reader) []string {
 	return nil
 }
 
-// A member who only reads the project follows its stream read-only: no
-// replay and no rows, as they carry steers and the agent's text, but a
-// live event other than the agent's text swaps their board; each
-// heartbeat checks that they still read it, and the stream ends once
-// they do not.
+// A human who only reads the project follows its stream read-only. They get no replay and
+// no rows, a live event other than the agent's text swaps their board, and the stream ends once
+// they lose the read.
 func TestStreamFollowsReadOnly(t *testing.T) {
 	wait, beat := countersWait, heartbeat
 	countersWait, heartbeat = 10*time.Millisecond, 50*time.Millisecond
@@ -689,11 +687,8 @@ func (f failingRepo) RoundTrip(r *http.Request) (*http.Response, error) {
 	return f.base.RoundTrip(r)
 }
 
-// A writer who loses demo's write right gets no row from the next
-// heartbeat on: sebastian, who still sees the board as a writer of the
-// factory's code, and bob, who still writes linkshort and whose read of
-// demo's repository then fails, so the stream stays, read-only, and reads
-// no board.
+// A writer who loses the project's write right gets no row from the next heartbeat on. The
+// stream stays read-only for a human who can still read, and ends for one who cannot.
 func TestStreamStopsRowsToAFormerWriter(t *testing.T) {
 	wait, beat := countersWait, heartbeat
 	countersWait, heartbeat = time.Hour, 30*time.Millisecond
@@ -767,10 +762,8 @@ func TestStreamSendsAWriterNoBoardAfterEvents(t *testing.T) {
 	t.Fatal("no sentinel")
 }
 
-// Each heartbeat reads the board too, so what changes with
-// time alone reaches the page without a request of its own: the counters
-// when they changed, and event board when a card's face did (its minute
-// age here); the agent's text reads nothing.
+// Each heartbeat reads the board too, so what changes with time alone reaches the page
+// without a request: the counters when they changed and the board when a card's face did.
 func TestStreamHeartbeatReadsTheBoard(t *testing.T) {
 	wait, beat := countersWait, heartbeat
 	countersWait, heartbeat = 10*time.Millisecond, 300*time.Millisecond
@@ -819,10 +812,8 @@ func TestStreamCarriesARecordedEvent(t *testing.T) {
 	}
 }
 
-// Last-Event-ID replays the project's rows after it, oldest first, a
-// missing detail as {}; then the stream goes on live, skipping a live
-// event at or below the last one it sent (row 3, published again as a
-// row recorded between the subscription and the replay would be).
+// Last-Event-ID replays the project's rows after it, oldest first, then the stream goes on
+// live and skips a live event at or below the last one it sent.
 func TestStreamReplaysAfterLastEventID(t *testing.T) {
 	r := newRig(t)
 	ctx := context.Background()
@@ -1014,12 +1005,8 @@ func TestStreamEndsAtTheServersShutdown(t *testing.T) {
 	}
 }
 
-// Every card face the board renders is what its fragment answers, byte
-// for byte, under the board's filter: the escalated card in its column and
-// in the escalations, queued cards, a done plan with its rollup, a plan's
-// cards with Retry and their plan's issue, the blocked, waiting and merge
-// queue lines, a human task, an accent, an unchecked brief and a card
-// with an event.
+// Every card face the board renders is what its fragment answers, byte for byte, under the
+// board's filter, across escalated, queued, done, blocked, waiting, human and eventful cards.
 func TestCardFragmentIsTheBoardsCard(t *testing.T) {
 	r, ev := newRigWithEvents(t)
 	withLinkshort(r)
@@ -1086,33 +1073,9 @@ func TestCardFragmentAnswers404ForNonWriter(t *testing.T) {
 	}
 }
 
-// The board polls nothing: no polling hx-trigger, the footer that says
-// when the stream is down, and a board fragment that carries the status
-// line out of band. console.js under node, which the test needs: it
-// follows the stream under the board's query; a first open asks for
-// nothing, a reconnect for the board once and the drawer's Chat it shows,
-// and no timer for anything; counters set the status line and the
-// columns' counts; the agent's text and a steer reach the drawer's Chat
-// once each, their time read in the browser's zone (Europe/Berlin here:
-// 10:05 UTC on 11 October is 12:05 CEST), and another session's text and the card's new status load
-// the tab again; event board swaps the board,
-// and a swap the open drawer holds back runs once it closes, or once the
-// focus lands elsewhere, not while it moves on to another field. The
-// find's box, focused and holding text, holds no swap; a find in flight
-// holds the board's and the cards' swaps until its answer is in; a board
-// under a new query moves the stream to it, whose first open reads the
-// board and the Chat; a board swap that took the box's focus gives it back
-// with its caret, and a card's swap after the focus moved on does not. A
-// find whose answer failed in its handling releases the hold too; two
-// reads of the board asked for during one in flight send one more after
-// it, and so does a read whose handling failed, once htmx let go of the
-// board, so a reconnect during its rerun still goes out; an answer for a
-// board that left the page is not swapped, another's through it is;
-// the find's good answer writes its URL in place, with the open
-// document, the drawer's hash and the entry's state, a failed one none;
-// and Back and Forward put the entry's q in the box without a run of the
-// find, the board reading under the entry's query when it differs from
-// the one it stands on.
+// The board polls nothing. console.js under node follows the stream under the board's query,
+// sets counters, swaps the board, holds swaps for the drawer or a find in flight, and keeps
+// the URL and the box's focus in step with the find, Back and Forward.
 func TestBoardFollowsTheStreamAlone(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
@@ -1445,19 +1408,9 @@ console.log(JSON.stringify(out));
 	}
 }
 
-// The board stays live across a roll and a tab left behind, console.js
-// under node: a failed read of the board's own flashes nothing, a member's
-// action the router answers in a roll's gap (502 to 504 without the
-// Content-Security-Policy, or no answer) flashes that the factory
-// restarts, the console's own refusal and the router's other answers
-// their text; a stream a refused connect closed reads the board in 5 s (an
-// ended session answers it with the login) and opens anew, whose open
-// reads the board again and tells the chat, as the browser's own
-// reconnect after a drop does, while a stream moved to a new query reads
-// the board and tells the chat nothing; a tab back in front reopens a
-// stream closed or silent for over a minute, not a talking one, and a
-// hidden tab or the network back checks too; a ping naming another build
-// reloads the page once it is hidden, nothing typed and nothing streaming.
+// The board stays live across a roll and a tab left behind, console.js under node. A roll's
+// gap flashes that the factory restarts, a dropped stream reopens and reads the board, and a
+// tab back in front or a ping naming another build reloads or reopens as needed.
 func TestBoardStaysLive(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -1620,22 +1573,9 @@ console.log(JSON.stringify(out));
 	}
 }
 
-// TestConsoleViewEvent: the agent's view change (282) holds for the page
-// as a click does. The event's query pushes the URL beside the open
-// doc= and the drawer's hash and reads the board under it; with no board
-// on the page it touches nothing. The card opens the drawer as its link
-// does and the tab is clicked once the drawer's settle is in, a settle
-// that never comes leaving the listener armed for the next one, a second
-// event before it replacing the shot. Card ""
-// closes the drawer. The theme works the theme's
-// own button. Back reads the board under the entry's query and puts the
-// entry's q in the box without running the find; an entry that differs
-// from the board's query only by doc= or the fields' order reads nothing.
-// The find's box takes the event's q when the read goes out, held or not,
-// without an input event, and a query without q clears it; one Back
-// supersedes, for the box waits for the query it names. An event whose
-// query the board already stands on — a card, a tab or the theme alone —
-// pushes no entry, the drawer's hash a card click leaves.
+// The agent's view change holds for the page as a click does. The event's query pushes the
+// URL and reads the board, and its card, tab, theme and Back fields act as the matching
+// clicks do. An event whose query the board already stands on reads nothing.
 func TestConsoleViewEvent(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {

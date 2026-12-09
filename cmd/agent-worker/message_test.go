@@ -104,10 +104,44 @@ func TestMessageEndpoint(t *testing.T) {
 	}
 }
 
-// The push token reaches the worker only on POST /push with the session's
-// bearer, and only once the worker asks for it: after killOthers returned
-// and the commit is made. The endpoint takes one token; before the ask,
-// while the agent is killed and after the token was taken it answers 409.
+// A live model switch is the supervisor's guidance with the model beside it: the worker builds
+// the prompt from the supervisor-guidance profile and hands the harness the model. A session's
+// start profile refuses text, so a switch sent under it is 400 before the harness sees it.
+func TestMessageEndpointHandsTheHarnessTheSwitch(t *testing.T) {
+	var got []string
+	h := messageHandler(mustHash(t, testMessageHash), newPushGate(), func(ctx context.Context, p prompts.Prompt, model string) error {
+		got = append(got, p.Step()+" | "+p.Facts()+" | "+model)
+		return nil
+	}, newCheckinServe(t.TempDir(), nolog), nil)
+	const text = "factoryd: this session continues on the stronger model, big: the cheap model's cap of 8m0s passed without a push. Carry on from where you are."
+	post := func(step string) (int, string) {
+		req := httptest.NewRequest(http.MethodPost, "/message",
+			strings.NewReader(`{"step":"`+step+`","text":"`+text+`","model":"factory/big"}`))
+		req.Header.Set("Authorization", "Bearer session-secret")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code, strings.TrimSpace(rec.Body.String())
+	}
+	if code, body := post("supervisor-guidance"); code != http.StatusNoContent {
+		t.Fatalf("the switch: status %d %q, want 204", code, body)
+	}
+	if want := []string{"supervisor-guidance | " + text + " | factory/big"}; !slices.Equal(got, want) {
+		t.Fatalf("the harness got %q, want the guidance with the stronger model", got)
+	}
+	for _, step := range []string{"coding", "coding-card"} {
+		want := "step " + step + ": facts of type string, want factoryd.sessionBrief"
+		if code, body := post(step); code != http.StatusBadRequest || body != want {
+			t.Errorf("the switch under %s: status %d %q, want 400 %q", step, code, body, want)
+		}
+	}
+	if len(got) != 1 {
+		t.Fatalf("the harness got %q, want no switch under a start profile", got)
+	}
+}
+
+// The push token reaches the worker only on POST /push with the session's bearer, after
+// killOthers returned and the commit is made. The endpoint takes one token and answers 409
+// before the ask, while the agent is killed and after the token was taken.
 func TestPushTokenOnlyAfterTheAgentIsGone(t *testing.T) {
 	dir, e, base, mainHead, fork := changedSession(t)
 	gate := newPushGate()

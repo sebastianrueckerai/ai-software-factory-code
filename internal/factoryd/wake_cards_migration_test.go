@@ -9,16 +9,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
-// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). The
-// wake_cards migration gives each wake row stored before its column the
-// task ids of the cards its first line named, a row of each wake kind
-// among them: an issue's number becomes the card TaskByIssue picks, a
-// live card before an ended one and of the ended ones the newest; a
-// task's id stays; a card named again counts once. A number that is no
-// card's issue, a pull request's number among them, a task the project
-// lacks, a number too long for an issue and a card named past the first
-// line give none. A row that is no wake's keeps NULL, and a second run
-// changes nothing.
+// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). The wake_cards
+// migration gives each older wake row the task ids of the cards its first line
+// named. A number that is no card's issue gives none.
 func TestWakeCardsMigration(t *testing.T) {
 	ctx := context.Background()
 	db, err := sql.Open("pgx", schematest.DSN(t, "factoryd_wake_cards"))

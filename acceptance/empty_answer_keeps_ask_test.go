@@ -542,13 +542,9 @@ func (r *parkRig) askStillLive(t *testing.T, taskID string, ask factoryd.Case) {
 	}
 }
 
-// TestTheWebhooksEmptyAnswerKeepsTheCapAskLive: end to end over the real
-// store, the webhook's copy of a comment on the parked card's issue — a
-// row naming no action, signed with the hook's secret — leaves the
-// card's live agent-time cap ask live and pressable: the case stays at
-// the human unresolved, it stays the card's newest live ask through a
-// heal pass, and the console's case fragment still offers it to the
-// member.
+// End to end over the real store, the webhook's copy of a comment that names no action leaves the
+// card's agent-time cap ask live and pressable. The case stays at the human unresolved and the
+// card's newest live ask through a heal pass, and the console's case fragment still offers it.
 func TestTheWebhooksEmptyAnswerKeepsTheCapAskLive(t *testing.T) {
 	rig := newParkRig(t)
 	ask := rig.seedAgentTimeCapAsk(t, parkTask, parkIssue, parkAskComment)
@@ -642,15 +638,9 @@ func parkEvents(t *testing.T, body string) []string {
 	return out
 }
 
-// TestTheChatsGrantResolvesTheCapAsk: end to end over the same real store
-// the empty answer refused, the project chat's give_room — its proposal
-// confirmed by the member — gives the card at its live agent-time cap ask
-// 1 session's worth: the case resolves with action extend, the answer row
-// names the comment the console posted on the card's issue, and no live
-// ask stands between the card and its work any more. By hand: the card
-// ran 1 session in its whole 20 minutes, so a session's worth is 20
-// minutes; with no time left and 2 starts left, 1 session's worth needs
-// 20 minutes and no start.
+// End to end over the same real store, the project chat's give_room, confirmed by a human, gives a
+// card at its agent-time cap ask one session's worth. The case resolves with action extend, the
+// answer row names the console's comment, and no live ask stands in the way of the card's work.
 func TestTheChatsGrantResolvesTheCapAsk(t *testing.T) {
 	rig := newParkRig(t)
 	ask := rig.seedAgentTimeCapAsk(t, parkTask, parkIssue, parkAskComment)

@@ -8,11 +8,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// The run's state finds a cap wait in the ask case of a waiting card: the
-// case's stop names the cap it waits on as its fact, its face's words are
-// the cap's, the ask row names the case, and the turn of the period comes
-// from when the face was written. A card whose newest ask is another
-// stop's is no cap wait.
+// The run's state finds a cap wait in the ask case of a waiting card, with
+// the cap's words and the turn of the period from when the face was written.
+// A card whose newest ask is another stop's is no cap wait.
 func TestCapWaitOfReadsTheAskCases(t *testing.T) {
 	ctx := context.Background()
 	store := newFakeStore()

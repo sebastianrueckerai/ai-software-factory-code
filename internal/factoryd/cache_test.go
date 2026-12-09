@@ -102,11 +102,9 @@ func TestWorkerPodMountsProjectCache(t *testing.T) {
 	checkCache(t, r.workerPodSpec(task, sessionSpec{id: "s-1", cache: cache}), "cache-agent-linkshort")
 }
 
-// Both reproduction runs (base and head) read nothing an agent left in the
-// project's shared cache: Go's and npm's caches sit in the
-// pod's own emptyDir, PATH names no cache directory, and the fetch init
-// container gets the same mounts and no cache either; the harness init
-// container mounts the harness alone.
+// Both reproduction runs read nothing an agent left in the project's shared
+// cache. Go's and npm's caches sit in the pod's own emptyDir, and no init
+// container mounts a cache.
 func TestReproPodHasNoSharedCache(t *testing.T) {
 	r := &Runner{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}}
 	pod := r.reproPodSpec(Task{ID: "t1", Repository: "linkshort/linkshort"}, Repo{Owner: "linkshort", Name: "linkshort"}, pullRef(1), "c1", "b0")
@@ -147,10 +145,9 @@ func TestReproPodHasNoSharedCache(t *testing.T) {
 	}
 }
 
-// A container's command names absolute paths: the cache volumes put
-// /cache/go/bin, which the project's agents write, first on the pod's
-// PATH, so a bare sh or agent-worker would run a planted binary as the
-// next pod's entrypoint.
+// A container's command names absolute paths. The cache volumes put
+// /cache/go/bin, which agents write, first on PATH, so a bare name would run a
+// planted binary.
 func TestPodCommandsNameAbsolutePaths(t *testing.T) {
 	commands := func(pod map[string]any) [][]any {
 		spec := pod["spec"].(map[string]any)
@@ -188,12 +185,9 @@ func TestPodCommandsNameAbsolutePaths(t *testing.T) {
 	}
 }
 
-// A CI runner pod requests what its project's file sizes its job to, by
-// the job's name, and 7Gi of ephemeral storage; a job the file does not
-// name, or a project with no file sizes, requests 1Gi and 1 CPU. Its init
-// container (a build job's) requests the same. Every runner is bound to
-// its job's attempt and its pod carries the job's name. The limits stay 4
-// CPUs and 5Gi.
+// A CI runner pod requests what its project's file sizes its job to, and a job
+// the file does not name requests the default. Every runner is bound to its
+// job's attempt, and the limits stay fixed.
 func TestCIPodRequestsItsJobsSize(t *testing.T) {
 	spawner := newTestCISpawner(t, newFakeKube(), &ciHub{})
 	repo := CIRepo{CI: &policy.CIConfig{Jobs: map[string]policy.CIJob{
@@ -244,11 +238,8 @@ func TestCIPodRequestsItsJobsSize(t *testing.T) {
 	}
 }
 
-// A pull request's job cannot write a cache another job reads: its pod
-// mounts no claim, and factoryd creates none for it, so Go's build cache,
-// go install's target and npm's cache are the pod's own emptyDir and die
-// with the pod. A project's jobs share a node, and the job that gates a
-// merge reads what it finds (fault 14); /cache/go/bin leads the pod's PATH.
+// A pull request's job cannot write a cache another job reads. Its pod mounts
+// no claim, so every cache is the pod's own emptyDir and dies with it.
 func TestCIPodCannotWriteASharedCache(t *testing.T) {
 	store := &memProjects{m: map[string]Project{
 		"linkshort": {Name: "linkshort", Repository: "linkshort/linkshort", Objects: "factory", Agents: "coder", File: true, GitToken: "g"},

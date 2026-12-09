@@ -16,14 +16,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
-// A rung 1 hand-up on a manual project under judgment always goes to rung 2
-// and not to the human. By hand: no issue comment is posted, one
-// case_climbed row names the case and kind, the case's steps are rung 0's
-// (handed up), rung 1's (handed up) and rung 2's in progress, the case is
-// open and owned by rung 2. The Waker's pass starts one wake turn on the
-// row, birth case_climbed, whose text holds the case's problem, the board
-// digest's head line and close among rung 2's actions; the turn's answer on
-// rung 2 resolves the case with rung 2's own step and no second one.
+// A rung 1 hand-up on a manual project under judgment goes to rung 2, not to the
+// human. No comment is posted, rung 2 takes the case, and its wake turn answer
+// resolves the case with rung 2's own step.
 func TestRung1HandUpGoesToRung2WhichAnswers(t *testing.T) {
 	g, w, starter := rungTwoRig(t, policy.JudgmentAlways)
 	g.chat.answers = []CheckinResponse{g.handUp(t)}
@@ -75,11 +70,9 @@ func TestRung1HandUpGoesToRung2WhichAnswers(t *testing.T) {
 	}
 }
 
-// Rung 2's analysis with a recommended close faces the human once with the
-// recommendation as "close: <grounds> (the factory agent)", the case at the
-// human, rung 2's step handed up with the analysis as its finding, the
-// action as its decision and the reads; the face's question_asked wakes
-// nobody.
+// Rung 2's analysis with a recommended close faces the human once, with the
+// recommendation in the comment and the analysis as rung 2's finding. The face's
+// question_asked wakes nobody.
 func TestRung2AnalysisFacesTheHumanWithItsRecommendation(t *testing.T) {
 	g, w, starter := rungTwoRig(t, policy.JudgmentAlways)
 	g.chat.answers = []CheckinResponse{g.handUp(t)}
@@ -149,10 +142,9 @@ func asRefused(err error, target *ErrActRefused) bool {
 	return ok
 }
 
-// With judgment autonomous_and_above on an assisted project rung 1 does not
-// judge, and rung 2 takes the case all the same: a trip of kind other has
-// no rung 1 step, one rung 2 step in progress and one case_climbed row, on
-// which the Waker starts one case_climbed turn.
+// With judgment autonomous_and_above on an assisted project, rung 1 does not
+// judge and rung 2 takes the case: one rung 2 step in progress, one case_climbed
+// row and one wake turn.
 func TestRung2TakesACaseWhereRung1DoesNotJudge(t *testing.T) {
 	g, w, starter := rungTwoRig(t, policy.JudgmentAutonomousAndAbove)
 	g.atAutonomy(policy.AutonomyAssisted)
@@ -175,10 +167,8 @@ func TestRung2TakesACaseWhereRung1DoesNotJudge(t *testing.T) {
 	}
 }
 
-// A plan's wait on its failed card sits beside the plan, so its case lives
-// on after the plan is done: its rung 2 step past its due ends in the
-// case-wake pass, and the case reaches its face, one comment on the
-// plan's issue, at the human.
+// A plan's wait case outlives the done plan. Its rung 2 step past its due ends in
+// the case-wake pass, and the case reaches its face with one comment at the human.
 func TestAPlanWaitCaseOnADonePlanReachesItsFace(t *testing.T) {
 	g, _, _ := rungTwoRig(t, policy.JudgmentAlways)
 	ctx := context.Background()
@@ -228,12 +218,8 @@ func refusedTrip(t *testing.T) (rungRig, int64) {
 // request": one plain sentence, the provider's words left to the steps.
 const refusedSeen = "The factory agent did not judge it: the model provider refused. The provider's words are in the card's life."
 
-// Both rungs refused: the provider refuses rung 1's call and rung 2's wake
-// turn, whose refusal hands the case up at once. The face comes in that
-// call: one comment, the agent's view saying that no rung judged the case
-// and what the provider said, the problem and the ask as the case's own,
-// rung 2's step ended with the refusal as its finding and rung 0's step
-// with the mark.
+// When the provider refuses both rungs, the case faces the human marked as not
+// judged. The agent's view names the refusal, and rung 2's step ends with it.
 func TestBothRungsRefusedFaceMarkedNotJudged(t *testing.T) {
 	g, id := refusedTrip(t)
 	if err := g.r.RefusedRung2(context.Background(), []int64{id}, "the model refused the call (400): bad request"); err != nil {
@@ -343,12 +329,9 @@ func TestRung2ExpiryFacesTheHumanOnce(t *testing.T) {
 	}
 }
 
-// A spent judgment budget goes through rung 1's spent path in full on the
-// rung 2 path: the case faces the human with the mark on its problem, rung
-// 0's step naming the chat task's money, and the one judgment_budget case,
-// and no rung 2 starts. A budget with less left than one call needs counts as
-// spent too: 0.01 EUR left of the 0.01536 EUR a call on big needs is spent,
-// 0.02 EUR is not.
+// A spent judgment budget takes the rung 2 path through rung 1's spent path: the
+// case faces the human with the mark and no rung 2 starts. A budget with less left
+// than one call needs counts as spent.
 func TestRung2NeedsTheJudgmentBudget(t *testing.T) {
 	for _, left := range []float64{0, 0.01, 0.02} {
 		g, _, _ := rungTwoRig(t, policy.JudgmentAlways)
@@ -506,10 +489,8 @@ func TestRung2OffersTheExtendAtAnAgentTimeCap(t *testing.T) {
 	}
 }
 
-// Register entry 50, first half: a planner that stopped for time is extended
-// by rung 2 with the cut as its guidance: the extend is offered, a room of
-// 1, its 20 minutes of agent time, is taken, and the session's note
-// carries the cut.
+// Rung 2 extends a planner that stopped for time, with the cut as its guidance.
+// The extend is offered, its room is taken, and the session's note carries the cut.
 func TestRung2ExtendsAPlannerWithTheCutAsGuidance(t *testing.T) {
 	const cut = "land one card compiling, then one card per proof"
 	f := CaseFacts{Kind: CaseAgentTimeCap, Planner: true, FloorFree: true, SessionCap: 3, Attempts: 1,
@@ -611,10 +592,9 @@ func TestHandUpRung2RefusesAnotherCardsCase(t *testing.T) {
 	}
 }
 
-// The card digest renders a supervisor's message beside its check-in line,
-// masked and cut to 400 runes, so rung 1 and rung 2 read the cut a
-// supervisor wrote; rung 2's wake text carries it through the statement.
-// This is register entry 50's pin: the cut is on the card before rung 2 acts.
+// The card digest renders a supervisor's message beside its check-in line, masked
+// and cut to 400 runes. Rung 2's wake text carries it, so the cut is on the card
+// before rung 2 acts.
 func TestRung2ReadsTheSupervisorsCutOnTheCard(t *testing.T) {
 	g, w, starter := rungTwoRig(t, policy.JudgmentAlways)
 	const cut = "land one card that compiles, then one card per proof"
@@ -664,13 +644,9 @@ func TestAddRungCostLandsOnTheNewestStepOfTheRung(t *testing.T) {
 	}
 }
 
-// Register entry 50's shape on two cards: child #1587 of plan #1547 stopped
-// on its size bound and the check-in decided a replan whose reason runs to 354
-// runes and whose guidance names the cut; the plan's replan step is written by
-// the function ReplanChild writes it with. The plan's planner then stopped for
-// time. Rung 2's wake text for the plan's case holds the guidance, masked and
-// cut to 400 runes, beside the digest's replan line, and the wake names the
-// climbed case for the turn's cost.
+// A child's replan carries the cut to its plan. When the plan's planner then
+// stops for time, rung 2's wake text holds the guidance, masked and cut to 400
+// runes, beside the digest's replan line.
 func TestRung2ReadsTheCutAChildsReplanCarriedToItsPlan(t *testing.T) {
 	g, w, starter := rungTwoRig(t, policy.JudgmentAlways)
 	ctx := context.Background()
@@ -735,10 +711,8 @@ func TestWakeNamesOnlyTheClimbedCases(t *testing.T) {
 	}
 }
 
-// A rung 1 that ended without judging (no decision: a refused call, a cap, a
-// failed run, an expiry) does not make a judged case: at a spent budget the
-// case keeps the mark: the agent's view says the factory found it not
-// judged, never that a rung judged it, and the problem stays its own.
+// A rung 1 that ended without judging does not make a judged case. The case keeps
+// the mark: the agent's view says the factory found it not judged.
 func TestRung1ThatDidNotJudgeLeavesTheMark(t *testing.T) {
 	for _, found := range []string{"rung 1 could not run: the gateway refused the call for money", "the rung did not answer within 35m"} {
 		g := newRungRig(t, "success")
@@ -785,10 +759,8 @@ func TestDigestRenderMasksASupervisorsMessage(t *testing.T) {
 	}
 }
 
-// The spent check on the rung 2 path prices the call on big, the class the
-// wake runs on, whatever premium costs: a call needs 0.01536 EUR for its
-// 1024 tokens at big's 1.5e-5 EUR per output token, so 0.05 EUR left starts
-// rung 2 with premium priced at 1e-4 (0.1024 EUR) or not.
+// The spent check on the rung 2 path prices the call on big, the class the wake
+// runs on, whatever premium costs.
 func TestRung2SpentCheckPricesBig(t *testing.T) {
 	for _, premium := range []bool{false, true} {
 		g, _, _ := rungTwoRig(t, policy.JudgmentAlways)
@@ -874,15 +846,9 @@ func (g rungRig) pokeRowsOf(t *testing.T, taskID string) []string {
 	return out
 }
 
-// A plan's criteria case climbs as a trip's does. Its request's row opens
-// it at rung 0 with no face and no poke; the case-wake pass runs rung 0 on
-// the done plan, where main has not moved past the gate's two cut runs, so
-// no rerun, and hands it to rung 2, whose one wake turn takes it. Rung 2's
-// hand-up faces it: the case at the human with its steps of rung 0, 2 and 3,
-// one comment holding the request's words as factoryd wrote them, an ask
-// naming the case and the request, the register's face of the gap with
-// rung 2's finding as the agent's view and its grant suggested,
-// one poke, the ask's, and no case_faced, for no run waits on the plan.
+// A plan's criteria case climbs as a trip's does. Rung 0 reruns nothing because
+// main has not moved, rung 2 takes the case, and its hand-up faces the human with
+// one comment, one ask and one poke.
 func TestACriteriaCaseClimbsToRung2AndFacesItsHandUp(t *testing.T) {
 	g, w, starter, stub, c := planCriteriaRig(t, "m1", "m1", "m1")
 	ctx := context.Background()
@@ -967,10 +933,9 @@ func TestRung2GrantsACriteriaCase(t *testing.T) {
 	}
 }
 
-// A plan's criteria case outlives its done plan card: the case-wake pass
-// climbs it, its rung 2 step past its bound ends in the pass and climbs it
-// on, and its face stands with no withdrawal, at the human with one
-// comment. The heal pass leaves it and opens no second case.
+// A plan's criteria case outlives its done plan card. The case-wake pass climbs
+// it, and its face stands at the human with one comment. The heal pass opens no
+// second case.
 func TestACriteriaCaseOnADonePlanReachesItsFace(t *testing.T) {
 	g, _, _, _, c := planCriteriaRig(t, "m1", "m1", "m1")
 	ctx := context.Background()
@@ -992,10 +957,9 @@ func TestACriteriaCaseOnADonePlanReachesItsFace(t *testing.T) {
 	}
 }
 
-// Main moved past the gate's last run: rung 0 runs the gate once more and
-// holds the case for it, with its one step and no rung 2. The gate meets
-// every criterion, and the close check's resolve ends the case resolved by
-// factoryd at rung 0, its one step the rerun's, with no step of rung 2 or 3.
+// When main moved past the gate's last run, rung 0 reruns the gate. If the gate
+// meets every criterion, the close check resolves the case at rung 0 with no rung
+// 2 step.
 func TestACriteriaCaseTheRerunMeetsEndsAtRungZero(t *testing.T) {
 	g, _, _, _, c := planCriteriaRig(t, "m2", "m1", "m1")
 	ctx := context.Background()
@@ -1040,13 +1004,9 @@ func (g rungRig) pokeChoices(t *testing.T) []string {
 	return out
 }
 
-// A merge at full auto climbs as a trip's case does. Its request's row
-// opens it at rung 0 with no face and no poke, and the Waker wakes no turn
-// on that row; the case-wake pass runs rung 0, where no row fits a merge,
-// and hands it to rung 2, whose one wake turn takes it. Rung 2's
-// approve_merge runs the console's approve: the run hears approved from
-// factory-chat for pull request 9, the case is resolved by factory-chat at
-// rung 2, and no human is asked: no comment, no ask, no poke.
+// A merge at full auto climbs as a trip's case does. Rung 2's approve_merge runs
+// the console's approve and the run hears approved. The case resolves at rung 2,
+// and no human is asked.
 func TestAMergeAtFullAutoClimbsToRung2WhichApprovesIt(t *testing.T) {
 	g, w, starter, _, c := mergeWakeRig(t, policy.AutonomyFullAuto)
 	ctx := context.Background()
@@ -1086,13 +1046,9 @@ func TestAMergeAtFullAutoClimbsToRung2WhichApprovesIt(t *testing.T) {
 	}
 }
 
-// On merge rule human rung 2 decides no merge: at autonomous its
-// approve_merge and deny_merge are refused with the hand-up's words, and
-// nothing runs. Its hand-up with approve_merge as the recommendation faces
-// the case beside the card's run: at the human, the card still in review,
-// no comment and no case_faced; one ask asks the merge with the merge
-// gate's class as its why, rung 2's finding in its info and its
-// recommendation, and one poke, the ask's, offers Approve.
+// On merge rule human, rung 2 decides no merge: its approve_merge and deny_merge
+// are refused. Its hand-up faces the case at the human with one ask and one
+// poke, and the card stays in review.
 func TestAMergeOnMergeRuleHumanIsHandedUpWithRung2sRecommendation(t *testing.T) {
 	g, _, _, stub, c := mergeWakeRig(t, policy.AutonomyAutonomous)
 	ctx := context.Background()
@@ -1144,11 +1100,9 @@ func (lostRun) Signal(context.Context, string, string, TaskSignal) error {
 	return errors.New("no workflow for t1")
 }
 
-// Rung 2's approve at full auto whose signal fails is undone: the request
-// pends again, and the case is open at rung 0 and due, rung 2's step ended
-// handed up with the undo's words and a step of rung 0 by factoryd saying
-// the same. One case-wake pass faces it with no second rung 2 turn: rung 2
-// worked the case, so its finding, the undo, is the face's info.
+// Rung 2's approve at full auto whose signal fails is undone, and the request
+// pends again. One case-wake pass faces the case with no second rung 2 turn, and
+// the undo is the face's info.
 func TestAnUndoneRung2ApprovalReachesItsFaceInOneWakePass(t *testing.T) {
 	g, _, _, stub, c := mergeWakeRig(t, policy.AutonomyFullAuto)
 	ctx := context.Background()
@@ -1183,15 +1137,9 @@ func TestAnUndoneRung2ApprovalReachesItsFaceInOneWakePass(t *testing.T) {
 	}
 }
 
-// A plan's question at full auto climbs as a merge does. The planner's row
-// opens its case at rung 0, due at the row, with no step, no comment, no
-// poke and no wake; the case-wake pass runs rung 0, where no row fits a
-// plan's question, and hands the case to rung 2, whose one wake turn takes
-// it, told to end it with the plan's answer. Rung 2's answer through
-// AnswerPlan, by the factory agent, signals plan_answered, and the
-// console's row, whose actor in a wake is the venue's human, resolves the
-// case by the factory agent at rung 2, as the stored answer names it. No
-// human is asked: no comment, no face, no poke.
+// A plan's question at full auto climbs as a merge does. Rung 2 answers through
+// AnswerPlan and the case resolves by the factory agent at rung 2. No human is
+// asked.
 func TestAPlanQuestionAtFullAutoClimbsToRung2WhichAnswersIt(t *testing.T) {
 	g, w, starter, _ := planWakeRig(t, policy.AutonomyFullAuto, 1, Plan{Summary: "the store"},
 		PlanQuestion{Text: "Which database?", Choices: []string{"Postgres", "SQLite"}, Recommended: "Postgres", Grounds: "it is shared"})
@@ -1247,16 +1195,9 @@ func TestAPlanQuestionAtFullAutoClimbsToRung2WhichAnswersIt(t *testing.T) {
 	}
 }
 
-// A confirmation of a revision that takes merged work off main is the
-// human's at every level. Rung 2 hands it up, and an answer no confirmation
-// takes is refused naming the two it takes. With revise as its
-// recommendation the case is at the human beside the plan's run: the card
-// still waits for its answers, no case_faced goes out, and rung 2's step
-// holds its decision with no action proposed. The face's row carries the
-// revision, the index, the kind and the case's kind, rung 2's finding and
-// recommendation; one comment on the plan's issue names the confirmation
-// with that recommendation and that a reply asks the planner for a new
-// revision; one poke, the face's, asks it.
+// A confirmation of a revision that takes merged work off main is the human's at
+// every level. Rung 2 hands it up, and the face carries its recommendation with
+// one comment and one poke.
 func TestAPlanConfirmationThatTakesWorkOffMainIsHandedUp(t *testing.T) {
 	const confirmation = "Confirmation of the spec and the criteria of plan revision 1: Confirm fixes the spec and the criteria; Request changes sends your words to the next planner round."
 	g, _, _, _ := planWakeRig(t, policy.AutonomyFullAuto, 1, Plan{Summary: "the store", TakeOffMain: []string{"api"}},
@@ -1308,11 +1249,9 @@ func TestAPlanConfirmationThatTakesWorkOffMainIsHandedUp(t *testing.T) {
 	}
 }
 
-// The questions of one revision share one face comment. Three questions of
-// revision 2 handed up in turn: the first hand-up posts the comment, which
-// names its question with rung 2's recommendation; the next two edit it,
-// and after the third it names all three in the order of their numbers.
-// Rung 2's recommendation must be one of a question's choices.
+// The questions of one revision share one face comment. The first hand-up posts
+// it, the next ones edit it, and it names every question in the order of their
+// numbers.
 func TestTheQuestionsOfARevisionShareOneFaceComment(t *testing.T) {
 	qs := []PlanQuestion{
 		{Text: "Which database?", Choices: []string{"Postgres", "SQLite"}, Recommended: "Postgres", Grounds: "it is shared"},
@@ -1353,10 +1292,9 @@ func TestTheQuestionsOfARevisionShareOneFaceComment(t *testing.T) {
 	}
 }
 
-// The plan's request, denied by a decider's request for changes, ends its
-// live cases with that decider's revise: the factory agent's at rung 2,
-// with rung 2's step, a human's at rung 3. The factory's denial decides
-// nothing: it withdraws them.
+// A plan's request denied by a decider's request for changes ends its live cases
+// with that decider's revise. The factory's own denial decides nothing and
+// withdraws them.
 func TestADeniedPlanRequestEndsItsCases(t *testing.T) {
 	for _, tc := range []struct {
 		by     string
@@ -1392,11 +1330,9 @@ func TestADeniedPlanRequestEndsItsCases(t *testing.T) {
 	}
 }
 
-// The record names who decided a criteria case. When a human's waivers
-// settled the plan's criteria, the close check's resolve ends the case
-// with that human as the decider at rung 3, and the request names them too;
-// when the gate's rows on main alone settled them, factoryd stays the
-// decider at rung 0.
+// The record names who decided a criteria case. A human's waivers make that human
+// the decider at rung 3. The gate's rows on main alone leave factoryd the decider
+// at rung 0.
 func TestTheCloseCheckNamesWhoSettledTheCriteria(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -1437,10 +1373,8 @@ func TestTheCloseCheckNamesWhoSettledTheCriteria(t *testing.T) {
 	}
 }
 
-// An agent card's stop at the month cap opens month_cap, not the factory's
-// month cap: no exception passes it to the human, so it climbs to rung 2,
-// which analyses it, with one step in progress, one case_climbed row and
-// no face yet.
+// An agent card's stop at the month cap opens month_cap, not the factory's month
+// cap. No exception passes it to the human, so it climbs to rung 2.
 func TestAnAgentCardsMonthCapStopClimbs(t *testing.T) {
 	g, _, _ := rungTwoRig(t, policy.JudgmentAlways)
 	out := g.trip(t, Stop{Reason: monthCapReached + " for 2026-11", Kind: CaseMonthCap})
@@ -1456,10 +1390,9 @@ func TestAnAgentCardsMonthCapStopClimbs(t *testing.T) {
 	}
 }
 
-// A human's re-run of a factory pull request's red checks is an answer of
-// the merge case, taken through Act: its work decides the request and
-// sends the run its re-run signal, the request's decision ends the case,
-// and the run hears no second signal for the case.
+// A human's re-run of a pull request's red checks is an answer of the merge case,
+// taken through Act. The run hears one re-run signal, and the request's decision
+// ends the case.
 func TestARerunOfAMergeCasesChecksGoesThroughActOnce(t *testing.T) {
 	g, _, _, _, c := mergeWakeRig(t, policy.AutonomyAutonomous)
 	ctx := context.Background()
@@ -1554,17 +1487,9 @@ func (g rungRig) retake(t *testing.T) {
 	}
 }
 
-// The provider refused both rungs, and the case faced the human marked not
-// judged (refusedAtHuman). Once big answers, two retake passes give the
-// case to rung 2 once more: a second rung 2 step, in progress, and a second
-// case_climbed row, while the case stays at the human, owned by rung 3 with
-// no wake, which the heal pass leaves as it is and the case-wake pass does
-// not list. The Waker wakes the agent on that row, though it woke it for
-// the case before. Rung 2's analysis then faces the human again: a second
-// comment and a second ask, whose recommendation is rung 2's and whose view
-// is its finding with the line of the check-in, which no pass asked again,
-// and no line that the agent did not judge it, and the run hears the new
-// face's comment, 502.
+// A case the provider refused at both rungs gets rung 2 once more when big
+// answers. Rung 2's second analysis faces the human again with a second comment
+// and ask, and the face no longer says that no rung judged it.
 func TestARefusedCaseIsJudgedAgainOnceTheProviderAnswers(t *testing.T) {
 	g, w, starter, id := refusedAtHuman(t)
 	ctx := context.Background()
@@ -1633,10 +1558,8 @@ func TestARefusedCaseRungTwoDecidesIsResolved(t *testing.T) {
 	}
 }
 
-// Rung 2 asked again and refused again leaves the case with the human: its
-// second step ends with the refusal, no comment and no ask follow, the face
-// still says no rung judged it, and the retake passes give the case to rung
-// 2 no third time, though big answered after the second refusal.
+// A case that rung 2 refused again stays with the human. No comment or ask
+// follows, and the retake passes give it to rung 2 no third time.
 func TestARefusedCaseRefusedAgainStaysWithTheHuman(t *testing.T) {
 	g, _, _, id := refusedAtHuman(t)
 	ctx := context.Background()
@@ -1656,10 +1579,8 @@ func TestARefusedCaseRefusedAgainStaysWithTheHuman(t *testing.T) {
 	}
 }
 
-// Rung 2 asked again proposes: at manual its extend is a proposal, and the
-// case at the human faces again with it: a second ask preselecting the
-// extend, recommended by the factory agent on the proposal's grounds, whose
-// view says nothing of an agent that did not judge it.
+// When rung 2 proposes on its second try, the case faces the human again with a
+// second ask that preselects the proposal, recommended by the factory agent.
 func TestARefusedCaseRungTwoProposesFacesAgain(t *testing.T) {
 	g, _, _, id := refusedAtHuman(t)
 	g.retake(t)

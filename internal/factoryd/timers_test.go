@@ -28,11 +28,9 @@ func wakeMove(t *testing.T, s *PGStore, repository, task, via string) int64 {
 	return id
 }
 
-// A watched card's move wakes one turn on the watching thread at
-// assisted: the wake carries the card, the same card's second move
-// inside a minute wakes nobody, a move after a minute wakes again, and a
-// manual project's watched card wakes nobody while its cursor still
-// moves.
+// A watched card's move wakes one turn on the watching thread at assisted. A second move inside
+// a minute wakes nobody and a move after a minute wakes again. A manual project's watched card
+// wakes nobody while its cursor still moves.
 func TestWatchedCardWakesAtAssistedOnItsThread(t *testing.T) {
 	w, s, starter, clock := newWakeRig(t, map[string]policy.ProjectConfig{
 		"wake-proj": {Repository: "sf/wake", Autonomy: policy.AutonomyAssisted, Notify: []string{"sebastian"}},
@@ -101,10 +99,8 @@ func TestWatchedCardWakesAtAssistedOnItsThread(t *testing.T) {
 	}
 }
 
-// A due timer wakes one turn with its note on its own thread and the row
-// is gone: the same pass wakes nobody again, a timer not yet due wakes
-// nobody, and a row added after one fired wakes when it comes due, which
-// is the rearm a woken turn does with set_timer.
+// A due timer wakes one turn with its note on its own thread and the row is gone. The same pass
+// wakes nobody again, a timer not yet due wakes nobody, and a row added later wakes when due.
 func TestTimerFiresOnceOnItsThread(t *testing.T) {
 	w, s, starter, clock := newWakeRig(t, nil)
 	conv, err := s.NewConversation(t.Context(), "sf/wake", "sebastian")
@@ -264,16 +260,9 @@ func (r threadReads) ChatMessages(ctx context.Context, repository, login string,
 	return r.WakeStore.ChatMessages(ctx, repository, login, conversation, limit)
 }
 
-// A timer that waits for the human fires only once its thread's ask
-// closed by a row that started no turn, a press of the ask's bound
-// choice: a pass reads whether the ask stands open with the due timers,
-// and no thread's rows for a timer that does not fire. When its time
-// passed with the ask still open, the timer goes with no wake and frees
-// its slot: the ask notified the human itself, and the human's answer
-// starts the thread's next turn. A human's row that starts a turn takes
-// its thread's timers that wait for the human (DropHumanTimers), and no
-// other thread's. A timer that waits for a card carries the card's task
-// id typed.
+// A timer that waits for the human fires only once its thread's ask closed by a row that started
+// no turn. If its time passed with the ask open, it goes with no wake. A human's row that
+// starts a turn takes that thread's human-waiting timers and no other thread's.
 func TestATimerThatWaitsForTheHumanFiresOnlyOnAnAskClosedWithNoTurn(t *testing.T) {
 	w, s, starter, clock := newWakeRig(t, nil)
 	reads := 0

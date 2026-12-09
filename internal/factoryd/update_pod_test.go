@@ -96,10 +96,9 @@ func tarB64(t *testing.T, files, links map[string]string) string {
 var templateUpdate = policy.UpdateFile{List: []string{"node", "scripts/update.mjs", "list"}, Apply: []string{"node", "scripts/update.mjs", "apply"},
 	Egress: []string{"registry.npmjs.org", "*-docker.pkg.dev"}}
 
-// The update pod runs the project's commands in the project's image over
-// main, with a read token of the bot on the repository alone and egress to
-// the forge, the module proxy and the update file's hosts: no store, no
-// model gateway.
+// The update pod runs the project's commands in the project's image over main,
+// with a read token on the repository alone and egress to the forge, the module
+// proxy and the update file's hosts, with no store and no model gateway.
 func TestUpdatePodRunsTheProjectsCommandsInItsImage(t *testing.T) {
 	u := newUpdatePod(t)
 	k := podKube(u)
@@ -330,8 +329,8 @@ sh
 }
 
 // The repository's own factory/update.yaml is valid, and its egress admits
-// every host the lookup reached in its dry run against the real hosts on
-// 2026-11-24, redirects among them, and those go and npm ask.
+// every host the lookup reached in its dry run against the real hosts,
+// redirects among them, and those go and npm ask.
 func TestTheCodeRepositorysUpdateFileAdmitsTheHostsTheLookupReaches(t *testing.T) {
 	raw, err := os.ReadFile("../../" + policy.UpdatePath)
 	if err != nil {

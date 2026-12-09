@@ -14,14 +14,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// Send back to the planner is among the other actions of a card that may
-// go back to the planner, to its project's approvers only. The member's replan, by the
-// button or the confirmed replan, hands factoryd the card, the member and
-// the note; once factoryd accepts, the note goes on the issue as the
-// member in the words the replan step holds, card_replanned records it and
-// factoryd's note answers. An empty note and factoryd's refusal answer
-// before anything is posted; a card without an issue and a post Forgejo
-// refuses still replan.
+// Send back to the planner is an action of a card that may go back to the planner, for its
+// project's approvers only. An empty note and factoryd's refusal answer before anything is posted.
 func TestReplanCard(t *testing.T) {
 	r, _, g := newChatRig(t)
 	r.projects.rows[0].Tracks = testProcesses()["spec"].Tracks
@@ -224,10 +218,8 @@ func TestReplanCard(t *testing.T) {
 	equal(t, "the chat's replan", asked[calls:], []string{"t-r by sebastian: " + note})
 }
 
-// By hand: the agent's replan that takes merged work off main is refused at
-// every level, in a wake and in a human's turn alike unless the human's own
-// line carries it; a replan that takes nothing off main is not refused, and
-// a human's line decides an off-main replan.
+// The agent's replan that takes merged work off main is refused at every level unless the
+// human's own line carries it. A replan that takes nothing off main is not refused.
 func TestAnAgentsOffMainReplanIsRefusedAtEveryLevel(t *testing.T) {
 	const refusal = "Refused: A replan that takes merged work off main is the human's, made with the off-main box of the card's Send back to the planner." + agentStep
 	for _, c := range []struct {

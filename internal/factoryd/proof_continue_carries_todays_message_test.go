@@ -9,15 +9,12 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 )
 
-// [continue_carries_todays_message] The old decision message folds into
-// continue: a session moment answered continue with the guidance today's
-// message carried makes the runner deliver exactly one message whose text
-// is that guidance, and message appears among none of the moments' answer
-// enums.
+// The old decision message folds into continue. A session moment answered continue with
+// guidance makes the runner deliver exactly one message whose text is that guidance, and
+// message appears among none of the moments' answer enums.
 func TestProofContinueCarriesTodaysMessage(t *testing.T) {
 	requireStoredDecisionsOnTheRungsNames(t)
-	kube := newFakeKube()
-	runner, hub, _ := newTestRunner(t, supervisedTask("t2"), kube, &fakeObjectStore{})
+	runner, _, hub, _ := soloRig(t, supervisedTask("t2"))
 	runner.cfg.Supervisor.RepetitionEvents = 2
 	guidance := "call the store's New, not the old constructor"
 	chat := &scriptedChat{answers: []CheckinResponse{{Text: `{"decision":"continue","guidance":"` + guidance + `"}`}}}

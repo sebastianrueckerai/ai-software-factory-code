@@ -263,12 +263,8 @@ func (g *gateHarness) onScreen(res ScreenResult) {
 		})
 }
 
-// Green checks go through the policy gate, the reproduction and the model
-// review to an approval request; the console's approved signal merges as
-// factory-merge at the gated head and finishes the task done.
-// The bot's merge makes Forgejo send pr_merged, and closes the issue:
-// those signals land after the decision and are drained, so the run ends
-// without unhandled signals.
+// Green checks go through the policy gate, the reproduction and the model review to an approval. The
+// approved signal merges at the gated head and finishes the task. Late Forgejo signals are drained.
 func TestWorkflowEndsWithoutUnhandledSignalsAfterItsMerge(t *testing.T) {
 	g := newGateHarness(t, func(g *gateHarness) { g.mergeDelay = time.Minute })
 	g.onSessions(pushed("s1", "c1"))
@@ -308,11 +304,8 @@ func TestWorkflowGatesThenApprovalMerges(t *testing.T) {
 	}
 }
 
-// A companion pin the plan card carries holds an otherwise auto merge at
-// its approval: the ask names the companion still behind its pin, and the
-// chain poller's companion_landed signal wakes the card, which re-runs
-// its gates from the first stage at the now-met pin and merges without a
-// human.
+// A companion pin on the plan card holds an otherwise auto merge at its approval. The companion_landed
+// signal wakes the card, which re-runs its gates and merges without a human.
 func TestCompanionLandedWakesTheHeldApproval(t *testing.T) {
 	pin, head := "82ab246"+strings.Repeat("0", 33), "fee3ff16"+strings.Repeat("1", 32)
 	g := newGateHarness(t, autoGates, func(g *gateHarness) {
@@ -343,13 +336,8 @@ func TestCompanionLandedWakesTheHeldApproval(t *testing.T) {
 	}
 }
 
-// A head the policy gate finds the pull request on starts every stage
-// again from the first, on a card with no agent too: a factory pull
-// request card on c7 whose pull request moved to c9, with c9's first checks
-// red, runs policy and the migration gate on c9 before its request, which
-// shows c9's risk class and its migration, in both stage orders in use. A
-// run from before auto-moved-head keeps its hold, which gave the red checks
-// to the card and ran no policy on c9.
+// A head the policy gate finds the pull request on starts every stage again from the first, on a card
+// with no agent too. The request shows the new head's risk class and migration, in both stage orders.
 func TestWorkflowJudgesAHeadThePolicyGateFoundOnACardWithNoAgent(t *testing.T) {
 	checksFirst := func(w *policy.Process) {
 		i := slices.IndexFunc(w.Stages, func(s policy.Stage) bool { return s.Name == policy.StageChecks })
@@ -401,22 +389,8 @@ func TestWorkflowJudgesAHeadThePolicyGateFoundOnACardWithNoAgent(t *testing.T) {
 	}
 }
 
-// A writer who pushes past the gates restarts them on each push, and each
-// restart counts as a held head: past maxHeadHolds (3) the card stops for a
-// human before a fifth pass, with a case that names the count and the
-// heads that moved, and nothing merges. Every answer starts the count
-// afresh. By hand, for a push during every policy read, review or audit
-// from c1 on: c2, c3 and c4 are held, and the move to c5 waits. After a
-// plain answer c5 is the first of a new count, so c5, c6 and c7 are held
-// and the move to c8 waits. After a change request the agent's d1 gets a
-// fresh count, so its moves to d2 and d3 run the gates with no stop. A run
-// resumed at a gate stop verifies c1 from the first stage on the answer.
-// Its policy gate refuses each head as moved, and each of the policy
-// stage's branch reads races and still finds the refused head, so the
-// stage's refusal stands. The resumed run's own branch read then finds each
-// moved head: it holds c2, c3 and c4, each judged from the first stage, and
-// the move to c5 waits for a human too, so the close at 10 h ends the card
-// closed, not failed.
+// Each gate restart caused by a push counts as a held head. Past maxHeadHolds the card stops for a
+// human and nothing merges. Every answer starts the count afresh, and a change request gives the agent a fresh one.
 func TestWorkflowHoldsCountEveryRestartOfTheGates(t *testing.T) {
 	stop := func(held, next string) string {
 		return "the pull request's head moved past its gates 3 times (" + held + "): by a push to the branch, or by the merge queue's merge of a main " +
@@ -521,10 +495,8 @@ func TestWorkflowHoldsCountEveryRestartOfTheGates(t *testing.T) {
 	})
 }
 
-// A head the agent moved after its checks passed is not refused: the
-// workflow adopts the branch's new head, waits its checks and runs its
-// gates there; the approval and the merge name the new head (2026-10-23:
-// two tasks died of the policy gate's terminal refusal).
+// A head the agent moved after its checks passed is not refused. The workflow adopts the new head,
+// waits its checks and runs its gates there. The approval and the merge name the new head.
 func TestWorkflowHoldsAMovedHeadAtItsGates(t *testing.T) {
 	g := newGateHarness(t)
 	g.onSessions(pushed("s1", "c1"))
@@ -546,9 +518,8 @@ func TestWorkflowHoldsAMovedHeadAtItsGates(t *testing.T) {
 	}
 }
 
-// A merge refused because the agent had moved the head past its gates
-// voids the granted approval and asks again: the new head's checks are
-// waited on and the second approval merges it (2026-10-23).
+// A merge refused because the agent moved the head past its gates voids the granted approval and asks
+// again. The new head's checks are waited on and the second approval merges it.
 func TestWorkflowHoldsAMovedHeadAtItsMerge(t *testing.T) {
 	g := newGateHarness(t)
 	g.onSessions(pushed("s1", "c1"))
@@ -615,11 +586,8 @@ func TestWorkflowAutoMergeSyncedHeadRedChecksCarryTheQueuePrefix(t *testing.T) {
 	}
 }
 
-// A head whose change set differs from the one the gates judged (an
-// agent's push after the gates), or where neither change set can be read,
-// goes back through every gate, the review, the policy and the audit among
-// them, on the merge rule auto, and never merges on the old head's
-// verdicts: each merge names the head its gates judged.
+// A head whose change set differs from the gated one, or whose change set cannot be read, goes back
+// through every gate on the merge rule auto. Each merge names the head its gates judged.
 func TestWorkflowAutoMergeVerifiesAHeadAnAgentMovedAfterItsGates(t *testing.T) {
 	for name, sets := range map[string]map[string]string{
 		"an agent's push":             nil,
@@ -656,12 +624,8 @@ func TestWorkflowAutoMergeVerifiesAHeadAnAgentMovedAfterItsGates(t *testing.T) {
 	}
 }
 
-// A head the checks' re-run finds after the gates passed is decided as
-// every other moved head: c1 passed its gates, the merge found the agent's
-// c2 with the gated change set, c2's checks were red before, so the checks
-// stage ran them again, and the re-run found the branch at a3, a push no
-// gate judged. a3 goes through every gate before a human is asked, and
-// the merge names it.
+// A head that the checks' re-run finds after the gates passed is decided like every other moved head.
+// It goes through every gate before a human is asked, and the merge names it.
 func TestWorkflowJudgesAHeadTheChecksRerunFoundAfterTheGates(t *testing.T) {
 	g := newGateHarness(t)
 	g.onSessions(pushed("s1", "c2"), pushed("s2", "c1"))
@@ -692,13 +656,8 @@ func TestWorkflowJudgesAHeadTheChecksRerunFoundAfterTheGates(t *testing.T) {
 	}
 }
 
-// Before the gates passed, the head a re-run of the checks finds goes
-// through every stage from the first unless it changes what the stages so
-// far judged. The second session pushed c1 again, whose checks were red on
-// both passes, so the checks stage ran them again: a push of a2, which no
-// stage judged, runs policy and reproduction on a2 before the request or
-// the merge, on the approval rule and on the merge rule auto. The re-run's
-// own empty commit, with c1's change set, runs no stage again.
+// Before the gates passed, a head found by a checks re-run goes through every stage from the first, on
+// the approval rule and the merge rule auto. A re-run's empty commit with the same change set runs none.
 func TestWorkflowJudgesAHeadTheChecksRerunFoundBeforeTheGates(t *testing.T) {
 	for name, tc := range map[string]struct {
 		auto   bool
@@ -797,10 +756,8 @@ func TestWorkflowJudgesAHeadTheReviewOrTheAuditFound(t *testing.T) {
 	}
 }
 
-// A change set that Forgejo keeps failing to answer is read 3 times within
-// a minute, then counts as different: the moved head c2 goes through every
-// gate instead of holding the run. c2 is read twice, for the moved head's
-// decision and for the gated change set its own pass stores.
+// A change set that Forgejo keeps failing to answer is read 3 times within a minute, then counts as
+// different. The moved head then goes through every gate instead of holding the run.
 func TestWorkflowChangeSetReadIsBounded(t *testing.T) {
 	g := newGateHarness(t)
 	g.onSessions(pushed("s1", "c1"))
@@ -856,11 +813,8 @@ func (h *workflowHarness) changeSets(byHead map[string]string) {
 	h.changeSet = func(head string) (string, error) { return byHead[head], nil }
 }
 
-// On the approval rule, a head an agent pushed after the gates is judged by
-// every gate before a human is asked again: the second approval request
-// carries the review of c2, not c1's. So is a head whose change set cannot
-// be read, and one where neither change set can be read. A force push that
-// restores the gated change set runs its checks only, then asks again.
+// On the approval rule, a head pushed after the gates is judged by every gate before a human is asked
+// again, as is a head whose change set cannot be read. A force push that restores the gated change set runs its checks only.
 func TestWorkflowMovedHeadOnTheApprovalRuleIsJudgedAgainUnlessItsChangeSetIsTheGatedOne(t *testing.T) {
 	again := "policy, repro c1, review c1, criteria c1, approval c1, merge, policy, repro c2, review c2, criteria c2, approval c2, merge"
 	for _, tc := range []struct {
@@ -1117,11 +1071,8 @@ func TestWorkflowMergeConflictGoesBackToTheAgent(t *testing.T) {
 	}
 }
 
-// A red head is no conflict: under an approval the merge's own guard
-// keeps the wait and a human's change request sends the agent back with
-// it. Before that, the approval stage's own guard never lets a red head
-// reach a card or a merge: on the rule auto it sends the failing checks
-// back to the agent itself. The agent never gets the merge-main finding.
+// A red head is no conflict. Under an approval the merge's guard keeps the wait and a change request
+// sends the agent back. On the rule auto the failing checks go back to the agent itself.
 func TestWorkflowRedHeadWaitsForTheHuman(t *testing.T) {
 	const line = "the checks are red on c1: the merge waits for a green head"
 	red := MergeResult{Refusal: line, RedHead: true}
@@ -1170,17 +1121,45 @@ func TestWorkflowRedHeadWaitsForTheHuman(t *testing.T) {
 	}
 }
 
-// A refused merge followed by a human's merge in Forgejo stays valid.
-func TestWorkflowHumanMergeAfterARefusalIsDone(t *testing.T) {
-	g := newGateHarness(t)
-	g.merge = []MergeResult{{Refusal: "405"}}
-	g.onSessions(pushed("s1", "c1"))
-	g.onChecks(ChecksResult{State: ChecksSuccess})
-	g.signalAfter(time.Hour, SignalApproved, TaskSignal{Author: "sebastian", PR: 9})
-	g.signalAfter(2*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-
-	if final := g.run(t); final != "done" || g.finals[0][1] != "pull request merged" || len(g.merges) != 1 {
-		t.Fatalf("final = %q (%v) after merges %v", final, g.finals, g.merges)
+// The approval's merge ends the gate, and GatePolicy gets the gated commit. A merge that failed keeps
+// the approval and is tried again. A human's merge found by Merge finishes the task credited to them.
+func TestWorkflowApprovalMerges(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		merge    []MergeResult
+		approver string
+		mergedAt time.Duration // 0: no merge signal
+		reason   string
+		merges   []string // nil: not asserted
+		nMerges  int      // 0: not asserted
+		policy   []string // GatePolicy's commits; nil: not asserted
+	}{
+		{name: "the gated commit", approver: "sebastian", policy: []string{"c1"}},
+		{name: "a failed merge", merge: []MergeResult{{Failed: "forgejo 502"}, {Merged: true}}, approver: "sebastian",
+			merges: []string{"9 c1 sebastian", "9 c1 sebastian"}},
+		{name: "a human's merge", merge: []MergeResult{{Merged: true, By: "sebastian"}}, approver: "alice", reason: "pull request merged by sebastian"},
+		{name: "a human's merge after a refusal", merge: []MergeResult{{Refusal: "405"}}, approver: "sebastian", mergedAt: 2 * time.Hour,
+			reason: "pull request merged", nMerges: 1},
+	} {
+		g := newGateHarness(t)
+		if tc.merge != nil {
+			g.merge = tc.merge
+		}
+		g.onSessions(pushed("s1", "c1"))
+		g.onChecks(ChecksResult{State: ChecksSuccess})
+		g.signalAfter(time.Hour, SignalApproved, TaskSignal{Author: tc.approver, PR: 9})
+		if tc.mergedAt != 0 {
+			g.signalAfter(tc.mergedAt, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
+		}
+		if final := g.run(t); final != "done" || tc.reason != "" && g.finals[0][1] != tc.reason {
+			t.Fatalf("%s: final = %q (%v), want done: %q", tc.name, final, g.finals, tc.reason)
+		}
+		if tc.policy != nil && !slices.Equal(g.policyCommits, tc.policy) {
+			t.Fatalf("%s: GatePolicy commits = %q, want %q", tc.name, g.policyCommits, tc.policy)
+		}
+		if tc.merges != nil && !slices.Equal(g.merges, tc.merges) || tc.nMerges != 0 && len(g.merges) != tc.nMerges {
+			t.Fatalf("%s: merges = %v", tc.name, g.merges)
+		}
 	}
 }
 
@@ -1234,17 +1213,6 @@ func TestWorkflowFailedModelReviewIsANote(t *testing.T) {
 	}
 }
 
-// GatePolicy gets the gated commit.
-func TestWorkflowGatePolicyGetsTheGatedCommit(t *testing.T) {
-	g := newGateHarness(t)
-	g.onSessions(pushed("s1", "c1"))
-	g.onChecks(ChecksResult{State: ChecksSuccess})
-	g.signalAfter(time.Hour, SignalApproved, TaskSignal{Author: "sebastian", PR: 9})
-	if final := g.run(t); final != "done" || !slices.Equal(g.policyCommits, []string{"c1"}) {
-		t.Fatalf("final = %q, GatePolicy commits = %q", final, g.policyCommits)
-	}
-}
-
 // A terminal signal during the model review decides at once: no approval
 // request, no waiting for the review.
 func TestWorkflowTerminalSignalDuringTheReviewDecides(t *testing.T) {
@@ -1257,31 +1225,6 @@ func TestWorkflowTerminalSignalDuringTheReviewDecides(t *testing.T) {
 	}
 	if g.finishAt.Sub(g.started) > time.Hour {
 		t.Fatalf("finished %s after the start, want right after the close", g.finishAt.Sub(g.started))
-	}
-}
-
-// A merge that failed (not refused) keeps the approval: it is tried again
-// after mergeRetryAfter with the same approver, without a new signal.
-func TestWorkflowFailedMergeIsRetriedWithTheSameApproval(t *testing.T) {
-	g := newGateHarness(t)
-	g.merge = []MergeResult{{Failed: "forgejo 502"}, {Merged: true}}
-	g.onSessions(pushed("s1", "c1"))
-	g.onChecks(ChecksResult{State: ChecksSuccess})
-	g.signalAfter(time.Hour, SignalApproved, TaskSignal{Author: "sebastian", PR: 9})
-	if final := g.run(t); final != "done" || !slices.Equal(g.merges, []string{"9 c1 sebastian", "9 c1 sebastian"}) {
-		t.Fatalf("final = %q, merges = %v", final, g.merges)
-	}
-}
-
-// A human's merge found by Merge finishes the task credited to them.
-func TestWorkflowMergeFoundDoneByAHuman(t *testing.T) {
-	g := newGateHarness(t)
-	g.merge = []MergeResult{{Merged: true, By: "sebastian"}}
-	g.onSessions(pushed("s1", "c1"))
-	g.onChecks(ChecksResult{State: ChecksSuccess})
-	g.signalAfter(time.Hour, SignalApproved, TaskSignal{Author: "alice", PR: 9})
-	if final := g.run(t); final != "done" || g.finals[0][1] != "pull request merged by sebastian" {
-		t.Fatalf("final = %q (%v)", final, g.finals)
 	}
 }
 
@@ -1643,11 +1586,8 @@ func TestWorkflowPressSendsTheGatesFindingsBack(t *testing.T) {
 	})
 }
 
-// A gate run again on a press whose lines are the card's alone, a
-// criterion the prover never proved among them, asks the merge again
-// with them beside the earlier card's lines and reviews: the human sees
-// them before any merge. An approval sent while the gate ran, here while
-// it waited on the human's answer, is no approval of the new ask.
+// A gate run again on a press whose lines are the card's alone asks the merge again with them beside
+// the earlier lines. An approval sent while the gate ran is no approval of the new ask.
 func TestWorkflowPressFilesTheGatesCardLines(t *testing.T) {
 	const late = "Criterion no_proof has no stored proof: the prover filed before a later revision added it."
 	g, holds := regateHarness(t, []Unjudged{{Gate: []string{"no_proof"}}, {}})
@@ -1704,44 +1644,43 @@ func TestWorkflowPressAskAgainKeepsWhyAHuman(t *testing.T) {
 	}
 }
 
-// A judgement call that fails again on the press leaves its criterion
-// without a row: the merge asks again with the card's line naming the
-// failure and holds, the gate's to settle on the next press.
-func TestWorkflowPressHoldsAJudgementTheCallLeftOpen(t *testing.T) {
+// A press that leaves a criterion without a row holds the merge, and no merge runs. A criterion that
+// only a human judges holds in the human's words and runs neither the gate nor a model review.
+func TestWorkflowPressHoldsACriterionWithoutARow(t *testing.T) {
 	const failed = "criterion reads_calm: the judgement over reads_calm.html at c1 gave no verdict: timed out"
-	g, holds := regateHarness(t, []Unjudged{{Gate: []string{"reads_calm"}}})
-	g.criteria = []CriteriaResult{{Card: []string{failed}}}
-	g.onSessions(pushed("s1", "c1"))
-	g.onChecks(ChecksResult{State: ChecksSuccess})
-	g.signalAfter(time.Hour, SignalApproved, TaskSignal{Author: "sebastian", PR: 9})
-	g.signalAfter(24*time.Hour, SignalIssueClosed, TaskSignal{Author: "sebastian"})
-	if final := g.run(t); final != "closed" {
-		t.Fatalf("final = %q, finals %v", final, g.finals)
-	}
-	if want := "policy, repro c1, review c1, criteria c1, approval c1, criteria c1, approval c1, hold"; strings.Join(g.steps, ", ") != want {
-		t.Fatalf("steps = %v, want %s", g.steps, want)
-	}
-	if !slices.Equal(*holds, []string{"9 c1 sebastian"}) || len(g.merges) != 0 || !slices.Contains(g.approvals[1].WhyHuman, failed) {
-		t.Fatalf("holds %v, merges %v, approvals %+v: want the ask with the failure and the hold", *holds, g.merges, g.approvals)
-	}
-}
-
-// A gate run again that still leaves a criterion of its own without a
-// row holds the merge.
-func TestWorkflowPressHoldsAGateCriterionLeftWithoutARow(t *testing.T) {
-	g, holds := regateHarness(t, []Unjudged{{Gate: []string{"size_bound"}}})
-	g.onSessions(pushed("s1", "c1"))
-	g.onChecks(ChecksResult{State: ChecksSuccess})
-	g.signalAfter(time.Hour, SignalApproved, TaskSignal{Author: "sebastian", PR: 9})
-	g.signalAfter(24*time.Hour, SignalIssueClosed, TaskSignal{Author: "sebastian"})
-	if final := g.run(t); final != "closed" {
-		t.Fatalf("final = %q, finals %v", final, g.finals)
-	}
-	if want := "policy, repro c1, review c1, criteria c1, approval c1, criteria c1, hold"; strings.Join(g.steps, ", ") != want {
-		t.Fatalf("steps = %v, want %s", g.steps, want)
-	}
-	if !slices.Equal(*holds, []string{"9 c1 sebastian"}) || len(g.merges) != 0 {
-		t.Fatalf("holds %v, merges %v: want the one hold", *holds, g.merges)
+	for _, tc := range []struct {
+		name     string
+		unjudged Unjudged
+		criteria []CriteriaResult
+		closeAt  time.Duration
+		steps    string
+		why      string // "": not asserted
+	}{
+		{"a gate criterion", Unjudged{Gate: []string{"size_bound"}}, nil, 24 * time.Hour,
+			"policy, repro c1, review c1, criteria c1, approval c1, criteria c1, hold", ""},
+		{"a human row", Unjudged{Human: []string{"pages_ok"}}, nil, 2 * time.Hour,
+			"policy, repro c1, review c1, criteria c1, approval c1, hold", ""},
+		{"a judgement the call left open", Unjudged{Gate: []string{"reads_calm"}}, []CriteriaResult{{Card: []string{failed}}}, 24 * time.Hour,
+			"policy, repro c1, review c1, criteria c1, approval c1, criteria c1, approval c1, hold", failed},
+	} {
+		g, holds := regateHarness(t, []Unjudged{tc.unjudged})
+		g.criteria = tc.criteria
+		g.onSessions(pushed("s1", "c1"))
+		g.onChecks(ChecksResult{State: ChecksSuccess})
+		g.signalAfter(time.Hour, SignalApproved, TaskSignal{Author: "sebastian", PR: 9})
+		g.signalAfter(tc.closeAt, SignalIssueClosed, TaskSignal{Author: "sebastian"})
+		if final := g.run(t); final != "closed" {
+			t.Fatalf("%s: final = %q, finals %v", tc.name, final, g.finals)
+		}
+		if got := strings.Join(g.steps, ", "); got != tc.steps {
+			t.Fatalf("%s: steps = %v, want %s", tc.name, g.steps, tc.steps)
+		}
+		if !slices.Equal(*holds, []string{"9 c1 sebastian"}) || len(g.merges) != 0 {
+			t.Fatalf("%s: holds %v, merges %v: want the one hold, no merge", tc.name, *holds, g.merges)
+		}
+		if tc.why != "" && !slices.Contains(g.approvals[1].WhyHuman, tc.why) {
+			t.Fatalf("%s: approvals %+v: want the ask with the failure", tc.name, g.approvals)
+		}
 	}
 }
 
@@ -1766,25 +1705,6 @@ func TestWorkflowPressAsksThroughTheGatesEscalation(t *testing.T) {
 	}
 }
 
-// A press whose never-judged criteria are a human's holds the merge, its
-// words the human's, and runs neither the gate nor a model review.
-func TestWorkflowPressHoldsForAHumanRow(t *testing.T) {
-	g, holds := regateHarness(t, []Unjudged{{Human: []string{"pages_ok"}}})
-	g.onSessions(pushed("s1", "c1"))
-	g.onChecks(ChecksResult{State: ChecksSuccess})
-	g.signalAfter(time.Hour, SignalApproved, TaskSignal{Author: "sebastian", PR: 9})
-	g.signalAfter(2*time.Hour, SignalIssueClosed, TaskSignal{Author: "sebastian"})
-	if final := g.run(t); final != "closed" {
-		t.Fatalf("final = %q, finals %v", final, g.finals)
-	}
-	if want := "policy, repro c1, review c1, criteria c1, approval c1, hold"; strings.Join(g.steps, ", ") != want {
-		t.Fatalf("steps = %v, want %s", g.steps, want)
-	}
-	if !slices.Equal(*holds, []string{"9 c1 sebastian"}) || len(g.merges) != 0 {
-		t.Fatalf("holds %v, merges %v: want the one hold, no merge", *holds, g.merges)
-	}
-}
-
 // A review whose every finding the grep dropped starts no session: the
 // pull request goes to the approval card with the drops, and the verdict
 // stays concerns, so the merge rule auto does not merge it.
@@ -1804,10 +1724,8 @@ func TestWorkflowDroppedFindingsStartNoSession(t *testing.T) {
 	}
 }
 
-// A gate's findings meet the check-in before the next session is bought:
-// the review's finding reaches the ask with its source, the review and
-// the gates that raised it, and a check-in that needs a human ends the
-// round as the ask — no third session runs.
+// A gate's findings meet the check-in before the next session is bought. The ask carries the finding
+// with its source, and a check-in that needs a human ends the round as the ask, with no third session.
 func TestWorkflowGateFindingsRunTheCheckin(t *testing.T) {
 	finding := "a.go: x is missing"
 	g := newGateHarness(t, func(g *gateHarness) {
@@ -1859,10 +1777,8 @@ func TestWorkflowGateFindingsRunTheCheckin(t *testing.T) {
 	}
 }
 
-// A round whose every finding the check-in dropped verifies the same head
-// again: the re-review reads the drop record as its earlier input, and
-// only its own approve merges — one approval, one merge, no session on
-// the dropped round.
+// A round whose every finding the check-in dropped verifies the same head again. The re-review reads
+// the drop record as its earlier input, and only its own approve merges, with no session on the round.
 func TestWorkflowCheckinDroppedVerifiesAgain(t *testing.T) {
 	finding := "a.go: x is missing"
 	g := newGateHarness(t, func(g *gateHarness) {
@@ -1890,10 +1806,8 @@ func TestWorkflowCheckinDroppedVerifiesAgain(t *testing.T) {
 	}
 }
 
-// The human's overrule of the review answers the check-in's stop with a
-// re-verify that carries a drop verdict on the review's finding: the run
-// takes the head through the gates again with no session, the re-review
-// reads the drop record as its earlier input, and its approve merges.
+// The human's overrule of the review answers the check-in's stop with a re-verify that carries a drop
+// verdict. The run takes the head through the gates again with no session, and the re-review's approve merges.
 func TestWorkflowOverruleReverifiesOnTheDropRecord(t *testing.T) {
 	finding := "a.go: x is missing"
 	g := newGateHarness(t, func(g *gateHarness) {
@@ -2002,12 +1916,8 @@ func TestWorkflowConfirmedTwiceGoesToTheHuman(t *testing.T) {
 	}
 }
 
-// A restart keeps the check-in's priors: the verdicts the timeline holds
-// come back as the priors the next check-in's ask counts, so a finding
-// confirmed before the restart cannot be confirmed again unnoticed. The
-// resume's own verification of the pushed head raises the finding, and
-// the session it sends back counts the confirmation the earlier run's
-// check-in left.
+// A restart keeps the check-in's priors: the verdicts on the timeline come back as the priors the
+// next check-in's ask counts. A finding confirmed before the restart cannot be confirmed again unnoticed.
 func TestWorkflowRestartKeepsCheckinPriors(t *testing.T) {
 	finding := "a.go: x is missing"
 	g := newGateHarness(t, func(g *gateHarness) {
@@ -2075,11 +1985,8 @@ func TestWorkflowChecksFindingsDroppedEndOnTheCard(t *testing.T) {
 	}
 }
 
-// The check-in's handover replaces the stop lines: a no-push session that
-// ran a check-in hands the next session its own findings without the
-// branch line and the agent's last message, and the handover step records
-// the note; with no check-in coming, handoverLines stands (the existing
-// no-push tests pin that).
+// The check-in's handover replaces the stop lines. A no-push session that ran a check-in hands the next
+// session its own findings, and the handover step records the note. With no check-in, handoverLines stands.
 func TestWorkflowHandoverReplacesHandoverLines(t *testing.T) {
 	finding := "a.go: x is missing"
 	g := newGateHarness(t, func(g *gateHarness) {
@@ -2114,10 +2021,8 @@ func TestWorkflowHandoverReplacesHandoverLines(t *testing.T) {
 	}
 }
 
-// A hold-out red at the head goes to the settlement before the criteria
-// gate's verdict stands: the settlement's spec question asks the human,
-// the answer runs the gate again on the same commit, and green then the
-// card goes to its approval and merges.
+// A hold-out red at the head goes to the settlement before the criteria gate's verdict stands. The
+// answer runs the gate again on the same commit, and green then the card goes to its approval and merges.
 func TestWorkflowHoldoutSettlementAsksAndTheAnswerRunsTheGateAgain(t *testing.T) {
 	ask := "hold-out door_state asks a question the spec cannot settle: must the log keep the key id?"
 	g := newGateHarness(t, func(g *gateHarness) {
@@ -2170,10 +2075,8 @@ func TestWorkflowHoldoutSettlementRealGapRoutesTheCardToASession(t *testing.T) {
 	}
 }
 
-// A head over the card's line bound is refused to the agent, however the
-// over-bound diff was made: no approval is asked on it, the finding
-// goes back, and the card continues when the agent brings the head
-// under the bound (or a human extends it).
+// A head over the card's line bound is refused to the agent, however the diff was made. No approval
+// is asked, and the card continues when the agent brings the head under the bound or a human extends it.
 func TestWorkflowOverTheCardLineBoundIsFindingsNotApproval(t *testing.T) {
 	over := "the pull request's diff is 20 lines over the card's 300-line bound. Merge main, run the checks, and push again. If the merge cannot fit, the card closes into a successor"
 	g := newGateHarness(t)

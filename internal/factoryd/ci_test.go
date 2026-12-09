@@ -128,10 +128,8 @@ func testCIConfig() CIConfig {
 	}
 }
 
-// The default job deadline leaves a cold three-image compile its room:
-// run 2376 outran the old 45-minute activeDeadlineSeconds at 44m26s
-// while each buildctl still had its own 2700-second budget (roadmap
-// 203, step 3).
+// The default job deadline leaves a cold three-image compile its room, beyond the
+// 45-minute deadline that a cold build outran.
 func TestCIConfigDefaultJobTimeoutIsAnHour(t *testing.T) {
 	var c CIConfig
 	c.setDefaults()
@@ -140,10 +138,8 @@ func TestCIConfigDefaultJobTimeoutIsAnHour(t *testing.T) {
 	}
 }
 
-// pr.yml's job check ends itself before its pod's deadline, so the runner
-// fails it with a log that says so, rather than the kubelet killing the
-// pod: its timeout-minutes leaves the pod 5 minutes of its deadline to
-// start, to check out and to report.
+// pr.yml's job check ends itself before its pod's deadline, so the runner fails it with a
+// log that says so. Its timeout-minutes leaves the pod 5 minutes to start, check out and report.
 func TestPullRequestCheckEndsBeforeItsPod(t *testing.T) {
 	data, err := os.ReadFile("../../.forgejo/workflows/pr.yml")
 	if err != nil {
@@ -378,41 +374,20 @@ func TestCISpawnerCapCountsUnreadableNamespacesAsLive(t *testing.T) {
 	}
 }
 
-func TestCISpawnerReconcileTearsDownSucceededPod(t *testing.T) {
-	kube := newFakeKube()
-	hub := &ciHub{jobs: []CIJob{{ID: 5, RunsOn: []string{"pr-untrusted"}, Status: "waiting"}}}
-	spawner := newTestCISpawner(t, kube, hub)
-	spawner.poll(context.Background())
-	ns := "factory-agents-ci-5"
-	kube.pods[ns+"/"+ciPodName].phase = "Succeeded"
-
-	spawner.reconcile(context.Background(), codeCIRepos, &runnerStarts{})
-
-	if _, ok := kube.namespaces[ns]; ok {
-		t.Fatal("finished namespace survived reconcile")
-	}
-	if len(hub.deleted) != 1 {
-		t.Fatalf("deleted registrations = %v, want the runner removed", hub.deleted)
-	}
-}
-
-// A pod that hit activeDeadlineSeconds reads as Failed with no special
-// casing: the same teardown path as a normal failure applies.
-func TestCISpawnerReconcileTearsDownFailedPod(t *testing.T) {
-	kube := newFakeKube()
-	hub := &ciHub{jobs: []CIJob{{ID: 15, RunsOn: []string{"pr-untrusted"}, Status: "waiting"}}}
-	spawner := newTestCISpawner(t, kube, hub)
-	spawner.poll(context.Background())
-	ns := "factory-agents-ci-15"
-	kube.pods[ns+"/"+ciPodName].phase = "Failed"
-
-	spawner.reconcile(context.Background(), codeCIRepos, &runnerStarts{})
-
-	if _, ok := kube.namespaces[ns]; ok {
-		t.Fatal("deadline-exceeded namespace survived reconcile")
-	}
-	if len(hub.deleted) != 1 {
-		t.Fatalf("deleted registrations = %v, want the runner removed", hub.deleted)
+// A pod that succeeded or failed, as one past activeDeadlineSeconds reads,
+// has its namespace and its runner registration torn down.
+func TestCISpawnerReconcileTearsDownAFinishedPod(t *testing.T) {
+	for id, phase := range map[int64]string{5: "Succeeded", 15: "Failed"} {
+		kube := newFakeKube()
+		hub := &ciHub{jobs: []CIJob{{ID: id, RunsOn: []string{"pr-untrusted"}, Status: "waiting"}}}
+		spawner := newTestCISpawner(t, kube, hub)
+		spawner.poll(context.Background())
+		ns := fmt.Sprintf("factory-agents-ci-%d", id)
+		kube.pods[ns+"/"+ciPodName].phase = phase
+		spawner.reconcile(context.Background(), codeCIRepos, &runnerStarts{})
+		if _, ok := kube.namespaces[ns]; ok || len(hub.deleted) != 1 {
+			t.Errorf("%s pod: namespace survived %v, deleted registrations %v, want it gone and the runner removed", phase, ok, hub.deleted)
+		}
 	}
 }
 
@@ -433,12 +408,9 @@ func (w *nsWatch) PutPodDeath(ctx context.Context, d PodDeath) error {
 	return w.fakeClusterStore.PutPodDeath(ctx, d)
 }
 
-// A runner pod's end is a death record under its runner's registration
-// UUID, stored before its namespace goes: a pod that ended Failed, one
-// that ended Succeeded while the kernel's lines name a kill of its UID,
-// and one deleted outside the factory, whose events show it existed. A
-// pod that ended Succeeded with no kill gets none, and nor does one the
-// namespace never held.
+// A runner pod's end is a death record under its runner's registration UUID, stored before
+// its namespace goes. It covers a Failed pod, a Succeeded pod the kernel killed and a pod
+// deleted outside the factory. A Succeeded pod with no kill, or one never held, gets none.
 func TestCISpawnerRecordsAPlatformEnd(t *testing.T) {
 	const uid = "0b6f2f6e-7c1a-4a43-9a51-2f2d2b4e8c11"
 	started := time.Now().Add(-10 * time.Minute).UTC().Truncate(time.Second)
@@ -605,10 +577,8 @@ func TestCISpawnerReconcileIgnoresAgentNamespaces(t *testing.T) {
 	}
 }
 
-// Roadmap 143: teardown deletes the job's namespace asynchronously, so it
-// stays Terminating while its RoleBinding factoryd needs is already gone.
-// reconcile must not read such a namespace's pod status (a 403), must not
-// log it, and must not count it as live against MaxConcurrent. A Forbidden
+// Teardown deletes a job's namespace asynchronously, so it stays Terminating after its
+// RoleBinding is gone. Reconcile must not read, log or count such a namespace. A Forbidden
 // on a namespace that is not being deleted still logs and fails closed.
 func TestCISpawnerReconcileSkipsTerminatingNamespaces(t *testing.T) {
 	kube := newFakeKube()
@@ -755,10 +725,8 @@ func TestCIEgressSpecAllowlist(t *testing.T) {
 	}
 }
 
-// A project's runner reaches its staging namespace's pods on 80, 443 and
-// 8080 and resolves the Services there only when it is granted staging (a
-// smoke runner whose run is a push to main); every other runner of a
-// project with staging keeps exactly the project policy.
+// A runner reaches its staging namespace's pods on 80, 443 and 8080 and resolves the
+// Services there only when it is granted staging. Every other runner keeps the project policy.
 func TestCIEgressReachesStagingOnlyWhenGranted(t *testing.T) {
 	s := &CISpawner{cfg: testCIConfig()}
 	const before = `{"egress":[{"toEndpoints":[{"matchLabels":{"k8s:app.kubernetes.io/name":"forgejo","k8s:io.kubernetes.pod.namespace":"forgejo"}}],"toPorts":[{"ports":[{"port":"3000","protocol":"TCP"}]}]},{"toEndpoints":[{"matchLabels":{"k8s:app.kubernetes.io/name":"athens","k8s:io.kubernetes.pod.namespace":"platform"}}],"toPorts":[{"ports":[{"port":"3000","protocol":"TCP"}]}]},{"toFQDNs":[{"matchName":"data.forgejo.org"},{"matchName":"registry.npmjs.org"}],"toPorts":[{"ports":[{"port":"443","protocol":"TCP"}]}]},{"toEndpoints":[{"matchLabels":{"k8s:io.kubernetes.pod.namespace":"kube-system","k8s:k8s-app":"kube-dns"}}],"toPorts":[{"ports":[{"port":"53","protocol":"ANY"}],"rules":{"dns":[{"matchName":"data.forgejo.org"},{"matchName":"registry.npmjs.org"},{"matchName":"forgejo-http.forgejo.svc.cluster.local"},{"matchName":"athens.platform.svc.cluster.local"},{"matchName":"factoryd.factory.svc.cluster.local"},{"matchName":"forgejo-ssh.forgejo.svc.cluster.local"}]}}]},{"toEndpoints":[{"matchLabels":{"k8s:app.kubernetes.io/name":"forgejo","k8s:io.kubernetes.pod.namespace":"forgejo"}}],"toPorts":[{"ports":[{"port":"2222","protocol":"TCP"}]}]},{"toEndpoints":[{"matchLabels":{"k8s:app":"factoryd","k8s:io.kubernetes.pod.namespace":"factory"}}],"toPorts":[{"ports":[{"port":"8080","protocol":"TCP"}]}]}],"egressDeny":[{"toCIDR":["169.254.169.254/32"]}],"endpointSelector":{"matchLabels":{"app.kubernetes.io/name":"ci-runner"}}}`
@@ -795,11 +763,8 @@ func TestCISpawnerPullSecretCopiedNoOtherCredentials(t *testing.T) {
 	}
 }
 
-// The factoryd-task ClusterRole grants only create, not get, on secrets:
-// a Forbidden read of the registration secret
-// must not be mistaken for "no secret was ever written" — the namespace
-// must survive so the next reconcile tick retries the read, instead of
-// silently losing the deregistration forever.
+// A Forbidden read of the registration secret must not be mistaken for "no secret was
+// ever written". The namespace survives so the next reconcile tick retries the read.
 func TestCISpawnerReconcileRetriesForbiddenRegistrationRead(t *testing.T) {
 	kube := newFakeKube()
 	hub := &ciHub{jobs: []CIJob{{ID: 8, RunsOn: []string{"pr-untrusted"}, Status: "waiting"}}}
@@ -829,11 +794,8 @@ func TestCISpawnerReconcileRetriesForbiddenRegistrationRead(t *testing.T) {
 	}
 }
 
-// A crash between RegisterCIRunner succeeding and any local write (the
-// namespace, the registration secret) leaves an orphaned Forgejo
-// registration with nothing local to recover it from. Forgejo's own runner list is the only record that survives that
-// crash: reconcile must find and deregister a runner named for a job that
-// has no namespace.
+// A crash after RegisterCIRunner and before any local write leaves an orphaned Forgejo
+// registration. Reconcile finds it in Forgejo's runner list and deregisters it.
 func TestCISpawnerReconcileSweepsOrphanRunnerRegistration(t *testing.T) {
 	kube := newFakeKube()
 	hub := &ciHub{}
@@ -894,10 +856,8 @@ func podContainer(t *testing.T, kube *fakeKube, ns string) (spec, container map[
 	return spec, spec["containers"].([]any)[0].(map[string]any)
 }
 
-// A pr-untrusted-build job gets a throwaway VM: the runner
-// pod, in a restricted namespace like every CI job, carries the VM's
-// address and a mounted client pair, and its egress admits exactly that
-// VM on the buildkitd port.
+// A pr-untrusted-build job gets a throwaway VM. Its runner pod carries the VM's address and
+// a mounted client pair, and its egress admits exactly that VM on the buildkitd port.
 func TestCISpawnerBuildJobGetsBuildVM(t *testing.T) {
 	kube := newFakeKube()
 	hub := &ciHub{jobs: []CIJob{{ID: 50, RunsOn: []string{"pr-untrusted-build"}, Status: "waiting"}}}
@@ -1400,10 +1360,8 @@ func TestCISpawnerBuildRunnerWaitsForBuildkitdAndReportsReady(t *testing.T) {
 	}
 }
 
-// A build VM whose buildkitd never answers fails its pod in the init
-// container, before the runner takes the job (#209, 2.28.143.173): the job
-// gets a second VM at once, whose init container lets the runner start
-// and pr.yml fail loudly if it stays silent too; no third VM.
+// A build VM whose buildkitd never answers fails its pod in the init container. The job
+// gets a second VM at once, whose init container lets the runner start, and no third VM.
 func TestCISpawnerReplacesASilentBuildVMOnce(t *testing.T) {
 	kube := newFakeKube()
 	hub := &ciHub{jobs: []CIJob{{ID: 56, RunsOn: []string{"pr-untrusted-build"}, Status: "waiting"}}}
@@ -1448,12 +1406,9 @@ func TestCISpawnerOrdinaryRunnerHasNoInitContainer(t *testing.T) {
 	}
 }
 
-// Task 65: the spawner serves every project agents work on,
-// each with its Actions token (the seed project's seeded registrar token,
-// the factory project's factory-projects token); a runner registers in,
-// and is deleted from, the repository whose job it serves. A project on
-// agents none, one before register-project and a row without a file get
-// no runner.
+// The spawner serves every project agents work on, each with its own Actions token. A
+// runner registers in, and is deleted from, the repository whose job it serves. A project
+// without agents, one not yet registered and a row without a file get no runner.
 func TestCISpawnerServesEveryProjectRepository(t *testing.T) {
 	var mu sync.Mutex
 	var calls []string
@@ -1647,14 +1602,9 @@ var demoRuns = []ActionRun{{ID: 70, Index: 7, Event: "push", PrettyRef: "main", 
 	{ID: 100, Index: 10, Event: "pull_request", PrettyRef: "main", EventPayload: `{"action":"opened","number":4}`},
 	{ID: 110, Index: 11, Event: "push", PrettyRef: "main", EventPayload: `{"ref":"refs/tags/main"}`}}
 
-// A staging project's <project>-smoke job gets a runner bound to the job's
-// attempt, labelled the smoke runner and with its handle, without staging
-// and without the project's CI cache, which pull request jobs write. Once
-// it took the job, staging's egress follows only when the job's run, read
-// by its own fields, is a push to main; any other run's runner is torn
-// down, the reason logged once. A job without a handle is never served; a
-// bound runner whose job is gone, or whose job waits again as another
-// attempt, is torn down.
+// A staging project's smoke job gets a runner bound to the job's attempt, without staging
+// and without the CI cache. Staging's egress follows only when the job's run is a push to
+// main. Any other runner, and a job without a handle or whose attempt changed, is torn down.
 func TestCISpawnerServesTheSmokeJobOnlyForAPushToMain(t *testing.T) {
 	logs := captureLog(t)
 	kube := newFakeKube()
@@ -1763,11 +1713,8 @@ func TestCISpawnerServesTheSmokeJobOnlyForAPushToMain(t *testing.T) {
 	}
 }
 
-// Staging stays closed while factoryd cannot tie the running attempt to
-// the runner or read its run: the job running as another attempt than the
-// runner's, its task not yet among the newest (logged once per attempt),
-// the runs unreadable, the policy not applied. The runner keeps its
-// namespace, and staging opens once the run reads as a push to main.
+// Staging stays closed while factoryd cannot tie the running attempt to the runner or read
+// its run. The runner keeps its namespace, and staging opens once the run reads as a push to main.
 func TestCISpawnerKeepsStagingClosedUntilItReadsThePush(t *testing.T) {
 	logs := captureLog(t)
 	kube := newFakeKube()
@@ -1843,10 +1790,8 @@ func TestCISpawnerTeardownOfAnOldNamespace(t *testing.T) {
 	}
 }
 
-// Main's jobs stay off the shared cache, so their GOCACHE, GOPATH
-// and npm cache fill the pod's own tmp emptyDir: a real app's cold checks
-// pass 1 GiB and the kubelet killed the pod mid-download (round 2's exit
-// test, linkshort3 runs 1 to 22). The limit holds a cold checks run.
+// Main's jobs stay off the shared cache, so their caches fill the pod's own tmp emptyDir.
+// The limit holds a real app's cold checks run.
 func TestCIRunnerTmpHoldsAColdMainChecksRun(t *testing.T) {
 	spawner := newTestCISpawner(t, newFakeKube(), &ciHub{})
 	pod, _ := spawner.runnerPodSpec(ciJobKind{label: "pr-untrusted"}, CIRepo{}, nil, false)["spec"].(map[string]any)
@@ -1865,10 +1810,9 @@ func TestCIRunnerTmpHoldsAColdMainChecksRun(t *testing.T) {
 	t.Fatal("no tmp emptyDir with a size limit found")
 }
 
-// The runner pod's memory limit, the namespace quota's limits.memory and
-// the LimitRange's max are one value, above the 4Gi that vet of the
-// largest package outgrew; a job no project file sizes requests 1Gi, and
-// the quota lets a sized job request up to the limit.
+// The runner pod's memory limit, the namespace quota's limits.memory and the LimitRange's
+// max are one value, above the 4Gi that vet of the largest package outgrew. A job no project
+// file sizes requests 1Gi, and the quota lets a sized job request up to the limit.
 func TestCIMemoryLimitFitsTheSuitesPeak(t *testing.T) {
 	kube := newFakeKube()
 	hub := &ciHub{jobs: []CIJob{{ID: 51, RunsOn: []string{"pr-untrusted"}, Status: "waiting"}}}
@@ -1903,11 +1847,8 @@ func TestCIMemoryLimitFitsTheSuitesPeak(t *testing.T) {
 	}
 }
 
-// The pull-request workflow's GOMEMLIMIT leaves the pod room beside the Go
-// processes it bounds: Postgres, the runner, gVisor's own memory and the
-// page cache of the build. The compile of internal/factoryd's test binary
-// peaked at 3287 MiB under 3000MiB, and the kernel kept the pod alive at
-// 5Gi; without the limit it peaked at 4987 MiB and the pod was killed.
+// The pull-request workflow's GOMEMLIMIT leaves the pod room beside the Go processes it
+// bounds: Postgres, the runner, gVisor's memory and the build's page cache.
 func TestPullRequestJobsKeepGoUnderThePodLimit(t *testing.T) {
 	data, err := os.ReadFile("../../.forgejo/workflows/pr.yml")
 	if err != nil {
@@ -2000,10 +1941,8 @@ func (r *pullRig) failPull() {
 
 const pullDenied = `Back-off pulling image "git.example/sf/ci-runner:1": unauthorized: authentication required`
 
-// A runner pod the spawner has seen fail its pull for longer than
-// ciPullWait gives its room back: its namespace is deleted, and the job
-// spawns again with a copy of the pull secret as it reads then. The log
-// names the pod, the job, the reason and the pull's message.
+// A runner pod that failed its pull for longer than ciPullWait gives its room back. Its
+// namespace is deleted and the job spawns again. The log names the pod, job, reason and message.
 func TestCISpawnerTearsDownARunnerThatCannotPullItsImage(t *testing.T) {
 	r := newPullRig(t, 61)
 	r.waits("ImagePullBackOff")
@@ -2031,11 +1970,8 @@ func TestCISpawnerTearsDownARunnerThatCannotPullItsImage(t *testing.T) {
 	}
 }
 
-// The wait counts from the poll that first saw the pull fail, not from the
-// pod's start: a pod that started 10 minutes ago and fails its pull now
-// stays, and goes 4 minutes after that. A pull seen failing for 2 minutes
-// stays, a pull that goes on starts the wait anew, and a pod whose
-// container is being created has failed no pull.
+// The wait counts from the poll that first saw the pull fail, not from the pod's start.
+// A pull that goes on starts the wait anew, and a pod whose container is being created has failed no pull.
 func TestCISpawnerCountsThePullWaitFromTheFirstFailureItSaw(t *testing.T) {
 	stays := func(t *testing.T, r *pullRig, when string) {
 		t.Helper()
@@ -2075,10 +2011,8 @@ func TestCISpawnerCountsThePullWaitFromTheFirstFailureItSaw(t *testing.T) {
 	})
 }
 
-// A job whose runner could not pull its image ciPullTries times gets no
-// pod at once: every poll's log says the image cannot be pulled, why, and
-// when the next try comes, not that storage is short. After ciPullRetry
-// the job gets one more pod, and one more failure waits again.
+// A job whose runner could not pull its image ciPullTries times gets no pod at once, and
+// every poll's log says why and when the next try comes. After ciPullRetry it gets one more pod.
 func TestCISpawnerRetriesSlowlyARunnerWhoseImageCannotBePulled(t *testing.T) {
 	r := newPullRig(t, 63)
 	r.failPull() // torn down at 10:04, spawned again
@@ -2254,14 +2188,9 @@ func pending(t *testing.T, kube *fakeKube, ns string, since time.Time, reason, m
 	p.phase, p.conditions = "Pending", []PodCondition{c}
 }
 
-// A runner pod that stays Pending for ciStartWait from the decision on its
-// scheduling hands the cause it waits on to the raise: a claim of its
-// namespace that is not bound, with the claim's newest event, else the
-// scheduler's refusal with the pod's newest event. Each cause is one hold,
-// its pods one line each, from the first pod's wait plus ciStartWait. A pod
-// Pending for less hands nothing. Each poll says whether a runner pod runs
-// or no job waits for one, and a poll that could not read a pod hands
-// nothing over.
+// A runner pod Pending for ciStartWait hands the cause it waits on to the raise: an unbound
+// claim with its newest event, else the scheduler's refusal. A pod Pending for less, or
+// one that could not be read, hands nothing. Each cause is one hold, its pods one line each.
 func TestCISpawnerRaisesWhatItsRunnerPodsWaitOn(t *testing.T) {
 	ctx := context.Background()
 	kube := newFakeKube()
@@ -2336,10 +2265,8 @@ func TestCISpawnerRaisesWhatItsRunnerPodsWaitOn(t *testing.T) {
 	}
 }
 
-// A job whose runner pods failed their pull ciPullTries times is a cause of
-// its own while it waits: its line names the job, the tries and the last
-// pull's reason, from the poll that gave up. Once Forgejo lists the job as
-// no longer waiting, it holds nothing, and no job waits.
+// A job whose runner pods failed their pull ciPullTries times is a cause of its own while it
+// waits, and its line names the job, the tries and the last reason. Once Forgejo no longer lists it waiting, it holds nothing.
 func TestCISpawnerRaisesAPullItGaveUpOn(t *testing.T) {
 	r := newPullRig(t, 63)
 	var holds []RunnerHold

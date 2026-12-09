@@ -102,12 +102,9 @@ func TestAWakesFailureStaysInItsThread(t *testing.T) {
 	}
 }
 
-// A wake turn whose call the model refuses for good hands up at once the
-// cases its thread's wakes named, so no rung 2 step waits out its bound
-// for an answer that cannot come: a 400 calls the hand-up with case 7 and
-// the refusal's words. A failure a later call may pass is no verdict: a
-// 429 and a model that cannot be reached (503) put case 7 on the
-// provider's wait with the failure's words, once, and hand nothing up.
+// A wake turn whose call the model refuses for good hands up at once the cases its thread's
+// wakes named, so no rung 2 step waits out its bound: a 400 calls the hand-up. A failure a
+// later call may pass (429, 503) puts the case on the provider's wait, once, and hands nothing up.
 func TestARefusedWakeHandsItsCasesUp(t *testing.T) {
 	for _, tc := range []struct {
 		status string
@@ -148,13 +145,9 @@ func TestARefusedWakeHandsItsCasesUp(t *testing.T) {
 	}
 }
 
-// A provider that refuses a wake's call is not a verdict: the turn waits
-// the factory's provider backoff, 2 then 4 minutes, and makes the same
-// call again; when the provider answers, the turn answers. One that stays
-// down through the third wait, 8 minutes, ends the turn with the provider's
-// last words, and no retry turn follows: each failure put the cases on the
-// provider's wait with its words, and the failure text reads the ladder
-// again.
+// A provider that refuses a wake's call is not a verdict: the turn waits the provider
+// backoff and makes the same call again. One that stays down through the third wait ends the
+// turn with the provider's last words, and each failure puts the cases on the provider's wait.
 func TestAWakeRetriesAProviderThatRefuses(t *testing.T) {
 	for name, replies := range map[string][][]string{
 		"answers on the third call": {{"STATUS 429 rate limited"}, {"STATUS 503 upstream down"}, {say("I looked.")}},
@@ -210,11 +203,9 @@ func TestAWakeRetriesAProviderThatRefuses(t *testing.T) {
 	}
 }
 
-// The inbox takes presses only, so an ask there without choices is
-// refused, naming choices and attach_analysis, and stores no ask row,
-// whatever started the turn: a wake or a press. A wake in a thread of the
-// human's own hears the ask's plain bounds instead, and an ask with
-// choices asks in the inbox as anywhere.
+// The inbox takes presses only, so an ask there without choices is refused, naming choices
+// and attach_analysis, and stores no ask row. A wake in a thread of the human's own hears the
+// ask's plain bounds instead, and an ask with choices asks in the inbox as anywhere.
 func TestInboxAskNeedsChoices(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	instructed(t, chat, "sf/code", "sebastian", "new_card", "escalate")
@@ -404,10 +395,9 @@ func TestStartWakeRefusalNamesAVenueThatIsGone(t *testing.T) {
 	}
 }
 
-// A wake is the project agent's own turn: every Forgejo call of it goes
-// out as factory-chat with the project's chat token. The woken member's
-// login, whose tokens here expire within the refresh margin, is neither
-// read nor refreshed.
+// A wake is the project agent's own turn: every Forgejo call of it goes out as factory-chat
+// with the project's chat token. The woken member's login, whose tokens here are expiring, is
+// neither read nor refreshed.
 func TestAWakeActsAsTheChatBot(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	r.fg.expiresIn = 30
@@ -472,14 +462,9 @@ func TestAWakeOnAProjectWithoutAChatTokenIsRefused(t *testing.T) {
 	}
 }
 
-// An approval the agent decided is the factory's own, in a wake or
-// unconfirmed in a member's turn: the merge request's approval goes to the
-// workflow as factory-chat's, and no review is posted (the merge gate's
-// review carries it at the merge). A red-checks request reads only the
-// head's checks, with the turn's token. A resource request is decided as
-// factory-chat. The events stay the woken or chatting member's, decided by
-// the agent. What the member decides stays theirs: their review, their
-// name.
+// An approval the agent decided is the factory's own, in a wake or unconfirmed in a member's
+// turn: it goes to the workflow as factory-chat's and posts no review. What the member
+// decides stays theirs: their review, their name.
 func TestAnApprovalTheAgentDecidedIsTheFactorysOwn(t *testing.T) {
 	inWake := func(t *testing.T, r *rig) actor {
 		t.Helper()
@@ -610,12 +595,9 @@ func mergeWake(t *testing.T, rule string, inbox bool, setup func(*rig), replies 
 	return r, chat, calls
 }
 
-// The inbox decides no merge at merge rule human: a wake's approve_merge
-// and deny_merge there refuse naming attach_analysis before any proposal
-// is stored, and the request stays pending. A wake-flagged turn on the
-// human's own thread, a fund's resume or a retry, proposes them as
-// before, and at merge rule auto the inbox's wake decides the merge as the
-// factory's own.
+// The inbox decides no merge at merge rule human: a wake's approve_merge and deny_merge
+// there refuse naming attach_analysis before any proposal is stored. A wake-flagged turn on
+// the human's own thread proposes them as before, and at merge rule auto the wake decides.
 func TestWakeApproveMergeRefusedOnMergeRuleHuman(t *testing.T) {
 	const refused = "Refused: A human approves merges on merge rule human: record what you found with `attach_analysis`."
 	merges := []string{call(1, "approve_merge", `{"task_id":"t-m"}`, "deny_merge", `{"task_id":"t-m","action":"reject","note":"The column breaks the index."}`)}
@@ -652,12 +634,9 @@ func TestWakeApproveMergeRefusedOnMergeRuleHuman(t *testing.T) {
 	}
 }
 
-// A merge request whose case climbs its rungs takes no decision in the
-// chat: in a human's thread approve_merge, deny_merge, rerun_checks,
-// tell_card on the card in review and answer_criteria on the merge's
-// criterion each refuse naming the case and its rung, before any
-// proposal; in rung 2's wake approve_merge refuses naming the case's own
-// ends. The card read says the case is open. The request stays pending.
+// A merge request whose case climbs its rungs takes no decision in the chat. In a human's
+// thread the merge tools refuse naming the case and its rung before any proposal, and in
+// rung 2's wake approve_merge refuses too. The card read says the case is open.
 func TestAClimbingMergeTakesNoDecisionInTheChat(t *testing.T) {
 	climbing := func(r *rig, task string, approval float64) {
 		r.tasks.mu.Lock()
@@ -742,10 +721,9 @@ func TestWakeApproveMergeAfterAHumanApprovedAnswers409(t *testing.T) {
 			result: "Refused: The question of #5 is approved by sebastian. A settled ask is done. `escalate` files a new one when you need a human."}})
 }
 
-// By hand: a card the agent files in a human's turn goes out as its
-// decider, factory-chat, with the project agent's token, and the
-// card_filed row names the human the intake makes its author; the human's
-// own filing goes out with their token.
+// A card the agent files in a human's turn goes out as factory-chat with the project agent's
+// token, and the card_filed row names the human as author. The human's own filing goes out
+// with their token.
 func TestTheAgentsFilingInAHumansTurnIsTheChatBots(t *testing.T) {
 	for _, c := range []struct{ decider, bearer string }{{"agent", "chat-token"}, {"member", "access-1"}} {
 		t.Run(c.decider, func(t *testing.T) {
@@ -772,11 +750,9 @@ func TestTheAgentsFilingInAHumansTurnIsTheChatBots(t *testing.T) {
 	}
 }
 
-// A card a wake files is the woken member's: the issue goes out as the
-// chat bot, and the console's card_filed row, which the intake reads for
-// the card's author (factoryd.Intake.Filings), names the member. When the
-// row cannot be written the issue would be no card: the console comments
-// why, closes it and refuses naming it.
+// A card a wake files is the woken member's: the issue goes out as the chat bot and the
+// card_filed row names the member. When the row cannot be written the console comments why,
+// closes the issue and refuses naming it.
 func TestAWakesFilingIsTheWokenMembers(t *testing.T) {
 	file := func(t *testing.T, r *rig) (int64, error) {
 		t.Helper()
@@ -827,11 +803,9 @@ func TestAWakesFilingIsTheWokenMembers(t *testing.T) {
 	})
 }
 
-// A merge denial the agent decided goes out under the chat identity,
-// whoever is online: in a member's turn at full auto the change request's
-// review, and the rejection's comment and close, carry the chat token, and
-// the request is decided by factory-chat. The member's own denial stays
-// theirs.
+// A merge denial the agent decided goes out under the chat identity, whoever is online: the
+// review, comment and close carry the chat token, and factory-chat decides the request. The
+// member's own denial stays theirs.
 func TestTheAgentsMergeDenialIsTheChatBots(t *testing.T) {
 	for _, tc := range []struct {
 		action, decider, bearer, by string

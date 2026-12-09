@@ -172,10 +172,8 @@ func (a *AcceptanceRig) pressBoardAnswer(t *testing.T, taskID string, ck *http.C
 	return a.Post("/tasks/"+taskID+"/answer", ck, form)
 }
 
-// TestBoardAnswerRidesOneMapping is the board's answer button end to
-// end: the press of a substantive choice on the human card's open
-// choice case answers 303 and reaches Act as the member with the
-// answer on the case's record, the one mapping the chat press rides.
+// The board's answer button end to end: a press of a substantive choice on the human card's open choice
+// case answers 303 and reaches Act with the answer on the case's record, the one mapping the chat press rides.
 func TestBoardAnswerRidesOneMapping(t *testing.T) {
 	r, _, _ := NewAcceptanceRig(t, false, nil)
 	ck, csrf := r.Login(t)
@@ -201,11 +199,8 @@ func TestBoardAnswerRidesOneMapping(t *testing.T) {
 	}
 }
 
-// TestExpiredRungCaseStillReadsOpen is the reader contract: a seeded
-// rung case whose step's due has passed the rung answer bound reads
-// open with its step in progress and its one ask row — the state the
-// expiry acts on, and what a park's tests read to prove no open step
-// remains after a press.
+// The reader contract: a seeded rung case whose step's due has passed the rung answer bound reads open
+// with its step in progress and its one ask row, the state the expiry acts on.
 func TestExpiredRungCaseStillReadsOpen(t *testing.T) {
 	r, _, _ := NewAcceptanceRig(t, false, nil)
 	_, k := r.SeedRungCase(t, "t-e", 13, "#13 Use a replica? The rung stopped the card.", "Go on", "Park it")
@@ -228,10 +223,8 @@ func TestExpiredRungCaseStillReadsOpen(t *testing.T) {
 	}
 }
 
-// TestChatAnswerSettlesRungCase is the live rung case: the press of a
-// choice on the member's escalation row answers 204, Act takes the
-// member's answer on the case at rung 3 via chat, and the case's record
-// carries the answer.
+// The live rung case: pressing a choice on the escalation row answers 204, Act takes the answer on the
+// case at rung 3 via chat, and the case's record carries the answer.
 func TestChatAnswerSettlesRungCase(t *testing.T) {
 	r, _, path := NewAcceptanceRig(t, false, nil)
 	ck, csrf := r.Login(t)
@@ -290,12 +283,8 @@ func TestChatAnswerSettlesChoiceCase(t *testing.T) {
 	}
 }
 
-// TestChatAnswerSettlesTheCaseItAnswers is the park's own press: "Park
-// it" on the rung case's escalation row settles the case it answers —
-// Act takes the settle with the park arg as sebastian, the case resolves
-// and its in-flight rung step ends, the card keeps its wait with no open
-// case, and the one ask stands asked: the rung answer bound has nothing
-// left to expire and re-ask.
+// The park's own press: "Park it" on the rung case's escalation row settles the case. The case resolves,
+// its rung step ends, the card keeps its wait, and the one ask stands asked with nothing left to expire.
 func TestChatAnswerSettlesTheCaseItAnswers(t *testing.T) {
 	r, _, path := NewAcceptanceRig(t, false, nil)
 	ck, csrf := r.Login(t)

@@ -9,25 +9,14 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
-// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). A human's
-// hold lands only on a card that has not started: queued and never
-// admitted or resumed, or in waiting-deps on a dependency that has not
-// ended. The row keeps it whole; the stamp refuses a held card; the board
-// words it with its release card's plan; it follows its release card into
-// a successor and a retry, as an edge does; an end that names the release
-// card it moved from ends nothing, a human's end any hold that holds its
-// card. A card that ends, or moves to the human lane, takes its hold with
-// it and records the hold's end.
+// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). A human's hold
+// lands only on a card that has not started. It follows its release card into a
+// successor and a retry, and ends with the card or on the human lane.
 func TestPGStoreCardHold(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_card_hold"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_card_hold", "")
 	for _, tk := range []Task{
 		{ID: "t-pl", Status: "waiting-human", IssueNumber: 1915, Track: policy.TrackPlan, Source: "webhook"},
 		{ID: "t-r", Status: "running", IssueNumber: 2062, Source: SourcePlan, Parent: "t-pl"},
@@ -184,11 +173,7 @@ func TestPGStoreCardHold(t *testing.T) {
 
 func TestPGStoreHoldsARunningCard(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_hold_running"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_hold_running", "")
 	for _, tk := range []Task{
 		{ID: "t-run", Status: "running", IssueNumber: 1},
 		{ID: "t-rev", Status: "in-review", IssueNumber: 2},
@@ -242,11 +227,7 @@ func TestPGStoreHoldsARunningCard(t *testing.T) {
 
 func TestPGStoreParksAHeldRunningCard(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_park_held"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_park_held", "")
 	for i, id := range []string{"t-held", "t-free"} {
 		if err := s.CreateTask(ctx, Task{ID: id, Status: "running", IssueNumber: int64(i + 1), BudgetEUR: 1, Repository: "sf/r", Kind: "agent", Track: policy.TrackDirect, Source: "webhook"}); err != nil {
 			t.Fatal(err)
@@ -272,11 +253,7 @@ func TestPGStoreParksAHeldRunningCard(t *testing.T) {
 
 func TestPGStoreEndClearsAHeldParkedCard(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_end_parked"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_end_parked", "")
 	if err := s.CreateTask(ctx, Task{ID: "t-p", Status: "running", IssueNumber: 1, BudgetEUR: 1, Repository: "sf/r", Kind: "agent", Track: policy.TrackDirect, Source: "webhook"}); err != nil {
 		t.Fatal(err)
 	}

@@ -70,7 +70,7 @@ func plannerRig(t *testing.T, docs map[string]string) (*Runner, *fakeStore) {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	r, _, store := newTestRunner(t, plan, newFakeKube(), &fakeObjectStore{})
+	r, _, _, store := soloRig(t, plan)
 	r.forgejo = &Forgejo{BaseURL: srv.URL, BotUser: "factory-agent", BotPassword: "bot-pw"}
 	r.completion.Forgejo = r.forgejo
 	pinned := fixtureVersion(t)
@@ -155,10 +155,8 @@ func delegated(t *testing.T, rr *httptest.ResponseRecorder, store *fakeStore) Ta
 	return store.tasks[res.TaskID]
 }
 
-// Every filing door of factoryd checks the brief its writer wrote: the
-// live title of card #2100 comes back as the door's refusal with
-// CheckBrief's words, and the accepted brief files with its why line and
-// summary stored. An agent's ask files no card: it passes.
+// Every filing door of factoryd checks the brief its writer wrote. A bad brief comes back as the
+// door's refusal with CheckBrief's words, and an accepted one files with its why line and summary stored.
 func TestEveryFilingDoorChecksTheBrief(t *testing.T) {
 	ctx := context.Background()
 	for _, door := range []struct {
@@ -212,7 +210,7 @@ func TestEveryFilingDoorChecksTheBrief(t *testing.T) {
 		}},
 		{"agent escalate", BriefAsk, func(t *testing.T, b BriefText) (string, Task) {
 			task := Task{ID: "t-a", Kind: "agent", Status: "running", Track: policy.TrackDirect, Repository: "sf/ai-software-factory-code", IssueNumber: 5}
-			r, _, _ := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
+			r, _, _, _ := soloRig(t, task)
 			if _, err := r.AdmitAsk(ctx, task, AgentAsk{Kind: "question", Question: b.Title, Reason: b.Why}); err != nil {
 				return err.Error(), Task{}
 			}
@@ -286,12 +284,8 @@ func TestTheThirdRefusedTryFilesMarkedUnchecked(t *testing.T) {
 	}
 }
 
-// A planner card's section is a path of the document repository with a
-// heading: one whose heading the document lacks, whose document is
-// missing or matches two, or whose path is no markdown document, is
-// refused on every try, each in one sentence; a section that resolves
-// files. A section label is refused in the title, the why line and the
-// summary, not in the body, which may number its own steps.
+// A planner card's section is a path of the document repository with a heading. A section that
+// does not resolve is refused in one sentence on every try, and one that resolves files.
 func TestSectionMustResolve(t *testing.T) {
 	docs := map[string]string{"docs/plan.md": "# Plan\n\n## Phase B\n\nThe board.\n", "docs/notes.md": "# Notes\n", "guide/notes.md": "# Notes\n"}
 	section := func(r *Runner, store *fakeStore, s string) []string {
@@ -330,11 +324,8 @@ func TestSectionMustResolve(t *testing.T) {
 	}
 }
 
-// An issue a human opens keeps its title as written, and its why line is
-// the opening sentence of the body's first paragraph, its wrapped lines
-// joined, when that has at most 160 characters; none when the body opens
-// with a heading, a list, a quote, a table or a fence. Its text is the
-// issue's, with the web editor's line ends as line feeds.
+// An issue a human opens keeps its title as written. Its why line is the opening sentence of the
+// body's first paragraph when that has at most 160 characters, and none for any other opening.
 func TestHumanIssueWhyIsItsOpeningSentence(t *testing.T) {
 	long := strings.Repeat("word ", 33) + "ends here."
 	for _, tc := range []struct{ title, body, why string }{
@@ -367,11 +358,8 @@ func TestHumanIssueWhyIsItsOpeningSentence(t *testing.T) {
 	}
 }
 
-// A card that continues another stores the old card's why line and
-// summary, and its text opens with "Continues #N.": a successor, a retry's
-// replacement and a human card handed to the factory. Each keeps the tool
-// image the old card adds, so the open one takes the next ask for it,
-// and a retry and a hand-over keep the old card's writer, the chat.
+// A card that continues another stores the old card's why line and summary, and its text opens
+// with "Continues". This holds for a successor, a retry's replacement and a handed-over human card.
 func TestSuccessorCarriesTheBrief(t *testing.T) {
 	ctx := context.Background()
 	const continues = "Continues #5.\n\n"
@@ -479,10 +467,8 @@ func TestIssueTextRoundTrips(t *testing.T) {
 	}
 }
 
-// Each shape of a human's brief, its why line and summary set or not,
-// files through its issue's mirror to the stored card: a summary without
-// a why line stays, and the why line a human left out is the text's
-// opening sentence.
+// Each shape of a human's brief files through its issue's mirror to the stored card. A summary
+// without a why line stays, and a missing why line is the text's opening sentence.
 func TestIntakeStoresEveryBriefShape(t *testing.T) {
 	const text = "The cache drops entries on reload. It must keep them."
 	for _, c := range []struct {
@@ -532,13 +518,8 @@ func TestAWritersFilingChecksItsDocumentLinks(t *testing.T) {
 	}
 }
 
-// A chat filing's card_filed row names the project agent as the writer of
-// the card's text, whoever posted the issue: the project agent's account
-// when it decided, the human's own when the human confirmed its proposal.
-// The intake stores the door's unchecked mark from the row, not the one
-// a human's issue would take (its title names a branch), the why line and
-// the summary the issue mirrors, and the card as the agent's, so the door
-// checks its later edits as the agent's work though the human authors it.
+// A chat filing's card_filed row names the project agent as the writer of the card's text,
+// whoever posted the issue. The intake stores the card as the agent's with the door's mark.
 func TestIntakeStoresAChatFilingsMark(t *testing.T) {
 	for _, poster := range []string{ChatUser, "sebastian"} {
 		for _, unchecked := range []bool{true, false} {
@@ -557,14 +538,8 @@ func TestIntakeStoresAChatFilingsMark(t *testing.T) {
 	}
 }
 
-// A human's confirm posts the agent's card under the human's account, and
-// the console records its row after the post: the intake that read no row
-// yet makes a human's card, marked unchecked for the branch its title
-// names and with its text's opening sentence as the why line the agent
-// left out. The row turns it into the agent's card with the door's mark
-// and the filing's own why line, none, as the intake that read the row
-// first stores it, whether the row lands while the intake files it or
-// after.
+// A human's confirm posts the agent's card under the human's account and the row lands after the
+// post. The intake turns the card into the agent's whether the row lands during or after filing.
 func TestAChatFilingsRowAfterItsIssueMarksTheCard(t *testing.T) {
 	body := issueOpenedBody(7, "sebastian", []string{"agent"}, title2100, IssueText(BriefText{Summary: liveBrief.Summary, Body: "Narrow it."}))
 	for _, during := range []bool{true, false} {
@@ -627,7 +602,7 @@ func (f *lateFilings) FiledFor(ctx context.Context, repository string, issue int
 func TestANewSessionStartsTheTriesAnew(t *testing.T) {
 	task := Task{ID: "t1", Status: "running", Objective: "add a README line", Repository: "sf/ai-software-factory-code", SHA: "abc123", BudgetEUR: 2,
 		Track: policy.TrackDirect}
-	r, _, _ := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
+	r, _, _, _ := soloRig(t, task)
 	(&fakeWorkerEndpoint{status: http.StatusNoContent}).start(t, r)
 	for range BriefTries - 1 {
 		if _, err := r.AdmitAsk(context.Background(), task, AgentAsk{Question: title2100, Reason: acceptedBrief.Why}); err == nil {

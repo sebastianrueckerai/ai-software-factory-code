@@ -9,13 +9,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// A card's life as the Time section tells it (C10): one run per stage in
-// order, a status row opening the run its status names, a session's
-// start its attempt and model on the building run, the session's end,
-// the checks and the review as notes on the run they fall in, a stall on
-// the provider a note inside the building run, each building run with
-// the cost of the model calls in its window, the last run open until now;
-// and the at-a-glance line over them.
+// A card's life as the Time section tells it: one run per stage in order, a
+// session's start on the building run, and the checks, the review and a provider
+// stall as notes on the run they fall in. Each building run shows its cost.
 func TestRunsOfACardsLife(t *testing.T) {
 	at := func(h, m int) time.Time { return time.Date(2026, 10, 14, h, m, 0, 0, time.UTC) }
 	stamp := func(h, m, s int) string { return time.Date(2026, 10, 14, h, m, s, 0, time.UTC).Format(time.RFC3339) }
@@ -75,10 +71,9 @@ func TestRunsOfACardsLife(t *testing.T) {
 	}
 }
 
-// A question withdrawn unanswered, a beside gate's whose head went back,
-// is a note on the run it falls in: the withdrawal puts the card in
-// review again at 10:20, after five minutes waiting on you, and the next
-// session builds from 10:21.
+// A question withdrawn unanswered is a note on the run it falls in. The
+// withdrawal puts the card in review again, after the minutes waiting on the
+// human, and the next session builds from there.
 func TestRunsOfACardsLifeNoteAWithdrawnQuestion(t *testing.T) {
 	at := func(h, m, s int) time.Time { return time.Date(2026, 10, 15, h, m, s, 0, time.UTC) }
 	task := factoryd.Task{ID: "t-w", Kind: "agent", Status: "running", Track: "direct", CreatedAt: at(9, 50, 0)}
@@ -114,11 +109,9 @@ func TestRunsOfACardsLifeNoteAWithdrawnQuestion(t *testing.T) {
 	}
 }
 
-// The sizing step is a note on the run it falls in: the size and why, for
-// a sizing session of before the label step as for a label step, the
-// filer's size where no sizing ran, or that the card runs as filed; a card
-// that carries a pull request has none. No note claims the planner took
-// the card.
+// The sizing step is a note on the run it falls in: the size and why, the filer's
+// size where no sizing ran, or that the card runs as filed. A card that carries a
+// pull request has none, and no note claims the planner took the card.
 func TestRunsOfACardsLifeNotesTheSizing(t *testing.T) {
 	at := func(h, m int) time.Time { return time.Date(2026, 10, 29, h, m, 0, 0, time.UTC) }
 	task := factoryd.Task{ID: "t-s", Kind: "agent", Status: "running", Track: "direct", CreatedAt: at(10, 0)}
