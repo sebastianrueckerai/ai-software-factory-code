@@ -542,7 +542,7 @@ func TestRunSessionAgentInfoRequest(t *testing.T) {
 // recommendation.
 func TestRunSessionKeepsTheAgentsLastWord(t *testing.T) {
 	task := Task{ID: "t1", Status: "running", Objective: "fix the slug", Repository: "sf/ai-software-factory-code", SHA: "abc123", BudgetEUR: 2, Track: "direct"}
-	runner, _, store := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
+	runner, _, _, store := soloRig(t, task)
 	last := "Fixed the slug check.\nThe report's URL is gone, and the check refused every dash."
 	logs := envLine(harness.Event{Kind: harness.EventFinished, Time: time.Now(), Detail: map[string]any{"success": true, "summary": last}}) + "\n" +
 		pushedLine("c0ffee") + "\n" + resultLine(true, "pushed branch factory/t1 at c0ffee")
@@ -569,7 +569,7 @@ func TestRunSessionKeepsTheAgentsLastWord(t *testing.T) {
 // refusal as its reason: no later session could spend, whatever it tried.
 func TestRunSessionParksAtTheMonthCap(t *testing.T) {
 	task := Task{ID: "t1", Status: "running", Objective: "fix the slug", Repository: "sf/ai-software-factory-code", SHA: "abc123", BudgetEUR: 2, Track: "direct"}
-	runner, _, store := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
+	runner, _, _, store := soloRig(t, task)
 	refusal := "free headroom 0.000100 EUR (task 1.900000, day 19.000000, month 0.000100) fits 25 output tokens after at most 4000 input tokens, below the minimum call of 1024; the month cap budget.month_eur in policy.yaml is spent, and only a human resets its count in the console's status panel or raises it by a commit"
 	store.capRefusals = map[string]CapRefusal{"t1": {Refusal: policy.Refusal{Decision: policy.RefusedMonthCap, Reason: refusal}}}
 	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"}, nil,
@@ -601,7 +601,7 @@ func TestRunSessionParksAtTheMonthCap(t *testing.T) {
 // once the day's headroom funds a session or at the next 00:00 UTC.
 func TestRunSessionWaitsForTheDayCap(t *testing.T) {
 	task := Task{ID: "t1", Status: "running", Objective: "fix main", Repository: "sf/ai-software-factory-code", SHA: "abc123", BudgetEUR: 2, Track: "direct"}
-	runner, _, store := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
+	runner, _, _, store := soloRig(t, task)
 	refusal := "free headroom -23.44 EUR (task 2.00, day -23.44, month 54.55) fits 0 output tokens after a request of 61234 bytes (at most 61234 prompt tokens), below the minimum call of 1024"
 	capped := CapRefusal{Refusal: policy.Refusal{Decision: policy.RefusedDayCap, Reason: refusal}, At: time.Date(2026, 10, 14, 20, 43, 31, 0, time.UTC), Allowed: true}
 	store.capRefusals = map[string]CapRefusal{"t1": capped}
@@ -652,7 +652,7 @@ func TestRunSessionNamesAProviderRefusal(t *testing.T) {
 		"after work or no call":     {"", OutcomeNoPush, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
-			runner, _, store := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
+			runner, _, _, store := soloRig(t, task)
 			if tc.audit != "" {
 				store.providerRefusals = map[string]string{"t1": tc.audit}
 			}
@@ -666,7 +666,7 @@ func TestRunSessionNamesAProviderRefusal(t *testing.T) {
 		})
 	}
 	// the month cap is the factory's own refusal: a human raises it
-	runner, _, store := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
+	runner, _, _, store := soloRig(t, task)
 	store.providerRefusals = map[string]string{"t1": "upstream 429"}
 	store.capRefusals = map[string]CapRefusal{"t1": {Refusal: policy.Refusal{Decision: policy.RefusedMonthCap, Reason: "spent"}}}
 	if res, err := runSession(t, nil, runner, SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"}, nil, resultLine(false, said)); err != nil || res.Outcome != OutcomeEscalate {
@@ -697,7 +697,7 @@ func TestRunSessionNamesAProviderLimitRefusal(t *testing.T) {
 		"an unreadable reset": {fmt.Sprintf(audit, "six o'clock", "soon"), OutcomeProviderRefused, time.Time{}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			runner, _, store := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
+			runner, _, _, store := soloRig(t, task)
 			store.providerRefusals = map[string]string{"t1": tc.reason}
 			store.providerDecisions = map[string]string{"t1": gateway.RefusedProviderLimit}
 			res, err := runSession(t, nil, runner, SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"}, nil, resultLine(false, said))
@@ -724,7 +724,7 @@ func TestRunSessionFailedSessionsLine(t *testing.T) {
 			"previous session ended without a pushed commit: APIError: context window exceeded (status 400)"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			runner, _, _ := newTestRunner(t, supervisedTask("t2"), newFakeKube(), &fakeObjectStore{})
+			runner, _, _, _ := soloRig(t, supervisedTask("t2"))
 			worker := &fakeWorkerEndpoint{status: http.StatusNoContent}
 			worker.start(t, runner)
 			said, logs := tc.said, reads(0, 2)
@@ -769,7 +769,7 @@ func TestRunSessionNamesACostHoldCrossing(t *testing.T) {
 		"no call crossed its hold": {nil, said},
 	} {
 		t.Run(name, func(t *testing.T) {
-			runner, _, store := newTestRunner(t, supervisedTask("t2"), newFakeKube(), &fakeObjectStore{})
+			runner, _, _, store := soloRig(t, supervisedTask("t2"))
 			if tc.call != nil {
 				store.overHolds = map[string]OverHoldCall{"t2": *tc.call}
 			}
@@ -795,7 +795,7 @@ func TestRunSessionNamesACostHoldCrossing(t *testing.T) {
 // human with the refusal, which names the file a human raises the cap in.
 func TestProjectCapRefusalEscalates(t *testing.T) {
 	task := Task{ID: "t1", Status: "running", Objective: "add the stats page", Repository: "sf/ai-software-factory-code", SHA: "abc123", BudgetEUR: 2, Track: "direct"}
-	runner, _, store := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
+	runner, _, _, store := soloRig(t, task)
 	refusal := "free headroom -0.000100 EUR (task 1.900000, day 19.000000, month 49.000000, project -0.000100) fits 0 output tokens after at most 4000 input tokens, below the minimum call of 1024; " +
 		"the project cap budget.month_eur in projects/linkshort.yaml is spent, and only a human resets its count in the console's status panel or raises it by a commit"
 	store.capRefusals = map[string]CapRefusal{"t1": {Refusal: policy.Refusal{Decision: policy.RefusedProjectCap, Reason: refusal}}}
@@ -1034,7 +1034,7 @@ func TestAnEscalationsRecommendationNamesNoMachinery(t *testing.T) {
 // are refused with the fault and the fix, one question reaches the session.
 func TestRequestInfoRefusesTwoQuestions(t *testing.T) {
 	task := Task{ID: "t-a", Kind: "agent", Status: "running", Track: policy.TrackDirect, Repository: "sf/ai-software-factory-code", IssueNumber: 5}
-	r, _, _ := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
+	r, _, _, _ := soloRig(t, task)
 	r.supervisor = testSupervisorModel(labelByText(t, map[string]bool{"What broke? Where?": true}))
 	store := newFakeStore()
 	store.CreateTask(t.Context(), task)
@@ -1121,7 +1121,7 @@ func TestAnEscalationStoredBeforeItsFactsShowsItsStopAsItStands(t *testing.T) {
 // story.
 func TestAnEscalationsDoorNamesTheFieldItPassedUnchecked(t *testing.T) {
 	task := Task{ID: "t-why", Repository: "sf/ai-software-factory-code", Kind: "agent", Status: "running", Track: policy.TrackDirect, IssueNumber: 5}
-	r, _, _ := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
+	r, _, _, _ := soloRig(t, task)
 	r.supervisor = testSupervisorModel(labelByText(t, map[string]bool{"Fund it? Park it?": true}))
 	admit := func(id string, ask AgentAsk, refused string) []string {
 		t.Helper()

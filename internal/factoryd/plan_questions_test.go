@@ -116,7 +116,7 @@ func TestFilePlanBoundsAQuestion(t *testing.T) {
 	plan := Task{ID: "t-plan", Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: "linkshort/linkshort",
 		SHA: "abc123", IssueNumber: 1, Author: "alice", AuthorWriter: true, RequiredCapabilities: []string{"planner"}, BudgetEUR: 2,
 		Objective: "Link shortener\n\nBuild a link shortener."}
-	runner, _, store := newTestRunner(t, plan, newFakeKube(), &fakeObjectStore{})
+	runner, _, _, store := soloRig(t, plan)
 	v := fixtureVersion(t)
 	runner.cfg.Policy = func() policy.Version { return v }
 	ctx := context.Background()

@@ -1186,7 +1186,7 @@ func TestCriteriaPassLeavesAPlanUnderReplan(t *testing.T) {
 		status string
 		replan bool
 	}{{"queued", true}, {"closed", true}, {"closed", false}} {
-		cr, _, _ := newTestRunner(t, Task{ID: "t-other", Kind: "agent", Track: policy.TrackDirect, Repository: "sf/code"}, newFakeKube(), &fakeObjectStore{})
+		cr, _, _, _ := soloRig(t, Task{ID: "t-other", Kind: "agent", Track: policy.TrackDirect, Repository: "sf/code"})
 		cs := seedVerdictPlan(t, "t-plan", "t-int", "done")
 		cr.store, cr.forgejo = cs, planIssues(t)
 		p := cs.tasks["t-plan"]

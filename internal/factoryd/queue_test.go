@@ -279,7 +279,7 @@ func TestQueueOneAtATime(t *testing.T) {
 	})
 
 	t.Run("activities", func(t *testing.T) {
-		r, _, store := newTestRunner(t, Task{ID: "a1", Status: "in-review", Repository: "linkshort/linkshort", PRNumber: 9, Track: "direct"}, newFakeKube(), &fakeObjectStore{})
+		r, _, _, store := soloRig(t, Task{ID: "a1", Status: "in-review", Repository: "linkshort/linkshort", PRNumber: 9, Track: "direct"})
 		store.CreateTask(context.Background(), Task{ID: "a2", Status: "in-review", Repository: "linkshort/linkshort", PRNumber: 10, Track: "direct"})
 		ctx := context.Background()
 		if ahead, err := r.EnterQueue(ctx, "a1"); ahead != 0 || err != nil {
@@ -337,7 +337,7 @@ func TestQueueOneAtATime(t *testing.T) {
 	})
 
 	t.Run("paused", func(t *testing.T) {
-		r, _, store := newTestRunner(t, Task{ID: "a1", Status: "in-review", Repository: "linkshort/linkshort", PRNumber: 9, Track: "direct"}, newFakeKube(), &fakeObjectStore{})
+		r, _, _, store := soloRig(t, Task{ID: "a1", Status: "in-review", Repository: "linkshort/linkshort", PRNumber: 9, Track: "direct"})
 		store.CreateTask(context.Background(), Task{ID: "fix", Status: "in-review", Repository: "linkshort/linkshort", PRNumber: 10, Track: "direct"})
 		store.pauses = map[string]QueuePause{"linkshort/linkshort": {Project: "linkshort/linkshort", RunID: 5, SHA: "red1", FixTask: "fix"}}
 		ctx := context.Background()
@@ -1750,7 +1750,7 @@ func TestQueueRedHeadGetsItsRerunsWhileMainMoves(t *testing.T) {
 // stays defanged and unlisted.
 func TestQueueLeftEscalationLinksTheJob(t *testing.T) {
 	task := Task{ID: "t1", Kind: "agent", Status: "waiting-human", Objective: "Links", Repository: "sf/r", SHA: "abc123", IssueNumber: 5, PRNumber: 9, Track: "direct"}
-	runner, hub, _ := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
+	runner, _, hub, _ := soloRig(t, task)
 	runner.forgejo.PublicURL = "https://git.example"
 	red := checksResult(CombinedStatus{State: "failure", Statuses: []CommitStatus{
 		{Context: "pr / check", State: "failure", Description: "1 test failed", TargetURL: "/sf/r/actions/runs/96/jobs/0"}}},
@@ -1941,7 +1941,7 @@ func TestQueueReleasedOnEveryExit(t *testing.T) {
 	}
 
 	t.Run("finish", func(t *testing.T) {
-		r, _, store := newTestRunner(t, Task{ID: "a1", Status: "in-review", Repository: "linkshort/linkshort", PRNumber: 9, Track: "direct"}, newFakeKube(), &fakeObjectStore{})
+		r, _, _, store := soloRig(t, Task{ID: "a1", Status: "in-review", Repository: "linkshort/linkshort", PRNumber: 9, Track: "direct"})
 		store.CreateTask(context.Background(), Task{ID: "a2", Status: "in-review", Repository: "linkshort/linkshort", PRNumber: 10, Track: "direct"})
 		ctx := context.Background()
 		for _, id := range []string{"a1", "a2"} {
@@ -2009,7 +2009,7 @@ func TestHealSignalsQueueHead(t *testing.T) {
 
 // A group pause holds every card but its revert card, and names the plan.
 func TestEnterQueueUnderAGroupPause(t *testing.T) {
-	r, _, store := newTestRunner(t, Task{ID: "a1", Status: "in-review", Repository: "linkshort/linkshort", PRNumber: 9, Track: "direct"}, newFakeKube(), &fakeObjectStore{})
+	r, _, _, store := soloRig(t, Task{ID: "a1", Status: "in-review", Repository: "linkshort/linkshort", PRNumber: 9, Track: "direct"})
 	store.CreateTask(context.Background(), Task{ID: "t-rv", Status: "in-review", Repository: "linkshort/linkshort", PRNumber: 10, Track: "direct"})
 	store.pauses = map[string]QueuePause{"linkshort/linkshort": {Project: "linkshort/linkshort", Plan: "p", Reverts: []string{"c1"}, RevertTask: "t-rv"}}
 	ctx := context.Background()

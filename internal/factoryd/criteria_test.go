@@ -721,7 +721,7 @@ func TestGateCriteriaRecordsTheHeadItJudged(t *testing.T) {
 		{"on main's head", 0, "m1", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r, _, store := newTestRunner(t, seedCriteriaPlan(t), newFakeKube(), &fakeObjectStore{})
+			r, _, _, store := soloRig(t, seedCriteriaPlan(t))
 			seedPlan(t, store, map[string]string{"integ": RoleIntegration}, criterion)
 			if _, err := execActivity(t, r, ActivityGateCriteria, "t1", tc.pr, tc.head, ""); err != nil {
 				t.Fatal(err)
@@ -753,7 +753,7 @@ func TestGateCriteriaRecordsNoHeadForAnotherHeadsChecks(t *testing.T) {
 		{"no checked head", "", "9@c1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r, hub, store := newTestRunner(t, seedCriteriaPlan(t), newFakeKube(), &fakeObjectStore{})
+			r, _, hub, store := soloRig(t, seedCriteriaPlan(t))
 			seedBlindPlan(t, store, Plan{Criteria: []PlanCriterion{{ID: "all_green", Kind: CriterionInvariant, Suite: "./..."}}}, nil)
 			hub.statuses = map[string]string{cmp.Or(tc.checked, "c1"): statusBody("success", [4]string{"success", "pr / check", "", ""})}
 			if _, err := runCriteriaChecked(t, r, tc.checked); err != nil {
@@ -797,7 +797,7 @@ func TestGateCriteriaOfACardThatEndedWritesNoRow(t *testing.T) {
 			ctx := context.Background()
 			task := seedCriteriaPlan(t)
 			task.Status, task.MergeCommit = tc.status, tc.merge
-			r, _, store := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
+			r, _, _, store := soloRig(t, task)
 			seedPlan(t, store, map[string]string{"integ": RoleIntegration}, criterion)
 			old := []CriterionVerdict{{Criterion: "green_login", Verdict: "met", Evidence: "before", Kind: CriterionTest}}
 			if err := store.PutCriteriaVerdicts(ctx, "t1", CriteriaSourceGate, FactoryDecider, old); err != nil {
@@ -958,8 +958,7 @@ func TestGateCriteriaWaitsForAProverThatIsNotDone(t *testing.T) {
 		{"a foundation card failed", "", "failed", proverPolicy, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			kube := newFakeKube()
-			r, _, store := newTestRunner(t, seedCriteriaPlan(t), kube, &fakeObjectStore{})
+			r, _, _, store := soloRig(t, seedCriteriaPlan(t))
 			r.cfg.Policy = tc.policy
 			roles := map[string]string{"integ": RoleIntegration}
 			if tc.foundation != "" {
@@ -1067,8 +1066,7 @@ func TestGateCriteriaWaitsForAJudgementOrHumanProof(t *testing.T) {
 		CriterionHuman: {`{"id":"pages_ok","kind":"human","claim":"The pages read well","evidence":"Open /sizes"}`, nil},
 	} {
 		t.Run(kind, func(t *testing.T) {
-			kube := newFakeKube()
-			r, hub, store := newTestRunner(t, seedCriteriaPlan(t), kube, &fakeObjectStore{})
+			r, kube, hub, store := soloRig(t, seedCriteriaPlan(t))
 			r.cfg.Policy = proverPolicy
 			seedPlan(t, store, map[string]string{"integ": RoleIntegration}, tc.criterion+`,{"id":"all_green","kind":"invariant","suite":"./..."}`)
 			store.tasks["t-prove"] = Task{ID: "t-prove", Status: "running", Repository: "sf/repo", Parent: "plan1", Source: SourceProver, Kind: "agent"}
@@ -1485,8 +1483,7 @@ func TestGateCriteriaOpensAProofOnce(t *testing.T) {
 		return len(rows) == 1 && rows[0].State == ProofOpened
 	}
 
-	kube := newFakeKube()
-	r, _, store := newTestRunner(t, seedCriteriaPlan(t), kube, &fakeObjectStore{})
+	r, kube, _, store := soloRig(t, seedCriteriaPlan(t))
 	proofsWorker(t, r)
 	seedBlindPlan(t, store, plan, blindRows()[:1])
 	results, errs := runCriteriaWithPods(t, r, kube, red)
@@ -1613,8 +1610,7 @@ func TestGateCriteriaEscalatesAWorkerThatRanNoEntry(t *testing.T) {
 // activity runs again: a gate without its stored proofs would mark every
 // test criterion unmet. No pod, no row.
 func TestGateCriteriaRetriesAProofsReadThatFails(t *testing.T) {
-	kube := newFakeKube()
-	r, hub, store := newTestRunner(t, seedCriteriaPlan(t), kube, &fakeObjectStore{})
+	r, kube, hub, store := soloRig(t, seedCriteriaPlan(t))
 	seedProofRows(t, store)
 	r.store = &proofsUnread{store}
 	if _, err := runCriteria(t, r); err == nil || !strings.Contains(err.Error(), "plan_proofs: connection reset") {
@@ -1685,8 +1681,7 @@ func TestGateCriteriaFailsWhenThePodTakesNoList(t *testing.T) {
 // A list past the worker's bound would be refused at every try: the gate
 // fails for good, naming the size, and no pod starts.
 func TestGateCriteriaRefusesAListPastTheWorkersBound(t *testing.T) {
-	kube := newFakeKube()
-	r, _, store := newTestRunner(t, seedCriteriaPlan(t), kube, &fakeObjectStore{})
+	r, kube, _, store := soloRig(t, seedCriteriaPlan(t))
 	worker := proofsWorker(t, r)
 	seedPlan(t, store, map[string]string{"integ": RoleIntegration},
 		`{"id":"size_bound","kind":"test","claim":"c","inputs":"i","expected":"e"}`)
@@ -1923,8 +1918,7 @@ func TestGateCriteriaInvariantFollowsGreenChecks(t *testing.T) {
 		"the checked head's checks": {"abcdef0123456789", "abcdef0123456789", "abcdef01"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			kube := newFakeKube()
-			r, hub, store := newTestRunner(t, seedCriteriaPlan(t), kube, &fakeObjectStore{})
+			r, kube, hub, store := soloRig(t, seedCriteriaPlan(t))
 			worker := proofsWorker(t, r)
 			seedBlindPlan(t, store, invariantPlan(), blindRows()[:1])
 			hub.statuses = map[string]string{tc.read: statusBody("success", [4]string{"success", "pr / check", "", ""})}
@@ -1959,7 +1953,7 @@ func TestGateCriteriaInvariantFollowsGreenChecks(t *testing.T) {
 // Red checks leave the invariant unmet, their findings in its line, and
 // the criterion in the result's findings.
 func TestGateCriteriaInvariantUnmetOnRedChecks(t *testing.T) {
-	r, hub, store := newTestRunner(t, seedCriteriaPlan(t), newFakeKube(), &fakeObjectStore{})
+	r, _, hub, store := soloRig(t, seedCriteriaPlan(t))
 	seedBlindPlan(t, store, Plan{Criteria: []PlanCriterion{{ID: "all_green", Kind: CriterionInvariant, Suite: "./..."}}}, nil)
 	hub.statuses = map[string]string{"c1": statusBody("failure", [4]string{"failure", "pr / check", "", ""})}
 	res, err := runCriteria(t, r)
@@ -1978,7 +1972,7 @@ func TestGateCriteriaInvariantUnmetOnRedChecks(t *testing.T) {
 // Checks still running leave the invariant no row, an older head's met
 // row included, and a card line; the next press runs the gate again.
 func TestGateCriteriaInvariantHeldOnPendingChecks(t *testing.T) {
-	r, hub, store := newTestRunner(t, seedCriteriaPlan(t), newFakeKube(), &fakeObjectStore{})
+	r, _, hub, store := soloRig(t, seedCriteriaPlan(t))
 	seedBlindPlan(t, store, Plan{Criteria: []PlanCriterion{{ID: "all_green", Kind: CriterionInvariant, Suite: "./..."}}}, nil)
 	if err := store.PutCriteriaVerdicts(context.Background(), "t1", CriteriaSourceGate, FactoryDecider,
 		[]CriterionVerdict{{Criterion: "all_green", Verdict: "met", Evidence: "the required checks passed on 0ldhead0", Kind: CriterionInvariant}}); err != nil {
@@ -2002,8 +1996,7 @@ func TestGateCriteriaInvariantHeldOnPendingChecks(t *testing.T) {
 
 // A plan whose only criterion is an invariant starts no pod.
 func TestGateCriteriaInvariantOnlyRunsNoPod(t *testing.T) {
-	kube := newFakeKube()
-	r, hub, store := newTestRunner(t, seedCriteriaPlan(t), kube, &fakeObjectStore{})
+	r, kube, hub, store := soloRig(t, seedCriteriaPlan(t))
 	seedBlindPlan(t, store, Plan{Criteria: []PlanCriterion{{ID: "all_green", Kind: CriterionInvariant, Suite: "./..."}}}, nil)
 	hub.statuses = map[string]string{"c1": statusBody("success", [4]string{"success", "pr / check", "", ""})}
 	if _, err := runCriteria(t, r); err != nil {

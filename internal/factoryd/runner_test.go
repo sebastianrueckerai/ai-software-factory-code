@@ -1063,6 +1063,7 @@ func newTestRunner(t *testing.T, task Task, kube *fakeKube, objects ObjectStore)
 
 // soloRig is a test runner on a fresh kube and object store.
 func soloRig(t *testing.T, task Task) (*Runner, *fakeKube, *forgejoHub, *fakeStore) {
+	t.Helper()
 	kube := newFakeKube()
 	runner, hub, store := newTestRunner(t, task, kube, &fakeObjectStore{})
 	return runner, kube, hub, store
@@ -1267,7 +1268,7 @@ func TestSetupNamespaceSandboxesTheTask(t *testing.T) {
 // and volumes, and a projected token for the gateway alone.
 func TestWorkerPodSpecIsSandboxed(t *testing.T) {
 	task := Task{ID: "t1", Status: "running", Repository: "sf/ai-software-factory-code", SHA: "abc123", Track: "direct"}
-	runner, _, _ := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
+	runner, _, _, _ := soloRig(t, task)
 	spec := runner.workerPodSpec(task, sessionSpec{id: "s-1", model: "factory/small"})["spec"].(map[string]any)
 	if spec["runtimeClassName"] != "gvisor" || spec["automountServiceAccountToken"] != false {
 		t.Fatalf("pod spec hardening: %v %v", spec["runtimeClassName"], spec["automountServiceAccountToken"])
@@ -1477,7 +1478,7 @@ func containerEnv(container map[string]any) map[string]string {
 // the card, at the step's time; a call without text and a tool call
 // publish nothing.
 func TestRunSessionPublishesTheAgentsText(t *testing.T) {
-	runner, _, _ := newTestRunner(t, supervisedTask("t2"), newFakeKube(), &fakeObjectStore{})
+	runner, _, _, _ := soloRig(t, supervisedTask("t2"))
 	(&fakeWorkerEndpoint{status: http.StatusNoContent}).start(t, runner)
 	runner.cfg.Bus = NewEventBus()
 	ch := make(chan Event, 8)
@@ -2352,7 +2353,7 @@ func TestSessionAnsweredRecordsTheStartedSession(t *testing.T) {
 // lines: its commands are in its record, and the next session gets the stop
 // reason, the branch and the agent's last message instead.
 func TestRunSessionResultCarriesNoCommandLines(t *testing.T) {
-	runner, _, _ := newTestRunner(t, supervisedTask("t2"), newFakeKube(), &fakeObjectStore{})
+	runner, _, _, _ := soloRig(t, supervisedTask("t2"))
 	logs := envLine(harness.Event{Kind: harness.EventCommand, Time: time.Now(), Detail: map[string]any{"command": "go test ./...", "exit": 1}}) + "\n" + resultLine(false, "gave up")
 	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil, logs)
 	if err != nil {
@@ -2427,7 +2428,7 @@ func TestRunSessionAdapterFailureIsNoPush(t *testing.T) {
 
 func TestRunSessionSuccessWithoutPushIsNoPush(t *testing.T) {
 	task := Task{ID: "t3", Status: "running", Objective: "noop", Repository: "sf/repo", Track: "direct"}
-	runner, _, _ := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
+	runner, _, _, _ := soloRig(t, task)
 
 	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t3", Attempt: 1, Model: "m"}, nil, resultLine(true, "no changes to push"))
 	if err != nil || res.Outcome != OutcomeNoPush || res.Summary != "no changes to push" {
@@ -2437,7 +2438,7 @@ func TestRunSessionSuccessWithoutPushIsNoPush(t *testing.T) {
 
 func TestRunSessionPodDeathIsNoPush(t *testing.T) {
 	task := Task{ID: "t4", Status: "running", Objective: "flaky", Repository: "sf/repo", Track: "direct"}
-	runner, _, _ := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
+	runner, _, _, _ := soloRig(t, task)
 
 	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t4", Attempt: 1, Model: "m"}, nil,
 		envLine(harness.Event{Kind: harness.EventModelCall, Time: time.Now()})+"\n")
@@ -2932,7 +2933,7 @@ func TestRunSessionTakesThePinnedVersion(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			task := Task{ID: "t5", Status: "running", Objective: "slow", Repository: "sf/repo", Track: "direct"}
-			runner, _, _ := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
+			runner, _, _, _ := soloRig(t, task)
 			pinned, current := testPolicyVersion(), testPolicyVersion()
 			pinned.Document.Supervisor = map[string]int{policy.DetectorNoProgress: 3}
 			current.Document.Supervisor = pinned.Document.Supervisor
@@ -3723,7 +3724,7 @@ func TestRunSessionStopSurvivesABrokenLogStream(t *testing.T) {
 
 // A break outside a stop: the session reads on after the reopen.
 func TestRunSessionReadsOnAfterABrokenLogStream(t *testing.T) {
-	runner, _, _ := newTestRunner(t, supervisedTask("t2"), newFakeKube(), &fakeObjectStore{})
+	runner, _, _, _ := soloRig(t, supervisedTask("t2"))
 	logs := envLine(harness.Event{Kind: harness.EventModelCall, Time: time.Now()}) + "\n" + cutLogs + pushedLine("c1") + "\n" + resultLine(true, "pushed")
 	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil, logs)
 	if err != nil || res.Outcome != OutcomePushed || res.Commit != "c1" {
@@ -3989,8 +3990,7 @@ func TestAdmitLeasesSkipsTerminatingNamespaces(t *testing.T) {
 // no namespace_wait step (the step on every teardown read as sessions
 // running in a dying namespace, roadmap 240).
 func TestAdmitLeasesObservesOnlyAWaitThatHoldsALeaseBack(t *testing.T) {
-	kube := newFakeKube()
-	r, _, _ := newTestRunner(t, Task{ID: "t1", Track: "direct"}, kube, &fakeObjectStore{})
+	r, kube, _, _ := soloRig(t, Task{ID: "t1", Track: "direct"})
 	for _, id := range []string{"t1", "t3"} {
 		kube.namespaces["factory-agents-"+id] = map[string]string{"factory.ai/task": id}
 		kube.terminating["factory-agents-"+id] = true
@@ -4571,7 +4571,7 @@ func TestASessionsOwnTimeEndsWhereItsRoomBegins(t *testing.T) {
 	} {
 		t.Run("coding, "+name, func(t *testing.T) {
 			task := Task{ID: "t1", Status: "running", Objective: "fix it", Repository: "sf/repo", SHA: "base", BudgetEUR: 5, Track: "direct"}
-			runner, _, store := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
+			runner, _, _, store := soloRig(t, task)
 			spy := &liveSpy{Store: store}
 			runner.store = spy
 			if _, err := runSession(t, nil, runner, SessionInput{TaskID: "t1", Attempt: 1, Sessions: 3, Model: "factory/small", AgentTime: time.Hour,
@@ -6146,7 +6146,7 @@ func TestRunSessionOfAReportStatesNoPace(t *testing.T) {
 // the work in progress: the session is pushed, with that commit.
 func TestRunSessionBudgetRefusalAfterAPushIsPushed(t *testing.T) {
 	task := Task{ID: "t3", Status: "running", Objective: "x", Repository: "sf/repo", Track: "direct"}
-	runner, _, store := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
+	runner, _, _, store := soloRig(t, task)
 	store.budgetRefused = map[string]bool{"t3": true}
 	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t3", Attempt: 1, Model: "m"}, nil,
 		pushedLine("c-wip")+"\n"+resultLine(false, "free headroom 0.07 EUR fits 0 output tokens (status 402); work in progress pushed to factory/t3 at c-wip"))
@@ -6159,7 +6159,7 @@ func TestRunSessionBudgetRefusalAfterAPushIsPushed(t *testing.T) {
 // refusal with nothing pushed has no commit to call pushed.
 func TestRunSessionOnlyABudgetRefusalAfterAPushIsPushed(t *testing.T) {
 	task := Task{ID: "t3", Status: "running", Objective: "x", Repository: "sf/repo", Track: "direct"}
-	runner, _, store := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
+	runner, _, _, store := soloRig(t, task)
 	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t3", Attempt: 1, Model: "m"}, nil,
 		pushedLine("c-wip")+"\n"+resultLine(false, "model refused"))
 	if err != nil || res.Outcome != OutcomeNoPush {
@@ -6610,7 +6610,7 @@ func TestRunSessionPushesThePlansOpenedProofs(t *testing.T) {
 			card := Task{ID: "t1", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec", Repository: "sf/r", SHA: "abc123",
 				IssueNumber: 4, Source: SourcePlan, Parent: "plan1", PlanKey: tc.key, Author: "sebastian", AuthorWriter: true,
 				RequiredCapabilities: []string{policy.ClassCoder}, BudgetEUR: 2, Objective: "Integration: acceptance tests"}
-			runner, _, store := newTestRunner(t, card, newFakeKube(), &fakeObjectStore{})
+			runner, _, _, store := soloRig(t, card)
 			worker := &fakeWorkerEndpoint{status: http.StatusNoContent}
 			worker.start(t, runner)
 			store.CreateTask(ctx, Task{ID: "plan1", Kind: "agent", Status: "done", Repository: "sf/r", IssueNumber: 1, Objective: "Link shortener", Track: "direct"})
@@ -6684,7 +6684,7 @@ func TestRunSessionRaisesTheBoundByTheOpenedProofsLines(t *testing.T) {
 func TestRunSessionDescribesTheIssuesImagesOnce(t *testing.T) {
 	card := Task{ID: "t1", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Repository: "sf/r", SHA: "abc123", IssueNumber: 4,
 		Author: "sebastian", AuthorWriter: true, RequiredCapabilities: []string{policy.ClassCoder}, BudgetEUR: 2, Objective: "The login button is grey"}
-	runner, hub, _ := newTestRunner(t, card, newFakeKube(), &fakeObjectStore{})
+	runner, _, hub, _ := soloRig(t, card)
 	hub.issue = `{"number":4,"assets":[{"name":"login.png","size":72,"uuid":"` + uuidA + `"},{"name":"notes.txt","size":10,"uuid":"` + uuidD + `"}]}`
 	hub.attachments = map[string][]byte{uuidA: pngBytes, uuidD: []byte("just words")}
 	v := runner.cfg.Policy()

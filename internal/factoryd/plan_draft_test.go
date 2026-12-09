@@ -86,8 +86,7 @@ func TestPGStorePlanDraft(t *testing.T) {
 
 func draftRig(t *testing.T) (*Runner, *fakeStore, *fakeKube) {
 	t.Helper()
-	kube := newFakeKube()
-	runner, _, store := newTestRunner(t, recordPlanTask(), kube, &fakeObjectStore{})
+	runner, kube, _, store := soloRig(t, recordPlanTask())
 	v := fixtureVersion(t)
 	runner.cfg.Policy = func() policy.Version { return v }
 	runner.cfg.PolicyVersion = func(_ context.Context, id int64) (policy.Version, bool, error) { return v, id == 7, nil }
@@ -376,7 +375,7 @@ func TestEveryRefusalKeepsADraft(t *testing.T) {
 				io.WriteString(w, `[{"sha":"82ab246"}]`)
 			}))
 			t.Cleanup(srv.Close)
-			runner, _, store := newTestRunner(t, recordPlanTask(), newFakeKube(), &fakeObjectStore{})
+			runner, _, _, store := soloRig(t, recordPlanTask())
 			runner.forgejo = &Forgejo{BaseURL: srv.URL, Seeded: testSeeded}
 			v := browserInForce(t)
 			if name, c, ok := v.ProjectOf("linkshort/linkshort"); ok {

@@ -983,7 +983,7 @@ func newPlanRunner(t *testing.T, p Plan) (*Runner, *fakeStore, *fakeObjectStore,
 	plan := Task{ID: "t-plan", Kind: "agent", Status: "waiting-human", Track: policy.TrackPlan, Process: "spec", Repository: "linkshort/linkshort",
 		IssueNumber: 1, Author: "alice", AuthorWriter: true, Priority: 2, Objective: "Link shortener\n\nBuild a link shortener."}
 	fj := &planForgejo{issues: map[int64]*planIssue{1: {title: "Link shortener", poster: "alice", state: "open"}}, next: 1}
-	runner, _, store := newTestRunner(t, plan, newFakeKube(), &fakeObjectStore{})
+	runner, _, _, store := soloRig(t, plan)
 	runner.forgejo = &Forgejo{BaseURL: fj.srv(t).URL, BotUser: "factory-agent", BotPassword: "bot-pw"}
 	runner.completion.Forgejo = runner.forgejo
 	pinned := fixtureVersion(t)
@@ -2880,8 +2880,7 @@ func TestChildBriefCarriesItsRole(t *testing.T) {
 	card := Task{ID: "t1", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec", Repository: "sf/r", SHA: "abc123",
 		IssueNumber: 4, Source: SourcePlan, Parent: "t-plan", PlanKey: "integration", Author: "sebastian", AuthorWriter: true,
 		RequiredCapabilities: []string{policy.ClassCoder}, BudgetEUR: 2, Objective: "Integration: acceptance tests\n\nTurn A1 to A9 into tests."}
-	kube := newFakeKube()
-	runner, _, store := newTestRunner(t, card, kube, &fakeObjectStore{})
+	runner, kube, _, store := soloRig(t, card)
 	store.CreateTask(ctx, Task{ID: "t-plan", Kind: "agent", Status: "done", Repository: "sf/r", IssueNumber: 1, Objective: "Link shortener\n\nBuild a link shortener, cc @ops.", Track: "direct"})
 	raw, sha, _ := planSHA(testPlan())
 	store.AddPlanRevision(ctx, "t-plan", raw, sha)
@@ -2920,8 +2919,7 @@ func TestCardSessionCarriesTheMapsCheck(t *testing.T) {
 	card := Task{ID: "t1", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec", Repository: "sf/r", SHA: "abc123",
 		IssueNumber: 4, Source: SourcePlan, Parent: "t-plan", PlanKey: "integration", Author: "sebastian", AuthorWriter: true,
 		RequiredCapabilities: []string{policy.ClassCoder}, BudgetEUR: 2, Objective: "Integration: acceptance tests\n\nTurn A1 to A9 into tests."}
-	kube := newFakeKube()
-	runner, _, store := newTestRunner(t, card, kube, &fakeObjectStore{})
+	runner, kube, _, store := soloRig(t, card)
 	store.CreateTask(ctx, Task{ID: "t-plan", Kind: "agent", Status: "done", Repository: "sf/r", IssueNumber: 1, Objective: "Link shortener", Track: "direct"})
 	raw, sha, _ := planSHA(testPlan())
 	store.AddPlanRevision(ctx, "t-plan", raw, sha)
@@ -2950,8 +2948,7 @@ func TestAPlanCardItsPlanNoLongerHoldsKeepsTheFeatureGuide(t *testing.T) {
 	card := Task{ID: "t1", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec", Repository: "sf/r", SHA: "abc123",
 		IssueNumber: 4, Source: SourcePlan, Parent: "t-plan", PlanKey: "dropped", Author: "sebastian", AuthorWriter: true,
 		RequiredCapabilities: []string{policy.ClassCoder}, BudgetEUR: 2, Objective: "Stats\n\nCount the clicks."}
-	kube := newFakeKube()
-	runner, _, store := newTestRunner(t, card, kube, &fakeObjectStore{})
+	runner, kube, _, store := soloRig(t, card)
 	store.CreateTask(ctx, Task{ID: "t-plan", Kind: "agent", Status: "running", Repository: "sf/r", IssueNumber: 1, Objective: "Link shortener", Track: policy.TrackPlan})
 	raw, sha, _ := planSHA(testPlan())
 	store.AddPlanRevision(ctx, "t-plan", raw, sha)
@@ -2972,8 +2969,7 @@ func TestASuccessorsSessionCarriesItsKeysSpecAndSalvage(t *testing.T) {
 	card := Task{ID: "t1", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec", Repository: "sf/r", SHA: "abc123",
 		IssueNumber: 4, Source: SourceSuccessor, Parent: "t-plan", PlanKey: "integration", Author: "sebastian", AuthorWriter: true,
 		RequiredCapabilities: []string{policy.ClassCoder}, BudgetEUR: 2, Objective: "Integration: acceptance tests\n\nTurn A1 to A9 into tests."}
-	kube := newFakeKube()
-	runner, hub, store := newTestRunner(t, card, kube, &fakeObjectStore{})
+	runner, kube, hub, store := soloRig(t, card)
 	hub.branches = map[string]string{"salvage/t-plan": "s1"}
 	if err := store.CreateTask(ctx, Task{ID: "t-plan", Kind: "agent", Status: "done", Repository: "sf/r", IssueNumber: 1,
 		Objective: "Link shortener\n\nBuild a link shortener, cc @ops.", Track: policy.TrackPlan}); err != nil {
@@ -3008,8 +3004,7 @@ func TestCarryCardCloneSuppliesThePullRef(t *testing.T) {
 	card := Task{ID: "t-carry", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec", Repository: "sf/r", SHA: "abc123",
 		IssueNumber: 12, Source: "webhook", Author: "sebastian", AuthorWriter: true, CarryPR: 9,
 		RequiredCapabilities: []string{policy.ClassCoder}, BudgetEUR: 2, Objective: "Carry pull request #9 to green checks"}
-	kube := newFakeKube()
-	runner, _, _ := newTestRunner(t, card, kube, &fakeObjectStore{})
+	runner, kube, _, _ := soloRig(t, card)
 	if _, err := runSession(t, nil, runner, SessionInput{TaskID: "t-carry", Attempt: 1, Model: "factory/small"}, nil, resultLine(true, "built")); err != nil {
 		t.Fatal(err)
 	}
@@ -3339,8 +3334,7 @@ func TestRunPlanFencesTheWorkSoFar(t *testing.T) {
 		"plan-track from its filing": {false, nil, []string{"an earlier finding"}, []string{"an earlier finding"}, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
-			kube := newFakeKube()
-			runner, hub, _ := newTestRunner(t, recordPlanTask(), kube, &fakeObjectStore{})
+			runner, kube, hub, _ := soloRig(t, recordPlanTask())
 			hub.branches = map[string]string{"factory/t-plan": "c7"}
 			pinned := fixtureVersion(t)
 			runner.cfg.PolicyVersion = func(_ context.Context, id int64) (policy.Version, bool, error) { return pinned, id == 7, nil }
@@ -3417,8 +3411,7 @@ func TestRunPlanCarriesTheRecord(t *testing.T) {
 // last plan and the record, and the oldest findings go.
 func TestRunPlanKeepsTheLastPlanBeforeManyOldCards(t *testing.T) {
 	ctx := context.Background()
-	kube := newFakeKube()
-	runner, _, store := newTestRunner(t, recordPlanTask(), kube, &fakeObjectStore{})
+	runner, kube, _, store := soloRig(t, recordPlanTask())
 	pinned := fixtureVersion(t)
 	runner.cfg.PolicyVersion = func(_ context.Context, id int64) (policy.Version, bool, error) { return pinned, id == 7, nil }
 	raw := planJSON(t, Plan{Summary: "s", Cards: []PlanCard{replanCard("api", RoleFeature, "the api"), replanCard("cli", RoleIntegration, "the cli")}})
@@ -3566,8 +3559,7 @@ func TestReportSessionLeavesADayCapToTheCapWait(t *testing.T) {
 // files as the next revision and is held for the running session, and a
 // task not running files nothing (roadmap 178).
 func TestFilePlanChecksAndStores(t *testing.T) {
-	kube := newFakeKube()
-	runner, _, store := newTestRunner(t, plannerTask(), kube, &fakeObjectStore{})
+	runner, _, _, store := soloRig(t, plannerTask())
 	bounded := fixtureVersion(t)
 	runner.cfg.Policy = func() policy.Version { return bounded }
 	ctx := context.Background()
@@ -3665,7 +3657,7 @@ func TestPlanFilingStampsCompanions(t *testing.T) {
 	defer srv.Close()
 	plan := Task{ID: "t-plan", Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: "linkshort/linkshort",
 		SHA: "abc123", IssueNumber: 1, Author: "alice", AuthorWriter: true, BudgetEUR: 2, Objective: "Link shortener\n\nBuild a link shortener."}
-	runner, _, store := newTestRunner(t, plan, newFakeKube(), &fakeObjectStore{})
+	runner, _, _, store := soloRig(t, plan)
 	runner.forgejo = &Forgejo{BaseURL: srv.URL, Seeded: testSeeded}
 	v := browserInForce(t)
 	if name, c, ok := v.ProjectOf("linkshort/linkshort"); ok {
@@ -3711,7 +3703,7 @@ func TestPlanFilingStampsCompanions(t *testing.T) {
 // plan files at once, while its naming is held, and stays unnamed, so its
 // chip shows its title.
 func TestFilePlanFilesAtOnceWhenTheModelFails(t *testing.T) {
-	runner, _, store := newTestRunner(t, plannerTask(), newFakeKube(), &fakeObjectStore{})
+	runner, _, _, store := soloRig(t, plannerTask())
 	bounded := fixtureVersion(t)
 	runner.cfg.Policy = func() policy.Version { return bounded }
 	ll := &fakeLiteLLM{status: http.StatusInternalServerError}
@@ -3763,7 +3755,7 @@ func TestFilePlanRefusesAnUnreadableCompanion(t *testing.T) {
 	defer srv.Close()
 	plan := Task{ID: "t-plan", Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: "linkshort/linkshort",
 		SHA: "abc123", IssueNumber: 1, Author: "alice", AuthorWriter: true, BudgetEUR: 2, Objective: "Link shortener\n\nBuild a link shortener."}
-	runner, _, store := newTestRunner(t, plan, newFakeKube(), &fakeObjectStore{})
+	runner, _, _, store := soloRig(t, plan)
 	runner.forgejo = &Forgejo{BaseURL: srv.URL, Seeded: testSeeded}
 	v := browserInForce(t)
 	if name, c, ok := v.ProjectOf("linkshort/linkshort"); ok {
@@ -4457,8 +4449,7 @@ func plannerTask() Task {
 // policy version 7 is pinned.
 func runPlanRig(t *testing.T, task Task, pinned policy.Version) (*Runner, *fakeKube, *fakeStore) {
 	t.Helper()
-	kube := newFakeKube()
-	runner, _, store := newTestRunner(t, task, kube, &fakeObjectStore{})
+	runner, kube, _, store := soloRig(t, task)
 	runner.cfg.PolicyVersion = func(_ context.Context, id int64) (policy.Version, bool, error) { return pinned, id == 7, nil }
 	return runner, kube, store
 }
@@ -5414,8 +5405,7 @@ func TestLandsAgainSessionClonesTheSalvage(t *testing.T) {
 			card := Task{ID: "t1", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec", Repository: "sf/r", SHA: "abc123",
 				IssueNumber: 4, Source: SourcePlan, Parent: "t-plan", PlanKey: "links-api", Author: "sebastian", AuthorWriter: true,
 				RequiredCapabilities: []string{policy.ClassCoder}, BudgetEUR: 2, Objective: "Links API\n\nCreate links."}
-			kube := newFakeKube()
-			runner, hub, store := newTestRunner(t, card, kube, &fakeObjectStore{})
+			runner, kube, hub, store := soloRig(t, card)
 			hub.branches = tc.branches
 			if err := store.CreateTask(ctx, Task{ID: "t-plan", Kind: "agent", Status: "done", Repository: "sf/r", IssueNumber: 1, Objective: "Link shortener", Track: policy.TrackPlan}); err != nil {
 				t.Fatal(err)

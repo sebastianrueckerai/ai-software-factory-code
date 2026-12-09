@@ -471,7 +471,7 @@ func (f *prForgejo) srv(t *testing.T) *httptest.Server {
 
 func newActivityRunner(t *testing.T, task Task, fj *prForgejo) (*Runner, *fakeStore, *fakeObjectStore) {
 	t.Helper()
-	runner, _, store := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
+	runner, _, _, store := soloRig(t, task)
 	runner.forgejo = &Forgejo{BaseURL: fj.srv(t).URL, BotUser: "factory-agent", BotPassword: "bot-pw", Seeded: testSeeded}
 	runner.completion.Forgejo = runner.forgejo
 	return runner, store, runner.objects.(*fakeObjectStore)
@@ -545,7 +545,7 @@ func TestNamedKeepsATerminalErrorTerminal(t *testing.T) {
 // A session whose start fails before session_start names the step: the
 // task row of an unknown task, terminal as it was.
 func TestRunSessionNamesItsStepBeforeTheSessionStarts(t *testing.T) {
-	runner, _, _ := newTestRunner(t, Task{ID: "t1", Status: "running", Objective: "x", Repository: "sf/repo", Track: "direct"}, newFakeKube(), &fakeObjectStore{})
+	runner, _, _, _ := soloRig(t, Task{ID: "t1", Status: "running", Objective: "x", Repository: "sf/repo", Track: "direct"})
 	_, err := execActivity(t, runner, ActivityRunSession, SessionInput{TaskID: "nope", Attempt: 1, Model: "m"})
 	var app *temporal.ApplicationError
 	if !errors.As(err, &app) || app.Message() != "task: task nope not found" || !app.NonRetryable() {
@@ -4896,7 +4896,7 @@ func TestKilledBySignal(t *testing.T) {
 // force moved the class off it.
 func TestLimitResumeReadsTheClasssModelsInOneNamespace(t *testing.T) {
 	task := Task{ID: "t1", Status: "running", Objective: "fix the slug", Repository: "sf/repo", Process: "maintenance", SHA: "abc123", BudgetEUR: 2, Track: "direct"}
-	runner, _, _ := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
+	runner, _, _, _ := soloRig(t, task)
 	for _, model := range []string{"factory/small", "small"} {
 		if moved, err := runner.LimitResume(context.Background(), "t1", model); err != nil || moved {
 			t.Fatalf("LimitResume(%q) = %v, %v, want no move: the coder class holds small", model, moved, err)

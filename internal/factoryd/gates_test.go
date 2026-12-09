@@ -3580,8 +3580,7 @@ func TestGateReproductionTakesTheAgentsFiledCommand(t *testing.T) {
 		task.Source = SourceAlert
 		task.ReproCommand = c.issue
 		task.AgentRepro = answers.ReproAnswer{Command: "printf 'package links\\n' > r_test.go\ngo test ./internal/links -run TestRepro"}
-		kube := newFakeKube()
-		r, _, _ := newTestRunner(t, task, kube, &fakeObjectStore{})
+		r, kube, _, _ := soloRig(t, task)
 		var res ReproResult
 		var err error
 		done := make(chan struct{})
@@ -3656,8 +3655,7 @@ func TestGateReproductionKeepsThePlainRefusalWithoutTheSignature(t *testing.T) {
 	}{{2, "--- FAIL: TestY\nFAIL"}, {128, "error: pathspec 'x' did not match any file(s) known to git"}} {
 		task := gateTask
 		task.ReproCommand = "go test ./..."
-		kube := newFakeKube()
-		r, hub, _ := newTestRunner(t, task, kube, &fakeObjectStore{})
+		r, kube, hub, _ := soloRig(t, task)
 		var res ReproResult
 		var err error
 		done := make(chan struct{})
@@ -3696,8 +3694,7 @@ func TestGateReproductionIgnoresTheAgentsCommandOutsideAlerts(t *testing.T) {
 		task := gateTask
 		task.Source, task.Author, task.AuthorWriter = c.source, c.author, c.writer
 		task.AgentRepro = answers.ReproAnswer{Command: "git log -1 | grep fix"}
-		kube := newFakeKube()
-		r, _, _ := newTestRunner(t, task, kube, &fakeObjectStore{})
+		r, kube, _, _ := soloRig(t, task)
 		val, err := execActivity(t, r, ActivityGateReproduction, "t1", int64(9), "c1")
 		if err != nil {
 			t.Fatal(err)
