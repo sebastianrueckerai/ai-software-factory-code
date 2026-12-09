@@ -128,10 +128,8 @@ func TestEgressProbeNamesWhatAnswered(t *testing.T) {
 	}
 }
 
-// Each probe is bounded and they run at once: with every target silent, a
-// dropped connection passes, a lookup or a gateway that does not answer
-// within the bound fails with it, and the probe takes one bound, not one
-// a probe.
+// Each probe is bounded and they run at once. With every target silent, a dropped connection
+// passes, a silent lookup or gateway fails at the bound, and the probes take one bound together.
 func TestEgressProbeBoundsEachProbe(t *testing.T) {
 	silent := func(ctx context.Context) error {
 		<-ctx.Done()

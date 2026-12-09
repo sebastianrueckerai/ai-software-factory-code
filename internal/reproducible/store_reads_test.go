@@ -36,13 +36,8 @@ func offline(s *dockerfileStage, run string) bool {
 	return strings.Contains(run, "GOPROXY=off") && strings.Contains(run, "GOFLAGS=-mod=mod")
 }
 
-// Every Go build of the three images restores the store's go-modules
-// package for its go.sum and runs offline (roadmap 203, step 2): the
-// download cache is fetched under go.sum's sha256 and untarred into
-// GOMODCACHE's download tree before go mod download, and every go call
-// that builds, vets, tests or resolves runs with GOPROXY=off, so no
-// upstream answers a miss. Hand-derived from the three Dockerfiles:
-// these and only these stages run those calls.
+// Every Go build of the three images restores the store's go-modules package for its go.sum and runs
+// offline. The download cache is fetched under go.sum's sha256, and every go call that builds, vets, tests or resolves runs with GOPROXY=off.
 func TestGoBuildsRestoreTheStoresModuleCache(t *testing.T) {
 	want := []struct {
 		file   string
@@ -87,11 +82,8 @@ func TestGoBuildsRestoreTheStoresModuleCache(t *testing.T) {
 	}
 }
 
-// The sandbox image's npm ci runs offline on the store's npm-cache
-// package of the opencode plugin lockfile (roadmap 203, step 2): a stage
-// fetches the tarball under the lockfile's sha256, the plugin stage
-// installs from that cache alone, and no npm call anywhere in the image
-// reaches registry.npmjs.org.
+// The sandbox image's npm ci runs offline on the store's npm-cache package of the opencode plugin
+// lockfile. No npm call anywhere in the image reaches registry.npmjs.org.
 func TestSandboxNpmInstallsOfflineFromTheStoresCache(t *testing.T) {
 	const npmCacheURL = "https://git.aisoftwarefactory.world/api/packages/upstream/generic/npm-cache/"
 	stages := parseDockerfile(t, filepath.Join("..", "..", "Dockerfile.sandbox"))
@@ -143,15 +135,8 @@ func TestSandboxNpmInstallsOfflineFromTheStoresCache(t *testing.T) {
 	}
 }
 
-// .forgejo/store-holds.sh asks the store, without a login, for each input
-// the Dockerfiles it is given read, and for no other: a line of
-// upstream-images.txt whose digest a Dockerfile names, a line of
-// upstream-files.txt whose sha256 it names, and the go-modules and
-// npm-cache tarballs of go.sum and the plugin lockfile when it fetches
-// them. While one is missing it waits for the copy before the checks, and
-// past its bound it names each one still missing. A stub curl stands in
-// for the store and a stub sleep for the wait, whose first call puts what
-// the store lacked.
+// .forgejo/store-holds.sh asks the store, without a login, for each input the given Dockerfiles read
+// and for no other. While one is missing it waits for the copy, and past its bound it names each one still missing.
 func TestStoreHoldsNamesWhatTheChangedDockerfilesReadAndTheStoreLacks(t *testing.T) {
 	golang, quay, helm := strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("e", 64)
 	node, gosec := strings.Repeat("c", 64), strings.Repeat("d", 64)

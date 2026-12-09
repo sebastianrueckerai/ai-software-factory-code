@@ -128,12 +128,8 @@ var wantText = map[string][]string{
 	"envelope_default":                {`"envelope_default.monthly_eur must be positive"`, "volume_max_gb 0 means no volumes"},
 }
 
-// TestAccRowTruthAllCaps holds the doc's quoting rows to the code's real
-// strings: every entry row carries its wantTrip quotes and its refused
-// decisions in the trip column and its wantText in the zero column,
-// every zero-named cap's zero column names what a missing key reads as
-// and no other row claims it, and the tables agree - refused and
-// wantText name only wantTrip's keys, and no wantText key is zero-named.
+// TestAccRowTruthAllCaps holds the doc's quoting rows to the code's real strings. Every entry row
+// carries its wantTrip quotes and wantText, every zero-named cap's zero column names what a missing key reads as, and the tables agree.
 func TestAccRowTruthAllCaps(t *testing.T) {
 	rows, byKey := readManualSpendRails(t)
 	if len(wantTrip) != 29 || len(wantText) != 28 || len(zeroNamed) != 3 {

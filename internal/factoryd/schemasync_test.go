@@ -235,10 +235,8 @@ func (s *schemaForgejo) state() ([]schemaPR, []string, []string) {
 	return prs, s.comments, s.writes
 }
 
-// a stale and a missing copy: one pull request by the bot from its fork's
-// factory/schema-0123456789ab, writing exactly those two files whole; the
-// next boot opens none, and after a person closes it the boot after cuts
-// the branch afresh and opens it again
+// a stale and a missing copy: one pull request by the bot writing exactly those two files
+// whole. The next boot opens none, and after a human closes it the boot after opens it again
 func TestSchemaCopierOpensOnePullRequest(t *testing.T) {
 	fj, c := schemaRig(t, func(main map[string]string) {
 		main["factory/schema/policy.schema.json"] = "{}\n"
@@ -417,10 +415,8 @@ func TestSchemaCopierWritesOverCopiesWithoutACommit(t *testing.T) {
 	}
 }
 
-// copies a newer build wrote, as an older factoryd sees them while the
-// newer roll is still out, and copies from a commit off this build's line:
-// even a reworded description the pass leaves, it opens nothing, closes
-// nothing, not even an older build's pull request, and writes nothing
+// copies a newer build wrote, and copies from a commit off this build's line: the pass opens
+// nothing, closes nothing, not even an older build's pull request, and writes nothing
 func TestSchemaCopierLeavesCopiesItsCommitDoesNotHold(t *testing.T) {
 	for name, commit := range map[string]string{"a newer build": codeNewer, "off the line": codeAside} {
 		t.Run(name, func(t *testing.T) {

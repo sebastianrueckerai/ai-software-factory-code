@@ -16,11 +16,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 )
 
-// A red push run of main pauses the project's merge queue and re-runs
-// each failed job once, with no card yet. The re-run red too files the
-// fix-forward card, named after the failed jobs, when any of them failed a
-// step, though another lost its runner; the next poll files no second
-// card and re-runs nothing more.
+// A red push run of main pauses the project's merge queue and re-runs each failed job once.
+// A second red files the fix-forward card, named after the failed jobs, when any failed a
+// step. The next poll files no second card and re-runs nothing more.
 func TestRollerPausesTheQueueOnARedMain(t *testing.T) {
 	test, image := "/"+codeRepo+"/actions/runs/0/jobs/0", "/"+codeRepo+"/actions/runs/0/jobs/1"
 	f := &rollForgejo{
@@ -76,10 +74,8 @@ func TestRollerPausesTheQueueOnARedMain(t *testing.T) {
 	}
 }
 
-// Main's nightly run reads as a push run to Forgejo: red at 03:00 on a
-// roll merge whose push run was green, it filed a fix card and two hours
-// later the revert of the roll (cards #804 and #806). A scheduled run says
-// nothing of main's push CI: no pause, no card.
+// Forgejo reads main's nightly run as a push run. A scheduled run says nothing of main's push
+// CI, so a red one causes no pause and no card.
 func TestRollerTakesNoScheduledRunForMainsCI(t *testing.T) {
 	nightly := pushRun(59, commitC2, "failure")
 	nightly["trigger_event"] = "schedule"
@@ -170,12 +166,9 @@ func TestRollerEndsThePauseOnGreenAndRevertsAfterTheBound(t *testing.T) {
 	}
 }
 
-// A red main gets one remedy at a time. Past the bound, a fix-forward
-// card still at work gives way: the revert is filed and the fix card's
-// issue closes, naming the revert, which stops its session (on
-// 2026-10-20 fix #1154 and revert #1157 merged 2 seconds apart). A fix
-// card in its merge gate, or merged, files no revert; a failed one is left
-// as it is beside the revert.
+// A red main gets one remedy at a time. Past the bound, a fix-forward card still at work
+// gives way: the revert is filed and the fix card's issue closes, naming the revert. A fix
+// card in its merge gate, or merged, files no revert. A failed one is left as it is.
 func TestRollerRevertReplacesTheFixForwardCard(t *testing.T) {
 	for _, tc := range []struct {
 		name, status, gate string
@@ -263,13 +256,9 @@ func TestRollerRevertLeavesAFixThatEnteredItsMerge(t *testing.T) {
 	}
 }
 
-// A remedy of the pause that merged while main's newest push run is red at
-// another commit goes to a human: the pause takes the human card as its
-// own, on the new red run, waiting for its face with no issue, the failed
-// fix-forward card it replaces closes naming it, and the next poll files
-// nothing more. A red run still at the pause's own
-// commit changes nothing: the merge's run has not started yet. Neither
-// does a red pushed by hand before the remedy's merge has a run.
+// A remedy that merged while main's newest push run is red at another commit goes to a
+// human. The pause takes a human card for the new red run, the failed fix-forward card closes
+// naming it, and the next poll files nothing more. A red run at the pause's own commit does not.
 func TestRollerStillRedAfterTheRemedyGoesToAHuman(t *testing.T) {
 	for _, tc := range []struct {
 		name, sha, merge string
@@ -491,11 +480,9 @@ func TestRollerRevertThatConflictsWaitsForMainToMove(t *testing.T) {
 	}
 }
 
-// Main green again without the fix-forward card's merge (card #1220 worked
-// on for 24 minutes on a red another commit had fixed): the green run ends
-// the card. A comment names the run and the issue closes as factoryd's
-// own, which stops its session. A card the pause filed that its own merge
-// ended, or that ended already, is left as it is.
+// Main green again without the fix-forward card's merge ends the card. A comment names the
+// run and the issue closes as factoryd's own, which stops its session. A card that its own
+// merge ended, or that ended already, is left as it is.
 func TestRollerEndsTheFixCardWhenMainTurnsGreenWithoutIt(t *testing.T) {
 	for _, tc := range []struct {
 		status string
@@ -528,10 +515,8 @@ func TestRollerEndsTheFixCardWhenMainTurnsGreenWithoutIt(t *testing.T) {
 	}
 }
 
-// On a main that merges back to back the newest run always waits behind
-// the one before it. A green run at or after the pause's own run still
-// ends the pause: main was green after the red. A green run older than
-// the pause's says nothing of the red, and the pause stands.
+// A green run at or after the pause's own run ends the pause, even while a newer run waits.
+// A green run older than the pause's says nothing of the red, and the pause stands.
 func TestRollerEndsThePauseOnAGreenRunWhileANewerWaits(t *testing.T) {
 	run := func(id int64, sha, status string) ActionRun {
 		return ActionRun{ID: id, CommitSHA: sha, PrettyRef: "main", Status: status}
@@ -575,12 +560,9 @@ func (w *signalOrder) Signal(ctx context.Context, taskID, name string, sig TaskS
 	return w.fakeWorkflows.Signal(ctx, taskID, name, sig)
 }
 
-// Main green ends every remedy of the pause that did not merge, before
-// the queue's heads wake: a revert still pending would merge as an
-// ordinary card and revert a commit on a green main. An agent-lane revert
-// ends through its issue's close, a human-lane one (a project without
-// agents) through its pull request's, which the heal pass takes to the
-// card. A revert that merged made main green itself and stays as it is.
+// Main green ends every remedy of the pause that did not merge, before the queue's heads
+// wake. An agent-lane revert ends through its issue's close and a human-lane one through its
+// pull request's. A revert that merged made main green itself and stays as it is.
 func TestRollerEndsTheRevertWhenMainTurnsGreenWithoutIt(t *testing.T) {
 	green := "CI run 0 on main, at commit " + ShortSHA(commitC2) + ", is green (https://git.example/" + codeRepo + "/actions/runs/0)"
 	for _, tc := range []struct {
@@ -790,15 +772,9 @@ func TestPGStoreQueuePauseKeepsItsSince(t *testing.T) {
 	}
 }
 
-// Main's push run 3176 failed in one job, image-runner, whose push found
-// the build cache unreachable for a few seconds: a flake, which the fix
-// card and then the revert of a deployed roll took for a fault
-// (2026-10-30, card #1331). A red run re-runs each failed job once, by its
-// id among the jobs of the run's id, not its number, with the project's
-// actions token: the queue pauses with no card and no agent starts. While
-// the job's re-run waits, though the run still reads red, nothing is sent
-// again; its green ends the pause and wakes the queue's head, with no card
-// to end.
+// A red run re-runs each failed job once, by job id, with the project's actions token. The
+// queue pauses with no card and no agent starts. While a re-run waits, nothing is sent again.
+// Its green ends the pause and wakes the queue's head, with no card to end.
 func TestRollerReRunsAFlakyMainOnce(t *testing.T) {
 	run3176 := func(status string) []map[string]any {
 		r := pushRun(3090, commitC2, status)
@@ -863,13 +839,9 @@ func TestRollerReRunsAFlakyMainOnce(t *testing.T) {
 	}
 }
 
-// The fix-forward card's objective carries what its agent cannot fetch
-// (card #1331's agent asked the issue's author to paste the log): each
-// failed job's last log lines from Forgejo's job log API, a secret
-// factoryd knows and a token-like string scrubbed out, and for a log
-// Forgejo cannot serve a line saying so; the card is filed all the same.
-// Jobs whose re-run is red already file it at once and re-run nothing.
-// The card names the revert's deadline, two hours after the pause began.
+// The fix-forward card's objective carries each failed job's last log lines from Forgejo's
+// job log API, with secrets scrubbed, or a line saying the log cannot be served. Jobs whose
+// re-run is red already file it at once. The card names the revert's deadline.
 func TestRollerFixCardCarriesTheFailedJobsLogTails(t *testing.T) {
 	runner, image := "/"+codeRepo+"/actions/runs/3176/jobs/4", "/"+codeRepo+"/actions/runs/3176/jobs/2"
 	log := "2026-10-30T03:41:09.0000000Z #17 auth: token=ghp_1a2B3c4D5e6F7g8H9i0JkLmNoPqRsTuVwXyZ12 user=factory-ci\n" +
@@ -1017,17 +989,9 @@ func stamped(lines ...string) string {
 	return b.String()
 }
 
-// A red job's lines are those of each step Forgejo lists failed, never of
-// "Complete job" nor of a step after a failure that wrote none, under a
-// line naming the step. The blocks share the lines and the bytes evenly
-// and each is cut from its own front, so the long lines of a later step
-// never push out an earlier one. The excerpt of one job in failedLogs has
-// 60 lines and 4096 bytes. Two blocks have 30 lines and (4096-1)/2 = 2047
-// bytes each, the heading "Step \"gofmt\" failed. Its last lines:" (36
-// bytes) and its newline among them: the log keeps 29 lines in 2010 bytes.
-// gofmt's 3 lines fit whole. Of the tests' 60 lines of 199 bytes and the
-// runner's 34-byte line, 34 + 9*200 = 1834 fit and 34 + 10*200 = 2034 do
-// not: t52 to t60 and the runner's line.
+// A red job's lines are those of each step Forgejo lists failed, under a line naming the
+// step, never of "Complete job" nor of a later step that wrote none. The blocks share the
+// lines and bytes evenly and each is cut from its own front, so a later step never pushes out an earlier one.
 func TestRollerFailedLogsShowEachFailedStep(t *testing.T) {
 	exit := runnerLogPrefix + " RUN exit status 1"
 	gofmt := []string{"not gofmt-formatted:", "internal/a.go", exit}
@@ -1052,10 +1016,8 @@ func TestRollerFailedLogsShowEachFailedStep(t *testing.T) {
 	}
 }
 
-// A job's log is text its pull request writes, so no line of it divides
-// the excerpt: 300 lines that read like the runner's own make one block,
-// the step's last 59 lines under its heading. A workflow with more failed
-// steps than four shows the first three and the last.
+// A job's log is text its pull request writes, so no line of it divides the excerpt. A workflow
+// with more failed steps than four shows the first three and the last.
 func TestRollerFailedLogsTrustForgejosStepsAlone(t *testing.T) {
 	exit := runnerLogPrefix + " RUN exit status 1"
 	var fake []string
@@ -1086,13 +1048,9 @@ func TestRollerFailedLogsTrustForgejosStepsAlone(t *testing.T) {
 	}
 }
 
-// A runner that died leaves its log without a closing line and without a
-// FAIL line, and the step it ran when it died wrote no line Forgejo kept:
-// the whole log's tail follows the failed steps, so the kill shows. A job
-// whose steps Forgejo lists for another attempt, and one whose failed
-// steps wrote no line, show the whole log's tail alone. The old pr.yml's
-// job security, whose gosec step failed and whose later steps never ran,
-// shows gosec's findings.
+// A runner that died leaves a log with no closing line, so the whole log's tail follows the
+// failed steps and the kill shows. A job whose steps Forgejo lists for another attempt, or
+// whose failed steps wrote no line, shows the whole log's tail alone.
 func TestRollerFailedLogsShowTheWholeTailWhenStepsDoNot(t *testing.T) {
 	exit := runnerLogPrefix + " RUN exit status 1"
 	gosec := []string{"[gosec] 2026/12/04 01:00:00 Checking package: factoryd", "Results:", "",
@@ -1194,12 +1152,9 @@ func lostMain(t *testing.T) (*rollForgejo, *Roller, *fakeStore, *fakeWorkflows) 
 	return f, roller, store, wf
 }
 
-// A red push run whose every failed job lost its runner is no commit's
-// fault: factoryd re-runs the job once, as any red run's, by its id with
-// the project's actions token and pauses the queue with no card, and no
-// agent starts. While the re-run runs the pause holds, past the bound too,
-// with no second re-run and no revert; the re-run's green ends the pause
-// and wakes the queue's head, with no card to end.
+// A red push run whose every failed job lost its runner is no commit's fault. Factoryd
+// re-runs the job once and pauses the queue with no card. While the re-run runs, the pause
+// holds with no second re-run and no revert. Its green ends the pause and wakes the queue.
 func TestRollerReRunsMainWhenItsRunnerWasLost(t *testing.T) {
 	f, roller, store, wf := lostMain(t)
 	ctx := context.Background()
@@ -1248,11 +1203,9 @@ func TestRollerReRunsMainWhenItsRunnerWasLost(t *testing.T) {
 	}
 }
 
-// The re-run's job lost its runner too: the runner or its node is at
-// fault, so the re-run's red files the human card that says so and names
-// the check, waiting for its face, and no second re-run. Past the bound the
-// pause reverts nothing; while the human's re-run runs it holds; the re-run
-// that turns the run green ends the pause and records the card's close.
+// When the re-run's job lost its runner too, its red files a human card that names the check,
+// with no second re-run. Past the bound the pause reverts nothing and holds while the human's
+// re-run runs. The re-run that turns the run green ends the pause and records the card's close.
 func TestRollerFilesARerunCardWhenTheReRunLostItsRunnerToo(t *testing.T) {
 	f, roller, store, wf := lostMain(t)
 	job := "/" + codeRepo + "/actions/runs/1208/jobs/0"
@@ -1450,17 +1403,9 @@ func TestRollerFilesTheCardWhenItsReRunIsCancelled(t *testing.T) {
 	}
 }
 
-// A runner killed outright writes no line of its own: its job's log stops
-// mid-step, and Forgejo fails the job once the runner has been silent for
-// its zombie timeout, 10 minutes in production (the test job's record is
-// a local Forgejo 15.0.9 and runner 12.7.3 whose runner took SIGKILL; it
-// ran with a 1-minute timeout, so the record's time here is production's).
-// A dind that restarts under a living runner fails the step it ran, and
-// the runner's line names the daemon lost (the image job's, the same
-// reproduction). Neither is the commit's fault, and a Forgejo without the
-// rerun API (404) re-runs nothing: the red run files the re-run card at
-// once, naming both records and why factoryd did not re-run it, and no
-// agent starts.
+// A killed runner leaves a job log that stops mid-step, and a restarted dind fails the step it
+// ran. Neither is the commit's fault, and a Forgejo without the rerun API re-runs nothing.
+// The red run files the re-run card at once, naming both records, and no agent starts.
 func TestRollerFilesARerunCardWhenARunnerWasKilledOrItsDockerRestarted(t *testing.T) {
 	test, image := "/"+codeRepo+"/actions/runs/0/jobs/0", "/"+codeRepo+"/actions/runs/0/jobs/1"
 	f := &rollForgejo{
@@ -1505,11 +1450,9 @@ func TestRollerFilesARerunCardWhenARunnerWasKilledOrItsDockerRestarted(t *testin
 	}
 }
 
-// A runner killed before it uploaded a line leaves its job no log: an
-// empty one, or one Forgejo cannot open (actions.Logs answers 500 for a
-// log file never written). No line ran, so no code failed. Forgejo fails
-// factoryd's re-run (500): the red run files the re-run card at once,
-// naming Forgejo's answer, and no agent starts.
+// A runner killed before it uploaded a line leaves its job no log, so no code failed. When
+// Forgejo also fails factoryd's re-run, the red run files the re-run card at once, naming
+// Forgejo's answer, and no agent starts.
 func TestRollerFilesARerunCardWhenAJobLeftNoLog(t *testing.T) {
 	test, image := "/"+codeRepo+"/actions/runs/0/jobs/0", "/"+codeRepo+"/actions/runs/0/jobs/1"
 	f := &rollForgejo{
@@ -1567,13 +1510,9 @@ func TestRollerWaitsOnMainsNewestRun(t *testing.T) {
 	}
 }
 
-// Forgejo's zombie sweep failed run 1208's test job with its dead runner
-// and left the image job that needs it blocked: the run never ends, and
-// run 59 waits behind it for main's CI lane. Inside stallGrace the roller
-// leaves it; past it the run is red to the queue: the queue pauses with no
-// card and the test job re-runs once. While the re-run runs the pause
-// holds; the re-run stalled the same way files the human card to re-run
-// it, and the stall then files and re-runs nothing more.
+// A run blocked behind a job that lost its runner is left alone inside stallGrace. Past it,
+// the run is red to the queue: the queue pauses with no card and the job re-runs once. A
+// re-run that stalls the same way files the human card, and the stall files nothing more.
 func TestRollerReRunsAMainRunLeftBlocked(t *testing.T) {
 	f, roller, store, wf := lostMain(t)
 	f.runs = []map[string]any{pushRun(59, commitC3, "waiting"), run1208("blocked"), pushRun(57, commitC1, "success")}
@@ -1649,12 +1588,8 @@ func TestRollerLeavesABlockedMainRunWithNoRedJob(t *testing.T) {
 	}
 }
 
-// runnerLost tells a job that lost its runner from one that failed a
-// step, on the last lines of real job logs and the time Forgejo recorded
-// each failure: run 1208's test job died with its runner's evicted pod,
-// run 1199's failed go vet in an image build, run 1198's image job a
-// Dockerfile's RUN step; a local reproduction killed one job's runner
-// outright and restarted another's dind.
+// runnerLost tells a job that lost its runner from one that failed a step, on the last lines
+// of real job logs and the time Forgejo recorded each failure.
 func TestRunnerLost(t *testing.T) {
 	for _, c := range []struct {
 		file, recorded string

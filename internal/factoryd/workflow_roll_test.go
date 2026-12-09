@@ -85,10 +85,8 @@ func TestWorkflowRollGoesStraightToChecks(t *testing.T) {
 	}
 }
 
-// A roll's checks wait past its bound waits on the human, and rung 0 takes
-// the stop from the human once every check on the head is green: its
-// case_resolved, the factory's on rung 0 with no comment and the finding as
-// its note, runs the wait again on r1, and the roll merges as before.
+// A roll whose checks wait past their bound waits on the human. Rung 0 takes the stop once every
+// check on the head is green, runs the wait again, and the roll merges as before.
 func TestWorkflowRollWaitsAgainWhenRungZeroTakesItsChecksStop(t *testing.T) {
 	g, _ := newRollHarness(t, "r1")
 	g.env.OnActivity(ActivityOpenPullRequest, mock.Anything, "t1", mock.Anything).Return(PullRequest{Number: 9}, nil)
@@ -116,10 +114,8 @@ func TestWorkflowRollWaitsAgainWhenRungZeroTakesItsChecksStop(t *testing.T) {
 	}
 }
 
-// A roll ends done when its rollout is confirmed: the
-// approval's merge is not its end — the run waits for the images it
-// merged to run on their Deployments (AwaitRollout) and finishes done
-// naming what went live, never the wall-clock cap.
+// A roll ends done when its rollout is confirmed. The approval's merge is not its end: the run
+// waits for the merged images to run on their Deployments and names what went live.
 func TestWorkflowRollEndsDoneWhenRolloutConfirms(t *testing.T) {
 	g, _ := newRollHarness(t, "r1")
 	g.rollout = []RolloutResult{{Confirmed: true, Live: []string{"factoryd"}}}
@@ -210,10 +206,8 @@ func TestWorkflowRollHealAdoptsItsPullRequest(t *testing.T) {
 	}
 }
 
-// A fold the previous round's RollCommit already wrote (inserted between
-// its drain and its read) wakes the approval wait on an unmoved head: the
-// run takes the head through the stages again and never counts the fold
-// as a finding.
+// A fold the previous round already wrote wakes the approval wait on an unmoved head. The run
+// takes the head through the stages again and never counts the fold as a finding.
 func TestWorkflowRollFoldOnAnUnmovedHeadIsNoFinding(t *testing.T) {
 	g, commits := newRollHarness(t, "r1")
 	g.onChecks(ChecksResult{State: ChecksSuccess})
@@ -333,10 +327,8 @@ func overBound(session string) SessionResult {
 		Findings: []string{"previous session ended without a pushed commit: " + refusal}}
 }
 
-// A session that ends on the named push refusal closes the card into a
-// successor instead of looping: the successor activity runs once with the
-// refusal's findings and the open pull request, the card finishes closed
-// with a reason naming the successor by its issue, and nobody is asked.
+// A session that ends on the named push refusal closes the card into a successor instead of
+// looping. The card finishes closed with a reason naming the successor, and nobody is asked.
 func TestPushOverBoundClosesIntoASuccessor(t *testing.T) {
 	h := newWorkflowHarness(t)
 	h.taskConfig = askTaskConfig()
@@ -365,10 +357,8 @@ func TestPushOverBoundClosesIntoASuccessor(t *testing.T) {
 	}
 }
 
-// The second over-bound end of a line comes back from RunSession as an
-// escalation (TestSecondOverBoundEndOpensACase): the workflow asks the
-// human with its reason, which opens the card's case, and files no
-// successor.
+// The second over-bound end of a line comes back from RunSession as an escalation. The workflow
+// asks the human with its reason, which opens the card's case, and files no successor.
 func TestSecondOverBoundEndFilesNoSuccessor(t *testing.T) {
 	h := newWorkflowHarness(t)
 	h.taskConfig = askTaskConfig()
@@ -389,11 +379,8 @@ func TestSecondOverBoundEndFilesNoSuccessor(t *testing.T) {
 	}
 }
 
-// A typed answer that names the successor exit closes the card into its
-// successor only in a run from before versionNoTypedSuccessor: that run
-// files the successor with the work state instead of buying another
-// session, and finishes closed naming it. Since the gate the same answer
-// files no successor; the successor is an answer of the case's face.
+// A typed answer that names the successor exit closes the card into a successor only in a run
+// from before versionNoTypedSuccessor. Since that gate the same answer files no successor.
 func TestATypedSuccessorAnswerClosesTheCardOnlyBeforeItsGate(t *testing.T) {
 	for _, before := range []bool{true, false} {
 		h := newWorkflowHarness(t)
@@ -438,13 +425,9 @@ func TestATypedSuccessorAnswerClosesTheCardOnlyBeforeItsGate(t *testing.T) {
 	}
 }
 
-// The successor activity files one card: the stuck card's objective with
-// the findings so far, the carried pull request and its size and budget,
-// queued on the direct track on an issue labelled like a filed card's,
-// started under the work bound, its old card's key and revision in its
-// plan, and answers it by its issue. It continues the old card's branch at the
-// old card's base b0; an old card with no branch leaves it no base of its
-// own, so it starts from main's tip.
+// The successor activity files one card: the stuck card's objective with the findings so far,
+// the carried pull request, its size and budget, and its old card's key and revision in its plan.
+// It continues the old card's branch at the old base, or starts from main's tip with no branch.
 func TestSuccessorFilesOneCard(t *testing.T) {
 	for name, tc := range map[string]struct {
 		branch bool
@@ -492,11 +475,8 @@ func TestSuccessorFilesOneCard(t *testing.T) {
 	}
 }
 
-// A successor takes over the stuck card's edges: it waits on what the old
-// card waited on, and the card that waited on the old card waits on the
-// successor, so the old card's closed end leaves it waiting with no ended
-// dependency, and the successor's end wakes it and starts it. The issues
-// show the same waits.
+// A successor takes over the stuck card's edges. It waits on what the old card waited on, and the
+// card that waited on the old card waits on the successor, whose end wakes it.
 func TestSuccessorTakesOverTheDependents(t *testing.T) {
 	ctx := context.Background()
 	r, store, _, fj, _ := newRetryRig(t)
@@ -534,11 +514,8 @@ func TestSuccessorTakesOverTheDependents(t *testing.T) {
 	}
 }
 
-// A successor filing that stopped between its issue and its row runs again
-// to the same one card: the marker holds the issue, the row's identity
-// holds the card, and no second issue is filed. An issue that closed inside
-// the retry window, by a human or a rule, is still found: the marker search
-// reads closed issues too.
+// A successor filing that stopped between its issue and its row runs again to the same one card
+// and files no second issue. The marker search finds an issue that closed in the meantime.
 func TestSuccessorRetryFilesNoSecondIssue(t *testing.T) {
 	for name, closed := range map[string]bool{"open": false, "closed in the window": true} {
 		ctx := context.Background()
@@ -570,11 +547,8 @@ func TestSuccessorRetryFilesNoSecondIssue(t *testing.T) {
 	}
 }
 
-// A successor continues any branch the old card holds, not only an interim
-// commit over its line bound: work the old card took on through its from
-// sits there too. The branch is copied to the successor's own at the old
-// card's base, its brief names the start, and a cut of the successor finds
-// the work on its branch, so the replan must name it in a from.
+// A successor continues any branch the old card holds, not only an interim commit over its line
+// bound. The branch is copied to the successor's own at the old card's base, and its brief names the start.
 func TestSuccessorContinuesAnyBranchTheOldCardHolds(t *testing.T) {
 	ctx := context.Background()
 	r, store, _, fj, _ := newRetryRig(t)
@@ -596,11 +570,8 @@ func TestSuccessorContinuesAnyBranchTheOldCardHolds(t *testing.T) {
 	}
 }
 
-// An over-bound result closes into a successor that continues the old
-// card's branch: the branch is copied to the successor's own, so its first
-// session starts at the interim head (startRef reads the branch first) and
-// its clone, which fetches the start's branch when the start is missing,
-// holds the work.
+// An over-bound result closes into a successor that continues the old card's branch. The branch
+// is copied to the successor's own, so its first session starts at the interim head.
 func TestSuccessorOfOverBoundWorkStartsAtTheInterimHead(t *testing.T) {
 	ctx := context.Background()
 	r, store, _, fj, _ := newRetryRig(t)
@@ -720,10 +691,8 @@ func TestWorkflowRollWithNothingToRollEndsDone(t *testing.T) {
 	}
 }
 
-// A roll recorded on a dev server before the change, whose RollCommit failed
-// with a terminal error, ended failed there and replays on today's code: the
-// change's marker is read only where RollCommit fails, which the recording
-// took the old way. The test refuses a recording without that failure.
+// A roll recorded before the change, whose RollCommit failed with a terminal error, replays on
+// today's code. The test refuses a recording without that failure.
 func TestWorkflowReplaysARollRecordedBeforeNothingToRoll(t *testing.T) {
 	f := "testdata/devserver-roll-commit-failed.json"
 	hist := loadHistory(t, f)
@@ -758,15 +727,9 @@ func rollRevertHarness(t *testing.T, rollout []RolloutResult, watched RollWatche
 	return g, &asked
 }
 
-// A roll whose merge went through ends by its rollout, its watch time and
-// its revert. A rollout the cap passes unconfirmed is reverted, after the
-// revert's own rollout is confirmed on its pull request. A rollout
-// confirmed and then failing its watch time is reverted with the watch's
-// finding as the why. A roll that holds through its watch time ends done
-// and reverts nothing. A revert whose pull request stands open but did not
-// merge names it and the human's choice. A revert that does not merge
-// leaves the cluster as it was, and no revert's rollout is awaited. A
-// revert's rollout that never confirms names where to look.
+// A roll whose merge went through ends by its rollout, its watch time and its revert. A rollout
+// that is not confirmed in time, or fails its watch, is reverted. A revert that does not merge
+// names the human's choice and leaves the cluster as it was.
 func TestWorkflowRollEndsByItsRolloutAndItsRevert(t *testing.T) {
 	for _, tc := range []struct {
 		name     string

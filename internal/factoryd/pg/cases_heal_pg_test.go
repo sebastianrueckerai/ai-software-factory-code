@@ -62,10 +62,8 @@ func TestReconcileCasesWithdrawsTheCasesOfEndedCards(t *testing.T) {
 	}
 }
 
-// A monitor case on an ended card is the monitor's to withdraw: the heal
-// withdraws the card's own ask and leaves the issue_open_after_end case at
-// the human, which asks the issue closed until the issue's close
-// withdraws it.
+// A monitor case on an ended card is the monitor's to withdraw. The heal withdraws the
+// card's own ask and leaves the issue_open_after_end case at the human until the issue closes.
 func TestReconcileCasesLeavesAnEndedCardsMonitorCase(t *testing.T) {
 	s := cardCaseStore(t, "cases_heal")
 	own := facedCap(t, s, 27001)
@@ -188,10 +186,8 @@ func TestReconcileCasesOpensTheCaseOfAPendingMergeWithNone(t *testing.T) {
 	reconcile(t, s, CaseHealReport{})
 }
 
-// A pending merge request on an ended card, which the card's end did not
-// deny, is denied by the heal within one pass, as the end denies it: no
-// case opens for it, and the live case of one is withdrawn in the same
-// pass. No page shows a request of an ended card.
+// A pending merge request on an ended card that the card's end did not deny is denied by the
+// heal within one pass. No case opens for it and a live case of one is withdrawn.
 func TestReconcileCasesDeniesAPendingMergeOfAnEndedCard(t *testing.T) {
 	ctx := context.Background()
 	decided := func(t *testing.T, s *PGStore, id int64) {
@@ -357,11 +353,8 @@ func TestReconcileCasesLeavesATripsCaseToItsFace(t *testing.T) {
 	}
 }
 
-// A gate stop's case whose rung 2 step waits on the model provider holds
-// no wake (WaitCaseStep), and the card's run waits on it in review. The
-// moved-on sweep leaves it past the ten minutes, so the outage pass can give
-// it back; withdrawn, the run would wait on an answer that never comes. On a
-// merged card it goes as any other.
+// A gate stop's case whose rung 2 step waits on the model provider holds no wake, so the
+// moved-on sweep leaves it for the outage pass to give back. On a merged card it goes.
 func TestReconcileCasesLeavesACaseWhoseRungWaitsOnTheProvider(t *testing.T) {
 	ctx := context.Background()
 	s := cardCaseStore(t, "cases_heal")
@@ -387,10 +380,8 @@ func TestReconcileCasesLeavesACaseWhoseRungWaitsOnTheProvider(t *testing.T) {
 	}
 }
 
-// A case a rung below the human holds with a wake is the monitor's sweep's,
-// whatever the time: before the wake and past it the moved-on sweep leaves
-// it, as the sweep's expiry faces it at the due. Owned by the human, it
-// goes.
+// A case that a rung below the human holds with a wake is the monitor's sweep's, before the
+// wake and past it. The moved-on sweep leaves it, and owned by the human it goes.
 func TestReconcileCasesLeavesACaseARungHoldsToTheSweep(t *testing.T) {
 	ctx := context.Background()
 	s := cardCaseStore(t, "cases_heal")
@@ -428,10 +419,8 @@ func TestReconcileCasesLeavesAClosedPlansAsk(t *testing.T) {
 	}
 }
 
-// A plan's close ends its held ask in the transaction that writes its
-// plan_closed row, whoever closes it: the factory's close, every promise
-// settled, withdraws it; a human's Close resolves it as their drop with
-// the close's words.
+// A plan's close ends its held ask in the transaction that writes its plan_closed row. The
+// factory's close withdraws it and a human's Close resolves it as their drop.
 func TestThePlanClosedRowEndsTheHeldAsk(t *testing.T) {
 	const words = "Closed by sebastian: the panels moved to the next plan."
 	for _, tc := range []struct {

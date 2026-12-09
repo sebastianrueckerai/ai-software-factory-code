@@ -104,10 +104,8 @@ func sessionProfiles(t *testing.T) map[string]prompts.Profile {
 	return out
 }
 
-// Each session step keeps the harness tools its job uses: the coder all
-// nine, check among them, the prover no todo list, no check and no code
-// map, the planner no edit, the map step the three that read and outline,
-// and screening only the three.
+// Each session step keeps the harness tools its job uses. The coder has all nine, the prover no
+// todo list, check or code map, the planner no edit, the map step three, and screening three.
 func TestSessionToolSets(t *testing.T) {
 	planner := []string{"bash", "glob", "grep", "outline", "read", "uses"}
 	want := map[string][]string{
@@ -371,10 +369,8 @@ func TestEveryProfileHasAStep(t *testing.T) {
 	}
 }
 
-// The factory chunk goes to the steps that act across the factory's flow
-// and to the judgment of a plan's proofs against its cards, the narration
-// chunk to the sessions that write most, and to the direct steps that
-// write between tool calls.
+// The factory chunk goes to the steps that act across the factory's flow and judge a plan's proofs.
+// The narration chunk goes to the sessions that write most and the direct steps that write between tool calls.
 func TestChunkCarriers(t *testing.T) {
 	producers := []string{"coding", "coding-card", "prover", "repo-map", "screening"}
 	planner := []string{"planner-cards", "planner-criteria", "planner-replan", "planner-revert", "planner-spec"}
@@ -516,12 +512,9 @@ func TestProjectAgentKeepsItsForms(t *testing.T) {
 	}
 }
 
-// Exactly seven profiles list a form, and the seven names are the forms'
-// own: the chat to the project agent and the human responder, the finding
-// to the review and its part, the line to the case check-in and the gate
-// supervisor, the card to the card editor, and no other form exists: the
-// card fields' lines live in the fields' schema, the delta planner's and
-// the planner's alike.
+// Exactly seven profiles list a form, and the seven names are the forms' own: the chat, the
+// finding, the line and the card forms. No other form exists, and the card fields' lines live in
+// the fields' schema.
 func TestSevenStepsCarryAForm(t *testing.T) {
 	want := map[string][]string{
 		"project-agent":           {"chat"},
@@ -709,11 +702,8 @@ func TestPlannerStepsCarryNoForm(t *testing.T) {
 	}
 }
 
-// Standing words, counted from the files by hand: no planner step carries a
-// form; the chunks are 186 (factory 89, narration 75 and the planner chunk
-// 22). Spec 0 + 186 + 108 = 294, criteria 0 + 186 + 136 = 322, cards
-// 0 + 186 + 136 = 322, replan 0 + 186 + 57 = 243 and revert 0 + 186 + 46 =
-// 232.
+// Standing words are counted from the files by hand. No planner step carries a form, and each
+// planner step's total is the shared chunks plus its own prompt.
 func TestPlannerStepsStandingWords(t *testing.T) {
 	for step, want := range map[string][4]int{
 		"planner-spec":     {0, 186, 108, 294},

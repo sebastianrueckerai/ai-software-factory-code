@@ -498,13 +498,9 @@ func templateCards(t *testing.T, tasks *fakeStore) []string {
 	return ids
 }
 
-// Finding 224's cards: a template update card that failed before any gate
-// judged its pull request, and whose failure closed it, is no person's
-// close. The next pass reopens that pull request as the bot
-// that closed it and files its card again; no second pull request opens,
-// and the failed card closes as factoryd's, naming its successor. Once per
-// pull request: a second card that fails the same way leaves the close
-// standing until the template's next change.
+// A template update card that failed before any gate judged its pull request
+// is no human's close. The next pass reopens the pull request and files its
+// card again, once per pull request.
 func TestTemplateUpdateRefilesACardItsFailureClosed(t *testing.T) {
 	fj, reg, _, tasks, wf := templateCardRig(t, stage15Main(), true)
 	templatePass(t, reg, 1)
@@ -576,12 +572,9 @@ func TestTemplateUpdateKeepFilesTheDueCard(t *testing.T) {
 	}
 }
 
-// A card the policy gate refused as forbidden to agents, as it refused a
-// factory pull request's before it knew one for no agent's change, failed
-// by factoryd's rule, not by a verdict on the pull request: whatever cards
-// came before it, the next pass reopens the pull request and files it
-// once more, read from the refusal on its timeline. The card filed then is
-// never refused so: when it fails, the close stands.
+// A card the policy gate refused as forbidden to agents failed by factoryd's
+// rule, not by a verdict. The next pass reopens the pull request and files it
+// once more, and a second such failure stands.
 func TestTemplateUpdateRefilesACardRefusedAsForbiddenToAgents(t *testing.T) {
 	fj, reg, _, tasks, wf := templateCardRig(t, stage15Main(), true)
 	ctx := context.Background()
@@ -629,10 +622,9 @@ func TestTemplateUpdateRefilesACardRefusedAsForbiddenToAgents(t *testing.T) {
 	}
 }
 
-// A render that changed since a card was refused as forbidden to agents
-// deletes the branch its closed pull request left, and the next pass opens
-// a new pull request with its card: the refused card, due one, closes as
-// factoryd's, its issue naming the new pull request and card.
+// A render that changed since a card was refused deletes the closed pull
+// request's branch. The next pass opens a new pull request and card, and the
+// refused card closes as factoryd's.
 func TestTemplateUpdateNewPullRequestClosesTheRefusedCard(t *testing.T) {
 	fj, reg, store, tasks, _ := templateCardRig(t, stage15Main(), true)
 	ctx := context.Background()
@@ -662,10 +654,9 @@ func TestTemplateUpdateNewPullRequestClosesTheRefusedCard(t *testing.T) {
 	}
 }
 
-// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL): a card's
-// row is inserted with its pull request; a pull request's cards come newest
-// first, TaskByPR is the newest, and only a card whose status moved to
-// in-review reached the gates (cardDue).
+// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). A pull
+// request's cards come newest first, TaskByPR is the newest, and only an
+// in-review card reached the gates.
 func TestPGStoreTasksByPRAndReachedReview(t *testing.T) {
 	s, ctx := chatStore(t), context.Background()
 	at := time.Date(2026, 10, 13, 20, 19, 0, 0, time.UTC)
@@ -797,11 +788,9 @@ func TestTemplateUpdateCommentsOnceWhenTheCloseFails(t *testing.T) {
 	}
 }
 
-// The close of a template update's card is factoryd's recorded close,
-// its comment saying why, and confirmed: the bot's close of the issue ends
-// the card (issueClosed). On a project without agents the card is human,
-// and factory-projects' close of the pull request ends it (endPRCard)
-// with no second comment on its issue.
+// The close of a template update's card is factoryd's recorded close with its
+// reason, and the bot's close of the issue ends the card. On a project without
+// agents the pull request's close ends it with no second comment.
 func TestTemplateUpdateCloseRecordsItsIntent(t *testing.T) {
 	fj, reg, store, tasks, wf := templateCardRig(t, stage15Main(), true)
 	ctx := context.Background()
@@ -970,11 +959,9 @@ func TestTemplateUpdateLeavesEqualMain(t *testing.T) {
 	}
 }
 
-// A second pass with the pull request open after the template changed and
-// main moved merges main in and brings the branch to the new render: ci.yml
-// back to main's, smoke.sh the new one, and what someone else put on the
-// branch back to main's; no second pull request. A third pass writes
-// nothing.
+// A second pass with the pull request open merges main in and brings the
+// branch to the new render, keeping what the template owns and dropping what
+// others put there. A third pass writes nothing.
 func TestTemplateUpdateKeepsItsPullRequest(t *testing.T) {
 	fj, reg, store := templateRig(t, stage15Main())
 	ctx := context.Background()
@@ -1030,10 +1017,8 @@ func TestTemplateUpdateClosesWhenMainEquals(t *testing.T) {
 	}
 }
 
-// A main that changes a file the branch changes, the template unchanged,
-// conflicts with it: the pass closes the pull request, and the next pass
-// opens a new one from main. A branch a merged pull request left is
-// deleted, and the pass after opens the new pull request.
+// A main that changes a file the branch changes conflicts with it. The pass
+// closes the pull request and the next one opens a new one from main.
 func TestTemplateUpdateStartsAnew(t *testing.T) {
 	fj, reg, store := templateRig(t, stage15Main())
 	ctx := context.Background()

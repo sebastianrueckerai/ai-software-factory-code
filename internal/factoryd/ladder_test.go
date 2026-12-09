@@ -35,10 +35,8 @@ func outsidePlanRig(t *testing.T) (*Runner, *fakeStore, *planForgejo) {
 	return r, store, fj
 }
 
-// Outside a plan rung 0 files a failed dependency again, once: card B's
-// trip on A runs RetryCard and its case resolves with retry. When A's
-// replacement fails too, B's trip keys on the replacement, rung 0 retries
-// no retry, rung 2 hands it on, and the human is asked.
+// Outside a plan rung 0 files a failed dependency again, once. When the replacement fails too,
+// rung 0 retries no more, rung 2 hands it on, and the human is asked.
 func TestOpenTripRetriesAFailedDependencyOnce(t *testing.T) {
 	ctx := context.Background()
 	r, store, fj := outsidePlanRig(t)
@@ -84,11 +82,9 @@ func TestOpenTripRetriesAFailedDependencyOnce(t *testing.T) {
 	}
 }
 
-// Rung 0's rows on a case's kind and facts, the first that fires winning:
-// a green approved head goes to its approval, a red one's checks run once,
-// and a failed dependency is retried outside a plan and sent to its
-// planner inside one, unless it is a retry itself. The cap row reads the
-// cap itself: the retake tests hold it.
+// Rung 0's rows fire on a case's kind and facts, the first that fires winning. A green approved
+// head goes to its approval, a red one's checks run once, and a failed dependency is retried
+// outside a plan and sent to its planner inside one, unless it is a retry itself.
 func TestRungZeroRowsFireOnTheirFacts(t *testing.T) {
 	room := CaseFacts{SessionCap: 3, AgentTimeCapS: 3600}
 	head := func(checks string, approved bool) CaseFacts {
@@ -153,10 +149,9 @@ func TestRungZeroRowsFireOnTheirFacts(t *testing.T) {
 	}
 }
 
-// route_approval's words for the human whose case it takes say what its
-// rule checked: green checks, the newest review's approval and a pull
-// request that still merges into main, and for a policy class, which goes
-// to the approval unreviewed, green checks and the merge alone.
+// route_approval's words for the human say what its rule checked: green checks, the newest
+// review's approval and a pull request that still merges into main. For a policy class they
+// name green checks and the merge alone.
 func TestRouteApprovalSaysWhatItChecked(t *testing.T) {
 	i := slices.IndexFunc(rung0, func(r resolver) bool { return r.Name == "route_approval" })
 	for kind, want := range map[CaseKind]string{
@@ -253,10 +248,9 @@ func TestATripKeyOutlivesACopyChange(t *testing.T) {
 	}
 }
 
-// A stop the review keeps refusing offers its exits: the deadlock and a
-// gate stop whose review raised concerns each offer more sessions, the
-// overrule, a fresh card and the end; a plain gate stop offers a check of
-// the work instead.
+// A stop the review keeps refusing offers its exits. A deadlock or a gate stop whose review
+// raised concerns offers more sessions, the overrule, a fresh card and the end. A plain gate
+// stop offers a check of the work.
 func TestAReviewDeadlockOffersTheExits(t *testing.T) {
 	f := CaseFacts{Attempts: 1, SessionCap: 3, AgentTimeCapS: 3600, BudgetEUR: 5, SpentEUR: 1, LeftEUR: 4, FloorEUR: 0.3, CeilingEUR: 7, PROpen: true, Head: "c1", Checks: "green",
 		CardDrawLeft: policy.Draw{Sessions: 2, AgentTime: time.Hour, EUR: 4}, PoolLeft: policy.Draw{Sessions: 30, AgentTime: 30 * time.Hour, EUR: 60}}
@@ -314,10 +308,9 @@ func TestHandedUpByReadsAMomentsHandUpStepAsTheHandUp(t *testing.T) {
 	}
 }
 
-// A row whose action fails part way hands the case up with why, and the
-// check before the climb takes it: the close of the failed card's issue
-// fails after the replacement is filed, so the dependency is filed again
-// already, and the card goes back to its wait with no rung asked.
+// A row whose action fails part way hands the case up with why. When the dependency is filed
+// again already, the check before the climb takes it and the card goes back to its wait with
+// no rung asked.
 func TestOpenTripHandsUpARowThatFails(t *testing.T) {
 	ctx := context.Background()
 	r, store, fj := outsidePlanRig(t)
@@ -359,10 +352,9 @@ func TestOpenTripRetriedAfterRungZeroCarriesItsResolution(t *testing.T) {
 	}
 }
 
-// A session cap on pull request #9 at h2, green and approved: with every
-// fact read rung 0 routes it to the approval. When the timeline cannot be
-// read, rung 0 takes nothing, its step names the read that failed, rung 2
-// hands it on, and the human is asked.
+// With every fact read, rung 0 routes a green approved session cap to the approval. When the
+// timeline cannot be read, rung 0 takes nothing and its step names the failed read. Rung 2 then
+// hands it on and the human is asked.
 func TestRungZeroTakesNothingOnFactsReadPartly(t *testing.T) {
 	var posted atomic.Int32
 	trip := func(t *testing.T, unread bool) (factsRig, TripOutcome) {
@@ -457,10 +449,9 @@ func TestAStopOnAConflictedHeadSaysWhatFixesIt(t *testing.T) {
 	}
 }
 
-// A budget floor after a session, on a card whose branch was read and
-// holds no work, says the work is lost and the next session starts again
-// from main. A branch with work on it, a branch never read (an older
-// stored case) and a card that ran no session lose nothing.
+// A budget floor after a session, on a card whose branch was read and holds no work, says the
+// work is lost and the next session starts again from main. A branch with work, a branch never
+// read and a card that ran no session lose nothing.
 func TestABudgetFloorSaysWhenTheWorkIsLost(t *testing.T) {
 	const lost = "The last session's work was not pushed and is lost. The next session starts again from main."
 	facts := CaseFacts{Kind: CaseBudgetFloor, BudgetEUR: 5, SpentEUR: 4.83, LeftEUR: 0.17, FloorEUR: 0.3, Attempts: 2, BranchRead: true}
@@ -493,10 +484,9 @@ func TestTheCapRowsSayAHumanLiftsTheCap(t *testing.T) {
 	}
 }
 
-// Every case kind has its one row in the kind table, every row is a kind's,
-// and the table says why wherever rung 2 does no more than analyse a kind,
-// or nothing; its rung 0 rows are rows the ladder holds. The kinds are read
-// from the source, so the next kind fails here until it has its row.
+// Every case kind has its one row in the kind table, and the table says why wherever rung 2
+// does no more than analyse a kind. The kinds are read from the source, so a new kind fails
+// here until it has its row.
 func TestTheKindTableHoldsEveryKind(t *testing.T) {
 	paths, err := filepath.Glob("*.go")
 	if err != nil {
@@ -577,12 +567,9 @@ func TestTheKindTableHoldsEveryKind(t *testing.T) {
 	}
 }
 
-// The door passes a case to the human when a rung 1 or rung 2 step stands
-// on it, when the kind table names its kind an exception, or when rung 0's
-// step leads with a mark that says no rung could judge it, as notJudged
-// writes it; else it refuses, naming the case, its kind and the action that
-// fits. A mark inside other words, as an agent's own reason may carry, or
-// only its start, passes nothing, and neither does a mark on the problem.
+// The door passes a case to the human when a rung 1 or rung 2 step stands on it, when the kind
+// table names its kind an exception, or when rung 0's step leads with the notJudged mark. Else
+// it refuses, naming the case, its kind and the action that fits. A mark inside other words passes nothing.
 func TestTheDoorPassesOnlyAClimbedExceptedOrUnjudgedCase(t *testing.T) {
 	rung0Only := []CaseStep{{Rung: 0, Actor: FactoryDecider, Outcome: StepHandedUp}}
 	handedUp := append(slices.Clone(rung0Only), CaseStep{Rung: 2, Actor: ChatUser, Outcome: StepHandedUp})
@@ -622,10 +609,8 @@ func TestTheDoorPassesOnlyAClimbedExceptedOrUnjudgedCase(t *testing.T) {
 	}
 }
 
-// Face asks the door first, on the case as it stands: a case no rung
-// worked gets no comment and no ask row, stays open and leaves the card
-// as it was; once rung 2 handed it up, the same Face posts it, and the
-// door puts it at the human on rung 3 with no wake.
+// Face asks the door first. A case no rung worked gets no comment and no ask row and stays
+// open. Once rung 2 handed it up, the same Face posts it at the human on rung 3 with no wake.
 func TestFaceOnACaseTheDoorRefusesPostsNothing(t *testing.T) {
 	ctx := context.Background()
 	fj := &prForgejo{labels: map[int64][]string{4: {"agent", "state/running"}}}
@@ -691,14 +676,9 @@ func askRig(t *testing.T, about string) tripRig {
 	return g
 }
 
-// A stop on which card t1 would ask a human, while the chat's human card
-// about a card of its plan waits, asks no second time: rung 0 holds the
-// case, and the card waits on that card in waiting-deps with its edge to
-// it, holding no slot, no comment and no ask row of its own. The case-wake
-// pass reads the ask again while it waits; once a human answered it, the
-// edge goes and rung 0 resumes the card with the answer as its note, which
-// the run hears. The agent's escalation and the check-in's hand-up wait
-// alike.
+// A stop on which a card would ask a human, while the chat's human card about a card of its
+// plan waits, asks no second time. The card waits in waiting-deps with an edge to that card.
+// Once a human answered, rung 0 resumes the card with the answer as its note.
 func TestAStopWaitsOnTheChatsAskAboutItsPlan(t *testing.T) {
 	for _, stop := range []Stop{{Reason: AgentAsks + "Fill the file store?\nWhy: the build reads it\nRecommendation: run the copy", Kind: CaseAgentEscalate},
 		CheckinReason("session", "the store lacks the week's files", 0, nil, nil)} {

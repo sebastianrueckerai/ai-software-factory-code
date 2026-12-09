@@ -13,10 +13,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// The chat header shows the intake switch to an approver alone: its
-// button names the state, open first, closed once flipped, its tip the
-// switch's one meaning (the roadmap pull) and its line the last change,
-// who set it and when; a writer who approves nothing gets no switch.
+// The chat header shows the intake switch to an approver alone. Its button names the state,
+// its tip the switch's one meaning and its line the last change, who set it and when.
+// A writer who approves nothing gets no switch.
 func TestChatHeaderShowsTheIntakeSwitchForAnApprover(t *testing.T) {
 	r, _, _ := newChatRig(t)
 	ck, _ := r.loggedIn(t)
@@ -53,9 +52,8 @@ func TestChatHeaderShowsTheIntakeSwitchForAnApprover(t *testing.T) {
 	}
 }
 
-// A closed intake stops exactly the roadmap pull (2026-11-01): a wake
-// turn's new_card that carries a roadmap item answers the refusal, no
-// issue is filed and no filing is recorded.
+// A closed intake stops exactly the roadmap pull. A wake turn's new_card that carries a
+// roadmap item answers the refusal, and no issue or filing is recorded.
 func TestClosedIntakeRefusesTheRoadmapPullsFilings(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	r.ledger.files = map[string]policy.ProjectConfig{"ai-software-factory-code": {Repository: "sf/code", Autonomy: policy.AutonomyAssisted, MergeRule: policy.MergeHuman}}
@@ -99,9 +97,8 @@ func TestClosedIntakeRefusesTheRoadmapPullsFilings(t *testing.T) {
 	}
 }
 
-// A closed intake takes every filing but the pull (2026-11-01): a wake
-// turn's reactive new_card, carrying no roadmap item, files and records
-// while the switch is closed.
+// A closed intake takes every filing but the pull. A wake turn's reactive new_card with no
+// roadmap item files and records while the switch is closed.
 func TestAClosedIntakeStillTakesAReactiveWakesFiling(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	r.ledger.files = map[string]policy.ProjectConfig{"ai-software-factory-code": {Repository: "sf/code", Autonomy: policy.AutonomyAssisted, MergeRule: policy.MergeHuman}}
@@ -171,8 +168,8 @@ func TestMembersAskStillFilesAndStartsOnAClosedIntake(t *testing.T) {
 	}
 }
 
-// A roadmap item one card already builds is refused naming the card
-// (2026-11-01), before any issue is posted; an item no card cites files.
+// A roadmap item one card already builds is refused naming the card, before any issue is
+// posted. An item no card cites files.
 func TestNewCardRefusesATakenRoadmapItem(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	instructed(t, chat, "sf/code", "sebastian", "new_card", "escalate")
@@ -235,10 +232,9 @@ func TestNewCardRefileOf(t *testing.T) {
 	equal(t, "the issue's body", r.fg.issues[0]["body"], briefHead+"The plan again.\n\nAcceptance:\n- The pull files it\n\n```card\nroadmap_item: 66\nrefile_of: 1547\n```")
 }
 
-// The check before filing reads the refile number the call names: a closed
-// holder is freed by its own issue's number only, and a wrong number leaves
-// the item held. A brief text that carries a card block of its own is
-// refused, since the call's fields set the card's.
+// The check before filing reads the refile number the call names. A closed holder is freed
+// by its own issue's number only, and a wrong number leaves the item held.
+// A brief that carries a card block of its own is refused.
 func TestNewCardRefileCheckReadsWhatTheIntakeReads(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	instructed(t, chat, "sf/code", "sebastian", "new_card", "escalate")

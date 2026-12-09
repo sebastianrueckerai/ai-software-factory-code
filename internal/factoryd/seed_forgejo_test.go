@@ -191,10 +191,8 @@ func TestIssueCommentEmptyBodyOnForgejo(t *testing.T) {
 	}
 }
 
-// A PATCH on a closed issue is not refused: it answers 201 like the one on
-// an open issue and applies body and title; a state of closed on a closed
-// issue answers 201 and leaves it closed; an edit of a comment on it
-// answers 200.
+// A PATCH on a closed issue is not refused. It answers 201 like one on an open issue and applies body
+// and title, a state of closed leaves it closed, and an edit of a comment on it answers 200.
 func TestPatchClosedIssueOnForgejo(t *testing.T) {
 	admin, p := forgejoIssueRepo(t)
 	ctx := context.Background()

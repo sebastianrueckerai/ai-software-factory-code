@@ -688,10 +688,8 @@ func TestAccrualOverrunIsAudited(t *testing.T) {
 	}
 }
 
-// The free tools follow the policy's class lists like the paid
-// ones, no class name in code: a class that lists escalate may
-// escalate, a coder class that does not list commission_server may not
-// commission.
+// The free tools follow the policy's class lists like the paid ones. A class that lists
+// escalate may escalate, and a coder class without commission_server may not commission.
 func TestFreeToolsFollowThePolicysClassLists(t *testing.T) {
 	v := cloudPolicy()
 	v.Document.Classes["odd"] = policy.Class{Models: []string{"unpriced"}, Tools: map[string]policy.ToolCap{"escalate": {}}}

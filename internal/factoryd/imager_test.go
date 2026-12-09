@@ -724,10 +724,9 @@ func TestImagerDispatchesAnUnbuiltImageOnce(t *testing.T) {
 	}
 }
 
-// Two ready images, signed by the images key, open one pull request from
-// the bot's fork whose only change appends the exact images block to the
-// project file; the next pass merges it as the bot, and the pass after,
-// with the pins in force, writes nothing.
+// Two ready images signed by the images key open one pull request from the bot's fork
+// that only appends the images block to the project file. The next pass merges it as the
+// bot, and the pass after, with the pins in force, writes nothing.
 func TestImagerPinsReadyImagesThroughOnePullRequest(t *testing.T) {
 	r := newImagerRig(t, bothImages, nil)
 	digestDefault := r.publish("sf/sandbox-demo-app.default", keyDefault, r.key, 1000, 2345)
@@ -788,10 +787,9 @@ func demoPinned(main map[string]string) {
 			"\n# objects: the registration's\n", 1)
 }
 
-// A pinned name images.yaml no longer declares leaves the block, every
-// other byte of the file kept; once the file is gone the whole block
-// leaves, written on the open pull request's branch in place, and the pass
-// after merges it.
+// A pinned name images.yaml no longer declares leaves the block with every other byte
+// kept. Once the file is gone the whole block leaves, written in place on the open pull
+// request's branch, and the pass after merges it.
 func TestImagerDropsAnUndeclaredPin(t *testing.T) {
 	r := newImagerRig(t, demoImages, demoPinned)
 	before := r.fj.file("main", demoProjectFile)
@@ -836,13 +834,9 @@ func demoBothPinned(main map[string]string) {
 		"  default:\n    digest: sha256:"+strings.Repeat("d", 64)+"\n    key: "+keyDefault+"\n    tools: [jq]\n", 1)
 }
 
-// At the end of each pass the imager wakes the parked cards whose wait is
-// over: a tool card that merged once a pass begun after the merge reads the
-// pin in force at its desired key; a park without a tool card once its
-// image is pinned; a tool card closed unmerged at once, and one merged
-// without declaring the image once a pass after the merge reads the file,
-// each with its refusal. A woken park is not signalled again, and the park
-// of a card that ended is not read.
+// At the end of each pass the imager wakes the parked cards whose wait is over: a tool
+// card once its merge is read as the pin in force, a park once its image is pinned, and a
+// card closed or merged without the image with its refusal. A woken park is not signalled again.
 func TestImagerWakesParkedCards(t *testing.T) {
 	r := newImagerRig(t, bothImages, demoBothPinned)
 	t0 := *r.now
@@ -1118,11 +1112,9 @@ func TestImagerAlertsAnInvalidFileOnce(t *testing.T) {
 	}
 }
 
-// A tag signed by the factory's key is not ready: the images key alone
-// makes a project image, so the pass builds it again. The other way round,
-// the roll's verification with the factory's key refuses an image the
-// images key signed, and verifyProjectImage takes only the images key's,
-// reading the registry once per digest.
+// A tag signed by the factory's key is not ready: the images key alone makes a project
+// image, so the pass builds it again. The roll's verification refuses an image the images
+// key signed, and verifyProjectImage takes only that key's, reading the registry once per digest.
 func TestImagerTakesTheImagesKeyOnly(t *testing.T) {
 	r := newImagerRig(t, demoImages, nil)
 	factoryKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -1184,11 +1176,9 @@ func brokenMaintenance(main map[string]string) {
 	main["factory/processes/maintenance.yaml"] += "unknown_key: 1\n"
 }
 
-// The merge is the bot's only for a pull request that changes the project
-// file's images block and nothing else, at a head whose tree passes the
-// config check: a second file, another field, a tree that fails the check
-// and Forgejo's own refusal, once it repeats, each leave it open and raise
-// one alert naming why; main has not moved, so nothing is cut again.
+// The bot merges only a pull request that changes the project file's images block and
+// nothing else, at a head whose tree passes the config check. Anything else, or Forgejo's
+// repeated refusal, leaves it open with one alert naming why, and nothing is cut again.
 func TestImagerAutoMergeRefusals(t *testing.T) {
 	for _, c := range []struct {
 		name   string
@@ -1273,10 +1263,9 @@ func TestImagerRetriesATransientRefusal(t *testing.T) {
 	}
 }
 
-// A pull request whose tree fails the check, or whose merge Forgejo
-// refuses, on a branch cut before main's head is closed, and the next pass
-// cuts it afresh from main, where it merges: once per change of main, and
-// not while main stays as it was.
+// A pull request whose tree fails the check, or whose merge Forgejo refuses, on a branch
+// cut before main's head is closed, and the next pass cuts it afresh from main, where it
+// merges: once per change of main, never while main stays as it was.
 func TestImagerRecutsAPullRequestMainMovedPast(t *testing.T) {
 	t.Run("main fixed after a cut from a broken main", func(t *testing.T) {
 		r := newImagerRig(t, demoImages, nil)
@@ -1414,10 +1403,8 @@ func TestImagerAlertsABuildThatNeverLands(t *testing.T) {
 	}
 }
 
-// withImages replaces the top-level images block, from its key to the last
-// indented line before the next top-level key, and keeps every other byte:
-// the comments before, inside the next key's lead and after; with no block
-// it appends one, and an empty block removes it.
+// withImages replaces the top-level images block and keeps every other byte, comments
+// included. With no block it appends one, and an empty block removes it.
 func TestWithImagesKeepsEveryOtherByte(t *testing.T) {
 	block := "images:\n  a:\n    digest: sha256:aa\n"
 	for _, c := range []struct{ name, file, block, want string }{
@@ -1519,11 +1506,9 @@ func TestPGStoreImageBuilds(t *testing.T) {
 	}
 }
 
-// After a pin merges and comes in force, the next pass keeps of the image's
-// package exactly the pinned build and the build pinned before it, each
-// with cosign's signature, and deletes every other version, once: the pass
-// after lists nothing. The pin first seen deletes nothing, and a package
-// whose name the image's starts stays whole.
+// Once a pin is in force the next pass keeps exactly the pinned build and the one pinned
+// before it, each with its signature, and deletes every other version once. A pin first
+// seen deletes nothing, and a package whose name merely starts with the image's stays whole.
 func TestImagerKeepsThePinnedAndThePreviousBuild(t *testing.T) {
 	r := newImagerRig(t, demoImages, nil)
 	const repo = "sf/sandbox-demo-app.default"
@@ -1572,10 +1557,9 @@ func TestImagerKeepsThePinnedAndThePreviousBuild(t *testing.T) {
 	}
 }
 
-// A name that leaves the pins in force keeps its last pin's build for 30
-// days after the unpin is first seen, its other builds going at once, then
-// loses every version and its row; the name still pinned keeps its package,
-// and a project absent from the version in force is remove-project's.
+// A name that leaves the pins in force keeps its last pin's build for 30 days after the
+// unpin is first seen and its other builds go at once, then it loses every version and its
+// row. A name still pinned keeps its package.
 func TestImagerKeepsAnUnpinnedImagesLastBuildFor30Days(t *testing.T) {
 	r := newImagerRig(t, bothImages, demoBothPinned)
 	const repo = "sf/sandbox-demo-app.browser"
@@ -1626,11 +1610,9 @@ func TestImagerKeepsAnUnpinnedImagesLastBuildFor30Days(t *testing.T) {
 	}
 }
 
-// A sweep deletes only while infra's main is the commit in force: a pin
-// merged there and not loaded yet, whose key the declaration no longer
-// desires, keeps its build through the retry of a sweep that failed, no
-// sweep lists the store while main is past the commit, and once loaded it
-// is the pin the sweep keeps.
+// A sweep deletes only while infra's main is the commit in force: a pin merged there and
+// not loaded yet keeps its build through a retried sweep, and no sweep lists the store
+// while main is past the commit.
 func TestImagerSweepsOnlyAtTheCommitInForce(t *testing.T) {
 	r := newImagerRig(t, demoImages, nil)
 	const repo = "sf/sandbox-demo-app.default"
@@ -1672,11 +1654,9 @@ func TestImagerSweepsOnlyAtTheCommitInForce(t *testing.T) {
 	}
 }
 
-// A sweep reads main's head before it lists the store and again, with the
-// version in force, right before its deletes: once a person merged on
-// main, or the version in force is no longer the one whose pins it keeps,
-// it deletes nothing, no pass lists the store while main is past the
-// commit in force, and a pass at the commit in force sweeps again.
+// A sweep reads main's head before it lists the store and again before its deletes. If a
+// person merged on main or the version in force changed, it deletes nothing, and a pass
+// at the commit in force sweeps again.
 func TestImagerSweepStopsWhenMainOrTheVersionMoves(t *testing.T) {
 	for _, moves := range []string{"version", "main"} {
 		t.Run(moves, func(t *testing.T) {
@@ -1716,10 +1696,8 @@ func TestImagerSweepStopsWhenMainOrTheVersionMoves(t *testing.T) {
 	}
 }
 
-// A sweep keeps the build of each image's desired key, pinned or not: the
-// build an open pin pull request carries survives the sweep of the pins
-// before it, and so does a version pushed within dispatchWait, a build in
-// flight.
+// A sweep keeps the build of each image's desired key, pinned or not: the build an open pin
+// pull request carries survives, and so does a version pushed within dispatchWait, a build in flight.
 func TestImagerKeepsTheBuildAPinPullRequestCarries(t *testing.T) {
 	r := newImagerRig(t, demoImages, nil)
 	const repo = "sf/sandbox-demo-app.default"
@@ -1766,10 +1744,8 @@ func (l *pathLog) RoundTrip(req *http.Request) (*http.Response, error) {
 	return http.DefaultTransport.RoundTrip(req)
 }
 
-// An image unpinned and then pinned again at its last build is pinned
-// anew: its unpin and removal card cleared, its 30 days started again, and
-// the sweep keeps that build, asking the registry of no pin before it, as
-// there was none.
+// An image unpinned and then pinned again at its last build is pinned anew: its unpin and
+// removal card is cleared, its 30 days start again, and the sweep keeps that build.
 func TestImagerRepinsAnUnpinnedImage(t *testing.T) {
 	r := newImagerRig(t, bothImages, demoBothPinned)
 	const repo = "sf/sandbox-demo-app.browser"
@@ -1823,12 +1799,9 @@ func TestImagerRepinsAnUnpinnedImage(t *testing.T) {
 	}
 }
 
-// An image but default whose name has been pinned for 30 days, which no
-// card named or ran on in those 30 days, gets one card on its project's
-// repository that removes it. The check runs once a day, failed or not,
-// and a restart of factoryd does not run it sooner. An open card, or one
-// finished within 30 days (merged: the unpin lands meanwhile; declined:
-// the 30 days start again), files no other.
+// An image other than default, pinned for 30 days and named or run by no card in that time,
+// gets one card on its project's repository that removes it. The check runs once a day, and an
+// open card or one finished within 30 days files no other.
 func TestImagerFilesOneRemovalCardForAnUnusedImage(t *testing.T) {
 	r := newImagerRig(t, bothImages, demoBothPinned)
 	t0, day := *r.now, 24*time.Hour
@@ -1944,12 +1917,9 @@ func TestImagerFilesTheRemovalCardUnderItsRowsID(t *testing.T) {
 	}
 }
 
-// image_pins keeps one row per project image, replaced whole, and
-// DeleteProjectImages drops a project's image_pins and image_builds rows.
-// ImageUsed finds a card of the project's repository that names the image
-// or ran on a build of it, unfinished however old or finished since the
-// time asked, and none that names another image or is another
-// repository's.
+// image_pins keeps one row per project image, replaced whole, and DeleteProjectImages drops a
+// project's image_pins and image_builds rows. ImageUsed finds a card of the project's repository
+// that names the image or ran on a build of it, and none that names another image or repository.
 func TestPGStoreImagePins(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd", `TRUNCATE image_pins; TRUNCATE image_builds`)

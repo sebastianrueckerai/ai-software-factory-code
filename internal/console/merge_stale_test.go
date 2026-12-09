@@ -77,10 +77,9 @@ func TestStaleCardMergeApprovalRefuses(t *testing.T) {
 	}
 }
 
-// The successor that carries a plan card's key is that card: the newest
-// revision that drops its key refuses its merge; and while the plan's
-// human criterion has no row on the plan-filed integration card, its
-// approve is refused, then goes through once the row stands.
+// The successor that carries a plan card's key is that card. The newest revision that drops
+// its key refuses its merge. While the plan's human criterion has no row on the integration
+// card, its approve is refused, then goes through once the row stands.
 func TestASuccessorsMergeApprovalReadsItsKey(t *testing.T) {
 	r := newRig(t)
 	criteria := []factoryd.PlanCriterion{{ID: "pages_ok", Kind: factoryd.CriterionHuman, Claim: "The pages read well"}}

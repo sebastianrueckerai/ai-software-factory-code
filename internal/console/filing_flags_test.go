@@ -12,11 +12,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// The filing flags (roadmap 125): each of the five kinds is found naming
-// its field and its line — "title" for the title, "description, line N"
-// for the body, counted from 1 — and clean text has none. Words are not
-// flagged, for the provider's content filter cannot be predicted by a
-// word list.
+// Each of the five filing flag kinds is found naming its field and its line, "title" or
+// "description, line N" counted from 1, and clean text has none. Words are not flagged:
+// a word list cannot predict the provider's content filter.
 func TestFilingFlags(t *testing.T) {
 	for _, tt := range []struct {
 		name        string
@@ -196,10 +194,8 @@ func TestNewTaskFilesFlaggedTextAsWritten(t *testing.T) {
 		detail: map[string]any{"track": "human", "title": "Fix the cache", "size": "small"}})
 }
 
-// The form the findings answer keeps the member's text escaped: the
-// console renders its templates with html/template, so a title or body
-// written as HTML cannot run in the browser when the form shows them
-// again (roadmap 125).
+// The form the findings answer keeps the human's text escaped: html/template renders it,
+// so a title or body written as HTML cannot run when the form shows them again.
 func TestNewTaskAnsweredFormEscapesText(t *testing.T) {
 	r, ev := newRigWithEvents(t)
 	ck, s := r.loggedIn(t)

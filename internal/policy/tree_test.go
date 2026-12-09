@@ -184,12 +184,9 @@ func TestParseTreeRejects(t *testing.T) {
 	}
 }
 
-// A project file may only tighten what policy.yaml bounds (stricter
-// wins): each quota, envelope and standing value at most the policy's,
-// each server type one the policy lists; an equal value in other units
-// passes. The fixture's policy: project_default quota 4, 8Gi, 20Gi and
-// standing 5 EUR, cx23 and cx33, 2; envelope_default 10 EUR, cx23, 2
-// servers, 4 hours, 20 GB.
+// A project file may only tighten what policy.yaml bounds: each quota, envelope and
+// standing value at most the policy's, each server type one the policy lists. An equal
+// value in other units passes.
 func TestParseTreeStricterWins(t *testing.T) {
 	for name, tc := range map[string]struct{ old, new, want string }{
 		"quota cpu":            {`cpu: "2"`, `cpu: "8"`, `project demo-app: quota.cpu "8" is looser than policy.yaml's project_default.quota.cpu "4"`},

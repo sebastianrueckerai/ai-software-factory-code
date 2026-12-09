@@ -985,12 +985,9 @@ func TestChainPollerStallsAPendingHead(t *testing.T) {
 	}
 }
 
-// A carry row carries its commit's verdict, not its run's own status:
-// a run concluding success while a required context is still pending
-// writes its carry row pending, so the coverage read holds the card —
-// re-read after a restart, it still holds — and the context concluding
-// green is what covers the card. Requires a disposable Postgres
-// (FACTORYD_TEST_DATABASE_URL).
+// A carry row carries its commit's verdict, not its run's own status. A run that succeeds while
+// a required context is pending writes a pending row, and the green context covers the card.
+// Needs a disposable Postgres (FACTORYD_TEST_DATABASE_URL).
 func TestTheCarryRowCarriesItsVerdict(t *testing.T) {
 	ctx := context.Background()
 	pg := pgStore(t, "factoryd", `TRUNCATE tasks, sessions, intake_events, chain_runs, alerts CASCADE`)
@@ -1080,11 +1077,8 @@ func TestTheCarryRowCarriesItsVerdict(t *testing.T) {
 	}
 }
 
-// The refresh re-reads only the finished runs whose carry rows are not
-// yet green: a green row is final, a red one can still turn green by a
-// manual re-run. One store read of the window's rows a tick; with a
-// required context, one combined status read per refreshed commit and the
-// head's own.
+// The refresh re-reads only finished runs whose carry rows are not green yet. A green row is
+// final, a red one can still turn green by a manual re-run, and the store is read once a tick.
 func TestTheRefreshReadsOnlyRunsNotYetGreen(t *testing.T) {
 	const c60, c61, c62, c63 = "6060606060", "6161616161", "6262626262", "6363636363"
 	f := &chainForgejo{
@@ -1123,10 +1117,9 @@ func TestTheRefreshReadsOnlyRunsNotYetGreen(t *testing.T) {
 	}
 }
 
-// UnsettledChainCommits names the asked commits with a carry row not yet
-// green, of the repository asked: a green row, a head row alone and a
-// commit not asked name none. Requires a disposable Postgres
-// (FACTORYD_TEST_DATABASE_URL).
+// UnsettledChainCommits names the asked commits of the asked repository that have a carry row
+// not yet green. A green row, a head row alone and a commit not asked name none.
+// Needs a disposable Postgres (FACTORYD_TEST_DATABASE_URL).
 func TestUnsettledChainCommitsOverPostgres(t *testing.T) {
 	ctx := context.Background()
 	pg := pgStore(t, "factoryd", `TRUNCATE chain_runs`)
@@ -1154,10 +1147,9 @@ func TestUnsettledChainCommitsOverPostgres(t *testing.T) {
 	}
 }
 
-// The chain rows keep the forge's run number beside the API id — the id
-// the rerun API speaks, the number the forge's own pages and the board's
-// links do — and a run reporting no number (0) never erases a known one.
-// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL).
+// The chain rows keep the forge's run number beside the API id, and a run that reports no
+// number (0) never erases a known one.
+// Needs a disposable Postgres (FACTORYD_TEST_DATABASE_URL).
 func TestChainRowsKeepTheForgesRunNumber(t *testing.T) {
 	ctx := context.Background()
 	pg := pgStore(t, "factoryd", `TRUNCATE chain_runs`)
@@ -1200,10 +1192,9 @@ func numbered(from, to int64) []map[string]any {
 	return out
 }
 
-// The store lists the chain rows whose forge number is still unset, by
-// repository, and sets one row's number by its API id: the backfill's
-// read and write. Requires a disposable Postgres
-// (FACTORYD_TEST_DATABASE_URL).
+// The store lists the chain rows whose forge number is unset, by repository, and sets one
+// row's number by its API id. This is the backfill's read and write.
+// Needs a disposable Postgres (FACTORYD_TEST_DATABASE_URL).
 func TestTheStoreListsAndSetsUnmappedChainRuns(t *testing.T) {
 	ctx := context.Background()
 	pg := pgStore(t, "factoryd", `TRUNCATE chain_runs`)
@@ -1264,10 +1255,8 @@ func TestBackfillGivesOldRowsTheirForgeNumbers(t *testing.T) {
 	}
 }
 
-// The backfill stops paging a repository once a page's oldest run falls
-// below the oldest id it still lacks: that run is older than the list or
-// not of it, and reading to the end of history buys nothing. The row
-// stays without its number and the board hides its link.
+// The backfill stops paging a repository once a page's oldest run falls below the oldest id it
+// still lacks. The row stays without its number and the board hides its link.
 func TestBackfillStopsBelowTheOldestRunItLacks(t *testing.T) {
 	// the list skips run 3330 and reaches below it: the page that passes
 	// beneath the missing id is the last one read
@@ -1329,12 +1318,9 @@ func TestChainPollerRefusesABrokenChainBlock(t *testing.T) {
 	}
 }
 
-// The chain recording (roadmap 297): the first recording maps the newest
-// run only, its carry read from its first parent; a later run's carry is
-// read from the compare against the run before it, a finished run moves
-// its rows to its final status, a run no pull request rides is recorded
-// only as the head row, and a pull request already mapped keeps its own
-// run: a fold settles the verdict of the run that carried it.
+// The first recording maps only the newest run, and a later run's carry reads from the compare
+// against the run before it. A run no pull request rides is recorded as the head row only, and
+// a pull request already mapped keeps its own run.
 func TestChainPollerRecordsTheChainOfEveryMainRun(t *testing.T) {
 	d3 := "d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3"
 	e4 := "e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4"
@@ -1398,10 +1384,8 @@ func TestChainPollerRecordsTheChainOfEveryMainRun(t *testing.T) {
 	}
 }
 
-// A run no pull request rides that goes green while a newer run waits
-// covers the cards before it: the green row records it once its commit's
-// verdict is green, not at its own status alone, and follows the newest
-// green run.
+// A green run no pull request rides, behind a newer waiting run, covers the cards before it.
+// The green row records it once its commit's verdict is green and follows the newest green run.
 func TestAGreenRunBehindAWaitingOneCoversTheCardsBeforeIt(t *testing.T) {
 	d3 := "d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3"
 	e4 := "e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4"
@@ -1518,11 +1502,8 @@ func TestTheGreenRowOverPostgres(t *testing.T) {
 	}
 }
 
-// Every tick ends every merged card a green chain covers through End,
-// naming the run: a card the chain has not covered yet is left, an End
-// that fails stops no other card, and the next tick ends a card still
-// merged again — End on a card already done is the no-op that carries
-// idempotence.
+// Every tick ends each merged card a green chain covers, through End and naming the run. An
+// uncovered card is left, a failing End stops no other card, and a card already done is a no-op.
 func TestEveryTickEndsTheCoveredMergedCards(t *testing.T) {
 	p, store := newTestPoller(t, &chainForgejo{}, seedProject(codeRepo))
 	store.tasks = map[string]Task{
@@ -1590,12 +1571,8 @@ func TestAFailingEndLogsOnceUntilItSucceeds(t *testing.T) {
 	}
 }
 
-// A card merged while the head is already green (the review's focus):
-// the green run that carried its change was recorded a tick before the
-// card reached merged, so no new head names it. The next tick ends it
-// done all the same, through the runner's Finish: one task_ended, so one
-// done poke, and no alert. A later tick finds no merged card to end: the
-// end and its poke stay one.
+// A card merged under an already green head ends on the next tick through the runner's Finish.
+// That gives one task_ended, one done poke and no alert, and a later tick ends nothing more.
 func TestACardMergedUnderAGreenHeadEndsOnTheNextTick(t *testing.T) {
 	r, hub, store, objects := chainRunner(t, withStatus(mergedCard, "in-review"), policy.ChainModeRun)
 	hub.pulls = map[int64]string{7: mergedAt(7, mergePR12)}
@@ -1654,11 +1631,9 @@ func TestACardMergedUnderAGreenHeadEndsOnTheNextTick(t *testing.T) {
 	}
 }
 
-// The chain's silences become alerts (Task 6): a red head raises one open
-// chain_red per project — the factory's own repository's too, whose red
-// mainfix owns and no card files — a head stalled past its bound raises
-// chain_stalled, a later tick adds no row, and a green head resolves the
-// repository's open rows real.
+// A red head raises one open chain_red per project, including the factory's own repository. A
+// head stalled past its bound raises chain_stalled, a later tick adds no row, and a green head
+// resolves the open rows.
 func TestChainAlertsRule(t *testing.T) {
 	f := &chainForgejo{
 		runs: map[string][]map[string]any{
@@ -1766,11 +1741,8 @@ func repairCards(s *fakeStore) map[string][]Task {
 	return out
 }
 
-// A red head files one repair card per repository and no second while it
-// stands: the factory's own repository files none — mainfix owns a red
-// push run there, the roll task a red roll — every other project's red
-// head files its own card, and the open card holds the next red tick
-// back.
+// A red head files one repair card per repository, and the open card holds the next red tick
+// back. The factory's own repository files none, and every other project's red head files its own.
 func TestRepairFilesOneCardPerRedHead(t *testing.T) {
 	f := &chainForgejo{
 		runs: map[string][]map[string]any{
@@ -1847,12 +1819,9 @@ func TestRepairCardCarriesTheFindings(t *testing.T) {
 	}
 }
 
-// A stalled head records the stall on its row and, its pending part a
-// required status, asks a human at once: no repair card. The stall clock
-// is the head row's own stamp — frozen while its verdict stands still —
-// so a head pending since before this factoryd started stalls on the
-// first poll back, not after a fresh bound; a head superseded while
-// pending leaves its episode behind.
+// A stalled head records the stall on its row and, when its pending part is a required status,
+// asks a human at once with no repair card. The stall clock is the head row's own stamp, so a
+// head pending since before this factoryd started stalls on the first poll back.
 func TestStalledHeadRecordsAndAsks(t *testing.T) {
 	f := &chainForgejo{
 		runs: map[string][]map[string]any{demoRepo: {pushRun(21, demoCommit, "success")}},
@@ -1976,12 +1945,9 @@ func askedQuestion(t *testing.T, s *fakeStore, id string) HumanQuestion {
 	return HumanQuestion{}
 }
 
-// The stall ladder: a cancelled run that holds the head past its bound is
-// re-run once, with no card; a bound later, the head still pending, one
-// human card is filed
-// with three choices, naming what is pending since when, the run's link
-// and the cards it holds, waiting for its face with no issue; a later tick
-// adds nothing. No repair card files.
+// A cancelled run that holds the head past its bound is re-run once with no card. A bound later,
+// with the head still pending, one human card with three choices is filed. A later tick adds
+// nothing, and no repair card files.
 func TestAStallRerunsOnceThenAsks(t *testing.T) {
 	p, store, f, clock := stallRig(t, "cancelled")
 	p.Timeline = &Timeline{Objects: &fakeObjectStore{}, Store: store, Events: store}
@@ -2032,10 +1998,8 @@ func TestAStallRerunsOnceThenAsks(t *testing.T) {
 	}
 }
 
-// A Forgejo that offers no re-run moves the ladder to the card at once,
-// and the re-run is asked once only: 15 has no route (404), and on 17 a
-// token without the right (403, the infra project's read-only actions
-// token) offers none either.
+// A Forgejo that offers no re-run moves the ladder to the card at once, and the re-run is asked
+// once only. A missing route (404) and a token without the right (403) both offer none.
 func TestAStallWithNoRerunAsksAtOnce(t *testing.T) {
 	var logs bytes.Buffer
 	defer log.SetOutput(log.Writer())
@@ -2234,10 +2198,8 @@ func TestADismissedStallAsksNothingUntilTheHeadChanges(t *testing.T) {
 	}
 }
 
-// "Re-run again" re-runs the ended runs that hold the repository's head
-// and stamps the head row; a head whose pending part is a required status
-// or a run that has not ended has nothing to re-run, and a Forgejo
-// without the API says so.
+// "Re-run again" re-runs the ended runs that hold the repository's head and stamps the head
+// row. A head whose pending part is a required status, or a run not ended, has nothing to re-run.
 func TestRerunStallRerunsTheHeadsPendingRun(t *testing.T) {
 	ctx := context.Background()
 	p, store, f, clock := stallRig(t, "cancelled")
@@ -2279,14 +2241,9 @@ func TestRerunStallRerunsTheHeadsPendingRun(t *testing.T) {
 	}
 }
 
-// A run stalls only once it started and then made no progress for the
-// bound: the head is pending from 09:00, the bound one minute, the tick at
-// 09:02. A run whose jobs wait for a runner, or whose runner pod waits for
-// a node, waits for room and stalls not. A run that started at 09:01:30,
-// or whose second job did, made progress within the bound. A run whose
-// one job started at 08:50 made none: it stalls, and since Forgejo runs a
-// run again only once it ended, the card comes at once with no re-run
-// asked. A cancelled run, ended at 08:59, is re-run once.
+// A run stalls only once it started and then made no progress for the bound. A run that waits
+// for a runner or a node waits for room, and a run that progressed within the bound stalls not.
+// A stalled run that has not ended gets its card at once, and a cancelled run is re-run once.
 func TestOnlyARunThatStartedAndMadeNoProgressStalls(t *testing.T) {
 	at := func(h, m, sec int) string {
 		return time.Date(2026, 10, 20, h, m, sec, 0, time.UTC).Format(time.RFC3339)
@@ -2323,10 +2280,8 @@ func TestOnlyARunThatStartedAndMadeNoProgressStalls(t *testing.T) {
 	}
 }
 
-// Forgejo refuses a re-run of a run that runs again since the poll read
-// it ended ("workflow is still running", status 400). The run's jobs then
-// show it: the refusal counts as no re-run, so the head keeps its one
-// re-run and no stall card follows a bound later.
+// Forgejo refuses a re-run of a run that runs again since the poll read it as ended. The
+// refusal counts as no re-run, so the head keeps its one re-run and no stall card follows.
 func TestARerunRefusedForARunThatRunsAgainCountsNot(t *testing.T) {
 	p, store, f, clock := stallRig(t, "cancelled")
 	f.rerun = http.StatusBadRequest
@@ -2383,14 +2338,9 @@ func TestASupersededHeadClosesTheStallCard(t *testing.T) {
 	}
 }
 
-// The head row keeps its stall ladder while its commit stays: the re-run
-// stamp and the dismissal, which resolves the repository's open
-// chain_stalled row noise by the member and leaves chain_red and other
-// repositories' rows open; a new commit taking the row clears both. A
-// dismissal of a commit the head moved on from, or of a concluded head,
-// refuses and touches nothing. ChainCard reads a repository's newest card
-// of a source. Requires a disposable Postgres
-// (FACTORYD_TEST_DATABASE_URL).
+// The head row keeps its stall ladder while its commit stays, and a dismissal resolves only the
+// repository's open chain_stalled row. A new commit clears both, and a stale dismissal touches
+// nothing. Needs a disposable Postgres (FACTORYD_TEST_DATABASE_URL).
 func TestChainLadderRows(t *testing.T) {
 	ctx := context.Background()
 	pg := pgStore(t, "factoryd", `TRUNCATE tasks, sessions, intake_events, chain_runs, alerts CASCADE`)
@@ -2500,10 +2450,9 @@ func TestChainLadderRows(t *testing.T) {
 	}
 }
 
-// The stall holds every merged card no green chain covers, whichever
-// commit carried it: a card carried by a red run, one with no carry row
-// yet, not one a green run covers, not a done card. Requires a disposable
-// Postgres (FACTORYD_TEST_DATABASE_URL).
+// The stall holds every merged card that no green chain covers, whichever commit carried it.
+// A card with a red run or no carry row is held, and a covered or done card is not.
+// Needs a disposable Postgres (FACTORYD_TEST_DATABASE_URL).
 func TestChainHeldIssues(t *testing.T) {
 	ctx := context.Background()
 	pg := pgStore(t, "factoryd", `TRUNCATE tasks, sessions, intake_events, chain_runs, alerts CASCADE`)
@@ -2563,13 +2512,9 @@ func redRig(t *testing.T, proj Project, state string) (*ChainPoller, *fakeStore,
 	return p, store, f
 }
 
-// A red head of a project without agents (the infra project, spec 6.7)
-// files its repair card in the human lane, starting no workflow: one per
-// repository while it stands, ChainCard finds it, and a second red tick
-// files none. The card waits for its face with no issue and no label. Its
-// question: the ask names the red head, the info the run's link and the
-// carried cards; its one question_asked row is held, carrying the label
-// human for the face's issue, and pokes nobody.
+// A red head of a project without agents files its repair card in the human lane and starts no
+// workflow. One card stands per repository, a second red tick files none, and the card waits for
+// its face with no issue and no label. Its one held question_asked row pokes nobody.
 func TestARedHeadWithoutAgentsFilesAHumanRepairCard(t *testing.T) {
 	ctx := context.Background()
 	p, store, f := redRig(t, noAgents(demoRepo), "failure")
@@ -2643,11 +2588,9 @@ func TestTheHumanRepairCardNamesTheCarriedCards(t *testing.T) {
 	}
 }
 
-// A human repair card closes once the red it was filed for is gone: its
-// own commit turned green (Flux reconciled the same revision and healed).
-// It waits for its face with no issue, so its close is factoryd's one
-// record, naming the green, with no forge call; a second green tick
-// records none.
+// A human repair card closes once the red it was filed for is gone because its commit turned
+// green. The close is factoryd's one record, naming the green, with no forge call, and a second
+// green tick records none.
 func TestAHealedHeadClosesTheRepairCard(t *testing.T) {
 	ctx := context.Background()
 	p, store, f := redRig(t, noAgents(demoRepo), "failure")
@@ -2666,10 +2609,8 @@ func TestAHealedHeadClosesTheRepairCard(t *testing.T) {
 	}
 }
 
-// A repair card and a head that moves on: a human card closes, the red
-// it names no longer the head's; an agent's keeps its work while the new
-// head is pending and closes once a head is green; a merged one is the
-// reconciler's and stays.
+// When the head moves on, a human repair card closes. An agent's card keeps its work while the
+// new head is pending and closes once a head is green, and a merged card is left to the reconciler.
 func TestARepairCardSettlesWhenTheHeadMovesOn(t *testing.T) {
 	ctx := context.Background()
 	moveOn := func(f *chainForgejo, state string) {
@@ -2743,11 +2684,9 @@ func TestAHumanRepairCardTakesOnNoIssueAtItsFiling(t *testing.T) {
 	}
 }
 
-// A human repair card a person closes while its head stays red stands as
-// that head's dismissal: the next red ticks file no card and poke
-// nobody, the chain_red alert stays open; a new red head files a new
-// card. factoryd's own close, on its head's green, dismisses nothing:
-// the same commit red again files a card.
+// A human repair card that a person closes while its head stays red dismisses that head. The next
+// red ticks file no card, the chain_red alert stays open, and a new red head files a new card.
+// factoryd's own close on a green head dismisses nothing.
 func TestAPersonsCloseDismissesTheRedHead(t *testing.T) {
 	ctx := context.Background()
 	tick := func(p *ChainPoller) {
@@ -2815,10 +2754,9 @@ func TestAPersonsCloseDismissesTheRedHead(t *testing.T) {
 	}
 }
 
-// Only a repair card that can still act holds the one-per-repository
-// slot: an agent's merged repair card holds while the red head is the
-// commit it was filed for, its fix not yet main's head; the head red on
-// its merge commit files a new card.
+// Only a repair card that can still act holds the one-per-repository slot. An agent's merged
+// card holds it while the red head is the commit it was filed for, and the head red on its
+// merge commit files a new card.
 func TestAMergedRepairCardHoldsNoSlot(t *testing.T) {
 	ctx := context.Background()
 	tick := func(p *ChainPoller) {
@@ -2849,11 +2787,9 @@ func TestAMergedRepairCardHoldsNoSlot(t *testing.T) {
 	}
 }
 
-// A repository the projects token cannot see answers every call with a
-// 404, which reads exactly like a repository without workflows. The
-// chain must not mistake one for the other: an invisible repository is
-// a configuration fault — logged every poll, alerted once, never
-// cached — while a workflow-less one degrades once and falls silent.
+// A repository the projects token cannot see answers every call with a 404, like one without
+// workflows. The invisible one is a configuration fault, logged every poll, alerted once and
+// never cached. A workflow-less one degrades once and falls silent.
 func TestChainPollerAlertsOnAnInvisibleRepository(t *testing.T) {
 	f := &chainForgejo{
 		invisible: map[string]bool{demoRepo: true},
@@ -2960,10 +2896,9 @@ func TestACancelledRunsCardIsCoveredByTheNextGreen(t *testing.T) {
 	}
 }
 
-// A card whose merge commit is recorded after the poller mapped the run
-// that carries it still gets its row, at that run, with the head left as
-// it was; a row a card already has never moves; a card that stays
-// uncarried costs no compare the poller made before.
+// A card whose merge commit is recorded after the poller mapped its run still gets its row, at
+// that run, with the head left as it was. A row a card already has never moves, and an
+// uncarried card costs no compare the poller made before.
 func TestACardRecordedLateGetsItsCarryRow(t *testing.T) {
 	f := &chainForgejo{
 		runs: map[string][]map[string]any{codeRepo: {pushRun(62, commitC2, "success"), pushRun(61, commitC1, "success")}},
@@ -3066,10 +3001,8 @@ func chainRows(t *testing.T, store *fakeStore, want []fakeChainRun) {
 	}
 }
 
-// A's run is a stale run the workflow skipped: the run reads success, its
-// test context skipped, factory/roll reported on it. A's card takes the
-// verdict of B's run, the first later run that tested a commit holding
-// it, and so does B's: success with B's roll green, failure with it red.
+// The run of a card is a stale run the workflow skipped. That card takes the verdict of the first
+// later run that tested a commit holding it, and so does the next run's card.
 func TestASupersededRunsCardsTakeTheNextRunsVerdict(t *testing.T) {
 	for _, state := range []string{"success", "failure"} {
 		t.Run(state, func(t *testing.T) {
@@ -3160,9 +3093,8 @@ func TestAnAbsentTestContextIsSuperseded(t *testing.T) {
 	}
 }
 
-// A status read that fails once leaves the pass running and the run not
-// superseded: the head row is written, card #12 records its own run 61
-// (success, its roll green), and the failed read logs once.
+// A status read that fails once leaves the pass running and the run not superseded. The head
+// row is written, the card records its own run as a success, and the failed read logs once.
 func TestAFailedTestContextReadStopsNothing(t *testing.T) {
 	p, store, f := supersedeRig(t, supersedeTest,
 		[]map[string]string{st(supersedeTest, "skipped"), st("factory/roll", "success")},
@@ -3306,11 +3238,9 @@ func TestTheLateSweepStopsAtTheLastCard(t *testing.T) {
 	}
 }
 
-// A merged card the chain never carries alerts once its age passes the
-// project's stall bound: no row, no run in sight — in a served repository
-// and in one the poller does not serve alike. The alert names the card,
-// stands once however many ticks pass, and resolves when the card gains
-// a carry row or leaves merged.
+// A merged card the chain never carries alerts once its age passes the project's stall bound,
+// in a served repository and in an unserved one. The alert names the card, stands once, and
+// resolves when the card gains a carry row or leaves merged.
 func TestAnUncarriedMergedCardAlertsAfterTheBound(t *testing.T) {
 	f := &chainForgejo{
 		runs: map[string][]map[string]any{
@@ -3387,10 +3317,8 @@ func TestAnUncarriedMergedCardAlertsAfterTheBound(t *testing.T) {
 	}
 }
 
-// A repository without a workflow is read again on every tick: the
-// first workflow it gains serves it on the next tick, recording its
-// chain, with the degradation noted once; and once served, a failing
-// list read leaves it served.
+// A repository without a workflow is read again on every tick. The first workflow it gains
+// serves it on the next tick, and once served, a failing list read leaves it served.
 func TestARepositoryThatGainsAWorkflowIsServed(t *testing.T) {
 	f := &chainForgejo{
 		runs:      map[string][]map[string]any{demoRepo: {pushRun(21, demoCommit, "success")}},

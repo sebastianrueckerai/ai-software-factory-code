@@ -97,10 +97,9 @@ func reviewShips(t *testing.T, task Task, siblings []Task, doc string) Review {
 	return getInto[Review](t, val, err)
 }
 
-// The t-e98f769e872d story: the card of PR 1032 shipped only the band's
-// clause while the ruling's screen after counts three, and no card
-// carried the panel clause. The review gate refuses such a card,
-// naming the omitted clause however the model judged the diff.
+// A card that ships only one clause of a ruling whose screen after counts three,
+// with no card carrying the other, is refused by the review gate. The refusal
+// names the omitted clause however the model judged the diff.
 func TestModelReviewRefusesARulingClauseLeftToNoCard(t *testing.T) {
 	task := gateTask
 	task.Objective = "the pulse band leaves the screen: the strip carries the status line\n\nShips: C20 clauses 1, 3"
@@ -116,11 +115,9 @@ func TestModelReviewRefusesARulingClauseLeftToNoCard(t *testing.T) {
 	}
 }
 
-// The finishing card t-e98f769e872d ships clause 2 alone: the union
-// with the earlier card's clauses 1 and 3 covers the ruling's whole
-// screen after and the review stands at the model's verdict. Alone, it
-// leaves clauses 1 and 3 to no card and the review refuses it naming
-// them.
+// A finishing card whose clauses with the earlier card's cover the ruling's
+// whole screen after stands at the model's verdict. Alone, it leaves clauses to
+// no card and the review refuses it naming them.
 func TestModelReviewPassesARulingWhoseClausesAreAllListed(t *testing.T) {
 	task := gateTask
 	task.ShipsRuling, task.ShipsClauses = "C20", []int{2}

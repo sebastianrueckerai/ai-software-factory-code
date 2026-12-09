@@ -81,17 +81,9 @@ func planPages(t *testing.T, r *rig, ck *http.Cookie) []string {
 	return cardPages(t, r, ck, "t-plan", "linkshort")
 }
 
-// Each extra promise of the round waits on a page of its own, before the
-// confirmation: the small card opens on the first of 3 pages and asks to
-// keep it by its claim; on the opened card each page asks for its own
-// claim, tells what an extra promise is,
-// names its claim whole and what keeping it costs, and offers Keep it and
-// Drop it, which post the row's own index with no field to fill. The
-// confirmation's page comes last and offers Ask for changes and Not now,
-// its why naming the 2 extra promises it waits on, and no text names
-// Confirm. The full brief lists the extra
-// promises with their state and holds no form; a proof's code, an earlier
-// round's row and the old zone with its script reach no page.
+// Each extra promise of the round waits on a page of its own, before the confirmation.
+// Each page offers Keep it and Drop it, the confirmation's page comes last, and no text
+// names Confirm. The full brief lists the promises with their state and holds no form.
 func TestEachExtraPromiseAsksOnItsOwnPage(t *testing.T) {
 	r := newRig(t)
 	holdoutsRig(r, factoryd.PlanQuestion{Kind: factoryd.QuestionConfirmation})
@@ -164,10 +156,9 @@ func TestEachExtraPromiseAsksOnItsOwnPage(t *testing.T) {
 	}
 }
 
-// Once the round's confirmation is answered, its hold-outs ask nothing:
-// the card holds no page of them, the full brief lists them with their
-// state, and the answered confirmation reads its first line only. A late
-// okay is refused.
+// Once the round's confirmation is answered, its hold-outs ask nothing. The card holds
+// no page of them, the full brief lists them with their state, and a late okay is
+// refused.
 func TestPlanCardHoldoutsSettleWithTheConfirmation(t *testing.T) {
 	r := newRig(t)
 	holdoutsRig(r, factoryd.PlanQuestion{Kind: factoryd.QuestionConfirmation,
@@ -200,12 +191,9 @@ func TestACompoundHoldoutClaimRendersWhole(t *testing.T) {
 	}
 }
 
-// Keep it and Drop it store the decision from their page and show the
-// board again: nothing is posted on the issue, the event feed carries the
-// press, and the kept promise leaves the pages. A second press on the row,
-// one on no row, one on a stale revision and a verb that is neither okay
-// nor drop are refused. Once both are decided and the plan confirmed, no
-// page of them stands and the full brief names them kept and dropped.
+// Keep it and Drop it store the decision from their page and show the board again. A
+// second press, a press on no row, a stale revision and an unknown verb are refused.
+// Once both are decided and the plan confirmed, no page of them stands.
 func TestPlanHoldoutClicksDecideTheRound(t *testing.T) {
 	r := newRig(t)
 	holdoutsRig(r, factoryd.PlanQuestion{Kind: factoryd.QuestionConfirmation})
@@ -255,10 +243,8 @@ func TestPlanHoldoutClicksDecideTheRound(t *testing.T) {
 	}
 }
 
-// A Confirm answered while the round's extra promises wait is refused with
-// their count and where they are, on the card's press and in a chat batch:
-// the rig's two proposed hold-outs of round 2 name two, a rig with one
-// names one.
+// A Confirm answered while the round's extra promises wait is refused with their count
+// and where they are, on the card's press and in a chat batch.
 func TestRefusalNamesTheCount(t *testing.T) {
 	refuse := func(t *testing.T, r *rig, ck *http.Cookie, s *session, want string) {
 		t.Helper()

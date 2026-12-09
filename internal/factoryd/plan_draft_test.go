@@ -156,10 +156,8 @@ func TestFilePlanKeepsTheRefusedPlanAsADraft(t *testing.T) {
 
 const timeCapAsk = "the planner used its agent time and its automatic second session without filing a plan: an answer starts one more planner session"
 
-// The time-cap ask names the draft and how many findings refused it, in
-// the case's facts and the issue comment's face, outside the reason that
-// keys the case: another count is the same case. With no draft, or for any
-// other ask, nothing is added.
+// The time-cap ask names the draft and how many findings refused it, in the case's facts and the issue
+// comment, outside the reason that keys the case. With no draft, or for any other ask, nothing is added.
 func TestTimeCapAskNamesTheDraft(t *testing.T) {
 	r, store, fj := outsidePlanRig(t)
 	rung1Off(r)

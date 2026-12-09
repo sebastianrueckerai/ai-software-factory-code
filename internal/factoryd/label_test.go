@@ -77,9 +77,8 @@ func factRig(t *testing.T, ll *fakeLiteLLM, named ...string) (*Runner, *fakeObje
 }
 
 // A label at or above the bound stands alone, whatever the chat model would
-// say: Jev's true at 0.9 over 0.7 is a yes, its false at 0.7 is a no (the
-// bound itself stands), each with one label call under the purpose, the text
-// as the whole input, and no chat call. The step is on the timeline.
+// say. Each makes one label call under the purpose with the text as the whole
+// input and no chat call, and the step is on the timeline.
 func TestTextFactStandsAtTheBound(t *testing.T) {
 	for name, tc := range map[string]struct {
 		purpose, answer, question string

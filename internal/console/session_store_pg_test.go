@@ -97,11 +97,9 @@ func getOn(t *testing.T, c *Console, ck *http.Cookie) int {
 	return rec.Code
 }
 
-// The lookup path touches the row at most once a minute, in the store's
-// own SQL: five requests inside a minute move last_seen once, and the next
-// move comes only when the row's owner holds a value a minute old. The
-// column moves to the database's now(), whatever the console's clock says
-// (roadmap 164).
+// The lookup path touches the row at most once a minute, in the store's own
+// SQL. Five requests inside a minute move last_seen once, and the column moves
+// to the database's now(), whatever the console's clock says.
 func TestLookupTouchesTheRowOnceAMinuteOverPostgres(t *testing.T) {
 	store := pgStore(t)
 	r := newRig(t)
@@ -217,10 +215,9 @@ func TestLookupTouchesTheRowOnceAMinuteOverPostgres(t *testing.T) {
 	}
 }
 
-// A restart of factoryd is a second Console value over the same Postgres
-// table: the member's cookie keeps working, its row still holds the sealed
-// tokens of the first login, and the logout of the restarted console
-// deletes the row the first one wrote (roadmap 164).
+// A restart of factoryd is a second Console value over the same Postgres table.
+// The cookie keeps working, the row holds the first login's sealed tokens, and
+// the restarted console's logout deletes the row.
 func TestLoginSurvivesARestartOverPostgres(t *testing.T) {
 	store := pgStore(t)
 	r := newRig(t)

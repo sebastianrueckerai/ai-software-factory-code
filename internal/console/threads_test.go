@@ -27,10 +27,9 @@ func waitUntil(t *testing.T, what string, ok func() bool) {
 	t.Fatalf("waited 5 s for %s", what)
 }
 
-// A message sent while a turn that takes none runs, here a /compact, is
-// stored at once as queued, answers queued with its place, and starts its
-// own turn when that one ends, after the turn's rows, reading the project
-// then (roadmap 239, decision 4).
+// A message sent while a turn that takes none runs, here a /compact, is stored
+// as queued with its place. It starts its own turn when that one ends and reads
+// the project then.
 func TestChatTurnsSerialise(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
@@ -90,11 +89,9 @@ func TestChatTurnsSerialise(t *testing.T) {
 	}
 }
 
-// A message sent while the agent's turn runs joins it: stored at once as
-// queued, its own stream says joined and ends, and the turn's next model
-// call, after the tool call in flight, reads it, landed after the rows the
-// turn stored so far. The turn's stream says heard and answers it, and the
-// turn reads the project again when it takes the message.
+// A message sent while the agent's turn runs joins it. It is stored as queued,
+// its own stream says joined, and the turn's next model call reads it. The
+// turn's stream says heard and the turn reads the project again.
 func TestChatMessageJoinsTheTurn(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
@@ -378,10 +375,9 @@ func TestChatGetOfTheInboxLeavesTheCurrentThread(t *testing.T) {
 	equal(t, "the current thread", cur, int64(1))
 }
 
-// The conversations JSON carries each thread's waits_you, the tab
-// title's count (the ruling of 2026-10-19): the distinct cards with an
-// open ask or poke row on the thread. Settled rows never count, a poke
-// on a card that waits does, and the badge's own split stays asks-only.
+// The conversations JSON carries each thread's waits_you, the tab title's
+// count: the distinct cards with an open ask or poke row on the thread. Settled
+// rows never count, and the badge's own split stays asks-only.
 func TestSettleCounts(t *testing.T) {
 	r, chat, _ := newChatRig(t)
 	ck, _ := r.loggedIn(t)
@@ -431,10 +427,9 @@ func TestSettleCounts(t *testing.T) {
 		inbox: {2, 2}, done: {0, 0}, week: {0, 1}})
 }
 
-// Archive hides a thread and keeps its rows, and restore brings it back;
-// delete takes every row of it for good and writes one event naming the
-// member, the thread and the count, while the card's events stay; the
-// inbox stays, and a thread with a turn in flight waits (roadmap 239).
+// Archive hides a thread and keeps its rows, and restore brings it back. Delete
+// takes every row for good and writes one event, while the card's events and the
+// inbox stay. A thread with a turn in flight waits.
 func TestChatArchiveAndDelete(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	ck, s := r.loggedIn(t)

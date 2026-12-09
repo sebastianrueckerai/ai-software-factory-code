@@ -323,10 +323,9 @@ func TestAlertsCacheKeyHasDigest(t *testing.T) {
 	}
 }
 
-// A confirmed staging wait (every Deployment runs the asked digest and is
-// rolled out) writes one project_rolls row: the repository, the namespace,
-// the digest and the deploy commit the wait passed. A poll that still
-// waits records nothing, and the cached answer records no second row.
+// A confirmed staging wait writes one project_rolls row: the repository, the namespace, the
+// digest and the deploy commit. A poll that still waits records nothing, and the cached
+// answer records no second row.
 func TestProjectAlertsRecordsARoll(t *testing.T) {
 	_, alerts, kube, h, token := alertsRig(t)
 	digest := "sha256:" + strings.Repeat("c", 64)
@@ -411,11 +410,9 @@ func TestPGStoreProjectRolls(t *testing.T) {
 	}
 }
 
-// The roll write sits at a trust boundary: the poller names the digest and
-// the commit, so only a sha256 digest and a hex commit (or none) reach the
-// table. A bad shape records nothing, and the answer the promotion reads
-// stays the same. The write outlives the request: a poll cancelled right
-// after its confirmation still lands its row.
+// The roll write sits at a trust boundary: only a sha256 digest and a hex commit (or none)
+// reach the table. A bad shape records nothing, and the write outlives the request, so a poll
+// cancelled after its confirmation still lands its row.
 func TestProjectAlertsRollShapeAndLiveContext(t *testing.T) {
 	_, alerts, kube, h, token := alertsRig(t)
 	running := func(digest string) {
@@ -468,10 +465,8 @@ func TestProjectAlertsRollShapeAndLiveContext(t *testing.T) {
 	}
 }
 
-// A confirmation whose poll named no commit does not pin the row: a later
-// confirmed poll with the commit repairs it, so a project whose rendered
-// workflow predates the template's commit parameter loses no lead time. A
-// row that has its commit keeps it.
+// A confirmation whose poll named no commit does not pin the row. A later confirmed poll
+// with the commit repairs it, and a row that has its commit keeps it.
 func TestPGStoreProjectRollCommitRepairs(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd", `TRUNCATE project_rolls`)

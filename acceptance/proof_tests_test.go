@@ -330,12 +330,9 @@ func TestFilingRefusesUncarriedTest(t *testing.T) {
 	}
 }
 
-// The gate runs a carried test criterion's named test from the head's
-// tree of the integration card's pull request, the card in review, with
-// no proof row: present and green it meets its criterion, and absent at
-// the head is a builder finding naming the missing test, its unmet row's
-// evidence the same line. Never a held row or a card line, and under a
-// policy that runs a prover, never the prover's wait.
+// The gate runs a carried test criterion's named test from the head's tree of the
+// integration card's pull request, with no proof row: green it meets its criterion, and
+// absent it is a builder finding naming the test, never a held row or the prover's wait.
 func TestGateRunsCarriedTest(t *testing.T) {
 	ctx := context.Background()
 	const absent = "criterion door_open: no test TestDoorOpen in ./internal/doors"
@@ -407,11 +404,9 @@ func TestGateRunsCarriedTest(t *testing.T) {
 	}
 }
 
-// A carried test whose test is missing at the head asks the ordinary
-// unmet-work question, never a proof gap: the integration card's pull
-// request merged at the head its gate judged, so its gate's row judges
-// main, the sweep opens no prover card under a policy that runs one, and
-// the plan's one ask names the criterion.
+// A carried test missing at the head asks the ordinary unmet-work question, never a proof
+// gap: the sweep opens no prover card under a policy that runs one, and the plan's one ask
+// names the criterion.
 func TestNoGapCardForMissingProof(t *testing.T) {
 	ctx := context.Background()
 	s, db := accReceiptStore(t, "gap_no_proof")
@@ -450,13 +445,9 @@ func TestNoGapCardForMissingProof(t *testing.T) {
 	}
 }
 
-// The criterion's kind description names the carry rule, and the card facts
-// name the tests the cited criteria claim: the description says a kind test
-// criterion names its suite and its test's name and that the citing
-// card - or a proof card the planner files - lands the test, a card
-// whose directories hold the suite writes its test, and the plan's
-// comment on the plan's issue carries each citing card's facts, the
-// cited criterion in full with its suite and its test's name.
+// The criterion's kind description names the carry rule, and the card facts name the
+// tests the cited criteria claim: the plan's comment carries each citing card's facts,
+// the cited criterion in full with its suite and its test's name.
 func TestGuideAndFactsNameCarriedTests(t *testing.T) {
 	ctx := context.Background()
 	src, err := os.ReadFile("../internal/answers/answers.go")

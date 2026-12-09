@@ -192,10 +192,8 @@ func (g *rollRetryRig) asks() []Task {
 	return out
 }
 
-// A filing error on the third attempt does not forget the failures before
-// it: the request goes back to the failed attempt it overwrote, waits out
-// its backoff, and the third roll card is the last before the human is
-// asked.
+// A filing error on the third attempt does not forget the failures before it. The request goes back to
+// the failed attempt it overwrote, waits out its backoff, and the third roll card is the last before a human is asked.
 func TestAFilingErrorOnARetryKeepsTheLadder(t *testing.T) {
 	g := newRollRetryRig(t, retryForgejo())
 	g.poll()

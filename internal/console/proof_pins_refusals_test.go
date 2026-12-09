@@ -15,10 +15,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// refusal_pins_error_action: each touched Go file's refusal that fails
-// on an internal error names what failed, the planted error and the
-// next action — one subtest per file, each driving its site through the
-// rig and asserting the literal sentence and its exact HTTP status.
+// Each touched Go file's refusal that fails on an internal error names what failed, the
+// planted error and the next action. One subtest per file asserts the literal sentence
+// and its exact HTTP status.
 func TestProofRefusalPinsErrorAndAction(t *testing.T) {
 	t.Run("projects.go merge pull read", func(t *testing.T) {
 		r := newRig(t)

@@ -9,13 +9,9 @@ import (
 	"testing"
 )
 
-// The push rule of the stuck-card faults: before every push, the branch's
-// diff against its merge base must fit the card's line bound. A sync that
-// brought main's content in without its ancestry lands as a merge, a merge
-// the rule can make lands as one, and a diff that fits no shape is refused
-// by name. The seed's main moves once (m1 changes keep.txt and adds 150
-// lines of big.txt); every case is a second session starting from the
-// first session's pushed commit p1.
+// Before every push, the branch's diff against its merge base must fit the
+// card's line bound. A sync that brought main in without its ancestry lands as
+// a merge, and a diff that fits no shape is refused by name.
 func TestPushFitsTheCardLineBound(t *testing.T) {
 	run := func(args ...string) string {
 		out, err := exec.Command("git", args...).CombinedOutput()
@@ -223,10 +219,8 @@ func TestTheSyncMergeBillsMainToMain(t *testing.T) {
 	}
 }
 
-// A card's first session starts on main's head, so its merge base with main
-// is main itself and there is nothing to sync: the push is one commit on
-// main, whatever the bound, and nothing git prints beside a commit's id is
-// read as one.
+// A card's first session starts on main's head, so there is nothing to sync.
+// The push is one commit on main whatever the bound.
 func TestFirstPushOnMainsHeadFitsTheBound(t *testing.T) {
 	run := func(args ...string) string {
 		out, err := exec.Command("git", args...).CombinedOutput()

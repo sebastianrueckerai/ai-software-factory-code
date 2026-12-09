@@ -162,11 +162,9 @@ func gateTriggerAsk(t *testing.T, s *fakeStore, card Task) *CheckInAsk {
 	return &CheckInAsk{Moment: CheckInSession, ParentSession: "s-1", Trip: &TripReport{Detector: TripSize, Detail: "over the bound"}, PR: f}
 }
 
-// TestCheckinStatementNamesGateTriggerPR: the session check-in's statement
-// for a card whose open PR is the gate's trigger names the PR's number, its
-// checks state, the trigger and the gate consequence, and what a close
-// without it leaves to the gate on main; a plain feature card's PR is
-// named without them, and the no-PR ask names none of it.
+// The session check-in's statement for a card whose open pull request is the gate's
+// trigger names the number, the checks state, the trigger and the gate consequence. A plain
+// feature card's pull request is named without them, and the no-PR ask names none.
 func TestCheckinStatementNamesGateTriggerPR(t *testing.T) {
 	t.Run("open PR on the integration card", func(t *testing.T) {
 		s, card, _ := gatePlanCard(t, "")

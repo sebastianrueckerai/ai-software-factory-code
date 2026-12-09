@@ -37,11 +37,8 @@ import (
 // cards, and labPullHead its head, which the card's Merge it names.
 const labPull, labPullHead = "/api/v1/repos/sf/code/pulls/14", "5b2e7d1c4a9f8e3b6d0c2a1f4e7b9d8c3a5f6e21"
 
-// TestLab serves the console on a real port over the rig's fakes, seeded
-// as one of labScenes, for scripts/console-lab. GET /lab/scenario/{name}
-// seeds another scenario in place and names the running card the drawer
-// shots open in X-Lab-Drawer; GET /lab/scenarios names them all. It ends
-// once $CONSOLE_LAB_DIR/stop exists, or after an hour.
+// TestLab serves the console on a real port over the rig's fakes, seeded as one of labScenes, for
+// scripts/console-lab. GET /lab/scenario/{name} seeds another scenario in place. It ends once $CONSOLE_LAB_DIR/stop exists, or after an hour.
 func TestLab(t *testing.T) {
 	if os.Getenv("CONSOLE_LAB") != "1" {
 		t.Skip("set CONSOLE_LAB=1 to run the screenshot lab (it serves for an hour and a browser shoots it: main CI has neither the time nor a browser)")
@@ -1975,11 +1972,8 @@ func TestLabScenesLandOnAThreadOfTheirOwn(t *testing.T) {
 	}
 }
 
-// The busy scene's drawer card 606 carries its session supervisor's
-// check-in: the Activity tab shows the redirect its no_write trip's alert
-// is resolved by. The plan children of plan #531 show their objective's
-// headline as their title, their key on the plan chip; no face shows a
-// bare key.
+// The busy scene's drawer card carries its session supervisor's check-in, and the Activity tab shows
+// the redirect. The plan children show their objective's headline as their title, never a bare key.
 func TestBusySceneCheckinAndChildTitles(t *testing.T) {
 	r := newRig(t)
 	r.seedScene(busyScene(time.Now()))
@@ -2016,10 +2010,8 @@ func TestBusySceneCheckinAndChildTitles(t *testing.T) {
 	}
 }
 
-// TestLabDocumentScene pins the document scenario (roadmap 280): seeding
-// lands the open thread whose latest answer names the build plan, a
-// driven turn on its scripted reply calls show_doc on the plan — the
-// block, then the plan's view event — and the scenario list names it.
+// TestLabDocumentScene pins the document scenario: seeding lands the open thread whose latest answer
+// names the build plan, a driven turn calls show_doc on the plan, and the scenario list names it.
 func TestLabDocumentScene(t *testing.T) {
 	r := newRig(t)
 	withDocs(t, r, labDocs)

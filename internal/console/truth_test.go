@@ -20,10 +20,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// A plan that is done planning while 5 of its 8 cards are queued reads "3
-// of 8 cards done" on its small card, its opened card and every reference
-// to it, in the hue of running work and with its why line, never "done";
-// once all 8 are done it reads done.
+// A plan that is done planning while some of its cards are queued reads a count of cards done,
+// never "done". It reads so on its small card, its opened card and every reference, and reads done
+// once all cards are done.
 func TestAPlanWithOpenCardsIsNotDone(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
@@ -80,10 +79,9 @@ func TestAPlanWithOpenCardsIsNotDone(t *testing.T) {
 	}
 }
 
-// Work runs on a card while its newest helper task runs, and only then:
-// the status line counts it working and its face wears the hue of running
-// work. A done plan whose prover is queued reads done, as a finished card,
-// and a queued card whose screening runs reads screening, as running work.
+// Work runs on a card while its newest helper task runs, and only then. The status line counts it
+// working, a done plan whose prover is queued reads done, and a queued card whose screening runs
+// reads screening.
 func TestACardWorksWhileItsHelperRuns(t *testing.T) {
 	statusOf := func(r *rig, id, status string) {
 		r.tasks.mu.Lock()
@@ -142,9 +140,8 @@ func TestFinishedCardsOfferNothing(t *testing.T) {
 	}
 }
 
-// The findings an ask counts stand in the opened card's full brief, one
-// item each, and its hint counts them: #2004's ask says 8 audit findings
-// are open, and the fold lists the 8.
+// The findings an ask counts stand in the opened card's full brief, one item each, and its hint
+// counts them. The fold lists the same findings.
 func TestReviewsSectionShowsTheFindingsTheAskCites(t *testing.T) {
 	_, _, _, _, body := openedEntry(t, "case", string(factoryd.CaseBudgetFloor), "")
 	m := regexp.MustCompile(`(\d+) audit findings are open`).FindStringSubmatch(regexp.MustCompile(`<[^>]*>`).ReplaceAllString(askBlockOf(t, body), ""))
@@ -168,11 +165,9 @@ func TestReviewsSectionShowsTheFindingsTheAskCites(t *testing.T) {
 	}
 }
 
-// A finding's text reaches the page only through the face's scrubber: a
-// token it quotes is masked and a link to a host the policy does not
-// allow is defanged, on the small card and on the opened card alike, in
-// the list of findings and in the box that clears one, which posts the
-// finding's id.
+// A finding's text reaches the page only through the face's scrubber: a quoted token is masked and
+// a link to a disallowed host is defanged. This holds on the small and opened card, in the list of
+// findings and in the box that clears one.
 func TestFindingsPassTheFaceScrubber(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
@@ -203,10 +198,8 @@ func TestFindingsPassTheFaceScrubber(t *testing.T) {
 	}
 }
 
-// Each box of "Clear the audit's findings" posts its finding's id: a
-// finding whose token comes first, and two that differ only in their
-// token, each post a value of their own, and the press hands Act the ids
-// ticked; their labels show no token.
+// Each box of "Clear the audit's findings" posts its finding's id, even for findings that differ
+// only in their token. The press hands Act the ids ticked, and the labels show no token.
 func TestAuditBoxesPostEachFindingsID(t *testing.T) {
 	r := newRig(t)
 	ck, s := r.loggedIn(t)
@@ -308,9 +301,8 @@ func TestTheRigOpensTheTripsCase(t *testing.T) {
 	}
 }
 
-// A card's text that names a pull request names its live state: #40
-// closed without a merge reads so in the card's full brief, whose text is
-// markdown, as in its why line.
+// A card's text that names a pull request names its live state, so one closed without a merge reads
+// so. It reads so in the card's full brief, whose text is markdown, as in its why line.
 func TestRefsShowLiveState(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
@@ -330,11 +322,9 @@ func TestRefsShowLiveState(t *testing.T) {
 	}
 }
 
-// A human's work card that waits for another card says so in its why
-// line, #2100 a link with its live state, and "I did it" stands nowhere
-// until #2100 is done: not on the small card, not on the opened card.
-// A card it waits for that has no issue yet holds it back too. The why
-// line then gives the card's own reason again.
+// A human's work card that waits for another card says so in its why line, with a link and the live
+// state. "I did it" stands nowhere until that card is done, and a card it waits for with no issue
+// yet holds it back too.
 func TestHumanCardSaysWhatItWaitsFor(t *testing.T) {
 	all := facefixtures.All()
 	i := slices.IndexFunc(all, func(fx facefixtures.Fixture) bool { return fx.Task.IssueNumber == 2101 && fx.Case != nil })
@@ -393,12 +383,9 @@ func TestHumanCardSaysWhatItWaitsFor(t *testing.T) {
 	}
 }
 
-// The find matches what a face shows: a card in Needs you shows its ask,
-// so a word of the ask finds it; a word of its title alone finds it too,
-// and its face then shows the title, its #N a link as on every card text,
-// so the reader sees why it is there. A word only its escalation's later
-// lines hold, and its status key "waiting-human", which no face shows,
-// find nothing.
+// The find matches what a face shows: a word of a Needs you card's ask or title finds it, and the
+// face shows why. A word only its escalation's later lines hold, or its status key, which no face
+// shows, finds nothing.
 func TestFindMatchesWhatTheFaceShows(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)

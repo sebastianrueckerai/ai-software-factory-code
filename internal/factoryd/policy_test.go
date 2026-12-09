@@ -585,10 +585,9 @@ func TestPolicyLoaderBootRefusesAStoredStepChangeTheProfilesLack(t *testing.T) {
 	}
 }
 
-// A version an older factoryd stored with a brief on a routine whose pass
-// reads none still loads at boot, whatever the head: a new head is refused
-// for such a brief, the stored version is not, so the boot never fails on
-// it.
+// A stored version with a brief on a routine whose pass reads none still loads at
+// boot, whatever the head. A new head is refused for such a brief, the stored
+// version is not.
 func TestPolicyLoaderBootLoadsAStoredVersionWithAnUnreadBrief(t *testing.T) {
 	ctx := context.Background()
 	old := testTree(testPolicyYAML)
@@ -816,12 +815,9 @@ func TestForgejoConfigRefusesSymbolicLinks(t *testing.T) {
 	}
 }
 
-// A refused commit files one human-lane card on the infra repository,
-// waiting for its face with no issue, and one open alerts row, however
-// often it is raised; the alerts row, the dedupe key, is written before
-// the card, so a failed filing is tried again without a second card. The
-// next valid commit records the card's close, ends the task and judges the
-// alert real.
+// A refused commit files one human-lane card on the infra repository and one open
+// alerts row, however often it is raised. A failed filing is tried again without a
+// second card, and the next valid commit closes the card and judges the alert real.
 func TestConfigAlarm(t *testing.T) {
 	forgejo, fj := infraForgejo(t, nil)
 	store := newFakeStore()
@@ -920,10 +916,9 @@ func TestConfigAlarmJudgesTheAlertBeforeTheClose(t *testing.T) {
 	}
 }
 
-// A head that takes a track from under open cards is refused the loader's
-// way (D1, D1b): logged, raised, the version in force stays. The process
-// file lost the track (D1), or the project moved to a process without it
-// (D1b). Once the cards left the track, the same head loads.
+// A head that takes a track from under open cards is refused the loader's way,
+// whether the process file lost the track or the project moved to a process without
+// it. Once the cards left the track, the same head loads.
 func TestLoaderRefusesRemovedTrackWithOpenCards(t *testing.T) {
 	ctx := context.Background()
 	fixture, err := policy.ReadDir("../policy/testdata/tree")
@@ -1013,10 +1008,9 @@ func TestCheckProjectFile(t *testing.T) {
 	}
 }
 
-// A change of the tree at infra's head is judged the loader's way, the
-// caller's map left alone: a routine whose brief comes in the same change
-// passes, the same routine without its brief fails, and a nil file deletes
-// one, which fails while a routine names it.
+// A change of the tree at infra's head is judged the loader's way, the caller's map
+// left alone. A routine passes with its brief in the same change and fails without
+// it, and a nil file deletes one.
 func TestCheckChange(t *testing.T) {
 	files, err := policy.ReadDir("../policy/testdata/tree")
 	if err != nil {

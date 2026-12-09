@@ -89,12 +89,9 @@ func wantSpendRailKeys() []string {
 	}
 }
 
-// TestAccManualHoldsAllCaps reads docs/manual/policy.md as an outsider and
-// holds the section between the markers against what policy.SpendRailTable()
-// generates: 37 rows in order - 21 limits, 7 budget, 3 escalation.pool, 3
-// escalation.card_draw, 1 chat.monthly_eur, then the two matrix rows
-// classes.<c>.tools and envelope_default - every row's three authored
-// columns non-empty, and no key without a row and no row without a key.
+// TestAccManualHoldsAllCaps reads docs/manual/policy.md as an outsider and holds the section
+// between the markers against what policy.SpendRailTable() generates. Every row's three
+// authored columns are non-empty, and no key lacks a row and no row lacks a key.
 func TestAccManualHoldsAllCaps(t *testing.T) {
 	rows, byKey := readManualSpendRails(t)
 	wantKeys := wantSpendRailKeys()
@@ -148,12 +145,9 @@ func TestAccManualHoldsAllCaps(t *testing.T) {
 	}
 }
 
-// TestAccSchemaKeyDriftAllCaps drifts the page at its surface, each way:
-// it fails on a copy with one table cell hand-edited, on one with a row's
-// key renamed (a row the generated table no longer carries) and on one
-// with a row removed (a generated key the page lacks), while the committed
-// page passes. policy.SpendRailTable() reads the real schema and already
-// refuses a schema and catalogue that disagree.
+// TestAccSchemaKeyDriftAllCaps drifts the page at its surface, each way. It fails on a copy
+// with one cell hand-edited, on one with a row's key renamed and on one with a row removed,
+// while the committed page passes.
 func TestAccSchemaKeyDriftAllCaps(t *testing.T) {
 	doc, err := os.ReadFile("../docs/manual/policy.md")
 	if err != nil {

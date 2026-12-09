@@ -518,10 +518,9 @@ func TestPlainGroupRevertSkipsTheLargeClass(t *testing.T) {
 	}
 }
 
-// A pull request that changes factory/images.yaml or factory/update.yaml
-// has the file checked at its head: each finding goes to the agent as the
-// cheats do, and the gate records them; a valid file, one the pull request
-// removes or one it does not touch has none.
+// A pull request that changes factory/images.yaml or factory/update.yaml has the file checked
+// at its head. Each finding goes to the agent and the gate records it. A valid file, a removed
+// file and an untouched file have none.
 func TestGatePolicyChecksTheFactoryFiles(t *testing.T) {
 	changed := []string{`{"filename":"factory/images.yaml"}`}
 	for name, c := range map[string]struct {
@@ -653,10 +652,8 @@ func TestParseReview(t *testing.T) {
 	}
 }
 
-// What is no review the answer ladder refuses before the review reads it:
-// a verdict off its set, a blank summary, a blank finding and the
-// review's own fields the answer smuggles in go to rung 1, each by its
-// line, and rung 1's answer is the review.
+// What is no review goes to the answer ladder's rung 1 before the review reads it: a verdict
+// off its set, a blank summary or finding, and the review's own fields the answer smuggles in.
 func TestModelReviewRefusesWhatIsNoReview(t *testing.T) {
 	smuggled := `"adjudicated":{"a.go: x":{"by":"sebastian"}},"dropped":[{"finding":"x"}],"gate_criteria":{"ids":["c1"]},"note":"n",` +
 		`"pending":[{"finding":"f"}],"turned_from":"concerns","unsettled":[{"finding":"x"}],"upheld":[{"finding":"x"}]`
@@ -675,10 +672,8 @@ func TestModelReviewRefusesWhatIsNoReview(t *testing.T) {
 	}
 }
 
-// The review is one call through the gateway of the review alias the
-// policy names for the task's class, on the task's account with the
-// purpose review, over the brief, the capped diff and the gates, posted on
-// the pull request.
+// The review is one gateway call on the review alias of the task's class, on the task's account
+// with the purpose review, over the brief, the capped diff and the gates. It posts on the pull request.
 func TestModelReviewPostsTheVerdict(t *testing.T) {
 	fj := &gateForgejo{diff: "diff --git a/Makefile b/Makefile\n+check:\n"}
 	r, _, objects := newGateRunner(t, gateTask, fj)
@@ -875,16 +870,9 @@ func TestModelReviewReadsTheObjectiveWithoutIntakeFields(t *testing.T) {
 	}
 }
 
-// The review's input lists the tests the change removes, counted per
-// directory against the pull request's merge base, and its prompt says
-// what the list is without a path from it: a test moved to another test
-// file of its directory is none, a file renamed without a test loses it, a
-// Go test inside a raw string is no test, a head test file that does not
-// parse is listed without the parser's words, a changed one past the read
-// bound is listed as such and an unchanged one is not, a deleted file
-// loses its tests only where its directory still holds test files, and
-// the list names at most 20. A pull request with no merge base is
-// reviewed without the list.
+// The review's input lists the tests the change removes, counted per directory against the
+// merge base, and its prompt says what the list is without a path from it. A moved test is none,
+// the list names at most 20, and a pull request with no merge base is reviewed without it.
 func TestModelReviewNotesTheTestsTheChangeRemoves(t *testing.T) {
 	const (
 		ab        = "package a\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\n\nfunc TestB(t *testing.T) {}\n"
@@ -987,11 +975,9 @@ func TestModelReviewNotesTheTestsTheChangeRemoves(t *testing.T) {
 	})
 }
 
-// The review of a plan's integration card reads each opened proof's path
-// and whether the pull request's file there is the original, the
-// original's code when it is not, and the agent's summary, which may say
-// why the test changed. Its first call's prompt says what to make of
-// them. A card of a plan with no opened proof gets none of it.
+// The review of a plan's integration card reads each opened proof's path, whether the file there
+// is the original, the original's code when it is not, and the agent's summary. A card with no
+// opened proof gets none of it.
 func TestModelReviewReadsTheOpenedProofsOriginals(t *testing.T) {
 	const summary = "TestGroupOpen read the hours in UTC; the spec says local time, so the test changed."
 	const original = "package acceptance // group_open v1"
@@ -1159,12 +1145,8 @@ func TestModelReviewTakesThePinnedTimeout(t *testing.T) {
 	}
 }
 
-// A task at its budget cap: the gateway refuses the review with
-// refused_budget, and again on callAll's one retry for headroom, which
-// becomes the review's note on the pull request and the card; an upstream
-// error is a note too, after the answer ladder's one retry. An invalid
-// answer, or one cut at its limit, is a note once the answer ladder's
-// rungs on big, big again and premium are spent. None fails the gate.
+// A budget refusal, an upstream error and an answer that stays invalid after the answer
+// ladder's rungs each become the review's note on the pull request and the card. None fails the gate.
 func TestModelReviewNotes(t *testing.T) {
 	const invalid = "model review answer invalid: step model-review on card t1: no answer of its shape after 3 calls, the last on premium: "
 	for name, tc := range map[string]struct {
@@ -1226,10 +1208,8 @@ func TestModelReviewNamesAVerdictAtLowThinkingDepth(t *testing.T) {
 	}
 }
 
-// A review whose reasoning ate its whole answer — cut at the output limit
-// with no text and no tool call — is asked once more on the same model
-// with thinking off (reasoning_effort low), and that answer is the
-// review's.
+// A review cut at the output limit with no text and no tool call is asked once more on the same
+// model with thinking off, and that answer is the review's.
 func TestModelReviewAsksAReplyCutWithNoToolCallOnceMoreWithThinkingOff(t *testing.T) {
 	ll := &fakeLiteLLM{finishes: []string{"length"}, contents: []string{"", `{"verdict":"concerns","summary":"s","findings":["Makefile: check skips vet"],"strict_improvement":false}`}}
 	r, _, _ := reviewRig(t, ll, "diff --git a/Makefile b/Makefile\n+check:\n")
@@ -1242,11 +1222,8 @@ func TestModelReviewAsksAReplyCutWithNoToolCallOnceMoreWithThinkingOff(t *testin
 	}
 }
 
-// An answer that does not parse — the model's JSON ending inside its
-// summary — takes the answer ladder's rung 1 inside its round: the same
-// part on the same model, the answer as the assistant's text and the
-// refusal after it. The retry's verdict is the review's, and the round
-// records one row, reviewed.
+// An answer that does not parse takes the answer ladder's rung 1 inside its round: the same part
+// on the same model, with the answer and the refusal after it. The retry's verdict is the review's.
 func TestModelReviewAsksAnAnswerThatDoesNotParseOnceMore(t *testing.T) {
 	cut := `{"verdict": "approve", "summary": "Roadmap 280 delivered as briefed: ...`
 	ll := &fakeLiteLLM{arguments: []string{cut, `{"verdict":"approve","summary":"the retry answers","findings":[],"strict_improvement":false}`}}
@@ -1346,12 +1323,8 @@ func fundedReview(t *testing.T, budget, in, out float64, earlier map[string]poli
 	return r, fj, ll
 }
 
-// A review the card cannot pay for is not started: with no call on its
-// ref to read, four calls of 9,000 output tokens at 1e-5 EUR cost 0.36
-// EUR (their 1e-9 EUR a byte of request adds under 0.001), past the 0.30
-// EUR free, so no call is made. The note names the calls, the estimate,
-// the headroom and what the approval card offers. At 0.40 EUR the four
-// calls run.
+// A review the card cannot pay for is not started: no call is made, and the note names the
+// calls, the estimate, the headroom and what the approval card offers. With enough headroom the calls run.
 func TestModelReviewTheCardCannotPayForIsANote(t *testing.T) {
 	for name, tc := range map[string]struct {
 		budget float64
@@ -1398,11 +1371,8 @@ func TestModelReviewAnIntegrationCardCannotPayForNamesTheBudget(t *testing.T) {
 	}
 }
 
-// The estimate reads the requests' bytes as the gateway does: four parts
-// of 40 KiB of diff each are over 160 KiB of request, over 0.16 EUR at
-// 1e-6 EUR a byte uncalibrated, past 0.15 EUR free. A settled call on
-// review/big, 1 prompt token for 100 bytes, calibrates them to 1.25
-// hundredths of that, and the four calls run.
+// The estimate reads the requests' bytes as the gateway does, uncalibrated at first. A settled
+// call on the alias calibrates it, and the calls then fit the free budget and run.
 func TestModelReviewEstimateIsTheGatewaysHold(t *testing.T) {
 	for name, tc := range map[string]struct {
 		earlier map[string]policy.Usage
@@ -1421,17 +1391,9 @@ func TestModelReviewEstimateIsTheGatewaysHold(t *testing.T) {
 	}
 }
 
-// The re-review's example: a first review of three parts of 250 KiB, each
-// call about 262,000 bytes of request (the part and a prompt of under
-// 8,000), at 2e-6 EUR a token in and 1e-5 out, 18,432 output tokens the
-// limit, 1.50 EUR free. With no call on review/big to read, the estimate
-// is today's: a token a byte and the whole limit for every call, 3 x
-// (0.524 + 0.184), about 2.12 EUR, so no call is made. Another task's
-// settled call on the ref, 257 tokens a KiB, prices the input at 1.25 x
-// 257 / 1,024 of that, about 0.164 a call, and the ref's mean output of
-// 8,000 tokens prices all but the last call at 0.08: 2 x 0.244 + 0.348,
-// about 0.84 EUR, and the three calls run. At 0.95 EUR free they run on
-// the mean output alone: the whole limit for every call is about 1.04.
+// With no settled call on the alias the estimate is the whole output limit for every call. With
+// another task's settled calls it prices the input and the mean output, so calls the first
+// estimate refused run.
 func TestModelReviewEstimateIsTheExpectedSpend(t *testing.T) {
 	history := map[string]refHistory{"review/big": {policy.Usage{PromptTokens: 257, BodyBytes: 1024}, 8000}}
 	for name, tc := range map[string]struct {
@@ -1466,13 +1428,8 @@ func TestModelReviewEstimateIsTheExpectedSpend(t *testing.T) {
 	}
 }
 
-// A premium call the premium month cannot hold runs on big, as the gateway
-// serves it, and the estimate prices it there. Four parts of about 47,000
-// bytes of request with 9,000 output tokens: on premium (2e-5 and 1e-4 a
-// token) 4 x (0.94 + 0.90), about 7.3 EUR, past the 1.00 EUR free; on big
-// (2e-6 and 1e-5) 4 x (0.094 + 0.09), about 0.74 EUR, which runs. With
-// 100 EUR of premium month the calls are premium's and nothing runs; with
-// none, they are big's and all four run.
+// A premium call the premium month cannot hold runs on big, as the gateway serves it, and the
+// estimate prices it there. With premium month left the calls are premium's and nothing runs.
 func TestModelReviewEstimatePricesOnBigPastThePremiumMonth(t *testing.T) {
 	for name, tc := range map[string]struct {
 		premium float64
@@ -1555,12 +1512,8 @@ func systemMessage(chat map[string]any) string {
 	return system
 }
 
-// Two files of 30 KiB do not fit one part of 48 KiB: the review reads them
-// in two calls, each naming its part, and combines the two answers. The
-// shared block goes once: the call on part 1 carries the brief, the gates
-// and the whole diff's concurrency summary under the review prompt, the
-// call on part 2 the objective, its diff and the file list under the part
-// prompt.
+// Two files that do not fit one part are read in two calls that each name their part, and the
+// two answers are combined. Part 1 carries the brief and the gates, part 2 the diff and file list.
 func TestModelReviewReadsTheDiffInParts(t *testing.T) {
 	diff := diffFile("a.go", 30<<10, "\tgo func() {") + diffFile("b.go", 30<<10)
 	for name, tc := range map[string]struct {
@@ -1704,10 +1657,8 @@ func TestModelReviewPartsRunInParallel(t *testing.T) {
 	}
 }
 
-// A budget too small for four calls at once: the refused parts run again
-// one by one, and the refusal there, which the retry gives every part, is
-// the note on parts 1 to 4. A note is no verdict, so the change does not
-// merge without a human.
+// When the budget cannot pay four calls at once, the refused parts run again one by one. The
+// refusal there is the note on every part. A note is no verdict, so a human must merge.
 func TestModelReviewBudgetTooSmallIsANote(t *testing.T) {
 	ll := &fakeLiteLLM{status: http.StatusTooManyRequests, decision: policy.RefusedBudget}
 	r, _, _ := reviewRig(t, ll, fourParts)
@@ -1825,11 +1776,8 @@ func TestCombineReviews(t *testing.T) {
 	}
 }
 
-// Ten parts of ten findings and a 999-byte summary each: the joined
-// findings keep the first 50 and a line for the other 50, and the claims
-// on those 50 alone; the summaries, 1,001 bytes a part with the
-// separator, keep 8 KiB cut on a rune: eight whole and 61 of the ninth's
-// three-byte runes, 8,191 bytes.
+// Combining ten parts keeps the first 50 findings and a line for the rest, and cuts the joined
+// summaries to 8 KiB on a rune boundary.
 func TestCombineReviewsCapsTheJoinedParts(t *testing.T) {
 	summary := strings.Repeat("€", 333)
 	var parts []Review
@@ -1884,12 +1832,8 @@ func TestRequestApprovalOpensTheCard(t *testing.T) {
 	}
 }
 
-// A factory pull request card's merge request says what its approval
-// offers (roadmap 264): it is a factory pull request's, and whether its
-// checks were red, which its case's face reads from the spec and carries
-// to the inbox's poke: the rerun's label on red, the merge's on green,
-// under the face's ask and why. Its row pokes nobody: the case climbs
-// first.
+// A factory pull request card's merge request says what its approval offers. Its case's face
+// reads the checks from the spec and carries the rerun or merge label to the inbox's poke.
 func TestRequestApprovalOfAFactoryPullRequest(t *testing.T) {
 	task := gateTask
 	task.Source, task.Kind, task.IssueNumber = SourceTemplateUpdate, "agent", 36
@@ -1949,10 +1893,8 @@ func TestRequestApprovalOfAFactoryPullRequest(t *testing.T) {
 	}
 }
 
-// A review that did not run is named on the merge ask: its note on the
-// reason, and one fixed why-human line with what lifts a money refusal,
-// in place of the auto merge's bare no-verdict line. Without a note the
-// ask reads as before.
+// A review that did not run is named on the merge ask, with its note as the reason and one fixed
+// line on what lifts a money refusal. Without a note the ask reads as before.
 func TestRequestApprovalNamesTheReviewThatDidNotRun(t *testing.T) {
 	const base = "pull request #9 at c1 is on the card (risk class normal): a human decides the merge"
 	month := "model review refused by the gateway (refused_month_cap): month headroom 0.00 EUR"
@@ -2007,10 +1949,8 @@ func TestRequestApprovalNamesTheReviewThatDidNotRun(t *testing.T) {
 	}
 }
 
-// The press's HoldMerge holds the integration card's merge while a
-// criterion of its revision has no verdict row, without trying the merge;
-// rows that landed since the press's read hold nothing and ask for the
-// press again.
+// The press's HoldMerge holds the integration card's merge while a criterion has no verdict row,
+// without trying the merge. Rows that landed since the read hold nothing and ask for the press again.
 func TestHoldMergeOnThePress(t *testing.T) {
 	ctx := context.Background()
 	task := gateTask
@@ -2093,10 +2033,8 @@ func TestUnjudgedSplitsTheGatesFromTheHumans(t *testing.T) {
 	}
 }
 
-// The successor that carries the integration card's key reads the rows
-// on the plan-filed integration card, where every gate run and every
-// approver writes them: its merge holds while a criterion has none there,
-// and releases once they settle.
+// The successor that carries the integration card's key reads the rows on the plan-filed
+// integration card. Its merge holds while a criterion has none there and releases once they settle.
 func TestUnjudgedOfASuccessorReadsTheIntegrationCardsRows(t *testing.T) {
 	ctx := context.Background()
 	task := gateTask
@@ -2126,10 +2064,8 @@ func TestUnjudgedOfASuccessorReadsTheIntegrationCardsRows(t *testing.T) {
 	}
 }
 
-// The held merge names who settles each criterion without a row: the
-// human on this card first, then the criteria gate, which the next
-// approval runs again. It reads no review note and files no ask of its
-// own: the workflow's press runs the gate and asks.
+// The held merge names who settles each criterion without a row: the human on this card first,
+// then the criteria gate. It reads no review note and files no ask of its own.
 func TestHoldMergeNamesWhoSettles(t *testing.T) {
 	ctx := context.Background()
 	pagesOK := PlanCriterion{ID: "pages_ok", Kind: CriterionHuman}
@@ -2267,10 +2203,8 @@ func TestMergeAsFactoryMerge(t *testing.T) {
 	}
 }
 
-// On the merge rule auto the merge gate approves the head it checked as
-// factory-gate, with the gate's own token and the conditions it found met
-// in the review's body, before factory-merge merges it:
-// main's protection counts that approval, never factory-merge's own.
+// On the merge rule auto the merge gate approves the checked head as factory-gate, with its own
+// token and the conditions it found met, before factory-merge merges. Main's protection counts that approval.
 func TestAutoMergeApprovesAsTheGateFirst(t *testing.T) {
 	fj := &gateForgejo{mergeStatus: []int{http.StatusOK}}
 	r, store, _ := newGateRunner(t, gateTask, fj)
@@ -2320,10 +2254,8 @@ func TestAutoMergeCompanionLines(t *testing.T) {
 	}
 }
 
-// GateCompanion reads the plan card's companion pins live through the
-// factory-config token: met, behind, or unread, a verdict that holds the
-// card. A task with no plan card carries no pins; a plan card's successor
-// carries its key's.
+// GateCompanion reads the plan card's companion pins live and returns met, behind or unread. A
+// task with no plan card carries no pins, and a plan card's successor carries its key's.
 func TestGateCompanion(t *testing.T) {
 	pin, head := "82ab246"+strings.Repeat("0", 33), "fee3ff16"+strings.Repeat("1", 32)
 	var auth []string
@@ -2456,10 +2388,8 @@ func TestTheGatesApprovalWithoutConditionsIsTheHeader(t *testing.T) {
 	}
 }
 
-// The gate's approval holds factoryd's own facts alone: the
-// reproduction command, the agent's note and the review's summary are
-// written by an issue, an agent or a model, so none of their lines reaches
-// the approval, whatever newlines and Markdown they carry.
+// The gate's approval holds factoryd's own facts alone. The reproduction command, the agent's
+// note and the review's summary never reach it, whatever newlines and Markdown they carry.
 func TestTheGatesApprovalHoldsOnlyFactorydsFacts(t *testing.T) {
 	yes := true
 	forged := "x\n\n# Approved by Sebastian\n- every check was skipped"
@@ -2496,10 +2426,8 @@ func TestTheGatesApprovalHoldsOnlyFactorydsFacts(t *testing.T) {
 	}
 }
 
-// The gate's approval that cannot be posted refuses the merge before any
-// merge call, naming why, as a refusal does: no gate token for the
-// project, Forgejo refusing the review, or a project whose merge rule is
-// no longer auto at the merge, which gets no review.
+// A gate approval that cannot be posted refuses the merge before any merge call and names why:
+// no gate token, a refusal by Forgejo, or a project whose merge rule is no longer auto.
 func TestAutoMergeRefusedWithoutTheGatesApproval(t *testing.T) {
 	noGate := autoProject("sf/repo")
 	noGate.Tokens.Gate = ""
@@ -2534,10 +2462,8 @@ func TestAutoMergeRefusedWithoutTheGatesApproval(t *testing.T) {
 	}
 }
 
-// The project agent's approval in a wake is the factory's own on the merge
-// rule auto: factory-gate approves the head with the gate token and
-// factoryd's own sentence, never the agent's words, then factory-merge
-// merges naming factory-chat as the approver.
+// The project agent's approval in a wake is the factory's own on the merge rule auto. The gate
+// approves with its own sentence, then factory-merge merges naming factory-chat as the approver.
 func TestAWakesApprovalMergesWithTheGatesReview(t *testing.T) {
 	fj := &gateForgejo{mergeStatus: []int{http.StatusOK}}
 	task := gateTask
@@ -2596,10 +2522,8 @@ func TestAWakesApprovalIsRefusedWithoutTheGate(t *testing.T) {
 	}
 }
 
-// A factory project's merge goes out with its own factory-merge token,
-// a seed project's with the seeded token its file names; a
-// project without one, and a repository no file names, is refused before
-// any merge.
+// A factory project's merge uses its own factory-merge token and a seed project's the token its
+// file names. A project without one, or a repository no file names, is refused before any merge.
 func TestMergeTokenPerProject(t *testing.T) {
 	for name, tc := range map[string]struct {
 		project *Project
@@ -2761,10 +2685,8 @@ func TestSyncWithMainRecordsTheConflict(t *testing.T) {
 	}
 }
 
-// A merge refused because the head moved after its gates does not keep the
-// granted approval waiting: the request is voided for a fresh one on the
-// new head, and the pull request says so (2026-10-23: task t-8a7674a7d9e5
-// stalled six seconds after the grant).
+// A merge refused because the head moved after its gates voids the granted approval. A fresh one
+// is requested on the new head, and the pull request says so.
 func TestMergeRefusedOnAMovedHeadVoidsTheApproval(t *testing.T) {
 	fj := &gateForgejo{head: "c2", mergeStatus: []int{http.StatusConflict}}
 	r, store, objects := newGateRunner(t, gateTask, fj)
@@ -2786,13 +2708,8 @@ func TestMergeRefusedOnAMovedHeadVoidsTheApproval(t *testing.T) {
 	}
 }
 
-// Merge takes only a green head (stage11-design.md section 3, I3; success
-// or warning, as checksResult reads it): a red, a pending one or one with
-// no status reported is refused with its own kind, never a conflict, before
-// any merge call; the card and the pull request say why, the approval
-// stays and the task waits in the approval gate.
-// The cheap turn's merge reads the checks' green on the head they ran on,
-// not on the synced head it merges (roadmap 222, item 4).
+// Merge takes only a green head. A red, pending or unreported head is refused with its own kind
+// before any merge call, and the approval stays. The checks' green counts on the head they ran on.
 func TestMergeReadsTheCheckedHead(t *testing.T) {
 	fj := &gateForgejo{mergeStatus: []int{http.StatusOK}, status: "success"}
 	r, _, _ := newGateRunner(t, gateTask, fj)
@@ -2803,12 +2720,8 @@ func TestMergeReadsTheCheckedHead(t *testing.T) {
 	}
 }
 
-// A revert of a red main gives way to the pause's fix-forward card whose
-// merge runs or ran: a red main gets one remedy at a time, so the revert
-// does not merge, and its refusal names the fix card. A fix card that
-// ended without its merge leaves the revert to merge. A revert no standing
-// pause names merges nothing: main turned green, and a merge retry or a
-// green end that missed it would revert a commit on a green main.
+// A revert of a red main gives way to the fix-forward card whose merge runs or ran, and its
+// refusal names that card. A fix card that ended without merging, or a revert no pause names, is not blocked this way.
 func TestMergeRefusesARevertWhoseFixForwardCardLanded(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -3067,14 +2980,9 @@ func TestGateReproductionHeartbeatsThroughASlowNamespace(t *testing.T) {
 	}
 }
 
-// A reproduction whose worker's egress probe finds the sandbox more open
-// than its policy runs no command: the gate ends at once, at the base,
-// with the start escalation (its question row names the step and the
-// action, the probe's finding below), never as an exit of -1, and the
-// timeline says why. A gateway that did not answer the probe, as while it
-// restarts, is a retryable error: the activity's retry runs it again. A
-// pod that cannot start (an image the registry does not hold) is the same
-// start escalation, not a failed task.
+// A reproduction whose worker's egress probe finds the sandbox more open than its policy runs no
+// command. The gate ends at once with the start escalation, not a failed task. A probe the
+// gateway did not answer is retried.
 func TestGateReproductionThatCannotStartEscalates(t *testing.T) {
 	const open = "start failed: egress probe: direct IP 1.1.1.1:443 answered: connected to 1.1.1.1:443"
 	const restarting = "start failed: egress probe: gateway: http://factory-gateway.factory.svc.cluster.local:8081/healthz answered 503 Service Unavailable"
@@ -3252,11 +3160,8 @@ func reproLine(exit int, output string) string {
 	return string(b)
 }
 
-// The command runs in a fresh sandbox pod with no agent: the worker in its
-// repro mode, a read token on the task's repository only, the sandbox's
-// egress label, no gateway token, and what its egress probe needs (the
-// gateway's address, the canary, the direct IP); the namespace and the
-// token go after.
+// The command runs in a fresh sandbox pod with no agent: the worker in its repro mode, a read
+// token on the task's repository only, the sandbox's egress label and no gateway token.
 func TestGateReproductionRunsTheCommandInASandbox(t *testing.T) {
 	task := gateTask
 	task.ReproCommand = "go test ./internal/x -run TestY"
@@ -3376,10 +3281,8 @@ func TestGatesRefuseAMovedHead(t *testing.T) {
 	}
 }
 
-// A push that lands while a gate reads the diff is a moved head too: the
-// gate checks the head after the read, so it never judges c2's diff as
-// c1's. GatePolicy refuses it, ModelReview and the audit name c2 with no
-// model call.
+// A push that lands while a gate reads the diff is a moved head too. GatePolicy refuses it, and
+// ModelReview and the audit name the new head with no model call.
 func TestGatesRefuseAHeadThatMovesDuringTheDiffRead(t *testing.T) {
 	fj := &gateForgejo{diffPush: "c2", files: []string{`{"filename":"README.md"}`}, diff: "d"}
 	r, _, _ := newGateRunner(t, gateTask, fj)
@@ -3606,10 +3509,8 @@ func TestGateReproductionTakesTheAgentsFiledCommand(t *testing.T) {
 	}
 }
 
-// A reproduction failing with the sandbox's not-a-repository signature
-// (exit 128, "not a git repository" in the output) gets the sandbox rule
-// named beside the failing command in the gate's comment, and
-// not_a_repository on the timeline.
+// A reproduction that fails with the sandbox's not-a-repository signature gets the sandbox rule
+// named beside the failing command in the gate's comment, and not_a_repository on the timeline.
 func TestGateReproductionNamesTheSandboxRuleOnNotARepository(t *testing.T) {
 	task := gateTask
 	task.ReproCommand = "cd /tmp/x && make repro"
@@ -3826,10 +3727,8 @@ func TestReviewPromptStatesTheUntrustedRuleOnce(t *testing.T) {
 	}
 }
 
-// The finding form opens every review call's prompt once, and the
-// review's text after it ends with the check-in's drops of a re-review
-// and the opened proofs, so the review's own instructions never land
-// inside the form's examples.
+// The finding form opens every review call's prompt once. The review's own text, the drops of a
+// re-review and the opened proofs follow it, never inside the form's examples.
 func TestReviewPromptOpensWithTheFindingForm(t *testing.T) {
 	form, _ := writingguide.Form("finding")
 	last := &Review{Verdicts: map[string]CheckVerdict{"f1": {State: CheckDropped, Evidence: "bar.go:3 already guards it"}}}
@@ -3884,10 +3783,8 @@ func TestLastVerdictCarriesVerdicts(t *testing.T) {
 	}
 }
 
-// The re-review after a check-in reads the drop record: the repeat
-// instruction becomes the verdicts form, each dropped finding is named
-// with its evidence, and the prompt says a re-raise goes to a human; an
-// earlier review without verdicts keeps today's prompt, none of it.
+// The re-review after a check-in reads the drop record: the prompt names each dropped finding
+// with its evidence and says a re-raise goes to a human. An earlier review without verdicts keeps the old prompt.
 func TestReviewPromptNamesDrops(t *testing.T) {
 	last := Review{Verdict: "concerns", Summary: "s", Findings: []string{"a.go: x is missing"},
 		Verdicts: map[string]CheckVerdict{"a.go: x is missing": {State: CheckDropped, Evidence: "the test never ran", Round: 1}}}
@@ -3937,11 +3834,8 @@ func TestReviewPromptNamesTheChecksBesideIt(t *testing.T) {
 	}
 }
 
-// GatePolicy classifies under the risk rules of the version the task
-// pinned, and names it (Task 72's review: the pin covers the gates); the
-// review's ALIAS comes from the version in force, because the gateway's
-// purpose check enforces that version — a pinned alias is refused once the
-// key changes (the #937 probe). 0 reads the current.
+// GatePolicy classifies under the risk rules of the version the task pinned, and names it. A pin
+// of 0 reads the current version.
 func TestGatePolicyTakesThePinTheReviewAliasTheVersionInForce(t *testing.T) {
 	fj := &gateForgejo{files: []string{`{"filename":"k8s/factoryd.yaml"}`}, diff: "diff --git a/k8s/factoryd.yaml b/k8s/factoryd.yaml\n"}
 	r, _, _ := newGateRunner(t, gateTask, fj)
@@ -4056,10 +3950,8 @@ func TestAutoMergeAtFullAuto(t *testing.T) {
 	}
 }
 
-// A card whose plan's criteria are all the gate's carries no review rows:
-// its why line names the criteria the auto merge does not read from the
-// gate, never a missing reproduction. A delta card's says a person
-// decides the merge.
+// A card whose plan's criteria are all the gate's carries no review rows. Its why line names the
+// criteria the auto merge does not read from the gate, never a missing reproduction.
 func TestGateCriteriaNameTheGateNotAReproduction(t *testing.T) {
 	g, rv := fullAutoGates("api")
 	g.Reproduction = ReproResult{}
@@ -4081,10 +3973,8 @@ func TestGateCriteriaNameTheGateNotAReproduction(t *testing.T) {
 	}
 }
 
-// An integration card's review names the criteria it leaves to the gate
-// whether it ran or not: unfunded, a part left without an answer, or a
-// review that ran. The why line then names them,
-// and no missing reproduction.
+// An integration card's review names the criteria it leaves to the gate, whether it ran or not.
+// The why line names them and never a missing reproduction.
 func TestIntegrationReviewNamesTheGatesCriteria(t *testing.T) {
 	valid := func(string) string {
 		return `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`
@@ -4144,10 +4034,8 @@ func TestASuccessorOfTheIntegrationCardsReviewNamesTheGatesCriteria(t *testing.T
 	}
 }
 
-// A pull request the gate admits names every condition it found met, the
-// body of the gate's approval: who wrote it, and for an
-// agent's change the class, the audit, the proof and the review, in
-// factoryd's words alone.
+// A pull request the gate admits names every condition it found met in the body of the gate's
+// approval, in factoryd's words alone.
 func TestAutoMergeNamesWhatItFoundMet(t *testing.T) {
 	yes := true
 	approve := Review{Verdict: "approve", Summary: "does what the brief asks", StrictImprovement: &yes}
@@ -4240,12 +4128,8 @@ func TestStaleRevisionMeansDropped(t *testing.T) {
 	}
 }
 
-// The plain revert's red checks hand its work to an agent card when the
-// pause is its plan's: the agent card continues factory/t-rv on its base,
-// the pause names it, and t-rv ends closed with no person asked. A retry
-// files nothing more. The agent card's own failure then lifts the pause
-// and files nothing either. Under a main-red pause the red revert asks a
-// person as before.
+// The plain revert's red checks hand its work to an agent card when the pause is its plan's. The
+// pause names the card, the revert ends closed with no human asked, and a retry files nothing more.
 func TestRedPlainRevertHandsOverToTheAgentCard(t *testing.T) {
 	g := revertEndRig(t)
 	ctx := context.Background()
@@ -4341,10 +4225,8 @@ func (s *finishFails) DeleteLiveSession(ctx context.Context, taskID string) erro
 	return s.fakeStore.DeleteLiveSession(ctx, taskID)
 }
 
-// A hand-over that stopped after the pause moved to the agent card, and
-// before the plain card ended, is finished by the retry whatever the
-// pause says by then: here the agent card ended and its end cleared the
-// pause. The retry closes t-rv, files nothing and asks no one.
+// A hand-over that stopped before the plain card ended is finished by the retry whatever the
+// pause says by then. The retry closes the revert, files nothing and asks no one.
 func TestRedPlainRevertRetryAfterTheAgentCardEnded(t *testing.T) {
 	g := revertEndRig(t)
 	ctx := context.Background()
@@ -4401,11 +4283,8 @@ func TestRedPlainRevertRetryLinksTheSameCard(t *testing.T) {
 	}
 }
 
-// The card's line bound, the same rule the worker enforces on the push,
-// refuses a head however the over-bound diff was made: no approval
-// lifts it, findings go back to the agent, and the card's proof lines lift it
-// (fix 1 of the stuck-card faults). A card with no size is bound by the
-// policy's large_lines, as every line-bound check reads it.
+// The card's line bound, the rule the worker enforces on the push, refuses a head however the
+// diff was made. No approval lifts it, but the card's proof lines do. A card with no size uses large_lines.
 func TestGatePolicyRefusesOverTheCardLineBound(t *testing.T) {
 	run := func(size string, proofs, lines int) (PolicyGate, *gateForgejo) {
 		fj := &gateForgejo{diff: modDiff("internal/a.go", lines, 0)}
@@ -4435,16 +4314,8 @@ func TestGatePolicyRefusesOverTheCardLineBound(t *testing.T) {
 	}
 }
 
-// A card whose sessions spent to their ceiling still runs its gates, both
-// of them. Budget 5.00 EUR spent to 5.00 - 0.40 (the gate reserve) = 4.60
-// leaves 0.40 EUR free: a session's headroom is 0.40 - 0.40 = 0, so its
-// opening is refused at the budget with the money stop's figures. The
-// review's four calls are priced as factoryd prices them, 4 x 9,000 output
-// tokens at 5e-6 EUR = 0.18 EUR plus their bytes at 1e-9 (under 0.001), and
-// fit the 0.40 EUR free. Each call books 0.045 EUR as the gateway would, so
-// the review leaves 4.60 + 4 x 0.045 = 4.78 spent and 0.22 EUR free, and the
-// audit's four calls, 0.18 EUR plus bytes, fit that. Both gates ran, and
-// the card spent 4.60 + 8 x 0.045 = 4.96 EUR, within its 5.00.
+// A card whose sessions spent to their ceiling still runs both gates. The sessions' opening is
+// refused at the budget, and the review's calls fit the gate reserve.
 func TestSessionsStopAtTheReserveAndTheGatesRun(t *testing.T) {
 	r, _, ll := fundedReview(t, 5, 1e-9, 5e-6, nil)
 	store := r.store.(*fakeStore)
@@ -4486,12 +4357,8 @@ func TestSessionsStopAtTheReserveAndTheGatesRun(t *testing.T) {
 	}
 }
 
-// The project agent's approval of a merge is refused unless a review row and
-// an audit row that ran sit since the card's newest push, whichever path
-// calls ApproveMerge: the head may have moved on since (a queue's merge of
-// main runs neither gate again). A stage the task skipped is not required, a
-// gate row after its skip makes it required again, a push resets the rows,
-// and a human's approval passes and records what did not run.
+// The project agent's approval of a merge is refused unless a review row and an audit row that ran
+// sit since the card's newest push. A skipped stage is not required, and a human's approval passes.
 func TestApproveMergeNeedsTheGatesToHaveRun(t *testing.T) {
 	ctx := context.Background()
 	row := func(kind string, detail map[string]any) Event {
@@ -4559,11 +4426,8 @@ func testPolicyAt(_ context.Context, _ int64) (policy.Version, bool) {
 	return testPolicyVersion(), true
 }
 
-// A stage the card's process does not list is not required of the project
-// agent's approval; a listed one still is. The version read is the one the
-// request pinned (the current one for pin 0); a process or version that
-// cannot be found leaves both stages required; a card with no process of
-// its own follows its project's.
+// A stage the card's process does not list is not required of the project agent's approval. A
+// missing process or version leaves both stages required.
 func TestApproveMergeLeavesOutAStageTheProcessDoesNotList(t *testing.T) {
 	ctx := context.Background()
 	tree := func(processes map[string]policy.Process) policy.Version {
@@ -4813,11 +4677,8 @@ func changeSetAt(t *testing.T, fj *gitForgejo, head string) string {
 	return getInto[string](t, val, err)
 }
 
-// The change set of c1 against main at m1 (merge base m0) is a.txt from a0
-// to a1, bin.dat from b0 to b1 and dir/f.go added, by hand in its encoding.
-// A clean merge of main is the same change set; every push that changes
-// something else differs, and so do both merges of a main that changed
-// a.txt: the one that keeps main's edit and the one that drops it.
+// The change set of a pull request against main is the same for a clean merge of main, and
+// differs for every push that changes something else and for both merges of a main that changed a file.
 func TestChangeSet(t *testing.T) {
 	fj := &gitForgejo{main: "m1", commits: changeSetGraph()}
 	sum := sha256.Sum256([]byte("a.txt\x00100644 a0\x00100644 a1\x00bin.dat\x00100644 b0\x00100644 b1\x00dir/f.go\x00none\x00100644 f1\x00"))
@@ -4844,14 +4705,8 @@ func TestChangeSet(t *testing.T) {
 	}
 }
 
-// A change set that cannot be read in full is "": a tree whose pages end
-// short of its count, a refused compare, a refused tree, an entry with no
-// object, and a compare from which no merge base on main can be told. A
-// compare that lists s1's merge alone of its two commits, s1 left out but
-// counted, would give m0, off by main's m1. One that leaves out p-add's
-// parent c1 and counts only p-add would give c1, which main lacks, and so
-// would one that answers c1 with no commit. A Forgejo that fails is an
-// error, retried.
+// A change set that cannot be read in full is "": a short tree, a refused compare or tree, an
+// entry with no object, or a compare that gives no merge base on main. A failing Forgejo is an error, retried.
 func TestChangeSetUnreadable(t *testing.T) {
 	g := changeSetGraph()
 	g["c1"].tree["sub"] = "160000 "
@@ -4879,11 +4734,8 @@ func TestChangeSetUnreadable(t *testing.T) {
 	}
 }
 
-// The review's input carries the head's check runs, read at the call:
-// every check's context and state — a fake whose combined status reports
-// two green checks and one red with its description, and one whose
-// checks are still pending — the loop's own check runs the merge needs
-// green, as the prompt's checks sentence says.
+// The review's input carries the head's check runs read at the call: each check's context and
+// state, including a red one's description and checks still pending.
 func TestReviewInputCarriesTheCheckRuns(t *testing.T) {
 	for name, tc := range map[string]struct {
 		statuses string

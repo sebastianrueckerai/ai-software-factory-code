@@ -138,11 +138,9 @@ func plFrozen(t *testing.T, what string, rec *http.Response, store *accGatewaySt
 	}
 }
 
-// TestGatewayZaiBodyFreeze: the compiled gateway maps today's zai body to
-// the named class freeze with the time zone read right — the body
-// datetime parses in the provider's tz (Singapore read, parsed plus one
-// minute), a naive stamp with no provider zone reads UTC, and a stamp
-// with an offset reads as is. [parse_reads_zai_body]
+// The compiled gateway maps today's zai body to the named class freeze with
+// the time zone read right: the provider's zone, UTC for a naive stamp and an
+// offset as is. [parse_reads_zai_body]
 func TestGatewayZaiBodyFreeze(t *testing.T) {
 	pv := plPolicy()
 	stub := newAccStubLiteLLM(t)
@@ -183,11 +181,9 @@ func TestGatewayZaiBodyFreeze(t *testing.T) {
 	plFrozen(t, "the offset reset header", plPost(t, h), store, "zai-class", "2026-11-14T17:05:50Z", "rate limited")
 }
 
-// TestGatewayUndatedKeepsLadder: every undated error — the bare 429, the
-// relative hint in words, the 402 with no readable datetime, the
-// seconds-form Retry-After, OpenAI's and Google's relative hints — keeps
-// today's error_upstream path: no decision header, no hold armed, and a
-// later call reaches the upstream again. [only_dated_errors_freeze]
+// Every undated error keeps the error_upstream path: no decision header, no
+// hold armed, and a later call reaches the upstream again.
+// [only_dated_errors_freeze]
 func TestGatewayUndatedKeepsLadder(t *testing.T) {
 	cases := []struct {
 		name       string
@@ -238,10 +234,8 @@ func TestGatewayUndatedKeepsLadder(t *testing.T) {
 	}
 }
 
-// TestProviderLimitPatternSets: a provider's own patterns replace the
-// default set alone — its new wording freezes, a default-only wording
-// does not — and an entry with none freezes on the default set's shapes.
-// [pattern_sets_replace]
+// A provider's own patterns replace the default set alone, and an entry with
+// none freezes on the default shapes. [pattern_sets_replace]
 func TestProviderLimitPatternSets(t *testing.T) {
 	pv := plPolicy()
 	stub := newAccStubLiteLLM(t)
@@ -270,15 +264,8 @@ func TestProviderLimitPatternSets(t *testing.T) {
 	plFrozen(t, "the entry without patterns", plPost(t, h), store, "utc-class", "2026-11-15T01:05:50Z", plWords(t, plZaiBody))
 }
 
-// TestGatewayHoldLocalRefusal: the hold arms on the first dated refusal,
-// every work call inside the freeze is answered locally with the same
-// named refusal and no wire call, a call after the provider_recheck lapse
-// probes the upstream exactly once and re-arms the hold at the new reset,
-// and the class_frozen and class_resumed events land with the class, the
-// reset and the words. The proof's policy names provider_recheck at its
-// floor of one minute, so the lapse costs a minute of wall clock; the
-// provider's resets lie decades ahead, so the recheck, not the reset,
-// ends every hold the proof arms.
+// The hold arms on the first dated refusal and answers every work call locally
+// with no wire call. After the recheck lapse one probe re-arms it.
 // [class_hold_local_refusal]
 func TestGatewayHoldLocalRefusal(t *testing.T) {
 	t.Parallel()

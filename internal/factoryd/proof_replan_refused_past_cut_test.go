@@ -6,10 +6,9 @@ import (
 	"testing"
 )
 
-// [replan_refused_past_cut] Replan is offered only while the ask offers the
-// cut: a session moment whose cut has lapsed refuses the answer replan at
-// its closed enum — the one refusal, no decision of its own recorded — and
-// the moment stands answered only with one of the names it offers.
+// [replan_refused_past_cut] Replan is offered only while the ask offers the cut. A session
+// moment whose cut has lapsed refuses the answer replan at its closed enum, with no decision
+// recorded, and the moment stands answered only with a name it offers.
 func TestProofReplanRefusedPastCut(t *testing.T) {
 	requireStoredDecisionsOnTheRungsNames(t)
 	ask := &CheckInAsk{Moment: CheckInSession, Trip: &TripReport{Detector: "repetition"}}

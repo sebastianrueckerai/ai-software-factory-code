@@ -104,12 +104,9 @@ func TestMessageEndpoint(t *testing.T) {
 	}
 }
 
-// A live model switch is the supervisor's guidance with the model beside
-// it: the worker builds the prompt from the supervisor-guidance profile,
-// which renders plain text, and hands the harness the model, which it
-// names on every later prompt. A session's start profile renders a brief
-// and refuses text: a switch sent under it is 400 before the harness
-// sees it.
+// A live model switch is the supervisor's guidance with the model beside it: the worker builds
+// the prompt from the supervisor-guidance profile and hands the harness the model. A session's
+// start profile refuses text, so a switch sent under it is 400 before the harness sees it.
 func TestMessageEndpointHandsTheHarnessTheSwitch(t *testing.T) {
 	var got []string
 	h := messageHandler(mustHash(t, testMessageHash), newPushGate(), func(ctx context.Context, p prompts.Prompt, model string) error {
@@ -142,10 +139,9 @@ func TestMessageEndpointHandsTheHarnessTheSwitch(t *testing.T) {
 	}
 }
 
-// The push token reaches the worker only on POST /push with the session's
-// bearer, and only once the worker asks for it: after killOthers returned
-// and the commit is made. The endpoint takes one token; before the ask,
-// while the agent is killed and after the token was taken it answers 409.
+// The push token reaches the worker only on POST /push with the session's bearer, after
+// killOthers returned and the commit is made. The endpoint takes one token and answers 409
+// before the ask, while the agent is killed and after the token was taken.
 func TestPushTokenOnlyAfterTheAgentIsGone(t *testing.T) {
 	dir, e, base, mainHead, fork := changedSession(t)
 	gate := newPushGate()

@@ -149,10 +149,8 @@ func (f *fakeCIRuns) RecordCIRun(ctx context.Context, repository, commit string,
 	return nil
 }
 
-// Each finished run appends one ci_runs row: pushed at its creation,
-// lasting to its last job's finish. A run without a commit sha
-// records nothing; a re-run writes nothing either (the store's
-// ON CONFLICT guard, tested above).
+// Each finished run appends one ci_runs row, pushed at its creation and lasting to its last job's
+// finish. A run without a commit sha, or a re-run, records nothing.
 func TestCIRunsRecordsFinishedRuns(t *testing.T) {
 	m, _ := testMetrics(t)
 	hub := &ciAPIHub{tasksFile: "actions-tasks-boot.json", runsFile: "actions-runs-boot.json"}

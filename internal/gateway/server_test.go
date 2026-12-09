@@ -1311,10 +1311,9 @@ func TestKeyCachedPerTask(t *testing.T) {
 	}
 }
 
-// factoryd blocks the task's keys at every reconcile, so a key the gateway
-// cached can die between two calls on the same run, policy version and UTC
-// day. LiteLLM says so ("Key is blocked"): the gateway drops the slot's
-// cached key, mints a new one and retries the call once.
+// factoryd blocks the task's keys at every reconcile, so a cached key can die between two
+// calls on one run. On LiteLLM's "Key is blocked" the gateway drops the slot's key,
+// mints a new one and retries the call once.
 func TestBlockedKeyIsReMinted(t *testing.T) {
 	const blockedBody = `{"error":{"message":"Authentication Error, Key is blocked. Update via ` + "`/key/unblock`" + ` if you are an admin.","code":"401"}}`
 	var mu sync.Mutex
@@ -1370,11 +1369,9 @@ func TestBlockedKeyIsReMinted(t *testing.T) {
 	}
 }
 
-// A requeued task runs under a recreated service account; its old key was
-// blocked at requeue, so the gateway must mint a fresh one capped at what is
-// left of the budget.
-// A slow mint for one task must not hold up another task's calls, and
-// concurrent calls of one run share a single mint.
+// A requeued task's old key was blocked, so the gateway mints a fresh one capped at the
+// budget left. A slow mint for one task never holds up another's calls, and concurrent
+// calls of one run share a single mint.
 func TestKeyMintsDoNotSerializeTasks(t *testing.T) {
 	stub := newStubUpstream(t)
 	stub.setResp(stubResp{status: http.StatusOK, body: `{}`, headers: map[string]string{"x-litellm-response-cost": "0.5"}})
@@ -1550,13 +1547,9 @@ func TestRoutes(t *testing.T) {
 
 func ptr(f float64) *float64 { return &f }
 
-// The window route serves the alias's context window and the exact model
-// its deployments name from the price book's own /model/info poll: the
-// chat's and the worker's compaction read the window, the worker's model
-// line the model. A priced alias no deployment gives a window serves 0, an
-// unknown or unpriced alias answers 404 with the price book's reason, and
-// a caller the gateway cannot identify answers 401. No task row and no
-// hold: it answers a question, no call is made.
+// The window route serves the alias's context window and exact model from the price
+// book's /model/info poll. A priced alias with no window serves 0, an unknown or
+// unpriced alias answers 404 with the reason, an unidentified caller 401, and no hold is made.
 func TestWindowRoute(t *testing.T) {
 	s := NewServer(ServerOptions{
 		Auth:          fakeAuth{err: errors.New("not a JWT")},
@@ -1601,11 +1594,9 @@ func TestWindowRoute(t *testing.T) {
 	}
 }
 
-// An agent calls only its session's alias (tasks.model_alias): on a task
-// whose session runs on small, big, which its class
-// lists, is refused 403 naming both aliases before any hold or upstream
-// call, and small goes through. A factoryd call keeps its purpose's
-// alias (TestFactorydReviewCall).
+// An agent calls only its session's alias (tasks.model_alias): another alias of its
+// class is refused 403 naming both before any hold or upstream call, and its own goes
+// through. A factoryd call keeps its purpose's alias.
 func TestAgentCallsOnlyItsSessionAlias(t *testing.T) {
 	stub := newStubUpstream(t)
 	stub.setResp(stubResp{status: http.StatusOK, body: `{}`, headers: map[string]string{"x-litellm-response-cost": "0.125"}})
@@ -1623,12 +1614,9 @@ func TestAgentCallsOnlyItsSessionAlias(t *testing.T) {
 	}
 }
 
-// A call that asks for no output limit is held and forwarded at its
-// alias's: prices.max_output_tokens, lowered by a smaller one its
-// deployments publish, never raised by a larger, and its answer names the
-// limit; an alias the policy names no limit for is refused like an
-// unpriced one, whatever its deployments publish. Hand-derived at 1e-6 in, 4e-6 out per token, the
-// body's 38 bytes plus 64 at most its 102 prompt tokens (0.000102).
+// A call with no output limit is held and forwarded at its alias's prices.max_output_tokens,
+// lowered by a smaller deployment limit, never raised. An alias with no policy limit is
+// refused like an unpriced one. Hand-derived at 1e-6 in, 4e-6 out per token.
 func TestCallAskingNoLimitTakesTheAliasLimit(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
@@ -1747,10 +1735,9 @@ func TestDayCapAcrossTasks(t *testing.T) {
 	}
 }
 
-// Two tasks of linkshort, whose file caps the project at 1 EUR a month,
-// together spend it: the cap binds both keys and refuses the next call of
-// either with the file to raise it in; a task of a project without a cap
-// keeps its own headroom.
+// Two tasks of a project whose file caps it at 1 EUR a month spend it together: the cap
+// binds both keys and refuses the next call of either with the file to raise it in.
+// A project without a cap keeps its own headroom.
 func TestProjectCapAcrossTasks(t *testing.T) {
 	stub := newStubUpstream(t)
 	store := newMemStore(
@@ -1998,10 +1985,9 @@ func factoryPolicy() policy.Version {
 	return v
 }
 
-// factoryd's review call on a task in review: the gateway-factoryd token
-// and the task, the policy's review alias, the hold and the cost booked
-// to the task under ref review/big, an audit row of kind
-// review; the agent's JWT path never reaches the alias.
+// factoryd's review call on a task in review takes the policy's review alias, holds, and
+// books the cost to the task under ref review/big with an audit row of kind review.
+// The agent's JWT path never reaches the alias.
 func TestFactorydReviewCall(t *testing.T) {
 	prices := fakePrices{"small": testPrice, "big": testPrice, "supervisor": testPrice}
 	type want struct {
@@ -2144,10 +2130,9 @@ func TestFactorydReviewCall(t *testing.T) {
 	}
 }
 
-// The project agent's call (purpose operator) and a chat thread's
-// compaction (purpose compact) are a chat task's: each runs on its
-// alias, books under the task, and stops at its budget; an agent task's
-// account takes neither.
+// The project agent's call (purpose operator) and a chat compaction (purpose compact) are a
+// chat task's: each runs on its alias, books under the task and stops at its budget.
+// An agent task's account takes neither.
 func TestOperatorCallOnTheChatTask(t *testing.T) {
 	prices := fakePrices{"big": testPrice, "small": testPrice, "supervisor": testPrice}
 	chat := []string{policy.ClassChat}
@@ -2193,11 +2178,9 @@ func TestOperatorCallOnTheChatTask(t *testing.T) {
 	}
 }
 
-// The factoryd token is no agent's: a sandbox's JWT never reaches the
-// review alias, and factoryd's key is its own, so a review or supervisor
-// call during a session neither retires nor shares the session's key. A
-// project file's model_alias_target maps every alias of both keys to the
-// target, and each call stays booked under the alias it asked for.
+// The factoryd token is no agent's: a sandbox's JWT never reaches the review alias, and a
+// review or supervisor call neither retires nor shares the session's key. A project
+// file's model_alias_target maps both keys' aliases, each call booked under its own alias.
 func TestFactorydKeyIsNotTheSessionKey(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -2806,10 +2789,9 @@ func TestUnbilledOptionsAreNotForwarded(t *testing.T) {
 	}
 }
 
-// A premium call under its cap goes to premium; past it the gateway
-// serves it on big: the forwarded body, the ledger ref and
-// the audit row's alias name big, and the row's reason says why. No cap:
-// premium is an alias like any other.
+// A premium call under its cap goes to premium. Past it the gateway serves it on big,
+// and the forwarded body, the ledger ref and the audit row name big with the reason.
+// With no cap, premium is an alias like any other.
 func TestPremiumCapServesOnBig(t *testing.T) {
 	for name, tc := range map[string]struct {
 		capEUR                float64
@@ -2966,10 +2948,9 @@ func imageDataURL(t *testing.T, data []byte) string {
 	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(data)
 }
 
-// checkMessages admits one image_url part for the vision purpose only,
-// and only as a data URL of PNG, JPEG, WebP or GIF whose header it can
-// size: the hold bounds the tokens the image bills, so anything it
-// cannot size is refused, never guessed at.
+// checkMessages admits one image_url part for the vision purpose only, as a data URL of
+// PNG, JPEG, WebP or GIF whose header it can size. The hold bounds the image's tokens,
+// so anything it cannot size is refused, never guessed at.
 func TestCheckMessagesAdmitsOneImageForVision(t *testing.T) {
 	png := imageDataURL(t, pngHeader(1, 1))
 	part := func(url string) string {
@@ -3034,10 +3015,9 @@ func TestImageTokensBySniffedDimensions(t *testing.T) {
 	}
 }
 
-// A factoryd vision call on the chat task: the gateway forwards the data
-// URL whole to LiteLLM, and the hold prices the sniffed image tokens with
-// the payload's characters left out of Bytes — an image-sized body would
-// otherwise price as millions of text tokens and refuse.
+// A factoryd vision call on the chat task forwards the data URL whole to LiteLLM, while
+// the hold prices the sniffed image tokens with the payload left out of Bytes, or an
+// image-sized body would price as millions of text tokens and refuse.
 func TestFactorydVisionCallStripsThePayloadFromTheHold(t *testing.T) {
 	data := pngHeader(12000, 12000)
 	data = append(data, make([]byte, 3<<20)...) // pixel bytes the hold never counts
@@ -3165,13 +3145,9 @@ func TestImageDimsReadsFillBytesAndTheTrueCanvas(t *testing.T) {
 	}
 }
 
-// A session's call holds the gate reserve out of its card's headroom, and
-// factoryd's call keeps the full headroom. A card of 5.00 EUR with 4.60
-// spent has 0.40 free, which the 0.40 EUR default reserve takes whole: the
-// worker pod's call carries ReserveEUR 0.40, finds a ceiling of 0 and is
-// refused with 402 refused_budget naming the card's spent 4.60 EUR and the
-// 0.40 EUR held for the review and the audit; factoryd's call carries
-// none and is served.
+// A session's call holds the gate reserve out of its card's headroom, and factoryd's
+// call keeps the full headroom. With 0.40 EUR free and a 0.40 EUR reserve the worker's
+// call is refused 402 refused_budget with the card's spent and the reserve. factoryd's is served.
 func TestASessionsCallHoldsTheGateReserveOut(t *testing.T) {
 	stub := newStubUpstream(t)
 	call := func(id Identity) (*httptest.ResponseRecorder, *memStore) {
@@ -3428,11 +3404,9 @@ func setClass(pv policy.Version, class string) *policy.Version {
 	return &pv
 }
 
-// TestProviderLimitHoldLocalRefusal: the class hold arms on the first
-// dated refusal, every later work call inside the freeze is answered
-// locally with the same named refusal and no upstream request, a call
-// after the lapse probes once and re-arms on the new reset, and the
-// class_frozen and class_resumed events land with class, reset and words.
+// The class hold arms on the first dated refusal, and each later work call in the freeze
+// is answered locally with the same refusal and no upstream request. A call after the
+// lapse probes once and re-arms, and class_frozen and class_resumed rows land.
 func TestProviderLimitHoldLocalRefusal(t *testing.T) {
 	stub := newStubUpstream(t)
 	store := newMemStore()
@@ -3531,17 +3505,9 @@ func TestProviderLimitHoldLocalRefusal(t *testing.T) {
 	}
 }
 
-// A factoryd brief or check-in on the project's chat task is held under
-// the class of the card it runs for, when that class runs the call's
-// alias: big and analyzer share zai and the supervisor alias big, and a
-// dated 429 on a big card's brief freezes big alone. Its retry and its
-// check-in are answered by the hold with no upstream call; an analyzer
-// card's brief on the same alias, a brief that names no card and the
-// chat's own title call on small reach the upstream.
-// A freeze that stands in the rows with no hold in this process, as after
-// a restart, ends on the first answered call of its class: the gateway
-// writes the class_resumed row with the freeze's reset and words, once. A
-// class with no standing freeze gets no row.
+// A dated 429 on a factoryd brief freezes its card's class alone, and its retry and
+// check-in are answered by the hold. Calls on another class or no card reach the
+// upstream, and a freeze left in the rows by a restart ends on the first answered call.
 func TestAnAnsweredCallEndsAFreezeARestartForgot(t *testing.T) {
 	for name, standing := range map[string]bool{"a freeze stands": true, "no freeze stands": false} {
 		t.Run(name, func(t *testing.T) {
@@ -3634,10 +3600,9 @@ func TestProviderLimitHoldsTheChatTasksCalls(t *testing.T) {
 	}
 }
 
-// A card class whose brief runs on premium is held on the requested
-// model when the premium cap serves the call on big: the dated 429 of the
-// fallback call freezes the card's class, and the next brief is answered
-// by the hold.
+// A card class whose brief runs on premium is held on the requested model when the
+// premium cap serves it on big: the fallback's dated 429 freezes the card's class
+// and the next brief is answered by the hold.
 func TestProviderLimitArmsTheCardClassOnThePremiumFallback(t *testing.T) {
 	stub := newStubUpstream(t)
 	task := Task{Classes: []string{policy.ClassChat}, ID: "t-chat-code-2026-11", BudgetEUR: 5, Status: "running", Repository: "sf/code"}
@@ -3674,14 +3639,9 @@ func TestProviderLimitArmsTheCardClassOnThePremiumFallback(t *testing.T) {
 	}
 }
 
-// TestHoldClearPath: the hold-clear door ends the class's armed hold on
-// factoryd's token alone. A request without it, a sandbox's token among
-// them, is refused and leaves the hold armed: the next call is still
-// answered locally. factoryd's clear writes one class_resumed row on the
-// pressing card, the next call probes the upstream, and a clear of a
-// class with no armed hold writes its class_resumed row too, with no
-// reset: every press leaves its row, so the rows alone tell which arms it
-// answered.
+// The hold-clear door ends a class's hold on factoryd's token alone. Any other token
+// is refused and the hold stays armed. A clear writes one class_resumed row, with no
+// reset when no hold was armed, and the next call probes the upstream.
 func TestHoldClearPath(t *testing.T) {
 	stub := newStubUpstream(t)
 	store := newMemStore()
@@ -3806,16 +3766,9 @@ func TestHoldClearPath(t *testing.T) {
 	}
 }
 
-// TestHoldChangesOnlyWithItsRow: the rows are the truth of a class's hold,
-// so an arm, a lapse and a clear each write their row under the hold's
-// lock and change the hold only when the row stands. The store refuses
-// the arm's row at 16:00: no hold stands, and the next call probes the
-// upstream again, whose refusal arms the hold with its row once the store
-// answers. The hold lapses at 16:15, the arm plus provider_recheck, and
-// the store refuses the lapse's row: the hold stays and the call at 16:16
-// is answered locally. Once the store answers, the call at 16:17 writes
-// the class_resumed and probes the upstream. No row is written with the
-// hold's lock free.
+// The rows are the truth of a class's hold: an arm, a lapse and a clear each write
+// their row under the hold's lock and change the hold only when the row stands. A
+// refused arm or lapse row leaves the hold as it was, and no row is written unlocked.
 func TestHoldChangesOnlyWithItsRow(t *testing.T) {
 	stub := newStubUpstream(t)
 	store := newMemStore()
@@ -3887,10 +3840,9 @@ func eventKinds(rows []EventRow) []string {
 	return out
 }
 
-// A direct step's forced answer tool crosses the chat door for every
-// purpose these steps use, and reaches the upstream with its tools and its
-// tool_choice as sent: nothing in the door looks at the purpose before it
-// checks the tools.
+// A direct step's forced answer tool crosses the chat door for every purpose these steps
+// use and reaches the upstream with its tools and tool_choice as sent, since the door
+// checks the tools before it looks at the purpose.
 func TestFactorydForcedAnswerToolPassesForEveryDirectPurpose(t *testing.T) {
 	const forced = `{"max_tokens":100,"messages":[{"content":"hi","role":"user"}],"model":"%s","tool_choice":{"function":{"name":"answer"},"type":"function"},"tools":[{"function":{"description":"d","name":"answer","parameters":{"type":"object"}},"type":"function"}]}`
 	for purpose, tc := range map[string]struct {
@@ -3923,11 +3875,9 @@ func TestFactorydForcedAnswerToolPassesForEveryDirectPurpose(t *testing.T) {
 	}
 }
 
-// A session's request reaches the model with its tools in the order of its
-// step: the harness sends them sorted by name, and the coding step's list
-// starts with manual, then the tools that hand out their instructions,
-// then the built-in tools. A tool the step does not name keeps its place
-// after them; a request with no step goes on as sent.
+// A session's request reaches the model with its tools in its step's order: manual first,
+// then the tools that hand out instructions, then the built-ins. A tool the step does
+// not name keeps its place after them, and a request with no step goes on as sent.
 func TestChatOrdersASessionsToolsByItsStep(t *testing.T) {
 	stub := newStubUpstream(t)
 	stub.setResp(stubResp{status: http.StatusOK, body: `{}`, headers: map[string]string{"x-litellm-response-cost": "0.1"}})
@@ -3971,12 +3921,9 @@ func TestChatOrdersASessionsToolsByItsStep(t *testing.T) {
 	}
 }
 
-// A provider account's bound on calls in flight: with a bound of 1 on the
-// account both big and small call with, a second call reaches LiteLLM only
-// after the first's answer ended; a call whose caller leaves while it
-// waits never reaches LiteLLM, books nothing and is audited
-// client_canceled naming the account; without a bound calls run side by
-// side.
+// With a bound of 1 on a provider account, a second call reaches LiteLLM only after the
+// first's answer ended. A call whose caller leaves while waiting books nothing and is
+// audited client_canceled naming the account, and without a bound calls run side by side.
 func TestProviderAccountBoundsCallsInFlight(t *testing.T) {
 	bound := map[string]int{"zai-coding": 1}
 	rig := func(t *testing.T, inFlight map[string]int) (*Server, *memStore, *flightStub) {

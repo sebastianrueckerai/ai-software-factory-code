@@ -317,10 +317,9 @@ func TestProofFindingsLogAHoldoutByItsEntryAlone(t *testing.T) {
 	}
 }
 
-// One filing per call; an accepted one is the plan's rows in state filed,
-// and the next accepted one replaces it in place. The three filings are
-// counted from the plan's proofs_filed events, so a runner built anew
-// counts on, and no event carries a test's code.
+// One filing per call. An accepted filing replaces the earlier one in place. The
+// three filings are counted from the plan's proofs_filed events, so a runner built
+// anew counts on.
 func TestFileProofsKeepsTheFilingAndCountsThree(t *testing.T) {
 	ctx := context.Background()
 	objects := &fakeObjectStore{}
@@ -414,11 +413,8 @@ func TestFileProofsRefusesATaskThatIsNoRunningProver(t *testing.T) {
 	}
 }
 
-// Outside the prover's brief a hold-out is its entry id alone: the
-// filing's event names it holdout-<idx> with its result at main, and
-// neither an accepted filing's nor a refused one's detail holds its id,
-// its test's name or path, or its claim. Its row takes the test and its
-// run, its claim kept.
+// Outside the prover's brief a hold-out is its entry id alone. No event or detail
+// holds its test's name, path or claim, while its row keeps the test and its run.
 func TestFileProofsNamesAHoldoutByItsEntryAlone(t *testing.T) {
 	ctx := context.Background()
 	kube := newFakeKube()
@@ -530,11 +526,9 @@ func TestProverGuideHoldsTheCriteriaAndTheFoundation(t *testing.T) {
 	}
 }
 
-// A run at main reads as its outcome, a judgement's or a human's test
-// that wrote no artifact as no artifact. It fits a proof of kind test when
-// it failed, one of kind judgement or human when it failed or passed with
-// its artifact. Its output is the failure's message, else the tail of the
-// check's output, else the message that says why the run has no report.
+// A run at main reads as its outcome. A test that wrote no artifact reads as no
+// artifact. The output is the failure's message, else the tail of the check's
+// output, else the reason the run has no report.
 func TestReadAtMain(t *testing.T) {
 	html := map[string][]byte{"a.html": []byte("<p>")}
 	for name, tc := range map[string]struct {
@@ -581,11 +575,9 @@ func TestReadAtMain(t *testing.T) {
 	}
 }
 
-// The run at main decides each proof: one that fits its kind stands, a
-// test of kind test that passes is refused in every filing, and an unclear
-// result goes back to the prover with its output, except in the last
-// filing, which keeps it flagged. Every row keeps its run; the timeline's
-// refusal names a hold-out by its entry id and holds no output.
+// The run at main decides each proof. A test that passes is refused, and an unclear
+// result goes back to the prover except in the last filing, which keeps it flagged.
+// The timeline names a hold-out by its entry id.
 func TestJudgeAtMain(t *testing.T) {
 	due := []proofDue{{"size_bound", CriterionTest, 0}, {"door", CriterionTest, 0}, {"reads_calm", CriterionJudgement, 0}, {"key_log", CriterionTest, 4}}
 	rows := func() []PlanProof {
@@ -630,10 +622,9 @@ func TestJudgeAtMain(t *testing.T) {
 	}
 }
 
-// A run that hit its budget is unclear: its test goes back to the prover
-// with its output. A runner pod that did not start ran no test: one
-// finding says why and that the tests are not at fault. The last filing
-// stores both flagged, each under its result.
+// A run that hit its budget is unclear, and its test goes back to the prover. A
+// runner pod that did not start ran no test, and one finding says so. The last
+// filing stores both flagged.
 func TestJudgeAtMainTypesTimedOutAndNotRun(t *testing.T) {
 	due := []proofDue{{"size_bound", CriterionTest, 0}, {"reads_calm", CriterionJudgement, 0}}
 	rows := func() []PlanProof {
@@ -673,13 +664,9 @@ func TestJudgeAtMainTypesTimedOutAndNotRun(t *testing.T) {
 	}
 }
 
-// The filing's tests run at main in one runner pod in the session's
-// namespace, posted their list, fetched at main's head and checked out at
-// the commit the session read, its budget the gate's inside the session's
-// time left less the pod's start. A test that passes there is refused and
-// nothing is filed; a test that does not build goes back with its
-// compiler's lines. The third filing stores every row: that one and a
-// test that passes there flagged, each with its result and output.
+// The filing's tests run at main in one runner pod in the session's namespace. A
+// test that passes there is refused, and one that does not build goes back with the
+// compiler's lines. The third filing stores every row flagged with its result.
 func TestFileProofsRunsEachTestAtMain(t *testing.T) {
 	kube := newFakeKube()
 	r, hub, store := newProverRunner(t, proverTask(), kube, &fakeObjectStore{})
@@ -825,10 +812,8 @@ func TestFileProofsStopsWithItsSession(t *testing.T) {
 	}
 }
 
-// A file_proofs call waits on its run at main up to its wait. A run that
-// goes on past it answers that it still runs, and a call with the same
-// tests waits on that run again, with no second pod: the run files once.
-// Its answer given, a call with the same tests is the next filing.
+// A file_proofs call waits on its run at main up to its wait. A call with the same
+// tests then waits on the same run with no second pod, and the run files once.
 func TestFileProofsReattachesToItsRunInFlight(t *testing.T) {
 	kube := newFakeKube()
 	r, _, store := newProverRunner(t, proverTask(), kube, &fakeObjectStore{})
@@ -895,11 +880,9 @@ func TestFileProofsWithOtherTestsEndsTheRunInFlight(t *testing.T) {
 	}
 }
 
-// A runner pod that cannot start runs no test: the cluster refuses it, as
-// the namespace's quota does, or it waits for a node past its start's
-// allowance and is deleted, or its fetch fails. Each filing counts, its
-// answer says no test ran and why, and the last stores every test under
-// the result "not run", flagged.
+// A runner pod that cannot start runs no test, whether the cluster refuses it, it
+// waits too long for a node or its fetch fails. The answer says why, and the last
+// filing stores every test as "not run", flagged.
 func TestFileProofsTypesARunnerPodThatDoesNotStart(t *testing.T) {
 	ctx := context.Background()
 	kube := newFakeKube()
@@ -947,10 +930,8 @@ func TestFileProofsTypesARunnerPodThatDoesNotStart(t *testing.T) {
 	}
 }
 
-// A run that hits its budget times out the test it cut and each test it
-// did not reach, as the worker reports them, and a test its own timeout
-// ended: a test that ran keeps its result. They go back to the prover as
-// unclear, and the last filing stores them flagged, each under the result
+// A run that hits its budget times out the test it cut and each test it did not
+// reach. A test that ran keeps its result. The last filing stores them flagged as
 // "timed out".
 func TestFileProofsTypesTheTestsARunsBudgetCut(t *testing.T) {
 	kube := newFakeKube()
@@ -985,11 +966,8 @@ func TestFileProofsTypesTheTestsARunsBudgetCut(t *testing.T) {
 	}
 }
 
-// After a restart factoryd holds no run: the next call starts a new one,
-// which first deletes the runner pod the earlier factoryd left and waits
-// until it is gone, as the namespace's quota holds one beside the
-// session's pod, which stays, as does a runner pod that ended. The filing
-// counts once.
+// After a restart factoryd holds no run. The next call deletes the runner pod the
+// earlier factoryd left and waits until it is gone. The session's pod stays.
 func TestFileProofsEndsAnEarlierRunnerPodFirst(t *testing.T) {
 	ctx := context.Background()
 	kube := newFakeKube()
@@ -1034,10 +1012,9 @@ func TestFileProofsEndsAnEarlierRunnerPodFirst(t *testing.T) {
 	}
 }
 
-// A pod beside the session's that does not end within the wait, as a
-// runner pod that outlives its grace or the session's earlier pod still
-// ending, leaves no room for a runner pod: the filing runs no test and
-// says which pod. factoryd deletes a runner pod, never a session's.
+// A pod beside the session's that does not end within the wait leaves no room for
+// a runner pod. The filing runs no test and says which pod. factoryd never deletes
+// a session's pod.
 func TestFileProofsRunsNoTestBesideALingeringRunnerPod(t *testing.T) {
 	ctx := context.Background()
 	kube := newFakeKube()
@@ -1066,10 +1043,9 @@ func TestFileProofsRunsNoTestBesideALingeringRunnerPod(t *testing.T) {
 	}
 }
 
-// The prover's report session gets its guide and writes its role on its
-// lines; its filing runs at main during the session, in a pod beside the
-// session's. Its summary is factoryd's words, never the model's last
-// message, and the store after the session starts no pod.
+// The prover's report session gets its guide and its role, and its filing runs at
+// main during the session. Its summary is factoryd's words, and the store after the
+// session starts no pod.
 func TestRunReportOfTheProverHandsTheSessionItsGuideAndRole(t *testing.T) {
 	kube := newFakeKube()
 	objects := &fakeObjectStore{}
@@ -1392,13 +1368,9 @@ func TestProofsDueNamesAHoldoutACriterionShadowsByItsEntry(t *testing.T) {
 	}
 }
 
-// A plan whose criteria are all carried tests (kind test naming their
-// suite and their test's name) owes the prover nothing: no proof is due,
-// nothing is pending and no prover opens, so a missing test reaches the
-// plan only as the criteria gate's finding and row evidence naming it,
-// never a proofsNotStored ask. A kind test criterion that names neither
-// (filed before a kind test criterion named them) keeps the prover path:
-// due, and pending with no row stored.
+// A plan whose criteria are all carried tests owes the prover nothing: no proof is
+// due and no prover opens. A criterion that names no suite and test keeps the
+// prover path.
 func TestCarriedTestCriteriaOweTheProverNothing(t *testing.T) {
 	ctx := context.Background()
 	carried := func(id string) PlanCriterion {
@@ -1436,12 +1408,8 @@ func TestCarriedTestCriteriaOweTheProverNothing(t *testing.T) {
 	}
 }
 
-// The missing test of an all-carried plan asks for no proof gap: with the
-// plan's cards done, its integration card's pull request merged, and its
-// one carried criterion's gate row unmet, the
-// evidence naming the test, the close check asks the human only as unmet
-// work - the ordinary criteria ask - never one that names a stored-proof
-// gap.
+// The missing test of an all-carried plan asks for no proof gap. The close check
+// asks the human only as unmet work, the ordinary criteria ask.
 func TestACarriedTestsMissingTestAsksNoProofGap(t *testing.T) {
 	ctx := context.Background()
 	s := newFakeStore()
@@ -1468,12 +1436,9 @@ func TestACarriedTestsMissingTestAsksNoProofGap(t *testing.T) {
 	}
 }
 
-// The same under the plan close's rule: the integration card closed with
-// its pull request unmerged, so no row of its judges main, and the gate
-// runs on main's head m1, where the carried test is missing. Its unmet row
-// asks the one unmet-work question naming door_open, and the sweep opens
-// no prover card for the plan under a policy that runs one: a carried test
-// owes the prover nothing.
+// The same under the plan close's rule, with the integration card closed and its
+// pull request unmerged. The unmet row asks the one unmet-work question, and no
+// prover card opens.
 func TestACarriedTestMissingOnMainAsksNoProofGap(t *testing.T) {
 	ctx := context.Background()
 	r, s, calls := mainGatePlan(t, nil, integrationAs("closed", 2085, ""), func(_ int, s *fakeStore, taskID string) (CriteriaResult, error) {
@@ -1544,10 +1509,9 @@ func TestProverStopsAtAClosedPlan(t *testing.T) {
 	}
 }
 
-// A prover whose plan closed before its session runs none: it ends in
-// factoryd's words with no pod and a line that says why. A retry of a
-// prover that stored its proofs before the plan closed writes no such
-// line: the store ran.
+// A prover whose plan closed before its session runs none. It ends in factoryd's
+// words with no pod. A retry that stored its proofs before the close writes no such
+// line.
 func TestProverRunsNoSessionForAClosedPlan(t *testing.T) {
 	ctx := context.Background()
 	kube := newFakeKube()
@@ -1618,10 +1582,9 @@ func TestProverPassStartsTheProverPastTheWorkBound(t *testing.T) {
 	}
 }
 
-// A row's run at main reads as one sentence: a failure as the state a
-// proof must show, a pass as nothing proved when the last filing flagged
-// it, else as a judgement's run with its artifact; a row with no run
-// reads as nothing.
+// A row's run at main reads as one sentence. A failure reads as the state a proof
+// must show, and a pass reads as nothing proved when the last filing flagged it. A
+// row with no run reads as nothing.
 func TestPlanProofAtMainReadsAsASentence(t *testing.T) {
 	for _, tc := range []struct {
 		result, flag, want string
@@ -1643,10 +1606,9 @@ func TestPlanProofAtMainReadsAsASentence(t *testing.T) {
 	}
 }
 
-// A replan that added a criterion leaves the plan a promise with no
-// test: the prover runs again at main's head for that revision, its
-// counters back at zero, once for each revision and never while it runs.
-// The plan's other stored proofs stand.
+// A replan that added a criterion leaves a promise with no test, so the prover runs
+// again at main's head for that revision. It runs once per revision and never while
+// it runs. The other stored proofs stand.
 func TestProverPassRunsTheProverAgainForAReplannedCriterion(t *testing.T) {
 	ctx := context.Background()
 	done := planTask()
@@ -1694,10 +1656,9 @@ func TestProverPassRunsTheProverAgainForAReplannedCriterion(t *testing.T) {
 	}
 }
 
-// A judgment lost to its activity's deadline, to a provider's refusal or
-// to an answer the ladder refuses leaves every row as the run at main
-// stored it, settles nothing, says so on the plan's timeline, and the
-// next prover pass judges the plan.
+// A judgment lost to a deadline, a provider's refusal or a refused answer settles
+// nothing and leaves every row as the run stored it. The next prover pass judges
+// the plan.
 func TestAJudgmentLostToAnyCauseIsJudgedOnTheNextProverPass(t *testing.T) {
 	ctx := context.Background()
 	const judged = `{"proofs":[{"proof":"size_bound","judgment":"can_pass","reason":"The sizes card adds the bound."}]}`
@@ -1755,10 +1716,8 @@ func TestAJudgmentLostToAnyCauseIsJudgedOnTheNextProverPass(t *testing.T) {
 	}
 }
 
-// A judgment that never ran, because the prover's activity ran out of
-// time or the provider refused, is not lost: the prover pass judges the
-// plan's stored proofs that carry no judgment, and calls no model once
-// every row carries one.
+// A judgment that never ran is not lost. The prover pass judges the stored proofs
+// that carry no judgment, and calls no model once every row carries one.
 func TestProverPassJudgesTheProofsNoJudgmentReached(t *testing.T) {
 	ctx := context.Background()
 	done := planTask()

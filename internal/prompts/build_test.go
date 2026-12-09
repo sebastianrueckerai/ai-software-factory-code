@@ -117,10 +117,9 @@ func TestPromptIsClosed(t *testing.T) {
 	}
 }
 
-// A system text reaches a model through three sinks, each fed by a Prompt or
-// by a string one of them made: SystemMessage for the project agent's chat,
-// chatPayload for the supervisor model and checkinGateway.Call for a
-// check-in. No other function writes a system role.
+// A system text reaches a model through three sinks: SystemMessage for the project agent's
+// chat, chatPayload for the supervisor model and checkinGateway.Call for a check-in. No other
+// function writes a system role.
 func TestSystemRoleHasThreeSinks(t *testing.T) {
 	got := map[string]bool{}
 	for _, tree := range []string{"../../internal", "../../cmd"} {

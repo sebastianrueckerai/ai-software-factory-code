@@ -35,12 +35,9 @@ func stallCard() factoryd.BoardTask {
 			}}}
 }
 
-// A human's work card offers its way out and a factory pull request's
-// card its decision, each sent from the opened card's form. "I cannot do
-// this" goes to Act with the human's words, which hands the card back to
-// its plan's planner. "Merge it" merges the pull request as the human, and
-// "Reject and close it" comments the human's reason and closes it; a
-// rejection with no reason is refused and touches nothing.
+// A human's work card offers its way out and a factory pull request's card its decision.
+// "I cannot do this" hands the card back to its plan's planner. "Merge it" merges as the human
+// and "Reject and close it" comments the reason and closes. A rejection with no reason is refused.
 func TestAHumanCardsWayOutAndItsPullRequest(t *testing.T) {
 	all := facefixtures.All()
 	seat := func(t *testing.T, kind string) (*rig, *http.Cookie, string, factoryd.Task) {
@@ -103,11 +100,9 @@ func TestAHumanCardsWayOutAndItsPullRequest(t *testing.T) {
 	}
 }
 
-// The factory pull request's Merge it takes the head the human read: the
-// opened card names the head's short SHA, and its press posts the head,
-// which the merge pins. A push between the reading and the press is
-// refused with the new head, and nothing merges; read again, the card
-// names the new head and merges it. A press without a head is refused.
+// A factory pull request's Merge it takes the head the human read, and the merge pins it. A
+// push between the reading and the press is refused with the new head and nothing merges.
+// Read again, the card names the new head and merges it. A press without a head is refused.
 func TestMergeItTakesTheHeadTheHumanRead(t *testing.T) {
 	const pull = "/api/v1/repos/sf/code/pulls/14"
 	const read, pushed = "abc1234aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "def5678bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
@@ -153,11 +148,9 @@ func TestMergeItTakesTheHeadTheHumanRead(t *testing.T) {
 	}
 }
 
-// A merge's risk class may name its approvers: of the project's two
-// approvers, only the one class prompts lists may approve its merge, and
-// the other is refused with the class and its approvers, on the merge
-// request's approval and on a factory pull request's Merge it alike. A
-// class that names none lets both approve.
+// A merge's risk class may name its approvers. Only an approver the class lists may approve
+// its merge or press a factory pull request's Merge it, and the other is refused with the
+// class and its approvers. A class that names none lets both approve.
 func TestMergeApproverReadsTheClass(t *testing.T) {
 	const refused = "Pull request #%d is risk class prompts, and only sebastian may approve its merge. Leave the card waiting for them."
 	all := facefixtures.All()
@@ -222,10 +215,9 @@ func TestMergeApproverReadsTheClass(t *testing.T) {
 	}
 }
 
-// End the card on a human card always runs through Act, which records how
-// the card ends: on a card that waits with no open case, every door's End
-// the card is refused with the line that says the case comes, and nothing
-// closes.
+// End the card on a human card always runs through Act, which records how the card ends. On
+// a card that waits with no open case, every door's End the card is refused with the line
+// that says the case comes, and nothing closes.
 func TestEndTheCardWaitsForTheHumanCardsCase(t *testing.T) {
 	r := newRig(t)
 	r.tasks.tasks = []factoryd.BoardTask{humanAsk("t-hq", 51, factoryd.QuestionChoice{Value: factoryd.AnswerDone, Label: "I did it"})}
@@ -238,15 +230,9 @@ func TestEndTheCardWaitsForTheHumanCardsCase(t *testing.T) {
 	}
 }
 
-// The stall card's answers carry the card's commit: "re-run again"
-// re-runs the head's pending runs and keeps the card waiting, nothing
-// posted, a note on its case; "check again" closes the card and touches
-// nothing else; "dismiss" dismisses the stall as the human and closes
-// the card; both resolve its case with their value. A
-// Forgejo that re-runs nothing refuses the re-run with both causes and
-// what still fits;
-// a head that moved on or concluded refuses with its own line, the card
-// left as it is.
+// The stall card's answers carry the card's commit. "Re-run again" re-runs the head's pending
+// runs and keeps the card waiting. "Check again" and "Dismiss" close it. A Forgejo that re-runs
+// nothing, or a head that moved on or concluded, is refused and the card is left as it is.
 func TestStallCardAnswers(t *testing.T) {
 	const comments = "/api/v1/repos/sf/code/issues/41/comments"
 	closed := []string{`/api/v1/repos/sf/code/issues/41 {"state":"closed"}`}
@@ -401,13 +387,9 @@ func rollFailedCard() factoryd.BoardTask {
 		Escalation: q.Ask, Question: q}
 }
 
-// The failed-roll card's three choices act from the board: the opened card
-// offers them as buttons. "Retry the roll" runs the
-// roller's retry as the answer's work, which closes the card; it posts no
-// comment of the human's. "Park" leaves a
-// note on the card's case and posts nothing; "Close" closes the card off
-// the board. Each resolves the card's case through Act with its value,
-// park aside. Words that name no choice are refused with the choices.
+// The failed-roll card's three choices act from the board. "Retry the roll" runs the roller's
+// retry, closes the card and posts no comment. "Park" leaves a note on its case. "Close" closes
+// the card. Words that name no choice are refused with the choices.
 func TestRollFailedCardAnswers(t *testing.T) {
 	const comments = "/api/v1/repos/sf/code/issues/42/comments"
 	closed := []string{`/api/v1/repos/sf/code/issues/42 {"state":"closed"}`}
@@ -507,13 +489,9 @@ func TestRollFailedCardAnswersInTheChat(t *testing.T) {
 	equal(t, "the patches", r.fg.patched, []string(nil))
 }
 
-// A human card's answers act by its choices: park keeps the card, posts
-// nothing and leaves a note on its case, "I did it" ends it on its label
-// and close on the human's words, each resolving its case with the value, free words on a card that offers no
-// choice are the human's comment and a note, and the card keeps waiting;
-// on a card that offers choices, words that match none and a value the
-// question does not offer are refused with the labels. The go choice is
-// TestGoHandsTheWaitingCardOver's.
+// A human card's answers act by its choices. Park keeps the card and leaves a note. "I did it"
+// and close end it on the human's words. Free words on a card with no choice are a comment and
+// a note. On a card with choices, words that match none are refused with the labels.
 func TestHumanAnswerParksClosesAndComments(t *testing.T) {
 	const comments = "/api/v1/repos/sf/code/issues/51/comments"
 	choices := []factoryd.QuestionChoice{{Value: "go", Label: "Have the factory do it"},
@@ -571,15 +549,9 @@ func TestHumanAnswerParksClosesAndComments(t *testing.T) {
 	}
 }
 
-// A parked card still answers: on one card, the park pressed through the
-// console's one mapping (doAnswerValue) settles the case it answers — Act
-// takes the settle with the park arg, the ruling stands as the case's
-// answer row and the card keeps its wait — and the later substantive
-// presses on the same card, its close and an extend of one session, act
-// on the parked card exactly as on any waiting card: through Act, nothing
-// refused, nothing restarted. The settle's store work — the case resolved,
-// none left open — is Act's own, proven beside this in factoryd's
-// TestAParkSettlesTheCaseItAnswers and the acceptance suite.
+// A parked card still answers. The park pressed through the console's one mapping settles the
+// case it answers and the card keeps its wait. Later presses, a close and an extend of one
+// session, act as on any waiting card: through Act, nothing refused, nothing restarted.
 func TestAParkedCardStillAnswers(t *testing.T) {
 	const comments = "/api/v1/repos/sf/code/issues/15/comments"
 	r, ev := newRigWithEvents(t)
@@ -684,10 +656,8 @@ func TestChatChoiceNamedLikeAStallValueClosesTheCard(t *testing.T) {
 	}
 }
 
-// The room is an extend through Act on the card's live case: its count
-// of sessions' worth and its money, and the note Act has posted as the
-// answer; with no note, the note and the answer posted are the room in
-// words.
+// The room is an extend through Act on the card's live case: its count of sessions' worth and
+// its money, and the note Act posted as the answer. With no note, the room in words is both.
 func TestExtendGivesTheRoomAndAnswers(t *testing.T) {
 	r := fundRig(t)
 	_, s := r.loggedIn(t)
@@ -850,12 +820,9 @@ func TestExtendFormShowsOnALiveCardToApprovers(t *testing.T) {
 	}
 }
 
-// The agent never approves a GitHub sync's pull request: a human approves
-// the GitHub commits it carries. At merge rule auto, in a wake and
-// unconfirmed in a human's turn alike, the agent's approval refuses before
-// any call and the request stays pending. The human's own approval of it
-// passes, and so does the agent's of a factory pull request factoryd wrote
-// whole.
+// The agent never approves a GitHub sync's pull request, because a human approves the GitHub
+// commits it carries. At merge rule auto, in a wake and in a human's turn, the approval refuses
+// before any call. A human's approval passes, and so does the agent's of a factory pull request.
 func TestAgentCannotApproveAFactoryPullRequest(t *testing.T) {
 	factoryRig := func(t *testing.T, source string) *rig {
 		t.Helper()
@@ -939,10 +906,9 @@ func overruleOf(reason string) factoryd.Resolution {
 		Verdicts: map[string]factoryd.CheckVerdict{"rename the flag": drop, "the flag lacks a test": drop}}
 }
 
-// A case's form posts the answer its button names with its note: the
-// overrule re-verifies with its drops, End the card closes with the note,
-// and an overrule with no note, or with a note past the answer's bound,
-// which the opened card's box holds to, is refused with no Act.
+// A case's form posts the answer its button names with its note. The overrule re-verifies
+// with its drops and End the card closes with the note. An overrule with no note, or with a
+// note past the answer's bound, is refused with no Act.
 func TestAFacePressAnswersAsItsAnswer(t *testing.T) {
 	press := func(t *testing.T, action, note string) (*rig, *httptest.ResponseRecorder) {
 		t.Helper()

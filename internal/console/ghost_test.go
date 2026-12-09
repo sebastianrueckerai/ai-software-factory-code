@@ -45,11 +45,8 @@ func audit() factoryd.RoutineView {
 		NextWords: "after 6 more merges", Column: "queued"}
 }
 
-// Every routine stands as a ghost at the foot of Queued, after the
-// lane's real cards, which alone make the count; needs-you holds only
-// the filed card of a run that waits on the human. The strip names the
-// run under an hour away; a card a routine filed names it as its place.
-// The routine's answers stand on its drawer, the opened routine card.
+// Every routine stands as a ghost at the foot of Queued, after the lane's real cards, which alone make
+// the count. Needs-you holds only the filed card of a run that waits on the human.
 func TestBoardPlacesGhostsAtTheFootOfTheirLane(t *testing.T) {
 	r := newRig(t)
 	// the bump's last run filed #781, which still waits on the human
@@ -134,12 +131,8 @@ func TestBoardPlacesGhostsAtTheFootOfTheirLane(t *testing.T) {
 	}
 }
 
-// The control shows every ghost, those whose next run is within its
-// period, or none; a routine with no next time, counted in merges or run
-// on an event, stays within any period. A lane with hidden ghosts says
-// how many, linked to the board with all of them. The choice travels
-// with the poll, the find and the acts' forms; the control's own form
-// carries none of it.
+// The control shows every ghost, those whose next run is within its period, or none. A lane with
+// hidden ghosts says how many, and the choice travels with the poll, the find and the acts' forms.
 func TestBoardRoutinesFilter(t *testing.T) {
 	r := newRig(t)
 	queuedAt := func(name string, next time.Duration) factoryd.RoutineView {

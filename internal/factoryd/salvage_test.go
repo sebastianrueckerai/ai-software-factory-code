@@ -27,10 +27,9 @@ func successors(store *fakeStore) []Task {
 	return out
 }
 
-// A human's salvage on a run_quiet flag terminates the run once, files one
-// successor (issue #9: the rig's issues end at #8) and closes card #6 into
-// it; the case resolves by the human on rung 3 with salvage, naming the
-// successor. A second salvage of the same card files none.
+// A human's salvage on a run_quiet flag terminates the run once, files one successor and
+// closes the card into it. The case resolves by the human on rung 3 with salvage, naming
+// the successor. A second salvage of the same card files none.
 func TestSalvageEndsTheStuckRunAndFilesTheSuccessor(t *testing.T) {
 	ctx := context.Background()
 	r, store, _, _, wf := newRetryRig(t)
@@ -186,10 +185,9 @@ func TestSalvageStopsBeforeTheTerminateWhenAnEarlierStepFails(t *testing.T) {
 	}
 }
 
-// A terminate that fails after the close is no failure of the salvage: the
-// card is closed, the successor filed and the case resolved, and the text
-// names the state, masked, and the bound within which the heal pass ends the
-// run. The pass past the bound ends it; one inside the bound leaves it be.
+// A terminate that fails after the close is no failure of the salvage. The card is closed,
+// the successor filed and the case resolved, and the text names the bound within which the
+// heal pass ends the run. The pass past the bound ends it, and one inside leaves it be.
 func TestSalvageWithAFailedTerminateResolvesAndTheHealEndsTheRun(t *testing.T) {
 	ctx := context.Background()
 	r, store, _, _, wf := newRetryRig(t)

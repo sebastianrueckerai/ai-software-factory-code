@@ -19,12 +19,8 @@ func deadAfterPushing(outcome SessionOutcome) SessionResult {
 		Findings: []string{"previous session ended unfinished: the pod was killed"}}
 }
 
-// A session that pushed and then ended without a verdict hands the pushed
-// head to the next session as its start, with itself as the parent. A run
-// from before wip-start keeps the base (the empty start) and, as before, the
-// refused session's parent. No pull request opens on the interim head: at
-// the wall-clock cap the branch reads as holding no finished work, and the
-// cap card's answer buys the session that goes on from it.
+// A session that pushed and ended without a verdict hands the pushed head to
+// the next session as its start. No pull request opens on the interim head.
 func TestWorkflowNextSessionStartsFromThePushedHead(t *testing.T) {
 	for _, tc := range []struct {
 		outcome SessionOutcome
@@ -85,9 +81,7 @@ func TestWorkflowNextSessionStartsFromThePushedHead(t *testing.T) {
 }
 
 // A healed run whose card has no pull request starts its first session from
-// the branch head Reconcile read, whether the card was running or waiting on
-// a human; a run from before wip-start starts from the base however the head
-// reads.
+// the branch head Reconcile read, whether the card was running or waiting.
 func TestWorkflowHealedRunStartsFromTheBranchHead(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -167,12 +161,8 @@ func TestWorkflowBeforeWipStartJudgesTheHealedHead(t *testing.T) {
 	}
 }
 
-// An interim head is no finished work: where a path would take it through the
-// gates, the gate's refusal sends the card on in a working session that
-// starts from that head, told so beside what the stopped session was told,
-// and the card never fails on it. No check-in judges the refusal: one that
-// would drop it, as a check-in finds nothing to finish in complete work,
-// would send the same head to the same refusal.
+// An interim head is no finished work. A gate's refusal of it sends the card on
+// in a working session that starts from that head, and the card never fails on it.
 func TestWorkflowContinuesInASessionWhereAGateRefusesAnInterimHead(t *testing.T) {
 	const refused = "the branch's head w2 is a session's work in progress, which no gate judges: continue from it and finish the work"
 	h := newWorkflowHarness(t)

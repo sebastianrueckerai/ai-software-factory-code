@@ -332,12 +332,9 @@ func logs(t *testing.T) *strings.Builder {
 	return &b
 }
 
-// An event on a queued card past its bound opens queued_over_bound's case,
-// keyed by the flag and the wait's kind and start, which rung 2 takes and
-// whose face, once rung 2 hands it up, asks the human beside the queue: the
-// card stays queued, and the heal's pass leaves the case at the human. Another event opens and asks nothing more. Each
-// pass moves the cursor to the newest event it read, the first one planted
-// at the newest event, which it reads nothing past.
+// An event on a queued card past its bound opens one queued_over_bound case, keyed by the
+// flag and the wait. Rung 2 takes it and hands it to the human, and the card stays queued.
+// Another event opens nothing more, and each pass moves the cursor to the newest event read.
 func TestMonitorPassOpensOneCasePerNewFlag(t *testing.T) {
 	g := newMonitorRig(t)
 	g.rung1Off()
@@ -379,10 +376,8 @@ func TestMonitorPassOpensOneCasePerNewFlag(t *testing.T) {
 	}
 }
 
-// A flag that fires after a push whose checks have not reported opens its
-// case on the head of the card's branch, h2, the head its pull request
-// shows, and not on h1, the head the gates judged last: the case's facts
-// and rung 1's reads are of the work as it stands.
+// A flag that fires after a push whose checks have not reported opens its case on the
+// branch head the pull request shows, not on the head the gates judged last.
 func TestAFlagsCaseJudgesTheBranchHeadNotTheHeadJudgedLast(t *testing.T) {
 	g := newMonitorRig(t)
 	g.rung1Off()
@@ -486,16 +481,9 @@ func TestMonitorPassReadsEveryBatch(t *testing.T) {
 	g.assertQueueCase(t, "t1", 12)
 }
 
-// The sweep needs no event. It opens the flags of every live card of a
-// project: the queued card past its bound, which rung 2 takes. The
-// case-wake pass wakes the case whose wake passed: a stop's open case on a
-// waiting card, on which rung 0 runs again through OpenTrip's repeat path
-// and hands it to rung 2, whose wake at its due 35m on stays. A quiet run's
-// own case at the human already takes the repeat's step with no new face,
-// its card left running, and no wake left. A card of no project is not
-// read: its step past its bound opens no flag case, and the wake pass
-// expires it, so its case climbs to rung 2, which cannot read the judgment
-// budget of a repository that names no project: it faces the human marked.
+// The sweep needs no event and opens the flags of every live card of a project. The wake
+// pass wakes a case whose wake passed, and rung 0 repeats and hands it to rung 2. A card
+// of no project opens no flag case, and its expired case faces the human marked.
 func TestMonitorSweepOpensFlagsAndTheWakePassWakesDueCases(t *testing.T) {
 	g := newMonitorRig(t)
 	g.rung1Off()
@@ -573,12 +561,9 @@ func TestMonitorSweepOpensFlagsAndTheWakePassWakesDueCases(t *testing.T) {
 	}
 }
 
-// The case-wake pass climbs a due open case once. An open case of kind
-// other, opened with its wake a minute before the rig's clock on a card
-// whose rungs judge (autonomous, the coder class's check-in model): one
-// pass runs rung 0 on it, which finds no resolver and hands it to rung 1,
-// whose step is in progress, due 35m on. A second pass finds the case's
-// wake at that due, not past it, and adds no step.
+// The wake pass climbs a due open case once: rung 0 finds no resolver and hands it to
+// rung 1, whose step is in progress. A second pass finds the wake at its due, not past it,
+// and adds no step.
 func TestTheWakePassClimbsADueOpenCaseOnce(t *testing.T) {
 	g := newMonitorRig(t)
 	ctx := context.Background()
@@ -610,15 +595,9 @@ func TestTheWakePassClimbsADueOpenCaseOnce(t *testing.T) {
 	}
 }
 
-// An ended card with a live case raises issue_open_after_end. Where Finish
-// closes the issue, rung 0 closes it through Act and signals no run:
-// closed card t1's open issue closes with factoryd's comment, and done card
-// t2's closed issue is left alone. Where Finish leaves it open, the monitor
-// opens no case: failed t3, whose issue waits for its retry, and done t4
-// after its merge. Closed t5 has no issue, as a held human card that ended
-// before its face, so no issue is open and no case opens. Another event on
-// t1 opens no second case: the flag's case for that state ended, and one is
-// all.
+// An ended card with a live case raises issue_open_after_end. Where Finish closes the issue,
+// rung 0 closes it through Act and signals no run. Where Finish leaves it open, or the card
+// has no issue, no case opens, and another event opens no second case.
 func TestMonitorRungZeroClosesTheIssueOfAnEndedCard(t *testing.T) {
 	g := newMonitorRig(t)
 	ctx := context.Background()
@@ -682,12 +661,9 @@ func TestMonitorRungZeroClosesTheIssueOfAnEndedCard(t *testing.T) {
 	}
 }
 
-// A held human card that ended before its face has no issue. The issue
-// flag's former condition opened its case anyway, which rung 2 handed up
-// and which sits at the human asking to close an issue that does not exist. The sweep reads the ended
-// card, finds that the flag does not hold on a card with no issue, and
-// withdraws the case by a row that names it, with no forge call; a second
-// sweep opens nothing.
+// A held human card that ended before its face has no issue, so the issue flag does not
+// hold. The sweep withdraws its case by a row that names it, with no forge call, and a
+// second sweep opens nothing.
 func TestMonitorSweepWithdrawsTheIssueFlagOfACardWithNoIssue(t *testing.T) {
 	g := newMonitorRig(t)
 	ctx := context.Background()
@@ -723,11 +699,9 @@ func TestMonitorSweepWithdrawsTheIssueFlagOfACardWithNoIssue(t *testing.T) {
 	}
 }
 
-// An ended card's issue that rung 0 failed to close: its
-// issue_open_after_end case, which rung 2 hands on, sits at the human, and its ask stays open on
-// the ended card, until the issue's close is a row on the card. The next
-// pass withdraws the case as the issue is closed, by a row that names it,
-// so the ask reads withdrawn, and opens none again.
+// An issue_open_after_end case at the human stays open until the issue's close is a row on
+// the card. The next pass withdraws the case by a row that names it, so the ask reads
+// withdrawn, and opens none again.
 func TestMonitorWithdrawsTheIssueCaseOnceTheIssueCloses(t *testing.T) {
 	g := newMonitorRig(t)
 	g.rung1Off()
@@ -796,13 +770,9 @@ func TestMonitorWithdrawsTheIssueCaseOnceTheIssueCloses(t *testing.T) {
 	}
 }
 
-// An ended card's issue_open_after_end case, which rung 2 hands on, sits
-// at the human until the issue's close clears it. The close may leave no event for the pass to
-// read: the webhook wrote no row (t1, closed on the forge alone), or its
-// row sits past the cursor (t2). The sweep reads the ended cards that
-// hold a live monitor flag's case, so the forge's own answer withdraws
-// t1's case and t2's row does, each by a row that names it, and neither
-// opens again.
+// The issue's close may leave no event for the pass to read. The sweep reads ended cards
+// with a live flag case, so the forge's own answer withdraws the case, each by a row that
+// names it, and neither opens again.
 func TestMonitorSweepWithdrawsAnEndedCardsFlagCaseOnceItsIssueCloses(t *testing.T) {
 	g := newMonitorRig(t)
 	g.rung1Off()
@@ -922,13 +892,9 @@ func TestActKeepsTheNoteOfAHumansCloseOfAnEndedCard(t *testing.T) {
 	}
 }
 
-// A rung's step past its due on a live case raises wait_over_bound on
-// rung_answer, from the step's start at 11:20, the filing at 08:00. Rung
-// 0 ends that card's steps past their bound, as ExpireSteps ends one, and
-// with them the flag's case through Act, with no face for the flag: the
-// step's hand-up is the record, and the case whose rung did not answer
-// climbs to rung 2 and, once it hands it on, to the human. The next pass opens nothing. Another card's step
-// past its bound is left to its own pass.
+// A rung's step past its due on a live case raises wait_over_bound. Rung 0 ends the step
+// and the flag's case through Act with no face, and the case climbs to rung 2 and the human.
+// The next pass opens nothing, and another card's step is left to its own pass.
 func TestMonitorRungZeroEndsAStepPastItsBound(t *testing.T) {
 	g := newMonitorRig(t)
 	g.rung1Off()
@@ -988,11 +954,9 @@ func TestMonitorRungZeroEndsAStepPastItsBound(t *testing.T) {
 	}
 }
 
-// A monitor case's answer signals no run: the run waits on none, and a
-// signal would start a queued card's. The human's close of queued t1's
-// monitor case is refused, since close ends the card: the case stays at
-// the human, the card queued, no issue closes. The settle of the same
-// case ends it alone, with its one step, and no signal goes.
+// A monitor case's answer signals no run. The human's close of a queued card's case is
+// refused, since close ends the card. The settle of the same case ends it alone, and no
+// signal goes.
 func TestActSignalsNoRunForAMonitorCase(t *testing.T) {
 	g := newMonitorRig(t)
 	ctx := context.Background()
@@ -1028,16 +992,9 @@ func TestActSignalsNoRunForAMonitorCase(t *testing.T) {
 	}
 }
 
-// A case whose flag no longer holds is withdrawn on the card's next pass,
-// by a question_withdrawn row that names it when it is at the human, so
-// its ask in the inbox settles as withdrawn, and with no row when it is
-// open, since no face asked anyone. The run's own case at the human
-// stays. Two checkin_cut cases on a card with no check-in go as the flag
-// no longer holds, while the queue's case opens and rung 2 hands it on.
-// Once the card is admitted, the queue's case goes as the wait ended, and
-// nothing opens. A note on #12 withdraws the queue's question where its face,
-// comment 501, asked it: comment 502, which its row names. The stale case,
-// never faced, gets no note.
+// A case whose flag no longer holds is withdrawn on the card's next pass: by a row that
+// names it when it is at the human, with no row when it is open. The run's own case stays.
+// A note on the issue withdraws the queue's question where its face asked it.
 func TestMonitorWithdrawsACaseWhoseFlagNoLongerHolds(t *testing.T) {
 	g := newMonitorRig(t)
 	g.rung1Off()
@@ -1110,10 +1067,8 @@ func TestMonitorWithdrawsACaseWhoseFlagNoLongerHolds(t *testing.T) {
 	}
 }
 
-// A case whose face failed at rung 2's hand-up stays open and is not the
-// flag's case yet: the next pass finishes it through OpenTrip, where rung 0
-// runs again and rung 2, which worked it, takes it no more: the same case
-// at the human with its one face.
+// A case whose face failed at rung 2's hand-up stays open. The next pass finishes it
+// through OpenTrip, and the same case sits at the human with its one face.
 func TestMonitorFacesACaseWhoseFaceFailed(t *testing.T) {
 	g := newMonitorRig(t)
 	g.rung1Off()
@@ -1162,11 +1117,9 @@ func TestOpenTripWithAKindTakesNoHealedPath(t *testing.T) {
 	}
 }
 
-// A running card quiet since its filing at 08:00, with no line and no model
-// call, raises wait_over_bound on run_quiet: one case, which rung 2 hands
-// on, faced beside the run, which stays running. The face writes no line on
-// the card's timeline, so the quiet keeps its start, and another event
-// opens nothing.
+// A running card quiet since its filing raises wait_over_bound on run_quiet: one case,
+// faced beside the run, which stays running. The face writes no timeline line, so the
+// quiet keeps its start, and another event opens nothing.
 func TestMonitorFacesAQuietRunBesideIt(t *testing.T) {
 	g := newMonitorRig(t)
 	g.rung1Off()
@@ -1222,10 +1175,9 @@ var monitorStores = map[string]func(*testing.T) Store{
 	"postgres": func(t *testing.T) Store { return monitorStore(t) },
 }
 
-// The first read plants the cursor at the newest event and answers
-// nothing: no history raises a flag. Later reads answer the monitor's
-// kinds past the cursor and past after, oldest first, up to the limit.
-// The cursor moves forward only.
+// The first read plants the cursor at the newest event and answers nothing. Later reads
+// answer the monitor's kinds past the cursor, oldest first, up to the limit. The cursor
+// moves forward only.
 func TestMonitorPlantsTheCursorAtTheNewestEvent(t *testing.T) {
 	for name, open := range monitorStores {
 		t.Run(name, func(t *testing.T) {
@@ -1279,14 +1231,9 @@ func TestMonitorPlantsTheCursorAtTheNewestEvent(t *testing.T) {
 	}
 }
 
-// A plan's child row whose issue never linked reads the queue reason "no
-// issue" and holds no slot, so admission always passes it over. The flag
-// fires on a wait longer than its bound, here also on the queued card with
-// an issue that the card of issue 113 started ahead of, so at 2h01m the
-// monitor opens one queued_over_bound case on each, keyed by the
-// wait's start, also after a second pass. Rung 2 is offered close on it, and
-// the human's close of it tells the card's run to end (TestACloseOfACardWithNoIssueEndsItClosed runs the run to the closed card). A queued card
-// with an issue keeps close refused on its flag case.
+// A plan's child row with no linked issue holds no slot, so admission passes it over. After
+// the bound the monitor opens one queued_over_bound case per queued card, once even on a
+// second pass. Rung 2 may close the no-issue card's case, but a card with an issue keeps close refused.
 func TestAPlanRowWithNoIssueAgesIntoOneQueuedOverBoundCaseThatRung2Closes(t *testing.T) {
 	g := newMonitorRig(t)
 	g.rung1Off()
@@ -1342,10 +1289,9 @@ func TestAPlanRowWithNoIssueAgesIntoOneQueuedOverBoundCaseThatRung2Closes(t *tes
 	}
 }
 
-// A card at waiting-deps for 50h behind a plan at waiting-human, whose
-// confirmation case has been at the human for 51h, passes the 48h dependency
-// bound: three passes open one case, and its face names the plan, its ask and
-// since when. The plan's own wait opens no case of the card's.
+// A card waiting on a plan that has waited at the human past the dependency bound opens
+// one case, and its face names the plan, its ask and since when. The plan's own wait
+// opens no case of the card's.
 func TestACardWaitingOnAPlanAtTheHumanOpensOneCaseNamingThePlansAsk(t *testing.T) {
 	g := newMonitorRig(t)
 	g.rung1Off()

@@ -23,11 +23,9 @@ func freezeCard(id, repository string, issue int64, status string) factoryd.Boar
 		IssueNumber: issue, Objective: factoryd.IssueObjective(q.Ask, q.Info)}, Escalation: q.Ask, Question: &q}
 }
 
-// An open freeze card asks on its opened card and offers Retry now first,
-// with what it does; a done freeze card offers none, nor does an open one
-// whose class resumed on its own and whose close is pending, which keeps
-// its other answers; a writer who is no approver sees it disabled and reads
-// who may choose it.
+// An open freeze card offers Retry now first, with what it does. A done freeze card
+// offers none, nor does an open one whose class resumed on its own. A writer who is no
+// approver sees it disabled and reads who may choose it.
 func TestFreezeCardShowsRetryNow(t *testing.T) {
 	r := newRig(t)
 	resumed := freezeCard("t-fz-resumed", "sf/code", 23, "waiting-human")
@@ -59,12 +57,9 @@ func TestFreezeCardShowsRetryNow(t *testing.T) {
 	}
 }
 
-// Retry now, by an approver, is the freeze card's answer through Act, which
-// presses the retry switch: nothing is commented and no issue is patched,
-// as the switch closes the card itself. A human who is no approver gets 403
-// and nothing is pressed; Act's refusal answers 409 with its sentence, a
-// failure past the clear 500 saying the hold cleared and what failed, any
-// other failure 500 with the error and what to do.
+// Retry now, by an approver, is the freeze card's answer through Act and presses the retry
+// switch, with no comment and no issue patched. A human who is no approver gets 403 and
+// nothing is pressed. Act's refusal answers 409, any other failure 500 with what to do.
 func TestRetryNowPressesTheRetrySwitch(t *testing.T) {
 	r := newRig(t)
 	r.tasks.tasks = []factoryd.BoardTask{freezeCard("t-fz", "sf/code", 21, "waiting-human")}
@@ -121,12 +116,9 @@ func runToolAs(t *testing.T, r *rig, user, name, decider string, in toolInput) (
 	return note, err
 }
 
-// The chat's retry on a freeze card answers the card's ask through Act,
-// where the retry of a freeze card runs the retry switch: the reply is
-// Act's, and the human card's close takes no part, no issue patched and
-// nothing posted. A writer who is no approver presses nothing through the
-// chat, on either rung, as Retry refuses them, and a press that failed past
-// the clear answers as the button does.
+// The chat's retry on a freeze card answers the card's ask through Act, and the reply is
+// Act's. No issue is patched and nothing is posted. A writer who is no approver presses
+// nothing through the chat, and a failed press answers as the button does.
 func TestTheChatsRetryOnAFreezeCardGoesToAct(t *testing.T) {
 	r := newRig(t)
 	r.tasks.tasks = []factoryd.BoardTask{freezeCard("t-fz", "sf/code", 31, "waiting-human")}

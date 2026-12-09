@@ -279,14 +279,9 @@ func TestFactorydOnlyListsTheClustersJobs(t *testing.T) {
 	}
 }
 
-// deployment_health reads pods, events, ReplicaSets and Deployments. A seed
-// project's namespace, factoryd's own among them, binds ClusterRole
-// factoryd-health, which holds those reads and nothing else: factoryd-project
-// also lets registration keep Secrets, Kustomizations and network policies,
-// which a seed namespace (the platform's, Forgejo's) must not hand to
-// factoryd. A registered project's namespace reads through factoryd-project's
-// binding, so that role holds the same reads. Neither grants a pod's log,
-// exec or attach, nor writes any of the four kinds.
+// deployment_health reads pods, events, ReplicaSets and Deployments. A seed namespace binds
+// factoryd-health and a registered project factoryd-project, and both hold those reads alone,
+// with no log, exec or attach and no writes.
 func TestDeploymentHealthReadsThroughARoleOfReadsOnly(t *testing.T) {
 	b, err := os.ReadFile("../../k8s/factoryd.yaml")
 	if err != nil {
@@ -355,10 +350,9 @@ func TestDeploymentHealthReadsThroughARoleOfReadsOnly(t *testing.T) {
 	}
 }
 
-// factoryd suspends and resumes the factory's own Kustomization while a
-// plan is open on main: a Role in flux-system grants get and patch on
-// that one Kustomization, bound to factoryd alone, and the admission
-// policy admits the change by its own case.
+// factoryd suspends and resumes the factory's own Kustomization while a plan is open on main.
+// A Role in flux-system grants get and patch on that one Kustomization, bound to factoryd
+// alone, and the admission policy admits the change by its own case.
 func TestFactorydMaySuspendItsKustomization(t *testing.T) {
 	b, err := os.ReadFile("../../k8s/factoryd.yaml")
 	if err != nil {
@@ -449,10 +443,9 @@ func TestFactorydMaySuspendItsKustomization(t *testing.T) {
 	}
 }
 
-// The upstream copy runs in a pod of its own (factoryd.UpstreamPod):
-// factoryd's egress names none of the registries upstream-images.txt names,
-// their token endpoints and blob hosts, nor the CDN patterns, in the DNS
-// rule or the 443 rule.
+// The upstream copy runs in a pod of its own, so factoryd's egress names none of the
+// registries upstream-images.txt names, their token endpoints, blob hosts or CDN patterns,
+// in the DNS rule or the 443 rule.
 func TestFactorydEgressAdmitsNoUpstreamRegistry(t *testing.T) {
 	hosts := map[string]bool{"registry-1.docker.io": true, "auth.docker.io": true, "production.cloudfront.docker.com": true, "production.cloudflare.docker.com": true,
 		"docker-images-prod.6aa30f8b08e16409b46e0173d6de2f56.r2.cloudflarestorage.com": true,

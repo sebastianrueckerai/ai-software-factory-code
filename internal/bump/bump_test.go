@@ -115,16 +115,9 @@ func answersOf2309(t *testing.T) map[string]answer {
 	}
 }
 
-// Last week's files of testdata/pass/before become this week's of
-// testdata/pass/after, which are #2309's but where the rule differs:
-// DEBIAN_SNAPSHOT is the date of the Debian image (bookworm-20261123-slim)
-// where #2309 wrote 20261122T000000Z by hand, cilium-envoy holds where
-// #2309 moved it with Cilium's chart, a download's sha256 is its recorded
-// body's, and the buildkit image stands at its file's version in group
-// buildkit. Each group's members
-// move together: the golang image and the go.dev file to 1.26.11, the
-// buildkit image and file to v0.35.1, cilium and operator-generic to
-// v1.20.5, and temporal stays.
+// Last week's files of testdata/pass/before become this week's of testdata/pass/after.
+// The date pin follows the Debian image, held lines stay, a download's sha256 is its
+// recorded body's, and each group's members move together.
 func TestABumpTurnsLastWeeksPinsIntoThisWeeks(t *testing.T) {
 	w, f := newWeb(answersOf2309(t))
 	before, after := readTree(t, filepath.Join("testdata", "pass", "before")), readTree(t, filepath.Join("testdata", "pass", "after"))
@@ -184,12 +177,9 @@ func TestABumpTurnsLastWeeksPinsIntoThisWeeks(t *testing.T) {
 	}
 }
 
-// Run 8 of the bump (pull request #2326): vuln.go.dev's index still named
-// 2026-11-24T15:56:00Z, the version main pinned with the sha256 of the zip
-// the store keeps under it, but vuln.go.dev had rebuilt the zip with the
-// same entries in another order (index/vulns.json first in the store's
-// copy, index/db.json first in the new one, both 3680074 bytes): other
-// bytes under one version. The pin stays, and the zip is not fetched.
+// A vulnerability database version the index still names keeps its pin, even when its zip
+// was rebuilt with the same entries in another order. The pin stays and the zip is not
+// fetched.
 func TestAVulnDBVersionTheIndexStillNamesKeepsItsPin(t *testing.T) {
 	const sum = "217647abd48cf32d8df308fe5fa58cfac42aad05190c0dc36ee3f7639ba0e4df"
 	files := map[string]string{
@@ -319,10 +309,8 @@ func TestAHeldFileLineNamesItsNewestRelease(t *testing.T) {
 	}
 }
 
-// A file line and the image lines of its group move together: the
-// manifest of a maker's release moves with the image the release ships.
-// Each member is looked up. A file whose URL names no release takes the
-// group's version in place of its own, in its URL and its version.
+// A file line and the image lines of its group move together. A file whose URL names no
+// release takes the group's version in its URL and its version.
 func TestAFileLineMovesWithTheImagesOfItsGroup(t *testing.T) {
 	const (
 		cnpg   = "ghcr.io/cloudnative-pg/cloudnative-pg"
@@ -494,10 +482,8 @@ func TestTheToolchainTakesTheGoGroupsVersion(t *testing.T) {
 	}
 }
 
-// A member whose lookup or download fails holds its whole group: the
-// golang image would move, but the go.dev tarball does not answer, so no
-// line, no Dockerfile and no go.mod moves, and the text names the group,
-// the member and why.
+// A group member whose lookup or download fails holds its whole group. No line, no
+// Dockerfile and no go.mod moves, and the text names the group, the member and why.
 func TestAMemberThatCannotMoveHoldsItsGroup(t *testing.T) {
 	w, _ := newWeb(map[string]answer{
 		hub + "library/golang/tags/list?n=1000":        tagList("1.26.10", "1.26.11"),
@@ -658,10 +644,8 @@ func TestAGolangLineAtItsNewestPatchStays(t *testing.T) {
 	}
 }
 
-// A line that names major moves to the newest version of any major: the
-// two lines are alike but for the word, and both have 1.38.1 and 2.0.0. The
-// line without the word stays inside its major (the part that holds state
-// has no such word, so its major is never moved); the line with it takes 2.0.0.
+// A line that names major moves to the newest version of any major. The line without the
+// word stays inside its major.
 func TestAMajorLineMovesToANewerMajor(t *testing.T) {
 	list := "docker.io/a/plain:1.38.0@sha256:" + strings.Repeat("a", 64) + "\n" +
 		"docker.io/a/free:1.38.0@sha256:" + strings.Repeat("b", 64) + " major\n"

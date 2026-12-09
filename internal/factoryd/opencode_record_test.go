@@ -121,10 +121,8 @@ func writeCompletion(w http.ResponseWriter, stream bool, n int, tool, command, t
 	fakemodel.Answer(w, stream, n, tool, args, text)
 }
 
-// TestRecordOpencodeFixture records testdata/opencode-run-stepcap-deny.jsonl
-// from the pinned opencode binary (OPENCODE_RECORD_BIN) against fakeOpenAI,
-// with the worker's config at a step cap of 3 and one recording-only deny
-// rule, and checks what the model was shown. Re-run on every version bump.
+// TestRecordOpencodeFixture records testdata/opencode-run-stepcap-deny.jsonl from the pinned
+// opencode binary against fakeOpenAI, with a step cap of 3 and a recording-only deny rule.
 func TestRecordOpencodeFixture(t *testing.T) {
 	bin := os.Getenv("OPENCODE_RECORD_BIN")
 	if bin == "" {
@@ -242,11 +240,8 @@ func (f *fakeServeModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// TestRecordOpencodeServeFixture records testdata/opencode-serve.sse, the
-// raw event stream of one session under the pinned `opencode serve`
-// (OPENCODE_RECORD_BIN), driven by Run against fakeServeModel: a nudge
-// sent mid-turn reaches the next model call after the tool result, and a
-// permission ask (a recording-only bash rule) is answered without a human.
+// TestRecordOpencodeServeFixture records testdata/opencode-serve.sse from the pinned `opencode serve`.
+// A nudge sent mid-turn reaches the next model call, and a permission ask is answered without a human.
 func TestRecordOpencodeServeFixture(t *testing.T) {
 	bin := os.Getenv("OPENCODE_RECORD_BIN")
 	if bin == "" {
@@ -355,11 +350,8 @@ func (f *fakeCheckModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	writeCompletion(w, req.Stream, n, "", "", "Checked.")
 }
 
-// TestRecordCheckTool runs the pinned `opencode serve` (OPENCODE_RECORD_BIN)
-// on the sandbox's baked plugins: a coding session is offered the check
-// tool, its call runs the clone's check file as bash check changed and
-// reaches the session as that command's run, and the model reads the
-// pass; the prover's config denies the tool.
+// TestRecordCheckTool runs the pinned `opencode serve` on the sandbox's baked plugins. A coding
+// session is offered the check tool and its call runs the clone's check file. The prover's config denies the tool.
 func TestRecordCheckTool(t *testing.T) {
 	bin := os.Getenv("OPENCODE_RECORD_BIN")
 	if bin == "" {

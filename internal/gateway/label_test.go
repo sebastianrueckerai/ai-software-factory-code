@@ -141,10 +141,9 @@ func (e *labelDoorEnv) call(t *testing.T, auth, purpose, body string) (*http.Res
 
 const sizingCall = `{"question":"Which size fits?","choices":[{"name":"small","means":"at most 300"},{"name":"medium","means":"at most 600"},{"name":"large","means":"more"}],"input":{"issue":"Count the skipped rows."}}`
 
-// factoryd asks the label model through the tool door on a queued card's
-// account for a purpose the policy names it for: the answer is the label
-// and its probability, the call booked at the policy's price per million
-// input tokens on the card under purpose/label and audited.
+// factoryd asks the label model through the tool door on a queued card's account for a policy
+// purpose. The answer is the label and its probability, and the call is booked at the policy's
+// price on the card under purpose/label and audited.
 func TestLabelDoorBooksTheCall(t *testing.T) {
 	card := Task{ID: "42", BudgetEUR: 1, Status: "queued", Classes: []string{"coder"}, Repository: "sf/code"}
 	e := newLabelDoorEnv(t, labelPolicy(), card)

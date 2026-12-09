@@ -1177,11 +1177,9 @@ func TestRunSessionHappyPathPushesInOwnSandbox(t *testing.T) {
 	}
 }
 
-// A task's namespace is its sandbox: restricted pod security, the git
-// read token alone in its secret, the registry's pull secret, egress to
-// the gateway, forgejo, the module proxy and npm only, with the metadata
-// address denied and DNS limited to the allowlisted names, the task role,
-// and a quota and a limit range.
+// A task's namespace is its sandbox: restricted pod security, the read token alone in its
+// secret, egress to a short host list with the metadata address denied, DNS on an
+// allowlist, the task role, and a quota and limit range.
 func TestSetupNamespaceSandboxesTheTask(t *testing.T) {
 	task := Task{ID: "t1", Status: "running", Repository: "sf/ai-software-factory-code", SHA: "abc123", Track: "direct"}
 	runner, kube, _, _ := soloRig(t, task)
@@ -1262,10 +1260,9 @@ func TestSetupNamespaceSandboxesTheTask(t *testing.T) {
 	}
 }
 
-// A session's pod is sandboxed: gVisor, no service account token mounted,
-// seccomp, the task's own service account, a read-only root with a
-// writable /tmp, no root and no privilege escalation, bounded resources
-// and volumes, and a projected token for the gateway alone.
+// A session's pod is sandboxed: gVisor, no service account token, seccomp, a read-only root
+// with a writable /tmp, no root, bounded resources and volumes, and a projected token for
+// the gateway alone.
 func TestWorkerPodSpecIsSandboxed(t *testing.T) {
 	task := Task{ID: "t1", Status: "running", Repository: "sf/ai-software-factory-code", SHA: "abc123", Track: "direct"}
 	runner, _, _, _ := soloRig(t, task)
@@ -1310,10 +1307,9 @@ func TestWorkerPodSpecIsSandboxed(t *testing.T) {
 	}
 }
 
-// The clone runs in an init container, the read token's only holder
-// (item 40): read on the task's repository and the bot's fork, where a
-// resumed session's branch head is. The worker container, where the agent
-// runs, gets neither the read token nor the repository URL to use it on.
+// The clone runs in an init container, the read token's only holder, on the task's
+// repository and the bot's fork. The worker container gets neither the read token nor the
+// repository URL.
 func TestSessionPodClonesInAnInitContainer(t *testing.T) {
 	task := Task{ID: "t1", Status: "running", Objective: "fix it", Repository: "sf/x", SHA: "abc123", BudgetEUR: 2, Track: "direct"}
 	runner, kube, hub, _ := soloRig(t, task)
@@ -1363,13 +1359,9 @@ func TestSessionPodClonesInAnInitContainer(t *testing.T) {
 	}
 }
 
-// Every sandbox pod runs the harness from the factory's image, whatever
-// image its worker runs: an init container, first, copies agent-worker,
-// opencode and the opencode bake into the pod's harness volume, as the
-// worker's uid under the worker's confinement and resources; the worker
-// runs /factory/bin/agent-worker off the volume mounted read-only. The
-// clone or fetch init container, which holds the read token, runs the
-// factory's image whatever image the worker runs.
+// Every sandbox pod runs the harness from the factory's image: a first init container copies
+// the harness into a volume that the worker mounts read-only. The clone init container,
+// which holds the read token, runs the factory's image whatever image the worker runs.
 func TestSandboxPodsTakeTheHarnessFromAnInitContainer(t *testing.T) {
 	r := &Runner{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}}
 	task := Task{ID: "t1", Repository: "linkshort/linkshort", Track: "direct"}
@@ -1511,10 +1503,8 @@ func TestRunSessionPublishesTheAgentsText(t *testing.T) {
 	}
 }
 
-// A session's compaction (the worker's own threshold, roadmap 239) leaves
-// one timeline row naming the session and one event in the session's
-// history: the bus carries no token figures, so the row is the audit
-// fact alone.
+// A session's compaction leaves one timeline row naming the session and one event in its
+// history. The bus carries no token figures, so the row is the audit fact alone.
 func TestRunSessionRecordsTheCompaction(t *testing.T) {
 	objects := &fakeObjectStore{}
 	runner, _, _ := newTestRunner(t, supervisedTask("t2"), newFakeKube(), objects)
@@ -1561,13 +1551,9 @@ func podEnvOf(r *Runner, task Task, s sessionSpec) map[string]string {
 	return containerEnv(r.workerPodSpec(task, s)["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any))
 }
 
-// The worker's TOOLS are its classes' tools under the session's step:
-// request_tool never for a tool card (a tool request's, a successor's on a
-// tool image) or a report, whose card restarts on no image; request_cut
-// only for a coding session of a direct card whose project has a plan
-// track. A project's change to the step reaches the pod: STEP_CHANGE holds
-// its JSON only when it changes something, and TOOLS keeps manual when the
-// change takes every skill of coding-card's four: its topic factory stays.
+// The worker's TOOLS are its classes' tools under the session's step. request_tool is absent
+// for a tool card or a report, and request_cut shows only for a coding session of a direct
+// card with a plan track. A project's change to the step reaches the pod.
 func TestWorkerPodSpecOffersTheTools(t *testing.T) {
 	r := &Runner{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}}
 	docWith := func(tools ...string) policy.Document {
@@ -1616,10 +1602,9 @@ func TestWorkerPodSpecOffersTheTools(t *testing.T) {
 	}
 }
 
-// A writer's hand-filed card: the `directories` field of its card block
-// names the directories of its brief's map (the pod's DIRECTORIES). An
-// outside account's or an alert's block, a card without one and a line
-// outside the block name none. The card's brief is its text without the block.
+// A writer's hand-filed card names the directories of its brief's map in the `directories`
+// field of its card block. An outside account's block, an alert's block, a card without one
+// and a line outside the block name none.
 func TestRunSessionPassesTheCardsDirectories(t *testing.T) {
 	line := "Fix the drawer\n\nIt breaks." + blk("directories: internal/console, internal/policy")
 	kept := "Fix the drawer\n\nIt breaks."
@@ -1679,13 +1664,9 @@ func TestRunSessionStartsFromTheGivenRef(t *testing.T) {
 	}
 }
 
-// A crashed factoryd's attempt is retried by Temporal on the next worker:
-// the dead session's namespace (and pod) and token go first, then a new
-// session carries the dead one's findings and id as parent.
-// A session whose worker was lost before it ever ran (pod never
-// scheduled, image pull stuck) left no record and is not the parent: its
-// replacement keeps the input's; only a session that ran adds the
-// interruption finding.
+// A retry removes the dead session's namespace, pod and token, then starts a session that
+// carries the dead one's findings and id as parent. A session lost before it ever ran left
+// no record, so its replacement keeps the input's parent and adds no interruption finding.
 func TestRunSessionRetryReplacesADeadSession(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
@@ -1766,10 +1747,8 @@ func TestRunSessionStartsFromTheBranchHead(t *testing.T) {
 	}
 }
 
-// A first session on a row with no stamp (no branch, no given ref) starts
-// at main as it is now and records it as the task's base; a given ref, and
-// a row already stamped (by intake or an earlier start), leave the base
-// alone — the start ref reads the stamp, the fork point it names.
+// A first session on a row with no stamp starts at main as it is now and records it as the
+// task's base. A given ref and an already stamped row leave the base alone.
 func TestFirstSessionStartsAtMainHead(t *testing.T) {
 	for name, tc := range map[string]struct{ sha, ref, wantStart, wantSHA string }{
 		"no stamp": {"", "", "main2", "main2"},
@@ -1792,13 +1771,8 @@ func TestFirstSessionStartsAtMainHead(t *testing.T) {
 	}
 }
 
-// The base stamp is written once: the first session start stamps main's
-// head, and a later start, or a session-start retry while the branch does
-// not exist yet (the sandbox cut it but has not pushed it), reads that
-// stamp — the fork point the branch was cut from — instead of re-reading
-// main's head, which may have moved in between. A re-stamp made the
-// pull-request gate refuse a clean branch against a base it was not cut
-// from (task t-0c9745c86d12).
+// The base stamp is written once: the first session start stamps main's head, and a later
+// start or a start retry reads that stamp instead of reading main's head again.
 func TestSessionStartStampsTheBaseOnce(t *testing.T) {
 	task := Task{ID: "t1", Status: "running", Objective: "fix it", Repository: "sf/repo", Track: "direct"}
 	runner, kube, hub, store := soloRig(t, task)
@@ -1842,10 +1816,9 @@ func supervisedTask(id string) Task {
 		RequiredCapabilities: []string{policy.ClassCoder}, Track: "direct"}
 }
 
-// The third identical failure trips same_failure; the check-in inside the
-// live session hands over with a note: the pod is stopped gracefully (its
-// work in progress pushed), the outcome is no_push with the note and the
-// trip riding it, and the workflow writes the check-in's timeline step.
+// The third identical failure trips same_failure and the in-session check-in hands over with
+// a note. The pod stops gracefully, the outcome is no_push with the note and the trip, and
+// the workflow writes the check-in's timeline step.
 func TestRunSessionCheckinHandoverStopsGracefully(t *testing.T) {
 	note := "stop here; the loop needs a different shape"
 	runner, _, kube, worker, chat, _, objects := liveRig(t, CheckinResponse{Text: `{"decision":"handover","handover":"` + note + `"}`})
@@ -1886,10 +1859,8 @@ func TestRunSessionCheckinHandoverStopsGracefully(t *testing.T) {
 	}
 }
 
-// The in-session check-in's transcript tools read the live session's own
-// record: a search over the trip's events answers the line it found in
-// the next round of the conversation. Its card_facts reads the session's
-// own card.
+// The in-session check-in's transcript tools read the live session's own record: a search
+// over the trip's events answers in the next round, and card_facts reads the session's card.
 func TestRunSessionCheckinToolsReadTheLiveRecord(t *testing.T) {
 	runner, _, _, _, chat, _, _ := liveRig(t, CheckinResponse{})
 	chat.answers = []CheckinResponse{
@@ -1998,11 +1969,8 @@ func (g stalled) asks() int {
 	return len(slices.DeleteFunc(slices.Clone(g.worker.texts), func(s string) bool { return !strings.HasPrefix(s, "POST /wip") }))
 }
 
-// A session that stops making progress on a node gone NotReady is the
-// platform's death: it ends at once as platform_killed on the trip, with
-// no check-in call, no interim push and no wait of the stop's minute of
-// grace for a log the lost node never closes; its stop is written to its
-// row for its owner, and its pod is deleted.
+// A session that stalls on a node gone NotReady ends at once as platform_killed. It makes no
+// check-in call, no interim push and no wait for the stop's grace, and its pod is deleted.
 func TestNoProgressOnALostNodeEndsWithoutACheckin(t *testing.T) {
 	g := stalledOn(t, NodeState{Name: "sf-1", BootID: "b-1", Ready: false}, CheckinResponse{Text: `{"decision":"continue"}`})
 	g.runner.stopWait = time.Minute
@@ -2031,12 +1999,9 @@ func TestNoProgressOnALostNodeEndsWithoutACheckin(t *testing.T) {
 	}
 }
 
-// On a node that stays Ready the stall is the session's own: the interim
-// push runs and the check-in judges it as before, its handover stops the
-// pod, and the worker exits without a result, a death of no cluster cause
-// that keeps the handover. So does a node that went NotReady during the
-// session and is Ready again: the trip's read of the live pod and the
-// read after factoryd's own stop count the end's evidence alone.
+// On a node that stays Ready the stall is the session's own: the interim push runs, the
+// check-in judges it and its handover stops the pod. A node that went NotReady and is Ready
+// again counts the same, as the end's evidence alone.
 func TestNoProgressOnAHealthyNodeStillAsksTheCheckin(t *testing.T) {
 	for name, flipped := range map[string]bool{"Ready throughout": false, "Ready again": true} {
 		t.Run(name, func(t *testing.T) {
@@ -2147,10 +2112,9 @@ func TestRunSessionCheckinNoAliasContinues(t *testing.T) {
 	}
 }
 
-// The alias a factoryd model call uses comes from the version in force,
-// never the task's pinned one: the gateway's purpose check enforces the
-// version in force, and a task pinned before an alias landed would have
-// every call refused for its life (the #937 probe's defect).
+// A factoryd model call takes its alias from the version in force, never the task's pinned
+// one: the gateway's purpose check enforces the version in force, and a task pinned before
+// an alias landed would have every call refused.
 func TestCheckinAliasFollowsTheVersionInForce(t *testing.T) {
 	runner, _, _, _, chat, _, _ := liveRig(t, CheckinResponse{Text: `{"decision":"continue","reason":"on track"}`})
 	pinned := testPolicyVersion() // coder: no checkin_model, so the pin's fallback is big
@@ -2200,10 +2164,8 @@ func TestCheckinAliasNoneInForceMeansNoCall(t *testing.T) {
 	}
 }
 
-// A check-in still answering when the wall-clock cap arrives loses to the
-// cap, whatever tripped it: the session ends wall_clock, the cut
-// conversation's record still landed, and the answer is commented with
-// the note that the cap superseded the check-in.
+// A check-in still answering when the wall-clock cap arrives loses to the cap: the session
+// ends wall_clock, the cut record still lands, and the answer says the cap superseded it.
 func TestRunSessionCapSupersedesASlowCheckin(t *testing.T) {
 	for _, tc := range []struct{ name, answer, logs string }{
 		{"commands", `{"decision":"continue","reason":"never read"}`, commands(0, 24)},
@@ -2447,10 +2409,8 @@ func TestRunSessionPodDeathIsNoPush(t *testing.T) {
 	}
 }
 
-// The pod's own diagnosis, read before its deletion, tells an eviction
-// apart from any other death: the next session's findings name the cause
-// instead of the generic "pod exited without a result". The node's
-// pressure evicted it: the platform ended the session.
+// The pod's own diagnosis, read before its deletion, tells an eviction apart from any other
+// death: the next session's findings name the cause, not "pod exited without a result".
 func TestEvictionRecorded(t *testing.T) {
 	task := Task{ID: "t4e", Status: "running", Objective: "flaky", Repository: "sf/repo", Track: "direct"}
 	kube := newFakeKube()
@@ -2478,13 +2438,9 @@ func startEscalation(step, act, summary string) string {
 		", then answer to start a session again, or close the card.\n" + summary
 }
 
-// A session that cannot start goes to a human at once, with the step on
-// the card's question row and the failure below it, whether its pod's
-// clone init container or worker container waits on an image the
-// registry does not hold (not ten minutes later) or the worker's own
-// start fails at a step and says so in its result. No agent ran: the
-// session hands on no findings of its own, and the timeline's
-// session_end says what failed.
+// A session that cannot start goes to a human at once, with the step and the failure on the
+// card, whether an image is missing or the worker's own start fails. No agent ran, so the
+// session hands on no findings and the timeline's session_end says what failed.
 func TestRunSessionThatCannotStartEscalatesAtOnce(t *testing.T) {
 	const pushTheImage = "push the worker image or correct its reference"
 	const openCanary = "start failed: egress probe: canary example.com:443 answered: connected to 192.0.2.7:443"
@@ -2543,13 +2499,8 @@ func TestRunSessionThatCannotStartEscalatesAtOnce(t *testing.T) {
 	}
 }
 
-// A fresh session the card's own money cannot open is refused before
-// anything opens: no token, no session row, no pod. The card gets the
-// floor's refusal as its money ask, and no session burns the rest of its
-// budget on calls the gateway must refuse.
-// 0.10 EUR of 2 is free, -0.30 under the ceiling with the 0.40 gate
-// reserve held out, of which 0.10 is what the gates keep; the cheap rung's
-// floor asks 0.30.
+// A fresh session the card's own money cannot open is refused before anything opens: no
+// token, no session row, no pod. The card gets the floor's refusal as its money ask.
 func TestRunSessionRefusesAnOpeningTheBudgetCannotPay(t *testing.T) {
 	task := Task{ID: "t4k", Status: "running", Objective: "fix vet", Repository: "sf/repo", SHA: "base", Track: "direct", BudgetEUR: 2, SpentEUR: 1.9}
 	runner, kube, hub, store := soloRig(t, task)
@@ -2595,11 +2546,9 @@ func workerStartFailed(step, summary string) string {
 	return string(b)
 }
 
-// A worker start that failed on a fault a later start may not meet, the
-// gateway restarting under its egress probe or Forgejo answering the clone
-// with a 5xx, is no escalation: the session ends aborted with the worker's
-// summary, and the activity's error is retryable, so Temporal starts the
-// session again.
+// A worker start that failed on a fault a later start may not meet is no escalation: the
+// session ends aborted with the worker's summary and the activity's error is retryable, so
+// Temporal starts the session again.
 func TestRunSessionRetriesATransientStartFailure(t *testing.T) {
 	for step, summary := range map[string]string{
 		StepEgressProbe: "start failed: egress probe: gateway: http://factory-gateway.factory.svc.cluster.local:8081/healthz answered 503 Service Unavailable",
@@ -2628,12 +2577,9 @@ func startRunner(kube *fakeKube, grace time.Duration) *Runner {
 	return &Runner{kube: kube, startPoll: 10 * time.Millisecond, configGrace: grace}
 }
 
-// awaitPodStart ends a pod's start at the first wait no wait gets past,
-// in its init or its main container, and waits on through every other:
-// a registry that answers 503, a back-off that names no error (a kubelet
-// before 1.30), a container still being created, a configuration error
-// first seen, a pod no node takes for cpu, memory or disk. A closed stop
-// ends the first wait at once, so errWorkerStop says the start waited.
+// awaitPodStart ends a pod's start at the first wait no wait gets past and waits on through
+// every other, such as a 503 from the registry, a container being created or a pod no node
+// takes. A closed stop ends the first wait at once, so errWorkerStop says the start waited.
 func TestAwaitPodStartEndsOnlyAtAWaitNoWaitPasses(t *testing.T) {
 	const unavailable = `rpc error: code = Unknown desc = failed to pull and unpack image "reg/worker@sha256:abc": failed to resolve reference "reg/worker@sha256:abc": ` +
 		`unexpected status from HEAD request to https://reg/v2/worker/manifests/sha256:abc: 503 Service Unavailable`
@@ -2687,12 +2633,9 @@ func TestAwaitPodStartEndsOnlyAtAWaitNoWaitPasses(t *testing.T) {
 	}
 }
 
-// A container that waits with a configuration error ends the start only
-// once it has waited with it for the grace: the kubelet's view of a
-// secret written just before the pod can lag, and one that clears within
-// the grace starts the pod. A wait without the error starts the count
-// again. The worker's state follows the time since the start, read every
-// 10 ms against a grace of 600 ms.
+// A container that waits with a configuration error ends the start only once it has waited
+// with it for the grace. An error that clears within the grace starts the pod, and a wait
+// without the error starts the count again.
 func TestAwaitPodStartGivesAConfigErrorItsGrace(t *testing.T) {
 	configErr := ContainerState{Name: "worker", State: "waiting", Reason: "CreateContainerConfigError", Message: `secret "task-git" not found`}
 	creating := ContainerState{Name: "worker", State: "waiting", Reason: "ContainerCreating"}
@@ -2769,10 +2712,9 @@ func TestAwaitPodStartTimeoutSaysWhatThePodWaitsOn(t *testing.T) {
 	}
 }
 
-// A session whose pod no node takes ends not_started when its start's
-// wait runs out, here 300 ms, naming the scheduler's refusal; so does a
-// report session, whose report task then reads NotStarted instead of
-// failing.
+// A session whose pod no node takes ends not_started when its start's wait runs out, naming
+// the scheduler's refusal. So does a report session, whose report task then reads
+// NotStarted instead of failing.
 func TestSessionsWhosePodNoNodeTakesEndNotStarted(t *testing.T) {
 	const refusal = "Unschedulable: 0/3 nodes are available: 3 Insufficient ephemeral-storage."
 	unschedulable := func(kube *fakeKube) {
@@ -2862,11 +2804,9 @@ func TestRunSessionNamesHowThePodEndedWithoutAResult(t *testing.T) {
 	}
 }
 
-// A stopped worker that exits without a result says how, through the
-// same reading of the pod as a worker that dies unstopped: the wall-clock
-// cap stops the session, and the worker, killed for its memory, reports
-// nothing. One that pushed its work in progress first states the stop
-// alone: the branch holds the commit.
+// A stopped worker that exits without a result says how, through the same reading of the pod
+// as a worker that dies unstopped. One that pushed its work in progress first states the
+// stop alone, because the branch holds the commit.
 func TestStoppedWorkerNamesHowItEndedWithoutAResult(t *testing.T) {
 	const ended = "the stopped worker exited without a result: container worker terminated with OOMKilled (exit code 137)"
 	for name, tc := range map[string]struct {
@@ -3126,10 +3066,8 @@ func (s *takeoverStore) ReleaseLiveSession(ctx context.Context, taskID, owner st
 	return s.Store.ReleaseLiveSession(ctx, taskID, owner)
 }
 
-// The stale attempt is not cancelled for a while after the takeover: it
-// stops supervising on its own at its next tick and leaves the session to
-// the newer attempt, with its pod, namespace and tokens, and answers no
-// push request.
+// A stale attempt stops supervising on its own at its next tick after a takeover. It leaves
+// the session, pod, namespace and tokens to the newer attempt and answers no push request.
 func TestStaleAttemptStopsSupervisingAfterATakeover(t *testing.T) {
 	task := Task{ID: "t6", Status: "running", Objective: "long", Repository: "sf/repo", Track: "direct"}
 	runner, kube, hub, store := soloRig(t, task)
@@ -3150,11 +3088,8 @@ func TestStaleAttemptStopsSupervisingAfterATakeover(t *testing.T) {
 	}
 }
 
-// An attempt Temporal timed out keeps running while the next attempt
-// reattaches to the same pod: when the stale attempt's context ends, its
-// cleanup must leave the newer attempt's pod, namespace and push token
-// alone, whenever the newer attempt acts: before the cleanup, between its
-// read and its delete, or after the newer attempt ended.
+// When a stale attempt's context ends, its cleanup leaves the newer attempt's pod,
+// namespace and push token alone, whenever the newer attempt acts.
 func TestStaleAttemptCleanupLeavesTheNewerAttemptsSession(t *testing.T) {
 	for _, when := range []string{"put", "race", "gone"} {
 		t.Run(when, func(t *testing.T) {
@@ -3185,10 +3120,9 @@ func TestStaleAttemptCleanupLeavesTheNewerAttemptsSession(t *testing.T) {
 	}
 }
 
-// factoryd stopping detaches from the session (roadmap 222, item 2): the
-// worker runs on in its pod, nothing is deleted or revoked, the row keeps
-// how much of the log was consumed, and the activity's retryable stop
-// carries the session for the next factoryd.
+// factoryd stopping detaches from the session: the worker runs on in its pod, nothing is
+// deleted or revoked, and the row keeps how much of the log was consumed. The activity's
+// retryable stop carries the session for the next factoryd.
 func TestRunSessionWorkerStopDetachesAndKeepsThePod(t *testing.T) {
 	kube := newFakeKube()
 	objects := &fakeObjectStore{}
@@ -3363,10 +3297,8 @@ func spendTripSeen(hub *forgejoHub) bool {
 	return slices.ContainsFunc(hub.comments, func(c string) bool { return strings.Contains(c, "spend_no_push") })
 }
 
-// A session reattached after a restart weighs its spend from its real
-// start: 1 EUR spent of 5 when it started leaves 4, and 2.5 EUR spent by
-// the reattach is 62.5 percent of 4, past the line of 60. Weighed from the
-// reattach (3.5 spent, 1.5 left) nothing would have been spent.
+// A session reattached after a restart weighs its spend from its real start, not from the
+// reattach. Weighed from the reattach, nothing would have been spent.
 func TestRunSessionReattachWeighsSpendFromTheSessionsStart(t *testing.T) {
 	runner, hub, kube, _, chat, store, _ := liveRig(t, CheckinResponse{Text: `{"decision":"continue","reason":"it is making progress"}`})
 	tk := store.tasks["t2"]
@@ -3404,10 +3336,8 @@ func TestRunSessionReattachWeighsSpendFromTheSessionsStart(t *testing.T) {
 	}
 }
 
-// A baseline the store would not give leaves spend_no_push off for the
-// session: 4 EUR of 5 spent in all would trip the old lifetime rule. Only
-// the baseline read (the third Task call) fails; the session runs in its
-// pod and the spend arrives after the pod is created.
+// A baseline the store would not give leaves spend_no_push off for the session. Only the
+// baseline read fails, so the session runs in its pod and the spend arrives afterwards.
 func TestRunSessionUnreadBaselineKeepsSpendNoPushOff(t *testing.T) {
 	runner, hub, kube, _, chat, store, _ := liveRig(t, CheckinResponse{Text: `{"decision":"continue"}`})
 	tk := store.tasks["t2"]
@@ -3963,11 +3893,8 @@ func TestAdmitLeasesSkipsANamespaceWithoutItsBinding(t *testing.T) {
 	}
 }
 
-// Roadmap 188: teardown deletes the task's namespace asynchronously, so it
-// stays Terminating while its contents are garbage-collected away. A policy
-// write there fails ("unable to create new content in namespace ... because
-// it is being terminated"), and the namespace needs none any more: the lease
-// admission waits it out and admits the live namespaces without an error.
+// Teardown leaves a namespace Terminating while its contents are collected, and a policy
+// write there fails. Lease admission waits it out and admits the live namespaces.
 func TestAdmitLeasesSkipsTerminatingNamespaces(t *testing.T) {
 	kube := newFakeKube()
 	for _, id := range []string{"t1", "t2"} {
@@ -3985,10 +3912,8 @@ func TestAdmitLeasesSkipsTerminatingNamespaces(t *testing.T) {
 	}
 }
 
-// The wait out of a terminating namespace is observed only where it holds
-// a live lease back: an ordinary teardown, whose task holds none, records
-// no namespace_wait step (the step on every teardown read as sessions
-// running in a dying namespace, roadmap 240).
+// A wait out of a terminating namespace is observed only where it holds a live lease back.
+// An ordinary teardown, whose task holds none, records no namespace_wait step.
 func TestAdmitLeasesObservesOnlyAWaitThatHoldsALeaseBack(t *testing.T) {
 	r, kube, _, _ := soloRig(t, Task{ID: "t1", Track: "direct"})
 	for _, id := range []string{"t1", "t3"} {
@@ -4042,10 +3967,8 @@ func TestChecksPollDefaultsToTheHeartbeatInterval(t *testing.T) {
 	}
 }
 
-// The gateway's ingress admits only the node's probes, factoryd and the
-// sandboxes (opencode-worker pods in a factory.ai/task namespace). Every
-// other in-cluster pod, a project's or a CI runner's, is refused even
-// though its token would not authenticate.
+// The gateway's ingress admits the node's probes, factoryd and the sandboxes, and refuses
+// every other in-cluster pod.
 func TestGatewayIngressAdmitsFactorydAndTheSandboxes(t *testing.T) {
 	data, err := os.ReadFile("../../k8s/deployment.yaml")
 	if err != nil {
@@ -4075,10 +3998,8 @@ func TestGatewayIngressAdmitsFactorydAndTheSandboxes(t *testing.T) {
 	}
 }
 
-// The worker pod carries the policy's migration globs as MIGRATION_GLOBS
-// (roadmap 186): the worker's push guard refuses a migration added under
-// them with a name off the timestamped pattern, where the guide's
-// sentence used to say it. A policy with no migration rule sets none.
+// The worker pod carries the policy's migration globs as MIGRATION_GLOBS, for its push guard.
+// A policy with no migration rule sets none.
 func TestWorkerPodSpecCarriesMigrationGlobs(t *testing.T) {
 	spec := sessionSpec{id: "s-1", policy: policy.Document{Risk: policy.Risk{
 		Classes: []policy.RiskClass{{Name: "migration", Outcome: policy.OutcomeRequiresApproval, Migration: true}},
@@ -4132,10 +4053,8 @@ func TestWorkerPodSpecCarriesTheEgressProbeTargets(t *testing.T) {
 	}
 }
 
-// factoryd refuses at boot an egress probe target the probe cannot use:
-// a canary that is no name and a port, or one on the sandbox's DNS
-// allowlist (its probe would fail every start), and a direct IP that is
-// no IP and a port.
+// factoryd refuses at boot an egress probe target the probe cannot use: a canary that is no
+// name and port, one on the sandbox's DNS allowlist, or a direct IP that is no IP and port.
 func TestNewRunnerRefusesEgressProbeTargetsTheProbeCannotUse(t *testing.T) {
 	for _, tc := range []struct{ canary, directIP, want string }{
 		{"example.com", "192.0.2.7:443", `runner: the egress canary must be a name and a port, is "example.com"`},
@@ -4191,22 +4110,9 @@ func TestSandboxUIDIsThePodsAndTheImages(t *testing.T) {
 	}
 }
 
-// Roadmap 237: every worker env value that grows with its input stays
-// within the 128 KiB Linux allows one "NAME=value" string with its NUL
-// (MAX_ARG_STRLEN), so a session's container always starts, and LEFT_OUT
-// carries factoryd's note on each it shortened, none inside a list. A
-// list of 32 items of 4000 bytes and one of m is m + 128100 bytes of JSON
-// (the bodies, 3 bytes per item for its quotes and comma, 1 for the
-// brackets less one comma). With its "=" and NUL, FINDINGS (8 bytes) holds
-// m = 2962 and DIRECTORIES (11) 2959; one byte more leaves out the item at
-// the list's oldest end (the last directory). Roadmap 201: FINDINGS keeps
-// at most 60 items, ANSWERS and POSTER_INFO 20, the oldest left out
-// first; 19 items of 4000 bytes and one of m are m + 76061 bytes, so
-// ANSWERS (7) holds m = 55002 and POSTER_INFO (11) 54998. 21 answers, the
-// newest of 55003 bytes before 19 of 4000 and an old one, leave out the
-// old one by the cap and the oldest of 4000 by the bytes, in one note. A
-// text over its room is cut on a character with "…" (3 bytes) to fill
-// the room: REPORT_GUIDE's is 131058 bytes.
+// Every worker env value that grows with its input stays within the 128 KiB Linux allows
+// one NAME=value string, and LEFT_OUT notes each value it shortened. Lists drop their oldest
+// items first, and text is cut on a character with "…" to fill its room.
 func TestWorkerPodSpecFitsTheEnv(t *testing.T) {
 	env := func(task Task, s sessionSpec) map[string]string {
 		pod := (&Runner{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}}).workerPodSpec(task, s)
@@ -4268,11 +4174,9 @@ func TestWorkerPodSpecFitsTheEnv(t *testing.T) {
 	}
 }
 
-// The climb in place (roadmap 222, item 5): on the start rung's first
-// attempt the cheap cap trips without a push, and the session goes on
-// instead of ending: the task's alias moves to the stronger one, the
-// worker gets the model with the message, the switch is recorded, and the
-// result names the model the session ended on.
+// When the start rung's cheap cap trips on its first attempt, the session climbs instead of
+// ending: the task's alias moves to the stronger one, the worker gets the model, the switch
+// is recorded and the result names the model the session ended on.
 func TestRunSessionClimbsInPlace(t *testing.T) {
 	kube := newFakeKube()
 	objects := &fakeObjectStore{}
@@ -4372,10 +4276,8 @@ func TestSessionFactsSpendIncludesHolds(t *testing.T) {
 	}
 }
 
-// A running session's pace and spend watch read the spend the gateway
-// counts from the card's row: 4.50 settled and 0.40 held of 5.00 is 4.90
-// spent, so the pace reads 4.90, the budget warning says 98 percent with
-// 0.10 left, and the no-push trip names 4.90 of the 5.00 the card had.
+// The pace and spend watch read the spend the gateway counts from the card's row: 4.50
+// settled and 0.40 held of 5.00 is 4.90 spent, so the warning says 98 percent with 0.10 left.
 func TestPaceAndSpendWatchNetHolds(t *testing.T) {
 	kube := newFakeKube()
 	runner, _, _ := newTestRunner(t, Task{ID: "t1", Status: "running", Objective: "fix it", Repository: "sf/repo", SHA: "base",
@@ -4476,14 +4378,9 @@ func (g *raiseRig) tick(t *testing.T) []string {
 	return slices.Clone(g.worker.texts[before:])
 }
 
-// By hand: the card's agent-time cap grows by 24 minutes and its budget by
-// 1.50 EUR during the session, inside its window's headroom of 70 minutes.
-// The deadline, the supervisor's and the live row's move from 18 to 42
-// minutes past the start and the watch's span with them. The time warning,
-// sent at 14.4 minutes, is due again: 15 minutes in is under 80 percent of
-// 42 (33.6), and at 34 minutes 8 are left. 4.50 is under 80 percent of the
-// 6.50 budget (5.20), so the budget warning is due again too. The agent
-// hears one line, and a tick with no new raise says nothing.
+// A raise of 24 minutes and 1.50 EUR during the session, inside the 70 minutes of headroom,
+// moves the deadline from 18 to 42 minutes and makes the time and budget warnings due again.
+// The agent hears one line, and a tick with no new raise says nothing.
 func TestARaiseLengthensTheRunningSession(t *testing.T) {
 	g := newRaiseRig(t, 70*time.Minute)
 	g.raise(24*time.Minute, 1.5)
@@ -4509,11 +4406,8 @@ func TestARaiseLengthensTheRunningSession(t *testing.T) {
 	}
 }
 
-// By hand: a raise of 200 minutes against a headroom of 70 moves the
-// deadline to the window's end, 18 + 70 = 88 minutes past the start, and no
-// further; the agent hears of the card's 200 and of the 70 the session may
-// use. A raise of 10 more minutes after that moves nothing and says
-// nothing: the next session starts with them.
+// A raise of 200 minutes against 70 of headroom moves the deadline to the window's end, 88
+// minutes, and the agent hears both numbers. A further raise moves and says nothing.
 func TestARaiseStopsAtTheWindow(t *testing.T) {
 	g := newRaiseRig(t, 70*time.Minute)
 	g.raise(200*time.Minute, 0)
@@ -4546,12 +4440,9 @@ func TestARaiseWithNoWindowGivesTheMoneyAlone(t *testing.T) {
 	}
 }
 
-// The activity's window of 10 minutes in the test environment holds a
-// session's own time, its grace of 2 and, where the workflow gave it, the
-// raise headroom past them. With 5 minutes of headroom a coding session's
-// own time ends at the card's 3 minutes left, a planner's at 10 - 5 - 2 =
-// 3; with none and no time left passed, a run from before the room window,
-// both at the window less the grace, 8. The live row holds it.
+// In a 10-minute window with a grace of 2, a session's own time ends where its room begins:
+// a coding session at the card's 3 minutes left, a planner at 10 - 5 - 2 = 3, and both at
+// 8 with no headroom and no time left passed.
 func TestASessionsOwnTimeEndsWhereItsRoomBegins(t *testing.T) {
 	ownTime := func(t *testing.T, spy *liveSpy) time.Duration {
 		t.Helper()
@@ -4758,12 +4649,9 @@ func (s *deadlineSpy) SetLiveSessionDeadline(ctx context.Context, taskID, owner 
 	return s.Store.SetLiveSessionDeadline(ctx, taskID, owner, deadline, added, budget)
 }
 
-// By hand: the workflow scheduled the session with no agent time added to
-// the card's cap, and an extend of 2 minutes reached the row before the
-// session's start. The session's first tick takes it: the live row's
-// deadline moves 2 minutes past the 3 the workflow gave, inside the
-// window's 5 of headroom, and the agent hears of the 2 minutes. A session
-// the workflow scheduled with the extend already counted moves nothing.
+// An extend of 2 minutes that reached the row before the session's start is taken at its
+// first tick: the deadline moves 2 past the workflow's 3 and the agent hears of it. A
+// session scheduled with the extend already counted moves nothing.
 func TestARaiseBeforeTheSessionsStartLengthensItAtItsFirstTick(t *testing.T) {
 	for name, tc := range map[string]struct {
 		counted time.Duration
@@ -4839,14 +4727,9 @@ func untilRoomLine(w *fakeWorkerEndpoint, wait time.Duration) context.Context {
 	return ctx
 }
 
-// By hand: the workflow scheduled the session with no agent time added and
-// 3 minutes left; factoryd stops while the session runs, and an extend of 2
-// minutes reaches the card's row before the next factoryd reattaches. The
-// reattached session takes it at its first tick, past the time added its
-// live row counts: its deadline moves 2 minutes past the live row's, and
-// the agent hears of them. A row an older factoryd wrote counts no time
-// added: the reattach reads the card's row, extend included, and moves
-// nothing.
+// An extend of 2 minutes that reaches the card while factoryd is down is taken at the
+// reattached session's first tick, and the agent hears of it. A row an older factoryd wrote
+// counts no time added, so the reattach reads the card's row and moves nothing.
 func TestARaiseDuringARestartLengthensTheReattachedSession(t *testing.T) {
 	for name, tc := range map[string]struct {
 		older bool
@@ -4924,10 +4807,8 @@ func (s lateRaise) Task(ctx context.Context, id string) (Task, bool, error) {
 	return t, ok, err
 }
 
-// By hand: a session of 2 seconds whose card gets 2 more minutes after its
-// last tick before the deadline takes them at the tick after it, before its
-// wall clock trips: the deadline moves 2 minutes and the agent hears of
-// them, and the session runs on.
+// A raise of 2 minutes after the last tick before the deadline is taken at the next tick,
+// before the wall clock trips: the deadline moves and the session runs on.
 func TestARaiseInTheLastTickBeforeTheDeadlineIsTaken(t *testing.T) {
 	runner, _, _, store := soloRig(t, supervisedTask("t2"))
 	spy := &deadlineSpy{Store: store}
@@ -4950,10 +4831,8 @@ func TestARaiseInTheLastTickBeforeTheDeadlineIsTaken(t *testing.T) {
 	}
 }
 
-// By hand: a session of a second with no tick to take a raise reads an
-// event past its deadline, after the card got 2 more minutes: the event
-// takes them before the wall clock trips, so the session runs on, its log
-// held until a stop that never comes, and its deadline is 2 minutes later.
+// An event read past the deadline takes a pending raise of 2 minutes before the wall clock
+// trips, so the session runs on with a deadline 2 minutes later.
 func TestAnEventPastTheDeadlineTakesARaiseFirst(t *testing.T) {
 	runner, kube, _, store := soloRig(t, supervisedTask("t2"))
 	spy := &deadlineSpy{Store: store}
@@ -5036,13 +4915,8 @@ func (s *deadlineSpy) past() bool {
 	return len(s.deadlines) > 0 && time.Now().After(s.deadlines[0])
 }
 
-// By hand: a session of a second trips spend_no_push at its first tick (1
-// EUR spent of 5 at its start, 2.50 more after it: 62.5 percent of the 4
-// left), and the check-in's conversation answers continue once the
-// deadline passed, after the card got 2 more minutes. The raise counts
-// before the wall clock does: the deadline moves 2 minutes, and the session
-// runs on past five more ticks, where the old deadline would have tripped
-// it at the first.
+// A raise that lands during a check-in whose answer comes after the deadline counts before
+// the wall clock does: the deadline moves 2 minutes and the session runs on.
 func TestARaiseDuringACheckinCountsBeforeTheWallClock(t *testing.T) {
 	runner, kube, _, store := soloRig(t, supervisedTask("t2"))
 	tk := store.tasks["t2"]
@@ -5092,10 +4966,8 @@ func TestARaiseDuringACheckinCountsBeforeTheWallClock(t *testing.T) {
 	<-done
 }
 
-// By hand: another attempt took the session's live row over, and the card
-// got 2 more minutes past the deadline; the superseded attempt reads an
-// event past it. It takes the raise into its own clocks, but the row is the
-// new owner's: its deadline stays where the session's start wrote it.
+// A superseded attempt takes a raise into its own clocks but leaves the live row's deadline
+// to the new owner.
 func TestASupersededSessionWritesNoDeadline(t *testing.T) {
 	runner, kube, _, store := soloRig(t, supervisedTask("t2"))
 	spy := &deadlineSpy{Store: store}
@@ -5143,10 +5015,8 @@ func TestASupersededSessionWritesNoDeadline(t *testing.T) {
 	<-done
 }
 
-// By hand: factoryd stops while the session runs, and a fund of 1.50 EUR
-// reaches the card before the next factoryd reattaches. The reattached
-// session takes it at its first tick, past the budget its live row counts:
-// the agent hears of the money.
+// A fund of 1.50 EUR that reaches the card while factoryd is down is told to the reattached
+// session at its first tick, past the budget its live row counts.
 func TestAFundDuringARestartIsToldToTheReattachedSession(t *testing.T) {
 	runner, kube, _, store := soloRig(t, supervisedTask("t2"))
 	runner.tick = 50 * time.Millisecond
@@ -5224,10 +5094,8 @@ func startsFrom(t *testing.T, committer, given string, set func(*forgejoHub)) (t
 	return chat.calls == 1 && spendTripSeen(hub), podEnv(kube.podAt(0))["START_WIP"]
 }
 
-// A card whose earlier sessions spent 1 of its 5 EUR has 4 left when its next
-// session starts, so the line is 0.6 x 4 = 2.4 EUR of the session's own spend.
-// At 2.1 EUR spent by the session (3.1 of 5 in all, past the 3.0 a lifetime
-// weighing would use) nothing trips; at 2.5 it does.
+// A card that spent 1 of 5 EUR before the session has 4 left, so the line is 0.6 x 4 = 2.4
+// EUR of the session's own spend. At 2.1 nothing trips, at 2.5 it does.
 func TestRunSessionWeighsSpendFromTheCardsSpendAtItsStart(t *testing.T) {
 	runner, hub, kube, _, chat, store, _ := liveRig(t, CheckinResponse{Text: `{"decision":"continue","reason":"it is making progress"}`})
 	tk := store.tasks["t2"]
@@ -5276,11 +5144,8 @@ func interimChain(h *forgejoHub, n int) {
 	h.parents[below] = "b0"
 }
 
-// An interim push grants no push credit, whatever the input names as the
-// start: a session that starts on an interim head, named or not (a retry of
-// a dead attempt, a run from before the gate), and spends past the line with
-// nothing pushed trips spend_no_push. One that starts on a session's push
-// does not.
+// An interim push grants no push credit: a session that starts on an interim head and spends
+// past the line with nothing pushed trips spend_no_push. One that starts on a push does not.
 func TestRunSessionOnAnInterimHeadKeepsSpendNoPush(t *testing.T) {
 	for _, tc := range []struct {
 		name, committer, given string
@@ -5405,10 +5270,8 @@ func TestRunSessionOfAReportNeverTripsSize(t *testing.T) {
 	}
 }
 
-// A small card past its bound, in a project whose process has a plan
-// track: the check-in's replan stops the session, its work in progress
-// pushed and kept, and the result carries the text the planner cuts the
-// rest from.
+// On a small card past its bound in a project with a plan track, the check-in's replan stops
+// the session, keeps its work in progress and returns the text the planner cuts from.
 func TestRunSessionCheckinReplanStopsTheSession(t *testing.T) {
 	runner, hub, kube, _, chat, store, objects := liveRig(t, CheckinResponse{Text: `{"decision":"replan","reason":"the rest is two packages"}`})
 	runner.stopWait = 10 * time.Second
@@ -5637,10 +5500,9 @@ func (s *pressingStore) TakeLiveSession(ctx context.Context, taskID, from, to st
 	return s.Store.TakeLiveSession(ctx, taskID, from, to)
 }
 
-// A press that lands once the registration read took the session's hold
-// ask sends no second ask: the session stops once, on its own read, and
-// the press answers that it stops. A press after the session ended finds
-// none and signals the card's run.
+// A press that lands once the registration read took the session's hold ask sends no
+// second ask: the session stops once and the press answers that it stops. A press after the
+// end signals the card's run.
 func TestAPressRacingTheRegistrationReadSendsNoSecondAsk(t *testing.T) {
 	runner, _, kube, _, _, store, objects := liveRig(t)
 	card := store.tasks["t2"]
@@ -6193,11 +6055,9 @@ func checkinRig(t *testing.T, answer string) (*Runner, *forgejoHub, *fakeKube, *
 	return liveRig(t, CheckinResponse{Text: answer})
 }
 
-// A check-in that asks a human stops the pod before the coding
-// conversation starts: nothing of the session is spent, the pushed result
-// the pod's log was scripted to hold is never read, and the outcome
-// carries the ask's reason and the record of the conversation that ran
-// under the class's review model.
+// A check-in that asks a human stops the pod before the coding conversation starts: nothing
+// is spent, the scripted pushed result is never read, and the outcome carries the ask's
+// reason.
 func TestRunSessionCheckinHumanStopsBeforeTheConversation(t *testing.T) {
 	finding := "the objective contradicts the review"
 	runner, _, kube, worker, chat, _, objects := checkinRig(t,
@@ -6258,12 +6118,9 @@ func TestRunSessionCheckinHandoverRunsTheConversation(t *testing.T) {
 	}
 }
 
-// The #2110 shape at the next session's start: an answer's change request
-// sent the conflict finding to the gate's check-in. The session starts on
-// the branch's head c9, on which the timeline holds Forgejo's refusal to
-// merge main, so neither the check-in's answer tool nor its persona offers
-// a reverify, and its statement says the conflict; its handover runs the
-// session.
+// A session that starts on a branch whose timeline holds Forgejo's refusal to merge main
+// offers no reverify in the check-in's tool or persona, and the statement says the conflict.
+// Its handover runs the session.
 func TestRunSessionGateCheckinOffersNoReverifyOnAMergeConflict(t *testing.T) {
 	finding := "the pull request no longer merges into main: main moved under it"
 	runner, hub, _, _, chat, store, objects := checkinRig(t,
@@ -6365,10 +6222,8 @@ func TestRunSessionCheckinDropped(t *testing.T) {
 	})
 }
 
-// The parent session's record is delivered whole to the pod for its copy,
-// while the check-in's statement sees only the tail: the policy's cut,
-// advanced past the partial line the cut lands in. The check-in's
-// card_facts reads the session's own card.
+// The parent's record reaches the pod whole, while the check-in's statement sees only the
+// tail, cut at the policy's length and advanced past the partial line.
 func TestRunSessionCheckinParentRecord(t *testing.T) {
 	record := "HEAD-OF-THE-FIRST-LINE " + strings.Repeat("a", 30_000) + "\nTHE-SECOND-LINE\nTHE-THIRD-LINE\n"
 	finding := "the objective contradicts the review"
@@ -6404,11 +6259,8 @@ func TestRunSessionCheckinParentRecord(t *testing.T) {
 	}
 }
 
-// A start check-in never outlives its session: with 2 seconds of agent
-// time and the default 30-minute cap, the slow conversation's evidence
-// call is cut where the answer's reserve begins and its answer call at the
-// session's deadline, the time cap's human ask, not a refused call's
-// handover past the RunSession activity's own deadline.
+// A start check-in never outlives its session: its evidence call is cut where the answer's
+// reserve begins and its answer call at the session's deadline, the time cap's human ask.
 func TestRunSessionStartCheckinStopsAtTheSessionsDeadline(t *testing.T) {
 	runner, _, _, _, chat, _, _ := checkinRig(t,
 		`{"findings":[{"text":"TasksByPR is undefined","verdict":"confirmed"}],"decision":"handover","handover":"fix the caller first"}`)
@@ -6486,10 +6338,8 @@ func TestRunSessionCheckinHumanIsNoSession(t *testing.T) {
 	}
 }
 
-// Every session pushes its brief when no check-in decided one: the input's
-// handover, the mid-session note of the session moment, or empty. The
-// worker holds the conversation's start for it, and a push that never
-// lands would stall the session for the whole wait.
+// Every session pushes its brief when no check-in decided one: the input's handover, the
+// mid-session note, or empty. The worker holds the conversation's start for the push.
 func TestRunSessionPushesTheInputsBriefWithoutACheckin(t *testing.T) {
 	for _, tc := range []struct{ name, handover string }{
 		{"empty", ""},
@@ -6529,12 +6379,9 @@ func TestRunnerToolsGatesShowTheClaimRuns(t *testing.T) {
 	}
 }
 
-// A replan's planner session reads the old cards' branches: its read
-// token covers the bot's fork beside the repository and the document
-// repository, its clone container alone gets the fork's URL and the
-// branches to fetch, and its brief carries the record's files. A planner
-// session with no branch to fetch reads the repository and the document
-// repository only.
+// A replan's planner session reads the old cards' branches: its read token covers the bot's
+// fork, its clone container alone gets the fork's URL and branches, and its brief carries the
+// record's files. With no branch to fetch it reads the repositories only.
 func TestPlannerSessionClonesTheOldBranches(t *testing.T) {
 	for _, tc := range []struct {
 		name                  string
@@ -6639,11 +6486,8 @@ func TestRunSessionPushesThePlansOpenedProofs(t *testing.T) {
 	}
 }
 
-// The opened proofs a session's clone gets are new files of the card's
-// pull request, so their lines raise the card's line bound: a small
-// integration card, bound 300 at large_lines 1000, with three opened
-// proofs of 100 lines each, is bound at 600. A second session sets the
-// same raise again and does not add it twice.
+// Opened proofs are new files of the card's pull request, so their lines raise the line
+// bound: 300 plus three proofs of 100 lines is 600. A second session does not add it twice.
 func TestRunSessionRaisesTheBoundByTheOpenedProofsLines(t *testing.T) {
 	ctx := context.Background()
 	card := Task{ID: "t1", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec", Repository: "sf/r", SHA: "abc123",
@@ -6676,11 +6520,9 @@ func TestRunSessionRaisesTheBoundByTheOpenedProofsLines(t *testing.T) {
 	}
 }
 
-// The images of a card's issue are described before its session, once
-// each: the class's vision alias looks at each on the card's account with
-// the brief's ask, a text attachment is no image, the brief push carries
-// the description under the image's name, and the next session's brief
-// takes it from the card's timeline with no second look.
+// The images of a card's issue are described once each before its session, by the vision
+// alias on the card's account. The brief carries the descriptions, and the next session's
+// brief takes them from the timeline with no second look.
 func TestRunSessionDescribesTheIssuesImagesOnce(t *testing.T) {
 	card := Task{ID: "t1", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Repository: "sf/r", SHA: "abc123", IssueNumber: 4,
 		Author: "sebastian", AuthorWriter: true, RequiredCapabilities: []string{policy.ClassCoder}, BudgetEUR: 2, Objective: "The login button is grey"}
@@ -6764,10 +6606,8 @@ func TestRunSessionDeliversThePriorStateWithTheBrief(t *testing.T) {
 	}
 }
 
-// A retry continues the dead session when it left a record, one event or
-// more: its state comes with the brief, its stop named by factoryd, and
-// the input's pushed parent gives none. A dead session that recorded no
-// event left no record: the input's parent's state comes instead.
+// A retry of a dead session that left a record gets its state, with its stop named by
+// factoryd. A dead session that recorded no event gives the input's parent's state instead.
 func TestRunSessionDeliversTheDeadSessionsState(t *testing.T) {
 	cases := map[string]struct {
 		in         SessionInput
@@ -6817,10 +6657,8 @@ func TestRunSessionDeliversTheDeadSessionsState(t *testing.T) {
 	}
 }
 
-// A parent whose approach a check-in model judged wrong followed a dead
-// end: its todo list comes labelled as the dead end's. A parent that pushed
-// finished its work: the next session gets no copy of its state. A parent
-// without a record gives none either, and the session runs on.
+// A parent whose approach a check-in judged wrong passes its todo list labelled as a dead
+// end. A parent that pushed, or one without a record, passes none.
 func TestRunSessionCarriesThePriorState(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -7027,15 +6865,9 @@ func TestRunSessionCheckinStatementsCarryThePace(t *testing.T) {
 	})
 }
 
-// A raise that lands during the check-in reaches its answer: the first
-// answer hands up on the pace it was built with, session 3 of 3 of a
-// medium card under large_lines 1000, while an extend raised the card's
-// row by one session, and the first run spent 0.35 EUR of the project's
-// judgment budget of 10. The check-in reads the row before it acts, judges
-// again on 3 + 1 = 4 sessions and 10 - 0.35 = 9.65 EUR of judgment budget
-// read again, with the line bound of 600 unchanged, and the
-// first answer opens no case: the session runs on, and the record holds
-// both runs' calls.
+// A raise that lands during the check-in reaches its answer: it judges again on 3 + 1 = 4
+// sessions and 10 - 0.35 = 9.65 EUR of judgment budget, the first answer opens no case, and
+// the session runs on.
 func TestCheckinReadsTheRaiseBeforeItHandsUp(t *testing.T) {
 	handUp := CheckinResponse{Text: `{"decision":"hand_up","reason_kind":"spend_above_policy","reason":"the work cannot be met inside its 600-line bound, and the session allowance is spent"}`}
 	rig := func(t *testing.T, second CheckinResponse) (*Runner, *scriptedChat) {
@@ -7097,10 +6929,8 @@ func TestCheckinReadsTheRaiseBeforeItHandsUp(t *testing.T) {
 	})
 }
 
-// The worker pod carries the card's line bound as LINE_BOUND: the size's
-// plan plus its proofs' lines — the same effective
-// number the gate and the supervisor read. An unsized card is bound by
-// the policy's large_lines, like every line-bound check.
+// The worker pod carries the card's line bound as LINE_BOUND, the number the gate and the
+// supervisor read. An unsized card is bound by the policy's large_lines.
 func TestWorkerPodSpecCarriesTheCardLineBound(t *testing.T) {
 	spec := sessionSpec{id: "s-1", policy: policy.Document{Risk: policy.Risk{LargeLines: 400}}}
 	pod := func(t Task) map[string]string {
@@ -7135,10 +6965,8 @@ func (c *takingChat) Call(ctx context.Context, _, _ string, _ CheckinRequest) (C
 	return CheckinResponse{Text: `{"decision":"handover","handover":"stop here"}`}, nil
 }
 
-// An attempt the session is taken from during its check-in does not act on
-// the answer, a handover or a message: the pod is the newer attempt's, so
-// it is not stopped, and the stale attempt records no end and no decision,
-// delivers no message and says nothing on the issue.
+// An attempt taken over during its check-in acts on nothing: it stops no pod and records no
+// end or decision. It delivers no message and says nothing on the issue.
 func TestStaleAttemptTakenOverDuringACheckinActsOnNothing(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -7195,11 +7023,9 @@ func (s *takeAtStore) TakeLiveSession(ctx context.Context, taskID, from, to stri
 	return s.Store.TakeLiveSession(ctx, taskID, from, to)
 }
 
-// A stale attempt's trip opens no check-in, and its wall-clock stop deletes
-// no pod, the pod started: the newer attempt takes the session at the first
-// owner check, onTrip's, for the trip, and at the second, stop()'s after
-// onTrip's, for the wall clock. Without onTrip's check the trip opens the
-// check-in; without either the wall clock deletes the pod.
+// A stale attempt's trip opens no check-in and its wall-clock stop deletes no pod. The
+// newer attempt takes the session at onTrip's owner check for the trip and stop()'s for the
+// wall clock.
 func TestStaleAttemptTripsAndStopsDoNothing(t *testing.T) {
 	for name, tc := range map[string]struct {
 		logs      string
@@ -7233,11 +7059,9 @@ func TestStaleAttemptTripsAndStopsDoNothing(t *testing.T) {
 	}
 }
 
-// The newer attempt takes the session while the stale attempt's message to
-// the pod fails: the stop that follows asks first, deletes no pod and says
-// nothing on the issue, as the newer attempt supervises on. The
-// owner checks before it are onTrip's and the one after the conversation,
-// so stop()'s is the third.
+// When the newer attempt takes the session while the stale attempt's message to the pod
+// fails, the stop that follows asks first and deletes no pod. stop()'s owner check is the
+// third.
 func TestStaleAttemptTakenOverBeforeItsStopDeletesNoPod(t *testing.T) {
 	runner, hub, kube, worker, chat, store, _ := liveRig(t, CheckinResponse{Text: `{"decision":"continue","guidance":"write the test first"}`})
 	worker.status = http.StatusInternalServerError
@@ -7263,10 +7087,8 @@ func TestStaleAttemptTakenOverBeforeItsStopDeletesNoPod(t *testing.T) {
 	}
 }
 
-// A session that ended while its row's release failed leaves the row and
-// the pod: the activity fails for Temporal to run it again, and the retry,
-// the same activity, reattaches and reads the session's own result, its
-// push on the branch.
+// A session that ended while its row's release failed leaves the row and pod. The activity
+// fails, and its retry reattaches and reads the session's own result.
 func TestSessionEndedWithAFailedReleaseIsReadByItsRetry(t *testing.T) {
 	task := Task{ID: "t6", Status: "running", Objective: "long", Repository: "sf/repo", Track: "direct"}
 	runner, kube, hub, store := soloRig(t, task)
@@ -7294,10 +7116,8 @@ func TestSessionEndedWithAFailedReleaseIsReadByItsRetry(t *testing.T) {
 	}
 }
 
-// A row another activity left — a session that ended while its release
-// failed, its pod finished with an old result or its delete pending — is no
-// session of this activity: the row goes, a fresh pod runs, and the old
-// result is never read.
+// A row another activity left is no session of this one: the row goes, a fresh pod runs and
+// the old result is never read.
 func TestARowOfAnotherActivityIsNeverReattached(t *testing.T) {
 	for _, phase := range []string{"Succeeded", "Running"} {
 		t.Run(phase, func(t *testing.T) {
@@ -7464,12 +7284,9 @@ func offersReplan(tool CheckinTool) bool {
 	return tool.Name == CheckinAnswerTool && slices.Contains(enum, CheckReplan)
 }
 
-// A session pod carries its step and requests its step's size: a small
-// step (the planner steps, the repo map, screening) 250m, 1Gi and 2Gi of
-// ephemeral storage, every other step 500m, 4Gi and 7Gi, on its container
-// and its init containers alike. The limits stay 2 CPUs and 8Gi, and the
-// emptyDirs' sizeLimits 4, 1, 8, 1 and the module cache's 8 GiB are the
-// hard stop.
+// A session pod requests its step's size on its container and init containers: a small step
+// 250m, 1Gi and 2Gi of ephemeral storage, any other 500m, 4Gi and 7Gi. The limits stay
+// 2 CPUs and 8Gi.
 func TestSessionPodRequestsItsStepsSize(t *testing.T) {
 	r := &Runner{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}}
 	task := Task{ID: "t1", Repository: "linkshort/linkshort"}
@@ -7523,10 +7340,8 @@ func TestSessionPodRequestsItsStepsSize(t *testing.T) {
 	}
 }
 
-// A card's need is the largest request of its track's steps: every step
-// of the plan track is small, so a plan card needs 1Gi, 2Gi and 250m; the
-// direct track runs coding and coding-card, 4Gi, 7Gi and 500m; a card on no
-// track needs what an unmeasured step does.
+// A card's need is the largest request of its track's steps: a plan card needs 1Gi, 2Gi and
+// 250m, the direct track 4Gi, 7Gi and 500m, and a card on no track what an unmeasured step does.
 func TestTrackNeedIsTheLargestRequestOfItsSteps(t *testing.T) {
 	r := &Runner{cfg: testRunnerConfig()}
 	small, coding := PodNeed{Storage: 2 << 30, CPU: 250, Memory: 1 << 30}, PodNeed{Storage: 7 << 30, CPU: 500, Memory: 4 << 30}

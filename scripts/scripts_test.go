@@ -176,14 +176,8 @@ func TestPullRequestJobsKeepTheirTimeoutFormatNamesAndBuildLog(t *testing.T) {
 	}
 }
 
-// A pull request starts one pod that checks it: pr.yml's job check runs
-// gofmt, go vet, gosec, govulncheck, the tests and the rolled release's
-// store tests in that order, and each step after gofmt runs when a step
-// before it failed, so one run names every fault. Main's job of the same
-// checks has the same name: the checks gate names a head's red check as
-// also red on main by the job's name. No job and no step of pr.yml and
-// ci.yml carries continue-on-error: a failed step fails its job, so the
-// check is red.
+// A pull request starts one pod that checks it. pr.yml's job check runs its steps in order and each
+// runs when an earlier one failed, so one run names every fault. No job or step carries continue-on-error.
 func TestOnePodChecksAPullRequest(t *testing.T) {
 	type job struct {
 		RunsOn          string `yaml:"runs-on"`
@@ -354,11 +348,8 @@ func TestCheckModes(t *testing.T) {
 	}
 }
 
-// checkRun(t, "with-gotestsum", "test", "./a", "TestA/sub") logs
-// "pg-test.sh gotestsum --junitfile r.xml -- -count=1 -timeout 30m -run ^TestA$/^sub$ ./a\n";
-// with no gotestsum on PATH (t.Skip when exec.LookPath("gotestsum") finds
-// the host's), checkRun(t, "test", "./a") logs
-// "pg-test.sh go run gotest.tools/gotestsum@v1.13.0 --junitfile r.xml -- -count=1 -timeout 30m ./a\n".
+// checkRun logs pg-test.sh gotestsum with the image's gotestsum and the junit file. With no gotestsum
+// on PATH it logs pg-test.sh go run gotest.tools/gotestsum instead.
 func TestCheckTestRunsTheImagesGotestsum(t *testing.T) {
 	log, err := checkRun(t, "with-gotestsum", "test", "./a", "TestA/sub")
 	if err != nil {
@@ -418,12 +409,8 @@ func gosecRun(t *testing.T, code int, extra map[string]string) (log, stderr stri
 	return string(raw), errOut.String(), err
 }
 
-// gosec runs from a short link to the checkout, inside a directory made for
-// the run and removed when it ends, so go/packages never splits a
-// package's file list into parts. It checks the packages go list names,
-// each by its directory through the link, and no directory go list leaves
-// out, as a worktree under .worktrees. Its line per checked file is left
-// out of the output, its other lines and its exit code are kept.
+// gosec runs from a short link to the checkout, inside a directory removed when the run ends, so
+// go/packages never splits a file list. It checks the packages go list names and leaves out its per-file lines.
 func TestGosecRunsFromAShortLink(t *testing.T) {
 	log, stderr, err := gosecRun(t, 0, map[string]string{".worktrees/w/w.go": "package w\n"})
 	if err != nil {
@@ -448,10 +435,8 @@ func TestGosecRunsFromAShortLink(t *testing.T) {
 	}
 }
 
-// A package whose file list from the link passes go/packages' 16383
-// characters is refused before gosec runs: 70 files of 230-character
-// names list more than that. The refusal names the package, its size and
-// the action.
+// A package whose file list from the link passes go/packages' 16383 characters is refused before gosec
+// runs. The refusal names the package, its size and the action.
 func TestGosecRefusesAPackagePastTheLimit(t *testing.T) {
 	long := map[string]string{}
 	for i := range 70 {

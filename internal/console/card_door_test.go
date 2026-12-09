@@ -25,10 +25,8 @@ func seedAsk(t *testing.T, r *rig) {
 	}
 }
 
-// The card's door: POST makes the card's thread, its first row the ask's
-// message as the inbox reads it (factoryd.PokeOf) with the choices as its
-// buttons, and an answer through the thread settles the card as the
-// inbox's buttons do, with no model call.
+// The card's door makes the card's thread on POST, with the ask's message as its first row
+// and the choices as buttons. An answer through the thread settles the card with no model call.
 func TestCardDoorOpensBoundThread(t *testing.T) {
 	r, _, g := newChatRig(t)
 	seedAsk(t, r)

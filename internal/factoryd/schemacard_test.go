@@ -357,10 +357,9 @@ func schemaCards(store *fakeStore) []Task {
 	return out
 }
 
-// TestSchemaCopierFilesCard: the pass that opens the schema pull request
-// files a card of source schema-copy for it (roadmap 187): the pull
-// request set on the row, its issue on the configuration repository,
-// the policy's task budget, ready's class and its workflow started.
+// The pass that opens the schema pull request files a card of source schema-copy for it. The card
+// has the pull request set, its issue on the configuration repository, the policy's task budget and
+// ready's class, and its workflow started.
 func TestSchemaCopierFilesCard(t *testing.T) {
 	ctx := context.Background()
 	fj, c, store, wf := cardRig(t)
@@ -407,13 +406,9 @@ func TestSchemaCopierFilesCard(t *testing.T) {
 	}
 }
 
-// A schema pull request on a project without agents, the infra project,
-// gets a human card: no workflow runs there to carry it, so the card asks
-// a person to merge it in Forgejo once its case reaches one. The card
-// links the pull request and waits for its face with no issue, its
-// question names the pull request with its link, and its one
-// question_asked row is held, labelled human for the face, and pokes
-// nobody; the second pass finds the card and files none.
+// A schema pull request on a project without agents gets a human card that asks a person to merge
+// it in Forgejo. The card holds one question_asked row, labelled human, that pokes nobody, and the
+// second pass files none.
 func TestSchemaCopierFilesAHumanCardWithoutAgents(t *testing.T) {
 	ctx := context.Background()
 	fj, c, store, wf := cardRig(t)
@@ -459,12 +454,9 @@ func TestSchemaCopierFilesAHumanCardWithoutAgents(t *testing.T) {
 	}
 }
 
-// The copier's own close of a schema pull request ends its human card
-// whichever build filed it: no workflow sees the bot's close,
-// so the copier ends the card through the intake. The ask is withdrawn by
-// factoryd, the card ends closed naming the close, and factoryd records
-// the close of the held card, which has no issue, with no forge call for
-// it; its ask reached nobody, so its withdrawal pokes nobody.
+// The copier's own close of a schema pull request ends its human card through the intake, whichever
+// build filed it. The ask is withdrawn, the card ends closed, no forge call is made for it and
+// nobody is poked.
 func TestSchemaCopierWithdrawsTheHumanCardOfAPullRequestItCloses(t *testing.T) {
 	ctx := context.Background()
 	fj, c, store, wf := cardRig(t)
@@ -704,11 +696,9 @@ func TestSchemaCopierIdempotent(t *testing.T) {
 	}
 }
 
-// A schema pull request the factory can merge lands with no card: Forgejo
-// reports it mergeable, its head has no check, and it changes the build's
-// copies alone, each to the build's bytes. The bot merges it at the head it
-// checked, and the next boot finds main's copies equal to the build's: it
-// opens nothing and files nothing.
+// A schema pull request that Forgejo reports mergeable, whose head has no check and changes the
+// build's copies alone, is merged with no card. The bot merges it at the head it checked, and the
+// next boot opens nothing and files nothing.
 func TestSchemaCopierMergesItsOwnPullRequest(t *testing.T) {
 	ctx := context.Background()
 	fj, c, store, wf := cardRig(t)
@@ -735,11 +725,9 @@ func TestSchemaCopierMergesItsOwnPullRequest(t *testing.T) {
 	}
 }
 
-// The factory merges its schema pull request only where every check holds.
-// Each refusal leaves the pull request to a human, as before: the human card
-// is filed, its info names the refusal, and the bot merges nothing unless
-// Forgejo itself refused the merge. A pull request a former pass left that
-// changes a file besides the copies, or a copy to other bytes, is not merged.
+// The factory merges its schema pull request only where every check holds, and each refusal leaves
+// it to a human. The human card is filed with the refusal in its info. A pull request that changes
+// another file or other bytes is not merged.
 func TestSchemaCopierLeavesARefusedMergeToAHuman(t *testing.T) {
 	foreign := func(change func(b map[string]string)) func(fj *cardForgejo) {
 		return func(fj *cardForgejo) {

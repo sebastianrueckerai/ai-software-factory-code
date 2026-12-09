@@ -9,10 +9,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// A project that declares a sandbox companion has it in its session: the
-// read token covers it, the clone container gets its URL and the worker
-// container is told where the clone puts it. A companion without sandbox
-// pins only: none of the three.
+// A project that declares a sandbox companion has it in its session: the read token covers it, the clone
+// container gets its URL and the worker is told where the clone puts it. A companion without sandbox pins gets none of the three.
 func TestSessionClonesTheProjectsCompanions(t *testing.T) {
 	for _, tc := range []struct {
 		name      string

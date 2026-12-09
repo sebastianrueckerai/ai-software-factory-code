@@ -89,17 +89,9 @@ func plFlagCases(t *testing.T, r *parkRig, id string) []string {
 	return keys
 }
 
-// TestDigestQuietInsideFreeze: a card in its building stage whose session
-// the provider refused 3 h 12 m in with a named reset 7 h out, a grant
-// before that session and a check-in the frozen class refused inside the
-// interval. Read at moments across the freeze — a card each, its stage
-// begun that long before now — provider_limit owns the wait, so neither
-// the quiet bound nor the check-in's or the grant's flags fire: no digest
-// holds a flag and the monitor's sweep opens no case. Ten hours in, the
-// face splits the clocks — "3 h 12 min, frozen 6 h 48 min", Total the same
-// — and its chip shows the words and the reset, a moment in Europe/Berlin
-// until the browser reads it in its own zone; the life records the frozen
-// interval by its length, the 7 h backoff. [digest_quiet_in_freeze]
+// A card whose session the provider refused, read at moments across a freeze with a named
+// reset, raises no flag, and the monitor's sweep opens no case, since provider_limit owns the
+// wait. Late in the freeze the face splits the clocks and its chip shows the reset. [digest_quiet_in_freeze]
 func TestDigestQuietInsideFreeze(t *testing.T) {
 	r := newParkRig(t)
 	ctx := context.Background()
@@ -189,17 +181,9 @@ func plFrozenVersion(r *parkRig) policy.Tree {
 	return tree
 }
 
-// TestEditWakeAtReset: the compiled gateway beside the park rig on one
-// database. The card editor's first call on the project's chat task
-// reaches the provider, which names a reset an hour out: the gateway
-// freezes the class and answers the named refusal, and the editor records
-// exactly one edit_failed row carrying the reset and sets the case's wake
-// to the reset plus its two-minute margin. The monitor's case-wake pass at
-// that wake wakes the case; the editor's next call is answered by the hold
-// itself, no provider call, and records no second row; a pass a second
-// before the wake leaves the case asleep. A check-in for the card inside
-// the same hold is refused with the reset, and the not-run record such a
-// refusal leaves raises no flag. [edit_wakes_at_reset]
+// The card editor's first call into a provider reset freezes the class, records one edit_failed
+// row and sets the case's wake to the reset plus its margin. The next call is answered by the hold
+// with no provider call, and the case-wake pass wakes the case only at the wake. [edit_wakes_at_reset]
 func TestEditWakeAtReset(t *testing.T) {
 	r := newParkRig(t)
 	ctx := context.Background()

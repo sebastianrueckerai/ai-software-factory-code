@@ -10,11 +10,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 )
 
-// [timeline_keeps_old_rows] Timeline objects keep their old rows as
-// history: a sessions/<id>/timeline.jsonl written before the change, two of
-// whose rows carry the decisions human and dropped_all, keeps every old row
-// unrewritten when the same session answers a new session moment with
-// continue, beside the one new row the answer adds.
+// [timeline_keeps_old_rows] Timeline objects keep their old rows as history. A timeline.jsonl
+// written before the change, with the decisions human and dropped_all, keeps every old row
+// unrewritten when the same session answers with continue, beside the one new row.
 func TestProofTimelineKeepsOldRows(t *testing.T) {
 	requireStoredDecisionsOnTheRungsNames(t)
 	objects := &fakeObjectStore{}

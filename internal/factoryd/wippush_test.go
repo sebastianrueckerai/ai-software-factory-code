@@ -105,11 +105,9 @@ func wipCommit(t *testing.T, dir, message string) string {
 	return wipRun(t, "-C", dir, "rev-parse", "HEAD")
 }
 
-// The moved workflow-directory rule refuses a push whose .forgejo/ tree
-// differs from the base's with the sentence a refused interim push
-// delivers to the agent: it names the directory and the action — revert
-// the change; the rule lets no agent change it. A case variant beside
-// the directory counts as the directory; a change elsewhere passes.
+// The workflow-directory rule refuses a push whose .forgejo/ tree differs from the base's.
+// The sentence names the directory and the action. A case variant counts as the directory.
+// A change elsewhere passes.
 func TestPushRuleRefusesAWorkflowDirChangeWithTheAction(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
@@ -193,11 +191,9 @@ func TestPushRuleRefusesAMisnamedMigration(t *testing.T) {
 	}
 }
 
-// The additive rule refuses an added migration or a policy schema that
-// drops, renames, retypes or sets NOT NULL, naming the file, the
-// statement and the removal's name, and a removal beside code. An added
-// column, a removal alone or beside a test, and an edit beside a
-// contraction the base already holds pass.
+// The additive rule refuses an added migration or policy schema that drops, renames,
+// retypes or sets NOT NULL, and names the file, the statement and the removal.
+// An added column, a lone removal and a contraction the base already holds pass.
 func TestPushRuleRefusesAMigrationThatRemoves(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
@@ -298,12 +294,9 @@ func TestPushRuleFitsOrRefusesTheCardBound(t *testing.T) {
 	}
 }
 
-// The rule's merge: a tree that already holds main's content — a sync
-// performed without main's ancestry — is recorded as the merge it is,
-// with the pusher's own message on the merge commit, so main's commits
-// stay main's in the pull request's diff. A sync that also deletes
-// gone.txt, which main left alone, is the same merge: the rule's three-way
-// merge deletes a path one side deletes and the other leaves alone.
+// A tree that already holds main's content is recorded as a merge with the pusher's message.
+// Main's commits stay main's in the diff. A sync that also deletes a path main left alone
+// is the same merge.
 func TestPushRuleRecordsTheSyncAsItsOwnMerge(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -362,14 +355,9 @@ func TestPushRuleRecordsTheSyncAsItsOwnMerge(t *testing.T) {
 	}
 }
 
-// SyncOnMain on a hand-built history: m0 holds a.txt "a" and b.txt "b", the
-// card's c1 adds own.txt "own" on m0, main's m1 writes a.txt "a2", and the
-// start s merges the two. An agent reset behind s to c1 holds a tree that
-// lacks a2; the synced tree is s's main content plus the agent's own
-// change, one line against m1. Without the sync the tree is 3 lines off m1
-// (own +1, a -1 +1), a revert that fits any bound of 100 unseen. A HEAD that
-// shares no history with main is refused; one git cannot read passes its
-// tree through.
+// SyncOnMain restores main's content that an agent's reset behind the start discarded, so
+// the push rule bills only the agent's own change. A HEAD that shares no history with main
+// is refused, and one git cannot read passes its tree through.
 func TestSyncOnMainRestoresMainsContentAFalseSyncDiscarded(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
@@ -480,10 +468,8 @@ func moveFixture() (base, moved func(dir string)) {
 		}
 }
 
-// The push rule bills a move by its changed lines as the worker's
-// checkpoint counts it, whatever the repository's diff.renames says: the
-// move with one line changed is 2 lines, not the 200 of a deleted and an
-// added file.
+// The push rule bills a move by its changed lines as the worker's checkpoint counts it,
+// whatever the repository's diff.renames says.
 func TestChangedLinesCountsAMoveAsTheCheckpointDoes(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	dir := t.TempDir()
@@ -779,14 +765,8 @@ func wipSteps(t *testing.T, objects *fakeObjectStore, taskID, step string) int {
 // expected check-in.
 var wipGoOn = CheckinResponse{Text: `{"decision":"continue","guidance":"go on"}`}
 
-// Every check-in ships the session's work in progress: factoryd asks
-// the pod's /wip with the session's bearer, and pushes the shipped WIP
-// — the worker's own commit on the session's start, its objects as a
-// bundle — as factoryd's own commit built from the shipped tree, to the
-// task branch, each push replacing the tip with the newest tree, so the
-// branch holds exactly one commit past the start after two check-ins,
-// and the ask that follows sees the push before it landed; exactly one
-// ask precedes each check-in.
+// Each check-in pushes the session's work in progress as factoryd's own commit built from
+// the shipped tree. Each push replaces the branch tip, and exactly one ask precedes each check-in.
 func TestInterimPushReplacesTheTaskBranchTipAtEachCheckin(t *testing.T) {
 	runner, objects, serve := wipRig(t, nil,
 		wipEdit("b.txt", "one\n"),
@@ -862,11 +842,9 @@ func TestInterimPushReplacesTheTaskBranchTipAtEachCheckin(t *testing.T) {
 
 }
 
-// The interim push runs the pushes' rule set on the diff start..WIP: a
-// WIP that changes the workflow directory is refused — the refusal
-// names the directory and the action — and nothing is pushed, the
-// branch holds the start alone. The refusal is the interim push's own
-// to tolerate: it is logged and recorded, and the check-in runs on.
+// The interim push runs the push rules on the diff from the start. A change to the workflow
+// directory is refused with a sentence that names the directory and the action, and nothing
+// is pushed. The refusal is logged and recorded, and the check-in runs on.
 func TestInterimPushRefusesAWorkflowDirChangeAndRunsOn(t *testing.T) {
 	ci := func(body string) func(dir string) {
 		return func(dir string) {
@@ -906,11 +884,9 @@ func TestInterimPushRefusesAWorkflowDirChangeAndRunsOn(t *testing.T) {
 	}
 }
 
-// A failed interim push costs the push alone, whatever failed: a pod that
-// answers 5xx or hangs past the ask, a redirect, a commit header that is no
-// commit id, a bundle header Go refuses. The failure is logged and recorded
-// at the ask scrubbed and bounded, no redirect is followed, nothing is
-// pushed, git never reads a refused header, and the check-in runs on.
+// A failed interim push costs the push alone, whatever failed: a 5xx, a hang, a redirect
+// or a bad header. The failure is logged and recorded scrubbed, nothing is pushed, and
+// the check-in runs on.
 func TestInterimPushFailureCostsThePushAlone(t *testing.T) {
 	id := "0123456789abcdef0123456789abcdef01234567"
 	upper := strings.ToUpper("fedcba9876543210fedcba9876543210fedcba98")
@@ -990,11 +966,8 @@ func TestInterimPushFailureCostsThePushAlone(t *testing.T) {
 	}
 }
 
-// The shipped body is verified as a bundle before anything is taken from
-// it: a body that is no bundle — whatever its header says it ships — is
-// refused, nothing is fetched from it, nothing is pushed, and the
-// refusal is no message to the agent: the sandbox's answer is not the
-// agent's to fix.
+// A shipped body that is no bundle is refused before anything is taken from it. Nothing
+// is pushed, and the refusal is no message to the agent, as it is not the agent's to fix.
 func TestInterimPushRefusesABodyThatIsNoBundle(t *testing.T) {
 	runner, objects, serve := wipRig(t, nil, wipEdit("b.txt", "one\n"))
 	serve.ship = func(i int, tree string) (string, []byte, error) {
@@ -1038,10 +1011,8 @@ func TestInterimPushRefusesABodyThatIsNoBundle(t *testing.T) {
 	}
 }
 
-// A malformed object inside a well-formed bundle is refused by the
-// strict index: a commit with a bad author date and a tree that holds a
-// .git entry never reach the push. The branch holds the start and
-// nothing reaches the agent.
+// The strict index refuses a malformed object inside a well-formed bundle, so it never
+// reaches the push. The branch holds the start and nothing reaches the agent.
 func TestInterimPushRefusesAMalformedObject(t *testing.T) {
 	hashObject := func(t *testing.T, seed, typ string, raw []byte) string {
 		t.Helper()
@@ -1241,15 +1212,9 @@ func (s *wipServe) shipsTree(t *testing.T, build func(seed string) (string, erro
 	s.ship = func(int, string) (string, []byte, error) { return commit, body, nil }
 }
 
-// Work too large for any card is refused before any diff or listing reads
-// it: a 16 MiB file of newlines (a 16 KB bundle that FitBound's diff
-// inflates to 700 MiB), a directory of 100,000 entries (a tree object over
-// the tree bound), 60,000 files in small directories (over the file bound
-// of the whole tree), and one 7 MiB blob under ten names (over the blob
-// bound of the whole tree). The trees are built from objects before the
-// session, so no test waits on the disk and no ask waits on the build. The
-// failing step is the size check, and git never ran diff or read-tree on
-// it.
+// Work too large for any card is refused by the size check before any diff or listing
+// reads it, whether by file size, entry count, file count or blob size.
+// Git never runs diff or read-tree on it.
 func TestInterimPushRefusesTooLargeWorkBeforeReadingIt(t *testing.T) {
 	for name, tree := range map[string]func(seed string) (string, error){
 		"file-of-newlines": func(seed string) (string, error) {
@@ -1506,10 +1471,9 @@ func TestInterimPushLosesTheLeaseToAnEndPush(t *testing.T) {
 	}
 }
 
-// A refusal reaches the session's /message scrubbed: a bearer value in the
-// agent's own file path is masked in the message and the check-in's ask. A
-// refusal the pod cannot take is logged and recorded with the delivery's
-// error scrubbed, and the ask does not name it as delivered guidance.
+// A refusal reaches the session's /message scrubbed: a bearer value in a file path is masked
+// in the message and the ask. A refusal the pod cannot take is logged and recorded scrubbed,
+// and the ask does not name it as delivered.
 func TestInterimPushRefusalMessageIsScrubbed(t *testing.T) {
 	const secret = "upstream https://user:hunter2pass@example.com/x failed; Authorization: Bearer abcdefghij0123456789xyz"
 	forgejo := func(dir string) {
@@ -1592,10 +1556,8 @@ func TestInterimPushRefusesAStartThatIsNoCommitID(t *testing.T) {
 	}
 }
 
-// A WIP that does not descend from the session's start — a commit from
-// another history, the shape no worker /wip builds — is refused: it is
-// not the session's work, whatever tree it carries. Nothing is pushed,
-// and the refusal is no message to the agent.
+// A WIP that does not descend from the session's start is refused, whatever tree it carries.
+// Nothing is pushed, and the refusal is no message to the agent.
 func TestInterimPushRefusesAWipFromAnotherHistory(t *testing.T) {
 	runner, objects, serve := wipRig(t, nil, wipEdit("b.txt", "one\n"))
 	serve.ship = func(i int, tree string) (string, []byte, error) {
@@ -1638,12 +1600,8 @@ func TestInterimPushRefusesAWipFromAnotherHistory(t *testing.T) {
 	}
 }
 
-// The pushed commit is factoryd's own, never the sandbox's: a WIP whose
-// commit carries a forged author and a message with closing keywords of
-// its own choosing lands as the commit factoryd builds from the shipped
-// tree — the factory's identity, the interim push's message, the start
-// as the only parent — and the forged commit itself never reaches the
-// branch.
+// The pushed commit is factoryd's own, never the sandbox's: a forged author and a message
+// with closing keywords do not reach the branch.
 func TestInterimPushBuildsItsOwnCommitFromTheShippedTree(t *testing.T) {
 	runner, objects, serve := wipRig(t, nil, wipEdit("b.txt", "one\n"))
 	forge := []string{"GIT_AUTHOR_NAME=Evil Agent", "GIT_AUTHOR_EMAIL=evil@sandbox.local",
@@ -1702,11 +1660,8 @@ func TestInterimPushBuildsItsOwnCommitFromTheShippedTree(t *testing.T) {
 	}
 }
 
-// The interim push fires before the check-in conversation opens: exactly
-// one /wip ask precedes the conversation's first call, the head it lands
-// records one wip_pushed timeline step carrying the commit, and the
-// ask's facts name the head, so the check-in judges the session with its
-// shipped work in hand.
+// The interim push fires before the check-in opens. One /wip ask precedes the first call,
+// the landed head records one wip_pushed step, and the ask's facts name the head.
 func TestInterimPushFiresBeforeTheCheckinAndNamesItsHead(t *testing.T) {
 	runner, objects, serve := wipRig(t, nil, wipEdit("b.txt", "one\n"))
 	chat := &wipChat{order: serve.order, answers: []CheckinResponse{{ToolName: "card_facts"}, wipContinue}}
@@ -1744,11 +1699,9 @@ func TestInterimPushFiresBeforeTheCheckinAndNamesItsHead(t *testing.T) {
 	}
 }
 
-// A push rule's refusal reaches the running session and its check-in:
-// the workflow-directory rule's sentence is posted into the session as
-// one /message — with the work still in the sandbox — and named in the
-// ask's messages, so the check-in judges the session knowing its work
-// was refused, not as the session's last line.
+// A push rule's refusal is posted into the running session as one /message while the work
+// stays in the sandbox. It is also named in the check-in's ask, so the check-in knows
+// the work was refused.
 func TestInterimPushRefusalReachesTheSessionAndItsCheckin(t *testing.T) {
 	runner, objects, serve := wipRig(t, nil, func(dir string) {
 		os.MkdirAll(filepath.Join(dir, ".forgejo", "workflows"), 0o755)
@@ -1800,10 +1753,8 @@ func TestInterimPushRefusalReachesTheSessionAndItsCheckin(t *testing.T) {
 	}
 }
 
-// The worker's staging refuses work that would revert main and does not
-// merge with it, with 409 and the refusal's sentence: the sentence reaches
-// the session as the interim push's refusal, and the timeline records it at
-// the ask.
+// When the worker's staging refuses work with a 409 and a sentence, the sentence reaches
+// the session as the interim push's refusal, and the timeline records it at the ask.
 func TestInterimPushDeliversTheWorkersRefusal(t *testing.T) {
 	runner, objects, serve := wipRig(t, nil)
 	serve.wipStatus = http.StatusConflict
@@ -1825,10 +1776,8 @@ func TestInterimPushDeliversTheWorkersRefusal(t *testing.T) {
 	}
 }
 
-// A session that dies without a result line — OOMKilled, no worker push
-// — still hands its next session the interim head: the result carries
-// the last head the check-in's interim push landed, so the card resumes
-// from the pushed branch, not from the base.
+// A session that dies without a result line still hands its successor the interim head:
+// the result carries the last landed head, so the card resumes from the pushed branch.
 func TestASessionThatDiesCarriesItsInterimHeadInItsResult(t *testing.T) {
 	runner, objects, serve := wipRig(t, nil, wipEdit("b.txt", "one\n"))
 	chat := &wipChat{order: serve.order, answers: []CheckinResponse{wipContinue}}
@@ -2254,11 +2203,9 @@ func TestCappedGitTimeoutStartsAfterTheSlot(t *testing.T) {
 	}
 }
 
-// A size trip on a session that holds finished work over the card's
-// bound loses nothing: the interim push lands the whole work although it
-// is over the bound (the end push holds that rule), and the stop names
-// the bound, the size and the files by their changed lines, the largest
-// first. A 350-line a.txt and a 20-line b.txt against a small card's 300.
+// A size trip on a session with finished work over the card's bound loses nothing. The
+// interim push lands the whole work, and the stop names the bound, the size and the files
+// by their changed lines, largest first.
 func TestSizeTripPushesWorkOverTheBoundInParts(t *testing.T) {
 	runner, objects, serve := wipRig(t, nil,
 		func(dir string) {
@@ -2391,10 +2338,8 @@ func TestWipPartsListingFailureIsUnread(t *testing.T) {
 	}
 }
 
-// A session whose end push the line bound refuses (work that came after the
-// size trip, or inside the last checkpoint window) is not lost with its
-// pod: factoryd takes the finished work through the interim push when the
-// worker reports the refusal, and the result carries the head.
+// When the line bound refuses a session's end push, factoryd takes the finished work
+// through the interim push once the worker reports the refusal, and the result carries the head.
 func TestEndPushRefusedOverTheBoundTakesTheWorkThroughTheInterimPush(t *testing.T) {
 	runner, objects, serve := wipRig(t, nil, func(dir string) {
 		os.WriteFile(filepath.Join(dir, "b.txt"), []byte(strings.Repeat("b\n", 350)), 0o644)
@@ -2529,10 +2474,8 @@ func startAtInterimWork(t *testing.T, serve *wipServe) string {
 	return head
 }
 
-// A session that starts at an over-bound interim head and adds nothing ends
-// with its end push refused over the bound and a pod with nothing past its
-// start: the work is on the branch at that start, and the result says so,
-// so the successor continues it instead of starting from main.
+// A session that starts at an over-bound interim head and adds nothing ends with the result
+// pointing at that start, so the successor continues the work instead of starting from main.
 func TestOverBoundStartWithNothingNewKeepsThePointerToTheWork(t *testing.T) {
 	runner, _, serve := wipRig(t, nil)
 	head := startAtInterimWork(t, serve)
@@ -2549,11 +2492,9 @@ func TestOverBoundStartWithNothingNewKeepsThePointerToTheWork(t *testing.T) {
 	}
 }
 
-// After a stop the worker has the pod's grace, less five seconds for its
-// result line, to hand the refused work over. A grace of 5.2 s leaves
-// 200 ms; the pod's /wip fails, so the asks end at that bound with the
-// reason, and the result line is read. Without the bound three failed
-// asks, 2 s apart, take 4 s and end on the ask's failure.
+// After a stop the worker has the pod's grace, less a margin for its result line, to hand
+// the refused work over. When the grace runs out the asks end at that bound with the reason,
+// and the result line is read.
 func TestOverBoundAskEndsWhenTheStoppedPodsGraceRunsOut(t *testing.T) {
 	runner, _, serve := wipRig(t, nil, func(dir string) {
 		os.WriteFile(filepath.Join(dir, "b.txt"), []byte(strings.Repeat("b\n", 350)), 0o644)
@@ -2601,13 +2542,9 @@ func asSuccessor(runner *Runner, objective string) {
 	store.tasks["t2"] = card
 }
 
-// The second over-bound end of a line is cut by a human: a successor that
-// continues work an earlier card left over its line bound, its objective
-// as Successor files it, and ends over the bound again escalates with its
-// line count against the bound, where the work is, and the cut, where the
-// first end closes into the successor. The branch holds b.txt, 350 lines
-// over main, against the small card's 300. When the push did not land, the
-// case says the work is not on the branch and why, its error scrubbed.
+// A successor that ends over the line bound again escalates to a human with the line
+// count against the bound, where the work is and the cut. When the push did not land,
+// the case says the work is not on the branch and why, with its error scrubbed.
 func TestSecondOverBoundEndOpensACase(t *testing.T) {
 	refusal := "push failed: " + ErrPushOverBound.Error() + ": the branch's diff against its merge base is 50 lines over the card's 300-line bound; merge main, run the checks, and push again"
 	first := []string{overBoundNote + " factory/t1 at c7", "previous session ended without a pushed commit: " + refusal}
@@ -2656,12 +2593,9 @@ func TestSecondOverBoundEndOpensACase(t *testing.T) {
 	})
 }
 
-// With nothing new on a start the line bound refuses the worker pushes
-// nothing and keeps the refusal in its summary (TestDeliverOnAnInterimHead
-// LandsOnlyAFinishedSession). The result points at the start, so a first
-// card closes into a successor that continues it, and that successor's
-// first such session already asks the human to cut the work, before any
-// session cap. The start is an interim commit, as the successor's is.
+// With nothing new on an over-bound start, the result points at the start. A first card
+// closes into a successor that continues it, and the successor's first such session already
+// asks a human to cut the work, before any session cap.
 func TestNothingNewOnAnOverBoundStartEndsInTheLineageCase(t *testing.T) {
 	summary := "no changes to push; " + ErrPushOverBound.Error() + ": the branch's diff against its merge base is 50 lines over the card's 300-line bound. " +
 		"Merge main, run the checks, and push again. If the merge cannot fit, the card closes into a successor"
@@ -2694,10 +2628,8 @@ func TestNothingNewOnAnOverBoundStartEndsInTheLineageCase(t *testing.T) {
 	}
 }
 
-// Once the bundle is in factoryd's hands the pod's grace no longer bounds
-// its push: a slot held until the worker has served the bundle and the ask's
-// deadline has passed delays the push past that deadline, and the push then
-// lands and the result reads its head.
+// Once factoryd holds the bundle, the pod's grace no longer bounds its push. A slot held
+// past the ask's deadline delays the push, which then lands and the result reads its head.
 func TestOverBoundBundleInHandOutlivesThePodsGrace(t *testing.T) {
 	runner, _, serve := wipRig(t, nil, func(dir string) {
 		os.WriteFile(filepath.Join(dir, "b.txt"), []byte(strings.Repeat("b\n", 350)), 0o644)
@@ -2913,11 +2845,8 @@ func tapLog(t *testing.T) *lockedLog {
 	return l
 }
 
-// The agent's commit is its own word that the work is worth keeping: the
-// checkpoint that shows its HEAD past the session's start starts one
-// interim push at once, no check-in needed, and it lands factoryd's own
-// commit of the shipped tree on the start. The same HEAD again starts
-// none, though no gap holds it.
+// A checkpoint that shows the agent's HEAD past the session's start starts one interim push
+// at once, with no check-in needed. The same HEAD again starts none.
 func TestAnAgentsCommitStartsOneInterimPush(t *testing.T) {
 	runner, objects, serve := commitRig(t, 0, nil, wipEdit("b.txt", "one\n"))
 	head := agentHead(1)
@@ -2950,11 +2879,8 @@ func TestAnAgentsCommitStartsOneInterimPush(t *testing.T) {
 	}
 }
 
-// A second commit inside the gap after the first commit's push waits out
-// the gap and is pushed then, replacing the tip: the branch holds one
-// commit past the start, the second commit's tree. The first push starts
-// after the pod was made, so the second ask comes at least the gap after
-// that.
+// A second commit inside the gap after the first commit's push waits out the gap and is
+// pushed then, replacing the tip. The branch holds one commit past the start.
 func TestASecondCommitInsideTheGapIsPushedAfterIt(t *testing.T) {
 	const gap = 500 * time.Millisecond
 	runner, objects, serve := commitRig(t, gap, nil,
@@ -3015,13 +2941,9 @@ func TestAHeadTheWorkerNoLongerNamesIsNotPushed(t *testing.T) {
 	}
 }
 
-// interimSlot taken by another session's push costs a commit's push no
-// wait. Taken before the ask, the session asks the pod nothing while it is
-// taken and pushes once it is free. Taken while the ask runs, the push
-// drops the bundle it got, records nothing, and asks again once the slot
-// is free and the gap is over: with no gap at once, with a gap not before
-// it, so a contended slot does not have the pod stage its work at every
-// tick.
+// A commit's push does not wait for an interim slot another session holds. Taken before
+// the ask, the session asks the pod nothing. Taken during the ask, the push drops the bundle,
+// records nothing and asks again once the slot and the gap are free.
 func TestACommitsPushSkipsATakenSlot(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
@@ -3098,10 +3020,8 @@ func TestACommitsPushSkipsATakenSlot(t *testing.T) {
 	}
 }
 
-// A commit's push the push rules refuse is the interim push's to
-// tolerate: recorded as every refusal, the session runs on to its own
-// end, and the same HEAD is not pushed again, at the next tick or the next
-// checkpoint.
+// A commit's push that the rules refuse is recorded like every refusal and the session
+// runs on. The same HEAD is not pushed again at the next tick or checkpoint.
 func TestARefusedCommitPushRunsOnAndIsNotRetried(t *testing.T) {
 	ci := func(body string) func(dir string) {
 		return func(dir string) {
@@ -3191,10 +3111,8 @@ func TestACommitsPushTheEndPushOvertookLandsNothing(t *testing.T) {
 	}
 }
 
-// An interim push replaces only the head the session's interim pushes last
-// landed, else its start: a branch another push moved since, the session's
-// end push landing first among them, keeps that push's commit, and a
-// branch deleted since is not made again.
+// An interim push replaces only the head the session's interim pushes last landed. A branch
+// another push moved keeps that commit, and a deleted branch is not made again.
 func TestAnInterimPushLeavesABranchAnotherPushMoved(t *testing.T) {
 	runner, objects, serve := wipRig(t, nil,
 		wipEdit("b.txt", "one\n"),
@@ -3232,10 +3150,8 @@ func TestAnInterimPushLeavesABranchAnotherPushMoved(t *testing.T) {
 	}
 }
 
-// A line-bound refusal of the end push while a commit's push asks the pod:
-// factoryd's own ask waits for the commit's answer, the pod holds the
-// commit's ask back (its run is over), which costs no record, and
-// factoryd's own ask lands the finished work.
+// When the end push is refused over the line bound while a commit's ask is in flight,
+// factoryd's own ask waits for it and lands the finished work.
 func TestAnOverBoundEndWithACommitsAskInFlightLandsTheFinishedWork(t *testing.T) {
 	runner, objects, serve := commitRig(t, 0, nil, func(dir string) {
 		os.WriteFile(filepath.Join(dir, "b.txt"), []byte(strings.Repeat("b\n", 350)), 0o644)
@@ -3270,10 +3186,8 @@ func TestAnOverBoundEndWithACommitsAskInFlightLandsTheFinishedWork(t *testing.T)
 	}
 }
 
-// A check-in and a commit's push take turns. One that landed is the head
-// the check-in's push leases on. One whose ask the pod answers as the
-// check-in begins is answered first: the check-in's own ask waits for it,
-// and the check-in's push is the tip, with nothing recorded as failed.
+// A check-in and a commit's push take turns. A landed push is the head the next one leases
+// on, and an ask in flight is answered first, with nothing recorded as failed.
 func TestACheckinAndACommitsPushTakeTurns(t *testing.T) {
 	for _, during := range []bool{false, true} {
 		t.Run(fmt.Sprint("during-the-ask=", during), func(t *testing.T) {
@@ -3320,10 +3234,8 @@ func TestACheckinAndACommitsPushTakeTurns(t *testing.T) {
 	}
 }
 
-// The pod the node's memory guard killed after a commit's push landed
-// lost only what came after it: the result's commit is the pushed head,
-// the next session's handover names it as the last push, and the next
-// session starts from it, an interim commit.
+// A pod killed after a commit's push landed loses only what came after it. The result's
+// commit is the pushed head, and the next session starts from it.
 func TestAPodDeathAfterACommitsPushKeepsTheCommit(t *testing.T) {
 	runner, objects, serve := commitRig(t, 0, nil, wipEdit("b.txt", "one\n"))
 	kube := runner.kube.(*fakeKube)
@@ -3496,11 +3408,8 @@ func reattach(t *testing.T, runner *Runner, session string) (SessionResult, erro
 	})
 }
 
-// A factoryd restart reattaches to a session whose commit's interim push
-// had landed. The session's start is the commit its pod was made with, not
-// the branch's head the push moved, and that head is the session's last
-// push: a check-in's interim push and a commit's push land on it, and the
-// end push's commit is still the result.
+// A factoryd restart reattaches to a session whose commit's push landed. The start stays the
+// pod's commit, the pushed head is the last push, and the end push's commit is still the result.
 func TestARestartKeepsTheSessionsStartAndItsLandedPush(t *testing.T) {
 	ships := []func(dir string){
 		wipEdit("b.txt", "one\n"),
@@ -3576,12 +3485,8 @@ func TestARestartKeepsTheSessionsStartAndItsLandedPush(t *testing.T) {
 	})
 }
 
-// A restart after the session's end push landed, its result not yet read:
-// the branch's head, which descends from the pod's start and is no interim
-// commit, is the session's start, nothing counts as its interim push, and
-// the commit's ask after the reattach, which the worker holds back once its
-// agent's run is over, records nothing and leaves the end push's commit the
-// branch's tip.
+// A restart after the end push landed but before its result was read keeps the end push's
+// commit as the branch tip. The branch head is the start and nothing counts as an interim push.
 func TestARestartAfterTheEndPushLandedKeepsIt(t *testing.T) {
 	runner, objects, serve := commitRig(t, 0, nil, wipEdit("b.txt", "one\n"))
 	session, _ := restartRig(t, runner, objects, serve, false, checkpointLine(agentHead(2))+gate2Logs+pushedLine("c1")+"\n"+resultLine(true, "pushed"))
@@ -3690,10 +3595,8 @@ func holdReceivePack(g *forgejoGit) (landing, release chan struct{}) {
 	return landing, release
 }
 
-// A factoryd that stops while a commit's push lands on the fork waits for
-// that landing before its session returns: nothing of a returned session
-// lands on the branch its next attempt leases. The landing's bound is an
-// hour, so the held landing, not the load, decides when it ends.
+// A factoryd that stops while a commit's push lands waits for that landing before the session
+// returns, so nothing of a returned session lands on the branch its next attempt leases.
 func TestADetachedSessionWaitsForItsCommitsLanding(t *testing.T) {
 	runner, objects, serve := commitRig(t, 0, nil, wipEdit("b.txt", "one\n"))
 	old := commitLandBound
@@ -3854,10 +3757,8 @@ func TestACommitsPushTheEndPushLeasedRecordsNothing(t *testing.T) {
 	}
 }
 
-// A factoryd restart reattaches to a session whose branch another history
-// took (a head that does not descend from the pod's start): the start stays
-// the pod's, so a session that finished with nothing new does not claim
-// that head as its pushed work.
+// A restart reattaches to a session whose branch another history took. The start stays the
+// pod's, so a session with nothing new does not claim that head as its pushed work.
 func TestARestartOnAForeignHeadKeepsThePodsStart(t *testing.T) {
 	runner, objects, serve := commitRig(t, time.Hour, nil)
 	session, _ := restartRig(t, runner, objects, serve, false, resultLine(true, "no changes to push"))

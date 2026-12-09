@@ -24,7 +24,8 @@ changed one, test imports included, or the whole suite when a non-Go file
 changed. A change to a `_test.go` file or to `.test-budget` adds
 `./scripts`, whose guards hold each package directory's test lines to its
 line in `.test-budget`. A count may only fall, and a commit that lowers
-one lowers its line. `pr.yml` tests a pull
+one lowers its line. A test's doc comment has at most three lines and
+names no card, issue, pull request or date. `pr.yml` tests a pull
 request's selection by the base's copy of the same script, so a pull
 request cannot pick its own tests. `CHECK_REPORT=<file> bash check test
 <suite> [<name>]` runs one package, or the one named test in it, under

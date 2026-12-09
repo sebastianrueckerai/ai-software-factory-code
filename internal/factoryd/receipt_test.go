@@ -249,10 +249,9 @@ func TestBuildMergeReceiptPastTheDiffBoundLeavesTheHashEmpty(t *testing.T) {
 	}
 }
 
-// The receipt is one document of declared fields, version 2 on every
-// receipt, its facts a nested document that carries diff_sha256 — and
-// the same records build the same bytes twice — no map-shaped output an
-// export could not read back.
+// The receipt is one document of declared fields, version 2, with its facts as
+// a nested document carrying diff_sha256. The same records build the same
+// bytes twice.
 func TestMergeReceiptBuildsIdenticallyAndCarriesItsVersion(t *testing.T) {
 	ctx := context.Background()
 	fj := &gateForgejo{diff: receiptDiff, merged: true, mergeCommit: "m1", head: "c1"}
@@ -329,10 +328,9 @@ func receiptDigest(t *testing.T, store *fakeStore, taskID string) (MergeReceipt,
 	return got, string(b)
 }
 
-// The merge gate records the card's receipt on its merge (roadmap 66),
-// and a gate that runs its merge again — a retry after a merge whose
-// answer was lost, a human's merge found merged — writes nothing over
-// the receipt the first run recorded.
+// The merge gate records the card's receipt on its merge. A gate that runs its
+// merge again, as a retry or on a human's merge found merged, writes nothing
+// over the first receipt.
 func TestMergeGateRecordsTheReceiptOnce(t *testing.T) {
 	ctx := context.Background()
 	fj := &gateForgejo{diff: receiptDiff, mergeStatus: []int{200}, mergeCommit: "m-f1"}
@@ -360,10 +358,9 @@ func TestMergeGateRecordsTheReceiptOnce(t *testing.T) {
 	}
 }
 
-// The webhook's prDecided records a merged human card's receipt and posts
-// it as the pull request's one receipt comment (the Intake.MergeReceipt
-// callback), and a redelivered webhook records nothing over it and posts
-// nothing; a close without a merge records and posts nothing at all.
+// The webhook's prDecided records a merged human card's receipt and posts it as
+// the pull request's one receipt comment. A redelivered webhook, or a close
+// without a merge, records and posts nothing more.
 func TestPRDecidedRecordsTheReceiptOnce(t *testing.T) {
 	ctx := context.Background()
 	fj := &gateForgejo{diff: receiptDiff, merged: true, mergeCommit: "m1", head: "c1"}
@@ -452,11 +449,9 @@ func TestCardMergedRecordsTheReceiptOnce(t *testing.T) {
 	}
 }
 
-// The run that first writes the receipt posts it as exactly one comment
-// on the pull request — every fact equal to the stored record's value,
-// the assessments labelled by source apart from the facts — and a run
-// that finds the receipt already written posts nothing, leaving exactly
-// one comment.
+// The run that first writes the receipt posts it as exactly one pull request
+// comment, facts equal to the stored record and assessments labelled apart. A
+// run that finds the receipt written posts nothing.
 func TestRecordReceiptPostsTheCommentOnce(t *testing.T) {
 	ctx := context.Background()
 	fj := &gateForgejo{diff: receiptDiff, merged: true, mergeCommit: "m1", head: "c1"}

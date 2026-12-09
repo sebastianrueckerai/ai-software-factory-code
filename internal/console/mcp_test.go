@@ -1080,10 +1080,8 @@ func TestMCPChatReadPagesForward(t *testing.T) {
 	equal(t, "after 41", ids(map[string]any{"conversation": 2, "after": 41}, false), span(42, 45))
 }
 
-// chat_read stops at a whole message before its text passes 60 KiB and
-// says more, so after reads on: three messages of 25 KiB answer two
-// (50 KiB; a third makes 75), then the third; one message alone past the
-// bound still answers, so a read always moves on.
+// chat_read stops at a whole message before its text passes 60 KiB and says more, so a later read
+// goes on. One message alone past the bound still answers, so a read always moves on.
 func TestMCPChatReadCapsItsText(t *testing.T) {
 	r, srv, bearer := mcpRig(t)
 	for _, n := range []int{25 << 10, 25 << 10, 25 << 10, 70 << 10} {
@@ -1115,10 +1113,8 @@ func TestMCPChatReadCapsItsText(t *testing.T) {
 	}
 }
 
-// chat_read's bound holds for the answer's bytes, not the text's: a page
-// of markup answers its < as they are, and a quote's escape counts. Two
-// 30 KiB pages of < answer one (each 30,722 bytes as JSON; two pass
-// 61,440 by 4), then the second with 1 KiB of quotes (2,050 bytes).
+// chat_read's bound holds for the answer's bytes, not the text's, so escaped markup and quotes
+// count at their JSON size. Two large pages of markup answer one at a time.
 func TestMCPChatReadCapsItsAnswerBytes(t *testing.T) {
 	r, srv, bearer := mcpRig(t)
 	for _, text := range []string{strings.Repeat("<", 30<<10), strings.Repeat("<", 30<<10), strings.Repeat(`"`, 1<<10)} {

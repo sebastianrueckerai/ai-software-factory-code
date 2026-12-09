@@ -195,11 +195,9 @@ func TestRunSessionNudgesTheRunningSession(t *testing.T) {
 	}
 }
 
-// Three delivered nudges with no file change in between end the session
-// as a redirect on loop, on the check-in's refusal and not on a model
-// answer: the stopped worker pushes its work in progress, the timeline
-// holds the loop, and the next session's brief the line naming what the
-// session repeated.
+// Three delivered nudges with no file change in between end the session as a redirect on loop,
+// on the check-in's refusal and not on a model answer. The stopped worker pushes its work in
+// progress, and the next session's brief names what the session repeated.
 func TestRunSessionLoopEndsAfterThreeNudges(t *testing.T) {
 	kube := newFakeKube()
 	objects := &fakeObjectStore{}
@@ -394,12 +392,9 @@ func TestMessageKeepsSessionRunning(t *testing.T) {
 	}
 }
 
-// After a delivered message, 24 commands without a write trip repetition,
-// stuck: the check-in is asked again with the stuck line after the
-// delivered guidance. Its handover is the stuck rule's retry_stronger; off
-// the start rung ("m") there is no climb in place, so the session stops,
-// the issue says why, and the stuck line leads the findings the next
-// session starts from. Both check-in steps are on the timeline.
+// After a delivered message, 24 commands without a write trip the stuck rule and the check-in is
+// asked again with the stuck line. Off the start rung there is no climb in place, so the session
+// stops and the stuck line leads the findings the next session starts from.
 func TestRunSessionCheckinMessageArmsStuckRule(t *testing.T) {
 	objects := &fakeObjectStore{}
 	runner, hub, _ := newTestRunner(t, supervisedTask("t2"), newFakeKube(), objects)
@@ -448,11 +443,9 @@ func TestRunSessionCheckinMessageArmsStuckRule(t *testing.T) {
 	}
 }
 
-// The pod runs on during the check-in: the 10 commands it made then wait in
-// the stream with its time from before the message and count for nothing
-// after it. Of the 24 it makes after the message, the 24th trips, stuck:
-// the snapshot's findings are the last 20 commands, ls 38 to ls 57, and
-// the stuck line.
+// Commands the pod makes during the check-in wait in the stream and count for nothing after it.
+// The 24th command after the message trips the stuck rule, and the findings are the last 20
+// commands and the stuck line.
 func TestCommandsBufferedDuringTheCheckinDoNotCount(t *testing.T) {
 	runner, _, _, store := soloRig(t, supervisedTask("t2"))
 	chat := &scriptedChat{answers: []CheckinResponse{
@@ -476,13 +469,9 @@ func TestCommandsBufferedDuringTheCheckinDoNotCount(t *testing.T) {
 	}
 }
 
-// A stuck trip's handover climbs in place on the start rung: the judge
-// says the session is stuck, code picks the model. The worker gets the
-// climb as the supervisor's guidance, under the profile that renders
-// plain text, with the stronger model, and the session goes on to push:
-// a direct card's session and a plan card's alike, whose start profiles
-// render a brief and refuse text. TestRunSessionCheckinMessageArmsStuckRule
-// is the stop where no climb is possible.
+// A stuck trip's handover climbs in place on the start rung: the judge says the session is
+// stuck and code picks the stronger model. The worker gets the climb as the supervisor's
+// guidance, and the session goes on to push, for a direct card and a plan card alike.
 func TestStuckTripHandoverClimbs(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -552,10 +541,8 @@ func TestStuckTripHandoverClimbs(t *testing.T) {
 	}
 }
 
-// A switch the worker refuses is no switch: the alias goes back to the
-// rung the session ran on, nothing records model_switched, and the
-// session ends as the climb's stop, whose next session starts on the
-// stronger model from the work in progress.
+// A switch the worker refuses is no switch. The alias goes back to the rung the session ran on,
+// no model_switched is recorded, and the session ends as the climb's stop.
 func TestStuckTripHandoverRefusedRestoresTheAlias(t *testing.T) {
 	objects := &fakeObjectStore{}
 	runner, hub, store := newTestRunner(t, supervisedTask("t2"), newFakeKube(), objects)
@@ -593,13 +580,9 @@ func TestStuckTripHandoverRefusedRestoresTheAlias(t *testing.T) {
 	}
 }
 
-// The climb is the judge's answer and covers what the pod did during its
-// conversation, as the message does: the 24 commands stamped between the
-// message and the climb wait in the stream and count for nothing after it.
-// Of the 24 stamped after the climb, the 24th (ls 95) trips, stuck (no
-// write since the message); on the stronger rung the judge's handover
-// stops the session, and the snapshot's findings are ls 76 to ls 95 and
-// the stuck line.
+// The climb covers what the pod did during its conversation, as the message does. Commands
+// stamped between the message and the climb count for nothing after it, and the 24th command
+// after the climb trips the stuck rule, whose findings are the last 20 commands and the stuck line.
 func TestCommandsQueuedDuringTheClimbDoNotCount(t *testing.T) {
 	runner, _, _, store := soloRig(t, supervisedTask("t2"))
 	chat := &scriptedChat{answers: []CheckinResponse{
@@ -676,10 +659,9 @@ func TestStuckTripHumanAnswerAsksTheHuman(t *testing.T) {
 	}
 }
 
-// A stuck trip whose judge gives no answer (its provider refuses the
-// call, or no model is under the check-in's purpose) takes the stuck
-// rule's climb with the stuck line as its reason: in place on the start
-// rung, else a stop on retry_stronger whose comment says why.
+// A stuck trip whose judge gives no answer takes the stuck rule's climb with the stuck line as
+// its reason. It climbs in place on the start rung, else stops on retry_stronger with a
+// comment that says why.
 func TestStuckTripWithoutAJudgedAnswerClimbs(t *testing.T) {
 	stuck := "stuck after the supervisor's message: repetition: 24 tool calls and commands without a file change"
 	logs := func(end string) string { return commands(0, 24) + commands(24, 24) + end }
@@ -804,11 +786,9 @@ func TestNoHalfWay(t *testing.T) {
 	}
 }
 
-// A stuck trip asks the check-in like any trip: its statement lists every
-// message delivered this session and the stuck line after them; a second
-// conversation sees the session's earlier message (review minor 4). Its
-// handover stops the session off the start rung, and the issue holds the
-// two messages and the stop.
+// A stuck trip asks the check-in like any trip. Its statement lists every message delivered this
+// session and the stuck line, and a second conversation sees the earlier message. The issue
+// holds the messages and the stop.
 func TestStuckTripAsksTheCheckinWithEveryMessage(t *testing.T) {
 	runner, _, hub, _ := soloRig(t, supervisedTask("t2"))
 	chat := &scriptedChat{answers: []CheckinResponse{
@@ -926,12 +906,9 @@ func TestPushTokenOneFailedAnswerThenASuccess(t *testing.T) {
 	}
 }
 
-// A push refused mid-card re-asks at a higher ordinal, and the answer to
-// each ask is a token minted under a fresh name: a re-mint of the refused
-// name would fail (Forgejo takes one token of a name) and a re-post of the
-// refused secret would die at the next push (issue 1836). A leftover of
-// the name — the session factoryd lost — blocks no fresh mint, and every
-// minted name revokes with the card's other tokens at its end.
+// A push refused mid-card re-asks at a higher ordinal, and each ask gets a token minted under a
+// fresh name. A leftover token of a name blocks no fresh mint, and every minted name revokes
+// with the card's other tokens at its end.
 func TestRefusedPushReaskMintsAFreshOwnToken(t *testing.T) {
 	task := Task{ID: "t1", Status: "running", Objective: "fix it", Repository: "sf/x", SHA: "abc123", BudgetEUR: 2, Track: "direct"}
 	runner, _, hub, _ := soloRig(t, task)
@@ -1153,11 +1130,9 @@ func TestPushAnsweredDuringACheckin(t *testing.T) {
 	}
 }
 
-// A writer's steer reaches the task's running session on the message path:
-// the worker gets the text, marked as the writer's, under the human
-// responder's step with the session's bearer, and the timeline a message
-// step naming the writer. The project agent's message answers under the
-// model responder's step. A task with no session running here is refused.
+// A writer's steer reaches the task's running session on the message path. The worker gets the
+// text marked as the writer's and the timeline names the writer, and the project agent's message
+// answers under the model responder's step. A task with no session running is refused.
 func TestMessageSessionReachesTheRunningSession(t *testing.T) {
 	kube := newFakeKube()
 	objects := &fakeObjectStore{}
@@ -1232,10 +1207,8 @@ func TestMessageResponderSplitsBySender(t *testing.T) {
 	}
 }
 
-// A writer's message to a card whose session is in its start check-in is
-// refused as such, naming since when, not as a card between sessions; the
-// check-in hands over, the agent runs, and once the session ended the
-// card is between sessions again.
+// A writer's message to a card whose session is in its start check-in is refused as such, naming
+// since when. Once the session ended the card is between sessions again.
 func TestMessageSessionNamesAStartingSession(t *testing.T) {
 	runner, _, _, worker, chat, _, _ := checkinRig(t, `{"decision":"handover","handover":"start from the tests"}`)
 	begun := time.Now()
@@ -1271,10 +1244,9 @@ func TestMessageSessionNamesAStartingSession(t *testing.T) {
 	}
 }
 
-// Every message a writer sends through the card's chat goes to the worker
-// as the writer's words under the message responder's step, and every
-// supervisor message under the guidance's: the harness puts a step's
-// standing text before the first message of that step.
+// Every writer message through the card's chat goes to the worker under the message responder's
+// step, and every supervisor message under the guidance's step. The harness puts a step's
+// standing text before its first message.
 func TestMessagesGoUnderTheirSteps(t *testing.T) {
 	runner, kube, _, _ := soloRig(t, supervisedTask("t2"))
 	worker := &fakeWorkerEndpoint{status: http.StatusNoContent}
@@ -1301,11 +1273,8 @@ func TestMessagesGoUnderTheirSteps(t *testing.T) {
 	}
 }
 
-// Each ask's push token carries its own name, so a re-ask mints while the
-// token it replaced still lives, and a reconcile — a re-cut's cleanup among
-// them — revokes them all with the card's other tokens, and no other
-// card's: a card whose id only starts with this one's, and the live token
-// of the card mid-run beside it, keep theirs.
+// Each ask's push token carries its own name. A reconcile revokes all of the card's tokens and
+// no other card's, so a card whose id only starts with this one's keeps its token.
 func TestReconcileRevokesEveryPushTokenOfTheCardAlone(t *testing.T) {
 	runner, _, hub, _ := soloRig(t, Task{ID: "t1", Status: "running", Objective: "o", Repository: "sf/x", Track: "direct"})
 	hub.tokens = []TokenRef{

@@ -7,10 +7,8 @@ import (
 	"testing"
 )
 
-// Every test file of the package is of package factoryd. One file of
-// package factoryd_test makes go vet compile the package with all its tests
-// as one unit, near 4 GB in one process, where it otherwise type-checks
-// them in about 1 GB.
+// Every test file of the package is of package factoryd. One file of package factoryd_test makes go
+// vet compile the package with all its tests as one unit, near 4 GB in one process.
 func TestNoExternalTestPackage(t *testing.T) {
 	files, err := filepath.Glob("*_test.go")
 	if err != nil {

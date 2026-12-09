@@ -76,13 +76,8 @@ func TestConcurrentMigratorsApplyEachFileOnce(t *testing.T) {
 	}
 }
 
-// The spend repair: the final settlement of 2026-09-29 20:38:20Z added
-// LiteLLM's figure onto 41 tasks settled before the ledger existed, whose
-// spend already held it, so a settled task whose spend differs from its
-// ledger sum gets that sum. Done and failed tasks from before finished_at
-// was stamped get it from their last audit row or session, else from
-// created_at, so the final settlement sees them. It runs on an empty
-// database too: the ledger is the policy schema's.
+// A settled task whose spend differs from its ledger sum gets that sum. Done and failed tasks from
+// before finished_at was stamped get it from their last audit row or session, else from created_at. It runs on an empty database too.
 func TestSpendRepairMigration(t *testing.T) {
 	dsn := schematest.DSN(t, "spendrepair")
 	db, err := sql.Open("pgx", dsn)
@@ -160,11 +155,8 @@ func TestSpendRepairMigration(t *testing.T) {
 	}
 }
 
-// The finished check (roadmap 271): a final row without its finish time
-// first gets its gate_since, else its created_at, and the check refuses
-// from then on any write that ends a task without the stamp — the SQL
-// close that left #568's card in no column fails where it happens, and
-// the write that carries its stamp goes through.
+// A final row without its finish time first gets its gate_since, else its created_at. The check then
+// refuses any write that ends a task without the stamp, and a write that carries its stamp goes through.
 func TestFinalFinishedAtMigration(t *testing.T) {
 	dsn := schematest.DSN(t, "finishedcheck")
 	db, err := sql.Open("pgx", dsn)
@@ -218,10 +210,8 @@ func TestFinalFinishedAtMigration(t *testing.T) {
 	}
 }
 
-// The answer-once migration keeps the earliest of two rows naming the same
-// task and answer comment and drops the later one, so its unique index
-// builds on a table the old timing left a duplicate in. Another task's,
-// another comment's, another kind's and a comment-less row all stay.
+// The answer-once migration keeps the earliest of two rows naming the same task and answer comment and
+// drops the later one, so its unique index builds. Rows of another task, comment or kind all stay.
 func TestEventsAnswerOnceMigration(t *testing.T) {
 	dsn := schematest.DSN(t, "answeronce")
 	db, err := sql.Open("pgx", dsn)
@@ -318,10 +308,8 @@ func TestFactoryCloseConfirmedMigration(t *testing.T) {
 	}
 }
 
-// The alert-unjudged migration judges the SigNoz alerts left open by a task
-// that ended: a null-verdict alert row on a done, failed or closed task
-// reads unjudged by factoryd. A task still waiting, a verdict a person gave
-// and a row of another kind stay as they are.
+// The alert-unjudged migration judges the alerts left open by a task that ended: a null-verdict alert
+// row on a done, failed or closed task reads unjudged. A waiting task, a given verdict and other kinds stay.
 func TestAlertUnjudgedOnEndMigration(t *testing.T) {
 	dsn := schematest.DSN(t, "alertunjudged")
 	db, err := sql.Open("pgx", dsn)
@@ -373,11 +361,8 @@ func TestAlertUnjudgedOnEndMigration(t *testing.T) {
 	}
 }
 
-// The import-pr migration gives each import row the pull request of its
-// project's last project_filed event when that event names the row's
-// remote. A row whose last filing named another remote, a row with no
-// filing, one that records a pull request already and an export row keep
-// theirs.
+// The import-pr migration gives each import row the pull request of its project's last project_filed
+// event when that event names the row's remote. Other rows and export rows keep theirs.
 func TestImportPRMigration(t *testing.T) {
 	dsn := schematest.DSN(t, "importpr")
 	db, err := sql.Open("pgx", dsn)
@@ -528,10 +513,8 @@ func TestAskCaseIDsMigrationGivesOneAskToOneCase(t *testing.T) {
 	}
 }
 
-// The card-hold migration applies on an empty database, as a re-seed runs
-// it, and again over its own columns: the hold's columns stand, a hold
-// whose release card is no card is refused, and a task row without a hold
-// reads none.
+// The card-hold migration applies on an empty database and again over its own columns. The hold's
+// columns stand, a hold whose release card is no card is refused, and a task row without a hold reads none.
 func TestCardHoldMigration(t *testing.T) {
 	db, err := sql.Open("pgx", schematest.DSN(t, "cardhold"))
 	if err != nil {
@@ -571,12 +554,8 @@ func TestCardHoldMigration(t *testing.T) {
 	}
 }
 
-// The successor revision migration gives each plan card's successor filed
-// before successors carried a revision the one its chain's plan card ran
-// against: t-a ran at revision 2, so its successor and that successor's
-// successor read 2. t-b never started, so its successor stays 0; a
-// successor that holds a revision keeps it, and one without a key stays 0.
-// A second run changes nothing.
+// The successor revision migration gives each plan card's old successor the revision its chain's plan
+// card ran against. A successor that holds a revision or has no key is kept, and a second run changes nothing.
 func TestSuccessorPlanRevisionMigration(t *testing.T) {
 	db, err := sql.Open("pgx", schematest.DSN(t, "successorrevision"))
 	if err != nil {
@@ -638,11 +617,8 @@ func TestSuccessorPlanRevisionMigration(t *testing.T) {
 	}
 }
 
-// The ask-binding-life migration only lets expires_at be NULL, and the
-// next one adds the ask rows' index. Both leave every row as it was, so the
-// image of the last rolled release reads and writes its rows on it. The
-// schema takes a NULL expiry of any kind: the Go code refuses a proposal
-// without one (PutProposal).
+// The ask-binding-life migration only lets expires_at be NULL, and the next one adds the ask rows'
+// index. Both leave every row as it was. The Go code still refuses a proposal without an expiry.
 func TestAskBindingLifeMigration(t *testing.T) {
 	dsn := schematest.DSN(t, "askbindinglife")
 	db, err := sql.Open("pgx", dsn)

@@ -15,11 +15,9 @@ var pgStores = map[string]func(*testing.T) Store{
 	},
 }
 
-// A refusal that repeats the stored reason keeps the time of the first, as
-// does the count's at new numbers, a new reason restarts it. The
-// admission's stamp clears both too, and an admitted card takes no reason,
-// though a refusal read before its admission writes one. The board's read
-// carries what the card's read does.
+// A refusal that repeats the stored reason keeps the time of the first, and a new reason
+// restarts it. The admission's stamp clears both, and an admitted card takes no reason.
+// The board's read carries what the card's read does.
 func TestSetQueueReasonKeepsTheFirstRefusalTime(t *testing.T) {
 	for name, open := range pgStores {
 		t.Run(name, func(t *testing.T) {

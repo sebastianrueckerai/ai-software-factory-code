@@ -14,10 +14,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
-// A moment reads in Europe/Berlin until the browser reads it in its own
-// zone: CET in winter, CEST in summer, its datetime the instant in UTC,
-// its layout the one time.js fills in again; the title form keeps its
-// text and carries the moment in its title.
+// A moment reads in Europe/Berlin until the browser reads it in its own zone: CET in
+// winter, CEST in summer, its datetime the UTC instant. The title form keeps its text
+// and carries the moment in its title.
 func TestMoment(t *testing.T) {
 	turn := time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC)
 	summer := time.Date(2026, 7, 1, 10, 30, 5, 0, time.UTC)
@@ -41,11 +40,9 @@ func TestMoment(t *testing.T) {
 	}
 }
 
-// time.js reads a moment again in the browser's zone, in the layout the
-// server wrote it in: under Europe/Berlin as the server wrote it, under
-// America/New_York 00:00 UTC on 25 November is 19:00 EST the day before
-// and 10:30:05 UTC on 1 July 06:30:05 EDT, and a zone with no short name
-// reads by its GMT offset. Run under node, which the test needs.
+// time.js reads a moment again in the browser's zone, in the layout the server wrote:
+// under America/New_York 00:00 UTC on 25 November is 19:00 EST the day before, and a zone
+// with no short name reads by its GMT offset. Runs under node, which the test needs.
 func TestTimeJSReadsTheBrowsersZone(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -77,12 +74,9 @@ console.log([c.localTime(turn, "2 January at 15:04 MST"), c.localTime(turn, "15:
 	}
 }
 
-// time.js's timed writes the words of each screen time in a text as its
-// <time> in the browser's zone, as timed does on the server: under
-// America/New_York the winter turn, 00:00 UTC, reads 19:00 EST the day
-// before and the summer start, 10:30 UTC, 06:30 EDT. The longer words win
-// where one holds the other, words in a tag or in code stay, and a text
-// without times stays as it was.
+// time.js's timed writes each screen time in a text as a <time> in the browser's zone, as
+// timed does on the server. The longer words win, words in a tag or in code stay, and a
+// text without times stays as it was.
 func TestTimeJSTimed(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -112,12 +106,9 @@ console.log(c.timed(text, null) === text);`
 	}
 }
 
-// timed shows each moment's UTC words in a text as the moment, in
-// Europe/Berlin until the browser reads it: a winter turn at 01:00 CET, a
-// summer start at 12:30 CEST. The longer words win where one holds the
-// other, words in an attribute or in code stay, the text around them stays
-// escaped, and a text without moments stays as it was. An RFC 3339 stamp
-// reads to the second.
+// timed shows each moment's UTC words in a text as the moment, in Europe/Berlin until the
+// browser reads it. The longer words win, words in an attribute or in code stay, the
+// text around them stays escaped, and an RFC 3339 stamp reads to the second.
 func TestTimed(t *testing.T) {
 	turn := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	summer := time.Date(2026, 7, 1, 10, 30, 0, 0, time.UTC)
@@ -144,14 +135,9 @@ func TestTimed(t *testing.T) {
 	}
 }
 
-// A card's ask shows each time it names in the browser's zone, in
-// Europe/Berlin as the server writes it: a card at the month cap opened in
-// winter goes on by itself on 1 December at 01:00 CET, its Not now says;
-// one at the day cap opened in summer resumes at 02:00 CEST, its why line
-// on the small card and the opened card says, and on 16 July at 02:00
-// CEST; an alert's card that fires since a summer morning says so at 12:30
-// CEST. The words in UTC are the agents' and the issue's (factoryd's
-// tests).
+// A card's ask shows each time it names in the browser's zone, in Europe/Berlin as the
+// server writes it: a month-cap card, a day-cap card and an alert's card each read CET or
+// CEST. The words in UTC stay the agents' and the issue's.
 func TestAnAsksTimesReadInTheBrowsersZone(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
@@ -197,10 +183,8 @@ func TestAnAsksTimesReadInTheBrowsersZone(t *testing.T) {
 	}
 }
 
-// A card's brief names its instants in the browser's zone, in the font of
-// its words: the deadline of a winter red main's fix reads 13:00:00 CET
-// and a summer alert's start 12:30:00 CEST, while the agent's view keeps
-// the UTC words its agent reads.
+// A card's brief names its instants in the browser's zone: a winter deadline reads CET
+// and a summer start CEST, while the agent's view keeps the UTC words its agent reads.
 func TestABriefsTimesReadInTheBrowsersZone(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)

@@ -13,10 +13,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// The delegate hand-over files the child on the direct track on the cheap rung,
-// a small card of source delegate with the caller as its parent and its
-// dependency, before the child's workflow starts; a caller that is not
-// running is refused.
+// The delegate hand-over files the child on the direct track on the cheap rung, a small
+// card of source delegate with its caller as parent and its dependency, before the child's
+// workflow starts. A caller not running is refused.
 func TestDelegationFilesAChildWithADependency(t *testing.T) {
 	rf := &rollForgejo{}
 	fj, _ := rf.srv(t)

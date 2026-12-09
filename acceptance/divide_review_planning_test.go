@@ -11,14 +11,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
-// TestDivideConquerReviewCoverage proves panel 9: the model reviews that
-// answered not reviewed, over the genuine answers. The store case runs
-// the Runner's ModelReview itself against a fake Forgejo and model
-// gateway: a concerns verdict judged the head and stays reviewed, a
-// refused, a failed and an unreadable answer did not, a replayed attempt
-// is one answer, a second head is its own, another repository's review
-// stays out, and a keyed row with no classification is counted unknown,
-// never an answer.
+// TestDivideConquerReviewCoverage proves panel 9: the model reviews that answered not reviewed.
+// It runs the Runner's ModelReview against a fake Forgejo and gateway and counts only genuine answers.
 func TestDivideConquerReviewCoverage(t *testing.T) {
 	t.Run("fake", func(t *testing.T) {
 		rig := newDivideRig(t, &accFigures{report: accPanelsReport()})
@@ -46,15 +40,8 @@ func TestDivideConquerReviewCoverage(t *testing.T) {
 	})
 }
 
-// TestDivideConquerPlanning proves panels 10 to 12. The store case seeds
-// plan filings through their fact payloads: a plan's rounds are the
-// highest explicit round at its closure, not its revisions (three
-// revisions, two rounds), a round filed after the closure and a legacy
-// double of a canonical revision add nothing, a card refiled in a later
-// window counts once at its original filing, a plan filed before rounds
-// keeps the unknown bucket whatever canonical row arrives after the
-// window, and another repository's plan stays out. The report's own
-// previous window and seven weeks are asserted for every name.
+// TestDivideConquerPlanning proves panels 10 to 12. The store case seeds plan filings through
+// their fact payloads and asserts rounds, refiled cards and unknown buckets for every name.
 func TestDivideConquerPlanning(t *testing.T) {
 	t.Run("fake", func(t *testing.T) {
 		rig := newDivideRig(t, &accFigures{report: accPanelsReport()})
@@ -168,13 +155,8 @@ func TestDivideConquerPlanning(t *testing.T) {
 	})
 }
 
-// TestDivideConquerMetricsCompatibility proves the page and its seam
-// keep their old figures and gain the section: the heading, the twelve
-// named panels and every proof label; the login rule, an unauthorized
-// login and an unknown project; the window's dates, their errors, the
-// 7, 28 and 90 day links and the default 28 UTC days; and the old JSON
-// keys and values unchanged beside the additive divide block, scoped to
-// the project, with measured zero, unknown and undefined apart.
+// TestDivideConquerMetricsCompatibility proves the page and its seam keep their old figures and
+// gain the section: the panels, the login rule, the window's dates and the additive divide block.
 func TestDivideConquerMetricsCompatibility(t *testing.T) {
 	figs := &accFigures{report: accPanelsReport()}
 	figs.report.Throughput = accFig(7, 6, [7]float64{})

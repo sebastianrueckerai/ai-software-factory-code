@@ -12,12 +12,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
-// [stored_human_reads_as_hand_up] The schema migration moves the stored
-// decision values of the moments' case steps onto the rungs' names — human
-// to hand_up, dropped_all to reverify — so one reader stays: after it a
-// step the store wrote before the change reads as the hand-up, with the
-// moment's grounds as its found, and a second run of the migration changes
-// nothing. Requires a disposable Postgres.
+// [stored_human_reads_as_hand_up] The schema migration moves the stored decision values of
+// the moments' case steps onto the rungs' names, so a step stored before reads as the
+// hand-up, and a second run changes nothing. Requires a disposable Postgres.
 func TestProofStoredHumanReadsAsHandUp(t *testing.T) {
 	ctx := context.Background()
 	entries, err := os.ReadDir("../schema/migrations/factoryd")

@@ -96,10 +96,9 @@ func TestWatchCardNamesTheWatcher(t *testing.T) {
 		`done {}`})
 }
 
-// set_timer says what the timer waits for. card needs the card and binds
-// the timer to it; human needs an open ask in the thread, and the refusal
-// names the action: ask with ask, then set the timer. An ask in the same
-// reply holds the thread's ask, so the timer that follows it is set.
+// set_timer says what the timer waits for. A card timer needs the card and binds to it. A
+// human timer needs an open ask in the thread, and the refusal names the action. An ask in
+// the same reply holds the thread's ask, so the timer that follows it is set.
 func TestSetTimerSaysWhatItWaitsFor(t *testing.T) {
 	r, f, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
@@ -154,14 +153,9 @@ func TestSetTimerSaysWhatItWaitsFor(t *testing.T) {
 	}
 }
 
-// A human's row that starts a turn takes the timers of its own thread
-// that wait for the human, and no other timer: that turn is the wake they
-// stood for. A typed message, a press of an unbound choice and a refused
-// press of the bound choice start such a turn. The press of the bound
-// choice that ran starts none, so the timers stand to fire at their time,
-// as they do after a wake, which runs on no row of a human. Each case
-// starts with a timer that waits for the human and one that waits for
-// its time in thread 1, and the same two in thread 2, which stay.
+// A human's row that starts a turn takes the timers of its own thread that wait for the
+// human, and no other timer. A typed message, a press of an unbound choice and a refused press
+// of the bound choice start such a turn. The press that ran starts none, and timers of another thread stay.
 func TestAHumansRowTakesTheTimersThatWaitForTheHuman(t *testing.T) {
 	const (
 		conv  = 1

@@ -70,10 +70,9 @@ func testRegistry(t *testing.T, manifests map[string]string) (*Registry, *int) {
 	return &Registry{BaseURL: srv.URL, User: "puller", Password: "pull-pw"}, &tokens
 }
 
-// A tag resolves to the index main CI pushed; its platform digest is the
-// linux/amd64 manifest inside, which a rebuild with no input change
-// repeats while the index digest does not. A plain manifest is its own
-// platform digest.
+// A tag resolves to the index main CI pushed. Its platform digest is the linux/amd64
+// manifest inside, which a rebuild with no input change repeats while the index digest does
+// not. A plain manifest is its own platform digest.
 func TestRegistryResolvesTheIndexAndItsPlatformManifest(t *testing.T) {
 	index := strings.Replace(testIndexTemplate, "IMG", sha256Of(testImageManifest), 1)
 	reg, tokens := testRegistry(t, map[string]string{
@@ -160,12 +159,9 @@ func cosignSigned(key *ecdsa.PrivateKey, repository, digest string) map[string]s
 	}
 }
 
-// The roller rolls an image only with a signature by the factory's key
-// over its digest (roadmap 46): cosign's own signature verifies; an image
-// with none, one by another key, one whose statement names another image
-// (a signature copied under this image's tag), or one whose statement was
-// altered after signing is refused by name; a registry that cannot be
-// read is an error, no refusal.
+// The roller rolls an image only with a signature by the factory's key over its digest.
+// Cosign's own signature verifies. An image with none, one by another key, one whose
+// statement names another image or was altered is refused by name. An unreadable registry is an error.
 func TestRegistryVerifiesCosignSignatures(t *testing.T) {
 	key, err := ParseSigningKey([]byte(cosignPub))
 	if err != nil {

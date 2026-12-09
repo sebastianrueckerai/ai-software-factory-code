@@ -61,17 +61,9 @@ func (g rungRig) drawn(t *testing.T, rung int, d policy.Draw, key string) {
 	}
 }
 
-// A medium card at its session cap with a review finding: rung 0 hands it
-// up, rung 1 reads one tool and answers extend with a room of 1 and a
-// dropped verdict. By hand: its 3 sessions ran, so a room of 1 lacks one
-// start, and its 10 minutes and 4.60 EUR left hold a session's worth of 5
-// minutes and 0.30 EUR; the pool holds 30 sessions and the medium card's
-// draw 2, so the start fits; the extend adds 1 session to the
-// card (raised_sessions 1) and books a pool row of rung 1 (card_extended
-// with pool true, rung 1); the answer resolves the case on rung 1, so the
-// step is rung 1's own, ended with what it read, found, did, decided and
-// cost (0.02 for the evidence call and 0.01 for the answer), and no human
-// is asked: no question row, one case_resolved signal.
+// A medium card at its session cap with a review finding is handed up by rung
+// 0, and rung 1 answers extend with a room of 1. The case resolves on rung 1
+// with its own step and no question to a human.
 func TestRung1ResolvesWithinBound(t *testing.T) {
 	g := newRungRig(t, "success")
 	g.atSessionCap(t)
@@ -123,12 +115,9 @@ func TestRung1ResolvesWithinBound(t *testing.T) {
 	}
 }
 
-// The same card with two sessions drawn already, one on rung 0 and one on
-// rung 1: the medium card's draw bound of 2 sessions, 1h and 4 EUR leaves 0
-// sessions, so the extend's start is refused naming the bound and that no
-// session's worth fits, rung 1's step ends handed
-// up with the refusal in its found and the answer's recommendation as its
-// decision, and the case goes to the human.
+// With the card's draw bound already used, rung 1's extend start is refused
+// naming the bound. The step ends handed up with the refusal in its found, and
+// the case goes to the human.
 func TestRung1RefusedDrawGoesToTheHuman(t *testing.T) {
 	g := newRungRig(t, "success")
 	g.atSessionCap(t)
@@ -161,11 +150,9 @@ func TestRung1RefusedDrawGoesToTheHuman(t *testing.T) {
 	}
 }
 
-// Rung 1's room on the agent's question is refused: a draw answers no
-// question, so the statement offers none and says to hand the case up.
-// Rung 1's extend is refused as an answer, its hand-up recommends the
-// close, nothing is drawn, and the case climbs instead of waiting open
-// with nobody on it.
+// Rung 1's room on an agent's question is refused because a draw answers no
+// question. Its hand-up recommends the close, nothing is drawn, and the case
+// climbs and does not wait open.
 func TestRung1RoomOnAnAgentsQuestionHandsItUp(t *testing.T) {
 	g := newRungRig(t, "success")
 	room := map[string]any{"decision": "extend", "draw": map[string]any{"sessions": 1, "money": true}}
@@ -190,10 +177,8 @@ func TestRung1RoomOnAnAgentsQuestionHandsItUp(t *testing.T) {
 	}
 }
 
-// A hand_up recommending close: the step ends handed up with the
-// recommendation as its decision and the grounds, the case waits at the
-// human, and the one face is one issue comment and one question_asked row
-// naming the case, whose recommendation holds the grounds.
+// A hand_up recommending close ends the step handed up, with the grounds. The
+// case waits at the human with one issue comment and one question_asked row.
 func TestRung1HandsUpRecommendation(t *testing.T) {
 	g := newRungRig(t, "success")
 	g.chat.answers = []CheckinResponse{g.handUp(t)}
@@ -222,10 +207,8 @@ func TestRung1HandsUpRecommendation(t *testing.T) {
 	}
 }
 
-// The answer's tool is forced: a decision outside the enum is refused with
-// the refusal named and asked again once, and the valid answer after it
-// resolves; two bad answers hand the case up, and Act is never called: no
-// answer row, no draw row.
+// The answer's tool is forced. A decision outside the enum is refused and asked
+// again once, and two bad answers hand the case up with Act never called.
 func TestRung1ForcedToolCall(t *testing.T) {
 	g := newRungRig(t, "success")
 	g.chat.answers = []CheckinResponse{g.answer(t, map[string]any{"decision": "teleport"}), g.answer(t, map[string]any{"decision": "extend", "draw": map[string]any{"sessions": 1, "money": true}})}
@@ -337,11 +320,9 @@ func TestRung1ExpiryClimbsOnce(t *testing.T) {
 	}
 }
 
-// A moment's own human answer is rung 1's step: the case faces the human
-// with no conversation, and the step is the moment's record. A goal
-// conflict is the human's alone and goes to rung 2 for its analysis alone;
-// any other reason goes to rung 2 too, since rung 1 never judges one stop
-// twice.
+// A moment's own human answer is rung 1's step, with no conversation. A goal
+// conflict goes to rung 2 for its analysis alone, and any other reason goes to
+// rung 2 too.
 func TestRung1MomentHumanIsItsStep(t *testing.T) {
 	for _, kind := range []string{CheckGoalConflict, CheckSpend} {
 		g := newRungRig(t, "success")
@@ -363,10 +344,8 @@ func TestRung1MomentHumanIsItsStep(t *testing.T) {
 	}
 }
 
-// A human card and a merge approval reach the trip but run no rung 1: Act
-// refuses rung 1 an answer on them. Both go to rung 2, a human card for
-// rung 2's decision or analysis, a merge for its analysis and its decision
-// on full auto.
+// A human card and a merge approval reach the trip but run no rung 1, because
+// Act refuses rung 1 an answer on them. Both go to rung 2.
 func TestRung1SkipsHumanCardsAndMergeApprovals(t *testing.T) {
 	for kind, rung := range map[CaseKind]int{CaseHumanCard: 2, CaseMergeApproval: 2} {
 		g := newRungRig(t, "success")
@@ -381,10 +360,9 @@ func TestRung1SkipsHumanCardsAndMergeApprovals(t *testing.T) {
 	}
 }
 
-// A case of sessions the platform ended goes from rung 0 to rung 2: rung 1
-// reads one card's session, and the platform's fault is no session's, so
-// no conversation runs and rung 1 records no step, while the same rig's
-// rung 1 takes pods that never started.
+// A case of sessions the platform ended goes from rung 0 to rung 2. No
+// conversation runs and rung 1 records no step, while the same rig's rung 1
+// takes pods that never started.
 func TestPlatformFaultSkipsTheCheckin(t *testing.T) {
 	for _, stop := range []Stop{
 		PlatformEndedReason(slices.Repeat([]DeathRecord{{Class: DeathPlatform, Rule: RuleGuardKill}}, 3)),
@@ -447,10 +425,8 @@ func TestRung1NoAliasGoesToRung2(t *testing.T) {
 }
 
 // Rung 1's tools are the check-in's read tools without run and git_log.
-// read_file reads the case's head through Forgejo, main's head commit when
-// the case has none, and its first line names the path and the commit it
-// read, so no answer can pass one commit's file off as another's; a path
-// outside the repository is refused.
+// read_file reads the case's head and names the path and commit it read, and a
+// path outside the repository is refused.
 func TestRung1ToolsAreReadOnlyAndReadTheHead(t *testing.T) {
 	names := toolNames(CaseEvidence())
 	if !slices.Contains(names, "read_file") || !slices.Contains(names, "grep") || slices.Contains(names, "run") || slices.Contains(names, "git_log") {
@@ -600,10 +576,9 @@ func TestSessionNoteCutsTheChecksLog(t *testing.T) {
 	}
 }
 
-// Findings first: a rung's answer that starts a session hands it the first
-// finding as its one job, the others after it in the order the gates raised
-// them, then the rung's own note; a finding the rung dropped is no job.
-// This is what keeps a survey from restarting.
+// A rung's answer that starts a session hands it the first finding as its one
+// job, the others in the order the gates raised them, then the rung's own note.
+// A finding the rung dropped is no job.
 func TestSessionNoteLeadsWithTheFindings(t *testing.T) {
 	r := &Runner{}
 	f := CaseFacts{Head: "h2", Findings: []string{"i1", "i2", "i3"}, FindingOrder: []string{"i3", "i1", "i2"},
@@ -620,10 +595,9 @@ func TestSessionNoteLeadsWithTheFindings(t *testing.T) {
 	}
 }
 
-// A session the sandbox killed for its memory reaches rung 1 with the kill
-// in its statement, and the handover it answers carries the kill beside the
-// rung's own scoped test command: the next session is told what was killed
-// and what to run instead.
+// A session the sandbox killed for its memory reaches rung 1 with the kill in
+// its statement. The handover carries the kill beside the rung's scoped test
+// command.
 func TestRung1KilledSessionHandsOverTheScopedCommand(t *testing.T) {
 	g := newRungRig(t, "success")
 	killed := &DeathRecord{Class: DeathOwnLimit, Rule: RuleMemoryLimit, Reason: "OOMKilled", ExitCode: 137, Container: "agent", LastCommand: "go test -race ./..."}
@@ -866,13 +840,9 @@ func TestRung1PanicHandsTheCaseUp(t *testing.T) {
 	}
 }
 
-// The code-written parts of a session's note are never cut: whatever the
-// source of the answer's note, a rung's or the human's console note, and
-// however long it, the findings, the checks log and the kill, the note fits
-// the run's answer bound and the parts stand whole. By hand, the worst case
-// of a rung's note: the lead of five findings of 203 bytes (14 + 203 + 19 +
-// 4 x 203 + 9 = 1057), the log's 803, the kill line's 403 and three
-// separators of 2: 2269 bytes, leaving 1731, of which the cut's mark takes 3.
+// The code-written parts of a session's note are never cut. Whatever the note's
+// source and length, it fits the answer bound and the findings, checks log and
+// kill stand whole.
 func TestSessionNoteKeepsItsCodeWrittenPartsWithinTheAnswerBound(t *testing.T) {
 	r := &Runner{}
 	f := CaseFacts{Head: "0123456789abcdef", Checks: "red", Death: &DeathRecord{Class: DeathOwnLimit, Rule: RuleMemoryLimit, Reason: "OOMKilled", LastCommand: strings.Repeat("go test ", 200)}}
@@ -956,10 +926,9 @@ func TestTheWakePassExpiresRungOneBeforeItWakesItsCase(t *testing.T) {
 	}
 }
 
-// Rung 1, then rung 2, work on a case when its due and its wake pass:
-// the heal pass, before or after the wake pass in the same minute, leaves the
-// case to the wake pass, whose expiry faces it once and tells the run the face's
-// comment. The card waits on the human.
+// When a case's due and its wake pass fall together, the heal pass leaves the
+// case to the wake pass, whichever runs first. The wake pass faces it once and
+// the card waits on the human.
 func TestAHeldCaseIsFacedAtItsDueWhicheverPassRunsFirst(t *testing.T) {
 	for _, healFirst := range []bool{true, false} {
 		ctx := context.Background()
@@ -1108,10 +1077,9 @@ func TestHandedUpByKeepsRungOnesRecommendation(t *testing.T) {
 	}
 }
 
-// A face that failed to post when rung 2's bound ended leaves the case open,
-// and the monitor posts the face when the case's wake comes: the face carries
-// what rung 1 found and recommended, not rung 0's "no resolver fits", and the
-// run is told the face's comment, as the trip returned none.
+// A face that failed to post leaves the case open, and the monitor posts it at
+// the case's wake. The face carries rung 1's finding and recommendation, and
+// the run is told the face's comment.
 func TestAFaceTheMonitorRecoversCarriesRungOnesFindingAndSignalsTheRun(t *testing.T) {
 	g := newRungRig(t, "success")
 	var clock atomic.Int64
@@ -1357,11 +1325,9 @@ func TestAHumansNoteIsCutAtTheCapAndFactorydsAdditionsAreItsOwn(t *testing.T) {
 	}
 }
 
-// The run ends a case whose face it may not know of: the face is withdrawn
-// as WithdrawQuestion withdraws a question, with one note naming why, masked,
-// the card back in review and the inbox's row settled as withdrawn. A note
-// that fails to post fails the end, and the retry posts it; an end again
-// posts none. A case with no face ends with no note.
+// Ending a case withdraws its posted face with one masked note naming why. The
+// card goes back to review and the inbox row settles as withdrawn. A failed
+// note fails the end, and the retry posts it once.
 func TestEndCaseWithdrawsAPostedFaceWithOneNote(t *testing.T) {
 	const url, bearer = "https://user:pass@host/x", "Authorization: Bearer abc123def456ghi789"
 	ctx := context.Background()
@@ -1424,10 +1390,9 @@ func TestEndCaseWithdrawsAPostedFaceWithOneNote(t *testing.T) {
 	}
 }
 
-// What factoryd adds to a note for the session is masked: the kill line of a
-// session the sandbox killed, its command carrying URL user info and a bearer
-// value, reaches a human's answer's comment masked, and so do a checks log
-// whose job names carry them and the finding that leads rung 1's note.
+// What factoryd adds to a note for the session is masked. The kill line, the
+// checks log and the finding that leads rung 1's note reach a human's
+// comment without URL user info or bearer values.
 func TestFactorydsAdditionsToANoteAreMasked(t *testing.T) {
 	const url, bearer = "https://user:pass@host/x", "Authorization: Bearer abc123def456ghi789"
 	masked := func(t *testing.T, what, s string) {
@@ -1498,11 +1463,9 @@ func TestCaseStateReadsTheStore(t *testing.T) {
 	}
 }
 
-// A case's signal is pending in the store until a send delivers it: one
-// delivered at once leaves nothing pending, and one whose send failed the
-// heal pass sends again. Rung 1's own answer, a human's console answer while
-// rung 1 holds the case, and a face whose four tries all failed each reach
-// the run once, with what they announce, and leave nothing pending.
+// A case's signal is pending in the store until a send delivers it, and the
+// heal pass sends a failed one again. Each kind of case signal reaches the run
+// once and leaves nothing pending.
 func TestCaseSignalsWaitInTheStoreUntilASendDelivers(t *testing.T) {
 	old := factoryd.FacedBackoff
 	factoryd.FacedBackoff = time.Millisecond
@@ -1653,10 +1616,9 @@ func (s *failingWake) SetCaseWake(ctx context.Context, id int64, rung int, on []
 	return s.Store.SetCaseWake(ctx, id, rung, on, at)
 }
 
-// Rung 1's step and its case's wake land together: a store whose separate
-// wake write would fail once leaves no step without a wake, so a retried trip
-// finds rung 1 at work on a case the wake pass wakes, and the heal leaves it to
-// the wake pass past ten minutes; one conversation runs.
+// Rung 1's step and its case's wake land together. A store whose wake write
+// would fail once leaves no step without a wake, and a retried trip runs one
+// conversation.
 func TestRungOnesStepNeverHoldsACaseWithoutAWake(t *testing.T) {
 	ctx := context.Background()
 	g := newRungRig(t, "success")
@@ -1682,10 +1644,9 @@ func TestRungOnesStepNeverHoldsACaseWithoutAWake(t *testing.T) {
 	}
 }
 
-// A card that cannot wait for a human gets no face: a case rung 1 holds past
-// its due on a merged card is neither faced nor woken by the wake pass, the heal
-// withdraws it, and no comment reaches the issue over three minutes of
-// passes; a face asked of a merged card ends its case with no comment.
+// A card that cannot wait for a human gets no face. A case held past its due
+// on a merged card is withdrawn by the heal and no comment reaches the issue,
+// and a face asked of a merged card ends its case.
 func TestNoFaceOnACardThatCannotWaitForAHuman(t *testing.T) {
 	ctx := context.Background()
 	g := newRungRig(t, "success")
@@ -1755,10 +1716,9 @@ func (d downSignals) Signal(context.Context, string, string, TaskSignal) error {
 	return errors.New("signal refused: https://user:pass@host")
 }
 
-// A pending case signal never ends while its sends fail for a frontend that
-// is down, however long; a failing row logs one line in caseSignalLogEvery
-// failed sends, masked; and once the frontend refuses it for good, a row
-// that failed caseSignalTries times ends.
+// A pending case signal never ends while its sends fail for a frontend that is
+// down. A failing row logs one masked line per caseSignalLogEvery sends, and
+// once the frontend refuses it for good, the row ends after caseSignalTries.
 func TestTheHealPassNeverDropsASignalForAFrontendThatIsDown(t *testing.T) {
 	ctx := context.Background()
 	var logged bytes.Buffer
@@ -1824,12 +1784,9 @@ func TestAFacedAgainCaseSendsItsNewestFace(t *testing.T) {
 	}
 }
 
-// A re-verify of a head the card has had reviewed pays for no second
-// verdict: the earlier review comes back as it was. By hand: atHead records
-// a reviewed model_review of h2, so a review of h2 with that review earlier
-// is the earlier one; of another head it is not (the model is asked, and
-// with none configured the call fails); one the check-in's verdicts ride is
-// asked again.
+// A re-verify of a head the card already had reviewed pays for no second
+// verdict, and the earlier review comes back as it was. Another head, or one
+// the check-in's verdicts ride, asks the model again.
 func TestModelReviewOfTheSameHeadReusesTheNewestVerdict(t *testing.T) {
 	g := newTripRig(t, "success")
 	g.atHead(t, false)

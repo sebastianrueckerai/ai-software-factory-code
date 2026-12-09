@@ -659,10 +659,9 @@ func TestMetricsWindowEdges(t *testing.T) {
 	}
 }
 
-// Weeks are seven aligned buckets that end where the window does: a fact
-// at SparkStart opens bucket 0, a fact just before To closes bucket 6, a
-// fact at To belongs to none. The SparkStart fact is outside the window,
-// so it counts in the spark only (all else pinned by TestMetricsFigures).
+// Weeks are seven aligned buckets that end where the window does. A fact at
+// SparkStart opens bucket 0, a fact just before To closes bucket 6, and a fact
+// at To belongs to none.
 func TestMetricsWeekBuckets(t *testing.T) {
 	s := metricsStore(t)
 	seedMetricsFigures(t, s)
@@ -689,14 +688,9 @@ func TestMetricsWeekBuckets(t *testing.T) {
 	}
 }
 
-// TestMetricsFactEventIdentities pins the event payloads' contract: one
-// row and one id per identity, whichever retry records it first, an
-// unkeyed row never dropped, and a legacy row — the migration leaves
-// every historical event — recorded as the store always recorded it.
-// A filing's extras cannot disagree with its canonical detail —
-// revision, origin and, on a card's own row, card and key come from
-// the fact — nor forge a card's membership on a revision's row, while
-// the benign extras survive and the caller's map stays its own.
+// The event payloads' contract: one row and one id per identity, an unkeyed
+// row never dropped and a legacy row recorded as before. A filing's extras
+// cannot override its canonical detail.
 func TestMetricsFactEventIdentities(t *testing.T) {
 	s := metricsStore(t)
 	ctx := context.Background()
@@ -994,14 +988,9 @@ func seedEconCard(t *testing.T, s *PGStore, repo, id, size, head string, ins, de
 	}
 }
 
-// TestDivideConquerEconomicsSQL seeds (small,100,3), (small,300,5),
-// (medium,200,5) and (medium,400,7) — size, changed lines, actual euros
-// — and pins both economics panels' table-to-report numbers: 20 EUR
-// over 1000 merged lines and the per-size fits intercepting at small
-// 2.00 and medium 3.00. The undefined states read unavailable, or are
-// named in the coverage — no variance, no card, no merged line, no
-// spend — never an invented zero, and a fit that falls with lines keeps
-// its negative intercept.
+// Both economics panels' table-to-report numbers: EUR per merged line and the
+// per-size intercepts. Undefined states read unavailable or are named in the
+// coverage, never an invented zero.
 func TestDivideConquerEconomicsSQL(t *testing.T) {
 	s := seedEconStore(t)
 	from, to := metricsTestWindow()
@@ -1156,13 +1145,9 @@ func TestDivideConquerEconomicsSQL(t *testing.T) {
 	}
 }
 
-// TestDivideConquerEconomicsWindowsSQL pins the panels' cohorts: a card
-// belongs to the span its first merge opens — window, previous window
-// or weekly bucket — and a duplicate merge re-merges it into none of
-// them. A card's euros are its whole ledger life, a row dated past the
-// window included, while the spend figure keeps reading the window's
-// rows alone; a card without a merge never enters, and the other
-// project's card answers only its own report.
+// A card belongs to the span its first merge opens, and a duplicate merge
+// re-merges it into none. A card's euros are its whole ledger life, and a card
+// without a merge never enters.
 func TestDivideConquerEconomicsWindowsSQL(t *testing.T) {
 	s := seedEconStore(t)
 	from, to := metricsTestWindow()

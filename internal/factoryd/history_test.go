@@ -219,12 +219,9 @@ func credentialHits(s string, secrets, commits []string) []string {
 	return hits
 }
 
-// A whole task, session to merge, in the Temporal test environment with
-// the real activities: no payload its history holds, and no activity
-// error, carries a credential. Every token lives inside the activity that
-// mints or reads it; the workflow passes the task id. The canary run's
-// agent echoes the merge token in its last message: the scan sees it in
-// RunSession's result, so the recording covers what the history holds.
+// A whole task, session to merge, in the Temporal test environment with the real activities:
+// no payload its history holds, and no activity error, carries a credential. The canary run's
+// agent echoes the merge token, so the scan covers what the history holds.
 func TestTaskHistoryCarriesNoCredential(t *testing.T) {
 	if hits := taskHistoryHits(t, "added the check target"); len(hits) != 0 {
 		for _, hit := range hits {

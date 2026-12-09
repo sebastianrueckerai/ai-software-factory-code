@@ -4051,17 +4051,8 @@ func TestPGStore(t *testing.T) {
 	}
 }
 
-// A build card's Ships data reaches the store and the review gate's
-// read of every card citing the ruling: the parsed ruling and clauses
-// round-trip through CreateTask's plain INSERT — the conflict clauses
-// insertTask appends (report, plan and chat cards) are all DO NOTHING
-// and none of those kinds ever carries a Ships line — and TasksByRuling
-// lists the citing cards oldest first, whatever their status.
-// Re-creating an existing card is a loud unique violation, never a
-// silent upsert that could drop its stated clauses.
-// A final card moved back to queued (a reopen) is unfinished again: its
-// finish and its spend settlement are cleared, so the settlement runs at
-// its next end. A merge still stamps its finish.
+// A final card moved back to queued (a reopen) is unfinished again. Its finish and its spend
+// settlement are cleared, so the settlement runs at its next end. A merge still stamps its finish.
 func TestPGStoreReopenClearsTheFinish(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd_reopen", "")
@@ -4184,10 +4175,8 @@ func TestPGStoreTaskImage(t *testing.T) {
 	}
 }
 
-// SwitchToPlan moves a running direct card that did not merge to the plan
-// track with the planner's class, once, and drops its open pull request's
-// number; a merged card, a plan's card, the successor that carries a plan
-// card's key and an ended card stay as they are.
+// SwitchToPlan moves a running direct card that did not merge to the plan track with the planner's
+// class, once, and drops its open pull request's number. Merged, plan, successor and ended cards stay.
 func TestSwitchToPlan(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd", `TRUNCATE tasks CASCADE`)
@@ -4500,10 +4489,8 @@ func TestPGStoreRollsAndAlertCounts(t *testing.T) {
 	}
 }
 
-// DeployedCommit (roadmap 194): the commit of a deployment's newest
-// recorded roll — the tree that was live when an alert on it fires, which
-// a signal card's filing pins as its reproduction base — and ok false for
-// a deployment with no roll.
+// DeployedCommit reads the commit of a deployment's newest recorded roll, the tree that was live when an
+// alert on it fires. It reports ok false for a deployment with no roll.
 func TestPGStoreDeployedCommit(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd", `TRUNCATE rolls`)
@@ -4529,11 +4516,8 @@ func TestPGStoreDeployedCommit(t *testing.T) {
 	}
 }
 
-// Migration 0026 on a real Postgres: the author and the agent's summary
-// on the row, a filed card queued in the intake gate, closed as a final
-// state, the info_request alert kind, projects by repository.
-// The intake switch's rows: no row reads open, a set writes the state,
-// and a second set flips it back.
+// The chat intake migration on a real Postgres: the author and summary on the row, a filed card queued
+// in the intake gate, closed as a final state, and the info_request alert kind. The intake switch reads open and flips.
 func TestPGStoreChatIntake(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd", `TRUNCATE chat_intake`)
@@ -4654,11 +4638,8 @@ func TestPGStoreIntakeAuto(t *testing.T) {
 	}
 }
 
-// The plan_proofs table on a real Postgres: a round's hold-out proposals
-// store once, the human's okay and drop decide only a proposal, the sweep
-// drops what no click can reach, the checks refuse a stored proof without
-// its test and a criterion's proof without its criterion, and the past
-// reverts are the project's own last failures, one line each.
+// The plan_proofs table on a real Postgres: a round's hold-out proposals store once, and the human's
+// okay and drop decide only a proposal. The checks refuse a proof without its test or criterion.
 func TestPGStoreProofs(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd", `TRUNCATE tasks, plan_questions, plan_proofs CASCADE`)
@@ -4991,11 +4972,8 @@ func TestFactoryCloseConfirmation(t *testing.T) {
 	}
 }
 
-// The age bound waits for Forgejo's webhook of a close, which a close of a
-// card with no issue (comment_id 0) never gets: such a row is listed at
-// any age, one of an issue only past the bound. By hand, with the heal
-// pass's two minutes: the issue-less row 10 seconds old is listed, issue
-// #31's row 10 seconds old is not, and issue #32's row 3 minutes old is.
+// The age bound waits for Forgejo's webhook of a close, which a card with no issue never gets. Such a
+// row is listed at any age, and a row with an issue only past the bound.
 func TestAFactoryCloseWithNoIssueIsListedAtOnce(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd", `TRUNCATE tasks, intake_events CASCADE`)
@@ -5063,10 +5041,8 @@ func TestPGStoreConfigRejectedAlert(t *testing.T) {
 	}
 }
 
-// NewestAlertRows keeps each fingerprint's newest row of the kind, and that
-// only when it names the namespace, oldest first: a fingerprint whose
-// newest row names none is not listed by an older row that does. "" reads
-// every namespace's.
+// NewestAlertRows keeps each fingerprint's newest row of the kind, and only when it names the namespace,
+// oldest first. An older row that names it does not list a fingerprint whose newest row names none.
 func TestPGStoreNewestAlertRows(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd", `TRUNCATE alerts`)
@@ -5236,11 +5212,8 @@ func TestPGStoreReportTasksAndScreeningAlerts(t *testing.T) {
 	}
 }
 
-// Settlement sets spent_eur to the task's ledger sum instead of adding its
-// delta: a task whose spend predates the ledger holds LiteLLM's figure in
-// spent_eur and no model row, so an added delta counted that spend twice
-// (41 tasks at the final pass of 2026-09-29 20:38:20Z). Each call reports
-// whether it changed the task's spend.
+// Settlement sets spent_eur to the task's ledger sum instead of adding its delta, so a task whose spend
+// predates the ledger is not counted twice. Each call reports whether it changed the task's spend.
 func TestPGStoreSettlesSpendFromTheLedger(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd", "")
@@ -5294,12 +5267,8 @@ func TestPGStoreSettlesSpendFromTheLedger(t *testing.T) {
 	}
 }
 
-// Card 10 of sf/app, filed at 10:00, waits for a slot from 11:00. Card 13,
-// filed after it, was admitted at 11:50 and card 12 at 12:00: 13 went
-// ahead first. Card 11, filed after it, was admitted at 10:45, before the
-// wait. Card 5, filed before it, was admitted at 11:30, which passes over
-// card 10 only when it is a resumed card. The main-fix card takes no slot
-// and another project's card is not its queue's.
+// PassedOver counts the cards filed after a waiting card that were admitted first, and the cards filed
+// before it that were admitted after the wait began and are resumed. A main-fix card or another project's card does not count.
 func TestPGStorePassedOverReadsTheCardAhead(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "passed_over", "")
@@ -5342,13 +5311,8 @@ func TestPGStorePassedOverReadsTheCardAhead(t *testing.T) {
 	}
 }
 
-// SpendAndCallsBetween sums the call costs of a task's audit rows in
-// [from, to), whatever their kind, and counts the rows, one without a
-// cost too: 0.25 + 0.10 over five rows of t1. The agent's call at 00:41
-// alone was allowed: the check-in's and the tool's are not the agent's
-// model calls, the one its caller left is no refusal, and the gateway
-// refused the one at 00:42 at the project cap. The rows at 00:40:59 and
-// at the window's end, 00:55, and t2's lie outside.
+// SpendAndCallsBetween sums the call costs of a task's audit rows in [from, to), whatever their kind, and
+// counts the rows, one without a cost too. It tells the agent's allowed calls from refused ones. Rows outside the window and other tasks' are left out.
 func TestPGStoreSpendAndCallsBetweenReadsTheWindow(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "spend_between", `TRUNCATE audit;
@@ -5388,12 +5352,8 @@ func TestPGStoreNewestCallAtReadsTheNewestRow(t *testing.T) {
 	}
 }
 
-// The month is the UTC calendar month over the ledger, standing lines left
-// out, whatever the session's zone; the cap counts as reached at the
-// month's newest refused_month_cap of a model call. Hand-derived at
-// 2026-10-01 05:00 UTC (2026-09-30 22:00 in Los Angeles): 30 on 2026-09-30
-// and a standing 10 do not count, 0.03 on 2026-10-01 and 0.01 on
-// 2026-10-02 do: 0.04.
+// The month is the UTC calendar month over the ledger, standing lines left out, whatever the session's
+// zone. The cap counts as reached at the month's newest refused_month_cap of a model call.
 func TestPGStoreMonthCap(t *testing.T) {
 	u, err := url.Parse(schematest.DSN(t, "factoryd"))
 	if err != nil {
@@ -5546,12 +5506,8 @@ func monthStore(t *testing.T) *PGStore {
 	return s
 }
 
-// The month alarm counts from the month's newest reset, as the gateway's
-// month headroom does, and reads that reset and the month's whole: 30 EUR
-// and a model call refused at the cap before the reset leave the count at
-// the 10 EUR booked after it, 40 in all, with no refusal; a refusal after
-// the reset is the month's again. The press is
-// the real clock's, the rows around it.
+// The month alarm counts from the month's newest reset, as the gateway's month headroom does. Spend and
+// a refusal before the reset leave the count at the spend booked after it, and a refusal after it is the month's again.
 func TestMonthSpendFollowsReset(t *testing.T) {
 	s, ctx := monthStore(t), context.Background()
 	now := time.Now().UTC()
@@ -5589,10 +5545,8 @@ func TestMonthSpendFollowsReset(t *testing.T) {
 	}
 }
 
-// The shipped schema takes a premium reset, which ends the premium count
-// alone: 20 EUR booked on Premium and 5 on another alias make a reset 20
-// EUR before, and it is the premium cap's newest reset of the month. The
-// press is the real clock's.
+// The shipped schema takes a premium reset, which ends the premium count alone. It is the premium
+// cap's newest reset of the month, and spend on another alias is not counted in it.
 func TestPremiumResetPassesTheSchema(t *testing.T) {
 	s, ctx := monthStore(t), context.Background()
 	now := time.Now().UTC()
@@ -5635,10 +5589,8 @@ func TestPGStoreModelAnswered(t *testing.T) {
 	}
 }
 
-// The provider answers a model again from the first call on its alias the
-// gateway allowed after since, whichever card or purpose made it: a
-// refused call, a tool's call, a call on another alias and one before
-// since count not.
+// The provider answers a model again from the first call on its alias that the gateway allowed after
+// since. A refused call, a tool's call, a call on another alias and one before since do not count.
 func TestPGStoreModelAnsweredSince(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd_answered_since", `TRUNCATE audit;
@@ -5666,10 +5618,8 @@ func TestPGStoreModelAnsweredSince(t *testing.T) {
 	}
 }
 
-// A provider refusal is the first model call an agent made since the
-// session began refused upstream or at a named provider limit, with no
-// call of it allowed since: a call before the session, a tool's call and
-// factoryd's own calls count not.
+// A provider refusal is the first model call an agent made since the session began refused upstream or
+// at a named provider limit, with no call allowed since. Earlier calls, tool calls and factoryd's own do not count.
 func TestPGStoreProviderRefusal(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd", `TRUNCATE audit;
@@ -6241,10 +6191,8 @@ func TestParentEnds(t *testing.T) {
 	}
 }
 
-// One card per issue (roadmap 298): the store refuses a second task still
-// live on the same issue number of the same repository, naming the card
-// that holds it; a final one frees the issue, and another repository's
-// same number is another issue. Identity only — likeness never judged.
+// One card per issue: the store refuses a second live task on the same issue number of the same
+// repository, naming the holder. A final card frees the issue, and another repository's number is another issue.
 func TestPGStoreOneCardPerIssue(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd", `TRUNCATE tasks CASCADE`)
@@ -6270,11 +6218,8 @@ func TestPGStoreOneCardPerIssue(t *testing.T) {
 	}
 }
 
-// One card per roadmap item (the roadmap pull of 2026-11-01): any card
-// that cites the item holds it — open or done, the issue check frees only
-// final cards — and a second filing of the item is refused naming the
-// holder. Another repository's same item is another pull; an item without
-// a card returns to the pull.
+// One card per roadmap item: any card that cites the item holds it, open or done, and a second filing
+// is refused naming the holder. Another repository's same item is another pull.
 func TestPGStoreOneCardPerRoadmapItem(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd", `TRUNCATE tasks CASCADE`)
@@ -6311,9 +6256,8 @@ func TestPGStoreOneCardPerRoadmapItem(t *testing.T) {
 	}
 }
 
-// The roadmap pull stamp (the roadmap pull of 2026-11-01): a repository's
-// last pulled head of docs/roadmap.md and when the pull read it; no row
-// before the first pull, and a later head moves it.
+// The roadmap pull stamp holds a repository's last pulled head of docs/roadmap.md and when the pull read
+// it. No row exists before the first pull, and a later head moves it.
 func TestPGStoreRoadmapPullStamp(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd", `TRUNCATE roadmap_pull`)
@@ -6371,10 +6315,8 @@ func TestPGStoreScreeningLetRun(t *testing.T) {
 	}
 }
 
-// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). A task's
-// recent sessions are its newest rows created before a time, newest
-// first, n at most; a row created at that time is not before it, another
-// task's rows are not its own, and a task with none has none.
+// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). A task's recent sessions are its newest
+// rows created before a time, newest first, n at most. Another task's rows are not its own.
 func TestRecentSessions(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd_recent_sessions", "")
@@ -6449,10 +6391,8 @@ func TestSetPlanNameRoundTrip(t *testing.T) {
 	}
 }
 
-// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). PutMergeReceipt
-// stores the task's receipt, the version-2 document whole, and
-// MergeReceipt reads it back; a second put changes nothing, and a task
-// without a receipt has none.
+// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). PutMergeReceipt stores the task's
+// receipt whole and MergeReceipt reads it back. A second put changes nothing, and a task without one has none.
 func TestMergeReceiptRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd", `TRUNCATE tasks, events CASCADE`)
@@ -6551,10 +6491,8 @@ func TestOpenPlanNamesExcludesClosedOtherProjectsAndSelf(t *testing.T) {
 	}
 }
 
-// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). OpenPlans
-// lists the project's plans without a plan_closed event in filing order,
-// a failed one too; a closed plan, another project's plan and a direct
-// card are not among them.
+// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). OpenPlans lists the project's plans
+// without a plan_closed event in filing order, a failed one too. Closed plans, other projects' plans and direct cards are left out.
 func TestOpenPlansListsTheProjectsPlansWithoutAClose(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd", `TRUNCATE tasks, events CASCADE`)
@@ -6626,16 +6564,8 @@ func TestUnnamedOpenPlansListsOnlyNamelessOpenPlans(t *testing.T) {
 
 const endedIssuesBackfill = "factoryd/20261113100000_ended_card_issues.sql"
 
-// The backfill hands the issues of ended cards that stood open to the heal
-// pass, once. The factory's closes of closed cards stand unconfirmed again
-// (c-1 and c-2, dropped cards Forgejo refused to close: 412), a closed
-// card's close of an older issue too, so the heal pass reads each issue;
-// d-1's close of a done card stays confirmed. A merged factory-PR card of
-// the agent lane gets the close its done end now writes (#1157 and #1333
-// as reverts, a template update in merged), one with a close keeps it;
-// a human-lane schema copy, a failed revert and a card with no issue get
-// none. A plan with plan_closed gets a close with no comment (#495), a
-// plan without none. A second run changes nothing.
+// The backfill hands the issues of ended cards that stood open to the heal pass, once. Closes of
+// closed cards stand unconfirmed again, and a done card's close stays confirmed. Merged agent-lane cards get the close their end now writes.
 func TestEndedCardIssuesBackfill(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd_ended_card_issues", "")
@@ -6729,10 +6659,8 @@ func putHold(t *testing.T, s *PGStore, id string, eur float64, expires string) {
 	}
 }
 
-// A call in flight holds its money in holds, not in spent_eur: the task
-// row reads net it, the point read and the list reads alike. A card of
-// 5.00 with 4.50 spent and one hold of 0.40 has 4.90 spent as the caps
-// count it and 0.10 left, its settled spend still 4.50.
+// A call in flight holds its money in holds, not in spent_eur. The task row reads net it, in the point
+// read and the list reads alike, so the caps count the hold while the settled spend stays as it was.
 func TestTaskReadNetsHolds(t *testing.T) {
 	ctx := context.Background()
 	s := heldStore(t)

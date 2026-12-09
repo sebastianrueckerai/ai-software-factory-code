@@ -3,9 +3,13 @@ package scripts
 import (
 	"bufio"
 	"bytes"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -97,4 +101,33 @@ func TestTestLinesOnlyFall(t *testing.T) {
 			t.Errorf(".test-budget names %s, which holds no test file: delete its line", key)
 		}
 	}
+}
+
+// reference is a card, issue or pull request number, or a date.
+var reference = regexp.MustCompile(`#[0-9]+|(?i:\b(card|issue|pr|pull request) [0-9]+)|\b20[0-9]{2}-[01][0-9]-[0-3][0-9]\b`)
+
+// A test's doc comment says what the test proves in at most three lines,
+// and names no card, issue, pull request or date.
+func TestTestDocCommentsAreShortAndNameNoReference(t *testing.T) {
+	fset := token.NewFileSet()
+	testSources(t, func(path string, src []byte) {
+		f, err := parser.ParseFile(fset, path, src, parser.ParseComments|parser.SkipObjectResolution)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		for _, decl := range f.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Recv != nil || !strings.HasPrefix(fn.Name.Name, "Test") || fn.Doc == nil {
+				continue
+			}
+			at := fset.Position(fn.Doc.Pos())
+			if n := fset.Position(fn.Doc.End()).Line - at.Line + 1; n > 3 {
+				t.Errorf("%s:%d: the doc comment of %s has %d lines: say what the test proves in at most 3", path, at.Line, fn.Name.Name, n)
+			}
+			if refs := reference.FindAllString(fn.Doc.Text(), -1); refs != nil {
+				t.Errorf("%s:%d: the doc comment of %s names %s: say what the test proves, not where it came from", path, at.Line, fn.Name.Name, strings.Join(refs, ", "))
+			}
+		}
+	})
 }

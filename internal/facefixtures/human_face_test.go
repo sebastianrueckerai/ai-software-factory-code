@@ -62,13 +62,9 @@ const (
 	mainRun = "Closes the card. The factory reads main's next push run, and a green one ends the queue's pause."
 )
 
-// A human card asks one thing: 2 to 4 answers in the vocabulary's words,
-// or the asker's own, each with its effect. "I did it" names the check the
-// factory runs, or says that it runs none; "Not now" keeps the card in
-// Needs you and names what waits on it. A template kind says what the
-// factory saw, with its numbers, and every card that waits for another
-// card says so first. #2101, a plan's card for a human, says what to do,
-// why a human does it and which plan waits, and offers a way out.
+// A human card asks one thing: 2 to 4 answers, each with its effect. "I did it"
+// names the check the factory runs and "Not now" names what waits. A card that
+// waits for another card says so first.
 func TestHumanCardsAskOneThing(t *testing.T) {
 	vocabulary := map[string]bool{}
 	for _, a := range factoryd.Vocabulary {
@@ -142,13 +138,9 @@ func TestAuthorWaitAsksTheAuthor(t *testing.T) {
 	}
 }
 
-// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). Every card
-// that waits on a human holds a case from its filing: each of the 19 human
-// kinds as its filer files it, a human card whose question offers no
-// answers of its own, and a card whose agent asked the issue's author. A
-// card that asks at once is in Needs you with its case at the human;
-// factoryd's own human card waits for its face with its case open. Each
-// case's face offers 2 to 4 answers.
+// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). Every card that
+// waits on a human holds a case from its filing. A card that asks at once is in
+// Needs you with its case at the human, and each case's face offers 2 to 4 answers.
 func TestEveryNeedsYouCardHoldsACase(t *testing.T) {
 	ctx := context.Background()
 	s, err := factoryd.OpenStore(ctx, schematest.DSN(t, "factoryd_human_face"))
@@ -227,11 +219,9 @@ func TestEveryNeedsYouCardHoldsACase(t *testing.T) {
 	}
 }
 
-// The platform card's ask, why line, story and face show no machine
-// artefact and none of the ladder's words, and its ask passes the filing
-// door, over every kind of death: a session's and a gate pod's of a card on
-// the card's repository and on another, a CI job's, one with no node, and
-// more than the face lists.
+// The platform card's ask, why line, story and face show no machine artefact and
+// none of the ladder's words, over every kind of death. Its ask passes the filing
+// door.
 func TestPlatformCardFaceIsPlain(t *testing.T) {
 	cards := map[string]factoryd.Task{
 		"t-own":   {ID: "t-own", Repository: facefixtures.Repository, IssueNumber: 2004},

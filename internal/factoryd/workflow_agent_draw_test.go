@@ -11,12 +11,9 @@ import (
 	client "go.temporal.io/sdk/client"
 )
 
-// A card whose session cap the project agent's change request answered,
-// recorded on a dev server before the agent-draw change: factory-chat's
-// REQUEST_CHANGES at the cap bought the fourth session as a rung 3 grant
-// (RecordGrant). It carries no agent-draw marker, so GetVersion answers
-// DefaultVersion there and the replay schedules the same activities, the
-// rung 3 grant and no AgentDraw.
+// A history recorded before the agent-draw change, where a change request at
+// the session cap bought a rung 3 grant, carries no agent-draw marker. Replay
+// schedules the same activities, the rung 3 grant and no AgentDraw.
 func TestWorkflowReplaysAnAgentChangeRequestRecordedBeforeAgentDraw(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("testdata", "devserver-agent-change-request-at-cap.json"))
 	if err != nil {

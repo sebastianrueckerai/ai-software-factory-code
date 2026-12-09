@@ -121,11 +121,9 @@ func (h heldRig) deployAct(rung int, by string) (ActResult, error) {
 	return h.r.Act(context.Background(), ActInput{TaskID: h.cardID, CaseID: h.caseID, By: by, Via: via, Rung: rung, Res: Resolution{Action: ActDeployNow, Note: "Deploy anyway"}})
 }
 
-// The keeper files the ask with the plan's states as the case's facts. By
-// hand from the rig: #1581 merged and #1602 done make 2 merged, the other
-// three cards make 5 in all, and the plan waits on #1609 running, #1610
-// queued and #1611 failed, in issue order. The hold began with the first
-// merge at 10:00. The case offers the ask's own choices.
+// The keeper files the ask with the plan's states as the case's facts: how many cards merged,
+// how many in all, and which cards the plan waits on and in what state, in issue order. The
+// case offers the ask's own choices.
 func TestRollHeldCaseHoldsThePlansStates(t *testing.T) {
 	h := newHeldRig(t, policy.AutonomyFullAuto)
 	c := caseByID(t, h.s, h.caseID)
@@ -142,9 +140,8 @@ func TestRollHeldCaseHoldsThePlansStates(t *testing.T) {
 	}
 }
 
-// A plan that joins the hold while the ask stands is named on the case at
-// the next pass: plan #1590 merged its first card at 15:40, so it opens
-// second by first merge, with 1 of 1 merged and no wait.
+// A plan that joins the hold while the ask stands is named on the case at the next pass. It opens
+// second by first merge, with its merged count and no wait.
 func TestRollHeldFactsFollowTheHold(t *testing.T) {
 	h := newHeldRig(t, policy.AutonomyFullAuto)
 	h.openHeldPlan(t, "p1590", 1590, heldAt(15, 40), nil)
@@ -234,11 +231,9 @@ func TestRollHeldStatementShowsThePlansAndTheOptions(t *testing.T) {
 	}
 }
 
-// At autonomous and full auto rung 2's deploy_now runs once as the agent
-// and resolves the case on rung 2, with no issue filed; at assisted and
-// manual no release runs and rung 2's step hands the case up: its face
-// files the card's one issue, #31, with no comment, asks with deploy_now
-// preselected beside the keeper's held row, and the card waits on a human.
+// At autonomous and full auto rung 2's deploy_now runs once as the agent and resolves the case
+// with no issue filed. At assisted and manual no release runs, rung 2 hands the case up, and its
+// face files the card's one issue and waits on a human.
 func TestRung2DeployNowRunsOrProposesByLevel(t *testing.T) {
 	for _, tc := range []struct {
 		state string
@@ -313,10 +308,9 @@ func TestHumanDeployNowRunsTheSameAction(t *testing.T) {
 
 const notRollHeld = "`deploy_now` releases a held production, and this ask is no roll hold's"
 
-// deploy_now on a case that is no roll hold's is refused with the table's
-// words: on an agent card's session cap, and on a human card of another
-// source whose question offers it, at rung 2, at rung 3 and at assisted,
-// where the refusal comes before any proposal.
+// deploy_now on a case that is no roll hold's is refused with the table's words, on an agent
+// card's session cap and on a human card of another source that offers it. At assisted the
+// refusal comes before any proposal.
 func TestDeployNowIsRefusedOnOtherCases(t *testing.T) {
 	h := newHeldRig(t, policy.AutonomyFullAuto)
 	out := h.trip(t, tripCapStop)
@@ -352,10 +346,8 @@ func TestDeployNowIsRefusedOnOtherCases(t *testing.T) {
 	}
 }
 
-// No action that runs or draws is taken on a case whose card ended, at any
-// rung and level: the human's close of the ask means Wait, and the case
-// waits for the heal pass to withdraw it. At assisted the refusal comes
-// before the proposal, so no face is touched.
+// No action that runs or draws is taken on a case whose card ended, at any rung and level. The
+// human's close of the ask means Wait, and the case waits for the heal pass to withdraw it.
 func TestNoAnswerRunsOnAnEndedCard(t *testing.T) {
 	for _, state := range []string{policy.AutonomyFullAuto, policy.AutonomyAssisted} {
 		for _, status := range []string{"done", "closed"} {

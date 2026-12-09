@@ -108,12 +108,8 @@ func caseOf(fx facefixtures.Fixture) factoryd.Case {
 	return *fx.Case
 }
 
-// Every page a card can show offers 2 to 4 answers: the pages of every
-// fixture's case, as its card's own, on a human card that waits for
-// another card, and as a helper's under its parent's card, and of every
-// fixture's request in each state of its rows, on the card's case and
-// with no case to hold it. A page no case holds offers no Not now that
-// keeps a note, for nothing keeps one there.
+// Every page a card can show offers 2 to 4 answers, on the card's case and with no case to
+// hold it. A page no case holds offers no Not now that keeps a note, for nothing keeps one.
 func TestEveryPageOffersTwoToFourAnswers(t *testing.T) {
 	type holder struct {
 		name  string
@@ -183,10 +179,9 @@ func TestEveryPageOffersTwoToFourAnswers(t *testing.T) {
 	}
 }
 
-// A criteria request offers what its rows take: with every promise met or
-// dropped, the plan's close now or the wait, which ends in the factory's
-// close only where the close check closes the plan by itself, and no card
-// to build; The work is enough only once the plan's cards are delivered.
+// A criteria request offers what its rows take. With every promise met or dropped it offers
+// the plan's close now or the wait, and no card to build. The work is enough only once the
+// plan's cards are delivered.
 func TestACriteriaRequestOffersWhatItsRowsTake(t *testing.T) {
 	i := slices.IndexFunc(facefixtures.All(), func(fx facefixtures.Fixture) bool {
 		return fx.Group == facefixtures.GroupApproval && fx.Kind == factoryd.ApprovalCriteria

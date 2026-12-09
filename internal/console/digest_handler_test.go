@@ -11,13 +11,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
-// The fold of a card's life answers a writer of the card's project with
-// the card's digest as a human reads it, a line per step, its time in
-// Europe/Berlin until the browser reads it in its own zone (10:00 UTC on
-// 18 November is 11:00 CET), with a count for
-// the finding ids and a writer's words apart, then each open case under
-// its ask, with who weighed it and what came of it in plain words, oldest
-// first, and refuses anyone else with 404.
+// The fold of a card's life answers a writer of the card's project with the card's digest in plain words,
+// a line per step, then each open case under its ask, oldest first. It shows times in Europe/Berlin and refuses anyone else with 404.
 func TestCardLifeFoldReadsTheDigestAndTheOpenCases(t *testing.T) {
 	r := newRig(t)
 	members(r)
@@ -144,13 +139,8 @@ console.log(JSON.stringify([refused.line.textContent, unsent.line.textContent, o
 	}
 }
 
-// A link to #card=<id>:life opens the fold once the drawer has settled:
-// htmx wires the swapped nodes there, after the swap's promise, and a fold
-// opened before it fires its toggle to no listener and stays on its
-// loading line. Only the settle of the link's own request on the drawer
-// opens it, once: a settle of another path, from another element or on
-// another target is passed over, and the listener leaves after its
-// settle. console.js under node, which the test needs.
+// A link to #card=<id>:life opens the fold once the drawer has settled. Only the settle of the link's own
+// request on the drawer opens it, once. Other settles are passed over, and the listener then leaves. It needs console.js under node.
 func TestCardLifeLinkOpensTheFoldOnceTheDrawerSettles(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {

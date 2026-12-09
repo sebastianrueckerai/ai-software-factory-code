@@ -12,13 +12,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// TestLabScenarioOpensAPlan proves lab_scenario_opens_plan of the
-// show-doc card (roadmap 280): the lab holds a scenario whose chat
-// opens the build plan — a turn of the seeded conversation carrying a
-// show_doc call of docs/plans/2026-09-24-build-plan.md — and the
-// scenario seeds the rig, whose own stream for that call rides the
-// view event right after the tool's block, the plan reading as the
-// lab's own document.
+// The lab holds a scenario whose chat opens the build plan with a show_doc
+// call. The scenario seeds the rig, whose stream for that call rides the view
+// event right after the tool's block.
 func TestLabScenarioOpensAPlan(t *testing.T) {
 	r, _, g := newChatRig(t)
 	withDocs(t, r, labDocs)

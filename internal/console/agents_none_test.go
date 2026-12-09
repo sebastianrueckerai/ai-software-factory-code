@@ -46,11 +46,9 @@ func infraPR(t *testing.T) (*rig, *http.Cookie, *session, factoryd.Task) {
 	return r, ck, sess, fx.Task
 }
 
-// A project that runs no agents has its board like any project: the
-// select offers it beside the code project, its status line counts the
-// card whose case waits on the human, the card stands in Needs you, and
-// the opened card offers the case's Merge it and Reject and close it to an
-// approver of the repository.
+// A project that runs no agents has its board like any project: the select
+// offers it, its status line counts the waiting card, and an approver gets the
+// case's Merge and Reject.
 func TestAProjectWithoutAgentsHasItsBoard(t *testing.T) {
 	r, ck, _, card := infraPR(t)
 	rec := r.do(httptest.NewRequest(http.MethodGet, "/?project="+infraProject, nil), ck)
@@ -78,10 +76,8 @@ func TestAProjectWithoutAgentsHasItsBoard(t *testing.T) {
 	}
 }
 
-// The card fragment names the infra project, read without a filter as
-// the stream's swap reads it, and the case's own page answers there, so
-// the carousel's arrows read the card's cases from its board: a monitor's
-// flag faced after the card's ask is its second page.
+// The card fragment names the infra project and the case's own page answers
+// there, so the carousel reads the card's cases from its board.
 func TestTheCasesOfAProjectWithoutAgentsPageOnItsBoard(t *testing.T) {
 	r, ck, _, card := infraPR(t)
 	k := r.openCases[card.ID][0]
@@ -184,14 +180,9 @@ func TestTheChatReadsTheBoardOfAProjectWithoutAgents(t *testing.T) {
 	}
 }
 
-// The chat header of a project without agents offers neither the intake
-// switch, whose roadmap pull files cards for agents, nor the level
-// control: full auto would write merge_rule auto into its file, and its
-// level stays what its project file says, so its chat offers the model no
-// set_autonomy either, and no new_card, whose every track the filing
-// refuses on it. The code project offers all four to its approver. The
-// level's door guards both ways in, the control's press and the tool's
-// run: it refuses such a project and names its project file.
+// The chat header of a project without agents offers no intake switch, no
+// level control, no set_autonomy and no new_card, and the level's door refuses
+// such a project and names its project file.
 func TestTheChatHeaderOfAProjectWithoutAgentsOffersNoAgentControl(t *testing.T) {
 	r, _, g := newChatRig(t)
 	r.repoWriters["sf/infra"] = []string{"sebastian"}

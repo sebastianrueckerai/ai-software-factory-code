@@ -79,9 +79,9 @@ func TestAHoldThatLandsAfterAdmitReadTheCardKeepsIt(t *testing.T) {
 	}
 }
 
-// The release card #2062 of plan #1915 merges: the next pull ends the hold
-// as the release card's, with factoryd's row naming it, and starts #1960.
-// Until then the card waits with the line that names its release card.
+// The merge of a held card's release card ends the hold on the next pull, with factoryd's
+// row naming it, and starts the card. Until then the card waits with a line that names its
+// release card.
 func TestTheReleaseCardsMergeEndsTheHoldAndStartsTheCard(t *testing.T) {
 	ctx := context.Background()
 	store, rec, bounded := holdFixture(t, "t-r")
@@ -107,10 +107,8 @@ func TestTheReleaseCardsMergeEndsTheHoldAndStartsTheCard(t *testing.T) {
 	}
 }
 
-// A release card that ends closed or failed releases nothing: the card
-// stays held, the line warns naming #2062, plan #1915, how it ended and
-// what a human does, a retry of a failed #2062 first, whose retry takes
-// the hold over, and no case opens and no row is written.
+// A release card that ends closed or failed releases nothing. The card stays held, the line
+// warns how it ended and what a human does, and no case opens and no row is written.
 func TestAReleaseCardThatEndsClosedOrFailedKeepsTheHold(t *testing.T) {
 	for end, fit := range map[string]string{
 		"closed": "releases the hold or holds the card on another card",
@@ -143,9 +141,8 @@ func TestAReleaseCardThatEndsClosedOrFailedKeepsTheHold(t *testing.T) {
 	}
 }
 
-// A release card that a cut turned into a plan releases nothing when the
-// plan ends done, which it does once it files its cards: the card stays
-// held, and the line warns naming #2063.
+// A release card that a cut turned into a plan releases nothing when the plan ends done.
+// The card stays held, and the line warns naming the release card.
 func TestAReleaseCardThatBecameAPlanKeepsTheHold(t *testing.T) {
 	ctx := context.Background()
 	store, rec, bounded := holdFixture(t, "t-cut", Task{ID: "t-cut", Repository: "demo/app", Kind: "agent", Track: policy.TrackPlan, Status: "done", IssueNumber: 2063})
@@ -165,9 +162,8 @@ func TestAReleaseCardThatBecameAPlanKeepsTheHold(t *testing.T) {
 	}
 }
 
-// A failed release card counts through its successor: the hold follows
-// #2062's work to #2070, which carries the plan, and #2070's end done
-// releases #1960.
+// A failed release card counts through its successor. The hold follows the release card's
+// work to the successor that carries the plan, and the successor's end done releases the card.
 func TestAFailedReleaseCardsSuccessorReleasesTheHold(t *testing.T) {
 	ctx := context.Background()
 	store, rec, bounded := holdFixture(t, "t-r")
@@ -257,10 +253,8 @@ func TestSetCardHoldTakesAStartedCardButNotAnAdmittedOne(t *testing.T) {
 	}
 }
 
-// The dependency wait of a held card: it waits however its dependencies
-// stand, with no question when one ended closed, until the human's
-// release; then its dependencies decide again. A hold whose release card
-// merged ends at the check.
+// A held card waits however its dependencies stand, with no question when one ended
+// closed, until the human's release. Then its dependencies decide again.
 func TestDependenciesKeepAHeldCardWaiting(t *testing.T) {
 	ctx := context.Background()
 	card := Task{ID: "t-c", Kind: "agent", Status: "waiting-deps", Gate: GateDependencies, Track: "direct", Process: "spec", Repository: "sf/repo", IssueNumber: 7,
@@ -376,10 +370,8 @@ func TestHealWakesNoHeldCard(t *testing.T) {
 	}
 }
 
-// A queued card held past every bound owns no wait: no queued_over_bound
-// or wait_over_bound flag, so the monitor opens no case a rung could
-// answer with a start or a close. Its head names the hold, and its steps
-// the human's hold.
+// A queued card held past every bound owns no wait. It has no queued_over_bound or
+// wait_over_bound flag, so the monitor opens no case, and its head and steps name the hold.
 func TestAHeldCardOwnsNoWait(t *testing.T) {
 	since := digestAt(60)
 	hold := &CardHold{Reason: "after the split", By: "sebastian", At: since}
@@ -413,15 +405,9 @@ func TestTheDigestNamesAHoldsEndAtTheCardsClose(t *testing.T) {
 	}
 }
 
-// Rungs 0 to 2 neither start nor close a held card: a resume of rung 0, a
-// handover of rung 1, and a close and a replan of rung 2 on its case are
-// refused naming the hold, what fits the rung on the monitor's case (its
-// settle, rung 2's note, the hand-up) and the actions it may take, and so
-// is rung 2's close with no case. A restart_plan of rung 2, on the held
-// card's case or on its done sibling's, would close the plan and file its
-// work again: it is refused naming the held card. Rung 2's note, its room
-// for the card and rung 0's retry of the failed dependency start and close
-// nothing: they are taken, and the card stays held in waiting-deps.
+// Rungs 0 to 2 neither start nor close a held card. Each such answer is refused naming the
+// hold and the actions that fit the rung. A rung 2 note, room or retry is taken and the card
+// stays held in waiting-deps.
 func TestARungsAnswerOnAHeldCardIsRefusedNamingTheHold(t *testing.T) {
 	ctx := context.Background()
 	r, store, _, _, _ := newRetryRig(t)
@@ -490,13 +476,9 @@ func (s releaseUnread) Task(ctx context.Context, id string) (Task, bool, error) 
 	return s.fakeStore.Task(ctx, id)
 }
 
-// The hold is a fact of the case. On held card #6's dependency case rungs 0
-// to 2 are offered no resume, continue, handover, successor, close or replan
-// of the card, nor rung 2 a restart of its plan, on its own case or on its
-// done sibling #4's: each is listed as not offered with the hold's words and
-// the actions that fit the rung there, rung 2's note among them. The human
-// is offered the close. A hold whose release card cannot be read refuses
-// the same answers naming the read.
+// The hold is a fact of the case. Rungs 0 to 2 are offered no start, close or replan of the
+// held card, and each is listed as not offered with the hold's words. The human is offered
+// the close, and an unreadable release card refuses the same answers naming the read.
 func TestAHeldCardsCaseOffersTheRungsNoStartOrClose(t *testing.T) {
 	ctx := context.Background()
 	r, store, _, _, _ := newRetryRig(t)
@@ -553,10 +535,9 @@ func TestAHeldCardsCaseOffersTheRungsNoStartOrClose(t *testing.T) {
 	}
 }
 
-// A plan's held card counts through the successor it was cut into: #5 was
-// cut into #9, which a human holds, so rung 2's restart_plan, which would
-// close the plan and file its work again, is refused naming #9 on the case
-// of the plan's done card #4, and Act runs nothing.
+// A plan's held card counts through the successor it was cut into. Rung 2's restart_plan
+// would close the plan and file its work again, so it is refused naming the successor and
+// Act runs nothing.
 func TestARestartIsRefusedOverAHeldSuccessor(t *testing.T) {
 	ctx := context.Background()
 	r, store, _, _, _ := newRetryRig(t)
@@ -606,12 +587,9 @@ func heldPlanRig(t *testing.T, status string) (*Runner, *fakeStore, Task, CardHo
 const dropsRedirects = "card redirects (#4) is on hold: after the pg split. Only a human closes a held card, so keep its key: the card takes the entry this revision gives that key. " +
 	"If the plan no longer needs the card, keep its key and ask in a question of this revision that the human close it or press “Release the hold” on the opened card"
 
-// Rung 2's replan through Act, sent as the console sends it with the
-// woken human's login, is the project agent's: the replan step names
-// factory-chat, and the planner's record names it and the hold. The
-// revision that drops the held card's key is refused naming the hold, and
-// the card stays queued and held; one that keeps the key files, and the
-// card keeps its hold under the entry the revision gives it.
+// Rung 2's replan through Act is the project agent's, and its step names factory-chat. A
+// revision that drops the held card's key is refused naming the hold, and one that keeps
+// the key files.
 func TestARungsReplanKeepsAHeldCardsKey(t *testing.T) {
 	ctx := context.Background()
 	r, store, held, hold := heldPlanRig(t, "queued")
@@ -657,10 +635,8 @@ func TestARungsReplanKeepsAHeldCardsKey(t *testing.T) {
 	}
 }
 
-// The human's own replan keeps a held card's key too: the revision that
-// drops it is refused with the same line. Once the human closed the card,
-// its end records the hold's end, and the replan rules ask for the key to
-// be left out; the revision that leaves it out files.
+// The human's own replan keeps a held card's key too, and the revision that drops it is
+// refused. Once the human closed the card, the revision that leaves the key out files.
 func TestTheHumansReplanKeepsAHeldCardsKeyUntilTheyCloseIt(t *testing.T) {
 	ctx := context.Background()
 	r, store, held, _ := heldPlanRig(t, "queued")
@@ -865,10 +841,8 @@ func TestASecondHoldPressSendsNoSecondAsk(t *testing.T) {
 	}
 }
 
-// A running card with no live session is between sessions: the press
-// stores the hold and signals the card's run once, so a wait that holds
-// its slot ends. A card that is not running takes the hold alone, and a
-// card the store refuses takes nothing.
+// A running card with no live session is between sessions. The press stores the hold and
+// signals the card's run once. A card that is not running takes the hold alone.
 func TestHoldCardBetweenSessionsSignalsHeld(t *testing.T) {
 	store := newFakeStore()
 	for _, k := range []Task{
@@ -895,13 +869,9 @@ func TestHoldCardBetweenSessionsSignalsHeld(t *testing.T) {
 	}
 }
 
-// A press outlives its request: a human who reloads the page while the
-// session pushes, reading no ask, does not take the stop back, and the
-// session takes the ask 5 minutes on. A session that reads no ask in 10
-// minutes is asked no more: the press frees the session's one hold ask,
-// so the next press asks again, and signals the card as one between
-// sessions. The session ends at 11 minutes, so a press with no bound
-// answers then.
+// A press outlives its request. A session that reads no ask in 10 minutes is asked no more,
+// so the press frees the session's one hold ask, the next press asks again, and the card
+// is signaled as between sessions.
 func TestAHoldPressOutlivesItsRequestForTenMinutes(t *testing.T) {
 	rig := func() (*Runner, *fakeWorkflows, <-chan AgentAsk, func()) {
 		store := newFakeStore()

@@ -48,10 +48,9 @@ func monthAlerts(store *fakeStore) []string {
 	return out
 }
 
-// Hand-derived against a cap of 50 EUR: 25 is 50 percent, 40 is 80, and
-// the cap is reached at 50 spent or at the gateway's first month cap
-// refusal. Each alert is raised once per month; the cap's also files one
-// human-lane card linking the month_eur line (line 7).
+// With a cap of 50 EUR, 25 spent is 50 percent and 40 is 80. The cap is reached at 50 or at
+// the gateway's first month cap refusal. Each alert is raised once a month, and the cap's
+// also files one human-lane card.
 func TestMonthAlarm(t *testing.T) {
 	ctx := context.Background()
 	store := newFakeStore()
@@ -277,12 +276,9 @@ func capWaitStore(t *testing.T) *fakeStore {
 	return store
 }
 
-// A wake signals every card a live cap wait holds, whatever rung holds
-// it, oldest case first and each card once: the month's (m1) and the
-// day's (d1) at the human, the month's that rung 2 holds (r1), and the
-// card with two (b1). It signals no agent's ask (a1), no answered wait
-// (l1), no withdrawn one (w1) and no ended card (x1), and its log line
-// says what it ran for. A signal that fails leaves the others signalled and Wake failing.
+// A wake signals every card a live cap wait holds, whatever rung holds it, oldest case first
+// and each card once. It signals no agent's ask, no answered or withdrawn wait and no ended
+// card. A failed signal leaves the others signalled and Wake failing.
 func TestCapWaitsWake(t *testing.T) {
 	var sent []string
 	var broken string
@@ -310,11 +306,9 @@ func TestCapWaitsWake(t *testing.T) {
 	}
 }
 
-// A card whose workflow ended has no wait to wake: SignalRunning counts
-// the frontend's NotFound as delivered and starts nothing, so with the
-// waker and the loader the other waits are signalled and the head settles.
-// A frontend that is down fails the signal, retried once, and the head
-// stays unsettled for the next poll.
+// A card whose workflow ended has no wait to wake: its NotFound counts as delivered and the
+// other waits are signalled. A frontend that is down fails the signal and the head stays
+// unsettled for the next poll.
 func TestPolicyLoadWakesCapWaitsPastAnEndedWorkflow(t *testing.T) {
 	ctx := context.Background()
 	c := &mocks.Client{}
@@ -373,12 +367,8 @@ func taskOf(t *testing.T, store *fakeStore, alert string) Task {
 	return task
 }
 
-// Hand-derived: the cap of 544 is reached at 544 spent (version 4): one
-// card and the alert 2026-10/100/544. Version 5 raises it to 600, activated
-// a minute ago, with 543.90 spent (below 600) and the newest refusal made
-// 5 minutes before the activation: nothing is filed, no early alert comes
-// again (50 and 80 are once a month), and the first card closes. At 600
-// spent a second card and the alert 2026-10/100/600 come.
+// A cap of 544 reached at 544 spent files one card and one alert. A raise to 600 with 543.90
+// spent files nothing new and closes the card. At 600 spent a second card and alert come.
 func TestMonthAlarmClosesTheCardARaiseLifted(t *testing.T) {
 	ctx := context.Background()
 	store := newFakeStore()
@@ -428,13 +418,9 @@ func TestMonthAlarmClosesTheCardARaiseLifted(t *testing.T) {
 	}
 }
 
-// Hand-derived: the cap of 544 is reached at 544 spent, with one card and
-// the alerts 2026-10/50, /80 and /100/544. A human resets the month's
-// count, 0.40 EUR is counted since and 544.40 in all: the card closes, as
-// on a raise, and no alert comes. 544 counted since the reset, 1088.40 in
-// all, raises the count's own alerts, each marked reset-7, and a second
-// card that states the whole month, the count since the reset and the
-// reset, and whose why names the reset and the month's turn.
+// A reset of the month's count closes the cap card, as a raise does, and files no alert.
+// When 544 are counted since the reset (1088.40 in all) the count's own alerts and a second
+// card come, naming the reset.
 func TestMonthAlarmFollowsTheReset(t *testing.T) {
 	ctx := context.Background()
 	store := newFakeStore()
@@ -530,10 +516,9 @@ func TestMonthAlarmKeepsTheOuterGuardsCardOnAReset(t *testing.T) {
 	}
 }
 
-// Hand-derived from a raise past the cap card's 544 EUR to 600: the cap
-// card closes, and the webhook of factoryd's own close ends the human card
-// before the alarm moves its row. The pass ends with no error, the card
-// done and its close said once.
+// After a raise past the cap card's 544 EUR to 600, the webhook of factoryd's own close ends
+// the human card before the alarm moves its row. The pass ends with no error and its close
+// said once.
 func TestMonthAlarmCloseOutrunByItsWebhook(t *testing.T) {
 	ctx := context.Background()
 	store := newFakeStore()
@@ -563,10 +548,8 @@ func TestMonthAlarmCloseOutrunByItsWebhook(t *testing.T) {
 	}
 }
 
-// A refusal counts toward the cap in force only once the gateway enforced
-// it: with the raise activated at T, one made at T+10s was under 544 and
-// does not count toward 600; one made at T+40s (PolicyTTL is 30 s) does,
-// the spend being 543.90 still.
+// A refusal counts toward the cap in force only once the gateway enforced it: with a raise
+// activated at T, a refusal at T+10s was under 544 and does not count, one at T+40s does.
 func TestMonthAlarmCountsARefusalAfterTheTTL(t *testing.T) {
 	ctx := context.Background()
 	store := newFakeStore()
@@ -623,10 +606,8 @@ func versionAt(id int64, limit float64, activated time.Time) func() policy.Versi
 	}
 }
 
-// Hand-derived: a September card (cap 50) and an October card (cap 544) are
-// open; the October card's filing check had September's close fail. At 600
-// with 605 spent, a close fails for one of the two cards: the other still
-// closes, the 600 card and alert are filed, and Check returns the error.
+// When one of two open cards fails to close, the other still closes, the 600 card and alert
+// are filed, and Check returns the error.
 func TestMonthAlarmCloseFailureStopsNothing(t *testing.T) {
 	ctx := context.Background()
 	captureLog(t)
@@ -837,10 +818,8 @@ func requireWithdrawn(t *testing.T, store *fakeStore, id, reason string, said Mo
 	}
 }
 
-// Hand-derived: a cap of 544 is reached at 544 spent. A raise to 600, a
-// reset at today's 07:30:32 UTC and the turn of the month each close the
-// card, and each first withdraws its live ask with the comment's first
-// sentence as a clause; only the reset names a time.
+// A raise, a reset and the turn of the month each close the cap card and first withdraw its
+// live ask with the close reason's first sentence. Only the reset names a time.
 func TestMonthAlarmWithdrawsTheAskWithTheCloseReason(t *testing.T) {
 	ctx := context.Background()
 	resetAt := time.Now().UTC().Truncate(24 * time.Hour).Add(7*time.Hour + 30*time.Minute + 32*time.Second)

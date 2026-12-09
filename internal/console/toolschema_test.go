@@ -252,10 +252,9 @@ func TestToolBudget(t *testing.T) {
 	}
 }
 
-// The chat's manual call with no topic lists the factory, the project
-// agent's skill that belongs to no tool, then the instructions of each
-// complex tool under its name; a topic answers its body, and a topic that
-// is none of the job's the refusal that names the topics to read.
+// The chat's manual call with no topic lists the factory, the project agent's skill that belongs to
+// no tool, then each complex tool's instructions under its name. A topic answers its body, and a
+// topic that is none of the job's gets the refusal that names the topics to read.
 func TestTheChatAnswersAManualCall(t *testing.T) {
 	a := newAgentRig(t)
 	var events []string

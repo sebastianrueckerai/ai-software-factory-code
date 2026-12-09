@@ -83,15 +83,9 @@ func askParts(t *testing.T, card string) (string, []string, string) {
 	return question, labels, strings.Join(strings.Fields(strings.Join(words, " ")), " ")
 }
 
-// Each state of a merge renders through the register with the answers of
-// its row: green checks merge, return or close; red checks on an agent's
-// pull request return or close, as only a pull request factoryd opened
-// takes a re-run; a factory pull request merges or closes on green, and
-// re-runs or closes on red, its re-run posted to its request, which its
-// workflow waits on; a writer who is no approver sees Merge it and may
-// not press it; and a plan's last card asks each human promise on a page
-// of its own before its merge page. No other action repeats a merge's
-// answer.
+// Each state of a merge renders through the register with the answers of its row, and only a pull
+// request factoryd opened takes a re-run. A writer who is no approver sees Merge it and may not
+// press it, and a plan's last card asks each human promise on its own page before its merge page.
 func TestEveryMergeStateHasItsFace(t *testing.T) {
 	const red = `{"state":"failure","statuses":[{"context":"ci / check","status":"failure"}]}`
 	for _, tc := range []struct {
@@ -192,15 +186,9 @@ func TestPlanApprovalRendersOnce(t *testing.T) {
 	}
 }
 
-// The never-judged request of a plan whose last card closed without a
-// merge asks each of its 4 open promises on a page of its own: the head
-// counts them, the why says what stays blocked, and each page says what is
-// true of its promise. The two a run of the factory can check say why no
-// test ran and offer exactly Run the tests now and Drop this promise; the
-// one no test exists for says so and offers the missing part; the human's
-// is the human's to judge. Once sebastian's run stopped, a page says when,
-// 14:02 UTC on 17 November read in Europe/Berlin, and why, and offers the
-// run again.
+// The never-judged request of a plan whose last card closed without a merge asks each open promise
+// on a page of its own. Each page says what is true of its promise and offers the fitting answers,
+// and a stopped run says when and why and offers a run again.
 func TestCriteriaNeverJudgedTellsWhy(t *testing.T) {
 	r := newRig(t)
 	fx := slices.IndexFunc(facefixtures.All(), func(f facefixtures.Fixture) bool {
@@ -303,12 +291,9 @@ func heldPlanRig(t *testing.T, r *rig) (facefixtures.Fixture, *[]string) {
 	return fx, &closes
 }
 
-// A plan a human closed while promises were open asks on the board to
-// close it and drop them, or to keep it open: the ask, what stays blocked,
-// the promises, and the two answers. Drop them and close is the plan's own
-// Close with the reason as each waiver's; Keep the plan open settles the
-// ask through Act. A writer who is no approver sees the drop and may not
-// press it.
+// A plan a human closed while promises were open asks on the board to close it and drop them, or to
+// keep it open. Dropping closes with the reason as each waiver's, keeping settles through Act, and
+// a writer who is no approver may not press either.
 func TestAHeldPlanAsksToCloseOrStayOpen(t *testing.T) {
 	r := newRig(t)
 	fx, closes := heldPlanRig(t, r)
@@ -379,10 +364,9 @@ func TestRunTheTestsIsAnApproversPress(t *testing.T) {
 	}
 }
 
-// A plan stored before promises were asked names each in its claim: one
-// too long for the story stands whole in a fold of its own on its page,
-// "The promise in the plan's words", and the story says it is below. No
-// claim is cut, and no placeholder stands in its place.
+// A plan stored before promises were asked names each in its claim, and one too long for the story
+// stands whole in a fold of its own. The story says it is below, and no claim is cut and no
+// placeholder stands in its place.
 func TestAnOldPlansLongPromiseStandsWholeInAFold(t *testing.T) {
 	r := newRig(t)
 	i := slices.IndexFunc(facefixtures.All(), func(f facefixtures.Fixture) bool {

@@ -12,11 +12,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// SetFreezeCursor persists the watcher's cursor against PostgreSQL, the
-// read gives it back, and a fresh watcher's FreezeEvents reads forward
-// only from it: no replay of the events behind the cursor, no duplicate
-// re-arm comments and asks after a restart. Requires a disposable
-// Postgres (FACTORYD_TEST_DATABASE_URL).
+// SetFreezeCursor persists the watcher's cursor, and a fresh watcher's FreezeEvents
+// reads forward only from it, so a restart replays no event and re-arms nothing.
+// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL).
 func TestFreezeCardCursorPersistsPG(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "pg_freezecard", `TRUNCATE events CASCADE; UPDATE freeze_cursor SET cursor = 0 WHERE id = 1`)
@@ -87,11 +85,9 @@ func TestFreezeCardCursorPersistsPG(t *testing.T) {
 	}
 }
 
-// ListFrozenCards matches the class against a card's classes, never its
-// model alias, and lists the running and queued cards of every repository
-// in id order; which of a card's classes the hold reads is the watcher's
-// policy rule, not the read's. Requires a disposable Postgres
-// (FACTORYD_TEST_DATABASE_URL).
+// ListFrozenCards matches the class against a card's classes, never its model alias, and
+// lists running and queued cards of every repository in id order.
+// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL).
 func TestFrozenCardsMatchTheClassPG(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "pg_frozencards", "")
@@ -150,11 +146,9 @@ func freezeAskRows(t *testing.T, s *PGStore, id string) int {
 	return n
 }
 
-// The store opens the case of the ask an adopted freeze card records: a
-// card an older factoryd filed with no ask stands at the human with one
-// live case after the watcher's first pass, and a restarted watcher finds
-// that case and records no second ask. Requires a disposable Postgres
-// (FACTORYD_TEST_DATABASE_URL).
+// The store opens the case of an adopted freeze card's ask: a card filed with no ask gets
+// one live case, and a restarted watcher records no second ask.
+// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL).
 func TestFreezeCardAdoptionOpensItsCasePG(t *testing.T) {
 	ctx := context.Background()
 	s, watcher := freezeRig(t, "pg_freezecard_adopt")
@@ -185,10 +179,8 @@ func TestFreezeCardAdoptionOpensItsCasePG(t *testing.T) {
 	}
 }
 
-// The store opens a new case for the ask of a freeze card the hold re-arms
-// after a retry: the press ended the first case and closed the card, and the
-// provider's next dated refusal puts the same card at the human again with
-// a second ask and its own live case. Requires a disposable Postgres
+// A freeze card the hold re-arms after a retry gets a new case for its new ask, as the
+// press ended the first one. Requires a disposable Postgres
 // (FACTORYD_TEST_DATABASE_URL).
 func TestFreezeCardReArmAfterRetryOpensACasePG(t *testing.T) {
 	ctx := context.Background()
@@ -284,15 +276,9 @@ func freezeEventRow(t *testing.T, s *PGStore, repo, kind, class, reset, words st
 	return id
 }
 
-// Hand-derived: StandingFreezes answers one event per repository that
-// armed a class since the class's last class_resumed, each with the id,
-// reset and words of the class's newest class_frozen. Six rows: big armed
-// by sf/acme and sf/other, big resumed, big armed by sf/other and then by
-// sf/acme with the newest reset, small armed by sf/acme. At the second
-// row both repositories stand on that row; at the resume none; at the
-// fourth sf/other alone; at the sixth both of big on the fifth row and
-// small on the sixth. Requires a disposable Postgres
-// (FACTORYD_TEST_DATABASE_URL).
+// StandingFreezes answers one event per repository that armed a class since its last
+// class_resumed, with the newest class_frozen's id, reset and words.
+// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL).
 func TestStandingFreezesPerRepositoryPG(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "pg_freezestanding", `TRUNCATE events CASCADE; UPDATE freeze_cursor SET cursor = 0 WHERE id = 1`)
@@ -357,17 +343,9 @@ func freezeCardState(t *testing.T, s *PGStore, id string) (Task, []IntakeEvent, 
 	return card, events, slices.DeleteFunc(half, func(e IntakeEvent) bool { return e.TaskID != id })
 }
 
-// Hand-derived: EndFreezeCard moves a waiting freeze card to done, writes
-// the face, records the close with the comment as its body, unconfirmed,
-// and deletes the card's owed reopen, all or nothing. An empty face keeps
-// the face and an empty comment records no close. It writes nothing and
-// answers false for a card that no longer waits, for a card that is no
-// freeze card, and, with a comment, for a card on whose issue a close
-// record stands; without a comment that record does not stop it.
-// ReopenFreezeCard moves a done card back, writes the face, takes the
-// close's record off the issue, confirmed, and records the owed reopen
-// with its comment; a card that is not done is ErrNotFound and nothing is
-// written. Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL).
+// EndFreezeCard ends a waiting freeze card, its face, close and owed reopen in one write,
+// and writes nothing for a card not waiting, not a freeze card, or already closed.
+// ReopenFreezeCard undoes it. Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL).
 func TestFreezeCardEndsAndReopensInOneWritePG(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "pg_freezeatomic", "")
@@ -515,11 +493,9 @@ func freezeAskOf(info string) factoryd.HumanAsk {
 	return factoryd.HumanAsk{Q: q, By: "factoryd", Asker: factoryd.SourceFreezeCard, Via: ViaFactoryd}
 }
 
-// Hand-derived: AskFreezeCard writes a freeze card's face and records its
-// ask together, and an ask the store refuses leaves the face as it was.
-// FaceFreezeCard writes the face and what that ask knows together. Neither
-// writes anything on a card of another source. Requires a disposable
-// Postgres (FACTORYD_TEST_DATABASE_URL).
+// AskFreezeCard writes a freeze card's face and ask together, and a refused ask leaves the
+// face as it was. FaceFreezeCard likewise. Neither writes on a card of another source.
+// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL).
 func TestFreezeCardFaceAndAskAreOneWritePG(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "pg_freezeface", "")
@@ -574,12 +550,8 @@ func TestFreezeCardFaceAndAskAreOneWritePG(t *testing.T) {
 	}
 }
 
-// Hand-derived: three cards each carry a close recorded and not confirmed:
-// freeze card fz-new's, just recorded, freeze card fz-old's, recorded
-// three minutes ago, and chat card hu-old's, also three minutes old.
-// UnconfirmedFreezeCloses with a two-minute age lists fz-old's alone, and
-// UnconfirmedFactoryCloses, the heal pass's read, lists hu-old's alone. A
-// freeze card's close that a reopen took off its issue is in neither.
+// UnconfirmedFreezeCloses lists a freeze card's unconfirmed close past the age,
+// UnconfirmedFactoryCloses a chat card's, and a close a reopen removed is in neither.
 // Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL).
 func TestUnconfirmedFreezeClosesAreTheWatchersPG(t *testing.T) {
 	ctx := context.Background()
@@ -621,12 +593,8 @@ func TestUnconfirmedFreezeClosesAreTheWatchersPG(t *testing.T) {
 	}
 }
 
-// Hand-derived: HeldResumes lists the class_resumed rows that are the
-// newest row of their class at the cursor and whose wake is not recorded.
-// Four rows: big frozen, big resumed, small resumed, small frozen. At the
-// fourth row big's resume is held and small's is not, as small froze
-// again. RecordFreezeWake records big's wake on the events table, and the
-// resume is held no more. Requires a disposable Postgres
+// HeldResumes lists the class_resumed rows newest in their class whose wake is not recorded,
+// and RecordFreezeWake ends the hold. Requires a disposable Postgres
 // (FACTORYD_TEST_DATABASE_URL).
 func TestHeldResumesAreWokenOncePG(t *testing.T) {
 	ctx := context.Background()

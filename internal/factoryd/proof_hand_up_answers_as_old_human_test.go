@@ -5,11 +5,9 @@ import (
 	"testing"
 )
 
-// [hand_up_answers_as_old_human] Every moment's hand_up resolves as the old
-// answer human did: the three moments' answers read hand_up, and a case
-// step the store wrote before the change under the name human reads
-// through the same reader as one written hand_up — the hand-up, with the
-// moment's grounds as its found and no action of its own.
+// [hand_up_answers_as_old_human] Every moment's hand_up resolves as the old answer human did.
+// A case step stored under the name human reads through the same reader as one written hand_up,
+// with the moment's grounds as its found and no action of its own.
 func TestProofHandUpAnswersAsOldHuman(t *testing.T) {
 	grounds := "the objective asks for two stores"
 	step := func(decision string) []CaseStep {

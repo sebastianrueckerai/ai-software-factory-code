@@ -97,9 +97,8 @@ func (r fixtureReads) PlanQuestions(context.Context, string, int) ([]factoryd.Pl
 	return nil, nil
 }
 
-// Every fixture's card has a brief, the gallery's cards included: a card
-// of plan #1947, the fixtures' plan, belongs to it at its place, with the
-// plan's outcome. The plan's prover is a step of the plan, no card of it.
+// Every fixture's card has a brief, the gallery's cards included. A card of the fixtures' plan
+// belongs to it at its place with the plan's outcome, and the plan's prover is no card of it.
 func TestEveryFixtureHasACardBrief(t *testing.T) {
 	all := facefixtures.All()
 	plan := ""

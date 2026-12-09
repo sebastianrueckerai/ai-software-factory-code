@@ -193,10 +193,8 @@ func TestCheckToolRefusesWithoutACommand(t *testing.T) {
 	}
 }
 
-// A check that runs longer than a fraction of a second still has its full
-// 600 s: the timeout belongs to the check, not to whatever else the driver
-// accelerates (CI's map command, a go test compile, takes past 300 ms on a
-// cold cache).
+// A check that runs longer than a fraction of a second still has its full 600 s. The
+// timeout belongs to the check, not to whatever else the driver accelerates.
 func TestCheckToolKeepsItsTimeoutWhileTheCheckRuns(t *testing.T) {
 	run := runCheckTool(t, checkRepo(t, "sleep 1\necho done\n"), "")
 	answer, meta := run.answer(t)
@@ -252,11 +250,8 @@ func TestCheckToolTimesOut(t *testing.T) {
 	}
 }
 
-// A long output is cut as the bash tool cuts it: the answer holds at most
-// 2000 lines and 51200 bytes. Between the exit with the line naming the
-// file that holds the whole output and the fix line, it holds the output's
-// first lines, where a failure starts, and its last lines, around the line
-// that marks the cut, each half of the room the other four lines leave.
+// A long output is cut as the bash tool cuts it: at most 2000 lines and 51200 bytes. The
+// answer holds the output's first and last lines, around the line that marks the cut.
 func TestCheckToolCutsALongOutput(t *testing.T) {
 	whole := func(answer string) (lines []string, saved string) {
 		t.Helper()

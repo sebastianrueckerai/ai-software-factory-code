@@ -76,10 +76,9 @@ func card(store *fakeStore, number int64) Task {
 	return got
 }
 
-// Intake's track rule, the same for every process: human wins, then agent
-// or bug asks for direct, then plan for plan where the process has a plan
-// track; backlog, improvement and a plan label on a process without one
-// file no card; no track label asks for direct.
+// Intake's track rule is the same for every process. Human wins, then agent or bug asks for direct,
+// then plan for plan where the process has a plan track. Backlog, improvement and a missing
+// plan track file no card, and no track label asks for direct.
 func TestIntakeTrackRule(t *testing.T) {
 	for _, tc := range []struct {
 		labels            []string
@@ -110,10 +109,9 @@ func TestIntakeTrackRule(t *testing.T) {
 	}
 }
 
-// A writer's issue with no track label is a direct card: queued at main's
-// head with the direct track's class, its process recorded, its workflow
-// started under the work bound and its card_created naming the track; no
-// comment, no label written.
+// A writer's issue with no track label is a direct card, queued at main's head with the direct
+// track's class. Its workflow starts under the work bound and card_created names the track. No
+// comment and no label is written.
 func TestDirectIssueQueuesAndStarts(t *testing.T) {
 	in, store, requests := trackIntake(t, "spec", specTracks)
 	objects := &fakeObjectStore{}
@@ -152,10 +150,8 @@ func TestPlanLabelFilesAPlanCardFromAWriterOnly(t *testing.T) {
 	}
 }
 
-// An issue whose labels file no card stays an interest: backlog,
-// improvement, and plan on a process without a plan track leave no row,
-// no comment and no start. A writer's agent label on it later files the
-// card through the label event, its author the poster.
+// An issue whose labels file no card stays an interest and leaves no row, comment or start. A
+// writer's agent label on it later files the card through the label event.
 func TestNoTrackFilesNoCardUntilAWriterLabels(t *testing.T) {
 	in, store, requests := trackIntake(t, "maintenance", maintenanceTracks)
 	// a writer's plan label: an outside account's is off the issue first
@@ -311,10 +307,8 @@ func TestRollRunsOutsideTheBound(t *testing.T) {
 	}
 }
 
-// An agent card whose row cannot be stored leaves no issue open: FileTask
-// closes the issue it filed for it, and the filing's error stands. The
-// issue of a human card that asks at once stays open, for the retry to
-// take on.
+// An agent card whose row cannot be stored leaves no issue open. FileTask closes the issue it
+// filed and the filing's error stands. The issue of a human card that asks at once stays open.
 func TestFileTaskClosesTheIssueOfACardItCouldNotStore(t *testing.T) {
 	f := &chainForgejo{}
 	store := newFakeStore()

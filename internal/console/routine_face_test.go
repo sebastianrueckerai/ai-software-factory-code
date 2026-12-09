@@ -10,13 +10,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
-// A routine's card meets the card contract (C16, C46): its small card is
-// the face every card renders through, one paragraph of its title and the
-// why line its file holds, a foot of its schedule, its next run in words
-// and its last run, and no button, for no answer is suggested. Its opened
-// card leads with the title and the why line, and offers its three
-// answers as every opened card does: the vocabulary's label, its effect
-// line, and a press on the routine's door that the drawer answers.
+// A routine's card meets the card contract: its small card is the face every card renders through,
+// with its title, why line, schedule, next run and last run, and no button. Its opened card leads with the title and offers its three answers.
 func TestRoutineCardMeetsTheContract(t *testing.T) {
 	r := newRig(t)
 	bump := soonBump()

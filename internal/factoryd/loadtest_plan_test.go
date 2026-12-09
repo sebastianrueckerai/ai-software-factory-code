@@ -12,12 +12,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// TestCannedPlanPassesItsDoors runs the fake provider's canned plan parts
-// through the doors storePlan runs a first filing through: each part at its
-// step's door, the assembled plan under the spec process's shape, the bounds
-// and the cards' briefs, and the canned proofs through the file_proofs door
-// of that plan's criteria. The fake provider takes a plan's name from the
-// namer's first fact, so that line is pinned here too.
+// TestCannedPlanPassesItsDoors runs the fake provider's canned plan parts through the doors
+// storePlan runs a first filing through. It also runs the canned proofs through the
+// file_proofs door and pins the plan's name from the namer's first fact.
 func TestCannedPlanPassesItsDoors(t *testing.T) {
 	dir := filepath.Join("..", "..", "cmd", "fake-provider", "testdata")
 	shape := policy.PlanShape{MinCards: 1, MaxCards: 12, Foundation: true, Integration: true}

@@ -89,11 +89,9 @@ func rollBranchCase(t *testing.T, edit func(admin func(path, text string) error)
 	return bot, up, pr, commit
 }
 
-// A roll's branch is cut at a commit main has moved past, and its pull
-// request merges from behind main: Forgejo 17 cuts a branch at a commit
-// sha, and main's branch protection, which does not block outdated
-// branches, lets the merge land with both main's newer commit and the pin,
-// as long as main's change stays away from the roll's lines.
+// A roll's branch is cut at a commit main has moved past, and its pull request merges from
+// behind main. Main's branch protection does not block outdated branches, so the merge lands
+// with both main's newer commit and the pin, while main's change stays off the roll's lines.
 func TestRollBranchCutBehindMainMergesOnForgejo(t *testing.T) {
 	bot, up, pr, commit := rollBranchCase(t, func(write func(path, text string) error) {
 		if err := write("other.txt", "a card merged after the rolled commit\n"); err != nil {
@@ -138,10 +136,8 @@ func assertNotMergeable(t *testing.T, bot *Forgejo, up Repo, pr PullRequestRef, 
 	}
 }
 
-// A roll cut at a commit that predates a pin change on main (a roll or a
-// hand roll merged since) cannot merge: Forgejo reads the pull request as
-// not mergeable and refuses the merge. This is why the roller files a run
-// only when its commit holds main's files.
+// A roll cut at a commit that predates a pin change on main cannot merge: Forgejo reads the pull
+// request as not mergeable. This is why the roller files a run only when its commit holds main's files.
 func TestRollBranchCutBehindMainsPinChangeIsNotMergeableOnForgejo(t *testing.T) {
 	bot, up, pr, commit := rollBranchCase(t, func(write func(path, text string) error) {
 		if err := write("pins.txt", "hand-rolled\nb\nc\nd\ne\nf\n"); err != nil {

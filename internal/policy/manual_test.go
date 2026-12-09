@@ -8,11 +8,9 @@ import (
 	"testing"
 )
 
-// TestSpendRail is the end-to-end pass over the spend-rail table: it builds
-// from the real schema and the full catalogue, 37 rows in order,
-// byte-stable across two runs, the join refuses a key set and a catalogue
-// that disagree each way, naming the key, and a matrix anchor the schema
-// lacks, and the rewrite replaces the marked section.
+// The end-to-end pass over the spend-rail table: it builds from the real schema and the
+// full catalogue, byte-stable across two runs. The join refuses a key set and a catalogue
+// that disagree, and the rewrite replaces the marked section.
 func TestSpendRail(t *testing.T) {
 	first, err := SpendRailTable()
 	if err != nil {

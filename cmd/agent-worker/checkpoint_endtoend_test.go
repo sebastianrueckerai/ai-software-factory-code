@@ -19,15 +19,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 )
 
-// TestCheckpointCarriesTreeAfterFileRemovedEndToEnd runs the real
-// checkpoint path — seed repo, clone, prepareRepo, newCheckpointer, loop —
-// with the agent's mid-session removal of a committed file done through
-// that same path: between two ticks the worker stages the work tree exactly
-// as it finds it, so the tick after the removal sees the vanished file and
-// must carry its deletion instead of dropping the checkpoint. This git
-// reads a tracked file's absence as its deletion and stages it fine; the
-// Stage 17 failure was a race inside one staging step, which
-// TestCheckpointToleratesFileRemovedDuringStaging injects.
+// Runs the real checkpoint path with the agent removing a committed file mid-session.
+// The tick after the removal sees the vanished file and carries its deletion instead of
+// dropping the checkpoint.
 func TestCheckpointCarriesTreeAfterFileRemovedEndToEnd(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	if _, err := exec.LookPath("git"); err != nil {

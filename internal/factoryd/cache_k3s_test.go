@@ -183,10 +183,8 @@ func TestCachePathSharedAcrossNamespaces(t *testing.T) {
 	}
 }
 
-// TestCacheRightsOnAnAPIServer runs the cache claim and the sweep of
-// released cache volumes as factoryd's service account against
-// k8s/factoryd.yaml's RBAC and admission policies, then tries what they
-// must refuse, factoryd's and anyone else's.
+// Runs the cache claim and the sweep of released cache volumes as factoryd's service account
+// against the RBAC and admission policies of k8s/factoryd.yaml, then tries what they must refuse.
 func TestCacheRightsOnAnAPIServer(t *testing.T) {
 	c := newK3sCluster(t)
 	ctx := context.Background()
@@ -329,11 +327,9 @@ func limitsPodSpec(mainLimits, initLimits map[string]any, withInit bool) map[str
 	return map[string]any{"spec": spec}
 }
 
-// TestTaskPodWithoutLimitsRefused: factoryd-task-namespaces refuses a task
-// pod whose container or init container carries no cpu and memory limits,
-// even in a namespace with no LimitRange to default them (design 5): the
-// LimitRange admission sets missing limits before this policy runs, so a
-// namespace that has one would mask the rule.
+// factoryd-task-namespaces refuses a task pod whose container or init container carries no
+// cpu and memory limits, even in a namespace with no LimitRange to default them. A namespace
+// with one would mask the rule, as the LimitRange sets limits before this policy runs.
 func TestTaskPodWithoutLimitsRefused(t *testing.T) {
 	c := newK3sCluster(t)
 	run := testRun()

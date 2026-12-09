@@ -68,18 +68,9 @@ func quoted(n *html.Node) bool { return hasClass(n, "quote") }
 // openedProse are the classes of the prose above an opened card's folds.
 var openedProse = []string{"o-title", "o-why", "o-question", "o-askwhy", "o-story", "o-by", "o-who", "o-note", "o-sent", "o-summary", "effect", "problem"}
 
-// Every opened card of the gallery meets the contract: the head, the ask
-// block, the summary and the folds in that order; at most 900 characters
-// of prose above the folds, effect, problem and quoted lines counted; the
-// ask block shows every answer the card holds, two or more, as many as its
-// small card counts, where the small card shows one answer to press at
-// most and counts the rest; each answer is a button with its effect line,
-// and beside an answer the viewer may not press, or in place of all, the
-// line that names who can; no field shows before a press; every fold is
-// closed; every answer posts what it names on the card it stands on; no
-// label stands twice; a plan's card has the plan with its own row marked;
-// every card says what each session got; a live card can be ended; and the
-// texts name none of the factory's own machinery.
+// Every opened card of the gallery meets the contract: head, ask block, summary and folds in
+// that order, bounded prose above the folds, a button with an effect line for each answer,
+// closed folds, and every answer posting what it names. The texts name none of the factory's machinery.
 func TestEveryOpenedCardMeetsTheContract(t *testing.T) {
 	for _, e := range galleryEntries() {
 		t.Run(e.Group+"/"+e.Kind, func(t *testing.T) {
@@ -478,9 +469,8 @@ func answerForm(t *testing.T, body, key string) answerPost {
 	return answerPost{}
 }
 
-// One send posts the answer, its fields and its note together: the
-// opened card's "Clear the audit's findings" opens its boxes and its
-// reason, and the one send carries the ticked findings and the reason to
+// One send posts the answer, its fields and its note together. "Clear the audit's findings"
+// opens its boxes and its reason, and the send carries the ticked findings and the reason to
 // Act as one answer.
 func TestOneSendPostsAnswerFieldsAndNote(t *testing.T) {
 	r := newRig(t)
@@ -515,11 +505,9 @@ func TestOneSendPostsAnswerFieldsAndNote(t *testing.T) {
 	}
 }
 
-// A press on an answer whose fields open, then a press on a second answer,
-// closes the first answer's fields, and the send posts the second answer
-// alone: on #2004's opened card "Give more room" opens its count, "End
-// the card" closes it, and the send holds no room (Review Focus 4). It
-// drives the page in a browser, which the test needs.
+// A press on an answer whose fields open, then a press on a second answer, closes the first
+// answer's fields, and the send posts the second answer alone. It drives the page in a
+// browser, which the test needs.
 func TestSecondAnswerClosesTheFirst(t *testing.T) {
 	modules := os.Getenv("NODE_PATH")
 	node, err := exec.LookPath("node")
@@ -605,10 +593,9 @@ func openedEntry(t *testing.T, group, kind, query string) (*rig, *http.Cookie, s
 	return r, ck, s.csrf, target, drawer(t, r, ck, target, "overview"+query)
 }
 
-// A card that waits on its issue's author asks the agent's question on
-// its opened card. "Answer in my words" opens one required box under it
-// with its Send, and the send hands Act the human's words as the answer,
-// to post on the issue; Not now and End the card stand beside it.
+// A card that waits on its issue's author asks the agent's question on its opened card.
+// "Answer in my words" opens one required box with its Send, and the send hands Act the
+// human's words as the answer to post on the issue.
 func TestAnInformationRequestAnswersInMyWords(t *testing.T) {
 	const own = factoryd.ActContinue + "/own_words"
 	r, ck, _, target, body := openedEntry(t, "case", string(factoryd.CaseAgentRequestInfo), "")
@@ -643,18 +630,9 @@ func TestAnInformationRequestAnswersInMyWords(t *testing.T) {
 	}
 }
 
-// Give more room opens at a money stop at 1 session's worth with its
-// money ticked, and the line under the question names the money that
-// session's worth needs. By hand, a session's worth costs the card's
-// spend per session, never under the floor: on #2004's floor 5.36452216 /
-// 2 = 2.68226108 EUR against 0.34 - 0.40 = -0.06 EUR left for sessions,
-// so 2.74226108, 2.75 EUR rounded up to the cent; on the floor of 1.90 EUR
-// spent in 1 session, with 0.10 EUR left and no reserve, 1.90 - 0.10 =
-// 1.80 EUR, at the spend limit too, where the limit rises by the 1.80
-// EUR. Each card holds the start and the time a session takes, and has
-// room for none, which its money limits. The small
-// card's pick opens the card with the fields open, and the send gives the
-// room shown with its guard.
+// Give more room opens at a money stop at one session's worth with its money ticked, and the
+// line under the question names the money that session's worth needs. The expected sums are
+// derived by hand in the cases below. The send gives the room shown, with its guard.
 func TestGiveMoreRoomOpensAtTheMoneyStop(t *testing.T) {
 	for _, tc := range []struct {
 		group, kind, need, limit string
@@ -791,10 +769,8 @@ func TestAFieldsIDMovesWithItsDefault(t *testing.T) {
 	}
 }
 
-// A promise's answer on a criteria request settles one promise and leaves
-// the plan's card where it stands: its form names no column to move to,
-// so the press lands with the board that answers it and the card's
-// answers come back at once.
+// A promise's answer on a criteria request settles one promise and leaves the plan's card
+// where it stands. Its form names no column to move to, and the card's answers come back at once.
 func TestAPromisesAnswerMovesNoCard(t *testing.T) {
 	_, _, _, _, page := openedEntry(t, facefixtures.GroupApproval, factoryd.ApprovalCriteria, "")
 	for _, answer := range []string{"answer_criteria", "answer_criteria/not_met", "answer_criteria/waive"} {

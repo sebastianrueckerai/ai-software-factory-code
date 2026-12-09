@@ -198,10 +198,8 @@ func TestToolExecutes(t *testing.T) {
 	}
 }
 
-// evidence_line reads one line of a file at a ref of the clone, under the
-// ref's commit: main.go holds 3 lines at the head, so line 3 is its
-// declaration, and line 4, a file the ref lacks, a line below 1 and a ref
-// other than head or main are each refused by name.
+// evidence_line reads one line of a file at a ref of the clone, under the ref's commit. A
+// line past the end, a missing file, a line below 1 and a ref other than head or main are each refused.
 func TestEvidenceLineReadsTheLineAtTheRef(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("no git binary")
@@ -274,10 +272,8 @@ func TestEvidenceLineBoundsTheFileAndCutsTheLine(t *testing.T) {
 	}
 }
 
-// evidence_absent and evidence_text_absent read the clone by the rules
-// factoryd shares: a path the ref lacks and a text that no line holds as
-// a whole word are evidence, in the tree or in one file, and a path or a
-// text the ref holds is refused, naming where.
+// evidence_absent and evidence_text_absent read the clone by the rules factoryd shares. A
+// path or text the ref lacks is evidence, and one the ref holds is refused, naming where.
 func TestEvidenceAbsentAndTextAbsentReadTheRef(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("no git binary")
@@ -436,12 +432,8 @@ func briefGateway(t *testing.T, status int, body string) *sessionGateway {
 	return gw
 }
 
-// The session stores the text it gives its first model call at the
-// gateway, on its own token, before its run starts: the card's text, the
-// repository map and the sandbox facts stand in it. A text the gateway
-// cannot store fails the start at the brief step, as a service that may
-// answer later does, and so does a gateway that holds the store past
-// briefWait: no session runs on a text nobody kept.
+// The session stores the text of its first model call at the gateway before its run starts.
+// A text the gateway cannot store, or holds past briefWait, fails the start at the brief step.
 func TestStartStoresTheSessionsText(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("no git binary")
@@ -501,10 +493,8 @@ func TestStartStoresTheSessionsText(t *testing.T) {
 	}
 }
 
-// The session reads its card's brief from the gateway on its own token:
-// the brief's text stands between the session's own parts, and its title
-// is the commit's subject. A brief the gateway cannot give fails the
-// start at the brief step, as a service that may answer later does.
+// The session reads its card's brief from the gateway on its own token. A brief the gateway
+// cannot give fails the start at the brief step.
 func TestStartReadsTheCardsBriefFromTheGateway(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("no git binary")
@@ -725,10 +715,8 @@ func TestImageEndpoint(t *testing.T) {
 	}
 }
 
-// POST /file answers a workspace text file's bytes for a digest, through
-// the same workspace read as POST /image: a path outside refuses, a
-// directory, a missing file, an empty one and one that is no UTF-8 text
-// refuse by name, and the byte cap holds.
+// POST /file answers a workspace text file's bytes through the same workspace read as POST
+// /image. A path outside, a directory, a missing, empty or non-UTF-8 file refuse by name.
 func TestFileEndpoint(t *testing.T) {
 	ws := t.TempDir()
 	repo := filepath.Join(ws, "repo")
@@ -902,11 +890,9 @@ func TestBriefEndpointTakesPushesUpToTheCap(t *testing.T) {
 	}
 }
 
-// The brief's opened proofs land in the clone before the conversation's
-// brief is released, each where its path holds no file, and the brief
-// names every one the clone holds, written now or there already. A path
-// out of the tree refuses the push, which writes none of its files, and
-// a path the clone cannot hold is left out with a log line.
+// The brief's opened proofs land in the clone before the brief is released, and the brief
+// names every one the clone holds. A path out of the tree refuses the push, and a path the
+// clone cannot hold is left out with a log line.
 func TestBriefPushWritesTheOpenedProofsIntoTheClone(t *testing.T) {
 	const push = `{"proofs":[{"path":"proofs/size_bound/size_bound_test.go","content":"package size_bound"},` +
 		`{"path":"acceptance/group_open_test.go","content":"v1"}]}`

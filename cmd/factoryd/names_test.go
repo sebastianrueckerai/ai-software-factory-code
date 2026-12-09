@@ -10,10 +10,8 @@ import (
 	"testing"
 )
 
-// No Go source names the factory's own repositories; they are
-// projects like any other, found through their files. The module path is
-// the Go import path, no repository reference. policytest holds the
-// check's fixtures, which only tests import.
+// No Go source names the factory's own repositories. They are projects like any other, found
+// through their files, and policytest holds the check's fixtures, which only tests import.
 func TestNoSourceNamesTheFactorysRepositories(t *testing.T) {
 	named := regexp.MustCompile(`ai-software-factory-(code|infra)`)
 	module := "github.com/sebastianrueckerai/ai-software-factory-code"

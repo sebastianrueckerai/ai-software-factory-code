@@ -20,14 +20,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
-// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL): the mirror
-// token is sealed at rest (roadmap 273): what the row holds is not the
-// token, PutMirror's or SetMirrorToken's, and opens back for its own
-// project. The project's name is the seal's additional data: the same
-// stored value under another project's name does not open, and a value
-// that does not open, under another project or another seal key, is an
-// error naming the project, never a plain-text fallback. Without a seal
-// key no token is stored.
+// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). A mirror token is
+// sealed at rest and opens back only for its own project. A value that does not
+// open is an error naming the project, never a plain-text fallback.
 func TestPGStoreSealsMirrorTokens(t *testing.T) {
 	s, ctx := chatStore(t), context.Background()
 	const token = "ghp_s3aledAtRest"
@@ -88,11 +83,9 @@ func TestPGStoreSealsMirrorTokens(t *testing.T) {
 	}
 }
 
-// SetSealKey's write does not race a seal's or an open's read of the seal
-// key, which the store serves through its atomic pointer; the race
-// detector fails this test on a plain field. A key swapped between a seal
-// and its open does not open, and no key at all seals nothing: those
-// errors are not this test's subject.
+// SetSealKey's write does not race a seal's or an open's read of the seal key,
+// which the store serves through an atomic pointer. The race detector fails this
+// test on a plain field.
 func TestSetSealKeyDoesNotRaceTheSealReads(t *testing.T) {
 	s := &PGStore{}
 	s.SetSealKey([]byte("0123456789abcdef0123456789abcdef"))
@@ -116,10 +109,9 @@ func TestSetSealKeyDoesNotRaceTheSealReads(t *testing.T) {
 	wg.Wait()
 }
 
-// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL): a mirror
-// row answers its token only to the registrar's read, its mode mirror by
-// default and its time; a put of the same remote and mode keeps its since
-// and last sync, a put of another resets them; every put resets its state.
+// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). A mirror row answers
+// its token only to the registrar's read. A put of the same remote and mode keeps
+// its since and last sync, and a put of another resets them.
 func TestPGStoreMirrors(t *testing.T) {
 	s, ctx := chatStore(t), context.Background()
 	if err := s.DeleteMirror(ctx, "demo-app", MirrorExport); err != nil {
@@ -241,10 +233,9 @@ func (f *mirrorForgejo) server(t *testing.T) *Forgejo {
 const twoMirrors = `[{"remote_name":"remote_mirror_a","remote_address":"https://u:ghp-s3cret@github.com/acme/app.git","last_update":"2026-10-11T09:00:00Z","last_error":""},
 	{"remote_name":"remote_mirror_b","remote_address":"https://github.com/acme/old.git","last_update":"1970-01-01T00:00:00Z","last_error":"remote: Invalid username or token."}]`
 
-// The push mirror calls go through the projects token: the add posts the
-// remote, its login, an 8 h interval and a sync on every commit; the list
-// answers each address without its credentials and a never-synced mirror
-// with no time.
+// The push mirror calls go through the projects token. The add posts the remote,
+// its login, an interval and a sync on every commit, and the list answers each
+// address without its credentials.
 func TestPushMirrorCalls(t *testing.T) {
 	fj := &mirrorForgejo{mirrors: twoMirrors}
 	f := fj.server(t)
@@ -311,11 +302,9 @@ func (m *memMirrors) SetMirrorToken(_ context.Context, project, direction, token
 	return nil
 }
 
-// The registrar reads the push mirror of each project with an export row,
-// and only theirs, and records its state: synced with its age, failed
-// with the first line of its error cut at 120 and the token taken out, or
-// failed for a mirror Forgejo no longer holds; no log line holds the
-// token.
+// The registrar reads the push mirror of each project with an export row, and only
+// theirs, and records its state. The error's first line is cut and the token taken
+// out, and no log line holds the token.
 func TestMirrorStates(t *testing.T) {
 	logs := captureLog(t)
 	last := time.Now().Add(-5*time.Minute - 10*time.Second).UTC().Truncate(time.Second)
@@ -449,11 +438,8 @@ var factoryWorkflows = map[string]string{".forgejo/workflows/ci.yml": "image: gi
 	".forgejo/workflows/pr.yml": "on: pull_request\n", ".forgejo/roll.sh": "#!/bin/sh\n", "AGENTS.md": "# demo-app\n"}
 
 // A project with an import row is made by Forgejo's migrate of the GitHub
-// repository as the site admin, never by the create; the row forgets the
-// token and says imported; the seed adds only the template's workflows,
-// roll script and AGENTS.md the repository lacks, in one commit before
-// main's protection. A later registration migrates and seeds nothing; no
-// log line holds the token.
+// repository as the site admin, never by the create. The seed adds only what the
+// repository lacks, and a later registration migrates and seeds nothing.
 func TestRegisterImportsFromGitHub(t *testing.T) {
 	rig, mirrors := importRig(t)
 	ctx := context.Background()
@@ -500,14 +486,9 @@ func TestRegisterImportsFromGitHub(t *testing.T) {
 	}
 }
 
-// A refused migrate leaves Forgejo's empty repository and no seed: the row
-// keeps its token and the copy's start for the next try and says failed
-// with the first line of the error, the token taken out, cut at 120; the
-// registration error says the same and no log line holds the token. A
-// reconcile while the repository is under 20 minutes old waits; once it
-// is older, the reconcile deletes it as the admin and migrates again,
-// asking GitHub nothing. A refusal for good copies again at
-// most once a reconcile, each time 20 minutes after the last leftover.
+// A refused migrate leaves an empty repository and no seed, and the row says
+// failed with the error cut and the token taken out. A reconcile deletes the
+// leftover once it is old enough and migrates again.
 func TestRegisterImportFailure(t *testing.T) {
 	rig, mirrors := importRig(t)
 	rig.fj.migrateFail = `{"message":"clone: https://oauth2:` + importToken + `@github.com/acme/app.git: authentication failed"}`
@@ -564,10 +545,8 @@ func TestRegisterImportFailure(t *testing.T) {
 	}
 }
 
-// The delete rests on a second read just before it: a repository that no
-// longer reads empty with the first read's creation (a push landed, or
-// another process's migrate made it anew) is left alone, nothing copied,
-// and the reconcile fails until the next one looks again.
+// The delete rests on a second read just before it. A repository that no longer
+// reads empty is left alone and nothing is copied until the next reconcile looks.
 func TestImportLeftoverChangedBeforeTheDelete(t *testing.T) {
 	for name, change := range map[string]func(*forgejoState){
 		"made anew": func(s *forgejoState) { s.created = time.Now() },
@@ -622,11 +601,9 @@ func TestImportedMain(t *testing.T) {
 	}
 }
 
-// A migrate that outlived its caller left the repository: the next
-// registration takes a non-empty one as the import, with no second
-// migrate, and adds the workflows. An empty one made just now may still be
-// copying: the registration fails, the row as it was, nothing seeded or
-// protected.
+// A migrate that outlived its caller left the repository. The next registration
+// takes a non-empty one as the import with no second migrate. An empty one made
+// just now may still be copying, so the registration fails and seeds nothing.
 func TestRegisterImportExists(t *testing.T) {
 	rig, mirrors := importRig(t)
 	rig.fj.repo, rig.fj.defaultBranch, rig.fj.branches["main"] = true, "main", "1mp0rt"
@@ -682,17 +659,9 @@ func TestRegisterMirrorsWithoutImport(t *testing.T) {
 	}
 }
 
-// The row reads copying since the copy's start, before the migrate, and
-// a failed row keeps that start. After a restart no copy runs here and the
-// row is read against Forgejo, which finishes a migrate its caller left: a
-// non-empty repository is the copy's, imported at any age, with no
-// GitHub call. An empty one under 20 minutes old (twice the migrate's
-// timeout) may still copy: the reconcile waits, no failure, the row as it
-// was, and Register reports the wait. An older one is asked of GitHub once,
-// one rule for pending, copying and failed rows: an empty source (409) is
-// imported and seeded whole; a source with a commit means a cut or refused
-// copy, whose repository the admin deletes before it copies again; any
-// other answer leaves the row and fails the reconcile.
+// After a restart the row is read against Forgejo. A non-empty repository is the
+// copy's and is imported. A young empty one waits. An older empty one is asked of
+// GitHub once, and the answer decides to import, delete and copy again, or fail.
 func TestRegisterImportAfterRestart(t *testing.T) {
 	rig, mirrors := importRig(t)
 	rig.fj.migrateFail = `{"message":"cut"}`
@@ -787,11 +756,9 @@ func TestRegisterImportAfterRestart(t *testing.T) {
 	}
 }
 
-// The copy runs beside the reconciles: project A's reconcile starts it
-// and returns with its row copying since the start, no failure; project
-// B's reconcile takes the registrar's lock while A's migrate still blocks;
-// a second reconcile of A during the copy starts no second migrate. The
-// migrate's end writes imported and reconciles A again, which seeds it.
+// The copy runs beside the reconciles. A project's reconcile starts it and returns
+// with the row copying, another project's reconcile is not blocked, and a second
+// reconcile starts no second migrate.
 func TestImportCopiesAside(t *testing.T) {
 	rig, mirrors := importRig(t)
 	gate := make(chan struct{})
@@ -937,13 +904,9 @@ func putAged(t *testing.T, s *PGStore, rows []Mirror) {
 	}
 }
 
-// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL): the poll
-// reads, with the config token, the infra pull request each import row of
-// a project no file names records, whatever the row's age. Closed
-// unmerged, it deletes the row and its token with one log line; open, or
-// merged with its file on main, it keeps the row. A pull request Forgejo
-// does not answer keeps its row, reported, as does a row that records
-// none. A filed project's row and an imported one are not read.
+// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). The poll reads the
+// infra pull request each import row records. A closed unmerged one deletes the
+// row and its token. An open one, or one Forgejo does not answer for, keeps it.
 func TestPollDeletesImportsOfClosedFilings(t *testing.T) {
 	s, ctx := chatStore(t), context.Background()
 	logs := captureLog(t)
@@ -998,12 +961,9 @@ func TestPollDeletesImportsOfClosedFilings(t *testing.T) {
 	}
 }
 
-// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL): a filing
-// whose pull request merged but whose file the infra repository's main no
-// longer holds was undone, so the poll deletes its import row with its
-// token, pending or left copying by a registration before the file went.
-// A merged filing whose file main holds waits for the load and keeps its
-// row; one whose file main does not answer for keeps it, reported.
+// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). A filing whose pull
+// request merged but whose file main no longer holds was undone, so the poll
+// deletes its import row. A merged filing whose file main holds keeps its row.
 func TestPollDeletesImportsOfUndoneFilings(t *testing.T) {
 	s, ctx := chatStore(t), context.Background()
 	logs := captureLog(t)
@@ -1057,11 +1017,9 @@ func TestPollDeletesImportsOfUndoneFilings(t *testing.T) {
 	}
 }
 
-// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL): an import
-// row records the pull request that files it. A filing of the name again
-// puts its row without one, so the earlier pull request's close deletes
-// nothing; the new pull request, once recorded, deletes it. With no row
-// there is nothing to record.
+// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). An import row
+// records the pull request that files it. A new filing of the name puts its row
+// without one, so the earlier pull request's close deletes nothing.
 func TestImportRowFiledByItsPullRequest(t *testing.T) {
 	s, ctx := chatStore(t), context.Background()
 	m := Mirror{Project: "refiled", Direction: MirrorImport, Remote: "acme/app", Token: "ghp_t0ken", State: "pending"}

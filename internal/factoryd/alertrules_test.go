@@ -9,11 +9,9 @@ import (
 	"time"
 )
 
-// A rule that fires when its condition held at every step of the window
-// (matchType 2, "all the times") must see the whole window: a series born
-// inside it (a roll's new ReplicaSet) holds for its few steps and fired
-// "factory-gateway roll not live for 10 minutes" three minutes after the
-// roll was live (#215).
+// A rule that fires when its condition held at every step of the window must see the whole
+// window. A series born inside it, such as a roll's new ReplicaSet, holds for its few steps
+// and must not fire the rule early.
 func TestAllTheTimesRulesRequireAFullWindow(t *testing.T) {
 	var files []string
 	for _, dir := range []string{"../../k8s/alerts", "../../k8s/platform/signoz/project-rules"} {
@@ -77,18 +75,9 @@ func TestAllTheTimesRulesRequireAFullWindow(t *testing.T) {
 	}
 }
 
-// The 5xx-rate rule measures a share, and a share alone has no floor:
-// one failed request among the eighteen a Saturday-evening factory
-// serves is 5.5555... %, above the target, and the rule filed a
-// human-work card for a blip every handler is built to ride out
-// (2026-10-17, 1 of 18). A storm is not one request: the rule counts
-// at least three failures in the window, folded into its formula as a
-// gate that is 0 below the floor and 1 above it — the sign of
-// A - 2.5, a half a count never lands on — because a formula knows
-// arithmetic and abs but no ternary. The evaluation is rolling, so
-// the formula's A and B are the window's totals in one division (the
-// storm of 2026-10-16 fired at 8 of 141, 5.6737... %), and the floor
-// sees every failure the window saw.
+// The 5xx-rate rule counts at least three failures in the window, so one failed request
+// among a few does not file a card. The floor is a gate in the formula, 0 below it and 1
+// above. The evaluation is rolling, and the floor sees every failure the window saw.
 func Test5xxRateRuleRequiresThreeFailures(t *testing.T) {
 	data, err := os.ReadFile("../../k8s/alerts/5xx-rate.json")
 	if err != nil {
@@ -172,13 +161,9 @@ func Test5xxRateRuleRequiresThreeFailures(t *testing.T) {
 	}
 }
 
-// A restart rule counts each container start once (card #1225): SigNoz
-// stored roll #1224's one start of factoryd three times, the copies
-// differing only in their arrival, and count() read three starts in ten
-// minutes. A copy keeps the event's own time; a crash restart in the same
-// pod moves it (Forgejo's crash loop of 2026-10-18: one event, counts 2 to
-// 10, nine times). Both Deployments run one replica, so no two starts share
-// a second.
+// A restart rule counts each container start once. SigNoz may store one start several times,
+// the copies differing only in their arrival. A copy keeps the event's own time, and a crash
+// restart in the same pod moves it. Both Deployments run one replica.
 func TestRestartRulesCountEachStartOnce(t *testing.T) {
 	for _, f := range []string{"../../k8s/alerts/restarts-factoryd.json", "../../k8s/alerts/restarts-gateway.json"} {
 		data, err := os.ReadFile(f)

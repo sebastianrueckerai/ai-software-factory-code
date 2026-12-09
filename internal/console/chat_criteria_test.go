@@ -16,10 +16,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// The chat waives a criterion on the human's word: their typed line in
-// the thread is the decision's authority, the verdict row and the event
-// name them, and the request itself stays as it was (the sweep closes
-// it).
+// The chat waives a criterion on the human's word. Their typed line is the decision's
+// authority, the verdict row and the event name them, and the request stays as it was.
 func TestChatWaivesACriterionOnTheHumansWord(t *testing.T) {
 	r, _, g := newChatRig(t)
 	verdictRig(r)
@@ -222,11 +220,9 @@ func TestChatMetOnACriteriaRerunNamesConfirmAndWaive(t *testing.T) {
 	}
 }
 
-// A wake's turn acts on no human's word: with no line of theirs in the
-// thread, answer_criteria refuses and nothing is decided. Rung 2's own
-// turn on a case gets rung 2's text, which names the grant and the
-// hand-up it may take; a wake on no case the text that names the human's
-// doors.
+// A wake's turn acts on no human's word, so answer_criteria refuses and nothing is decided.
+// Rung 2's turn on a case gets rung 2's text, and a wake on no case gets the text that names
+// the human's doors.
 func TestChatAnswersCriteriaOnlyOnTheHumansLine(t *testing.T) {
 	for _, tc := range []struct{ birth, want string }{
 		{"case_climbed", "Refused: Settling a plan's criteria by word is the human's: take `grant_criteria` for one more bounded card, or hand the case up (`hand_up`) with `answer_criteria` (waive) or `confirm_criteria` as the recommendation."},
@@ -411,10 +407,9 @@ func TestCriteriaRecordTheTurnsOwnLineNotALandedRow(t *testing.T) {
 	}
 }
 
-// A message sent while a turn that takes none runs (a /compact) waits as a
-// queued row and starts its own turn once that one ends, the row landed
-// under a new id: the turn reads its line by that id, so the human's words
-// decide the criteria.
+// A message sent while a turn that takes none runs waits as a queued row and starts its own
+// turn when that one ends. The turn reads its line by the landed row's new id, so the human's
+// words decide the criteria.
 func TestAQueuedMessageDecidesCriteriaOnItsLandedRow(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	verdictRig(r)

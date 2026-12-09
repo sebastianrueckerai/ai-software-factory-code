@@ -102,10 +102,8 @@ func TestScript(t *testing.T) {
 	}
 }
 
-// The task, case and death rows the gates read carry whole seconds, so a
-// bound inside the run's first second drops every card filed in it: the
-// run of 2026-12-07 lost 9 of its 24 cards that way. The run's bound is
-// the whole second it started in, and every query takes it inclusively.
+// The rows the gates read carry whole seconds, so a bound inside the run's first second drops
+// every card filed in it. The run's bound is the whole second it started in, taken inclusively.
 func TestTheRunsBoundTakesItsFirstSecond(t *testing.T) {
 	src, err := os.ReadFile("main.go")
 	if err != nil {

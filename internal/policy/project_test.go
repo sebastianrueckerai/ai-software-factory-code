@@ -114,10 +114,8 @@ func TestProjectModelStronger(t *testing.T) {
 	}
 }
 
-// A project's model_alias_target is "scripted" or absent; an unknown or an
-// empty value is refused. ModelAliases maps every alias of a key to it, and
-// maps nothing for a file that leaves it out or for a repository no project
-// file names.
+// A project's model_alias_target is "scripted" or absent, and an unknown or empty value is refused.
+// ModelAliases maps every alias of a key to it and maps nothing for a file that leaves it out.
 func TestProjectModelAliasTarget(t *testing.T) {
 	with := func(target string) map[string][]byte {
 		files := fixtureTree(t)
@@ -462,10 +460,8 @@ func TestProjectImagePins(t *testing.T) {
 	}
 }
 
-// Companions are the repositories a project reads beside its own: declared
-// in its file, distinct, owner/name on this Forgejo (a URL or a foreign
-// host is refused), never the project's own repository; sandbox opts the
-// session clone in, absent no clone.
+// Companions are the repositories a project reads beside its own, declared in its file, distinct,
+// owner/name on this Forgejo and never the project's own. Sandbox opts the session clone in.
 func TestCompanionsDeclare(t *testing.T) {
 	with := func(block string) map[string][]byte {
 		files := fixtureTree(t)
@@ -498,10 +494,8 @@ func TestCompanionsDeclare(t *testing.T) {
 	}
 }
 
-// A project sorts its sessions' commands into classes for the session-time
-// metric: a name and patterns over the command text, the first matching
-// class wins. Without a block, the repository's check script is the check,
-// its changed mode check_changed.
+// A project sorts its sessions' commands into classes for the session-time metric: a name and
+// patterns, the first matching class wins. Without a block the repository's check script is the check.
 func TestCommandClasses(t *testing.T) {
 	with := func(block string) map[string][]byte {
 		files := fixtureTree(t)
@@ -564,10 +558,8 @@ func TestCommandClasses(t *testing.T) {
 	}
 }
 
-// A project's parts are the follow pass's groups: a unique name, a known
-// lane, paths unless the lane is hand, and an https address for the notes.
-// A follow routine needs a part that is not of lane hand, and runs on a
-// project without agents, since no session ever starts for it.
+// A project's parts are the follow pass's groups: a unique name, a known lane, paths unless the lane
+// is hand, and an https address for the notes. A follow routine needs a part that is not of lane hand.
 func TestPartsAndTheFollowPass(t *testing.T) {
 	const infra = "projects/ai-software-factory-infra.yaml"
 	follow := "routines:\n  - {name: follow, title: t, schedule: [{cron: \"0 6 * * 2\"}], files: pull-request, pass: follow}\n"
@@ -653,10 +645,8 @@ func TestProjectStepsRoundTrip(t *testing.T) {
 	}
 }
 
-// A project's ci.jobs sizes the runner pod of each job it names, a field it
-// leaves out and a job it does not name take the default 1Gi and 1 CPU, and
-// a request that is no quantity, is 0 or is above the pod's limit of 5Gi
-// and 4 CPUs is refused.
+// A project's ci.jobs sizes the runner pod of each job it names, and others take the default 1Gi
+// and 1 CPU. A request that is no quantity, is 0 or is above the pod's limit is refused.
 func TestProjectCIJobRequests(t *testing.T) {
 	with := func(lines string) map[string][]byte {
 		files := fixtureTree(t)
