@@ -339,7 +339,10 @@ activities, each with a timeline step and a comment on the pull request:
    keeps the card in review.
 
 The workflow then waits, without a timer, for `approved`, a change
-request, `pr_merged`, `pr_closed` or `issue_closed`. The console approves
+request, `pr_merged`, `pr_closed` or `issue_closed`. The answer
+`reverify` ("Check the work again") to the merge approval runs the
+gates again from the first stage on the same head, and a new approval
+request follows. The console approves
 by submitting the human's APPROVED review through the human's own OAuth
 token, then calling `factoryd.ApproveMerge` (a pending merge request of
 that task and pull request is required), which signals `approved` with

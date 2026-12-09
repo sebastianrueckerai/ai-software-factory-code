@@ -2266,3 +2266,38 @@ func TestCheckinAskListsTheMostRecentlyJudgedGroups(t *testing.T) {
 		t.Fatalf("priors = %+v, want 20 groups: finding 1 first (judged last), then 21 down to 3; finding 2 left", got)
 	}
 }
+
+// "Check the work again" on the merge approval runs the gates from the
+// first stage on the same head, and a new approval request follows. Any
+// other answer keeps the wait, and a run from before the change id does
+// not take the answer.
+func TestWorkflowApprovalWaitTakesReverify(t *testing.T) {
+	once := []string{"policy", "repro c1", "review c1", "criteria c1", "approval c1"}
+	for _, tc := range []struct {
+		name string
+		res  Resolution
+		old  bool
+		want []string
+	}{
+		{"reverify", Resolution{Action: ActReverify}, false, slices.Concat(once, once, []string{"merge"})},
+		{"another answer", Resolution{Action: ActContinue}, false, slices.Concat(once, []string{"merge"})},
+		{"before the change id", Resolution{Action: ActReverify}, true, slices.Concat(once, []string{"merge"})},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := newGateHarness(t)
+			if tc.old {
+				g.env.OnGetVersion("approval-reverify", workflow.DefaultVersion, versionApprovalReverify).Return(workflow.DefaultVersion)
+			}
+			g.onSessions(pushed("s1", "c1"))
+			g.onChecks(ChecksResult{State: ChecksSuccess})
+			g.signalAfter(time.Hour, SignalCaseResolved, caseResolved(701, tc.res, 605))
+			g.signalAfter(5*time.Hour, SignalApproved, TaskSignal{Author: "sebastian", PR: 9})
+			if final := g.run(t); final != "done" {
+				t.Fatalf("final = %q, finals %v", final, g.finals)
+			}
+			if !slices.Equal(g.steps, tc.want) {
+				t.Fatalf("steps = %q, want %q", g.steps, tc.want)
+			}
+		})
+	}
+}

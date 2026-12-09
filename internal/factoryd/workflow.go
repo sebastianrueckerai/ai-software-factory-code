@@ -954,6 +954,11 @@ const (
 	// its gates judged. Read in mergeAtTurn. A run from before merges that
 	// head and leaves the fold to the next roll.
 	versionFoldBeforeMerge workflow.Version = 1
+	// versionApprovalReverify (change id "approval-reverify"): the approval
+	// wait takes the answer "Check the work again" (ActReverify) and runs
+	// the gates again from the first stage on its head. Read in
+	// awaitApproval. A run from before leaves the answer unread.
+	versionApprovalReverify workflow.Version = 1
 	// versionCaseHeld (change id "case-held"): a wait on a case whose face
 	// it does not know keeps each reply newer than every question, after it
 	// read the face from the store (CaseState), so a lost or late case_faced
@@ -3457,8 +3462,10 @@ func (t *taskRun) autoMerge(commit string, g GateResults, rv Review, met []strin
 // mergeRetryAfter. A press on a plan's integration
 // card runs the criteria gate again for its own criteria and holds for a
 // human's (regate), the gate's stand kept in g, whose AutoMerge met rides
-// the merge.
+// the merge. An answer "Check the work again" runs the gates again
+// (versionApprovalReverify).
 func (t *taskRun) awaitApproval(commit string, g GateResults, covered []string) verdict {
+	reverify := workflow.GetVersion(t.ctx, "approval-reverify", workflow.DefaultVersion, versionApprovalReverify) >= versionApprovalReverify
 	approver := ""
 	var retry workflow.Future
 	var cancelRetry workflow.CancelFunc
@@ -3479,6 +3486,9 @@ func (t *taskRun) awaitApproval(commit string, g GateResults, covered []string) 
 			sel.AddReceive(workflow.GetSignalChannel(t.ctx, SignalToPlan), func(workflow.ReceiveChannel, bool) {})
 		}
 		sel.AddReceive(workflow.GetSignalChannel(t.ctx, SignalCompanionLanded), func(workflow.ReceiveChannel, bool) {})
+		if reverify {
+			sel.AddReceive(workflow.GetSignalChannel(t.ctx, SignalCaseResolved), func(workflow.ReceiveChannel, bool) {})
+		}
 		if retry != nil {
 			sel.AddFuture(retry, func(workflow.Future) { retried = true })
 		}
@@ -3497,6 +3507,9 @@ func (t *taskRun) awaitApproval(commit string, g GateResults, covered []string) 
 		}
 		if t.drainCompanions() {
 			return verdict{recheck: true, reason: "a companion reached its pin"}
+		}
+		if reverify && t.drainReverify() {
+			return verdict{recheck: true, reason: "a human asked to check the work again"}
 		}
 		if t.replans() {
 			if sw, step, ok := t.takeToPlan(); ok {
@@ -4602,6 +4615,38 @@ type queuedCase struct {
 	at     time.Time
 }
 
+// queueResolved keeps c, the answer of a case the run does not wait on,
+// for the wait that comes to the case (versionCaseQueue).
+func (t *taskRun) queueResolved(c CaseSignal, at time.Time) {
+	if t.caseQueue < versionCaseQueue {
+		return
+	}
+	if t.resolvedQueue == nil {
+		t.resolvedQueue = map[int64]queuedCase{}
+	}
+	t.resolvedQueue[c.CaseID] = queuedCase{signal: c, at: at}
+}
+
+// drainReverify reads the answers that came during the approval wait
+// (versionApprovalReverify): true when one asks to check the work again
+// (ActReverify). Another answer waits for the wait that comes to its case.
+func (t *taskRun) drainReverify() bool {
+	again := false
+	var done TaskSignal
+	for workflow.GetSignalChannel(t.ctx, SignalCaseResolved).ReceiveAsync(&done) {
+		if c := done.Case; c != nil && c.CaseID != 0 {
+			t.answerBeside(c.CaseID, c.Res)
+			if c.Res.Action == ActReverify {
+				again = true
+			} else {
+				t.queueResolved(*c, done.At)
+			}
+		}
+		done = TaskSignal{}
+	}
+	return again
+}
+
 // ask escalates the task with stop s, whose reason asks question, and the
 // agent's choices, if any: only comments newer than its comment answer
 // it (answerOf). The stop opens its case (OpenTrip). The
@@ -4778,14 +4823,8 @@ func (t *taskRun) awaitAnswer(question string, end waitEnd) (final, why string, 
 					t.insertAnswer(t.resolutionKey(c.CaseID, c.Comment), answerText(c.By, question, cmp.Or(note, res.Sentence()), done.At))
 				}
 				heard = append(heard, c.Comment)
-			case t.caseQueue >= versionCaseQueue && c != nil && c.CaseID != 0:
-				// a case the run does not wait on: another case's answer
-				// waits for the wait that comes to it
-				// (versionCaseQueue)
-				if t.resolvedQueue == nil {
-					t.resolvedQueue = map[int64]queuedCase{}
-				}
-				t.resolvedQueue[c.CaseID] = queuedCase{signal: *c, at: done.At}
+			case c != nil && c.CaseID != 0:
+				t.queueResolved(*c, done.At)
 			}
 			done = TaskSignal{}
 		}

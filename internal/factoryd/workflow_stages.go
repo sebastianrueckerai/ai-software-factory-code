@@ -1406,9 +1406,9 @@ func (t *taskRun) approve(commit string, g GateResults, review Review, earlier [
 		return v
 	}
 	if v.recheck {
-		// a companion reached its pin while the approval waited:
-		// the gates read again from the first stage,
-		// so the merge follows the pins it sees now
+		// a companion reached its pin, or a human asked to check the work
+		// again, while the approval waited: the gates read again from the
+		// first stage, so the merge follows what they see now
 		return t.verify(commit)
 	}
 	if v.synced {
