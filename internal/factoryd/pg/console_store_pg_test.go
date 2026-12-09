@@ -12,7 +12,6 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // A card's change is live when a green run covers it (roadmap 297): the
@@ -26,14 +25,7 @@ import (
 // (FACTORYD_TEST_DATABASE_URL).
 func TestChainCoverageHoldsTheCard(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "pg_console_store"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.PgDB().Close()
-	if _, err := s.PgDB().ExecContext(ctx, `TRUNCATE tasks, sessions, intake_events, chain_runs CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "pg_console_store", `TRUNCATE tasks, sessions, intake_events, chain_runs CASCADE`)
 	for _, tk := range []Task{
 		{ID: "t-hold", Status: "done", PRNumber: 7, Track: "direct"},
 		{ID: "t-era", Status: "done", PRNumber: 8, Track: "direct"},
@@ -137,14 +129,7 @@ func TestChainCoverageHoldsTheCard(t *testing.T) {
 // link". Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL).
 func TestTheBoardSpeaksTheForgesRunNumbers(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "pg_console_store"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.PgDB().Close()
-	if _, err := s.PgDB().ExecContext(ctx, `TRUNCATE tasks, sessions, intake_events, chain_runs CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "pg_console_store", `TRUNCATE tasks, sessions, intake_events, chain_runs CASCADE`)
 	for _, tk := range []Task{
 		{ID: "t-done", Status: "done", PRNumber: 7},
 		{ID: "t-zero", Status: "done", PRNumber: 7},
@@ -220,15 +205,8 @@ func TestTheBoardSpeaksTheForgesRunNumbers(t *testing.T) {
 // disposable Postgres (FACTORYD_TEST_DATABASE_URL).
 func TestTheReconcilerEndsACoveredMergedCardOnce(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "pg_console_store"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.PgDB().Close()
-	if _, err := s.PgDB().ExecContext(ctx, `TRUNCATE tasks, sessions, intake_events, chain_runs, alerts, events,
-		chat_messages, chat_conversations, chat_seen, chat_poke_cursor CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "pg_console_store", `TRUNCATE tasks, sessions, intake_events, chain_runs, alerts, events,
+		chat_messages, chat_conversations, chat_seen, chat_poke_cursor CASCADE`)
 	for _, tk := range []Task{
 		{ID: "t-live", PRNumber: 7, Track: "direct"},
 		{ID: "t-wait", PRNumber: 8, Track: "direct"},
@@ -316,14 +294,7 @@ func TestTheReconcilerEndsACoveredMergedCardOnce(t *testing.T) {
 // Postgres (FACTORYD_TEST_DATABASE_URL).
 func TestStalledHeadSurfacesOnTheCard(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "pg_console_store"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.PgDB().Close()
-	if _, err := s.PgDB().ExecContext(ctx, `TRUNCATE tasks, sessions, intake_events, chain_runs CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "pg_console_store", `TRUNCATE tasks, sessions, intake_events, chain_runs CASCADE`)
 	tk := Task{ID: "t-hold", Status: "merged", PRNumber: 7, BudgetEUR: 1, Repository: "sf/r", Kind: "agent", Track: "direct"}
 	if err := s.CreateTask(ctx, tk); err != nil {
 		t.Fatalf("CreateTask: %v", err)
@@ -368,14 +339,7 @@ func TestStalledHeadSurfacesOnTheCard(t *testing.T) {
 // reads are tested over.
 func seedMergedCards(t *testing.T, ctx context.Context) *PGStore {
 	t.Helper()
-	s, err := OpenStore(ctx, schematest.DSN(t, "pg_console_store"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { s.PgDB().Close() })
-	if _, err := s.PgDB().ExecContext(ctx, `TRUNCATE tasks, sessions, intake_events, chain_runs, alerts, events CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "pg_console_store", `TRUNCATE tasks, sessions, intake_events, chain_runs, alerts, events CASCADE`)
 	for _, c := range []struct {
 		id, repo, status, commit string
 		pr                       int64
@@ -628,14 +592,7 @@ func TestBoardTaskReadNetsHolds(t *testing.T) {
 // in no page. Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL).
 func TestTheBoardsReadsPutHelperTasksOnTheirParent(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { s.PgDB().Close() })
-	if _, err := s.PgDB().ExecContext(ctx, `TRUNCATE tasks, sessions, intake_events, cases, events CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks, sessions, intake_events, cases, events CASCADE`)
 	now := time.Now()
 	for _, c := range []struct {
 		id, status, source, parent, track string
@@ -720,14 +677,7 @@ func TestTheBoardsReadsPutHelperTasksOnTheirParent(t *testing.T) {
 // Postgres (FACTORYD_TEST_DATABASE_URL).
 func TestClosedAsksNamesTheFactorysNewestClose(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { s.PgDB().Close() })
-	if _, err := s.PgDB().ExecContext(ctx, `TRUNCATE tasks, sessions, intake_events, cases, events CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks, sessions, intake_events, cases, events CASCADE`)
 	at := time.Date(2026, 11, 24, 7, 30, 32, 0, time.UTC)
 	reason := "the month cap's count was reset at 07:30 UTC by sebastian"
 	moments := factoryd.Moments{{At: at, Layout: factoryd.LayoutClock}}

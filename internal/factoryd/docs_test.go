@@ -25,8 +25,7 @@ func TestSessionReadsTheProjectsDocumentRepository(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			task := Task{ID: "t1", Status: "running", Objective: "fix it", Repository: "sf/x", SHA: "abc123", BudgetEUR: 2, Track: "direct"}
-			kube := newFakeKube()
-			runner, hub, _ := newTestRunner(t, task, kube, &fakeObjectStore{})
+			runner, kube, hub, _ := soloRig(t, task)
 			v := testPolicyVersion()
 			v.Projects["x"] = policy.ProjectConfig{Repository: "sf/x", Agents: policy.AgentsCoder, Chat: &policy.ChatConfig{DocRepo: tc.docRepo}}
 			runner.cfg.Policy = func() policy.Version { return v }

@@ -14,7 +14,6 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // A red push run of main pauses the project's merge queue and re-runs
@@ -763,14 +762,7 @@ func TestRollerKeepsThePauseUntilItsCardsEnd(t *testing.T) {
 // red since then, and a pause written after the clear has its own.
 func TestPGStoreQueuePauseKeepsItsSince(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.db.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE queue_pauses`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE queue_pauses`)
 	at := time.Date(2026, 10, 28, 9, 0, 0, 0, time.UTC)
 	rerun := QueuePause{Project: codeRepo, RunID: 58, SHA: commitC2, Since: at}
 	if wrote, err := s.PauseQueue(ctx, rerun); err != nil || !wrote {
@@ -1149,14 +1141,7 @@ func TestRollerFailedLogsShowTheWholeTailWhenStepsDoNot(t *testing.T) {
 // one first adds the column, as the migration's header says.
 func TestPGStoreQueuePauseHasNoRerunColumn(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.db.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE queue_pauses`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE queue_pauses`)
 	at := time.Date(2026, 10, 30, 3, 30, 7, 0, time.UTC)
 	if wrote, err := s.PauseQueue(ctx, QueuePause{Project: codeRepo, RunID: 3090, SHA: commitC2, Since: at, FixTask: "t-fix"}); err != nil || !wrote {
 		t.Fatalf("PauseQueue = %t, %v; want it written", wrote, err)
@@ -1748,14 +1733,7 @@ func readTestdata(t *testing.T, name string) string {
 
 func TestPGStoreQueuePauseForRevert(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.db.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE queue_pauses`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE queue_pauses`)
 	group := QueuePause{Project: "sf/r", Plan: "p", Reverts: []string{"c1", "c2"}, RevertTask: "t-rv", RunID: 0, Since: time.Date(2026, 11, 7, 9, 0, 0, 0, time.UTC)}
 	if ok, err := s.PauseQueueForRevert(ctx, group); err != nil || !ok {
 		t.Fatalf("first call = %v, %v; want true", ok, err)
@@ -1809,14 +1787,7 @@ func TestPGStoreQueuePauseForRevert(t *testing.T) {
 // row as it stood: the red's run, commit, time and fix card go nowhere.
 func TestPGStorePauseQueueLeavesAPlanPause(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.db.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE queue_pauses`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE queue_pauses`)
 	group := QueuePause{Project: "sf/r", Plan: "p", Reverts: []string{"c1", "c2"}, RevertTask: "t-rv", Since: time.Date(2026, 11, 7, 9, 0, 0, 0, time.UTC)}
 	if ok, err := s.PauseQueueForRevert(ctx, group); err != nil || !ok {
 		t.Fatalf("PauseQueueForRevert = %v, %v", ok, err)
@@ -1921,14 +1892,7 @@ func TestRollerRedPausesBeforeItsCard(t *testing.T) {
 // card: a pause on another card stays, and the right card clears it.
 func TestPGStoreClearRevertPause(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.db.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE queue_pauses`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE queue_pauses`)
 	if ok, err := s.PauseQueueForRevert(ctx, QueuePause{Project: "sf/r", Plan: "q", Reverts: []string{"d1"}, RevertTask: "t-q", Since: time.Now()}); err != nil || !ok {
 		t.Fatalf("PauseQueueForRevert = %v, %v", ok, err)
 	}

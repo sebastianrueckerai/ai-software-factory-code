@@ -10,7 +10,6 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // SetFreezeCursor persists the watcher's cursor against PostgreSQL, the
@@ -20,14 +19,7 @@ import (
 // Postgres (FACTORYD_TEST_DATABASE_URL).
 func TestFreezeCardCursorPersistsPG(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "pg_freezecard"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { s.DB().Close() })
-	if _, err := s.DB().ExecContext(ctx, `TRUNCATE events CASCADE; UPDATE freeze_cursor SET cursor = 0 WHERE id = 1`); err != nil {
-		t.Fatalf("reset: %v", err)
-	}
+	s := pgStore(t, "pg_freezecard", `TRUNCATE events CASCADE; UPDATE freeze_cursor SET cursor = 0 WHERE id = 1`)
 	base := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
 	var ids []int64
 	for i, kind := range []string{"class_frozen", "class_frozen", "class_resumed"} {
@@ -102,11 +94,7 @@ func TestFreezeCardCursorPersistsPG(t *testing.T) {
 // (FACTORYD_TEST_DATABASE_URL).
 func TestFrozenCardsMatchTheClassPG(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "pg_frozencards"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { s.DB().Close() })
+	s := pgStore(t, "pg_frozencards", "")
 	for _, tk := range []Task{
 		{ID: "f-run", Status: "running", Repository: "sf/acme", RequiredCapabilities: []string{"coder"}},
 		{ID: "f-other", Status: "running", Repository: "sf/other", RequiredCapabilities: []string{"coder"}},
@@ -141,12 +129,7 @@ func TestFrozenCardsMatchTheClassPG(t *testing.T) {
 // forge, under a policy whose big class names a provider.
 func freezeRig(t *testing.T, name string) (*PGStore, func() *factoryd.FreezeCard) {
 	t.Helper()
-	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, name))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { s.DB().Close() })
+	s := pgStore(t, name, "")
 	forgejo, _ := newAlertForgejo(t)
 	doc := policy.Document{Waits: policy.Waits{ProviderLimit: 24 * time.Hour},
 		Classes:        map[string]policy.Class{"big": {Provider: "zai"}},
@@ -262,11 +245,7 @@ func TestFreezeCardReArmAfterRetryOpensACasePG(t *testing.T) {
 // Postgres (FACTORYD_TEST_DATABASE_URL).
 func TestFreezeCardsReadTheSourcePG(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "pg_freezecards"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { s.DB().Close() })
+	s := pgStore(t, "pg_freezecards", "")
 	for i, tk := range []Task{
 		{ID: "fz-b", Status: "waiting-human", Repository: "sf/other", Source: factoryd.SourceFreezeCard},
 		{ID: "fz-a", Status: "waiting-human", Repository: "sf/acme", Source: factoryd.SourceFreezeCard},
@@ -316,14 +295,7 @@ func freezeEventRow(t *testing.T, s *PGStore, repo, kind, class, reset, words st
 // (FACTORYD_TEST_DATABASE_URL).
 func TestStandingFreezesPerRepositoryPG(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "pg_freezestanding"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { s.DB().Close() })
-	if _, err := s.DB().ExecContext(ctx, `TRUNCATE events CASCADE; UPDATE freeze_cursor SET cursor = 0 WHERE id = 1`); err != nil {
-		t.Fatalf("reset: %v", err)
-	}
+	s := pgStore(t, "pg_freezestanding", `TRUNCATE events CASCADE; UPDATE freeze_cursor SET cursor = 0 WHERE id = 1`)
 	ids := []int64{
 		freezeEventRow(t, s, "sf/acme", "class_frozen", "big", "R1", "first"),
 		freezeEventRow(t, s, "sf/other", "class_frozen", "big", "R1", "second"),
@@ -398,11 +370,7 @@ func freezeCardState(t *testing.T, s *PGStore, id string) (Task, []IntakeEvent, 
 // written. Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL).
 func TestFreezeCardEndsAndReopensInOneWritePG(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "pg_freezeatomic"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { s.DB().Close() })
+	s := pgStore(t, "pg_freezeatomic", "")
 	cards := map[string]Task{}
 	for i, tk := range []Task{
 		{ID: "fz-a", Status: "waiting-human", Source: factoryd.SourceFreezeCard},
@@ -554,11 +522,7 @@ func freezeAskOf(info string) factoryd.HumanAsk {
 // Postgres (FACTORYD_TEST_DATABASE_URL).
 func TestFreezeCardFaceAndAskAreOneWritePG(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "pg_freezeface"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { s.DB().Close() })
+	s := pgStore(t, "pg_freezeface", "")
 	fz := Task{ID: "fz", Status: "waiting-human", Source: factoryd.SourceFreezeCard, Kind: "human", Track: policy.TrackDirect, Repository: "sf/acme", IssueNumber: 1, Objective: "the first face"}
 	hu := Task{ID: "hu", Status: "waiting-human", Source: "chat", Kind: "human", Track: policy.TrackDirect, Repository: "sf/acme", IssueNumber: 2, Objective: "the first face"}
 	for _, tk := range []Task{fz, hu} {
@@ -619,11 +583,7 @@ func TestFreezeCardFaceAndAskAreOneWritePG(t *testing.T) {
 // Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL).
 func TestUnconfirmedFreezeClosesAreTheWatchersPG(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "pg_freezecloses"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { s.DB().Close() })
+	s := pgStore(t, "pg_freezecloses", "")
 	for i, tk := range []Task{
 		{ID: "fz-new", Source: factoryd.SourceFreezeCard}, {ID: "fz-old", Source: factoryd.SourceFreezeCard},
 		{ID: "fz-off", Source: factoryd.SourceFreezeCard}, {ID: "hu-old", Source: "chat"},
@@ -670,14 +630,7 @@ func TestUnconfirmedFreezeClosesAreTheWatchersPG(t *testing.T) {
 // (FACTORYD_TEST_DATABASE_URL).
 func TestHeldResumesAreWokenOncePG(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "pg_freezewakes"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { s.DB().Close() })
-	if _, err := s.DB().ExecContext(ctx, `TRUNCATE events CASCADE; UPDATE freeze_cursor SET cursor = 0 WHERE id = 1`); err != nil {
-		t.Fatalf("reset: %v", err)
-	}
+	s := pgStore(t, "pg_freezewakes", `TRUNCATE events CASCADE; UPDATE freeze_cursor SET cursor = 0 WHERE id = 1`)
 	ids := []int64{
 		freezeEventRow(t, s, "sf/acme", "class_frozen", "big", "R1", "words"),
 		freezeEventRow(t, s, "sf/acme", "class_resumed", "big", "R1", "words"),

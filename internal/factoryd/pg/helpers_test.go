@@ -8,7 +8,6 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // The small helpers the moved files share with factoryd's own test files
@@ -22,14 +21,7 @@ const caseTask = "t1410"
 func cardCaseStore(t *testing.T, name string) *factoryd.PGStore {
 	t.Helper()
 	ctx := context.Background()
-	s, err := factoryd.OpenStore(ctx, schematest.DSN(t, name))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { s.DB().Close() })
-	if _, err := s.DB().ExecContext(ctx, `TRUNCATE cases, events, intake_events, tasks, approval_requests, plan_revisions, plan_questions CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, name, `TRUNCATE cases, events, intake_events, tasks, approval_requests, plan_revisions, plan_questions CASCADE`)
 	if err := s.CreateTask(ctx, factoryd.Task{ID: caseTask, Kind: "agent", Status: "waiting-human", Objective: "x", Repository: "sf/r",
 		IssueNumber: 1410, Track: "direct", BudgetEUR: 5}); err != nil {
 		t.Fatalf("CreateTask: %v", err)

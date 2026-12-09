@@ -9,8 +9,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // Telegram's connect flow (roadmap 145) against a fake API: boot reads the
@@ -56,16 +54,8 @@ func TestTelegram(t *testing.T) {
 	}))
 	defer api.Close()
 
-	dsn := schematest.DSN(t, "telegram")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.db.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE messenger_codes, messenger_links, notify_levels, notify_deliveries CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "telegram", `TRUNCATE messenger_codes, messenger_links, notify_levels, notify_deliveries CASCADE`)
 
 	tg := &Telegram{Token: "bot-key", BaseURL: api.URL, PublicURL: "https://console.example", Store: s}
 	if secret := TelegramSecret("bot-key"); len(secret) != 64 || secret == TelegramSecret("other-key") {

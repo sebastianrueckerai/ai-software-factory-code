@@ -12,7 +12,6 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // briefPlan is the seeded plan of three cards: the foundation k1, the
@@ -101,15 +100,7 @@ func seedBriefPlan(t *testing.T, s *PGStore) (plan Task, cards []Task) {
 // pgBriefStore is a store emptied of tasks and plans for the brief's tests.
 func pgBriefStore(t *testing.T) *PGStore {
 	t.Helper()
-	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { s.db.Close() })
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, task_deps, plan_revisions, plan_questions CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks, task_deps, plan_revisions, plan_questions CASCADE`)
 	return s
 }
 

@@ -77,12 +77,8 @@ func TestWorkflowCopiesUpstreamImagesBeforeAFactoryPullRequestsStages(t *testing
 	h := newWorkflowHarness(t)
 	h.state = RunState{Status: "queued", FactoryPR: true, PR: PullRequest{Number: 9, URL: "https://git.example/sf/repo/pulls/9"}, Head: "c7"}
 	order := h.activityOrder()
-	h.onChecks(ChecksResult{State: ChecksSuccess})
 	copied := h.onCopy(nil, nil)
-	h.signalAfter(time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q, finals %v", final, h.finals)
-	}
+	h.mergedAfterChecks(t, time.Hour)
 	if !slices.Equal(*copied, []string{"c7"}) || !before(*order, ActivityCopyUpstreamImages, ActivityWaitChecks) || slices.Contains(*order, ActivityOpenPullRequest) {
 		t.Errorf("copies on %v, order %v; want c7 copied before the checks wait and no pull request opened", *copied, *order)
 	}

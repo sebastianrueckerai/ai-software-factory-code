@@ -2271,7 +2271,6 @@ func TestWorkflowFilesTheConsolesAnswerToALateFaceOnce(t *testing.T) {
 			h.rungOne = true
 			h.state = RunState{Status: "running", Usage: TaskUsage{AgentTime: 12 * time.Minute, Attempts: 3}}
 			h.onSessions(pushed("s4", "c4"))
-			h.onChecks(ChecksResult{State: ChecksSuccess})
 			extend := Resolution{Action: ActExtend, Args: map[string]any{"sessions": 1}, Note: "one more, then stop"}
 			h.signalAfter(30*time.Minute, SignalCaseFaced, TaskSignal{Author: FactoryDecider, Comment: 601, Case: &CaseSignal{CaseID: 701, Rung: 3, By: FactoryDecider, Comment: 601}})
 			h.env.RegisterDelayedCallback(func() {
@@ -2279,10 +2278,7 @@ func TestWorkflowFilesTheConsolesAnswerToALateFaceOnce(t *testing.T) {
 				h.env.SignalWorkflow(SignalCaseResolved, caseResolved(701, extend, 650))
 			}, time.Hour)
 			h.signalAfter(copyAt, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "one more, then stop", Comment: 650})
-			h.signalAfter(3*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-			if final := h.run(t); final != "done" {
-				t.Fatalf("final = %q, finals %v", final, h.finals)
-			}
+			h.mergedAfterChecks(t, 3*time.Hour)
 			if len(h.sessions) != 1 || len(h.sessions[0].Answers) != 1 {
 				t.Fatalf("sessions %+v, want one session with the answer once", h.sessions)
 			}

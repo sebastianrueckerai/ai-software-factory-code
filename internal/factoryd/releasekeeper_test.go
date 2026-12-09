@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 func keeperAt(h, m int) time.Time { return time.Date(2026, 10, 29, h, m, 0, 0, time.UTC) }
@@ -598,11 +597,7 @@ func (s *deployNowAfterAsk) PutReleaseHold(ctx context.Context, repository strin
 // reads back cut to them, one cut to them reads back equal.
 func TestPGReleaseTimesKeepMicroseconds(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_release_micro"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_release_micro", "")
 	at := time.Date(2026, 10, 29, 16, 0, 0, 123456789, time.UTC)
 	for _, c := range []struct {
 		repository string

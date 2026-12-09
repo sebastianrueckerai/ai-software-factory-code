@@ -16,8 +16,7 @@ import (
 // enums.
 func TestProofContinueCarriesTodaysMessage(t *testing.T) {
 	requireStoredDecisionsOnTheRungsNames(t)
-	kube := newFakeKube()
-	runner, hub, _ := newTestRunner(t, supervisedTask("t2"), kube, &fakeObjectStore{})
+	runner, _, hub, _ := soloRig(t, supervisedTask("t2"))
 	runner.cfg.Supervisor.RepetitionEvents = 2
 	guidance := "call the store's New, not the old constructor"
 	chat := &scriptedChat{answers: []CheckinResponse{{Text: `{"decision":"continue","guidance":"` + guidance + `"}`}}}

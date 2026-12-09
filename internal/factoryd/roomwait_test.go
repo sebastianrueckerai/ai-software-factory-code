@@ -294,8 +294,7 @@ func TestAPlanStepGetsTheRunsTimeLeftFromItsPodRunning(t *testing.T) {
 // deadline is the pod running plus 3 minutes, and its session_end line
 // records the time it ran, not the wait.
 func TestASessionsAgentTimeRunsFromItsPodRunning(t *testing.T) {
-	kube := newFakeKube()
-	runner, _, store := newTestRunner(t, supervisedTask("t2"), kube, &fakeObjectStore{})
+	runner, kube, _, store := soloRig(t, supervisedTask("t2"))
 	spy := &placeSpy{Store: store}
 	runner.store = spy
 	(&fakeWorkerEndpoint{status: http.StatusNoContent}).start(t, runner)
@@ -319,8 +318,7 @@ func TestASessionsAgentTimeRunsFromItsPodRunning(t *testing.T) {
 // and ends the session as not started: the window ended 49.3 s before, so
 // the line says that and no wait is negative.
 func TestASessionWhoseWindowIsOverCreatesNoPod(t *testing.T) {
-	kube := newFakeKube()
-	runner, _, _ := newTestRunner(t, supervisedTask("t2"), kube, &fakeObjectStore{})
+	runner, kube, _, _ := soloRig(t, supervisedTask("t2"))
 	task, _, err := runner.task(context.Background(), "t2")
 	if err != nil {
 		t.Fatal(err)
@@ -343,7 +341,7 @@ func TestASessionWhoseWindowIsOverCreatesNoPod(t *testing.T) {
 // on: a session before since, a step that is no session_end and a line
 // that records none count for nothing; a session that never ran records 0.
 func TestRunningTimeSumsTheSessionsSince(t *testing.T) {
-	runner, _, _ := newTestRunner(t, supervisedTask("t2"), newFakeKube(), &fakeObjectStore{})
+	runner, _, _, _ := soloRig(t, supervisedTask("t2"))
 	since := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
 	ranBefore(t, runner, "t2", 10*time.Minute, since.Add(-time.Second))
 	ranBefore(t, runner, "t2", 0, since)

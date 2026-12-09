@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // routineCardStore is a routine store that also files a routine's card and
@@ -134,11 +133,7 @@ func TestPGStoreCountRoutineMergesIsOneTransaction(t *testing.T) {
 // rows and tasks wiped and its merge cursor at 0.
 func routinePGStore(t *testing.T) *PGStore {
 	t.Helper()
-	s, err := OpenStore(t.Context(), schematest.DSN(t, "factoryd_routines"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { s.Close() })
+	s := pgStore(t, "factoryd_routines", "")
 	if _, err := s.db.Exec(`TRUNCATE routine_state, routine_runs, tasks CASCADE`); err != nil {
 		t.Fatal(err)
 	}

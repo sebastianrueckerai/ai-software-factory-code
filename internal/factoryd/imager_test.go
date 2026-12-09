@@ -21,7 +21,6 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 const (
@@ -1467,14 +1466,7 @@ func TestRegistryLayerBytes(t *testing.T) {
 // an image alert is one row per fingerprint.
 func TestPGStoreImageBuilds(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE image_builds; DELETE FROM alerts WHERE kind = 'image'`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE image_builds; DELETE FROM alerts WHERE kind = 'image'`)
 	t0 := time.Date(2026, 10, 22, 12, 0, 0, 0, time.UTC)
 	row := func() (dispatched, read *time.Time) {
 		t.Helper()
@@ -1960,14 +1952,7 @@ func TestImagerFilesTheRemovalCardUnderItsRowsID(t *testing.T) {
 // repository's.
 func TestPGStoreImagePins(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE image_pins; TRUNCATE image_builds`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE image_pins; TRUNCATE image_builds`)
 	t0 := time.Date(2026, 10, 22, 12, 0, 0, 0, time.UTC)
 	rows := func() []ImagePinRow {
 		t.Helper()

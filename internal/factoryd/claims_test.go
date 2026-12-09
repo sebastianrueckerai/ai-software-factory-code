@@ -460,8 +460,7 @@ func TestEveryKeptTestClaimRuns(t *testing.T) {
 	// claim tells its 30 waves (a start and the command each, plus the
 	// one setup), five tell 110, at a wave a minute
 	for count, want := range map[int]int{1: policy.ReviewParts + 30, 5: policy.ReviewParts + 110} {
-		kube := newFakeKube()
-		r, _, _ := newTestRunner(t, gateTask, kube, &fakeObjectStore{})
+		r, kube, _, _ := soloRig(t, gateTask)
 		var waves int
 		ctx := context.WithValue(context.Background(), wavesKey{}, func(n int) { waves = n })
 		var rvClaims []Claim
@@ -517,8 +516,7 @@ func TestApplyClaimsRunsTwoTestClaimsAtMost(t *testing.T) {
 }
 
 func TestDropContradictedRunsTheClaimAsAnArgvInTheSandbox(t *testing.T) {
-	kube := newFakeKube()
-	r, _, _ := newTestRunner(t, gateTask, kube, &fakeObjectStore{})
+	r, kube, _, _ := soloRig(t, gateTask)
 	rv := Review{Verdict: "concerns", Findings: []string{"Y passes at base", "Y fails at head", "Z passes at base"}, Claims: []Claim{
 		testClaim(0, "TestY/sub", "internal/x", RefBase, OutcomePass),
 		testClaim(1, "TestY", "internal/x", RefHead, OutcomeFail),
@@ -566,8 +564,7 @@ func TestDropContradictedRunsTheClaimAsAnArgvInTheSandbox(t *testing.T) {
 }
 
 func TestDropContradictedKeepsTheFindingWhenTheSandboxCannotStart(t *testing.T) {
-	kube := newFakeKube()
-	r, _, _ := newTestRunner(t, gateTask, kube, &fakeObjectStore{})
+	r, kube, _, _ := soloRig(t, gateTask)
 	rv := Review{Verdict: "concerns", Findings: []string{"Y passes at base"}, Claims: []Claim{testClaim(0, "TestY", "internal/x", RefBase, OutcomePass)}}
 	b, _ := json.Marshal(harness.WorkerEnvelope{Type: "result", Result: &harness.Result{Summary: "start failed: egress probe: https://user:pass@host.example/x answered 503; Authorization: Bearer abcdef0123456789", Step: "egress probe"}})
 	var got Review
@@ -676,8 +673,7 @@ func TestDropContradictedRaisesTheGateWatchBound(t *testing.T) {
 		{30 * time.Second, 0}:                 policy.ReviewParts + 60,
 		{45 * time.Second, 0}:                 policy.ReviewParts + 40,
 	} {
-		kube := newFakeKube()
-		r, _, _ := newTestRunner(t, gateTask, kube, &fakeObjectStore{})
+		r, kube, _, _ := soloRig(t, gateTask)
 		var waves int
 		ctx := context.WithValue(context.Background(), wavesKey{}, func(n int) { waves = n })
 		rv := Review{Findings: []string{"Y"}, Claims: []Claim{testClaim(0, "TestY", "x", RefHead, OutcomePass)}}
@@ -695,8 +691,7 @@ func TestDropContradictedRaisesTheGateWatchBound(t *testing.T) {
 }
 
 func TestDropContradictedOverlaysTheCleanedPackage(t *testing.T) {
-	kube := newFakeKube()
-	r, _, _ := newTestRunner(t, gateTask, kube, &fakeObjectStore{})
+	r, kube, _, _ := soloRig(t, gateTask)
 	rv := Review{Findings: []string{"Y passes at base"}, Claims: []Claim{testClaim(0, "TestY", "./internal/x", RefBase, OutcomePass)}}
 	done := make(chan struct{})
 	go func() {

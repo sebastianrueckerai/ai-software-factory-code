@@ -3429,6 +3429,23 @@ func (s *fakeStore) alertRows() []Alert {
 	return slices.Clone(s.alerts)
 }
 
+// pgStore opens the test database name, closed when the test ends, and
+// runs reset on it first unless reset is empty.
+func pgStore(t *testing.T, name, reset string) *PGStore {
+	t.Helper()
+	s, err := OpenStore(context.Background(), schematest.DSN(t, name))
+	if err != nil {
+		t.Fatalf("OpenStore: %v", err)
+	}
+	t.Cleanup(func() { s.Close() })
+	if reset != "" {
+		if _, err := s.db.ExecContext(context.Background(), reset); err != nil {
+			t.Fatalf("reset %q: %v", reset, err)
+		}
+	}
+	return s
+}
+
 func TestPGStore(t *testing.T) {
 	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
@@ -3946,11 +3963,7 @@ func TestPGStore(t *testing.T) {
 // its next end. A merge still stamps its finish.
 func TestPGStoreReopenClearsTheFinish(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_reopen"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_reopen", "")
 	if err := s.CreateTask(ctx, Task{ID: "t-p", BudgetEUR: 1, Status: "done", Kind: "agent", Track: policy.TrackDirect, Repository: "sf/r"}); err != nil {
 		t.Fatal(err)
 	}
@@ -4007,16 +4020,8 @@ func TestFakeStoreTransitionClearsTheSettlement(t *testing.T) {
 }
 
 func TestPGStoreShipsRuling(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks CASCADE`)
 	at := time.Date(2026, 10, 17, 9, 0, 0, 0, time.UTC)
 	for _, c := range []Task{
 		{ID: "t-band", Status: "done", Repository: "sf/r", Kind: "agent", Source: "webhook", CreatedAt: at, ShipsRuling: "C20", ShipsClauses: []int{1, 3}, Track: "direct"},
@@ -4054,16 +4059,8 @@ func TestPGStoreShipsRuling(t *testing.T) {
 // latest sandbox ran on and reached are recorded at each start, the
 // factory's image before the first.
 func TestPGStoreTaskImage(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks CASCADE`)
 	if err := s.CreateTask(ctx, Task{ID: "t-plan", Status: "running", Repository: "sf/r", Kind: "agent", Source: "webhook", Track: "plan"}); err != nil {
 		t.Fatal(err)
 	}
@@ -4091,16 +4088,8 @@ func TestPGStoreTaskImage(t *testing.T) {
 // number; a merged card, a plan's card, the successor that carries a plan
 // card's key and an ended card stay as they are.
 func TestSwitchToPlan(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks CASCADE`)
 	coder, planner := []string{policy.ClassCoder}, []string{"planner"}
 	for _, c := range []Task{
 		{ID: "t-run", Status: "running", Repository: "sf/r", Kind: "agent", Source: "webhook", Track: "direct", RequiredCapabilities: coder},
@@ -4153,14 +4142,7 @@ func TestSwitchToPlan(t *testing.T) {
 // a successor without a key and another repository's card are not.
 func TestHeldPlanCards(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks CASCADE`)
 	if err := s.CreateTask(ctx, Task{ID: "t-plan", Status: "running", Repository: "sf/r", Kind: "agent", Source: "webhook", Track: "plan"}); err != nil {
 		t.Fatal(err)
 	}
@@ -4195,16 +4177,8 @@ func TestHeldPlanCards(t *testing.T) {
 // NewestApproval is the task's newest request of the kind, whatever its
 // status: a superseded one gives way to its successor, decided or not.
 func TestPGStoreNewestApproval(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, sessions, intake_events, approval_requests CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks, sessions, intake_events, approval_requests CASCADE`)
 	if err := s.CreateTask(ctx, Task{ID: "a1", Status: "in-review", Repository: "sf/r", Track: "direct"}); err != nil {
 		t.Fatal(err)
 	}
@@ -4231,16 +4205,8 @@ func TestPGStoreNewestApproval(t *testing.T) {
 }
 
 func TestPGStoreApprovals(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, sessions, intake_events, approval_requests CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks, sessions, intake_events, approval_requests CASCADE`)
 	if err := s.CreateTask(ctx, Task{ID: "a1", Status: "in-review", Repository: "sf/r", Track: "direct"}); err != nil {
 		t.Fatal(err)
 	}
@@ -4355,16 +4321,8 @@ func TestPGStoreApprovals(t *testing.T) {
 }
 
 func TestPGStoreRollsAndAlertCounts(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE rolls, alerts`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE rolls, alerts`)
 	r := Roll{SHA: "abc", Image: "gateway", Deployment: "factory-gateway",
 		PushedAt: at("2026-09-28T10:05:40Z"), AppliedAt: at("2026-09-28T10:07:11Z"), LiveAt: at("2026-09-28T10:09:50Z")}
 	if ok, err := s.RollRecorded(ctx, "abc", "gateway"); err != nil || ok {
@@ -4446,16 +4404,8 @@ func TestPGStoreRollsAndAlertCounts(t *testing.T) {
 // a signal card's filing pins as its reproduction base — and ok false for
 // a deployment with no roll.
 func TestPGStoreDeployedCommit(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE rolls`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE rolls`)
 	if sha, ok, err := s.DeployedCommit(ctx, "factoryd"); err != nil || ok || sha != "" {
 		t.Fatalf("no roll recorded: %q %v %v", sha, ok, err)
 	}
@@ -4484,16 +4434,8 @@ func TestPGStoreDeployedCommit(t *testing.T) {
 // The intake switch's rows: no row reads open, a set writes the state,
 // and a second set flips it back.
 func TestPGStoreChatIntake(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE chat_intake`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE chat_intake`)
 	if closed, err := s.ChatIntakeClosed(ctx, "sf/code"); err != nil || closed {
 		t.Fatalf("no row reads %v, %v; want open", closed, err)
 	}
@@ -4515,14 +4457,7 @@ func TestPGStoreChatIntake(t *testing.T) {
 // switch line; no row answers open with no setter.
 func TestPGStoreChatIntakeRow(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE chat_intake`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE chat_intake`)
 	if row, ok, err := s.ChatIntake(ctx, "sf/code"); err != nil || ok || row.Closed {
 		t.Fatalf("no row reads %+v, %v, %v; want open with no setter", row, ok, err)
 	}
@@ -4567,16 +4502,8 @@ func TestPGStoreANewSessionStartsWithoutTheLastFiling(t *testing.T) {
 }
 
 func TestPGStoreIntakeAuto(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, sessions, intake_events, ledger, holds, approval_requests, alerts CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks, sessions, intake_events, ledger, holds, approval_requests, alerts CASCADE`)
 	if err := s.CreateTask(ctx, Task{ID: "t-out", Status: "queued", Objective: "o", Repository: "sf/r", Kind: "agent", IssueNumber: 7, Source: "webhook",
 		Author: "outsider", Track: "direct", Process: "maintenance", RequiredCapabilities: []string{"coder"}, SHA: "abc"}); err != nil {
 		t.Fatal(err)
@@ -4633,14 +4560,7 @@ func TestPGStoreIntakeAuto(t *testing.T) {
 // reverts are the project's own last failures, one line each.
 func TestPGStoreProofs(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, plan_questions, plan_proofs CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks, plan_questions, plan_proofs CASCADE`)
 	if err := s.CreateTask(ctx, Task{ID: "t-ho", Status: "queued", Objective: "o", Repository: "sf/r", Kind: "agent", Source: "issue", Track: "direct"}); err != nil {
 		t.Fatal(err)
 	}
@@ -4792,14 +4712,7 @@ func TestPGStoreProofs(t *testing.T) {
 // prover per plan, a filing in place and its store with the flags.
 func TestPGStoreProverRows(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, plan_proofs, events CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks, plan_proofs, events CASCADE`)
 	plan := func(id string) Task {
 		return Task{ID: id, Status: "done", Objective: "o", Repository: "sf/r", Kind: "agent", Source: "webhook", Track: policy.TrackPlan}
 	}
@@ -4889,14 +4802,7 @@ func TestPGStoreProverRows(t *testing.T) {
 
 func TestTouchedByPerson(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, intake_events, events CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks, intake_events, events CASCADE`)
 	for i, id := range []string{"t-bot", "t-member", "t-park", "t-none"} {
 		if err := s.CreateTask(ctx, Task{ID: id, Status: "waiting-human", Objective: "o", Repository: "sf/r", Kind: "human", IssueNumber: int64(10 + i)}); err != nil {
 			t.Fatal(err)
@@ -4927,14 +4833,7 @@ func TestTouchedByPerson(t *testing.T) {
 // confirmation is final, and no other kind of row is ever confirmed.
 func TestFactoryCloseConfirmation(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, intake_events CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks, intake_events CASCADE`)
 	if err := s.CreateTask(ctx, Task{ID: "t-fc", Status: "in-review", Objective: "o", Repository: "sf/r", Kind: "agent", IssueNumber: 9, Track: "direct"}); err != nil {
 		t.Fatal(err)
 	}
@@ -4998,14 +4897,7 @@ func TestFactoryCloseConfirmation(t *testing.T) {
 // #31's row 10 seconds old is not, and issue #32's row 3 minutes old is.
 func TestAFactoryCloseWithNoIssueIsListedAtOnce(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, intake_events CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks, intake_events CASCADE`)
 	if err := s.CreateTask(ctx, Task{ID: "t-fc", Status: "in-review", Objective: "o", Repository: "sf/r", Kind: "agent", IssueNumber: 31, Track: "direct"}); err != nil {
 		t.Fatal(err)
 	}
@@ -5038,16 +4930,8 @@ func TestAFactoryCloseWithNoIssueIsListedAtOnce(t *testing.T) {
 // fingerprint (the newest one), its detail merged, and the verdict set once
 // on a task's open alert rows only.
 func TestPGStoreConfigRejectedAlert(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE alerts`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE alerts`)
 	if _, err := s.InsertAlert(ctx, Alert{Kind: AlertSigNoz, Source: "5xx", TaskID: "t-alert", Fingerprint: "c1"}); err != nil {
 		t.Fatal(err)
 	}
@@ -5083,16 +4967,8 @@ func TestPGStoreConfigRejectedAlert(t *testing.T) {
 // newest row names none is not listed by an older row that does. "" reads
 // every namespace's.
 func TestPGStoreNewestAlertRows(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE alerts`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE alerts`)
 	insert := func(kind, fingerprint, namespace string) int64 {
 		t.Helper()
 		detail := map[string]any{"starts_at": "2026-10-15T09:00:00Z"}
@@ -5137,16 +5013,8 @@ func TestPGStoreNewestAlertRows(t *testing.T) {
 }
 
 func TestPGStoreSigNozAlerts(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE alerts`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE alerts`)
 	if _, ok, err := s.AlertByFingerprint(ctx, AlertSigNoz, "fp1"); err != nil || ok {
 		t.Fatalf("before any row: %v %v", ok, err)
 	}
@@ -5192,16 +5060,8 @@ func TestPGStoreSigNozAlerts(t *testing.T) {
 // and source, keeps its parent, and is found again; a screening alert is
 // judged apart from the task's SigNoz alerts.
 func TestPGStoreReportTasksAndScreeningAlerts(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, alerts CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks, alerts CASCADE`)
 	parent := Task{ID: "t-parent", RiskClass: "standard", BudgetEUR: 2, Status: "queued", Objective: "o", Repository: "sf/r", IssueNumber: 5, Source: "webhook", Track: "direct"}
 	if err := s.CreateTask(ctx, parent); err != nil {
 		t.Fatal(err)
@@ -5281,13 +5141,8 @@ func TestPGStoreReportTasksAndScreeningAlerts(t *testing.T) {
 // (41 tasks at the final pass of 2026-09-29 20:38:20Z). Each call reports
 // whether it changed the task's spend.
 func TestPGStoreSettlesSpendFromTheLedger(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd", "")
 	for _, tk := range []Task{
 		{ID: "pre-final", BudgetEUR: 2, SpentEUR: 0.5, Status: "done", Track: "direct"},
 		{ID: "pre-window", BudgetEUR: 2, SpentEUR: 0.5, Status: "done", Track: "direct"},
@@ -5346,11 +5201,7 @@ func TestPGStoreSettlesSpendFromTheLedger(t *testing.T) {
 // and another project's card is not its queue's.
 func TestPGStorePassedOverReadsTheCardAhead(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "passed_over"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.Close()
+	s := pgStore(t, "passed_over", "")
 	at := func(h, m int) time.Time { return time.Date(2026, 12, 3, h, m, 0, 0, time.UTC) }
 	for _, c := range []struct {
 		id, repository, source string
@@ -5399,12 +5250,7 @@ func TestPGStorePassedOverReadsTheCardAhead(t *testing.T) {
 // at the window's end, 00:55, and t2's lie outside.
 func TestPGStoreSpendAndCallsBetweenReadsTheWindow(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "spend_between"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE audit;
+	s := pgStore(t, "spend_between", `TRUNCATE audit;
 		INSERT INTO audit (task_id, decision, reason, kind, tool, call_cost_eur, ts) VALUES
 		('t1', 'allowed', '', 'agent', '', 0.40, '2026-11-01 00:40:59Z'),
 		('t1', 'allowed', '', 'agent', '', 0.25, '2026-11-01 00:41:00Z'),
@@ -5413,9 +5259,7 @@ func TestPGStoreSpendAndCallsBetweenReadsTheWindow(t *testing.T) {
 		('t1', 'allowed', '', 'checkin', '', 0.10, '2026-11-01 00:50:00Z'),
 		('t1', 'allowed', '', 'agent', 'web_fetch', NULL, '2026-11-01 00:54:59Z'),
 		('t1', 'allowed', '', 'agent', '', 0.07, '2026-11-01 00:55:00Z'),
-		('t2', 'allowed', '', 'agent', '', 1.00, '2026-11-01 00:45:00Z')`); err != nil {
-		t.Fatalf("seed the audit rows: %v", err)
-	}
+		('t2', 'allowed', '', 'agent', '', 1.00, '2026-11-01 00:45:00Z')`)
 	from, to := time.Date(2026, 11, 1, 0, 41, 0, 0, time.UTC), time.Date(2026, 11, 1, 0, 55, 0, 0, time.UTC)
 	if w, err := s.SpendAndCallsBetween(ctx, "t1", from, to); err != nil || math.Abs(w.EUR-0.35) > 1e-9 || w.Calls != 5 || w.Answered != 1 || w.Refused != policy.RefusedProjectCap {
 		t.Fatalf("SpendAndCallsBetween t1 = %+v, %v; want 0.35 over 5 rows, 1 answered, refused at the project cap", w, err)
@@ -5429,19 +5273,12 @@ func TestPGStoreSpendAndCallsBetweenReadsTheWindow(t *testing.T) {
 // kind: t1's at 00:55, and the zero time for t3, which has none.
 func TestPGStoreNewestCallAtReadsTheNewestRow(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "newest_call"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE audit;
+	s := pgStore(t, "newest_call", `TRUNCATE audit;
 		INSERT INTO audit (task_id, decision, reason, kind, tool, call_cost_eur, ts) VALUES
 		('t1', 'allowed', '', 'agent', '', 0.40, '2026-11-01 00:40:59Z'),
 		('t1', 'refused_budget', '', 'agent', '', NULL, '2026-11-01 00:55:00Z'),
 		('t1', 'allowed', '', 'checkin', '', 0.10, '2026-11-01 00:50:00Z'),
-		('t2', 'allowed', '', 'agent', '', 1.00, '2026-11-01 01:45:00Z')`); err != nil {
-		t.Fatalf("seed the audit rows: %v", err)
-	}
+		('t2', 'allowed', '', 'agent', '', 1.00, '2026-11-01 01:45:00Z')`)
 	if at, err := s.NewestCallAt(ctx, "t1"); err != nil || !at.Equal(time.Date(2026, 11, 1, 0, 55, 0, 0, time.UTC)) {
 		t.Fatalf("NewestCallAt t1 = %s, %v; want 2026-11-01 00:55 UTC", at, err)
 	}
@@ -5597,17 +5434,14 @@ func TestPGStoreMonthCap(t *testing.T) {
 func monthStore(t *testing.T) *PGStore {
 	t.Helper()
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", "")
 	wipe := func() {
 		if _, err := s.db.ExecContext(ctx, `TRUNCATE alerts, ledger, audit, holds, cap_resets`); err != nil {
 			t.Fatal(err)
 		}
 	}
 	wipe()
-	t.Cleanup(func() { wipe(); s.Close() })
+	t.Cleanup(wipe)
 	return s
 }
 
@@ -5681,18 +5515,11 @@ func TestPremiumResetPassesTheSchema(t *testing.T) {
 // do not count.
 func TestPGStoreModelAnswered(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_answered"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE audit;
+	s := pgStore(t, "factoryd_answered", `TRUNCATE audit;
 		INSERT INTO audit (task_id, decision, reason, kind, ts) VALUES
 		('a', 'allowed', '', 'supervisor', '2026-10-15 10:00:00Z'),
 		('b', 'refused_budget', 'the task', 'agent', '2026-10-15 10:00:00Z'),
-		('c', 'allowed', '', 'agent', '2026-10-15 10:00:00Z')`); err != nil {
-		t.Fatal(err)
-	}
+		('c', 'allowed', '', 'agent', '2026-10-15 10:00:00Z')`)
 	at := func(h, m int) time.Time { return time.Date(2026, 10, 15, h, m, 0, 0, time.UTC) }
 	for _, tc := range []struct {
 		task  string
@@ -5713,21 +5540,14 @@ func TestPGStoreModelAnswered(t *testing.T) {
 // since count not.
 func TestPGStoreModelAnsweredSince(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_answered_since"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE audit;
+	s := pgStore(t, "factoryd_answered_since", `TRUNCATE audit;
 		INSERT INTO audit (task_id, decision, reason, kind, model_alias, tool, ts) VALUES
 		('a', 'allowed', '', 'agent', 'big', '', '2026-11-18 04:59:00Z'),
 		('b', 'error_upstream', 'status 429', 'agent', 'big', '', '2026-11-18 05:10:00Z'),
 		('c', 'allowed', '', 'agent', 'big', 'web_search', '2026-11-18 05:20:00Z'),
 		('d', 'allowed', '', 'agent', 'small', '', '2026-11-18 05:30:00Z'),
 		('e', 'allowed', '', 'review', 'big', '', '2026-11-18 05:43:10Z'),
-		('f', 'allowed', '', 'agent', 'big', '', '2026-11-18 05:50:00Z')`); err != nil {
-		t.Fatal(err)
-	}
+		('f', 'allowed', '', 'agent', 'big', '', '2026-11-18 05:50:00Z')`)
 	at := func(h, m, sec int) time.Time { return time.Date(2026, 11, 18, h, m, sec, 0, time.UTC) }
 	for _, tc := range []struct {
 		alias string
@@ -5751,12 +5571,7 @@ func TestPGStoreModelAnsweredSince(t *testing.T) {
 // factoryd's own calls count not.
 func TestPGStoreProviderRefusal(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE audit;
+	s := pgStore(t, "factoryd", `TRUNCATE audit;
 		INSERT INTO audit (task_id, decision, reason, tool, kind, ts) VALUES
 			('a', 'error_upstream', 'upstream 429', '', 'agent', '2026-10-11 05:00:01Z'),
 			('a', 'error_upstream', 'upstream 429', '', 'agent', '2026-10-11 05:00:02Z'),
@@ -5770,9 +5585,7 @@ func TestPGStoreProviderRefusal(t *testing.T) {
 			('e', 'allowed', '', '', 'supervisor', '2026-10-11 05:00:03Z'),
 			('f', 'error_upstream', 'upstream 429', '', 'agent', '2026-10-11 05:00:01Z'),
 			('f', 'allowed', '', '', 'agent', '2026-10-11 05:00:02Z'),
-			('g', 'refused_provider_limit', 'provider limit for class big: reset 2026-10-11T06:04:50Z: five hours', '', 'agent', '2026-10-11 05:00:01Z')`); err != nil {
-		t.Fatal(err)
-	}
+			('g', 'refused_provider_limit', 'provider limit for class big: reset 2026-10-11T06:04:50Z: five hours', '', 'agent', '2026-10-11 05:00:01Z')`)
 	since := time.Date(2026, 10, 11, 5, 0, 0, 0, time.UTC)
 	for _, want := range []struct{ task, decision, reason string }{
 		{"a", "error_upstream", "upstream 429"},
@@ -6232,16 +6045,8 @@ func (s *fakeStore) PastReverts(ctx context.Context, repository string) ([]strin
 // budget_eur by the stated amount in one statement and answers the budget
 // before and after; a missing task is ErrNotFound.
 func TestPGStoreRaiseTaskBudget(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks CASCADE`)
 	if err := s.CreateTask(ctx, Task{ID: "t-c", BudgetEUR: 2, SpentEUR: 1.83, Status: "waiting-human", Repository: "sf/r", Track: "direct"}); err != nil {
 		t.Fatal(err)
 	}
@@ -6269,19 +6074,12 @@ func (s *fakeStore) OverHoldCall(ctx context.Context, taskID string, since time.
 // tool's worst case caused, not one the supervisor got.
 func TestPGStoreBudgetRefused(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE audit;
+	s := pgStore(t, "factoryd", `TRUNCATE audit;
 		INSERT INTO audit (task_id, kind, decision, reason, tool, ts) VALUES
 			('a', 'agent', 'refused_budget', 'before the session', '', '2026-10-15 10:00:00Z'),
 			('b', 'agent', 'refused_budget', 'a tool', 'web_scrape', '2026-10-15 11:30:00Z'),
 			('c', 'supervisor', 'refused_budget', 'factoryd call', '', '2026-10-15 11:30:00Z'),
-			('d', 'agent', 'refused_budget', 'in the session', '', '2026-10-15 11:30:00Z')`); err != nil {
-		t.Fatal(err)
-	}
+			('d', 'agent', 'refused_budget', 'in the session', '', '2026-10-15 11:30:00Z')`)
 	since := time.Date(2026, 10, 15, 11, 0, 0, 0, time.UTC)
 	for task, want := range map[string]bool{"a": false, "b": false, "c": false, "d": true, "none": false} {
 		if got, err := s.BudgetRefused(ctx, task, since); err != nil || got != want {
@@ -6294,14 +6092,7 @@ func TestPGStoreBudgetRefused(t *testing.T) {
 // entry.
 func TestTaskStatuses(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_statuses"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "factoryd_statuses", `TRUNCATE tasks CASCADE`)
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO tasks (id, budget_eur, spent_eur, status, repository, kind, source, finished_at, track) VALUES
 		('t-wait', 1, 0, 'waiting-human', 'sf/r', 'agent', 'webhook', NULL, 'direct'),
 		('t-run', 1, 0, 'running', 'sf/r', 'agent', 'webhook', NULL, 'direct'),
@@ -6325,14 +6116,7 @@ func TestTaskStatuses(t *testing.T) {
 // finished_at, the step of a running card and a card with no parent none.
 func TestParentEnds(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_parent_ends"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "factoryd_parent_ends", `TRUNCATE tasks CASCADE`)
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO tasks (id, budget_eur, spent_eur, status, repository, kind, source, finished_at, track, parent_task) VALUES
 		('t-done', 1, 0, 'done', 'sf/r', 'agent', 'webhook', '2026-11-10 08:00:00Z', 'direct', NULL),
 		('t-closed', 1, 0, 'closed', 'sf/r', 'agent', 'webhook', '2026-11-12 09:30:00Z', 'direct', NULL),
@@ -6362,14 +6146,7 @@ func TestParentEnds(t *testing.T) {
 // same number is another issue. Identity only — likeness never judged.
 func TestPGStoreOneCardPerIssue(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks CASCADE`)
 	const repo = "sf/ai-software-factory-code"
 	file := func(id string, issue int64, repo string) error {
 		return s.CreateTask(ctx, Task{ID: id, Status: "queued", Repository: repo, Kind: "agent", Source: "webhook", IssueNumber: issue, Track: "direct"})
@@ -6377,7 +6154,7 @@ func TestPGStoreOneCardPerIssue(t *testing.T) {
 	if err := file("t-first", 1109, repo); err != nil {
 		t.Fatal(err)
 	}
-	err = file("t-second", 1109, repo)
+	err := file("t-second", 1109, repo)
 	if err == nil || !strings.Contains(err.Error(), "t-first already holds issue 1109") {
 		t.Fatalf("a second live card on issue 1109: %v", err)
 	}
@@ -6399,14 +6176,7 @@ func TestPGStoreOneCardPerIssue(t *testing.T) {
 // a card returns to the pull.
 func TestPGStoreOneCardPerRoadmapItem(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks CASCADE`)
 	const repo = "sf/ai-software-factory-code"
 	file := func(id string, item int, repo string) error {
 		return s.CreateTask(ctx, Task{ID: id, Status: "queued", Repository: repo, Kind: "agent", Source: "webhook", Track: "direct", RoadmapItem: item})
@@ -6414,7 +6184,7 @@ func TestPGStoreOneCardPerRoadmapItem(t *testing.T) {
 	if err := file("t-holder", 276, repo); err != nil {
 		t.Fatal(err)
 	}
-	err = file("t-second", 276, repo)
+	err := file("t-second", 276, repo)
 	if err == nil || !strings.Contains(err.Error(), "t-holder already builds roadmap item 276") {
 		t.Fatalf("a second card on item 276: %v", err)
 	}
@@ -6445,14 +6215,7 @@ func TestPGStoreOneCardPerRoadmapItem(t *testing.T) {
 // before the first pull, and a later head moves it.
 func TestPGStoreRoadmapPullStamp(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE roadmap_pull`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE roadmap_pull`)
 	if head, ok, err := s.RoadmapPullStamp(ctx, "sf/code"); err != nil || ok || head != "" {
 		t.Fatalf("no stamp reads %q, %v, %v", head, ok, err)
 	}
@@ -6484,16 +6247,8 @@ func justNow() *time.Time {
 // ScreeningLetRun is true once a person let the task run past its suspect
 // screening (its screening alert judged noise), and only then.
 func TestPGStoreScreeningLetRun(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE alerts`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE alerts`)
 	for _, a := range []Alert{{Kind: AlertScreening, Source: "outside", TaskID: "t-let"}, {Kind: AlertScreening, Source: "outside", TaskID: "t-real"},
 		{Kind: AlertScreening, Source: "outside", TaskID: "t-open"}, {Kind: AlertInfoRequest, Source: "agent", TaskID: "t-other"}} {
 		if _, err := s.InsertAlert(ctx, a); err != nil {
@@ -6521,11 +6276,7 @@ func TestPGStoreScreeningLetRun(t *testing.T) {
 // task's rows are not its own, and a task with none has none.
 func TestRecentSessions(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_recent_sessions"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_recent_sessions", "")
 	for _, id := range []string{"t1", "t2", "t3"} {
 		if err := s.CreateTask(ctx, Task{ID: id, Status: "running", Repository: "sf/r", Kind: "agent", Track: "direct", BudgetEUR: 1}); err != nil {
 			t.Fatal(err)
@@ -6572,14 +6323,7 @@ func TestRecentSessions(t *testing.T) {
 // the empty string.
 func TestSetPlanNameRoundTrip(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, events CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks, events CASCADE`)
 	if err := s.CreateTask(ctx, Task{ID: "p-name", Status: "queued", Repository: "sf/r", Kind: "agent", Track: "plan", IssueNumber: 1}); err != nil {
 		t.Fatal(err)
 	}
@@ -6610,14 +6354,7 @@ func TestSetPlanNameRoundTrip(t *testing.T) {
 // without a receipt has none.
 func TestMergeReceiptRoundTrip(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, events CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks, events CASCADE`)
 	if err := s.CreateTask(ctx, Task{ID: "t-rcpt", Status: "merged", FinishedAt: &[]time.Time{time.Date(2026, 11, 9, 19, 0, 0, 0, time.UTC)}[0],
 		Repository: "sf/r", Kind: "agent", Track: "direct", IssueNumber: 4}); err != nil {
 		t.Fatal(err)
@@ -6683,14 +6420,7 @@ func TestMergeReceiptRoundTrip(t *testing.T) {
 // another project's plan and the excluded id's own are not among them.
 func TestOpenPlanNamesExcludesClosedOtherProjectsAndSelf(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, events CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks, events CASCADE`)
 	for _, p := range []Task{
 		{ID: "p-open", Status: "queued", Repository: "sf/r", Kind: "agent", Track: "plan", IssueNumber: 1},
 		{ID: "p-shut", Status: "done", Repository: "sf/r", Kind: "agent", Track: "plan", IssueNumber: 2},
@@ -6726,14 +6456,7 @@ func TestOpenPlanNamesExcludesClosedOtherProjectsAndSelf(t *testing.T) {
 // card are not among them.
 func TestOpenPlansListsTheProjectsPlansWithoutAClose(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, events CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks, events CASCADE`)
 	old := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
 	for _, p := range []Task{
 		{ID: "p-new", Status: "queued", Repository: "sf/r", Kind: "agent", Track: "plan", IssueNumber: 2, CreatedAt: old.Add(time.Hour)},
@@ -6768,14 +6491,7 @@ func TestOpenPlansListsTheProjectsPlansWithoutAClose(t *testing.T) {
 // a named plan, a closed one and a direct-track card are not listed.
 func TestUnnamedOpenPlansListsOnlyNamelessOpenPlans(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, events CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks, events CASCADE`)
 	old := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
 	for _, p := range []Task{
 		{ID: "p-old", Status: "queued", Repository: "sf/r", Kind: "agent", Track: "plan", IssueNumber: 1, CreatedAt: old},
@@ -6821,11 +6537,7 @@ const endedIssuesBackfill = "factoryd/20261113100000_ended_card_issues.sql"
 // plan without none. A second run changes nothing.
 func TestEndedCardIssuesBackfill(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_ended_card_issues"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_ended_card_issues", "")
 	for _, q := range []string{
 		`INSERT INTO tasks (id, budget_eur, spent_eur, status, repository, kind, source, track, issue_number, pr_number, finished_at) VALUES
 			('c-1', 1, 0, 'closed', 'sf/r', 'agent', 'plan', 'direct', 1355, 0, now()),
@@ -6898,14 +6610,7 @@ func TestEndedCardIssuesBackfill(t *testing.T) {
 func heldStore(t *testing.T) *PGStore {
 	t.Helper()
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { s.db.Close() })
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, holds CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks, holds CASCADE`)
 	if err := s.CreateTask(ctx, Task{ID: "t-held", Kind: "agent", Track: "direct", Repository: "sf/r", Status: "running",
 		BudgetEUR: 5, SpentEUR: 4.5}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
@@ -6977,14 +6682,7 @@ func TestTaskReadCountsAnExpiredUnsweptHold(t *testing.T) {
 // two cards of a chat task, not an unrelated task.
 func TestPGStoreTasksByParent(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks CASCADE`)
 	at := time.Date(2026, 11, 10, 9, 0, 0, 0, time.UTC)
 	chat := "t-chat-p-2026-11"
 	for _, c := range []Task{

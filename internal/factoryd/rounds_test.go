@@ -63,8 +63,7 @@ func TestSettledCards(t *testing.T) {
 // version, in force and pinned as 7.
 func filePlanRig(t *testing.T) (*Runner, *fakeStore, *fakeKube) {
 	t.Helper()
-	kube := newFakeKube()
-	r, _, store := newTestRunner(t, recordPlanTask(), kube, &fakeObjectStore{})
+	r, kube, _, store := soloRig(t, recordPlanTask())
 	v := fixtureVersion(t)
 	r.cfg.Policy = func() policy.Version { return v }
 	r.cfg.PolicyVersion = func(_ context.Context, id int64) (policy.Version, bool, error) { return v, id == 7, nil }

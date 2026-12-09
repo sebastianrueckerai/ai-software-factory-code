@@ -15,7 +15,6 @@ import (
 	"go.temporal.io/sdk/temporal"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 func TestToolImageSlug(t *testing.T) {
@@ -764,14 +763,7 @@ func TestImageArrived(t *testing.T) {
 // the park it names only.
 func TestPGStoreImageParks(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE image_parks`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE image_parks`)
 	suffix := fmt.Sprint(time.Now().UnixNano())
 	asker, other, tool := "t-ask-"+suffix, "t-oth-"+suffix, "t-tool-"+suffix
 	for _, tk := range []Task{

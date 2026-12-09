@@ -12,7 +12,6 @@ import (
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // Runs restarted at closing, recorded on a dev server before the move to
@@ -101,14 +100,7 @@ func TestCompletionStoresTheEndWithTheMoveToClosing(t *testing.T) {
 // closing again; a final card stays as it is.
 func TestPGStoreCloseTaskStoresTheEnd(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.db.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE events, tasks, cases CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE events, tasks, cases CASCADE`)
 	for _, tk := range []Task{
 		{ID: "t-live", Repository: "sf/r", IssueNumber: 7, Kind: "agent", Status: "in-review", BudgetEUR: 1, Track: "direct"},
 		{ID: "t-done", Repository: "sf/r", IssueNumber: 8, Kind: "agent", Status: "done", BudgetEUR: 1, Track: "direct"},
@@ -180,11 +172,7 @@ const closingReasonBackfill = "factoryd/20261127103000_closing_reason_backfill.s
 // A second run changes nothing.
 func TestClosingReasonBackfill(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_closing_reason_backfill"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_closing_reason_backfill", "")
 	for _, q := range []string{
 		`INSERT INTO tasks (id, budget_eur, spent_eur, status, repository, kind, track, issue_number, closing_reason, finished_at) VALUES
 			('c-answer', 1, 0, 'closed', 'sf/r', 'agent', 'direct', 1, '', now()),

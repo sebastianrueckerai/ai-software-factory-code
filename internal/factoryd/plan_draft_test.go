@@ -16,7 +16,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // The draft is the task's one row: a second one replaces the first, a
@@ -24,11 +23,7 @@ import (
 // and no card.
 func TestPGStorePlanDraft(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_plan_draft"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_plan_draft", "")
 	if err := s.CreateTask(ctx, Task{ID: "t-plan", Status: "running", Kind: "agent", Repository: "sf/r", BudgetEUR: 1, Track: "plan", IssueNumber: 20}); err != nil {
 		t.Fatal(err)
 	}
@@ -91,8 +86,7 @@ func TestPGStorePlanDraft(t *testing.T) {
 
 func draftRig(t *testing.T) (*Runner, *fakeStore, *fakeKube) {
 	t.Helper()
-	kube := newFakeKube()
-	runner, _, store := newTestRunner(t, recordPlanTask(), kube, &fakeObjectStore{})
+	runner, kube, _, store := soloRig(t, recordPlanTask())
 	v := fixtureVersion(t)
 	runner.cfg.Policy = func() policy.Version { return v }
 	runner.cfg.PolicyVersion = func(_ context.Context, id int64) (policy.Version, bool, error) { return v, id == 7, nil }
@@ -381,7 +375,7 @@ func TestEveryRefusalKeepsADraft(t *testing.T) {
 				io.WriteString(w, `[{"sha":"82ab246"}]`)
 			}))
 			t.Cleanup(srv.Close)
-			runner, _, store := newTestRunner(t, recordPlanTask(), newFakeKube(), &fakeObjectStore{})
+			runner, _, _, store := soloRig(t, recordPlanTask())
 			runner.forgejo = &Forgejo{BaseURL: srv.URL, Seeded: testSeeded}
 			v := browserInForce(t)
 			if name, c, ok := v.ProjectOf("linkshort/linkshort"); ok {

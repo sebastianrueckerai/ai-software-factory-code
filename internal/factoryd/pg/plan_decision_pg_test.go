@@ -8,8 +8,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // The database holds the confirmation's decision, not the writers' good
@@ -21,11 +19,7 @@ import (
 // (FACTORYD_TEST_DATABASE_URL).
 func TestTheDatabaseHoldsThePlanDecision(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "plan_decision"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.Close()
+	s := pgStore(t, "plan_decision", "")
 	migration, err := os.ReadFile(filepath.Join("..", "..", "schema", "migrations", "factoryd", "20261102000000_plan_question_decision.sql"))
 	if err != nil {
 		t.Fatal(err)
@@ -81,11 +75,7 @@ func TestTheDatabaseHoldsThePlanDecision(t *testing.T) {
 // ErrAnswered. Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL).
 func TestABatchNeverOverwritesAnAnswer(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "plan_batch_race"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.Close()
+	s := pgStore(t, "plan_batch_race", "")
 	for _, q := range []string{
 		`TRUNCATE tasks, plan_revisions, plan_questions CASCADE`,
 		`INSERT INTO tasks (id, budget_eur, spent_eur, status, repository, kind, source, track, issue_number) VALUES

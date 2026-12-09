@@ -71,8 +71,8 @@ func TestSessionTimeOfQuietAndLongCommands(t *testing.T) {
 // transcript the session recorded: the check run by its class, the read
 // by its tool, the wall from the session's start to its end.
 func TestSessionEndWritesTheSessionsTime(t *testing.T) {
-	runner, _, store := newTestRunner(t, Task{ID: "t6", Status: "running", Objective: "check",
-		Repository: "sf/repo", Track: "direct"}, newFakeKube(), &fakeObjectStore{})
+	runner, _, _, store := soloRig(t, Task{ID: "t6", Status: "running", Objective: "check",
+		Repository: "sf/repo", Track: "direct"})
 	logs := envLine(harness.Event{Time: time.Now(), Kind: harness.EventCommand, Detail: map[string]any{
 		"command": "bash check", "exit": 0, "duration_ms": 360000}}) + "\n" +
 		envLine(harness.Event{Time: time.Now(), Kind: harness.EventToolCall, Detail: map[string]any{

@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 func TestGroupOf(t *testing.T) {
@@ -68,11 +67,7 @@ func TestInPlan(t *testing.T) {
 // child and one queued.
 func TestOpenGroups(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_groups"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_groups", "")
 	for _, q := range []string{
 		`INSERT INTO tasks (id, budget_eur, spent_eur, status, repository, kind, source, parent_task, track, plan_key, issue_number, merge_commit, finished_at) VALUES
 			('p1', 1, 0, 'done', 'sf/r', 'agent', 'webhook', NULL, 'plan', NULL, 1, '', '2026-09-30T00:00:00Z'),
@@ -163,12 +158,7 @@ func TestOpenGroups(t *testing.T) {
 // closed by their rows, p5's outline is empty and p6's null.
 func TestPlansBetweenRounds(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_rounds"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `INSERT INTO tasks (id, budget_eur, spent_eur, status, repository, kind, source, track, issue_number, finished_at) VALUES
+	s := pgStore(t, "factoryd_rounds", `INSERT INTO tasks (id, budget_eur, spent_eur, status, repository, kind, source, track, issue_number, finished_at) VALUES
 		('p1', 1, 0, 'done', 'sf/r', 'agent', 'webhook', 'plan', 1, '2026-10-01T09:00:00Z'),
 		('p2', 1, 0, 'done', 'sf/r', 'agent', 'webhook', 'plan', 2, '2026-10-01T09:00:00Z'),
 		('p3', 1, 0, 'running', 'sf/r', 'agent', 'webhook', 'plan', 3, NULL),
@@ -177,9 +167,7 @@ func TestPlansBetweenRounds(t *testing.T) {
 		('p6', 1, 0, 'done', 'sf/r', 'agent', 'webhook', 'plan', 6, '2026-10-01T09:00:00Z'),
 		('p7', 1, 0, 'closed', 'sf/r', 'agent', 'webhook', 'plan', 7, '2026-10-01T09:00:00Z'),
 		('p8', 1, 0, 'done', 'sf/q', 'agent', 'webhook', 'plan', 8, '2026-10-01T09:00:00Z'),
-		('p9', 1, 0, 'closed', 'sf/r', 'agent', 'webhook', 'plan', 9, '2026-10-01T09:00:00Z')`); err != nil {
-		t.Fatal(err)
-	}
+		('p9', 1, 0, 'closed', 'sf/r', 'agent', 'webhook', 'plan', 9, '2026-10-01T09:00:00Z')`)
 	outline, last := `{"round": 1, "outline": ["the console"]}`, `{"round": 2}`
 	for _, r := range []struct{ id, plan string }{
 		{"p1", outline}, {"p2", outline}, {"p2", last}, {"p3", outline}, {"p4", outline},
@@ -214,11 +202,7 @@ func TestPlansBetweenRounds(t *testing.T) {
 // a15's merged.
 func TestPlansAwaitingCriteria(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_awaiting_criteria"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_awaiting_criteria", "")
 	const fin = "'2026-10-01T09:00:00Z'"
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO tasks (id, budget_eur, spent_eur, status, repository, kind, source, track, issue_number, finished_at, parent_task, plan_key) VALUES
 		('a1', 1, 0, 'done', 'sf/r', 'agent', 'webhook', 'plan', 1, `+fin+`, NULL, NULL), ('a2', 1, 0, 'failed', 'sf/r', 'agent', 'webhook', 'plan', 2, `+fin+`, NULL, NULL),
@@ -286,11 +270,7 @@ func TestPlansAwaitingCriteria(t *testing.T) {
 // the write: it lands no row after the end.
 func TestPutGateVerdictsRefusesACardThatEndedUndelivered(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_gate_verdicts"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_gate_verdicts", "")
 	const fin = "'2026-10-01T09:00:00Z'"
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO tasks (id, budget_eur, spent_eur, status, repository, kind, source, track, issue_number, finished_at, merge_commit) VALUES
 		('g-int', 1, 0, 'closed', 'sf/r', 'agent', 'plan', 'direct', 1, `+fin+`, ''), ('g-open', 1, 0, 'in-review', 'sf/r', 'agent', 'plan', 'direct', 2, NULL, ''),
@@ -367,11 +347,7 @@ const planClosedBackfill = "factoryd/20261104100000_plan_closed_backfill.sql"
 // A row says it closed when the plan's newest card finished.
 func TestPlanClosedBackfill(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_plan_closed_backfill"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_plan_closed_backfill", "")
 	for _, q := range []string{
 		`INSERT INTO tasks (id, budget_eur, spent_eur, status, repository, kind, source, parent_task, track, plan_key, issue_number, finished_at) VALUES
 			('t-509', 1, 0, 'done', 'sf/r', 'agent', 'webhook', NULL, 'plan', NULL, 509, now()),
@@ -464,12 +440,7 @@ func TestPlanClosedBackfill(t *testing.T) {
 // merge-queue.
 func TestQueuedPlans(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_queuedplans"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `INSERT INTO tasks (id, budget_eur, spent_eur, status, repository, kind, source, parent_task, track, plan_key, issue_number, gate, finished_at) VALUES
+	s := pgStore(t, "factoryd_queuedplans", `INSERT INTO tasks (id, budget_eur, spent_eur, status, repository, kind, source, parent_task, track, plan_key, issue_number, gate, finished_at) VALUES
 			('p1', 1, 0, 'done', 'sf/r', 'agent', 'webhook', NULL, 'plan', NULL, 1, '', '2026-10-01T00:00:00Z'),
 			('c1', 1, 0, 'in-review', 'sf/r', 'agent', 'plan', 'p1', 'direct', 'one', 11, '', NULL),
 			('p2', 1, 0, 'done', 'sf/r', 'agent', 'webhook', NULL, 'plan', NULL, 2, '', '2026-10-01T00:00:00Z'),
@@ -487,9 +458,7 @@ func TestQueuedPlans(t *testing.T) {
 			('p8', 1, 0, 'done', 'sf/r', 'agent', 'webhook', NULL, 'plan', NULL, 8, '', '2026-10-01T00:00:00Z'),
 			('c8', 1, 0, 'failed', 'sf/r', 'agent', 'plan', 'p8', 'direct', 'one', 81, '', '2026-10-01T00:00:00Z'),
 			('s8', 1, 0, 'in-review', 'sf/r', 'agent', 'successor', 'p8', 'direct', 'one', 82, 'merge-queue', NULL),
-			('d1', 1, 0, 'in-review', 'sf/r', 'agent', 'webhook', NULL, 'direct', NULL, 9, '', NULL)`); err != nil {
-		t.Fatal(err)
-	}
+			('d1', 1, 0, 'in-review', 'sf/r', 'agent', 'webhook', NULL, 'direct', NULL, 9, '', NULL)`)
 	for _, e := range [][2]string{{"sf/r", "c1"}, {"sf/q", "c4"}, {"sf/r", "d1"}} {
 		if _, err := s.EnterQueue(ctx, e[0], e[1]); err != nil {
 			t.Fatal(err)

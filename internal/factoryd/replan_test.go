@@ -2002,8 +2002,7 @@ var personReplan = map[string]any{"origin": ReplanPerson, "by": "ana", "comment"
 func oldCardsRig(t *testing.T, step map[string]any) (*Runner, *fakeStore, *fakeKube, *forgejoHub, string) {
 	t.Helper()
 	ctx := context.Background()
-	kube := newFakeKube()
-	r, hub, store := newTestRunner(t, recordPlanTask(), kube, &fakeObjectStore{})
+	r, kube, hub, store := soloRig(t, recordPlanTask())
 	r.timeline.now = func() time.Time { return replanAt }
 	pinned := fixtureVersion(t)
 	r.cfg.PolicyVersion = func(_ context.Context, id int64) (policy.Version, bool, error) { return pinned, id == 7, nil }
@@ -2172,8 +2171,7 @@ func TestReplanRecord(t *testing.T) {
 	// a direct card's own cut: its counters went to zero at the switch, so
 	// its to_plan step tells them, and its sessions since the replan are
 	// its planner's
-	kube := newFakeKube()
-	r, hub, store := newTestRunner(t, recordPlanTask(), kube, &fakeObjectStore{})
+	r, _, hub, store := soloRig(t, recordPlanTask())
 	hub.branches = map[string]string{"factory/t-plan": "d4"}
 	for _, s := range []struct {
 		id   string

@@ -4,22 +4,13 @@ import (
 	"context"
 	"testing"
 	"time"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // pgStores are the stores whose queue reason and slot count must agree:
 // Postgres; the fake runs in internal/factoryd.
 var pgStores = map[string]func(*testing.T) Store{
 	"postgres": func(t *testing.T) Store {
-		s, err := OpenStore(context.Background(), schematest.DSN(t, "queue_reason"))
-		if err != nil {
-			t.Fatalf("OpenStore: %v", err)
-		}
-		t.Cleanup(func() { s.PgDB().Close() })
-		if _, err := s.PgDB().ExecContext(context.Background(), `TRUNCATE tasks CASCADE`); err != nil {
-			t.Fatalf("truncate: %v", err)
-		}
+		s := pgStore(t, "queue_reason", `TRUNCATE tasks CASCADE`)
 		return s
 	},
 }
