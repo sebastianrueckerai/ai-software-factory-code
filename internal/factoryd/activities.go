@@ -1713,9 +1713,7 @@ const maxWipWalk = 32
 // path asks of a head: an interim commit is never judged, approved, opened
 // as a pull request or merged as finished work.
 func (r *Runner) wipCommit(ctx context.Context, repo Repo, sha string) (wip bool, parent string, err error) {
-	fork := r.forgejo.Fork(repo)
-	email, parent, err := r.forgejo.CommitCommitter(ctx, fork.Owner, fork.Name, sha)
-	return email == wipEmail, parent, err
+	return r.wipCommitIn(ctx, r.forgejo.Fork(repo), sha)
 }
 
 // wipCommitOfPR is wipCommit on sha, a pull request's head, read on its
@@ -1723,17 +1721,22 @@ func (r *Runner) wipCommit(ctx context.Context, repo Repo, sha string) (wip bool
 // wherever the branch lives, and the fork that holds it may be one
 // factoryd's token cannot read, factory-projects' for a template update.
 func (r *Runner) wipCommitOfPR(ctx context.Context, repo Repo, sha string) (wip bool, parent string, err error) {
-	email, parent, err := r.forgejo.CommitCommitter(ctx, repo.Owner, repo.Name, sha)
+	return r.wipCommitIn(ctx, repo, sha)
+}
+
+func (r *Runner) wipCommitIn(ctx context.Context, holder Repo, sha string) (wip bool, parent string, err error) {
+	email, parent, err := r.forgejo.CommitCommitter(ctx, holder.Owner, holder.Name, sha)
 	return email == wipEmail, parent, err
 }
 
 // refuseWip is the refusal of a gate asked to judge, approve or merge an
-// interim commit.
-func (r *Runner) refuseWip(ctx context.Context, repo Repo, sha string) error {
+// interim commit, read on holder: the base repository for a pull request's
+// head (wipCommitOfPR), the agent's fork before the pull request opens.
+func (r *Runner) refuseWip(ctx context.Context, holder Repo, sha string) error {
 	if sha == "" {
 		return nil
 	}
-	if wip, _, err := r.wipCommit(ctx, repo, sha); err != nil {
+	if wip, _, err := r.wipCommitIn(ctx, holder, sha); err != nil {
 		return fmt.Errorf("read commit %s: %w", sha, err)
 	} else if wip {
 		return temporal.NewNonRetryableApplicationError(fmt.Sprintf("commit %s is an interim push's work in progress, not finished work: no gate judges, approves or merges it, and the session's end push lands the commit they judge", sha), errWipHead, nil)
@@ -2312,7 +2315,7 @@ func (r *Runner) OpenPullRequest(ctx context.Context, taskID, commit string) (Pu
 	if err != nil {
 		return PullRequest{}, err
 	}
-	if err := r.refuseWip(ctx, repo, commit); err != nil {
+	if err := r.refuseWip(ctx, r.forgejo.Fork(repo), commit); err != nil {
 		return PullRequest{}, err
 	}
 	branch, fork := taskBranch(t), r.forgejo.Fork(repo)

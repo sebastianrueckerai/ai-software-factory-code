@@ -127,11 +127,13 @@ func (g *gitForgejo) server(t *testing.T) *httptest.Server {
 				return
 			}
 			fmt.Fprintf(w, `{"commit":{"id":%q}}`, g.branch[len(g.branch)-1])
-		case r.Method == http.MethodGet && strings.HasPrefix(p, fork+"/git/commits/"):
+		// a pull request's head is on its base repository too (refs/pull/N/head)
+		case r.Method == http.MethodGet && (strings.HasPrefix(p, fork+"/git/commits/") || strings.HasPrefix(p, repo+"/git/commits/")):
+			sha := p[strings.LastIndex(p, "/")+1:]
 			email, parent := "factory-agent@factory.local", ""
-			if out, ok := g.forkGit("log", "-1", "--format=%ce%n%P", strings.TrimPrefix(p, fork+"/git/commits/")); ok {
+			if out, ok := g.forkGit("log", "-1", "--format=%ce%n%P", sha); ok {
 				email, parent, _ = strings.Cut(out, "\n")
-			} else if g.wip[strings.TrimPrefix(p, fork+"/git/commits/")] {
+			} else if g.wip[sha] {
 				email = "factory-wip@factory.local"
 			}
 			if parent != "" {
