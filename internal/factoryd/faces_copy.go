@@ -480,7 +480,7 @@ func init() {
 	for kind, s := range map[CaseKind]FaceSpec{
 		CaseSessionCap:   limit,
 		CaseAgentTimeCap: limit,
-		CaseBudgetFloor:  work(FaceSpec{Ask: budgetFaceAsk, Why: budgetWhy, Answers: keys(ActExtend, ActSuccessor, ActClose, ActNote)}),
+		CaseBudgetFloor:  work(FaceSpec{Ask: budgetFaceAsk, Why: budgetWhy, Answers: floorAnswers}),
 		CaseDayCap:       capFace("The factory's spending limit for today is reached. Wait for it to reset, or end the card?"),
 		CaseMonthCap:     capFace("The factory's spending limit for this month is reached. Wait for it to reset, or end the card?"),
 		CaseProjectCap:   capFace("This project's spending limit for the month is reached. Wait for it to reset, or end the card?"),
@@ -1306,6 +1306,15 @@ func gateAnswers(f Facts) []string {
 		keys = slices.DeleteFunc(keys, func(key string) bool { return key == ActRerunChecks })
 	}
 	return keys
+}
+
+// floorAnswers are a budget floor's answers: the overrule of the review
+// when its findings stand, since no session is needed to drop them.
+func floorAnswers(f Facts) []string {
+	if len(f.ReviewFindings) == 0 {
+		return []string{ActExtend, ActSuccessor, ActClose, ActNote}
+	}
+	return []string{ActExtend, ActReverify + "/" + variantOverrule, ActSuccessor, ActClose, ActNote}
 }
 
 // gateFaceAnswers are the answers the face of a gate stop of activity can
