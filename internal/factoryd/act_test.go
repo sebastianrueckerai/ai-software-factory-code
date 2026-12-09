@@ -11,7 +11,6 @@ import (
 	"reflect"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -1453,13 +1452,9 @@ func TestTheMinutePassWithdrawsAReplacedAskAndTheCardStillWaits(t *testing.T) {
 // until the press on the ask that opens then has ended, or 300 ms passed:
 // the door's press reads the card from before the ask's press gave room.
 // laterAsk pauses the door's press between its first read of the card's
-// asks and the rest of its work. The fake store's cases have no lock, and
-// the press that waits here and a case a test adds meanwhile come from two
-// goroutines: every read of the cases through this store takes mu, and the
-// test takes it around its add.
+// asks and the rest of its work.
 type laterAsk struct {
 	Store
-	mu   *sync.Mutex   // the store's cases, which the door's goroutine and a test may touch at once
 	read chan struct{} // closed once the door read the card's asks
 	go_  chan struct{} // closed once the ask's press ended
 }
@@ -1467,9 +1462,7 @@ type laterAsk struct {
 type pressKey struct{}
 
 func (s laterAsk) NewestAskCase(ctx context.Context, taskID string) (Case, error) {
-	s.mu.Lock()
 	c, err := s.Store.NewestAskCase(ctx, taskID)
-	s.mu.Unlock()
 	if ctx.Value(pressKey{}) == "door" {
 		close(s.read)
 		select {
@@ -1478,12 +1471,6 @@ func (s laterAsk) NewestAskCase(ctx context.Context, taskID string) (Case, error
 		}
 	}
 	return c, err
-}
-
-func (s laterAsk) CasesOf(ctx context.Context, taskID string) ([]Case, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.Store.CasesOf(ctx, taskID)
 }
 
 // A press ahead of time on the card's door and a press on an ask that
@@ -1502,7 +1489,7 @@ func TestARoomOnTheDoorAndOneOnANewAskGiveOnce(t *testing.T) {
 	card.Usage = TaskUsage{Attempts: 3, AgentTime: 42 * time.Minute, RaisedSessions: 1, RaisedTime: 45 * time.Minute}
 	g.store.tasks["t1"] = card
 	press := map[string]any{"sessions": 1, "money": true, "shown_now": "1", "shown_starts": "1", "shown_agent_time_s": "600", "shown_eur": "0.40", "shown_limit": "0.00"}
-	hold := laterAsk{Store: g.store, mu: &sync.Mutex{}, read: make(chan struct{}), go_: make(chan struct{})}
+	hold := laterAsk{Store: g.store, read: make(chan struct{}), go_: make(chan struct{})}
 	g.r.store = hold
 	door, ask := make(chan error, 1), make(chan error, 1)
 	go func() {
@@ -1510,9 +1497,9 @@ func TestARoomOnTheDoorAndOneOnANewAskGiveOnce(t *testing.T) {
 		door <- err
 	}()
 	<-hold.read
-	hold.mu.Lock()
+	g.store.casesMu.Lock()
 	g.store.cases = append(g.store.cases, Case{ID: 7, TaskID: "t1", Kind: CaseCheckinShare, Status: CaseAtHuman})
-	hold.mu.Unlock()
+	g.store.casesMu.Unlock()
 	go func() {
 		_, err := g.r.Act(context.Background(), ActInput{TaskID: "t1", CaseID: 7, By: "sebastian", Via: ViaButton, Rung: 3, Res: extendBy(press),
 			Post: func(context.Context) (int64, error) { return 1, nil }})
