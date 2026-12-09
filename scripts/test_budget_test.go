@@ -1,0 +1,100 @@
+package scripts
+
+import (
+	"bufio"
+	"bytes"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// testSources calls each with the slash path, from the module root, of every
+// _test.go file the go tool builds, and its bytes.
+func testSources(t *testing.T, each func(path string, src []byte)) {
+	t.Helper()
+	err := filepath.WalkDir("..", func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		name := d.Name()
+		if d.IsDir() {
+			if p != ".." && (strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "testdata" || name == "vendor") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(name, "_test.go") {
+			return nil
+		}
+		src, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel("..", p)
+		if err != nil {
+			return err
+		}
+		each(filepath.ToSlash(rel), src)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// budget reads .test-budget: lines of a key and a count, # starts a comment.
+func budget(t *testing.T) map[string]int {
+	t.Helper()
+	f, err := os.Open("../.test-budget")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	want := map[string]int{}
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		key, count, ok := strings.Cut(line, " ")
+		n, err := strconv.Atoi(strings.TrimSpace(count))
+		if !ok || err != nil {
+			t.Fatalf(".test-budget: %q is not a key and a count", line)
+		}
+		want[key] = n
+	}
+	if err := sc.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return want
+}
+
+// The test lines of each package directory may only fall: .test-budget holds
+// each count, and a count that fell lowers its line in the same commit.
+func TestTestLinesOnlyFall(t *testing.T) {
+	got := map[string]int{}
+	testSources(t, func(path string, src []byte) {
+		got[filepath.Dir(path)] += bytes.Count(src, []byte("\n"))
+	})
+	want := budget(t)
+	for dir, n := range got {
+		max, ok := want[dir]
+		switch {
+		case !ok:
+			t.Errorf("%s holds %d test lines and has no line in .test-budget: add the line %q", dir, n, dir+" "+strconv.Itoa(n))
+		case n > max:
+			t.Errorf("%s holds %d test lines, over the %d in .test-budget: delete as many test lines as you add, by a table or a shared helper", dir, n, max)
+		case n < max:
+			t.Errorf("%s holds %d test lines, under the %d in .test-budget: lower its line to %d", dir, n, max, n)
+		}
+	}
+	for key := range want {
+		if _, ok := got[key]; !ok {
+			t.Errorf(".test-budget names %s, which holds no test file: delete its line", key)
+		}
+	}
+}

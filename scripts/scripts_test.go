@@ -18,16 +18,18 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// A module of four packages: b imports a, c imports a only in its tests,
-// d stands alone. A package without tests has nothing to run, so b has one.
+// A module of five packages: b imports a, c imports a only in its tests,
+// d stands alone, scripts holds the guards over every test file. A package
+// without tests has nothing to run, so b has one.
 var module = map[string]string{
-	"go.mod":      "module example.com/m\n\ngo 1.22\n",
-	"a/a.go":      "package a\n",
-	"b/b.go":      "package b\n\nimport _ \"example.com/m/a\"\n",
-	"b/b_test.go": "package b\n",
-	"c/c.go":      "package c\n",
-	"c/c_test.go": "package c\n\nimport _ \"example.com/m/a\"\n",
-	"d/d.go":      "package d\n",
+	"scripts/s_test.go": "package scripts\n",
+	"go.mod":            "module example.com/m\n\ngo 1.22\n",
+	"a/a.go":            "package a\n",
+	"b/b.go":            "package b\n\nimport _ \"example.com/m/a\"\n",
+	"b/b_test.go":       "package b\n",
+	"c/c.go":            "package c\n",
+	"c/c_test.go":       "package c\n\nimport _ \"example.com/m/a\"\n",
+	"d/d.go":            "package d\n",
 }
 
 func write(t *testing.T, dir string, files map[string]string) {
@@ -112,6 +114,15 @@ func TestAffectedPackages(t *testing.T) {
 			git(t, dir, "rm", "-q", "d/d.go")
 		}, "./...\n"},
 		"no change": {func(t *testing.T, dir string) {}, "./...\n"},
+		"a test file adds the guards": {func(t *testing.T, dir string) {
+			write(t, dir, map[string]string{"c/c_test.go": "package c\n\nimport _ \"example.com/m/a\"\n\nconst X = 1\n"})
+		}, "example.com/m/c example.com/m/scripts\n"},
+		".test-budget alone": {func(t *testing.T, dir string) {
+			write(t, dir, map[string]string{".test-budget": "c 3\n"})
+		}, "example.com/m/scripts\n"},
+		".test-budget and a Go change": {func(t *testing.T, dir string) {
+			write(t, dir, map[string]string{".test-budget": "c 3\n", "d/d.go": "package d\n\nconst X = 1\n"})
+		}, "example.com/m/d example.com/m/scripts\n"},
 		"a subdirectory": {func(t *testing.T, dir string) {
 			write(t, dir, map[string]string{"b/b.go": "package b\n\nimport _ \"example.com/m/a\"\n\nconst X = 1\n"})
 		}, "example.com/m/b\n"},
