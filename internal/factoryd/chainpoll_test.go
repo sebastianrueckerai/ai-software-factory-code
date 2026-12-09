@@ -821,64 +821,35 @@ func TestChainPollerAndsTheRuns(t *testing.T) {
 	}
 }
 
-// A run the chain skipped never ran the change: it holds its rows
-// pending — the stall watchdog's case, not repair's.
-func TestChainPollerHoldsASkippedRunPending(t *testing.T) {
-	f := &chainForgejo{
-		runs: map[string][]map[string]any{codeRepo: {pushRun(61, commitC2, "skipped")}},
-		carries: map[string]map[string][]map[string]any{
-			codeRepo: {"parent-of-" + commitC2 + "..." + commitC2: {{"sha": mergePR12}}},
-		},
-		merged: map[string][]map[string]any{
-			codeRepo: {{"number": 12, "merged": true, "merge_commit_sha": mergePR12}},
-		},
-	}
-	p, store := newTestPoller(t, f, seedProject(codeRepo))
-	var logs bytes.Buffer
+// A skipped run never ran the change, and a cancelled one is superseded by
+// the next push's run: each holds its rows pending, with no repair.
+func TestChainPollerHoldsASkippedOrCancelledRunPending(t *testing.T) {
 	defer log.SetOutput(log.Writer())
-	log.SetOutput(&logs)
-	if err := p.Tick(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if got := chainOf(store, codeRepo); !slices.Equal(got, []fakeChainRun{
-		{repo: codeRepo, pr: 0, sha: commitC2, run: 61, status: "pending"},
-		{repo: codeRepo, pr: 12, sha: commitC2, run: 61, status: "pending"},
-	}) {
-		t.Fatalf("chain of a skipped run %+v, want the rows pending", got)
-	}
-	if strings.Contains(logs.String(), "red:") {
-		t.Fatalf("repair of a skipped run: %s", logs.String())
-	}
-}
-
-// A cancelled run is the common transient: Forgejo cancels an in-flight
-// main run the moment the next push's run is created, and the superseding
-// run advances the head. The cancelled head holds pending — no repair.
-func TestChainPollerHoldsACancelledRunPending(t *testing.T) {
-	f := &chainForgejo{
-		runs: map[string][]map[string]any{codeRepo: {pushRun(61, commitC2, "cancelled")}},
-		carries: map[string]map[string][]map[string]any{
-			codeRepo: {"parent-of-" + commitC2 + "..." + commitC2: {{"sha": mergePR12}}},
-		},
-		merged: map[string][]map[string]any{
-			codeRepo: {{"number": 12, "merged": true, "merge_commit_sha": mergePR12}},
-		},
-	}
-	p, store := newTestPoller(t, f, seedProject(codeRepo))
-	var logs bytes.Buffer
-	defer log.SetOutput(log.Writer())
-	log.SetOutput(&logs)
-	if err := p.Tick(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if got := chainOf(store, codeRepo); !slices.Equal(got, []fakeChainRun{
-		{repo: codeRepo, pr: 0, sha: commitC2, run: 61, status: "pending"},
-		{repo: codeRepo, pr: 12, sha: commitC2, run: 61, status: "pending"},
-	}) {
-		t.Fatalf("chain of a cancelled run %+v, want the rows pending", got)
-	}
-	if strings.Contains(logs.String(), "red:") {
-		t.Fatalf("repair of a cancelled run: %s", logs.String())
+	for _, status := range []string{"skipped", "cancelled"} {
+		f := &chainForgejo{
+			runs: map[string][]map[string]any{codeRepo: {pushRun(61, commitC2, status)}},
+			carries: map[string]map[string][]map[string]any{
+				codeRepo: {"parent-of-" + commitC2 + "..." + commitC2: {{"sha": mergePR12}}},
+			},
+			merged: map[string][]map[string]any{
+				codeRepo: {{"number": 12, "merged": true, "merge_commit_sha": mergePR12}},
+			},
+		}
+		p, store := newTestPoller(t, f, seedProject(codeRepo))
+		var logs bytes.Buffer
+		log.SetOutput(&logs)
+		if err := p.Tick(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if got := chainOf(store, codeRepo); !slices.Equal(got, []fakeChainRun{
+			{repo: codeRepo, pr: 0, sha: commitC2, run: 61, status: "pending"},
+			{repo: codeRepo, pr: 12, sha: commitC2, run: 61, status: "pending"},
+		}) {
+			t.Errorf("chain of a %s run %+v, want the rows pending", status, got)
+		}
+		if strings.Contains(logs.String(), "red:") {
+			t.Errorf("repair of a %s run: %s", status, logs.String())
+		}
 	}
 }
 

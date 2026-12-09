@@ -374,41 +374,20 @@ func TestCISpawnerCapCountsUnreadableNamespacesAsLive(t *testing.T) {
 	}
 }
 
-func TestCISpawnerReconcileTearsDownSucceededPod(t *testing.T) {
-	kube := newFakeKube()
-	hub := &ciHub{jobs: []CIJob{{ID: 5, RunsOn: []string{"pr-untrusted"}, Status: "waiting"}}}
-	spawner := newTestCISpawner(t, kube, hub)
-	spawner.poll(context.Background())
-	ns := "factory-agents-ci-5"
-	kube.pods[ns+"/"+ciPodName].phase = "Succeeded"
-
-	spawner.reconcile(context.Background(), codeCIRepos, &runnerStarts{})
-
-	if _, ok := kube.namespaces[ns]; ok {
-		t.Fatal("finished namespace survived reconcile")
-	}
-	if len(hub.deleted) != 1 {
-		t.Fatalf("deleted registrations = %v, want the runner removed", hub.deleted)
-	}
-}
-
-// A pod that hit activeDeadlineSeconds reads as Failed with no special
-// casing: the same teardown path as a normal failure applies.
-func TestCISpawnerReconcileTearsDownFailedPod(t *testing.T) {
-	kube := newFakeKube()
-	hub := &ciHub{jobs: []CIJob{{ID: 15, RunsOn: []string{"pr-untrusted"}, Status: "waiting"}}}
-	spawner := newTestCISpawner(t, kube, hub)
-	spawner.poll(context.Background())
-	ns := "factory-agents-ci-15"
-	kube.pods[ns+"/"+ciPodName].phase = "Failed"
-
-	spawner.reconcile(context.Background(), codeCIRepos, &runnerStarts{})
-
-	if _, ok := kube.namespaces[ns]; ok {
-		t.Fatal("deadline-exceeded namespace survived reconcile")
-	}
-	if len(hub.deleted) != 1 {
-		t.Fatalf("deleted registrations = %v, want the runner removed", hub.deleted)
+// A pod that succeeded or failed, as one past activeDeadlineSeconds reads,
+// has its namespace and its runner registration torn down.
+func TestCISpawnerReconcileTearsDownAFinishedPod(t *testing.T) {
+	for id, phase := range map[int64]string{5: "Succeeded", 15: "Failed"} {
+		kube := newFakeKube()
+		hub := &ciHub{jobs: []CIJob{{ID: id, RunsOn: []string{"pr-untrusted"}, Status: "waiting"}}}
+		spawner := newTestCISpawner(t, kube, hub)
+		spawner.poll(context.Background())
+		ns := fmt.Sprintf("factory-agents-ci-%d", id)
+		kube.pods[ns+"/"+ciPodName].phase = phase
+		spawner.reconcile(context.Background(), codeCIRepos, &runnerStarts{})
+		if _, ok := kube.namespaces[ns]; ok || len(hub.deleted) != 1 {
+			t.Errorf("%s pod: namespace survived %v, deleted registrations %v, want it gone and the runner removed", phase, ok, hub.deleted)
+		}
 	}
 }
 
