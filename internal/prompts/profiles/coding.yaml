@@ -13,4 +13,4 @@ tools:
   gateway: [manual, delegate, escalate, request_info, request_tool, request_cut, file_repro, digest, analyze_image, deployment_health, web_search, web_scrape]
   chat: []
 agents_md: true
-budget_words: 664
+budget_words: 834
