@@ -4,15 +4,13 @@ package main
 // it moves the pins of the repository in its directory to the newest release
 // of their lines (internal/bump; the plugin's npm packages cross-spawn,
 // effect, toml and zod, unit plugin-npm, by overrides in its package.json,
-// over the npm registry), then go.mod's govulncheck tool by `go get` and
-// the plugin's lockfile by `npm install --package-lock-only
-// --ignore-scripts`: no code of a dependency runs. list writes the move of
-// every unit and prints each unit that moved as one JSON line with its name,
-// from and to. apply writes the move of the named units, every unit when it
-// names none, and prints the pull request's text. The file UPDATE_REFUSED
-// names, when set, is a JSON object of the pins the store did not take, each
-// key's why (bump.Bump): their units stay. govulncheck's module moves only
-// when apply names govulncheck or names none.
+// over the npm registry), then the plugin's lockfile by `npm install
+// --package-lock-only --ignore-scripts`: no code of a dependency runs. list
+// writes the move of every unit and prints each unit that moved as one JSON
+// line with its name, from and to. apply writes the move of the named units,
+// every unit when it names none, and prints the pull request's text. The file
+// UPDATE_REFUSED names, when set, is a JSON object of the pins the store did
+// not take, each key's why (bump.Bump): their units stay.
 //
 //	upstream-bump [-C dir] list
 //	upstream-bump [-C dir] apply [unit...]
@@ -29,8 +27,6 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"regexp"
-	"slices"
 	"strings"
 	"time"
 
@@ -70,8 +66,6 @@ func command(ctx context.Context, dir, name string, args ...string) error {
 	return nil
 }
 
-var vulnRequire = regexp.MustCompile(`golang\.org/x/vuln (v\S+)`)
-
 func run(ctx context.Context, dir string, args []string, refused map[string]string, w *bump.Web, cmd func(ctx context.Context, dir, name string, args ...string) error, stdout, stderr io.Writer) int {
 	if len(args) == 0 || args[0] != "list" && args[0] != "apply" || args[0] == "list" && len(args) > 1 {
 		fmt.Fprintln(stderr, "usage: upstream-bump [-C dir] list | apply [unit...]")
@@ -94,25 +88,10 @@ func run(ctx context.Context, dir string, args []string, refused map[string]stri
 			return 1
 		}
 	}
-	if len(names) == 0 || slices.Contains(names, bump.Govulncheck) {
-		if err := cmd(ctx, dir, "go", "get", "-tool", "golang.org/x/vuln/cmd/govulncheck@latest"); err != nil {
-			report.Failed = append(report.Failed, err.Error())
-		}
-	}
 	if _, ok := changed["opencode-plugin/package.json"]; ok {
 		if err := cmd(ctx, filepath.Join(dir, "opencode-plugin"), "npm", "install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"); err != nil {
 			report.Failed = append(report.Failed, err.Error())
 		}
-	}
-	mod, err := os.ReadFile(filepath.Join(dir, "go.mod")) // #nosec G304 -- the repository's own file
-	if err != nil {
-		fmt.Fprintf(stderr, "upstream-bump: %v\n", err)
-		return 1
-	}
-	was, now := vulnRequire.FindStringSubmatch(files["go.mod"]), vulnRequire.FindStringSubmatch(string(mod))
-	if was != nil && now != nil && was[1] != now[1] {
-		report.Moved = append(report.Moved, fmt.Sprintf("golang.org/x/vuln %s → %s, govulncheck's module", was[1], now[1]))
-		report.Groups = append(report.Groups, bump.Move{Group: bump.Govulncheck, From: was[1], To: now[1]})
 	}
 	if args[0] == "apply" {
 		fmt.Fprint(stdout, report.Text())

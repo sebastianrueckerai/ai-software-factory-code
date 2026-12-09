@@ -36,7 +36,7 @@ func repo(t *testing.T) string {
 		"Dockerfile": "", "Dockerfile.runner": "",
 		"Dockerfile.sandbox": "ARG OPENCODE_VERSION=v1.19.5\n" +
 			"ADD --checksum=sha256:588310a336fa3b9df36b3f0225b26f679d453efaad0cf3d66c3651ef3ec1647a https://git.aisoftwarefactory.world/api/packages/upstream/generic/opencode/${OPENCODE_VERSION}/opencode-linux-x64.tar.gz /opencode.tar.gz\n",
-		"go.mod":                            "module m\n\ngo 1.26.0\n\nrequire golang.org/x/vuln v1.9.0 // indirect\n",
+		"go.mod":                            "module m\n\ngo 1.26.0\n",
 		"go.sum":                            "",
 		"opencode-plugin/package.json":      `{"dependencies": {"@opencode-ai/plugin": "1.19.5"}}` + "\n",
 		"opencode-plugin/package-lock.json": "{\"packages\":{}}\n",
@@ -60,14 +60,11 @@ func opencodeWeb() *bump.Web {
 	}}}
 }
 
-// moving is a go and npm that move govulncheck's module and the plugin's
-// lockfile, and record each call.
+// moving is an npm that moves the plugin's lockfile, and records each call.
 func moving(dir string, calls *[]string) func(ctx context.Context, at, name string, args ...string) error {
 	return func(ctx context.Context, at, name string, args ...string) error {
 		*calls = append(*calls, strings.TrimPrefix(at, dir)+": "+name+" "+strings.Join(args, " "))
 		switch name {
-		case "go":
-			return os.WriteFile(filepath.Join(at, "go.mod"), []byte("module m\n\ngo 1.26.0\n\nrequire golang.org/x/vuln v1.10.0 // indirect\n"), 0o644)
 		case "npm":
 			return os.WriteFile(filepath.Join(at, "package-lock.json"), []byte("locked 1.19.6\n"), 0o644)
 		}
@@ -84,9 +81,8 @@ func read(t *testing.T, dir, p string) string {
 	return string(b)
 }
 
-// apply with no unit writes every move, has go move govulncheck's module
-// and npm the lockfile of the moved plugin, and prints the pull request's
-// text.
+// apply with no unit writes every move, has npm move the lockfile of the
+// moved plugin, and prints the pull request's text.
 func TestApplyWritesEveryMoveAndPrintsTheText(t *testing.T) {
 	dir := repo(t)
 	var calls []string
@@ -94,17 +90,15 @@ func TestApplyWritesEveryMoveAndPrintsTheText(t *testing.T) {
 	if code := run(context.Background(), dir, []string{"apply"}, nil, opencodeWeb(), moving(dir, &calls), &stdout, &stderr); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
-	if want := []string{": go get -tool golang.org/x/vuln/cmd/govulncheck@latest", "/opencode-plugin: npm install --package-lock-only --ignore-scripts --no-audit --no-fund"}; !reflect.DeepEqual(calls, want) {
+	if want := []string{"/opencode-plugin: npm install --package-lock-only --ignore-scripts --no-audit --no-fund"}; !reflect.DeepEqual(calls, want) {
 		t.Errorf("calls %q, want %q", calls, want)
 	}
 	if read(t, dir, "opencode-plugin/package-lock.json") != "locked 1.19.6\n" || !strings.Contains(read(t, dir, "Dockerfile.sandbox"), "ARG OPENCODE_VERSION=v1.19.6\n") ||
 		!strings.Contains(read(t, dir, "upstream-files.txt"), "opencode v1.19.6 ") {
 		t.Errorf("the files do not hold the move")
 	}
-	for _, line := range []string{"- opencode v1.19.5 → v1.19.6\n", "- golang.org/x/vuln v1.9.0 → v1.10.0, govulncheck's module\n"} {
-		if !strings.Contains(stdout.String(), line) {
-			t.Errorf("the text lacks %q:\n%s", line, stdout.String())
-		}
+	if line := "- opencode v1.19.5 → v1.19.6\n"; !strings.Contains(stdout.String(), line) {
+		t.Errorf("the text lacks %q:\n%s", line, stdout.String())
 	}
 }
 
@@ -117,7 +111,7 @@ func TestListPrintsEachUnitAsAJSONLine(t *testing.T) {
 	if code := run(context.Background(), dir, []string{"list"}, nil, opencodeWeb(), moving(dir, &calls), &stdout, &stderr); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
-	want := `{"from":"v1.19.5","name":"opencode v1.19.5","to":"v1.19.6"}` + "\n" + `{"from":"v1.9.0","name":"govulncheck","to":"v1.10.0"}` + "\n"
+	want := `{"from":"v1.19.5","name":"opencode v1.19.5","to":"v1.19.6"}` + "\n"
 	if stdout.String() != want {
 		t.Errorf("stdout %q, want %q", stdout.String(), want)
 	}
@@ -126,37 +120,17 @@ func TestListPrintsEachUnitAsAJSONLine(t *testing.T) {
 	}
 }
 
-// apply of one unit runs no go step unless that unit is govulncheck's
-// module: the opencode line moves alone, with its plugin's lockfile.
-func TestApplyOfOneUnitLeavesGovulncheck(t *testing.T) {
+// An npm step that fails is named in the text; the move stands.
+func TestAFailedNpmStepIsNamedAndTheMoveStands(t *testing.T) {
 	dir := repo(t)
-	var calls []string
-	var stdout, stderr bytes.Buffer
-	if code := run(context.Background(), dir, []string{"apply", "opencode v1.19.5"}, nil, opencodeWeb(), moving(dir, &calls), &stdout, &stderr); code != 0 {
-		t.Fatalf("exit %d: %s", code, stderr.String())
-	}
-	if want := []string{"/opencode-plugin: npm install --package-lock-only --ignore-scripts --no-audit --no-fund"}; !reflect.DeepEqual(calls, want) {
-		t.Errorf("calls %q, want %q", calls, want)
-	}
-	if !strings.Contains(read(t, dir, "go.mod"), "golang.org/x/vuln v1.9.0") || strings.Contains(stdout.String(), "govulncheck") {
-		t.Errorf("govulncheck moved: %s", stdout.String())
-	}
-}
-
-// A go or npm step that fails is named in the text; the move stands.
-func TestAFailedGoStepIsNamedAndTheMoveStands(t *testing.T) {
-	dir := repo(t)
-	w := &bump.Web{Client: &http.Client{Transport: web{
-		"https://api.github.com/repos/anomalyco/opencode/releases?per_page=100": `[{"tag_name":"v1.19.5"}]`,
-	}}}
 	cmd := func(ctx context.Context, at, name string, args ...string) error {
-		return errors.New("go get -tool golang.org/x/vuln/cmd/govulncheck@latest: exit status 1: proxy.golang.org: no such host")
+		return errors.New("npm install: exit status 1: registry.npmjs.org: no such host")
 	}
 	var stdout, stderr bytes.Buffer
-	if code := run(context.Background(), dir, []string{"apply"}, nil, w, cmd, &stdout, &stderr); code != 0 {
+	if code := run(context.Background(), dir, []string{"apply"}, nil, opencodeWeb(), cmd, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
-	if !strings.Contains(stdout.String(), "Not resolved, kept as they were:\n- go get -tool golang.org/x/vuln/cmd/govulncheck@latest: exit status 1: proxy.golang.org: no such host\n") {
+	if !strings.Contains(stdout.String(), "Not resolved, kept as they were:\n- npm install: exit status 1: registry.npmjs.org: no such host\n") {
 		t.Errorf("text %q", stdout.String())
 	}
 }

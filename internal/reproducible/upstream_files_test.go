@@ -120,8 +120,8 @@ func TestUpstreamFilesNameEveryDownload(t *testing.T) {
 			want[p] = sha
 		}
 	}
-	if len(want) != 11 {
-		t.Errorf("the builds download %d files, want the eleven of the two Dockerfiles", len(want))
+	if len(want) != 10 {
+		t.Errorf("the builds download %d files, want the ten of the two Dockerfiles", len(want))
 	}
 	if bk := pins.FileOf("buildkit"); want[bk.StorePath()] != bk.SHA256 || bk.SHA256 == "" {
 		t.Errorf("upstream-files.txt: the build VM's buildkit line %q is no download of Dockerfile.runner", bk)
@@ -250,7 +250,7 @@ func TestPinsParseTheLists(t *testing.T) {
 // carry no URL of the hosts upstream-files.txt downloads from. A missing store copy fails the
 // build.
 func TestBuildsNameNoUpstreamFileURL(t *testing.T) {
-	banned := []string{"https://github.com/", "https://nodejs.org/", "https://code.forgejo.org/", "https://www.postgresql.org/", "https://vuln.go.dev/"}
+	banned := []string{"https://github.com/", "https://nodejs.org/", "https://code.forgejo.org/", "https://www.postgresql.org/"}
 	for _, f := range []string{"Dockerfile", "Dockerfile.sandbox", "Dockerfile.runner"} {
 		raw, err := os.ReadFile(filepath.Join("..", "..", f))
 		if err != nil {

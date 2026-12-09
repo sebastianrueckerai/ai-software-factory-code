@@ -92,7 +92,6 @@ func answersOf2309(t *testing.T) map[string]answer {
 		"GET https://code.forgejo.org/api/v1/repos/forgejo/runner/releases?limit=50":           {body: recorded(t, "forgejo-forgejo-runner.json")},
 		"GET https://nodejs.org/dist/index.json":                                               {body: recorded(t, "nodejs-index.json")},
 		"GET https://go.dev/dl/?mode=json&include=all":                                         {body: goIndexOf2309},
-		"GET https://vuln.go.dev/index/db.json.gz":                                             {body: recorded(t, "vuln-index-db.json.gz")},
 		"GET https://apt.postgresql.org/pub/repos/apt/dists/bookworm-pgdg/main/binary-amd64/Packages.gz": {body: gzipped(t,
 			"Package: libpq5\nVersion: 18.7-1.pgdg12+2\n\nPackage: libpq5\nVersion: 19.0-2.pgdg12+1\n\nPackage: libpq5\nVersion: 19.0-1.pgdg12+1\n\nPackage: libpq5\nVersion: 18.6-1.pgdg12+2\n\n"+
 				"Package: postgresql-17\nVersion: 17.11-1.pgdg12+2\n\nPackage: postgresql-17\nVersion: 17.12-1.pgdg12+1\n\n"+
@@ -103,8 +102,7 @@ func answersOf2309(t *testing.T) map[string]answer {
 		"GET https://code.forgejo.org/forgejo/runner/releases/download/v13.2.2/forgejo-runner-13.2.2-linux-amd64": {body: "forgejo-runner v13.2.2\n"},
 		"GET https://github.com/anomalyco/opencode/releases/download/v1.19.6/opencode-linux-x64.tar.gz":           {body: "opencode v1.19.6\n"},
 		"GET https://nodejs.org/dist/v24.22.3/node-v24.22.3-linux-x64.tar.xz":                                     {body: "node v24.22.3\n"},
-		"GET https://vuln.go.dev/vulndb.zip":                 {body: vulnZip(t, "2026-11-24T15:56:00Z", "index/db.json", "index/modules.json", "index/vulns.json")},
-		"GET https://go.dev/dl/go1.26.11.linux-amd64.tar.gz": {body: "go1.26.11\n"},
+		"GET https://go.dev/dl/go1.26.11.linux-amd64.tar.gz":                                                      {body: "go1.26.11\n"},
 	}
 }
 
@@ -137,7 +135,6 @@ func TestABumpTurnsLastWeeksPinsIntoThisWeeks(t *testing.T) {
 			"quay.io/cilium/cilium v1.20.4 → v1.20.5",
 			"quay.io/cilium/operator-generic v1.20.4 → v1.20.5",
 			"forgejo-runner v13.2.1 → v13.2.2",
-			"govulndb 20261105T234957Z → 20261124T155600Z-d2ea60770940",
 			"opencode v1.19.5 → v1.19.6",
 			"node v24.22.2 → v24.22.3",
 			"postgresql-17 17.11-1.pgdg12+2 → 17.12-1.pgdg12+1",
@@ -154,7 +151,6 @@ func TestABumpTurnsLastWeeksPinsIntoThisWeeks(t *testing.T) {
 			{"https://github.com/SigNoz/charts/releases/download/signoz-0.149.0/signoz-0.149.0.tgz", "signoz-0.149.0", "signoz-0.151.0"},
 			{"cilium", "v1.20.4", "v1.20.5"},
 			{"forgejo-runner v13.2.1", "v13.2.1", "v13.2.2"},
-			{"govulndb 20261105T234957Z", "20261105T234957Z", "20261124T155600Z-d2ea60770940"},
 			{"opencode v1.19.5", "v1.19.5", "v1.19.6"},
 			{"node v24.22.2", "v24.22.2", "v24.22.3"},
 			{PostgreSQL, "postgresql-17 17.11-1.pgdg12+2", "postgresql-17 17.12-1.pgdg12+1"},
@@ -167,28 +163,6 @@ func TestABumpTurnsLastWeeksPinsIntoThisWeeks(t *testing.T) {
 		if strings.Contains(a, "alpine/manifests") || strings.Contains(a, "cilium-envoy/manifests") {
 			t.Errorf("asked %s: a held line asks for its tags only", a)
 		}
-	}
-}
-
-// A vulnerability database version the index still names keeps its pin, even when its zip
-// was rebuilt with the same entries in another order. The pin stays and the zip is not
-// fetched.
-func TestAVulnDBVersionTheIndexStillNamesKeepsItsPin(t *testing.T) {
-	const sum = "217647abd48cf32d8df308fe5fa58cfac42aad05190c0dc36ee3f7639ba0e4df"
-	files := map[string]string{
-		"upstream-files.txt": "govulndb 20261124T155600Z vulndb.zip https://vuln.go.dev/vulndb.zip " + sum + "\n",
-		"Dockerfile.runner":  "ARG GOVULNDB_VERSION=20261124T155600Z\nADD --checksum=sha256:" + sum + " https://git.aisoftwarefactory.world/api/packages/upstream/generic/govulndb/${GOVULNDB_VERSION}/vulndb.zip /vulndb.zip\n",
-	}
-	w, f := newWeb(map[string]answer{
-		"GET https://vuln.go.dev/index/db.json.gz": {body: recorded(t, "vuln-index-db.json.gz")},
-		"GET https://vuln.go.dev/vulndb.zip":       {body: vulnZip(t, "2026-11-24T15:56:00Z", "index/db.json", "index/modules.json", "index/vulns.json")},
-	})
-	changed, report := Bump(context.Background(), w, files, nil, nil)
-	if len(changed) != 0 || len(report.Moved) != 0 || len(report.Failed) != 0 {
-		t.Errorf("changed %v, moved %q, failed %q: want the pin as it is", changed, report.Moved, report.Failed)
-	}
-	if slices.Contains(f.asked, "GET https://vuln.go.dev/vulndb.zip") {
-		t.Error("the zip of the version the pin names was fetched")
 	}
 }
 

@@ -46,7 +46,7 @@ Each package behind `FACTORYD_TEST_DATABASE_URL` migrates its own database
 URL's user must be allowed to create databases.
 
 `pr.yml` checks a pull request in one job, `check`, on one runner pod.
-Its steps run in this order: gofmt, `go vet`, gosec, govulncheck, the
+Its steps run in this order: gofmt, `go vet`, gosec, the
 tests of the selected packages, and the store tests of the rolled
 release. Each step after gofmt runs when a step before it failed, so one
 run names every fault. The steps share one checkout, one module download
@@ -217,17 +217,13 @@ decide which unit lands, and no model works on the update:
   hand is due, and the upgrade moves the line. An image's digest is
   its linux/amd64 manifest's; a file's sha256 is the program's hash of its
   own download, made only when its version moves, since the store keeps a
-  version's first upload. vuln.go.dev rebuilds its zip under one modified
-  time with other bytes, so the database's version is the modified time
-  inside the zip and the first 12 hex digits of its sha256
-  (`20261124T155600Z-a71565a40a0b`), and a modified time the pin names
-  already keeps the pin. The program keeps every place in step: the list lines,
+  version's first upload. The program keeps every place in step: the list lines,
   the Dockerfiles' `FROM` digests, `ADD --checksum` sums and version ARGs,
   `DEBIAN_SNAPSHOT` at the date of the Debian image's dated tag,
   the PostgreSQL ARGs at what bookworm-pgdg serves (libpq within its
   major), go.mod's toolchain at the version of group `go`, the
-  plugin at opencode's version; then `go get -tool golang.org/x/vuln/cmd/govulncheck@latest`
-  and `npm install --package-lock-only --ignore-scripts`. A group moves
+  plugin at opencode's version; then
+  `npm install --package-lock-only --ignore-scripts`. A group moves
   whole: the program computes every place of every line of the group first
   and writes them together, so a download whose version ARG it cannot find
   keeps its old sum too. A group it cannot move stays as it is and stands
@@ -461,10 +457,9 @@ pull's failure and when the next try comes. Idempotency is the Forgejo job id on
 namespace label, so a restart or a second poll tick never spawns twice.
 
 The runner image (`Dockerfile.runner`) ships forgejo-runner, git, bash,
-node, the Go toolchain, gosec, govulncheck (go.mod's tool) with the
-store's copy of its database at `GOVULNDB_VERSION` (CI passes `-db`, so
-no job reaches vuln.go.dev), PostgreSQL 17's server for
-`scripts/pg-test.sh`, `buildctl` and `crane`, and nothing that builds
+node, the Go toolchain, gosec, osv-scanner for the daily scan,
+PostgreSQL 17's server for `scripts/pg-test.sh`, `buildctl` and `crane`,
+and nothing that builds
 images: no rootless BuildKit comes up under gVisor, and a root build pod
 in the cluster was the one exception the admission policy had to make.
 Image builds run outside the cluster instead

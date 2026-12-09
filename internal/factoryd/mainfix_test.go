@@ -1061,7 +1061,7 @@ func TestRollerFailedLogsShowTheWholeTailWhenStepsDoNot(t *testing.T) {
 			"1": jobStepsOf(1, [2]string{"gofmt", "failure"}, [2]string{"tests", "failure"}),
 			"2": jobStepsOf(3, [2]string{"go vet", "failure"}),
 			"3": jobStepsOf(1, [2]string{"build", "failure"}),
-			"4": jobStepsOf(1, [2]string{"actions/checkout@v4", "success"}, [2]string{"gosec", "failure"}, [2]string{"govulncheck", "failure"}),
+			"4": jobStepsOf(1, [2]string{"actions/checkout@v4", "success"}, [2]string{"gosec", "failure"}),
 		},
 		stepLogs: map[string]string{
 			"1/1/1": stamped("not gofmt-formatted:", "internal/a.go", exit), "1/1/2": "",
