@@ -97,7 +97,7 @@ g -C design checkout -q
 mkdir policy
 base64 -d "$in/policy" | tar -xzmf - -C policy
 cd code
-exec agentdoc -check -result -out ` + agentdocDocs + `docs/agents -flow ` + agentdocDocs + `docs/card-flow.md -policy ../policy -opencode opencode
+OPENCODE_BAKE=/opt/opencode-home/.config/opencode exec agentdoc -check -result -out ` + agentdocDocs + `docs/agents -flow ` + agentdocDocs + `docs/card-flow.md -policy ../policy -opencode opencode
 `
 
 func upstreamSweepAge() time.Duration {
