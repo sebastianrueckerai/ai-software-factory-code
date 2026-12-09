@@ -1136,7 +1136,12 @@ firing time, the SigNoz link, the value and annotations and the labels
 (fenced, one line each), then, when the service label names a
 Deployment in the alert's namespace, factoryd's reading of it as
 `deployment_health` gives it (fenced, read within 5 s) or one line saying
-why it could not read it, labels `bug` and `state/queued`, and starts its
+why it could not read it, then, when the alert carries a service label, the
+service's error spans from 15 minutes before the alert fired until the
+filing, counted by SigNoz by span name and status message, the most first,
+at most ten lines (fenced, one `/api/v5/query_range` read within 10 s), or
+one line saying that SigNoz holds none or that the read failed, labels
+`bug` and `state/queued`, and starts its
 agent task at the default branch's head (source `alert`, standing
 `telemetry`: the brief marks the text as untrusted; no reproduction: the
 agent brings its own); a firing still resent 30 minutes after its task

@@ -21,6 +21,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 // SourceAlert is the source of a task filed from a SigNoz alert.
@@ -242,6 +243,9 @@ type AlertIntake struct {
 	Claims ClaimReader
 	// SigNoz lists the alerts SigNoz holds firing, for SweepSigNoz.
 	SigNoz AlertSource
+	// Spans counts the error spans of an alert's service for its card;
+	// nil lists none.
+	Spans ErrorSpanReader
 	// Metrics counts the cards CloseCleared ends; nil counts none.
 	Metrics *telemetry.Metrics
 
@@ -1117,7 +1121,7 @@ func (in *AlertIntake) fileTask(ctx context.Context, a SigNozAlert, p Project, n
 		return err
 	}
 	b := AlertIssue(a, p.Name, ns, in.hostsFor(p))
-	body := b.Body + in.healthSection(ctx, a, p, ns)
+	body := b.Body + in.healthSection(ctx, a, p, ns) + in.spansSection(ctx, a)
 	if row.Detail["refiled"] == true {
 		body = "The alert still fires from the same start " + refileAfter.String() + " after the fix of its last issue merged.\n\n" + body
 	}
@@ -1243,6 +1247,47 @@ func (in *AlertIntake) healthSection(ctx context.Context, a SigNozAlert, p Proje
 		text = fmt.Sprintf("The Deployment `%s` in `%s` as the factory read it when it filed this card:\n\n%s", dep, ns, fenced(text))
 	}
 	return "\n\n" + sanitize.Outbound(text, in.hostsFor(p))
+}
+
+// ErrorSpanReader counts a service's error spans of a window by operation
+// and status (SigNoz.ErrorSpans).
+type ErrorSpanReader interface {
+	ErrorSpans(ctx context.Context, service string, from, to time.Time) ([]ErrorSpans, error)
+}
+
+// ErrorSpanLead is how long before an alert fired its card's error spans
+// start: the alert's rule judged the minutes before it fired.
+const ErrorSpanLead = 15 * time.Minute
+
+// spansSection is the error spans of the alert's service from
+// ErrorSpanLead before it fired to now, at most ten lines, the most first,
+// or the one line that says the read failed or found none; empty with no
+// service or no reader.
+func (in *AlertIntake) spansSection(ctx context.Context, a SigNozAlert) string {
+	service := alertService(a.Labels)
+	if in.Spans == nil || service == "" {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	from := a.StartsAt.Add(-ErrorSpanLead)
+	spans, err := in.Spans.ErrorSpans(ctx, service, from, time.Now())
+	window := "from " + from.UTC().Format("2006-01-02 15:04") + " UTC until the factory filed this card"
+	switch {
+	case err != nil:
+		return fmt.Sprintf("\n\nThe factory could not read the error spans of service `%s`: %s", service, oneLine(err.Error()))
+	case len(spans) == 0:
+		return fmt.Sprintf("\n\nSigNoz holds no error span of service `%s` %s.", service, window)
+	}
+	var lines []string
+	for _, sp := range spans[:min(len(spans), 10)] {
+		line := fmt.Sprintf("%d %s", sp.Count, oneLine(sp.Name))
+		if st := oneLine(sp.Status); st != "" {
+			line += ": " + textutil.Truncate(st, 200)
+		}
+		lines = append(lines, line)
+	}
+	return fmt.Sprintf("\n\nThe error spans of service `%s` %s, as SigNoz counted them by operation and status:\n\n%s", service, window, fenced(strings.Join(lines, "\n")))
 }
 
 // alertService is the alert's service label: the first of service,

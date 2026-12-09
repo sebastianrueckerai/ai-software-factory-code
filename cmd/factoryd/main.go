@@ -384,7 +384,7 @@ func main() {
 		// records of its own Deployments
 		Rolls:     store,
 		LinkHosts: func() []string { return policyLoader.Current().Document.LinkHosts },
-		Flux:      kube, SigNoz: signoz, Metrics: metrics}
+		Flux:      kube, SigNoz: signoz, Spans: signoz, Metrics: metrics}
 	registrar.FluxAlerts = alertIntake.FluxPass
 	// runner pods that do not start raise their causes as alerts
 	ciSpawner.RaiseStarts(alertIntake.RunnerPass)
