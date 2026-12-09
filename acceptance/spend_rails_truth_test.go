@@ -71,6 +71,7 @@ var wantTrip = map[string][]string{
 	"budget.plan_eur":           {"refused_budget"},
 	"budget.task_max_eur":       nil, // the cut is silent; only the load refuses
 	"tracks.direct.line_bound":  nil, // the supervisor's size trip quotes no line of its own
+	"tracks.plan.session_time":  nil, // the session ends at its time without a line naming the key
 	"budget.day_eur": {`"the day cap cannot fund a call: Answer, and the attempt waits on its own for the UTC day's headroom, or reset the day's count in the console's status panel, or raise the day cap in policy.yaml by a commit."`,
 		`"%s EUR of the day's %s EUR is free"`},
 	"budget.month_eur": {`"; the month cap budget.month_eur in policy.yaml is spent, and only a human resets its count in the console's status panel or raises it by a commit"`,
@@ -118,6 +119,7 @@ var wantText = map[string][]string{
 	"budget.task_default_eur":         {`"policy: budget.task_default_eur and task_max_eur must be positive"`},
 	"budget.plan_eur":                 {`"policy: budget.plan_eur %g: want 0 (task_default_eur) up to task_max_eur %g"`},
 	"tracks.direct.line_bound":        {`"policy: tracks.direct.line_bound must be positive"`},
+	"tracks.plan.session_time":        {"20m", `"policy: tracks.plan.session_time must not be negative"`},
 	"budget.task_max_eur":             {`"policy: a session floor of %g exceeds budget.task_max_eur %g, which no card could fund"`},
 	"budget.day_eur":                  {`"policy: budget.day_eur must not be negative (0 stops all spend)"`},
 	"budget.month_eur":                {"refused as the day's"},
@@ -137,8 +139,8 @@ var wantText = map[string][]string{
 // carries its wantTrip quotes and wantText, every zero-named cap's zero column names what a missing key reads as, and the tables agree.
 func TestAccRowTruthAllCaps(t *testing.T) {
 	rows, byKey := readManualSpendRails(t)
-	if len(wantTrip) != 31 || len(wantText) != 30 || len(zeroNamed) != 3 {
-		t.Fatalf("the row-truth tables hold %d trip, %d text and %d zero-named keys, want 31, 30 and 3",
+	if len(wantTrip) != 32 || len(wantText) != 31 || len(zeroNamed) != 3 {
+		t.Fatalf("the row-truth tables hold %d trip, %d text and %d zero-named keys, want 32, 31 and 3",
 			len(wantTrip), len(wantText), len(zeroNamed))
 	}
 	for key, trips := range wantTrip {

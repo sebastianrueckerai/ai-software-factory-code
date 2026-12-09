@@ -93,7 +93,8 @@ type Document struct {
 	// the class's chat model alone.
 	Labels map[string]LabelStep `yaml:"labels,omitempty" json:"labels,omitempty"`
 	// Tracks are the values a card's track gives it beside its budget: the
-	// direct line bound. Absent: DefaultTrackValues.
+	// direct line bound and the planner session time. Absent:
+	// DefaultTrackValues.
 	Tracks *TrackValues `yaml:"tracks,omitempty" json:"tracks,omitempty"`
 }
 
@@ -896,7 +897,9 @@ var BoundActivities = []string{
 
 // Bound is how long one run of activity may take before it alerts: the
 // policy's bound for it; else for a session the agent time plus a minute
-// (a session at the cap is stopped by the cap already), for a screening
+// (a session at the cap is stopped by the cap already), for a planning run
+// PlanRunSessions planner sessions, each with its start, plus a minute,
+// for a screening
 // the agent time plus two (its pod start), for the gate supervisor and
 // the track step their call's timeout plus two and for the model review and the
 // audit their ReviewParts calls' timeouts plus two (PartsBound); for the
@@ -916,8 +919,10 @@ func (d Document) PartsBound(activity string, parts int) time.Duration {
 	case ok:
 	case activity == "WaitChecks":
 		return cmp.Or(d.Waits.Checks, DefaultWaits.Checks)
-	case activity == "RunSession" || activity == "RunReport" || activity == "RunPlan":
+	case activity == "RunSession" || activity == "RunReport":
 		return d.Limits.AgentTime + time.Minute
+	case activity == "RunPlan":
+		return PlanRunSessions*(d.TrackValuesOf().Plan.SessionTime+PlanSessionStart) + time.Minute
 	case activity == "Screen":
 		// a screening's report session, and its pod start
 		return d.Limits.AgentTime + 2*time.Minute
@@ -1975,10 +1980,13 @@ func (d Document) SessionModel(classes []string) string {
 }
 
 // TrackValues are what a card's track gives it beside its budget
-// (Budget.TrackEUR): a direct card's line bound.
+// (Budget.TrackEUR): a direct card's line bound and the agent time of each
+// planner session.
 type TrackValues struct {
 	// Direct is the direct track's values.
 	Direct DirectTrack `yaml:"direct" json:"direct"`
+	// Plan is the plan track's values. Absent: DefaultTrackValues'.
+	Plan PlanTrack `yaml:"plan,omitempty" json:"plan,omitempty"`
 }
 
 // DirectTrack is the direct track's values.
@@ -1989,9 +1997,24 @@ type DirectTrack struct {
 	LineBound int `yaml:"line_bound" json:"line_bound"`
 }
 
+// PlanTrack is the plan track's values.
+type PlanTrack struct {
+	// SessionTime is the agent time of each planner session. Absent or 0:
+	// DefaultTrackValues'.
+	SessionTime time.Duration `yaml:"session_time,omitempty" json:"session_time,omitempty"`
+}
+
+// PlanRunSessions is the most planner sessions one planning run holds,
+// and PlanSessionStart the time each takes beside its agent time: its
+// pod's start and its end.
+const (
+	PlanRunSessions  = 4
+	PlanSessionStart = 2 * time.Minute
+)
+
 // DefaultTrackValues are the track values of a policy without a tracks
 // block.
-var DefaultTrackValues = TrackValues{Direct: DirectTrack{LineBound: 600}}
+var DefaultTrackValues = TrackValues{Direct: DirectTrack{LineBound: 600}, Plan: PlanTrack{SessionTime: 20 * time.Minute}}
 
 // TrackValuesOf is the policy's track values: its tracks block, else
 // DefaultTrackValues.
@@ -1999,12 +2022,19 @@ func (d Document) TrackValuesOf() TrackValues {
 	if d.Tracks == nil {
 		return DefaultTrackValues
 	}
-	return *d.Tracks
+	v := *d.Tracks
+	if v.Plan.SessionTime == 0 {
+		v.Plan = DefaultTrackValues.Plan
+	}
+	return v
 }
 
 func (v TrackValues) validate() error {
 	if v.Direct.LineBound <= 0 {
 		return errors.New("policy: tracks.direct.line_bound must be positive")
+	}
+	if v.Plan.SessionTime < 0 {
+		return errors.New("policy: tracks.plan.session_time must not be negative")
 	}
 	return nil
 }

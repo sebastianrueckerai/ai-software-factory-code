@@ -2356,18 +2356,25 @@ func (t *taskRun) planLoop() (string, error) {
 			onCap = nil
 			continue
 		}
-		remaining := t.cfg.WallClockCap + u.TimeAdded() - u.AgentTime
-		switch short, retry := t.plannerTime(u); {
-		case short && retry:
-			u.RetryTime = t.cfg.WallClockCap/2 - remaining
-			t.recordUsage(u)
+		// remaining is the time the run's sessions share; under
+		// versionPlanSessionTime each session has its own, and the run
+		// passes none
+		remaining, window := time.Duration(0), policy.PlanRunSessions*(t.cfg.Task.PlanSessionTime+policy.PlanSessionStart)
+		if t.planSessionTime < versionPlanSessionTime {
 			remaining = t.cfg.WallClockCap + u.TimeAdded() - u.AgentTime
-		case short:
-			ask = t.plannerTimeCard(u)
-			continue
-		}
-		if remaining <= 0 {
-			return t.finish("failed", "wall-clock cap reached")
+			switch short, retry := t.plannerTime(u); {
+			case short && retry:
+				u.RetryTime = t.cfg.WallClockCap/2 - remaining
+				t.recordUsage(u)
+				remaining = t.cfg.WallClockCap + u.TimeAdded() - u.AgentTime
+			case short:
+				ask = t.plannerTimeCard(u)
+				continue
+			}
+			if remaining <= 0 {
+				return t.finish("failed", "wall-clock cap reached")
+			}
+			window = remaining
 		}
 		if t.surge >= versionSurgeResume {
 			if final, why := t.awaitSlot(); final != "" {
@@ -2387,7 +2394,7 @@ func (t *taskRun) planLoop() (string, error) {
 		began := workflow.Now(t.ctx)
 		var res PlanResult
 		t.dropRetryPresses()
-		window, args := remaining, []any{t.taskID, t.cfg.Models.Stronger, t.cfg.PolicyVersion, findings}
+		args := []any{t.taskID, t.cfg.Models.Stronger, t.cfg.PolicyVersion, findings}
 		var room, added time.Duration
 		if t.roomWindow >= versionRoomWindow {
 			room, added = t.roomExtra(u), u.TimeAdded()
@@ -2559,7 +2566,8 @@ func (t *taskRun) awaitFilingStops() error {
 	return t.awaitReplanStops()
 }
 
-// plannerTime tells a plan card's agent time: short
+// plannerTime tells, for a run from before versionPlanSessionTime, a
+// plan card's agent time: short
 // when less is left than a session needs, retry when its one automatic
 // top-up to half the cap is still to come and half the cap is enough for a
 // session.
@@ -2572,8 +2580,11 @@ func (t *taskRun) plannerTime(u TaskUsage) (short, retry bool) {
 // want of a draw (versionCases): at the session cap, or out of agent time
 // with no automatic session to come.
 func (t *taskRun) planAsksAgain(u TaskUsage) bool {
+	if u.Attempts >= t.cfg.MaxSessions+u.SessionsAdded() {
+		return true
+	}
 	short, retry := t.plannerTime(u)
-	return u.Attempts >= t.cfg.MaxSessions+u.SessionsAdded() || short && !retry
+	return t.planSessionTime < versionPlanSessionTime && short && !retry
 }
 
 // PlannerOutOfTime is the head of the question of a plan card whose planner is out

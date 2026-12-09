@@ -273,6 +273,9 @@ type TaskConfig struct {
 	// session's own policy limits.
 	AgentTime time.Duration
 	CheckIn   time.Duration
+	// PlanSessionTime is the agent time of each planner session, the plan
+	// track's (policy.PlanTrack.SessionTime).
+	PlanSessionTime time.Duration
 	// ChecksBound is the checks wait's bound for the task's repository
 	// (policy.Tree.ChecksBound), which its timeout follows; zero for a run
 	// from before versionChecksWait.
@@ -740,6 +743,7 @@ func (w TaskWorkflow) Run(ctx workflow.Context, taskID string) (string, error) {
 	run.factoryPRUnbound = workflow.GetVersion(ctx, "factory-pr-unbound", workflow.DefaultVersion, versionFactoryPRUnbound)
 	run.checksFollow = workflow.GetVersion(ctx, "checks-follow", workflow.DefaultVersion, versionChecksFollow)
 	run.trackOnce = workflow.GetVersion(ctx, "track-once", workflow.DefaultVersion, versionTrackOnce)
+	run.planSessionTime = workflow.GetVersion(ctx, "plan-session-time", workflow.DefaultVersion, versionPlanSessionTime)
 	// their values are unused; both bounds at the drained version, so only a
 	// history that carries the marker runs on
 	workflow.GetVersion(ctx, "typed-ask", versionTypedAsk, versionTypedAsk)
@@ -973,6 +977,12 @@ const (
 	// sizing (ActivitySizeCard) and its size's agent time, and its session
 	// or gate refused over the line bound as it was.
 	versionTrackOnce workflow.Version = 1
+	// versionPlanSessionTime (change id "plan-session-time"): each session
+	// of a planning run gets the plan track's session time, and the card's
+	// remaining agent time cuts none of them; the run's window holds
+	// policy.PlanRunSessions of them. A run from before shares the card's
+	// remaining agent time among its sessions.
+	versionPlanSessionTime workflow.Version = 1
 	// versionFoldBeforeMerge (change id "fold-before-merge"): a roll reads
 	// the images folded into it before each merge, on the merge rule auto
 	// as at a human's approval, and cuts again instead of merging the head
@@ -1388,6 +1398,9 @@ type taskRun struct {
 	checksFollow workflow.Version
 	// trackOnce: the track decided once, no card size (versionTrackOnce)
 	trackOnce workflow.Version
+	// planSessionTime: each planning session its own time
+	// (versionPlanSessionTime)
+	planSessionTime workflow.Version
 	// refiredHead is the head the last re-fire of a head with no run made
 	// (versionChecksFollow): a second head with no run ends the card
 	refiredHead string

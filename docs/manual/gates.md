@@ -879,8 +879,10 @@ the plan track runs report-mode sessions of its class (the `planner`) on the
 stronger rung with the plan guide: the issue is the spec, the answer one
 fenced json block (a summary and `min_cards` to `max_cards` cards, each with key,
 role, title, brief, directories, depends_on and acceptance), each card
-filed on the direct track and one session of the pinned `agent_time` and
-`steps`. A card's
+filed on the direct track. Each planner session (the repo map, the spec,
+the criteria, the cards) gets the plan track's own time,
+`tracks.plan.session_time`, and the card's agent time cuts none of them
+(change id `plan-session-time`). A card's
 `follow_ups` name the work it leaves to another card of the same filing,
 each with that card's key: the filing door refuses a key the filing
 lacks, the card's own and an empty one. The plan's approval comment and

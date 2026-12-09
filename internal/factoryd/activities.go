@@ -2621,6 +2621,7 @@ func (r *Runner) TaskConfig(ctx context.Context, taskID string, pin int64) (Task
 	tc.ClassModels = v.Document.Classes[tc.Class].Models
 	tc.Stronger = tc.Session == policy.SessionCode && (project.Model == policy.ModelStronger || t.Rung == RungFrontier)
 	tc.AgentTime, tc.CheckIn = v.Document.TimeOf(tc.Class, p, project)
+	tc.PlanSessionTime = v.Document.TrackValuesOf().Plan.SessionTime
 	tc.ChecksBound, tc.SupervisorTimeout = v.ChecksBound(t.Repository), v.Document.Limits.SupervisorTimeout
 	tc.NoAudit = !project.Audit
 	tc.Sessions = SessionCap(t, 0)

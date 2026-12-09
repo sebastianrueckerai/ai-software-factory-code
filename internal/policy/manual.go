@@ -173,6 +173,10 @@ var spendRailRows = []spendRow{
 		"the changed lines, added plus deleted, a direct card plans at most, plus the lines of its opened proofs",
 		"0 is refused: \"policy: tracks.direct.line_bound must be positive\". Absent tracks block: 600",
 		"past it the supervisor's size trip asks the check-in once whether the card goes on or is replanned"},
+	{"tracks.plan.session_time",
+		"the agent time of each planner session; a planning run holds at most 4",
+		"absent and 0 read the same: 20m. A negative time is refused: \"policy: tracks.plan.session_time must not be negative\"",
+		"the session stops at its time, and the planning run asks a human for more room"},
 	{"chat.monthly_eur",
 		"the judgment budget: the project's chat task's budget each UTC month, which pays the chat, rung 1, rung 2, the check-in's judgment and the card editor",
 		"0 and absent read the same: the policy's figure, which DefaultChat sets at 10",
@@ -242,7 +246,7 @@ func RewriteSpendRails(doc []byte) ([]byte, error) {
 
 // spendRailWalk reads the policy schema's spend-rail key paths: the
 // property names of limits, budget, escalation.pool,
-// escalation.card_draw and tracks.direct, and chat.monthly_eur, each path's names in its
+// escalation.card_draw, tracks.direct and tracks.plan, and chat.monthly_eur, each path's names in its
 // PropertyOrder. It returns the flat keys in path order and the matrix
 // anchors it found: a classes map whose Class schema has a tools property,
 // and an envelope_default property.
@@ -297,7 +301,7 @@ func spendRailWalk(s *jsonschema.Schema) ([]string, []string, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	for _, track := range []string{"direct"} {
+	for _, track := range []string{"direct", "plan"} {
 		node, err := prop(tracks, track)
 		if err != nil {
 			return nil, nil, err

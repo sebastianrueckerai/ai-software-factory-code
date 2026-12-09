@@ -564,23 +564,22 @@ func TestFloorCaseAsksTheOpeningPrice(t *testing.T) {
 	}
 }
 
-// A plan card's agent time is its class's 15 minutes and the 5 raised. Its
-// automatic second session is due while it has not run and half the
-// class's time covers a session.
-func TestTripFactsReadAPlansAutomaticSession(t *testing.T) {
+// A plan card's agent-time cap is its class's 15 minutes and the 5 raised. Its loop reads no
+// agent-time cap: each planner session has its own time.
+func TestTripFactsReadAPlansAgentTime(t *testing.T) {
 	g := newFactsRig(t)
 	card := g.store.tasks["t1"]
 	card.Track = policy.TrackPlan
+	card.Usage.AgentTime = 20 * time.Minute
 	f, err := g.r.tripFacts(context.Background(), card, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.AgentTimeCapS != 1200 || f.SessionLeastS != 300 || !f.Planner || !f.PlannerRetry {
-		t.Errorf("cap %v, least %v, planner %v, retry %v; want 1200, 300, a plan with its automatic session due", f.AgentTimeCapS, f.SessionLeastS, f.Planner, f.PlannerRetry)
+	if f.AgentTimeCapS != 1200 || f.SessionLeastS != 300 || !f.Planner {
+		t.Errorf("cap %v, least %v, planner %v; want 1200, 300, a plan", f.AgentTimeCapS, f.SessionLeastS, f.Planner)
 	}
-	card.Usage.RetryTime = 4 * time.Minute
-	if f, err := g.r.tripFacts(context.Background(), card, "", ""); err != nil || f.PlannerRetry {
-		t.Errorf("after the automatic session: retry %v, %v; want none due", f.PlannerRetry, err)
+	if asked, read := f.noSession(false, false); asked != "" || !read {
+		t.Errorf("a plan with its whole agent time used asks %q (read %v), want no stop", asked, read)
 	}
 }
 

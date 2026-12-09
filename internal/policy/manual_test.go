@@ -31,7 +31,7 @@ func TestSpendRail(t *testing.T) {
 		"budget.session_floor_cheap_eur", "budget.session_floor_frontier_eur", "budget.premium_month_eur",
 		"escalation.pool.sessions", "escalation.pool.agent_time", "escalation.pool.eur",
 		"escalation.card_draw.sessions", "escalation.card_draw.agent_time", "escalation.card_draw.eur",
-		"tracks.direct.line_bound",
+		"tracks.direct.line_bound", "tracks.plan.session_time",
 		"chat.monthly_eur", "classes.<c>.tools", "envelope_default",
 	}
 	var got []string

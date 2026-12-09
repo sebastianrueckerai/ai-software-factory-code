@@ -1065,28 +1065,49 @@ func TestCardBudget(t *testing.T) {
 	}
 }
 
-// A tracks block names the direct line bound, positive; without one the
-// policy takes DefaultTrackValues: 600 lines for a direct card.
+// A tracks block names both values, each positive; without one the
+// policy takes DefaultTrackValues: 600 lines for a direct card and 20
+// minutes for each planner session, and a planning run's bound holds
+// four such sessions, each with its 2-minute start, and a minute.
 func TestTracksBlock(t *testing.T) {
-	d, err := Parse([]byte(withFactoryModels + "tracks: {direct: {line_bound: 450}}\n"))
+	d, err := Parse([]byte(withFactoryModels + "tracks: {direct: {line_bound: 450}, plan: {session_time: 25m}}\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := d.TrackValuesOf(); got != (TrackValues{Direct: DirectTrack{LineBound: 450}}) {
-		t.Errorf("TrackValuesOf = %+v, want a line bound of 450", got)
+	want := TrackValues{Direct: DirectTrack{LineBound: 450}, Plan: PlanTrack{SessionTime: 25 * time.Minute}}
+	if got := d.TrackValuesOf(); got != want {
+		t.Errorf("TrackValuesOf = %+v, want %+v", got, want)
 	}
-	if _, err := Parse([]byte(withFactoryModels + "tracks: {direct: {line_bound: 0}}\n")); err == nil || !strings.Contains(err.Error(), "must be positive") {
+	if got := d.Bound("RunPlan"); got != 109*time.Minute {
+		t.Errorf("Bound(RunPlan) = %v, want 4 sessions of 25m and 2m start each, plus a minute", got)
+	}
+	if _, err := Parse([]byte(withFactoryModels + "tracks: {direct: {line_bound: 0}, plan: {session_time: 25m}}\n")); err == nil || !strings.Contains(err.Error(), "must be positive") {
 		t.Errorf("a line bound of 0 = %v, want the positive refusal", err)
 	}
 	plain, err := Parse([]byte(withFactoryModels))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := plain.TrackValuesOf(); got != DefaultTrackValues || got.Direct.LineBound != 600 {
-		t.Errorf("TrackValuesOf without a block = %+v, want 600 lines", got)
+	if got := plain.TrackValuesOf(); got != DefaultTrackValues || got.Direct.LineBound != 600 || got.Plan.SessionTime != 20*time.Minute {
+		t.Errorf("TrackValuesOf without a block = %+v, want 600 lines and 20m", got)
+	}
+	if got := plain.Bound("RunPlan"); got != 89*time.Minute {
+		t.Errorf("Bound(RunPlan) = %v, want 4 sessions of 20m and 2m start each, plus a minute", got)
 	}
 	if _, err := Parse([]byte(strings.Replace(withFactoryModels, "task_max_eur: 5,", "task_max_eur: 5, plan_eur: 6,", 1))); err == nil || !strings.Contains(err.Error(), "budget.plan_eur 6") {
 		t.Errorf("plan_eur over task_max_eur = %v, want its refusal", err)
+	}
+	// a block without plan, as the policy holds it before the plan track's
+	// time lands, reads the default 20m; a negative time is refused
+	direct, err := Parse([]byte(withFactoryModels + "tracks: {direct: {line_bound: 450}}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := direct.TrackValuesOf(); got.Direct.LineBound != 450 || got.Plan.SessionTime != 20*time.Minute {
+		t.Errorf("TrackValuesOf of a direct block alone = %+v, want 450 lines and 20m", got)
+	}
+	if _, err := Parse([]byte(withFactoryModels + "tracks: {direct: {line_bound: 450}, plan: {session_time: -1m}}\n")); err == nil || !strings.Contains(err.Error(), "must not be negative") {
+		t.Errorf("a negative session time = %v, want its refusal", err)
 	}
 }
 

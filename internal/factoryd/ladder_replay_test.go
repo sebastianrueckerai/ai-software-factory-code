@@ -97,13 +97,15 @@ func TestLadderReplaysTheEightProblems(t *testing.T) {
 		}
 	})
 
-	// #851, design section 4 problem 5 and its replay row: the planner
+	// #851, design section 4 problem 5 and its replay row, on a run from
+	// before each planner session had its own time: the planner
 	// read its agent time away and filed nothing; the time card asks the
 	// human, whose extend of the card's agent time, with their comment,
 	// starts the filing session — the gate moment does not exist on a card
 	// with no review, so no check-in runs.
 	t.Run("#851_planner_still_asks_the_human", func(t *testing.T) {
 		h := newPlanHarness(t, PlanResult{Revision: 1, SHA256: "sha-1"})
+		h.beforeSessionTime()
 		h.state = RunState{Status: "running", Usage: TaskUsage{AgentTime: 30 * time.Minute, RetryTime: 10 * time.Minute, Attempts: 1}}
 		start := h.env.Now()
 		h.env.OnActivity(ActivityReadUsage, mock.Anything, "t1").Return(func(ctx context.Context, taskID string) (TaskUsage, error) {

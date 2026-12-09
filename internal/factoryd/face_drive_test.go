@@ -393,31 +393,23 @@ func TestReplyAtAShareStopWithThePullRequestOpen(t *testing.T) {
 	}
 }
 
-// A plan card's planner asks a human with its agent time short. While its automatic second
-// session is still to come, the reply tops the time up and the planner runs again. Once that
-// session is spent, the reply asks the planner's agent-time cap.
+// A plan card's planner asks a human with the card's agent time spent. Each planner session has
+// its own time, so the reply starts the planner again and the face offers the reply.
 func TestReplyAtAPlanStopByItsAutomaticSession(t *testing.T) {
-	for name, tc := range map[string]struct {
-		usage   TaskUsage
-		planned int
-		asked   string
-	}{
-		// 13m used, the planner's 5m make 18m: 2m left
-		"second session to come": {TaskUsage{AgentTime: 13 * time.Minute}, 2, ""},
-		// 20m + 8m topped up = 28m, 21m used, the planner's 5m make 26m: 2m left
-		"second session spent": {TaskUsage{AgentTime: 21 * time.Minute, RetryTime: 8 * time.Minute}, 1, PlannerOutOfTime},
+	for name, usage := range map[string]TaskUsage{
+		"time left":  {AgentTime: 13 * time.Minute},
+		"time spent": {AgentTime: 21 * time.Minute},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newPlanHarness(t, PlanResult{Escalate: AgentAsks + "which plan?\nWhy: two fit", EscalateKind: CaseOther}, PlanResult{Revision: 1, SHA256: "sha-1"})
-			h.state = RunState{Status: "running", Usage: tc.usage}
+			h.state = RunState{Status: "running", Usage: usage}
 			h.file = map[int]bool{1: true}
 			replyRun(t, h.workflowHarness)
-			if len(h.plans) != tc.planned || tc.asked != "" && !askedWith(h.workflowHarness, tc.asked) {
-				t.Fatalf("planner sessions %d, asks %q; want %d and %q", len(h.plans), h.escalated, tc.planned, tc.asked)
+			if len(h.plans) != 2 || askedWith(h.workflowHarness, PlannerOutOfTime) {
+				t.Fatalf("planner sessions %d, asks %q; want 2 and no out-of-time ask", len(h.plans), h.escalated)
 			}
-			u := h.tripUsage[0]
-			face := stopFace(t, h.workflowHarness, AgentAsks, map[string]any{"planner": true, "planner_retry": u.RetryTime == 0})
-			faceSays(t, face, tc.asked == "", "agent-time cap")
+			face := stopFace(t, h.workflowHarness, AgentAsks, map[string]any{"planner": true})
+			faceSays(t, face, true, "agent-time cap")
 		})
 	}
 }

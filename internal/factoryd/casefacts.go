@@ -171,11 +171,8 @@ type CaseFacts struct {
 	// answersFor is the rung a refusal lists a stop's answers for
 	// (stopAnswers), 0 for the card's whole list
 	answersFor int
-	Planner    bool `json:"planner,omitempty"` // the card is a plan, whose sessions file revisions and push nothing
-	// PlannerRetry: the plan's automatic second session, topped up to half
-	// its agent time, is still to come (plannerTime).
-	PlannerRetry bool   `json:"planner_retry,omitempty"`
-	Plan         string `json:"plan,omitempty"` // the plan's task id, for a plan or a plan's card
+	Planner    bool   `json:"planner,omitempty"` // the card is a plan, whose sessions file revisions and push nothing
+	Plan       string `json:"plan,omitempty"`    // the plan's task id, for a plan or a plan's card
 	// PlanIssue, PlanName and PlanStatus name the plan of a plan's card and
 	// Siblings are its other keys' cards (PlanWaits), by issue; all empty
 	// for a direct card.
@@ -308,7 +305,8 @@ func (f CaseFacts) unfunded() bool { return !f.FloorFree && f.FloorEUR > f.Sessi
 // (waiting), the budget floor when the card's money no longer funds a
 // session's opening (a plan's loop reads neither), the session cap once
 // the attempts reached it, the agent-time cap when less is left than a
-// session needs, unless a plan's automatic second session tops it up. A
+// session needs, which a plan's loop does not read: each planner session
+// has its own time. A
 // reply that buys back what the stopped session took (refund) leaves the
 // money alone to weigh. read is false when a limit weighed is unread,
 // which fits none.
@@ -327,7 +325,7 @@ func (f CaseFacts) noSession(refund, waiting bool) (asked CaseKind, read bool) {
 		return "", false
 	case f.Attempts >= f.SessionCap:
 		return CaseSessionCap, true
-	case left < need && !f.PlannerRetry:
+	case left < need && !f.Planner:
 		return CaseAgentTimeCap, true
 	}
 	return "", true
@@ -734,8 +732,8 @@ func readFacts(ctx context.Context, f *CaseFacts, readers []factReader) error {
 	return ctx.Err()
 }
 
-// configFacts sets f's agent-time cap, its own cap, the least a session
-// needs and the plan's retry from card t's config.
+// configFacts sets f's agent-time cap, its own cap and the least a
+// session needs from card t's config.
 func (r *Runner) configFacts(ctx context.Context, t Task, f *CaseFacts) error {
 	tc, err := r.TaskConfig(ctx, t.ID, 0)
 	if err != nil {
@@ -743,7 +741,6 @@ func (r *Runner) configFacts(ctx context.Context, t Task, f *CaseFacts) error {
 	}
 	f.AgentTimeCapS, f.OwnTimeS = (tc.AgentTime + t.Usage.TimeAdded()).Seconds(), tc.AgentTime.Seconds()
 	f.SessionLeastS = min(minSession, tc.AgentTime).Seconds()
-	f.PlannerRetry = f.Planner && t.Usage.RetryTime == 0 && tc.AgentTime/2 >= min(minSession, tc.AgentTime)
 	return nil
 }
 

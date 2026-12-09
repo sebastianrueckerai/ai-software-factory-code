@@ -248,6 +248,11 @@ func (r *Runner) reportSession(ctx context.Context, t Task, repo Repo, model, st
 		return reportEnd{}, err
 	}
 	s.agentTime, s.checkIn = tc.AgentTime, tc.CheckIn
+	if tc.Session == policy.SessionPlan {
+		// a plan card's session, the planner's or its repo map's: the plan
+		// track's own time, not a share of the card's
+		s.agentTime = tc.PlanSessionTime
+	}
 	if s.docs, err = r.docRepo(ctx, t, pin); err != nil {
 		return reportEnd{}, err
 	}

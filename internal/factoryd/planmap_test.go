@@ -482,3 +482,36 @@ func TestRememberAddsToTheMemoryTheCardReads(t *testing.T) {
 		t.Errorf("siteFindings = %q", got)
 	}
 }
+
+// A direct card's exploration step is no planner session: it runs on the
+// class's 20 minutes, cut by the activity's window, never on the plan
+// track's 3 minutes.
+func TestExploreOfADirectCardKeepsTheClasssTime(t *testing.T) {
+	card := Task{ID: "t-fix", Kind: "agent", Status: "running", Track: policy.TrackDirect, Source: SourceWebhook, Repository: "linkshort/linkshort",
+		SHA: "abc123", IssueNumber: 3, Author: "alice", AuthorWriter: true, RequiredCapabilities: []string{"coder"}, BudgetEUR: 2, Objective: "Fix the redirect\n\nThe redirect drops the query."}
+	r, kube, _, store := soloRig(t, card)
+	spy := &liveSpy{Store: store}
+	r.store = spy
+	v := fixtureVersion(t)
+	v.Document.Tracks = &policy.TrackValues{Direct: policy.DirectTrack{LineBound: 600}, Plan: policy.PlanTrack{SessionTime: 3 * time.Minute}}
+	r.cfg.Policy = func() policy.Version { return v }
+	r.cfg.PolicyVersion = func(_ context.Context, id int64) (policy.Version, bool, error) { return v, id == 7, nil }
+	done := make(chan error)
+	go func() {
+		_, err := execActivity(t, r, ActivityExplore, "t-fix", "factory/big", int64(7), time.Duration(0))
+		done <- err
+	}()
+	awaitPods(t, kube, nil, 1)
+	kube.scriptPods(0, resultLine(true, "explored"))
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	spy.mu.Lock()
+	defer spy.mu.Unlock()
+	if len(spy.puts) == 0 {
+		t.Fatal("no live row was written")
+	}
+	if own := spy.puts[0].Deadline.Sub(spy.puts[0].StartedAt); own <= 3*time.Minute {
+		t.Fatalf("the exploration's own time is %v, want past the plan track's 3m", own)
+	}
+}

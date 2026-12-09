@@ -448,7 +448,9 @@ func TestPinnedBoundStaysUnderTheFanOutsAttempt(t *testing.T) {
 
 // A raise lengthens a session up to its activity's window: a session or planner with no bound
 // of its own is bound a minute past the window's end less the grace, still under Temporal's
-// timeout. A policy's own bound stands, and a report keeps the agent time and a minute.
+// timeout, unless its policy bound is longer: a planner's is four sessions of the plan track's
+// session time and their pod starts, and a minute. A policy's own bound stands, and a report
+// keeps the agent time and a minute.
 func TestPinnedBoundOfASessionHoldsItsWindow(t *testing.T) {
 	for _, tc := range []struct {
 		activity string
@@ -456,7 +458,7 @@ func TestPinnedBoundOfASessionHoldsItsWindow(t *testing.T) {
 		want     time.Duration
 	}{
 		{ActivityRunSession, nil, 9 * time.Minute},
-		{ActivityRunPlan, nil, 9 * time.Minute},
+		{ActivityRunPlan, nil, 89 * time.Minute},
 		{ActivityRunSession, map[string]int{"RunSession": 300}, 5 * time.Minute},
 		{ActivityRunReport, nil, 5 * time.Minute},
 	} {

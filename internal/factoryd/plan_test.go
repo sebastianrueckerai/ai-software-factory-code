@@ -1524,7 +1524,8 @@ type planHarness struct {
 
 func newPlanHarness(t *testing.T, results ...PlanResult) *planHarness {
 	h := &planHarness{workflowHarness: newWorkflowHarness(t)}
-	h.taskConfig = &TaskConfig{Process: "spec", Track: policy.TrackPlan, Class: "planner", Session: policy.SessionPlan, PlanShape: &testShape, Stages: testStages()}
+	h.taskConfig = &TaskConfig{Process: "spec", Track: policy.TrackPlan, Class: "planner", Session: policy.SessionPlan, PlanShape: &testShape, Stages: testStages(),
+		PlanSessionTime: 20 * time.Minute}
 	fn := func(ctx context.Context, taskID, model string, pin int64, findings []string, room, added time.Duration, info []string, comments []int64, remaining time.Duration, roomWaited bool) (PlanResult, error) {
 		h.plans, h.models, h.rooms, h.added = append(h.plans, findings), append(h.models, model), append(h.rooms, room), append(h.added, added)
 		if len(info) > 0 {
@@ -2644,11 +2645,13 @@ func TestPlanAtTheCap(t *testing.T) {
 	}
 }
 
-// A person's answer to a revision whose planner has sessions left but no
-// agent time, its automatic session used, buys the agent time a session
-// needs: a session's worth, the 25 minutes its one session used.
+// In a run from before versionPlanSessionTime, a person's answer to a
+// revision whose planner has sessions left but no agent time, its automatic
+// session used, buys the agent time a session needs: a session's worth, the
+// 25 minutes its one session used.
 func TestPlanAnswerByAHumanOutOfTimeGrantsTime(t *testing.T) {
 	h, grants := waitingRevision(t, TaskUsage{Attempts: 1, AgentTime: 25 * time.Minute, RetryTime: 5 * time.Minute}, false)
+	h.beforeSessionTime()
 	h.signalAfter(time.Hour, SignalPlanAnswered, TaskSignal{Author: "sebastian", Revision: 3, Index: 1})
 	if final := h.run(t); final != "done" || h.finals[0][1] != "plan revision 4 filed 3 cards" {
 		t.Fatalf("finals %v; want revision 4 filed", h.finals)
@@ -4684,12 +4687,13 @@ func TestNoPlanFindingsFollowTheStepChange(t *testing.T) {
 	}
 }
 
-// A planner that used its time gets one fresh session with its findings instead of a
-// fail. Time left tops up from the retry time to half the cap, and a human's grant
+// In a run from before versionPlanSessionTime, a planner that used its time gets one
+// fresh session with its findings instead of a fail. Time left tops up from the retry time to half the cap, and a human's grant
 // neither blocks that nor grows.
 func TestPlanLoopTimeLimitStartsAFreshPlanner(t *testing.T) {
 	found := []string{"plan: the session ended without filing through the file_cards tool", "the planner session read 1 files before it ended: /w/a.go. Their text ended with it: grep the files for what the plan needs, and read only that part."}
 	h := newPlanHarness(t, PlanResult{Findings: found}, PlanResult{Revision: 1, SHA256: "sha-1"})
+	h.beforeSessionTime()
 	h.state = RunState{Status: "running", Usage: TaskUsage{AgentTime: 20 * time.Minute, ExtraTime: 5 * time.Minute, Attempts: 1}}
 	budgets := planBudgets(h)
 	h.file = map[int]bool{1: true}
@@ -4707,8 +4711,8 @@ func TestPlanLoopTimeLimitStartsAFreshPlanner(t *testing.T) {
 	}
 }
 
-// A session's window holds the time left, the wait bound, five sessions' worth of
-// headroom and the grace, and RunPlan learns the headroom and the time added. A run
+// In a run from before versionPlanSessionTime, a session's window holds the time left,
+// the wait bound, five sessions' worth of headroom and the grace, and RunPlan learns the headroom and the time added. A run
 // from before the room window gets neither.
 func TestThePlannersWindowHoldsFiveSessionsWorth(t *testing.T) {
 	for name, tc := range map[string]struct {
@@ -4720,6 +4724,7 @@ func TestThePlannersWindowHoldsFiveSessionsWorth(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newPlanHarness(t, PlanResult{Revision: 1, SHA256: "sha-1"})
+			h.beforeSessionTime()
 			h.taskConfig.AgentTime, h.taskConfig.Sessions = 50*time.Minute, 4
 			if tc.pinned {
 				h.env.OnGetVersion("room-window", workflow.DefaultVersion, versionRoomWindow).Return(workflow.DefaultVersion)
@@ -4766,6 +4771,7 @@ func TestPlanLoopOutOfTimeUnderCasesTakesTheRowsTime(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newPlanHarness(t, PlanResult{Revision: 1, SHA256: "sha-1"})
+			h.beforeSessionTime()
 			if tc.cap != 0 {
 				h.taskConfig.AgentTime = tc.cap
 			}
@@ -4803,6 +4809,49 @@ func TestPlanLoopOutOfTimeUnderCasesTakesTheRowsTime(t *testing.T) {
 	}
 }
 
+// beforeSessionTime pins the run before versionPlanSessionTime: its
+// sessions share the card's agent time.
+func (h *planHarness) beforeSessionTime() {
+	h.env.OnGetVersion("plan-session-time", workflow.DefaultVersion, versionPlanSessionTime).Return(workflow.DefaultVersion)
+}
+
+// Each planner session has the plan track's own time: a card whose whole
+// agent time is used still plans, the run's window holds four sessions of
+// 20m and their 2m starts, 88m, beside the headroom and the wait bound,
+// and RunPlan gets no share of the card's time to cut its sessions by.
+func TestEachPlannerSessionHasItsOwnTime(t *testing.T) {
+	h := newPlanHarness(t, PlanResult{Revision: 1, SHA256: "sha-1"})
+	h.taskConfig.AgentTime = 30 * time.Minute
+	h.state = RunState{Status: "running", Usage: TaskUsage{AgentTime: 35 * time.Minute, Attempts: 1}}
+	budgets := planBudgets(h)
+	var remaining []time.Duration
+	h.env.SetOnActivityStartedListener(func(info *activity.Info, _ context.Context, args converter.EncodedValues) {
+		if info.ActivityType.Name != ActivityRunPlan {
+			return
+		}
+		var taskID, model string
+		var pin int64
+		var findings, info2 []string
+		var room, added, left time.Duration
+		var comments []int64
+		if err := args.Get(&taskID, &model, &pin, &findings, &room, &added, &info2, &comments, &left); err != nil {
+			panic(err)
+		}
+		*budgets = append(*budgets, info.StartToCloseTimeout-room-sessionWaitBound)
+		remaining = append(remaining, left)
+	})
+	h.file = map[int]bool{1: true}
+	if final := h.run(t); final != "done" || len(h.escalated) != 0 {
+		t.Fatalf("final %q, asked %q; want done with no time ask", final, h.escalated)
+	}
+	if !slices.Equal(*budgets, []time.Duration{88*time.Minute + sessionGrace}) || !slices.Equal(remaining, []time.Duration{0}) {
+		t.Fatalf("RunPlan budgets %v, remaining %v; want 88m and the grace, and no share", *budgets, remaining)
+	}
+}
+
+// planBudgets records the agent time each planner session was given, with
+// its grace: its activity's window less the raise headroom RunPlan learns
+// and the wait bound.
 func planBudgets(h *planHarness) *[]time.Duration {
 	budgets := &[]time.Duration{}
 	h.env.SetOnActivityStartedListener(func(info *activity.Info, _ context.Context, args converter.EncodedValues) {
@@ -4825,6 +4874,7 @@ func planBudgets(h *planHarness) *[]time.Duration {
 // session with both answers, which files.
 func TestPlanLoopOwnQuestionAtTheTimeLimitUnderCasesAsksForTime(t *testing.T) {
 	h := newPlanHarness(t, PlanResult{Escalate: "which login do accounts use?", EscalateKind: CaseOther}, PlanResult{Revision: 1, SHA256: "sha-1"})
+	h.beforeSessionTime()
 	h.state = RunState{Status: "running", Usage: TaskUsage{AgentTime: 25 * time.Minute, RetryTime: 10 * time.Minute, Attempts: 1}}
 	start := h.env.Now()
 	h.env.OnActivity(ActivityReadUsage, mock.Anything, "t1").Return(func(ctx context.Context, taskID string) (TaskUsage, error) {
@@ -4855,6 +4905,7 @@ func TestPlanLoopOwnQuestionAtTheTimeLimitUnderCasesAsksForTime(t *testing.T) {
 // again, and the extend its answer comes with buys the time for a session that files.
 func TestPlanLoopHealedOnTheTimeQuestionUnderCases(t *testing.T) {
 	h := newPlanHarness(t, PlanResult{Revision: 1, SHA256: "sha-1"})
+	h.beforeSessionTime()
 	h.state = RunState{Status: "waiting-human", Usage: TaskUsage{AgentTime: 30 * time.Minute, RetryTime: 10 * time.Minute, Attempts: 1}}
 	h.requestPlan = func(taskID string, revision int) (PlanRef, error) {
 		if revision == 0 {
@@ -5342,7 +5393,7 @@ func TestFileChildrenKeepsTheEdgeOfAnUndeliveredDependency(t *testing.T) {
 // A card's line bound is the direct track's plus its opened proofs' lines,
 // and no raise of sessions or time moves it.
 func TestLineBoundIsTheDirectTracksAndTheProofs(t *testing.T) {
-	d := policy.Document{Tracks: &policy.TrackValues{Direct: policy.DirectTrack{LineBound: 450}}}
+	d := policy.Document{Tracks: &policy.TrackValues{Direct: policy.DirectTrack{LineBound: 450}, Plan: policy.PlanTrack{SessionTime: time.Minute}}}
 	if got := EffectiveLineBound(d, TaskUsage{ProofLines: 40, RaisedSessions: 2, RaisedTime: time.Hour}); got != 490 {
 		t.Fatalf("EffectiveLineBound = %d, want 490 (450 plus 40 proof lines)", got)
 	}
