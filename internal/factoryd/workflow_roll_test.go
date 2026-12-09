@@ -91,13 +91,13 @@ func TestWorkflowRollWaitsAgainWhenRungZeroTakesItsChecksStop(t *testing.T) {
 	g, _ := newRollHarness(t, "r1")
 	g.env.OnActivity(ActivityOpenPullRequest, mock.Anything, "t1", mock.Anything).Return(PullRequest{Number: 9}, nil)
 	var waits []string
-	g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything).After(30 * time.Minute).Return(
-		func(ctx context.Context, taskID, sha string) (ChecksResult, error) {
+	g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything, mock.Anything).After(30 * time.Minute).Return(
+		func(ctx context.Context, taskID, sha string, follow bool) (ChecksResult, error) {
 			waits = append(waits, sha)
 			return ChecksResult{State: ChecksSuccess}, nil
 		}).Once()
-	g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything).Return(
-		func(ctx context.Context, taskID, sha string) (ChecksResult, error) {
+	g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything, mock.Anything).Return(
+		func(ctx context.Context, taskID, sha string, follow bool) (ChecksResult, error) {
 			waits = append(waits, sha)
 			return ChecksResult{State: ChecksSuccess}, nil
 		})

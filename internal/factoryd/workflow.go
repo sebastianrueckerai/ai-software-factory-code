@@ -647,6 +647,12 @@ const (
 	// not settled (still running, or none reported yet): not red — the
 	// approval stage waits their conclusion out.
 	ChecksPending ChecksState = "pending"
+	// ChecksNoRun is the checks stage's wait's answer for a head no check
+	// reported on within checksNoRunAfter: Forgejo started no run.
+	ChecksNoRun ChecksState = "no_run"
+	// ChecksMoved is the checks stage's wait's answer once the pull
+	// request's head is no longer the head it waits on: Head names it.
+	ChecksMoved ChecksState = "moved"
 )
 
 type ChecksResult struct {
@@ -657,6 +663,8 @@ type ChecksResult struct {
 	// NoRunner says the checks are pending because no runner took any of
 	// their jobs.
 	NoRunner bool `json:",omitempty"`
+	// Head is the pull request's head a ChecksMoved names.
+	Head string `json:",omitempty"`
 }
 
 // FailedCheck is one failed check of a head: the status's name, the last
@@ -713,6 +721,7 @@ func (w TaskWorkflow) Run(ctx workflow.Context, taskID string) (string, error) {
 	run.runningClock = workflow.GetVersion(ctx, "running-clock", workflow.DefaultVersion, versionRunningClock)
 	run.roomStep = workflow.GetVersion(ctx, "room-step", workflow.DefaultVersion, versionRoomStep)
 	run.factoryPRUnbound = workflow.GetVersion(ctx, "factory-pr-unbound", workflow.DefaultVersion, versionFactoryPRUnbound)
+	run.checksFollow = workflow.GetVersion(ctx, "checks-follow", workflow.DefaultVersion, versionChecksFollow)
 	// their values are unused; both bounds at the drained version, so only a
 	// history that carries the marker runs on
 	workflow.GetVersion(ctx, "typed-ask", versionTypedAsk, versionTypedAsk)
@@ -928,6 +937,13 @@ const (
 	// where the rollout wait answers. A run from before ends it failed
 	// without a revert and watches nothing.
 	versionRollRevert workflow.Version = 1
+	// versionChecksFollow (change id "checks-follow"): the checks stage's
+	// wait answers a head no check reported on within checksNoRunAfter
+	// (ChecksNoRun), which the stage fires once more with an empty commit,
+	// and a pull request whose head moved (ChecksMoved), which the stage
+	// takes as a moved head (movedPast). Read where the stage calls
+	// WaitChecks. A run from before waits on its head to the bound.
+	versionChecksFollow workflow.Version = 1
 	// versionFoldBeforeMerge (change id "fold-before-merge"): a roll reads
 	// the images folded into it before each merge, on the merge rule auto
 	// as at a human's approval, and cuts again instead of merging the head
@@ -1323,6 +1339,12 @@ type taskRun struct {
 	// checksWait: the checks wait's own timeout follows its bound
 	// (versionChecksWait)
 	checksWait workflow.Version
+	// checksFollow: the checks stage follows a head with no run or a moved
+	// head (versionChecksFollow)
+	checksFollow workflow.Version
+	// refiredHead is the head the last re-fire of a head with no run made
+	// (versionChecksFollow): a second head with no run ends the card
+	refiredHead string
 	// surge: a resumed card's session passes the work bound
 	// (versionSurgeResume)
 	surge workflow.Version

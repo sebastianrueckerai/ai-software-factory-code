@@ -997,7 +997,9 @@ among them (the roll tasks' own left out), and a row `opened`. The workflow runs
 `RollCommit` syncs the bot's fork, cuts `factory/<task>` where the
 newest of its runs rolls (above), writes one commit on it that bumps the
 changed digests (the index digest main CI published) and sets
-`FACTORY_COMMIT` to the rolled commit, records the commit it wrote and
+`FACTORY_COMMIT` to the rolled commit, under the summary's first line
+alone (a carried commit's `[skip ci]` in the message would start no run on
+the pull request; its body keeps the whole summary), records the commit it wrote and
 sets the task's base to the cut, and the head goes through the pull request, the checks (no image build: no
 Dockerfile input changed), the policy gate (`k8s/**` is high) and the
 card. The approver's click, `factory-merge` merges, Flux applies, and the
@@ -1041,7 +1043,9 @@ so the next run that holds the files rolls and the end counts no failed
 attempt; images that arrive after its merge open the next roll. Every
 agent task's token writes the bot's fork, the roll's branch included, so
 `RollCommit` refuses a branch whose head is not the commit it wrote, for a
-fold and for a resumed run; a run that died between its write and its
+fold and for a resumed run, unless the head is an empty commit whose one
+parent is that write (the checks' re-fire, or a human's push to fire
+them); a run that died between its write and its
 record adopts the head only when it is exactly that write (its one parent
 the cut, only the roll's files changed, each as the cut's build makes
 it). Findings on

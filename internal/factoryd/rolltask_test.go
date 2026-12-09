@@ -1543,7 +1543,8 @@ func newRollRunner(t *testing.T, f *rollForgejo, rolls ...RollRequest) (*Runner,
 }
 
 // RollCommit cuts the roll's branch at the commit of its newest run, not at main's head, and
-// writes the pins as one commit. A newer run that joins the roll cuts the branch again and
+// writes the pins as one commit, whose message is the summary's first line: a carried
+// subject's "[skip ci]" would start no run on the roll's pull request. A newer run that joins the roll cuts the branch again and
 // files a fresh pull request. A call with every request written changes nothing.
 func TestRollCommitCutsTheBranchAtTheRolledCommit(t *testing.T) {
 	newGw, newWorker := sha256Of(gwNewIdx), sha256Of(workerNewIdx)
@@ -1556,7 +1557,7 @@ func TestRollCommitCutsTheBranchAtTheRolledCommit(t *testing.T) {
 	maps.Copy(f.blobs, blobs(commitC1))
 	maps.Copy(f.blobs, blobs(commitC2))
 	runner, store := newRollRunner(t, f, RollRequest{SHA: commitC1, Repository: codeRepo, RunID: 57, State: RollOpened, TaskID: "t-roll",
-		Changes: map[string]string{"factoryd": newGw, "gateway": newGw}, Summary: "roll c1c1c1c: factoryd, gateway\n\nbody one"})
+		Changes: map[string]string{"factoryd": newGw, "gateway": newGw}, Summary: "roll c1c1c1c: factoryd, gateway\n\nbody one\n- ff1f452 work in progress [skip ci]"})
 	task := store.tasks["t-roll"]
 	task.Objective, task.IssueNumber = "roll c1c1c1c: factoryd, gateway\n\nbody one", 31
 	store.tasks["t-roll"] = task
@@ -1571,7 +1572,7 @@ func TestRollCommitCutsTheBranchAtTheRolledCommit(t *testing.T) {
 	}
 	// factoryd's image changed: its Deployment names the commit it comes from
 	after := withCommit(k8sManifests(newGw, newGw, sha256Of(workerOldIdx), sha256Of(runnerIdx)), commitC1)
-	wantFirst := map[string]any{"branch": "factory/t-roll", "message": "roll c1c1c1c: factoryd, gateway\n\nbody one\n\nFactory-Role: roll\nFactory-Task: t-roll\n",
+	wantFirst := map[string]any{"branch": "factory/t-roll", "message": "roll c1c1c1c: factoryd, gateway\n\nFactory-Role: roll\nFactory-Task: t-roll\n",
 		"files": []any{
 			map[string]any{"operation": "update", "path": "k8s/factoryd.yaml", "sha": "blob-f-c1", "content": base64.StdEncoding.EncodeToString([]byte(after["k8s/factoryd.yaml"]))},
 			map[string]any{"operation": "update", "path": "k8s/deployment.yaml", "sha": "blob-d-c1", "content": base64.StdEncoding.EncodeToString([]byte(after["k8s/deployment.yaml"]))},
@@ -1617,7 +1618,7 @@ func TestRollCommitCutsTheBranchAtTheRolledCommit(t *testing.T) {
 		t.Fatalf("the fold commit's parents %v, want the newer rolled commit, not main's head", parents)
 	}
 	folded := withCommit(k8sManifests(newGw, newGw, newWorker, sha256Of(runnerIdx)), commitC2)
-	wantFold := map[string]any{"branch": "factory/t-roll", "message": "roll c2c2c2c: factoryd, gateway, worker\n\nbody two\n\nFactory-Role: roll\nFactory-Task: t-roll\n",
+	wantFold := map[string]any{"branch": "factory/t-roll", "message": "roll c2c2c2c: factoryd, gateway, worker\n\nFactory-Role: roll\nFactory-Task: t-roll\n",
 		"files": []any{
 			map[string]any{"operation": "update", "path": "k8s/factoryd.yaml", "sha": "blob-f-c2", "content": base64.StdEncoding.EncodeToString([]byte(folded["k8s/factoryd.yaml"]))},
 			map[string]any{"operation": "update", "path": "k8s/deployment.yaml", "sha": "blob-d-c2", "content": base64.StdEncoding.EncodeToString([]byte(folded["k8s/deployment.yaml"]))},
@@ -2641,6 +2642,35 @@ func TestRollCommitRefusesABranchItDidNotWrite(t *testing.T) {
 		}
 		if len(f.commits) != 0 {
 			t.Fatalf("%s: committed on a foreign head: %v", name, f.commits)
+		}
+	}
+}
+
+// An empty commit on the commit RollCommit wrote (the checks' re-fire, or a
+// human's push) holds what it wrote: a resumed run answers that head, and a
+// fold cuts the branch again with the new run.
+func TestRollCommitTakesAnEmptyCommitOnItsWrite(t *testing.T) {
+	branch := k8sManifests(sha256Of(gwNewIdx), sha256Of(gwNewIdx), sha256Of(workerOldIdx), sha256Of(runnerIdx))
+	for name, pending := range map[string]bool{"fold": true, "resumed": false} {
+		f := &rollForgejo{branches: map[string]string{"factory/t-roll": "empty-1"}, forkParents: map[string][]string{"empty-1": {"roll-commit-1"}},
+			files: map[string]map[string]string{forkRepo + "@factory/t-roll": branch, codeRepo + "@main": mainPins(), forkRepo + "@" + commitC2: mainPins()}}
+		rolls := []RollRequest{{SHA: commitC1, Repository: codeRepo, RunID: 57, State: RollOpened, TaskID: "t-roll", Committed: true, Head: "roll-commit-1",
+			Changes: map[string]string{"gateway": sha256Of(gwNewIdx)}}}
+		if pending {
+			rolls = append(rolls, RollRequest{SHA: commitC2, Repository: codeRepo, RunID: 61, State: RollOpened, TaskID: "t-roll",
+				Changes: map[string]string{"worker": sha256Of(workerNewIdx)}, Summary: "roll c2c2c2c: worker"})
+		}
+		runner, store := newRollRunner(t, f, rolls...)
+		task := store.tasks["t-roll"]
+		task.PRNumber = 847
+		store.tasks["t-roll"] = task
+		var head string
+		out, err := execActivity(t, runner, ActivityRollCommit, "t-roll")
+		if err != nil || out.Get(&head) != nil {
+			t.Fatalf("%s: err %v", name, err)
+		}
+		if want := map[bool]string{true: "roll-commit-1", false: "empty-1"}[pending]; head != want || len(f.commits) != map[bool]int{true: 1, false: 0}[pending] {
+			t.Fatalf("%s: head %q, commits %v; want %q", name, head, f.commits, want)
 		}
 	}
 }

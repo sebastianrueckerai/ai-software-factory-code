@@ -64,7 +64,7 @@ func TestABumpCardEntersReviewFromTheQueue(t *testing.T) {
 				return err
 			}
 			n := 0
-			h.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything).Return(func(ctx context.Context, taskID, sha string) (ChecksResult, error) {
+			h.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything, mock.Anything).Return(func(ctx context.Context, taskID, sha string, follow bool) (ChecksResult, error) {
 				n++
 				return c.checks[min(n, len(c.checks))-1], nil
 			})
@@ -131,7 +131,7 @@ func newBumpCardRig(t *testing.T, st RunState, synced string, checks func(head s
 	h.taskConfig = &TaskConfig{Process: "spec", Track: policy.TrackDirect, Class: policy.ClassCoder, Session: policy.SessionCode,
 		Stages: testWorkflowConfig.Stages, Queue: policy.QueueProject}
 	h.changeSet = func(string) (string, error) { return "the moves of the pull request", nil }
-	h.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything).Return(func(ctx context.Context, taskID, sha string) (ChecksResult, error) {
+	h.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything, mock.Anything).Return(func(ctx context.Context, taskID, sha string, follow bool) (ChecksResult, error) {
 		return checks(sha), nil
 	})
 	h.env.OnActivity(ActivityRerunChecks, mock.Anything, "t1", mock.Anything).Return(func(ctx context.Context, taskID, sha string) (string, error) {

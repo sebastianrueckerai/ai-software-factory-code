@@ -676,7 +676,7 @@ func (t *taskRun) runStage(name string, head *string, g *GateResults, review *Re
 	switch name {
 	case policy.StageChecks:
 		var checks ChecksResult
-		v, decided, err := t.gateActivity(true, t.checksOptions(), &checks, ActivityWaitChecks, t.taskID, commit)
+		v, decided, err := t.gateActivity(true, t.checksOptions(), &checks, ActivityWaitChecks, t.waitChecksArgs(commit, true)...)
 		if decided {
 			return nil, v, true
 		}
@@ -686,6 +686,23 @@ func (t *taskRun) runStage(name string, head *string, g *GateResults, review *Re
 		}
 		if final, why, ok := t.decided(); ok {
 			return nil, verdict{final: final, reason: why}, true
+		}
+		switch checks.State {
+		case ChecksMoved:
+			*head = checks.Head
+			return t.nextHead(name, commit, head, g, review, headMoved)
+		case ChecksNoRun:
+			// one re-fire per head: a head the re-fire made that starts no
+			// run either ends the card
+			if commit == t.refiredHead {
+				return nil, verdict{final: "failed", reason: fmt.Sprintf("no CI run started on %s, the empty commit that fired the checks of the head before it once more", commit)}, true
+			}
+			if err := workflow.ExecuteActivity(t.short, ActivityRerunChecks, t.taskID, commit).Get(t.ctx, head); err != nil {
+				v, stop = failed("re-run the checks", err)
+				return nil, v, stop
+			}
+			t.refiredHead = *head
+			return t.nextHead(name, commit, head, g, review, headMoved)
 		}
 		if checks.State == ChecksFailure {
 			// a red head runs again when it comes back red; a bump card's
@@ -706,22 +723,7 @@ func (t *taskRun) runStage(name string, head *string, g *GateResults, review *Re
 				if t.bump {
 					t.bumpRerun = *head
 				}
-				// the re-run made a new head: the gates beside the old
-				// one are cancelled, the new head runs them sequentially
-				t.cancelBeside(checksFailed)
-				if t.autoMovedHead >= versionAutoMovedHead {
-					// the re-run answers the branch's head, whoever moved
-					// it: before the gates passed it must change what the
-					// stages so far judged, else they all run again on it
-					judged := t.gatedChange
-					if !t.pastGates {
-						judged = t.changeSet(commit)
-					}
-					if v, again := t.movedPast(*head, judged); again {
-						return nil, v, true
-					}
-				}
-				return t.runStage(name, head, g, review)
+				return t.nextHead(name, commit, head, g, review, checksFailed)
 			}
 		}
 		switch checks.State {
@@ -916,12 +918,13 @@ type besideRun struct {
 	*gateRun
 }
 
-// checksFailed and headBack are why a question a gate beside the checks
-// asked is withdrawn: red checks, or another
-// stage's findings or a change request, sent the head it was asked on
-// back to the agent.
+// checksFailed, headMoved and headBack are why a question a gate beside
+// the checks asked is withdrawn: red checks, a new head of the pull
+// request, or another stage's findings or a change request, sent the head
+// it was asked on back to the agent.
 const (
 	checksFailed = "the checks failed"
+	headMoved    = "the pull request's head moved"
 	headBack     = "the head went back to the agent"
 	toPlanner    = "the card went back to the planner"
 )
@@ -1121,6 +1124,34 @@ func (t *taskRun) awaitBeside(f *besideRun, gate string, out any) (verdict, bool
 	return v, decided, err
 }
 
+// waitChecksArgs are WaitChecks' arguments on commit: follow only from a
+// run at versionChecksFollow, one from before passing none.
+func (t *taskRun) waitChecksArgs(commit string, follow bool) []any {
+	if t.checksFollow < versionChecksFollow {
+		return []any{t.taskID, commit}
+	}
+	return []any{t.taskID, commit, follow}
+}
+
+// nextHead takes the checks stage from commit to *head, the pull request's
+// new head (a re-run's, a re-fire's or anyone's push): the gates beside
+// the old one are cancelled for why, and the new head runs them
+// sequentially. Before the gates passed, *head must change what the stages
+// so far judged, else they all run again on it (movedPast).
+func (t *taskRun) nextHead(name, commit string, head *string, g *GateResults, review *Review, why string) ([]string, verdict, bool) {
+	t.cancelBeside(why)
+	if t.autoMovedHead >= versionAutoMovedHead {
+		judged := t.gatedChange
+		if !t.pastGates {
+			judged = t.changeSet(commit)
+		}
+		if v, again := t.movedPast(*head, judged); again {
+			return nil, v, true
+		}
+	}
+	return t.runStage(name, head, g, review)
+}
+
 // cancelBeside cancels every gate still beside a checks wait (stopBeside).
 func (t *taskRun) cancelBeside(why string) {
 	runs := t.beside
@@ -1258,7 +1289,7 @@ func (t *taskRun) headGreen(commit string, g GateResults, card *[]string) (v ver
 		return verdict{final: final, reason: why}, true, false
 	}
 	if checks.State == ChecksPending {
-		v, decided, err := t.gateActivity(true, t.checksOptions(), &checks, ActivityWaitChecks, t.taskID, commit)
+		v, decided, err := t.gateActivity(true, t.checksOptions(), &checks, ActivityWaitChecks, t.waitChecksArgs(commit, false)...)
 		if decided {
 			return v, true, false
 		}

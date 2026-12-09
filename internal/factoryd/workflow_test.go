@@ -198,7 +198,9 @@ func newWorkflowHarness(t *testing.T, wf ...TaskWorkflow) *workflowHarness {
 		ActivityAwaitRoom:          func(ctx context.Context, taskID string) error { return nil },
 		ActivityOpenPullRequest:    func(ctx context.Context, taskID, sha string) (PullRequest, error) { return PullRequest{}, nil },
 		ActivityCopyUpstreamImages: func(ctx context.Context, taskID, sha string) ([]string, error) { return nil, nil },
-		ActivityWaitChecks:         func(ctx context.Context, taskID, sha string) (ChecksResult, error) { return ChecksResult{}, nil },
+		ActivityWaitChecks: func(ctx context.Context, taskID, sha string, follow bool) (ChecksResult, error) {
+			return ChecksResult{}, nil
+		},
 		ActivityHeadChecks: func(ctx context.Context, taskID, sha string) (ChecksResult, error) {
 			return ChecksResult{State: ChecksSuccess}, nil
 		},
@@ -481,8 +483,8 @@ func (h *workflowHarness) onProofsAtMain(res ProofsAtMain, err error) *[]string 
 func (h *workflowHarness) onChecks(results ...ChecksResult) {
 	h.env.OnActivity(ActivityOpenPullRequest, mock.Anything, "t1", mock.Anything).Return(PullRequest{Number: 9, URL: "https://git.example/sf/r/pulls/9"}, nil)
 	n := 0
-	h.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything).After(h.checksDelay).Return(
-		func(ctx context.Context, taskID, sha string) (ChecksResult, error) {
+	h.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything, mock.Anything).After(h.checksDelay).Return(
+		func(ctx context.Context, taskID, sha string, follow bool) (ChecksResult, error) {
 			n++
 			return results[min(n, len(results))-1], nil
 		})
@@ -1336,8 +1338,8 @@ func (h *workflowHarness) onVerify(steps *[]string, results []SessionResult, che
 			return nil
 		})
 	n := 0
-	h.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything).Return(
-		func(ctx context.Context, taskID, sha string) (ChecksResult, error) {
+	h.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything, mock.Anything).Return(
+		func(ctx context.Context, taskID, sha string, follow bool) (ChecksResult, error) {
 			n++
 			return checks[min(n, len(checks))-1], nil
 		})
@@ -1745,7 +1747,7 @@ func TestWorkflowTerminalSignalDuringChecksDecides(t *testing.T) {
 		h.onSessions(pushed("s1", "c1"), pushed("s2", "c2"))
 		h.env.OnActivity(ActivityOpenPullRequest, mock.Anything, "t1", mock.Anything).Return(PullRequest{Number: 9}, nil)
 		// the checks' own verdict (here a timeout) must not override the signal
-		h.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything).After(30*time.Minute).
+		h.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything, mock.Anything).After(30*time.Minute).
 			Return(ChecksResult{State: ChecksTimeout}, nil)
 		h.signalAfter(10*time.Minute, name, TaskSignal{Author: "sebastian", PR: 9})
 
@@ -3398,8 +3400,8 @@ func TestWorkflowHealedRunAdoptsTheOpenPR(t *testing.T) {
 		h.onSessions(pushed("s1", "c1"))
 		var checked []string
 		h.env.OnActivity(ActivityOpenPullRequest, mock.Anything, "t1", mock.Anything).Return(PullRequest{Number: 9}, nil)
-		h.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything).Return(
-			func(ctx context.Context, taskID, sha string) (ChecksResult, error) {
+		h.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything, mock.Anything).Return(
+			func(ctx context.Context, taskID, sha string, follow bool) (ChecksResult, error) {
 				checked = append(checked, sha)
 				return ChecksResult{State: ChecksSuccess}, nil
 			})
@@ -3485,7 +3487,7 @@ func TestWorkflowTerminalSignalCancelsTheRunningActivity(t *testing.T) {
 	h = newWorkflowHarness(t)
 	h.onSessions(pushed("s1", "c1"))
 	h.env.OnActivity(ActivityOpenPullRequest, mock.Anything, "t1", mock.Anything).Return(PullRequest{Number: 9}, nil)
-	h.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything).After(30*time.Minute).Return(ChecksResult{State: ChecksSuccess}, nil)
+	h.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything, mock.Anything).After(30*time.Minute).Return(ChecksResult{State: ChecksSuccess}, nil)
 	start = h.env.Now()
 	h.signalAfter(5*time.Minute, SignalPRClosed, TaskSignal{Author: "sebastian", PR: 9})
 	if final := h.run(t); final != "failed" || h.finishAt.IsZero() || h.finishAt.Sub(start) >= 30*time.Minute {
@@ -4612,7 +4614,7 @@ func TestReplanFromAGateWaitCancelsTheGateBesideTheChecks(t *testing.T) {
 	rig := func(become func() (PlanSwitchResult, error)) (*planHarness, *[]string, *[]string) {
 		h, _ := directCardHarness(t, become, timedSession{res: pushed("s1", "c1")})
 		h.env.OnActivity(ActivityOpenPullRequest, mock.Anything, "t1", mock.Anything).Return(PullRequest{Number: 9}, nil)
-		h.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything).After(20*time.Minute).Return(ChecksResult{State: ChecksSuccess}, nil)
+		h.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything, mock.Anything).After(20*time.Minute).Return(ChecksResult{State: ChecksSuccess}, nil)
 		h.env.OnActivity(ActivityModelReview, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 			After(3*time.Hour).Return(Review{Verdict: "approve"}, nil)
 		h.onGateSupervisor(GateDecision{Action: ActionEscalate, Diagnosis: "the gate hangs", Recommendation: "look at the runner"})
@@ -4709,7 +4711,7 @@ func TestReplanBeforeAnAutoMerge(t *testing.T) {
 		h, calls := directCardHarness(t, become, timedSession{res: pushed("s1", "c1")})
 		h.taskConfig.Queue = queue
 		h.env.OnActivity(ActivityOpenPullRequest, mock.Anything, "t1", mock.Anything).Return(PullRequest{Number: 9}, nil)
-		h.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything).After(20*time.Minute).Return(ChecksResult{State: ChecksSuccess}, nil)
+		h.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything, mock.Anything).After(20*time.Minute).Return(ChecksResult{State: ChecksSuccess}, nil)
 		h.env.OnActivity(ActivitySyncWithMain, mock.Anything, "t1", mock.Anything, mock.Anything).Return(
 			func(ctx context.Context, taskID string, pr int64, from string) (SyncResult, error) {
 				return SyncResult{To: from}, nil

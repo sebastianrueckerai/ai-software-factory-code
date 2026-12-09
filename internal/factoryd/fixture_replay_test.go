@@ -596,7 +596,7 @@ func (g *replayRig) stubs() {
 		n, _ := strconv.Atoi(strings.TrimPrefix(in.SessionID, "s"))
 		return n >= 1 && n <= len(g.fx.Sessions) && g.fx.Sessions[n-1].Calls > 0, nil
 	})
-	ok(ActivityWaitChecks, 3, g.waitChecks)
+	ok(ActivityWaitChecks, 4, g.waitChecks)
 	ok(ActivityModelReview, 8, g.modelReview)
 	ok(ActivityGateAudit, 6, g.gateAudit)
 	ok(ActivityGatePolicy, 5, func(ctx context.Context, taskID string, pr int64, commit string, pin int64) (PolicyGate, error) {
@@ -762,7 +762,7 @@ func replayServed[T any](g *replayRig, what, head string, byHead map[string][]T,
 	return list[min(n, len(list))-1], true
 }
 
-func (g *replayRig) waitChecks(ctx context.Context, taskID, sha string) (ChecksResult, error) {
+func (g *replayRig) waitChecks(ctx context.Context, taskID, sha string, follow bool) (ChecksResult, error) {
 	byHead := map[string][]FixtureChecks{}
 	for _, c := range g.fx.Checks {
 		byHead[c.Head] = append(byHead[c.Head], c)

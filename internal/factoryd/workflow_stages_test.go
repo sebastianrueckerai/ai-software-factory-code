@@ -201,8 +201,8 @@ func TestStagesPendingHeadAtApprovalTakesTheMergeDuringTheWait(t *testing.T) {
 	g.env.OnActivity(ActivityOpenPullRequest, mock.Anything, "t1", mock.Anything).
 		Return(PullRequest{Number: 9, URL: "https://git.example/sf/r/pulls/9"}, nil)
 	g.onHeadChecks(ChecksResult{State: ChecksPending, Findings: []string{`check "test" is still pending on c1 (running)`}})
-	g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything).After(2 * time.Hour).Return(
-		func(ctx context.Context, taskID, sha string) (ChecksResult, error) {
+	g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything, mock.Anything).After(2 * time.Hour).Return(
+		func(ctx context.Context, taskID, sha string, follow bool) (ChecksResult, error) {
 			n++
 			if n == 1 {
 				return ChecksResult{State: ChecksSuccess}, nil // the checks stage's own wait
@@ -376,8 +376,8 @@ func TestStagesFailingReproductionReturnsBeforeTheChecksWait(t *testing.T) {
 	})
 	g.env.OnActivity(ActivityOpenPullRequest, mock.Anything, "t1", mock.Anything).Return(PullRequest{Number: 9, URL: "https://git.example/sf/r/pulls/9"}, nil)
 	waited := 0
-	g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything).Return(
-		func(ctx context.Context, taskID, sha string) (ChecksResult, error) {
+	g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything, mock.Anything).Return(
+		func(ctx context.Context, taskID, sha string, follow bool) (ChecksResult, error) {
 			waited++
 			return ChecksResult{State: ChecksSuccess}, nil
 		})
@@ -418,7 +418,7 @@ func besideTheChecks(t *testing.T, review time.Duration) *gateHarness {
 	g := newGateHarnessWith(t, stagesWorkflow(3, nil), func(g *gateHarness) { g.reviewDelay = review })
 	g.onSessions(pushed("s1", "c1"))
 	g.env.OnActivity(ActivityOpenPullRequest, mock.Anything, "t1", mock.Anything).Return(PullRequest{Number: 9}, nil)
-	g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything).After(20*time.Minute).Return(ChecksResult{State: ChecksSuccess}, nil)
+	g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything, mock.Anything).After(20*time.Minute).Return(ChecksResult{State: ChecksSuccess}, nil)
 	return g
 }
 
@@ -505,9 +505,9 @@ func TestStagesLateTripOfACancelledReviewReachesNoLaterReview(t *testing.T) {
 			g := newGateHarnessWith(t, stagesWorkflow(3, nil), func(g *gateHarness) { g.reviewDelay = 3 * time.Hour })
 			g.onSessions(pushed("s1", "c1"), pushed("s2", "c2"))
 			g.env.OnActivity(ActivityOpenPullRequest, mock.Anything, "t1", mock.Anything).Return(PullRequest{Number: 9}, nil)
-			g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", "c1").After(20*time.Minute).
+			g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", "c1", mock.Anything).After(20*time.Minute).
 				Return(ChecksResult{State: ChecksFailure, Findings: []string{"red 1"}}, nil)
-			g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", "c2").After(20*time.Minute).Return(ChecksResult{State: ChecksSuccess}, nil)
+			g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", "c2", mock.Anything).After(20*time.Minute).Return(ChecksResult{State: ChecksSuccess}, nil)
 			calls := g.onGateSupervisor(GateDecision{Action: ActionCancel, Diagnosis: "the review model does not answer"})
 			drops := g.onDropTrip(0)
 			g.runTripAfter(30*time.Minute, ActivityModelReview, 1, 1)
@@ -1249,7 +1249,7 @@ func besideAudit(t *testing.T, checks time.Duration, edit func(w *policy.Process
 	}), setup...)
 	g.onSessions(pushed("s1", "c1"))
 	g.env.OnActivity(ActivityOpenPullRequest, mock.Anything, "t1", mock.Anything).Return(PullRequest{Number: 9}, nil)
-	g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything).After(checks).Return(ChecksResult{State: ChecksSuccess}, nil)
+	g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything, mock.Anything).After(checks).Return(ChecksResult{State: ChecksSuccess}, nil)
 	return g
 }
 
@@ -1334,9 +1334,9 @@ func TestStagesRedChecksCancelTheAuditBesideThem(t *testing.T) {
 	g := newGateHarnessWith(t, stagesWorkflow(3, withAudit), func(g *gateHarness) { g.auditDelay = time.Hour })
 	g.onSessions(pushed("s1", "c1"), pushed("s2", "c2"))
 	g.env.OnActivity(ActivityOpenPullRequest, mock.Anything, "t1", mock.Anything).Return(PullRequest{Number: 9}, nil)
-	g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", "c1").After(20*time.Minute).
+	g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", "c1", mock.Anything).After(20*time.Minute).
 		Return(ChecksResult{State: ChecksFailure, Findings: []string{"red 1"}}, nil)
-	g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", "c2").After(20*time.Minute).Return(ChecksResult{State: ChecksSuccess}, nil)
+	g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", "c2", mock.Anything).After(20*time.Minute).Return(ChecksResult{State: ChecksSuccess}, nil)
 	var cancelled []string
 	g.env.SetOnActivityCanceledListener(func(info *activity.Info) { cancelled = append(cancelled, info.ActivityID) })
 	calls := g.onGateSupervisor(GateDecision{Action: ActionCancel, Diagnosis: "x"})
@@ -1444,9 +1444,9 @@ func TestStagesRedChecksWithdrawTheQuestionOfAGateBesideThem(t *testing.T) {
 			g := newGateHarnessWith(t, stagesWorkflow(3, withAudit), func(g *gateHarness) { g.reviewDelay, g.auditDelay = 3*time.Hour, 3*time.Hour })
 			g.onSessions(pushed("s1", "c1"), pushed("s2", "c2"))
 			g.env.OnActivity(ActivityOpenPullRequest, mock.Anything, "t1", mock.Anything).Return(PullRequest{Number: 9}, nil)
-			g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", "c1").After(20*time.Minute).
+			g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", "c1", mock.Anything).After(20*time.Minute).
 				Return(ChecksResult{State: ChecksFailure, Findings: []string{"red 1"}}, nil)
-			g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", "c2").After(20*time.Minute).Return(ChecksResult{State: ChecksSuccess}, nil)
+			g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", "c2", mock.Anything).After(20*time.Minute).Return(ChecksResult{State: ChecksSuccess}, nil)
 			g.onGateSupervisor(GateDecision{Action: ActionEscalate, Diagnosis: "the model hangs", Recommendation: "look at the gateway"})
 			var withdrawn []string
 			var withdrawnCases []int64
@@ -1544,8 +1544,8 @@ func TestStagesAnAnswerGoesToTheQuestionItAnswers(t *testing.T) {
 	})
 	g.onSessions(pushed("s1", "c1"))
 	g.env.OnActivity(ActivityOpenPullRequest, mock.Anything, "t1", mock.Anything).Return(PullRequest{Number: 9}, nil)
-	g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything).After(time.Hour).Return(ChecksResult{State: ChecksSuccess}, nil).Once()
-	g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything).Return(ChecksResult{State: ChecksSuccess}, nil)
+	g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything, mock.Anything).After(time.Hour).Return(ChecksResult{State: ChecksSuccess}, nil).Once()
+	g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything, mock.Anything).Return(ChecksResult{State: ChecksSuccess}, nil)
 	g.onGateSupervisor(GateDecision{Action: ActionEscalate, Diagnosis: "stuck", Recommendation: "look"})
 	g.tripAfter(10*time.Minute, ActivityModelReview, 1)
 	g.tripAfter(20*time.Minute, ActivityWaitChecks, 2)
@@ -1587,8 +1587,8 @@ func TestStagesLiveAnswersReadAsReconcileRebuildsThem(t *testing.T) {
 	})
 	g.onSessions(pushed("s1", "c1"), pushed("s2", "c2"))
 	g.env.OnActivity(ActivityOpenPullRequest, mock.Anything, "t1", mock.Anything).Return(PullRequest{Number: 9}, nil)
-	g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything).After(time.Hour).Return(ChecksResult{State: ChecksSuccess}, nil).Once()
-	g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything).Return(ChecksResult{State: ChecksSuccess}, nil)
+	g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything, mock.Anything).After(time.Hour).Return(ChecksResult{State: ChecksSuccess}, nil).Once()
+	g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything, mock.Anything).Return(ChecksResult{State: ChecksSuccess}, nil)
 	g.onGateSupervisor(GateDecision{Action: ActionEscalate, Diagnosis: "stuck", Recommendation: "look"})
 	g.tripAfter(10*time.Minute, ActivityModelReview, 1)
 	g.tripAfter(20*time.Minute, ActivityWaitChecks, 2)
@@ -1792,8 +1792,8 @@ func TestWorkflowSameRedHeadRerunsTheChecksOnce(t *testing.T) {
 		h.onSessions(c.sessions...)
 		h.env.OnActivity(ActivityOpenPullRequest, mock.Anything, "t1", mock.Anything).Return(PullRequest{Number: 9}, nil)
 		var waited, reran []string
-		h.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything).Return(
-			func(ctx context.Context, taskID, sha string) (ChecksResult, error) {
+		h.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything, mock.Anything).Return(
+			func(ctx context.Context, taskID, sha string, follow bool) (ChecksResult, error) {
 				waited = append(waited, sha)
 				if c.red[sha] {
 					return ChecksResult{State: ChecksFailure, Findings: []string{"image-build: i/o timeout"}}, nil

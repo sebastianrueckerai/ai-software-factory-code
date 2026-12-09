@@ -1290,6 +1290,43 @@ func TestWaitChecksTimesOutWhilePending(t *testing.T) {
 	}
 }
 
+// The checks stage's wait (follow) ends at a head no check reported on
+// within checksNoRunAfter, and at once when the pull request's head is no
+// longer the head it waits on, naming the new head. A head with a status
+// waits on, and the wait without follow keeps waiting on a head with none.
+func TestWaitChecksFollowsAHeadWithNoRunAndAMovedHead(t *testing.T) {
+	prev := checksNoRunAfter
+	checksNoRunAfter = 50 * time.Millisecond
+	t.Cleanup(func() { checksNoRunAfter = prev })
+	pull := func(head string) string {
+		return `{"number":12,"state":"open","merged":false,"html_url":"u12","head":{"ref":"factory/t1","sha":"` + head + `","repo":{"full_name":"factory-agent/repo"}}}`
+	}
+	for name, tc := range map[string]struct {
+		head   string
+		status string
+		follow bool
+		want   ChecksResult
+	}{
+		"no run":              {"c1", statusBody(""), true, ChecksResult{State: ChecksNoRun}},
+		"moved":               {"c2", statusBody("pending", [4]string{"pending", "pr / check", "", ""}), true, ChecksResult{State: ChecksMoved, Head: "c2"}},
+		"moved, red":          {"c2", statusBody("failure", [4]string{"failure", "pr / check", "", "red"}), true, ChecksResult{State: ChecksMoved, Head: "c2"}},
+		"a run, still going":  {"c1", statusBody("pending", [4]string{"pending", "pr / check", "", ""}), true, ChecksResult{State: ChecksTimeout}},
+		"no run, not follows": {"c1", statusBody(""), false, ChecksResult{State: ChecksTimeout}},
+	} {
+		fj := &prForgejo{statuses: []string{tc.status}, pulls: map[int64]string{12: pull(tc.head)}}
+		r, _, _ := newActivityRunner(t, withPR(prTask, 12), fj)
+		r.checksMargin = 10*time.Minute - 400*time.Millisecond
+		var res ChecksResult
+		val, err := execActivity(t, r, ActivityWaitChecks, "t1", "c1", tc.follow)
+		if err != nil || val.Get(&res) != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if res.State != tc.want.State || res.Head != tc.want.Head {
+			t.Errorf("%s: result %+v, want %+v", name, res, tc.want)
+		}
+	}
+}
+
 func TestSetStateMovesTaskAndMirrorsLabel(t *testing.T) {
 	fj := &prForgejo{labels: map[int64][]string{4: {"agent", "state/queued"}}}
 	task := prTask

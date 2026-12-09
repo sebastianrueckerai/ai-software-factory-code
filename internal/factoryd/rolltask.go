@@ -1622,6 +1622,15 @@ func (r *Runner) RollCommit(ctx context.Context, taskID string) (string, error) 
 		if err != nil {
 			return "", err
 		}
+		if head != written && written != "" {
+			// an empty commit on the written one, the re-fire of the
+			// checks (RerunChecks) or a human's, holds what it wrote
+			if empty, err := r.emptyOn(ctx, fork, head, written); err != nil {
+				return "", err
+			} else if empty {
+				written = head
+			}
+		}
 		if head != written {
 			// the branch at a head the store itself wrote for this task
 			// (an earlier commit of the roll, not the newest) is
@@ -1736,7 +1745,7 @@ func (r *Runner) RollCommit(ctx context.Context, taskID string) (string, error) 
 		return "", err
 	}
 	commit, err := r.forgejo.CommitFiles(ctx, fork.Owner, fork.Name, branch, "", Attribution{Role: "roll", Task: t.ID, Human: t.Author},
-		cut.Summary, changes)
+		rollMessage(cut), changes)
 	if err != nil {
 		return "", err
 	}
@@ -1975,7 +1984,7 @@ func (r *Runner) refile(ctx context.Context, t Task, repo, fork Repo, branch, at
 		return "", err
 	}
 	commit, err := r.forgejo.CommitFiles(ctx, fork.Owner, fork.Name, branch, "", Attribution{Role: "roll", Task: t.ID, Human: t.Author},
-		cut.Summary, changes)
+		rollMessage(cut), changes)
 	if err != nil {
 		return "", err
 	}
@@ -1999,6 +2008,13 @@ func (r *Runner) refile(ctx context.Context, t Task, repo, fork Repo, branch, at
 	r.record(ctx, t.ID, "roll_commit", map[string]any{"commit": commit, "rolls": rollSHAs(reqs), "files": len(changes), "refiled": true, "pr": fresh.Number})
 	return commit, nil
 }
+
+// rollMessage is the subject of the commit a roll writes: the summary's
+// first line alone. The summary lists the subjects of the commits the roll
+// carries, and Forgejo starts no run for a head whose message holds a skip
+// string such as an interim push's "[skip ci]"; the pull request's body
+// keeps the whole summary.
+func rollMessage(cut RollRequest) string { return FirstLine(cut.Summary) }
 
 func rollSHAs(reqs []RollRequest) []string {
 	var out []string
@@ -2037,6 +2053,17 @@ func (r *Runner) rollEdits(ctx context.Context, fork Repo, at string, cut RollRe
 		}
 	}
 	return changes, nil
+}
+
+// emptyOn reports whether head is a commit that changes no file and whose
+// one parent is base.
+func (r *Runner) emptyOn(ctx context.Context, fork Repo, head, base string) (bool, error) {
+	parents, err := r.forgejo.CommitParents(ctx, fork.Owner, fork.Name, head)
+	if err != nil || !slices.Equal(parents, []string{base}) {
+		return false, err
+	}
+	files, err := r.forgejo.CommitChangedFiles(ctx, fork.Owner, fork.Name, head)
+	return len(files) == 0, err
 }
 
 // ownCommit reports whether head is the commit RollCommit writes for cut on

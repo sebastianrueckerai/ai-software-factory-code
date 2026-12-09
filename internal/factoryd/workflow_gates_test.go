@@ -720,6 +720,63 @@ func TestWorkflowJudgesAHeadTheChecksRerunFoundBeforeTheGates(t *testing.T) {
 	}
 }
 
+// The checks stage follows its pull request. A head no check reported on is fired once more
+// with an empty commit, whose change set equals the head's, so the stage goes on with its
+// checks; a second head with no run ends the card. A head that moved during the wait goes
+// through every stage from the first. A run from before the change waits on its head and
+// passes no follow, which the activity reads as false.
+func TestWorkflowChecksFollowAHeadWithNoRunAndAMovedHead(t *testing.T) {
+	noRun, green := ChecksResult{State: ChecksNoRun}, ChecksResult{State: ChecksSuccess}
+	for name, tc := range map[string]struct {
+		before bool
+		checks map[string]ChecksResult
+		final  string
+		reason string
+		waited []string
+		reruns []string
+		policy []string
+		merges []string
+	}{
+		"no run, then a run": {checks: map[string]ChecksResult{"c1": noRun, "e1": green}, final: "done",
+			waited: []string{"c1", "e1"}, reruns: []string{"c1"}, policy: []string{"c1"}, merges: []string{"9 e1 sebastian"}},
+		"no run twice": {checks: map[string]ChecksResult{"c1": noRun, "e1": noRun}, final: "failed",
+			reason: "no CI run started on e1, the empty commit that fired the checks of the head before it once more",
+			waited: []string{"c1", "e1"}, reruns: []string{"c1"}, policy: []string{"c1"}},
+		"moved": {checks: map[string]ChecksResult{"c1": {State: ChecksMoved, Head: "c2"}, "c2": green}, final: "done",
+			waited: []string{"c1", "c2"}, policy: []string{"c1", "c2"}, merges: []string{"9 c2 sebastian"}},
+		"before the change": {before: true, checks: map[string]ChecksResult{"c1": {State: ChecksTimeout}}, final: "failed",
+			reason: "checks did not finish within 50m0s", waited: []string{"c1"}, policy: []string{"c1"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := newGateHarness(t)
+			if tc.before {
+				g.env.OnGetVersion("checks-follow", workflow.DefaultVersion, versionChecksFollow).Return(workflow.DefaultVersion)
+			}
+			g.changeSets(map[string]string{"c1": "s1", "e1": "s1", "c2": "s2"})
+			g.onSessions(pushed("s1", "c1"))
+			var waited, reruns []string
+			g.env.OnActivity(ActivityOpenPullRequest, mock.Anything, "t1", mock.Anything).Return(PullRequest{Number: 9}, nil)
+			g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything, !tc.before).Return(
+				func(ctx context.Context, taskID, sha string, follow bool) (ChecksResult, error) {
+					waited = append(waited, sha)
+					return tc.checks[sha], nil
+				})
+			g.env.OnActivity(ActivityRerunChecks, mock.Anything, "t1", mock.Anything).Return(func(ctx context.Context, taskID, sha string) (string, error) {
+				reruns = append(reruns, sha)
+				return "e1", nil
+			})
+			g.signalAfter(time.Hour, SignalApproved, TaskSignal{Author: "sebastian", PR: 9})
+			final := g.run(t)
+			if final != tc.final || tc.reason != "" && g.finals[0][1] != tc.reason {
+				t.Fatalf("final = %q, finals %v; want %q with %q", final, g.finals, tc.final, tc.reason)
+			}
+			if !slices.Equal(waited, tc.waited) || !slices.Equal(reruns, tc.reruns) || !slices.Equal(g.policyCommits, tc.policy) || !slices.Equal(g.merges, tc.merges) {
+				t.Fatalf("waited %v, re-runs %v, policy commits %v, merges %q; want %v, %v, %v, %q", waited, reruns, g.policyCommits, g.merges, tc.waited, tc.reruns, tc.policy, tc.merges)
+			}
+		})
+	}
+}
+
 // A review or an audit that finds the pull request on another head than
 // the one it was asked about starts every stage again from the first on
 // that head: no gate's verdict on c1 counts for c2.

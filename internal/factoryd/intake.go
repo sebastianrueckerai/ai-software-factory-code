@@ -181,7 +181,7 @@ func (in *Intake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		procErr = in.handleIssueComment(ctx, body, eventType, delivery)
 	case "pull_request_review_approved", "pull_request_review_rejected", "pull_request_review_comment":
 		procErr = in.handleReview(ctx, body, eventType, delivery)
-	case "pull_request":
+	case "pull_request", "pull_request_sync":
 		procErr = in.handlePullRequest(ctx, body)
 	case "push":
 		procErr = in.handlePush(ctx, body)
@@ -1678,7 +1678,8 @@ func (in *Intake) resyncPRCard(ctx context.Context, t Task, repo Repo) (done boo
 
 // handlePullRequest signals a closed factory pull request to its task's
 // workflow: merged, or closed without a merge (the reviewer rejected it).
-// A synchronize withdraws the task's open merge approval at once (the
+// A synchronize (Forgejo's event pull_request_sync, action synchronized)
+// withdraws the task's open merge approval at once (the
 // board holds no call whose Return and Close act on a head that no longer
 // exists); the case record keeps its text as history, and the gates on
 // the new head post the next call. A human card linked to the pull
@@ -1690,7 +1691,7 @@ func (in *Intake) handlePullRequest(ctx context.Context, body []byte) error {
 	}
 	// the bot's own close (Finish, a .forgejo refusal) lands on a workflow
 	// that already knows; Reconcile reads the state for a resumed one
-	if p.Action == "synchronize" {
+	if p.Action == "synchronized" {
 		in.withdrawMovedHead(ctx, &p)
 		return nil
 	}

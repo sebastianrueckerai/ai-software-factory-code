@@ -3020,12 +3020,19 @@ func FirstLine(s string) string {
 	return strings.TrimSpace(line)
 }
 
+// checksNoRunAfter is how long the checks stage waits for a first status on
+// a head before it answers ChecksNoRun.
+var checksNoRunAfter = 5 * time.Minute
+
 // WaitChecks polls the combined commit status of sha (Forgejo Actions is the
 // first verification gate, architecture 7) until it settles or the checks
 // timeout passes. Forgejo combines worst-state-wins, so a failed job
 // settles the verdict while slower jobs still run, except that a killed job
 // is re-run first as its cause allows (killedChecks) and its re-run awaited.
-func (r *Runner) WaitChecks(ctx context.Context, taskID, sha string) (ChecksResult, error) {
+// follow, the checks stage's wait (versionChecksFollow), also ends at a
+// head no check reported on within checksNoRunAfter (ChecksNoRun) and at a
+// pull request whose head is no longer sha (ChecksMoved).
+func (r *Runner) WaitChecks(ctx context.Context, taskID, sha string, follow bool) (ChecksResult, error) {
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
 		return ChecksResult{}, err
@@ -3034,6 +3041,7 @@ func (r *Runner) WaitChecks(ctx context.Context, taskID, sha string) (ChecksResu
 		return ChecksResult{}, err
 	}
 	deadline := activity.GetInfo(ctx).Deadline.Add(-r.checksMargin)
+	started := time.Now()
 	var reran []rerunNote
 	waited := map[[2]int64]bool{}
 	for {
@@ -3043,6 +3051,18 @@ func (r *Runner) WaitChecks(ctx context.Context, taskID, sha string) (ChecksResu
 		}
 		activity.RecordHeartbeat(ctx, cs.State)
 		res := checksResult(cs, r.forgejo.PublicURL, nil)
+		if follow && t.PRNumber != 0 {
+			pr, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, t.PRNumber)
+			if err != nil {
+				return ChecksResult{}, err
+			}
+			switch {
+			case pr.HeadSHA != sha:
+				res = ChecksResult{State: ChecksMoved, Head: pr.HeadSHA}
+			case len(cs.Statuses) == 0 && time.Since(started) >= checksNoRunAfter:
+				res = ChecksResult{State: ChecksNoRun}
+			}
+		}
 		var notes []string
 		if res.State == ChecksFailure {
 			unsettled := false
@@ -3060,6 +3080,9 @@ func (r *Runner) WaitChecks(ctx context.Context, taskID, sha string) (ChecksResu
 				r.annotateMainFailures(ctx, t, repo, cs, &res)
 			}
 			detail := map[string]any{"commit": sha, "state": res.State, "findings": res.Findings}
+			if res.Head != "" {
+				detail["head"] = res.Head
+			}
 			if len(reran) > 0 {
 				detail["reran"] = reran
 			}
