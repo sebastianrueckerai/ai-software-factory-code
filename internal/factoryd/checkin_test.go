@@ -1472,6 +1472,61 @@ func TestCheckinOffersReplanOnlyWhenTheCardCanBeCut(t *testing.T) {
 	}
 }
 
+// The session check-in offers close only where code measured that the
+// session changed nothing (Close): the line after the handover bound, the
+// answer's enum, and the parser follow it. An agent's request_close gets
+// its question, or the word that the card cannot close.
+func TestCheckinOffersCloseOnlyWhenTheSessionChangedNothing(t *testing.T) {
+	const rule = "close: the session changed no file. Decide close when the card needs no change, because its fault is gone or its work is already on main. The session stops, and the card ends closed. Write the evidence in `reason`.\n"
+	const asks = "The agent asks to close the card. Answer close if the record and the repository show that the card needs no change. Answer continue, with its guidance, if the card needs a change.\n"
+	const refused = "The agent asks to close the card, but the session changed files, so the card cannot close. Answer continue, with its guidance.\n"
+	statement := func(detector TripKind, close bool) string {
+		return checkinStatement(&CheckInAsk{Moment: CheckInSession, ParentSession: "s1", Close: close,
+			Trip: &TripReport{Detector: detector, Detail: "d"}}, []byte("the tail"), 7, 1.5, 2000)
+	}
+	if got := statement(TripRepetition, true); !strings.Contains(got, "at most 2000 characters.\n"+rule) || strings.Contains(got, "The agent asks to close") {
+		t.Fatalf("an unchanged session's statement lacks the close line right after the handover bound, or asks:\n%s", got)
+	}
+	if got := statement(TripRepetition, false); strings.Contains(got, "close:") {
+		t.Fatalf("a changed session's statement offers close:\n%s", got)
+	}
+	if got := statement(TripAgentClose, true); !strings.Contains(got, asks) || strings.Contains(got, refused) {
+		t.Fatalf("an unchanged session's close ask lacks its question:\n%s", got)
+	}
+	if got := statement(TripAgentClose, false); !strings.Contains(got, refused) || strings.Contains(got, asks) {
+		t.Fatalf("a changed session's close ask lacks the word that the card cannot close:\n%s", got)
+	}
+	enum := func(a *CheckInAsk) []string {
+		return momentAnswerSchema(a)["properties"].(map[string]any)["decision"].(map[string]any)["enum"].([]string)
+	}
+	for _, tc := range []struct {
+		ask  CheckInAsk
+		want []string
+	}{
+		{CheckInAsk{Moment: CheckInSession, Close: true}, []string{"continue", "handover", "close", "hand_up"}},
+		{CheckInAsk{Moment: CheckInSession, Close: true, Replan: true}, []string{"continue", "handover", "replan", "close", "hand_up"}},
+		{CheckInAsk{Moment: CheckInSession}, []string{"continue", "handover", "hand_up"}},
+		{CheckInAsk{Moment: CheckInDead, Close: true}, []string{"handover", "hand_up"}},
+		{CheckInAsk{Moment: CheckInGate, Close: true}, []string{"handover", "reverify", "hand_up"}},
+	} {
+		if got := enum(&tc.ask); !slices.Equal(got, tc.want) {
+			t.Errorf("%s with close %v, replan %v: decisions %q, want %q", tc.ask.Moment, tc.ask.Close, tc.ask.Replan, got, tc.want)
+		}
+	}
+
+	const answer = `{"decision":"close","reason":"the gateway serves again since 04:09"}`
+	a, err := parseCheckinAnswer(answer, &CheckInAsk{Moment: CheckInSession, ParentSession: "s1", Close: true})
+	if err != nil || a.Decision != ActClose || a.Reason != "the gateway serves again since 04:09" {
+		t.Fatalf("close offered = (%+v, %v), want it to parse with its reason", a, err)
+	}
+	if _, err := parseCheckinAnswer(answer, &CheckInAsk{Moment: CheckInSession, ParentSession: "s1"}); err == nil || err.Error() != `unknown decision "close"; allowed: continue, handover, hand_up` {
+		t.Fatalf("close not offered = %v, want unknown decision", err)
+	}
+	if _, err := parseCheckinAnswer(`{"decision":"close","reason":" "}`, &CheckInAsk{Moment: CheckInSession, ParentSession: "s1", Close: true}); err == nil || err.Error() != "a close needs its reason" {
+		t.Fatalf("close without a reason = %v, want the missing reason named", err)
+	}
+}
+
 // The size trip's question has the card's own answer: replan when the rest
 // will not fit, and the wrap-up instruction riding the continue.
 func TestSizeTripAsksForReplanWhenItWillNotFit(t *testing.T) {

@@ -646,7 +646,7 @@ func (run *reconcileRun) seedFromTemplate(ctx context.Context) (Change, error) {
 		}
 		return "waiting: main's protection exists, which refuses the seed; push main's first commit", err
 	}
-	files, err := policy.RenderTemplate(p.TemplateFiles, run.r.templateData(p))
+	files, err := run.r.renderTemplate(p)
 	if err != nil {
 		return "", err
 	}
@@ -662,11 +662,9 @@ func (run *reconcileRun) seedFromTemplate(ctx context.Context) (Change, error) {
 		return "", err
 	}
 	message := "Factory workflows"
-	if !deployed {
-		message += " and manifests"
-	}
 	for path := range files {
 		if !deployed && strings.HasPrefix(path, "deploy/") {
+			message = "Factory workflows and manifests"
 			continue
 		}
 		keep := strings.HasPrefix(path, ".forgejo/") || path == "AGENTS.md"
@@ -691,13 +689,18 @@ func (run *reconcileRun) seedFromTemplate(ctx context.Context) (Change, error) {
 	return Change(fmt.Sprintf("created %s: %s from template %s", sha, strings.Join(slices.Sorted(maps.Keys(files)), ", "), p.Template)), nil
 }
 
-// templateData is what p's template renders with.
-func (r *Registrar) templateData(p Project) policy.TemplateData {
+// renderTemplate renders p's template with p's values. deploy/ is what
+// staging runs: a project whose file registers no staging gets none of it.
+func (r *Registrar) renderTemplate(p Project) (map[string][]byte, error) {
 	data := policy.TemplateData{Name: p.Name, Repository: p.Repository, Image: r.RegistryHost + "/" + p.Repository, Namespaces: map[string]string{}}
 	for _, e := range p.Environments {
 		data.Namespaces[e.Path] = e.Namespace
 	}
-	return data
+	files, err := policy.RenderTemplate(p.TemplateFiles, data)
+	if _, staging := p.Staging(); !staging {
+		maps.DeleteFunc(files, func(path string, _ []byte) bool { return strings.HasPrefix(path, "deploy/") })
+	}
+	return files, err
 }
 
 // webhook keeps the hook to factoryd; the row keeps the sha256 of the

@@ -169,9 +169,10 @@ type fakeLiteLLM struct {
 	// answer, when set, is the content for a call's user message
 	answer   func(user string) string
 	delay    time.Duration
-	inFlight int    // chat calls in the handler now
-	peak     int    // the most chat calls in the handler at once
-	keys     string // /key/list body; empty = no keys
+	delays   []time.Duration // delays in order of arrival; past the last, delay
+	inFlight int             // chat calls in the handler now
+	peak     int             // the most chat calls in the handler at once
+	keys     string          // /key/list body; empty = no keys
 	// deployment is the gateway's deployment header on an answer
 	deployment string
 	// book, when set, runs for each chat call served, with the task the
@@ -242,9 +243,13 @@ func (f *fakeLiteLLM) srv(t *testing.T) *httptest.Server {
 			f.inFlight++
 			f.peak = max(f.peak, f.inFlight)
 			shared := f.inFlight > 1
+			delay := f.delay
+			if n <= len(f.delays) {
+				delay = f.delays[n-1]
+			}
 			f.mu.Unlock()
 			select {
-			case <-time.After(f.delay):
+			case <-time.After(delay):
 			case <-r.Context().Done():
 				f.mu.Lock()
 				f.inFlight--
@@ -390,6 +395,20 @@ func TestChatAsksACutAnswerOnceMoreAtLowThinkingDepth(t *testing.T) {
 	if err != nil || a.Content != `{"findings":[]}` || a.Low || len(ll.chats) != 1 || ll.chats[0]["max_tokens"] != 9000.0 ||
 		ll.chats[0]["reasoning_effort"] != nil || ll.chats[0]["allowed_openai_params"] != nil {
 		t.Fatalf("chat = %+v, %v after calls %v; want the one answer at 9000 tokens with neither field", a, err, ll.chats)
+	}
+}
+
+// A first call its timeout cuts is asked once more on the same model at low
+// thinking depth with the input alone, as a cut answer is, and the second
+// answer is chat's, marked low.
+func TestChatAsksATimedOutAnswerOnceMoreAtLowThinkingDepth(t *testing.T) {
+	ll := &fakeLiteLLM{delays: []time.Duration{time.Second}, content: `{"findings":[]}`}
+	a, err := testSupervisorModel(ll.srv(t).URL).chat(context.Background(), "t1", "big", 200*time.Millisecond, testPrompt(t, "security-audit", auditFacts{}), map[string]any{})
+	if err != nil || a.Content != `{"findings":[]}` || !a.Low || a.Model != "big" || len(ll.chats) != 2 {
+		t.Fatalf("chat = %+v, %v after %d calls; want the second answer, low, on big", a, err, len(ll.chats))
+	}
+	if ll.chats[1]["reasoning_effort"] != "low" || ll.chats[1]["model"] != "big" || len(messages(ll, 1)) != 2 {
+		t.Fatalf("rung 1 = %v, want big at reasoning_effort low with the system and user messages alone", ll.chats[1])
 	}
 }
 

@@ -17,9 +17,15 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
+// taken is a database's DSN and the run of the test that created it.
+type taken struct {
+	dsn string
+	by  testing.TB
+}
+
 var (
 	mu    sync.Mutex
-	fresh = map[string]string{}
+	fresh = map[string]taken{}
 )
 
 // dbPrefix names every test database.
@@ -67,7 +73,8 @@ func Scratch(t testing.TB, name string) string {
 }
 
 // DSN is database factory_test_<name>_<hash of the caller's directory>, dropped and created empty at its
-// first use in the test binary. The test fails without
+// first use in the test binary, and again when the test of that first use
+// runs once more (go test -count). The test fails without
 // FACTORYD_TEST_DATABASE_URL.
 func DSN(t testing.TB, name string) string {
 	t.Helper()
@@ -82,8 +89,8 @@ func dsnIn(t testing.TB, dir, name string) string {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if dsn, ok := fresh[name]; ok {
-		return dsn
+	if c, ok := fresh[name]; ok && (c.by == t || c.by.Name() != t.Name()) {
+		return c.dsn
 	}
 	u, err := url.Parse(base)
 	if err != nil {
@@ -101,6 +108,6 @@ func dsnIn(t testing.TB, dir, name string) string {
 		}
 	}
 	u.Path = "/" + dbName
-	fresh[name] = u.String()
-	return fresh[name]
+	fresh[name] = taken{u.String(), t}
+	return u.String()
 }

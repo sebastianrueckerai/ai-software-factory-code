@@ -96,33 +96,36 @@ func TestWatchCardNamesTheWatcher(t *testing.T) {
 		`done {}`})
 }
 
-// set_timer says what the timer waits for. A card timer needs the card and binds to it. A
-// human timer needs an open ask in the thread, and the refusal names the action. An ask in
-// the same reply holds the thread's ask, so the timer that follows it is set.
+// set_timer says what the timer waits for. A timer that names a card in
+// task_id is bound to it whatever it waits for, and replaces this thread's
+// timer on the card, naming its note. A human timer needs an open ask in
+// the thread, and the refusal names the action. An ask in the same reply
+// holds the thread's ask, so the timer that follows it is set.
 func TestSetTimerSaysWhatItWaitsFor(t *testing.T) {
 	r, f, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
 	g.replies = [][]string{{call(1, "set_timer", `{"minutes":30,"note":"Read the answer.","waits_for":"human"}`,
-		"set_timer", `{"minutes":30,"note":"Check the card.","waits_for":"card"}`,
+		"set_timer", `{"minutes":30,"note":"Check the card.","waits_for":"card","task_id":"t-m"}`,
 		"set_timer", `{"minutes":30,"note":"Check the card.","waits_for":"time","task_id":"t-m"}`,
-		"set_timer", `{"minutes":30,"note":"Check the card.","waits_for":"card","task_id":"t-m"}`)}, {say("Set one.")}}
+		"set_timer", `{"minutes":60,"note":"Check the merge.","waits_for":"time","task_id":"t-m"}`)}, {say("Set one.")}}
 	_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"check the cache card in half an hour"}})
+	card := `#5 t-m \"Fix the cache. It drops entries.\"`
 	equal(t, "stream", events, []string{
 		`tool {"arguments":{"minutes":30,"note":"Read the answer.","waits_for":"human"},"duration_ms":0,"name":"set_timer",` +
 			`"result":"Refused: A timer that waits for the human needs an open ask in this thread, and this thread holds none. Ask with ` + "`ask`" + `, then set the timer in the same reply."}`,
-		`tool {"arguments":{"minutes":30,"note":"Check the card.","waits_for":"card"},"duration_ms":0,"name":"set_timer",` +
-			`"result":"Refused: A timer that waits for a card names it in ` + "`task_id`" + `."}`,
-		`tool {"arguments":{"minutes":30,"note":"Check the card.","waits_for":"time","task_id":"t-m"},"duration_ms":0,"name":"set_timer",` +
-			`"result":"Refused: A timer that waits for time names no card. To wait for the card, set ` + "`waits_for`" + ` to card. Else leave ` + "`task_id`" + ` out."}`,
 		`tool {"arguments":{"minutes":30,"note":"Check the card.","waits_for":"card","task_id":"t-m"},"duration_ms":0,"name":"set_timer",` +
-			`"result":"Timer set, 30 minutes from now: Check the card."}`,
+			`"result":"Refused: ` + "`waits_for`" + ` is time or human. A timer that names a card in ` + "`task_id`" + ` ends with the card."}`,
+		`tool {"arguments":{"minutes":30,"note":"Check the card.","waits_for":"time","task_id":"t-m"},"duration_ms":0,"name":"set_timer",` +
+			`"result":"Timer set, 30 minutes from now: Check the card. It ends with ` + card + `."}`,
+		`tool {"arguments":{"minutes":60,"note":"Check the merge.","waits_for":"time","task_id":"t-m"},"duration_ms":0,"name":"set_timer",` +
+			`"result":"Timer set, 60 minutes from now: Check the merge. It ends with ` + card + `. It replaced this thread's timer on the card, whose note was: Check the card."}`,
 		`text {"text":"Set one."}`,
 		`done {}`})
 	f.mu.Lock()
 	timers := slices.Clone(f.timers)
 	f.mu.Unlock()
-	if len(timers) != 1 || timers[0].taskID != "t-m" || timers[0].waitsFor != "card" {
-		t.Fatalf("the stored timers = %+v, want one on t-m waiting for the card", timers)
+	if len(timers) != 1 || timers[0].taskID != "t-m" || timers[0].waitsFor != "time" || timers[0].note != "Check the merge." {
+		t.Fatalf("the stored timers = %+v, want one on t-m waiting for its time with the second note", timers)
 	}
 
 	instructed(t, f, "sf/code", s.user, "ask")
@@ -165,7 +168,7 @@ func TestAHumansRowTakesTheTimersThatWaitForTheHuman(t *testing.T) {
 		t.Helper()
 		for _, c := range []int64{conv, other} {
 			for _, tm := range []struct{ note, waits string }{{"Read the answer", factoryd.WaitsHuman}, {"Check the build", factoryd.WaitsTime}} {
-				if err := chat.AddChatTimer(t.Context(), "sf/code", "sebastian", c, time.Now().Add(time.Hour), tm.note, "", tm.waits); err != nil {
+				if _, err := chat.AddChatTimer(t.Context(), "sf/code", "sebastian", c, time.Now().Add(time.Hour), tm.note, "", tm.waits); err != nil {
 					t.Fatal(err)
 				}
 			}

@@ -188,7 +188,7 @@ tool-cap and envelope matrices one row per block.
 | limits.agent_time | the agent's working time across all sessions of a task. Waiting on checks or on a reviewer does not count. A class, process or project may set its own, the most specific wins | 0 is refused: "policy: limits.agent_time must lie between 1m and 72h0m0s, is %s" | the session stops on "the task's wall-clock cap is reached" and the card reads "the agent time is used up: the ladder judges this stop before a human is asked" |
 | limits.check_in | how long a session runs before it must check in with the supervisor, at least 10m | 0 and absent read the same: no check-in. This is one of the caps a missing key reads as zero | the session stops into a check-in conversation (trip kind check_in) whose own caps can send its ask to a human |
 | limits.supervisor_calls | how many supervisor model calls one session may make. The next trip escalates without one | 0 is refused: "policy: limits.supervisor_calls must be positive, is %d" | nothing today: no code reads the key, so it decides nothing. The schema still requires it |
-| limits.supervisor_timeout | one supervisor or review model call, 30s to 15m | 0 is refused: "policy: limits.supervisor_timeout must lie between 30s and 15m0s, is %s" | the call is cut at the bound, and the gate's reason reads "the model did not answer within %s". No line names it to the agent. It also bounds the gate activity SuperviseGate at the timeout plus two minutes |
+| limits.supervisor_timeout | one supervisor or review model call, 30s to 15m | 0 is refused: "policy: limits.supervisor_timeout must lie between 30s and 15m0s, is %s" | the call is cut at the bound. A typed answer's first call cut there is asked once more at low thinking depth. When that call is cut too, the gate's reason reads "the model did not answer within %s". No line names it to the agent. It also bounds the gate activity SuperviseGate at the timeout plus two minutes |
 | limits.stronger_after | how many returns from the same stage a task takes on its model before the next return climbs to the stronger rung | 0 and absent read the same: the first return climbs | "factoryd: this session continues on the stronger model, %s: %s. Carry on from where you are." |
 | limits.steps | one agent session's model turns (opencode's agent steps) | 0 and absent read DefaultSteps 200 | "CRITICAL - MAXIMUM STEPS REACHED" opens the message the harness appends at the cap, which the model's next call reads. The worker pod gets the cap as its STEPS env |
 | limits.nudge_after | how many identical tool calls in a row (same tool, same input) earn the running session a message to change approach, at least 2 | 0 and absent read DefaultNudgeAfter 3 | "You repeated the same call %s (%s). Change approach, then continue." |
@@ -244,7 +244,7 @@ JWT, or factoryd's `gateway-factoryd` token with its `X-Factory-*`
 headers, which are read only behind that token), the task status (an
 agent's task running; factoryd's running or in review, or waiting on a
 person for a card's brief, a card before its session (queued, waiting on
-a human or on its poster) for its label steps, checked with the hold), the alias (an agent's must be in its classes' `models`, factoryd's
+a human or on its poster) for its label steps and its looks at the issue's images, checked with the hold), the alias (an agent's must be in its classes' `models`, factoryd's
 must be the class's alias for the purpose, or under a typed answer's
 purpose that climbs (`review`, `audit`, `gate-supervisor`, `brief`,
 `title`, `sizing`, `answer-screener`, `thin-issue`) a rung of its answer ladder: that
@@ -430,8 +430,8 @@ as free text. An
 admitted call's answer names the output limit the call got in
 `X-Gateway-Output-Limit`. A reasoning model can think a whole limit
 away, so factoryd's typed calls read why the answer stopped: an answer
-cut at its limit is the refusal "cut at the output limit" of the answer
-ladder (see [Gates](gates.md)), whose next rung asks with
+cut at its limit, or a first call cut at its timeout, takes the answer
+ladder's next rung (see [Gates](gates.md)), which asks the input again with
 `reasoning_effort` `low`, each rung a hold and a booking of its own. The
 check-in asks no limit; its cut answer gets the conversation's one repair
 round with that reason. `holds` has kinds `model`,
@@ -888,6 +888,28 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   project's process has a plan track. Report and planner sessions cannot
   be cut, nor cards of the unbound sources (`roll`, `github-sync`,
   `schema-copy`, `template-update`, `revert`, `screening`).
+- `request_close` (`reason` and `evidence`, each 1 to 4000 bytes, checked
+  by `policy.CloseAskRefusal` at the gateway and in factoryd): free,
+  through the class's tool list (`request_close: {}`). The agent asks to
+  close its card when the card needs no change: its fault is gone, or its
+  work is already on main. The session goes on: factoryd records an
+  `agent_close` intake event, and the session's check-in judges the ask
+  (trip `agent_close`: the reason and the evidence on one line each, cut
+  at 1000 bytes). Its answer:
+  - `close` stops the session, and the card ends `closed` with the
+    check-in's reason. The check-in is offered `close` only when the
+    session changed no file (`gates.md`, Supervision).
+  - `continue` keeps the card open. The agent gets the check-in's reason
+    as a message: "The check-in keeps this card open: <reason>. Make the
+    change the card asks for." With `guidance`, the agent gets the
+    guidance instead.
+  - `handover` and `hand_up` stop the session as on any trip.
+
+  A close that arrives during a check-in on another trip waits for the
+  answer, as a cut does. Only a coding session whose card is outside a
+  plan and whose branch holds no work may ask. Any other session gets the
+  refusal "this card cannot close: it is on a plan, or its branch holds
+  work. Finish the card, or escalate".
   factoryd refuses any other session's ask ("this card cannot be cut:
   finish it as it is, or escalate").
 - `file_repro` (exactly one of `command`, at most 2000 bytes, with an

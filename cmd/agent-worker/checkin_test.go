@@ -433,7 +433,8 @@ func briefGateway(t *testing.T, status int, body string) *sessionGateway {
 }
 
 // The session stores the text of its first model call at the gateway before its run starts.
-// A text the gateway cannot store, or holds past briefWait, fails the start at the brief step.
+// A session whose text the gateway holds already (409) starts. A text the gateway cannot store,
+// or holds past briefWait, fails the start at the brief step.
 func TestStartStoresTheSessionsText(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("no git binary")
@@ -468,6 +469,18 @@ func TestStartStoresTheSessionsText(t *testing.T) {
 	s.stopMessages()
 	if res := startFailed(err); res.Step != "brief" || !res.Transient || !strings.Contains(res.Summary, "status 502: the session's brief of t1: factoryd answered 503") {
 		t.Fatalf("start = %+v, want a transient failure at the brief step", res)
+	}
+
+	gw = readyToStart(t)
+	gw.status = http.StatusConflict
+	s, err = start(context.Background(), nolog, seedCheckinRepo(t), nil, func(workerEnv) egressProbe { return closedSandbox(t) })
+	if err != nil {
+		t.Fatalf("start = %v, want a session whose text is stored already to start", err)
+	}
+	s.closeTelemetry()
+	s.stopMessages()
+	if got := gw.stored(); len(got) != 1 {
+		t.Fatalf("stored %q, want the one store the gateway refused", got)
 	}
 
 	oldWait := briefWait

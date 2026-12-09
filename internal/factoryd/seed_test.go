@@ -55,6 +55,27 @@ func TestSeedRendersTemplate(t *testing.T) {
 	}
 }
 
+// A project whose file registers no staging is seeded without deploy/.
+func TestSeedWithoutStagingBringsNoDeploy(t *testing.T) {
+	rig := newRegisterRig(t)
+	p := seededProject()
+	p.Environments = nil
+	rig.store.m["demo-app"] = p
+	if _, err := rig.reg.Register(context.Background(), "demo-app", false); err != nil {
+		t.Fatalf("%v\n%s", err, rig.logs)
+	}
+	if len(rig.fj.seeds) != 1 {
+		t.Fatalf("contents calls = %d", len(rig.fj.seeds))
+	}
+	want := map[string]string{
+		".forgejo/workflows/ci.yml": "env:\n  IMAGE: git.aisoftwarefactory.world/demo-app/demo-app\n  GIT_SSH_REPO: demo-app/demo-app\n  TOKEN: ${{ secrets.X }}\n",
+		"AGENTS.md":                 "# demo-app\n",
+	}
+	if got := rig.fj.seeds[0].files; !reflect.DeepEqual(got, want) {
+		t.Errorf("seeded files = %q\nwant %q", got, want)
+	}
+}
+
 // A repository with main is never seeded, whatever its project names.
 func TestSeedSkipsExistingMain(t *testing.T) {
 	rig := newRegisterRig(t)

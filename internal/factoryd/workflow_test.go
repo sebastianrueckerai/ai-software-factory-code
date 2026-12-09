@@ -5445,6 +5445,38 @@ func TestAPressLeftUnreadEndsNoLaterFreeze(t *testing.T) {
 	}
 }
 
+// A session the check-in closed, because the card needs no change, ends the
+// card closed with the check-in's reason, and no pull request opens. A run
+// from before the change id asks no session to offer the close.
+func TestWorkflowEndsACardTheCheckinClosed(t *testing.T) {
+	h := newWorkflowHarness(t)
+	var steps []string
+	h.onVerify(&steps, []SessionResult{{SessionID: "s1", Outcome: OutcomeClosed, Trip: string(TripAgentClose), Reason: "the gateway serves again"}})
+	if final := h.run(t); final != "closed" {
+		t.Fatalf("final = %q, finals %v", final, h.finals)
+	}
+	if want := [][2]string{{"closed", "the check-in found nothing to change: the gateway serves again"}}; !slices.Equal(h.finals, want) {
+		t.Fatalf("finals = %v, want %v", h.finals, want)
+	}
+	if len(h.sessions) != 1 || !h.sessions[0].Close || slices.ContainsFunc(steps, func(s string) bool { return strings.HasPrefix(s, "pr ") }) {
+		t.Fatalf("sessions %+v, steps %v; want one session with Close and no pull request", h.sessions, steps)
+	}
+}
+
+func TestAnOldRunOffersNoClose(t *testing.T) {
+	h := newWorkflowHarness(t)
+	h.env.OnGetVersion("session-close", workflow.DefaultVersion, versionSessionClose).Return(workflow.DefaultVersion)
+	var steps []string
+	h.onVerify(&steps, []SessionResult{pushed("s1", "c1")})
+	h.signalAfter(time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
+	if final := h.run(t); final != "done" {
+		t.Fatalf("final = %q, finals %v", final, h.finals)
+	}
+	if len(h.sessions) != 1 || h.sessions[0].Close {
+		t.Fatalf("sessions = %+v, want one with no Close", h.sessions)
+	}
+}
+
 // A run from before the hold's stop sets no HoldStop on its sessions, so a press leaves
 // its session running. SignalHeld ends none of its waits, and the run drops the signal at
 // its end.

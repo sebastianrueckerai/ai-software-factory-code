@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -107,10 +108,10 @@ func TestTimerFiresOnceOnItsThread(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddChatTimer(t.Context(), "sf/wake", "sebastian", conv, clock.Add(-time.Minute), "Check the build.", "", "time"); err != nil {
+	if _, err := s.AddChatTimer(t.Context(), "sf/wake", "sebastian", conv, clock.Add(-time.Minute), "Check the build.", "", "time"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddChatTimer(t.Context(), "sf/wake", "sebastian", conv, clock.Add(30*time.Minute), "Too early.", "", "time"); err != nil {
+	if _, err := s.AddChatTimer(t.Context(), "sf/wake", "sebastian", conv, clock.Add(30*time.Minute), "Too early.", "", "time"); err != nil {
 		t.Fatal(err)
 	}
 	if err := drainPass(t, w); err != nil {
@@ -157,10 +158,10 @@ func TestWatchesDieWithTheCard(t *testing.T) {
 	if err := s.AddChatWatch(t.Context(), "sf/wake", "sebastian", conv, "t-1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddChatTimer(t.Context(), "sf/wake", "sebastian", conv, clock.Add(30*time.Minute), "bound", "t-1", "time"); err != nil {
+	if _, err := s.AddChatTimer(t.Context(), "sf/wake", "sebastian", conv, clock.Add(30*time.Minute), "bound", "t-1", "time"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddChatTimer(t.Context(), "sf/wake", "sebastian", conv, clock.Add(time.Hour), "free", "", "time"); err != nil {
+	if _, err := s.AddChatTimer(t.Context(), "sf/wake", "sebastian", conv, clock.Add(time.Hour), "free", "", "time"); err != nil {
 		t.Fatal(err)
 	}
 	idEnd, err := s.Record(t.Context(), Event{Repository: "sf/wake", TaskID: "t-1", Kind: EventTaskEnded, Via: ViaChat})
@@ -207,7 +208,7 @@ func TestTimerStatesTheOpenAsksOfItsThread(t *testing.T) {
 	fired := 0
 	fire := func() string {
 		t.Helper()
-		if err := s.AddChatTimer(ctx, "sf/wake", "sebastian", conv, clock.Add(-time.Minute), "Check the Go pin", "", "time"); err != nil {
+		if _, err := s.AddChatTimer(ctx, "sf/wake", "sebastian", conv, clock.Add(-time.Minute), "Check the Go pin", "", "time"); err != nil {
 			t.Fatal(err)
 		}
 		if err := drainPass(t, w); err != nil {
@@ -306,10 +307,10 @@ func TestATimerThatWaitsForTheHumanFiresOnlyOnAnAskClosedWithNoTurn(t *testing.T
 		t.Fatal(err)
 	}
 	ask := asked(conv)
-	if err := s.AddChatTimer(ctx, "sf/wake", "sebastian", conv, clock.Add(-2*time.Minute), "Read the answer", "", WaitsHuman); err != nil {
+	if _, err := s.AddChatTimer(ctx, "sf/wake", "sebastian", conv, clock.Add(-2*time.Minute), "Read the answer", "", WaitsHuman); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddChatTimer(ctx, "sf/wake", "sebastian", conv, clock.Add(-time.Minute), "Check the build", "t-1", WaitsCard); err != nil {
+	if _, err := s.AddChatTimer(ctx, "sf/wake", "sebastian", conv, clock.Add(-time.Minute), "Check the build", "t-1", WaitsTime); err != nil {
 		t.Fatal(err)
 	}
 	const charge = "Timer: %s. Run the check it stood for, then set a new timer if the thing still needs watching. "
@@ -325,7 +326,7 @@ func TestATimerThatWaitsForTheHumanFiresOnlyOnAnAskClosedWithNoTurn(t *testing.T
 		t.Fatalf("after the pass the thread holds the timers %q and the pass read %d threads, want none, and the card timer's thread once", got, reads)
 	}
 
-	if err := s.AddChatTimer(ctx, "sf/wake", "sebastian", conv, clock.Add(30*time.Minute), "Read the press", "", WaitsHuman); err != nil {
+	if _, err := s.AddChatTimer(ctx, "sf/wake", "sebastian", conv, clock.Add(30*time.Minute), "Read the press", "", WaitsHuman); err != nil {
 		t.Fatal(err)
 	}
 	other, err := s.NewConversation(ctx, "sf/wake", "sebastian")
@@ -333,10 +334,10 @@ func TestATimerThatWaitsForTheHumanFiresOnlyOnAnAskClosedWithNoTurn(t *testing.T
 		t.Fatal(err)
 	}
 	asked(other)
-	if err := s.AddChatTimer(ctx, "sf/wake", "sebastian", other, clock.Add(30*time.Minute), "Read the words", "", WaitsHuman); err != nil {
+	if _, err := s.AddChatTimer(ctx, "sf/wake", "sebastian", other, clock.Add(30*time.Minute), "Read the words", "", WaitsHuman); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddChatTimer(ctx, "sf/wake", "sebastian", other, clock.Add(30*time.Minute), "Check the roll", "", WaitsTime); err != nil {
+	if _, err := s.AddChatTimer(ctx, "sf/wake", "sebastian", other, clock.Add(30*time.Minute), "Check the roll", "", WaitsTime); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.DropHumanTimers(ctx, "sf/wake", "sebastian", other); err != nil {
@@ -362,16 +363,67 @@ func TestATimerThatWaitsForTheHumanFiresOnlyOnAnAskClosedWithNoTurn(t *testing.T
 	}
 }
 
-// A timer waits for card, time or human alone: the column's check refuses
+// A thread holds one timer per card: a timer that names the card replaces
+// the thread's earlier one and answers its note, whatever either waits for.
+// Another thread's timer on the card and the thread's timers that name no
+// card stay, and the replaced slot is inside the cap.
+func TestATimerOnACardReplacesTheThreadsTimerOnIt(t *testing.T) {
+	_, s, _, clock := newWakeRig(t, nil)
+	add := func(conv int64, note, taskID, waits string) string {
+		t.Helper()
+		replaced, err := s.AddChatTimer(t.Context(), "sf/wake", "sebastian", conv, clock.Add(time.Hour), note, taskID, waits)
+		if err != nil {
+			t.Fatalf("add %q: %v", note, err)
+		}
+		return replaced
+	}
+	for i := range 13 {
+		add(1, fmt.Sprintf("free %d", i), "", WaitsTime)
+	}
+	if got := add(1, "Check the merge.", "t-1", WaitsTime); got != "" {
+		t.Fatalf("the first timer on t-1 replaced %q, want none", got)
+	}
+	add(2, "Other thread.", "t-1", WaitsTime)
+	add(1, "Other card.", "t-2", WaitsTime)
+	if got := add(1, "Read the answer.", "t-1", WaitsHuman); got != "Check the merge." {
+		t.Fatalf("the second timer on t-1 replaced %q, want the first's note", got)
+	}
+	if got := add(1, "Check the roll.", "t-1", WaitsTime); got != "Read the answer." {
+		t.Fatalf("the third timer on t-1 at the cap replaced %q, want the second's note", got)
+	}
+	rows, err := s.db.QueryContext(t.Context(), `SELECT conversation, task_id, note, waits_for FROM chat_timers WHERE task_id IS NOT NULL ORDER BY conversation, task_id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var got []string
+	for rows.Next() {
+		var conv int64
+		var task, note, waits string
+		if err := rows.Scan(&conv, &task, &note, &waits); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, fmt.Sprintf("%d %s %s %s", conv, task, note, waits))
+	}
+	want := []string{"1 t-1 Check the roll. time", "1 t-2 Other card. time", "2 t-1 Other thread. time"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("the bound timers = %q, want %q", got, want)
+	}
+	if _, err := s.AddChatTimer(t.Context(), "sf/wake", "sebastian", 1, clock.Add(time.Hour), "One too many.", "t-3", WaitsTime); !errors.Is(err, ErrChatWakeCap) {
+		t.Fatalf("a timer on a new card at the cap = %v, want the cap", err)
+	}
+}
+
+// A timer waits for time or human alone: the column's check refuses
 // any other value and stores no row.
 func TestATimerWaitsForAKnownThing(t *testing.T) {
 	_, s, _, clock := newWakeRig(t, nil)
 	for _, waits := range TimerWaits {
-		if err := s.AddChatTimer(t.Context(), "sf/wake", "sebastian", 1, clock.Add(time.Minute), "n", "", waits); err != nil {
+		if _, err := s.AddChatTimer(t.Context(), "sf/wake", "sebastian", 1, clock.Add(time.Minute), "n", "", waits); err != nil {
 			t.Fatalf("a timer that waits for %s: %v", waits, err)
 		}
 	}
-	err := s.AddChatTimer(t.Context(), "sf/wake", "sebastian", 1, clock.Add(time.Minute), "n", "", "later")
+	_, err := s.AddChatTimer(t.Context(), "sf/wake", "sebastian", 1, clock.Add(time.Minute), "n", "", "later")
 	if err == nil || !strings.Contains(err.Error(), "chat_timers_waits_for_check") {
 		t.Fatalf("a timer that waits for later = %v, want the column's check", err)
 	}
@@ -392,14 +444,14 @@ func TestTimerCapRefuses(t *testing.T) {
 		}
 	}
 	for i := range 8 {
-		if err := s.AddChatTimer(t.Context(), "sf/wake", "sebastian", 1, clock.Add(time.Duration(i)*time.Minute), "n", "", "time"); err != nil {
+		if _, err := s.AddChatTimer(t.Context(), "sf/wake", "sebastian", 1, clock.Add(time.Duration(i)*time.Minute), "n", "", "time"); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if err := s.AddChatWatch(t.Context(), "sf/wake", "sebastian", 1, "t-0"); err != nil {
 		t.Fatalf("the upsert of a watched card is inside the cap: %v", err)
 	}
-	err := s.AddChatTimer(t.Context(), "sf/wake", "sebastian", 1, clock.Add(time.Minute), "one too many", "", "time")
+	_, err := s.AddChatTimer(t.Context(), "sf/wake", "sebastian", 1, clock.Add(time.Minute), "one too many", "", "time")
 	if !errors.Is(err, ErrChatWakeCap) {
 		t.Fatalf("the seventeenth add = %v, want the cap", err)
 	}
@@ -409,7 +461,7 @@ func TestTimerCapRefuses(t *testing.T) {
 	if ok, err := s.RemoveChatWatch(t.Context(), "sf/wake", "sebastian", "t-0"); err != nil || !ok {
 		t.Fatalf("the removal = %v, %v, want gone", ok, err)
 	}
-	if err := s.AddChatTimer(t.Context(), "sf/wake", "sebastian", 1, clock.Add(2*time.Minute), "fits again", "", "time"); err != nil {
+	if _, err := s.AddChatTimer(t.Context(), "sf/wake", "sebastian", 1, clock.Add(2*time.Minute), "fits again", "", "time"); err != nil {
 		t.Fatalf("the freed slot refused a timer: %v", err)
 	}
 }
@@ -426,7 +478,7 @@ func TestWakerPassIsolatesProjects(t *testing.T) {
 		if _, err := s.NewConversation(t.Context(), repository, "sebastian"); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.AddChatTimer(t.Context(), repository, "sebastian", 1, clock.Add(-time.Minute), "Check.", "", "time"); err != nil {
+		if _, err := s.AddChatTimer(t.Context(), repository, "sebastian", 1, clock.Add(-time.Minute), "Check.", "", "time"); err != nil {
 			t.Fatal(err)
 		}
 	}

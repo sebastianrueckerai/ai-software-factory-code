@@ -33,8 +33,10 @@ const (
 	TripAgentEscalation  TripKind = "agent_escalation"
 	TripAgentInfoRequest TripKind = "agent_info_request"
 	TripAgentToolRequest TripKind = "agent_tool_request"
-	// TripAgentCut: the agent called request_cut; the check-in judges it
-	TripAgentCut TripKind = "agent_cut"
+	// TripAgentCut: the agent called request_cut, TripAgentClose
+	// request_close; the check-in judges it
+	TripAgentCut   TripKind = "agent_cut"
+	TripAgentClose TripKind = "agent_close"
 	// TripLoop: loopNudges nudges delivered with no new file content in between
 	// (NudgeSent), or the provider's refusal of repeated calls
 	// (sessionResult); a redirect, no supervisor call
@@ -470,6 +472,10 @@ func (s *Supervisor) AgentAsk(a AgentAsk) *Trip {
 		// they always follow it
 		why := strings.TrimSuffix(oneLine(sanitize.Inbound(a.Reason)), ".")
 		return s.trip(&Trip{Kind: TripAgentCut, Detail: "the agent asks to cut the card: " + textutil.Truncate(why, 1000) + ". Its parts: " + strings.Join(parts, "; ")})
+	case AskClose:
+		why := strings.TrimSuffix(oneLine(sanitize.Inbound(a.Reason)), ".")
+		evidence := strings.TrimSuffix(oneLine(sanitize.Inbound(a.Evidence)), ".")
+		return s.trip(&Trip{Kind: TripAgentClose, Detail: "the agent asks to close the card: " + textutil.Truncate(why, 1000) + ". Its evidence: " + textutil.Truncate(evidence, 1000)})
 	}
 	return s.trip(&Trip{Kind: kind, Detail: detail, decided: &Decision{Action: action, Reason: a.reason(), Choices: a.Choices, Tool: a.Tool, Need: a.Need, Asked: a.facts()}})
 }
@@ -566,7 +572,7 @@ func (s *Supervisor) messagedInTrip(now time.Time) {
 // Silence (no_progress: a long command) and the clock are no evidence.
 func (s *Supervisor) stuck(t *Trip) bool {
 	switch t.Kind {
-	case TripCheckIn, TripWallClock, TripNoProgress, TripSpendNoPush, TripSize, TripAgentCut:
+	case TripCheckIn, TripWallClock, TripNoProgress, TripSpendNoPush, TripSize, TripAgentCut, TripAgentClose:
 		return false
 	case TripFlipFlop, TripChurn:
 		return s.messagedOnce

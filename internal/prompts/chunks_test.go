@@ -46,20 +46,20 @@ func TestNarrationChunk(t *testing.T) {
 	}
 }
 
-// The coding guide chunk is the approved two paragraphs: 292 words, the
-// guide first and the test rules second.
+// The coding guide chunk is the decided text: 468 words, the guide first
+// and the test block second.
 func TestCodingGuideChunk(t *testing.T) {
 	s := chunk(t, "coding-guide")
-	if got := countWords(s); got != 292 {
-		t.Errorf("the coding guide chunk holds %d words, want 292", got)
+	if got := countWords(s); got != 468 {
+		t.Errorf("the coding guide chunk holds %d words, want 468", got)
 	}
-	if !strings.Contains(s, "Coding guide: Read the task") {
-		t.Errorf("the coding guide chunk misses its label-colon opening")
+	if !strings.HasPrefix(s, "You are a lazy senior developer.") {
+		t.Errorf("the coding guide chunk misses its opening")
 	}
-	if i := strings.Index(s, "Tests. Write the test before the change"); i < 0 {
-		t.Errorf("the coding guide chunk misses its test-writing paragraph")
-	} else if strings.Index(s, "Comments only for what the code cannot say") > i {
-		t.Errorf("the test paragraph must follow the guide paragraph")
+	if i := strings.Index(s, "## Tests\n\n- Write the fewest tests that prove the brief holds."); i < 0 {
+		t.Errorf("the coding guide chunk misses its test block")
+	} else if strings.Index(s, "## The smallest complete change") > i {
+		t.Errorf("the test block must follow the guide")
 	}
 }
 

@@ -2172,6 +2172,54 @@ func TestAnEventAlertKeepsItsCardPastTheResolve(t *testing.T) {
 	}
 }
 
+// fakeSpans answers ErrorSpans with spans or err and records each window.
+type fakeSpans struct {
+	spans []ErrorSpans
+	err   error
+	asked []string
+}
+
+func (f *fakeSpans) ErrorSpans(_ context.Context, service string, from, to time.Time) ([]ErrorSpans, error) {
+	f.asked = append(f.asked, service+" "+from.UTC().Format(time.RFC3339)+" "+to.UTC().Format(time.RFC3339))
+	return f.spans, f.err
+}
+
+// The card of an alert with a service lists the service's error spans from
+// ErrorSpanLead before the alert fired to its filing, or the one line that
+// says the read failed or found none.
+func TestAlertCardListsTheServicesErrorSpans(t *testing.T) {
+	const filed = "Filed by the factory from the SigNoz alert fp1."
+	for _, c := range []struct {
+		name  string
+		spans *fakeSpans
+		want  string
+	}{
+		{"spans", &fakeSpans{spans: []ErrorSpans{{Name: "POST /v1/chat/completions", Status: "upstream answered 502", Count: 41}, {Name: "GET /healthz", Count: 2}}},
+			"\n\nThe error spans of service `api` from 2026-09-28 19:46 UTC until the factory filed this card, as SigNoz counted them by operation and status:\n\n```\n" +
+				"41 POST /v1/chat/completions: upstream answered 502\n2 GET /healthz\n```"},
+		{"none", &fakeSpans{}, "\n\nSigNoz holds no error span of service `api` from 2026-09-28 19:46 UTC until the factory filed this card."},
+		{"failed", &fakeSpans{err: errors.New("POST /api/v5/query_range: status 500")},
+			"\n\nThe factory could not read the error spans of service `api`: POST /api/v5/query_range: status 500"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newAlertRig(t)
+			r.in.Spans = c.spans
+			a := sigAlert("firing", "fp1", "demo-staging", firedAt, neverEnds)
+			a["labels"].(map[string]string)["service"] = "api"
+			if rr := r.post(t, "signoz", "hook-pw", a); rr.Code != http.StatusOK {
+				t.Fatalf("status %d: %s", rr.Code, rr.Body)
+			}
+			_, after, ok := strings.Cut(r.fj.issues[0], filed)
+			if !ok || after != c.want {
+				t.Fatalf("after %q: %q, want %q", filed, after, c.want)
+			}
+			if len(c.spans.asked) != 1 || !strings.HasPrefix(c.spans.asked[0], "api 2026-09-28T19:46:29Z ") {
+				t.Fatalf("asked %q, want one read of api from 2026-09-28T19:46:29Z", c.spans.asked)
+			}
+		})
+	}
+}
+
 // The card of an alert with a service carries the service's Deployment as
 // factoryd read it, or the one line that says it could not; a rig without a
 // health reader files the body as before.

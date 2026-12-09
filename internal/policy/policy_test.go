@@ -228,14 +228,36 @@ func TestTools(t *testing.T) {
 	}
 }
 
-// request_cut is a free tool a class lists without caps.
-func TestRequestCutIsAFreeTool(t *testing.T) {
-	d, err := Parse([]byte(strings.Replace(withTools, "      replicate_predict:", "      request_cut: {}\n      replicate_predict:", 1)))
-	if err != nil {
-		t.Fatalf("a coder class listing request_cut: %v", err)
+// request_cut and request_close are free tools a class lists without caps.
+func TestRequestCutAndCloseAreFreeTools(t *testing.T) {
+	for _, tool := range []string{ToolRequestCut, ToolRequestClose} {
+		d, err := Parse([]byte(strings.Replace(withTools, "      replicate_predict:", "      "+tool+": {}\n      replicate_predict:", 1)))
+		if err != nil {
+			t.Fatalf("a coder class listing %s: %v", tool, err)
+		}
+		if got := d.Tools([]string{"coder"}, false); !slices.Equal(got, []string{"replicate_predict", tool, "web_scrape"}) {
+			t.Fatalf("tools = %v, want %s among them", got, tool)
+		}
 	}
-	if got := d.Tools([]string{"coder"}, false); !slices.Equal(got, []string{"replicate_predict", "request_cut", "web_scrape"}) {
-		t.Fatalf("tools = %v, want request_cut among them", got)
+}
+
+// A close's ask holds a reason and evidence of 1 to 4000 bytes each;
+// anything else is refused with the bounds.
+func TestCloseAskRefusal(t *testing.T) {
+	const refusal = "reason and evidence (each 1 to 4000 bytes) are required"
+	long := strings.Repeat("r", 4000)
+	for name, tc := range map[string]struct {
+		reason, evidence, want string
+	}{
+		"both at the bound": {long, long, ""},
+		"no reason":         {"", "e", refusal},
+		"no evidence":       {"r", "", refusal},
+		"a long reason":     {long + "r", "e", refusal},
+		"a long evidence":   {"r", long + "e", refusal},
+	} {
+		if got := CloseAskRefusal(tc.reason, tc.evidence); got != tc.want {
+			t.Errorf("%s: refusal = %q, want %q", name, got, tc.want)
+		}
 	}
 }
 
@@ -1856,6 +1878,9 @@ func TestTakesHold(t *testing.T) {
 		{"queued", "", "sizing/big", true},
 		{"waiting-human", "", "sizing/premium", true},
 		{"waiting-poster", "", "answer-screener/label", true},
+		{"queued", "", "vision/vision", true},
+		{"queued", "s-1", "vision/vision", false},
+		{"done", "", "vision/vision", false},
 		{"queued", "s-1", "sizing/label", false},
 		{"queued", "", "review/big", false},
 		{"waiting-poster", "", "screening/big", false},

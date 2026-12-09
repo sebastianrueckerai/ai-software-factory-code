@@ -65,6 +65,7 @@ func TestSessionToolDescriptions(t *testing.T) {
 		policy.ToolWebScrape:        "A page holds the answer - changelog, docs, an error's explanation? Fetch it as markdown.",
 		policy.ToolEscalate:         "Decision or access you cannot settle yourself? Ask here with 2 to 5 choices. Your session ends. Higher levels answer, up to a human, and the card goes on.",
 		policy.ToolRequestCut:       "You see more work than one card should carry? Say why, name 2 to 5 parts. Your work is pushed, the planner makes cards for the rest.",
+		policy.ToolRequestClose:     "Card needs no change, because its fault is gone or its work is already on main? Say why, show the evidence. The check-in reads your record, then closes the card or tells you to go on.",
 		policy.ToolRequestTool:      "Check needs a program the sandbox lacks? Name its Debian package and why. Your work is pushed, the sandbox's image gets the program, the card starts again.",
 		policy.ToolDeploymentHealth: "Pod of this project crashing or restarting? Read the deployment's state: pods, restarts, last terminations, the hour's events.",
 		policy.ToolManual:           "Learn about the factory you work in: the card flow, the card states, the gates and how a plan becomes a feature.",

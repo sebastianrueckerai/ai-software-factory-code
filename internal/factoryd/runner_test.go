@@ -5624,6 +5624,64 @@ func TestRunSessionCutGoesToTheCheckin(t *testing.T) {
 	}
 }
 
+// closeAsk is an agent's request_close.
+var closeAsk = AgentAsk{Kind: AskClose, Reason: "the upstream failed for a minute", Evidence: "the gateway's log holds no error since 04:09"}
+
+// The agent's close goes to the check-in, which reads the ask and, since
+// the session changed nothing, is offered close: its close stops the
+// session and the card ends closed with the check-in's reason, and no
+// detector's alert.
+func TestRunSessionCloseGoesToTheCheckin(t *testing.T) {
+	runner, hub, kube, _, chat, store, objects := liveRig(t, CheckinResponse{Text: `{"decision":"close","reason":"the gateway serves again"}`})
+	runner.stopWait = 10 * time.Second
+	delivered := make(chan error, 1)
+	go func() {
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			err := runner.EscalateSession(t.Context(), "t2", closeAsk)
+			if !errors.Is(err, ErrNoLiveSession) || time.Now().After(deadline) {
+				delivered <- err
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}()
+	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "factory/big", Close: true}, nil, stoppedWorker("t2"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := <-delivered; err != nil {
+		t.Fatalf("EscalateSession = %v", err)
+	}
+	if chat.calls != 1 {
+		t.Fatalf("chat = %d calls, want one conversation on the close", chat.calls)
+	}
+	in := chat.gots[0].Input
+	for _, want := range []string{"The detector agent_close found: the agent asks to close the card: the upstream failed for a minute. Its evidence: the gateway's log holds no error since 04:09.",
+		"\nclose: the session changed no file.", "The agent asks to close the card. Answer close if"} {
+		if !strings.Contains(in, want) {
+			t.Fatalf("check-in statement misses %q:\n%s", want, in)
+		}
+	}
+	if res.Outcome != OutcomeClosed || res.Reason != "the gateway serves again" || res.Trip != string(TripAgentClose) {
+		t.Fatalf("result = %+v, want closed with the check-in's reason", res)
+	}
+	if len(kube.deletedPods) == 0 {
+		t.Fatal("the worker was not stopped")
+	}
+	if step := timelineStep(t, objects, "t2", "checkin"); step["detector"] != "agent_close" || step["decision"] != "close" {
+		t.Fatalf("check-in step = %v, want the close", step)
+	}
+	if alerts := store.alertRows(); len(alerts) != 0 {
+		t.Fatalf("alerts = %+v, want none: the agent's close trips no detector", alerts)
+	}
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+	if len(hub.comments) != 1 || !strings.Contains(hub.comments[0], "**close** after the agent_close detector tripped") {
+		t.Fatalf("comments = %q, want the check-in's close on the issue", hub.comments)
+	}
+}
+
 // Review Focus 4: the agent's cut that arrives while the check-in on
 // another trip runs does not cut that conversation. Its answer stands, and
 // the cut is the next trip, judged in a conversation of its own.

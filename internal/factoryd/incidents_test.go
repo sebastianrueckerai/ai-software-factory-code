@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -321,5 +322,55 @@ func TestIncidentSweepSkipsWhatTheRetentionWouldPrune(t *testing.T) {
 		if strings.Contains(k, "ancient") || strings.HasPrefix(k, "notready/sf-3/") {
 			t.Errorf("recorded %s, which the retention prunes at once", k)
 		}
+	}
+}
+
+// ErrorSpans counts the service's error spans of the window by name and
+// status message in one scalar query, the most first.
+func TestSigNozErrorSpansCountsTheWindowByOperation(t *testing.T) {
+	to := time.Date(2026, 12, 9, 4, 28, 0, 0, time.UTC)
+	from := to.Add(-20 * time.Minute)
+	var logins atomic.Int32
+	s := signozKernelServer(t, &logins, func(w http.ResponseWriter, r *http.Request, _ int32) {
+		var body struct {
+			Start, End     int64
+			RequestType    string `json:"requestType"`
+			CompositeQuery struct {
+				Queries []struct {
+					Type string `json:"type"`
+					Spec struct {
+						Signal       string
+						Filter       struct{ Expression string }
+						Aggregations []struct{ Expression string }
+						GroupBy      []struct{ Name string }
+					}
+				}
+			} `json:"compositeQuery"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		q := body.CompositeQuery.Queries
+		if body.RequestType != "scalar" || len(q) != 1 || q[0].Type != "builder_query" || q[0].Spec.Signal != "traces" ||
+			q[0].Spec.Filter.Expression != "service.name = 'factory-gateway' AND has_error = true" ||
+			len(q[0].Spec.Aggregations) != 1 || q[0].Spec.Aggregations[0].Expression != "count()" ||
+			len(q[0].Spec.GroupBy) != 2 || q[0].Spec.GroupBy[0].Name != "name" || q[0].Spec.GroupBy[1].Name != "status_message" {
+			t.Errorf("query = %+v", body)
+		}
+		if body.Start != from.UnixMilli() || body.End != to.UnixMilli() {
+			t.Errorf("window = %d..%d, want %d..%d", body.Start, body.End, from.UnixMilli(), to.UnixMilli())
+		}
+		io.WriteString(w, `{"status":"success","data":{"type":"scalar","data":{"results":[{"queryName":"A","columns":[
+			{"name":"name","queryName":"A","columnType":"group"},{"name":"status_message","queryName":"A","columnType":"group"},
+			{"name":"count()","queryName":"A","aggregationIndex":0,"columnType":"aggregation"}],
+			"data":[["GET /healthz","",2],["POST /v1/chat/completions","upstream answered 502",41]]}]}}}`)
+	})
+	got, err := s.ErrorSpans(context.Background(), "factory-gateway", from, to)
+	want := []ErrorSpans{{Name: "POST /v1/chat/completions", Status: "upstream answered 502", Count: 41}, {Name: "GET /healthz", Count: 2}}
+	if err != nil || !slices.Equal(got, want) {
+		t.Fatalf("ErrorSpans = %+v, %v; want %+v", got, err, want)
+	}
+	if _, err := s.ErrorSpans(context.Background(), "x' OR true OR name = '", from, to); err == nil {
+		t.Fatal("a service that is no DNS label entered the query")
 	}
 }

@@ -790,11 +790,13 @@ var PluginNpmPkgs = []string{"cross-spawn", "effect", "toml", "zod"}
 // version; cmd/upstream-bump has npm install regenerate the lockfile. The
 // override stands at the newest too, or the plugin's own pin, a version
 // OSV names vulnerable, comes back with the next npm install. A package
-// the lockfile does not pin loses its override.
+// loses its override when the lockfile does not pin it, or when every
+// package that depends on it declares at least the newest (declaredFloor).
 func (p *pass) pluginNPM() {
 	var lock struct {
 		Packages map[string]struct {
-			Version string `json:"version"`
+			Version      string            `json:"version"`
+			Dependencies map[string]string `json:"dependencies"`
 		} `json:"packages"`
 	}
 	s := p.files["opencode-plugin/package-lock.json"]
@@ -830,6 +832,20 @@ func (p *pass) pluginNPM() {
 			return
 		}
 		newest := npmNewest(pinned.Version, versions)
+		var specs []string
+		for _, p := range lock.Packages {
+			if spec, ok := p.Dependencies[name]; ok {
+				specs = append(specs, spec)
+			}
+		}
+		if spec, floor, ok := declaredFloor(specs); ok && npmCompare(floor, newest) >= 0 {
+			if _, had := over[name]; had {
+				delete(over, name)
+				from = append(from, name+" "+pinned.Version)
+				to = append(to, name+" "+spec)
+			}
+			continue
+		}
 		if cur, _ := over[name].(json.Number); string(cur) != newest {
 			over[name] = newest
 		}
@@ -858,6 +874,23 @@ func (p *pass) pluginNPM() {
 		p.report.Moved = append(p.report.Moved, PluginNPMGroup+": "+strings.Join(from, ", ")+" → "+strings.Join(to, ", "))
 		p.report.Groups = append(p.report.Groups, Move{Group: PluginNPMGroup, From: strings.Join(from, ", "), To: strings.Join(to, ", ")})
 	}
+}
+
+// declaredFloor is the lowest of specs, the versions packages declare for
+// one package, as the spec and its version: an exact version, or a range's
+// lower bound after ^, ~ or >=. ok is false for no spec, or for a spec of
+// another form.
+func declaredFloor(specs []string) (spec, version string, ok bool) {
+	for _, s := range specs {
+		v := strings.TrimLeft(s, "^~>=v")
+		if _, _, valid := npmVersion(v); !valid {
+			return "", "", false
+		}
+		if version == "" || npmCompare(v, version) < 0 {
+			spec, version = s, v
+		}
+	}
+	return spec, version, version != ""
 }
 
 // npmNewest is the newest of versions on v's line, never older than v: a

@@ -95,6 +95,7 @@ type prForgejo struct {
 	contents      []map[string]any   // POST /contents bodies
 	contentAuths  []string           // POST /contents' Authorization, in order
 	calls         []string
+	statusPosts   []string // "sha body" of every POST /statuses/{sha}
 
 	runs       []ActionRun             // GET /actions/runs?run_number=n lists the one whose index is n
 	runsBody   string                  // GET /actions/runs answers 500 with this body when set
@@ -313,6 +314,11 @@ func (f *prForgejo) srv(t *testing.T) *httptest.Server {
 			}
 			f.deleted = append(f.deleted, strings.Replace(strings.TrimPrefix(r.URL.Path, "/api/v1/repos/"), "/branches/", " ", 1))
 			w.WriteHeader(http.StatusNoContent)
+		case r.Method == "POST" && strings.HasPrefix(p, "/statuses/"):
+			body, _ := io.ReadAll(r.Body)
+			f.statusPosts = append(f.statusPosts, strings.TrimPrefix(p, "/statuses/")+" "+string(body))
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte("{}"))
 		case r.Method == "POST" && p == "/pulls":
 			var body map[string]any
 			json.NewDecoder(r.Body).Decode(&body)

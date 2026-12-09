@@ -2,6 +2,7 @@ package factoryd
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -413,6 +414,77 @@ func (s *SigNoz) KernelLines(ctx context.Context, from, to time.Time, podUID str
 		}
 	}
 	return kills, nil
+}
+
+// ErrorSpans is the count of a service's error spans of one operation
+// (the span's name) and status message.
+type ErrorSpans struct {
+	Name, Status string
+	Count        int
+}
+
+// ErrorSpans counts service's error spans in [from, to] by name and status
+// message in one scalar query, the most first.
+func (s *SigNoz) ErrorSpans(ctx context.Context, service string, from, to time.Time) ([]ErrorSpans, error) {
+	if !dnsLabel.MatchString(service) {
+		return nil, fmt.Errorf("error spans: %q is no service name, so no query names it", service)
+	}
+	group := func(name string) map[string]any {
+		return map[string]any{"name": name, "fieldContext": "span", "fieldDataType": "string"}
+	}
+	query := map[string]any{
+		"schemaVersion": "v1",
+		"start":         from.UnixMilli(),
+		"end":           to.UnixMilli(),
+		"requestType":   "scalar",
+		"compositeQuery": map[string]any{"queries": []any{map[string]any{
+			"type": "builder_query",
+			"spec": map[string]any{
+				"name":         "A",
+				"signal":       "traces",
+				"filter":       map[string]any{"expression": "service.name = '" + service + "' AND has_error = true"},
+				"aggregations": []any{map[string]any{"expression": "count()"}},
+				"groupBy":      []any{group("name"), group("status_message")},
+			},
+		}}},
+	}
+	if err := s.lock(ctx); err != nil {
+		return nil, err
+	}
+	defer s.unlock()
+	code, body, err := s.do(ctx, http.MethodPost, "/api/v5/query_range", mustJSON(query))
+	if err != nil {
+		return nil, err
+	}
+	if code != http.StatusOK {
+		return nil, fmt.Errorf("POST /api/v5/query_range: status %d", code)
+	}
+	var out struct {
+		Data struct {
+			Data struct {
+				Results []struct {
+					Data [][]any `json:"data"`
+				} `json:"results"`
+			} `json:"data"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		return nil, fmt.Errorf("POST /api/v5/query_range: %w", err)
+	}
+	var spans []ErrorSpans
+	for _, r := range out.Data.Data.Results {
+		for _, row := range r.Data {
+			if len(row) != 3 {
+				return nil, fmt.Errorf("POST /api/v5/query_range: a row of %d columns, want name, status_message and count", len(row))
+			}
+			name, _ := row[0].(string)
+			status, _ := row[1].(string)
+			n, _ := row[2].(float64)
+			spans = append(spans, ErrorSpans{Name: name, Status: status, Count: int(n)})
+		}
+	}
+	slices.SortStableFunc(spans, func(a, b ErrorSpans) int { return cmp.Compare(b.Count, a.Count) })
+	return spans, nil
 }
 
 func (s *SigNoz) login(ctx context.Context) error {

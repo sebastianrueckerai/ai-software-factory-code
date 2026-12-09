@@ -698,15 +698,15 @@ func PremiumMonthSpentSQL(at string) string {
 }
 
 // preSession are the statuses a card waits in before its session, in
-// which factoryd's label steps run for it: its sizing while it is queued
-// or a human let its screening through, its poster's answer screened while
-// it waits on the poster.
+// which factoryd's label steps and its looks at the issue's images run for
+// it: its sizing while it is queued or a human let its screening through,
+// its poster's answer screened while it waits on the poster.
 var preSession = []string{"queued", "waiting-human", "waiting-poster"}
 
 // TakesHold reports whether a task of status takes r's hold: a running or
 // in-review task any; for factoryd (no session), a card before its
-// session the calls of its label steps (LabelPurposes) and a done task its
-// review.
+// session the calls of its label steps (LabelPurposes) and its looks
+// (PurposeVision), and a done task its review.
 func TakesHold(status string, r HoldRequest) bool {
 	purpose, _, _ := strings.Cut(r.Ref, "/")
 	switch {
@@ -717,7 +717,7 @@ func TakesHold(status string, r HoldRequest) bool {
 	case status == "done":
 		return purpose == PurposeReview
 	}
-	return slices.Contains(preSession, status) && slices.Contains(LabelPurposes, purpose)
+	return slices.Contains(preSession, status) && (slices.Contains(LabelPurposes, purpose) || purpose == PurposeVision)
 }
 
 // now is the clock of the day's and the month's headroom.
@@ -736,7 +736,7 @@ func FreeHeadroom(ctx context.Context, tx *sql.Tx, r HoldRequest) (Free, error) 
 		return Free{}, err
 	}
 	if !TakesHold(t.Status, r) {
-		return Free{}, &Refusal{Decision: "refused_task_status", Reason: fmt.Sprintf("task %s is %s; only a running or in-review task takes a hold, a card before its session its label steps, and a done task its review", r.TaskID, t.Status)}
+		return Free{}, &Refusal{Decision: "refused_task_status", Reason: fmt.Sprintf("task %s is %s. Only a running or in-review task takes a hold. A card before its session takes one for its label steps and its looks at images, and a done task for its review", r.TaskID, t.Status)}
 	}
 	if t.Status == "done" {
 		if _, err := tx.ExecContext(ctx, `UPDATE tasks SET settled_at = NULL WHERE id = $1`, r.TaskID); err != nil {

@@ -97,9 +97,10 @@ type answered struct {
 // alias), each with the model's own answer as the assistant's message and
 // its refusal after it, so the model corrects rather than thinks again; a
 // rung on the model of the rung before it is skipped, and a rung after an
-// answer cut at its limit thinks at low depth. The first call that fails
-// with neither a gateway refusal nor its timeout is made once more on its
-// rung, as a transport error or an upstream 5xx passes. Past the rungs,
+// answer cut at its limit thinks at low depth with the input alone. A
+// first call its timeout cuts counts as a cut answer. The first call that
+// fails with neither a gateway refusal nor its timeout is made once more
+// on its rung, as a transport error or an upstream 5xx passes. Past the rungs,
 // or when a rung finds no time or its call fails, a text over its cap is
 // cut at it; otherwise a rung with no time is a context.DeadlineExceeded,
 // a failed call is the error, and any other fault is rung 4: a
@@ -162,6 +163,12 @@ func (m *SupervisorModel) answer(ctx context.Context, taskID, alias string, time
 				oneMoreCall(ctx, wait)
 				c, dep, err = m.call(ctx, taskID, model, purpose, wait, p.Text(), user, limit, low, tool, more...)
 			}
+		}
+		var late answerTimeout
+		if rung == 0 && errors.As(err, &late) {
+			calls++
+			last = reply{cut: true, faults: []prompts.Fault{{Line: err.Error()}}}
+			continue
 		}
 		if err != nil {
 			if rung > 0 {
@@ -232,7 +239,7 @@ func (m *SupervisorModel) rung(ctx context.Context, taskID string, p prompts.Pro
 
 // reply is one call's answer as the ladder reads it: its arguments with
 // rung 0's repairs made, its faults and repairs, whether it was cut at its
-// limit, and what the model said: its tool call's id and raw arguments,
+// limit or its timeout, and what the model said: its tool call's id and raw arguments,
 // or its text.
 type reply struct {
 	args    []byte
@@ -289,10 +296,14 @@ func (r reply) long() bool {
 	return len(r.faults) > 0
 }
 
-// retry are the messages a rung puts after the input: r as the model said
-// it, its tool call or its text, none for an empty answer, and the refusal
-// as the call's result or the next user message.
+// retry are the messages a rung puts after the input: none for a cut
+// answer, which holds nothing to fix, else r as the model said it, its
+// tool call or its text, none for an empty answer, and the refusal as the
+// call's result or the next user message.
 func (r reply) retry(tool string) []map[string]any {
+	if r.cut {
+		return nil
+	}
 	refusal := tool + ": your answer breaks the tool's schema: call " + tool + " again with each line below fixed and the rest as it was\n" + strings.Join(r.lines(), "\n")
 	if r.callID != "" {
 		return []map[string]any{

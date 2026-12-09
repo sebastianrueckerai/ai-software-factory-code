@@ -383,14 +383,27 @@ func (f *fakeChat) RemoveChatWatch(_ context.Context, repository, login, taskID 
 	return false, nil
 }
 
-func (f *fakeChat) AddChatTimer(_ context.Context, repository, login string, conversation int64, due time.Time, note, taskID, waitsFor string) error {
+func (f *fakeChat) AddChatTimer(_ context.Context, repository, login string, conversation int64, due time.Time, note, taskID, waitsFor string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if n := len(f.watches) + len(f.timers); n >= factoryd.WakeTimersMax {
-		return fmt.Errorf("%w: it holds %d of %d, end one first", factoryd.ErrChatWakeCap, n, factoryd.WakeTimersMax)
+	same := func(t storedTimer) bool {
+		return taskID != "" && t.repository == repository && t.login == login && t.conversation == conversation && t.taskID == taskID
+	}
+	i := slices.IndexFunc(f.timers, same)
+	n := len(f.watches) + len(f.timers)
+	if i >= 0 {
+		n--
+	}
+	if n >= factoryd.WakeTimersMax {
+		return "", fmt.Errorf("%w: it holds %d of %d, end one first", factoryd.ErrChatWakeCap, n, factoryd.WakeTimersMax)
+	}
+	replaced := ""
+	if i >= 0 {
+		replaced = f.timers[i].note
+		f.timers = slices.Delete(f.timers, i, i+1)
 	}
 	f.timers = append(f.timers, storedTimer{repository, login, note, taskID, waitsFor, conversation, due})
-	return nil
+	return replaced, nil
 }
 
 func (f *fakeChat) DropHumanTimers(_ context.Context, repository, login string, conversation int64) error {

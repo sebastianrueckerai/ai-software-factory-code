@@ -341,6 +341,9 @@ const (
 	// card's replan (Replan carries the text for the planner); its work is
 	// pushed and kept.
 	OutcomeReplan SessionOutcome = "replan"
+	// OutcomeClosed: the check-in closed the card, because it needs no
+	// change (Reason says why); the session changed nothing.
+	OutcomeClosed SessionOutcome = "closed"
 	// OutcomeHeld: a human's hold stopped the session (Reason says whose
 	// and why); its work is pushed and kept, Commit its head.
 	OutcomeHeld SessionOutcome = "held"
@@ -348,6 +351,10 @@ const (
 	// how): no session's own fault.
 	OutcomePlatformKilled SessionOutcome = "platform_killed"
 )
+
+// closedNoChange opens the reason of a card the check-in closed, because
+// it needs no change.
+const closedNoChange = "the check-in found nothing to change: "
 
 // StepProviderRefused is the timeline step of a task waiting on the model
 // provider after a refused session.
@@ -444,6 +451,9 @@ type SessionInput struct {
 	// session (versionHoldStop); a run from before it leaves the session
 	// to its end.
 	HoldStop bool `json:",omitempty"`
+	// Close: the run handles OutcomeClosed, so the check-in may close a
+	// card that needs no change (versionSessionClose).
+	Close bool `json:",omitempty"`
 	// RoomWaited: the workflow waited for room in its own step before this
 	// activity (versionRoomStep), so the session claims that room and fails
 	// with errRoomLost when it is gone; a run from before it waits itself.
@@ -706,7 +716,7 @@ func (w TaskWorkflow) Run(ctx workflow.Context, taskID string) (string, error) {
 	run.caseQueue = workflow.GetVersion(ctx, "case-queue", workflow.DefaultVersion, versionCaseQueue)
 	run.queueWaits = workflow.GetVersion(ctx, "queue-waits", workflow.DefaultVersion, versionQueueWaits)
 	run.checksWait = workflow.GetVersion(ctx, "checks-wait", workflow.DefaultVersion, versionChecksWait)
-	run.upstreamCopy = workflow.GetVersion(ctx, "upstream-copy", workflow.DefaultVersion, versionUpstreamCopy)
+	run.upstreamCopy = workflow.GetVersion(ctx, "upstream-copy", workflow.DefaultVersion, versionUpstreamPass)
 	workflow.GetVersion(ctx, "checkin-judgment", versionCheckinJudgment, versionCheckinJudgment)
 	run.surge = workflow.GetVersion(ctx, "surge-resume", workflow.DefaultVersion, versionSurgeResume)
 	run.wipStart = workflow.GetVersion(ctx, "wip-start", workflow.DefaultVersion, versionWipStart)
@@ -718,6 +728,7 @@ func (w TaskWorkflow) Run(ctx workflow.Context, taskID string) (string, error) {
 	run.humanWaitQueue = workflow.GetVersion(ctx, "human-wait-queue", workflow.DefaultVersion, versionHumanWaitQueue)
 	run.roomWindow = workflow.GetVersion(ctx, "room-window", workflow.DefaultVersion, versionRoomWindow)
 	run.holdStop = workflow.GetVersion(ctx, "hold-stop", workflow.DefaultVersion, versionHoldStop)
+	run.sessionClose = workflow.GetVersion(ctx, "session-close", workflow.DefaultVersion, versionSessionClose)
 	run.runningClock = workflow.GetVersion(ctx, "running-clock", workflow.DefaultVersion, versionRunningClock)
 	run.roomStep = workflow.GetVersion(ctx, "room-step", workflow.DefaultVersion, versionRoomStep)
 	run.factoryPRUnbound = workflow.GetVersion(ctx, "factory-pr-unbound", workflow.DefaultVersion, versionFactoryPRUnbound)
@@ -861,6 +872,10 @@ const (
 	// card as a finding and the run goes on. A run from before copies
 	// nothing.
 	versionUpstreamCopy workflow.Version = 1
+	// versionUpstreamPass (change id "upstream-copy"): the upstream pass
+	// (CopyUpstreamHeads) copies the head of every open pull request, so
+	// the run makes no copy call.
+	versionUpstreamPass workflow.Version = 2
 	// versionCheckinJudgment (change id "checkin-judgment"): the check-in
 	// moments of a session pay from the project's chat task, the judgment
 	// budget, and no card stops for its own check-in share. Its minimum is
@@ -950,6 +965,16 @@ const (
 	// its gates judged. Read in mergeAtTurn. A run from before merges that
 	// head and leaves the fold to the next roll.
 	versionFoldBeforeMerge workflow.Version = 1
+	// versionApprovalReverify (change id "approval-reverify"): the approval
+	// wait takes the answer "Check the work again" (ActReverify) and runs
+	// the gates again from the first stage on its head. Read in
+	// awaitApproval. A run from before leaves the answer unread.
+	versionApprovalReverify workflow.Version = 1
+	// versionSessionClose (change id "session-close"): a session asks its
+	// check-in to offer close (SessionInput.Close), and a session the
+	// check-in closes ends the card closed (OutcomeClosed). A run from
+	// before offers no close.
+	versionSessionClose workflow.Version = 1
 	// versionCaseHeld (change id "case-held"): a wait on a case whose face
 	// it does not know keeps each reply newer than every question, after it
 	// read the face from the store (CaseState), so a lost or late case_faced
@@ -1370,6 +1395,9 @@ type taskRun struct {
 	// holdStop: a human's hold stops the session and ends the waits a
 	// running card holds its slot in (versionHoldStop)
 	holdStop workflow.Version
+	// sessionClose: the check-in may close a card that needs no change
+	// (versionSessionClose)
+	sessionClose workflow.Version
 	// runningClock: a session's agent time runs from its pod running, and
 	// the card is charged what its sessions ran (versionRunningClock)
 	runningClock workflow.Version
@@ -2088,6 +2116,7 @@ func (t *taskRun) lifecycle() (string, error) {
 			Findings: slices.Concat(findings, own), Answers: t.answers, PosterInfo: info, AnswerComments: comments, StartRef: startRef, ParentSessionID: parent,
 			ParentStop: parentStop, ParentOutcome: parentOutcome, ParentTrip: parentTrip, ParentDeadEnd: parentDeadEnd,
 			PolicyVersion: t.cfg.PolicyVersion, AgentTime: agentTime, CheckIn: t.cfg.Task.CheckIn, HoldStop: t.holdStop >= versionHoldStop,
+			Close: t.sessionClose >= versionSessionClose,
 		}
 		checkinPending := (t.gateFindings || t.deadFrom != "") && t.cfg.Task.CheckIn > 0
 		var gates *GateResults
@@ -2435,6 +2464,8 @@ func (t *taskRun) lifecycle() (string, error) {
 		case OutcomeHeld:
 			refund()
 			continue
+		case OutcomeClosed:
+			return t.finish("closed", closedNoChange+res.Reason)
 		}
 		startRef = res.Commit
 		if final, why, ok := t.decided(); ok {
@@ -3453,8 +3484,10 @@ func (t *taskRun) autoMerge(commit string, g GateResults, rv Review, met []strin
 // mergeRetryAfter. A press on a plan's integration
 // card runs the criteria gate again for its own criteria and holds for a
 // human's (regate), the gate's stand kept in g, whose AutoMerge met rides
-// the merge.
+// the merge. An answer "Check the work again" runs the gates again
+// (versionApprovalReverify).
 func (t *taskRun) awaitApproval(commit string, g GateResults, covered []string) verdict {
+	reverify := workflow.GetVersion(t.ctx, "approval-reverify", workflow.DefaultVersion, versionApprovalReverify) >= versionApprovalReverify
 	approver := ""
 	var retry workflow.Future
 	var cancelRetry workflow.CancelFunc
@@ -3475,6 +3508,9 @@ func (t *taskRun) awaitApproval(commit string, g GateResults, covered []string) 
 			sel.AddReceive(workflow.GetSignalChannel(t.ctx, SignalToPlan), func(workflow.ReceiveChannel, bool) {})
 		}
 		sel.AddReceive(workflow.GetSignalChannel(t.ctx, SignalCompanionLanded), func(workflow.ReceiveChannel, bool) {})
+		if reverify {
+			sel.AddReceive(workflow.GetSignalChannel(t.ctx, SignalCaseResolved), func(workflow.ReceiveChannel, bool) {})
+		}
 		if retry != nil {
 			sel.AddFuture(retry, func(workflow.Future) { retried = true })
 		}
@@ -3493,6 +3529,9 @@ func (t *taskRun) awaitApproval(commit string, g GateResults, covered []string) 
 		}
 		if t.drainCompanions() {
 			return verdict{recheck: true, reason: "a companion reached its pin"}
+		}
+		if reverify && t.drainReverify() {
+			return verdict{recheck: true, reason: "a human asked to check the work again"}
 		}
 		if t.replans() {
 			if sw, step, ok := t.takeToPlan(); ok {
@@ -4373,11 +4412,11 @@ func (t *taskRun) sessionOptions(remaining time.Duration) workflow.ActivityOptio
 // copyUpstreamTimeout is how long one copy of the build inputs may run.
 const copyUpstreamTimeout = 30 * time.Minute
 
-// copyUpstream copies what commit adds to the build inputs into the store
-// (versionUpstreamCopy); a line the copy cannot make is the card's finding,
-// and the run goes on.
+// copyUpstream copies what commit adds to the build inputs into the store,
+// at versionUpstreamCopy alone; a line the copy cannot make is the card's
+// finding, and the run goes on.
 func (t *taskRun) copyUpstream(commit string) error {
-	if t.upstreamCopy < versionUpstreamCopy || slices.Contains(t.copiedHeads, commit) {
+	if t.upstreamCopy != versionUpstreamCopy || slices.Contains(t.copiedHeads, commit) {
 		return nil
 	}
 	ctx := workflow.WithActivityOptions(t.ctx, workflow.ActivityOptions{
@@ -4598,6 +4637,38 @@ type queuedCase struct {
 	at     time.Time
 }
 
+// queueResolved keeps c, the answer of a case the run does not wait on,
+// for the wait that comes to the case (versionCaseQueue).
+func (t *taskRun) queueResolved(c CaseSignal, at time.Time) {
+	if t.caseQueue < versionCaseQueue {
+		return
+	}
+	if t.resolvedQueue == nil {
+		t.resolvedQueue = map[int64]queuedCase{}
+	}
+	t.resolvedQueue[c.CaseID] = queuedCase{signal: c, at: at}
+}
+
+// drainReverify reads the answers that came during the approval wait
+// (versionApprovalReverify): true when one asks to check the work again
+// (ActReverify). Another answer waits for the wait that comes to its case.
+func (t *taskRun) drainReverify() bool {
+	again := false
+	var done TaskSignal
+	for workflow.GetSignalChannel(t.ctx, SignalCaseResolved).ReceiveAsync(&done) {
+		if c := done.Case; c != nil && c.CaseID != 0 {
+			t.answerBeside(c.CaseID, c.Res)
+			if c.Res.Action == ActReverify {
+				again = true
+			} else {
+				t.queueResolved(*c, done.At)
+			}
+		}
+		done = TaskSignal{}
+	}
+	return again
+}
+
 // ask escalates the task with stop s, whose reason asks question, and the
 // agent's choices, if any: only comments newer than its comment answer
 // it (answerOf). The stop opens its case (OpenTrip). The
@@ -4774,14 +4845,8 @@ func (t *taskRun) awaitAnswer(question string, end waitEnd) (final, why string, 
 					t.insertAnswer(t.resolutionKey(c.CaseID, c.Comment), answerText(c.By, question, cmp.Or(note, res.Sentence()), done.At))
 				}
 				heard = append(heard, c.Comment)
-			case t.caseQueue >= versionCaseQueue && c != nil && c.CaseID != 0:
-				// a case the run does not wait on: another case's answer
-				// waits for the wait that comes to it
-				// (versionCaseQueue)
-				if t.resolvedQueue == nil {
-					t.resolvedQueue = map[int64]queuedCase{}
-				}
-				t.resolvedQueue[c.CaseID] = queuedCase{signal: *c, at: done.At}
+			case c != nil && c.CaseID != 0:
+				t.queueResolved(*c, done.At)
 			}
 			done = TaskSignal{}
 		}

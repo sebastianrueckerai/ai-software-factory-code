@@ -637,3 +637,28 @@ func TestThePluginNpmUnitMovesInsideItsLine(t *testing.T) {
 		t.Errorf("at the newest: changed %v, groups %v, failed %q; want nothing moved", again, report.Groups, report.Failed)
 	}
 }
+
+// An override goes once every package that depends on its package declares
+// at least the override: effect's beta series ends where the plugin pins a
+// release. A declared pin or range floor below the override keeps it.
+func TestThePluginNpmOverrideGoesOnceEveryDeclaredPinReachesIt(t *testing.T) {
+	files := map[string]string{
+		pluginPath: `{"dependencies":{"@opencode-ai/plugin":"1.19.9"},"overrides":{"cross-spawn":"7.1.2","effect":"4.0.0-beta.107","toml":"5.0.1","zod":"4.6.7"}}`,
+		"opencode-plugin/package-lock.json": `{"packages":{
+			"node_modules/@opencode-ai/plugin":{"version":"1.19.9","dependencies":{"effect":"4.0.1","zod":"4.1.8"}},
+			"node_modules/@opencode-ai/sdk":{"version":"1.19.9","dependencies":{"cross-spawn":"7.0.6"}},
+			"node_modules/cross-spawn":{"version":"7.1.2"},
+			"node_modules/effect":{"version":"4.0.0-beta.107","dependencies":{"toml":"^4.1.2"}},
+			"node_modules/toml":{"version":"5.0.1"},
+			"node_modules/zod":{"version":"4.6.7"}}}`,
+	}
+	w, _ := newWeb(npmAnswers)
+	changed, report := Bump(context.Background(), w, files, nil, []string{PluginNPMGroup})
+	want := "{\n  \"dependencies\": {\n    \"@opencode-ai/plugin\": \"1.19.9\"\n  },\n  \"overrides\": {\n    \"cross-spawn\": \"7.1.2\",\n    \"toml\": \"5.0.1\",\n    \"zod\": \"4.6.7\"\n  }\n}\n"
+	if got := changed[pluginPath]; got != want {
+		t.Errorf("package.json:\n%s\nwant\n%s", got, want)
+	}
+	if wantGroups := []Move{{Group: PluginNPMGroup, From: "effect 4.0.0-beta.107", To: "effect 4.0.1"}}; !reflect.DeepEqual(report.Groups, wantGroups) || len(report.Failed) != 0 {
+		t.Errorf("groups %v, failed %q; want %v", report.Groups, report.Failed, wantGroups)
+	}
+}

@@ -266,9 +266,12 @@ type Runner struct {
 	// Imager verifies a project image before a pod runs it
 	// (verifyProjectImage); set before the worker starts.
 	Imager *Imager
-	// Upstream copies what a branch's head adds to the build inputs into
-	// the store before its checks; nil copies nothing
+	// Upstream copies what a pull request's head adds to the build inputs
+	// into the store before its checks; nil copies nothing
 	Upstream *UpstreamPod
+	// copiedHeads are the "repository@head" the upstream pass handled
+	// (CopyUpstreamHeads); only that pass reads and writes it.
+	copiedHeads map[string]bool
 	// Config reads the configuration tree at a commit: the agentdoc pass
 	// hands its pod the tree in force.
 	Config ConfigSource
@@ -310,13 +313,13 @@ type liveSession struct {
 // sessionWorker is a running session's pod and the bearer of its worker's
 // message endpoint; report marks a report session, whose card restarts on
 // no image, cuttable a session whose card the planner can cut (cuttable),
-// and holdStop one whose run takes a held stop (SessionInput.HoldStop).
-// deadline is the session's deadline at its start: a raise only moves it
-// later.
+// closable one whose card its check-in may close (closeOffered), and holdStop
+// one whose run takes a held stop (SessionInput.HoldStop). deadline is the
+// session's deadline at its start: a raise only moves it later.
 type sessionWorker struct {
-	session, ns, pod, token    string
-	report, cuttable, holdStop bool
-	deadline                   time.Time
+	session, ns, pod, token              string
+	report, cuttable, closable, holdStop bool
+	deadline                             time.Time
 }
 
 // ErrNoLiveSession: the task has no session running in this factoryd.
@@ -348,13 +351,18 @@ var ErrNoImageWait = errors.New("this session cannot wait for a new image: finis
 // (cuttable).
 var ErrNoCut = errors.New("this card cannot be cut: finish it as it is, or escalate")
 
+// ErrNoClose refuses the agent's close of a session whose card cannot
+// close (closeOffered).
+var ErrNoClose = errors.New("this card cannot close: it is on a plan, or its branch holds work. Finish the card, or escalate")
+
 // EscalateSession hands an agent's escalate to its task's running
 // session, which stops the way a supervisor's escalate stops it, or its
-// request_cut, which the session's check-in judges. It returns nil only
+// request_cut or request_close, which the session's check-in judges. It returns nil only
 // once the session took the ask; a session that ends or stops first
 // answers ErrNoLiveSession, a report session's request_tool
 // ErrNoImageWait, a request_tool that cannot park ErrImageRequest
-// (admitToolAsk), and a cut of a session that cannot be cut ErrNoCut. A
+// (admitToolAsk), a cut of a session that cannot be cut ErrNoCut, and a
+// close of a session that cannot close ErrNoClose. A
 // session takes one replan ask: a later one answers errReplanAsked at
 // once. It takes one hold ask, and only when its run takes a held stop
 // (SessionInput.HoldStop): a later one answers nil at once, as the session
@@ -388,6 +396,8 @@ func (r *Runner) EscalateSession(ctx context.Context, taskID string, ask AgentAs
 		return ErrNoImageWait
 	case ask.Kind == AskCut && !ls.worker.cuttable:
 		return ErrNoCut
+	case ask.Kind == AskClose && !ls.worker.closable:
+		return ErrNoClose
 	case ask.Kind == AskTool:
 		if err := r.admitToolAsk(ctx, taskID, ask.Tool); err != nil {
 			return err
@@ -841,6 +851,8 @@ type sessionSpec struct {
 	images []harness.IssueImage
 	// holdStop is SessionInput.HoldStop
 	holdStop bool
+	// close is SessionInput.Close
+	close bool
 }
 
 // sessionOutcome is how one sandbox session ended: a clean adapter verdict,
@@ -1442,7 +1454,7 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 		return env.Event, false
 	}
 	// the agent's escalate reaches the session here until it stops
-	escalations, unregister := r.liveSession(t.ID, sessionWorker{session: s.id, ns: ns, pod: podName, token: s.messageToken, report: s.report, cuttable: cuttable(t, s), holdStop: s.holdStop, deadline: deadline})
+	escalations, unregister := r.liveSession(t.ID, sessionWorker{session: s.id, ns: ns, pod: podName, token: s.messageToken, report: s.report, cuttable: cuttable(t, s), closable: closeOffered(s), holdStop: s.holdStop, deadline: deadline})
 	defer unregister()
 	// halt is the stop without its wait: the stop written to the session's
 	// row, the trip abandoned and the pod deleted; false when the session
@@ -1555,15 +1567,15 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 				return true, ctx.Err()
 			}
 		}
-		// the agent's cut during the conversation does not cut it: the
-		// answer stands, and the cut is the next trip of a session that runs
-		// on. A later cut replaces it; a stopping session drops it.
+		// the agent's cut or close during the conversation does not decide
+		// it: the answer stands, and the ask is the next trip of a session
+		// that runs on. A later ask replaces it; a stopping session drops it.
 		var held *AgentAsk
 		defer func(judged TripKind) {
 			switch {
 			case held == nil:
 			case end:
-				log.Printf("task %s: the agent's cut during the check-in for %s is dropped: the session stops", t.ID, judged)
+				log.Printf("task %s: the agent's %s during the check-in for %s is dropped: the session stops", t.ID, held.Kind, judged)
 			default:
 				end, err = onTrip(sup.AgentAsk(*held))
 			}
@@ -1647,7 +1659,7 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 					}
 				case e := <-escalations:
 					esc = &e
-					if e.Kind != AskCut {
+					if !judgedAsk(e.Kind) {
 						cancel()
 						<-answered
 						answering = false
@@ -1659,7 +1671,7 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 					log.Printf("task %s: factoryd stopping cut the check-in for %s", t.ID, trip.Kind)
 					return true, shutdown()
 				}
-				if esc != nil && esc.Kind == AskCut {
+				if esc != nil && judgedAsk(esc.Kind) {
 					held, esc = esc, nil
 				}
 			}
@@ -1700,12 +1712,12 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 		case d.Action == ActionContinue:
 			sup.Resume(time.Now())
 			r.commentDecision(ctx, t, s, trip, d, out.digest, "")
-			if trip.Kind == TripAgentCut {
-				// the agent was told the check-in judges its cut: it hears
-				// the answer, and a failed delivery leaves it working on
-				note := keepWhole(d.Reason)
+			if note := keepOn(trip.Kind, d.Reason); note != "" {
+				// the agent was told the check-in judges its cut or its
+				// close: it hears the answer, and a failed delivery leaves
+				// it working on
 				if err := r.message(ctx, t, s, ns, podName, note); err != nil {
-					log.Printf("task %s: tell the agent its card stays whole: %v", t.ID, err)
+					log.Printf("task %s: tell the agent the check-in's answer to its %s: %v", t.ID, trip.Kind, err)
 				} else {
 					messages = append(messages, note)
 				}
@@ -1935,13 +1947,23 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 	}
 }
 
-// keepWhole is the agent's answer when the check-in judges its cut and
-// lets the session go on: the check-in's reason, and what to do.
-func keepWhole(reason string) string {
+// judgedAsk: the agent's ask of kind goes to the session's check-in.
+func judgedAsk(kind string) bool { return kind == AskCut || kind == AskClose }
+
+// keepOn is the agent's answer when the check-in judges its cut or its
+// close and lets the session go on: the check-in's reason, and what to do.
+// It is "" for every other trip.
+func keepOn(kind TripKind, reason string) string {
 	if reason = strings.TrimSuffix(strings.TrimSpace(reason), "."); reason != "" {
 		reason = ": " + reason
 	}
-	return "The check-in keeps this card whole" + reason + ". Finish it as one card."
+	switch kind {
+	case TripAgentCut:
+		return "The check-in keeps this card whole" + reason + ". Finish it as one card."
+	case TripAgentClose:
+		return "The check-in keeps this card open" + reason + ". Make the change the card asks for."
+	}
+	return ""
 }
 
 // checkinBlock runs the check-in the workflow asked of the session's
@@ -2157,6 +2179,13 @@ func cuttable(t Task, s sessionSpec) bool {
 	return sizeBounded(t, s) && (t.PlanCard() || s.planTrack)
 }
 
+// closeOffered: the check-in may close the session's card, because the run
+// handles the close, the card is outside a plan, and the session starts
+// from the card's base, so its branch holds no work.
+func closeOffered(s sessionSpec) bool {
+	return s.close && s.cardRole == "" && s.startRef == s.base
+}
+
 // checkinLive is the mid-session check-in: a detector tripped, and the
 // check-in decides over the running session from the transcript it reads
 // factoryd-side. Nothing is pushed to the pod — the coding agent needs no
@@ -2172,7 +2201,7 @@ func (r *Runner) checkinLive(ctx context.Context, t Task, s sessionSpec, ns, pod
 	climbs := r.cfg.Models.Stronger != "" && s.model != sessionModel(s.policy, t, r.cfg.Models.Stronger)
 	ask := CheckInAsk{Moment: CheckInSession, ParentSession: s.id,
 		Trip: &TripReport{Detector: trip.Kind, Detail: trip.Detail, Stuck: trip.Stuck, Climbs: climbs}, Messages: messages, Gates: s.lastGates,
-		Replan: cuttable(t, s)}
+		Replan: cuttable(t, s), Close: closeOffered(s) && s.landed.get() == "" && wip.head == "" && wip.unpushed == ""}
 	if r.callModel(t, policy.PurposeCheckin) == "" {
 		d := unjudged(trip, "no model under the check-in's purpose")
 		log.Printf("task %s: no model under the check-in's purpose: %s over %s", t.ID, d.Action, trip.Kind)
@@ -2221,6 +2250,8 @@ func (r *Runner) checkinLive(ctx context.Context, t Task, s sessionSpec, ns, pod
 		return Decision{Action: ActionContinue, Reason: out.Reason}, &out, false
 	case CheckReplan:
 		return Decision{Action: ActionReplan, Reason: out.Reason, Guidance: out.Guidance}, &out, false
+	case ActClose:
+		return Decision{Action: ActionClose, Reason: out.Reason}, &out, false
 	case CheckHandover:
 		if out.Handover == "" && len(out.Verdicts) == 0 {
 			// the refusal shape: the round runs as if no check-in existed
@@ -2731,7 +2762,7 @@ func (r *Runner) recordDecision(ctx context.Context, t Task, s sessionSpec, reco
 		detail["session"] = s.id
 		r.record(ctx, t.ID, "checkin", detail)
 	}
-	if trip.Kind == TripAgentEscalation || trip.Kind == TripAgentInfoRequest || trip.Kind == TripAgentToolRequest || trip.Kind == TripAgentCut || trip.Kind == TripCheckIn || trip.Kind == TripReplan || trip.Kind == TripHold {
+	if trip.Kind == TripAgentEscalation || trip.Kind == TripAgentInfoRequest || trip.Kind == TripAgentToolRequest || trip.Kind == TripAgentCut || trip.Kind == TripAgentClose || trip.Kind == TripCheckIn || trip.Kind == TripReplan || trip.Kind == TripHold {
 		return // the agent's ask (its case is its record; an information request has its alert), a person's replan, a human's hold, or no detector
 	}
 	a := Alert{Kind: AlertSupervisorTrip, Source: string(trip.Kind), TaskID: t.ID, Verdict: tripVerdict(d.Action), ResolvedBy: "checkin",

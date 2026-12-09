@@ -1855,8 +1855,8 @@ func TestCodingDropsItsForms(t *testing.T) {
 // coding guide chunk counts, then the coding and coding-card paragraph totals.
 func TestCodingStandingWords(t *testing.T) {
 	for step, want := range map[string][4]int{
-		"coding":      {0, 456, 93, 549},
-		"coding-card": {0, 456, 100, 556},
+		"coding":      {0, 632, 93, 725},
+		"coding-card": {0, 632, 92, 724},
 	} {
 		p, err := prompts.Build(step, sessionBrief{Brief: harness.TaskBrief{Step: step}, Tag: "T"})
 		if err != nil {

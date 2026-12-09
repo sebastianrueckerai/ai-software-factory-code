@@ -212,9 +212,10 @@ func digestFlags(scrub *redact.Scrubber, d CardDigest, rows cardRows, budget flo
 	// a grant is open until a session pushes, or, on a plan, the planner's
 	// session files a revision; afterNoPush names the first session after
 	// it that ended without a push — never one a provider-limit freeze
-	// emptied, which the limit bought, not the grant. A session whose
-	// agent never ran is no work: it neither closes the grant nor counts
-	// in a run without a push
+	// emptied, which the limit bought, not the grant, and never a report
+	// session that filed its report, which bought that report. A session
+	// whose agent never ran is no work: it neither closes the grant nor
+	// counts in a run without a push
 	granted, afterNoPush := false, ""
 	run, runFirst := 0, ""
 	refusedAt := ""
@@ -253,7 +254,7 @@ func digestFlags(scrub *redact.Scrubber, d CardDigest, rows cardRows, budget flo
 			name := "session " + attempt
 			if s.state == string(OutcomePushed) {
 				granted = false
-			} else if granted && afterNoPush == "" && !d.frozenOver(s.At, next) {
+			} else if granted && afterNoPush == "" && s.state != "reported" && !d.frozenOver(s.At, next) {
 				afterNoPush = name
 			}
 			if s.state != string(OutcomeNoPush) {

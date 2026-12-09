@@ -615,10 +615,12 @@ resources page, a period that recurs and no instant.
   below full auto the plan's guard refuses them, naming `attach_analysis`.
   A wake counts its cases. `watch_card` and `set_timer` refuse a card
   that has ended and name its status: an ended card moves no more, and
-  its end takes the thread's watches and timers of it. `set_timer` takes
-  `waits_for`, what the timer waits for. With `card`, the call names the
-  card in `task_id`, and the timer ends with it. With `time`, the timer
-  waits for its time alone and names no card. With `human`, the thread
+  its end takes the thread's watches and timers of it. A timer that names
+  a card in `task_id` ends with the card, and a thread holds one timer per
+  card: a new timer on the card replaces the earlier one, and the result
+  names the replaced note. `set_timer` takes `waits_for`, what the timer
+  waits for. With `time`, the timer waits for its time alone. With
+  `human`, the thread
   needs an open ask, the reply's own or an earlier one, and the refusal
   says to ask with `ask`, then set the timer. A timer that waits for the
   human fires at its time once the thread holds no open ask, since the
@@ -634,7 +636,7 @@ resources page, a period that recurs and no instant.
   The cards a wake is about are the task ids the Waker passes with it
   and stores on the wake's row (`cards`): a timer's card, a watched
   card, or the cards of the cases handed to rung 2. A wake about no card,
-  a refill's or a timer's that waits for no card, names none, so
+  a refill's or a timer's that names no card, names none, so
   `escalate` in that turn asks for no `task_id`. The inbox line of a
   wake names the same cards.
   A project without a chat token gets no wake; the refusal names
@@ -858,7 +860,9 @@ ready"), which nothing clears; for a factory project:
   `main` and the project file names a `template`, the files of
   `templates/<template>/` of the configuration version in force, rendered
   with Go's `text/template` (delimiters `[[` `]]`, `missingkey=error`, data
-  name, repository, image and each environment's namespace by path), as
+  name, repository, image and each environment's namespace by path; a
+  project whose file registers no `deploy/staging` gets no `deploy/`, and
+  its `ci.yml` runs only the checks), as
   `main`'s first commit by `factory-projects` through the contents API,
   message `Seed from template <template> (registration)`; a repository with
   `main` is never seeded, and without a template the line waits for the
@@ -1035,7 +1039,7 @@ repository the copy starts. `register-project` waits for a copy it
 started and fails while the row still reads copying. The seed gives a source
 whose default branch is not `main` a `main` from it, seeds an empty one
 whole, and otherwise commits only the template's `.forgejo/` files and `AGENTS.md` that the copy lacks,
-with the template's `deploy/` when the copy has none ("Factory workflows",
+with the template's `deploy/` when the copy has none and the project registers staging ("Factory workflows",
 "Factory workflows and manifests"). The row lives until registration
 consumes it or its pull request closes unmerged, however long the review
 takes: each poll, every minute, reads with the `forgejo-config` token the
@@ -1134,7 +1138,12 @@ firing time, the SigNoz link, the value and annotations and the labels
 (fenced, one line each), then, when the service label names a
 Deployment in the alert's namespace, factoryd's reading of it as
 `deployment_health` gives it (fenced, read within 5 s) or one line saying
-why it could not read it, labels `bug` and `state/queued`, and starts its
+why it could not read it, then, when the alert carries a service label, the
+service's error spans from 15 minutes before the alert fired until the
+filing, counted by SigNoz by span name and status message, the most first,
+at most ten lines (fenced, one `/api/v5/query_range` read within 10 s), or
+one line saying that SigNoz holds none or that the read failed, labels
+`bug` and `state/queued`, and starts its
 agent task at the default branch's head (source `alert`, standing
 `telemetry`: the brief marks the text as untrusted; no reproduction: the
 agent brings its own); a firing still resent 30 minutes after its task

@@ -4,6 +4,7 @@
 package bump
 
 import (
+	"cmp"
 	"maps"
 	"regexp"
 	"slices"
@@ -114,6 +115,50 @@ func keyNums(key string) []int {
 		nums = append(nums, i)
 	}
 	return nums
+}
+
+// npmVersion is an npm version's three numbers and its prerelease
+// identifiers. ok is false for any other text.
+func npmVersion(v string) (nums []int, pre []string, ok bool) {
+	core, p, hasPre := strings.Cut(v, "-")
+	if nums = keyNums(core); len(nums) != 3 {
+		return nil, nil, false
+	}
+	if hasPre {
+		pre = strings.Split(p, ".")
+	}
+	return nums, pre, true
+}
+
+// npmCompare orders two npm versions as semver does: by their numbers, a
+// prerelease below its release, then by the prerelease identifiers, a
+// number below a word and numbers by value.
+func npmCompare(a, b string) int {
+	an, ap, _ := npmVersion(a)
+	bn, bp, _ := npmVersion(b)
+	if c := slices.Compare(an, bn); c != 0 {
+		return c
+	}
+	if len(ap) == 0 || len(bp) == 0 {
+		return cmp.Compare(len(bp), len(ap))
+	}
+	for i := range min(len(ap), len(bp)) {
+		x, xerr := strconv.Atoi(ap[i])
+		y, yerr := strconv.Atoi(bp[i])
+		c := strings.Compare(ap[i], bp[i])
+		switch {
+		case xerr == nil && yerr == nil:
+			c = cmp.Compare(x, y)
+		case xerr == nil:
+			c = -1
+		case yerr == nil:
+			c = 1
+		}
+		if c != 0 {
+			return c
+		}
+	}
+	return cmp.Compare(len(ap), len(bp))
 }
 
 func joinNums(nums []int) string {

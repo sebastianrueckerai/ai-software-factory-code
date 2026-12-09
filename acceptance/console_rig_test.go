@@ -2135,8 +2135,8 @@ func (a *AcceptanceRig) RemoveChatWatch(context.Context, string, string, string)
 	return true, nil
 }
 
-func (a *AcceptanceRig) AddChatTimer(context.Context, string, string, int64, time.Time, string, string, string) error {
-	return nil
+func (a *AcceptanceRig) AddChatTimer(context.Context, string, string, int64, time.Time, string, string, string) (string, error) {
+	return "", nil
 }
 
 func (a *AcceptanceRig) DropHumanTimers(context.Context, string, string, int64) error {

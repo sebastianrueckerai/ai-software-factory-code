@@ -764,8 +764,9 @@ type ChatWatch struct {
 
 // ChatTimer is a stored one-shot timer: the Waker wakes its thread with
 // its note when it comes due and the row is gone, so a rearm is a new
-// row. TaskID binds it to a card, whose end takes it with the watch.
-// WaitsFor is what the timer waits for, one of TimerWaits.
+// row. TaskID binds it to a card, whose end takes it with the watch, and
+// a thread holds one timer per card. WaitsFor is what the timer waits
+// for, one of TimerWaits.
 type ChatTimer struct {
 	ID           int64
 	Repository   string
@@ -780,17 +781,16 @@ type ChatTimer struct {
 	AskOpen bool
 }
 
-// What a timer waits for: a card it names (TaskID), its time alone, or
-// the human's answer to its thread's open ask.
+// What a timer waits for: its time alone, or the human's answer to its
+// thread's open ask.
 const (
-	WaitsCard  = "card"
 	WaitsTime  = "time"
 	WaitsHuman = "human"
 )
 
 // TimerWaits are the values of ChatTimer.WaitsFor: the set_timer tool's
 // schema offers them, and chat_timers.waits_for's check holds them.
-var TimerWaits = []string{WaitsCard, WaitsTime, WaitsHuman}
+var TimerWaits = []string{WaitsTime, WaitsHuman}
 
 // wakeCapped is the refusal of an add past a project's cap of watches
 // and timers: it names the count, so the tool's answer carries it.
@@ -851,21 +851,30 @@ func (s *PGStore) RemoveChatWatch(ctx context.Context, repository, login, taskID
 }
 
 // AddChatTimer stores a one-shot timer that wakes the thread
-// conversation with its note at due, bound to taskID's card when it is
-// not empty, waiting for waitsFor, one of TimerWaits: the column's check
-// refuses any other value.
-func (s *PGStore) AddChatTimer(ctx context.Context, repository, login string, conversation int64, due time.Time, note, taskID, waitsFor string) error {
+// conversation with its note at due, waiting for waitsFor, one of
+// TimerWaits: the column's check refuses any other value. A timer with a
+// taskID is bound to that card and replaces the thread's timer on the
+// card, whose note it answers as replaced. The replaced timer's slot is
+// inside the cap.
+func (s *PGStore) AddChatTimer(ctx context.Context, repository, login string, conversation int64, due time.Time, note, taskID, waitsFor string) (replaced string, err error) {
 	var n int
 	if err := s.db.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM chat_watches WHERE repository = $1)
-		+ (SELECT count(*) FROM chat_timers WHERE repository = $1)`, repository).Scan(&n); err != nil {
-		return err
+		+ (SELECT count(*) FROM chat_timers WHERE repository = $1)
+		- (SELECT count(*) FROM chat_timers WHERE repository = $1 AND login = $2 AND conversation = $3 AND task_id = $4)`,
+		repository, login, conversation, taskID).Scan(&n); err != nil {
+		return "", err
 	}
 	if n >= WakeTimersMax {
-		return wakeCapped(n)
+		return "", wakeCapped(n)
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO chat_timers (repository, login, conversation, due_at, note, task_id, waits_for)
-		VALUES ($1, $2, $3, $4, $5, nullif($6, ''), $7)`, repository, login, conversation, due, note, taskID, waitsFor)
-	return err
+	err = s.db.QueryRowContext(ctx, `WITH old AS (
+			DELETE FROM chat_timers WHERE repository = $1 AND login = $2 AND conversation = $3 AND task_id = $6 RETURNING note
+		), added AS (
+			INSERT INTO chat_timers (repository, login, conversation, due_at, note, task_id, waits_for)
+			VALUES ($1, $2, $3, $4, $5, nullif($6, ''), $7)
+		)
+		SELECT coalesce((SELECT note FROM old LIMIT 1), '')`, repository, login, conversation, due, note, taskID, waitsFor).Scan(&replaced)
+	return replaced, err
 }
 
 // DueChatTimers answers repository's timers due by now, the oldest

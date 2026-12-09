@@ -400,6 +400,65 @@ func TestEscalationHandlerCut(t *testing.T) {
 	}
 }
 
+// The agent's request_close reaches the session as a close ask, the reason
+// and the evidence trimmed and no choices, and is recorded. A session whose
+// card cannot close refuses it with a line the agent reads, and nothing is
+// recorded.
+func TestEscalationHandlerClose(t *testing.T) {
+	store := newFakeStore()
+	store.CreateTask(t.Context(), Task{ID: "t-run", Status: "running", Track: "direct"})
+	post := func(s SessionEscalator, body string) (int, string) {
+		rec := httptest.NewRecorder()
+		EscalationHandler(store, s).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/internal/escalations", strings.NewReader(body)))
+		return rec.Code, strings.TrimSpace(rec.Body.String())
+	}
+	s := &fakeSessions{}
+	if code, _ := post(s, `{"task_id":"t-run","kind":"close","reason":" the fault is gone ","evidence":" curl answers 200 ","choices":["a","b"]}`); code != http.StatusAccepted {
+		t.Fatalf("close = %d", code)
+	}
+	if want := (AgentAsk{Kind: AskClose, Reason: "the fault is gone", Evidence: "curl answers 200"}); len(s.asks) != 1 || !reflect.DeepEqual(s.asks[0], want) {
+		t.Fatalf("delivered %+v, want %+v", s.asks, want)
+	}
+	if e := store.intakeEvents; len(e) != 1 || e[0].Kind != IntakeAgentClose || e[0].Author != "agent" || e[0].Body != "the fault is gone\n\nEvidence: curl answers 200" {
+		t.Fatalf("intake events = %+v", e)
+	}
+	for name, body := range map[string]string{
+		"no reason":       `{"task_id":"t-run","kind":"close","reason":" ","evidence":"e"}`,
+		"no evidence":     `{"task_id":"t-run","kind":"close","reason":"r"}`,
+		"a long evidence": fmt.Sprintf(`{"task_id":"t-run","kind":"close","reason":"r","evidence":%q}`, strings.Repeat("e", 4001)),
+	} {
+		if code, _ := post(&fakeSessions{}, body); code != http.StatusBadRequest {
+			t.Errorf("%s = %d, want 400", name, code)
+		}
+	}
+
+	runner := &Runner{}
+	_, unregister := runner.liveSession("t-run", sessionWorker{closable: false})
+	defer unregister()
+	code, body := post(runner, `{"task_id":"t-run","kind":"close","reason":"r","evidence":"e"}`)
+	if code != http.StatusUnprocessableEntity || body != "this card cannot close: it is on a plan, or its branch holds work. Finish the card, or escalate" || len(store.intakeEvents) != 1 {
+		t.Fatalf("close of a session that cannot close = %d %q, intake events %+v; want the refusal and nothing more recorded", code, body, store.intakeEvents)
+	}
+}
+
+// The check-in may close a card only where the run handles the close, the
+// card is outside a plan, and the session starts from the card's base.
+func TestCloseOfferedOnlyOutsideAPlanFromTheBase(t *testing.T) {
+	for name, tc := range map[string]struct {
+		s    sessionSpec
+		want bool
+	}{
+		"from the base":      {sessionSpec{close: true, startRef: "b0", base: "b0"}, true},
+		"a run from before":  {sessionSpec{startRef: "b0", base: "b0"}, false},
+		"a plan's card":      {sessionSpec{close: true, cardRole: RoleFeature, startRef: "b0", base: "b0"}, false},
+		"a branch with work": {sessionSpec{close: true, startRef: "c1", base: "b0"}, false},
+	} {
+		if got := closeOffered(tc.s); got != tc.want {
+			t.Errorf("%s: closeOffered = %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
 // A session that cannot be cut (a direct card without a plan track, a
 // report) refuses the agent's cut with a line it reads: the session runs
 // on and nothing is recorded, while its escalate still reaches it.

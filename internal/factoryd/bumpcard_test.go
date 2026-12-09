@@ -73,7 +73,6 @@ func TestABumpCardEntersReviewFromTheQueue(t *testing.T) {
 				reruns = append(reruns, sha)
 				return "c7r", nil
 			})
-			copied := h.onCopy(nil, nil)
 			order := h.activityOrder()
 			h.signalAfter(time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 2400})
 			if final := h.run(t); final != "done" {
@@ -87,10 +86,6 @@ func TestABumpCardEntersReviewFromTheQueue(t *testing.T) {
 			}
 			if !slices.Equal(reruns, c.reruns) {
 				t.Errorf("re-runs of %v, want %v", reruns, c.reruns)
-			}
-			// the pull request's head is copied before its checks
-			if (*copied)[0] != "c7" || !before(*order, ActivityCopyUpstreamImages, ActivityWaitChecks) {
-				t.Errorf("copies %v, order %v: want c7 copied, then checked", *copied, *order)
 			}
 		})
 	}

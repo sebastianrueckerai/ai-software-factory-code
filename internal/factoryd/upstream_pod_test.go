@@ -24,6 +24,8 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 const (
@@ -1240,6 +1242,24 @@ func copyFindings(t *testing.T, r *Runner) []string {
 	return findings
 }
 
+// openPR is pull request n of sf/repo as Forgejo lists it: its head on a
+// fork, Forgejo's merge base, and no card behind it.
+func openPR(n int, head, mergeBase string) map[string]any {
+	return map[string]any{"number": n, "state": "open", "merge_base": mergeBase, "base": map[string]any{"ref": "main"},
+		"head": map[string]any{"sha": head, "ref": "fix", "repo": map[string]any{"full_name": "someone/fork"}}}
+}
+
+// passRunner is a runner whose one project is sf/repo, with fj's open pull
+// requests and copier u.
+func passRunner(t *testing.T, fj *prForgejo, u *UpstreamPod) *Runner {
+	t.Helper()
+	r := copyRunner(t, prTask, fj, u)
+	v := r.cfg.Policy()
+	v.Tree.Projects = map[string]policy.ProjectConfig{"repo": {Repository: "sf/repo"}}
+	r.cfg.Policy = func() policy.Version { return v }
+	return r
+}
+
 // The activity reads the head's files on the fork, the base's on the
 // repository and the two scripts on main: the pod gets the head's files
 // with main's scripts, never the head's own.
@@ -1272,76 +1292,162 @@ func TestCopyUpstreamImagesActivityHandsThePodTheHeadsFilesAndMainsScripts(t *te
 	}
 }
 
-func TestCopyUpstreamImagesActivityTakesMainsHeadForAnEmptyBase(t *testing.T) {
+// A human's pull request, with no card behind it, gets its head copied: the
+// pass reads the head on the project's repository, the merge base's files
+// and main's two scripts, and posts success for a clean copy.
+func TestUpstreamPassCopiesTheHeadOfAPullRequestWithNoCard(t *testing.T) {
 	u := newUpstreamPod(t)
-	task := prTask
-	task.SHA = ""
-	raw := rawAt(rawAt(map[string]string{}, "sf/repo@m9", headFiles()), "factory-agent/repo@c1", headFiles())
-	r := copyRunner(t, task, &prForgejo{head: "m9", raw: raw}, u)
-	if findings := copyFindings(t, r); len(findings) != 0 {
-		t.Errorf("findings %q, want none", findings)
+	var secret map[string]string
+	podKube(u).run = func(s map[string]string) (string, int32) { secret = s; return "", 0 }
+	head := headFiles()
+	head["upstream-files.txt"] = []byte(nodeLine + "\ntool 2 tool.tgz https://github.com/x/tool.tgz 2222222222222222222222222222222222222222222222222222222222222222\n")
+	raw := rawAt(rawAt(map[string]string{}, "sf/repo@mb", headFiles()), "sf/repo@h1", head)
+	raw["sf/repo@h1:scripts/upstream-copy"] = "the head's own upstream-copy\n"
+	raw["sf/repo@main:scripts/upstream-copy"] = "main's upstream-copy\n"
+	raw["sf/repo@main:scripts/upstream-files"] = "main's upstream-files\n"
+	fj := &prForgejo{raw: raw, open: []map[string]any{openPR(31, "h1", "mb")}}
+	r := passRunner(t, fj, u)
+	if err := r.CopyUpstreamHeads(t.Context()); err != nil {
+		t.Fatal(err)
 	}
-	if got := podKube(u).created; len(got) != 0 {
-		t.Errorf("main's own files ran a pod: %v", got)
+	if secret == nil {
+		t.Fatal("no pod ran")
+	}
+	for key, want := range map[string]string{
+		"upstream-copy": "main's upstream-copy\n", "upstream-files": "main's upstream-files\n",
+		"upstream-files.txt": string(head["upstream-files.txt"]), "upstream-images.txt": goLine + "\n",
+	} {
+		if secret[key] != want {
+			t.Errorf("the pod's %s = %q, want %q", key, secret[key], want)
+		}
+	}
+	want := []string{`h1 {"context":"factory/upstream","description":"the store holds every new line","state":"success"}`}
+	if !slices.Equal(fj.statusPosts, want) {
+		t.Errorf("statuses %q for a clean copy, want %q", fj.statusPosts, want)
 	}
 }
 
-// A head whose files equal its base's, or without upstream-images.txt
-// (another project's repository, or a head that drops the list), runs no
-// pod and asks no login.
-func TestCopyUpstreamImagesActivityUnchangedOrAbsentListRunsNoPod(t *testing.T) {
-	for name, raw := range map[string]map[string]string{
-		"equal":   rawAt(rawAt(map[string]string{}, "sf/repo@base", headFiles()), "factory-agent/repo@c1", headFiles()),
-		"no file": {},
-		"removed": rawAt(map[string]string{}, "sf/repo@base", headFiles()),
-	} {
-		t.Run(name, func(t *testing.T) {
-			u := newUpstreamPod(t)
-			u.OpenBao = &fakeKV{err: fmt.Errorf("no login wanted")}
-			r := copyRunner(t, prTask, &prForgejo{raw: raw}, u)
-			if findings := copyFindings(t, r); len(findings) != 0 {
-				t.Errorf("findings %q, want none", findings)
-			}
-			if got := podKube(u).created; len(got) != 0 {
-				t.Errorf("a pod for nothing new: %v", got)
-			}
-		})
+// Each line the copy cannot make is in the failed status factory/upstream
+// on the head. A head the pass handled is not read again while its pull
+// request is open. After a restart the head is copied again, and a copy
+// that makes every line posts success over the failure. A head whose pull
+// request closed is forgotten.
+func TestUpstreamPassPostsWhatTheCopyCannotMakeOnceAHead(t *testing.T) {
+	u := newUpstreamPod(t)
+	podKube(u).run = func(map[string]string) (string, int32) {
+		return "finding: upstream-copy: docker.io/x:1@sha256:ab: the copy failed\n" +
+			"finding: upstream-files: tool.tgz: its URL does not serve the pinned sha256 abc\n", 1
+	}
+	head := headFiles()
+	head["go.sum"] = []byte("example.com/y v1.0.0 h1:y=\n")
+	raw := rawAt(rawAt(rawAt(map[string]string{}, "sf/repo@mb", headFiles()), "sf/repo@h1", head), "sf/repo@main", copyFiles())
+	fj := &prForgejo{raw: raw, open: []map[string]any{openPR(31, "h1", "mb")}}
+	r := passRunner(t, fj, u)
+	for range 2 {
+		if err := r.CopyUpstreamHeads(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []string{`h1 {"context":"factory/upstream","description":"upstream-copy: docker.io/x:1@sha256:ab: the copy failed; upstream-files: tool.tgz: its URL does not serve the pinned sha256 abc","state":"failure"}`}
+	if !slices.Equal(fj.statusPosts, want) {
+		t.Errorf("statuses %q, want %q", fj.statusPosts, want)
+	}
+	if got := podKube(u).created; len(got) != 1 {
+		t.Errorf("pods %v, want one for the head over two passes", got)
+	}
+	r.copiedHeads = nil
+	podKube(u).run = func(map[string]string) (string, int32) { return "", 0 }
+	if err := r.CopyUpstreamHeads(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	want = append(want, `h1 {"context":"factory/upstream","description":"the store holds every new line","state":"success"}`)
+	if !slices.Equal(fj.statusPosts, want) {
+		t.Errorf("statuses after a restart %q, want %q", fj.statusPosts, want)
+	}
+	fj.mu.Lock()
+	fj.open = nil
+	fj.mu.Unlock()
+	if err := r.CopyUpstreamHeads(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.copiedHeads) != 0 {
+		t.Errorf("remembered %v after the pull request closed, want nothing", r.copiedHeads)
 	}
 }
 
 // A head that holds the list but lacks another file the scripts read gets
-// a finding naming it, and no pod runs.
-func TestCopyUpstreamImagesActivityNamesAFileTheHeadLacks(t *testing.T) {
+// a failed status naming it, and no pod runs.
+func TestUpstreamPassNamesAFileTheHeadLacks(t *testing.T) {
 	u := newUpstreamPod(t)
 	head := headFiles()
 	delete(head, "go.sum")
 	delete(head, "opencode-plugin/package-lock.json")
-	raw := rawAt(rawAt(map[string]string{}, "sf/repo@base", headFiles()), "factory-agent/repo@c1", head)
-	r := copyRunner(t, prTask, &prForgejo{raw: raw}, u)
-	want := []string{"the head holds no go.sum, opencode-plugin/package-lock.json, which the copy reads: nothing was copied"}
-	if findings := copyFindings(t, r); !slices.Equal(findings, want) {
-		t.Errorf("findings %q, want %q", findings, want)
+	raw := rawAt(rawAt(map[string]string{}, "sf/repo@mb", headFiles()), "sf/repo@h1", head)
+	fj := &prForgejo{raw: raw, open: []map[string]any{openPR(31, "h1", "mb")}}
+	if err := passRunner(t, fj, u).CopyUpstreamHeads(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{`h1 {"context":"factory/upstream","description":"the head holds no go.sum, opencode-plugin/package-lock.json, which the copy reads: nothing was copied","state":"failure"}`}
+	if !slices.Equal(fj.statusPosts, want) {
+		t.Errorf("statuses %q, want %q", fj.statusPosts, want)
 	}
 	if got := podKube(u).created; len(got) != 0 {
 		t.Errorf("a pod ran: %v", got)
 	}
 }
 
-func TestCopyUpstreamImagesActivityWithoutCopierDoesNothing(t *testing.T) {
-	r := copyRunner(t, prTask, &prForgejo{}, nil)
-	if findings := copyFindings(t, r); len(findings) != 0 {
-		t.Fatalf("findings %q", findings)
+// A head whose files equal its merge base's, or without
+// upstream-images.txt (another project's repository, or a head that drops
+// the list), runs no pod, asks no login and posts no status. A merge base
+// Forgejo does not name is main's head.
+func TestUpstreamPassUnchangedOrAbsentListRunsNoPod(t *testing.T) {
+	for name, c := range map[string]struct {
+		raw       map[string]string
+		mergeBase string
+	}{
+		"equal":         {rawAt(rawAt(map[string]string{}, "sf/repo@mb", headFiles()), "sf/repo@h1", headFiles()), "mb"},
+		"equal to main": {rawAt(rawAt(map[string]string{}, "sf/repo@m9", headFiles()), "sf/repo@h1", headFiles()), ""},
+		"no file":       {map[string]string{}, "mb"},
+		"removed":       {rawAt(map[string]string{}, "sf/repo@mb", headFiles()), "mb"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			u := newUpstreamPod(t)
+			u.OpenBao = &fakeKV{err: fmt.Errorf("no login wanted")}
+			fj := &prForgejo{raw: c.raw, head: "m9", open: []map[string]any{openPR(31, "h1", c.mergeBase)}}
+			if err := passRunner(t, fj, u).CopyUpstreamHeads(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if got := podKube(u).created; len(got) != 0 {
+				t.Errorf("a pod for nothing new: %v", got)
+			}
+			if len(fj.statusPosts) != 0 {
+				t.Errorf("statuses %q, want none", fj.statusPosts)
+			}
+		})
 	}
 }
 
-func TestCopyUpstreamImagesActivityErrorIsScrubbed(t *testing.T) {
+func TestUpstreamPassWithoutCopierReadsNothing(t *testing.T) {
+	fj := &prForgejo{open: []map[string]any{openPR(31, "h1", "mb")}}
+	if err := passRunner(t, fj, nil).CopyUpstreamHeads(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(fj.calls) != 0 {
+		t.Errorf("calls %v, want none", fj.calls)
+	}
+}
+
+// A copy that errors is scrubbed, posts no status and is tried again at the
+// next pass.
+func TestUpstreamPassErrorIsScrubbedAndTriedAgain(t *testing.T) {
 	u := newUpstreamPod(t)
 	u.OpenBao = &fakeKV{err: fmt.Errorf("get https://user:pass@bao.example/v1/x: Authorization: Bearer abcdefgh12345678")}
 	head := headFiles()
 	head["go.sum"] = []byte("example.com/y v1.0.0 h1:y=\n")
-	raw := rawAt(rawAt(rawAt(map[string]string{}, "sf/repo@base", headFiles()), "factory-agent/repo@c1", head), "sf/repo@main", copyFiles())
-	r := copyRunner(t, prTask, &prForgejo{raw: raw}, u)
-	_, err := execActivity(t, r, ActivityCopyUpstreamImages, "t1", "c1")
+	raw := rawAt(rawAt(rawAt(map[string]string{}, "sf/repo@mb", headFiles()), "sf/repo@h1", head), "sf/repo@main", copyFiles())
+	fj := &prForgejo{raw: raw, open: []map[string]any{openPR(31, "h1", "mb")}}
+	r := passRunner(t, fj, u)
+	err := r.CopyUpstreamHeads(t.Context())
 	if err == nil {
 		t.Fatal("no error")
 	}
@@ -1349,6 +1455,9 @@ func TestCopyUpstreamImagesActivityErrorIsScrubbed(t *testing.T) {
 		if strings.Contains(err.Error(), leak) {
 			t.Errorf("error %q carries %q", err, leak)
 		}
+	}
+	if len(fj.statusPosts) != 0 || len(r.copiedHeads) != 0 {
+		t.Errorf("statuses %q, remembered %v: want none, so the next pass tries again", fj.statusPosts, r.copiedHeads)
 	}
 }
 

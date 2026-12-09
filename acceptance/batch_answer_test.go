@@ -829,8 +829,8 @@ func (f *accBatchChat) RemoveChatWatch(context.Context, string, string, string) 
 	return true, nil
 }
 
-func (f *accBatchChat) AddChatTimer(context.Context, string, string, int64, time.Time, string, string, string) error {
-	return nil
+func (f *accBatchChat) AddChatTimer(context.Context, string, string, int64, time.Time, string, string, string) (string, error) {
+	return "", nil
 }
 
 func (f *accBatchChat) DropHumanTimers(context.Context, string, string, int64) error {

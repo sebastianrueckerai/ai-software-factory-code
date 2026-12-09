@@ -906,8 +906,11 @@ func catchesOfKind(t *testing.T, store *fakeStore, kind string) int {
 	return n
 }
 
-// A delta round whose three calls time out ends refused once, although the pass's own context
-// ends first, because the round's reads and writes run on its own context.
+// A delta round whose three answers time out ends refused once, although the pass's own context
+// ends first, because the round's reads and writes run on its own context. The round's bound
+// holds three calls of 100 ms before its minute of writes. The first answer makes its call and
+// its low-depth call (0 to 200 ms). The second and the third make their first call (200 to
+// 400 ms), and their low-depth call finds no time. Four calls.
 func TestDeltaPassRefusesATimedOutRoundOnceBeyondThePass(t *testing.T) {
 	model := &fakeLiteLLM{content: `{}`, delay: 400 * time.Millisecond}
 	r, store, objs := deltaPassRig(t, model, 100*time.Millisecond)
@@ -920,8 +923,8 @@ func TestDeltaPassRefusesATimedOutRoundOnceBeyondThePass(t *testing.T) {
 	if n := catchesOfKind(t, store, CatchDeltaRefused); n != 1 {
 		t.Fatalf("%d delta_refused marks, want exactly 1", n)
 	}
-	if n := len(model.chats); n != 3 {
-		t.Fatalf("model calls = %d, want 3", n)
+	if n := len(model.chats); n != 4 {
+		t.Fatalf("model calls = %d, want 4", n)
 	}
 	for i, c := range model.chats {
 		if strings.Contains(userMessage(c), `"refused"`) {

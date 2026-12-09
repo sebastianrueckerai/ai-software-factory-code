@@ -384,7 +384,7 @@ func main() {
 		// records of its own Deployments
 		Rolls:     store,
 		LinkHosts: func() []string { return policyLoader.Current().Document.LinkHosts },
-		Flux:      kube, SigNoz: signoz, Metrics: metrics}
+		Flux:      kube, SigNoz: signoz, Spans: signoz, Metrics: metrics}
 	registrar.FluxAlerts = alertIntake.FluxPass
 	// runner pods that do not start raise their causes as alerts
 	ciSpawner.RaiseStarts(alertIntake.RunnerPass)
@@ -482,6 +482,7 @@ func main() {
 	passes.Run(ctx, "monitor_sweep", time.Minute, 4*time.Minute, monitor.Sweep)
 	passes.Run(ctx, "case_wake", 5*time.Second, 4*time.Minute, monitor.WakeCases)
 	passes.Run(ctx, "case_retake", time.Minute, 4*time.Minute, monitor.Retake)
+	passes.Run(ctx, "upstream_copy", time.Minute, 30*time.Minute, runner.CopyUpstreamHeads)
 	passes.Run(ctx, "branch_sweep", time.Hour, 10*time.Minute, func(ctx context.Context) error {
 		return runner.SweepBranches(ctx, time.Now())
 	})

@@ -98,11 +98,13 @@ activities, each with a timeline step and a comment on the pull request:
    class's bigger one (`big` above `small`), rung 3 `premium`, each with
    the model's own answer and the refusal lines after it ("left: 87
    characters, at most 79", "answered in text, not through the answer
-   tool", "cut at the output limit"), a rung on the model of the one
+   tool"), a rung on the model of the one
    before skipped; the follow move's liveness probe, under `digest`,
    asks `small` on every rung. A rung after an answer that stopped at its limit
-   (`finish_reason` `length`: the model thought the limit away) thinks at
-   low depth (`reasoning_effort` `low`), and a verdict that rung gave
+   (`finish_reason` `length`: the model thought the limit away), or after a
+   first call that `limits.supervisor_timeout` cut, thinks at
+   low depth (`reasoning_effort` `low`) and gets the input alone, with no
+   refusal line, and a verdict that rung gave
    carries `thinking: low` beside the model on the `model_review` and
    `audit` steps, and the review, the audit and the judgement name the
    alias that answered. Past rung 3, or when a rung has no time left or
@@ -337,7 +339,10 @@ activities, each with a timeline step and a comment on the pull request:
    keeps the card in review.
 
 The workflow then waits, without a timer, for `approved`, a change
-request, `pr_merged`, `pr_closed` or `issue_closed`. The console approves
+request, `pr_merged`, `pr_closed` or `issue_closed`. The answer
+`reverify` ("Check the work again") to the merge approval runs the
+gates again from the first stage on the same head, and a new approval
+request follows. The console approves
 by submitting the human's APPROVED review through the human's own OAuth
 token, then calling `factoryd.ApproveMerge` (a pending merge request of
 that task and pull request is required), which signals `approved` with
@@ -573,10 +578,14 @@ workspace. It reads the trip, the guidance already delivered, the gates
 and the transcript's tail, and answers `continue` (the detector resets;
 with `guidance`, the guidance goes into the running session through the
 nudge's path), `handover` (the session stops, and its note opens the
-next brief), `replan` on a card that can be cut, or `hand_up`. Code
-refuses an answer that lacks what its decision needs: a `handover` its
-note, a `replan` its `reason`, a `hand_up` its `reason_kind` and its
-`reason`. The face of a hand-up shows the kind's own why line, and the
+next brief), `replan` on a card that can be cut, `close`, or `hand_up`.
+The check-in is offered `close` only when code measures that the session
+changed no file: the run takes the close, the card is outside a plan, the
+session started from the card's base, and its stop pushed no work. A
+`close` stops the session, and the card ends `closed` with the reason
+"the check-in found nothing to change: <reason>". Code refuses an answer
+that lacks what its decision needs: a `handover` its note, a `replan` or
+a `close` its `reason`, a `hand_up` its `reason_kind` and its `reason`. The face of a hand-up shows the kind's own why line, and the
 reason whole in the story, under the check's name. The kind
 `change_needs_human_approval` means that the change
 touches a path of a risk class the policy reserves for a human, and code
@@ -715,8 +724,14 @@ ahead of its sections, outside every quoted block. The card's brief
 Before its run the worker stores the session's whole first message, the
 card's brief with the session's own parts around it, through the
 gateway's `POST /worker/session-brief` on the session's own token, as the
-session's number among the card's sessions (`Store.SessionBriefs`); a
-text the gateway cannot keep fails the start at step `brief`, transient.
+session's number among the card's sessions (`Store.SessionBriefs`). The
+first text of a session stays. A second, different text of the session
+gets 409 from factoryd, which the gateway passes on as 409, and the
+worker starts: a restarted pod finds its session's text stored already.
+Every other text the gateway cannot keep fails the start at step `brief`,
+transient. On `GET /worker/brief` and `POST /worker/session-brief` the
+gateway passes on a refusal of factoryd at its 4xx status, except a 401
+to the gateway's own token, and answers 502 for every other failure.
 Escalate records its
 comment as an `escalation` intake event, and `Reconcile` rebuilds the
 answers from the intake events (every trusted issue comment newer than an

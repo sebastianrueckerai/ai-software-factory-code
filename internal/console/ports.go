@@ -219,7 +219,7 @@ type Chat interface {
 	// cards and its one-shot timers, which the Waker wakes it on
 	AddChatWatch(ctx context.Context, repository, login string, conversation int64, taskID string) error
 	RemoveChatWatch(ctx context.Context, repository, login, taskID string) (bool, error)
-	AddChatTimer(ctx context.Context, repository, login string, conversation int64, due time.Time, note, taskID, waitsFor string) error
+	AddChatTimer(ctx context.Context, repository, login string, conversation int64, due time.Time, note, taskID, waitsFor string) (replaced string, err error)
 	// DropHumanTimers takes the thread's timers that wait for the human,
 	// whose turn a human's row starts (factoryd.PGStore.DropHumanTimers)
 	DropHumanTimers(ctx context.Context, repository, login string, conversation int64) error
