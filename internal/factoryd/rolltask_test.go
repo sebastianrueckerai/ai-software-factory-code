@@ -359,6 +359,8 @@ var (
 	runnerRebuilt2 = imageIndex(runnerImg, "sha256:a9")
 	baseIdx        = imageIndex(sha256Of(`{"img":"base"}`), "sha256:b1")
 	baseNewIdx     = imageIndex(sha256Of(`{"img":"base-new"}`), "sha256:b2")
+	fakeIdx        = imageIndex(sha256Of(`{"img":"fake"}`), "sha256:f1")
+	fakeNewIdx     = imageIndex(sha256Of(`{"img":"fake-new"}`), "sha256:f2")
 )
 
 const (
@@ -913,12 +915,16 @@ func imageGreen(shas ...string) map[string][]map[string]string {
 }
 
 // registryOf serves each index under its digest and under the tags given,
-// each signed as main CI signs what it pushes. The sandbox base is
-// baseIdx, the one k8sManifests pins, at every tag the others are given,
-// unless the tags name its own.
+// each signed as main CI signs what it pushes. The sandbox base and the
+// fake provider are baseIdx and fakeIdx, the ones k8sManifests pins, at
+// every tag the others are given, unless the tags name their own.
 func registryOf(tags map[string]string, indexes ...string) map[string]string {
-	out := map[string]string{"sf/sandbox-base/manifests/" + sha256Of(baseIdx): baseIdx}
-	maps.Copy(out, cosignSigned(testCosignKey, "sf/sandbox-base", sha256Of(baseIdx)))
+	fixed := map[string]string{"sf/sandbox-base": baseIdx, "sf/fake-provider": fakeIdx}
+	out := map[string]string{}
+	for repository, idx := range fixed {
+		out[repository+"/manifests/"+sha256Of(idx)] = idx
+		maps.Copy(out, cosignSigned(testCosignKey, repository, sha256Of(idx)))
+	}
 	for _, image := range []string{"factory-gateway", "opencode-worker", "ci-runner"} {
 		for _, idx := range indexes {
 			out["sf/"+image+"/manifests/"+sha256Of(idx)] = idx
@@ -929,8 +935,10 @@ func registryOf(tags map[string]string, indexes ...string) map[string]string {
 		out[key] = idx
 		repository, tag, _ := strings.Cut(key, "/manifests/")
 		maps.Copy(out, cosignSigned(testCosignKey, repository, sha256Of(idx)))
-		if base := "sf/sandbox-base/manifests/" + tag; tags[base] == "" {
-			out[base] = baseIdx
+		for repository, idx := range fixed {
+			if key := repository + "/manifests/" + tag; tags[key] == "" {
+				out[key] = idx
+			}
 		}
 	}
 	return out
@@ -2579,6 +2587,38 @@ func TestRollerRollsTheSandboxBase(t *testing.T) {
 	}
 }
 
+// The fake provider rolls as the factory's other images do: a commit that
+// changed only its files a roll of it alone, and its bump moves the pin of
+// k8s/fake-provider.yaml and nothing else.
+func TestRollerRollsTheFakeProvider(t *testing.T) {
+	f := &rollForgejo{
+		runs:     []map[string]any{pushRun(57, commitC1, "success")},
+		files:    map[string]map[string]string{codeRepo + "@main": mainPins()},
+		statuses: imageGreen(commitC1),
+		registry: registryOf(map[string]string{
+			"sf/factory-gateway/manifests/c1c1c1c": gwOldIdx,
+			"sf/opencode-worker/manifests/c1c1c1c": workerRebuilt,
+			"sf/ci-runner/manifests/c1c1c1c":       runnerRebuilt,
+			"sf/fake-provider/manifests/c1c1c1c":   fakeNewIdx,
+		}, gwOldIdx, workerOldIdx, runnerIdx),
+	}
+	roller, store, _ := newTestRoller(t, f)
+	if err := roller.poll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	newFake := sha256Of(fakeNewIdx)
+	if len(store.rolls) != 1 || !maps.Equal(store.rolls[0].Changes, map[string]string{"fake-provider": newFake}) ||
+		!strings.HasPrefix(store.rolls[0].Summary, "roll c1c1c1c: fake-provider\n\n") ||
+		!strings.Contains(store.rolls[0].Summary, "\n- fake-provider: "+registryHost+"fake-provider@"+newFake+"\n") {
+		t.Fatalf("roll requests %+v, want one rolling the fake provider alone", store.rolls)
+	}
+	pins := mainPins()["k8s/fake-provider.yaml"]
+	bumped, err := bumpDigest([]byte(pins), "fake-provider", newFake)
+	if want := strings.Replace(pins, "fake-provider@"+sha256Of(fakeIdx)+"\n", "fake-provider@"+newFake+"\n", 1); err != nil || want == pins || string(bumped) != want {
+		t.Fatalf("bumped manifest (%v):\n%s\nwant:\n%s", err, bumped, want)
+	}
+}
+
 // A pin the registry does not hold is no reason to roll nothing. Its target counts as changed,
 // the others are judged as ever, and the new digest still needs the factory's signature.
 func TestRollerRollsAPinTheRegistryDoesNotHold(t *testing.T) {
@@ -3135,10 +3175,12 @@ func TestAwaitRolloutReadsTheDeploymentThroughTheKube(t *testing.T) {
 			"\nci: " + pinned("ci-runner", digestOld) + "\n"
 	}
 	files := map[string]string{
-		"k8s/factoryd.yaml m9":   factorydAt(digestNew),
-		"k8s/factoryd.yaml p9":   factorydAt(digestOld),
-		"k8s/deployment.yaml m9": "image: " + pinned("factory-gateway", digestOld) + "\n",
-		"k8s/deployment.yaml p9": "image: " + pinned("factory-gateway", digestOld) + "\n",
+		"k8s/factoryd.yaml m9":      factorydAt(digestNew),
+		"k8s/factoryd.yaml p9":      factorydAt(digestOld),
+		"k8s/deployment.yaml m9":    "image: " + pinned("factory-gateway", digestOld) + "\n",
+		"k8s/deployment.yaml p9":    "image: " + pinned("factory-gateway", digestOld) + "\n",
+		"k8s/fake-provider.yaml m9": "image: " + pinned("fake-provider", digestOld) + "\n",
+		"k8s/fake-provider.yaml p9": "image: " + pinned("fake-provider", digestOld) + "\n",
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		switch p := req.URL.Path; {
@@ -3355,6 +3397,9 @@ func TestARollNamesOnlyARunTheForgeCanOpen(t *testing.T) {
 	}
 }
 
+// fakeProviderLive is the fake provider's Deployment running main's pin.
+var fakeProviderLive = deploymentJSON("2026-10-20T10:00:00Z", "2026-10-20T10:01:00Z", registryHost+"fake-provider@"+sha256Of(fakeIdx))
+
 // retriedRoller is a roller whose newest run X is the commit the live pins
 // name, its roll request failed before, and whose Deployments are deps.
 func retriedRoller(t *testing.T, deps map[string]string) (*Roller, *fakeStore) {
@@ -3382,6 +3427,7 @@ func TestRollerDoesNotJudgeARetriedRollLiveWhileTheDeploymentsLag(t *testing.T) 
 	roller, store := retriedRoller(t, map[string]string{
 		"factoryd":        deploymentJSON("2026-10-20T10:00:00Z", "2026-10-20T10:01:00Z", lagging),
 		"factory-gateway": deploymentJSON("2026-10-20T10:00:00Z", "2026-10-20T10:01:00Z", old),
+		"fake-provider":   fakeProviderLive,
 	})
 	logs := captureLog(t)
 	if err := roller.poll(context.Background()); err != nil {
@@ -3404,6 +3450,7 @@ func TestRollerJudgesARetriedRollLiveOnceTheDeploymentsRunItsPins(t *testing.T) 
 	roller, store := retriedRoller(t, map[string]string{
 		"factoryd":        factoryd,
 		"factory-gateway": deploymentJSON("2026-10-20T10:00:00Z", "2026-10-20T10:01:00Z", registryHost+"factory-gateway@"+sha256Of(gwOldIdx)),
+		"fake-provider":   fakeProviderLive,
 	})
 	if err := roller.poll(context.Background()); err != nil {
 		t.Fatal(err)

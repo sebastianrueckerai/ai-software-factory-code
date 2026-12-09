@@ -35,9 +35,10 @@ func withCommit(m map[string]string, sha string) map[string]string {
 	return out
 }
 
-// k8sManifests renders the code repository's two manifests pinning the
-// given digests and the sandbox base at baseIdx, shaped like
-// k8s/factoryd.yaml and k8s/deployment.yaml.
+// k8sManifests renders the code repository's three manifests pinning the
+// given digests, the sandbox base at baseIdx and the fake provider at
+// fakeIdx, shaped like k8s/factoryd.yaml, k8s/deployment.yaml and
+// k8s/fake-provider.yaml.
 func k8sManifests(factoryd, gateway, worker, runner string) map[string]string {
 	return map[string]string{
 		"k8s/factoryd.yaml": `apiVersion: v1
@@ -76,6 +77,16 @@ spec:
       containers:
       - name: gateway
         image: ` + registryHost + `factory-gateway@` + gateway + `
+`,
+		"k8s/fake-provider.yaml": `apiVersion: apps/v1
+kind: Deployment
+metadata: {name: fake-provider, namespace: factory}
+spec:
+  template:
+    spec:
+      containers:
+        - name: fake-provider
+          image: ` + registryHost + `fake-provider@` + sha256Of(fakeIdx) + `
 `,
 	}
 }
@@ -116,9 +127,12 @@ func (h *rollHub) forgejo(t *testing.T) *Forgejo {
 		case r.URL.Path == base+"/commits" && q.Get("sha") == "main" && q.Get("path") == "k8s" && q.Get("limit") == "1":
 			fmt.Fprintf(w, `[{"sha":%q,"parents":[{"sha":%q}]}]`, h.head[0], h.head[1])
 		case strings.HasPrefix(r.URL.Path, base+"/raw/"):
-			content, ok := h.manifests[q.Get("ref")][strings.TrimPrefix(r.URL.Path, base+"/raw/")]
+			files, known := h.manifests[q.Get("ref")]
+			content, ok := files[strings.TrimPrefix(r.URL.Path, base+"/raw/")]
 			if !ok {
-				t.Errorf("unexpected read %s", r.URL)
+				if !known {
+					t.Errorf("unexpected read %s", r.URL)
+				}
 				http.NotFound(w, r)
 				return
 			}
@@ -199,8 +213,12 @@ func (f *fakeDeployments) Deployment(ctx context.Context, namespace, name string
 		return Deployment{}, fmt.Errorf("namespace %q", namespace)
 	}
 	f.reads[name]++
+	body, ok := f.json[name]
+	if !ok {
+		return Deployment{}, fmt.Errorf("deployment %s/%s: %w", namespace, name, ErrNotFound)
+	}
 	var d Deployment
-	return d, json.Unmarshal([]byte(f.json[name]), &d)
+	return d, json.Unmarshal([]byte(body), &d)
 }
 
 func (f *fakeDeployments) set(name, body string) {
@@ -378,6 +396,27 @@ func TestRollWatchesLaterCommitsForEveryImage(t *testing.T) {
 	}
 	if got := histograms(t, reader, "factory.roll.duration"); !reflect.DeepEqual(got, map[string]histPoint{"deployment=factoryd": {1, 60}}) {
 		t.Fatalf("roll duration %v, want one factoryd sample of 60 s", got)
+	}
+}
+
+// The commit that adds a target's manifest rolls that target: its parent
+// pins nothing there, and the roll is recorded once the Deployment is live.
+func TestRollRecordsATargetItsCommitAdds(t *testing.T) {
+	added := k8sManifests(digestOld, digestOld, digestWorkerOld, digestRunner)
+	before := maps.Clone(added)
+	delete(before, "k8s/fake-provider.yaml")
+	hub := &rollHub{head: [2]string{rollSHA, rollParent},
+		manifests: map[string]map[string]string{rollParent: before, rollSHA: added},
+		pushed:    map[string]string{rollSHA: "2026-12-09T10:00:00Z"}}
+	deps := &fakeDeployments{reads: map[string]int{}, json: map[string]string{
+		"fake-provider": deploymentJSON("2026-12-09T10:01:00Z", "2026-12-09T10:01:30Z", registryHost+"fake-provider@"+sha256Of(fakeIdx)),
+	}}
+	rolls := &fakeRolls{rows: map[string]Roll{}}
+	steps(t, newTestRollWatcher(t, hub, deps, rolls), 2)
+	want := map[string]Roll{rollSHA + "/fake-provider": {SHA: rollSHA, Image: "fake-provider", Deployment: "fake-provider",
+		PushedAt: at("2026-12-09T10:00:00Z"), AppliedAt: at("2026-12-09T10:01:00Z"), LiveAt: at("2026-12-09T10:01:30Z")}}
+	if !reflect.DeepEqual(rolls.rows, want) {
+		t.Fatalf("rows %+v, want %+v", rolls.rows, want)
 	}
 }
 

@@ -300,8 +300,6 @@ jobs:
       - name: registry login
         run: echo "${{ secrets.REGISTRY_PASSWORD }}" | docker login git.aisoftwarefactory.world -u "${{ secrets.REGISTRY_USER }}" --password-stdin
       - name: build and push the fake provider image
-        # also as :main: the infra repository's fake-provider Deployment
-        # pulls the tag until its first digest is pinned
         run: |
           SHA=${GITHUB_SHA::7}
           EPOCH=$(git log -1 --pretty=%ct -- $(sed -n 's/^fake-provider //p' image-inputs.txt))
@@ -318,7 +316,7 @@ jobs:
           docker buildx build --builder "$B" -f cmd/fake-provider/Dockerfile --build-arg SOURCE_DATE_EPOCH=$EPOCH --metadata-file /tmp/image.json \
             --cache-from type=registry,ref=$CACHE/fake-provider:main,registry.insecure=true \
             --cache-to type=registry,ref=$CACHE/fake-provider:main,mode=max,registry.insecure=true,ignore-error=true \
-            --output "type=image,\"name=git.aisoftwarefactory.world/sf/fake-provider:$SHA,git.aisoftwarefactory.world/sf/fake-provider:main\",push=true,rewrite-timestamp=true" .
+            --output type=image,name=git.aisoftwarefactory.world/sf/fake-provider:$SHA,push=true,rewrite-timestamp=true .
       - name: sign the fake provider image
         # as the gateway's
         env:

@@ -1,0 +1,40 @@
+# The load test's model: cmd/fake-provider, with its canned answers in the
+# image, built by main CI as sf/fake-provider and rolled like the factory's
+# other images. LiteLLM's scripted deployment sends the keys of the loadtest
+# project here.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: fake-provider, namespace: factory}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app.kubernetes.io/name: fake-provider}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: fake-provider}
+    spec:
+      priorityClassName: factory-platform
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile: {type: RuntimeDefault}
+      imagePullSecrets: [{name: forgejo-registry}]
+      containers:
+        - name: fake-provider
+          image: git.aisoftwarefactory.world/sf/fake-provider@sha256:a0951c1966b2a270ce5377860b4e922cf10653f28be98bb59c76395ab9eb68ed
+          ports: [{name: http, containerPort: 8080}]
+          resources:
+            requests: {cpu: 50m, memory: 32Mi}
+            limits: {memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: fake-provider, namespace: factory}
+spec:
+  selector: {app.kubernetes.io/name: fake-provider}
+  ports: [{name: http, port: 8080, targetPort: http}]

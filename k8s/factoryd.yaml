@@ -279,7 +279,7 @@ rules:
 - apiGroups: [apps]
   resources: [deployments]
   verbs: [get]
-  resourceNames: [factoryd, factory-gateway]
+  resourceNames: [factoryd, factory-gateway, fake-provider]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

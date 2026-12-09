@@ -2,6 +2,7 @@ package factoryd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"maps"
@@ -27,16 +28,17 @@ type RollTarget struct {
 	Deployment string
 }
 
-// RollTargets are the factory's own images: main CI's image
-// jobs push factory-gateway (both control-plane binaries), opencode-worker
-// with sandbox-base, its stage without the harness, and ci-runner; the
-// worker, base and runner references are factoryd's env.
+// RollTargets are the images main CI's image jobs push: factory-gateway
+// (both control-plane binaries), opencode-worker with sandbox-base, its
+// stage without the harness, ci-runner, and fake-provider, the load
+// test's model; the worker, base and runner references are factoryd's env.
 var RollTargets = []RollTarget{
 	{Name: "factoryd", File: "k8s/factoryd.yaml", Image: "factory-gateway", Deployment: "factoryd"},
 	{Name: "gateway", File: "k8s/deployment.yaml", Image: "factory-gateway", Deployment: "factory-gateway"},
 	{Name: "worker", File: "k8s/factoryd.yaml", Image: "opencode-worker", Deployment: "factoryd"},
 	{Name: "sandbox-base", File: "k8s/factoryd.yaml", Image: "sandbox-base", Deployment: "factoryd"},
 	{Name: "ci-runner", File: "k8s/factoryd.yaml", Image: "ci-runner", Deployment: "factoryd"},
+	{Name: "fake-provider", File: "k8s/fake-provider.yaml", Image: "fake-provider", Deployment: "fake-provider"},
 }
 
 // pinnedRef finds the one digest-pinned reference to image in a manifest:
@@ -297,9 +299,10 @@ func (w *RollWatcher) judge(ctx context.Context, parent string) error {
 			return err
 		}
 		if parent != "" {
-			if before, err := w.refAt(ctx, parent, t); err != nil {
+			// a target whose manifest the commit adds was pinned nowhere before
+			if before, err := w.refAt(ctx, parent, t); err != nil && !errors.Is(err, ErrNotFound) {
 				return err
-			} else if before == now {
+			} else if err == nil && before == now {
 				continue
 			}
 		}

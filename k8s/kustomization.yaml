@@ -7,6 +7,7 @@ resources:
 - serviceaccount.yaml
 - deployment.yaml
 - factoryd.yaml
+- fake-provider.yaml
 - service.yaml
 # The factory's own SigNoz alert rules, one rule per key:
 # the platform's signoz-objects job applies them bound to namespace factory

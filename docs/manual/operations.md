@@ -613,10 +613,11 @@ Metrics, the duration buckets 5, 10, 30, 60, 120, 300, 600, 900, 1200,
   so the head of a merged pull request stands for its merge commit,
   compared with the merge's first parent; the newest roll task's pull
   request is read by its number, any other among the 50 closed pull
-  requests updated last); for every roll target (factoryd, gateway, worker, ci-runner) whose pinned
-  reference it changed against its parent, it waits until the target's
+  requests updated last); for every roll target (factoryd, gateway, worker, sandbox-base,
+  ci-runner, fake-provider) whose pinned reference it changed against its
+  parent, a manifest the commit adds included, it waits until the target's
   Deployment carries the new reference (an image, or an env value for the
-  worker and the runner, which roll factoryd) and is available on it
+  worker, the sandbox base and the runner, which roll factoryd) and is available on it
   (`NewReplicaSetAvailable` after the `kustomize-controller` apply),
   records one `rolls` row per target (`sha`, `image`, `deployment`, push,
   apply and ready times), emits the three histograms once per Deployment
@@ -957,8 +958,9 @@ port 8090 only.
 ## Ship
 
 CI pushes images by digest. A deploy is a commit that rolls the digests
-in `k8s/factoryd.yaml` and `k8s/deployment.yaml` (factoryd, the gateway,
-`WORKER_IMAGE`, `SANDBOX_BASE_IMAGE` and `CI_RUNNER_IMAGE`), and factoryd opens it as a task of
+in `k8s/factoryd.yaml`, `k8s/deployment.yaml` and `k8s/fake-provider.yaml`
+(factoryd, the gateway, `WORKER_IMAGE`, `SANDBOX_BASE_IMAGE`,
+`CI_RUNNER_IMAGE` and the load test's fake provider), and factoryd opens it as a task of
 source `roll`. Every roll sets `FACTORY_COMMIT` to the commit it is cut
 at, whose build every pin it writes is: the images carry no commit, so a
 commit that changes no image still builds the same digest and rolls nothing. Every minute it reads the code repository's
@@ -973,8 +975,8 @@ a project whose CI runs for a `k8s/` push has its own), stands for it, and
 that run's `current` job compares its commit with `main`'s head outside
 `k8s/` only. A run rolls when its commit is the one `main`'s head was
 tested as, and the roll's branch is then cut at `main`'s head; or when
-its commit holds `main`'s files: its `k8s/deployment.yaml` and
-`k8s/factoryd.yaml` equal `main`'s head's, whole content, since Forgejo
+its commit holds `main`'s files: its `k8s/deployment.yaml`,
+`k8s/factoryd.yaml` and `k8s/fake-provider.yaml` equal `main`'s head's, whole content, since Forgejo
 refuses a roll whose branch edits a line next to one `main` changed, and
 the branch is cut at the run's commit. Either way its pull request's
 checks judge code whose tests passed. Any other run waits, and the log
