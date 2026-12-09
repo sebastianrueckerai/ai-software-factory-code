@@ -86,7 +86,13 @@ func (c *codeIssues) handler(t *testing.T) http.HandlerFunc {
 				return
 			}
 			n, _ := strconv.ParseInt(strings.TrimPrefix(path, "issues/"), 10, 64)
-			c.closed = append(c.closed, n)
+			var in map[string]string
+			if json.NewDecoder(r.Body).Decode(&in); in["body"] != "" {
+				c.issues[n-71] = in["title"] + "\n\n" + in["body"]
+				w.WriteHeader(http.StatusCreated)
+			} else {
+				c.closed = append(c.closed, n)
+			}
 			json.NewEncoder(w).Encode(map[string]any{}) // #nosec G104 -- test stub
 		case r.Method == http.MethodGet && strings.HasSuffix(path, "/labels"):
 			n, _ := strconv.ParseInt(strings.TrimSuffix(strings.TrimPrefix(path, "issues/"), "/labels"), 10, 64)

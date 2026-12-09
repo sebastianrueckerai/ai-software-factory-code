@@ -176,8 +176,8 @@ func (f *bumpForge) handler(t *testing.T, issues http.HandlerFunc) http.HandlerF
 			answer(http.StatusOK, map[string]any{"number": 2400, "state": "open", "head": map[string]any{"sha": "c7", "ref": "factory/x"}})
 		case p == codeRepoAPI+"/issues/71" && r.Method == http.MethodGet:
 			answer(http.StatusOK, map[string]any{"number": 71, "state": "open"})
-		case strings.HasPrefix(p, codeForkAPI+"/git/commits/"):
-			answer(http.StatusOK, map[string]any{"sha": strings.TrimPrefix(p, codeForkAPI+"/git/commits/"), "commit": map[string]any{"message": "Update the fixed versions of outside software every week"}})
+		case strings.HasPrefix(p, codeForkAPI+"/git/commits/") || strings.HasPrefix(p, codeRepoAPI+"/git/commits/"):
+			answer(http.StatusOK, map[string]any{"sha": p[strings.LastIndex(p, "/")+1:], "commit": map[string]any{"message": "Update the fixed versions of outside software every week"}})
 		case p == codeRepoAPI+"/pulls/2400" && r.Method == http.MethodPatch:
 			f.patches = append(f.patches, in)
 			answer(http.StatusCreated, map[string]any{"number": 2400})

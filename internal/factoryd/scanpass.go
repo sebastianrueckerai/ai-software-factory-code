@@ -2,8 +2,6 @@ package factoryd
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
@@ -20,9 +18,9 @@ import (
 // store's copy of OSV's database of due's day (scanDatabase). A finding
 // with a fixed version in a package that a unit of the project's update
 // list names starts a run of the project's update routine for those units
-// (TriggerScan). Every other finding files one human card of the routine,
-// once for each project and vulnerability, whose case goes up the ladder:
-// the project agent, then a human. It returns the run's report and a note.
+// (TriggerScan). Every other finding goes on the project's one human card
+// of the routine (scanCard), whose case goes up the ladder: the project
+// agent, then a human. It returns the run's report and a note.
 func (r *Runner) scanPass(ctx context.Context, rt policy.Routine, n int, due time.Time) (report, note string, err error) {
 	if r.Upstream == nil {
 		return "", "", terminalError("routine %s: the scan runs in the upstream pod, and this factoryd has none", rt.Name)
@@ -152,39 +150,34 @@ func (r *Runner) scanDatabase(ctx context.Context, day string, more []string) (D
 // actOnFindings acts on the findings of p's main at head and returns a
 // line for each act. The findings with a fixed version whose package a
 // unit of the update list names start one run of p's update routine for
-// those units. Every other finding files its card (scanCard).
+// those units. The rest go on p's scan card (scanCard).
 func (r *Runner) actOnFindings(ctx context.Context, rt policy.Routine, n int, due time.Time, p Project, head string, findings []Finding) ([]string, error) {
-	if len(findings) == 0 {
-		return nil, nil
-	}
 	update, units, why, err := r.scanUnits(ctx, p, head, findings)
 	if err != nil {
 		return nil, err
 	}
 	var lines, moved, found []string
+	var left []Finding
 	for _, f := range findings {
 		unit := ""
 		if len(f.Fixed) > 0 {
 			unit = units[f.Package]
 		}
 		if unit == "" {
-			reason := why
-			if len(f.Fixed) == 0 {
-				reason = "No version fixes it."
-			}
-			issue, filed, err := r.scanCard(ctx, rt, n, p, head, f, reason)
-			if err != nil {
-				return nil, err
-			}
-			if filed {
-				lines = append(lines, fmt.Sprintf("%s: %s. Filed card #%d.", p.Name, findingWords(f), issue))
-			}
+			left = append(left, f)
 			continue
 		}
 		if !slices.Contains(moved, unit) {
 			moved = append(moved, unit)
 		}
 		found = append(found, findingWords(f)+", fixed in "+strings.Join(f.Fixed, ", "))
+	}
+	line, err := r.scanCard(ctx, rt, n, p, head, left, why)
+	if err != nil {
+		return nil, err
+	}
+	if line != "" {
+		lines = append(lines, line)
 	}
 	if len(moved) == 0 {
 		return lines, nil
@@ -254,46 +247,131 @@ func findingWords(f Finding) string {
 	return s
 }
 
-// scanCardID is the ID of the card of vulnerability id on project: the
-// scan files it once.
-func scanCardID(project, id string) string {
-	sum := sha256.Sum256([]byte("scan\x00" + project + "\x00" + id))
-	return "t-" + hex.EncodeToString(sum[:6])
+// scanMarker ends the ask of a project's scan card, which a standing
+// question finds.
+const scanMarker = " no update moves"
+
+// scanCard keeps p's one scan card on left, the findings of p's main at
+// head no update moves; why is why no update moves a fixable one. The
+// first finding files the card, which waits for the project agent first; a
+// later scan writes the card's face, and its issue's body, again with the
+// current list; an empty list closes the card. A card a human or the agent
+// closed while findings remain is followed by a new one. It returns the
+// report's line, "" for a card that stays as it was.
+func (r *Runner) scanCard(ctx context.Context, rt policy.Routine, n int, p Project, head string, left []Finding, why string) (string, error) {
+	card, open, err := r.store.StandingQuestion(ctx, p.Repository, scanMarker)
+	if err != nil {
+		return "", err
+	}
+	if len(left) == 0 {
+		if !open {
+			return "", nil
+		}
+		msg := fmt.Sprintf("The daily scan of main %s finds no known vulnerability left that no update moves, so this card closes.", ShortSHA(head))
+		if err := r.timeline.WithdrawAsk(ctx, card, msg, nil); err != nil {
+			return "", err
+		}
+		if err := closeIssueAsFactory(ctx, r.store, r.forgejo, card, msg); err != nil {
+			return "", err
+		}
+		if err := r.store.TransitionTask(ctx, card.ID, humanCardWaits, "done"); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("%s: no known vulnerability is left that no update moves. Closed card %s.", p.Name, ShownName(card)), nil
+	}
+	q := scanQuestion(rt, n, p, head, left, why)
+	if open {
+		changed, err := r.refaceScanCard(ctx, p.Repo(), card, q, left)
+		if err != nil || !changed {
+			return "", err
+		}
+		return fmt.Sprintf("%s: card %s now asks: %s.", p.Name, ShownName(card), q.Ask), nil
+	}
+	t, _, err := fileHumanTask(ctx, r.store, r.forgejo, r.timeline, p.Repo(), q, []string{"routine"},
+		Task{ID: NewTaskID(), Kind: "human", RiskClass: "standard", Source: SourceRoutine, Author: r.forgejo.BotUser, SHA: head}, RoutineDecider(rt.Name, n, rt.Words()))
+	if err != nil {
+		return "", err
+	}
+	log.Printf("routines: %s on %s filed card %s", rt.Name, p.Name, cardName(t))
+	return fmt.Sprintf("%s: %s. Filed card %s.", p.Name, q.Ask, ShownName(t)), nil
 }
 
-// scanCard files the human card of finding f on p's main at head, which
-// waits for the project agent first, unless the scan filed it already:
-// filed false. why is why no update moves it.
-func (r *Runner) scanCard(ctx context.Context, rt policy.Routine, n int, p Project, head string, f Finding, why string) (int64, bool, error) {
-	id := scanCardID(p.Name, f.ID)
-	if t, ok, err := r.store.Task(ctx, id); err != nil || ok {
-		return t.IssueNumber, false, err
+// scanQuestion is the ask of p's scan card on left, the findings of p's
+// main at head no update moves (scanList); why is why no update moves a
+// fixable one.
+func scanQuestion(rt policy.Routine, n int, p Project, head string, left []Finding, why string) HumanQuestion {
+	info := fmt.Sprintf("The daily scan of main %s finds%s", ShortSHA(head), scanList(left))
+	if slices.ContainsFunc(left, func(f Finding) bool { return len(f.Fixed) > 0 }) {
+		info += why + "\n\n"
 	}
-	fixed := "No version fixes it yet."
-	if len(f.Fixed) > 0 {
-		fixed = "Fixed in " + strings.Join(f.Fixed, ", ") + "."
-	}
-	severity := "The database gives it no CVSS score."
-	if f.Severity != "" {
-		severity = "Its CVSS score is " + f.Severity + "."
-	}
-	aliases := ""
-	if len(f.Aliases) > 0 {
-		aliases = " Also known as " + strings.Join(f.Aliases, ", ") + "."
-	}
-	q := HumanQuestion{
-		Ask: fmt.Sprintf("Decide what %s does about %s in %s %s", p.Name, f.ID, f.Package.Name, f.Version),
-		Why: "A known vulnerability stands in main, and no update of the factory moves it away.",
-		Info: fmt.Sprintf("The daily scan found %s in %s %s %s, pinned in %s at main %s. %s %s%s %s\n\nhttps://osv.dev/vulnerability/%s\n\n%s",
-			f.ID, f.Package.Ecosystem, f.Package.Name, f.Version, f.Path, ShortSHA(head), severity, fixed, aliases, why, f.ID, RoutineProvenanceLine(rt.Name, n)),
-		Happened: fmt.Sprintf("The scan of main %s against OSV's database found %s.", ShortSHA(head), findingWords(f)),
+	info += "Each daily scan writes this list again, and the card closes once it is empty.\n\n" + RoutineProvenanceLine(rt.Name, n)
+	count := textutil.Plural(len(left), "known vulnerability", "known vulnerabilities")
+	return HumanQuestion{
+		Ask:      fmt.Sprintf("Decide what %s does about %s%s", p.Name, count, scanMarker),
+		Why:      "Known vulnerabilities stand in main, and no update of the factory moves them away.",
+		Info:     info,
+		Happened: fmt.Sprintf("The scan of main %s against OSV's database found %s%s.", ShortSHA(head), count, scanMarker),
 		Choices:  humanWorkChoices(p.Agents != policy.AgentsNone),
 	}
-	t, issue, err := fileHumanTask(ctx, r.store, r.forgejo, r.timeline, p.Repo(), q, []string{"routine"},
-		Task{ID: id, Kind: "human", RiskClass: "standard", Source: SourceRoutine, Author: r.forgejo.BotUser, SHA: head}, RoutineDecider(rt.Name, n, rt.Words()))
-	if err != nil {
-		return 0, false, err
+}
+
+// scanList is the scan card's list of findings, a line for each package
+// and version with its advisories, each with its fixed versions where OSV
+// names them, between the words that open and close it: a card whose text
+// holds it lists the same findings.
+func scanList(left []Finding) string {
+	type pkg struct {
+		ScanPackage
+		Version string
 	}
-	log.Printf("routines: %s: %s on %s filed card %s", rt.Name, f.ID, p.Name, cardName(t))
-	return issue, true, nil
+	var order []pkg
+	ids := map[pkg][]string{}
+	for _, f := range left {
+		k := pkg{f.Package, f.Version}
+		if _, seen := ids[k]; !seen {
+			order = append(order, k)
+		}
+		id := f.ID
+		if len(f.Fixed) > 0 {
+			id += ", fixed in " + strings.Join(f.Fixed, ", ")
+		}
+		ids[k] = append(ids[k], id)
+	}
+	var b strings.Builder
+	b.WriteString(" these known vulnerabilities, by package:\n\n")
+	for _, k := range order {
+		fmt.Fprintf(&b, "- %s %s %s: %s\n", k.Ecosystem, k.Name, k.Version, strings.Join(ids[k], "; "))
+	}
+	return b.String() + "\n"
+}
+
+// refaceScanCard writes q on open scan card t, unless the card lists left
+// already: the title and body of its issue on repo when it has one, first,
+// so a failed write leaves the card to write again, then its title and
+// text, its live ask with its case and face (AlertOnCard), in one write.
+// It reports whether it wrote; a card whose ask ended since its read keeps
+// its face.
+func (r *Runner) refaceScanCard(ctx context.Context, repo Repo, t Task, q HumanQuestion, left []Finding) (bool, error) {
+	if strings.Contains(t.Objective, scanList(left)) {
+		return false, nil
+	}
+	b := HumanCardText(q, "", false)
+	if t.IssueNumber != 0 {
+		if err := r.forgejo.EditIssue(ctx, repo.Owner, repo.Name, t.IssueNumber, b.Title, IssueText(b)); err != nil {
+			return false, err
+		}
+	}
+	c, err := r.store.NewestAskCase(ctx, t.ID)
+	if err != nil || c.ID == 0 {
+		return false, err
+	}
+	ask, _ := caseAskIn(ctx, r.store, c)
+	card, set, face := AlertOnCard(t, c, q, nil, ask.Detail)
+	card.Objective, face["info"] = IssueObjective(b.Title, b.Body), q.Info
+	if err := r.store.SetAskFace(ctx, card, c.ID, set, face); errors.Is(err, ErrNotFound) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	return true, nil
 }

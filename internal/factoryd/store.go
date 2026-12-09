@@ -486,6 +486,10 @@ type Store interface {
 	// SetCaseFace stores the face keys of case caseID on its newest ask,
 	// in place of the suggestion the ask held before.
 	SetCaseFace(ctx context.Context, caseID int64, keys map[string]any) error
+	// SetAskFace writes card t's objective and why line, merges facts into
+	// its live case caseID and stores face on the case's ask row, in one
+	// transaction; ErrNotFound for an unknown card or a case that ended.
+	SetAskFace(ctx context.Context, t Task, caseID int64, facts, face map[string]any) error
 	// SetQuestionProposal puts rung 2's recommendation and its preselected
 	// action on the face of case caseID: its question_asked row's
 	// recommendation and preselected, and for a case that is no monitor

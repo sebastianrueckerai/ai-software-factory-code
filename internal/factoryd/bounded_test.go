@@ -297,41 +297,23 @@ func TestTaskEndedHandsTheFreedSlotToTheOldestQueuedCard(t *testing.T) {
 	}
 }
 
-// A card parked on a person holds no work slot (roadmap 233): moved to
-// waiting-human it stops counting, so the slot it held frees at once.
-func TestCountAdmittedDropsAWaitingHumanCard(t *testing.T) {
+// A card parked on a person, waiting-human or waiting-poster (a fund after
+// a cap), holds no work slot: it stops counting, so its slot frees at once.
+func TestCountAdmittedDropsACardWaitingOnAPerson(t *testing.T) {
 	ctx := context.Background()
-	store, _, _ := boundedFixture(t, 2,
-		Task{ID: "t-run", Repository: "demo/app", Kind: "agent", Track: "direct", Status: "running"},
-		Task{ID: "t-wh", Repository: "demo/app", Kind: "agent", Track: "direct", Status: "running"})
-	before, err := store.CountAdmitted(ctx, "demo/app")
-	if err != nil || before != 2 {
-		t.Fatalf("admitted before = (%d, %v), want 2", before, err)
-	}
-	if err := store.TransitionTask(ctx, "t-wh", []string{"running"}, "waiting-human"); err != nil {
-		t.Fatal(err)
-	}
-	if n, _ := store.CountAdmitted(ctx, "demo/app"); n != before-1 {
-		t.Fatalf("admitted with a card waiting on a human = %d, want %d (the parked card frees its slot)", n, before-1)
-	}
-}
-
-// waiting-poster parks on a person too: a fund after a cap. It stops
-// counting the same way.
-func TestCountAdmittedDropsAWaitingPosterCard(t *testing.T) {
-	ctx := context.Background()
-	store, _, _ := boundedFixture(t, 2,
-		Task{ID: "t-run", Repository: "demo/app", Kind: "agent", Track: "direct", Status: "running"},
-		Task{ID: "t-wp", Repository: "demo/app", Kind: "agent", Track: "direct", Status: "running"})
-	before, err := store.CountAdmitted(ctx, "demo/app")
-	if err != nil || before != 2 {
-		t.Fatalf("admitted before = (%d, %v), want 2", before, err)
-	}
-	if err := store.TransitionTask(ctx, "t-wp", []string{"running"}, "waiting-poster"); err != nil {
-		t.Fatal(err)
-	}
-	if n, _ := store.CountAdmitted(ctx, "demo/app"); n != before-1 {
-		t.Fatalf("admitted with a card waiting on its poster = %d, want %d (the parked card frees its slot)", n, before-1)
+	for _, status := range []string{"waiting-human", "waiting-poster"} {
+		store, _, _ := boundedFixture(t, 2,
+			Task{ID: "t-run", Repository: "demo/app", Kind: "agent", Track: "direct", Status: "running"},
+			Task{ID: "t-w", Repository: "demo/app", Kind: "agent", Track: "direct", Status: "running"})
+		if before, err := store.CountAdmitted(ctx, "demo/app"); err != nil || before != 2 {
+			t.Fatalf("admitted before = (%d, %v), want 2", before, err)
+		}
+		if err := store.TransitionTask(ctx, "t-w", []string{"running"}, status); err != nil {
+			t.Fatal(err)
+		}
+		if n, _ := store.CountAdmitted(ctx, "demo/app"); n != 1 {
+			t.Errorf("admitted with a card %s = %d, want 1 (the parked card frees its slot)", status, n)
+		}
 	}
 }
 

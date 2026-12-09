@@ -1793,6 +1793,12 @@ func (f *Forgejo) EditPullRequestBody(ctx context.Context, owner, repo string, n
 	return err
 }
 
+// EditIssue sets issue number's title and body as the bot.
+func (f *Forgejo) EditIssue(ctx context.Context, owner, repo string, number int64, title, body string) error {
+	_, err := f.call(ctx, http.MethodPatch, fmt.Sprintf("/api/v1/repos/%s/%s/issues/%d", owner, repo, number), mustJSON(map[string]string{"title": title, "body": body}), http.StatusCreated)
+	return err
+}
+
 // CloseIssue closes issue number as the bot.
 func (f *Forgejo) CloseIssue(ctx context.Context, owner, repo string, number int64) error {
 	payload, err := json.Marshal(map[string]any{"state": "closed"})
