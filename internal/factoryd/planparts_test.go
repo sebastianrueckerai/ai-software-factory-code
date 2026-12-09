@@ -515,8 +515,9 @@ func TestRevertFindings(t *testing.T) {
 }
 
 // RunPlan on a first path runs the map step and the three planner steps in order,
-// each on its own model. Each session files its part, and the last filing is the
-// run's revision. No step reads a comment posted after the wait.
+// each on its own model, and records the path on the timeline. Each session
+// files its part, and the last filing is the run's revision. No step reads a
+// comment posted after the wait.
 func TestRunPlanRunsEachStepOfItsPath(t *testing.T) {
 	r, store, kube := filePlanRig(t)
 	store.intakeEvents = []IntakeEvent{{TaskID: "t-plan", Kind: IntakeInfoRequest, Author: "factoryd", CommentID: 651},
@@ -566,6 +567,15 @@ func TestRunPlanRunsEachStepOfItsPath(t *testing.T) {
 	want := []string{"repo-map@factory/small", "planner-spec@factory/big", "planner-criteria@factory/big", "planner-cards@factory/big"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("sessions %q, want %q", got, want)
+	}
+	var runs []any
+	for _, l := range timelineLines(t, r, "t-plan") {
+		if l["step"] == "plan_run" {
+			runs = append(runs, l["path"])
+		}
+	}
+	if want := []any{[]any{"repo-map", "planner-spec", "planner-criteria", "planner-cards"}}; !reflect.DeepEqual(runs, want) {
+		t.Fatalf("plan_run paths %v, want %v", runs, want)
 	}
 	if env := podEnv(kube.podAt(3)); env["REPO_MAP"] != testMapText || !strings.Contains(env["REPORT_GUIDE"], "What the spec step filed") || !strings.Contains(env["REPORT_GUIDE"], "What the criteria step filed") {
 		t.Fatalf("the cards pod: REPO_MAP %q, guide %q; want the map and both earlier filings", env["REPO_MAP"], env["REPORT_GUIDE"])

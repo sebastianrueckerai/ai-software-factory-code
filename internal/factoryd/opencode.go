@@ -461,6 +461,8 @@ type serveMapper struct {
 	// started are the session's tool calls whose start went out: opencode
 	// sends running again as a call's output streams
 	started map[string]bool
+	// reasoning are the session's reasoning parts, whose deltas go out
+	reasoning map[string]bool
 }
 
 // served is one event's upshot: a run line for the parser, a permission
@@ -476,6 +478,9 @@ func (m *serveMapper) event(data []byte, at time.Time) served {
 		Properties struct {
 			SessionID string          `json:"sessionID"`
 			ID        string          `json:"id"`
+			PartID    string          `json:"partID"`
+			Field     string          `json:"field"`
+			Delta     json.RawMessage `json:"delta"`
 			Part      json.RawMessage `json:"part"`
 			Error     json.RawMessage `json:"error"`
 			Status    struct {
@@ -526,6 +531,18 @@ func (m *serveMapper) event(data []byte, at time.Time) served {
 			return runLine("step_finish", "part", pr.Part)
 		case part.Type == "text" && part.Time.End != 0:
 			return runLine("text", "part", pr.Part)
+		case part.Type == "reasoning" && part.Time.End != 0:
+			delete(m.reasoning, part.ID)
+			return runLine("reasoning", "part", pr.Part)
+		case part.Type == "reasoning":
+			if m.reasoning == nil {
+				m.reasoning = map[string]bool{}
+			}
+			m.reasoning[part.ID] = true
+		}
+	case "message.part.delta":
+		if pr.SessionID == m.session && pr.Field == "text" && m.reasoning[pr.PartID] {
+			return runLine("reasoning_delta", "delta", pr.Delta)
 		}
 	case "session.error":
 		if pr.SessionID == m.session && len(pr.Error) > 0 && string(pr.Error) != "null" {
@@ -1141,9 +1158,13 @@ func buildOpencodeConfig(step string, change policy.StepChange, proxyURL, provid
 type opencodeParser struct {
 	workDir     string // relative file paths resolve here for the content hash
 	pendingText string
-	lastText    string
-	stopped     bool
-	errMsg      string
+	// pendingReasoning is the model step's finished reasoning, thinking
+	// the part in flight and thoughtAt the time of its last thinking event
+	pendingReasoning, thinking string
+	thoughtAt                  time.Time
+	lastText                   string
+	stopped                    bool
+	errMsg                     string
 	// the last model step's finish reason, output and reasoning tokens
 	finish                     string
 	finishOut, finishReasoning float64
@@ -1177,6 +1198,7 @@ func (p *opencodeParser) line(b []byte, emit func(harness.Event)) {
 		Type      string          `json:"type"`
 		Timestamp int64           `json:"timestamp"`
 		Part      json.RawMessage `json:"part"`
+		Delta     string          `json:"delta"`
 		Error     json.RawMessage `json:"error"`
 	}
 	if err := json.Unmarshal(b, &raw); err != nil {
@@ -1203,6 +1225,21 @@ func (p *opencodeParser) line(b []byte, emit func(harness.Event)) {
 		if err := json.Unmarshal(raw.Part, &part); err == nil {
 			p.pendingText += part.Text
 		}
+	case "reasoning":
+		var part struct {
+			Text string `json:"text"`
+		}
+		if err := json.Unmarshal(raw.Part, &part); err == nil && part.Text != "" {
+			p.pendingReasoning = strings.TrimPrefix(p.pendingReasoning+"\n"+part.Text, "\n")
+		}
+		p.thinking, p.thoughtAt = "", time.Time{}
+	case "reasoning_delta":
+		p.thinking += raw.Delta
+		if p.thoughtAt.IsZero() || at.Sub(p.thoughtAt) >= thinkEvery {
+			so := strings.TrimPrefix(p.pendingReasoning+"\n"+p.thinking, "\n")
+			emit(harness.Event{Time: at, Kind: harness.EventThinking, Detail: map[string]any{"text": textutil.Tail(so, maxThinking)}})
+			p.thoughtAt = at
+		}
 	case "step_finish":
 		p.stepFinish(raw.Part, at, emit)
 	case "error":
@@ -1228,7 +1265,8 @@ func (p *opencodeParser) toolRunning(partJSON []byte, at time.Time, emit func(ha
 		ID    string `json:"id"`
 		Tool  string `json:"tool"`
 		State struct {
-			Time struct {
+			Input map[string]any `json:"input"`
+			Time  struct {
 				Start int64 `json:"start"`
 			} `json:"time"`
 		} `json:"state"`
@@ -1238,7 +1276,7 @@ func (p *opencodeParser) toolRunning(partJSON []byte, at time.Time, emit func(ha
 		return
 	}
 	emit(harness.Event{Time: at, Kind: harness.EventToolRunning, Detail: map[string]any{
-		"call_id": part.ID, "tool": part.Tool, "started": part.State.Time.Start}})
+		"call_id": part.ID, "tool": part.Tool, "started": part.State.Time.Start, "args": capArgs(part.State.Input)}})
 }
 
 func (p *opencodeParser) toolUse(partJSON []byte, at time.Time, emit func(harness.Event)) {
@@ -1329,12 +1367,15 @@ func (p *opencodeParser) toolUse(partJSON []byte, at time.Time, emit func(harnes
 				"args_sha256": argsHash(part.State.Input), "duration_ms": duration}})
 		}
 	default:
+		first, _, _ := strings.Cut(part.State.Output, "\n")
 		detail := map[string]any{
 			"tool":        part.Tool,
 			"status":      "completed",
 			"args":        capArgs(part.State.Input),
 			"args_sha256": argsHash(part.State.Input),
 			"duration_ms": duration,
+			"bytes":       len(part.State.Output),
+			"result":      textutil.Truncate(first, maxArgString),
 		}
 		emit(harness.Event{Time: at, Kind: harness.EventToolCall, Detail: detail})
 	}
@@ -1378,6 +1419,14 @@ func (p *opencodeParser) fileChange(path, tool string, duration int64, at time.T
 	}
 	return harness.Event{Time: at, Kind: harness.EventFileChange, Detail: detail}
 }
+
+// thinkEvery is the least time between two thinking events of one
+// reasoning part, and maxThinking the bytes of the reasoning so far one
+// carries, its end.
+const (
+	thinkEvery  = 5 * time.Second
+	maxThinking = 16 << 10
+)
 
 const (
 	maxOutputTail = 4 << 10  // bytes of a command's output an event carries
@@ -1465,6 +1514,10 @@ func (p *opencodeParser) stepFinish(partJSON []byte, at time.Time, emit func(har
 		detail["text"] = p.pendingText
 		p.lastText = p.pendingText
 		p.pendingText = ""
+	}
+	if p.pendingReasoning != "" {
+		detail["reasoning"] = p.pendingReasoning
+		p.pendingReasoning = ""
 	}
 	p.finish, p.finishOut, p.finishReasoning = part.Reason, part.Tokens.Output, part.Tokens.Reasoning
 	if part.Reason == "stop" {

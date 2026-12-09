@@ -3000,6 +3000,7 @@ func (r *Runner) RunPlan(ctx context.Context, taskID, model string, pin int64, f
 		}
 	}
 	path := planPath(shape, last, step, pending)
+	r.record(ctx, taskID, "plan_run", map[string]any{"path": path})
 	draft, err := r.planDraftState(ctx, taskID, path)
 	if err != nil {
 		return PlanResult{}, err
