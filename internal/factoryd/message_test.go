@@ -31,14 +31,18 @@ import (
 // fakeWorkerEndpoint is a worker's message endpoint answering status. It
 // records POST /message's text, POST /push's token and POST /proofs's
 // list; onPush runs at each POST /push, and a token taken (204) lets a
-// log held at tokenLogs go on.
+// log held at tokenLogs go on. Like the worker's handler, it builds each
+// message's prompt from its step and text, and answers 400 when the
+// profile cannot render the text.
 type fakeWorkerEndpoint struct {
 	mu     sync.Mutex
 	status int
 	auth   []string
 	texts  []string
-	// steps are the prompt steps of the messages, in order
+	// steps and models are the prompt step and the model of the messages,
+	// in order
 	steps  []string
+	models []string
 	briefs []string // the raw body of each POST /brief
 	lists  []string // the raw body of each POST /proofs
 	onPush func()
@@ -58,6 +62,7 @@ func (f *fakeWorkerEndpoint) start(t *testing.T, r *Runner) {
 		var in struct {
 			Step     string         `json:"step"`
 			Text     string         `json:"text"`
+			Model    string         `json:"model"`
 			Token    string         `json:"token"`
 			Session  string         `json:"session"`
 			Record   string         `json:"record"`
@@ -67,11 +72,20 @@ func (f *fakeWorkerEndpoint) start(t *testing.T, r *Runner) {
 		}
 		b, _ := io.ReadAll(req.Body)
 		json.Unmarshal(b, &in)
+		// the worker builds the step's prompt again before the harness
+		// sees the message: a text the step's profile cannot render is 400
+		refused := ""
+		if req.Method == http.MethodPost && req.URL.Path == "/message" {
+			if _, err := prompts.Build(in.Step, in.Text); err != nil {
+				refused = err.Error()
+			}
+		}
 		f.mu.Lock()
 		f.auth = append(f.auth, req.Header.Get("Authorization"))
 		f.texts = append(f.texts, req.Method+" "+req.URL.Path+" "+in.Text+in.Token+in.Session+in.Record+in.Handover+in.Name)
 		if req.URL.Path == "/message" {
 			f.steps = append(f.steps, in.Step)
+			f.models = append(f.models, in.Model)
 		}
 		switch req.URL.Path {
 		case "/brief":
@@ -87,6 +101,10 @@ func (f *fakeWorkerEndpoint) start(t *testing.T, r *Runner) {
 			}
 		}
 		f.mu.Unlock()
+		if refused != "" {
+			http.Error(w, refused, http.StatusBadRequest)
+			return
+		}
 		if req.URL.Path == "/tool" {
 			if args, err := json.Marshal(in.Args); err == nil {
 				f.mu.Lock()
@@ -460,11 +478,86 @@ func TestCommandsBufferedDuringTheCheckinDoNotCount(t *testing.T) {
 }
 
 // A stuck trip's handover climbs in place on the start rung: the judge
-// says the session is stuck, code picks the model. The
-// worker gets the judge's note with the stronger model, and the session
-// goes on to push. TestRunSessionCheckinMessageArmsStuckRule is the stop
-// where no climb is possible.
+// says the session is stuck, code picks the model. The worker gets the
+// climb as the supervisor's guidance, under the profile that renders
+// plain text, with the stronger model, and the session goes on to push:
+// a direct card's session and a plan card's alike, whose start profiles
+// render a brief and refuse text. TestRunSessionCheckinMessageArmsStuckRule
+// is the stop where no climb is possible.
 func TestStuckTripHandoverClimbs(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		card bool // a plan's card: its session's step is coding-card
+	}{{name: "a direct card"}, {name: "a plan's card", card: true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			task := supervisedTask("t2")
+			profile := "coding"
+			if tc.card {
+				task.Parent, task.Source, task.PlanKey = "t-plan", SourcePlan, "links-api"
+				profile = "coding-card"
+			}
+			kube, objects := newFakeKube(), &fakeObjectStore{}
+			runner, hub, store := newTestRunner(t, task, kube, objects)
+			if tc.card {
+				store.tasks["t-plan"] = Task{ID: "t-plan", Kind: "agent", Status: "done", Track: policy.TrackPlan, Process: "spec", Repository: "sf/repo"}
+				store.AddPlanRevision(t.Context(), "t-plan", json.RawMessage(planJSON(t, testPlan())), "s1")
+			}
+			chat := &scriptedChat{answers: []CheckinResponse{
+				{Text: `{"decision":"continue","guidance":"use the store's New"}`},
+				{Text: `{"decision":"handover","handover":"switch to the edit"}`},
+			}}
+			runner.Checkin = chat
+			worker := &fakeWorkerEndpoint{status: http.StatusNoContent}
+			worker.start(t, runner)
+
+			logs := commands(0, 24) + commands(24, 24) + pushedLine("c1") + "\n" + resultLine(true, "pushed")
+			res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "factory/small"}, nil, logs)
+			if err != nil || res.Outcome != OutcomePushed || res.Commit != "c1" || res.Model != "factory/big" || res.CheckIn != nil {
+				t.Fatalf("result = (%+v, %v), want c1 pushed on the stronger model", res, err)
+			}
+			if chat.calls != 2 {
+				t.Fatalf("check-in conversations = %d, want 2", chat.calls)
+			}
+			worker.mu.Lock()
+			texts, steps, models := withoutWipAsks(worker.texts), slices.Clone(worker.steps), slices.Clone(worker.models)
+			worker.mu.Unlock()
+			want := []string{"POST /brief ", "POST /message use the store's New",
+				"POST /message factoryd: this session continues on the stronger model, big: switch to the edit. Carry on from where you are."}
+			if !slices.Equal(texts, want) {
+				t.Fatalf("worker got %q, want %q", texts, want)
+			}
+			if got := podEnv(kube.podAt(0))["STEP"]; got != profile {
+				t.Fatalf("the pod's STEP = %q, want %s, the start profile the worker refuses plain text under", got, profile)
+			}
+			if want := []string{"supervisor-guidance", "supervisor-guidance"}; !slices.Equal(steps, want) {
+				t.Fatalf("message steps = %q, want both messages as the supervisor's guidance, not the session's start profile %s", steps, profile)
+			}
+			if want := []string{"", "factory/big"}; !slices.Equal(models, want) {
+				t.Fatalf("message models = %q, want the climb alone to name the stronger model", models)
+			}
+			if store.tasks["t2"].ModelAlias != "big" {
+				t.Fatalf("model_alias = %q, want the stronger alias for the gateway", store.tasks["t2"].ModelAlias)
+			}
+			step := timelineStep(t, objects, "t2", "model_switched")
+			if step["from"] != "small" || step["to"] != "big" || step["trip"] != "repetition" || step["reason"] != "switch to the edit" {
+				t.Fatalf("model_switched step = %v", step)
+			}
+			if step := timelineStep(t, objects, "t2", "checkin"); step["decision"] != CheckHandover || step["called"] != true {
+				t.Fatalf("last check-in step = %v, want the judge's handover", step)
+			}
+			if n := len(hub.comments); n != 2 || !strings.Contains(hub.comments[1], "**retry_stronger**") ||
+				!strings.Contains(hub.comments[1], "\nGuidance: switch to the edit\n\nThe session continues on the stronger model from here, without a new session.") {
+				t.Fatalf("comments = %q, want the message and the climb", hub.comments)
+			}
+		})
+	}
+}
+
+// A switch the worker refuses is no switch: the alias goes back to the
+// rung the session ran on, nothing records model_switched, and the
+// session ends as the climb's stop, whose next session starts on the
+// stronger model from the work in progress.
+func TestStuckTripHandoverRefusedRestoresTheAlias(t *testing.T) {
 	objects := &fakeObjectStore{}
 	runner, hub, store := newTestRunner(t, supervisedTask("t2"), newFakeKube(), objects)
 	chat := &scriptedChat{answers: []CheckinResponse{
@@ -474,42 +567,30 @@ func TestStuckTripHandoverClimbs(t *testing.T) {
 	runner.Checkin = chat
 	worker := &fakeWorkerEndpoint{status: http.StatusNoContent}
 	worker.start(t, runner)
+	// the worker refuses the climb alone: the stuck trip's conversation
+	// ends before the climb is posted, and the guidance before it was taken
+	chat.onCall = func() {
+		if chat.calls == 2 {
+			worker.mu.Lock()
+			worker.status = http.StatusBadRequest
+			worker.mu.Unlock()
+		}
+	}
 
-	logs := commands(0, 24) + commands(24, 24) + pushedLine("c1") + "\n" + resultLine(true, "pushed")
+	logs := commands(0, 24) + commands(24, 24) + pushedLine("c-wip") + "\n" + resultLine(false, "stopped")
 	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "factory/small"}, nil, logs)
-	if err != nil || res.Outcome != OutcomePushed || res.Commit != "c1" || res.Model != "factory/big" || res.CheckIn != nil {
-		t.Fatalf("result = (%+v, %v), want c1 pushed on the stronger model", res, err)
+	if err != nil || res.Outcome != OutcomeRetryStronger || res.Trip != string(TripRepetition) || res.Commit != "c-wip" || res.Model != "factory/small" {
+		t.Fatalf("result = (%+v, %v), want the climb's stop: retry_stronger on repetition with c-wip, on the model it ran on", res, err)
 	}
-	if chat.calls != 2 {
-		t.Fatalf("check-in conversations = %d, want 2", chat.calls)
+	if alias := store.tasks["t2"].ModelAlias; alias != "small" {
+		t.Fatalf("model_alias = %q, want the start rung's alias back", alias)
 	}
-	worker.mu.Lock()
-	texts := withoutWipAsks(worker.texts)
-	worker.mu.Unlock()
-	want := []string{"POST /brief ", "POST /message use the store's New",
-		"POST /message factoryd: this session continues on the stronger model, big: switch to the edit. Carry on from where you are."}
-	if !slices.Equal(texts, want) {
-		t.Fatalf("worker got %q, want %q", texts, want)
-	}
-	worker.mu.Lock()
-	steps := slices.Clone(worker.steps)
-	worker.mu.Unlock()
-	if len(steps) != 2 || steps[1] != "coding" {
-		t.Fatalf("message steps = %q, want the climb to name the session's step like the guidance before it", steps)
-	}
-	if store.tasks["t2"].ModelAlias != "big" {
-		t.Fatalf("model_alias = %q, want the stronger alias for the gateway", store.tasks["t2"].ModelAlias)
-	}
-	step := timelineStep(t, objects, "t2", "model_switched")
-	if step["from"] != "small" || step["to"] != "big" || step["trip"] != "repetition" || step["reason"] != "switch to the edit" {
-		t.Fatalf("model_switched step = %v", step)
-	}
-	if step := timelineStep(t, objects, "t2", "checkin"); step["decision"] != CheckHandover || step["called"] != true {
-		t.Fatalf("last check-in step = %v, want the judge's handover", step)
+	if tl := string(objGet(objects, "sessions/t2/timeline.jsonl")); strings.Contains(tl, `"step":"model_switched"`) {
+		t.Fatalf("timeline = %s, want no model_switched", tl)
 	}
 	if n := len(hub.comments); n != 2 || !strings.Contains(hub.comments[1], "**retry_stronger**") ||
-		!strings.Contains(hub.comments[1], "\nGuidance: switch to the edit\n\nThe session continues on the stronger model from here, without a new session.") {
-		t.Fatalf("comments = %q, want the message and the climb", hub.comments)
+		!strings.Contains(hub.comments[1], "The switch to the stronger model failed (worker answered 400: ): the session stopped, and the next one starts on it.") {
+		t.Fatalf("comments = %q, want the message and the refused switch explained", hub.comments)
 	}
 }
 
