@@ -2,8 +2,6 @@
 
 One owner per contract, at the strongest boundary that can reach it.
 
-Learned the hard way in this suite:
-
 - No test re-asserts a production table (routes, policy lists) that a
   behavioral test already drives. The behavioral test is the proof.
 - Every refusal row asserts its exact status code, not a union of codes.
