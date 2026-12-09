@@ -86,12 +86,9 @@ func gateCardAlive(t *testing.T, store *fakeStore, fj *prForgejo) {
 	}
 }
 
-// TestReplanSparesGateTriggerCard: no replan origin but a person's stops
-// a card that holds the gate-trigger pull request. A person's Replan
-// press on the plan leaves the card alive in review with its pull request
-// open, the plan's answer naming the pull request and the gate; the
-// check-in's ReplanChild cut refuses the same way; a person-origin replan
-// that names the card still stops it.
+// No replan origin but a person's stops a card that holds the gate-trigger pull request. A
+// person's Replan press and the check-in's ReplanChild cut leave the card alive in review and
+// refuse naming the pull request and the gate. A person-origin replan naming the card stops it.
 func TestReplanSparesGateTriggerCard(t *testing.T) {
 	ctx := context.Background()
 
@@ -141,12 +138,9 @@ func TestReplanSparesGateTriggerCard(t *testing.T) {
 	}
 }
 
-// TestReplanCutFilesItsChange: the check-in's cut closes a plan child
-// only once the plan's replan has filed its next revision naming the
-// change. A plan that accepts the replan refuses the cut until the
-// revision files, and the card closes with replan_stop recorded only
-// after it; a plan that cannot take the replan refuses naming the state,
-// the pull request and the gate consequence, and the card is not closed.
+// The check-in's cut closes a plan child only once the plan's replan has filed its next
+// revision naming the change. Until then it is refused. A plan that cannot take the replan
+// refuses naming the state, the pull request and the gate, and the card is not closed.
 func TestReplanCutFilesItsChange(t *testing.T) {
 	ctx := context.Background()
 
@@ -228,10 +222,8 @@ func TestReplanCutFilesItsChange(t *testing.T) {
 	}
 }
 
-// TestGateReadFailureRefusesTheReplan: a pull request read that fails at
-// the guard's decision refuses the replan naming the unreadable pull
-// request and stops no card; a retry with the read landing proceeds on
-// facts.
+// A pull request read that fails at the guard's decision refuses the replan naming the
+// unreadable pull request and stops no card. A retry with the read landing proceeds.
 func TestGateReadFailureRefusesTheReplan(t *testing.T) {
 	ctx := context.Background()
 	r, store, fj := gateReplanRig(t, "done")
@@ -260,13 +252,9 @@ func TestGateReadFailureRefusesTheReplan(t *testing.T) {
 	gateCardAlive(t, store, fj)
 }
 
-// TestRecutCardReachesMergePress: end to end at the workflow level, a
-// re-cut card with an open green pull request reaches its merge press.
-// A plan replan pressed while the pull request stands and the card's own
-// session check-in answering replan both fail to close it — the workflow
-// holds it for a person, whose answer buys the session that pushes, and
-// the merge press lands; only a person's replan naming the card closes
-// it.
+// A re-cut card with an open green pull request reaches its merge press at the workflow
+// level. A plan replan and the card's own check-in answering replan both fail to close it.
+// Only a person's replan naming the card closes it.
 func TestRecutCardReachesMergePress(t *testing.T) {
 	ctx := context.Background()
 	r, store, fj := gateReplanRigAt(t, "t1", "done")

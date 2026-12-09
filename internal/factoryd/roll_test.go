@@ -341,10 +341,9 @@ func TestRollRecordsEachDeploymentWhenLive(t *testing.T) {
 	}
 }
 
-// The watcher runs on after boot: a later commit that changes only the
-// worker image records the worker's row, measured on factoryd, which
-// carries it as an env value (backlog 7: rolls without factoryd's own
-// image had no row). A commit that changed no image records nothing.
+// The watcher runs on after boot: a later commit that changes only the worker image records
+// the worker's row, measured on factoryd, which carries it as an env value. A commit that
+// changed no image records nothing.
 func TestRollWatchesLaterCommitsForEveryImage(t *testing.T) {
 	logs := captureLog(t)
 	before := k8sManifests(digestOld, digestOld, digestWorkerOld, digestRunner)
@@ -426,11 +425,9 @@ func TestPinnedRef(t *testing.T) {
 	}
 }
 
-// factory-merge lands a roll as a merge commit, and the path query answers
-// the roll branch's tip, the fold, which only the fork has: the watcher
-// records the merge, compared with its first parent (main before the
-// merge), for every target of both branch commits; only the merge has a
-// push run.
+// factory-merge lands a roll as a merge commit, and the path query answers the roll branch's
+// tip. The watcher records the merge against its first parent for every target of both branch
+// commits, and only the merge has a push run.
 func TestRollRecordsTheMergeOfARollPullRequest(t *testing.T) {
 	const (
 		mainBefore = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"

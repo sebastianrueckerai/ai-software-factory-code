@@ -23,11 +23,8 @@ func TestCreditRateOf(t *testing.T) {
 	}
 }
 
-// z.ai's own worked example: 1,000,000 prompt tokens of which 900,000
-// served from the cache, and 20,000 output tokens are (100,000 × 6.9 +
-// 900,000 × 1.7 + 20,000 × 24) / 10000 = 270 credits. A cached share
-// beyond the prompt counts as the whole prompt cached, never a negative
-// input.
+// z.ai's own worked example: 1,000,000 prompt tokens of which 900,000 came from the cache, and
+// 20,000 output tokens are 270 credits. A cached share beyond the prompt never gives a negative input.
 func TestCredits(t *testing.T) {
 	r, _ := CreditRateOf("zai/glm-5.3")
 	if got := r.Credits(1000000, 900000, 20000); got != 270 {

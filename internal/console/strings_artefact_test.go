@@ -306,11 +306,8 @@ func sourceOf(files map[string]string, s string) string {
 }
 
 // No text a human reads on the gallery's faces shows a machine artefact
-// (facefixtures.TextFaults): the small card, the
-// opened card, the card's life fold, the refusal each answer gets on an
-// invalid input, a routine's card and drawer, the status strip and the
-// inbox's rows. A writer's words pass as written. A failing text prints
-// with the file that holds it and the faces it stands on.
+// (facefixtures.TextFaults). That covers cards, refusals, routines, the status strip and the
+// inbox rows. A writer's words pass as written.
 func TestRenderedTextShowsNoMachineArtefact(t *testing.T) {
 	type fault struct {
 		where []string
@@ -770,13 +767,9 @@ func doorTexts(fs *token.FileSet, pkgPath string, files []*ast.File, imp types.I
 	return out
 }
 
-// A door's text is found where the door's argument is a variable the
-// function adds to, a package's constant, a struct field, in a keyed and
-// in a plain literal, a function's result, one of two, and a parameter a
-// function passes on. A value that fills a text reads "X" in it, and the
-// text behind the value is found too: a part of a concatenation and a
-// value of a format. One word is no text, and neither is what stands in a
-// code fence of package factoryd (exactCalls).
+// A door's text is found through a variable, a package constant, a struct field, a
+// function's result or a parameter a function passes on. A value that fills a text reads
+// "X" in it. One word is no text, and neither is what stands in a code fence.
 func TestDoorTextsFollowAFieldAndAFunction(t *testing.T) {
 	const src = `package doors
 
@@ -864,10 +857,9 @@ func press(no refusal, name string) {
 	}
 }
 
-// No refusal a door gives and no comment the factory posts shows a
-// machine artefact in the words the code holds, as its reader reads it (doorFaults): each call of doorCalls, the literal texts
-// its argument can write (doorTexts), through a variable, a struct field
-// or a function of its package, with each value as "X".
+// No refusal a door gives and no comment the factory posts shows a machine artefact in
+// the words the code holds (doorFaults). Each call of doorCalls is checked on the literal
+// texts its argument can write, with each value as "X".
 func TestEveryRefusalAndCommentShowsNoMachineArtefact(t *testing.T) {
 	fs := token.NewFileSet()
 	imp := exported(t, fs, slices.Sorted(maps.Keys(doorCalls)))

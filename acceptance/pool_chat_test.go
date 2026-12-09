@@ -102,15 +102,9 @@ func poolLineOf(t *testing.T, r *AcceptanceRig, now time.Time) []any {
 	return []any{pl.Pool.EUR, pl.Drawn.EUR, pl.Present, pl.Overdrawn, pl.Words}
 }
 
-// TestPoolChatProposal is the offer and its two confirmations through
-// the chat's HTTP surface: the model's Set EUR 10 of a file that leaves
-// the pool's money to the policy proposes with the change it captured
-// (the operation, the suggestion, the reason and the pool it would stand
-// at) and writes nothing; the unchanged confirmation lands 10 with the answer naming
-// the pull request, and the corrected confirmation lands 12 in the
-// merged file while the policy still holds 10: the answer names the
-// pull request, distinguishes the merged change from the loaded one and
-// leaves the activation to the loader's next poll.
+// The offer and its two confirmations through the chat's HTTP surface. The model's Set proposes
+// with the change it captured and writes nothing. The unchanged confirmation lands the figure
+// and names the pull request, and the corrected one lands in the merged file, not yet the policy.
 func TestPoolChatProposal(t *testing.T) {
 	r, path, ck, csrf := poolRig(t)
 	r.PutInfraFile(accInfraFile, accPoolNoPool)
@@ -176,14 +170,9 @@ func TestPoolChatProposal(t *testing.T) {
 	equal(t, "the writes after the replay", poolWrites(r), 6)
 }
 
-// TestPoolTopUp is the increment the human corrects and the pool line
-// that reads it whole: the model's top-up of EUR 5 proposes with the pool
-// it would stand at, the human's +4 lands 14 with the month's draws
-// standing at 3, one row with the raise it confirmed, and the spent token
-// replays 404. A set of 2 keeps the draws whole and reads the pool
-// overdrawn in money, and a set of 0 refuses at the offer: the policy's
-// figure is a pool without the project's money, which a set never
-// writes.
+// The increment the human corrects and the pool line that reads it whole. A top-up proposes
+// with the pool it would stand at, the human's correction lands once with the draws standing,
+// and the spent token replays 404. A set of 0 refuses at the offer.
 func TestPoolTopUp(t *testing.T) {
 	r, path, ck, csrf := poolRig(t)
 	r.SetLoadedPool(10)
@@ -252,15 +241,9 @@ func TestPoolTopUp(t *testing.T) {
 	equal(t, "the writes the two confirmations made", poolWrites(r), 6)
 }
 
-// TestPoolConfirmationAccess is the human press the pool change always
-// needs and the access the press itself re-judges: a writer without the
-// approvers' authority offers nothing, full autonomy and a custom
-// confirm list still only propose, another member's press refuses
-// without spending the owner's token, a correction may override none of
-// the captured fields but the amount, the approvers are re-read at the
-// press and the expired or consumed proposal answers 404 — while the
-// owner's press lands the corrected change with the actor from the
-// session alone.
+// The human press a pool change always needs, and the access the press re-judges. A writer
+// without the approvers' authority offers nothing, and another human's press refuses without
+// spending the owner's token. A correction may override only the amount, and the owner's press lands.
 func TestPoolConfirmationAccess(t *testing.T) {
 	// the writer seated before any login: the console reads the writers
 	// list once per login, so bob is a member of the repository from the
@@ -390,14 +373,9 @@ func TestPoolConfirmationAccess(t *testing.T) {
 	equal(t, "the writes after the replay", poolWrites(r), 3)
 }
 
-// TestPoolPendingAndFailures is what a merged change can still leave:
-// a merge Forgejo refused answers 502 with the file and the policy
-// standing and the attempt's token spent; a change the loader has not
-// activated answers 503 naming the pull request and the pool the policy
-// still holds, its row written and the pool line reading the old pool
-// until the activation; a change whose pool_changed row the spine refused
-// answers the repair that names the pull request and the missing row,
-// and neither repeats the change nor undoes its activation.
+// What a merged change can still leave. A merge Forgejo refused answers 502 with the policy
+// standing and the token spent. A change the loader has not activated answers 503 naming the
+// pull request. A change the spine refused answers the repair, and neither repeats nor undoes it.
 func TestPoolPendingAndFailures(t *testing.T) {
 	r, path, ck, csrf := poolRig(t)
 	r.SetLoadedPool(10)

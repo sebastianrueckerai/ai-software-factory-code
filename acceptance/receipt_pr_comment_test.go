@@ -30,11 +30,9 @@ import (
 // factoryd's receiptMarker renders it.
 const receiptMarker = "<!-- factoryd receipt t-wip -->"
 
-// The receipt as one comment on the pull request: a merged card's receipt
-// is posted exactly once on its pull request, every fact equal to the
-// stored record's value and the assessments apart in their labelled
-// section, and a rerun of the merge path posts nothing (the first write
-// stands).
+// A merged card's receipt is posted exactly once as one comment on its pull
+// request, with every fact equal to the stored record and the assessments in
+// their labelled section. A rerun of the merge path posts nothing.
 func TestReceiptCommentOnTheMergedPullRequest(t *testing.T) {
 	ctx := context.Background()
 	store, err := factoryd.OpenStore(ctx, accDatabase(t, "acceptance_receipt_comment"))
@@ -218,13 +216,9 @@ func TestReceiptCommentOnTheMergedPullRequest(t *testing.T) {
 	}
 }
 
-// The receipt as one comment on the human-merged pull request: a person
-// merges the card's pull request in Forgejo, so the decided-merge webhook
-// path itself — Intake's prDecided, its MergeReceipt hook — records the
-// receipt and posts its comment on the pull request, exactly once, every
-// fact equal to the stored record's value and the assessments apart in
-// their labelled section. The webhook delivered again — the path run a
-// second time — posts nothing: the first write stands.
+// When a human merges the card's pull request, the decided-merge webhook path
+// records the receipt and posts its one comment. The webhook delivered again
+// posts nothing, and the first write stands.
 func TestReceiptCommentOnTheWebhookMergedPullRequest(t *testing.T) {
 	ctx := context.Background()
 	store, err := factoryd.OpenStore(ctx, accDatabase(t, "acceptance_receipt_webhook"))

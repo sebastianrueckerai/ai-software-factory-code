@@ -118,6 +118,9 @@ type fakeStore struct {
 	callTotals map[string]TaskCallTotals
 	// callTotalsErr is TaskCallTotals' error by task
 	callTotalsErr map[string]error
+	// casesMu guards cases, caseSteps, waitingSince, resolved, faces and
+	// pending: two activities of one workflow may touch them at once
+	casesMu sync.Mutex
 	// cases are CasesOf's rows, oldest first; caseSteps CaseSteps' by case
 	cases     []Case
 	caseSteps map[int64][]CaseStep
@@ -1172,7 +1175,9 @@ func (s *fakeStore) IntakeEvents(ctx context.Context, taskID string) ([]IntakeEv
 
 // AskAnchors reads the fake's cases, face steps and rows as PGStore does.
 func (s *fakeStore) AskAnchors(ctx context.Context, taskID string) ([]AskAnchor, error) {
-	cases, _ := s.CasesOf(ctx, taskID)
+	s.casesMu.Lock()
+	defer s.casesMu.Unlock()
+	cases, _ := s.casesOf(ctx, taskID)
 	var faces []CaseStep
 	for _, c := range cases {
 		for _, st := range s.caseSteps[c.ID] {
@@ -1691,6 +1696,10 @@ func (s *fakeStore) RecordDelivery(ctx context.Context, id string) error {
 // that many Record calls by event kind, to test the callers that carry
 // the error.
 func (s *fakeStore) Record(ctx context.Context, e Event) (int64, error) {
+	if e.Kind == EventQuestionAsked || e.Kind == EventQuestionWithdrawn || e.Kind == EventPlanClosed {
+		s.casesMu.Lock()
+		defer s.casesMu.Unlock()
+	}
 	if n := s.recordFails[e.Kind]; n > 0 {
 		s.recordFails[e.Kind] = n - 1
 		return 0, fmt.Errorf("record %s: the store is down", e.Kind)
@@ -1716,7 +1725,7 @@ func (s *fakeStore) Record(ctx context.Context, e Event) (int64, error) {
 				if e.Via == ViaChat {
 					recommendation, _ := e.Detail["recommendation"].(string)
 					why, _ := e.Detail["why"].(string)
-					if _, err := s.AppendCaseStep(ctx, CaseStep{CaseID: c.ID, Rung: 2, Actor: ChatUser, Outcome: StepHandedUp, Grounds: recommendation, Found: why}); err != nil {
+					if _, err := s.appendCaseStep(ctx, CaseStep{CaseID: c.ID, Rung: 2, Actor: ChatUser, Outcome: StepHandedUp, Grounds: recommendation, Found: why}); err != nil {
 						return 0, err
 					}
 				}
@@ -1733,10 +1742,10 @@ func (s *fakeStore) Record(ctx context.Context, e Event) (int64, error) {
 		// the events writer ends the case the row names, else the card's newest ask
 		reason, _ := e.Detail["reason"].(string)
 		id, _ := toInt(e.Detail["case_id"])
-		if c, err := s.CaseByID(ctx, int64(id)); id != 0 && err == nil && c.TaskID == e.TaskID {
-			_ = s.WithdrawCase(ctx, c.ID, reason)
-		} else if c, _ := s.NewestAskCase(ctx, e.TaskID); id == 0 && c.ID != 0 {
-			_ = s.WithdrawCase(ctx, c.ID, reason)
+		if c, err := s.caseByID(ctx, int64(id)); id != 0 && err == nil && c.TaskID == e.TaskID {
+			_ = s.withdrawCase(ctx, c.ID, reason)
+		} else if c, _ := s.newestAskCase(ctx, e.TaskID); id == 0 && c.ID != 0 {
+			_ = s.withdrawCase(ctx, c.ID, reason)
 		}
 	}
 	if _, ok := s.closed[e.TaskID]; e.Kind == EventPlanClosed && !ok {
@@ -1746,9 +1755,9 @@ func (s *fakeStore) Record(ctx context.Context, e Event) (int64, error) {
 			if c.TaskID == e.TaskID && c.Kind == CasePlanHeld && (c.Status == CaseOpen || c.Status == CaseAtHuman) {
 				words, _ := e.Detail["words"].(string)
 				if e.Actor == FactoryDecider {
-					_ = s.WithdrawCase(ctx, c.ID, HeldPlanSettled)
+					_ = s.withdrawCase(ctx, c.ID, HeldPlanSettled)
 				} else {
-					_ = s.ResolveCase(ctx, c.ID, CaseResolution{By: e.Actor, Action: AnswerDropAndEnd, Reason: words}, nil, nil, nil)
+					_ = s.resolveCase(ctx, c.ID, CaseResolution{By: e.Actor, Action: AnswerDropAndEnd, Reason: words}, nil, nil)
 				}
 			}
 		}
@@ -1768,7 +1777,7 @@ func (s *fakeStore) askOpensCase(e Event) (Case, bool) {
 	if err != nil {
 		return Case{}, false
 	}
-	got, opened, _ := s.OpenCase(context.Background(), c)
+	got, opened, _ := s.openCase(context.Background(), c)
 	last := &s.events[len(s.events)-1]
 	last.Detail = maps.Clone(last.Detail)
 	if last.Detail == nil {
@@ -1788,7 +1797,7 @@ func (s *fakeStore) faced(caseID int64, e Event) error {
 	if i < 0 {
 		return nil
 	}
-	if err := s.ToHuman(context.Background(), caseID); err != nil {
+	if err := s.toHuman(context.Background(), caseID); err != nil {
 		return err
 	}
 	comment, _ := toInt(e.Detail["comment"])
@@ -2105,6 +2114,12 @@ var _ Store = (*fakeStore)(nil)
 // with the next id, open when it names no status, owned by rung 0 when
 // open and by rung 3 at the human, due at its own wake.
 func (s *fakeStore) OpenCase(ctx context.Context, c Case) (Case, bool, error) {
+	s.casesMu.Lock()
+	defer s.casesMu.Unlock()
+	return s.openCase(ctx, c)
+}
+
+func (s *fakeStore) openCase(ctx context.Context, c Case) (Case, bool, error) {
 	if c.Status = cmp.Or(c.Status, CaseOpen); c.Status != CaseOpen {
 		return Case{}, false, errOpenOnly
 	}
@@ -2127,6 +2142,12 @@ func (s *fakeStore) OpenCase(ctx context.Context, c Case) (Case, bool, error) {
 // in progress when it names no outcome, its id the next over every case's
 // steps.
 func (s *fakeStore) AppendCaseStep(ctx context.Context, st CaseStep) (int64, error) {
+	s.casesMu.Lock()
+	defer s.casesMu.Unlock()
+	return s.appendCaseStep(ctx, st)
+}
+
+func (s *fakeStore) appendCaseStep(ctx context.Context, st CaseStep) (int64, error) {
 	if s.caseSteps == nil {
 		s.caseSteps = map[int64][]CaseStep{}
 	}
@@ -2143,6 +2164,8 @@ func (s *fakeStore) AppendCaseStep(ctx context.Context, st CaseStep) (int64, err
 }
 
 func (s *fakeStore) EndCaseStep(ctx context.Context, st CaseStep) error {
+	s.casesMu.Lock()
+	defer s.casesMu.Unlock()
 	for id, steps := range s.caseSteps {
 		for i, o := range steps {
 			if o.ID == st.ID && o.Outcome == StepInProgress {
@@ -2165,6 +2188,12 @@ func (s *fakeStore) EnsureChatTask(_ context.Context, name, repository string, b
 // ToHuman moves live case id to the human as PGStore.ToHuman does: through
 // the door, owned by rung 3 with no wake.
 func (s *fakeStore) ToHuman(ctx context.Context, id int64) error {
+	s.casesMu.Lock()
+	defer s.casesMu.Unlock()
+	return s.toHuman(ctx, id)
+}
+
+func (s *fakeStore) toHuman(ctx context.Context, id int64) error {
 	i := slices.IndexFunc(s.cases, func(c Case) bool { return c.ID == id && (c.Status == CaseOpen || c.Status == CaseAtHuman) })
 	if i < 0 {
 		return fmt.Errorf("live case %d: %w", id, ErrNotFound)
@@ -2180,6 +2209,8 @@ func (s *fakeStore) ToHuman(ctx context.Context, id int64) error {
 }
 
 func (s *fakeStore) SetCaseFact(ctx context.Context, id int64, key, value string) error {
+	s.casesMu.Lock()
+	defer s.casesMu.Unlock()
 	i := slices.IndexFunc(s.cases, func(c Case) bool { return c.ID == id && (c.Status == CaseOpen || c.Status == CaseAtHuman) })
 	if i < 0 {
 		return fmt.Errorf("live case %d: %w", id, ErrNotFound)
@@ -2198,6 +2229,12 @@ func (s *fakeStore) SetCaseFact(ctx context.Context, id int64, key, value string
 }
 
 func (s *fakeStore) SetCaseFacts(ctx context.Context, id int64, facts map[string]any) error {
+	s.casesMu.Lock()
+	defer s.casesMu.Unlock()
+	return s.setCaseFacts(ctx, id, facts)
+}
+
+func (s *fakeStore) setCaseFacts(ctx context.Context, id int64, facts map[string]any) error {
 	if s.caseFactsFails > 0 {
 		s.caseFactsFails--
 		return errors.New("the store is away")
@@ -2218,6 +2255,12 @@ func (s *fakeStore) SetCaseFacts(ctx context.Context, id int64, facts map[string
 // SetCaseWake sets live case id's wake as PGStore.SetCaseWake does; a
 // rung other than 0 to 3 is refused, as the column's check refuses it.
 func (s *fakeStore) SetCaseWake(ctx context.Context, id int64, rung int, on []string, at *time.Time) error {
+	s.casesMu.Lock()
+	defer s.casesMu.Unlock()
+	return s.setCaseWake(ctx, id, rung, on, at)
+}
+
+func (s *fakeStore) setCaseWake(ctx context.Context, id int64, rung int, on []string, at *time.Time) error {
 	if rung < 0 || rung > 3 {
 		return fmt.Errorf("case %d: owner rung %d is not 0 to 3", id, rung)
 	}
@@ -2233,22 +2276,32 @@ func (s *fakeStore) SetCaseWake(ctx context.Context, id int64, rung int, on []st
 // rung, and appends st, as PGStore.StartRungStep does in one transaction; a
 // case at the human keeps rung 3 and no wake.
 func (s *fakeStore) StartRungStep(ctx context.Context, st CaseStep) (int64, error) {
-	if c, err := s.CaseByID(ctx, st.CaseID); err == nil && c.Status == CaseAtHuman {
-		return s.AppendCaseStep(ctx, st)
+	s.casesMu.Lock()
+	defer s.casesMu.Unlock()
+	return s.startRungStep(ctx, st)
+}
+
+func (s *fakeStore) startRungStep(ctx context.Context, st CaseStep) (int64, error) {
+	if c, err := s.caseByID(ctx, st.CaseID); err == nil && c.Status == CaseAtHuman {
+		return s.appendCaseStep(ctx, st)
 	}
-	if err := s.SetCaseWake(ctx, st.CaseID, st.Rung, nil, st.DueAt); err != nil {
+	if err := s.setCaseWake(ctx, st.CaseID, st.Rung, nil, st.DueAt); err != nil {
 		return 0, err
 	}
-	return s.AppendCaseStep(ctx, st)
+	return s.appendCaseStep(ctx, st)
 }
 
 // PendingCaseSignals answers the signals a test put in pending.
 func (s *fakeStore) PendingCaseSignals(context.Context, time.Time, int) ([]PendingSignal, error) {
+	s.casesMu.Lock()
+	defer s.casesMu.Unlock()
 	return slices.Clone(s.pending), nil
 }
 
 // SettleCaseSignal ends a pending signal when done, else counts its failure.
 func (s *fakeStore) SettleCaseSignal(_ context.Context, caseID int64, name string, done bool) error {
+	s.casesMu.Lock()
+	defer s.casesMu.Unlock()
 	i := slices.IndexFunc(s.pending, func(p PendingSignal) bool { return p.CaseID == caseID && p.Name == name })
 	switch {
 	case i < 0:
@@ -2263,6 +2316,8 @@ func (s *fakeStore) SettleCaseSignal(_ context.Context, caseID int64, name strin
 // DueCases are the live cases whose wake is at or before now, the oldest
 // wake first, at most limit, as PGStore.DueCases reads them.
 func (s *fakeStore) DueCases(ctx context.Context, now time.Time, limit int) ([]Case, error) {
+	s.casesMu.Lock()
+	defer s.casesMu.Unlock()
 	var out []Case
 	for _, c := range s.cases {
 		if (c.Status == CaseOpen || c.Status == CaseAtHuman) && c.NextWakeAt != nil && !c.NextWakeAt.After(now) {
@@ -2276,6 +2331,8 @@ func (s *fakeStore) DueCases(ctx context.Context, now time.Time, limit int) ([]C
 // ExpireSteps hands up the in-progress steps due before now as
 // PGStore.ExpireSteps does, oldest first.
 func (s *fakeStore) ExpireSteps(ctx context.Context, now time.Time) ([]CaseStep, error) {
+	s.casesMu.Lock()
+	defer s.casesMu.Unlock()
 	var out []CaseStep
 	for id, steps := range s.caseSteps {
 		for i, st := range steps {
@@ -2322,6 +2379,8 @@ func (s *fakeStore) SetMonitorCursor(ctx context.Context, eventID int64) error {
 // FlaggedEnds are the ended cards that hold a live monitor flag's case,
 // and no chat card's, as PGStore.FlaggedEnds reads them.
 func (s *fakeStore) FlaggedEnds(ctx context.Context) ([]string, error) {
+	s.casesMu.Lock()
+	defer s.casesMu.Unlock()
 	var out []string
 	for _, c := range s.cases {
 		if c.Kind != CaseMonitorFlag || c.Status != CaseOpen && c.Status != CaseAtHuman {
@@ -2341,6 +2400,12 @@ func (s *fakeStore) FlaggedEnds(ctx context.Context) ([]string, error) {
 // with it: a live case, or one the webhook's copy of r's comment resolved
 // as a plain answer.
 func (s *fakeStore) ResolveCase(ctx context.Context, id int64, r CaseResolution, d *CaseDraw, st *CaseStep, _ *TaskSignal) error {
+	s.casesMu.Lock()
+	defer s.casesMu.Unlock()
+	return s.resolveCase(ctx, id, r, d, st)
+}
+
+func (s *fakeStore) resolveCase(ctx context.Context, id int64, r CaseResolution, d *CaseDraw, st *CaseStep) error {
 	s.resolved = append(s.resolved, id)
 	i := slices.IndexFunc(s.cases, func(c Case) bool { return c.ID == id })
 	if i < 0 {
@@ -2370,7 +2435,7 @@ func (s *fakeStore) ResolveCase(ctx context.Context, id int64, r CaseResolution,
 	if st != nil {
 		step := *st
 		step.CaseID = id
-		_, _ = s.AppendCaseStep(ctx, step)
+		_, _ = s.appendCaseStep(ctx, step)
 	}
 	return nil
 }
@@ -2378,6 +2443,12 @@ func (s *fakeStore) ResolveCase(ctx context.Context, id int64, r CaseResolution,
 // WithdrawCase ends live case id as withdrawn by the factory for reason,
 // its in-progress steps with it, as PGStore.WithdrawCase does.
 func (s *fakeStore) WithdrawCase(ctx context.Context, id int64, reason string) error {
+	s.casesMu.Lock()
+	defer s.casesMu.Unlock()
+	return s.withdrawCase(ctx, id, reason)
+}
+
+func (s *fakeStore) withdrawCase(ctx context.Context, id int64, reason string) error {
 	i := slices.IndexFunc(s.cases, func(c Case) bool { return c.ID == id && (c.Status == CaseOpen || c.Status == CaseAtHuman) })
 	if i < 0 {
 		return fmt.Errorf("live case %d: %w", id, ErrNotFound)
@@ -2400,6 +2471,12 @@ func (s *fakeStore) endCase(i int, status, outcome string, r CaseResolution) {
 }
 
 func (s *fakeStore) CaseByID(ctx context.Context, id int64) (Case, error) {
+	s.casesMu.Lock()
+	defer s.casesMu.Unlock()
+	return s.caseByID(ctx, id)
+}
+
+func (s *fakeStore) caseByID(ctx context.Context, id int64) (Case, error) {
 	i := slices.IndexFunc(s.cases, func(c Case) bool { return c.ID == id })
 	if i < 0 {
 		return Case{}, fmt.Errorf("case %d: %w", id, ErrNotFound)
@@ -2408,6 +2485,8 @@ func (s *fakeStore) CaseByID(ctx context.Context, id int64) (Case, error) {
 }
 
 func (s *fakeStore) OpenCasesOf(ctx context.Context, taskID string) ([]Case, error) {
+	s.casesMu.Lock()
+	defer s.casesMu.Unlock()
 	var out []Case
 	for _, c := range s.cases {
 		if c.TaskID == taskID && (c.Status == CaseOpen || c.Status == CaseAtHuman) {
@@ -2420,6 +2499,12 @@ func (s *fakeStore) OpenCasesOf(ctx context.Context, taskID string) ([]Case, err
 // NewestAskCase is taskID's newest live case an answer on the card ends,
 // as PGStore's newestAskCase reads it.
 func (s *fakeStore) NewestAskCase(ctx context.Context, taskID string) (Case, error) {
+	s.casesMu.Lock()
+	defer s.casesMu.Unlock()
+	return s.newestAskCase(ctx, taskID)
+}
+
+func (s *fakeStore) newestAskCase(ctx context.Context, taskID string) (Case, error) {
 	var newest Case
 	for _, c := range s.cases {
 		if c.TaskID == taskID && (c.Status == CaseOpen || c.Status == CaseAtHuman) && AnsweredOnCard(c.Kind) && c.ID > newest.ID {
@@ -2430,6 +2515,12 @@ func (s *fakeStore) NewestAskCase(ctx context.Context, taskID string) (Case, err
 }
 
 func (s *fakeStore) CasesOf(ctx context.Context, taskID string) ([]Case, error) {
+	s.casesMu.Lock()
+	defer s.casesMu.Unlock()
+	return s.casesOf(ctx, taskID)
+}
+
+func (s *fakeStore) casesOf(ctx context.Context, taskID string) ([]Case, error) {
 	var out []Case
 	for _, c := range s.cases {
 		if c.TaskID == taskID {
@@ -2440,6 +2531,8 @@ func (s *fakeStore) CasesOf(ctx context.Context, taskID string) ([]Case, error) 
 }
 
 func (s *fakeStore) StartRung1Step(ctx context.Context, taskID string, limit int, st CaseStep) (int64, bool, error) {
+	s.casesMu.Lock()
+	defer s.casesMu.Unlock()
 	n := 0
 	for _, c := range s.cases {
 		if c.TaskID == taskID {
@@ -2453,12 +2546,14 @@ func (s *fakeStore) StartRung1Step(ctx context.Context, taskID string, limit int
 	if n >= limit {
 		return 0, true, nil
 	}
-	id, err := s.StartRungStep(ctx, st)
+	id, err := s.startRungStep(ctx, st)
 	return id, false, err
 }
 
 func (s *fakeStore) CaseSteps(ctx context.Context, caseID int64) ([]CaseStep, error) {
-	return s.caseSteps[caseID], nil
+	s.casesMu.Lock()
+	defer s.casesMu.Unlock()
+	return slices.Clone(s.caseSteps[caseID]), nil
 }
 
 // BoardTasks are repository's live cards as BoardTasks reads them, by
@@ -2508,6 +2603,8 @@ func (s *fakeStore) OpenPlans(ctx context.Context, repository string) ([]Task, e
 }
 
 func (s *fakeStore) OpenCasesIn(ctx context.Context, repository string) ([]Case, error) {
+	s.casesMu.Lock()
+	defer s.casesMu.Unlock()
 	var out []Case
 	for _, c := range s.cases {
 		if c.Repository == repository && (c.Status == CaseOpen || c.Status == CaseAtHuman) {
@@ -2518,6 +2615,8 @@ func (s *fakeStore) OpenCasesIn(ctx context.Context, repository string) ([]Case,
 }
 
 func (s *fakeStore) OpenCasesOfKinds(ctx context.Context, kinds ...CaseKind) ([]Case, error) {
+	s.casesMu.Lock()
+	defer s.casesMu.Unlock()
 	var out []Case
 	for _, c := range s.cases {
 		if slices.Contains(kinds, c.Kind) && (c.Status == CaseOpen || c.Status == CaseAtHuman) && !Final(s.tasks[c.TaskID].Status) {
@@ -3307,6 +3406,8 @@ func (s *fakeStore) ResolveAlert(ctx context.Context, id int64, kind, verdict, b
 }
 
 func (s *fakeStore) SetAskFace(ctx context.Context, t Task, caseID int64, facts, face map[string]any) error {
+	s.casesMu.Lock()
+	defer s.casesMu.Unlock()
 	cur, ok := s.tasks[t.ID]
 	if !ok || !slices.ContainsFunc(s.cases, func(c Case) bool {
 		return c.ID == caseID && c.TaskID == t.ID && (c.Status == CaseOpen || c.Status == CaseAtHuman)
@@ -3319,12 +3420,12 @@ func (s *fakeStore) SetAskFace(ctx context.Context, t Task, caseID int64, facts,
 		s.askRowFails--
 		return errors.New("the ask row: the store did not answer")
 	}
-	if err := s.SetCaseFacts(ctx, caseID, facts); err != nil {
+	if err := s.setCaseFacts(ctx, caseID, facts); err != nil {
 		return err
 	}
 	cur.Objective, cur.Why = t.Objective, t.Why
 	s.tasks[t.ID] = cur
-	return s.SetCaseFace(ctx, caseID, face)
+	return s.setCaseFace(caseID, face)
 }
 
 func (s *fakeStore) CloseClearedCard(ctx context.Context, alertID int64, taskID, reason string) error {
@@ -3950,17 +4051,8 @@ func TestPGStore(t *testing.T) {
 	}
 }
 
-// A build card's Ships data reaches the store and the review gate's
-// read of every card citing the ruling: the parsed ruling and clauses
-// round-trip through CreateTask's plain INSERT — the conflict clauses
-// insertTask appends (report, plan and chat cards) are all DO NOTHING
-// and none of those kinds ever carries a Ships line — and TasksByRuling
-// lists the citing cards oldest first, whatever their status.
-// Re-creating an existing card is a loud unique violation, never a
-// silent upsert that could drop its stated clauses.
-// A final card moved back to queued (a reopen) is unfinished again: its
-// finish and its spend settlement are cleared, so the settlement runs at
-// its next end. A merge still stamps its finish.
+// A final card moved back to queued (a reopen) is unfinished again. Its finish and its spend
+// settlement are cleared, so the settlement runs at its next end. A merge still stamps its finish.
 func TestPGStoreReopenClearsTheFinish(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd_reopen", "")
@@ -4083,10 +4175,8 @@ func TestPGStoreTaskImage(t *testing.T) {
 	}
 }
 
-// SwitchToPlan moves a running direct card that did not merge to the plan
-// track with the planner's class, once, and drops its open pull request's
-// number; a merged card, a plan's card, the successor that carries a plan
-// card's key and an ended card stay as they are.
+// SwitchToPlan moves a running direct card that did not merge to the plan track with the planner's
+// class, once, and drops its open pull request's number. Merged, plan, successor and ended cards stay.
 func TestSwitchToPlan(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd", `TRUNCATE tasks CASCADE`)
@@ -4399,10 +4489,8 @@ func TestPGStoreRollsAndAlertCounts(t *testing.T) {
 	}
 }
 
-// DeployedCommit (roadmap 194): the commit of a deployment's newest
-// recorded roll — the tree that was live when an alert on it fires, which
-// a signal card's filing pins as its reproduction base — and ok false for
-// a deployment with no roll.
+// DeployedCommit reads the commit of a deployment's newest recorded roll, the tree that was live when an
+// alert on it fires. It reports ok false for a deployment with no roll.
 func TestPGStoreDeployedCommit(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd", `TRUNCATE rolls`)
@@ -4428,11 +4516,8 @@ func TestPGStoreDeployedCommit(t *testing.T) {
 	}
 }
 
-// Migration 0026 on a real Postgres: the author and the agent's summary
-// on the row, a filed card queued in the intake gate, closed as a final
-// state, the info_request alert kind, projects by repository.
-// The intake switch's rows: no row reads open, a set writes the state,
-// and a second set flips it back.
+// The chat intake migration on a real Postgres: the author and summary on the row, a filed card queued
+// in the intake gate, closed as a final state, and the info_request alert kind. The intake switch reads open and flips.
 func TestPGStoreChatIntake(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd", `TRUNCATE chat_intake`)
@@ -4553,11 +4638,8 @@ func TestPGStoreIntakeAuto(t *testing.T) {
 	}
 }
 
-// The plan_proofs table on a real Postgres: a round's hold-out proposals
-// store once, the human's okay and drop decide only a proposal, the sweep
-// drops what no click can reach, the checks refuse a stored proof without
-// its test and a criterion's proof without its criterion, and the past
-// reverts are the project's own last failures, one line each.
+// The plan_proofs table on a real Postgres: a round's hold-out proposals store once, and the human's
+// okay and drop decide only a proposal. The checks refuse a proof without its test or criterion.
 func TestPGStoreProofs(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd", `TRUNCATE tasks, plan_questions, plan_proofs CASCADE`)
@@ -4890,11 +4972,8 @@ func TestFactoryCloseConfirmation(t *testing.T) {
 	}
 }
 
-// The age bound waits for Forgejo's webhook of a close, which a close of a
-// card with no issue (comment_id 0) never gets: such a row is listed at
-// any age, one of an issue only past the bound. By hand, with the heal
-// pass's two minutes: the issue-less row 10 seconds old is listed, issue
-// #31's row 10 seconds old is not, and issue #32's row 3 minutes old is.
+// The age bound waits for Forgejo's webhook of a close, which a card with no issue never gets. Such a
+// row is listed at any age, and a row with an issue only past the bound.
 func TestAFactoryCloseWithNoIssueIsListedAtOnce(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd", `TRUNCATE tasks, intake_events CASCADE`)
@@ -4962,10 +5041,8 @@ func TestPGStoreConfigRejectedAlert(t *testing.T) {
 	}
 }
 
-// NewestAlertRows keeps each fingerprint's newest row of the kind, and that
-// only when it names the namespace, oldest first: a fingerprint whose
-// newest row names none is not listed by an older row that does. "" reads
-// every namespace's.
+// NewestAlertRows keeps each fingerprint's newest row of the kind, and only when it names the namespace,
+// oldest first. An older row that names it does not list a fingerprint whose newest row names none.
 func TestPGStoreNewestAlertRows(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd", `TRUNCATE alerts`)
@@ -5135,11 +5212,8 @@ func TestPGStoreReportTasksAndScreeningAlerts(t *testing.T) {
 	}
 }
 
-// Settlement sets spent_eur to the task's ledger sum instead of adding its
-// delta: a task whose spend predates the ledger holds LiteLLM's figure in
-// spent_eur and no model row, so an added delta counted that spend twice
-// (41 tasks at the final pass of 2026-09-29 20:38:20Z). Each call reports
-// whether it changed the task's spend.
+// Settlement sets spent_eur to the task's ledger sum instead of adding its delta, so a task whose spend
+// predates the ledger is not counted twice. Each call reports whether it changed the task's spend.
 func TestPGStoreSettlesSpendFromTheLedger(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd", "")
@@ -5193,12 +5267,8 @@ func TestPGStoreSettlesSpendFromTheLedger(t *testing.T) {
 	}
 }
 
-// Card 10 of sf/app, filed at 10:00, waits for a slot from 11:00. Card 13,
-// filed after it, was admitted at 11:50 and card 12 at 12:00: 13 went
-// ahead first. Card 11, filed after it, was admitted at 10:45, before the
-// wait. Card 5, filed before it, was admitted at 11:30, which passes over
-// card 10 only when it is a resumed card. The main-fix card takes no slot
-// and another project's card is not its queue's.
+// PassedOver counts the cards filed after a waiting card that were admitted first, and the cards filed
+// before it that were admitted after the wait began and are resumed. A main-fix card or another project's card does not count.
 func TestPGStorePassedOverReadsTheCardAhead(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "passed_over", "")
@@ -5241,13 +5311,8 @@ func TestPGStorePassedOverReadsTheCardAhead(t *testing.T) {
 	}
 }
 
-// SpendAndCallsBetween sums the call costs of a task's audit rows in
-// [from, to), whatever their kind, and counts the rows, one without a
-// cost too: 0.25 + 0.10 over five rows of t1. The agent's call at 00:41
-// alone was allowed: the check-in's and the tool's are not the agent's
-// model calls, the one its caller left is no refusal, and the gateway
-// refused the one at 00:42 at the project cap. The rows at 00:40:59 and
-// at the window's end, 00:55, and t2's lie outside.
+// SpendAndCallsBetween sums the call costs of a task's audit rows in [from, to), whatever their kind, and
+// counts the rows, one without a cost too. It tells the agent's allowed calls from refused ones. Rows outside the window and other tasks' are left out.
 func TestPGStoreSpendAndCallsBetweenReadsTheWindow(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "spend_between", `TRUNCATE audit;
@@ -5287,12 +5352,8 @@ func TestPGStoreNewestCallAtReadsTheNewestRow(t *testing.T) {
 	}
 }
 
-// The month is the UTC calendar month over the ledger, standing lines left
-// out, whatever the session's zone; the cap counts as reached at the
-// month's newest refused_month_cap of a model call. Hand-derived at
-// 2026-10-01 05:00 UTC (2026-09-30 22:00 in Los Angeles): 30 on 2026-09-30
-// and a standing 10 do not count, 0.03 on 2026-10-01 and 0.01 on
-// 2026-10-02 do: 0.04.
+// The month is the UTC calendar month over the ledger, standing lines left out, whatever the session's
+// zone. The cap counts as reached at the month's newest refused_month_cap of a model call.
 func TestPGStoreMonthCap(t *testing.T) {
 	u, err := url.Parse(schematest.DSN(t, "factoryd"))
 	if err != nil {
@@ -5445,12 +5506,8 @@ func monthStore(t *testing.T) *PGStore {
 	return s
 }
 
-// The month alarm counts from the month's newest reset, as the gateway's
-// month headroom does, and reads that reset and the month's whole: 30 EUR
-// and a model call refused at the cap before the reset leave the count at
-// the 10 EUR booked after it, 40 in all, with no refusal; a refusal after
-// the reset is the month's again. The press is
-// the real clock's, the rows around it.
+// The month alarm counts from the month's newest reset, as the gateway's month headroom does. Spend and
+// a refusal before the reset leave the count at the spend booked after it, and a refusal after it is the month's again.
 func TestMonthSpendFollowsReset(t *testing.T) {
 	s, ctx := monthStore(t), context.Background()
 	now := time.Now().UTC()
@@ -5488,10 +5545,8 @@ func TestMonthSpendFollowsReset(t *testing.T) {
 	}
 }
 
-// The shipped schema takes a premium reset, which ends the premium count
-// alone: 20 EUR booked on Premium and 5 on another alias make a reset 20
-// EUR before, and it is the premium cap's newest reset of the month. The
-// press is the real clock's.
+// The shipped schema takes a premium reset, which ends the premium count alone. It is the premium
+// cap's newest reset of the month, and spend on another alias is not counted in it.
 func TestPremiumResetPassesTheSchema(t *testing.T) {
 	s, ctx := monthStore(t), context.Background()
 	now := time.Now().UTC()
@@ -5534,10 +5589,8 @@ func TestPGStoreModelAnswered(t *testing.T) {
 	}
 }
 
-// The provider answers a model again from the first call on its alias the
-// gateway allowed after since, whichever card or purpose made it: a
-// refused call, a tool's call, a call on another alias and one before
-// since count not.
+// The provider answers a model again from the first call on its alias that the gateway allowed after
+// since. A refused call, a tool's call, a call on another alias and one before since do not count.
 func TestPGStoreModelAnsweredSince(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd_answered_since", `TRUNCATE audit;
@@ -5565,10 +5618,8 @@ func TestPGStoreModelAnsweredSince(t *testing.T) {
 	}
 }
 
-// A provider refusal is the first model call an agent made since the
-// session began refused upstream or at a named provider limit, with no
-// call of it allowed since: a call before the session, a tool's call and
-// factoryd's own calls count not.
+// A provider refusal is the first model call an agent made since the session began refused upstream or
+// at a named provider limit, with no call allowed since. Earlier calls, tool calls and factoryd's own do not count.
 func TestPGStoreProviderRefusal(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd", `TRUNCATE audit;
@@ -6140,10 +6191,8 @@ func TestParentEnds(t *testing.T) {
 	}
 }
 
-// One card per issue (roadmap 298): the store refuses a second task still
-// live on the same issue number of the same repository, naming the card
-// that holds it; a final one frees the issue, and another repository's
-// same number is another issue. Identity only — likeness never judged.
+// One card per issue: the store refuses a second live task on the same issue number of the same
+// repository, naming the holder. A final card frees the issue, and another repository's number is another issue.
 func TestPGStoreOneCardPerIssue(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd", `TRUNCATE tasks CASCADE`)
@@ -6169,11 +6218,8 @@ func TestPGStoreOneCardPerIssue(t *testing.T) {
 	}
 }
 
-// One card per roadmap item (the roadmap pull of 2026-11-01): any card
-// that cites the item holds it — open or done, the issue check frees only
-// final cards — and a second filing of the item is refused naming the
-// holder. Another repository's same item is another pull; an item without
-// a card returns to the pull.
+// One card per roadmap item: any card that cites the item holds it, open or done, and a second filing
+// is refused naming the holder. Another repository's same item is another pull.
 func TestPGStoreOneCardPerRoadmapItem(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd", `TRUNCATE tasks CASCADE`)
@@ -6210,9 +6256,8 @@ func TestPGStoreOneCardPerRoadmapItem(t *testing.T) {
 	}
 }
 
-// The roadmap pull stamp (the roadmap pull of 2026-11-01): a repository's
-// last pulled head of docs/roadmap.md and when the pull read it; no row
-// before the first pull, and a later head moves it.
+// The roadmap pull stamp holds a repository's last pulled head of docs/roadmap.md and when the pull read
+// it. No row exists before the first pull, and a later head moves it.
 func TestPGStoreRoadmapPullStamp(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd", `TRUNCATE roadmap_pull`)
@@ -6270,10 +6315,8 @@ func TestPGStoreScreeningLetRun(t *testing.T) {
 	}
 }
 
-// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). A task's
-// recent sessions are its newest rows created before a time, newest
-// first, n at most; a row created at that time is not before it, another
-// task's rows are not its own, and a task with none has none.
+// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). A task's recent sessions are its newest
+// rows created before a time, newest first, n at most. Another task's rows are not its own.
 func TestRecentSessions(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd_recent_sessions", "")
@@ -6348,10 +6391,8 @@ func TestSetPlanNameRoundTrip(t *testing.T) {
 	}
 }
 
-// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). PutMergeReceipt
-// stores the task's receipt, the version-2 document whole, and
-// MergeReceipt reads it back; a second put changes nothing, and a task
-// without a receipt has none.
+// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). PutMergeReceipt stores the task's
+// receipt whole and MergeReceipt reads it back. A second put changes nothing, and a task without one has none.
 func TestMergeReceiptRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd", `TRUNCATE tasks, events CASCADE`)
@@ -6450,10 +6491,8 @@ func TestOpenPlanNamesExcludesClosedOtherProjectsAndSelf(t *testing.T) {
 	}
 }
 
-// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). OpenPlans
-// lists the project's plans without a plan_closed event in filing order,
-// a failed one too; a closed plan, another project's plan and a direct
-// card are not among them.
+// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). OpenPlans lists the project's plans
+// without a plan_closed event in filing order, a failed one too. Closed plans, other projects' plans and direct cards are left out.
 func TestOpenPlansListsTheProjectsPlansWithoutAClose(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd", `TRUNCATE tasks, events CASCADE`)
@@ -6525,16 +6564,8 @@ func TestUnnamedOpenPlansListsOnlyNamelessOpenPlans(t *testing.T) {
 
 const endedIssuesBackfill = "factoryd/20261113100000_ended_card_issues.sql"
 
-// The backfill hands the issues of ended cards that stood open to the heal
-// pass, once. The factory's closes of closed cards stand unconfirmed again
-// (c-1 and c-2, dropped cards Forgejo refused to close: 412), a closed
-// card's close of an older issue too, so the heal pass reads each issue;
-// d-1's close of a done card stays confirmed. A merged factory-PR card of
-// the agent lane gets the close its done end now writes (#1157 and #1333
-// as reverts, a template update in merged), one with a close keeps it;
-// a human-lane schema copy, a failed revert and a card with no issue get
-// none. A plan with plan_closed gets a close with no comment (#495), a
-// plan without none. A second run changes nothing.
+// The backfill hands the issues of ended cards that stood open to the heal pass, once. Closes of
+// closed cards stand unconfirmed again, and a done card's close stays confirmed. Merged agent-lane cards get the close their end now writes.
 func TestEndedCardIssuesBackfill(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd_ended_card_issues", "")
@@ -6628,10 +6659,8 @@ func putHold(t *testing.T, s *PGStore, id string, eur float64, expires string) {
 	}
 }
 
-// A call in flight holds its money in holds, not in spent_eur: the task
-// row reads net it, the point read and the list reads alike. A card of
-// 5.00 with 4.50 spent and one hold of 0.40 has 4.90 spent as the caps
-// count it and 0.10 left, its settled spend still 4.50.
+// A call in flight holds its money in holds, not in spent_eur. The task row reads net it, in the point
+// read and the list reads alike, so the caps count the hold while the settled spend stays as it was.
 func TestTaskReadNetsHolds(t *testing.T) {
 	ctx := context.Background()
 	s := heldStore(t)
@@ -6709,6 +6738,12 @@ func TestPGStoreTasksByParent(t *testing.T) {
 }
 
 func (s *fakeStore) SetCaseFace(_ context.Context, caseID int64, keys map[string]any) error {
+	s.casesMu.Lock()
+	defer s.casesMu.Unlock()
+	return s.setCaseFace(caseID, keys)
+}
+
+func (s *fakeStore) setCaseFace(caseID int64, keys map[string]any) error {
 	if s.faces == nil {
 		s.faces = map[int64]map[string]any{}
 	}
@@ -6736,6 +6771,8 @@ func openAtHuman(ctx context.Context, s Store, c Case) (Case, bool, error) {
 	}
 	switch st := s.(type) {
 	case *fakeStore:
+		st.casesMu.Lock()
+		defer st.casesMu.Unlock()
 		i := slices.IndexFunc(st.cases, func(o Case) bool { return o.ID == got.ID })
 		st.cases[i].Status, st.cases[i].OwnerRung, st.cases[i].NextWakeAt = CaseAtHuman, 3, nil
 		got = st.cases[i]
@@ -6752,6 +6789,8 @@ func openAtHuman(ctx context.Context, s Store, c Case) (Case, bool, error) {
 // WaitCaseStep puts in-progress step id on the provider's wait as
 // PGStore.WaitCaseStep does; a step not in progress is ErrNotFound.
 func (s *fakeStore) WaitCaseStep(_ context.Context, id int64, found string) error {
+	s.casesMu.Lock()
+	defer s.casesMu.Unlock()
 	for caseID, steps := range s.caseSteps {
 		for i, st := range steps {
 			if st.ID != id || st.Outcome != StepInProgress {
@@ -6777,6 +6816,8 @@ func (s *fakeStore) WaitCaseStep(_ context.Context, id int64, found string) erro
 // ProviderWaits lists the rung-2 steps in progress of the repositories
 // that wait on their provider as PGStore.ProviderWaits does.
 func (s *fakeStore) ProviderWaits(_ context.Context) ([]WaitingStep, error) {
+	s.casesMu.Lock()
+	defer s.casesMu.Unlock()
 	caseOf := func(id int64) (Case, bool) {
 		i := slices.IndexFunc(s.cases, func(c Case) bool { return c.ID == id })
 		if i < 0 {
@@ -6819,6 +6860,8 @@ func (s *fakeStore) ProviderWaits(_ context.Context) ([]WaitingStep, error) {
 // RearmCaseSteps ends the wait of steps ids at due as PGStore.RearmCaseSteps
 // does, and answers the ids it re-armed.
 func (s *fakeStore) RearmCaseSteps(_ context.Context, ids []int64, due time.Time) ([]int64, error) {
+	s.casesMu.Lock()
+	defer s.casesMu.Unlock()
 	var out []int64
 	for caseID, steps := range s.caseSteps {
 		for i, st := range steps {

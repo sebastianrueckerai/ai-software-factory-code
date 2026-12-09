@@ -102,15 +102,9 @@ func buildFiles() []pins.File {
 	return slices.DeleteFunc(pins.Files(), func(f pins.File) bool { return slices.Contains(notBuilt, f.Package) })
 }
 
-// Every file the builds download with ADD is the store's copy of a line of
-// upstream-files.txt at the same sha256 (roadmap 203, step 2):
-// scripts/upstream-files fills the store from the list, so a download no
-// line names has no store copy to read, and a sha256 that differs pins
-// bytes the line does not name. The build VM reads the list's buildkit
-// line itself (internal/factoryd/buildvm.go), the runner image's download.
-// Hand-derived from the two Dockerfiles as they stand: ten lines, the
-// runner image's eight downloads and the sandbox's two, opencode and
-// gotestsum; node and the PGDG key serve both images.
+// Every file the builds download with ADD is the store's copy of a line of upstream-files.txt
+// at the same sha256. A download no line names has no store copy to read, and a differing
+// sha256 pins bytes the line does not name.
 func TestUpstreamFilesNameEveryDownload(t *testing.T) {
 	listed := buildFiles()
 	if len(listed) == 0 || len(listed)+len(notBuilt) != len(pins.Files()) {
@@ -252,10 +246,9 @@ func TestPinsParseTheLists(t *testing.T) {
 	}
 }
 
-// No build reaches an upstream for its files (roadmap 203, step 2): the
-// three Dockerfiles and the build VM's cloud-init carry no URL of the
-// hosts upstream-files.txt downloads from — the store's copies answer
-// every read, and a missing one fails the build instead of falling back.
+// No build reaches an upstream for its files: the Dockerfiles and the build VM's cloud-init
+// carry no URL of the hosts upstream-files.txt downloads from. A missing store copy fails the
+// build.
 func TestBuildsNameNoUpstreamFileURL(t *testing.T) {
 	banned := []string{"https://github.com/", "https://nodejs.org/", "https://code.forgejo.org/", "https://www.postgresql.org/", "https://vuln.go.dev/"}
 	for _, f := range []string{"Dockerfile", "Dockerfile.sandbox", "Dockerfile.runner"} {
@@ -280,17 +273,9 @@ func TestBuildsNameNoUpstreamFileURL(t *testing.T) {
 	}
 }
 
-// scripts/upstream-files uploads only what the store lacks: a file the
-// store holds is left alone, a missing one is downloaded, checked
-// against its line's sha256 and PUT, and a mismatch fails the copy
-// naming the file, and a store's copy of other bytes than the line's
-// sha256 fails it too: the store keeps a version's first upload, so the
-// line can never be served. go.sum's modules and the opencode lockfile's npm
-// packages ride as one tarball each, versioned by their lockfile's
-// sha256, and no code of a dependency runs to fill them: go runs on its
-// local toolchain with -mod=mod, npm ci with --ignore-scripts. A stateful
-// stub curl stands in for the store (a PUT is a later GET's answer), stub
-// go and npm for the caches: the second run uploads nothing.
+// scripts/upstream-files uploads only what the store lacks, checks each download against its
+// line's sha256 and fails on a mismatch, naming the file. Go modules and npm packages ride as
+// one tarball each, and no dependency code runs to fill them.
 func TestUpstreamFilesUploadWhatTheStoreLacks(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name, body string) {

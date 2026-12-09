@@ -64,10 +64,8 @@ func labelWrites(fj *prForgejo) int {
 	return n
 }
 
-// A running direct card turns plan-track: the planner's class, its
-// session counters back to zero, its issue labelled plan in place of
-// agent, and a to_plan step holding the planner's work-so-far block and
-// the session and spend it switched at, which a cut's record names.
+// A running direct card turns plan-track. It takes the planner's class, its session counters
+// reset, its issue relabelled, and a to_plan step holds the work so far.
 func TestBecomePlanTurnsADirectCard(t *testing.T) {
 	card := directCard()
 	card.SpentEUR = 1.25
@@ -185,9 +183,8 @@ func TestBecomePlanCompletesAnEarlierAttempt(t *testing.T) {
 	}
 }
 
-// A card that may not turn plan-track is refused with its reason and left
-// exactly as it was. A plan card's successor is its key's card in plan #3,
-// whose planner its work goes back to.
+// A card that may not turn plan-track is refused with its reason and left exactly as it was.
+// A plan card's successor goes back to its key's planner.
 func TestBecomePlanRefuses(t *testing.T) {
 	for name, tc := range map[string]struct {
 		change func(*Task)
@@ -286,11 +283,8 @@ func TestBecomePlanAfterAnEarlierAttemptSwitched(t *testing.T) {
 	}
 }
 
-// A card with an open pull request turns plan-track: the row keeps no
-// pull request, the pull request closes with a note that the branch
-// stays, its pending merge approval is denied, the card leaves the merge
-// queue, the planner's session is funded, and the to_plan step names the
-// pull request. A refused switch closes and denies nothing.
+// A card with an open pull request turns plan-track. The pull request closes with a note, its
+// merge approval is denied, the card leaves the queue and the planner is funded. A refused switch changes nothing.
 func TestBecomePlanClosesAnOpenPullRequest(t *testing.T) {
 	note := "Card #7 went back to the planner. Its branch stays."
 	rig := func(status string) (*Runner, *fakeStore, *fakeObjectStore, *prForgejo) {

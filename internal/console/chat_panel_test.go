@@ -16,14 +16,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
-// The project agent's panel beside the board: a writer's project page
-// holds it with the input and the note an inbox shows in its place, the
-// tabs of a narrow screen under the status line, which spans both, the
-// chat's keys and its script; a reader's (a project they see but do not
-// write) holds it without the input, the history it may not read or the
-// keys; a project without agents has its panel as any project; a human
-// who writes none of the projects factoryd works on and a console without
-// the chat's model get no panel.
+// The project agent's panel sits beside the board. A writer's project page holds it with
+// the input, a reader's without the input, the history or the keys. A human who writes
+// none of the projects, and a console without the chat's model, get no panel.
 func TestChatPanel(t *testing.T) {
 	r, _, _ := newChatRig(t)
 	r.repoWriters["linkshort/linkshort"] = []string{"sebastian", "alice"}
@@ -130,24 +125,9 @@ func TestChatPanel(t *testing.T) {
 	none("a console without the model", page(ck, code))
 }
 
-// chat.js renders a stored proposal by its state: a pending one offers Do
-// it and Skip, as the stream's proposal does in the same markup, and a
-// used one is its folded call with the word used. The select of older
-// conversations offers the current one and each other, and is empty when
-// there is no other. A run of tool calls shows its newest, the earlier
-// ones folded behind one line, a single call stays as it is; a member's
-// row the agent has not read yet says so, and says read once it has. A
-// budget row renders as the factory's, and while the chat stands stopped
-// its newest open fund row alone offers the fund, prefilled with the
-// suggestion, or to a member who may not fund the line of who may. The
-// thinking mark is the stop's button with the fold's chevron beside it,
-// and a stopped turn leaves its grey mark on the cut answer and the
-// factory's stop row. Every choice, a poke's or an ask's, is a press
-// through /answer; an inbox's answer row offers no words of one's own,
-// and its head names it the factory's thread, whoever's inbox it is. A
-// press posts its choice alone, no field beside it. Each row's time is a
-// <time> of its instant read in the browser's zone, UTC under this test.
-// Run under node, which the test needs.
+// chat.js renders the stored chat rows by their state: proposals, tool-call runs, read
+// marks, budget and fund rows, the stop button and the answer choices. Each row's time is
+// a <time> of its instant in the browser's zone. Run under node, which the test needs.
 func TestChatPanelScript(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -402,13 +382,9 @@ console.log(JSON.stringify({
 	}
 }
 
-// The panel refreshes itself wherever the person reads it: an ask
-// arriving over the page's stream settles the list (the tab title's
-// count with it), the tab coming back to the front reads the list at
-// once, and the ten-second tick keeps reading it in a hidden tab, so
-// the count cannot sit stale until a reload. A settling event in a
-// hidden tab reads the list but not the open thread, which the tab
-// coming back reads once; a reopened stream reads both.
+// The panel refreshes itself wherever the person reads it. A settling ask, the tab coming
+// back and the ten-second tick each read the list, so the count never sits stale. A hidden
+// tab reads the list but not the open thread, and a reopened stream reads both.
 func TestChatPanelRefreshesItself(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -522,10 +498,8 @@ Promise.resolve().then(drain).then(function () {
 	}
 }
 
-// A paste grows the composer's input with its content; sending or
-// clearing it takes the height back to the base the rows give, so the
-// expanded state never outlives the message that caused it. Run under
-// node, which the test needs.
+// A paste grows the composer's input with its content. Sending or clearing it takes the
+// height back to the base. Run under node, which the test needs.
 func TestChatPanelComposerHeight(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -635,10 +609,8 @@ console.log(JSON.stringify(out));`
 	}
 }
 
-// A thumbnail's click opens its image full size over the page instead
-// of leaving the screen for the serving route — which answers as a
-// download — and a click on the dimmed page, the image or Escape closes
-// it again. The link itself stays, so opening it in a new tab works.
+// A thumbnail's click opens its image full size over the page, and a click on the dimmed
+// page, the image or Escape closes it. The link stays, so a new tab still works.
 func TestChatPanelZoomsThumbs(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -734,12 +706,8 @@ Promise.resolve().then(function () {
 	}
 }
 
-// The panel stops a turn in flight (the chat-stop plan): a press on the
-// thinking mark's button and Escape in the chat's input and panel each
-// post the open thread's stop with its number and owner, Escape with no
-// turn in flight only leaves the input, and a press on a page that drew
-// the button from the thread's working flag — no stream open — reloads
-// the thread to show the rows the stop left. Run under node, which the
+// The panel stops a turn in flight. A press on the thinking mark's button and Escape
+// each post the open thread's stop with its number and owner. Run under node, which the
 // test needs.
 func TestChatPanelStopsATurn(t *testing.T) {
 	node, err := exec.LookPath("node")
@@ -871,13 +839,9 @@ Promise.resolve().then(function () {
 	}
 }
 
-// The fold shows the live thinking of the turn in flight (the
-// thinking-fold plan): the chevron beside the stop mark stays hidden
-// until reasoning arrives, a press opens the fold with the thinking so
-// far, a delta past 16 KiB trims the front at a line boundary and keeps
-// the fold scrolled to the newest line, and the turn's end takes the
-// chevron, the fold and the mark with it, for nothing is stored. Run
-// under node, which the test needs.
+// The fold shows the live thinking of the turn in flight. The chevron stays hidden until
+// reasoning arrives, a long delta trims the front, and the turn's end removes the fold.
+// Run under node, which the test needs.
 func TestChatPanelFoldsThinking(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -1015,13 +979,9 @@ Promise.resolve().then(function () {
 	}
 }
 
-// The composer gives its height back when its words go (the lab check's
-// busy board): the input's handler grows the box while its words wrap,
-// and words that leave shrink it back to its base, so a box emptied by
-// hand never stands taller than its pane and over the board. A height
-// the member set by the drag bar or its arrow keys is theirs: typing
-// that fits inside it leaves it, and the bar's double-click still
-// resets it. Run under node, which the test needs.
+// The composer gives its height back when its words go. A height the human set by the
+// drag bar or its arrow keys stays, and the bar's double-click resets it. Run under node,
+// which the test needs.
 func TestTheComposerShrinksWhenItsWordsLeave(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -1117,14 +1077,9 @@ Promise.resolve().then(function () {
 	}
 }
 
-// The pool proposal's panel half (the pool-chat-controls plan): a
-// set_pool offer renders the operation, the cent-precision EUR input
-// holding the suggestion, the reason fixed at the capture and the
-// ceiling the change would stand at. Rendering and Skip ask nothing; a
-// Do it on the edited amount posts exactly the correction object, the
-// one number the row may change. A blank or malformed edit posts nothing
-// and keeps the pending card; Enter in the edit form stays a keystroke.
-// Run under node, which the test needs.
+// A set_pool offer renders the operation, the cent-precision EUR input holding the
+// suggestion, and the ceiling the change would stand at. Do it on an edited amount posts
+// the correction object, and a malformed edit posts nothing. Run under node.
 func TestPoolProposalPanel(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -1266,13 +1221,9 @@ Promise.resolve().then(function () {
 	}
 }
 
-// The top-up proposal's panel half: the increment input holds the
-// suggestion against the captured allowance, the preview follows the
-// edited number before any confirmation asks the console for anything,
-// and the corrected press posts the increment alone. A malformed
-// increment posts nothing. A proposal of another tool keeps its normal
-// renderer and its empty-body confirmation. Run under node, which the
-// test needs.
+// The top-up proposal's increment input holds the suggestion, and the preview follows
+// the edited number before any confirmation. The corrected press posts the increment
+// alone, and a malformed increment posts nothing. Run under node.
 func TestPoolTopUpPanel(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -1417,15 +1368,9 @@ Promise.resolve().then(function () {
 	}
 }
 
-// A pool press's partial failures (the pool-chat-controls plan): a
-// merged change the policy in force does not hold yet answers its
-// literal activation-pending words with the pull request's identity, an
-// audit row that could not be written its literal repair words, and
-// neither completed HTTP answer turns the proposal into an applied one —
-// the card keeps its Do it, nothing claims the new pool counts, and
-// only the stream's applied line, which names the pull request and the
-// policy holding it, ever says the change loaded. Run under node, which
-// the test needs.
+// A pool press's partial failures do not turn the proposal into an applied one. A change
+// not yet in force and an audit row not written each answer their literal words, and the
+// card keeps its Do it. Run under node, which the test needs.
 func TestPoolPanelPending(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -1571,11 +1516,8 @@ Promise.resolve().then(function () {
 	}
 }
 
-// TestChatPanelDocrefs: an answer's document path and its Markdown links
-// render as docref anchors — the bare docs/….md path, a link whose target
-// carries the docs/ prefix and one without it, which resolves against the
-// document root docs/ — while a code path, an external link and a code
-// span stay text (roadmap 280).
+// An answer's document path and its Markdown links render as docref anchors. A code
+// path, an external link and a code span stay text.
 func TestChatPanelDocrefs(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -1613,10 +1555,8 @@ console.log(JSON.stringify([
 	}
 }
 
-// TestChatPanelDocrefOpensView: the console's document view opens on the
-// chat's view event — show_doc's open riding the turn's stream — and on a
-// pressed docref, whose press dispatches the same event; both fetch the
-// document under the project (roadmap 280).
+// The console's document view opens on the chat's view event and on a pressed docref,
+// which dispatches the same event. Both fetch the document under the project.
 func TestChatPanelDocrefOpensView(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -1708,10 +1648,9 @@ function settle() {
 	}
 }
 
-// The panel's script calls the view's functions through chatView: a bare
-// call of one the view defines and the panel does not throws on its first
-// press, as the answer row's did, and no node run reaches the panel's
-// handlers, which need a page.
+// The panel's script calls the view's functions through chatView. A bare call of a
+// function the view defines throws on its first press, and no node run reaches the
+// panel's handlers, which need a page.
 func TestThePanelCallsTheViewThroughChatView(t *testing.T) {
 	src, err := os.ReadFile("static/chat.js")
 	if err != nil {

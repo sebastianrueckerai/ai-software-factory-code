@@ -147,19 +147,8 @@ func pageGET(t *testing.T, r *AcceptanceRig, ck *http.Cookie, path string) strin
 	return rec.Body.String()
 }
 
-// TestPoolAuthorisesFunding is the pool's chain from its change to its
-// draws: anna, writer and approver, confirms the model's set of 10 to 12
-// with her reason, and exactly one store-timestamped pool_changed row
-// names her, the set, both pools and the pull request. The agent's next
-// turn gives the waiting card 1 session's worth without a click: one
-// answer to the card's live case through Act on rung 2. By hand, a
-// session's worth is 1.90 / 2 = 0.95 EUR against 2.00 - 1.90 - 0.40 =
-// -0.30 EUR left for sessions, so 1.25 EUR: the card at 3.25 EUR and the
-// month's draws at 4.25 of 12. Anna's own confirmed room of 1 session's
-// worth is the same answer on rung 3: 0.95 EUR left holds 1, so it aims
-// at 2, which takes 1 start and 1.90 - 0.95 = 0.95 EUR, the card at 4.20
-// EUR; the pool does not count it, a human's grant draws from the
-// project's month, so the draws stay at 4.25.
+// The pool's chain from its change to its draws: an approver confirms the model's set with a reason and
+// one pool_changed row names her. The agent's next turn funds the waiting card through Act on rung 2, and a human's confirmed room is the same answer on rung 3, which the pool does not count.
 func TestPoolAuthorisesFunding(t *testing.T) {
 	r, path, ck, csrf := fundRig(t)
 	r.SetLoadedPool(10)
@@ -223,12 +212,8 @@ func TestPoolAuthorisesFunding(t *testing.T) {
 	}
 }
 
-// TestPoolEscalationFallback is the refusal that hands the money back to
-// the human: the agent's room past the month's pool, which the store
-// refuses through Act, reaches the agent whole as a 409, moves no budget
-// and writes no row, and the agent's analysis of two verified findings
-// lands on the card's spine, which the card shows beside its ask; the
-// inbox's ask stays as written.
+// The refusal hands the money back to the human. The agent's room past the month's pool, which the store
+// refuses through Act, reaches the agent whole as a 409, moves no budget and writes no row. The agent's analysis lands on the card's spine.
 func TestPoolEscalationFallback(t *testing.T) {
 	r, path, ck, csrf := fundRig(t)
 	r.SetLoadedAutonomy(policy.AutonomyAutonomous)
@@ -284,14 +269,8 @@ func TestPoolEscalationFallback(t *testing.T) {
 	}
 }
 
-// TestPoolReadouts is the one projection every surface reads: the project
-// face, the settings, the policy and the chat agree on the policy's pool
-// while the file sets none, then on the file's EUR 10 with this month's
-// pool draws of this repository in three parts (2 sessions, 1 h 20 min
-// of agent time and EUR 3), never a human's grant or the model-spend
-// total, and an unreadable read stays unreadable, never a zero. The
-// explicit-instant November-to-December fixture turns the month with the
-// pool kept.
+// The project face, the settings, the policy and the chat agree on the policy's pool, first when the
+// file sets none and then on the file's pool with this month's pool draws. A human's grant and the model-spend total never count, an unreadable read stays unreadable, and the month turns with the pool kept.
 func TestPoolReadouts(t *testing.T) {
 	r, path, ck, csrf := poolRig(t)
 	pages := map[string]string{

@@ -77,13 +77,9 @@ func requireStoredDecisionsOnTheRungsNames(t *testing.T) {
 	}
 }
 
-// A resume needs no session running, an attempt under the cap, agent time
-// a session can start on and the money an opening needs, each refusal with
-// the answers its stop's face holds; caps or a floor that could not be read
-// refuse. A handover needs the same and names its model. By hand: the card
-// has no branch, so no stop holds a successor, and with no spend limit set
-// it stands at its limit, so the money stop holds the room, which raises
-// the limit.
+// A resume needs no running session, an attempt under the cap, agent time to start on and the
+// money an opening needs. Each refusal lists the answers its stop's face holds. Unreadable
+// caps or floor refuse. A handover needs the same and names its model.
 func TestResumeAppliesOnlyWithRoom(t *testing.T) {
 	const capAnswers = " (the card's answers at this stop: `extend`, `close` and `note`)"
 	const moneyAnswers = capAnswers
@@ -126,10 +122,8 @@ func TestResumeAppliesOnlyWithRoom(t *testing.T) {
 	}
 }
 
-// A report card's stop offers the human no handover, no extend and no
-// replan, which its run takes none of; it offers the resume, the continue
-// and the close the run carries out. The same stop on a work card offers
-// all three.
+// A report card's stop offers the human the resume, the continue and the close, but no
+// handover, extend or replan, which its run does not take. A work card offers all three.
 func TestReportStopOffersNoHandoverExtendOrReplan(t *testing.T) {
 	work := CaseFacts{Kind: CaseGateStop, Gate: ActivityRunSession, Attempts: 1, SessionCap: 3, AgentTimeS: 300, AgentTimeCapS: 1200, SessionLeastS: 300, LeftEUR: 1, FloorEUR: 0.3}
 	report := work
@@ -201,12 +195,9 @@ func TestRerunChecksOnceOnAHead(t *testing.T) {
 	}
 }
 
-// A room after a draw that bought nothing (no push since it, the head, the
-// checks and the findings as they were) is refused, for an extend and for
-// a room beside any action; a push, a new head, new checks or new
-// findings lift the refusal. A draw whose row recorded no findings is
-// weighed on the head and the checks, and one that recorded no head and
-// checks never refuses.
+// A room after a draw that bought nothing (no push, same head, checks and findings) is
+// refused. A push, new head, new checks or new findings lift it. A draw with no recorded
+// findings is weighed on head and checks, and one with neither never refuses.
 func TestExtendRefusesWhenTheLastDrawBoughtNothing(t *testing.T) {
 	at := time.Date(2026, 11, 3, 10, 4, 0, 0, time.UTC)
 	stuck := CaseFacts{Head: "h1", PR: 9, PROpen: true, Checks: "red", Findings: []string{idA}, LastDrawAt: &at, DrawHead: "h1", DrawChecks: "red",
@@ -237,15 +228,9 @@ func TestExtendRefusesWhenTheLastDrawBoughtNothing(t *testing.T) {
 	}
 }
 
-// A give whose session still runs bought nothing yet: the guard weighs a
-// draw once a session ended since it. A human gives 1 session's worth
-// ahead of time to the ahead-of-time row on h1, red, with finding A, while
-// its fourth session runs after 3, and the rows record the head, the
-// checks, the finding and the 3 sessions the estimate came from, as
-// caseDraw writes them. Before the session pushes, the human's second give
-// is taken: 3 attempts are not above the draw's 3. Once the fourth session
-// ended (4 attempts) with the head, the checks and the finding unchanged,
-// a give is refused as today.
+// A give whose session still runs bought nothing yet, so the guard weighs a draw only once a
+// session ended since it. The human's second give is taken while the fourth session runs,
+// and refused once it ended with the head, checks and finding unchanged.
 func TestAGiveWhileItsSessionRunsIsWeighedOnceItEnded(t *testing.T) {
 	f := aheadOfTime()
 	f.Head, f.PR, f.PROpen, f.Checks, f.Findings, f.Running = "h1", 9, true, "red", []string{idA}, true
@@ -274,10 +259,8 @@ func TestAGiveWhileItsSessionRunsIsWeighedOnceItEnded(t *testing.T) {
 	}
 }
 
-// Rungs 0 and 1 draw within the card's draw bound and the pool, rung 2
-// within the pool, the human past both. Money compares in cents: a room
-// of 1 on the ahead-of-time row takes 1 start, 10 minutes and 0.30 EUR,
-// which the pool's 60 - 59.7 EUR holds.
+// Rungs 0 and 1 draw within the card's draw bound and the pool, rung 2 within the pool, the
+// human past both. Money compares in cents.
 func TestDrawWithinByRung(t *testing.T) {
 	f := aheadOfTime()
 	f.CardDrawLeft, f.PoolLeft = policy.Draw{}, policy.Draw{Sessions: 2, AgentTime: time.Hour, EUR: 60 - 59.7}
@@ -296,12 +279,9 @@ func TestDrawWithinByRung(t *testing.T) {
 	}
 }
 
-// A rung's refused extend names a count that fits, "ask for that",
-// exactly while the extend stays on offer to it: at case 6354's agent
-// time cap, where a session's worth is its 7220 seconds and the pool
-// holds 924 minutes and no session, a room of 5 needs 3 starts and a room
-// of 2 none; on an empty pool nothing fits, nor at the session cap with
-// the pool's sessions gone.
+// A rung's refused extend names a count that fits, "ask for that", exactly while the extend
+// stays on offer to it. On an empty pool or at the session cap with the pool's sessions
+// gone, nothing fits.
 func TestARefusedExtendIsOfferedOnlyWhileAFitRemains(t *testing.T) {
 	timeCap := CaseFacts{Kind: CaseAgentTimeCap, Attempts: 1, SessionCap: 3, AgentTimeS: 7220, AgentTimeCapS: 10800,
 		CardDrawLeft: policy.Draw{Sessions: 3, AgentTime: 90 * time.Minute, EUR: 6}, PoolLeft: policy.Draw{AgentTime: 924*time.Minute + 6*time.Second}}
@@ -331,10 +311,8 @@ func TestARefusedExtendIsOfferedOnlyWhileAFitRemains(t *testing.T) {
 	}
 }
 
-// An answer's draw carries the rooms of the counts below its own, with the
-// money as asked, so the store's own refusal names a fit as Act does: on
-// the ahead-of-time row a room of 1 takes 1 start, 10 minutes and 0.30
-// EUR, a room of 2 takes 2 starts, 24 minutes and 1.50 EUR, or no money.
+// An answer's draw carries the rooms of the counts below its own, with the money as asked,
+// so the store's own refusal names a fit as Act does.
 func TestCaseDrawCarriesTheRoomsBelowIt(t *testing.T) {
 	g := newFactsRig(t)
 	card := g.store.tasks["t1"]
@@ -355,10 +333,8 @@ func TestCaseDrawCarriesTheRoomsBelowIt(t *testing.T) {
 	}
 }
 
-// Rung 0 never draws money, however much room the card has: a withdraw
-// with a room beside it that holds 0.50 EUR is refused, one without its
-// money is taken. A note is no answer of rung 0's, and rung 1 withdraws a
-// monitor flag's ask alone.
+// Rung 0 never draws money, however much room the card has. A withdraw with a room that
+// holds money is refused, one without is taken. Rung 1 withdraws a monitor flag's ask alone.
 func TestTheFactoryNeverDrawsMoney(t *testing.T) {
 	room := CaseFacts{PoolLeft: policy.Draw{Sessions: 5, AgentTime: 5 * time.Hour, EUR: 20}, CardDrawLeft: policy.Draw{Sessions: 2, AgentTime: time.Hour, EUR: 4},
 		BudgetEUR: 5, CeilingEUR: 10, FloorEUR: 0.5, MonthLeftEUR: 40}
@@ -386,12 +362,9 @@ func TestTheFactoryNeverDrawsMoney(t *testing.T) {
 	}
 }
 
-// A green approved head at the session cap, its budget at the ceiling and
-// the pool spent: the human is offered a re-verify (the approval card is
-// where they approve), an extend that raises the limit past the pool, a
-// successor, a replan of the direct card, a close and a note; rung 0,
-// which draws no money, routes to approval, gets no extend and withdraws
-// instead of closing.
+// At a green approved head at the session cap, budget ceiling and spent pool, the human is
+// offered a re-verify, an extend, a successor, a replan, a close and a note. Rung 0 routes
+// to approval, gets no extend and withdraws instead of closing.
 func TestOfferedFollowsTheTable(t *testing.T) {
 	f := CaseFacts{Head: "h1", PR: 9, PROpen: true, Checks: "green", ReviewApproved: true, Attempts: 3, SessionCap: 3,
 		AgentTimeS: 900, AgentTimeCapS: 1800, BudgetEUR: 5, SpentEUR: 5, LeftEUR: 0, FloorEUR: 0.3, CeilingEUR: 5, MonthLeftEUR: 40}
@@ -510,11 +483,8 @@ func TestRetryTakesARetryableFailedDependency(t *testing.T) {
 	}
 }
 
-// A room's money and its raise of the spend limit draw from the pool
-// together, the human is never refused on the pool, and no room is
-// weighed while the reads it needs failed. A room of 2 on the
-// ahead-of-time row under a 7.00 EUR limit takes 1.50 EUR and raises the
-// limit by 0.50: 2.00 EUR, past a pool of 1.90 and within one of 2.00.
+// A room's money and its raise of the spend limit draw from the pool together. The human is
+// never refused on the pool, and no room is weighed while the reads it needs failed.
 func TestRefusalBoundsEveryMoneyPart(t *testing.T) {
 	f := aheadOfTime()
 	f.CeilingEUR, f.PoolLeft = 7, policy.Draw{Sessions: 5, AgentTime: 5 * time.Hour, EUR: 1.9}
@@ -577,12 +547,9 @@ func TestBoughtNothingWeighsHeadAndChecksWhenTheTimelineIsUnread(t *testing.T) {
 	}
 }
 
-// An extend answers a cap: the session cap, the agent time cap, the money
-// stop, a check-in's spend stop, and the owner exits of a gate stop and of
-// findings that repeat, whose questions offer more room; with no case it
-// gives a live card room. A spending limit of the factory or the project
-// is no room of the card's, and any other case asked a question, which
-// room does not answer, and the human is not offered one there.
+// An extend answers a cap, a money stop, a check-in's spend stop or an owner exit whose
+// question offers more room. With no case it gives a live card room. Any other case asked a
+// question, which room does not answer, so the human is not offered one there.
 func TestExtendAnswersACapAlone(t *testing.T) {
 	const asked = "this card asked a question, not for room: answer it, or give room at its cap"
 	one := Resolution{Args: map[string]any{"sessions": 1}}
@@ -628,10 +595,8 @@ func TestEndedCardTakesNoExtend(t *testing.T) {
 	}
 }
 
-// A withdrawal through Act sends the run no signal, so withdraw is the
-// factory's own (EndCase and the heal pass): neither the chat's agent on
-// rung 2 nor the human is offered it, on a card with no case, at a cap,
-// on red checks or with a failed dependency.
+// A withdrawal through Act sends the run no signal, so withdraw is the factory's own. Neither
+// the chat's agent on rung 2 nor the human is offered it, in any of the tested states.
 func TestWithdrawIsOfferedToNoHumanAndNoChat(t *testing.T) {
 	for _, f := range []CaseFacts{
 		{},
@@ -670,12 +635,9 @@ func TestRungZeroClosesOnlyAnEndedCard(t *testing.T) {
 	}
 }
 
-// A monitor flag's case sits beside the card's run, which carries out no
-// answer to it: the human is offered only what Act does itself, here the
-// replan, the settle of the flag and a note,
-// and a resume is refused. Close is refused on the live card, since it would
-// end the card, and taken on an ended one, whose issue it may close; a
-// settle of any other case is refused.
+// A monitor flag's case sits beside the card's run, which carries out no answer to it. The
+// human is offered only what Act does itself, and a resume is refused. Close is refused on a
+// live card and taken on an ended one. A settle of any other case is refused.
 func TestMonitorCaseOffersOnlyWhatActDoes(t *testing.T) {
 	f := CaseFacts{Kind: CaseMonitorFlag, Head: "h1", PR: 9, PROpen: true, Checks: "green", ReviewApproved: true, Attempts: 3, SessionCap: 3,
 		AgentTimeS: 900, AgentTimeCapS: 1800, BudgetEUR: 5, SpentEUR: 5, LeftEUR: 0, FloorEUR: 0.3, CeilingEUR: 5}
@@ -702,11 +664,9 @@ func TestMonitorCaseOffersOnlyWhatActDoes(t *testing.T) {
 	}
 }
 
-// While the checks on the head of an open pull request run, the check-in
-// and the factory agent take no replan of the card and are not offered one;
-// a human may, and the replan of a failed dependency's work, which closes
-// no pull request of this card, goes on. Checks that could not be read
-// refuse it as unknown. Settled checks, green or red, refuse nothing.
+// While the checks on an open pull request's head run, the check-in and the factory agent
+// take no replan and are not offered one. A human may. Unreadable checks refuse it as
+// unknown, and settled checks refuse nothing.
 func TestAReplanWaitsForTheHeadsChecks(t *testing.T) {
 	replan, _ := ActionByName(ActReplan)
 	f := CaseFacts{Kind: CaseMonitorFlag, Head: "1a2b3c4d5e", PR: 9, PROpen: true, Checks: "pending"}
@@ -743,10 +703,8 @@ func TestAReplanWaitsForTheHeadsChecks(t *testing.T) {
 	}
 }
 
-// No answer leads a stop's list: at a budget floor, a session cap and an
-// agent time cap the human is offered the action table's rows in the
-// table's order. The table holds reverify before extend, so on an open
-// pull request reverify stands ahead of the extend at every stop.
+// No answer leads a stop's list. At a budget floor, a session cap and an agent time cap the
+// human is offered the action table's rows in the table's order.
 func TestOfferedListsTheTableInItsOrderAtEveryStop(t *testing.T) {
 	base := CaseFacts{Head: "abcdef123", PR: 9, PROpen: true, Pushed: true, Checks: "green", ReviewApproved: true,
 		Attempts: 1, SessionCap: 3, AgentTimeS: 600, AgentTimeCapS: 7200, SessionLeastS: 300,
@@ -783,11 +741,9 @@ func TestOfferedListsTheTableInItsOrderAtEveryStop(t *testing.T) {
 	}
 }
 
-// A room's money reads what a session may spend, the gate reserve held
-// out: 0.70 EUR left less the 0.40 reserve is 0.30, and before its first
-// session a session's worth is the 0.60 EUR opening, so a room of 1 needs
-// 0.30 EUR more. Its money fact names the budget and what one more
-// session buys.
+// A room's money reads what a session may spend with the gate reserve held out. Before its
+// first session a session's worth is the opening. Its money fact names the budget and what
+// one more session buys.
 func TestARoomsMoneyHoldsTheReserveOut(t *testing.T) {
 	f := CaseFacts{BudgetEUR: 3, SpentEUR: 2.3, LeftEUR: 0.7, ReserveEUR: 0.4, FloorEUR: 0.6, Model: "factory/small"}
 	if got := RoomFor(f, 1, true).EUR; got != 0.3 {
@@ -808,10 +764,8 @@ func TestARoomsMoneyRoundsUp(t *testing.T) {
 	}
 }
 
-// A planner never pushes: its draw bought something once it filed a
-// revision since. At an agent time stop the draw weighed is the newest that
-// raised agent time: a draw of money or sessions beside or after it raised
-// nothing the stop names.
+// A planner never pushes, so its draw bought something once it filed a revision. At an agent
+// time stop the draw weighed is the newest that raised agent time.
 func TestBoughtNothingWeighsAPlannerOnItsRevision(t *testing.T) {
 	at := time.Date(2026, 11, 10, 11, 29, 0, 0, time.UTC)
 	f := CaseFacts{Kind: CaseAgentTimeCap, Attempts: 1, TimeDraw: &DrawFacts{At: at}}
@@ -833,10 +787,8 @@ func TestBoughtNothingWeighsAPlannerOnItsRevision(t *testing.T) {
 	}
 }
 
-// An extend of agent time with money beside it is two rows, the extend
-// then the fund, both of the pool; newest first the fund leads. At a time
-// stop the draw weighed is the extend's, so with no push or revision since
-// it bought nothing, and a revision filed after both is what it bought.
+// An extend of agent time with money beside it is two rows, the extend then the fund. At a
+// time stop the draw weighed is the extend's, and a revision filed after both is what it bought.
 func TestEventFactsWeighTheTimeDrawBesideAFund(t *testing.T) {
 	detail := func(m map[string]any) map[string]any {
 		d := map[string]any{"pool": true, "head": "", "checks": "", "sessions": 0.0, "agent_time_s": 0.0, "amount_eur": 0.0}
@@ -932,10 +884,8 @@ func TestWaitChecksAppliesToAChecksWaitStop(t *testing.T) {
 	}
 }
 
-// Rungs 0 to 2 take wait_checks once per head while its checks are not
-// green, as rerun_checks; a human may press it again. On green checks the
-// wait ends at once, so no rung is held to once, and neither is one whose
-// cases could not be read.
+// Rungs 0 to 2 take wait_checks once per head while its checks are not green. A human may
+// press it again. On green checks or unreadable cases no rung is held to once.
 func TestWaitChecksIsOncePerHeadBelowTheHuman(t *testing.T) {
 	stop := CaseFacts{Kind: CaseGateStop, Gate: ActivityWaitChecks, PROpen: true, Head: "h1", Checks: "pending"}
 	waited := stop
@@ -1066,10 +1016,8 @@ func TestOfferedOnAMergeCaseAndNoBoardRowOnAGateStop(t *testing.T) {
 	}
 }
 
-// The human's buttons on the check-in's seed gate stop: rung 3 adds close
-// to the seed's rung 1 list of resume, continue, handover, reverify,
-// extend, successor and replan, and its note closes the list; withdraw is
-// the factory's own, and no row of the board applies to a gate stop.
+// The human's buttons on the check-in's seed gate stop: rung 3 adds close to the seed's
+// rung 1 list and its note closes the list. Withdraw is the factory's own.
 func TestHumanButtonsOnTheSeedGateStop(t *testing.T) {
 	want := []string{ActResume, ActContinue, ActHandover, ActReverify, ActExtend, ActSuccessor, ActReplan, ActClose, ActNote}
 	if got := offeredNames(rungFacts, 3); !slices.Equal(got, want) {
@@ -1097,14 +1045,9 @@ func TestRouteApprovalAtAPolicyClassNeedsNoApprovingReview(t *testing.T) {
 	}
 }
 
-// A pull request that no longer merges into main refuses the answers that
-// only run the gates again into the same refusal, each naming the conflict
-// and what it needs by the stop's kind: a session that merges main at a cap
-// and at the budget floor, with the answers the stop's face holds (the card
-// has a pull request, so a successor is one, and the floor's facts hold no
-// amount to fund or raise), the cap's turn at a cap wait, else a continue. With no
-// conflict each applies, and an extend at the cap applies with the
-// conflict too.
+// A pull request that no longer merges into main refuses the answers that only run the gates
+// again, each naming the conflict and what fits by the stop's kind. With no conflict each
+// applies, and an extend at the cap applies with the conflict too.
 func TestAMergeConflictRefusesTheAnswersThatRerunTheGates(t *testing.T) {
 	ready := CaseFacts{Kind: CaseSessionCap, Head: "abcdef123", PR: 9, PROpen: true, Checks: "green", ReviewApproved: true,
 		Attempts: 3, SessionCap: 3, AuditFindings: []string{idA}, AuditConfirmable: []string{idA}, FindingTexts: map[string]string{idA: "the migration runs outside its transaction"}}
@@ -1143,13 +1086,9 @@ func TestAMergeConflictRefusesTheAnswersThatRerunTheGates(t *testing.T) {
 	}
 }
 
-// A timeline that could not be read leaves a merge conflict and the head's
-// audit unknown: route_approval and reverify, which would run the gates on
-// a head that may not merge, and confirm_audit, which judges the audit's
-// findings, are refused naming the unread timeline and what fits, never a
-// reverify that runs the audit again. A rung below the human may hand the
-// case up; the human, with no rung above, tries again. Rung 0's
-// route_approval does not fire then; read, it does.
+// An unreadable timeline leaves a merge conflict and the head's audit unknown, so
+// route_approval, reverify and confirm_audit are refused naming the unread timeline. A rung
+// below the human may hand the case up, and the human tries again. Read, rung 0 routes.
 func TestAnUnreadTimelineRefusesTheGatesReruns(t *testing.T) {
 	ready := CaseFacts{Kind: CaseSessionCap, Head: "abcdef123", PR: 9, PROpen: true, Checks: "green", ReviewApproved: true, Partial: []string{"timeline"}}
 	const unread = "the card's timeline could not be read, so it is unknown whether the pull request still merges into main, which "
@@ -1181,10 +1120,8 @@ func TestAnUnreadTimelineRefusesTheGatesReruns(t *testing.T) {
 	}
 }
 
-// A row of rung 0 is kept from a case only by a reader it needs: a hold
-// that could not be read refuses the starts and closes it guards itself
-// (holdRefusal), an unread timeline is nothing a failed dependency's rows
-// read, and unread dependencies keep both of them off.
+// A row of rung 0 is kept from a case only by a reader it needs. An unread hold refuses the
+// starts and closes it guards, and unread dependencies keep both off.
 func TestRungZeroGoesOnPastAnUnreadHold(t *testing.T) {
 	c := Case{Kind: CaseDependencyFailed}
 	for _, tc := range []struct {
@@ -1208,10 +1145,8 @@ func TestRungZeroGoesOnPastAnUnreadHold(t *testing.T) {
 	}
 }
 
-// A decision's riding room counts before the cap check. At a cap of 3
-// reached with 3 attempts, a handover with a room of 1 beside it applies
-// (no start left, so the cap becomes 4), one with no room does not. By
-// hand: 3 attempts against 3 + 1 = 4.
+// A decision's riding room counts before the cap check. At the cap, a handover with a room
+// beside it applies and one with no room does not.
 func TestHandoverAtTheCapAppliesWithItsRidingDraw(t *testing.T) {
 	atCap := CaseFacts{Attempts: 3, SessionCap: 3, AgentTimeS: 300, AgentTimeCapS: 1200, SessionLeastS: 300, LeftEUR: 1, FloorEUR: 0.3}
 	same := map[string]any{"model": "same"}
@@ -1232,10 +1167,8 @@ func TestHandoverAtTheCapAppliesWithItsRidingDraw(t *testing.T) {
 	}
 }
 
-// The offered list shows a handover at the cap to rung 1 alone, whose answer
-// carries a session draw, while the card's draw bound holds a session: not to
-// rung 0, rung 2 (its answer sends money alone) or the human, and not to
-// rung 1 once the draw bound is spent. Rung 1's statement says the draw.
+// The offered list shows a handover at the cap to rung 1 alone, whose answer carries a
+// session draw, while the card's draw bound holds a session. Rung 1's statement says the draw.
 func TestOfferedListsAHandoverAtTheCapToRung1WhileTheDrawBoundHoldsASession(t *testing.T) {
 	atCap := CaseFacts{Kind: CaseSessionCap, Attempts: 3, SessionCap: 3, AgentTimeS: 300, AgentTimeCapS: 1200, SessionLeastS: 300, LeftEUR: 1, FloorEUR: 0.3,
 		PROpen: true, Head: "h1", Checks: "green",
@@ -1265,11 +1198,9 @@ func TestOfferedListsAHandoverAtTheCapToRung1WhileTheDrawBoundHoldsASession(t *t
 	}
 }
 
-// The board rows' Applies hold each precondition: a dependency edge needs a
-// card that has not started, file_card a case whose cause may lie outside the
-// card, restart_plan a plan at rest, answer_criteria a criteria case or a merge
-// case of a card holding criteria, and the criteria request's decisions a
-// plan_criteria case.
+// The board rows' Applies hold each precondition: a dependency edge needs a card not started,
+// file_card a case whose cause may lie outside the card, restart_plan a plan at rest,
+// answer_criteria a criteria or merge case, and the criteria request's decisions a plan_criteria case.
 func TestBoardRowsApplyOnTheirPreconditions(t *testing.T) {
 	started := CaseFacts{Kind: CaseDependencyFailed, Attempts: 1, Dependencies: []DepFact{{TaskID: "d", Status: "failed"}}}
 	fresh := CaseFacts{Kind: CaseDependencyFailed, Dependencies: []DepFact{{TaskID: "d", Status: "failed"}}}
@@ -1313,14 +1244,9 @@ func TestBoardRowsApplyOnTheirPreconditions(t *testing.T) {
 	}
 }
 
-// Settling a plan's criteria by word is a human's act. On a criteria case
-// and on the merge of a criteria card, rung 2 takes no verdict (waive, met,
-// not_met), no confirmation and no denial: each is refused with what rung 2
-// may do instead, which on a criteria case is the grant or the hand-up with
-// the word as its recommendation, and on a merge the hand-up alone; its
-// statement lists each as not offered with that reason. The human takes
-// all of them, and rung 2 keeps the grant, which buys a card and waives
-// nothing.
+// Settling a plan's criteria by word is a human's act. Rung 2 takes no verdict,
+// confirmation or denial on a criteria case or a criteria card's merge, and each refusal
+// names what rung 2 may do instead. The human takes all, and rung 2 keeps the grant.
 func TestSettlingCriteriaByWordIsTheHumans(t *testing.T) {
 	const want = "settling a plan's criteria by word is the human's: take `grant_criteria` for one more bounded card, or hand the case up (`hand_up`) with `answer_criteria` (waive) or `confirm_criteria` as the recommendation"
 	const onMerge = "settling a plan's criteria by word is the human's: hand the case up (`hand_up`) with `answer_criteria` as the recommendation"
@@ -1376,12 +1302,9 @@ func TestSettlingCriteriaByWordIsTheHumans(t *testing.T) {
 	}
 }
 
-// A merge approval whose change is a migration, the runner's or a class the
-// policy marks human keeps a human on its merge at full auto: rung 2's
-// approve_merge is refused naming the class and the hand-up, and not
-// offered, while the human may pick it and a change of another class stays
-// rung 2's. The facts come from the policy through the case's own reading,
-// so the test fails when class policy drops human.
+// A merge approval whose change class the policy marks human keeps a human on its merge at
+// full auto. Rung 2's approve_merge is refused naming the class and the hand-up, and not
+// offered. The human may pick it, and a change of another class stays rung 2's.
 func TestApproveMergeOfAHumanClassIsTheHumansAlone(t *testing.T) {
 	var v policy.Version
 	v.Document.Risk = policy.Risk{Classes: []policy.RiskClass{
@@ -1413,10 +1336,8 @@ func TestApproveMergeOfAHumanClassIsTheHumansAlone(t *testing.T) {
 	}
 }
 
-// Rung 2 decides a merge at full auto alone: below it the merge rule is
-// human, and rung 2's approve_merge and deny_merge are refused naming the
-// state and the hand-up, and not offered. The human takes both at every
-// level.
+// Rung 2 decides a merge at full auto alone. Below it the merge rule is human, and rung 2's
+// approve_merge and deny_merge are refused and not offered. The human takes both at every level.
 func TestRung2DecidesAMergeAtFullAutoAlone(t *testing.T) {
 	for _, state := range []string{policy.AutonomyManual, policy.AutonomyAssisted, policy.AutonomyAutonomous, policy.AutonomyFullAuto} {
 		f := CaseFacts{Kind: CaseMergeApproval, Head: "abcdef123", PR: 9, PROpen: true, Checks: "green", Autonomy: state}
@@ -1439,11 +1360,9 @@ func TestRung2DecidesAMergeAtFullAutoAlone(t *testing.T) {
 	}
 }
 
-// Rung 2 approves a head once: on a case whose head rung 2 approved on an
-// earlier case of the same key, case 41, its approve_merge is refused
-// naming that case and what fits, and not offered, while its deny_merge
-// and the human's approve stay. Earlier cases that could not be read
-// refuse rung 2's approve too, naming the read.
+// Rung 2 approves a head once. On a case whose head rung 2 approved on an earlier case,
+// its approve_merge is refused and not offered, while its deny_merge and the human's approve
+// stay. Unreadable earlier cases refuse it too.
 func TestRung2ApprovesAHeadOnceOnTheFacts(t *testing.T) {
 	approved := CaseFacts{Kind: CaseMergeApproval, Head: "abcdef123", PR: 9, PROpen: true, Checks: "green", Autonomy: policy.AutonomyFullAuto, ApprovedOn: 41}
 	unread := approved
@@ -1473,10 +1392,8 @@ func TestRung2ApprovesAHeadOnceOnTheFacts(t *testing.T) {
 	}
 }
 
-// The factory's code gives starts and time through the extend, never
-// money: at a session cap and an agent time cap whose rooms need no money
-// every decider is offered it; at the money stop, whose room of 1 adds
-// 0.50 EUR, rung 0 is not.
+// The factory's code gives starts and time through the extend, never money. Where the room
+// needs no money every decider is offered it, and at the money stop rung 0 is not.
 func TestRungZeroIsOfferedAnExtendWithoutMoney(t *testing.T) {
 	pool := policy.Draw{Sessions: 5, AgentTime: time.Hour, EUR: 20}
 	for _, f := range []CaseFacts{
@@ -1541,12 +1458,8 @@ func TestSalvageTakesAFindingConfirmedTwice(t *testing.T) {
 	}
 }
 
-// A room on an agent's question that waits at the human is weighed at the
-// cap the question waits at, by the chat's rung 2 as by the human: both
-// doors give one verdict on the same facts. While the question sits on a
-// rung, the rung's room is refused, and the refusal names the room only
-// where the room lifts the question's cap: a start at the session cap,
-// time at the agent time cap, money at the budget floor.
+// A room on an agent's question that waits at the human is weighed at the cap the question
+// waits at, by rung 2 as by the human. The refusal names the room only where it lifts that cap.
 func TestADrawOnAWaitingQuestionIsWeighedAtItsCap(t *testing.T) {
 	room := CaseFacts{Kind: CaseAgentEscalate, AtHuman: true, Attempts: 1, SessionCap: 3, AgentTimeS: 300, AgentTimeCapS: 7200, SessionLeastS: 300,
 		BudgetEUR: 2, SpentEUR: 1, LeftEUR: 1, FloorEUR: 0.3, CeilingEUR: 10, MonthLeftEUR: 40,
@@ -1604,11 +1517,9 @@ func TestADrawOnAWaitingQuestionIsWeighedAtItsCap(t *testing.T) {
 	}
 }
 
-// The author's answer to an information request buys the session it starts
-// while the run still grants one (grantPoster): the session cap and the
-// agent time cap keep neither the request off its face nor its answer
-// off the card. Money still binds, and once the author's grants are
-// spent the cap comes first.
+// The author's answer to an information request buys the session it starts while the run
+// still grants one. The session and agent time caps do not keep the answer off the card.
+// Money still binds, and once the author's grants are spent the cap comes first.
 func TestTheAuthorsAnswerBuysItsSession(t *testing.T) {
 	asked := CaseFacts{Kind: CaseAgentRequestInfo, AtHuman: true, PosterGrant: true, Attempts: 3, SessionCap: 3, AgentTimeS: 7200, AgentTimeCapS: 7200,
 		SessionLeastS: 300, BudgetEUR: 2, SpentEUR: 1, LeftEUR: 1, FloorEUR: 0.3, CeilingEUR: 10}
@@ -1632,11 +1543,9 @@ func TestTheAuthorsAnswerBuysItsSession(t *testing.T) {
 	}
 }
 
-// A plan with open criteria is restarted by no rung 2: the restart's close
-// waives them, and a waiver drops a requirement of the spec, the human's.
-// Rung 2's restart_plan is refused naming the hand-up and is not offered,
-// and so it is when the count could not be read; the human may pick it,
-// and a plan with none open stays rung 2's.
+// A plan with open criteria is restarted by no rung 2, since the close waives them and a
+// waiver drops a requirement of the spec. Rung 2's restart_plan is refused and not offered,
+// also when the count is unreadable. A plan with none open stays rung 2's.
 func TestRestartPlanOverOpenCriteriaIsTheHumansAlone(t *testing.T) {
 	a, _ := ActionByName(ActRestartPlan)
 	const why = ", which a restart's close waives, and a waiver drops a requirement of the spec, which is the human's: hand it up (`hand_up`) with `restart_plan` as the recommendation"
@@ -1684,10 +1593,8 @@ func TestCaseFactsOfAPlanCardsSuccessorNameItsPlan(t *testing.T) {
 	}
 }
 
-// The case facts of a plan and of its card count the plan's open criteria
-// by its Close's rule. On the plan's wait on its failed card, Act refuses
-// rung 2's restart_plan over them with the table's reason; once every
-// criterion is waived the count is 0.
+// The case facts of a plan and of its card count the plan's open criteria by its Close's
+// rule. Act refuses rung 2's restart_plan over them, and once all are waived the count is 0.
 func TestCaseFactsCountThePlansOpenCriteria(t *testing.T) {
 	ctx := context.Background()
 	r, s, _ := tenCriteriaPlan(t, "done", "failed")
@@ -1715,11 +1622,8 @@ func TestCaseFactsCountThePlansOpenCriteria(t *testing.T) {
 	}
 }
 
-// A refusal lists the answers of the stop its sentence names. By hand: a
-// card that waits at its budget floor (0.10 EUR left, an opening needs 0.30
-// EUR) has also used its 20 minutes of agent time. The resume is refused at
-// the agent time, which an extend buys and money does not, so the list holds
-// the extend and no fund.
+// A refusal lists the answers of the stop its sentence names. A card at its budget floor
+// that also used its agent time gets a list with the extend and no fund.
 func TestARefusalListsTheAnswersOfTheStopItNames(t *testing.T) {
 	f := CaseFacts{Kind: CaseBudgetFloor, Attempts: 1, SessionCap: 3, AgentTimeS: 1200, AgentTimeCapS: 1200, SessionLeastS: 300,
 		BudgetEUR: 2, SpentEUR: 1.9, LeftEUR: 0.1, FloorEUR: 0.3, CeilingEUR: 10, MonthLeftEUR: 40,

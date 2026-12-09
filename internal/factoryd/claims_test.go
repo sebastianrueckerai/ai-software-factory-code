@@ -406,16 +406,9 @@ func TestApplyClaimsLeavesUnsettledRunsStanding(t *testing.T) {
 	}
 }
 
-// Every kept test-outcome claim runs, however many the review holds and
-// however they bundle: a finding bundling three claims — the shape the
-// old maxTestRuns=2 cap left unrun at two — and five single-claim
-// findings past that old cap all run through a settle seam that answers
-// a passing head, no Unsettled line says a claim was not run, and a
-// bundled finding's one drop names each run. The settle tells its gate
-// watch waves that scale with the claims it runs: a claim's
-// podStartWait+ReproTimeout each, plus the one setup. This replaces the
-// old TestApplyClaimsRunsTwoTestClaimsAtMost, which pinned the cap the
-// card's spec deleted; maxKeptTestClaims=16 bounds the parse.
+// Every kept test-outcome claim runs, however many the review holds and however they
+// bundle. No Unsettled line says a claim was not run, and a bundled finding's one drop names
+// each run. The settle tells its gate watch waves that scale with the claims it runs.
 func TestEveryKeptTestClaimRuns(t *testing.T) {
 	runs := 0
 	settle := func(Claim) (claimRun, error) { runs++; return claimRun{Commit: "c1", Exit: 0, Output: "ok"}, nil }
@@ -496,12 +489,9 @@ func TestEveryKeptTestClaimRuns(t *testing.T) {
 	}
 }
 
-// TestApplyClaimsRunsTwoTestClaimsAtMost keeps the name of the test this
-// card's spec deleted, at the reviewer's ruling: the old maxTestRuns=2 cap
-// and its "was not run" line are gone, so the same three claims the old
-// test filed all run now and none stands unsettled — the rule
-// TestEveryKeptTestClaimRuns covers, with maxKeptTestClaims=16 bounding
-// the parse.
+// Keeps the name of a deleted test at the reviewer's ruling. The old cap of two test runs is
+// gone, so all three claims run now and none stands unsettled, the rule
+// TestEveryKeptTestClaimRuns covers.
 func TestApplyClaimsRunsTwoTestClaimsAtMost(t *testing.T) {
 	runs := 0
 	settle := func(Claim) (claimRun, error) { runs++; return claimRun{Exit: 1, Output: "FAIL"}, nil }
@@ -657,11 +647,9 @@ func TestReviewSchemaNamesTestClaims(t *testing.T) {
 	}
 }
 
-// The settle tells the gate watch the waves of its calls so far and the
-// waves its runs add, in the supervisor timeout's own unit, a wave a
-// kept claim: 1 run of (10 min start + 10 min command) and one 10 min
-// setup are 1800 s: 30 waves of a minute, ceil(40) = 40 of 45 s, 60 of
-// 30 s.
+// The settle tells the gate watch the waves of its calls so far and the waves its runs add,
+// in the supervisor timeout's own unit, a wave a kept claim. One run and one setup of 10
+// minutes each are 1800 s: 30 waves of a minute, 40 of 45 s, 60 of 30 s.
 func TestDropContradictedRaisesTheGateWatchBound(t *testing.T) {
 	type tc struct {
 		call time.Duration
@@ -770,12 +758,9 @@ func TestApplyClaimsRecordsUpheldRuns(t *testing.T) {
 	}
 }
 
-// A concerns review whose every finding was dropped turns approve: the
-// model's own verdict stays on record (TurnedFrom) with the drops and
-// the summary; a finding standing keeps the concerns, an answer with no
-// finding to its name turns nothing, an approving answer is never
-// turned, and the merge gate reads the turned review as the approval it
-// is. Neither field is an answer field: a model cannot file a turn.
+// A concerns review whose every finding was dropped turns approve, and the model's own
+// verdict stays on record. A finding standing keeps the concerns, an approving answer is
+// never turned, and a model cannot file a turn.
 func TestVerdictTurnsWhenEveryFindingIsDropped(t *testing.T) {
 	finding := testClaim(0, "TestY", "internal/x", RefBase, OutcomePass)
 	refute := func(Claim) (claimRun, error) { return claimRun{Commit: "abc", Exit: 1, Output: "FAIL"}, nil }
@@ -816,12 +801,9 @@ func TestVerdictTurnsWhenEveryFindingIsDropped(t *testing.T) {
 	}
 }
 
-// A finding only a run can refute cannot hold the card: the reviewer
-// re-files the untouched tests as failing, the round's review settles
-// each bundled claim in the sandbox on a head where the tests pass, the
-// verdict turns on the run's evidence, and the workflow opens the
-// approval card — no fix session for a finding the factory's own run
-// dropped.
+// A finding only a run can refute cannot hold the card. The round's review settles each
+// bundled claim in the sandbox, the verdict turns on the run's evidence, and the workflow
+// opens the approval card with no fix session.
 func TestARefutedTestClaimCannotHoldTheCard(t *testing.T) {
 	fj := &gateForgejo{diff: "diff --git a/b.go b/b.go\n--- /dev/null\n+++ b/b.go\n@@ -0,0 +1 @@\n+package a\n"}
 	r, _, _ := newGateRunner(t, gateTask, fj)
@@ -871,10 +853,8 @@ func TestARefutedTestClaimCannotHoldTheCard(t *testing.T) {
 	}
 }
 
-// A claim no run settled rides the review to the next round: round one
-// carries it pending, round two runs it on its head before the model
-// call — the input names the run's outcome — and the re-filed finding
-// drops on that run's evidence without a second pod.
+// A claim no run settled rides the review to the next round. Round two runs it on its head
+// before the model call, and the re-filed finding drops on that evidence without a second pod.
 func TestUnsettledClaimsRunOnTheNextRound(t *testing.T) {
 	answer := `{"verdict":"concerns","summary":"the untouched tests still fail","findings":["internal/x: TestY still fails at head"],"claims":[{"finding":0,"kind":"test","symbol":"TestY","package":"internal/x","ref":"head","outcome":"fail"}],"strict_improvement":false}`
 	fj := &gateForgejo{diff: "diff --git a/b.go b/b.go\n--- /dev/null\n+++ b/b.go\n@@ -0,0 +1 @@\n+package a\n", mintError: `{"message":"denied"}`}

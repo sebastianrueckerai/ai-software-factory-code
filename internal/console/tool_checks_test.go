@@ -73,16 +73,9 @@ func refusalOf(err error) (int, string) {
 	return 0, err.Error()
 }
 
-// A write is checked at its offer by its one check, the check its run
-// runs again, so a proposal or an ask's choice that would be refused is
-// refused before it is offered. One offer of each class: a tool whose
-// check reads the factory's state alone (retry of a card that did not
-// fail); a tool on the human's word alone, which the offer checks as the
-// human who presses (hold_card in a wake passes its offer and is refused
-// as the agent's own call, release_hold of a card on no hold is refused
-// at its offer); and a tool with an outside system, whose offer checks
-// what the factory knows (github_sync with no export, invite to a seed
-// project) and names what only the press checks (request_image).
+// A write is checked at its offer by its one check, the check its run runs again, so a proposal
+// or an ask's choice that would be refused is refused before it is offered. One offer of each
+// class: factory state alone, the human's word alone, and an outside system.
 func TestAWriteIsCheckedAtItsOffer(t *testing.T) {
 	r, _ := newWritesRig(t)
 	offer := func(name string, in toolInput, wake bool) (string, error) {
@@ -122,10 +115,8 @@ func TestAWriteIsCheckedAtItsOffer(t *testing.T) {
 		"Ask for a sandbox tool, tool jq, need The reports are JSON. The press reads the project's images file and its open tool card.", nil})
 }
 
-// A write whose offer judged a state the run could write over holds that
-// state (Seen), and its run refuses once the state moved: set_autonomy
-// holds the level and the queue cap it was offered on, set_accent the
-// card's accent.
+// A write whose offer judged a state the run could write over holds that state, and its run
+// refuses once the state moved: set_autonomy holds the level and queue cap, set_accent the accent.
 func TestAStalePressOverwritesNoNewerState(t *testing.T) {
 	r, _ := newWritesRig(t)
 	r.ledger.files = map[string]policy.ProjectConfig{"ai-software-factory-code": {Repository: "sf/code", MergeRule: "human", QueueCap: 5}}
@@ -159,13 +150,9 @@ func TestAStalePressOverwritesNoNewerState(t *testing.T) {
 		"Card #21's accent changed since the offer: it is blue now. Read the card, then offer the accent again."})
 }
 
-// Every other write whose offer holds a state refuses the press that
-// finds it moved, naming the change and the fitting action: edit, over
-// the card's brief; hold_card and release_hold, over the card's hold;
-// tell_card, over the branch the card's state picks; routine_write and
-// routine_delete, over the routine the project file holds; github_export,
-// over the project's export; answer, over the card's open ask, whose new
-// question the refusal names, or that the card asks nothing now.
+// Every other write whose offer holds a state refuses the press that finds it moved, naming the
+// change and the fitting action. The tools are edit, hold_card, release_hold, tell_card,
+// routine_write, routine_delete, github_export and answer.
 func TestAStalePressOfEveryPinnedWriteNamesTheChange(t *testing.T) {
 	change := func(r *rig, id string, f func(*factoryd.Task)) {
 		r.tasks.mu.Lock()

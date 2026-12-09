@@ -2160,11 +2160,9 @@ func TestCallbackRestartsAForeignState(t *testing.T) {
 	}
 }
 
-// An idle tab whose session ended sends its page and its event stream's
-// reconnect to /login at once, as two tabs do. A /login that carries a
-// pending login reuses it; two that cross before either cookie lands each
-// mint one, and the callback of the overwritten one starts again and
-// finishes on the login the cookie holds.
+// Two tabs of an idle session that ended send their login requests at once. Two logins that
+// cross before either cookie lands each mint one, and the overwritten callback finishes on
+// the login the cookie holds.
 func TestConcurrentLoginsEndInOneSession(t *testing.T) {
 	r := newRig(t)
 	stateOf := func(rec *httptest.ResponseRecorder) (state, challenge string) {
@@ -2209,10 +2207,8 @@ func TestConcurrentLoginsEndInOneSession(t *testing.T) {
 	}
 }
 
-// An anonymous /login keeps nothing on the server: the state and the PKCE
-// verifier travel in the signed login cookie, and a cookie whose parts or
-// signature were changed, or that expired, exchanges nothing: the login
-// starts again.
+// An anonymous /login keeps nothing on the server. The state and the PKCE verifier travel in
+// the signed login cookie, and a changed or expired cookie exchanges nothing.
 func TestLoginKeepsNoServerStateAndRefusesATamperedCookie(t *testing.T) {
 	r := newRig(t)
 	for range 1000 {
@@ -2450,14 +2446,9 @@ func TestBoardRendersColumnsFromTheStore(t *testing.T) {
 	}
 }
 
-// A done card whose change is not live yet stays in progress, wearing
-// where its deploy chain sits (roadmap 297): chain running while the chain
-// runs, waiting for the chain until a run carries its change, chain red at
-// the failed end states. A done card whose chain went green sits in Done,
-// and one that finished before the chain began recording runs does too.
-// A done card the chain holds at a not-green verdict — a skipped carry is
-// not live — is on no surface at all, invisible until a green head
-// covers it. A roll task is no card.
+// A done card whose change is not live yet stays in progress and wears where its deploy chain
+// sits: running, waiting, or red. A done card whose chain went green sits in Done, and a done
+// card held at a not-green verdict is on no surface until a green head covers it.
 func TestBoardTracksEachCardsDeploy(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
@@ -2521,12 +2512,9 @@ func TestBoardTracksEachCardsDeploy(t *testing.T) {
 	}
 }
 
-// The drawer's Activity tab carries the Chain readout: the carry run
-// linked to the forge, the project's required contexts, the head of
-// main, and the chain's actors — the repair card of a red head, the
-// stall card and the re-run of a stall — collapsed while the chain is
-// quiet, open when it is red or stalled; a done card reads its cover
-// run. The card's timeline page carries the same section.
+// The drawer's Activity tab carries the Chain readout: the carry run, the required contexts,
+// the head of main and the chain's actors. It is collapsed while the chain is quiet and open
+// when red or stalled, and the card's timeline page carries the same section.
 func TestCardChainReadout(t *testing.T) {
 	at := func(mins int) time.Time { return time.Now().Add(-time.Duration(mins) * time.Minute) }
 	merged := func(id string, pr, run int64) factoryd.BoardTask {
@@ -2838,10 +2826,8 @@ func TestAnswerPostsAnAgentChoiceAsTheMembersWords(t *testing.T) {
 	}
 }
 
-// Roadmap 237: an answer reaches the sessions as at most
-// factoryd.MaxAnswer bytes, so the answer box refuses a longer one, naming
-// the bound and the answer's length, and posts nothing: 2000 two-byte "ä"
-// are 4000 bytes and go, one more byte is refused.
+// The answer box refuses an answer longer than factoryd.MaxAnswer bytes, naming the bound and
+// the length, and posts nothing. 4000 bytes go and one more byte is refused.
 func TestAnswerRefusedOverMaxAnswer(t *testing.T) {
 	r := newRig(t)
 	ck, s := r.loggedIn(t)
@@ -2889,10 +2875,8 @@ func TestExpiredTokenIsRefreshedAndARefusedRefreshLogsOut(t *testing.T) {
 	}
 }
 
-// A token endpoint answer without a refresh token is refused, so every
-// cookie session holds one: the login fails, and a refresh ends the
-// session at once, as a refused refresh does, since the spent refresh
-// token it keeps would refresh nothing.
+// A token endpoint answer without a refresh token is refused, so every cookie session holds one.
+// The login fails, and a refresh ends the session at once as a refused refresh does.
 func TestTokenAnswerWithoutRefreshTokenIsRefused(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
@@ -3019,13 +3003,9 @@ func TestCostsShowTheLastFourteenDaysAndTodayAgainstTheCap(t *testing.T) {
 	}
 }
 
-// The costs page lists the cap resets of its window, newest first, a
-// project's by the project's name: the window ends on the console's
-// clock's day, 10 March 2026, and starts 25 February, so of three, the
-// one a minute before that day starts is left out. Each reads in
-// Europe/Berlin until the browser reads it in its own zone: 14:02 UTC is
-// 15:02 CET. The costs tool reads the same two after its ledger, in UTC. A failed read of the resets leaves the page and
-// the tool their ledger and says so in one line.
+// The costs page lists the cap resets of its window, newest first, a project's by its name.
+// The window ends on the console clock's day, so a reset a minute before the window starts is
+// left out. A failed read leaves the page and the costs tool their ledger and says so in one line.
 func TestCostsListsResets(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
@@ -3300,13 +3280,9 @@ func requestOf(t *testing.T, r *rig, ck *http.Cookie, task string, id int64) str
 	return approvalFaceOf(t, body, task)
 }
 
-// A factory pull request card's approval offers what fits its head
-// (roadmap 264): on red checks a re-run and a close, no Approve, and an
-// approve refuses naming them; on green Approve and a close, and a re-run
-// refuses. The close is the one deny: no agent works on the pull request,
-// so the human's words go to its workflow, which closes the card and the
-// pull request with them, whatever branch the pull request has; no review
-// is posted.
+// A factory pull request card's approval offers what fits its head. On red checks it offers
+// a re-run and a close and an approve refuses. On green it offers Approve and a close and a
+// re-run refuses. The close goes to the card's workflow and posts no review.
 func TestFactoryPullRequestApprovalFitsItsHead(t *testing.T) {
 	r := newRig(t)
 	ck, s := r.loggedIn(t)
@@ -3386,9 +3362,8 @@ func TestFactoryPullRequestApprovalFitsItsHead(t *testing.T) {
 	checkRows(t, r.events, before, wantRow{kind: factoryd.EventMergeApproved, repo: "sf/code", taskID: "t-m", detail: map[string]any{"pr": int64(9)}})
 }
 
-// An agent card's merge request on red checks (#838: the cap reached, the sync
-// with main turned the head red) cannot merge: its card offers the return to
-// the agent and the close, no Approve, and an approve refuses naming both.
+// An agent card's merge request on red checks cannot merge. Its card offers the return to the
+// agent and the close, no Approve, and an approve refuses naming both.
 func TestAgentApprovalOnRedChecksOffersReturnAndClose(t *testing.T) {
 	r := newRig(t)
 	withRequestCards(r)
@@ -3510,9 +3485,8 @@ func TestRedChecksDoNotHealOnAMovedBranchHead(t *testing.T) {
 	}
 }
 
-// A red-checks card whose head's current checks cannot be read keeps the
-// red face and says so (#1013): a failed read fails closed, and the card
-// names it instead of failing silently.
+// A red-checks card whose head's current checks cannot be read keeps the red face and says so.
+// The failed read fails closed, and the card names it instead of failing silently.
 func TestUnreadHealedHeadKeepsTheRedFaceAndSaysSo(t *testing.T) {
 	r := newRig(t)
 	withRequestCards(r)
@@ -3530,11 +3504,9 @@ func TestUnreadHealedHeadKeepsTheRedFaceAndSaysSo(t *testing.T) {
 	}
 }
 
-// The agent's board read renders through an actor that carries no
-// session: a red-checks merge request's healed-head read
-// (#1013) fails closed as HeadUnread instead of following the nil
-// session, which crashed factoryd — a member session is not required to
-// paint a card, and nothing is asked of Forgejo as a member.
+// The agent's board read renders through an actor that carries no session. A red-checks
+// merge request's healed-head read fails closed as HeadUnread and follows no nil session.
+// Nothing is asked of Forgejo as a human.
 func TestNilActorRedChecksBoard(t *testing.T) {
 	r := newRig(t)
 	r.approvals.mu.Lock()
@@ -3773,10 +3745,9 @@ func TestMergeCardShowsWhyItHasNotMerged(t *testing.T) {
 	}
 }
 
-// A resources button's refusal names what failed, the error and the next
-// action, not the factoryd log: the bound arms keep their fixed causes,
-// a store failure's 500 carries the store's error, and a token-shaped
-// secret in that error reaches the page masked.
+// A resources button's refusal names what failed, the error and the next action. The bound
+// arms keep their fixed causes, a store failure's 500 carries the store's error, and a
+// token-shaped secret in that error reaches the page masked.
 func TestStoreErrorRefusalNamesTheErrorAndMasksTokens(t *testing.T) {
 	r := newRig(t)
 	ck, s := r.loggedIn(t)
@@ -3982,11 +3953,9 @@ func TestMergedCardClaimsNoQueuePlace(t *testing.T) {
 	}
 }
 
-// The timeline page opens with a table of the gates: each step that ended
-// a gate is a row from its start, the task's open gate a row "open for N
-// min", CI jobs rows under their checks, and every bar is scaled to the
-// longest gate. A start reads in Europe/Berlin until the browser reads it
-// in its own zone: 10:00:00 UTC on 28 September is 12:00:00 CEST.
+// The timeline page opens with a table of the gates. Each ended step is a row from its start,
+// the open gate reads "open for N min", CI jobs sit under their checks, and bars scale to the
+// longest gate. A start reads in Europe/Berlin until the browser reads it in its own zone.
 func TestTimelineDurationsTable(t *testing.T) {
 	since := time.Now().Add(-(12*time.Minute + 20*time.Second))
 	body := timelineBody(t, factoryd.Task{Status: "in-review", Gate: factoryd.GateApproval, GateSince: &since}, strings.Join([]string{
@@ -4121,10 +4090,8 @@ func TestTimelineApprovalWaitOutcomes(t *testing.T) {
 	}
 }
 
-// A machine alert shows what the supervisor did and why; a human
-// escalation's detail stays off the page.
-// The chat's alerts read carries the supervisor's action and diagnosis
-// on resolved machine alerts; an escalation's detail stays private.
+// A machine alert shows what the supervisor did and why, and a human escalation's detail stays
+// off the page. The chat's alerts read carries the same action and diagnosis.
 func TestAlertsReadTheSupervisorsActionAndDiagnosis(t *testing.T) {
 	r, _, g := newChatRig(t)
 	raised := time.Date(2026, 9, 28, 10, 0, 0, 0, time.UTC)
@@ -4148,12 +4115,9 @@ func TestAlertsReadTheSupervisorsActionAndDiagnosis(t *testing.T) {
 	}
 }
 
-// A roll's card sits in the human lane only when its merge decision is
-// the one remaining action: at a pending merge approval or
-// in a waiting-human state; while its checks or review run the status
-// mapping places it in the verifying column. A roll task is a card like
-// any other (Sebastian, 2026-10-20); at its merge decision the approval
-// card stands in needs you in its place.
+// A roll's card sits in the human lane only when its merge decision is the one remaining
+// action. While its checks or review run, the status mapping places it in the verifying column.
+// At its merge decision the approval card stands in needs you in its place.
 func TestBoardShowsARollLikeAnyCard(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
@@ -4233,10 +4197,8 @@ func TestConsoleCountsInterventions(t *testing.T) {
 	}
 }
 
-// TestPoolReadContract constructs the console via console.New, drives an
-// authenticated HTTP board read with 2 sessions, 30 minutes and EUR 3
-// drawn of the default pool, and asserts the HTML and the chat snapshot
-// show the same projection's words.
+// An authenticated HTTP board read and the chat snapshot show the same projection's words
+// for 2 sessions, 30 minutes and EUR 3 drawn of the default pool.
 func TestPoolReadContract(t *testing.T) {
 	r := newRig(t)
 	r.drawn = policy.Draw{Sessions: 2, AgentTime: 30 * time.Minute, EUR: 3}
@@ -4351,10 +4313,8 @@ func TestCapFactsOfReadsTheAskKindOfTheBoardTask(t *testing.T) {
 	}
 }
 
-// The pulse's board text is read with no session. The card of a pending
-// merge request on red checks stands in that text, and the read asks Forgejo
-// nothing as a member, where the opened card of a logged-in human reads
-// the head's checks again.
+// The pulse's board text is read with no session. The card of a pending merge request on red
+// checks stands in that text, and the read asks Forgejo nothing as a human.
 func TestThePulsesBoardTextShowsARedMergeRequestWithNoSession(t *testing.T) {
 	r := newRig(t)
 	r.approvals.rows = append(r.approvals.rows, factoryd.ApprovalRequest{

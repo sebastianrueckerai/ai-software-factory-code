@@ -206,11 +206,9 @@ func headline(s string) string {
 	return fmt.Sprintf(`{"headline":%q,"summary":"The card was to count the skipped rows.","effects":["A new session tries the fix."]}`, s)
 }
 
-// The card editor's headline caps at 110, and its slack of a tenth,
-// rounded down, at 121: 121 passes as it is; 122 is past it and goes to
-// rung 1, the same model, with its own answer as the assistant's tool call
-// and the refusal as that call's result. The retry fits, which ends the
-// ladder.
+// The card editor's headline caps at 110 and its slack of a tenth, rounded down, is 121. An
+// answer past the slack goes to rung 1, the same model, with its own answer as the assistant's
+// tool call and the refusal as the result, and a fitting retry ends the ladder.
 func TestAnswerPastTheSlackGoesToRungOne(t *testing.T) {
 	atSlack := strings.Repeat("a", 121)
 	got, err := cardEdit(t, &fakeLiteLLM{arguments: []string{headline(atSlack)}}, &fakeObjectStore{})
@@ -273,11 +271,9 @@ func TestAnswerCutsALongTextAfterRungThree(t *testing.T) {
 	}
 }
 
-// A rung whose call fails keeps the answer before it a cut fixes: a
-// headline of 130 runes on small, then rung 1's call and its one retry
-// refused with a 503, is cut at its cap of 110, and rung 1's steps name the
-// failures. A failed rung after an answer no cut fixes is the call's
-// error, as a failed first call is.
+// A rung whose call fails keeps the answer before it that a cut fixes, so a 130-rune headline
+// is cut at its cap of 110 and rung 1's steps name the failures. A failed rung after an answer
+// no cut fixes is the call's error, as a failed first call is.
 func TestAnswerCutsALongTextWhenARungFails(t *testing.T) {
 	miss := headline(longHeadline)
 	failed := []int{0, http.StatusServiceUnavailable, http.StatusServiceUnavailable}
@@ -300,10 +296,8 @@ func TestAnswerCutsALongTextWhenARungFails(t *testing.T) {
 	}
 }
 
-// A call that fails without a gateway refusal is made once more on its
-// rung, and the ladder goes on from there: rung 0's answer with a blank
-// headline, rung 1's call refused with a 503, rung 1 again on small fits.
-// The failure is a step of rung 1. A second failure is the call's error.
+// A call that fails without a gateway refusal is made once more on its rung, and the ladder goes
+// on from there. The failure is a step of rung 1, and a second failure is the call's error.
 func TestAnswerAsksAFailedCallOnceMoreOnItsRung(t *testing.T) {
 	miss, fits := headline(""), headline("The counter still skips rows.")
 	ll, objects := &fakeLiteLLM{arguments: []string{miss, "", fits}, statuses: []int{0, http.StatusServiceUnavailable}}, &fakeObjectStore{}
@@ -360,10 +354,8 @@ func TestTheDoorsKeepAnAnswerInsideTheSlack(t *testing.T) {
 	}
 }
 
-// Misses that no cut fixes reach a human: the answer screener on big, with
-// no label model in the policy, asks
-// big twice and premium once, then its suspect verdict asks a human, the
-// reason naming the step, the card and the last refusal.
+// Misses that no cut fixes reach a human. The answer screener asks big twice and premium once,
+// then its suspect verdict asks a human, the reason naming the step, the card and the last refusal.
 func TestAnswerAHumanDecidesWhatNoRungFixes(t *testing.T) {
 	r, store, _ := newGateRunner(t, gateTask, &gateForgejo{})
 	ll := &fakeLiteLLM{arguments: []string{`{"clear":"maybe"}`, `{"clear":"maybe"}`, `{"clear":"maybe"}`}}

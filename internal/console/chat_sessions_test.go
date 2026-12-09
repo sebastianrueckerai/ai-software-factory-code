@@ -117,13 +117,9 @@ func TestSessionsOf(t *testing.T) {
 	})
 }
 
-// The session read is one session's summary: its number of the card's,
-// model, attempt and outcome, its duration, the agent's closing summary,
-// the supervisor's trips and the messages the session got, its cost line,
-// the files it changed, its diff stat and its step count; the newest when
-// n is unset. A running session runs since its start; one without a
-// transcript says so; a card without sessions and a session past the
-// card's are refused.
+// The session read summarizes one session: its number, model, attempt, outcome, duration,
+// closing summary, trips and messages, cost line, changed files, diff stat and step count.
+// n unset reads the newest. A card without sessions and a session past the card's are refused.
 func TestChatSessionRead(t *testing.T) {
 	r, g := newSessionsRig(t)
 	equal(t, "the session reads", reads(t, r, g, "session", `{"task_id":"t-r"}`, "session", `{"task_id":"t-r","n":1}`,
@@ -177,10 +173,9 @@ func TestChatSessionReadsRefuseAProver(t *testing.T) {
 	}
 }
 
-// The steps read lists a session's transcript one line a step: its
-// number, the time since the session's start, its kind or tool, its
-// duration and a one-line summary, no content; the first 100 unless from
-// and to name others, to clamped to the end.
+// The steps read lists a session's transcript one line a step: number, time since the start,
+// kind or tool, duration and a one-line summary, no content. It gives the first 100 unless
+// from and to name others, with to clamped to the end.
 func TestChatSessionSteps(t *testing.T) {
 	r, g := newSessionsRig(t)
 	equal(t, "the steps reads", reads(t, r, g, "session_steps", `{"task_id":"t-r","n":1}`, "session_steps", `{"task_id":"t-r","n":1,"from":2,"to":3}`,
@@ -228,11 +223,9 @@ func TestChatSessionStepsLeaveOutCallStarts(t *testing.T) {
 		"1 0:00 checkpoint\n2 6:01 command 360.0 s: bash check, exit 0\nsteps 1 to 2 of 2"})
 }
 
-// The step read is steps of a session in full: a tool call's arguments
-// and error, a model call's text, a command's output, a checkpoint's
-// stat without its patch; from defaults to 1, to to from, clamps to the
-// end and to 20 steps; each step is cut at 8 KiB and the answer at 32
-// KiB.
+// The step read gives steps in full: a tool call's arguments and error, a model call's text,
+// a command's output. from defaults to 1, to to from and clamps at 20 steps. A step is cut at
+// 8 KiB and the answer at 32 KiB.
 func TestChatSessionStep(t *testing.T) {
 	r, g := newSessionsRig(t)
 	equal(t, "the step reads", reads(t, r, g, "session_step", `{"task_id":"t-r","n":1,"from":5}`, "session_step", `{"task_id":"t-r","n":1,"from":1,"to":2}`,
@@ -287,10 +280,9 @@ func TestChatSessionStepCutsALongCommand(t *testing.T) {
 	})
 }
 
-// The search reads the transcripts line by line for a text,
-// case-insensitive, in the fields that hold text: each hit is its
-// session, step and kind with the matching line and the line before and
-// after it, of the same field or the neighbouring steps; 20 at most.
+// The search reads the transcripts for a text, case-insensitive, in the fields that hold
+// text. Each hit gives its session, step and kind with the matching line and its neighbours,
+// 20 at most.
 func TestChatSessionSearch(t *testing.T) {
 	r, g := newSessionsRig(t)
 	equal(t, "the searches", reads(t, r, g,
@@ -436,12 +428,9 @@ const startsTimeline = `{"step":"event","time":"2026-10-11T09:00:00Z","event":"c
 {"step":"session_start","time":"2026-10-11T11:22:00Z","session":"a12","attempt":11}
 `
 
-// The session read's second line is why the session started: the newest
-// reason between the previous session's end (the card's creation for the
-// first) and its start, from the card's timeline and its events; with
-// none, how the previous session ended. A card a retry filed starts its
-// first session for the retry; a planner's sessions start for factoryd's
-// findings on the plan, an answer to its question or a change request.
+// The session read's second line is why the session started: the newest reason between the
+// previous session's end and its start, from the card's timeline and events, else how the
+// previous session ended.
 func TestChatSessionStartedBecause(t *testing.T) {
 	r, g := newSessionsRig(t)
 	r.objects["sessions/t-r/timeline.jsonl"] = []byte(startsTimeline)
@@ -537,12 +526,9 @@ func TestChatSessionSearchEnd(t *testing.T) {
 	})
 }
 
-// The cost line is a card's or a session's model calls per alias: the
-// calls, the prompt tokens per call (median and max) and their cached
-// share over the calls that reported usage, and the EUR per call over all.
-// Five calls of prompt tokens 30,000 to 111,723: the median 46,651; 265,000
-// of 280,374 cached (94.5%); 0.0047 EUR over five. A sixth without usage
-// counts in the calls and the EUR (0.0097 over six) only.
+// The cost line gives a card's or session's model calls per alias: calls, prompt tokens per
+// call (median and max), the cached share over calls that reported usage, and EUR per call.
+// A sixth call without usage counts in the calls and the EUR only.
 func TestCostLines(t *testing.T) {
 	calls := []policy.ModelCall{
 		{Ref: "small", EUR: 0.0009, Usage: policy.Usage{PromptTokens: 46651, CachedTokens: 44000}},

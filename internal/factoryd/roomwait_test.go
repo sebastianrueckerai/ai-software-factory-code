@@ -61,11 +61,8 @@ func roomRunner(t *testing.T, kube *fakeKube) (*Runner, *nodeWaits) {
 	return runner, waits
 }
 
-// 3Gi of memory on the only node: the session's 4Gi pod waits and no pod
-// exists; the card shows the scarcest resource. At 5Gi the pod is created,
-// the card is queued with that line and running again after, and
-// the session starts after the wait: the wait is neither agent time nor a
-// session that did not start.
+// A session whose pod does not fit the node's memory waits and no pod exists, and the card shows the
+// scarcest resource. When room appears the pod is created. The wait is neither agent time nor a session that did not start.
 func TestRunSessionWaitsForRoomBeforeItsPod(t *testing.T) {
 	kube := roomKube(3)
 	runner, store := roomRunner(t, kube)
@@ -160,11 +157,8 @@ func TestTakeRoomWaitsWhileTheNodesCannotBeRead(t *testing.T) {
 	}
 }
 
-// One node with 5Gi of memory fits one 4Gi pod. A waits first; B, a
-// resumed card's, enters later and goes first: A is told one session is
-// ahead. While B's promise stands A waits though the node shows the room
-// free; once B's pod is created and counts on the node, A still waits;
-// when B's pod is gone A gets the room.
+// One node fits one pod. A waits first, then B, a resumed card's, enters and goes first, and A is told
+// one session is ahead. A waits while B's promise stands and until B's pod is gone.
 func TestRoomQueueServesAResumedCardFirst(t *testing.T) {
 	var q roomQueue
 	kube := newFakeKube()
@@ -270,11 +264,8 @@ func ranFromThePod(t *testing.T, spy *placeSpy, left time.Duration) {
 	}
 }
 
-// A plan run's steps share the card's agent time by what they ran: the
-// run was scheduled with 5 minutes, an earlier step of it ran 2, and the
-// planner step's pod waited 300 ms Pending. The step's deadline is its pod
-// running plus the 3 minutes left, not the schedule plus 5: the wait spent
-// none of them.
+// A plan run's steps share the card's agent time by what they ran. A step's deadline is its pod
+// running plus the time left, not the schedule plus the whole budget, so a Pending wait spends none of it.
 func TestAPlanStepGetsTheRunsTimeLeftFromItsPodRunning(t *testing.T) {
 	r, store, kube := filePlanRig(t)
 	spy := &placeSpy{Store: store}
@@ -288,11 +279,8 @@ func TestAPlanStepGetsTheRunsTimeLeftFromItsPodRunning(t *testing.T) {
 	ranFromThePod(t, spy, 3*time.Minute)
 }
 
-// A coding session's agent time runs from its pod running, less what an
-// earlier attempt of its activity ran: scheduled with 5 minutes of the
-// card's, an earlier attempt ran 2, and its pod waited 300 ms Pending. Its
-// deadline is the pod running plus 3 minutes, and its session_end line
-// records the time it ran, not the wait.
+// A coding session's agent time runs from its pod running, less what an earlier attempt ran. Its
+// session_end line records the time it ran, not the Pending wait.
 func TestASessionsAgentTimeRunsFromItsPodRunning(t *testing.T) {
 	runner, kube, _, store := soloRig(t, supervisedTask("t2"))
 	spy := &placeSpy{Store: store}
@@ -458,11 +446,8 @@ func TestTheRoomStepWritesNoSessionLine(t *testing.T) {
 	}
 }
 
-// A card in the room step is queued and resumed, holds no work slot and
-// stands first in the line of cards back from a wait: no pull starts its
-// workflow again, a card filed later cannot take the slot it will need, and
-// when room appears the card is running again with its slot, so the later
-// card still waits for a slot.
+// A card in the room step is queued and resumed, holds no work slot and stands first in the line. No
+// pull starts it again, and when room appears it runs with its slot, so a later card still waits.
 func TestACardInTheRoomStepIsQueuedFirstAndKeepsItsSlot(t *testing.T) {
 	ctx := context.Background()
 	kube := roomKube(3)

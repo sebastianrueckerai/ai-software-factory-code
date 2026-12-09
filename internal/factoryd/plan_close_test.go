@@ -43,10 +43,9 @@ func lastRoundCriteriaPlan(t *testing.T, s *fakeStore, id, repo string, issue in
 	mergeCard(s, id+"-int")
 }
 
-// A writer's close of a done plan's issue on Forgejo ends the production
-// hold only when the plan's plan_closed row stands or no criterion is open:
-// otherwise the plan stays done, its issue opens again and says once that an
-// approver's Close ends it. The webhook and the sweep take the same rule.
+// A writer's close of a done plan's issue on Forgejo ends the production hold
+// only when the plan's plan_closed row stands or no criterion is open.
+// Otherwise the issue opens again and says an approver's Close ends it.
 func TestDonePlanForgejoCloseKeepsTheHold(t *testing.T) {
 	ctx := context.Background()
 	closeBody, _ := json.Marshal(map[string]any{
@@ -128,14 +127,9 @@ func TestRoundCheckHoldsAPlanWhoseOpenCriteriaAWriterClosed(t *testing.T) {
 	}
 }
 
-// The hold's words say what a Close on the console waives. The criteria
-// gate's run on main (10-02 12:00) met c1 and c3; then the human closed
-// the failed card, so the gate's rows no longer judge the cards as they
-// stand, and every criterion no approver's row settles holds production.
-// With c2 unsettled the hold counts 3 and a Close waives c2 alone, an
-// approver's with a note; once an approver met c2 the hold counts 2 and a
-// Close waives none, a writer's without a note. A writer's close of the
-// done plan's issue and the close check of the closed plan say the same.
+// The hold's words say what a Close on the console waives. Every criterion no
+// approver's row settles holds production, and a Close waives only those, an
+// approver's with a note. The issue and the close check say the same.
 func TestHoldCommentSaysWhatTheCloseWaives(t *testing.T) {
 	ctx := context.Background()
 	ran := time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC)
@@ -235,10 +229,9 @@ func plannedCards(t *testing.T, outline []string, statuses ...string) (*Runner, 
 	return r, s, fj
 }
 
-// A Close while a card of the plan runs records the waivers and the closing
-// words' asks but no plan_closed, whichever shape the plan has: the close
-// check records it when the last card ends, so a card that merges later
-// still opens its group in the meantime.
+// A Close while a card of the plan runs records the waivers but no plan_closed.
+// The close check records it when the last card ends, so a card that merges
+// later still opens its group in the meantime.
 func TestCloseHeldPlanWaitsForRunningCards(t *testing.T) {
 	ctx := context.Background()
 	t.Run("between rounds, no integration card", func(t *testing.T) {
@@ -294,11 +287,9 @@ func TestCloseHeldPlanWaitsForARunningSuccessor(t *testing.T) {
 	}
 }
 
-// In its last round a plan with criteria and no integration card keeps its
-// rows on the plan card, and every criterion without one is open: a
-// non-approver's Close is refused, and so is the project agent's, which
-// its caller calls an approver's, since a waiver is a person's; an
-// approver's waives them there.
+// In its last round a plan with criteria and no integration card has every
+// criterion open. A non-approver's Close is refused, and so is the project
+// agent's, since a waiver is a human's. An approver's Close waives them.
 func TestCloseHeldPlanInTheLastRoundWithoutAnIntegrationCard(t *testing.T) {
 	ctx := context.Background()
 	r, s, _ := plannedCards(t, nil, "done")
@@ -325,13 +316,9 @@ func TestCloseHeldPlanInTheLastRoundWithoutAnIntegrationCard(t *testing.T) {
 	}
 }
 
-// A plan card closed by an older path (a writer's close of a failed plan,
-// or of a plan under a replan) with criteria open and merged cards keeps its
-// hold: the close check records no plan_closed, until an approver's Close
-// with a note waives them, which also takes a plan at rest in any status.
-// A closed plan asks on the board, once per set of open promises, to close
-// and drop them or to stay open, and its issue hears the same words once;
-// the Close ends the ask as its drop.
+// A plan card closed by an older path with criteria open and merged cards
+// keeps its hold until an approver's Close with a note waives them. The board
+// asks once per set of open promises to close and drop them or to stay open.
 func TestClosedPlanWithOpenCriteriaKeepsItsHold(t *testing.T) {
 	ctx := context.Background()
 	words := "Close this plan and drop its 10 open promises? Until it closes, the plan holds production deploys.\n\n" +
@@ -474,9 +461,8 @@ func TestPlanIssueActsOnlyAfterTheComment(t *testing.T) {
 }
 
 // A plan none of whose cards holds an unreverted merge holds nothing in
-// production: nothing is open and a writer's Close takes it; a reverted
-// merge counts as none, and a pull_request_merged row counts as a merge
-// without a merge commit, as the production hold reads it.
+// production, and a writer's Close takes it. A pull_request_merged row counts
+// as a merge, as the production hold reads it.
 func TestPlanWithoutAMergeHoldsNothing(t *testing.T) {
 	ctx := context.Background()
 	r, s, _ := plannedCards(t, nil, "done")
@@ -586,10 +572,9 @@ func TestFailedPlanClosedByFactorydEnds(t *testing.T) {
 	}
 }
 
-// The check and the Close answer alike over every shape of a plan's state:
-// status, merge (none, commit, row only, reverted), plan_closed row,
-// approver and note. The check is what keeps a refused Close from touching
-// the issue, so it must refuse exactly what the Close refuses.
+// The check and the Close answer alike over every shape of a plan's state. The
+// check keeps a refused Close from touching the issue, so it must refuse
+// exactly what the Close refuses.
 func TestCheckClosePlanAgreesWithCloseHeldPlan(t *testing.T) {
 	ctx := context.Background()
 	shape := func(status, merge string, row bool) (*Runner, *fakeStore) {
@@ -725,11 +710,9 @@ func TestAHeldPlanAsksAgainAfterAWithdrawalAndOnANewSet(t *testing.T) {
 	}
 }
 
-// A held plan whose last open promise gets its verdict without the Close,
-// by Drop this promise or by a gate run's rows, closes by the factory's
-// own close check, and that close ends the held ask: the factory
-// withdraws it, as every promise is settled, and none stands at the
-// human on the closed plan.
+// A held plan whose last open promise gets its verdict without the Close closes
+// by the factory's own close check. That close withdraws the held ask, since
+// every promise is settled, and none stands at the human.
 func TestTheFactorysCloseEndsTheHeldAsk(t *testing.T) {
 	ctx := context.Background()
 	for _, path := range []string{"drop", "gate rows"} {

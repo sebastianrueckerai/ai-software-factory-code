@@ -431,10 +431,9 @@ func cacheTarget() map[string][]byte {
 	return map[string][]byte{registryFile: []byte(registryAt("8"))}
 }
 
-// A run moves the first part that is behind, in the project file's order:
-// it commits the part's changes on the bot's fork at a branch the target
-// names, opens the pull request with the versions and the notes link, and
-// starts the move. Its report line names part, versions and pull request.
+// A run moves the first part that is behind, in the project file's order: it commits the part's
+// changes on the bot's fork at a branch the target names, opens the pull request with the versions
+// and notes link, and starts the move. Its report line names part, versions and pull request.
 func TestFollowPassOpensTheFirstBehindPart(t *testing.T) {
 	f := newFollowRun(t, behindTree())
 	res := f.run(t)

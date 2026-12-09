@@ -113,11 +113,8 @@ func TestPGStoreCriteriaVerdictsAndCatches(t *testing.T) {
 	}
 }
 
-// The waivers and the plan_closed row land together or not at all: a close
-// row insertEvent refuses (no repository) leaves no waiver, and a good one
-// leaves both. The plan must be done, and closes once: a plan that is not
-// done, or whose row stands, is refused. Two plan_closed rows of one plan
-// collapse to one.
+// The waivers and the plan_closed row land together or not at all. The plan must be done and
+// closes once, so a plan that is not done or already closed is refused.
 func TestPGStoreClosePlanWithWaivers(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "pg", `TRUNCATE tasks, criteria_verdicts, events, approval_requests CASCADE`)

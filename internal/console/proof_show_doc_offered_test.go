@@ -7,14 +7,9 @@ import (
 	"testing"
 )
 
-// TestShowDocOfferedBesideReads proves the show_doc_offered_beside_reads
-// criterion of the show-doc card (roadmap 280): the member's chat offers
-// show_doc exactly once, beside read_doc and write_doc, its parameters
-// the path with the optional heading — the path required, as the reads'
-// schemas require it — and its description the member's own document
-// view. show_doc and write_doc are rare tools: they stand in tool_schema's
-// index until the agent fetches show_doc, whose schema then stands in the
-// list once.
+// Proves the show_doc_offered_beside_reads criterion: the chat offers show_doc exactly
+// once, beside read_doc and write_doc, with the path required and the heading optional.
+// As a rare tool it stands in tool_schema's index until the agent fetches its schema.
 func TestShowDocOfferedBesideReads(t *testing.T) {
 	r, _, g := newChatRig(t)
 	ck, s := r.loggedIn(t)

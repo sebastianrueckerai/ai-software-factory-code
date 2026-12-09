@@ -12,10 +12,9 @@ func redAtHeadPlan() Plan {
 		Inputs: "POST /doors/1/open with key 7", Expected: "200", Suite: "internal/doors", Name: "TestDoorOpen"}}}
 }
 
-// A carried test that is present in the head's tree but failing leaves its
-// criterion unmet with a finding naming the test by name and suite and the
-// failing run as its evidence - no missing-test wording, no card line, no
-// escalation.
+// A carried test that is present in the head's tree but failing leaves its criterion unmet. The
+// finding names the test and suite with the failing run as evidence, with no missing-test wording,
+// card line or escalation.
 func TestProofCarriedTestRedAtHead(t *testing.T) {
 	p := redAtHeadPlan()
 	runs := gateRuns(p, nil)

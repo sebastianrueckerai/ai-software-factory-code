@@ -96,10 +96,8 @@ func TestACaseEndedSaysWhenInUTC(t *testing.T) {
 	}
 }
 
-// The instants an ask names travel with it: its row stores them beside its
-// words, its case takes them, and its face carries them, before the
-// register stores the face and after. The texts keep their words in UTC:
-// the face, and the comment that asks on the card's issue.
+// The instants an ask names travel with it: its row stores them beside its words, its case
+// takes them, and its face carries them. The texts keep their words in UTC.
 func TestAnAsksMomentsTravelToItsFace(t *testing.T) {
 	since := time.Date(2026, 11, 16, 5, 12, 0, 0, time.UTC)
 	q := StallQuestion("sf/code", "abc1234def", since, []string{"ci / check"}, nil)

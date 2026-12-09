@@ -5,10 +5,8 @@ import (
 	"testing"
 )
 
-// A name in backticks in a step's own text is known when the request
-// carries it: a tool, by its bare name behind opencode's prefix too, a property of a tool's schema, an enum value, or a
-// key of a JSON message. A quoted example line, code with a space, a dot
-// or a slash, and a span no step text builds are not names.
+// A name in backticks in a step's own text is known when the request builds it. A quoted
+// example line, code with a space, a dot or a slash, and a span no step text builds are not names.
 func TestUnknownNames(t *testing.T) {
 	b, err := ParseBody([]byte(`{"model":"m","messages":[
 		{"role":"system","content":"x"},

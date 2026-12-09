@@ -211,10 +211,9 @@ func requestRed(t *testing.T, r *Runner, red bool) MergeSpec {
 	return spec
 }
 
-// Every red job of the head is named: the check job by its failing tests
-// from its whole log, a job with no go test output as such, a job whose
-// log cannot be read as such; a job name goes through the scrubber, and a
-// green job is not named.
+// Every red job of the head is named: the check job by its failing tests, a job
+// with no go test output as such, and a job whose log cannot be read as such. Job
+// names go through the scrubber, and a green job is not named.
 func TestRequestApprovalNamesEveryRedJob(t *testing.T) {
 	const deploy = "deploy Authorization: Bearer abcdef0123456789abcdef0123456789"
 	r, fj := redJobsRig(t, []ActionJob{

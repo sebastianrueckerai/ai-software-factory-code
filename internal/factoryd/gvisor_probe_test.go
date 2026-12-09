@@ -89,11 +89,8 @@ func gvisorAPI(t *testing.T, gone string) *InClusterKube {
 	return kubeAt(t, srv)
 }
 
-// The three live ends read as the death reader reads them: gVisor ends a
-// container its memory limit stopped OOMKilled with exit code 128, and the
-// kernel's memcg line names its pod, so the session reached its own limit.
-// The eviction of the emptyDir is the session's own storage. A pod deleted
-// from outside, gone at the read, its events naming it, is the platform's.
+// The three live ends read as the death reader reads them. A gVisor container its memory limit stopped
+// is the session's own limit, an eviction of the emptyDir is the session's own storage, and a pod deleted from outside is the platform's.
 func TestTheLiveGVisorEndsClassify(t *testing.T) {
 	started, ended := time.Date(2026, 11, 24, 1, 35, 11, 0, time.UTC), time.Date(2026, 11, 24, 1, 35, 30, 0, time.UTC)
 	for name, tc := range map[string]struct {
@@ -133,13 +130,8 @@ func TestTheLiveGVisorEndsClassify(t *testing.T) {
 	}
 }
 
-// gVisor reports 128 for a container whose sandbox it lost, as the live
-// memory kill shows, where runc reports a kill 137. A pod that ended 128
-// with no cause yet waits for a kill line as one that ended 137 does, so a
-// memory guard's line that reaches SigNoz late still names the kill.
-// containerd also ends a container it could not start 128, with reason
-// StartError, in any runtime: nothing killed it, so it reads the kernel
-// once and waits for no line.
+// gVisor reports 128 for a container whose sandbox it lost, where runc reports a kill 137. A pod that
+// ended 128 with no cause yet waits for a kill line as 137 does. A container that could not start (StartError) reads the kernel once and waits for no line.
 func TestASandboxKilledUnderGVisorWaitsForItsKillLine(t *testing.T) {
 	for name, tc := range map[string]struct {
 		reason string

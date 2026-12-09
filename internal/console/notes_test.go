@@ -45,10 +45,9 @@ func (f *fakeNotes) PutNotes(_ context.Context, repository, login, content, base
 	return true, nil
 }
 
-// The scratchpad: empty, a note appended, a second as its own paragraph,
-// a passage replaced; another thread's write between a read and a write
-// is read again and kept; past the cap the write refuses and names the
-// way out (roadmap 239).
+// The scratchpad takes an empty read, an appended note, a second note as its own
+// paragraph and a replaced passage. Another thread's write between a read and a write is
+// read again and kept. Past the cap the write refuses and names the way out.
 func TestChatNotes(t *testing.T) {
 	r, _, _ := newChatRig(t)
 	notes := &fakeNotes{}
@@ -101,10 +100,8 @@ func TestChatActiveThreads(t *testing.T) {
 		"\n\nThe scratchpad's tail (written by anna at 2026-10-11 09:30Z):\nround 12", error(nil)})
 }
 
-// A card a chat thread filed or steered names that thread in its drawer,
-// read as the store answers the event (JSON numbers): the member's own
-// thread as a button that opens it, another member's by name (roadmap
-// 239's card link).
+// A card a chat thread filed or steered names that thread in its drawer. The human's own
+// thread is a button that opens it, and another human's thread shows by name.
 func TestDrawerNamesTheChatThread(t *testing.T) {
 	r, _, g := newChatRig(t)
 	ck, s := r.loggedIn(t)

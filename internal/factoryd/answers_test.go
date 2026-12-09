@@ -29,10 +29,9 @@ func property(t *testing.T, tool prompts.Tool, path ...string) map[string]any {
 	return s
 }
 
-// Each bound the parser keeps is the schema's too: one constant, hand
-// derived from the prompts' numbers before the move (summary 500, why 300,
-// diagnosis 1000), and the writer's lines at 159 and 79, which with their
-// slack of a tenth fit the story's 240.
+// Each bound the parser keeps is the schema's too, from one constant. The bounds are summary
+// 500, why 300 and diagnosis 1000, and the writer's lines at 159 and 79 fit the story's 240
+// with their slack of a tenth.
 func TestAnswerToolsCarryTheLimits(t *testing.T) {
 	review := prompts.AnswerTool(reflect.TypeFor[ReviewAnswer]())
 	audit := prompts.AnswerTool(reflect.TypeFor[AuditAnswer]())
@@ -111,10 +110,9 @@ func TestNoPromptSpellsJSON(t *testing.T) {
 	}
 }
 
-// Every typed step answers under a purpose whose answers climb, so the
-// gateway admits its rungs (policy.AnswerPurposes), but the follow move's
-// liveness probe, the one typed step of the digest, which stays on its
-// alias; and each purpose of the list has a typed step.
+// Every typed step answers under a purpose whose answers climb, so the gateway admits its rungs
+// (policy.AnswerPurposes). The follow move's liveness probe is the one exception and stays on
+// its alias, and each purpose of the list has a typed step.
 func TestEveryTypedStepsPurposeClimbs(t *testing.T) {
 	used := map[string]bool{}
 	for _, p := range prompts.Profiles() {

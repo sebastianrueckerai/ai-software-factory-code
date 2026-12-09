@@ -13,11 +13,9 @@ import (
 	"testing"
 )
 
-// Discord's connect flow (roadmap 145) against a fake API: the authorize
-// page asks for identify only and returns to the console; the callback's
-// code becomes the member's DM channel, the bind replaces an earlier
-// one, a member sharing no server with the bot is told to join, and a
-// refused call never names the client secret or the bot token.
+// Discord's connect flow against a fake API: the authorize page asks for identify only, the
+// callback's code becomes the human's DM channel, and a rebind replaces the old one. A refused
+// call never names the client secret or the bot token.
 func TestDiscord(t *testing.T) {
 	var mu sync.Mutex
 	var calls []string

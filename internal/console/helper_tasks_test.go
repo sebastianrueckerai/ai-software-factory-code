@@ -49,11 +49,9 @@ func helperRig(t *testing.T) (*rig, *http.Cookie, *session) {
 	return r, ck, s
 }
 
-// A helper task is a step of its parent's life: the board holds no card
-// for it, finished or not, and its parent's state names the step while it
-// runs, on the small card and on the opened card, in the hue of running
-// work. A plan whose prover runs stays on the board past the finished
-// window, and does not read as finished.
+// A helper task is a step of its parent's life. The board holds no card for it,
+// and its parent's state names the step while it runs. A plan whose prover runs
+// stays on the board past the finished window and does not read as finished.
 func TestHelperTasksShowOnTheirParent(t *testing.T) {
 	r, ck, _ := helperRig(t)
 	body := getPage(r, ck, "/").Body.String()
@@ -244,10 +242,9 @@ func proverAsk(prover string) factoryd.Case {
 	return factoryd.Case{ID: 9, TaskID: prover, Kind: factoryd.CaseGateStop, Status: factoryd.CaseAtHuman, OpenedAt: time.Now().Add(-time.Hour)}
 }
 
-// Beside a helper's page only the parent's tools and its end stand among
-// the other actions: a monitor flag on the screening offers none of the
-// parent's other actions, which would act on the parent under the screening's
-// ask, and the card can still be ended, under its own label.
+// Beside a helper's page only the parent's tools and its end stand among the other
+// actions. A monitor flag on the screening offers none of the parent's other
+// actions, and the card can still be ended, under its own label.
 func TestAHelpersPageOffersOnlyItsParentsEnd(t *testing.T) {
 	r, ck, _ := helperRig(t)
 	r.openCases = map[string][]factoryd.Case{"t-rescreen": {{ID: 7, TaskID: "t-rescreen", Kind: factoryd.CaseMonitorFlag, Status: factoryd.CaseAtHuman,

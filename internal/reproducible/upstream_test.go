@@ -24,9 +24,7 @@ var fileRef = regexp.MustCompile(`^https://[^\s@]+/[^/\s@]+@sha256:[0-9a-f]{64}$
 
 var upstreamRef = regexp.MustCompile(`^([a-z0-9]+([._-][a-z0-9]+)*\.[a-z0-9]+([._-][a-z0-9]+)*(/[a-z0-9]+([._-][a-z0-9]+)*)+):([A-Za-z0-9_][A-Za-z0-9._-]{0,114})@sha256:[0-9a-f]{64}$`)
 
-// Every line pins one image by its digest, under its registry's full name
-// (docker.io/library/debian, not debian): the copy's name is that name in
-// the store, and a short name would hide which upstream it is. The copy's
+// Every line pins one image by its digest under its registry's full name, not a short name. The copy's
 // tag adds 13 characters to the line's, within the 128 a tag may have.
 func TestUpstreamImagesPinEachImageByDigest(t *testing.T) {
 	lines := pins.Images()
@@ -55,11 +53,8 @@ func TestUpstreamImagesPinEachImageByDigest(t *testing.T) {
 
 var fromLine = regexp.MustCompile(`^FROM\s+(\S+)`)
 
-// Every image a Dockerfile builds on and main CI's buildkitd come from the
-// store by a line of upstream-images.txt (roadmap 203): no build reaches
-// an upstream registry for an image, a pull request's neither: pr.yml
-// hands buildctl the job token as the store's login and leaves UPSTREAM
-// alone. Hand-derived from the three Dockerfiles and ci.yml as they stand.
+// Every image a Dockerfile builds on and main CI's buildkitd come from the store by a line of
+// upstream-images.txt. No build reaches an upstream registry, and a pull request's build neither.
 func TestOutsideImagesComeFromTheStore(t *testing.T) {
 	listed := map[string]bool{}
 	for _, l := range pins.Images() {
@@ -184,13 +179,8 @@ func TestOutsideImagesComeFromTheStore(t *testing.T) {
 	}
 }
 
-// The copy reads the store before the upstream: a line the store holds
-// costs manifest reads there and nothing upstream, so a main push while an
-// upstream is down still passes; a missing one is copied by its digest
-// under a tag no other digest takes. The upstream tag follows the pinned
-// digest. A stub crane records the calls: the store holds the first line's
-// digest under both tags, the second line's tag names an older digest, the
-// third is missing.
+// The copy reads the store before the upstream. A line the store holds costs no upstream call, so a main
+// push passes while an upstream is down, and a missing line is copied by its digest under a tag no other digest takes.
 func TestUpstreamCopyCopiesWhatTheStoreLacks(t *testing.T) {
 	dir := t.TempDir()
 	list := filepath.Join(dir, "list")
@@ -303,11 +293,8 @@ func TestUpstreamCopyUploadsChartArchives(t *testing.T) {
 	}
 }
 
-// A file a pod needs becomes the one added layer of an image on the
-// store's copy of its base line, under upstream/files/<its name>, unless
-// the store holds that image, whatever word of the bump follows the base:
-// a stub curl serves the file, a stub crane the store, which has the
-// first file's image only.
+// A file a pod needs becomes the one added layer of an image on the store's copy of its base line,
+// unless the store holds that image. A stub curl serves the file and a stub crane the store.
 func TestUpstreamCopyPutsFilesOntoTheirBase(t *testing.T) {
 	dir := t.TempDir()
 	sum := fmt.Sprintf("%x", sha256.Sum256([]byte("udf bytes")))

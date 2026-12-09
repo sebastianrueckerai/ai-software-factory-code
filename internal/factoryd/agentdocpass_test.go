@@ -104,12 +104,9 @@ func agentdocPod(t *testing.T) *UpstreamPod {
 	return u
 }
 
-// The pod runs agentdoc -check -result in the worker image over the code
-// at the rolled commit, the document repository and the live
-// configuration, with a read token of the bot on those two repositories
-// alone, minted for the run and revoked at its end, and reaches the forge
-// and nothing else. What it hands back names the files under the document
-// repository's root.
+// The pod runs agentdoc -check -result in the worker image over the code at the rolled
+// commit, the document repository and the live configuration. Its read token covers those
+// two repositories alone, and it reaches the forge and nothing else.
 func TestAgentdocPodHandsBackTheRegenerationOfTheRolledCode(t *testing.T) {
 	u := agentdocPod(t)
 	k, f := podKube(u), tokens(t, u)
@@ -174,13 +171,9 @@ func TestAgentdocPodHandsBackTheRegenerationOfTheRolledCode(t *testing.T) {
 	}
 }
 
-// A pod that ends 0 hands back its result, empty when current; one that
-// ends otherwise says how with its last lines. agentdoc's own refusal
-// reads the same code each run, a code repository without the commit
-// lacks it each run, and a result that names a file outside the map and
-// the card flow is no regeneration's, so none of them is a retry's;
-// another failure around it, git's, the pod's or a log cut before its
-// result, is.
+// A pod that ends 0 hands back its result, empty when current. One that ends otherwise
+// says how with its last lines. Failures that would repeat each run are no retry's, and
+// other failures are.
 func TestAgentdocPodSaysCurrentOrWhyItFailed(t *testing.T) {
 	u := agentdocPod(t)
 	for _, c := range []struct {
@@ -229,10 +222,9 @@ func TestAgentdocPodRefusesAWorkerImageWithoutADigest(t *testing.T) {
 	}
 }
 
-// The program fetches the code at the commit it is given, checks out the
-// map and the card flow of the document repository and nothing else of
-// it, unpacks the policy tree, and runs agentdoc -check -result at the
-// code's root, whose environment holds no token.
+// The program fetches the code at the given commit, checks out only the map and the card
+// flow of the document repository, unpacks the policy tree, and runs agentdoc -check
+// -result at the code's root, whose environment holds no token.
 func TestAgentdocProgramChecksTheCommitTheDocsAndThePolicyInPlace(t *testing.T) {
 	work := t.TempDir()
 	git := func(dir string, args ...string) string {
@@ -395,12 +387,9 @@ func agentdocRun(t *testing.T, log string, exit int32) (*Runner, *fakeStore, *Up
 	return r, store, u, forge
 }
 
-// A regeneration that moves files commits them into the document
-// repository's default branch in one commit as the docs writer: each file
-// that differs from master's, a file master holds already left out, and
-// the map's file it drops deleted. The run reports the count and the
-// commit, and the inbox hears it; it files no card. Run now again finds
-// the map current and commits nothing.
+// A regeneration that moves files commits them into the document repository's default
+// branch in one commit as the docs writer, and deletes a file the map drops. The run
+// reports the count and the commit and files no card. Run again, it commits nothing.
 func TestRoutineRunAgentdocCommitsTheRegeneration(t *testing.T) {
 	ctx := context.Background()
 	r, store, u, forge := agentdocRun(t, resultLog(t, staleLog, regeneration), 0)
@@ -461,10 +450,9 @@ func TestRoutineRunAgentdocCommitsNothingMasterHolds(t *testing.T) {
 	}
 }
 
-// A pod that fails commits nothing and fails the run with its words; a
-// factoryd without the docs writer's token, and a project that names no
-// document repository, which the configuration's load refuses, are
-// refused for good before any pod.
+// A pod that fails commits nothing and fails the run with its words. A factoryd without
+// the docs writer's token and a project with no document repository are refused for good
+// before any pod.
 func TestRoutineRunAgentdocFailsLoud(t *testing.T) {
 	r, store, _, forge := agentdocRun(t, "agentdoc: symbols: factoryd.Sizing is gone from the code\n", 1)
 	_, err := r.RoutineRun(context.Background(), RoutineRunInput{Project: codeProject, Routine: "agent-map", Trigger: TriggerRunNow, Due: time.Now()})

@@ -161,11 +161,8 @@ func (s *placeSpy) SetLiveSessionPod(ctx context.Context, taskID, owner, uid, no
 	return err
 }
 
-// The pod's place is known once it runs: the row written at the pod's
-// creation names none and no run, and once the pod left Pending the row
-// names its UID, its node, the node's boot and when it ran, the rest of it
-// as it was: the rig's agent time passes the activity's window, so the
-// deadline stays at the window's end.
+// The pod's place is known once it runs. The row written at creation names none, and once the
+// pod left Pending the row names its UID, node, the node's boot and when it ran.
 func TestPodStartRecordsItsPlace(t *testing.T) {
 	g := newDeathRig(t, "t5p", nil)
 	spy := &placeSpy{Store: g.store}
@@ -224,12 +221,8 @@ func TestAGuardKillIsAPlatformDeath(t *testing.T) {
 	}
 }
 
-// A pod that reached its own memory limit is the session's own use: it
-// stays an attempt, and its line names the limit and the command it was
-// killed in. opencode emits a bash call as a running tool call and an
-// EventCommand only when it completes; a call the sandbox killed the worker
-// in never completes. The line names the open call's command, else the last
-// completed one.
+// A pod that reached its own memory limit is the session's own use and stays an attempt. Its
+// line names the limit and the command it was killed in, the open call's or else the last completed.
 func TestOwnMemoryLimitStaysAnAttempt(t *testing.T) {
 	completed := func(id, cmd string) string {
 		return envLine(harness.Event{Kind: harness.EventCommand, Time: time.Now(),
@@ -297,10 +290,8 @@ func TestNodePressureEvictionIsPlatform(t *testing.T) {
 	}
 }
 
-// A container's termination message is the tail of its log, whatever the
-// worker printed: no end names it. The next session's findings and the
-// summary a platform end carries as the free path's stop reason keep the
-// container's parsed end alone, and an eviction keeps no kubelet text.
+// A container's termination message is the tail of its log, so no end names it. Findings, the
+// platform-end summary and an eviction keep the container's parsed end and no kubelet text.
 func TestATerminationMessageReachesNoPrompt(t *testing.T) {
 	const leak = `{"type":"event","detail":{"output":"TOKEN=ghp_secretvalue"}}`
 	for name, tc := range map[string]struct {
@@ -339,11 +330,8 @@ func TestATerminationMessageReachesNoPrompt(t *testing.T) {
 	}
 }
 
-// A worker that reports its own failure and pushed nothing ended without a
-// push: its death is read from the end's evidence and stored. No cluster
-// cause ended it, and Forgejo's restart in its life explains its git
-// errors: the line rides on to the next session with the death, and
-// cluster_facts answers the record.
+// A worker that reports its own failure and pushed nothing ended without a push, and its death
+// is read from the end's evidence and stored. The line rides on to the next session.
 func TestAReportedFailureGetsItsDeath(t *testing.T) {
 	ctx := context.Background()
 	g := newDeathRig(t, "t5r", nil)
@@ -366,13 +354,9 @@ func TestAReportedFailureGetsItsDeath(t *testing.T) {
 	}
 }
 
-// A worker that reported its own end, a success, a failure or its stop
-// after factoryd's, was not killed, whatever its node does at the read: its
-// record is unknown, its outcome stays, the next session's lines hold
-// Forgejo's restart and no class sentence, and neither a kill line nor the
-// node is read.
-// A stop factoryd did not send on a node gone at the read is still the
-// platform's.
+// A worker that reported its own end was not killed, whatever its node does at the read: its
+// outcome stays and neither a kill line nor the node is read. A stop factoryd did not send on a
+// node gone at the read is still the platform's.
 func TestAReportedEndStaysTheWorkers(t *testing.T) {
 	ctx := context.Background()
 	notReady := map[string]NodeState{"sf-1": {Name: "sf-1", BootID: "b-1"}}
@@ -442,10 +426,8 @@ func TestAReportedEndStaysTheWorkers(t *testing.T) {
 	}
 }
 
-// A stop factoryd sent for a decision keeps the decision's outcome, though
-// a memory guard's kill line names the pod inside the stop: the record
-// keeps its platform facts for the tool, and the next session's lines say
-// nothing of an end that does not count.
+// A stop factoryd sent for a decision keeps the decision's outcome, though a memory guard's
+// kill line names the pod inside the stop. The record keeps its platform facts for the tool.
 func TestADecidedStopKeepsItsDecision(t *testing.T) {
 	for name, tc := range map[string]struct {
 		ask     *AgentAsk
@@ -647,14 +629,9 @@ func TestTheFactorysStopIsNoPlatformDeath(t *testing.T) {
 	}
 }
 
-// A human's hold stops the session through factoryd's own stop, by the
-// live ask and by the hold the session reads as it registers: the stop is
-// written to the session's row for its owner before the pod is deleted,
-// so the deleting pod, ended 143 on a Ready node with no kill line, is no
-// platform death. The session ends held, its record decided and of no
-// cluster cause. A memory guard's kill inside the stop puts the kill on
-// the record and leaves the end the hold's: held, with no line of an end
-// that does not count.
+// A human's hold stops the session through factoryd's own stop, so the deleting pod is no
+// platform death. The session ends held with no cluster cause. A memory guard's kill inside the
+// stop goes on the record and leaves the end the hold's.
 func TestAHeldStopIsTheFactorysOwnStop(t *testing.T) {
 	const reason = "held by sebastian: out of the way"
 	presses := map[string]func(g deathRig){
@@ -745,15 +722,9 @@ func deadPod() (*fakeKube, deathInput) {
 	return kube, deathInput{ns: "ns", pod: "worker-s1", boot: "b-1", started: now.Add(-10 * time.Minute), ended: now}
 }
 
-// A pod that ended 137 with no cause yet waits for a kill line up to the
-// bound, asking at each poll, and is unknown after it; a kill line that
-// arrives in the wait names the kill, and so does one the incident pass
-// records meanwhile. The wait stops at the kernel source's first error,
-// at once or partway, ends at the bound however slow a read is, and does
-// not start for a stop factoryd sent or a context whose deadline leaves no
-// room. A reader that does not wait still reads once. Every read names the
-// pod's UID, and a wait that ends quiet asks no read whose time is up, so
-// it logs no kernel error.
+// A pod that ended 137 with no cause yet waits for a kill line up to the bound, asking at each
+// poll, and is unknown after it. The wait stops at the kernel source's first error, ends at the
+// bound however slow a read is, and does not start for a stop factoryd sent.
 func TestTheKillWaitEnds(t *testing.T) {
 	kube, in := deadPod()
 	failed := errors.New("signoz: login refused")
@@ -854,10 +825,8 @@ func TestAGoneNodeIsAPlatformDeath(t *testing.T) {
 	}
 }
 
-// The incident log names the pod's kills, which a kernel source without
-// them does not, once each; the restarts of the pod's life, a kill of the
-// service's own pod within a minute naming the cause; and the pod's events,
-// with no message.
+// The incident log names the pod's kills once each, the restarts of the pod's life, and the
+// pod's events with no message.
 func TestTheIncidentLogNamesKillsAndRestarts(t *testing.T) {
 	ctx := context.Background()
 	kube, in := deadPod()
@@ -900,10 +869,8 @@ func TestTheIncidentLogNamesKillsAndRestarts(t *testing.T) {
 	}
 }
 
-// A pod gone when factoryd came back is the platform's death: its record is
-// stored under the dead session's id, and the fresh session that starts over
-// reads its line. A pod factoryd itself was stopping when it went is no
-// platform death: its record names no cause, and no line rides on.
+// A pod gone when factoryd came back is the platform's death, stored under the dead session's
+// id. A pod factoryd was stopping when it went is no platform death and no line rides on.
 func TestReattachFindsThePodGone(t *testing.T) {
 	for name, stopping := range map[string]bool{"gone": false, "gone in factoryd's stop": true} {
 		t.Run(name, func(t *testing.T) {
@@ -1023,12 +990,8 @@ func TestReattachRecordsThePlaceTheRowLacks(t *testing.T) {
 	}
 }
 
-// A stop an earlier factoryd sent lost its decision with that factoryd. A
-// memory guard's kill inside it ends the session free, with the class line:
-// the reattached session whose log ends without a result is
-// platform_killed, and a pod gone at the reattach hands its line to the
-// fresh session. The pod's deletion stays factoryd's own, so the kill
-// line, not the pod's absence, names the cause.
+// A memory guard's kill inside a stop an earlier factoryd sent ends the session free, with the
+// class line. The pod's deletion stays factoryd's own, so the kill line names the cause.
 func TestAStopTheFactorydBeforeSentGoesFree(t *testing.T) {
 	const line = "Your previous session did not fail on its own. The node's memory guard killed its pod on sf-1 at "
 	for name, gone := range map[string]bool{"the reattached pod": false, "the pod gone at the reattach": true} {
@@ -1079,11 +1042,8 @@ func TestAStopTheFactorydBeforeSentGoesFree(t *testing.T) {
 	}
 }
 
-// An earlier factoryd sent a held card's session its stop and died; its
-// pod is gone at the reattach. The end goes free with its class line,
-// which the fresh session is given. The hold stops that session as it
-// registers: it ends held, decided, and its result hands the free line to
-// no one, so the session after the release never reads it.
+// An earlier factoryd sent a held card's session its stop and died. The end goes free with its
+// class line for the fresh session, which the hold stops as it registers, so no one reads it.
 func TestAHeldCardsFreeEndAfterARestartStopsAtTheFreshSession(t *testing.T) {
 	const line = "Your previous session did not fail on its own. The node's memory guard killed its pod on sf-1 at "
 	g := newDeathRig(t, "t2", nil)
@@ -1125,10 +1085,8 @@ func TestAHeldCardsFreeEndAfterARestartStopsAtTheFreshSession(t *testing.T) {
 	}
 }
 
-// A factoryd that died inside its own stop leaves the pod deleting: the
-// next one reattaches and reads the worker's stopped result. The stop the
-// row records is factoryd's own, so the worker reported its end: the
-// deletion, and a node NotReady at the read, are no platform death.
+// A factoryd that died inside its own stop leaves the pod deleting. The next one reattaches and
+// reads the worker's stopped result, so the deletion and a NotReady node are no platform death.
 func TestReattachToAPodFactorydWasStopping(t *testing.T) {
 	for name, ready := range map[string]bool{"node ready": true, "node not ready": false} {
 		t.Run(name, func(t *testing.T) {
@@ -1152,12 +1110,8 @@ func TestReattachToAPodFactorydWasStopping(t *testing.T) {
 	}
 }
 
-// A node that went NotReady at the session's end is the platform's, though
-// it answers again: the incident log holds the flip, and it outranks the
-// pod's own memory kill. A flip earlier than the end's last 15 minutes, of
-// another node, or before the session leaves the kill the cause, and so
-// does any flip the node came back from when the read is of a live pod or
-// of one factoryd stopped: there the end's evidence alone counts.
+// A node that went NotReady at the session's end is the platform's, though it answers again, and
+// outranks the pod's memory kill. A flip too early, of another node, or before the session does not.
 func TestANodeNotReadyDuringTheSessionIsPlatform(t *testing.T) {
 	ctx := context.Background()
 	kube, in := deadPod()
@@ -1191,10 +1145,8 @@ func TestANodeNotReadyDuringTheSessionIsPlatform(t *testing.T) {
 	}
 }
 
-// The stored record holds no raw message text: the pod's events keep no
-// message, and an eviction keeps the resource its message names, never the
-// message. The result the workflow takes, which rides the trip into the
-// case facts, carries the class, the rule and the lines, and no events.
+// The stored record holds no raw message text: events keep no message and an eviction keeps the
+// resource only. The result the workflow takes carries the class, rule and lines, and no events.
 func TestTheEventsStayOnTheStoredRecord(t *testing.T) {
 	const msg = "The node was low on resource: memory. Threshold quantity: 100Mi, available: 50Mi. TOKEN=ghp_secretvalue"
 	var kube *fakeKube

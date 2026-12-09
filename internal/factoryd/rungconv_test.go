@@ -261,11 +261,9 @@ func TestRungRefusesANullVerdictByItsFinding(t *testing.T) {
 	}
 }
 
-// A verdict the rung composed as one string answers the case instead of
-// being refused twice and handed up, and a string that names no verdict
-// is refused with the shape named, not the decoder's internals, so the
-// one re-ask can repair it. A drop's evidence is an object: a verdict
-// with its evidence in one string names no verdict.
+// A verdict the rung composed as one string answers the case instead of being refused.
+// A string that names no verdict is refused with the shape named, so the one re-ask can
+// repair it. A drop's evidence is an object.
 func TestRungAnswersAVerdictComposedAsOneString(t *testing.T) {
 	for _, c := range []struct {
 		name    string
@@ -299,11 +297,9 @@ func TestRungAnswersAVerdictComposedAsOneString(t *testing.T) {
 	}
 }
 
-// Rung 1 reads a drop's evidence at the call, as the check-in does: the
-// tools get the read of the cited kind with its arguments, the answer
-// keeps what code read with its why, and evidence the tools cannot read
-// refuses the answer, naming the finding, the fault and the kinds of
-// evidence, for the one re-ask.
+// Rung 1 reads a drop's evidence at the call, as the check-in does, and the answer keeps
+// what code read with its why. Evidence the tools cannot read refuses the answer,
+// naming the finding, the fault and the kinds of evidence.
 func TestRungReadsADropsEvidenceAtTheCall(t *testing.T) {
 	dropped := answerCall(t, map[string]any{"verdicts": map[string]any{rungFinding: map[string]any{"verdict": "dropped", "evidence": dropEvidence, "why": "the line is gone"}}})
 	tools := &citedTools{text: "x.go:3 at head 1a2b3c4: var _ = Sym"}

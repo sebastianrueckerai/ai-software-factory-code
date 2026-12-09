@@ -16,9 +16,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
-// A card whose merge approval pends speaks for itself in Needs you: the
-// four-column view does not also hold it in In progress, where it read as
-// still verifying while only its approval had moved on. The plans yield
+// A card whose merge approval pends speaks for itself in Needs you, and the four-column view
+// does not also hold it in In progress, where it read as still verifying. The plans yield
 // the same way.
 func TestMergeApprovalYieldsTheCardInNeedsYou(t *testing.T) {
 	r := newRig(t)
@@ -33,11 +32,9 @@ func TestMergeApprovalYieldsTheCardInNeedsYou(t *testing.T) {
 	}
 }
 
-// factoryd's own human card waits out of sight for its face: in
-// waiting-agent, its case climbing, it is in no row of Needs you and adds
-// nothing to the figure, and In progress holds it as working. At its face,
-// waiting on a human on its issue with its case at the human, it is one row
-// of Needs you, counted once.
+// factoryd's own human card waits out of sight for its face: in waiting-agent it is in no
+// row of Needs you, adds nothing to the figure and sits in In progress as working. At its
+// face, waiting on a human with its case at the human, it is one row of Needs you, counted once.
 func TestAHeldHumanCardWaitsInProgressUntilItsFace(t *testing.T) {
 	r := newRig(t)
 	withLinkshort(r)
@@ -111,13 +108,9 @@ func TestMergeDrawerRendersTheAskAndItsActions(t *testing.T) {
 	}
 }
 
-// The drawer's merge card of a plan's integration card shows each opened
-// proof of the plan: the original, and beside it the pull request's
-// version at the request's head when the two differ, its run at main
-// when the prover filed it, when it kept one, and the review model's
-// judgment of it with the fact it found. No stored proof reaches it,
-// a feature card's shows none, and so does the board's column copy of
-// the card.
+// A plan's integration card shows each opened proof of the plan: the original, and beside it
+// the pull request's version at the head when they differ, its run at main, and the review
+// model's judgment. A feature card and the board's column copy show none.
 func TestDrawerShowsTheOpenedProofBesideTheRepositorysVersion(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -184,10 +177,8 @@ func TestDrawerShowsTheOpenedProofBesideTheRepositorysVersion(t *testing.T) {
 	}
 }
 
-// The opened card's head reads the card's state like the face's: a merged
-// card's says its chain's state, a done card's says done, a closed card's
-// says why it closed when it stored why: a reason that says "closed …"
-// alone, any other after "closed: ".
+// The opened card's head reads the card's state like the face's: a merged card says its chain's
+// state, a done card says done, and a closed card says why it closed when it stored why.
 func TestDrawerPillReadsTheState(t *testing.T) {
 	r := newRig(t)
 	r.tasks.set("",
@@ -322,11 +313,9 @@ func TestAFiledRollCardIsQueued(t *testing.T) {
 	}
 }
 
-// A card's press moves the card at once (C31): every column names the
-// statuses it holds, and the approval's answer the status of its task, whose card the decided request
-// leaves standing. The press lands in one row, and it answers with the
-// board's refresh alone when htmx sends it; a browser's form keeps its
-// redirect.
+// A card's press moves the card at once: every column names the statuses it holds, and the
+// approval's answer the status of its task. The press lands in one row and answers with the
+// board's refresh alone when htmx sends it, while a browser's form keeps its redirect.
 func TestCardPressAnswersWithTheBoardAlone(t *testing.T) {
 	r := newRig(t)
 	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-card", Kind: "agent", Status: "in-review",
@@ -394,10 +383,9 @@ func TestDrawerOfAnIntegrationSuccessorShowsTheOpenedProof(t *testing.T) {
 	}
 }
 
-// A merge request whose summary, findings, recommendation and reasons are
-// each far longer than a card: the small card and the opened card's ask
-// hold the register's ask and none of the parts' tails, and the opened
-// card's full brief holds the whole text.
+// A merge request whose summary, findings, recommendation and reasons are far longer than a
+// card holds the register's ask on the small card and the opened card's ask, none of the
+// parts' tails, and the whole text in the full brief.
 func TestAMergeAskHoldsNoTailOfItsLongParts(t *testing.T) {
 	r := newRig(t)
 	pad := func(n int) string {
@@ -477,12 +465,9 @@ func TestAMergeAskHoldsNoTailOfItsLongParts(t *testing.T) {
 		wantRow{kind: factoryd.EventMergeApproved, repo: "sf/code", taskID: "t-m", detail: map[string]any{"pr": int64(9)}})
 }
 
-// A plan's criteria request waits for its case's face: while the case is
-// open on its rungs Needs you holds no row for the plan and its opened
-// card asks nothing; once the case is at the human the plan's row stands
-// in Needs you, and each page of its promises carries the rungs' view and
-// the answer they suggest, from the case's ask. A done plan outside the
-// board's finished page is listed all the same.
+// A plan's criteria request waits for its case's face: while the case is open on its rungs
+// Needs you holds no row and the opened card asks nothing. Once the case is at the human the
+// plan's row stands and each page of its promises carries the rungs' view and suggested answer.
 func TestACriteriaRequestWaitsForItsCasesFace(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -537,12 +522,9 @@ func TestACriteriaRequestWaitsForItsCasesFace(t *testing.T) {
 	}
 }
 
-// A merge request waits for its case's face: while the case is open on its
-// rungs Needs you holds no row for the card, which stays in In progress,
-// and its opened card asks nothing and offers no merge; once the case is
-// at the human the card's row in Needs you asks the merge, In progress
-// holds the card no more, and the opened card asks it with the rungs' view
-// and the answer they suggest, from the case's ask.
+// A merge request waits for its case's face: while the case is open on its rungs the card
+// stays in In progress with nothing to ask or merge. Once the case is at the human the card's
+// row in Needs you asks the merge with the rungs' view and suggested answer.
 func TestAMergeRequestWaitsForItsCasesFace(t *testing.T) {
 	r := newRig(t)
 	r.tasks.set("", factoryd.Task{ID: "t-m", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 7, PRNumber: 9})
@@ -584,13 +566,9 @@ func TestAMergeRequestWaitsForItsCasesFace(t *testing.T) {
 	}
 }
 
-// A plan's request waits for its revision's face: while the revision's case
-// climbs, Needs you holds no row for the plan, which sits in In progress,
-// and its opened card asks nothing. A case of an older revision at the
-// human is no face of the newer request: the card's row is that case's,
-// which asks its own question. Once a case of the request's revision is at
-// the human the card's row asks that question, In progress holds the card
-// no more and the opened card asks it.
+// A plan's request waits for its revision's face: while the revision's case climbs, the plan
+// sits in In progress with nothing asked. A case of an older revision is no face of the
+// newer request, and once a case of its revision is at the human the card asks it.
 func TestAPlanRequestWaitsForItsCasesFace(t *testing.T) {
 	r := newRig(t)
 	planRig(r)

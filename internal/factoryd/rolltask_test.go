@@ -1035,12 +1035,9 @@ func TestRollerClearsAReleaseWhoseRollFailed(t *testing.T) {
 	}
 }
 
-// The newest green push run of main whose images changed files one roll
-// task: the issue names the changed images, their new references and the
-// merged pull requests since the last roll (the roll tasks' own left
-// out); an image rebuilt with no input change is no change. Main's head is
-// a newer commit whose tests passed and whose images still build. A second
-// poll files nothing: each commit once.
+// The newest green push run of main whose images changed files one roll task that names the
+// changed images, their new references and the merged pull requests since the last roll.
+// An image rebuilt with no input change is no change, and a second poll files nothing.
 func TestRollerFilesOneRollPerCommit(t *testing.T) {
 	logs := captureLog(t)
 	statuses := imageGreen(commitC1)
@@ -1179,12 +1176,9 @@ func TestRollerRollsTheNewestTestedRunWhateverMainsHeadIs(t *testing.T) {
 	}
 }
 
-// A green commit whose changed images are not all signed with the
-// factory's key (roadmap 46) rolls none of them: the gateway's signature
-// is by another key and the worker carries none, so no roll task is
-// filed, the commit's request is refused, and a human card, waiting for
-// its face, names each image and why. A second poll files nothing: each
-// commit once.
+// A green commit whose changed images are not all signed with the factory's key rolls none of
+// them. No roll task is filed, the commit's request is refused, and a human card names each
+// image and why. A second poll files nothing.
 func TestRollerRefusesImagesWithoutTheFactorysSignature(t *testing.T) {
 	logs := captureLog(t)
 	run := pushRun(57, commitC1, "success")
@@ -1304,11 +1298,9 @@ func TestRollerSkipsACommitThatChangesNoImage(t *testing.T) {
 	}
 }
 
-// While a roll task is open, a newer green commit whose images differ
-// from the roll branch's is folded into it: a request on the same task, a
-// comment on its pull request and the change request that has its
-// workflow commit it. No second task, and none before its pull request
-// is open.
+// While a roll task is open, a newer green commit whose images differ from the roll branch's
+// folds into it as a request on the same task, with a comment on its pull request. No second
+// task is filed, and none before the pull request is open.
 func TestRollerFoldsNewImagesIntoTheOpenRoll(t *testing.T) {
 	branchPins := k8sManifests(sha256Of(gwNewIdx), sha256Of(gwNewIdx), sha256Of(workerOldIdx), sha256Of(runnerIdx))
 	f := &rollForgejo{
@@ -1366,11 +1358,9 @@ func TestRollerFoldsNewImagesIntoTheOpenRoll(t *testing.T) {
 	}
 }
 
-// A docs-only merge lands while a roll waits for its approval: its run builds
-// the images the roll's branch pins, yet the open roll takes it rather than
-// calling it live. The roll cuts again at it, and no commit the roll carries
-// reads success, which would end its cards, before the roll ends: then both
-// settle live.
+// A docs-only merge whose run builds the images the roll's branch pins folds into the open
+// roll instead of counting as live. The roll cuts again at it, and the cards of the commits
+// the roll carries settle live only when the roll ends.
 func TestRollerFoldsADocsOnlyMergeWhileARollWaits(t *testing.T) {
 	newGw, rebuilt := sha256Of(gwNewIdx), sha256Of(gwNewRebuilt)
 	branch := withCommit(k8sManifests(newGw, newGw, sha256Of(workerOldIdx), sha256Of(runnerIdx)), commitC1)
@@ -1429,11 +1419,9 @@ func TestRollerFoldsADocsOnlyMergeWhileARollWaits(t *testing.T) {
 	}
 }
 
-// A run that reverts the open roll's images to main's live build folds in
-// like any newer run, its request naming no image. Cut at it, the roll has
-// nothing to roll: RollCommit writes nothing, closes the roll's pull request
-// and answers nothing to roll, and the requests the cut carries settle live
-// once the task ends done. No roll changes FACTORY_COMMIT alone.
+// A run that reverts the open roll's images to main's live build folds in like any newer run.
+// Cut at it, the roll has nothing to roll: RollCommit writes nothing and closes the roll's pull
+// request, and the requests the cut carries settle live once the task ends done.
 func TestRollEndsWithNothingToRollWhenTheCutBuildsMainsImages(t *testing.T) {
 	newGw := sha256Of(gwNewIdx)
 	branch := withCommit(k8sManifests(newGw, newGw, sha256Of(workerOldIdx), sha256Of(runnerIdx)), commitC1)
@@ -1556,12 +1544,9 @@ func newRollRunner(t *testing.T, f *rollForgejo, rolls ...RollRequest) (*Runner,
 	return runner, store
 }
 
-// RollCommit cuts the roll's branch on the synced fork at the commit of
-// its newest run, not at main's head, and writes the pins on it as one
-// commit whose files are the exact edits and whose message is the
-// requests' summaries. A newer run that joins the open roll cuts the
-// branch again at that run's commit and files a fresh pull request; a
-// call with every request written changes nothing.
+// RollCommit cuts the roll's branch at the commit of its newest run, not at main's head, and
+// writes the pins as one commit. A newer run that joins the roll cuts the branch again and
+// files a fresh pull request. A call with every request written changes nothing.
 func TestRollCommitCutsTheBranchAtTheRolledCommit(t *testing.T) {
 	newGw, newWorker := sha256Of(gwNewIdx), sha256Of(workerNewIdx)
 	blobs := func(ref string) map[string]string {
@@ -1677,12 +1662,9 @@ func TestRollCommitCutsTheBranchAtTheRolledCommit(t *testing.T) {
 	}
 }
 
-// A run that died inside the cut-and-write, after the superseded pull
-// request closed, leaves one of three states: the branch cut at the rolled
-// commit with no commit on it, the branch gone with the old pull request
-// still named on the task, or (the first write) a cut with no pull request
-// yet. The next call writes one commit of the cut's build on the cut and,
-// where a pull request was named, files a fresh one.
+// A run that died inside the cut-and-write leaves a cut with no commit, a cut with no pull
+// request, or a gone branch with the old pull request still named. The next call writes one
+// commit of the cut's build on the cut and files a fresh pull request where one was named.
 func TestRollCommitWritesTheCutsBuildAfterADiedCut(t *testing.T) {
 	newGw, newWorker := sha256Of(gwNewIdx), sha256Of(workerNewIdx)
 	folded := withCommit(k8sManifests(newGw, newGw, newWorker, sha256Of(runnerIdx)), commitC2)
@@ -1824,11 +1806,9 @@ func TestRollCommitEndsWhenNoRunHoldsMainsPins(t *testing.T) {
 	}
 }
 
-// A run whose commit predates a change of the files main holds (a roll or a
-// hand roll merged after it) is not rolled: a branch cut there would conflict
-// with main on the pin lines. It waits, the log naming the run, its commit,
-// the moved file and the commit on main that changed it, and the next run,
-// which descends from the merge, rolls.
+// A run whose commit predates a change of the files main holds is not rolled, because its
+// branch would conflict with main on the pin lines. The log names the run and the moved file,
+// and the next run, which descends from the merge, rolls.
 func TestRollerWaitsForARunThatHoldsMainsFiles(t *testing.T) {
 	logs := captureLog(t)
 	f := &rollForgejo{
@@ -1871,11 +1851,9 @@ func TestRollerWaitsForARunThatHoldsMainsFiles(t *testing.T) {
 	}
 }
 
-// A card inserted an env var next to a pin line of main's k8s/factoryd.yaml
-// after C2: no pin moved, but Forgejo refuses a roll whose branch edits the
-// line next to a line main changed (TestRollBranchCutBehindAnAdjacentEditIsNotMergeableOnForgejo).
-// C2's run therefore waits, and the run of a commit after the card's edit
-// rolls.
+// A card inserted an env var next to a pin line of main's k8s/factoryd.yaml. No pin moved, but
+// Forgejo refuses a roll whose branch edits the line next to a changed line, so the run of the
+// earlier commit waits and the run of a commit after the edit rolls.
 func TestRollerWaitsForARunBehindANonPinEditNextToAPinLine(t *testing.T) {
 	c2 := withCommit(mainPins(), commitC0)
 	main := withCommit(mainPins(), commitPinned)
@@ -1961,11 +1939,9 @@ func TestRollerJudgesTheSkipsBeforeTheWaitAndLogsAWaitOnce(t *testing.T) {
 	}
 }
 
-// A hand roll merges while a roll is open: it pins the gateway to a hotfix on
-// the line the open roll edits, so the roll cannot merge. The hand roll's
-// run goes green and is judged against main, not against the roll's branch,
-// so it folds into the open roll, and the roll's next RollCommit cuts the
-// branch again at it.
+// A hand roll that merges while a roll is open pins the line the roll edits, so the roll cannot
+// merge. The hand roll's run is judged against main and folds into the open roll, and the next
+// RollCommit cuts the branch again at it.
 func TestRollerFoldsAHandRollsRunIntoAnOpenRollThatCannotMerge(t *testing.T) {
 	oldGw, newGw, hotfix, rebuilt := sha256Of(gwOldIdx), sha256Of(gwNewIdx), sha256Of(gwHotfixIdx), sha256Of(gwNewRebuilt)
 	p0 := withCommit(mainPins(), commitC0)
@@ -2024,12 +2000,9 @@ func TestRollerFoldsAHandRollsRunIntoAnOpenRollThatCannotMerge(t *testing.T) {
 	}
 }
 
-// A hand roll pins factoryd to a newer image while a roll is open and leaves
-// the gateway and FACTORY_COMMIT alone. The hand roll's run folds against
-// main, its request holding the gateway only, since its factoryd build equals
-// main's pin. The roll cuts again at it and pins its build alone: C1's older
-// factoryd digest never goes back over main's, and FACTORY_COMMIT names the
-// cut.
+// When a hand roll pins factoryd to a newer image while a roll is open, the roll cuts again
+// at the hand roll's run and pins its build alone. The older factoryd digest never goes back
+// over main's, and FACTORY_COMMIT names the cut.
 func TestRollCommitNeverWritesAnOlderRequestOverMainsNewerPin(t *testing.T) {
 	newGw, oldGw := sha256Of(gwNewIdx), sha256Of(gwOldIdx)
 	hotfix := sha256Of(gwHotfixIdx)
@@ -2107,11 +2080,9 @@ func TestRollCommitNeverWritesAnOlderRequestOverMainsNewerPin(t *testing.T) {
 	}
 }
 
-// Two runs fold against main before one RollCommit (the workflow takes folds
-// only in its approval wait): E changes the worker, and F reverts
-// the worker to main's live build and changes the gateway, so F's request
-// omits the worker. The branch cut at F pins F's build alone: main's worker,
-// not E's, which F's tree no longer builds, F's gateway, and FACTORY_COMMIT F.
+// When two runs fold against main before one RollCommit, the branch cut at the later run pins
+// that run's build alone. An image the later run reverted to main's live build keeps main's
+// pin, not the earlier run's.
 func TestRollCommitOfTwoFoldsPinsTheCutsBuildAlone(t *testing.T) {
 	newGw := sha256Of(gwNewIdx)
 	newEnv := func(m map[string]string) map[string]string {
@@ -2151,11 +2122,9 @@ func TestRollCommitOfTwoFoldsPinsTheCutsBuildAlone(t *testing.T) {
 	}
 }
 
-// Roll t-roll at C2 is open when a card's edit of k8s/factoryd.yaml merges;
-// its run C3 folds against main and RollCommit cuts the branch again at C3.
-// C2 is C3's ancestor, so the roll carries its change: C2's request stays
-// with the roll, its pending verdict stands while the roll is open, and it
-// settles with the roll, failure when the roll fails.
+// When a newer run folds in and the branch is cut again, the older commit is an ancestor and the
+// roll carries its change. The older request stays with the roll, its verdict stays pending
+// while the roll is open, and it settles with the roll.
 func TestRollCommitKeepsACarriedCommitWithTheRollUntilItSettles(t *testing.T) {
 	c2 := withCommit(mainPins(), commitC0)
 	main := withCommit(mainPins(), commitC0)
@@ -2214,11 +2183,9 @@ func TestRollCommitKeepsACarriedCommitWithTheRollUntilItSettles(t *testing.T) {
 	}
 }
 
-// A newer request whose commit no longer holds main's files (main reverted
-// the edit it was folded after) is not carried by the cut at the older run
-// that holds them: it is taken back, its commit marked held but pending, so
-// its verdict ends no card of the commits the open roll carries. The branch
-// is already the cut's write, so nothing is cut or filed again.
+// A newer request whose commit no longer holds main's files is not carried by a cut at the
+// older run. It is taken back and held but pending, so its verdict ends no card of the roll's
+// commits, and nothing is cut or filed again.
 func TestRollCommitTakesBackANewerRequestTheCutDoesNotCarry(t *testing.T) {
 	newGw := sha256Of(gwNewIdx)
 	f := &rollForgejo{branches: map[string]string{"main": "main-R", "factory/t-roll": "roll-commit-1"},
@@ -2250,10 +2217,8 @@ func TestRollCommitTakesBackANewerRequestTheCutDoesNotCarry(t *testing.T) {
 	}
 }
 
-// A run that waits for main's files is judged again only when main's head
-// moves: while nothing changed, a poll makes no call beyond its list of
-// runs, and a newer run that arrives (main's head moved) has it judged
-// again once. Its wait is logged once across the head move.
+// A run that waits for main's files is judged again only when main's head moves. Until then a
+// poll makes no call beyond its list of runs, and the wait is logged once.
 func TestRollerJudgesAWaitingRunAgainOnlyWhenMainsHeadMoves(t *testing.T) {
 	logs := captureLog(t)
 	stale := withCommit(mainPins(), commitHR)
@@ -2335,10 +2300,9 @@ func TestRollerReadsMainsFilesAgainAtEveryPoll(t *testing.T) {
 	}
 }
 
-// A roll that ends because main's files moved and whose request is a retry
-// gives the request back to the failed attempt it overwrote: the attempt
-// keeps its place on the ladder and its commit stays seen. A first attempt's
-// request goes, which TestRollCommitEndsWhenNoRunHoldsMainsPins covers.
+// A roll that ends because main's files moved, and whose request is a retry, gives the request
+// back to the failed attempt it overwrote. The attempt keeps its place on the ladder and its
+// commit stays seen.
 func TestRollCommitEndsARetryByGivingItsRequestBackToTheFailedAttempt(t *testing.T) {
 	stale := withCommit(mainPins(), commitC0)
 	f := &rollForgejo{branches: map[string]string{"main": "main-C", "factory/t-roll": "roll-commit-1"},
@@ -2415,11 +2379,9 @@ func TestRollerSkipsACommitThatChangesOnlyK8s(t *testing.T) {
 	}
 }
 
-// A code merge C1 is followed by a roll merge R1 of C1, whose push cancels
-// C1's own main CI run (item 126): comparing R1 with the commit the last
-// merged roll rolled (C0), not with R1's first parent (C1, the cancelled
-// run's commit, whose code R1's tree already carries), finds C1's code
-// change, so R1's images, which hold it, are rolled.
+// When a roll merge cancels the main CI run of the code merge before it, the roller compares
+// the roll merge with the commit the last merged roll rolled, finds the code change, and rolls
+// the images that hold it.
 func TestRollerRollsACodeMergeWhoseRunTheRollMergeCancelled(t *testing.T) {
 	const commitR1 = "9191919191919191919191919191919191919191"
 	f := &rollForgejo{
@@ -2484,12 +2446,9 @@ func TestRollerSkipsARollMergeOfTheLastRolledCommit(t *testing.T) {
 	}
 }
 
-// Main CI signs every image the roller rolls (roadmap 46): the build that
-// pushes it writes the pushed digest to a metadata file, and the step after
-// its job's push step signs exactly that digest, for each image the step
-// pushed in its order, with the key from the Actions secrets, run here
-// with docker, jq and the cosign it exports standing in. No other step of
-// any workflow reads the key: pull request runs never see it.
+// Main CI signs every image the roller rolls: the step after the push signs exactly the pushed
+// digest of each image with the key from the Actions secrets. No other step of any workflow
+// reads the key.
 func TestMainCISignsEveryImageTheRollerRolls(t *testing.T) {
 	type step struct {
 		Name string            `yaml:"name"`
@@ -2655,10 +2614,8 @@ func TestRollerRollsTheSandboxBase(t *testing.T) {
 	}
 }
 
-// A pin the registry does not hold (the sandbox base's seed, the worker's
-// digest under the base's name; or a digest the store collected) is no
-// reason to roll nothing: its target counts as changed, the others are
-// judged as ever, and the new digest still needs the factory's signature.
+// A pin the registry does not hold is no reason to roll nothing. Its target counts as changed,
+// the others are judged as ever, and the new digest still needs the factory's signature.
 func TestRollerRollsAPinTheRegistryDoesNotHold(t *testing.T) {
 	seed := sha256Of(workerOldIdx)
 	onMain := mainPins()
@@ -2744,11 +2701,8 @@ func TestRollerComparesTheImagesOfAnEmptyCommit(t *testing.T) {
 	}
 }
 
-// A code commit A whose run builds slowly, then B, a roll's own merge (a
-// hand roll) that changes nothing outside k8s/ against the commit the last
-// merged roll rolled: B goes green first and is skipped; A's run,
-// finishing later with the lower id, is still judged and opens the roll of
-// A's code.
+// A code commit whose run finishes late, after the green run of a later hand roll that changes
+// only k8s/, is still judged. The hand roll is skipped and the code commit opens its roll.
 func TestRollerRollsACodeCommitWhoseRunFinishesAfterAK8sOnlyOne(t *testing.T) {
 	f := &rollForgejo{
 		runs:     []map[string]any{pushRun(101, commitC2, "success"), pushRun(100, commitC1, "running")},
@@ -2801,13 +2755,9 @@ func TestRollerNeverJudgesARunOlderThanARolledOne(t *testing.T) {
 	}
 }
 
-// A RollCommit that died between its write and its record finds its own
-// commit on the retry: the head's one parent is the cut (the task's base),
-// it changes the roll's files only, and they hold exactly the cut's build
-// and FACTORY_COMMIT. It adopts it, marking every request the cut carries
-// at it. A head that changes anything more, sits
-// on another parent, on the roll's earlier commit or on a merge into it, or
-// names another FACTORY_COMMIT is refused.
+// A RollCommit that died between its write and its record finds its own commit on the retry
+// and adopts it, marking every request the cut carries. A head that differs from the cut's
+// exact build, parent or files is refused.
 func TestRollCommitAdoptsItsOwnUnrecordedCommit(t *testing.T) {
 	newGw, newWorker := sha256Of(gwNewIdx), sha256Of(workerNewIdx)
 	first := RollRequest{SHA: commitC1, Repository: codeRepo, RunID: 57, State: RollOpened, TaskID: "t-roll",
@@ -2863,13 +2813,9 @@ func TestRollCommitAdoptsItsOwnUnrecordedCommit(t *testing.T) {
 	}
 }
 
-// Two RollCommit runs overlapped (the later attempt read the branch
-// before the earlier one's write landed and the store after its record):
-// the branch sits at the roll's FIRST commit while the store's newest
-// marking is past it. That head is factoryd's own, so the guard does not
-// fail the task: the marking past the branch goes back to pending and the
-// fold is written as a fresh branch cut at the newest run's commit with one
-// commit of its build on it, recorded at the head actually written.
+// When two RollCommit runs overlapped, the branch sits at the roll's first commit while the
+// store holds a newer marking. The marking past the branch goes back to pending and the fold
+// is written as a fresh cut with one commit, recorded at the head written.
 func TestRollCommitWritesAFoldOnARecordedOwnHead(t *testing.T) {
 	folded := withCommit(k8sManifests(sha256Of(gwOldIdx), sha256Of(gwNewIdx), sha256Of(workerNewIdx), sha256Of(runnerRebuilt)), commitHR)
 	f := &rollForgejo{behind: 1, branches: map[string]string{"main": "fork-main-head", "factory/t-roll": "roll-commit-0"},
@@ -2961,10 +2907,8 @@ func TestRollerFilesTheNewestOfSeveralGreenRuns(t *testing.T) {
 	}
 }
 
-// The roller reports each verdict as the factory/roll commit status
-// (roadmap 297): pending while the roll task it filed carries the commit,
-// then success once the task settles merged — the status the factory's
-// chain requires.
+// The roller reports each verdict as the factory/roll commit status: pending while the roll
+// task that carries the commit is open, then success once the task settles merged.
 func TestRollerReportsItsVerdictAsACommitStatus(t *testing.T) {
 	f := &rollForgejo{
 		runs:     []map[string]any{pushRun(57, commitC1, "success")},
@@ -3029,11 +2973,9 @@ func TestARollTaskThatFailsEndsItsCommitsStatusFailed(t *testing.T) {
 	}
 }
 
-// The roll ladder's end: when a roll request settles failed and three
-// have failed since the last merged roll, the roller files its card — the
-// question, Try the roll again / Not now / End the card as its buttons —
-// once, waiting for its face: while the question stands no second card
-// files.
+// When a roll request settles failed and three have failed since the last merged roll, the
+// roller files one human card with the buttons Try the roll again, Not now and End the card.
+// While the question stands no second card files.
 func TestRollEscalatesAfterAttempts(t *testing.T) {
 	f := &rollForgejo{files: map[string]map[string]string{codeRepo + "@main": mainPins()}}
 	roller, store, _ := newTestRoller(t, f)
@@ -3100,12 +3042,9 @@ func TestRollEscalatesAfterAttempts(t *testing.T) {
 	}
 }
 
-// A roll that merges retires the cards whose reason it took away, in the
-// order they were filed, each closed as factoryd's own with a comment that
-// names the roll: a refused commit's older card, the failed roll cards and
-// the roll ladder's human card, a card's live ask withdrawn first. A close
-// Forgejo refuses before factoryd recorded it is tried again by the next
-// poll, and no close is made twice.
+// A roll that merges retires the cards whose reason it took away, in the order filed, each
+// closed as factoryd's own with a comment that names the roll. A close Forgejo refuses is
+// tried again by the next poll, and no close is made twice.
 func TestRollerRetiresTheCardsAMergedRollLeaves(t *testing.T) {
 	f := &rollForgejo{files: map[string]map[string]string{codeRepo + "@main": mainPins()}, depsDown: true}
 	roller, store, _ := newTestRoller(t, f)
@@ -3157,11 +3096,9 @@ func TestRollerRetiresTheCardsAMergedRollLeaves(t *testing.T) {
 	requireWithdrawn(t, store, "t-ask", "roll card #36 merged after this card was filed, so rolls work again", nil)
 }
 
-// The question's Try the roll again work: the failed attempts' requests go
-// — their commits unjudged again — the question's card, waiting for its
-// face with no issue, has its close recorded as factoryd's own, and the
-// next poll's judge files one fresh roll of the newest green images; a
-// second poll files nothing more.
+// The answer Try the roll again drops the failed attempts' requests, so their commits are
+// judged again, and records the question card's close as factoryd's own. The next poll files
+// one fresh roll of the newest green images.
 func TestRollRetryAnswerStartsAFreshRoll(t *testing.T) {
 	f := &rollForgejo{
 		runs:     []map[string]any{pushRun(52, commitC1, "success")},
@@ -3229,9 +3166,8 @@ func TestRollRetryAnswerStartsAFreshRoll(t *testing.T) {
 	}
 }
 
-// A roll's rollout wait reads the factory's Deployments through the Kube
-// the runner takes: the merge moved factoryd's gateway image, and the
-// factoryd Deployment carrying it, available after Flux applied it,
+// A roll's rollout wait reads the factory's Deployments through the Kube the runner takes. The
+// factoryd Deployment that carries the moved gateway image, available after Flux applied it,
 // confirms the rollout.
 func TestAwaitRolloutReadsTheDeploymentThroughTheKube(t *testing.T) {
 	r, kube, _, _ := soloRig(t, Task{ID: "t1", Status: "running", Kind: "agent", Repository: "sf/repo", PRNumber: 9, Source: SourceRoll, Track: "direct"})
@@ -3308,10 +3244,8 @@ func manyCommits(n int) []map[string]any {
 	return out
 }
 
-// 300 commits merged since the last roll: a compare would answer them with
-// their file lists past the 1 MiB read, and the roll stopped. The commits
-// are read in pages of 50 without file lists (the fake has no compare:
-// a call to it fails the test), and the roll is filed with all 300.
+// With 300 commits merged since the last roll, the commits are read in pages without file
+// lists, since a compare would answer past the read limit, and the roll is filed with all 300.
 func TestRollerFilesItsRollAfterThreeHundredCommits(t *testing.T) {
 	statuses := imageGreen(commitC1)
 	f := &rollForgejo{
@@ -3376,10 +3310,9 @@ func TestRollerReadsTheFilesOfEachCommitSinceTheLastRoll(t *testing.T) {
 	}
 }
 
-// A roll a human merged by hand: main's pins name commit X (FACTORY_COMMIT
-// X) and no roll row has X. The newest green head M is that roll's own
-// k8s-only commit, so it is skipped and files no roll task. The next head
-// Y's roll card carries only the commits after X.
+// After a roll merged by hand, the newest green head is that roll's own k8s-only commit, so it
+// is skipped and files no roll task. The next head's roll carries only the commits after the
+// commit main's pins name.
 func TestRollerBasesTheRollOnTheCommitMainsPinsName(t *testing.T) {
 	const commitX, commitM, commitY = commitC0, commitC1, commitC2
 	f := &rollForgejo{
@@ -3510,10 +3443,9 @@ func TestRollerOnlyK8sBoundsItsCommitReads(t *testing.T) {
 	}
 }
 
-// A roll's text names the run that published its images by the number a
-// reader can open on the forge, as a CI run, and by no id where the run
-// holds no such number; the failed rolls' list names each roll by its
-// title, which holds its commit, and by no run id.
+// A roll's text names the run that published its images by a number a reader can open on the
+// forge, and names no run id where the run holds no such number. The failed rolls' list names
+// each roll by its title.
 func TestARollNamesOnlyARunTheForgeCanOpen(t *testing.T) {
 	changes, refs := map[string]string{"gateway": "sha256:new"}, map[string]string{"gateway": "ghcr.example/gateway@sha256:new"}
 	for index, want := range map[int64]string{
@@ -3553,10 +3485,9 @@ func retriedRoller(t *testing.T, deps map[string]string) (*Roller, *fakeStore) {
 	return roller, store
 }
 
-// A commit whose roll failed and whose pins main already holds is no skip
-// until the factory's Deployments run those pins: the request stays failed,
-// and the log names the Deployment that lags. Here factory-gateway runs main's
-// gateway digest and factoryd runs another.
+// A commit whose roll failed and whose pins main already holds is no skip until the factory's
+// Deployments run those pins. The request stays failed, and the log names the Deployment that
+// lags.
 func TestRollerDoesNotJudgeARetriedRollLiveWhileTheDeploymentsLag(t *testing.T) {
 	old := registryHost + "factory-gateway@" + sha256Of(gwOldIdx)
 	lagging := registryHost + "factory-gateway@" + sha256Of(gwNewIdx)

@@ -62,11 +62,9 @@ func rolledC1(t *testing.T, f *rollForgejo, store *fakeStore) {
 	}
 }
 
-// While a plan is open on main the roller opens no roll: main's newest
-// commit, which it has not judged, gets factory/roll success with a held
-// description once, so a merged card ends done, and the log says why once.
-// The plan's close lets the next poll roll as ever. A plan that opens next,
-// while the same head is still unjudged, is a new hold: marked and said again.
+// While a plan is open on main the roller opens no roll. Main's newest unjudged commit gets
+// factory/roll success with a held description once. The plan's close lets the next poll roll,
+// and a plan that opens next on the same head is a new hold.
 func TestRollerHoldsWhileAPlanIsOpenOnMain(t *testing.T) {
 	logs := captureLog(t)
 	roller, f, store, wf := newHeldRoller(t)
@@ -110,9 +108,8 @@ func TestRollerHoldsWhileAPlanIsOpenOnMain(t *testing.T) {
 	}
 }
 
-// A free poll forgets the held mark before anything can fail it: after a
-// free poll whose push runs Forgejo would not list, plan #41 opening on the
-// same unjudged head marks it again.
+// A free poll forgets the held mark before anything can fail it. After a free poll that fails, a
+// plan opening on the same unjudged head marks it again.
 func TestRollerFreePollThatFailsForgetsTheHeldMark(t *testing.T) {
 	roller, f, store, _ := newHeldRoller(t)
 	ctx := context.Background()
@@ -171,10 +168,8 @@ func TestRollerHeldStatusSparesAJudgedCommit(t *testing.T) {
 	}
 }
 
-// Deploy now's commit rolls while held, and main's newest commit is marked
-// held. Deploy now on a commit whose images are not green rolls nothing.
-// With no plan open the release row narrows nothing: the newest green run
-// rolls, whatever commit a stale Deploy now names.
+// Deploy now's commit rolls while held, and main's newest commit is marked held. Deploy now on a
+// commit whose images are not green rolls nothing.
 func TestRollerRollsTheDeployNowCommitWhileHeld(t *testing.T) {
 	t.Run("held", func(t *testing.T) {
 		roller, f, store, _ := newHeldRoller(t)
@@ -303,12 +298,8 @@ func TestRollerRetryWhileHeldSaysWhen(t *testing.T) {
 	}
 }
 
-// A red main during a hold: mainState pauses the queue and re-runs the
-// failed job once, as with no plan open, and files no card; the red head,
-// unjudged, is marked held, since the chain reads its runs beside the mark.
-// The re-run's green ends the pause and wakes the queue; the head is not
-// marked again, and c1's changed images, which roll with no plan open (the
-// head's tests are green), do not roll.
+// A red main during a hold pauses the queue and re-runs the failed job once, as with no plan
+// open, and files no card. The re-run's green ends the pause and wakes the queue.
 func TestRollerHeldMainRedPausesAndReRunsAsEver(t *testing.T) {
 	logs := captureLog(t)
 	statuses := imageGreen(commitC1)
@@ -540,10 +531,8 @@ func TestRollerKeepsFluxResumedForAnOpenRoll(t *testing.T) {
 	}
 }
 
-// Deploy now resumes Flux before its commit's roll is filed and keeps it
-// resumed while the roll is open and until Flux applied main's newest
-// commit; a state Flux will not tell counts as not yet. Then Deploy now is
-// spent and the hold suspends again.
+// Deploy now resumes Flux before its roll is filed and keeps it resumed until Flux applied main's
+// newest commit. When Deploy now is spent, the hold suspends Flux again.
 func TestRollerResumesFluxForDeployNow(t *testing.T) {
 	logs := captureLog(t)
 	roller, f, store, _ := newHeldRoller(t)
@@ -603,12 +592,8 @@ func TestRollerResumesFluxForDeployNow(t *testing.T) {
 	}
 }
 
-// A plan card in the merge queue suspends Flux before the plan's first
-// merge, though no plan is open on main and rolls are not held: a card
-// holding a queue entry, and one held back in gate merge-queue. Once the
-// card leaves the queue without merging, the next poll resumes. A card
-// merged by hand keeps its gate merge-queue but is out of the queue: once
-// its plan closed, Flux stays resumed.
+// A plan card in the merge queue suspends Flux before the plan's first merge, though no plan is
+// open on main. Once the card leaves the queue without merging, the next poll resumes Flux.
 func TestRollerSuspendsFluxForAQueuedPlanCard(t *testing.T) {
 	logs := captureLog(t)
 	f := &rollForgejo{runs: []map[string]any{pushRun(58, commitC2, "running")}}
@@ -653,10 +638,8 @@ func TestRollerSuspendsFluxForAQueuedPlanCard(t *testing.T) {
 	poll(false)
 }
 
-// With no Deploy now a poll sets Flux's level before it reads the runs: a
-// poll that fails on main's state, or on the run read, still suspends Flux
-// for a plan card that entered the merge queue, and still ends with the
-// failure.
+// A poll sets Flux's level before it reads the runs. A poll that fails on main's state or on the
+// run read still suspends Flux for a queued plan card and still ends with the failure.
 func TestRollerSuspendsFluxThoughThePollFails(t *testing.T) {
 	for name, fail := range map[string]func(*Roller, *rollForgejo, *fakeStore){
 		"main's state": func(r *Roller, _ *rollForgejo, s *fakeStore) { r.Store = &pauseReadFails{s} },
@@ -867,14 +850,8 @@ func fluxOnlyRoller(t *testing.T, kind string) (*Roller, *rollForgejo, *fakeStor
 	return roller, f, store, flux
 }
 
-// A queued plan card blocks no other work: a commit that goes live through
-// Flux alone, met while the card holds Flux suspended, resumes Flux and
-// waits unjudged, Flux held resumed, until the factory's Kustomization
-// applied it or a newer push commit of main. Then it is judged live and
-// the card suspends Flux again. A plan that opens on main meanwhile
-// suspends Flux, the commit still unjudged, and after the hold it is
-// judged as any other. A restart forgets the wait and takes the same path
-// again. A resume Flux refuses ends the poll, the commit unjudged.
+// A commit that goes live through Flux alone while a queued card holds Flux suspended resumes
+// Flux and waits unjudged until Flux applied it. Then it is judged live and Flux suspends again.
 func TestRollerHoldsFluxResumedUntilItAppliedACommitLiveThroughFluxAlone(t *testing.T) {
 	ctx := context.Background()
 	poll := func(t *testing.T, roller *Roller) {

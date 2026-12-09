@@ -317,11 +317,8 @@ func TestBudgetFloorWithFindingsAsksOnce(t *testing.T) {
 	}
 }
 
-// A card that waits on a spending limit says when it goes on by itself:
-// its Not now names the reset after the stop, and it offers no raise to
-// go on. A stop at 18:00 on 30 November resets on the next day and month
-// alike. The face keeps the reset beside its words, which a screen shows
-// in the reader's zone, and a day cap's why line its clock.
+// A card that waits on a spending limit says when it goes on by itself. Its Not now names
+// the reset after the stop and it offers no raise. The face keeps the reset beside its words.
 func TestACapWaitSaysWhenItGoesOnByItself(t *testing.T) {
 	opened := time.Date(2026, 11, 30, 18, 0, 0, 0, time.UTC)
 	turn := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
@@ -372,10 +369,8 @@ func fixture(t *testing.T, group, kind string) faced {
 	return faced{}
 }
 
-// No card has one button. A human card's question with one choice is born
-// with the card's "Not now" beside it, unless that is its choice, and a
-// face with one answer gets "End the card" where no answer ends the card:
-// "I did it" gets "Not now", "Not now" gets "End the card".
+// No card has one button. A question with one choice is born with "Not now" beside it,
+// unless that is its choice. A face with one answer gets "End the card" where none ends the card.
 func TestAOneAnswerFaceAddsNoSecondEnd(t *testing.T) {
 	card := factoryd.Task{ID: "t1", Kind: "human", IssueNumber: 7, Source: factoryd.SourceWebhook}
 	face := func(value, label string) []string {
@@ -391,11 +386,8 @@ func TestAOneAnswerFaceAddsNoSecondEnd(t *testing.T) {
 	}
 }
 
-// The agent's own answers start a session. Where none can start, the face
-// is the cap's, one decision at a time: the cap's ask and answers, the
-// agent's question as one story line, whole, and none of its answers. A
-// draw there leaves the question open and says so. #2091 pushed nothing,
-// so no fresh card can go on from its branch.
+// The agent's own answers start a session. Where none can start, the face is the cap's:
+// the agent's question whole as one story line, none of its answers, and a draw leaves it open.
 func TestAnAgentsAnswersLeaveAFaceWhereNoSessionCanStart(t *testing.T) {
 	x := fixture(t, "case", string(factoryd.CaseAgentEscalate))
 	f := x.facts
@@ -487,10 +479,8 @@ func TestAGateStopSuggestsTheAnswerItsRecommendationNames(t *testing.T) {
 	}
 }
 
-// Each extra promise's page asks for its own claim, so three promises of
-// one plan ask three things under the same why line: a claim with room
-// for the plan's name names the plan, a longer one drops it, and one past
-// the ask's 110 runes is cut at a word.
+// Each extra promise's page asks for its own claim under the same why line. A claim with
+// room names the plan, a longer one drops it, and one past the ask's limit is cut at a word.
 func TestEachExtraPromiseAsksForItsOwnClaim(t *testing.T) {
 	x := fixture(t, facefixtures.GroupVariant, "plan_approval on an extra promise's page")
 	for i, c := range []struct{ claim, ask string }{
@@ -538,13 +528,8 @@ func TestAGateStopNamesItsStepInWords(t *testing.T) {
 	}
 }
 
-// A budget floor's question names its problem and no cure: the money left
-// does not pay the next session, with the spend limit where the room's
-// money would pass it and the open findings where there are any. The
-// amount stays on the face: 0.00 EUR left and 4.00 EUR spent over 2
-// sessions, a session's worth of 2.00 EUR, needs 2.00 EUR, which the why
-// names and the room's ticked money adds. A budget of 4.00 EUR and 2.00
-// EUR more passes a limit of 4.00 EUR by 2.00 EUR.
+// A budget floor's question names its problem and no cure: the money left does not pay the
+// next session. The amount stays on the face, and the why names the spend limit and open findings.
 func TestBudgetFloorNamesItsProblemAndKeepsTheAmount(t *testing.T) {
 	review, audit := factoryd.FindingID("the export skips archived cards"), factoryd.FindingID("a literal token in price_floor_test.go:88")
 	const lead = "The card's money left does not pay its next session"
@@ -628,10 +613,8 @@ func TestAHumanCardNamesTheCardsItWaitsFor(t *testing.T) {
 	}
 }
 
-// Clear the audit's findings clears the findings ticked and nothing else:
-// a box per finding in More that posts the finding's id, no box ticked is
-// refused before anything clears, and two ticked boxes name those two
-// findings alone.
+// Clearing the audit's findings clears the ticked findings and nothing else. No box ticked
+// is refused before anything clears, and two ticked boxes name those two findings alone.
 func TestClearingTheAuditClearsOnlyTheTickedFindings(t *testing.T) {
 	x := fixture(t, "case", string(factoryd.CaseBudgetFloor))
 	i := slices.IndexFunc(x.face.More, func(a factoryd.Answer) bool { return a.Action == factoryd.ActConfirmAudit })
@@ -677,10 +660,8 @@ func TestAnAgentsQuestionShowsWholeOnItsFace(t *testing.T) {
 	}
 }
 
-// A suggestion is the answer a writer stored, never one matched from its
-// words: a human card's recommendation that names a label in words
-// preselects nothing and shows as a story line naming its writer, words
-// no one signs show nowhere, and the roller's stored pick leads its card.
+// A suggestion is the answer a writer stored, never one matched from its words. A
+// recommendation in words preselects nothing, and the roller's stored pick leads its card.
 func TestASuggestionIsTheStoredPickAlone(t *testing.T) {
 	q := factoryd.HumanQuestion{Ask: "Is the bot token rotated?", Recommendation: "Rotate it now, the old one expires Friday", Source: "the project agent",
 		Choices: []factoryd.QuestionChoice{{Value: "say:Rotate it now", Label: "Rotate it now"}, {Value: "say:Wait a week", Label: "Wait a week"}}}
@@ -710,12 +691,8 @@ func TestASuggestionIsTheStoredPickAlone(t *testing.T) {
 	}
 }
 
-// At every cap that keeps a session off, the agent's question is the cap's
-// face: the cap's ask and answers, the question whole as one story line, no
-// answer of the agent's, and every answer one Act takes. #2091 pushed
-// nothing, so no fresh card goes on from it; its budget leaves room under
-// its ceiling, so a fund needs no raise. A limit that resets by itself
-// says the question comes back when it does.
+// At every cap that keeps a session off, the agent's question is the cap's face: its ask
+// and answers, the question whole as one story line, and a fund that needs no raise.
 func TestAnAgentsQuestionAtEveryCapIsTheCapsFace(t *testing.T) {
 	x := fixture(t, "case", string(factoryd.CaseAgentEscalate))
 	question := agentWords + "The weekly bump needs network access to the upstream registries and file hosts (docker.io, quay.io, ghcr.io, gcr.io, " +
@@ -798,11 +775,8 @@ func TestARequestsNotNowNamesTheDayItsWaitEnds(t *testing.T) {
 	}
 }
 
-// A pull request factoryd opened has no agent to send it back to: its merge
-// face offers the merge and the close, on red checks the re-run and the
-// close. An agent's pull request also goes back to its agent, and on red
-// checks only goes back or closes: its agent fixes the checks. The question
-// asks what the answers do.
+// A pull request factoryd opened has no agent to send it back to, so its merge face offers
+// the merge and the close, and on red checks the re-run and the close. An agent's goes back to its agent.
 func TestAFactoryPullRequestsMergeFaceClosesIt(t *testing.T) {
 	for _, tc := range []struct {
 		factory bool
@@ -824,12 +798,8 @@ func TestAFactoryPullRequestsMergeFaceClosesIt(t *testing.T) {
 	}
 }
 
-// A face shows only grounds that pass the one check every writer of
-// grounds meets at its door (GroundsFaults: the names of the factory's
-// own machinery). Grounds filed before the check that fail it
-// leave the face, live and stored alike, and the pick they came with
-// still leads under its writer. Plain words stay: a case in English, a
-// file's path and a commit's hash.
+// A face shows only grounds that pass GroundsFaults, which bars the names of the factory's
+// own machinery. Grounds that fail leave the face, live and stored alike. Plain words stay.
 func TestAFaceShowsOnlyGroundsThatNameNoMachinery(t *testing.T) {
 	c := factoryd.Case{ID: 3, TaskID: "t1", Kind: factoryd.CaseGateStop, Status: factoryd.CaseAtHuman, Facts: map[string]any{"gate": "review"}}
 	card := factoryd.Task{ID: "t1", Kind: "agent", Status: "waiting-human", IssueNumber: 4}
@@ -879,10 +849,8 @@ func TestAResourceRequestsWhyIsTheKindsOwnAndItsPurposeWhole(t *testing.T) {
 	}
 }
 
-// A held plan's face follows what its close drops: with promises the last
-// run on main did not meet, it asks to drop them, with a reason; where the
-// run met some, it says the close drops only the others; where it met
-// every open one, it asks a plain close, which takes no reason.
+// A held plan's face follows what its close drops. It asks to drop unmet promises with a
+// reason, says the close drops only the others where some were met, and asks a plain close otherwise.
 func TestAHeldPlansFaceFollowsWhatItsCloseDrops(t *testing.T) {
 	face := func(met ...string) factoryd.AskFace {
 		c := factoryd.Case{Kind: factoryd.CasePlanHeld, Status: factoryd.CaseAtHuman, Facts: map[string]any{
@@ -1047,11 +1015,8 @@ func roomCard(kind factoryd.CaseKind) factoryd.CaseFacts {
 		PoolLeft: policy.Draw{Sessions: 30, AgentTime: 30 * time.Hour, EUR: 60}, CardDrawLeft: policy.Draw{Sessions: 2, AgentTime: time.Hour, EUR: 4}}
 }
 
-// The money stop answers with room: 0.70 - 0.30 = 0.40 EUR left for a
-// session under a 0.50 EUR opening, so a room of 1 adds 1.20 - 0.40 = 0.80
-// EUR, its money ticked; 4.30 + 0.80 = 5.10 EUR stays under the 8.00 EUR
-// limit. Under a limit of 4.30 EUR the ask names the limit, and the same
-// answer raises it. No answer adds money or raises the limit alone.
+// The money stop answers with a room whose money is ticked. Under a spend limit the ask
+// names the limit and the same answer raises it. No answer adds money or raises the limit alone.
 func TestTheBudgetStopAnswersWithRoom(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -1090,11 +1055,8 @@ func TestTheBudgetStopAnswersWithRoom(t *testing.T) {
 	}
 }
 
-// A proposal opens the room at what it proposes and names who proposes
-// it: the factory agent's 3 sessions' worth without money at the session
-// cap, where 0 starts are left, so the press adds 3 starts and 3 x 14 - 18
-// = 24 minutes. With no proposal the room opens at 1, its money unticked,
-// as 1.20 EUR of the 2.10 EUR left pays for it.
+// A proposal opens the room at what it proposes and names who proposes it. With no
+// proposal the room opens at one session with its money unticked.
 func TestRoomOpensAtTheProposal(t *testing.T) {
 	f := roomCard(factoryd.CaseSessionCap)
 	f.SessionCap, f.AgentTimeCapS, f.BudgetEUR, f.LeftEUR = 3, 60*60, 6, 2.4

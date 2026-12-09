@@ -426,10 +426,9 @@ func TestRunnerWarmCacheTakesTheCommitsClock(t *testing.T) {
 	}
 }
 
-// Go's module index keys each package of the module by its files' names,
-// sizes and mtimes, and a checkout sets the mtimes to its own clock: main's
-// runs 1229 and 1231 built one source into warm layers that differed in
-// the 22 index entries of the module's packages, and in nothing else.
+// Go's module index keys each package by its files' names, sizes and mtimes, and a checkout
+// sets the mtimes to its own clock. The warm build must fix the source's times so one source
+// builds the same warm layers every time.
 func TestRunnerWarmBuildReadsTheSourceAtTheCommitsClock(t *testing.T) {
 	_, warm := warmStep(t)
 	const cp, into = "cp -r /tmp/src /tmp/warm ", " && cd /tmp/warm && "
@@ -499,11 +498,8 @@ func goToolchain(t *testing.T) string {
 	return m[0][1]
 }
 
-// One Go builds what ships and what CI and a local run test with: the
-// golang base of every Dockerfile is the Debian golang image at go.mod's
-// toolchain version, pinned by digest. Hand-derived from the three files:
-// the gateway's build and codemap stages, the sandbox's build, codemap and
-// npm-cache stages, the runner's toolchain stage.
+// One Go builds what ships and what CI and a local run test with. The golang base of every
+// Dockerfile is the Debian golang image at go.mod's toolchain version, pinned by digest.
 func TestDockerfilesBuildWithOneGo(t *testing.T) {
 	v := goToolchain(t)
 	from := regexp.MustCompile(`(?m)^FROM \$\{UPSTREAM\}docker\.io/library/golang:([^@\s]+)@sha256:[0-9a-f]{64}\b`)
@@ -576,10 +572,9 @@ func imageInputs(t *testing.T, image string) []string {
 	return strings.Fields(lines[0])
 }
 
-// ci.yml takes each image's epoch from the image's line of
-// image-inputs.txt, which a card may edit, where no agent may push to
-// .forgejo/: the runner image's in the check job and its own, the
-// gateway's, the sandbox's and the sandbox base's.
+// ci.yml takes each image's epoch from the image's line of image-inputs.txt, which a card
+// may edit, as no agent may push to .forgejo/. This holds for the runner, gateway,
+// sandbox and sandbox base images.
 func TestCITakesTheImageInputsFromTheirFile(t *testing.T) {
 	ci, err := os.ReadFile(filepath.Join("..", "..", ".forgejo", "workflows", "ci.yml"))
 	if err != nil {
@@ -701,14 +696,9 @@ func TestDockerfileDownloadsCarryAChecksum(t *testing.T) {
 	}
 }
 
-// Every fetch of the Dockerfiles retries and bounds its time, or one
-// closed connection fails the build: main's nightly of 2026-12-06 died on
-// "curl: (18) transfer closed with 78264147 bytes remaining to read".
-// GNU wget tries 20 times with a read timeout of 900 s and prints progress
-// dots on its own, so each wget runs once per try (-t 1) with a timeout
-// (-T), quiet (-nv), inside the loop of five bounded tries. curl retries
-// itself, and --retry alone stops at a closed transfer, so it carries
-// --retry-all-errors and a time bound per try.
+// Every fetch of the Dockerfiles retries and bounds its time, or one closed connection
+// fails the build. Each wget runs once per try with a timeout and quiet, inside a bounded
+// loop. curl carries --retry-all-errors and a time bound per try.
 func TestDockerfileFetchesAreBoundedAndQuiet(t *testing.T) {
 	for _, f := range []string{"Dockerfile", "Dockerfile.sandbox", "Dockerfile.runner"} {
 		b, err := os.ReadFile(filepath.Join("..", "..", f))
@@ -734,10 +724,8 @@ func TestDockerfileFetchesAreBoundedAndQuiet(t *testing.T) {
 	}
 }
 
-// The warm step dates its source copy and rewrites the cache's times with
-// SOURCE_DATE_EPOCH, and pr.yml's image check and the nightly build the
-// runner without passing it: its ARG carries a number as default, or
-// "touch -d @" fails the build (main's nightly, run 1241).
+// The runner's ARG for SOURCE_DATE_EPOCH carries a number as default. The image check and
+// the nightly build the runner without passing it, and "touch -d @" fails without one.
 func TestRunnerEpochHasADefault(t *testing.T) {
 	final, _ := warmStep(t)
 	v, ok := final.args["SOURCE_DATE_EPOCH"]
@@ -764,14 +752,9 @@ var (
 	versionArg   = regexp.MustCompile(`^\$\{[A-Z_]+_VERSION\}$`)
 )
 
-// Every apt source an image installs from is dated or version-pinned
-// (roadmap 242): a cache miss on a later day installs the same packages.
-// Debian's come from snapshot.debian.org at DEBIAN_SNAPSHOT, the base
-// image's undated deb.debian.org source removed before the first update;
-// PGDG's from its archive, pinned at priority 1 so that apt takes from it
-// only a package named with its version, and every PostgreSQL package is
-// named so. apt retries a slow snapshot. Hand-derived from the three
-// Dockerfiles: these stages run apt-get install.
+// Every apt source an image installs from is dated or version-pinned, so a cache miss on a
+// later day installs the same packages. Debian's come from the dated snapshot, PGDG's from
+// its archive pinned so that only a package named with its version comes from it.
 func TestDockerfilesTakeAptFromDatedOrVersionPinnedSources(t *testing.T) {
 	want := []struct {
 		file   string
@@ -864,10 +847,9 @@ func checkAptRun(t *testing.T, where, run string) {
 	}
 }
 
-// Project images build FROM the sandbox's base (sf/sandbox-base) and
-// apt-get install from its sources: the base writes the dated snapshot
-// list and PGDG's archive list, and no rm of it touches /etc/apt/ but the
-// base image's own undated debian.sources.
+// Project images build FROM the sandbox's base and apt-get install from its sources. The
+// base writes the dated snapshot list and PGDG's archive list, and no rm touches
+// /etc/apt/ but the base image's own undated debian.sources.
 func TestSandboxBaseKeepsItsAptSources(t *testing.T) {
 	var base *dockerfileStage
 	for _, s := range parseDockerfile(t, filepath.Join("..", "..", "Dockerfile.sandbox")) {

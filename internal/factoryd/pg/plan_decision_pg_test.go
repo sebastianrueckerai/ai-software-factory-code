@@ -10,13 +10,9 @@ import (
 	"time"
 )
 
-// The database holds the confirmation's decision, not the writers' good
-// behavior. The migration, run on rows of the old format, carries history
-// under the old rule, a trimmed okay a confirm and any other answer a
-// revise, and then refuses a value outside confirm and revise on a
-// confirmation, a decision on any other question, and a confirmation that
-// holds words without a decision. Requires a disposable Postgres
-// (FACTORYD_TEST_DATABASE_URL).
+// The database holds the confirmation's decision, not the writers' good behavior. The migration
+// carries old rows forward, then refuses a bad value, a decision on another question and words
+// without a decision. Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL).
 func TestTheDatabaseHoldsThePlanDecision(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "plan_decision", "")
@@ -69,10 +65,9 @@ func TestTheDatabaseHoldsThePlanDecision(t *testing.T) {
 	}
 }
 
-// A batch never overwrites an answer that lands while it runs: its check
-// saw the question open, its write waits on the row another answer holds,
-// and once that answer commits the batch stores nothing and answers
-// ErrAnswered. Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL).
+// A batch never overwrites an answer that lands while it runs: its write waits on the row, and
+// once that answer commits it stores nothing and answers ErrAnswered. Requires a disposable Postgres
+// (FACTORYD_TEST_DATABASE_URL).
 func TestABatchNeverOverwritesAnAnswer(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "plan_batch_race", "")

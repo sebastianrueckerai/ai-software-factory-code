@@ -45,12 +45,8 @@ func seededTaskReceipt(task string) factoryd.MergeReceipt {
 	}}
 }
 
-// The merged task's drawer carries its stored receipt on the receipt
-// tab: every fact — the task, the base and head SHAs, the diff's hash,
-// the policy version, every gate's command, exit code and verdict, the
-// cost, each human decision — and the model's assessments after the
-// facts, each under its source's label. A task with no receipt shows
-// the empty state and none of the fact values.
+// The merged task's drawer shows its stored receipt on the receipt tab: every fact, then the model's
+// assessments after the facts, each under its source's label. A task with no receipt shows the empty state and no fact values.
 func TestAcceptanceReceiptOnTaskPage(t *testing.T) {
 	r, _, _ := NewAcceptanceRig(t, false, nil)
 	r.mu.Lock()

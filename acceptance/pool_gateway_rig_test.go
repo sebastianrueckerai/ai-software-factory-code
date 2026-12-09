@@ -502,20 +502,9 @@ func gwPost(h http.Handler, body []byte) *httptest.ResponseRecorder {
 	return rec
 }
 
-// TestPoolGatewayRig is the rig's smoke proof, and this recovery card's
-// whole proof: the real gateway handler stood on this file's fakes admits
-// a call whose irreducible one-euro reservation binds nothing — the hold
-// fitted at the actual handler boundary, the key minted, the backend
-// called, the cost booked, the hold released — and the same call at the
-// day cap, a sibling's synchronized ledger row and live hold having
-// spent it to EUR 0.50 free, is refused by production policy.Fit with
-// nothing minted, booked or proxied. The caller's seeded card-budget
-// allocation (EUR 100) is not ledger spend: the fit's task figure stays
-// the allocation and the day's, the month's and the project's stay
-// their ceilings, so the call is admitted — were the allocation spend,
-// every bound would read 0 and refuse. The complete fixed-cap matrix —
-// each ceiling bound on its own, before and after a confirmed Top up —
-// is the next card's, on this recovered rig.
+// The rig's smoke proof: the real gateway handler admits a call whose one-euro
+// reservation binds nothing, and refuses the same call at the day cap with
+// nothing minted, booked or proxied. The card-budget allocation is no spend.
 func TestPoolGatewayRig(t *testing.T) {
 	head, err := accGatewayPolicy(1, gwPoolHead)
 	if err != nil {

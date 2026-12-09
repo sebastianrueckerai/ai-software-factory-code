@@ -329,11 +329,9 @@ func planAnswerRig(t *testing.T) digestRig {
 	return g
 }
 
-// A plan's grant is the answer to its question, and the planner's session
-// that filed a revision bought that revision: the grant closes on the
-// revision the session filed, as a direct card's closes on a push, and the
-// revision stands on the digest as a step of its own. A planner session
-// that files nothing leaves the grant open.
+// A plan's grant closes on the revision the planner's session filed, as a
+// direct card's closes on a push, and the revision stands on the digest as a
+// step. A planner session that files nothing leaves the grant open.
 func TestCardDigestCountsAFiledRevisionAsTheGrantsResult(t *testing.T) {
 	filed := planAnswerRig(t)
 	filed.line(t, 15, "plan_revision", map[string]any{"revision": 2, "cards": 3, "sha256": "5e4b081"})
@@ -651,9 +649,7 @@ func TestCardDigestReadsEveryStepKind(t *testing.T) {
 }
 
 // Two audit findings of one item in one file, at lines a run apart, are one
-// finding of the card: the step lists each id once, sorted. Ids by
-// sha256sum: "secrets at a.go" 99f3acc590cc, "network egress at b.go"
-// e60f60b44189.
+// finding of the card. The step lists each id once, sorted.
 func TestCardDigestCountsAnAuditFindingOnce(t *testing.T) {
 	g := newDigestRig(nil)
 	g.line(t, 1, "audit", map[string]any{"commit": "f00dfeed1234", "verdict": AuditFindings, "findings": []AuditFinding{
@@ -667,10 +663,9 @@ func TestCardDigestCountsAnAuditFindingOnce(t *testing.T) {
 	}
 }
 
-// An audit finding has one id wherever it stands: the audit step, a
-// check-in's verdict on its text and the step's detail all name FindingID
-// of the text, a path's capitals folded like every finding's words. By
-// sha256sum, "policy and workflow files at codeowners" is 86e1569746b6.
+// An audit finding has one id wherever it stands: the audit step, a check-in's
+// verdict on its text and the step's detail all name FindingID of the text,
+// with a path's capitals folded like every finding's words.
 func TestAuditFindingHasTheCheckInsID(t *testing.T) {
 	g := newDigestRig(nil)
 	g.line(t, 10, "audit", map[string]any{"commit": "f00dfeed1234", "verdict": AuditFindings,
@@ -801,11 +796,9 @@ func TestCardDigestReadsEveryShapeOfTheGatesLine(t *testing.T) {
 	}
 }
 
-// A card queued 3 h on its reason, the first refusal at +1:00 against the
-// 2 h bound, while card 1411, filed after it, started at +2:00: the queue
-// passed it over, so the card flags its wait since the refusal's offset and
-// the queue with the card that went ahead. A project that shortens the bound
-// to 1 h flags a card queued 1 h 30 m.
+// A card queued past the bound whose later-filed neighbour started first was
+// passed over. It flags its wait since the refusal and the queue with the card
+// that went ahead. A project that shortens the bound flags a shorter wait.
 func TestWaitOverBoundOnAQueuedCard(t *testing.T) {
 	since := digestAt(60)
 	g := newDigestRig(func(c *Task) { c.Status, c.QueueReason, c.QueueSince = "queued", "work bound 3 of 3", &since })
@@ -835,11 +828,9 @@ func TestWaitOverBoundOnAQueuedCard(t *testing.T) {
 	}
 }
 
-// Card 1410, filed at +0:00, waits from +1:00 to +4:00 for a work slot.
-// The queue's flag holds only when the queue passed it over: a card the
-// queue puts after it started after +1:00, or it has no issue, which
-// admission always passes over. A card that waits its turn behind older
-// cards, or waits for its dependency, raises the wait's flag alone.
+// The queue's flag holds only when the queue passed the card over, or when it
+// has no issue. A card that waits its turn behind older cards, or for its
+// dependency, raises the wait's flag alone.
 func TestQueuedOverBoundOnlyForACardPassedOver(t *testing.T) {
 	waited := DigestFlag{"wait_over_bound", "queued since +1:00"}
 	card := func(id string, issue int64, filed, admitted int) Task {
@@ -939,10 +930,9 @@ func TestTheNotRunActivitysRowFiresTheFlag(t *testing.T) {
 	}
 }
 
-// The newest model_review and gate_audit rows since the newest push each
-// flag the in-review card when they did not run, by their stage and their
-// reason. A later row that ran clears its stage's, a push clears both,
-// and a card out of review carries neither.
+// The newest model_review and gate_audit rows since the newest push each flag
+// the in-review card when they did not run. A later row that ran clears its
+// stage's, a push clears both, and a card out of review carries neither.
 func TestReviewRefusedNotRunReadsBothRows(t *testing.T) {
 	g := newDigestRig(func(c *Task) { c.Status, c.Gate = "in-review", GateChecks })
 	g.event(10, EventSessionPushed, FactoryDecider, map[string]any{"session": "s-1", "attempt": 1})
@@ -1067,11 +1057,9 @@ func digestPlanRig(t *testing.T, key string) digestRig {
 	return g
 }
 
-// The digest of the successor that carries the integration card's key
-// counts the plan's criteria and reads their rows on the plan-filed
-// integration card: at its approval the one test criterion no row holds
-// there, whose proof is stored, flags. The human criterion pages_ok, with no row either, is asked
-// on the merge's own page and flags nothing.
+// The digest of the successor that carries the integration card's key counts
+// the plan's criteria and reads their rows on the integration card. At its
+// approval the test criterion no row holds flags, and a human criterion does not.
 func TestCardDigestOfASuccessorReadsTheIntegrationCardsRows(t *testing.T) {
 	var rows []CriterionVerdict
 	for _, c := range digestPlan().Criteria {
@@ -1299,10 +1287,9 @@ func TestCardDigestFlagsTheOpenedProofs(t *testing.T) {
 	}
 }
 
-// At the approval a promise no row holds flags when a run of the factory
-// can check it: group_open, whose proof is stored. pages_ok, which a human judges
-// on the merge's own pages, does not flag. Nor does any promise at
-// another gate, or on a card that is not the plan's integration card.
+// At the approval a promise no row holds flags when a run of the factory can
+// check it, such as group_open. A promise a human judges on the merge's own
+// pages does not flag, nor one at another gate or on a non-integration card.
 func TestCardDigestFlagsACriterionNoRowHolds(t *testing.T) {
 	var rows []CriterionVerdict
 	for _, c := range digestPlan().Criteria {
@@ -1441,12 +1428,9 @@ func TestCardDigestHeadCountsThePlansProofs(t *testing.T) {
 	}
 }
 
-// A plan's proofs are missing an hour after its prover is due, while no
-// row is stored: from its foundation card's end done, merged or not, or
-// from its first card's filing, at its confirmation, when it has no
-// foundation card; never from its revision. Once rows are stored, the flag
-// counts the proofs still owed. The proofs_stored event alone stores
-// nothing.
+// A plan's proofs are missing an hour after its prover is due while no row is
+// stored, counted from its foundation card's end or its first card's filing.
+// Once rows are stored, the flag counts the proofs still owed.
 func TestCardDigestFlagsAMissingProof(t *testing.T) {
 	foundation := func(key, status, merge string) func(g digestRig) {
 		return func(g digestRig) {
@@ -1509,10 +1493,9 @@ func TestCardDigestFlagsAMissingProof(t *testing.T) {
 	}
 }
 
-// Each row of the owned wait, read at a minute just past its bound where
-// the wait flags: the first row that holds, a failed merge's retry before
-// the gate it sits in, and a rung's step only on a card no earlier row
-// holds.
+// Each row of the owned wait, read just past its bound, is taken in order. The
+// first row that holds wins, a failed merge's retry before its gate, and a
+// rung's step only on a card no earlier row holds.
 func TestOwnedWaitTakesTheFirstRowThatHolds(t *testing.T) {
 	queued, gateStart := digestAt(60), digestAt(40)
 	inReview := func(gate string) func(*Task) { return func(c *Task) { c.Status, c.Gate = "in-review", gate } }
@@ -1726,14 +1709,9 @@ func TestProviderBackoffAgesFromTheDueRetry(t *testing.T) {
 	}
 }
 
-// A named provider limit freezes the card for the interval its
-// provider_refused line's BackoffS names — 3 h 12 m into the stage a
-// refusal with a reset 6 h 48 m out, held ten hours in all: the owned
-// wait reads provider_limit since the refusal for the whole interval,
-// never run_quiet, with no per-card bound, and a check-in the limit
-// refused and a session that emptied a grant inside the interval flag
-// nothing. Past the reset the ladder's provider_backoff row is back, and
-// a check-in the provider refused outside the interval flags again.
+// A named provider limit freezes the card for the interval its provider_refused
+// line names. The owned wait reads provider_limit for the whole interval, and
+// past the reset the ladder's provider_backoff row and check-in flags return.
 func TestDigestQuietInsideFreeze(t *testing.T) {
 	g := newDigestRig(nil)
 	g.event(150, EventSessionGranted, "sebastian", map[string]any{"sessions": 1})
@@ -1762,11 +1740,9 @@ func TestDigestQuietInsideFreeze(t *testing.T) {
 	}
 }
 
-// A check-in the provider refused before the freeze arms still flags:
-// suppression is scoped to the freeze's interval, and a check-in stands
-// at its moment, not a span. The same life's newest session — no step
-// after it — is emptied by the freeze, and its grant buys nothing
-// without a push flags not: the limit bought the quiet, not the grant.
+// A check-in the provider refused before the freeze arms still flags, since
+// suppression is scoped to the freeze's interval. A session the freeze emptied
+// without a push flags not, because the limit bought the quiet.
 func TestCheckinRefusedBeforeTheFreezeFlags(t *testing.T) {
 	g := newDigestRig(nil)
 	g.event(150, EventSessionGranted, "sebastian", map[string]any{"sessions": 1})
@@ -1949,11 +1925,9 @@ func TestDigestFlagsARefusedCheckin(t *testing.T) {
 	}
 }
 
-// The hold owns a card's wait only while the card is parked: a held card
-// that still runs or is in review holds a slot and can hang, so its run
-// quiet past its bound and its gate past its bound flag as an unheld
-// card's do (TestOwnedWaitTakesTheFirstRowThatHolds), and a card parked
-// queued three hours flags nothing.
+// The hold owns a card's wait only while the card is parked. A held card that
+// still runs or is in review can hang, so its run quiet and gate bounds flag
+// as an unheld card's do.
 func TestTheMonitorWatchesAHeldCardUntilItParks(t *testing.T) {
 	since := digestAt(60)
 	hold := &CardHold{Reason: "after the split", By: "sebastian", At: digestAt(0)}

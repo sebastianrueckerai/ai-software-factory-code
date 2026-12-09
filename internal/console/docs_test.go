@@ -228,9 +228,8 @@ func TestNearestDocs(t *testing.T) {
 
 const docsPlan = "# The cache plan\n\nThe store: Postgres.\nThe window: one week.\n"
 
-// read_doc answers the file with its base_sha256, or the lines holding a
-// word; write_doc edits one passage against that hash and answers the new
-// one; a new file takes content (roadmap 239, the 2026-10-13 plan).
+// read_doc answers the file with its base_sha256, or the lines holding a word. write_doc edits
+// one passage against that hash and answers the new one, and a new file takes content.
 func TestDocsReadAndEdit(t *testing.T) {
 	r, _, _ := newChatRig(t)
 	f := withDocs(t, r, map[string]string{"docs/plans/cache.md": docsPlan, "README.md": "# Read me\n"})
@@ -279,9 +278,8 @@ func TestDocsReadAndEdit(t *testing.T) {
 	equal(t, "the commits", len(f.commits), 2)
 }
 
-// read_doc reads a line range with from and to, finds by literal text or by
-// a regular expression, and every refusal names the document's state and
-// the fitting action (roadmap 281's chat findings, 2026-10-19).
+// read_doc reads a line range with from and to, and finds by literal text or by a regular
+// expression. Every refusal names the document's state and the fitting action.
 func TestReadDocRangesAndPatterns(t *testing.T) {
 	r, _, _ := newChatRig(t)
 	const doc = "one alpha\ntwo beta\nthree gamma\n" // 31 bytes, 3 lines
@@ -324,10 +322,8 @@ func TestReadDocRangesAndPatterns(t *testing.T) {
 	}
 }
 
-// Two writes read at one hash: the first lands, the second lands too
-// while its passage is still there once, its answer naming the change,
-// so both edits are in the file; an edit without a hash lands; a stale
-// write whose passage is gone gets the current content.
+// Two writes read at one hash both land, the second with an answer naming the change. An edit
+// without a hash lands, and a stale write whose passage is gone gets the current content.
 func TestDocsConcurrentWritesBothLand(t *testing.T) {
 	r, _, _ := newChatRig(t)
 	f := withDocs(t, r, map[string]string{"docs/plans/cache.md": docsPlan})
@@ -374,12 +370,9 @@ func TestDocsRoadmapStructure(t *testing.T) {
 	equal(t, "the refusal", err.Error(), "The roadmap edit breaks the file's structure: item 7 lost its Where-it-stands line.")
 }
 
-// The drawer's document read (the 2026-10-15 plan, item 1) renders a
-// document's links by the round's engine rules: a relative target inside
-// the repository opens in the drawer as a data-doc link, one that leaves
-// it stays quiet text with a title, an http target opens a new tab; raw HTML is
-// escaped and headings carry ids. The answer carries the title, the
-// content hash, the head commit and its time.
+// The drawer's document read renders links by the engine rules. A relative target inside the
+// repository opens in the drawer, one that leaves it stays quiet text, and an http target opens
+// a new tab. Raw HTML is escaped, headings carry ids, and the answer carries title, hash and head.
 func TestDocsReadRendersLinks(t *testing.T) {
 	r, _, _ := newChatRig(t)
 	r.ledger.chat = &policy.ChatConfig{DocRepo: "sf/docs", Confirm: []string{}}
@@ -521,12 +514,9 @@ func saveDoc(t *testing.T, r *rig, ck *http.Cookie, s *session, path string, sav
 	return rec.Code, ans
 }
 
-// The editor's save (the 2026-10-15 plan, item 3) commits the member's
-// whole text as one commit on master with the member's own Forgejo token:
-// the message "<path>: edited in the console" with the trailers naming
-// the member and the console. The answer names the text's hash, the
-// commit and its time, and the door's one doc_written event follows, via
-// console, naming the project's repository (item 4).
+// The editor's save commits the human's whole text as one commit on master with the human's
+// own Forgejo token and a message with trailers. The answer names the hash, the commit and its
+// time, and one doc_written event follows via console.
 func TestDocsSaveCommitsAsMember(t *testing.T) {
 	r, _, _ := newChatRig(t)
 	r.ledger.chat = &policy.ChatConfig{DocRepo: "sf/docs", Confirm: []string{}}
@@ -562,12 +552,9 @@ func TestDocsSaveCommitsAsMember(t *testing.T) {
 			factoryd.ContentHash(edited), "c0ffee0"})
 }
 
-// A save on a stale base hash whose change master also took on other
-// lines does not refuse: the door merges the two (the 2026-10-15 plan,
-// item 5) — base at the commit the save names, the member's text,
-// master's current one — commits the merged text as the member, and
-// answers "merged with <who>'s change" with the merged text, whose
-// doc_written event follows like any save's.
+// A save on a stale base hash whose change master also took on other lines does not refuse.
+// The door merges the two, commits the merged text as the human and answers with it.
+// A doc_written event follows like any save's.
 func TestDocsSaveMergesStaleBase(t *testing.T) {
 	r, _, _ := newChatRig(t)
 	r.ledger.chat = &policy.ChatConfig{DocRepo: "sf/docs", Confirm: []string{}}
@@ -594,10 +581,8 @@ func TestDocsSaveMergesStaleBase(t *testing.T) {
 			factoryd.ContentHash(merged), versionSHA(2)})
 }
 
-// A save on a stale base whose change met the same lines refuses
-// (the 2026-10-15 plan, item 5): the head commit's author and time and
-// the clashing lines' ranges in the current text follow, and nothing
-// commits and no event follows.
+// A save on a stale base whose change met the same lines refuses. The head commit's author and
+// time and the clashing ranges follow, and nothing commits and no event follows.
 func TestDocsSaveRefusesConflict(t *testing.T) {
 	r, _, _ := newChatRig(t)
 	r.ledger.chat = &policy.ChatConfig{DocRepo: "sf/docs", Confirm: []string{}}
@@ -617,11 +602,9 @@ func TestDocsSaveRefusesConflict(t *testing.T) {
 	equal(t, "the clash committed nothing", []any{len(f.commits), r.events.count()}, []any{0, before})
 }
 
-// A save whose commit lands but whose facts then do not read — Forgejo
-// refusing the head-commit read a beat after the 201 — still answers
-// success, for the commit is on master and the editor must not show a
-// failure for it: the time falls back to the contents answer's own, and
-// the door's one doc_written row follows.
+// A save whose commit lands but whose facts then do not read still answers success, as the
+// commit is on master. The time falls back to the contents answer's own, and one doc_written
+// row follows.
 func TestDocsSaveAnswersWhenTheFactsRefuse(t *testing.T) {
 	r, _, _ := newChatRig(t)
 	r.ledger.chat = &policy.ChatConfig{DocRepo: "sf/docs", Confirm: []string{}}
@@ -656,11 +639,9 @@ func TestDocsSaveAnswersWhenTheFactsRefuse(t *testing.T) {
 			factoryd.ContentHash(edited), "c0ffee0"})
 }
 
-// A save that breaks a piece of the write door refuses with a reason and
-// commits nothing: a roadmap save that breaks an item's structure (422),
-// a base hash the file left behind (409, with its current text and hash),
-// a base hash for a file that does not exist, an empty text (400), and
-// Forgejo refusing the commit (502). None leaves a doc_written row.
+// A save that breaks a rule of the write door refuses with a reason and commits nothing: a
+// broken roadmap structure, a stale base hash, a base hash for a missing file, an empty text
+// and a Forgejo refusal. None leaves a doc_written row.
 func TestDocsSaveRefusals(t *testing.T) {
 	r, _, _ := newChatRig(t)
 	r.ledger.chat = &policy.ChatConfig{DocRepo: "sf/docs", Confirm: []string{}}
@@ -702,11 +683,9 @@ func TestDocsSaveRefusals(t *testing.T) {
 	equal(t, "the refusals committed nothing", []any{len(f.commits), len(f.tokens), r.events.count()}, []any{0, 0, before})
 }
 
-// Every write through the door leaves one doc_written row, via the door
-// it came through: the chat's write_doc — one of the always-confirmed
-// tools — proposes and the member's Do it lands its commit and one row
-// via chat, and a second write leaves a second row (the 2026-10-15
-// plan, item 4).
+// Every write through the door leaves one doc_written row, via the door it came through.
+// The chat's write_doc proposes, the human's Do it lands its commit and one row via chat,
+// and a second write leaves a second row.
 func TestDocWrittenForEveryDoorWrite(t *testing.T) {
 	r, _, g := newChatRig(t)
 	r.ledger.chat = &policy.ChatConfig{DocRepo: "sf/docs", Confirm: []string{}}

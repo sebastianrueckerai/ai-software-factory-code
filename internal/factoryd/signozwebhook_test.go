@@ -394,11 +394,9 @@ func (b *flakyBook) CreateTask(ctx context.Context, t Task) error {
 	return b.fakeStore.CreateTask(ctx, t)
 }
 
-// TestAlertIntakeRetryAfterAFailedFilingFilesOneTask: a delivery that
-// fails after the issue was filed leaves its alerts row and is answered
-// 200 (the row holds the firing; the sweep is its repair, so SigNoz is not
-// made to storm 5xx retries), so a redelivery files the same one task,
-// not a second issue and task.
+// A delivery that fails after the issue was filed leaves its alerts row and is
+// answered 200, so a redelivery files the same one task and not a second
+// issue and task.
 func TestAlertIntakeRetryAfterAFailedFilingFilesOneTask(t *testing.T) {
 	r := newAlertRig(t)
 	r.in.Store = &flakyBook{fakeStore: r.store, creates: 1}
@@ -440,10 +438,9 @@ func TestAlertIntakeRetryAfterAFailedFilingFilesOneTask(t *testing.T) {
 	}
 }
 
-// One issue per fingerprint: a resent notification of the same firing
-// (Alertmanager repeats every alert of a group) files nothing and says
-// nothing; a new firing of it while its task is open is a comment; a
-// firing after the task ended is a new issue.
+// One issue per fingerprint: a resent notification files nothing, a new firing
+// while its task is open is a comment, and a firing after the task ended is a
+// new issue.
 func TestAlertIntakeDedupesByFingerprint(t *testing.T) {
 	r := newAlertRig(t)
 	r.post(t, "signoz", "hook-pw", sigAlert("firing", "fp1", "demo-staging", firedAt, neverEnds))
@@ -514,9 +511,8 @@ func TestAlertIntakeCommentsTheResolve(t *testing.T) {
 }
 
 // The namespace label maps to the project through the namespace's
-// factory/project label, read once per namespace; an alert without a
-// mapped project, of a project that does not list the namespace, or of a
-// row without a file, is dropped (200, nothing filed).
+// factory/project label. An alert without a mapped project is dropped with a
+// 200 and nothing filed.
 func TestAlertIntakeMapsNamespaceToProject(t *testing.T) {
 	r := newAlertRig(t)
 	r.post(t, "signoz", "hook-pw", sigAlert("firing", "fp1", "demo-staging", firedAt, neverEnds))
@@ -566,11 +562,9 @@ func (r *alertRig) projectAlerts(t *testing.T, ns string) []ProjectAlert {
 	return got
 }
 
-// An alert's namespace comes by one rule from every label SigNoz names it
-// under: the job's namespace label first, else the query's
-// k8s.namespace.name or k8s_namespace_name. Each form files on the
-// namespace's project, and its row carries the namespace, so it holds a
-// promotion.
+// An alert's namespace comes by one rule from every label form SigNoz uses.
+// Each form files on the namespace's project, and its row carries the
+// namespace.
 func TestAlertIntakeReadsTheNamespaceFromEveryLabelForm(t *testing.T) {
 	r := newAlertRig(t)
 	for i, label := range []string{"namespace", "k8s.namespace.name", "k8s_namespace_name"} {
@@ -599,13 +593,9 @@ func TestAlertIntakeReadsTheNamespaceFromEveryLabelForm(t *testing.T) {
 	}
 }
 
-// The sweep holds the alerts rows to SigNoz's list: a row that fires while
-// SigNoz no longer lists its fingerprint active (its resolve delivery lost,
-// or the alert silenced) is resolved as the delivery would have, with the
-// comment on its issue, once, and the row of a project gone since is
-// resolved too; a listed row, a resolved one and a Flux alert's are left
-// alone. A list whose active alerts carry no fingerprint cannot be matched
-// and resolves nothing.
+// The sweep resolves a firing row whose fingerprint SigNoz no longer lists
+// active, once and with the comment on its issue. Listed, resolved and Flux
+// rows stay, and a list without fingerprints resolves nothing.
 func TestSweepSigNozResolvesWhatSigNozNoLongerLists(t *testing.T) {
 	r := newAlertRig(t)
 	ctx := context.Background()
@@ -651,10 +641,9 @@ func TestSweepSigNozResolvesWhatSigNozNoLongerLists(t *testing.T) {
 	}
 }
 
-// The first sweep after a rollout finds the stale rows of cards long
-// finished: it resolves every one, and only the issue of a card still
-// running hears of it, so the rollout posts no burst of comments on done,
-// failed or closed issues.
+// The first sweep after a rollout resolves every stale row of a finished card.
+// Only the issue of a card still running hears of it, so no burst of comments
+// lands on done, failed or closed issues.
 func TestSweepSigNozResolvesFinishedCardsQuietly(t *testing.T) {
 	r := newAlertRig(t)
 	ctx := context.Background()
@@ -795,13 +784,9 @@ func TestAlertIntakeOnAProjectWithoutAgentsIsHumanWork(t *testing.T) {
 	}
 }
 
-// The factory's own namespaces route like a project's. An
-// alert in factory, a namespace of the code repository's seed project on
-// agents coder, files a bug issue there and starts its task; one in
-// platform, of the infra repository's seed project on agents none, files
-// a human-lane card there that waits for its face with no issue, and
-// starts nothing. Neither project has registration's tokens. The issue
-// and the card's question name the service the alert is about.
+// The factory's own namespaces route like a project's. An alert in factory
+// files a bug issue and starts its task. One in platform files a human-lane
+// card with no issue and starts nothing.
 func TestAlertIntakeOnTheFactorysOwnNamespaces(t *testing.T) {
 	r := newAlertRig(t)
 	r.ns.labels["factory"], r.ns.labels["platform"] = "ai-software-factory-code", "ai-software-factory-infra"
@@ -880,20 +865,9 @@ func TestAlertIssueNamesTheService(t *testing.T) {
 	}
 }
 
-// Item 127 and roadmap 265: the gateway's 5xx rule fires while a roll
-// restarts the Deployment it watches, so it is held: its row is written,
-// with the task id it would file under, but no issue or task, and a sweep
-// inside the window files nothing. A resolve inside it judges the firing
-// the roll's noise. A later firing past the window files, and every other
-// rule files at once inside it. A rollout still running
-// holds its firing through a sweep, and the first sweep once the window
-// closed files it, while SigNoz still lists it, under its row's task id.
-//
-// Alertmanager's fingerprint hashes the alert's label set, so every firing
-// of this rule on this namespace carries the SAME fingerprint "fp-5xx"
-// here: a verdict on one firing must not swallow a later, distinct one,
-// whether that firing is a real problem past the window or another roll's
-// own restart (fix round 1, review of f5886c2).
+// The gateway's 5xx rule firing while a roll restarts its Deployment is held:
+// its row is written but no issue or task, and a resolve inside the window is
+// the roll's noise. A later firing past the window files under the same fingerprint.
 func TestAlertInsideRollWindowIsHeld(t *testing.T) {
 	r := newAlertRig(t)
 	ctx := context.Background()
@@ -1035,12 +1009,9 @@ func TestAlertInsideRollWindowIsHeld(t *testing.T) {
 	}
 }
 
-// Fix round 2 (review of fe7dc45): the fingerprint's newest row can also be a
-// FILED row whose task already closed, not just an unfiled held one. A new
-// start on that fingerprint reached take's last file() with no window check
-// at all, so the gateway's 5xx fingerprint would pay for a fresh task on
-// every roll after its first real incident closed: exactly what item 127
-// exists to stop.
+// The fingerprint's newest row can be a filed row whose task already closed.
+// A new start on that fingerprint inside a roll window is still held and files
+// no fresh task.
 func TestAlertAfterItsTaskClosedStillChecksTheWindow(t *testing.T) {
 	setup := func(t *testing.T) (*alertRig, *fakeDeployments, string) {
 		t.Helper()
@@ -1181,19 +1152,9 @@ func (r *alertRig) alert(name, fp, namespace, startsAt string, labels ...string)
 	return a, f
 }
 
-// Roadmap 265, card #831: the infra push of 2026-10-15 10:35Z rolled the
-// Postgres clusters, Forgejo, SigNoz, Temporal and LiteLLM, factoryd
-// answered 5xx during the switchover, and the 5xx rule's firing at 10:43:45
-// filed an agent card that spent its budget. Flux's status, as the cluster
-// read at the time (trimmed), now holds every alert that starts inside a
-// platform rollout's window, the factory's own Kustomization not one of
-// them: the 5xx firing and the Job failed of the signoz-objects job during
-// the SigNoz upgrade (infra #57) are held, while ClickHouse's disk alert,
-// firing since before the push, files at once. The 5xx firing resolves at
-// 10:50:45, the job's leaves SigNoz's list by 11:00:30: both are the
-// rollout's noise. Forgejo's 5xx rule firing from 10:48 still fires when
-// the last window closes, k8s-infra's settled at 10:57:46 plus ten
-// minutes, and files at the first sweep then, not a second before.
+// Every alert that starts inside a platform rollout's window is held, except
+// the factory's own Kustomization. An alert firing since before the push files
+// at once, and held ones file at the first sweep after the last window closes.
 func TestAlertInsidePlatformRolloutWaitsForItsWindow(t *testing.T) {
 	r := newAlertRig(t)
 	ctx := context.Background()
@@ -1304,15 +1265,9 @@ func TestAlertInsidePlatformRolloutWaitsForItsWindow(t *testing.T) {
 	}
 }
 
-// No window outlasts rolloutCap after Flux applied its rollout: a
-// HelmRelease whose upgrade never settles (SigNoz stalled 33 hours on
-// 2026-10-15) holds factoryd's 5xx firing for thirty minutes, not a second
-// more, and the first sweep then files it. RolloutPass raises the stuck
-// rollout's own alert at the cap, a human card on the infra repository
-// naming the HelmRelease, Flux's message and the action, once, which waits
-// for its face with no issue; the sweep leaves its row alone, as SigNoz
-// never lists it, and RolloutPass resolves it once the HelmRelease is
-// Ready, a resolve no issue hears of before the card's face.
+// No window outlasts rolloutCap. At the cap the held firing files, and
+// RolloutPass raises the stuck rollout's own human card once, then resolves it
+// when the HelmRelease is Ready.
 func TestRolloutNotSettledAtTheCapReleasesItsAlertsAndRaisesItsOwn(t *testing.T) {
 	r := newAlertRig(t)
 	ctx := context.Background()
@@ -1391,10 +1346,8 @@ func TestRolloutNotSettledAtTheCapReleasesItsAlertsAndRaisesItsOwn(t *testing.T)
 	}
 }
 
-// An upgrade in flight raises no rollout alert: Helm's new history entry
-// appears only when the action ends, so the release in flight is dated by
-// Ready turning Unknown, 44 seconds before the pass, not by the previous
-// release's deploy days earlier.
+// An upgrade in flight raises no rollout alert. The release in flight is dated
+// by Ready turning Unknown, not by the previous release's deploy.
 func TestRolloutPassLeavesAnUpgradeInFlightAlone(t *testing.T) {
 	r := newAlertRig(t)
 	seedProjects(r)
@@ -1411,10 +1364,9 @@ func TestRolloutPassLeavesAnUpgradeInFlightAlone(t *testing.T) {
 	}
 }
 
-// A project environment's Kustomization rollout opens the same window for
-// that environment's namespace alone: demo-staging's deploy at 12:00 holds
-// the 5xx firing in demo-staging until 12:10, while the same rule firing
-// in demo-prod at the same minute files at once.
+// A project environment's Kustomization rollout opens the window for that
+// environment's namespace alone. The same rule firing in another namespace
+// files at once.
 func TestProjectEnvironmentRolloutHoldsItsOwnNamespace(t *testing.T) {
 	r := newAlertRig(t)
 	ctx := context.Background()
@@ -1489,10 +1441,9 @@ func TestRestartWindowAlertNameMatchesTheRule(t *testing.T) {
 	}
 }
 
-// Card alert-window: an alert whose rule carries the capacity
-// label is a human's decision even on a project with agents — a coding
-// agent can only raise a limit. The intake files a human-lane task and
-// starts no workflow.
+// An alert whose rule carries the capacity label is a human's decision even on
+// a project with agents. The intake files a human-lane task and starts no
+// workflow.
 func TestCapacityAlertFilesHumanCard(t *testing.T) {
 	r := newAlertRig(t)
 	if p := r.in.Projects.(*memProjects).m["demo-app"]; p.Agents != policy.AgentsCoder {
@@ -1550,11 +1501,9 @@ var (
 		Applied: "deploy@sha1:0d805847b1c58eed2c5524a91e5c009f895ffdc0"}
 )
 
-// Roadmap 259: an environment whose Kustomization applied once and reads
-// False files one agent card through the alert intake once it has read so
-// for fluxGrace, naming the environment, Flux's message and the action; a
-// pass while it still fails says nothing more, and Ready again comments
-// the resolve once. A path no green build wrote raises nothing.
+// An environment whose Kustomization applied once and reads False files one
+// agent card once it has read so for fluxGrace. Ready again comments the
+// resolve once, and a path no green build wrote raises nothing.
 func TestFluxAlertFiresAfterTheGraceAndResolves(t *testing.T) {
 	r, flux, p := fluxRig(t)
 	ctx := context.Background()
@@ -1680,11 +1629,9 @@ func TestFluxAlertResolvesARowWhoseFilingFailed(t *testing.T) {
 	}
 }
 
-// A restart of factoryd forgets FluxPass's reads, not the alert: a fresh
-// intake on the same store finds the open alert's start on its row, so the
-// still failing environment files and says nothing more, and Ready again
-// still comments the resolve. A later break waits out the grace again and,
-// its card still open, is a comment on it.
+// A restart of factoryd forgets FluxPass's reads, not the alert. A fresh
+// intake finds the open alert's start on its row, so a still failing
+// environment says nothing more and Ready again comments the resolve.
 func TestFluxAlertKeepsItsStartAcrossARestart(t *testing.T) {
 	r, flux, p := fluxRig(t)
 	ctx := context.Background()
@@ -1861,11 +1808,9 @@ func TestAClearedAlertKeepsATouchedCard(t *testing.T) {
 	}
 }
 
-// A human card informs: it names what fires where, and once the alert
-// clears, a card a human keeps says the alert cleared and when it fired,
-// with the same two answers, "Noted" and "Not now". A firing after that
-// says the alert fires again, since when. The card's title and why line
-// say what its ask says, so its head never reads "fires" above "cleared".
+// A human card names what fires where. Once the alert clears, a card a human
+// keeps says it cleared and when it fired, and a firing after that says it
+// fires again. The title and why line match the ask.
 func TestAnAlertsHumanCardSaysWhatHappened(t *testing.T) {
 	r := newAlertRig(t)
 	demo := r.in.Projects.(*memProjects).m["demo-app"]
@@ -1936,11 +1881,9 @@ func TestAnAlertsHumanCardSaysWhatHappened(t *testing.T) {
 	head(firing.Ask, firing.Why)
 }
 
-// A resolve whose write fails at its last step, the ask row's, leaves the
-// card, its case and its row as they were, so the opened card's head and
-// the small card never part: the delivery stops before the resolve's
-// comment and its row, and the next one writes all three together, with
-// the resolve's one comment.
+// A resolve whose write fails at its last step leaves the card, its case and
+// its row as they were. The next delivery writes all three together with one
+// resolve comment.
 func TestAnAlertsCardAndItsAskRowChangeTogether(t *testing.T) {
 	r := newAlertRig(t)
 	demo := r.in.Projects.(*memProjects).m["demo-app"]
@@ -2061,12 +2004,9 @@ func TestAClearedAlertSkipsAFinalCard(t *testing.T) {
 	}
 }
 
-// A resolve of the alert of a human card that stays open writes
-// resolved_at on the card's live case and stores the face those facts
-// give: the story says when the alert fired and resolved, and Noted leads
-// as the factory's pick. A new firing puts the card back to firing. A delivery
-// whose write to the card fails leaves the row as it was, so the next
-// delivery of the same alert writes the card, and its comment posts once.
+// A resolve of the alert of a human card that stays open writes resolved_at and
+// a face that says when it fired and resolved. A new firing puts the card back
+// to firing, and a failed card write leaves the row so the next delivery retries.
 func TestAResolvedAlertsCardSaysItResolved(t *testing.T) {
 	r, task, c := humanAlertCard(t)
 	if story := FaceOf(c, Facts{CaseFacts: FactsOf(c), Card: task}).Story; !strings.HasPrefix(story.Happened, "It has fired since ") {
@@ -2176,16 +2116,9 @@ func TestAClearedAlertSkipsARowWhoseTaskIsMissing(t *testing.T) {
 	}
 }
 
-// The incident of 2026-10-28: the backup Job forgejo-dump-29885910 failed,
-// the rule Job failed fired, and its resolve 15 minutes later closed the
-// untouched card, so nobody learned of it. A rule labelled event marks a
-// failure that happened: its resolve is recorded, the row no longer
-// fires, but it posts no comment, and the card waits for a person and
-// offers only the close. A later firing for the same Job files no second
-// card: on the held card, which has no issue, it says nothing; once the
-// card's face filed its issue, it comments there. A plain alert's resolve
-// still closes its untouched card
-// (TestAClearedAlertClosesItsUntouchedHumanCard).
+// A rule labelled event marks a failure that happened. Its resolve is recorded
+// but posts no comment, and the card waits for a human and offers only the
+// close. A later firing for the same Job files no second card.
 func TestAnEventAlertKeepsItsCardPastTheResolve(t *testing.T) {
 	r := newAlertRig(t)
 	demo := r.in.Projects.(*memProjects).m["demo-app"]
@@ -2296,13 +2229,9 @@ func (f *fakeJobs) Jobs(_ context.Context, namespace string) ([]JobState, error)
 	return f.jobs[namespace], nil
 }
 
-// A Job failed card ends when a later run of its CronJob completes: a Job
-// owned by the same CronJob (name and uid) that started after the failed
-// Job did. The note names the earliest such run. A run that started
-// before the failed Job and completed after the alert, a Job named like
-// the CronJob that it does not own, a failed Job gone from the cluster
-// whose CronJob is gone too, and a card of another alert kind leave their
-// cards waiting, and the pass lists the namespace's Jobs once.
+// A Job failed card ends when a later run of its CronJob completes, owned by
+// the same CronJob and started after the failed Job. Other runs, Jobs and alert
+// kinds leave their cards waiting.
 func TestAJobFailedCardClosesWhenItsCronJobRunsAgain(t *testing.T) {
 	r := newAlertRig(t)
 	demo := r.in.Projects.(*memProjects).m["demo-app"]
@@ -2363,11 +2292,9 @@ func TestAJobFailedCardClosesWhenItsCronJobRunsAgain(t *testing.T) {
 	}
 }
 
-// A failed Job that the CronJob's history limit deleted is stood for by the
-// CronJob its name says, read now, and the alert's start: a run owned by
-// that CronJob (its current uid) that started after the alert began and
-// completed closes the card; a completed run that started before the
-// alert, or one of a CronJob of the same name with another uid, does not.
+// A failed Job deleted by the CronJob's history limit is stood for by the
+// CronJob. A completed run it owns that started after the alert began closes
+// the card, and an earlier run or another uid does not.
 func TestAJobFailedCardWhoseJobIsGoneClosesOnALaterRun(t *testing.T) {
 	r := newAlertRig(t)
 	demo := r.in.Projects.(*memProjects).m["demo-app"]
@@ -2409,10 +2336,9 @@ func TestAJobFailedCardWhoseJobIsGoneClosesOnALaterRun(t *testing.T) {
 	}
 }
 
-// The close over the in-cluster reader's own reading of Jobs: a later Job
-// with no startTime counts by its creationTimestamp; a later Job still
-// active (no completionTime) and a later Job whose owner is no CronJob,
-// though it carries the CronJob's name and uid, leave their cards waiting.
+// The close works over the in-cluster reader's reading of Jobs. A later Job
+// with no startTime counts by its creationTimestamp, and an active Job or one
+// with no CronJob owner leaves its card waiting.
 func TestAJobFailedCardClosesOverTheClusterReader(t *testing.T) {
 	r := newAlertRig(t)
 	demo := r.in.Projects.(*memProjects).m["demo-app"]
@@ -2455,10 +2381,9 @@ func TestAJobFailedCardClosesOverTheClusterReader(t *testing.T) {
 	}
 }
 
-// Hand-derived: the held card of a cleared alert holds a live ask; the clear
-// closes it, and first withdraws the ask for "the alert cleared at <words>".
-// A clear on the day of the pass is said as a clock time, one of another day
-// with its date, each with its moment in the row.
+// The held card of a cleared alert holds a live ask. The clear closes it and
+// first withdraws the ask with the time it cleared, as a clock time on the day
+// of the pass and with the date otherwise.
 func TestAClearedAlertWithdrawsItsAsk(t *testing.T) {
 	today := time.Now().UTC().Truncate(24 * time.Hour).Add(7*time.Hour + 30*time.Minute)
 	old := time.Date(2026, 9, 28, 20, 40, 29, 0, time.UTC)
@@ -2489,13 +2414,9 @@ func TestAClearedAlertWithdrawsItsAsk(t *testing.T) {
 	}
 }
 
-// The CI spawner's causes of runner pods that do not start file one human
-// card each, through the alert intake, on the factory's own project: it
-// runs agents, but the cause lies in the cluster. The card names the cause
-// and the first pod's hold, and a second pass files nothing more. A cause
-// the spawner no longer sees resolves only while a runner pod runs or no
-// job waits, and its untouched card then closes. SigNoz's sweep leaves
-// these rows alone, and after a restart a firing keeps its row's start.
+// Each cause of runner pods that do not start files one human card on the
+// factory's own project, and a second pass files nothing more. A cause the
+// spawner no longer sees resolves its untouched card.
 func TestRunnerPodsThatDoNotStartFileOneHumanCardPerCause(t *testing.T) {
 	ctx := context.Background()
 	r := newAlertRig(t)
@@ -2608,12 +2529,9 @@ func cardStates(r *alertRig) (map[string]string, map[string]string) {
 	return status, ids
 }
 
-// A Volume claim not provisioned card ends once its claim is bound or gone
-// from its namespace, the note saying which, and its live ask is withdrawn
-// for it. A claim still Pending, a card a person touched (marked on its
-// row, never read again), and a Job failed card of a bound claim's name
-// leave their cards waiting, and the pass lists the namespace's claims
-// once.
+// A Volume claim not provisioned card ends once its claim is bound or gone,
+// and its live ask is withdrawn. A claim still Pending or a card a human
+// touched leaves its card waiting.
 func TestAClaimCardClosesWhenItsClaimIsBoundOrGone(t *testing.T) {
 	ctx := context.Background()
 	r := eventCards(t, "Volume claim not provisioned", map[string]string{"fp-bound": "data-0", "fp-gone": "data-1", "fp-pending": "data-2", "fp-touched": "data-3"})
@@ -2654,10 +2572,9 @@ func TestAClaimCardClosesWhenItsClaimIsBoundOrGone(t *testing.T) {
 	}
 }
 
-// A HelmRelease failed or went back card ends once Flux reads its
-// HelmRelease Ready for its generation, the note naming since when, or once
-// the HelmRelease is gone. One Ready only for an older generation, or not
-// Ready, leaves its card waiting.
+// A HelmRelease card ends once Flux reads the HelmRelease Ready for its
+// generation, or once it is gone. One Ready only for an older generation
+// leaves its card waiting.
 func TestAHelmReleaseCardClosesWhenFluxReadsItReady(t *testing.T) {
 	ctx := context.Background()
 	r := eventCards(t, "HelmRelease failed or went back", map[string]string{"fp-ready": "web", "fp-older": "api", "fp-failed": "db", "fp-gone": "cache"})

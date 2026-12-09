@@ -64,10 +64,9 @@ func compactedRows(t *testing.T, events []string) []int {
 	return out
 }
 
-// The forced trigger: the provider refuses the prompt past its window, the
-// turn compacts and retries with the summary and its last two turns; a
-// second refusal compacts again keeping half the tail, the newest turn;
-// the third answer goes through (roadmap 239).
+// When the provider refuses the prompt past its window, the turn compacts and
+// retries with the summary and its last two turns. A second refusal compacts again
+// keeping half the tail, and the third answer goes through.
 func TestChatCompactsOnTheContextRefusal(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
@@ -131,13 +130,9 @@ func TestChatCompactsBeforeAProjectedOverflow(t *testing.T) {
 	equal(t, "the call after it", contents(t, g.calls()[1]), []string{"user d1", "assistant " + earlier("d2"), "user e1"})
 }
 
-// /compact by hand folds the thread before its last two turns and calls
-// no model for an answer; with nothing before them it says so. The thread's
-// read carries the summary.
-// Without the project's chat.window the 80 percent test reads the
-// serving alias's window from the gateway: past 80 percent of the served
-// window the thread folds before its turn, under it it does not, and the
-// turn asked the alias it serves.
+// /compact by hand folds the thread before its last two turns and calls no model
+// for an answer. Without the project's chat.window, the thread folds before its
+// turn past 80 percent of the serving alias's window, and not under it.
 func TestChatCompactsByTheServingAliasWindow(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	g.window = 10000
@@ -201,11 +196,9 @@ func TestChatCompactionLeavesReadsOut(t *testing.T) {
 		"the human: a1\nthe agent read board {}\n"+`the agent called set_accent {"task_id":"t-m","accent":"red"}: The accent of #5 is set.`+"\nthe agent: a2\n")
 }
 
-// A piece whose answer comes back empty is folded in halves, in order: the
-// second half folds over the first's summary, and the fold ends with the
-// last half's answer. The model spends its answer budget before its text
-// (2026-10-31: glm flash, 2048-token cap, thinking alone past it), and less
-// material leaves room for the text whatever spent it.
+// A piece whose answer comes back empty is folded in halves, in order: the second
+// half folds over the first's summary. The model can spend its answer budget
+// before its text, and less material leaves room for the text.
 func TestChatCompactionHalvesAnEmptySummariser(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
@@ -272,10 +265,9 @@ func TestChatCompactionWeighsTheTurnsReads(t *testing.T) {
 	equal(t, "the kept rows' estimate", last.After, (len("summary 2"+"c1"+"tool_schema"+`{"name":"board"}`+schema+"board"+"{}"+boardText)+3)/4)
 }
 
-// A forced retry knows the turn's own rows by the row the turn started
-// after, not by their dates: the fake store dates the turn's words days
-// before its clock, and the retry still replays them unstamped and its
-// board read whole.
+// A forced retry knows the turn's own rows by the row the turn started after, not
+// by their dates. The retry replays them unstamped and its board read whole,
+// though the store dates the words before its clock.
 func TestChatRetryKeepsTheTurnsOwnRows(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	ck, s := r.loggedIn(t)

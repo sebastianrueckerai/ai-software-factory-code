@@ -320,15 +320,9 @@ func raHeldRig(t *testing.T, q factoryd.HumanQuestion) (*rig, *[]replanCall, *[]
 	return r, replans, deploys
 }
 
-// Every choice of a human card, at manual, assisted and full auto, for rung 2
-// and for a human, with the real Act deciding. By hand: a human's pick runs
-// its work and Act accepts it. Rung 2's pick below full auto is a proposal:
-// no work runs, the case stays live and its face carries the value preselected
-// (rerun_again, which keeps the card waiting, included). Rung 2's pick at full
-// auto runs, except Deploy anyway, which no chat answers at any level, and the
-// take-off of a plan's merged work, which only a human takes. A
-// choice that ends its case resolves it; rerun_again, a park and a keep
-// waiting leave it live, and the card keeps its wait.
+// Every choice of a human card meets the real Act at manual, assisted and full auto, for rung 2
+// and for a human. A human's pick runs its work. Rung 2's pick below full auto is a proposal, and
+// at full auto it runs, except Deploy anyway and the take-off of a plan's merged work.
 func TestEveryHumanCardChoiceMeetsTheRealAct(t *testing.T) {
 	type setup struct {
 		task, source string
@@ -398,10 +392,8 @@ func TestEveryHumanCardChoiceMeetsTheRealAct(t *testing.T) {
 	}
 }
 
-// A human card's close closes the issue before it posts its note: a close
-// Forgejo refuses posts nothing, and the case stays at the human with its
-// issue open. A rung 2 close at manual is a proposal, and the issue stays
-// open too.
+// A human card's close closes the issue before it posts its note. A close Forgejo refuses posts
+// nothing and the case stays at the human. A rung 2 close at manual is a proposal.
 func TestAHumanCardCloseOrdersItsWorkAndMeetsTheLevel(t *testing.T) {
 	q := factoryd.HumanQuestion{Ask: "Which store?", Choices: []factoryd.QuestionChoice{{Value: factoryd.AnswerClose, Label: "Done"}}}
 	newCard := func(t *testing.T, level string) (*rig, *realAct) {
@@ -448,12 +440,9 @@ func TestAHumanCardCloseOrdersItsWorkAndMeetsTheLevel(t *testing.T) {
 	}
 }
 
-// "I did it" on a card that waits for another card meets the real Act's
-// refusal at every door, the card's press (a form drawn before the wait
-// among them) and the chat's answer, the human's and the project agent's
-// at full auto alike: the line names the card it waits for and the answers
-// that fit, and nothing is posted or closed. End the card ends the card
-// with the human's own words, never "I did it".
+// "I did it" on a card that waits for another card meets the real Act's refusal at every door,
+// naming the card it waits for, and nothing is posted or closed. End the card ends it with the
+// human's own words.
 func TestIDidItWaitsAndEndTheCardTakesTheHumansWords(t *testing.T) {
 	q := factoryd.PlanHumanAsk(factoryd.Task{ID: "t-plan", IssueNumber: 12}, "Change two lines in the runner's build files").Q
 	const comments = "/api/v1/repos/sf/code/issues/51/comments"
@@ -506,11 +495,9 @@ func TestIDidItWaitsAndEndTheCardTakesTheHumansWords(t *testing.T) {
 	}
 }
 
-// No pull request the factory opened merges or closes without a human: the
-// project agent's Merge it and Reject and close it are refused at every
-// level, full auto among them, with the line that names the state and says
-// a human presses it; no merge runs and the case stays at the human. The
-// human's Merge it merges as the human.
+// No pull request the factory opened merges or closes without a human. The project agent's
+// Merge it and Reject and close it are refused at every level, and the case stays at the human.
+// The human's Merge it merges.
 func TestTheFactorysPullRequestWaitsForAHumansPress(t *testing.T) {
 	q := factoryd.FactoryPRQuestion(factoryd.BriefText{Title: "Update the project from its template go-service"}, 14, "https://git.example/sf/code/pulls/14", "")
 	const why = "Pull request #14 of card #51 was opened by the factory, and no gate checked it: a human must press Merge it or Reject and close it on the card. Record your analysis and the option you recommend (`attach_analysis`)."
@@ -548,10 +535,8 @@ func TestTheFactorysPullRequestWaitsForAHumansPress(t *testing.T) {
 	}
 }
 
-// A press whose case ended before Act read it (the webhook's copy resolved
-// it, the heal pass withdrew it) runs none of the work, at every level, for
-// rung 2 and for a human: the console still reads the case as live, Act
-// refuses, and the issue stays open and no replan runs.
+// A press on a case that ended before Act read it runs none of the work at any level, for rung 2
+// and for a human. Act refuses, the issue stays open and no replan runs.
 func TestAPressOnAnEndedCaseRunsNoWorkAtAnyLevel(t *testing.T) {
 	for _, end := range []string{"resolved", "withdrawn"} {
 		for _, value := range []string{factoryd.AnswerClose, factoryd.AnswerReplanOnTop + ":t-pl"} {
@@ -588,10 +573,9 @@ func TestAPressOnAnEndedCaseRunsNoWorkAtAnyLevel(t *testing.T) {
 	}
 }
 
-// The factory's month cap card's case is of its own kind, and its choices
-// answer it: "Decided, close" sends the choice's own value to the real Act, which
-// closes the card's issue and resolves the case; the console renders the
-// choices as the old value forms, not as a continue with words.
+// The month cap card's case is of its own kind, and its choice "Decided, close" goes to the real
+// Act, which closes the card's issue and resolves the case. The console renders the choices as
+// value forms, not as a continue with words.
 func TestAMonthCapHumanCardClosesByItsChoice(t *testing.T) {
 	q := factoryd.HumanQuestion{Ask: "The month cap is reached: raise it, or let the factory stand?",
 		Choices: []factoryd.QuestionChoice{{Value: factoryd.AnswerPark, Label: "Let it stand"}, {Value: factoryd.AnswerClose, Label: "Decided, close"}}}
@@ -636,10 +620,8 @@ func TestTheChatClosesAMonthCapCardByItsCase(t *testing.T) {
 	}
 }
 
-// Free words on a card whose question offers choices meet Act's one refusal,
-// naming the choices, on the button and in the chat, whatever the card's
-// source; nothing is posted and no event is written, and a choice takes the
-// note beside it.
+// Free words on a card whose question offers choices meet Act's one refusal, naming the choices,
+// on the button and in the chat. Nothing is posted and no event is written.
 func TestFreeWordsOnAChoiceCardMeetActsRefusal(t *testing.T) {
 	held := raHeldQuestion()
 	stall := factoryd.HumanQuestion{Ask: "Main's run is stuck.", Choices: []factoryd.QuestionChoice{

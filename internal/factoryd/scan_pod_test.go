@@ -50,10 +50,9 @@ func osvZip(t *testing.T, records map[string]string) []byte {
 	return b.Bytes()
 }
 
-// The program scans main at the commit against the store's copy of each
-// ecosystem it holds, and against no database for one it lacks: main's Go
-// module and Go version are found with their fixes, and its npm lockfile
-// is inventoried and matched against nothing.
+// The program scans main at the commit against the store's copy of each ecosystem it holds,
+// and against no database for one it lacks. The Go module is found with its fixes, and the npm
+// lockfile is inventoried and matched against nothing.
 func TestScanProgramScansMainAgainstTheCopy(t *testing.T) {
 	for _, tool := range []string{"git", "tar", "base64", "curl", "node", "osv-scanner"} {
 		if _, err := exec.LookPath(tool); err != nil {

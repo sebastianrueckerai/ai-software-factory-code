@@ -55,12 +55,9 @@ func poolRows(t *testing.T, g rungRig) int {
 	return n
 }
 
-// At assisted and manual rung 2's extend is a proposal. By hand: no session
-// is raised (raised_sessions 0), no pool row is booked, rung 2's one step
-// ends handed up with the extend as its decision and its Did holding the
-// action, its args and the result proposed, the human is asked once with
-// the extend preselected, and the text says so. The secrets in the note and
-// the finding are masked on the face.
+// At assisted and manual, rung 2's extend is a proposal. No session is raised and no pool
+// row is booked, the step ends handed up with the extend preselected, and the human is asked
+// once. The secrets in the note and the finding are masked on the face.
 func TestRung2ProposesAtAssistedAndManual(t *testing.T) {
 	for _, state := range []string{policy.AutonomyAssisted, policy.AutonomyManual} {
 		t.Run(state, func(t *testing.T) {
@@ -151,10 +148,9 @@ func TestPolicyClassOnAnApprovedHeadRoutesToApproval(t *testing.T) {
 	}
 }
 
-// A policy class whose head's checks are not green cannot route to its
-// approval (a review's concerns no longer stop it): it waits for rung 2's
-// analysis alone, rung 2 may take no action on it, and its analysis faces
-// the human once with the recommendation, secrets masked.
+// A policy class whose head's checks are not green waits for rung 2's analysis alone.
+// Rung 2 may take no action on it, and its analysis faces the human once with the
+// recommendation and the secrets masked.
 func TestPolicyClassFacesWithRung2sAnalysisOnly(t *testing.T) {
 	g, _, _ := rungTwoRig(t, policy.JudgmentAlways)
 	g.forge.checks["h2"] = "pending"
@@ -194,10 +190,9 @@ func TestPolicyClassFacesWithRung2sAnalysisOnly(t *testing.T) {
 	}
 }
 
-// A closed dependency goes to rung 2 with the closer's reason and no rung 1
-// conversation. By hand: the case climbs from rung 0 to rung 2 (one
-// case_climbed row), the model of rung 1 is never called, and the
-// statement rung 2 reads holds the reason of the dependency's end.
+// A closed dependency goes to rung 2 with the closer's reason and no rung 1 conversation.
+// The case climbs from rung 0 to rung 2, rung 1's model is never called, and rung 2's
+// statement holds the reason of the dependency's end.
 func TestDependencyClosedGoesToRung2WithTheClosersReason(t *testing.T) {
 	g, _, _ := rungTwoRig(t, policy.JudgmentAlways)
 	ctx := context.Background()
@@ -294,10 +289,8 @@ func TestFacedUnjudgedReachesTheHumanWithRung2sAnalysisOnly(t *testing.T) {
 	}
 }
 
-// A board-level case and a case only a human decides, which skip rung 1,
-// meet the spent judgment budget in startRung2: each faces the human with
-// the mark on its problem, rung 0's step naming the chat task's money and
-// no rung 2 step.
+// A board-level case and a case only a human decides skip rung 1 and meet the spent judgment
+// budget in startRung2. Each faces the human with the mark on its problem.
 func TestSkippedRung1KindsMeetTheSpentJudgmentBudget(t *testing.T) {
 	for name, tc := range map[string]struct {
 		stop   Stop

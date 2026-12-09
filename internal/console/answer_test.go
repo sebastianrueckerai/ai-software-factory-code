@@ -18,11 +18,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// The answer row (roadmap 239, C14): a choice of an escalation row answers
-// its card as the board's buttons do, with no model turn, the member's
-// row and the factory's row landing in the thread; a second press hears
-// the card is answered already, a card that waits no more says so, and a
-// human-lane escalation closes with the choice.
+// A choice of an escalation row answers its card as the board's buttons do, with no model
+// turn. A second press hears the card is answered already, and a human-lane escalation
+// closes with the choice.
 func TestChatAnswerRow(t *testing.T) {
 	r, chat, _ := newChatRig(t)
 	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-h", Kind: "human", Status: "waiting-human", Repository: "sf/code",
@@ -125,11 +123,9 @@ func TestChatAnswerRowEndsAnAgentCard(t *testing.T) {
 	equal(t, "the factory's row", rows[len(rows)-1].Content, "Case 1 took close.")
 }
 
-// The escalate tool files the question and its five parts through the
-// factory's escalation and names the card; a question without its ask
-// within an issue title's 255 characters, its info or its recommendation
-// refuses, as do choices outside the rule. The ask and the why line pass
-// the factory's filing door.
+// The escalate tool files the question and its five parts through the factory's escalation
+// and names the card. A question without its ask, or with choices outside the rule, is
+// refused, and the ask and the why line pass the factory's filing door.
 func TestChatEscalate(t *testing.T) {
 	r, _, _ := newChatRig(t)
 	_, s := r.loggedIn(t)
@@ -286,11 +282,9 @@ func TestChatEscalateInACaseWakeNamesTheCase(t *testing.T) {
 	equal(t, "filings", filed, 0)
 }
 
-// An escalation about a card that already asks the human in Needs you
-// files no second card: the card's own ask, a helper's on it, or a human
-// card the chat filed about it. The refusal names the card that asks and
-// its question, and the two ways on. An ask still on its rungs, or one
-// about another card, files.
+// An escalation about a card that already asks the human in Needs you files no second card.
+// The refusal names the card that asks, and an ask still on its rungs, or one about
+// another card, files.
 func TestChatEscalateAboutACardThatAsksFilesNone(t *testing.T) {
 	r, _, _ := newChatRig(t)
 	_, s := r.loggedIn(t)
@@ -339,10 +333,8 @@ func TestChatEscalateAboutACardThatAsksFilesNone(t *testing.T) {
 		[]any{"Filed the escalation as #42 in Needs you; the inbox carries it to the project's humans with its choices.", error(nil), []string{"t-e"}})
 }
 
-// An answer that approves a merge needs an approver, as the board's
-// button and the chat's tool do: a writer on the notify list who presses
-// Approve on the merge case's face hears the refusal, and the request
-// stays pending.
+// An answer that approves a merge needs an approver, as the board's button and the chat's
+// tool do. A writer who presses Approve hears the refusal and the request stays pending.
 func TestChatAnswerNeedsAnApprover(t *testing.T) {
 	r, _ := newReadsRig(t)
 	r.ledger.approvers = []string{"alice"}
@@ -382,10 +374,8 @@ func TestChatAnswerNeedsAnApprover(t *testing.T) {
 	equal(t, "the request", r.approvals.rows[len(r.approvals.rows)-1].Status, "pending")
 }
 
-// The answer row of a question factoryd withdrew answers nothing (roadmap
-// 246): card #13 waits on a later question, and a press on the withdrawn
-// one's row says it needs no answer and posts no comment, where the card
-// waiting on a human again would take it as the later question's answer.
+// The answer row of a question factoryd withdrew answers nothing. A press on it says it needs
+// no answer and posts no comment, as the card waits on a later question.
 func TestChatAnswerRowOfAWithdrawnQuestion(t *testing.T) {
 	r, chat, _ := newChatRig(t)
 	ck, s := r.loggedIn(t)
@@ -416,10 +406,9 @@ func TestChatAnswerRowOfAWithdrawnQuestion(t *testing.T) {
 	}
 }
 
-// An answer while a turn runs in its thread waits behind the turn as a
-// second message does (roadmap 263): its rows are stored queued at once,
-// the turn's retry after a forced compaction does not read them as its
-// own, and they land after the turn's rows when it ends.
+// An answer while a turn runs in its thread waits behind the turn as a second message does.
+// Its rows are stored queued, the turn's retry does not read them as its own, and they land
+// after the turn's rows.
 func TestChatAnswerWaitsBehindTheTurn(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
@@ -519,11 +508,9 @@ func pressAnswer(t *testing.T, inbox bool, m factoryd.ChatMessage, choice, reply
 	return answerPress{conv: m.Conversation, code: code, events: events, takes: chat.takes, chat: chat, g: g}
 }
 
-// An ask that binds nothing answers through /chat/answer in the inbox,
-// which takes presses only, and in a thread of the human's own alike: the
-// press lands the human's row with the choice, and the agent's turn reads
-// it as their answer. A row with no binding asks the proposals' store
-// nothing.
+// An ask that binds nothing answers through /chat/answer in the inbox, which takes presses
+// only, and in a thread of the human's own alike. A row with no binding asks the proposals'
+// store nothing.
 func TestChatAnswerPressesAnUnboundAsk(t *testing.T) {
 	for _, inbox := range []bool{true, false} {
 		p := pressAnswer(t, inbox, factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessageAsk,
@@ -538,10 +525,8 @@ func TestChatAnswerPressesAnUnboundAsk(t *testing.T) {
 	}
 }
 
-// A poke's choices answer through /chat/answer as an ask's do: a press
-// lands the human's row and the agent's turn reads it, the proposals'
-// store asked nothing; a choice the poke does not offer is refused,
-// nothing stored.
+// A poke's choices answer through /chat/answer as an ask's do. A press lands the human's row
+// and the agent's turn reads it, and a choice the poke does not offer is refused.
 func TestChatAnswerPressesAPokeChoiceInTheInbox(t *testing.T) {
 	poke := failedPoke("t-r", 11)
 	p := pressAnswer(t, true, poke, "Try the failed card again", "I filed it again.")
@@ -591,10 +576,8 @@ func TestChatRerunsAFactoryPullRequestsChecks(t *testing.T) {
 		"GET /api/v1/repos/sf/code/commits/abc123/status Bearer access-1", "SIGNAL rerun_checks t-m #9 by factory-chat"})
 }
 
-// A chat turn's board read carries a red-checks merge request's healed
-// head (#1013) read as the chat's own actor: the turn that opens the
-// conversation reads the head's current checks as the member who chats,
-// the one forge call the turn makes.
+// A chat turn's board read carries a red-checks merge request's healed head, read as the
+// chat's own actor with the one forge call the turn makes.
 func TestChatTurnReadsAHealedHeadAsItsOwnActor(t *testing.T) {
 	r, _, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
@@ -608,11 +591,8 @@ func TestChatTurnReadsAHealedHeadAsItsOwnActor(t *testing.T) {
 	equal(t, "the calls", r.fg.calls, []string{"GET /api/v1/repos/sf/code/commits/abc123/status Bearer access-1"})
 }
 
-// The chat renders each poke row's derived state (the
-// notification-settling concept): a settled ask carries its reason line,
-// an inform recedes once the thread was read, an open ask stays bare, and
-// the switcher's badge splits into the asks that need the member and the
-// rows that are new.
+// The chat renders each poke row's derived state. A settled ask carries its reason line, and
+// the switcher's badge splits into the asks that need the human and the rows that are new.
 func TestChatSettlesRows(t *testing.T) {
 	r, chat, _ := newChatRig(t)
 	ck, _ := r.loggedIn(t)
@@ -683,11 +663,9 @@ func TestChatSettlesRows(t *testing.T) {
 		[]bool{msgs[2].Settled, msgs[2].Reason == "seen", msgs[3].Settled, msgs[3].Reason == ""}, []bool{true, true, false, true})
 }
 
-// Clear old (the chat's sweep): the marker hides the thread's old rows
-// from the human's view, the record keeps them, and an open ask or a
-// poke whose buttons still apply stays whatever the marker says, so
-// nothing that needs the human disappears; once its card moved on, the
-// poke goes with the rest.
+// The clear old marker hides the thread's old rows from the human's view, and the record
+// keeps them. An open ask or a poke whose buttons still apply stays, and a poke whose
+// card moved on goes with the rest.
 func TestChatClearsOldRows(t *testing.T) {
 	r, chat, _ := newChatRig(t)
 	ck, s := r.loggedIn(t)

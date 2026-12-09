@@ -23,10 +23,9 @@ func parentTask() Task {
 		IssueNumber: 5, Author: "visitor", Source: "webhook", Track: policy.TrackDirect, RequiredCapabilities: []string{policy.ClassCoder}}
 }
 
-// A report session holds the read token only: no push token is minted,
-// the worker runs in report mode with its guide and no push URL; its last
-// message is kept on the report task, and a screening's goes to the card
-// and the timeline only, no comment.
+// A report session holds the read token only. No push token is minted, and the worker
+// runs in report mode with its guide and no push URL. Its last message is kept on the
+// report task, and a screening's goes to the card and the timeline only.
 func TestRunReportHoldsTheReadTokenOnly(t *testing.T) {
 	report := Task{ID: "t1", Status: "running", Objective: "the slug breaks on BAD000", Repository: "sf/r", SHA: "abc123", Process: "maintenance",
 		Parent: "t-parent", Source: SourceScreening, Track: policy.TrackDirect, Author: "visitor", RequiredCapabilities: []string{policy.ClassAnalyzer}, BudgetEUR: 2}
@@ -283,11 +282,9 @@ func TestReconcileTellsAReportTask(t *testing.T) {
 	}
 }
 
-// A report card's run restarted after the console answered its stops gets
-// the answers back from Reconcile, as a work card gets its issue comments:
-// the note of each resolved case, tagged with the stop's question and the
-// day it was answered, oldest case first. A resolution that came with a
-// comment, a withdrawal and an open case give none.
+// A report card's run restarted after the console answered its stops gets the answers
+// back from Reconcile. Each resolved case gives its note, tagged with the stop's question
+// and the day, oldest first. A resolution with a comment, a withdrawal and an open case give none.
 func TestReconcileRebuildsAReportCardsAnswers(t *testing.T) {
 	report := Task{ID: "t1", Status: "waiting-human", Repository: "sf/r", Parent: "t-parent", Source: SourceScreening, Track: policy.TrackDirect}
 	runner, _, _, store := soloRig(t, report)
@@ -316,10 +313,9 @@ func TestReconcileRebuildsAReportCardsAnswers(t *testing.T) {
 	}
 }
 
-// A report card whose stop's case is still open tells the run its
-// question and choices, the stop it waits on; with the case resolved it
-// tells none. A cap's stop, opened at 20:43 on the day cap, also tells
-// the cap's wait: its reason and the UTC day's turn at 00:00.
+// A report card whose stop's case is still open tells the run its question and choices.
+// With the case resolved it tells none. A cap's stop also tells the cap's wait, its reason
+// and the day's turn.
 func TestReconcileTellsAReportCardsOpenStop(t *testing.T) {
 	report := Task{ID: "t1", Status: "waiting-human", Repository: "sf/r", Parent: "t-parent", Source: SourceScreening, Track: policy.TrackDirect}
 	runner, _, _, store := soloRig(t, report)
@@ -386,12 +382,9 @@ func screenerRig(t *testing.T, ll *fakeLiteLLM) (*Runner, *fakeStore, *fakeObjec
 	return r, store, objects
 }
 
-// ScreenAnswer asks the label model yes or no on the task's account,
-// purpose answer-screener: the step's paragraph, the screening's criteria
-// and the answer's markers and the question, the answer sanitised between
-// the markers. Suspect at 0.98 stands over 0.7: the reason is code's line,
-// and the verdict opens a screening alert beside the issue screening's
-// judged one.
+// ScreenAnswer asks the label model yes or no on the task's account, with the step's
+// paragraph, the screening's criteria and the question, the answer sanitised between
+// markers. A suspect verdict above the threshold opens a screening alert.
 func TestScreenAnswerAsksTheLabelModel(t *testing.T) {
 	ll := &fakeLiteLLM{labels: []string{`{"choice":"false","p":0.98}`}}
 	r, store, objects := screenerRig(t, ll)
@@ -472,10 +465,9 @@ func TestScreenAnswerOfACutAnswerIsSuspect(t *testing.T) {
 	}
 }
 
-// A task leaves waiting-poster when its author's answer is screened
-// suspect, or when a cap is reached right after the answer: Escalate asks
-// a human, and the cap's verify takes the branch's unjudged head into
-// review.
+// A task leaves waiting-poster when its author's answer is screened suspect, or when a
+// cap is reached right after the answer. Escalate asks a human, and the cap's verify takes
+// the branch's unjudged head into review.
 func TestWaitingPosterMovesToAHumanOrToReview(t *testing.T) {
 	for _, to := range []string{"waiting-human", "in-review"} {
 		fj := &prForgejo{labels: map[int64][]string{4: {"agent", "state/waiting-poster"}}}
@@ -672,19 +664,9 @@ func TestRunReportCarriesTheAnswersToItsSession(t *testing.T) {
 	}
 }
 
-// Hand-derived from report tasks that outlived their cards: a human closed
-// card t-card while its screening task t-frozen waited frozen to the
-// provider's reset, card t-failed failed under its screening t-screen,
-// whose run completed while its row stayed queued, a human closed plan
-// t-plan while its prover t-prove waited, and t-card's second report task
-// t-closing stands in closing with its run gone. The heal pass reads the
-// rows and ends each of the four closed, with the reason that its card is
-// gone, whatever became of its run, and sends issue_closed, the factory's
-// own close, to each run that did not complete, so that run stops. It ends
-// none of: a report task that is final, a work card a plan cut, the
-// report task of a card that lives, the prover of a done plan, which
-// still writes its proofs, and the prover of a failed plan, which a
-// replan takes up again.
+// The heal pass ends each open report task whose card is gone as closed, with that reason,
+// and sends issue_closed to each run that did not complete. It ends no final report task,
+// no work card a plan cut, no report task of a living card and no prover a replan may take up.
 func TestHealPassEndsTheOpenReportTasksOfAnEndedCard(t *testing.T) {
 	ctx := context.Background()
 	store := newFakeStore()
@@ -746,14 +728,9 @@ func TestHealPassEndsTheOpenReportTasksOfAnEndedCard(t *testing.T) {
 	}
 }
 
-// Hand-derived from a card that lives again: card t-card closed while its
-// screening task t-frozen ran, which the heal pass ended closed. A replan
-// revives the card, and its new run asks for its screening. The closed
-// report task is opened again, queued with a new run, and the wait ends
-// with the report that run writes. A report task that ends closed under
-// the wait, as when the heal pass read the card's row before the revival,
-// is opened once more. A report task a human closed stands as the report's
-// answer: the wait takes it closed and starts no run.
+// A replan that revives a card whose report task the heal pass closed opens that task
+// again, queued with a new run, and the wait ends with the new report. A report task a
+// human closed stands as the answer, and the wait takes it closed and starts no run.
 func TestAwaitReportOpensAClosedReportAgain(t *testing.T) {
 	ctx := context.Background()
 	store := newFakeStore()
@@ -790,11 +767,9 @@ func TestAwaitReportOpensAClosedReportAgain(t *testing.T) {
 	}
 }
 
-// file_screening stores a clear or suspect verdict as the screening task's
-// summary, canonical: reasons trimmed, a clear verdict with none. It
-// refuses any other verdict by naming the two, a suspect one with no
-// reason, a field the answer type lacks, a task that is no screening and
-// one that is not running.
+// file_screening stores a clear or suspect verdict as the screening task's summary, with
+// reasons trimmed. It refuses any other verdict, a suspect one with no reason, an unknown
+// field, a task that is no screening and one that is not running.
 func TestFileScreeningAnswer(t *testing.T) {
 	report := Task{ID: "t1", Status: "running", Repository: "sf/r", Parent: "t-parent", Source: SourceScreening,
 		RequiredCapabilities: []string{policy.ClassAnalyzer}, Track: policy.TrackDirect}
@@ -845,12 +820,9 @@ func TestFileScreeningAnswer(t *testing.T) {
 	}
 }
 
-// file_repro stores a coding session's reproduction on its task, the last
-// filing standing whole. It refuses a filing with both or neither of
-// command and not_reproduced, in_test without a command, a command that
-// leaves the checkout or creates a worktree, a command on a card whose
-// issue carries one or that no alert filed, an unknown field and a task
-// that is not running. A not_reproduced fault is taken on every card.
+// file_repro stores a coding session's reproduction on its task, the last filing standing
+// whole. It refuses a filing with both or neither of command and not_reproduced, in_test
+// without a command, an unsafe command, an unknown field and a task that is not running.
 func TestFileReproAnswer(t *testing.T) {
 	alert := Task{ID: "t-alert", Status: "running", Repository: "sf/r", Source: SourceAlert, Track: policy.TrackDirect}
 	runner, _, _, store := soloRig(t, alert)

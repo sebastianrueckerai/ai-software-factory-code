@@ -89,14 +89,9 @@ func stopOf(t *testing.T, events []string) (budgetEvent, map[string]json.RawMess
 	return got, keys
 }
 
-// The gateway's refused_budget on a chat call with crumbs left (14.96 of
-// 15 spent) ends the turn on a stop row of kind budget, its first line
-// plain and the gateway's reason the next, and the stream carries the row
-// with the fund state: the budget, the spend, the fund suggested (a spend
-// of nothing over the week suggests the floor of 1) and the approver's
-// right to fund. The first refusal records the stop once, the
-// chat_budget_spent event on the month's chat task; the second, while the
-// chat stands stopped, records none, and GET /chat offers the fund.
+// The gateway's refused_budget on a chat call ends the turn on a stop row of kind budget.
+// The stream carries the row with the fund state. The first refusal records the stop
+// once, and a second while the chat stands stopped records none.
 func TestChatBudgetStopIsARowAndOneAsk(t *testing.T) {
 	r, _, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
@@ -193,12 +188,9 @@ func TestChatCapStopNamesTheCap(t *testing.T) {
 	}
 }
 
-// The stop stands while the chat task's budget is not above the budget it
-// recorded: the board's cell and GET /chat's fund say so. A fund from the
-// board lifts it, the stop row settles as funded, and the stopped turn
-// goes on by itself; a later stop is lifted by a raise of the policy's
-// monthly budget, which the month's task takes at its next ensure, that
-// stop row settling as moved on.
+// The stop stands while the chat task's budget is not above the budget it recorded. A
+// fund from the board lifts it and the stopped turn goes on by itself. A raise of the
+// policy's monthly budget lifts a later stop too.
 func TestChatStopLiftsOnAFundOrAPolicyRaise(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	chat.now = time.Now
@@ -247,10 +239,8 @@ func TestChatStopLiftsOnAFundOrAPolicyRaise(t *testing.T) {
 	}
 }
 
-// Fund the chat raises the budget by the stated amount and lands as the
-// raise's one event row, whether the chat stands stopped, its cell and
-// form on the board, or still has money left: raising before the money
-// runs out is allowed.
+// Fund the chat raises the budget by the stated amount and lands as one event row. It
+// works whether the chat stands stopped or still has money left.
 func TestChatFundRaisesTheChatBudget(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -331,10 +321,9 @@ func TestChatFundRefusesWhatIsNoRaise(t *testing.T) {
 	}
 }
 
-// Funding the chat is an approver's action, from the board and from the
-// chat alike: a plain writer of the project is refused with the role's
-// words, raises nothing and writes no row; their board carries the
-// stopped cell but no form, and their chat the line of who may fund.
+// Funding the chat is an approver's action, from the board and from the chat alike. A
+// plain writer is refused with the role's words and writes no row. Their board shows no
+// form and their chat shows who may fund.
 func TestChatFundIsAnApproversAction(t *testing.T) {
 	r, _, _ := newChatRig(t)
 	r.repoWriters["sf/code"] = []string{"sebastian", "morgan"}
@@ -362,11 +351,9 @@ func TestChatFundIsAnApproversAction(t *testing.T) {
 	}
 }
 
-// Fund and go on in a stopped thread raises the chat's budget, streams
-// the raise's line and goes on with that thread's turn, whose context
-// leaves the stop row out and ends on the message it stopped at. Every
-// other stopped thread goes on by itself; a thread whose newest row is no
-// stop stays as it was. Pressed where no turn stopped, it raises and ends.
+// Fund and go on in a stopped thread raises the chat's budget and goes on with that
+// thread's turn, whose context leaves the stop row out. Every other stopped thread goes
+// on by itself. Pressed where no turn stopped, it raises and ends.
 func TestChatFundAndGoResumesTheStoppedTurns(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	chat.now = time.Now
@@ -422,11 +409,9 @@ func TestChatFundAndGoResumesTheStoppedTurns(t *testing.T) {
 	}
 }
 
-// The chat's stop opens one human card at the moment of the first refusal,
-// whichever turn meets it first: a wake turn of the budget of 50 EUR spent
-// files the card for the chat task and its budget; the next wake, refused
-// before any row, a human's message answered with the stop, and a second
-// stop at the same budget file no second card.
+// The chat's stop opens one human card at the moment of the first refusal, whichever turn
+// meets it first. Later refusals and a second stop at the same budget file no second
+// card.
 func TestChatBudgetStopFilesOneCard(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
@@ -467,10 +452,8 @@ func TestChatBudgetStopFilesOneCard(t *testing.T) {
 	}
 }
 
-// A card that fails to file changes nothing of the stop: the turn ends on
-// the stop row, the stop is recorded once, and the chat reads as stopped,
-// with the fund offered. The filing is factoryd's loop's to retry, so a
-// later refusal files nothing.
+// A card that fails to file changes nothing of the stop. The turn ends on the stop row,
+// the stop is recorded once, and the fund is offered. A later refusal files nothing.
 func TestChatBudgetStopStandsWhenTheCardFails(t *testing.T) {
 	r, _, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
@@ -596,13 +579,9 @@ func fundRowIn(t *testing.T, page string) (head, row []string, field int, value,
 	return head, row, field, htmlAttr(cash, "value"), labels[htmlAttr(cash, "id")], notes, then
 }
 
-// "Add money to the chat" opens the chat's money row alone: the chat spent
-// 14.96 of its 15.00 EUR, so 15.00 - 14.96 = 0.04 EUR is left; the EUR
-// field stands in the adds column at the card's 15.00, so the chat then
-// has 0.04 + 15.00 = 15.04 EUR; the project has 40.00 EUR left this month.
-// The then figure follows the amount, read as the press reads it: 2.50
-// EUR leaves 0.04 + 2.50 = 2.54 EUR, an empty field is the card's 15.00,
-// and 0 adds nothing.
+// "Add money to the chat" opens the chat's money row alone. The EUR field stands at the
+// card's amount, and the figure of what the chat then has follows the amount as the
+// press reads it. An empty field is the card's amount, and 0 adds nothing.
 func TestTheChatBudgetCardShowsTheMoneyRow(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
@@ -661,10 +640,9 @@ func TestTheChatBudgetCardShowsTheMoneyRow(t *testing.T) {
 	}
 }
 
-// The panel's Reset frees the policy's monthly figure again: a chat that
-// spent 14.96 of 15 EUR has 0.04 free, so the Reset of the 10 EUR budget
-// adds 9.96 to make 24.96, lifts the stop and records the fund. A second
-// press finds 10 EUR free and is refused.
+// The panel's Reset frees the policy's monthly figure again. It adds what the chat lacks
+// to reach the figure, lifts the stop and records the fund. A second press finds the
+// figure free and is refused.
 func TestChatResetFreesTheMonthlyFigure(t *testing.T) {
 	r := newRig(t)
 	ck, s := r.loggedIn(t)

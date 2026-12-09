@@ -11,11 +11,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// The provider's wait keeps a case on its rung: its rung-2 step stays in
-// progress with no due and the provider's words, its case open with no
-// wake, so the monitor's expiry and its wake end nothing at the due that
-// was; a second refusal keeps when the wait began and takes the newer
-// words. The answer tool then ends the step as it ends any rung-2 step.
+// The provider's wait keeps a case on its rung: its rung-2 step stays in progress with no due
+// and its case stays open with no wake. A second refusal keeps when the wait began and takes the
+// newer words. The answer tool then ends the step as it ends any rung-2 step.
 func TestWaitOnProviderKeepsTheCaseOnItsRungPG(t *testing.T) {
 	g, id := refusedTrip(t)
 	ctx := context.Background()
@@ -55,11 +53,9 @@ func TestWaitOnProviderKeepsTheCaseOnItsRungPG(t *testing.T) {
 	}
 }
 
-// The outage pass reads a project's wait: a rung-2 step still running to
-// its due waits too, so none expires to a face of its own, and no card is
-// filed before the bound. Once a call on big answers, both steps get a due
-// a rung's answer bound ahead with their cases' wakes and a case_climbed
-// row each, and the Waker wakes rung 2 on both cases.
+// The outage pass reads a project's wait: a rung-2 step still running to its due waits too, so
+// none expires and no card is filed early. Once a call on big answers, both steps get a due, a
+// wake and a case_climbed row, and the Waker wakes rung 2 on both cases.
 func TestProviderOutagePassRearmsTheWaitsWhenBigAnswersPG(t *testing.T) {
 	g, w, starter := rungTwoRig(t, policy.JudgmentAlways)
 	ctx := context.Background()

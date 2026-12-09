@@ -358,14 +358,9 @@ func TestHolds(t *testing.T) {
 	}
 }
 
-// An estimate of calls not yet made reads the ref's history: without a
-// settled call of its own task on the ref, Earlier is the ref's newest
-// settled call of any task (c's, 514 tokens in 2,048 bytes; d's row has no
-// usage, another ref's does not count), and the mean output of the ref's
-// settled calls is (6,000 + 10,000) / 2 = 8,000. The task's own call then
-// calibrates it, and the mean is (6,000 + 10,000 + 2,000) / 3 = 6,000. Of
-// 101 calls on audit/big only the newest 100 count: 1,000 each, the
-// oldest's 100,000 left out. A ref without a call has neither.
+// An estimate of calls not yet made reads the ref's history. Without a settled call of
+// its own task on the ref, the newest settled call of any task on the ref calibrates it,
+// and the mean over those rows is the estimate. Only the newest 100 calls count.
 func TestCalibrateEstimateReadsTheRef(t *testing.T) {
 	db := testDB(t)
 	ctx := context.Background()
@@ -402,14 +397,9 @@ func TestCalibrateEstimateReadsTheRef(t *testing.T) {
 	}
 }
 
-// A model call's ledger row keeps its usage and request bytes, and the
-// task's next hold on the same ref calibrates from the newest row with
-// usage (the figures of TestFitCalibrated); a row without usage, another
-// ref's and another task's do not count. The cache floor is measured on
-// the ref's calls that followed an earlier call of their task: none
-// measured prices the prefix at the input price, a floor of the whole
-// prefix keeps the cache-read price, and one call served half its prefix
-// halves it. Another ref's calls measure no floor of this one.
+// A call's ledger row keeps its usage and request bytes, and the task's next hold on
+// the same ref calibrates from the newest row with usage. Rows without usage and rows of
+// another ref or task do not count. The cache floor is measured per ref, never across refs.
 func TestModelHoldCalibrates(t *testing.T) {
 	db := testDB(t)
 	ctx := context.Background()
@@ -475,21 +465,9 @@ func TestModelHoldCalibrates(t *testing.T) {
 	}
 }
 
-// A session's opening is every model call that started before its first
-// one ended (roadmap 243): s-a's three calls, its side call on
-// small on its own alias, not a4, started after a1 ended; s-b's
-// one. s-c's first call was on small, so its call after
-// the climb opens nothing on big; s-d's first call, a swept
-// hold, has no measure, so s-d counts none; factoryd's calls, rows from
-// before the session and a late release without a hold count none either.
-// The window reads o's own rows (ReadOpening scopes the task: another
-// task's openings are no hold of its). Newest first, by the first call.
-// Without an opening on the ref every ref's count of the task's own
-// sessions, a call on its session's first call's alias read as on the
-// ref; on a task's ledger without one there is none. Of the newest
-// openingSessions sessions alone: s-old counts until a twentieth newer
-// session opens. A released call's row keeps its hold's session, start and
-// asked output, and each call carries its alias's calibration for the task.
+// A session's opening is every model call that started before its first call ended.
+// The count covers the task's own sessions alone, the newest sessions first, and each
+// call keeps its hold's session, start and asked output.
 func TestOpeningIsWhatASessionStartsBeforeItsFirstCallEnds(t *testing.T) {
 	db := testDB(t)
 	ctx := context.Background()
@@ -565,14 +543,9 @@ func TestOpeningIsWhatASessionStartsBeforeItsFirstCallEnds(t *testing.T) {
 	opening("coding-held", Opening{Sessions: [][]OpeningCall{{{Ref: "coding-held", Bytes: 44342, WantOut: 24576, Earlier: Usage{PromptTokens: 10144, BodyBytes: 44342}}}}})
 }
 
-// The window reads the task's own sessions alone (roadmap 243): a task's
-// first session prices on its own openings, never another task's, in the
-// ref-scoped window and the any-ref fallback alike. own-a's two cheap
-// sessions on the ref beside own-b's three newer expensive ones on the
-// same ref: own-a reads its two alone, own-b its three, newest first, and
-// own-c, with no row of its own, reads none of them — on the ref and on
-// one it never called, where the fallback stays inside the task's own
-// rows too.
+// The opening window reads the task's own sessions alone. A task's first session prices
+// on its own openings, never another task's, in the ref-scoped window and the any-ref
+// fallback alike.
 func TestReadOpeningWindowsTheTasksOwnSessions(t *testing.T) {
 	db := testDB(t)
 	ctx := context.Background()
@@ -749,11 +722,8 @@ func TestHoldsConcurrent(t *testing.T) {
 	}
 }
 
-// The month is the UTC calendar month over the ledger, standing lines left
-// out, less every outstanding hold. Hand-derived: 30 EUR on the previous
-// month's last day and 10 EUR of a standing line do not count; 0.03 on the
-// 1st and 0.01 today do, so a cap of 0.05 leaves 0.01, and another task's
-// hold of 0.005 leaves 0.005 free: 1250 output tokens at 4e-6.
+// The month is the UTC calendar month over the ledger, standing lines left out, less
+// every outstanding hold of other tasks. Earlier months and standing lines do not count.
 func TestMonthHeadroom(t *testing.T) {
 	db := testDB(t)
 	ctx := context.Background()
@@ -787,13 +757,9 @@ func TestMonthHeadroom(t *testing.T) {
 	}
 }
 
-// LedgerEnforced reads what the caps count: the day's and the month's
-// ledger spend with every outstanding hold, standing lines left out, the
-// premium figure on Premium rows alone. Hand-derived: 30 EUR on the
-// previous month's last day and a 10 EUR standing line count nowhere,
-// today's 0.01 counts once, and the holds 0.005 and a Premium 0.02 raise
-// the day and the month to 0.035, the premium to 0.02 alone — the figures
-// a cap stops at. Earlier days of the month count too (TestMonthHeadroom).
+// LedgerEnforced reads what the caps count: the day's and the month's ledger spend with
+// every outstanding hold, standing lines left out, and the premium figure on Premium
+// rows alone.
 func TestLedgerEnforcedCountsTheHolds(t *testing.T) {
 	db := testDB(t)
 	ctx := context.Background()
@@ -814,14 +780,9 @@ func TestLedgerEnforcedCountsTheHolds(t *testing.T) {
 	}
 }
 
-// A project's month cap (budget.month_eur in its file) bounds its tasks
-// together: the cap less the month's ledger rows of the tasks of its
-// repository, earlier months left out, less their outstanding holds; a
-// standing line (task id standing:<repository>) joins no task. Hand-derived:
-// p/p's cap 1.00, its task o spent 0.90
-// this month (and 5 last month); a has budget 2, the day cap is 20 and the
-// month 50, so a's headroom is task 2, day 19.10, month 49.10, project
-// 0.10. Task b of q/q has no cap and the same numbers.
+// A project's month cap bounds its tasks together: the cap less the month's ledger rows
+// and outstanding holds of the tasks of its repository. Earlier months and standing
+// lines count for no task. A project without a cap has no project bound.
 func TestProjectCapBoundsHeadroom(t *testing.T) {
 	db := testDB(t)
 	ctx := context.Background()
@@ -913,11 +874,8 @@ func TestNoProjectQueryWithoutACap(t *testing.T) {
 	}
 }
 
-// The day and the month are UTC whatever the session's zone. Hand-derived
-// at 2026-10-01 05:00 UTC, 2026-09-30 22:00 in Los Angeles: 30 EUR on
-// 2026-09-30 is neither today nor this month; 0.04 on 2026-10-01 is both,
-// so a month cap of 0.05 leaves 0.01, 2500 tokens at 4e-6. Read in the
-// session's zone, the 30 EUR would count and refuse the call.
+// The day and the month are UTC whatever the session's zone. Spend booked on the
+// previous UTC day counts for neither, even when the local date matches.
 func TestHeadroomIsUTC(t *testing.T) {
 	testDB(t)
 	u, err := url.Parse(schematest.DSN(t, "policy"))
@@ -960,10 +918,8 @@ func TestHeadroomIsUTC(t *testing.T) {
 
 func near(a, b float64) bool { return a-b < 1e-12 && b-a < 1e-12 }
 
-// A task that is not working (queued, waiting-human, closing, done, failed)
-// takes no hold, even if a caller forgot to check: settlement relies on
-// finished tasks taking none. running and in-review (the gates' model
-// review) do.
+// A task that is not working holds no budget for its calls. Only working tasks and the
+// label steps before a session take holds.
 func TestHoldsOnlyForWorkingTasks(t *testing.T) {
 	db := testDB(t)
 	ctx := context.Background()
@@ -990,10 +946,9 @@ func TestHoldsOnlyForWorkingTasks(t *testing.T) {
 	}
 }
 
-// factoryd's label steps run for a card before its session: a queued
-// card's sizing and a card's screened answer while it waits on its poster
-// take their holds, on the label model and on the chat model below it; a
-// queued card's review and a sandbox's call take none.
+// factoryd's label steps run for a card before its session. A queued card's sizing and
+// a screened answer take holds, on the label model and on the chat model below it.
+// A queued card's review and a sandbox's call take none.
 func TestHoldsForTheLabelStepsBeforeASession(t *testing.T) {
 	db := testDB(t)
 	ctx := context.Background()
@@ -1020,10 +975,9 @@ func TestHoldsForTheLabelStepsBeforeASession(t *testing.T) {
 	}
 }
 
-// A finished plan's own review (its criteria card, the delta round) takes a
-// hold on a done task and reopens its final settlement, which then books the
-// call; no other purpose, the brief included, no sandbox call and no other
-// finished status does, and a refused hold leaves the settlement as it was.
+// A finished plan's own review takes a hold on a done task and reopens its final
+// settlement. No other purpose and no sandbox call does, and a refused hold leaves the
+// settlement as it was.
 func TestHoldsForTheCallsOnADoneTask(t *testing.T) {
 	db := testDB(t)
 	ctx := context.Background()
@@ -1066,14 +1020,9 @@ func TestHoldsForTheCallsOnADoneTask(t *testing.T) {
 	}
 }
 
-// A call cut by a restart never releases its hold: the sweep books it and
-// writes the call's audit row, decision swept, so every booked call has
-// one (#276's security-audit call, cut by the roll of 0de8a61 at 23:18:15Z,
-// had none). Kind and alias come from the hold's ref: purpose/alias for a
-// factoryd call, the alias for an agent's, the tool's name for a tool call;
-// the author is the task's issue author (roadmap 41). Each booked row
-// keeps its hold's session, the agent's model and tool calls theirs,
-// factoryd's none, and its start.
+// A call cut by a restart never releases its hold. The sweep books it and writes the
+// call's audit row with decision swept, so every booked call has one. Kind, alias,
+// author, session and start come from the hold.
 func TestSweepWritesAnAuditRowPerHold(t *testing.T) {
 	db := testDB(t)
 	ctx := context.Background()
@@ -1124,10 +1073,8 @@ func TestSweepWritesAnAuditRowPerHold(t *testing.T) {
 	}
 }
 
-// A cap is hit when the gateway refused a call at it in the cap's current
-// UTC period. Hand-derived: yesterday's day refusal is outside today, so
-// DayHit is false and then true once today's row lands; last month's month
-// refusal never counts, this month's does; the premium cap has no row.
+// A cap is hit when the gateway refused a call at it in the cap's current UTC period.
+// Refusals of an earlier day or month never count, and the premium cap has no row.
 func TestLedgerEnforcedHits(t *testing.T) {
 	db := testDB(t)
 	ctx := context.Background()
@@ -1238,11 +1185,8 @@ func runningTasks(t *testing.T, db *sql.DB, repositories map[string]string) {
 	}
 }
 
-// A day reset restarts the day's count at the press; DayAll keeps the
-// whole day. Hand-derived: 12.00 at 09:00 and 7.62 at 13:00 are the count
-// the 14:02 press ends, 19.62; the 0.40 booked at 14:10 is the count after
-// it, 20.02 the day's whole spend and the month's count, and a day cap of
-// 100 leaves 99.60.
+// A day reset restarts the day's count at the press, while DayAll keeps the whole day.
+// Spend booked after the press forms the new count.
 func TestResetRestartsTheDayCount(t *testing.T) {
 	db := testDB(t)
 	runningTasks(t, db, map[string]string{"t": ""})
@@ -1267,10 +1211,8 @@ func TestResetRestartsTheDayCount(t *testing.T) {
 	}
 }
 
-// A reset forgives the ledger's rows, never an outstanding hold: the hold
-// is spend still to come. Hand-derived: 5.00 booked at 10:00 and a hold of
-// 3.00 make the count 8.00 at the press; after it the hold alone counts,
-// 3.00, and a day cap of 100 leaves 97.00.
+// A reset forgives the ledger's rows, never an outstanding hold, because the hold is
+// spend still to come.
 func TestResetKeepsHolds(t *testing.T) {
 	db := testDB(t)
 	runningTasks(t, db, map[string]string{"t": ""})
@@ -1290,14 +1232,8 @@ func TestResetKeepsHolds(t *testing.T) {
 	}
 }
 
-// A premium reset restarts the premium count alone, which the gateway's
-// premium headroom reads too. Hand-derived: an agent's 30.00 at 09:00 and
-// factoryd's review 12.00 at 13:00 on Premium, 5.00 on another alias at
-// 10:00 and a premium hold of 2.00: the 14:02 press ends a count of 44.00.
-// The 3.00 on Premium at 14:10 and the hold are the count after it, 5.00,
-// of the month's 47.00 on Premium; the month counts all 50.00 and the
-// hold, 52.00, and has no reset. A premium cap of 50 leaves 45.00, a
-// month cap of 1000 leaves 948.00.
+// A premium reset restarts the premium count alone, which the gateway's premium
+// headroom reads too. The month's count and the other aliases keep their rows.
 func TestResetRestartsThePremiumCount(t *testing.T) {
 	db := testDB(t)
 	runningTasks(t, db, map[string]string{"t": ""})
@@ -1327,12 +1263,8 @@ func TestResetRestartsThePremiumCount(t *testing.T) {
 	}
 }
 
-// A reset of an earlier period moves no count of the current one.
-// Hand-derived at 2026-11-20 14:02: the day reset of 2026-11-19 23:00 and
-// the month and premium resets of 2026-10-31 18:00 are of earlier periods; today's 1.50
-// is the day, and with 2.00 of 2026-11-19 and 4.00 of 2026-11-03 the
-// month is 7.50; 8.00 of 2026-10-31 is October's. The day refusal of
-// 2026-11-19 23:30, after yesterday's reset, does not hit today.
+// A reset of an earlier period moves no count of the current one. Yesterday's day reset
+// and last month's month and premium resets leave today's counts whole.
 func TestResetOfAnEarlierPeriod(t *testing.T) {
 	db := testDB(t)
 	runningTasks(t, db, map[string]string{"t": ""})
@@ -1355,10 +1287,7 @@ func TestResetOfAnEarlierPeriod(t *testing.T) {
 	}
 }
 
-// The newest reset of the period starts the count. Hand-derived: presses
-// at 10:00 and 13:00 around rows of 1.00 at 09:00, 2.00 at 11:00 and 4.00
-// at 13:30: the count is 4.00 of the day's 7.00, and the 13:00 press ended
-// the count of 2.00 since 10:00.
+// The newest reset of the period starts the count. Rows before it are forgiven.
 func TestNewestResetCounts(t *testing.T) {
 	db := testDB(t)
 	runningTasks(t, db, map[string]string{"t": ""})
@@ -1378,11 +1307,8 @@ func TestNewestResetCounts(t *testing.T) {
 	}
 }
 
-// A cap is hit by a refusal since its count started: a reset clears the
-// day's and the premium's hit, the month's stays. Hand-derived: refusals
-// at 11:00 and the day's and the premium's resets at 12:00 leave the
-// month hit alone; the day's and the premium's refusals at 12:30 hit them
-// again.
+// A cap is hit by a refusal since its count started. A reset clears the day's and the
+// premium's hit, and the month's stays. A new refusal hits them again.
 func TestResetMovesTheHit(t *testing.T) {
 	db := testDB(t)
 	refuse := func(decision, at string) {
@@ -1408,10 +1334,8 @@ func TestResetMovesTheHit(t *testing.T) {
 	}
 }
 
-// A project reset moves its repository's count alone. Hand-derived: a's
-// task booked 3.00 and b's 5.00 at 09:00; the reset of a at 14:02 ends a
-// count of 3.00, and a's 0.50 at 14:10 leaves a cap of 10 at 9.50 for a,
-// 5.00 for b; the factory's month counts all 8.50 and has no reset.
+// A project reset moves its repository's count alone. Another repository's count and
+// the factory's month count do not move.
 func TestProjectResetScope(t *testing.T) {
 	db := testDB(t)
 	runningTasks(t, db, map[string]string{"ta": "a", "tb": "b"})
@@ -1452,10 +1376,8 @@ func TestResetCapRefuses(t *testing.T) {
 	}
 }
 
-// A press names the newest reset of its cap it saw: a second press on the
-// same view is refused with the reset that came first and writes no row,
-// and a press that saw it passes. Another cap's reset, another
-// repository's and one of an earlier period stay out of the check.
+// A press names the newest reset of its cap it saw. A second press on the same count
+// is refused. Another repository's reset and one of an earlier period stay out of the check.
 func TestResetRefusesAPressOnAnOlderCount(t *testing.T) {
 	db, ctx := testDB(t), context.Background()
 	rows := func(cap string) (n int) {
@@ -1505,10 +1427,9 @@ func TestCapResets(t *testing.T) {
 	}
 }
 
-// NewestCapReset is the newest reset of the cap, and of a project's
-// repository, in the cap's UTC period: yesterday's day reset and last
-// month's month and premium resets are none, the newer of two counts, and
-// another repository's stays out. A cap without a reset is an error.
+// NewestCapReset is the newest reset of the cap, and of a project's repository, in the
+// cap's UTC period. Resets of earlier periods and of other repositories are none, and a
+// cap without a reset is an error.
 func TestNewestCapReset(t *testing.T) {
 	db, ctx := testDB(t), context.Background()
 	clock(t, "2026-10-31 18:00")
@@ -1553,12 +1474,8 @@ func settle(t *testing.T, db *sql.DB, task, finished, at, eur string) {
 	}
 }
 
-// A reset forgives the rows of a task that finished before it, so the
-// final settlement that corrects them, booked after the press, stays out
-// of the new count; a count from the period's start keeps it. Hand-
-// derived: t booked 12.00 at 09:00 and finished at 12:00; the 14:02 press
-// ends a count of 12.00; u's 0.40 at 14:10 is the day's count, and t's
-// -1.00 settled at 14:30 leaves the month 11.40.
+// A reset forgives the rows of a task that finished before it, so the final settlement
+// that corrects them stays out of the new count. A count from the period's start keeps it.
 func TestResetForgivesAnEarlierTasksSettlement(t *testing.T) {
 	db := testDB(t)
 	runningTasks(t, db, map[string]string{"t": "", "u": ""})
@@ -1573,11 +1490,8 @@ func TestResetForgivesAnEarlierTasksSettlement(t *testing.T) {
 	}
 }
 
-// A negative settlement of a task that booked before the press corrects
-// rows the press forgave, so it stays out of the new count. Hand-derived:
-// t booked 2.00 at 13:00, the 14:02 press ends a count of 2.00, t books
-// 1.50 at 14:10, finishes at 14:20 and settles -1.00 at 14:40: the day's
-// count is 1.50 of the day's 2.50.
+// A negative settlement of a task that booked before the press corrects rows the press
+// forgave, so it stays out of the new count.
 func TestResetLeavesOutANegativeSettlementAcrossIt(t *testing.T) {
 	db := testDB(t)
 	runningTasks(t, db, map[string]string{"t": ""})
@@ -1592,14 +1506,9 @@ func TestResetLeavesOutANegativeSettlementAcrossIt(t *testing.T) {
 	}
 }
 
-// A task that finishes after the press settles into the new count, but
-// for a negative settlement of a task that booked before it; the day's,
-// the month's and the project's counts agree. Hand-derived, all in a's
-// tasks, the three caps reset at 14:02: t books 2.00 at 13:00 and 1.50 at
-// 14:10 and settles -1.00, out; u books 0.80 at 14:15 alone and settles
-// -0.30, in; v books 1.00 at 12:00 and 0.50 at 14:12 and settles +0.20,
-// in. The count is 1.50 + 0.80 - 0.30 + 0.50 + 0.20 = 2.70 of the whole
-// 4.70, and a project cap of 10 leaves 7.30.
+// A task that finishes after the press settles into the new count, except for a
+// negative settlement of a task that booked before it. The day's, the month's and the
+// project's counts agree.
 func TestResetCountsTheSettlementsOfItsCount(t *testing.T) {
 	db := testDB(t)
 	runningTasks(t, db, map[string]string{"t": "a", "u": "a", "v": "a"})

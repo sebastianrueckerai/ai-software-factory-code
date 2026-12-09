@@ -11,12 +11,9 @@ import (
 	"testing"
 )
 
-// Telegram's connect flow (roadmap 145) against a fake API: boot reads the
-// bot's name and points Telegram at the console's webhook with the
-// token-derived secret; /start binds a private chat with its one-time code
-// and says whose it is; /stop drops the bind; a group chat and a stray
-// message get nothing but the fixed line; a refused call never names the
-// token.
+// Telegram's connect flow against a fake API: boot points Telegram at the
+// console's webhook, /start binds a private chat with its one-time code, and /stop
+// drops the bind. Strays get the fixed line, and no refusal names the token.
 func TestTelegram(t *testing.T) {
 	var mu sync.Mutex
 	var calls []string

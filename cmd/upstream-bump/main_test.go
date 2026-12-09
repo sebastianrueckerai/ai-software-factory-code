@@ -32,9 +32,8 @@ func repo(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	files := map[string]string{
-		"upstream-images.txt": "# no image\n",
-		"upstream-files.txt":  opencodeLine,
-		"Dockerfile":          "", "Dockerfile.runner": "",
+		"upstream-images.txt": "# no image\n", "upstream-files.txt": opencodeLine,
+		"Dockerfile": "", "Dockerfile.runner": "",
 		"Dockerfile.sandbox": "ARG OPENCODE_VERSION=v1.19.5\n" +
 			"ADD --checksum=sha256:588310a336fa3b9df36b3f0225b26f679d453efaad0cf3d66c3651ef3ec1647a https://git.aisoftwarefactory.world/api/packages/upstream/generic/opencode/${OPENCODE_VERSION}/opencode-linux-x64.tar.gz /opencode.tar.gz\n",
 		"go.mod":                            "module m\n\ngo 1.26.0\n\nrequire golang.org/x/vuln v1.9.0 // indirect\n",

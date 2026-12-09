@@ -109,12 +109,9 @@ func edited(t *testing.T, in *Intake, fj *refusalForgejo) {
 	}
 }
 
-// An issue that names a roadmap item an open card builds gets one comment
-// naming that card and the way forward, and the state/refused label;
-// further heal passes and a restarted intake over the same store and
-// Forgejo add none. Once the holder closes, an edit without the refile
-// line is refused again, now told how to refile; an edit with the line
-// files the card and replaces the label.
+// An issue that names a roadmap item an open card builds gets one comment and
+// the state/refused label, and later passes add none. Once the holder closes,
+// an edit with the refile line files the card.
 func TestRefusedIssueIsToldOnceAndLeftBe(t *testing.T) {
 	fj := &refusalForgejo{body: "Build 66." + blk("roadmap_item: 66"), labels: []string{"agent"}}
 	forgejo := fj.serve(t)

@@ -240,12 +240,8 @@ func TestOpenCasesInListsOnlyTheRepositorysOpenCases(t *testing.T) {
 	}
 }
 
-// A wake on Postgres signals each card a live cap wait's case belongs to,
-// in any repository and whichever rung holds it, once: the month wait
-// rung 2 holds (t1), the day wait at the human (t2) and the card with a
-// project wait and a month wait (t3). It signals no resolved or withdrawn
-// wait (t4, t5), no live case of another kind (t6) and no done card's live
-// month wait (t7).
+// A wake on Postgres signals each card a live cap wait's case belongs to, once, in any repository and
+// whichever rung holds it. It signals no resolved or withdrawn wait, no case of another kind and no done card's wait.
 func TestCapWaitsWakeSignalsEveryLiveCapWait(t *testing.T) {
 	ctx := context.Background()
 	s := caseStore(t)
@@ -284,11 +280,8 @@ func TestCapWaitsWakeSignalsEveryLiveCapWait(t *testing.T) {
 	}
 }
 
-// The editor's read takes the live at_human cases of every kind whose edit
-// is missing or older than their newest ask, and no terminal mark: not an
-// open case, a terminal one, one edited on its newest ask, or a resolved
-// one; a case asked again after its edit is taken again. An edit reads
-// back whole and clears the mark.
+// The editor's read takes the live at_human cases whose edit is missing or older than their newest ask,
+// and no terminal one. A case asked again after its edit is taken again, and an edit reads back whole and clears the mark.
 func TestUneditedCases(t *testing.T) {
 	ctx := context.Background()
 	s := caseStore(t)
@@ -383,12 +376,8 @@ func TestUneditedCasesTakeAShareOfEachRepository(t *testing.T) {
 	}
 }
 
-// The door, ToHuman, is the one writer of at_human. It refuses a case of
-// kind other with only a step of rung 0, naming the case, its kind and the
-// action that fits, and leaves it open with its wake; after rung 2's
-// hand-up it moves the same case to the human, on rung 3 with no wake. It
-// passes a judgment_budget case with no step, and a case whose problem ends
-// with the provider's not-judged mark.
+// The door, ToHuman, is the one writer of at_human. It refuses a case of kind other with only a step of
+// rung 0, naming the case and the fitting action. After rung 2's hand-up it moves the case to the human, and it passes a judgment_budget case with no step.
 func TestTheDoorMovesOnlyAClimbedExceptedOrUnjudgedCase(t *testing.T) {
 	ctx := context.Background()
 	s := caseStore(t)

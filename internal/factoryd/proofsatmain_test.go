@@ -138,12 +138,9 @@ func passedRun(t *testing.T, id, name string) harness.ProofRun {
 	return harness.ProofRun{ID: id, Started: true, Report: junitGz(t, wrap(`<testcase name="`+name+`"></testcase>`))}
 }
 
-// A plan card whose every cited criterion passes at main's head closes on
-// it: main's head and the criteria in the plan's order. The pod fetches
-// main's head by its commit, which stands though main moves on, and runs each cited criterion once, a stored proof
-// with its file, and no invariant, which holds before the work as after
-// it, no criterion the card does not cite, nor a hold-out. Nothing opens
-// and no row is written.
+// A plan card whose every cited criterion passes at main's head closes on it.
+// The pod fetches main's head by its commit and runs each cited criterion once,
+// with no invariant and no hold-out. Nothing opens and no row is written.
 func TestProofsAtMainClosesOnAFullPass(t *testing.T) {
 	p := proofsAtMainPlan()
 	p.Cards[1].Acceptance = p.Cards[1].Acceptance[:2]
@@ -249,10 +246,9 @@ func TestProofsAtMainNeverClosesOnInvariantsAlone(t *testing.T) {
 	g.idle(t)
 }
 
-// A criterion not met at main is named by its id alone in the one
-// finding for the next session: a red proof, a criterion with no proof
-// and a flagged proof alike, the flagged one making no run. Neither the
-// result nor the line carries a test's name, its code or its output.
+// A criterion not met at main is named by its id alone in the one finding for
+// the next session, whether its proof is red, missing or flagged. Neither the
+// result nor the line carries a test's name, code or output.
 func TestProofsAtMainNamesOnlyTheCriteriaNotMet(t *testing.T) {
 	failed := harness.ProofRun{ID: "size_bound", Started: true, Exit: 1, Output: "=== RUN   TestSizeBound\n--- FAIL: TestSizeBound (0.00s)\n    want 400, got 404\nFAIL",
 		Report: junitGz(t, wrap(`<testcase name="TestSizeBound"><failure message="Failed">--- FAIL: TestSizeBound (0.00s)&#xA;    want 400, got 404</failure></testcase>`))}

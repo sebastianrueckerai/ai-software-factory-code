@@ -13,11 +13,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
-// Telegram's webhook route (roadmap 145): an empty access rule, the
-// header secret checked in constant time before the body is read, the
-// body handed to the update handler, and 200 always after the check so
-// Telegram does not retry; without the configuration the route is not
-// there.
+// Telegram's webhook route: an empty access rule, the header secret checked in constant time before
+// the body is read, the body handed to the update handler, and 200 always after the check so
+// Telegram does not retry. Without the configuration the route is not there.
 func TestTelegramWebhook(t *testing.T) {
 	r := newRig(t)
 	var got []byte
@@ -69,9 +67,8 @@ func TestTelegramWebhook(t *testing.T) {
 	}
 }
 
-// Discord's connect routes (roadmap 145): the start sends the member to
-// the authorize page with a state, the callback binds the code's DM
-// channel to the member only when the state is this session's, and a
+// Discord's connect routes: the start sends the human to the authorize page with a state, the
+// callback binds the code's DM channel to the human only when the state is this session's, and a
 // refused connect says so without detail.
 func TestDiscordConnect(t *testing.T) {
 	r := newRig(t)

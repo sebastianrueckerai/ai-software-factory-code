@@ -15,10 +15,9 @@ const (
 	offMainWord        = "takes merged work off main"
 )
 
-// By hand: a human passes at every level and on every revision. The agent
-// passes a question only at full auto; its confirmation only at full auto
-// and only when the revision takes nothing off main; its Request changes
-// is an answer like a question's.
+// A human passes at every level and on every revision. The agent passes a question only at
+// full auto, and its confirmation only at full auto on a revision that takes nothing off
+// main. Its Request changes is an answer like a question's.
 func TestPlanAnswerRefusal(t *testing.T) {
 	for _, c := range []struct {
 		name                         string
@@ -75,12 +74,9 @@ func TestHoldoutRefusal(t *testing.T) {
 	}
 }
 
-// Rung 2's statement offers the confirmation only where the guard passes
-// it: at full auto on a revision that takes nothing off main; on one that
-// takes work off main it names the human's press and offers Request
-// changes; below full auto it offers nothing. At full auto it lists each
-// extra promise that waits with its claim, its inputs and what it expects,
-// and offers to keep or drop it; below full auto it names none.
+// Rung 2's statement offers the confirmation only where the guard passes it: at full auto on
+// a revision that takes nothing off main. On one that takes work off main it names the
+// human's press, and below full auto it offers nothing.
 func TestPlanOfferFollowsTheGuard(t *testing.T) {
 	confirm := Case{Kind: CasePlanConfirmation, Facts: map[string]any{"revision": float64(3), "index": float64(2)}}
 	question := Case{Kind: CasePlanQuestion, Facts: map[string]any{"revision": float64(3), "index": float64(1)}}
@@ -147,12 +143,9 @@ func planAskRig(t *testing.T, autonomy string, takeOff []string) (factsRig, Case
 	return g, c
 }
 
-// Act asks the guard for a plan's ask: refused for rung 1 at every level,
-// and for rung 2 below full auto and on a revision that takes work off main
-// or whose reverts cannot be read, each naming the human's press; at full
-// auto on a revision that takes nothing off main rung 2 goes past the
-// guard, and its note is recorded as a step on the case, which stays open.
-// A plan question follows the same one rule.
+// Act asks the guard for a plan's ask: refused for rung 1 at every level and for rung 2
+// below full auto or on a revision that takes work off main, each naming the human's press.
+// At full auto on a revision that takes nothing off main rung 2 passes. A question follows the same rule.
 func TestActAsksThePlanAnswerGuard(t *testing.T) {
 	for _, c := range []struct {
 		name, autonomy string
@@ -195,11 +188,9 @@ func TestActAsksThePlanAnswerGuard(t *testing.T) {
 	}
 }
 
-// A replan that takes merged work off main is the human's through Act too:
-// refused for rung 2 at every level, a proposal never, and for rung 0 and 1
-// (naming no step they lack); rung 3's reaches the plan's replan with
-// off_main, which answers that the plan has no card on main. A plain replan
-// is not refused for it.
+// A replan that takes merged work off main is the human's through Act too: refused for rung
+// 2 at every level, and for rung 0 and 1. Rung 3's reaches the plan's replan with off_main.
+// A plain replan is not refused for it.
 func TestActRefusesAnAgentsReplanOffMain(t *testing.T) {
 	const why = "A replan that takes merged work off main is the human's, made with the off-main box of the card's Send back to the planner."
 	args := map[string]any{"off_main": true}

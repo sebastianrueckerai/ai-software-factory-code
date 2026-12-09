@@ -237,12 +237,9 @@ func wipPolicy() policy.Version {
 	return v
 }
 
-// The card whose first session dies after two interim pushes keeps its work:
-// the second session starts from the second interim head, no pull request
-// exists before the end push, one after it, the Reconcile a healed run
-// would run answers the branch head, and the run takes the end head through
-// the gates to the merge. The session activity is the seam: it plays the
-// worker's pushes onto the git target the faked Forgejo serves.
+// The card whose first session dies after two interim pushes keeps its work: the second
+// session starts from the second interim head, no pull request exists before the end push,
+// and the run takes the end head through the gates to the merge.
 func TestWorkSurvivesTheDeadSession(t *testing.T) {
 	ctx := context.Background()
 	dsn := accDatabase(t, "acceptance_wip")

@@ -8,10 +8,8 @@ import (
 	"testing"
 )
 
-// non_go_sentences_in_form: the two non-Go sentences the
-// case-insensitive grep catches — the board's head-checks problem and
-// the served console.js's card-life fallback — read in Task 8's form,
-// with no factoryd log pointer.
+// non_go_sentences_in_form: the two non-Go sentences the case-insensitive grep
+// catches read in the proof's form, with no factoryd log pointer.
 func TestProofNonGoSentencesInForm(t *testing.T) {
 	t.Run("board head checks", func(t *testing.T) {
 		r := newRig(t)

@@ -88,12 +88,8 @@ func TestSplitStatementsSkipsEmptyPieces(t *testing.T) {
 
 var leadingKeyword = regexp.MustCompile(`^(?i)(CREATE|ALTER|INSERT|UPDATE|DELETE|DROP|COMMENT|GRANT|WITH|DO)\b`)
 
-// Every statement of every migration file starts with a SQL keyword: no
-// comment fragment can ever reach the database. WITH counts because a CTE
-// wrapping a data-modifying statement (0014_task_capabilities) is a
-// statement in its own right; a comment's tail ("a card's activity line")
-// never does. DO counts because a backfill's unmatched-row warning loop
-// (20261021100000_settling_birth_kind) is a PL/pgSQL statement of its own.
+// Every statement of every migration file starts with a SQL keyword, so no comment fragment can
+// reach the database. WITH and DO count as statements of their own.
 func TestEveryMigrationFileSplitsIntoRealStatements(t *testing.T) {
 	filesWalked := 0
 	for _, set := range sets {

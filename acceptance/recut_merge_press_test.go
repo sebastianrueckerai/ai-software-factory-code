@@ -205,12 +205,9 @@ func recutTimeline(t *testing.T, objects *stubObjects, id string) string {
 	return string(b)
 }
 
-// TestRecutCardReachesMergePress: end to end over the real store and the
-// fake Forgejo, a re-cut card with an open green pull request reaches its
-// merge press — the plan's replan press and the card's own check-in cut
-// both leave it alive with the pull request open, no replan_stop strand
-// without a revision, and only a person's replan naming the card closes
-// it, pressed third on the same run.
+// End to end over the real store and the fake Forgejo, a re-cut card with an open green pull
+// request reaches its merge press. The plan's replan press and the card's check-in cut leave it
+// alive. Only a person's replan naming the card closes it, pressed third on the same run.
 func TestRecutCardReachesMergePress(t *testing.T) {
 	ctx := context.Background()
 	fj := &recutForgejo{body: recutOpenPR}
@@ -296,13 +293,9 @@ func TestRecutCardReachesMergePress(t *testing.T) {
 	}
 }
 
-// TestRecutChangelessCardStillOwesItsPR: the changeless shape — a card
-// whose branch carries no change over main still owes its pull request,
-// for the pull request is the criteria gate's trigger. The replan
-// answers name the owed pull request and its merge press exactly as for
-// the changed branch, and neither press closes the card or its pull
-// request. The statement's own changeless-round sentence is #1997's
-// TestCheckinStatementNamesGateTriggerPR, not repeated here.
+// A card whose branch carries no change over main still owes its pull request, because it is
+// the criteria gate's trigger. The replan answers name the owed pull request and its merge
+// press as for a changed branch, and neither press closes the card or its pull request.
 func TestRecutChangelessCardStillOwesItsPR(t *testing.T) {
 	ctx := context.Background()
 	fj := &recutForgejo{body: recutChangelessPR}

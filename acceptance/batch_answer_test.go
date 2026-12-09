@@ -1864,12 +1864,9 @@ func (r *batchRig) postChat(message string) (int, []string) {
 	return resp.StatusCode, events
 }
 
-// TestOneMessageAnswersAllPlanQuestionsInOneTurn is plan #506's acceptance
-// item (card batch-answer-acceptance, 3 of 3): the member's one message
-// answering the plan's three questions produces exactly one answer tool
-// call carrying all three answers, all three answers are stored, all
-// three comments are posted on the issue, and the plan's approval
-// resolves as superseded.
+// One message of a human answering the plan's three questions produces exactly one answer tool
+// call carrying all three answers. All three answers are stored and commented on the issue, and
+// the plan's approval resolves as superseded.
 func TestOneMessageAnswersAllPlanQuestionsInOneTurn(t *testing.T) {
 	r := newBatchRig(t)
 	r.gw.replies = [][]string{

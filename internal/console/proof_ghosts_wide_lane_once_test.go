@@ -9,10 +9,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
-// ghosts_wide_lane_once: the one board stands its routines' ghosts in the
-// column titled Queued, and a human task that asks renders once, as its
-// ask in Needs you with its answers on the opened card; a human task that
-// asks nothing stands there once too, asking whether it is done.
+// ghosts_wide_lane_once: the one board stands its routines' ghosts in the column titled
+// Queued. A human task that asks renders once, as its ask in Needs you, and one that asks
+// nothing stands there once too, asking whether it is done.
 func TestProofGhostsAndAskInTheWideLane(t *testing.T) {
 	r := newRig(t)
 	r.routines.views = []factoryd.RoutineView{audit(), soonBump()}

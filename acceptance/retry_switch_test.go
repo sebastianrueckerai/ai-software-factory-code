@@ -21,26 +21,9 @@ import (
 	"go.temporal.io/sdk/workflow"
 )
 
-// TestRetrySwitchEndsFreeze: the park rig's console and runner, the
-// compiled gateway and the freeze card watcher over one database, two
-// coder cards of the zai class running the real TaskWorkflow in Temporal's
-// test environment. Each card's session calls the gateway as its sandbox:
-// the first meets the provider's dated refusal and arms the class's hold,
-// the other is answered by the hold, and both wait to the reset beside
-// the one freeze card. From each entry point — the freeze card's Retry
-// now, an approver's answer on the card's ask, and the chat's retry on a frozen card, which the runner finds held
-// by the freeze card under the policy in force, or on the freeze card
-// itself — the press clears the hold, closes the card at once and wakes
-// both cards, whose next sessions start at the press. The first press's
-// probe meets a dated refusal naming a new reset: the hold re-arms, the
-// same card reopens with a new ask and both cards wait to the new reset,
-// with no case and no question of their own. The second press's probe
-// succeeds: both cards reach the provider and the card stays closed on
-// class_resumed. Each press closes the card with its own comment naming
-// who pressed, and leaves its freeze_retried row: who, how, the class, the
-// card closed and both cards woken. A freeze three days after the success,
-// past the reset the card held, files a new card.
-// [retry_switch_ends_freeze]
+// Two coder cards of the zai class run the real TaskWorkflow against the compiled gateway.
+// From each entry point the press clears the hold, closes the freeze card and wakes both
+// cards. A probe meeting a new reset reopens the card. A successful one leaves it closed.
 func TestRetrySwitchEndsFreeze(t *testing.T) {
 	for _, entry := range []struct {
 		name       string

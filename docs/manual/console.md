@@ -369,7 +369,8 @@ resources page, a period that recurs and no instant.
   this way, each ask the factory agent held goes to the human at once,
   and its card says that the factory agent did not answer. A wake's
   turn that ends in text opens a case of kind `wake_reply` on the chat's
-  task, and the text is its problem. The project agent reads the case in
+  task, and the text is its problem. A timer wake's plain text opens
+  no case, so no read follows. The project agent reads the case in
   a turn of its own on `big`, at the project's autonomy level, and ends
   it with `read_reply`: `handled` or `nothing` resolve it; `tell` and
   `ask` go to the human, and on the first read they start a second read

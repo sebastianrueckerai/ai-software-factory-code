@@ -173,10 +173,9 @@ func proposalToken(t *testing.T, events []string) string {
 	return token
 }
 
-// TestTellCardAtRunningSession is the live check of the routing's first
-// branch: the member tells a card running its session, the chat proposes
-// tell_card naming the route and its event, and the Do it delivers the
-// text on the steer path and records one card_steered row.
+// The live check of the routing's first branch. A human tells a card running its session, the
+// chat proposes tell_card naming the route and its event, and Do it delivers the text on the
+// steer path and records one card_steered row.
 func TestTellCardAtRunningSession(t *testing.T) {
 	r, path, ck, csrf := tellRig(t, "")
 	r.Reply([]string{Call(1, "tell_card", `{"task_id":"t-r","text":"Rebase on main first."}`)})
@@ -224,11 +223,9 @@ func TestTellCardAtRunningSession(t *testing.T) {
 			"chat_task": factoryd.ChatTaskID("ai-software-factory-code", time.Now()), "thread": int64(1)}})
 }
 
-// TestTellCardAtApprovalGate is the live check of the routing's second
-// branch: the member tells a card waiting at its approval gate, and the
-// Do it denies its merge request with changes requested — the member's
-// REQUEST_CHANGES review on its pull request, the request denied — and
-// records one merge_denied row.
+// The live check of the routing's second branch. A human tells a card waiting at its approval
+// gate, and Do it denies its merge request with a REQUEST_CHANGES review on its pull request
+// and records one merge_denied row.
 func TestTellCardAtApprovalGate(t *testing.T) {
 	r, path, ck, csrf := tellRig(t, "Cache the board.")
 	r.Reply([]string{Call(1, "tell_card", `{"task_id":"t-g","text":"Drop the committed binary."}`)})

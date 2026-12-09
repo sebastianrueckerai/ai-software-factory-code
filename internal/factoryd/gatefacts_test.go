@@ -60,13 +60,9 @@ func factInt(t *testing.T, f map[string]any, key string) int {
 	return int(n)
 }
 
-// The merge decision's snapshot (roadmap 336): the card's size and the
-// bound that size planned under the policy the gates read — the small
-// bound, never the policy's large_lines standing in for it — with the
-// policy version and the lines the gates counted, one row per card and
-// head whichever path the decision took: the automatic merge's and the
-// human approval's readings are the same fact. A card counts above its
-// bound once, however many heads and retries reached the decision.
+// The merge decision's snapshot records the card's size, the bound it planned
+// under, the policy version and the counted lines, one row per card and head
+// on either path. A card counts above its bound once.
 func TestDivideConquerGateSizeFacts(t *testing.T) {
 	s := metricsStore(t)
 
@@ -123,12 +119,9 @@ func TestDivideConquerGateSizeFacts(t *testing.T) {
 	}
 }
 
-// The fact a card records at the merge boundary ties to the head that
-// merged: the abandoned head's reading and the merged head's reading are
-// both facts, the merged one once however often the boundary runs; the
-// merged step names the same head. A merge factoryd never decided — a
-// human's in Forgejo, seen again as an already-merged pull request —
-// leaves the head unknown: no fact is reconstructed for it.
+// The fact a card records at the merge boundary ties to the head that merged,
+// once however often the boundary runs. A merge factoryd never decided leaves
+// the head unknown and records no fact.
 func TestDivideConquerMergedLineFacts(t *testing.T) {
 	s := metricsStore(t)
 
@@ -179,12 +172,9 @@ func TestDivideConquerMergedLineFacts(t *testing.T) {
 	}
 }
 
-// A recorded snapshot never moves: the card's metadata and the policy
-// change after the reading — a new pinned version with another
-// large_lines, the card re-sized — and the row keeps what the gates read;
-// a retry of the head meets its identity, a new head reads anew. And a
-// fact never fails the decision it records: a store that refuses the row
-// is logged, the decision stands.
+// A recorded snapshot never moves when the card or the policy changes. A retry
+// of the head meets its identity, and a store that refuses the row is logged
+// while the decision stands.
 func TestDivideConquerGateSnapshotRetries(t *testing.T) {
 	s := metricsStore(t)
 	card := gateTask

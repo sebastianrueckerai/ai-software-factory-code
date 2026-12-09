@@ -233,10 +233,8 @@ func TestSessionMessage(t *testing.T) {
 	}
 }
 
-// The loop's wire parts — the harness's system prompt around the
-// repository's AGENTS.md, the offered tools, the scripted turns of the
-// responder's later call — are read out of the recorded body itself: the
-// page shows the wire, not a reconstruction of it.
+// The loop's wire parts (system prompt, offered tools and scripted turns) are read out of
+// the recorded body itself, so the page shows the wire and not a reconstruction.
 func TestAgentDocLoopWireSpansReadTheBody(t *testing.T) {
 	sys := strconv.Quote("LEADSTANDINGENV" + agentDocLoopAgents + "TAIL")
 	builtin := `{"type":"function","function":{"name":"bash","description":"runs it"}}`
@@ -327,13 +325,9 @@ func TestAgentDocLoopRequestsHoldAgentsOnlyWhereTheProfileLoadsIt(t *testing.T) 
 	}
 }
 
-// TestAgentDocLoopRecord drives every mode's capture against the pinned
-// opencode binary (OPENCODE_RECORD_BIN): the real session assembly and
-// identity proxy, a scripted model, the gateway's real MCP tool list. It
-// proves the captures the pages regenerate from: the chosen request tiles
-// with no unlabelled byte, the mode's gateway tool is on the wire, and
-// every built-in tool carries its text from internal/prompts/tools, and
-// the code map's tools require the path or the symbol alone.
+// Drives every mode's capture against the pinned opencode binary with a scripted model
+// and the gateway's real tool list. The chosen request tiles with no unlabelled byte, the
+// mode's gateway tool is on the wire, and every built-in tool carries its prompts text.
 func TestAgentDocLoopRecord(t *testing.T) {
 	bin := os.Getenv("OPENCODE_RECORD_BIN")
 	if bin == "" {
@@ -471,12 +465,9 @@ func repoBake(t *testing.T) string {
 	return dir
 }
 
-// The baked plugin gives a built-in tool the text of its file under
-// tool-text/ and leaves a tool without one its harness text: the coding
-// session's first request carries bash.md as bash's description, and
-// edit keeps opencode's own. OPENCODE_BAKE names a built bake, such as
-// the sandbox image's /opt/opencode-home/.config/opencode, in place of
-// the repository's plugins.
+// The baked plugin gives a built-in tool the text of its file under tool-text/ and leaves
+// a tool without one its harness text. OPENCODE_BAKE names a built bake in place of the
+// repository's plugins.
 func TestPluginReplacesABuiltinText(t *testing.T) {
 	bin := os.Getenv("OPENCODE_RECORD_BIN")
 	if bin == "" {
@@ -574,11 +565,9 @@ func TestAgentDocLoopCaptureIsByteStable(t *testing.T) {
 	}
 }
 
-// The capture's gateway answers the window ask a session makes of every
-// declared model before it starts, as the real gateway does, so the
-// session runs under its models' windows and the auto compaction they
-// turn on, never on the trust cap a refused ask leaves; the model it
-// answers is the fake's own name behind the alias.
+// The capture's gateway answers the window ask a session makes of every declared model, as
+// the real gateway does. The session runs under its models' windows and auto compaction,
+// never on the trust cap a refused ask leaves.
 func TestAgentDocLoopGatewayServesTheWindow(t *testing.T) {
 	srv := httptest.NewServer(agentDocLoopMux(&agentDocLoopModel{}, agentDocLoopPolicy(), "coding"))
 	defer srv.Close()
@@ -622,12 +611,9 @@ func assertLoopModels(t *testing.T, v policy.Version, want map[string]string) {
 	}
 }
 
-// Each mode's session runs on the model the runner picks: the plan session
-// starts on the stronger rung (big), a report or code session on the cheap
-// one (small), and a plan or report class's session_model replaces that.
-// With the planner's session_model set to small the planner's page names
-// small; the prover's keeps it on big, and the map step runs on small under
-// either.
+// Each mode's session runs on the model the runner picks: plan on the stronger rung,
+// report or code on the cheap one, and a class's session_model replaces that.
+// The map step runs on small under either.
 func TestAgentDocLoopNamesTheModelThePolicyGives(t *testing.T) {
 	yaml := strings.Replace(agentDocLoopPolicyYAML, "session_model: premium", "session_model: small", 1)
 	if yaml == agentDocLoopPolicyYAML {
@@ -661,11 +647,9 @@ func TestAgentDocLoopCodeSessionsIgnoreSessionModel(t *testing.T) {
 	assertLoopModels(t, v, map[string]string{"coding": "small", "message-responder": "small"})
 }
 
-// TestAgentDocLoopMomentRecord drives the coding after-checkin moment
-// against the pinned opencode binary on the real code card: the recorded
-// request is the call after the check-in's guidance was pushed into the
-// session, its last user message ends with the guidance, every byte of
-// both places is claimed, and two runs record the same bytes.
+// Drives the coding after-checkin moment against the pinned opencode binary on the real
+// code card. The recorded request ends with the check-in's guidance, every byte of both
+// places is claimed, and two runs record the same bytes.
 func TestAgentDocLoopMomentRecord(t *testing.T) {
 	bin := os.Getenv("OPENCODE_RECORD_BIN")
 	if bin == "" {

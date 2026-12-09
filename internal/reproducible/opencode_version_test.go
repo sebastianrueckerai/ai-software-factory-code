@@ -10,10 +10,8 @@ import (
 	"testing"
 )
 
-// TestOpencodePluginVersionsFollowTheDockerfileArg holds the plugin's
-// lockfile to Dockerfile.sandbox's OPENCODE_VERSION: the weekly bump
-// (PR #1598) raised the ARG and left the lockfile behind, and only the
-// 40-minute image build noticed.
+// Holds the plugin's lockfile to Dockerfile.sandbox's OPENCODE_VERSION: a weekly bump once
+// raised the ARG and left the lockfile behind, and only the 40-minute image build noticed.
 func TestOpencodePluginVersionsFollowTheDockerfileArg(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "Dockerfile.sandbox"))
 	if err != nil {

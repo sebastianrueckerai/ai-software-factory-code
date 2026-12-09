@@ -52,12 +52,9 @@ func TestCheckinRepeatNamesTheBranchHead(t *testing.T) {
 	}
 }
 
-// A run restarted between two equal check-in stops still forms the deadlock
-// ask at the second: the first stop's mark rides its trip into its case's
-// facts, and the new run starts from the mark the card's cases hold, so
-// the repeat on the unchanged head c1 and limits names the exits. A first
-// run from before the change records no mark, and its successor asks the
-// plain stop again.
+// A run restarted between two equal check-in stops still forms the deadlock ask at the
+// second. The first stop's mark rides its case's facts, and the new run starts from it. A
+// run from before the change records no mark, and its successor asks the plain stop again.
 func TestARestartedRunFormsTheDeadlockAskAtTheSecondEqualStop(t *testing.T) {
 	conflict := &CheckInOutcome{Decision: RungHandUp, ReasonKind: CheckGoalConflict, Reason: "the objective contradicts the review"}
 	for name, before := range map[string]bool{"after the change": false, "before the change": true} {
@@ -107,11 +104,9 @@ func TestARestartedRunFormsTheDeadlockAskAtTheSecondEqualStop(t *testing.T) {
 	}
 }
 
-// The kept mark of a call cap's stop holds Granted once an answer the run
-// went on from resolved it: a grant, not a re-verify, nor an answer still
-// to come. A run restarted from running after such a grant asks the
-// repeat on c1 as the run that granted it would: the restart produced no
-// new commit.
+// The kept mark of a call cap's stop holds Granted once an answer resolved it. A run
+// restarted from running after such a grant asks the repeat on the unchanged head, as the
+// run that granted it would.
 func TestARestartAfterACallCapGrantNamesTheUnchangedCommit(t *testing.T) {
 	mark := map[string]any{"Kind": CheckSpend, "Tip": "c1", "RaisedSessions": 0}
 	kept := func(status, action string) *CheckinStopMark {
@@ -201,11 +196,9 @@ func TestCheckinRepeatGuardSeesARaise(t *testing.T) {
 	}
 }
 
-// verify returns the head its stages ended on, and each caller keeps it:
-// c2, a head the agent moved past the gates and the policy stage held, is
-// the next session's start head, not c1, the head the verification began
-// on. The loop's own verify, a restarted run's verify of its open pull
-// request and a restarted gate stop's answer each take it.
+// verify returns the head its stages ended on, and each caller keeps it. A head the agent
+// moved past the gates is the next session's start head. The loop's verify, a restarted
+// run's verify and a restarted gate stop's answer each take it.
 func TestVerifyReturnsTheAdoptedHead(t *testing.T) {
 	gateStop := "The gate supervisor stopped ModelReview (attempt 1) past its bound of 10m0s: hangs"
 	for _, caller := range []string{"loop", "reconcile", "resumed"} {
@@ -298,10 +291,9 @@ func TestCheckinStopOfReadsTheKind(t *testing.T) {
 	}
 }
 
-// A cheap queue turn moves the head from c1 to m1, main's merge into the
-// branch, and the approval stage's change request sends the head back to
-// the agent: the next session starts from m1, and at the session cap
-// that head is not verified again.
+// A cheap queue turn moves the head by merging main into the branch, and the approval
+// stage's change request sends that head back to the agent. The next session starts from
+// the new head, and at the session cap that head is not verified again.
 func TestQueueTurnHeadIsTheNextSessionsStart(t *testing.T) {
 	q := newQueueHarness(t, policy.QueueProject, green)
 	q.taskConfig.Sessions = 2
@@ -334,12 +326,8 @@ func TestQueueTurnHeadIsTheNextSessionsStart(t *testing.T) {
 	}
 }
 
-// A head the policy stage held, c2, counts as judged: when the card
-// reaches its session cap on it, the cap check does not verify c2 again.
-// The hold adopts c2 within the pass only in a run from before
-// auto-moved-head; from it on the policy stage verifies c2 from the first
-// stage before the second session, and the cap check does not verify it
-// again.
+// A head the policy stage held counts as judged. When the card reaches its session cap on
+// it, the cap check does not verify that head again.
 func TestCapCheckSkipsAnAdoptedHead(t *testing.T) {
 	for _, before := range []bool{false, true} {
 		h := newWorkflowHarness(t)
@@ -422,10 +410,9 @@ func TestMergeConflictGoesToTheSessionWithoutACheckin(t *testing.T) {
 	}
 }
 
-// A session whose check-in stopped it mid-session ran its conversation:
-// it is the next session's parent, whose working state that one continues,
-// as any session that ran is. A session stopped at its start check-in ran
-// nothing and stays no parent.
+// A session whose check-in stopped it mid-session ran its conversation, so it is the next
+// session's parent, as any session that ran is. A session stopped at its start check-in
+// ran nothing and stays no parent.
 func TestMidSessionCheckinStopIsTheNextParent(t *testing.T) {
 	h := newWorkflowHarness(t)
 	h.taskConfig = askTaskConfig()

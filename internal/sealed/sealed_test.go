@@ -7,10 +7,8 @@ import (
 
 var testMaster = []byte("0123456789abcdef0123456789abcdef")
 
-// Sealing is AES-256-GCM with a fresh nonce per value and the row's
-// identity as additional data: two seals of one value differ and both
-// open, the empty value seals to "" and opens to "", and a value does not
-// open under another identity, another label's key or another master key.
+// Sealing is AES-256-GCM with a fresh nonce per value and the row's identity as additional data. Two
+// seals of one value differ and both open, and a value does not open under another identity, label or master key.
 func TestSealOpen(t *testing.T) {
 	const label = "test-label"
 	a, err := Seal(testMaster, label, "the-token", "row-a")

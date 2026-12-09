@@ -6,10 +6,8 @@ import (
 	"testing"
 )
 
-// A credential is registered for scrubbing the moment it is loaded:
-// mustSecret returns the value like mustEnv and appends it to the list the
-// boot scrubber is built from. Fails when mustSecret stops registering what
-// it loads (then a loaded secret is absent from the scrubber).
+// mustSecret returns the value like mustEnv and registers it for the boot scrubber.
+// Fails when a loaded secret is absent from the scrubber's list.
 func TestMustSecretRegistersWhatItLoads(t *testing.T) {
 	t.Setenv("MUST_SECRET_TEST_ONE", "correct horse battery")
 	t.Setenv("MUST_SECRET_TEST_TWO", "staple tumbling weevil")
@@ -26,11 +24,8 @@ func TestMustSecretRegistersWhatItLoads(t *testing.T) {
 
 var credentialish = regexp.MustCompile(`TOKEN|PASSWORD|SECRET|KEY|DATABASE_URL`)
 
-// A credential-shaped env name read at boot through bare mustEnv, env or
-// os.Getenv is a secret the scrubber never learns about: loading it must go
-// through mustSecret, the one place that loads and registers. PULL_SECRET is
-// a kube Secret's name, not a credential value. Fails when a new credential
-// is added as a bare mustEnv/env/os.Getenv read instead of mustSecret.
+// A credential-shaped env name read at boot through bare mustEnv, env or os.Getenv is never
+// scrubbed. Fails when a credential is loaded that way instead of through mustSecret.
 func TestEveryBootCredentialIsLoadedThroughMustSecret(t *testing.T) {
 	loaded := regexp.MustCompile(`(?:mustEnv|env|os\.Getenv)\("([A-Z0-9_]+)"`)
 	for _, file := range []string{"main.go", "register.go", "config.go"} {

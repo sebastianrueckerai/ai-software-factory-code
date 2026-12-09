@@ -50,11 +50,9 @@ func setRequiredEnv(t *testing.T) {
 	}
 }
 
-// The pod's harness volume holds the worker's executable, opencode beside
-// it and the opencode bake one level up, in any image: opencode resolves
-// to the one beside the worker, ahead of an agent-writable directory on
-// PATH, and the bake fills a HOME without an opencode config; a HOME
-// with one keeps it.
+// The harness volume holds the worker's executable with opencode beside it. The
+// worker resolves opencode to that one, ahead of PATH, and the bake fills a HOME
+// that has no opencode config but keeps one that has.
 func TestUseHarnessBesideTheExecutable(t *testing.T) {
 	root := t.TempDir()
 	bin, bake, planted := filepath.Join(root, "bin"), filepath.Join(root, "opencode-home", ".config", "opencode"), t.TempDir()
@@ -303,11 +301,9 @@ func TestCloneBaseFetchesAResumedHeadFromTheFork(t *testing.T) {
 	}
 }
 
-// A revived task whose pull request closed and whose branch left the fork
-// resumes from the head the task's repository keeps as refs/pull/<n>/head
-// (roadmap 214); with no pull request to read, or none holding the start,
-// the clone fails naming where it looked. The remotes are file:// URLs: a
-// plain path clone would copy every object, the pull request's included.
+// A revived task whose pull request closed and whose branch left the fork resumes
+// from refs/pull/<n>/head of the repository. With no such head, the clone fails
+// and names where it looked.
 func TestCloneBaseRecoversAClosedPullRequestsHead(t *testing.T) {
 	run := func(args ...string) string {
 		t.Helper()
@@ -401,10 +397,8 @@ func TestWorkerGitEnvironmentIsFixed(t *testing.T) {
 	}
 }
 
-// The worker container starts with no Forgejo token: the clone init
-// container holds the read token, and the push token arrives on POST /push
-// once the agent is gone. A token the worker gets carries into no git
-// config file.
+// The worker container starts with no Forgejo token. The push token arrives on
+// POST /push once the agent is gone, and it reaches no git config file.
 func TestTokenStaysOutOfEnvAndGitConfig(t *testing.T) {
 	for k, v := range map[string]string{
 		"TASK_ID": "t1", "REPOSITORY": "sf/r", "BRANCH": "b", "PUSH_URL": "https://example/fork.git",
@@ -456,13 +450,9 @@ func TestTokenStaysOutOfEnvAndGitConfig(t *testing.T) {
 	}
 }
 
-// The clone init container (MODE=clone) alone holds the read token, on the
-// task's repository and the bot's fork: it clones the repository into the
-// workspace, fetches a resumed session's branch head from the fork and a
-// carried pull request's head from the repository with that same token, and
-// leaves no token in the clone's config. A failed
-// clone exits 0 and leaves its failure, scrubbed of the token, for the
-// worker container to report.
+// The clone init container alone holds the read token. It clones the repository,
+// fetches the resumed branch and the carried pull request head, and leaves no
+// token in the config. A failed clone exits 0 with a scrubbed failure text.
 func TestCloneModeClones(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
@@ -570,10 +560,9 @@ func TestCloneModeClones(t *testing.T) {
 	})
 }
 
-// A replan's planner clones the old cards' branches from the fork with
-// the read token, each under its local name: a branch the fork does not
-// hold is logged and left out, and the clone goes on. An entry that is
-// not two plain branch names is refused before anything is cloned.
+// A replan's planner clones the old cards' branches from the fork, each under its
+// local name. A branch the fork lacks is logged and left out. An entry that is not
+// two plain branch names is refused before any clone.
 func TestCloneFetchesTheOldBranches(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
@@ -657,10 +646,9 @@ func TestCloneFetchesTheOldBranches(t *testing.T) {
 	}
 }
 
-// The clone init container tries once and leaves its failure for the
-// session's start: one on the way to Forgejo, a 5xx or a network error, is
-// transient, which the session activity's retry answers; a repository,
-// ref or commit that is missing is not, and goes to a human at once.
+// The clone init container tries once and leaves its failure for the session's
+// start. A 5xx or network error is transient and gets the retry. A missing
+// repository, ref or commit is not, and goes to a human at once.
 func TestCloneModeLeavesATransientFailureForTheRetry(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
@@ -739,15 +727,9 @@ func TestTransientFetchFailures(t *testing.T) {
 	}
 }
 
-// A session whose start fails before the harness runs leaves a result
-// naming the failed step, in Step and in its summary, and the step's
-// error, whatever the step: the card reads why, not a pod that exited
-// without a result. The init checks are the first step; the clone's
-// failure is the text its init container left in the workspace; an error
-// too long for factoryd's 1 MiB log line is cut with its size. A sandbox
-// more open than its policy fails the egress probe, before the clone is
-// read; a gateway that does not answer it, as while it restarts, fails it
-// as transient.
+// A session whose start fails before the harness runs leaves a result that names
+// the failed step and its error, in Step and in the summary. A sandbox more open
+// than its policy fails the egress probe, and a silent gateway fails it as transient.
 func TestSessionStartFailureLeavesAResult(t *testing.T) {
 	const cloneErr = "git clone -q http://forgejo/sf/repo.git /workspace/repo: exit status 128: fatal: repository 'http://forgejo/sf/repo.git/' not found"
 	const cloneDown = "git clone -q http://forgejo/sf/repo.git /workspace/repo: exit status 128: fatal: unable to access 'http://forgejo/sf/repo.git/': The requested URL returned error: 502"
@@ -808,16 +790,9 @@ func TestSessionStartFailureLeavesAResult(t *testing.T) {
 	}
 }
 
-// The worker pushes one commit of its own on the session's start commit:
-// the agent's work, committed or not, is its tree; the agent's own commits
-// and their messages never reach the branch, and the subject, the issue's
-// title, is sanitised. A resumed session's start is the work in progress
-// an earlier session pushed, which stays the parent. The commit's trailers
-// name the agent's role, the task, the session and the issue author
-// behind it (roadmap 41), as git reads them back; a trailer the agent
-// wrote into its own commit is gone. An agent that orphaned its history is
-// refused with the reset that puts its files back on the start, and after
-// that reset its work lands.
+// The worker pushes one commit of its own on the session's start commit, holding
+// the agent's tree. The agent's own commits and trailers never reach the branch.
+// An agent that orphaned its history is refused with the reset that fixes it.
 func TestCommitAndPushSquashesOnTheStart(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
@@ -932,13 +907,9 @@ func TestCommitAndPushSquashesOnTheStart(t *testing.T) {
 	}
 }
 
-// An agent that pulls main mid-session (merge or rebase) must not push
-// main's newer commits as its own: the pushed commit sits on the newest main
-// commit its HEAD holds, next to a resumed session's work in progress, so
-// the pull request's diff is the agent's change only. Main's change to
-// .forgejo/ comes with the pull and is not the agent's. Main is the
-// clone's origin/HEAD, recorded before the agent starts: the worker
-// container holds no read token to fetch it again.
+// An agent that pulls main mid-session must not push main's newer commits as its
+// own. The pushed commit sits on the newest main commit its HEAD holds, so the
+// pull request's diff is the agent's change only.
 func TestCommitAndPushKeepsPulledMainOutOfTheChange(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
@@ -1106,15 +1077,9 @@ func seedResetBehindTheStart(t *testing.T, branch string, task, mainEdit func(di
 	return dir, e, s, m1
 }
 
-// An agent that resets its HEAD behind the session's start, onto the card's
-// commit before the start's sync with main, holds files without main's
-// commits the start already holds. The pushed commit stays on the start, so
-// its tree is the start's main content plus the agent's own change: main's
-// lines are not reverted, and the bound measures the card's lines alone, so
-// a small revert, 4 lines against main without the sync (own.txt's 2,
-// a.txt's 2), does not pass the bound unseen, and a large one, 87 (own.txt's
-// 6, a.txt's 81), does not trip it. An agent that adds nothing past the
-// reset has nothing to push.
+// An agent that resets its HEAD behind the session's start still pushes a commit
+// on the start, so main's lines are not reverted. The bound measures the card's
+// own lines alone, and a reset that adds nothing has nothing to push.
 func TestCommitAndPushRestoresMainAnAgentResetBehindTheStart(t *testing.T) {
 	lines := func(n int, word string) string { return strings.Repeat(word+"\n", n) }
 	for _, tc := range []struct {
@@ -1158,11 +1123,9 @@ func TestCommitAndPushRestoresMainAnAgentResetBehindTheStart(t *testing.T) {
 	}
 }
 
-// The work guide asks an agent to write its reproduction as a scratch test
-// named zz_repro_*_test.go; that file is the agent's evidence, not the
-// change. The worker commits the agent's work tree, so it must leave the
-// scratch file out of the pushed commit, and push nothing when the only
-// change is a scratch file.
+// A scratch reproduction test named zz_repro_*_test.go is the agent's evidence,
+// not the change. The worker leaves it out of the pushed commit, and pushes
+// nothing when it is the only change.
 func TestCommitAndPushLeavesScratchReproTestsOut(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
@@ -1446,12 +1409,9 @@ func TestCommitAndPushIgnoresAgentPlantedGitPrograms(t *testing.T) {
 	}
 }
 
-// Forgejo's protected_file_patterns rejects every new factory/* branch
-// outright, so branch protection cannot keep an agent from editing a
-// workflow directory: the worker itself must refuse the
-// push, by comparing the tree entries of .forgejo, .gitea and .github,
-// never by parsing a diff's path listing. A test the head drops is the
-// review's to judge, never a reason to refuse the push.
+// The worker refuses a push that changes .forgejo, .gitea or .github, by
+// comparing tree entries and not a diff's path listing. A test the head drops is
+// the review's to judge, never a reason to refuse.
 func TestCommitAndPushRefusesWorkflowDirChanges(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
@@ -1577,15 +1537,9 @@ func TestCommitAndPushRefusesWorkflowDirChanges(t *testing.T) {
 	}
 }
 
-// The guide's migration-name rule became a guard here (roadmap 186): the
-// worker, trusted and running with the agent dead, refuses a push that
-// adds a .sql file under a migration directory glob (a glob with ** in
-// it) whose name is off the timestamped pattern. The refusal reaches the
-// next session as a finding, like every no-push. An exact path glob
-// (internal/policy/schema.sql) marks one file for review, not a
-// directory of timestamped migrations, so it judges no name; an edited
-// migration keeps its name. An added migration of the factory's schema
-// that drops a column is refused by the additive rule beside it.
+// The worker refuses a push that adds a .sql file under a migration directory
+// glob when its name is off the timestamped pattern. An edited migration keeps its
+// name, and an exact path glob judges no name.
 func TestCommitAndPushRefusesMisnamedMigrations(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
@@ -1823,10 +1777,9 @@ func TestCheckpointMeasuresTheAgentDiffWithoutRunningAgentPrograms(t *testing.T)
 	}
 }
 
-// The worker's git ends with its context though a program it started
-// outlives it holding the output pipe, as a program an agent plants for git
-// to run can: the call waits a bounded time for the pipe, not for the
-// program's 20 seconds.
+// The worker's git ends with its context though a program it started outlives it
+// holding the output pipe. The call waits a bounded time for the pipe, not for the
+// program to finish.
 func TestWorkerGitEndsWhileItsChildHoldsThePipe(t *testing.T) {
 	dir := t.TempDir()
 	pidFile := filepath.Join(dir, "pid")
@@ -1857,20 +1810,9 @@ func TestParseShortstat(t *testing.T) {
 	}
 }
 
-// TestCheckpointToleratesFileRemovedDuringStaging is the contract for plan
-// #495 (roadmap 182): a file the agent deletes from the work tree while the
-// checkpoint stages it must not drop the checkpoint. git add -A fails with
-// exit status 128 on the vanished file; diff must tolerate that, use the
-// index as-is, and carry the deletion in the stat and the patch.
-//
-// The staging steps are injectable through checkpointer.stage, and this test
-// uses it: this git reads a tracked file's absence as its deletion and
-// succeeds, so removing the file alone would never make add -A fail. The hook
-// removes the file when diff runs git add -A, lets the real command stage the
-// work tree as it is, and then makes only that command return the failure the
-// agent's removal caused — exit status 128, fatal: unable to stat. Without
-// the fix that error propagates and the checkpoint is dropped; with it diff
-// carries the staged tree.
+// A file the agent deletes while a checkpoint stages must not drop the checkpoint.
+// When git add -A fails on the vanished file, diff uses the index as it is and
+// carries the deletion in the stat and the patch.
 func TestCheckpointToleratesFileRemovedDuringStaging(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	run := func(args ...string) string {
@@ -1927,10 +1869,8 @@ func TestCheckpointToleratesFileRemovedDuringStaging(t *testing.T) {
 	}
 }
 
-// A checkpoint reads each merge base with main once: the start's (base and
-// main) and the agent's HEAD's (HEAD and main), which the push's sync and
-// the parents it picks both weigh. Git's trace counts every merge-base a
-// worker git ran in one measure, the ancestry checks apart: two.
+// A checkpoint reads each merge base with main once, the start's and the agent's
+// HEAD's. Git's trace counts two merge-base runs, ancestry checks apart.
 func TestACheckpointReadsEachMergeBaseOnce(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	seed, dir := t.TempDir(), filepath.Join(t.TempDir(), "repo")
@@ -2016,11 +1956,9 @@ func TestCheckpointEmitsOnlyChanges(t *testing.T) {
 	}
 }
 
-// A checkpoint names the agent's HEAD only while it is a commit to keep,
-// and a commit that leaves the diff as it was is a change of its own: the
-// commit is what factoryd's interim push takes. The session resumes from
-// an earlier push W past main. Its start, a checkout of main (behind W), a
-// detached HEAD on the commit and a merge under way name none.
+// A checkpoint names the agent's HEAD only while it is a commit to keep. The
+// session's start, a checkout of main, a detached HEAD and a merge under way name
+// none.
 func TestCheckpointNamesTheAgentsHeadOnlyForACommitToKeep(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	seed, dir := t.TempDir(), filepath.Join(t.TempDir(), "repo")
@@ -2166,13 +2104,9 @@ func TestDeliverMarksAStop(t *testing.T) {
 	}
 }
 
-// A session that starts on an interim head and changes nothing lands the
-// finished commit on it only when it ended well. A stopped or failed one
-// lands nothing: the branch keeps the interim head, which the next session
-// starts on as one that earns no push credit. A finished one whose interim
-// head is over the card's line bound pushes nothing either: the bound
-// refuses no work of the session's own, and refuses the session's own work
-// over it by name. The push is the session's own end push, through its gate.
+// A session that starts on an interim head and changes nothing lands the finished
+// commit only when it ended well. A stopped or failed one lands nothing, and the
+// branch keeps the interim head.
 func TestDeliverOnAnInterimHeadLandsOnlyAFinishedSession(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
@@ -2428,13 +2362,9 @@ func TestLoadEnvCodingSessionHasNoReportGuide(t *testing.T) {
 	}
 }
 
-// A card's later session starts on the branch an earlier one pushed. The
-// checkpoint's diff is that session's work; card_diff is the card's whole
-// diff against the merge base with main, the main its push bills from: after
-// the session merges main (m.txt's 4 lines), that main. Measured from the
-// start's m0 instead, the merged session's card would be 3 files and 9 lines.
-// The agent plants a ref to a missing object in the checkpoint store, which
-// fails any git that lists the store's refs.
+// A later session starts on the branch an earlier one pushed. The checkpoint's
+// diff is that session's work, and card_diff is the card's whole diff against the
+// merge base with main.
 func TestCheckpointCarriesTheCardDiffAcrossSessions(t *testing.T) {
 	for _, tc := range []struct {
 		name                 string
@@ -2527,15 +2457,8 @@ func TestCheckpointCarriesTheCardDiffAcrossSessions(t *testing.T) {
 	}
 }
 
-// The card's diff of an agent reset behind the session's start is measured
-// on the tree its push takes, so the size trip never counts main's lines the
-// reset dropped. The start's main m1 writes a.txt "a2"; the agent resets to
-// c1 (own.txt "own" on m0) and appends "more" to own.txt. Synced, the card
-// is own.txt's 2 lines against m1; the raw work tree against m1 is 2 files,
-// 3 insertions, 1 deletion (a.txt back to "a"). Where m1 also writes
-// own.txt, the push refuses the tree, and the card is the agent's own since
-// its fork m0: own.txt's 2 lines again, where the raw work tree against m1
-// is 2 files, 3 insertions, 2 deletions.
+// The card's diff of an agent reset behind the session's start is measured on the
+// tree its push takes. The size trip never counts main's lines the reset dropped.
 func TestCheckpointMeasuresTheCardAsItsPushDoes(t *testing.T) {
 	write := func(dir, name, body string) { os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644) }
 	a2 := func(dir string) { write(dir, "a.txt", "a2\n") }
@@ -2594,11 +2517,9 @@ func seedCheckpoint(t *testing.T, files map[string]string) (string, *checkpointe
 	return dir, ck
 }
 
-// A move counts by its changed lines, as the push rule bills it: the base's
-// 100-line a/x.go moved to b/x.go with one line changed is 1 file, 1
-// insertion and 1 deletion, where read without rename detection it is 2
-// files and 100 lines each way; a pure move is 1 file and no line. The
-// names list both paths of the move.
+// A move counts by its changed lines, as the push rule bills it. A moved file with
+// one changed line is 1 file, 1 insertion and 1 deletion, and the names list both
+// paths.
 func TestCheckpointCountsAMoveByItsChangedLines(t *testing.T) {
 	var body strings.Builder
 	for i := range 100 {
@@ -2632,10 +2553,8 @@ func TestCheckpointCountsAMoveByItsChangedLines(t *testing.T) {
 	}
 }
 
-// The session's own tokens never leave the worker: an event that holds the
-// read token, one that holds the push token after factoryd sent it, and
-// the result go out with [redacted]. Only the values go: a content hash
-// stays.
+// The session's own tokens never leave the worker. Events and the result go out
+// with [redacted] in place of the read and push tokens, and a content hash stays.
 func TestSessionLinesMaskTheSessionsOwnTokens(t *testing.T) {
 	const read, push = "0123456789abcdef0123456789abcdef01234567", "fedcba9876543210fedcba9876543210fedcba98"
 	hash := strings.Repeat("ab", 32)
@@ -2665,10 +2584,8 @@ func TestSessionLinesMaskTheSessionsOwnTokens(t *testing.T) {
 	}
 }
 
-// A checkpoint names every changed file, though its patch is cut at
-// maxPatch: thirteen files of 100 lines make a patch of about 32 KiB, and a
-// name with a space and an accent comes raw, not C-quoted, as does one that
-// begins with a space.
+// A checkpoint names every changed file though its patch is cut at maxPatch. A
+// name with a space, an accent or a leading space comes raw, not C-quoted.
 func TestCheckpointNamesTheChangedFilesPastThePatchCut(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	run := func(args ...string) {

@@ -9,12 +9,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
-// Acceptance (roadmap 176, Stage 18 item 3.16): the console's half of a
-// filing with a GitHub import. The project is created and its import row
-// waits as pending, recording the infra pull request #12 that files it;
-// the pull request closes without merging and the panel shows it failed.
-// The panel leaves the row to the registrar's poll, which reads #12 and
-// deletes it (factoryd's TestPollDeletesImportsOfClosedFilings).
+// The console's half of a filing with a GitHub import: the import row waits as pending with the
+// infra pull request that files it. When that pull request closes unmerged, the panel shows it
+// failed and leaves the row to the registrar's poll, which deletes it.
 func TestImportRowRecordsFilingPR(t *testing.T) {
 	s := newStatusRig(t)
 	s.c.cfg.CheckProject = func(context.Context, string, []byte) ([]string, error) { return nil, nil }

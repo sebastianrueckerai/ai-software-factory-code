@@ -267,10 +267,8 @@ func TestARollRequestSettlesOnAMergedRollTask(t *testing.T) {
 	}
 }
 
-// A roll that settles failed ends the Deploy now window of its commit in
-// the same statement that settles it: a poll that dies right after the
-// settle cannot leave the window standing, for no later poll sees the
-// settled request again. Another commit's window stands.
+// A roll that settles failed ends the Deploy now window of its commit in the same statement
+// that settles it, so a dying poll cannot leave the window standing. Another commit's window stands.
 func TestASettledFailedRollEndsItsReleaseWindow(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd", `TRUNCATE roll_requests, tasks, releases CASCADE`)
@@ -313,12 +311,8 @@ func TestASettledFailedRollEndsItsReleaseWindow(t *testing.T) {
 	}
 }
 
-// The newest merged roll retires the cards whose reason it took away, in
-// the order they were filed: the failed roll cards filed before it that
-// carry no newer run, the roll ladder's human card asked before it settled,
-// and the human card of a refused commit older than its run. A card whose
-// close factoryd recorded, a newer card, another repository's and a card of
-// another source stay.
+// The newest merged roll retires the cards whose reason it took away, in the order they were
+// filed. A card whose close factoryd recorded, a newer card, another repository's and another source's stay.
 func TestPGStoreRollRetirees(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd", `TRUNCATE roll_requests, tasks, intake_events CASCADE`)

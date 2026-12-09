@@ -219,15 +219,8 @@ func plWaitCard(t *testing.T, store *factoryd.PGStore, id string, preGate bool, 
 	return run
 }
 
-// TestProviderLimitWaitToReset: a session refused with the named limit
-// waits to its reset — the provider_refused line's BackoffS the seconds to
-// it, no ladder climb, no attempt and no session-cap burn; a policy load
-// that leaves the class's model keeps the hold, the session after the
-// hold starts at the reset, the next refusal's later reset re-freezes the
-// card, and a load whose policy moves the class's model ends the wait
-// before that reset. The same refusal on a history from before the gate
-// walks today's ladder (2, 4, 8, 16, 30 minutes) and its six-refusal
-// escalation. [card_waits_to_reset]
+// TestProviderLimitWaitToReset: a session refused with the named limit waits to its reset, with
+// no ladder climb, no attempt and no session-cap burn. A history from before the gate walks the old ladder.
 func TestProviderLimitWaitToReset(t *testing.T) {
 	store, _ := accReceiptStore(t, "provider_limit_wait")
 	at := func(m int) time.Time { return plWaitStart.Add(time.Duration(m) * time.Minute) }

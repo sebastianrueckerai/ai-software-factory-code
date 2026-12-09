@@ -153,11 +153,8 @@ func roomCardRig(t *testing.T, ceiling float64) (*Runner, *fakeStore, Task) {
 	return r, store, card
 }
 
-// An extend of 2 sessions' worth on the ahead-of-time row by a human:
-// target 1 + 2 = 3, so 3 - 1 = 2 starts, 3 x 14 - 18 = 24 minutes and
-// 3 x 1.20 - 2.10 = 1.50 EUR. 6.00 + 1.50 stays under the 8.00 EUR limit,
-// so no ceiling row. The rows record the count, the money and the
-// estimate.
+// A human's extend on the ahead-of-time row takes sessions and money, and the rows record
+// the count, the money and the estimate. Under the ceiling no ceiling row is written.
 func TestExtendTakesSessionsAndMoney(t *testing.T) {
 	f := aheadOfTime()
 	res := extendBy(map[string]any{"sessions": 2})
@@ -235,10 +232,8 @@ func TestTheCheckInRaisesNoLimit(t *testing.T) {
 	}
 }
 
-// The factory's code gives starts and time, never money: at the money stop
-// the room of 1 holds 0.80 EUR, which only the check-in, the factory agent
-// and the human draw. At the session cap the room holds no money, so the
-// same extend with its money passes.
+// The factory's code gives starts and time, never money. At the money stop the room holds
+// money only for the check-in, the factory agent and the human. At the session cap it holds none.
 func TestTheFactoryGivesNoMoney(t *testing.T) {
 	if got, want := refusalOn(t, moneyStop(), 0, extendBy(map[string]any{"sessions": 1, "money": true})), "the factory may not draw money: the check-in, the factory agent and the human may"; got != want {
 		t.Errorf("the factory's extend at the money stop = %q, want %q", got, want)
@@ -272,11 +267,8 @@ func TestARoomPastTheMonthIsRefused(t *testing.T) {
 	}
 }
 
-// A room is worked out from the card's agent-time cap and, with its
-// money, from what a session needs to open: when the card's config could
-// not be read the cap reads 0, and when the floor could not be read the
-// money errs low, so every decider's room is refused with what failed and
-// a minute's wait, the floor's only while the room carries money.
+// When the card's config or the floor could not be read, every decider's room is refused with
+// what failed and a minute's wait, and the floor's failure only while the room carries money.
 func TestARoomOnUnreadLimitsIsRefused(t *testing.T) {
 	unread := func(what string) CaseFacts {
 		f := aheadOfTime()
@@ -332,10 +324,8 @@ func TestARoomCountsOneToFive(t *testing.T) {
 	}
 }
 
-// The factory agent's room is bounded by the pool, 1 session, 1 hour and 5
-// EUR left: a room of 3 takes 3 starts, 2 of them 2; a room of 1 takes 1
-// start, 28 - 18 = 10 minutes and 0.30 EUR, which fits. The refusal names
-// that count with what it is worth: 14 minutes and 1.20 EUR.
+// The factory agent's room is bounded by the pool. A room too big for it takes the starts
+// that fit, and the refusal names that count with what it is worth in time and money.
 func TestAPoolRefusalNamesTheLargestCountThatFits(t *testing.T) {
 	f := aheadOfTime()
 	f.PoolLeft = policy.Draw{Sessions: 1, AgentTime: time.Hour, EUR: 5}
@@ -364,10 +354,8 @@ func TestAPoolRefusalNamesTheLargestCountThatFits(t *testing.T) {
 	}
 }
 
-// At an agent time overrun, 42 minutes spent of a 40 minute cap, the time
-// row shows none left and the real total after the press: a room of 1
-// needs 14 - (-2) = 16 minutes, then 14 minutes; the 2.10 EUR left hold
-// the 1.20 EUR, and the start left takes the session.
+// At an agent time overrun the time row shows none left and the real total after the press.
+// The money left still holds the room's money and the start left takes the session.
 func TestTheReadoutAtATimeOverrunSaysNone(t *testing.T) {
 	f := aheadOfTime()
 	f.AgentTimeCapS = 40 * 60
@@ -381,10 +369,8 @@ func TestTheReadoutAtATimeOverrunSaysNone(t *testing.T) {
 	}
 }
 
-// A draw that Act's facts let through meets the store's own weighing: with
-// 29 of the pool's 30 sessions drawn after the facts were read, the room of
-// 3 on the ahead-of-time row (3 starts) is refused naming the count that
-// fits, 1 session's worth with its 1 start, as Act's refusal names it.
+// A draw that Act's facts let through meets the store's own weighing. When the pool drained
+// after the facts were read, the room is refused naming the count that fits, as Act's refusal does.
 func TestARacingDrawIsRefusedInSessionsWorth(t *testing.T) {
 	g := newFactsRig(t)
 	ctx := context.Background()
@@ -404,13 +390,9 @@ func TestARacingDrawIsRefusedInSessionsWorth(t *testing.T) {
 	}
 }
 
-// The readout of a room of 2 on the ahead-of-time row, word for word, and
-// with the limit at 7.00 EUR; the money stop with its money left out:
-// target 2 + 1 = 3, 3 - 2 = 1 start and 42 - 30 = 12 minutes; and a card
-// before its first session: a quarter of 60 minutes and the 0.80 EUR
-// floor, room now for min(3, 60/15, 5.00/0.80) = 3, so the press adds 1
-// start alone; its project overspent its month, which reads none left, and
-// a month that could not be read says so.
+// The readout of a room on the ahead-of-time row, word for word. It covers a raised limit,
+// the money stop with its money left out, a card before its first session, an overspent
+// month that reads none left, and a month that could not be read.
 func TestTheReadoutSaysWhatThePressGives(t *testing.T) {
 	f := aheadOfTime()
 	want := Readout{
@@ -460,10 +442,8 @@ func TestTheReadoutSaysWhatThePressGives(t *testing.T) {
 	}
 }
 
-// The chat's money row: of a budget the chat spent to 0.30 EUR past it, a
-// raise of 5.00 EUR leaves 4.70 EUR, and one of 0.20 EUR leaves none; with
-// 1.25 EUR left a raise of 5.00 leaves 6.25 EUR, and no raise leaves what
-// is left.
+// The chat's money row after a raise. A budget spent past its limit stays short until the
+// raise covers it, and a raise on money left adds to it, with no raise leaving what is left.
 func TestTheMoneyRowOfARaise(t *testing.T) {
 	for _, tc := range []struct {
 		left, eur float64
@@ -480,11 +460,8 @@ func TestTheMoneyRowOfARaise(t *testing.T) {
 	}
 }
 
-// The limit rises only by what the room's money passes it: a budget of
-// 10.00 above a limit of 5.00, as a budget moved by hand leaves it, with
-// 6.40 left (6.10 past the reserve), needs no raise for a room of 1, whose
-// 2 x 1.20 EUR the money holds; a room of 5 needs 6 x 1.20 - 6.10 = 1.10
-// EUR, which raises the limit to 10.00 + 1.10, by 6.10.
+// The limit rises only by what the room's money passes it. A room the money holds needs no
+// raise, and a bigger room raises the limit by the shortfall.
 func TestRoomForRaisesNoLimitWithoutMoney(t *testing.T) {
 	f := aheadOfTime()
 	f.BudgetEUR, f.LeftEUR, f.CeilingEUR = 10, 6.4, 5
@@ -496,12 +473,8 @@ func TestRoomForRaisesNoLimitWithoutMoney(t *testing.T) {
 	}
 }
 
-// The check-in may give a room without its money where its money would
-// pass the spend limit: under a limit of 6.00 at a budget of 6.00, a room
-// of 1 on the ahead-of-time row adds 0.30 EUR and so needs the limit
-// raised, which the check-in may not, but 1 start and 10 minutes without
-// money it may. The extend stays on offer, and the statement says to send
-// it with money false and why.
+// The check-in may give a room without its money where the money would pass the spend
+// limit. The extend stays on offer, and the statement says to send it with money false and why.
 func TestAnExtendIsOfferedWithoutItsMoney(t *testing.T) {
 	f := aheadOfTime()
 	f.CeilingEUR = 6
@@ -514,11 +487,8 @@ func TestAnExtendIsOfferedWithoutItsMoney(t *testing.T) {
 	}
 }
 
-// A handover at the cap rides a room of 1 without money where the money
-// would need the limit raised: 1.00 EUR left less the 0.30 reserve opens a
-// session (0.70 over the 0.50 floor) but lacks 0.50 of a 1.20 EUR
-// session's worth, which passes the 6.00 limit, so the check-in's handover
-// is on offer with the start alone.
+// A handover at the cap rides a room without money where the money would need the limit
+// raised. The money left opens a session but not a whole session's worth, so the start goes alone.
 func TestAHandoverAtTheCapTakesARoomWithoutMoney(t *testing.T) {
 	f := aheadOfTime()
 	f.Kind, f.SessionCap, f.LeftEUR, f.CeilingEUR = CaseSessionCap, 3, 1, 6
@@ -530,10 +500,8 @@ func TestAHandoverAtTheCapTakesARoomWithoutMoney(t *testing.T) {
 	}
 }
 
-// A room's guard is the room the card had and the four raises, as the
-// readout's press posts them: on the ahead-of-time row the room now is 1,
-// and a room of 2 adds 2 starts, 24 minutes (1440 s) and 1.50 EUR, and
-// raises no limit.
+// A room's guard is the room the card had and the four raises, as the readout's press
+// posts them. A room that adds starts, time and money without a limit raise shows exactly that.
 func TestARoomShowsItsRaisesAsTheGuard(t *testing.T) {
 	want := map[string]string{"shown_now": "1", "shown_starts": "2", "shown_agent_time_s": "1440", "shown_eur": "1.50", "shown_limit": "0.00"}
 	if got := RoomFor(aheadOfTime(), 2, true).Shown(); !maps.Equal(got, want) {
@@ -541,23 +509,9 @@ func TestARoomShowsItsRaisesAsTheGuard(t *testing.T) {
 	}
 }
 
-// A press weighs the room again at the press: its guard, the raises its
-// readout showed, passes while the card stands as it was. Once the card's
-// agent time moved from 42 to 46 minutes, a session's worth is 46 / 3 =
-// 15 min 20 s, 14 minutes are left, so the room now is min(1, 0, 1) = 0,
-// and 2 sessions' worth need 2 - 1 = 1 start, 2 x 920 - 840 = 1000 s, 17
-// minutes rounded up, and 2 x 1.20 - 2.10 = 0.30 EUR: the press is
-// refused with those figures. Under a limit of 7.00 the readout's guard
-// of no limit meets a room that raises it by 0.50 EUR. Act's refusal is
-// the text alone, the press again being what fits. A press with no guard,
-// the chat's and the rungs', is weighed as it is.
-//
-// A give moves the guard even where the raises stay: on a card its starts
-// limit (cap 4, 120 minutes, 8.40 - 0.30 = 8.10 EUR left), the room now is
-// min(1, 78 / 14 = 5, 8.10 / 1.20 = 6) = 1, and 1 more needs 1 start
-// alone. Once that start is given (cap 5) the room now is 2, and 1 more
-// again needs 1 start alone: the second press on the first readout is
-// refused.
+// A press weighs the room again at the press. Its guard passes while the card stands as it
+// was and is refused with the new figures once the card moved. A press with no guard is
+// weighed as it is, and a give that moves the room refuses a second press on the first readout.
 func TestAPressWhoseRoomMovedIsRefusedWithTheNewFigures(t *testing.T) {
 	shown := RoomFor(aheadOfTime(), 2, true).Shown()
 	press := map[string]any{"sessions": 2, "money": true}
@@ -600,17 +554,9 @@ func TestAPressWhoseRoomMovedIsRefusedWithTheNewFigures(t *testing.T) {
 	}
 }
 
-// A running card's money moves with each model call, so the guard takes
-// money and a spend limit that moved by 0.10 EUR at most, and the press
-// gives what it works out at the press. Under a limit of 7.00 the
-// ahead-of-time row's readout of 2 shows 1.50 EUR and a raise of 0.50.
-// With 0.05 EUR more held, 3.65 spent and 2.35 left, a session's worth is
-// 3.65 / 3 = 1.2167 EUR and 2.05 is left to spend, so the room now is
-// still min(1, 1, 1) = 1, and 2 more need 3 x 1.2167 - 2.05 = 1.60 EUR and a
-// raise of 6.00 + 1.60 - 7.00 = 0.60: 0.10 off each, so the press gives
-// them and its result names them. With 0.055 held they are 1.61 and 0.61,
-// 0.11 off, and the press is refused with them. A limit that moved
-// alone, to 6.85, raises 0.65 for the same 1.50: 0.15 off, refused.
+// A running card's money moves with each model call, so the guard accepts money and a
+// spend limit that moved by 0.10 EUR at most and the press gives what it works out. A move
+// past that is refused with the new figures.
 func TestTheGuardTakesMoneyThatMovedByTenCents(t *testing.T) {
 	f := aheadOfTime()
 	f.CeilingEUR = 7
@@ -651,10 +597,8 @@ func TestTheGuardTakesMoneyThatMovedByTenCents(t *testing.T) {
 	}
 }
 
-// The press's fields carry the guard beside the count and the tick: the
-// extend's args are what the form posts, each guard figure as written. A
-// count left blank or past the range is refused with the range, never
-// filled in, by the card's own press (ArgsOf) and a case's (Press).
+// The press's fields carry the guard beside the count and the tick, each figure as written.
+// A count left blank or past the range is refused with the range, never filled in.
 func TestArgsOfCarriesTheRoomsGuard(t *testing.T) {
 	a, _ := AnswerOf(ActExtend)
 	posted := map[string]string{"sessions": "2", "money": "yes", "shown_now": "1", "shown_starts": "2", "shown_agent_time_s": "1440", "shown_eur": "1.50", "shown_limit": "0.00"}
@@ -682,14 +626,8 @@ func TestTheRoomsCountIsBounded(t *testing.T) {
 	}
 }
 
-// Before its first session a card's session's worth is a quarter of its
-// sized agent-time cap, whatever time was given since: 3 starts and a
-// sized 60 minutes give 15 minutes, the 0.50 EUR floor and 10.00 EUR, so
-// the room now is min(3, 60 / 15 = 4, 10.00 / 0.50 = 20) = 3, and 2 more
-// need 2 starts and 5 x 15 - 60 = 15 minutes. Once given (5 starts, 75
-// minutes, the sized cap still 60) a session's worth is still 15 minutes
-// and the card has the room of 5 the readout promised: min(5, 75 / 15 =
-// 5, 20) = 5.
+// Before its first session a card's session's worth is a quarter of its sized agent-time
+// cap, whatever time was given since. Once given, the room matches what the readout promised.
 func TestTheEstimateBeforeTheFirstSessionReadsTheSizedCap(t *testing.T) {
 	f := CaseFacts{SessionCap: 3, AgentTimeCapS: 60 * 60, SizedTimeS: 60 * 60, FloorEUR: 0.50, BudgetEUR: 10, LeftEUR: 10, CeilingEUR: 20, MonthLeftEUR: 50}
 	if r := RoomFor(f, 2, true); r.Now != 3 || r.Starts != 2 || r.AgentTime != 15*time.Minute || r.EUR != 0 {

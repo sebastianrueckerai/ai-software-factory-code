@@ -591,10 +591,9 @@ func TestIntakeIssueTracks(t *testing.T) {
 	}
 }
 
-// An improvement files no card; a writer's agent label files it, as the
-// poster's card on the direct track at the branch head, never an outside
-// account's label, a label event with no sender or the bot's, nor a
-// writer's edit that is no label event.
+// An improvement files no card. A writer's agent label files it as the poster's card on the
+// direct track. An outside account's label, a label event with no sender or the bot's, and a
+// writer's edit that is no label event file nothing.
 func TestIntakeImprovementFilesOnAWritersAgentLabel(t *testing.T) {
 	in, store, _ := newTestIntake(t)
 	opened := issueOpenedBody(12, "outsider", []string{"improvement"}, "A wish", "body")
@@ -771,10 +770,9 @@ func TestIntakeReviewRecordsEvent(t *testing.T) {
 	}
 }
 
-// The merge gate's approval (factory-gate) is the factory's
-// own, as the bot's reviews are: a writer on the repository, it is still
-// no member's decision, so no intake event records it and nothing counts
-// or signals it.
+// The merge gate's approval (factory-gate) is the factory's own, as the bot's reviews are.
+// The gate is a writer on the repository, yet no intake event records its approval and
+// nothing counts or signals it.
 func TestIntakeIgnoresTheGatesApproval(t *testing.T) {
 	in, store, _ := newTestIntake(t)
 	m, reader := testMetrics(t)
@@ -790,10 +788,8 @@ func TestIntakeIgnoresTheGatesApproval(t *testing.T) {
 	wantSums(t, sums(t, reader, "factory.human.intervention"), map[string]float64{})
 }
 
-// The trust gate never trusts factory-gate, a writer on the repository:
-// a comment it posts is recorded and steers no task, so a
-// leaked gate token cannot ask an agent for changes. factory-merge stays
-// trusted, whose merge closes the issue.
+// The trust gate never trusts factory-gate. A comment it posts is recorded and steers no
+// task, so a leaked gate token cannot ask an agent for changes. factory-merge stays trusted.
 func TestIntakeNeverTrustsTheGateUser(t *testing.T) {
 	in, store, _ := newTestIntake(t)
 	store.tasks["t-pr"] = Task{ID: "t-pr", Repository: "sf/ai-software-factory-code", Status: "in-review", Kind: "agent", PRNumber: 21}
@@ -815,10 +811,8 @@ func TestIntakeNeverTrustsTheGateUser(t *testing.T) {
 	}
 }
 
-// An issue factory-chat filed is the console's filing for the member whose
-// turn it was: the card's author is the member the console's card_filed
-// row names, judged as that member. Until the console's row is there the
-// issue is no card; the heal pass's next look, or a redelivery, files it.
+// An issue factory-chat filed takes its card's author from the console's card_filed row.
+// Until that row exists the issue is no card. The next heal pass or a redelivery files it.
 func TestIntakeTakesAChatFilingsAuthorFromTheConsole(t *testing.T) {
 	in, store, _ := newTestIntake(t)
 	in.Filings = store
@@ -843,11 +837,9 @@ func TestIntakeTakesAChatFilingsAuthorFromTheConsole(t *testing.T) {
 	}
 }
 
-// factory-chat, the project agent's identity in a wake, is a writer on no
-// whitelist: the trust gate hears its comment as a member's, so the
-// agent's answer to a card waiting on a human resumes it. The answer keeps
-// its question_answered row, factory-chat's, but it is no human's, so it
-// counts no intervention.
+// factory-chat, the project agent's identity in a wake, counts as a writer. Its answer to a
+// card waiting on a human resumes the card, keeps its question_answered row and counts no
+// intervention, because it is no human's answer.
 func TestIntakeTrustsTheChatBotAsAWriter(t *testing.T) {
 	in, store, _ := newTestIntake(t)
 	m, reader := testMetrics(t)
@@ -906,10 +898,9 @@ func factoryPRCommentBody(number int64) []byte {
 	return b
 }
 
-// A review or a comment written in Forgejo on a factory pull request
-// card's pull request reaches that card as it reaches an agent card's
-// (roadmap 275): the card records the pull request's number, which
-// resolves it, for its head is not the agent's factory/<task id>.
+// A review or comment written in Forgejo on a factory pull request card's pull request
+// reaches that card. The card resolves by its recorded pull request number, because its
+// head is not the agent's factory/<task id>.
 func TestIntakeReviewOnFactoryPRCardReachesTheCard(t *testing.T) {
 	in, store, _ := newTestIntake(t)
 	store.tasks["t-tmpl"] = Task{ID: "t-tmpl", Repository: "sf/ai-software-factory-code", Status: "in-review", Kind: "agent", Source: SourceTemplateUpdate, PRNumber: 33}
@@ -968,12 +959,9 @@ func TestIntakeUnknownEventTypeAccepted(t *testing.T) {
 	}
 }
 
-// A push to master of a project's document repository raises one
-// doc_written row per changed path under the document roots, via
-// webhook, for every project naming the repository as its chat's, the
-// commit that changed the path its actor; a commit carrying the door's
-// attribution trailers raised its event at the door and none here, and a
-// path outside the roots raises none (the 2026-10-15 plan, item 6).
+// A push to master of a document repository raises one doc_written row per changed path
+// under the document roots, for every project naming the repository as its chat's. A commit
+// with the door's attribution trailers raises none here, and a path outside the roots none.
 func TestPushRaisesDocWritten(t *testing.T) {
 	in, store, _ := newTestIntake(t)
 	in.Timeline = &Timeline{Events: store}
@@ -1141,11 +1129,9 @@ func resyncForgejoStub(t *testing.T, closer string) (*Forgejo, *[]string) {
 	return &Forgejo{BaseURL: srv.URL, BotUser: "factory-agent", BotPassword: "bot-pw", Seeded: testSeeded, CIOrgToken: "org-read-tok"}, &requests
 }
 
-// A non-writer's close of a live card's issue is recorded once, keyed by the
-// close's time, as an untrusted event that signals nothing: two heal passes
-// make one permission read and one note on the card, and no reply on the
-// issue. The issue reopened and closed again by the same user is a second
-// close: one more record, one more read, one more note.
+// A non-writer's close of a live card's issue is recorded once, keyed by the close's time,
+// as an untrusted event that signals nothing. Two heal passes make one permission read and
+// one note. A reopen and a second close by the same user count again.
 func TestIntakeResyncRecordsAnUntrustedCloseOnce(t *testing.T) {
 	timeline := `[{"type":"close","user":{"login":"mallory"},"created_at":"2026-11-01T08:00:00Z"}]`
 	var requests []string
@@ -1251,11 +1237,9 @@ func writerReads(requests []string) int {
 	return n
 }
 
-// A webhook Forgejo delivered while factoryd was down is gone; the heal
-// pass re-reads the task's pull request, issue and comments. A terminal
-// state and a comment alike are recorded and signalled once, whichever of
-// the webhook or a re-read saw it first, and a trusted event recorded but
-// not yet signalled is signalled now.
+// The heal pass re-reads the task's pull request, issue and comments after a lost webhook.
+// A terminal state and a comment are recorded and signalled once, whoever saw them first.
+// A trusted event recorded but not yet signalled is signalled now.
 func TestIntakeResyncSignalsWhatTheWebhooksMissed(t *testing.T) {
 	forgejo, requests := resyncForgejoStub(t, "sebastian")
 	store := newFakeStore()
@@ -1346,11 +1330,9 @@ func TestIntakeSignalsADecisionOnce(t *testing.T) {
 	}
 }
 
-// A decision claimed but never signalled (factoryd died between the two)
-// would strand the task: the heal pass signals a claimed decision again
-// while the task still waits in review or on a human, once the decision
-// is older than a workflow takes to wind a task down; a fresh one is
-// left to that wind-down.
+// A decision claimed but never signalled is signalled again while the task still waits in
+// review or on a human, once the decision is older than a workflow takes to wind down.
+// A fresher decision is left to that wind-down.
 func TestIntakeResyncResignalsAStrandedDecision(t *testing.T) {
 	for name, tc := range map[string]struct {
 		age  time.Duration
@@ -1382,10 +1364,9 @@ func TestIntakeResyncResignalsAStrandedDecision(t *testing.T) {
 	}
 }
 
-// A pull request decision names its own pull request: one on another PR
-// of the task branch, which the workflow ignored, is never sent again as
-// a decision on the task's PR, and one not yet signalled goes out with
-// its own number.
+// A pull request decision names its own pull request. A decision on another pull request of
+// the task branch is never sent again as one on the task's pull request. An unsignalled
+// one goes out with its own number.
 func TestIntakeResyncKeepsADecisionOnItsOwnPR(t *testing.T) {
 	forgejo, _ := resyncForgejoStub(t, "sebastian")
 	store := newFakeStore()
@@ -1409,10 +1390,8 @@ func TestIntakeResyncKeepsADecisionOnItsOwnPR(t *testing.T) {
 	}
 }
 
-// The heal pass reads who closed the issue off its timeline and applies
-// the webhook path's gate: the bot and a user with write access close a
-// task (the agent lane is signalled, the human lane is done), a stranger's
-// close is not acted on.
+// The heal pass reads who closed the issue off its timeline and applies the webhook path's
+// gate. The bot and a user with write access close the task. A stranger's close does nothing.
 func TestIntakeResyncTrustsTheIssueCloser(t *testing.T) {
 	for closer, want := range map[string]bool{"reader": false, "sebastian": true, "factory-agent": true} {
 		forgejo, _ := resyncForgejoStub(t, closer)
@@ -1458,12 +1437,9 @@ func TestIntakeResyncReadsCommentsPastAnUnknownCloser(t *testing.T) {
 	}
 }
 
-// Forgejo never retries a failed delivery, so an agent or human issue
-// filed while factoryd was down would never become a task: the heal pass
-// lists the open issues so labelled on the intake's repositories, every
-// page, and runs each through the webhook's own intake. An unlinked one
-// becomes a task; a linked one and a bot-authored one do not, on this pass
-// or the next.
+// Forgejo never retries a failed delivery, so the heal pass lists the open labelled issues
+// of the intake's repositories, every page, and runs each through the webhook's intake. An
+// unlinked issue becomes a task. A linked one and a bot-authored one do not, on any pass.
 func TestIntakeResyncIssuesTakesInWhatTheWebhooksMissed(t *testing.T) {
 	in, store, _ := newTestIntake(t)
 	in.Projects = codeRepoOnly{}
@@ -1498,10 +1474,9 @@ func TestIntakeResyncIssuesTakesInWhatTheWebhooksMissed(t *testing.T) {
 	}
 }
 
-// Comment events recorded before comment ids were (migration 0010) carry
-// id 0 and match no re-read comment: the heal pass would record and signal
-// those comments a second time. A comment no newer than the task's latest
-// such event is taken as covered.
+// Comment events recorded before comment ids existed carry id 0 and match no re-read
+// comment. A comment no newer than the task's latest such event counts as covered, so the
+// heal pass does not record and signal it a second time.
 func TestIntakeResyncSkipsCommentsOlderThanAnIdlessEvent(t *testing.T) {
 	forgejo, _ := resyncForgejoStub(t, "sebastian")
 	store := newFakeStore()
@@ -1593,11 +1568,9 @@ func prClosedBodyBy(ref, headRepo, sender string, merged bool) []byte {
 	return b
 }
 
-// A synchronize of the task's pull request withdraws its open merge
-// approval at once — the board holds no call whose doors act on a head
-// that no longer exists — and signals nothing: the gates post the next
-// call as today. A push whose head names no task's pull request, or a
-// task with no merge approval pending, changes nothing.
+// A synchronize of the task's pull request withdraws its open merge approval at once and
+// signals nothing. A push whose head names no task's pull request, or a task with no
+// merge approval pending, changes nothing.
 func TestIntakeSynchronizeWithdrawsTheMergeApproval(t *testing.T) {
 	in, store, _ := newTestIntake(t)
 	store.tasks["t1"] = Task{ID: "t1", Repository: "sf/ai-software-factory-code", Status: "in-review", Kind: "agent"}
@@ -1803,12 +1776,9 @@ func (g *prCardRig) ended(final, reason, kind, actor, via string) {
 	}
 }
 
-// A human card linked to a pull request ends with its pull request.
-// A merge is its answer: the card ends done, naming the merge
-// and the merger. A close without a merge ends it closed. Either way the
-// person's answer settles the ask, one task_ended names why, and factoryd
-// closes the card's issue as its own close. A redelivery changes nothing.
-// Another pull request of the card's head ends nothing.
+// A human card linked to a pull request ends with it. A merge ends the card done and a close
+// without a merge ends it closed, each naming the person. One task_ended names why and factoryd
+// closes the issue. A redelivery or another pull request of the card's head changes nothing.
 func TestAPullRequestEndsItsHumanCard(t *testing.T) {
 	for _, tc := range []struct {
 		merged        bool
@@ -1836,11 +1806,9 @@ func TestAPullRequestEndsItsHumanCard(t *testing.T) {
 	}
 }
 
-// factoryd closes the card's issue before the card ends: a close Forgejo
-// fails leaves the card waiting with nothing recorded, so the heal pass
-// ends it later with one answer row and one comment. The bot's recorded
-// close of the issue, whose webhook may come before the card's own end,
-// ends nothing: the pull request ends the card.
+// When factoryd fails to close the card's issue, the card keeps waiting and the heal pass
+// ends it later with one answer row and one comment. The bot's recorded close of the issue
+// ends nothing, because the pull request ends the card.
 func TestAFailedIssueCloseOfAPullRequestsCardHeals(t *testing.T) {
 	g := newPRCardRig(t, `{"number":5,"state":"closed","merged":true,"merged_by":{"login":"sebastian"}}`)
 	g.closeFails = 1
@@ -1917,14 +1885,9 @@ func TestAFactoryClosedPullRequestNamesTheCaseItWithdraws(t *testing.T) {
 	}
 }
 
-// The heal pass ends a pull request's human card whose closing webhook
-// was lost, as the webhook does but via factoryd: a merge credited to its
-// merger, a close without a merge to its closer, read from the pull
-// request's timeline (a pull request is an issue). The bot's close is
-// factoryd's own: the ask is withdrawn, as the copier's own close does. A
-// card whose pull request is open stays waiting. A pull request Forgejo
-// cannot read falls through to the issue: a writer's close of the card's
-// issue ends it done.
+// The heal pass ends a pull request's human card whose closing webhook was lost. A merge is
+// credited to its merger and a close to its closer, read from the timeline. The bot's close
+// withdraws the ask. An open pull request keeps waiting. An unreadable one falls to the issue.
 func TestResyncEndsAPullRequestsHumanCard(t *testing.T) {
 	ctx := context.Background()
 	g := newPRCardRig(t, `{"number":5,"state":"closed","merged":true,"merged_by":{"login":"sebastian"}}`)
@@ -2036,10 +1999,8 @@ func TestIntakeIssueClosedFinishesHumanTask(t *testing.T) {
 	}
 }
 
-// Forgejo can deliver the same webhook twice; a processed delivery id is a
-// no-op, and a delivery whose processing failed is processed again. A
-// redelivery that slips through (a crash between processing and marking)
-// adds no second intake event.
+// A processed delivery id makes a redelivery a no-op, and a delivery whose processing failed
+// is processed again. A redelivery that slips through a crash adds no second intake event.
 func TestIntakeRedeliveryIsProcessedOnce(t *testing.T) {
 	in, store, _ := newTestIntake(t)
 	store.tasks["t1"] = Task{ID: "t1", Repository: "sf/ai-software-factory-code", Status: "in-review", Kind: "agent"}
@@ -2129,13 +2090,9 @@ func TestIntakeIssueClosedNeedsWriteAccess(t *testing.T) {
 	}
 }
 
-// A trusted close of a failed card's issue ends the card closed in the
-// store, keeps its branch on the bot's fork, where the sweep ends it, and
-// signals nothing: the workflow is over. A running card's close is its
-// workflow's signal, as before. A human card a Close answer asked closed
-// ends closed on the close. A card that ends closed stores why: the close
-// answer recorded ahead of the close, else the factory's close record,
-// else the human's close in Forgejo.
+// A trusted close of a failed card's issue ends the card closed, keeps its branch for the
+// sweep and signals nothing. A running card's close signals its workflow. A human card
+// ends closed on the close. The stored reason is the close answer, else the close record.
 func TestClosingAFailedCardEndsItClosed(t *testing.T) {
 	for _, tc := range []struct {
 		kind, status, closer, after string
@@ -2189,14 +2146,9 @@ func TestClosingAFailedCardEndsItClosed(t *testing.T) {
 	}
 }
 
-// A trusted close of a done plan's issue, in any round, ends the plan card
-// closed in the store and signals nothing, under the trust rule of a
-// failed card's close, once no criterion holds production (endDonePlan;
-// the fixture's three criteria, with no integration card in the last round,
-// are all open there, so that plan stays done and its issue opens again):
-// the plan's workflow ended when it filed its cards
-// (TestPlanLoopAnswersSendThePlannerBack), so no signal has anything to
-// end. Factoryd's own close of a plan with no later round leaves it done.
+// A trusted close of a done plan's issue ends the plan card closed and signals nothing, once
+// no criterion holds production. Otherwise the plan stays done and its issue opens again.
+// Factoryd's own close of a plan with no later round leaves it done.
 func TestClosingADonePlanEndsItClosed(t *testing.T) {
 	last := roundOne()
 	last.Outline = nil
@@ -2354,10 +2306,9 @@ func TestIntakeRefusesASandboxBreakingRepro(t *testing.T) {
 	}
 }
 
-// An issue's card block asks for its card's budget by `size` or
-// `budget_eur` (policy budget 5 by default, 15 at most): a size gives its
-// budget, an asked one wins over it, at most the project's card maximum,
-// else a large card's 10. Lines outside the block are prose.
+// An issue's card block asks for a budget by `size` or `budget_eur`. A size gives its budget,
+// an asked budget wins over it, and the project's card maximum caps it. Lines outside the
+// block are prose.
 func TestIntakeBudgetBySize(t *testing.T) {
 	for _, tc := range []struct {
 		body    string
@@ -2471,12 +2422,9 @@ func TestTrustedOnAProjectUsesItsOwnToken(t *testing.T) {
 	}
 }
 
-// The resume rule: the issue author's comment is signalled as
-// information whatever their access (poster_comment), a stranger's is
-// only recorded, a writer's stays a human comment, the project agent's
-// too: the chat's answer to the request posts as factory-chat, which
-// writes the repository, and wakes the wait; the heal pass does not
-// record the author's comment a second time.
+// The issue author's comment is signalled as information whatever their access. A stranger's
+// is only recorded. A writer's and the project agent's stay human comments. The heal pass
+// does not record the author's comment a second time.
 func TestIntakePosterCommentIsSignalledAsInformation(t *testing.T) {
 	in, store, _ := newTestIntake(t)
 	task := Task{ID: "t-p", Repository: "sf/ai-software-factory-code", Status: "waiting-poster", IssueNumber: 30, Kind: "agent", Author: "visitor"}
@@ -2514,11 +2462,9 @@ func TestIntakePosterCommentIsSignalledAsInformation(t *testing.T) {
 	}
 }
 
-// Every issue of a project on agents none lands in the human
-// lane, whatever its labels, and runs nothing; the heal pass ends it when a
-// writer closes it, the writers read with the project's own read token
-// (the infra repository's factory-config, the addendum to Task 73). An
-// issue of a repository no project names is ignored.
+// Every issue of a project on agents none lands in the human lane and runs nothing. The heal
+// pass ends it when a writer closes it, reading writers with the project's own read token.
+// An issue of a repository no project names is ignored.
 func TestIntakeAgentsNoneIsTheHumanLane(t *testing.T) {
 	var auth []string
 	srv := httptest.NewServer(firstPage(func(w http.ResponseWriter, r *http.Request) {
@@ -2743,12 +2689,9 @@ func TestHumanLaneAlertVerdictFollowsTheClose(t *testing.T) {
 	}
 }
 
-// The console's Close of a card without an issue (roadmap 170) ends it in
-// the store alone, with no Forgejo call: a failed card closed, for the
-// close answer the console recorded first, the closer and the first
-// sentence of their note;
-// one waiting on a human through its workflow, signalled as by its
-// issue's close.
+// The console's Close of a card without an issue ends it in the store alone, with no Forgejo
+// call. A failed card closes with the recorded close answer, the closer and the note's first
+// sentence. A card waiting on a human through its workflow is signalled as by an issue close.
 func TestIntakeCloseCardWithoutAnIssue(t *testing.T) {
 	in, store, requests := newTestIntake(t)
 	ctx := context.Background()
@@ -2767,11 +2710,9 @@ func TestIntakeCloseCardWithoutAnIssue(t *testing.T) {
 	}
 }
 
-// A merged card's issue closes with its own merge (Closes #N), and a
-// webhook of that close looks like a human's: the issue close path leaves
-// a merged card merged, nothing signalled to the workflow that ended at
-// the merge. The console's Close of a merged card (CloseCard) ends it
-// through the runner's CloseMerged with the closer.
+// A merged card's issue closes with its own merge, and the webhook of that close looks like
+// a human's. The issue close path leaves the merged card merged and signals nothing. The
+// console's Close ends it closed through the runner's CloseMerged with the closer.
 func TestClosingAMergedCardEndsItClosed(t *testing.T) {
 	in, store, _ := newTestIntake(t)
 	var closed []string
@@ -2907,10 +2848,9 @@ func TestAnUnknownEventTypeLogsOnce(t *testing.T) {
 	}
 }
 
-// An issue whose `directories` field names only paths under workflow
-// directories is a human's card from its filing: the worker refuses the
-// push, so no session is bought. One path elsewhere, or no line, files the
-// agent card as before.
+// An issue whose `directories` field names only paths under workflow directories is a human
+// card from its filing, because the worker refuses the push. One path elsewhere, or none,
+// files the agent card.
 func TestIntakeFilesAWorkflowOnlyCardForAHuman(t *testing.T) {
 	for issue, tc := range map[int64]struct {
 		dirs  string
@@ -2987,12 +2927,9 @@ func TestIntakeDropsTheRetryLabelCommentOnTheFailedRollCard(t *testing.T) {
 	}
 }
 
-// The heal pass reads a card's closed pull request as a human's close only
-// when a human closed it: the factory's own close, which the webhook skips
-// by its sender, is no decision on any path. So a bump card whose loop
-// closed the bump's pull request stays in its loop, and a human's close
-// of it still ends the card. A closed pull request whose timeline names no
-// closer counts as a human's.
+// The heal pass reads a closed pull request as a human's close only when a human closed it.
+// The factory's own close is no decision, so a bump card stays in its loop. A human's close
+// still ends the card, and so does a close whose timeline names no closer.
 func TestIntakeResyncSkipsTheFactorysOwnCloseOfAPullRequest(t *testing.T) {
 	for closer, want := range map[string][]string{
 		"factory-agent": nil,

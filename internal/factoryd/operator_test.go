@@ -59,10 +59,9 @@ func (g *operatorGateway) start(t *testing.T) *OperatorModel {
 	return &OperatorModel{GatewayURL: srv.URL, Token: "gw-token"}
 }
 
-// One call goes to the gateway on the chat task's account with purpose
-// operator, the alias, the tools, max_tokens and the conversation in the
-// OpenAI form; the answer's text streams piece by piece, and two tool
-// calls whose deltas interleave come back whole, in index order.
+// One call goes to the gateway on the chat task's account with purpose operator, the alias, the
+// tools, max_tokens and the conversation in the OpenAI form. The answer's text streams piece by
+// piece, and two tool calls whose deltas interleave come back whole, in index order.
 func TestOperatorStreamsTextAndParallelToolCalls(t *testing.T) {
 	g := &operatorGateway{chunks: []string{
 		`{"choices":[{"delta":{"role":"assistant","content":"Two "}}]}`,
@@ -105,10 +104,8 @@ func TestOperatorStreamsTextAndParallelToolCalls(t *testing.T) {
 	}
 }
 
-// Two tool calls as LiteLLM streamed them from DashScope's qwen3.8-max:
-// each call's first delta carries its id and name, the next an empty id,
-// the rest argument fragments with no id; every delta has an empty
-// content, and the usage chunk comes after the finish.
+// Two tool calls as LiteLLM streams them: the first delta of each carries its id and name, the
+// rest carry argument fragments with no id, and the usage chunk comes after the finish.
 func TestOperatorReadsLiteLLMsToolCallChunks(t *testing.T) {
 	g := &operatorGateway{chunks: append(strings.Split(`{"id":"chatcmpl-f9588acc-4553-9dba-85f5-fe7f9be95564","created":1791694136,"model":"operator","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"","role":"assistant","tool_calls":[{"id":"call_54f7167caa6f46a1b64f0989","function":{"arguments":"","name":"set_accent"},"type":"function","index":0}]}}]}
 {"id":"chatcmpl-f9588acc-4553-9dba-85f5-fe7f9be95564","created":1791694136,"model":"operator","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"","tool_calls":[{"id":"","function":{"arguments":""},"type":"function","index":0}]}}]}
@@ -201,10 +198,9 @@ func TestOperatorStreamFailures(t *testing.T) {
 	}
 }
 
-// One look goes to the gateway on the chat task's account with purpose
-// vision: one user message whose parts are the ask and the image as a
-// data URL, no tools, and the answer's text as the look. A refusal comes
-// back as the gateway's decision, as a stream's.
+// One look goes to the gateway on the chat task's account with purpose vision. It sends one
+// user message of the ask and the image as a data URL, no tools, and the answer's text is the
+// look. A refusal comes back as the gateway's decision, as a stream's.
 func TestOperatorVisionLook(t *testing.T) {
 	image := []byte("the png bytes")
 	g := &operatorGateway{chunks: []string{`{"choices":[{"delta":{"content":"A red deploy button."}}]}`, `[DONE]`}}
@@ -246,10 +242,9 @@ func TestOperatorVisionRefusalAndDefaultAsk(t *testing.T) {
 	}
 }
 
-// One naming call goes to the gateway on the chat task's account with
-// purpose title, the cheap alias, no tools, and the naming prompt beside
-// the thread's first message; the answer's text is the title as it came,
-// the console cleans it.
+// One naming call goes to the gateway on the chat task's account with purpose title, the cheap
+// alias, no tools, and the naming prompt beside the thread's first message. The answer's text
+// is the title as it came, and the console cleans it.
 func TestOperatorTitles(t *testing.T) {
 	g := &operatorGateway{chunks: []string{
 		`{"choices":[{"delta":{"content":"The "}}]}`,
@@ -300,10 +295,9 @@ func TestOperatorDigests(t *testing.T) {
 	}
 }
 
-// The window ask reads the gateway's window route on the chat task's
-// account with the operator purpose, and the gateway's answer is the
-// alias's served window; a refusal comes back as the error, so the turn
-// decides how it compacts without one.
+// The window ask reads the gateway's window route on the chat task's account with the operator
+// purpose, and the answer is the alias's served window. A refusal comes back as the error, so
+// the turn decides how it compacts without one.
 func TestOperatorWindow(t *testing.T) {
 	var gotPath, gotTask, gotPurpose string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

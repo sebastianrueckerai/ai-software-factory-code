@@ -76,11 +76,8 @@ func TestCallAllRunsFourAtOnce(t *testing.T) {
 	}
 }
 
-// The gateway refuses every call that shares it with another, for the
-// task's budget or for the day's, the month's or the project's cap (each
-// policy.HeadroomBound decision): the refused and the untaken calls run
-// again one at a time, and each is answered. Only a call alone is
-// answered, so six answers mean the retry ran one call at a time.
+// When the gateway refuses every call that shares it with another, for a budget or a cap,
+// the refused and untaken calls run again one at a time, and each is answered.
 func TestCallAllRetriesHeadroomRefusalsOneByOne(t *testing.T) {
 	for _, decision := range []string{policy.RefusedBudget, policy.RefusedDayCap, policy.RefusedMonthCap, policy.RefusedProjectCap} {
 		t.Run(decision, func(t *testing.T) {
@@ -233,14 +230,9 @@ func heapPeak(f func()) uint64 {
 	return peak.Load()
 }
 
-// A review and an audit of a diff near the 8 MiB bound, 128 files of 60 KiB
-// each cut in two at 48 KiB, hold at most four times the diff above the
-// process's own heap. The read holds the most: io.ReadAll's buffer, up to
-// a quarter larger than the diff, the buffer it outgrew, and the text
-// copied from it; then the text and its pieces, and the calls in flight,
-// never every call's input at once. GOGC 10 keeps the sampled heap near
-// the live one, which GOMEMLIMIT holds. It runs with FACTORYD_HEAP=1,
-// without the race detector, which takes minutes over 8 MiB.
+// A review and an audit of a diff near the 8 MiB bound hold at most four times the diff
+// above the process's own heap. It runs with FACTORYD_HEAP=1 and without the race detector,
+// which takes minutes over 8 MiB.
 func TestReviewAndAuditHeapOfAnEightMiBDiff(t *testing.T) {
 	if os.Getenv("FACTORYD_HEAP") == "" {
 		t.Skip("set FACTORYD_HEAP=1 to run the heap measure (main CI shares its machine with the build and the image jobs, so its numbers mean nothing)")
@@ -287,12 +279,8 @@ func TestCallTimeoutKeepsAMinuteBeforeTheDeadline(t *testing.T) {
 	}
 }
 
-// A review's or an audit's gate retry is pinned to a provider-limit
-// freeze's reset while a hold covers the class: the wave stops at the
-// first freeze refusal, the retry waits the hold out uncapped at the
-// reset plus the margin (waitUntil answers a cancelled context, so a
-// cancelled attempt makes no call inside the freeze), and the refused
-// calls are made again once, at the reset.
+// A review's or an audit's gate retry is pinned to a provider-limit freeze's reset while a
+// hold covers the class. The retry waits the hold out, and the refused calls are made again once, at the reset.
 func TestGateRetryPinnedToTheFreezeReset(t *testing.T) {
 	reset := time.Now().UTC().Add(-3 * time.Minute).Truncate(time.Second)
 	var mu sync.Mutex

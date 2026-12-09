@@ -31,10 +31,8 @@ func TestEscalationDefaultsFieldByField(t *testing.T) {
 	}
 }
 
-// A project file may lower the pool and the card draw, never raise them
-// above policy.yaml's (the fixture sets none, so the default's: pool 30
-// sessions, 30h, 60 EUR, card draw 2, 1h, 4 EUR), and its lowered pool
-// still holds its card draw.
+// A project file may lower the pool and the card draw, never raise them above policy.yaml's.
+// A lowered pool still holds its card draw.
 func TestProjectEscalationMayOnlyLower(t *testing.T) {
 	with := func(block string) map[string][]byte {
 		files := fixtureTree(t)

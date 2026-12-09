@@ -32,13 +32,9 @@ func questionsRig(r *rig) {
 	r.tasks.questions = map[string][]factoryd.PlanQuestion{"t-plan 2": askedQuestions()}
 }
 
-// The plan card asks the plan's open questions, its small card the first
-// with their count, its opened card one answer per choice and the human's
-// own words, at the question's place among them, and offers no Accept; an
-// answer posts "Answer <n>:
-// <answer>" on the issue as the member, signals factoryd and shows on the
-// card; a second answer to it, one to a stale revision or to no question,
-// and an empty or long one are refused.
+// The plan card asks the plan's open questions: a count on the small card, one answer per choice
+// and the human's own words on the opened card, and no Accept. An answer posts to the issue,
+// signals factoryd and shows on the card. A second, stale, unmatched, empty or long answer is refused.
 func TestPlanCardAsksTheQuestions(t *testing.T) {
 	r := newRig(t)
 	questionsRig(r)
@@ -139,12 +135,9 @@ func TestPlanCardAsksTheQuestions(t *testing.T) {
 	}
 }
 
-// The project agent reads plan t-p #20's open questions on its card,
-// numbered with their choices, and answers one by its revision and number:
-// the proposal names the question, Do it answers it as the member, one row
-// via chat. An answer without its revision, or to another one, is refused;
-// with no question open, an answer to one, or a decision, is refused with
-// the plan's actions.
+// The project agent reads a plan's open questions on its card and answers one by revision and
+// number. The proposal names the question, and Do it stores one answer. An answer without its
+// revision, to another one, or with no question open is refused with the plan's actions.
 func TestChatAnswersAPlanQuestion(t *testing.T) {
 	r, g := newReadsRig(t)
 	r.tasks.mu.Lock()
@@ -253,11 +246,9 @@ func (r *rig) chatTurnOf(t *testing.T, s *session, events *[]string) *turn {
 	return trn
 }
 
-// The answer tool takes every open question of a plan revision in one
-// call: answers as a list of {question, text}. One call stores all
-// answers, posts one comment each on the issue as the member, records one
-// event each and returns the combined note; the proposal names each
-// question.
+// The answer tool takes every open question of a plan revision in one call. It stores all
+// answers, posts one comment and records one event for each, and returns the combined note. The
+// proposal names each question.
 func TestChatAnswersAllPlanQuestionsAtOnce(t *testing.T) {
 	r, g := batchAnswerRig(t)
 	r.tasks.questions["t-p 1"] = append(r.tasks.questions["t-p 1"], factoryd.PlanQuestion{Text: "Who may add a site?", Choices: []string{"anyone", "the owner"}})
@@ -334,10 +325,8 @@ func q2Line() string {
 	return "2. How long are the results kept? (choices: 7 days / 30 days)"
 }
 
-// The answer tool's params hold answers: an array whose items each carry
-// a question and a text, the question alone required, since a confirm
-// carries no words; task_id alone is required, since only a plan's
-// question takes a revision, which its answer refuses without.
+// The answer tool's params hold an answers array whose items carry a question and a text. Only
+// the question is required there, and only task_id is required overall.
 func TestChatAnswerToolSchemaHasAnswersArray(t *testing.T) {
 	r := newRig(t)
 	tool, ok := r.c.chatTool("answer")
@@ -382,15 +371,9 @@ func TestChatAnswerToolSchemaHasAnswersArray(t *testing.T) {
 	}
 }
 
-// The confirmation question is two answers, not a choice list and not a
-// free-text form: a Confirm press stores the decision, carries the
-// revision's cards to the gate with no planner session and names it, one
-// press with no words. Ask for changes takes required words, bounded as
-// the plan takes them, to the next planner round, and bare text names the
-// two controls and stores nothing.
-// While the confirmation is open its Request changes is the card's only
-// one. The answered line shows the decision with its findings, and the
-// night's words ride a confirm as findings.
+// The confirmation question is two answers. Confirm stores the decision and carries the cards to
+// the gate with no planner session. Ask for changes takes required, bounded words to the next
+// planner round, and bare text stores nothing. The answered line shows the decision.
 func TestPlanCardDecidesTheConfirmation(t *testing.T) {
 	r := newRig(t)
 	planRig(r)
@@ -454,11 +437,9 @@ func TestPlanCardDecidesTheConfirmation(t *testing.T) {
 	}
 }
 
-// The chat's answer tool decides the plan's confirmation itself: it reads
-// the human's words, sets confirm or revise and carries the reasons as
-// the text. The night's answer, confirm with the prose as findings, files
-// the revision; revise carries its words to the next planner round; text
-// with no decision is refused by name.
+// The chat's answer tool decides the plan's confirmation itself. Confirm files the revision,
+// revise carries its words to the next planner round, and text with no decision is refused by
+// name.
 func TestChatDecidesTheConfirmation(t *testing.T) {
 	r, g := newReadsRig(t)
 	r.tasks.mu.Lock()
@@ -513,10 +494,8 @@ func TestChatDecidesTheConfirmation(t *testing.T) {
 	}
 }
 
-// A Confirm on a revision that also asked real questions files nothing
-// yet: the answers go to the planner's next revision. A bare confirm in a
-// batch is the decision alone: no words, the note and the comment name
-// the decision.
+// A Confirm on a revision that also asked real questions files nothing yet. The answers go to
+// the planner's next revision, and a bare confirm in a batch is the decision alone.
 func TestConfirmBesideRealQuestions(t *testing.T) {
 	r := newRig(t)
 	planRig(r)
@@ -550,11 +529,9 @@ func TestConfirmBesideRealQuestions(t *testing.T) {
 	}
 }
 
-// The confirmation's page of a revision that asked a real question says
-// what its Confirm does: while the question is open or answered otherwise
-// than recommended, such answers go to the next planner round and nothing
-// comes off main yet; answered with its recommended choice, the plan's
-// cards start once the revert is done.
+// The confirmation page of a revision with a real question says what Confirm does. Answers that
+// are open or not the recommended choice go to the next planner round. The recommended choice
+// starts the plan's cards once the revert is done.
 func TestTheConfirmBesideRealQuestionsSaysWhereTheAnswersGo(t *testing.T) {
 	r := newRig(t)
 	planRig(r)
@@ -603,10 +580,8 @@ func TestChatReadsADecidedConfirmation(t *testing.T) {
 	}
 }
 
-// A confirmation answered while the round's hold-outs wait is refused by
-// name, on the card's press and in a batch, and the refusal counts the
-// hold-outs that wait; a round whose count the card cannot read is named
-// by its plan.
+// A confirmation answered while the round's hold-outs wait is refused by name, on the card's
+// press and in a batch. A round whose count the card cannot read is named by its plan.
 func TestTheConfirmationNamesTheOpenHoldouts(t *testing.T) {
 	r := newRig(t)
 	planRig(r)
@@ -675,14 +650,9 @@ const (
 	agentStep      = " Record your analysis and the option you recommend (`attach_analysis`)."
 )
 
-// By hand: with answer off the confirm list a wake's answer runs at once
-// as the agent, and the guard decides it, whether it answers one question
-// or all in one call. At full auto a revision that takes nothing off main
-// confirms and an answer to a plan question passes; one that takes merged
-// work off main is refused naming the Confirm button, and below full auto
-// the confirmation and the answers are refused, each with the agent's next
-// step. request_changes is the same rule: the agent's passes at full auto
-// on any revision and is refused below it.
+// By hand, a wake's plan answer runs at once as the agent and the guard decides it. At full
+// auto it passes if the revision takes nothing off main, and is refused naming Confirm if it
+// does. Below full auto it is refused with the agent's next step.
 func TestAWakeAnswersAPlanOnlyWhereTheGuardPasses(t *testing.T) {
 	const confirm = `{"task_id":"t-p","revision":1,"question":1,"decision":"confirm","text":"fine"}`
 	const answer = `{"task_id":"t-p","revision":1,"question":1,"text":"60 seconds"}`
@@ -722,11 +692,9 @@ func TestAWakeAnswersAPlanOnlyWhereTheGuardPasses(t *testing.T) {
 	}
 }
 
-// A human's own message that carries the confirmation decides it as the
-// human at every level, in a thread with history; a human's turn that
-// absorbed a timer's or a watch's row, queued before or after the human's
-// line, decides as the agent, so it cannot confirm a revision that takes
-// work off main at autonomous.
+// A human's own message that carries the confirmation decides it as the human at every level.
+// A turn that absorbed a timer's or a watch's row decides as the agent, so it cannot confirm a
+// revision that takes work off main at autonomous.
 func TestAPlanAnswerIsTheHumansOnlyOnTheLineTheyTyped(t *testing.T) {
 	const confirm = `{"task_id":"t-p","revision":1,"question":1,"decision":"confirm","text":"fine"}`
 	const changes = `{"task_id":"t-p","text":"split the API card"}`
@@ -811,10 +779,9 @@ func TestAPlanAnswerIsTheHumansOnlyOnTheLineTheyTyped(t *testing.T) {
 	}
 }
 
-// The record of an agent's plan answer names the agent: the stored answer
-// and the workflow signal's author are the chat's agent, the event reads
-// decider agent, the wake that made it and the thread; a human's own line
-// leaves the human's login.
+// The record of an agent's plan answer names the agent: the stored answer, the signal's author
+// and the event carry the chat's agent, the wake and the thread. A human's own line keeps the
+// human's login.
 func TestAnAgentsPlanAnswerRecordsTheAgentAndItsWake(t *testing.T) {
 	const confirm = `{"task_id":"t-p","revision":1,"question":1,"decision":"confirm","text":"fine"}`
 	const changes = `{"task_id":"t-p","text":"split the API card"}`
@@ -913,10 +880,8 @@ func humanTurn(t *testing.T, r *rig, trn *turn, absorbed bool) {
 	}
 }
 
-// A comment on a plan's issue is a change request its planner reads, so
-// the agent's comment tool on a plan is refused, naming request_changes,
-// at full auto as below it, in a wake and on the human's own line alike,
-// and nothing is posted.
+// A comment on a plan's issue is a change request, so the agent's comment tool on a plan is
+// refused and names request_changes. It is refused at every level and posts nothing.
 func TestTheAgentsCommentOnAPlanIsAChangeRequest(t *testing.T) {
 	const want = "Refused: A comment on plan #20 is a change request its planner reads: ask for one with `request_changes`, or send the plan back with `replan`."
 	for _, c := range []struct {
@@ -964,15 +929,9 @@ func TestAnUnreadLineDecidesNoPlanAnswer(t *testing.T) {
 	}
 }
 
-// By hand: the plan path's comments go out as their decider. In a human's
-// turn that absorbed a wake's row the agent decides, so its request_changes,
-// each answer of its batch and its replan's note post with the project
-// agent's token, as factory-chat; on the human's own line they post with
-// the human's. A
-// replan names the same login as its person: the human's on their line,
-// factory-chat's in an absorbed turn and in a wake, whose own session the
-// chat token is. With no chat token to read, the agent's change request and
-// replan are refused before anything is posted or replanned.
+// The plan path's comments go out as their decider. In a turn that absorbed a wake's row the
+// agent decides and posts with the chat token. On the human's own line they post with the
+// human's. With no chat token, the agent's change request and replan are refused before anything posts.
 func TestThePlanPathPostsAsItsDecider(t *testing.T) {
 	const comments = "POST /api/v1/repos/sf/code/issues/20/comments Bearer "
 	const changes, replan = `{"task_id":"t-p","text":"split the API card"}`, `{"task_id":"t-p","note":"split the API card"}`
@@ -1067,11 +1026,9 @@ func TestAPlanButtonPressPassesTheGuard(t *testing.T) {
 	}
 }
 
-// In rung 2's turn on a plan's case the plan answer runs as the agent at
-// every level, past the confirm list: below full auto the guard refuses it
-// with the hand-up's words, so rung 2 hands the case up with
-// attach_analysis, and no proposal waits for a human's press while the
-// case climbs. Outside a case's wake the confirm list proposes it still.
+// In rung 2's turn on a plan's case the plan answer runs as the agent at every level. Below
+// full auto the guard refuses it, so rung 2 hands the case up and no proposal waits for a
+// press. Outside a case's wake the confirm list still proposes it.
 func TestACaseWakeAnswersAPlanAsTheAgentAtEveryLevel(t *testing.T) {
 	for _, c := range []struct{ tool, args string }{
 		{"answer", `{"task_id":"t-p","revision":1,"question":1,"text":"60 seconds"}`},
@@ -1092,11 +1049,9 @@ func TestACaseWakeAnswersAPlanAsTheAgentAtEveryLevel(t *testing.T) {
 	}
 }
 
-// A human's answer in the chat to a plan question whose case still climbs
-// is refused, one answer or a batch, naming the case and its rung: the
-// question reaches a human only through its face. A question whose case is
-// at the human takes its answer, and in rung 2's own turn on the case the
-// climbing question's answer runs.
+// A chat answer to a plan question whose case still climbs is refused, one answer or a batch,
+// naming the case and its rung. A question whose case is at the human takes its answer, and
+// rung 2's own turn can answer a climbing question.
 func TestAClimbingPlanQuestionTakesNoAnswerInTheChat(t *testing.T) {
 	r, trn, _ := planGuardRig(t, false)
 	fetchIn(t, trn, "answer")
@@ -1125,14 +1080,9 @@ func TestAClimbingPlanQuestionTakesNoAnswerInTheChat(t *testing.T) {
 	}
 }
 
-// Rung 2 keeps or drops an extra promise in its case's wake through the
-// door a human's press uses, and only at full auto: below it the guard
-// refuses with the project's level, the human's press and the agent's next
-// step, and nothing is decided. At full auto a keep or a drop without its
-// reason is refused, one with it is stored under the agent's login and
-// recorded with the reason, and nothing is posted on the issue. The
-// confirmation is refused while one extra promise waits, naming it and the
-// agent's tool, and confirms once each is kept or dropped.
+// Rung 2 keeps or drops an extra promise in its case's wake, and only at full auto. A keep or
+// drop needs its reason and is stored under the agent's login. The confirmation is refused while
+// one promise waits, and confirms once each is kept or dropped.
 func TestRung2ConfirmsAPlanOnceItsHoldoutsAreDecided(t *testing.T) {
 	const confirm = `{"task_id":"t-p","revision":1,"question":1,"decision":"confirm","text":"fine"}`
 	const keep = `{"task_id":"t-p","revision":1,"holdout":1,"decision":"keep","text":"no test of the gateway covers a store that never comes up"}`

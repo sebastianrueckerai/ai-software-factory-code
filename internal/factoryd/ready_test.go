@@ -78,10 +78,8 @@ func TestFileRefusal(t *testing.T) {
 	}
 }
 
-// CountQueue counts the agent cards under the work bound that hold no
-// admission stamp and have not ended: the queued cards not yet admitted;
-// an admitted, a finished, a person's card and a roll, which the bound
-// leaves out, count none.
+// CountQueue counts the agent cards under the work bound that hold no admission stamp and
+// have not ended. An admitted card, a finished one, a person's card and a roll count none.
 func TestCountQueue(t *testing.T) {
 	s := pgStore(t, "factoryd_ready", "")
 	if _, err := s.db.Exec(`TRUNCATE tasks CASCADE`); err != nil {

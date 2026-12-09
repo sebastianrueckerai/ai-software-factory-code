@@ -202,10 +202,9 @@ func newQueueHarness(t *testing.T, queue string, checks func(sha string) ChecksR
 
 func green(string) ChecksResult { return ChecksResult{State: ChecksSuccess} }
 
-// Two tasks of one project: the second waits behind the first in gate
-// merge-queue (the card reads "merge queue, 1 ahead, for n min") and
-// starts its turn at the first's queue_left, which signals queue_turn; a
-// lost signal costs at most the 5-minute re-check.
+// Two tasks of one project: the second waits behind the first in gate merge-queue and starts
+// its turn at the first's queue_left, which signals queue_turn. A lost signal costs at most
+// the 5-minute re-check.
 func TestQueueOneAtATime(t *testing.T) {
 	t.Run("store", func(t *testing.T) {
 		ctx := context.Background()
@@ -599,15 +598,9 @@ func timelineLines(t *testing.T, r *Runner, id string) []map[string]any {
 	return out
 }
 
-// At its turn main is merged into the head: the checks run again on the
-// head the sync made, and the approval and the merge are pinned to it;
-// policy, review and audit are not run again. Red checks there go back
-// to the agent with the prefix, never re-run as a head the agent left,
-// and the task leaves the queue; its next head queues again.
-// The cheap turn (roadmap 222, item 4): a sync that moves the head
-// without a file in common with main's new commits runs no second checks
-// stage. The approval comes at once on the synced head, and the merge
-// reads the checks' green on the head they ran on.
+// At its turn main is merged into the head and the checks run again on the synced head. Red
+// checks there go back to the agent and the task leaves the queue. A sync that moves the head
+// without a file in common with main's new commits runs no second checks stage.
 func TestSyncSkipsTheRecheckWithoutAFileInCommon(t *testing.T) {
 	q := newQueueHarness(t, policy.QueueProject, green)
 	q.beforeQueueWaits()
@@ -713,19 +706,9 @@ func TestSyncRerunsChecksOnNewHead(t *testing.T) {
 	})
 }
 
-// The card leaves the queue when its approval waits for a human, so the
-// cards behind it take their turns, and the approval takes a turn again
-// before the merge: EnterQueue and SyncWithMain after the approval, the
-// merge last. A main that did not move merges on the approval. A main
-// whose new commits share no file with the pull request merges the synced
-// head on the approval, the checks of the approved head holding for it,
-// and a re-run press after that merge's refusal runs the checks on the
-// synced head. A main that changed a file of the pull request runs the
-// checks on the new head and asks again, out of the queue, and the second
-// approval's turn merges. A failed merge keeps its entry through its
-// retry. A refused merge and exhausted retries wait for a new approval out
-// of the queue. A conflict, a change request or a close inside the turn
-// ends it and leaves. A run from before holds its entry through the wait.
+// The card leaves the queue while its approval waits for a human and takes a turn again
+// before the merge. A main that did not move, or moved without a shared file, merges on the
+// approval, and one that changed a file of the pull request asks again. A conflict ends the turn.
 func TestApprovalLeavesAndReentersTheQueue(t *testing.T) {
 	const conflict = "the branch conflicts with its base: status 409"
 	failed := MergeResult{Failed: "forgejo is down"}
@@ -886,22 +869,9 @@ func TestApprovalLeavesAndReentersTheQueue(t *testing.T) {
 	}
 }
 
-// Two cards of one project, mostly on the merge rule auto: A (t1) holds
-// the turn, B waits behind it. A stop that asks a human during A's turn, of the
-// checks the turn's sync needed, of the criteria gate or of the merge,
-// takes A out of the queue once the human is asked, so B gets queue_turn
-// and merges hold after it, and wakes A when A waits behind it. On the
-// answer the stopped gate runs again out of the queue. Checks stopped in
-// the turn take a new turn before the approval; a merge takes the turn
-// again first: no Merge of A runs before its EnterQueue answers 0 again,
-// and the turn's sync decides the head the merge and its note name, a move
-// with a file in common running the checks on it first. An auto merge
-// refused after the turn asks a human on the head the turn merged on. A
-// stop rung 0 answers at once, or whose answer came while A waited on
-// another case, asks no human, and A keeps its turn. A leave that failed
-// is tried again at the next wait for a human. A run from before holds its
-// turn through the wait, a stopped merge runs again in place, and B merges
-// after A.
+// A stop that asks a human during a card's turn takes it out of the queue, so the card
+// behind it gets queue_turn and merges. On the answer the stopped gate runs again out of the
+// queue, and a merge takes the turn again first. A stop rung 0 answers at once keeps the turn.
 func TestHumanWaitLeavesTheQueue(t *testing.T) {
 	const merged = "pull request merged by factory-merge on the merge rule auto"
 	tripped := []string{"policy", "repro c1", "review c1", "enter 0", "sync c1", "criteria c1", "leave", "B turn", "B merged",
@@ -1122,15 +1092,9 @@ func TestHumanWaitLeavesTheQueue(t *testing.T) {
 	}
 }
 
-// A head the merge queue takes that no gate judged, whoever moved it,
-// merges after its checks alone only with the gated change set: the sync
-// before the request, the approval's turn, the re-stage's turn, and the
-// head a re-run of the checks finds. Any other head leaves the queue and
-// goes through every gate before a human is asked or anything merges, and
-// the merge names the head the gates judged. a2 is an agent's push that
-// the sync or the re-run folds in; m1 is a clean merge of main, and also
-// the merge of a main that changed a file of the pull request, whose
-// change set differs.
+// A head the merge queue takes that no gate judged merges after its checks alone only with
+// the gated change set. Any other head leaves the queue and goes through every gate before
+// anything merges, and the merge names the head the gates judged.
 func TestQueueJudgesAHeadThatChangesWhatTheGatesDidNot(t *testing.T) {
 	factoryCard := func(g *gateHarness) {
 		g.state = RunState{Status: "queued", FactoryPR: true, Source: SourceTemplateUpdate, PR: PullRequest{Number: 9}, Head: "c1"}
@@ -1246,12 +1210,9 @@ func TestQueueJudgesAHeadThatChangesWhatTheGatesDidNot(t *testing.T) {
 	}
 }
 
-// A queued card on the merge rule auto whose merge gate's update from main
-// moves the head five times, each with its change set unchanged, merges
-// the fifth with no stop: a kept head runs no gate again and is no held
-// head. When the moves are pushes that change the change set, each starts
-// the gates again and counts, so the card stops for a human at the fourth,
-// after maxHeadHolds (3) restarts and reviews of c1, a1, a2 and a3.
+// A queued card whose update from main moves the head five times with its change set
+// unchanged merges with no stop, since a kept head is no held head. Pushes that change the
+// change set each count, so the card stops for a human after maxHeadHolds (3) restarts.
 func TestQueueCountsOnlyTheRestartsOfTheGates(t *testing.T) {
 	moved := MergeResult{MovedHead: true, Refusal: "a head that moved after its gates"}
 	for name, tc := range map[string]struct {
@@ -1305,12 +1266,9 @@ func TestQueueCountsOnlyTheRestartsOfTheGates(t *testing.T) {
 	}
 }
 
-// The queue's sync only re-runs the checks on the head it made; the
-// approval stage reads that new head itself before its request,
-// so the request a human sees names a head whose
-// combined status was green at its creation. A pending read is not red:
-// the approval waits the conclusion out and
-// asks on the green one, without a pass through the agent.
+// The queue's sync only re-runs the checks on the head it made. The approval stage reads
+// that new head before its request, so a human sees a head whose status was green. A pending
+// read is not red: the approval waits and asks on the green one, with no pass through the agent.
 func TestQueueSyncedHeadIsReadBeforeTheRequest(t *testing.T) {
 	q := newQueueHarness(t, policy.QueueProject, green)
 	q.beforeQueueWaits()
@@ -1400,12 +1358,9 @@ func redTest(sha string) ChecksResult {
 
 var redAtMerge = MergeResult{Refusal: "the checks are red on c1: the merge waits for a green head", RedHead: true}
 
-// A queue head red at its merge takes its turn again (roadmap 202), its
-// approval request withdrawn first: a transient failure runs its checks
-// once more on an empty commit and the rule auto merges the green re-run
-// without a card; a red main pauses the queue (one ahead), and the turn
-// after it merges main's fix in, whose green head goes to a new card. No
-// session runs.
+// A queue head red at its merge takes its turn again, its approval request withdrawn first.
+// A transient failure re-runs its checks and the rule auto merges the green re-run. A red main
+// pauses the queue, and the turn after it merges main's fix in. No session runs.
 func TestQueueRedHeadIsReStaged(t *testing.T) {
 	t.Run("a transient failure", func(t *testing.T) {
 		q := newQueueHarness(t, policy.QueueProject, checksOnRead(map[string][]ChecksResult{
@@ -1537,12 +1492,9 @@ func TestQueueRedHeadIsReStaged(t *testing.T) {
 	})
 }
 
-// A head still red after its third re-run leaves the queue, so the cards
-// behind it merge, and waits outside it for a human: the escalation names
-// the check with its log's tail, and no session runs. A reply puts it
-// back at the queue's end as a new entry (one ahead now), where its own
-// checks, green by then, go to a new card; a change request instead
-// sends the agent, whose fix enters the queue anew.
+// A head still red after its third re-run leaves the queue, so the cards behind it merge,
+// and waits for a human with the check named. A reply puts it back at the queue's end, and a
+// change request sends the agent, whose fix enters the queue anew.
 func TestQueueRedHeadLeavesTheQueueAfterThreeReruns(t *testing.T) {
 	const tail = `check "pr / check": failure — 1 test failed (https://git.example/sf/r/actions/runs/96)` + "\n--- FAIL: TestRace on c1-rerun-rerun-rerun"
 	const left = "the checks are still red after the merge queue's turns: main moved on 0 of 4 turns, and the red checks ran again on 3, so the pull request left the queue until a human answers"
@@ -1612,11 +1564,9 @@ func TestQueueRedHeadLeavesTheQueueAfterThreeReruns(t *testing.T) {
 	})
 }
 
-// A head whose checks read green on every turn while its merge reads red
-// takes the same path as a red one: within the bound each turn merges
-// again, a re-run on its unmoved main, and after the third the head leaves
-// the queue on the escalation, which names the merge's refusal; it does
-// not hold the turn.
+// A head whose checks read green while its merge reads red takes the same path as a red
+// one. Each turn merges again, and after the third the head leaves the queue on the
+// escalation, which names the merge's refusal.
 func TestQueueRedMergeOnGreenChecksLeavesTheQueue(t *testing.T) {
 	q := newQueueHarness(t, policy.QueueProject, green, autoGates)
 	q.merge = []MergeResult{redAtMerge}
@@ -1639,11 +1589,9 @@ func TestQueueRedMergeOnGreenChecksLeavesTheQueue(t *testing.T) {
 	}
 }
 
-// Roadmap 202: a head red at its merge whose sync moves it on every turn,
-// main moving each time, its checks red on each new head, counts every
-// turn: after maxTurns it leaves the queue on the escalation, whose first
-// line says main moved on all six turns and the checks never ran again,
-// and the last head's red check follows. Main moves on eight turns here.
+// A head red at its merge whose sync moves it on every turn counts every turn. After
+// maxTurns it leaves the queue on the escalation, which says main moved on all six turns and
+// the checks never ran again, and the last head's red check follows.
 func TestQueueHeadLeavesTheQueueWhileMainKeepsMoving(t *testing.T) {
 	red := func(sha string) string { return queuePrefix + redTest(sha).Findings[0] }
 	for _, tc := range []struct {
@@ -1691,10 +1639,9 @@ func TestQueueHeadLeavesTheQueueWhileMainKeepsMoving(t *testing.T) {
 	}
 }
 
-// A head red at its merge gets its three re-runs whatever main did: main
-// moves on turns 1 to 3, each new head red, then holds still, and turns 4
-// to 6 run the red checks again, still red; the head leaves at the top of
-// the seventh, its escalation counting both.
+// A head red at its merge gets its three re-runs whatever main did: main moves on turns 1 to
+// 3, then holds still, and turns 4 to 6 run the red checks again. The head leaves at the
+// seventh turn, its escalation counting both.
 func TestQueueRedHeadGetsItsRerunsWhileMainMoves(t *testing.T) {
 	left := func(turns, reruns int) string {
 		return fmt.Sprintf("%s: main moved on 3 of %d turns, and the red checks ran again on %d, so the pull request left the queue until a human answers", leftQueue, turns, reruns)
@@ -1744,9 +1691,8 @@ func TestQueueRedHeadGetsItsRerunsWhileMainMoves(t *testing.T) {
 	}
 }
 
-// The escalation of a head that left the queue says what a reply does,
-// and the red check's job, which the fence renders as text, follows it as
-// a link on the public Forgejo host; a foreign link in the log's tail
+// The escalation of a head that left the queue says what a reply does, and the red check's
+// job follows it as a link on the public Forgejo host. A foreign link in the log's tail
 // stays defanged and unlisted.
 func TestQueueLeftEscalationLinksTheJob(t *testing.T) {
 	task := Task{ID: "t1", Kind: "agent", Status: "waiting-human", Objective: "Links", Repository: "sf/r", SHA: "abc123", IssueNumber: 5, PRNumber: 9, Track: "direct"}
@@ -1824,10 +1770,9 @@ func TestWithdrawApprovalClosesTheRequest(t *testing.T) {
 	}
 }
 
-// After a cheap turn the approval stage reads the green of the head the
-// checks ran on, not the synced head whose checks have only started: the
-// synced head merges on that green, and no session hears of its pending
-// checks.
+// After a cheap turn the approval stage reads the green of the head the checks ran on, not
+// the synced head whose checks only started. The synced head merges on that green, and no
+// session hears of its pending checks.
 func TestCheapTurnReadsTheCheckedHead(t *testing.T) {
 	q := newQueueHarness(t, policy.QueueProject, green)
 	q.sync = func(from string) SyncResult {
@@ -1882,10 +1827,9 @@ func TestCheckedHeadEndsWithItsPass(t *testing.T) {
 	}
 }
 
-// Every way out of the turn leaves the queue: the merge, a return to the
-// agent, a failure, a close while waiting; Finish leaves it too and wakes
-// the new head. A card whose approval waits out of the queue leaves it
-// before each wait too, and a run from before only on its way out.
+// Every way out of the turn leaves the queue: the merge, a return to the agent, a failure,
+// a close while waiting. Finish leaves it too and wakes the new head. A card whose approval
+// waits leaves it before each wait too.
 func TestQueueReleasedOnEveryExit(t *testing.T) {
 	const merged, waits = "pull request merged by factory-merge after sebastian's approval", approvalWaitLeft
 	for _, c := range []struct {
@@ -2030,11 +1974,9 @@ func TestEnterQueueUnderAGroupPause(t *testing.T) {
 	}
 }
 
-// A writer's change request while the card waits its turn in the merge
-// queue is the human's answer at the session cap as at the approval: the
-// third and last session pushed c3, sebastian asks for a change with #9
-// one behind, the fourth session runs with it, and that session is his
-// draw against the pool.
+// A writer's change request while the card waits its turn in the merge queue is the human's
+// answer at the session cap as at the approval. The fourth session that runs with it is the
+// writer's draw against the pool.
 func TestQueueChangeRequestAtTheCapDrawsThePool(t *testing.T) {
 	q := newQueueHarness(t, policy.QueueProject, green)
 	q.state = RunState{Status: "running", Usage: TaskUsage{Attempts: 2}}

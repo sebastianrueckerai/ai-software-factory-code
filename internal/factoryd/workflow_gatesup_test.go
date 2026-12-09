@@ -185,10 +185,8 @@ func TestWorkflowIgnoresTripsOfOtherActivities(t *testing.T) {
 	}
 }
 
-// Every trip the workflow drops resolves its gate_bound alert, and none
-// reaches the supervisor: one of the check wait that ended at 20 min,
-// drained when the merge's wait starts on the approval at 1 h, and one no
-// run took before the task's end, the issue's close at 1 h.
+// Every trip the workflow drops resolves its gate_bound alert, and none reaches the
+// supervisor, whether it was drained at the next wait or no run took it before the task's end.
 func TestWorkflowDroppedTripsResolveTheirAlerts(t *testing.T) {
 	green := ChecksResult{State: ChecksSuccess}
 	for _, tc := range []struct {
@@ -228,10 +226,8 @@ func TestWorkflowDroppedTripsResolveTheirAlerts(t *testing.T) {
 	}
 }
 
-// A drop runs beside the wait that dropped the trip: with the store
-// holding DropTrip for 2 h, the merge at 10 min still ends the check wait
-// and the task then, and the workflow ends only once the drop answered
-// at 2h5m, so none is abandoned.
+// A drop runs beside the wait that dropped the trip. The merge still ends the check wait
+// and the task on time, and the workflow ends only once the drop answered, so none is abandoned.
 func TestWorkflowDropHoldsNoWait(t *testing.T) {
 	g := newGateHarness(t)
 	g.onSessions(pushed("s1", "c1"))
@@ -347,10 +343,8 @@ func TestWorkflowGateAllowancesFollowTheActivity(t *testing.T) {
 	}
 }
 
-// A gate that finishes while the supervisor deliberates wins:
-// the trip at 5 min starts a 10-min supervisor call, the checks end
-// at 10 min, and the gates go on at once; the late cancel changes
-// nothing.
+// A gate that finishes while the supervisor deliberates wins. The gates go on at once and
+// the late cancel changes nothing.
 func TestWorkflowGateThatEndsDuringTheSupervisorCallWins(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -378,11 +372,8 @@ func TestWorkflowGateThatEndsDuringTheSupervisorCallWins(t *testing.T) {
 	}
 }
 
-// A checks-wait trip offers no extra wait to a current run: at a bound of
-// 8m with a supervisor_timeout of 6m the wait's start-to-close is
-// 8 + 1 + 1 + 6 + 1 = 17m, which holds the doubled bound of 16m, but the
-// poll ends at 16m, before the extended trip could be answered. The trip
-// may still retry.
+// A checks-wait trip offers no extra wait to a current run. The wait's start-to-close holds
+// the doubled bound, but the poll ends before the extended trip could be answered.
 func TestWorkflowChecksTripOffersNoWaitToACurrentRun(t *testing.T) {
 	g := newGateHarness(t)
 	g.taskConfig = &TaskConfig{Process: "maintenance", Track: policy.TrackDirect, Class: policy.ClassCoder, Session: policy.SessionCode,

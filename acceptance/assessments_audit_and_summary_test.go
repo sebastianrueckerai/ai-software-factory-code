@@ -54,10 +54,9 @@ func accAssessmentsFromRecords(ctx context.Context, t *testing.T, objects *accOb
 	return append(out, accReceiptAssessments(ctx, t, s, id)...)
 }
 
-// TestAssessmentsAuditAndSummary proves the receipt's assessments section
-// beside its facts: exactly one labelled entry per assessment record, the
-// review's entry carrying its summary, and none of the assessments'
-// values among the facts.
+// TestAssessmentsAuditAndSummary proves the receipt's assessments section beside its facts.
+// It holds one labeled entry per assessment record, the review's with its summary, and none
+// of the assessments' values among the facts.
 func TestAssessmentsAuditAndSummary(t *testing.T) {
 	ctx := context.Background()
 	fj := serve(t, &accReceiptForgejo{head: "c1-head", mergeCommit: "m9", diff: accReceiptDiff})

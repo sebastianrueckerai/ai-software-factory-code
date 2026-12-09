@@ -34,11 +34,9 @@ func TestACloseOfACardWithNoIssueEndsItClosed(t *testing.T) {
 	}
 }
 
-// A run recorded on a dev server before the change, whose issue step refused a
-// card with no issue while a close was pending, ended failed there and
-// replays on today's code: the change's marker is read only after that
-// failure, which the recording took the old way. The test refuses a history
-// that stops before the issue step.
+// A run recorded on a dev server before the change, whose issue step refused a card with no
+// issue while a close was pending, replays on today's code. The test refuses a history that
+// stops before the issue step.
 func TestWorkflowReplaysAHistoryRecordedBeforeTheEnsureIssueClose(t *testing.T) {
 	f := "testdata/devserver-ensure-issue-refused.json"
 	hist := loadHistory(t, f)

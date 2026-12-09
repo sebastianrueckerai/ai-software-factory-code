@@ -449,9 +449,8 @@ func TestRestartRefreshesTheStoredTokens(t *testing.T) {
 	}
 }
 
-// Two requests of one login whose token runs out refresh it once: the one
-// that waits reads the row the other wrote and takes its tokens, so
-// Forgejo, which invalidates a refresh token on use, never sees refresh-1
+// Two requests of one login whose token runs out refresh it once. The one that
+// waits takes the tokens the other wrote, so Forgejo never sees a refresh token
 // twice, and the login holds.
 func TestConcurrentRefreshesOfOneLoginGrantOnce(t *testing.T) {
 	r := newRig(t)

@@ -61,11 +61,8 @@ func kindConstants(t *testing.T, pattern string) map[string]string {
 	return out
 }
 
-// Every migration that adds a kind rewrites the whole check, so of two
-// parallel ones only the last applied keeps its kind: after all migrations,
-// every alert kind, alert verdict, approval kind, roll request state, case
-// kind, case status, case step outcome, criteria verdict source and plan
-// proof state, origin and flag factoryd names is accepted.
+// Every migration that adds a kind rewrites the whole check, so after all migrations every
+// kind, verdict, state and status that factoryd names is accepted.
 func TestKindChecksAccept(t *testing.T) {
 	db, err := sql.Open("pgx", schematest.DSN(t, "schema_kinds"))
 	if err != nil {
@@ -215,10 +212,9 @@ func TestCaseKindsBoardMigrationRelabelsExistingRows(t *testing.T) {
 	}
 }
 
-// The factory month cap migration relabels the month cap cases of human
-// cards, the factory's own month cap card, and the agent_request_info cases
-// no ask opens any more. An agent card's month cap stop keeps month_cap, and
-// every other row keeps its kind.
+// The factory month cap migration relabels the month cap cases of human cards and of the
+// factory's own month cap card, and the agent_request_info cases no ask opens any more. An
+// agent card's month cap stop and every other row keep their kind.
 func TestFactoryMonthCapMigrationRelabelsExistingRows(t *testing.T) {
 	db, err := sql.Open("pgx", schematest.DSN(t, "schema_kinds_month_cap"))
 	if err != nil {
@@ -273,18 +269,9 @@ func TestFactoryMonthCapMigrationRelabelsExistingRows(t *testing.T) {
 	}
 }
 
-// The ask-kinds migration names the kind of each old ask row that names no
-// case and no kind, of a cap's or the supervisor's source, as its reason's
-// opening gave it. By hand, per the rules that read the reason then: a cap's
-// row is the agent-time cap's at the agent time's or the planner's opening,
-// else the session cap's; a failed check-in's label, a cap stop and an
-// unreadable answer give checkin_failed, the deadlock's mark
-// findings_repeated, the spend's label checkin_share, a policy class's label
-// policy_class, any other check-in label checkin_human, the gate
-// supervisor's stop gate_stop, the screening screening_suspect, a closed
-// dependency dependency_closed, and any other reason other, which the ask
-// row of no reason reads by its ask. A row of another source, one that
-// names a case or a kind, and a plan's row keep what they hold.
+// The ask-kinds migration gives each old ask row that names no case and no kind of a cap's or
+// the supervisor's source the kind its reason's opening implies. A row of another source, a
+// row that names a case or a kind, and a plan's row keep what they hold.
 func TestAskCaseKindsMigrationNamesTheOldRowsKinds(t *testing.T) {
 	db, err := sql.Open("pgx", schematest.DSN(t, "schema_ask_case_kinds"))
 	if err != nil {
@@ -348,15 +335,9 @@ func TestAskCaseKindsMigrationNamesTheOldRowsKinds(t *testing.T) {
 	}
 }
 
-// The stop facts migration names on an old case what only the words of its
-// stop said: the cap a wait ends on by itself and the one the run's floor
-// waits on, a gate stop's gate, try, bound and diagnosis, the review it
-// overrules, a red head's leaving the merge queue, a model the floor cannot
-// price, the sessions a stop counts in a row, a check-in's time cap and its
-// own ask, the tool card an image wait waits for, and a cap that refused a
-// session's first call. By hand, per the rules that read the words then. A
-// case whose words give a fact none keeps none, and a fact a case holds
-// stays.
+// The stop facts migration names on an old case the facts only the words of its stop said,
+// such as a gate's try, bound and diagnosis or a check-in's time cap. A case whose words give
+// a fact none keeps none, and a fact a case holds stays.
 func TestStopFactsMigrationNamesTheOldCasesFacts(t *testing.T) {
 	db, err := sql.Open("pgx", schematest.DSN(t, "schema_stop_facts"))
 	if err != nil {

@@ -250,10 +250,9 @@ type failedRefs struct {
 
 func (r failedRefs) Err() error { return r.err }
 
-// The door refuses a writer's brief with CheckBrief's lines until its
-// third try, which files it unchecked; a read that failed fails the tries
-// before the last and marks the last; a title no issue carries is refused
-// on every try.
+// The door refuses a writer's brief with CheckBrief's lines until its third try, which files it
+// unchecked. A read that failed fails the tries before the last and marks the last, and a title
+// no issue carries is refused on every try.
 func TestAdmitBrief(t *testing.T) {
 	type verdict struct {
 		unchecked bool

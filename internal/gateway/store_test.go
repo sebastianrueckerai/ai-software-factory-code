@@ -189,12 +189,9 @@ func pgStore(t *testing.T, reset string) *PGStore {
 	return s
 }
 
-// A settled stream books LiteLLM's cost from its final chunk, which prices
-// the cached tokens at the cache-read rate: on an alias of 0.30 in, 0.03
-// cache read and 1.50 out EUR per million, 140,000 prompt tokens, 131,600 of
-// them cached, and 900 output tokens cost 8,400 × 0.30e-6 + 131,600 ×
-// 0.03e-6 + 900 × 1.50e-6 = 0.00252 + 0.003948 + 0.00135 = 0.007818 EUR,
-// booked with the usage and the bytes sent upstream.
+// A settled stream books LiteLLM's cost from its final chunk, which prices the cached
+// tokens at the cache-read rate. The row is booked with the usage and the bytes sent
+// upstream.
 func TestSettledStreamBooksItsUsage(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, `TRUNCATE tasks, audit, ledger, holds, policy_activations, policy_versions CASCADE;
@@ -220,13 +217,9 @@ func TestSettledStreamBooksItsUsage(t *testing.T) {
 	}
 }
 
-// The premium month headroom is the cap less this UTC
-// month's ledger rows on premium, an agent's ref and factoryd's alike, and
-// the outstanding premium holds: 0.05 - 0.03 - 0.01 - 0.005 = 0.005 EUR.
-// Big's row and last month's premium row do not count. A call of 1000
-// bytes at 1e-6 in and 4e-6 out fits (0.005 - 0.001) / 4e-6 = 1000 output
-// tokens there, below the minimum call: refused_premium_cap. Under a cap
-// of 1 EUR it fits.
+// The premium month headroom is the cap less this UTC month's ledger rows on premium and
+// the outstanding premium holds. Rows on other aliases and in earlier months do not
+// count. A call that no longer fits is refused with refused_premium_cap.
 func TestPGPremiumHeadroom(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, `TRUNCATE tasks, audit, ledger, holds, policy_activations, policy_versions CASCADE;
@@ -249,10 +242,9 @@ func TestPGPremiumHeadroom(t *testing.T) {
 	}
 }
 
-// A sandbox's call books its ledger row under the session its token's pod
-// names (roadmap 243), and every audit row names its task's issue author,
-// the human behind the call (roadmap 41): the allowed call's and a
-// refusal's, and nobody for a task no row knows.
+// A sandbox's call books its ledger row under the session its token's pod names. Every
+// audit row names its task's issue author, the allowed call's and a refusal's, and nobody
+// for a task no row knows.
 func TestRowsCarryTheSessionAndTheAuthor(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, `TRUNCATE tasks, audit, ledger, holds, policy_activations, policy_versions CASCADE;
@@ -286,10 +278,9 @@ func TestRowsCarryTheSessionAndTheAuthor(t *testing.T) {
 	}
 }
 
-// Requires a disposable Postgres (GATEWAY_TEST_DATABASE_URL). A tool
-// call's audit row keeps its session and its step, and a session holds a
-// skill once a row of it read the skill or had it handed out: another
-// session of the same task, another skill or another decision does not.
+// Requires a disposable Postgres (GATEWAY_TEST_DATABASE_URL). A tool call's audit row
+// keeps its session and its step. A session holds a skill once a row of it read the skill
+// or had it handed out, and another session, skill or decision does not.
 func TestAuditRowsKeepTheSessionAndTheStep(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, `TRUNCATE audit`)
@@ -317,10 +308,9 @@ func TestAuditRowsKeepTheSessionAndTheStep(t *testing.T) {
 	}
 }
 
-// Requires a disposable Postgres (GATEWAY_TEST_DATABASE_URL). A class's
-// freeze stands while its newest freeze row is a class_frozen: big's arm
-// stands with its reset and words, small's ended with its class_resumed,
-// and premium has no row.
+// Requires a disposable Postgres (GATEWAY_TEST_DATABASE_URL). A class's freeze stands
+// while its newest freeze row is a class_frozen. A class_resumed ends it, and a class
+// without a row has none.
 func TestPGStoreFreezeStands(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, `DELETE FROM events WHERE kind IN ('class_frozen', 'class_resumed')`)

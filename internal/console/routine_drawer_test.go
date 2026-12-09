@@ -51,11 +51,9 @@ func getPage(r *rig, ck *http.Cookie, path string) *httptest.ResponseRecorder {
 	return r.do(httptest.NewRequest(http.MethodGet, path, nil), ck)
 }
 
-// A card a routine filed names the routine in its life fold: its title
-// opens the routine's drawer, the run that filed the card, and the
-// routine's newest other run; the brief's body drops the stamp it
-// repeats. A routine since removed keeps its name without the door;
-// another card says nothing.
+// A card a routine filed names the routine in its life fold, and the title opens
+// the routine's drawer. A routine since removed keeps its name without the door,
+// and another card says nothing.
 func TestCardDrawerCarriesTheProvenanceLine(t *testing.T) {
 	r := newRig(t)
 	r.routines.views = []factoryd.RoutineView{weeklyBump()}
@@ -96,11 +94,8 @@ func TestCardDrawerCarriesTheProvenanceLine(t *testing.T) {
 	}
 }
 
-// The routine's drawer: Overview with its head, its top block, whose Last
-// row links the card, its acts, its brief, its newest three runs and its
-// configuration; Runs with the acts and every run in the Time section's
-// shape; Config with the acts and the routine as the project file holds
-// it. Each tab's acts name the tab, which answers them.
+// The routine's drawer has an Overview, a Runs and a Config tab. Each tab shows its
+// own content, and its acts name the tab, which answers them.
 func TestRoutineDrawerTabs(t *testing.T) {
 	r := newRig(t)
 	bump := soonBump()
@@ -339,10 +334,8 @@ func TestRoutineDrawerSaysWhatItCouldNotRead(t *testing.T) {
 	}
 }
 
-// An act pressed in the drawer answers the drawer on the tab it was
-// pressed on, read again after the act and holding no note; the board's
-// ghost answers the board's refresh alone. A pending Skip once leads the
-// Next row and turns the act into its undo, which posts undo=1.
+// An act pressed in the drawer answers the drawer on its tab, read again after the
+// act. A pending Skip turns the act into its undo, which posts undo=1.
 func TestRoutineDrawerActsAnswerTheDrawer(t *testing.T) {
 	r := newRig(t)
 	r.routines.views = []factoryd.RoutineView{soonBump()}
@@ -396,10 +389,9 @@ func TestRoutineDrawerActsAnswerTheDrawer(t *testing.T) {
 	}
 }
 
-// A routine that runs a pass takes no live toggle: its drawer offers the
-// skip and Run now alone. One that runs on demand has no next run to
-// skip: Run now alone, and the undo of a skip set before its schedule
-// went.
+// A routine that runs a pass takes no live toggle, so its drawer offers the skip
+// and Run now alone. One that runs on demand has no next run to skip and offers Run
+// now alone.
 func TestRoutineDrawerOfAPassOffersNoToggle(t *testing.T) {
 	weekly := []policy.Trigger{{Cron: "0 6 * * 1"}}
 	for _, c := range []struct {

@@ -1374,10 +1374,8 @@ func equal(t *testing.T, what string, got, want any) {
 	}
 }
 
-// TestCostsSpendPerCardToday asks the agent, through the chat, for the
-// spend per card today; the costs tool answers with that day's card sum
-// matching the fixture's hand-derived total for 2026-10-11: t-r 1.50
-// and t-m 0.80, total 2.30 EUR.
+// TestCostsSpendPerCardToday asks the agent, through the chat, for the spend per card today. The costs
+// tool answers with that day's card sum, matching the fixture's hand-derived total.
 func TestCostsSpendPerCardToday(t *testing.T) {
 	r := newRig(t)
 	r.gateway.replies = [][]string{
@@ -1394,9 +1392,8 @@ func TestCostsSpendPerCardToday(t *testing.T) {
 	equal(t, "the ledger's window", r.ledger.windows(), [][2]string{{"2026-10-11", "2026-10-11"}})
 }
 
-// TestCostsCustomWindowSums asks the costs tool with from='2026-10-10',
-// to='2026-10-11': the aggregated sum matches the hand-derived total
-// 2.30 EUR (0.6 + 1.7), and the ledger was asked exactly that window.
+// TestCostsCustomWindowSums asks the costs tool for a from and to window. The aggregated sum matches
+// the hand-derived total, and the ledger was asked exactly that window.
 func TestCostsCustomWindowSums(t *testing.T) {
 	r := newRig(t)
 	r.gateway.replies = [][]string{

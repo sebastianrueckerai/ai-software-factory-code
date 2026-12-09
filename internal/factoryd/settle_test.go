@@ -7,11 +7,9 @@ import (
 	"time"
 )
 
-// The settle rule's table (the notification-settling concept): the first
-// settling event at or after an ask row settles it with its word, actor and
-// time, the wait guard settles it as moved on, a newer request supersedes an
-// approval but not a question, and a repeat's bumped clock sets a re-asked
-// row open again.
+// The settle rule's table: the first settling event at or after an ask row settles it, the
+// wait guard settles it as moved on, and a newer request supersedes an approval but not a
+// question. A repeat's bumped clock sets a re-asked row open again.
 func TestSettleOf(t *testing.T) {
 	at := time.Date(2026, 10, 17, 14, 0, 0, 0, time.UTC)
 	ask := ChatMessage{ID: 10, At: at, Kind: MessageEscalation, TaskID: "t-e", Content: "#13 needs you: Use a replica?"}
@@ -93,16 +91,9 @@ func TestSettleOf(t *testing.T) {
 	family("a row with no birth kind is an inform", ChatMessage{Kind: MessagePoke}, "")
 }
 
-// An ask row settles on what ends its case, as the events writer routes
-// it: its birth, the question_asked row the Poker wrote it from, names the
-// case. The card's own ask settles on a row naming its case or none, and
-// one that names no case on any row but a monitor case's. Its next ask
-// moves it on, as askAnswer reads it: a plan question's a later
-// revision's, any other a newer ask of the card's own. A monitor's ask
-// settles on a row naming its case alone and stays open while the case
-// lives, until its card ends, except the one that asks the ended card's
-// issue closed. Two asks written in one pass each find their own birth by
-// their words.
+// An ask row settles on what ends its case, and its birth row names the case. The card's own
+// ask settles on a row naming its case or none, and its next ask moves it on. A monitor's ask
+// settles on a row naming its case alone. Two asks written in one pass each find their own birth.
 func TestSettleOfByCase(t *testing.T) {
 	at := time.Date(2026, 11, 4, 10, 0, 0, 0, time.UTC)
 	ev := func(id int64, sec int, kind, actor string, detail map[string]any) Event {
@@ -223,10 +214,8 @@ func TestAPlansWaitAskStaysOpenUntilItsCaseEnds(t *testing.T) {
 	}
 }
 
-// A card's message holds its ask's why, not its question (askMessage):
-// the row finds its own ask by that why, though a monitor's ask on the
-// same card came after it, and stays open on its case while the card
-// runs, until a row names that case.
+// A card's message holds its ask's why, not its question. The row finds its own ask by that
+// why, though a monitor's ask on the same card came after it.
 func TestAMessageFindsItsAskByItsWhy(t *testing.T) {
 	at := time.Date(2026, 11, 17, 9, 0, 0, 0, time.UTC)
 	flag := Event{ID: 1, Kind: EventQuestionAsked, TaskID: "t-1", At: at, Actor: FactoryDecider,
@@ -244,11 +233,8 @@ func TestAMessageFindsItsAskByItsWhy(t *testing.T) {
 	}
 }
 
-// TestReasonLineNamesTheFactorysAnswerAndItsWithdrawal: the factory's
-// close of a card or a plan withdraws the ask, while an ask the factory
-// answers, a rung-0 press or a plan question's confirmation, reads as
-// answered by the factory. The lead is the line without its time, which a
-// screen shows in the reader's zone.
+// The factory's close of a card or a plan withdraws the ask. An ask the factory answers
+// reads as answered by the factory. The lead is the line without its time.
 func TestReasonLineNamesTheFactorysAnswerAndItsWithdrawal(t *testing.T) {
 	at := time.Date(2026, 10, 11, 9, 30, 0, 0, time.UTC)
 	settle := func(kind, by string) PokeSettle {
@@ -314,10 +300,8 @@ func TestACriteriaFaceStaysOpenWhileItsRequestPends(t *testing.T) {
 	}
 }
 
-// A merge case faces the human beside the card's run, the card in review:
-// its ask row waits as the request's own row did, open while the request
-// pends, settled approved by the human's approve, and moved on once the
-// request is decided another way.
+// A merge case's ask row waits open while the request pends, settles approved by the human's
+// approve, and moves on once the request is decided another way.
 func TestAMergeFaceStaysOpenWhileItsRequestPends(t *testing.T) {
 	at := time.Date(2026, 11, 18, 9, 0, 0, 0, time.UTC)
 	const question = "Merge PR #9, standard risk."
@@ -361,10 +345,8 @@ func TestChatAskOpenAndSettle(t *testing.T) {
 	}
 }
 
-// An ask in its thread stands open until a later row closes it: the
-// human's press or typed words, or a later ask. A bound ask follows the
-// same rule as an unbound one. A wake's row, the agent's row, a poke and
-// an escalation close nothing.
+// An ask in its thread stands open until a later row closes it: the human's press or typed
+// words, or a later ask. A wake's row, the agent's row, a poke and an escalation close nothing.
 func TestAskOpenInItsThread(t *testing.T) {
 	ask := ChatMessage{ID: 1, Role: "assistant", Kind: MessageAsk, Proposal: "ask-1"}
 	wake := ChatMessage{ID: 2, Role: "user", BirthKind: "wake_timer"}

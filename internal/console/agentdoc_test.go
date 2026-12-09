@@ -20,10 +20,8 @@ func agentDocConsolePolicy() policy.Version {
 	return policy.Version{Commit: "fixture", Tree: policy.Tree{Document: policy.Document{Version: 1}}}
 }
 
-// Every console agent drives the real code against the fake gateway —
-// the chat POST handler for the project agent, the operator model's own
-// calls for the rest — and every span it registers appears in the
-// request that crossed the wire: the capture is proven, not assumed.
+// Every console agent drives the real code against the fake gateway, and every span it
+// registers appears in the request that crossed the wire. The capture is proven, not assumed.
 func TestAgentDocConsoleCapturesEveryConsoleAgent(t *testing.T) {
 	for _, id := range AgentDocConsoleIDs() {
 		t.Run(id, func(t *testing.T) {
@@ -61,10 +59,9 @@ func TestAgentDocConsoleCapturesEveryConsoleAgent(t *testing.T) {
 	}
 }
 
-// The project agent streams with its offered tools on the chat's class,
-// and the research loop with its reads on big. The compaction, the
-// naming, the digests and the look ride the small or vision alias with no
-// tools and their own answer limits.
+// The project agent streams with its offered tools on the chat's class, and the research loop
+// with its reads on big. Compaction, naming, digests and the look use the small or vision
+// alias with no tools and their own answer limits.
 func TestAgentDocConsoleEnvelope(t *testing.T) {
 	toolsByID := map[string]bool{"project-agent": true, "research": true}
 	modelByID := map[string]string{"project-agent": policy.Big, "compact": policy.Small, "vision": policy.DefaultChat.VisionModel,
@@ -129,11 +126,9 @@ func TestAgentDocConsoleSendsThePurpose(t *testing.T) {
 	}
 }
 
-// The captures offer the tools production offers the fixture's writer:
-// the chat's config gates request_image, the web tools and the
-// routine tools on doors factoryd always wires, so the fixture console
-// wires them too, and the research loop reads the web as the chat does.
-// The chat's rare tools stand in tool_schema's index, not as schemas.
+// The captures offer the tools production offers the fixture's writer, so the fixture
+// console wires the doors that gate the chat's tools. The chat's rare tools stand in
+// tool_schema's index, not as schemas.
 func TestAgentDocConsoleOffersTheProductionTools(t *testing.T) {
 	for id, want := range map[string][]string{
 		"project-agent": {"web_search", "web_scrape", ToolSchemaName},
@@ -173,10 +168,9 @@ func TestAgentDocConsoleOffersTheProductionTools(t *testing.T) {
 	}
 }
 
-// The naming, the digests and the look send what their tools send: the naming rules' paragraph
-// over the thread's first message, each digest's default ask
-// over what it reads with no system prompt, the agent's ask beside the
-// attached image.
+// The naming, the digests and the look send what their tools send: the naming rules over the
+// thread's first message, each digest's default ask with no system prompt, and the agent's
+// ask beside the attached image.
 func TestAgentDocConsoleMessages(t *testing.T) {
 	for id, want := range map[string][]string{
 		"title":             {"system", "You name a chat thread from its first message. The human picks threads by this name.", "user", "Set the staging budget to 40 euros."},

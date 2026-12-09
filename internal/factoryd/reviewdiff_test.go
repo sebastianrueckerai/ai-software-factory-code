@@ -266,11 +266,9 @@ func TestConcurrencyBlockIsCapped(t *testing.T) {
 	}
 }
 
-// A finding goes to the part holding the longest path it names, sub/b.go's
-// though it names b.go too; else to the one part holding a file whose base
-// name it names, stock.go in part 3 and domain.go in part 2, though
-// main.go in part 3 is a path within domain.go's name; and to part 1 when
-// it names no file or a base name, util.go, two parts hold.
+// A finding goes to the part holding the longest path it names. Else it goes to the one part
+// holding a file whose base name it names, and to part 1 when it names no file or a base name
+// that two parts hold.
 func TestPartOf(t *testing.T) {
 	parts := [][]fileDiff{
 		{{Path: "a.go"}, {Path: "sub/b.go"}},
@@ -528,10 +526,9 @@ func TestCutFileCutsAHunkItCannotRead(t *testing.T) {
 	}
 }
 
-// A cut line is one line: the line after it keeps its true number. Old
-// line 1 is the context, the giant line is new line 2, "c2" is old line 2
-// and new line 3; the last sub-hunk holds the giant line's last fragment
-// and c2, and its header is -2,1 +2,2.
+// A cut line is one line, so the line after it keeps its true number. The last sub-hunk holds
+// the giant line's last fragment and the line after it, under a header with the true old and new
+// numbers.
 func TestCutFileNumbersAfterAGiantLine(t *testing.T) {
 	f := parseFileDiff("diff --git a/n.go b/n.go\n--- a/n.go\n+++ b/n.go\n@@ -1,2 +1,3 @@\n c1\n+" + strings.Repeat("€", 100<<10/3) + "\n c2\n")
 	pieces := cutFile(f, 48<<10)

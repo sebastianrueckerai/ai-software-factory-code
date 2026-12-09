@@ -30,14 +30,9 @@ func cappedCard(r *rig, t *testing.T) {
 	r.stopKinds["t-e"] = factoryd.CaseBudgetFloor
 }
 
-// Card #704 (roadmap 243): its remaining budget cannot fund a session's
-// opening calls, so its opened card offers "Give more room" with the
-// money ticked, and a press is a room through Act on the card's case, the
-// human's on rung 3, which posts its answer. By hand: 0.20 EUR left against
-// a session's worth of 0.30 EUR, the floor, leaves room for none, so 1
-// session's worth needs 0.10 EUR more, and no start or time, of which the
-// card holds 2 starts and 110 minutes: the press posts that readout's
-// guard, the room of 0 the card has with it.
+// A card whose remaining budget cannot fund a session's opening calls offers "Give more room"
+// with the money ticked. A press acts on the card's case as the human on rung 3 and posts the
+// readout's guard.
 func TestTheMoneyStopOpensGiveMoreRoom(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
@@ -60,12 +55,8 @@ func TestTheMoneyStopOpensGiveMoreRoom(t *testing.T) {
 	}
 }
 
-// Room on a card that waits on no case, as a running one, is given on no
-// case, ahead of time, with the guard of the readout the form opened with:
-// 1 session's worth on a record that names no agent-time cap and no price
-// is the least session, 5 minutes (300 s), and no start or money, on a
-// room of 0, no time being left. A count
-// that is no whole number never reaches Act, and no card is 404.
+// Room on a card that waits on no case is given ahead of time, with the guard of the readout
+// the form opened with. A count that is no whole number never reaches Act, and no card is 404.
 func TestGiveMoreRoomOnARunningCardDrawsOnNoCase(t *testing.T) {
 	r := newRig(t)
 	ck, s := r.loggedIn(t)

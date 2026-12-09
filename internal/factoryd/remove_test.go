@@ -110,11 +110,8 @@ func newRemovalRig(t *testing.T) *removalRig {
 	return &removalRig{registerRig: *rig, litellm: litellm, rem: rem}
 }
 
-// The refusals of step 1, each naming the state and what to do, and none
-// of them touching anything. The factory's own code project is refused
-// like any other whose file is the configuration in force: its file is
-// the configuration's repository itself (no source names
-// it).
+// The refusals of step 1 each name the state and what to do, and touch nothing. The
+// factory's own code project is refused like any other whose file is the configuration in force.
 func TestRemoveRefuses(t *testing.T) {
 	ctx := context.Background()
 	for _, c := range []struct {
@@ -334,10 +331,8 @@ func TestRemoveFinishesAfterAStep4Failure(t *testing.T) {
 	}
 }
 
-// The fake's failDelete answers 500 for every delete the removal makes,
-// not only the five objects of step 4: a push mirror (step 2) and a token
-// (step 4's tail) fail their step, the steps after them stay, and a second
-// run finishes the rest.
+// The fake's failDelete answers 500 for every delete the removal makes. A push mirror and a
+// token fail their step, the later steps stay, and a second run finishes the rest.
 func TestRemoveFinishesAfterEarlierDeleteFailures(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

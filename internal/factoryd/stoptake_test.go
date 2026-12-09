@@ -81,10 +81,8 @@ func TestStopThatCannotTakeTheWorkNamesItOnTheOutcome(t *testing.T) {
 	}
 }
 
-// A stop of a session that holds nothing to take — an empty startRef,
-// nothing asked — asks nothing and waits no ask-bound: the empty-bundle
-// early return keeps a stop of such a session as short as the stop
-// itself.
+// A stop of a session that holds nothing to take, with an empty startRef and nothing asked,
+// asks nothing and waits no ask bound, so the stop stays as short as the stop itself.
 func TestStopOfASessionWithNothingToTakeAsksNothing(t *testing.T) {
 	runner, _, serve := wipRig(t, nil, func(dir string) {
 		os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
@@ -104,10 +102,8 @@ func TestStopOfASessionWithNothingToTakeAsksNothing(t *testing.T) {
 	}
 }
 
-// A stop whose take begins while the pod answers a commit's ask: the take's
-// own ask waits for that answer, and the take's head is the tip and the
-// result's. The agent's escalation, sent while the pod holds the commit's
-// ask, is the stop.
+// A stop whose take begins while the pod answers a commit's ask makes the take's own ask wait for
+// that answer, and the take's head is the tip and the result's.
 func TestAStopsTakeWaitsForACommitsAsk(t *testing.T) {
 	runner, objects, serve := commitRig(t, time.Hour, nil,
 		func(dir string) { os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644) },

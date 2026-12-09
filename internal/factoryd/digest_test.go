@@ -60,10 +60,9 @@ func (e *lookEnv) digest(t *testing.T, d Digester, body string) (int, string) {
 	return rr.Code, strings.TrimSpace(rr.Body.String())
 }
 
-// A digest reads the workspace file from the running session's pod with
-// the session's message bearer and hands the ask and the text to one
-// Small call on the card's own task, no chat thread; the answer comes
-// back labelled with the path. No ask asks for a summary.
+// A digest reads the workspace file from the running session's pod and hands the ask and the
+// text to one Small call on the card's own task, with no chat thread. The answer comes back
+// labelled with the path. No ask asks for a summary.
 func TestDigestOfAWorkspaceFile(t *testing.T) {
 	e := newLookEnv(t)
 	d := &fakeDigester{answer: "The store card, then the page card."}
@@ -83,10 +82,9 @@ func TestDigestOfAWorkspaceFile(t *testing.T) {
 	}
 }
 
-// Every refusal is one sentence naming the state and what to do: the
-// worker's own passed on with its status, a worker that sends more than
-// the cap refused as the worker would, a refused or failed or empty call
-// named, and nothing asked of the model without the file's text.
+// Every refusal is one sentence naming the state and what to do. It covers the worker's own
+// refusal, a worker that sends more than the cap, a refused, failed or empty call, and a file
+// with no text to ask the model about.
 func TestDigestRefusals(t *testing.T) {
 	e := newLookEnv(t)
 	d := &fakeDigester{answer: "an answer"}
@@ -163,13 +161,9 @@ func factsIn(text string) string {
 	return "facts: " + strings.Join(facts, " ")
 }
 
-// With a window of 10,000 tokens, an ask of 300 bytes (100 tokens at 3 bytes)
-// and a digest capped at 2,048, a part is 10,000 - 200 margin - 100 - 2,048
-// for the digest so far - 2,048 for the answer = 5,604 tokens, 16,812 bytes,
-// cut after a newline in its second half: 168 lines of 100 bytes. A file of
-// 900 lines is 5 parts of 168 and one of 60: 6 parts, each one small call.
-// The second call holds the first digest and the lines after the first
-// part's last, and a fact of the last 50 lines is in the answer.
+// A file longer than the window is read in parts, each cut after a newline in its second
+// half, one small call per part. Each call after the first holds the digest so far and the
+// next lines. A fact in the file's last lines is in the answer.
 func TestDigestReadsALongFileInParts(t *testing.T) {
 	e := newLookEnv(t)
 	e.runner.timeline = &Timeline{Objects: &fakeObjectStore{}}
@@ -204,10 +198,8 @@ func TestDigestReadsALongFileInParts(t *testing.T) {
 	}
 }
 
-// A part the model refuses as past its window is halved and read again: the
-// first call of 168 lines is refused once, then each part is 8,406 bytes cut
-// after a newline in its second half, 84 lines, so 900 lines are 10 parts of
-// 84 and one of 60: 11 calls that answer, 12 asked.
+// A part the model refuses as past its window is halved and read again. Each halved part is
+// cut after a newline in its second half, and the refused call counts as asked, not answered.
 func TestDigestHalvesAPartTheModelRefusesAsTooLong(t *testing.T) {
 	e := newLookEnv(t)
 	d := &fakeDigester{window: 10_000, reply: factsIn, refuseOnce: true}
@@ -265,15 +257,9 @@ func TestDigestRefusesAWindowThatCannotSizeAPart(t *testing.T) {
 	}
 }
 
-// The parts are counted as cutPart cuts them, before the first call and
-// after a halving. With the 7 tokens of the default ask, a window of 10,000
-// makes a part of 10,000 - 200 - 7 - 4,096 = 5,697 tokens, 17,091 bytes, which
-// the 172,000 bytes of docs/wide.md would fill 11 times; but each line ends
-// past half a part (8,545 bytes), so each part is one line: 20 parts, refused
-// before a call. A window of 11,000 makes a part of 11,000 - 220 - 7 - 4,096 =
-// 6,677 tokens, 20,031 bytes: two lines, 10 parts. The first is refused as
-// past the window, and at 10,015 bytes a part is one line: 0 calls answered
-// and 20 parts to go, refused after the one call asked.
+// The parts are counted as cutPart cuts them, before the first call and after a halving. A
+// file whose parts each shrink to one line is refused before a call. A larger window makes
+// longer parts. After a refusal and a halving, the remaining parts are refused after one call.
 func TestDigestCountsThePartsItCuts(t *testing.T) {
 	e := newLookEnv(t)
 	const want = "digest: docs/wide.md needs at least 20 parts, at most 19 fit one call: ask about a part of it, found with grep"

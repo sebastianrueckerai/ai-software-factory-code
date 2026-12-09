@@ -35,14 +35,9 @@ func TestEveryBirthKindHasAnInboxRule(t *testing.T) {
 	}
 }
 
-// A case_climbed note of 11,000 characters and the agent's reply of 500
-// render as one line of at most 160 characters, which leads with what the
-// human must do, here nothing, and names the card the wake carries (its
-// cards) by its issue and title;
-// the whole turn stays behind the line. A reply that asks the human, or
-// files a card for them, says so. A turn that failed says so and that
-// nothing was looked at, its error behind the line, as does one that ended
-// without a word; a turn in flight is under way, whatever it said so far.
+// A long case_climbed note and the agent's reply render as one line of at most 160
+// characters that leads with what the human must do and names the card. A reply that asks or
+// files says so, a failed turn or one with no words says so, and a turn in flight is under way.
 func TestWakeNotesFoldToOneLine(t *testing.T) {
 	note := "Wake: 1 case waits for the factory agent: #2084.\n#2084:\n" + strings.Repeat("The criteria gate ran twice. ", 400)
 	note = note[:11000]
@@ -114,10 +109,9 @@ func TestAWakeOnCardsPastItsLineCountsThem(t *testing.T) {
 	}
 }
 
-// A message of the agent's past 600 characters shows its first 280, cut
-// at a space, above a "more" fold, unless the human's last words asked for
-// a report; a shorter one shows whole. A routine's report shows its first
-// line above the fold.
+// A message of the agent's past 600 characters shows its first 280, cut at a space, above a
+// "more" fold, unless the human's last words asked for a report. A shorter one shows whole.
+// A routine's report shows its first line above the fold.
 func TestLongMessagesFold(t *testing.T) {
 	long := strings.Repeat("word ", 130) // 650 characters
 	r, chat, _ := newChatRig(t)
@@ -146,12 +140,9 @@ func TestLongMessagesFold(t *testing.T) {
 	}
 }
 
-// The inbox's message of every request the gallery's cards wait on says
-// the question its opened card asks: the card's ask is the message's one
-// source, red checks included. A request's own row, the request case's
-// facts and problem as factoryd writes them, pokes nobody: a merge's and a
-// criteria request's case pokes with its face's ask row, and a plan's
-// questions' faces ask.
+// The inbox's message of every request the gallery's cards wait on says the question its
+// opened card asks, red checks included. A request's own row pokes nobody, and a merge's and
+// a criteria request's case pokes with its face's ask row.
 func TestTheInboxSaysWhatTheCardAsks(t *testing.T) {
 	question := regexp.MustCompile(`<p class="o-question">(.*?)</p>`)
 	tags := regexp.MustCompile(`<[^>]*>`)

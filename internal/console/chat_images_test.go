@@ -13,13 +13,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// The chat's default context names the project's sandbox images, the pins
-// in force with their tools, and what a card without an image runs: the
-// factory image, or image default where the project pins it. A project
-// without agents runs no card in a sandbox: its status line is its board's,
-// as any project's, with its real spend against its month cap, its context
-// names no images, and its agent is offered neither project_images nor
-// request_image.
+// The chat's default context names the project's sandbox images, the pins in force with
+// their tools, and what a card without an image runs. A project without agents names
+// no images and its agent is offered neither project_images nor request_image.
 func TestChatContextNamesTheSandboxImages(t *testing.T) {
 	today := time.Now().UTC().Format("2006-01-02")
 	status := "\n\nThe project now:\nToday is " + today + " UTC.\nStatus: waiting on you; 1 working; 3 need you; spend this month 0.00 of 50.00 EUR, the factory's whole ledger; pool: " + noDraws
@@ -79,11 +75,9 @@ func TestChatStatusOfAProjectFactorydDoesNotWorkOn(t *testing.T) {
 	}
 }
 
-// project_images reads the project's pins in force with their tools,
-// egress, short digest and key, its open tool cards (a merged one is open
-// no more, and a card that continues one is one) and its cards waiting in
-// waiting-image with the image each waits for; another project's park is
-// not the project's.
+// project_images reads the project's pins in force with their tools, egress, short digest
+// and key, its open tool cards, and its cards waiting in waiting-image with the image each
+// waits for. Another project's park is not the project's.
 func TestChatProjectImagesRead(t *testing.T) {
 	r, g := newReadsRig(t)
 	equal(t, "without images", reads(t, r, g, "project_images", `{}`),
@@ -122,11 +116,9 @@ func TestChatProjectImagesRead(t *testing.T) {
 		"  #42 t-w2: image browser, no tool card"})
 }
 
-// new_card's image is a name the project pins in force: the issue's body
-// carries it as the Image line the intake reads into the card's row, and
-// the filing's row names it. default names the default image, which a
-// card without an image runs: no line. Any other name is refused with the
-// pinned names and request_image.
+// new_card's image is a name the project pins in force: the issue's body carries it as the
+// Image line and the filing's row names it. default files no line. Any other name is
+// refused with the pinned names and request_image.
 func TestChatNewCardImage(t *testing.T) {
 	pins := map[string]policy.ImagePin{"chromium": {Tools: []string{"chromium"}}, "default": {Tools: []string{"jq"}}}
 	r, g := newWritesRig(t)
@@ -167,12 +159,9 @@ func TestChatNewCardImage(t *testing.T) {
 		"This project pins no sandbox images, and the card names image \"video\". Delete the `image` line for the default image, or add the image with `request_image`."})
 }
 
-// request_image is the member's ask for a tool, confirmed as new_card is:
-// Do it hands the project's repository, the arguments and the member to
-// factoryd, which files or joins the tool card the result names. A filed
-// card is recorded as the chat's filing, with its track, title, image and
-// tool; a join files nothing and records nothing. A refusal of factoryd's
-// reaches the agent as it is.
+// request_image is the human's ask for a tool, confirmed as new_card is: Do it hands the
+// repository, arguments and human to factoryd, which files or joins the tool card. A filed
+// card is recorded as the chat's filing, a join records nothing, and a refusal reaches the agent.
 func TestChatRequestImage(t *testing.T) {
 	const after = " After it merges, the factory builds, signs and pins the image; cards can then name it in image."
 	tool := factoryd.Task{ID: "t-tool", IssueNumber: 50, Track: policy.TrackDirect, Objective: "Add ffmpeg to image video\n\nRequested in the project chat by sebastian: ffmpeg, cut it."}
@@ -234,10 +223,9 @@ func TestChatRequestImageAtAssisted(t *testing.T) {
 			"decider": "agent", "chat_task": factoryd.ChatTaskID("ai-software-factory-code", time.Now()), "thread": int64(1)}})
 }
 
-// request_image's filing meets the chat's admission, as new_card's does:
-// a closed intake stops only the roadmap pull, so a wake's need still
-// files its tool card, and no ask files one past the project's queue
-// cap. The refusal names the state and what to do.
+// request_image's filing meets the chat's admission as new_card's does: a closed intake
+// stops only the roadmap pull, and no ask files past the project's queue cap. The refusal
+// names the state and what to do.
 func TestChatRequestImageAdmission(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	r.ledger.files = map[string]policy.ProjectConfig{"ai-software-factory-code": {Repository: "sf/code", Autonomy: policy.AutonomyAssisted, MergeRule: policy.MergeHuman}}

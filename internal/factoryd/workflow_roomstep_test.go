@@ -17,10 +17,8 @@ import (
 	"go.temporal.io/sdk/workflow"
 )
 
-// A card of 50 minutes, 42 used, waits 3 hours in the room step. The
-// session's window is the 150 minutes the card's agent time gives it, not
-// shortened by the wait, and the 50 minute cap does not end the card: no
-// clock of the card ran in the step.
+// A card of 50 minutes, 42 used, waits 3 hours in the room step. The session window is the 150
+// minutes the agent time gives it, not shortened by the wait, and the cap does not end the card.
 func TestTheRoomWaitIsAStepBeforeTheSessionAndRunsNoClockOfTheCard(t *testing.T) {
 	cfg := testWorkflowConfig
 	cfg.MaxSessions, cfg.WallClockCap = 4, 50*time.Minute

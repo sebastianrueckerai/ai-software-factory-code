@@ -13,10 +13,8 @@ import (
 // The census fixes (the one-face plan, task 8): every card kind's face
 // exact, judged against the five violations the other tasks do not cover.
 
-// A case that asks again renders no processed-at text: the case's
-// state carries the confirmation, neither the small card nor the opened
-// card carries a confirmation line, and the opened card keeps the ask's
-// info.
+// A case that asks again renders no processed-at text. The case's state carries the confirmation, and
+// neither the small card nor the opened card shows a confirmation line.
 func TestCensusAnsweredCaseFaceHasNoProcessedLine(t *testing.T) {
 	r := newRig(t)
 	seatCases(r)

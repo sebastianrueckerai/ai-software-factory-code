@@ -30,14 +30,9 @@ func repoFixture(t *testing.T, files map[string]string) *os.Root {
 	return root
 }
 
-// Each file of a directory with its first doc line, sorted by name: a Go
-// file's first comment line before its package clause (directives
-// skipped), markdown's first heading, any other text's first # line past
-// a shebang; a binary and a Go file without a leading comment by name, a
-// subdirectory by name with a slash and none of its files, a long line
-// cut at 120 bytes. A missing or outside path reads as not in the
-// repository; a name no path has, .git and a path under it are dropped; a
-// repeat is listed once.
+// Each file of a directory is listed sorted by name with its first doc line: a Go file's first
+// comment, markdown's first heading, any other text's first # line. Binaries and uncommented Go
+// files are by name, subdirectories with a slash, and long lines are cut.
 func TestRepoMapListsEachFileWithItsFirstDocLine(t *testing.T) {
 	root := repoFixture(t, map[string]string{
 		"internal/demo/a.go":             "// Package demo serves the demo pages.\n// It has a second line.\npackage demo\n",
@@ -80,11 +75,8 @@ func TestRepoMapListsEachFileWithItsFirstDocLine(t *testing.T) {
 	}
 }
 
-// The section stops at 4 KiB with a tail counting the lines left out. The
-// heading is 142 bytes and each of 500 name-only lines "d/fNNN.md" 9 bytes
-// plus its newline: k lines and the tail "... and N more files" (22 bytes
-// for a three-digit N, plus its newline) take 142 + 10k + 23 bytes, at
-// most 4096 for k = 393 (4095 bytes); k = 394 would take 4105.
+// The section stops at 4 KiB with a tail counting the lines left out. A 142-byte heading and 500
+// lines of 10 bytes with a 23-byte tail fit at 393 lines (4095 bytes), and 394 would take 4105.
 func TestRepoMapStopsAt4KiB(t *testing.T) {
 	files := map[string]string{}
 	for i := range 500 {
@@ -117,11 +109,9 @@ func TestRepoMapStopsAt4KiB(t *testing.T) {
 	}
 }
 
-// Every line drops its control characters, so a name or doc line holding
-// a newline or a carriage return stays one line, and an invalid byte reads
-// as U+FFFD; every line, a subdirectory's, a symlink's and a missing
-// directory's too, is cut at 120 bytes: "d/" and 115 bytes of the name,
-// or 117 bytes of the missing directory's line, then "…".
+// Every line drops its control characters, so a name or doc line holding a newline stays one line,
+// and an invalid byte reads as U+FFFD. Every line, a subdirectory's, a symlink's and a missing
+// directory's too, is cut at 120 bytes and ends with "…".
 func TestRepoMapCleansAndCutsEveryLine(t *testing.T) {
 	sub, link, gone := strings.Repeat("s", 200), strings.Repeat("l", 200), strings.Repeat("g", 130)
 	root := repoFixture(t, map[string]string{

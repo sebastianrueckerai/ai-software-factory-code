@@ -9,13 +9,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
-// plan_face_one_question_proven: every plan case takes the one-question
-// slot. Cases whose facts name their revision and index, and cases whose
-// facts name neither, whose slot is derived from the state key's head and
-// the ask's place among the revision's questions, each show exactly one
-// question, in the questions' order, with the carousel; a case whose ask
-// matches no question asks the plan's first open question, never every
-// open question at once.
+// Every plan case takes the one-question slot, whether its facts name a revision and index or neither.
+// Each shows exactly one question in the questions' order, with the carousel. A case whose ask matches no question asks the first open one.
 func TestProofPlanFaceHoldsOneQuestion(t *testing.T) {
 	r := newRig(t)
 	planRig(r)

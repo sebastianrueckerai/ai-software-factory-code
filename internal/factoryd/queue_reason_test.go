@@ -13,11 +13,7 @@ var fakeStores = map[string]func(*testing.T) Store{
 	"fake": func(*testing.T) Store { return newFakeStore() },
 }
 
-// A refusal that repeats the stored reason keeps the time of the first, as
-// does the count's at new numbers, a new reason restarts it. The
-// admission's stamp clears both too, and an admitted card takes no reason,
-// though a refusal read before its admission writes one. The board's read
-// carries what the card's read does.
+// A refusal that repeats the stored reason keeps the time of the first. A new reason takes a new time.
 func TestSetQueueReasonKeepsTheFirstRefusalTime(t *testing.T) {
 	for name, open := range fakeStores {
 		t.Run(name, func(t *testing.T) {

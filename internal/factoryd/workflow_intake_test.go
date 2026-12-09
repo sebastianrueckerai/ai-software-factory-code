@@ -195,10 +195,8 @@ func TestWorkflowNeedsInfoResumesWithThePostersAnswer(t *testing.T) {
 	}
 }
 
-// Backlog 29: the author's answers buy at most
-// MaxPosterAttempts extra attempts. The third answer still reaches the
-// next session, but buys none: the loop ends at the session cap's card
-// after 3+2 sessions, not 3+3.
+// The author's answers buy at most MaxPosterAttempts extra attempts. The third answer still reaches the
+// next session but buys none, so the loop ends at the session cap after 3+2 sessions, not 3+3.
 func TestWorkflowPosterAnswersBuyAtMostTwoAttempts(t *testing.T) {
 	h := newWorkflowHarness(t)
 	noPush := SessionResult{Outcome: OutcomeNoPush, SessionID: "s", Summary: "no changes to push"}
@@ -282,11 +280,8 @@ var licenseQuestion = SessionResult{Outcome: OutcomeEscalate, SessionID: "s1", R
 // yearQuestion is the agent's second question, after licenseQuestion.
 var yearQuestion = SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "The agent asks: Which year?", Asked: &AskFacts{Question: "Which year?", Why: "none", Recommendation: "2026"}, Kind: CaseAgentEscalate}
 
-// Roadmap 237: an answer in parts lands whole (card #756 got part 1 of
-// 12). Three comments 10 s apart, then quiet: the wait resumes once, 30 s
-// after the third, and the next session gets all three in the order they
-// were written. The author's information buys an attempt, the human's
-// answer to an escalation none (versionCases: a draw is the row's).
+// An answer in parts lands whole. Three comments 10 s apart, then quiet, resume the wait once, 30 s after
+// the third, and the next session gets all three in order. The author's information buys an attempt, a human's answer to an escalation none.
 func TestWorkflowAnswerInPartsLandsWhole(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -393,10 +388,8 @@ func TestWorkflowAnswerBurstEndsAtItsMaximum(t *testing.T) {
 	}
 }
 
-// The console's answer box posts one comment and names it whole
-// (SignalAnswerWhole): the wait resumes once it took that comment,
-// whichever of the two signals comes first. A whole naming another
-// comment, an earlier answer's, leaves the quiet window.
+// The console's answer box posts one comment and names it whole. The wait resumes once it took that
+// comment, whichever signal comes first. A whole naming an earlier answer's comment leaves the quiet window.
 func TestWorkflowConsoleAnswerResumesAtOnce(t *testing.T) {
 	answer := TaskSignal{Author: "sebastian", Body: "MIT", Comment: 701}
 	for _, tc := range []struct {
@@ -483,10 +476,8 @@ func (f *requestInfoForgejo) srv(t *testing.T) *httptest.Server {
 	return srv
 }
 
-// RequestInfo end to end against fakes: waiting-poster mirrored, the
-// comment with the request and every mention (author, then the project's
-// notify list, or the project's approvers when it is empty: its file's,
-// else the policy's), the anchor for a healed run, the info_request alert.
+// RequestInfo runs end to end against fakes. It mirrors the waiting poster, posts the comment with the
+// request and every mention, anchors a healed run and raises the info_request alert.
 func TestRequestInfo(t *testing.T) {
 	for name, tc := range map[string]struct {
 		notify, approvers []string
@@ -558,12 +549,8 @@ func TestRequestInfoAsksTheThinIssuesQuestion(t *testing.T) {
 	}
 }
 
-// The board asks factoryd's thin-issue request as the author's request
-// for information: its row's source is the author and its case
-// agent_request_info, which only the author's answer decides. Its face
-// asks what reproduces the fault, in an ask the board takes as one, and
-// its why, its own-words answer and its kind's words name no agent; an
-// agent's request keeps its own.
+// The board asks factoryd's thin-issue request as the author's request for information, which only the
+// author's answer decides. Its face asks what reproduces the fault and names no agent.
 func TestTheThinRequestsCaseAsksWhatReproducesTheFault(t *testing.T) {
 	card := Task{ID: "t1", Kind: "agent", Status: "waiting-poster", Repository: "sf/repo", IssueNumber: 4, Author: "visitor", Track: "direct"}
 	same := func(s string) string { return s }
@@ -620,10 +607,8 @@ func TestCloseNotReproduced(t *testing.T) {
 	}
 }
 
-// A healed run rebuilds both waits from the intake events and the asks: an
-// ask's answers are the trusted comments before the information request,
-// the request's answers the author's and the writers' after it, until the
-// card's next stage began.
+// A healed run rebuilds both waits from the intake events and the asks. An ask's answers are the trusted
+// comments before the information request, the request's answers the author's and writers' after it.
 func TestReconcileRebuildsTheInfoRequest(t *testing.T) {
 	at := time.Date(2026, 9, 20, 10, 0, 0, 0, time.UTC)
 	asks := []AskAnchor{agentAt(100, "q?")}
@@ -676,10 +661,8 @@ func TestFinishClosed(t *testing.T) {
 	}
 }
 
-// A card that ends closed with its issue still open, a factory pull
-// request card a change request closed (roadmap 264), has its pull request
-// and its issue closed with the reason, the issue's close recorded as
-// factoryd's own, so its webhook ends no other task.
+// A card that ends closed with its issue still open, such as a factory pull request card a change
+// request closed, has its pull request and issue closed with the reason. The issue's close is recorded as factoryd's own, so its webhook ends no other task.
 func TestFinishClosedClosesAnOpenIssue(t *testing.T) {
 	open := `{"number":12,"state":"open","merged":false,"html_url":"u12","head":{"ref":"factory/template-update","sha":"c7","repo":{"full_name":"factory-projects/repo"}}}`
 	fj := &prForgejo{pulls: map[int64]string{12: open}, labels: map[int64][]string{4: {"state/in-review"}}}
@@ -703,10 +686,8 @@ func TestFinishClosedClosesAnOpenIssue(t *testing.T) {
 	}
 }
 
-// GatePolicy carries the project's merge rule and says on the pull
-// request when auto may merge; GateReproduction puts the agent's filed
-// not_reproduced fault on the pull request and in its result, also when no
-// command runs.
+// GatePolicy carries the project's merge rule and says on the pull request when auto may merge.
+// GateReproduction puts the agent's filed not_reproduced fault on the pull request and in its result.
 func TestGatesOnAnAutoProject(t *testing.T) {
 	fj := &gateForgejo{files: []string{`{"filename":"internal/app/slug.go"}`}}
 	task := gateTask
@@ -772,10 +753,8 @@ func TestModelReviewAsksForStrictImprovementAndNamesTheStanding(t *testing.T) {
 	}
 }
 
-// The card shows the agent's recommendation (its last message) and why
-// no auto merge; the auto merge's note is the timeline's, the gate's
-// approval tells the pull request the conditions it found met; its merge
-// message names the rule.
+// The card shows the agent's recommendation and why no auto merge. The auto merge's note is the
+// timeline's, and the gate's approval tells the pull request the conditions it found met.
 func TestCardRecommendationAndAutoMergeNote(t *testing.T) {
 	fj := &gateForgejo{mergeStatus: []int{http.StatusOK}}
 	task := gateTask
@@ -880,10 +859,8 @@ func TestStandingOfAnAuthorlessTask(t *testing.T) {
 	}
 }
 
-// Of the earlier rounds the review reads the last with a verdict alone:
-// each review lists again what its head left unaddressed, so the rounds
-// before it add nothing, and a round without a verdict sent no finding
-// back to the agent. The timeline still counts every round.
+// Of the earlier rounds the review reads the last with a verdict alone, as each review lists again what
+// its head left unaddressed. The timeline still counts every round.
 func TestModelReviewCarriesTheLastRoundOnly(t *testing.T) {
 	fj := &gateForgejo{diff: "diff --git a/main.go b/main.go\n"}
 	r, _, objects := newGateRunner(t, gateTask, fj)
@@ -1015,10 +992,8 @@ func TestWorkflowHealedWaitingPosterWithAnAnswerResumes(t *testing.T) {
 	}
 }
 
-// The second review round is given the first review and asked which of its
-// findings the new head addressed; the timeline counts the round.
-// An adjudication the first review carries (roadmap 192) reaches the
-// model nowhere: its overrule is the human's, not the model's to weigh.
+// The second review round is given the first review and asked which findings the new head addressed, and
+// the timeline counts the round. An adjudication the first review carries never reaches the model, as its overrule is a human's to make.
 func TestModelReviewSecondRoundCarriesTheFirst(t *testing.T) {
 	fj := &gateForgejo{diff: "diff --git a/slug.go b/slug.go\n"}
 	r, _, objects := newGateRunner(t, gateTask, fj)

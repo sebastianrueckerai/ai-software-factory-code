@@ -8,10 +8,8 @@ import (
 	"testing"
 )
 
-// no_log_pointer_any_case: no refusal sentence under internal/console
-// points at the factoryd log, in any case. The Go files, the served
-// console.js and the templates count; a refusal that names the log tells
-// neither the human nor the chat what to do next.
+// No refusal sentence under internal/console points at the factoryd log, in any case. The Go
+// files, the served console.js and the templates count.
 func TestProofNoLogPointerAnyCase(t *testing.T) {
 	searched := 0
 	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {

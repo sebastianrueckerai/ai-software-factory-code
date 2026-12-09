@@ -213,10 +213,9 @@ func TestHumanLaneMoveLeavesTheQueuedCardWhenItsTransactionFails(t *testing.T) {
 	}
 }
 
-// A plan's human card (fileChildren): its issue is filed first, and the card
-// and its ask land with the issue's number. The plan task's filing activity
-// runs again after a failed transaction, and its retry takes on the issue
-// the failed attempt filed, by the card's marker.
+// A plan's human card files its issue first, and the card and its ask land with the
+// issue's number. After a failed transaction the retry takes on the issue the failed
+// attempt filed, by the card's marker.
 func TestPlanHumanCardFilesNoCardWhenItsTransactionFails(t *testing.T) {
 	ctx := context.Background()
 	r, store, _, fj := newPlanRunner(t, testPlan())
@@ -402,10 +401,9 @@ func TestFileHumanCardRefusesTheIdOfACardThatStands(t *testing.T) {
 	}
 }
 
-// fileHumanTask takes on its stranded issue for an id whose card stands:
-// the filing is refused by that card's name, the issue it took on is closed
-// with a comment naming the card, no second card_created is recorded, and
-// the card that stands keeps its issue and gets no second ask.
+// fileHumanTask refuses an id whose card stands on its stranded issue, naming that card,
+// closes the issue it took on with a comment naming the card, and records no second
+// card_created. The standing card gets no second ask.
 func TestFileHumanTaskRefusesTheIdOfACardThatStandsOnTheIssueItTakesOn(t *testing.T) {
 	ctx := context.Background()
 	store := newFakeStore()

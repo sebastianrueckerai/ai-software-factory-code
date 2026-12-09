@@ -15,11 +15,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// A report run whose gate supervisor escalates asks the human at a case and
-// runs the report again on the answer, once the answer's 30 s of quiet
-// passed, at the start's model. A run from before the change fails with
-// the escalation, its recommendation a line of the reason as it wrote it
-// before the typed facts.
+// A report run whose gate supervisor escalates asks the human at a case and runs the report
+// again on the answer, once the answer's quiet time passed, at the start's model.
 func TestWorkflowReportGateEscalationAsksAndRunsAgain(t *testing.T) {
 	escalation := "The gate supervisor stopped RunReport (attempt 1) past its bound of 10m0s: the report session's pod waits for an image it cannot pull"
 	for _, before := range []bool{false, true} {
@@ -111,16 +108,9 @@ func TestWorkflowReportRestartedAfterAnAnswerCarriesIt(t *testing.T) {
 	}
 }
 
-// A report card's run restarted while its stop's case is open waits on that
-// case: at a gate stop it asks again (healedReason) and runs no report
-// until the human's answer resolves the case, then runs it with the
-// answer. At the day cap it asks the cap's reason again and runs the report
-// at the cap's own end, the UTC day's turn at 00:00, before the human's
-// answer at 30 h. Its restored wait checks the day cap at once at 20:43 on
-// the report's model, then every five minutes from 20:48 to 23:58, then at
-// the turn: 41 checks. A Close at the gate stop ends the card closed with no
-// report: the card has no issue, so Act signals issue_closed before it
-// resolves the case. A run from before runs the report at once.
+// A report card's run restarted while its stop's case is open waits on that case. At a gate
+// stop it asks again, and at the day cap it asks the cap's reason again and runs the report
+// at the cap's end. A Close at the gate stop ends the card closed with no report.
 func TestWorkflowReportRestartedAtAnOpenStopWaits(t *testing.T) {
 	gate := "The gate supervisor stopped RunReport (attempt 1) past its bound of 10m0s: the report session's pod waits for an image it cannot pull"
 	atGate := RunState{Report: true, Status: "waiting-human", Question: gate}

@@ -90,12 +90,9 @@ const toolCardRules = "Rules:\n" +
 	"- This card runs on the project's default image and never gets the tools it declares: declare them and finish; " +
 	"the factory's build and the check of factory/images.yaml on this pull request test the file.\n\n"
 
-// One ask files one tool card on the project's repository: a small child
-// of the asking card on the cheap rung, which the asking card depends on,
-// with the need, what the asking card's image holds as an entry to start
-// from, the file on main, the format, the rules and the cap. The card
-// waits in waiting-image. A card on its default image asks into an image
-// named for its tool.
+// One ask files one tool card on the project's repository: a small child of the asking card
+// on the cheap rung, which the asking card depends on, in waiting-image. A card on its default
+// image asks into an image named for its tool.
 func TestParkForToolFilesOneCard(t *testing.T) {
 	const file = "images:\n  default:\n    apt: [jq]\n"
 	r, store, rf, wf := parkRig(t, file, "default")
@@ -203,10 +200,9 @@ func TestToolCardStartsFromTheAskersImage(t *testing.T) {
 	}
 }
 
-// A second ask for the same image joins the open tool card: the comment
-// on its issue and the need in its brief, no second card; the joining card
-// depends on it too. The open card is found by the card itself: a later
-// park of the card that filed it does not hide it.
+// A second ask for the same image joins the open tool card with a comment and the need in
+// its brief, and files no second card. The joining card depends on it too. A later park of
+// the card that filed it does not hide it.
 func TestParkForToolJoinsTheOpenCard(t *testing.T) {
 	r, store, rf, _ := parkRig(t, "", "default")
 	ctx := context.Background()
@@ -283,11 +279,9 @@ func TestParkForToolRetryFilesThePreassignedCard(t *testing.T) {
 	}
 }
 
-// parkRefusal refuses a tool card's request_tool, one on the configuration
-// repository, and a new image past the project's MaxImages names, pinned
-// or declared. Each refusal names the state and the action that fits. A
-// name the project has passes the cap, and so does a new name while the
-// project has room.
+// parkRefusal refuses a tool card's request_tool, one on the configuration repository, and a
+// new image past the project's MaxImages names. Each refusal names the state and the fitting
+// action. A name the project has passes the cap, and so does a new name while there is room.
 func TestParkRefusal(t *testing.T) {
 	pinned := map[string]policy.ImagePin{"default": {}, "browser": {}}
 	declared := map[string]policy.ImageSpec{"default": {}, "video": {}, "docs": {}}
@@ -360,10 +354,9 @@ func TestEscalationHandlerRefusesAToolThatCannotPark(t *testing.T) {
 	}
 }
 
-// A request_tool whose project's image list Forgejo cannot read is refused
-// at the call with that state and the action, call request_tool again: the
-// session takes no ask, and nothing is recorded or filed. A project with
-// no image list has no images, and the ask reaches the session.
+// A request_tool whose project's image list Forgejo cannot read is refused at the call with
+// that state and the action, so nothing is recorded or filed. A project with no image list
+// has no images, and the ask reaches the session.
 func TestEscalationHandlerRefusesAToolWhileTheImageListIsUnreadable(t *testing.T) {
 	r, store, rf, _ := parkRig(t, "", "default")
 	esc, unregister := r.liveSession("t-asker", sessionWorker{})
@@ -422,10 +415,8 @@ func TestParkForToolRefusesTheToolCard(t *testing.T) {
 	}
 }
 
-// The park checks parkRefusal again: a new image past the cap at the park
-// reaches the next session as a note, with no row and no card, and the
-// card keeps running. The next ask is judged afresh. An ask for a name the
-// project has parks.
+// The park checks parkRefusal again. A new image past the cap reaches the next session as a
+// note, with no row and no card, and the card keeps running. The next ask is judged afresh.
 func TestParkForToolRefusesANewImageAtTheCap(t *testing.T) {
 	const file = "images:\n  default:\n    apt: [jq]\n  video:\n    apt: [ffmpeg]\n  docs:\n    apt: [pandoc]\n"
 	r, store, rf, _ := parkRig(t, file, "default", "browser")
@@ -453,13 +444,9 @@ func TestParkForToolRefusesANewImageAtTheCap(t *testing.T) {
 	}
 }
 
-// The human's question after a refused park points at what refused it: a
-// tool card that closed unmerged, one merged without the image, or one
-// whose image's builds failed.
-//
-// The advice follows the refusal's kind, never its words: a park the
-// release before the kind stored has none and gets the advice to read the
-// refusal.
+// The human's question after a refused park points at what refused it: a tool card that
+// closed unmerged, one merged without the image, or one whose image's builds failed. The
+// advice follows the refusal's kind. A park with no stored kind gets the advice to read it.
 func TestParkForToolAfterAWakeRefusal(t *testing.T) {
 	for _, c := range []struct {
 		kind            ParkRefusalKind
@@ -562,10 +549,9 @@ func TestParkForToolJoinMatchesTheWholeLine(t *testing.T) {
 	}
 }
 
-// A card whose image is named default runs on its project's default
-// image: its ask goes into an image named for the tool, from the factory
-// image's stack where default has no pin, its start parks on nothing, and
-// an arrival of image default leaves a card naming none.
+// A card whose image is named default runs on its project's default image. Its ask goes
+// into an image named for the tool, its start parks on nothing, and an arrival of image
+// default leaves a card naming none.
 func TestParkForToolTakesDefaultAsTheDefaultImage(t *testing.T) {
 	r, store, rf, _ := parkRig(t, "")
 	ctx := context.Background()
@@ -664,10 +650,9 @@ func TestParkForToolJoinsOnlyACardNotStarted(t *testing.T) {
 	}
 }
 
-// A park that ends without its image drops the card's dependency on its
-// tool card, in task_deps and on Forgejo, where an open one keeps the
-// card's issue from closing. A Forgejo that fails the drop fails the
-// activity, so its retry drops it; a second leave changes nothing.
+// A park that ends without its image drops the card's dependency on its tool card, in
+// task_deps and on Forgejo. A Forgejo that fails the drop fails the activity, so its retry
+// drops it. A second leave changes nothing.
 func TestLeaveImagePark(t *testing.T) {
 	r, store, rf, _ := parkRig(t, "", "default")
 	ctx := context.Background()
@@ -755,12 +740,9 @@ func TestImageArrived(t *testing.T) {
 	}
 }
 
-// image_parks keeps one row per task, its latest park: ParkImage replaces
-// it and stamps it, ImagePark reads it with its tool card's issue,
-// OpenToolCard finds the open tool card of a repository's image by the
-// card itself, OpenImageParks the waiting rows of cards that have not
-// ended, ProjectImageParks those of one project, and WakeImagePark wakes
-// the park it names only.
+// image_parks keeps one row per task, its latest park. The store replaces and stamps it,
+// reads it with its tool card's issue, finds the open tool card of an image, lists waiting
+// parks per project or across projects, and wakes only the park it names.
 func TestPGStoreImageParks(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd", `TRUNCATE image_parks`)
@@ -909,10 +891,9 @@ func ffmpegPark() ToolPark {
 	return ToolPark{Park: ImagePark{Target: "ffmpeg", Tool: "ffmpeg", Need: "cut the demo video", ToolTask: "t-tool", ToolIssue: 50, CreatedAt: parkedAt}}
 }
 
-// A session ending in missing_tool parks the card: the image_ready of its
-// own park (a stale one, of an earlier park, is passed over) sets the
-// card's image and starts the next session with the arrival in its
-// findings; the asking session took no number of the cap.
+// A session ending in missing_tool parks the card. The image_ready of its own park, not a
+// stale one, sets the card's image and starts the next session with the arrival in its
+// findings. The asking session takes no number of the cap.
 func TestWorkflowMissingToolParksAndRestartsOnTheImage(t *testing.T) {
 	h := newWorkflowHarness(t)
 	start := h.env.Now()
@@ -1002,11 +983,9 @@ func TestWorkflowImageRefusalAtTheWake(t *testing.T) {
 	}
 }
 
-// 24 hours without a wake ask a human, naming the tool card and the
-// image; the image's arrival ends that wait too, with no answer, and a
-// human's answer ends the park on the card's image as it is. Every end
-// but the image's arrival leaves the park, a decision within the 24 hours
-// too.
+// 24 hours without a wake ask a human, naming the tool card and the image. The image's
+// arrival ends that wait too, and a human's answer ends the park on the card's image as it is.
+// Every end but the image's arrival leaves the park.
 func TestWorkflowParkAsksAHumanAfter24Hours(t *testing.T) {
 	ask := "The card has waited 24 h for image ffmpeg, which tool card #50 adds ffmpeg to: is #50 or the image's build stuck?\n" +
 		"Why: the card restarts on image ffmpeg once #50 has merged and the factory has built and pinned the image.\n" +
@@ -1243,10 +1222,9 @@ func TestWorkflowHealedParkWaitsTheRest(t *testing.T) {
 	})
 }
 
-// A member's ask in the project chat files the same tool card a session's
-// ask files, with no asking card: no parent, no dependency, no park; the
-// member authors it. The body opens with who asked for which tool and
-// why, and says what the image is for once it is pinned.
+// A human's ask in the project chat files the same tool card a session's ask files, with no
+// asking card: no parent, no dependency, no park. The body opens with who asked for which
+// tool and why, and says what the image is for once it is pinned.
 func TestRequestImageFilesAToolCard(t *testing.T) {
 	const file = "images:\n  default:\n    apt: [jq]\n"
 	r, store, rf, wf := parkRig(t, file, "default")
@@ -1353,11 +1331,8 @@ func TestRequestImageStartsFromTheTargetsEntry(t *testing.T) {
 	}
 }
 
-// The chat's ask joins the open tool card of its image that no session
-// has started, a session's or the chat's, with a line in its brief and a
-// comment on its issue, each once; the same ask again changes nothing,
-// and an ask for another tool with the same need is no repeat. A
-// session's ask joins the chat's card as it joins any other. A started
+// The chat's ask joins the open tool card of its image that no session has started, with a
+// line in its brief and a comment, each once. The same ask again changes nothing. A started
 // card is joined no more.
 func TestRequestImageJoinsTheOpenCard(t *testing.T) {
 	r, store, rf, _ := parkRig(t, "", "default")
@@ -1416,10 +1391,9 @@ func TestRequestImageJoinsTheOpenCard(t *testing.T) {
 	}
 }
 
-// The chat's admission (a wake's closed intake, the queue cap) judges
-// an ask that files a new card, by the card's title, before it is filed:
-// its refusal files nothing. An ask that joins an open card files none
-// and is not judged.
+// The chat's admission judges an ask that files a new card, by its title, before it is
+// filed, and its refusal files nothing. An ask that joins an open card files none and is
+// not judged.
 func TestRequestImageAdmitsOnlyAFiling(t *testing.T) {
 	r, _, rf, _ := parkRig(t, "", "default")
 	ctx := context.Background()
@@ -1443,10 +1417,9 @@ func TestRequestImageAdmitsOnlyAFiling(t *testing.T) {
 	}
 }
 
-// The chat's ask is refused where a session's is: a new image past the
-// project's MaxImages names and the configuration repository; and so are
-// arguments out of bounds and a project whose cards run no agent. Each
-// refusal names what to do and files nothing.
+// The chat's ask is refused where a session's is: a new image past MaxImages, the
+// configuration repository, arguments out of bounds, and a project whose cards run no agent.
+// Each refusal names what to do and files nothing.
 func TestRequestImageRefusals(t *testing.T) {
 	const file = "images:\n  default:\n    apt: [jq]\n  video:\n    apt: [ffmpeg]\n  docs:\n    apt: [pandoc]\n"
 	r, _, rf, _ := parkRig(t, file, "default", "browser")

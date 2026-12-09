@@ -19,12 +19,9 @@ func cardOf(t *testing.T, s *PGStore, id string) Task {
 	return card
 }
 
-// The held production's ask at autonomous. By hand from newHeldRig: the
-// keeper's pass files the hold's card in waiting-agent with no issue on the
-// forge; its one ask row is held; its case is open at rung 0, due at that
-// row, with no step, and nobody is poked. Rung 2's wait is refused while
-// plan #1580 is open on main, naming the open plan, and its deploy_now runs
-// and resolves the case on rung 2 with no issue filed.
+// At autonomous the keeper files the held production's card with no forge issue, and its case
+// waits at rung 0. Rung 2's wait is refused while a plan is open on main, and its deploy_now
+// resolves the case with no issue filed.
 func TestAHeldProductionAskIsDecidedOutOfSight(t *testing.T) {
 	h := newHeldRig(t, policy.AutonomyAutonomous)
 	ctx := context.Background()
@@ -57,10 +54,9 @@ func TestAHeldProductionAskIsDecidedOutOfSight(t *testing.T) {
 	}
 }
 
-// The real Deploy now on the held card: main's newest push run is green at
-// 9d9d9d9, so production goes ahead, and the keeper's close of the ask, on
-// a card with no issue, is its record alone. The next heal pass ends the
-// card done, with no issue filed or closed.
+// Deploy now on the held card, with main's newest push run green, lets production go ahead.
+// The keeper's close of the ask, on a card with no issue, is its record alone, and the next
+// heal pass ends the card done with no issue filed or closed.
 func TestADeployNowEndsTheHeldCardWithNoIssue(t *testing.T) {
 	h := newHeldRig(t, policy.AutonomyAutonomous)
 	ctx := context.Background()
@@ -118,12 +114,9 @@ func stillRedRig(t *testing.T) (rungRig, *chainForgejo, Task, Case) {
 	return g, forge, card, c
 }
 
-// Main still red climbs to its face. The case-wake pass hands it from rung
-// 0 to rung 2. Rung 2's close is refused while the merge queue stays
-// paused on the card. Its hand-up files one issue, whose body carries what
-// the factory agent found, moves the card to waiting-human on that issue,
-// #31, with no comment, and the face's row, unheld and of the card's
-// source, pokes once.
+// Main still red climbs to its face: the case-wake pass hands it from rung 0 to rung 2, whose
+// close is refused while the merge queue stays paused on the card. Its hand-up files one issue
+// with what the agent found, moves the card to waiting-human on it, and pokes once.
 func TestMainStillRedClimbsToItsFace(t *testing.T) {
 	g, forge, card, c := stillRedRig(t)
 	ctx := context.Background()
@@ -185,10 +178,9 @@ func TestMainGreenLetsRung2CloseTheHeldCard(t *testing.T) {
 	}
 }
 
-// The chat's escalate asks at once: its card waits on a human on its issue,
-// #31, and its case is at the human with the agent's filing as rung 2's
-// step, handed up with the recommendation as its grounds and the why as
-// what it found, then the human's step. The Waker wakes nobody on it.
+// The chat's escalate asks at once: its card waits on a human on its issue, and its case is
+// at the human with the agent's filing as rung 2's step, then the human's step. The Waker
+// wakes nobody on it.
 func TestTheChatsEscalationIsItsRungTwoStep(t *testing.T) {
 	g, w, starter := rungTwoRig(t, policy.JudgmentAlways)
 	forge := &chainForgejo{}
@@ -242,11 +234,9 @@ func heldRung2Rig(t *testing.T, state, id, source string, q HumanQuestion) (rung
 	return g, forge, card, c
 }
 
-// A routine's card, which its filer routed to a human, is handed to an
-// agent by a human alone: at full auto rung 2's go is refused, naming the
-// card and why, and rung 2 hands the case up with go as its
-// recommendation. The face files the card's issue, #31, and the human's go
-// at rung 3 resolves the case.
+// A routine's card its filer routed to a human is handed to an agent by a human alone: at
+// full auto rung 2's go is refused and it hands the case up with go as its recommendation.
+// The face files the card's issue and the human's go at rung 3 resolves the case.
 func TestOnlyAHumanHandsAHeldRoutineCardToAnAgent(t *testing.T) {
 	g, _, card, c := heldRung2Rig(t, policy.AutonomyFullAuto, "t-bump", SourceRoutine, HumanQuestion{
 		Ask: "Weekly bump of the pinned outside inputs", Why: "the routine weekly-bump fired and files to a person", Info: "Bump each pinned input.",
@@ -272,11 +262,9 @@ func TestOnlyAHumanHandsAHeldRoutineCardToAnAgent(t *testing.T) {
 	}
 }
 
-// Rung 2's rerun_again on a held stall card keeps the card waiting for the
-// re-run's result: rung 2's step stays at work until its bound, 35
-// minutes, and then the case faces the human. The face says that rung 2
-// took rerun_again and the card still waits after 35m, and nowhere that
-// rung 2 did not answer.
+// Rung 2's rerun_again on a held stall card keeps the card waiting for the re-run until
+// rung 2's bound of 35 minutes, then the case faces the human. The face says rung 2 took
+// rerun_again and the card still waits after 35m.
 func TestAFaceAfterRung2sRerunSaysTheCardStillWaits(t *testing.T) {
 	g, forge, card, c := heldRung2Rig(t, policy.AutonomyAutonomous, "t-stall", factoryd.SourceChainStall, HumanQuestion{
 		Ask:  "The chain of demo-app/demo-app has been pending at abcdef1 since 2026-11-18 10:00 UTC. Re-run it, check again or dismiss?",
@@ -318,11 +306,9 @@ func TestAFaceAfterRung2sRerunSaysTheCardStillWaits(t *testing.T) {
 	}
 }
 
-// A held card a closer ended leaves nothing open at the next heal pass. The
-// keeper's pass closes the hold's ask once plan #1580 is no longer open on
-// main; the card has no issue, so the close is factoryd's record alone. The
-// heal pass's close heal ends the card done at once, with no wait for a
-// webhook, and its case reconcile withdraws the case it left open.
+// A held card a closer ended leaves nothing open at the next heal pass: the keeper closes the
+// hold's ask once the plan is no longer open on main, the heal pass ends the card done with no
+// webhook wait, and its case reconcile withdraws the case it left open.
 func TestAHeldCardAClosersEndedLeavesNoOpenCase(t *testing.T) {
 	h := newHeldRig(t, policy.AutonomyAutonomous)
 	ctx := context.Background()

@@ -351,10 +351,8 @@ func TestLabSceneChatRowsNow(t *testing.T) {
 	}
 }
 
-// A seed wakes the open streams: a board that showed no card redraws on
-// the seed that adds one, as a board with cards does on its heartbeat.
-// console.js redraws the board on event board and on an event row
-// without a card.
+// A seed wakes the open streams. A board that showed no card redraws on the
+// seed that adds one, as a board with cards does on its heartbeat.
 func TestLabSceneWakesEmptyBoard(t *testing.T) {
 	r := newRig(t)
 	r.seedScene(nordScene())

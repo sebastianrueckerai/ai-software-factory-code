@@ -1655,11 +1655,9 @@ Done (0):
 Approval requests waiting (1):
   resource request 3 of t-res`
 
-// A text reply streams piece by piece and ends with done; it acts on
-// nothing. The one model call goes out as the operator's on the month's
-// chat task, which is filed running with the default budget, and holds
-// the rules, the project's snapshot and the member's message. The
-// conversation is stored and GET answers it.
+// A text reply streams piece by piece and ends with done. It acts on nothing.
+// The one model call goes out on the month's chat task with the rules, the
+// project's snapshot and the human's message, and GET answers the conversation.
 func TestChatTextReply(t *testing.T) {
 	r, _, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
@@ -1712,12 +1710,9 @@ func TestChatTextReply(t *testing.T) {
 			`"open_question":"what is open?"}`})
 }
 
-// A due timer's wake parks behind the thread's turn in flight, and the
-// member's message sent then joins that turn from behind the wake's
-// place: the turn reads and answers it, the wake's note still gets its
-// own turn, and no second model turn runs for the message. Before the
-// fix the wake's place kept the message out, the wake's turn answered
-// it, and the message's own turn then answered it again.
+// A human's message sent while a due timer's wake waits behind a turn in flight
+// joins that turn. The turn answers it, the wake still gets its own turn, and
+// no second model turn runs for the message.
 func TestChatWakeBehindATurnDoesNotKeepTheMemberUnread(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
@@ -1793,10 +1788,8 @@ func TestChatWakeBehindATurnDoesNotKeepTheMemberUnread(t *testing.T) {
 	equal(t, "the thread", order, []string{"user:first", "assistant:", "user:second", "assistant:both read", "user:Timer: check the build.", "assistant:the timer ran"})
 }
 
-// A message that parks behind a turn of its thread not yet listening
-// (here: one still waiting for the project's only model turn) is landed
-// and answered by that turn, and its own POST then ends joined without a
-// second model turn.
+// A message that parks behind a turn not yet listening is landed and answered
+// by that turn. Its own POST ends joined without a second model turn.
 func TestChatQueuedMessageAnotherTurnLandedEndsJoined(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
@@ -1894,10 +1887,9 @@ func TestChatQueuedMessageAnotherTurnLandedEndsJoined(t *testing.T) {
 	equal(t, "the thread", order, []string{"user:seed", "assistant:seed", "user:first", "user:second", "assistant:both read"})
 }
 
-// A turn the model refuses for good mid-loop puts the messages it had
-// landed back to queued, and one quiet retry turn of the server answers
-// them; a retry that fails itself starts no further one. A turn whose call
-// the provider fails retries in place instead (TestAWakeRetries...).
+// A turn the model refuses for good puts the messages it landed back to queued,
+// and one retry turn answers them. A retry that fails starts no further one.
+// A provider failure retries in place instead.
 func TestChatFailedTurnRequeuesWhatItReadForOneRetry(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
@@ -1970,10 +1962,9 @@ func TestChatSystemNamesToday(t *testing.T) {
 	}
 }
 
-// The chat carries a question a reply leaves unanswered (card #1345): a
-// human message that asks one opens it on the thread, the reply that
-// passes it without answering marks it carried, the next turn's prompt
-// carries it with the instruction to answer it, and that reply clears it.
+// A question a reply leaves unanswered stays open on the thread and is carried.
+// The next turn's prompt carries it with the instruction to answer it, and
+// that reply clears it.
 func TestChatCarriesAnUnansweredQuestion(t *testing.T) {
 	r, _, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
@@ -2051,10 +2042,9 @@ func (failingFacts) TextFact(context.Context, string, string, string) (bool, err
 	return false, errors.New("the label door answered 502")
 }
 
-// A turn the gateway's judgment budget stops, or a model that fails, gives
-// no reply to the question the human asked: the question stays open and is
-// carried, so the next turn's prompt carries it with the instruction to
-// answer it.
+// A turn the gateway's judgment budget stops, or a model that fails, leaves the
+// human's question open and carried. The next turn's prompt carries it with
+// the instruction to answer it.
 func TestChatCarriesAQuestionAStopOrAFailureLeftUnanswered(t *testing.T) {
 	theAsk := "Can you commit it as a text file?"
 	for name, refusal := range map[string]string{
@@ -2203,13 +2193,9 @@ func TestChatEscalateWhyIsTheCardsWhyLine(t *testing.T) {
 	t.Fatal("no escalate among the offered tools")
 }
 
-// The agent is offered the tools its member holds the access table's
-// roles for, so no schema reaches the model for a tool the dispatch would
-// refuse: alice writes and approves the factory's code and is offered
-// every tool; controller writes it and approves nothing, so the
-// approvers' tools go; bob writes demo, which alice approves, so the
-// factory's tools go too. The core tools stand in the list, the rare ones
-// in tool_schema's index.
+// The agent is offered only the tools its human holds access for. A tool the
+// dispatch would refuse gets no schema. The core tools stand in the list and
+// the rare ones in tool_schema's index.
 func TestChatOffersTheMembersTools(t *testing.T) {
 	without := func(names []string, drop ...string) []string {
 		return slices.DeleteFunc(slices.Clone(names), func(n string) bool { return slices.Contains(drop, n) })
@@ -2246,12 +2232,9 @@ func TestChatOffersTheMembersTools(t *testing.T) {
 	}
 }
 
-// A card is named by its task id or its issue number, "#5" or 5, which
-// the tool resolves through the store among the project's cards, however
-// old: the reads answer the card, one finished a month ago included,
-// which the board no longer lists; a proposal stores and names its task
-// id, a dependency's card resolves too, and an unknown number is refused
-// with the next step.
+// A card is named by its task id or its issue number, however old.
+// The reads and a proposal resolve it through the store, a dependency too,
+// and an unknown number is refused with the next step.
 func TestChatNamesACardByItsIssue(t *testing.T) {
 	r, _, g := newChatRig(t)
 	withPlan(r)
@@ -2279,12 +2262,9 @@ func TestChatNamesACardByItsIssue(t *testing.T) {
 		`done {}`})
 }
 
-// A card is named by a console link too, the whole URL or its fragment,
-// by its task id or by its project and number, with the drawer's section
-// after it or none: the reads answer the card it names, a proposal stores
-// its task id, a hold takes it as its release card, and a link to another
-// project's card is refused as no card of this one, whatever host the
-// link names.
+// A card is named by a console link too, as a whole URL or a fragment, with or
+// without the drawer's section. Reads, proposals and holds resolve it. A link
+// to another project's card is refused whatever host it names.
 func TestChatNamesACardByItsConsoleLink(t *testing.T) {
 	r, _, g := newChatRig(t)
 	withPlan(r)
@@ -2321,11 +2301,9 @@ func TestChatNamesACardByItsConsoleLink(t *testing.T) {
 	equal(t, "the hold", *holdOf(r, "t-k1"), factoryd.CardHold{Reason: "it needs the lone card", Release: "t-d", By: "sebastian"})
 }
 
-// A typed action names its cards in its arguments as a tool names its
-// own: the answer's args and attach_analysis's recommended args take the
-// task id for an issue number or a console link in task_id and
-// depends_on, leave every other argument as it was, and refuse an issue
-// with no card. The recommended args are the call's own copy.
+// A typed action's arguments name cards by issue number or console link. The
+// answer's args and attach_analysis's recommended args resolve them to task
+// ids, leave other arguments alone, and refuse an issue with no card.
 func TestChatNamesTheActionsCards(t *testing.T) {
 	r, _, _ := newChatRig(t)
 	_, s := r.loggedIn(t)
@@ -2443,10 +2421,9 @@ func TestChatOpeningContextRestatesNoRead(t *testing.T) {
 	}
 }
 
-// The board's text keeps the finished cards apart from the open ones: the
-// open columns under Open cards, Needs you's cards with them, Done under
-// its own head after them, so a count of open cards takes in no card that
-// ended; the approval requests Needs you holds follow in their own list.
+// The board's text lists open cards by column first, with Needs you's cards,
+// and Done under its own head after them, so a count of open cards takes in
+// no finished card. The approval requests of Needs you follow in their own list.
 func TestBoardWordsKeepsTheFinishedApart(t *testing.T) {
 	task := func(n int64, status, title string) card {
 		return card{Task: factoryd.Task{ID: fmt.Sprintf("t-%d", n), IssueNumber: n, Status: status, Objective: title}}
@@ -2515,12 +2492,9 @@ func TestBoardWordsBoundsEveryList(t *testing.T) {
 	}
 }
 
-// find_cards finds the chat project's cards of every age as the board's
-// find box matches them: a word of the face in any case, a task id, a
-// key:value fact, every term matching. A card that finished a month ago,
-// which the board read no longer lists, is found; a card of another
-// project is not. No match names the terms a find takes, and so does the
-// refusal of an empty find.
+// find_cards matches the project's cards of every age as the board's find box
+// does, including a card finished a month ago, and no card of another project.
+// A find with no match, or an empty one, names the terms a find takes.
 func TestChatFindCardsSearchesTheWholeHistory(t *testing.T) {
 	r, _, g := newChatRig(t)
 	finished := time.Now().Add(-30 * 24 * time.Hour)
@@ -2613,10 +2587,9 @@ func TestChatBoardShowsACardWaitingOnTheProvider(t *testing.T) {
 	}
 }
 
-// A read call, then a reply: the tool block streams the result truncated
-// to fit and acts on nothing. The second call carries the call and its
-// result, which the inbound sanitiser cleaned of the objective's hidden
-// comment.
+// A read call, then a reply. The tool block streams the result truncated to
+// fit and acts on nothing. The second call carries the call and its result,
+// cleaned by the inbound sanitiser.
 func TestChatReadThenReply(t *testing.T) {
 	r, _, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
@@ -2653,11 +2626,9 @@ func (l cappedPolicies) CurrentPolicy(ctx context.Context) (policy.Version, bool
 	return v, ok, err
 }
 
-// The manual tool's topic factory is the factory's manual rendered from
-// the code at call time: the paragraph, the states in words, the process's gates in its
-// order, what the tools' sentences leave to it, the autonomy states, the
-// process, the budgets and the chat's bounds. It lists no tool and no OK:
-// the schemas carry both. A read, it records nothing.
+// The manual tool's factory topic is the factory's manual rendered from the
+// code at call time. It lists no tool and no OK, since the schemas carry both.
+// It is a read and records nothing.
 func TestManualToolsFactoryTopic(t *testing.T) {
 	const first = "Signals and humans file cards; a card runs agent sessions in a sandbox; " +
 		"its pull request passes the gates (checks, policy, review, audit, approval), merges and deploys; " +
@@ -2749,11 +2720,9 @@ func TestManualToolsFactoryTopic(t *testing.T) {
 	contains(got, "\n  approvers: sebastian\n  project month cap: 12.00 EUR\n  task budget: 2.00 EUR default, 5.00 EUR maximum\n")
 }
 
-// A tool the chat's confirm names proposes and runs nothing; the
-// member's Do it runs it as theirs, through the console's own action,
-// with one row, once, and the conversation reads it used though its undo
-// was stored after it. Its undo takes the edge off while the card has not
-// started, with one row, once.
+// A tool the chat's confirm names proposes and runs nothing. The human's Do it
+// runs it as theirs through the console's own action, once, with one row. Its
+// undo takes the edge off while the card has not started.
 func TestChatProposalRunsOnDoIt(t *testing.T) {
 	r, g := newWritesRig(t)
 	ck, s := r.loggedIn(t)
@@ -2817,11 +2786,9 @@ func TestChatUndoOfAnEdgeTheCardStarted(t *testing.T) {
 	equal(t, "the issue dependencies", r.issueDeps, []string{"sf/code#22 on #21"})
 }
 
-// A tool no confirm names runs at once with its undo token; the stream
-// carries the turn's events in their order. The undo restores the
-// accent with one row, once. The conversation keeps every call with its
-// result, so the next turn replays a valid conversation, the earlier
-// read left out and the write's result whole, and GET answers it.
+// A tool no confirm names runs at once with its undo token, and the stream
+// carries the turn's events in order. The undo restores the old state once.
+// The conversation keeps every call with its result, so the next turn replays.
 func TestChatAppliedWithUndo(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
@@ -2922,10 +2889,9 @@ func TestChatAppliedWithUndo(t *testing.T) {
 		Arguments: `{"task_id":"t-m","accent":"blue"}`, Result: "The accent of #5 is set. The human may undo it."}})
 }
 
-// A tool the policy refuses the member's role answers the refusal to the
-// agent and acts on nothing: anna writes the project, but only an
-// approver approves a merge. The chat block of the policy here asks for
-// no OK and budgets 4 EUR, which the month's chat task takes.
+// A tool the policy refuses the human's role answers the refusal to the agent
+// and acts on nothing. Anna writes the project, but only an approver approves
+// a merge.
 func TestChatRoleRefusal(t *testing.T) {
 	r, _, g := newChatRig(t)
 	r.ledger.chat = &policy.ChatConfig{MonthlyEUR: 4, Confirm: []string{}}
@@ -2978,12 +2944,9 @@ func TestChatRefusesAnotherProjectsCard(t *testing.T) {
 	}
 }
 
-// TestChatBoardView: the view tools work the member's screen (282). The
-// page's view and the call's words merge into one query the view event
-// carries after the tool's block; a find the call names with empty text
-// clears, one it leaves out keeps the page's; a word a menu does not
-// carry is refused naming the menu's words; the tab needs its card;
-// reset clears every control to the default and closes the drawer.
+// The view tools work the human's screen. The page's view and the call's words
+// merge into one query that the view event carries after the tool's block.
+// A word a menu does not carry is refused naming the menu's words.
 func TestChatBoardView(t *testing.T) {
 	r, _, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
@@ -3070,11 +3033,9 @@ func TestChatBoardView(t *testing.T) {
 	}
 }
 
-// TestChatShowDoc: the read-only show_doc opens the document in the
-// member's own document view (280). The view event rides the turn's
-// stream right after the tool's block, with the heading when one was
-// named; the block's result names the open; a refused call rides no view
-// event, naming the nearest documents instead.
+// The read-only show_doc opens a document in the human's own document view.
+// The view event rides the stream right after the tool's block. An unknown
+// name refuses with the nearest documents.
 func TestChatShowDoc(t *testing.T) {
 	r, _, g := newChatRig(t)
 	withDocs(t, r, map[string]string{
@@ -3245,10 +3206,9 @@ func TestChatProposalIsTheMembersOnce(t *testing.T) {
 		factoryd.Event{Repository: "sf/code", TaskID: "t-m", IssueNumber: 5, Kind: factoryd.EventCardClosed, Detail: map[string]any{"note": ""}})
 }
 
-// A proposal is a row of the store, the member's on the project, and the
-// stored call carries its token, which GET answers. Another member's Do
-// it is refused 403 and another project's route finds none, both leaving
-// it; the member's runs it once, one row via chat.
+// A proposal is a row of the store, owned by the human on the project, and its
+// stored call carries a token. Another human's Do it is refused with 403 and
+// another project's route finds none. The owner's Do it runs it once.
 func TestChatProposalIsStored(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	instructed(t, chat, "sf/code", "sebastian", "new_card")
@@ -3393,11 +3353,9 @@ func TestChatTwoCallsEachKeepTheirOwnTime(t *testing.T) {
 	}
 }
 
-// The ready check refuses a card before it is proposed: the refusal feeds
-// the same turn, whose next call files again with the acceptance tests it
-// wants. A Do it the check refuses, the queue filled since the proposal,
-// is not the end either: the refusal feeds the agent another model call,
-// whose new proposal the same check refuses until a card starts.
+// The ready check refuses a card before it is proposed. The refusal feeds the
+// same turn, whose next call files the card again with its acceptance tests.
+// A Do it the check refuses feeds the agent another call.
 func TestChatApplyRefusalFeedsTurn(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	instructed(t, chat, "sf/code", "sebastian", "new_card")
@@ -3443,10 +3401,9 @@ func TestChatApplyRefusalFeedsTurn(t *testing.T) {
 	equal(t, "the stored results", results, []string{refusal, "Proposed to sebastian: " + desc + ". Nothing runs until they press Do it.", full, full})
 }
 
-// The ask tool questions the conversation's human in place: one row of
-// the thread, kind ask with its choices, the turn ending on it. Their
-// answer, pressed or typed, is the member's next message, and it settles
-// the ask.
+// The ask tool questions the conversation's human in place: one row of kind ask
+// with its choices, and the turn ends on it. The human's answer, pressed or
+// typed, is the next message and settles the ask.
 func TestChatAskOffersChoices(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	instructed(t, chat, "sf/code", "sebastian", "escalate")
@@ -3516,10 +3473,9 @@ func choiceWake(t *testing.T, r *rig, chat *fakeChat, birth, text string, skills
 	return inbox
 }
 
-// A reply of a wake's turn, a timer's or a case's, that puts a choice to
-// the human as text while no ask stands open is refused once: the model
-// reads the refusal after its reply and goes on in the same turn, and the
-// ask it calls then is the thread's open ask.
+// A wake's reply that puts a choice to the human as text, with no ask open, is
+// refused once. The model reads the refusal and goes on in the same turn, and
+// the ask it then calls is the thread's open ask.
 func TestChatChoiceAsTextIsRefusedOnce(t *testing.T) {
 	if faults := facefixtures.TextFaults(choiceRefusal); len(faults) > 0 {
 		t.Fatalf("the refusal breaks the guide: %q", faults)
@@ -3582,10 +3538,9 @@ func TestChatChoiceAsTextEndsTheTurnTheSecondTime(t *testing.T) {
 	}
 }
 
-// A wake's choice in text passes when an ask carries it: one called beside
-// the text, a tool that asks the humans earlier in the turn, an ask of an
-// earlier turn that still stands open, or an open escalation row of the
-// thread; a plain report passes too.
+// A wake's choice in text passes when an ask carries it: an ask called beside
+// the text, an earlier ask still open, or an open escalation row of the thread.
+// A plain report passes too.
 func TestChatChoiceAsTextPassesBesideAnAsk(t *testing.T) {
 	t.Run("an ask in the same reply", func(t *testing.T) {
 		r, chat, g := newChatRig(t)
@@ -3726,10 +3681,9 @@ func TestChatAskRefusesABadChoice(t *testing.T) {
 	}
 }
 
-// The ask tool binds one of its choices to a tool call: the binding is a
-// proposal of kind ask with the bound choice and the call's stored
-// arguments, the ask row carries its token, and no Do it card appears —
-// the ask row is the bound action's one surface.
+// The ask tool binds one of its choices to a tool call. The binding is a
+// proposal of kind ask with the call's stored arguments, and the ask row is
+// its one surface, so no Do it card appears.
 func TestChatAskBindsAToolCall(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	instructed(t, chat, "sf/code", "sebastian", "escalate")
@@ -3896,12 +3850,9 @@ func wakeResults(t *testing.T, chat *fakeChat) []string {
 	return out
 }
 
-// The park lives as long as the ask: an hour after the offer, past a
-// proposal's life and its purge, a wake's call of the bound tool still
-// refuses and the binding stands. Once the human answers in words, the ask
-// is closed: the park lifts, the binding is dead and the purge deletes
-// it, and the agent's call of the tool is a call like any other, here a
-// proposal for the human's Do it.
+// The park lives as long as the ask, past a proposal's life and its purge.
+// Once the human answers in words, the park lifts, the binding is dead and the
+// agent's call of the tool is a call like any other.
 func TestChatParkLivesAsLongAsTheAsk(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	instructed(t, chat, "sf/code", "sebastian", "escalate")
@@ -4119,11 +4070,9 @@ func TestChatProposalDoItRefusesANewerMergeRequest(t *testing.T) {
 	chatRows(t, r.events, before, "sebastian")
 }
 
-// An open ask needs its human as an escalation does: it counts in the
-// switcher's needs-you and waits-you sides and in the board's need-you
-// cell, and its row queues the messenger copy at the needs-you level for
-// the project's approvers. A typed message closes a bound ask, and so does
-// the bound choice's press: the ask then counts nowhere.
+// An open ask needs its human as an escalation does. It counts in the needs-you
+// totals and queues the messenger copy for the approvers. A typed message or
+// the bound choice's press closes it, and it then counts nowhere.
 func TestChatAskCountsAndNotifies(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	instructed(t, chat, "sf/code", "sebastian", "escalate")
@@ -4272,10 +4221,8 @@ func TestChatAskPressIsTheOwnersAlone(t *testing.T) {
 	equal(t, "another human's press", []any{code, body[0]}, []any{http.StatusForbidden, "It is another human's."})
 }
 
-// A binding parks its tool the moment the ask stores it: a model answer
-// that asks and calls the bound tool in one batch meets the refusal too,
-// for the park reads what this answer just bound, not only what the turn
-// started with.
+// A binding parks its tool the moment the ask stores it. A model answer that
+// asks and calls the bound tool in one batch meets the refusal too.
 func TestChatParkCoversTheSameAnswer(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	instructed(t, chat, "sf/code", "sebastian", "escalate")
@@ -4338,9 +4285,8 @@ func TestChatAskBindsForTheThreadsOwner(t *testing.T) {
 		`applied {"result":"Closed #5; factoryd ends the card.","tool":"close"}`, `done {}`})
 }
 
-// The inbox is the factory's thread: no typed message enters it, neither
-// its human's, a /compact among them, nor a writer's who talks in it by
-// its owner's name. Each answers 409 naming the buttons and a thread of
+// The inbox is the factory's thread, and no typed message enters it, not even a
+// /compact or a writer's. Each answers 409 naming the buttons and a thread of
 // their own, and nothing is stored or sent to the model.
 func TestChatInboxRefusesATypedMessage(t *testing.T) {
 	r, chat, g := newChatRig(t)
@@ -4368,10 +4314,9 @@ func TestChatInboxRefusesATypedMessage(t *testing.T) {
 	}
 }
 
-// A card answer in words that match none of its choices goes to the
-// human's chat, never into the inbox: the words and the turn's answer
-// land in their current thread 1, the inbox 2 beside it stays empty, and
-// thread 1 stays current.
+// A card answer in words that match none of its choices goes to the human's
+// chat, never into the inbox. The words and the turn's answer land in their
+// current thread, and the inbox stays empty.
 func TestCardAnswerInWordsLandsInAnOwnThread(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	r.tasks.tasks = []factoryd.BoardTask{{Task: factoryd.Task{ID: "t-e", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 13, Objective: "Use a replica?"},
@@ -4404,11 +4349,9 @@ func TestCardAnswerInWordsLandsInAnOwnThread(t *testing.T) {
 // upload test.
 var png1x1, _ = base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
 
-// A pasted image rides the composer's send like a file rides it: the
-// message and its images land as one user row with named attachments,
-// the bytes in the object store under the conversation, the read serving
-// them back for the row's thumbnails, and the model's context told the
-// names it can be asked about — never the bytes.
+// A pasted image rides the composer's send. The message and its images land as
+// one user row with named attachments, the bytes in the object store. The
+// model's context gets the names, never the bytes.
 func TestChatImagesRideTheMessage(t *testing.T) {
 	r, _, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
@@ -4459,10 +4402,8 @@ func TestChatImagesRideTheMessage(t *testing.T) {
 	}
 }
 
-// The hard delete sweeps the thread's images with its rows: the
-// attachment rows go in the store's own transaction and the objects they
-// named go with them, so a deleted thread's image leaves the object
-// store, not only the console's routes.
+// The hard delete of a thread removes its attachment rows in the store's own
+// transaction and the objects they named, so no image stays in the object store.
 func TestChatDeleteThreadSweepsImages(t *testing.T) {
 	r, _, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
@@ -4584,11 +4525,9 @@ func TestChatImageBounds(t *testing.T) {
 	}
 }
 
-// A document rides the composer's send as an image does: text and PDF
-// parts land as one user row with named attachments, the bytes in the
-// object store under the conversation, the read serving them back for
-// download. A zip, a fifth document, one past 32 MiB and a send with no
-// words refuse before any model call.
+// A document rides the composer's send as an image does. Text and PDF parts
+// land as one user row with named attachments. A zip, a fifth document, an
+// oversize one and a send with no words refuse before any model call.
 func TestChatPostDocuments(t *testing.T) {
 	r, _, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
@@ -4683,11 +4622,9 @@ func TestChatReplayNamesDocuments(t *testing.T) {
 	}
 }
 
-// The agent looks at a member's image by tool: analyze_image names the
-// image, the vision call rides the chat task under purpose vision with
-// the stored bytes as a data URL, and the look's answer is the tool's
-// result, elided on replay as any read. An unknown name refuses naming
-// the images the conversation holds.
+// analyze_image names an image and makes a vision call on the chat task with
+// the stored bytes. The look's answer is the tool's result, elided on replay as
+// any read. An unknown name refuses naming the images the conversation holds.
 func TestChatAnalyzeImageLooksAtTheMembersImage(t *testing.T) {
 	r, _, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
@@ -4916,11 +4853,9 @@ func TestChatSummarizeRefusesPDF(t *testing.T) {
 	}
 }
 
-// An undo is a row of the store too: the inverse tool with its
-// arguments, and the undone tool's name for its lines. An accent and a
-// comment run at once, a dependency on its Do it; each undo runs its
-// inverse as the member, one row via chat each, and offers no undo of its
-// own.
+// An undo is a row of the store: the inverse tool with its arguments. An accent
+// and a comment run at once, a dependency on its Do it. Each undo runs its
+// inverse as the human, once, and offers no undo of its own.
 func TestChatUndoIsData(t *testing.T) {
 	r, g := newWritesRig(t)
 	chat := r.chat
@@ -5112,11 +5047,9 @@ func TestChatReads(t *testing.T) {
 	}
 }
 
-// An agent's tell_card at a running card asks the human's OK by default,
-// holding the route its offer names (Seen), then reaches the card's
-// session as their message on factoryd's path, one row, no undo; a
-// comment runs at once on the card's issue as the human, and its undo
-// deletes it.
+// An agent's tell_card at a running card asks the human's OK by default, then
+// reaches the card's session as their message, with no undo. A comment runs at
+// once on the card's issue as the human, and its undo deletes it.
 func TestTellCardStillRoutesARunningCard(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	var steered []string
@@ -5169,12 +5102,9 @@ func TestTellCardStillRoutesARunningCard(t *testing.T) {
 	}
 }
 
-// The description the member approves passes the inbound sanitiser, a
-// close's note as well as the card's title; arguments that are no JSON
-// object, and an unknown tool, answer the agent a refusal, and the
-// conversation keeps and replays {} for such arguments, a stored row's as
-// well. A new card's text the sanitiser would change is refused at the
-// proposal (TestChatNewCardProposalRefusesFlaggedText).
+// The description a human approves passes the inbound sanitiser. Arguments that
+// are no JSON object, and an unknown tool, answer the agent a refusal. A new
+// card's text the sanitiser would change is refused at the proposal.
 func TestChatProposalDescriptionAndMalformedCalls(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
@@ -5205,11 +5135,9 @@ func TestChatProposalDescriptionAndMalformedCalls(t *testing.T) {
 	equal(t, "the turn's malformed call, stored", stored[0].ToolCalls[0].Arguments, "{}")
 }
 
-// A needs-you card's choices reach the project agent numbered: the card
-// tool lists them under the question, and an answer's proposal carries
-// them in its one line, so the member can say "take the second", and
-// holds the ask it was offered on, case 1. Do it posts the choice like any
-// text, as the member, one row via chat.
+// A needs-you card's choices reach the project agent numbered, so a human can
+// say "take the second". The answer's proposal carries the ask it was offered
+// on, and Do it posts the choice like any text, as the human.
 func TestChatAnswersWithAChoice(t *testing.T) {
 	r, _, g := newChatRig(t)
 	r.tasks.tasks[2].Choices = []string{"a replica", "a shard", "both"}
@@ -5241,10 +5169,9 @@ func TestChatAnswersWithAChoice(t *testing.T) {
 			Detail: map[string]any{"action": factoryd.ActContinue, "case_id": int64(1), "answer": "a shard", "comment": int64(1)}})
 }
 
-// A gateway that fails is the provider's failure: the stream says before
-// each retry why the turn waits, the turn gives up after providerTries
-// calls with the provider's words, an error event and no done, and the
-// conversation keeps the message alone.
+// A gateway that fails is the provider's failure. The stream says before each
+// retry why the turn waits, and the turn gives up after providerTries calls
+// with an error event and no done. The conversation keeps the message alone.
 func TestChatGatewayFailure(t *testing.T) {
 	r, _, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
@@ -5263,10 +5190,9 @@ func TestChatGatewayFailure(t *testing.T) {
 	}
 }
 
-// A 4xx answer of the model ends the turn naming the refusal and the
-// status, not a network failure: a deterministic refusal cannot be
-// retried into success (sol refused the tools' null properties all day,
-// 2026-11-01, shown as "try again").
+// A 4xx answer of the model ends the turn naming the refusal and the status,
+// not a network failure, because a deterministic refusal cannot be retried
+// into success.
 func TestChatModelRefusal(t *testing.T) {
 	r, _, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
@@ -5275,9 +5201,8 @@ func TestChatModelRefusal(t *testing.T) {
 	equal(t, "model refused", events, []string{`error {"message":"The model refused the call (400): {\"error\":{\"message\":\"Invalid schema for function 'system': None is not of type 'object'.\",\"type\":\"invalid_request_error\",\"param\":\"tools[0].parameters\"}} Retrying will not change it; the refusal needs a fix."}`})
 }
 
-// Every tool's schema carries its properties as an object, an empty one
-// for a tool without arguments: null there made sol refuse the whole
-// call (2026-11-01).
+// Every tool's schema carries its properties as an object, an empty one for a
+// tool without arguments, because null there makes a model refuse the call.
 func TestChatToolSchemasKeepPropertiesAnObject(t *testing.T) {
 	for _, tool := range tools {
 		b, err := json.Marshal(tool.def(false))
@@ -5358,11 +5283,9 @@ func TestChatTurnRunsPastEightCalls(t *testing.T) {
 	}
 }
 
-// A writer's new conversation answers 204 and records no event; the next
-// turn replays and stores only it, and GET answers it with its number,
-// while ?conversation=1 answers the old one and the list names both,
-// newest first after the inbox the list makes, with their counts. A
-// non-writer starts none.
+// A writer's new conversation answers 204 and records no event. The next turn
+// replays and stores only it, and GET answers it with its number. The list
+// names both conversations, and a non-writer starts none.
 func TestChatNewConversation(t *testing.T) {
 	r, _, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
@@ -5406,9 +5329,8 @@ func TestChatNewConversation(t *testing.T) {
 }
 
 // A paid answer over the conversation's own attachment stays whole in an
-// earlier turn: the input never changes and re-running re-spends. A
-// document read is left out as any read, but names the document as
-// unchanged instead of a changed project.
+// earlier turn, because re-running it re-spends. A document read is left out
+// as any read, but names the document as unchanged.
 func TestChatReplayKeepsPricedAnswersOverAttachments(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
@@ -5526,11 +5448,9 @@ func TestChatProposalStatesInGet(t *testing.T) {
 	equal(t, "the states 30 minutes on", states(), []factoryd.ProposalState{{Token: tokens[0], State: "used"}, {Token: tokens[1], State: "expired"}})
 }
 
-// Every refusal of a card's state names the state and the action that
-// fits it, the button's as well: #14 waits at its session cap, #15 used
-// all its sessions and waits on its merge request, which comes first. The
-// card tool names the cap and the pending merge request. A worded answer
-// on a running agent card steers its session, no wrongState wall.
+// Every refusal of a card's state names the state and the action that fits it.
+// One card waits at its session cap and one waits on its merge request, which
+// comes first. A worded answer on a running agent card steers its session.
 func TestChatRefusalsNameTheState(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	r.c.cfg.Steer = func(context.Context, string, string, string) error { return nil }
@@ -5648,10 +5568,8 @@ func TestWrongState(t *testing.T) {
 	}
 }
 
-// Every GitHub token shape becomes [token], a bare prefix and another
-// service's key stay: 36 base62 characters after a classic, OAuth, user,
-// server or refresh prefix (a refresh token runs to 76), 22 and more of
-// [A-Za-z0-9_] after github_pat_ (82 in a real one).
+// Every GitHub token shape becomes [token], by its length rule per prefix. A
+// bare prefix and another service's key stay.
 func TestScrubTokens(t *testing.T) {
 	const c36 = "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
 	const c76 = c36 + c36 + "S9t0"
@@ -5679,11 +5597,9 @@ func TestScrubTokens(t *testing.T) {
 	}
 }
 
-// A GitHub token in the member's message reaches neither the store nor
-// the model: the request and the stored row hold [token]. The turn starts
-// with the server's line naming the projects page's export form, kept in
-// the conversation after the member's message; the model reads it from
-// the next turn on.
+// A GitHub token in the human's message reaches neither the store nor the model,
+// and the request and the stored row hold [token]. The turn starts with the
+// server's line naming the projects page's export form.
 func TestChatScrubsAGitHubToken(t *testing.T) {
 	var logs bytes.Buffer
 	log.SetOutput(&logs)
@@ -5711,13 +5627,9 @@ func TestChatScrubsAGitHubToken(t *testing.T) {
 	}
 }
 
-// An approve_merge proposal shows the member the facts they decide on:
-// the newest review's findings, each on one line and five at most, and
-// the checks not green on the newest run, skipped ones aside, or its
-// state when it names no such job. #11 has two findings and vet failing,
-// #5 seven findings and two checks failing, #13 neither, so no warning;
-// #21 has no pending merge request, which refuses the proposal as Do it
-// would.
+// An approve_merge proposal shows the human the facts to decide on: the newest
+// review's findings, five at most, and the checks not green on the newest run.
+// A card with neither gets no warning, and one with no pending merge request is refused.
 func TestApproveMergeProposalWarns(t *testing.T) {
 	r, g := newReadsRig(t)
 	r.approvals.rows = append(r.approvals.rows,
@@ -5791,13 +5703,9 @@ func TestChatToolResultCarriesReadAt(t *testing.T) {
 	}
 }
 
-// TestChatTurnContextHasFreshStatus proves the system message holds the
-// status line read at the turn's start and nothing of an earlier turn
-// stands as the project now: two turns with a card started between them;
-// the second turn's status line counts it working, the first turn's
-// board read is replayed as its time, age and the call to read again,
-// without the old board, its write's result whole, and its answer with
-// when it was said and its age.
+// The system message holds the status line read at the turn's start, and
+// nothing of an earlier turn stands as the project now. An earlier board read
+// is replayed with its time, age and the call to read again.
 func TestChatTurnContextHasFreshStatus(t *testing.T) {
 	r, _, g := newChatRig(t)
 	ck, s := r.loggedIn(t)

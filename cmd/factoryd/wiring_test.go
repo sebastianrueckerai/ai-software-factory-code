@@ -37,12 +37,9 @@ func TestConsoleConfigWiresEveryFunctionField(t *testing.T) {
 	}
 }
 
-// The chain poller as main builds it, over the real store and the
-// work-bounded workflows, runs a tick: every capability its post-merge
-// path needs is a method of the types it takes, so the compiler pins the
-// rest. The fixture is empty: ending a card through a real runner needs
-// the whole runner, which the factoryd package's tests build. Requires a
-// disposable Postgres (FACTORYD_TEST_DATABASE_URL).
+// The chain poller as main builds it, over the real store and the work-bounded workflows,
+// runs a tick on an empty fixture, so the compiler pins that every capability its
+// post-merge path needs is a method of its types. Requires FACTORYD_TEST_DATABASE_URL.
 func TestWiringBuildsThePollerAsMainDoes(t *testing.T) {
 	ctx := context.Background()
 	store, err := factoryd.OpenStore(ctx, schematest.DSN(t, "factoryd_wiring"))
@@ -72,10 +69,9 @@ func TestMainWiresTheRunnerStartAlerts(t *testing.T) {
 	}
 }
 
-// The alert intake in main.go gets the in-cluster client as its Jobs, claims
-// and Flux reader and runs the close of gone events every minute: without
-// them, an event's card never closes on the fact that its reason is gone,
-// and nothing else notices.
+// The alert intake in main.go gets the in-cluster client as its Jobs, claims and Flux
+// reader and runs the close of gone events every minute. Without them an event's card
+// never closes when its reason is gone.
 func TestMainWiresTheCloseOfGoneEvents(t *testing.T) {
 	mainGo, err := os.ReadFile("main.go")
 	if err != nil {

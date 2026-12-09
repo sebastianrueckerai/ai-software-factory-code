@@ -70,10 +70,9 @@ func reportCard(r *rig) {
 	r.openCases = map[string][]factoryd.Case{"t-r": {{ID: 7, TaskID: "t-r", Kind: factoryd.CaseGateStop, Status: factoryd.CaseAtHuman}}}
 }
 
-// An answer in words alone is continue, the words its note and the
-// comment. A card with no issue, a report card, has no issue to post on:
-// Act takes the answer with no Post, and the case resolves with the note
-// alone, which the card's run takes as the answer.
+// An answer in words alone is continue, with the words as its note and comment. A report
+// card has no issue to post on, so Act takes the answer with no Post and the case resolves
+// with the note alone.
 func TestAnswerTextAloneIsContinue(t *testing.T) {
 	for _, tc := range []struct {
 		card     func(*rig)
@@ -219,11 +218,9 @@ func committed(t *testing.T, infra *infraFake, i int) string {
 	return string(b)
 }
 
-// Words on a card whose newest case is its session cap or its agent time
-// cap give it a session's worth with its money, as the cap's own answer
-// does: continue would find no room. Words on a card whose newest case is
-// an ask or a check-in's share stop go on, whatever its session count
-// says.
+// Words on a card whose newest case is a session cap or an agent time cap give a session's
+// worth with its money. Words on a card whose newest case is an ask or a check-in's share
+// stop go on, whatever its session count says.
 func TestWordsGiveASessionsWorthOnlyAtACap(t *testing.T) {
 	room := factoryd.Resolution{Action: factoryd.ActExtend, Args: map[string]any{"sessions": 1, "money": true}, Note: "use the replica"}
 	for kind, want := range map[factoryd.CaseKind]factoryd.Resolution{
@@ -246,12 +243,8 @@ func TestWordsGiveASessionsWorthOnlyAtACap(t *testing.T) {
 	}
 }
 
-// Words alone raise no spend limit, which only a press of Give more room
-// shows: at #13's session cap a session's worth is 1.20 EUR from its 3
-// sessions, and with 0.50 EUR left the room of 1 adds 0.70, a budget of
-// 4.10 + 0.70 = 4.80 past its 4.50 limit, so the words give the session's
-// worth without its money. Under a limit of 5.00 they give it with its
-// money.
+// Words alone raise no spend limit, which only a press of Give more room does. Past the
+// limit the words give a session's worth without its money, and under it they give both.
 func TestWordsAloneRaiseNoSpendLimit(t *testing.T) {
 	for limit, money := range map[float64]bool{4.5: false, 5: true} {
 		r := newRig(t)
@@ -270,12 +263,9 @@ func TestWordsAloneRaiseNoSpendLimit(t *testing.T) {
 	}
 }
 
-// Words alone that may give no money on a card that cannot pay to open a
-// session name the control that can: at #13's session cap 0.20 EUR is
-// left under the 0.30 EUR an opening needs, and a session's worth of 1.20
-// EUR adds 1.00, a budget of 3.80 + 1.00 = 4.80 past its 3.90 limit. Act
-// would refuse the room without money, so the words are refused naming
-// “Give more room”, and Act is not called.
+// Words alone that may give no money on a card that cannot pay to open a session name the
+// control that can. Act would refuse the room without money, so the words are refused
+// naming "Give more room" and Act is not called.
 func TestWordsAloneOnAnUnfundedCardNameTheControl(t *testing.T) {
 	r := newRig(t)
 	ck, s := r.loggedIn(t)
@@ -290,13 +280,9 @@ func TestWordsAloneOnAnUnfundedCardNameTheControl(t *testing.T) {
 	}
 }
 
-// An answer with an action meets every answer's gates before Act, on
-// every entry: the chat's close on a human card runs the close's work, the
-// human's words posted and the issue closed, and resolves the card's case
-// with the close, handing Act the comment the close posted. The real Act is the
-// only gate: it takes the chat's room on a running card with no case
-// open, a draw, and refuses the button's words on a card that holds no
-// case, a continue.
+// An answer with an action meets every answer's gate before Act, on every entry. The chat's
+// close on a human card runs the close's work and resolves the case with it. The real Act
+// takes the chat's room on a running card and refuses the button's words on a card with no case.
 func TestAnActionMeetsTheAnswersGates(t *testing.T) {
 	r := newRig(t)
 	r.tasks.tasks = []factoryd.BoardTask{humanAsk("t-hq", 51, factoryd.QuestionChoice{Value: factoryd.AnswerGo, Label: "Have the factory do it"},
@@ -345,11 +331,9 @@ func TestAnActionMeetsTheAnswersGates(t *testing.T) {
 	}
 }
 
-// A human card's choice posts its comment by its own work, which Act runs
-// once it accepts the answer: the work's comment is the answer's, so the
-// webhook's copy of it finds the case answered, and posts nothing more. An
-// answer Act refuses because the case ended already runs none of the work:
-// the issue stays open and the human reads the refusal.
+// A human card's choice posts its comment by its own work, which Act runs once it accepts
+// the answer, so the webhook's copy finds the case answered and posts nothing more. An answer
+// Act refuses because the case ended runs none of the work.
 func TestAHumanChoiceAndItsWebhookCopyInEitherOrder(t *testing.T) {
 	const comments = "/api/v1/repos/sf/code/issues/51/comments"
 	press := func(r *rig) *httptest.ResponseRecorder {
@@ -430,12 +414,9 @@ func retryRig(t *testing.T) *rig {
 	return r
 }
 
-// One Retry of a failed card answers every dependency case on it through
-// Act and files nothing itself. card_retried is written once, by the
-// answer whose retry filed the replacement (its step names #9), even when
-// a later dependent's answer stops or the filing answer itself fails after
-// the filing; a press whose answers only named the replacement a retry
-// filed before writes none.
+// One Retry of a failed card answers every dependency case on it through Act and files
+// nothing itself. card_retried is written once, by the answer whose retry filed the
+// replacement, and a press whose answers only named an earlier replacement writes none.
 func TestRetryAnswersEveryDependentsCase(t *testing.T) {
 	retry := factoryd.Resolution{Action: factoryd.ActRetry, Args: map[string]any{"task_id": "t-c7"}}
 	filed := []factoryd.CaseAction{{Action: factoryd.ActRetry, Args: map[string]any{"task_id": "t-c7", "replacement": int64(9)}, Result: "Filed #9 in place of #7."}}
@@ -563,14 +544,9 @@ func TestChatAnswerPassesItsArgs(t *testing.T) {
 	}
 }
 
-// The console's press of every answer the register's face offers fits the
-// action table on the facts of its case. For each case kind, each answer
-// of its face, pressed with its fields' defaults and a note where one is
-// required, reaches Act on rung 3 as an action the real table gives the
-// human on hand-built facts of the kind: factoryd.Offered holds it, and its
-// own rule takes the answer's arguments. A note, a continue and a settle
-// carry what their rule reads, which Offered's probes do not, so their rule
-// alone judges them. A human card's choice is its question's to take.
+// The console's press of every answer the register's face offers fits the action table on
+// the facts of its case. Each pressed answer reaches Act as an action the real table gives
+// the human on hand-built facts, and factoryd.Offered holds it.
 func TestEveryChoiceFitsTheActionTable(t *testing.T) {
 	room := factoryd.CaseFacts{Attempts: 1, SessionCap: 3, AgentTimeS: 600, AgentTimeCapS: 7200, BudgetEUR: 2, LeftEUR: 1.5, FloorEUR: 0.5, CeilingEUR: 5}
 	with := func(edit func(*factoryd.CaseFacts)) factoryd.CaseFacts {
@@ -785,11 +761,9 @@ func TestChatAnswerOffersNoWithdraw(t *testing.T) {
 	}
 }
 
-// A press with no words posts its resolution's sentence as the human's
-// own comment, the comment a run from before the cases gate wakes on,
-// where factoryd's record of it wakes nothing: Give more room at 1
-// session's worth with no note posts "“Give more room”: 1 session's
-// worth" as sebastian.
+// A press with no words posts its resolution's sentence as the human's own comment, the
+// comment a run from before the cases gate wakes on. Give more room with no note posts
+// its sentence as the human.
 func TestAPressWithNoWordsPostsItsSentence(t *testing.T) {
 	r := newRig(t)
 	ck, s := r.loggedIn(t)
@@ -810,18 +784,9 @@ func TestAPressWithNoWordsPostsItsSentence(t *testing.T) {
 	}
 }
 
-// A monitor case is answered by its number. The chat's answer with case_id
-// on running card t-run reaches Act on case 7, past the gates of the run's
-// own ask, with no comment of the human's for the run to read, and the run
-// is not steered, a close with no words among them. A number that names no
-// live case of the card is refused before Act, saying why and naming the
-// card's live cases with their kinds: a case unknown or another project's,
-// a case of the card that ended, a case of another card, and on a card
-// with none, that it has none. Without case_id, waiting card t-e's answer
-// finds its own ask, case 5, the newer monitor case 12 beside it aside.
-// Case 5 named meets the answer's gates and posts the human's comment,
-// and a merge's or a plan question's case named is refused with its own
-// door.
+// A monitor case is answered by its number. The chat's answer with case_id reaches Act on
+// that case, past the gates of the run's own ask. A number that names no live case of the
+// card is refused before Act, naming the card's live cases with their kinds.
 func TestTheChatAnswersAMonitorCaseByItsNumber(t *testing.T) {
 	r := newRig(t)
 	r.tasks.tasks = []factoryd.BoardTask{{Task: factoryd.Task{ID: "t-run", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 11}},
@@ -894,10 +859,9 @@ func TestTheChatAnswersAMonitorCaseByItsNumber(t *testing.T) {
 	refused("t-e", 10, "`case_id` 10 is the plan question of #13: answer it with `revision` 2 and `question` 1, and no `case_id`.")
 }
 
-// A card with a live case closes through Act, which removes its dependencies
-// itself (factoryd's close): the console sends the close as typed and removes
-// nothing first (its only write is the note's comment). A refusal of Act's close, whose error carries
-// URL userinfo and a bearer value, reaches the human with both masked.
+// A card with a live case closes through Act, which removes its dependencies itself. The
+// console sends the close as typed. A refusal of Act's close reaches the human with URL
+// userinfo and a bearer value masked.
 func TestCloseThroughActLeavesTheDependenciesToAct(t *testing.T) {
 	r := newRig(t)
 	caseCard(r)
@@ -928,10 +892,9 @@ func TestCloseThroughActLeavesTheDependenciesToAct(t *testing.T) {
 	}
 }
 
-// By hand: in a human's turn the agent's decision goes out as factory-chat,
-// with the project agent's token: its card answer's comment, its comment on
-// a card and its edit of a card's issue. The same tools decided by the
-// human go out with the human's own token.
+// In a human's turn the agent's card writes go out as factory-chat with the project agent's
+// token: its card answer's comment, its card comment and its issue edit. The same tools
+// decided by the human go out with the human's own token.
 func TestTheAgentsCardWritesGoOutAsTheChatBot(t *testing.T) {
 	answer := toolInput{TaskID: "t-e", Text: "Go on with the replica."}
 	comment := toolInput{TaskID: "t-e", Text: "The replica is fine."}
@@ -1069,24 +1032,8 @@ func (ra *realAct) drawRows(t *testing.T, id string) []factoryd.Event {
 	return out
 }
 
-// give_room answers a stop and gives room ahead of time, each raise the
-// one RoomFor works out, and its result names them. By hand:
-//
-// At the session cap, #31 ran 3 sessions in 15 minutes for 0.90 EUR of
-// its 2.00: a session's worth is 5 minutes (15 / 3, the floor of 5 holds)
-// and 0.30 EUR (0.90 / 3, no session floor). Starts left 3 - 3 = 0, time
-// left 20 - 15 = 5 minutes, money left 2.00 - 0.90 - 0.40 = 0.70 EUR: the
-// room now is min(0, 1, 2) = 0, so 1 session's worth needs 1 start, 1 x
-// 5 - 5 = 0 minutes and no money (0.30 <= 0.70).
-//
-// Running #32 ran 3 sessions in 42 minutes for 3.60 EUR of 6.00, with 1
-// session and 40 minutes raised before, under its own spend limit of
-// 10.00: a session's worth is 14 minutes and 1.20 EUR. Starts left 4 - 3 =
-// 1, time left 60 - 42 = 18 minutes, money left 6.00 - 3.60 - 0.40 = 2.00
-// EUR: the room now is min(1, 1, 1) = 1, so 2 sessions' worth aim at 3:
-// 3 - 1 = 2 starts, 3 x 14 - 18 = 24 minutes and 3 x 1.20 - 2.00 = 1.60
-// EUR, the budget to 7.60 under the limit of 10.00. A count of 0 or 6
-// before it is Act's to refuse, and changes nothing.
+// give_room answers a stop and gives room ahead of time, each raise the one RoomFor works
+// out, and its result names them. A count Act cannot take is refused and changes nothing.
 func TestGiveRoomAtAStopAndAheadOfTime(t *testing.T) {
 	r, ra, cases := roomRig(t, policy.AutonomyManual,
 		roomCard{task: factoryd.Task{ID: "t-cap", Status: "waiting-human", IssueNumber: 31, BudgetEUR: 2, SpentEUR: 0.9},
@@ -1130,10 +1077,8 @@ func TestGiveRoomAtAStopAndAheadOfTime(t *testing.T) {
 	}
 }
 
-// The chat's answer gives no room: an extend, and a fund or a ceiling
-// raise as they were once typed, are refused with the tool that gives it,
-// on the card's ask and on a case alike, and nothing reaches Act. The
-// answer tool offers none of them, nor a room's old arguments.
+// The chat's answer gives no room. An extend, and a fund or a ceiling raise, are refused
+// naming the tool that gives room, and nothing reaches Act.
 func TestAnswerRefusesARoom(t *testing.T) {
 	r := newRig(t)
 	caseCard(r)
@@ -1166,12 +1111,9 @@ func TestAnswerRefusesARoom(t *testing.T) {
 		[]string{"action", "body", "criterion", "depends_on", "model", "size", "summary", "task_id", "title", "verdict", "why"})
 }
 
-// A human's room for a card is an approver's on every door: the opened
-// card's Give more room and the chat's give_room give one verdict for the
-// same human. The chat's door admits a writer, whose turn the factory agent
-// may take on its own; the press on the human's rung meets the approver's
-// rule. A writer is refused on both doors and Act takes nothing; an
-// approver reaches Act on both, on rung 3.
+// A human's room for a card is an approver's on every door. The opened card's Give more room
+// and the chat's give_room give one verdict for the same human: a writer is refused on both
+// and Act takes nothing, an approver reaches Act on both, on rung 3.
 func TestGiveRoomNeedsAnApprover(t *testing.T) {
 	const words = "Only the approvers of project ai-software-factory-code may give a card room."
 	for _, tc := range []struct {
@@ -1214,14 +1156,9 @@ func TestGiveRoomNeedsAnApprover(t *testing.T) {
 	}
 }
 
-// The factory agent's room comes from the policy and the pool, not from
-// the role of the human whose turn it takes: the Waker, woken on a card's
-// session cap as alice, who writes linkshort and approves nothing, gives
-// it 1 session's worth without money on rung 2, past the chat's confirm
-// list, and the pool counts it. By hand: #36 ran 3 sessions of 3 in 15 of
-// its 20 minutes, so a session's worth is 5 minutes; with no start and 5
-// minutes left, the room now is 0, and 1 session's worth needs 1 start
-// and no time, and no money, left out.
+// The factory agent's room comes from the policy and the pool, not from the role of the
+// human whose turn it takes. The Waker, woken as a writer who approves nothing, gives
+// a session's worth without money on rung 2, and the pool counts it.
 func TestTheWakerAsAWriterGivesRoomFromThePool(t *testing.T) {
 	r, ra, cases := roomRig(t, policy.AutonomyAutonomous, roomCard{task: factoryd.Task{ID: "t-wk", Status: "waiting-human", Repository: "linkshort/linkshort",
 		IssueNumber: 36, BudgetEUR: 2, SpentEUR: 0.9}, attempts: 3, agentTime: 15 * time.Minute, stop: factoryd.CaseSessionCap})
@@ -1260,15 +1197,8 @@ func TestTheWakerAsAWriterGivesRoomFromThePool(t *testing.T) {
 	}
 }
 
-// The project agent's own give_room is rung 2's, and its rows count in the
-// escalation pool; the human's confirmed one is rung 3's, and its rows do
-// not. By hand: each card ran 3 sessions in 42 minutes for 3.60 EUR of
-// 6.00, with 1 session and 40 minutes raised before, under its own spend
-// limit of 10.00, so a session's worth is 14 minutes and 1.20 EUR and the
-// room now is min(4 - 3, 18 / 14, 2.00 / 1.20) = 1. One session's worth
-// aims at 2: 2 - 1 = 1 start, 2 x 14 - 18 = 10 minutes and 2 x 1.20 - 2.00
-// = 0.40 EUR. The pool counts the agent's 1 session, 10 minutes and 0.40
-// EUR, and the human's draw leaves it there.
+// The project agent's own give_room is rung 2's and its rows count in the escalation pool.
+// The human's confirmed one is rung 3's and its rows do not.
 func TestTheChatAgentsRoomIsRungTwo(t *testing.T) {
 	ran := func(id string, issue int64) roomCard {
 		return roomCard{task: factoryd.Task{ID: id, Status: "running", IssueNumber: issue, BudgetEUR: 6, SpentEUR: 3.6, CeilingEUR: 10,
@@ -1306,13 +1236,8 @@ func TestTheChatAgentsRoomIsRungTwo(t *testing.T) {
 	}
 }
 
-// Words typed at an agent-time cap give one session's worth with its
-// money, as RoomFor works it out, where they once gave the card draw's
-// hour. By hand: #35 ran 2 sessions in its whole 20 minutes for 0.60 EUR
-// of 2.00, so a session's worth is 10 minutes and 0.30 EUR. Starts left
-// 3 - 2 = 1, time left 0, money left 2.00 - 0.60 - 0.40 = 1.00 EUR: the
-// room now is 0, and 1 session's worth needs no start, 10 minutes and no
-// money (0.30 <= 1.00).
+// Words typed at an agent-time cap give one session's worth with its money, as RoomFor
+// works it out, not the card draw's hour.
 func TestWordsAloneAtACapGiveOneSessionsWorth(t *testing.T) {
 	r, ra, cases := roomRig(t, policy.AutonomyManual, roomCard{task: factoryd.Task{ID: "t-time", Status: "waiting-human", IssueNumber: 35, BudgetEUR: 2, SpentEUR: 0.6},
 		attempts: 2, agentTime: 20 * time.Minute, stop: factoryd.CaseAgentTimeCap})

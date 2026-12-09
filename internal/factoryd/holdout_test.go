@@ -52,12 +52,8 @@ func holdoutCriteriaPlan() Plan {
 		Criteria: []PlanCriterion{{ID: "green_login", Kind: "test", Claim: "a login answers 200", Inputs: "POST /login", Expected: "200"}}}
 }
 
-// askHoldouts runs the whole round in one model call: the review model
-// proposes two claims beside the plan's criteria and the project's past
-// failures. The compound, a background sentence plus a question, is an
-// ask, not a claim: rung 1 of the answer ladder refuses it, and its answer,
-// the one plain sentence, lands proposed verbatim. No code is drafted and
-// nothing runs: no sandbox, no token.
+// askHoldouts runs the whole round in one model call: the review model proposes claims beside the plan's
+// criteria and past failures. A compound claim is an ask and is refused. No code is drafted and nothing runs.
 func TestAskHoldoutsProposesClaimsWithoutCode(t *testing.T) {
 	kube := newFakeKube()
 	objects := &fakeObjectStore{}
@@ -102,12 +98,8 @@ func TestAskHoldoutsProposesClaimsWithoutCode(t *testing.T) {
 	}
 }
 
-// The door, one proposal each: an id off the charset, a claim holding a
-// question mark, an ask and not a claim, and an id a plan criterion holds
-// are refused on rung 1 of the answer ladder, each by its line, and rung
-// 1's answer lands. A claim of 220 runes, a tenth over its cap of 200
-// (runes, not bytes), passes as it is, and a proposal that cites a past
-// failure decodes.
+// The door refuses an id off the charset, a claim with a question mark, an ask, and an id a plan
+// criterion holds, each by its line. A claim of 220 runes passes under its cap, and a cited past failure decodes.
 func TestProposeHoldoutsRefusesWhatTheBoundsDoNotAdmit(t *testing.T) {
 	r, _, _, _ := soloRig(t, holdoutPlanTask())
 	door := map[string]string{"id": "door_state", "claim": "The door stays shut", "inputs": "key 9", "expected": "403", "from": "the slug broke on BAD000"}
@@ -386,10 +378,8 @@ func TestDecideHoldout(t *testing.T) {
 	})
 }
 
-// The confirming answer waits for the round's hold-out clicks; a normal
-// question's answer does not. Once every proposal is decided the
-// confirmation answer lands, sweeps stragglers of older rounds and
-// signals the planner.
+// The confirming answer waits for the round's hold-out clicks, and a normal question's answer does not.
+// Once every proposal is decided the answer lands, sweeps older stragglers and signals the planner.
 func TestAnswerPlanWaitsForTheHoldoutDecisions(t *testing.T) {
 	ctx := context.Background()
 	store := newFakeStore()
@@ -434,10 +424,8 @@ func TestAnswerPlanWaitsForTheHoldoutDecisions(t *testing.T) {
 	}
 }
 
-// A pod that ends before it reaches the hold-outs fails the gate, so the
-// activity runs again: an unreached hold-out has no verdict, and the
-// settlement never reads one as unrunnable. Nothing lands: no row, no
-// comment, no line.
+// A pod that ends before it reaches the hold-outs fails the gate, so the activity runs again. An
+// unreached hold-out has no verdict, and nothing lands: no row, no comment, no line.
 func TestGateCriteriaFailsWhenThePodEndsBeforeTheHoldouts(t *testing.T) {
 	kube := newFakeKube()
 	objects := &fakeObjectStore{}

@@ -11,11 +11,9 @@ import (
 	client "go.temporal.io/sdk/client"
 )
 
-// [prechange_history_replays] A dev-server history recorded before the
-// change, carrying a check-in decision under the moments' own name, holds
-// no marker of the new change id and replays unchanged against the
-// version-gated workflow: the replay schedules the same activities the
-// recording holds, in the same order.
+// A dev-server history recorded before the change, carrying a check-in decision
+// under the moments' own name, holds no marker of the new change id and replays
+// unchanged against the version-gated workflow.
 func TestProofPrechangeHistoryReplays(t *testing.T) {
 	requireStoredDecisionsOnTheRungsNames(t)
 	data, err := os.ReadFile(filepath.Join("testdata", "devserver-checkin-priors-repeats.json"))

@@ -118,14 +118,9 @@ func park(t *testing.T, s *PGStore, resolvedAgo time.Duration) Case {
 	return c
 }
 
-// A card of a running kind that waits on a human with no ask — its cap
-// ask consumed by an answer, its case ended past the at_human bound —
-// gets its ask back on the heal pass: the healed-run path opens the
-// ask's own case again, with its face on the card's issue, so the
-// console's answer paths find an ask to press. The face asks the stop's
-// own question, marked unjudged as sf/r names no project, under the
-// sentence that it asks again. A second pass finds the ask live and posts
-// no second face.
+// A card of a running kind that waits on a human with no ask gets its ask back on the heal
+// pass: the ask's own case opens again with its face on the card's issue, marked unjudged
+// as the repository names no project. A second pass finds the ask live and posts no second face.
 func TestHealPassReasksACardWaitingWithNoAsk(t *testing.T) {
 	ctx := context.Background()
 	g := newHealAskRig(t, "heal_ask")
@@ -173,12 +168,9 @@ func TestHealPassReasksACardWaitingWithNoAsk(t *testing.T) {
 	}
 }
 
-// The heal pass's case names the case whose question it asks again, so the
-// run that still waits on that case hears the rungs' answer: card t1's
-// faced case was withdrawn past the at_human bound, one pass opens a case
-// with asks_again that case, rung 1 hands it up to rung 2, and rung 2's
-// continue at autonomous sends case_resolved of the new case with Again
-// the withdrawn one.
+// The heal pass's case names the case whose question it asks again, so the run that still
+// waits on that case hears the rungs' answer. Rung 2's continue sends case_resolved of the
+// new case with Again the withdrawn one.
 func TestHealPassCaseCarriesTheCaseItAsksAgain(t *testing.T) {
 	ctx := context.Background()
 	g, _, _ := rungTwoRig(t, policy.JudgmentAlways)
@@ -380,10 +372,9 @@ func planAwaitingConfirmation(t *testing.T, s *PGStore) int {
 	return idx
 }
 
-// A plan whose newest revision waits on its confirmation under its
-// request, its case gone, gets that case back from its own ask row, with
-// the same key, open on the rungs with its wake: the plan's answer path
-// resolves it, and no askless ask is put to the human.
+// A plan whose newest revision waits on its confirmation, its case gone, gets the case back
+// from its own ask row with the same key. The plan's answer path resolves it, and no askless
+// ask is put to the human.
 func TestHealPassRestoresAPlansConfirmation(t *testing.T) {
 	ctx := context.Background()
 	g := newHealAskRig(t, "heal_ask_restore")

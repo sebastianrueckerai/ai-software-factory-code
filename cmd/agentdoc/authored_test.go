@@ -5,10 +5,9 @@ import (
 	"testing"
 )
 
-// The authored layer is data the tool embeds, not code: every registry
-// agent has exactly one blurb and a node in the master diagram. A
-// registry entry that outgrows the authored layer fails here, at test
-// time, not at regeneration.
+// The authored layer is data the tool embeds: every registry agent has exactly one
+// blurb and a node in the master diagram. A registry entry that outgrows it fails
+// here, not at regeneration.
 func TestAuthoredLayerCoversTheRegistry(t *testing.T) {
 	for _, a := range registry {
 		if b, ok := blurbOf(a.ID); !ok || strings.TrimSpace(b) == "" {

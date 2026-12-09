@@ -64,13 +64,8 @@ func TestStageAgeFromTheNewestStatusRow(t *testing.T) {
 	}
 }
 
-// The status panel's "In progress" and "Needs you" lists went with C20:
-// the lists duplicated the board, as the strip's counts already say how
-// many cards work and need you, and the columns already list the cards.
-// Its figures are covered by TestBoardPageCarriesTheFiguresOfTheStatusPanel
-// and, under a find, by TestFindNarrowsTheColumns. What needs holding is
-// the shape the ruling leaves: the panel carries only its Spend and
-// Factory sections, and the columns list the cards the lists once named.
+// The status panel carries only its Spend and Factory sections. It has no "In progress" or
+// "Needs you" list, because the board's columns already list those cards.
 func TestStatusPanelListsNoCards(t *testing.T) {
 	r := newRig(t)
 	r.tasks.set("", factoryd.Task{ID: "t-run", Kind: "agent", Status: "running", Track: policy.TrackDirect, Repository: "sf/code", Objective: "working", CreatedAt: time.Now().Add(-time.Hour)},

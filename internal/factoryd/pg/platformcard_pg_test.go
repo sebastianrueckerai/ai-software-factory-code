@@ -12,12 +12,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// Hand-derived: PlatformCards lists the platform cards of every repository
-// in any status, newest first, and no card of another source.
-// FacePlatformCard writes the open card's face and what its ask knows
-// together, and on a card of another source, or on none, it writes nothing
-// and answers ErrNotFound. Requires a disposable Postgres
-// (FACTORYD_TEST_DATABASE_URL).
+// PlatformCards lists the platform cards of every repository in any status, newest first, and no card of
+// another source. FacePlatformCard writes the open card's face and its ask together, and on another source or none answers ErrNotFound. Needs a disposable Postgres.
 func TestPlatformCardFaceIsOneWritePG(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "pg_platformcard", "")

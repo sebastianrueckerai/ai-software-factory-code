@@ -204,11 +204,9 @@ func TestGateWatchWaitExtendsTheBoundOnce(t *testing.T) {
 	}
 }
 
-// A model review's bound follows the parts its diff reads in
-// (boundByParts): until it read the diff it is policy.ReviewParts parts',
-// 300 ms at 100 ms a part, so a review that runs 200 ms never trips;
-// told one part, it trips at 100 ms, the trip carrying that bound; told
-// three and then one it keeps three.
+// A model review's bound follows the parts its diff reads in (boundByParts): until it read
+// the diff it is policy.ReviewParts parts' at 100 ms a part, and told one part it trips at
+// 100 ms. Told three and then one it keeps three.
 func TestGateWatchReviewBoundFollowsItsParts(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -253,10 +251,9 @@ func TestGateWatchReviewBoundFollowsItsParts(t *testing.T) {
 	}
 }
 
-// The model review and the audit tell their watch the waves their calls
-// run in, reviewParallel at once, before the first call: four files of
-// 40 KiB are four parts in one wave, told after the watch bound the run
-// at policy.ReviewParts; five parts are two waves.
+// The model review and the audit tell their watch the waves their calls run in, reviewParallel
+// at once, before the first call: four files of 40 KiB are four parts in one wave, and five
+// parts are two waves.
 func TestReviewAndAuditBoundThemselvesByTheirWaves(t *testing.T) {
 	five := fourParts + diffFile("e.go", 40<<10)
 	for _, tc := range []struct {
@@ -379,10 +376,9 @@ func TestTripVerdict(t *testing.T) {
 	}
 }
 
-// A session's bound follows the agent time of the version its task
-// started under, not the current one; pin 0 reads the
-// current version. A model review's or an audit's follows its diff's
-// parts: one call's supervisor_timeout of 10 min each, and two minutes.
+// A session's bound follows the agent time of the version its task started under, and pin 0
+// reads the current version. A model review's or an audit's bound follows its diff's parts at
+// the supervisor_timeout of 10 min per call.
 func TestPinnedBound(t *testing.T) {
 	pinned, current := testPolicyVersion(), testPolicyVersion()
 	pinned.Document.Limits.AgentTime, pinned.Document.Limits.SupervisorTimeout = 30*time.Minute, 10*time.Minute
@@ -426,10 +422,8 @@ func TestPinnedBoundFollowsManyWaves(t *testing.T) {
 	}
 }
 
-// A review's or an audit's bound stays ten minutes under the six hours
-// Temporal gives its attempt, so the watch trips and the supervisor
-// decides before the attempt is ended: 100 waves at 5 min would be
-// 502 minutes, and are 350. Sixty waves, 302 minutes, fit; a session's
+// A review's or an audit's bound stays ten minutes under the six hours Temporal gives its
+// attempt, so the watch trips and the supervisor decides before the attempt ends. A session's
 // bound is its own.
 func TestPinnedBoundStaysUnderTheFanOutsAttempt(t *testing.T) {
 	v := testPolicyVersion()
@@ -452,14 +446,9 @@ func TestPinnedBoundStaysUnderTheFanOutsAttempt(t *testing.T) {
 	}
 }
 
-// A raise lengthens a session up to its activity's window, so a session or
-// a planner with no bound of its own is bound a minute past the window's end
-// less the grace, still under Temporal's timeout. By hand, in the test
-// environment's window of 10 minutes under an agent time of 4: the old
-// default is a large card's 6 minutes and one, 7; the window's is 10 - 2 + 1
-// = 9, the bound the watch's timer is armed at, so a session lengthened past
-// 7 minutes raises no gate_bound alert. A policy's own bound of 5 minutes
-// stands, and a report keeps the default.
+// A raise lengthens a session up to its activity's window: a session or planner with no bound
+// of its own is bound a minute past the window's end less the grace, still under Temporal's
+// timeout. A policy's own bound stands, and a report keeps the default.
 func TestPinnedBoundOfASessionHoldsItsWindow(t *testing.T) {
 	for _, tc := range []struct {
 		activity string
@@ -516,11 +505,9 @@ func TestActivityPin(t *testing.T) {
 	}
 }
 
-// [no_trip_while_ci_runs] The checks wait's bound is its project's waits.checks
-// under the pinned version, never the old code default of 10 min: a wait of
-// a project that sets 12m is bound at 12m, so no alert has been written at
-// 10m, and the one the bound's timer writes carries Bound 12m0s and trips
-// the workflow; a project that sets none is bound at policy.yaml's 40m.
+// The checks wait's bound is its project's waits.checks under the pinned version, never the old
+// 10 min default: a project that sets 12m trips at 12m with that bound, and one that sets none
+// is bound at policy.yaml's value.
 func TestGateWatchChecksWaitTripsAtTheProjectBound(t *testing.T) {
 	pinned := fixtureVersion(t)
 	demo := pinned.Projects["demo-app"]
@@ -594,10 +581,9 @@ func (f *flakyTasks) Task(ctx context.Context, id string) (Task, bool, error) {
 	return f.fakeStore.Task(ctx, id)
 }
 
-// A checks wait whose task cannot be read has no bound to trip at: it does
-// not trip on the policy's, and each retry tick reads the task again. A
-// task that stays unreadable never trips; one that reads on the third tick
-// arms the project's bound (60 ms here) from the attempt's start.
+// A checks wait whose task cannot be read has no bound to trip at, and each retry tick reads
+// the task again. A task that stays unreadable never trips, and one that reads on the third
+// tick arms the project's bound from the attempt's start.
 func TestGateWatchChecksWaitRetriesItsTaskLookup(t *testing.T) {
 	for name, tc := range map[string]struct {
 		fails int
@@ -646,10 +632,9 @@ func TestGateWatchLookupTickArmsOnlyTheRunInTheTable(t *testing.T) {
 	live.timer.Stop()
 }
 
-// A run past a trip and a wait takes a later tell that is more than twice
-// its bound: a review told one wave of 100 ms trips at 100 ms, its wait
-// extends to 200 ms, and a settle that tells ten waves (1 s) is not tripped
-// again at 200 ms.
+// A run past a trip and a wait takes a later tell that is more than twice its bound: a review
+// told one wave trips at 100 ms and extends to 200 ms, and a settle that tells ten waves is not
+// tripped again at 200 ms.
 func TestGateWatchExtendedRunTakesALargerTell(t *testing.T) {
 	store := newFakeStore()
 	store.CreateTask(context.Background(), Task{ID: "t1", Status: "in-review", Track: "direct"})
@@ -698,10 +683,9 @@ func watchRun(t *testing.T, scale, waitAfter time.Duration, steps func(ctx conte
 	return trips, store.alertRows()
 }
 
-// After a wait at the trip, a tell of at most twice the bound leaves the
-// extended deadline and the timer armed: one wave of 100 ms trips at 100
-// ms, the wait extends to 200 ms, a two-wave tell at 150 ms keeps 200 ms,
-// and a run to 350 ms trips again at 200 ms with that bound.
+// After a wait at the trip, a tell of at most twice the bound leaves the extended deadline and
+// the timer armed: the wait extends to 200 ms, a two-wave tell keeps it, and a run to 350 ms
+// trips again at 200 ms with that bound.
 func TestGateWatchSmallTellAfterAWaitKeepsTheExtendedTrip(t *testing.T) {
 	trips, alerts := watchRun(t, 100*time.Millisecond, 0, func(ctx context.Context) {
 		boundByParts(ctx, 1)
@@ -744,10 +728,8 @@ func TestGateWatchTellBetweenTripAndWaitIsKept(t *testing.T) {
 	}
 }
 
-// A wait taken late arms its half bound beyond the doubled bound; a small
-// tell after it never moves the trip earlier: trip at 200 ms, wait at
-// 360 ms arms 460 ms, a two-wave tell at 380 ms would give 400 ms, and the
-// run ends at 440 ms untripped.
+// A wait taken late arms its half bound beyond the doubled bound, and a small tell after it
+// never moves the trip earlier: the run ends at 440 ms untripped.
 func TestGateWatchTellNeverMovesTheTripInward(t *testing.T) {
 	trips, _ := watchRun(t, 200*time.Millisecond, 160*time.Millisecond, func(ctx context.Context) {
 		boundByParts(ctx, 1)

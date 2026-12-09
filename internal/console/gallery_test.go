@@ -565,11 +565,9 @@ var humanCardSources = []string{
 // them, with the title the board heads each with.
 var galleryColumns = map[string]string{"needs-you": "Needs you", "queued": "Queued", "in-progress": "In progress", "done": "Done"}
 
-// The gallery holds an entry for every case kind, human action, approval
-// kind and monitor flag, for every card source in each column it stands
-// in, for every card kind of the census and for the board's own items;
-// each entry's seat renders its small card and its opened card, and a
-// source's small card stands in the column its kind names.
+// The gallery holds an entry for every case kind, human action, approval kind and monitor flag,
+// every card source in each column it stands in, every card kind of the census and the board's own
+// items. Each entry renders its small and opened card in the column its kind names.
 func TestGalleryHoldsEveryKind(t *testing.T) {
 	entries := galleryEntries()
 	helperParents := slices.DeleteFunc(facefixtures.All(), func(fx facefixtures.Fixture) bool { return fx.Group != facefixtures.GroupSource || fx.Parent == nil })

@@ -446,13 +446,9 @@ func TestFilePartRefusesAnEarlierStep(t *testing.T) {
 	}
 }
 
-// The plan draft keeps the parts between sessions, with no schema change: the
-// draft's plan is one JSON object, each part one key beside the map. A map
-// written between two parts leaves them, the draft's state tells the step a
-// refusal came at, and a part the draft holds is no refused filing while it
-// holds no findings. This settles the plan's open question for the fake
-// store; the Postgres store keeps the object in a jsonb column, which
-// TestPGStorePlanDraft covers for any object.
+// The plan draft keeps the parts between sessions with no schema change. The
+// draft's plan is one JSON object, each part one key beside the map, and a part the
+// draft holds is no refused filing while it holds no findings.
 func TestPlanDraftHoldsPartsAcrossSessions(t *testing.T) {
 	r, store, _ := draftRig(t)
 	ctx := context.Background()
@@ -518,13 +514,9 @@ func TestRevertFindings(t *testing.T) {
 	}
 }
 
-// RunPlan on a first path runs the map step and the three planner steps in
-// order, each on its own model: the map on small, the planner steps on big;
-// each session files its part, and the last one's filing is the run's
-// revision. Each planner step reads the answer the workflow passes in as
-// poster information, and none reads a comment the author posted after
-// the wait, which the intake events keep as well; the map of the
-// repository reads none.
+// RunPlan on a first path runs the map step and the three planner steps in order,
+// each on its own model. Each session files its part, and the last filing is the
+// run's revision. No step reads a comment posted after the wait.
 func TestRunPlanRunsEachStepOfItsPath(t *testing.T) {
 	r, store, kube := filePlanRig(t)
 	store.intakeEvents = []IntakeEvent{{TaskID: "t-plan", Kind: IntakeInfoRequest, Author: "factoryd", CommentID: 651},

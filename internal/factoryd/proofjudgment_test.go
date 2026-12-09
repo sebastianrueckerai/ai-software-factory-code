@@ -54,13 +54,9 @@ func judgedOf(t *testing.T, store *fakeStore) []string {
 	return out
 }
 
-// One call on the review model of the plan's class judges every stored
-// proof from the plan's cards and each proof's claim, test and run at
-// main. can_pass clears the flag of a hold-out whose test did not build at
-// main: it waits for a card's code. broken_test flags the test, so it opens
-// at the gate without a blind try, and climbs nowhere. unclear changes
-// nothing. One proofs_judged event names each proof by its id, a hold-out
-// by its entry id, and never a hold-out's words.
+// One review-model call judges every stored proof: can_pass clears a hold-out's flag,
+// broken_test opens the test at the gate, unclear changes nothing. One proofs_judged event
+// names each proof by id and never a hold-out's words.
 func TestJudgeProofsStoresEachJudgment(t *testing.T) {
 	hold := keyLog()
 	hold.State, hold.Path, hold.Suite, hold.Name, hold.Code = ProofStored, "proofs/key_log/key_log_test.go", "./proofs/key_log", "TestKeyLog", "package key_log"
@@ -103,17 +99,9 @@ func TestJudgeProofsStoresEachJudgment(t *testing.T) {
 	}
 }
 
-// The hold-out of #2442 as a replay: the extra promise "no Go file holds a
-// Go version" failed at main, as a proof must, and 8 files matched that no
-// card of the plan changes. The review model judges it cannot pass. The
-// planner never sees a hold-out, so it climbs: the proofs_judged event
-// raises the flag proof_cannot_pass on the done plan, and the monitor
-// opens one case for it, keyed by its entry id, whose facts carry the
-// promise, the run at main, the judgment and the recommendation, and which
-// skips rung 1 for the project agent. Only the case's face, which the
-// human reads, quotes the promise, as the hold-out's own page did: the
-// event and the plan's timeline name it by its entry id. A second
-// judgement calls no model and records nothing again.
+// A hold-out no card can meet raises proof_cannot_pass on the done plan, and the monitor
+// opens one case keyed by its entry id that skips rung 1. Only the face quotes the promise,
+// and a second judgement calls no model.
 func TestJudgeProofsClimbsAHoldoutTheCardsCannotMeet(t *testing.T) {
 	ctx := context.Background()
 	hold := PlanProof{Idx: 4, Round: 1, ID: "no_go_pin", Origin: ProofOriginHoldout, Claim: "No Go file holds a Go version", State: ProofStored,
@@ -232,10 +220,9 @@ func TestJudgeProofsSendsACriterionTheCardsCannotMeetToThePlanner(t *testing.T) 
 	}
 }
 
-// A later round judges the plan's proofs again: the prover's second
-// filing drops each judgment, and because one judgment of this plan
-// asked the planner already, the new cannot_pass climbs to the human
-// instead of a second planner round.
+// A later round judges the plan's proofs again, and because one judgment of this plan
+// asked the planner already, a new cannot_pass climbs to the human, not to a second
+// planner round.
 func TestASecondRoundJudgesAgainAndAsksNoSecondPlannerRound(t *testing.T) {
 	ctx := context.Background()
 	r, store, _ := replanRig(t, "done", 0)
@@ -363,10 +350,9 @@ func TestJudgeProofsLeavesTheRowsWhenTheCallFails(t *testing.T) {
 	}
 }
 
-// The answer's own faults, each a line the ladder hands back: an entry for
-// no proof of the input, a proof judged twice, a proof with no entry, and
-// a blocker or a recommendation beside a judgment other than cannot_pass,
-// or missing beside one.
+// The answer's own faults come back as lines: an entry for no proof, a proof judged
+// twice, a proof with no entry, and a blocker or recommendation beside a judgment other
+// than cannot_pass or missing beside one.
 func TestProofJudgmentAnswerFaults(t *testing.T) {
 	in := proofJudgmentInput{Proofs: []judgedProof{{ID: "size_bound"}, {ID: "door"}}}
 	a := ProofJudgmentAnswer{Proofs: []proofJudged{
@@ -406,10 +392,9 @@ func TestJudgedLine(t *testing.T) {
 	}
 }
 
-// The flag proof_cannot_pass opens a case on a done plan, keyed by the
-// proof's id, with the judgment's facts, and none on a failed or closed
-// one. Its case takes the plan's replan although the plan is done, and
-// every other flag of a done card does not.
+// The flag proof_cannot_pass opens a case on a done plan, keyed by the proof's id, with
+// the judgment's facts, and none on a failed or closed one. Its case takes the plan's
+// replan although the plan is done, and no other flag of a done card does.
 func TestAProofCannotPassFlagOnADonePlan(t *testing.T) {
 	row := PlanProof{Idx: 4, Origin: ProofOriginHoldout, Claim: "No Go file holds a Go version", Result: proofFailed,
 		Judgment: JudgmentCannotPass, Blocker: BlockerOutside, JudgmentReason: "No card changes the 8 files."}
@@ -455,12 +440,9 @@ func TestJudgmentInputCarriesTheCardsAndEachProofsRun(t *testing.T) {
 	}
 }
 
-// Every proof of the plan its cards cannot make pass is a line of ONE
-// case, not a case of its own: the proofs_judged event raises one
-// proof_cannot_pass flag that names each proof, the monitor opens one
-// case keyed by them all, and its facts carry each promise, each run at
-// main with its judgment and each recommendation, with the hold-outs'
-// row numbers for the drop.
+// Every proof the plan's cards cannot make pass is a line of one case: the proofs_judged
+// event raises one flag naming each, and the monitor opens one case whose facts carry each
+// promise, run at main, judgment and recommendation, with the hold-outs' row numbers.
 func TestJudgeProofsOpensOneCaseForEveryProofThePlanCannotMeet(t *testing.T) {
 	ctx := context.Background()
 	pin := PlanProof{Idx: 4, Round: 1, ID: "no_go_pin", Origin: ProofOriginHoldout, Claim: "No Go file holds a Go version", State: ProofStored,
@@ -516,13 +498,9 @@ func TestJudgeProofsOpensOneCaseForEveryProofThePlanCannotMeet(t *testing.T) {
 	}
 }
 
-// The project agent settles a kept extra promise the plan's cards cannot
-// meet by itself at full auto, with no human: its drop_promise on the ask
-// takes the promise off the plan, as the human's drop of a proposal does,
-// so the criteria gate neither runs its test nor waits for it, and the
-// case ends. Below full auto an extra promise stays the human's, and the
-// refusal names the hand up with drop_promise as the recommendation. A
-// second press changes nothing.
+// At full auto the project agent's drop_promise takes an unmeetable extra promise off the
+// plan and ends the case. Below full auto it stays the human's and the refusal names the
+// hand up. A second press changes nothing.
 func TestTheProjectAgentDropsAPromiseThePlanCannotMeet(t *testing.T) {
 	row := func() PlanProof {
 		return PlanProof{Idx: 4, Round: 1, ID: "no_go_pin", Origin: ProofOriginHoldout, Claim: "No Go file holds a Go version", State: ProofStored,

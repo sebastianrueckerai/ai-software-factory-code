@@ -9,7 +9,6 @@ import (
 	"maps"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	pins "github.com/sebastianrueckerai/ai-software-factory-code"
@@ -792,30 +791,24 @@ func (p *pass) plugin() {
 	}
 }
 
-// PluginNPMGroup is the group of opencode-plugin's npm packages the
-// lockfile pins under @opencode-ai/plugin: they move by overrides in
-// package.json, and the lockfile's regenerating npm install follows them
-// (cmd/upstream-bump).
+// PluginNPMGroup is the group of opencode-plugin's npm packages under
+// @opencode-ai/plugin: they move by overrides in package.json.
 const PluginNPMGroup = "plugin-npm"
 
 // PluginNpmPkgs are the packages the group moves, as OSV names them.
 var PluginNpmPkgs = []string{"cross-spawn", "effect", "toml", "zod"}
 
-// npmEntry is one package of a package-lock.json.
-type npmEntry struct {
-	Version string `json:"version"`
-}
-
 // pluginNPM moves each of PluginNpmPkgs the lockfile pins to the newest
 // release of its line at the npm registry, by an override of its exact
-// version; cmd/upstream-bump has npm install regenerate the lockfile. An
-// override stands even when the lockfile already holds the newest: without
-// it the plugin's own pin, a version OSV names vulnerable, would come back
-// with the next npm install. A package the lockfile does not pin loses its
-// override.
+// version; cmd/upstream-bump has npm install regenerate the lockfile. The
+// override stands at the newest too, or the plugin's own pin, a version
+// OSV names vulnerable, comes back with the next npm install. A package
+// the lockfile does not pin loses its override.
 func (p *pass) pluginNPM() {
 	var lock struct {
-		Packages map[string]npmEntry `json:"packages"`
+		Packages map[string]struct {
+			Version string `json:"version"`
+		} `json:"packages"`
 	}
 	s := p.files["opencode-plugin/package-lock.json"]
 	if strings.TrimSpace(s) == "" {
@@ -849,12 +842,10 @@ func (p *pass) pluginNPM() {
 			p.failed("plugin-npm: %s: %v", name, err)
 			return
 		}
-		newest := npmLineOf(pinned.Version).newest(versions)
-		if newest == "" {
-			p.failed("plugin-npm: %s: the registry holds no release of the line of %s", name, pinned.Version)
-			return
+		newest := npmNewest(pinned.Version, versions)
+		if cur, _ := over[name].(json.Number); string(cur) != newest {
+			over[name] = newest
 		}
-		over[name] = newest
 		if pinned.Version != newest {
 			from = append(from, name+" "+pinned.Version)
 			to = append(to, name+" "+newest)
@@ -882,69 +873,28 @@ func (p *pass) pluginNPM() {
 	}
 }
 
-// npmLine is the line an npm version stands on: the major of a release,
-// the series of a prerelease up to its last dot (4.0.0-beta. of
-// 4.0.0-beta.103). No line takes a version of another: cross-spawn 8 has
-// no default export, the one @opencode-ai/sdk imports, and a prerelease
-// is no release. A fix in another line takes an override by hand, which
-// moves the package's line.
-type npmLine string
-
-// npmLineOf is version v's line, "" when v is no major.minor.patch.
-func npmLineOf(v string) npmLine {
+// npmNewest is the newest of versions on v's line, never older than v: a
+// release's major, a prerelease's series (4.0.0-beta. of 4.0.0-beta.103).
+// No line takes a version of another: cross-spawn 8 has no default
+// export, the one @opencode-ai/sdk imports, and a prerelease is no
+// release. A fix in another line takes an override by hand.
+func npmNewest(v string, versions []string) string {
 	nums, pre, _ := strings.Cut(v, "-")
-	n := strings.Split(nums, ".")
-	if len(n) != 3 || !digits(n[0]) || !digits(n[1]) || !digits(n[2]) {
-		return ""
-	}
 	if pre == "" {
-		return npmLine(n[0])
+		pick, _ := Newest(v, versions, false, false)
+		return pick
 	}
 	if at := strings.LastIndexByte(pre, '.'); at >= 0 {
-		return npmLine(nums + "-" + pre[:at+1])
+		pre = pre[:at+1]
+	} else {
+		pre += "."
 	}
-	return npmLine(v + ".")
-}
-
-func digits(s string) bool {
-	return s != "" && !strings.ContainsFunc(s, func(r rune) bool { return r < '0' || r > '9' })
-}
-
-// newest is the newest version of line l among versions, "" when there
-// is none.
-func (l npmLine) newest(versions []string) string {
-	best := ""
-	for _, v := range versions {
-		if npmLineOf(v) == l && (best == "" || newerOnLine(v, best)) {
-			best = v
+	series := nums + "-" + pre
+	best := v
+	for _, o := range versions {
+		if n := strings.TrimPrefix(o, series); n != o && compareKeys(n, strings.TrimPrefix(best, series)) > 0 {
+			best = o
 		}
 	}
 	return best
-}
-
-// newerOnLine says whether version a is newer than b on their one line:
-// by minor and patch on a release's, by the number of its series on a
-// prerelease's.
-func newerOnLine(a, b string) bool {
-	x, _, _ := strings.Cut(a, "-")
-	y, _, _ := strings.Cut(b, "-")
-	if x != y {
-		n, m := strings.Split(x, "."), strings.Split(y, ".")
-		for i := 1; i < 3; i++ {
-			if len(n[i]) != len(m[i]) {
-				return len(n[i]) > len(m[i])
-			}
-			if n[i] != m[i] {
-				return n[i] > m[i]
-			}
-		}
-	}
-	l := string(npmLineOf(a))
-	p, q := strings.TrimPrefix(a, l), strings.TrimPrefix(b, l)
-	np, ep := strconv.Atoi(p)
-	nq, eq := strconv.Atoi(q)
-	if ep == nil && eq == nil {
-		return np > nq
-	}
-	return p > q
 }

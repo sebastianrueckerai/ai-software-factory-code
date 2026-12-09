@@ -79,10 +79,9 @@ func TestStaleNamesTheFilesThatMoved(t *testing.T) {
 	}
 }
 
-// With -result the check hands back every map file a regeneration writes
-// that differs byte for byte, the pins too, and the flow file when it
-// differs, by the committed path, and the map's files it drops; an equal
-// file and a file that is not the map's stay out.
+// With -result the check hands back every map file a regeneration writes that differs byte for
+// byte, and the flow file when it differs. It also hands back the map's files it drops, and an
+// equal file or a file that is not the map's stays out.
 func TestRegeneratedHandsBackWhatDiffers(t *testing.T) {
 	committed, fresh := t.TempDir(), t.TempDir()
 	write := func(dir, rel, body string) {

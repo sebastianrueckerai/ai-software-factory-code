@@ -116,11 +116,9 @@ func TestExportFixtureReadsItsListsFromItsEnvironment(t *testing.T) {
 	}
 }
 
-// Every endpoint the daemon reads is read through daemonURLs, so the
-// export's host mask cannot drift from it: no file of the command but
-// secrets.go reads an environment variable named like an endpoint (ending
-// in _URL, _ENDPOINT, _ADDR, _HOST, _ADDRESS or _BASE), with a default or
-// none.
+// Every endpoint the daemon reads is read through daemonURLs, so the export's host mask cannot
+// drift from it. No file of the command but secrets.go reads an environment variable named like
+// an endpoint, ending in _URL, _ENDPOINT, _ADDR, _HOST, _ADDRESS or _BASE.
 func TestEveryEndpointIsReadThroughDaemonURLs(t *testing.T) {
 	endpoint := regexp.MustCompile(`\b(?:env|mustEnv|os\.Getenv|os\.LookupEnv)\("([A-Z0-9_]+(?:_URL|_ENDPOINT|_ADDR|_HOST|_ADDRESS|_BASE))"`)
 	files, err := os.ReadDir(".")

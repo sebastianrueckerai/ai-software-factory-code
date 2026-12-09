@@ -41,11 +41,9 @@ func repoRoot(t *testing.T) string {
 	}
 }
 
-// The targeted run runs the one named test beside a throwaway Postgres
-// and writes the JUnit report the criteria gate's runner reads to
-// $CHECK_REPORT: the run exits 0, the throwaway Postgres serves it from
-// its own directory and the directory is gone after, and the report
-// holds the named test's one testcase and no test of any other suite.
+// The targeted run runs the one named test beside a throwaway Postgres and writes the JUnit
+// report to $CHECK_REPORT. The Postgres serves from its own directory, gone afterwards, and
+// the report holds only the named test's testcase.
 func TestTargetedRunWritesOneReport(t *testing.T) {
 	root := repoRoot(t)
 	report := filepath.Join(t.TempDir(), "nested.xml")

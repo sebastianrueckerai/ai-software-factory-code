@@ -10,10 +10,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// A session's time by what ran, as its transcript reads back: bash calls
-// by the project's classes, a failed bash call by its arguments' command,
-// the other tools by name. A call's start adds nothing: its end holds the
-// duration.
+// A session's time is read from its transcript by what ran: bash calls by the project's classes, a
+// failed bash call by its command, other tools by name. A call's start adds nothing, because its
+// end holds the duration.
 func TestSessionTimeOf(t *testing.T) {
 	ms := func(n float64) float64 { return n }
 	events := []harness.Event{
@@ -109,11 +108,9 @@ func timeRow(t *testing.T, s *PGStore, repository, session string, at time.Time,
 	dcRecord(t, s, f.Event("t-"+session, repository, 9, at), at)
 }
 
-// The session-time panel over the window: the check share (check and
-// check_changed over the wall) and the command share against the window
-// before and by week, the hours by class and by tool, the full check's
-// median run, and the longest command; another repository's rows count
-// for none of it.
+// The session-time panel reports the check share and the command share against the window before,
+// the hours by class and by tool, and the full check's median run. It reports the longest command
+// too, and counts none of another repository's rows.
 func TestSessionTimeFigures(t *testing.T) {
 	s := metricsStore(t)
 	from, to := metricsTestWindow()

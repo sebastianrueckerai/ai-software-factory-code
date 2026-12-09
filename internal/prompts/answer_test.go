@@ -182,12 +182,9 @@ func lines(faults []Fault) []string {
 	return out
 }
 
-// The check names each fault on its own line: a value outside its enum, a
-// required field missing or blank, a field the schema lacks, a list or a
-// text past a tenth over its cap, a text its pattern does not match, a
-// value of the wrong kind; an optional
-// field left empty is no fault. Reasons cap at 5 items of 200 characters,
-// so 5 items and 220 characters still pass.
+// The check names each fault on its own line: a value outside its enum, a missing or blank
+// required field, an unknown field, a list or text a tenth over its cap, a pattern mismatch and
+// a wrong kind. An empty optional field is no fault, and reasons at their cap still pass.
 func TestCheckNamesEachFault(t *testing.T) {
 	tool := AnswerTool(reflect.TypeFor[verdictAnswer]())
 	long := strings.Repeat("a", 221)
@@ -253,10 +250,8 @@ func TestCheckCutsALongTextAtAWordBoundary(t *testing.T) {
 	}
 }
 
-// A cut backs off to a word boundary only within the cap's second half:
-// leading blanks are no boundary, so 3 blanks and 250 letters keep 200
-// letters, and a word of 4 letters before 250 more keeps its 5 characters
-// and 195 letters, not the first word alone.
+// A cut backs off to a word boundary only within the cap's second half. Leading blanks are no
+// boundary, and a short first word does not leave the first word alone.
 func TestCheckCutsAtTheCapWithNoBoundaryInItsSecondHalf(t *testing.T) {
 	tool := AnswerTool(reflect.TypeFor[verdictAnswer]())
 	for in, want := range map[string]string{
