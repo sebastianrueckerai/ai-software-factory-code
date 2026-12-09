@@ -109,6 +109,18 @@ func TestAffectedPackages(t *testing.T) {
 		"a non-Go file": {func(t *testing.T, dir string) {
 			write(t, dir, map[string]string{"a/a.go": "package a\n\nconst X = 1\n", "README.md": "m\n"})
 		}, "./...\n"},
+		"documentation beside Go files": {func(t *testing.T, dir string) {
+			write(t, dir, map[string]string{"a/AGENTS.md": "notes\n"})
+		}, ""},
+		"a Go change and documentation beside it": {func(t *testing.T, dir string) {
+			write(t, dir, map[string]string{"a/a.go": "package a\n\nconst X = 1\n", "a/AGENTS.md": "notes\n"})
+		}, "example.com/m/a example.com/m/b example.com/m/c\n"},
+		"a Markdown file the package embeds": {func(t *testing.T, dir string) {
+			write(t, dir, map[string]string{
+				"a/a.go":     "package a\n\nimport _ \"embed\"\n\n//go:embed notes.md\n\nvar notes string\n",
+				"a/notes.md": "notes\n",
+			})
+		}, "./...\n"},
 		"a directory left without Go files": {func(t *testing.T, dir string) {
 			git(t, dir, "rm", "-q", "d/d.go")
 		}, "./...\n"},
@@ -316,7 +328,11 @@ func checkRun(t *testing.T, args ...string) (log string, err error) {
 		}
 		args = args[1:]
 	}
-	write(t, dir, map[string]string{"a/a.go": "package a\n\nconst X = 1\n"})
+	changed := map[string]string{"a/a.go": "package a\n\nconst X = 1\n"}
+	if len(args) > 0 && args[0] == "documentation" {
+		args, changed = args[1:], map[string]string{"a/AGENTS.md": "notes\n"}
+	}
+	write(t, dir, changed)
 	cmd := exec.Command("bash", append([]string{"check"}, args...)...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "LOG="+logFile, "TMPDIR="+t.TempDir(), "CHECK_REPORT=r.xml")
@@ -336,6 +352,7 @@ func TestCheckModes(t *testing.T) {
 		{nil, "go vet\ngo run\nmake test\n"},
 		{[]string{"static"}, "go vet\ngo run\n"},
 		{[]string{"changed"}, "go vet\ngo run\npg-test.sh go test -p 2 -timeout 30m example.com/m/a example.com/m/b example.com/m/c\n"},
+		{[]string{"documentation", "changed"}, "go vet\ngo run\n"},
 	} {
 		log, err := checkRun(t, tt.args...)
 		if err != nil {

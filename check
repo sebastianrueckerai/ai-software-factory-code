@@ -53,6 +53,8 @@ if [ "${1:-}" = changed ]; then
     exit 1
   }
   pkgs=$(scripts/affected-packages.sh refs/remotes/origin/HEAD)
+  # a change no package reads runs no test: the static checks above were the run
+  [ -n "$pkgs" ] || exit 0
   # two packages at once in a sandbox's memory limit
   scripts/pg-test.sh go test -p 2 -timeout 30m $pkgs
   exit
