@@ -316,8 +316,8 @@ type BuildVMConfig struct {
 	// from (the nodes' public IPv4s): the only sources the VM's firewall
 	// admits to buildkitd.
 	AllowedSources []string
-	ServerType     string             // "" = cx33, which the runner image's warm step needs (a cx23 never finished it)
-	Location       string             // "" = fsn1
+	ServerType     string             // "" = cx33
+	Locations      []string           // nil = fsn1, nbg1, hel1, tried in order while one has no capacity
 	Image          string             // "" = debian-12
 	Lease          time.Duration      // job deadline + margin; the collector's backstop
 	Metrics        *telemetry.Metrics // nil = the no-op meter
@@ -359,8 +359,8 @@ func NewBuildVMs(cfg BuildVMConfig, provider BuildVMProvider, registry cloudres.
 	if cfg.ServerType == "" {
 		cfg.ServerType = "cx33"
 	}
-	if cfg.Location == "" {
-		cfg.Location = "fsn1"
+	if len(cfg.Locations) == 0 {
+		cfg.Locations = []string{"fsn1", "nbg1", "hel1"}
 	}
 	if cfg.Image == "" {
 		cfg.Image = "debian-12"
@@ -443,14 +443,6 @@ func (b *BuildVMs) Provision(ctx context.Context, jobID int64) (vm BuildVM, err 
 	if err != nil {
 		return BuildVM{}, err
 	}
-	serverPrice, err := pricing.ServerHourlyNet(b.cfg.ServerType, b.cfg.Location)
-	if err != nil {
-		return BuildVM{}, err
-	}
-	ipPrice, err := pricing.PrimaryIPHourlyNet("ipv4", b.cfg.Location)
-	if err != nil {
-		return BuildVM{}, err
-	}
 	now := b.now()
 	pki, err := newBuildPKI(now, b.cfg.Lease+time.Hour)
 	if err != nil {
@@ -485,18 +477,35 @@ func (b *BuildVMs) Provision(ctx context.Context, jobID int64) (vm BuildVM, err 
 		return BuildVM{}, err
 	}
 
-	srvRow, err := row(cloudres.KindServer, serverPrice+ipPrice, b.cfg.ServerType)
-	if err != nil {
-		return BuildVM{}, fmt.Errorf("register server: %w", err)
+	var srvRow cloudres.Resource
+	var srv hcloud.Server
+	for i, loc := range b.cfg.Locations {
+		var serverPrice, ipPrice float64
+		if serverPrice, err = pricing.ServerHourlyNet(b.cfg.ServerType, loc); err != nil {
+			return BuildVM{}, err
+		}
+		if ipPrice, err = pricing.PrimaryIPHourlyNet("ipv4", loc); err != nil {
+			return BuildVM{}, err
+		}
+		if srvRow, err = row(cloudres.KindServer, serverPrice+ipPrice, b.cfg.ServerType); err != nil {
+			return BuildVM{}, fmt.Errorf("register server: %w", err)
+		}
+		srv, err = b.provider.CreateServer(ctx, hcloud.CreateServerRequest{
+			Name: srvRow.Name, ServerType: b.cfg.ServerType, Location: loc, Image: b.cfg.Image,
+			UserData: userData, Labels: srvRow.Labels,
+			Firewalls: []hcloud.FirewallRef{{Firewall: fw.ID}},
+			// IPv4 only: the store's release downloads have no IPv6, and
+			// each primary IP counts against the project's quota.
+			PublicNet: &hcloud.PublicNet{EnableIPv4: true},
+		})
+		if !hcloud.IsCode(err, "resource_unavailable") || i == len(b.cfg.Locations)-1 {
+			break
+		}
+		log.Printf("build vm: job %d: %s has no %s free, trying %s", jobID, loc, b.cfg.ServerType, b.cfg.Locations[i+1])
+		if err := b.collector.Release(ctx, []cloudres.Resource{srvRow}); err != nil {
+			return BuildVM{}, fmt.Errorf("release the server row of %s: %w", loc, err)
+		}
 	}
-	srv, err := b.provider.CreateServer(ctx, hcloud.CreateServerRequest{
-		Name: srvRow.Name, ServerType: b.cfg.ServerType, Location: b.cfg.Location, Image: b.cfg.Image,
-		UserData: userData, Labels: srvRow.Labels,
-		Firewalls: []hcloud.FirewallRef{{Firewall: fw.ID}},
-		// IPv4 only: the store's release downloads have no IPv6, and
-		// each primary IP counts against the project's quota.
-		PublicNet: &hcloud.PublicNet{EnableIPv4: true},
-	})
 	if hcloud.IsCode(err, "resource_limit_exceeded") {
 		return BuildVM{}, fmt.Errorf("%w: %v", ErrNoBuildVMSlot, err)
 	}

@@ -470,8 +470,9 @@ Image builds run outside the cluster instead
   (`pr.yml`'s `image-build`, labelled so only when the `changes` job
   selected an image: Forgejo hands a job to a runner before evaluating
   its `if`) gets a throwaway server of type `CI_BUILD_VM_TYPE` (default
-  `cx33`; debian-12,
-  fsn1) in the Hetzner CI project, which holds nothing else. Its
+  `cx33`; debian-12; fsn1, else nbg1, else hel1 while a location
+  answers `resource_unavailable`) in the Hetzner CI project, which holds
+  nothing else. Its
   cloud-init installs the checksum-pinned buildkitd release of
   `upstream-files.txt`'s buildkit line (with the release's own runc) and
   serves it on tcp 1234 behind mTLS. No SSH
