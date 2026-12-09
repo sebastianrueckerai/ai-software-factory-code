@@ -3087,7 +3087,10 @@ func (r *Runner) WaitChecks(ctx context.Context, taskID, sha string) (ChecksResu
 // red head answers its failing checks as WaitChecks reports them; one
 // whose checks are still running, or that no check has reported on yet,
 // answers pending with those checks as the findings, which the approval
-// stage waits out within its bound.
+// stage waits out within its bound. A head that carries its project's test
+// context (chain.test_context), main's tested commit, is judged by that
+// status alone: an invariant asks whether the tests pass, not whether the
+// images built.
 func (r *Runner) HeadChecks(ctx context.Context, taskID, sha string) (ChecksResult, error) {
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
@@ -3096,6 +3099,10 @@ func (r *Runner) HeadChecks(ctx context.Context, taskID, sha string) (ChecksResu
 	cs, err := r.forgejo.CombinedStatus(ctx, repo.Owner, repo.Name, sha)
 	if err != nil {
 		return ChecksResult{}, err
+	}
+	_, p, _ := r.cfg.Policy().ProjectOf(t.Repository)
+	if i := slices.IndexFunc(cs.Statuses, func(s CommitStatus) bool { return s.Context == p.Chain.TestContext }); p.Chain.TestContext != "" && i >= 0 {
+		cs = CombinedStatus{State: cs.Statuses[i].State, Statuses: cs.Statuses[i : i+1]}
 	}
 	res := checksResult(cs, r.forgejo.PublicURL, r.jobExcerptOf(ctx, t, repo))
 	switch res.State {

@@ -815,6 +815,51 @@ func TestWaitChecksMapsCombinedStatus(t *testing.T) {
 	}
 }
 
+// On a head that carries the project's test context, HeadChecks judges by
+// that status alone: an image job still running or red beside a green
+// check reads green, and a red check reads red. A head without it, such as
+// a pull request's, is judged by every context.
+func TestHeadChecksJudgesByTheTestContextAlone(t *testing.T) {
+	const test = "ci / check (push)"
+	check := func(state string) [4]string {
+		return [4]string{state, test, "/sf/repo/actions/runs/8/jobs/0", "tests " + state}
+	}
+	image := func(state string) [4]string { return [4]string{state, "ci / image (push)", "", "image " + state} }
+	fj := &prForgejo{
+		statusesBySHA: map[string][]string{
+			"pending-image": {statusBody("pending", check("success"), image("pending"))},
+			"red-image":     {statusBody("failure", check("success"), image("failure"))},
+			"red-check":     {statusBody("failure", check("failure"), image("success"))},
+			"pending-check": {statusBody("pending", check("pending"), image("success"))},
+			"pr-head":       {statusBody("failure", [4]string{"success", "pr / check (pull_request)", "", ""}, image("failure"))},
+		},
+		statuses: []string{statusBody("")},
+	}
+	r, _, _ := newActivityRunner(t, prTask, fj)
+	v := testPolicyVersion()
+	v.Projects = map[string]policy.ProjectConfig{"repo": {Repository: prTask.Repository, Chain: policy.ChainConfig{TestContext: test}}}
+	r.cfg.Policy = func() policy.Version { return v }
+	for sha, want := range map[string]struct {
+		state    ChecksState
+		findings []string
+	}{
+		"pending-image": {ChecksSuccess, nil},
+		"red-image":     {ChecksSuccess, nil},
+		"red-check":     {ChecksFailure, []string{`check "ci / check (push)": failure — tests failure (/sf/repo/actions/runs/8/jobs/0)`}},
+		"pending-check": {ChecksPending, []string{`check "ci / check (push)" is still pending on pending-check (tests pending)`}},
+		"pr-head":       {ChecksFailure, []string{`check "ci / image (push)": failure — image failure ()`}},
+	} {
+		var res ChecksResult
+		val, err := execActivity(t, r, ActivityHeadChecks, "t1", sha)
+		if err != nil || val.Get(&res) != nil {
+			t.Fatalf("%s: %v", sha, err)
+		}
+		if res.State != want.state || !slices.Equal(res.Findings, want.findings) {
+			t.Errorf("%s = %s %q, want %s %q", sha, res.State, res.Findings, want.state, want.findings)
+		}
+	}
+}
+
 // HeadChecks reads the head's combined status once, without polling.
 // Green passes, a failure names its failing check, and unsettled checks answer pending.
 func TestHeadChecksReadsTheHeadOnce(t *testing.T) {
