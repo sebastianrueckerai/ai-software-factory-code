@@ -259,6 +259,7 @@ func TestRollerRevertLeavesAFixThatEnteredItsMerge(t *testing.T) {
 // A remedy that merged while main's newest push run is red at another commit goes to a
 // human. The pause takes a human card for the new red run, the failed fix-forward card closes
 // naming it, and the next poll files nothing more. A red run at the pause's own commit does not.
+// A remedy merged under k8s/ alone starts no run: the run of the commit below it stands for it.
 func TestRollerStillRedAfterTheRemedyGoesToAHuman(t *testing.T) {
 	for _, tc := range []struct {
 		name, sha, merge string
@@ -267,10 +268,13 @@ func TestRollerStillRedAfterTheRemedyGoesToAHuman(t *testing.T) {
 		{"red at the revert's merge", commitC2, commitC2, true},
 		{"red at the pause's own commit", commitC1, commitC2, false},
 		{"red pushed by hand before the revert's run", commitC2, "m-revert", false},
+		{"red after a revert merged under k8s/ alone", commitC2, "m-k8s", true},
 	} {
 		f := &rollForgejo{
-			runs:  []map[string]any{pushRun(60, tc.sha, "failure"), pushRun(58, commitC1, "failure")},
-			files: map[string]map[string]string{codeRepo + "@main": mainPins()},
+			runs:        []map[string]any{pushRun(60, tc.sha, "failure"), pushRun(58, commitC1, "failure")},
+			files:       map[string]map[string]string{codeRepo + "@main": mainPins()},
+			touched:     map[string][]string{"m-k8s": {"k8s/factoryd.yaml"}},
+			codeParents: map[string]string{"m-k8s": commitC1},
 			registry: registryOf(map[string]string{"sf/factory-gateway/manifests/c2c2c2c": gwOldIdx, "sf/opencode-worker/manifests/c2c2c2c": workerOldIdx, "sf/ci-runner/manifests/c2c2c2c": runnerIdx},
 				gwOldIdx, workerOldIdx, runnerIdx),
 		}

@@ -3363,7 +3363,8 @@ func checksResult(cs CombinedStatus, baseURL string, excerptOf func(targetURL st
 // 19, finding 195).
 const mainFailureSuffix = " (also failing on main: "
 
-// annotateMainFailures reads main's state when a head run failed and marks
+// annotateMainFailures reads main's state, the checks of the commit main's
+// head was tested as (TestedCommit), when a head run failed and marks
 // each finding whose check fails on main the same way: main fails the same
 // check (the check, not the context name, for main does not run the pull
 // request's workflow: a head reports pr / check (pull_request) where main
@@ -3376,6 +3377,9 @@ const mainFailureSuffix = " (also failing on main: "
 // verdict.
 func (r *Runner) annotateMainFailures(ctx context.Context, t Task, repo Repo, head CombinedStatus, res *ChecksResult) {
 	mainSHA, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, prBase)
+	if err == nil {
+		mainSHA, err = r.forgejo.TestedCommit(ctx, repo, mainSHA)
+	}
 	if err != nil {
 		log.Printf("checks gate: main head of %s/%s: %v", repo.Owner, repo.Name, err)
 		return

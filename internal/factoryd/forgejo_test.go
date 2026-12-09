@@ -1446,3 +1446,92 @@ func TestForgejoFileContentOfAListIsNotFound(t *testing.T) {
 		}
 	}
 }
+
+// testedCommit is one commit of a history testedHistory serves: the files
+// it changes, its first parent ("" for a root) and whether it carries a
+// commit status.
+type testedCommit struct {
+	files  []string
+	parent string
+	status bool
+}
+
+// testedHistory serves a first-parent history; reads records each read,
+// the commit's sha or "status <sha>".
+func testedHistory(t *testing.T, commits map[string]testedCommit, reads *[]string) *Forgejo {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if sha, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/api/v1/repos/sf/code/commits/"), "/status"); ok {
+			*reads = append(*reads, "status "+sha)
+			statuses := []map[string]string{}
+			if commits[sha].status {
+				statuses = append(statuses, map[string]string{"state": "success", "context": "ci / check (push)"})
+			}
+			json.NewEncoder(w).Encode(map[string]any{"state": "success", "statuses": statuses})
+			return
+		}
+		sha, ok := strings.CutPrefix(r.URL.Path, "/api/v1/repos/sf/code/git/commits/")
+		c, known := commits[sha]
+		if !ok || !known || r.URL.Query().Get("files") != "true" {
+			t.Errorf("unexpected read %s", r.URL)
+			http.NotFound(w, r)
+			return
+		}
+		*reads = append(*reads, sha)
+		files := []map[string]string{}
+		for _, f := range c.files {
+			files = append(files, map[string]string{"filename": f})
+		}
+		parents := []map[string]string{}
+		if c.parent != "" {
+			parents = append(parents, map[string]string{"sha": c.parent})
+		}
+		json.NewEncoder(w).Encode(map[string]any{"sha": sha, "files": files, "parents": parents})
+	}))
+	t.Cleanup(srv.Close)
+	return &Forgejo{BaseURL: srv.URL, BotUser: "factory-bot", BotPassword: "bot-pw"}
+}
+
+// The tested commit of a head is the newest commit of its first-parent
+// history that changes a file outside k8s/ or carries a commit status: a
+// roll merge and an empty commit with no status above a code merge stand
+// on the code merge's run, and a k8s-only commit with its own run (a
+// template project's CI runs for it) stands for itself.
+func TestTestedCommitWalksPastPushesUnderK8sOnly(t *testing.T) {
+	history := map[string]testedCommit{
+		"root":   {nil, "", false},
+		"code":   {[]string{"internal/x.go", "k8s/factoryd.yaml"}, "root", true},
+		"roll":   {[]string{"k8s/factoryd.yaml", "k8s/gateway.yaml"}, "code", false},
+		"none":   {nil, "roll", false},
+		"tested": {[]string{"k8s/app.yaml"}, "code", true},
+	}
+	for head, want := range map[string]struct {
+		tested string
+		reads  []string
+	}{
+		"code":   {"code", []string{"code"}},
+		"roll":   {"code", []string{"roll", "status roll", "code"}},
+		"none":   {"code", []string{"none", "status none", "roll", "status roll", "code"}},
+		"root":   {"root", []string{"root"}},
+		"tested": {"tested", []string{"tested", "status tested"}},
+	} {
+		var reads []string
+		got, err := testedHistory(t, history, &reads).TestedCommit(context.Background(), Repo{Owner: "sf", Name: "code"}, head)
+		if err != nil || got != want.tested || !slices.Equal(reads, want.reads) {
+			t.Errorf("TestedCommit(%s) = %q, %v reading %v; want %q reading %v", head, got, err, reads, want.tested, want.reads)
+		}
+	}
+}
+
+// Past maxUntestedCommits commits under k8s/ alone with no status, no run
+// stands for the head, and TestedCommit says so instead of guessing.
+func TestTestedCommitStopsAtItsBound(t *testing.T) {
+	history := map[string]testedCommit{}
+	for i := range maxUntestedCommits + 1 {
+		history[fmt.Sprint(i)] = testedCommit{[]string{"k8s/a.yaml"}, fmt.Sprint(i + 1), false}
+	}
+	var reads []string
+	_, err := testedHistory(t, history, &reads).TestedCommit(context.Background(), Repo{Owner: "sf", Name: "code"}, "0")
+	if err == nil || len(reads) != 2*maxUntestedCommits || !strings.Contains(err.Error(), "no main CI run stands for it") {
+		t.Fatalf("err %v after %d reads; want the bound's error after %d", err, len(reads), 2*maxUntestedCommits)
+	}
+}

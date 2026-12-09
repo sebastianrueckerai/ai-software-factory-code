@@ -525,8 +525,8 @@ type Roller struct {
 	// the main head it was judged against: such a run is judged again only
 	// when main's head moves, and its wait is logged once
 	waited map[int64]string
-	// mains is main's head's roll files, read once per poll
-	mains map[string][]byte
+	// main is main's head as a roll reads it, read once per poll
+	main *mainHead
 	// conflicted is "<red sha> <main's head>" of the main-red revert that
 	// last conflicted: the revert clones main again only once main moved
 	conflicted string
@@ -626,7 +626,7 @@ func (r *Roller) poll(ctx context.Context) error {
 	if err != nil {
 		return errors.Join(level, err)
 	}
-	r.mains = nil
+	r.main = nil
 	for id := range r.waited {
 		if !slices.ContainsFunc(runs, func(x ActionRun) bool { return x.ID == id }) {
 			delete(r.waited, id)
@@ -1134,21 +1134,16 @@ func (r *Roller) judge(ctx context.Context, run ActionRun, runs []ActionRun, que
 		prs[i] = p.Number
 	}
 	req := RollRequest{SHA: run.CommitSHA, Repository: r.Repo.String(), RunID: run.ID, State: RollSkipped, PRs: prs}
-	if only, err := r.onlyK8s(ctx, base, run.CommitSHA); err != nil {
-		return false, err
-	} else if only {
-		return false, r.judgedLive(ctx, run, runs, queued, req, "changes nothing outside k8s/", "nothing to roll outside k8s/: already live")
-	}
-	// a roll cut at a commit that predates a change of main's files would
-	// conflict with main: the run waits, and the next run, which descends
-	// from that change, rolls
-	mains, err := r.mainsFiles(ctx)
+	// a roll that has no commit to be cut at (rollBase) would conflict with
+	// main: the run waits, and the next run, which descends from main's
+	// change, rolls
+	m, err := r.mainHead(ctx)
 	if err != nil {
 		return false, err
 	}
-	if moved, err := movedFiles(ctx, r.Forgejo, r.Repo, run.CommitSHA, mains); err != nil {
+	if at, moved, err := rollBase(ctx, r.Forgejo, r.Repo, run.CommitSHA, *m); err != nil {
 		return false, err
-	} else if len(moved) > 0 {
+	} else if at == "" {
 		if r.waited == nil {
 			r.waited = map[int64]string{}
 		}
@@ -1186,16 +1181,16 @@ func (r *Roller) judge(ctx context.Context, run ActionRun, runs []ActionRun, que
 	return true, r.file(ctx, req)
 }
 
-// mainsFiles is main's head's roll files, read once per poll.
-func (r *Roller) mainsFiles(ctx context.Context) (map[string][]byte, error) {
-	if r.mains == nil {
-		files, err := mainsFiles(ctx, r.Forgejo, r.Repo)
+// mainHead is main's head as a roll reads it, read once per poll.
+func (r *Roller) mainHead(ctx context.Context) (*mainHead, error) {
+	if r.main == nil {
+		m, err := readMain(ctx, r.Forgejo, r.Repo)
 		if err != nil {
 			return nil, err
 		}
-		r.mains = files
+		r.main = &m
 	}
-	return r.mains, nil
+	return r.main, nil
 }
 
 // judgedLive judges run's commit live through Flux alone, its skip req
@@ -1287,45 +1282,6 @@ func (r *Roller) rolledCommit(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("k8s/factoryd.yaml at %s names no FACTORY_COMMIT of 40 hex digits: restore the pin the roll writes", prBase)
 	}
 	return string(m[1]), nil
-}
-
-// maxOnlyK8sCommits bounds the commits whose files onlyK8s reads: a longer
-// range counts as changing code, and the head goes on to its images.
-const maxOnlyK8sCommits = 50
-
-// onlyK8s reports whether the commits from base (the commit main's pins
-// carry) to sha change nothing outside k8s/: a roll's own merge or a hand
-// roll, whose images are rebuilds of what is pinned whatever the build
-// cache made of them. It reads the commits' files one commit at a time,
-// newest first, and stops at the first file outside k8s/. Measuring from
-// the pinned commit, not sha's first parent, keeps a code merge whose
-// main CI run a roll merge cancelled from being mistaken for k8s-only.
-func (r *Roller) onlyK8s(ctx context.Context, base, sha string) (bool, error) {
-	commits, err := r.Forgejo.CommitsBetween(ctx, r.Repo.Owner, r.Repo.Name, base, sha)
-	if err != nil {
-		return false, err
-	}
-	if len(commits) > maxOnlyK8sCommits {
-		return false, nil
-	}
-	// one commit's files at a time, newest first, so code merged since the
-	// roll ends the read at its first file
-	changed := false
-	for _, cm := range commits {
-		files, err := r.Forgejo.CommitChangedFiles(ctx, r.Repo.Owner, r.Repo.Name, cm.SHA)
-		if err != nil {
-			return false, err
-		}
-		for _, f := range files {
-			if !strings.HasPrefix(f, "k8s/") {
-				return false, nil
-			}
-			changed = true
-		}
-	}
-	// no file at all (an empty commit, how a failed roll is followed) is no
-	// k8s-only change: the head goes on to its images
-	return changed, nil
 }
 
 // changes compares each target's image published for tag with the one
@@ -1679,15 +1635,20 @@ func (r *Runner) RollCommit(ctx context.Context, taskID string) (string, error) 
 			}
 			if !recorded {
 				// a run that died between its write and its record finds
-				// its own commit: the one it writes on the cut, the task's
-				// base, which carries the cut's and the older runs' requests
+				// its own commit: the one it writes on the task's base for
+				// the cut, the request of the commit the base's run stands
+				// for, which carries the cut's and the older runs' requests
 				reqs, err := r.store.TaskRolls(ctx, t.ID)
 				if err != nil {
 					return "", err
 				}
-				i, own := slices.IndexFunc(reqs, func(q RollRequest) bool { return q.SHA == t.SHA }), false
+				tested, err := r.forgejo.TestedCommit(ctx, repo, t.SHA)
+				if err != nil {
+					return "", err
+				}
+				i, own := slices.IndexFunc(reqs, func(q RollRequest) bool { return q.SHA == tested }), false
 				if i >= 0 {
-					if own, err = r.ownCommit(ctx, fork, head, reqs[i]); err != nil {
+					if own, err = r.ownCommit(ctx, fork, head, t.SHA, reqs[i]); err != nil {
 						return "", err
 					}
 				}
@@ -1737,11 +1698,11 @@ func (r *Runner) RollCommit(ctx context.Context, taskID string) (string, error) 
 	if exists && t.PRNumber == 0 {
 		return "", terminalError("the roll's branch %s is open with no pull request to cut again", branch)
 	}
-	cut, carried, dropped, err := r.rollCut(ctx, repo, reqs)
+	at, cut, carried, dropped, err := r.rollCut(ctx, repo, reqs)
 	if err != nil {
 		return "", err
 	}
-	if cut.SHA == "" {
+	if at == "" {
 		return "", r.endMoved(ctx, repo, t, reqs)
 	}
 	why := fmt.Sprintf("main's files changed since this commit, so the roll is cut at %s, before it: the next run that holds main's files rolls its change", ShortSHA(cut.SHA))
@@ -1753,25 +1714,25 @@ func (r *Runner) RollCommit(ctx context.Context, taskID string) (string, error) 
 	if len(cut.Changes) == 0 {
 		return "", r.nothingToRoll(ctx, repo, t, cut, carried, head)
 	}
-	if exists && cut.SHA == t.SHA && !slices.ContainsFunc(carried, func(q RollRequest) bool { return !q.Committed }) {
+	if exists && at == t.SHA && !slices.ContainsFunc(carried, func(q RollRequest) bool { return !q.Committed }) {
 		return head, nil // the branch is the cut's write already
 	}
 	reqs = carried
 	// the workflow-directory guard compares the branch with its base
-	if err := r.store.SetTaskSHA(ctx, t.ID, cut.SHA); err != nil {
+	if err := r.store.SetTaskSHA(ctx, t.ID, at); err != nil {
 		return "", err
 	}
 	if t.PRNumber != 0 {
-		return r.refile(ctx, t, repo, fork, branch, cut, reqs)
+		return r.refile(ctx, t, repo, fork, branch, at, cut, reqs)
 	}
-	changes, err := r.rollEdits(ctx, fork, cut)
+	changes, err := r.rollEdits(ctx, fork, at, cut)
 	if err != nil {
 		return "", err
 	}
 	if err := r.forgejo.DeleteBranch(ctx, fork.Owner, fork.Name, branch); err != nil {
 		return "", err
 	}
-	if err := r.forgejo.CreateBranchAt(ctx, fork, branch, cut.SHA); err != nil {
+	if err := r.forgejo.CreateBranchAt(ctx, fork, branch, at); err != nil {
 		return "", err
 	}
 	commit, err := r.forgejo.CommitFiles(ctx, fork.Owner, fork.Name, branch, "", Attribution{Role: "roll", Task: t.ID, Human: t.Author},
@@ -1814,17 +1775,48 @@ func movedFiles(ctx context.Context, f *Forgejo, repo Repo, ref string, mains ma
 	return moved, nil
 }
 
-// mainsFiles reads the files a roll edits at main's head.
-func mainsFiles(ctx context.Context, f *Forgejo, repo Repo) (map[string][]byte, error) {
+// mainHead is main's head as a roll reads it: the commit, the commit its
+// main CI run stands for (TestedCommit), and the files a roll edits.
+type mainHead struct {
+	sha, tested string
+	files       map[string][]byte
+}
+
+// readMain reads main's head as a roll reads it.
+func readMain(ctx context.Context, f *Forgejo, repo Repo) (mainHead, error) {
+	sha, err := f.BranchHeadSHA(ctx, repo.Owner, repo.Name, prBase)
+	if err != nil {
+		return mainHead{}, err
+	}
+	tested, err := f.TestedCommit(ctx, repo, sha)
+	if err != nil {
+		return mainHead{}, err
+	}
 	files := map[string][]byte{}
 	for _, name := range rollFileNames() {
 		content, err := f.FileAt(ctx, repo.Owner, repo.Name, prBase, name)
 		if err != nil {
-			return nil, err
+			return mainHead{}, err
 		}
 		files[name] = content
 	}
-	return files, nil
+	return mainHead{sha: sha, tested: tested, files: files}, nil
+}
+
+// rollBase is the commit a roll of sha's build is cut at, so that its pull
+// request merges and its diff is only the roll's pins: main's head when sha
+// is the commit main's run stands for, main having moved past sha only
+// under k8s/; sha itself when it holds main's roll files; "" with the files
+// main changed since sha otherwise.
+func rollBase(ctx context.Context, f *Forgejo, repo Repo, sha string, m mainHead) (string, []string, error) {
+	if sha == m.tested {
+		return m.sha, nil, nil
+	}
+	moved, err := movedFiles(ctx, f, repo, sha, m.files)
+	if err != nil || len(moved) > 0 {
+		return "", moved, err
+	}
+	return sha, nil, nil
 }
 
 // movedWhy names each moved file with the newest commit on main that
@@ -1848,36 +1840,37 @@ func (r *Runner) pinsMoved(ctx context.Context, repo Repo, cut string) (bool, er
 	if cut == "" {
 		return false, nil
 	}
-	mains, err := mainsFiles(ctx, r.forgejo, repo)
+	m, err := readMain(ctx, r.forgejo, repo)
 	if err != nil {
 		return false, err
 	}
-	moved, err := movedFiles(ctx, r.forgejo, repo, cut, mains)
+	moved, err := movedFiles(ctx, r.forgejo, repo, cut, m.files)
 	return len(moved) > 0, err
 }
 
-// rollCut is the request of the task's newest run whose commit holds main's
-// files: the commit the branch is cut at, so that its pull request merges
-// and its diff is only the roll's pins. carried are the requests the cut
-// carries, its own and the older runs', oldest first: on main a run's commit
-// descends from every older run's. dropped are the newer runs' requests,
-// whose commits the cut lacks. No request holds main's files: cut is zero.
-func (r *Runner) rollCut(ctx context.Context, repo Repo, reqs []RollRequest) (cut RollRequest, carried, dropped []RollRequest, err error) {
-	mains, err := mainsFiles(ctx, r.forgejo, repo)
+// rollCut is the request of the task's newest run that has a commit to be
+// cut at (rollBase), and that commit, at: there the branch is cut, so that
+// its pull request merges and its diff is only the roll's pins. carried are
+// the requests the cut carries, its own and the older runs', oldest first:
+// on main a run's commit descends from every older run's. dropped are the
+// newer runs' requests, whose commits the cut lacks. No request has a
+// commit to be cut at: at is "".
+func (r *Runner) rollCut(ctx context.Context, repo Repo, reqs []RollRequest) (at string, cut RollRequest, carried, dropped []RollRequest, err error) {
+	m, err := readMain(ctx, r.forgejo, repo)
 	if err != nil {
-		return RollRequest{}, nil, nil, err
+		return "", RollRequest{}, nil, nil, err
 	}
 	sorted := slices.SortedFunc(slices.Values(reqs), func(a, b RollRequest) int { return cmp.Compare(a.RunID, b.RunID) })
 	for i := len(sorted) - 1; i >= 0; i-- {
-		moved, err := movedFiles(ctx, r.forgejo, repo, sorted[i].SHA, mains)
+		at, _, err := rollBase(ctx, r.forgejo, repo, sorted[i].SHA, m)
 		if err != nil {
-			return RollRequest{}, nil, nil, err
+			return "", RollRequest{}, nil, nil, err
 		}
-		if len(moved) == 0 {
-			return sorted[i], sorted[:i+1], sorted[i+1:], nil
+		if at != "" {
+			return at, sorted[i], sorted[:i+1], sorted[i+1:], nil
 		}
 	}
-	return RollRequest{}, nil, nil, nil
+	return "", RollRequest{}, nil, nil, nil
 }
 
 // takeBack gives back requests no roll carries, a newer run's at a cut (its
@@ -1906,11 +1899,11 @@ func (r *Runner) takeBack(ctx context.Context, repo Repo, t Task, reqs []RollReq
 // files. Its requests are taken back (takeBack), so the next run that holds
 // main's files rolls and the end counts no failed attempt.
 func (r *Runner) endMoved(ctx context.Context, repo Repo, t Task, reqs []RollRequest) error {
-	mains, err := mainsFiles(ctx, r.forgejo, repo)
+	m, err := readMain(ctx, r.forgejo, repo)
 	if err != nil {
 		return err
 	}
-	moved, err := movedFiles(ctx, r.forgejo, repo, t.SHA, mains)
+	moved, err := movedFiles(ctx, r.forgejo, repo, t.SHA, m.files)
 	if err != nil {
 		return err
 	}
@@ -1959,15 +1952,15 @@ func ShortSHA(sha string) string {
 // summary, is filed for it, which the roll card names. reqs, the requests
 // the cut carries, are marked with the commit. It returns the fresh branch
 // head.
-func (r *Runner) refile(ctx context.Context, t Task, repo, fork Repo, branch string, cut RollRequest, reqs []RollRequest) (string, error) {
-	changes, err := r.rollEdits(ctx, fork, cut)
+func (r *Runner) refile(ctx context.Context, t Task, repo, fork Repo, branch, at string, cut RollRequest, reqs []RollRequest) (string, error) {
+	changes, err := r.rollEdits(ctx, fork, at, cut)
 	if err != nil {
 		return "", err
 	}
 	if st, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, t.PRNumber); err != nil {
 		return "", err
 	} else if st.State == "open" {
-		note := "Closing this roll: a newer run joined this roll, so a fresh pull request is filed from a branch cut at " + cut.SHA
+		note := "Closing this roll: a newer run joined this roll, so a fresh pull request is filed from a branch cut at " + at
 		if _, err := r.forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, t.PRNumber, note); err != nil {
 			return "", err
 		}
@@ -1978,7 +1971,7 @@ func (r *Runner) refile(ctx context.Context, t Task, repo, fork Repo, branch str
 	if err := r.forgejo.DeleteBranch(ctx, fork.Owner, fork.Name, branch); err != nil {
 		return "", err
 	}
-	if err := r.forgejo.CreateBranchAt(ctx, fork, branch, cut.SHA); err != nil {
+	if err := r.forgejo.CreateBranchAt(ctx, fork, branch, at); err != nil {
 		return "", err
 	}
 	commit, err := r.forgejo.CommitFiles(ctx, fork.Owner, fork.Name, branch, "", Attribution{Role: "roll", Task: t.ID, Human: t.Author},
@@ -1996,7 +1989,7 @@ func (r *Runner) refile(ctx context.Context, t Task, repo, fork Repo, branch str
 		return "", err
 	}
 	card := fmt.Sprintf("A newer run joined this roll and its branch is cut again at %s. Pull request #%d is superseded by #%d: %s",
-		cut.SHA, t.PRNumber, fresh.Number, fresh.URL)
+		at, t.PRNumber, fresh.Number, fresh.URL)
 	if _, err := r.forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, t.IssueNumber, card); err != nil {
 		log.Printf("roller: task %s: name the fresh pull request on the card: %v", t.ID, err)
 	}
@@ -2015,14 +2008,14 @@ func rollSHAs(reqs []RollRequest) []string {
 	return out
 }
 
-// rollEdits are the file changes that bring the roll's files at cut's
-// commit on fork to cut's own build: each digest its request names, and
-// FACTORY_COMMIT the cut, the commit the pinned images come from. Only the
-// files whose content changes, in rollFileNames' order.
-func (r *Runner) rollEdits(ctx context.Context, fork Repo, cut RollRequest) ([]FileChange, error) {
+// rollEdits are the file changes that bring the roll's files at commit at
+// on fork, where the branch is cut, to cut's own build: each digest its
+// request names, and FACTORY_COMMIT the cut, the commit the pinned images
+// come from. Only the files whose content changes, in rollFileNames' order.
+func (r *Runner) rollEdits(ctx context.Context, fork Repo, at string, cut RollRequest) ([]FileChange, error) {
 	var changes []FileChange
 	for _, path := range rollFileNames() {
-		was, blob, err := r.forgejo.FileContent(ctx, fork.Owner, fork.Name, cut.SHA, path)
+		was, blob, err := r.forgejo.FileContent(ctx, fork.Owner, fork.Name, at, path)
 		if err != nil {
 			return nil, err
 		}
@@ -2046,18 +2039,18 @@ func (r *Runner) rollEdits(ctx context.Context, fork Repo, cut RollRequest) ([]F
 	return changes, nil
 }
 
-// ownCommit reports whether head is the commit RollCommit writes on cut's
-// commit, which a run that died between its write and its record left
-// unrecorded: its one parent is the cut, it changes the roll's files only,
-// and they hold exactly what rollEdits makes of them. Nothing else on the
+// ownCommit reports whether head is the commit RollCommit writes for cut on
+// commit at, which a run that died between its write and its record left
+// unrecorded: its one parent is at, it changes the roll's files only, and
+// they hold exactly what rollEdits makes of them. Nothing else on the
 // branch is factoryd's: a roll takes no queue turn, so no sync merges main
 // into it.
-func (r *Runner) ownCommit(ctx context.Context, fork Repo, head string, cut RollRequest) (bool, error) {
+func (r *Runner) ownCommit(ctx context.Context, fork Repo, head, at string, cut RollRequest) (bool, error) {
 	parents, err := r.forgejo.CommitParents(ctx, fork.Owner, fork.Name, head)
-	if err != nil || !slices.Equal(parents, []string{cut.SHA}) {
+	if err != nil || !slices.Equal(parents, []string{at}) {
 		return false, err
 	}
-	changes, err := r.rollEdits(ctx, fork, cut)
+	changes, err := r.rollEdits(ctx, fork, at, cut)
 	if err != nil {
 		return false, err
 	}

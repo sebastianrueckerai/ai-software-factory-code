@@ -358,13 +358,15 @@ func (r *Runner) runTests(ctx context.Context, id string) {
 		r.recordTry(rctx, *try, gateCut, "", "the plan is being planned again")
 		return
 	}
-	var ref, head string
+	// checked is the commit whose checks hold for head: main's head carries
+	// the run of the commit it was tested as (TestedCommit)
+	var ref, head, checked string
 	if runsAtPull(home) {
 		var pr PullRequestRef
 		pr, err = r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, home.PRNumber)
-		ref, head = pullRef(home.PRNumber), pr.HeadSHA
-	} else {
-		head, err = r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, prBase)
+		ref, head, checked = pullRef(home.PRNumber), pr.HeadSHA, pr.HeadSHA
+	} else if head, err = r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, prBase); err == nil {
+		checked, err = r.forgejo.TestedCommit(ctx, repo, head)
 	}
 	if err != nil {
 		log.Printf("plan %s: the head of the tests no test ran: %s", id, r.Scrub.String(err.Error()))
@@ -396,11 +398,11 @@ func (r *Runner) runTests(ctx context.Context, id string) {
 				continue
 			}
 			if checks == nil {
-				res, err := r.HeadChecks(gctx, home.ID, head)
+				res, err := r.HeadChecks(gctx, home.ID, checked)
 				if err != nil {
 					return &tryFault{"the required checks of its code could not be read", err}
 				}
-				checks = &gateResult{checks: res, checked: head}
+				checks = &gateResult{checks: res, checked: checked}
 			}
 			results[c.id] = *checks
 		}

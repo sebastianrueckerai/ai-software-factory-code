@@ -2471,6 +2471,49 @@ func (f *Forgejo) CommitChangedFiles(ctx context.Context, owner, repo, sha strin
 	return out, nil
 }
 
+// maxUntestedCommits bounds the commits TestedCommit walks past.
+const maxUntestedCommits = 50
+
+// TestedCommit is the commit whose main CI run stands for sha on main:
+// the newest commit of sha's first-parent history that changes a file
+// outside k8s/ or carries a commit status. The factory's main CI does not
+// run for a push that changes only files under k8s/ (an empty push
+// included), so such a commit carries no status and the commit below it
+// holds the same tested code; a project whose CI runs for it has its own.
+func (f *Forgejo) TestedCommit(ctx context.Context, repo Repo, sha string) (string, error) {
+	at := sha
+	for range maxUntestedCommits {
+		body, err := f.call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/git/commits/%s?stat=false&verification=false&files=true", repo.Owner, repo.Name, url.PathEscape(at)), nil, http.StatusOK)
+		if err != nil {
+			return "", err
+		}
+		type file struct {
+			Filename string `json:"filename"`
+		}
+		var c struct {
+			Files   []file `json:"files"`
+			Parents []struct {
+				SHA string `json:"sha"`
+			} `json:"parents"`
+		}
+		if err := json.Unmarshal(body, &c); err != nil {
+			return "", fmt.Errorf("forgejo commit %s: %w", at, err)
+		}
+		if len(c.Parents) == 0 || slices.ContainsFunc(c.Files, func(f file) bool { return !strings.HasPrefix(f.Filename, "k8s/") }) {
+			return at, nil
+		}
+		cs, err := f.CombinedStatus(ctx, repo.Owner, repo.Name, at)
+		if err != nil {
+			return "", err
+		}
+		if len(cs.Statuses) > 0 {
+			return at, nil
+		}
+		at = c.Parents[0].SHA
+	}
+	return "", fmt.Errorf("more than %d commits below %s in %s change only k8s/ and carry no status: no main CI run stands for it", maxUntestedCommits, ShortSHA(sha), repo)
+}
+
 // CommitParents are a commit's parents, the first parent first.
 func (f *Forgejo) CommitParents(ctx context.Context, owner, repo, sha string) ([]string, error) {
 	body, err := f.call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/git/commits/%s?stat=false&verification=false&files=false", owner, repo, url.PathEscape(sha)), nil, http.StatusOK)

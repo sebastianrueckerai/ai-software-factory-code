@@ -240,8 +240,9 @@ func humanPauseCard(t Task) bool {
 // stillRed files the human card of pause once a remedy of it, the
 // fix-forward card or the revert, merged and run, main's newest push run,
 // is red at a commit other than the pause's own: a red main gets one
-// automatic remedy, then a person decides. runs, the poll's, must hold a
-// run of the remedy's merge commit where it is known: a red pushed by hand
+// automatic remedy, then a person decides. runs, the poll's, must hold the
+// run that stands for the remedy's merge commit where it is known, the run
+// of the commit it was tested as (TestedCommit): a red pushed by hand
 // before it says nothing of the remedy. The pause takes the card as its own on run, as it
 // takes a re-run card, and a failed fix-forward card or one still at work
 // ends, the human card replacing it. handled is true when the pause's card
@@ -269,6 +270,11 @@ func (r *Roller) stillRed(ctx context.Context, pause QueuePause, run ActionRun, 
 			return false, err
 		} else if merged {
 			remedy, commit = StillRedRemedy(true, rev.IssueNumber), revCommit
+		}
+	}
+	if commit != "" {
+		if commit, err = r.Forgejo.TestedCommit(ctx, r.Repo, commit); err != nil {
+			return false, err
 		}
 	}
 	if remedy == "" || commit != "" && !slices.ContainsFunc(runs, func(x ActionRun) bool { return x.PrettyRef == prBase && x.CommitSHA == commit }) {

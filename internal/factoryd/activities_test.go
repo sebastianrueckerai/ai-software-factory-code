@@ -163,7 +163,8 @@ func (f *prForgejo) srv(t *testing.T) *httptest.Server {
 			for _, parent := range parents {
 				list = append(list, map[string]string{"sha": parent})
 			}
-			json.NewEncoder(w).Encode(map[string]any{"parents": list, "commit": map[string]any{"committer": map[string]string{"email": cmp.Or(f.committers[sha], "factory-agent@factory.local")}}})
+			json.NewEncoder(w).Encode(map[string]any{"parents": list, "files": []map[string]string{{"filename": "main.go"}},
+				"commit": map[string]any{"committer": map[string]string{"email": cmp.Or(f.committers[sha], "factory-agent@factory.local")}}})
 		case r.Method == "GET" && strings.HasPrefix(p, "/pulls/main/"):
 			head := strings.TrimPrefix(p, "/pulls/main/")
 			if body, ok := f.byHead[head]; ok {

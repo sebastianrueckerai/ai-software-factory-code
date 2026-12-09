@@ -416,7 +416,7 @@ type rollForgejo struct {
 	synced       int
 	calls        []string
 	touched      map[string][]string            // commit -> the files it changes; a head listed here is the only commit its range holds; unlisted: main.go
-	rolled       map[string][]string            // commit -> the files it changes, over touched, for a range from the last merged roll
+	codeParents  map[string]string              // code commit -> its first parent; unlisted: parent-of-<commit>
 	carries      map[string][]map[string]any    // base...head -> the commits the commits listing gives, the chain recorder's carry
 	forkParents  map[string][]string            // fork commit -> its parents (a merge commit has several)
 	forkDiffs    map[string][]string            // fork "base...head" -> the files it changes
@@ -745,10 +745,9 @@ func (f *rollForgejo) srv(t *testing.T) (*Forgejo, *Registry) {
 				reply(pageOf(q, commits))
 				return
 			}
-			_, rolled := f.rolled[head]
 			_, touched := f.touched[head]
 			switch {
-			case rolled || touched:
+			case touched:
 				reply(pageOf(q, []map[string]any{{"sha": head, "commit": map[string]string{"message": "head"}, "parents": []any{map[string]any{}}}}))
 			case base == commitHR || base == commitC0:
 				reply(pageOf(q, sinceHandRoll))
@@ -757,16 +756,15 @@ func (f *rollForgejo) srv(t *testing.T) (*Forgejo, *Registry) {
 			}
 		case repo == codeRepo && strings.HasPrefix(p, "/git/commits/") && q.Get("files") == "true":
 			names := []string{"main.go"}
-			if v, ok := f.rolled[strings.TrimPrefix(p, "/git/commits/")]; ok {
-				names = v
-			} else if v, ok := f.touched[strings.TrimPrefix(p, "/git/commits/")]; ok {
+			if v, ok := f.touched[strings.TrimPrefix(p, "/git/commits/")]; ok {
 				names = v
 			}
 			files := []map[string]string{}
 			for _, name := range names {
 				files = append(files, map[string]string{"filename": name})
 			}
-			reply(map[string]any{"files": files})
+			sha := strings.TrimPrefix(p, "/git/commits/")
+			reply(map[string]any{"files": files, "parents": []map[string]string{{"sha": cmp.Or(f.codeParents[sha], "parent-of-"+sha)}}})
 		case repo == codeRepo && strings.HasPrefix(p, "/git/commits/"):
 			reply(map[string]any{"parents": []map[string]string{{"sha": "parent-of-" + strings.TrimPrefix(p, "/git/commits/")}}})
 		case r.Method == "POST" && repo == codeRepo && p == "/issues":
@@ -1778,6 +1776,41 @@ func TestRollCommitCutsAgainAtARunThatHoldsMainsPins(t *testing.T) {
 	}
 }
 
+// Main moved past the run's commit C1 only under k8s/: an older roll R
+// merged after C1, so C1's run stands for main's head. The roll is cut at
+// main's head, its diff is only the pins, and they name C1's images and C1.
+func TestRollCommitCutsAtMainsHeadWhenMainMovedOnlyUnderK8s(t *testing.T) {
+	newGw := sha256Of(gwNewIdx)
+	rolled := withCommit(mainPins(), commitC0)
+	f := &rollForgejo{mainHead: "main-R",
+		touched:     map[string][]string{"main-R": {"k8s/factoryd.yaml", "k8s/deployment.yaml"}},
+		codeParents: map[string]string{"main-R": commitC1},
+		files:       map[string]map[string]string{codeRepo + "@main": rolled, codeRepo + "@" + commitC1: mainPins(), forkRepo + "@main-R": rolled}}
+	runner, store := newRollRunner(t, f, RollRequest{SHA: commitC1, Repository: codeRepo, RunID: 57, State: RollOpened, TaskID: "t-roll",
+		Changes: map[string]string{"gateway": newGw}, Summary: "roll c1c1c1c: gateway"})
+	var head string
+	out, err := execActivity(t, runner, ActivityRollCommit, "t-roll")
+	if err != nil || out.Get(&head) != nil || head != "roll-commit-1" {
+		t.Fatalf("head %q err %v", head, err)
+	}
+	if !slices.Equal(f.cuts, []string{"factory/t-roll at main-R"}) || !slices.Equal(f.forkParents["roll-commit-1"], []string{"main-R"}) {
+		t.Fatalf("cuts %v, parents %v; want the branch cut at main's head", f.cuts, f.forkParents["roll-commit-1"])
+	}
+	after := withCommit(k8sManifests(sha256Of(gwOldIdx), newGw, sha256Of(workerOldIdx), sha256Of(runnerIdx)), commitC1)
+	if len(f.commits) != 1 {
+		t.Fatalf("commits %v, want one", f.commits)
+	}
+	for _, file := range f.commits[0]["files"].([]any) {
+		c := file.(map[string]any)
+		if got, _ := base64.StdEncoding.DecodeString(c["content"].(string)); string(got) != after[c["path"].(string)] {
+			t.Fatalf("%s:\n%s\nwant:\n%s", c["path"], got, after[c["path"].(string)])
+		}
+	}
+	if base := store.tasks["t-roll"].SHA; base != "main-R" || !store.rolls[0].Committed {
+		t.Fatalf("task base %q, rolls %+v; want main's head and C1's request committed", base, store.rolls)
+	}
+}
+
 // main's pins moved and none of the roll's runs holds them: the roll ends
 // naming the state, its requests go so the commits are judged again, and
 // nothing is written.
@@ -1803,6 +1836,32 @@ func TestRollCommitEndsWhenNoRunHoldsMainsPins(t *testing.T) {
 	if !slices.Equal(f.reported, []string{commitC1 + " success " + rollStatusContext}) ||
 		!strings.HasPrefix(f.statuses[commitC1][0]["description"], "held: main changed k8s/factoryd.yaml") {
 		t.Fatalf("reported %q, statuses %v: want the commit marked held", f.reported, f.statuses[commitC1])
+	}
+}
+
+// A run whose commit main moved past only under k8s/ stands for main's
+// head: no newer run comes, so it rolls instead of waiting.
+func TestRollerRollsARunThatMainMovedPastOnlyUnderK8s(t *testing.T) {
+	f := &rollForgejo{
+		mainHead:    "main-R",
+		touched:     map[string][]string{"main-R": {"k8s/factoryd.yaml"}},
+		codeParents: map[string]string{"main-R": commitC1},
+		runs:        []map[string]any{pushRun(57, commitC1, "success")},
+		files:       map[string]map[string]string{codeRepo + "@main": mainPins(), codeRepo + "@" + commitC1: mainPins()},
+		pinned:      commitC0,
+		statuses:    imageGreen(commitC1),
+		registry: registryOf(map[string]string{
+			"sf/factory-gateway/manifests/c1c1c1c": gwNewIdx,
+			"sf/opencode-worker/manifests/c1c1c1c": workerRebuilt,
+			"sf/ci-runner/manifests/c1c1c1c":       runnerRebuilt,
+		}, gwOldIdx, workerOldIdx, runnerIdx),
+	}
+	roller, store, wf := newTestRoller(t, f)
+	if err := roller.poll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(store.rolls) != 1 || store.rolls[0].SHA != commitC1 || store.rolls[0].State != RollOpened || len(f.issues) != 1 || len(wf.started) != 1 {
+		t.Fatalf("rolls %+v, issues %q, starts %v; want C1's roll filed", store.rolls, f.issues, wf.started)
 	}
 }
 
@@ -2351,101 +2410,6 @@ func TestModelReviewOfARollCallsNoModel(t *testing.T) {
 	}
 }
 
-// A green commit that changes nothing outside k8s/ against its first
-// parent (a roll's own merge, a hand roll) is skipped before any image is
-// read: a cold build cache cannot make it look like a change.
-func TestRollerSkipsACommitThatChangesOnlyK8s(t *testing.T) {
-	logs := captureLog(t)
-	f := &rollForgejo{runs: []map[string]any{pushRun(62, commitC2, "success")},
-		statuses: imageGreen(commitC2),
-		touched:  map[string][]string{commitC2: {"k8s/factoryd.yaml", "k8s/deployment.yaml", "k8s/factoryd.yaml"}}}
-	roller, store, wf := newTestRoller(t, f)
-	if err := roller.poll(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if len(store.rolls) != 1 || store.rolls[0].State != RollSkipped || store.rolls[0].RunID != 62 || len(wf.started) != 0 {
-		t.Fatalf("rolls %+v, starts %v", store.rolls, wf.started)
-	}
-	for _, c := range f.calls {
-		if strings.HasPrefix(c, "GET /v2/") {
-			t.Fatalf("read images or manifests for a k8s-only commit: %v", f.calls)
-		}
-	}
-	if !slices.Equal(f.rawReads, []string{"k8s/factoryd.yaml@main"}) {
-		t.Fatalf("raw reads %v, want the pins at main's head once", f.rawReads)
-	}
-	if !strings.Contains(logs.String(), commitC2+" (run 62) changes nothing outside k8s/") {
-		t.Fatalf("log %q", logs.String())
-	}
-}
-
-// When a roll merge cancels the main CI run of the code merge before it, the roller compares
-// the roll merge with the commit the last merged roll rolled, finds the code change, and rolls
-// the images that hold it.
-func TestRollerRollsACodeMergeWhoseRunTheRollMergeCancelled(t *testing.T) {
-	const commitR1 = "9191919191919191919191919191919191919191"
-	f := &rollForgejo{
-		runs: []map[string]any{pushRun(102, commitR1, "success"), pushRun(101, commitC1, "cancelled")},
-		// Against its first parent C1 (the cancelled run's own commit), R1
-		// looks k8s-only: C1's code is already in that tree. Against C0,
-		// the last merged roll, R1 also carries C1's code change.
-		touched:  map[string][]string{commitR1: {"k8s/factoryd.yaml"}},
-		rolled:   map[string][]string{commitR1: {"internal/factoryd/x.go", "k8s/factoryd.yaml"}},
-		files:    map[string]map[string]string{codeRepo + "@main": mainPins()},
-		statuses: imageGreen(commitR1),
-		registry: registryOf(map[string]string{
-			"sf/factory-gateway/manifests/9191919": gwNewIdx,
-			"sf/opencode-worker/manifests/9191919": workerRebuilt,
-			"sf/ci-runner/manifests/9191919":       runnerRebuilt,
-		}, gwOldIdx, workerOldIdx, runnerIdx),
-	}
-	roller, store, wf := newTestRoller(t, f)
-	store.tasks["t-prev"] = Task{ID: "t-prev", Source: SourceRoll, Status: "done", Repository: codeRepo}
-	f.pinned = commitC0
-	store.rolls = []RollRequest{{SHA: commitC0, Repository: codeRepo, RunID: 90, State: RollMerged, TaskID: "t-prev", Committed: true}}
-	if err := roller.poll(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if len(store.rolls) != 2 || store.rolls[1].SHA != commitR1 || store.rolls[1].RunID != 102 || store.rolls[1].State != RollOpened || len(wf.started) != 1 {
-		t.Fatalf("rolls %+v, starts %v", store.rolls, wf.started)
-	}
-	if changes := store.rolls[1].Changes; len(changes) != 2 || changes["factoryd"] != sha256Of(gwNewIdx) || changes["gateway"] != sha256Of(gwNewIdx) {
-		t.Fatalf("changes %+v, want the gateway image only (worker and runner are rebuilds)", changes)
-	}
-}
-
-// A roll's own merge R2 of the commit the last merged roll rolled (C0)
-// changes nothing outside k8s/ against C0 either: the old skip of a roll's
-// own rebuild stays, now measured against the right base.
-func TestRollerSkipsARollMergeOfTheLastRolledCommit(t *testing.T) {
-	const commitR2 = "9292929292929292929292929292929292929292"
-	logs := captureLog(t)
-	f := &rollForgejo{runs: []map[string]any{pushRun(103, commitR2, "success")},
-		statuses: imageGreen(commitR2),
-		touched:  map[string][]string{commitR2: {"k8s/factoryd.yaml"}}}
-	roller, store, wf := newTestRoller(t, f)
-	store.tasks["t-prev"] = Task{ID: "t-prev", Source: SourceRoll, Status: "done", Repository: codeRepo}
-	f.pinned = commitC0
-	store.rolls = []RollRequest{{SHA: commitC0, Repository: codeRepo, RunID: 90, State: RollMerged, TaskID: "t-prev", Committed: true}}
-	if err := roller.poll(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if len(store.rolls) != 2 || store.rolls[1].SHA != commitR2 || store.rolls[1].RunID != 103 || store.rolls[1].State != RollSkipped || len(wf.started) != 0 {
-		t.Fatalf("rolls %+v, starts %v", store.rolls, wf.started)
-	}
-	for _, c := range f.calls {
-		if strings.HasPrefix(c, "GET /v2/") {
-			t.Fatalf("read images or manifests for a k8s-only commit: %v", f.calls)
-		}
-	}
-	if !slices.Equal(f.rawReads, []string{"k8s/factoryd.yaml@main"}) {
-		t.Fatalf("raw reads %v, want the pins at main's head once", f.rawReads)
-	}
-	if !strings.Contains(logs.String(), commitR2+" (run 103) changes nothing outside k8s/") {
-		t.Fatalf("log %q", logs.String())
-	}
-}
-
 // Main CI signs every image the roller rolls: the step after the push signs exactly the pushed
 // digest of each image with the key from the Actions secrets. No other step of any workflow
 // reads the key.
@@ -2698,42 +2662,6 @@ func TestRollerComparesTheImagesOfAnEmptyCommit(t *testing.T) {
 	}
 	if len(store.rolls) != 1 || store.rolls[0].State != RollOpened || len(wf.started) != 1 || strings.Contains(logs.String(), "outside k8s/") {
 		t.Fatalf("rolls %+v, starts %v, log %q", store.rolls, wf.started, logs.String())
-	}
-}
-
-// A code commit whose run finishes late, after the green run of a later hand roll that changes
-// only k8s/, is still judged. The hand roll is skipped and the code commit opens its roll.
-func TestRollerRollsACodeCommitWhoseRunFinishesAfterAK8sOnlyOne(t *testing.T) {
-	f := &rollForgejo{
-		runs:     []map[string]any{pushRun(101, commitC2, "success"), pushRun(100, commitC1, "running")},
-		touched:  map[string][]string{commitC2: {"k8s/factoryd.yaml"}},
-		files:    map[string]map[string]string{codeRepo + "@main": mainPins()},
-		statuses: imageGreen(commitC2),
-		registry: registryOf(map[string]string{
-			"sf/factory-gateway/manifests/c1c1c1c": gwNewIdx,
-			"sf/opencode-worker/manifests/c1c1c1c": workerRebuilt,
-			"sf/ci-runner/manifests/c1c1c1c":       runnerRebuilt,
-		}, gwOldIdx, workerOldIdx, runnerIdx),
-	}
-	roller, store, wf := newTestRoller(t, f)
-	store.tasks["t-prev"] = Task{ID: "t-prev", Source: SourceRoll, Status: "done", Repository: codeRepo}
-	f.pinned = commitC0
-	store.rolls = []RollRequest{{SHA: commitC0, Repository: codeRepo, RunID: 90, State: RollMerged, TaskID: "t-prev", Committed: true}}
-	ctx := context.Background()
-	if err := roller.poll(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if len(store.rolls) != 2 || store.rolls[1].SHA != commitC2 || store.rolls[1].State != RollSkipped || len(wf.started) != 0 {
-		t.Fatalf("after B: rolls %+v, starts %v", store.rolls, wf.started)
-	}
-	f.runs = []map[string]any{pushRun(101, commitC2, "success"), pushRun(100, commitC1, "success")}
-	f.statuses = imageGreen(commitC2, commitC1) // the slow run's images landed
-	if err := roller.poll(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if len(store.rolls) != 3 || store.rolls[2].SHA != commitC1 || store.rolls[2].State != RollOpened || len(wf.started) != 1 ||
-		len(f.issues) != 1 || !strings.HasPrefix(f.issues[0], "Deploy the new images factoryd, gateway\n\n") {
-		t.Fatalf("after A: rolls %+v, starts %v, issues %q", store.rolls, wf.started, f.issues)
 	}
 }
 
@@ -3283,44 +3211,16 @@ func TestRollerFilesItsRollAfterThreeHundredCommits(t *testing.T) {
 	}
 }
 
-// onlyK8s reads the files of the commits since the last roll one commit
-// at a time, newest first, and stops at the first file outside k8s/.
-func TestRollerReadsTheFilesOfEachCommitSinceTheLastRoll(t *testing.T) {
-	f := &rollForgejo{
-		carries: map[string][]map[string]any{commitC0 + "..." + commitC2: manyCommits(3)},
-		touched: map[string][]string{fmt.Sprintf("%040d", 3): {"k8s/factoryd.yaml"}, fmt.Sprintf("%040d", 2): {"internal/x.go"}, fmt.Sprintf("%040d", 1): {"k8s/a.yaml"}},
-	}
-	roller, _, _ := newTestRoller(t, f)
-	only, err := roller.onlyK8s(context.Background(), commitC0, commitC2)
-	if err != nil || only {
-		t.Fatalf("onlyK8s = %v, %v; want false, code changed in the second commit", only, err)
-	}
-	reads := 0
-	for _, c := range f.calls {
-		if strings.HasPrefix(c, "GET /api/v1/repos/"+codeRepo+"/git/commits/") {
-			reads++
-		}
-	}
-	if reads != 2 {
-		t.Fatalf("commit reads %d, want 2: the third commit is never read", reads)
-	}
-	f.touched[fmt.Sprintf("%040d", 2)] = []string{"k8s/b.yaml"}
-	if only, err := roller.onlyK8s(context.Background(), commitC0, commitC2); err != nil || !only {
-		t.Fatalf("onlyK8s = %v, %v; want true, every file under k8s/", only, err)
-	}
-}
-
-// After a roll merged by hand, the newest green head is that roll's own k8s-only commit, so it
-// is skipped and files no roll task. The next head's roll carries only the commits after the
-// commit main's pins name.
+// After a roll merged by hand, its k8s-only commit M has no main CI run.
+// The next head's roll carries only the commits after the commit main's
+// pins name.
 func TestRollerBasesTheRollOnTheCommitMainsPinsName(t *testing.T) {
-	const commitX, commitM, commitY = commitC0, commitC1, commitC2
+	const commitX, commitY = commitC0, commitC2
 	f := &rollForgejo{
 		pinned:   commitX,
-		runs:     []map[string]any{pushRun(60, commitM, "success")},
+		runs:     []map[string]any{pushRun(61, commitY, "success")},
 		files:    map[string]map[string]string{codeRepo + "@main": mainPins()},
-		statuses: imageGreen(commitM, commitY),
-		touched:  map[string][]string{commitM: {"k8s/factoryd.yaml"}},
+		statuses: imageGreen(commitY),
 		carries:  map[string][]map[string]any{commitX + "..." + commitY: manyCommits(2)},
 		registry: registryOf(map[string]string{
 			"sf/factory-gateway/manifests/c2c2c2c": gwNewIdx,
@@ -3328,17 +3228,8 @@ func TestRollerBasesTheRollOnTheCommitMainsPinsName(t *testing.T) {
 			"sf/ci-runner/manifests/c2c2c2c":       runnerRebuilt,
 		}, gwOldIdx, workerOldIdx, runnerIdx),
 	}
-	roller, store, wf := newTestRoller(t, f)
-	ctx := context.Background()
-	if err := roller.poll(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if len(store.rolls) != 1 || store.rolls[0].SHA != commitM || store.rolls[0].State != RollSkipped || len(f.issues) != 0 || len(wf.started) != 0 {
-		t.Fatalf("rolls %+v, issues %v, starts %v; want M skipped and no roll task", store.rolls, f.issues, wf.started)
-	}
-	f.runs = []map[string]any{pushRun(61, commitY, "success"), pushRun(60, commitM, "success")}
-	delete(f.touched, commitM)
-	if err := roller.poll(ctx); err != nil {
+	roller, _, _ := newTestRoller(t, f)
+	if err := roller.poll(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if len(f.issues) != 1 || !strings.Contains(f.issues[0], "- 0000000 change 1") || !strings.Contains(f.issues[0], "- 0000000 change 2") || strings.Contains(f.issues[0], "change 3") {
@@ -3405,39 +3296,6 @@ func TestRollerStopsWithoutAPinnedCommit(t *testing.T) {
 			}
 			if len(store.rolls) != 0 || len(f.issues) != 0 || len(wf.started) != 0 {
 				t.Fatalf("rolls %+v, issues %v, starts %v; want nothing filed", store.rolls, f.issues, wf.started)
-			}
-		})
-	}
-}
-
-// onlyK8s reads the files of at most maxOnlyK8sCommits commits: at the
-// bound every commit is read, one past it none is and the range counts as
-// changing code.
-func TestRollerOnlyK8sBoundsItsCommitReads(t *testing.T) {
-	for name, tc := range map[string]struct {
-		n     int
-		only  bool
-		reads int
-	}{
-		"at the bound": {maxOnlyK8sCommits, true, maxOnlyK8sCommits},
-		"one past it":  {maxOnlyK8sCommits + 1, false, 0},
-	} {
-		t.Run(name, func(t *testing.T) {
-			touched := map[string][]string{}
-			for i := 1; i <= tc.n; i++ {
-				touched[fmt.Sprintf("%040d", i)] = []string{"k8s/a.yaml"}
-			}
-			f := &rollForgejo{carries: map[string][]map[string]any{commitC0 + "..." + commitC2: manyCommits(tc.n)}, touched: touched}
-			roller, _, _ := newTestRoller(t, f)
-			only, err := roller.onlyK8s(context.Background(), commitC0, commitC2)
-			reads := 0
-			for _, c := range f.calls {
-				if strings.Contains(c, "/git/commits/") {
-					reads++
-				}
-			}
-			if err != nil || only != tc.only || reads != tc.reads {
-				t.Fatalf("onlyK8s = %v, %v with %d file reads; want %v and %d", only, err, reads, tc.only, tc.reads)
 			}
 		})
 	}
