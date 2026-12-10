@@ -106,19 +106,22 @@ func TestAffectedPackages(t *testing.T) {
 		"a non-Go file outside k8s/": {func(t *testing.T, dir string) {
 			write(t, dir, map[string]string{"docs/notes.md": "n\n"})
 		}, "./...\n"},
-		"a non-Go file": {func(t *testing.T, dir string) {
+		"documentation no test reads and a Go change": {func(t *testing.T, dir string) {
 			write(t, dir, map[string]string{"a/a.go": "package a\n\nconst X = 1\n", "README.md": "m\n"})
 		}, "./...\n"},
-		"documentation beside Go files": {func(t *testing.T, dir string) {
-			write(t, dir, map[string]string{"a/AGENTS.md": "notes\n"})
+		"documentation no test reads": {func(t *testing.T, dir string) {
+			write(t, dir, map[string]string{"README.md": "m\n", "CLAUDE.md": "r\n", "SECURITY.md": "s\n", "internal/console/AGENTS.md": "notes\n"})
 		}, ""},
-		"a Go change and documentation beside it": {func(t *testing.T, dir string) {
-			write(t, dir, map[string]string{"a/a.go": "package a\n\nconst X = 1\n", "a/AGENTS.md": "notes\n"})
-		}, "example.com/m/a example.com/m/b example.com/m/c\n"},
-		"a Markdown file the package embeds": {func(t *testing.T, dir string) {
+		"a Markdown file beside Go files, which a test may read by its path": {func(t *testing.T, dir string) {
+			write(t, dir, map[string]string{"a/AGENTS.md": "notes\n"})
+		}, "./...\n"},
+		"a fixture a test may read and an unrelated Go change": {func(t *testing.T, dir string) {
+			write(t, dir, map[string]string{"a/fixture.md": "notes\n", "b/b.go": "package b\n\nimport _ \"example.com/m/a\"\n\nconst X = 1\n"})
+		}, "./...\n"},
+		"an embedded file with a space in its name": {func(t *testing.T, dir string) {
 			write(t, dir, map[string]string{
-				"a/a.go":     "package a\n\nimport _ \"embed\"\n\n//go:embed notes.md\n\nvar notes string\n",
-				"a/notes.md": "notes\n",
+				"a/a.go":             "package a\n\nimport _ \"embed\"\n\n//go:embed \"release notes.md\"\n\nvar notes string\n",
+				"a/release notes.md": "notes\n",
 			})
 		}, "./...\n"},
 		"a directory left without Go files": {func(t *testing.T, dir string) {
@@ -330,7 +333,7 @@ func checkRun(t *testing.T, args ...string) (log string, err error) {
 	}
 	changed := map[string]string{"a/a.go": "package a\n\nconst X = 1\n"}
 	if len(args) > 0 && args[0] == "documentation" {
-		args, changed = args[1:], map[string]string{"a/AGENTS.md": "notes\n"}
+		args, changed = args[1:], map[string]string{"internal/console/AGENTS.md": "notes\n"}
 	}
 	write(t, dir, changed)
 	cmd := exec.Command("bash", append([]string{"check"}, args...)...)

@@ -21,8 +21,9 @@ makes before it ends, tests only the packages that
 `scripts/affected-packages.sh` selects for the change since its branch point with `origin/HEAD`,
 without the race detector and two at a time: the packages that import a
 changed one, test imports included, or the whole suite when a non-Go file
-changed, and no package for a diff of nothing but Markdown files beside
-Go files that no package embeds, which runs no test. `pr.yml` tests a pull
+changed, and no package for a diff of nothing but `README.md`,
+`CLAUDE.md`, `SECURITY.md` and `internal/console/AGENTS.md`, documentation
+that no test reads, which runs no test. `pr.yml` tests a pull
 request's selection, the whole suite for an empty one, by the base's copy
 of the same script, so a pull request cannot pick its own tests. `CHECK_REPORT=<file> bash check test
 <suite> [<name>]` runs one package, or the one named test in it, under

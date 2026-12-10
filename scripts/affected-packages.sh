@@ -7,22 +7,20 @@
 # sandbox's uncommitted work counts, and a CI checkout's work tree is its
 # HEAD. pr.yml runs the base's copy, bash check changed the work tree's.
 # One rule covers every input the package walk cannot see — workflows,
-# scripts, Dockerfiles, migrations, testdata, go.mod: any non-Go file in
-# the diff selects the whole suite, as does any surprise in the walk
+# scripts, Dockerfiles, migrations, testdata, go.mod, a Markdown file,
+# which a package may embed or a test may read by its path: any non-Go file
+# in the diff selects the whole suite, as does any surprise in the walk.
 # Fail open to more testing, never less. Two exceptions. A diff confined
 # to k8s/ selects ./internal/reproducible/... only, the package whose
 # tests read the pins and the manifests; a roll cut from a green main
-# need not re-run the whole suite for a manifest tweak. A Markdown file
-# beside Go files that the package there does not embed is
-# documentation, AGENTS.md for one: no build reads it, so it leaves the
-# diff, and a diff of nothing else prints no package, which leaves bash
-# check changed with its static checks alone; pr.yml keeps the whole
-# suite, as it tests ./... for an empty selection. A Markdown file a
-# package embeds stays an input, and so does one in a directory without
-# Go files, docs/ and testdata/ among them. shortcut: a test that reads
-# such a file by its path from a package beside it runs in pr.yml's
-# whole suite and not in bash check changed; widen the rule when a test
-# reads one.
+# need not re-run the whole suite for a manifest tweak. A diff of nothing
+# but README.md, CLAUDE.md, SECURITY.md or internal/console/AGENTS.md
+# prints no package: no package embeds one and no test reads one by its
+# path, and the whole suite outlasts the check tool's limit. bash check
+# changed then ends with its static checks alone; pr.yml keeps the whole
+# suite, as it tests ./... for an empty selection. A diff with any other
+# file runs the whole suite, and so does one of these four once a test
+# reads it: take it out of the list then.
 set -euo pipefail
 base=${1:?usage: $0 <base>}
 cd "$(git rev-parse --show-toplevel)"
@@ -37,21 +35,10 @@ if ! echo "$changed" | grep -qv '^k8s/'; then
   echo "./internal/reproducible/..."
   exit 0
 fi
-# go list names the files each package embeds, relative to its directory
-if echo "$changed" | grep -qE '\.md$'; then
-  changed=$(go list -f '{{.Dir}} {{join .EmbedFiles " "}} {{join .TestEmbedFiles " "}} {{join .XTestEmbedFiles " "}}' ./... 2>/dev/null |
-    awk -v root="$PWD/" -v files="$changed" '
-      BEGIN { n = split(files, c, "\n"); for (i = 1; i <= n; i++) want[c[i]] = 1 }
-      { d = substr($1, length(root) + 1); beside[d] = 1; for (i = 2; i <= NF; i++) keep[d (d ? "/" : "") $i] = 1 }
-      END {
-        for (f in want) {
-          if (f !~ /\.md$/) { print f; continue }
-          d = f; sub(/\/[^\/]*$/, "", d); if (d == f) d = ""
-          if (!(d in beside) || f in keep) print f
-        }
-      }' | sort) || full "go list failed on the repository"
+if ! echo "$changed" | grep -qvxF -e README.md -e CLAUDE.md -e SECURITY.md -e internal/console/AGENTS.md; then
+  echo "a diff of documentation no test reads: no test to run" >&2
+  exit 0
 fi
-[ -n "$changed" ] || { echo "documentation only, embedded by no package: no test to run" >&2; exit 0; }
 if echo "$changed" | grep -qvE '\.go$'; then full "a non-Go input changed"; fi
 mapfile -t dirs < <(echo "$changed" | while IFS= read -r f; do dirname "$f"; done | sort -u)
 for d in "${dirs[@]}"; do
