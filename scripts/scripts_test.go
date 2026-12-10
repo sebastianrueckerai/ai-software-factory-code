@@ -251,6 +251,7 @@ func TestOnePodChecksAPullRequest(t *testing.T) {
 		"gofmt names the files it would change",
 		"go vet",
 		"gosec",
+		"layers",
 		"select the packages the diff reaches",
 		"test the affected packages",
 		"the store tests of the rolled release on this schema",
@@ -359,10 +360,10 @@ func TestCheckModes(t *testing.T) {
 		args []string
 		want string
 	}{
-		{nil, "go vet\ngo run\nmake test\n"},
-		{[]string{"static"}, "go vet\ngo run\n"},
-		{[]string{"changed"}, "go vet\ngo run\npg-test.sh go test -p 2 -timeout 30m example.com/m/a example.com/m/b example.com/m/c\n"},
-		{[]string{"documentation", "changed"}, "go vet\ngo run\n"},
+		{nil, "go vet\ngo run\ngo -C\nmake test\n"},
+		{[]string{"static"}, "go vet\ngo run\ngo -C\n"},
+		{[]string{"changed"}, "go vet\ngo run\ngo -C\npg-test.sh go test -p 2 -timeout 30m example.com/m/a example.com/m/b example.com/m/c\n"},
+		{[]string{"documentation", "changed"}, "go vet\ngo run\ngo -C\n"},
 	} {
 		log, err := checkRun(t, tt.args...)
 		if err != nil {

@@ -65,6 +65,11 @@ jobs:
       - name: gosec
         if: always()
         run: .forgejo/gosec.sh gosec
+      # The import rules and the ratchets of the cut into parts
+      # (.forgejo/layers), against the branch point with the base
+      - name: layers
+        if: always()
+        run: cd .forgejo/layers && go vet . && go test -count=1 . && go run . ../.. ${{ github.event.pull_request.base.sha }}
       # Affected-package selection: the base's copy of
       # scripts/affected-packages.sh, the rule bash check changed runs in a
       # sandbox. .forgejo is closed to agent edits and a pull request can
