@@ -892,3 +892,26 @@ func TestAnEditedCardStatesEachFactOnce(t *testing.T) {
 		t.Errorf("the edited card with an analysis shows info %q, want the analysis quoted alone", face.Info)
 	}
 }
+
+// The card lists one open finding word for word, and the editor retold it
+// in its detail. The editor reads the open findings as the card shows them,
+// in a field of their own.
+func TestCardEditorReadsTheOpenFindings(t *testing.T) {
+	finding := "`scripts/affected-packages.sh:38` treats a broken pipe as proof that every changed path is on the documentation allowlist."
+	var input map[string]any
+	gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Messages []struct{ Content string } `json:"messages"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		_ = json.Unmarshal([]byte(body.Messages[len(body.Messages)-1].Content), &input)
+		_, _ = w.Write([]byte(answerReply(editAnswer)))
+	}))
+	defer gw.Close()
+	store := editCaseStore(editCase())
+	store.asks[5].Detail["findings"] = []any{finding}
+	editPass(t, cardEditor(store, gw))
+	if got, _ := input["open_findings"].([]any); len(got) != 1 || got[0] != finding {
+		t.Errorf("the editor reads the open findings %v, want [%q]", input["open_findings"], finding)
+	}
+}
