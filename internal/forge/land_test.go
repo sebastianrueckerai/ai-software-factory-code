@@ -303,7 +303,13 @@ func TestLandWaitsForAStatusOnlyWhereAWorkflowRunsOnPullRequests(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f, c, _, n := landRig(t, tc.files)
-			ctx, cancel := context.WithTimeout(context.Background(), 700*time.Millisecond)
+			// The deadline ends a wait; a merge at once runs a real git
+			// merge in the fake, which a loaded CI runner may hold past it.
+			deadline := time.Minute
+			if tc.waits {
+				deadline = 700 * time.Millisecond
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), deadline)
 			defer cancel()
 			why := c.LandPullRequest(ctx, sfr, n, landAttr, "s", nil)
 			if tc.waits {
