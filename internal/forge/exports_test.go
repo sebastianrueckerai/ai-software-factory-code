@@ -82,7 +82,7 @@ func newExportRig(t *testing.T) *exportRig {
 	fj, f := newForge(t)
 	gh := forgetest.NewGitHub(t)
 	gh.AddToken(exportToken, "u")
-	pg, err := factoryd.OpenStore(ctx, schematest.DSN(t, fmt.Sprintf("ex%d", exportRigs.Add(1))))
+	pg, err := factoryd.OpenStore(ctx, schematest.Scratch(t, fmt.Sprintf("ex%d", exportRigs.Add(1))))
 	if err != nil {
 		t.Fatal(err)
 	}

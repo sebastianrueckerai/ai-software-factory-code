@@ -19,7 +19,7 @@ var mirrorStores atomic.Int32
 
 func newMirrorStore(t *testing.T) *factoryd.PGStore {
 	t.Helper()
-	pg, err := factoryd.OpenStore(context.Background(), schematest.DSN(t, fmt.Sprintf("mr%d", mirrorStores.Add(1))))
+	pg, err := factoryd.OpenStore(context.Background(), schematest.Scratch(t, fmt.Sprintf("mr%d", mirrorStores.Add(1))))
 	if err != nil {
 		t.Fatal(err)
 	}
