@@ -172,8 +172,11 @@ func shippedDocument() policy.Document {
 	return d
 }
 
-// The copy above is the infra repository's: with INFRA_FACTORY_DIR set to
-// its factory/ directory, each session class lists the same tools.
+// The copy above holds the infra repository's lists: with INFRA_FACTORY_DIR
+// set to its factory/ directory, each session class lists no tool the copy
+// lacks. The copy may hold a tool infra does not list yet, since a new tool
+// lands in the code first and in infra after the code's roll, when the
+// running factoryd knows it.
 func TestShippedClassToolsAreTheCopy(t *testing.T) {
 	dir := os.Getenv("INFRA_FACTORY_DIR")
 	if dir == "" {
@@ -187,9 +190,11 @@ func TestShippedClassToolsAreTheCopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for class, want := range shippedClassTools {
-		if got := slices.Sorted(maps.Keys(tree.Document.Classes[class].Tools)); !slices.Equal(got, want) {
-			t.Errorf("class %s: the infra repository lists %q, the copy %q", class, got, want)
+	for class, copied := range shippedClassTools {
+		for _, tool := range slices.Sorted(maps.Keys(tree.Document.Classes[class].Tools)) {
+			if !slices.Contains(copied, tool) {
+				t.Errorf("class %s: the infra repository lists %q, which the copy %q lacks", class, tool, copied)
+			}
 		}
 	}
 }
