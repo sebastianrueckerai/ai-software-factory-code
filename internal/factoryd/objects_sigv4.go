@@ -12,7 +12,7 @@ import (
 
 // signer produces AWS Signature Version 4 Authorization headers for S3
 // requests, stdlib only. Verified against the vectors in the AWS S3 SigV4
-// walkthrough (see sigv4_test.go).
+// walkthrough (internal/objectstest, TestVerifyAcceptsTheAWSPutObjectExample).
 type signer struct {
 	AccessKey string
 	SecretKey string
