@@ -597,7 +597,7 @@ func (r ActionRun) PushedRef() string {
 // a push made.
 func (f *Forgejo) ActionRuns(ctx context.Context, token, owner, repo string, query url.Values) ([]ActionRun, error) {
 	if query.Get("page") == "" {
-		query = maps.Clone(query)
+		query = maps.Collect(maps.All(query))
 		query.Set("page", "1")
 	}
 	body, err := f.tokenCall(token)(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/actions/runs?%s", owner, repo, query.Encode()), nil, http.StatusOK)
@@ -2430,7 +2430,7 @@ func (f *Forgejo) CommitsBetween(ctx context.Context, owner, repo, base, head st
 // errNoCommitsForPath is Forgejo 17.0.1's answer to a commits list with
 // path whose range holds no commit that touched the path: a 404 with the
 // message FileCommitsCount, where an empty list would be expected
-// (TestCommitReadsOnForgejo17 pins it).
+// (internal/forgetest answers it so, TestTheCommitListAnswersAsForgejo17).
 var errNoCommitsForPath = errors.New("no commit in the range touched the path")
 
 // ChangedBetween reports whether a commit between base and head touched
