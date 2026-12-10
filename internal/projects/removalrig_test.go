@@ -1,5 +1,3 @@
-//go:build projects_removal
-
 package projects_test
 
 import (

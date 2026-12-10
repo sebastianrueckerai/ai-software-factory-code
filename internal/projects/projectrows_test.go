@@ -1,5 +1,3 @@
-//go:build projects_removal
-
 package projects_test
 
 import (
@@ -14,9 +12,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// rowsTree is the sample configuration with extra lines appended to
+// rowsTestTree is the sample configuration with extra lines appended to
 // demo-app's file.
-func rowsTree(t *testing.T, extra string) policy.Tree {
+func rowsTestTree(t *testing.T, extra string) policy.Tree {
 	t.Helper()
 	files, err := policy.ReadDir("../policy/testdata/tree")
 	if err != nil {
@@ -30,8 +28,8 @@ func rowsTree(t *testing.T, extra string) policy.Tree {
 	return tree
 }
 
-// recordedRows is a store whose current configuration is tree.
-func recordedRows(t *testing.T, tree policy.Tree) *factoryd.PGStore {
+// rowsRecorded is a store whose current configuration is tree.
+func rowsRecorded(t *testing.T, tree policy.Tree) *factoryd.PGStore {
 	t.Helper()
 	s := pgStore(t, "removal", "TRUNCATE projects, policy_activations, policy_versions CASCADE")
 	if _, _, err := s.RecordPolicy(context.Background(), "rows", tree); err != nil {
@@ -40,7 +38,7 @@ func recordedRows(t *testing.T, tree policy.Tree) *factoryd.PGStore {
 	return s
 }
 
-func projectByName(t *testing.T, s *factoryd.PGStore, name string) factoryd.Project {
+func rowsProject(t *testing.T, s *factoryd.PGStore, name string) factoryd.Project {
 	t.Helper()
 	all, err := s.Projects(context.Background())
 	if err != nil {
@@ -60,7 +58,7 @@ func projectByName(t *testing.T, s *factoryd.PGStore, name string) factoryd.Proj
 // its tokens.
 func TestAProjectIsItsFilesSettingsOverItsRowsTokens(t *testing.T) {
 	ctx := context.Background()
-	s := recordedRows(t, rowsTree(t, ""))
+	s := rowsRecorded(t, rowsTestTree(t, ""))
 	created, err := s.EnsureProjectRows(ctx, []string{"demo-app", "gone"})
 	if err != nil || !slices.Equal(created, []string{"demo-app", "gone"}) {
 		t.Fatalf("rows created = %v, %v", created, err)
@@ -129,9 +127,9 @@ func TestAProjectIsItsFilesSettingsOverItsRowsTokens(t *testing.T) {
 // them it holds none and the default cap.
 func TestAProjectCarriesItsFilesImagesCompanionsAndCacheCap(t *testing.T) {
 	const pin = "digest: sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n    key: k-0123456789abcdef01234567\n    tools: [go]\n"
-	s := recordedRows(t, rowsTree(t, "images:\n  default:\n    "+pin+
+	s := rowsRecorded(t, rowsTestTree(t, "images:\n  default:\n    "+pin+
 		"companions:\n  - repository: sf/ai-software-factory-infra\n    sandbox: true\n  - repository: sf/other\ncache_gib: 2\n"))
-	demo := projectByName(t, s, "demo-app")
+	demo := rowsProject(t, s, "demo-app")
 	if im := demo.Images["default"]; im.Key != "k-0123456789abcdef01234567" || !slices.Equal(im.Tools, []string{"go"}) {
 		t.Fatalf("images = %+v", demo.Images)
 	}
@@ -141,7 +139,7 @@ func TestAProjectCarriesItsFilesImagesCompanionsAndCacheCap(t *testing.T) {
 	if demo.CacheGiB != 2 {
 		t.Fatalf("cache cap = %d, want the file's 2", demo.CacheGiB)
 	}
-	other := projectByName(t, s, "linkshort")
+	other := rowsProject(t, s, "linkshort")
 	if other.Images != nil || other.Companions != nil || other.CacheGiB != 10 {
 		t.Fatalf("linkshort = images %v, companions %v, cap %d; want none, none, the default 10", other.Images, other.Companions, other.CacheGiB)
 	}
@@ -152,7 +150,7 @@ func TestAProjectCarriesItsFilesImagesCompanionsAndCacheCap(t *testing.T) {
 // unknown project is no row.
 func TestAProjectRowsTokensAreSetClaimedAndForgotten(t *testing.T) {
 	ctx := context.Background()
-	s := recordedRows(t, rowsTree(t, ""))
+	s := rowsRecorded(t, rowsTestTree(t, ""))
 	if created, err := s.EnsureProjectRows(ctx, []string{"demo-app"}); err != nil || !slices.Equal(created, []string{"demo-app"}) {
 		t.Fatalf("rows created = %v, %v", created, err)
 	}
@@ -210,7 +208,7 @@ func TestAProjectRowsTokensAreSetClaimedAndForgotten(t *testing.T) {
 // own by its namespace; neither finds a row without a file.
 func TestAProjectIsFoundByItsRepositoryOrItsNamespace(t *testing.T) {
 	ctx := context.Background()
-	s := recordedRows(t, rowsTree(t, ""))
+	s := rowsRecorded(t, rowsTestTree(t, ""))
 	if _, err := s.EnsureProjectRows(ctx, []string{"gone"}); err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +236,7 @@ func TestAProjectIsFoundByItsRepositoryOrItsNamespace(t *testing.T) {
 // and the envelopes table is gone: the file holds the settings.
 func TestTheProjectsTableHoldsOnlyTheTokensAndTimes(t *testing.T) {
 	ctx := context.Background()
-	s := recordedRows(t, rowsTree(t, ""))
+	s := rowsRecorded(t, rowsTestTree(t, ""))
 	var cols []string
 	rows, err := s.DB().QueryContext(ctx, `SELECT column_name FROM information_schema.columns WHERE table_name = 'projects' ORDER BY column_name`)
 	if err != nil {
@@ -321,5 +319,25 @@ func TestAProjectsHostnamesGetListenersCertificatesAndARedirect(t *testing.T) {
 	}
 	if factoryd.ListenerYAML(factoryd.Project{Environments: []factoryd.Environment{{Namespace: "a", Path: "deploy"}}}) != "" {
 		t.Fatal("no hostnames, yet YAML")
+	}
+}
+
+// A project's staging is its environment at deploy/staging, and its pings
+// go to its notify list, else to the approvers.
+func TestAProjectKnowsItsStagingAndWhoItsPingsGoTo(t *testing.T) {
+	p := factoryd.Project{Environments: []factoryd.Environment{{Namespace: "p-prod", Path: "deploy/prod"}, {Namespace: "p-staging", Path: factoryd.StagingPath}}}
+	if e, ok := p.Staging(); !ok || e.Namespace != "p-staging" {
+		t.Fatalf("staging = %+v, %v", e, ok)
+	}
+	if e, ok := (factoryd.Project{Environments: p.Environments[:1]}).Staging(); ok || e != (factoryd.Environment{}) {
+		t.Fatalf("staging of a project with only prod = %+v, %v; want none", e, ok)
+	}
+	approvers := []string{"sebastian"}
+	if got := p.NotifyOrApprovers(approvers); !slices.Equal(got, approvers) {
+		t.Fatalf("without a notify list: %v, want the approvers", got)
+	}
+	p.Notify = []string{"anna", "ben"}
+	if got := p.NotifyOrApprovers(approvers); !slices.Equal(got, []string{"anna", "ben"}) {
+		t.Fatalf("with a notify list: %v, want it", got)
 	}
 }

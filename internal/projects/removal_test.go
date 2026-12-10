@@ -1,5 +1,3 @@
-//go:build projects_removal
-
 package projects_test
 
 import (
@@ -398,5 +396,23 @@ func TestRemovingAProjectNoOneRegisteredFindsNothingAndFailsNothing(t *testing.T
 	}
 	if !slices.Contains(lines, "project never-registered: row: already gone") || !r.hasProject(t) {
 		t.Fatalf("lines:\n%s\nor demo-app's row went", strings.Join(lines, "\n"))
+	}
+}
+
+// A project whose repository holds no GitHub export has none to turn off,
+// and its removal goes on to the cluster.
+func TestARemovalOfAProjectWithoutAGitHubExportSaysSo(t *testing.T) {
+	r := newRemovalRig(t)
+	repo := r.forge.Repo("demo-app/demo-app")
+	r.forge.Edit(func() { repo.Mirrors = nil })
+	lines, err := r.rem.Remove(context.Background(), "demo-app", false)
+	if err != nil {
+		t.Fatalf("remove: %v\n%s", err, strings.Join(lines, "\n"))
+	}
+	if !slices.Contains(lines, "project demo-app: github export: no change: no push mirror") {
+		t.Fatalf("lines lack the export's no change:\n%s", strings.Join(lines, "\n"))
+	}
+	if r.hasProject(t) {
+		t.Fatal("the row lives")
 	}
 }
