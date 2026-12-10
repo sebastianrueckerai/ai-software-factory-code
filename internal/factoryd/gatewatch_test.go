@@ -343,15 +343,14 @@ func TestLongActivitiesAreBoundUnderTheirOwnTimeout(t *testing.T) {
 	const underDeadline = time.Minute
 	d := testTree(testPolicyYAML).Document
 	for name, timeout := range map[string]time.Duration{
-		ActivityFollowJudge:        followJudgeTimeout,
-		ActivityRoutineRun:         routineRunBound(),
-		ActivityCopyUpstreamImages: copyUpstreamTimeout,
-		ActivityFollowReturn:       followReturnTimeout(),
-		ActivityFollowChecks:       followWaitTimeout(),
-		ActivityRevertRoll:         followWaitTimeout(),
-		ActivityWatchRoll:          rolloutSettle + rollWaitSlack,
-		ActivityFollowLand:         followWaitTimeout(),
-		ActivityBumpTrial:          routineRunBound(),
+		ActivityFollowJudge:  followJudgeTimeout,
+		ActivityRoutineRun:   routineRunBound(),
+		ActivityFollowReturn: followReturnTimeout(),
+		ActivityFollowChecks: followWaitTimeout(),
+		ActivityRevertRoll:   followWaitTimeout(),
+		ActivityWatchRoll:    rolloutSettle + rollWaitSlack,
+		ActivityFollowLand:   followWaitTimeout(),
+		ActivityBumpTrial:    routineRunBound(),
 	} {
 		if got, want := d.Bound(name), timeout-underDeadline; got != want {
 			t.Errorf("Bound(%s) = %s, want %s", name, got, want)

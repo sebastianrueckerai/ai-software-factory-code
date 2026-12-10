@@ -191,13 +191,12 @@ func newWorkflowHarness(t *testing.T, wf ...TaskWorkflow) *workflowHarness {
 	h.env.SetStartTime(oct(14, 9, 0))
 	h.env.RegisterWorkflowWithOptions(w.Run, workflow.RegisterOptions{Name: "TaskWorkflow"})
 	for name, fn := range map[string]any{
-		ActivityEnsureIssue:        func(ctx context.Context, taskID string) error { return nil },
-		ActivitySetState:           func(ctx context.Context, taskID, state string) error { return nil },
-		ActivitySetGate:            func(ctx context.Context, taskID, gate string, since time.Time) error { return nil },
-		ActivityRunSession:         func(ctx context.Context, in SessionInput) (SessionResult, error) { return SessionResult{}, nil },
-		ActivityAwaitRoom:          func(ctx context.Context, taskID string) error { return nil },
-		ActivityOpenPullRequest:    func(ctx context.Context, taskID, sha string) (PullRequest, error) { return PullRequest{}, nil },
-		ActivityCopyUpstreamImages: func(ctx context.Context, taskID, sha string) ([]string, error) { return nil, nil },
+		ActivityEnsureIssue:     func(ctx context.Context, taskID string) error { return nil },
+		ActivitySetState:        func(ctx context.Context, taskID, state string) error { return nil },
+		ActivitySetGate:         func(ctx context.Context, taskID, gate string, since time.Time) error { return nil },
+		ActivityRunSession:      func(ctx context.Context, in SessionInput) (SessionResult, error) { return SessionResult{}, nil },
+		ActivityAwaitRoom:       func(ctx context.Context, taskID string) error { return nil },
+		ActivityOpenPullRequest: func(ctx context.Context, taskID, sha string) (PullRequest, error) { return PullRequest{}, nil },
 		ActivityWaitChecks: func(ctx context.Context, taskID, sha string, follow bool) (ChecksResult, error) {
 			return ChecksResult{}, nil
 		},

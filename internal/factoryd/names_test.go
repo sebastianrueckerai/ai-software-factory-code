@@ -103,7 +103,7 @@ func TestChangeIDsUnique(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const fields = "upstreamCopy      workflow.Version"
+	const fields = "autoMovedHead     workflow.Version"
 	const surge = `run.surge = workflow.GetVersion(ctx, "surge-resume", workflow.DefaultVersion, versionSurgeResume)`
 	const wipStart = `run.wipStart = workflow.GetVersion(ctx, "wip-start", workflow.DefaultVersion, versionWipStart)`
 	for _, tc := range []struct{ name, old, new, bad string }{

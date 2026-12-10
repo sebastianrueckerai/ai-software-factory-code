@@ -139,7 +139,6 @@ const (
 	ActivityAwaitRoom                   = "AwaitRoom"
 	ActivityRunningTime                 = "RunningTime"
 	ActivityOpenPullRequest             = "OpenPullRequest"
-	ActivityCopyUpstreamImages          = "CopyUpstreamImages"
 	ActivityWaitChecks                  = "WaitChecks"
 	ActivityHeadChecks                  = "HeadChecks"
 	ActivityPullRequestMerged           = "PullRequestMerged"
@@ -725,7 +724,7 @@ func (w TaskWorkflow) Run(ctx workflow.Context, taskID string) (string, error) {
 	run.caseQueue = workflow.GetVersion(ctx, "case-queue", workflow.DefaultVersion, versionCaseQueue)
 	run.queueWaits = workflow.GetVersion(ctx, "queue-waits", workflow.DefaultVersion, versionQueueWaits)
 	run.checksWait = workflow.GetVersion(ctx, "checks-wait", workflow.DefaultVersion, versionChecksWait)
-	run.upstreamCopy = workflow.GetVersion(ctx, "upstream-copy", workflow.DefaultVersion, versionUpstreamPass)
+	workflow.GetVersion(ctx, "upstream-copy", versionUpstreamPass, versionUpstreamPass)
 	workflow.GetVersion(ctx, "checkin-judgment", versionCheckinJudgment, versionCheckinJudgment)
 	run.surge = workflow.GetVersion(ctx, "surge-resume", workflow.DefaultVersion, versionSurgeResume)
 	run.wipStart = workflow.GetVersion(ctx, "wip-start", workflow.DefaultVersion, versionWipStart)
@@ -875,17 +874,9 @@ const (
 	// A run from before drops it, and the comment's words alone answer
 	// the question.
 	versionCaseQueue workflow.Version = 1
-	// versionUpstreamCopy (change id "upstream-copy"): before the pull
-	// request of a verified head opens, or its stages wait when a factory
-	// pull request is open already, what the head adds to the build inputs
-	// (CopyUpstreamImages) is copied into the store, so the pull request's
-	// image build finds it there; a line the copy cannot make goes to the
-	// card as a finding and the run goes on. A run from before copies
-	// nothing.
-	versionUpstreamCopy workflow.Version = 1
-	// versionUpstreamPass (change id "upstream-copy"): the upstream pass
-	// (CopyUpstreamHeads) copies the head of every open pull request, so
-	// the run makes no copy call.
+	// versionUpstreamPass (change id "upstream-copy"): drained, the upstream
+	// pass (CopyUpstreamHeads) copies the head of every open pull request,
+	// so the run makes no copy call.
 	versionUpstreamPass workflow.Version = 2
 	// versionCheckinJudgment (change id "checkin-judgment"): the check-in
 	// moments of a session pay from the project's chat task, the judgment
@@ -1311,10 +1302,8 @@ type taskRun struct {
 	gatedChange       string           // the change set of the head the gates passed (versionAutoMovedHead)
 	heldHeads         []string         // the heads the gates restarted on since the count of holds started, in order (versionAutoMovedHead)
 	pastGates         bool             // this pass's gates passed, so a head a re-run of the checks finds is decided by movedPast
-	upstreamCopy      workflow.Version // what a verified head adds to the build inputs is copied first (versionUpstreamCopy)
 	wipStart          workflow.Version // a dead session's pushed head, and a healed branch's, is the next start (versionWipStart)
 	checkinDecision   workflow.Version // the moments' answers come on the rungs' action names (versionCheckinDecision)
-	copiedHeads       []string         // the heads whose lines were copied this run, once each
 	holds             int              // heads adopted this run
 	head              string           // the head the running verification's last stage ran on, which verify returns: the head the loop knows between verifications, which a trip carries
 	replanBy          string           // the pending replan's person
@@ -3427,16 +3416,10 @@ func (t *taskRun) verify(commit string) (v verdict) {
 	t.head = commit
 	defer func() { v.head = t.head }()
 	if t.orphanPR {
-		if err := t.copyUpstream(commit); err != nil {
-			return verdict{final: "failed", reason: "copy the upstream inputs: " + errMessage(err)}
-		}
 		if err := workflow.ExecuteActivity(t.short, ActivitySetState, t.taskID, "in-review").Get(t.ctx, nil); err != nil {
 			return verdict{final: "failed", reason: "set in-review: " + errMessage(err)}
 		}
 		return t.stages(commit)
-	}
-	if err := t.copyUpstream(commit); err != nil {
-		return verdict{final: "failed", reason: "copy the upstream inputs: " + errMessage(err)}
 	}
 	if err := workflow.ExecuteActivity(t.short, ActivityOpenPullRequest, t.taskID, commit).Get(t.ctx, &t.pr); err != nil {
 		if t.wipStart >= versionWipStart && isWipHead(err) {
@@ -4479,36 +4462,6 @@ func (t *taskRun) sessionOptions(remaining time.Duration) workflow.ActivityOptio
 			NonRetryableErrorTypes: []string{errTerminal},
 		},
 	}
-}
-
-// copyUpstreamTimeout is how long one copy of the build inputs may run.
-const copyUpstreamTimeout = 30 * time.Minute
-
-// copyUpstream copies what commit adds to the build inputs into the store,
-// at versionUpstreamCopy alone; a line the copy cannot make is the card's
-// finding, and the run goes on.
-func (t *taskRun) copyUpstream(commit string) error {
-	if t.upstreamCopy != versionUpstreamCopy || slices.Contains(t.copiedHeads, commit) {
-		return nil
-	}
-	ctx := workflow.WithActivityOptions(t.ctx, workflow.ActivityOptions{
-		StartToCloseTimeout: copyUpstreamTimeout,
-		RetryPolicy: &temporal.RetryPolicy{
-			InitialInterval:        10 * time.Second,
-			MaximumAttempts:        3,
-			NonRetryableErrorTypes: []string{errTerminal},
-		},
-	})
-	var findings []string
-	if err := workflow.ExecuteActivity(ctx, ActivityCopyUpstreamImages, t.taskID, commit).Get(ctx, &findings); err != nil {
-		return err
-	}
-	t.copiedHeads = append(t.copiedHeads, commit)
-	if len(findings) > 0 {
-		t.recordFindings("upstream-copy", "card", 0, findings)
-		t.remember("upstream-copy", 0, findings)
-	}
-	return nil
 }
 
 // checksPollMargin is how long the checks wait's poll ends before its

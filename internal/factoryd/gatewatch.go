@@ -100,7 +100,7 @@ var defaultBoundActivities = []string{ActivityDependencies, ActivityRunPlan, Act
 	ActivityWithdrawQuestion, ActivityRoutineRun, ActivityRoutineRunFailed, ActivityBumpRed, ActivityBumpTrial, ActivityBumpAdapt, ActivityBumpCard, ActivityBumpClose, ActivityBumpReport, ActivityHoldoutSettlement, ActivityParkForTool, ActivityImageArrived, ActivityLeaveImagePark,
 	ActivityBecomePlan, ActivitySizeCard, ActivityDecideTrack, ActivityThinIssue, ActivityReplanChild, ActivityReplanStopped, ActivitySupersedeApproval, ActivityReadUsage,
 	ActivitySuccessor, ActivityUnjudged, ActivityHoldMerge, ActivityEndCase, ActivityCaseState, ActivityOpenTrip, ActivityRecordGrant, ActivityAuditDraw,
-	ActivityAgentDraw, ActivityRecordNotRun, ActivityCopyUpstreamImages, ActivityRunningTime,
+	ActivityAgentDraw, ActivityRecordNotRun, ActivityRunningTime,
 	ActivityFollowChecks, ActivityFollowLand, ActivityFollowJudge, ActivityFollowEnd, ActivityFollowAsk, ActivityFollowPR, ActivityFollowClose, ActivityFollowReturn, ActivityFollowFail}
 
 // GateStore is what GateWatch writes.

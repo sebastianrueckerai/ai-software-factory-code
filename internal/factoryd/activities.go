@@ -111,7 +111,6 @@ func (r *Runner) RegisterActivities(w interface {
 		ActivityAwaitRoom:                   r.AwaitRoom,
 		ActivityRunningTime:                 r.RunningTime,
 		ActivityOpenPullRequest:             r.OpenPullRequest,
-		ActivityCopyUpstreamImages:          r.CopyUpstreamImages,
 		ActivityWaitChecks:                  r.WaitChecks,
 		ActivityHeadChecks:                  r.HeadChecks,
 		ActivityRerunChecks:                 r.RerunChecks,
@@ -2321,26 +2320,6 @@ const (
 	upstreamImagesPath = "upstream-images.txt"
 	upstreamFilesPath  = "upstream-files.txt"
 )
-
-// CopyUpstreamImages copies what a card's head adds to the build inputs, for
-// a run from before the upstream pass (versionUpstreamCopy): the head is on
-// the fork, or on the repository for a pull request card (wipCommitOfPR),
-// and its base is the card's.
-func (r *Runner) CopyUpstreamImages(ctx context.Context, taskID, commit string) ([]string, error) {
-	if r.Upstream == nil {
-		return nil, nil
-	}
-	t, repo, err := r.task(ctx, taskID)
-	if err != nil {
-		return nil, err
-	}
-	holder := r.forgejo.Fork(repo)
-	if t.PRNumber != 0 {
-		holder = repo
-	}
-	findings, _, err := r.copyUpstreamHead(ctx, repo, holder, t.SHA, commit)
-	return findings, err
-}
 
 // upstreamStatusContext is the commit status that names each line of a
 // pull request's head the copy cannot make.

@@ -871,7 +871,7 @@ func (d Document) Detector(name string) time.Duration {
 const BoundDefault = "default"
 
 // DefaultBounds are the bounds a policy without them gets: a merge attempt is one API call under a 2-minute timeout, its
-// retries on workflow timers. CopyUpstreamImages, FollowChecks, FollowLand,
+// retries on workflow timers. FollowChecks, FollowLand,
 // FollowJudge, FollowReturn, RevertRoll, WatchRoll, RoutineRun, BumpTrial
 // and BumpAdapt
 // are bound a minute under the timeouts factoryd's workflows give them, so
@@ -880,7 +880,7 @@ const BoundDefault = "default"
 // follow the limits (Bound). WaitChecks follows the waits row
 // (waits.checks), not a bounds default.
 var DefaultBounds = map[string]int{
-	"GateReproduction": 900, "GateCriteria": 900, "ProofsAtMain": 900, "Merge": 90, "CopyUpstreamImages": 1740,
+	"GateReproduction": 900, "GateCriteria": 900, "ProofsAtMain": 900, "Merge": 90,
 	"FollowChecks": 1450, "RevertRoll": 1450, "WatchRoll": 840, "FollowLand": 1450, "FollowJudge": 2940, "FollowReturn": 3550,
 	"RoutineRun": 5520, "BumpTrial": 5520, "BumpAdapt": 5520, BoundDefault: 120,
 }
