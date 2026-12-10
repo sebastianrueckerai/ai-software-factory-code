@@ -624,7 +624,9 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   choices and no `choice` is refused with "escalate: choice is missing:
   name the one of your choices you recommend, by label or number". The
   session's audit rows count that refusal: once one stands, the next
-  such call goes through with no button marked. Every face keeps to that rule: its why
+  such call goes through with no button marked. The project agent's
+  `escalate` in the chat follows the same rule, counted by the thread's
+  stored tool calls, and also takes `choice` by number from 1. Every face keeps to that rule: its why
   line is its kind's own fixed line, and a reason a model wrote, the
   check's, the screening's, the gate supervisor's or the agent's, stands
   whole in the story under its writer. The reason is the story in three

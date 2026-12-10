@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
 )
@@ -376,6 +377,9 @@ func (t *turn) checkEscalate(in *toolInput) error {
 	for i := range in.Choices {
 		in.Choices[i] = strings.TrimSpace(in.Choices[i])
 	}
+	if n, err := strconv.Atoi(in.Choice); err == nil && n >= 1 && n <= len(in.Choices) && !slices.Contains(in.Choices, in.Choice) {
+		in.Choice = in.Choices[n-1]
+	}
 	switch {
 	case t.c.cfg.Escalate == nil:
 		return refuse(http.StatusConflict, "this factory files no escalation from the chat")
@@ -402,6 +406,15 @@ func (t *turn) checkEscalate(in *toolInput) error {
 	if err := groundsRefusal(in.Recommendation); err != nil {
 		return err
 	}
+	if in.Choice == "" {
+		// the thread's second call without a choice goes on with no choice marked
+		switch refused, err := t.choiceMissedBefore(); {
+		case err != nil:
+			return err
+		case !refused:
+			return refuse(http.StatusBadRequest, policy.EscalateChoiceMissing)
+		}
+	}
 	switch cards, err := t.turnCards(); {
 	case err != nil:
 		return err
@@ -416,6 +429,23 @@ func (t *turn) checkEscalate(in *toolInput) error {
 			textutil.AndList(cards)))
 	}
 	return nil
+}
+
+// choiceMissedBefore says the thread holds an escalate call refused for its
+// missing choice.
+func (t *turn) choiceMissedBefore() (bool, error) {
+	rows, err := t.c.cfg.Chat.ChatMessages(t.r.Context(), t.p.Repository, t.owner, t.conv, chatContextMax)
+	if err != nil {
+		return false, err
+	}
+	for _, row := range append(rows, factoryd.ChatMessage{ToolCalls: t.calls}) {
+		if slices.ContainsFunc(row.ToolCalls, func(c factoryd.ChatToolCall) bool {
+			return c.Name == policy.ToolEscalate && strings.Contains(c.Result, policy.EscalateChoiceMissing)
+		}) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // escalate is the escalate tool, once its check passed (checkEscalate):

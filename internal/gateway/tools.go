@@ -1369,21 +1369,17 @@ func (s *Server) escalate(ctx context.Context, c *toolCaller, in EscalateIn) *mc
 	}
 	if pick == 0 {
 		// the session's second call without a choice goes on with no button marked
-		refused, err := s.opts.Store.HasAudit(ctx, c.task.ID, c.session, choiceMissing, "refused_arguments")
+		refused, err := s.opts.Store.HasAudit(ctx, c.task.ID, c.session, policy.EscalateChoiceMissing, "refused_arguments")
 		if err != nil {
 			log.Printf("task %s: read the session's refused escalate calls: %v", c.task.ID, err) // #nosec G706 -- the task id is the verified JWT's
 		}
 		if err == nil && !refused {
-			return s.refuseTool(c, tool, "refused_arguments", choiceMissing)
+			return s.refuseTool(c, tool, "refused_arguments", policy.EscalateChoiceMissing)
 		}
 	}
 	return s.handOver(ctx, c, tool, Escalation{Kind: KindEscalation, Question: q, Reason: why, Recommendation: rec, Choices: choices, Choice: pick}, "escalated",
 		"escalated; this session will end. Policy decides who answers; an ask nothing settles always reaches a human, and the task resumes with the answer. Stop working now.")
 }
-
-// choiceMissing is the refusal of an escalate call whose choices name no
-// recommended one.
-const choiceMissing = "escalate: choice is missing: name the one of your choices you recommend, by label or number"
 
 // pickOf is the number from 1 of the one of choices pick names, by its
 // label or its number; 0 for no pick, and a refusal naming the choices
