@@ -16,7 +16,7 @@ var baseTree = map[string]string{
 	"internal/factoryd/runner.go":      "package factoryd\n\ntype Runner struct{}\n\nfunc (r *Runner) A() {}\nfunc (Runner) B() {}\n\ntype Store interface {\n\tTask() error\n}\n\ntype PGStore struct{}\n\nfunc (s *PGStore) Task() error { return nil }\n\nvar PgOld = 1\n",
 	"internal/factoryd/runner_test.go": "package factoryd\n\ntype fakeStore struct{}\n\nfunc (f *fakeStore) Task() error { return nil }\n",
 	"internal/kube/kube.go":            "package kube\n",
-	"internal/card/card.go":            "package card\n",
+	"internal/kernel/kernel.go":        "package kernel\n",
 	"internal/ask/ask.go":              "package ask\n",
 	"internal/routines/routines.go":    "package routines\n",
 	"cmd/factoryd/main.go":             "package main\n\nimport _ \"example.com/m/internal/factoryd\"\n\nfunc main() {}\n",
@@ -71,8 +71,8 @@ func TestLayers(t *testing.T) {
 		},
 		{
 			name:   "the kernel imports a client",
-			change: map[string]string{"internal/card/card.go": "package card\n\nimport _ \"example.com/m/internal/kube\"\n"},
-			want:   []string{"internal/card imports internal/kube: the kernel imports no client"},
+			change: map[string]string{"internal/kernel/kernel.go": "package kernel\n\nimport _ \"example.com/m/internal/kube\"\n"},
+			want:   []string{"internal/kernel imports internal/kube: the kernel imports no client"},
 		},
 		{
 			name:   "ask imports a part",
@@ -80,9 +80,9 @@ func TestLayers(t *testing.T) {
 			want:   []string{"internal/ask imports internal/routines: the kernel imports no client, no part"},
 		},
 		{
-			name:   "card imports ask",
-			change: map[string]string{"internal/card/card.go": "package card\n\nimport _ \"example.com/m/internal/ask\"\n"},
-			want:   []string{"internal/card imports internal/ask: card sits below ask"},
+			name:   "the kernel imports ask",
+			change: map[string]string{"internal/kernel/kernel.go": "package kernel\n\nimport _ \"example.com/m/internal/ask\"\n"},
+			want:   []string{"internal/kernel imports internal/ask: the kernel sits below ask"},
 		},
 		{
 			name:   "a client imports a part",
@@ -96,7 +96,7 @@ func TestLayers(t *testing.T) {
 		},
 		{
 			name:   "a test file of the kernel may import a client",
-			change: map[string]string{"internal/card/card_test.go": "package card_test\n\nimport _ \"example.com/m/internal/kube\"\n"},
+			change: map[string]string{"internal/kernel/kernel_test.go": "package kernel_test\n\nimport _ \"example.com/m/internal/kube\"\n"},
 		},
 		{
 			name:   "Runner gains a method",

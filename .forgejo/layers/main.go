@@ -5,8 +5,8 @@
 //
 // The import rules read the production imports of `go list ./...`:
 //
-//   - The kernel (internal/card, internal/ask) imports no client, no part
-//     and not the engine, and internal/card does not import internal/ask.
+//   - The kernel (internal/kernel, internal/ask) imports no client, no part
+//     and not the engine, and internal/kernel does not import internal/ask.
 //   - A client (internal/objects, internal/kube, internal/forge) imports no
 //     part and not the engine.
 //   - Only cmd/factoryd and internal/console import the engine
@@ -41,7 +41,7 @@ import (
 )
 
 var (
-	kernel  = []string{"internal/card", "internal/ask"}
+	kernel  = []string{"internal/kernel", "internal/ask"}
 	clients = []string{"internal/objects", "internal/kube", "internal/forge"}
 	parts   = []string{"internal/upkeep", "internal/roll", "internal/messenger", "internal/intake", "internal/projects",
 		"internal/chain", "internal/agentdoc", "internal/metrics", "internal/freeze", "internal/routines"}
@@ -155,8 +155,8 @@ func importRules(imports map[string][]string) []string {
 			switch {
 			case under(p, kernel...) && (under(i, clients...) || under(i, parts...) || under(i, engine)):
 				out = append(out, fmt.Sprintf("%s imports %s: the kernel imports no client, no part and not the engine. Move the code that needs %s to the part that uses it.", p, i, i))
-			case under(p, "internal/card") && under(i, "internal/ask"):
-				out = append(out, fmt.Sprintf("%s imports %s: card sits below ask. Move the code that needs ask into internal/ask.", p, i))
+			case under(p, "internal/kernel") && under(i, "internal/ask"):
+				out = append(out, fmt.Sprintf("%s imports %s: the kernel sits below ask. Move the code that needs ask into internal/ask.", p, i))
 			case under(p, clients...) && (under(i, parts...) || under(i, engine)):
 				out = append(out, fmt.Sprintf("%s imports %s: a client imports no part and not the engine. Move the code that needs %s to the part that uses the client.", p, i, i))
 			case i == engine && !under(p, engine) && !slices.Contains(engineImports, p) && engineExceptions[p] == "":
