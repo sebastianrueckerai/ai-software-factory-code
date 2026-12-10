@@ -1663,7 +1663,7 @@ var planConfirmFace = FaceSpec{
 	Story: func(f Facts) Story {
 		if h, ok := holdoutOn(f); ok {
 			return Story{Planned: "An extra promise is one the plan's own list missed, and a test the agent never sees checks it.",
-				Happened: line("The extra promise: " + endSentence(h.Claim)), Left: "Keeping it adds one more test, which the plan's last card must pass."}
+				Happened: wordCut(strings.Join(strings.Fields("The extra promise: "+endSentence(h.Claim)), " "), StoryMax), Left: "Keeping it adds one more test, which the plan's last card must pass."}
 		}
 		p, _ := planOn(f)
 		s := Story{Planned: line(firstSentence(strings.TrimSpace(p.Outcome)))}

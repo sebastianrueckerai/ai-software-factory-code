@@ -99,7 +99,7 @@ func TestAskHoldoutsProposesClaimsWithoutCode(t *testing.T) {
 }
 
 // The door refuses an id off the charset, a claim with a question mark, an ask, and an id a plan
-// criterion holds, each by its line. A claim of 220 runes passes under its cap, and a cited past failure decodes.
+// criterion holds, each by its line. A claim of 220 runes passes, and a cited past failure decodes.
 func TestProposeHoldoutsRefusesWhatTheBoundsDoNotAdmit(t *testing.T) {
 	r, _, _, _ := soloRig(t, holdoutPlanTask())
 	door := map[string]string{"id": "door_state", "claim": "The door stays shut", "inputs": "key 9", "expected": "403", "from": "the slug broke on BAD000"}
@@ -482,5 +482,35 @@ func TestSettleHoldoutsSettlesAtOnce(t *testing.T) {
 	}
 	if catches, err := store.PlanCatches(ctx, "plan1"); err != nil || len(catches) != 0 {
 		t.Fatalf("catches = %+v, %v; want none", catches, err)
+	}
+}
+
+// The proof is built from a hold-out's inputs and expected, so the proposal takes them at any length,
+// and a claim too: the face shortens the claim. A proposal with a claim of 300 runes and inputs and
+// expected of 500 each is stored whole on the first call.
+func TestProposeHoldoutsTakesLongTextsWhole(t *testing.T) {
+	r, _, _, _ := soloRig(t, holdoutPlanTask())
+	claim, inputs, expected := strings.Repeat("c", 300), strings.Repeat("i", 500), strings.Repeat("e", 500)
+	answer, _ := json.Marshal(map[string]any{"holdouts": []map[string]string{{"id": "long_texts", "claim": claim, "inputs": inputs, "expected": expected}}})
+	ll := &fakeLiteLLM{contents: []string{string(answer)}}
+	r.supervisor = testSupervisorModel(ll.srv(t).URL)
+	task := holdoutPlanTask()
+	rows, err := r.proposeHoldouts(context.Background(), task, 1, holdoutCriteriaPlan(), r.callModel(task, policy.PurposeReview), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || len(ll.chats) != 1 || !strings.HasSuffix(rows[0].Claim, claim) || !strings.HasSuffix(rows[0].Inputs, inputs) || !strings.HasSuffix(rows[0].Expected, expected) {
+		t.Fatalf("rows %+v after %d calls, want the one hold-out whole after one", rows, len(ll.chats))
+	}
+}
+
+// The page of an extra promise shows its claim cut at a word to fit the story's line of StoryMax
+// (240) runes, marked with "…". A claim of 60 words keeps 44 of them after "The extra promise: ", 238 runes.
+func TestHoldoutPageShortensALongClaim(t *testing.T) {
+	claim := strings.Repeat("word ", 60)
+	page := OnHoldout(Case{Kind: CasePlanConfirmation, TaskID: "t-plan"}, HoldoutFact{Idx: 1, Claim: claim})
+	face := FaceOf(page, Facts{CaseFacts: FactsOf(page), Card: Task{ID: "t-plan", Track: policy.TrackPlan}, Case: page})
+	if want := "The extra promise: " + strings.Repeat("word ", 43) + "word…"; face.Story.Happened != want {
+		t.Errorf("the story says %q, want %q", face.Story.Happened, want)
 	}
 }
