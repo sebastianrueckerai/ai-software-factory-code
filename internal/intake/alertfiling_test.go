@@ -523,6 +523,7 @@ func TestAnAlertFilesOnTheProjectItsNamespaceIsLabelledWith(t *testing.T) {
 	namespace(r.api, "stray", "gone")
 	namespace(r.api, "foreign", "demo-app")
 	namespace(r.api, "legacy", "old")
+	r.api.Put("/api/v1/namespaces/unlabelled", `{"metadata":{"labels":{}}}`)
 	// a project row without a file: its project was removed from the configuration
 	if _, err := r.pg.EnsureProjectRows(context.Background(), []string{"old"}); err != nil {
 		t.Fatal(err)
@@ -536,7 +537,7 @@ func TestAnAlertFilesOnTheProjectItsNamespaceIsLabelledWith(t *testing.T) {
 	if issues := alertsIssues(r, demoRepo); len(issues) != 3 || !strings.HasPrefix(issues[2], "Look into the alert 5xx rate above 5 % on demo-prod\n") {
 		t.Fatalf("demo-prod: issues %q", issues)
 	}
-	for _, ns := range []string{"platform", "stray", "foreign", "legacy", "", "Bad/../ns"} {
+	for _, ns := range []string{"platform", "unlabelled", "stray", "foreign", "legacy", "", "Bad/../ns"} {
 		if rec := r.postAlerts(sigAlert("firing", "fp-"+ns, ns, alertsFiredAt, alertsNeverEnds)); rec.Code != http.StatusOK {
 			t.Fatalf("namespace %q: status %d", ns, rec.Code)
 		}
@@ -544,7 +545,7 @@ func TestAnAlertFilesOnTheProjectItsNamespaceIsLabelledWith(t *testing.T) {
 	if alertsAllIssues(r) != 3 || len(alertsTasks(r)) != 3 || len(alertsRows(r)) != 3 {
 		t.Fatalf("unmapped alerts filed: %d issues, %d tasks, %d rows", alertsAllIssues(r), len(alertsTasks(r)), len(alertsRows(r)))
 	}
-	want := map[string]int{"demo-staging": 1, "demo-prod": 1, "platform": 1, "stray": 1, "foreign": 1, "legacy": 1}
+	want := map[string]int{"demo-staging": 1, "demo-prod": 1, "platform": 1, "unlabelled": 1, "stray": 1, "foreign": 1, "legacy": 1}
 	if reads := alertsNamespaceReads(r); !maps.Equal(reads, want) {
 		t.Fatalf("namespace reads %v, want %v (none for an empty or invalid name)", reads, want)
 	}
