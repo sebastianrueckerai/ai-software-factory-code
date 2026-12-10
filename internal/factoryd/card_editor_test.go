@@ -55,7 +55,7 @@ func (f *fakeEditStore) Task(ctx context.Context, id string) (Task, bool, error)
 
 func (f *fakeEditStore) EnsureChatTask(ctx context.Context, name, repository string, budget float64, at time.Time) (Task, error) {
 	f.chat = append(f.chat, name)
-	return Task{ID: ChatTaskID(name, at), Kind: KindChat, Status: "running", Repository: repository, BudgetEUR: budget + f.chatRaise, SpentEUR: f.chatSpent}, nil
+	return Task{ID: ChatTaskID(name, time.Time{}, at), Kind: KindChat, Status: "running", Repository: repository, BudgetEUR: budget + f.chatRaise, SpentEUR: f.chatSpent}, nil
 }
 
 func (f *fakeEditStore) UneditedCases(ctx context.Context, perRepo int) ([]Case, error) {

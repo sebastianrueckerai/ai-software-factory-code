@@ -615,7 +615,7 @@ type accBatchProposal struct {
 }
 
 func (f *accBatchChat) EnsureChatTask(_ context.Context, name, repository string, budget float64, at time.Time) (factoryd.Task, error) {
-	id := factoryd.ChatTaskID(name, at)
+	id := factoryd.ChatTaskID(name, time.Time{}, at)
 	f.tasks.mu.Lock()
 	defer f.tasks.mu.Unlock()
 	for i := range f.tasks.tasks {

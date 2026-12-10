@@ -156,7 +156,7 @@ type storedAttachment struct {
 // EnsureChatTask files the month's chat task once and, as the store's
 // conflict clause does, raises its budget to a higher one, never lowers it.
 func (f *fakeChat) EnsureChatTask(_ context.Context, name, repository string, budget float64, at time.Time) (factoryd.Task, error) {
-	id := factoryd.ChatTaskID(name, at)
+	id := factoryd.ChatTaskID(name, time.Time{}, at)
 	f.tasks.mu.Lock()
 	defer f.tasks.mu.Unlock()
 	for i := range f.tasks.tasks {
@@ -1217,7 +1217,7 @@ func (g *chatGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	time.Sleep(slow)
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	task := factoryd.ChatTaskID(cmp.Or(g.project, "ai-software-factory-code"), time.Now())
+	task := factoryd.ChatTaskID(cmp.Or(g.project, "ai-software-factory-code"), time.Time{}, time.Now())
 	if r.Header.Get(gateway.HeaderFactoryPurpose) == policy.PurposeCompact {
 		if r.Header.Get(gateway.HeaderFactoryTask) != task || body["model"] != policy.Small || body["max_tokens"] != float64(8192) {
 			g.t.Errorf("compaction call: task %q, body %v: want the cheap alias on %s", r.Header.Get(gateway.HeaderFactoryTask), body, task)
@@ -1733,7 +1733,7 @@ func TestChatTextReply(t *testing.T) {
 		tools = append(tools, tool.(map[string]any)["function"].(map[string]any)["name"].(string))
 	}
 	equal(t, "tools", tools, append(slices.Clone(coreTools), ToolSchemaName))
-	task, ok, _ := r.tasks.Task(t.Context(), factoryd.ChatTaskID("ai-software-factory-code", time.Now()))
+	task, ok, _ := r.tasks.Task(t.Context(), factoryd.ChatTaskID("ai-software-factory-code", time.Time{}, time.Now()))
 	if !ok || task.Kind != factoryd.KindChat || task.Status != "running" || task.BudgetEUR != 10 || task.Repository != "sf/code" {
 		t.Fatalf("chat task = %v %+v, want kind chat, running, budget 10 on sf/code", ok, task)
 	}
@@ -2944,7 +2944,7 @@ func TestChatRoleRefusal(t *testing.T) {
 	if len(r.fg.reviews) != 0 || r.approvals.get(4).Status != "pending" {
 		t.Fatalf("a refused approve acted: reviews %v, request %s", r.fg.reviews, r.approvals.get(4).Status)
 	}
-	if task, _, _ := r.tasks.Task(t.Context(), factoryd.ChatTaskID("ai-software-factory-code", time.Now())); task.BudgetEUR != 4 {
+	if task, _, _ := r.tasks.Task(t.Context(), factoryd.ChatTaskID("ai-software-factory-code", time.Time{}, time.Now())); task.BudgetEUR != 4 {
 		t.Fatalf("chat task budget = %v, want the block's 4", task.BudgetEUR)
 	}
 }
@@ -2958,7 +2958,7 @@ func TestChatRefusesAnotherProjectsCard(t *testing.T) {
 		Track: policy.TrackDirect, Process: "spec", Repository: "linkshort/linkshort", IssueNumber: 7}})
 	ck, s := r.loggedIn(t)
 	before := r.events.count()
-	chatTask := factoryd.ChatTaskID("ai-software-factory-code", time.Now())
+	chatTask := factoryd.ChatTaskID("ai-software-factory-code", time.Time{}, time.Now())
 	g.replies = [][]string{{fetchCall(1, "card", `{"task_id":"t-ls"}`, "plan", `{"task_id":"t-ls"}`, "pr", `{"task_id":"t-ls"}`, "session", `{"task_id":"t-ls"}`,
 		"session_search", `{"task_id":"t-ls","query":"go"}`, "set_accent", `{"task_id":"t-ls","accent":"red"}`,
 		"close", `{"task_id":"t-ls"}`, "history", `{"task_id":"`+chatTask+`"}`)}, {say("None is here.")}}

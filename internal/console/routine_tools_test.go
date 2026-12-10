@@ -83,7 +83,7 @@ func lastCommit(t *testing.T, infra *infraFake) []string {
 // runs at manual with merge rule human, the member deciding.
 func routineDetail(more map[string]any) map[string]any {
 	d := map[string]any{"project": "demo-app", "autonomy": "manual", "merge_rule": "human", "decider": "member",
-		"chat_task": factoryd.ChatTaskID("demo-app", time.Now())}
+		"chat_task": factoryd.ChatTaskID("demo-app", time.Time{}, time.Now())}
 	for k, v := range more {
 		d[k] = v
 	}

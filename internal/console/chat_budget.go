@@ -63,7 +63,7 @@ func (c *Console) chatStopOf(ctx context.Context, task factoryd.Task) (chatStop,
 // chatStopNow is project p's chat stop this UTC month; a month whose
 // chat task is not filed yet is not stopped.
 func (c *Console) chatStopNow(ctx context.Context, p factoryd.Project) (chatStop, error) {
-	task, ok, err := c.cfg.Tasks.Task(ctx, factoryd.ChatTaskID(p.Name, time.Now()))
+	task, ok, err := c.cfg.Tasks.Task(ctx, factoryd.ChatTaskID(p.Name, p.CreatedAt, time.Now()))
 	if err != nil || !ok || task.Kind != factoryd.KindChat || task.Status != "running" {
 		return chatStop{task: task}, err
 	}

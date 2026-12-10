@@ -491,7 +491,7 @@ func TestAThreadsWakeBookSettlesOnTheTurnThatEndsIt(t *testing.T) {
 			t.Fatal(err)
 		}
 		trn.retryPending = retryPending
-		if _, err := r.c.cfg.Operator.Compact(trn.r.Context(), factoryd.ChatTaskID("ai-software-factory-code", time.Now()), trn.threadRef(), []factoryd.OperatorMessage{{Role: "user", Content: "x"}}); err != nil {
+		if _, err := r.c.cfg.Operator.Compact(trn.r.Context(), factoryd.ChatTaskID("ai-software-factory-code", time.Time{}, time.Now()), trn.threadRef(), []factoryd.OperatorMessage{{Role: "user", Content: "x"}}); err != nil {
 			t.Fatal(err)
 		}
 		trn.settleCost()

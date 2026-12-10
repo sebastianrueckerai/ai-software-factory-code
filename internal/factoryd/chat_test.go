@@ -970,3 +970,28 @@ func TestPGStoreProjectMonthSpendHit(t *testing.T) {
 		t.Fatalf("hit = %v, %v with a refusal on the month's first instant, want true", got.Hit, err)
 	}
 }
+
+// A chat task's id names the project and the month; in the month its
+// registration began it also names the registration's start.
+func TestChatTaskID(t *testing.T) {
+	registered := time.Date(2026, 12, 10, 6, 20, 1, 0, time.UTC)
+	for _, c := range []struct {
+		registered, at time.Time
+		want           string
+	}{
+		{time.Date(2026, 9, 28, 18, 48, 38, 0, time.UTC), time.Date(2026, 12, 10, 7, 0, 0, 0, time.UTC), "t-chat-a-2026-12"},
+		{registered, time.Date(2026, 12, 10, 7, 0, 0, 0, time.UTC), "t-chat-a-10T062001-2026-12"},
+		{registered, time.Date(2026, 12, 31, 23, 59, 0, 0, time.UTC), "t-chat-a-10T062001-2026-12"},
+		{registered, time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), "t-chat-a-2027-01"},
+		{time.Time{}, time.Date(2026, 12, 10, 7, 0, 0, 0, time.UTC), "t-chat-a-2026-12"},
+		{time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 12, 10, 7, 0, 0, 0, time.UTC), "t-chat-a-2026-12"},
+	} {
+		got := ChatTaskID("a", c.registered, c.at)
+		if got != c.want {
+			t.Errorf("ChatTaskID(a, %s, %s) = %s; want %s", c.registered, c.at, got, c.want)
+		}
+		if month := c.at.Format("2006-01"); chatMonth(got) != month {
+			t.Errorf("chatMonth(%s) = %s; want %s", got, chatMonth(got), month)
+		}
+	}
+}

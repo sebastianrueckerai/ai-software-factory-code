@@ -210,6 +210,7 @@ func TestRemovesWhatRegisterMade(t *testing.T) {
 		"project demo-app: project_mirrors rows: deleted 1",
 		"project demo-app: image rows: deleted 3",
 		"project demo-app: releases row: deleted 1",
+		"project demo-app: rows of demo-app/demo-app: retired 3",
 	}
 	if !slices.Equal(lines, want) {
 		t.Fatalf("lines:\n%s\nwant:\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
@@ -395,15 +396,16 @@ func TestRemoveKeepsTheHistory(t *testing.T) {
 	if _, err := rig.rem.Remove(ctx, "demo-app", false); err != nil {
 		t.Fatal(err)
 	}
-	got, err := rig.store.ProjectTasks(ctx, "demo-app/demo-app")
-	if err != nil || len(got) != len(before) {
-		t.Fatalf("the tasks after the removal: %v, %v", got, err)
+	if got, err := rig.store.ProjectTasks(ctx, "demo-app/demo-app"); err != nil || len(got) != 0 {
+		t.Fatalf("the registration's key still holds tasks after the removal: %v, %v", got, err)
 	}
+	got := rig.store.tasks
 	for i := range before {
 		if before[i].Kind == KindChat {
 			before[i].Status = "closed"
 		}
-		if got[i].ID != before[i].ID || got[i].Status != before[i].Status {
+		retired := before[i].Repository != "demo-app/demo-app" || strings.HasPrefix(got[i].Repository, "demo-app/demo-app@removed-")
+		if got[i].ID != before[i].ID || got[i].Status != before[i].Status || !retired {
 			t.Fatalf("task %d after the removal: %+v, want %+v", i, got[i], before[i])
 		}
 	}
@@ -454,6 +456,7 @@ func TestRemoveDryRun(t *testing.T) {
 		"project demo-app: project_mirrors rows: would delete",
 		"project demo-app: image rows: would delete",
 		"project demo-app: releases row: would delete",
+		"project demo-app: rows of demo-app/demo-app: would retire",
 	} {
 		if !slices.Contains(lines, want) {
 			t.Errorf("dry run lacks %q:\n%s", want, strings.Join(lines, "\n"))
@@ -593,5 +596,122 @@ func TestPGEndProjectWork(t *testing.T) {
 	}
 	if _, closed, err := s.PlanClosed(ctx, "t-plan-b"); err != nil || closed || b.Status != "running" || len(cases) != 1 {
 		t.Fatalf("another project changed: chat %s, live cases %d, plan closed %v (%v)", b.Status, len(cases), closed, err)
+	}
+}
+
+// A removal retires the rows of the project's registration: they keep
+// their history under the key <repository>@removed-<time>, which no
+// registration holds. Registered again, the project's issue #2 reaches no
+// task of the old registration, the heal pass opens no case from the old
+// plan's pending ask, and the old rows stay readable by id. Another
+// project's rows keep their key.
+func TestPGRetireProjectRows(t *testing.T) {
+	ctx := context.Background()
+	s := pgStore(t, "factoryd_retire_project_rows", "")
+	for _, tk := range []Task{
+		{ID: "t-old-plan", Repository: "sf/a", IssueNumber: 2, Kind: "agent", Status: "closed", Objective: "p", Track: "plan"},
+		{ID: "t-chat-a-2026-12", Repository: "sf/a", Kind: KindChat, Status: "closed", Objective: "chat"},
+		{ID: "t-b-plan", Repository: "sf/b", IssueNumber: 2, Kind: "agent", Status: "closed", Objective: "p", Track: "plan"},
+	} {
+		if err := s.InsertTask(ctx, tk, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.AddPlanRevision(ctx, "t-old-plan", json.RawMessage(`{"summary": "x"}`), "s-old"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO events (repository, task_id, kind, actor, via, detail)
+		VALUES ('sf/a', 't-old-plan', 'plan_closed', 'factoryd', 'factoryd', '{"criteria": 0}')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO routine_state (project, routine) VALUES ('a', 'nightly'), ('b', 'nightly')`); err != nil {
+		t.Fatal(err)
+	}
+	ask, err := s.OpenApproval(ctx, ApprovalRequest{Kind: ApprovalCriteriaRerun, TaskID: "t-old-plan", Project: "sf/a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// the old plan's ask of 03:21, pending past the removal
+	if _, err := s.db.ExecContext(ctx, `UPDATE approval_requests SET created_at = now() - interval '3 hours' WHERE id = $1`, ask); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok, err := s.TaskByIssue(ctx, "sf/a", 2); err != nil || !ok || got.ID != "t-old-plan" {
+		t.Fatalf("before the removal TaskByIssue(sf/a, 2) = %s, %v, %v; want t-old-plan", got.ID, ok, err)
+	}
+
+	at := time.Date(2026, 12, 10, 4, 3, 26, 0, time.UTC)
+	n, err := s.RetireProjectRows(ctx, "a", "sf/a", at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// two tasks, one event, one approval request, one routine_state row
+	if n != 5 {
+		t.Fatalf("retired %d rows; want 5", n)
+	}
+	if n, err := s.RetireProjectRows(ctx, "a", "sf/a", at.Add(time.Hour)); err != nil || n != 0 {
+		t.Fatalf("a second retirement = %d, %v; want 0", n, err)
+	}
+
+	if got, ok, err := s.TaskByIssue(ctx, "sf/a", 2); err != nil || ok {
+		t.Fatalf("after the removal TaskByIssue(sf/a, 2) = %s, %v, %v; want no task", got.ID, ok, err)
+	}
+	r, err := s.ReconcileCases(ctx, "sf/a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r != (CaseHealReport{}) {
+		t.Fatalf("heal of the new registration: %+v; want nothing", r)
+	}
+	if cases, err := s.CasesOf(ctx, "t-old-plan"); err != nil || len(cases) != 0 {
+		t.Fatalf("cases of the old plan: %v, %v; want none", cases, err)
+	}
+	if err := s.InsertTask(ctx, Task{ID: "t-new", Repository: "sf/a", IssueNumber: 2, Kind: "agent", Status: "running", Objective: "n", Track: "direct"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok, err := s.TaskByIssue(ctx, "sf/a", 2); err != nil || !ok || got.ID != "t-new" {
+		t.Fatalf("the new issue #2 = %s, %v, %v; want t-new", got.ID, ok, err)
+	}
+
+	const key = "sf/a@removed-20261210T040326Z"
+	for _, id := range []string{"t-old-plan", "t-chat-a-2026-12"} {
+		if got, ok, err := s.Task(ctx, id); err != nil || !ok || got.Repository != key {
+			t.Fatalf("task %s: %q, %v, %v; want it kept under %s", id, got.Repository, ok, err, key)
+		}
+	}
+	var project, event, routine string
+	if err := s.db.QueryRowContext(ctx, `SELECT project FROM approval_requests WHERE id = $1`, ask).Scan(&project); err != nil || project != key {
+		t.Fatalf("approval request: %q, %v; want %s", project, err, key)
+	}
+	if err := s.db.QueryRowContext(ctx, `SELECT repository FROM events WHERE task_id = 't-old-plan'`).Scan(&event); err != nil || event != key {
+		t.Fatalf("plan_closed: %q, %v; want %s", event, err, key)
+	}
+	if err := s.db.QueryRowContext(ctx, `SELECT string_agg(project, ',' ORDER BY project) FROM routine_state`).Scan(&routine); err != nil || routine != "a@removed-20261210T040326Z,b" {
+		t.Fatalf("routine_state: %q, %v; want a@removed-20261210T040326Z,b", routine, err)
+	}
+	if got, ok, err := s.TaskByIssue(ctx, "sf/b", 2); err != nil || !ok || got.ID != "t-b-plan" {
+		t.Fatalf("another project's issue #2 = %s, %v, %v; want t-b-plan", got.ID, ok, err)
+	}
+}
+
+// A project registered again in the month of its removal gets a chat task
+// of its own: the old registration's closed chat keeps its id.
+func TestPGChatOfARegistration(t *testing.T) {
+	ctx := context.Background()
+	s := pgStore(t, "factoryd_chat_of_registration", "")
+	if err := s.InsertTask(ctx, Task{ID: "t-chat-a-2026-12", Repository: "sf/a@removed-20261210T040326Z", Kind: KindChat, Status: "closed", Objective: "chat"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO projects (name, created_at) VALUES ('a', '2026-12-10T06:20:01Z')`); err != nil {
+		t.Fatal(err)
+	}
+	chat, err := s.EnsureChatTask(ctx, "a", "sf/a", 5, time.Date(2026, 12, 10, 7, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if chat.ID != "t-chat-a-10T062001-2026-12" || chat.Status != "running" || chat.Repository != "sf/a" {
+		t.Fatalf("chat %s %s %s; want t-chat-a-10T062001-2026-12 running on sf/a", chat.ID, chat.Status, chat.Repository)
+	}
+	if old, _, err := s.Task(ctx, "t-chat-a-2026-12"); err != nil || old.Status != "closed" {
+		t.Fatalf("the old chat: %s, %v; want closed", old.Status, err)
 	}
 }

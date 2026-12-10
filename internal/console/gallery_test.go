@@ -124,7 +124,7 @@ func inboxEntries(all []facefixtures.Fixture) []galleryEntry {
 			if birth == factoryd.EventChatBudgetSpent {
 				// the chat stands stopped, so its row offers the fund
 				now := time.Now()
-				chat := factoryd.Task{ID: factoryd.ChatTaskID(labCodeProject.Name, now), Kind: factoryd.KindChat, Status: "running", Repository: facefixtures.Repository,
+				chat := factoryd.Task{ID: factoryd.ChatTaskID(labCodeProject.Name, time.Time{}, now), Kind: factoryd.KindChat, Status: "running", Repository: facefixtures.Repository,
 					BudgetEUR: 5, SpentEUR: 5, Source: factoryd.SourceChat, CreatedAt: now.Add(-10 * 24 * time.Hour)}
 				s.tasks = append(s.tasks, factoryd.BoardTask{Task: chat})
 				s.events = append(s.events, factoryd.Event{At: now.Add(-30 * time.Minute), TaskID: chat.ID, Kind: factoryd.EventChatBudgetSpent,
@@ -330,7 +330,7 @@ func boardEntries(all []facefixtures.Fixture) []galleryEntry {
 		}},
 		{galleryBoard, "status: Fund the chat", func(r *rig) string {
 			s := galleryScene()
-			chat := factoryd.Task{ID: factoryd.ChatTaskID(labCodeProject.Name, now), Kind: factoryd.KindChat, Status: "running", Repository: facefixtures.Repository,
+			chat := factoryd.Task{ID: factoryd.ChatTaskID(labCodeProject.Name, time.Time{}, now), Kind: factoryd.KindChat, Status: "running", Repository: facefixtures.Repository,
 				BudgetEUR: 5, SpentEUR: 5.02, Source: factoryd.SourceChat, CreatedAt: now.Add(-10 * 24 * time.Hour)}
 			s.tasks = []factoryd.BoardTask{{Task: chat}}
 			s.events = []factoryd.Event{{At: now.Add(-30 * time.Minute), TaskID: chat.ID, Kind: factoryd.EventChatBudgetSpent, Actor: factoryd.FactoryDecider,

@@ -47,7 +47,7 @@ func TestChatRecordsTheDecider(t *testing.T) {
 	if filed.Detail["merge_rule"] != "human" {
 		t.Errorf("detail merge_rule = %v, want human", filed.Detail["merge_rule"])
 	}
-	if filed.Detail["chat_task"] != factoryd.ChatTaskID("ai-software-factory-code", time.Now()) {
+	if filed.Detail["chat_task"] != factoryd.ChatTaskID("ai-software-factory-code", time.Time{}, time.Now()) {
 		t.Errorf("detail chat_task = %v, want this month's chat task", filed.Detail["chat_task"])
 	}
 }

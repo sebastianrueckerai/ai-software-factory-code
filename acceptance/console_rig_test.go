@@ -1618,7 +1618,7 @@ func (a *AcceptanceRig) NewestTaskEvents(_ context.Context, tasks []string) (map
 // Chat: the conversations, proposals and spend in memory.
 
 func (a *AcceptanceRig) EnsureChatTask(_ context.Context, name, repository string, budget float64, at time.Time) (factoryd.Task, error) {
-	id := factoryd.ChatTaskID(name, at)
+	id := factoryd.ChatTaskID(name, time.Time{}, at)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for i := range a.tasks {

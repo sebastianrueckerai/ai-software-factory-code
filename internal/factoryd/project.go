@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -320,6 +321,46 @@ func (s *PGStore) EndProjectWork(ctx context.Context, repository, reason string,
 func (s *PGStore) DeleteProject(ctx context.Context, name string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM projects WHERE name = $1`, name)
 	return err
+}
+
+// RetireProjectRows keeps the rows of project name's registration as
+// history under a key no registration holds: in every table, a
+// repository or project column that holds name or repository gets the
+// suffix @removed-<at>. A project registered again under the same name
+// and repository then never meets the old registration's tasks, cases,
+// asks or chat. cloud_resources is left out: its project column names a
+// kind of resource. It says how many rows moved.
+func (s *PGStore) RetireProjectRows(ctx context.Context, name, repository string, at time.Time) (int64, error) {
+	cols, err := queryAll(ctx, s.db, `SELECT c.table_name, c.column_name FROM information_schema.columns c
+		JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name AND t.table_type = 'BASE TABLE'
+		WHERE c.table_schema = current_schema() AND c.column_name IN ('repository', 'project') AND c.table_name <> 'cloud_resources'
+		ORDER BY 1, 2`, nil, func(row rowScanner) (c [2]string, err error) {
+		return c, row.Scan(&c[0], &c[1])
+	})
+	if err != nil {
+		return 0, err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback() // #nosec G104 -- a no-op after the commit
+	suffix := "@removed-" + at.UTC().Format("20060102T150405Z")
+	var n int64
+	for _, c := range cols {
+		table, col := pgx.Identifier{c[0]}.Sanitize(), pgx.Identifier{c[1]}.Sanitize()
+		// #nosec G202 -- table and column are information_schema's names, quoted by pgx
+		res, err := tx.ExecContext(ctx, `UPDATE `+table+` SET `+col+` = `+col+` || $3 WHERE `+col+` IN ($1, $2)`, name, repository, suffix)
+		if err != nil {
+			return 0, fmt.Errorf("%s.%s: %w", c[0], c[1], err)
+		}
+		k, err := res.RowsAffected()
+		if err != nil {
+			return 0, err
+		}
+		n += k
+	}
+	return n, tx.Commit()
 }
 
 // DeleteProjectMirrors removes project's project_mirrors rows, their

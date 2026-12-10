@@ -2179,7 +2179,7 @@ func (s *fakeStore) EnsureChatTask(_ context.Context, name, repository string, b
 	if s.chatErr != nil {
 		return Task{}, s.chatErr
 	}
-	return Task{ID: ChatTaskID(name, at), Kind: KindChat, Repository: repository, BudgetEUR: budget, SpentEUR: s.chatSpent}, nil
+	return Task{ID: ChatTaskID(name, time.Time{}, at), Kind: KindChat, Repository: repository, BudgetEUR: budget, SpentEUR: s.chatSpent}, nil
 }
 
 // ToHuman moves live case id to the human as PGStore.ToHuman does: through

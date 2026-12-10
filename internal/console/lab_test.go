@@ -722,7 +722,7 @@ func assistedScene(now time.Time) labScene {
 	events := []factoryd.Event{
 		{Kind: factoryd.EventCardFiled, TaskID: "t-a2", IssueNumber: 8, Actor: "sebastian", Via: factoryd.ViaChat, At: ago(9 * time.Minute),
 			Detail: map[string]any{"track": "direct", "reason": "a small, clear fix", "title": "Fix the login redirect", "autonomy": "assisted", "merge_rule": "human", "decider": "agent",
-				"chat_task": factoryd.ChatTaskID("ai-software-factory-code", now)}},
+				"chat_task": factoryd.ChatTaskID("ai-software-factory-code", time.Time{}, now)}},
 	}
 	return labScene{autonomy: policy.AutonomyAssisted, tasks: []factoryd.BoardTask{running, moved, waiting}, inbox: 2, open: 1,
 		chat: msgs, events: events, spend: 1.2, chatSpend: 0.18, drawer: "t-a1"}
@@ -2290,7 +2290,7 @@ func roomMoneyScene(now time.Time) labScene {
 // the project's month of 120.00 - 4.10 = 115.90 EUR.
 func roomChatScene(now time.Time) labScene {
 	s := quietScene(now)
-	chat := factoryd.Task{ID: factoryd.ChatTaskID("ai-software-factory-code", now), Kind: factoryd.KindChat, Status: "running", Repository: "sf/code",
+	chat := factoryd.Task{ID: factoryd.ChatTaskID("ai-software-factory-code", time.Time{}, now), Kind: factoryd.KindChat, Status: "running", Repository: "sf/code",
 		BudgetEUR: 5, SpentEUR: 5}
 	q := factoryd.ChatBudgetQuestion(chat)
 	k := labCard(now, 642, "waiting-human", "direct", 2*time.Hour, q.Ask, q.Why)

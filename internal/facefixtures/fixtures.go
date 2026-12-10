@@ -721,7 +721,7 @@ var humanSources = []humanSource{
 		return b.human(group, name, n, factoryd.SourceChat, "sebastian", factoryd.HumanAsk{Q: q, By: "sebastian", Asker: "agent", Via: factoryd.ViaChat}, 35*time.Minute)
 	}, factoryd.BriefFacts{}},
 	{factoryd.SourceChatBudget, func(b *builder, group, name string, n int64) Fixture {
-		chat := factoryd.Task{ID: factoryd.ChatTaskID(Project, b.now), BudgetEUR: 5, SpentEUR: 5.02}
+		chat := factoryd.Task{ID: factoryd.ChatTaskID(Project, time.Time{}, b.now), BudgetEUR: 5, SpentEUR: 5.02}
 		fx := b.filedHuman(group, name, n, factoryd.SourceChatBudget, "", factoryd.ChatBudgetQuestion(chat), 35*time.Minute)
 		fx.Task.Parent, fx.Task.BudgetEUR = chat.ID, chat.BudgetEUR
 		fx.Brief = factoryd.BriefFacts{Name: chat.ID[len(chat.ID)-len("2006-01"):]}

@@ -350,7 +350,9 @@ resources page, a period that recurs and no instant.
   line), `proposal` (id, tool, arguments, description), `applied` (with
   an `undo` token where one exists), then `done`, or `error`, which ends
   it. The loop calls the gateway with purpose `operator` on the project's
-  chat task `t-chat-<name>-<yyyy-mm>` (kind `chat`, capability `chat`, the
+  chat task `t-chat-<name>-<yyyy-mm>` (in the month the project was
+  registered, `t-chat-<name>-<dd>T<hhmmss>-<yyyy-mm>` with the registration's
+  start, so a project registered again gets a chat of its own; kind `chat`, capability `chat`, the
   block's `monthly_eur` as budget, filed by the month's first message,
   which closes the month before's, no card and no workflow; a raise of
   `monthly_eur` reaches the running month, and none lowers a fund). The
@@ -956,8 +958,15 @@ project is open; the project's chat task is no card and does not hold it.
 Its next step ends what the factory still does for the project: it closes the
 chat task, withdraws the live cases and closes every plan without a
 `plan_closed` row, so no pass of the daemon visits the project's deleted
-repository again. Each step is idempotent, so a failed step stops the run and a
-second run finishes the rest. The Job runs the `factoryd` binary from the image
+repository again. Its last step deletes the project's own rows (the project's,
+its mirrors', its images' and its production hold's) and keeps the rest as
+history under the key `<repository>@removed-<time>` (for example
+`demo-app/demo-app@removed-20261210T040326Z`): every row with a `repository`
+or `project` column that names the project, its tasks, events, cases, asks,
+chat and routine rows among them. No registration holds that key, so a project
+registered again under the same name starts with no task, case or chat of the
+old one, and its issue #2 never reaches the old issue #2's task. Each step is
+idempotent, so a failed step stops the run and a second run finishes the rest. The Job runs the `factoryd` binary from the image
 the factoryd Deployment runs, with the Deployment's own values for the
 variables the removal reads. Runbook, from the code repository's root:
 
