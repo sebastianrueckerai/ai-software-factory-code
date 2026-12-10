@@ -163,8 +163,8 @@ func TestDecideTrackAsksTheReviewModelBelowTheBound(t *testing.T) {
 			t.Fatalf("%s at %v: to plan %+v, want the reason %q", tc.label, tc.p, res.ToPlan, want)
 		}
 		if step := timelineStep(t, objects, "t1", StepLabel); step["model"] != tc.by || step["label"] != tc.label || step["p"] != tc.p ||
-			step["bound"] != tc.bound || step["outcome"] != tc.why {
-			t.Fatalf("%s at %v: label step %v, want %q by %s", tc.label, tc.p, step, tc.why, tc.by)
+			step["bound"] != tc.bound || step["decided"] != tc.answer || step["outcome"] != reason {
+			t.Fatalf("%s at %v: label step %v, want %s decided %q", tc.label, tc.p, step, tc.answer, reason)
 		}
 		if len(ll.chats) != len(tc.answers)+1 || ll.chats[0]["model"] != "big" || ll.purposes[0] != policy.PurposeTrack {
 			t.Fatalf("%s at %v: chat calls %v under %v, want the first on big under track", tc.label, tc.p, ll.chats, ll.purposes)

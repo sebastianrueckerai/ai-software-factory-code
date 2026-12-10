@@ -285,8 +285,10 @@ its bound, a purpose the policy leaves out, a failed call, a probability
 outside 0 to 1 and a request over 98,304 bytes (32k tokens at the densest
 text's bytes per token, the most Jev reads; not sent) send the same
 question to the class's review model as a typed answer; the `label`
-timeline step names the alias that answered and why, as `label plan p
-0.55 below 0.70` (a p that reads as its bound at two decimals shows with
+timeline step keeps the label model's `label`, `p` and `bound`, and the
+alias that decided as `model` with its label as `decided`, and its
+`outcome` is `stands` or names that alias and why, as `by big: label plan
+p 0.55 below 0.70` (a p that reads as its bound at two decimals shows with
 as many more as tell them apart, `p 0.6996 below 0.7000`). The
 screener's yes and no read as its verdicts, `clear` and `suspect`:
 `label clear p 0.85 below 0.90`. The card's line is factoryd's: `track

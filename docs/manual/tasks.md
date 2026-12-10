@@ -433,8 +433,9 @@ stands at the step's bound or above, and below it, or with no label model
 in the policy, the class's review model answers the same question as a
 typed answer of the track alone. The step's line names the track and who
 answered: `track plan, p 0.91`, or `track direct, by big: label plan p
-0.55 below 0.70`. A `label` step on the timeline keeps the label, its
-probability and its bound. The step is bound as the gate supervisor's call
+0.55 below 0.70`. A `label` step on the timeline keeps the label model's
+label, its probability and its bound, and the alias that decided with its
+label. The step is bound as the gate supervisor's call
 is, `limits.supervisor_timeout` plus two minutes, and is recorded once: a
 retry answers from it. A `direct` card runs the coder. A `plan` card turns
 plan-track through `BecomePlan`, which tops its budget up to the plan
