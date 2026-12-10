@@ -48,18 +48,13 @@ go vet ./...
 unformatted=$(gofmt -l .)
 if [ -n "$unformatted" ]; then echo "gofmt -w these files:"; echo "$unformatted"; exit 1; fi
 .forgejo/gosec.sh go run "github.com/securego/gosec/v2/cmd/gosec@v$(sed -n 's/^ARG GOSEC_VERSION=//p' Dockerfile.runner)"
-if git rev-parse -q --verify refs/remotes/origin/HEAD >/dev/null; then
-  (cd .forgejo/layers && go run . ../.. refs/remotes/origin/HEAD)
-else
-  echo "the layers check compares against origin/HEAD, which this clone lacks: run git remote set-head origin --auto" >&2
+git rev-parse -q --verify refs/remotes/origin/HEAD >/dev/null || {
+  echo "bash check compares the change with origin/HEAD, which this clone lacks: run git remote set-head origin --auto" >&2
   exit 1
-fi
+}
+go -C .forgejo/layers run . ../.. refs/remotes/origin/HEAD
 [ "${1:-}" = static ] && exit 0
 if [ "${1:-}" = changed ]; then
-  git rev-parse -q --verify refs/remotes/origin/HEAD >/dev/null || {
-    echo "bash check changed tests the change since origin/HEAD, which this clone lacks: run git remote set-head origin --auto, or bash check" >&2
-    exit 1
-  }
   pkgs=$(scripts/affected-packages.sh refs/remotes/origin/HEAD)
   # a change no package reads runs no test: the static checks above were the run
   [ -n "$pkgs" ] || exit 0
