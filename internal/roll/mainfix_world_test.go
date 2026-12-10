@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -224,6 +225,11 @@ func (w *mfWorld) Card(t factoryd.Task) factoryd.Task {
 	if err := w.S.CreateTask(context.Background(), t); err != nil {
 		w.t.Fatal(err)
 	}
+	if t.MergeCommit != "" {
+		if _, err := w.S.DB().ExecContext(context.Background(), `UPDATE tasks SET merge_commit = $2 WHERE id = $1`, t.ID, t.MergeCommit); err != nil {
+			w.t.Fatal(err)
+		}
+	}
 	if t.Gate != "" {
 		if err := w.S.SetGate(context.Background(), t.ID, t.Gate, time.Now()); err != nil {
 			w.t.Fatal(err)
@@ -334,3 +340,5 @@ func (w *mfWorld) FixPull(fix factoryd.Task, merged bool) *forgetest.Issue {
 	w.F.Edit(func() { pr.Pull.Merged = merged; pr.Pull.MergeCommit = mfC1 })
 	return pr
 }
+
+func itoa(n int64) string { return strconv.FormatInt(n, 10) }
