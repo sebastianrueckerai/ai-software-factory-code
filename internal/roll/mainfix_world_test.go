@@ -1,0 +1,262 @@
+package roll_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
+)
+
+const mfRepo = "sf/ai-software-factory-code"
+
+// mfWorkflows records the starts and signals of the cards the roller files.
+type mfWorkflows struct {
+	factoryd.Workflows
+	mu      sync.Mutex
+	started []string
+	signals []string
+}
+
+func (w *mfWorkflows) Start(_ context.Context, id string) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.started = append(w.started, id)
+	return nil
+}
+
+func (w *mfWorkflows) Signal(_ context.Context, id, name string, _ factoryd.TaskSignal) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.signals = append(w.signals, id+" "+name)
+	return nil
+}
+
+func (w *mfWorkflows) Alive(context.Context, string) (bool, error) { return true, nil }
+
+// mfFlux is a Flux Kustomization that never resumes late.
+type mfFlux struct{ suspended bool }
+
+func (f *mfFlux) KustomizationState(context.Context, string, string) (factoryd.FluxState, error) {
+	return factoryd.FluxState{}, nil
+}
+
+func (f *mfFlux) SuspendKustomization(_ context.Context, _, _ string, suspend bool) error {
+	f.suspended = suspend
+	return nil
+}
+
+// mfPolls is a store that lets the roller's Run begin n polls: the call that
+// would start poll n+1 blocks until the context ends, so n polls ran whole.
+type mfPolls struct {
+	factoryd.RollerStore
+	mu    sync.Mutex
+	calls int
+	n     int
+	done  chan struct{}
+	once  sync.Once
+}
+
+func (s *mfPolls) SettleRollRequests(ctx context.Context) ([]factoryd.RollRequest, error) {
+	s.mu.Lock()
+	s.calls++
+	over := s.calls > s.n
+	s.mu.Unlock()
+	if over {
+		s.once.Do(func() { close(s.done) })
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	return s.RollerStore.SettleRollRequests(ctx)
+}
+
+// mfWorld is main's roller on a real database and the fake Forgejo.
+type mfWorld struct {
+	t      *testing.T
+	F      *forgetest.Forgejo
+	Client *factoryd.Forgejo
+	S      *factoryd.PGStore
+	WF     *mfWorkflows
+	Flux   *mfFlux
+	Roller *factoryd.Roller
+}
+
+func mfNewWorld(t *testing.T) *mfWorld {
+	t.Helper()
+	s, err := factoryd.OpenStore(context.Background(), schematest.DSN(t, "roll"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	if _, err := s.DB().ExecContext(context.Background(), `TRUNCATE tasks, cases, case_steps, case_signals, events, intake_events, alerts, policy_versions,
+		policy_activations, holds, task_deps, queue_pauses, roll_requests, rolls, releases, merge_queue, project_rolls RESTART IDENTITY CASCADE`); err != nil {
+		t.Fatal(err)
+	}
+	files, err := policy.ReadDir("../policy/testdata/tree")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree, err := policy.ParseTree(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.RecordPolicy(context.Background(), "mainfix", tree); err != nil {
+		t.Fatal(err)
+	}
+	f := forgetest.New(t)
+	f.AddRepo(mfRepo, nil)
+	f.Grant(mfRepo, f.BotUser, "admin")
+	f.AddToken("actions-token", f.BotUser)
+	client := &factoryd.Forgejo{BaseURL: f.URL, PublicURL: "https://git.example", BotUser: f.BotUser, BotPassword: f.BotPassword,
+		Seeded: map[string]string{policy.SecretCIRegistrar: "actions-token", policy.SecretMerge: "actions-token", policy.SecretGate: "actions-token", policy.SecretChat: "actions-token"}}
+	if _, err := client.EnsureProjectLabels(context.Background(), "sf", "ai-software-factory-code", policy.Tracks{}); err != nil {
+		t.Fatal(err)
+	}
+	o := objectstest.New(t)
+	tl := &factoryd.Timeline{Objects: &objects.S3{Endpoint: o.URL, Region: o.Region, Bucket: o.Bucket, AccessKey: o.AccessKey, SecretKey: o.SecretKey, HTTP: o.Client()}, Store: s, Events: s}
+	w := &mfWorld{t: t, F: f, Client: client, S: s, WF: &mfWorkflows{}, Flux: &mfFlux{}}
+	w.Roller = &factoryd.Roller{Forgejo: client, Store: s, Workflows: w.WF, Timeline: tl, Repo: factoryd.Repo{Owner: "sf", Name: "ai-software-factory-code"},
+		Token: "actions-token", Budget: func() policy.Budget {
+			return policy.Budget{TaskDefaultEUR: 1.5, PlanEUR: 1.5, TaskMaxEUR: 4, DayEUR: 20, MonthEUR: 50}
+		},
+		Scrub: redact.New(), Flux: w.Flux, Poll: time.Hour}
+	return w
+}
+
+// Polls runs the roller's poll n times, each whole.
+func (w *mfWorld) Polls(n int) {
+	w.t.Helper()
+	ps := &mfPolls{RollerStore: w.Roller.Store, n: n, done: make(chan struct{})}
+	r := *w.Roller
+	r.Store, r.Poll = ps, time.Nanosecond
+	ctx, cancel := context.WithCancel(context.Background())
+	end := make(chan struct{})
+	go func() { r.Run(ctx); close(end) }()
+	<-ps.done
+	cancel()
+	<-end
+	*w.Roller = r
+	w.Roller.Store, w.Roller.Poll = ps.RollerStore, time.Hour
+}
+
+// Run adds a push run of main at sha with jobs.
+func (w *mfWorld) Run(status, sha string, jobs ...forgetest.Job) *forgetest.Run {
+	return w.F.AddRun(mfRepo, forgetest.Run{CommitSHA: sha, PrettyRef: "main", Event: "push", TriggerEvent: "push", Status: status, Created: time.Now()}, jobs...)
+}
+
+func (w *mfWorld) Pause() (factoryd.QueuePause, bool) {
+	w.t.Helper()
+	p, ok, err := w.S.QueuePause(context.Background(), mfRepo)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return p, ok
+}
+
+func (w *mfWorld) Task(id string) factoryd.Task {
+	w.t.Helper()
+	tk, ok, err := w.S.Task(context.Background(), id)
+	if err != nil || !ok {
+		w.t.Fatalf("task %s: %v (found %v)", id, err, ok)
+	}
+	return tk
+}
+
+// Issues are the open and closed issues of the repository, oldest first.
+func (w *mfWorld) Issues() []*forgetest.Issue { return w.F.Repo(mfRepo).Issues }
+
+func mfJob(name, status string, attempt int64, log string) forgetest.Job {
+	return forgetest.Job{Name: name, Status: status, Attempt: attempt, Logs: map[string]string{"1": log, "2": log}}
+}
+
+var _ = slices.Contains[[]string]
+var _ = strings.Contains
+
+// Status posts a commit status of context on sha, linked to job i of run.
+func (w *mfWorld) Status(sha, context, state string, run *forgetest.Run, i int) {
+	w.t.Helper()
+	body, _ := json.Marshal(map[string]string{"state": state, "context": context,
+		"target_url": fmt.Sprintf("%s/%s/actions/runs/%d/jobs/%d", w.F.URL, mfRepo, run.Index, i)})
+	req, _ := http.NewRequest(http.MethodPost, w.F.URL+"/api/v1/repos/"+mfRepo+"/statuses/"+sha, bytes.NewReader(body))
+	req.Header.Set("Authorization", "token actions-token")
+	req.Header.Set("Content-Type", "application/json")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil || res.StatusCode != http.StatusCreated {
+		w.t.Fatalf("status: %v %v", res, err)
+	}
+	res.Body.Close()
+}
+
+// Commit commits a file on main and answers the commit.
+func (w *mfWorld) Commit(msg string) string {
+	return w.F.Commit(mfRepo, "main", msg, map[string]string{msg + ".txt": msg})
+}
+
+// Card files a fix-forward card of a red commit with its issue on the forge:
+// t gives the fields it sets.
+func (w *mfWorld) Card(t factoryd.Task) factoryd.Task {
+	w.t.Helper()
+	is := w.F.AddIssue(mfRepo, w.F.BotUser, "Fix main", "red")
+	t.Repository, t.IssueNumber = mfRepo, is.Number
+	if t.ID == "" {
+		t.ID = factoryd.NewTaskID()
+	}
+	if t.Kind == "" {
+		t.Kind, t.Track = "agent", "direct"
+	}
+	if err := w.S.CreateTask(context.Background(), t); err != nil {
+		w.t.Fatal(err)
+	}
+	return w.Task(t.ID)
+}
+
+// PauseOf pauses the queue at run for a fix card that the pause names, red
+// since since.
+func (w *mfWorld) PauseOf(run *forgetest.Run, sha string, since time.Time, fix, revert string) {
+	w.t.Helper()
+	if _, err := w.S.PauseQueue(context.Background(), factoryd.QueuePause{Project: mfRepo, RunID: run.ID, SHA: sha, Since: since, FixTask: fix}); err != nil {
+		w.t.Fatal(err)
+	}
+	if revert != "" {
+		if err := w.S.SetQueuePauseRevert(context.Background(), mfRepo, revert); err != nil {
+			w.t.Fatal(err)
+		}
+	}
+}
+
+func (w *mfWorld) Issue(n int64) *forgetest.Issue {
+	w.t.Helper()
+	for _, is := range w.Issues() {
+		if is.Number == n {
+			return is
+		}
+	}
+	w.t.Fatalf("no issue %d", n)
+	return nil
+}
+
+// Head files a card in the merge queue, waiting for its turn.
+func (w *mfWorld) Head() factoryd.Task {
+	w.t.Helper()
+	t := w.Card(factoryd.Task{Status: "in-review"})
+	if err := w.S.SetGate(context.Background(), t.ID, factoryd.GateMergeQueue, time.Now()); err != nil {
+		w.t.Fatal(err)
+	}
+	if _, err := w.S.DB().ExecContext(context.Background(), `INSERT INTO merge_queue (project, task_id, entered_at) VALUES ($1, $2, now())`, mfRepo, t.ID); err != nil {
+		w.t.Fatal(err)
+	}
+	return t
+}
