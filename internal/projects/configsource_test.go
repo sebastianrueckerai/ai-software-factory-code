@@ -1,5 +1,3 @@
-//go:build projects_policy
-
 package projects_test
 
 import (
