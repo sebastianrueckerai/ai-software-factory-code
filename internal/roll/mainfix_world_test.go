@@ -21,7 +21,11 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
-const mfRepo = "sf/ai-software-factory-code"
+const (
+	mfRepo = "sf/ai-software-factory-code"
+	mfC1   = "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1"
+	mfC3   = "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3"
+)
 
 // mfWorkflows records the starts and signals of the cards the roller files.
 type mfWorkflows struct {
@@ -220,6 +224,11 @@ func (w *mfWorld) Card(t factoryd.Task) factoryd.Task {
 	if err := w.S.CreateTask(context.Background(), t); err != nil {
 		w.t.Fatal(err)
 	}
+	if t.Gate != "" {
+		if err := w.S.SetGate(context.Background(), t.ID, t.Gate, time.Now()); err != nil {
+			w.t.Fatal(err)
+		}
+	}
 	return w.Task(t.ID)
 }
 
@@ -259,4 +268,69 @@ func (w *mfWorld) Head() factoryd.Task {
 		w.t.Fatal(err)
 	}
 	return t
+}
+
+// Pulls are the pull requests of the repository.
+func (w *mfWorld) Pulls() []*forgetest.Issue {
+	var out []*forgetest.Issue
+	for _, is := range w.Issues() {
+		if is.Pull != nil {
+			out = append(out, is)
+		}
+	}
+	return out
+}
+
+// Fork is the bot's fork of the repository.
+func (w *mfWorld) Fork() string {
+	return w.F.BotUser + "/ai-software-factory-code"
+}
+
+// Write commits content to path on main and answers the commit.
+func (w *mfWorld) Write(path, content string) string {
+	return w.F.Commit(mfRepo, "main", "write "+path, map[string]string{path: content})
+}
+
+// mfStore lets a test run code or fail a call at the roller's store.
+type mfStore struct {
+	factoryd.RollerStore
+	onCreateTask       func(t factoryd.Task) error
+	onSetQueuePauseRev func() error
+}
+
+func (s *mfStore) CreateTask(ctx context.Context, t factoryd.Task) error {
+	if s.onCreateTask != nil {
+		if err := s.onCreateTask(t); err != nil {
+			return err
+		}
+	}
+	return s.RollerStore.CreateTask(ctx, t)
+}
+
+func (s *mfStore) SetQueuePauseRevert(ctx context.Context, project, taskID string) error {
+	if s.onSetQueuePauseRev != nil {
+		if err := s.onSetQueuePauseRev(); err != nil {
+			return err
+		}
+	}
+	return s.RollerStore.SetQueuePauseRevert(ctx, project, taskID)
+}
+
+// Hook puts the roller's store behind an mfStore.
+func (w *mfWorld) Hook() *mfStore {
+	h := &mfStore{RollerStore: w.Roller.Store}
+	w.Roller.Store = h
+	return h
+}
+
+// FixPull files a pull request of a fix card on the forge and sets it on the card.
+func (w *mfWorld) FixPull(fix factoryd.Task, merged bool) *forgetest.Issue {
+	w.t.Helper()
+	w.F.Commit(mfRepo, "fix-"+fix.ID, "fix", map[string]string{"fix.txt": "fix"})
+	pr := w.F.AddPull(mfRepo, mfRepo, "fix-"+fix.ID, "main", w.F.BotUser, "the fix")
+	if _, err := w.S.DB().ExecContext(context.Background(), `UPDATE tasks SET pr_number = $2 WHERE id = $1`, fix.ID, pr.Number); err != nil {
+		w.t.Fatal(err)
+	}
+	w.F.Edit(func() { pr.Pull.Merged = merged; pr.Pull.MergeCommit = mfC1 })
+	return pr
 }
