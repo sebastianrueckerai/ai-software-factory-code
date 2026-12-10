@@ -60,7 +60,7 @@ func Drop() Fault {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		conn, _, err := w.(http.Hijacker).Hijack()
 		if err == nil {
-			conn.Close()
+			_ = conn.Close() // the client sees the dropped connection
 		}
 	}
 }
@@ -69,7 +69,7 @@ func Drop() Fault {
 func Truncate() Fault {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Length", "10")
-		io.WriteString(w, "abc")
+		_, _ = io.WriteString(w, "abc") // the client sees the cut body
 		w.(http.Flusher).Flush()
 		panic(http.ErrAbortHandler)
 	}
@@ -157,7 +157,7 @@ func (s *Store) serve(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "NoSuchKey", http.StatusNotFound)
 			return
 		}
-		w.Write(b)
+		_, _ = w.Write(b) // a failed write reaches the client as a cut body
 	case http.MethodDelete:
 		delete(s.objects, key)
 		w.WriteHeader(http.StatusNoContent)
