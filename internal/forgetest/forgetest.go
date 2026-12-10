@@ -41,6 +41,7 @@ type Forgejo struct {
 	mu       sync.Mutex
 	requests []Request
 	handlers *http.ServeMux
+	specs    map[string]http.HandlerFunc // what Handle set, by pattern
 	routes   *http.ServeMux
 	users    map[string]*User
 	tokens   map[string]*Token // by secret
@@ -136,7 +137,23 @@ func New(t testing.TB) *Forgejo {
 func (f *Forgejo) Handle(pattern string, h http.HandlerFunc) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.specs == nil {
+		f.specs = map[string]http.HandlerFunc{}
+	}
+	f.specs[pattern] = h
 	f.handlers.HandleFunc(pattern, h)
+}
+
+// Unhandle ends what Handle or Fail set for pattern: its requests reach
+// the fake again.
+func (f *Forgejo) Unhandle(pattern string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.specs, pattern)
+	f.handlers = http.NewServeMux()
+	for p, h := range f.specs {
+		f.handlers.HandleFunc(p, h)
+	}
 }
 
 // Fail answers the requests that pattern matches with the status and body.

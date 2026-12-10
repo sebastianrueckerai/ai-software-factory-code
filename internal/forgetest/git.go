@@ -87,6 +87,19 @@ func (s *store) rev(full, ref string) string {
 	return out
 }
 
+// treeRev is the tree ref names, a commit's or a tree's own sha, "" when
+// there is none.
+func (s *store) treeRev(full, ref string) string {
+	if ref == "" {
+		return ""
+	}
+	out, err := s.git(full, "rev-parse", "-q", "--verify", ref+"^{tree}")
+	if err != nil {
+		return ""
+	}
+	return out
+}
+
 // branch is the head of the branch, "" when there is none.
 func (s *store) branch(full, name string) string { return s.rev(full, "refs/heads/"+name) }
 

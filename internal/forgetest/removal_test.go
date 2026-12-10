@@ -78,3 +78,21 @@ func TestASiteAdminDeletesPackagesOrganizationsAndUsers(t *testing.T) {
 		t.Fatal("the user or its tokens are left")
 	}
 }
+
+// A pattern that Fail set answers 500 until Unhandle gives it back to the fake.
+func TestUnhandleGivesAFailedRouteBackToTheFake(t *testing.T) {
+	f := forgetest.New(t)
+	f.AddOrg("acme", f.BotUser)
+	f.Fail("GET /api/v1/orgs/acme", http.StatusInternalServerError, `{"message":"boom"}`)
+	f.Fail("GET /api/v1/orgs/other", http.StatusInternalServerError, `{"message":"boom"}`)
+	if code, _ := call(t, f, http.MethodGet, "/api/v1/orgs/acme", nil); code != 500 {
+		t.Fatalf("failed route: %d, want 500", code)
+	}
+	f.Unhandle("GET /api/v1/orgs/acme")
+	if code, _ := call(t, f, http.MethodGet, "/api/v1/orgs/acme", nil); code != 200 {
+		t.Fatalf("after Unhandle: %d, want 200", code)
+	}
+	if code, _ := call(t, f, http.MethodGet, "/api/v1/orgs/other", nil); code != 500 {
+		t.Fatalf("another failed route: %d, want 500", code)
+	}
+}
