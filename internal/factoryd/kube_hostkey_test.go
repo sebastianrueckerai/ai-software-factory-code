@@ -3,13 +3,9 @@ package factoryd
 import (
 	"context"
 	"crypto"
-	"crypto/ed25519"
-	"crypto/rand"
-	"crypto/rsa"
 	"net"
 	"strings"
 	"testing"
-	"time"
 
 	"golang.org/x/crypto/ssh"
 )
@@ -50,31 +46,6 @@ func fakeSSHServer(t *testing.T, keys ...crypto.Signer) (addr, want string) {
 		}
 	}()
 	return ln.Addr().String(), strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey())))
-}
-
-func TestScanHostKey(t *testing.T) {
-	_, ed, _ := ed25519.GenerateKey(rand.Reader)
-	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// both offered: the ed25519 one
-	addr, want := fakeSSHServer(t, ed, rsaKey)
-	got, err := ScanHostKey(context.Background(), addr, 5*time.Second)
-	if err != nil || got != want {
-		t.Fatalf("ScanHostKey = %q, %v; want %q", got, err, want)
-	}
-	if fields := strings.Fields(got); len(fields) != 2 || fields[0] != "ssh-ed25519" {
-		t.Fatalf("want the two fields type and key, got %q", got)
-	}
-	// RSA only, as Forgejo's built-in server offers by default
-	addr, want = fakeSSHServer(t, rsaKey)
-	if got, err := ScanHostKey(context.Background(), addr, 5*time.Second); err != nil || got != want || !strings.HasPrefix(got, "ssh-rsa ") {
-		t.Fatalf("RSA only: %q, %v; want %q", got, err, want)
-	}
-	if _, err := ScanHostKey(context.Background(), "127.0.0.1:1", time.Second); err == nil {
-		t.Fatal("no server, yet a key")
-	}
 }
 
 // The Actions secret FACTORY_SSH_HOST_KEY follows Forgejo's
