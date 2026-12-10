@@ -192,3 +192,38 @@ func TestTheWatchLoadsTheHeadAtEachIntervalUntilItsContextEnds(t *testing.T) {
 		t.Fatal("the watch outlived its context")
 	}
 }
+
+func TestOpenCardsAreTheUnfinishedAgentCardsOfTheProjectsInForceWithTheirProcess(t *testing.T) {
+	ctx := context.Background()
+	rig := newPolicyRig(t)
+	tree, err := policy.ParseTree(policyFixture(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := rig.store.RecordPolicy(ctx, "open-cards", tree); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rig.store.DB().ExecContext(ctx, `INSERT INTO tasks (id, budget_eur, spent_eur, status, repository, kind, source, track, process, issue_number, finished_at) VALUES
+		('t-plan', 1, 0, 'queued', 'linkshort/linkshort', 'agent', 'webhook', 'plan', 'spec', 2, NULL),
+		('t-own', 1, 0, 'running', 'demo-app/demo-app', 'agent', 'webhook', 'direct', 'maintenance', 3, NULL),
+		('t-inherits', 1, 0, 'running', 'demo-app/demo-app', 'agent', 'webhook', 'direct', NULL, 4, NULL),
+		('t-done', 1, 0, 'done', 'linkshort/linkshort', 'agent', 'webhook', 'direct', 'spec', 5, now()),
+		('t-failed', 1, 0, 'failed', 'linkshort/linkshort', 'agent', 'webhook', 'direct', 'spec', 6, now()),
+		('t-stranger', 1, 0, 'queued', 'stranger/repo', 'agent', 'webhook', 'direct', 'spec', 7, NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	got, err := rig.store.OpenCardsByTrack(ctx)
+	want := []factoryd.OpenCard{
+		{Project: "linkshort", Track: "plan", Process: "spec", Issue: 2},
+		{Project: "demo-app", Track: "direct", Process: "maintenance", Issue: 3},
+		{Project: "demo-app", Track: "direct", Process: "maintenance", Issue: 4},
+	}
+	if err != nil || len(got) != len(want) {
+		t.Fatalf("OpenCardsByTrack = %+v, %v, want %+v", got, err, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("card %d = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+}
