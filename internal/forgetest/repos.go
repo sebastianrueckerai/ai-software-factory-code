@@ -123,6 +123,27 @@ func (f *Forgejo) Commit(full, branch, message string, files map[string]string) 
 	return sha
 }
 
+// CommitSymlink commits a symbolic link at path to target on branch of
+// full, on top of its head, and answers the commit.
+func (f *Forgejo) CommitSymlink(full, branch, message, path, target string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r := f.repos[full]
+	parent := f.git.branch(full, branch)
+	if parent == "" {
+		parent = f.git.branch(full, r.DefaultBranch)
+	}
+	sha, err := f.git.write(full, parent, []change{{Path: path, Content: []byte(target), Mode: "120000"}}, message, "", "")
+	if err == nil {
+		err = f.git.setRef(full, "refs/heads/"+branch, sha)
+	}
+	if err != nil {
+		f.fatalf("%v", err)
+	}
+	f.refreshPulls()
+	return sha
+}
+
 // Branch is the head of branch in full, "" when there is none.
 func (f *Forgejo) Branch(full, branch string) string {
 	f.mu.Lock()

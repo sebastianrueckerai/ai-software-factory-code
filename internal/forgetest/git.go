@@ -202,10 +202,12 @@ func (s *store) tree(full, ref, dir string, recursive bool) ([]entry, bool) {
 	return es, true
 }
 
-// change is one file a commit writes; a nil Content deletes the file.
+// change is one file a commit writes; a nil Content deletes the file. Mode
+// is the git mode, 100644 when empty.
 type change struct {
 	Path    string
 	Content []byte
+	Mode    string
 }
 
 // write commits changes on top of parent ("" for a first commit) and
@@ -236,7 +238,8 @@ func (s *store) write(full, parent string, changes []change, message, author, em
 		if err != nil {
 			return "", err
 		}
-		if _, err := s.run(dir, env, nil, "update-index", "--add", "--cacheinfo", "100644,"+blob+","+c.Path); err != nil {
+		mode := cmpOr(c.Mode, "100644")
+		if _, err := s.run(dir, env, nil, "update-index", "--add", "--cacheinfo", mode+","+blob+","+c.Path); err != nil {
 			return "", err
 		}
 	}
