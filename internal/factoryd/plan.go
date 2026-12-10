@@ -76,14 +76,12 @@ const (
 )
 
 // The plan's caps: a card's directories and acceptance items, the
-// questions, the outline's parts, and a question's and an outline part's
-// length in runes.
+// questions and the outline's parts.
 const (
 	maxCardDirs       = 10
 	MaxCardAcceptance = policy.MaxCardAcceptance
 	maxQuestions      = 5
 	maxOutline        = 10
-	maxOutlinePart    = 100
 )
 
 // Plan is the planner's answer: one fenced json block of its last message.
@@ -555,7 +553,7 @@ func roundCards(p Plan) []PlanCard {
 }
 
 // outlineFindings are the outline's findings: at most maxOutline parts,
-// each one line of at most maxOutlinePart characters.
+// each one line.
 func outlineFindings(outline []string) []string {
 	var out []string
 	if len(outline) > maxOutline {
@@ -565,8 +563,8 @@ func outlineFindings(outline []string) []string {
 		switch {
 		case strings.TrimSpace(part) == "":
 			out = append(out, fmt.Sprintf("plan: outline part %d is empty", i+1))
-		case utf8.RuneCountInString(part) > maxOutlinePart || strings.ContainsAny(part, "\r\n"):
-			out = append(out, fmt.Sprintf("plan: outline part %d: one line of at most %d characters", i+1, maxOutlinePart))
+		case strings.ContainsAny(part, "\r\n"):
+			out = append(out, fmt.Sprintf("plan: outline part %d: one line", i+1))
 		}
 	}
 	return out
@@ -706,6 +704,10 @@ func PromiseOf(c PlanCriterion) string {
 // PromiseLine is criterion c's promise as a list on the face shows it:
 // cut to promiseShown characters.
 func PromiseLine(c PlanCriterion) string { return wordCut(PromiseOf(c), promiseShown) }
+
+// OutlineLine is an outline part as the face shows it: cut to outlineShown
+// characters.
+func OutlineLine(part string) string { return wordCut(part, outlineShown) }
 
 // acceptanceFindings are a card's acceptance criteria's findings, the
 // plan card's and the ready check's alike, on the item lines as cardFacts

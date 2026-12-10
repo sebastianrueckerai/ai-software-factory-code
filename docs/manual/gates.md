@@ -891,7 +891,8 @@ the leaving card's brief lists each part with the card that does it, so
 its session leaves that work alone, and the other card's brief names the
 work left to it and the card that leaves it. A plan bigger than
 one round of cards runs in rounds: the answer carries an `outline` of
-the parts its later rounds plan, one line each, and the planner files
+the parts its later rounds plan, one line each of any length, which the
+plan's drawer shortens to 100 characters, and the planner files
 the first round's cards. `Plan.Round` and each card's `round` are
 factoryd's stamps, the round the revision files. A later round's answer
 holds only its own cards: factoryd keeps the settled cards of the

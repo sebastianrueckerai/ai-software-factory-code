@@ -55,8 +55,8 @@ func TestPromiseIsChecked(t *testing.T) {
 	}
 }
 
-// The face shortens a promise to 80 characters and a choice's change line to 100, cut at a word and
-// marked with "…". The plan keeps both whole.
+// The face shortens a promise to 80 characters, and a choice's change line and an outline part to 100,
+// cut at a word and marked with "…". The plan keeps them whole.
 func TestFaceShortensLongPlanText(t *testing.T) {
 	long := strings.Repeat("word ", 30)
 	if got, want := PromiseLine(PlanCriterion{Promise: long}), strings.Repeat("word ", 15)+"word…"; got != want {
@@ -64,6 +64,12 @@ func TestFaceShortensLongPlanText(t *testing.T) {
 	}
 	if got := PromiseLine(PlanCriterion{Promise: "The links redirect."}); got != "The links redirect." {
 		t.Errorf("a short promise shows %q, want it whole", got)
+	}
+	if got, want := OutlineLine(long), strings.Repeat("word ", 19)+"word…"; got != want {
+		t.Errorf("an outline part of 150 characters shows %q, want %q", got, want)
+	}
+	if got := OutlineLine("the console's own use of the API"); got != "the console's own use of the API" {
+		t.Errorf("a short outline part shows %q, want it whole", got)
 	}
 	f := Facts{Case: Case{Facts: map[string]any{"choices": []any{"Oldest first", "Newest first"}, "changes": []any{long, "weeks[0] is this week"}}}}
 	for _, tc := range []struct{ key, want string }{

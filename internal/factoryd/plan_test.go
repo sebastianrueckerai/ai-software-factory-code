@@ -360,8 +360,8 @@ func TestValidatePlanUnderTheShape(t *testing.T) {
 	}
 }
 
-// The outline holds at most ten parts, each one line of at most a hundred
-// characters, counted in runes.
+// The outline holds at most ten parts, each one line of any length: the
+// face shortens a long part.
 func TestValidatePlanOutline(t *testing.T) {
 	for name, tc := range map[string]struct {
 		outline []string
@@ -369,12 +369,11 @@ func TestValidatePlanOutline(t *testing.T) {
 	}{
 		"eleven parts":  {slices.Repeat([]string{"a part"}, 11), []string{"plan: outline: 11 parts, want at most 10"}},
 		"empty part":    {[]string{"a", ""}, []string{"plan: outline part 2 is empty"}},
-		"long part":     {[]string{strings.Repeat("x", 101)}, []string{"plan: outline part 1: one line of at most 100 characters"}},
-		"two lines":     {[]string{"a\nb"}, []string{"plan: outline part 1: one line of at most 100 characters"}},
+		"long part":     {[]string{strings.Repeat("x", 300)}, nil},
+		"two lines":     {[]string{"a\nb"}, []string{"plan: outline part 1: one line"}},
 		"blanks":        {[]string{"  "}, []string{"plan: outline part 1 is empty"}},
 		"a return":      {[]string{"\r"}, []string{"plan: outline part 1 is empty"}},
-		"return inside": {[]string{"a\rb"}, []string{"plan: outline part 1: one line of at most 100 characters"}},
-		"100 runes":     {[]string{strings.Repeat("é", 100)}, nil},
+		"return inside": {[]string{"a\rb"}, []string{"plan: outline part 1: one line"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := roundOne()

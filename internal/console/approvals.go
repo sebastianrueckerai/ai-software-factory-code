@@ -372,7 +372,10 @@ func (k *approvalCard) scrubLayers(hosts []string) {
 // round's extra promises.
 func (k *approvalCard) planOf() {
 	p := k.Plan
-	k.PlanSummary, k.PlanRows, k.PlanStill = p.Summary, factoryd.PlanRows(p), p.Outline
+	k.PlanSummary, k.PlanRows = p.Summary, factoryd.PlanRows(p)
+	for _, part := range p.Outline {
+		k.PlanStill = append(k.PlanStill, factoryd.OutlineLine(part))
+	}
 	if p.Spec != nil {
 		k.PlanOutcome, k.PlanGlossary = p.Spec.Outcome, p.Spec.Glossary
 	}

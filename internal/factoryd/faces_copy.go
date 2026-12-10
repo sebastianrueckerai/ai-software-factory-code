@@ -591,11 +591,12 @@ func endSentence(s string) string {
 }
 
 // The face shows at most promiseShown characters of a criterion's promise
-// in a list and changeShown of a plan choice's change line. The plan keeps
-// both whole.
+// in a list, changeShown of a plan choice's change line and outlineShown of
+// an outline part. The plan keeps them whole.
 const (
 	promiseShown = 80
 	changeShown  = 100
+	outlineShown = 100
 )
 
 // wordCut is s cut at a word to n runes and marked "…" when it is longer.

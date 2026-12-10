@@ -371,7 +371,8 @@ builds it. It runs first on every planner path, once per head, and before
 the first session of a direct card filed from an issue (`webhook`) that
 holds no memory. Its filing, `file_map`, refuses a map without a
 directory, a memory without a place and a place without a range or an
-excerpt, and replaces the memory. The `planner` class and the `coder` class
+excerpt, and replaces the memory. It cuts a line past its bound and
+refuses none for its length. The `planner` class and the `coder` class
 both list `file_map`, and only this step's profile offers it, so no
 coding session sees it. A card the project agent files with
 `new_card`'s `memory`, places the chat read with `file`, holds those
