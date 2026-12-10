@@ -141,17 +141,19 @@ func TestReadOnlyStepsCannotWrite(t *testing.T) {
 	}
 }
 
-// stepClass is the policy class each session step runs as.
-var stepClass = map[string]string{
-	"coding": "coder", "coding-card": "coder", "prover": policy.ClassProver,
-	"planner-spec": "planner", "planner-criteria": "planner", "planner-cards": "planner", "planner-replan": "planner", "planner-revert": "planner",
-	"repo-map": "planner", "screening": "analyzer",
+// stepClasses are the policy classes each session step runs as: the
+// exploration step runs on a plan card and on a direct card filed from an
+// issue.
+var stepClasses = map[string][]string{
+	"coding": {"coder"}, "coding-card": {"coder"}, "prover": {policy.ClassProver},
+	"planner-spec": {"planner"}, "planner-criteria": {"planner"}, "planner-cards": {"planner"}, "planner-replan": {"planner"}, "planner-revert": {"planner"},
+	"repo-map": {"planner", "coder"}, "screening": {"analyzer"},
 }
 
 // shippedClassTools are the gateway tools of the session classes in the
 // infra repository's factory/policy.yaml.
 var shippedClassTools = map[string][]string{
-	"coder": {"analyze_image", "cloud_prices", "commission_server", "delegate", "deployment_health", "digest", "escalate", "fal_run", "file_repro", "list_resources",
+	"coder": {"analyze_image", "cloud_prices", "commission_server", "delegate", "deployment_health", "digest", "escalate", "fal_run", "file_map", "file_repro", "list_resources",
 		"manual", "release_resource", "remember", "replicate_predict", "request_close", "request_cut", "request_info", "request_tool", "resource_request_status", "ssh_certificate",
 		"web_scrape", "web_search"},
 	"analyzer":         {"analyze_image", "deployment_health", "digest", "escalate", "file_screening", "manual", "request_info", "web_scrape", "web_search"},
@@ -238,13 +240,29 @@ func TestCodingDropsTheEightTools(t *testing.T) {
 	}
 }
 
+// The coder class lists file_map for the exploration step of a direct card,
+// and no coding session is offered it.
+func TestCodingIsNotOfferedFileMap(t *testing.T) {
+	coder := shippedClassTools["coder"]
+	for _, step := range []string{"coding", "coding-card"} {
+		if got := prompts.Offered(step, coder, policy.StepChange{}); slices.Contains(got, policy.ToolFileMap) {
+			t.Errorf("step %s is offered %q", step, got)
+		}
+	}
+	if got := prompts.Offered("repo-map", coder, policy.StepChange{}); !slices.Contains(got, policy.ToolFileMap) {
+		t.Errorf("repo-map on a coder card is offered %q, want file_map among them", got)
+	}
+}
+
 // Every gateway tool a session step names is one its shipped class lists:
 // the class is the ceiling, the profile the offer.
 func TestProfileToolsAreListedByAClass(t *testing.T) {
 	for step, p := range sessionProfiles(t) {
-		for _, tool := range p.Tools.Gateway {
-			if !slices.Contains(shippedClassTools[stepClass[step]], tool) {
-				t.Errorf("step %s names %s, which its class %s does not list", step, tool, stepClass[step])
+		for _, class := range stepClasses[step] {
+			for _, tool := range p.Tools.Gateway {
+				if !slices.Contains(shippedClassTools[class], tool) {
+					t.Errorf("step %s names %s, which its class %s does not list", step, tool, class)
+				}
 			}
 		}
 	}
@@ -255,20 +273,22 @@ func TestProfileToolsAreListedByAClass(t *testing.T) {
 func TestOfferedMatchesTheHarness(t *testing.T) {
 	d := shippedDocument()
 	for step := range sessionProfiles(t) {
-		allowed := d.Tools([]string{stepClass[step]}, false)
 		cfg, err := prompts.SessionConfig(step, policy.StepChange{})
 		if err != nil {
 			t.Fatalf("step %s: %v", step, err)
 		}
 		permission := cfg["permission"].(map[string]any)
-		var undenied []string
-		for _, tool := range allowed {
-			if permission["factory-tools_"+tool] != "deny" {
-				undenied = append(undenied, tool)
+		for _, class := range stepClasses[step] {
+			allowed := d.Tools([]string{class}, false)
+			var undenied []string
+			for _, tool := range allowed {
+				if permission["factory-tools_"+tool] != "deny" {
+					undenied = append(undenied, tool)
+				}
 			}
-		}
-		if got := prompts.Offered(step, allowed, policy.StepChange{}); !slices.Equal(got, undenied) || len(got) == 0 {
-			t.Errorf("step %s: Offered = %q, the harness leaves %q", step, got, undenied)
+			if got := prompts.Offered(step, allowed, policy.StepChange{}); !slices.Equal(got, undenied) || len(got) == 0 {
+				t.Errorf("step %s as %s: Offered = %q, the harness leaves %q", step, class, got, undenied)
+			}
 		}
 	}
 }
