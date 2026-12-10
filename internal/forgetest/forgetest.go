@@ -52,6 +52,9 @@ type Forgejo struct {
 	sessions map[string]string    // web session cookie -> login
 	attach   map[string][]byte
 	nextID   int64
+	hooks    *http.ServeMux // what Before set, by pattern
+	hooked   map[string]*hook
+	sources  []*GitHub
 	clock    time.Time
 }
 
@@ -316,7 +319,13 @@ func (f *Forgejo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	f.requests = append(f.requests, req)
 	h, pattern := f.handlers.Handler(r)
+	hooks := f.hooks
 	f.mu.Unlock()
+	if hooks != nil {
+		if hook, p := hooks.Handler(r); p != "" {
+			hook.ServeHTTP(w, r)
+		}
+	}
 	if pattern != "" {
 		h.ServeHTTP(w, r)
 		return
