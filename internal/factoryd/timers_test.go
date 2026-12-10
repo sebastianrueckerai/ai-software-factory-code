@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -423,13 +424,15 @@ func TestATimerWaitsForAKnownThing(t *testing.T) {
 			t.Fatalf("a timer that waits for %s: %v", waits, err)
 		}
 	}
-	_, err := s.AddChatTimer(t.Context(), "sf/wake", "sebastian", 1, clock.Add(time.Minute), "n", "", "later")
-	if err == nil || !strings.Contains(err.Error(), "chat_timers_waits_for_check") {
-		t.Fatalf("a timer that waits for later = %v, want the column's check", err)
+	for _, waits := range []string{"later", "card"} {
+		_, err := s.AddChatTimer(t.Context(), "sf/wake", "sebastian", 1, clock.Add(time.Minute), "n", "t-1", waits)
+		if err == nil || !strings.Contains(err.Error(), "chat_timers_waits_for_check") {
+			t.Fatalf("a timer that waits for %s = %v, want the column's check", waits, err)
+		}
 	}
 	var n int
-	if err := s.db.QueryRowContext(t.Context(), `SELECT count(*) FROM chat_timers WHERE waits_for = 'later'`).Scan(&n); err != nil || n != 0 {
-		t.Fatalf("%d rows wait for later (%v), want none", n, err)
+	if err := s.db.QueryRowContext(t.Context(), `SELECT count(*) FROM chat_timers WHERE waits_for NOT IN ('time', 'human')`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("%d rows wait for another thing (%v), want none", n, err)
 	}
 }
 
@@ -550,4 +553,58 @@ func (f failingCursor) WakeCursor(ctx context.Context, repository string) (int64
 		return 0, fmt.Errorf("the cursor is down")
 	}
 	return f.WakeStore.WakeCursor(ctx, repository)
+}
+
+// The removal narrows a table the release before wrote: a timer that
+// waited for its card waits for its time, of a thread's timers on one card
+// the newest stays, and the timers that name no card all stay.
+func TestTheTimerRemovalLeavesOneTimerPerThreadAndCard(t *testing.T) {
+	_, s, _, clock := newWakeRig(t, nil)
+	ctx := t.Context()
+	if _, err := s.db.ExecContext(ctx, `DROP INDEX chat_timers_thread_card;
+		ALTER TABLE chat_timers DROP CONSTRAINT chat_timers_waits_for_check;
+		ALTER TABLE chat_timers ADD CONSTRAINT chat_timers_waits_for_check CHECK (waits_for IN ('card', 'time', 'human'))`); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []struct {
+		conv              int64
+		note, task, waits string
+	}{
+		{1, "old t-1", "t-1", "card"}, {1, "new t-1", "t-1", "human"}, {2, "t-1 elsewhere", "t-1", "card"},
+		{1, "free a", "", "time"}, {1, "free b", "", "time"},
+	} {
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO chat_timers (repository, login, conversation, due_at, note, task_id, waits_for)
+			VALUES ('sf/wake', 'sebastian', $1, $2, $3, nullif($4, ''), $5)`, r.conv, clock.Add(time.Hour), r.note, r.task, r.waits); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file, err := os.ReadFile("../schema/migrations/factoryd/20261210120100_chat_timer_card_removal.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, string(file)); err != nil {
+		t.Fatalf("the removal: %v", err)
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT conversation, coalesce(task_id, ''), note, waits_for FROM chat_timers ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var got []string
+	for rows.Next() {
+		var conv int64
+		var task, note, waits string
+		if err := rows.Scan(&conv, &task, &note, &waits); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, fmt.Sprintf("%d %s %s %s", conv, task, note, waits))
+	}
+	want := []string{"1 t-1 new t-1 human", "2 t-1 t-1 elsewhere time", "1  free a time", "1  free b time"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("the timers after the removal = %q, want %q", got, want)
+	}
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO chat_timers (repository, login, conversation, due_at, note, task_id, waits_for)
+		VALUES ('sf/wake', 'sebastian', 1, now(), 'second t-1', 't-1', 'time')`); err == nil || !strings.Contains(err.Error(), "chat_timers_thread_card") {
+		t.Fatalf("a second timer of thread 1 on t-1 = %v, want the unique index", err)
+	}
 }

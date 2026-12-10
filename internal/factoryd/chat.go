@@ -857,7 +857,8 @@ func (s *PGStore) RemoveChatWatch(ctx context.Context, repository, login, taskID
 // conversation with its note at due, waiting for waitsFor, one of
 // TimerWaits: the column's check refuses any other value. A timer with a
 // taskID is bound to that card and replaces the thread's timer on the
-// card, whose note it answers as replaced. The replaced timer's slot is
+// card in place (the unique index chat_timers_thread_card), whose note it
+// answers as replaced. The replaced timer's slot is
 // inside the cap.
 func (s *PGStore) AddChatTimer(ctx context.Context, repository, login string, conversation int64, due time.Time, note, taskID, waitsFor string) (replaced string, err error) {
 	var n int
@@ -871,12 +872,14 @@ func (s *PGStore) AddChatTimer(ctx context.Context, repository, login string, co
 		return "", wakeCapped(n)
 	}
 	err = s.db.QueryRowContext(ctx, `WITH old AS (
-			DELETE FROM chat_timers WHERE repository = $1 AND login = $2 AND conversation = $3 AND task_id = $6 RETURNING note
+			SELECT note FROM chat_timers WHERE repository = $1 AND login = $2 AND conversation = $3 AND task_id = $6
 		), added AS (
 			INSERT INTO chat_timers (repository, login, conversation, due_at, note, task_id, waits_for)
 			VALUES ($1, $2, $3, $4, $5, nullif($6, ''), $7)
+			ON CONFLICT (repository, login, conversation, task_id) DO UPDATE
+			SET due_at = EXCLUDED.due_at, note = EXCLUDED.note, waits_for = EXCLUDED.waits_for, created_at = now()
 		)
-		SELECT coalesce((SELECT note FROM old LIMIT 1), '')`, repository, login, conversation, due, note, taskID, waitsFor).Scan(&replaced)
+		SELECT coalesce((SELECT note FROM old), '')`, repository, login, conversation, due, note, taskID, waitsFor).Scan(&replaced)
 	return replaced, err
 }
 
