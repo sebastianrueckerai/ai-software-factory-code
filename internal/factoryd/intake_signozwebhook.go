@@ -860,16 +860,11 @@ func cronJobOf(job string) string {
 }
 
 // rowLabel is the alert label key on row: the labels ride the row's detail
-// as the firing carried them.
+// as the firing carried them, read back from its JSON.
 func rowLabel(row Alert, key string) string {
-	switch l := row.Detail["labels"].(type) {
-	case map[string]string:
-		return l[key]
-	case map[string]any:
-		s, _ := l[key].(string)
-		return s
-	}
-	return ""
+	l, _ := row.Detail["labels"].(map[string]any)
+	s, _ := l[key].(string)
+	return s
 }
 
 // RolloutPass raises an alert, through take as a SigNoz alert would, on
