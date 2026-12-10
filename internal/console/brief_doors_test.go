@@ -172,7 +172,7 @@ func TestEveryFilingDoorChecksTheBrief(t *testing.T) {
 				return 42, nil
 			}
 			results, _ := agentCalls(t, r, g, chatPath, "escalate", jsonOf(t, map[string]any{"ask": b.Title, "why": b.Why, "info": "i", "recommendation": "r",
-				"choices": []string{"Narrow it", "Leave it"}}))
+				"choices": []string{"Narrow it", "Leave it"}, "choice": "Narrow it"}))
 			if len(filed) == 0 {
 				return results[0], "", ""
 			}
@@ -614,7 +614,7 @@ func TestEveryToolKeepsItsRefusedCall(t *testing.T) {
 			return r, g, &filed
 		}
 		const info, rec = "The cache drops entries under load.\n\nA restart brings them back.", "Narrow it: the logs of run 12 show the drops."
-		refusedAsk := jsonOf(t, map[string]any{"ask": "Should the cache keep its entries?", "why": badWhy, "info": info, "recommendation": rec, "choices": []string{"Keep them", "Drop them"}})
+		refusedAsk := jsonOf(t, map[string]any{"ask": "Should the cache keep its entries?", "why": badWhy, "info": info, "recommendation": rec, "choices": []string{"Keep them", "Drop them"}, "choice": "Keep them"})
 		r, g, filed := rig(t)
 		results, _ := agentRounds(t, r, g, chatPath, []string{"escalate", refusedAsk}, []string{"escalate", `{"why":"` + goodWhy + `"}`})
 		if len(results) != 2 || results[0] != whyNo+kept || len(*filed) != 1 {
@@ -626,7 +626,7 @@ func TestEveryToolKeepsItsRefusedCall(t *testing.T) {
 
 		r, g, filed = rig(t)
 		agentRounds(t, r, g, chatPath, []string{"escalate", refusedAsk},
-			[]string{"escalate", jsonOf(t, map[string]any{"ask": "Should the cache drop its entries?", "why": goodWhy, "info": "None yet.", "recommendation": rec, "choices": []string{"Yes", "No"}})})
+			[]string{"escalate", jsonOf(t, map[string]any{"ask": "Should the cache drop its entries?", "why": goodWhy, "info": "None yet.", "recommendation": rec, "choices": []string{"Yes", "No"}, "choice": "Yes"})})
 		if len(*filed) != 1 || (*filed)[0].Info != "None yet." {
 			t.Fatalf("a whole ask after a refusal filed %+v", *filed)
 		}

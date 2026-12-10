@@ -96,11 +96,13 @@ resources page, a period that recurs and no instant.
   each answer's button that says what the answer causes; and the
   detail, in the fold "The detail", which a card with an empty detail
   does not show. The texts of the steps before it stand whole in folds
-  under their writer's name. factoryd checks the editor's answer at the
-  call: the lengths, one sentence for the headline and each effect, at
-  most three for the summary, one effect for each answer, no sum of
-  money below the headline, and no sentence in two levels. Until the
-  editor has written the newest ask, or when its call failed
+  under their writer's name. What code composed for the human leaves
+  the fold "What the factory knows", since the levels state it, and the
+  fold keeps the chat agent's analysis alone. factoryd checks the
+  editor's answer at the call: the lengths, one sentence for the
+  headline and each effect, at most three for the summary, one effect
+  for each answer, no sum of money below the headline, and no sentence
+  in two levels. Until the editor has written the newest ask, or when its call failed
   (`edit_failed` in the event log), the card shows the text code
   composed for the case's kind. htmx
   polls `/board` every 10 s. Above the columns the board names the

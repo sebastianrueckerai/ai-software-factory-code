@@ -173,7 +173,7 @@ func TestChatEscalate(t *testing.T) {
 		{"twice by case and end punctuation", "Which?", "why", "info", "rec", "", []string{"Close it", "close IT."}, "choices: each answer once", "", ""},
 		{"a choice of none of them", "Which?", "why", "info", "rec", "c", two, "`choice`: the one of `choices` you would pick, as written there. \"c\" is none of them.", "", ""},
 		{"2001 characters of act", "Which?", "why", "info", "rec", "", two, "act: the exact command or press a human does outside the factory, at most 2000 characters", strings.Repeat("x", 2001), ""},
-		{"a card of no project's", "Which?", "why", "info", "rec", "", two, "There is no card t-nope in this project.", "", "t-nope"},
+		{"a card of no project's", "Which?", "why", "info", "rec", "a", two, "There is no card t-nope in this project.", "", "t-nope"},
 	} {
 		if _, err := trn.runEscalate(toolInput{Ask: in.ask, Why: in.why, Info: in.info, Recommendation: in.recommendation, Choice: in.choice, Choices: in.choices,
 			Act: in.act, TaskID: in.card}); err == nil || err.Error() != in.want {
@@ -181,6 +181,41 @@ func TestChatEscalate(t *testing.T) {
 		}
 	}
 	equal(t, "refusals file nothing", len(filed), 1)
+}
+
+// An escalate with choices names the recommended one as choice, by label
+// or number, and the card marks it. The thread's first call without a
+// choice is refused, and its second goes through with no choice marked.
+func TestChatEscalateWithoutAChoice(t *testing.T) {
+	r, g := newWritesRig(t)
+	instructed(t, r.chat, "sf/code", "sebastian", "escalate")
+	r.ledger.chat = &policy.ChatConfig{Confirm: []string{}}
+	var filed []factoryd.HumanQuestion
+	r.c.cfg.Escalate = func(_ context.Context, _ string, q factoryd.HumanQuestion, _, _ string) (int64, error) {
+		filed = append(filed, q)
+		return 42, nil
+	}
+	ask := func(choice string) string {
+		in := map[string]any{"ask": "Which store?", "why": "Postgres runs out of connections at the measured peak.", "info": "The counts say so.",
+			"recommendation": "Postgres, plan section 3", "choices": []string{"Postgres", "SQLite"}}
+		if choice != "" {
+			in["choice"] = choice
+		}
+		return jsonOf(t, in)
+	}
+	const missing = "Refused: escalate: choice is missing: name the one of your choices you recommend, by label or number"
+	const escalated = "Filed the escalation as #42 in Needs you; the inbox carries it to the project's humans with its choices."
+	results, _ := agentRounds(t, r, g, chatPath, []string{"escalate", ask("")}, []string{"escalate", ask("")})
+	if len(results) != 2 || !strings.HasPrefix(results[0], missing) || results[1] != escalated || len(filed) != 1 || filed[0].Recommended != "" {
+		t.Fatalf("two calls without a choice read %q, filed %+v; want the refusal, then filed with none marked", results, filed)
+	}
+	for _, choice := range []string{"SQLite", "2"} {
+		filed = nil
+		results, _ = agentRounds(t, r, g, chatPath, []string{"escalate", ask(choice)})
+		if len(results) != 1 || results[0] != escalated || len(filed) != 1 || filed[0].Recommended != "say:SQLite" {
+			t.Fatalf("choice %q read %q, filed %+v; want SQLite marked", choice, results, filed)
+		}
+	}
 }
 
 // A filing the factory's escalation refuses names the error and the two
@@ -214,7 +249,7 @@ func TestChatEscalateInAWakeNamesItsCard(t *testing.T) {
 		t.Fatal(err)
 	}
 	const ask = `"ask":"Fill the store?","why":"The build reads its files from the store.","info":"The store answers 404 for four files.",` +
-		`"recommendation":"Run the copy at the pull request's head","choices":["Filled","Not now"]`
+		`"recommendation":"Run the copy at the pull request's head","choices":["Filled","Not now"],"choice":"Filled"`
 	g.replies = [][]string{{call(1, "escalate", "{"+ask+"}")}, {call(2, "escalate", "{"+ask+"}")}, {call(3, "escalate", `{"task_id":"t-r",`+ask+"}")}, {say("Asked.")}}
 	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, factoryd.WakeTimer,
 		"Timer: Re-check the board on head bd1171a. Run the check it stood for.", []string{"t-r"}); err != nil {
@@ -253,7 +288,7 @@ func TestChatEscalateInAWakeAboutAPullRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	ask := `{"ask":"Fill the store?","why":"The build reads its files from the store.","info":"The store answers 404 for four files.",` +
-		`"recommendation":"Run the copy at the pull request's head","choices":["Filled","Not now"]}`
+		`"recommendation":"Run the copy at the pull request's head","choices":["Filled","Not now"],"choice":"Filled"}`
 	g.replies = [][]string{{call(1, "escalate", ask)}, {call(2, "escalate", ask)}, {say("Asked.")}}
 	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, factoryd.WakeTimer,
 		"Timer: pull request #9 waits on sebastian. Run the check it stood for.", nil); err != nil {
@@ -277,7 +312,7 @@ func TestChatEscalateInACaseWakeNamesTheCase(t *testing.T) {
 	trn := r.chatTurnOf(t, s, &events)
 	trn.a.wake, trn.a.birth = true, factoryd.EventCaseClimbed
 	r.c.books.add(trn.key(), []int64{61})
-	_, err := trn.runEscalate(toolInput{Ask: "Which store?", Why: "the ledger is short", Info: "the pool is dry", Recommendation: "Postgres", Choices: []string{"Postgres", "SQLite"}})
+	_, err := trn.runEscalate(toolInput{Ask: "Which store?", Why: "the ledger is short", Info: "the pool is dry", Recommendation: "Postgres", Choice: "Postgres", Choices: []string{"Postgres", "SQLite"}})
 	refusedAs(t, err, http.StatusConflict, "You hold case 61: hand it up with `attach_analysis`, its `case_id` and your recommendation, and it reaches the human with your analysis; a second card would ask twice.")
 	equal(t, "filings", filed, 0)
 }
@@ -310,7 +345,7 @@ func TestChatEscalateAboutACardThatAsksFilesNone(t *testing.T) {
 	trn := r.chatTurnOf(t, s, &events)
 	escalate := func(card string) (string, error) {
 		return trn.runEscalate(toolInput{Ask: "Which store?", Why: "the ledger is short", Info: "the pool is dry", Recommendation: "Postgres",
-			Choices: []string{"Postgres", "SQLite"}, TaskID: card})
+			Choice: "Postgres", Choices: []string{"Postgres", "SQLite"}, TaskID: card})
 	}
 	for _, in := range []struct{ name, card, want string }{
 		{"the card's own ask", "t-e", "#13 already asks the human “Use a replica?” in Needs you: a second card would ask twice. " +

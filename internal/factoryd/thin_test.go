@@ -159,7 +159,7 @@ func TestThinIssueOverTheLabelsBoundAsksTheChatModel(t *testing.T) {
 		t.Fatalf("%d label and %d chat calls, want the chat model's one", len(ll.labelCalls), len(ll.chats))
 	}
 	if step := timelineStep(t, objects, "t1", StepLabel); step["model"] != "big" ||
-		step["outcome"] != "label not asked: the request is over 98304 bytes, the most the label model reads" {
+		step["outcome"] != "by big: label not asked: the request is over 98304 bytes, the most the label model reads" {
 		t.Fatalf("label step %v, want big answering for the request's size", step)
 	}
 }
@@ -182,7 +182,7 @@ func TestThinIssueRetryRecordsOneLabelStep(t *testing.T) {
 			labels = append(labels, l)
 		}
 	}
-	if len(labels) != 1 || labels[0]["outcome"] != "label thin p 0.60 below 0.70" {
+	if len(labels) != 1 || labels[0]["outcome"] != "by big: label thin p 0.60 below 0.70" {
 		t.Fatalf("label steps %v, want the retry's one", labels)
 	}
 }

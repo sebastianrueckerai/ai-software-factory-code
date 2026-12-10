@@ -290,11 +290,11 @@ func (m *memStore) InsertAudit(_ context.Context, row AuditRow) error {
 	return nil
 }
 
-func (m *memStore) HasSkill(_ context.Context, task, session, skill string) (bool, error) {
+func (m *memStore) HasAudit(_ context.Context, task, session, reason string, decisions ...string) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return slices.ContainsFunc(m.audits, func(r AuditRow) bool {
-		return r.TaskID == task && r.Session == session && r.Reason == skill && (r.Decision == DecisionSkillRead || r.Decision == DecisionSkillHanded)
+		return r.TaskID == task && r.Session == session && r.Reason == reason && slices.Contains(decisions, r.Decision)
 	}), nil
 }
 

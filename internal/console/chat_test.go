@@ -3631,7 +3631,7 @@ func TestChatChoiceAsTextPassesBesideAnAsk(t *testing.T) {
 		r.ledger.chat = &policy.ChatConfig{MonthlyEUR: 4, Confirm: []string{}}
 		r.c.cfg.Escalate = func(context.Context, string, factoryd.HumanQuestion, string, string) (int64, error) { return 42, nil }
 		g.replies = [][]string{{call(1, "escalate", `{"ask":"Fill the store?","why":"The build reads its files from the store.",`+
-			`"info":"The store answers 404 for four files.","recommendation":"Run the copy at the pull request's head","choices":["Filled","Not now"]}`)},
+			`"info":"The store answers 404 for four files.","recommendation":"Run the copy at the pull request's head","choices":["Filled","Not now"],"choice":"Filled"}`)},
 			{say(choiceReply)}, {say("never read")}}
 		choiceWake(t, r, chat, factoryd.WakeTimer, "Timer: check the choice.", "escalate")
 		if n := len(g.calls()); n != 2 {

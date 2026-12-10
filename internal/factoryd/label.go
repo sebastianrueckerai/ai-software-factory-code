@@ -16,9 +16,10 @@ import (
 )
 
 // StepLabel is the timeline step of a label step's answer: detail
-// {"answer": the step, "model": the alias that answered, "label" and "p":
-// the label model's, "bound", "outcome": "stands", or why the chat model
-// answered}.
+// {"answer": the step, "label", "p" and "bound": the label model's label,
+// its probability and the label's bound, "model" and "decided": the alias
+// that decided and its label, "outcome": "stands" when the label model
+// decided, "by <alias>: <why>" when a chat model did, or why none did}.
 const StepLabel = "label"
 
 // labelTimeout bounds one label call: Jev answers in half a second at 32k
@@ -93,7 +94,7 @@ func labelAnswer[T any](ctx context.Context, r *Runner, t Task, timeout time.Dur
 		default:
 			step["label"], step["p"], step["bound"] = choice, prob, bound
 			if prob >= bound {
-				step["model"], step["outcome"] = policy.Label, "stands"
+				step["model"], step["decided"], step["outcome"] = policy.Label, choice, "stands"
 				r.record(ctx, t.ID, StepLabel, step)
 				out, err := fromLabel[T](field, boolean, choice)
 				return out, labeled{Model: policy.Label, P: prob}, err
@@ -109,16 +110,20 @@ func labelAnswer[T any](ctx context.Context, r *Runner, t Task, timeout time.Dur
 		return out, labeled{Why: why, P: prob}, &noChatModelError{purpose}
 	}
 	out, got, err := ChatAnswer[T](ctx, r.supervisor, t.ID, alias, timeout, p, map[string]any{"state": input})
-	by := answeredBy(purpose, alias, got.Model)
-	step["model"], step["outcome"] = by, why
+	prob, _ := step["p"].(float64)
+	by := labeled{Model: answeredBy(purpose, alias, got.Model), Why: why, P: prob}
+	step["model"], step["outcome"] = by.Model, why+", and "+by.Model+" gave no answer"
 	var refused *policy.Refusal
 	var bad *badAnswerError
-	if err == nil || errors.As(err, &refused) || errors.As(err, &bad) {
+	switch {
+	case err == nil:
+		step["decided"], step["outcome"] = toLabel(out, field), by.line()
+		r.record(ctx, t.ID, StepLabel, step)
+	case errors.As(err, &refused) || errors.As(err, &bad):
 		// any other failure is retried, and the retry records the step
 		r.record(ctx, t.ID, StepLabel, step)
 	}
-	prob, _ := step["p"].(float64)
-	return out, labeled{Model: by, Why: why, P: prob}, err
+	return out, by, err
 }
 
 // errLabelTooLong is a label request the label model cannot read whole,
@@ -174,6 +179,14 @@ func fromLabel[T any](field string, boolean bool, label string) (T, error) {
 	}
 	err := decodeStrict([]byte(`{"`+field+`":`+value+`}`), &out)
 	return out, err
+}
+
+// toLabel is the label in out's label field, a Boolean's true or false.
+func toLabel[T any](out T, field string) string {
+	var m map[string]any
+	b, _ := json.Marshal(out)
+	_ = json.Unmarshal(b, &m)
+	return fmt.Sprint(m[field])
 }
 
 // label asks the label model question about input with choices in their

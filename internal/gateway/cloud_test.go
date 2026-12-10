@@ -695,7 +695,7 @@ func TestFreeToolsFollowThePolicysClassLists(t *testing.T) {
 	v.Document.Classes["odd"] = policy.Class{Models: []string{"unpriced"}, Tools: map[string]policy.ToolCap{"escalate": {}}}
 	delete(v.Document.Classes["coder"].Tools, "commission_server")
 	odd := newToolEnv(t, running("odd"), v)
-	if text, isErr := odd.call(t, "escalate", map[string]any{"question": "q", "reason": "r", "recommendation": "x", "choices": []string{"a", "b"}}); isErr {
+	if text, isErr := odd.call(t, "escalate", map[string]any{"question": "q", "reason": "r", "recommendation": "x", "choices": []string{"a", "b"}, "choice": "a"}); isErr {
 		t.Fatalf("escalate for a class that lists it = %s", text)
 	}
 	e := newCloudEnv(t, coderTask(), v)

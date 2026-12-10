@@ -137,14 +137,18 @@ func CaseFace(c Case, t Task, ask CaseAsk) Face {
 // withEdit is face with edit e over it, when e is the edit of ask: the
 // headline in the ask's place, the summary, the detail and each choice's
 // effect sentence. The story keeps only the texts quoted under their
-// writer, and Money says what the card spent in how many sessions, when
-// the case's facts hold its spend (spent).
+// writer, the info only the chat agent's analysis, since the edit states
+// what code composed, and Money says what the card spent in how many
+// sessions, when the case's facts hold its spend (spent).
 // A face with no such edit stands as code composed it.
 func withEdit(face Face, e *CardEdit, ask CaseAsk, spent string) Face {
 	if e == nil || !e.AskAt.Equal(ask.At) {
 		return face
 	}
-	face.Edited, face.Ask, face.Why, face.Summary, face.Detail, face.Money = true, e.Headline, "", e.Summary, e.Detail, spent
+	face.Edited, face.Ask, face.Why, face.Summary, face.Detail, face.Money, face.Info = true, e.Headline, "", e.Summary, e.Detail, spent, ""
+	if ask.Analysis != "" {
+		face.Info = Quoted(ask.Analysis)
+	}
 	for _, l := range []*string{&face.Story.Planned, &face.Story.Happened, &face.Story.Left, &face.Story.View, &face.Story.Reason} {
 		if _, _, quoted := QuotedLine(*l); !quoted {
 			*l = ""

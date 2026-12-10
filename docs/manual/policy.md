@@ -285,8 +285,10 @@ its bound, a purpose the policy leaves out, a failed call, a probability
 outside 0 to 1 and a request over 98,304 bytes (32k tokens at the densest
 text's bytes per token, the most Jev reads; not sent) send the same
 question to the class's review model as a typed answer; the `label`
-timeline step names the alias that answered and why, as `label plan p
-0.55 below 0.70` (a p that reads as its bound at two decimals shows with
+timeline step keeps the label model's `label`, `p` and `bound`, and the
+alias that decided as `model` with its label as `decided`, and its
+`outcome` is `stands` or names that alias and why, as `by big: label plan
+p 0.55 below 0.70` (a p that reads as its bound at two decimals shows with
 as many more as tell them apart, `p 0.6996 below 0.7000`). The
 screener's yes and no read as its verdicts, `clear` and `suspect`:
 `label clear p 0.85 below 0.90`. The card's line is factoryd's: `track
@@ -617,7 +619,14 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   fields: the why line is the kind's own, the reason stands in the story
   as the agent wrote it, quoted whole and in a fold when it runs past 240
   characters, and the picked choice is the suggested answer, with the
-  recommendation as its grounds. Every face keeps to that rule: its why
+  recommendation as its grounds. The agent names its recommended one of
+  2 to 5 `choices` as `choice`, by label or number from 1. A call with
+  choices and no `choice` is refused with "escalate: choice is missing:
+  name the one of your choices you recommend, by label or number". The
+  session's audit rows count that refusal: once one stands, the next
+  such call goes through with no button marked. The project agent's
+  `escalate` in the chat follows the same rule, counted by the thread's
+  stored tool calls, and also takes `choice` by number from 1. Every face keeps to that rule: its why
   line is its kind's own fixed line, and a reason a model wrote, the
   check's, the screening's, the gate supervisor's or the agent's, stands
   whole in the story under its writer. The reason is the story in three

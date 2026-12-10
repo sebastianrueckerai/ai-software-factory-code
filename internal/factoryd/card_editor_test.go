@@ -866,3 +866,52 @@ func TestCaseFaceWithEdit(t *testing.T) {
 		t.Errorf("the offers under a stale edit = %+v, want %+v", face.Offers, want)
 	}
 }
+
+// The code's info line says the factory agent did not answer within 35m,
+// and the editor's summary says the follow-up timed out after 35 minutes.
+// An edited card shows that fact once, in the editor's levels: the info
+// code composed leaves it, the open findings and the quoted analysis of the
+// chat agent stay.
+func TestAnEditedCardStatesEachFactOnce(t *testing.T) {
+	ask := editAsk()
+	ask.Detail["info"] = "The factory agent did not answer within 35m."
+	ask.Detail["findings"] = []any{"network egress at internal/bump/web.go", "policy and workflow files at factory/update.yaml"}
+	c := editCase()
+	if face := CaseFace(c, editTask(), ask); face.Info != "The factory agent did not answer within 35m." {
+		t.Fatalf("the composed info = %q, want the code's line", face.Info)
+	}
+	c.Edit = &CardEdit{Headline: "The latest changes lack a code review, so the security update cannot merge.",
+		Summary: "The code review timed out after 6 minutes. An automated follow-up also timed out after 35 minutes.",
+		Effects: map[string]string{ActExtend: "The card gets one more session.", ActClose: "The card ends."}, AskAt: editAskAt}
+	face := CaseFace(c, editTask(), ask)
+	if face.Info != "" || !slices.Equal(face.Findings, []string{"network egress at internal/bump/web.go", "policy and workflow files at factory/update.yaml"}) {
+		t.Errorf("the edited card shows info %q and findings %q; want no info and the two findings", face.Info, face.Findings)
+	}
+	ask.Analysis = "The review stopped on the network check."
+	if face := CaseFace(c, editTask(), ask); face.Info != "> The review stopped on the network check." {
+		t.Errorf("the edited card with an analysis shows info %q, want the analysis quoted alone", face.Info)
+	}
+}
+
+// The card lists one open finding word for word, and the editor retold it
+// in its detail. The editor reads the open findings as the card shows them,
+// in a field of their own.
+func TestCardEditorReadsTheOpenFindings(t *testing.T) {
+	finding := "`scripts/affected-packages.sh:38` treats a broken pipe as proof that every changed path is on the documentation allowlist."
+	var input map[string]any
+	gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Messages []struct{ Content string } `json:"messages"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		_ = json.Unmarshal([]byte(body.Messages[len(body.Messages)-1].Content), &input)
+		_, _ = w.Write([]byte(answerReply(editAnswer)))
+	}))
+	defer gw.Close()
+	store := editCaseStore(editCase())
+	store.asks[5].Detail["findings"] = []any{finding}
+	editPass(t, cardEditor(store, gw))
+	if got, _ := input["open_findings"].([]any); len(got) != 1 || got[0] != finding {
+		t.Errorf("the editor reads the open findings %v, want [%q]", input["open_findings"], finding)
+	}
+}

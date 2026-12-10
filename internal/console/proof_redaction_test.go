@@ -22,9 +22,9 @@ func TestProofRefusalMasksTheTokenBeforeTheMessage(t *testing.T) {
 	var events []string
 	trn := r.chatTurnOf(t, s, &events)
 	tool, _ := r.c.chatTool("escalate")
-	args := `{"ask":"Stop the roll?","why":"the ledger is short","info":"the pool is dry","recommendation":"stop it","choices":["stop it","go on"]}`
+	args := `{"ask":"Stop the roll?","why":"the ledger is short","info":"the pool is dry","recommendation":"stop it","choices":["stop it","go on"],"choice":"stop it"}`
 	in := toolInput{Ask: "Stop the roll?", Why: "the ledger is short", Info: "the pool is dry",
-		Recommendation: "stop it", Choices: []string{"stop it", "go on"}}
+		Recommendation: "stop it", Choice: "stop it", Choices: []string{"stop it", "go on"}}
 	got, _ := trn.runTool(tool, args, in)
 	if strings.Contains(got, token) {
 		t.Errorf("the refusal leaks the token: %q", got)

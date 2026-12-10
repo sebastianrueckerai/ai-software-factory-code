@@ -302,8 +302,8 @@ func TestAuditRowsKeepTheSessionAndTheStep(t *testing.T) {
 		session, skill string
 		want           bool
 	}{{"s-1", "escalate", true}, {"s-1", "debugging", true}, {"s-1", "delegate", false}, {"s-2", "escalate", false}} {
-		if has, err := s.HasSkill(ctx, "t1", tc.session, tc.skill); err != nil || has != tc.want {
-			t.Errorf("HasSkill(%s, %s) = (%v, %v), want %v", tc.session, tc.skill, has, err, tc.want)
+		if has, err := s.HasAudit(ctx, "t1", tc.session, tc.skill, DecisionSkillRead, DecisionSkillHanded); err != nil || has != tc.want {
+			t.Errorf("HasAudit(%s, %s) = (%v, %v), want %v", tc.session, tc.skill, has, err, tc.want)
 		}
 	}
 }

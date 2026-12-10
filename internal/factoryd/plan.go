@@ -2949,7 +2949,16 @@ func (r *Runner) RunPlan(ctx context.Context, taskID, model string, pin int64, f
 			return PlanResult{}, err
 		}
 		settled := settledCards(*last, cards, filingRound(step, last))
-		view, err := json.Marshal(planView(*last, settled))
+		answered, err := r.answeredQuestions(ctx, taskID, revision)
+		if err != nil {
+			return PlanResult{}, err
+		}
+		for _, q := range answered {
+			answers = append(answers, q.Text+": "+q.Reply())
+		}
+		shown := planView(*last, settled)
+		shown.Questions = slices.DeleteFunc(slices.Clone(shown.Questions), func(q PlanQuestion) bool { return r.answeredText(t, q, answered) != nil })
+		view, err := json.Marshal(shown)
 		if err != nil {
 			return PlanResult{}, err
 		}
@@ -2963,15 +2972,6 @@ func (r *Runner) RunPlan(ctx context.Context, taskID, model string, pin int64, f
 				revision, plural(n, "merged card"), as)
 		}
 		findings = append(slices.Clone(findings), head+"\n```json\n"+string(view)+"\n```")
-		qs, err := r.store.PlanQuestions(ctx, taskID, revision)
-		if err != nil {
-			return PlanResult{}, err
-		}
-		for _, q := range qs {
-			if q.Answered() {
-				answers = append(answers, q.Text+": "+q.Reply())
-			}
-		}
 	}
 	path := planPath(shape, last, step, pending)
 	r.record(ctx, taskID, "plan_run", map[string]any{"path": path})
@@ -3296,6 +3296,15 @@ func (r *Runner) storePlan(ctx context.Context, f planFiling, p Plan) (PlanResul
 			return PlanResult{}, err
 		}
 		found = revisionFindings(revisions, p)
+		answered, err := r.answeredQuestions(ctx, taskID, st.revision)
+		if err != nil {
+			return PlanResult{}, err
+		}
+		for i, q := range p.Questions {
+			if a := r.answeredText(t, q, answered); a != nil {
+				found = append(found, fmt.Sprintf("plan: question %d, %q, is answered: %s. Act on the answer and leave the question out", i+1, q.Text, a.Reply()))
+			}
+		}
 	}
 	held, err := r.heldFindings(ctx, st, p)
 	if err != nil {
@@ -3687,7 +3696,7 @@ func (r *Runner) AskQuestions(ctx context.Context, t Task, revision int, qs []Pl
 	if len(qs) == 0 {
 		return nil
 	}
-	clean := func(text string) string { return r.Scrub.String(r.untrusted(t, text)) }
+	clean := func(text string) string { return r.asked(t, text) }
 	asked := make([]PlanQuestion, len(qs))
 	for i, q := range qs {
 		asked[i] = PlanQuestion{Text: clean(q.Text), Choices: make([]string, len(q.Choices)), Origin: q.Origin,
@@ -3722,6 +3731,43 @@ func (r *Runner) AskQuestions(ctx context.Context, t Task, revision int, qs []Pl
 	}
 	for i, q := range asked {
 		r.timeline.RecordRow(ctx, t.ID, EventQuestionAsked, FactoryDecider, ViaFactoryd, PlanAskRow(q, revision, i+1))
+	}
+	return nil
+}
+
+// asked is text of a plan's question as AskQuestions stores and shows it.
+func (r *Runner) asked(t Task, text string) string {
+	return r.Scrub.String(r.untrusted(t, text))
+}
+
+// answeredQuestions are the questions humans answered on plan taskID up to
+// revision, newest revision first and each text once, by its newest
+// answer. A confirmation counts for revision alone: an older one confirmed
+// a plan that changed since.
+func (r *Runner) answeredQuestions(ctx context.Context, taskID string, revision int) ([]PlanQuestion, error) {
+	var out []PlanQuestion
+	seen := map[string]bool{}
+	for n := revision; n >= 1; n-- {
+		qs, err := r.store.PlanQuestions(ctx, taskID, n)
+		if err != nil {
+			return nil, err
+		}
+		for _, q := range qs {
+			if q.Answered() && !seen[q.Text] && (q.Kind != QuestionConfirmation || n == revision) {
+				seen[q.Text] = true
+				out = append(out, q)
+			}
+		}
+	}
+	return out, nil
+}
+
+// answeredText is the question of answered that a human already answered
+// as plan t's question q, nil for none.
+func (r *Runner) answeredText(t Task, q PlanQuestion, answered []PlanQuestion) *PlanQuestion {
+	text := r.asked(t, q.Text)
+	if i := slices.IndexFunc(answered, func(a PlanQuestion) bool { return a.Kind != QuestionConfirmation && a.Text == text }); i >= 0 {
+		return &answered[i]
 	}
 	return nil
 }

@@ -283,8 +283,9 @@ type editChoice struct {
 
 // editFacts are case c's facts as the editor reads them, as scrubbed JSON:
 // the card, the facts of the stop, the texts each step before wrote, the
-// choices of face in their order, the recommendation, and the refusal of
-// the editor's last answer, if one was refused.
+// choices of face in their order, the open findings the card lists, the
+// recommendation, and the refusal of the editor's last answer, if one was
+// refused.
 func (b *CardEditor) editFacts(ctx context.Context, c Case, t Task, face Face) ([]byte, error) {
 	steps, err := b.Store.CaseSteps(ctx, c.ID)
 	if err != nil {
@@ -321,6 +322,9 @@ func (b *CardEditor) editFacts(ctx context.Context, c Case, t Task, face Face) (
 		"stop":    map[string]any{"kind": kindWords(c), "problem": c.Problem, "facts": c.Facts, "money": c.Money, "life": life.Render()},
 		"texts":   texts,
 		"choices": choices,
+	}
+	if len(face.Findings) > 0 {
+		m["open_findings"] = face.Findings
 	}
 	if i := offerIndex(face.Offers, face.Preselected); i >= 0 {
 		m["recommendation"] = map[string]any{"choice": face.Offers[i].Label, "by": face.Source, "grounds": face.Recommendation}

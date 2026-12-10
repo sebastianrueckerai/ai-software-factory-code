@@ -1449,6 +1449,10 @@ func CutAskRefusal(reason string, parts []string) string {
 	return ""
 }
 
+// EscalateChoiceMissing refuses an escalate call, the agent's or the
+// project agent's, whose choices name no recommended one.
+const EscalateChoiceMissing = "escalate: choice is missing: name the one of your choices you recommend, by label or number"
+
 // FreeTools are the tools a class lists without caps.
 var FreeTools = []string{ToolEscalate, ToolRequestInfo, ToolRequestTool, ToolRequestCut, ToolRequestClose, ToolFileSpec, ToolFileCriteria, ToolFileCards, ToolFileReplan, ToolFileRevert, ToolFileProofs, ToolFileScreening, ToolFileMap, ToolRemember, ToolFileRepro, ToolDelegate, ToolCloudPrices, ToolCommission, ToolListResources, ToolRelease, ToolSSHCertificate, ToolRequestStatus, ToolManual, ToolDeploymentHealth, ToolAnalyzeImage, ToolDigest, ToolTaskCosts}
 

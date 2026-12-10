@@ -713,7 +713,7 @@ func TestToolRefusesBadArguments(t *testing.T) {
 func TestEscalateToHuman(t *testing.T) {
 	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
 	text, isErr := e.call(t, policy.ToolEscalate, map[string]any{"question": "Which license?", "reason": "the issue names none",
-		"recommendation": "MIT, as the other repositories", "choices": []string{"MIT", "Apache-2.0"}})
+		"recommendation": "MIT, as the other repositories", "choices": []string{"MIT", "Apache-2.0"}, "choice": "MIT"})
 	if isErr || !strings.HasPrefix(text, "escalated; this session will end") {
 		t.Fatalf("result = %q", text)
 	}
@@ -727,18 +727,18 @@ func TestEscalateToHuman(t *testing.T) {
 	}
 
 	e.escalator.err = errors.New("factoryd answered 409")
-	if text, isErr := e.call(t, policy.ToolEscalate, map[string]any{"question": "q", "reason": "r", "recommendation": "x", "choices": []string{"MIT", "Apache-2.0"}}); !isErr || !strings.Contains(text, "did not reach factoryd") {
+	if text, isErr := e.call(t, policy.ToolEscalate, map[string]any{"question": "q", "reason": "r", "recommendation": "x", "choices": []string{"MIT", "Apache-2.0"}, "choice": "MIT"}); !isErr || !strings.Contains(text, "did not reach factoryd") {
 		t.Fatalf("failed hand-over = %q", text)
 	}
 
 	other := newToolEnv(t, running("odd"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
-	if text, isErr := other.call(t, policy.ToolEscalate, map[string]any{"question": "q", "reason": "r", "recommendation": "x", "choices": []string{"MIT", "Apache-2.0"}}); !isErr || !strings.Contains(text, "refused_capability") {
+	if text, isErr := other.call(t, policy.ToolEscalate, map[string]any{"question": "q", "reason": "r", "recommendation": "x", "choices": []string{"MIT", "Apache-2.0"}, "choice": "MIT"}); !isErr || !strings.Contains(text, "refused_capability") {
 		t.Fatalf("non-coder = %q", text)
 	}
 	if len(other.escalator.calls) != 0 {
 		t.Fatal("non-coder escalated")
 	}
-	if text, isErr := e.call(t, policy.ToolEscalate, map[string]any{"question": " ", "reason": "r", "recommendation": "x", "choices": []string{"MIT", "Apache-2.0"}}); !isErr || !strings.Contains(text, "refused_arguments") {
+	if text, isErr := e.call(t, policy.ToolEscalate, map[string]any{"question": " ", "reason": "r", "recommendation": "x", "choices": []string{"MIT", "Apache-2.0"}, "choice": "MIT"}); !isErr || !strings.Contains(text, "refused_arguments") {
 		t.Fatalf("empty question = %q", text)
 	}
 }
@@ -770,7 +770,7 @@ func TestEscalateRefusesTheWrongChoices(t *testing.T) {
 		t.Fatalf("a refused call reached factoryd: %v", e.escalator.calls)
 	}
 	// 960 bytes pass
-	text, isErr := e.call(t, policy.ToolEscalate, map[string]any{"question": "Which license?", "reason": "none named", "recommendation": "MIT", "choices": []string{wide, wide, wide, wide}})
+	text, isErr := e.call(t, policy.ToolEscalate, map[string]any{"question": "Which license?", "reason": "none named", "recommendation": "MIT", "choices": []string{wide, wide, wide, wide}, "choice": "1"})
 	if isErr || !strings.HasPrefix(text, "escalated; this session will end") || len(e.escalator.choices) != 1 || len(e.escalator.choices[0]) != 4 {
 		t.Fatalf("960 bytes: %q, delivered %q", text, e.escalator.choices)
 	}
@@ -824,12 +824,12 @@ func TestEscalateRefusesAChoiceTheGuideFaults(t *testing.T) {
 	}
 }
 
-// The agent may pick one of its choices by its label or its number from 1:
-// factoryd gets the pick's number. A pick that names none of them is
+// The agent picks one of its choices by its label or its number from 1:
+// factoryd gets the pick's number, and the card marks that button. A pick that names none of them is
 // refused with the choices it may name, and reaches no factoryd.
 func TestEscalateTakesTheAgentsPick(t *testing.T) {
 	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
-	for pick, want := range map[string]int{"Apache-2.0": 2, " MIT ": 1, "2": 2, "": 0} {
+	for pick, want := range map[string]int{"Apache-2.0": 2, " MIT ": 1, "2": 2} {
 		before := len(e.escalator.asks)
 		text, isErr := e.call(t, policy.ToolEscalate, map[string]any{"question": "Which license?", "reason": "none named", "recommendation": "MIT",
 			"choices": []string{"MIT", "Apache-2.0"}, "choice": pick})
@@ -854,6 +854,26 @@ func TestEscalateTakesTheAgentsPick(t *testing.T) {
 	}
 }
 
+// Choices without a choice are refused, naming the fix, and reach no
+// factoryd. The session's second such call goes through with no button
+// marked, so the agent is never stuck on the field. A refusal in another
+// session does not count.
+func TestEscalateWithoutAChoice(t *testing.T) {
+	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
+	missing := "escalate: choice is missing: name the one of your choices you recommend, by label or number"
+	e.store.addAudit(AuditRow{TaskID: "42", Session: "s-earlier", Tool: policy.ToolEscalate, Decision: "refused_arguments", Reason: missing})
+	args := map[string]any{"question": "Which license?", "reason": "none named", "recommendation": "MIT", "choices": []string{"MIT", "Apache-2.0"}}
+	text, isErr := e.call(t, policy.ToolEscalate, args)
+	if want := "refused by policy (refused_arguments): " + missing + ". The tool did not run."; !isErr || text != want || len(e.escalator.asks) != 0 {
+		t.Fatalf("first call: %q, delivered %+v; want %q and nothing delivered", text, e.escalator.asks, want)
+	}
+	text, isErr = e.call(t, policy.ToolEscalate, args)
+	if isErr || !strings.HasPrefix(text, "escalated; this session will end") || len(e.escalator.asks) != 1 ||
+		e.escalator.asks[0].Choice != 0 || !slices.Equal(e.escalator.asks[0].Choices, []string{"MIT", "Apache-2.0"}) {
+		t.Fatalf("second call: %q, delivered %+v; want escalated with both choices and none marked", text, e.escalator.asks)
+	}
+}
+
 // The recommendation is required, at most 2000 bytes; a
 // refused call reaches no factoryd.
 func TestEscalateNeedsARecommendation(t *testing.T) {
@@ -872,7 +892,7 @@ func TestEscalateNeedsARecommendation(t *testing.T) {
 			t.Errorf("%s: %q, want a refusal naming the recommendation", name, text)
 		}
 	}
-	if text, isErr := e.call(t, policy.ToolEscalate, map[string]any{"question": "q", "reason": "r", "recommendation": strings.Repeat("x", 2000), "choices": []string{"a", "b"}}); isErr {
+	if text, isErr := e.call(t, policy.ToolEscalate, map[string]any{"question": "q", "reason": "r", "recommendation": strings.Repeat("x", 2000), "choices": []string{"a", "b"}, "choice": "a"}); isErr {
 		t.Fatalf("2000 bytes: %q, want accepted", text)
 	}
 	if len(e.escalator.calls) != 1 {

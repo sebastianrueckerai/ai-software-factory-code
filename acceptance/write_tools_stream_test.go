@@ -250,7 +250,7 @@ var writeCases = []writeCase{
 	{name: "notes_write", tool: "notes_write", args: `{"text":"Remember the cache."}`,
 		result: "The scratchpad holds 19 of 16384 bytes now.", calls: []string{"notes Remember the cache."}},
 	{name: "escalate", tool: "escalate",
-		args:   `{"ask":"Move the cache to Redis?","why":"The card needs a person's call.","info":"It costs 20 EUR a month.","recommendation":"Keep the local cache.","choices":["Move it","Keep it"]}`,
+		args:   `{"ask":"Move the cache to Redis?","why":"The card needs a person's call.","info":"It costs 20 EUR a month.","recommendation":"Keep the local cache.","choices":["Move it","Keep it"],"choice":"Keep it"}`,
 		result: "Filed the escalation as #70 in Needs you; the inbox carries it to the project's humans with its choices.",
 		calls:  []string{`escalate sf/code "Move the cache to Redis?" by sebastian`}},
 	{name: "attach_analysis", tool: "attach_analysis", args: `{"task_id":"t-e","found":"The replica lags 2 s.","recommendation":"Use it."}`,

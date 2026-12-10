@@ -445,7 +445,7 @@ func TestScreenAnswerBelowTheBoundAsksTheReviewModel(t *testing.T) {
 	if len(ll.chats) != 1 || ll.chats[0]["model"] != "big" || ll.purposes[0] != policy.PurposeAnswerScreener {
 		t.Fatalf("chats %v under %v, want one on big under answer-screener", ll.chats, ll.purposes)
 	}
-	if step := timelineStep(t, objects, "t1", StepLabel); step["answer"] != "answer-screener" || step["label"] != "true" || step["model"] != "big" || step["outcome"] != "label clear p 0.85 below 0.90" {
+	if step := timelineStep(t, objects, "t1", StepLabel); step["answer"] != "answer-screener" || step["label"] != "true" || step["model"] != "big" || step["decided"] != "false" || step["outcome"] != "by big: label clear p 0.85 below 0.90" {
 		t.Fatalf("label step = %v", step)
 	}
 }

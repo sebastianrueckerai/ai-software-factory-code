@@ -2,6 +2,7 @@ package factoryd
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -107,7 +108,8 @@ func TestTextFactStandsAtTheBound(t *testing.T) {
 
 // A label under the bound never stands alone: Jev's true at 0.5 under 0.7
 // goes to the chat model, which says false and wins, on the small alias under
-// the purpose.
+// the purpose. The step keeps each model's answer as its own: the label
+// model's true at 0.5, and small's false, which decided.
 func TestTextFactBelowTheBoundFallsToTheChatModel(t *testing.T) {
 	ll := &fakeLiteLLM{labels: []string{`{"choice":"true","p":0.5}`}, content: `{"asks":false}`}
 	r, objects := factRig(t, ll, policy.PurposeAskedQuestion)
@@ -118,8 +120,13 @@ func TestTextFactBelowTheBoundFallsToTheChatModel(t *testing.T) {
 	if len(ll.labelCalls) != 1 || len(ll.chats) != 1 || ll.purposes[0] != policy.PurposeAskedQuestion || ll.chats[0]["model"] != policy.Small {
 		t.Fatalf("%d label and %d chat calls under %v on %v, want one each on small", len(ll.labelCalls), len(ll.chats), ll.purposes, ll.chats)
 	}
-	if step := timelineStep(t, objects, "t1", StepLabel); step["model"] != policy.Small || step["outcome"] != "label true p 0.50 below 0.70" {
-		t.Fatalf("label step %v, want the small model after a label under its bound", step)
+	want := map[string]any{"answer": policy.PurposeAskedQuestion, "label": "true", "p": 0.5, "bound": 0.7,
+		"model": policy.Small, "decided": "false", "outcome": "by small: label true p 0.50 below 0.70"}
+	step := timelineStep(t, objects, "t1", StepLabel)
+	delete(step, "time")
+	delete(step, "step")
+	if !maps.Equal(step, want) {
+		t.Fatalf("label step %v, want %v", step, want)
 	}
 }
 

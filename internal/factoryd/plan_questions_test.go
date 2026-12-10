@@ -523,6 +523,123 @@ func TestRunPlanTakesTheAnswers(t *testing.T) {
 	}
 }
 
+// A question a human answered is settled: the planner's view of its last plan leaves it out,
+// so the next revision does not ask it again, and its answer reaches every later planner
+// session, by the newest answer when a question stood in two revisions. A confirmation
+// counts for its own revision alone.
+func TestRunPlanSettlesAnsweredQuestions(t *testing.T) {
+	probe, kept := questionPlan().Questions[0], questionPlan().Questions[1]
+	type answer struct {
+		revision, idx int
+		text          string
+	}
+	for _, tc := range []struct {
+		name      string
+		revisions [][]PlanQuestion
+		answers   []answer
+		view      []string // the question texts the view of the last revision holds
+		want      []string
+	}{
+		{name: "one revision, one question open", revisions: [][]PlanQuestion{{probe, kept}},
+			answers: []answer{{1, 1, "30 seconds"}, {1, 3, ""}},
+			view:    []string{kept.Text},
+			want:    []string{probe.Text + ": 30 seconds", "Confirm the plan?: confirm"}},
+		{name: "an answer of revision 1 reaches revision 3", revisions: [][]PlanQuestion{{probe, kept}, {kept}},
+			answers: []answer{{1, 1, "30 seconds"}, {1, 3, ""}, {2, 1, "7 days"}, {2, 2, ""}},
+			want:    []string{kept.Text + ": 7 days", "Confirm the plan?: confirm", probe.Text + ": 30 seconds"}},
+		{name: "a question asked twice counts by its newest answer", revisions: [][]PlanQuestion{{probe}, {kept, probe}},
+			answers: []answer{{1, 1, "30 seconds"}, {1, 2, ""}, {2, 1, "7 days"}, {2, 2, "5 minutes"}, {2, 3, ""}},
+			want:    []string{kept.Text + ": 7 days", probe.Text + ": 5 minutes", "Confirm the plan?: confirm"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			plan := Task{ID: "t-plan", Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: "linkshort/linkshort",
+				SHA: "abc123", IssueNumber: 1, Author: "alice", AuthorWriter: true, RequiredCapabilities: []string{"planner"}, BudgetEUR: 2, Objective: "Uptime checker"}
+			kube, objects := newFakeKube(), &fakeObjectStore{}
+			runner, _, store := newTestRunner(t, plan, kube, objects)
+			pinned := fixtureVersion(t)
+			runner.cfg.PolicyVersion = func(_ context.Context, id int64) (policy.Version, bool, error) { return pinned, id == 7, nil }
+			runner.cfg.Policy = func() policy.Version { return pinned }
+			for i, qs := range tc.revisions {
+				p := questionPlan()
+				p.Questions = qs
+				raw, sha, _ := planSHA(p)
+				store.AddPlanRevision(ctx, "t-plan", raw, sha)
+				store.PutPlanQuestions(ctx, "t-plan", i+1, qs)
+				store.PutPlanConfirmation(ctx, "t-plan", i+1, PlanQuestion{Text: "Confirm the plan?"})
+			}
+			for _, a := range tc.answers {
+				decision := ""
+				if a.text == "" {
+					decision = DecisionConfirm
+				}
+				if err := store.AnswerPlanQuestion(ctx, "t-plan", a.revision, a.idx, decision, a.text, "alice"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			done := make(chan error)
+			go func() {
+				_, err := execRunPlan(t, runner, "t-plan", "factory/big", int64(7), []string(nil))
+				done <- err
+			}()
+			awaitPod(t, kube, done)
+			env := podEnv(kube.podAt(0))
+			kube.scriptPods(0, resultLine(true, "no plan"))
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+			var answers, findings []string
+			if err := json.Unmarshal([]byte(env["ANSWERS"]), &answers); err != nil || !slices.Equal(answers, tc.want) {
+				t.Errorf("ANSWERS %q (%v), want %q", answers, err, tc.want)
+			}
+			if err := json.Unmarshal([]byte(env["FINDINGS"]), &findings); err != nil || len(findings) != 1 {
+				t.Fatalf("FINDINGS %q (%v), want the view of the last plan", env["FINDINGS"], err)
+			}
+			_, view, _ := strings.Cut(strings.TrimSuffix(findings[0], "\n```"), "```json\n")
+			var last Plan
+			if err := json.Unmarshal([]byte(view), &last); err != nil {
+				t.Fatalf("the view %q: %v", findings[0], err)
+			}
+			var texts []string
+			for _, q := range last.Questions {
+				texts = append(texts, q.Text)
+			}
+			if !slices.Equal(texts, tc.view) {
+				t.Errorf("the view's questions %q, want %q", texts, tc.view)
+			}
+		})
+	}
+}
+
+// A revision that asks again a question a human answered on an earlier revision is refused
+// with the answer named; the same revision without it is stored.
+func TestFilePlanRefusesAnAnsweredQuestion(t *testing.T) {
+	plan := Task{ID: "t-plan", Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: "linkshort/linkshort",
+		SHA: "abc123", IssueNumber: 1, Author: "alice", AuthorWriter: true, RequiredCapabilities: []string{"planner"}, BudgetEUR: 2,
+		Objective: "Link shortener\n\nBuild a link shortener."}
+	runner, _, _, store := soloRig(t, plan)
+	v := fixtureVersion(t)
+	runner.cfg.Policy = func() policy.Version { return v }
+	ctx := context.Background()
+	p := questionPlan()
+	if res, err := fileWholePlan(runner, ctx, "t-plan", planJSON(t, p)); err != nil || res.Revision != 1 {
+		t.Fatalf("revision 1: (%+v, %v)", res, err)
+	}
+	store.PutPlanQuestions(ctx, "t-plan", 1, p.Questions)
+	if err := store.AnswerPlanQuestion(ctx, "t-plan", 1, 1, "", "30 seconds", "alice"); err != nil {
+		t.Fatal(err)
+	}
+	p.Spec.Outcome += " It probes every 30 seconds."
+	res, err := fileWholePlan(runner, ctx, "t-plan", planJSON(t, p))
+	if want := []string{`plan: question 1, "How often does the checker probe a site?", is answered: 30 seconds. Act on the answer and leave the question out`}; err != nil || !slices.Equal(res.Findings, want) || res.Revision != 0 {
+		t.Fatalf("the answered question again: (%+v, %v), want the findings %q", res, err, want)
+	}
+	p.Questions = p.Questions[1:]
+	if res, err := fileWholePlan(runner, ctx, "t-plan", planJSON(t, p)); err != nil || res.Revision != 2 || len(res.Findings) != 0 {
+		t.Fatalf("without it: (%+v, %v), want revision 2", res, err)
+	}
+}
+
 // On Postgres: the batch stores every answer in one statement; a second
 // answer (ErrAnswered) or an unknown idx (ErrNotFound) in a batch stores
 // none of it.

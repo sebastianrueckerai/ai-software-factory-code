@@ -408,7 +408,7 @@ func TestChatStopReachesThePressBeforeAMessageThatWaits(t *testing.T) {
 	}
 	if err := chat.PutProposal(t.Context(), factoryd.ChatProposal{Token: "p-escalate-press", Kind: "proposal", Repository: "sf/code", Login: "sebastian",
 		Tool: "escalate", Args: json.RawMessage(`{"ask":"Use a replica?","why":"The card cannot go on.","info":"The replica adds 12 ms of lag.",` +
-			`"recommendation":"Keep one replica","choices":["Yes","No"]}`), ExpiresAt: time.Now().Add(time.Hour), Conversation: 1}); err != nil {
+			`"recommendation":"Keep one replica","choices":["Yes","No"],"choice":"Yes"}`), ExpiresAt: time.Now().Add(time.Hour), Conversation: 1}); err != nil {
 		t.Fatal(err)
 	}
 	g.replies = [][]string{{say("The message's answer.")}}
