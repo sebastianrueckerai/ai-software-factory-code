@@ -194,4 +194,21 @@ func TestSeedProjectIsReadAndReported(t *testing.T) {
 		t.Fatal(err)
 	}
 	clusterContains(t, "unreadable hooks log", clusterLogs.String(), "project ai-software-factory-code: webhook: not checkable, no admin credential on "+repo+"\n")
+
+	// a namespace the infra repository made without the labels
+	r.kube.Put("/api/v1/namespaces/factory", `{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"factory"}}`)
+	clusterLogs.Reset()
+	if err := r.reg.Reconcile(t.Context(), p); err != nil {
+		t.Fatal(err)
+	}
+	clusterContains(t, "unlabelled namespace log", clusterLogs.String(),
+		"project ai-software-factory-code: namespace factory labels factory/project, factory/objects: missing: the infra repository sets them\n")
+
+	// a read token Forgejo no longer knows is an error, not a report
+	r.reg.Forgejo.Seeded["FACTORY_GONE_TOKEN"] = "gone-tok"
+	p.Tokens.Read = "FACTORY_GONE_TOKEN"
+	err = r.reg.Reconcile(t.Context(), p)
+	if err == nil || !strings.Contains(err.Error(), "cannot read the hooks with FACTORY_GONE_TOKEN") {
+		t.Fatalf("Reconcile with a dead read token = %v, want the hooks it cannot read", err)
+	}
 }
