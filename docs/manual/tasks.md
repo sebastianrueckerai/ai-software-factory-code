@@ -12,7 +12,7 @@ both sides.
 `factoryd-webhook`) is checked with a constant-time compare before the
 body is parsed at all; a bad or missing signature is a 401 and only the
 event type is logged, never the body. Every issue becomes a card on the
-track its labels ask for (`internal/factoryd/tracks.go`, roadmap 225),
+track its labels ask for (`internal/factoryd/planning_tracks.go`, roadmap 225),
 idempotent per (repository, issue number): redeliveries and later relabel
 events on the same issue find the task already linked. Whoever files a
 card sets its track, plan or direct, and no card is filed undecided: the
@@ -241,7 +241,7 @@ erroring.
 A task's state (`queued`, `waiting-deps`, `running`, `waiting-agent`, `waiting-human`,
 `waiting-image`, `waiting-poster`, `in-review`, `done`, `failed`, `closed`) is mirrored
 onto its issue as exactly one `state/*` label, swapped by `Forgejo.SetStateLabel` through the shared
-`mirrorTaskState` helper (`internal/factoryd/forgejo.go`), the one call
+`mirrorTaskState` helper (`internal/factoryd/forge_forgejo.go`), the one call
 site behind the task workflow's activities, completion, and the webhook
 intake; the full label set (`agent`, `human`, `bug`, `improvement`, the
 priorities and severities, one `state/*` per status, and the track labels

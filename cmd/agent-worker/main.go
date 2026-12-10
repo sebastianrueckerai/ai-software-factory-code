@@ -1235,7 +1235,7 @@ func sameRepoPath(a, b string) bool {
 	return a != "" && a != "." && a != "/" && a == b
 }
 
-// The push rules live in internal/factoryd/pushrules.go now — one rule
+// The push rules live in internal/factoryd/session_pushrules.go now — one rule
 // set, run by the worker's end push and factoryd's interim push alike —
 // and the local names stay as thin aliases delegating to factoryd's, so
 // commitAndPush and its tests read as today.

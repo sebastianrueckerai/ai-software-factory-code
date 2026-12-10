@@ -143,7 +143,7 @@ func TestRunCriteriaRunsTheGate(t *testing.T) {
 	}
 	delete(got, "reads_calm")
 	// each line is criterionLine's: the failure's message and text
-	// (junit.go), and the invariant's the head its checks passed on
+	// (chain_junit.go), and the invariant's the head its checks passed on
 	want := map[string]string{
 		"size_bound": "unmet blind: criterion size_bound: TestSizeBound in ./proofs/size_bound failed: Failed want 400, got 404",
 		"door":       "met blind: criterion door: TestDoor in ./proofs/door passed",

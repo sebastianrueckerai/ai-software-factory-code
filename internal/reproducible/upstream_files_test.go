@@ -262,13 +262,13 @@ func TestBuildsNameNoUpstreamFileURL(t *testing.T) {
 			}
 		}
 	}
-	raw, err := os.ReadFile(filepath.Join("..", "..", "internal", "factoryd", "buildvm.go"))
+	raw, err := os.ReadFile(filepath.Join("..", "..", "internal", "factoryd", "upkeep_buildvm.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, host := range banned {
 		if strings.Contains(string(raw), host) {
-			t.Errorf("buildvm.go: the build VM reaches %s", host)
+			t.Errorf("upkeep_buildvm.go: the build VM reaches %s", host)
 		}
 	}
 }

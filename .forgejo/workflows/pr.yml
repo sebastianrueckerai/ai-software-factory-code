@@ -7,7 +7,7 @@
 # reachable, and for image-build the job's own build VM, the read-only
 # build cache and the token services of the store (through the edge
 # gateway) and of Docker Hub (buildctl answers the build VM's token
-# requests); see ciEgressSpec in internal/factoryd/ci.go.
+# requests); see ciEgressSpec in internal/factoryd/chain_ci.go.
 #
 # No secrets.* anywhere in this file — the runner pod holds no repository
 # or registry credential.
@@ -15,7 +15,7 @@
 # image-build verifies the changed Dockerfiles build, without ever pushing.
 # `runs-on: pr-untrusted-build` (only when there is something to build) gets factoryd's CI spawner to create a
 # throwaway Hetzner VM running buildkitd
-# (internal/factoryd/buildvm.go) and to hand the runner pod its address
+# (internal/factoryd/upkeep_buildvm.go) and to hand the runner pod its address
 # (BUILDKIT_HOST) and a client certificate only that VM accepts
 # (BUILDKIT_TLS_DIR, BUILDKIT_TLS_SERVERNAME). The VM is deleted when the
 # job ends.
@@ -29,7 +29,7 @@ on:
 # memory without it, and gVisor holds that memory where the host cannot
 # reclaim it, so the 5Gi pod was killed mid-test. With it the compile
 # peaks near 3.3 GiB. TestPullRequestJobsKeepGoUnderThePodLimit ties it
-# to the pod's limit (ciLimits in internal/factoryd/ci.go). The compiler
+# to the pod's limit (ciLimits in internal/factoryd/chain_ci.go). The compiler
 # writes no debug information: the compile of that test binary then needs
 # about 800 MiB less, and stack traces and the race detector read the
 # pclntab, not DWARF. scripts/scripts_test.go holds the flag in every

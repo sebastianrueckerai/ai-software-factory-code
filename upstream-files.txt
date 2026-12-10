@@ -7,7 +7,7 @@
 # the store lacks it, after checking the download against the line's
 # sha256. The lines name every ADD download of Dockerfile.runner and
 # Dockerfile.sandbox and the build VM's buildkit tarball
-# (internal/factoryd/buildvm.go); since roadmap 203's step 2 the builds
+# (internal/factoryd/upkeep_buildvm.go); since roadmap 203's step 2 the builds
 # read the store's copy at that path with the line's sha256, so the URL
 # names only where the copy job takes the bytes from, and a pull
 # request's build reads only what main CI already copied. Go's module
@@ -26,7 +26,7 @@
 # version in place of its own.
 
 # Dockerfile.runner's downloads; the buildkit tarball also runs the
-# build VMs (internal/factoryd/buildvm.go)
+# build VMs (internal/factoryd/upkeep_buildvm.go)
 buildkit v0.35.1 buildkit-v0.35.1.linux-amd64.tar.gz https://github.com/moby/buildkit/releases/download/v0.35.1/buildkit-v0.35.1.linux-amd64.tar.gz b248c2b91698aafef11818fe8b681dc5e341581f7d5676709ff45ca1f29b0408 group buildkit
 crane v0.22.1 go-containerregistry_Linux_x86_64.tar.gz https://github.com/google/go-containerregistry/releases/download/v0.22.1/go-containerregistry_Linux_x86_64.tar.gz 0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0
 gosec v2.30.0 gosec_2.30.0_linux_amd64.tar.gz https://github.com/securego/gosec/releases/download/v2.30.0/gosec_2.30.0_linux_amd64.tar.gz 3fcce2c4e802ff4169217874602a7df355e9a37bcb6ffaa34b08f3d5f336cdfb
@@ -43,7 +43,7 @@ node v24.23.0 node-v24.23.0-linux-x64.tar.xz https://nodejs.org/dist/v24.23.0/no
 pgdg-key ACCC4CF8 ACCC4CF8.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc 0144068502a1eddd2a0280ede10ef607d1ec592ce819940991203941564e8e76
 
 # The Go of the factory image's stack as a project image's entry
-# (FactoryStack, internal/factoryd/sandbox.go), which a tool card's entry
+# (FactoryStack, internal/factoryd/session_sandbox.go), which a tool card's entry
 # starts from: the version of Dockerfile.sandbox's golang base, which a
 # test holds it to. No build of this repository reads it.
 golang 1.26.12 go1.26.12.linux-amd64.tar.gz https://go.dev/dl/go1.26.12.linux-amd64.tar.gz 625e6b3f7170876645a980a9c5813c1bba8b3182ba2d06f002b8dcbb599b9f1f patch group go

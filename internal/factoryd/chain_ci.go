@@ -33,7 +33,7 @@ type CIConfig struct {
 	Repos func(ctx context.Context) ([]CIRepo, error)
 	Label string // "pr-untrusted"; the runner also declares ":host"
 	// BuildLabel jobs get the same runner pod plus a throwaway build VM in
-	// the Hetzner CI project (buildvm.go).
+	// the Hetzner CI project (upkeep_buildvm.go).
 	BuildLabel string // "pr-untrusted-build"
 	// TrustedLabel is main CI's runner label: its jobs are only timed in
 	// Queue, never served. "" = ubuntu-latest.

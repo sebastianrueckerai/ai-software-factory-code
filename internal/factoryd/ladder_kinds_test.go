@@ -76,11 +76,11 @@ func grouped(name, prefix string) bool {
 	return ok && unicode.IsUpper(r)
 }
 
-// raisedFlags are the flag names carddigest_flags.go's add raises.
+// raisedFlags are the flag names digest_carddigest_flags.go's add raises.
 func raisedFlags(t *testing.T) []string {
 	t.Helper()
 	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, "carddigest_flags.go", nil, 0)
+	file, err := parser.ParseFile(fset, "digest_carddigest_flags.go", nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

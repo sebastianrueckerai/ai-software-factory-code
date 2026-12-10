@@ -552,7 +552,7 @@ func (s *Supervisor) Messaged(now time.Time) {
 
 // messagedInTrip arms the stuck rule for a message factoryd itself
 // delivered into the running session mid-trip — the interim push's
-// refusal (wippush.go) — while the trip in hand stays for the check-in
+// refusal (session_wippush.go) — while the trip in hand stays for the check-in
 // that is still to judge it: everything Messaged arms applies, minus
 // the resume.
 func (s *Supervisor) messagedInTrip(now time.Time) {

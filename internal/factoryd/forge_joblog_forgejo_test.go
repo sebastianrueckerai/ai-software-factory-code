@@ -12,7 +12,7 @@ import (
 )
 
 // forgejoRunnerImage is the forgejo-runner the chart pins for CI pods
-// (task 41), run the same way ci.go's runnerPodSpec runs it: one-job,
+// (task 41), run the same way chain_ci.go's runnerPodSpec runs it: one-job,
 // host-mode, authenticated with the uuid and token RegisterCIRunner
 // assigns (no interactive register step, no per-job docker image).
 const forgejoRunnerImage = "code.forgejo.org/forgejo/runner:13.2.0"

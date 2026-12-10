@@ -850,7 +850,7 @@ func TestUpstreamPodNamesAHostOutsideItsEgress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const fix = ", outside the copy's egress: a commit adds the host to upstreamFQDNs in internal/factoryd/upstream_pod.go"
+	const fix = ", outside the copy's egress: a commit adds the host to upstreamFQDNs in internal/factoryd/upkeep_upstream_pod.go"
 	want := []string{
 		"upstream-images.txt: " + mcr + " names mcr.microsoft.com" + fix,
 		"upstream-images.txt: " + chart + " names charts.example.org" + fix,

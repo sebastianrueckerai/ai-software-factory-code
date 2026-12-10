@@ -543,7 +543,7 @@ const (
 
 // rungOf is the rung a card of fields starts on: the one it names, else
 // cheap. A plan card's session runs on the stronger rung regardless
-// (plan.go).
+// (planning_plan.go).
 func rungOf(f CardFields) string { return cmp.Or(f.Rung, RungCheap) }
 
 // isRulingID: a design decision's C-entry id, "C20" in any case.

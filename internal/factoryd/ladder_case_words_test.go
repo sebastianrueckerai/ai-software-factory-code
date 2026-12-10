@@ -89,10 +89,10 @@ func TestMonitorFaceMasksASecretAndNeutralisesAMention(t *testing.T) {
 }
 
 // No line the issue gets names a control by hand: the words of the issue's
-// lines (ladder.go) and of the stop reasons it posts (activities.go) hold
+// lines (ladder.go) and of the stop reasons it posts (workflow_activities.go) hold
 // no form's name; the face's answers name what to press (boardAnswers).
 func TestNoIssueLineNamesAControlByHand(t *testing.T) {
-	for _, file := range []string{"ladder.go", "activities.go"} {
+	for _, file := range []string{"ladder.go", "workflow_activities.go"} {
 		f, err := parser.ParseFile(token.NewFileSet(), file, nil, 0)
 		if err != nil {
 			t.Fatal(err)

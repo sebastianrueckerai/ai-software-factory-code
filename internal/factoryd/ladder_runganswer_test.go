@@ -20,7 +20,7 @@ var answerFacts = CaseFacts{Head: "h1", PR: 9, PROpen: true, Checks: "green", Re
 	Findings: []string{idA, idB}}
 
 // wantReasonKinds is the closed enum of reason_kind: every case kind in
-// the order cases.go declares them, then the check-in's reason constants.
+// the order ladder_cases.go declares them, then the check-in's reason constants.
 var wantReasonKinds = []string{
 	"session_cap", "agent_time_cap", "budget_floor", "day_cap",
 	"month_cap", "factory_month_cap", "project_cap", "checkin_human", "checkin_share", "checkin_failed",

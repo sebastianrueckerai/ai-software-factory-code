@@ -133,7 +133,7 @@ buildctl fetches the VM's registry tokens. The store gets a pull
 request's new inputs before its checks: a pass every minute reads the
 open pull requests of each project repository, a card's and a human's
 alike, and for each new head whose lists, `go.mod`, `go.sum` or plugin
-package files differ from its merge base's, factoryd runs a one-shot pod (`internal/factoryd/upstream_pod.go`) that
+package files differ from its merge base's, factoryd runs a one-shot pod (`internal/factoryd/upkeep_upstream_pod.go`) that
 runs main's `scripts/upstream-copy` and `scripts/upstream-files`, as main
 holds them, over the head's files in the CI runner image at the digest
 factoryd pins. The pod runs no file of the head and no code of a
@@ -157,7 +157,7 @@ packages come from snapshot.debian.org at one `DEBIAN_SNAPSHOT` and
 PostgreSQL's from apt-archive.postgresql.org at exact versions. Nothing
 moves on its own: the code project's routine `weekly-bump` runs the update
 pass every Sunday 06:00 (`files: pull-request`, `pass: update` in its
-project file; `internal/factoryd/bumppass.go`). A run that is still in
+project file; `internal/factoryd/upkeep_bumppass.go`). A run that is still in
 flight holds the next one: the run, not a card (`OpenRoutineRun`). The
 project's own commands look up and write the new versions, the checks
 decide which unit lands, and no model works on the update:
@@ -180,7 +180,7 @@ decide which unit lands, and no model works on the update:
   (`policy.ParseUpdateFile`), as `factory/images.yaml` is.
 - **The update pod.** factoryd runs both commands in a one-shot pod of
   the copy's shape, with no model (`UpstreamPod.Update`,
-  `internal/factoryd/update_pod.go`): the project's `default` image, as
+  `internal/factoryd/upkeep_update_pod.go`): the project's `default` image, as
   its sessions run, a clone of main's head with a read token of the bot on
   the repository alone, minted for the run and revoked at its end, the
   `list` command, a reset of the checkout, then `apply` over the named
@@ -279,7 +279,7 @@ decide which unit lands, and no model works on the update:
   the project agent decides it (rung 2), and a human only when rung 2
   hands the case on.
 - **The run's loop.** The routine's run (`RoutineRunWorkflow`,
-  `internal/factoryd/bumptrial.go`) waits for the combined card to end
+  `internal/factoryd/upkeep_bumptrial.go`) waits for the combined card to end
   (`BumpCard`). When it closed on red checks and one of them does not fail
   on main too, the run tries each unit of the combined card alone, one
   after the other, each on its own card of source `bump`: `apply <unit>`
@@ -373,7 +373,7 @@ read; a cache outage only warns.
 A vulnerability is a known flaw in a version of a package, by its ID in
 OSV's database, such as `GO-2026-1` or `GHSA-…`. policy.yaml's report
 routine of `pass: scan` scans main of every active project once a day
-(`scanPass`, `internal/factoryd/scanpass.go`). A pull request's checks
+(`scanPass`, `internal/factoryd/upkeep_scanpass.go`). A pull request's checks
 scan nothing: a commit's verdict does not change with the age of a
 database, and the scan carries the date.
 
@@ -437,7 +437,7 @@ credential-shaped variable beyond the job-token names, no credential
 file, and a push with the job token refused.
 
 `.forgejo/workflows/pr.yml` runs on those pull requests,
-`runs-on: pr-untrusted`. factoryd's CI spawner (`internal/factoryd/ci.go`)
+`runs-on: pr-untrusted`. factoryd's CI spawner (`internal/factoryd/chain_ci.go`)
 polls Forgejo for Actions jobs waiting on that label, registers a
 repo-scoped ephemeral runner (`forgejo-ci-registrar` token, never the
 repository or registry credential, never mounted into the runner pod),
@@ -471,7 +471,7 @@ and nothing that builds
 images: no rootless BuildKit comes up under gVisor, and a root build pod
 in the cluster was the one exception the admission policy had to make.
 Image builds run outside the cluster instead
-(`internal/factoryd/buildvm.go`):
+(`internal/factoryd/upkeep_buildvm.go`):
 
 - **The VM.** A job whose `runs_on` includes `pr-untrusted-build`
   (`pr.yml`'s `image-build`, labelled so only when the `changes` job

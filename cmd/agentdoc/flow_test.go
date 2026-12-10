@@ -188,7 +188,7 @@ func TestFlowWordsEveryGateTheWorkflowNames(t *testing.T) {
 	if err != nil || len(bodies) == 0 {
 		t.Fatalf("the workflow's gate files: %v (%d files)", err, len(bodies))
 	}
-	for _, body := range append(bodies, "../../internal/factoryd/gatesupervisor.go", "../../internal/factoryd/criteria.go") {
+	for _, body := range bodies {
 		b, err := os.ReadFile(body)
 		if err != nil {
 			t.Fatal(err)

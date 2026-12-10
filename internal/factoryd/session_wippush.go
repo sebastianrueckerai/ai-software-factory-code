@@ -136,7 +136,7 @@ func (w *wipTip) set(head string) {
 
 // interimPush is the check-in's interim push of the session's work in
 // progress: it asks the running pod's /wip for the work the agent holds,
-// and pushes what the push rules (pushrules.go) let it push to the task
+// and pushes what the push rules (session_pushrules.go) let it push to the task
 // branch under factoryd's own credential, the bot's login, never a
 // token the session holds. A session that dies anyway loses only the
 // minutes since the last check-in, so nothing here stops or answers
@@ -684,7 +684,7 @@ func (g rulesGit) RunGit(dir string, env []string, args ...string) (string, erro
 
 // wipIdentity and wipMessage are the identity and message of every
 // commit the interim push writes: the commit factoryd builds from the
-// shipped tree (pushWip) — the attribution (forgejo.go) of a
+// shipped tree (pushWip) — the attribution (forge_forgejo.go) of a
 // work-in-progress commit, as the worker's end push writes its own.
 var wipIdentity = []string{
 	"GIT_AUTHOR_NAME=factory-agent", "GIT_AUTHOR_EMAIL=factory-agent@factory.local",

@@ -37,7 +37,7 @@ those files, each to the build's bytes. The copies are the schemas under
 program reads them ([the follow program](#the-follow-program)). While a check
 of the head is pending it waits, for up to 20 minutes, and a head that has
 reported no check at all it waits for one more minute; `LandPullRequest`
-(`internal/factoryd/land.go`) is that wait and merge, for any pull request of
+(`internal/factoryd/forge_land.go`) is that wait and merge, for any pull request of
 the factory on one repository. A pull request it does not merge gets a card
 that names why and asks a human to merge it.
 `factoryd config explain [--tree <dir>]
