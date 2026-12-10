@@ -5,12 +5,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 )
 
-func objectsClient(s *objectstest.Store) *factoryd.S3 {
-	return &factoryd.S3{Endpoint: s.URL, Region: s.Region, Bucket: s.Bucket, AccessKey: s.AccessKey, SecretKey: s.SecretKey}
+func objectsClient(s *objectstest.Store) *objects.S3 {
+	return &objects.S3{Endpoint: s.URL, Region: s.Region, Bucket: s.Bucket, AccessKey: s.AccessKey, SecretKey: s.SecretKey}
 }
 
 func TestAPutStoresTheBodyUnderItsKeyWithAValidSignature(t *testing.T) {

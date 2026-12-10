@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 )
 
 func putSessionDeath(t *testing.T, s ClusterStore, task, session string, d DeathRecord) {
@@ -307,7 +308,7 @@ func TestRungOneReadsClusterFacts(t *testing.T) {
 	}
 }
 
-type failingGet struct{ ObjectStore }
+type failingGet struct{ objects.ObjectStore }
 
 func (failingGet) Get(context.Context, string) ([]byte, error) { return nil, errors.New("s3 down") }
 

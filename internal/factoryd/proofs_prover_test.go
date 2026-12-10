@@ -18,6 +18,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -41,7 +42,7 @@ func proverPolicy() policy.Version {
 }
 
 // newProverRunner is newTestRunner under proverPolicy.
-func newProverRunner(t *testing.T, task Task, kube *fakeKube, objects ObjectStore) (*Runner, *forgejoHub, *fakeStore) {
+func newProverRunner(t *testing.T, task Task, kube *fakeKube, objects objects.ObjectStore) (*Runner, *forgejoHub, *fakeStore) {
 	t.Helper()
 	r, hub, store := newTestRunner(t, task, kube, objects)
 	r.cfg.Policy = proverPolicy

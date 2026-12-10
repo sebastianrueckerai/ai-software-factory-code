@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
@@ -24,7 +25,7 @@ import (
 // Hosts are the host names the daemon is configured with.
 type FixtureExporter struct {
 	Store   Store
-	Objects ObjectStore
+	Objects objects.ObjectStore
 	Policy  policy.Tree
 	Scrub   *redact.Scrubber
 	Hosts   []string

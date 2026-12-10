@@ -1,4 +1,4 @@
-package factoryd
+package objects
 
 import (
 	"crypto/hmac"

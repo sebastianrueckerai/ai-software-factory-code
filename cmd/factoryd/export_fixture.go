@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 )
@@ -85,7 +86,7 @@ func fixtureExporterFrom(secrets map[string]string, scrub *redact.Scrubber) func
 			}
 			return nil, nil, fmt.Errorf("read the current policy: %w", err)
 		}
-		objects := &factoryd.S3{
+		objects := &objects.S3{
 			Endpoint:  daemonURL("S3_ENDPOINT"),
 			Region:    env("S3_REGION", "fsn1"),
 			Bucket:    os.Getenv("S3_BUCKET"),
@@ -113,7 +114,7 @@ func unsetConfiguration(secrets map[string]string, getenv func(string) string) [
 // hosts the daemon is configured with, the database's among them, the
 // config repository and the export's own lists: FIXTURE_MASK, the terms to
 // mask, and FIXTURE_KEEP, the @words that name no person.
-func newFixtureExporter(store factoryd.Store, objects factoryd.ObjectStore, tree policy.Tree, scrub *redact.Scrubber, databaseURL, configRepo string) *factoryd.FixtureExporter {
+func newFixtureExporter(store factoryd.Store, objects objects.ObjectStore, tree policy.Tree, scrub *redact.Scrubber, databaseURL, configRepo string) *factoryd.FixtureExporter {
 	hosts := daemonHosts()
 	if u, err := url.Parse(databaseURL); err == nil && u.Hostname() != "" {
 		hosts = append(hosts, u.Hostname())

@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 )
 
 // The factory's own dependency health (roadmap 299): the fsn1 outage of
@@ -80,7 +82,7 @@ const healthProbeKey = "health/probe.txt"
 // and an answer slower than SlowAfter marks it degraded.
 type DepProber struct {
 	Store   *PGStore
-	Objects ObjectStore
+	Objects objects.ObjectStore
 	Control ControlPlane
 	Forgejo *Forgejo
 	// Owner, RepoName and Branch name the factory's own repository, the

@@ -25,6 +25,7 @@ import (
 	"golang.org/x/sync/singleflight"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
@@ -185,7 +186,7 @@ type Config struct {
 	// (factoryd.Intake.Writes), for a project of any agents: what a write
 	// action on its cards needs.
 	Writes    func(ctx context.Context, repository, user string) (bool, error)
-	Timelines factoryd.ObjectStore
+	Timelines objects.ObjectStore
 	Policies  Policies
 	Costs     Costs
 	// Dependencies reads the factory's own dependency health for the

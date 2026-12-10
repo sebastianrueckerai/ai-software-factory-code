@@ -35,6 +35,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -538,7 +539,7 @@ func (o *memObjects) Delete(_ context.Context, key string) error {
 	return nil
 }
 
-var _ factoryd.ObjectStore = (*memObjects)(nil)
+var _ objects.ObjectStore = (*memObjects)(nil)
 
 // noopWorkflows satisfies the workflow seam without a Temporal server.
 type noopWorkflows struct{}

@@ -3,6 +3,8 @@ package factoryd
 import (
 	"context"
 	"database/sql"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 )
 
 // The export surface the internal/factoryd/pg test package reaches, as the
@@ -26,7 +28,7 @@ func (s *PGStore) PgInsertTask(ctx context.Context, t Task, onConflict string) e
 
 // PgRunner builds a Runner over its unexported store, objects and cfg
 // fields, for the moved tests that constructed one directly.
-func PgRunner(store Store, objects ObjectStore, cfg RunnerConfig) *Runner {
+func PgRunner(store Store, objects objects.ObjectStore, cfg RunnerConfig) *Runner {
 	return assemble(&runnerBase{store: store, objects: objects, cfg: cfg})
 }
 

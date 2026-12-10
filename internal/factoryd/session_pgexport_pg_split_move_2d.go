@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"maps"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -17,7 +18,7 @@ import (
 // PgRigRunner builds a Runner over its unexported store, objects, cfg,
 // timeline and forgejo fields, for the moved rigs that constructed one
 // directly.
-func PgRigRunner(store Store, objects ObjectStore, cfg RunnerConfig, timeline *Timeline, forgejo *Forgejo) *Runner {
+func PgRigRunner(store Store, objects objects.ObjectStore, cfg RunnerConfig, timeline *Timeline, forgejo *Forgejo) *Runner {
 	return assemble(&runnerBase{store: store, objects: objects, cfg: cfg, timeline: timeline, forgejo: forgejo})
 }
 
