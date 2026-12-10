@@ -99,7 +99,7 @@ RUN chmod 0644 /etc/apt/keyrings/pgdg.asc \
 ADD --checksum=sha256:29c95bf65db9444abdd08851c46c26fd81fc6849033d2b055cadcedb1014c5de --chmod=0755 https://git.aisoftwarefactory.world/api/packages/upstream/generic/forgejo-runner/v${FORGEJO_RUNNER_VERSION}/forgejo-runner-${FORGEJO_RUNNER_VERSION}-linux-amd64 /usr/local/bin/forgejo-runner
 
 # buildctl only: the image-build job drives buildkitd on its throwaway VM
-# (internal/factoryd/buildvm.go); no docker CLI, no daemon here.
+# (internal/factoryd/upkeep_buildvm.go); no docker CLI, no daemon here.
 RUN --mount=type=bind,from=downloads,source=/buildkit.tar.gz,target=/tmp/buildkit.tar.gz \
       tar -xzf /tmp/buildkit.tar.gz -C /usr/local bin/buildctl
 
@@ -123,7 +123,7 @@ RUN --mount=type=bind,from=downloads,source=/node.tar.xz,target=/tmp/node.tar.xz
 
 # osv-scanner: the daily scan of every project's main for known
 # vulnerabilities, which factoryd runs in a pod of this image against the
-# store's dated copy of the OSV database (internal/factoryd/scan_pod.go).
+# store's dated copy of the OSV database (internal/factoryd/upkeep_scan_pod.go).
 COPY --from=downloads /osv-scanner /usr/local/bin/osv-scanner
 
 # gosec: pr.yml's static security scan (design decision #6).

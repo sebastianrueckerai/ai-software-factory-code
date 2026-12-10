@@ -19,7 +19,7 @@ import (
 // (commitAndPush, cmd/agent-worker/main.go, whose local names alias
 // these) and factoryd's interim push at a check-in. SyncOnMain shapes the
 // tree the worker stages for either push, and SyncMerge the end push's
-// parents. WorkflowDirs (activities.go) names the
+// parents. WorkflowDirs (workflow_activities.go) names the
 // directories the workflow-directory rule guards; each pusher brings only
 // its git.
 

@@ -453,7 +453,7 @@ type RollerStore interface {
 	RollRetirees(ctx context.Context, repository string) (Task, []Task, error)
 	IntakeEvents(ctx context.Context, taskID string) ([]IntakeEvent, error)
 	ProjectByRepository(ctx context.Context, repository string) (Project, bool, error)
-	// the backstop of the cheap merge turn (mainfix.go)
+	// the backstop of the cheap merge turn (roll_mainfix.go)
 	Task(ctx context.Context, id string) (Task, bool, error)
 	InsertIntakeEvent(ctx context.Context, e IntakeEvent) (int64, error)
 	ConfirmFactoryClose(ctx context.Context, taskID string, issue int64) error

@@ -747,7 +747,7 @@ func unadmittedLines(files map[string][]byte) []string {
 			host = "index.docker.io"
 		}
 		if !admits(upstreamFQDNs, host) {
-			out = append(out, fmt.Sprintf("%s: %s names %s, outside the copy's egress: a commit adds the host to upstreamFQDNs in internal/factoryd/upstream_pod.go", list, ref, host))
+			out = append(out, fmt.Sprintf("%s: %s names %s, outside the copy's egress: a commit adds the host to upstreamFQDNs in internal/factoryd/upkeep_upstream_pod.go", list, ref, host))
 		}
 	}
 	images, _ := pins.ParseImages(string(files[upstreamImagesPath]))

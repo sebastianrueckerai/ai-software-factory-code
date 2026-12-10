@@ -538,7 +538,7 @@ finish side by side. A direct card is not held back, nor is a revert.
 
 ## Supervision
 
-`internal/factoryd/supervise.go` watches every session's event stream.
+`internal/factoryd/session_supervise.go` watches every session's event stream.
 Detectors, thresholds with their env overrides: stall (no events for
 `no_progress` seconds, 300 by default, in the policy's `supervisor`
 section; a tool call the harness reported running holds it until the call
@@ -864,7 +864,7 @@ merges, intake for a human's merge in Forgejo) and `all_children_done`
 with `cards` on the plan task when the last of its cards turns done,
 which also comments on the plan's issue.
 
-The dependency wait (`internal/factoryd/deps.go`):
+The dependency wait (`internal/factoryd/planning_deps.go`):
 a card of a process with the `dependencies` block waits in the queue,
 holding no work slot, while a card it depends on (`task_deps`, which the
 plan's filing fills) is open: the admission starts it once every one is
@@ -883,7 +883,7 @@ would end. A card a human holds stays in the wait whatever its
 dependencies, none of them asked, until the hold ends; a human's release
 signals `dep_ended` to it.
 
-The planner (`internal/factoryd/plan.go`): a card on
+The planner (`internal/factoryd/planning_plan.go`): a card on
 the plan track runs report-mode sessions of its class (the `planner`) on the
 stronger rung with the plan guide: the issue is the spec, the answer one
 fenced json block (a summary and `min_cards` to `max_cards` cards, each with key,

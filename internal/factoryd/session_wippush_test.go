@@ -1,9 +1,9 @@
 package factoryd
 
-// The push rules factoryd holds for both pushes (pushrules.go) — the
+// The push rules factoryd holds for both pushes (session_pushrules.go) — the
 // worker's end push calls them through its aliases — and the interim
 // push of the session's work in progress that factoryd itself makes at
-// a check-in (wippush.go). The rules' proofs run on real git
+// a check-in (session_wippush.go). The rules' proofs run on real git
 // repositories: the workflow-directory rule's refusal names the
 // directory and the action to take, the migration-naming rule refuses
 // the next number, and the line-bound rule refuses a diff no merge can

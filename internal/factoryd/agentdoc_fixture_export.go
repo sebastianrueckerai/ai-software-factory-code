@@ -20,7 +20,7 @@ import (
 
 // FixtureExporter reads one card's fixture. It reads and writes nothing.
 // Every text goes through Scrub and sanitize.Outbound with no link host
-// allowed, then the whole fixture through the mask of fixture_mask.go.
+// allowed, then the whole fixture through the mask of agentdoc_fixture_mask.go.
 // Hosts are the host names the daemon is configured with.
 type FixtureExporter struct {
 	Store   Store
@@ -417,7 +417,7 @@ func (r *fixtureRun) asks(events []Event, cases map[int64]Case) []FixtureAsk {
 }
 
 // approvalCaseKind is the kind of the approval request a decision settles
-// (settle.go: a merge or plan decision settles an approval, never a
+// (messenger_settle.go: a merge or plan decision settles an approval, never a
 // question): the kind of its family, a merge's approval or denial the merge
 // approval, a plan's changes the plan confirmation, whatever request is open
 // beside it. A decision of another kind (a resource request's) settles no

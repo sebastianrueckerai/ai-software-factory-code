@@ -874,7 +874,7 @@ type sessionOutcome struct {
 	// agentText is the agent's last message (the adapter's finished event)
 	agentText string
 	commit    string
-	// wip is the last interim push's commit (wippush.go): the work the
+	// wip is the last interim push's commit (session_wippush.go): the work the
 	// session left on the branch without its own end push, which its
 	// result keeps when the session died with no other
 	wip      string
@@ -1496,7 +1496,7 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 		} else {
 			// the session's work in progress ships before the check-in's
 			// conversation opens: one interim push under factoryd's own
-			// credential (interimPush, wippush.go), done — landed,
+			// credential (interimPush, session_wippush.go), done — landed,
 			// refused or given up — before the ask is built, so the ask
 			// carries its outcome and the stop's end push cannot race it
 			pctx, stopPush := context.WithCancel(callCtx)

@@ -6,7 +6,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// CaseKinds are every kind a case is opened as, in the order cases.go
+// CaseKinds are every kind a case is opened as, in the order ladder_cases.go
 // declares them.
 func CaseKinds() []CaseKind {
 	return []CaseKind{

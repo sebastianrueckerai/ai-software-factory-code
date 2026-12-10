@@ -595,7 +595,7 @@ type Store interface {
 	// climb, roadmap 222, item 5).
 	SetTaskModelAlias(ctx context.Context, id, alias string) error
 	// PauseQueue pauses a project's merge queue while main is red
-	// (mainfix.go), and answers false when a plan's pause stands and
+	// (roll_mainfix.go), and answers false when a plan's pause stands and
 	// nothing was written; QueuePause reads it, SetQueuePauseRevert names
 	// the revert card, ClearQueuePause ends it.
 	PauseQueue(ctx context.Context, p QueuePause) (bool, error)
@@ -999,7 +999,7 @@ type Store interface {
 	RebaseRolls(ctx context.Context, taskID, head string) (bool, error)
 	// SetTaskSHA sets the commit a task's branch was cut from, its base.
 	SetTaskSHA(ctx context.Context, id, sha string) error
-	// The merge queue (queue.go).
+	// The merge queue (workflow_queue.go).
 	EnterQueue(ctx context.Context, project, taskID string) (QueueSpot, error)
 	QueueHead(ctx context.Context, project string) (string, bool, error)
 	LeaveQueue(ctx context.Context, taskID string) (project string, left bool, err error)
@@ -1022,7 +1022,7 @@ type Store interface {
 	// AlertByFingerprint is the newest alert row of kind and fingerprint:
 	// an alert card's pre-check reads whether its alert still fires.
 	AlertByFingerprint(ctx context.Context, kind, fingerprint string) (Alert, bool, error)
-	// The cases of a card (cases.go): one record per problem, with the
+	// The cases of a card (ladder_cases.go): one record per problem, with the
 	// steps of the rungs that worked on it.
 	OpenCase(ctx context.Context, c Case) (Case, bool, error)
 	AppendCaseStep(ctx context.Context, s CaseStep) (int64, error)
@@ -1839,7 +1839,7 @@ func (s *PGStore) UnconfirmedFactoryCloses(ctx context.Context, olderThan time.D
 }
 
 // ReleaseHandover deletes the card's hand-over claim, the failed filing's,
-// so a retry can claim it again. Go (deps.go) is its sole caller; a task with no claim deletes nothing and still succeeds.
+// so a retry can claim it again. Go (planning_deps.go) is its sole caller; a task with no claim deletes nothing and still succeeds.
 func (s *PGStore) ReleaseHandover(ctx context.Context, taskID string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM intake_events WHERE task_id = $1 AND kind = 'handover'`, taskID)
 	return err
@@ -2815,7 +2815,7 @@ func (s *PGStore) changeStatus(ctx context.Context, set, where string, args ...a
 }
 
 // changeStatusOn is changeStatus's update on q, a transaction or the
-// pool; alerts.go's escalation close runs it in one. It answers the
+// pool; intake_alerts.go's escalation close runs it in one. It answers the
 // events to record, the status move unless the update changed neither
 // status nor gate, and the end of a hold the move took with it, to a
 // final status or to the human lane; and whether where matched a row.
@@ -3151,7 +3151,7 @@ func (s *PGStore) SetTaskRisk(ctx context.Context, id, class string) error {
 // SetTaskAlertFingerprint records the SigNoz alert fingerprint that
 // filed an alert card's task (alert-precheck, roadmap 181 item 3.12).
 // It has no caller today, cmd and tests included: an alert's
-// fingerprint rides the insert (signozwebhook.go), never a later write.
+// fingerprint rides the insert (intake_signozwebhook.go), never a later write.
 func (s *PGStore) SetTaskAlertFingerprint(ctx context.Context, id, fingerprint string) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET alert_fingerprint = $2 WHERE id = $1`, id, fingerprint)
 	return oneRow(res, err, "task "+id)

@@ -1514,7 +1514,7 @@ func (f *Forgejo) CreateCommitStatus(ctx context.Context, owner, repo, sha strin
 // 404 on it, though the same credentials 200 the equivalent API calls
 // (verified live against a Forgejo 15.0.9 container: task-115-report.md).
 // factoryd logs in as the bot user, already a write collaborator on every
-// project repository (register.go's collaborator step), to reach it.
+// project repository (projects_register.go's collaborator step), to reach it.
 // targetURL is a commit status's target_url, e.g.
 // "/sf/repo/actions/runs/7/jobs/0"; Forgejo redirects it to the run's
 // latest attempt, which this follows before asking for that attempt's log.
