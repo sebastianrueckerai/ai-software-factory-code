@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -385,4 +386,40 @@ func (s *mfStore) Task(ctx context.Context, id string) (factoryd.Task, bool, err
 		}
 	}
 	return s.RollerStore.Task(ctx, id)
+}
+
+type mfTransport struct {
+	next  http.RoundTripper
+	fails func(*http.Request) bool
+}
+
+func (t mfTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if t.fails(r) {
+		return nil, errors.New("connection reset")
+	}
+	return t.next.RoundTrip(r)
+}
+
+// FailOnce makes the first request that match accepts fail at the network.
+func (w *mfWorld) FailOnce(match func(*http.Request) bool) {
+	done := false
+	w.Client.HTTP = &http.Client{Transport: mfTransport{next: http.DefaultTransport, fails: func(r *http.Request) bool {
+		if done || !match(r) {
+			return false
+		}
+		done = true
+		return true
+	}}}
+}
+
+// HumanRevert files a human-lane revert card with an open pull request.
+func (w *mfWorld) HumanRevert() (factoryd.Task, *forgetest.Issue) {
+	w.t.Helper()
+	rev := w.Card(factoryd.Task{Source: factoryd.SourceRevert, Kind: "human", Status: "waiting-human"})
+	w.F.Commit(mfRepo, "rev-"+rev.ID, "revert", map[string]string{"r.txt": "r"})
+	pr := w.F.AddPull(mfRepo, mfRepo, "rev-"+rev.ID, "main", w.F.BotUser, "Revert")
+	if _, err := w.S.DB().ExecContext(context.Background(), `UPDATE tasks SET pr_number = $2 WHERE id = $1`, rev.ID, pr.Number); err != nil {
+		w.t.Fatal(err)
+	}
+	return w.Task(rev.ID), pr
 }
