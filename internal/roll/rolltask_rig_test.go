@@ -229,7 +229,8 @@ func newRtWorld(t *testing.T) *rtWorld {
 	w.f.Grant(rtCode, "factory-projects", "write")
 	w.c0 = w.f.Branch(rtCode, "main")
 	w.r0 = w.f.Commit(rtCode, "main", "roll c0: pins\n\nMain CI's push run 1 published", rtManifests(w.pins, w.c0))
-	w.fj = &factoryd.Forgejo{BaseURL: w.f.URL, PublicURL: "https://git.example", BotUser: w.f.BotUser, BotPassword: w.f.BotPassword, ProjectsToken: "projects-tok"}
+	w.fj = &factoryd.Forgejo{BaseURL: w.f.URL, PublicURL: "https://git.example", BotUser: w.f.BotUser, BotPassword: w.f.BotPassword, ProjectsToken: "projects-tok",
+		Seeded: map[string]string{policy.SecretCIRegistrar: "projects-tok", policy.SecretMerge: "projects-tok", policy.SecretGate: "projects-tok", policy.SecretChat: "projects-tok"}}
 
 	w.reg = registrytest.New(t)
 	var err2 error
