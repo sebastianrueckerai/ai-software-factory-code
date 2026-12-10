@@ -17,7 +17,9 @@ import (
 
 // alertsHeld reports whether row is a firing a rollout's window held, not
 // filed and not judged yet.
-func alertsHeld(row factoryd.Alert) bool { return row.Verdict == "" && row.Detail["roll_window"] != nil }
+func alertsHeld(row factoryd.Alert) bool {
+	return row.Verdict == "" && row.Detail["roll_window"] != nil
+}
 
 // alertsKustomization stores the Flux Kustomization of JSON in namespace
 // under name.
