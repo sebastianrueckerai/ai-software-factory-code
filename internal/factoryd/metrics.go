@@ -832,21 +832,6 @@ func metricNamedWeeks(ctx context.Context, db *sql.DB, query string, args ...any
 	return out, rows.Err()
 }
 
-// metricNamedWeeksTotals sums each name's weekly buckets: the name's
-// own total across the spark, beside the window's and the previous
-// window's counts.
-func metricNamedWeeksTotals(weeks map[string][7]float64) map[string]float64 {
-	out := make(map[string]float64, len(weeks))
-	for name, ws := range weeks {
-		var total float64
-		for _, v := range ws {
-			total += v
-		}
-		out[name] = total
-	}
-	return out
-}
-
 // metricCount is the shape of every plain count: a fact even at zero.
 func metricCount(ctx context.Context, db *sql.DB, repo string, w metricWindow, scalar, weeks string) (Figure, error) {
 	f := Figure{Has: true, PrevHas: true}

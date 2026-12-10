@@ -1208,7 +1208,7 @@ var replayCoverage = map[string]string{
 	"S23": "TestReportSessionRefusesAnOpeningTheBudgetCannotPay",
 	"S24": "open: by decision, a done integration card re-runs no review",
 	"S25": "internal/factoryd/pg TestRung2ProposesAtAssistedAndManual",
-	"S26": "TestPassLoopBoundsARunAndFlagsIt",
+	"S26": "internal/metrics TestARunPastItsBoundIsCancelledLoggedAndFlaggedLate",
 	"S27": "TestReplayOfAHistoryWithoutTheCasesMarkerIsRefused",
 	"S28": "TestWorkflowRunRestartedAtClosingFinishesWithItsStoredEnd",
 	"S29": "open: TestCaseSignalsWaitInTheStoreUntilASendDelivers proves a case's signal, not a signal to a completed workflow, which is dropped",
