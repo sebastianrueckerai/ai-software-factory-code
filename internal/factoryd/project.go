@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -254,6 +255,64 @@ type ProjectStore interface {
 // LiteLLM keys.
 func (s *PGStore) ProjectTasks(ctx context.Context, repository string) ([]Task, error) {
 	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks WHERE repository = $1 ORDER BY created_at, id`, repository)
+}
+
+// ProjectWork is what the factory still does for a project whose cards
+// are final: its running chat tasks, its live cases and its plans without
+// a plan_closed row, which the daemon's passes keep visiting.
+type ProjectWork struct {
+	Chats []string
+	Cases []Case
+	Plans []string
+}
+
+// EndProjectWork ends repository's work in one transaction: it closes the
+// chat tasks, withdraws the live cases and writes each open plan's
+// plan_closed row, all for reason. dry lists the same and rolls back.
+func (s *PGStore) EndProjectWork(ctx context.Context, repository, reason string, dry bool) (ProjectWork, error) {
+	var w ProjectWork
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return w, err
+	}
+	defer tx.Rollback() // #nosec G104 -- a no-op after the commit
+	if err := tx.QueryRowContext(ctx, `WITH c AS (UPDATE tasks SET status = 'closed', finished_at = now(), closing_reason = $3
+		WHERE repository = $1 AND kind = $2 AND status = 'running' RETURNING id)
+		SELECT COALESCE(array_agg(id ORDER BY id), '{}') FROM c`, repository, KindChat, reason).Scan(pgtype.NewMap().SQLScanner(&w.Chats)); err != nil {
+		return w, err
+	}
+	if w.Cases, err = s.cases(ctx, `SELECT `+caseColumns+` FROM cases WHERE repository = $1 AND `+caseLive+` ORDER BY id`, repository); err != nil {
+		return w, err
+	}
+	for _, c := range w.Cases {
+		if err := withdrawCase(ctx, tx, c.ID, reason); err != nil {
+			return w, err
+		}
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(array_agg(t.id ORDER BY t.id), '{}') FROM tasks t
+		WHERE t.repository = $1 AND EXISTS (SELECT 1 FROM plan_revisions WHERE task_id = t.id)
+		AND NOT EXISTS (SELECT 1 FROM events WHERE task_id = t.id AND kind = $2)`, repository, EventPlanClosed).Scan(pgtype.NewMap().SQLScanner(&w.Plans)); err != nil {
+		return w, err
+	}
+	var closed []Event
+	for _, id := range w.Plans {
+		e, _, err := s.insertEvent(ctx, tx, Event{Repository: repository, TaskID: id, Kind: EventPlanClosed,
+			Actor: FactoryDecider, Via: ViaFactoryd, Detail: map[string]any{"criteria": 0, "reason": reason}})
+		if err != nil {
+			return w, err
+		}
+		closed = append(closed, e)
+	}
+	if dry {
+		return w, nil
+	}
+	if err := tx.Commit(); err != nil {
+		return w, err
+	}
+	for _, e := range closed {
+		s.publish(e)
+	}
+	return w, nil
 }
 
 // DeleteProject removes project's row, its minted tokens with it. Its
