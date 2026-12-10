@@ -1,23 +1,43 @@
-package factoryd
+package metrics_test
 
 import (
+	"bytes"
 	"context"
 	"log"
 	"os"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
-// lateOf reads factory.pass.late per pass. It takes no t, so a pass's own
-// run may read it.
-func lateOf(reader *sdkmetric.ManualReader) (map[string]float64, error) {
+type syncBuf struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuf) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuf) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
+
+// lateGauge reads factory.pass.late per pass; it takes no t, so a pass's own run may call it.
+func lateGauge(reader *sdkmetric.ManualReader) (map[string]float64, error) {
 	var rm metricdata.ResourceMetrics
 	if err := reader.Collect(context.Background(), &rm); err != nil {
 		return nil, err
@@ -37,49 +57,44 @@ func lateOf(reader *sdkmetric.ManualReader) (map[string]float64, error) {
 	return out, nil
 }
 
-func latePasses(t *testing.T) (*Passes, *sdkmetric.ManualReader) {
+func latePasses(t *testing.T) (*factoryd.Passes, *sdkmetric.ManualReader) {
 	t.Helper()
-	reader := sdkmetric.NewManualReader()
-	p := &Passes{}
-	if err := p.RegisterLate(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)).Meter("test")); err != nil {
+	m, reader := meter(t)
+	p := &factoryd.Passes{}
+	if err := p.RegisterLate(m); err != nil {
 		t.Fatal(err)
 	}
 	return p, reader
 }
 
-// nextRun is the next value of ch, or the test's end after 5 s: a pass
-// that never runs fails rather than hangs.
-func nextRun[T any](t *testing.T, ch <-chan T) T {
+func nextValue[T any](t *testing.T, ch <-chan T) T {
 	t.Helper()
 	select {
 	case v := <-ch:
 		return v
 	case <-time.After(5 * time.Second):
-		t.Fatal("no run within 5s")
+		t.Fatal("nothing within 5s")
 	}
 	var zero T
 	return zero
 }
 
-// passSeen is the gauge as a run saw it when it started.
-type passSeen struct {
+type lateSeen struct {
 	late map[string]float64
 	err  error
 }
 
-// A run that blocks past its bound is cancelled at the bound, logged with its name and the time
-// over, and sets factory.pass.late to 1. The next run ends at once, within the bound, and sets it
-// back to 0. The cut run's error is its deadline, so it logs no third line.
-func TestPassLoopBoundsARunAndFlagsIt(t *testing.T) {
+// A run past its bound is cancelled, logged with its time over and flagged late until a run ends within it.
+func TestARunPastItsBoundIsCancelledLoggedAndFlaggedLate(t *testing.T) {
 	p, reader := latePasses(t)
-	var logs lockedBuffer
-	log.SetOutput(&logs)
+	logs := &syncBuf{}
+	log.SetOutput(logs)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	const bound = 100 * time.Millisecond
 	cut := make(chan error, 1)
-	seen := make(chan passSeen, 2)
+	seen := make(chan lateSeen, 2)
 	var runs atomic.Int32
 	start := time.Now()
 	p.Run(ctx, "heal", time.Millisecond, bound, func(ctx context.Context) error {
@@ -89,31 +104,34 @@ func TestPassLoopBoundsARunAndFlagsIt(t *testing.T) {
 			cut <- ctx.Err()
 			return ctx.Err()
 		case 2, 3:
-			late, err := lateOf(reader)
-			seen <- passSeen{late: late, err: err}
+			late, err := lateGauge(reader)
+			seen <- lateSeen{late, err}
 		}
 		return nil
 	})
-	if err := nextRun(t, cut); err != context.DeadlineExceeded {
-		t.Fatalf("the first run's context ended with %v, want its deadline", err)
+	if err := nextValue(t, cut); err != context.DeadlineExceeded {
+		t.Fatalf("first run's context ended with %v, want its deadline", err)
 	}
 	if took := time.Since(start); took < bound {
-		t.Fatalf("the first run was cut after %s, before its bound of %s", took, bound)
+		t.Fatalf("first run cut after %s, before its bound of %s", took, bound)
 	}
-	second := nextRun(t, seen)
+	second := nextValue(t, seen)
 	if second.err != nil {
 		t.Fatal(second.err)
 	}
 	if second.late["heal"] != 1 {
 		t.Fatalf("factory.pass.late after the cut run = %v, want heal 1", second.late)
 	}
+	if !regexp.MustCompile(`pass heal: still running at its bound of 100ms`).MatchString(logs.String()) {
+		t.Fatalf("logs = %q, want the bound line naming the pass", logs.String())
+	}
 	if !regexp.MustCompile(`pass heal: ended \S+ over its bound of 100ms`).MatchString(logs.String()) {
 		t.Fatalf("logs = %q, want the cut run named with its time over", logs.String())
 	}
 	if strings.Contains(logs.String(), "pass heal: context deadline exceeded") {
-		t.Fatalf("logs = %q, want the cut run's own error left out: its two bound lines say it", logs.String())
+		t.Fatalf("logs = %q, want the cut run's own deadline error left out", logs.String())
 	}
-	third := nextRun(t, seen)
+	third := nextValue(t, seen)
 	if third.err != nil {
 		t.Fatal(third.err)
 	}
@@ -122,10 +140,41 @@ func TestPassLoopBoundsARunAndFlagsIt(t *testing.T) {
 	}
 }
 
-// Ages names every pass from its start. heal hangs on a call that ignores its context, so it reads
-// late at its bound and ages from its start, while stale keeps its cadence and ages from its newest
-// end. heal is never let go, so no line of its lands in a later test.
-func TestPassesAgesNameEveryPass(t *testing.T) {
+// A run that fails within its bound logs its error under the pass's name and is not late.
+func TestARunsOwnErrorIsLoggedWithThePassName(t *testing.T) {
+	p, reader := latePasses(t)
+	logs := &syncBuf{}
+	log.SetOutput(logs)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	var runs atomic.Int32
+	seen := make(chan lateSeen, 1)
+	p.Run(ctx, "sweep", time.Millisecond, time.Minute, func(context.Context) error {
+		if runs.Add(1) == 1 {
+			return os.ErrInvalid
+		}
+		late, err := lateGauge(reader)
+		select {
+		case seen <- lateSeen{late, err}:
+		default:
+		}
+		return nil
+	})
+	got := nextValue(t, seen)
+	if got.err != nil {
+		t.Fatal(got.err)
+	}
+	if got.late["sweep"] != 0 {
+		t.Fatalf("late after a failed run within its bound = %v, want sweep 0", got.late)
+	}
+	if !strings.Contains(logs.String(), "pass sweep: "+os.ErrInvalid.Error()) {
+		t.Fatalf("logs = %q, want the run's error under the pass name", logs.String())
+	}
+}
+
+// Ages names every pass from its start; a hung one ages from its start, a cadenced one from its newest end.
+func TestAgesNameEveryPassAndAHungOneAgesFromItsStart(t *testing.T) {
 	p, reader := latePasses(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -144,7 +193,7 @@ func TestPassesAgesNameEveryPass(t *testing.T) {
 	var late map[string]float64
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
 		var err error
-		if late, err = lateOf(reader); err != nil {
+		if late, err = lateGauge(reader); err != nil {
 			t.Fatal(err)
 		}
 		if late["heal"] == 1 || time.Now().After(deadline) {
@@ -168,16 +217,15 @@ func TestPassesAgesNameEveryPass(t *testing.T) {
 		t.Fatalf("Ages names %q, want %q", names, want)
 	}
 	if heal := ages["heal"]; heal < now.Sub(healStarted) || heal > now.Sub(before) {
-		t.Fatalf("heal's age = %s, want its age from its start, within [%s, %s]", heal, now.Sub(healStarted), now.Sub(before))
+		t.Fatalf("heal's age = %s, want within [%s, %s]", heal, now.Sub(healStarted), now.Sub(before))
 	}
 	if stale := ages["stale"]; stale >= ages["heal"] {
-		t.Fatalf("stale's age = %s, want younger than heal's %s: it ended since heal started", stale, ages["heal"])
+		t.Fatalf("stale's age = %s, want younger than heal's %s", stale, ages["heal"])
 	}
 }
 
-// RunLive reads its bound at the start of every run: a bound raised after
-// the first run holds for the second.
-func TestRunLiveReadsTheBoundEachRun(t *testing.T) {
+// RunLive reads its bound at the start of every run.
+func TestRunLiveReadsItsBoundAnewForEachRun(t *testing.T) {
 	p, _ := latePasses(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -193,15 +241,15 @@ func TestRunLiveReadsTheBoundEachRun(t *testing.T) {
 		bound.Store(int64(time.Hour))
 		return nil
 	})
-	first, second := nextRun(t, left), nextRun(t, left)
+	first, second := nextValue(t, left), nextValue(t, left)
 	if first > time.Second || second < 30*time.Minute {
 		t.Fatalf("time left at the start of the runs: %s then %s, want at most 1s then about an hour", first, second)
 	}
 }
 
-func TestPassWaitsForTheWorkToStart(t *testing.T) {
-	starts := &WorkStarts{}
-	p := &Passes{Starts: starts}
+func TestAPassWaitsForTheWorkToStartButIsListedInAges(t *testing.T) {
+	starts := &factoryd.WorkStarts{}
+	p := &factoryd.Passes{Starts: starts}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	ran := make(chan struct{}, 1)
@@ -212,8 +260,8 @@ func TestPassWaitsForTheWorkToStart(t *testing.T) {
 	case <-time.After(100 * time.Millisecond):
 	}
 	if _, ok := p.Ages(time.Now())["held"]; !ok {
-		t.Fatal("a held pass is not listed in Ages, so /readyz would not name it")
+		t.Fatal("a held pass is not listed in Ages")
 	}
 	starts.Open()
-	nextRun(t, ran)
+	nextValue(t, ran)
 }

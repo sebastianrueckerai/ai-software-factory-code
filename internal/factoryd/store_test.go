@@ -1,11 +1,13 @@
 package factoryd
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"maps"
 	"math"
 	"net/url"
@@ -6865,4 +6867,55 @@ func (s *fakeStore) ProviderOutageCards(_ context.Context) ([]Task, error) {
 	}
 	slices.SortFunc(out, func(a, b Task) int { return cmp.Or(b.CreatedAt.Compare(a.CreatedAt), strings.Compare(b.ID, a.ID)) })
 	return out, nil
+}
+
+// The merge queue writes the card's merge commit once: the first write
+// stands, so a re-merged pull request never rewrites the delivery fact.
+func TestPGStoreSetTaskMergeCommit(t *testing.T) {
+	ctx := context.Background()
+	s := pgStore(t, "factoryd", "")
+	if _, err := s.db.ExecContext(ctx,
+		`INSERT INTO tasks (id, budget_eur, spent_eur, status, repository, kind, source, finished_at, track) VALUES ('t1', 1, 0, 'done', 'sf/r', 'agent', 'webhook', now(), 'direct')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetTaskMergeCommit(ctx, "t1", "m-abc"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetTaskMergeCommit(ctx, "t1", "m-later"); err != nil {
+		t.Fatal(err)
+	}
+	got, ok, err := s.Task(ctx, "t1")
+	if err != nil || !ok {
+		t.Fatalf("task read: %v %v", ok, err)
+	}
+	if got.MergeCommit != "m-abc" {
+		t.Fatalf("merge commit %q, want the first write m-abc", got.MergeCommit)
+	}
+}
+
+// An unknown task id drops the merge-commit fact with a log line; the
+// re-pass of a card whose commit already stands stays quiet.
+func TestPGStoreSetTaskMergeCommitUnknownTaskLogs(t *testing.T) {
+	ctx := context.Background()
+	s := pgStore(t, "factoryd", "")
+	if _, err := s.db.ExecContext(ctx,
+		`INSERT INTO tasks (id, budget_eur, spent_eur, status, repository, kind, source, finished_at, track) VALUES ('u1', 1, 0, 'done', 'sf/r', 'agent', 'webhook', now(), 'direct')`); err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	prev := log.Writer()
+	log.SetOutput(&buf)
+	defer log.SetOutput(prev)
+	for _, c := range [][2]string{{"u1", "m-abc"}, {"u1", "m-later"}, {"nope", "m-x"}} {
+		if err := s.SetTaskMergeCommit(ctx, c[0], c[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	log.SetOutput(prev)
+	if strings.Count(buf.String(), "nope") != 1 {
+		t.Fatalf("log = %q, want one line naming the unknown task", buf.String())
+	}
+	if strings.Contains(buf.String(), "u1") {
+		t.Fatalf("log = %q, want the first write and the re-pass quiet", buf.String())
+	}
 }
