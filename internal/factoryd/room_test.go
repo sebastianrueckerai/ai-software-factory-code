@@ -59,7 +59,7 @@ func TestRoomForMoneyLeftOut(t *testing.T) {
 }
 
 func TestSessionEstimateBeforeTheFirstSession(t *testing.T) {
-	got := SessionEstimate(CaseFacts{AgentTimeCapS: 60 * 60, SizedTimeS: 60 * 60, FloorEUR: 0.80})
+	got := SessionEstimate(CaseFacts{AgentTimeCapS: 60 * 60, OwnTimeS: 60 * 60, FloorEUR: 0.80})
 	if want := (Estimate{15 * time.Minute, 0.80, 0}); got != want {
 		t.Errorf("got %+v want %+v", got, want)
 	}
@@ -147,7 +147,7 @@ func roomCardRig(t *testing.T, ceiling float64) (*Runner, *fakeStore, Task) {
 	t.Helper()
 	store := newFakeStore()
 	r := &Runner{store: store, cfg: testRunnerConfig()}
-	card := Task{ID: "t1", Kind: "agent", Repository: "demo-app/demo-app", IssueNumber: 12, Status: "running", Size: "medium",
+	card := Task{ID: "t1", Kind: "agent", Repository: "demo-app/demo-app", IssueNumber: 12, Status: "running",
 		BudgetEUR: 6, SpentEUR: 3.6, CeilingEUR: ceiling, Usage: TaskUsage{Attempts: 3, AgentTime: 42 * time.Minute}}
 	store.tasks["t1"] = card
 	return r, store, card
@@ -423,7 +423,7 @@ func TestTheReadoutSaysWhatThePressGives(t *testing.T) {
 	if got := ReadoutOf(f, RoomFor(f, 1, false)); got != left {
 		t.Errorf("ReadoutOf without money = %+v, want %+v", got, left)
 	}
-	fresh := CaseFacts{SessionCap: 3, AgentTimeCapS: 60 * 60, SizedTimeS: 60 * 60, FloorEUR: 0.80, BudgetEUR: 5, LeftEUR: 5, CeilingEUR: 18, MonthLeftEUR: -2}
+	fresh := CaseFacts{SessionCap: 3, AgentTimeCapS: 60 * 60, OwnTimeS: 60 * 60, FloorEUR: 0.80, BudgetEUR: 5, LeftEUR: 5, CeilingEUR: 18, MonthLeftEUR: -2}
 	first := Readout{
 		Time:   RoomRow{Left: "60 min", Not: "enough", Then: "60 min"},
 		Money:  RoomRow{Left: "5.00 EUR", Not: "enough", Then: "5.00 EUR"},
@@ -626,10 +626,10 @@ func TestTheRoomsCountIsBounded(t *testing.T) {
 	}
 }
 
-// Before its first session a card's session's worth is a quarter of its sized agent-time
+// Before its first session a card's session's worth is a quarter of its agent-time
 // cap, whatever time was given since. Once given, the room matches what the readout promised.
 func TestTheEstimateBeforeTheFirstSessionReadsTheSizedCap(t *testing.T) {
-	f := CaseFacts{SessionCap: 3, AgentTimeCapS: 60 * 60, SizedTimeS: 60 * 60, FloorEUR: 0.50, BudgetEUR: 10, LeftEUR: 10, CeilingEUR: 20, MonthLeftEUR: 50}
+	f := CaseFacts{SessionCap: 3, AgentTimeCapS: 60 * 60, OwnTimeS: 60 * 60, FloorEUR: 0.50, BudgetEUR: 10, LeftEUR: 10, CeilingEUR: 20, MonthLeftEUR: 50}
 	if r := RoomFor(f, 2, true); r.Now != 3 || r.Starts != 2 || r.AgentTime != 15*time.Minute || r.EUR != 0 {
 		t.Fatalf("a room of 2 = now %d, %d starts, %s, %v EUR; want now 3, 2 starts, 15m and no money", r.Now, r.Starts, r.AgentTime, r.EUR)
 	}

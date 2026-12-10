@@ -476,7 +476,7 @@ func AnswerFor(key string, f Facts) (Answer, bool) {
 		// before it was asked sends the choice to the planner
 		choices, changes := factStrings(f.Case, "choices"), factStrings(f.Case, "changes")
 		if i := slices.Index(choices, a.Label); i >= 0 && i < len(changes) && changes[i] != "" {
-			a.Effect = changes[i]
+			a.Effect = wordCut(changes[i], changeShown)
 		}
 	}
 	if fill, ok := effectFills[a.Key()]; ok {

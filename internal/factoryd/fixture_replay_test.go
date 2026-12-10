@@ -314,7 +314,7 @@ func (g *replayRig) seed() {
 	c := g.fx.Card
 	repo := "demo-app/demo-app"
 	task := Task{ID: replayTask, Kind: c.Kind, Status: "queued", Objective: c.Objective, Repository: repo, IssueNumber: c.Issue,
-		Track: c.Track, Source: c.Source, Size: c.Size, BudgetEUR: c.BudgetEUR, CeilingEUR: c.CeilingEUR,
+		Track: c.Track, Source: c.Source, BudgetEUR: c.BudgetEUR, CeilingEUR: c.CeilingEUR,
 		RequiredCapabilities: []string{"coder"}}
 	if c.Plan != nil {
 		if err := g.s.CreateTask(ctx, Task{ID: "plan", Kind: "agent", Status: "done", Objective: "the plan", Repository: repo,
@@ -322,9 +322,9 @@ func (g *replayRig) seed() {
 			g.t.Fatalf("seed plan: %v", err)
 		}
 		task.Parent, task.PlanKey = "plan", "card"
-		cards := []PlanCard{{Key: "card", Role: "feature", Title: "the card", Brief: "the card's work", Directories: []string{"."}, DependsOn: []string{}, Size: c.Size}}
+		cards := []PlanCard{{Key: "card", Role: "feature", Title: "the card", Brief: "the card's work", Directories: []string{"."}, DependsOn: []string{}}}
 		for i := range c.DependsOn {
-			cards = append(cards, PlanCard{Key: fmt.Sprintf("dep%d", i), Role: "feature", Title: "a dependency", Brief: "its work", Directories: []string{"."}, DependsOn: []string{}, Size: "small"})
+			cards = append(cards, PlanCard{Key: fmt.Sprintf("dep%d", i), Role: "feature", Title: "a dependency", Brief: "its work", Directories: []string{"."}, DependsOn: []string{}})
 		}
 		raw, err := json.Marshal(Plan{Summary: "the plan", Cards: cards})
 		if err != nil {
@@ -993,7 +993,7 @@ func replayMismatch(fx Fixture, run fixtureReplay) []string {
 // card in review.
 func syntheticFixture() Fixture {
 	return Fixture{
-		Card: FixtureCard{Issue: 7, TaskID: "t-x", Repository: "owner/repo", Kind: "agent", Track: "direct", Source: "webhook", Size: "small",
+		Card: FixtureCard{Issue: 7, TaskID: "t-x", Repository: "owner/repo", Kind: "agent", Track: "direct", Source: "webhook",
 			BudgetEUR: 5, Objective: "a card of one session", Autonomy: "manual", MergeRule: "human"},
 		Sessions: []FixtureSession{{Attempt: 1, Outcome: "pushed", Commit: "c1", Pushed: true, CostEUR: 0.2, Calls: 10, AgentTimeS: 300, Summary: "pushed c1"}},
 		Gates:    []FixtureGate{{Head: "c1", Gate: "review", Verdict: "approve"}},
@@ -1010,7 +1010,7 @@ func syntheticFixture() Fixture {
 // rung 2 turn.
 func capFixture() Fixture {
 	fx := Fixture{
-		Card: FixtureCard{Issue: 8, TaskID: "t-y", Repository: "owner/repo", Kind: "agent", Track: "direct", Source: "webhook", Size: "small",
+		Card: FixtureCard{Issue: 8, TaskID: "t-y", Repository: "owner/repo", Kind: "agent", Track: "direct", Source: "webhook",
 			BudgetEUR: 5, Objective: "a card that reaches its cap", Autonomy: "manual", MergeRule: "human"},
 		Expect: &FixtureExpect{ResolvedByRung: []int{1}, Sessions: 4, HumanCases: 0, Face: []FixtureFace{}},
 	}
@@ -1050,7 +1050,7 @@ func rung2Fixture() Fixture {
 // migration class.
 func migrationTwinFixture() Fixture {
 	return Fixture{
-		Card: FixtureCard{Issue: 9, TaskID: "t-z", Repository: "owner/repo", Kind: "agent", Track: "direct", Source: "webhook", Size: "small",
+		Card: FixtureCard{Issue: 9, TaskID: "t-z", Repository: "owner/repo", Kind: "agent", Track: "direct", Source: "webhook",
 			BudgetEUR: 5, Objective: "hand-built twin of #1347: a migration-class head whose re-review approves", Autonomy: "manual", MergeRule: "human"},
 		Sessions: []FixtureSession{
 			{Attempt: 1, Outcome: "pushed", Commit: "c1", Pushed: true, CostEUR: 0.2, Calls: 10, AgentTimeS: 300, Summary: "pushed c1"},
@@ -1219,7 +1219,7 @@ var replayCoverage = map[string]string{
 	"S34": "open: the planner's read set is a hand step on the infra tree",
 	"S35": "TestWorkflowReplaysDevServerHistories",
 	"S36": "TestFileChildrenCarriesTheRaisesOfTheCardItContinues",
-	"S37": "internal/factoryd/pg TestSizeGateBudgetMoveRecordsAFund",
+	"S37": "open: the card size and its budget move are gone; a card's budget is its track's from filing",
 	"S38": "TestReplanChildRefusalOfAFailedCardSaysRetryOrClose",
 	"S39": "open: dormant under the shipped process",
 }

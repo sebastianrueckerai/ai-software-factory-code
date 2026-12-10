@@ -35,10 +35,14 @@ bound (the admission below). An issue that files no card is read again by
 every label event and every heal pass: a writer's `agent` or `plan` label,
 or the removal of `backlog`, files it then, its author still the poster.
 A label event moves no card's track, and only retries a queued card's
-workflow start that failed. The sizing step moves a direct card that is not
-small to the plan track before its first session. A running direct card
+workflow start that failed. The filer decides a card's track: the project
+agent when it files, the planner for its cards (always direct), code for a
+routine, roll or alert card, and a human by a track label. An issue with no
+track label is a direct card whose track is open where the process has a
+plan track (`tasks.track_open`): the track step decides it before its first
+session, and nothing decides it again. A running direct card
 turns plan-track only through `BecomePlan` (signal `to_plan`, change id
-`direct-to-plan`), which the sizing step and the signal both use, between
+`direct-to-plan`), which the track step and the signal both use, between
 sessions: the card keeps its row and its issue, takes the plan class, and
 its issue gets the `plan` label in place of `agent`.
 An issue whose reproduction command breaks the sandbox rule files a
@@ -294,8 +298,7 @@ checks the head again (`at_cap`), the tool card an image wait waits for
 (`tool_card`, `tool`), a red head's leaving the merge queue (`left_queue`),
 a model the floor cannot price (`floor_unread`), the cap a wait ends on by
 itself (`cap_resumes`) and a cap that refused a session's first call
-(`cap_at_call`). A push the card's line bound refused is a typed result of
-the session (`OverBound`: the lines over the bound, and the bound). A run
+(`cap_at_call`). A run
 that starts again reads its last ask from its case: `Reconcile` returns the
 stop (`RunState.Ask`) as the case's kind and its stop facts, and the run
 routes the answer on them. The change id `typed-ask` is pinned: no run from
@@ -349,6 +352,33 @@ wherever the card stands, and a death at or before the end of the last
 closed card counts no more. Its answers are Noted, which ends it, and Not
 now; no agent works it.
 
+## The code memory
+
+A card's code memory is what the steps of the card read of its
+repository: the map (the directories with their roles, the conventions,
+the check command) and the places of the code the card's work touches,
+each a path, a line range, the excerpt and one line on why. It is stored
+with the card (`code_memories`), so a session started again reads it too.
+Every step after the first starts from it, in its brief: a plan's spec
+and cards steps the whole memory, the criteria step the places the spec
+changes (the spec's `sites`, numbers of the memory's places), and a
+coding session the whole memory with the spec's sites named. A plan's
+card reads its plan's memory.
+
+The exploration step (`repo-map`, on `small`, with `outline`, `uses`,
+`grep`, `glob`, `read`, `digest` and the skill `code-reading`, no shell)
+builds it. It runs first on every planner path, once per head, and before
+the first session of a direct card filed from an issue (`webhook`) that
+holds no memory. Its filing, `file_map`, refuses a map without a
+directory, a memory without a place and a place without a range or an
+excerpt, and replaces the memory. A card the project agent files with
+`new_card`'s `memory`, places the chat read with `file`, holds those
+places with their excerpts read again at the read's ref: its coding starts
+from them with no exploration step. A step that reads a place the memory
+lacks adds it with `remember` (path, range, excerpt and why), and the next
+step reads it. The planner steps have no shell, so every read goes
+through the code tools.
+
 ## Task workflow
 
 Both intake paths store the task row, then start its workflow; a heal
@@ -379,43 +409,37 @@ until the answer comes. The answer is what the author, or a writer,
 posts during the wait. A healed or fresh run rebuilds it from the
 recorded comments: those after the request and before the card's next
 step, its next ask or the first stage that began after the request (the
-sizing, the planner or a session). A comment posted later is no answer.
+track step, the planner or a session). A comment posted later is no answer.
 An outsider's answer is screened before anything reads it, and the run
-hands on only the answers the screening passed: the sizing reads them
+hands on only the answers the screening passed: the track step reads them
 beside the issue, and the planner steps' and the coding sessions'
 briefs quote them as poster information; the plan loop screens them
 before its first planner run, also in a fresh run. The
 answer buys no session, as none was spent. Without an answer in 14 days
 the issue closes as not reproducible. A check that fails lets the card run
 as filed, and so does a label under its bound when the card's classes
-name no review model to answer it, for the sizing as well. A check or a
-sizing no rung of the answer ladder answered runs the card as filed too,
-files the step's repair card for a human, and its timeline step says so. Then, for a direct card in a process with a plan track,
-the sizing step runs (gate `sizing`, `SizeCard`). A
-writer's filed `medium` or `large` is not sized: the card goes to the
-planner. Otherwise factoryd asks the label model (policy `labels`) the
-step's question on the card's issue, on the card's account under purpose
-`sizing`, with the three sizes in one fixed order; its label stands at
-the step's bound or above (`small` 0.9, any other 0.7 in the factory), and
-below it, or with no label model in the policy, the class's review model
-answers the same question as a typed answer of the size alone. The card's
-line is factoryd's: `sized medium, p 0.91`, or `sized large, by big: label
-medium p 0.55 below 0.70`, naming the alias that answered; the step keeps
-the part after the size, so a sizing recorded before the label model reads
-the same way. A `label` step on the timeline keeps the label, its
+name no review model to answer it, for the track step as well. A check
+or a track step no rung of the answer ladder answered runs the card as
+filed too, files the step's repair card for a human, and its timeline step
+says so. Then, for a card whose track is open, before its first session
+and without a pull request, the track step runs (gate `track`,
+`DecideTrack`). factoryd asks the label model (policy `labels`) the step's
+question on the card's issue, on the card's account under purpose `track`,
+with `direct` (by the direct track's line bound) and `plan`; its label
+stands at the step's bound or above, and below it, or with no label model
+in the policy, the class's review model answers the same question as a
+typed answer of the track alone. The step's line names the track and who
+answered: `track plan, p 0.91`, or `track direct, by big: label plan p
+0.55 below 0.70`. A `label` step on the timeline keeps the label, its
 probability and its bound. The step is bound as the gate supervisor's call
-is, `limits.supervisor_timeout` plus two minutes. An outsider's filed size
-is no floor. The step is recorded first, then the
-size is written, so a retry completes the write. The write sets the size,
-and the budget of that size (`small` 4, `medium` 5, `large` 10 EUR) when
-the card still holds the budget its filing's size gave it; a `Budget:` line
-or a fund keeps its value. A `small`
-card runs the coder. A `medium` or `large` card turns plan-track through
-`BecomePlan`, and the planner reads the repository itself. A
-`to_plan` a person sent during the sizing joins that switch. If
-`BecomePlan` refuses, the card runs as filed. If the sizing fails or
-answers no size, the card runs as filed, and the Time section shows the
-card's line, or why there is none. Then: up to
+is, `limits.supervisor_timeout` plus two minutes, and is recorded once: a
+retry answers from it. A `direct` card runs the coder. A `plan` card turns
+plan-track through `BecomePlan`, which tops its budget up to the plan
+track's, and the planner reads the repository itself. A `to_plan` a person
+sent during the step joins that switch. If `BecomePlan` refuses, the card
+runs direct. If the step fails, the card runs direct. A card's budget is
+its track's from filing (`budget.task_default_eur` for direct,
+`budget.plan_eur` for plan), unless its card block asks for one. Then: up to
 `limits.sessions` (3) attempts, each `SetState running` then
 `RunSession`, the first on `MODEL` (default `factory/small`), or
 on `STRONGER_MODEL` when the task is a coding card (`session: code`) of
@@ -500,12 +524,10 @@ not moved the task out of review or the human wait within 15 minutes is
 signalled again every pass, since its claim may have outlived a factoryd
 that died before signalling it. A failure comments its reason on the
 issue; `Finish` retries for a day, and a workflow that still fails is
-restarted by the heal pass. The wall-clock cap (the class's `agent_time`,
-halved for a small card and raised by half for a large one) bounds the
-agent's working time summed over the attempts; waiting on checks or
-reviewers does not count. A session starts only on 5 minutes of it left,
-or on the whole cap when the card's cap is shorter, so a small card whose
-class gives under 10 minutes still runs its first session (change id
+restarted by the heal pass. The wall-clock cap (the class's `agent_time`)
+bounds the agent's working time summed over the attempts; waiting on
+checks or reviewers does not count. A session starts only on 5 minutes of
+it left, or on the whole cap when the card's cap is shorter (change id
 `sized-least`). Its stop says the agent time is used up, apart
 from the session cap's stop, and a grant buys the next session the card's own average
 of agent time per session, a quarter of the cap before its first. The used time and the attempts are recorded on the task row

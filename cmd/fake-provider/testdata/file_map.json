@@ -7,5 +7,8 @@
     {"path": "docs", "role": "the spec"}
   ],
   "conventions": ["Go code lives under cmd and internal, a test beside the code it tests."],
-  "check": "go test ./..."
+  "check": "go test ./...",
+  "memory": [
+    {"path": "cmd/server/main.go", "from": 1, "to": 3, "excerpt": "package main\n\nfunc main() {", "why": "the server's entry point, which every change starts from"}
+  ]
 }

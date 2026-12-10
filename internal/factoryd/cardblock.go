@@ -17,12 +17,11 @@ const cardFence = "```card"
 
 // cardKeys are the block's keys, in the order the block writes them. The
 // console's tool arguments carry the same names.
-var cardKeys = []string{"size", "budget_eur", "rung", "rung_reason", "image", "carry_pr", "roadmap_item", "refile_of", "ships", "ships_clauses", "directories"}
+var cardKeys = []string{"budget_eur", "rung", "rung_reason", "image", "carry_pr", "roadmap_item", "refile_of", "ships", "ships_clauses", "directories"}
 
 // CardFields are the typed fields of a card's issue: zero for a field
 // the block does not set.
 type CardFields struct {
-	Size         string
 	BudgetEUR    float64
 	Rung         string
 	RungReason   string
@@ -45,7 +44,7 @@ func cardErr(action string, f string, a ...any) *CardError {
 	return &CardError{State: fmt.Sprintf(f, a...), Action: action}
 }
 
-const cardKeyList = "size, budget_eur, rung, rung_reason, image, carry_pr, roadmap_item, refile_of, ships, ships_clauses and directories"
+const cardKeyList = "budget_eur, rung, rung_reason, image, carry_pr, roadmap_item, refile_of, ships, ships_clauses and directories"
 
 // ParseCard reads the card block of text, a card's issue body or
 // objective, and returns its fields and text without the block. Text with
@@ -95,8 +94,6 @@ func ParseCard(text string) (CardFields, string, error) {
 
 func (f *CardFields) set(key, v string) error {
 	switch key {
-	case "size":
-		f.Size = v
 	case "rung":
 		f.Rung = v
 	case "rung_reason":
@@ -150,13 +147,11 @@ func (f *CardFields) set(key, v string) error {
 	return nil
 }
 
-// Validate refuses a field whose value no card takes: a size, rung or
+// Validate refuses a field whose value no card takes: a rung or
 // ruling the factory has none of, an image the project does not pin
 // (pins), a reason without its rung or a refile without its item.
 func (f CardFields) Validate(pins map[string]policy.ImagePin) error {
 	switch {
-	case f.Size != "" && !slices.Contains(policy.CardSizes, f.Size):
-		return cardErr("Use small, medium or large.", "The card's `size` is %q.", f.Size)
 	case f.Rung != "" && f.Rung != RungCheap && f.Rung != RungFrontier:
 		return cardErr("Use `cheap` or `frontier`.", "The card's `rung` is %q.", f.Rung)
 	case f.Rung != "" && f.RungReason == "":
@@ -184,9 +179,6 @@ func hasKey(pins map[string]policy.ImagePin, k string) bool { _, ok := pins[k]; 
 func (f CardFields) Block() string {
 	var l []string
 	add := func(key, v string) { l = append(l, key+": "+v) }
-	if f.Size != "" {
-		add("size", f.Size)
-	}
 	if f.BudgetEUR > 0 {
 		add("budget_eur", strconv.FormatFloat(f.BudgetEUR, 'f', -1, 64))
 	}

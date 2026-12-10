@@ -392,17 +392,17 @@ func TestPinnedBound(t *testing.T) {
 		parts    int
 		want     time.Duration
 	}{
-		// a session's bound is a large card's agent time and a minute
-		{ActivityRunSession, 7, policy.ReviewParts, 46 * time.Minute},
+		// a session's bound is the class's agent time and a minute
+		{ActivityRunSession, 7, policy.ReviewParts, 31 * time.Minute},
 		{ActivitySuperviseGate, 7, policy.ReviewParts, 12 * time.Minute},
-		{ActivityRunSession, 0, policy.ReviewParts, 31 * time.Minute},
+		{ActivityRunSession, 0, policy.ReviewParts, 21 * time.Minute},
 		// an unreadable pin falls back to the current version: a bound is
 		// an alert threshold, never a reason to fail the activity
-		{ActivityRunSession, 99, policy.ReviewParts, 31 * time.Minute},
+		{ActivityRunSession, 99, policy.ReviewParts, 21 * time.Minute},
 		{ActivityModelReview, 7, 1, 12 * time.Minute},
 		{ActivityGateAudit, 7, 2, 22 * time.Minute},
 		{ActivityModelReview, 7, 3, 32 * time.Minute},
-		{ActivityRunSession, 7, 1, 46 * time.Minute},
+		{ActivityRunSession, 7, 1, 31 * time.Minute},
 	} {
 		if got := bound(ctx, tc.activity, tc.pin, tc.parts); got != tc.want {
 			t.Errorf("bound(%s, pin %d, %d parts) = %s, want %s", tc.activity, tc.pin, tc.parts, got, tc.want)
@@ -438,7 +438,7 @@ func TestPinnedBoundStaysUnderTheFanOutsAttempt(t *testing.T) {
 		{ActivityModelReview, 100, 350 * time.Minute},
 		{ActivityGateAudit, 100, 350 * time.Minute},
 		{ActivityModelReview, 60, 302 * time.Minute},
-		{ActivityRunSession, 100, 601 * time.Minute},
+		{ActivityRunSession, 100, 401 * time.Minute},
 	} {
 		if got := bound(context.Background(), tc.activity, 0, tc.waves); got != tc.want {
 			t.Errorf("bound(%s, %d waves) = %s, want %s", tc.activity, tc.waves, got, tc.want)
@@ -448,7 +448,9 @@ func TestPinnedBoundStaysUnderTheFanOutsAttempt(t *testing.T) {
 
 // A raise lengthens a session up to its activity's window: a session or planner with no bound
 // of its own is bound a minute past the window's end less the grace, still under Temporal's
-// timeout. A policy's own bound stands, and a report keeps the default.
+// timeout, unless its policy bound is longer: a planner's is four sessions of the plan track's
+// session time and their pod starts, and a minute. A policy's own bound stands, and a report
+// keeps the agent time and a minute.
 func TestPinnedBoundOfASessionHoldsItsWindow(t *testing.T) {
 	for _, tc := range []struct {
 		activity string
@@ -456,9 +458,9 @@ func TestPinnedBoundOfASessionHoldsItsWindow(t *testing.T) {
 		want     time.Duration
 	}{
 		{ActivityRunSession, nil, 9 * time.Minute},
-		{ActivityRunPlan, nil, 9 * time.Minute},
+		{ActivityRunPlan, nil, 89 * time.Minute},
 		{ActivityRunSession, map[string]int{"RunSession": 300}, 5 * time.Minute},
-		{ActivityRunReport, nil, 7 * time.Minute},
+		{ActivityRunReport, nil, 5 * time.Minute},
 	} {
 		v := testPolicyVersion()
 		v.Document.Limits.AgentTime = 4 * time.Minute

@@ -1550,9 +1550,10 @@ func TestGroupRevertCardHasTwoSessions(t *testing.T) {
 	}
 }
 
-// A card's agent time follows its size. A large card gets one and a half times the class's
-// time and a small card gets half, so the same session is within or at the cap by size.
-func TestSizedCardAgentTimeFollowsItsSize(t *testing.T) {
+// A run from before versionTrackOnce replays its sizing, and its card's agent time follows
+// the size: a large card gets one and a half times the class's time and a small card gets
+// half, so the same session is within or at the cap by size.
+func TestARunFromBeforeTheTrackStepKeepsItsSizedAgentTime(t *testing.T) {
 	for name, tc := range map[string]struct {
 		size   string
 		took   time.Duration
@@ -1566,9 +1567,10 @@ func TestSizedCardAgentTimeFollowsItsSize(t *testing.T) {
 		h.taskConfig = askTaskConfig()
 		h.taskConfig.PlanShape = &policy.PlanShape{}
 		h.state = RunState{Status: "running", Source: "webhook"}
+		h.env.OnGetVersion("track-once", workflow.DefaultVersion, versionTrackOnce).Return(workflow.DefaultVersion)
 		h.env.OnActivity(ActivitySizeCard, mock.Anything, "t1", mock.Anything).Return(
-			func(ctx context.Context, taskID string, info []string) (SizeResult, error) {
-				return SizeResult{Size: tc.size}, nil
+			func(ctx context.Context, taskID string, info []string) (sizedRun, error) {
+				return sizedRun{Size: tc.size}, nil
 			})
 		h.env.OnActivity(ActivityRunSession, mock.Anything, mock.Anything).After(tc.took).Return(
 			func(ctx context.Context, in SessionInput) (SessionResult, error) {

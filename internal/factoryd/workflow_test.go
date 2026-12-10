@@ -245,8 +245,14 @@ func newWorkflowHarness(t *testing.T, wf ...TaskWorkflow) *workflowHarness {
 		ActivityScreenAnswer: func(ctx context.Context, taskID, text, question string, pin, comment int64) (ScreenResult, error) {
 			return ScreenResult{}, nil
 		},
-		ActivitySizeCard:  func(ctx context.Context, taskID string, info []string) (SizeResult, error) { return SizeResult{}, nil },
+		ActivitySizeCard: func(ctx context.Context, taskID string, info []string) (sizedRun, error) { return sizedRun{}, nil },
+		ActivityDecideTrack: func(ctx context.Context, taskID string, info []string) (TrackResult, error) {
+			return TrackResult{}, nil
+		},
 		ActivityThinIssue: func(ctx context.Context, taskID string) (string, error) { return "", nil },
+		ActivityExplore: func(ctx context.Context, taskID, model string, pin int64, remaining time.Duration) (bool, error) {
+			return false, nil
+		},
 		ActivityRunReport: func(ctx context.Context, taskID, model string, pin int64, answers []string, roomWaited bool) (ReportResult, error) {
 			return ReportResult{}, nil
 		},
@@ -639,22 +645,27 @@ func TestWorkflowSessionsAndReviewCarryThePin(t *testing.T) {
 	}
 }
 
-// A session's agent time and check-in follow the task's class, not the 20m fallback cap.
-// A large card gets 3h, a medium one 2h, a small one 1h and an unsized one 2h. Time added
-// to the card rides along. The activity window holds the headroom plus sessionWaitBound.
-func TestWorkflowSessionRunsOnTheCardsSizedTime(t *testing.T) {
+// A session's agent time and check-in follow the task's class, not the 20m fallback cap:
+// every direct card gets the class's 2h. Time added to the card rides along. The activity
+// window holds the headroom plus sessionWaitBound. A run from before versionTrackOnce keeps
+// its size's time: a large card 3h, a small one 1h.
+func TestWorkflowSessionRunsOnTheClasssTime(t *testing.T) {
 	for _, c := range []struct {
 		size       string
+		before     bool
 		added      time.Duration
 		want, room time.Duration
 	}{
-		{"large", 0, 3 * time.Hour, 225 * time.Minute},
-		{"medium", 0, 2 * time.Hour, 150 * time.Minute},
-		{"small", 0, time.Hour, 75 * time.Minute},
-		{"", 0, 2 * time.Hour, 150 * time.Minute},
-		{"", 30 * time.Minute, 2*time.Hour + 30*time.Minute, 150 * time.Minute},
+		{"", false, 0, 2 * time.Hour, 150 * time.Minute},
+		{"", false, 30 * time.Minute, 2*time.Hour + 30*time.Minute, 150 * time.Minute},
+		{"large", false, 0, 2 * time.Hour, 150 * time.Minute},
+		{"large", true, 0, 3 * time.Hour, 225 * time.Minute},
+		{"small", true, 0, time.Hour, 75 * time.Minute},
 	} {
 		h := newWorkflowHarness(t)
+		if c.before {
+			h.env.OnGetVersion("track-once", workflow.DefaultVersion, versionTrackOnce).Return(workflow.DefaultVersion)
+		}
 		h.taskConfig = &TaskConfig{Process: "maintenance", Track: policy.TrackDirect, Class: policy.ClassCoder, Session: policy.SessionCode,
 			Stages: testStages(), Queue: policy.QueueNone, AgentTime: 2 * time.Hour, CheckIn: 45 * time.Minute}
 		h.state = RunState{Size: c.size, Usage: TaskUsage{ExtraTime: c.added}}
@@ -667,7 +678,7 @@ func TestWorkflowSessionRunsOnTheCardsSizedTime(t *testing.T) {
 			})
 		h.mergedAfterChecks(t, time.Hour)
 		if len(h.sessions) != 1 || h.sessions[0].AgentTime != c.want || h.sessions[0].CheckIn != 45*time.Minute || h.sessions[0].RoomExtra != c.room || len(windows) != 1 || windows[0] != c.want+time.Hour+c.room+sessionGrace {
-			t.Errorf("size %q, %v added: sessions %+v in windows %v; want one of agent time %v and check-in 45m in a window of it, the hour's wait bound, %v of headroom and the grace", c.size, c.added, h.sessions, windows, c.want, c.room)
+			t.Errorf("size %q (before %v), %v added: sessions %+v in windows %v; want one of agent time %v and check-in 45m in a window of it, the hour's wait bound, %v of headroom and the grace", c.size, c.before, c.added, h.sessions, windows, c.want, c.room)
 		}
 	}
 }
@@ -677,6 +688,7 @@ func TestWorkflowSessionRunsOnTheCardsSizedTime(t *testing.T) {
 func TestWorkflowSessionTimeBeforeKeepsTheClasssTime(t *testing.T) {
 	h := newWorkflowHarness(t)
 	h.env.OnGetVersion("session-time", workflow.DefaultVersion, versionSessionTime).Return(workflow.DefaultVersion)
+	h.env.OnGetVersion("track-once", workflow.DefaultVersion, versionTrackOnce).Return(workflow.DefaultVersion)
 	h.taskConfig = &TaskConfig{Process: "maintenance", Track: policy.TrackDirect, Class: policy.ClassCoder, Session: policy.SessionCode,
 		Stages: testStages(), Queue: policy.QueueNone, AgentTime: 2 * time.Hour}
 	h.state = RunState{Size: "large"}
@@ -687,10 +699,12 @@ func TestWorkflowSessionTimeBeforeKeepsTheClasssTime(t *testing.T) {
 	}
 }
 
-// A large card's session that runs its card's whole 3h and stops on the
-// wall clock asks the agent time's cap card, as the card's cap is reached.
+// In a run from before versionTrackOnce, a large card's session that runs
+// its card's whole 3h and stops on the wall clock asks the agent time's cap
+// card, as the card's cap is reached.
 func TestWorkflowWallClockAtTheSizedCapAsksTheCapCard(t *testing.T) {
 	h := newWorkflowHarness(t)
+	h.env.OnGetVersion("track-once", workflow.DefaultVersion, versionTrackOnce).Return(workflow.DefaultVersion)
 	h.taskConfig = &TaskConfig{Process: "maintenance", Track: policy.TrackDirect, Class: policy.ClassCoder, Session: policy.SessionCode,
 		Stages: testStages(), Queue: policy.QueueNone, AgentTime: 2 * time.Hour}
 	h.state = RunState{Size: "large"}
@@ -1121,6 +1135,48 @@ func TestWorkflowChargesTheRunningTimeOfAFailedSession(t *testing.T) {
 	var final string
 	if err := h.env.GetWorkflowResult(&final); err != nil || final != "done" || !slices.Equal(steps, []string{"pr c1 after 0 cards", "approval c1"}) || len(h.sessions) != 11 {
 		t.Fatalf("final %q, %v, steps %v, %d session tries; want done on the second activity's c1 after 11 tries", final, err, steps, len(h.sessions))
+	}
+}
+
+// A direct card runs the exploration step once, before its first coding session, and pays
+// its running time: Explore's 4 minutes are charged before the session's 3 make 7. The
+// loop that comes round again after the exploration asks for no second one.
+func TestWorkflowExploresOnceBeforeTheFirstSession(t *testing.T) {
+	h := newWorkflowHarness(t)
+	var order []string
+	h.env.OnActivity(ActivityExplore, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything).After(4 * time.Minute).Return(
+		func(ctx context.Context, taskID, model string, pin int64, remaining time.Duration) (bool, error) {
+			order = append(order, "explore")
+			return true, nil
+		})
+	h.env.OnActivity(ActivityRunSession, mock.Anything, mock.Anything).After(3 * time.Minute).Return(
+		func(ctx context.Context, in SessionInput) (SessionResult, error) {
+			order = append(order, "session")
+			return pushed("s1", "c1"), nil
+		})
+	ran := []time.Duration{4 * time.Minute, 3 * time.Minute}
+	calls := 0
+	h.env.OnActivity(ActivityRunningTime, mock.Anything, "t1", mock.Anything).Return(
+		func(ctx context.Context, taskID string, from time.Time) (time.Duration, error) {
+			calls++
+			return ran[min(calls, len(ran))-1], nil
+		})
+	var steps []string
+	h.onVerify(&steps, nil)
+	h.signalAfter(5*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
+	h.env.ExecuteWorkflow("TaskWorkflow", "t1")
+	var charged []time.Duration
+	for _, u := range h.usage {
+		if len(charged) == 0 || u.AgentTime != charged[len(charged)-1] {
+			charged = append(charged, u.AgentTime)
+		}
+	}
+	var final string
+	if err := h.env.GetWorkflowResult(&final); err != nil || final != "done" {
+		t.Fatalf("final %q, %v; want done", final, err)
+	}
+	if !slices.Equal(order, []string{"explore", "session"}) || !slices.Contains(charged, 4*time.Minute) || !slices.Contains(charged, 7*time.Minute) {
+		t.Fatalf("order %v, charged %v; want one exploration before the session, 4m then 7m", order, charged)
 	}
 }
 
@@ -4881,11 +4937,12 @@ func TestWorkflowSuccessorFromBeforeTheChangeRunsNoProofsAtMain(t *testing.T) {
 	}
 }
 
-// A plan card whose push the line bound refused holds its work on its
-// branch, not on main: its proofs at main are not met, and the card
-// closes into a successor rather than done.
+// In a run from before versionTrackOnce, a plan card whose push the line
+// bound refused holds its work on its branch, not on main: its proofs at
+// main are not met, and the card closes into a successor rather than done.
 func TestWorkflowClosesAnOverBoundPlanCardIntoASuccessor(t *testing.T) {
 	h := newWorkflowHarness(t)
+	h.env.OnGetVersion("track-once", workflow.DefaultVersion, versionTrackOnce).Return(workflow.DefaultVersion)
 	h.state.Source = SourcePlan
 	h.onSessions(overBound("s1"))
 	calls := h.onProofsAtMain(ProofsAtMain{}, nil)
@@ -4998,13 +5055,14 @@ func TestWorkflowChecksWaitTimeoutFollowsItsBound(t *testing.T) {
 	}
 }
 
-// A small card whose class gives fewer minutes than minSession still starts its first
-// session on them, as the size sets the least too. A run from before asks the agent-time
-// cap before any session.
+// In a run from before versionTrackOnce, a small card whose class gives fewer minutes than
+// minSession still starts its first session on them, as the size sets the least too. A run
+// from before versionSizedLeast asks the agent-time cap before any session.
 func TestWorkflowSmallCardUnderTenMinutesStartsItsFirstSession(t *testing.T) {
 	for name, before := range map[string]bool{"sized": false, "before the change": true} {
 		t.Run(name, func(t *testing.T) {
 			h := newWorkflowHarness(t)
+			h.env.OnGetVersion("track-once", workflow.DefaultVersion, versionTrackOnce).Return(workflow.DefaultVersion)
 			if before {
 				h.env.OnGetVersion("sized-least", workflow.DefaultVersion, versionSizedLeast).Return(workflow.DefaultVersion)
 			}

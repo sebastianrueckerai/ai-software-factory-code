@@ -445,7 +445,7 @@ func (r *Roller) pause(ctx context.Context, run ActionRun, since time.Time) erro
 			b.Body += r.failedLogs(ctx, redJobs)
 		}
 		t, _, err = FileAgentTask(ctx, r.Store, r.Forgejo, r.Workflows, r.Timeline, p, b, nil, Task{
-			ID: NewTaskID(), RiskClass: "standard", BudgetEUR: policy.CardBudget(r.Budget(), p.Budget, "", false, 0), Objective: IssueObjective(b.Title, b.Body), SHA: run.CommitSHA, Source: SourceMainFix, Moments: said,
+			ID: NewTaskID(), RiskClass: "standard", BudgetEUR: policy.CardBudget(r.Budget(), p.Budget, policy.TrackDirect, 0), Objective: IssueObjective(b.Title, b.Body), SHA: run.CommitSHA, Source: SourceMainFix, Moments: said,
 		})
 	}
 	if err != nil {

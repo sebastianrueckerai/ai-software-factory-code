@@ -16,10 +16,8 @@ type SessionFacts struct {
 	ReserveEUR          float64 // the gate reserve a session's calls leave to the gates
 	TimeLeft            time.Duration
 	Attempt, Sessions   int
-	Size                string    // the card's size; "" for an unsized card
-	LargeLines          int       // the policy's risk.large_lines
-	Usage               TaskUsage // the card's usage, whose proof lines raise the bound
-	Carries             int64     // the pull request a carry card carries, 0 for none
+	LineBound           int   // the card's line bound (EffectiveLineBound)
+	Carries             int64 // the pull request a carry card carries, 0 for none
 }
 
 // Line is the brief's line of the facts; a carry card's names the pull
@@ -32,11 +30,7 @@ func (f SessionFacts) Line() string {
 		line += "."
 	default:
 		line += fmt.Sprintf("; session %d of the %d the policy allows before a human is asked.", f.Attempt, f.Sessions)
-		if _, sized := cardLineBound(f.Size, f.LargeLines); sized {
-			line += fmt.Sprintf(" This card is planned at most %d changed lines (size %s).", EffectiveLineBound(f.Size, f.LargeLines, f.Usage), f.Size)
-		} else {
-			line += fmt.Sprintf(" This card has no size: it is planned at most %d changed lines, the policy's large_lines.", EffectiveLineBound(f.Size, f.LargeLines, f.Usage))
-		}
+		line += fmt.Sprintf(" This card plans at most %d changed lines, the direct track's line bound.", f.LineBound)
 		if f.Attempt >= f.Sessions {
 			line += " It is the last one: push your work before it ends."
 		}

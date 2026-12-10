@@ -47,15 +47,15 @@ func TestDelegationFilesAChildWithADependency(t *testing.T) {
 		t.Fatalf("answer %s: %v", rr.Body, err)
 	}
 	child := store.tasks[res.TaskID]
-	if child.Source != SourceDelegate || child.Parent != "t-parent" || child.Rung != RungCheap || child.Size != "small" || child.Track != policy.TrackDirect ||
-		child.Status != "queued" || child.BudgetEUR != 4 || child.Priority != 2 || child.IssueNumber != res.Issue ||
+	if child.Source != SourceDelegate || child.Parent != "t-parent" || child.Rung != RungCheap || child.Track != policy.TrackDirect ||
+		child.Status != "queued" || child.BudgetEUR != 5 || child.Priority != 2 || child.IssueNumber != res.Issue ||
 		child.Why != "The board reads cards by priority, and the scan is slow." || child.Summary != "It adds an index on the priority column. A test reads cards by priority." || child.BriefUnchecked {
 		t.Fatalf("child = %+v", child)
 	}
-	if !strings.HasPrefix(child.Objective, "Add the index\n\nDelegated by card #41 (t-parent)") || !strings.HasSuffix(child.Objective, "\n\n```card\nsize: small\nrung: cheap\nrung_reason: delegated routine work\n```") {
+	if !strings.HasPrefix(child.Objective, "Add the index\n\nDelegated by card #41 (t-parent)") || !strings.HasSuffix(child.Objective, "\n\n```card\nrung: cheap\nrung_reason: delegated routine work\n```") {
 		t.Fatalf("objective = %q", child.Objective)
 	}
-	if !strings.Contains(child.Objective, "a test reads it.\n\nAcceptance:\n- TestX passes\n- TestY passes\n\n```card\nsize: small\nrung: cheap\nrung_reason: delegated routine work\n```") {
+	if !strings.Contains(child.Objective, "a test reads it.\n\nAcceptance:\n- TestX passes\n- TestY passes\n\n```card\nrung: cheap\nrung_reason: delegated routine work\n```") {
 		t.Fatalf("objective = %q, want the brief ending in its acceptance list", child.Objective)
 	}
 	if !slices.Equal(store.deps[res.TaskID], []string{"t-parent"}) {
@@ -116,7 +116,7 @@ func TestDelegationNeutralisesTheAgentsText(t *testing.T) {
 		t.Fatalf("status %d: %s", rr.Code, rr.Body)
 	}
 	want := "Add the index ＠mallory\n\nWhy: The board reads cards by priority, and the scan is slow.\n\nSummary: It adds an index on the priority column. A test reads cards by priority.\n\n---\n\nDelegated by card #41 (t-parent): it starts when that card is done and builds on its merge.\n\n" +
-		"See ![x](hxxps://evil[.]test/p?d=s3cret) and https://git.example/sf/repo/issues/4.\n\nAcceptance:\n- TestX passes\n\n```card\nsize: small\nrung: cheap\nrung_reason: delegated routine work\n```"
+		"See ![x](hxxps://evil[.]test/p?d=s3cret) and https://git.example/sf/repo/issues/4.\n\nAcceptance:\n- TestX passes\n\n```card\nrung: cheap\nrung_reason: delegated routine work\n```"
 	if !slices.Equal(rf.issues, []string{want}) {
 		t.Fatalf("issues %q, want %q", rf.issues, want)
 	}

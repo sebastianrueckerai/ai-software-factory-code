@@ -715,7 +715,7 @@ func TestEditWakeAtReset(t *testing.T) {
 	v := editVersion()
 	v.Projects["demo"] = policy.ProjectConfig{Repository: "demo-app/demo-app"}
 	if err := g.s.CreateTask(ctx, Task{ID: "t-edit", Kind: "agent", Status: "running", Objective: "x",
-		Repository: "demo-app/demo-app", IssueNumber: 21, Track: policy.TrackDirect, Size: "large", BudgetEUR: 3,
+		Repository: "demo-app/demo-app", IssueNumber: 21, Track: policy.TrackDirect, BudgetEUR: 3,
 		RequiredCapabilities: []string{policy.ClassCoder}}); err != nil {
 		t.Fatal(err)
 	}

@@ -147,7 +147,7 @@ func TestEveryFilingDoorChecksTheBrief(t *testing.T) {
 	}
 	newCard := func(b factoryd.BriefText) map[string]any {
 		return map[string]any{"title": b.Title, "why": b.Why, "summary": b.Summary, "body": "Count the refusals.", "acceptance": []string{"A plan with none closes"},
-			"track": "direct", "track_reason": "one fix", "size": "small"}
+			"track": "direct", "track_reason": "one fix"}
 	}
 	for _, d := range []door{
 		{"new_card", factoryd.BriefWork, chatTool("new_card", newCard)},
@@ -227,7 +227,7 @@ func TestEveryFilingDoorChecksTheBrief(t *testing.T) {
 // liveCard is new_card's args of the live title, with body as its text.
 func liveCard(t *testing.T, body string) string {
 	return jsonOf(t, map[string]any{"title": liveBrief.Title, "why": liveBrief.Why, "summary": liveBrief.Summary, "body": body,
-		"acceptance": []string{"A plan with none closes"}, "track": "direct", "track_reason": "one fix", "size": "small"})
+		"acceptance": []string{"A plan with none closes"}, "track": "direct", "track_reason": "one fix"})
 }
 
 // An agent the door refuses in three model responses of one turn files
@@ -271,9 +271,9 @@ func TestARefusedNewCardKeepsTheRest(t *testing.T) {
 	)
 	card := func(why, summary string) string {
 		return jsonOf(t, map[string]any{"title": "Cache metrics", "why": why, "summary": summary, "body": body, "acceptance": []string{"The hits count"},
-			"track": "direct", "track_reason": "one small change", "size": "small"})
+			"track": "direct", "track_reason": "one small change"})
 	}
-	issue := briefHead + body + "\n\nAcceptance:\n- The hits count\n\n```card\nsize: small\n```"
+	issue := briefHead + body + "\n\nAcceptance:\n- The hits count"
 	for _, tc := range []struct {
 		name    string
 		confirm []string
@@ -371,7 +371,7 @@ func TestAKeptCardMeetsTheFilingChecks(t *testing.T) {
 		why     = `{"why":"The board needs it."}`
 	)
 	card := func(why string, acceptance ...string) map[string]any {
-		c := map[string]any{"title": "Cache metrics", "why": why, "summary": summary, "body": body, "track": "direct", "track_reason": "one small change", "size": "small"}
+		c := map[string]any{"title": "Cache metrics", "why": why, "summary": summary, "body": body, "track": "direct", "track_reason": "one small change"}
 		if len(acceptance) > 0 {
 			c["acceptance"] = acceptance
 		}
@@ -423,7 +423,7 @@ func TestAKeptCardMeetsTheFilingChecks(t *testing.T) {
 			if len(r.fg.issues) != 1 {
 				t.Fatalf("%d issues filed, want one", len(r.fg.issues))
 			}
-			equal(t, "the issue", []any{r.fg.issues[0]["title"], r.fg.issues[0]["body"]}, []any{"Cache metrics", briefHead + body + "\n\nAcceptance:\n- The hits count\n\n```card\nsize: small\n```"})
+			equal(t, "the issue", []any{r.fg.issues[0]["title"], r.fg.issues[0]["body"]}, []any{"Cache metrics", briefHead + body + "\n\nAcceptance:\n- The hits count"})
 		})
 	}
 
@@ -450,7 +450,7 @@ func TestAKeptCardMeetsTheFilingChecks(t *testing.T) {
 		if len(r.fg.issues) != 1 {
 			t.Fatalf("%d issues filed, want one", len(r.fg.issues))
 		}
-		equal(t, "the issue", []any{r.fg.issues[0]["title"], r.fg.issues[0]["body"]}, []any{"Cache metrics", briefHead + body + "\n\nAcceptance:\n- The hits count\n\n```card\nsize: small\n```"})
+		equal(t, "the issue", []any{r.fg.issues[0]["title"], r.fg.issues[0]["body"]}, []any{"Cache metrics", briefHead + body + "\n\nAcceptance:\n- The hits count"})
 	})
 
 	t.Run("an ask's bound card", func(t *testing.T) {
@@ -787,7 +787,7 @@ func TestAConfirmedChatCardStaysTheAgents(t *testing.T) {
 	r.ledger.chat = &policy.ChatConfig{DocRepo: "sf/docs"}
 	f := withDocs(t, r, map[string]string{"docs/plan.md": "# The plan\n"})
 	ck, s := r.loggedIn(t)
-	args := `{"title":"Collapse the lanes","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Builds [the plan](docs/plan.md).","acceptance":["The board shows no lanes"],"track":"direct","track_reason":"the plan is written","size":"small"}`
+	args := `{"title":"Collapse the lanes","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Builds [the plan](docs/plan.md).","acceptance":["The board shows no lanes"],"track":"direct","track_reason":"the plan is written"}`
 	g.replies = [][]string{{call(1, "new_card", args)}}
 	_, proposed, tokens := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"collapse the lanes"}})
 	if len(tokens) != 1 {

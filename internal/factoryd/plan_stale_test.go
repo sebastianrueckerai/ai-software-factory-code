@@ -290,7 +290,7 @@ func TestFilePlanAmendmentMovesAnUnstartedCardsImage(t *testing.T) {
 	amend.Cards[1].Image = "browser"
 	// a rebrief would count the cards "of 5"
 	amend.Cards = slices.Insert(amend.Cards, 3, PlanCard{Key: "stats", Role: RoleFeature, Title: "Click stats", Why: "So the plan's feature gets built.", Summary: "It builds the card's part of the plan. Its acceptance tests check it.", Brief: "GET /api/links/<slug>/stats answers the clicks.",
-		Directories: []string{"internal/stats"}, Acceptance: []PlanItem{{Criterion: "links_crud", Text: "TestStats in internal/stats answers 200"}}, Size: "small"})
+		Directories: []string{"internal/stats"}, Acceptance: []PlanItem{{Criterion: "links_crud", Text: "TestStats in internal/stats answers 200"}}})
 	if res, err := fileWholePlan(r, ctx, "t-plan", planJSON(t, amend)); err != nil || len(res.Findings) != 0 || res.Revision != 2 {
 		t.Fatalf("the amendment: %+v, %v", res, err)
 	}
@@ -350,7 +350,7 @@ func TestFileChildrenStoresDefaultAsNoImage(t *testing.T) {
 func TestFileChildrenContinuesTheOldBranch(t *testing.T) {
 	ctx := context.Background()
 	pinned := fixtureVersion(t)
-	ui2 := PlanCard{Key: "ui2", Role: RoleFeature, Title: "UI again", Why: "So the plan's feature gets built.", Summary: "It builds the card's part of the plan. Its acceptance tests check it.", Brief: "Finish the UI.", Size: "small", From: "ui",
+	ui2 := PlanCard{Key: "ui2", Role: RoleFeature, Title: "UI again", Why: "So the plan's feature gets built.", Summary: "It builds the card's part of the plan. Its acceptance tests check it.", Brief: "Finish the UI.", From: "ui",
 		Acceptance: []PlanItem{{Text: "the page renders"}}}
 	file := func(t *testing.T, branches map[string]string, c PlanCard) (Task, *planForgejo) {
 		t.Helper()
@@ -409,7 +409,7 @@ func TestFileChildrenContinuesTheOldBranch(t *testing.T) {
 		t.Fatalf("a gone branch was continued: %q", fj.calls)
 	}
 
-	cli := PlanCard{Key: "cli", Role: RoleFeature, Title: "CLI", Why: "So the plan's feature gets built.", Summary: "It builds the card's part of the plan. Its acceptance tests check it.", Brief: "Land the cut work.", Size: "small", From: "#40",
+	cli := PlanCard{Key: "cli", Role: RoleFeature, Title: "CLI", Why: "So the plan's feature gets built.", Summary: "It builds the card's part of the plan. Its acceptance tests check it.", Brief: "Land the cut work.", From: "#40",
 		Acceptance: []PlanItem{{Text: "the command runs"}}}
 	card, fj = file(t, map[string]string{"factory/t-plan": "d4"}, cli)
 	if card.SHA != "p0" || fj.branches["factory/"+card.ID] != "d4" ||
@@ -437,7 +437,7 @@ func TestRestartChildrenKeepsTheStartLine(t *testing.T) {
 		}
 	}
 	feature := func(key, from, brief string, deps ...string) PlanCard {
-		return PlanCard{Key: key, Role: RoleFeature, Title: key, Brief: brief, Size: "small", From: from, DependsOn: deps,
+		return PlanCard{Key: key, Role: RoleFeature, Title: key, Brief: brief, From: from, DependsOn: deps,
 			Acceptance: []PlanItem{{Text: key + " works"}}}
 	}
 	plan, repo, err := r.task(ctx, "t-plan")
@@ -562,10 +562,10 @@ func TestRestartChildrenStopsADroppedKeysSuccessor(t *testing.T) {
 	}
 }
 
-// A card that never started takes the new revision's rung and size with
-// its brief, which states them; a started one keeps its own, and a
-// revision that changes them is refused.
-func TestFilePlanAmendmentRefreshesAnUnstartedCardsRungAndSize(t *testing.T) {
+// A card that never started takes the new revision's rung with its brief,
+// which states it; a started one keeps its own, and a revision that
+// changes it is refused.
+func TestFilePlanAmendmentRefreshesAnUnstartedCardsRung(t *testing.T) {
 	ctx := context.Background()
 	r, store, _, _, _ := fileRig(t, testPlan())
 	pinned := fixtureVersion(t)
@@ -579,18 +579,18 @@ func TestFilePlanAmendmentRefreshesAnUnstartedCardsRungAndSize(t *testing.T) {
 	store.tasks[started.ID] = started
 
 	amend := testPlan()
-	amend.Cards[1].Size, amend.Cards[1].Rung, amend.Cards[1].RungReason = "medium", RungFrontier, "the store's schema moves"
+	amend.Cards[1].Rung, amend.Cards[1].RungReason = RungFrontier, "the store's schema moves"
 	if res, err := fileWholePlan(r, ctx, "t-plan", planJSON(t, amend)); err != nil || len(res.Findings) != 0 || res.Revision != 2 {
 		t.Fatalf("the amendment: %+v, %v", res, err)
 	}
 	cards := cardsByKey(t, store)
-	if c := cards["links-api"]; c.Rung != RungFrontier || c.Size != "medium" || !strings.Contains(c.Objective, "size: medium") {
-		t.Errorf("the never-started card: rung %q, size %q, want frontier and medium", c.Rung, c.Size)
+	if c := cards["links-api"]; c.Rung != RungFrontier || !strings.Contains(c.Objective, "rung: frontier") {
+		t.Errorf("the never-started card: rung %q, want frontier in its row and its block", c.Rung)
 	}
-	if c := cards["redirects"]; c.Rung != "" || c.Size != "small" {
-		t.Errorf("the started card: rung %q, size %q, want its own", c.Rung, c.Size)
+	if c := cards["redirects"]; c.Rung != "" {
+		t.Errorf("the started card: rung %q, want its own", c.Rung)
 	}
-	amend.Cards[2].Size, amend.Cards[2].Rung, amend.Cards[2].RungReason = "medium", RungFrontier, "the store's schema moves"
+	amend.Cards[2].Rung, amend.Cards[2].RungReason = RungFrontier, "the store's schema moves"
 	refusedStartedChange(t, r, store, amend)
 }
 
@@ -765,7 +765,7 @@ func TestDivideConquerCutFacts(t *testing.T) {
 	ctx := context.Background()
 	at := time.Now().Add(time.Hour).UTC()
 	feature := func(key, from string) PlanCard {
-		return PlanCard{Key: key, Role: RoleFeature, Title: key, Brief: key, Size: "small", From: from}
+		return PlanCard{Key: key, Role: RoleFeature, Title: key, Brief: key, From: from}
 	}
 
 	// a plan's child, cut by its plan's replan
@@ -928,8 +928,7 @@ func TestDivideConquerPlanningFacts(t *testing.T) {
 	two := twoRounds()
 	two.Cards = append(slices.Clone(two.Cards), PlanCard{Key: "clicks", Role: RoleFeature, Title: "Click counts", Why: "So the plan's feature gets built.", Summary: "It builds the card's part of the plan. Its acceptance tests check it.",
 		Brief: "Count every click of a redirect.", Directories: []string{"internal/clicks"},
-		Acceptance: []PlanItem{{Criterion: "links_crud", Text: "TestClicks in internal/clicks: two redirects count two clicks"}},
-		Size:       "small", Round: 2})
+		Acceptance: []PlanItem{{Criterion: "links_crud", Text: "TestClicks in internal/clicks: two redirects count two clicks"}}, Round: 2})
 	rB, storeB, _, _, _ := roundTwoFiling(t, roundOne(), two)
 	if err := rB.timeline.Append(ctx, "t-plan", stepReplan, map[string]any{"origin": ReplanRound, "revision": 1, "round": 2}); err != nil {
 		t.Fatal(err)
@@ -1001,7 +1000,7 @@ func TestDivideConquerPlanningRetries(t *testing.T) {
 	ctx := context.Background()
 	at := time.Now().Add(time.Hour).UTC()
 	feature := func(key, from string) PlanCard {
-		return PlanCard{Key: key, Role: RoleFeature, Title: key, Brief: key, Size: "small", From: from}
+		return PlanCard{Key: key, Role: RoleFeature, Title: key, Brief: key, From: from}
 	}
 
 	// a legacy replan row, recorded before the facts existed: no origin,
@@ -1205,7 +1204,7 @@ func TestFileChildrenFilesAWorkflowOnlyCardForAHuman(t *testing.T) {
 			r.cfg.Workflows = wf
 			pinned := fixtureVersion(t)
 			r.cfg.Policy = func() policy.Version { return pinned }
-			p := Plan{Summary: "s", Cards: []PlanCard{{Key: "ci", Role: RoleFeature, Title: "Fix the CI", Brief: "Change the workflow.", Size: "small",
+			p := Plan{Summary: "s", Cards: []PlanCard{{Key: "ci", Role: RoleFeature, Title: "Fix the CI", Brief: "Change the workflow.",
 				Directories: tc.dirs, Acceptance: []PlanItem{{Text: "it runs"}}}}}
 			plan, repo, err := r.task(ctx, "t-plan")
 			if err != nil {
@@ -1259,7 +1258,7 @@ func TestFilePlanFilesAWorkflowCardForAHuman(t *testing.T) {
 	}
 
 	p := testPlan()
-	ci := PlanCard{Key: "ci", Role: RoleFeature, Title: "Fix the pull request build", Why: "So the plan's feature gets built.", Summary: "It builds the card's part of the plan. Its acceptance tests check it.", Brief: "Change the pr workflow.", Size: "small",
+	ci := PlanCard{Key: "ci", Role: RoleFeature, Title: "Fix the pull request build", Why: "So the plan's feature gets built.", Summary: "It builds the card's part of the plan. Its acceptance tests check it.", Brief: "Change the pr workflow.",
 		Directories: []string{".forgejo/workflows/pr.yml"}, Acceptance: []PlanItem{{Criterion: "all_green", Text: "go test ./... passes with the new workflow"}}}
 	p.Cards = slices.Insert(p.Cards, 1, ci)
 	p.Cards[2].DependsOn = []string{"ci"}

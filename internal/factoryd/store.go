@@ -137,9 +137,11 @@ type Task struct {
 	// against (roadmap 291); 0 while the card has not started.
 	PlanRevision int
 	// Rung is the model rung the card starts on (RungCheap, RungFrontier,
-	// "" for the ladder's start) and Size its card size, both from its
-	// filing (roadmap 222, item 5).
-	Rung, Size string
+	// "" for the ladder's start), from its filing.
+	Rung string
+	// TrackOpen: the card's filer named no track. It is filed direct, and
+	// the track step decides its track before its first session.
+	TrackOpen bool
 	// ShipsRuling is the design ruling a build card cites in its issue's
 	// card block's `ships` ("C20", a design decision's C-entry of the project's
 	// document repository) and ShipsClauses the clauses of the ruling's
@@ -659,11 +661,6 @@ type Store interface {
 	SetTaskUsage(ctx context.Context, id string, u TaskUsage) error
 	ResetTaskUsage(ctx context.Context, id string) error
 	SetTaskProofLines(ctx context.Context, id string, lines int) error
-	// SetTaskSizeBudget sets the task's size, and its budget to eur when it
-	// still holds heldCents, with the budget's move as a card_funded row,
-	// in one transaction. A task that already has the size has had its
-	// write: nothing changes and the call succeeds.
-	SetTaskSizeBudget(ctx context.Context, id, size string, heldCents int64, eur float64) error
 	// DeliverySeen reports whether a webhook delivery was processed.
 	DeliverySeen(ctx context.Context, id string) (bool, error)
 	// RecordDelivery marks a webhook delivery processed.
@@ -896,6 +893,11 @@ type Store interface {
 	DeletePlanDraft(ctx context.Context, id string) error
 	// PlanDraft is task id's draft; AddPlanRevision deletes it.
 	PlanDraft(ctx context.Context, id string) (PlanDraft, bool, error)
+	// CodeMemory is card id's code memory, SetCodeMemory replaces it and
+	// AddPlace adds one place, false when it holds answers.MaxPlaces.
+	CodeMemory(ctx context.Context, id string) (CodeMemory, bool, error)
+	SetCodeMemory(ctx context.Context, id string, m CodeMemory) error
+	AddPlace(ctx context.Context, id string, p answers.Place) (bool, error)
 	// PlanRevision is revision n of task id's plan, the newest for 0.
 	PlanRevision(ctx context.Context, id string, n int) (PlanRevision, bool, error)
 	// PutPlanQuestions stores revision's questions of plan task id, numbered
@@ -1321,7 +1323,7 @@ func InsertTask(ctx context.Context, db interface {
 	// (roadmap 271): the tasks_final_finished_at check refuses one without
 	q := `INSERT INTO tasks (id, priority, required_capabilities, risk_class, budget_eur, spent_eur, status,
 		                    objective, repository, sha, repro_base, kind, issue_number, source, repro_command, created_at, gate, gate_since,
-		                    author, author_writer, parent_task, track, process, plan_key, alert_fingerprint, rung, size, pr_number, carry_pr, ships_ruling, ships_clauses, image, finished_at, roadmap_item, raised_sessions, raised_time_s, ceiling_eur,
+		                    author, author_writer, parent_task, track, process, plan_key, alert_fingerprint, rung, track_open, pr_number, carry_pr, ships_ruling, ships_clauses, image, finished_at, roadmap_item, raised_sessions, raised_time_s, ceiling_eur,
 		                    why, summary, brief_unchecked, chat_filed, tool_image, plan_revision, moments)
 	 VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7, $8, $9, $10, NULLIF($11, ''), $12, $13, $14, $15, COALESCE($16, now()),
          CASE WHEN $12 = 'agent' THEN $17 ELSE '' END,
@@ -1333,7 +1335,7 @@ func InsertTask(ctx context.Context, db interface {
 	_, err = db.ExecContext(ctx, q,
 		t.ID, t.Priority, caps, t.RiskClass, t.BudgetEUR, t.SpentEUR, t.Status,
 		t.Objective, t.Repository, t.SHA, t.ReproBase, defaultKind(t.Kind), t.IssueNumber, t.Source, t.ReproCommand, created, GateIntake,
-		t.Author, t.AuthorWriter, t.Parent, t.Track, t.Process, t.PlanKey, t.AlertFingerprint, t.Rung, t.Size, t.PRNumber, t.ShipsRuling, ships, t.Image, t.CarryPR, t.RoadmapItem,
+		t.Author, t.AuthorWriter, t.Parent, t.Track, t.Process, t.PlanKey, t.AlertFingerprint, t.Rung, t.TrackOpen, t.PRNumber, t.ShipsRuling, ships, t.Image, t.CarryPR, t.RoadmapItem,
 		t.Usage.RaisedSessions, int64(t.Usage.RaisedTime/time.Second), t.CeilingEUR,
 		t.Why, t.Summary, t.BriefUnchecked, t.ChatFiled, t.ToolImage, t.PlanRevision, momentsJSON(t.Moments))
 	if err != nil || t.RoadmapItem == 0 || refile == 0 {
@@ -1497,13 +1499,13 @@ func (s *PGStore) SetTaskImage(ctx context.Context, id, digest string, egress []
 }
 
 // UpdatePlanCardBrief replaces a not-yet-started card's stored brief
-// (Objective, its why line, summary and unchecked mark), image, rung and
-// size with card's, its card's of the plan's newest revision (roadmap
+// (Objective, its why line, summary and unchecked mark), image and rung
+// with card's, its card's of the plan's newest revision (roadmap
 // 291); restartChildren is its sole caller. The UPDATE guards nothing: it
 // stamps whatever row id names.
 func (s *PGStore) UpdatePlanCardBrief(ctx context.Context, id string, card Task) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE tasks SET objective = $2, image = $3, rung = $4, size = $5, why = $6, summary = $7, brief_unchecked = $8 WHERE id = $1`,
-		id, card.Objective, card.Image, card.Rung, card.Size, card.Why, card.Summary, card.BriefUnchecked)
+	_, err := s.db.ExecContext(ctx, `UPDATE tasks SET objective = $2, image = $3, rung = $4, why = $5, summary = $6, brief_unchecked = $7 WHERE id = $1`,
+		id, card.Objective, card.Image, card.Rung, card.Why, card.Summary, card.BriefUnchecked)
 	return err
 }
 
@@ -1529,7 +1531,7 @@ const taskColumns = `id, priority, required_capabilities, risk_class, round(budg
 	agent_time_ns, attempts, extra_time_ns, retry_time_ns, extra_attempts, poster_attempts, last_uncounted, repro_command, proof_lines, raised_sessions, raised_time_s * 1000000000, COALESCE(ceiling_eur, 0)::float8, created_at, finished_at, gate, gate_since,
 	author, author_writer, agent_summary, COALESCE(parent_task, ''), model_alias, reverted_at, COALESCE(track, ''), COALESCE(process, ''), COALESCE(plan_key, ''), COALESCE(plan_name, ''),
 	why, summary, brief_unchecked, chat_filed, COALESCE(tool_image, ''), COALESCE(accent, ''), github_pr, github_pr_url, github_pr_state,
-	COALESCE(alert_fingerprint, ''), admitted_at, rung, size, plan_revision, ships_ruling, ships_clauses, COALESCE(merge_commit, ''),
+	COALESCE(alert_fingerprint, ''), admitted_at, rung, track_open, plan_revision, ships_ruling, ships_clauses, COALESCE(merge_commit, ''),
 	image, image_digest, image_egress, COALESCE(roadmap_item, 0), queue_reason, queue_since, resumed_at, closing_final, closing_reason,
 	hold_at, hold_by, hold_reason, COALESCE(hold_release, ''), moments, agent_repro_command, agent_repro_in_test, agent_not_reproduced`
 
@@ -1547,7 +1549,7 @@ func scanTask(scan func(dest ...any) error) (Task, error) {
 		&t.Usage.AgentTime, &t.Usage.Attempts, &t.Usage.ExtraTime, &t.Usage.RetryTime, &t.Usage.ExtraAttempts, &t.Usage.PosterAttempts, &t.Usage.LastUncounted, &t.ReproCommand, &t.Usage.ProofLines, &t.Usage.RaisedSessions, &t.Usage.RaisedTime, &t.CeilingEUR,
 		&t.CreatedAt, &t.FinishedAt, &t.Gate, &t.GateSince, &t.Author, &t.AuthorWriter, &t.AgentSummary, &t.Parent,
 		&t.ModelAlias, &t.RevertedAt, &t.Track, &t.Process, &t.PlanKey, &t.PlanName, &t.Why, &t.Summary, &t.BriefUnchecked, &t.ChatFiled, &t.ToolImage, &t.Accent,
-		&t.GitHubPR, &t.GitHubPRURL, &t.GitHubPRState, &t.AlertFingerprint, &t.AdmittedAt, &t.Rung, &t.Size, &t.PlanRevision, &t.ShipsRuling, &ships, &t.MergeCommit,
+		&t.GitHubPR, &t.GitHubPRURL, &t.GitHubPRState, &t.AlertFingerprint, &t.AdmittedAt, &t.Rung, &t.TrackOpen, &t.PlanRevision, &t.ShipsRuling, &ships, &t.MergeCommit,
 		&t.Image, &t.ImageDigest, &egress, &t.RoadmapItem, &t.QueueReason, &t.QueueSince, &t.ResumedAt, &t.ClosingFinal, &t.ClosingReason,
 		&holdAt, &hold.By, &hold.Reason, &hold.Release, &moments, &t.AgentRepro.Command, &t.AgentRepro.InTest, &t.AgentRepro.NotReproduced); err != nil {
 		return Task{}, err
@@ -1958,56 +1960,6 @@ func (s *PGStore) ResetTaskUsage(ctx context.Context, id string) error {
 func (s *PGStore) SetTaskProofLines(ctx context.Context, id string, lines int) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET proof_lines = $2 WHERE id = $1`, id, lines)
 	return oneRow(res, err, "task "+id)
-}
-
-// sizeGateBy is the "by" of the size gate's card_funded row.
-const sizeGateBy = "size gate"
-
-// SetTaskSizeBudget sets task id's size and, when the budget still lies
-// on the size's held cents, its budget: only the card's last size holds
-// its budget (roadmap 278). A budget that moved is recorded as a
-// card_funded row by factoryd in the same transaction, so every budget
-// move has its event. sized, at the size gate's exit, is its sole
-// caller; a known task already at size changes nothing and succeeds.
-func (s *PGStore) SetTaskSizeBudget(ctx context.Context, id, size string, heldCents int64, eur float64) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback() // #nosec G104 -- a no-op after the commit
-	var from float64
-	var repository string
-	var issue int64
-	var sized bool
-	err = tx.QueryRowContext(ctx, `SELECT budget_eur::float8, repository, issue_number, size = $2 FROM tasks WHERE id = $1 FOR UPDATE`,
-		id, size).Scan(&from, &repository, &issue, &sized)
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		return fmt.Errorf("task %s: %w", id, ErrNotFound)
-	case err != nil:
-		return err
-	case sized:
-		return nil
-	}
-	var to float64
-	if err := tx.QueryRowContext(ctx, `UPDATE tasks SET size = $2,
-		budget_eur = CASE WHEN round(budget_eur * 100) = $3::bigint THEN $4::numeric ELSE budget_eur END
-		WHERE id = $1 RETURNING budget_eur::float8`, id, size, heldCents, eur).Scan(&to); err != nil {
-		return err
-	}
-	if Cents(to) == Cents(from) {
-		return tx.Commit()
-	}
-	e, _, err := s.insertEvent(ctx, tx, Event{Repository: repository, TaskID: id, IssueNumber: issue, Kind: EventCardFunded,
-		Actor: FactoryDecider, Via: ViaFactoryd, Detail: map[string]any{"size": size, "from_eur": from, "to_eur": to, "amount_eur": float64(Cents(to)-Cents(from)) / 100, "by": sizeGateBy}})
-	if err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return err
-	}
-	s.publish(e)
-	return nil
 }
 
 // SwitchToPlan moves a still-startable direct card (not of a plan, nor

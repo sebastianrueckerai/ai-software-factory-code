@@ -244,24 +244,6 @@ func mHours(ms float64) string {
 
 func mHoursMove(d float64) string { return msign(d) + mHours(math.Abs(d)) }
 
-// mSizes lists the sessions panel's per-size averages: small 2.0 ·
-// medium 2.0; a size the window measured none of reads its dash.
-func mSizes(sizes []factoryd.SizeFigure) string {
-	if len(sizes) == 0 {
-		return "—"
-	}
-	parts := make([]string, 0, len(sizes))
-	for _, s := range sizes {
-		if s.Figure.Has {
-			parts = append(parts, s.Size+" "+mDec(s.Figure.Value))
-		} else {
-			parts = append(parts, s.Size+" —")
-		}
-	}
-	return strings.Join(parts, " · ")
-}
-
-// mNamed lists a typed distribution's counts: pushed 2 · wall_clock 1.
 func mNamed(counts []factoryd.NamedCount) string {
 	if len(counts) == 0 {
 		return "—"
@@ -271,24 +253,6 @@ func mNamed(counts []factoryd.NamedCount) string {
 		parts = append(parts, nc.Name+" "+mCount(nc.Count))
 	}
 	return strings.Join(parts, " · ")
-}
-
-// mIntercepts lists the fixed-EUR-per-card fits, a size's euros to the
-// cent — small 2.00 / medium 3.00 — and unavailable, never zero, where
-// the cohort cannot hold the fit.
-func mIntercepts(fits []factoryd.SizeIntercept) string {
-	if len(fits) == 0 {
-		return "—"
-	}
-	parts := make([]string, 0, len(fits))
-	for _, f := range fits {
-		if f.Available {
-			parts = append(parts, f.Size+" "+textutil.EUR(f.EUR))
-		} else {
-			parts = append(parts, f.Size+" unavailable")
-		}
-	}
-	return strings.Join(parts, " / ")
 }
 
 // mRoundName words one round bucket: 1 round, 2 rounds; a name that is
@@ -343,7 +307,7 @@ func mNamedSpans(figs []factoryd.NamedFigure, name func(string) string) string {
 	return strings.Join(parts, " / ")
 }
 
-// mGateCov words the size-bound panel's evidence: its readings, the
+// mGateCov words the line-bound panel's evidence: its readings, the
 // measured rest it stands on, and every hole by its own name.
 func mGateCov(c factoryd.GateBoundCoverage) string {
 	parts := []string{mInt(c.Readings) + " readings", mInt(c.Measured) + " measured"}
@@ -353,8 +317,6 @@ func mGateCov(c factoryd.GateBoundCoverage) string {
 	}{
 		{c.MissingBound, "no bound"},
 		{c.MissingLines, "no lines"},
-		{c.UnknownSize, "unknown size"},
-		{c.UnsizedSize, "unsized"},
 		{c.Identityless, "no identity"},
 	} {
 		if hole.n > 0 {
@@ -372,8 +334,6 @@ func mSessCov(c factoryd.SessionsCoverage) string {
 		n    int
 		word string
 	}{
-		{c.UnknownSize, "unknown size"},
-		{c.Unsized, "unsized"},
 		{c.MissingStarts, "missing starts"},
 		{c.PartialStarts, "partial starts"},
 	} {
@@ -394,7 +354,6 @@ func mEconCov(c factoryd.EconomicsCoverage) string {
 	}{
 		{c.MissingCost, "missing cost"},
 		{c.MissingLines, "missing lines"},
-		{c.MissingSize, "missing size"},
 	} {
 		if hole.n > 0 {
 			parts = append(parts, mInt(hole.n)+" "+hole.word)

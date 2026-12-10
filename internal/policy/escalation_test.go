@@ -92,26 +92,6 @@ func TestEscalationZeroReadsAsAbsent(t *testing.T) {
 	}
 }
 
-// Small halves the medium card draw, large takes one and a half times,
-// sessions rounded up. Any other size keeps the medium figure.
-func TestCardDrawOfScalesBySize(t *testing.T) {
-	e := Escalation{CardDraw: Draw{Sessions: 2, AgentTime: time.Hour, EUR: 4}}
-	for size, want := range map[string]Draw{
-		"small":  {Sessions: 1, AgentTime: 30 * time.Minute, EUR: 2},
-		"medium": {Sessions: 2, AgentTime: time.Hour, EUR: 4},
-		"large":  {Sessions: 3, AgentTime: 90 * time.Minute, EUR: 6},
-		"":       {Sessions: 2, AgentTime: time.Hour, EUR: 4},
-	} {
-		if got := e.CardDrawOf(size); got != want {
-			t.Errorf("CardDrawOf(%q) = %+v, want %+v", size, got, want)
-		}
-	}
-	odd := Escalation{CardDraw: Draw{Sessions: 3}}
-	if small, large := odd.CardDrawOf("small").Sessions, odd.CardDrawOf("large").Sessions; small != 2 || large != 5 {
-		t.Errorf("3 sessions: small %d, large %d, want 2 (1.5 up) and 5 (4.5 up)", small, large)
-	}
-}
-
 // judgment takes JudgmentValues only, in Validate and in the schema.
 func TestJudgmentIsAnEnum(t *testing.T) {
 	if _, err := Parse([]byte(valid + "escalation: {judgment: sometimes}\n")); err == nil || !strings.Contains(err.Error(), fmt.Sprint(JudgmentValues)) {

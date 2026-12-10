@@ -46,7 +46,6 @@ type FixtureCard struct {
 	Kind       string       `json:"kind"`
 	Track      string       `json:"track"`
 	Source     string       `json:"source"`
-	Size       string       `json:"size"`
 	Rung       string       `json:"rung"`
 	BudgetEUR  float64      `json:"budget_eur"`
 	CeilingEUR float64      `json:"ceiling_eur"`

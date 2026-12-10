@@ -9,13 +9,13 @@ import (
 )
 
 func TestParseCardReadsEveryKeyAndReturnsTheRest(t *testing.T) {
-	text := "Fix the rounding.\n\n```card\nsize: medium\nbudget_eur: 3.5\nrung: frontier\nrung_reason: It crosses the money path.\n" +
+	text := "Fix the rounding.\n\n```card\nbudget_eur: 3.5\nrung: frontier\nrung_reason: It crosses the money path.\n" +
 		"image: go\ncarry_pr: 9\nroadmap_item: 276\nrefile_of: 41\nships: C20\nships_clauses: 3, 1, 3\ndirectories: internal/a, cmd/b\n```\n\nMore text."
 	got, rest, err := ParseCard(text)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := CardFields{Size: "medium", BudgetEUR: 3.5, Rung: "frontier", RungReason: "It crosses the money path.", Image: "go", CarryPR: 9,
+	want := CardFields{BudgetEUR: 3.5, Rung: "frontier", RungReason: "It crosses the money path.", Image: "go", CarryPR: 9,
 		RoadmapItem: 276, RefileOf: 41, ShipsRuling: "C20", ShipsClauses: []int{1, 3}, Directories: []string{"internal/a", "cmd/b"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("fields = %+v, want %+v", got, want)
@@ -26,7 +26,7 @@ func TestParseCardReadsEveryKeyAndReturnsTheRest(t *testing.T) {
 }
 
 func TestParseCardNeedsNoBlock(t *testing.T) {
-	text := "Size: large\nImage: go\nThe body names internal/factoryd."
+	text := "Rung: cheap\nImage: go\nThe body names internal/factoryd."
 	got, rest, err := ParseCard(text)
 	if err != nil || !reflect.DeepEqual(got, CardFields{}) || rest != text {
 		t.Errorf("got %+v, %q, %v: a line outside the block is prose", got, rest, err)
@@ -35,16 +35,16 @@ func TestParseCardNeedsNoBlock(t *testing.T) {
 
 func TestParseCardRefusesWhatItCannotRead(t *testing.T) {
 	for _, tc := range []struct{ name, text, state, action string }{
-		{"unknown key", "```card\nsizee: small\n```", "the key `sizee`", "the keys are size, budget_eur"},
-		{"repeat", "```card\nsize: small\nsize: large\n```", "sets `size` twice", "Keep one line"},
+		{"unknown key", "```card\nsizee: small\n```", "the key `sizee`", "the keys are budget_eur, rung"},
+		{"repeat", "```card\nrung: cheap\nrung: frontier\n```", "sets `rung` twice", "Keep one line"},
 		{"no colon", "```card\nsmall\n```", `the line "small"`, "`key: value`"},
 		{"empty value", "```card\nimage:\n```", "`image` has no value", "Give it a value"},
 		{"bad budget", "```card\nbudget_eur: 0\n```", `"0"`, "above 0"},
 		{"bad number", "```card\ncarry_pr: #9\n```", `"#9"`, "number alone"},
 		{"bad clauses", "```card\nships: C1\nships_clauses: 1,x\n```", `"1,x"`, "1-based"},
 		{"empty directory", "```card\ndirectories: a,,b\n```", "empty entry", "`dir, dir`"},
-		{"never closes", "```card\nsize: small\n", "never closes", "three backticks"},
-		{"two blocks", "```card\nsize: small\n```\n\n```card\nrung: cheap\n```", "two card blocks", "Keep one block"},
+		{"never closes", "```card\nrung: cheap\n", "never closes", "three backticks"},
+		{"two blocks", "```card\nrung: cheap\n```\n\n```card\nrung: cheap\n```", "two card blocks", "Keep one block"},
 	} {
 		_, _, err := ParseCard(tc.text)
 		ce, ok := err.(*CardError)
@@ -65,8 +65,7 @@ func TestCardFieldsValidate(t *testing.T) {
 		f    CardFields
 		want string
 	}{
-		{"fine", CardFields{Size: "small", Rung: "cheap", RungReason: "x", Image: "go", RoadmapItem: 1, RefileOf: 2, ShipsRuling: "C20"}, ""},
-		{"size", CardFields{Size: "huge"}, `"huge"`},
+		{"fine", CardFields{Rung: "cheap", RungReason: "x", Image: "go", RoadmapItem: 1, RefileOf: 2, ShipsRuling: "C20"}, ""},
 		{"rung", CardFields{Rung: "big", RungReason: "x"}, "`cheap` or `frontier`"},
 		{"rung without reason", CardFields{Rung: "cheap"}, "gives no reason"},
 		{"reason without rung", CardFields{RungReason: "x"}, "no rung"},
@@ -86,9 +85,9 @@ func TestCardFieldsValidate(t *testing.T) {
 }
 
 func TestCardTextRoundTrips(t *testing.T) {
-	f := CardFields{Size: "large", BudgetEUR: 12, RungReason: "", Directories: []string{"a"}, ShipsRuling: "C2", ShipsClauses: []int{2, 4}}
+	f := CardFields{BudgetEUR: 12, RungReason: "", Directories: []string{"a"}, ShipsRuling: "C2", ShipsClauses: []int{2, 4}}
 	text := CardText("Body.", f)
-	if want := "Body.\n\n```card\nsize: large\nbudget_eur: 12\nships: C2\nships_clauses: 2, 4\ndirectories: a\n```"; text != want {
+	if want := "Body.\n\n```card\nbudget_eur: 12\nships: C2\nships_clauses: 2, 4\ndirectories: a\n```"; text != want {
 		t.Fatalf("text = %q, want %q", text, want)
 	}
 	got, rest, err := ParseCard(text)

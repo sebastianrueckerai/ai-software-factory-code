@@ -302,7 +302,7 @@ func (r *fixtureRun) card(ctx context.Context) (FixtureCard, error) {
 		author = briefAuthor(SourcePlan)
 	}
 	c := FixtureCard{Issue: t.IssueNumber, TaskID: t.ID, Repository: t.Repository, Kind: t.Kind, Track: t.Track, Source: t.Source,
-		Size: t.Size, Rung: t.Rung, BudgetEUR: t.BudgetEUR, CeilingEUR: t.CeilingEUR, Objective: written(author, t.Objective),
+		Rung: t.Rung, BudgetEUR: t.BudgetEUR, CeilingEUR: t.CeilingEUR, Objective: written(author, t.Objective),
 		DependsOn: []FixtureDep{}, Autonomy: cmp.Or(project.Autonomy, policy.AutonomyManual), MergeRule: cmp.Or(project.MergeRule, policy.MergeHuman)}
 	if t.PlanCard() {
 		plan, ok, err := r.Store.Task(ctx, t.Parent)

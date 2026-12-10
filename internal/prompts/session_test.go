@@ -40,8 +40,8 @@ func TestSessionConfigDeniesWhatTheProfileDrops(t *testing.T) {
 		t.Errorf("agent.build.prompt = %q, want S", got)
 	}
 	permission := cfg["permission"].(map[string]any)
-	if len(permission) != 39 {
-		t.Errorf("permission holds %d keys, want 39: %v", len(permission), permission)
+	if len(permission) != 40 {
+		t.Errorf("permission holds %d keys, want 40: %v", len(permission), permission)
 	}
 	for _, tool := range []string{"check", "edit", "glob", "grep", "outline", "todowrite", "uses", "skill", "task", "webfetch", "factory-tools_web_search", "factory-tools_escalate"} {
 		if permission[tool] != "deny" {
@@ -107,12 +107,12 @@ func TestSessionConfigTakesTheStepChange(t *testing.T) {
 		t.Errorf("coding-card without outline and uses: permission = %v, want 22 denies, outline and uses among them", got)
 	}
 	for _, change := range []policy.StepChange{{}, {AddSkills: []string{"planner/code-reading"}}} {
-		if got := permission("planner-spec", change); len(got) != 30 || got["factory-tools_manual"] != nil {
-			t.Errorf("planner-spec with %+v: permission = %v, want 30 denies, manual open", change, got)
+		if got := permission("planner-spec", change); len(got) != 31 || got["factory-tools_manual"] != nil || got["bash"] != "deny" || got["factory-tools_remember"] != nil {
+			t.Errorf("planner-spec with %+v: permission = %v, want 31 denies, bash among them, and manual and remember open", change, got)
 		}
 	}
 	if _, err := SessionConfig("planner-spec", policy.StepChange{RemoveTools: []string{"edit"}}); err == nil ||
-		err.Error() != "step planner-spec: remove_tools names edit, which the step lacks: name one of outline, uses, bash, glob, grep, read" {
+		err.Error() != "step planner-spec: remove_tools names edit, which the step lacks: name one of outline, uses, glob, grep, read" {
 		t.Errorf("SessionConfig with a tool the step lacks = %v, want the refusal", err)
 	}
 }

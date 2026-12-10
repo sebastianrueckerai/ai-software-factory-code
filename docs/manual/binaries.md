@@ -41,7 +41,8 @@
   sandbox, and image, audio or file parts cost far more than their bytes.
   It sets `allowed_openai_params` itself, to those of `reasoning_effort`
   and `response_format` the call carries: a LiteLLM provider config that
-  does not list such a field drops it otherwise.
+  does not list such a field drops it otherwise. On `small` it sets
+  `reasoning_effort` too, by the caller (see [Policy and costs](policy.md#configuration-policy-and-costs)).
   The task must be running and its capability classes must allow the
   model (403 `refused_capability`). The call is then metered, see [Policy and costs](policy.md#configuration-policy-and-costs): its output limit is clamped so its worst case fits the free
   headroom, the worst case is held, and the real cost is booked after the

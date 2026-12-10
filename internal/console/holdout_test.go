@@ -45,9 +45,9 @@ func holdoutsRig(r *rig, confirmation factoryd.PlanQuestion) {
 			{ID: "key_log", Kind: factoryd.CriterionInvariant, Suite: "./proofs/key_log"},
 		},
 		Cards: []factoryd.PlanCard{
-			{Key: "integration", Role: "integration", Title: "Acceptance tests", Size: "small"},
-			{Key: "foundation", Role: "foundation", Title: "Foundation", Size: "medium"},
-			{Key: "links-api", Role: "feature", Title: "Links API", Size: "medium"},
+			{Key: "integration", Role: "integration", Title: "Acceptance tests"},
+			{Key: "foundation", Role: "foundation", Title: "Foundation"},
+			{Key: "links-api", Role: "feature", Title: "Links API"},
 		},
 	})
 	r.tasks.plans["t-plan"][1].Plan = plan

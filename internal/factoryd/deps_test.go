@@ -577,7 +577,7 @@ const (
 	retryTitle = "Links API"
 	retryBody  = "Card links-api of plan #1 (2 of 4), filed for sebastian. Written by the planner.\n\n" +
 		"POST /api/links creates a link.\n\nDirectories (guidance, not a boundary): none\nDepends on: #4 (foundation)\nAcceptance:\n" +
-		"- POST /api/links answers 201\nSize: small"
+		"- POST /api/links answers 201"
 	retryCard = retryTitle + "\n\n" + retryBody
 )
 
@@ -711,8 +711,9 @@ func TestRetryCardKeepsTheImageAndTheRung(t *testing.T) {
 }
 
 // A failed card outside a plan is retried as a plan card is: its replacement keeps its source and
-// takes its dependencies and dependents. The failed card's issue closes, and a second retry is
-// refused and acts on nothing.
+// takes its dependencies and dependents, on the direct track the failed card ran on, so no track
+// step decides it again. The failed card's issue closes, and a second retry is refused and acts on
+// nothing.
 func TestRetryCardReplacesADirectCardOnce(t *testing.T) {
 	const objective = "Fix the redirect loop\n\nThe redirect loops."
 	ctx := context.Background()
@@ -723,16 +724,15 @@ func TestRetryCardReplacesADirectCardOnce(t *testing.T) {
 		store.tasks[id] = c
 	}
 	a := store.tasks["t-a"]
-	a.Objective, a.Size = objective, "small"
+	a.Objective, a.TrackOpen = objective, true
 	store.tasks["t-a"] = a
-	objects.Put(ctx, "sessions/t-a/timeline.jsonl", []byte(`{"step":"sizing","size":"small","filed":"","sized":"small","reason":"one handler","plan":false}`+"\n"+
-		`{"step":"final","state":"failed","reason":"wall-clock cap reached"}`+"\n"))
+	objects.Put(ctx, "sessions/t-a/timeline.jsonl", []byte(`{"step":"final","state":"failed","reason":"wall-clock cap reached"}`+"\n"))
 	issue, err := r.RetryCard(ctx, "t-a", "alice")
 	if err != nil || issue != 9 {
 		t.Fatalf("RetryCard = %d, %v; want #9", issue, err)
 	}
 	n, ok := store.tasks["t-33198a8c2c69"]
-	if !ok || n.Source != "webhook" || n.Parent != "" || n.PlanKey != "" || n.Size != "small" || n.Status != "queued" || n.Track != policy.TrackDirect ||
+	if !ok || n.Source != "webhook" || n.Parent != "" || n.PlanKey != "" || n.TrackOpen || n.Status != "queued" || n.Track != policy.TrackDirect ||
 		!slices.Equal(n.RequiredCapabilities, []string{policy.ClassCoder}) || n.IssueNumber != 9 ||
 		n.Objective != "Fix the redirect loop\n\nContinues #5.\n\nThe redirect loops.\n\nIt failed: wall-clock cap reached" {
 		t.Fatalf("replacement = %+v (found %v)", n, ok)
@@ -746,14 +746,6 @@ func TestRetryCardReplacesADirectCardOnce(t *testing.T) {
 	tl, _ := objects.Get(ctx, "sessions/"+n.ID+"/timeline.jsonl")
 	if created := lastStep(tl, StepEvent); created["event"] != EventCardCreated || created["plan"] != nil {
 		t.Fatalf("the replacement's card_created = %v, want one with no plan", created)
-	}
-	v, err := execActivity(t, r, ActivitySizeCard, n.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var sized SizeResult
-	if err := v.Get(&sized); err != nil || sized.Size != "small" || sized.ToPlan != nil {
-		t.Fatalf("SizeCard of the replacement = %+v, %v; want small, no switch", sized, err)
 	}
 	fj.calls = nil
 	tasks := len(store.tasks)

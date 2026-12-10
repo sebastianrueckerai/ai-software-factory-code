@@ -161,6 +161,69 @@ func writeOversizeLine(w io.Writer, session string) {
 	fmt.Fprint(w, oversizeTail)
 }
 
+// The recorded reasoning session (opencode-serve-reasoning.sse) maps each
+// model call's reasoning onto its model_call event, uncut, and the reasoning
+// so far onto thinking events: at a part's first delta, and at a later
+// delta once thinkEvery passed since. The replay runs at one time, so each
+// part gives one thinking event, at its first delta.
+func TestOpencodeMapsRecordedReasoning(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("testdata", "opencode-serve-reasoning.sse"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, _ := serveFixtureIDs(b)
+	m := &serveMapper{session: session}
+	p := &opencodeParser{workDir: t.TempDir()}
+	var events []harness.Event
+	for _, line := range strings.Split(string(b), "\n") {
+		data, ok := strings.CutPrefix(line, "data:")
+		if !ok || m.idle {
+			continue
+		}
+		if out := m.event([]byte(data), time.UnixMilli(1)); out.line != nil {
+			p.line(out.line, func(ev harness.Event) { events = append(events, ev) })
+		}
+	}
+	want := []harness.EventKind{
+		harness.EventCheckpoint, harness.EventThinking, harness.EventToolRunning, harness.EventCommand, harness.EventModelCall,
+		harness.EventCheckpoint, harness.EventThinking, harness.EventModelCall,
+	}
+	if got := kinds(events); !reflect.DeepEqual(got, want) {
+		t.Fatalf("kinds = %v, want %v", got, want)
+	}
+	for i, text := range map[int]string{1: "Read the task first.\n", 6: "one.txt is written."} {
+		if got := events[i].Detail["text"]; got != text {
+			t.Errorf("thinking %d = %q, want %q", i, got, text)
+		}
+	}
+	if got := events[4].Detail["reasoning"]; got != "Read the task first.\nThen write one.txt." {
+		t.Errorf("the first call's reasoning = %q", got)
+	}
+	if got, text := events[7].Detail["reasoning"], events[7].Detail["text"]; got != "one.txt is written." || text != "Wrote one.txt." {
+		t.Errorf("the second call's reasoning = %q, text %q", got, text)
+	}
+	if args, _ := events[2].Detail["args"].(map[string]any); args["command"] != "echo one > one.txt" {
+		t.Errorf("the call's start = %v, want its arguments", events[2].Detail)
+	}
+}
+
+// Deltas after the first wait thinkEvery: a thinking event carries the
+// reasoning so far.
+func TestOpencodeThinkingWaitsBetweenChunks(t *testing.T) {
+	p := &opencodeParser{}
+	var got []string
+	emit := func(ev harness.Event) { got = append(got, ev.Detail["text"].(string)) }
+	at := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	for i, d := range []string{"a", "b", "c", "d"} {
+		line, _ := json.Marshal(map[string]any{"type": "reasoning_delta", "timestamp": at.Add(time.Duration(i) * 2 * time.Second).UnixMilli(), "delta": d})
+		p.line(line, emit)
+	}
+	// at 0 s a, at 2 s and 4 s none, at 6 s all four
+	if want := []string{"a", "abcd"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("thinking = %q, want %q", got, want)
+	}
+}
+
 // serveFixtureIDs reads the session and the permission ask ids out of a
 // recorded serve stream, so a re-recorded fixture needs no edit here: the
 // replays and their assertions follow whatever session the recording

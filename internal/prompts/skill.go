@@ -42,9 +42,6 @@ func skillBody(text string) (trigger, body string, ok bool) {
 }
 
 func (c *catalog) checkSkills(p Profile, bad func(string, ...any) error) error {
-	if len(p.Skills) == 1 {
-		return bad("one skill belongs in the paragraph, not in skills")
-	}
 	for i, skill := range p.Skills {
 		for _, prev := range p.Skills[:i] {
 			if path.Base(prev) == path.Base(skill) {

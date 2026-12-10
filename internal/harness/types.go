@@ -51,6 +51,9 @@ type TaskBrief struct {
 	// Map is the card's repository map (factoryd.RepoMap), which the
 	// worker reads from its clone; "" when the card names no directories.
 	Map string `json:"map,omitempty"`
+	// Memory is the card's code memory as the session's step reads it
+	// (CODE_MEMORY); "" for a card without one.
+	Memory string `json:"memory,omitempty"`
 	// LeftOut are factoryd's notes on what the brief's bounds left out (a
 	// carried list's cap, 128 KiB an environment variable): the brief says
 	// them in factoryd's own words, outside every quoted block.
@@ -147,8 +150,11 @@ type EventKind string
 //   - command: command (whole: factoryd decides on it; factoryd's
 //     CommandLine cuts it where a model reads it), exit, output (the
 //     output's last 4 KiB, whole lines)
+//   - model_call: tokens, cost, reason, and text and reasoning, the
+//     model's answer and its reasoning, both whole, where it gave them
 //   - tool_call: tool, status, args (long strings capped), args_sha256 (of
-//     the full arguments' canonical JSON), error when status is "error"
+//     the full arguments' canonical JSON), error when status is "error",
+//     result, the result's first line capped, when it completed
 //   - file_change: path, sha256 of the content after the change (absent or
 //     empty when the file is gone or not a regular file)
 //   - command, tool_call and file_change also carry duration_ms (the tool's
@@ -167,11 +173,15 @@ type EventKind string
 //   - note (an adapter): bytes, a dropped too-long opencode event line's
 //     size, and event and part, its event type and part id where the
 //     line's first bytes showed them
-//   - tool_running (an adapter): call_id, tool and started (the harness's
-//     start time, Unix milliseconds), once when a tool call starts; the
+//   - tool_running (an adapter): call_id, tool, args (as tool_call's) and
+//     started (the harness's start time, Unix milliseconds), once when a
+//     tool call starts; the
 //     finished kinds (command, tool_call, file_change) carry the same
 //     call_id, so the supervisor knows which call is still open. An
 //     adapter that cannot see a call start sends none.
+//   - thinking (an adapter): text, the reasoning of the model call in
+//     flight since the last thinking event; the call's model_call carries
+//     the whole reasoning
 const (
 	EventModelCall   EventKind = "model_call"
 	EventToolCall    EventKind = "tool_call"
@@ -185,6 +195,7 @@ const (
 	EventNote        EventKind = "note"         // an adapter's note on its own stream: a dropped too-long opencode event line
 	EventCompacted   EventKind = "compacted"    // the harness compacted the session's conversation; no detail rides the bus
 	EventToolRunning EventKind = "tool_running" // a tool call started and has not ended
+	EventThinking    EventKind = "thinking"     // the reasoning so far of a model call in flight
 )
 
 // Event is one normalized stream item from a running harness. The git
@@ -199,22 +210,13 @@ type Event struct {
 // failed before the harness ran: Step names the step that failed, and
 // Transient says a later start may not meet its fault (a service the
 // sandbox needs that did not answer, as while it restarts). Stopped says
-// the worker ended on a SIGTERM. OverBound is set when the card's line
-// bound refused the push.
+// the worker ended on a SIGTERM.
 type Result struct {
-	Success   bool       `json:"success"`
-	Summary   string     `json:"summary"`
-	Step      string     `json:"step,omitempty"`
-	Transient bool       `json:"transient,omitempty"`
-	Stopped   bool       `json:"stopped,omitempty"`
-	OverBound *OverBound `json:"over_bound,omitempty"`
-}
-
-// OverBound is a push the card's line bound refused: the changed lines
-// over the bound, and the bound.
-type OverBound struct {
-	Over  int `json:"over"`
-	Bound int `json:"bound"`
+	Success   bool   `json:"success"`
+	Summary   string `json:"summary"`
+	Step      string `json:"step,omitempty"`
+	Transient bool   `json:"transient,omitempty"`
+	Stopped   bool   `json:"stopped,omitempty"`
 }
 
 // SandboxEnv names where a task runs.

@@ -1367,7 +1367,7 @@ type deltaInput struct {
 	Cards    []PlanCard         `json:"cards"`
 	Unfiled  []string           `json:"unfiled_keys,omitempty"`
 	Refused  deltaRefused       `json:"refused,omitempty"`
-	PlanMap  string             `json:"plan_map,omitempty"`
+	Memory   string             `json:"code_memory,omitempty"`
 }
 
 // deltaCriterion is one open criterion as the delta round reads it: its
@@ -1456,15 +1456,12 @@ func (r *Runner) draftDelta(ctx context.Context, t Task, repo Repo, dues []PlanC
 			unfiled = append(unfiled, c.Key)
 		}
 	}
-	held, err := r.heldMap(ctx, t.ID)
+	m, _, err := r.store.CodeMemory(ctx, t.ID)
 	if err != nil {
-		log.Printf("plan %s: the delta round's repository map: %v", t.ID, err)
+		log.Printf("plan %s: the delta round's code memory: %v", t.ID, err)
 		return
 	}
-	input := deltaInput{Spec: p.Spec, Summary: p.Summary, Criteria: criteria, Verdicts: verdicts, Cards: p.Cards, Unfiled: unfiled}
-	if held != nil {
-		input.PlanMap = renderMap(held.Answer)
-	}
+	input := deltaInput{Spec: p.Spec, Summary: p.Summary, Criteria: criteria, Verdicts: verdicts, Cards: p.Cards, Unfiled: unfiled, Memory: memoryText(m, p.Spec.sites(), false)}
 	v, err := r.pinnedVersion(ctx, 0)
 	if err != nil {
 		log.Printf("plan %s: the delta round: %v", t.ID, err)
@@ -1597,7 +1594,7 @@ func (r deltaRefused) MarshalJSON() ([]byte, error) {
 func judgeDelta(p Plan, key string, answer DeltaAnswer, shape policy.PlanShape, limits policy.Limits, pins map[string]policy.ImagePin) (PlanCard, Plan, string) {
 	c := answer.Card
 	card := PlanCard{Key: key, Role: RoleFeature, Round: p.Round, Title: c.Title, Why: c.Why, Summary: c.Summary, Brief: c.Brief,
-		Directories: c.Directories, DependsOn: c.DependsOn, Acceptance: c.Acceptance, Size: c.Size, Rung: c.Rung, RungReason: c.RungReason, Image: c.Image}
+		Directories: c.Directories, DependsOn: c.DependsOn, Acceptance: c.Acceptance, Rung: c.Rung, RungReason: c.RungReason, Image: c.Image}
 	merged := p
 	merged.Cards = append(slices.Clone(p.Cards), card)
 	shape.Foundation = false

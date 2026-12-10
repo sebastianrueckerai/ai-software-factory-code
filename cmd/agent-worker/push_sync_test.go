@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -9,10 +8,10 @@ import (
 	"testing"
 )
 
-// Before every push, the branch's diff against its merge base must fit the
-// card's line bound. A sync that brought main in without its ancestry lands as
-// a merge, and a diff that fits no shape is refused by name.
-func TestPushFitsTheCardLineBound(t *testing.T) {
+// A sync that brought main in without its ancestry lands as a merge, so the
+// pull request bills only the card's own files. Any other head is pushed as
+// the session left it.
+func TestEndPushRecordsAFlatSyncAsAMerge(t *testing.T) {
 	run := func(args ...string) string {
 		out, err := exec.Command("git", args...).CombinedOutput()
 		if err != nil {
@@ -68,36 +67,27 @@ func TestPushFitsTheCardLineBound(t *testing.T) {
 
 	for _, tc := range []struct {
 		name    string
-		bound   int
 		agent   func(dir string)
-		refused bool
 		parents string // the pushed commit's parents, besides itself
 		diff    string // git diff --name-only m1 <pushed>
 	}{
-		{name: "flat sync becomes a merge", bound: 100, agent: func(dir string) {
+		{name: "flat sync becomes a merge", agent: func(dir string) {
 			run("-C", dir, "checkout", "-q", "origin/main", "--", "big.txt", "keep.txt")
 			os.WriteFile(filepath.Join(dir, "own2.txt"), []byte("own2\n"), 0o644)
 		}, parents: "p1 m1", diff: "own.txt\nown2.txt"},
-		{name: "behind main with own work stays flat", bound: 100, agent: func(dir string) {
+		{name: "behind main with own work stays flat", agent: func(dir string) {
 			os.WriteFile(filepath.Join(dir, "own.txt"), []byte("own\nand the session's edit\n"), 0o644)
 		}, parents: "p1", diff: "own.txt"},
-		{name: "a partial sync is finished as the rule's merge", bound: 100, agent: func(dir string) {
+		{name: "a partial sync stays flat", agent: func(dir string) {
 			run("-C", dir, "checkout", "-q", "origin/main", "--", "big.txt")
 			os.WriteFile(filepath.Join(dir, "own2.txt"), []byte("own2\n"), 0o644)
-		}, parents: "p1 m1", diff: "own.txt\nown2.txt"},
-		{name: "conflicting sync is refused by name", bound: 100, refused: true, agent: func(dir string) {
+		}, parents: "p1", diff: "big.txt\nown.txt\nown2.txt"},
+		{name: "a conflicting sync stays flat", agent: func(dir string) {
 			run("-C", dir, "checkout", "-q", "origin/main", "--", "big.txt")
 			os.WriteFile(filepath.Join(dir, "keep.txt"), []byte("kept, changed by the session\n"), 0o644)
 			os.WriteFile(filepath.Join(dir, "own2.txt"), []byte("own2\n"), 0o644)
-		}},
-		{name: "own work over the bound is refused", bound: 100, refused: true, agent: func(dir string) {
-			os.WriteFile(filepath.Join(dir, "huge.txt"), big(150, "session"), 0o644)
-		}},
-		{name: "zero bound keeps the flat push", bound: 0, agent: func(dir string) {
-			run("-C", dir, "checkout", "-q", "origin/main", "--", "big.txt", "keep.txt")
-			os.WriteFile(filepath.Join(dir, "own2.txt"), []byte("own2\n"), 0o644)
 		}, parents: "p1", diff: "big.txt\nkeep.txt\nown.txt\nown2.txt"},
-		{name: "a session that merged main passes through", bound: 100, agent: func(dir string) {
+		{name: "a session that merged main passes through", agent: func(dir string) {
 			os.WriteFile(filepath.Join(dir, "own.txt"), []byte("own\nand the session's edit\n"), 0o644)
 			run("-C", dir, "add", "-A")
 			run("-C", dir, "-c", "user.name=agent", "-c", "user.email=a@a", "commit", "-q", "-m", "own")
@@ -106,12 +96,12 @@ func TestPushFitsTheCardLineBound(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel() // each case clones and pushes its own branch: the rigs bound the suite's wait by running beside each other
-			branch := "factory/t-bound-" + strings.ReplaceAll(strings.ReplaceAll(tc.name, " ", "-"), ",", "")
+			branch := "factory/t-sync-" + strings.ReplaceAll(strings.ReplaceAll(tc.name, " ", "-"), ",", "")
 			p1 := firstSession(branch)
 			tc.parents = strings.ReplaceAll(tc.parents, "p1", p1)
 			tc.parents = strings.ReplaceAll(tc.parents, "m1", m1)
 			e := workerEnv{taskID: "t1", sessionID: "s-2", author: "alice", title: "o",
-				repoSHA: p1, branch: branch, repoURL: remote, pushURL: fork, lineBound: tc.bound}
+				repoSHA: p1, branch: branch, repoURL: remote, pushURL: fork}
 			dir := filepath.Join(t.TempDir(), "repo")
 			if err := cloneBase(e, dir); err != nil {
 				t.Fatal(err)
@@ -123,18 +113,6 @@ func TestPushFitsTheCardLineBound(t *testing.T) {
 			tc.agent(dir)
 
 			commit, err := commitAndPush(dir, e, base, mainHead, func() error { return nil }, fixedToken("t"))
-			if tc.refused {
-				if err == nil || !errors.Is(err, errPushOverBound) {
-					t.Fatalf("commitAndPush = %q, %v; want the over-bound refusal", commit, err)
-				}
-				if !strings.Contains(err.Error(), "Merge main") {
-					t.Fatalf("refusal %q does not say to merge main", err)
-				}
-				if head := run("-C", fork, "rev-parse", "--verify", "-q", "refs/heads/"+branch); head != p1 {
-					t.Fatalf("fork branch = %q, want still %s: nothing is pushed", head, p1)
-				}
-				return
-			}
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -148,7 +126,7 @@ func TestPushFitsTheCardLineBound(t *testing.T) {
 	}
 }
 
-// The merge the rule makes counts main's commits as ancestry, not as the
+// The sync merge counts main's commits as ancestry, not as the
 // branch's additions: one worker commit is what the pull request holds.
 func TestTheSyncMergeBillsMainToMain(t *testing.T) {
 	run := func(args ...string) string {
@@ -195,7 +173,7 @@ func TestTheSyncMergeBillsMainToMain(t *testing.T) {
 	m1 := run("-C", seed, "rev-parse", "HEAD")
 
 	e := workerEnv{taskID: "t1", sessionID: "s-2", author: "alice", title: "o",
-		repoSHA: p1, branch: branch, repoURL: remote, pushURL: fork, lineBound: 10}
+		repoSHA: p1, branch: branch, repoURL: remote, pushURL: fork}
 	dir := filepath.Join(t.TempDir(), "repo")
 	if err := cloneBase(e, dir); err != nil {
 		t.Fatal(err)
@@ -220,8 +198,8 @@ func TestTheSyncMergeBillsMainToMain(t *testing.T) {
 }
 
 // A card's first session starts on main's head, so there is nothing to sync.
-// The push is one commit on main whatever the bound.
-func TestFirstPushOnMainsHeadFitsTheBound(t *testing.T) {
+// The push is one commit on main.
+func TestFirstPushOnMainsHeadIsOneCommit(t *testing.T) {
 	run := func(args ...string) string {
 		out, err := exec.Command("git", args...).CombinedOutput()
 		if err != nil {
@@ -241,7 +219,7 @@ func TestFirstPushOnMainsHeadFitsTheBound(t *testing.T) {
 	m0 := run("-C", seed, "rev-parse", "HEAD")
 
 	e := workerEnv{taskID: "t1", sessionID: "s-1", author: "alice", title: "o", repoSHA: m0,
-		branch: "factory/t-first", repoURL: remote, pushURL: fork, lineBound: 100}
+		branch: "factory/t-first", repoURL: remote, pushURL: fork}
 	dir := filepath.Join(t.TempDir(), "repo")
 	if err := cloneBase(e, dir); err != nil {
 		t.Fatal(err)

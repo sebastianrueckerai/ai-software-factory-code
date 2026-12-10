@@ -27,8 +27,7 @@ type Escalation struct {
 	// in policy.yaml 30 sessions, 30h, 60 EUR.
 	Pool Draw `yaml:"pool,omitempty" json:"pool"`
 	// CardDraw is the most the code and the check-in may draw from the
-	// pool for one medium card over its whole life: a small card half of
-	// it, a large one one and a half times, sessions rounded up. At most
+	// pool for one card over its whole life. At most
 	// the pool in each part. Absent or 0: the part takes policy.yaml's
 	// figure, and in policy.yaml 2 sessions, 1h, 4 EUR.
 	CardDraw Draw `yaml:"card_draw,omitempty" json:"card_draw"`
@@ -157,21 +156,6 @@ func (d Document) escalationOf(p ProjectConfig) Escalation {
 		e.Rung1Runs = cmp.Or(b.Rung1Runs, e.Rung1Runs)
 	}
 	return e
-}
-
-// CardDrawOf is the card draw of a card of size: half of CardDraw for a
-// small card, one and a half times for a large one, sessions rounded up,
-// CardDraw for any other size.
-func (e Escalation) CardDrawOf(size string) Draw {
-	d := e.CardDraw
-	switch size {
-	case "small":
-		d.Sessions, d.EUR = (d.Sessions+1)/2, d.EUR/2
-	case "large":
-		d.Sessions, d.EUR = d.Sessions+(d.Sessions+1)/2, d.EUR*1.5
-	}
-	d.AgentTime = SizeAgentTime(size, d.AgentTime)
-	return d
 }
 
 // keyedDraw is one of a block's two draws by its key.

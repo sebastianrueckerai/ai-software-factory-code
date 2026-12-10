@@ -33,7 +33,7 @@ func setRequiredEnv(t *testing.T) {
 	for name, val := range map[string]string{
 		"TASK_ID": "t1", "REPOSITORY": "sf/repo", "STEP": "coding",
 		"BRANCH": "factory/t1", "PUSH_URL": "https://example/fork.git", "GATEWAY_URL": "http://gw",
-		"TOKEN_FILE": "/tmp/token", "MODEL": "openrouter/x", "ANSWER_TOKENS": "100", "HEADROOM_TOKENS": "10", "STEPS": "200", "LINE_BOUND": "100",
+		"TOKEN_FILE": "/tmp/token", "MODEL": "openrouter/x", "ANSWER_TOKENS": "100", "HEADROOM_TOKENS": "10", "STEPS": "200",
 		"MESSAGE_TOKEN_SHA256": testMessageHash, "EGRESS_CANARY": "example.com:443", "EGRESS_DIRECT_IP": "192.0.2.7:443",
 		// the worker's own sandbox exports every other variable a start
 		// reads, and a test that runs there inherits them: each is empty
@@ -257,15 +257,16 @@ func TestCardMapReadsTheClone(t *testing.T) {
 	}
 }
 
-// A report session's finished map (REPO_MAP) is the planner's brief map and
-// replaces the one the worker reads from DIRECTORIES.
-func TestLoadEnvReadsAFinishedRepoMap(t *testing.T) {
-	setRequiredEnv(t)
-	t.Setenv("MODE", "report")
-	t.Setenv("REPO_MAP", "Repository map:\n- cmd: the binaries")
-	e, err := loadEnv()
-	if err != nil || e.repoMap != "Repository map:\n- cmd: the binaries" {
-		t.Fatalf("repoMap = %q, %v", e.repoMap, err)
+// A session's code memory (CODE_MEMORY) is read in either mode.
+func TestLoadEnvReadsTheCodeMemory(t *testing.T) {
+	for _, mode := range []string{"report", ""} {
+		setRequiredEnv(t)
+		t.Setenv("MODE", mode)
+		t.Setenv("CODE_MEMORY", "Code memory:\nPlaces:\n1. cmd/main.go:1-2: the entry")
+		e, err := loadEnv()
+		if err != nil || e.memory != "Code memory:\nPlaces:\n1. cmd/main.go:1-2: the entry" {
+			t.Fatalf("mode %q: memory = %q, %v", mode, e.memory, err)
+		}
 	}
 }
 
@@ -403,7 +404,7 @@ func TestTokenStaysOutOfEnvAndGitConfig(t *testing.T) {
 	for k, v := range map[string]string{
 		"TASK_ID": "t1", "REPOSITORY": "sf/r", "BRANCH": "b", "PUSH_URL": "https://example/fork.git",
 		"GATEWAY_URL": "http://gw", "TOKEN_FILE": "/tok", "MODEL": "m", "STEP": "coding",
-		"ANSWER_TOKENS": "1", "HEADROOM_TOKENS": "1", "STEPS": "1", "LINE_BOUND": "0", "MESSAGE_TOKEN_SHA256": testMessageHash,
+		"ANSWER_TOKENS": "1", "HEADROOM_TOKENS": "1", "STEPS": "1", "MESSAGE_TOKEN_SHA256": testMessageHash,
 		"EGRESS_CANARY": "example.com:443", "EGRESS_DIRECT_IP": "192.0.2.7:443",
 	} {
 		t.Setenv(k, v)
@@ -1078,19 +1079,18 @@ func seedResetBehindTheStart(t *testing.T, branch string, task, mainEdit func(di
 }
 
 // An agent that resets its HEAD behind the session's start still pushes a commit
-// on the start, so main's lines are not reverted. The bound measures the card's
-// own lines alone, and a reset that adds nothing has nothing to push.
+// on the start, so main's lines are not reverted, and a reset that adds
+// nothing has nothing to push.
 func TestCommitAndPushRestoresMainAnAgentResetBehindTheStart(t *testing.T) {
 	lines := func(n int, word string) string { return strings.Repeat(word+"\n", n) }
 	for _, tc := range []struct {
 		name      string
 		own, main string // own.txt the card adds, a.txt main's m1 writes
 		more      string // what the agent appends to own.txt after its reset
-		bound     int
 	}{
-		{name: "a revert within the bound", own: "own\n", main: "a2\n", more: "more\n", bound: 5},
-		{name: "a revert over the bound", own: lines(5, "own"), main: lines(80, "main"), more: "more\n", bound: 10},
-		{name: "nothing past the reset", own: "own\n", main: "a2\n", bound: 5},
+		{name: "a small revert", own: "own\n", main: "a2\n", more: "more\n"},
+		{name: "a large revert", own: lines(5, "own"), main: lines(80, "main"), more: "more\n"},
+		{name: "nothing past the reset", own: "own\n", main: "a2\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			branch := "factory/" + strings.ReplaceAll(tc.name, " ", "-")
@@ -1098,7 +1098,6 @@ func TestCommitAndPushRestoresMainAnAgentResetBehindTheStart(t *testing.T) {
 				func(dir string) { os.WriteFile(filepath.Join(dir, "own.txt"), []byte(tc.own), 0o644) },
 				func(dir string) { os.WriteFile(filepath.Join(dir, "a.txt"), []byte(tc.main), 0o644) })
 			os.WriteFile(filepath.Join(dir, "own.txt"), []byte(tc.own+tc.more), 0o644)
-			e.lineBound = tc.bound
 
 			commit, err := commitAndPush(dir, e, s, m1, func() error { return nil }, fixedToken("t"))
 			if tc.more == "" {
@@ -2135,31 +2134,19 @@ func TestDeliverOnAnInterimHeadLandsOnlyAFinishedSession(t *testing.T) {
 		name    string
 		res     harness.Result
 		stopped bool
-		bound   int
-		change  bool // the session adds a 3-line file
 		landed  bool
 		summary string // "" for a landed commit's
-		refused bool   // the push failed
-		over    *harness.OverBound
 	}{
 		{name: "stopped", res: harness.Result{Success: false}, stopped: true, summary: "stopped; no work in progress to push"},
 		{name: "failed", res: harness.Result{Success: false, Summary: "model refused"}, summary: "model refused"},
 		{name: "finished and stopped", res: harness.Result{Success: true, Summary: "done"}, stopped: true, summary: "no changes to push"},
 		{name: "finished", res: harness.Result{Success: true, Summary: "done"}, landed: true},
-		{name: "finished over the line bound", res: harness.Result{Success: true, Summary: "done"}, bound: 10,
-			summary: "no changes to push; " + errPushOverBound.Error() + ": the branch's diff against its merge base is 10 lines over the card's 10-line bound. " +
-				"Merge main, run the checks, and push again. If the merge cannot fit, the card closes into a successor",
-			over: &harness.OverBound{Over: 10, Bound: 10}},
-		{name: "own work over the line bound", res: harness.Result{Success: true, Summary: "done"}, bound: 10, change: true, refused: true,
-			summary: "push failed: " + errPushOverBound.Error() + ": the branch's diff against its merge base is 13 lines over the card's 10-line bound. " +
-				"Merge main, run the checks, and push again. If the merge cannot fit, the card closes into a successor",
-			over: &harness.OverBound{Over: 13, Bound: 10}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			branch := "factory/" + strings.ReplaceAll(tc.name, " ", "-")
 			run("-C", seed, "push", "-q", fork, "wip:"+branch)
 			e := workerEnv{taskID: "t1", sessionID: "s-2", author: "alice", title: "o", repoSHA: wip, branch: branch, repoURL: remote, pushURL: fork,
-				startWip: true, lineBound: tc.bound}
+				startWip: true}
 			dir := filepath.Join(t.TempDir(), "repo")
 			if err := cloneBase(e, dir); err != nil {
 				t.Fatal(err)
@@ -2167,9 +2154,6 @@ func TestDeliverOnAnInterimHeadLandsOnlyAFinishedSession(t *testing.T) {
 			base, mainHead, err := prepareRepo(dir, e)
 			if err != nil || base != wip {
 				t.Fatalf("base = %s (%v), want %s", base, err, wip)
-			}
-			if tc.change {
-				os.WriteFile(filepath.Join(dir, "own.txt"), []byte("a\nb\nc\n"), 0o644)
 			}
 			tel, err := newSessionTelemetry(sdktrace.NewTracerProvider(), sdkmetric.NewMeterProvider(), "t1", "s-2", "factory/small", "")
 			if err != nil {
@@ -2183,15 +2167,11 @@ func TestDeliverOnAnInterimHeadLandsOnlyAFinishedSession(t *testing.T) {
 				failedPush = failedPush || ev.Kind == harness.EventPushFailed
 			})
 			head := run("-C", fork, "rev-parse", "refs/heads/"+branch)
-			if failedPush != tc.refused {
-				t.Fatalf("push_failed sent %v, want %v: factoryd takes only a refused push's work", failedPush, tc.refused)
-			}
-			// the refusal is a typed result, the same numbers its words name
-			if (res.OverBound == nil) != (tc.over == nil) || tc.over != nil && *res.OverBound != *tc.over {
-				t.Fatalf("the result's line bound's refusal = %+v, want %+v", res.OverBound, tc.over)
+			if failedPush {
+				t.Fatal("push_failed sent, want none: no push failed")
 			}
 			if !tc.landed {
-				if head != wip || res.Summary != tc.summary || res.Success != (tc.res.Success && !tc.refused) {
+				if head != wip || res.Summary != tc.summary || res.Success != tc.res.Success {
 					t.Fatalf("branch at %s, result %+v; want the branch kept at the interim head %s and %q", head, res, wip, tc.summary)
 				}
 				if committer := run("-C", fork, "log", "-1", "--format=%ce", head); committer != "factory-wip@factory.local" {
@@ -2302,15 +2282,6 @@ func changedSession(t *testing.T) (dir string, e workerEnv, base, mainHead, fork
 		t.Fatal(err)
 	}
 	return dir, e, base, mainHead, fork
-}
-
-// A diff that cannot run fails the rule rather than passing it: the
-// bound check never reads a broken git diff as zero changed lines.
-func TestChangedLinesFailsClosed(t *testing.T) {
-	dir, e, _, _, _ := changedSession(t)
-	if _, err := changedLines(e, dir, "no-such-object", e.repoSHA); err == nil {
-		t.Fatal("a diff that cannot run counted as zero changed lines")
-	}
 }
 
 // A factoryd that never answers the push request (one that died without
@@ -2517,7 +2488,7 @@ func seedCheckpoint(t *testing.T, files map[string]string) (string, *checkpointe
 	return dir, ck
 }
 
-// A move counts by its changed lines, as the push rule bills it. A moved file with
+// A move counts by its changed lines, as the size trip reads them. A moved file with
 // one changed line is 1 file, 1 insertion and 1 deletion, and the names list both
 // paths.
 func TestCheckpointCountsAMoveByItsChangedLines(t *testing.T) {

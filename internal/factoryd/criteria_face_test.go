@@ -16,8 +16,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// The plan's door takes each criterion with its promise, a plain claim of at most 80 runes. A missing or
-// longer one is refused in a line that names the criterion. A question offers at most 3 choices.
+// The plan's door takes each criterion with its promise, a plain claim of any length. A missing one is
+// refused in a line that names the criterion. A question offers at most 3 choices.
 func TestPromiseIsChecked(t *testing.T) {
 	file := func(edit func(*Plan)) []string {
 		t.Helper()
@@ -38,7 +38,7 @@ func TestPromiseIsChecked(t *testing.T) {
 		promise string
 		want    string
 	}{
-		{"none", "", "plan: criterion redirect_302: promise empty: write the claim in plain words for a human who did not read the plan, at most 80 characters"},
+		{"none", "", "plan: criterion redirect_302: promise empty: write the claim in plain words for a human who did not read the plan"},
 	} {
 		got := file(func(p *Plan) { p.Criteria[1].Promise = tc.promise })
 		if !slices.Equal(got, []string{tc.want}) {
@@ -52,6 +52,27 @@ func TestPromiseIsChecked(t *testing.T) {
 	})
 	if want := []string{"plan: question 1: 4 choices, want 2 to 3, as the human's own words are the fourth answer"}; !slices.Equal(four, want) {
 		t.Errorf("four choices: findings %q, want %q", four, want)
+	}
+}
+
+// The face shortens a promise to 80 characters and a choice's change line to 100, cut at a word and
+// marked with "…". The plan keeps both whole.
+func TestFaceShortensLongPlanText(t *testing.T) {
+	long := strings.Repeat("word ", 30)
+	if got, want := PromiseLine(PlanCriterion{Promise: long}), strings.Repeat("word ", 15)+"word…"; got != want {
+		t.Errorf("a promise of 150 characters shows %q, want %q", got, want)
+	}
+	if got := PromiseLine(PlanCriterion{Promise: "The links redirect."}); got != "The links redirect." {
+		t.Errorf("a short promise shows %q, want it whole", got)
+	}
+	f := Facts{Case: Case{Facts: map[string]any{"choices": []any{"Oldest first", "Newest first"}, "changes": []any{long, "weeks[0] is this week"}}}}
+	for _, tc := range []struct{ key, want string }{
+		{"plan:Oldest first", strings.Repeat("word ", 19) + "word…"},
+		{"plan:Newest first", "weeks[0] is this week"},
+	} {
+		if a, ok := AnswerFor(tc.key, f); !ok || a.Effect != tc.want {
+			t.Errorf("%s: effect %q (%v), want %q", tc.key, a.Effect, ok, tc.want)
+		}
 	}
 }
 

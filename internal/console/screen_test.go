@@ -749,20 +749,31 @@ func TestDrawerFiles(t *testing.T) {
 	}
 }
 
-// A running card opens on its Chat tab with its newest session's agent text and steers in time
-// order, and no box of its own. A card whose session ended opens on Overview and shows them
-// read-only, and a card without a session says so.
+// A running card opens on its Session tab with its newest session's steps
+// in time order: a model call's reasoning and text, a tool's step on one
+// row with one line of its input and of its result, the rest folded behind
+// it, and the steers of the session's time. A planning session names its
+// place in its run. A running session ends in its now line: the call in
+// flight, else the model's thinking since the newest step with its
+// context's tokens. The page's live copy reads the steps after its newest.
+// A card whose session ended opens on Overview and shows its steps, and a
+// card without a session says so.
 func TestDrawerChat(t *testing.T) {
 	r, ck := drawerRig(t)
 	r.c.cfg.Steer = func(context.Context, string, string, string) error { return nil }
 	r.objects["sessions/t-run/timeline.jsonl"] = []byte(`{"time":"2026-10-11T09:00:00Z","step":"session_start","session":"s-1","model":"coding-standard","attempt":1}
 {"time":"2026-10-11T09:20:00Z","step":"session_end","session":"s-1","outcome":"failed"}
-{"time":"2026-10-11T10:00:00Z","step":"session_start","session":"s-2","model":"big","attempt":2}
+{"time":"2026-10-11T09:59:00Z","step":"plan_run","path":["repo-map","planner-spec","planner-criteria","planner-cards"]}
+{"time":"2026-10-11T10:00:00Z","step":"session_start","session":"s-2","model":"big","attempt":2,"session_step":"planner-spec"}
 `)
-	r.objects["sessions/t-run/s-2.jsonl"] = []byte(`{"time":"2026-10-11T10:01:00.5Z","kind":"model_call","detail":{"text":"Reading the cache first.","cost":0.01}}
-{"time":"2026-10-11T10:01:30Z","kind":"tool_call","detail":{"tool":"read"}}
+	steps := `{"time":"2026-10-11T10:01:00.5Z","kind":"model_call","detail":{"text":"Reading the cache first.","reasoning":"The key is the path.\nRead cache.go.","cost":0.01,"tokens":{"total":116000,"output":400}}}
+{"time":"2026-10-11T10:01:20Z","kind":"tool_running","detail":{"call_id":"c2","tool":"read","args":{"filePath":"/workspace/repo/cache.go","offset":10,"limit":20}}}
+{"time":"2026-10-11T10:01:30Z","kind":"tool_call","detail":{"call_id":"c2","tool":"read","status":"completed","args":{"filePath":"/workspace/repo/cache.go","offset":10,"limit":20},"result":"package cache","bytes":640}}
 {"time":"2026-10-11T10:02:00Z","kind":"model_call","detail":{"cost":0.01}}
-{"time":"2026-10-11T10:04:00Z","kind":"model_call","detail":{"text":"Done <b>here</b>.\nNext: the tests."}}
+{"time":"2026-10-11T10:02:10Z","kind":"command","detail":{"call_id":"c3","command":"go vet ./...","exit":1,"output":"# cache\nvet: cache.go:12: unreachable code\n"}}
+{"time":"2026-10-11T10:04:00Z","kind":"model_call","detail":{"text":"Done <b>here</b>.\nNext: the tests.","tokens":{"total":118500,"output":300}}}
+`
+	r.objects["sessions/t-run/s-2.jsonl"] = []byte(steps + `{"time":"2026-10-11T10:04:05Z","kind":"tool_running","detail":{"call_id":"c5","tool":"bash","args":{"command":"go test ./..."}}}
 `)
 	r.objects["sessions/t-pr/timeline.jsonl"] = []byte(`{"time":"2026-10-11T08:00:00Z","step":"session_start","session":"s-9","model":"small","attempt":1}
 {"time":"2026-10-11T08:30:00Z","step":"session_end","session":"s-9","outcome":"pushed"}
@@ -785,6 +796,28 @@ func TestDrawerChat(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	row4 := `
+<details class="tool" data-n="4"><summary>🔧 bash · go vet ./... · exit 1, vet: cache.go:12: unreachable code</summary><pre>$ go vet ./...
+# cache
+vet: cache.go:12: unreachable code
+</pre></details>`
+	steer := `
+<div class="msg you" data-key="e2"><span class="av" aria-hidden="true">S</span><p class="who"><span class="name">sebastian</span> <time datetime="2026-10-11T10:03:00Z" data-layout="01-02 15:04 MST">10-11 12:03 CEST</time></p><p class="said">Rebase first.</p></div>`
+	row5 := `
+<div class="msg agent" data-n="5"><span class="av" aria-hidden="true"></span><p class="who"><span class="name">agent</span> <time datetime="2026-10-11T10:04:00Z" data-layout="01-02 15:04 MST">10-11 12:04 CEST</time></p><p class="said">Done &lt;b&gt;here&lt;/b&gt;.
+Next: the tests.</p></div>`
+	later := row4 + steer + row5
+	log := `<p class="meta">Session 2 · big · running</p>
+<p class="meta">plan: step 2 of 4, spec</p>
+<div id="session-log" class="session-log" role="log" aria-label="The steps of session 2" data-task="t-run" data-session="s-2" data-last="5">
+<div class="msg agent" data-n="1"><span class="av" aria-hidden="true"></span><p class="who"><span class="name">agent</span> <time datetime="2026-10-11T10:01:00Z" data-layout="01-02 15:04 MST">10-11 12:01 CEST</time></p><pre class="tfold">The key is the path.
+Read cache.go.</pre><p class="said">Reading the cache first.</p></div>
+<details class="tool" data-n="2"><summary>🔧 read · cache.go 10-29 · package cache</summary><pre>args: {&#34;filePath&#34;:&#34;/workspace/repo/cache.go&#34;,&#34;limit&#34;:20,&#34;offset&#34;:10}
+result: package cache</pre></details>` + later + `
+</div>
+`
+	tail := `<span class="thinking">running go test ./...</span><div class="tfold" hidden></div></span></div>
+</div>`
 	running := drawer(t, r, ck, "t-run", "")
 	for _, want := range []string{
 		drawerTabMarkup("t-run", "overview", "Overview", false) + drawerTabMarkup("t-run", "chat", "Session", true) +
@@ -792,25 +825,29 @@ func TestDrawerChat(t *testing.T) {
 			drawerTabMarkup("t-run", "receipt", "Receipt", false) + `</nav>`,
 		`<div id="drawer-panel" class="drawer-body" role="tabpanel">
 <h2 class="dr-title" tabindex="-1">fix the cache</h2>
-<p class="meta">Session 2 · big · running</p>
-<div id="session-log" class="session-log" role="log" aria-label="The messages of session 2" data-task="t-run" data-session="s-2">
-<div class="msg agent" data-key="s-2@2026-10-11T10:01:00.5Z"><span class="av" aria-hidden="true"></span><p class="who"><span class="name">agent</span> <time datetime="2026-10-11T10:01:00Z" data-layout="01-02 15:04 MST">10-11 12:01 CEST</time></p><p class="said">Reading the cache first.</p></div>
-<div class="msg you" data-key="e2"><span class="av" aria-hidden="true">S</span><p class="who"><span class="name">sebastian</span> <time datetime="2026-10-11T10:03:00Z" data-layout="01-02 15:04 MST">10-11 12:03 CEST</time></p><p class="said">Rebase first.</p></div>
-<div class="msg agent" data-key="s-2@2026-10-11T10:04:00Z"><span class="av" aria-hidden="true"></span><p class="who"><span class="name">agent</span> <time datetime="2026-10-11T10:04:00Z" data-layout="01-02 15:04 MST">10-11 12:04 CEST</time></p><p class="said">Done &lt;b&gt;here&lt;/b&gt;.
-Next: the tests.</p></div>
-</div>
-</div>`,
+` + log + `<div class="now"><span class="turn-tail"><button type="button" class="tthink" data-think title="Show the thinking" aria-expanded="false" hidden></button>` + tail,
 	} {
 		if !strings.Contains(running, want) {
 			t.Errorf("t-run's drawer lacks\n%s\nin\n%s", want, running)
 		}
 	}
+	if got := drawer(t, r, ck, "t-run", "chat&after=2&session=s-2"); got != row4+row5 {
+		t.Errorf("the steps after 2:\n%s\nwant\n%s", got, row4+row5)
+	}
+	if rec := r.do(httptest.NewRequest(http.MethodGet, "/cards/t-run/drawer?tab=chat&after=2&session=s-1", nil), ck); rec.Code != http.StatusConflict {
+		t.Errorf("the steps after 2 of an older session = %d, want 409", rec.Code)
+	}
+	r.objects["sessions/t-run/s-2.jsonl"] = []byte(steps)
+	if got, want := drawer(t, r, ck, "t-run", "chat"), log+`<div class="now" data-since="2026-10-11T10:04:00Z" data-tokens="118500"><span class="turn-tail">`+
+		`<button type="button" class="tthink" data-think title="Show the thinking" aria-expanded="false" hidden></button><span class="thinking">thinking</span>`; !strings.Contains(got, want) {
+		t.Errorf("a session between calls lacks\n%s\nin\n%s", want, got)
+	}
 	if ended := drawer(t, r, ck, "t-pr", ""); !strings.Contains(ended, drawerTabMarkup("t-pr", "overview", "Overview", true)) {
 		t.Errorf("a card that runs no session does not open on Overview:\n%s", ended)
 	}
 	if got, want := drawer(t, r, ck, "t-pr", "chat"), `<p class="meta">Session 1 · small · pushed</p>
-<div id="session-log" class="session-log" role="log" aria-label="The messages of session 1" data-task="t-pr" data-session="s-9">
-<div class="msg agent" data-key="s-9@2026-10-11T08:10:00Z"><span class="av" aria-hidden="true"></span><p class="who"><span class="name">agent</span> <time datetime="2026-10-11T08:10:00Z" data-layout="01-02 15:04 MST">10-11 10:10 CEST</time></p><p class="said">Drawing it.</p></div>
+<div id="session-log" class="session-log" role="log" aria-label="The steps of session 1" data-task="t-pr" data-session="s-9" data-last="1">
+<div class="msg agent" data-n="1"><span class="av" aria-hidden="true"></span><p class="who"><span class="name">agent</span> <time datetime="2026-10-11T08:10:00Z" data-layout="01-02 15:04 MST">10-11 10:10 CEST</time></p><p class="said">Drawing it.</p></div>
 <div class="msg you" data-key="e4"><span class="av" aria-hidden="true">S</span><p class="who"><span class="name">sebastian</span> <time datetime="2026-10-11T08:20:00Z" data-layout="01-02 15:04 MST">10-11 10:20 CEST</time></p><p class="said">Use the grid.</p></div>
 </div>
 </div>`; !strings.Contains(got, want) {

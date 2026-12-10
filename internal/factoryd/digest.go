@@ -221,12 +221,12 @@ func (r *Runner) serveDigest(w http.ResponseWriter, req *http.Request, d Digeste
 			return
 		case overBudget(err):
 			return
+		case errors.Is(err, ErrAnsweredNothing):
+			http.Error(w, fmt.Sprintf("the small model answered nothing on %s: ask again, or read the part you need", in.Path), http.StatusBadGateway)
+			return
 		case err != nil:
 			log.Printf("digest of task %s at %s: %v", t.ID, in.Path, err)
 			http.Error(w, fmt.Sprintf("the small model did not answer on %s: ask again shortly", in.Path), http.StatusBadGateway)
-			return
-		case strings.TrimSpace(answer) == "":
-			http.Error(w, fmt.Sprintf("the small model answered nothing on %s: ask again, or read the part you need", in.Path), http.StatusBadGateway)
 			return
 		}
 		text, rest, calls = answer, tail, calls+1

@@ -44,21 +44,26 @@ func ResumeSessionRecorder(ctx context.Context, store Store, objects ObjectStore
 	return r, nil
 }
 
-// Record appends the event to the session history and ships the whole object.
-// Every string in the event's detail is scrubbed first.
-func (r *SessionRecorder) Record(ctx context.Context, ev harness.Event) error {
+// Record appends the event to the session history and ships the whole
+// object, and returns the event as kept. Every string in the event's detail
+// is scrubbed first. The reasoning so far (thinking) comes back scrubbed
+// and is not kept: the model call's event keeps the whole reasoning.
+func (r *SessionRecorder) Record(ctx context.Context, ev harness.Event) (harness.Event, error) {
 	detail, err := scrubDetail(r.scrub, ev.Detail)
 	if err != nil {
-		return err
+		return harness.Event{}, err
 	}
 	ev.Detail = detail
+	if ev.Kind == harness.EventThinking {
+		return ev, nil
+	}
 	line, err := json.Marshal(ev)
 	if err != nil {
-		return err
+		return harness.Event{}, err
 	}
 	r.history.Write(line)
 	r.history.WriteByte('\n')
-	return r.objects.Put(ctx, "sessions/"+r.taskID+"/"+r.id+".jsonl", r.history.Bytes())
+	return ev, r.objects.Put(ctx, "sessions/"+r.taskID+"/"+r.id+".jsonl", r.history.Bytes())
 }
 
 // scrubDetail is d as the JSON it is stored as, with every string value in

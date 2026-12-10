@@ -67,6 +67,9 @@ type ChatMessage struct {
 	// Cut marks an answer a member's stop cut short: the row keeps the
 	// words that had arrived when the model call ended.
 	Cut bool `json:"cut,omitempty"`
+	// Presses is the row whose choice this human row pressed, 0 for typed
+	// words: a press answers its own row alone (Answers).
+	Presses int64 `json:"-"`
 	// Asks is the label model's fact that a human's message asks a question,
 	// set by the writer before the store takes the row, never stored.
 	Asks bool `json:"-"`
@@ -1002,9 +1005,9 @@ func insertChatMessage(ctx context.Context, tx sqlRunner, repository, login stri
 		}
 		cards = b
 	}
-	err := tx.QueryRowContext(ctx, `INSERT INTO chat_messages (repository, login, role, content, tool_calls, conversation, kind, choices, decider, task_id, queued, birth_kind, proposal, cut, token, moments, cards)
-		VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8::jsonb, $9, $10, $11, $12, $13, $14, $15, $16::jsonb, $17::jsonb) RETURNING id`,
-		repository, login, m.Role, m.Content, calls, conv, m.Kind, choices, m.Decider, m.TaskID, m.Queued, m.BirthKind, m.Proposal, m.Cut, m.Token, momentsJSON(m.Moments), cards).Scan(&id)
+	err := tx.QueryRowContext(ctx, `INSERT INTO chat_messages (repository, login, role, content, tool_calls, conversation, kind, choices, decider, task_id, queued, birth_kind, proposal, cut, token, moments, cards, presses)
+		VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8::jsonb, $9, $10, $11, $12, $13, $14, $15, $16::jsonb, $17::jsonb, $18) RETURNING id`,
+		repository, login, m.Role, m.Content, calls, conv, m.Kind, choices, m.Decider, m.TaskID, m.Queued, m.BirthKind, m.Proposal, m.Cut, m.Token, momentsJSON(m.Moments), cards, m.Presses).Scan(&id)
 	if err != nil {
 		return 0, err
 	}
@@ -1076,7 +1079,7 @@ func (s *PGStore) ChatRequestsBefore(ctx context.Context, repository, login stri
 			OR m.kind = $6 AND m.task_id <> '' AND m.birth_kind = $7
 			OR m.kind = $6 AND m.task_id <> '' AND m.choices IS NOT NULL AND NOT EXISTS (SELECT 1 FROM chat_messages u
 				WHERE u.repository = m.repository AND u.login = m.login AND u.conversation = m.conversation AND u.id > m.id
-					AND u.role = 'user' AND u.birth_kind = ''))
+					AND `+answersSQL+`))
 		ORDER BY m.id`,
 		repository, login, conversation, before, MessageEscalation, MessagePoke, EventQuestionAsked)
 	if err != nil {
@@ -1098,7 +1101,7 @@ func (s *PGStore) ChatMessagesAfter(ctx context.Context, repository, login strin
 	return scanChatMessages(rows)
 }
 
-const chatMessageColumns = `id, role, content, tool_calls, at, conversation, kind, choices, decider, task_id, repeats, queued, birth_kind, proposal, cut, token, moments, cards`
+const chatMessageColumns = `id, role, content, tool_calls, at, conversation, kind, choices, decider, task_id, repeats, queued, birth_kind, proposal, cut, token, moments, cards, presses`
 
 func scanChatMessages(rows *sql.Rows) ([]ChatMessage, error) {
 	defer rows.Close()
@@ -1106,7 +1109,7 @@ func scanChatMessages(rows *sql.Rows) ([]ChatMessage, error) {
 	for rows.Next() {
 		var m ChatMessage
 		var calls, choices, moments, cards []byte
-		if err := rows.Scan(&m.ID, &m.Role, &m.Content, &calls, &m.At, &m.Conversation, &m.Kind, &choices, &m.Decider, &m.TaskID, &m.Repeats, &m.Queued, &m.BirthKind, &m.Proposal, &m.Cut, &m.Token, &moments, &cards); err != nil {
+		if err := rows.Scan(&m.ID, &m.Role, &m.Content, &calls, &m.At, &m.Conversation, &m.Kind, &choices, &m.Decider, &m.TaskID, &m.Repeats, &m.Queued, &m.BirthKind, &m.Proposal, &m.Cut, &m.Token, &moments, &cards, &m.Presses); err != nil {
 			return nil, err
 		}
 		if len(cards) > 0 {
@@ -1204,7 +1207,7 @@ func (s *PGStore) ChatAsks(ctx context.Context, repository, login string) ([]Cha
 	rows, err := s.db.QueryContext(ctx, `SELECT m.id, m.at, m.conversation, m.task_id, m.birth_kind, m.kind, m.content, m.choices,
 		CASE WHEN m.kind = $4 AND m.choices IS NOT NULL THEN (SELECT u.at FROM chat_messages u
 			WHERE u.repository = m.repository AND u.login = m.login AND u.conversation = m.conversation AND u.id > m.id
-				AND u.role = 'user' AND u.birth_kind = '' ORDER BY u.id LIMIT 1) END
+				AND `+answersSQL+` ORDER BY u.id LIMIT 1) END
 		FROM chat_messages m WHERE m.repository = $1 AND m.login = $2 AND m.kind IN ($3, $4) AND m.task_id <> '' ORDER BY m.id`,
 		repository, login, MessageEscalation, MessagePoke)
 	if err != nil {
@@ -1230,11 +1233,15 @@ func (s *PGStore) ChatAsks(ctx context.Context, repository, login string) ([]Cha
 	return out, rows.Err()
 }
 
+// answersSQL is Answers' rule in SQL: row u is the human's typed words or
+// their press of row m.
+const answersSQL = `u.role = 'user' AND u.birth_kind = '' AND u.presses IN (0, m.id)`
+
 // askClosedSQL is AskCloser's rule on ask row m in SQL: a later row of its
-// thread that the human pressed or typed, or a later ask.
+// thread that answers it (answersSQL), or a later ask.
 const askClosedSQL = `EXISTS (SELECT 1 FROM chat_messages u
 	WHERE u.repository = m.repository AND u.login = m.login AND u.conversation = m.conversation AND u.id > m.id
-		AND (u.role = 'user' AND u.birth_kind = '' OR u.kind = 'ask'))`
+		AND (` + answersSQL + ` OR u.kind = 'ask'))`
 
 // OpenChatAsks are login's ask rows on repository that stand open
 // (AskOpen), every thread's, oldest first.
@@ -1264,7 +1271,7 @@ func (s *PGStore) ChatAskByID(ctx context.Context, id int64) (ChatAsk, bool, err
 	var pressed, superseded sql.NullTime
 	err := s.db.QueryRowContext(ctx, `SELECT m.at, m.conversation, m.content,
 		(SELECT u.at FROM chat_messages u WHERE u.repository = m.repository AND u.login = m.login AND u.conversation = m.conversation
-			AND u.id > m.id AND u.role = 'user' AND u.birth_kind = '' ORDER BY u.id LIMIT 1),
+			AND u.id > m.id AND `+answersSQL+` ORDER BY u.id LIMIT 1),
 		(SELECT u.at FROM chat_messages u WHERE u.repository = m.repository AND u.login = m.login AND u.conversation = m.conversation
 			AND u.id > m.id AND u.kind = 'ask' ORDER BY u.id LIMIT 1)
 		FROM chat_messages m WHERE m.id = $1 AND m.kind = 'ask'`, id).Scan(&a.At, &a.Conversation, &a.Content, &pressed, &superseded)

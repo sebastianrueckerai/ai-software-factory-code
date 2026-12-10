@@ -6,7 +6,6 @@
     "kind": "agent",
     "track": "direct",
     "source": "plan",
-    "size": "large",
     "rung": "frontier",
     "budget_eur": 15,
     "ceiling_eur": 0,

@@ -20,7 +20,7 @@ const (
 	GateProvider      = "provider"
 	GateDependencies  = "dependencies"
 	GateMergeQueue    = "merge-queue"
-	GateSizing        = "sizing"
+	GateTrack         = "track"
 )
 
 // Gates are the gates a worker session's pull request passes, in the
@@ -105,8 +105,8 @@ func GateMeaning(gate string) string {
 		return "waits for its turn to merge"
 	case GateProvider:
 		return "waits on the model provider"
-	case GateSizing:
-		return "a model sizes the card before its first session"
+	case GateTrack:
+		return "a model decides the track of a card its filer filed with no track"
 	default:
 		return "is in an unknown gate"
 	}

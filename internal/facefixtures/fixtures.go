@@ -143,7 +143,7 @@ func same(s string) string { return s }
 func (b *builder) card(n int64, status, source string, age time.Duration, objective string) factoryd.Task {
 	t := factoryd.Task{ID: TaskID(n), Kind: "agent", Status: status, Track: policy.TrackDirect, Process: "spec", Repository: Repository,
 		IssueNumber: n, Objective: objective, Source: source, Author: "sebastian", AuthorWriter: true, RiskClass: "standard",
-		BudgetEUR: 2, CreatedAt: b.now.Add(-age), RequiredCapabilities: []string{"coder"}, Rung: factoryd.RungCheap, Size: "small"}
+		BudgetEUR: 2, CreatedAt: b.now.Add(-age), RequiredCapabilities: []string{"coder"}, Rung: factoryd.RungCheap}
 	switch status {
 	case "queued":
 		t.Gate, t.GateSince, t.QueueReason, t.QueueSince = factoryd.GateIntake, b.ago(age), factoryd.WorkBoundReason+"4 of 4", b.ago(age-time.Minute)
@@ -184,7 +184,7 @@ func (b *builder) issue(n int64, status string, age time.Duration, title, body s
 // pull request open while the card has one, money left on the card and in
 // the project's month, and the pool and the card's draw bound with room.
 func facts(t factoryd.Task, kind factoryd.CaseKind) factoryd.CaseFacts {
-	f := factoryd.CaseFacts{Kind: kind, Attempts: t.Usage.Attempts, SessionCap: 3, AgentTimeS: 1500, AgentTimeCapS: 7200, SizedTimeS: 7200, SessionLeastS: 300,
+	f := factoryd.CaseFacts{Kind: kind, Attempts: t.Usage.Attempts, SessionCap: 3, AgentTimeS: 1500, AgentTimeCapS: 7200, OwnTimeS: 7200, SessionLeastS: 300,
 		Model: "big", BudgetEUR: t.BudgetEUR, SpentEUR: t.SpentEUR, LeftEUR: t.BudgetEUR - t.SpentEUR, FloorEUR: 0.3, CeilingEUR: 18,
 		Autonomy: policy.AutonomyManual, Stage: t.Gate, Running: t.Status == "running", PosterGrant: t.Usage.PosterAttempts < factoryd.MaxPosterAttempts, Report: t.Report(),
 		DayCapEUR: 40, MonthCapEUR: 450, ProjectCapEUR: 100, SpendShare: 0.6, MonthLeftEUR: 41.2,
@@ -336,27 +336,27 @@ const plan1947ID = "t-f654da2d4912"
 // plan1947Cards are plan #1947's cards: the three the board read, then the
 // ones the gallery's own plan's cards stand for.
 var plan1947Cards = []factoryd.PlanCard{
-	{Key: "narrow-doclose-409", Role: factoryd.RoleFoundation, Title: "The doClose refusal narrowed to plans that hold criteria: the review finding answered on branch card/2084", Size: "small",
+	{Key: "narrow-doclose-409", Role: factoryd.RoleFoundation, Title: "The doClose refusal narrowed to plans that hold criteria: the review finding answered on branch card/2084",
 		Why:     "A plan without criteria cannot close today, because the close refusal asks every plan for criteria.",
 		Summary: "The close refusal applies only to plans that hold criteria. A test closes a plan with none and a plan with two."},
 	{Key: "manifests-name-the-proofs", Role: factoryd.RoleFeature, Title: "Change two lines in the runner's build files",
-		Size: "small", DependsOn: []string{"narrow-doclose-409"},
-		Why:     "The criteria gate finds no proofs, because the two reproducible manifests do not name the proofs trees.",
-		Summary: "Both manifests list the proofs trees. The gate then finds the six proofs and records their verdicts at the merge."},
+		DependsOn: []string{"narrow-doclose-409"},
+		Why:       "The criteria gate finds no proofs, because the two reproducible manifests do not name the proofs trees.",
+		Summary:   "Both manifests list the proofs trees. The gate then finds the six proofs and records their verdicts at the merge."},
 	{Key: "reconciled-head-merge", Role: factoryd.RoleIntegration, Title: "The reconciled green head walked to its merge press: the six verdicts recorded",
-		Size: "medium", DependsOn: []string{"narrow-doclose-409", "manifests-name-the-proofs"},
-		Why:     "The plan's six criteria are judged only when one real change reaches its merge press.",
-		Summary: "The reconciled head of the foundation's work goes to its merge press. The press runs the criteria gate and records six verdicts.",
-		Brief:   "Walk the reconciled green head of card/2084 to its merge press: the press runs GateCriteria and records the plan's six criteria verdicts."},
-	{Key: "settled-parks", Role: factoryd.RoleFeature, Title: "The acceptance proved: settled parks and pushed stops, together", Size: "small",
+		DependsOn: []string{"narrow-doclose-409", "manifests-name-the-proofs"},
+		Why:       "The plan's six criteria are judged only when one real change reaches its merge press.",
+		Summary:   "The reconciled head of the foundation's work goes to its merge press. The press runs the criteria gate and records six verdicts.",
+		Brief:     "Walk the reconciled green head of card/2084 to its merge press: the press runs GateCriteria and records the plan's six criteria verdicts."},
+	{Key: "settled-parks", Role: factoryd.RoleFeature, Title: "The acceptance proved: settled parks and pushed stops, together",
 		Why:     "A settled park that wakes again asks a human the same question twice.",
 		Summary: "End-to-end tests under acceptance/ prove that a settled park stays settled and a pushed stop keeps its push.",
 		Brief:   "Turn the plan's acceptance into end-to-end tests under acceptance/: a settled park stays settled, and a pushed stop keeps its push. Both run under bash check with PostgreSQL."},
-	{Key: "drawer-files", Role: factoryd.RoleFeature, Title: "Drawer: the Files tab lists the pull request's changes", Size: "small",
+	{Key: "drawer-files", Role: factoryd.RoleFeature, Title: "Drawer: the Files tab lists the pull request's changes",
 		Why:     "A human cannot see what a pull request changed without leaving the board.",
 		Summary: "The drawer's Files tab lists each changed file with its added and removed lines.",
 		Brief:   "List the pull request's changed files with their additions and deletions in the drawer's Files tab."},
-	{Key: "delta-1", Role: factoryd.RoleFeature, Title: "The face contract on the two kinds the conformance run named", Size: "small", Round: 2,
+	{Key: "delta-1", Role: factoryd.RoleFeature, Title: "The face contract on the two kinds the conformance run named", Round: 2,
 		Why:     "The conformance run found two kinds whose faces break the face contract.",
 		Summary: "The resource face and the plan face follow the face contract. The conformance run passes on both.",
 		Brief:   "The conformance run named the resource face and the plan face; bring both under the face contract."},
@@ -395,9 +395,9 @@ func (b *builder) plan1990() {
 	t.ID, t.Track, t.PlanName, t.Author, t.PRNumber, t.MergeCommit = "t-365470f78d3b", policy.TrackPlan, "price, ask, guard fixes", "controller", 0, ""
 	p := &factoryd.Plan{Summary: "The price fix and the guard fix side by side, then their acceptance tests on the pool funding rigs.",
 		Cards: []factoryd.PlanCard{
-			{Key: "price-fix", Role: factoryd.RoleFoundation, Title: "Price a card's first session without another task's openings", Size: "small"},
-			{Key: "guard-fix", Role: factoryd.RoleFeature, Title: "Never weigh a fund press as a press that bought nothing", Size: "small"},
-			{Key: "floor-acceptance", Role: factoryd.RoleIntegration, Title: "Prove the three money fixes end to end", Size: "medium", DependsOn: []string{"price-fix", "guard-fix"}},
+			{Key: "price-fix", Role: factoryd.RoleFoundation, Title: "Price a card's first session without another task's openings"},
+			{Key: "guard-fix", Role: factoryd.RoleFeature, Title: "Never weigh a fund press as a press that bought nothing"},
+			{Key: "floor-acceptance", Role: factoryd.RoleIntegration, Title: "Prove the three money fixes end to end", DependsOn: []string{"price-fix", "guard-fix"}},
 		}}
 	b.out = append(b.out, Fixture{Group: GroupCard, Kind: "plan card with a card in Needs you", Task: t, Facts: facts(t, ""), Plan: p})
 }
@@ -490,7 +490,7 @@ func (b *builder) parentCard() factoryd.Task {
 func (b *builder) oldCard() factoryd.Task {
 	t := b.issue(2006, "failed", 30*time.Hour, "The heal pass re-asks a card parked with no live ask",
 		"The heal pass skips a card parked with no live ask: re-ask it, so its human sees the question again.")
-	t.PRNumber, t.Size = 2041, "small"
+	t.PRNumber = 2041
 	t.Why, t.Summary = "A card parked with no live ask never asks its human again.", "The heal pass finds a parked card with no live ask and asks its question again."
 	return t
 }
@@ -520,7 +520,7 @@ var agentSources = []agentSource{
 		old := b.oldCard()
 		t := b.card(n, status, factoryd.SourceSuccessor, 3*time.Hour,
 			factoryd.SuccessorObjective(old, "\n- review: the heal pass skips a card whose ask was withdrawn", old.PRNumber, false, same))
-		t.Parent, t.Size, t.Why, t.Summary = old.Parent, old.Size, old.Why, old.Summary
+		t.Parent, t.Why, t.Summary = old.Parent, old.Why, old.Summary
 		return t
 	}, factoryd.BriefFacts{}},
 	{factoryd.SourceDelegate, func(b *builder, n int64, status string) factoryd.Task {
@@ -630,7 +630,7 @@ func helper(source string) func(b *builder, n int64, status string) factoryd.Tas
 }
 
 // helperParent is the card a helper task of source is a step of: plan
-// #1947 for its prover, #2003 for its screening and its sizing.
+// #1947 for its prover, #2003 for its screening.
 func (b *builder) helperParent(source string) factoryd.Task {
 	if source == factoryd.SourceProver {
 		return b.out[slices.IndexFunc(b.out, func(fx Fixture) bool { return fx.Task.ID == plan1947ID })].Task
@@ -1191,7 +1191,7 @@ const (
 func (b *builder) card2004(group, name string) Fixture {
 	t := b.card(2004, "waiting-human", factoryd.SourcePlan, 24*time.Hour, liveText(2004))
 	t.ID, t.Parent, t.PlanKey, t.Author = "t-e758758121d7", "t-365470f78d3b", "floor-acceptance", "controller"
-	t.BudgetEUR, t.SpentEUR, t.PRNumber, t.RiskClass, t.Rung, t.Size = 5.7, 5.36452216, 2085, "normal", factoryd.RungFrontier, "medium"
+	t.BudgetEUR, t.SpentEUR, t.PRNumber, t.RiskClass, t.Rung = 5.7, 5.36452216, 2085, "normal", factoryd.RungFrontier
 	t.Gate, t.GateSince, t.Usage.Attempts = factoryd.GateChecks, b.ago(80*time.Minute), 2
 	t.AgentSummary = "APIError: free headroom 0.123179 EUR (task 0.123179, day 235.630250, month 449.964746) fits 392 output tokens after a request of 284912 bytes (about 72172 prompt tokens), below the minimum call of 1024; the card spent 5.18 EUR, and 0.40 EUR is held for the review and the audit (status 402)"
 	f := facts(t, factoryd.CaseBudgetFloor)
@@ -1421,10 +1421,10 @@ func (b *builder) planAsk(group, name string, confirm bool) Fixture {
 		Criteria: []factoryd.PlanCriterion{{ID: "steer_within_a_second", Kind: factoryd.CriterionTest, Claim: "A steer shows in the feed within a second of its row.",
 			Promise: "A steer shows in the feed within a second.", Suite: "./internal/console", Name: "TestFeedShowsASteerAtOnce"}},
 		Cards: []factoryd.PlanCard{
-			{Key: "feed-read", Role: factoryd.RoleFoundation, Title: "Events: a paged read of a project's feed", Size: "small"},
-			{Key: "feed-page", Role: factoryd.RoleFeature, Title: "Console: the feed page beside the board", Size: "medium", DependsOn: []string{"feed-read"}},
-			{Key: "feed-filters", Role: factoryd.RoleFeature, Title: "Feed filters: by card and by kind", Size: "small", DependsOn: []string{"feed-read"}},
-			{Key: "feed-live", Role: factoryd.RoleIntegration, Title: "Live rows: the stream appends to the feed", Size: "medium", DependsOn: []string{"feed-page", "feed-filters"}},
+			{Key: "feed-read", Role: factoryd.RoleFoundation, Title: "Events: a paged read of a project's feed"},
+			{Key: "feed-page", Role: factoryd.RoleFeature, Title: "Console: the feed page beside the board", DependsOn: []string{"feed-read"}},
+			{Key: "feed-filters", Role: factoryd.RoleFeature, Title: "Feed filters: by card and by kind", DependsOn: []string{"feed-read"}},
+			{Key: "feed-live", Role: factoryd.RoleIntegration, Title: "Live rows: the stream appends to the feed", DependsOn: []string{"feed-page", "feed-filters"}},
 		}}
 	q := factoryd.PlanQuestion{Text: "How far back does the feed page by default?", Choices: []string{"One day", "One week", "The 500 newest rows"},
 		Recommended: "The 500 newest rows", Grounds: "the feed reads one table, and a row bound keeps its page the same size on a quiet and a busy day",
@@ -1502,8 +1502,8 @@ func (b *builder) criteriaGap(group, name string) Fixture {
 				Promise: "The twelve panels read well on a phone.", Evidence: "Open /metrics at 390 px wide"},
 		},
 		Cards: []factoryd.PlanCard{
-			{Key: "foundation", Role: factoryd.RoleFoundation, Title: "Metrics: the panels' read model", Size: "medium"},
-			{Key: "integration", Role: factoryd.RoleIntegration, Title: "Metrics: the panels on the page", Size: "medium", DependsOn: []string{"foundation"}},
+			{Key: "foundation", Role: factoryd.RoleFoundation, Title: "Metrics: the panels' read model"},
+			{Key: "integration", Role: factoryd.RoleIntegration, Title: "Metrics: the panels on the page", DependsOn: []string{"foundation"}},
 		}}
 	ids := idsOf(p.Criteria)
 	a := &factoryd.ApprovalRequest{ID: n, Kind: factoryd.ApprovalCriteria, TaskID: t.ID, Project: Repository, Status: "pending",
@@ -1542,11 +1542,11 @@ func (b *builder) card1850(group, name string) Fixture {
 				Claim: "One conformance test renders every card kind the board can show from fixtures and pins the face contract per kind, so a kind the board can render but the test's registry does not cover fails the run."},
 		},
 		Cards: []factoryd.PlanCard{
-			{Key: "decide-partial", Role: factoryd.RoleFoundation, Title: "The shared decide partial: case-decide becomes every asking face's block", Size: "medium"},
-			{Key: "asking-face-fix", Role: factoryd.RoleFeature, Title: "The asking face asks: merge and resource decide blocks carry their own five parts", Size: "medium", DependsOn: []string{"decide-partial"}},
-			{Key: "face-conformance-write", Role: factoryd.RoleFeature, Title: "Write the face-conformance pin: land #1904's branch and complete the record's four tests", Size: "large",
+			{Key: "decide-partial", Role: factoryd.RoleFoundation, Title: "The shared decide partial: case-decide becomes every asking face's block"},
+			{Key: "asking-face-fix", Role: factoryd.RoleFeature, Title: "The asking face asks: merge and resource decide blocks carry their own five parts", DependsOn: []string{"decide-partial"}},
+			{Key: "face-conformance-write", Role: factoryd.RoleFeature, Title: "Write the face-conformance pin: land #1904's branch and complete the record's four tests",
 				DependsOn: []string{"decide-partial", "asking-face-fix"}},
-			{Key: "face-conformance-green", Role: factoryd.RoleIntegration, Title: "The face contract green on every kind: close what the conformance run names", Size: "medium",
+			{Key: "face-conformance-green", Role: factoryd.RoleIntegration, Title: "The face contract green on every kind: close what the conformance run names",
 				DependsOn: []string{"decide-partial", "asking-face-fix", "face-conformance-write"}},
 		}}
 	a := &factoryd.ApprovalRequest{ID: 1302, Kind: factoryd.ApprovalCriteriaRerun, TaskID: t.ID, Project: Repository, Status: "pending",
@@ -1700,7 +1700,7 @@ func (b *builder) cards() {
 	agent("retry replacement", "queued", factoryd.SourceWebhook, func(n int64) factoryd.Task {
 		old := b.oldCard()
 		t := b.card(n, "queued", old.Source, 2*time.Hour, factoryd.RetryObjective(old, failedWhy, same))
-		t.ID, t.Parent, t.PlanKey, t.Size, t.Why, t.Summary = factoryd.RetryID(old.ID), old.Parent, old.PlanKey, old.Size, old.Why, old.Summary
+		t.ID, t.Parent, t.PlanKey, t.Why, t.Summary = factoryd.RetryID(old.ID), old.Parent, old.PlanKey, old.Why, old.Summary
 		return t
 	})
 	agent("successor", "queued", factoryd.SourceSuccessor, sourced(factoryd.SourceSuccessor))

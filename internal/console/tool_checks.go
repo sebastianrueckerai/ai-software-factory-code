@@ -120,11 +120,14 @@ func (t *turn) checkNewCard(in *toolInput) error {
 		return err
 	}
 	body := withAssets(cardBody(*in), ups)
+	if _, err := t.chatMemory(in.Memory); err != nil {
+		return err
+	}
 	if err := t.refuseCard(*in, body); err != nil {
 		return err
 	}
 	_, _, _, err = t.c.fileCheck(t.r.Context(), t.a, t.p.Name, factoryd.BriefText{Title: in.Title, Why: in.Why, Summary: in.Summary, Body: body},
-		t.briefTry("new_card"), in.Track, in.TrackReason, "", in.Size, in.Rung, in.RungReason, in.Image, in.CarryPR, in.RoadmapItem, in.RefileOf)
+		t.briefTry("new_card"), in.Track, in.TrackReason, "", in.Rung, in.RungReason, in.Image, in.CarryPR, in.RoadmapItem, in.RefileOf)
 	t.briefDone("new_card", err)
 	return err
 }
@@ -164,7 +167,7 @@ func (t *turn) checkAnswer(in *toolInput) error {
 		var f toolInput
 		json.Unmarshal(in.Args, &f) // #nosec G104 -- args that do not decode refuse at the run
 		_, _, _, err := t.c.fileCheck(t.r.Context(), t.a, t.p.Name, factoryd.BriefText{Title: f.Title, Why: f.Why, Summary: f.Summary, Body: f.Body},
-			t.briefTry(factoryd.ActFileCard), cmpOr(f.Track, policy.TrackDirect), f.TrackReason, "", f.Size, f.Rung, f.RungReason, f.Image, f.CarryPR, f.RoadmapItem, f.RefileOf)
+			t.briefTry(factoryd.ActFileCard), cmpOr(f.Track, policy.TrackDirect), f.TrackReason, "", f.Rung, f.RungReason, f.Image, f.CarryPR, f.RoadmapItem, f.RefileOf)
 		t.briefDone(factoryd.ActFileCard, err)
 		return err
 	case t.offering && in.Action == factoryd.ActApproveMerge && k.Kind == "human" && k.PRNumber != 0:

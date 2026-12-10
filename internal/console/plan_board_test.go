@@ -176,9 +176,9 @@ func TestBoardPlanParentOutsideItsCards(t *testing.T) {
 // links API depend on the foundation and the integration on both.
 func planRevision(task string, n int, sha string) factoryd.PlanRevision {
 	plan, _ := json.Marshal(factoryd.Plan{Summary: "Foundation first, then the API, then the acceptance tests.", Cards: []factoryd.PlanCard{
-		{Key: "integration", Role: "integration", Title: "Acceptance tests", Size: "small"},
-		{Key: "foundation", Role: "foundation", Title: "Foundation", Size: "medium"},
-		{Key: "links-api", Role: "feature", Title: "Links API", Size: "medium"},
+		{Key: "integration", Role: "integration", Title: "Acceptance tests"},
+		{Key: "foundation", Role: "foundation", Title: "Foundation"},
+		{Key: "links-api", Role: "feature", Title: "Links API"},
 	}})
 	return factoryd.PlanRevision{TaskID: task, Revision: n, Plan: plan, SHA256: sha}
 }
@@ -360,11 +360,11 @@ func TestDonePlanShowsItsRound(t *testing.T) {
 	r.tasks.tasks = append(planTasks(), factoryd.BoardTask{Task: factoryd.Task{ID: "t-c9", Kind: "agent", Status: "done", Track: "direct",
 		Process: "spec", Objective: "card 9", Repository: "linkshort/linkshort", IssueNumber: 9, Source: factoryd.SourcePlan, Parent: "t-plan", PlanKey: "k9"}})
 	plan, _ := json.Marshal(factoryd.Plan{Round: 2, Outline: []string{"the console", "the scheduler"}, Cards: []factoryd.PlanCard{
-		{Key: "k9", Role: factoryd.RoleFoundation, Title: "card 9", Size: "small", Round: 1},
-		{Key: "k2", Role: factoryd.RoleFeature, Title: "card 2", Size: "small", Round: 2},
-		{Key: "k3", Role: factoryd.RoleFeature, Title: "card 3", Size: "small", Round: 2},
-		{Key: "k4", Role: factoryd.RoleFeature, Title: "card 4", Size: "small", Round: 2},
-		{Key: "k5", Role: factoryd.RoleFeature, Title: "card 5", Size: "small", Round: 2},
+		{Key: "k9", Role: factoryd.RoleFoundation, Title: "card 9", Round: 1},
+		{Key: "k2", Role: factoryd.RoleFeature, Title: "card 2", Round: 2},
+		{Key: "k3", Role: factoryd.RoleFeature, Title: "card 3", Round: 2},
+		{Key: "k4", Role: factoryd.RoleFeature, Title: "card 4", Round: 2},
+		{Key: "k5", Role: factoryd.RoleFeature, Title: "card 5", Round: 2},
 	}})
 	r.tasks.plans = map[string][]factoryd.PlanRevision{"t-plan": {{TaskID: "t-plan", Revision: 1, Plan: plan, SHA256: "sha-1"}}}
 	ck, _ := r.loggedIn(t)
@@ -584,7 +584,7 @@ func TestPlanViewsShowTakeOffMain(t *testing.T) {
 	r.tasks.questions = map[string][]factoryd.PlanQuestion{"t-plan 2": {{Kind: factoryd.QuestionConfirmation, Text: "Does the plan match the spec?"}}}
 	plan, _ := json.Marshal(factoryd.Plan{Summary: "Foundation first, then the API, then the acceptance tests.", TakeOffMain: []string{"k2", "k4", "k5"},
 		TakeOffReasons: map[string]string{"k2": "its queue cannot run", "k4": "its schema rejects notes", "k5": "  "},
-		Cards:          []factoryd.PlanCard{{Key: "foundation", Role: "foundation", Title: "Foundation", Size: "medium"}}})
+		Cards:          []factoryd.PlanCard{{Key: "foundation", Role: "foundation", Title: "Foundation"}}})
 	r.tasks.plans["t-plan"][1].Plan = plan
 	for _, t := range planTasks() {
 		if t.Parent == "t-plan" && (t.PlanKey == "k2" || t.PlanKey == "k4" || t.PlanKey == "k5") {
@@ -720,10 +720,10 @@ func TestDonePlanListsEachKeysCard(t *testing.T) {
 		Source: factoryd.SourceSuccessor, Parent: "t-plan", PlanKey: "k2"}})
 	r.tasks.tasks[1].Status = "failed"
 	plan, _ := json.Marshal(factoryd.Plan{Cards: []factoryd.PlanCard{
-		{Key: "k2", Role: factoryd.RoleFoundation, Title: "card 2", Size: "small"},
-		{Key: "k3", Role: factoryd.RoleFeature, Title: "card 3", Size: "small"},
-		{Key: "k4", Role: factoryd.RoleFeature, Title: "card 4", Size: "small"},
-		{Key: "k5", Role: factoryd.RoleFeature, Title: "card 5", Size: "small"},
+		{Key: "k2", Role: factoryd.RoleFoundation, Title: "card 2"},
+		{Key: "k3", Role: factoryd.RoleFeature, Title: "card 3"},
+		{Key: "k4", Role: factoryd.RoleFeature, Title: "card 4"},
+		{Key: "k5", Role: factoryd.RoleFeature, Title: "card 5"},
 	}})
 	r.tasks.plans = map[string][]factoryd.PlanRevision{"t-plan": {{TaskID: "t-plan", Revision: 1, Plan: plan, SHA256: "sha-1"}}}
 	ck, _ := r.loggedIn(t)
@@ -751,11 +751,11 @@ func TestDonePlanDrawerRoundsCountEachKeysCard(t *testing.T) {
 		factoryd.BoardTask{Task: factoryd.Task{ID: succ, Kind: "agent", Status: "done", Track: "direct", Process: "spec",
 			Objective: "card 9, carried on", Repository: "linkshort/linkshort", IssueNumber: 10, Source: factoryd.SourceSuccessor, Parent: "t-plan", PlanKey: "k9"}})
 	plan, _ := json.Marshal(factoryd.Plan{Round: 2, Outline: []string{"the console"}, Cards: []factoryd.PlanCard{
-		{Key: "k9", Role: factoryd.RoleFoundation, Title: "card 9", Size: "small", Round: 1},
-		{Key: "k2", Role: factoryd.RoleFeature, Title: "card 2", Size: "small", Round: 2},
-		{Key: "k3", Role: factoryd.RoleFeature, Title: "card 3", Size: "small", Round: 2},
-		{Key: "k4", Role: factoryd.RoleFeature, Title: "card 4", Size: "small", Round: 2},
-		{Key: "k5", Role: factoryd.RoleFeature, Title: "card 5", Size: "small", Round: 2},
+		{Key: "k9", Role: factoryd.RoleFoundation, Title: "card 9", Round: 1},
+		{Key: "k2", Role: factoryd.RoleFeature, Title: "card 2", Round: 2},
+		{Key: "k3", Role: factoryd.RoleFeature, Title: "card 3", Round: 2},
+		{Key: "k4", Role: factoryd.RoleFeature, Title: "card 4", Round: 2},
+		{Key: "k5", Role: factoryd.RoleFeature, Title: "card 5", Round: 2},
 	}})
 	r.tasks.plans = map[string][]factoryd.PlanRevision{"t-plan": {{TaskID: "t-plan", Revision: 1, Plan: plan, SHA256: "sha-1"}}}
 	ck, _ := r.loggedIn(t)
@@ -779,7 +779,7 @@ func TestTakeOffMainNamesEachKeysCard(t *testing.T) {
 	planRig(r)
 	r.tasks.questions = map[string][]factoryd.PlanQuestion{"t-plan 2": {{Kind: factoryd.QuestionConfirmation, Text: "Does the plan match the spec?"}}}
 	plan, _ := json.Marshal(factoryd.Plan{Summary: "Foundation first.", TakeOffMain: []string{"k2"},
-		Cards: []factoryd.PlanCard{{Key: "foundation", Role: "foundation", Title: "Foundation", Size: "medium"}}})
+		Cards: []factoryd.PlanCard{{Key: "foundation", Role: "foundation", Title: "Foundation"}}})
 	r.tasks.plans["t-plan"][1].Plan = plan
 	succ := factoryd.SuccessorID("t-c2")
 	r.tasks.tasks = append(r.tasks.tasks,

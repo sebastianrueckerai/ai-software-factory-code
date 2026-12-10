@@ -155,13 +155,13 @@ func TestMembersAskStillFilesAndStartsOnAClosedIntake(t *testing.T) {
 		t.Fatalf("the intake switch's POST = %d: %s", rec.Code, rec.Body.String())
 	}
 	before := len(r.events.all())
-	g.replies = [][]string{{call(1, "new_card", `{"title":"Fix the flux","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Count hits.\n\nAcceptance:\n- The metrics work","track":"direct","track_reason":"one fix","size":"small","rung":"frontier","rung_reason":"touches the queue"}`)}, {say("Filed it for you.")}}
+	g.replies = [][]string{{call(1, "new_card", `{"title":"Fix the flux","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Count hits.\n\nAcceptance:\n- The metrics work","track":"direct","track_reason":"one fix","rung":"frontier","rung_reason":"touches the queue"}`)}, {say("Filed it for you.")}}
 	code, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"the flux broke; file a direct card for it"}})
 	equal(t, "code", code, 200)
 	if !strings.Contains(events[1], `"result":"Filed sf/code#41 on track direct."`) {
 		t.Errorf("the member's new_card did not file on track direct: %v", events)
 	}
-	equal(t, "the issue's body", r.fg.issues[0]["body"], briefHead+"Count hits.\n\nAcceptance:\n- The metrics work\n\n```card\nsize: small\nrung: frontier\nrung_reason: touches the queue\n```")
+	equal(t, "the issue's body", r.fg.issues[0]["body"], briefHead+"Count hits.\n\nAcceptance:\n- The metrics work\n\n```card\nrung: frontier\nrung_reason: touches the queue\n```")
 	rows := r.events.all()[before:]
 	if len(rows) != 1 || rows[0].Kind != factoryd.EventCardFiled || rows[0].IssueNumber != 41 || rows[0].Detail["track"] != "direct" {
 		t.Errorf("the member's filing recorded %+v, want one card_filed row of #41 on track direct", rows)

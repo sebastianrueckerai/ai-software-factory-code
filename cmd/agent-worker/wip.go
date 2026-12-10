@@ -25,7 +25,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
@@ -48,25 +47,18 @@ type wipServe struct {
 	base, mainHead string
 	log            func(string, ...any)
 	mu             sync.Mutex // one /wip at a time
-	// started counts the /wip asks begun; served is the number, in that
-	// count, of the last ask whose answer shipped
-	started, served atomic.Int64
 	// ended: the agent's run is over. An ask an agent's commit started is
 	// refused from then on: the end push takes the work, and factoryd drops
-	// such an ask's work, so its answer must not end holdForAsk's wait.
+	// such an ask's work.
 	ended atomic.Bool
 	// probe is a test's look at the staging repo before it is removed,
 	// probeEnv at the environment of each git the /wip path spawns.
 	probe, probeEnv func(dirOrEnv string)
 }
 
-// end marks the agent's run over and answers the asks begun so far, the
-// baseline of holdForAsk: an ask an agent's commit starts after it is held
-// back, so only factoryd's own ask can end the hold.
-func (w *wipServe) end() int64 {
-	w.ended.Store(true)
-	return w.started.Load()
-}
+// end marks the agent's run over: an ask an agent's commit starts after it
+// is refused.
+func (w *wipServe) end() { w.ended.Store(true) }
 
 func newWipServe(e workerEnv, repoDir, base, mainHead string, log func(string, ...any)) *wipServe {
 	return &wipServe{e: e, repoDir: repoDir, base: base, mainHead: mainHead, log: log}
@@ -80,13 +72,6 @@ func (w *wipServe) serve(mux *http.ServeMux, authorized func(http.ResponseWriter
 		}
 		w.mu.Lock()
 		defer w.mu.Unlock()
-		n := w.started.Add(1)
-		served := false // only an answer that shipped its work ends a hold
-		defer func() {
-			if served {
-				w.served.Store(n)
-			}
-		}()
 		onCommit := r.URL.RawQuery == factoryd.WipOnCommit
 		if onCommit && w.ended.Load() {
 			http.Error(rw, "the agent's run is over: the end push takes its work", http.StatusServiceUnavailable)
@@ -114,7 +99,6 @@ func (w *wipServe) serve(mux *http.ServeMux, authorized func(http.ResponseWriter
 		if commit == "" {
 			// the tree is the start's: there is nothing to ship
 			rw.WriteHeader(http.StatusNoContent)
-			served = true
 			return
 		}
 		fi, err := os.Stat(bundle)
@@ -131,52 +115,8 @@ func (w *wipServe) serve(mux *http.ServeMux, authorized func(http.ResponseWriter
 		rw.Header().Set(wipCommitHeader, commit)
 		rw.Header().Set("Content-Type", "application/x-git-bundle")
 		rw.Header().Set("Content-Length", strconv.FormatInt(fi.Size(), 10))
-		if _, err := io.Copy(rw, f); err == nil {
-			served = true
-		}
+		_, _ = io.Copy(rw, f)
 	})
-}
-
-// overBoundHold is the longest a session whose end push the line bound
-// refused holds its endpoint for factoryd's ask of the finished work; after
-// a stop it is the grace the pod has left, less overBoundMargin for the
-// result line.
-const (
-	overBoundHold   = 40 * time.Second
-	overBoundMargin = 5 * time.Second
-	// stopGrace is the pod's termination grace (workerTerminationGrace in
-	// internal/factoryd)
-	stopGrace = 60 * time.Second
-)
-
-// holdFor is how long a session holds for the ask: overBoundHold, or after
-// a SIGTERM that came at stopped, the grace left less the margin, which the
-// end push's own time has already eaten from.
-func holdFor(stopped, now time.Time) time.Duration {
-	if stopped.IsZero() {
-		return overBoundHold
-	}
-	return max(0, min(overBoundHold, stopGrace-now.Sub(stopped)-overBoundMargin))
-}
-
-// holdForAsk waits until an ask that began after the since-th is served,
-// or until d: the result line, which ends the pod, waits behind it. A
-// check-in's ask under way at since may have staged the tree before the
-// agent's last write, so it does not end the wait, and an ask that failed
-// does not either: factoryd asks again inside the hold.
-func (w *wipServe) holdForAsk(since int64, d time.Duration) bool {
-	timeout := time.NewTimer(d)
-	defer timeout.Stop()
-	tick := time.NewTicker(50 * time.Millisecond)
-	defer tick.Stop()
-	for w.served.Load() <= since {
-		select {
-		case <-timeout.C:
-			return false
-		case <-tick.C:
-		}
-	}
-	return true
 }
 
 // errHeldBack refuses an ask an agent's commit started while the agent's

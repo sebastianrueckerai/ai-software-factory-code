@@ -114,9 +114,13 @@ var spendRailRows = []spendRow{
 		"0 and absent read DefaultGateReserveEUR 0.40",
 		"the session's call is refused with decision refused_budget, the reason ending \"; the card spent %s EUR, and %s EUR is held for the review and the audit\". The card's money stop reads \"the remaining budget cannot fund a call\" with the state naming the spent and held EUR; the review and the audit run without a fund"},
 	{"budget.task_default_eur",
-		"a task's budget when its intake asks for none",
+		"a direct card's budget when its filer asks for none, and every card's the code files",
 		"0 is refused: \"policy: budget.task_default_eur and task_max_eur must be positive\"",
-		"a call the budget cannot fit meets the gateway's refusal \"free headroom %s EUR (%s) fits %d output tokens after a request of %d bytes (%s %.0f prompt tokens), below the minimum call of %d\", decision refused_budget"},
+		"a call the budget cannot fit meets the gateway's refusal, decision refused_budget"},
+	{"budget.plan_eur",
+		"a plan card's budget when its filer asks for none, and what a direct card turned plan-track is topped up to",
+		"absent or 0: task_default_eur. Above task_max_eur is refused: \"policy: budget.plan_eur %g: want 0 (task_default_eur) up to task_max_eur %g\"",
+		"a call the budget cannot fit meets the gateway's refusal, decision refused_budget"},
 	{"budget.task_max_eur",
 		"the most a task may be given. A card's budget is its intake's ask cut at this",
 		"0 is refused as task_default_eur's. A session floor above it is refused: \"policy: a session floor of %g exceeds budget.task_max_eur %g, which no card could fund\"",
@@ -154,17 +158,25 @@ var spendRailRows = []spendRow{
 		"0 and absent read the same: the part takes policy.yaml's figure, there 60 EUR",
 		"\"the escalation pool leaves room for %s this month\""},
 	{"escalation.card_draw.sessions",
-		"the sessions the code and the check-in may draw from the pool for one medium card over its whole life. A small card draws half, a large one one and a half times, sessions rounded up",
+		"the sessions the code and the check-in may draw from the pool for one card over its whole life",
 		"0 and absent read the same: the part takes policy.yaml's figure, there 2 sessions",
 		"\"the card's draw bound leaves room for %s\""},
 	{"escalation.card_draw.agent_time",
-		"the agent time the code and the check-in may draw from the pool for one medium card over its whole life, sized with the card",
+		"the agent time the code and the check-in may draw from the pool for one card over its whole life",
 		"0 and absent read the same: the part takes policy.yaml's figure, there 1h",
 		"\"the card's draw bound leaves room for %s\""},
 	{"escalation.card_draw.eur",
-		"the money the code and the check-in may draw from the pool for one medium card over its whole life, sized with the card",
+		"the money the code and the check-in may draw from the pool for one card over its whole life",
 		"0 and absent read the same: the part takes policy.yaml's figure, there 4 EUR",
 		"\"the card's draw bound leaves room for %s\""},
+	{"tracks.direct.line_bound",
+		"the changed lines, added plus deleted, a direct card plans at most, plus the lines of its opened proofs",
+		"0 is refused: \"policy: tracks.direct.line_bound must be positive\". Absent tracks block: 600",
+		"past it the supervisor's size trip asks the check-in once whether the card goes on or is replanned"},
+	{"tracks.plan.session_time",
+		"the agent time of each planner session; a planning run holds at most 4",
+		"absent and 0 read the same: 20m. A negative time is refused: \"policy: tracks.plan.session_time must not be negative\"",
+		"the session stops at its time, and the planning run asks a human for more room"},
 	{"chat.monthly_eur",
 		"the judgment budget: the project's chat task's budget each UTC month, which pays the chat, rung 1, rung 2, the check-in's judgment and the card editor",
 		"0 and absent read the same: the policy's figure, which DefaultChat sets at 10",
@@ -233,8 +245,8 @@ func RewriteSpendRails(doc []byte) ([]byte, error) {
 }
 
 // spendRailWalk reads the policy schema's spend-rail key paths: the
-// property names of limits, budget, escalation.pool and
-// escalation.card_draw, and chat.monthly_eur, each path's names in its
+// property names of limits, budget, escalation.pool,
+// escalation.card_draw, tracks.direct and tracks.plan, and chat.monthly_eur, each path's names in its
 // PropertyOrder. It returns the flat keys in path order and the matrix
 // anchors it found: a classes map whose Class schema has a tools property,
 // and an envelope_default property.
@@ -285,6 +297,17 @@ func spendRailWalk(s *jsonschema.Schema) ([]string, []string, error) {
 	prefix("budget", budget)
 	prefix("escalation.pool", pool)
 	prefix("escalation.card_draw", draw)
+	tracks, err := prop(s, "tracks")
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, track := range []string{"direct", "plan"} {
+		node, err := prop(tracks, track)
+		if err != nil {
+			return nil, nil, err
+		}
+		prefix("tracks."+track, node)
+	}
 	keys = append(keys, "chat.monthly_eur")
 
 	var anchors []string

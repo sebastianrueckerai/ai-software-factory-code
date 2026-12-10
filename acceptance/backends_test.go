@@ -859,21 +859,6 @@ func (s *acceptanceStore) SetTaskProofLines(_ context.Context, id string, lines 
 	return nil
 }
 
-func (s *acceptanceStore) SetTaskSizeBudget(_ context.Context, id, size string, heldCents int64, eur float64) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	t := s.tasks[id]
-	if t.Size == size {
-		return nil
-	}
-	t.Size = size
-	if factoryd.Cents(t.BudgetEUR) == heldCents {
-		t.BudgetEUR = eur
-	}
-	s.tasks[id] = t
-	return nil
-}
-
 func (s *acceptanceStore) DeliverySeen(context.Context, string) (bool, error) { return false, nil }
 
 func (s *acceptanceStore) RecordDelivery(context.Context, string) error { return nil }
@@ -1476,6 +1461,18 @@ func (s *acceptanceStore) DeletePlanDraft(context.Context, string) error {
 
 func (s *acceptanceStore) PlanDraft(context.Context, string) (factoryd.PlanDraft, bool, error) {
 	return factoryd.PlanDraft{}, false, nil
+}
+
+func (s *acceptanceStore) CodeMemory(context.Context, string) (factoryd.CodeMemory, bool, error) {
+	return factoryd.CodeMemory{}, false, nil
+}
+
+func (s *acceptanceStore) SetCodeMemory(context.Context, string, factoryd.CodeMemory) error {
+	return nil
+}
+
+func (s *acceptanceStore) AddPlace(context.Context, string, answers.Place) (bool, error) {
+	return false, nil
 }
 
 func (s *acceptanceStore) PlanRevision(context.Context, string, int) (factoryd.PlanRevision, bool, error) {

@@ -15,7 +15,7 @@ import (
 func TestFileChildrenCarriesTheRaisesOfTheCardItContinues(t *testing.T) {
 	ctx := context.Background()
 	pinned := fixtureVersion(t)
-	ui2 := PlanCard{Key: "ui2", Role: RoleFeature, Title: "UI again", Brief: "Finish the UI.", Size: "small", From: "ui",
+	ui2 := PlanCard{Key: "ui2", Role: RoleFeature, Title: "UI again", Brief: "Finish the UI.", From: "ui",
 		Acceptance: []PlanItem{{Text: "the page renders"}}}
 	for _, tc := range []struct {
 		name    string

@@ -158,7 +158,6 @@ var Vocabulary = []Answer{
 			{Name: "why", Label: "Why", Hint: "The reason in one sentence", Kind: FieldText, Default: none},
 			{Name: "summary", Label: "Summary", Hint: "What gets built and how it is checked", Kind: FieldText, Default: none},
 			{Name: "body", Label: "Details", Kind: FieldText, Default: none},
-			{Name: "size", Label: "Size", Kind: FieldChoice, Default: fixed("small"), Options: sizeOptions()},
 			{Name: AsWritten, Label: "File it as written if the check refuses it", Kind: FieldCheck, Default: none}}},
 	{Action: ActRestartPlan, Label: "Start the plan over", Effect: "Ends the plan and files it again with your note.",
 		Fields: []Field{requiredNote("The plan's new shape", "What the new plan should do differently")}},
@@ -235,14 +234,6 @@ func accentOptions() []Option {
 	out := []Option{{"", "none"}}
 	for _, a := range Accents {
 		out = append(out, Option{a, a})
-	}
-	return out
-}
-
-func sizeOptions() []Option {
-	out := []Option{}
-	for _, s := range policy.CardSizes {
-		out = append(out, Option{s, s})
 	}
 	return out
 }
@@ -363,10 +354,7 @@ var effectFills = map[string]func(Facts) string{
 		return ""
 	},
 	ActGrantCriteria: func(Facts) string {
-		// the delta planner sizes the card it files
-		b := policy.Budget{}
-		return fmt.Sprintf("Files one more card for the open promises, which spends up to %s, %s or %s EUR by the size its planner gives it.",
-			textutil.EUR(b.SizeBudget("small")), textutil.EUR(b.SizeBudget("medium")), textutil.EUR(b.SizeBudget("large")))
+		return "Files one more card for the open promises, on the direct track's budget."
 	},
 	ActRunCriteria: func(f Facts) string {
 		if f.Kind == CaseMonitorFlag {
@@ -601,6 +589,14 @@ func endSentence(s string) string {
 	}
 	return s + "."
 }
+
+// The face shows at most promiseShown characters of a criterion's promise
+// in a list and changeShown of a plan choice's change line. The plan keeps
+// both whole.
+const (
+	promiseShown = 80
+	changeShown  = 100
+)
 
 // wordCut is s cut at a word to n runes and marked "…" when it is longer.
 func wordCut(s string, n int) string {

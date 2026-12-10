@@ -513,8 +513,8 @@ func TestEveryFaceMatchesWhatAReplyDoes(t *testing.T) {
 	capped := map[string]any{"cap_wait": dayFirst, "cap_decision": policy.RefusedDayCap}
 	// waiting: a stop that waits on a cap which resumes on its own (capWaitStop)
 	waiting := func(f map[string]any, d string) map[string]any { return with(f, map[string]any{FactCapResumes: d}) }
-	// a plan's automatic second session tops its spent time up
-	planRetry, planSpent := map[string]any{"planner": true, "planner_retry": true}, map[string]any{"planner": true}
+	// a plan's loop reads no agent-time cap: each planner session has its own time
+	planSpent := map[string]any{"planner": true}
 	// driveIn names a drive in another package, as "package Test"; the package
 	// declares it.
 	driveIn := map[CaseKind]string{CaseMonitorFlag: "internal/factoryd/pg TestMonitorFacesAQuietRunBesideIt"}
@@ -579,8 +579,7 @@ func TestEveryFaceMatchesWhatAReplyDoes(t *testing.T) {
 		{CaseAgentEscalate, spent, none, reply, TestReplyAtStopsThatBuyASession, ""},
 		{CaseAgentEscalate, limit, none, reply, TestReplyAtStopsThatBuyASession, ""},
 		{CaseAgentEscalate, short, none, reply, TestReplyAtStopsThatBuyASession, ""},
-		{CaseAgentEscalate, with(spent, planRetry), reply, none, TestReplyAtAPlanStopByItsAutomaticSession, ""},
-		{CaseAgentEscalate, with(spent, planSpent), none, reply, TestReplyAtAPlanStopByItsAutomaticSession, ""},
+		{CaseAgentEscalate, with(spent, planSpent), reply, none, TestReplyAtAPlanStopByItsAutomaticSession, ""},
 		{CaseOther, room, reply, none, TestReplyAtStopsThatBuyASession, ""},
 		{CaseOther, spent, none, reply, TestReplyAtStopsThatBuyASession, ""},
 		{CaseOther, limit, none, reply, TestReplyAtStopsThatBuyASession, ""},

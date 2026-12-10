@@ -21,7 +21,7 @@ import (
 
 // factsRig is a runner on a fake store, a fake object store and a Forgejo
 // whose head h2 is green and whose fork holds no branch of a card, at noon
-// on 2026-11-03, under a policy where card t1, a large card of
+// on 2026-11-03, under a policy where card t1, a card of
 // demo-app/demo-app, runs the direct track's coder
 // class: 3 sessions, 10 minutes of agent time, task_max_eur 5, floors of
 // 0.30 EUR cheap and 0.60 EUR frontier, and the default pool and card
@@ -65,6 +65,8 @@ func newFactsRig(t *testing.T) factsRig {
 	t.Cleanup(forge.Close)
 	v := policy.Version{ID: 7, Tree: projectTree(t)}
 	v.Document.Budget.SessionFloorCheapEUR, v.Document.Budget.SessionFloorFrontierEUR = 0.3, 0.6
+	// the card's agent time is 15m
+	v.Document.Limits.AgentTime = 15 * time.Minute
 	cfg := testRunnerConfig()
 	cfg.Policy = func() policy.Version { return v }
 	cfg.Prices = aliasPrices{"big": {In: 3e-6, CacheRead: 3e-7, Out: 1.5e-5, MaxOutput: 32768},
@@ -75,7 +77,7 @@ func newFactsRig(t *testing.T) factsRig {
 	r := &Runner{store: store, objects: objects, cfg: cfg, now: func() time.Time { return factsNow },
 		forgejo: &Forgejo{BaseURL: forge.URL, BotUser: "factory-agent", BotPassword: "pw"}}
 	store.tasks["t1"] = Task{ID: "t1", Kind: "agent", Repository: "demo-app/demo-app", IssueNumber: 12, Status: "waiting-human",
-		Gate: GateApproval, Track: policy.TrackDirect, Size: "large", PRNumber: 9, ModelAlias: "small",
+		Gate: GateApproval, Track: policy.TrackDirect, PRNumber: 9, ModelAlias: "small",
 		BudgetEUR: 5, SpentEUR: 4.5, HeldEUR: 0.25,
 		Usage: TaskUsage{Attempts: 3, AgentTime: 8 * time.Minute, RaisedSessions: 1, RaisedTime: 5 * time.Minute}}
 	return factsRig{r: r, store: store, tl: &Timeline{Objects: objects}}
@@ -245,7 +247,7 @@ func TestTripFactsReadsTheCard(t *testing.T) {
 	}
 	drawn := factsAt(10, 4)
 	want := CaseFacts{Head: "h2", PR: 9, PROpen: true, Checks: "green", ReviewApproved: true, Stage: GateApproval,
-		Attempts: 3, SessionCap: 4, AgentTimeS: 480, AgentTimeCapS: 1200, SizedTimeS: 900, SessionLeastS: 300, Model: "small",
+		Attempts: 3, SessionCap: 4, AgentTimeS: 480, AgentTimeCapS: 1200, OwnTimeS: 900, SessionLeastS: 300, Model: "small",
 		BudgetEUR: 5, SpentEUR: 4.75, LeftEUR: 0.25, ReserveEUR: 0.4, FloorEUR: got.FloorEUR, CeilingEUR: 5,
 		Findings:     []string{idA, idB},
 		FindingTexts: map[string]string{idA: findingA, idB: findingB}, FindingOrder: []string{idA, idB}, ReviewFindings: []string{idA},
@@ -260,7 +262,7 @@ func TestTripFactsReadsTheCard(t *testing.T) {
 		},
 		Autonomy:     policy.AutonomyFullAuto,
 		PoolLeft:     policy.Draw{Sessions: 29, AgentTime: 29*time.Hour + 55*time.Minute, EUR: 59},
-		CardDrawLeft: policy.Draw{Sessions: 2, AgentTime: 85 * time.Minute, EUR: 4},
+		CardDrawLeft: policy.Draw{Sessions: 1, AgentTime: 55 * time.Minute, EUR: 2},
 		PosterGrant:  true, DayCapEUR: 20, MonthCapEUR: 50, SpendShare: 0.6, MonthLeftEUR: 50,
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -562,22 +564,22 @@ func TestFloorCaseAsksTheOpeningPrice(t *testing.T) {
 	}
 }
 
-// A plan card's agent time is its class's, unsized as the plan loop reads it. Its automatic
-// second session is due while it has not run and half the class's time covers a session.
-func TestTripFactsReadAPlansAutomaticSession(t *testing.T) {
+// A plan card's agent-time cap is its class's 15 minutes and the 5 raised. Its loop reads no
+// agent-time cap: each planner session has its own time.
+func TestTripFactsReadAPlansAgentTime(t *testing.T) {
 	g := newFactsRig(t)
 	card := g.store.tasks["t1"]
 	card.Track = policy.TrackPlan
+	card.Usage.AgentTime = 20 * time.Minute
 	f, err := g.r.tripFacts(context.Background(), card, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.AgentTimeCapS != 900 || f.SessionLeastS != 300 || !f.Planner || !f.PlannerRetry {
-		t.Errorf("cap %v, least %v, planner %v, retry %v; want 900, 300, a plan with its automatic session due", f.AgentTimeCapS, f.SessionLeastS, f.Planner, f.PlannerRetry)
+	if f.AgentTimeCapS != 1200 || f.SessionLeastS != 300 || !f.Planner {
+		t.Errorf("cap %v, least %v, planner %v; want 1200, 300, a plan", f.AgentTimeCapS, f.SessionLeastS, f.Planner)
 	}
-	card.Usage.RetryTime = 4 * time.Minute
-	if f, err := g.r.tripFacts(context.Background(), card, "", ""); err != nil || f.PlannerRetry {
-		t.Errorf("after the automatic session: retry %v, %v; want none due", f.PlannerRetry, err)
+	if asked, read := f.noSession(false, false); asked != "" || !read {
+		t.Errorf("a plan with its whole agent time used asks %q (read %v), want no stop", asked, read)
 	}
 }
 
@@ -772,7 +774,7 @@ func (s roomStore) Free(ctx context.Context, r policy.HoldRequest) (policy.TaskF
 
 // roomRig is a runner on s under a policy whose month cap is 200 EUR,
 // whose agent time is 60 minutes and whose cheap floor is 0.30 EUR, with
-// demo-app's file setting project, and t1, a medium card of demo-app on
+// demo-app's file setting project, and t1, a card of demo-app on
 // small with 5 EUR of budget and 1 spent.
 func roomRig(t *testing.T, s roomStore, project string) (*Runner, Task) {
 	t.Helper()
@@ -787,13 +789,12 @@ func roomRig(t *testing.T, s roomStore, project string) (*Runner, Task) {
 	cfg := testRunnerConfig()
 	cfg.Policy = func() policy.Version { return v }
 	cfg.Prices = aliasPrices{"small": {In: 1e-6, CacheRead: 1e-7, Out: 4e-6, MaxOutput: 32768}}
-	card := Task{ID: "t1", Kind: "agent", Repository: "demo-app/demo-app", IssueNumber: 12, Status: "running", Track: policy.TrackDirect,
-		Size: "medium", ModelAlias: "small", BudgetEUR: 5, SpentEUR: 1}
+	card := Task{ID: "t1", Kind: "agent", Repository: "demo-app/demo-app", IssueNumber: 12, Status: "running", Track: policy.TrackDirect, ModelAlias: "small", BudgetEUR: 5, SpentEUR: 1}
 	s.tasks["t1"] = card
 	return &Runner{store: s, objects: &fakeObjectStore{}, cfg: cfg, now: func() time.Time { return factsNow }}, card
 }
 
-// A medium card's agent time is the policy's, the next session on small opens at the cheap floor,
+// A card's agent time is the policy's, the next session on small opens at the cheap floor,
 // and the month's money left is the lesser of the project's and the factory's remainders. A
 // store whose Free fails names the floor and the month and leaves the month's money 0.
 func TestRoomFactsReadsTheCapTheFloorAndTheMonth(t *testing.T) {
@@ -803,7 +804,7 @@ func TestRoomFactsReadsTheCapTheFloorAndTheMonth(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := CardFacts(card, r.cfg.Policy(), "")
-	want.AgentTimeCapS, want.SizedTimeS, want.SessionLeastS, want.FloorEUR, want.MonthLeftEUR = 3600, 3600, 300, 0.3, 35
+	want.AgentTimeCapS, want.OwnTimeS, want.SessionLeastS, want.FloorEUR, want.MonthLeftEUR = 3600, 3600, 300, 0.3, 35
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("facts =\n%+v\nwant\n%+v", got, want)
 	}

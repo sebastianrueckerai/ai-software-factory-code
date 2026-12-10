@@ -5,7 +5,7 @@ graph LR
     thin-issue["thin-issue"]
     asked-question["asked-question"]
     several-asks["several-asks"]
-    sizing["sizing"]
+    track["track"]
     answer-screener["answer-screener"]
   end
   subgraph planning["planning"]
@@ -50,7 +50,7 @@ graph LR
   follow-liveness["follow-liveness"]
   telemetry["telemetry"]
 
-  signals --> screening --> thin-issue --> sizing --> repo-map --> planner --> coding
+  signals --> screening --> thin-issue --> track --> repo-map --> planner --> coding
   signals -.-> answer-screener
   planner --> prover
   planner -.-> plan-namer

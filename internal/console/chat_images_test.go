@@ -125,23 +125,23 @@ func TestChatNewCardImage(t *testing.T) {
 	instructed(t, r.chat, "sf/code", "sebastian", "new_card")
 	r.projects.rows[0].Images = pins
 	before := r.events.count()
-	args := `{"title":"Shoot the page","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Screenshot the landing page.","acceptance":["The page is shot"],"track":"direct","track_reason":"one screenshot","size":"small","image":"chromium"}`
+	args := `{"title":"Shoot the page","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Screenshot the landing page.","acceptance":["The page is shot"],"track":"direct","track_reason":"one screenshot","image":"chromium"}`
 	proposed, done, _ := proposeAndDo(t, r, g, "new_card", args)
 	equal(t, "proposal", proposed, []string{
-		`proposal {"arguments":` + args + `,"description":"File a card, title Shoot the page, why The board needs it., body Screenshot the landing page., track direct, track_reason one screenshot, size small, image chromium, summary It builds what the title names. A test checks it., acceptance The page is shot","expires":"EXPIRES","id":"TOKEN","tool":"new_card"}`,
+		`proposal {"arguments":` + args + `,"description":"File a card, title Shoot the page, why The board needs it., body Screenshot the landing page., track direct, track_reason one screenshot, image chromium, summary It builds what the title names. A test checks it., acceptance The page is shot","expires":"EXPIRES","id":"TOKEN","tool":"new_card"}`,
 		`done {}`})
 	equal(t, "Do it", done, ran("new_card", args, "Filed sf/code#41 on track direct."))
-	equal(t, "the issue's body", r.fg.issues[0]["body"], briefHead+"Screenshot the landing page.\n\nAcceptance:\n- The page is shot\n\n```card\nsize: small\nimage: chromium\n```")
+	equal(t, "the issue's body", r.fg.issues[0]["body"], briefHead+"Screenshot the landing page.\n\nAcceptance:\n- The page is shot\n\n```card\nimage: chromium\n```")
 	chatRows(t, r.events, before, "sebastian", factoryd.Event{Repository: "sf/code", IssueNumber: 41, Kind: factoryd.EventCardFiled,
-		Detail: map[string]any{"track": "direct", "reason": "one screenshot", "title": "Shoot the page", "size": "small", "image": "chromium", "thread": int64(1)}})
+		Detail: map[string]any{"track": "direct", "reason": "one screenshot", "title": "Shoot the page", "image": "chromium", "thread": int64(1)}})
 
 	r, g = newWritesRig(t)
 	instructed(t, r.chat, "sf/code", "sebastian", "new_card")
 	r.projects.rows[0].Images = pins
-	args = `{"title":"Shoot the page","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Screenshot the landing page.","acceptance":["The page is shot"],"track":"direct","track_reason":"one screenshot","size":"small","image":"default"}`
+	args = `{"title":"Shoot the page","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Screenshot the landing page.","acceptance":["The page is shot"],"track":"direct","track_reason":"one screenshot","image":"default"}`
 	_, done, _ = proposeAndDo(t, r, g, "new_card", args)
 	equal(t, "Do it on default", done, ran("new_card", args, "Filed sf/code#41 on track direct."))
-	equal(t, "the issue's body on default", r.fg.issues[0]["body"], briefHead+"Screenshot the landing page.\n\nAcceptance:\n- The page is shot\n\n```card\nsize: small\n```")
+	equal(t, "the issue's body on default", r.fg.issues[0]["body"], briefHead+"Screenshot the landing page.\n\nAcceptance:\n- The page is shot")
 
 	unpinned := "This project pins no image \"video\": its images are chromium, default. Name one of them, delete the `image` line for the default image, or add the image with `request_image`."
 	code, msg := refused(t, r, "new_card", toolInput{Title: "Shoot the page", Why: "The board needs it.", Summary: "It builds what the title names. A test checks it.", Track: policy.TrackDirect, TrackReason: "one screenshot", Image: "video"})

@@ -163,8 +163,13 @@ func (m *OperatorModel) Window(ctx context.Context, taskID, alias string) (int, 
 	return served.Window, nil
 }
 
-// compactTokens bounds a compaction's summary (roadmap 239).
-const compactTokens = 2048
+// compactTokens bounds a compaction's or a digest's answer, the small
+// class's thinking included: at its lowest depth it still thinks on a hard
+// ask, up to 2,350 tokens measured, before it writes the summary.
+const compactTokens = 8192
+
+// ErrAnsweredNothing is a digest whose answer holds no text.
+var ErrAnsweredNothing = errors.New("the small model answered nothing")
 
 // Compact is one compaction call of chat thread thread on chat task
 // taskID's account: the cheap alias summarises messages, its answer the
@@ -181,6 +186,9 @@ func (m *OperatorModel) Compact(ctx context.Context, taskID, thread string, mess
 func (m *OperatorModel) Digest(ctx context.Context, taskID, thread, ask, text string) (string, error) {
 	answer, err := m.stream(ctx, policy.PurposeDigest, compactTokens, taskID, policy.Small, thread,
 		[]OperatorMessage{{Role: "user", Content: DigestMessage(ask, text)}}, nil, func(string) {}, nil)
+	if err == nil && strings.TrimSpace(answer.Content) == "" {
+		err = ErrAnsweredNothing
+	}
 	return answer.Content, err
 }
 

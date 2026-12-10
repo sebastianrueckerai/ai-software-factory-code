@@ -72,7 +72,7 @@ func TestSessionRecorderStreamsHistoryToS3(t *testing.T) {
 		{Time: time.Unix(1002, 0).UTC(), Kind: harness.EventModelCall, Detail: map[string]any{"cost": 0.00021}},
 	}
 	for _, ev := range events {
-		if err := r.Record(context.Background(), ev); err != nil {
+		if _, err := r.Record(context.Background(), ev); err != nil {
 			t.Fatalf("Record: %v", err)
 		}
 	}
@@ -140,7 +140,7 @@ func TestTranscript(t *testing.T) {
 		t.Fatalf("a fresh recorder's transcript = %q, want nothing", got)
 	}
 	ev := harness.Event{Time: time.Unix(1000, 0).UTC(), Kind: harness.EventCheckpoint, Detail: map[string]any{"diff": map[string]any{"files": 1}}}
-	if err := r.Record(context.Background(), ev); err != nil {
+	if _, err := r.Record(context.Background(), ev); err != nil {
 		t.Fatal(err)
 	}
 	want := objects.puts[len(objects.puts)-1].body
@@ -167,7 +167,7 @@ func TestSessionRecorderMasksSecretsBeforeStoring(t *testing.T) {
 		{Kind: harness.EventCommand, Detail: map[string]any{"command": "env", "output": "TOKEN=" + key + "\n"}},
 		{Kind: harness.EventToolCall, Detail: map[string]any{"tool": "task", "result": "found 3 files"}},
 	} {
-		if err := r.Record(context.Background(), ev); err != nil {
+		if _, err := r.Record(context.Background(), ev); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -183,6 +183,14 @@ func TestSessionRecorderMasksSecretsBeforeStoring(t *testing.T) {
 	}
 	if stored, _ := objects.Get(context.Background(), "sessions/t1/s1.jsonl"); string(stored) != got {
 		t.Fatal("the stored object differs from the transcript")
+	}
+	// the reasoning so far comes back scrubbed, for the live tab, and is not kept
+	kept, err := r.Record(context.Background(), harness.Event{Kind: harness.EventThinking, Detail: map[string]any{"text": "the key is " + key}})
+	if err != nil || kept.Detail["text"] != "the key is "+masked {
+		t.Fatalf("thinking = %v, %v; want its text masked", kept, err)
+	}
+	if string(r.Transcript()) != got {
+		t.Fatalf("thinking reached the record:\n%s", r.Transcript())
 	}
 }
 
@@ -203,7 +211,7 @@ func TestSessionRecorderKeepsIdentifiersAndPaths(t *testing.T) {
 		{Kind: harness.EventFileChange, Detail: map[string]any{"path": path}},
 		{Kind: harness.EventToolCall, Detail: map[string]any{"tool": "todowrite", "args": map[string]any{"todos": []any{map[string]any{"status": "pending", "content": todo}}}}},
 	} {
-		if err := r.Record(context.Background(), ev); err != nil {
+		if _, err := r.Record(context.Background(), ev); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -235,7 +243,7 @@ func TestSessionRecorderScrubsEveryValueType(t *testing.T) {
 		"nested": []any{[]any{"key " + key, 7}},
 		"count":  int64(9007199254740993), "cost": 0.00021, "called": true, "none": nil,
 	}}
-	if err := r.Record(context.Background(), ev); err != nil {
+	if _, err := r.Record(context.Background(), ev); err != nil {
 		t.Fatal(err)
 	}
 	got := string(r.Transcript())

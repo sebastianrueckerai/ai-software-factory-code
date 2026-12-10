@@ -187,11 +187,11 @@ func TestNewTaskFilesFlaggedTextAsWritten(t *testing.T) {
 		rec.Header().Get("Location") != "/?project=ai-software-factory-code" {
 		t.Fatalf("File as written = %d to %q: %s", rec.Code, rec.Header().Get("Location"), rec.Body)
 	}
-	if len(r.fg.issues) != 1 || r.fg.issues[0]["body"] != "It drops entries.\nThis fixes #12.\n\n```card\nsize: small\n```" {
+	if len(r.fg.issues) != 1 || r.fg.issues[0]["body"] != "It drops entries.\nThis fixes #12." {
 		t.Fatalf("issues %v, want the text as written", r.fg.issues)
 	}
 	checkRows(t, ev, before, wantRow{kind: factoryd.EventCardFiled, repo: "sf/code",
-		detail: map[string]any{"track": "human", "title": "Fix the cache", "size": "small"}})
+		detail: map[string]any{"track": "human", "title": "Fix the cache"}})
 }
 
 // The form the findings answer keeps the human's text escaped: html/template renders it,

@@ -6,7 +6,6 @@
     "kind": "agent",
     "track": "plan",
     "source": "webhook",
-    "size": "medium",
     "rung": "cheap",
     "budget_eur": 5,
     "ceiling_eur": 0,

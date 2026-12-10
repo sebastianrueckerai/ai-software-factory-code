@@ -10,7 +10,8 @@ import (
 )
 
 // Every tool event carries its run time from the part's state.time; a
-// command the bytes of its output, a file change the file's size after it.
+// command the bytes of its output, a file change the file's size after it,
+// a completed tool call its result's length, a failed one none.
 func TestOpencodeToolEventsCarryDurationAndBytes(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "hello.txt"), []byte("edited-fixture\n"), 0o600); err != nil {
@@ -41,7 +42,7 @@ func TestOpencodeToolEventsCarryDurationAndBytes(t *testing.T) {
 		{harness.EventFileChange, int64(12), 15}, // "edited-fixture\n"
 		{harness.EventCommand, int64(37), 11},
 		{harness.EventToolCall, int64(2), nil},
-		{harness.EventToolCall, int64(4), nil},
+		{harness.EventToolCall, int64(4), 36},
 		{harness.EventToolCall, int64(3), nil},
 	}
 	if len(got) != len(want) {
