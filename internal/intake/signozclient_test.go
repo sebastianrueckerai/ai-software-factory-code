@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -14,15 +15,25 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/signoztest"
 )
 
+// projectalertsCounted is a transport that counts its round trips.
+type projectalertsCounted struct{ n *atomic.Int32 }
+
+func (c projectalertsCounted) RoundTrip(r *http.Request) (*http.Response, error) {
+	c.n.Add(1)
+	return http.DefaultTransport.RoundTrip(r)
+}
+
 // The SigNoz client logs in with its account's organization, lists the
 // firing alerts as SigNoz sends them, and logs in again once on a 401 (an
-// expired access token).
+// expired access token); every request goes through the HTTP client it
+// was given.
 func TestTheSigNozClientLogsInAgainOnceWhenItsSessionExpires(t *testing.T) {
 	sz := signoztest.New(t)
 	at := time.Date(2026, 9, 28, 17, 0, 0, 0, time.UTC)
 	sz.SetAlerts(signoztest.Alert{Labels: map[string]string{"alertname": "a", "namespace": "demo-staging"},
 		Annotations: map[string]string{"summary": "s"}, StartsAt: at, GeneratorURL: "https://signoz.example/alerts/r-1", Fingerprint: "fp1"})
-	c := &factoryd.SigNoz{BaseURL: sz.URL, Email: sz.Email, Password: sz.Password}
+	var trips atomic.Int32
+	c := &factoryd.SigNoz{BaseURL: sz.URL, Email: sz.Email, Password: sz.Password, HTTP: &http.Client{Transport: projectalertsCounted{&trips}}}
 	for i := range 2 {
 		got, err := c.FiringAlerts(context.Background())
 		if err != nil || len(got) != 1 {
@@ -53,6 +64,9 @@ func TestTheSigNozClientLogsInAgainOnceWhenItsSessionExpires(t *testing.T) {
 	}
 	if sz.Logins() != 2 || strings.Join(auths, ",") != "Bearer jwt-1,Bearer jwt-1,Bearer jwt-2" {
 		t.Fatalf("logins %d, the alerts reads' bearers %v; want 2 and jwt-1, jwt-1 (401), jwt-2", sz.Logins(), auths)
+	}
+	if n := len(sz.Requests()); n != 7 || int(trips.Load()) != n {
+		t.Fatalf("%d requests, %d through the given client; want 7 (two logins of two requests, three reads), all of them", n, trips.Load())
 	}
 }
 
