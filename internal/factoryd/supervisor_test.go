@@ -412,6 +412,25 @@ func TestChatAsksATimedOutAnswerOnceMoreAtLowThinkingDepth(t *testing.T) {
 	}
 }
 
+// A review or a brief on big thinks at low depth from its first call and
+// on every big rung after it, cut or not; premium and an audit on big
+// think at their own depth until a cut.
+func TestChatAsksAReviewOrBriefOnBigAtLowThinkingDepth(t *testing.T) {
+	const approve = `{"findings":[],"strict_improvement":false,"summary":"ok","verdict":"approve"}`
+	ll := &fakeLiteLLM{content: approve}
+	a, err := testSupervisorModel(ll.srv(t).URL).chat(context.Background(), "t1", "big", time.Minute, testPrompt(t, "model-review", reviewFacts{}), map[string]any{})
+	if err != nil || a.Content != approve || !a.Low || len(ll.chats) != 1 || ll.chats[0]["reasoning_effort"] != "low" {
+		t.Fatalf("chat = %+v, %v after calls %v; want the one answer, asked and marked low", a, err, ll.chats)
+	}
+	ll = &fakeLiteLLM{content: `{}`}
+	_, err = testSupervisorModel(ll.srv(t).URL).chat(context.Background(), "t1", "big", time.Minute, testPrompt(t, "card-editor", cardEditFacts{}), map[string]any{})
+	var bad *badAnswerError
+	efforts := []any{ll.chats[0]["reasoning_effort"], ll.chats[1]["reasoning_effort"], ll.chats[2]["reasoning_effort"]}
+	if !errors.As(err, &bad) || !slices.Equal(asked(ll), []string{"big", "big", "premium"}) || !slices.Equal(efforts, []any{"low", "low", nil}) {
+		t.Fatalf("chat = %v on %v at %v; want no answer after big low, big low and premium at its own depth", err, asked(ll), efforts)
+	}
+}
+
 // An answer cut at its limit on every rung is no answer: on big, big
 // again and premium, the error naming the step, the card and the cut.
 func TestChatNamesACutAnswerNoRungFixed(t *testing.T) {

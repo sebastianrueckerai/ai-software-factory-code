@@ -104,7 +104,9 @@ activities, each with a timeline step and a comment on the pull request:
    (`finish_reason` `length`: the model thought the limit away), or after a
    first call that `limits.supervisor_timeout` cut, thinks at
    low depth (`reasoning_effort` `low`) and gets the input alone, with no
-   refusal line, and a verdict that rung gave
+   refusal line. A `review` or `brief` call on `big` thinks at low depth
+   on every rung from the first: at its own depth `big` spent its whole
+   limit on reasoning on most such calls. A verdict at low depth
    carries `thinking: low` beside the model on the `model_review` and
    `audit` steps, and the review, the audit and the judgement name the
    alias that answered. Past rung 3, or when a rung has no time left or
