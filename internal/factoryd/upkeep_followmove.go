@@ -231,7 +231,7 @@ func followOptions(bound, heartbeat time.Duration) workflow.ActivityOptions {
 }
 
 // followRepo is the repository of the move's project.
-func (r *Runner) followRepo(ctx context.Context, in FollowMoveInput) (Repo, error) {
+func (r *upkeep) followRepo(ctx context.Context, in FollowMoveInput) (Repo, error) {
 	p, ok, err := r.Routines.Project(ctx, in.Project)
 	if err != nil || !ok {
 		return Repo{}, errors.Join(err, terminalError("move %s: no project %s in the store", in.Part, in.Project))
@@ -241,7 +241,7 @@ func (r *Runner) followRepo(ctx context.Context, in FollowMoveInput) (Repo, erro
 
 // followStep records a step of a move, in words: a comment on its pull
 // request, where a human reads the move, and an event.
-func (r *Runner) followStep(ctx context.Context, repo Repo, in FollowMoveInput, step string) {
+func (r *upkeep) followStep(ctx context.Context, repo Repo, in FollowMoveInput, step string) {
 	if err := r.forgejo.CommentOnce(ctx, repo.Owner, repo.Name, in.PR, "Follow routine: "+step); err != nil {
 		log.Printf("follow %s: comment on #%d: %v", in.Part, in.PR, err)
 	}
@@ -256,7 +256,7 @@ func (r *Runner) followStep(ctx context.Context, repo Repo, in FollowMoveInput, 
 
 // FollowChecks waits for the checks of the move's pull request: none failed
 // or pending.
-func (r *Runner) FollowChecks(ctx context.Context, in FollowMoveInput) (FollowVerdict, error) {
+func (r *upkeep) FollowChecks(ctx context.Context, in FollowMoveInput) (FollowVerdict, error) {
 	repo, err := r.followRepo(ctx, in)
 	if err != nil {
 		return FollowVerdict{}, err
@@ -283,7 +283,7 @@ func (r *Runner) FollowChecks(ctx context.Context, in FollowMoveInput) (FollowVe
 
 // FollowLand merges the move's pull request as the bot once its checks hold,
 // and answers the merge commit.
-func (r *Runner) FollowLand(ctx context.Context, in FollowMoveInput) (FollowLanded, error) {
+func (r *upkeep) FollowLand(ctx context.Context, in FollowMoveInput) (FollowLanded, error) {
 	repo, err := r.followRepo(ctx, in)
 	if err != nil {
 		return FollowLanded{}, err
@@ -315,7 +315,7 @@ var followModelInput = map[string]string{"say": "ok"}
 // one call on the small class through the gateway returns, at once and again
 // after rolloutSettle, when no cache of the time before the move still
 // answers; then no alert of the project's namespaces fired since the merge.
-func (r *Runner) FollowJudge(ctx context.Context, in FollowMoveInput, landed FollowLanded) (FollowVerdict, error) {
+func (r *upkeep) FollowJudge(ctx context.Context, in FollowMoveInput, landed FollowLanded) (FollowVerdict, error) {
 	repo, err := r.followRepo(ctx, in)
 	if err != nil {
 		return FollowVerdict{}, err
@@ -352,7 +352,7 @@ func (r *Runner) FollowJudge(ctx context.Context, in FollowMoveInput, landed Fol
 
 // followAnswers is why the cluster does not answer, "" when the dependency
 // probes and one call on the small class through the gateway do.
-func (r *Runner) followAnswers(ctx context.Context, in FollowMoveInput) string {
+func (r *upkeep) followAnswers(ctx context.Context, in FollowMoveInput) string {
 	if r.Follow.Probe != nil {
 		if failing := r.Follow.Probe(ctx); len(failing) > 0 {
 			return "a dependency does not answer: " + strings.Join(failing, "; ")
@@ -365,7 +365,7 @@ func (r *Runner) followAnswers(ctx context.Context, in FollowMoveInput) string {
 }
 
 // followNamespaces are the namespaces of the move's project.
-func (r *Runner) followNamespaces(ctx context.Context, in FollowMoveInput) []string {
+func (r *upkeep) followNamespaces(ctx context.Context, in FollowMoveInput) []string {
 	p, _, _ := r.Routines.Project(ctx, in.Project)
 	return p.Namespaces
 }
@@ -375,7 +375,7 @@ func (r *Runner) followNamespaces(ctx context.Context, in FollowMoveInput) []str
 // status on the revision it applied, which is main's head then: when main
 // moved on between the merge and Flux's run, Flux may skip the merge commit
 // and post on the newer head alone.
-func (r *Runner) followCommits(ctx context.Context, repo Repo, commit string) []string {
+func (r *upkeep) followCommits(ctx context.Context, repo Repo, commit string) []string {
 	out := []string{commit}
 	head, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, prBase)
 	if err != nil || head == commit {
@@ -400,7 +400,7 @@ func (r *Runner) followCommits(ctx context.Context, repo Repo, commit string) []
 // contexts chain.requires). It answers why not: a red commit at once, with
 // the run's name and link or the context and its text, and a chain that is
 // not green rolloutCap after the merge.
-func (r *Runner) followChain(ctx context.Context, repo Repo, landed FollowLanded) (string, error) {
+func (r *upkeep) followChain(ctx context.Context, repo Repo, landed FollowLanded) (string, error) {
 	until := landed.At.Add(rolloutCap)
 	for {
 		var red, waiting string
@@ -455,7 +455,7 @@ func (r *Runner) followChain(ctx context.Context, repo Repo, landed FollowLanded
 // followModelAnswers is the one model call of a judgment: the small class
 // through the gateway on the project's chat task, which the digest purpose
 // admits on any task.
-func (r *Runner) followModelAnswers(ctx context.Context, in FollowMoveInput) error {
+func (r *upkeep) followModelAnswers(ctx context.Context, in FollowMoveInput) error {
 	v := r.cfg.Policy()
 	p, ok, err := r.Routines.Project(ctx, in.Project)
 	if err != nil || !ok {
@@ -502,7 +502,7 @@ func platformAlertsSince(ctx context.Context, rows AlertRowReader, namespaces []
 // FollowEnd ends the move in its routine's run: the outcome and the note the
 // run row keeps, a step on the pull request, and on a good move the
 // routine's next run at once, so the chain goes on while a part is behind.
-func (r *Runner) FollowEnd(ctx context.Context, in FollowMoveInput, e FollowEnding) error {
+func (r *upkeep) FollowEnd(ctx context.Context, in FollowMoveInput, e FollowEnding) error {
 	repo, err := r.followRepo(ctx, in)
 	if err != nil {
 		return err
@@ -525,7 +525,7 @@ func (r *Runner) FollowEnd(ctx context.Context, in FollowMoveInput, e FollowEndi
 // versions, the maker's notes, what a human does after the merge, and the
 // words that Reject leaves the part until its next version. A card of the
 // pull request stands once.
-func (r *Runner) FollowAsk(ctx context.Context, in FollowMoveInput) error {
+func (r *upkeep) FollowAsk(ctx context.Context, in FollowMoveInput) error {
 	p, ok, err := r.Routines.Project(ctx, in.Project)
 	if err != nil || !ok {
 		return errors.Join(err, terminalError("move %s: no project %s in the store", in.Part, in.Project))
@@ -564,7 +564,7 @@ func (r *Runner) FollowAsk(ctx context.Context, in FollowMoveInput) error {
 
 // FollowPR reads the move's pull request: open, or merged and with what
 // commit and when.
-func (r *Runner) FollowPR(ctx context.Context, in FollowMoveInput) (FollowPullRequest, error) {
+func (r *upkeep) FollowPR(ctx context.Context, in FollowMoveInput) (FollowPullRequest, error) {
 	repo, err := r.followRepo(ctx, in)
 	if err != nil {
 		return FollowPullRequest{}, err
@@ -580,7 +580,7 @@ func (r *Runner) FollowPR(ctx context.Context, in FollowMoveInput) (FollowPullRe
 }
 
 // FollowClose closes the move's pull request, for why.
-func (r *Runner) FollowClose(ctx context.Context, in FollowMoveInput, why string) error {
+func (r *upkeep) FollowClose(ctx context.Context, in FollowMoveInput, why string) error {
 	repo, err := r.followRepo(ctx, in)
 	if err != nil {
 		return err

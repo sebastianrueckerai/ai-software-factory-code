@@ -101,7 +101,7 @@ func specBody(s answers.SpecBody) *Spec {
 // before the plan is whole: the findings, none when the part is sound.
 // The first four steps read nothing of the plan's record; the revert
 // reads the cards it may take off main.
-func (r *Runner) partDoor(step string, part json.RawMessage, shape policy.PlanShape, st replanState) []string {
+func (r *planning) partDoor(step string, part json.RawMessage, shape policy.PlanShape, st replanState) []string {
 	tool := plannerTools[step]
 	switch step {
 	case stepPlanSpec:
@@ -204,7 +204,7 @@ type planFiling struct {
 	path  []string
 }
 
-func (r *Runner) readPlanFiling(ctx context.Context, t Task, repo Repo) (planFiling, error) {
+func (r *planning) readPlanFiling(ctx context.Context, t Task, repo Repo) (planFiling, error) {
 	f := planFiling{t: t, repo: repo, v: r.cfg.Policy()}
 	var err error
 	if f.shape, _, err = planShape(f.v, t); err != nil {
@@ -232,7 +232,7 @@ func (r *Runner) readPlanFiling(ctx context.Context, t Task, repo Repo) (planFil
 // which the run takes as its answer (storePlan). A refusal carries every
 // finding back into the session and keeps the part with them. A filing of
 // a step other than the one the run is at is refused and kept nowhere.
-func (r *Runner) FilePart(ctx context.Context, taskID, step string, part json.RawMessage) (PlanResult, error) {
+func (r *planning) FilePart(ctx context.Context, taskID, step string, part json.RawMessage) (PlanResult, error) {
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
 		return PlanResult{}, err
@@ -349,7 +349,7 @@ func assemblePlan(path []string, newest *Plan, parts map[string]json.RawMessage)
 
 // heldParts are the parts task taskID's plan draft holds, by step: the draft
 // object's keys.
-func (r *Runner) heldParts(ctx context.Context, taskID string) (map[string]json.RawMessage, error) {
+func (r *planning) heldParts(ctx context.Context, taskID string) (map[string]json.RawMessage, error) {
 	d, ok, err := r.store.PlanDraft(ctx, taskID)
 	parts := map[string]json.RawMessage{}
 	if err != nil || !ok {
@@ -364,7 +364,7 @@ func (r *Runner) heldParts(ctx context.Context, taskID string) (map[string]json.
 // setPart keeps part as the draft's part of step, beside the parts it
 // holds, with findings: the ones the part was refused for, none
 // for a sound part.
-func (r *Runner) setPart(ctx context.Context, taskID, step string, part json.RawMessage, findings []string) error {
+func (r *planning) setPart(ctx context.Context, taskID, step string, part json.RawMessage, findings []string) error {
 	d, _, err := r.store.PlanDraft(ctx, taskID)
 	if err != nil {
 		return err
@@ -392,7 +392,7 @@ type planDraftState struct {
 	refused string
 }
 
-func (r *Runner) planDraftState(ctx context.Context, taskID string, path []string) (planDraftState, error) {
+func (r *planning) planDraftState(ctx context.Context, taskID string, path []string) (planDraftState, error) {
 	d, _, err := r.store.PlanDraft(ctx, taskID)
 	if err != nil {
 		return planDraftState{}, err
@@ -432,7 +432,7 @@ func (s planDraftState) at(path []string) string {
 // earlierParts are the parts of the steps before step on the first path,
 // as the planner of step reads them: what the spec and the criteria
 // say, "" when step has none before it.
-func (r *Runner) earlierParts(ctx context.Context, taskID, step string) (string, error) {
+func (r *planning) earlierParts(ctx context.Context, taskID, step string) (string, error) {
 	var before []string
 	switch step {
 	case stepPlanCriteria:

@@ -47,7 +47,7 @@ var thinChoices = []gateway.Choice{
 // question its author is asked when the issue is thin, "" when it is not.
 // The check is recorded once and first, and a call that finds it answers
 // from it.
-func (r *Runner) ThinIssue(ctx context.Context, taskID string) (string, error) {
+func (r *gates) ThinIssue(ctx context.Context, taskID string) (string, error) {
 	defer beatUntilDone(ctx, "thin-issue check")()
 	tl, err := r.objects.Get(ctx, "sessions/"+taskID+"/timeline.jsonl")
 	if err != nil {
@@ -82,7 +82,7 @@ func (r *Runner) ThinIssue(ctx context.Context, taskID string) (string, error) {
 // gateway refused, no model could answer or no rung answered lets the
 // card run as filed; the last files the step's repair card
 // (fileAnswerRepair).
-func (r *Runner) thinIssue(ctx context.Context, t Task) (map[string]any, error) {
+func (r *gates) thinIssue(ctx context.Context, t Task) (map[string]any, error) {
 	if t.CarryPR > 0 {
 		return map[string]any{"thin": false, "reason": fmt.Sprintf("the card carries pull request #%d, whose work exists", t.CarryPR)}, nil
 	}
@@ -90,7 +90,7 @@ func (r *Runner) thinIssue(ctx context.Context, t Task) (map[string]any, error) 
 	if err != nil {
 		return nil, err
 	}
-	v, by, err := labelAnswer[ThinAnswer](ctx, r, t, r.cfg.Policy().Document.Limits.SupervisorTimeout, p, thinChoices, issueInput{Repository: t.Repository, Issue: t.Objective, Images: r.issueImages(ctx, t, r.cfg.Policy().Document, nil)})
+	v, by, err := labelAnswer[ThinAnswer](ctx, r.runnerBase, t, r.cfg.Policy().Document.Limits.SupervisorTimeout, p, thinChoices, issueInput{Repository: t.Repository, Issue: t.Objective, Images: r.issueImages(ctx, t, r.cfg.Policy().Document, nil)})
 	var refusal *policy.Refusal
 	var bad *badAnswerError
 	var none *noChatModelError

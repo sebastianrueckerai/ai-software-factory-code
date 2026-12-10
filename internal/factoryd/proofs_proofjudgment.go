@@ -150,7 +150,7 @@ const judgedMargin = 30 * time.Second
 // finds no time before ctx's deadline less judgedMargin, leaves the rows
 // as the run at main stored them, the plan's timeline says why, and the
 // prover pass judges them later.
-func (r *Runner) judgeProofs(ctx context.Context, plan Task) error {
+func (r *proofs) judgeProofs(ctx context.Context, plan Task) error {
 	defer beatUntilDone(ctx, "proof judgment")()
 	if d, ok := ctx.Deadline(); ok {
 		var cancel context.CancelFunc
@@ -217,7 +217,7 @@ func judgedRevision(e Event) int {
 
 // askJudgment is the one model call: plan p's spec, outline and cards and
 // rows in, on alias, each row's judgment out.
-func (r *Runner) askJudgment(ctx context.Context, plan Task, p Plan, rows []PlanProof, alias string) (ProofJudgmentAnswer, error) {
+func (r *proofs) askJudgment(ctx context.Context, plan Task, p Plan, rows []PlanProof, alias string) (ProofJudgmentAnswer, error) {
 	system, err := prompts.Build("proof-judgment", "")
 	if err != nil {
 		return ProofJudgmentAnswer{}, err
@@ -256,7 +256,7 @@ func applyJudgment(rows []PlanProof, answer ProofJudgmentAnswer, clean func(stri
 // which the proofs_judged event raises on the plan. The event carries the
 // revision it settles and names each proof by its id alone, never a
 // hold-out's words.
-func (r *Runner) settleJudged(ctx context.Context, plan Task, judged []PlanProof, revision int, replanned bool) error {
+func (r *proofs) settleJudged(ctx context.Context, plan Task, judged []PlanProof, revision int, replanned bool) error {
 	var criteria []PlanProof
 	entries, climbs := []map[string]any{}, []string{}
 	for _, pp := range judged {
@@ -358,7 +358,7 @@ func JudgedFacts(proofs []PlanProof) map[string]any {
 // of a proposal does, so the criteria gate neither runs its test nor
 // waits for it, and the plan keeps its other promises. A row dropped
 // already is left as it is, so a second press changes nothing.
-func (r *Runner) dropPromises(ctx context.Context, t Task, f CaseFacts, in ActInput) ([]CaseAction, error) {
+func (r *proofs) dropPromises(ctx context.Context, t Task, f CaseFacts, in ActInput) ([]CaseAction, error) {
 	var dropped []string
 	for _, idx := range f.Holdouts {
 		did, err := r.store.DropPlanProof(ctx, t.ID, idx)

@@ -52,7 +52,7 @@ func TestLabelAnswerRefusesATextAnswer(t *testing.T) {
 	r, _, _, _ := soloRig(t, trackCard())
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	p := testPrompt(t, "judgement", judgementFacts{"Does the page read calm?"})
-	_, _, err := labelAnswer[JudgementAnswer](context.Background(), r, trackCard(), time.Minute, p,
+	_, _, err := labelAnswer[JudgementAnswer](context.Background(), r.runnerBase, trackCard(), time.Minute, p,
 		[]gateway.Choice{{Name: "met"}, {Name: "unmet"}}, map[string]any{"artifact": "x"})
 	if want := "step judgement: its answer holds 2 fields, and a label step answers its label alone"; err == nil || err.Error() != want ||
 		len(ll.labelCalls)+len(ll.chats) != 0 {

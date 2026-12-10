@@ -107,7 +107,7 @@ func (f *Forgejo) TreeFiles(ctx context.Context, repo Repo, ref string) (map[str
 // stands, what is behind or nothing; else it opens the pull request of the
 // first part that is behind, whose target has no attempt yet, and starts the
 // workflow that carries it to its merge and its judgment.
-func (r *Runner) followPass(ctx context.Context, p Project, rt policy.Routine, run int) (outcome, note string, err error) {
+func (r *upkeep) followPass(ctx context.Context, p Project, rt policy.Routine, run int) (outcome, note string, err error) {
 	if r.Follow == nil {
 		return "", "", terminalError("routine %s: the follow pass needs a factoryd wired for it, and this one is not", rt.Name)
 	}
@@ -193,7 +193,7 @@ func (s storeReader) FileCopy(f pins.File) ([]byte, error) {
 }
 
 // followBehind runs the follow program over main's tree as the bot.
-func (r *Runner) followBehind(ctx context.Context, p Project) (mainTree, error) {
+func (r *upkeep) followBehind(ctx context.Context, p Project) (mainTree, error) {
 	repo := p.Repo()
 	head, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, prBase)
 	if err != nil {
@@ -222,7 +222,7 @@ var (
 // else the report line that names the first one it lacks: the bump copies
 // each new version into the store before its pull request, and a reference
 // the copy did not reach has no pull request to move to.
-func (r *Runner) storeLacks(ctx context.Context, tree mainTree, res follow.Result) (string, error) {
+func (r *upkeep) storeLacks(ctx context.Context, tree mainTree, res follow.Result) (string, error) {
 	targets, err := follow.Targets(tree.files, res.Moves)
 	if err != nil {
 		return "", terminalError("the follow program refuses main at %s: %v", ShortSHA(tree.head), err)
@@ -247,7 +247,7 @@ func (r *Runner) storeLacks(ctx context.Context, tree mainTree, res follow.Resul
 // storeHolds is the store's answer for t (follow.HTTPStore.Holds): it asks
 // up to followStoreTries times while the answer is neither nil nor
 // follow.ErrMissing. stop is the wait's error when the run ends meanwhile.
-func (r *Runner) storeHolds(ctx context.Context, s follow.HTTPStore, t follow.Target) (answer, stop error) {
+func (r *upkeep) storeHolds(ctx context.Context, s follow.HTTPStore, t follow.Target) (answer, stop error) {
 	for try := 1; ; try++ {
 		if answer = s.Holds(t); answer == nil || errors.Is(answer, follow.ErrMissing) || try == followStoreTries {
 			return answer, nil
@@ -270,7 +270,7 @@ func countLane(parts []policy.Part, lane string) int {
 
 // followStore is the store of the outside files and images, which the bot
 // reads as it reads the code.
-func (r *Runner) followStore() follow.HTTPStore {
+func (r *upkeep) followStore() follow.HTTPStore {
 	return follow.HTTPStore{Base: r.forgejo.BaseURL, User: r.forgejo.BotUser, Password: r.forgejo.BotPassword, Client: r.forgejo.HTTP}
 }
 
@@ -309,7 +309,7 @@ func movesText(moves []follow.Move) []string {
 // startMove carries part res of project p to its pull request, unless
 // adopt names the open one of an attempt that stopped before its workflow
 // started, and starts the workflow that moves it on.
-func (r *Runner) startMove(ctx context.Context, p Project, rt policy.Routine, run int, res follow.Result, branch string, adopt *PullRequestRef) (FollowMoveInput, error) {
+func (r *upkeep) startMove(ctx context.Context, p Project, rt policy.Routine, run int, res follow.Result, branch string, adopt *PullRequestRef) (FollowMoveInput, error) {
 	repo, fork := p.Repo(), r.forgejo.Fork(p.Repo())
 	in := FollowMoveInput{Project: p.Name, Routine: rt.Name, Run: run, Part: res.Part.Name, Lane: res.Part.Lane, Notes: res.Part.Notes, After: res.Part.After}
 	in.Moves = movesText(res.Moves)
@@ -365,7 +365,7 @@ func followBody(in FollowMoveInput) string {
 // adoptable refuses an open pull request of an attempt whose head is not what
 // the program writes for the target: its files are not exactly the changes,
 // or a file differs in a byte. Such a head was pushed by someone else.
-func (r *Runner) adoptable(ctx context.Context, repo, fork Repo, pr *PullRequestRef, changes map[string][]byte) error {
+func (r *upkeep) adoptable(ctx context.Context, repo, fork Repo, pr *PullRequestRef, changes map[string][]byte) error {
 	files, err := r.forgejo.PullRequestFiles(ctx, repo.Owner, repo.Name, pr.Number)
 	if err != nil {
 		return err

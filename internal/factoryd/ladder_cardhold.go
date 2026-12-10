@@ -145,7 +145,7 @@ func releaseName(ctx context.Context, store interface {
 
 // holdFact is card t's hold as a case fact (CaseFacts.Hold), "" when no
 // hold holds it.
-func (r *Runner) holdFact(ctx context.Context, t Task) (string, error) {
+func (r *ladder) holdFact(ctx context.Context, t Task) (string, error) {
 	if !t.Held() {
 		return "", nil
 	}
@@ -259,7 +259,7 @@ const HoldAskWait = 10 * time.Minute
 // however the press's own request ends; one between sessions, or one that
 // took no ask by then, is signalled (SignalHeld), so a wait that holds its
 // slot ends. Held false: the card is in no state to take a hold.
-func (r *Runner) HoldCard(ctx context.Context, id, release, reason, by string) (HoldResult, error) {
+func (r *ladder) HoldCard(ctx context.Context, id, release, reason, by string) (HoldResult, error) {
 	t, ok, err := r.store.Task(ctx, id)
 	if err != nil || !ok {
 		return HoldResult{}, err
@@ -296,7 +296,7 @@ func holdAsk(h CardHold) AgentAsk {
 // ReleaseCardHold ends card id's hold for a human and wakes the card: a
 // queued one through the work bound's pull, one in waiting-deps by
 // dep_ended. False: it holds none.
-func (r *Runner) ReleaseCardHold(ctx context.Context, id string) (bool, error) {
+func (r *ladder) ReleaseCardHold(ctx context.Context, id string) (bool, error) {
 	t, ok, err := r.store.Task(ctx, id)
 	if err != nil || !ok {
 		return false, err
@@ -321,7 +321,7 @@ func (r *Runner) ReleaseCardHold(ctx context.Context, id string) (bool, error) {
 // card, on the opened card. A kept key keeps the card, started or not, held,
 // and gives it the revision's entry for that key. Once the human closed it,
 // replanFindings asks for its key to be left out.
-func (r *Runner) heldFindings(ctx context.Context, st replanState, next Plan) ([]string, error) {
+func (r *ladder) heldFindings(ctx context.Context, st replanState, next Plan) ([]string, error) {
 	var found []string
 	for _, k := range st.old {
 		if !k.Held() || k.PlanKey == "" || slices.ContainsFunc(next.Cards, func(c PlanCard) bool { return c.Key == k.PlanKey }) {

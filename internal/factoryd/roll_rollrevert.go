@@ -35,7 +35,7 @@ type RollReverted struct {
 // WatchRoll is the watch time that follows a confirmed rollout: from the
 // time it was confirmed until window passed, the smoke checks and the
 // alerts of the factory's namespace. It answers at once what it finds.
-func (r *Runner) WatchRoll(ctx context.Context, taskID string, from time.Time, window time.Duration) (RollWatched, error) {
+func (r *roll) WatchRoll(ctx context.Context, taskID string, from time.Time, window time.Duration) (RollWatched, error) {
 	until, strikes := from.Add(window), 0
 	for {
 		if why := r.rollSmoke(ctx); why != "" {
@@ -69,7 +69,7 @@ func (r *Runner) WatchRoll(ctx context.Context, taskID string, from time.Time, w
 // the gateway answers its health path through its Service and the
 // dependency probes pass. A model call is no part of it: a provider that
 // has no credit is no fault of a roll.
-func (r *Runner) rollSmoke(ctx context.Context) string {
+func (r *roll) rollSmoke(ctx context.Context) string {
 	if r.supervisor != nil && r.supervisor.GatewayURL != "" {
 		if why := r.gatewayHealthy(ctx); why != "" {
 			return why
@@ -83,7 +83,7 @@ func (r *Runner) rollSmoke(ctx context.Context) string {
 	return ""
 }
 
-func (r *Runner) gatewayHealthy(ctx context.Context) string {
+func (r *roll) gatewayHealthy(ctx context.Context) string {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, r.supervisor.GatewayURL+"/healthz", nil) // #nosec G107 G704 -- the host is the configured GatewayURL
@@ -108,7 +108,7 @@ func (r *Runner) gatewayHealthy(ctx context.Context) string {
 // RevertRoll takes the merged pull request pr of the roll task back: the
 // revert goes to a pull request of the bot, which is checked and merged.
 // why, the roll's failure, is its text.
-func (r *Runner) RevertRoll(ctx context.Context, taskID string, pr int64, why string) (RollReverted, error) {
+func (r *roll) RevertRoll(ctx context.Context, taskID string, pr int64, why string) (RollReverted, error) {
 	_, repo, err := r.task(ctx, taskID)
 	if err != nil {
 		return RollReverted{}, err

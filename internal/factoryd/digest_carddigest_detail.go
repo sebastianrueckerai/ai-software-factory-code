@@ -31,7 +31,7 @@ type TranscriptPointer func(session string, n int) string
 // store, a funding event's detail.
 // n is the step's number before the fold; one the digest lacks is ErrNoStep, which names cardRead,
 // the caller's tool that reads the digest with its numbers.
-func (r *Runner) CardStep(ctx context.Context, taskID string, n int, cardRead string, transcript TranscriptPointer) (string, error) {
+func (r *digest) CardStep(ctx context.Context, taskID string, n int, cardRead string, transcript TranscriptPointer) (string, error) {
 	rows, err := r.readCard(ctx, taskID)
 	if err != nil {
 		return "", err
@@ -162,7 +162,7 @@ func sessionDetail(b *strings.Builder, id string, lines [][]byte, start time.Tim
 
 // askDetail is the ask's five parts, the answer that came before the next
 // ask, and its case with the case's steps.
-func (r *Runner) askDetail(ctx context.Context, b *strings.Builder, s DigestStep, rows cardRows) error {
+func (r *digest) askDetail(ctx context.Context, b *strings.Builder, s DigestStep, rows cardRows) error {
 	i := eventIndex(rows.events, s.Ref.Event)
 	if i < 0 {
 		return nil

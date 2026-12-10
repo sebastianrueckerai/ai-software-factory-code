@@ -143,7 +143,7 @@ const cardDigestEvents = 5000
 
 // CardDigest builds task taskID's digest; ErrNotFound when there is no
 // such task. A card with no timeline object digests from its rows alone.
-func (r *Runner) CardDigest(ctx context.Context, taskID string) (CardDigest, error) {
+func (r *digest) CardDigest(ctx context.Context, taskID string) (CardDigest, error) {
 	rows, err := r.readCard(ctx, taskID)
 	if err != nil {
 		return CardDigest{}, err
@@ -190,7 +190,7 @@ func slotWaiter(t Task) bool {
 
 // readCard reads task taskID's rows; ErrNotFound when there is no such
 // task.
-func (r *Runner) readCard(ctx context.Context, taskID string) (cardRows, error) {
+func (r *digest) readCard(ctx context.Context, taskID string) (cardRows, error) {
 	t, ok, err := r.store.Task(ctx, taskID)
 	if err != nil {
 		return cardRows{}, err
@@ -290,7 +290,7 @@ func (r *Runner) readCard(ctx context.Context, taskID string) (cardRows, error) 
 }
 
 // cardDigest builds the digest of the card rows hold.
-func (r *Runner) cardDigest(ctx context.Context, rows cardRows) (CardDigest, error) {
+func (r *digest) cardDigest(ctx context.Context, rows cardRows) (CardDigest, error) {
 	t := rows.task
 	head, err := r.digestHead(ctx, t, rows.events)
 	if err != nil {
@@ -344,7 +344,7 @@ func (r *Runner) cardDigest(ctx context.Context, rows cardRows) (CardDigest, err
 
 // digestHead is card t's head. Its events, oldest first, give its
 // status's since.
-func (r *Runner) digestHead(ctx context.Context, t Task, events []Event) (DigestHead, error) {
+func (r *digest) digestHead(ctx context.Context, t Task, events []Event) (DigestHead, error) {
 	h := DigestHead{Issue: int(t.IssueNumber), BudgetEUR: t.BudgetEUR, SpentEUR: t.SpentEUR, SlotHeld: HoldsSlot(t),
 		Status: t.Status, Gate: t.Gate, StatusSince: t.CreatedAt, QueueReason: t.QueueReason, QueueSince: t.QueueSince}
 	if t.GateSince != nil {

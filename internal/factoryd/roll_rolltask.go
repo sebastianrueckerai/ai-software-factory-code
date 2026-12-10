@@ -1595,7 +1595,7 @@ func (r *Roller) fold(ctx context.Context, open Task, req RollRequest) error {
 // roll holds main's files, the roll ends (endMoved). With nothing to write
 // and main's files unmoved it returns the branch head as it is. It is the
 // roll's only work: no session, no sandbox, no model.
-func (r *Runner) RollCommit(ctx context.Context, taskID string) (string, error) {
+func (r *roll) RollCommit(ctx context.Context, taskID string) (string, error) {
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
 		return "", err
@@ -1846,7 +1846,7 @@ func movedWhy(ctx context.Context, f *Forgejo, repo Repo, files []string) string
 
 // pinsMoved reads whether main changed a file a roll edits since the commit
 // its branch is cut at.
-func (r *Runner) pinsMoved(ctx context.Context, repo Repo, cut string) (bool, error) {
+func (r *roll) pinsMoved(ctx context.Context, repo Repo, cut string) (bool, error) {
 	if cut == "" {
 		return false, nil
 	}
@@ -1865,7 +1865,7 @@ func (r *Runner) pinsMoved(ctx context.Context, repo Repo, cut string) (bool, er
 // on main a run's commit descends from every older run's. dropped are the
 // newer runs' requests, whose commits the cut lacks. No request has a
 // commit to be cut at: at is "".
-func (r *Runner) rollCut(ctx context.Context, repo Repo, reqs []RollRequest) (at string, cut RollRequest, carried, dropped []RollRequest, err error) {
+func (r *roll) rollCut(ctx context.Context, repo Repo, reqs []RollRequest) (at string, cut RollRequest, carried, dropped []RollRequest, err error) {
 	m, err := readMain(ctx, r.forgejo, repo)
 	if err != nil {
 		return "", RollRequest{}, nil, nil, err
@@ -1891,7 +1891,7 @@ func (r *Runner) rollCut(ctx context.Context, repo Repo, reqs []RollRequest) (at
 // attempt's request goes and its commit is unjudged again, a retry's goes
 // back to the failed attempt it overwrote, which keeps its place on the
 // ladder and stays seen.
-func (r *Runner) takeBack(ctx context.Context, repo Repo, t Task, reqs []RollRequest, state, why string) error {
+func (r *roll) takeBack(ctx context.Context, repo Repo, t Task, reqs []RollRequest, state, why string) error {
 	for _, req := range reqs {
 		if err := r.forgejo.CreateCommitStatus(ctx, repo.Owner, repo.Name, req.SHA,
 			CommitStatus{State: state, Context: rollStatusContext, Description: textutil.Truncate("held: "+why, 200)}); err != nil {
@@ -1908,7 +1908,7 @@ func (r *Runner) takeBack(ctx context.Context, repo Repo, t Task, reqs []RollReq
 // card having merged while it was open: none of its runs holds main's
 // files. Its requests are taken back (takeBack), so the next run that holds
 // main's files rolls and the end counts no failed attempt.
-func (r *Runner) endMoved(ctx context.Context, repo Repo, t Task, reqs []RollRequest) error {
+func (r *roll) endMoved(ctx context.Context, repo Repo, t Task, reqs []RollRequest) error {
 	m, err := readMain(ctx, r.forgejo, repo)
 	if err != nil {
 		return err
@@ -1928,7 +1928,7 @@ func (r *Runner) endMoved(ctx context.Context, repo Repo, t Task, reqs []RollReq
 // no roll changes FACTORY_COMMIT alone. It closes the roll's pull request
 // and marks the requests the cut carries with the roll, so they settle live
 // when the task ends done (versionRollNothing), and answers nothing to roll.
-func (r *Runner) nothingToRoll(ctx context.Context, repo Repo, t Task, cut RollRequest, carried []RollRequest, head string) error {
+func (r *roll) nothingToRoll(ctx context.Context, repo Repo, t Task, cut RollRequest, carried []RollRequest, head string) error {
 	why := fmt.Sprintf("nothing to roll: the images of %s are main's pins, every one", ShortSHA(cut.SHA))
 	if t.PRNumber != 0 {
 		if st, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, t.PRNumber); err != nil {
@@ -1962,7 +1962,7 @@ func ShortSHA(sha string) string {
 // summary, is filed for it, which the roll card names. reqs, the requests
 // the cut carries, are marked with the commit. It returns the fresh branch
 // head.
-func (r *Runner) refile(ctx context.Context, t Task, repo, fork Repo, branch, at string, cut RollRequest, reqs []RollRequest) (string, error) {
+func (r *roll) refile(ctx context.Context, t Task, repo, fork Repo, branch, at string, cut RollRequest, reqs []RollRequest) (string, error) {
 	changes, err := r.rollEdits(ctx, fork, at, cut)
 	if err != nil {
 		return "", err
@@ -2029,7 +2029,7 @@ func rollSHAs(reqs []RollRequest) []string {
 // on fork, where the branch is cut, to cut's own build: each digest its
 // request names, and FACTORY_COMMIT the cut, the commit the pinned images
 // come from. Only the files whose content changes, in rollFileNames' order.
-func (r *Runner) rollEdits(ctx context.Context, fork Repo, at string, cut RollRequest) ([]FileChange, error) {
+func (r *roll) rollEdits(ctx context.Context, fork Repo, at string, cut RollRequest) ([]FileChange, error) {
 	var changes []FileChange
 	for _, path := range rollFileNames() {
 		was, blob, err := r.forgejo.FileContent(ctx, fork.Owner, fork.Name, at, path)
@@ -2058,7 +2058,7 @@ func (r *Runner) rollEdits(ctx context.Context, fork Repo, at string, cut RollRe
 
 // emptyOn reports whether head is a commit that changes no file and whose
 // one parent is base.
-func (r *Runner) emptyOn(ctx context.Context, fork Repo, head, base string) (bool, error) {
+func (r *roll) emptyOn(ctx context.Context, fork Repo, head, base string) (bool, error) {
 	parents, err := r.forgejo.CommitParents(ctx, fork.Owner, fork.Name, head)
 	if err != nil || !slices.Equal(parents, []string{base}) {
 		return false, err
@@ -2073,7 +2073,7 @@ func (r *Runner) emptyOn(ctx context.Context, fork Repo, head, base string) (boo
 // they hold exactly what rollEdits makes of them. Nothing else on the
 // branch is factoryd's: a roll takes no queue turn, so no sync merges main
 // into it.
-func (r *Runner) ownCommit(ctx context.Context, fork Repo, head, at string, cut RollRequest) (bool, error) {
+func (r *roll) ownCommit(ctx context.Context, fork Repo, head, at string, cut RollRequest) (bool, error) {
 	parents, err := r.forgejo.CommitParents(ctx, fork.Owner, fork.Name, head)
 	if err != nil || !slices.Equal(parents, []string{at}) {
 		return false, err
@@ -2120,7 +2120,7 @@ type RolloutResult struct {
 // it — or the bound passes, when it answers Confirmed: false. A
 // transient error keeps the wait; a factoryd that stops has the next
 // one take the wait over from its heartbeat.
-func (r *Runner) AwaitRollout(ctx context.Context, taskID string, pr int64, bound time.Duration) (RolloutResult, error) {
+func (r *roll) AwaitRollout(ctx context.Context, taskID string, pr int64, bound time.Duration) (RolloutResult, error) {
 	_, repo, err := r.task(ctx, taskID)
 	if err != nil {
 		return RolloutResult{}, err
@@ -2155,7 +2155,7 @@ func (r *Runner) AwaitRollout(ctx context.Context, taskID string, pr int64, boun
 // Deployment and is available after Flux applied it. names are the
 // Deployments that went live; a merge Forgejo has not answered yet is
 // simply not confirmed yet.
-func (r *Runner) rolloutConfirmed(ctx context.Context, repo Repo, pr int64) (confirmed bool, names []string, err error) {
+func (r *roll) rolloutConfirmed(ctx context.Context, repo Repo, pr int64) (confirmed bool, names []string, err error) {
 	state, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, pr)
 	if err != nil {
 		return false, nil, err
@@ -2217,7 +2217,7 @@ func liveDeployments(ctx context.Context, kube DeploymentReader, namespace strin
 }
 
 // rollRefAt is a roll target's pinned reference in its file at ref.
-func (r *Runner) rollRefAt(ctx context.Context, repo Repo, ref string, t RollTarget) (string, error) {
+func (r *roll) rollRefAt(ctx context.Context, repo Repo, ref string, t RollTarget) (string, error) {
 	raw, err := r.forgejo.FileAt(ctx, repo.Owner, repo.Name, ref, t.File)
 	if err != nil {
 		return "", err

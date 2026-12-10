@@ -751,7 +751,7 @@ func (i *Imager) verify(ctx context.Context, repository, digest string) error {
 
 // verifyProjectImage is nil when project's image at digest carries a
 // signature by the images key: a pod runs a project image only then.
-func (r *Runner) verifyProjectImage(ctx context.Context, project, image, digest string) error {
+func (r *upkeep) verifyProjectImage(ctx context.Context, project, image, digest string) error {
 	if r.Imager == nil {
 		return errors.New("no imager is wired: no project image verifies")
 	}

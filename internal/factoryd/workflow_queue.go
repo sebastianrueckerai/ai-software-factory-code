@@ -165,7 +165,7 @@ func (s *PGStore) WaitingQueueHeads(ctx context.Context) ([]string, error) {
 // others is in gate merge-queue since it began to wait; the head records
 // its turn. A plan's card that groupWait holds back leaves the queue and
 // answers 1, in gate merge-queue too.
-func (r *Runner) EnterQueue(ctx context.Context, taskID string) (int, error) {
+func (r *flow) EnterQueue(ctx context.Context, taskID string) (int, error) {
 	t, _, err := r.task(ctx, taskID)
 	if err != nil {
 		return 0, err
@@ -222,7 +222,7 @@ func (r *Runner) EnterQueue(ctx context.Context, taskID string) (int, error) {
 // merge.groups one_at_a_time: the project's earliest open group, while
 // t's own group is not open on main. A card whose own group is open is
 // never held back, so two open groups never wait for each other.
-func (r *Runner) groupWait(ctx context.Context, t Task) (Group, bool, error) {
+func (r *flow) groupWait(ctx context.Context, t Task) (Group, bool, error) {
 	if GroupOf(t) == t.ID {
 		return Group{}, false, nil
 	}
@@ -263,7 +263,7 @@ type SyncResult struct {
 // request pr as the bot, unless its merge base is main's head. from is the
 // head the task's stages passed: a retry after an update that went
 // through finds the branch up to date and still answers the move.
-func (r *Runner) SyncWithMain(ctx context.Context, taskID string, pr int64, from string) (SyncResult, error) {
+func (r *flow) SyncWithMain(ctx context.Context, taskID string, pr int64, from string) (SyncResult, error) {
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
 		return SyncResult{}, err
@@ -311,7 +311,7 @@ const maxOverlapNames = 100
 // that main changed between base and main. A pull request with more than
 // maxOverlapNames names is not read: every name counts as overlapping, so
 // the head's checks run again.
-func (r *Runner) syncOverlap(ctx context.Context, repo Repo, pr int64, base, main string) ([]string, error) {
+func (r *flow) syncOverlap(ctx context.Context, repo Repo, pr int64, base, main string) ([]string, error) {
 	files, err := r.forgejo.PullRequestFiles(ctx, repo.Owner, repo.Name, pr)
 	if err != nil {
 		return nil, err
@@ -342,13 +342,13 @@ func (r *Runner) syncOverlap(ctx context.Context, repo Repo, pr int64, base, mai
 
 // LeaveQueue is the activity that takes the task out of its project's
 // merge queue, why being the way out, and wakes the new head.
-func (r *Runner) LeaveQueue(ctx context.Context, taskID, why string) error {
+func (r *flow) LeaveQueue(ctx context.Context, taskID, why string) error {
 	_, err := r.leaveQueue(ctx, taskID, why)
 	return err
 }
 
 // leaveQueue answers whether the task left: it was in a queue.
-func (r *Runner) leaveQueue(ctx context.Context, taskID, why string) (bool, error) {
+func (r *flow) leaveQueue(ctx context.Context, taskID, why string) (bool, error) {
 	project, left, err := r.store.LeaveQueue(ctx, taskID)
 	if err != nil || !left {
 		return false, err
@@ -388,7 +388,7 @@ func signalQueueHeads(ctx context.Context, store interface {
 // held out of the queue for it asks again. A card behind others asks for
 // its place and waits on. The heal pass does not signal held cards: they
 // are no queue's head.
-func (r *Runner) wakeHeld(ctx context.Context, repository string) {
+func (r *flow) wakeHeld(ctx context.Context, repository string) {
 	cards, err := r.store.ListTasksByStatus(ctx, "in-review")
 	if err != nil {
 		log.Printf("wake the held cards of %s: %s", repository, maskedErr(err))
@@ -689,7 +689,7 @@ func (t *taskRun) leaveRed(turns, moves, reruns int, red []string) (v verdict, s
 // while the merge queue re-stages its red head:
 // an approval sent meanwhile finds no request open, and a green head gets
 // a new one.
-func (r *Runner) WithdrawApproval(ctx context.Context, taskID string) error {
+func (r *flow) WithdrawApproval(ctx context.Context, taskID string) error {
 	return r.store.ResolveApprovals(ctx, taskID, ApprovalMerge, "denied", FactoryDecider, approvalWithdrawn)
 }
 

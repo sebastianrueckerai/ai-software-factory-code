@@ -20,6 +20,6 @@ func (a AgentAsk) PgTrip(taskID string) TripInput {
 	return in
 }
 
-func (r *Runner) PgRequestLock(id string) *sync.Mutex { return r.requestLock(id) }
+func (r *ladder) PgRequestLock(id string) *sync.Mutex { return r.requestLock(id) }
 
-func (r *Runner) PgStore() Store { return r.store }
+func (r *ladder) PgStore() Store { return r.store }

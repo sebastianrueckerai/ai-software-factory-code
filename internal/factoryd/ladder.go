@@ -130,9 +130,9 @@ type resolver struct {
 	Name  string
 	Needs []string
 	Back  func(prior Case, f CaseFacts) bool
-	Fire  func(ctx context.Context, r *Runner, c Case, f CaseFacts) (*Resolution, error)
+	Fire  func(ctx context.Context, r *ladder, c Case, f CaseFacts) (*Resolution, error)
 	Took  func(c Case, f CaseFacts, res Resolution) string
-	Hold  func(ctx context.Context, r *Runner, c Case) (held bool, err error)
+	Hold  func(ctx context.Context, r *ladder, c Case) (held bool, err error)
 }
 
 // headKinds are the stops keyed on the card's head: the caps, the floor, the
@@ -150,7 +150,7 @@ func init() {
 	rung0 = []resolver{
 		// an open pull request whose head is green and approved goes to the
 		// approval again: no session is asked for
-		{Name: "route_approval", Needs: []string{"events", partialTimeline, "checks"}, Fire: func(_ context.Context, _ *Runner, c Case, f CaseFacts) (*Resolution, error) {
+		{Name: "route_approval", Needs: []string{"events", partialTimeline, "checks"}, Fire: func(_ context.Context, _ *ladder, c Case, f CaseFacts) (*Resolution, error) {
 			return rungZeroTakes(f, Resolution{Action: ActRouteApproval}), nil
 		}, Took: func(_ Case, f CaseFacts, _ Resolution) string {
 			found := "every check on head " + ShortSHA(f.Head) + " is green"
@@ -160,7 +160,7 @@ func init() {
 			return found + " and it still merges into main, so the factory sent it to the approval"
 		}},
 		// a red head's checks run again, once per head (RerunOnHead)
-		{Name: "rerun_checks", Needs: []string{"checks", partialTimeline, "cases"}, Fire: func(_ context.Context, _ *Runner, c Case, f CaseFacts) (*Resolution, error) {
+		{Name: "rerun_checks", Needs: []string{"checks", partialTimeline, "cases"}, Fire: func(_ context.Context, _ *ladder, c Case, f CaseFacts) (*Resolution, error) {
 			return rungZeroTakes(f, Resolution{Action: ActRerunChecks}), nil
 		}, Took: func(_ Case, f CaseFacts, _ Resolution) string {
 			return "a check on head " + ShortSHA(f.Head) + " failed, so the factory ran the checks again"
@@ -171,7 +171,7 @@ func init() {
 		// wait's to end
 		{Name: "wait_checks", Needs: []string{"checks", "cases"}, Back: func(prior Case, f CaseFacts) bool {
 			return f.Checks == "green" && prior.Resolution.Args["runner"] == true
-		}, Fire: func(_ context.Context, _ *Runner, c Case, f CaseFacts) (*Resolution, error) {
+		}, Fire: func(_ context.Context, _ *ladder, c Case, f CaseFacts) (*Resolution, error) {
 			switch {
 			case f.Checks == "green":
 				return rungZeroMay(f, Resolution{Action: ActWaitChecks})
@@ -190,7 +190,7 @@ func init() {
 		// and the same check (capLift) resumes the card here when it reads so
 		// first, its words the check's; a case that names no model has no
 		// session to weigh and waits for the run
-		{Name: "cap_wait", Needs: roomNeeds, Fire: func(ctx context.Context, r *Runner, c Case, f CaseFacts) (*Resolution, error) {
+		{Name: "cap_wait", Needs: roomNeeds, Fire: func(ctx context.Context, r *ladder, c Case, f CaseFacts) (*Resolution, error) {
 			model, _ := c.Facts["model"].(string)
 			if model == "" {
 				return nil, nil
@@ -211,7 +211,7 @@ func init() {
 		// gateway allowed since the stop opened, whichever card made it,
 		// says the provider answers again, and the card resumes; a stop that
 		// came back after that stays with the human (firing)
-		{Name: "provider_answers", Needs: roomNeeds, Fire: func(ctx context.Context, r *Runner, c Case, f CaseFacts) (*Resolution, error) {
+		{Name: "provider_answers", Needs: roomNeeds, Fire: func(ctx context.Context, r *ladder, c Case, f CaseFacts) (*Resolution, error) {
 			model, _ := c.Facts["model"].(string)
 			if model == "" {
 				return nil, nil
@@ -228,7 +228,7 @@ func init() {
 		// ended: a session of any card that started since the stop, with no
 		// session the platform ended since, says sessions run again, and the
 		// card resumes
-		{Name: "sessions_run", Needs: roomNeeds, Fire: func(ctx context.Context, r *Runner, c Case, f CaseFacts) (*Resolution, error) {
+		{Name: "sessions_run", Needs: roomNeeds, Fire: func(ctx context.Context, r *ladder, c Case, f CaseFacts) (*Resolution, error) {
 			n, err := r.store.SessionsStartedSince(ctx, c.OpenedAt)
 			if err != nil || n == 0 {
 				return nil, err
@@ -241,7 +241,7 @@ func init() {
 		// a failed dependency outside a plan is filed again once, and a retry
 		// that failed in turn goes to the human; one filed again outside the
 		// case puts the card back in the wait on what replaced it
-		{Name: "retry_dependency", Needs: []string{"dependencies"}, Fire: func(_ context.Context, _ *Runner, c Case, f CaseFacts) (*Resolution, error) {
+		{Name: "retry_dependency", Needs: []string{"dependencies"}, Fire: func(_ context.Context, _ *ladder, c Case, f CaseFacts) (*Resolution, error) {
 			if _, ok := retriedAs(f, c.StateKey); ok {
 				return rungZeroMay(f, Resolution{Action: ActRetry, Args: map[string]any{"task_id": c.StateKey}})
 			}
@@ -257,7 +257,7 @@ func init() {
 			return fmt.Sprintf("dependency #%d failed, so the factory filed it again", caseDep(c, f).Issue)
 		}},
 		// inside a plan, the failed dependency's work goes to the plan's planner
-		{Name: "impasse", Needs: []string{"dependencies"}, Fire: func(_ context.Context, _ *Runner, c Case, f CaseFacts) (*Resolution, error) {
+		{Name: "impasse", Needs: []string{"dependencies"}, Fire: func(_ context.Context, _ *ladder, c Case, f CaseFacts) (*Resolution, error) {
 			d := caseDep(c, f)
 			if f.Plan == "" || d == nil {
 				return nil, nil
@@ -269,7 +269,7 @@ func init() {
 		// the monitor's issue_open_after_end, which the monitor raises only
 		// where Finish closes the issue: rung 0 closes it on the ended card, as
 		// the heal closes it
-		{Name: "close_ended", Fire: func(_ context.Context, _ *Runner, c Case, f CaseFacts) (*Resolution, error) {
+		{Name: "close_ended", Fire: func(_ context.Context, _ *ladder, c Case, f CaseFacts) (*Resolution, error) {
 			if c.Facts["flag"] != "issue_open_after_end" || f.Final == "" {
 				return nil, nil
 			}
@@ -278,7 +278,7 @@ func init() {
 		// the monitor's wait_over_bound on a rung that did not answer: the
 		// card's steps past their bound end as ExpireSteps ends one, and that
 		// ends the case, with no face: the steps' hand-up is the record
-		{Name: "expire_step", Fire: func(ctx context.Context, r *Runner, c Case, _ CaseFacts) (*Resolution, error) {
+		{Name: "expire_step", Fire: func(ctx context.Context, r *ladder, c Case, _ CaseFacts) (*Resolution, error) {
 			if c.Facts["flag"] != "wait_over_bound" || c.Facts["wait"] != "rung_answer" {
 				return nil, nil
 			}
@@ -294,13 +294,13 @@ func init() {
 		}, Took: func(_ Case, _ CaseFacts, res Resolution) string { return res.Note }},
 		// a plan's criteria case whose gate last judged another head than
 		// main's: the gate runs once more on main, and the case waits for it
-		{Name: "rerun_criteria_gate", Hold: func(ctx context.Context, r *Runner, c Case) (bool, error) {
+		{Name: "rerun_criteria_gate", Hold: func(ctx context.Context, r *ladder, c Case) (bool, error) {
 			return r.rerunCriteriaGate(ctx, c)
 		}},
 		// a stop that would ask a human what the chat's open ask about the
 		// card or its plan asks already: the card waits on that ask, and goes
 		// on with its answer
-		{Name: "wait_on_ask", Hold: func(ctx context.Context, r *Runner, c Case) (bool, error) {
+		{Name: "wait_on_ask", Hold: func(ctx context.Context, r *ladder, c Case) (bool, error) {
 			return r.waitOnAsk(ctx, c)
 		}},
 	}
@@ -311,7 +311,7 @@ func init() {
 // rung that did not answer and its bound, or the choice it took since,
 // after which the card still waits. A step its rung ended meanwhile keeps
 // its own end.
-func (r *Runner) expireCardSteps(ctx context.Context, taskID string) ([]string, error) {
+func (r *ladder) expireCardSteps(ctx context.Context, taskID string) ([]string, error) {
 	expired := []CaseStep{}
 	cases, err := r.store.OpenCasesOf(ctx, taskID)
 	if err != nil {
@@ -415,7 +415,7 @@ func caseDep(c Case, f CaseFacts) *DepFact {
 // climbs it when it has no face yet, and with none opens the stop the card
 // asked last as its own case again, which climbs (healedTrip). An attempt
 // after the first takes what the attempts before left (retriedTrip).
-func (r *Runner) OpenTrip(ctx context.Context, in TripInput, at tripAttempt) (TripOutcome, error) {
+func (r *ladder) OpenTrip(ctx context.Context, in TripInput, at tripAttempt) (TripOutcome, error) {
 	t, _, err := r.task(ctx, in.TaskID)
 	if err != nil {
 		return TripOutcome{}, err
@@ -481,7 +481,7 @@ func (r *Runner) OpenTrip(ctx context.Context, in TripInput, at tripAttempt) (Tr
 // waitsOnRung is the trip that finds case c open with rung 1 or rung 2 at
 // work on it: a step of rung 0 says the same stop came again, and the case
 // stays with that rung, which starts no second conversation.
-func (r *Runner) waitsOnRung(ctx context.Context, c Case) (TripOutcome, bool, error) {
+func (r *ladder) waitsOnRung(ctx context.Context, c Case) (TripOutcome, bool, error) {
 	rung, err := r.rungWorks(ctx, c)
 	if err != nil || rung == 0 {
 		return TripOutcome{}, false, err
@@ -506,7 +506,7 @@ func (r *Runner) waitsOnRung(ctx context.Context, c Case) (TripOutcome, bool, er
 // The card keeps its status while a rung works: only the face moves it. A
 // case at the human climbs nowhere, but rung 2's hand-up on it faces it
 // again, unless no rung judged it, and its face stands.
-func (r *Runner) Climb(ctx context.Context, t Task, c Case, f CaseFacts, from int, found string) (TripOutcome, error) {
+func (r *ladder) Climb(ctx context.Context, t Task, c Case, f CaseFacts, from int, found string) (TripOutcome, error) {
 	if c.Kind == CaseWakeReply {
 		// the reply text stands in the human's thread already: a read that
 		// did not answer leaves it there
@@ -609,7 +609,7 @@ func (r *Runner) Climb(ctx context.Context, t Task, c Case, f CaseFacts, from in
 // rung 1 conversation because the judgment budget is spent: the one money
 // case is filed, the case says so, and a step of rung 0 says why. Nil when
 // rung 1 may take the case: money is left, or rung 1 judged it already.
-func (r *Runner) spentJudgment(ctx context.Context, t Task, c Case) (*HandUp, error) {
+func (r *ladder) spentJudgment(ctx context.Context, t Task, c Case) (*HandUp, error) {
 	steps, err := r.store.CaseSteps(ctx, c.ID)
 	if err != nil || slices.ContainsFunc(steps, func(s CaseStep) bool { return s.Rung == 1 }) {
 		return nil, err
@@ -622,7 +622,7 @@ func (r *Runner) spentJudgment(ctx context.Context, t Task, c Case) (*HandUp, er
 
 // unreadJudgment is the hand-up of case c of card t, whose repository names
 // no project, so no judgment budget can be read and no rung judges it.
-func (r *Runner) unreadJudgment(ctx context.Context, t Task, c Case, steps []CaseStep) (*HandUp, error) {
+func (r *ladder) unreadJudgment(ctx context.Context, t Task, c Case, steps []CaseStep) (*HandUp, error) {
 	found := r.scrub(fmt.Sprintf("%s: repository %s names no project, so its judgment budget cannot be read", markJudgmentUnread, t.Repository))
 	seen := r.scrub(fmt.Sprintf("The factory agent did not judge it: %s names no project, so the factory cannot read its judgment budget.", t.Repository))
 	return r.notJudged(ctx, c, steps, markJudgmentUnread, found, seen)
@@ -631,7 +631,7 @@ func (r *Runner) unreadJudgment(ctx context.Context, t Task, c Case, steps []Cas
 // notJudged is the hand-up of case c, which no rung judged, with mark,
 // which says why: a step of rung 0 found found, and the agent's view on
 // the face says seen.
-func (r *Runner) notJudged(ctx context.Context, c Case, steps []CaseStep, mark, found, seen string) (*HandUp, error) {
+func (r *ladder) notJudged(ctx context.Context, c Case, steps []CaseStep, mark, found, seen string) (*HandUp, error) {
 	return &HandUp{Found: seen, Mark: mark}, r.stepOnce(ctx, c, steps, mark, found)
 }
 
@@ -642,7 +642,7 @@ func (r *Runner) notJudged(ctx context.Context, c Case, steps []CaseStep, mark, 
 // with a rung that judged beside a refused one, the face is the judging
 // rung's work with a line for the refused rung. up, the hand-up the steps
 // make, stays with no refused step or none that judged.
-func (r *Runner) refusedUp(ctx context.Context, c Case, steps []CaseStep, up *HandUp) (unjudged, face *HandUp, err error) {
+func (r *ladder) refusedUp(ctx context.Context, c Case, steps []CaseStep, up *HandUp) (unjudged, face *HandUp, err error) {
 	var refused []CaseStep
 	kept := slices.DeleteFunc(slices.Clone(steps), func(s CaseStep) bool {
 		if (s.Rung == 1 || s.Rung == 2) && strings.HasPrefix(s.Found, markProviderRefused) {
@@ -689,7 +689,7 @@ const noJudgmentLine = "The factory agent did not judge it: the judgment budget 
 // on model: nil when the chat task holds the money one call needs. A case no
 // rung judged is marked; one a rung judged is not, and the hand-up carries
 // noJudgmentLine instead.
-func (r *Runner) judgmentSpent(ctx context.Context, t Task, c Case, model string) (*HandUp, error) {
+func (r *ladder) judgmentSpent(ctx context.Context, t Task, c Case, model string) (*HandUp, error) {
 	steps, err := r.store.CaseSteps(ctx, c.ID)
 	if err != nil {
 		return nil, err
@@ -725,7 +725,7 @@ func (r *Runner) judgmentSpent(ctx context.Context, t Task, c Case, model string
 // judged carries the line instead. Nil when the caps leave the call room,
 // or no price or headroom is read: the rung then runs, and its own call
 // meets the caps at the gateway.
-func (r *Runner) capRefusesJudgment(ctx context.Context, c Case, steps []CaseStep, chat Task, model string) (*HandUp, error) {
+func (r *ladder) capRefusesJudgment(ctx context.Context, c Case, steps []CaseStep, chat Task, model string) (*HandUp, error) {
 	if r.cfg.Prices == nil {
 		return nil, nil
 	}
@@ -756,7 +756,7 @@ func (r *Runner) capRefusesJudgment(ctx context.Context, c Case, steps []CaseSte
 
 // stepOnce appends found as a step of rung 0 on case c unless one of steps
 // begins with prefix already: a retried trip adds none.
-func (r *Runner) stepOnce(ctx context.Context, c Case, steps []CaseStep, prefix, found string) error {
+func (r *ladder) stepOnce(ctx context.Context, c Case, steps []CaseStep, prefix, found string) error {
 	if slices.ContainsFunc(steps, func(s CaseStep) bool {
 		return s.Rung == 0 && (strings.HasPrefix(s.Found, prefix) || strings.HasPrefix(s.Found, markJudgmentSpent) || strings.HasPrefix(s.Found, noJudgmentLine))
 	}) {
@@ -769,7 +769,7 @@ func (r *Runner) stepOnce(ctx context.Context, c Case, steps []CaseStep, prefix,
 // FileJudgmentCard files the judgment budget's money card. A failure does
 // not hold the case from its human: the chat's stop at this budget is
 // recorded, which the card loop files from on its own.
-func (r *Runner) FileJudgmentCard(ctx context.Context, t Task, chat Task) {
+func (r *ladder) FileJudgmentCard(ctx context.Context, t Task, chat Task) {
 	if r.ChatBudget == nil {
 		return
 	}
@@ -802,7 +802,7 @@ func (r *Runner) FileJudgmentCard(ctx context.Context, t Task, chat Task) {
 
 // CountReached is the hand-up of a case rung 1 may not take because its
 // card has had the per-card count of rung 1 runs.
-func (r *Runner) CountReached(ctx context.Context, c Case, limit int) (*HandUp, error) {
+func (r *ladder) CountReached(ctx context.Context, c Case, limit int) (*HandUp, error) {
 	steps, err := r.store.CaseSteps(ctx, c.ID)
 	if err != nil {
 		return nil, err
@@ -828,7 +828,7 @@ var FacedBackoff = time.Second
 // failed send is tried again, with a doubling pause, up to facedTries times
 // or until ctx ends, and one that delivers ends the signal's pending row,
 // which the heal pass sends again until one does.
-func (r *Runner) signalFaced(ctx context.Context, taskID string, c Case, comment int64) {
+func (r *ladder) signalFaced(ctx context.Context, taskID string, c Case, comment int64) {
 	sig := facedSignal(c, comment)
 	pause := FacedBackoff
 	for try := 1; ; try++ {
@@ -880,7 +880,7 @@ func rungTwoTakes(c Case) bool {
 // (rungTwoWorked); a judgment budget that is spent, or unreadable on a
 // repository that names no project, starts nothing either and answers the
 // case's unjudged hand-up (spent).
-func (r *Runner) startRung2(ctx context.Context, t Task, c Case) (started bool, spent *HandUp, err error) {
+func (r *ladder) startRung2(ctx context.Context, t Task, c Case) (started bool, spent *HandUp, err error) {
 	if !rungTwoTakes(c) {
 		return false, nil, nil
 	}
@@ -914,7 +914,7 @@ func (r *Runner) startRung2(ctx context.Context, t Task, c Case) (started bool, 
 // step of rung 2, unless that one step is the model provider's refusal and
 // a call on big answered since, which gives the case to rung 2 once more.
 // Rung 2 works a case at most twice.
-func (r *Runner) rungTwoWorked(ctx context.Context, steps []CaseStep) (bool, error) {
+func (r *ladder) rungTwoWorked(ctx context.Context, steps []CaseStep) (bool, error) {
 	refused, ok := refusedRungTwo(steps)
 	if !ok {
 		return slices.ContainsFunc(steps, func(s CaseStep) bool { return s.Rung == 2 }), nil
@@ -958,7 +958,7 @@ func rungTwoMissed(steps []CaseStep) bool {
 // due ask off leaves its one step. The case stays at the human while rung 2
 // works it: rung 2's answer ends it through Act, its hand-up faces the human
 // again (Climb). A card that cannot wait for a human is the heal pass's.
-func (r *Runner) judgeAgain(ctx context.Context, c Case) error {
+func (r *ladder) judgeAgain(ctx context.Context, c Case) error {
 	if !rungTwoTakes(c) {
 		return nil
 	}
@@ -994,7 +994,7 @@ func asksAgain(c Case) int64 {
 }
 
 // rungOneJudges reports whether rung 1 takes the case c, on facts f.
-func (r *Runner) rungOneJudges(t Task, c Case, f CaseFacts) bool {
+func (r *ladder) rungOneJudges(t Task, c Case, f CaseFacts) bool {
 	if human, _ := humanOnly(c, f); human || kindRow(c.Kind).NoRung1 != "" || rungTwoFlag(c) {
 		return false
 	}
@@ -1003,7 +1003,7 @@ func (r *Runner) rungOneJudges(t Task, c Case, f CaseFacts) bool {
 
 // momentStep records a moment's own human answer on case c as rung 1's
 // step handed up, once: the check-in already judged the stop.
-func (r *Runner) momentStep(ctx context.Context, c Case) error {
+func (r *ladder) momentStep(ctx context.Context, c Case) error {
 	steps, err := r.store.CaseSteps(ctx, c.ID)
 	if err != nil || slices.ContainsFunc(steps, func(s CaseStep) bool { return s.Rung == 1 }) {
 		return err
@@ -1062,7 +1062,7 @@ type HandUp struct {
 // recommendation is the face's recommendation line for hand-up up, masked
 // and fenced as agent text: "" when the rung recommended no action or gave
 // no grounds. recommendedBy names its writer.
-func (r *Runner) recommendation(t Task, up *HandUp) string {
+func (r *ladder) recommendation(t Task, up *HandUp) string {
 	return up.recommendation(func(s string) string { return r.untrusted(t, s) }, r.scrub)
 }
 
@@ -1275,7 +1275,7 @@ func (e errNoWait) Error() string {
 // Face, and the case ends. s is the stop the face asks: its reason, and
 // Again for a case that asks its card's question again with no face of its
 // own (askedAgainOf).
-func (r *Runner) Face(ctx context.Context, t Task, c Case, s Stop, next string, choices []string, up *HandUp) (TripOutcome, error) {
+func (r *ladder) Face(ctx context.Context, t Task, c Case, s Stop, next string, choices []string, up *HandUp) (TripOutcome, error) {
 	live, err := r.store.CaseByID(ctx, c.ID)
 	if err != nil {
 		return TripOutcome{}, err
@@ -1302,7 +1302,7 @@ func (r *Runner) Face(ctx context.Context, t Task, c Case, s Stop, next string, 
 
 // ClimbExpired climbs the case of each step that ended expired, from the
 // step's rung, when its case is still open: the rung did not answer.
-func (r *Runner) ClimbExpired(ctx context.Context, steps []CaseStep) error {
+func (r *ladder) ClimbExpired(ctx context.Context, steps []CaseStep) error {
 	var errs []error
 	for _, st := range steps {
 		c, err := r.store.CaseByID(ctx, st.CaseID)
@@ -1342,7 +1342,7 @@ func (r *Runner) ClimbExpired(ctx context.Context, steps []CaseStep) error {
 // resolution taken, or nil and what rung 0 found, "" for a case a row
 // holds: a row Act refused or failed, or a hold that failed, hands the
 // case up with why, so rung 0 never keeps the human from being asked.
-func (r *Runner) rungZero(ctx context.Context, t Task, c Case, f CaseFacts, cases []Case) (*Resolution, string, error) {
+func (r *ladder) rungZero(ctx context.Context, t Task, c Case, f CaseFacts, cases []Case) (*Resolution, string, error) {
 	for _, row := range rung0 {
 		if row.Hold == nil || !row.tries(c) {
 			continue
@@ -1381,7 +1381,7 @@ func (r *Runner) rungZero(ctx context.Context, t Task, c Case, f CaseFacts, case
 // for the stop came back, unless the row takes such a stop (Back). With
 // none it answers what rung 0 found: "no resolver fits" when no row's fact
 // holds, else what kept each row from the case.
-func (r *Runner) firing(ctx context.Context, c Case, f CaseFacts, cases []Case) (resolver, *Resolution, string, error) {
+func (r *ladder) firing(ctx context.Context, c Case, f CaseFacts, cases []Case) (resolver, *Resolution, string, error) {
 	var priors []Case
 	for _, e := range cases {
 		if e.ID != c.ID && e.Kind == c.Kind && e.StateKey == c.StateKey && e.Status == CaseResolved && e.Resolution != nil && e.Resolution.Rung == 0 {
@@ -1436,7 +1436,7 @@ func firesOn(k CaseKind) bool {
 // and the retake pass checks that case once it is at the human. A check
 // that fails climbs on, as rung 0 does, so it never keeps the human from
 // being asked.
-func (r *Runner) causeGone(ctx context.Context, c Case) (*Resolution, error) {
+func (r *ladder) causeGone(ctx context.Context, c Case) (*Resolution, error) {
 	if !firesOn(c.Kind) {
 		return nil, nil
 	}
@@ -1460,7 +1460,7 @@ func (r *Runner) causeGone(ctx context.Context, c Case) (*Resolution, error) {
 // from the case, and an answer Act refuses, leave one step of rung 0 per
 // cause that says why the case still stands (keptStep). Nothing that fires
 // and an answer that came first write nothing and answer nil.
-func (r *Runner) retake(ctx context.Context, c Case) (*Resolution, error) {
+func (r *ladder) retake(ctx context.Context, c Case) (*Resolution, error) {
 	t, _, err := r.task(ctx, c.TaskID)
 	if err != nil {
 		return nil, err
@@ -1499,7 +1499,7 @@ func (r *Runner) retake(ctx context.Context, c Case) (*Resolution, error) {
 // keptStep is rung 0's step on case id that says what kept a row from it,
 // found, appended once per case and cause; a case no row's fact holds on
 // gets none.
-func (r *Runner) keptStep(ctx context.Context, id int64, found string) error {
+func (r *ladder) keptStep(ctx context.Context, id int64, found string) error {
 	if found == noRowFits {
 		return nil
 	}
@@ -1539,7 +1539,7 @@ func askedAgainFound(again string) string {
 // way the case takes the reason's step of rung 0, a trip under the gate's
 // mark (runGrants), and climbs from rung 0 with no resolver: the stop's
 // own rung 0 ran when it was first asked.
-func (r *Runner) healedTrip(ctx context.Context, t Task, in TripInput, trip string) (TripOutcome, error) {
+func (r *ladder) healedTrip(ctx context.Context, t Task, in TripInput, trip string) (TripOutcome, error) {
 	found := askedAgainFound(in.Again)
 	c, err := r.store.NewestAskCase(ctx, t.ID)
 	if err != nil {
@@ -1600,7 +1600,7 @@ func (r *Runner) healedTrip(ctx context.Context, t Task, in TripInput, trip stri
 // refreshDraftInfo swaps the draft note have in the info of the question
 // the card's newest ask put for note, so the face shows the draft as it is
 // now.
-func (r *Runner) refreshDraftInfo(ctx context.Context, taskID, have, note string) error {
+func (r *ladder) refreshDraftInfo(ctx context.Context, taskID, have, note string) error {
 	asks, err := r.store.AskAnchors(ctx, taskID)
 	if err != nil {
 		return err
@@ -1630,7 +1630,7 @@ func (r *Runner) refreshDraftInfo(ctx context.Context, taskID, have, note string
 // and the case that asked it: its newest ask's words, with that case's
 // kind, the facts of its kind and the typed facts of its question, else
 // in's own reason asking again as a case of kind other, and 0 for the case.
-func (r *Runner) restartedStop(ctx context.Context, t Task, in TripInput) (Stop, int64, error) {
+func (r *ladder) restartedStop(ctx context.Context, t Task, in TripInput) (Stop, int64, error) {
 	asks, err := r.store.AskAnchors(ctx, t.ID)
 	if err != nil {
 		return Stop{}, 0, err
@@ -1698,7 +1698,7 @@ func StopOfCase(c Case) Stop {
 // trip alone, not the key or the kind: rung 0's retry of a dependency moves
 // the key the trip reads, and a retry that runs on a newer binary may read
 // the stop as another kind than the attempt before it.
-func (r *Runner) retriedTrip(ctx context.Context, t Task, cases []Case, trip string) (TripOutcome, bool, error) {
+func (r *ladder) retriedTrip(ctx context.Context, t Task, cases []Case, trip string) (TripOutcome, bool, error) {
 	i := slices.IndexFunc(cases, func(c Case) bool { return c.Facts["trip"] == trip })
 	if i < 0 {
 		return TripOutcome{}, false, nil
@@ -1718,7 +1718,7 @@ func (r *Runner) retriedTrip(ctx context.Context, t Task, cases []Case, trip str
 // tripStep is rung 0's step on case id that found found and handed the
 // case up, appended once: not again when the case's last step is rung
 // 0's with the same words, as a retried trip would write it.
-func (r *Runner) tripStep(ctx context.Context, id int64, found string) error {
+func (r *ladder) tripStep(ctx context.Context, id int64, found string) error {
 	steps, err := r.store.CaseSteps(ctx, id)
 	if err != nil {
 		return err
@@ -1734,7 +1734,7 @@ func (r *Runner) tripStep(ctx context.Context, id int64, found string) error {
 // on rung 0 that found found and handed up, the card waiting on the human
 // unless c sits beside its run, and the comment of the case's newest ask,
 // which no new face follows.
-func (r *Runner) waitsAtHuman(ctx context.Context, t Task, c Case, found string) (TripOutcome, error) {
+func (r *ladder) waitsAtHuman(ctx context.Context, t Task, c Case, found string) (TripOutcome, error) {
 	if err := r.tripStep(ctx, c.ID, found); err != nil {
 		return TripOutcome{}, err
 	}
@@ -1753,7 +1753,7 @@ func (r *Runner) waitsAtHuman(ctx context.Context, t Task, c Case, found string)
 // f with the reason and in's extra facts, the money the card's for a stop
 // on its own budget, with what the next opening needs at the floor. The
 // case follows the card's newest ended one.
-func (r *Runner) tripCase(ctx context.Context, t Task, f CaseFacts, in TripInput) (Case, []Case, error) {
+func (r *ladder) tripCase(ctx context.Context, t Task, f CaseFacts, in TripInput) (Case, []Case, error) {
 	cases, err := r.store.CasesOf(ctx, t.ID)
 	if err != nil {
 		return Case{}, nil, err
@@ -2185,7 +2185,7 @@ func outlivesCard(c Case, t Task) bool {
 // on a case that has no face yet, and on a case at the human repeats the
 // face it had (repeatFace); its row names how it asks again. It returns the
 // comment's id: only later comments answer it.
-func (r *Runner) AskHuman(ctx context.Context, t Task, c Case, reason, again, next string, choices []string, up *HandUp) (int64, error) {
+func (r *ladder) AskHuman(ctx context.Context, t Task, c Case, reason, again, next string, choices []string, up *HandUp) (int64, error) {
 	beside := caseBesideRun(c, t)
 	repo, err := SplitRepo(t.Repository)
 	if err != nil {
@@ -2424,7 +2424,7 @@ func InfoRequestRow(t Task, f CaseFacts, reason string, words *AskFacts, comment
 // fencedChoices is case c with the agent's choices as a face shows them:
 // sanitised as every agent text, since a press posts one as the human's
 // answer.
-func (r *Runner) fencedChoices(t Task, c Case) Case {
+func (r *ladder) fencedChoices(t Task, c Case) Case {
 	raw := factStrings(c, "choices")
 	if len(raw) == 0 {
 		return c
@@ -2482,7 +2482,7 @@ func facesByComment(t Task, c Case) bool {
 
 // heldAsk is the held question_asked row of case c of card t: factoryd's
 // own human card's ask, which its face asks again; nil for any other case.
-func (r *Runner) heldAsk(ctx context.Context, t Task, c Case) map[string]any {
+func (r *ladder) heldAsk(ctx context.Context, t Task, c Case) map[string]any {
 	if t.Kind != "human" || c.ID == 0 {
 		return nil
 	}
@@ -2506,7 +2506,7 @@ func (r *Runner) heldAsk(ctx context.Context, t Task, c Case) map[string]any {
 // and the wait on a human. A face that failed after its issue
 // was filed takes that issue on again. A routine's run follows its card to
 // the issue.
-func (r *Runner) fileFace(ctx context.Context, t Task, repo Repo, held, face map[string]any) (Task, error) {
+func (r *ladder) fileFace(ctx context.Context, t Task, repo Repo, held, face map[string]any) (Task, error) {
 	q := *questionOfAsk(held)
 	str := func(k string) string { s, _ := face[k].(string); return s }
 	q.Info = strings.TrimSpace(q.Info + "\n\n" + str("info"))
@@ -2553,7 +2553,7 @@ var faceKeys = []string{"ask", "why", "story", "info", "recommendation", "recomm
 
 // repeatFace fills the face keys asked lacks from the newest ask of case c
 // that has them, so an ask repeated (a restart's) is a whole face too.
-func (r *Runner) repeatFace(ctx context.Context, t Task, c Case, asked map[string]any) {
+func (r *ladder) repeatFace(ctx context.Context, t Task, c Case, asked map[string]any) {
 	events, err := r.store.TaskEventsOfKind(ctx, t.ID, EventQuestionAsked, 20)
 	if err != nil {
 		log.Printf("task %s: the ask a repeated ask repeats: %v", t.ID, err)
@@ -2579,7 +2579,7 @@ func (r *Runner) repeatFace(ctx context.Context, t Task, c Case, asked map[strin
 
 // waitOnHuman moves card t to waiting-human, mirrored on its issue, unless
 // it waits there already.
-func (r *Runner) waitOnHuman(ctx context.Context, t Task) error {
+func (r *ladder) waitOnHuman(ctx context.Context, t Task) error {
 	if t.Status == "waiting-human" {
 		return nil
 	}
@@ -2601,7 +2601,7 @@ func (r *Runner) waitOnHuman(ctx context.Context, t Task) error {
 }
 
 // openTrip is OpenTrip's activity, on the activity's attempt.
-func (r *Runner) openTrip(ctx context.Context, in TripInput) (TripOutcome, error) {
+func (r *ladder) openTrip(ctx context.Context, in TripInput) (TripOutcome, error) {
 	info := activity.GetInfo(ctx)
 	return r.OpenTrip(ctx, in, tripAttempt{ID: info.WorkflowExecution.RunID + "/" + info.ActivityID, N: info.Attempt})
 }

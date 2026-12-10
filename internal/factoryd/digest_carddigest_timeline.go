@@ -66,7 +66,7 @@ type digestSession struct {
 // plan's session filed. A line of a kind the digest does not read, or one
 // it cannot parse, is skipped; the asks and approvals there are the
 // events' too, and come from them.
-func (r *Runner) timelineSteps(ctx context.Context, taskID string, tl []byte) ([]DigestStep, error) {
+func (r *digest) timelineSteps(ctx context.Context, taskID string, tl []byte) ([]DigestStep, error) {
 	out, sessions := lineSteps(r.Scrub, tl)
 	for i, s := range sessions {
 		var next *digestSession
@@ -240,7 +240,7 @@ func newestLine(tl []byte, step string) lineMark {
 // pushed, and its cost and calls from the task's audit rows between its
 // start and its end. A session with no end ran up to the next session's
 // start, next, or runs still when it is the last.
-func (r *Runner) sessionStep(ctx context.Context, taskID string, s, next *digestSession) (DigestStep, error) {
+func (r *digest) sessionStep(ctx context.Context, taskID string, s, next *digestSession) (DigestStep, error) {
 	end, outcome := s.end, strings.ReplaceAll(cmp.Or(s.outcome, "ended"), "_", " ")
 	switch {
 	case !end.IsZero():

@@ -356,7 +356,7 @@ const evidenceOutputCap = 600
 // as a verdict keeps it: its state and its description under the head's
 // commit. A head that holds no check of that name is refused, naming the
 // checks the head holds.
-func (r *Runner) checkEvidence(ctx context.Context, t Task, head, name string) (string, error) {
+func (r *proofs) checkEvidence(ctx context.Context, t Task, head, name string) (string, error) {
 	if head == "" {
 		return "", errors.New("the card has no head to read a check at")
 	}

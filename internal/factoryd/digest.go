@@ -82,14 +82,14 @@ const StepDigest = "digest"
 // after a halving, and a file that needs more is refused. The file's bytes
 // go to the model, never back to the session. Every refusal is one
 // sentence, and one inside a provider freeze adds what ends the freeze.
-func (r *Runner) DigestHandler(d Digester) http.HandlerFunc {
+func (r *digest) DigestHandler(d Digester) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) { r.serveDigest(w, req, d, policy.DigestBudget) }
 }
 
 // serveDigest answers one digest request under the time budget its reads
 // and parts share, which starts before the first read so that a call past
 // it always answers the budget's refusal.
-func (r *Runner) serveDigest(w http.ResponseWriter, req *http.Request, d Digester, budget time.Duration) {
+func (r *digest) serveDigest(w http.ResponseWriter, req *http.Request, d Digester, budget time.Duration) {
 	var in struct {
 		TaskID string `json:"task_id"`
 		Path   string `json:"path"`

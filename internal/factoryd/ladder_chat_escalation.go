@@ -345,7 +345,7 @@ const askRecheck = time.Minute
 // the answer its note (askEnd), within the case's hold, so a resume Act
 // refuses hands the case up with why. A card that does not run takes no
 // wait.
-func (r *Runner) waitOnAsk(ctx context.Context, c Case) (bool, error) {
+func (r *ladder) waitOnAsk(ctx context.Context, c Case) (bool, error) {
 	t, repo, err := r.task(ctx, c.TaskID)
 	if err != nil {
 		return false, err
@@ -412,7 +412,7 @@ func (r *Runner) waitOnAsk(ctx context.Context, c Case) (bool, error) {
 
 // openAskAbout is the oldest human card the chat filed about card t, about
 // its plan or about another card of its plan, whose ask waits on a human.
-func (r *Runner) openAskAbout(ctx context.Context, t Task) (Task, bool, error) {
+func (r *ladder) openAskAbout(ctx context.Context, t Task) (Task, bool, error) {
 	plan := ""
 	switch {
 	case t.PlanCard():
@@ -454,7 +454,7 @@ func (r *Runner) openAskAbout(ctx context.Context, t Task) (Task, bool, error) {
 // askEnd says whether the ask of human card h ended, and the note a card
 // that waited on it goes on with: who answered it and their words, or that
 // it ended with no answer.
-func (r *Runner) askEnd(ctx context.Context, h Task) (note string, over bool, err error) {
+func (r *ladder) askEnd(ctx context.Context, h Task) (note string, over bool, err error) {
 	cases, err := r.store.CasesOf(ctx, h.ID)
 	if err != nil {
 		return "", false, err

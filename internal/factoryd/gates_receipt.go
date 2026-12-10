@@ -122,7 +122,7 @@ type ReceiptAssessment struct {
 // decision) and the verdict rows (the judgement criteria's assessments).
 // It reads, never writes: the merge path stores what it builds
 // (PutMergeReceipt).
-func (r *Runner) BuildMergeReceipt(ctx context.Context, taskID string, pr int64) (MergeReceipt, error) {
+func (r *gates) BuildMergeReceipt(ctx context.Context, taskID string, pr int64) (MergeReceipt, error) {
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
 		return MergeReceipt{}, err
@@ -253,7 +253,7 @@ func caseDrawWords(ctx context.Context, events interface {
 // storeMergeReceipt builds the task's receipt and stores it, reporting
 // whether this call stored it: the first write stands, so a later call
 // stores nothing and answers false.
-func (r *Runner) storeMergeReceipt(ctx context.Context, taskID string, pr int64) (bool, error) {
+func (r *gates) storeMergeReceipt(ctx context.Context, taskID string, pr int64) (bool, error) {
 	rec, err := r.BuildMergeReceipt(ctx, taskID, pr)
 	if err != nil {
 		return false, err
@@ -271,7 +271,7 @@ func (r *Runner) storeMergeReceipt(ctx context.Context, taskID string, pr int64)
 // heal — writes nothing over the receipt it already wrote and posts
 // nothing either; a post that fails is logged, never the merge path's own
 // failure.
-func (r *Runner) RecordMergeReceiptAndComment(ctx context.Context, taskID string, pr int64) error {
+func (r *gates) RecordMergeReceiptAndComment(ctx context.Context, taskID string, pr int64) error {
 	stored, err := r.storeMergeReceipt(ctx, taskID, pr)
 	if err != nil {
 		return err
@@ -288,7 +288,7 @@ func (r *Runner) RecordMergeReceiptAndComment(ctx context.Context, taskID string
 // request's one receipt comment on the run that first wrote it, and
 // never fails its merge path: the merge stands whatever the receipt's
 // build, write or post does.
-func (r *Runner) recordReceipt(ctx context.Context, taskID string, pr int64) {
+func (r *gates) recordReceipt(ctx context.Context, taskID string, pr int64) {
 	if err := r.RecordMergeReceiptAndComment(ctx, taskID, pr); err != nil {
 		log.Printf("task %s: record the merge receipt: %v", taskID, err)
 	}
@@ -368,7 +368,7 @@ func receiptComment(rec MergeReceipt) string {
 // the pull request, by the create-or-edit pattern: it edits the bot
 // comment its marker finds, else it posts one — a retried post never
 // makes two.
-func (r *Runner) postReceiptComment(ctx context.Context, taskID string, pr int64) error {
+func (r *gates) postReceiptComment(ctx context.Context, taskID string, pr int64) error {
 	rec, ok, err := r.store.MergeReceipt(ctx, taskID)
 	if err != nil || !ok {
 		return err

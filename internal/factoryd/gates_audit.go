@@ -140,7 +140,7 @@ func auditConfirmedOf(f AuditFinding, confirmed map[string]Adjudication) bool {
 // task (audit-confirm): the audit_finding_confirmed steps, each the text
 // of a finding a person judged a fixture, with who, why and when; a later
 // step's over an earlier one's. A card with no timeline confirmed none.
-func (r *Runner) auditConfirmations(ctx context.Context, taskID string) (map[string]Adjudication, error) {
+func (r *gates) auditConfirmations(ctx context.Context, taskID string) (map[string]Adjudication, error) {
 	b, err := r.objects.Get(ctx, "sessions/"+taskID+"/timeline.jsonl")
 	if err != nil {
 		return nil, err
@@ -177,7 +177,7 @@ func (r *Runner) auditConfirmations(ctx context.Context, taskID string) (map[str
 // (gates.Beside) starts its gate at its own schedule. round is the
 // stages' pass that runs it, which keys its fact row with the head; 0 is
 // an activity scheduled before the workflow passed it.
-func (r *Runner) GateAudit(ctx context.Context, taskID string, pr PullRequest, commit string, gates GateResults, round int) (AuditResult, error) {
+func (r *gates) GateAudit(ctx context.Context, taskID string, pr PullRequest, commit string, gates GateResults, round int) (AuditResult, error) {
 	stopBeats := beatUntilDone(ctx, "audit")
 	defer stopBeats()
 	t, repo, err := r.task(ctx, taskID)
@@ -378,7 +378,7 @@ var failedStatus = regexp.MustCompile(`^status \d+`)
 // wait (besideEnd). The findings a person confirmed hold no verdict: each
 // covered one leaves the findings for the covered list, beside the
 // confirmation that covers it, whose who and why are scrubbed the same way.
-func (r *Runner) recordAudit(ctx context.Context, t Task, pr PullRequest, commit string, round int, beside bool, res AuditResult, scrub *redact.Scrubber) (AuditResult, error) {
+func (r *gates) recordAudit(ctx context.Context, t Task, pr PullRequest, commit string, round int, beside bool, res AuditResult, scrub *redact.Scrubber) (AuditResult, error) {
 	for i, f := range res.Findings {
 		res.Findings[i] = asRecorded(f, scrub)
 	}
@@ -461,7 +461,7 @@ func diffPath(file string, paths map[string]bool) string {
 // false when res holds the no-verdict finding, its why the bounded
 // reason. A failed write is the caller's, and the activity's retry
 // writes the row the identity keeps single.
-func (r *Runner) auditFact(ctx context.Context, t Task, pr PullRequest, commit string, round int, res AuditResult) error {
+func (r *gates) auditFact(ctx context.Context, t Task, pr PullRequest, commit string, round int, res AuditResult) error {
 	detail := map[string]any{"pr": pr.Number, "commit": commit, "model": aliasOf(res.Model), "ran": true, "verdict": res.Verdict}
 	if i := slices.IndexFunc(res.Findings, func(f AuditFinding) bool { return f.Item == auditNoVerdict }); i >= 0 {
 		detail["ran"], detail["verdict"], detail["reason"] = false, "", textutil.Truncate(res.Findings[i].Why, maxFactReason)

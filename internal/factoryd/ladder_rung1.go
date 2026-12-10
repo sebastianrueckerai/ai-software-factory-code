@@ -61,14 +61,14 @@ const stepCut = 300
 // rungStatement is what a rung receives for case c, built by code: the
 // problem, the money, the digest, the plan, the earlier steps and the
 // actions of rung with the refusals of those it may not take.
-func (r *Runner) rungStatement(c Case, f CaseFacts, digest string, steps []CaseStep, rung int) string {
+func (r *ladder) rungStatement(c Case, f CaseFacts, digest string, steps []CaseStep, rung int) string {
 	return r.statementOf(c, f, digest, steps, rung, nil)
 }
 
 // statementOf is rungStatement, with the ask's own choices in place of the
 // action table when choices is not nil: a case whose answer is one of its
 // ask's choices, not an action of the card's.
-func (r *Runner) statementOf(c Case, f CaseFacts, digest string, steps []CaseStep, rung int, choices []QuestionChoice) string {
+func (r *ladder) statementOf(c Case, f CaseFacts, digest string, steps []CaseStep, rung int, choices []QuestionChoice) string {
 	f.atCase(c)
 	cut := func(s string) string { return textutil.Truncate(r.Scrub.String(s), stepCut) }
 	var b strings.Builder
@@ -191,7 +191,7 @@ func planAsk(c Case) bool {
 
 // caseAsk is the newest question_asked of case c, read through the events
 // the face reads its ask from; false when it has none.
-func (r *Runner) CaseAsk(ctx context.Context, c Case) (CaseAsk, bool) {
+func (r *ladder) CaseAsk(ctx context.Context, c Case) (CaseAsk, bool) {
 	return caseAskIn(ctx, r.store, c)
 }
 
@@ -294,7 +294,7 @@ const (
 )
 
 // handoverCap is the cap of a note that starts a session.
-func (r *Runner) handoverCap() int {
+func (r *ladder) handoverCap() int {
 	if r.cfg.Policy == nil {
 		return policy.DefaultCheckinHandoverChars
 	}
@@ -307,7 +307,7 @@ func (r *Runner) handoverCap() int {
 // last session's pod ended). Only a dropped finding leaves the kept ones:
 // a remark is a note on a finding that still stands. No model writes
 // them. Both are empty for an action that starts no session.
-func (r *Runner) sessionParts(f CaseFacts, in ActInput) (before, after []string) {
+func (r *ladder) sessionParts(f CaseFacts, in ActInput) (before, after []string) {
 	if !slices.Contains(sessionActions, in.Res.Action) {
 		return nil, nil
 	}
@@ -353,7 +353,7 @@ func lastSessionEnded(d DeathRecord, text func(string) string) string {
 // sessionNote is the note a session started by in.Res reads: the parts
 // code writes before it, the answer's own note cut to the room those parts
 // leave, then the parts after it.
-func (r *Runner) sessionNote(f CaseFacts, in ActInput) string {
+func (r *ladder) sessionNote(f CaseFacts, in ActInput) string {
 	if !slices.Contains(sessionActions, in.Res.Action) {
 		return in.Res.Note
 	}
@@ -379,7 +379,7 @@ func CaseEvidence() []CheckinTool {
 // CaseTools answers rung 1's tools from factoryd's own reads: the card's
 // records and the repository through the forge, with no pod.
 type CaseTools struct {
-	r    *Runner
+	r    *ladder
 	t    Task
 	c    Case
 	f    CaseFacts
@@ -679,7 +679,7 @@ func rungResolution(a RungAnswer, f CaseFacts) Resolution {
 }
 
 // verdictDid are the verdicts of a as steps' actions, by finding id.
-func (r *Runner) verdictDid(a RungAnswer) []CaseAction {
+func (r *ladder) verdictDid(a RungAnswer) []CaseAction {
 	var did []CaseAction
 	for _, id := range slices.Sorted(maps.Keys(a.Verdicts)) {
 		v := a.Verdicts[id]
@@ -690,7 +690,7 @@ func (r *Runner) verdictDid(a RungAnswer) []CaseAction {
 
 // answerFound is what an answer found: how it read the stop, and each
 // verdict with its why and the evidence code read.
-func (r *Runner) answerFound(a RungAnswer) string {
+func (r *ladder) answerFound(a RungAnswer) string {
 	parts := []string{"the stop reads as " + a.ReasonKind}
 	for _, id := range slices.Sorted(maps.Keys(a.Verdicts)) {
 		v := a.Verdicts[id]
@@ -717,7 +717,7 @@ func inProgress(steps []CaseStep, rung int) (CaseStep, bool) {
 
 // rungWorks is the rung, 1 or 2, that holds the open case c with a step in
 // progress, 0 for none.
-func (r *Runner) rungWorks(ctx context.Context, c Case) (int, error) {
+func (r *ladder) rungWorks(ctx context.Context, c Case) (int, error) {
 	steps, err := r.store.CaseSteps(ctx, c.ID)
 	if err != nil || c.Status != CaseOpen {
 		return 0, err
@@ -735,7 +735,7 @@ func (r *Runner) rungWorks(ctx context.Context, c Case) (int, error) {
 // that holds a step of rung 1 already starts none, and neither does a card
 // whose cases hold limit steps of rung 1 (atLimit): the count and the step
 // are one write in the store.
-func (r *Runner) startRung1(ctx context.Context, t Task, c Case, limit int) (started, atLimit bool, err error) {
+func (r *ladder) startRung1(ctx context.Context, t Task, c Case, limit int) (started, atLimit bool, err error) {
 	lock, _ := r.caseLocks.LoadOrStore(c.ID, &sync.Mutex{})
 	lock.(*sync.Mutex).Lock()
 	defer lock.(*sync.Mutex).Unlock()
@@ -764,7 +764,7 @@ func (r *Runner) startRung1(ctx context.Context, t Task, c Case, limit int) (sta
 // rung1 runs rung 1's conversation on case caseID, whose step stepID is in
 // progress, and carries out its answer through Act. Whatever does not
 // resolve the case ends the step handed up and climbs.
-func (r *Runner) rung1(ctx context.Context, caseID, stepID int64) {
+func (r *ladder) rung1(ctx context.Context, caseID, stepID int64) {
 	defer func() {
 		if p := recover(); p != nil {
 			r.rung1Panicked(ctx, caseID, stepID, fmt.Sprint(p))
@@ -775,7 +775,7 @@ func (r *Runner) rung1(ctx context.Context, caseID, stepID int64) {
 
 // rung1Panicked logs a panic of rung 1's conversation, scrubbed, and hands
 // the case up with it named: a goroutine's panic would stop factoryd.
-func (r *Runner) rung1Panicked(ctx context.Context, caseID, stepID int64, what string) {
+func (r *ladder) rung1Panicked(ctx context.Context, caseID, stepID int64, what string) {
 	what = r.scrub(what)
 	log.Printf("case %d: rung 1 panicked: %s", caseID, what)
 	defer func() {
@@ -794,7 +794,7 @@ func (r *Runner) rung1Panicked(ctx context.Context, caseID, stepID int64, what s
 	r.rungUp(ctx, t, c, CaseFacts{}, stepID, RungOutcome{}, "", "", "rung 1 stopped on an internal error: "+what, nil)
 }
 
-func (r *Runner) rung1Run(ctx context.Context, caseID, stepID int64) {
+func (r *ladder) rung1Run(ctx context.Context, caseID, stepID int64) {
 	c, err := r.store.CaseByID(ctx, caseID)
 	if err != nil || c.Status != CaseOpen {
 		return
@@ -852,7 +852,7 @@ func (r *Runner) rung1Run(ctx context.Context, caseID, stepID int64) {
 
 // JudgmentTask is the project's chat task of this month, which pays the
 // judgment calls: rung 1's and the check-in moments'.
-func (r *Runner) JudgmentTask(ctx context.Context, t Task) (Task, error) {
+func (r *ladder) JudgmentTask(ctx context.Context, t Task) (Task, error) {
 	return judgmentTaskOf(ctx, r.store, r.cfg.Policy(), t.Repository, r.Clock())
 }
 
@@ -871,7 +871,7 @@ func judgmentTaskOf(ctx context.Context, s interface {
 // rungConversation runs rung 1's conversation on case c: the statement
 // from the card's facts, digest and steps, the check-in's alias and caps,
 // and the calls booked on the project's chat task.
-func (r *Runner) rungConversation(ctx context.Context, t Task, repo Repo, c Case, f CaseFacts, stepID int64) (RungOutcome, error) {
+func (r *ladder) rungConversation(ctx context.Context, t Task, repo Repo, c Case, f CaseFacts, stepID int64) (RungOutcome, error) {
 	steps, err := r.store.CaseSteps(ctx, c.ID)
 	if err != nil {
 		return RungOutcome{}, err
@@ -895,7 +895,7 @@ func (r *Runner) rungConversation(ctx context.Context, t Task, repo Repo, c Case
 // are in: the statement from f, the card's digest and the earlier steps,
 // the check-in's alias and caps under the policy in force, and the case's
 // evidence tools answered by tools, the calls booked on chat task chatID.
-func (r *Runner) rung1Converse(ctx context.Context, chat checkinChat, chatID string, t Task, c Case, f CaseFacts, digest string, steps []CaseStep, tools podTools) RungOutcome {
+func (r *ladder) rung1Converse(ctx context.Context, chat checkinChat, chatID string, t Task, c Case, f CaseFacts, digest string, steps []CaseStep, tools podTools) RungOutcome {
 	limits := r.cfg.Policy().Document.Limits
 	system, err := prompts.Build("case-checkin", nil)
 	if err != nil {
@@ -909,7 +909,7 @@ func (r *Runner) rung1Converse(ctx context.Context, chat checkinChat, chatID str
 // answer made as the decision and grounds, and found as the rung found
 // it, and climbs: the human is asked once, with the recommendation. A step
 // that ended already (expired) was climbed from by its end.
-func (r *Runner) rungUp(ctx context.Context, t Task, c Case, f CaseFacts, stepID int64, out RungOutcome, decision, grounds, found string, did []CaseAction) {
+func (r *ladder) rungUp(ctx context.Context, t Task, c Case, f CaseFacts, stepID int64, out RungOutcome, decision, grounds, found string, did []CaseAction) {
 	found = textutil.Truncate(r.scrub(found), 1200)
 	err := r.store.EndCaseStep(ctx, CaseStep{ID: stepID, Outcome: StepHandedUp, Found: found, Did: nonNil(did), Decision: decision,
 		Grounds: textutil.Truncate(grounds, 1200), CostEUR: out.CostEUR, Read: nonNil(out.Read)})

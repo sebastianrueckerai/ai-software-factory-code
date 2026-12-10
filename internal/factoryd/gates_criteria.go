@@ -533,7 +533,7 @@ func CriteriaCard(p Plan, key string) bool {
 }
 
 // openedProofs are the proofs in state opened of p, t's plan, when t is its integration card or a delta card; nil for any other task.
-func (r *Runner) openedProofs(ctx context.Context, t Task, p Plan) ([]PlanProof, error) {
+func (r *gates) openedProofs(ctx context.Context, t Task, p Plan) ([]PlanProof, error) {
 	if !t.PlanCard() || !CriteriaCard(p, t.PlanKey) {
 		return nil, nil
 	}
@@ -553,7 +553,7 @@ func codeLines(code string) int {
 
 // proofAtHead reads path at commit: present false when the path holds no
 // file.
-func (r *Runner) proofAtHead(ctx context.Context, repo Repo, commit, path string) (content []byte, present bool, err error) {
+func (r *gates) proofAtHead(ctx context.Context, repo Repo, commit, path string) (content []byte, present bool, err error) {
 	content, err = r.forgejo.FileAt(ctx, repo.Owner, repo.Name, commit, path)
 	switch {
 	case errors.Is(err, errForgejoNotFound):
@@ -586,7 +586,7 @@ func (r *Runner) proofAtHead(ctx context.Context, repo Repo, commit, path string
 // comment on the pull request, which main's head has none of; the stand
 // is read from that card's rows after them. The
 // namespace and the token go when it ends, however it ends.
-func (r *Runner) GateCriteria(ctx context.Context, taskID string, pr int64, commit, checked string) (CriteriaResult, error) {
+func (r *gates) GateCriteria(ctx context.Context, taskID string, pr int64, commit, checked string) (CriteriaResult, error) {
 	// the namespace wait, the image pull and the tests take minutes
 	defer beatUntilDone(ctx, "criteria")()
 	t, repo, err := r.task(ctx, taskID)
@@ -773,7 +773,7 @@ func (r *Runner) GateCriteria(ctx context.Context, taskID string, pr int64, comm
 
 // criteriaStand is how plan p's criteria stand on the rows of home, its
 // integration card; nil for a plan without criteria.
-func (r *Runner) criteriaStand(ctx context.Context, home string, p Plan) (*CriteriaStand, error) {
+func (r *gates) criteriaStand(ctx context.Context, home string, p Plan) (*CriteriaStand, error) {
 	if len(p.Criteria) == 0 {
 		return nil, nil
 	}
@@ -799,7 +799,7 @@ func (r *Runner) criteriaStand(ctx context.Context, home string, p Plan) (*Crite
 // the store answers: a retry after a stop between the two records no
 // second event. The detail carries the proof's run at main when the
 // prover filed it, if its row kept one.
-func (r *Runner) openProof(ctx context.Context, t Task, head string, o openedProof) error {
+func (r *gates) openProof(ctx context.Context, t Task, head string, o openedProof) error {
 	pp := o.run.stored
 	id := cmp.Or(pp.Criterion, pp.ID)
 	detail := map[string]any{"criterion": id, "head": head, "outcome": o.outcome, "message": o.output,
@@ -827,7 +827,7 @@ func (r *Runner) openProof(ctx context.Context, t Task, head string, o openedPro
 // prover is open and not final, or not opened yet under a policy that can
 // run one while the plan's foundation card, when it names one, has not
 // ended other than done (proverDue opens none then).
-func (r *Runner) proofsPending(ctx context.Context, t Task, rows []PlanProof, p Plan) (bool, error) {
+func (r *gates) proofsPending(ctx context.Context, t Task, rows []PlanProof, p Plan) (bool, error) {
 	if len(proofsDue(p, nil)) == 0 ||
 		slices.ContainsFunc(rows, func(pp PlanProof) bool { return pp.State == ProofStored || pp.State == ProofOpened }) {
 		return false, nil

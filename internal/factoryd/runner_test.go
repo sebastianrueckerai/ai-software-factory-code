@@ -6427,7 +6427,7 @@ func TestRunSessionPushesTheInputsBriefWithoutACheckin(t *testing.T) {
 // a run dropped with its evidence, and the claims no run settled.
 func TestRunnerToolsGatesShowTheClaimRuns(t *testing.T) {
 	r := assemble(&runnerBase{})
-	tools := &runnerTools{r: r, ask: &CheckInAsk{Gates: &GateResults{Pin: 7},
+	tools := &runnerTools{r: r.session, ask: &CheckInAsk{Gates: &GateResults{Pin: 7},
 		Review: &Review{
 			Dropped:   []Dropped{{Finding: "TestA fails", Evidence: "go test -run TestA ./p at main: exit 0"}},
 			Unsettled: []string{"TestB in ./p at head was not run"},

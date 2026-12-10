@@ -131,7 +131,7 @@ func askRound(newest Plan, cards []Task) int {
 // recordRound is recordReplan of a round's replan step: the cards of
 // next's round in filing order and what is still to plan, on plan p's
 // issue once, then the plan's replanned step and its event.
-func (r *Runner) recordRound(ctx context.Context, p Task, repo Repo, revision int, next Plan, issues map[string]int64) error {
+func (r *planning) recordRound(ctx context.Context, p Task, repo Repo, revision int, next Plan, issues map[string]int64) error {
 	var cards []int64
 	var refs []string
 	for _, c := range planOrder(next, planEdges(next)) {
@@ -242,7 +242,7 @@ func RoundItems(p Plan, cards []Task) []RoundItem {
 // once that is closed its timeline and the closer's write access. A
 // closed plan, one under another replan and one whose own group revert
 // runs are left as they are.
-func (r *Runner) roundCheck(ctx context.Context, parent string) {
+func (r *planning) roundCheck(ctx context.Context, parent string) {
 	if err := r.nextRound(ctx, parent); err != nil {
 		log.Printf("plan %s: the round check: %v", parent, err)
 	}
@@ -251,7 +251,7 @@ func (r *Runner) roundCheck(ctx context.Context, parent string) {
 // nextRound is roundCheck's work, its error the check's log line. It
 // reads no timeline for a plan whose round runs or whose issue stands
 // open.
-func (r *Runner) nextRound(ctx context.Context, parent string) error {
+func (r *planning) nextRound(ctx context.Context, parent string) error {
 	t, repo, err := r.task(ctx, parent)
 	if err != nil || t.Status != "done" {
 		return err
@@ -301,7 +301,7 @@ func (r *Runner) nextRound(ctx context.Context, parent string) error {
 // personClosedIssue reads plan t's issue: closed says it is closed, counts
 // that a close that counts (closeCounts) closed it, as a webhook would
 // have told, closer who.
-func (r *Runner) personClosedIssue(ctx context.Context, t Task, repo Repo) (counts bool, closer string, closed bool, err error) {
+func (r *planning) personClosedIssue(ctx context.Context, t Task, repo Repo) (counts bool, closer string, closed bool, err error) {
 	if t.IssueNumber == 0 {
 		return false, "", false, nil
 	}
@@ -409,7 +409,7 @@ func (h planHolder) endDonePlan(ctx context.Context, t Task, closer string) erro
 }
 
 // planHolder is the runner's hold of a done plan's issue.
-func (r *Runner) planHolder() planHolder {
+func (r *planning) planHolder() planHolder {
 	return planHolder{store: r.store, forgejo: r.forgejo, timeline: r.timeline, scrub: r.Scrub, untrusted: r.untrusted}
 }
 

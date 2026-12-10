@@ -61,7 +61,7 @@ func salvageBranch(plan string) string { return "salvage/" + plan }
 
 // salvagePair is the clone's branch pair of plan's salvage branch on
 // repo's fork, salvage/<plan>:salvage, when the fork holds it, else "".
-func (r *Runner) salvagePair(ctx context.Context, repo Repo, plan string) (string, error) {
+func (r *roll) salvagePair(ctx context.Context, repo Repo, plan string) (string, error) {
 	fork := r.forgejo.Fork(repo)
 	switch _, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, salvageBranch(plan)); {
 	case errors.Is(err, kernel.ErrNotFound):
@@ -142,7 +142,7 @@ var groupRevertBranch = func(ctx context.Context, f *Forgejo, repo Repo, shas []
 // that waits for the revert (revertUnstarted), unless the card exists.
 // The answer is the note for the person. Calls for one project run one at
 // a time: a replan's filing and the minute pass's heal may meet.
-func (r *Runner) RevertGroup(ctx context.Context, p Task, cards []Task, why string) (string, error) {
+func (r *roll) RevertGroup(ctx context.Context, p Task, cards []Task, why string) (string, error) {
 	repo, err := SplitRepo(p.Repository)
 	if err != nil {
 		return "", err
@@ -185,7 +185,7 @@ func (r *Runner) RevertGroup(ctx context.Context, p Task, cards []Task, why stri
 // step names the error and the plan is told once; it stays done, so a
 // person can replan again. A failure is logged: the next press starts the
 // revert again (awaitOffMain).
-func (r *Runner) revertUnstarted(ctx context.Context, p Task, cause error) {
+func (r *roll) revertUnstarted(ctx context.Context, p Task, cause error) {
 	ctx = context.WithoutCancel(ctx)
 	tl, err := r.timeline.Objects.Get(ctx, "sessions/"+p.ID+"/timeline.jsonl")
 	if err != nil {
@@ -240,7 +240,7 @@ func closeOpened(ctx context.Context, f *Forgejo, repo Repo, pr int64) {
 // revertPause pauses p's project's merge queue for the revert of cards and
 // answers the id of the revert's card: a new one, or the card of a pause
 // that names p and the same cards already, while that card has not ended.
-func (r *Runner) revertPause(ctx context.Context, p Task, cards []Task) (string, error) {
+func (r *roll) revertPause(ctx context.Context, p Task, cards []Task) (string, error) {
 	pause := QueuePause{Project: p.Repository, Since: time.Now(), Plan: p.ID, RevertTask: NewTaskID()}
 	for _, c := range cards {
 		pause.Reverts = append(pause.Reverts, c.ID)
@@ -273,7 +273,7 @@ func (r *Runner) revertPause(ctx context.Context, p Task, cards []Task) (string,
 
 // pauseRefusal refuses the revert of plan p's cards under pause, which
 // stands in its project: main red since its time, or a plan's revert.
-func (r *Runner) pauseRefusal(ctx context.Context, p Task, pause QueuePause) error {
+func (r *roll) pauseRefusal(ctx context.Context, p Task, pause QueuePause) error {
 	cause := "main is red since " + pause.Since.UTC().Format(time.RFC3339)
 	if pause.Plan != "" {
 		other, _, err := r.task(ctx, pause.Plan)
@@ -293,7 +293,7 @@ func (r *Runner) pauseRefusal(ctx context.Context, p Task, pause QueuePause) err
 // revert's hand-over reads the merges' order from it. It answers the
 // card's issue, and the pull request it opened, 0 for none, also with an
 // error.
-func (r *Runner) fileGroupRevert(ctx context.Context, p Task, repo Repo, cards []Task, why, id string) (issue, opened int64, err error) {
+func (r *roll) fileGroupRevert(ctx context.Context, p Task, repo Repo, cards []Task, why, id string) (issue, opened int64, err error) {
 	project, ok, err := r.store.ProjectByRepository(ctx, p.Repository)
 	if err != nil {
 		return 0, 0, err
@@ -362,7 +362,7 @@ func (r *Runner) fileGroupRevert(ctx context.Context, p Task, repo Repo, cards [
 
 // fileRevertAgent files agent card id, based on base, that takes plan p's
 // merges off main, newest first; situation is what the card starts from.
-func (r *Runner) fileRevertAgent(ctx context.Context, p Task, project Project, merges []Task, situation, id, base string) (Task, IssueRef, error) {
+func (r *roll) fileRevertAgent(ctx context.Context, p Task, project Project, merges []Task, situation, id, base string) (Task, IssueRef, error) {
 	b := GroupRevertBrief(p, merges, situation)
 	return FileAgentTask(ctx, r.store, r.forgejo, r.cfg.Workflows, r.timeline, project, b, nil, Task{
 		ID: id, RiskClass: "standard", BudgetEUR: policy.CardBudget(r.cfg.Policy().Document.Budget, project.Budget, policy.TrackDirect, 0),
@@ -415,7 +415,7 @@ func GroupRevertBrief(p Task, merges []Task, situation string) BriefText {
 // idempotent. finish runs it twice for a merged card with a chain (merged,
 // then EndCovered): the first call clears the pause, so the second finds
 // no pause naming the card.
-func (r *Runner) revertEnded(ctx context.Context, t Task, final string, merged bool) {
+func (r *roll) revertEnded(ctx context.Context, t Task, final string, merged bool) {
 	if t.Source != SourceRevert && t.Source != SourceGroupRevert {
 		return
 	}
@@ -431,7 +431,7 @@ func (r *Runner) revertEnded(ctx context.Context, t Task, final string, merged b
 }
 
 // endGroupRevert is revertEnded's work on pause, which names t.
-func (r *Runner) endGroupRevert(ctx context.Context, t Task, pause QueuePause, final string, landed bool) error {
+func (r *roll) endGroupRevert(ctx context.Context, t Task, pause QueuePause, final string, landed bool) error {
 	p, repo, err := r.task(ctx, pause.Plan)
 	if err != nil {
 		return err
@@ -510,7 +510,7 @@ func (r *Runner) endGroupRevert(ctx context.Context, t Task, pause QueuePause, f
 // pause and files the card. It runs in the Runner, not in the Roller's
 // mainState: the Roller polls only the factory's own repository, and a
 // plan's pause can stand in any project.
-func (r *Runner) RevertPausePass(ctx context.Context) {
+func (r *roll) RevertPausePass(ctx context.Context) {
 	pauses, err := r.store.PlanQueuePauses(ctx)
 	if err != nil {
 		log.Printf("revert pause pass: %v", err)
@@ -536,7 +536,7 @@ func (r *Runner) RevertPausePass(ctx context.Context) {
 }
 
 // refileRevert calls RevertGroup again for pause, whose card never filed.
-func (r *Runner) refileRevert(ctx context.Context, pause QueuePause) (string, error) {
+func (r *roll) refileRevert(ctx context.Context, pause QueuePause) (string, error) {
 	p, _, err := r.task(ctx, pause.Plan)
 	if err != nil {
 		return "", err
@@ -559,7 +559,7 @@ func (r *Runner) refileRevert(ctx context.Context, pause QueuePause) (string, er
 // links the pause if it still names t, and finishes t whatever the pause
 // says: the agent card may have ended and its end cleared the pause. With
 // no card filed, any other pause, or none, leaves t to a person: false.
-func (r *Runner) handOverRevert(ctx context.Context, t Task) (bool, error) {
+func (r *roll) handOverRevert(ctx context.Context, t Task) (bool, error) {
 	own, err := r.timeline.Objects.Get(ctx, "sessions/"+t.ID+"/timeline.jsonl")
 	if err != nil {
 		return false, fmt.Errorf("the timeline of %s: %w", t.ID, err)
@@ -605,7 +605,7 @@ func (r *Runner) handOverRevert(ctx context.Context, t Task) (bool, error) {
 // branch first continues t's, as the card's issue can start it. Merges it
 // cannot name, or t's branch gone, are terminal: no retry changes them,
 // and t's failure lifts the pause.
-func (r *Runner) fileHandover(ctx context.Context, t Task, pause QueuePause, id string) (Task, error) {
+func (r *roll) fileHandover(ctx context.Context, t Task, pause QueuePause, id string) (Task, error) {
 	p, _, err := r.task(ctx, pause.Plan)
 	if err != nil {
 		return Task{}, err

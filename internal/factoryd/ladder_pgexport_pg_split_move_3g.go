@@ -9,7 +9,7 @@ import "context"
 
 // PgSpentJudgment runs the runner's unexported spentJudgment, for the moved
 // judgment budget tests that read the hand-up a spent budget makes.
-func (r *Runner) PgSpentJudgment(ctx context.Context, t Task, c Case) (*HandUp, error) {
+func (r *ladder) PgSpentJudgment(ctx context.Context, t Task, c Case) (*HandUp, error) {
 	return r.spentJudgment(ctx, t, c)
 }
 

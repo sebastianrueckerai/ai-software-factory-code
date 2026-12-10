@@ -156,7 +156,7 @@ func gateDecisionTool(p prompts.Prompt, allowed []SupervisorAction) prompts.Tool
 // that tripped runs in this process or has ended. The call is metered and
 // booked to the task like every model call; a failed or refused call and
 // a malformed answer escalate. The bundle is scrubbed whole.
-func (r *Runner) SuperviseGate(ctx context.Context, taskID string, in GateSupervision) (GateDecision, error) {
+func (r *gates) SuperviseGate(ctx context.Context, taskID string, in GateSupervision) (GateDecision, error) {
 	defer beatUntilDone(ctx, "gate supervisor")()
 	t, _, err := r.task(ctx, taskID)
 	if err != nil {
@@ -225,7 +225,7 @@ func (r *Runner) SuperviseGate(ctx context.Context, taskID string, in GateSuperv
 // the combined status and its jobs by state (green, failed, errored,
 // warning, skipped, waiting for a runner, waiting for a job before it,
 // running), or why they are unreadable, scrubbed.
-func (r *Runner) rollChecksLine(ctx context.Context, t Task, in GateSupervision) string {
+func (r *gates) rollChecksLine(ctx context.Context, t Task, in GateSupervision) string {
 	repo, err := SplitRepo(t.Repository)
 	sha := ""
 	if len(in.Input) > 1 {
@@ -273,7 +273,7 @@ func (r *Runner) rollChecksLine(ctx context.Context, t Task, in GateSupervision)
 // as SuperviseGate resolves one whose attempt ended
 // before it looked: the trip's run had ended. An alert resolved already
 // (a retry of this call) stays as it is.
-func (r *Runner) DropTrip(ctx context.Context, taskID string, trip GateTrip) error {
+func (r *gates) DropTrip(ctx context.Context, taskID string, trip GateTrip) error {
 	err := r.store.ResolveAlert(ctx, trip.AlertID, AlertGateBound, attemptEnded.verdict(), FactoryDecider, attemptEnded.detail())
 	if errors.Is(err, kernel.ErrNotFound) {
 		return nil
@@ -296,7 +296,7 @@ const ActivityWithdrawQuestion = "WithdrawQuestion"
 // the comment (AskAnchors) and pokes the inbox. It returns the comment's
 // id, 0 on a task without an issue: comments after it answer the question
 // no more.
-func (r *Runner) WithdrawQuestion(ctx context.Context, taskID, reason string, comment int64, why string, caseID int64) (int64, error) {
+func (r *gates) WithdrawQuestion(ctx context.Context, taskID, reason string, comment int64, why string, caseID int64) (int64, error) {
 	if caseID == 0 {
 		return 0, terminalError("the question %q of card %s names no case, so its withdrawal cannot end an ask: the run's ask opened none", reason, taskID)
 	}
@@ -312,7 +312,7 @@ func (r *Runner) WithdrawQuestion(ctx context.Context, taskID, reason string, co
 // withdraws with it and the inbox settles by. A card that holds another
 // live ask an answer on the card ends still waits on it and stays where
 // it is; a flag beside it holds no card.
-func (r *Runner) withdrawQuestion(ctx context.Context, taskID string, comment int64, why string, said Moments, c Case) (int64, error) {
+func (r *gates) withdrawQuestion(ctx context.Context, taskID string, comment int64, why string, said Moments, c Case) (int64, error) {
 	t, _, err := r.task(ctx, taskID)
 	if err != nil {
 		return 0, err
@@ -346,7 +346,7 @@ func (r *Runner) withdrawQuestion(ctx context.Context, taskID string, comment in
 // by a comment (facesByComment) and posted one. A merge, a plan's ask, a
 // human card whose issue is its face and a case never faced get none. It
 // answers the comment's id, 0 for none.
-func (r *Runner) postWithdrawal(ctx context.Context, t Task, c Case, why string) (int64, error) {
+func (r *gates) postWithdrawal(ctx context.Context, t Task, c Case, why string) (int64, error) {
 	if !facesByComment(t, c) || c.CommentID == 0 {
 		return 0, nil
 	}
@@ -361,7 +361,7 @@ func (r *Runner) postWithdrawal(ctx context.Context, t Task, c Case, why string)
 // gateBundle reads what the supervisor needs for the activity, and the
 // task's git tokens the bundle is scrubbed of; a read that fails puts its
 // error in the bundle instead.
-func (r *Runner) gateBundle(ctx context.Context, t Task, workflowID string, in GateSupervision, pinned policy.Document) (gateBundle, []string) {
+func (r *gates) gateBundle(ctx context.Context, t Task, workflowID string, in GateSupervision, pinned policy.Document) (gateBundle, []string) {
 	input, _ := json.Marshal(in.Input) // #nosec G104 -- the workflow's decoded arguments re-encode
 	objective := "unreadable: "
 	if brief, err := r.store.CardBrief(ctx, t.ID); err != nil {
@@ -461,7 +461,7 @@ func lastStep(timeline []byte, step string) map[string]any {
 
 // podState is the task's running sandbox pod: phase, conditions and the
 // log's last lines.
-func (r *Runner) podState(ctx context.Context, taskID string) map[string]any {
+func (r *gates) podState(ctx context.Context, taskID string) map[string]any {
 	ns, name, ok := r.sandboxPod(taskID)
 	if !ok {
 		return map[string]any{"name": "", "note": "no sandbox pod is running"}

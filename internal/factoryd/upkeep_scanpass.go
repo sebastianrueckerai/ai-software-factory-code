@@ -22,7 +22,7 @@ import (
 // (TriggerScan). Every other finding goes on the project's one human card
 // of the routine (scanCard), whose case goes up the ladder: the project
 // agent, then a human. It returns the run's report and a note.
-func (r *Runner) scanPass(ctx context.Context, rt policy.Routine, n int, due time.Time) (report, note string, err error) {
+func (r *upkeep) scanPass(ctx context.Context, rt policy.Routine, n int, due time.Time) (report, note string, err error) {
 	if r.Upstream == nil {
 		return "", "", terminalError("routine %s: the scan runs in the upstream pod, and this factoryd has none", rt.Name)
 	}
@@ -118,7 +118,7 @@ func (r *Runner) scanPass(ctx context.Context, rt policy.Routine, n int, due tim
 // scanDatabase makes sure the store holds a copy of OSV's database of day
 // with every ecosystem the newest copy holds and each of more, and returns
 // it with the ecosystems it could not copy.
-func (r *Runner) scanDatabase(ctx context.Context, day string, more []string) (Database, []string, error) {
+func (r *upkeep) scanDatabase(ctx context.Context, day string, more []string) (Database, []string, error) {
 	db, _, err := r.Upstream.Database(ctx)
 	if err != nil {
 		return Database{}, nil, err
@@ -152,7 +152,7 @@ func (r *Runner) scanDatabase(ctx context.Context, day string, more []string) (D
 // line for each act. The findings with a fixed version whose package a
 // unit of the update list names start one run of p's update routine for
 // those units. The rest go on p's scan card (scanCard).
-func (r *Runner) actOnFindings(ctx context.Context, rt policy.Routine, n int, due time.Time, p Project, head string, findings []Finding) ([]string, error) {
+func (r *upkeep) actOnFindings(ctx context.Context, rt policy.Routine, n int, due time.Time, p Project, head string, findings []Finding) ([]string, error) {
 	update, units, why, err := r.scanUnits(ctx, p, head, findings)
 	if err != nil {
 		return nil, err
@@ -196,7 +196,7 @@ func (r *Runner) actOnFindings(ctx context.Context, rt policy.Routine, n int, du
 // name, read when a finding has a fixed version, with p's update routine.
 // When there are none, why says so, the reason a fixable finding goes to
 // the ladder.
-func (r *Runner) scanUnits(ctx context.Context, p Project, head string, findings []Finding) (policy.Routine, map[ScanPackage]string, string, error) {
+func (r *upkeep) scanUnits(ctx context.Context, p Project, head string, findings []Finding) (policy.Routine, map[ScanPackage]string, string, error) {
 	if !slices.ContainsFunc(findings, func(f Finding) bool { return len(f.Fixed) > 0 }) {
 		return policy.Routine{}, nil, "", nil
 	}
@@ -259,7 +259,7 @@ const scanMarker = " no update moves"
 // current list; an empty list closes the card. A card a human or the agent
 // closed while findings remain is followed by a new one. It returns the
 // report's line, "" for a card that stays as it was.
-func (r *Runner) scanCard(ctx context.Context, rt policy.Routine, n int, p Project, head string, left []Finding, why string) (string, error) {
+func (r *upkeep) scanCard(ctx context.Context, rt policy.Routine, n int, p Project, head string, left []Finding, why string) (string, error) {
 	card, open, err := r.store.StandingQuestion(ctx, p.Repository, scanMarker)
 	if err != nil {
 		return "", err
@@ -352,7 +352,7 @@ func scanList(left []Finding) string {
 // text, its live ask with its case and face (AlertOnCard), in one write.
 // It reports whether it wrote; a card whose ask ended since its read keeps
 // its face.
-func (r *Runner) refaceScanCard(ctx context.Context, repo Repo, t Task, q HumanQuestion, left []Finding) (bool, error) {
+func (r *upkeep) refaceScanCard(ctx context.Context, repo Repo, t Task, q HumanQuestion, left []Finding) (bool, error) {
 	if strings.Contains(t.Objective, scanList(left)) {
 		return false, nil
 	}

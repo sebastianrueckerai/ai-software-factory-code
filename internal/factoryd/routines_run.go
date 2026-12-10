@@ -23,7 +23,7 @@ const routineLate = 10 * time.Minute
 // event pokes the inbox by tell. A run that began earlier and has its
 // outcome returns it. One an attempt left without its outcome goes on, so
 // a retry files what that attempt did not.
-func (r *Runner) RoutineRun(ctx context.Context, in RoutineRunInput) (RoutineRunResult, error) {
+func (r *routines) RoutineRun(ctx context.Context, in RoutineRunInput) (RoutineRunResult, error) {
 	v := r.cfg.Policy()
 	rt, ok := v.Routine(in.Project, in.Routine)
 	if !ok {
@@ -208,7 +208,7 @@ func (r *Runner) RoutineRun(ctx context.Context, in RoutineRunInput) (RoutineRun
 // repository's default branch, as the docs writer. It returns the count of
 // files the commit moved and its sha, 0 when the map and the card flow are
 // current.
-func (r *Runner) agentdocPass(ctx context.Context, p Project, rt policy.Routine, v policy.Version) (int, string, error) {
+func (r *routines) agentdocPass(ctx context.Context, p Project, rt policy.Routine, v policy.Version) (int, string, error) {
 	switch {
 	case r.Upstream == nil || r.Config == nil:
 		return 0, "", terminalError("routine %s: the agentdoc pass runs in the upstream pod over the configuration tree, and this factoryd has neither", rt.Name)
@@ -260,7 +260,7 @@ const longWait = 24 * time.Hour
 // human for more than longWait when run began, the oldest wait first, one
 // line each. The list is "" with the note saying why when none waits that
 // long or the routine reported already on run's day.
-func (r *Runner) longWaits(ctx context.Context, p Project, in RoutineRunInput, run RoutineRun, loc *time.Location) (list, note string, err error) {
+func (r *routines) longWaits(ctx context.Context, p Project, in RoutineRunInput, run RoutineRun, loc *time.Location) (list, note string, err error) {
 	runs, err := r.Routines.RoutineRuns(ctx, in.Project, in.Routine, 10)
 	if err != nil {
 		return "", "", err
@@ -357,7 +357,7 @@ func filesInForce(rt policy.Routine, st RoutineState) string {
 // the failure came before it did, leaving a pending Skip once to the next
 // run. A run that ended, or filed a routine card, which ends it, stays as
 // it is; one that took its outcome when it began, a skip, ends with it.
-func (r *Runner) RoutineRunFailed(ctx context.Context, in RoutineRunInput, note string) error {
+func (r *routines) RoutineRunFailed(ctx context.Context, in RoutineRunInput, note string) error {
 	run, _, err := r.Routines.BeginRoutineRun(ctx, RoutineRun{Project: in.Project, Routine: in.Routine, Due: in.Due, Trigger: in.Trigger}, false)
 	if err != nil {
 		return err
@@ -395,7 +395,7 @@ func (r *Runner) RoutineRunFailed(ctx context.Context, in RoutineRunInput, note 
 // on the card taskID ("" for none), which pokes the inbox with poke
 // unless it is "". words are the routine's schedule in words, the poke's
 // decider line. A failed record is logged: the run stands.
-func (r *Runner) routineRan(ctx context.Context, repository string, in RoutineRunInput, words string, n int, outcome, note, taskID string, issue int64, poke string) {
+func (r *routines) routineRan(ctx context.Context, repository string, in RoutineRunInput, words string, n int, outcome, note, taskID string, issue int64, poke string) {
 	said := note
 	if issue > 0 {
 		said = fmt.Sprintf("#%d", issue)

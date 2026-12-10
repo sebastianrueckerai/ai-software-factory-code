@@ -182,7 +182,7 @@ func keepsOpen(c Case, t Task, res Resolution) bool {
 // it, so no record of it reads as the human's. An answer holds its case from its
 // first read to its end, so a second answer on it waits, then finds it
 // ended, with nothing of its own run.
-func (r *Runner) Act(ctx context.Context, in ActInput) (ActResult, error) {
+func (r *ladder) Act(ctx context.Context, in ActInput) (ActResult, error) {
 	switch {
 	case in.Rung == 0 && in.By != FactoryDecider:
 		return ActResult{}, ErrActRefused("Only the factory answers for itself. Answer as the check-in, the factory agent or a human.")
@@ -205,7 +205,7 @@ func (r *Runner) Act(ctx context.Context, in ActInput) (ActResult, error) {
 	return out, err
 }
 
-func (r *Runner) act(ctx context.Context, in ActInput) (_ ActResult, err error) {
+func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) {
 	// a press on no case, and every room, holds the card's lock, then a
 	// case's press its case's, in that order alone: two rooms on one card
 	// go one after the other, by its door and by its ask
@@ -519,7 +519,7 @@ const faceUnweighed = "unweighed"
 // lifts at its reset or by a raise, or gives way to another, within a
 // pass, once the facts are read whole (readWhole). A background pass reads
 // the live facts of each.
-func (r *Runner) StoreMissedOffers(ctx context.Context) {
+func (r *ladder) StoreMissedOffers(ctx context.Context) {
 	waiting, err := r.store.ListTasksByStatus(ctx, "waiting-human")
 	if err != nil {
 		log.Printf("offers pass: %v", err)
@@ -599,7 +599,7 @@ func (r *Runner) StoreMissedOffers(ctx context.Context) {
 // can never be answered. A newer case still on a rung replaces nothing
 // yet, as its rung may settle it. A case Act is answering is Act's to
 // end, and the next pass takes it. It answers the cases left.
-func (r *Runner) withdrawReplaced(ctx context.Context, t Task, cases []Case) []Case {
+func (r *ladder) withdrawReplaced(ctx context.Context, t Task, cases []Case) []Case {
 	var newest int64
 	for _, c := range cases {
 		if AnsweredOnCard(c.Kind) && c.Status == CaseAtHuman {
@@ -625,7 +625,7 @@ func (r *Runner) withdrawReplaced(ctx context.Context, t Task, cases []Case) []C
 
 // TryLockCase takes case id's answer lock, which Act holds from its first read
 // to its end, and answers how to release it; false when it is held.
-func (r *Runner) TryLockCase(id int64) (func(), bool) {
+func (r *ladder) TryLockCase(id int64) (func(), bool) {
 	lock, _ := r.caseLocks.LoadOrStore(id, &sync.Mutex{})
 	mu := lock.(*sync.Mutex)
 	return mu.Unlock, mu.TryLock()
@@ -634,7 +634,7 @@ func (r *Runner) TryLockCase(id int64) (func(), bool) {
 // refreshOffersOf stores the face of case caseID anew when it is still at
 // the human after Act failed a press on it, whatever refused it: the face then
 // shows what fits the state the refusal named.
-func (r *Runner) refreshOffersOf(ctx context.Context, taskID string, caseID int64) {
+func (r *ladder) refreshOffersOf(ctx context.Context, taskID string, caseID int64) {
 	t, _, err := r.task(ctx, taskID)
 	if err != nil {
 		return
@@ -651,7 +651,7 @@ func (r *Runner) refreshOffersOf(ctx context.Context, taskID string, caseID int6
 // refreshOffers stores the face of case c anew on facts f; on facts whose
 // timeline could not be read it stores nothing, so the offers pass weighs
 // them again.
-func (r *Runner) refreshOffers(ctx context.Context, t Task, c Case, f CaseFacts) {
+func (r *ladder) refreshOffers(ctx context.Context, t Task, c Case, f CaseFacts) {
 	if slices.Contains(f.Partial, partialTimeline) {
 		return
 	}
@@ -667,7 +667,7 @@ func (r *Runner) refreshOffers(ctx context.Context, t Task, c Case, f CaseFacts)
 // liveFace is case c's face on facts f with the recommendation the rungs
 // left in its steps: the steps are its record, which an ask row only
 // renders, so a face that could not lead it loses it from no later one.
-func (r *Runner) liveFace(ctx context.Context, t Task, c Case, f CaseFacts) (AskFace, error) {
+func (r *ladder) liveFace(ctx context.Context, t Task, c Case, f CaseFacts) (AskFace, error) {
 	steps, err := r.store.CaseSteps(ctx, c.ID)
 	if err != nil {
 		return AskFace{}, err
@@ -710,7 +710,7 @@ func Proposes(state, action string) bool {
 }
 
 // autonomyOf is the autonomy state of card t's project.
-func (r *Runner) autonomyOf(t Task) string {
+func (r *ladder) autonomyOf(t Task) string {
 	_, project, _ := r.cfg.Policy().ProjectOf(t.Repository)
 	return project.AutonomyState()
 }
@@ -722,7 +722,7 @@ func (r *Runner) autonomyOf(t Task) string {
 // or one at the human whose rung 2 step own ends, climbs and faces once;
 // any other case at the human has its face updated and one comment posted.
 // The case's lock is held.
-func (r *Runner) propose(ctx context.Context, t Task, c Case, in ActInput, own int64, note string) (ActResult, error) {
+func (r *ladder) propose(ctx context.Context, t Task, c Case, in ActInput, own int64, note string) (ActResult, error) {
 	if faults := GroundsFaults(strings.TrimSpace(note)); len(faults) > 0 {
 		return ActResult{}, ErrActRefused("the note, which the human reads as the grounds of your proposal: " + strings.Join(faults, " "))
 	}
@@ -765,7 +765,7 @@ func (r *Runner) propose(ctx context.Context, t Task, c Case, in ActInput, own i
 // proposeAtHuman puts rung 2's proposal on the face card t's case already
 // has at the human: the face of that case carries the recommendation and
 // the preselected action, and one comment on the issue names the proposal.
-func (r *Runner) proposeAtHuman(ctx context.Context, t Task, c Case, up HandUp) error {
+func (r *ladder) proposeAtHuman(ctx context.Context, t Task, c Case, up HandUp) error {
 	if err := r.store.SetQuestionProposal(ctx, t.ID, c.ID, r.recommendation(t, &up), recommendedBy(&up), up.Preselected.preselected()); err != nil {
 		return err
 	}
@@ -786,7 +786,7 @@ func (r *Runner) proposeAtHuman(ctx context.Context, t Task, c Case, up HandUp) 
 // actCase is the case in answers on card t: case id when it is live and
 // t's, else none for 0. An answer with no case on a card that waits on a
 // live ask case is refused: it would draw and leave the case waiting.
-func (r *Runner) actCase(ctx context.Context, t Task, in ActInput) (Case, error) {
+func (r *ladder) actCase(ctx context.Context, t Task, in ActInput) (Case, error) {
 	if in.CaseID == 0 {
 		c, err := r.store.NewestAskCase(ctx, t.ID)
 		if err == nil && c.ID != 0 {
@@ -814,7 +814,7 @@ func (r *Runner) actCase(ctx context.Context, t Task, in ActInput) (Case, error)
 // withdrawal with the draw and the step in one transaction; with none, the
 // draw alone, and a note's step, which stays in progress. A draw past its
 // rung's bounds is refused.
-func (r *Runner) actWrite(ctx context.Context, t Task, c Case, in ActInput, own int64, did []CaseAction, comment int64, draw *CaseDraw, ends bool) error {
+func (r *ladder) actWrite(ctx context.Context, t Task, c Case, in ActInput, own int64, did []CaseAction, comment int64, draw *CaseDraw, ends bool) error {
 	res := in.Res
 	step := CaseStep{CaseID: c.ID, Rung: in.Rung, Actor: in.By, Did: did, Decision: res.Action, Grounds: res.Note, Outcome: StepResolved,
 		Read: in.Read, Found: in.Found, CostEUR: in.CostEUR}
@@ -863,7 +863,7 @@ func (r *Runner) actWrite(ctx context.Context, t Task, c Case, in ActInput, own 
 
 // ownStep is the id of the in-progress step of in.Rung on case c, the
 // newest, 0 for none: the step Act ends with its answer.
-func (r *Runner) ownStep(ctx context.Context, c Case, in ActInput) (int64, error) {
+func (r *ladder) ownStep(ctx context.Context, c Case, in ActInput) (int64, error) {
 	if c.ID == 0 {
 		return 0, nil
 	}
@@ -886,7 +886,7 @@ func (r *Runner) ownStep(ctx context.Context, c Case, in ActInput) (int64, error
 // any step, and writes a step of rung 0 on every case it waits on, the
 // old run's case a restarted run takes among them. No older face does
 // either.
-func (r *Runner) runGrants(ctx context.Context, c Case, d CaseDraw) (bool, error) {
+func (r *ladder) runGrants(ctx context.Context, c Case, d CaseDraw) (bool, error) {
 	if c.ID == 0 || c.Facts["trip"] != nil || d.Extend.IsZero() {
 		return false, nil
 	}
@@ -928,7 +928,7 @@ func resolvedSignal(in ActInput, res Resolution, c Case, comment int64) TaskSign
 // signalRun signals card taskID's run. A failed signal is logged: the
 // answer stands in the store, and a case_resolved stays pending there for
 // the heal pass to send again; a delivered one ends its pending row.
-func (r *Runner) signalRun(ctx context.Context, taskID, name string, sig TaskSignal) {
+func (r *ladder) signalRun(ctx context.Context, taskID, name string, sig TaskSignal) {
 	if err := r.cfg.Workflows.Signal(ctx, taskID, name, sig); err != nil {
 		log.Printf("task %s: signal %s of %s's answer: %s", taskID, name, sig.Author, r.scrub(err.Error()))
 		return
@@ -940,7 +940,7 @@ func (r *Runner) signalRun(ctx context.Context, taskID, name string, sig TaskSig
 
 // settleSignal ends case caseID's pending signal name, which a send
 // delivered.
-func (r *Runner) settleSignal(ctx context.Context, caseID int64, name string) {
+func (r *ladder) settleSignal(ctx context.Context, caseID int64, name string) {
 	if err := r.store.SettleCaseSignal(ctx, caseID, name, true); err != nil {
 		log.Printf("case %d: end its delivered %s: %v", caseID, name, err)
 	}
@@ -954,7 +954,7 @@ func (r *Runner) settleSignal(ctx context.Context, caseID int64, name string) {
 // the moments said holds for it, and a comment, so a retry after a
 // failure posts the note the first try did not. A case still open ends
 // with no row. A case that ended already, and no case (0), are no error.
-func (r *Runner) EndCase(ctx context.Context, caseID int64, reason string, said Moments) error {
+func (r *ladder) EndCase(ctx context.Context, caseID int64, reason string, said Moments) error {
 	if caseID == 0 {
 		return nil
 	}
@@ -981,7 +981,7 @@ type CaseState struct {
 // CaseState reads case caseID's state: the run's wait reads it when a
 // reply comes while it knows no face, as the face's signal may be late or
 // lost.
-func (r *Runner) CaseState(ctx context.Context, caseID int64) (CaseState, error) {
+func (r *ladder) CaseState(ctx context.Context, caseID int64) (CaseState, error) {
 	c, err := r.store.CaseByID(ctx, caseID)
 	if err != nil {
 		return CaseState{}, err
@@ -1004,7 +1004,7 @@ func answersACase(a Action) bool {
 // and settles its verdict past the findings they name, on this attempt and
 // a fresh one alike, until the head's audit clears on its own. A
 // confirmation stands once: one already recorded is not recorded again.
-func (r *Runner) confirmAudit(ctx context.Context, t Task, in ActInput, f CaseFacts) error {
+func (r *ladder) confirmAudit(ctx context.Context, t Task, in ActInput, f CaseFacts) error {
 	seen, err := r.auditConfirmations(ctx, t.ID)
 	if err != nil {
 		return err
@@ -1083,7 +1083,7 @@ func actRefusal(f CaseFacts, in ActInput, card string) string {
 // room beside it. The factory's own pull request merges or closes at a
 // human's press alone, and "I did it" waits for the card's open
 // dependencies.
-func (r *Runner) humanChoice(ctx context.Context, t Task, c Case, in ActInput) (string, error) {
+func (r *ladder) humanChoice(ctx context.Context, t Task, c Case, in ActInput) (string, error) {
 	switch {
 	case in.Rung != 2 && in.Rung != 3:
 		return fmt.Sprintf("%s may not answer a human card: the factory agent and the human may", who(in.Rung)), nil
@@ -1193,7 +1193,7 @@ var heldEnds = []string{AnswerClose, AnswerCheckAgain, AnswerHoldWait, AnswerDis
 // factoryd finds its condition standing, or with no check of it, one that
 // leaves the card waiting where no human sees it, and a hand-over to an
 // agent of a card its filer routed to a human. "" when rung 2 may.
-func (r *Runner) heldRefusal(ctx context.Context, t Task, in ActInput) string {
+func (r *ladder) heldRefusal(ctx context.Context, t Task, in ActInput) string {
 	choice := in.Res.Action
 	if t.Status != "waiting-agent" || in.Rung != 2 {
 		return ""
@@ -1221,7 +1221,7 @@ func (r *Runner) heldRefusal(ctx context.Context, t Task, in ActInput) string {
 // conditionGone tells whether the condition human card t was filed for is
 // gone, read from the fact its source's own closer ends it on; why says
 // what stands, or that no code checks a source with no such fact.
-func (r *Runner) conditionGone(ctx context.Context, t Task) (gone bool, why string, err error) {
+func (r *ladder) conditionGone(ctx context.Context, t Task) (gone bool, why string, err error) {
 	stands := func(format string, args ...any) string {
 		return fmt.Sprintf("card %s's condition stands: ", ShownName(t)) + fmt.Sprintf(format, args...)
 	}
@@ -1274,7 +1274,7 @@ func choiceRefusal(t Task, offers []QuestionChoice) string {
 
 // wordsRefusal is why free words alone answer no human card whose question
 // offers choices: the answer is a choice, and a note rides with it.
-func (r *Runner) wordsRefusal(ctx context.Context, t Task, c Case) string {
+func (r *ladder) wordsRefusal(ctx context.Context, t Task, c Case) string {
 	ask, _ := r.CaseAsk(ctx, c)
 	offers := AskOffers(ask.Detail)
 	if len(offers) == 0 {
@@ -1286,7 +1286,7 @@ func (r *Runner) wordsRefusal(ctx context.Context, t Task, c Case) string {
 // endFreeze ends the provider freeze that holds the card through the
 // retry switch's press on its freeze card card, a human's answer or the
 // project agent's: refusal keeps the factory's own rungs from it.
-func (r *Runner) endFreeze(ctx context.Context, card string, in ActInput) ([]CaseAction, error) {
+func (r *ladder) endFreeze(ctx context.Context, card string, in ActInput) ([]CaseAction, error) {
 	if r.RetryFreeze == nil {
 		return nil, errors.New("no retry switch is wired (Runner.RetryFreeze)")
 	}
@@ -1309,7 +1309,7 @@ func (r *Runner) endFreeze(ctx context.Context, card string, in ActInput) ([]Cas
 // a replan sends the card to the planner, or a failed dependency's work to
 // its plan's planner, which the card then waits on. It answers what ran,
 // with its result.
-func (r *Runner) actOutside(ctx context.Context, t Task, f CaseFacts, in ActInput) ([]CaseAction, error) {
+func (r *ladder) actOutside(ctx context.Context, t Task, f CaseFacts, in ActInput) ([]CaseAction, error) {
 	switch in.Res.Action {
 	case ActDeployNow:
 		return r.deployNow(ctx, t, in)
@@ -1371,7 +1371,7 @@ func (r *Runner) actOutside(ctx context.Context, t Task, f CaseFacts, in ActInpu
 // deployNow releases held production of card t's repository for in.By: the
 // agent decides for rung 2, the stored member for the human. Its refusals
 // come back as Act's, the secrets of any other failure masked.
-func (r *Runner) deployNow(ctx context.Context, t Task, in ActInput) ([]CaseAction, error) {
+func (r *ladder) deployNow(ctx context.Context, t Task, in ActInput) ([]CaseAction, error) {
 	if r.DeployNow == nil {
 		return nil, errors.New("no release keeper is wired to deploy")
 	}
@@ -1400,7 +1400,7 @@ func (r *Runner) deployNow(ctx context.Context, t Task, in ActInput) ([]CaseActi
 // failed step goes on from it. A terminate that fails is no failure of the
 // salvage: the card is closed, and the heal pass ends a run that outlives its
 // final card.
-func (r *Runner) salvage(ctx context.Context, t Task, f CaseFacts, in ActInput) ([]CaseAction, error) {
+func (r *ladder) salvage(ctx context.Context, t Task, f CaseFacts, in ActInput) ([]CaseAction, error) {
 	id := SuccessorID(t.ID)
 	if _, filed, err := r.store.Task(ctx, id); err != nil {
 		return nil, err
@@ -1449,7 +1449,7 @@ func (r *Runner) salvage(ctx context.Context, t Task, f CaseFacts, in ActInput) 
 // replanDependency sends failed dependency id of card t to its plan's
 // planner (impasse) and answers what ran. It is refused when the card
 // still waits on it after, as when its plan takes no replan.
-func (r *Runner) replanDependency(ctx context.Context, t Task, id string) ([]CaseAction, error) {
+func (r *ladder) replanDependency(ctx context.Context, t Task, id string) ([]CaseAction, error) {
 	dep, _, err := r.task(ctx, id)
 	if err != nil {
 		return nil, err
@@ -1475,7 +1475,7 @@ func (r *Runner) replanDependency(ctx context.Context, t Task, id string) ([]Cas
 // answer is recorded first (recordCloseAnswer), so the end the close
 // drives says why before Act writes the answer's rows; a close that fails
 // deletes it, so no later close reads it.
-func (r *Runner) closeCard(ctx context.Context, t Task, in ActInput, posted bool) (_ CaseAction, err error) {
+func (r *ladder) closeCard(ctx context.Context, t Task, in ActInput, posted bool) (_ CaseAction, err error) {
 	answer, err := recordCloseAnswer(ctx, r.store, t.ID, in.By, in.Res.Note)
 	if err != nil {
 		return CaseAction{}, err
@@ -1513,7 +1513,7 @@ func (r *Runner) closeCard(ctx context.Context, t Task, in ActInput, posted bool
 // close posts it, or factoryd's own words for rung 0, and none when the
 // caller posts its own. On an issue closed already a person's answer is
 // posted alone.
-func (r *Runner) closeEnded(ctx context.Context, t Task, in ActInput, posted bool) (CaseAction, error) {
+func (r *ladder) closeEnded(ctx context.Context, t Task, in ActInput, posted bool) (CaseAction, error) {
 	if t.IssueNumber == 0 {
 		return CaseAction{Action: ActClose, Result: fmt.Sprintf("Card %s has no issue to close.", ShownName(t))}, nil
 	}
@@ -1554,7 +1554,7 @@ func (r *Runner) closeEnded(ctx context.Context, t Task, in ActInput, posted boo
 // of in's rung for case c, with the room asked, the estimate it was
 // worked out by, and the head, the checks and, when the timeline was
 // read, the findings they were weighed on (boughtNothing).
-func (r *Runner) caseDraw(t Task, f CaseFacts, c Case, in ActInput, via string) *CaseDraw {
+func (r *ladder) caseDraw(t Task, f CaseFacts, c Case, in ActInput, via string) *CaseDraw {
 	room, ok := in.Res.room(f)
 	if !ok {
 		return nil
@@ -1583,7 +1583,7 @@ func (r *Runner) caseDraw(t Task, f CaseFacts, c Case, in ActInput, via string) 
 // after the commit drops its row on it and writes nothing. Agent time a
 // person's change request bought counts an extra_time intervention, once:
 // with the row the draw wrote.
-func (r *Runner) RecordGrant(ctx context.Context, taskID, by string, d policy.Draw, key string) error {
+func (r *ladder) RecordGrant(ctx context.Context, taskID, by string, d policy.Draw, key string) error {
 	t, wrote, err := r.grantDraw(ctx, taskID, 3, by, d, key)
 	if err != nil {
 		return err
@@ -1601,7 +1601,7 @@ func (r *Runner) RecordGrant(ctx context.Context, taskID, by string, d policy.Dr
 // the card's bound (draw-refused), that raises nothing on the card's row
 // (RunGrants). key is the grant's identity: a retry after the commit
 // drops its row on it and writes nothing.
-func (r *Runner) AuditDraw(ctx context.Context, taskID string, d policy.Draw, key string) error {
+func (r *ladder) AuditDraw(ctx context.Context, taskID string, d policy.Draw, key string) error {
 	_, _, err := r.grantDraw(ctx, taskID, 0, FactoryDecider, d, key)
 	return refusedDraw(err)
 }
@@ -1612,7 +1612,7 @@ func (r *Runner) AuditDraw(ctx context.Context, taskID string, d policy.Draw, ke
 // as rung 2's own extend through Act is, and raising nothing on the card's
 // row (RunGrants). key is the grant's identity: a retry after the commit
 // drops its row on it and writes nothing.
-func (r *Runner) AgentDraw(ctx context.Context, taskID, by string, d policy.Draw, key string) error {
+func (r *ladder) AgentDraw(ctx context.Context, taskID, by string, d policy.Draw, key string) error {
 	_, _, err := r.grantDraw(ctx, taskID, 2, by, d, key)
 	return refusedDraw(err)
 }
@@ -1620,7 +1620,7 @@ func (r *Runner) AgentDraw(ctx context.Context, taskID, by string, d policy.Draw
 // grantDraw draws grant d, which card taskID's run made itself, as by's
 // draw on rung against the pool (DrawCard), keyed key, and answers the
 // card and whether the draw wrote its row.
-func (r *Runner) grantDraw(ctx context.Context, taskID string, rung int, by string, d policy.Draw, key string) (Task, bool, error) {
+func (r *ladder) grantDraw(ctx context.Context, taskID string, rung int, by string, d policy.Draw, key string) (Task, bool, error) {
 	t, _, err := r.task(ctx, taskID)
 	if err != nil {
 		return t, false, err
@@ -1717,7 +1717,7 @@ func AnswerWords(action string) string {
 
 // answerComment is factoryd's record on t's issue of by's answer res: the
 // action in words, and the note fenced below it.
-func (r *Runner) answerComment(t Task, by string, res Resolution, note, added string) string {
+func (r *ladder) answerComment(t Task, by string, res Resolution, note, added string) string {
 	body := fmt.Sprintf("%s answered with %s.", deciderLead(by), res.Sentence())
 	if note = strings.TrimSpace(note); note != "" {
 		body += "\n\n" + fenced(r.untrusted(t, note))

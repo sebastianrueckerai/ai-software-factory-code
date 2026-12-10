@@ -264,7 +264,7 @@ func TestCheckinOffersClusterFacts(t *testing.T) {
 	g.r.cfg.Cluster = cs
 	putSessionDeath(t, cs, "t1410", "s-1-41", DeathRecord{Class: DeathPlatform, Rule: RuleNodeRebooted, At: digestAt(55), Node: "n2"})
 	putSessionDeath(t, cs, "t1999", "s-other", DeathRecord{Class: DeathPlatform, Rule: RuleNodeRebooted, At: digestAt(55)})
-	tools := &runnerTools{r: g.r, taskID: "t1410", ask: &CheckInAsk{ParentSession: "s-1-41"}}
+	tools := &runnerTools{r: g.r.session, taskID: "t1410", ask: &CheckInAsk{ParentSession: "s-1-41"}}
 	out, cut, err := tools.Tool(t.Context(), "cluster_facts", nil)
 	if want := "class: platform\nrule: node_rebooted\nat: 2026-11-01T00:55:00Z\nnode: n2"; out != want || cut || err != nil {
 		t.Fatalf("cluster_facts = (%q, %v, %v), want %q", out, cut, err, want)
@@ -280,7 +280,7 @@ func TestCheckinReadsItsRunningParentLive(t *testing.T) {
 	g.r.cfg.Cluster = newFakeClusterStore()
 	g.store.liveSessions = map[string]LiveSession{"t1410": {TaskID: "t1410", SessionID: "s-live", Namespace: "ns", Pod: "p", StartedAt: digestAt(10)}}
 	g.r.kube = &fakeKube{}
-	tools := &runnerTools{r: g.r, taskID: "t1410", ask: &CheckInAsk{ParentSession: "s-live"}}
+	tools := &runnerTools{r: g.r.session, taskID: "t1410", ask: &CheckInAsk{ParentSession: "s-live"}}
 	out, _, err := tools.Tool(t.Context(), "cluster_facts", nil)
 	if err != nil || !strings.HasPrefix(out, "session s-live is running\n") {
 		t.Fatalf("cluster_facts = (%q, %v), want the live read", out, err)
@@ -298,7 +298,7 @@ func TestRungOneReadsClusterFacts(t *testing.T) {
 	g.r.objects.Put(t.Context(), "sessions/t1410/s-5-600.jsonl", []byte("{}\n"))
 	putSessionDeath(t, cs, "t1410", "s-5-600", DeathRecord{Class: DeathOwnLimit, Rule: RuleMemoryLimit, At: digestAt(610)})
 	putSessionDeath(t, cs, "t1999", "s-other", DeathRecord{Class: DeathPlatform, Rule: RuleGuardKill, At: digestAt(610)})
-	tools := &CaseTools{r: g.r, t: Task{ID: "t1410"}}
+	tools := &CaseTools{r: g.r.ladder, t: Task{ID: "t1410"}}
 	out, _, err := tools.Tool(t.Context(), "cluster_facts", nil)
 	if want := "class: own_limit\nrule: memory_limit\nat: 2026-11-01T10:10:00Z"; out != want || err != nil {
 		t.Fatalf("newest session = (%q, %v), want %q", out, err, want)
@@ -320,7 +320,7 @@ func TestRungOneKeepsTheNewestSessionWhenItsRecordFailsToRead(t *testing.T) {
 	g.store.sessions["s-5-600"] = Session{ID: "s-5-600", TaskID: "t1410", CreatedAt: digestAt(600)}
 	g.r.objects = failingGet{g.r.objects}
 	putSessionDeath(t, cs, "t1410", "s-5-600", DeathRecord{Class: DeathOwnLimit, Rule: RuleMemoryLimit, At: digestAt(610)})
-	out, _, err := (&CaseTools{r: g.r, t: Task{ID: "t1410"}}).Tool(t.Context(), "cluster_facts", nil)
+	out, _, err := (&CaseTools{r: g.r.ladder, t: Task{ID: "t1410"}}).Tool(t.Context(), "cluster_facts", nil)
 	if !strings.HasPrefix(out, "class: own_limit") || err != nil {
 		t.Fatalf("got (%q, %v), want the newest session's facts", out, err)
 	}
@@ -381,8 +381,8 @@ func TestCheckinAndRungOneShowTheCommandAndTheLines(t *testing.T) {
 	g.at(700)
 	g.store.sessions["s-5-600"] = Session{ID: "s-5-600", TaskID: "t1410", CreatedAt: digestAt(600)}
 	putSessionDeath(t, cs, "t1410", "s-5-600", ownLimitRecord())
-	checkin := &runnerTools{r: g.r, taskID: "t1410", ask: &CheckInAsk{ParentSession: "s-5-600"}}
-	rung := &CaseTools{r: g.r, t: Task{ID: "t1410"}}
+	checkin := &runnerTools{r: g.r.session, taskID: "t1410", ask: &CheckInAsk{ParentSession: "s-5-600"}}
+	rung := &CaseTools{r: g.r.ladder, t: Task{ID: "t1410"}}
 	for name, tools := range map[string]interface {
 		Tool(context.Context, string, map[string]any) (string, bool, error)
 	}{"check-in": checkin, "rung 1": rung} {

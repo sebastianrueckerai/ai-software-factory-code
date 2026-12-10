@@ -366,7 +366,7 @@ var CheckoutRefs = func(ctx context.Context, f *Forgejo, repo Repo, pr int64, co
 // a run in the task's sandbox at its ref. cache answers a claim whose
 // substance an earlier run this round settled (a carried claim's) without a
 // second run.
-func (r *Runner) dropContradicted(ctx context.Context, t Task, repo Repo, pr int64, commit string, call time.Duration, told int, rv Review, files []fileDiff, cache map[Claim]claimOutcome) Review {
+func (r *gates) dropContradicted(ctx context.Context, t Task, repo Repo, pr int64, commit string, call time.Duration, told int, rv Review, files []fileDiff, cache map[Claim]claimOutcome) Review {
 	if len(rv.Claims) == 0 {
 		return rv
 	}
@@ -436,7 +436,7 @@ type carriedRun struct {
 // reads, each once in the task's sandbox, before the review's model
 // call. The cache it answers an identical re-filed claim without a
 // second run (dropContradicted reads it).
-func (r *Runner) settleCarried(ctx context.Context, t Task, repo Repo, pr int64, commit string, call time.Duration, told int, earlier []Review) ([]carriedRun, map[Claim]claimOutcome) {
+func (r *gates) settleCarried(ctx context.Context, t Task, repo Repo, pr int64, commit string, call time.Duration, told int, earlier []Review) ([]carriedRun, map[Claim]claimOutcome) {
 	found := lastVerdict(earlier)
 	if found == nil || len(found[0].Pending) == 0 {
 		return nil, nil
@@ -499,7 +499,7 @@ func dropCarried(rv Review, carried []carriedRun) Review {
 // claimed package over the base's tree: the question is whether the head's
 // test fails on the base's code. The sandbox is built on the first run and torn down by done; a
 // sandbox that cannot start fails every run. Its output is scrubbed.
-func (r *Runner) testSettler(ctx context.Context, t Task, repo Repo, pr int64, commit string) (settle func(Claim) (claimRun, error), done func()) {
+func (r *gates) testSettler(ctx context.Context, t Task, repo Repo, pr int64, commit string) (settle func(Claim) (claimRun, error), done func()) {
 	var (
 		sandboxDone func()
 		sandboxErr  error

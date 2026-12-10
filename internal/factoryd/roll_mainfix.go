@@ -825,7 +825,7 @@ func remedyMerge(ctx context.Context, forgejo *Forgejo, t Task) (commit string, 
 // merge retry or an end that failed would revert a commit on a green main;
 // and a red main's revert gives way to its fix-forward card whose merge
 // runs or ran (landing).
-func (r *Runner) revertRefusal(ctx context.Context, t Task) (string, error) {
+func (r *roll) revertRefusal(ctx context.Context, t Task) (string, error) {
 	if t.Source != SourceRevert {
 		return "", nil
 	}

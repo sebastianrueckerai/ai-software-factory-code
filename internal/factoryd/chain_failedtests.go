@@ -185,7 +185,7 @@ func (s *failScan) end() {
 // failure logs and leaves the list out: a request opens without it rather
 // than not at all. Job names and packages are the free text kept, and go
 // through the scrubber.
-func (r *Runner) failedTests(ctx context.Context, t Task, repo Repo, sha string) (out []FailedTest, more int) {
+func (r *chain) failedTests(ctx context.Context, t Task, repo Repo, sha string) (out []FailedTest, more int) {
 	ctx, cancel := context.WithTimeout(ctx, failedTestsBudget)
 	defer cancel()
 	p, ok, err := r.store.ProjectByRepository(ctx, t.Repository)

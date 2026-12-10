@@ -100,10 +100,15 @@ func providerStatus(reason string) int {
 // workflow calls, on a worker or a test environment. No argument or result
 // carries a credential: each activity mints or reads the tokens it uses
 // itself, so none reaches the workflow's history
-// (TestTaskHistoryCarriesNoCredential).
+// (TestTaskHistoryCarriesNoCredential). A zero Runner registers over an
+// empty base, so a replay that reads only the activities' types needs no
+// dependency.
 func (r *Runner) RegisterActivities(w interface {
 	RegisterActivityWithOptions(a any, options activity.RegisterOptions)
 }) {
+	if r.runnerBase == nil {
+		r = assemble(&runnerBase{})
+	}
 	for name, fn := range map[string]any{
 		ActivityEnsureIssue:                 r.EnsureIssue,
 		ActivitySetState:                    r.SetState,
@@ -293,7 +298,7 @@ func forgejoTerminal(err error) bool {
 
 // docRepo is the document repository of task t's project under the
 // pinned policy version (chat.doc_repo); the zero Repo when it has none.
-func (r *Runner) docRepo(ctx context.Context, t Task, pin int64) (Repo, error) {
+func (r *flow) docRepo(ctx context.Context, t Task, pin int64) (Repo, error) {
 	v, err := r.pinnedVersion(ctx, pin)
 	if err != nil {
 		return Repo{}, err
@@ -345,7 +350,7 @@ func botRefsOf(ctx context.Context, f *Forgejo, tree policy.Tree, repository str
 
 // botRefs is botRefsOf for card t's brief, whose text the runner's label
 // steps read.
-func (r *Runner) botRefs(ctx context.Context, tree policy.Tree, t Task) (*botRefs, error) {
+func (r *flow) botRefs(ctx context.Context, tree policy.Tree, t Task) (*botRefs, error) {
 	return botRefsOf(ctx, r.forgejo, tree, t.Repository, taskFacts{r, t}, t.ID)
 }
 
@@ -366,7 +371,7 @@ func (r *runnerBase) task(ctx context.Context, id string) (Task, Repo, error) {
 
 // EnsureIssue checks the task is mirrored by a Forgejo issue (both intake
 // paths link one before the workflow starts) and opens the timeline.
-func (r *Runner) EnsureIssue(ctx context.Context, taskID string) error {
+func (r *flow) EnsureIssue(ctx context.Context, taskID string) error {
 	t, _, err := r.task(ctx, taskID)
 	if err != nil {
 		return err
@@ -386,7 +391,7 @@ func (r *Runner) EnsureIssue(ctx context.Context, taskID string) error {
 // one filed with its pull request on its row (the weekly bump's), whose
 // run began once the work bound admitted it, or one parked in the queue
 // with its pull request open whose run starts again.
-func (r *Runner) SetState(ctx context.Context, taskID, state string) error {
+func (r *flow) SetState(ctx context.Context, taskID, state string) error {
 	from := map[string][]string{
 		"running": {"queued", "waiting-deps", "running", "in-review", "waiting-human", "waiting-poster", "waiting-image"},
 		// waiting-human: a human answered a gate's escalation and the gate runs
@@ -439,7 +444,7 @@ func (r *Runner) SetState(ctx context.Context, taskID, state string) error {
 // SetGate moves the task's row to gate since, for a gate the workflow
 // enters after its activity's schedule: a gate beside the checks wait
 // (the review, the audit), once its stage awaits it (activityBeside).
-func (r *Runner) SetGate(ctx context.Context, taskID, gate string, since time.Time) error {
+func (r *flow) SetGate(ctx context.Context, taskID, gate string, since time.Time) error {
 	return r.store.SetGate(ctx, taskID, gate, since)
 }
 
@@ -496,7 +501,7 @@ func (h *heartbeat) snapshot() sessionProgress {
 // ReadUsage reads the caps the task's row holds: the answer wake reloads
 // them, so a raise an answer made while the card waited (an extend)
 // is not overwritten by the usage snapshot the last session recorded.
-func (r *Runner) ReadUsage(ctx context.Context, taskID string) (TaskUsage, error) {
+func (r *flow) ReadUsage(ctx context.Context, taskID string) (TaskUsage, error) {
 	t, _, err := r.store.Task(ctx, taskID)
 	if err != nil {
 		return TaskUsage{}, err
@@ -564,7 +569,7 @@ func successorMarker(id string) string {
 // runs again to the same one card: the row's identity holds the card and
 // the marker holds the issue. It answers the successor as a human reads it
 // (ShownName); its id is SuccessorID's.
-func (r *Runner) Successor(ctx context.Context, in SuccessorInput) (string, error) {
+func (r *flow) Successor(ctx context.Context, in SuccessorInput) (string, error) {
 	old, repo, err := r.task(ctx, in.TaskID)
 	if err != nil {
 		return "", err
@@ -645,7 +650,7 @@ func (r *Runner) Successor(ctx context.Context, in SuccessorInput) (string, erro
 // decided that answer (personAnswered). The audit's draw and the refunds
 // are the factory's own, and a writer's change request at a cap counts in
 // RecordGrant.
-func (r *Runner) RecordUsage(ctx context.Context, taskID string, u TaskUsage) error {
+func (r *flow) RecordUsage(ctx context.Context, taskID string, u TaskUsage) error {
 	t, _, err := r.store.Task(ctx, taskID)
 	if err != nil {
 		return err
@@ -665,7 +670,7 @@ func (r *Runner) RecordUsage(ctx context.Context, taskID string, u TaskUsage) er
 // posted on its own account or decided by it in a person's turn, nor the
 // factory's own. A card with no answer row, or whose rows cannot be read,
 // has none.
-func (r *Runner) personAnswered(ctx context.Context, id string) bool {
+func (r *flow) personAnswered(ctx context.Context, id string) bool {
 	events, err := r.store.TaskEvents(ctx, id, cardDigestEvents)
 	if err != nil {
 		log.Printf("task %s: the answer behind its time grant: %v", id, err)
@@ -727,7 +732,7 @@ func (f Funding) Stop() Stop {
 // binds: at a cap the gateway refuses the session's first call, and the
 // loop waits on the cap; a model the floor cannot price is not about the
 // task's money, and opens too.
-func (r *Runner) openingRefused(ctx context.Context, taskID, model string) (*startFailure, error) {
+func (r *flow) openingRefused(ctx context.Context, taskID, model string) (*startFailure, error) {
 	f, err := r.Funding(ctx, taskID, model)
 	if err != nil || !f.Budget() {
 		return nil, err
@@ -740,7 +745,7 @@ func (r *Runner) openingRefused(ctx context.Context, taskID, model string) (*sta
 // started and made no answered call is no session. The ledger, not
 // the timeline, is the fact the session cap counts. A session whose activity
 // failed has no id: it counts, and no record names it.
-func (r *Runner) SessionAnswered(ctx context.Context, in SessionAnswerInput) (bool, error) {
+func (r *flow) SessionAnswered(ctx context.Context, in SessionAnswerInput) (bool, error) {
 	answered, err := r.store.ModelAnswered(ctx, in.TaskID, in.Since)
 	if err != nil || !answered {
 		return false, err
@@ -759,7 +764,7 @@ func (r *Runner) SessionAnswered(ctx context.Context, in SessionAnswerInput) (bo
 // sessions panel's lifetime count stays stable. A failed write is the
 // activity's error, not a log line: its retry writes the row instead of
 // losing the start. The timeline line stays whatever the row does.
-func (r *Runner) startFact(ctx context.Context, in SessionAnswerInput) error {
+func (r *flow) startFact(ctx context.Context, in SessionAnswerInput) error {
 	fact := SessionStartFact{Task: in.TaskID, Session: in.SessionID, Model: in.Model, Attempt: in.Attempt}
 	if r.timeline != nil {
 		entry := map[string]any{"event": EventSessionStarted}
@@ -779,7 +784,7 @@ func (r *Runner) startFact(ctx context.Context, in SessionAnswerInput) error {
 }
 
 // price is alias's price with its output limit (policy.Document.Limited).
-func (r *Runner) price(ctx context.Context, alias string) (policy.Price, error) {
+func (r *flow) price(ctx context.Context, alias string) (policy.Price, error) {
 	p, err := r.cfg.Prices.Price(ctx, alias)
 	if err != nil {
 		return policy.Price{}, err
@@ -800,7 +805,7 @@ func (r *Runner) price(ctx context.Context, alias string) (policy.Price, error) 
 // be priced refuses the attempt: nothing could bound its calls. No model
 // at all, a card with no alias whose class names no session_model, is not
 // judged.
-func (r *Runner) Funding(ctx context.Context, taskID, model string) (Funding, error) {
+func (r *flow) Funding(ctx context.Context, taskID, model string) (Funding, error) {
 	t, ok, err := r.store.Task(ctx, taskID)
 	if err != nil {
 		return Funding{}, err
@@ -906,7 +911,7 @@ func capsRequest(v policy.Version, t Task) policy.HoldRequest {
 }
 
 // needOf reads card t's attemptNeed on model under version v.
-func (r *Runner) needOf(ctx context.Context, v policy.Version, t Task, model string, opening bool) (attemptNeed, error) {
+func (r *flow) needOf(ctx context.Context, v policy.Version, t Task, model string, opening bool) (attemptNeed, error) {
 	alias := aliasOf(model)
 	price, err := r.price(ctx, alias)
 	if err != nil {
@@ -996,7 +1001,7 @@ type CapResumed struct {
 
 // CapResume is capLift's verdict on a wait on a cap. An end is on the
 // timeline with its words.
-func (r *Runner) CapResume(ctx context.Context, in CapCheck) (CapResumed, error) {
+func (r *flow) CapResume(ctx context.Context, in CapCheck) (CapResumed, error) {
 	res, err := r.capLift(ctx, in)
 	if err == nil && res.Resume {
 		r.record(ctx, in.TaskID, "cap_resumed", map[string]any{"cap": in.Decision, "why": res.Why})
@@ -1017,7 +1022,7 @@ func (r *Runner) CapResume(ctx context.Context, in CapCheck) (CapResumed, error)
 // refusal ends the wait, the attempt's own floor asking its question. An
 // end says why: the reset of the cap's count that lifted it, who made it
 // and when, the cap in force, or the turn.
-func (r *Runner) capLift(ctx context.Context, in CapCheck) (CapResumed, error) {
+func (r *flow) capLift(ctx context.Context, in CapCheck) (CapResumed, error) {
 	o, known := capOpenings[in.Decision]
 	if !known {
 		return CapResumed{}, terminalError("no cap is named %q", in.Decision)
@@ -1080,7 +1085,7 @@ func (r *Runner) capLift(ctx context.Context, in CapCheck) (CapResumed, error) {
 
 // capEUR is the cap of in's decision under v: the day's or the month's,
 // or the month cap of the project of in's task.
-func (r *Runner) capEUR(ctx context.Context, v policy.Version, in CapCheck) (float64, error) {
+func (r *flow) capEUR(ctx context.Context, v policy.Version, in CapCheck) (float64, error) {
 	switch in.Decision {
 	case policy.RefusedDayCap:
 		return v.Document.Budget.DayEUR, nil
@@ -1101,7 +1106,7 @@ func (r *Runner) capEUR(ctx context.Context, v policy.Version, in CapCheck) (flo
 // newestReset is the newest reset of cap in its UTC period at the
 // runner's clock, a project's of task taskID's repository; nil without
 // one.
-func (r *Runner) newestReset(ctx context.Context, taskID, cap string) (*policy.CapReset, error) {
+func (r *flow) newestReset(ctx context.Context, taskID, cap string) (*policy.CapReset, error) {
 	repository := ""
 	if cap == policy.CapProject {
 		task, ok, err := r.store.Task(ctx, taskID)
@@ -1125,7 +1130,7 @@ func (r *Runner) newestReset(ctx context.Context, taskID, cap string) (*policy.C
 // parent once it recorded an event.
 // factoryd stopping ends the session gracefully first: the worker pushes
 // its work in progress and the heartbeat carries its report.
-func (r *Runner) RunSession(ctx context.Context, in SessionInput) (SessionResult, error) {
+func (r *flow) RunSession(ctx context.Context, in SessionInput) (SessionResult, error) {
 	if in.RoomWaited {
 		ctx = context.WithValue(ctx, roomWaitedKey{}, true)
 	}
@@ -1525,7 +1530,7 @@ func (r *Runner) RunSession(ctx context.Context, in SessionInput) (SessionResult
 // sessionTranscript is the session's recorded events; nil when none was
 // kept or the read failed, which is logged: an unreadable transcript must
 // not fail the session that wrote it.
-func (r *Runner) sessionTranscript(ctx context.Context, taskID, session string) []harness.Event {
+func (r *flow) sessionTranscript(ctx context.Context, taskID, session string) []harness.Event {
 	if r.timeline == nil || r.timeline.Objects == nil {
 		return nil
 	}
@@ -1551,7 +1556,7 @@ func (r *Runner) sessionTranscript(ctx context.Context, taskID, session string) 
 // refusal the gateway audited refused_provider_limit carries the named
 // limit's reset and the provider's words; its reset is what the card
 // holds to (versionProviderFreeze).
-func (r *Runner) providerRefusal(ctx context.Context, taskID string, since time.Time, said string) (ProviderWait, error) {
+func (r *flow) providerRefusal(ctx context.Context, taskID string, since time.Time, said string) (ProviderWait, error) {
 	decision, reason, ok, err := r.store.ProviderRefusal(ctx, taskID, since)
 	if err != nil || !ok {
 		return ProviderWait{}, err
@@ -1593,7 +1598,7 @@ func limitReset(reason string) (time.Time, string) {
 // not. model is the model the refused session ran on, which may carry the
 // opencode provider prefix ("factory/small"), while the class's models
 // are the aliases the gateway sees ("small").
-func (r *Runner) LimitResume(ctx context.Context, taskID, model string) (bool, error) {
+func (r *flow) LimitResume(ctx context.Context, taskID, model string) (bool, error) {
 	tc, err := r.TaskConfig(ctx, taskID, 0)
 	if err != nil {
 		return false, err
@@ -1607,7 +1612,7 @@ func (r *Runner) LimitResume(ctx context.Context, taskID, model string) (bool, e
 // existing stamp, the fork point the first stamp recorded, instead of
 // re-reading main's head: a main that moved during the session must not
 // re-stamp a base the branch was not cut from.
-func (r *Runner) startRef(ctx context.Context, t *Task, repo Repo, given string) (string, error) {
+func (r *flow) startRef(ctx context.Context, t *Task, repo Repo, given string) (string, error) {
 	fork := r.forgejo.Fork(repo)
 	head, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, taskBranch(*t))
 	switch {
@@ -1640,7 +1645,7 @@ func (r *Runner) startRef(ctx context.Context, t *Task, repo Repo, given string)
 // result reads the push from the branch, and no interim push replaces it,
 // since none descends from it. A head from another history is no push of
 // this session: the start stays the pod's, and nothing landed.
-func (r *Runner) reattachStart(ctx context.Context, t Task, repo Repo, l LiveSession) (string, *wipTip, error) {
+func (r *flow) reattachStart(ctx context.Context, t Task, repo Repo, l LiveSession) (string, *wipTip, error) {
 	env, err := r.kube.PodEnv(ctx, l.Namespace, l.Pod, workerContainer)
 	if err != nil {
 		return "", nil, err
@@ -1682,7 +1687,7 @@ const maxWipWalk = 32
 // committer is wipEmail), and its first parent. The one predicate every
 // path asks of a head: an interim commit is never judged, approved, opened
 // as a pull request or merged as finished work.
-func (r *Runner) wipCommit(ctx context.Context, repo Repo, sha string) (wip bool, parent string, err error) {
+func (r *flow) wipCommit(ctx context.Context, repo Repo, sha string) (wip bool, parent string, err error) {
 	return r.wipCommitIn(ctx, r.forgejo.Fork(repo), sha)
 }
 
@@ -1690,11 +1695,11 @@ func (r *Runner) wipCommit(ctx context.Context, repo Repo, sha string) (wip bool
 // base repository repo: Forgejo keeps the head there (refs/pull/N/head)
 // wherever the branch lives, and the fork that holds it may be one
 // factoryd's token cannot read, factory-projects' for a template update.
-func (r *Runner) wipCommitOfPR(ctx context.Context, repo Repo, sha string) (wip bool, parent string, err error) {
+func (r *flow) wipCommitOfPR(ctx context.Context, repo Repo, sha string) (wip bool, parent string, err error) {
 	return r.wipCommitIn(ctx, repo, sha)
 }
 
-func (r *Runner) wipCommitIn(ctx context.Context, holder Repo, sha string) (wip bool, parent string, err error) {
+func (r *flow) wipCommitIn(ctx context.Context, holder Repo, sha string) (wip bool, parent string, err error) {
 	email, parent, err := r.forgejo.CommitCommitter(ctx, holder.Owner, holder.Name, sha)
 	return email == wipEmail, parent, err
 }
@@ -1702,7 +1707,7 @@ func (r *Runner) wipCommitIn(ctx context.Context, holder Repo, sha string) (wip 
 // refuseWip is the refusal of a gate asked to judge, approve or merge an
 // interim commit, read on holder: the base repository for a pull request's
 // head (wipCommitOfPR), the agent's fork before the pull request opens.
-func (r *Runner) refuseWip(ctx context.Context, holder Repo, sha string) error {
+func (r *flow) refuseWip(ctx context.Context, holder Repo, sha string) error {
 	if sha == "" {
 		return nil
 	}
@@ -1719,7 +1724,7 @@ func (r *Runner) refuseWip(ctx context.Context, holder Repo, sha string) error {
 // says the interim commits stacked on it lead down to the card's base
 // without a session's push between, so no push credit is lost. A walk past
 // maxWipWalk commits counts as a push.
-func (r *Runner) interimStart(ctx context.Context, repo Repo, start, base string) (wip, interim bool, err error) {
+func (r *flow) interimStart(ctx context.Context, repo Repo, start, base string) (wip, interim bool, err error) {
 	head := start
 	for i := 0; i < maxWipWalk && head != base && head != ""; i++ {
 		isWip, parent, err := r.wipCommit(ctx, repo, head)
@@ -1934,7 +1939,7 @@ func loopFinding(how string) string { return "the previous session ended in a lo
 // last tool call its record holds, when that call did not complete. The
 // record is scrubbed where it was written, so the refusal quotes as it
 // stands.
-func (r *Runner) lastToolRefusal(ctx context.Context, taskID string) (tool, refusal string, ok bool) {
+func (r *flow) lastToolRefusal(ctx context.Context, taskID string) (tool, refusal string, ok bool) {
 	sessions, err := r.store.RecentSessions(ctx, taskID, time.Now(), 1)
 	if err != nil {
 		log.Printf("task %s: read the sessions for the ask's refusal: %v", taskID, err)
@@ -1975,7 +1980,7 @@ func (r *Runner) lastToolRefusal(ctx context.Context, taskID string) (tool, refu
 // board. It returns the comment's id: only later comments answer it. A
 // retry of the activity finds its own anchor by its mark and posts
 // nothing again.
-func (r *Runner) RequestInfo(ctx context.Context, taskID, reason string, asked *AskFacts) (int64, error) {
+func (r *flow) RequestInfo(ctx context.Context, taskID, reason string, asked *AskFacts) (int64, error) {
 	lock := r.requestLock(taskID)
 	lock.Lock()
 	defer lock.Unlock()
@@ -2047,7 +2052,7 @@ func requestMark(ctx context.Context) string {
 
 // markedRequest is the anchor of task taskID's request mark, nil for none
 // or for no mark.
-func (r *Runner) markedRequest(ctx context.Context, taskID, mark string) (*IntakeEvent, error) {
+func (r *flow) markedRequest(ctx context.Context, taskID, mark string) (*IntakeEvent, error) {
 	if mark == "" {
 		return nil, nil
 	}
@@ -2065,14 +2070,14 @@ func (r *Runner) markedRequest(ctx context.Context, taskID, mark string) (*Intak
 // requestLock is task id's request lock: RequestInfo holds it from its
 // first read to its ask, and the minute pass asks no request while it is
 // held.
-func (r *Runner) requestLock(id string) *sync.Mutex {
+func (r *flow) requestLock(id string) *sync.Mutex {
 	lock, _ := r.requestLocks.LoadOrStore(id, &sync.Mutex{})
 	return lock.(*sync.Mutex)
 }
 
 // newestInfoRequest is the anchor of task taskID's newest information
 // request, nil for none.
-func (r *Runner) newestInfoRequest(ctx context.Context, taskID string) (*IntakeEvent, error) {
+func (r *flow) newestInfoRequest(ctx context.Context, taskID string) (*IntakeEvent, error) {
 	events, err := r.store.IntakeEvents(ctx, taskID)
 	if err != nil {
 		return nil, err
@@ -2089,7 +2094,7 @@ func (r *Runner) newestInfoRequest(ctx context.Context, taskID string) (*IntakeE
 // ask row opens the agent_request_info case at the human, whose answer
 // posts the human's words on the issue, where the wait reads them. A case
 // whose face is a's comment asked it already.
-func (r *Runner) askRequest(ctx context.Context, t Task, a IntakeEvent) error {
+func (r *flow) askRequest(ctx context.Context, t Task, a IntakeEvent) error {
 	cases, err := r.store.CasesOf(ctx, t.ID)
 	if err != nil {
 		return err
@@ -2127,7 +2132,7 @@ func infoRequestComment(t Task, reason string, notify []string) string {
 
 // CloseNotReproduced closes the task's issue, unanswered for 14 days, as
 // not reproducible: a comment, then the close.
-func (r *Runner) CloseNotReproduced(ctx context.Context, taskID string) error {
+func (r *flow) CloseNotReproduced(ctx context.Context, taskID string) error {
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
 		return err
@@ -2156,11 +2161,11 @@ func (r *runnerBase) record(ctx context.Context, taskID, step string, detail map
 
 // Timeline is the runner's task timeline, which every writer of a task's
 // timeline shares: its appends are serialized per task.
-func (r *Runner) Timeline() *Timeline { return r.timeline }
+func (r *flow) Timeline() *Timeline { return r.timeline }
 
 // RecordStep appends a workflow-side step (a received signal) to the
 // timeline.
-func (r *Runner) RecordStep(ctx context.Context, taskID, step string, detail map[string]any) error {
+func (r *flow) RecordStep(ctx context.Context, taskID, step string, detail map[string]any) error {
 	return r.timeline.Append(ctx, taskID, step, detail)
 }
 
@@ -2170,7 +2175,7 @@ func (r *Runner) RecordStep(ctx context.Context, taskID, step string, detail map
 // review_refused_not_run reads, in the shape the run activity writes for
 // a call that never started. The workflow calls it beside its own failure
 // ask, under the queue-waits gate.
-func (r *Runner) RecordNotRun(ctx context.Context, taskID, kind string, pr int64, commit string, round int, reason string) error {
+func (r *flow) RecordNotRun(ctx context.Context, taskID, kind string, pr int64, commit string, round int, reason string) error {
 	t, _, err := r.task(ctx, taskID)
 	if err != nil {
 		return err
@@ -2187,7 +2192,7 @@ func (r *Runner) RecordNotRun(ctx context.Context, taskID, kind string, pr int64
 // ProviderWait records that the task waits w.Backoff on the model
 // provider; its schedule puts the task in gate provider (activityGates).
 // A named limit's words ride the row, for the face and the life to read.
-func (r *Runner) ProviderWait(ctx context.Context, taskID string, w ProviderWait) error {
+func (r *flow) ProviderWait(ctx context.Context, taskID string, w ProviderWait) error {
 	detail := map[string]any{"status": w.Status, "reason": w.Reason, "backoff_s": int(w.Backoff.Seconds())}
 	if w.Words != "" {
 		detail["words"] = w.Words
@@ -2231,7 +2236,7 @@ const ranKey = "ran_ms"
 // RunningTime is the agent time the sessions of taskID whose session_end
 // line is from since on ran: what a session's activity scheduled at since
 // costs the card, whether it succeeded or failed.
-func (r *Runner) RunningTime(ctx context.Context, taskID string, since time.Time) (time.Duration, error) {
+func (r *flow) RunningTime(ctx context.Context, taskID string, since time.Time) (time.Duration, error) {
 	tl, err := r.timeline.Objects.Get(ctx, "sessions/"+taskID+"/timeline.jsonl")
 	if err != nil {
 		return 0, fmt.Errorf("the timeline of %s: %w", taskID, err)
@@ -2254,7 +2259,7 @@ func (r *Runner) RunningTime(ctx context.Context, taskID string, since time.Time
 // remaining, the card's agent time when the activity was scheduled, once
 // the sessions this activity ran before it are taken off; own alone when
 // no remaining was passed.
-func (r *Runner) agentTimeLeft(ctx context.Context, taskID string, own, remaining time.Duration) (time.Duration, error) {
+func (r *flow) agentTimeLeft(ctx context.Context, taskID string, own, remaining time.Duration) (time.Duration, error) {
 	if remaining == 0 {
 		return own, nil
 	}
@@ -2273,7 +2278,7 @@ func (r *Runner) agentTimeLeft(ctx context.Context, taskID string, own, remainin
 // from the PR's own tree, so a task branch must never carry an edit to its
 // own gate. If an earlier push already opened one, it is closed with the
 // reason.
-func (r *Runner) OpenPullRequest(ctx context.Context, taskID, commit string) (PullRequest, error) {
+func (r *flow) OpenPullRequest(ctx context.Context, taskID, commit string) (PullRequest, error) {
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
 		return PullRequest{}, err
@@ -2334,7 +2339,7 @@ const upstreamStatusContext = "factory/upstream"
 // an earlier failure. A head with nothing to copy gets no status, as the
 // checks gate reads whatever statuses a head carries and requires none by
 // name. A head whose copy errors is tried again at the next pass.
-func (r *Runner) CopyUpstreamHeads(ctx context.Context) error {
+func (r *flow) CopyUpstreamHeads(ctx context.Context) error {
 	if r.Upstream == nil {
 		return nil
 	}
@@ -2380,7 +2385,7 @@ func (r *Runner) CopyUpstreamHeads(ctx context.Context) error {
 // copyPullRequestHead copies what pr's head adds over its merge base and
 // posts the copy's status. A pull request's head is on its base
 // repository.
-func (r *Runner) copyPullRequestHead(ctx context.Context, repo Repo, pr PullRequestRef) error {
+func (r *flow) copyPullRequestHead(ctx context.Context, repo Repo, pr PullRequestRef) error {
 	findings, copied, err := r.copyUpstreamHead(ctx, repo, repo, pr.MergeBase, pr.HeadSHA)
 	if err != nil || !copied {
 		return err
@@ -2400,7 +2405,7 @@ func (r *Runner) copyPullRequestHead(ctx context.Context, repo Repo, pr PullRequ
 // upstream-images.txt, or whose files equal its base's, copies nothing
 // (copied false), and one that lacks another of the files gets a finding
 // naming it.
-func (r *Runner) copyUpstreamHead(ctx context.Context, repo, holder Repo, base, head string) (findings []string, copied bool, err error) {
+func (r *flow) copyUpstreamHead(ctx context.Context, repo, holder Repo, base, head string) (findings []string, copied bool, err error) {
 	if base == "" {
 		if base, err = r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, prBase); err != nil {
 			return nil, false, err
@@ -2450,7 +2455,7 @@ func (r *Runner) copyUpstreamHead(ctx context.Context, repo, holder Repo, base, 
 // forward carries main's own workflow edits — the head's when it merged
 // the newest main, the merge-base's when main has moved past the main it
 // merged — and only an entry no main ever held is the task's own change.
-func (r *Runner) refuseWorkflowDirChange(ctx context.Context, t Task, repo Repo, commit string) error {
+func (r *flow) refuseWorkflowDirChange(ctx context.Context, t Task, repo Repo, commit string) error {
 	base := t.SHA
 	mainHead, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, prBase)
 	if err != nil {
@@ -2516,7 +2521,7 @@ const (
 // base, so the base is its merge-base. The chain walk stops at the base —
 // a main older than the task is not the branch's merge — and the fork
 // walk stops at any chain commit it reaches, whose history is main's own.
-func (r *Runner) mergeBase(ctx context.Context, repo, fork Repo, commit, base, mainHead string) (string, error) {
+func (r *flow) mergeBase(ctx context.Context, repo, fork Repo, commit, base, mainHead string) (string, error) {
 	if mainHead == base {
 		return base, nil
 	}
@@ -2565,7 +2570,7 @@ func (r *Runner) mergeBase(ctx context.Context, repo, fork Repo, commit, base, m
 // the row's process, else the process the task's project follows in that
 // version (a roll's, a factory pull request's card's), and the class of
 // the row's track. A report task runs its own class, the screening's.
-func (r *Runner) TaskConfig(ctx context.Context, taskID string, pin int64) (TaskConfig, error) {
+func (r *flow) TaskConfig(ctx context.Context, taskID string, pin int64) (TaskConfig, error) {
 	t, _, err := r.task(ctx, taskID)
 	if err != nil {
 		return TaskConfig{}, err
@@ -2613,7 +2618,7 @@ func (r *Runner) TaskConfig(ctx context.Context, taskID string, pin int64) (Task
 // redoing it: the row's status, the task's pull request (the recorded one,
 // else the branch's open one) and whether it merged or closed, and whether
 // the issue closed.
-func (r *Runner) Reconcile(ctx context.Context, taskID string) (RunState, error) {
+func (r *flow) Reconcile(ctx context.Context, taskID string) (RunState, error) {
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
 		return RunState{}, err
@@ -2780,7 +2785,7 @@ var stopsTheRestart = []string{ActReverify, ActRouteApproval, ActRerunChecks, Ac
 // (the verdicts a check-in left on the reviews' findings and the priors
 // its guards read, plan D), and the finding_adjudicated steps (the
 // overrules an approval recorded on the reviews' findings).
-func (r *Runner) stageMemory(ctx context.Context, taskID string, st *RunState) error {
+func (r *flow) stageMemory(ctx context.Context, taskID string, st *RunState) error {
 	b, err := r.objects.Get(ctx, "sessions/"+taskID+"/timeline.jsonl")
 	if err != nil {
 		return fmt.Errorf("read the timeline: %w", err)
@@ -3049,7 +3054,7 @@ var checksNoRunAfter = 5 * time.Minute
 // follow, the checks stage's wait (versionChecksFollow), also ends at a
 // head no check reported on within checksNoRunAfter (ChecksNoRun) and at a
 // pull request whose head is no longer sha (ChecksMoved).
-func (r *Runner) WaitChecks(ctx context.Context, taskID, sha string, follow bool) (ChecksResult, error) {
+func (r *flow) WaitChecks(ctx context.Context, taskID, sha string, follow bool) (ChecksResult, error) {
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
 		return ChecksResult{}, err
@@ -3131,7 +3136,7 @@ func (r *Runner) WaitChecks(ctx context.Context, taskID, sha string, follow bool
 // context (chain.test_context), main's tested commit, is judged by that
 // status alone: an invariant asks whether the tests pass, not whether the
 // images built.
-func (r *Runner) HeadChecks(ctx context.Context, taskID, sha string) (ChecksResult, error) {
+func (r *flow) HeadChecks(ctx context.Context, taskID, sha string) (ChecksResult, error) {
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
 		return ChecksResult{}, err
@@ -3173,7 +3178,7 @@ func noRunner(cs CombinedStatus) bool {
 // jobExcerptOf is excerptOf for a head's failed checks: the excerpt of a
 // check's job (jobLogBlocks), when its target is a job of an actions run of
 // the task's own repository (statusJob).
-func (r *Runner) jobExcerptOf(ctx context.Context, t Task, repo Repo) func(target string) (string, error) {
+func (r *flow) jobExcerptOf(ctx context.Context, t Task, repo Repo) func(target string) (string, error) {
 	return func(target string) (string, error) {
 		token, j, err := r.statusJob(ctx, t, repo, target)
 		if err != nil {
@@ -3194,7 +3199,7 @@ func (r *Runner) jobExcerptOf(ctx context.Context, t Task, repo Repo) func(targe
 // ("/owner/repo/actions/runs/{number}/jobs/{index}"), and the project's
 // Actions token that reads it. The index counts the run's jobs in the order
 // Forgejo lists them.
-func (r *Runner) statusJob(ctx context.Context, t Task, repo Repo, target string) (string, ActionJob, error) {
+func (r *flow) statusJob(ctx context.Context, t Task, repo Repo, target string) (string, ActionJob, error) {
 	prefix := "/" + repo.Owner + "/" + repo.Name + "/actions/runs/"
 	run, index, ok := strings.Cut(strings.TrimPrefix(target, prefix), "/jobs/")
 	n, errRun := strconv.ParseInt(run, 10, 64)
@@ -3222,7 +3227,7 @@ func (r *Runner) statusJob(ctx context.Context, t Task, repo Repo, target string
 // The bot collaborates on every project repository, so its session can
 // read any of their logs; a status could name one outside this task's own
 // run and pull another project's log (M1, review-task115.md).
-func (r *Runner) jobLogOf(ctx context.Context, t Task, repo Repo) func(target string) ([]byte, error) {
+func (r *flow) jobLogOf(ctx context.Context, t Task, repo Repo) func(target string) ([]byte, error) {
 	prefix := "/" + repo.Owner + "/" + repo.Name + "/actions/runs/"
 	return func(target string) ([]byte, error) {
 		if !strings.HasPrefix(target, prefix) {
@@ -3263,7 +3268,7 @@ func pendingCheckFindings(sha string, cs CombinedStatus) []string {
 // BranchHead is the head of the task's branch on the fork when it holds
 // finished work past the task's base, "" when it is at the base, missing or
 // at an interim commit.
-func (r *Runner) BranchHead(ctx context.Context, taskID string) (string, error) {
+func (r *flow) BranchHead(ctx context.Context, taskID string) (string, error) {
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
 		return "", err
@@ -3280,7 +3285,7 @@ func (r *Runner) BranchHead(ctx context.Context, taskID string) (string, error) 
 
 // workHead is the head of taskID's branch past the base, whoever pushed it:
 // the work the card holds on its branch, interim work included.
-func (r *Runner) workHead(ctx context.Context, taskID string) (string, error) {
+func (r *flow) workHead(ctx context.Context, taskID string) (string, error) {
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
 		return "", err
@@ -3290,7 +3295,7 @@ func (r *Runner) workHead(ctx context.Context, taskID string) (string, error) {
 
 // branchHead is the task's branch head past the base, whoever pushed it.
 // A runner without a Forgejo client reads no branch.
-func (r *Runner) branchHead(ctx context.Context, t Task, repo Repo) (string, error) {
+func (r *flow) branchHead(ctx context.Context, t Task, repo Repo) (string, error) {
 	if r.forgejo == nil {
 		return "", nil
 	}
@@ -3312,7 +3317,7 @@ func (r *Runner) branchHead(ctx context.Context, t Task, repo Repo) (string, err
 // synchronize runs the workflows on (Forgejo 15 has no API to re-run a
 // job). A branch on any other head, whoever moved it, answers that head,
 // which the workflow decides as a moved head (movedPast).
-func (r *Runner) RerunChecks(ctx context.Context, taskID, sha string) (string, error) {
+func (r *flow) RerunChecks(ctx context.Context, taskID, sha string) (string, error) {
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
 		return "", err
@@ -3339,7 +3344,7 @@ func (r *Runner) RerunChecks(ctx context.Context, taskID, sha string) (string, e
 // bot's fork, or for a factory pull request card (roadmap 264) its pull
 // request's head, on the fork of the bot or of the projects user that
 // opened it. A head on any other fork is no one's factoryd writes.
-func (r *Runner) headBranch(ctx context.Context, t Task, repo Repo) (*Forgejo, Repo, string, error) {
+func (r *flow) headBranch(ctx context.Context, t Task, repo Repo) (*Forgejo, Repo, string, error) {
 	if !factoryPRSources(t.Source) {
 		return r.forgejo, r.forgejo.Fork(repo), taskBranch(t), nil
 	}
@@ -3422,7 +3427,7 @@ const mainFailureSuffix = " (also failing on main: "
 // (no main branch, an unreadable status or log) logs and leaves the
 // findings as they are: a pre-existing red must never sink the gate's
 // verdict.
-func (r *Runner) annotateMainFailures(ctx context.Context, t Task, repo Repo, head CombinedStatus, res *ChecksResult) {
+func (r *flow) annotateMainFailures(ctx context.Context, t Task, repo Repo, head CombinedStatus, res *ChecksResult) {
 	mainSHA, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, prBase)
 	if err == nil {
 		mainSHA, err = r.forgejo.TestedCommit(ctx, repo, mainSHA)
@@ -3464,7 +3469,7 @@ func (r *Runner) annotateMainFailures(ctx context.Context, t Task, repo Repo, he
 // sameFailures says each failure of the head's job at headTarget is one of
 // the failures of main's job at mainTarget (failuresOf): false when either
 // is unknown.
-func (r *Runner) sameFailures(ctx context.Context, t Task, repo Repo, headTarget, mainTarget string) bool {
+func (r *flow) sameFailures(ctx context.Context, t Task, repo Repo, headTarget, mainTarget string) bool {
 	var sets [2]map[string]bool
 	for k, target := range []string{headTarget, mainTarget} {
 		token, j, err := r.statusJob(ctx, t, repo, target)
@@ -3651,7 +3656,7 @@ func stripLogTimestamp(line string) string {
 
 // PullRequestMerged tells a merge (which closes the issue through "Closes
 // #N") from a plain close of the issue.
-func (r *Runner) PullRequestMerged(ctx context.Context, taskID string, number int64) (bool, error) {
+func (r *flow) PullRequestMerged(ctx context.Context, taskID string, number int64) (bool, error) {
 	_, repo, err := r.task(ctx, taskID)
 	if err != nil {
 		return false, err
@@ -3670,7 +3675,7 @@ func (r *Runner) PullRequestMerged(ctx context.Context, taskID string, number in
 // resolve only says the rule's window moved on. No fingerprint, or no row
 // of this card, says it still fires: the check never stops a card on its
 // own absence.
-func (r *Runner) AlertPreCheck(ctx context.Context, taskID string) (bool, error) {
+func (r *flow) AlertPreCheck(ctx context.Context, taskID string) (bool, error) {
 	t, ok, err := r.store.Task(ctx, taskID)
 	if err != nil {
 		return false, err
@@ -3708,28 +3713,28 @@ func (r *Runner) AlertPreCheck(ctx context.Context, taskID string) (bool, error)
 // (endsMerged) runs every step of done and lands in merged, not final and
 // without task_ended: EndCovered ends it at live, CloseMerged at a
 // human's close.
-func (r *Runner) Finish(ctx context.Context, taskID, final, reason string) error {
+func (r *flow) Finish(ctx context.Context, taskID, final, reason string) error {
 	return r.finish(ctx, taskID, final, reason, false)
 }
 
 // EndCovered ends merged card taskID done: run, a green run of its
 // chain, covers it. The chain poller's reconciler calls it every tick, so
 // a card already done is a no-op.
-func (r *Runner) EndCovered(ctx context.Context, taskID string, run int64) error {
+func (r *flow) EndCovered(ctx context.Context, taskID string, run int64) error {
 	return r.finish(ctx, taskID, "done", fmt.Sprintf("live: covered by CI run %d", run), true)
 }
 
 // CloseMerged ends merged card taskID closed on closer's close of its
 // issue or its card: its change merged but no chain ran it live, so the
 // card is not done.
-func (r *Runner) CloseMerged(ctx context.Context, taskID, closer string) error {
+func (r *flow) CloseMerged(ctx context.Context, taskID, closer string) error {
 	return r.finish(ctx, taskID, "closed", "closed by "+closer+": ended without a live chain", true)
 }
 
 // finish is the one end of a task. afterMerge picks the cards it ends: a
 // merged card for the ends after the merge, else one neither merged nor
 // final.
-func (r *Runner) finish(ctx context.Context, taskID, final, reason string, afterMerge bool) error {
+func (r *flow) finish(ctx context.Context, taskID, final, reason string, afterMerge bool) error {
 	t, ok, err := r.store.Task(ctx, taskID)
 	if err != nil {
 		return err
@@ -3859,7 +3864,7 @@ func endsMerged(t Task, tree policy.Tree) bool {
 // answer no retry changes (a refusal, a pull request Forgejo no longer
 // has) is logged and reads as no merge, whichever end the card takes:
 // its credentials are revoked, rather than failing its end every minute.
-func (r *Runner) cardMerged(ctx context.Context, repo Repo, t Task) (bool, error) {
+func (r *flow) cardMerged(ctx context.Context, repo Repo, t Task) (bool, error) {
 	if t.MergeCommit != "" {
 		return true, nil
 	}
@@ -3894,7 +3899,7 @@ func cleanup(taskID, step string, err error) error {
 // closed reads closed on its issue as on the
 // board, and so does a done card whose end closed no issue. An issue a
 // human or the merge's "Closes #N" closed is left.
-func (r *Runner) closeTaskIssue(ctx context.Context, repo Repo, t Task, msg string) error {
+func (r *flow) closeTaskIssue(ctx context.Context, repo Repo, t Task, msg string) error {
 	closed, err := r.forgejo.IssueClosed(ctx, repo.Owner, repo.Name, t.IssueNumber)
 	if err != nil || closed {
 		return err
@@ -3909,7 +3914,7 @@ func (r *Runner) closeTaskIssue(ctx context.Context, repo Repo, t Task, msg stri
 // A task whose number never got recorded (a crash between opening and
 // recording) is found by its branch on the fork; a recorded one Forgejo
 // no longer has leaves nothing to close.
-func (r *Runner) closeTaskPullRequest(ctx context.Context, repo Repo, t Task, msg string) error {
+func (r *flow) closeTaskPullRequest(ctx context.Context, repo Repo, t Task, msg string) error {
 	var pr *PullRequestRef
 	if t.PRNumber != 0 {
 		state, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, t.PRNumber)
