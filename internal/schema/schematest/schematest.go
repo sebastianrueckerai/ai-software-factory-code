@@ -146,7 +146,7 @@ func dropOrphans(t testing.TB, db *sql.DB) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	rows.Close()
+	_ = rows.Close() // rows.Err above holds any error of the read
 	for _, name := range gone {
 		if _, err := db.Exec(`DROP DATABASE IF EXISTS "` + name + `" WITH (FORCE)`); err != nil {
 			t.Fatal(err)
