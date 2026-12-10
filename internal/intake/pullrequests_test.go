@@ -1,5 +1,3 @@
-//go:build intake_events
-
 package intake_test
 
 import (
