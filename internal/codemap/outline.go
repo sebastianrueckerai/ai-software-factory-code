@@ -171,13 +171,16 @@ func (x *Index) dirOutline(dir string, sub []string, d Detail, from int) (string
 		return strings.TrimPrefix(u, pre) + "/"
 	}
 
-	var src []string
+	var src, tests []string
 	supported := false
 	for _, p := range sub {
 		if f := x.files[p]; f.lang != nil {
 			supported = true
-			if !f.test {
+			switch {
+			case !f.test:
 				src = append(src, p)
+			case path.Dir(p) == dir:
+				tests = append(tests, fmt.Sprintf("%s %d", path.Base(p), len(f.decls)))
 			}
 		}
 	}
@@ -245,7 +248,7 @@ func (x *Index) dirOutline(dir string, sub []string, d Detail, from int) (string
 	if len(per) > 0 {
 		b.WriteString(" (" + strings.Join(per, ", ") + ")")
 	}
-	fmt.Fprintf(&b, ", %s, %s (tests left out)", textutil.Plural(lines, "line", "lines"), textutil.Plural(decls, "declaration", "declarations"))
+	fmt.Fprintf(&b, ", %s, %s (without tests)", textutil.Plural(lines, "line", "lines"), textutil.Plural(decls, "declaration", "declarations"))
 	if left > 0 {
 		fmt.Fprintf(&b, "\n%s left out: too large or too slow to index. Outlining one says which.", textutil.Plural(left, "file", "files"))
 	}
@@ -260,6 +263,9 @@ func (x *Index) dirOutline(dir string, sub []string, d Detail, from int) (string
 	}
 	if len(files) > 0 {
 		b.WriteString("\n" + list("files: ", files, 500))
+	}
+	if len(tests) > 0 {
+		b.WriteString("\n" + list("tests: ", tests, 500))
 	}
 	if len(links) > 0 {
 		srcs := slices.Sorted(maps.Keys(links))
