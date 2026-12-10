@@ -157,7 +157,7 @@ func TestAnAlertsCardAndItsAskRowChangeTogether(t *testing.T) {
 		rowAsk, _ := clearedAskRow(t, r, id)["ask"].(string)
 		return []string{factoryd.CardTitle(clearedTask(t, r, id)), caseAsk, rowAsk}
 	}
-	clearedFail(t, r, "events", fmt.Sprintf("kind <> %s OR detail->>'ask' IS DISTINCT FROM %s", quoteSQL(factoryd.EventQuestionAsked), quoteSQL(clearedCleared)))
+	clearedFail(t, r, "events", fmt.Sprintf("kind <> %s OR detail->>'ask' IS DISTINCT FROM %s", clearedQuote(factoryd.EventQuestionAsked), clearedQuote(clearedCleared)))
 	r.postAlerts(sigAlert("resolved", "fp1", "demo-staging", clearedFiredAt, clearedResolvedAt))
 	if got := said(); !slices.Equal(got, []string{clearedFires, clearedFires, clearedFires}) || len(clearedComments(r, issue)) != 0 {
 		t.Fatalf("after the failed write: title, case and row say %q, comments %q; want all three firing and no comment", got, clearedComments(r, issue))
@@ -169,8 +169,8 @@ func TestAnAlertsCardAndItsAskRowChangeTogether(t *testing.T) {
 	}
 }
 
-// quoteSQL is s as an SQL string literal.
-func quoteSQL(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
+// clearedQuote is s as an SQL string literal.
+func clearedQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
 
 // A resolve of the alert of a human card that stays open writes resolved_at and
 // a face that says when it fired and resolved. A new firing puts the card back
@@ -183,7 +183,7 @@ func TestAResolvedAlertsCardSaysItResolved(t *testing.T) {
 	if story, _ := clearedStory(t, r, id); !strings.HasPrefix(story.Happened, "It has fired since ") {
 		t.Fatalf("the firing card's story = %q, want it firing", story.Happened)
 	}
-	clearedFail(t, r, "cases", "facts->>'resolved_at' IS DISTINCT FROM "+quoteSQL(clearedResolvedAt))
+	clearedFail(t, r, "cases", "facts->>'resolved_at' IS DISTINCT FROM "+clearedQuote(clearedResolvedAt))
 	r.postAlerts(sigAlert("resolved", "fp1", "demo-staging", clearedFiredAt, clearedResolvedAt))
 	clearedHeal(t, r, "cases")
 	clearedPost(t, r, sigAlert("resolved", "fp1", "demo-staging", clearedFiredAt, clearedResolvedAt))
