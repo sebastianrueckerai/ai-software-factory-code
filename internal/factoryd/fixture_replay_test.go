@@ -1212,7 +1212,7 @@ var replayCoverage = map[string]string{
 	"S27": "TestReplayOfAHistoryWithoutTheCasesMarkerIsRefused",
 	"S28": "TestWorkflowRunRestartedAtClosingFinishesWithItsStoredEnd",
 	"S29": "open: TestCaseSignalsWaitInTheStoreUntilASendDelivers proves a case's signal, not a signal to a completed workflow, which is dropped",
-	"S30": "TestIntakeResyncRecordsAnUntrustedCloseOnce",
+	"S30": "internal/intake TestTheHealPassRecordsAnUntrustedCloseOnce",
 	"S31": "TestWorkflowReportGateEscalationAsksAndRunsAgain",
 	"S32": "open: no fix, an Escalate that cannot post for 24 hours still ends its card failed; TestAFailedFaceAtTheDueKeepsTheWake proves the ladder's wake, not that",
 	"S33": "internal/policy TestLoaderCanonicalisesPolicyChatAndClassTools",
