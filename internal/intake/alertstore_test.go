@@ -193,6 +193,31 @@ func TestADetailMergeAndATaskLinkKeepTheRestOfTheRow(t *testing.T) {
 	}
 }
 
+// A write with no detail keeps the row's detail as it is: a merge, a task
+// link or a verdict that carries none leaves the row readable.
+func TestAWriteWithoutDetailKeepsTheRowsDetail(t *testing.T) {
+	ctx := context.Background()
+	s := pgStore(t, "projectalerts")
+	id := alertsInsert(t, s, factoryd.Alert{Kind: factoryd.AlertGateBound, Source: "review", Fingerprint: "nodetail",
+		Detail: map[string]any{"gate": "review"}})
+	if err := s.MergeAlertDetail(ctx, id, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetAlertTask(ctx, id, "t-bound", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ResolveAlert(ctx, id, factoryd.AlertGateBound, factoryd.VerdictReal, "supervisor", nil); err != nil {
+		t.Fatal(err)
+	}
+	a, ok, err := s.AlertByFingerprint(ctx, factoryd.AlertGateBound, "nodetail")
+	if err != nil || !ok {
+		t.Fatalf("the row reads %v, %v", ok, err)
+	}
+	if want := map[string]any{"gate": "review"}; a.TaskID != "t-bound" || a.Verdict != factoryd.VerdictReal || !maps.Equal(a.Detail, want) {
+		t.Fatalf("the row = task %q, verdict %q, detail %v; want t-bound, real and %v", a.TaskID, a.Verdict, a.Detail, want)
+	}
+}
+
 // JudgeTaskAlerts judges the task's open rows of the kind, JudgeOpenTaskAlerts
 // every open row of the task; neither touches a judged row or another
 // task's. A screening alert a human judged noise let its task run.
