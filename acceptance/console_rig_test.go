@@ -924,15 +924,15 @@ func (a *AcceptanceRig) TouchConsoleSession(_ context.Context, hash string, seen
 	return true, nil
 }
 
-func (a *AcceptanceRig) UpdateConsoleSessionTokens(_ context.Context, hash, access, refresh string, expiry time.Time) error {
+func (a *AcceptanceRig) UpdateConsoleSessionTokens(_ context.Context, login, access, refresh string, expiry time.Time) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	row, ok := a.sessions[hash]
-	if !ok {
-		return nil
+	for hash, row := range a.sessions {
+		if row.Login == login {
+			row.Access, row.Refresh, row.TokenExpiry = access, refresh, expiry
+			a.sessions[hash] = row
+		}
 	}
-	row.Access, row.Refresh, row.TokenExpiry = access, refresh, expiry
-	a.sessions[hash] = row
 	return nil
 }
 

@@ -242,7 +242,7 @@ func TestLoginSurvivesARestartOverPostgres(t *testing.T) {
 	if row.Login != "sebastian" || row.CSRF != s.csrf {
 		t.Fatalf("the row reads back %+v", row)
 	}
-	if access, err := openToken(r.c.cfg.SessionKey, row.Access, row.IDHash); err != nil || access != "access-1" {
+	if access, err := openToken(r.c.cfg.SessionKey, row.Access, row.Login); err != nil || access != "access-1" {
 		t.Fatalf("the stored access token opens to %q, %v; want access-1", access, err)
 	}
 	// the restarted console ends the login: the row goes.

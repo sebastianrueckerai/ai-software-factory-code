@@ -12,7 +12,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -192,15 +191,15 @@ func (f *acceptSessions) TouchConsoleSession(_ context.Context, hash string, see
 	return true, nil
 }
 
-func (f *acceptSessions) UpdateConsoleSessionTokens(_ context.Context, hash, access, refresh string, expiry time.Time) error {
+func (f *acceptSessions) UpdateConsoleSessionTokens(_ context.Context, login, access, refresh string, expiry time.Time) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	row, ok := f.rows[hash]
-	if !ok {
-		return errors.New("no session")
+	for hash, row := range f.rows {
+		if row.Login == login {
+			row.Access, row.Refresh, row.TokenExpiry = access, refresh, expiry
+			f.rows[hash] = row
+		}
 	}
-	row.Access, row.Refresh, row.TokenExpiry = access, refresh, expiry
-	f.rows[hash] = row
 	return nil
 }
 

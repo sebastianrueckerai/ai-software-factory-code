@@ -175,6 +175,31 @@ func TestSetAutonomyFilesAndMergesAsTheApprover(t *testing.T) {
 	equal(t, "a refused file loads nothing", reloads, 1)
 }
 
+// A press whose Forgejo session cannot be refreshed answers the refusal
+// and its remedy, commits nothing and ends the login.
+func TestSetAutonomyOnAnEndedForgejoSessionIsRefused(t *testing.T) {
+	r := newRig(t)
+	infra := withInfra(t, r)
+	infra.files = map[string]string{"factory/projects/demo-app.yaml": "# demo\nrepository: demo-app/demo-app\nmerge_rule: human\n"}
+	r.c.cfg.CheckChange = func(context.Context, map[string][]byte) ([]string, error) { return nil, nil }
+	ck, s := r.loggedIn(t)
+	r.setTokenExpiry(t, ck, time.Now())
+	r.fg.mu.Lock()
+	r.fg.refuse = true
+	r.fg.mu.Unlock()
+	rec := r.do(post("/projects/demo-app/autonomy", url.Values{"csrf": {s.csrf}, "autonomy": {"full auto"}}), ck)
+	want := "Forgejo ended your login, so the console could not commit the project file. Log in again at /login, then press again.\n"
+	if rec.Code != http.StatusUnauthorized || rec.Body.String() != want {
+		t.Fatalf("POST autonomy on an ended session = %d %q, want 401 %q", rec.Code, rec.Body.String(), want)
+	}
+	if len(infra.contents) != 0 {
+		t.Fatalf("an ended session committed: %+v", infra.contents)
+	}
+	if len(r.sessions.rows) != 0 {
+		t.Fatal("the login outlived its refused refresh")
+	}
+}
+
 // A check that cannot read infra's head refuses the switch with the
 // error and the two remedies, committing nothing.
 func TestSetAutonomyNamesTheUnreadConfiguration(t *testing.T) {

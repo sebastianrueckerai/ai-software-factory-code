@@ -279,8 +279,9 @@ type Sessions interface {
 	// read is a row seen within the minute, so however many Console values
 	// share the table, one minute moves the column at most once.
 	TouchConsoleSession(ctx context.Context, hash string, seenAt time.Time) (bool, error)
-	// UpdateConsoleSessionTokens stores the refreshed tokens on the row.
-	UpdateConsoleSessionTokens(ctx context.Context, hash, access, refresh string, expiry time.Time) error
+	// UpdateConsoleSessionTokens stores the login's new tokens on every row
+	// of the login.
+	UpdateConsoleSessionTokens(ctx context.Context, login, access, refresh string, expiry time.Time) error
 	// PurgeConsoleSessions deletes the rows expired before at.
 	PurgeConsoleSessions(ctx context.Context, at time.Time) (int64, error)
 }

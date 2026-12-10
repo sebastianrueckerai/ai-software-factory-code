@@ -61,10 +61,10 @@ type fakeForgejo struct {
 	issues    []map[string]any
 	comments  map[string]string // path -> body
 	expiresIn int
-	refuse    bool            // token endpoint answers 400
-	noRefresh bool            // token endpoint answers no refresh token
-	failEdit  bool            // issue PATCHes answer 500
-	spent     map[string]bool // refresh tokens used once: Forgejo invalidates them on use
+	refuse    bool   // token endpoint answers 400
+	noRefresh bool   // token endpoint answers no refresh token
+	failEdit  bool   // issue PATCHes answer 500
+	live      string // the one refresh token Forgejo honours: each token it issues voids the one before
 	tokenN    int
 	failAPI   bool
 	revoked   string // the Forgejo token whose every API call answers 401
@@ -167,7 +167,7 @@ type asset struct {
 }
 
 func newFakeForgejo(t *testing.T) *fakeForgejo {
-	f := &fakeForgejo{t: t, user: "sebastian", comments: map[string]string{}, posted: map[string][]string{}, expiresIn: 3600, spent: map[string]bool{}}
+	f := &fakeForgejo{t: t, user: "sebastian", comments: map[string]string{}, posted: map[string][]string{}, expiresIn: 3600}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.srv.Close)
 	return f
@@ -192,12 +192,9 @@ func (f *fakeForgejo) serve(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, `{"error":"invalid_grant"}`, http.StatusBadRequest)
 			return
 		}
-		if rt := r.PostForm.Get("refresh_token"); r.PostForm.Get("grant_type") == "refresh_token" {
-			if f.spent[rt] {
-				http.Error(w, `{"error":"invalid_grant"}`, http.StatusBadRequest)
-				return
-			}
-			f.spent[rt] = true
+		if r.PostForm.Get("grant_type") == "refresh_token" && r.PostForm.Get("refresh_token") != f.live {
+			http.Error(w, `{"error":"invalid_grant"}`, http.StatusBadRequest)
+			return
 		}
 		if r.PostForm.Get("grant_type") == "authorization_code" {
 			sum := sha256.Sum256([]byte(r.PostForm.Get("code_verifier")))
@@ -209,8 +206,10 @@ func (f *fakeForgejo) serve(w http.ResponseWriter, r *http.Request) {
 		f.tokenN++
 		answer := map[string]any{"access_token": fmt.Sprintf("access-%d", f.tokenN),
 			"refresh_token": fmt.Sprintf("refresh-%d", f.tokenN), "token_type": "bearer", "expires_in": f.expiresIn}
+		f.live = fmt.Sprintf("refresh-%d", f.tokenN)
 		if f.noRefresh {
 			delete(answer, "refresh_token")
+			f.live = ""
 		}
 		json.NewEncoder(w).Encode(answer)
 		return
@@ -2040,11 +2039,11 @@ func (r *rig) tokens(t *testing.T, ck *http.Cookie) (access, refresh string) {
 	if !ok {
 		t.Fatal("no session row")
 	}
-	access, err := openToken(r.c.cfg.SessionKey, row.Access, hash)
+	access, err := openToken(r.c.cfg.SessionKey, row.Access, row.Login)
 	if err != nil {
 		t.Fatalf("the stored access token: %v", err)
 	}
-	refresh, err = openToken(r.c.cfg.SessionKey, row.Refresh, hash)
+	refresh, err = openToken(r.c.cfg.SessionKey, row.Refresh, row.Login)
 	if err != nil {
 		t.Fatalf("the stored refresh token: %v", err)
 	}
@@ -2854,15 +2853,15 @@ func TestTokenAnswerWithoutRefreshTokenIsRefused(t *testing.T) {
 func (r *rig) setTokenExpiry(t *testing.T, ck *http.Cookie, at time.Time) {
 	t.Helper()
 	hash := sessionIDHash(ck.Value)
-	sealed, err := sealToken(r.c.cfg.SessionKey, "expired-access", hash)
-	if err != nil {
-		t.Fatal(err)
-	}
 	row, ok := r.sessions.row(hash)
 	if !ok {
 		t.Fatal("no session row")
 	}
-	if err := r.c.cfg.Sessions.UpdateConsoleSessionTokens(context.Background(), hash, sealed, row.Refresh, at); err != nil {
+	sealed, err := sealToken(r.c.cfg.SessionKey, "expired-access", row.Login)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.c.cfg.Sessions.UpdateConsoleSessionTokens(context.Background(), row.Login, sealed, row.Refresh, at); err != nil {
 		t.Fatal(err)
 	}
 }

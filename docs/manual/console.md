@@ -51,7 +51,14 @@ resources page, a period that recurs and no instant.
   token revocation API, so they lapse within their hour. Sessions are rows
   of `console_sessions` that outlive a restart and end 12 hours after the
   login; the tokens never leave the server, sealed in the row, and are
-  refreshed before their hour runs out; the cookie is `__Host-`,
+  refreshed before their hour runs out. Forgejo keeps one grant per human
+  and app, and each token it issues voids the refresh token before, so a
+  login or a refresh writes its pair to every row of the human. A refresh
+  that Forgejo refuses ends the session. A press then answers 401 "Forgejo
+  ended your login, so the console could not <step>. Log in again at
+  /login, then press again.", and a press without a session answers 401
+  "Your login ended. Log in again at /login, then press again." A page
+  read goes to `/login`. The cookie is `__Host-`,
   HttpOnly, Secure, SameSite=Lax. Every POST needs the session's CSRF
   token (form field `csrf` or header `X-CSRF-Token`). Responses carry
   HSTS; the listener has read, write and idle timeouts. Error pages say
