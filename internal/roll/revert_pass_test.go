@@ -107,7 +107,7 @@ type grPassRig struct {
 func newGrPassRig(t *testing.T, repos ...string) *grPassRig {
 	t.Helper()
 	f, c := grForge(t, repos...)
-	s := grStore(t, map[string]string{"demo": grRepo})
+	s, _ := grStore(t, map[string]string{"demo": grRepo})
 	m, reader := grMetrics(t)
 	return &grPassRig{t: t, f: f, c: c, s: s,
 		pass:   &factoryd.RevertPass{Book: s, Forgejo: c, Metrics: m, Now: func() time.Time { return grPassNow }},

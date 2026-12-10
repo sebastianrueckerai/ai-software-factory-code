@@ -27,8 +27,8 @@ const (
 var grDatabases atomic.Int32
 
 // grStore is a PGStore on a database of its own that knows the projects
-// given, each by name and repository.
-func grStore(t *testing.T, projects map[string]string) *factoryd.PGStore {
+// given, each by name and repository, and the policy tree it holds.
+func grStore(t *testing.T, projects map[string]string) (*factoryd.PGStore, policy.Tree) {
 	t.Helper()
 	ctx := context.Background()
 	s, err := factoryd.OpenStore(ctx, schematest.Scratch(t, fmt.Sprintf("gr%d", grDatabases.Add(1))))
@@ -44,10 +44,13 @@ func grStore(t *testing.T, projects map[string]string) *factoryd.PGStore {
 	if err != nil {
 		t.Fatal(err)
 	}
+	base := tree.Projects["demo-app"]
 	tree.Projects = map[string]policy.ProjectConfig{}
 	var names []string
 	for name, repository := range projects {
-		tree.Projects[name] = policy.ProjectConfig{Repository: repository}
+		cfg := base
+		cfg.Repository = repository
+		tree.Projects[name] = cfg
 		names = append(names, name)
 	}
 	if _, _, err := s.RecordPolicy(ctx, "gr", tree); err != nil {
@@ -56,7 +59,7 @@ func grStore(t *testing.T, projects map[string]string) *factoryd.PGStore {
 	if _, err := s.EnsureProjectRows(ctx, names); err != nil {
 		t.Fatal(err)
 	}
-	return s
+	return s, tree
 }
 
 // grForge is a fake Forgejo holding sf/repo, the bot a writer on it, and
