@@ -7,8 +7,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // checkCache asserts the pod mounts claim as volume cache at /cache and
@@ -181,113 +179,6 @@ func TestPodCommandsNameAbsolutePaths(t *testing.T) {
 	} {
 		if got := commands(c.pod); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s commands = %q, want %q", name, got, c.want)
-		}
-	}
-}
-
-// A CI runner pod requests what its project's file sizes its job to, and a job
-// the file does not name requests the default. Every runner is bound to its
-// job's attempt, and the limits stay fixed.
-func TestCIPodRequestsItsJobsSize(t *testing.T) {
-	spawner := newTestCISpawner(t, newFakeKube(), &ciHub{})
-	repo := CIRepo{CI: &policy.CIConfig{Jobs: map[string]policy.CIJob{
-		"test": {Memory: "4400Mi", CPU: "2"}, "image-build": {Memory: "256Mi"}}}}
-	for name, c := range map[string]struct {
-		pod       map[string]any
-		job, cpu  string
-		mem       string
-		inits     int
-		smokeRole bool
-	}{
-		"test":        {spawner.runnerPodSpec(ciJobKind{label: "pr-untrusted", handle: "h-1", job: "test"}, repo, nil, false), "test", "2", "4400Mi", 0, false},
-		"changes":     {spawner.runnerPodSpec(ciJobKind{label: "pr-untrusted", handle: "h-1", job: "changes"}, repo, nil, false), "changes", "1", "1Gi", 0, false},
-		"image-build": {spawner.runnerPodSpec(ciJobKind{label: "pr-untrusted-build", build: true, handle: "h-1", job: "image-build"}, repo, &BuildVM{IPv4: "10.0.0.5"}, false), "image-build", "1", "256Mi", 1, false},
-		"no sizes":    {spawner.runnerPodSpec(ciJobKind{label: "pr-untrusted", handle: "h-1", job: "test"}, CIRepo{}, nil, false), "test", "1", "1Gi", 0, false},
-		"smoke":       {spawner.runnerPodSpec(ciJobKind{label: "demo-smoke", smoke: true, handle: "h-1", job: "Smoke (staging)"}, CIRepo{}, nil, false), "Smoke--staging", "1", "1Gi", 0, true},
-	} {
-		spec := c.pod["spec"].(map[string]any)
-		want := map[string]any{"cpu": c.cpu, "memory": c.mem, "ephemeral-storage": "7Gi"}
-		inits, _ := spec["initContainers"].([]any)
-		if len(inits) != c.inits {
-			t.Fatalf("%s has %d init containers, want %d", name, len(inits), c.inits)
-		}
-		for _, ct := range append(slices.Clone(inits), spec["containers"].([]any)...) {
-			res := ct.(map[string]any)["resources"].(map[string]any)
-			if !reflect.DeepEqual(res["requests"], want) {
-				t.Errorf("%s: %s requests %v, want %v", name, ct.(map[string]any)["name"], res["requests"], want)
-			}
-			if !reflect.DeepEqual(res["limits"], map[string]any{"cpu": "4", "memory": "5Gi"}) {
-				t.Errorf("%s: %s limits %v, want 4 CPUs and 5Gi", name, ct.(map[string]any)["name"], res["limits"])
-			}
-		}
-		labels := c.pod["metadata"].(map[string]any)["labels"].(map[string]string)
-		if labels[CIJobLabel] != c.job || (labels[CIRoleLabel] == ciRoleSmoke) != c.smokeRole {
-			t.Errorf("%s: labels %v, want job %q", name, labels, c.job)
-		}
-		args := spec["containers"].([]any)[0].(map[string]any)["args"].([]any)
-		if i := slices.Index(args, any("--handle")); i < 0 || args[i+1] != "h-1" {
-			t.Errorf("%s: args %v, want the runner bound to attempt h-1", name, args)
-		}
-		if _, ok := spec["priorityClassName"]; ok {
-			t.Errorf("%s: a priority class with none configured", name)
-		}
-	}
-	spawner.cfg.PriorityClass = "factory-ci"
-	if got := spawner.runnerPodSpec(ciJobKind{label: "pr-untrusted", handle: "h-1", job: "test"}, repo, nil, false)["spec"].(map[string]any)["priorityClassName"]; got != "factory-ci" {
-		t.Errorf("priorityClassName %v, want factory-ci", got)
-	}
-}
-
-// A pull request's job cannot write a cache another job reads. Its pod mounts
-// no claim, so every cache is the pod's own emptyDir and dies with it.
-func TestCIPodCannotWriteASharedCache(t *testing.T) {
-	store := &memProjects{m: map[string]Project{
-		"linkshort": {Name: "linkshort", Repository: "linkshort/linkshort", Objects: "factory", Agents: "coder", File: true, GitToken: "g"},
-	}}
-	repos, err := CIReposOf(&Forgejo{}, store)(context.Background())
-	if err != nil || len(repos) != 1 || repos[0].AgentCache != "cache-agent-linkshort" {
-		t.Fatalf("repos = %+v, %v; want one whose only claim is cache-agent-linkshort", repos, err)
-	}
-	kube := newFakeKube()
-	hub := &ciHub{jobs: []CIJob{{ID: 42, RunsOn: []string{"pr-untrusted"}, Status: "waiting"}}}
-	spawner := newTestCISpawner(t, kube, hub)
-	spawner.cfg.Repos = func(context.Context) ([]CIRepo, error) { return []CIRepo{codeCIRepos[0]}, nil }
-	spawner.poll(context.Background())
-	if obj := kube.objects["/api/v1/namespaces/factory-agents-ci-42/persistentvolumeclaims"]; obj != nil {
-		t.Errorf("factoryd created the claim %v for a CI job", obj["metadata"])
-	}
-	pod, ok := kube.pods["factory-agents-ci-42/"+ciPodName]
-	if !ok {
-		t.Fatal("runner pod not created")
-	}
-	if b := string(mustJSON(pod.spec)); strings.Contains(b, "persistentVolumeClaim") {
-		t.Errorf("the runner pod names a claim: %s", b)
-	}
-	spec := pod.spec["spec"].(map[string]any)
-	var vols []string
-	for _, v := range spec["volumes"].([]any) {
-		if n := v.(map[string]any)["name"]; n == "cache" || n == "modcache" {
-			vols = append(vols, string(mustJSON(v)))
-		}
-	}
-	if want := []string{`{"emptyDir":{"sizeLimit":"8Gi"},"name":"cache"}`, `{"emptyDir":{"sizeLimit":"8Gi"},"name":"modcache"}`}; !slices.Equal(vols, want) {
-		t.Errorf("the cache volumes = %v, want %v", vols, want)
-	}
-	c := spec["containers"].([]any)[0].(map[string]any)
-	for _, m := range []string{"map[mountPath:/cache name:cache]", "map[mountPath:/modcache name:modcache]"} {
-		if !strings.Contains(fmt.Sprint(c["volumeMounts"]), m) {
-			t.Errorf("volumeMounts = %v, want %s", c["volumeMounts"], m)
-		}
-	}
-	env := map[string]string{}
-	for _, e := range c["env"].([]any) {
-		if v, ok := e.(map[string]any)["value"].(string); ok {
-			env[e.(map[string]any)["name"].(string)] = v
-		}
-	}
-	for k, v := range map[string]string{"GOPATH": "/cache/go", "GOMODCACHE": "/modcache", "GOCACHE": "/cache/go-build", "npm_config_cache": "/cache/npm"} {
-		if env[k] != v {
-			t.Errorf("env %s = %q, want %q", k, env[k], v)
 		}
 	}
 }

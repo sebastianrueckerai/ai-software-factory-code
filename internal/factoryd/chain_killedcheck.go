@@ -32,8 +32,6 @@ func killMarker(log []byte) string {
 	return ""
 }
 
-func killedBySignal(log []byte) bool { return killMarker(log) != "" }
-
 // ciPlatformReruns bounds the re-runs of a killed job whose pod the
 // platform ended: each attempt up to it is re-run.
 const ciPlatformReruns = 2
