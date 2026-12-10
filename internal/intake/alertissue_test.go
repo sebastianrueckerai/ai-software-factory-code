@@ -1,5 +1,3 @@
-//go:build intake_alerts
-
 package intake_test
 
 import (
