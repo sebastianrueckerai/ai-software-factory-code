@@ -1990,6 +1990,13 @@ func errSentence(a actor, err error) string {
 	switch {
 	case errors.As(err, &no):
 		return no.msg
+	case errors.Is(err, errLoggedOut):
+		log.Printf("console: %s via %s: %v", a.s.user, a.via, err)
+		what := "do the step"
+		if errors.As(err, &fj) {
+			what = fj.what
+		}
+		return loginEnded(what)
 	case errors.As(err, &fj) && fj.say != "":
 		log.Printf("console: %s via %s: %v", a.s.user, a.via, err)
 		return fmt.Sprintf(fj.say, forgejoCause(err))

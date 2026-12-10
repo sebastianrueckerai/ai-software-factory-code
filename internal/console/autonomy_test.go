@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strconv"
@@ -197,6 +198,34 @@ func TestSetAutonomyOnAnEndedForgejoSessionIsRefused(t *testing.T) {
 	}
 	if len(r.sessions.rows) != 0 {
 		t.Fatal("the login outlived its refused refresh")
+	}
+}
+
+// A chat tool whose Forgejo session cannot be refreshed answers the agent
+// the same state and remedy, worded for the agent to pass on, and commits
+// nothing.
+func TestSetAutonomyToolOnAnEndedForgejoSessionNamesTheLogin(t *testing.T) {
+	r := newRig(t)
+	infra := withInfra(t, r)
+	infra.files = map[string]string{"factory/projects/demo-app.yaml": "# demo\nrepository: demo-app/demo-app\nmerge_rule: human\n"}
+	r.c.cfg.CheckChange = func(context.Context, map[string][]byte) ([]string, error) { return nil, nil }
+	ck, _ := r.loggedIn(t)
+	r.setTokenExpiry(t, ck, time.Now())
+	s := r.readSession(t, ck)
+	r.fg.mu.Lock()
+	r.fg.refuse = true
+	r.fg.mu.Unlock()
+	tool, _ := r.c.chatTool("set_autonomy")
+	req := httptest.NewRequest(http.MethodGet, "/", nil).WithContext(context.WithValue(t.Context(), ctxKey{}, s))
+	a := actor{s: s, repository: "demo-app/demo-app", via: factoryd.ViaChat, decider: "member"}
+	_, _, err := runWriteOn(tool, &turn{c: r.c, r: req, a: a, p: factoryd.Project{Name: "demo-app", Repository: "demo-app/demo-app"}},
+		toolInput{Autonomy: "full auto"})
+	want := "Forgejo ended the human's login, so the console could not commit the project file. The human logs in again at /login and asks again."
+	if got := errSentence(a, err); got != want {
+		t.Fatalf("set_autonomy on an ended session tells the agent %q, want %q", got, want)
+	}
+	if len(infra.contents) != 0 {
+		t.Fatalf("an ended session committed: %+v", infra.contents)
 	}
 }
 

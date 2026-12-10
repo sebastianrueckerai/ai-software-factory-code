@@ -57,8 +57,10 @@ resources page, a period that recurs and no instant.
   that Forgejo refuses ends the session. A press then answers 401 "Forgejo
   ended your login, so the console could not <step>. Log in again at
   /login, then press again.", and a press without a session answers 401
-  "Your login ended. Log in again at /login, then press again." A page
-  read goes to `/login`. The cookie is `__Host-`,
+  "Your login ended. Log in again at /login, then press again." A chat
+  tool answers the agent "Forgejo ended the human's login, so the console
+  could not <step>. The human logs in again at /login and asks again." A
+  page read goes to `/login`. The cookie is `__Host-`,
   HttpOnly, Secure, SameSite=Lax. Every POST needs the session's CSRF
   token (form field `csrf` or header `X-CSRF-Token`). Responses carry
   HSTS; the listener has read, write and idle timeouts. Error pages say

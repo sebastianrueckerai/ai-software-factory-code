@@ -1165,6 +1165,13 @@ func loggedOut(w http.ResponseWriter, r *http.Request, state string) {
 	}
 }
 
+// loginEnded is the sentence a chat tool answers when Forgejo refused the
+// human's refresh while it did step what: the agent passes it on.
+func loginEnded(what string) string {
+	return "Forgejo ended the human's login, so the console could not " + what +
+		". The human logs in again at /login and asks again."
+}
+
 // newSession stores s as a row of console_sessions under the SHA-256 hex
 // of a fresh cookie id and sets the cookie; the lifetime is sessionTTL.
 // The login's other rows take its new token pair, the one Forgejo honours
