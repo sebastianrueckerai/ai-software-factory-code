@@ -1,5 +1,3 @@
-//go:build intake_refusal
-
 package intake_test
 
 import (
