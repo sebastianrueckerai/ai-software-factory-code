@@ -186,6 +186,7 @@ type rtWorld struct {
 	reg    *registrytest.Registry
 	key    *ecdsa.PrivateKey
 	kube   *kubetest.Server
+	kubeC  *factoryd.InClusterKube
 	store  *rtStore
 	wf     *rtWorkflows
 	roller *factoryd.Roller
@@ -246,6 +247,7 @@ func newRtWorld(t *testing.T) *rtWorld {
 		t.Fatal(err)
 	}
 
+	w.kubeC = kube
 	o := objectstest.New(t)
 	tl := &factoryd.Timeline{Objects: &objects.S3{Endpoint: o.URL, Region: o.Region, Bucket: o.Bucket, AccessKey: o.AccessKey, SecretKey: o.SecretKey, HTTP: o.Client()}, Store: pg, Events: pg}
 	w.wf = &rtWorkflows{}
