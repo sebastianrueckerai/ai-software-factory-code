@@ -591,11 +591,12 @@ func endSentence(s string) string {
 }
 
 // The face shows at most promiseShown characters of a criterion's promise
-// in a list and changeShown of a plan choice's change line. The plan keeps
-// both whole.
+// in a list, changeShown of a plan choice's change line and outlineShown of
+// an outline part. The plan keeps them whole.
 const (
 	promiseShown = 80
 	changeShown  = 100
+	outlineShown = 100
 )
 
 // wordCut is s cut at a word to n runes and marked "…" when it is longer.
@@ -1662,7 +1663,7 @@ var planConfirmFace = FaceSpec{
 	Story: func(f Facts) Story {
 		if h, ok := holdoutOn(f); ok {
 			return Story{Planned: "An extra promise is one the plan's own list missed, and a test the agent never sees checks it.",
-				Happened: line("The extra promise: " + endSentence(h.Claim)), Left: "Keeping it adds one more test, which the plan's last card must pass."}
+				Happened: wordCut(strings.Join(strings.Fields("The extra promise: "+endSentence(h.Claim)), " "), StoryMax), Left: "Keeping it adds one more test, which the plan's last card must pass."}
 		}
 		p, _ := planOn(f)
 		s := Story{Planned: line(firstSentence(strings.TrimSpace(p.Outcome)))}

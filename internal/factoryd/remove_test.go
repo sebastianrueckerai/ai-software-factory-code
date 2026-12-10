@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // fakeKeyLiteLLM is LiteLLM's key endpoints as removal reads them: the list
@@ -96,6 +97,7 @@ func newRemovalRig(t *testing.T) *removalRig {
 	rig.store.tasks = []Task{
 		{ID: "t-done-1", Repository: "demo-app/demo-app", Status: "done", Track: "direct"},
 		{ID: "t-done-2", Repository: "demo-app/demo-app", Status: "closed", Track: "direct"},
+		{ID: "t-chat-demo-app-2026-12", Kind: KindChat, Repository: "demo-app/demo-app", Status: "running"},
 	}
 	rig.store.history = map[string]int{"events": 12, "ledger": 34, "audit": 5, "chat": 2}
 	litellm := &fakeKeyLiteLLM{keys: []liteKey{
@@ -184,6 +186,7 @@ func TestRemovesWhatRegisterMade(t *testing.T) {
 		t.Fatalf("remove: %v\n%s", err, strings.Join(lines, "\n"))
 	}
 	want := []string{
+		"project demo-app: chat t-chat-demo-app-2026-12: closed",
 		"project demo-app: github export https://github.com/example/demo-app.git: deleted",
 		"project demo-app: demo-prod flux kustomization: deleted",
 		"project demo-app: demo-staging flux kustomization: deleted",
@@ -279,9 +282,9 @@ func TestRemovesWhatRegisterMade(t *testing.T) {
 	}
 }
 
-// A failure in step 4 stops the run there; a second run finishes the
+// A failure in step 5 stops the run there; a second run finishes the
 // rest, the steps before reporting what a former run already took.
-func TestRemoveFinishesAfterAStep4Failure(t *testing.T) {
+func TestRemoveFinishesAfterAStep5Failure(t *testing.T) {
 	rig := newRemovalRig(t)
 	ctx := context.Background()
 	rig.fj.failDelete = "/api/v1/orgs/demo-app"
@@ -292,16 +295,16 @@ func TestRemoveFinishesAfterAStep4Failure(t *testing.T) {
 	if slices.ContainsFunc(lines, func(l string) bool { return strings.Contains(l, "user ci-demo-app") }) {
 		t.Fatalf("the steps after the failure ran:\n%s", strings.Join(lines, "\n"))
 	}
-	// step 4 stopped at the organisation: the repository, the forks and
+	// step 5 stopped at the organisation: the repository, the forks and
 	// the packages went, the organisation did not, and nothing after it
 	if rig.fj.repo || rig.fj.orgGone || rig.fj.ciUserGone {
 		t.Fatalf("partial state: repo %v orgGone %v ciUserGone %v", rig.fj.repo, rig.fj.orgGone, rig.fj.ciUserGone)
 	}
 	if _, ok, _ := rig.store.Project(ctx, "demo-app"); !ok {
-		t.Fatal("the row went though step 4 failed")
+		t.Fatal("the row went though step 5 failed")
 	}
 	if !rig.litellm.holds("sk-done-1") || rig.litellm.deleted != nil {
-		t.Fatal("the LiteLLM keys went though step 4 failed")
+		t.Fatal("the LiteLLM keys went though step 5 failed")
 	}
 
 	rig.fj.failDelete = ""
@@ -379,7 +382,8 @@ func TestRemoveFinishesAfterEarlierDeleteFailures(t *testing.T) {
 }
 
 // The removal keeps the project's history: its tasks, events, ledger,
-// audit and chat rows stay, only the projects row and the mirror rows go.
+// audit and chat rows stay, only the projects row and the mirror rows go,
+// and the running chat task ends closed.
 func TestRemoveKeepsTheHistory(t *testing.T) {
 	rig := newRemovalRig(t)
 	ctx := context.Background()
@@ -396,6 +400,9 @@ func TestRemoveKeepsTheHistory(t *testing.T) {
 		t.Fatalf("the tasks after the removal: %v, %v", got, err)
 	}
 	for i := range before {
+		if before[i].Kind == KindChat {
+			before[i].Status = "closed"
+		}
 		if got[i].ID != before[i].ID || got[i].Status != before[i].Status {
 			t.Fatalf("task %d after the removal: %+v, want %+v", i, got[i], before[i])
 		}
@@ -426,6 +433,7 @@ func TestRemoveDryRun(t *testing.T) {
 		t.Fatalf("dry run: %v\n%s", err, strings.Join(lines, "\n"))
 	}
 	for _, want := range []string{
+		"project demo-app: chat t-chat-demo-app-2026-12: would close",
 		"project demo-app: github export https://github.com/example/demo-app.git: would delete mirror github",
 		"project demo-app: demo-prod flux kustomization: would delete /apis/kustomize.toolkit.fluxcd.io/v1/namespaces/demo-prod/kustomizations/demo-app",
 		"project demo-app: namespace demo-prod: would delete /api/v1/namespaces/demo-prod",
@@ -441,7 +449,7 @@ func TestRemoveDryRun(t *testing.T) {
 		"project demo-app: tokens of factory-merge: would delete project-demo-app",
 		"project demo-app: tokens of factory-gate: would delete project-demo-app",
 		"project demo-app: tokens of factory-chat: would delete project-demo-app",
-		"project demo-app: litellm keys: would delete the keys of 2 tasks",
+		"project demo-app: litellm keys: would delete the keys of 3 tasks",
 		"project demo-app: row: would delete",
 		"project demo-app: project_mirrors rows: would delete",
 		"project demo-app: image rows: would delete",
@@ -462,6 +470,9 @@ func TestRemoveDryRun(t *testing.T) {
 	}
 	if !rig.store.releases["demo-app/demo-app"] {
 		t.Fatal("dry run deleted the releases row")
+	}
+	if chat := rig.store.tasks[2]; chat.Status != "running" {
+		t.Fatalf("dry run ended the chat: %s", chat.Status)
 	}
 	// no admin's login was read: a dry run needs none
 	if n := rig.kv.reads - reads; n != 0 {
@@ -495,5 +506,92 @@ func TestDeleteTaskKeys(t *testing.T) {
 	}
 	if _, err := admin.DeleteTaskKeys(context.Background(), nil); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// EndProjectWork closes the project's running chat, withdraws its live
+// cases and writes a plan_closed row for each plan without one, so the
+// daemon's passes stop visiting it; a dry run lists the same and changes
+// nothing, a second run finds nothing, and another project is untouched.
+func TestPGEndProjectWork(t *testing.T) {
+	ctx := context.Background()
+	s := pgStore(t, "factoryd_end_project_work", "")
+	now := time.Now()
+	for _, tk := range []Task{
+		{ID: "t-plan", Repository: "sf/a", Kind: "agent", Status: "done", Objective: "p", Track: "plan"},
+		{ID: "t-plan-closed", Repository: "sf/a", Kind: "agent", Status: "closed", Objective: "p", Track: "plan"},
+		{ID: "t-plan-b", Repository: "sf/b", Kind: "agent", Status: "done", Objective: "p", Track: "plan"},
+	} {
+		if err := s.InsertTask(ctx, tk, ""); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.AddPlanRevision(ctx, tk.ID, json.RawMessage(`{"summary": "x"}`), "s-"+tk.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO events (repository, task_id, kind, actor, via, detail)
+		VALUES ('sf/a', 't-plan-closed', 'plan_closed', 'factoryd', 'factoryd', '{"criteria": 1}')`); err != nil {
+		t.Fatal(err)
+	}
+	chatA, err := s.EnsureChatTask(ctx, "a", "sf/a", 1, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chatB, err := s.EnsureChatTask(ctx, "b", "sf/b", 1, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	caseA, _, err := s.OpenCase(ctx, Case{TaskID: "t-plan", Repository: "sf/a", Kind: CasePlanCriteria, StateKey: "k", Problem: "p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.OpenCase(ctx, Case{TaskID: "t-plan-b", Repository: "sf/b", Kind: CasePlanCriteria, StateKey: "k", Problem: "p"}); err != nil {
+		t.Fatal(err)
+	}
+	state := func() (chat string, live int, closed bool) {
+		got, _, err := s.Task(ctx, chatA.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cases, err := s.OpenCasesIn(ctx, "sf/a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, closed, err = s.PlanClosed(ctx, "t-plan")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.Status, len(cases), closed
+	}
+
+	for _, dry := range []bool{true, false} {
+		w, err := s.EndProjectWork(ctx, "sf/a", RemovedReason, dry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(w.Chats, []string{chatA.ID}) || len(w.Cases) != 1 || w.Cases[0].ID != caseA.ID || !slices.Equal(w.Plans, []string{"t-plan"}) {
+			t.Fatalf("dry %v: work %+v; want chat %s, case %d, plan t-plan", dry, w, chatA.ID, caseA.ID)
+		}
+		chat, live, closed := state()
+		if dry && (chat != "running" || live != 1 || closed) {
+			t.Fatalf("the dry run changed: chat %s, live cases %d, plan closed %v", chat, live, closed)
+		}
+		if !dry && (chat != "closed" || live != 0 || !closed) {
+			t.Fatalf("after the run: chat %s, live cases %d, plan closed %v; want closed, 0, true", chat, live, closed)
+		}
+	}
+	if w, err := s.EndProjectWork(ctx, "sf/a", RemovedReason, false); err != nil || len(w.Chats)+len(w.Cases)+len(w.Plans) != 0 {
+		t.Fatalf("second run: %+v, %v; want nothing", w, err)
+	}
+	b, _, err := s.Task(ctx, chatB.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases, err := s.OpenCasesIn(ctx, "sf/b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, closed, err := s.PlanClosed(ctx, "t-plan-b"); err != nil || closed || b.Status != "running" || len(cases) != 1 {
+		t.Fatalf("another project changed: chat %s, live cases %d, plan closed %v (%v)", b.Status, len(cases), closed, err)
 	}
 }

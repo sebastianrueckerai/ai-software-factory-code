@@ -6059,7 +6059,7 @@ func (s *fakeStore) PastReverts(ctx context.Context, repository string) ([]strin
 	var out []string
 	for _, t := range reverts[:min(3, len(reverts))] {
 		if line, _, _ := strings.Cut(t.Objective, "\n"); strings.TrimSpace(line) != "" {
-			out = append(out, textutil.Truncate(strings.TrimSpace(line), maxHoldoutText))
+			out = append(out, textutil.Truncate(strings.TrimSpace(line), maxRevertLine))
 		}
 	}
 	return out, nil

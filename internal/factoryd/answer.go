@@ -89,6 +89,13 @@ type answered struct {
 	Low                        bool
 }
 
+// thinksLow is whether a call of purpose on alias asks low thinking
+// depth from the start: a review or a brief on big at its own depth spends
+// its whole output limit on reasoning on most calls and writes no answer.
+func thinksLow(purpose, alias string) bool {
+	return alias == policy.Big && (purpose == policy.PurposeReview || purpose == policy.PurposeBrief)
+}
+
 // The answer ladder: each answer is checked against its schema and its
 // type's own faults (check), so a fault shows at once. Rung 0 repairs without a call what needs no judgement
 // (prompts.Tool.Check, an answer's JSON in its text); rung 1 asks the same
@@ -97,8 +104,9 @@ type answered struct {
 // alias), each with the model's own answer as the assistant's message and
 // its refusal after it, so the model corrects rather than thinks again; a
 // rung on the model of the rung before it is skipped, and a rung after an
-// answer cut at its limit thinks at low depth with the input alone. A
-// first call its timeout cuts counts as a cut answer. The first call that
+// answer cut at its limit thinks at low depth with the input alone, and
+// every call thinksLow names thinks low. A first call its timeout cuts
+// counts as a cut answer. The first call that
 // fails with neither a gateway refusal nor its timeout is made once more
 // on its rung, as a transport error or an upstream 5xx passes. Past the rungs,
 // or when a rung finds no time or its call fails, a text over its cap is
@@ -134,7 +142,7 @@ func (m *SupervisorModel) answer(ctx context.Context, taskID, alias string, time
 		if rung > 1 && ladder[rung] == ladder[rung-1] {
 			continue
 		}
-		model, low, step := alias, false, map[string]any{"model": alias}
+		model, low, step := alias, thinksLow(purpose, alias), map[string]any{"model": alias}
 		if rung > 0 {
 			if d, ok := ctx.Deadline(); ok {
 				wait = callTimeout(time.Now(), d, timeout)
@@ -146,7 +154,8 @@ func (m *SupervisorModel) answer(ctx context.Context, taskID, alias string, time
 				return m.past(ctx, taskID, p, tool, want, input, last, from, "", late)
 			}
 			oneMoreCall(ctx, wait)
-			model, low, more = ladder[rung], last.cut, last.retry(tool.Name)
+			model, more = ladder[rung], last.retry(tool.Name)
+			low = last.cut || thinksLow(purpose, model)
 			step = map[string]any{"model": model, "refusal": last.lines()}
 		}
 		c, dep, err := m.call(ctx, taskID, model, purpose, wait, p.Text(), user, limit, low, tool, more...)

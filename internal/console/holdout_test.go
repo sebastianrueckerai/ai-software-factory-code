@@ -288,3 +288,26 @@ func TestThePlansCardListsTheFollowUps(t *testing.T) {
 		t.Fatalf("the opened plan card lacks %q:\n%s", want, drawer)
 	}
 }
+
+// The opened plan shows an outline part of 150 characters cut at a word to
+// 100, marked with "…". The plan keeps the part whole.
+func TestOpenedPlanShortensALongOutlinePart(t *testing.T) {
+	r := newRig(t)
+	holdoutsRig(r, factoryd.PlanQuestion{Kind: factoryd.QuestionConfirmation})
+	var p factoryd.Plan
+	if err := json.Unmarshal(r.tasks.plans["t-plan"][1].Plan, &p); err != nil {
+		t.Fatal(err)
+	}
+	long := strings.Repeat("word ", 30)
+	p.Outline = []string{long}
+	r.tasks.plans["t-plan"][1].Plan, _ = json.Marshal(p)
+	ck, _ := r.loggedIn(t)
+	drawer := planDrawer(t, r, ck)
+	if want := "<p>Still to plan: " + strings.Repeat("word ", 19) + "word….</p>"; !strings.Contains(drawer, want) {
+		t.Errorf("the opened plan lacks %q:\n%s", want, drawer)
+	}
+	var stored factoryd.Plan
+	if err := json.Unmarshal(r.tasks.plans["t-plan"][1].Plan, &stored); err != nil || !slices.Equal(stored.Outline, []string{long}) {
+		t.Errorf("the stored outline is %q (%v), want the part whole", stored.Outline, err)
+	}
+}

@@ -133,11 +133,11 @@ var ErrHoldoutClick = errors.New("the hold-out takes no such click now")
 // holdoutID admits a hold-out id: the criterion charset.
 var holdoutID = regexp.MustCompile(`^[a-z][a-z0-9_]{1,31}$`)
 
-// One round's and one claim's bounds.
-const (
-	maxHoldouts    = 5
-	maxHoldoutText = 200
-)
+// maxHoldouts bounds one round's hold-outs.
+const maxHoldouts = 5
+
+// maxRevertLine bounds each past revert's line in the proposer's input.
+const maxRevertLine = 200
 
 // pullRef is a pull request's head ref: what a repro pod fetches.
 func pullRef(pr int64) string { return fmt.Sprintf("refs/pull/%d/head", pr) }
@@ -166,9 +166,9 @@ func holdoutDryVerdict(o proofOutcome) (dry, evidence string) {
 // admitted so a citing answer decodes, and stored nowhere.
 type holdoutProposal struct {
 	ID       string `json:"id" desc:"lowercase letters, digits, underscores"`
-	Claim    string `json:"claim" max:"maxHoldoutText" desc:"one plain sentence in the spec's words, no code; a human reads it on a card"`
-	Inputs   string `json:"inputs" max:"maxHoldoutText"`
-	Expected string `json:"expected" max:"maxHoldoutText" desc:"the numbers it expects"`
+	Claim    string `json:"claim" desc:"one plain sentence in the spec's words, no code; a human reads it on a card"`
+	Inputs   string `json:"inputs"`
+	Expected string `json:"expected" desc:"the numbers it expects"`
 	From     string `json:"from,omitempty" desc:"the past failure the claim comes from"`
 }
 
@@ -221,8 +221,7 @@ func (r *Runner) askHoldouts(ctx context.Context, t Task, revision int, p Plan) 
 
 // proposeHoldouts is the one model call: the confirmed spec, the plan's
 // criteria and the project's past failures in, the proposals out, each a
-// proposed row of origin hold-out; the answer ladder holds each text to
-// maxHoldoutText. Ids off the charset are dropped, as is a claim holding a
+// proposed row of origin hold-out, its texts whole. Ids off the charset are dropped, as is a claim holding a
 // question mark, an ask rather than a claim; an id a plan criterion or an
 // earlier row holds gains _h.
 func (r *Runner) proposeHoldouts(ctx context.Context, t Task, revision int, p Plan, alias string, reverts []string) ([]PlanProof, error) {
@@ -560,7 +559,7 @@ func (s *PGStore) PastReverts(ctx context.Context, repository string) ([]string,
 			return nil, err
 		}
 		if line, _, _ := strings.Cut(objective, "\n"); strings.TrimSpace(line) != "" {
-			out = append(out, textutil.Truncate(strings.TrimSpace(line), maxHoldoutText))
+			out = append(out, textutil.Truncate(strings.TrimSpace(line), maxRevertLine))
 		}
 	}
 	return out, rows.Err()

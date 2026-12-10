@@ -2426,7 +2426,8 @@ func TestFileReproTool(t *testing.T) {
 
 // file_map takes the map object the answer type's schema allows: a list past
 // 40 directories is refused with the bound before factoryd sees it; a map
-// inside is handed over as filed.
+// inside is handed over as filed, a role, a convention and a check of 300
+// characters among it, which factoryd cuts.
 func TestFileMapRefusesMoreDirectoriesThanTheBound(t *testing.T) {
 	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
 	dirs := make([]any, 41)
@@ -2446,6 +2447,10 @@ func TestFileMapRefusesMoreDirectoriesThanTheBound(t *testing.T) {
 	}
 	if want := `{"directories":[{"path":"d0","role":"r"}],"conventions":["tests beside the code"],"check":"bash check changed","memory":[{"path":"a.go","from":1,"to":2,"excerpt":"x","why":"w"}]}`; len(e.answers.in) != 1 || e.answers.in[0] != want || e.answers.tools[0] != policy.ToolFileMap {
 		t.Fatalf("hand-over = %v %q, want %s", e.answers.tools, e.answers.in, want)
+	}
+	long := strings.Repeat("l", 300)
+	if text, isErr := e.call(t, policy.ToolFileMap, map[string]any{"directories": []any{map[string]any{"path": "d0", "role": long}}, "conventions": []any{long}, "check": long, "memory": []any{place}}); isErr || len(e.answers.in) != 2 {
+		t.Fatalf("a map with lines of 300 characters = %q (%v), want it handed over", text, isErr)
 	}
 }
 

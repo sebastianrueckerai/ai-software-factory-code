@@ -1,16 +1,17 @@
 # Roadmap 272: `factoryd remove-project <name>`, register's inverse, run
 # as a one-off Job with its own ServiceAccount. Not in kustomization.yaml:
-# Flux must not run it on a schedule; the runbook applies this file and
-# deletes the Job before a rerun (its spec is immutable):
+# nothing applies it on its own. The runbook, from this repository's root:
 #
-#   kubectl apply -f k8s/remove-project.yaml
-#   kubectl -n factory delete job/factoryd-remove-project 2>/dev/null || true
-#   kubectl -n factory create job factoryd-remove-project \
-#     --image="$(kgp -n factory -l app=factoryd -o jsonpath='{.items[0].spec.containers[0].image}')" \
-#     -- /factoryd remove-project <name> --dry-run   # then without --dry-run
-#   kubectl -n factory logs job/factoryd-remove-project -f
+#   NAME=<name>
+#   IMAGE=$(kubectl -n factory get deploy/factoryd -o jsonpath='{.spec.template.spec.containers[0].image}')
+#   kubectl -n factory delete job/factoryd-remove-project --ignore-not-found
+#   sed -e "s|<image>|$IMAGE|" -e "s|<name>|$NAME|" k8s/remove-project.yaml | kubectl apply -f -
+#   kubectl -n factory logs -f job/factoryd-remove-project --pod-running-timeout=5m
 #
-# The ServiceAccount holds exactly the deletes of the removal's step 3
+# That is the dry run: it lists every step's target and acts on nothing.
+# Read it, then run the same lines with `-e 's|--dry-run, ||'` added to sed.
+#
+# The ServiceAccount holds exactly the deletes of the removal's step 4
 # (the ClusterRole and the flux-system Role below), and the
 # ValidatingAdmissionPolicy below confines even those: factoryd's own
 # policy (factoryd.yaml) keeps refusing every DELETE for the factoryd
@@ -156,9 +157,9 @@ spec:
   validationActions: [Deny]
 ---
 # The Job's egress, default-deny with exactly its callees: the API
-# server (the deletes), Postgres (the rows), Forgejo (the admin's
-# deletes, by the public hostname CoreDNS rewrites in-cluster to the
-# Gateway), OpenBao (the admin's login) and LiteLLM (the keys).
+# server (the deletes), Postgres (the rows), Forgejo (the push mirrors
+# and the admin's deletes, by its in-cluster Service as the Deployment
+# reaches it), OpenBao (the admin's login) and LiteLLM (the keys).
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -179,7 +180,7 @@ spec:
         - matchName: sf-cluster-rw.platform.svc.cluster.local
         - matchName: litellm.platform.svc.cluster.local
         - matchName: openbao.platform.svc.cluster.local
-        - matchName: git.aisoftwarefactory.world
+        - matchName: forgejo-http.forgejo.svc.cluster.local
   - toEntities: [kube-apiserver]
     toPorts:
     - ports: [{port: "6443", protocol: TCP}]
@@ -202,15 +203,17 @@ spec:
         component: server
     toPorts:
     - ports: [{port: "8200", protocol: TCP}]
-  - toFQDNs:
-    - matchName: git.aisoftwarefactory.world
+  - toEndpoints:
+    - matchLabels:
+        "k8s:io.kubernetes.pod.namespace": forgejo
+        app.kubernetes.io/name: forgejo
     toPorts:
-    - ports: [{port: "443", protocol: TCP}]
+    - ports: [{port: "3000", protocol: TCP}]
 ---
-# One run. Not applied by anything: the runbook creates it (see the
-# header), with the image the factoryd Deployment rolls (infra holds the
-# digest) and the project's name in args. --dry-run first lists every
-# step's target and acts on nothing.
+# One run, made by the runbook in the header: <image> is the image the
+# factoryd Deployment runs, <name> the project. The env is the
+# Deployment's for every variable remove-project reads, from the same
+# sources (a test holds them equal).
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -230,22 +233,28 @@ spec:
       - name: forgejo-registry
       containers:
       - name: remove
-        image: git.aisoftwarefactory.world/sf/factoryd  # the runbook pins the digest rolled on the factoryd Deployment
-        args: [remove-project, "<name>"]  # e.g. remove-project demo-app --dry-run
+        image: <image>
+        command: [factoryd]
+        args: [remove-project, --dry-run, "<name>"]
         env:
+        - name: PGUSER
+          valueFrom: {secretKeyRef: {name: factory-db-creds, key: username}}
+        - name: PGPASSWORD
+          valueFrom: {secretKeyRef: {name: factory-db-creds, key: password}}
         - name: FACTORYD_DATABASE_URL
-          valueFrom: {secretKeyRef: {name: factory-db-creds, key: url}}
-        # the projects token reads the repository's push mirrors (the
-        # GitHub export); the rest of the removal runs as the Forgejo
-        # site admin, whose login OpenBao holds
-        - name: FORGEJO_PROJECTS_TOKEN
-          valueFrom: {secretKeyRef: {name: forgejo-tokens, key: projects}}
-        - name: LITELLM_URL
-          value: http://litellm.platform.svc.cluster.local:4000
-        - name: LITELLM_MASTER_KEY
-          valueFrom: {secretKeyRef: {name: litellm-master-key, key: masterkey}}
+          value: postgres://$(PGUSER):$(PGPASSWORD)@sf-cluster-rw.platform.svc.cluster.local:5432/gateway
+        - name: FORGEJO_URL
+          value: http://forgejo-http.forgejo.svc.cluster.local:3000
         - name: OPENBAO_URL
           value: http://openbao.platform.svc.cluster.local:8200
+        - name: LITELLM_URL
+          value: http://litellm.platform.svc.cluster.local:4000
+        - name: FORGEJO_BOT_USER
+          value: factory-agent
+        - name: FORGEJO_PROJECTS_TOKEN
+          valueFrom: {secretKeyRef: {name: forgejo-projects, key: token}}
+        - name: LITELLM_MASTER_KEY
+          valueFrom: {secretKeyRef: {name: litellm-master-key, key: masterkey}}
         securityContext:
           runAsNonRoot: true
           allowPrivilegeEscalation: false

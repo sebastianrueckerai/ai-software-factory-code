@@ -356,7 +356,7 @@ func PokeOf(e Event, t, parent Task) (ChatMessage, bool) {
 				// a helper's report is no work card: no retry files it again
 				m.Choices = []string{LabelOf(ActRetry), LabelOf(ActNote)}
 			}
-		case str("state") == "done" && t.Parent == "":
+		case str("state") == "done" && t.Parent == "" && t.Track != policy.TrackPlan:
 			m.Content = fmt.Sprintf("%s %s is done and live. It cost %s EUR.", NothingForYou, name, textutil.EUR(t.SpentEUR))
 		default:
 			return m, false

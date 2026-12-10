@@ -55,8 +55,8 @@ func TestPromiseIsChecked(t *testing.T) {
 	}
 }
 
-// The face shortens a promise to 80 characters and a choice's change line to 100, cut at a word and
-// marked with "…". The plan keeps both whole.
+// The face shortens a promise to 80 characters, and a choice's change line and an outline part to 100,
+// cut at a word and marked with "…". The plan keeps them whole.
 func TestFaceShortensLongPlanText(t *testing.T) {
 	long := strings.Repeat("word ", 30)
 	if got, want := PromiseLine(PlanCriterion{Promise: long}), strings.Repeat("word ", 15)+"word…"; got != want {
@@ -64,6 +64,12 @@ func TestFaceShortensLongPlanText(t *testing.T) {
 	}
 	if got := PromiseLine(PlanCriterion{Promise: "The links redirect."}); got != "The links redirect." {
 		t.Errorf("a short promise shows %q, want it whole", got)
+	}
+	if got, want := OutlineLine(long), strings.Repeat("word ", 19)+"word…"; got != want {
+		t.Errorf("an outline part of 150 characters shows %q, want %q", got, want)
+	}
+	if got := OutlineLine("the console's own use of the API"); got != "the console's own use of the API" {
+		t.Errorf("a short outline part shows %q, want it whole", got)
 	}
 	f := Facts{Case: Case{Facts: map[string]any{"choices": []any{"Oldest first", "Newest first"}, "changes": []any{long, "weeks[0] is this week"}}}}
 	for _, tc := range []struct{ key, want string }{
@@ -197,11 +203,13 @@ func TestDroppingTheLastPromiseClosesThePlan(t *testing.T) {
 	}
 }
 
-// A plan whose last card closed without a merge has its tests run at main's head, and the run settles
-// no promise. The close check then opens the criteria-never-judged request, and each promise asks on its own page.
+// A plan whose integration card closed without a merge beside a merged card has its tests run at main's
+// head, and the run settles no promise. The close check then opens the criteria-never-judged request, and
+// each promise asks on its own page.
 func TestCriteriaNeverJudgedTellsWhy(t *testing.T) {
 	ctx := context.Background()
-	r, s, _ := tenCriteriaPlan(t, "closed")
+	r, s, _ := tenCriteriaPlan(t, "closed", "done")
+	mergeCard(s, "card-2")
 	p := Plan{Summary: "the plan", Cards: []PlanCard{{Key: "card-1", Role: RoleIntegration, Title: "Integration", Directories: []string{"a"}}}}
 	for i := 1; i <= 5; i++ {
 		p.Criteria = append(p.Criteria, PlanCriterion{ID: fmt.Sprintf("k%d", i), Kind: CriterionInvariant, Promise: fmt.Sprintf("Suite %d stays green.", i), Suite: "./..."})
@@ -261,11 +269,13 @@ func TestAPendingRequestCountsItsPromisesAsTheyStand(t *testing.T) {
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
 			// the gap's rows judge main: its last card merged at the head they judged
+			// the rerun's integration card closed without a merge beside a merged card
 			status := "done"
 			if tc.kind == ApprovalCriteriaRerun {
 				status = "closed"
 			}
-			r, s, _ := tenCriteriaPlan(t, status)
+			r, s, _ := tenCriteriaPlan(t, status, "done")
+			mergeCard(s, "card-2")
 			card := s.tasks["card-1"]
 			card.IssueNumber = 2011
 			if tc.kind == ApprovalCriteriaRerun {
@@ -413,6 +423,9 @@ func askedRig(t *testing.T) (*proofsAtMainRig, Case) {
 	home := g.store.tasks["t1"]
 	home.Status, home.PRNumber = "closed", 0
 	g.store.tasks["t1"] = home
+	// a card that merged beside it: a plan every card of which closed
+	// without a merge ends closed and runs no tests
+	g.store.tasks["t0"] = Task{ID: "t0", Repository: "sf/repo", Kind: "agent", Source: SourcePlan, Parent: "plan1", PlanKey: "base", Status: "done", MergeCommit: "c0"}
 	plan := g.store.tasks["plan1"]
 	plan.Status = "done"
 	g.store.tasks["plan1"] = plan

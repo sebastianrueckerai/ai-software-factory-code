@@ -252,8 +252,8 @@ func TestPlanMapThatEndsWithoutItsMapEndsTheRunAsAPlannerStep(t *testing.T) {
 	}
 }
 
-// file_map keeps every text on one line and cut at its bound, drops blank entries, caps
-// lists, and refuses a map with no directory, a memory with no place, and a place with no
+// file_map keeps every text on one line and cut at its bound, which its schema leaves out, drops
+// blank entries, caps lists, and refuses a map with no directory, a memory with no place, and a place with no
 // range or no excerpt, naming the place.
 func TestMapAnswerBounds(t *testing.T) {
 	dirs := make([]answers.DirNote, 41)
@@ -305,10 +305,13 @@ func TestMapAnswerBounds(t *testing.T) {
 		t.Errorf("an unknown field: findings %q", found)
 	}
 	schema, _ := json.Marshal(prompts.AnswerTool(reflect.TypeFor[answers.MapAnswer]()).Parameters)
-	for _, want := range []string{`"maxItems":40`, `"maxItems":12`, `"maxItems":20`, `"maxLength":160`, `"maxLength":200`} {
+	for _, want := range []string{`"maxItems":40`, `"maxItems":12`, `"maxItems":20`} {
 		if !strings.Contains(string(schema), want) {
 			t.Errorf("the map's tool schema lacks %s: %s", want, schema)
 		}
+	}
+	if strings.Contains(string(schema), `"maxLength"`) {
+		t.Errorf("the map's tool schema bounds a text's length, which file_map cuts: %s", schema)
 	}
 }
 

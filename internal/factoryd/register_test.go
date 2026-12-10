@@ -470,6 +470,8 @@ func (s *forgejoState) server(t *testing.T) *httptest.Server {
 				return m["type"] == parts[0] && m["name"] == parts[1] && m["version"] == parts[2]
 			})
 			w.WriteHeader(http.StatusNoContent)
+		case admin && r.Method == http.MethodGet && p == "/api/v1/packages/demo-app" && s.orgGone:
+			http.NotFound(w, r)
 		case admin && r.Method == http.MethodGet && p == "/api/v1/packages/demo-app":
 			list(nonNil(s.packages))
 		case admin && r.Method == http.MethodDelete && strings.HasPrefix(p, "/api/v1/packages/demo-app/"):
@@ -793,6 +795,23 @@ func (s *memProjects) ProjectTasks(_ context.Context, repository string) ([]Task
 		}
 	}
 	return out, nil
+}
+
+// EndProjectWork closes repository's running chat tasks, as the store's
+// does; the fake holds no cases or plans.
+func (s *memProjects) EndProjectWork(_ context.Context, repository, _ string, dry bool) (ProjectWork, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var w ProjectWork
+	for i, t := range s.tasks {
+		if t.Repository == repository && t.Kind == KindChat && t.Status == "running" {
+			w.Chats = append(w.Chats, t.ID)
+			if !dry {
+				s.tasks[i].Status = "closed"
+			}
+		}
+	}
+	return w, nil
 }
 
 // DeleteProject drops project's row only: its tasks and history stay.

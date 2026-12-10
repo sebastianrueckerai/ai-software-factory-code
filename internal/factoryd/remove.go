@@ -30,12 +30,14 @@ const (
 // RemovalStore is what remove-project reads and deletes of the store: the
 // project's row (the configuration's files joined in, so a file still in
 // the version in force is visible), its cards (the open ones refuse the
-// removal, the rest name their LiteLLM keys), and its rows (the project's,
+// removal, the rest name their LiteLLM keys), the work the factory still
+// does for it, and its rows (the project's,
 // its mirrors', its images' and its production hold's; the tasks, events,
 // ledger, audit and chat rows stay as history).
 type RemovalStore interface {
 	Project(ctx context.Context, name string) (Project, bool, error)
 	ProjectTasks(ctx context.Context, repository string) ([]Task, error)
+	EndProjectWork(ctx context.Context, repository, reason string, dry bool) (ProjectWork, error)
 	DeleteProject(ctx context.Context, name string) error
 	// DeleteProjectMirrors removes project's mirror rows and says how
 	// many (0: none were left).
@@ -120,6 +122,7 @@ func (rem *Remover) Remove(ctx context.Context, name string, dry bool) ([]string
 		return run.lines, err
 	}
 	for _, step := range []func(){
+		func() { run.work(ctx, repo, dry) },
 		func() { run.exportOff(ctx, repo, dry) },
 		func() { run.cluster(ctx, dry) },
 	} {
@@ -175,7 +178,7 @@ func (run *removalRun) refusals(ctx context.Context) (Repo, error) {
 	}
 	var open []string
 	for _, t := range tasks {
-		if t.Status != "done" && t.Status != "closed" && t.Status != "failed" {
+		if t.Kind != KindChat && !slices.Contains(FinalStatuses, t.Status) {
 			open = append(open, t.ID)
 		}
 	}
@@ -186,7 +189,38 @@ func (run *removalRun) refusals(ctx context.Context) (Repo, error) {
 	return repo, nil
 }
 
-// exportOff is step 2: the project's GitHub export (Forgejo's push mirror
+// RemovedReason is why a removal ends the project's chat and cases.
+const RemovedReason = "the project was removed"
+
+// work is step 2: what the factory still does for the project once its
+// cards are final ends (PGStore.EndProjectWork), so no pass of the
+// daemon visits the project while its objects go.
+func (run *removalRun) work(ctx context.Context, repo Repo, dry bool) {
+	w, err := run.rem.Store.EndProjectWork(ctx, repo.String(), RemovedReason, dry)
+	if run.fail("work", err) {
+		return
+	}
+	did := func(would, done string) Change {
+		if dry {
+			return Change("would " + would)
+		}
+		return Change(done)
+	}
+	for _, id := range w.Chats {
+		run.line("chat "+id, did("close", "closed"))
+	}
+	for _, c := range w.Cases {
+		run.line(fmt.Sprintf("case %d (%s) of %s", c.ID, c.Kind, c.TaskID), did("withdraw", "withdrawn"))
+	}
+	for _, id := range w.Plans {
+		run.line("plan "+id, did("close", "closed"))
+	}
+	if len(w.Chats)+len(w.Cases)+len(w.Plans) == 0 {
+		run.line("work", Gone)
+	}
+}
+
+// exportOff is step 3: the project's GitHub export (Forgejo's push mirror
 // of its repository) off, if one exists.
 func (run *removalRun) exportOff(ctx context.Context, repo Repo, dry bool) {
 	rem := run.rem
@@ -215,7 +249,7 @@ func (run *removalRun) exportOff(ctx context.Context, repo Repo, dry bool) {
 	}
 }
 
-// cluster is step 3: the environments' Flux Kustomizations before their
+// cluster is step 4: the environments' Flux Kustomizations before their
 // namespaces, so Flux's finalizer prunes what they applied, then the
 // namespaces (each holding the labels, quota, limit range, network
 // policy, Flux account, pull secret and generated secrets registration
@@ -252,7 +286,7 @@ func (run *removalRun) cluster(ctx context.Context, dry bool) {
 	del("flux secret "+name+"-git", "/api/v1/namespaces/flux-system/secrets/"+name+"-git")
 }
 
-// forgejo is step 4, with the site admin's login: the packages, the
+// forgejo is step 5, with the site admin's login: the packages, the
 // project's sandbox images in sf, the repository, both forks, the
 // organisation, the CI user, and the project's tokens on factory-projects,
 // factory-merge, factory-gate and factory-chat. dry names each target
@@ -312,7 +346,7 @@ func (run *removalRun) forgejo(ctx context.Context, a AdminAuth, repo Repo, dry 
 	}
 }
 
-// litellmKeys is step 5: the LiteLLM keys of the project's tasks, closed
+// litellmKeys is step 6: the LiteLLM keys of the project's tasks, closed
 // or open alike (the open ones cannot be: step 1 refused), so no spend
 // can happen after the removal.
 func (run *removalRun) litellmKeys(ctx context.Context, repo Repo, dry bool) {
@@ -343,7 +377,7 @@ func (run *removalRun) litellmKeys(ctx context.Context, repo Repo, dry bool) {
 	run.line("litellm keys", count(n))
 }
 
-// rows is step 6: the projects row (with its tokens), the project's
+// rows is step 7: the projects row (with its tokens), the project's
 // project_mirrors rows, its image rows (image_pins, image_builds) and its
 // repository's releases row. The tasks, events, ledger, audit and chat
 // rows stay as history.
@@ -421,9 +455,13 @@ func (f *Forgejo) AdminDeletePackage(ctx context.Context, a AdminAuth, owner str
 }
 
 // AdminDeletePackages deletes every version AdminPackages lists that drop
-// picks (nil: every one) and says how many.
+// picks (nil: every one) and says how many; an owner already gone holds
+// none.
 func (f *Forgejo) AdminDeletePackages(ctx context.Context, a AdminAuth, owner, q string, drop func(PackageVersion) bool) (int, error) {
 	pkgs, err := f.AdminPackages(ctx, a, owner, q)
+	if errors.Is(err, ErrNotFound) {
+		return 0, nil
+	}
 	if err != nil {
 		return 0, err
 	}

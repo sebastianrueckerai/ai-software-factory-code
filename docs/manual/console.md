@@ -952,17 +952,25 @@ Job with its own ServiceAccount (`k8s/remove-project.yaml`, not in
 kustomization.yaml): `--dry-run` lists every step's target and acts on nothing.
 It refuses while `projects/<name>.yaml` is still in the configuration in force
 (the hourly reconcile would register the project again) and while a card of the
-project is open. Each step is idempotent, so a failed step stops the run and a
-second run finishes the rest. Runbook, `--dry-run` first:
+project is open; the project's chat task is no card and does not hold it.
+Its next step ends what the factory still does for the project: it closes the
+chat task, withdraws the live cases and closes every plan without a
+`plan_closed` row, so no pass of the daemon visits the project's deleted
+repository again. Each step is idempotent, so a failed step stops the run and a
+second run finishes the rest. The Job runs the `factoryd` binary from the image
+the factoryd Deployment runs, with the Deployment's own values for the
+variables the removal reads. Runbook, from the code repository's root:
 
 ```
-kubectl apply -f k8s/remove-project.yaml
-kubectl -n factory delete job/factoryd-remove-project 2>/dev/null || true
-kubectl -n factory create job factoryd-remove-project \
-  --image="$(kgp -n factory -l app=factoryd -o jsonpath='{.items[0].spec.containers[0].image}')" \
-  -- /factoryd remove-project <name> --dry-run   # then without --dry-run
-kubectl -n factory logs job/factoryd-remove-project -f
+NAME=<name>
+IMAGE=$(kubectl -n factory get deploy/factoryd -o jsonpath='{.spec.template.spec.containers[0].image}')
+kubectl -n factory delete job/factoryd-remove-project --ignore-not-found
+sed -e "s|<image>|$IMAGE|" -e "s|<name>|$NAME|" k8s/remove-project.yaml | kubectl apply -f -
+kubectl -n factory logs -f job/factoryd-remove-project --pod-running-timeout=5m
 ```
+
+That is the dry run: it lists every step's target and acts on nothing. Read it,
+then run the same lines with `-e 's|--dry-run, ||'` added to the `sed`.
 
 The console's `/projects` lists every project read-only with its file's
 settings, the envelope with its use and the standing monthly line, and a

@@ -104,7 +104,9 @@ activities, each with a timeline step and a comment on the pull request:
    (`finish_reason` `length`: the model thought the limit away), or after a
    first call that `limits.supervisor_timeout` cut, thinks at
    low depth (`reasoning_effort` `low`) and gets the input alone, with no
-   refusal line, and a verdict that rung gave
+   refusal line. A `review` or `brief` call on `big` thinks at low depth
+   on every rung from the first: at its own depth `big` spent its whole
+   limit on reasoning on most such calls. A verdict at low depth
    carries `thinking: low` beside the model on the `model_review` and
    `audit` steps, and the review, the audit and the judgement name the
    alias that answered. Past rung 3, or when a rung has no time left or
@@ -292,7 +294,13 @@ activities, each with a timeline step and a comment on the pull request:
    commit carries it, so a running or red image job fails no invariant, with no comment, after it withdraws every row but the
    approver's (`criteria_rows_withdrawn` on the plan's timeline); each
    record of a run's outcome names the criteria it left met (`met`). A failed
-   card is final as any other. Each state of the plan gets at most two
+   card is final as any other. A plan every card of which closed without a
+   merge put no change on main: the gate does not run, and the close
+   check ends the plan closed. It denies the criteria asks, closes the
+   plan's issue with "Every card of this plan closed without a merge, so
+   the plan is closed. It merged no change.", records `plan_closed` and
+   moves the plan card to `closed` with the reason `every card closed
+   without a merge`. Each state of the plan gets at most two
    attempts; a card that ends or is reverted after the last run, or a new
    revision, makes the gate due again.
 6. `AutoMerge` decides:
@@ -891,7 +899,8 @@ the leaving card's brief lists each part with the card that does it, so
 its session leaves that work alone, and the other card's brief names the
 work left to it and the card that leaves it. A plan bigger than
 one round of cards runs in rounds: the answer carries an `outline` of
-the parts its later rounds plan, one line each, and the planner files
+the parts its later rounds plan, one line each of any length, which the
+plan's drawer shortens to 100 characters, and the planner files
 the first round's cards. `Plan.Round` and each card's `round` are
 factoryd's stamps, the round the revision files. A later round's answer
 holds only its own cards: factoryd keeps the settled cards of the

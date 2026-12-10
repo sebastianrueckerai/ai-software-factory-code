@@ -438,7 +438,8 @@ admitted call's answer names the output limit the call got in
 away, so factoryd's typed calls read why the answer stopped: an answer
 cut at its limit, or a first call cut at its timeout, takes the answer
 ladder's next rung (see [Gates](gates.md)), which asks the input again with
-`reasoning_effort` `low`, each rung a hold and a booking of its own. The
+`reasoning_effort` `low`, each rung a hold and a booking of its own. A
+`review` or `brief` call on `big` asks `low` from its first call. The
 check-in asks no limit; its cut answer gets the conversation's one repair
 round with that reason. `holds` has kinds `model`,
 `tool` (see "Tools") and `resource`. During a superseded key's grace (the

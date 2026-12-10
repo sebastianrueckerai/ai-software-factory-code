@@ -925,6 +925,12 @@ func integrationCardOf(cards []Task, p Plan) (Task, bool) {
 	return cards[i], true
 }
 
+// deliveredNothing says every card of a plan, read through their
+// successors, closed without a merge: the plan put no change on main.
+func deliveredNothing(cards []Task) bool {
+	return len(cards) > 0 && !slices.ContainsFunc(cards, func(c Task) bool { return c.Status != "closed" || c.MergeCommit != "" })
+}
+
 // closesItself says the close check closes a plan by itself once its
 // promises stand settled: when each of its cards, read through their
 // successors, ended or merged.
@@ -1762,12 +1768,16 @@ func (r *Runner) planCloseCheck(ctx context.Context, parent string) {
 		r.closePlan(ctx, t, repo, len(p.Criteria), "The plan card was closed, so the plan is closed. Its merged cards stay on main.")
 		return
 	}
+	cards, err := PlanWaits(ctx, r.store, parent)
+	if err != nil {
+		log.Printf("plan %s: the close check: %v", parent, err)
+		return
+	}
+	if deliveredNothing(cards) {
+		r.endUndelivered(ctx, t, repo, p)
+		return
+	}
 	if len(p.Outline) > 0 || len(p.Criteria) == 0 {
-		cards, err := PlanWaits(ctx, r.store, parent)
-		if err != nil {
-			log.Printf("plan %s: the close check: %v", parent, err)
-			return
-		}
 		// a failed card blocks the plan's close and its next round alike;
 		// the timeline is read only once every card is final
 		var failed Task
@@ -1804,7 +1814,7 @@ func (r *Runner) planCloseCheck(ctx context.Context, parent string) {
 		return
 	}
 	rows = g.settling(rows)
-	cards := g.cards
+	cards = g.cards
 	if len(openCriteria(p, rows)) == 0 {
 		if r.planClosed(ctx, parent) || !r.planAtRest(ctx, t) {
 			return
@@ -1886,6 +1896,40 @@ func (r *Runner) planCloseCheck(ctx context.Context, parent string) {
 	}
 	r.openGap(ctx, t, asked, open, integration)
 }
+
+// endUndelivered ends plan t at rest, every card of which closed without a
+// merge, as closed: it denies the criteria asks, closes the plan's issue
+// with words that say so and records plan_closed (closePlan), then moves
+// the plan card to closed. A close whose record does not stand ends
+// nothing, and the next pass tries again.
+func (r *Runner) endUndelivered(ctx context.Context, t Task, repo Repo, p Plan) {
+	if !r.planAtRest(ctx, t) {
+		return
+	}
+	_, closed, err := r.store.PlanClosed(ctx, t.ID)
+	if err == nil && !closed {
+		for _, kind := range criteriaKinds {
+			if err := r.store.ResolveApprovals(ctx, t.ID, kind, "denied", FactoryDecider, undelivered); err != nil {
+				log.Printf("plan %s: deny the %s approval: %v", t.ID, kind, err)
+			}
+		}
+		r.closePlan(ctx, t, repo, len(p.Criteria), "Every card of this plan closed without a merge, so the plan is closed. It merged no change.")
+		_, closed, err = r.store.PlanClosed(ctx, t.ID)
+	}
+	if err != nil || !closed {
+		if err != nil {
+			log.Printf("plan %s: the close row: %v", t.ID, err)
+		}
+		return
+	}
+	if err := r.store.EndClosed(ctx, t.ID, []string{"done", "failed"}, undelivered); err != nil {
+		log.Printf("plan %s: end it closed: %v", t.ID, err)
+	}
+}
+
+// undelivered is the closing reason of a plan every card of which closed
+// without a merge.
+const undelivered = "every card closed without a merge"
 
 // holdPlan puts the ask of plan t, closed by a human while promises were
 // open, at the human: close it and drop them, or keep it open
@@ -2097,12 +2141,13 @@ func (r *Runner) gateWanted(ctx context.Context, plan Task, p Plan, rows []Crite
 
 // gateMayRun tells whether plan's criteria gate may run on criteria
 // judge: the gate judges one of them, the plan is at rest and not closed,
-// and every card of the plan is final (g), a failed one too. A read that
-// fails is an error: the gate waits and no ask opens.
+// every card of the plan is final (g), a failed one too, and one of them
+// did not close without a merge (deliveredNothing). A read that fails is
+// an error: the gate waits and no ask opens.
 func (r *Runner) gateMayRun(ctx context.Context, plan Task, judge []PlanCriterion, g planGate) (bool, error) {
 	gate, _ := judgeIDs(judge)
 	if len(gate) == 0 || plan.Status == "closed" || !Final(plan.Status) ||
-		slices.ContainsFunc(g.cards, func(c Task) bool { return !Final(c.Status) }) {
+		slices.ContainsFunc(g.cards, func(c Task) bool { return !Final(c.Status) }) || deliveredNothing(g.cards) {
 		return false, nil
 	}
 	if _, closed, err := r.store.PlanClosed(ctx, plan.ID); err != nil || closed {
@@ -2769,7 +2814,8 @@ func (r *Runner) promisesNow(ctx context.Context, t Task, q ApprovalRequest, spe
 // plans with verdict rows, the plans of the open groups and the plans
 // between rounds, a person's closed ones too: it closes the plans whose
 // criteria are all met or waived and those without criteria whose cards
-// are all done, opens the gap question of a plan every card of which
+// are all done, ends closed a plan every card of which closed without a
+// merge, opens the gap question of a plan every card of which
 // ended with a criterion still open, starts the next round of a plan whose round is
 // over. It makes no model call: the delta rounds run in DeltaPass. First
 // it opens the provers due (proverPass).

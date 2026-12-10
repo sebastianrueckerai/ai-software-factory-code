@@ -1183,9 +1183,9 @@ func TestModelReviewNotes(t *testing.T) {
 	}
 }
 
-// A review whose verdict came from the call once more at low thinking
-// depth says so beside the model on its step; one at the model's own depth
-// names no depth.
+// A review on big thinks at low depth on every call, so its step says so
+// beside the model, whether the verdict came from the first call or from
+// the call once more after a cut.
 func TestModelReviewNamesAVerdictAtLowThinkingDepth(t *testing.T) {
 	const approve = `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`
 	for name, tc := range map[string]struct {
@@ -1193,7 +1193,7 @@ func TestModelReviewNamesAVerdictAtLowThinkingDepth(t *testing.T) {
 		want any
 	}{
 		"cut, then answered": {&fakeLiteLLM{finishes: []string{"length", "stop"}, contents: []string{`{"`, approve}}, "low"},
-		"answered":           {&fakeLiteLLM{content: approve}, nil},
+		"answered":           {&fakeLiteLLM{content: approve}, "low"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r, _, objects := newGateRunner(t, gateTask, &gateForgejo{diff: "diff --git a/Makefile b/Makefile\n+check:\n"})
@@ -1209,16 +1209,16 @@ func TestModelReviewNamesAVerdictAtLowThinkingDepth(t *testing.T) {
 }
 
 // A review cut at the output limit with no text and no tool call is asked once more on the same
-// model with thinking off, and that answer is the review's.
-func TestModelReviewAsksAReplyCutWithNoToolCallOnceMoreWithThinkingOff(t *testing.T) {
+// model, at low depth as every review call on big, and that answer is the review's.
+func TestModelReviewAsksAReplyCutWithNoToolCallOnceMoreAtLowDepth(t *testing.T) {
 	ll := &fakeLiteLLM{finishes: []string{"length"}, contents: []string{"", `{"verdict":"concerns","summary":"s","findings":["Makefile: check skips vet"],"strict_improvement":false}`}}
 	r, _, _ := reviewRig(t, ll, "diff --git a/Makefile b/Makefile\n+check:\n")
 	val, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{}, nil, 1)
 	if rv := getInto[Review](t, val, err); rv.Verdict != "concerns" || rv.Summary != "s" {
 		t.Fatalf("review = %+v, want the second answer's verdict", rv)
 	}
-	if !slices.Equal(asked(ll), []string{"big", "big"}) || ll.chats[0]["reasoning_effort"] != nil || ll.chats[1]["reasoning_effort"] != "low" {
-		t.Fatalf("calls on %v at reasoning_effort %v then %v; want two on big, the second low", asked(ll), ll.chats[0]["reasoning_effort"], ll.chats[1]["reasoning_effort"])
+	if !slices.Equal(asked(ll), []string{"big", "big"}) || ll.chats[0]["reasoning_effort"] != "low" || ll.chats[1]["reasoning_effort"] != "low" {
+		t.Fatalf("calls on %v at reasoning_effort %v then %v; want two on big, both low", asked(ll), ll.chats[0]["reasoning_effort"], ll.chats[1]["reasoning_effort"])
 	}
 }
 

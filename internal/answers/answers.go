@@ -33,11 +33,7 @@ func init() {
 	prompts.RegisterLimit("maxScreeningReasons", MaxScreeningReasons)
 	prompts.RegisterLimit("maxScreeningReason", MaxScreeningReason)
 	prompts.RegisterLimit("maxMapDirs", MaxMapDirs)
-	prompts.RegisterLimit("maxMapDirPath", MaxMapDirPath)
-	prompts.RegisterLimit("maxMapRole", MaxMapRole)
 	prompts.RegisterLimit("maxMapConventions", MaxMapConventions)
-	prompts.RegisterLimit("maxMapConvention", MaxMapConvention)
-	prompts.RegisterLimit("maxMapCheck", MaxMapCheck)
 	prompts.RegisterLimit("maxMapPlaces", MaxMapPlaces)
 	prompts.RegisterLimit("maxReproCommand", MaxReproCommand)
 	prompts.RegisterLimit("maxNotReproduced", MaxNotReproduced)
@@ -83,8 +79,8 @@ type TrackAnswer struct {
 // code the card's work touches, and every later step reads both.
 type MapAnswer struct {
 	Directories []DirNote `json:"directories" max:"maxMapDirs" desc:"the directories that matter, each with its role"`
-	Conventions []string  `json:"conventions" max:"maxMapConventions" item:"maxMapConvention" desc:"a convention every card follows, one line each"`
-	Check       string    `json:"check" max:"maxMapCheck" desc:"the command that checks a change"`
+	Conventions []string  `json:"conventions" max:"maxMapConventions" desc:"a convention every card follows, one line each"`
+	Check       string    `json:"check" desc:"the command that checks a change"`
 	Memory      []Place   `json:"memory" max:"maxMapPlaces" desc:"the places of the code the card's work touches or depends on, each with its excerpt"`
 }
 
@@ -109,8 +105,8 @@ const (
 
 // DirNote is one directory of the map and what it is for.
 type DirNote struct {
-	Path string `json:"path" max:"maxMapDirPath" desc:"relative to the repository's root"`
-	Role string `json:"role" max:"maxMapRole" desc:"what the directory holds, in one line"`
+	Path string `json:"path" desc:"relative to the repository's root"`
+	Role string `json:"role" desc:"what the directory holds, in one line"`
 }
 
 // SpecAnswer is the planner's first step: a session files it with
