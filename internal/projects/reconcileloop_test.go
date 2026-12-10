@@ -37,14 +37,18 @@ func TestReconcileLoopSetsBackAHandEdit(t *testing.T) {
 
 	r.kube.Put(clusterQuotaPath, clusterQuotaByHand)
 	var mu sync.Mutex
-	version := int64(1)
-	get := func() int64 { mu.Lock(); defer mu.Unlock(); return version }
+	version, reads := int64(1), 0
+	get := func() int64 { mu.Lock(); defer mu.Unlock(); reads++; return version }
+	readsSoFar := func() int { mu.Lock(); defer mu.Unlock(); return reads }
 	r.runLoop(t, get, time.Hour)
 	clusterEventually(t, "the quota set back at the loop's start", func() bool { return r.specJSON(t, clusterQuotaPath) == want })
 
-	// the interval is an hour: only a new version reconciles again
+	// the interval is an hour: only a new version reconciles again. The
+	// loop reads the version once per pass, so a second read after the
+	// edit means a whole pass ran past it.
 	r.kube.Put(clusterQuotaPath, clusterQuotaByHand)
-	time.Sleep(100 * time.Millisecond)
+	after := readsSoFar()
+	clusterEventually(t, "a whole pass after the edit", func() bool { return readsSoFar() >= after+2 })
 	if got := r.specJSON(t, clusterQuotaPath); got == want {
 		t.Fatalf("the loop reconciled again within its interval and without a new version")
 	}
