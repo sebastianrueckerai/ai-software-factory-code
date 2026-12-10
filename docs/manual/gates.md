@@ -954,7 +954,10 @@ open files the revision's cards when every answer keeps it as filed (the
 confirmation confirmed, every other question its recommended choice, on
 which the planner built the revision), with no planner session and no new
 revision; any other answer, or a question with no recommended choice,
-sends the planner back with the answers; a writer's comment (one
+sends the planner back with the answers. An answered question is
+settled: every later planner session gets the answers of all revisions,
+newest first, its last plan without the answered questions, and a
+revision that asks one again is refused with the answer; a writer's comment (one
 made while a session ran included) sends it back with the comment and the
 last plan; an answer to a revision that is no longer the newest is
 refused (`the plan changed to revision <m>; reload`); a closed issue ends
