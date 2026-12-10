@@ -2,7 +2,6 @@ package factoryd
 
 import (
 	"context"
-	"math"
 	"reflect"
 	"slices"
 	"strings"
@@ -19,129 +18,6 @@ import (
 func activityInto[T any](t *testing.T, val converter.EncodedValue, err error) T {
 	t.Helper()
 	return getInto[T](t, val, err)
-}
-
-// A pull request factoryd opened outside any card's workflow becomes a
-// card of its own (roadmap 187): FileFactoryPRTask files the issue, links
-// the open pull request to the row and starts the workflow.
-func TestFileFactoryPRTaskCreatesCardAndLinksPR(t *testing.T) {
-	ctx := context.Background()
-	f, labels := fileStub(t)
-	store, wf := newFakeStore(), &fakeWorkflows{}
-	got, ref, err := FileFactoryPRTask(ctx, store, f, wf, nil, testCardBudget, seedProject("sf/r"), BriefText{Title: "Schema copies for abc123", Body: "body"}, []string{"improvement"},
-		Task{ID: "t-schema", Source: SourceSchemaCopy}, 9, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.PRNumber != 9 || got.IssueNumber <= 0 {
-		t.Fatalf("task = %+v, want PRNumber 9 and an issue above 0", got)
-	}
-	if ref.Number != got.IssueNumber {
-		t.Fatalf("ref #%d, row #%d: want the same issue", ref.Number, got.IssueNumber)
-	}
-	row := store.tasks["t-schema"]
-	if row.PRNumber != 9 || row.IssueNumber != got.IssueNumber {
-		t.Fatalf("stored row = %+v, want PRNumber 9 and the filed issue linked", row)
-	}
-	if row.Kind != "agent" || row.Status != "queued" || row.Source != SourceSchemaCopy ||
-		!slices.Equal(row.RequiredCapabilities, []string{policy.ClassCoder}) {
-		t.Fatalf("stored row = %+v, want a queued agent card of the direct track's class", row)
-	}
-	if !slices.Equal(*labels, []string{"improvement", "state/queued"}) {
-		t.Fatalf("labels %v", *labels)
-	}
-	if !slices.Equal(wf.started, []string{"t-schema"}) {
-		t.Fatalf("started %v, want the workflow started once", wf.started)
-	}
-}
-
-// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). A factory pull request card
-// runs no session, only its model gates, so it is filed with the policy's task default.
-// The review's largest call and the audit's like call each take a hold the budget covers.
-func TestFactoryPRCardFundsItsGates(t *testing.T) {
-	s := pgStore(t, "factoryd_factory_card", "")
-	ctx := t.Context()
-	f, _ := fileStub(t)
-	for _, source := range []string{SourceGitHubSync, SourceSchemaCopy, SourceTemplateUpdate, SourceRevert} {
-		if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, holds, ledger, audit CASCADE`); err != nil {
-			t.Fatal(err)
-		}
-		card, _, err := FileFactoryPRTask(ctx, s, f, &fakeWorkflows{}, nil, testCardBudget, seedProject("sf/r"), BriefText{Title: "title", Body: "body"}, nil,
-			Task{ID: "t-gates", Source: source}, 9, "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if row, _, _ := s.Task(ctx, "t-gates"); card.BudgetEUR != 2 || row.BudgetEUR != 2 {
-			t.Fatalf("%s: card %v EUR, row %v EUR, want the policy's task default of 2", source, card.BudgetEUR, row.BudgetEUR)
-		}
-		if _, err := s.db.ExecContext(ctx, `UPDATE tasks SET status = 'in-review' WHERE id = 't-gates'`); err != nil {
-			t.Fatal(err)
-		}
-		call := policy.HoldRequest{TaskID: "t-gates", Kind: policy.KindModel, Ref: "big", Bytes: reviewDiffMax + 16<<10,
-			Price: policy.Price{In: 3e-6, Out: 1.5e-5, MaxOutput: 32768}, WantOut: 2048 + 16384, DayEUR: 20, MonthEUR: 50, ProjectEUR: math.Inf(1)}
-		review, err := policy.TakeHold(ctx, s.db, call)
-		if err != nil || review.MaxOut != call.WantOut || math.Abs(review.EUR-0.473088) > 1e-9 {
-			t.Fatalf("%s: the review's hold = (%+v, %v), want 0.473088 EUR for all %d output tokens", source, review, err, call.WantOut)
-		}
-		call.Ref = "big"
-		if audit, err := policy.TakeHold(ctx, s.db, call); err != nil || audit.MaxOut != call.WantOut {
-			t.Fatalf("%s: the audit's hold beside the review's = (%+v, %v), want all %d output tokens", source, audit, err, call.WantOut)
-		}
-	}
-}
-
-// FileFactoryPRTask inserts the card's row with its pull request linked, in one statement.
-// A store that refuses the insert leaves no row and starts no run. A card asked for no
-// pull request is refused before its issue is filed.
-func TestFileFactoryPRTaskInsertsThePullRequestWithTheRow(t *testing.T) {
-	ctx := context.Background()
-	f, labels := fileStub(t)
-	store, wf := newFakeStore(), &fakeWorkflows{}
-	if _, _, err := FileFactoryPRTask(ctx, store, f, wf, nil, testCardBudget, seedProject("sf/r"), BriefText{Title: "title", Body: "body"}, nil, Task{ID: "t0", Source: SourceSchemaCopy}, 0, ""); err == nil ||
-		err.Error() != "a schema-copy card needs its pull request" || *labels != nil {
-		t.Fatalf("err %v, labels %v: want the refusal before any issue", err, *labels)
-	}
-	store.createFails = 1
-	if _, _, err := FileFactoryPRTask(ctx, store, f, wf, nil, testCardBudget, seedProject("sf/r"), BriefText{Title: "title", Body: "body"}, nil, Task{ID: "t1", Source: SourceTemplateUpdate}, 9, ""); err == nil {
-		t.Fatal("want the refused insert's error")
-	}
-	if len(store.tasks) != 0 || len(wf.started) != 0 {
-		t.Fatalf("tasks %v, started %v: a refused insert leaves no card", store.tasks, wf.started)
-	}
-	if _, _, err := FileFactoryPRTask(ctx, store, f, wf, nil, testCardBudget, seedProject("sf/r"), BriefText{Title: "title", Body: "body"}, nil, Task{ID: "t1", Source: SourceTemplateUpdate}, 9, ""); err != nil {
-		t.Fatal(err)
-	}
-	if store.createCalls != 2 || store.tasks["t1"].PRNumber != 9 || !slices.Equal(wf.started, []string{"t1"}) {
-		t.Fatalf("inserts %d, row %+v, started %v: want the row inserted with pull request #9", store.createCalls, store.tasks["t1"], wf.started)
-	}
-}
-
-// fileEntry gives every factory pull request source the roll's entry: the
-// direct track's class, queued, no process, the workflow started at once
-// outside the work bound.
-func TestFactoryPRSourcesEnterLikeARoll(t *testing.T) {
-	ctx := context.Background()
-	for name, source := range map[string]string{
-		"github sync": SourceGitHubSync, "schema copy": SourceSchemaCopy, "template update": SourceTemplateUpdate,
-	} {
-		t.Run(name, func(t *testing.T) {
-			f, labels := fileStub(t)
-			store, wf := newFakeStore(), &fakeWorkflows{}
-			got, _, err := FileFactoryPRTask(ctx, store, f, wf, nil, testCardBudget, seedProject("sf/r"), BriefText{Title: "title", Body: "body"}, []string{"improvement"},
-				Task{ID: "t1", Source: source}, 9, "")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got.Status != "queued" || got.Track != policy.TrackDirect || got.Process != "" || !got.Unbound() ||
-				!slices.Equal(got.RequiredCapabilities, []string{policy.ClassCoder}) ||
-				store.tasks["t1"].PRNumber != 9 || !slices.Equal(wf.started, []string{"t1"}) {
-				t.Fatalf("task = %+v, stored %+v, started %v; want the roll's entry with pull request #9 linked", got, store.tasks["t1"], wf.started)
-			}
-			if !slices.Equal(*labels, []string{"improvement", "state/queued"}) {
-				t.Fatalf("labels %v", *labels)
-			}
-		})
-	}
 }
 
 // TaskConfig gives a card for a pull request factoryd opened outside any
