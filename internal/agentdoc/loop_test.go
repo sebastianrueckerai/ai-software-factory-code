@@ -674,3 +674,28 @@ func TestEveryOtherLoopMomentRecordsItsCard(t *testing.T) {
 		})
 	}
 }
+
+func TestACaptureRefusesAWorkingTreeWhoseAgentsFileDisagreesWithTheProfile(t *testing.T) {
+	for _, tc := range []struct{ id, agents, want string }{
+		{"coding", "drop", "the system prompt holds no AGENTS.md"},
+		{"screening", "force", "which the step's profile does not load"},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			t.Setenv("FAKE_SERVE_AGENTS", tc.agents)
+			err := captureError(t, tc.id)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("capture error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestAHarnessLeadBeforeTheStandingTextIsItsOwnSpan(t *testing.T) {
+	t.Setenv("FAKE_SERVE_LEAD", "You are powered by fake/model.\n")
+	spans, _ := fakeCapture(t, "coding", loopPolicy(), "Wed Nov 04 2026")
+	if !slices.ContainsFunc(spans, func(s agentdoc.Span) bool {
+		return s.Name == "the harness's lead" && s.Text == "You are powered by fake/model.\n" && s.Kind == agentdoc.KindHarness
+	}) {
+		t.Fatal("no span claims the harness's lead")
+	}
+}

@@ -75,3 +75,16 @@ func contextPolicy() policy.Tree {
 		"app": {Repository: "sf/r", Autonomy: policy.AutonomyAutonomous, MergeRule: policy.MergeHuman}},
 		Document: policy.Document{Version: 1, Classes: map[string]policy.Class{"coder": {Session: "code"}}}}
 }
+
+// An email of a login or a domain the mask knows becomes the stand-in, and the export goes on.
+func TestExportContextMasksAKnownEmail(t *testing.T) {
+	ex := newContextSeed(t, "Fix the counter\n\nFix X, wrote to dev@womb.example and to poster@mail.example.")
+	ex.Mask = []string{"womb.example", "poster"}
+	f, err := ex.ExportContext(context.Background(), "sf/r", 1777)
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+	if got, want := f.Brief.Text.Body, "Fix X, wrote to human@example.invalid and to human@example.invalid."; got != want {
+		t.Errorf("brief.Text.Body = %q, want %q", got, want)
+	}
+}

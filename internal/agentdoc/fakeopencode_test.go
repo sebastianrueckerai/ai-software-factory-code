@@ -139,15 +139,19 @@ func fakeModelCall(prompt []byte) {
 			{"role": "user", "content": "Generate a title for this conversation:\n"}, {"role": "user", "content": p.Parts[0].Text}},
 	})
 	agents, _ := os.ReadFile("AGENTS.md")
-	if os.Getenv("OPENCODE_DISABLE_PROJECT_CONFIG") != "" {
+	if os.Getenv("OPENCODE_DISABLE_PROJECT_CONFIG") != "" && os.Getenv("FAKE_SERVE_AGENTS") != "force" || os.Getenv("FAKE_SERVE_AGENTS") == "drop" {
 		agents = nil
 	}
-	sys := cmp.Or(cfg.Agent.Build.Prompt, "You are a fake opencode.") + "\n<env>\n  Working directory: " + cwd + "\n  Today's date: " + day +
+	sys := os.Getenv("FAKE_SERVE_LEAD") + cmp.Or(cfg.Agent.Build.Prompt, "You are a fake opencode.") + "\n<env>\n  Working directory: " + cwd + "\n  Today's date: " + day +
 		"\n</env>\nInstructions from: " + cwd + "/AGENTS.md\n" + string(agents) + "\nEnd of the fake prompt.\n"
 	body, _ := json.Marshal(map[string]any{
-		"model":    p.Model.ModelID,
-		"messages": []map[string]string{{"role": "system", "content": sys}, {"role": "user", "content": p.Parts[0].Text}},
-		"tools":    []any{map[string]any{"type": "function", "function": map[string]any{"name": "bash"}}},
+		"model": p.Model.ModelID,
+		"messages": []map[string]any{{"role": "system", "content": sys}, {"role": "user", "content": p.Parts[0].Text},
+			{"role": "assistant", "content": "Reading the file first.", "tool_calls": []any{map[string]any{"id": "c1", "type": "function", "function": map[string]any{"name": "bash", "arguments": "{}"}}}},
+			{"role": "tool", "tool_call_id": "c1", "content": "bash printed nothing"}},
+		"tools": []any{
+			map[string]any{"type": "function", "function": map[string]any{"name": "bash"}},
+			map[string]any{"type": "function", "function": map[string]any{"name": "factory-tools_escalate"}}},
 	})
 	calls := [][]byte{title, body}
 	if cfg.Agent.Title.Disable {
@@ -165,6 +169,21 @@ func fakeModelCall(prompt []byte) {
 
 func fakeCapture(t *testing.T, id string, v policy.Version, day string) ([]agentdoc.Span, agentdoc.Recorded) {
 	t.Helper()
+	spans, rec, err := runFake(t, id, v, day)
+	if err != nil {
+		t.Fatalf("capture: %v", err)
+	}
+	return spans, rec
+}
+
+func captureError(t *testing.T, id string) error {
+	t.Helper()
+	_, _, err := runFake(t, id, loopPolicy(), "Wed Nov 04 2026")
+	return err
+}
+
+func runFake(t *testing.T, id string, v policy.Version, day string) ([]agentdoc.Span, agentdoc.Recorded, error) {
+	t.Helper()
 	fixture, err := filepath.Abs(filepath.Join("testdata", "opencode-serve.sse"))
 	if err != nil {
 		t.Fatal(err)
@@ -176,11 +195,7 @@ func fakeCapture(t *testing.T, id string, v policy.Version, day string) ([]agent
 	if err := os.WriteFile(stub, []byte("#!/bin/sh\nexec "+self+" -test.run '^TestFakeOpencodeServe$'\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	spans, rec, err := factoryd.AgentDocLoop(context.Background(), id, stub, repoBake(t), v)
-	if err != nil {
-		t.Fatalf("capture: %v", err)
-	}
-	return spans, rec
+	return factoryd.AgentDocLoop(context.Background(), id, stub, repoBake(t), v)
 }
 
 func repoBake(t *testing.T) string {

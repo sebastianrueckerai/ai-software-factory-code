@@ -920,3 +920,52 @@ func briefAuthor(source string) string {
 	}
 	return "factoryd"
 }
+
+// An ask's kind is the case_kind it carries, else the kind the ladder opens a case of for its
+// source. A plain answer takes the kind of the newest ask.
+func TestExportFixtureTakesAnAsksKindFromItsCase(t *testing.T) {
+	g := newFixtureSeed(t, "t-ak", 1610)
+	g.event(t, "t-ak", 1610, 5, factoryd.EventQuestionAsked, factoryd.FactoryDecider, factoryd.ViaFactoryd, map[string]any{"ask": "Extend?", "case_kind": string(factoryd.CaseSessionCap), "reason": "capped"})
+	g.event(t, "t-ak", 1610, 6, factoryd.EventQuestionAnswered, "sebastian", factoryd.ViaConsole, map[string]any{"answer": "yes"})
+	g.event(t, "t-ak", 1610, 7, factoryd.EventQuestionAsked, "agent", factoryd.ViaChat, map[string]any{"ask": "Raise the budget?", "source": "chat", "why": "short"})
+	g.event(t, "t-ak", 1610, 8, factoryd.EventQuestionAnswered, "sebastian", factoryd.ViaChat, map[string]any{"answer": "yes"})
+	got, _ := g.export(t, 1610)
+	if len(got.Asks) != 2 || got.Asks[0].CaseKind != "session_cap" || got.Asks[1].CaseKind != "agent_escalate" || got.Asks[1].Source != "chat" {
+		t.Fatalf("asks = %+v, want session_cap and the chat's agent_escalate", got.Asks)
+	}
+	if len(got.Answers) != 2 || got.Answers[0].CaseKind != "session_cap" || got.Answers[1].CaseKind != "agent_escalate" {
+		t.Fatalf("answers = %+v, want each on the newest ask before it", got.Answers)
+	}
+}
+
+// A step of rung 0 or 1 is factoryd's, one of rung 2 the project agent's, one of rung 3 a human's.
+func TestExportFixtureRoleOfACaseStepFollowsItsRung(t *testing.T) {
+	g := newFixtureSeed(t, "t-rl", 1620)
+	c, _, err := g.store.OpenCase(context.Background(), factoryd.Case{TaskID: "t-rl", Repository: "sf/r", Kind: factoryd.CaseOther, StateKey: "k", Problem: "p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rung := range 4 {
+		if _, err := g.store.AppendCaseStep(context.Background(), factoryd.CaseStep{CaseID: c.ID, Rung: rung, Actor: "sebastian", Decision: "look", Outcome: factoryd.StepResolved}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, _ := g.export(t, 1620)
+	var actors []string
+	for _, s := range got.Cases[0].Steps {
+		actors = append(actors, s.Actor)
+	}
+	if want := []string{factoryd.RoleFactoryd, factoryd.RoleFactoryd, factoryd.RoleProjectAgent, factoryd.RoleHuman}; !slices.Equal(actors, want) {
+		t.Fatalf("step actors %q, want %q", actors, want)
+	}
+}
+
+// A card an alert opened has factoryd as the author of its objective.
+func TestExportFixtureNamesFactorydAsTheAuthorOfAnAlertsObjective(t *testing.T) {
+	g := newFixtureSeed(t, "t-al", 1630)
+	g.extra(t, factoryd.Task{ID: "t-al2", IssueNumber: 1631, Source: factoryd.SourceAlert, Objective: "Disk is full."})
+	got, _ := g.export(t, 1631)
+	if want := "[written by factoryd, 13 bytes]"; got.Card.Objective != want {
+		t.Fatalf("objective = %q, want %q", got.Card.Objective, want)
+	}
+}
