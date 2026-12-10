@@ -20,7 +20,7 @@ func TestCheckinPromptNamesAreOnTheWire(t *testing.T) {
 		{Moment: CheckInDead, ParentSession: "s-1", Stop: "the pod was killed for memory"},
 	} {
 		g := agentdoc.NewGateway(AgentDocDirectAnswer("checkin"))
-		(&Runner{}).runCheckin(context.Background(), agentDocTask, "big", ask, []byte("a line\n"),
+		(assemble(&runnerBase{})).runCheckin(context.Background(), agentDocTask, "big", ask, []byte("a line\n"),
 			&checkinGateway{URL: g.URL, Token: "t"}, agentDocPodTools{}, 3, 1, 1, 800, time.Minute)
 		recs := g.Bodies()
 		g.Close()

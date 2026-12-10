@@ -71,7 +71,7 @@ func rungTestPrompt() prompts.Prompt {
 }
 
 func runRungWith(chat checkinChat, tools podTools, callCap int) RungOutcome {
-	return new(Runner).runRung(context.Background(), chat, "t-1", "rung", rungFacts, 1, rungTestPrompt(), "statement",
+	return assemble(&runnerBase{}).runRung(context.Background(), chat, "t-1", "rung", rungFacts, 1, rungTestPrompt(), "statement",
 		checkinTools[:2], tools, callCap, time.Hour)
 }
 
@@ -220,7 +220,7 @@ func TestRungEndsAreTyped(t *testing.T) {
 
 func TestRungTimeCapEndsItHandedUp(t *testing.T) {
 	chat := &scriptedChat{delay: time.Second, answers: []CheckinResponse{{ToolName: "transcript_search"}}}
-	out := new(Runner).runRung(context.Background(), chat, "t-1", "rung", rungFacts, 1, rungTestPrompt(), "statement", checkinTools[:2], scriptedTools{}, 12, 20*time.Millisecond)
+	out := assemble(&runnerBase{}).runRung(context.Background(), chat, "t-1", "rung", rungFacts, 1, rungTestPrompt(), "statement", checkinTools[:2], scriptedTools{}, 12, 20*time.Millisecond)
 	if !out.HandedUp || out.End != RungTimeCap || out.Answer != nil || out.Found != "the rung's time cap of 20ms ended it before an answer" {
 		t.Fatalf("outcome = %+v", out)
 	}
@@ -399,7 +399,7 @@ func TestRungDueLineIsItsOwnLine(t *testing.T) {
 
 func TestRungScrubsWhatTheDaemonScrubs(t *testing.T) {
 	const token = "0123456789abcdef0123456789abcdef01234567"
-	r := &Runner{Scrub: redact.New(token, "hunter2secretvalue")}
+	r := assemble(&runnerBase{Scrub: redact.New(token, "hunter2secretvalue")})
 	err := errors.New("forgejo: 401 for header Authorization: token " + token + "; database password hunter2secretvalue")
 	out := r.runRung(context.Background(), &errChat{err}, "t-1", "rung", rungFacts, 1, rungTestPrompt(), "statement", nil, scriptedTools{}, 6, time.Hour)
 	const want = "not judged: the model provider refused: forgejo: 401 for header Authorization: token [redacted]; database password [redacted]"

@@ -396,10 +396,10 @@ func newFollowRun(t *testing.T, files map[string]string) *followRun {
 	t.Cleanup(srv.Close)
 	v := policy.Version{Tree: tree}
 	moves := &fakeMoves{}
-	r := &Runner{store: store, forgejo: &Forgejo{BaseURL: srv.URL, PublicURL: "https://git.example", BotUser: "factory-agent", BotPassword: "bot-pw", Seeded: testSeeded},
+	r := assemble(&runnerBase{store: store, forgejo: &Forgejo{BaseURL: srv.URL, PublicURL: "https://git.example", BotUser: "factory-agent", BotPassword: "bot-pw", Seeded: testSeeded},
 		timeline: &Timeline{Objects: &fakeObjectStore{}, Events: &fakeEventRecorder{}, Store: store},
 		cfg:      RunnerConfig{Policy: func() policy.Version { return v }, Workflows: wf}, Routines: store,
-		Follow: &FollowDeps{Moves: moves, Cards: store}}
+		Follow: &FollowDeps{Moves: moves, Cards: store}})
 	r.Follow.Chain = &ChainPoller{Forgejo: r.forgejo, Projects: store, Policy: r.cfg.Policy}
 	return &followRun{r: r, store: store, forge: forge, moves: moves, wf: wf, srv: srv}
 }

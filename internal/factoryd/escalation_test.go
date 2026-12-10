@@ -293,7 +293,7 @@ func TestEscalationHandlerTakesTheAgentsPick(t *testing.T) {
 // An escalation counts as delivered only once the session took it: one the
 // session never reads before it ends is refused, never accepted and lost.
 func TestEscalateSessionNeedsTheSessionToTakeIt(t *testing.T) {
-	runner := &Runner{}
+	runner := assemble(&runnerBase{})
 	esc, unregister := runner.liveSession("t1", sessionWorker{})
 	go func() {
 		time.Sleep(50 * time.Millisecond)
@@ -432,7 +432,7 @@ func TestEscalationHandlerClose(t *testing.T) {
 		}
 	}
 
-	runner := &Runner{}
+	runner := assemble(&runnerBase{})
 	_, unregister := runner.liveSession("t-run", sessionWorker{closable: false})
 	defer unregister()
 	code, body := post(runner, `{"task_id":"t-run","kind":"close","reason":"r","evidence":"e"}`)
@@ -463,7 +463,7 @@ func TestCloseOfferedOnlyOutsideAPlanFromTheBase(t *testing.T) {
 // report) refuses the agent's cut with a line it reads: the session runs
 // on and nothing is recorded, while its escalate still reaches it.
 func TestEscalationHandlerRefusesACutOfASessionThatCannotBeCut(t *testing.T) {
-	runner := &Runner{}
+	runner := assemble(&runnerBase{})
 	esc, unregister := runner.liveSession("t-run", sessionWorker{cuttable: false})
 	defer unregister()
 	took := make(chan AgentAsk, 1)
@@ -489,7 +489,7 @@ func TestEscalationHandlerRefusesACutOfASessionThatCannotBeCut(t *testing.T) {
 // refused with a line the agent reads, the session left running and
 // nothing recorded, while its escalate still reaches it.
 func TestReportSessionRefusesARequestTool(t *testing.T) {
-	runner := &Runner{}
+	runner := assemble(&runnerBase{})
 	esc, unregister := runner.liveSession("t-run", sessionWorker{report: true})
 	defer unregister()
 	took := make(chan AgentAsk, 1)

@@ -25,7 +25,7 @@ func surgeRunner(store *fakeStore, tree policy.Tree) *Runner {
 	cfg.Workflows = &recordingWorkflows{}
 	t0 := time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
 	n := 0
-	return &Runner{store: store, cfg: cfg, now: func() time.Time { n++; return t0.Add(time.Duration(n) * time.Second) }}
+	return assemble(&runnerBase{store: store, cfg: cfg, now: func() time.Time { n++; return t0.Add(time.Duration(n) * time.Second) }})
 }
 
 func parkedCard(id, status string) Task {

@@ -199,7 +199,7 @@ func signedImageRunner(t *testing.T, signer *ecdsa.PrivateKey) (*Runner, string,
 	v.Projects[name] = c
 	cfg := testRunnerConfig()
 	cfg.Policy = func() policy.Version { return v }
-	return &Runner{cfg: cfg, Imager: rig.im}, digest, rig
+	return assemble(&runnerBase{cfg: cfg, Imager: rig.im}), digest, rig
 }
 
 // A card runs on the image it names, else on default, as the policy in force pins
@@ -342,7 +342,7 @@ func TestSandboxRefusesAnImageReachingTheCanary(t *testing.T) {
 func TestEgressLessImageReachesNoRegistry(t *testing.T) {
 	cfg := testRunnerConfig()
 	cfg.OTLPEndpoint = testCollector
-	spec := (&Runner{cfg: cfg}).workerEgressSpec(nil, nil)
+	spec := (assemble(&runnerBase{cfg: cfg})).workerEgressSpec(nil, nil)
 	for _, rule := range spec["egress"].([]any) {
 		if _, ok := rule.(map[string]any)["toFQDNs"]; ok {
 			t.Errorf("a toFQDNs rule: %v", rule)
@@ -420,7 +420,7 @@ func TestHarnessCopyReadsWhatTheImageInstalls(t *testing.T) {
 // sets the ones that keep opencode from phoning home past the egress allowlist,
 // and Dockerfile.sandbox sets none.
 func TestSessionPodTurnsOpencodesFetchesOff(t *testing.T) {
-	pod := (&Runner{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}}).workerPodSpec(Task{ID: "t1"}, sessionSpec{id: "s-1"})
+	pod := (assemble(&runnerBase{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}})).workerPodSpec(Task{ID: "t1"}, sessionSpec{id: "s-1"})
 	env := containerEnv(pod["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any))
 	for _, name := range []string{"OPENCODE_DISABLE_AUTOUPDATE", "OPENCODE_DISABLE_MODELS_FETCH", "OPENCODE_DISABLE_LSP_DOWNLOAD"} {
 		if env[name] != "1" {
@@ -440,7 +440,7 @@ func TestSessionPodTurnsOpencodesFetchesOff(t *testing.T) {
 // two test binaries at once and keeps the image's -mod=mod, and GOMEMLIMIT holds
 // each go process under half the pod's 8Gi.
 func TestSessionPodBoundsGoTest(t *testing.T) {
-	pod := (&Runner{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}}).workerPodSpec(Task{ID: "t1"}, sessionSpec{id: "s-1"})
+	pod := (assemble(&runnerBase{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}})).workerPodSpec(Task{ID: "t1"}, sessionSpec{id: "s-1"})
 	env := containerEnv(pod["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any))
 	if env["GOFLAGS"] != "-mod=mod -p=2" {
 		t.Errorf("session worker GOFLAGS = %q, want -mod=mod -p=2", env["GOFLAGS"])

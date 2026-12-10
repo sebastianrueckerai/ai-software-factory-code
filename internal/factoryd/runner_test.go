@@ -1355,7 +1355,7 @@ func TestSessionPodClonesInAnInitContainer(t *testing.T) {
 // the harness into a volume that the worker mounts read-only. The clone init container,
 // which holds the read token, runs the factory's image whatever image the worker runs.
 func TestSandboxPodsTakeTheHarnessFromAnInitContainer(t *testing.T) {
-	r := &Runner{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}}
+	r := assemble(&runnerBase{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}})
 	task := Task{ID: "t1", Repository: "linkshort/linkshort", Track: "direct"}
 	project := Task{ID: "t1", Repository: "linkshort/linkshort", ImageDigest: "reg/project@sha256:def", Track: "direct"}
 	for name, c := range map[string]struct {
@@ -1561,7 +1561,7 @@ func podEnvOf(r *Runner, task Task, s sessionSpec) map[string]string {
 // for a tool card or a report, and request_cut shows only for a coding session of a direct
 // card with a plan track. A project's change to the step reaches the pod.
 func TestWorkerPodSpecOffersTheTools(t *testing.T) {
-	r := &Runner{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}}
+	r := assemble(&runnerBase{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}})
 	docWith := func(tools ...string) policy.Document {
 		doc := testPolicyVersion().Document
 		coder := doc.Classes["coder"]
@@ -2580,7 +2580,7 @@ func TestRunSessionRetriesATransientStartFailure(t *testing.T) {
 // startRunner is a runner on kube that reads a pod's start every 10 ms
 // and lets a container wait with a configuration error for grace.
 func startRunner(kube *fakeKube, grace time.Duration) *Runner {
-	return &Runner{kube: kube, startPoll: 10 * time.Millisecond, configGrace: grace}
+	return assemble(&runnerBase{kube: kube, startPoll: 10 * time.Millisecond, configGrace: grace})
 }
 
 // awaitPodStart ends a pod's start at the first wait no wait gets past and waits on through
@@ -3771,7 +3771,7 @@ func TestRunSessionCheckinAnswerSupersededByAPush(t *testing.T) {
 }
 
 func TestWorkerEgressAdmitsLeasedServersOnSSH(t *testing.T) {
-	r := &Runner{cfg: testRunnerConfig()}
+	r := assemble(&runnerBase{cfg: testRunnerConfig()})
 	plain := r.workerEgressSpec(sandboxRegistries, nil)["egress"].([]any)
 	spec := r.workerEgressSpec(sandboxRegistries, []string{"203.0.113.7", "203.0.113.8"})
 	egress := spec["egress"].([]any)
@@ -3802,7 +3802,7 @@ func TestRecordCommissioned(t *testing.T) {
 	leases := &fakeLeases{commissioned: []cloudres.Commissioned{{ID: 11, TaskID: "t1", ServerType: "cx23", Requested: requested, Live: requested.Add(95 * time.Second)}}}
 	cfg := testRunnerConfig()
 	cfg.Leases = leases
-	r := &Runner{cfg: cfg, timeline: &Timeline{Objects: objects}}
+	r := assemble(&runnerBase{cfg: cfg, timeline: &Timeline{Objects: objects}})
 	for range 2 {
 		if err := r.RecordCommissioned(context.Background()); err != nil {
 			t.Fatal(err)
@@ -3825,7 +3825,7 @@ func TestAdmitLeasesFollowsTheRegistry(t *testing.T) {
 	leases := &fakeLeases{byID: map[string][]string{"t1": {"203.0.113.7"}, "gone": {"203.0.113.9"}}}
 	cfg := testRunnerConfig()
 	cfg.Leases = leases
-	r := &Runner{cfg: cfg, kube: kube, store: newFakeStore()}
+	r := assemble(&runnerBase{cfg: cfg, kube: kube, store: newFakeStore()})
 	ctx := context.Background()
 	rules := func(ns string) string {
 		kube.mu.Lock()
@@ -3890,7 +3890,7 @@ func TestAdmitLeasesSkipsANamespaceWithoutItsBinding(t *testing.T) {
 	}
 	cfg := testRunnerConfig()
 	cfg.Leases = &fakeLeases{byID: map[string][]string{}}
-	r := &Runner{cfg: cfg, kube: forbiddenPolicy{fakeKube: kube, ns: "factory-agents-t1"}, store: newFakeStore()}
+	r := assemble(&runnerBase{cfg: cfg, kube: forbiddenPolicy{fakeKube: kube, ns: "factory-agents-t1"}, store: newFakeStore()})
 	if err := r.AdmitLeases(context.Background()); err != nil {
 		t.Fatalf("AdmitLeases = %v, want nil", err)
 	}
@@ -3909,7 +3909,7 @@ func TestAdmitLeasesSkipsTerminatingNamespaces(t *testing.T) {
 	kube.terminating["factory-agents-t1"] = true // DeleteNamespace returned; the GC is running
 	cfg := testRunnerConfig()
 	cfg.Leases = &fakeLeases{byID: map[string][]string{"t1": {"203.0.113.7"}, "t2": {"203.0.113.8"}}}
-	r := &Runner{cfg: cfg, kube: kube, store: newFakeStore()}
+	r := assemble(&runnerBase{cfg: cfg, kube: kube, store: newFakeStore()})
 	if err := r.AdmitLeases(context.Background()); err != nil {
 		t.Fatalf("AdmitLeases = %v, want nil", err)
 	}
@@ -3945,7 +3945,7 @@ func TestSetupNamespaceAdmitsTheTasksLeases(t *testing.T) {
 	cfg.Leases = &fakeLeases{byID: map[string][]string{"t1": {"203.0.113.7"}, "t2": {"203.0.113.8"}}}
 	store := newFakeStore()
 	store.CreateTask(context.Background(), Task{ID: "t1", Track: "direct"})
-	r := &Runner{cfg: cfg, kube: kube, store: store}
+	r := assemble(&runnerBase{cfg: cfg, kube: kube, store: store})
 	if _, _, err := r.setupNamespace(context.Background(), &Task{ID: "t1"}, ForgejoToken{}); err != nil {
 		t.Fatal(err)
 	}
@@ -4012,7 +4012,7 @@ func TestWorkerPodSpecCarriesMigrationGlobs(t *testing.T) {
 		Rules:   []policy.RiskRule{{Class: "migration", Paths: []string{"internal/policy/migrations/**", "internal/policy/schema.sql"}}},
 	}}}
 	env := func(s sessionSpec) map[string]string {
-		pod := (&Runner{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}}).workerPodSpec(Task{ID: "t1"}, s)
+		pod := (assemble(&runnerBase{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}})).workerPodSpec(Task{ID: "t1"}, s)
 		vars := map[string]string{}
 		for _, e := range pod["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any)["env"].([]map[string]any) {
 			vars[e["name"].(string)] = e["value"].(string)
@@ -4032,7 +4032,7 @@ func TestWorkerPodSpecCarriesMigrationGlobs(t *testing.T) {
 // its push rule refuses a change to, and a session with none carries none.
 func TestWorkerPodSpecCarriesThePinFilesOfAnAdaptCard(t *testing.T) {
 	env := func(pins []string) map[string]string {
-		pod := (&Runner{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}}).workerPodSpec(Task{ID: "t1", Source: SourceAdapt}, sessionSpec{id: "s-1", pins: pins})
+		pod := (assemble(&runnerBase{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}})).workerPodSpec(Task{ID: "t1", Source: SourceAdapt}, sessionSpec{id: "s-1", pins: pins})
 		vars := map[string]string{}
 		for _, e := range pod["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any)["env"].([]map[string]any) {
 			vars[e["name"].(string)] = e["value"].(string)
@@ -4053,7 +4053,7 @@ func TestWorkerPodSpecCarriesThePinFilesOfAnAdaptCard(t *testing.T) {
 func TestWorkerPodSpecCarriesTheEgressProbeTargets(t *testing.T) {
 	cfg := testRunnerConfig()
 	cfg.EgressCanary, cfg.EgressDirectIP = "canary.example:443", "192.0.2.7:443"
-	env := podEnvOf(&Runner{cfg: cfg, forgejo: &Forgejo{BotUser: "factory-agent"}}, Task{ID: "t1"}, sessionSpec{id: "s-1"})
+	env := podEnvOf(assemble(&runnerBase{cfg: cfg, forgejo: &Forgejo{BotUser: "factory-agent"}}), Task{ID: "t1"}, sessionSpec{id: "s-1"})
 	if env["EGRESS_CANARY"] != "canary.example:443" || env["EGRESS_DIRECT_IP"] != "192.0.2.7:443" {
 		t.Fatalf("EGRESS_CANARY = %q, EGRESS_DIRECT_IP = %q; want canary.example:443 and 192.0.2.7:443", env["EGRESS_CANARY"], env["EGRESS_DIRECT_IP"])
 	}
@@ -4100,7 +4100,7 @@ func TestNewRunnerRequiresTheSandboxBaseAndTheStore(t *testing.T) {
 // One uid: the sandbox pod runs as SandboxUID, which the worker's egress
 // probe holds itself to, and Dockerfile.sandbox adds and runs as its user.
 func TestSandboxUIDIsThePodsAndTheImages(t *testing.T) {
-	pod := (&Runner{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}}).workerPodSpec(Task{ID: "t1"}, sessionSpec{id: "s-1"})
+	pod := (assemble(&runnerBase{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}})).workerPodSpec(Task{ID: "t1"}, sessionSpec{id: "s-1"})
 	sc := pod["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any)["securityContext"].(map[string]any)
 	if sc["runAsUser"] != SandboxUID || sc["runAsGroup"] != SandboxUID {
 		t.Fatalf("runAsUser %v, runAsGroup %v; want %d", sc["runAsUser"], sc["runAsGroup"], SandboxUID)
@@ -4121,7 +4121,7 @@ func TestSandboxUIDIsThePodsAndTheImages(t *testing.T) {
 // items first, and text is cut on a character with "…" to fill its room.
 func TestWorkerPodSpecFitsTheEnv(t *testing.T) {
 	env := func(task Task, s sessionSpec) map[string]string {
-		pod := (&Runner{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}}).workerPodSpec(task, s)
+		pod := (assemble(&runnerBase{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}})).workerPodSpec(task, s)
 		vars := map[string]string{}
 		for _, e := range pod["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any)["env"].([]map[string]any) {
 			vars[e["name"].(string)] = e["value"].(string)
@@ -6425,7 +6425,7 @@ func TestRunSessionPushesTheInputsBriefWithoutACheckin(t *testing.T) {
 // The gates tool shows what the review's claim runs settled: the findings
 // a run dropped with its evidence, and the claims no run settled.
 func TestRunnerToolsGatesShowTheClaimRuns(t *testing.T) {
-	r := &Runner{}
+	r := assemble(&runnerBase{})
 	tools := &runnerTools{r: r, ask: &CheckInAsk{Gates: &GateResults{Pin: 7},
 		Review: &Review{
 			Dropped:   []Dropped{{Finding: "TestA fails", Evidence: "go test -run TestA ./p at main: exit 0"}},
@@ -7326,7 +7326,7 @@ func offersReplan(tool CheckinTool) bool {
 // 250m, 1Gi and 2Gi of ephemeral storage, any other 500m, 4Gi and 7Gi. The limits stay
 // 2 CPUs and 8Gi.
 func TestSessionPodRequestsItsStepsSize(t *testing.T) {
-	r := &Runner{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}}
+	r := assemble(&runnerBase{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}})
 	task := Task{ID: "t1", Repository: "linkshort/linkshort"}
 	small := map[string]any{"cpu": "250m", "memory": "1Gi", "ephemeral-storage": "2Gi"}
 	coding := map[string]any{"cpu": "500m", "memory": "4Gi", "ephemeral-storage": "7Gi"}
@@ -7381,7 +7381,7 @@ func TestSessionPodRequestsItsStepsSize(t *testing.T) {
 // A card's need is the largest request of its track's steps: a plan card needs 1Gi, 2Gi and
 // 250m, the direct track 4Gi, 7Gi and 500m, and a card on no track what an unmeasured step does.
 func TestTrackNeedIsTheLargestRequestOfItsSteps(t *testing.T) {
-	r := &Runner{cfg: testRunnerConfig()}
+	r := assemble(&runnerBase{cfg: testRunnerConfig()})
 	small, coding := PodNeed{Storage: 2 << 30, CPU: 250, Memory: 1 << 30}, PodNeed{Storage: 7 << 30, CPU: 500, Memory: 4 << 30}
 	for track, want := range map[string]PodNeed{"direct": coding, "plan": small, "": coding} {
 		if got := r.TrackNeed(track); got != want {

@@ -44,5 +44,5 @@ func ActRefusal(f CaseFacts, in ActInput, card string) string { return actRefusa
 // AnswerComment is the comment the factory posts on t's issue for by's
 // answer res without a note.
 func AnswerComment(t Task, by string, res Resolution) string {
-	return (&Runner{}).answerComment(t, by, res, "", "")
+	return (assemble(&runnerBase{})).answerComment(t, by, res, "", "")
 }

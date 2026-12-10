@@ -162,7 +162,7 @@ func TestAHeldCardsChoiceEndsItOnlyOnceItsConditionIsGone(t *testing.T) {
 				tc.seed(store)
 			}
 			v := policy.Version{ID: tc.policy}
-			r := &Runner{store: store, cfg: RunnerConfig{Policy: func() policy.Version { return v }}}
+			r := assemble(&runnerBase{store: store, cfg: RunnerConfig{Policy: func() policy.Version { return v }}})
 			card := Task{ID: "t-h", Kind: "human", Status: tc.status, Repository: "sf/r", SHA: "c2c2c2c2", Source: tc.source, AlertFingerprint: "fp"}
 			if got := r.heldRefusal(ctx, card, ActInput{Rung: tc.rung, Res: Resolution{Action: tc.choice}}); got != tc.want {
 				t.Errorf("heldRefusal = %q,\nwant %q", got, tc.want)
@@ -212,7 +212,7 @@ func TestAFaceTakesOnTheIssueAFailedFaceLeft(t *testing.T) {
 	if held == nil {
 		t.Fatalf("events %+v, want the card's held ask", store.events)
 	}
-	got, err := (&Runner{store: store, forgejo: forge}).fileFace(ctx, store.tasks["t-h"], repo, held, nil)
+	got, err := (assemble(&runnerBase{store: store, forgejo: forge})).fileFace(ctx, store.tasks["t-h"], repo, held, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +241,7 @@ func TestAFacesIssueListsTheLabelsItRecommendsBy(t *testing.T) {
 	}
 	face := map[string]any{"recommendation": "main is green again", "preselected": map[string]any{"action": ActClose},
 		"offers": []AskOffer{{Value: ActClose, Label: "End the card"}, {Value: AnswerPark, Label: "Not now"}}}
-	if _, err := (&Runner{store: store, forgejo: forge}).fileFace(ctx, store.tasks["t-h"], repo, held, face); err != nil {
+	if _, err := (assemble(&runnerBase{store: store, forgejo: forge})).fileFace(ctx, store.tasks["t-h"], repo, held, face); err != nil {
 		t.Fatal(err)
 	}
 	if len(f.issues) != 1 || !strings.Contains(f.issues[0], "\n\nRecommendation: \u201cEnd the card\u201d: main is green again\n\nChoices:\n- End the card\n- Not now\n") ||

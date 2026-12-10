@@ -1262,7 +1262,7 @@ func TestDigestShowsTheCause(t *testing.T) {
 // kill with its reason, exit code and command, another cause by its phrase,
 // with the command when one is known, and no cluster cause not at all.
 func TestRungOneNamesTheDeath(t *testing.T) {
-	r := new(Runner)
+	r := assemble(&runnerBase{})
 	in := ActInput{Rung: 1, Res: Resolution{Action: ActContinue, Note: "go"}}
 	for name, tc := range map[string]struct {
 		death           *DeathRecord

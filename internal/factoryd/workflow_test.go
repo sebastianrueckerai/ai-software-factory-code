@@ -2089,7 +2089,7 @@ func TestUndecodableInputsDecodeTheNewestInput(t *testing.T) {
 // types of its arguments, the parameters after the context.
 func activityParams() map[string][]reflect.Type {
 	reg := activityRegistry{}
-	(&Runner{}).RegisterActivities(reg)
+	(assemble(&runnerBase{})).RegisterActivities(reg)
 	params := map[string][]reflect.Type{}
 	for name, fn := range reg {
 		for i := 1; i < fn.NumIn(); i++ {
@@ -3651,7 +3651,7 @@ func TestWorkflowReviewFindingsOutlastUnpushedSessions(t *testing.T) {
 	if got, want := h.sessions[4].Findings, slices.Concat(review, lines(4)); !slices.Equal(got, want) {
 		t.Fatalf("fifth session's findings = %q, want %q", got, want)
 	}
-	pod := (&Runner{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}}).workerPodSpec(Task{ID: "t1"}, sessionSpec{id: "s-5", findings: h.sessions[4].Findings})
+	pod := (assemble(&runnerBase{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}})).workerPodSpec(Task{ID: "t1"}, sessionSpec{id: "s-5", findings: h.sessions[4].Findings})
 	var carried []string
 	if err := json.Unmarshal([]byte(containerEnv(pod["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any))["FINDINGS"]), &carried); err != nil {
 		t.Fatal(err)

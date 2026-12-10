@@ -856,7 +856,7 @@ func TestNoWriteRejectsANegativeWait(t *testing.T) {
 
 // A session's progress detectors, agent time and calls are its policy's.
 func TestSessionSupervisorTakesThePolicysProgressDetectors(t *testing.T) {
-	r := &Runner{cfg: RunnerConfig{Supervisor: SupervisorConfig{RepetitionEvents: 24}}}
+	r := assemble(&runnerBase{cfg: RunnerConfig{Supervisor: SupervisorConfig{RepetitionEvents: 24}}})
 	d := policy.Document{Supervisor: map[string]int{policy.DetectorNoWrite: 60, policy.DetectorNoProgress: 120, policy.DetectorOpenCall: 600},
 		Limits: policy.Limits{AgentTime: 45 * time.Minute, SupervisorCalls: 2}}
 	c := r.supervisorConfig(d, d.Limits.AgentTime, d.Limits.CheckIn)
@@ -872,7 +872,7 @@ func TestSessionSupervisorTakesThePolicysProgressDetectors(t *testing.T) {
 // The session loop ticks at a third of the session's stall time, between
 // a second and 15.
 func TestSupervisionTickFollowsTheSessionsStall(t *testing.T) {
-	r := &Runner{}
+	r := assemble(&runnerBase{})
 	for stall, want := range map[time.Duration]time.Duration{2 * time.Second: time.Second, 30 * time.Second: 10 * time.Second, 5 * time.Minute: 15 * time.Second} {
 		if got := r.supervisionTick(SupervisorConfig{NoProgressAfter: stall}); got != want {
 			t.Errorf("tick for a %s stall = %s, want %s", stall, got, want)
@@ -887,8 +887,8 @@ func TestWorkflowConfigTakesTheLimits(t *testing.T) {
 	v := policy.Version{ID: 9, Tree: policy.Tree{Document: policy.Document{
 		Limits: policy.Limits{Sessions: 5, AgentTime: 30 * time.Minute, SupervisorCalls: 2, SupervisorTimeout: 6 * time.Minute, StrongerAfter: 2}},
 		Processes: map[string]policy.Process{"maintenance": {Stages: testStages()}}}}
-	r := &Runner{cfg: RunnerConfig{Models: ModelLadder{Start: "a", Stronger: "b"},
-		Policy: func() policy.Version { return v }}}
+	r := assemble(&runnerBase{cfg: RunnerConfig{Models: ModelLadder{Start: "a", Stronger: "b"},
+		Policy: func() policy.Version { return v }}})
 	want := WorkflowConfig{Models: ModelLadder{Start: "a", Stronger: "b"}, MaxSessions: 5, WallClockCap: 30 * time.Minute,
 		StrongerAfter: 2, PolicyVersion: 9}
 	if got := r.WorkflowConfig(); !reflect.DeepEqual(got, want) {
@@ -1003,7 +1003,7 @@ func TestNudgeCountsCommandsAndWrites(t *testing.T) {
 func TestNudgeLimitsFromThePinnedPolicy(t *testing.T) {
 	var d policy.Document
 	d.Limits.NudgeAfter, d.Limits.Nudges = 5, 2
-	r := &Runner{}
+	r := assemble(&runnerBase{})
 	if c := r.supervisorConfig(d, d.Limits.AgentTime, d.Limits.CheckIn); c.NudgeAfter != 5 || c.Nudges != 2 {
 		t.Fatalf("config = %d after, %d nudges; want 5, 2", c.NudgeAfter, c.Nudges)
 	}

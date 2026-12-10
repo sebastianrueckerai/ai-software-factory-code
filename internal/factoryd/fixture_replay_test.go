@@ -288,8 +288,8 @@ func newReplayRig(t *testing.T, fx Fixture) *replayRig {
 	cfg.Workflows = replayWorkflows{rig: g}
 	cfg.Prices = aliasPrices{"small": {In: 1e-7, Out: 4e-7, MaxOutput: 32768}, "big": {In: 3e-6, Out: 1.5e-5, MaxOutput: 32768}}
 	objects := &fakeObjectStore{}
-	g.r = &Runner{store: projectStore{s}, objects: objects, cfg: cfg, timeline: &Timeline{Objects: objects, Events: s, Store: s},
-		forgejo: &Forgejo{BaseURL: g.forge.serve(t).URL, BotUser: "factory-agent", BotPassword: "pw"}}
+	g.r = assemble(&runnerBase{store: projectStore{s}, objects: objects, cfg: cfg, timeline: &Timeline{Objects: objects, Events: s, Store: s},
+		forgejo: &Forgejo{BaseURL: g.forge.serve(t).URL, BotUser: "factory-agent", BotPassword: "pw"}})
 	g.chat = &replayChat{rig: g, used: make([]bool, len(fx.Script.Rung1))}
 	g.r.Checkin = g.chat
 	g.r.launchRung1 = func(run func()) {

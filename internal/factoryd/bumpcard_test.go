@@ -218,7 +218,7 @@ func TestATrialCardIgnoresTheSignalsOfAnotherPullRequest(t *testing.T) {
 func TestRunSessionRefusesTheCardOfAFactoryPullRequest(t *testing.T) {
 	store := newFakeStore()
 	store.tasks["t-bump"] = Task{ID: "t-bump", Repository: "sf/ai-software-factory-code", Kind: "agent", Source: SourceBump, Status: "running", PRNumber: 2400}
-	r := &Runner{store: store}
+	r := assemble(&runnerBase{store: store})
 	_, err := r.RunSession(context.Background(), SessionInput{TaskID: "t-bump"})
 	if !isTerminal(err) || !strings.Contains(err.Error(), "no session works on it") {
 		t.Fatalf("RunSession = %v: want a terminal refusal", err)

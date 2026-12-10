@@ -493,7 +493,7 @@ func TestCitingListsCardsByAcceptance(t *testing.T) {
 func TestReviewCriteriaStepStoresNoRow(t *testing.T) {
 	ctx := context.Background()
 	s := seedVerdictPlan(t, "t-plan", "t-int", "in-review")
-	r := &Runner{cfg: RunnerConfig{Policy: testPolicyVersion}, store: s}
+	r := assemble(&runnerBase{cfg: RunnerConfig{Policy: testPolicyVersion}, store: s})
 	r.reviewCriteriaStep(ctx, s.tasks["t-int"], criteriaPlan(), 1, 2)
 	if catches, _ := s.PlanCatches(ctx, "t-plan"); len(catches) != 0 {
 		t.Errorf("catches = %+v, want none", catches)
@@ -521,7 +521,7 @@ func TestReviewCriteriaStepFilesDuesFromTheGatesRows(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := seedVerdictPlan(t, "t-plan", "t-int", "in-review")
-			r := &Runner{cfg: RunnerConfig{Policy: testPolicyVersion}, store: s}
+			r := assemble(&runnerBase{cfg: RunnerConfig{Policy: testPolicyVersion}, store: s})
 			put := func(source string, rows ...CriterionVerdict) {
 				if err := s.PutCriteriaVerdicts(ctx, "t-int", source, FactoryDecider, rows); err != nil {
 					t.Fatal(err)
@@ -572,7 +572,7 @@ func TestPlanCloseCheckClosesAndGaps(t *testing.T) {
 	}
 	objs := &fakeObjectStore{}
 	fj := &prForgejo{}
-	r := &Runner{cfg: RunnerConfig{Policy: testPolicyVersion}, store: s, timeline: &Timeline{Objects: objs, Events: s, Store: s}, forgejo: &Forgejo{BaseURL: fj.srv(t).URL, BotUser: "factory-agent", BotPassword: "bot-pw"}}
+	r := assemble(&runnerBase{cfg: RunnerConfig{Policy: testPolicyVersion}, store: s, timeline: &Timeline{Objects: objs, Events: s, Store: s}, forgejo: &Forgejo{BaseURL: fj.srv(t).URL, BotUser: "factory-agent", BotPassword: "bot-pw"}})
 	r.CriteriaPass(ctx)
 	if !slices.Equal(fj.issuesClosed, []int64{7}) {
 		t.Fatalf("issues closed %v, want the plan's #7", fj.issuesClosed)
@@ -591,7 +591,7 @@ func TestPlanCloseCheckClosesAndGaps(t *testing.T) {
 
 	// a plan whose cards are done with a criterion open asks its gap once
 	s2 := seedVerdictPlan(t, "t-gap", "t-gap-int", "done")
-	r2 := &Runner{cfg: RunnerConfig{Policy: testPolicyVersion}, store: s2, forgejo: planIssues(t), timeline: &Timeline{Objects: &fakeObjectStore{}}}
+	r2 := assemble(&runnerBase{cfg: RunnerConfig{Policy: testPolicyVersion}, store: s2, forgejo: planIssues(t), timeline: &Timeline{Objects: &fakeObjectStore{}}})
 	if err := s2.PutCriteriaVerdicts(ctx, "t-gap-int", "review", FactoryDecider, []CriterionVerdict{
 		{Criterion: "c1", Verdict: "met", Kind: CriterionTest},
 		{Criterion: "c2", Evidence: "read it", Kind: CriterionHuman},
@@ -643,7 +643,7 @@ func TestPlanCloseCheckClosesAndGaps(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	(&Runner{cfg: RunnerConfig{Policy: testPolicyVersion}, store: s3, forgejo: planIssues(t), timeline: &Timeline{Objects: &fakeObjectStore{}}}).CriteriaPass(ctx)
+	(assemble(&runnerBase{cfg: RunnerConfig{Policy: testPolicyVersion}, store: s3, forgejo: planIssues(t), timeline: &Timeline{Objects: &fakeObjectStore{}}})).CriteriaPass(ctx)
 	if pending, _ := s3.ApprovalRequests(ctx, "pending"); len(pending) != 0 {
 		t.Fatalf("a running plan asked its gap: %+v", pending)
 	}
@@ -673,7 +673,7 @@ func TestADeniedCriteriaAskHoldsOnItsCriteria(t *testing.T) {
 		}
 		deny(t, s, ApprovalCriteria, "criteria not met with the plan's cards done: "+strings.ReplaceAll(denied, `","`, ", "),
 			`{"revision":0,"task":"t-int","criteria":["`+denied+`"]}`)
-		return &Runner{cfg: RunnerConfig{Policy: testPolicyVersion}, store: s, forgejo: planIssues(t), timeline: &Timeline{Objects: &fakeObjectStore{}}}, s
+		return assemble(&runnerBase{cfg: RunnerConfig{Policy: testPolicyVersion}, store: s, forgejo: planIssues(t), timeline: &Timeline{Objects: &fakeObjectStore{}}}), s
 	}
 	t.Run("a gap", func(t *testing.T) {
 		r, s := gap(t, `c2","c3`)
@@ -724,7 +724,7 @@ func TestGrantAgainOnTheSameRevision(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	r := &Runner{cfg: RunnerConfig{Policy: testPolicyVersion}, store: s}
+	r := assemble(&runnerBase{cfg: RunnerConfig{Policy: testPolicyVersion}, store: s})
 	if n, err := GrantCriteria(ctx, s, "t-plan", "sebastian", 40); err != nil || n != 1 {
 		t.Fatalf("the first grant = %d, %v", n, err)
 	}
@@ -775,8 +775,8 @@ func TestPlanCloseCheckSplitsNeverJudgedFromUnmet(t *testing.T) {
 		// brings a plan without a verdict row to the pass
 		mergeCard(s, "t-int")
 		objs := &fakeObjectStore{}
-		r := &Runner{cfg: RunnerConfig{Policy: testPolicyVersion}, store: s, timeline: &Timeline{Objects: objs, Events: s, Store: s}, forgejo: planIssues(t),
-			criteriaGate: gateWritesNothing}
+		r := assemble(&runnerBase{cfg: RunnerConfig{Policy: testPolicyVersion}, store: s, timeline: &Timeline{Objects: objs, Events: s, Store: s}, forgejo: planIssues(t),
+			criteriaGate: gateWritesNothing})
 		if c.note != "" || c.name == "mixed" {
 			r.record(ctx, "t-int", "model_review", map[string]any{"pr": 9, "commit": "c1", "note": c.note})
 		}
@@ -855,8 +855,8 @@ func planWithoutCriteria(t *testing.T, statuses ...string) (*Runner, *fakeStore,
 	}
 	fj := &planForgejo{issues: map[int64]*planIssue{1: {state: "open"}}}
 	objs := &fakeObjectStore{}
-	r := &Runner{cfg: RunnerConfig{Policy: testPolicyVersion}, store: s, objects: objs, timeline: &Timeline{Objects: objs, Events: s, Store: s},
-		forgejo: &Forgejo{BaseURL: fj.srv(t).URL, BotUser: "factory-agent", BotPassword: "bot-pw"}}
+	r := assemble(&runnerBase{cfg: RunnerConfig{Policy: testPolicyVersion}, store: s, objects: objs, timeline: &Timeline{Objects: objs, Events: s, Store: s},
+		forgejo: &Forgejo{BaseURL: fj.srv(t).URL, BotUser: "factory-agent", BotPassword: "bot-pw"}})
 	return r, s, objs, fj
 }
 
@@ -1268,7 +1268,7 @@ func TestCriteriaPassSkipsAnsweredDeltaDues(t *testing.T) {
 	}
 	// the marker holds the sweep's round back: no model call, and the gap
 	// question opens (the cards are done, c2 and c3 open)
-	r := &Runner{cfg: RunnerConfig{Policy: testPolicyVersion}, store: s, forgejo: planIssues(t), timeline: &Timeline{Objects: &fakeObjectStore{}}}
+	r := assemble(&runnerBase{cfg: RunnerConfig{Policy: testPolicyVersion}, store: s, forgejo: planIssues(t), timeline: &Timeline{Objects: &fakeObjectStore{}}})
 	r.CriteriaPass(ctx)
 	if pending, _ := s.ApprovalRequests(ctx, "pending"); len(pending) != 1 || pending[0].Kind != ApprovalCriteria {
 		t.Fatalf("pending = %+v, want the gap question alone", pending)
@@ -1295,7 +1295,7 @@ func TestPlanCloseWaitsForTheIntegrationCard(t *testing.T) {
 			t.Fatal(err)
 		}
 		objs := &fakeObjectStore{}
-		return s, objs, &Runner{cfg: RunnerConfig{Policy: testPolicyVersion}, store: s, forgejo: planIssues(t), timeline: &Timeline{Objects: objs, Events: s, Store: s}}
+		return s, objs, assemble(&runnerBase{cfg: RunnerConfig{Policy: testPolicyVersion}, store: s, forgejo: planIssues(t), timeline: &Timeline{Objects: objs, Events: s, Store: s}})
 	}
 
 	s, objs, r := rig("in-review")
@@ -1375,7 +1375,7 @@ func firstOfRounds(t *testing.T, status string) (*Runner, *fakeStore, *bytes.Buf
 	var logs bytes.Buffer
 	log.SetOutput(&logs)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
-	return &Runner{cfg: RunnerConfig{Policy: testPolicyVersion}, store: s, forgejo: planIssues(t), timeline: &Timeline{Objects: &fakeObjectStore{}, Events: s, Store: s}}, s, &logs
+	return assemble(&runnerBase{cfg: RunnerConfig{Policy: testPolicyVersion}, store: s, forgejo: planIssues(t), timeline: &Timeline{Objects: &fakeObjectStore{}, Events: s, Store: s}}), s, &logs
 }
 
 // A plan with later rounds still to plan does not close with its round's
@@ -1440,7 +1440,7 @@ func TestClosedPlanCardClosesItsGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 	setStatus(s, "t-plan", "closed")
-	r = &Runner{cfg: RunnerConfig{Policy: testPolicyVersion}, store: s, forgejo: planIssues(t), timeline: &Timeline{Objects: &fakeObjectStore{}, Events: s, Store: s}}
+	r = assemble(&runnerBase{cfg: RunnerConfig{Policy: testPolicyVersion}, store: s, forgejo: planIssues(t), timeline: &Timeline{Objects: &fakeObjectStore{}, Events: s, Store: s}})
 	r.planCloseCheck(ctx, "t-plan")
 	// c1 unmet, c2 and c3 never judged: three criteria are open, so the plan
 	// card's close does not release the hold; only an approver's Close does
@@ -1467,7 +1467,7 @@ func TestClosedPlanCardKeepsItsCriteriaApprovalUntilAnApproverCloses(t *testing.
 	}); err != nil {
 		t.Fatal(err)
 	}
-	r := &Runner{cfg: RunnerConfig{Policy: testPolicyVersion}, store: s, forgejo: planIssues(t), timeline: &Timeline{Objects: &fakeObjectStore{}, Events: s, Store: s}}
+	r := assemble(&runnerBase{cfg: RunnerConfig{Policy: testPolicyVersion}, store: s, forgejo: planIssues(t), timeline: &Timeline{Objects: &fakeObjectStore{}, Events: s, Store: s}})
 	r.planCloseCheck(ctx, "t-plan")
 	if pending, _ := s.ApprovalRequests(ctx, "pending"); len(pending) != 1 || pending[0].Kind != ApprovalCriteria {
 		t.Fatalf("the failed plan's gap: pending %+v, want the criteria approval", pending)
@@ -1508,7 +1508,7 @@ func TestPlanOpenHoldsOnRowsOffMain(t *testing.T) {
 		t.Fatalf("open = %v, %v; want c1 and c3", ids, err)
 	}
 	setStatus(s, "t-plan", "closed")
-	r := &Runner{cfg: RunnerConfig{Policy: testPolicyVersion}, store: s, forgejo: planIssues(t), timeline: &Timeline{Objects: &fakeObjectStore{}, Events: s, Store: s}}
+	r := assemble(&runnerBase{cfg: RunnerConfig{Policy: testPolicyVersion}, store: s, forgejo: planIssues(t), timeline: &Timeline{Objects: &fakeObjectStore{}, Events: s, Store: s}})
 	r.planCloseCheck(ctx, "t-plan")
 	if closeRows(s) != 0 {
 		t.Fatal("the plan closed on rows that judged no head on main")
@@ -1534,8 +1534,8 @@ func TestConfirmDeliveredCriteria(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	r := &Runner{cfg: RunnerConfig{Policy: testPolicyVersion}, store: s, forgejo: planIssues(t), timeline: &Timeline{Objects: &fakeObjectStore{}, Events: s, Store: s},
-		criteriaGate: gateWritesNothing}
+	r := assemble(&runnerBase{cfg: RunnerConfig{Policy: testPolicyVersion}, store: s, forgejo: planIssues(t), timeline: &Timeline{Objects: &fakeObjectStore{}, Events: s, Store: s},
+		criteriaGate: gateWritesNothing})
 	sweep(ctx, r)
 	r.CriteriaPass(ctx)
 	pending, _ := s.ApprovalRequests(ctx, "pending")
@@ -1765,7 +1765,7 @@ func TestConfirmOverGateRowsOffMainClosesThePlan(t *testing.T) {
 	if rows, _ := s.CriteriaVerdicts(ctx, "t-int"); !slices.Equal(rows, want) {
 		t.Fatalf("rows =\n%v\nwant\n%v", rows, want)
 	}
-	r := &Runner{cfg: RunnerConfig{Policy: testPolicyVersion}, store: s, forgejo: planIssues(t), timeline: &Timeline{Objects: &fakeObjectStore{}, Events: s, Store: s}}
+	r := assemble(&runnerBase{cfg: RunnerConfig{Policy: testPolicyVersion}, store: s, forgejo: planIssues(t), timeline: &Timeline{Objects: &fakeObjectStore{}, Events: s, Store: s}})
 	r.CriteriaPass(ctx)
 	pending, _ := s.ApprovalRequests(ctx, "pending")
 	approved, _ := s.ApprovalRequests(ctx, "approved")
@@ -1823,7 +1823,7 @@ func TestDecideCriterionWaivesAGateRowOffMain(t *testing.T) {
 func TestPlanCloseCheckAsksNoGapWhileASuccessorRuns(t *testing.T) {
 	ctx := context.Background()
 	s := seedVerdictPlan(t, "t-gap", "t-gap-int", "done")
-	r := &Runner{cfg: RunnerConfig{Policy: testPolicyVersion}, store: s, forgejo: planIssues(t), timeline: &Timeline{Objects: &fakeObjectStore{}}}
+	r := assemble(&runnerBase{cfg: RunnerConfig{Policy: testPolicyVersion}, store: s, forgejo: planIssues(t), timeline: &Timeline{Objects: &fakeObjectStore{}}})
 	if err := s.PutCriteriaVerdicts(ctx, "t-gap-int", "review", FactoryDecider, []CriterionVerdict{
 		{Criterion: "c1", Verdict: "met", Kind: CriterionTest},
 		{Criterion: "c2", Verdict: "met", Kind: CriterionHuman},
@@ -1850,7 +1850,7 @@ func TestPlanCloseCheckAsksNoGapWhileASuccessorRuns(t *testing.T) {
 func TestPlanCloseCheckAsksNoGapWhileADueStands(t *testing.T) {
 	ctx := context.Background()
 	s := seedVerdictPlan(t, "t-gap", "t-gap-int", "done")
-	r := &Runner{cfg: RunnerConfig{Policy: testPolicyVersion}, store: s, forgejo: planIssues(t), timeline: &Timeline{Objects: &fakeObjectStore{}}}
+	r := assemble(&runnerBase{cfg: RunnerConfig{Policy: testPolicyVersion}, store: s, forgejo: planIssues(t), timeline: &Timeline{Objects: &fakeObjectStore{}}})
 	if err := s.PutCriteriaVerdicts(ctx, "t-gap-int", "review", FactoryDecider, []CriterionVerdict{
 		{Criterion: "c1", Verdict: "met", Kind: CriterionTest},
 		{Criterion: "c2", Verdict: "met", Kind: CriterionHuman},
@@ -2440,7 +2440,7 @@ func TestPlanCloseTakesADeltaCardTheGateMet(t *testing.T) {
 				t.Fatal(err)
 			}
 			objs := &fakeObjectStore{}
-			r := &Runner{cfg: RunnerConfig{Policy: testPolicyVersion}, store: s, forgejo: planIssues(t), timeline: &Timeline{Objects: objs, Events: s, Store: s}}
+			r := assemble(&runnerBase{cfg: RunnerConfig{Policy: testPolicyVersion}, store: s, forgejo: planIssues(t), timeline: &Timeline{Objects: objs, Events: s, Store: s}})
 			r.CriteriaPass(ctx)
 			body, _ := objs.Get(ctx, "sessions/t-plan/timeline.jsonl")
 			if got := strings.Count(string(body), `"event":"`+EventPlanClosed+`"`); got != tc.closes {
@@ -2564,7 +2564,7 @@ func gatePlanOn(t *testing.T, fj *prForgejo, budget, spent float64, gate func(*f
 		t.Fatal(err)
 	}
 	forgejo := &Forgejo{BaseURL: fj.srv(t).URL, BotUser: "factory-agent", BotPassword: "bot-pw"}
-	r := &Runner{cfg: RunnerConfig{Policy: testPolicyVersion}, store: s, timeline: &Timeline{Objects: &fakeObjectStore{}, Events: s, Store: s}, forgejo: forgejo}
+	r := assemble(&runnerBase{cfg: RunnerConfig{Policy: testPolicyVersion}, store: s, timeline: &Timeline{Objects: &fakeObjectStore{}, Events: s, Store: s}, forgejo: forgejo})
 	r.criteriaGate = gate(s)
 	return r, s
 }

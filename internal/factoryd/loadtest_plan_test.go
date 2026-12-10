@@ -25,7 +25,7 @@ func TestCannedPlanPassesItsDoors(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if found := new(Runner).partDoor(step, part, shape, replanState{}); len(found) > 0 {
+		if found := assemble(&runnerBase{}).partDoor(step, part, shape, replanState{}); len(found) > 0 {
 			t.Fatalf("%s: %s", step, strings.Join(found, "; "))
 		}
 		parts[step] = part

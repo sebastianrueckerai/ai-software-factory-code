@@ -66,7 +66,7 @@ func TestGateTriggerTable(t *testing.T) {
 				card.PRNumber = 0
 			}
 			fj := &prForgejo{pulls: map[int64]string{12: tc.pull}, pullsDown: tc.pullsDown}
-			r := &Runner{store: s, forgejo: &Forgejo{BaseURL: fj.srv(t).URL, BotUser: "factory-agent", BotPassword: "bot-pw"}}
+			r := assemble(&runnerBase{store: s, forgejo: &Forgejo{BaseURL: fj.srv(t).URL, BotUser: "factory-agent", BotPassword: "bot-pw"}})
 			got, err := r.gateTrigger(context.Background(), card, p)
 			if tc.wantErr {
 				if err == nil {
@@ -97,7 +97,7 @@ func TestCheckinPRFactsReadTheForge(t *testing.T) {
 			"base0": {statusBody("pending", [4]string{"pending", "pr / check", "", ""})},
 		},
 	}
-	r := &Runner{store: s, forgejo: &Forgejo{BaseURL: forge.srv(t).URL, BotUser: "factory-agent", BotPassword: "bot-pw"}}
+	r := assemble(&runnerBase{store: s, forgejo: &Forgejo{BaseURL: forge.srv(t).URL, BotUser: "factory-agent", BotPassword: "bot-pw"}})
 	// the card's sha is the base its branch was cut from, whose checks
 	// never ran: the checks are read at the pull request's head
 	card.SHA = "base0"
@@ -112,7 +112,7 @@ func TestCheckinPRFactsReadTheForge(t *testing.T) {
 		t.Fatalf("facts for a card off a plan = %+v, %v; want nil, nil", f, err)
 	}
 	down := &prForgejo{pulls: map[int64]string{12: openPR}, pullsDown: true}
-	r2 := &Runner{store: s, forgejo: &Forgejo{BaseURL: down.srv(t).URL, BotUser: "factory-agent", BotPassword: "bot-pw"}}
+	r2 := assemble(&runnerBase{store: s, forgejo: &Forgejo{BaseURL: down.srv(t).URL, BotUser: "factory-agent", BotPassword: "bot-pw"}})
 	if _, err := r2.checkinPRFacts(context.Background(), card); err == nil {
 		t.Fatal("checkinPRFacts with the forge down = nil error, want the error, never a missing PR")
 	}
@@ -132,7 +132,7 @@ func TestASuccessorOfTheIntegrationCardIsTheGatesTrigger(t *testing.T) {
 	s.tasks[succ.ID] = succ
 	forge := &prForgejo{pulls: map[int64]string{12: openPR},
 		statusesBySHA: map[string][]string{"c7": {statusBody("success", [4]string{"success", "pr / check", "", ""})}}}
-	r := &Runner{store: s, forgejo: &Forgejo{BaseURL: forge.srv(t).URL, BotUser: "factory-agent", BotPassword: "bot-pw"}}
+	r := assemble(&runnerBase{store: s, forgejo: &Forgejo{BaseURL: forge.srv(t).URL, BotUser: "factory-agent", BotPassword: "bot-pw"}})
 	if got, err := r.gateTrigger(context.Background(), succ, p); err != nil || !got {
 		t.Fatalf("gateTrigger of the successor = %v, %v; want true", got, err)
 	}
@@ -154,7 +154,7 @@ func gateTriggerAsk(t *testing.T, s *fakeStore, card Task) *CheckInAsk {
 			"c7": {statusBody("success", [4]string{"success", "pr / check", "", ""})},
 		},
 	}
-	r := &Runner{store: s, forgejo: &Forgejo{BaseURL: forge.srv(t).URL, BotUser: "factory-agent", BotPassword: "bot-pw"}}
+	r := assemble(&runnerBase{store: s, forgejo: &Forgejo{BaseURL: forge.srv(t).URL, BotUser: "factory-agent", BotPassword: "bot-pw"}})
 	f, err := r.checkinPRFacts(context.Background(), card)
 	if err != nil {
 		t.Fatalf("checkinPRFacts: %v", err)

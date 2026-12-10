@@ -221,7 +221,7 @@ func TestSessionRecorderKeepsIdentifiersAndPaths(t *testing.T) {
 			t.Errorf("record lacks %s:\n%s", want, got)
 		}
 	}
-	runner := &Runner{timeline: &Timeline{Objects: objects}}
+	runner := assemble(&runnerBase{timeline: &Timeline{Objects: objects}})
 	events := runner.sessionTranscript(context.Background(), "t1", "s1")
 	if len(events) == 0 || events[0].Detail["command"] != command {
 		t.Fatalf("read back %+v, want the recorded command %q", events, command)

@@ -1138,7 +1138,7 @@ func TestImagerTakesTheImagesKeyOnly(t *testing.T) {
 	if err := r.im.Registry.Verify(ctx, tok, "sf/sandbox-demo-app.browser", byImages, &factoryKey.PublicKey); !errors.As(err, &refusal) {
 		t.Fatalf("the roll's verification of an images-key image: %v, want a refusal", err)
 	}
-	runner := &Runner{Imager: r.im}
+	runner := assemble(&runnerBase{Imager: r.im})
 	if err := runner.verifyProjectImage(ctx, "demo-app", "default", byFactory); !errors.As(err, &refusal) {
 		t.Fatalf("a factory-key image: %v, want a refusal", err)
 	}

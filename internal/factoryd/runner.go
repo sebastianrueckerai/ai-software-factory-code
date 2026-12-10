@@ -131,10 +131,9 @@ type LeaseReader interface {
 	ClaimCommissioned(ctx context.Context) ([]cloudres.Commissioned, error)
 }
 
-// Runner owns the sandbox side of a task: per-session namespace,
-// credentials, worker pod, supervision and session records. Its exported
-// methods are the Temporal activities TaskWorkflow calls.
-type Runner struct {
+// runnerBase holds what Runner's methods read. Runner and each part type
+// hold the same one, so a field set after assemble reaches every part.
+type runnerBase struct {
 	// deltaLast is the plan the delta pass visited last; only that pass reads it
 	deltaLast  string
 	cfg        RunnerConfig
@@ -297,6 +296,18 @@ type Runner struct {
 	Writes func(ctx context.Context, repository, login string) (bool, error)
 	// Namer names a plan when its first revision files; nil names none.
 	Namer *Namer
+}
+
+// Runner owns the sandbox side of a task: per-session namespace,
+// credentials, worker pod, supervision and session records. Its exported
+// methods are the Temporal activities TaskWorkflow calls.
+type Runner struct {
+	*runnerBase
+}
+
+// assemble builds the Runner over b, with each part's type.
+func assemble(b *runnerBase) *Runner {
+	return &Runner{runnerBase: b}
 }
 
 // liveSession takes the agent's escalations: ch is unbuffered, so a send
@@ -602,7 +613,7 @@ func NewRunner(cfg RunnerConfig, store Store, kube Kube, forgejo *Forgejo, compl
 	if err := CheckEgressTargets(cfg.EgressCanary, cfg.EgressDirectIP); err != nil {
 		return nil, fmt.Errorf("runner: %w", err)
 	}
-	if canary, ok := (&Runner{cfg: cfg}).reachesCanary((&Runner{cfg: cfg}).sandboxNames(sandboxRegistries)); ok {
+	if canary, ok := (assemble(&runnerBase{cfg: cfg})).reachesCanary((assemble(&runnerBase{cfg: cfg})).sandboxNames(sandboxRegistries)); ok {
 		return nil, fmt.Errorf("runner: the egress canary %s is on the sandbox's DNS allowlist, so its probe would fail every session's start", canary)
 	}
 	if _, err := (TokenBudget{AnswerTokens: cfg.AnswerTokens, HeadroomTokens: cfg.HeadroomTokens}).OutputLimit(); err != nil {
@@ -612,7 +623,7 @@ func NewRunner(cfg RunnerConfig, store Store, kube Kube, forgejo *Forgejo, compl
 		return nil, fmt.Errorf("runner: the policy in force and the version reader are required")
 	}
 	d := cfg.Policy().Document
-	if err := (&Runner{cfg: cfg}).supervisorConfig(d, d.Limits.AgentTime, d.Limits.CheckIn).validate(); err != nil {
+	if err := (assemble(&runnerBase{cfg: cfg})).supervisorConfig(d, d.Limits.AgentTime, d.Limits.CheckIn).validate(); err != nil {
 		return nil, fmt.Errorf("runner: %w", err)
 	}
 	if cfg.Gates == nil || cfg.LastFailure == nil || cfg.Workflows == nil {
@@ -638,11 +649,11 @@ func NewRunner(cfg RunnerConfig, store Store, kube Kube, forgejo *Forgejo, compl
 	if cfg.Timeline == nil {
 		cfg.Timeline = &Timeline{Objects: objects, Metrics: cfg.Metrics, Events: store, Store: store}
 	}
-	runner := &Runner{cfg: cfg, store: store, kube: kube, forgejo: forgejo, completion: completion, supervisor: supervisor,
+	runner := assemble(&runnerBase{cfg: cfg, store: store, kube: kube, forgejo: forgejo, completion: completion, supervisor: supervisor,
 		Checkin: &checkinGateway{URL: supervisor.GatewayURL, Token: supervisor.Token}, endpointWait: checkinBriefWait,
 		objects: objects, timeline: cfg.Timeline, grace: workerTerminationGrace, askMargin: 5 * time.Second, stopWait: workerTerminationGrace + 5*time.Second, cheapCap: cheapAttemptCap, deathWait: deathWait, ciDeathWait: ciRecordWait, ciDeathPoll: ciRecordPoll,
 		startPoll: 2 * time.Second, startWait: sessionStartWait, roomPoll: roomPoll, configGrace: configErrorGrace, Scrub: redact.New(), checksMargin: checksPollMargin,
-		proofsWait: policy.ProofsCallWait, runnerStart: podStartWait}
+		proofsWait: policy.ProofsCallWait, runnerStart: podStartWait})
 	return runner, nil
 }
 

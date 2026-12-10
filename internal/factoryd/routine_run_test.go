@@ -170,8 +170,8 @@ func routineRunner(t *testing.T, tree policy.Tree) (*Runner, *fakeStore, *codeIs
 	store.projects = []Project{{Name: codeProject, Repository: "sf/ai-software-factory-code", File: true, Objects: policy.ObjectsSeed,
 		Process: "maintenance", Tracks: maintenanceTracks}}
 	v := policy.Version{Tree: tree}
-	r := &Runner{store: store, forgejo: issues.srv(t), timeline: &Timeline{Objects: &fakeObjectStore{}, Events: &fakeEventRecorder{}, Store: store},
-		cfg: RunnerConfig{Policy: func() policy.Version { return v }, Workflows: wf}, Routines: store}
+	r := assemble(&runnerBase{store: store, forgejo: issues.srv(t), timeline: &Timeline{Objects: &fakeObjectStore{}, Events: &fakeEventRecorder{}, Store: store},
+		cfg: RunnerConfig{Policy: func() policy.Version { return v }, Workflows: wf}, Routines: store})
 	return r, store, issues, wf
 }
 

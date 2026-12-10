@@ -1699,7 +1699,7 @@ func faced(t *testing.T, r *alertRig, id string) {
 	if err != nil || held == nil {
 		t.Fatalf("card %+v, held ask %v, %v", task, held, err)
 	}
-	task, err = (&Runner{store: r.store, forgejo: r.in.Forgejo}).fileFace(context.Background(), task, repo, held, nil)
+	task, err = (assemble(&runnerBase{store: r.store, forgejo: r.in.Forgejo})).fileFace(context.Background(), task, repo, held, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

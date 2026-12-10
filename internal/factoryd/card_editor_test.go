@@ -776,7 +776,7 @@ func TestEditWakeAtReset(t *testing.T) {
 		t.Fatalf("the re-frozen case = wake %v; want %s again", held.NextWakeAt, wake)
 	}
 
-	out := new(Runner).runCheckin(ctx, "t-1", "checkin", &CheckInAsk{Moment: CheckInGate, ParentSession: "s-1"},
+	out := assemble(&runnerBase{}).runCheckin(ctx, "t-1", "checkin", &CheckInAsk{Moment: CheckInGate, ParentSession: "s-1"},
 		nil, frozenChat{until: reset}, scriptedTools{}, 6, 1.5, 1, 2000, time.Minute)
 	want := CheckinFrozenReason + reset.UTC().Format("15:04") + " UTC"
 	if out.Decision != CheckHandover || out.Record == nil || out.Record.Reason != want {
