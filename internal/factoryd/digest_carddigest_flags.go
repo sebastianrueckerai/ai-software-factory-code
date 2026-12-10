@@ -18,7 +18,7 @@ import (
 // amount. The filing's budget is the one its card_created row records.
 // A card filed before the rows recorded it starts from the policy's
 // (policy.CardBudget, as intake and the planner file a card).
-func (r *Runner) expectedBudget(ctx context.Context, t Task, events []Event) (float64, error) {
+func (r *digest) expectedBudget(ctx context.Context, t Task, events []Event) (float64, error) {
 	var eur float64
 	filed := false
 	if i := slices.IndexFunc(events, func(e Event) bool { return e.Kind == EventCardCreated }); i >= 0 {

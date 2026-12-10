@@ -57,7 +57,7 @@ func AdaptBody(f AdaptFacts) string {
 
 // BumpAdapt files the adapt card of in.Group of run n of in's bump routine
 // (fileBump).
-func (r *Runner) BumpAdapt(ctx context.Context, in RoutineRunInput, n int, adapt AdaptInput) (BumpFiled, error) {
+func (r *upkeep) BumpAdapt(ctx context.Context, in RoutineRunInput, n int, adapt AdaptInput) (BumpFiled, error) {
 	rt, ok := r.cfg.Policy().Routine(in.Project, in.Routine)
 	if !ok {
 		return BumpFiled{}, terminalError("routine %s/%s is no longer in the configuration", in.Project, in.Routine)
@@ -113,7 +113,7 @@ func endsAdapt(t Task, c Case) bool {
 // factory closes the card's issue, which ends its run with the pull
 // request closed and the branch deleted, and main keeps the old version.
 // The case is withdrawn.
-func (r *Runner) closeAdapt(ctx context.Context, t Task, c Case) (TripOutcome, error) {
+func (r *upkeep) closeAdapt(ctx context.Context, t Task, c Case) (TripOutcome, error) {
 	if err := closeIssueAsFactory(ctx, r.store, r.forgejo, t, adaptEnded); err != nil {
 		return TripOutcome{}, err
 	}
@@ -123,7 +123,7 @@ func (r *Runner) closeAdapt(ctx context.Context, t Task, c Case) (TripOutcome, e
 // pinFiles are the files an adapt card's session may not change: the pins
 // of factory/update.yaml at main of repo, whose lines hold the versions the
 // card's branch moves. A main with no such file has none.
-func (r *Runner) pinFiles(ctx context.Context, repo Repo) ([]string, error) {
+func (r *upkeep) pinFiles(ctx context.Context, repo Repo) ([]string, error) {
 	raw, err := r.forgejo.FileAt(ctx, repo.Owner, repo.Name, prBase, policy.UpdatePath)
 	if errors.Is(err, kernel.ErrNotFound) {
 		return nil, nil

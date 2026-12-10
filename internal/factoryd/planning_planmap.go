@@ -93,7 +93,7 @@ func wholeMemory(a answers.MapAnswer) answers.MapAnswer {
 // the sites of the spec of t's plan: t's own memory, else its plan's.
 // Without either, owner is t, whose first remembered place starts a memory
 // of its own.
-func (r *Runner) codeMemory(ctx context.Context, t Task) (m CodeMemory, owner string, sites []int, err error) {
+func (r *planning) codeMemory(ctx context.Context, t Task) (m CodeMemory, owner string, sites []int, err error) {
 	plan, p, _, err := cardPlan(ctx, r.store, t)
 	if err != nil {
 		return CodeMemory{}, "", nil, err
@@ -126,7 +126,7 @@ type planRun struct {
 // which replace the memory held, and explore stamps head on them. filed
 // is false when the session ended without a filing: the memory held
 // stays, and end says how the session ended.
-func (r *Runner) explore(ctx context.Context, t Task, repo Repo, head string, run planRun) (end reportEnd, filed bool, err error) {
+func (r *planning) explore(ctx context.Context, t Task, repo Repo, head string, run planRun) (end reportEnd, filed bool, err error) {
 	held, ok, err := r.store.CodeMemory(ctx, t.ID)
 	if err != nil || (ok && held.Head == head) {
 		return reportEnd{}, err == nil, err
@@ -151,7 +151,7 @@ func (r *Runner) explore(ctx context.Context, t Task, repo Repo, head string, ru
 // escalated, or the provider or a cap refused it, returns the run's
 // result as stop, as that step does; one that filed nothing for another
 // reason is an error.
-func (r *Runner) planMap(ctx context.Context, t Task, repo Repo, head string, run planRun) (stop *PlanResult, err error) {
+func (r *planning) planMap(ctx context.Context, t Task, repo Repo, head string, run planRun) (stop *PlanResult, err error) {
 	began := time.Now()
 	end, filed, err := r.explore(ctx, t, repo, head, run)
 	switch {
@@ -244,7 +244,7 @@ func memoryText(m CodeMemory, sites []int, only bool) string {
 
 // fileMap is the hand-over of file_map: the running card's exploration
 // step files its map and its memory, which replace the card's memory.
-func (r *Runner) fileMap(ctx context.Context, t Task, raw json.RawMessage) ([]string, error) {
+func (r *planning) fileMap(ctx context.Context, t Task, raw json.RawMessage) ([]string, error) {
 	if t.Status != "running" {
 		return []string{policy.ToolFileMap + ": the task is " + t.Status + ", not running"}, nil
 	}
@@ -257,7 +257,7 @@ func (r *Runner) fileMap(ctx context.Context, t Task, raw json.RawMessage) ([]st
 
 // remember is the hand-over of remember: place p joins the code memory
 // the running card t reads, its plan's when the card has none of its own.
-func (r *Runner) remember(ctx context.Context, t Task, raw json.RawMessage) ([]string, error) {
+func (r *planning) remember(ctx context.Context, t Task, raw json.RawMessage) ([]string, error) {
 	const tool = policy.ToolRemember
 	if t.Status != "running" {
 		return []string{tool + ": the task is " + t.Status + ", not running"}, nil
@@ -360,7 +360,7 @@ func siteFindings(tool string, sites []int, places int) []string {
 // stepMemory is the code memory plan card taskID's planner step reads:
 // the criteria step the places the spec changes, every other step the
 // whole memory with the spec's sites named.
-func (r *Runner) stepMemory(ctx context.Context, taskID, step string) (string, error) {
+func (r *planning) stepMemory(ctx context.Context, taskID, step string) (string, error) {
 	m, _, err := r.store.CodeMemory(ctx, taskID)
 	if err != nil {
 		return "", err
@@ -393,7 +393,7 @@ const ActivityExplore = "Explore"
 // coding session, on model's provider: only for a card filed from an issue
 // that holds no code memory. The project agent's card holds the chat's
 // reads, which stand in for the step. ran tells whether a session ran, whose agent time the card pays.
-func (r *Runner) Explore(ctx context.Context, taskID, model string, pin int64, remaining time.Duration) (ran bool, err error) {
+func (r *planning) Explore(ctx context.Context, taskID, model string, pin int64, remaining time.Duration) (ran bool, err error) {
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil || t.Track != policy.TrackDirect || t.Source != SourceWebhook {
 		return false, err

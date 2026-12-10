@@ -261,7 +261,7 @@ func TestSplitBytesCountsEachByteOnce(t *testing.T) {
 	spans := []agentdoc.Span{
 		{Name: "the digest's message", Symbol: "factoryd.DigestMessage", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, Text: message},
 		{Name: "the default ask", Symbol: "factoryd.fileDigestAsk", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, Text: ask},
-		{Name: "the file's text", Symbol: "(*Runner).DigestHandler", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser, PerCard: true, Text: file},
+		{Name: "the file's text", Symbol: "(*digest).DigestHandler", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser, PerCard: true, Text: file},
 	}
 	if fixed, example := splitBytes(Agent{ID: "digest"}, b, spans); fixed != 22 || example != 168 {
 		t.Errorf("fixed, example = %d, %d; want 22, 168", fixed, example)

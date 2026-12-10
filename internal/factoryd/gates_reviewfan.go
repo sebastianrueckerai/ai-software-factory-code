@@ -48,7 +48,7 @@ type callResult struct {
 // the class's freeze refused holds the retries to the reset it named
 // (providerLimitUntil): the retry waits at the reset plus the margin.
 // Returns ctx.Err() when ctx ended.
-func (r *Runner) callAll(ctx context.Context, taskID, model string, timeout time.Duration, end time.Time, calls []reviewCall) ([]callResult, error) {
+func (r *gates) callAll(ctx context.Context, taskID, model string, timeout time.Duration, end time.Time, calls []reviewCall) ([]callResult, error) {
 	waves := (len(calls) + reviewParallel - 1) / reviewParallel
 	boundByParts(ctx, waves)
 	results := make([]callResult, len(calls))
@@ -147,7 +147,7 @@ func callTimeout(now, deadline time.Time, timeout time.Duration) time.Duration {
 // last call, at the whole limit. A premium call the premium month's
 // headroom cannot hold is priced on big, where the gateway serves it. A
 // merge gate's note adds unfundedRemedy.
-func (r *Runner) unfunded(ctx context.Context, taskID, model, purpose string, calls []reviewCall) (string, error) {
+func (r *gates) unfunded(ctx context.Context, taskID, model, purpose string, calls []reviewCall) (string, error) {
 	if r.cfg.Prices == nil || model == "" || len(calls) == 0 {
 		return "", nil
 	}
@@ -218,7 +218,7 @@ type callPrice struct {
 
 // fanOutPrice is alias's callPrice for purpose; false when alias has no
 // price.
-func (r *Runner) fanOutPrice(ctx context.Context, taskID, purpose, alias string) (callPrice, bool, error) {
+func (r *gates) fanOutPrice(ctx context.Context, taskID, purpose, alias string) (callPrice, bool, error) {
 	price, err := r.price(ctx, alias)
 	if err != nil {
 		return callPrice{}, false, nil

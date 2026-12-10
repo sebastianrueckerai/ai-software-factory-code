@@ -215,7 +215,7 @@ func takeOverEdges(ctx context.Context, tx *sql.Tx, from, to string) error {
 // from (takeOverEdges): to's issue depends on the issues of its
 // dependencies, and each issue that waited on from's waits on to's. A call
 // that fails is logged: the rows hold the waits, the issues show them.
-func (r *Runner) showTakeOver(ctx context.Context, from, to Task) {
+func (r *planning) showTakeOver(ctx context.Context, from, to Task) {
 	repo, err := SplitRepo(to.Repository)
 	if err != nil {
 		log.Printf("task %s: the waits it took over from %s: %v", to.ID, from.ID, err)
@@ -276,7 +276,7 @@ func (s *PGStore) MoveDependents(ctx context.Context, from, to string) ([]string
 // (cardHoldWait), asking nothing of its dependencies; its dependencies
 // are read before the card, so a hold set while one was open is read
 // here.
-func (r *Runner) Dependencies(ctx context.Context, taskID string) (DepState, error) {
+func (r *planning) Dependencies(ctx context.Context, taskID string) (DepState, error) {
 	deps, err := r.store.OpenDependencies(ctx, taskID)
 	if err != nil {
 		return DepState{}, err
@@ -583,7 +583,7 @@ func RetryRefusal(old Task) error {
 // retried step. The replacement is queued on
 // the direct track, where it starts under the work bound once its branch
 // is copied. It returns its issue.
-func (r *Runner) RetryCard(ctx context.Context, taskID, by string) (int64, error) {
+func (r *planning) RetryCard(ctx context.Context, taskID, by string) (int64, error) {
 	// one press at a time per card: a second that races the first waits
 	// here, then reads its retried step, so it files no second issue
 	lock, _ := r.retryLocks.LoadOrStore(taskID, &sync.Mutex{})
@@ -712,7 +712,7 @@ func (e ErrNoGo) Error() string { return string(e) }
 // show the waits it took over. A card whose
 // every directory is a workflow directory goes to no agent: the worker's
 // push refuses its changes.
-func (r *Runner) Go(ctx context.Context, taskID, by string) (int64, error) {
+func (r *planning) Go(ctx context.Context, taskID, by string) (int64, error) {
 	t, _, err := r.task(ctx, taskID)
 	if err != nil {
 		return 0, err
@@ -847,7 +847,7 @@ var ErrNoBranch = errors.New("the branch of the card to continue does not exist"
 // from's branch and returns that head. to's first session then starts there
 // (startRef reads the branch first); the caller files to with from's base. A
 // branch of to that exists is kept: a filing that is repeated finds it.
-func (r *Runner) ContinueBranch(ctx context.Context, from, to Task) (string, error) {
+func (r *planning) ContinueBranch(ctx context.Context, from, to Task) (string, error) {
 	_, repo, err := r.task(ctx, from.ID)
 	if err != nil {
 		return "", err

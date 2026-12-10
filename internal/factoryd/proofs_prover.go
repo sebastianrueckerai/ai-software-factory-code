@@ -288,7 +288,7 @@ func artifactOf(id, name string) bool {
 // a restart keeps the count and the last filing. A run that could not
 // finish counts no filing, and a session that ended during the run files
 // nothing.
-func (r *Runner) FileProofs(ctx context.Context, taskID string, proofs []FiledProof) (ProofsFiled, error) {
+func (r *proofs) FileProofs(ctx context.Context, taskID string, proofs []FiledProof) (ProofsFiled, error) {
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
 		return ProofsFiled{}, err
@@ -354,7 +354,7 @@ const proofsRunSlack = reproActivityTimeout - proofsBudget
 // once. Else its run at main starts (runFiling) with the gate's budget,
 // cut to end proofsStart before the session's deadline, and is t's run in
 // proving; a session too near its deadline for a run files nothing.
-func (r *Runner) startFiling(ctx context.Context, t Task, repo Repo, key string, proofs []FiledProof) (ProofsFiled, *proofsRun, error) {
+func (r *proofs) startFiling(ctx context.Context, t Task, repo Repo, key string, proofs []FiledProof) (ProofsFiled, *proofsRun, error) {
 	p, revision, err := planOfStore(ctx, r.store, t.Parent, t.ID)
 	if err != nil {
 		return ProofsFiled{}, nil, err
@@ -411,7 +411,7 @@ func filingAnswer(filing int, found []proofFinding) ProofsFiled {
 
 // awaitProofs is run's answer once it ends, which takes it out of
 // proving, or, when r.proofsWait or ctx ends first, that it still runs.
-func (r *Runner) awaitProofs(ctx context.Context, id string, run *proofsRun) ProofsFiled {
+func (r *proofs) awaitProofs(ctx context.Context, id string, run *proofsRun) ProofsFiled {
 	wait := time.NewTimer(r.proofsWait)
 	defer wait.Stop()
 	select {
@@ -437,7 +437,7 @@ func (r *Runner) awaitProofs(ctx context.Context, id string, run *proofsRun) Pro
 // Else each test's run decides on it (judgeAtMain): the filing counts,
 // and one with no finding stores its rows. The run stays t's in proving
 // until a call takes its answer or its session ends.
-func (r *Runner) runFiling(ctx context.Context, t Task, repo Repo, run *proofsRun, session <-chan struct{}, own string, due []proofDue, filed []PlanProof, budget time.Duration, proofs []FiledProof) {
+func (r *proofs) runFiling(ctx context.Context, t Task, repo Repo, run *proofsRun, session <-chan struct{}, own string, due []proofDue, filed []PlanProof, budget time.Duration, proofs []FiledProof) {
 	go func() {
 		select {
 		case <-session:
@@ -461,7 +461,7 @@ func (r *Runner) runFiling(ctx context.Context, t Task, repo Repo, run *proofsRu
 
 // fileRun is run's answer once its run at main ended with ran or err,
 // under proofsMu.
-func (r *Runner) fileRun(ctx context.Context, t Task, run *proofsRun, session <-chan struct{}, due []proofDue, filed []PlanProof, ran []atMain, err error, proofs []FiledProof) ProofsFiled {
+func (r *proofs) fileRun(ctx context.Context, t Task, run *proofsRun, session <-chan struct{}, due []proofDue, filed []PlanProof, ran []atMain, err error, proofs []FiledProof) ProofsFiled {
 	none := ProofsFiled{Filing: run.filing - 1, Left: maxFilings - run.filing + 1}
 	select {
 	case <-session:
@@ -542,7 +542,7 @@ func proofOutput(o proofOutcome, output string) string {
 // test, and each proofTimedOut when ctx's bound passed. A run ctx ended
 // otherwise, or whose pod ended before it reported every test
 // (*proofsEnded), is an error.
-func (r *Runner) runAtMain(ctx context.Context, t Task, repo Repo, own string, due []proofDue, filed []PlanProof, budget time.Duration) ([]atMain, error) {
+func (r *proofs) runAtMain(ctx context.Context, t Task, repo Repo, own string, due []proofDue, filed []PlanProof, budget time.Duration) ([]atMain, error) {
 	each := func(result, why string) []atMain {
 		out := make([]atMain, len(filed))
 		for i := range out {
@@ -599,7 +599,7 @@ func (r *Runner) runAtMain(ctx context.Context, t Task, repo Repo, own string, d
 // to be gone: the namespace's quota holds the session's pod and one runner
 // pod. A pod that ended holds no quota and stays. why names a pod still
 // there after the wait.
-func (r *Runner) podsGone(ctx context.Context, t Task, own string) (why string, err error) {
+func (r *proofs) podsGone(ctx context.Context, t Task, own string) (why string, err error) {
 	ns := r.agentNamespace(t.ID)
 	var first time.Time
 	for {
@@ -698,7 +698,7 @@ const proverEvents = 1000
 // filings is how many file_proofs calls of prover t its plan's
 // proofs_filed events count, and passed the number of the last one that
 // passed, 0 for none.
-func (r *Runner) filings(ctx context.Context, t Task) (n, passed int, err error) {
+func (r *proofs) filings(ctx context.Context, t Task) (n, passed int, err error) {
 	events, err := r.store.TaskEvents(ctx, t.Parent, proverEvents)
 	if err != nil {
 		return 0, 0, err
@@ -729,7 +729,7 @@ func detailNumber(v any) int {
 
 // planEnded is why plan id takes no proof any more, "" while it does: its
 // close (plan_closed) or a person's close of it.
-func (r *Runner) planEnded(ctx context.Context, id string) (string, error) {
+func (r *proofs) planEnded(ctx context.Context, id string) (string, error) {
 	plan, _, err := r.task(ctx, id)
 	if err != nil {
 		return "", err
@@ -746,7 +746,7 @@ func (r *Runner) planEnded(ctx context.Context, id string) (string, error) {
 // proverSummary is prover t's summary in factoryd's own words, never the
 // model's: how many proofs its last accepted filing holds and that
 // filing's number, that it filed none, or that its plan ended.
-func (r *Runner) proverSummary(ctx context.Context, t Task) (string, error) {
+func (r *proofs) proverSummary(ctx context.Context, t Task) (string, error) {
 	if ended, err := r.planEnded(ctx, t.Parent); err != nil || ended != "" {
 		if ended != "" {
 			return ended + ": no proof of it is stored", nil
@@ -781,7 +781,7 @@ func (r *Runner) proverSummary(ctx context.Context, t Task) (string, error) {
 // of its activity: none for a plan that ended (planEnded), whose prover
 // ends in factoryd's words, nor on a retry the time no longer holds
 // (sessionDue).
-func (r *Runner) proverSessionDue(ctx context.Context, t Task) (bool, error) {
+func (r *proofs) proverSessionDue(ctx context.Context, t Task) (bool, error) {
 	if ended, err := r.planEnded(ctx, t.Parent); err != nil || ended != "" {
 		return false, err
 	}
@@ -793,7 +793,7 @@ func (r *Runner) proverSessionDue(ctx context.Context, t Task) (bool, error) {
 // minReportTime left before deadline once the grace is kept goes to the
 // store with a filing that stands, and with none is a terminal error that
 // names the times.
-func (r *Runner) sessionDue(ctx context.Context, t Task, attempt int32, deadline time.Time) (bool, error) {
+func (r *proofs) sessionDue(ctx context.Context, t Task, attempt int32, deadline time.Time) (bool, error) {
 	left := time.Until(deadline) - sessionGrace
 	if attempt <= 1 || left >= minReportTime {
 		return true, nil
@@ -939,7 +939,7 @@ func proverGuide(p Plan, holdouts []PlanProof, foundation *PlanCard) string {
 
 // proverBrief is plan's prover guide: its filed plan, its okayed and filed
 // hold-outs and its first foundation card.
-func (r *Runner) proverBrief(ctx context.Context, plan Task) (string, error) {
+func (r *proofs) proverBrief(ctx context.Context, plan Task) (string, error) {
 	p, _, err := planOfStore(ctx, r.store, plan.ID, plan.ID)
 	if err != nil {
 		return "", err
@@ -967,7 +967,7 @@ func (r *Runner) proverBrief(ctx context.Context, plan Task) (string, error) {
 // nothing again, whether or not its event landed. Else a plan closed
 // meanwhile stores nothing, its line on the prover's timeline saying so,
 // and no row filed is a terminal error in factoryd's words.
-func (r *Runner) storeProofs(ctx context.Context, t Task, plan Task) error {
+func (r *proofs) storeProofs(ctx context.Context, t Task, plan Task) error {
 	r.proofsMu.Lock()
 	defer r.proofsMu.Unlock()
 	rows, err := r.store.PlanProofs(ctx, plan.ID)
@@ -1022,7 +1022,7 @@ func (r *Runner) storeProofs(ctx context.Context, t Task, plan Task) error {
 // once for each revision (proverAgain). A plan the policy cannot serve,
 // with no prover class of session report, waits, on a log line of its own
 // that says why.
-func (r *Runner) proverPass(ctx context.Context) {
+func (r *proofs) proverPass(ctx context.Context) {
 	ids, err := r.store.PlansOwedProofs(ctx)
 	if err != nil {
 		log.Printf("prover pass: the plans owed proofs: %v", err)
@@ -1102,7 +1102,7 @@ func proverAgain(prover Task, s proofState) bool {
 // proveAgain runs plan's prover task again for revision at main's head:
 // its counters go back to zero, as a replanned plan's own do, and its
 // revision records the round it runs for, so one replan opens one run.
-func (r *Runner) proveAgain(ctx context.Context, plan, prover Task, revision int, head string) error {
+func (r *proofs) proveAgain(ctx context.Context, plan, prover Task, revision int, head string) error {
 	if err := r.store.SetTaskPlanRevision(ctx, prover.ID, revision); err != nil {
 		return err
 	}
@@ -1121,7 +1121,7 @@ func (r *Runner) proveAgain(ctx context.Context, plan, prover Task, revision int
 
 // proverDue tells whether plan owes proofs and its foundation card, when
 // it has one, is done.
-func (r *Runner) proverDue(ctx context.Context, plan Task) (bool, error) {
+func (r *proofs) proverDue(ctx context.Context, plan Task) (bool, error) {
 	if plan.Status == "closed" {
 		return false, nil
 	}
@@ -1136,7 +1136,7 @@ func (r *Runner) proverDue(ctx context.Context, plan Task) (bool, error) {
 // foundationCard is the card of plan id's first foundation key by p
 // (PlanWaits); named tells whether p names one, and a card not filed yet
 // is the zero Task.
-func (r *Runner) foundationCard(ctx context.Context, id string, p Plan) (card Task, named bool, err error) {
+func (r *proofs) foundationCard(ctx context.Context, id string, p Plan) (card Task, named bool, err error) {
 	keys := cardsOf(p.Cards, RoleFoundation)
 	if len(keys) == 0 {
 		return Task{}, false, nil
@@ -1183,7 +1183,7 @@ var errUnreadableRevision = errors.New("unreadable")
 // planProofState is plan task id's proofState; a plan with no revision
 // owes none, and one whose revision does not decode is
 // errUnreadableRevision.
-func (r *Runner) planProofState(ctx context.Context, id string) (proofState, error) {
+func (r *proofs) planProofState(ctx context.Context, id string) (proofState, error) {
 	rev, ok, err := r.store.PlanRevision(ctx, id, 0)
 	if err != nil || !ok {
 		return proofState{}, err

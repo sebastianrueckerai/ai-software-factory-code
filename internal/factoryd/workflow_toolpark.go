@@ -111,7 +111,7 @@ func toolImage(tool string) string {
 // refused, or for the tool whose park on the same image arrived, is an Ask
 // for a human; the refusal is spent, so the ask after the answer is judged
 // afresh.
-func (r *Runner) ParkForTool(ctx context.Context, taskID, tool, need string) (ToolPark, error) {
+func (r *flow) ParkForTool(ctx context.Context, taskID, tool, need string) (ToolPark, error) {
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
 		return ToolPark{}, err
@@ -213,7 +213,7 @@ func ImageAskRefusal(tool, need, image string) string {
 // judges by its title first. Bad arguments, an ask on the configuration
 // repository or a project without agents and a new image past the
 // project's MaxImages names are ErrImageRequest.
-func (r *Runner) RequestImage(ctx context.Context, repository, tool, need, image, by string, admit func(title string) error) (ImageAsk, error) {
+func (r *flow) RequestImage(ctx context.Context, repository, tool, need, image, by string, admit func(title string) error) (ImageAsk, error) {
 	if refusal := ImageAskRefusal(tool, need, image); refusal != "" {
 		return ImageAsk{}, ErrImageRequest(refusal)
 	}
@@ -253,7 +253,7 @@ func (r *Runner) RequestImage(ctx context.Context, repository, tool, need, image
 
 // imagesOnMain is repo's images.yaml on main and the images it declares,
 // nil and none where it has no file.
-func (r *Runner) imagesOnMain(ctx context.Context, repo Repo) ([]byte, map[string]policy.ImageSpec, error) {
+func (r *flow) imagesOnMain(ctx context.Context, repo Repo) ([]byte, map[string]policy.ImageSpec, error) {
 	raw, _, err := r.forgejo.FileContent(ctx, repo.Owner, repo.Name, prBase, imagesPath)
 	if errors.Is(err, kernel.ErrNotFound) {
 		return nil, nil, nil
@@ -269,7 +269,7 @@ func (r *Runner) imagesOnMain(ctx context.Context, repo Repo) ([]byte, map[strin
 // repository goes on: the open card of the image while no session has
 // started it (open), else a new one. The asking card self never waits on
 // itself.
-func (r *Runner) toolCardOf(ctx context.Context, repository, target, self string) (id string, open bool, err error) {
+func (r *flow) toolCardOf(ctx context.Context, repository, target, self string) (id string, open bool, err error) {
 	card, open, err := r.store.OpenToolCard(ctx, repository, target)
 	switch {
 	case err != nil:
@@ -400,7 +400,7 @@ func refusalAdvice(p ImagePark) string {
 // askAgain is ask, card t's question for a human on its ask p; spend
 // records p as the latest park, woken and unrefused, so the ask after the
 // answer is judged afresh.
-func (r *Runner) askAgain(ctx context.Context, t Task, p ImagePark, ask string, spend bool) (ToolPark, error) {
+func (r *flow) askAgain(ctx context.Context, t Task, p ImagePark, ask string, spend bool) (ToolPark, error) {
 	if spend {
 		var err error
 		if p, err = r.store.ParkImage(ctx, p, false); err != nil {
@@ -414,7 +414,7 @@ func (r *Runner) askAgain(ctx context.Context, t Task, p ImagePark, ask string, 
 // onToolCard puts park p of card t, recorded with its tool card's id, on
 // that card (putOnToolCard); then t depends on it and waits. pinned and
 // declared are the project's images, file its images.yaml on main.
-func (r *Runner) onToolCard(ctx context.Context, t Task, repo Repo, p ImagePark, pinned map[string]policy.ImagePin, declared map[string]policy.ImageSpec, file []byte) (ToolPark, error) {
+func (r *flow) onToolCard(ctx context.Context, t Task, repo Repo, p ImagePark, pinned map[string]policy.ImagePin, declared map[string]policy.ImageSpec, file []byte) (ToolPark, error) {
 	card, _, err := r.putOnToolCard(ctx, cardAsker(t), repo, p, pinned, declared, file)
 	if err != nil {
 		return ToolPark{}, err
@@ -437,7 +437,7 @@ func (r *Runner) onToolCard(ctx context.Context, t Task, repo Repo, p ImagePark,
 // says which. The tool and the need are an agent's, so what Forgejo shows
 // carries them as r.untrusted does. pinned and declared are the project's
 // images, file its images.yaml on main.
-func (r *Runner) putOnToolCard(ctx context.Context, a toolAsker, repo Repo, p ImagePark, pinned map[string]policy.ImagePin, declared map[string]policy.ImageSpec, file []byte) (Task, bool, error) {
+func (r *flow) putOnToolCard(ctx context.Context, a toolAsker, repo Repo, p ImagePark, pinned map[string]policy.ImagePin, declared map[string]policy.ImageSpec, file []byte) (Task, bool, error) {
 	card, ok, err := r.store.Task(ctx, p.ToolTask)
 	if err != nil {
 		return Task{}, false, err
@@ -464,7 +464,7 @@ func (r *Runner) putOnToolCard(ctx context.Context, a toolAsker, repo Repo, p Im
 }
 
 // parkWaits moves card t, recorded as parked on p, to waiting-image.
-func (r *Runner) parkWaits(ctx context.Context, t Task, p ImagePark) (ToolPark, error) {
+func (r *flow) parkWaits(ctx context.Context, t Task, p ImagePark) (ToolPark, error) {
 	if t.Status != "waiting-image" {
 		if err := r.store.TransitionTask(ctx, t.ID, []string{"running"}, "waiting-image"); err != nil {
 			return ToolPark{}, terminalError("task %s is %s, cannot wait for an image: %v", t.ID, t.Status, err)
@@ -499,7 +499,7 @@ func parkRefusal(toolCard, configRepo bool, project, target string, pinned map[s
 // admitToolAsk is ErrImageRequest where parkRefusal refuses card taskID's
 // request_tool for tool, or where the project's image list cannot be read
 // to judge it.
-func (r *Runner) admitToolAsk(ctx context.Context, taskID, tool string) error {
+func (r *flow) admitToolAsk(ctx context.Context, taskID, tool string) error {
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
 		return err
@@ -521,7 +521,7 @@ func (r *Runner) admitToolAsk(ctx context.Context, taskID, tool string) error {
 
 // configRepo reports whether repository is the factory's configuration
 // repository, which declares no sandbox images.
-func (r *Runner) configRepo(repository string) bool {
+func (r *flow) configRepo(repository string) bool {
 	return r.Imager != nil && repository == r.Imager.Config.Repo.String()
 }
 
@@ -547,7 +547,7 @@ func capRefusal(project, target string, pinned map[string]policy.ImagePin, decla
 // p.ToolTask, a card's child of its priority and author, the chat
 // member's; pinned and declared are the project's images, file its
 // images.yaml on main (nil for none).
-func (r *Runner) fileToolCard(ctx context.Context, a toolAsker, p ImagePark, pinned map[string]policy.ImagePin, declared map[string]policy.ImageSpec, file []byte) (Task, error) {
+func (r *flow) fileToolCard(ctx context.Context, a toolAsker, p ImagePark, pinned map[string]policy.ImagePin, declared map[string]policy.ImageSpec, file []byte) (Task, error) {
 	proj, ok, err := r.store.ProjectByRepository(ctx, a.repository)
 	if err != nil {
 		return Task{}, err
@@ -660,7 +660,7 @@ func toolCardBody(a toolAsker, p ImagePark, now string, file []byte) string {
 // ImageArrived puts task taskID on image, which its park waited for, and
 // is the next session's line on tool's arrival, naming the image's tools
 // as the policy in force pins them; "" for no tool.
-func (r *Runner) ImageArrived(ctx context.Context, taskID, image, tool string) (string, error) {
+func (r *flow) ImageArrived(ctx context.Context, taskID, image, tool string) (string, error) {
 	t, _, err := r.task(ctx, taskID)
 	if err != nil {
 		return "", err
@@ -822,7 +822,7 @@ func (t *taskRun) leavePark(p ImagePark) {
 // task_deps and on Forgejo, where an open dependency keeps the card's
 // issue from closing; a Forgejo that fails the drop fails the activity,
 // whose retry drops it.
-func (r *Runner) LeaveImagePark(ctx context.Context, taskID, toolTask string) error {
+func (r *flow) LeaveImagePark(ctx context.Context, taskID, toolTask string) error {
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
 		return err

@@ -30,9 +30,9 @@ var modelPaths = []string{"/chat/completions", "/v1/tools/label", "/v1/predictio
 // unreadTransports run a model by a request whose path the walk cannot
 // read, each with why.
 var unreadTransports = map[string]string{
-	"factoryd.(*Runner).runSession":    "it starts a session, whose harness calls the model gateway inside its pod",
-	"factoryd.(*Runner).messageWorker": "it messages a running session, whose harness calls the model gateway inside its pod",
-	"gateway.(*Fal).Run":               "it posts to the fal.ai endpoint its caller names, a path built at run time",
+	"factoryd.(*session).runSession":      "it starts a session, whose harness calls the model gateway inside its pod",
+	"factoryd.(*messenger).messageWorker": "it messages a running session, whose harness calls the model gateway inside its pod",
+	"gateway.(*Fal).Run":                  "it posts to the fal.ai endpoint its caller names, a path built at run time",
 }
 
 // carriers hand a prompt their caller wrote on to a model call, so the
@@ -48,8 +48,8 @@ var carriers = []string{
 	"factoryd.(*OperatorModel).call", "factoryd.(*OperatorModel).stream", "factoryd.(*OperatorModel).Stream",
 	"factoryd.(*OperatorModel).Compact", "factoryd.(*OperatorModel).Digest", "factoryd.(*OperatorModel).Research",
 	"factoryd.(*OperatorModel).Vision", "factoryd.(*OperatorModel).Title",
-	"factoryd.(*Runner).callAll", "factoryd.converse", "factoryd.(*Runner).runRung",
-	"factoryd.(*Runner).reportSession", "factoryd.(*Runner).serveDigest",
+	"factoryd.(*gates).callAll", "factoryd.converse", "factoryd.(*session).runRung",
+	"factoryd.(*session).reportSession", "factoryd.(*digest).serveDigest",
 	"gateway.(*Server).handleChat",
 }
 
@@ -70,7 +70,28 @@ type callGraph struct {
 	requests map[string][]string
 	routes   map[string][]string // path -> pkg.name of each function its handler names
 	funcs    map[string]bool
-	params   map[string]int // fn -> its parameters, -1 less for a variadic one
+	params   map[string]int      // fn -> its parameters, -1 less for a variadic one
+	embeds   map[string][]string // pkg.type -> the types its struct embeds, by name
+}
+
+// promotes reports whether a value of type from in package pkg has the
+// methods of type to, through the types its struct embeds, as Go promotes
+// them.
+func (g callGraph) promotes(pkg, from, to string) bool {
+	seen := map[string]bool{}
+	todo := []string{from}
+	for len(todo) > 0 {
+		t := todo[0]
+		todo = todo[1:]
+		if t == to {
+			return true
+		}
+		if !seen[t] {
+			seen[t] = true
+			todo = append(todo, g.embeds[pkg+"."+t]...)
+		}
+	}
+	return false
 }
 
 // callSite is one call in function fn with args arguments: recv is the
@@ -150,7 +171,7 @@ func readCallGraph(root string) (callGraph, error) {
 			return callGraph{}, err
 		}
 	}
-	g := callGraph{callers: map[string][]callSite{}, requests: map[string][]string{}, routes: map[string][]string{}, funcs: map[string]bool{}, params: map[string]int{}}
+	g := callGraph{callers: map[string][]callSite{}, requests: map[string][]string{}, routes: map[string][]string{}, funcs: map[string]bool{}, params: map[string]int{}, embeds: map[string][]string{}}
 	for _, fl := range files {
 		pkg := fl.pkg
 		imports, local := map[string]bool{}, map[string]string{}
@@ -256,6 +277,19 @@ func readCallGraph(root string) (callGraph, error) {
 				}
 			case *ast.GenDecl:
 				for _, spec := range d.Specs {
+					if ts, ok := spec.(*ast.TypeSpec); ok {
+						if st, ok := ts.Type.(*ast.StructType); ok {
+							for _, f := range st.Fields.List {
+								t := f.Type
+								if star, ok := t.(*ast.StarExpr); ok {
+									t = star.X
+								}
+								if id, ok := t.(*ast.Ident); ok && len(f.Names) == 0 {
+									g.embeds[pkg+"."+ts.Name.Name] = append(g.embeds[pkg+"."+ts.Name.Name], id.Name)
+								}
+							}
+						}
+					}
 					if vs, ok := spec.(*ast.ValueSpec); ok {
 						for i, v := range vs.Values {
 							record(vs.Names[min(i, len(vs.Names)-1)].Name, "", "", v, false)
@@ -347,7 +381,7 @@ func ModelCalls(root string) (map[string]Site, error) {
 				if !takes(g.params[fn], s.args) {
 					continue
 				}
-				if ast.IsExported(name) || pkgOf(s.fn) == pkgOf(fn) && (s.recv == typ || s.recv == "" && typ != "-") {
+				if ast.IsExported(name) || pkgOf(s.fn) == pkgOf(fn) && (s.recv == typ || s.recv == "" && typ != "-" || s.recv != "-" && g.promotes(pkgOf(fn), s.recv, typ)) {
 					switch {
 					case slices.Contains(carriers, s.fn) || transports[s.fn]:
 						if !passed[s.fn] {
@@ -400,7 +434,7 @@ func ModelCalls(root string) (map[string]Site, error) {
 	}
 }
 
-// funcName is d's name with its receiver, as (*Runner).callAll.
+// funcName is d's name with its receiver, as (*gates).callAll.
 func funcName(d *ast.FuncDecl) string {
 	if d.Recv == nil || len(d.Recv.List) == 0 {
 		return d.Name.Name

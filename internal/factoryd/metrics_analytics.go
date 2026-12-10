@@ -92,7 +92,7 @@ func countOutcome(ctx context.Context, m *telemetry.Metrics, store interface {
 // countReview records one review answer of a task in process and track:
 // none when the call gave no verdict, strict_improvement unset when the
 // answer left it out.
-func (r *Runner) countReview(ctx context.Context, rv Review, round int, process, track string) {
+func (r *metrics) countReview(ctx context.Context, rv Review, round int, process, track string) {
 	strict := "unset"
 	if rv.StrictImprovement != nil {
 		strict = strconv.FormatBool(*rv.StrictImprovement)

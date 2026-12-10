@@ -1184,7 +1184,7 @@ func (in *AlertIntake) reproBase(ctx context.Context, a SigNozAlert, ns, mainHea
 
 // hostsFor is Outbound's hosts argument for an alert on project p: the
 // policy's link_hosts, the Forgejo host and p's own environment hosts
-// (the same hosts (*Runner).untrusted allows an agent's posted text).
+// (the same hosts (*runnerBase).untrusted allows an agent's posted text).
 func (in *AlertIntake) hostsFor(p Project) []string {
 	var hosts []string
 	if in.LinkHosts != nil {

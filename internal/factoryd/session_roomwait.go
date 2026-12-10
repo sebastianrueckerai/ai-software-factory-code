@@ -171,7 +171,7 @@ func (q *roomQueue) leave(w *roomWaiter) {
 // card is running again when waitRoom returns. The wait ends on ctx and on
 // workerStop. what names the wait in the log. Nodes that cannot be read are
 // no room.
-func (r *Runner) waitRoom(ctx context.Context, t Task, pod string, need PodNeed, what string, workerStop <-chan struct{}) (release func(), err error) {
+func (r *session) waitRoom(ctx context.Context, t Task, pod string, need PodNeed, what string, workerStop <-chan struct{}) (release func(), err error) {
 	w := r.rooms.enter(t.ID, pod, need)
 	defer r.rooms.leave(w)
 	var since time.Time
@@ -224,7 +224,7 @@ func (r *Runner) waitRoom(ctx context.Context, t Task, pod string, need PodNeed,
 // running when the work bound lets it: a card holding no slot passes
 // admitResume, which counts the slots, the resumed cards ahead and the
 // nodes; a card that holds none moves at once.
-func (r *Runner) leaveRoomWait(ctx context.Context, t Task, since time.Time) (bool, error) {
+func (r *session) leaveRoomWait(ctx context.Context, t Task, since time.Time) (bool, error) {
 	cur, _, err := r.task(ctx, t.ID)
 	if err != nil {
 		return false, err
@@ -250,7 +250,7 @@ func (r *Runner) leaveRoomWait(ctx context.Context, t Task, since time.Time) (bo
 // first in line, then holds that room for the activity (takeRoom). The wait
 // runs in no session, so no clock of the card runs in it. With no node
 // bound (Placer nil) it waits for nothing.
-func (r *Runner) AwaitRoom(ctx context.Context, taskID string) error {
+func (r *session) AwaitRoom(ctx context.Context, taskID string) error {
 	if r.Placer == nil {
 		return nil
 	}
@@ -291,7 +291,7 @@ const errRoomLost = "room_lost"
 // has none or a card is ahead in line. An activity of a run from before the
 // wait step waits here itself. With no node bound (Placer nil) it waits for
 // nothing.
-func (r *Runner) takeRoom(ctx context.Context, t Task, s sessionSpec, workerStop <-chan struct{}) (release func(), err error) {
+func (r *session) takeRoom(ctx context.Context, t Task, s sessionSpec, workerStop <-chan struct{}) (release func(), err error) {
 	if r.Placer == nil {
 		return func() {}, nil
 	}

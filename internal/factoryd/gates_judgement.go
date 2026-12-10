@@ -96,7 +96,7 @@ func judge(c PlanCriterion, a GateArtifact, model string, res callResult) (Crite
 // cost is an even share of the task's spend booked while the calls ran,
 // unknown when the ledger cannot be read. A retry calls again: a second
 // line and a second spend, and the row written over the first.
-func (r *Runner) judgeArtifacts(ctx context.Context, t Task, writer, home string, p Plan, artifacts []GateArtifact) (findings, card []string, met int, err error) {
+func (r *gates) judgeArtifacts(ctx context.Context, t Task, writer, home string, p Plan, artifacts []GateArtifact) (findings, card []string, met int, err error) {
 	var judged []PlanCriterion
 	var of []GateArtifact
 	var calls []reviewCall

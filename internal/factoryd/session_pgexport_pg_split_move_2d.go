@@ -39,11 +39,11 @@ func PgRung1Off(r *Runner) {
 
 // PgCfg exposes the runner's unexported cfg, for the moved heal-pass tests
 // that read the policy and workflows their runner runs.
-func (r *Runner) PgCfg() RunnerConfig { return r.cfg }
+func (r *session) PgCfg() RunnerConfig { return r.cfg }
 
 // PgForgejo exposes the runner's unexported forgejo client, for the moved
 // heal-pass tests that pass it to the intake they run.
-func (r *Runner) PgForgejo() *Forgejo { return r.forgejo }
+func (r *session) PgForgejo() *Forgejo { return r.forgejo }
 
 // PgSetDB swaps the store's database handle and returns the old one, for
 // the moved test that counts the statements the desk sends.
@@ -62,7 +62,7 @@ type PgTripAttempt = tripAttempt
 
 // PgTask runs the runner's unexported task read, for the moved round tests
 // that fetch the card before they ask on it.
-func (r *Runner) PgTask(ctx context.Context, id string) (Task, Repo, error) {
+func (r *session) PgTask(ctx context.Context, id string) (Task, Repo, error) {
 	return r.task(ctx, id)
 }
 
@@ -72,8 +72,8 @@ func (s *PGStore) PgDB() *sql.DB { return s.db }
 
 // PgTimeline exposes the runner's unexported timeline, for the moved rigs
 // that append the model review their cards carry.
-func (r *Runner) PgTimeline() *Timeline { return r.timeline }
+func (r *session) PgTimeline() *Timeline { return r.timeline }
 
 // PgSetPrices sets the runner's unexported cfg's price book, for the moved
 // rung rig that prices its check-in model's alias.
-func (r *Runner) PgSetPrices(p Pricer) { r.cfg.Prices = p }
+func (r *session) PgSetPrices(p Pricer) { r.cfg.Prices = p }

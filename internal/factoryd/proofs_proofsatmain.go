@@ -51,7 +51,7 @@ type mainOutcome struct {
 // its error. A pod that ended early leaves the criteria it did not reach
 // no report. A sandbox that cannot start is its line and ProofsAtMain{},
 // so the card goes on.
-func (r *Runner) ProofsAtMain(ctx context.Context, taskID string) (ProofsAtMain, error) {
+func (r *proofs) ProofsAtMain(ctx context.Context, taskID string) (ProofsAtMain, error) {
 	defer beatUntilDone(ctx, "proofs at main")()
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil || !t.PlanCard() {
@@ -127,7 +127,7 @@ func (r *Runner) ProofsAtMain(ctx context.Context, taskID string) (ProofsAtMain,
 // workAhead is the head of card t's branch on the fork while main lacks
 // it, or "" when the fork holds no branch for the card past its base or
 // main holds the branch's head.
-func (r *Runner) workAhead(ctx context.Context, t Task) (head string, err error) {
+func (r *proofs) workAhead(ctx context.Context, t Task) (head string, err error) {
 	repo, err := SplitRepo(t.Repository)
 	if err != nil {
 		return "", err
@@ -144,7 +144,7 @@ func (r *Runner) workAhead(ctx context.Context, t Task) (head string, err error)
 
 // runAt runs entries at head of ref in a sandbox of t's, torn down when
 // they end. An empty ref fetches head itself.
-func (r *Runner) runAt(ctx context.Context, t Task, repo Repo, ref, head string, entries []harness.Proof) (map[string]harness.ProofRun, map[string]proofOutcome, error) {
+func (r *proofs) runAt(ctx context.Context, t Task, repo Repo, ref, head string, entries []harness.Proof) (map[string]harness.ProofRun, map[string]proofOutcome, error) {
 	done, err := r.reproSandbox(ctx, &t, repo)
 	if err != nil {
 		return nil, nil, err
@@ -159,7 +159,7 @@ func (r *Runner) runAt(ctx context.Context, t Task, repo Repo, ref, head string,
 }
 
 // cardCriteria are the criterion ids card t's acceptance items cite, in the plan's order. A delta card's criteria come from its delta_card line.
-func (r *Runner) cardCriteria(ctx context.Context, t Task, p Plan) ([]string, error) {
+func (r *proofs) cardCriteria(ctx context.Context, t Task, p Plan) ([]string, error) {
 	if i := slices.IndexFunc(p.Cards, func(c PlanCard) bool { return c.Key == t.PlanKey }); i >= 0 {
 		var ids []string
 		for _, c := range p.Criteria {
@@ -210,7 +210,7 @@ func runIDs(runs []criterionRun) []string {
 // untestedRuns are plan id's runnableRuns on the rows of its last card,
 // home: every row while the card's pull request is open, else the rows
 // that settle a promise as the plan's gate g stands (planGate.settling).
-func (r *Runner) untestedRuns(ctx context.Context, id string) ([]criterionRun, Plan, Task, planGate, error) {
+func (r *proofs) untestedRuns(ctx context.Context, id string) ([]criterionRun, Plan, Task, planGate, error) {
 	p, _, err := planOfStore(ctx, r.store, id, "")
 	if err != nil {
 		return nil, Plan{}, Task{}, planGate{}, err
@@ -249,7 +249,7 @@ func runsAtPull(home Task) bool {
 // restart loses no press (healTests). A plan with none whose test can
 // run, a closed plan, a done plan whose planner is to run again and a run
 // on its way are refused.
-func (r *Runner) askTestRun(ctx context.Context, t Task, by string) ([]CaseAction, error) {
+func (r *proofs) askTestRun(ctx context.Context, t Task, by string) ([]CaseAction, error) {
 	id := t.ID
 	if t.Track != policy.TrackPlan {
 		id = t.Parent
@@ -290,7 +290,7 @@ func (r *Runner) askTestRun(ctx context.Context, t Task, by string) ([]CaseActio
 // no process runs: an asked one is queued again, and one that started and
 // recorded no outcome past the pass's bound is cut, so its page offers the
 // run again.
-func (r *Runner) healTests(ctx context.Context, id string, p Plan) {
+func (r *proofs) healTests(ctx context.Context, id string, p Plan) {
 	home, err := IntegrationCard(ctx, r.store, id, p)
 	if err != nil {
 		return
@@ -328,7 +328,7 @@ func (r *Runner) healTests(ctx context.Context, id string, p Plan) {
 // verdict on the artifact its test wrote.
 // The outcome is on record, a cut with why it stopped, which the
 // promise's page shows. Only the newest press, still asked, runs.
-func (r *Runner) runTests(ctx context.Context, id string) {
+func (r *proofs) runTests(ctx context.Context, id string) {
 	rctx := context.WithoutCancel(ctx)
 	runs, p, home, g, err := r.untestedRuns(ctx, id)
 	if err != nil {

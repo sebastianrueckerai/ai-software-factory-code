@@ -57,7 +57,7 @@ func trackChoices(lines int) []gateway.Choice {
 // recorded once and first: a call that finds it answers from it. info are
 // the author's answers the workflow's screening passed, which the label
 // reads beside the issue.
-func (r *Runner) DecideTrack(ctx context.Context, taskID string, info []string) (TrackResult, error) {
+func (r *gates) DecideTrack(ctx context.Context, taskID string, info []string) (TrackResult, error) {
 	defer beatUntilDone(ctx, StepTrack)()
 	step, err := r.trackStep(ctx, taskID)
 	if err != nil {
@@ -91,12 +91,12 @@ func (r *Runner) DecideTrack(ctx context.Context, taskID string, info []string) 
 
 // sizeCardReplay answers the sizing a run from before versionTrackOnce
 // schedules: its card runs on the track its filer gave it.
-func (r *Runner) sizeCardReplay(context.Context, string, []string) (sizedRun, error) {
+func (r *gates) sizeCardReplay(context.Context, string, []string) (sizedRun, error) {
 	return sizedRun{}, nil
 }
 
 // trackStep is card taskID's track step, nil before it is recorded.
-func (r *Runner) trackStep(ctx context.Context, taskID string) (map[string]any, error) {
+func (r *gates) trackStep(ctx context.Context, taskID string) (map[string]any, error) {
 	tl, err := r.objects.Get(ctx, "sessions/"+taskID+"/timeline.jsonl")
 	if err != nil {
 		return nil, fmt.Errorf("the timeline of %s: %w", taskID, err)
@@ -107,7 +107,7 @@ func (r *Runner) trackStep(ctx context.Context, taskID string) (map[string]any, 
 // trackDecision is card t's track step on the answers info, its gate's
 // end included: the track, who answered as its reason (labeled.line), the
 // alias and the label's probability.
-func (r *Runner) trackDecision(ctx context.Context, t Task, info []string) (map[string]any, error) {
+func (r *gates) trackDecision(ctx context.Context, t Task, info []string) (map[string]any, error) {
 	stays := func(reason string) map[string]any {
 		return gateEnd(t, GateTrack, map[string]any{"track": policy.TrackDirect, "reason": reason})
 	}
@@ -120,7 +120,7 @@ func (r *Runner) trackDecision(ctx context.Context, t Task, info []string) (map[
 	if err != nil {
 		return nil, err
 	}
-	v, by, err := labelAnswer[answers.TrackAnswer](ctx, r, t, doc.Limits.SupervisorTimeout, p, trackChoices(lines),
+	v, by, err := labelAnswer[answers.TrackAnswer](ctx, r.runnerBase, t, doc.Limits.SupervisorTimeout, p, trackChoices(lines),
 		issueInput{Repository: t.Repository, Issue: t.Objective, Answers: info})
 	var refusal *policy.Refusal
 	var bad *badAnswerError

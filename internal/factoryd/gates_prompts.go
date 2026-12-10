@@ -47,50 +47,50 @@ func init() {
 	prompts.RegisterFacts("track", trackFacts)
 	prompts.RegisterFacts("card-edit", cardEditPrompt)
 
-	checkin := []string{"factoryd.(*Runner).runCheckin"}
+	checkin := []string{"factoryd.(*session).runCheckin"}
 	prompts.RegisterStep("checkin-gate", checkin, "")
 	prompts.RegisterStep("checkin-session", checkin, "")
 	prompts.RegisterStep("checkin-dead", checkin, "")
-	prompts.RegisterStep("case-checkin", []string{"factoryd.(*Runner).rung1Converse"}, "")
+	prompts.RegisterStep("case-checkin", []string{"factoryd.(*ladder).rung1Converse"}, "")
 	prompts.RegisterStep("card-editor", []string{"factoryd.(*CardEditor).ask"}, cardEditFacts{Refused: true})
-	review := []string{"factoryd.(*Runner).ModelReview"}
+	review := []string{"factoryd.(*gates).ModelReview"}
 	prompts.RegisterStep("model-review", review, reviewFacts{Gates: GateResults{ChecksPassed: true}})
 	prompts.RegisterStep("model-review-part", review, reviewFacts{Part: true})
-	audit := []string{"factoryd.(*Runner).GateAudit"}
+	audit := []string{"factoryd.(*gates).GateAudit"}
 	prompts.RegisterStep("security-audit", audit, auditFacts{})
 	prompts.RegisterStep("security-audit-part", audit, auditFacts{Part: true})
-	prompts.RegisterStep("gate-supervisor", []string{"factoryd.(*Runner).SuperviseGate"}, "")
-	prompts.RegisterStep("delta-planner", []string{"factoryd.(*Runner).draftDelta"}, deltaFacts{})
-	prompts.RegisterStep("holdout-proposer", []string{"factoryd.(*Runner).proposeHoldouts"}, holdoutSystem)
-	prompts.RegisterStep("proof-judgment", []string{"factoryd.(*Runner).askJudgment"}, "")
-	prompts.RegisterStep("judgement", []string{"factoryd.(*Runner).judgeArtifacts"}, judgementFacts{"Does the page read calm?"})
-	prompts.RegisterStep("answer-screener", []string{"factoryd.(*Runner).ScreenAnswer"}, screenMarkers{"===ANSWER-T", "ANSWER-T==="})
-	prompts.RegisterStep("track", []string{"factoryd.(*Runner).trackDecision"}, 600)
-	prompts.RegisterStep("thin-issue", []string{"factoryd.(*Runner).thinIssue"}, "")
-	prompts.RegisterStep("asked-question", []string{"factoryd.(*Runner).textFact"}, "")
-	prompts.RegisterStep("several-asks", []string{"factoryd.(*Runner).textFact"}, "")
+	prompts.RegisterStep("gate-supervisor", []string{"factoryd.(*gates).SuperviseGate"}, "")
+	prompts.RegisterStep("delta-planner", []string{"factoryd.(*gates).draftDelta"}, deltaFacts{})
+	prompts.RegisterStep("holdout-proposer", []string{"factoryd.(*proofs).proposeHoldouts"}, holdoutSystem)
+	prompts.RegisterStep("proof-judgment", []string{"factoryd.(*proofs).askJudgment"}, "")
+	prompts.RegisterStep("judgement", []string{"factoryd.(*gates).judgeArtifacts"}, judgementFacts{"Does the page read calm?"})
+	prompts.RegisterStep("answer-screener", []string{"factoryd.(*session).ScreenAnswer"}, screenMarkers{"===ANSWER-T", "ANSWER-T==="})
+	prompts.RegisterStep("track", []string{"factoryd.(*gates).trackDecision"}, 600)
+	prompts.RegisterStep("thin-issue", []string{"factoryd.(*gates).thinIssue"}, "")
+	prompts.RegisterStep("asked-question", []string{"factoryd.(*gates).textFact"}, "")
+	prompts.RegisterStep("several-asks", []string{"factoryd.(*gates).textFact"}, "")
 	prompts.RegisterStep("plan-namer", []string{"factoryd.(*Namer).Name"}, "")
-	prompts.RegisterStep("follow-liveness", []string{"factoryd.(*Runner).followModelAnswers"}, followModelSystem)
+	prompts.RegisterStep("follow-liveness", []string{"factoryd.(*upkeep).followModelAnswers"}, followModelSystem)
 
 	coder := []string{policy.ToolEscalate, policy.ToolRequestInfo, policy.ToolDelegate}
-	prompts.RegisterStep("coding", []string{"factoryd.(*Runner).RunSession"}, sessionFixture("coding", harness.TaskBrief{Tools: coder}))
-	prompts.RegisterStep("coding-card", []string{"factoryd.(*Runner).RunSession"},
+	prompts.RegisterStep("coding", []string{"factoryd.(*flow).RunSession"}, sessionFixture("coding", harness.TaskBrief{Tools: coder}))
+	prompts.RegisterStep("coding-card", []string{"factoryd.(*flow).RunSession"},
 		sessionFixture("coding-card", harness.TaskBrief{Tools: coder, CardRole: RoleFeature}))
 	for _, step := range plannerSteps {
-		prompts.RegisterStep(step, []string{"factoryd.(*Runner).planStep"},
+		prompts.RegisterStep(step, []string{"factoryd.(*planning).planStep"},
 			sessionFixture(step, harness.TaskBrief{ReportMode: true, Report: planGuide(step, policy.PlanShape{MinCards: 1, MaxCards: 20}, nil, "")}))
 	}
-	prompts.RegisterStep("prover", []string{"factoryd.(*Runner).RunReport"},
+	prompts.RegisterStep("prover", []string{"factoryd.(*session).RunReport"},
 		sessionFixture("prover", harness.TaskBrief{ReportMode: true, Report: proverGuide(agentDocPlan(), nil, nil)}))
-	prompts.RegisterStep("screening", []string{"factoryd.(*Runner).RunReport"},
+	prompts.RegisterStep("screening", []string{"factoryd.(*session).RunReport"},
 		sessionFixture("screening", harness.TaskBrief{ReportMode: true}))
-	prompts.RegisterStep("repo-map", []string{"factoryd.(*Runner).explore"},
+	prompts.RegisterStep("repo-map", []string{"factoryd.(*planning).explore"},
 		sessionFixture("repo-map", harness.TaskBrief{ReportMode: true, Map: agentDocLoopMap}))
-	prompts.RegisterStep("message-responder", []string{"factoryd.(*Runner).MessageSession"}, sessionMessage(ChatUser, "Why is the check red?"))
-	prompts.RegisterStep("message-responder-human", []string{"factoryd.(*Runner).MessageSession"}, sessionMessage("sebastian", "Why is the check red?"))
-	prompts.RegisterStep("supervisor-guidance", []string{"factoryd.(*Runner).message"}, "Run bash check changed before you end the session.")
-	prompts.RegisterStep("nudge", []string{"factoryd.(*Runner).nudge"}, Nudge{Tool: "bash", Call: "go test ./...", Count: 3}.Text())
-	prompts.RegisterStep("limit-note", []string{"factoryd.(*Runner).watchLimits"},
+	prompts.RegisterStep("message-responder", []string{"factoryd.(*messenger).MessageSession"}, sessionMessage(ChatUser, "Why is the check red?"))
+	prompts.RegisterStep("message-responder-human", []string{"factoryd.(*messenger).MessageSession"}, sessionMessage("sebastian", "Why is the check red?"))
+	prompts.RegisterStep("supervisor-guidance", []string{"factoryd.(*messenger).message"}, "Run bash check changed before you end the session.")
+	prompts.RegisterStep("nudge", []string{"factoryd.(*messenger).nudge"}, Nudge{Tool: "bash", Call: "go test ./...", Count: 3}.Text())
+	prompts.RegisterStep("limit-note", []string{"factoryd.(*session).watchLimits"},
 		"factoryd: 12 minutes of agent time are left. Wrap up: commit what works and end with your last message.")
 	prompts.RegisterStep("workflow-warning", nil, WorkflowDirMessage(".forgejo", ".forgejo/workflows/ci.yml"))
 }

@@ -6,11 +6,11 @@ package factoryd
 
 // PgScrub runs the runner's unexported scrub, for the moved rung 2 test
 // that writes a climbed row's masked problem.
-func (r *Runner) PgScrub(s string) string { return r.scrub(s) }
+func (r *flow) PgScrub(s string) string { return r.scrub(s) }
 
 // PgRungStatement runs the runner's unexported rungStatement, for the moved
 // rung 2 tests that read the statement a rung's model is given.
-func (r *Runner) PgRungStatement(c Case, f CaseFacts, digest string, steps []CaseStep, rung int) string {
+func (r *flow) PgRungStatement(c Case, f CaseFacts, digest string, steps []CaseStep, rung int) string {
 	return r.rungStatement(c, f, digest, steps, rung)
 }
 
@@ -61,7 +61,7 @@ var PgMonitorKinds = monitorKinds
 
 // PgSetLaunchRung1 sets the runner's unexported launchRung1, for the moved
 // monitor test that keeps rung 1's conversation from running.
-func (r *Runner) PgSetLaunchRung1(f func(run func())) { r.launchRung1 = f }
+func (r *flow) PgSetLaunchRung1(f func(run func())) { r.launchRung1 = f }
 
 // PgPlanCardFailedReason runs the unexported reason a plan's wait on its
 // failed card asks with, for the moved rung 2 test that opens that case.

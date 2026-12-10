@@ -874,7 +874,7 @@ func parseCheckinAnswer(text string, ask *CheckInAsk) (checkinAnswer, error) {
 // class the policy reserves for a human, the policy's classes being data
 // (policy.Risk.HumanClasses). A change that touches none, or paths code
 // could not read, refuses the kind and names the other reason kinds.
-func (r *Runner) policyClassFault(ctx context.Context, tools podTools, a *checkinAnswer) error {
+func (r *session) policyClassFault(ctx context.Context, tools podTools, a *checkinAnswer) error {
 	if a.Decision != RungHandUp || a.ReasonKind != CheckPolicyClass {
 		return nil
 	}
@@ -925,7 +925,7 @@ func priorIDs(priors []PriorFinding) string {
 // first, and an evidence call still running when the answer is due is
 // cut. An answer call the cap cuts fails it at its time cap
 // (checkin_time_cap). Every call lands in the record.
-func (r *Runner) runCheckin(ctx context.Context, taskID, alias string, ask *CheckInAsk, parent []byte, chat checkinChat, tools podTools, callsLeft int, eurLeft float64, sessions, handoverCap int, timeCap time.Duration) CheckInOutcome {
+func (r *session) runCheckin(ctx context.Context, taskID, alias string, ask *CheckInAsk, parent []byte, chat checkinChat, tools podTools, callsLeft int, eurLeft float64, sessions, handoverCap int, timeCap time.Duration) CheckInOutcome {
 	start := time.Now()
 	rec := &CheckInRecord{Model: alias, ParentSession: ask.ParentSession, Moment: ask.Moment, TailBytes: len(parent)}
 	defer func() { rec.Duration = time.Since(start) }()

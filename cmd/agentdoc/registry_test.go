@@ -67,14 +67,14 @@ func TestRegistryShape(t *testing.T) {
 // noPage are the model calls the map gives no page of their own, each
 // with why.
 var noPage = map[string]string{
-	"factoryd.(*Runner).message":       "the supervisor's guidance rides the running session as its next turn, the turn the message-responder page shows",
-	"factoryd.(*Runner).nudge":         "the nudge rides the running session as its next turn, the turn the message-responder page shows",
-	"factoryd.(*Runner).watchLimits":   "the note on a limit rides the running session as its next turn, the turn the message-responder page shows",
+	"factoryd.(*messenger).message":    "the supervisor's guidance rides the running session as its next turn, the turn the message-responder page shows",
+	"factoryd.(*messenger).nudge":      "the nudge rides the running session as its next turn, the turn the message-responder page shows",
+	"factoryd.(*session).watchLimits":  "the note on a limit rides the running session as its next turn, the turn the message-responder page shows",
 	"gateway.(*Server).replicate":      "the replicate_predict tool runs a hosted model on the session's own arguments, which hold no word of the factory's",
 	"gateway.(*Server).fal":            "the fal_run tool runs a hosted model on the session's own arguments, which hold no word of the factory's",
 	"gateway.(*Server).digest":         "it hands a session's digest call to factoryd's door, whose call the digest page shows",
 	"gateway.(*Server).analyzeImage":   "it hands a session's analyze_image call to factoryd's door, whose call the image-look page shows",
-	"factoryd.(*Runner).describeImage": "it looks at an image of the card's issue for the session's brief as the image-look page's call does, its ask factoryd.issueImageAsk",
+	"factoryd.(*upkeep).describeImage": "it looks at an image of the card's issue for the session's brief as the image-look page's call does, its ask factoryd.issueImageAsk",
 }
 
 // captureSites are the map's own captures that call a model client
@@ -96,7 +96,7 @@ var builderCaptures = map[string]string{
 
 // sessionTransports are the walk's transports that start or message a
 // harness session: a loop page's call reaches the model through one.
-var sessionTransports = []string{"factoryd.(*Runner).runSession", "factoryd.(*Runner).messageWorker"}
+var sessionTransports = []string{"factoryd.(*session).runSession", "factoryd.(*messenger).messageWorker"}
 
 // Every function that makes a model call, as the walk over the module finds it, is a call some
 // page's capture drives, one noPage gives a reason for, or one of the map's own captures. No entry

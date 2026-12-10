@@ -25,9 +25,9 @@ func TestModelCallsReadNoneOfTheWalk(t *testing.T) {
 		t.Fatal(err)
 	}
 	for fn, want := range map[string]string{
-		"factoryd.(*Runner).RunSession":     "factoryd.(*Runner).runSession",
-		"factoryd.(*Runner).MessageSession": "factoryd.(*Runner).messageWorker",
-		"factoryd.(*Namer).Name":            "factoryd.postChat",
+		"factoryd.(*flow).RunSession":          "factoryd.(*session).runSession",
+		"factoryd.(*messenger).MessageSession": "factoryd.(*messenger).messageWorker",
+		"factoryd.(*Namer).Name":               "factoryd.postChat",
 	} {
 		if got := sites[fn].Via; got != want {
 			t.Errorf("%s comes via %q, want %q", fn, got, want)
@@ -48,4 +48,19 @@ func TestModelCallsFollowAGenericCall(t *testing.T) {
 		}
 	}
 	t.Errorf("the walk reads no call of answerWith from factoryd.ChatAnswer: %v", g.callers["answerWith"])
+}
+
+// A part of the engine calls another part's method through the embedded
+// runnerBase, as Go promotes it: the walk follows that call.
+func TestModelCallsFollowAMethodThatAnEmbeddedTypePromotes(t *testing.T) {
+	g, err := readCallGraph(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !g.promotes("factoryd", "flow", "session") {
+		t.Fatalf("flow does not reach session's methods: flow embeds %v, runnerBase embeds %v", g.embeds["factoryd.flow"], g.embeds["factoryd.runnerBase"])
+	}
+	if g.promotes("factoryd", "session", "Forgejo") {
+		t.Error("session reaches Forgejo's methods, which no struct of it embeds")
+	}
 }

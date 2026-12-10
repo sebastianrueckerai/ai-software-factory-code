@@ -72,7 +72,7 @@ func underBound(p, bound float64) string {
 // answered or refused, not on a failure the activity retries. Card
 // classes that name no such model give a *noChatModelError, which no
 // retry changes.
-func labelAnswer[T any](ctx context.Context, r *Runner, t Task, timeout time.Duration, p prompts.Prompt, choices []gateway.Choice, input any) (T, labeled, error) {
+func labelAnswer[T any](ctx context.Context, r *runnerBase, t Task, timeout time.Duration, p prompts.Prompt, choices []gateway.Choice, input any) (T, labeled, error) {
 	var out T
 	field, boolean, err := labelField(p, choices)
 	if err != nil {
@@ -230,7 +230,7 @@ var (
 // (PurposeSeveralAsks). It is a label step: the label model's label
 // stands at the step's bound or above, and the chat model answers below it.
 // A step that fails is an error, never a no.
-func (r *Runner) TextFact(ctx context.Context, taskID, purpose, text string) (bool, error) {
+func (r *gates) TextFact(ctx context.Context, taskID, purpose, text string) (bool, error) {
 	t, _, err := r.task(ctx, taskID)
 	if err != nil {
 		return false, err
@@ -241,7 +241,7 @@ func (r *Runner) TextFact(ctx context.Context, taskID, purpose, text string) (bo
 // taskFacts is the runner's text facts on one task's account, whatever task
 // ID a caller names.
 type taskFacts struct {
-	r *Runner
+	r *flow
 	t Task
 }
 
@@ -249,7 +249,7 @@ func (f taskFacts) TextFact(ctx context.Context, _, purpose, text string) (bool,
 	return f.r.textFact(ctx, f.t, purpose, text)
 }
 
-func (r *Runner) textFact(ctx context.Context, t Task, purpose, text string) (bool, error) {
+func (r *gates) textFact(ctx context.Context, t Task, purpose, text string) (bool, error) {
 	p, err := prompts.Build(purpose, "")
 	if err != nil {
 		return false, err
@@ -260,10 +260,10 @@ func (r *Runner) textFact(ctx context.Context, t Task, purpose, text string) (bo
 	}{text}
 	switch purpose {
 	case policy.PurposeAskedQuestion:
-		v, _, err := labelAnswer[AskedAnswer](ctx, r, t, timeout, p, askedChoices, in)
+		v, _, err := labelAnswer[AskedAnswer](ctx, r.runnerBase, t, timeout, p, askedChoices, in)
 		return v.Asks, err
 	case policy.PurposeSeveralAsks:
-		v, _, err := labelAnswer[SeveralAnswer](ctx, r, t, timeout, p, severalChoices, in)
+		v, _, err := labelAnswer[SeveralAnswer](ctx, r.runnerBase, t, timeout, p, severalChoices, in)
 		return v.Several, err
 	}
 	return false, fmt.Errorf("no text fact is asked under purpose %q", purpose)

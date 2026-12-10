@@ -176,7 +176,7 @@ func lostTests(base, head map[string]string) []string {
 // unchanged. A directory the head holds no test file in loses none. A
 // changed test file past Forgejo's answer bound is named instead of
 // compared; an unchanged one holds the same tests at both ends.
-func (r *Runner) lostTestsAt(ctx context.Context, repo Repo, base, head string, files []fileDiff) ([]string, error) {
+func (r *gates) lostTestsAt(ctx context.Context, repo Repo, base, head string, files []fileDiff) ([]string, error) {
 	was, is := map[string]string{}, map[string]string{}
 	unread := map[string]string{}
 	// read is test file p at ref into into; false past the read bound

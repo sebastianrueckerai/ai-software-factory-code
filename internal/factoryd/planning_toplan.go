@@ -52,7 +52,7 @@ var switchableStatuses = []string{"queued", "waiting-deps", "running"}
 // queue and its image park, money for the planner's session, the issue
 // labelled plan in place of agent. Its only caller is the direct
 // lifecycle, so a card found plan-track is one an earlier attempt moved.
-func (r *Runner) BecomePlan(ctx context.Context, taskID string, sw PlanSwitch) (PlanSwitchResult, error) {
+func (r *planning) BecomePlan(ctx context.Context, taskID string, sw PlanSwitch) (PlanSwitchResult, error) {
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
 		return PlanSwitchResult{}, err
@@ -145,13 +145,13 @@ func (r *Runner) BecomePlan(ctx context.Context, taskID string, sw PlanSwitch) (
 
 // SupersedeApproval denies card taskID's pending merge approval with
 // reason: a replan of the card in review supersedes it, refused or not.
-func (r *Runner) SupersedeApproval(ctx context.Context, taskID, reason string) error {
+func (r *planning) SupersedeApproval(ctx context.Context, taskID, reason string) error {
 	return r.store.ResolveApprovals(ctx, taskID, ApprovalMerge, "denied", FactoryDecider, reason)
 }
 
 // relabelPlan labels card t's issue plan in place of agent. The label only
 // mirrors the row, so Forgejo's refusal is logged and other errors retry.
-func (r *Runner) relabelPlan(ctx context.Context, repo Repo, t Task) error {
+func (r *planning) relabelPlan(ctx context.Context, repo Repo, t Task) error {
 	labels, err := r.forgejo.IssueLabels(ctx, repo.Owner, repo.Name, t.IssueNumber)
 	if err != nil {
 		return cleanup(t.ID, "read the issue's labels", err)
@@ -172,7 +172,7 @@ func (r *Runner) relabelPlan(ctx context.Context, repo Repo, t Task) error {
 
 // workSoFar is the planner's input block of card taskID: the head of its
 // branch past the base, the caller's text and the reason for the switch.
-func (r *Runner) workSoFar(ctx context.Context, taskID string, sw PlanSwitch) (string, error) {
+func (r *planning) workSoFar(ctx context.Context, taskID string, sw PlanSwitch) (string, error) {
 	head, err := r.workHead(ctx, taskID)
 	if err != nil {
 		return "", err

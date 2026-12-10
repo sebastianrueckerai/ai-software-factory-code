@@ -32,7 +32,7 @@ type CheckInPRFacts struct {
 // forge read fails, gateTrigger returns the error and never a false — a
 // caller must never read an unreadable pull request as no open pull
 // request. With no pull request to read it returns false, nil.
-func (r *Runner) gateTrigger(ctx context.Context, t Task, p Plan) (bool, error) {
+func (r *gates) gateTrigger(ctx context.Context, t Task, p Plan) (bool, error) {
 	if !t.PlanCard() || !CriteriaCard(p, t.PlanKey) {
 		return false, nil
 	}
@@ -70,7 +70,7 @@ func (r *Runner) gateTrigger(ctx context.Context, t Task, p Plan) (bool, error) 
 // and gateTrigger. A forge read failure is the error, never a missing
 // pull request. Cards off a plan hold no facts; a plan's card without a
 // pull request holds none either.
-func (r *Runner) checkinPRFacts(ctx context.Context, t Task) (*CheckInPRFacts, error) {
+func (r *gates) checkinPRFacts(ctx context.Context, t Task) (*CheckInPRFacts, error) {
 	if !t.PlanCard() {
 		return nil, nil
 	}

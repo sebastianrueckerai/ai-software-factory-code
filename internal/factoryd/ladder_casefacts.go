@@ -363,7 +363,7 @@ func (f *CaseFacts) atCase(c Case) {
 // read is named in Partial and leaves the answer to the human. A plan's
 // wait on its failed card lists the card as the case's one dependency, so
 // its retry and close apply as a dependent's do.
-func (r *Runner) atCaseOf(ctx context.Context, f *CaseFacts, t Task, c Case) {
+func (r *ladder) atCaseOf(ctx context.Context, f *CaseFacts, t Task, c Case) {
 	f.atCase(c)
 	f.HumanClasses = nil
 	if PlanWaitCase(c, t) {
@@ -395,7 +395,7 @@ const partialHumanClasses = "human_classes"
 // earlier case of its key that rung 2's approve_merge resolved. A case of
 // that key opens again only when its merge did not land. A read that
 // fails is named in Partial (partialApprovedCases).
-func (r *Runner) approvedOn(ctx context.Context, f *CaseFacts, c Case) {
+func (r *ladder) approvedOn(ctx context.Context, f *CaseFacts, c Case) {
 	f.ApprovedOn = 0
 	if c.ID == 0 {
 		return
@@ -470,7 +470,7 @@ func CardFacts(t Task, v policy.Version, model string) CaseFacts {
 // the card's last session's when model is "", and names the readers that
 // failed in Partial, their facts left zero. It fails only when ctx ends,
 // since facts read past that are no facts.
-func (r *Runner) tripFacts(ctx context.Context, t Task, head, model string) (CaseFacts, error) {
+func (r *ladder) tripFacts(ctx context.Context, t Task, head, model string) (CaseFacts, error) {
 	v := r.cfg.Policy()
 	f := CardFacts(t, v, model)
 	f.Head = head
@@ -735,7 +735,7 @@ func readFacts(ctx context.Context, f *CaseFacts, readers []factReader) error {
 
 // configFacts sets f's agent-time cap, its own cap and the least a
 // session needs from card t's config.
-func (r *Runner) configFacts(ctx context.Context, t Task, f *CaseFacts) error {
+func (r *ladder) configFacts(ctx context.Context, t Task, f *CaseFacts) error {
 	tc, err := r.TaskConfig(ctx, t.ID, 0)
 	if err != nil {
 		return err
@@ -747,7 +747,7 @@ func (r *Runner) configFacts(ctx context.Context, t Task, f *CaseFacts) error {
 
 // floorFacts sets f's floor of card t's next session on model, the card's
 // own when "", under v, and the cap wait the run's floor would ask.
-func (r *Runner) floorFacts(ctx context.Context, v policy.Version, t Task, model string, f *CaseFacts) error {
+func (r *ladder) floorFacts(ctx context.Context, v policy.Version, t Task, model string, f *CaseFacts) error {
 	if r.cfg.Prices == nil {
 		f.FloorEUR, f.FloorFree = v.Document.Budget.SessionFloor(f.Model != "" && r.frontier(f.Model)), true
 		return nil
@@ -780,7 +780,7 @@ func (r *Runner) floorFacts(ctx context.Context, v policy.Version, t Task, model
 
 // monthFacts sets f's MonthLeftEUR from the headroom the gateway admits
 // card t's calls against under v.
-func (r *Runner) monthFacts(ctx context.Context, v policy.Version, t Task, f *CaseFacts) error {
+func (r *ladder) monthFacts(ctx context.Context, v policy.Version, t Task, f *CaseFacts) error {
 	_, free, err := r.store.Free(ctx, capsRequest(v, t))
 	if err == nil {
 		f.MonthLeftEUR = min(free.Project, free.Month)
@@ -1025,7 +1025,7 @@ func CardCeiling(d policy.Document, p policy.ProjectConfig) float64 {
 // one (RetryID). An open one carries its plan mark, its status's start
 // and, with a case at the human (a monitor flag's aside, which the card's run
 // goes on beside), its problem and when the case opened.
-func (r *Runner) depFacts(ctx context.Context, id string) ([]DepFact, error) {
+func (r *ladder) depFacts(ctx context.Context, id string) ([]DepFact, error) {
 	deps, err := r.store.OpenDependencies(ctx, id)
 	if err != nil {
 		return nil, err
@@ -1082,7 +1082,7 @@ func (r *Runner) depFacts(ctx context.Context, id string) ([]DepFact, error) {
 
 // depFactOf is the failed card id as one dependency fact, read as depFacts
 // reads an ended one: the plan's wait's own card.
-func (r *Runner) depFactOf(ctx context.Context, id string) (DepFact, error) {
+func (r *ladder) depFactOf(ctx context.Context, id string) (DepFact, error) {
 	t, _, err := r.store.Task(ctx, id)
 	if err != nil {
 		return DepFact{}, err
@@ -1109,7 +1109,7 @@ func (r *Runner) depFactOf(ctx context.Context, id string) (DepFact, error) {
 // FactsAtCase are the facts Act judges case c of card t on: the card's facts
 // read now, at the case's head and model, with the case's kind. c may be the
 // zero Case, an answer with none.
-func (r *Runner) FactsAtCase(ctx context.Context, t Task, c Case) (CaseFacts, error) {
+func (r *ladder) FactsAtCase(ctx context.Context, t Task, c Case) (CaseFacts, error) {
 	head, _ := c.Facts["head"].(string)
 	model, _ := c.Facts["model"].(string)
 	f, err := r.tripFacts(ctx, t, head, model)
@@ -1127,7 +1127,7 @@ var runGoneStatuses = []string{"running", "in-review", "waiting-human", "waiting
 // runGone reports whether card t is live and runs a workflow of which none
 // runs. A workflow that cannot be read is unknown: false, the error logged,
 // and nothing else is told of it.
-func (r *Runner) runGone(ctx context.Context, t Task) bool {
+func (r *ladder) runGone(ctx context.Context, t Task) bool {
 	if r.cfg.Workflows == nil || t.Kind == "human" || t.Kind == KindChat || !slices.Contains(runGoneStatuses, t.Status) {
 		return false
 	}
@@ -1169,7 +1169,7 @@ func fundFor(need, left float64) float64 {
 // provider_refused line, refused, names a reset still ahead, which the
 // undated ladder's never does — the card of the class the policy holds t
 // under, its own repository's first; "" when no freeze holds t.
-func (r *Runner) freezeCardOf(ctx context.Context, t Task, refused lineMark, read bool) (card, none string, err error) {
+func (r *ladder) freezeCardOf(ctx context.Context, t Task, refused lineMark, read bool) (card, none string, err error) {
 	if t.Source == SourceFreezeCard {
 		if !FreezeCardHolds(t) {
 			return "", freezeEnded(t), nil

@@ -53,7 +53,7 @@ func resumesIntoSlot(t Task) bool {
 // the order the queue keeps. Granting moves the card to running inside the
 // lock that counts, so two grants never take one slot; the approvals and the
 // issue's label follow outside it, in the workflow's SetState.
-func (r *Runner) AdmitResume(ctx context.Context, taskID string, since time.Time) (ResumeSlot, error) {
+func (r *flow) AdmitResume(ctx context.Context, taskID string, since time.Time) (ResumeSlot, error) {
 	t, _, err := r.task(ctx, taskID)
 	if err != nil {
 		return ResumeSlot{}, err
@@ -95,7 +95,7 @@ func (r *Runner) AdmitResume(ctx context.Context, taskID string, since time.Time
 // queue is pulled. A card that moved to queued has its issue mirrored. A
 // re-check of a parked card wakes no one, or each wake would send it back
 // here.
-func (r *Runner) parkHeld(ctx context.Context, t Task, line string, since time.Time) (bool, error) {
+func (r *flow) parkHeld(ctx context.Context, t Task, line string, since time.Time) (bool, error) {
 	parked, err := r.store.SetResumeWait(ctx, t.ID, line, since)
 	if err != nil || !parked {
 		return parked, err
@@ -109,7 +109,7 @@ func (r *Runner) parkHeld(ctx context.Context, t Task, line string, since time.T
 	return true, nil
 }
 
-func (r *Runner) admitResume(ctx context.Context, t Task, since time.Time) (ResumeSlot, error) {
+func (r *flow) admitResume(ctx context.Context, t Task, since time.Time) (ResumeSlot, error) {
 	room := readPlaces(ctx, r.Places)
 	admitMu.Lock()
 	defer admitMu.Unlock()

@@ -54,7 +54,7 @@ const (
 // faces it once rung 2 handed it up: the case opens as OpenTrip opens it, or
 // for a restart the card's newest live ask takes the ask, a step of rung 2
 // hands it up, and the face is production's (Face). No rung runs.
-func (r *Runner) PgFaceStop(ctx context.Context, taskID string, s Stop, choices []string) (int64, error) {
+func (r *ladder) PgFaceStop(ctx context.Context, taskID string, s Stop, choices []string) (int64, error) {
 	in := s.Input()
 	in.TaskID, in.Choices = taskID, choices
 	return r.pgFace(ctx, in)
@@ -62,11 +62,11 @@ func (r *Runner) PgFaceStop(ctx context.Context, taskID string, s Stop, choices 
 
 // PgFaceAsk is PgFaceStop of an agent's escalation a, its facts typed on
 // the case as the session hands them on.
-func (r *Runner) PgFaceAsk(ctx context.Context, taskID string, a AgentAsk) (int64, error) {
+func (r *ladder) PgFaceAsk(ctx context.Context, taskID string, a AgentAsk) (int64, error) {
 	return r.pgFace(ctx, a.PgTrip(taskID))
 }
 
-func (r *Runner) pgFace(ctx context.Context, in TripInput) (int64, error) {
+func (r *ladder) pgFace(ctx context.Context, in TripInput) (int64, error) {
 	t, _, err := r.task(ctx, in.TaskID)
 	if err != nil {
 		return 0, err

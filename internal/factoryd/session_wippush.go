@@ -145,7 +145,7 @@ func (w *wipTip) set(head string) {
 // report session ships no card's code and pushes nothing, and a session
 // whose start never resolved pushes nothing either. A push that lands
 // records the wip_pushed timeline step with the commit it landed.
-func (r *Runner) interimPush(ctx context.Context, t Task, s sessionSpec, ns, pod string, workerStop <-chan struct{}) wipOutcome {
+func (r *session) interimPush(ctx context.Context, t Task, s sessionSpec, ns, pod string, workerStop <-chan struct{}) wipOutcome {
 	commit, bundle, out := r.askWip(ctx, t, s, ns, pod, workerStop, false)
 	if bundle == "" {
 		return out
@@ -173,7 +173,7 @@ const stopUnpushed = "the session's work at the stop was not pushed: "
 // once: it asks nothing and waits no ask-bound. Where the head lands the
 // outcome carries it; where no push can land the outcome says the
 // unpushed work in the open, never a silent bare no-result.
-func (r *Runner) takeStopWork(ctx context.Context, t Task, s sessionSpec, ns, pod string, workerStop <-chan struct{}, stoppedAt time.Time) wipOutcome {
+func (r *session) takeStopWork(ctx context.Context, t Task, s sessionSpec, ns, pod string, workerStop <-chan struct{}, stoppedAt time.Time) wipOutcome {
 	if s.report || !wipCommitID.MatchString(s.startRef) {
 		return wipOutcome{}
 	}
@@ -214,7 +214,7 @@ func (r *Runner) takeStopWork(ctx context.Context, t Task, s sessionSpec, ns, po
 // bundle the pod shipped, or no bundle and the outcome that says why.
 // onCommit marks the ask an agent's commit started, which the pod asks
 // once and holds back when the work is no commit to keep (503).
-func (r *Runner) askWip(ctx context.Context, t Task, s sessionSpec, ns, pod string, workerStop <-chan struct{}, onCommit bool) (string, string, wipOutcome) {
+func (r *session) askWip(ctx context.Context, t Task, s sessionSpec, ns, pod string, workerStop <-chan struct{}, onCommit bool) (string, string, wipOutcome) {
 	if s.report || !wipCommitID.MatchString(s.startRef) {
 		return "", "", wipOutcome{}
 	}
@@ -254,7 +254,7 @@ func (r *Runner) askWip(ctx context.Context, t Task, s sessionSpec, ns, pod stri
 // and the container has room for one. The wait has its own bound, so a
 // slow push ahead delays a check-in by minutes, not by its session's
 // deadline.
-func (r *Runner) shipWip(ctx context.Context, t Task, s sessionSpec, commit, bundle string) wipOutcome {
+func (r *session) shipWip(ctx context.Context, t Task, s sessionSpec, commit, bundle string) wipOutcome {
 	defer os.Remove(bundle) // #nosec G104 -- the shipped bundle's temporary file
 	wait := time.NewTimer(wipSlotWait)
 	defer wait.Stop()
@@ -277,7 +277,7 @@ func (r *Runner) shipWip(ctx context.Context, t Task, s sessionSpec, commit, bun
 // wipPushBound. A push whose lease the end push took (endPushed) records
 // nothing: the end push holds the work. A push of the tree the branch holds
 // lands nothing new and records nothing.
-func (r *Runner) landWip(ctx context.Context, t Task, s sessionSpec, commit, bundle string, endPushed func() bool) wipOutcome {
+func (r *session) landWip(ctx context.Context, t Task, s sessionSpec, commit, bundle string, endPushed func() bool) wipOutcome {
 	pushCtx, cancel := context.WithTimeout(ctx, wipPushBound)
 	defer cancel()
 	prev := s.landed.get()
@@ -311,14 +311,14 @@ const wipRefused = "factoryd's interim push of your work in progress was refused
 
 // wipFailure records one interim push that did not land: logged for the
 // operator, and a wip_push_failed timeline step for the session's story.
-func (r *Runner) wipFailure(ctx context.Context, t Task, s sessionSpec, at, text string) {
+func (r *session) wipFailure(ctx context.Context, t Task, s sessionSpec, at, text string) {
 	log.Printf("task %s: session %s: interim push, at the %s: %s", t.ID, s.id, at, text)
 	r.record(ctx, t.ID, "wip_push_failed", map[string]any{"session": s.id, "at": at, "error": text})
 }
 
 // wipFailureFresh records a failure on a context that outlives an expired
 // one: the timeline's write needs a live context.
-func (r *Runner) wipFailureFresh(ctx context.Context, t Task, s sessionSpec, at, text string) {
+func (r *session) wipFailureFresh(ctx context.Context, t Task, s sessionSpec, at, text string) {
 	fresh, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	r.wipFailure(fresh, t, s, at, text)
@@ -348,7 +348,7 @@ func (r *Runner) wipFailureFresh(ctx context.Context, t Task, s sessionSpec, at,
 // last landed, else the session's start: a branch some other push moved,
 // the session's end push among them, is not replaced. It answers the
 // commit it landed and the files it holds.
-func (r *Runner) pushWip(ctx context.Context, t Task, s sessionSpec, commit, bundle string) (string, wipParts, error) {
+func (r *session) pushWip(ctx context.Context, t Task, s sessionSpec, commit, bundle string) (string, wipParts, error) {
 	own, err := bareRepo(ctx)
 	if err != nil {
 		return "", wipParts{}, err

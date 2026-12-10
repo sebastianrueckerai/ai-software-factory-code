@@ -30,7 +30,7 @@ func TestCaseToolsReadFileEvidenceInTheCheckout(t *testing.T) {
 		return dir, []namedRef{{Name: "head", Rev: "head"}, {Name: "main", Rev: "main"}}, func() {}, nil
 	}
 	t.Cleanup(func() { CheckoutRefs = old })
-	tools := &CaseTools{r: assemble(&runnerBase{Scrub: nil}), t: Task{ID: "t1"}, f: CaseFacts{Head: "c1", PR: 9}, repo: Repo{Owner: "demo-app", Name: "demo-app"}}
+	tools := &CaseTools{r: assemble(&runnerBase{Scrub: nil}).ladder, t: Task{ID: "t1"}, f: CaseFacts{Head: "c1", PR: 9}, repo: Repo{Owner: "demo-app", Name: "demo-app"}}
 	defer tools.close()
 	at := EvidenceRef{Name: "head", Sha: commit("head")}.at()
 	atMain := EvidenceRef{Name: "main", Sha: commit("main")}.at()

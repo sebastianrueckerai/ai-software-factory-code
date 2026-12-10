@@ -103,7 +103,7 @@ func resetLayout(at, now time.Time) string {
 // BoardDigest builds repository's board digest at the runner's clock: one
 // CardDigest per live card out of the queue, for its flags, and the reason
 // admit stored for each queued card.
-func (r *Runner) BoardDigest(ctx context.Context, repository string) (BoardDigest, error) {
+func (r *digest) BoardDigest(ctx context.Context, repository string) (BoardDigest, error) {
 	now, v := r.Clock(), r.cfg.Policy()
 	live, err := r.store.BoardTasks(ctx, repository)
 	if err != nil {
@@ -161,7 +161,7 @@ func (r *Runner) BoardDigest(ctx context.Context, repository string) (BoardDiges
 
 // boardCard is live card taskID's line, its age the time from its
 // status's since to now.
-func (r *Runner) boardCard(ctx context.Context, taskID string, now time.Time) (BoardDigestCard, error) {
+func (r *digest) boardCard(ctx context.Context, taskID string, now time.Time) (BoardDigestCard, error) {
 	d, err := r.CardDigest(ctx, taskID)
 	if err != nil {
 		return BoardDigestCard{}, err
@@ -174,7 +174,7 @@ func (r *Runner) boardCard(ctx context.Context, taskID string, now time.Time) (B
 // (PlanWaits) counted by status and its proofs by its newest revision, or
 // unreadable when that revision does not decode. A store read that fails
 // is the error.
-func (r *Runner) boardPlans(ctx context.Context, repository string) ([]BoardDigestPlan, error) {
+func (r *digest) boardPlans(ctx context.Context, repository string) ([]BoardDigestPlan, error) {
 	plans, err := r.store.OpenPlans(ctx, repository)
 	if err != nil {
 		return nil, err

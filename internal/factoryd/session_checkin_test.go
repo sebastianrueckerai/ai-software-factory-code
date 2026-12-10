@@ -833,7 +833,7 @@ func TestCheckinSessionHandoverNeedsItsNote(t *testing.T) {
 func TestCheckinCardFactsLeadsWithTheDigest(t *testing.T) {
 	g := skeletonRig(t)
 	facts := `{"budget_eur":5,"spent_eur":4.92,"attempt":5,"sessions":3}`
-	tools := &runnerTools{r: g.r, taskID: "t1410", facts: facts}
+	tools := &runnerTools{r: g.r.session, taskID: "t1410", facts: facts}
 	out, cut, err := tools.Tool(t.Context(), "card_facts", nil)
 	want := "#1410 · plan #1344 session-metrics · budget 5.00 spent 4.92 holds 0.00 EUR · in-review, approval\n" +
 		"   1 +0:00   filed by planner       → revision 2, depends on #1402 (done)\n" +
@@ -856,7 +856,7 @@ func TestCheckinCardFactsKeepsTheFactsWhenTheDigestFails(t *testing.T) {
 	g := skeletonRig(t)
 	g.r.objects = unreadable{g.r.objects, "sessions/t1410/timeline.jsonl"}
 	facts := `{"budget_eur":5}`
-	tools := &runnerTools{r: g.r, taskID: "t1410", facts: facts}
+	tools := &runnerTools{r: g.r.session, taskID: "t1410", facts: facts}
 	out, cut, err := tools.Tool(t.Context(), "card_facts", nil)
 	if want := "digest unreadable: read the timeline: s3 down\n\n" + facts; out != want || cut || err != nil {
 		t.Fatalf("card_facts = (%v, %v)\n%s\nwant\n%s", cut, err, out, want)
@@ -867,7 +867,7 @@ func TestCheckinCardFactsKeepsTheFactsWhenTheDigestFails(t *testing.T) {
 // digest lacks is an error the model reads. A parent session's step points at transcript_read.
 func TestCheckinCardStepReturnsOneStep(t *testing.T) {
 	g := skeletonRig(t)
-	tools := &runnerTools{r: g.r, taskID: "t1410", ask: &CheckInAsk{ParentSession: "s-1-41"}}
+	tools := &runnerTools{r: g.r.session, taskID: "t1410", ask: &CheckInAsk{ParentSession: "s-1-41"}}
 	out, cut, err := tools.Tool(t.Context(), "card_step", map[string]any{"step": 1.0})
 	want := "#1410 step 1 of 8 at 2026-11-01 00:00:00 UTC\n" +
 		"   1 +0:00   filed by planner       → revision 2, depends on #1402 (done)\n" +
@@ -898,7 +898,7 @@ func TestRunnerTools(t *testing.T) {
 	r := assemble(&runnerBase{kube: kube})
 	worker := &fakeWorkerEndpoint{status: http.StatusNoContent}
 	worker.start(t, r)
-	tools := &runnerTools{r: r, ns: "ns1", pod: "p1", token: "bearer-7",
+	tools := &runnerTools{r: r.session, ns: "ns1", pod: "p1", token: "bearer-7",
 		parent: []byte("alpha\nbeta\ngamma\n"), facts: `{"budget_eur":0.3,"spent_eur":0.05,"attempt":1,"sessions":3}`,
 		ask: &CheckInAsk{Gates: &GateResults{Pin: 7}}}
 	setTool := func(reply func(name string, args map[string]any) (int, string)) {

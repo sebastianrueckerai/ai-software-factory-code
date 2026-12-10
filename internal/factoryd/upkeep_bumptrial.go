@@ -317,7 +317,7 @@ func (t *taskRun) bumpRed(failed []FailedCheck) verdict {
 
 // BumpRed records failed, the checks of bump card taskID still red after
 // their one re-run, as the card's EventBumpRed, once.
-func (r *Runner) BumpRed(ctx context.Context, taskID string, failed []FailedCheck) error {
+func (r *upkeep) BumpRed(ctx context.Context, taskID string, failed []FailedCheck) error {
 	if _, ok, err := r.bumpRedChecks(ctx, taskID); err != nil || ok {
 		return err
 	}
@@ -326,7 +326,7 @@ func (r *Runner) BumpRed(ctx context.Context, taskID string, failed []FailedChec
 
 // bumpRedChecks are the checks bump card taskID closed on, ok false when
 // it recorded none.
-func (r *Runner) bumpRedChecks(ctx context.Context, taskID string) (checks []FailedCheck, ok bool, err error) {
+func (r *upkeep) bumpRedChecks(ctx context.Context, taskID string) (checks []FailedCheck, ok bool, err error) {
 	events, err := r.store.TaskEventsOfKind(ctx, taskID, EventBumpRed, 1)
 	if err != nil || len(events) == 0 {
 		return nil, false, err
@@ -348,7 +348,7 @@ func detailOf(e Event, key string, v any) error {
 
 // recordBumpFiled records the moves of f, a bump card not yet filed, as
 // the EventBumpFiled of its ID on project p.
-func (r *Runner) recordBumpFiled(ctx context.Context, p Project, f BumpFiled) error {
+func (r *upkeep) recordBumpFiled(ctx context.Context, p Project, f BumpFiled) error {
 	if r.timeline == nil || r.timeline.Events == nil {
 		return errors.New("the update's filing: this factoryd records no events")
 	}
@@ -359,7 +359,7 @@ func (r *Runner) recordBumpFiled(ctx context.Context, p Project, f BumpFiled) er
 
 // bumpFiled is bump card id as it was filed, ok false when no card of
 // that ID exists.
-func (r *Runner) bumpFiled(ctx context.Context, id string) (BumpFiled, bool, error) {
+func (r *upkeep) bumpFiled(ctx context.Context, id string) (BumpFiled, bool, error) {
 	t, ok, err := r.store.Task(ctx, id)
 	if err != nil || !ok {
 		return BumpFiled{}, false, err
@@ -383,7 +383,7 @@ func (r *Runner) bumpFiled(ctx context.Context, id string) (BumpFiled, bool, err
 // works from (BumpRun), in time zone loc: nil for a run whose card is a
 // routine card, filed by a factoryd from before the bump's loop, which ends
 // its run when it ends.
-func (r *Runner) bumpRunOf(ctx context.Context, rt policy.Routine, run RoutineRun, loc *time.Location) (*BumpRun, error) {
+func (r *upkeep) bumpRunOf(ctx context.Context, rt policy.Routine, run RoutineRun, loc *time.Location) (*BumpRun, error) {
 	t, ok, err := r.store.Task(ctx, run.TaskID)
 	if err != nil || !ok || t.Source != SourceBump {
 		return nil, err
@@ -400,7 +400,7 @@ func (r *Runner) bumpRunOf(ctx context.Context, rt policy.Routine, run RoutineRu
 // one this activity runs in, so the heal pass finds it when it ended
 // without ending the run (healBumpRuns). Outside an activity it records
 // nothing.
-func (r *Runner) loopHandover(ctx context.Context, project, routine string, run int) error {
+func (r *upkeep) loopHandover(ctx context.Context, project, routine string, run int) error {
 	if !activity.IsActivity(ctx) {
 		return nil
 	}
@@ -411,7 +411,7 @@ func (r *Runner) loopHandover(ctx context.Context, project, routine string, run 
 // BumpTrial files the trial card of group of run n of in's bump routine,
 // which moves the group alone from the current main and names combined,
 // the combined card's pull request (fileBump).
-func (r *Runner) BumpTrial(ctx context.Context, in RoutineRunInput, n int, group string, combined int64) (BumpFiled, error) {
+func (r *upkeep) BumpTrial(ctx context.Context, in RoutineRunInput, n int, group string, combined int64) (BumpFiled, error) {
 	rt, ok := r.cfg.Policy().Routine(in.Project, in.Routine)
 	if !ok {
 		return BumpFiled{}, terminalError("routine %s/%s is no longer in the configuration", in.Project, in.Routine)
@@ -424,7 +424,7 @@ func (r *Runner) BumpTrial(ctx context.Context, in RoutineRunInput, n int, group
 }
 
 // BumpCard reads bump card taskID for its run (BumpCard).
-func (r *Runner) BumpCard(ctx context.Context, taskID string) (BumpCard, error) {
+func (r *upkeep) BumpCard(ctx context.Context, taskID string) (BumpCard, error) {
 	t, ok, err := r.store.Task(ctx, taskID)
 	if err != nil || !ok {
 		return BumpCard{}, cmp.Or(err, terminalError("no bump card %s", taskID))
@@ -440,7 +440,7 @@ func (r *Runner) BumpCard(ctx context.Context, taskID string) (BumpCard, error) 
 // comment on its issue: the webhook then ends the card's run, which closes
 // its pull request, deletes its branch, leaves the merge queue and
 // withdraws an open approval. A card that ended closes nothing.
-func (r *Runner) BumpClose(ctx context.Context, taskID, why string) error {
+func (r *upkeep) BumpClose(ctx context.Context, taskID, why string) error {
 	t, ok, err := r.store.Task(ctx, taskID)
 	if err != nil || !ok || Final(t.Status) {
 		return err
@@ -454,7 +454,7 @@ func (r *Runner) BumpClose(ctx context.Context, taskID, why string) error {
 // spend of its cards, then one routine_ran event, whose poke is the report
 // when the routine tells the inbox. A run that ended already writes
 // nothing, so a second run of it pokes nobody twice.
-func (r *Runner) BumpReport(ctx context.Context, in RoutineRunInput, rep BumpReport) error {
+func (r *upkeep) BumpReport(ctx context.Context, in RoutineRunInput, rep BumpReport) error {
 	rt, ok := r.cfg.Policy().Routine(in.Project, in.Routine)
 	if !ok {
 		rt = policy.Routine{Name: in.Routine, Title: in.Routine}

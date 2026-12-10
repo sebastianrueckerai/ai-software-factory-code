@@ -67,7 +67,7 @@ func FollowFailedQuestion(in FollowMoveInput, f FollowFailure) HumanQuestion {
 // request when it stands open: a head that failed its checks, or one a human
 // never merged, is no one's to merge any more. The one card of the project
 // stands: a second failure while one is open files none.
-func (r *Runner) FollowFail(ctx context.Context, in FollowMoveInput, f FollowFailure) error {
+func (r *upkeep) FollowFail(ctx context.Context, in FollowMoveInput, f FollowFailure) error {
 	p, ok, err := r.Routines.Project(ctx, in.Project)
 	if err != nil || !ok {
 		return errors.Join(err, terminalError("move %s: no project %s in the store", in.Part, in.Project))
@@ -98,7 +98,7 @@ func (r *Runner) FollowFail(ctx context.Context, in FollowMoveInput, f FollowFai
 // another version, a target that has no attempt yet. It reports the close,
 // after which the routine's runs go on. A card whose move the factory could
 // not return stays: a human looks at the cluster first.
-func (r *Runner) followTargetGone(ctx context.Context, p Project, card Task) (bool, error) {
+func (r *upkeep) followTargetGone(ctx context.Context, p Project, card Task) (bool, error) {
 	c, err := r.store.NewestAskCase(ctx, card.ID)
 	if err != nil {
 		return false, err
@@ -131,7 +131,7 @@ func (r *Runner) followTargetGone(ctx context.Context, p Project, card Task) (bo
 // to a pull request of the bot, which is checked and merged as the move's
 // was, and Flux's statuses on the revert must be success. Held says the
 // repository and the cluster have the old versions again.
-func (r *Runner) FollowReturn(ctx context.Context, in FollowMoveInput, landed FollowLanded) (FollowReturned, error) {
+func (r *upkeep) FollowReturn(ctx context.Context, in FollowMoveInput, landed FollowLanded) (FollowReturned, error) {
 	repo, err := r.followRepo(ctx, in)
 	if err != nil {
 		return FollowReturned{}, err
@@ -160,7 +160,7 @@ func (r *Runner) FollowReturn(ctx context.Context, in FollowMoveInput, landed Fo
 // one of the target. A move that runs, or a part that is not behind any
 // more, answers a refusal that names it. The card closes once the new pull
 // request opens.
-func (r *Runner) RetryFollow(ctx context.Context, t Task) error {
+func (r *upkeep) RetryFollow(ctx context.Context, t Task) error {
 	if r.Follow == nil {
 		return errors.New("this factoryd runs no follow routine")
 	}
@@ -230,7 +230,7 @@ func (r *Runner) RetryFollow(ctx context.Context, t Task) error {
 // itself, so the factory's own gate approves the revert as it approves a
 // card's merge (factory-gate). Without a gate token the revert stops at
 // its pull request and why names it, because a merge would be refused.
-func (r *Runner) landRevert(ctx context.Context, repo Repo, commit, branch, title, body, role string, opened func(number int64)) (PullRequestRef, string, error) {
+func (r *upkeep) landRevert(ctx context.Context, repo Repo, commit, branch, title, body, role string, opened func(number int64)) (PullRequestRef, string, error) {
 	fork := r.forgejo.Fork(repo)
 	pr, err := r.forgejo.FindPullRequestByHead(ctx, repo.Owner, repo.Name, prBase, fork, branch)
 	if err != nil {
@@ -283,7 +283,7 @@ func (r *Runner) landRevert(ctx context.Context, repo Repo, commit, branch, titl
 // approveRevert is the gate's approval of a revert's pull request, which
 // main's one required approval asks for and a bot merge does not carry.
 // Why names what stands in the way, "" when the approval stands.
-func (r *Runner) approveRevert(ctx context.Context, repo Repo, pr PullRequestRef, subject string) string {
+func (r *upkeep) approveRevert(ctx context.Context, repo Repo, pr PullRequestRef, subject string) string {
 	p, ok, err := r.store.ProjectByRepository(ctx, repo.String())
 	if err != nil {
 		return "the project of " + repo.String() + " did not read: " + err.Error()

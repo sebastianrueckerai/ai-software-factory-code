@@ -13,27 +13,27 @@ import (
 
 // PgObjects exposes the runner's unexported objects, for the moved trip
 // tests that seed the timeline the runner reads.
-func (r *Runner) PgObjects() objects.ObjectStore { return r.objects }
+func (r *ladder) PgObjects() objects.ObjectStore { return r.objects }
 
 // PgSetObjects sets the runner's unexported objects, for the moved trip
 // test that takes its timeline down.
-func (r *Runner) PgSetObjects(o objects.ObjectStore) { r.objects = o }
+func (r *ladder) PgSetObjects(o objects.ObjectStore) { r.objects = o }
 
 // PgTripFacts runs the runner's unexported tripFacts, for the moved trip
 // tests that read the facts of the case a trip would open.
-func (r *Runner) PgTripFacts(ctx context.Context, t Task, head, model string) (CaseFacts, error) {
+func (r *ladder) PgTripFacts(ctx context.Context, t Task, head, model string) (CaseFacts, error) {
 	return r.tripFacts(ctx, t, head, model)
 }
 
 // PgRecord runs the runner's unexported record, for the moved trip tests
 // that write a timeline step themselves.
-func (r *Runner) PgRecord(ctx context.Context, taskID, step string, detail map[string]any) {
+func (r *ladder) PgRecord(ctx context.Context, taskID, step string, detail map[string]any) {
 	r.record(ctx, taskID, step, detail)
 }
 
 // PgRecommendation runs the runner's unexported recommendation, for the
 // moved trip tests that read what a hand-up recommends.
-func (r *Runner) PgRecommendation(t Task, up *HandUp) string {
+func (r *ladder) PgRecommendation(t Task, up *HandUp) string {
 	return r.recommendation(t, up)
 }
 
@@ -47,21 +47,21 @@ func PgRecommendedBy(up *HandUp) string { return recommendedBy(up) }
 
 // PgSetNow sets the runner's unexported clock, for the moved rung 1 tests
 // that move time past a step's bound.
-func (r *Runner) PgSetNow(now func() time.Time) { r.now = now }
+func (r *ladder) PgSetNow(now func() time.Time) { r.now = now }
 
 // PgSetWorkflows sets the runner's unexported cfg's workflow client, for
 // the moved rung 1 tests that script how a signal fails.
-func (r *Runner) PgSetWorkflows(w Workflows) { r.cfg.Workflows = w }
+func (r *ladder) PgSetWorkflows(w Workflows) { r.cfg.Workflows = w }
 
 // PgSessionParts runs the runner's unexported sessionParts, for the moved
 // rung 1 tests that read the words of a session draw.
-func (r *Runner) PgSessionParts(f CaseFacts, in ActInput) (before, after []string) {
+func (r *ladder) PgSessionParts(f CaseFacts, in ActInput) (before, after []string) {
 	return r.sessionParts(f, in)
 }
 
 // PgRungUp runs the runner's unexported rungUp, for the moved rung 1 test
 // that hands a case up from a rung that could not run.
-func (r *Runner) PgRungUp(ctx context.Context, t Task, c Case, f CaseFacts, stepID int64, out RungOutcome, decision, grounds, found string, did []CaseAction) {
+func (r *ladder) PgRungUp(ctx context.Context, t Task, c Case, f CaseFacts, stepID int64, out RungOutcome, decision, grounds, found string, did []CaseAction) {
 	r.rungUp(ctx, t, c, f, stepID, out, decision, grounds, found, did)
 }
 
@@ -94,18 +94,18 @@ func PgGit(ctx context.Context, dir, login string, args ...string) (string, erro
 
 // PgSessionNote runs the runner's unexported sessionNote, for the moved
 // rung 1 tests that read the note a session starts with.
-func (r *Runner) PgSessionNote(f CaseFacts, in ActInput) string { return r.sessionNote(f, in) }
+func (r *ladder) PgSessionNote(f CaseFacts, in ActInput) string { return r.sessionNote(f, in) }
 
 // PgReviewOfTheHead runs the runner's unexported reviewOfTheHead, for the
 // moved rung 1 test that pins which earlier review a head reuses.
-func (r *Runner) PgReviewOfTheHead(ctx context.Context, taskID, commit string, earlier []Review) (Review, bool) {
+func (r *ladder) PgReviewOfTheHead(ctx context.Context, taskID, commit string, earlier []Review) (Review, bool) {
 	return r.reviewOfTheHead(ctx, taskID, commit, earlier)
 }
 
 // PgCaseTools builds the case tools over r, t, f and repo, for the moved
 // rung 1 test that reads files through them.
 func PgCaseTools(r *Runner, t Task, f CaseFacts, repo Repo) *CaseTools {
-	return &CaseTools{r: r, t: t, f: f, repo: repo}
+	return &CaseTools{r: r.ladder, t: t, f: f, repo: repo}
 }
 
 // PgSetFacts sets the tools' unexported facts, for the moved rung 1 test

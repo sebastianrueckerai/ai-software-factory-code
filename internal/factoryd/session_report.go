@@ -86,7 +86,7 @@ func openReport(ctx context.Context, store Store, workflows Workflows, budget po
 // alone, as does a retry with too little time left for a session and a
 // filing that stands. A prover's summary is factoryd's, never the model's
 // words.
-func (r *Runner) RunReport(ctx context.Context, taskID, model string, pin int64, answers []string, roomWaited bool) (ReportResult, error) {
+func (r *session) RunReport(ctx context.Context, taskID, model string, pin int64, answers []string, roomWaited bool) (ReportResult, error) {
 	if roomWaited {
 		ctx = context.WithValue(ctx, roomWaitedKey{}, true)
 	}
@@ -231,7 +231,7 @@ func reportLatest(activityDeadline time.Time, room time.Duration) time.Time {
 // findings, a human's answers and extra, in the task's own sandbox: the read token on
 // the repository and the project's document repository, and on the bot's
 // fork when extra has branches to fetch; no push token.
-func (r *Runner) reportSession(ctx context.Context, t Task, repo Repo, model, standing, step string, pin int64, guide string, findings, answers []string, extra reportExtra) (end reportEnd, err error) {
+func (r *session) reportSession(ctx context.Context, t Task, repo Repo, model, standing, step string, pin int64, guide string, findings, answers []string, extra reportExtra) (end reportEnd, err error) {
 	s := sessionSpec{id: newID("s-"), owner: r.ownerID(), model: model, repo: repo, startRef: t.SHA, step: step, report: true, guide: guide, standing: standing, findings: findings, answers: answers, planner: slices.Contains(plannerSteps, step),
 		branches: extra.branches, record: extra.record, directories: extra.directories, memory: extra.memory}
 	v, err := r.pinnedVersion(ctx, pin)
@@ -368,7 +368,7 @@ func (r *Runner) reportSession(ctx context.Context, t Task, repo Repo, model, st
 
 // reportOf opens t's report task of source, an analyzer session at t's
 // commit, and waits until it is final.
-func (r *Runner) reportOf(ctx context.Context, t Task, source string) (Task, error) {
+func (r *session) reportOf(ctx context.Context, t Task, source string) (Task, error) {
 	return awaitReport(ctx, r.store, r.cfg.Workflows, r.cfg.Policy().Document.Budget, r.cfg.ChecksPoll, t, source)
 }
 
@@ -407,7 +407,7 @@ func awaitReport(ctx context.Context, store Store, workflows Workflows, budget p
 // screening report task, waits for it and reads its verdict. A suspect
 // verdict, or a screening that did not end done, is an alert of kind
 // screening, judged when a human decides.
-func (r *Runner) Screen(ctx context.Context, taskID string) (ScreenResult, error) {
+func (r *session) Screen(ctx context.Context, taskID string) (ScreenResult, error) {
 	defer beatUntilDone(ctx, "screening")()
 	t, _, err := r.task(ctx, taskID)
 	if err != nil {
@@ -434,7 +434,7 @@ func (r *Runner) Screen(ctx context.Context, taskID string) (ScreenResult, error
 
 // JudgeScreening sets the verdict of the task's open screening alert: real
 // when a human closed the issue, noise when one let the task run.
-func (r *Runner) JudgeScreening(ctx context.Context, taskID, verdict string) error {
+func (r *session) JudgeScreening(ctx context.Context, taskID, verdict string) error {
 	return r.store.JudgeTaskAlerts(ctx, taskID, AlertScreening, verdict, "human")
 }
 
@@ -465,7 +465,7 @@ func parseScreening(text string) ScreenResult {
 // planner step's in the plan draft (FilePart), a coding session's
 // reproduction on its task (fileRepro). The findings are
 // why a filing is refused, none when it is stored.
-func (r *Runner) FileAnswer(ctx context.Context, taskID, tool string, raw json.RawMessage) ([]string, error) {
+func (r *session) FileAnswer(ctx context.Context, taskID, tool string, raw json.RawMessage) ([]string, error) {
 	t, _, err := r.task(ctx, taskID)
 	if err != nil {
 		return nil, err
@@ -505,7 +505,7 @@ func (r *Runner) FileAnswer(ctx context.Context, taskID, tool string, raw json.R
 // last filing standing. A command is checked as the issue's is at intake,
 // and only a card an alert filed takes one: every other card's gate runs
 // its issue's command or none.
-func (r *Runner) fileRepro(ctx context.Context, t Task, raw json.RawMessage) ([]string, error) {
+func (r *session) fileRepro(ctx context.Context, t Task, raw json.RawMessage) ([]string, error) {
 	const tool = policy.ToolFileRepro
 	if t.Status != "running" {
 		return []string{tool + ": the task is " + t.Status + ", not running"}, nil
@@ -661,7 +661,7 @@ type answerInput struct {
 // a verdict is suspect, and a suspect verdict opens the task's screening
 // alert; a failed call is an error, retried, which the workflow takes as
 // suspect.
-func (r *Runner) ScreenAnswer(ctx context.Context, taskID, text, question string, pin, comment int64) (ScreenResult, error) {
+func (r *session) ScreenAnswer(ctx context.Context, taskID, text, question string, pin, comment int64) (ScreenResult, error) {
 	defer beatUntilDone(ctx, "screening")()
 	t, _, err := r.task(ctx, taskID)
 	if err != nil {
@@ -692,7 +692,7 @@ func (r *Runner) ScreenAnswer(ctx context.Context, taskID, text, question string
 	if err != nil {
 		return ScreenResult{}, err
 	}
-	v, by, err := labelAnswer[ScreenedAnswer](ctx, r, t, pinned.Limits.SupervisorTimeout, system, screenChoices,
+	v, by, err := labelAnswer[ScreenedAnswer](ctx, r.runnerBase, t, pinned.Limits.SupervisorTimeout, system, screenChoices,
 		answerInput{Repository: t.Repository, Question: question, Answer: open + "\n" + text + "\n" + closing})
 	var refusal *policy.Refusal
 	var bad *badAnswerError

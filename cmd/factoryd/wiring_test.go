@@ -47,9 +47,12 @@ func TestWiringBuildsThePollerAsMainDoes(t *testing.T) {
 		t.Fatalf("OpenStore: %v", err)
 	}
 	defer store.Close()
-	var runner *factoryd.Runner // no card to end: never called
+	end := func(context.Context, string, int64) error { // no card to end
+		t.Fatal("the tick ended a card on an empty fixture")
+		return nil
+	}
 	p := newChainPoller(&factoryd.Forgejo{}, store, func() policy.Version { return policy.Version{} }, factoryd.BoundedWorkflows{},
-		nil, factoryd.Repo{}, runner.EndCovered)
+		nil, factoryd.Repo{}, end)
 	if err := p.Tick(ctx); err != nil {
 		t.Fatalf("tick: %v", err)
 	}

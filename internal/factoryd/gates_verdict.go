@@ -556,7 +556,7 @@ func revertedIn(mark string) map[string]bool {
 // planCloseOpen reads plan t's newest revision and the criteria open to
 // its close (closeOpen), and refuses a close that needs an approver or a
 // note it lacks. Only a person who is an approver waives criteria.
-func (r *Runner) planCloseOpen(ctx context.Context, t Task, by, note string, approver bool) (p Plan, open []PlanCriterion, home string, err error) {
+func (r *gates) planCloseOpen(ctx context.Context, t Task, by, note string, approver bool) (p Plan, open []PlanCriterion, home string, err error) {
 	switch rev, ok, err := r.store.PlanRevision(ctx, t.ID, 0); {
 	case err != nil:
 		return p, nil, "", err
@@ -579,7 +579,7 @@ func (r *Runner) planCloseOpen(ctx context.Context, t Task, by, note string, app
 
 // closablePlan reads plan id and refuses what no Close takes: a card that is
 // no plan at rest, and a note beyond the limit.
-func (r *Runner) closablePlan(ctx context.Context, id, note string) (Task, error) {
+func (r *gates) closablePlan(ctx context.Context, id, note string) (Task, error) {
 	t, ok, err := r.store.Task(ctx, id)
 	if err != nil {
 		return t, fmt.Errorf("plan %s: %w", id, err)
@@ -599,7 +599,7 @@ func (r *Runner) closablePlan(ctx context.Context, id, note string) (Task, error
 // alike: the plan is at rest, the note fits, the plan_closed row does not
 // stand (a failed card whose row stands is ended by the Close, endFailed),
 // and an approver, a person, with a note answers for open criteria.
-func (r *Runner) closeGate(ctx context.Context, id, by, note string, approver bool) (t Task, endFailed bool, err error) {
+func (r *gates) closeGate(ctx context.Context, id, by, note string, approver bool) (t Task, endFailed bool, err error) {
 	if t, err = r.closablePlan(ctx, id, note); err != nil {
 		return t, false, err
 	}
@@ -620,7 +620,7 @@ func (r *Runner) closeGate(ctx context.Context, id, by, note string, approver bo
 // id now, by the same refusals (closeGate) and without writing: the
 // console asks before it removes the issue's dependencies, so a refused
 // Close changes nothing.
-func (r *Runner) CheckClosePlan(ctx context.Context, id, by, note string, approver bool) error {
+func (r *gates) CheckClosePlan(ctx context.Context, id, by, note string, approver bool) error {
 	_, _, err := r.closeGate(ctx, id, by, strings.TrimSpace(note), approver)
 	return err
 }
@@ -637,7 +637,7 @@ func (r *Runner) CheckClosePlan(ctx context.Context, id, by, note string, approv
 // It reports how many criteria it waived, the words the close says on the
 // plan's issue and whether the plan holds a merge. The caller closes the
 // issue afterwards.
-func (r *Runner) CloseHeldPlan(ctx context.Context, id, by, note string, approver bool) (waived int, words string, merged bool, err error) {
+func (r *gates) CloseHeldPlan(ctx context.Context, id, by, note string, approver bool) (waived int, words string, merged bool, err error) {
 	note = strings.TrimSpace(note)
 	t, endFailed, err := r.closeGate(ctx, id, by, note, approver)
 	if err != nil {
@@ -1140,7 +1140,7 @@ func mergedSince(ctx context.Context, store planGateReader, cards []Task, at tim
 // withdrawOffMain withdraws every row of plan p's criteria on card home
 // that stands on no approver's row, before a run on main writes the rows
 // that judge it, and says so on the plan's timeline.
-func (r *Runner) withdrawOffMain(ctx context.Context, plan string, p Plan, home string) error {
+func (r *gates) withdrawOffMain(ctx context.Context, plan string, p Plan, home string) error {
 	rows, err := r.store.CriteriaVerdicts(ctx, home)
 	if err != nil {
 		return err
@@ -1284,7 +1284,7 @@ func verdictHome(ctx context.Context, store interface {
 // unjudgedCriteria are the criteria of task t's plan revision that no
 // verdict row holds where they stand (verdictHome) when t is the
 // integration key's card; none for any other card.
-func (r *Runner) unjudgedCriteria(ctx context.Context, t Task) ([]PlanCriterion, error) {
+func (r *gates) unjudgedCriteria(ctx context.Context, t Task) ([]PlanCriterion, error) {
 	cc := r.criteriaContext(ctx, t)
 	if cc == nil || roleOf(cc.plan, t.PlanKey) != RoleIntegration {
 		return nil, nil
@@ -1317,7 +1317,7 @@ func citing(p Plan, id string) []string {
 // no criterion, and hands each criterion whose standing row on the
 // integration card is unmet and that no card of p, the newest revision,
 // cites to the planner as a delta due.
-func (r *Runner) reviewCriteriaStep(ctx context.Context, t Task, p Plan, revision, round int) {
+func (r *gates) reviewCriteriaStep(ctx context.Context, t Task, p Plan, revision, round int) {
 	planned := map[string]bool{}
 	for _, c := range p.Cards {
 		planned[c.Key] = true
@@ -1401,7 +1401,7 @@ const (
 // as a refused attempt; any other failed call stays due and the next pass
 // tries again. ctx is the round's own context (draftDue), which covers its
 // calls and its writes.
-func (r *Runner) draftDelta(ctx context.Context, t Task, repo Repo, dues []PlanCatch) {
+func (r *gates) draftDelta(ctx context.Context, t Task, repo Repo, dues []PlanCatch) {
 	p, revision, err := planOfStore(ctx, r.store, t.ID, "")
 	if err != nil {
 		log.Printf("plan %s: the delta round: %v", t.ID, err)
@@ -1614,7 +1614,7 @@ func judgeDelta(p Plan, key string, answer DeltaAnswer, shape policy.PlanShape, 
 
 // refuseDelta marks the dues refused and says so on the plan's issue: the
 // human grants again or waives.
-func (r *Runner) refuseDelta(ctx context.Context, t Task, repo Repo, dues []PlanCatch, why string) {
+func (r *gates) refuseDelta(ctx context.Context, t Task, repo Repo, dues []PlanCatch, why string) {
 	_, revision, err := planOfStore(ctx, r.store, t.ID, "")
 	if err != nil {
 		log.Printf("plan %s: the refused delta: %v", t.ID, err)
@@ -1627,7 +1627,7 @@ func (r *Runner) refuseDelta(ctx context.Context, t Task, repo Repo, dues []Plan
 
 // markCatches writes the marker kind over the dues, so a due the round
 // answered never runs again.
-func (r *Runner) markCatches(ctx context.Context, id string, revision int, kind string, dues []PlanCatch) {
+func (r *gates) markCatches(ctx context.Context, id string, revision int, kind string, dues []PlanCatch) {
 	var details []string
 	for _, d := range dues {
 		details = append(details, d.Detail)
@@ -1676,7 +1676,7 @@ type CriteriaSpec struct {
 
 // planClosed says plan id has its plan_closed row, the fact the open
 // groups read. A failed read counts as closed until the next pass.
-func (r *Runner) planClosed(ctx context.Context, id string) bool {
+func (r *gates) planClosed(ctx context.Context, id string) bool {
 	_, closed, err := r.store.PlanClosed(ctx, id)
 	if err != nil {
 		log.Printf("plan %s: the close row: %v", id, err)
@@ -1691,7 +1691,7 @@ func (r *Runner) planClosed(ctx context.Context, id string) bool {
 // planner runs or is to run. It reads the plan's timeline, so each caller
 // asks it right before it acts. A failed read counts as under replan
 // until the next pass.
-func (r *Runner) planAtRest(ctx context.Context, t Task) bool {
+func (r *gates) planAtRest(ctx context.Context, t Task) bool {
 	if !Final(t.Status) {
 		return false
 	}
@@ -1717,7 +1717,7 @@ func (r *Runner) planAtRest(ctx context.Context, t Task) bool {
 // gate runs is left alone until the run ends: its rows are being written.
 // A row settles a criterion only while the rows judge main (planGate),
 // an approver's row always.
-func (r *Runner) planCloseCheck(ctx context.Context, parent string) {
+func (r *gates) planCloseCheck(ctx context.Context, parent string) {
 	if r.gateRunning(parent) {
 		return
 	}
@@ -1903,7 +1903,7 @@ func (r *Runner) planCloseCheck(ctx context.Context, parent string) {
 // with words that say so and records plan_closed (closePlan), then moves
 // the plan card to closed. A close whose record does not stand ends
 // nothing, and the next pass tries again.
-func (r *Runner) endUndelivered(ctx context.Context, t Task, repo Repo, p Plan) {
+func (r *gates) endUndelivered(ctx context.Context, t Task, repo Repo, p Plan) {
 	if !r.planAtRest(ctx, t) {
 		return
 	}
@@ -1939,7 +1939,7 @@ const undelivered = "every card closed without a merge"
 // set of open promises and of those met on main, unless that ask
 // was withdrawn, and its issue hears the same words once; the live ask of
 // an older set gives way to it.
-func (r *Runner) holdPlan(ctx context.Context, t Task, repo Repo, open, waives []PlanCriterion) {
+func (r *gates) holdPlan(ctx context.Context, t Task, repo Repo, open, waives []PlanCriterion) {
 	c, opened, err := holdPlanAsk(ctx, r.store, r.timeline, r.Scrub, func(s string) string { return r.untrusted(t, s) }, t, open, waives)
 	if err != nil {
 		log.Printf("plan %s: the hold's ask: %v", t.ID, err)
@@ -2053,7 +2053,7 @@ func ownRuns(runs []Event) []Event {
 
 // askedRuns are the runs of plan id's tests on card task a human asked
 // for, newest first.
-func (r *Runner) askedRuns(ctx context.Context, id, task string) ([]Event, error) {
+func (r *gates) askedRuns(ctx context.Context, id, task string) ([]Event, error) {
 	rows, err := gateRunsOf(ctx, r.store, id, task)
 	return slices.DeleteFunc(rows, func(e Event) bool { return e.Detail["by"] == nil }), err
 }
@@ -2129,7 +2129,7 @@ func (g planGate) due() bool {
 // gateWanted tells whether plan p's criteria gate runs now: it may run
 // (gateMayRun) on the criteria no row of rows settles, or, while a rerun
 // row stands, on those that stand open, and it is due.
-func (r *Runner) gateWanted(ctx context.Context, plan Task, p Plan, rows []CriterionVerdict, g planGate) (bool, error) {
+func (r *gates) gateWanted(ctx context.Context, plan Task, p Plan, rows []CriterionVerdict, g planGate) (bool, error) {
 	judge := neverJudged(p, rows)
 	if gateRan(g.runs, gateRerun) {
 		judge = openCriteria(p, rows)
@@ -2145,7 +2145,7 @@ func (r *Runner) gateWanted(ctx context.Context, plan Task, p Plan, rows []Crite
 // every card of the plan is final (g), a failed one too, and one of them
 // did not close without a merge (deliveredNothing). A read that fails is
 // an error: the gate waits and no ask opens.
-func (r *Runner) gateMayRun(ctx context.Context, plan Task, judge []PlanCriterion, g planGate) (bool, error) {
+func (r *gates) gateMayRun(ctx context.Context, plan Task, judge []PlanCriterion, g planGate) (bool, error) {
 	gate, _ := judgeIDs(judge)
 	if len(gate) == 0 || plan.Status == "closed" || !Final(plan.Status) ||
 		slices.ContainsFunc(g.cards, func(c Task) bool { return !Final(c.Status) }) || deliveredNothing(g.cards) {
@@ -2176,7 +2176,7 @@ const criteriaRerunHold = criteriaGateBound + time.Minute
 // case until the gate's outcome can stand. While the gate runs or waits in its queue for the
 // plan, it holds the case again. It answers whether it holds the case; a
 // read that fails is its error, which hands the case up.
-func (r *Runner) rerunCriteriaGate(ctx context.Context, c Case) (bool, error) {
+func (r *gates) rerunCriteriaGate(ctx context.Context, c Case) (bool, error) {
 	hold := func() (bool, error) {
 		until := r.Clock().Add(criteriaRerunHold)
 		return true, r.store.SetCaseWake(ctx, c.ID, 0, c.WakeOn, &until)
@@ -2231,7 +2231,7 @@ func (r *Runner) rerunCriteriaGate(ctx context.Context, c Case) (bool, error) {
 }
 
 // queueTests hands plan id's untested promises to the criteria gate pass.
-func (r *Runner) queueTests(id string) {
+func (r *gates) queueTests(id string) {
 	r.gateMu.Lock()
 	defer r.gateMu.Unlock()
 	if !slices.Contains(r.testRuns, id) {
@@ -2240,7 +2240,7 @@ func (r *Runner) queueTests(id string) {
 }
 
 // gateRunning tells whether plan id's criteria gate runs in this process.
-func (r *Runner) gateRunning(id string) bool {
+func (r *gates) gateRunning(id string) bool {
 	r.gateMu.Lock()
 	defer r.gateMu.Unlock()
 	return r.gateRun == id
@@ -2248,14 +2248,14 @@ func (r *Runner) gateRunning(id string) bool {
 
 // gateBusy tells whether plan id's criteria gate runs in this process or
 // waits in its queue.
-func (r *Runner) gateBusy(id string) bool {
+func (r *gates) gateBusy(id string) bool {
 	r.gateMu.Lock()
 	defer r.gateMu.Unlock()
 	return r.gateRun == id || slices.Contains(r.gateQueue, id)
 }
 
 // queueGate hands plan id to the criteria gate pass.
-func (r *Runner) queueGate(id string) {
+func (r *gates) queueGate(id string) {
 	r.gateMu.Lock()
 	defer r.gateMu.Unlock()
 	if !slices.Contains(r.gateQueue, id) {
@@ -2268,7 +2268,7 @@ func (r *Runner) queueGate(id string) {
 // each on a context of its own under the gate's bound: a gate that
 // outlasts the criteria pass finishes here. A run starts only while a
 // whole one still fits the pass.
-func (r *Runner) CriteriaGatePass(ctx context.Context) {
+func (r *gates) CriteriaGatePass(ctx context.Context) {
 	r.gateMu.Lock()
 	queue, asked := slices.Sorted(slices.Values(r.gateQueue)), r.testRuns
 	r.gateQueue, r.testRuns = nil, nil
@@ -2303,7 +2303,7 @@ func (r *Runner) CriteriaGatePass(ctx context.Context) {
 // policy's) records no_room and the human is asked. A cut run runs once
 // more on a later pass; an unreadable head is cut only when Forgejo
 // refuses it for good.
-func (r *Runner) runCriteriaGate(ctx context.Context, id string) {
+func (r *gates) runCriteriaGate(ctx context.Context, id string) {
 	// the outcome must outlive the pass: the gate runs detached
 	rctx := context.WithoutCancel(ctx)
 	var p Plan
@@ -2447,7 +2447,7 @@ type tryWaits struct {
 func (e *tryWaits) Error() string { return "the required checks were still running" }
 
 // recordTry records try's outcome at commit, why it stopped for a cut.
-func (r *Runner) recordTry(ctx context.Context, try gateTry, outcome, commit, why string) {
+func (r *gates) recordTry(ctx context.Context, try gateTry, outcome, commit, why string) {
 	r.timeline.recordEvent(ctx, try.plan.ID, EventCriteriaGateRun, try.detail(outcome, commit, why))
 }
 
@@ -2473,7 +2473,7 @@ func (try gateTry) detail(outcome, commit, why string) map[string]any {
 // and the audit do. A raise past the card's ceiling (its own, else the
 // policy's) records no_room; a raise that fails cuts a human's try with
 // why, and leaves the factory's own to the next pass.
-func (r *Runner) fundTry(ctx context.Context, try gateTry, commit string) bool {
+func (r *gates) fundTry(ctx context.Context, try gateTry, commit string) bool {
 	v := r.cfg.Policy()
 	_, project, _ := v.ProjectOf(try.plan.Repository)
 	raise := policy.CeilMicro(v.Document.Limits.GateReserve() - try.card.Left())
@@ -2502,7 +2502,7 @@ func (r *Runner) fundTry(ctx context.Context, try gateTry, commit string) bool {
 // fresh one; then ran, an end on checks still running (tryWaits), or cut
 // with why it stopped. The plan's gate runs in this process meanwhile
 // (gateRunning).
-func (r *Runner) runTry(ctx context.Context, try *gateTry, commit string, run func(context.Context) error) {
+func (r *gates) runTry(ctx context.Context, try *gateTry, commit string, run func(context.Context) error) {
 	id := try.plan.ID
 	r.gateMu.Lock()
 	r.gateRun = id
@@ -2551,7 +2551,7 @@ func (r *Runner) runTry(ctx context.Context, try *gateTry, commit string, run fu
 // the next pass closes again; one that fails after it is the heal pass's
 // to finish. A close whose row failed runs again on the next pass; the
 // issue still hears of it once.
-func (r *Runner) closePlan(ctx context.Context, t Task, repo Repo, criteria int, comment string) {
+func (r *gates) closePlan(ctx context.Context, t Task, repo Repo, criteria int, comment string) {
 	if t.IssueNumber != 0 && !r.closePlanIssue(ctx, t, repo, comment) {
 		return
 	}
@@ -2566,7 +2566,7 @@ func (r *Runner) closePlan(ctx context.Context, t Task, repo Repo, criteria int,
 // the ladder and rests at the human, naming Retry and Close. A case of
 // another card, or of none (failed's zero Task), ends: the plan no longer
 // waits on it.
-func (r *Runner) ownFailedCard(ctx context.Context, t Task, failed Task) {
+func (r *gates) ownFailedCard(ctx context.Context, t Task, failed Task) {
 	open, err := r.store.OpenCasesOf(ctx, t.ID)
 	if err != nil {
 		log.Printf("plan %s: the cases of its wait: %v", t.ID, err)
@@ -2596,7 +2596,7 @@ func (r *Runner) ownFailedCard(ctx context.Context, t Task, failed Task) {
 // closePlanIssue closes plan t's issue for closePlan and answers whether
 // the close stands: done, or recorded for the heal pass. An issue Forgejo
 // no longer has stands closed.
-func (r *Runner) closePlanIssue(ctx context.Context, t Task, repo Repo, comment string) bool {
+func (r *gates) closePlanIssue(ctx context.Context, t Task, repo Repo, comment string) bool {
 	closed, err := r.forgejo.IssueClosed(ctx, repo.Owner, repo.Name, t.IssueNumber)
 	switch {
 	case forgejoTerminal(err):
@@ -2628,7 +2628,7 @@ var criteriaKinds = []string{ApprovalCriteria, ApprovalCriteriaRerun}
 // openGap opens the plan's criteria approval once per shape of gap, while
 // the plan is at rest: open are criteria whose rows say not met, as spec
 // counts them.
-func (r *Runner) openGap(ctx context.Context, t Task, spec CriteriaSpec, open []PlanCriterion, integration Task) {
+func (r *gates) openGap(ctx context.Context, t Task, spec CriteriaSpec, open []PlanCriterion, integration Task) {
 	ids, lines := criteriaLines(open, "")
 	spec.Criteria = ids
 	r.openPlanAsk(ctx, t, ApprovalCriteria, spec, CriteriaGapReason(ids),
@@ -2651,7 +2651,7 @@ func promiseIDs(cs []PlanCriterion) []string {
 // those whose rows say not met, named beside them; spec counts them and
 // names those a run can check; runs the gate's runs for the plan's cards
 // as they stand.
-func (r *Runner) askRerun(ctx context.Context, t Task, spec CriteriaSpec, never, unmet []PlanCriterion, integration Task, runs []Event) {
+func (r *gates) askRerun(ctx context.Context, t Task, spec CriteriaSpec, never, unmet []PlanCriterion, integration Task, runs []Event) {
 	gate, human := byJudge(never)
 	var parts []string
 	if gate != "" {
@@ -2738,7 +2738,7 @@ func asksFor(q ApprovalRequest, ids []string) bool {
 // decisions read, why no test ran, the promises it asks about and those a
 // run can check, and carries comment, which its case's face posts on the
 // plan's issue once the case reaches the human.
-func (r *Runner) openPlanAsk(ctx context.Context, t Task, kind string, spec CriteriaSpec, reason, comment string, integration Task) {
+func (r *gates) openPlanAsk(ctx context.Context, t Task, kind string, spec CriteriaSpec, reason, comment string, integration Task) {
 	if due, err := r.undraftedDues(ctx, t.ID); err != nil || len(due) > 0 {
 		if err != nil {
 			log.Printf("plan %s: the gap check: %v", t.ID, err)
@@ -2787,7 +2787,7 @@ func (r *Runner) openPlanAsk(ctx context.Context, t Task, kind string, spec Crit
 // judged yet, the plan's count, and those a run can check. A request asked
 // before its case held them, or whose rows or proofs moved since, reads
 // them.
-func (r *Runner) promisesNow(ctx context.Context, t Task, q ApprovalRequest, spec CriteriaSpec) {
+func (r *gates) promisesNow(ctx context.Context, t Task, q ApprovalRequest, spec CriteriaSpec) {
 	cases, err := r.store.OpenCasesOf(ctx, t.ID)
 	if err != nil {
 		log.Printf("plan %s: the promises its ask names: %v", t.ID, err)
@@ -2820,7 +2820,7 @@ func (r *Runner) promisesNow(ctx context.Context, t Task, q ApprovalRequest, spe
 // ended with a criterion still open, starts the next round of a plan whose round is
 // over. It makes no model call: the delta rounds run in DeltaPass. First
 // it opens the provers due (proverPass).
-func (r *Runner) CriteriaPass(ctx context.Context) {
+func (r *gates) CriteriaPass(ctx context.Context) {
 	r.proverPass(ctx)
 	finish, err := r.store.PlanClosesToFinish(ctx)
 	if err != nil {
@@ -2841,7 +2841,7 @@ func (r *Runner) CriteriaPass(ctx context.Context) {
 // (draftDue). A pass starts after the plan the last one ended on, so a
 // plan whose round stays due does not hold back the rest. The first round
 // always starts; a later one only while a whole round still fits the pass.
-func (r *Runner) DeltaPass(ctx context.Context) {
+func (r *gates) DeltaPass(ctx context.Context) {
 	parents := r.criteriaParents(ctx)
 	start := slices.IndexFunc(parents, func(id string) bool { return id > r.deltaLast })
 	if start < 0 {
@@ -2868,12 +2868,12 @@ const deltaWrites = time.Minute
 
 // deltaRoundBound is a delta round's bound: deltaAttempts calls at the
 // pinned supervisor timeout, plus its writes.
-func (r *Runner) deltaRoundBound() time.Duration {
+func (r *gates) deltaRoundBound() time.Duration {
 	return deltaAttempts*r.cfg.Policy().Document.Limits.SupervisorTimeout + deltaWrites
 }
 
 // DeltaPassBound is the delta pass's bound: one round and a minute.
-func (r *Runner) DeltaPassBound() time.Duration { return r.deltaRoundBound() + time.Minute }
+func (r *gates) DeltaPassBound() time.Duration { return r.deltaRoundBound() + time.Minute }
 
 // criteriaParents are the plans the criteria and delta passes visit, in id
 // order: the plans with verdict rows, those of the open groups, those
@@ -2884,7 +2884,7 @@ func (r *Runner) DeltaPassBound() time.Duration { return r.deltaRoundBound() + t
 // leaves it no row. A plan closed with no such run is visited only for its
 // verdict rows, its open group or its rounds still to plan: no run
 // withdrew its rows.
-func (r *Runner) criteriaParents(ctx context.Context) []string {
+func (r *gates) criteriaParents(ctx context.Context) []string {
 	ids, err := r.store.CriteriaVerdictTasks(ctx)
 	if err != nil {
 		log.Printf("criteria pass: the verdict tasks: %v", err)
@@ -2933,7 +2933,7 @@ func (r *Runner) criteriaParents(ctx context.Context) []string {
 // and closes, and the card ends closed, for the words or for the factory
 // (answerReason). A words post that fails
 // leaves the issue open and the close to the next pass.
-func (r *Runner) finishPlanClose(ctx context.Context, id, words string) {
+func (r *gates) finishPlanClose(ctx context.Context, id, words string) {
 	t, repo, err := r.task(ctx, id)
 	if err != nil {
 		log.Printf("plan %s: finish its close: %v", id, err)
@@ -2957,7 +2957,7 @@ func (r *Runner) finishPlanClose(ctx context.Context, id, words string) {
 
 // undraftedDues are the plan's delta dues, in detail order: the delta
 // catches no filed or refused catch marks.
-func (r *Runner) undraftedDues(ctx context.Context, parent string) ([]PlanCatch, error) {
+func (r *gates) undraftedDues(ctx context.Context, parent string) ([]PlanCatch, error) {
 	catches, err := r.store.PlanCatches(ctx, parent)
 	if err != nil {
 		return nil, err
@@ -2983,7 +2983,7 @@ func (r *Runner) undraftedDues(ctx context.Context, parent string) ([]PlanCatch,
 
 // draftDue drafts the plan's unanswered delta dues: the delta catches no
 // filed or refused catch marks.
-func (r *Runner) draftDue(ctx context.Context, parent string) bool {
+func (r *gates) draftDue(ctx context.Context, parent string) bool {
 	due, err := r.undraftedDues(ctx, parent)
 	if err != nil {
 		log.Printf("plan %s: the delta dues: %v", parent, err)
@@ -3020,7 +3020,7 @@ type criteriaContext struct {
 // criteriaContext of task t, nil when its review answers no criteria: a
 // plan child of a plan without criteria, or a card whose review sees only
 // its own part of the feature.
-func (r *Runner) criteriaContext(ctx context.Context, t Task) *criteriaContext {
+func (r *gates) criteriaContext(ctx context.Context, t Task) *criteriaContext {
 	if !t.PlanCard() {
 		return nil
 	}

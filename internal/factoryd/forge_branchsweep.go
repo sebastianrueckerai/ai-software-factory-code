@@ -19,7 +19,7 @@ const BranchRetention = 30 * 24 * time.Hour
 // of plans that closed (plan_closed) as long ago. Finish keeps the branch
 // of a card whose work never merged. One project's error does not stop the
 // others.
-func (r *Runner) SweepBranches(ctx context.Context, now time.Time) error {
+func (r *forge) SweepBranches(ctx context.Context, now time.Time) error {
 	var errs []error
 	for name, p := range r.cfg.Policy().Tree.Projects {
 		if err := r.sweepProjectBranches(ctx, p.Repository, now); err != nil {
@@ -29,7 +29,7 @@ func (r *Runner) SweepBranches(ctx context.Context, now time.Time) error {
 	return errors.Join(errs...)
 }
 
-func (r *Runner) sweepProjectBranches(ctx context.Context, repository string, now time.Time) error {
+func (r *forge) sweepProjectBranches(ctx context.Context, repository string, now time.Time) error {
 	repo, err := SplitRepo(repository)
 	if err != nil {
 		return err
@@ -62,7 +62,7 @@ func (r *Runner) sweepProjectBranches(ctx context.Context, repository string, no
 // branchOutlived tells whether fork branch name has outlived
 // BranchRetention: a card's factory/<id> since the card ended, a plan's
 // salvage/<plan> since the plan closed.
-func (r *Runner) branchOutlived(ctx context.Context, name string, now time.Time) (bool, error) {
+func (r *forge) branchOutlived(ctx context.Context, name string, now time.Time) (bool, error) {
 	if plan, salvage := strings.CutPrefix(name, "salvage/"); salvage {
 		at, closed, err := r.store.PlanClosed(ctx, plan)
 		return closed && now.Sub(at) >= BranchRetention, err

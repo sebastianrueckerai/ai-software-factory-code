@@ -51,7 +51,7 @@ func noRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastRe
 // /message, which builds the prompt again and hands it to the harness.
 // The worker's 501 is harness.ErrNotSupported, its 409 (the session has
 // ended) harness.ErrNotRunning.
-func (r *Runner) messageWorker(ctx context.Context, ns, pod, token string, p prompts.Prompt) error {
+func (r *messenger) messageWorker(ctx context.Context, ns, pod, token string, p prompts.Prompt) error {
 	return r.postWorker(ctx, ns, pod, token, "/message", map[string]string{"step": p.Step(), "text": p.Facts()})
 }
 
@@ -67,7 +67,7 @@ func (r *Runner) messageWorker(ctx context.Context, ns, pod, token string, p pro
 // and the ask's ordinal keys minted, so the window's paced re-ask lines
 // re-post the same token instead of minting again. The worker's 409 (no
 // push waits) is harness.ErrNotRunning.
-func (r *Runner) answerPush(ctx context.Context, t Task, s sessionSpec, ns, pod string, minted map[int]string, ask harness.PushRequest) error {
+func (r *messenger) answerPush(ctx context.Context, t Task, s sessionSpec, ns, pod string, minted map[int]string, ask harness.PushRequest) error {
 	if s.report {
 		return errors.New("a report session pushes nothing")
 	}
@@ -92,7 +92,7 @@ func (r *Runner) answerPush(ctx context.Context, t Task, s sessionSpec, ns, pod 
 // postWorker posts body as JSON to path on the running worker's endpoint
 // (harness.MessagePort) with the session's bearer. A pod that has ended is
 // harness.ErrNotRunning, and gets no post.
-func (r *Runner) postWorker(ctx context.Context, ns, pod, bearer, path string, body any) error {
+func (r *messenger) postWorker(ctx context.Context, ns, pod, bearer, path string, body any) error {
 	ip, err := r.kube.PodIP(ctx, ns, pod)
 	if errors.Is(err, errPodEnded) {
 		return fmt.Errorf("%w: %w", harness.ErrNotRunning, err)
@@ -147,12 +147,12 @@ func postFinal(err error) bool {
 // worker endpoint port and the git base at their own stubs, which
 // NewRunner's absolute-URL check on cfg.GitBaseURL would otherwise refuse.
 // Production never calls it.
-func (r *Runner) SetTestEndpoints(workerPort int, gitBase string) {
+func (r *messenger) SetTestEndpoints(workerPort int, gitBase string) {
 	r.workerPort = workerPort
 	r.cfg.GitBaseURL = gitBase
 }
 
-func (r *Runner) messagePort() int {
+func (r *messenger) messagePort() int {
 	if r.workerPort != 0 {
 		return r.workerPort
 	}
@@ -164,7 +164,7 @@ func (r *Runner) messagePort() int {
 // text (a fresh session), and a nudge that cannot be delivered trips the
 // supervisor; both come back as the trip, as does the loop a delivered
 // nudge closes. A session that ended meanwhile needs none.
-func (r *Runner) nudge(ctx context.Context, t Task, s sessionSpec, sup *Supervisor, ns, pod, token string, n Nudge) *Trip {
+func (r *messenger) nudge(ctx context.Context, t Task, s sessionSpec, sup *Supervisor, ns, pod, token string, n Nudge) *Trip {
 	detail := map[string]any{"session": s.id, "tool": n.Tool, "count": n.Count}
 	p, err := prompts.Build("nudge", n.Text())
 	if err == nil {
@@ -193,7 +193,7 @@ func (r *Runner) nudge(ctx context.Context, t Task, s sessionSpec, sup *Supervis
 // whose session is in its start check-in answers a SessionStartingError,
 // one with no session running in this factoryd ErrNoLiveSession, the
 // worker's answers are messageWorker's.
-func (r *Runner) MessageSession(ctx context.Context, taskID, user, text string) error {
+func (r *messenger) MessageSession(ctx context.Context, taskID, user, text string) error {
 	r.liveMu.Lock()
 	ls, ok := r.live[taskID]
 	since, starting := r.starting[taskID]
@@ -234,7 +234,7 @@ func sessionMessage(user, text string) string {
 
 // message sends the supervisor's guidance into the running session and
 // records it on the timeline.
-func (r *Runner) message(ctx context.Context, t Task, s sessionSpec, ns, pod, text string) error {
+func (r *messenger) message(ctx context.Context, t Task, s sessionSpec, ns, pod, text string) error {
 	p, err := prompts.Build("supervisor-guidance", text)
 	if err == nil {
 		err = r.messageWorker(ctx, ns, pod, s.messageToken, p)

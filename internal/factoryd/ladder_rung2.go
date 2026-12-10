@@ -16,7 +16,7 @@ import (
 
 // RungTwoStatement is what the factory agent's wake receives for case id:
 // the case's statement for rung 2, built by code.
-func (r *Runner) RungTwoStatement(ctx context.Context, id int64) (text string, err error) {
+func (r *ladder) RungTwoStatement(ctx context.Context, id int64) (text string, err error) {
 	defer func() { err = r.scrubbed(err) }()
 	c, err := r.store.CaseByID(ctx, id)
 	if err != nil {
@@ -67,7 +67,7 @@ func (r *Runner) RungTwoStatement(ctx context.Context, id int64) (text string, e
 
 // BoardText is the project's board digest as the factory agent's wake
 // reads it, masked.
-func (r *Runner) BoardText(ctx context.Context, repository string) (string, error) {
+func (r *ladder) BoardText(ctx context.Context, repository string) (string, error) {
 	d, err := r.BoardDigest(ctx, repository)
 	if err != nil {
 		return "", r.scrubbed(err)
@@ -76,7 +76,7 @@ func (r *Runner) BoardText(ctx context.Context, repository string) (string, erro
 }
 
 // scrubbed is err with its text masked, nil for nil.
-func (r *Runner) scrubbed(err error) error {
+func (r *ladder) scrubbed(err error) error {
 	if err == nil {
 		return nil
 	}
@@ -100,7 +100,7 @@ type RungTwoRecommendation struct {
 // caseID, or with 0 the card's live case rung 2 holds. It answers the case
 // it handed up, 0 when rung 2 holds no case of the card, and the ask stays
 // as it was. A case of another card is refused with the card's open cases.
-func (r *Runner) HandUpRung2(ctx context.Context, taskID string, caseID int64, found string, rec RungTwoRecommendation, reads []CaseRead) (handled int64, err error) {
+func (r *ladder) HandUpRung2(ctx context.Context, taskID string, caseID int64, found string, rec RungTwoRecommendation, reads []CaseRead) (handled int64, err error) {
 	var c Case
 	var own CaseStep
 	open, err := r.store.OpenCasesOf(ctx, taskID)
@@ -181,7 +181,7 @@ func (r *Runner) HandUpRung2(ctx context.Context, taskID string, caseID int64, f
 // label, any answer where it offers none, every other case an action the
 // human may take. It answers the recommendation as the case takes it: a
 // choice's value.
-func (r *Runner) rungTwoRecommends(ctx context.Context, t Task, c Case, rec string) (string, error) {
+func (r *ladder) rungTwoRecommends(ctx context.Context, t Task, c Case, rec string) (string, error) {
 	if ChoiceKind(c.Kind) {
 		ask, _ := r.CaseAsk(ctx, c)
 		offers := AskOffers(ask.Detail)
@@ -228,7 +228,7 @@ func (r *Runner) rungTwoRecommends(ctx context.Context, t Task, c Case, rec stri
 // it is.
 // A refusal a later call may pass, such as a rate limit or an unreachable
 // provider, is no verdict: WaitOnProvider keeps the case on its rung.
-func (r *Runner) RefusedRung2(ctx context.Context, cases []int64, detail string) error {
+func (r *ladder) RefusedRung2(ctx context.Context, cases []int64, detail string) error {
 	var errs []error
 	for _, id := range cases {
 		c, err := r.store.CaseByID(ctx, id)
@@ -243,7 +243,7 @@ func (r *Runner) RefusedRung2(ctx context.Context, cases []int64, detail string)
 }
 
 // scrubArgs is args with every string value masked, nested ones included.
-func (r *Runner) scrubArgs(args map[string]any) map[string]any {
+func (r *ladder) scrubArgs(args map[string]any) map[string]any {
 	if args == nil {
 		return nil
 	}
@@ -254,7 +254,7 @@ func (r *Runner) scrubArgs(args map[string]any) map[string]any {
 	return out
 }
 
-func (r *Runner) scrubValue(v any) any {
+func (r *ladder) scrubValue(v any) any {
 	switch x := v.(type) {
 	case string:
 		return r.scrub(x)
@@ -279,7 +279,7 @@ const providerWaitMark = "waits on the model provider: "
 // neither the monitor's expiry nor its wake ends it, and the outage card's
 // pass gives it back once a call on big answers again. A case rung 2 no
 // longer holds is left as it is.
-func (r *Runner) WaitOnProvider(ctx context.Context, cases []int64, detail string) error {
+func (r *ladder) WaitOnProvider(ctx context.Context, cases []int64, detail string) error {
 	var errs []error
 	for _, id := range cases {
 		steps, err := r.store.CaseSteps(ctx, id)

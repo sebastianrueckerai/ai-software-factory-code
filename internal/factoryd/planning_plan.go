@@ -2848,7 +2848,7 @@ func (t *taskRun) planAnswered(ref *PlanRef) (ok bool, by string, err error) {
 
 // OpenPlanQuestions is how many of plan revision's questions have no
 // answer.
-func (r *Runner) OpenPlanQuestions(ctx context.Context, taskID string, revision int) (int, error) {
+func (r *planning) OpenPlanQuestions(ctx context.Context, taskID string, revision int) (int, error) {
 	return r.store.OpenPlanQuestions(ctx, taskID, revision)
 }
 
@@ -2864,7 +2864,7 @@ func projectPins(v policy.Version, repository string) map[string]policy.ImagePin
 // the factory-config token at the filing. A companion that cannot be read
 // is a finding that refuses the filing: the pin is the system's own fact,
 // so a filing that cannot stamp it stores nothing.
-func (r *Runner) companionPins(ctx context.Context, v policy.Version, repository string) ([]CardCompanion, []string) {
+func (r *planning) companionPins(ctx context.Context, v policy.Version, repository string) ([]CardCompanion, []string) {
 	_, p, _ := v.ProjectOf(repository)
 	if len(p.Companions) == 0 {
 		return nil, nil
@@ -2914,7 +2914,7 @@ func planShape(v policy.Version, t Task) (policy.PlanShape, string, error) {
 // images they carry. remaining is the card's agent time when the run was
 // scheduled (versionRunningClock), which the run's steps share by the time
 // they ran, 0 for none passed.
-func (r *Runner) RunPlan(ctx context.Context, taskID, model string, pin int64, findings []string, room, added time.Duration, info []string, comments []int64, remaining time.Duration, roomWaited bool) (PlanResult, error) {
+func (r *planning) RunPlan(ctx context.Context, taskID, model string, pin int64, findings []string, room, added time.Duration, info []string, comments []int64, remaining time.Duration, roomWaited bool) (PlanResult, error) {
 	if roomWaited {
 		ctx = context.WithValue(ctx, roomWaitedKey{}, true)
 	}
@@ -3028,7 +3028,7 @@ func (r *Runner) RunPlan(ctx context.Context, taskID, model string, pin int64, f
 // filed its part, and for the last step res is the revision stored. When it
 // did not, res says why: the findings, the stop that asks a human, a provider
 // refusal or a start that failed.
-func (r *Runner) planStep(ctx context.Context, t Task, repo Repo, v policy.Version, shape policy.PlanShape, step string, run planRun, final bool, findings, answers []string, extra reportExtra) (res PlanResult, filed bool, err error) {
+func (r *planning) planStep(ctx context.Context, t Task, repo Repo, v policy.Version, shape policy.PlanShape, step string, run planRun, final bool, findings, answers []string, extra reportExtra) (res PlanResult, filed bool, err error) {
 	r.newBriefSession(t.ID)
 	began := time.Now()
 	earlier, err := r.earlierParts(ctx, t.ID, step)
@@ -3081,7 +3081,7 @@ func (r *Runner) planStep(ctx context.Context, t Task, repo Repo, v policy.Versi
 
 // startEscalated is the escalation of a plan step whose start failed,
 // recorded on the timeline.
-func (r *Runner) startEscalated(ctx context.Context, taskID string, start *startFailure) string {
+func (r *planning) startEscalated(ctx context.Context, taskID string, start *startFailure) string {
 	reason := start.escalation(ThenAnswer)
 	r.record(ctx, taskID, "plan_escalated", map[string]any{"reason": reason})
 	return reason
@@ -3112,7 +3112,7 @@ const maxDraftBrief = 32 << 10
 // filing was refused: the plan, cut at maxDraftBrief bytes of its scrubbed
 // text, and the findings it was refused for that carried does not hold
 // already, matched without their "plan: " head.
-func (r *Runner) draftBrief(d PlanDraft, carried []string) string {
+func (r *planning) draftBrief(d PlanDraft, carried []string) string {
 	held := make(map[string]bool, len(carried))
 	for _, f := range carried {
 		held[draftFindingKey(f)] = true
@@ -3150,7 +3150,7 @@ func draftFindingKey(f string) string {
 // filing left, for a stop of the agent time cap's kind on a plan card:
 // empty for any other kind or with no draft. It is a fact of the ask's case
 // and a line of its face, never part of the reason that keys the case.
-func (r *Runner) planDraftNote(ctx context.Context, taskID string, kind CaseKind) (string, error) {
+func (r *planning) planDraftNote(ctx context.Context, taskID string, kind CaseKind) (string, error) {
 	if kind != CaseAgentTimeCap {
 		return "", nil
 	}
@@ -3167,7 +3167,7 @@ func (r *Runner) planDraftNote(ctx context.Context, taskID string, kind CaseKind
 // cards' branches go to the clone. The agent's words, the cut's opener and
 // the work so far of a card that ran direct, stand in the brief's fence
 // beside the old cards' files, and in no finding.
-func (r *Runner) planRecord(ctx context.Context, t Task, tl []byte, findings []string) (reportExtra, []string, error) {
+func (r *planning) planRecord(ctx context.Context, t Task, tl []byte, findings []string) (reportExtra, []string, error) {
 	rec, replan, err := r.replanRecord(ctx, t, tl)
 	if err != nil {
 		return reportExtra{}, nil, err
@@ -3227,7 +3227,7 @@ func readsFinding(paths, tools []string) string {
 // rounds first, as the newest revision holds them. A refusal is every finding;
 // a valid plan is stored and held as the session's answer, which RunPlan
 // returns when the session ends.
-func (r *Runner) storePlan(ctx context.Context, f planFiling, p Plan) (PlanResult, error) {
+func (r *planning) storePlan(ctx context.Context, f planFiling, p Plan) (PlanResult, error) {
 	t, repo, v, shape, st, taskID := f.t, f.repo, f.v, f.shape, f.st, f.t.ID
 	refuse := func(found []string) (PlanResult, error) {
 		return PlanResult{Findings: found}, nil
@@ -3356,7 +3356,7 @@ func delegateBriefKey(id string) string { return "delegate " + id }
 
 // newBriefSession forgets task id's refused tries: a new session's
 // writer starts its filings at the first try.
-func (r *Runner) newBriefSession(id string) {
+func (r *planning) newBriefSession(id string) {
 	for _, key := range []string{planBriefKey(id), escalateBriefKey(id), delegateBriefKey(id)} {
 		r.briefs.Reset(key)
 	}
@@ -3364,14 +3364,14 @@ func (r *Runner) newBriefSession(id string) {
 
 // Briefs is the tally of the model writers' refused tries, which the
 // delegate hand-over counts in too (DelegationDeps.Tries).
-func (r *Runner) Briefs() *BriefTally { return &r.briefs }
+func (r *planning) Briefs() *BriefTally { return &r.briefs }
 
 // planNameBudget bounds one plan's naming, whole.
 const planNameBudget = 2 * time.Minute
 
 // namePlan names plan t from its first revision p, off the filing's
 // path: the filing tool's answer has 30 seconds and naming may take minutes.
-func (r *Runner) namePlan(ctx context.Context, t Task, p Plan) {
+func (r *planning) namePlan(ctx context.Context, t Task, p Plan) {
 	ctx, cancel := context.WithTimeout(ctx, planNameBudget)
 	defer cancel()
 	var outcome string
@@ -3384,7 +3384,7 @@ func (r *Runner) namePlan(ctx context.Context, t Task, p Plan) {
 // planRevisions are plan task id's revisions 1 to n, revision i at
 // index i-1, each read from the store unless read holds it already; a
 // revision the store does not hold is an empty plan.
-func (r *Runner) planRevisions(ctx context.Context, id string, n int, read map[int]*Plan) ([]Plan, error) {
+func (r *planning) planRevisions(ctx context.Context, id string, n int, read map[int]*Plan) ([]Plan, error) {
 	out := make([]Plan, n)
 	for i := range out {
 		p, held := read[i+1]
@@ -3440,7 +3440,7 @@ func revisionFindings(revisions []Plan, next Plan) []string {
 // recordCriteria writes the revision's records (the recording rule): one
 // catch per criterion the revision adds, removes or revises under a new
 // id, the churn join's old id, new id and time (piece 10).
-func (r *Runner) recordCriteria(ctx context.Context, taskID string, revision int, old, next Plan) {
+func (r *planning) recordCriteria(ctx context.Context, taskID string, revision int, old, next Plan) {
 	details := criteriaDelta(old, next)
 	if len(details) == 0 {
 		return
@@ -3498,7 +3498,7 @@ func replacesNothing(p Plan, id string) bool {
 // started open card the new plan drops (dropped) stops as for a replan,
 // its work kept on its branch, a started card it keeps runs on, and a
 // final card never reopens.
-func (r *Runner) restartChildren(ctx context.Context, t Task, repo Repo, revision int, p Plan) {
+func (r *planning) restartChildren(ctx context.Context, t Task, repo Repo, revision int, p Plan) {
 	cards, err := PlanWaits(ctx, r.store, t.ID)
 	if err != nil {
 		log.Printf("plan %s revision %d: restart its cards: %v", t.ID, revision, err)
@@ -3579,7 +3579,7 @@ func (r *Runner) restartChildren(ctx context.Context, t Task, repo Repo, revisio
 // for the writers' answers in Needs you: the plan's request names the revision,
 // and the task waits on a human, its work slot freed. pin is the version
 // the cards are filed under (0: the one in force).
-func (r *Runner) RequestPlan(ctx context.Context, taskID string, revision int, pin int64) (PlanRef, error) {
+func (r *planning) RequestPlan(ctx context.Context, taskID string, revision int, pin int64) (PlanRef, error) {
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
 		return PlanRef{}, err
@@ -3693,7 +3693,7 @@ func (r *Runner) RequestPlan(ctx context.Context, taskID string, revision int, p
 // comment), records one question_asked row each when it stored them, and
 // writes them to the recording rule's ledger as the planner's catches: a
 // self-attack question's catch carries the attack's kind (piece 5).
-func (r *Runner) AskQuestions(ctx context.Context, t Task, revision int, qs []PlanQuestion) error {
+func (r *planning) AskQuestions(ctx context.Context, t Task, revision int, qs []PlanQuestion) error {
 	if len(qs) == 0 {
 		return nil
 	}
@@ -3737,7 +3737,7 @@ func (r *Runner) AskQuestions(ctx context.Context, t Task, revision int, qs []Pl
 }
 
 // asked is text of a plan's question as AskQuestions stores and shows it.
-func (r *Runner) asked(t Task, text string) string {
+func (r *planning) asked(t Task, text string) string {
 	return r.Scrub.String(r.untrusted(t, text))
 }
 
@@ -3745,7 +3745,7 @@ func (r *Runner) asked(t Task, text string) string {
 // revision, newest revision first and each text once, by its newest
 // answer. A confirmation counts for revision alone: an older one confirmed
 // a plan that changed since.
-func (r *Runner) answeredQuestions(ctx context.Context, taskID string, revision int) ([]PlanQuestion, error) {
+func (r *planning) answeredQuestions(ctx context.Context, taskID string, revision int) ([]PlanQuestion, error) {
 	var out []PlanQuestion
 	seen := map[string]bool{}
 	for n := revision; n >= 1; n-- {
@@ -3765,7 +3765,7 @@ func (r *Runner) answeredQuestions(ctx context.Context, taskID string, revision 
 
 // answeredText is the question of answered that a human already answered
 // as plan t's question q, nil for none.
-func (r *Runner) answeredText(t Task, q PlanQuestion, answered []PlanQuestion) *PlanQuestion {
+func (r *planning) answeredText(t Task, q PlanQuestion, answered []PlanQuestion) *PlanQuestion {
 	text := r.asked(t, q.Text)
 	if i := slices.IndexFunc(answered, func(a PlanQuestion) bool { return a.Kind != QuestionConfirmation && a.Text == text }); i >= 0 {
 		return &answered[i]
@@ -3820,7 +3820,7 @@ func ConfirmationRow(q PlanQuestion, revision, index int) map[string]any {
 // the newest confirmed one (an identical re-file) is asked too, and the
 // factory answers it at once in the same filing: its ask row says so,
 // which pokes no one, and its answer resolves the ask's case.
-func (r *Runner) AskConfirmation(ctx context.Context, t Task, revision int, p Plan) error {
+func (r *planning) AskConfirmation(ctx context.Context, t Task, revision int, p Plan) error {
 	ask, same, err := r.confirms(ctx, t, p)
 	switch {
 	case err != nil:
@@ -3867,7 +3867,7 @@ func (r *Runner) AskConfirmation(ctx context.Context, t Task, revision int, p Pl
 // confirmedRow writes the plan_question_answered row of revision's
 // confirmation when factoryd answered it, keyed so that every try writes
 // it once; a human's answer has the console's row.
-func (r *Runner) confirmedRow(ctx context.Context, t Task, revision int) error {
+func (r *planning) confirmedRow(ctx context.Context, t Task, revision int) error {
 	idx, ok, err := r.store.ConfirmationIndex(ctx, t.ID, revision)
 	if err != nil || !ok {
 		return err
@@ -3886,7 +3886,7 @@ func (r *Runner) confirmedRow(ctx context.Context, t Task, revision int) error {
 // changes the spec or a criterion of the newest revision whose
 // confirmation was. same is that revision when p reads as it does
 // (samePlanText): its confirmation stands for p, which asks none.
-func (r *Runner) confirms(ctx context.Context, t Task, p Plan) (ask bool, same int, err error) {
+func (r *planning) confirms(ctx context.Context, t Task, p Plan) (ask bool, same int, err error) {
 	if len(p.Criteria) == 0 {
 		return false, 0, nil
 	}
@@ -3991,13 +3991,13 @@ func ConfirmationQuestion(revision int, p Plan) string {
 
 // postPlan puts revision's comment on the plan's issue, sanitised, with
 // the cards' issues once filed (putMarked).
-func (r *Runner) postPlan(ctx context.Context, t Task, repo Repo, revision int, p Plan, issues map[string]int64) (int64, error) {
+func (r *planning) postPlan(ctx context.Context, t Task, repo Repo, revision int, p Plan, issues map[string]int64) (int64, error) {
 	return r.putMarked(ctx, t, repo, planMarker(t.ID, revision), planComment(revision, p, issues))
 }
 
 // putMarked puts text on t's issue, sanitised, under marker: it edits the
 // bot's comment the marker finds, or posts it, and answers its id.
-func (r *Runner) putMarked(ctx context.Context, t Task, repo Repo, marker, text string) (int64, error) {
+func (r *planning) putMarked(ctx context.Context, t Task, repo Repo, marker, text string) (int64, error) {
 	body := r.Scrub.String(r.untrusted(t, text)) + "\n" + marker
 	have, err := r.forgejo.ListIssueComments(ctx, repo.Owner, repo.Name, t.IssueNumber)
 	if err != nil {
@@ -4021,7 +4021,7 @@ func (r *Runner) putMarked(ctx context.Context, t Task, repo Repo, marker, text 
 // asks it), and ends with next. The revision's first face posts it, each
 // later one edits it, so a face that runs again writes no second one. It
 // answers the comment's id.
-func (r *Runner) planFaceComment(ctx context.Context, t Task, repo Repo, c Case, row map[string]any, next string) (int64, error) {
+func (r *planning) planFaceComment(ctx context.Context, t Task, repo Repo, c Case, row map[string]any, next string) (int64, error) {
 	revision, _ := toInt(c.Facts["revision"])
 	open, err := r.store.OpenCasesOf(ctx, t.ID)
 	if err != nil {
@@ -4085,7 +4085,7 @@ const stepFiling = "filing"
 // replan, records it, which ends the replan; and takes off main the merged
 // cards the revision names in take_off_main (revertTakenOff). Its result
 // and children_created hold the issues of the round's cards.
-func (r *Runner) fileRevision(ctx context.Context, t Task, repo Repo, v policy.Version, rev PlanRevision) (ChildrenResult, error) {
+func (r *planning) fileRevision(ctx context.Context, t Task, repo Repo, v policy.Version, rev PlanRevision) (ChildrenResult, error) {
 	revision := rev.Revision
 	shape, process, err := planShape(v, t)
 	if err != nil {
@@ -4163,7 +4163,7 @@ func (r *Runner) fileRevision(ctx context.Context, t Task, repo Repo, v policy.V
 // revision's findings let it name no other card. A filing run again finds
 // the revert's own pause and goes on with it. A refusal is told on the
 // plan, and the cards stay on main.
-func (r *Runner) revertTakenOff(ctx context.Context, t Task, repo Repo, n int, p Plan) error {
+func (r *planning) revertTakenOff(ctx context.Context, t Task, repo Repo, n int, p Plan) error {
 	if len(p.TakeOffMain) == 0 {
 		return nil
 	}
@@ -4228,7 +4228,7 @@ func (r *Runner) revertTakenOff(ctx context.Context, t Task, repo Repo, n int, p
 // filed before the rows were — records none, so a legacy card stays
 // unknown. A human card's moment comes before its row: the row and its
 // ask land with the issue's number, in one transaction.
-func (r *Runner) fileChildren(ctx context.Context, t Task, repo Repo, v policy.Version, process, of string, p Plan, approver string, writer bool, revision int, origin string, old []Task) ([]Task, error) {
+func (r *planning) fileChildren(ctx context.Context, t Task, repo Repo, v policy.Version, process, of string, p Plan, approver string, writer bool, revision int, origin string, old []Task) ([]Task, error) {
 	edges := planEdges(p)
 	order := planOrder(p, edges)
 	_, project, _ := v.ProjectOf(t.Repository)
@@ -4443,7 +4443,7 @@ func (r *Runner) fileChildren(ctx context.Context, t Task, repo Repo, v policy.V
 
 // recordInherited records the raises card took over from old card from,
 // when it holds any: a card_extended row that is no pool draw.
-func (r *Runner) recordInherited(ctx context.Context, from, card Task) {
+func (r *planning) recordInherited(ctx context.Context, from, card Task) {
 	if u := card.Usage; u.RaisedSessions > 0 || u.RaisedTime > 0 || card.CeilingEUR > 0 {
 		r.timeline.recordEvent(ctx, card.ID, EventCardExtended, map[string]any{"inherited_from": from.ID, "inherited_issue": from.IssueNumber, "pool": false,
 			"sessions": u.RaisedSessions, "agent_time_s": int64(u.RaisedTime / time.Second),

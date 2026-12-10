@@ -25,7 +25,7 @@ import (
 // what the run's loop needs (BumpRun). The run's note names the units that
 // moved and the versions tried again (bumpNote). An update that moves no
 // unit files nothing: a nil BumpRun, and the note says why.
-func (r *Runner) updatePass(ctx context.Context, p Project, rt policy.Routine, n int, started time.Time, loc *time.Location, in RoutineRunInput) (*BumpRun, string, error) {
+func (r *upkeep) updatePass(ctx context.Context, p Project, rt policy.Routine, n int, started time.Time, loc *time.Location, in RoutineRunInput) (*BumpRun, string, error) {
 	f, err := r.fileBump(ctx, p, rt, n, "", 0, nil, in)
 	if err != nil || f.Skip != "" {
 		return nil, f.Skip, err
@@ -60,7 +60,7 @@ func bumpTaskID(project, routine string, n int, only string) string {
 // the card is the adapt card of unit only instead: the same move on its
 // branch, filed as an ordinary card of source adapt, whose sessions change
 // the code, with the dropped trial's checks in its text.
-func (r *Runner) fileBump(ctx context.Context, p Project, rt policy.Routine, n int, only string, combined int64, adapt *AdaptInput, scan RoutineRunInput) (BumpFiled, error) {
+func (r *upkeep) fileBump(ctx context.Context, p Project, rt policy.Routine, n int, only string, combined int64, adapt *AdaptInput, scan RoutineRunInput) (BumpFiled, error) {
 	id := bumpTaskID(p.Name, rt.Name, n, only)
 	source := SourceBump
 	if adapt != nil {
@@ -206,7 +206,7 @@ func (l lookup) text() string {
 // it in UPDATE_REFUSED, which holds its unit. A copy that fails as a whole,
 // or a store that still lacks a new pin after bumpRounds runs, moves
 // nothing. An update that lists no unit or changes no file moves nothing.
-func (r *Runner) updateLookup(ctx context.Context, p Project, head string, names []string) (lookup, error) {
+func (r *upkeep) updateLookup(ctx context.Context, p Project, head string, names []string) (lookup, error) {
 	repo := p.Repo()
 	raw, err := r.forgejo.FileAt(ctx, repo.Owner, repo.Name, head, policy.UpdatePath)
 	if errors.Is(err, kernel.ErrNotFound) {
@@ -269,7 +269,7 @@ func (r *Runner) updateLookup(ctx context.Context, p Project, head string, names
 // the lists, the inputs of the Go module and npm tarballs and the copy's
 // scripts. They are nil when main holds no upstream-images.txt: the store
 // copies nothing of such a project.
-func (r *Runner) storeInputs(ctx context.Context, repo Repo, head string) (map[string][]byte, error) {
+func (r *upkeep) storeInputs(ctx context.Context, repo Repo, head string) (map[string][]byte, error) {
 	main := map[string][]byte{}
 	for _, path := range slices.Concat(upstreamHeadFiles, upstreamScripts) {
 		b, err := r.forgejo.FileAt(ctx, repo.Owner, repo.Name, head, path)
@@ -299,7 +299,7 @@ const bumpRounds = 2
 // copyBump copies into the store what the update's files add, before its
 // pull request starts the checks, with main's scripts, and returns the
 // lines the copy could not make.
-func (r *Runner) copyBump(ctx context.Context, main, want map[string][]byte) ([]string, error) {
+func (r *upkeep) copyBump(ctx context.Context, main, want map[string][]byte) ([]string, error) {
 	files := map[string][]byte{}
 	for _, path := range slices.Concat(upstreamHeadFiles, upstreamScripts) {
 		files[path] = main[path]
@@ -314,7 +314,7 @@ func (r *Runner) copyBump(ctx context.Context, main, want map[string][]byte) ([]
 // by their keys in UPDATE_REFUSED, each with why. The store answers
 // for each one (Runner.storeHolds), and a store that does not answer
 // fails the run.
-func (r *Runner) uncopied(ctx context.Context, main, want map[string][]byte) (map[string]string, error) {
+func (r *upkeep) uncopied(ctx context.Context, main, want map[string][]byte) (map[string]string, error) {
 	lacks := map[string]string{}
 	for key, t := range newPins(main, want) {
 		answer, stop := r.storeHolds(ctx, r.followStore(), t)

@@ -8,7 +8,7 @@ import "context"
 // next session runs on the model the card's live ask names, as Act reads
 // the facts at the press (FactsAtCase). A reader that fails names itself
 // in Partial; it fails only when ctx ends.
-func (r *Runner) RoomFacts(ctx context.Context, t Task) (CaseFacts, error) {
+func (r *ladder) RoomFacts(ctx context.Context, t Task) (CaseFacts, error) {
 	v := r.cfg.Policy()
 	ask, askErr := r.store.NewestAskCase(ctx, t.ID)
 	model, _ := ask.Facts["model"].(string)

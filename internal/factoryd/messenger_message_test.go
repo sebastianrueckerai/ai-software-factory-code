@@ -1305,7 +1305,7 @@ func TestReconcileRevokesEveryPushTokenOfTheCardAlone(t *testing.T) {
 // profiles build, and the ones only the agent reads carry no guide and
 // no form.
 func TestSessionStepsTakeNoTextOfOurs(t *testing.T) {
-	var _ func(*Runner, context.Context, string, string, string, prompts.Prompt) error = (*Runner).messageWorker
+	var _ func(*messenger, context.Context, string, string, string, prompts.Prompt) error = (*messenger).messageWorker
 	for _, p := range prompts.Profiles() {
 		switch p.Step {
 		case "supervisor-guidance", "nudge", "limit-note", "workflow-warning":

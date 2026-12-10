@@ -62,13 +62,13 @@ const (
 )
 
 // deathOf reads the death of a session's pod.
-func (r *Runner) deathOf(ctx context.Context, in deathInput) DeathRecord {
+func (r *session) deathOf(ctx context.Context, in deathInput) DeathRecord {
 	return deathReader{kube: r.kube, cluster: r.cfg.Cluster, kernel: r.cfg.Kernel, wait: r.deathWait, margin: deathMargin, scrub: r.Scrub}.read(ctx, in)
 }
 
 // putDeath stores a session's death record; a failed write is logged, the
 // session's end goes on.
-func (r *Runner) putDeath(ctx context.Context, taskID, sessionID string, rec DeathRecord) {
+func (r *session) putDeath(ctx context.Context, taskID, sessionID string, rec DeathRecord) {
 	if r.cfg.Cluster == nil {
 		return
 	}
