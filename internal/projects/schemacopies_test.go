@@ -1,5 +1,3 @@
-//go:build projects_schema
-
 package projects_test
 
 import (
