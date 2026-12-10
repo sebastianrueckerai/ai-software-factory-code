@@ -37,21 +37,21 @@ func TestCheckinFailureKindsNameTheirCause(t *testing.T) {
 	ask := &CheckInAsk{Moment: CheckInGate, ParentSession: "s-1"}
 	t.Run("time cap", func(t *testing.T) {
 		chat := &scriptedChat{delay: time.Second, answers: []CheckinResponse{{ToolName: "grep"}}}
-		out := new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, scriptedTools{}, 12, 1.5, 1, 2000, 20*time.Millisecond)
+		out := assemble(&runnerBase{}).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, scriptedTools{}, 12, 1.5, 1, 2000, 20*time.Millisecond)
 		if out.Decision != RungHandUp || out.ReasonKind != CheckTimeCap || out.Record.ReasonKind != CheckTimeCap {
 			t.Fatalf("outcome = %+v, record kind %q; want the time cap's kind", out, out.Record.ReasonKind)
 		}
 	})
 	t.Run("call cap", func(t *testing.T) {
 		chat := &scriptedChat{answers: []CheckinResponse{{ToolName: "card_facts"}, {ToolName: "card_facts"}}}
-		out := new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, scriptedTools{out: map[string]string{"card_facts": "x"}}, 2, 1.5, 1, 2000, time.Hour)
+		out := assemble(&runnerBase{}).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, scriptedTools{out: map[string]string{"card_facts": "x"}}, 2, 1.5, 1, 2000, time.Hour)
 		if out.ReasonKind != CheckCallCap || out.Record.ReasonKind != CheckCallCap {
 			t.Fatalf("outcome = %+v; want the call cap's kind", out)
 		}
 	})
 	t.Run("unreadable", func(t *testing.T) {
 		chat := &scriptedChat{answers: []CheckinResponse{{Text: "take my word"}, {Text: "take my word again"}}}
-		out := new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, scriptedTools{}, 12, 1.5, 1, 2000, time.Hour)
+		out := assemble(&runnerBase{}).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, scriptedTools{}, 12, 1.5, 1, 2000, time.Hour)
 		if out.Decision != RungHandUp || out.ReasonKind != CheckUnreadable || out.Record.ReasonKind != CheckUnreadable {
 			t.Fatalf("outcome = %+v; want the unreadable answer's kind", out)
 		}
@@ -64,14 +64,14 @@ func TestCheckinCallErrorCases(t *testing.T) {
 	ask := &CheckInAsk{Moment: CheckInGate, ParentSession: "s-1"}
 	t.Run("error past the cap", func(t *testing.T) {
 		chat := &scriptedChat{fails: 1, delay: 50 * time.Millisecond}
-		out := new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, scriptedTools{}, 12, 1.5, 1, 2000, 10*time.Millisecond)
+		out := assemble(&runnerBase{}).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, scriptedTools{}, 12, 1.5, 1, 2000, 10*time.Millisecond)
 		if out.Decision != RungHandUp || out.ReasonKind != CheckTimeCap || out.Reason != "check-in time cap reached after 10ms" {
 			t.Fatalf("outcome = %+v, want the time cap's stop", out)
 		}
 	})
 	t.Run("refused inside the cap", func(t *testing.T) {
 		chat := &errChat{err: errors.New("post " + leakyURL + ": 401 " + leakyBearer)}
-		out := new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, scriptedTools{}, 12, 1.5, 1, 2000, time.Hour)
+		out := assemble(&runnerBase{}).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, scriptedTools{}, 12, 1.5, 1, 2000, time.Hour)
 		if out.Decision != CheckHandover || out.Handover != "" || len(out.Verdicts) != 0 {
 			t.Fatalf("outcome = %+v, want a handover with no note: the round runs as if no check-in existed", out)
 		}
@@ -97,7 +97,7 @@ func TestCheckinTextsFromErrorsAreScrubbed(t *testing.T) {
 		chat := &scriptedChat{answers: []CheckinResponse{
 			{Text: `{"findings":[{"id":"f1","verdict":"confirmed"},{"text":"` + secret + `","verdict":"confirmed"}],"decision":"handover","handover":"n"}`},
 			{Text: `{"findings":[{"id":"f1","verdict":"confirmed"},{"text":"` + secret + `","verdict":"confirmed"}],"decision":"handover","handover":"n"}`}}}
-		out := new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, scriptedTools{}, 12, 1.5, 1, 2000, time.Hour)
+		out := assemble(&runnerBase{}).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, scriptedTools{}, 12, 1.5, 1, 2000, time.Hour)
 		if out.Decision != RungHandUp || !strings.HasPrefix(out.Reason, "check-in answer unreadable: ") {
 			t.Fatalf("outcome = %+v", out)
 		}
@@ -106,7 +106,7 @@ func TestCheckinTextsFromErrorsAreScrubbed(t *testing.T) {
 	})
 	t.Run("tool error", func(t *testing.T) {
 		chat := &scriptedChat{answers: []CheckinResponse{{ToolName: "grep"}, {Text: `{"decision":"handover","handover":"x"}`}}}
-		new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, errTools{errors.New("read " + secret)}, 12, 1.5, 1, 2000, time.Hour)
+		assemble(&runnerBase{}).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, errTools{errors.New("read " + secret)}, 12, 1.5, 1, 2000, time.Hour)
 		masked(t, "the tool answer", chat.gots[1].Input)
 	})
 }

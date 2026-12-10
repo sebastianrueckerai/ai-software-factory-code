@@ -3129,7 +3129,7 @@ func scriptReproPods(kube *fakeKube, bodies ...string) {
 // message port, under the bearer whose hash its env holds, and no
 // container of the pod mounts more than the repro pod's.
 func TestProofsPodTakesItsListOverTheMessagePort(t *testing.T) {
-	r := &Runner{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}}
+	r := assemble(&runnerBase{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}})
 	task := Task{ID: "t1", Repository: "linkshort/linkshort", Track: "direct"}
 	repo := Repo{Owner: "linkshort", Name: "linkshort"}
 	spec := r.proofsPodSpec(task, repo, pullRef(1), "c1", "", "bearer-x", proofsBudget)["spec"].(map[string]any)

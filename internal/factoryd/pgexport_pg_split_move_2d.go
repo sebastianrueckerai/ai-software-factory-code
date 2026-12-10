@@ -18,7 +18,7 @@ import (
 // timeline and forgejo fields, for the moved rigs that constructed one
 // directly.
 func PgRigRunner(store Store, objects ObjectStore, cfg RunnerConfig, timeline *Timeline, forgejo *Forgejo) *Runner {
-	return &Runner{store: store, objects: objects, cfg: cfg, timeline: timeline, forgejo: forgejo}
+	return assemble(&runnerBase{store: store, objects: objects, cfg: cfg, timeline: timeline, forgejo: forgejo})
 }
 
 // PgRung1Off is the moved rung1Off: v with every project at manual under

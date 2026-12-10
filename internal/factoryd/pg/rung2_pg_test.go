@@ -484,7 +484,7 @@ func TestRung2OffersTheExtendAtAnAgentTimeCap(t *testing.T) {
 	if !slices.Contains(names, ActExtend) || !slices.Contains(names, ActReplan) {
 		t.Fatalf("rung 2 is offered %v, want extend and replan among them", names)
 	}
-	if why := (&Runner{}).PgRungStatement(Case{Kind: CaseAgentTimeCap, Problem: "agent time"}, f, "digest", nil, 2); !strings.Contains(why, "\n- extend\n- ") {
+	if why := (PgRunner(nil, nil, RunnerConfig{})).PgRungStatement(Case{Kind: CaseAgentTimeCap, Problem: "agent time"}, f, "digest", nil, 2); !strings.Contains(why, "\n- extend\n- ") {
 		t.Fatalf("the statement lists %q, want extend as offered", why)
 	}
 }
@@ -503,7 +503,7 @@ func TestRung2ExtendsAPlannerWithTheCutAsGuidance(t *testing.T) {
 	if why := extend.PgRefusal(f, 2, res); why != "" {
 		t.Fatalf("rung 2's extend of a planner with the cut is refused: %s", why)
 	}
-	if note := (&Runner{}).PgSessionNote(f, ActInput{Res: res}); !strings.Contains(note, cut) {
+	if note := (PgRunner(nil, nil, RunnerConfig{})).PgSessionNote(f, ActInput{Res: res}); !strings.Contains(note, cut) {
 		t.Fatalf("the session's note %q lacks the cut", note)
 	}
 }

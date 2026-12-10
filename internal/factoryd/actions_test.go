@@ -1132,7 +1132,7 @@ func TestRungZeroGoesOnPastAnUnreadHold(t *testing.T) {
 		{[]string{partialHold, "timeline"}, "no resolver fits"},
 		{[]string{partialHold, "dependencies"}, "facts read partly: dependencies, which retry_dependency and impasse would read"},
 	} {
-		res, found, err := new(Runner).rungZero(context.Background(), Task{ID: "t1"}, c, CaseFacts{Kind: CaseDependencyFailed, Partial: tc.partial}, nil)
+		res, found, err := assemble(&runnerBase{}).rungZero(context.Background(), Task{ID: "t1"}, c, CaseFacts{Kind: CaseDependencyFailed, Partial: tc.partial}, nil)
 		if err != nil || res != nil || found != tc.want {
 			t.Errorf("partial %v: rung 0 = %+v, %q, %v; want nothing, %q", tc.partial, res, found, err, tc.want)
 		}
@@ -1189,11 +1189,11 @@ func TestOfferedListsAHandoverAtTheCapToRung1WhileTheDrawBoundHoldsASession(t *t
 		t.Errorf("rung 1 is offered %v with no draw left on the card, want no handover", got)
 	}
 	c := Case{Kind: CaseSessionCap, Problem: "the cap"}
-	text := new(Runner).rungStatement(c, atCap, "", nil, 1)
+	text := assemble(&runnerBase{}).rungStatement(c, atCap, "", nil, 1)
 	if !strings.Contains(text, "- handover, with a draw of 1 session's worth") {
 		t.Errorf("rung 1's statement does not name the handover's draw:\n%s", text)
 	}
-	if text := new(Runner).rungStatement(c, atCap, "", nil, 2); strings.Contains(text, "- handover\n") || strings.Contains(text, "- handover,") {
+	if text := assemble(&runnerBase{}).rungStatement(c, atCap, "", nil, 2); strings.Contains(text, "- handover\n") || strings.Contains(text, "- handover,") {
 		t.Errorf("rung 2's statement offers a handover it cannot fund:\n%s", text)
 	}
 }
@@ -1291,7 +1291,7 @@ func TestSettlingCriteriaByWordIsTheHumans(t *testing.T) {
 	if got := grant.refusal(criteria, 2, Resolution{Action: ActGrantCriteria}); got != "" {
 		t.Errorf("rung 2's grant = %q, want it taken", got)
 	}
-	text := new(Runner).rungStatement(Case{Kind: CasePlanCriteria, Problem: "criteria not met: k1"}, criteria, "", nil, 2)
+	text := assemble(&runnerBase{}).rungStatement(Case{Kind: CasePlanCriteria, Problem: "criteria not met: k1"}, criteria, "", nil, 2)
 	for _, name := range []string{ActAnswerCriteria, ActConfirmCriteria} {
 		if line := "- " + name + ": not offered: " + want + "\n"; !strings.Contains(text, line) {
 			t.Errorf("rung 2's statement lacks %q:\n%s", line, text)
@@ -1315,7 +1315,7 @@ func TestApproveMergeOfAHumanClassIsTheHumansAlone(t *testing.T) {
 	}}
 	cfg := testRunnerConfig()
 	cfg.Policy = func() policy.Version { return v }
-	r := &Runner{cfg: cfg}
+	r := assemble(&runnerBase{cfg: cfg})
 	a, _ := ActionByName(ActApproveMerge)
 	for class, refused := range map[string]bool{"migration": true, "runner": true, "policy": true, "high": false, "normal": false} {
 		f := CaseFacts{Kind: CaseMergeApproval, Head: "abcdef123", PR: 9, PROpen: true, Checks: "green", Autonomy: policy.AutonomyFullAuto}

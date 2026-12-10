@@ -203,7 +203,7 @@ func newLookEnv(t *testing.T) *lookEnv {
 	coder.VisionModel = "vision"
 	pv.Document.Classes["coder"] = coder
 	cfg.Policy = func() policy.Version { return pv }
-	e.runner = &Runner{cfg: cfg, store: e.store, kube: kube, forgejo: &Forgejo{BaseURL: fj.URL, BotUser: "factory-agent", BotPassword: "bot-pw"}}
+	e.runner = assemble(&runnerBase{cfg: cfg, store: e.store, kube: kube, forgejo: &Forgejo{BaseURL: fj.URL, BotUser: "factory-agent", BotPassword: "bot-pw"}})
 	e.runner.workerPort, _ = strconv.Atoi(port)
 	return e
 }

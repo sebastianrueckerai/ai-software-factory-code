@@ -551,7 +551,7 @@ func TestRung1RedChecksReachTheStatementAndTheNote(t *testing.T) {
 // The failed-test lines of a session's note are cut at 800 characters, the
 // cut marked, and a green head adds none.
 func TestSessionNoteCutsTheChecksLog(t *testing.T) {
-	r := &Runner{Scrub: nil}
+	r := PgRunner(nil, nil, RunnerConfig{})
 	f := CaseFacts{Head: "0123456789abcdef", Checks: "red"}
 	for i := range 100 {
 		f.FailedTests = append(f.FailedTests, FailedTest{Test: fmt.Sprintf("TestNumber%03d", i), Package: "example.com/long/package/path", Kind: "failed"})
@@ -577,7 +577,7 @@ func TestSessionNoteCutsTheChecksLog(t *testing.T) {
 // job, the others in the order the gates raised them, then the rung's own note.
 // A finding the rung dropped is no job.
 func TestSessionNoteLeadsWithTheFindings(t *testing.T) {
-	r := &Runner{}
+	r := PgRunner(nil, nil, RunnerConfig{})
 	f := CaseFacts{Head: "h2", Findings: []string{"i1", "i2", "i3"}, FindingOrder: []string{"i3", "i1", "i2"},
 		FindingTexts: map[string]string{"i1": "first by id", "i2": "second by id", "i3": "raised first"}}
 	res := Resolution{Action: ActHandover, Args: map[string]any{"model": "same"}, Note: "start there",
@@ -809,7 +809,7 @@ func TestFactsReadASessionRunningOnlyFromItsLiveRow(t *testing.T) {
 // Only rung 1 answers as the check-in.
 func TestActRefusesTheCheckinOffRungOne(t *testing.T) {
 	for _, rung := range []int{0, 2, 3} {
-		_, err := (&Runner{}).Act(context.Background(), ActInput{TaskID: "t1", CaseID: 1, By: CheckinDecider, Rung: rung, Res: Resolution{Action: ActExtend}})
+		_, err := (PgRunner(nil, nil, RunnerConfig{})).Act(context.Background(), ActInput{TaskID: "t1", CaseID: 1, By: CheckinDecider, Rung: rung, Res: Resolution{Action: ActExtend}})
 		if _, ok := err.(ErrActRefused); !ok || rung != 0 && !strings.Contains(err.Error(), "The check-in answers as itself alone") {
 			t.Fatalf("rung %d: err = %v, want the check-in refused off rung 1", rung, err)
 		}
@@ -841,7 +841,7 @@ func TestRung1PanicHandsTheCaseUp(t *testing.T) {
 // source and length, it fits the answer bound and the findings, checks log and
 // kill stand whole.
 func TestSessionNoteKeepsItsCodeWrittenPartsWithinTheAnswerBound(t *testing.T) {
-	r := &Runner{}
+	r := PgRunner(nil, nil, RunnerConfig{})
 	f := CaseFacts{Head: "0123456789abcdef", Checks: "red", Death: &DeathRecord{Class: DeathOwnLimit, Rule: RuleMemoryLimit, Reason: "OOMKilled", LastCommand: strings.Repeat("go test ", 200)}}
 	for i := range 20 {
 		text := fmt.Sprintf("finding %02d %s", i, strings.Repeat("x", 500))

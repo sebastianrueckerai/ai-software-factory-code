@@ -11,9 +11,9 @@ const testCollector = "http://signoz-otel-collector.platform.svc.cluster.local:4
 // allow, SigNoz's collector pods on 4318, and its name in the DNS allowlist.
 func TestWorkerEgressAdmitsTheCollectorOn4318Only(t *testing.T) {
 	cfg := testRunnerConfig()
-	without := (&Runner{cfg: cfg}).workerEgressSpec(sandboxRegistries, nil)["egress"].([]any)
+	without := (assemble(&runnerBase{cfg: cfg})).workerEgressSpec(sandboxRegistries, nil)["egress"].([]any)
 	cfg.OTLPEndpoint = testCollector
-	with := (&Runner{cfg: cfg}).workerEgressSpec(sandboxRegistries, nil)["egress"].([]any)
+	with := (assemble(&runnerBase{cfg: cfg})).workerEgressSpec(sandboxRegistries, nil)["egress"].([]any)
 	if len(with) != len(without)+1 {
 		t.Fatalf("%d egress rules, want %d", len(with), len(without)+1)
 	}
@@ -59,7 +59,7 @@ func TestWorkerEgressAdmitsTheCollectorOn4318Only(t *testing.T) {
 
 func TestWorkerPodCarriesTheCollectorEndpoint(t *testing.T) {
 	env := func(cfg RunnerConfig) map[string]any {
-		pod := (&Runner{cfg: cfg, forgejo: &Forgejo{BotUser: "factory-agent"}}).workerPodSpec(Task{ID: "t1"}, sessionSpec{id: "s-1"})
+		pod := (assemble(&runnerBase{cfg: cfg, forgejo: &Forgejo{BotUser: "factory-agent"}})).workerPodSpec(Task{ID: "t1"}, sessionSpec{id: "s-1"})
 		vars := map[string]any{}
 		for _, e := range pod["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any)["env"].([]map[string]any) {
 			vars[e["name"].(string)] = e["value"]

@@ -198,7 +198,7 @@ func TestAFailedReleaseCardsSuccessorReleasesTheHold(t *testing.T) {
 func TestAHoldWithNoReleaseCardEndsOnlyByAHumansRelease(t *testing.T) {
 	ctx := context.Background()
 	store, rec, bounded := holdFixture(t, "")
-	r := &Runner{store: store}
+	r := assemble(&runnerBase{store: store})
 	r.cfg.Workflows = bounded
 	for range 3 {
 		pullQueued(ctx, store, bounded, "demo/app")
@@ -504,7 +504,7 @@ func TestAHeldCardsCaseOffersTheRungsNoStartOrClose(t *testing.T) {
 			}
 		}
 	}
-	statement := new(Runner).rungStatement(dep, f, "", nil, 2)
+	statement := assemble(&runnerBase{}).rungStatement(dep, f, "", nil, 2)
 	if line := "- close: not offered: " + held + "the factory agent takes no `close` on it" + fit[2] + "\n"; !strings.Contains(statement, line) {
 		t.Errorf("rung 2's statement lacks %q:\n%s", line, statement)
 	}
@@ -805,7 +805,7 @@ func TestASecondHoldPressSendsNoSecondAsk(t *testing.T) {
 	store.tasks["t-run"] = Task{ID: "t-run", Kind: "agent", Repository: "demo/app", Track: policy.TrackDirect, Status: "running", IssueNumber: 2062}
 	wf := &fakeWorkflows{}
 	at := time.Date(2026, 11, 21, 10, 0, 0, 0, time.UTC)
-	r := &Runner{store: store, now: func() time.Time { return at }}
+	r := assemble(&runnerBase{store: store, now: func() time.Time { return at }})
 	r.cfg.Workflows = wf
 	asks, end := r.liveSession("t-run", sessionWorker{session: "s1", holdStop: true})
 	var took []AgentAsk
@@ -854,7 +854,7 @@ func TestHoldCardBetweenSessionsSignalsHeld(t *testing.T) {
 		store.tasks[k.ID] = k
 	}
 	wf := &fakeWorkflows{}
-	r := &Runner{store: store}
+	r := assemble(&runnerBase{store: store})
 	r.cfg.Workflows = wf
 	for _, c := range []struct {
 		id   string
@@ -877,7 +877,7 @@ func TestAHoldPressOutlivesItsRequestForTenMinutes(t *testing.T) {
 		store := newFakeStore()
 		store.tasks["t-run"] = Task{ID: "t-run", Kind: "agent", Repository: "demo/app", Track: policy.TrackDirect, Status: "running", IssueNumber: 2062}
 		wf := &fakeWorkflows{}
-		r := &Runner{store: store}
+		r := assemble(&runnerBase{store: store})
 		r.cfg.Workflows = wf
 		asks, end := r.liveSession("t-run", sessionWorker{session: "s1", holdStop: true})
 		return r, wf, asks, end

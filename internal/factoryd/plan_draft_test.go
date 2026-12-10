@@ -286,7 +286,7 @@ func TestEscalateNamesTheDraft(t *testing.T) {
 // its findings.
 func TestDraftBriefIsScrubbed(t *testing.T) {
 	const leak = "https://user:pass@host/x Authorization: Bearer abcdefghijklmnopqrstuvwx"
-	r := &Runner{Scrub: redact.New()}
+	r := assemble(&runnerBase{Scrub: redact.New()})
 	got := r.draftBrief(PlanDraft{Plan: json.RawMessage(`{"summary":"` + leak + `"}`), Findings: []string{"plan: " + leak}}, nil)
 	if strings.Contains(got, "user:pass") || strings.Contains(got, "abcdefghijklmnopqrstuvwx") || strings.Count(got, "[redacted]") < 4 {
 		t.Fatalf("the brief leaks, or masks too little: %q", got)
@@ -296,7 +296,7 @@ func TestDraftBriefIsScrubbed(t *testing.T) {
 // A plan over 32 KiB is cut there with a line that says so and how large
 // it was; a finding the workflow carries already is not repeated.
 func TestDraftBriefIsBounded(t *testing.T) {
-	r := &Runner{Scrub: redact.New()}
+	r := assemble(&runnerBase{Scrub: redact.New()})
 	plan := `"` + strings.Repeat("x", 40000) + `"`
 	got := r.draftBrief(PlanDraft{Plan: json.RawMessage(plan), Findings: []string{"carried", "new"}}, []string{"carried"})
 	if !strings.Contains(got, "- new\n") || strings.Contains(got, "- carried") {

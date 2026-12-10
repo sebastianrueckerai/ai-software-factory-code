@@ -905,7 +905,7 @@ func TestAdmitLeasesSkipsAnUpstreamCopyNamespace(t *testing.T) {
 	kube.namespaces["factory-agents-t1"] = map[string]string{"factory.ai/task": "t1"}
 	cfg := testRunnerConfig()
 	cfg.Leases = &fakeLeases{byID: map[string][]string{}}
-	r := &Runner{cfg: cfg, kube: kube, store: newFakeStore()}
+	r := assemble(&runnerBase{cfg: cfg, kube: kube, store: newFakeStore()})
 	if err := r.AdmitLeases(t.Context()); err != nil {
 		t.Fatal(err)
 	}

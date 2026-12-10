@@ -36,7 +36,7 @@ func newBoardRig(project policy.ProjectConfig) boardRig {
 		v.Document.Budget.MonthEUR, v.Document.Budget.DayEUR = 600, 150
 		return v
 	}
-	return boardRig{r: &Runner{store: store, objects: objects, cfg: cfg, now: func() time.Time { return boardNow }}, store: store,
+	return boardRig{r: assemble(&runnerBase{store: store, objects: objects, cfg: cfg, now: func() time.Time { return boardNow }}), store: store,
 		tl: &Timeline{Objects: objects}}
 }
 

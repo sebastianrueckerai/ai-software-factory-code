@@ -328,7 +328,7 @@ func TestGateWatchRetryEndsTheAttemptForARetry(t *testing.T) {
 // default one, and the policy knows no other.
 func TestBoundActivitiesAreTheRegisteredOnes(t *testing.T) {
 	var names []string
-	(&Runner{}).RegisterActivities(nameRecorder(func(n string) { names = append(names, n) }))
+	(assemble(&runnerBase{})).RegisterActivities(nameRecorder(func(n string) { names = append(names, n) }))
 	slices.Sort(names)
 	want := slices.Sorted(slices.Values(slices.Concat(policy.BoundActivities, defaultBoundActivities, unboundActivities)))
 	if !slices.Equal(names, want) {

@@ -132,8 +132,8 @@ func newMonitorRig(t *testing.T) monitorRig {
 	forge := &monitorForge{comments: map[int64][]string{}, closed: map[int64]bool{}}
 	objects := &unreadableObjects{}
 	now := func() time.Time { return monitorAt }
-	r := &Runner{store: s, objects: objects, cfg: cfg, timeline: &Timeline{Objects: objects, Events: s, Store: s},
-		forgejo: &Forgejo{BaseURL: forge.serve(t).URL, BotUser: "factory-agent", BotPassword: "pw"}, now: now}
+	r := assemble(&runnerBase{store: s, objects: objects, cfg: cfg, timeline: &Timeline{Objects: objects, Events: s, Store: s},
+		forgejo: &Forgejo{BaseURL: forge.serve(t).URL, BotUser: "factory-agent", BotPassword: "pw"}, now: now})
 	m := &Monitor{Store: s, Runner: r, Policy: func() policy.Tree { return v.Tree }, Now: now}
 	return monitorRig{m: m, s: s, forge: forge, objects: objects, signals: signals}
 }

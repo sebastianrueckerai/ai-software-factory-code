@@ -146,7 +146,7 @@ func refusalOn(t *testing.T, f CaseFacts, rung int, r Resolution) string {
 func roomCardRig(t *testing.T, ceiling float64) (*Runner, *fakeStore, Task) {
 	t.Helper()
 	store := newFakeStore()
-	r := &Runner{store: store, cfg: testRunnerConfig()}
+	r := assemble(&runnerBase{store: store, cfg: testRunnerConfig()})
 	card := Task{ID: "t1", Kind: "agent", Repository: "demo-app/demo-app", IssueNumber: 12, Status: "running",
 		BudgetEUR: 6, SpentEUR: 3.6, CeilingEUR: ceiling, Usage: TaskUsage{Attempts: 3, AgentTime: 42 * time.Minute}}
 	store.tasks["t1"] = card
@@ -481,7 +481,7 @@ func TestAnExtendIsOfferedWithoutItsMoney(t *testing.T) {
 	if got := offeredNames(f, 1); !slices.Contains(got, ActExtend) {
 		t.Errorf("the check-in is offered %v, want the extend", got)
 	}
-	got := (&Runner{}).rungStatement(Case{Problem: "P"}, f, "D", nil, 1)
+	got := (assemble(&runnerBase{})).rungStatement(Case{Problem: "P"}, f, "D", nil, 1)
 	if want := "- extend, with money false: with money true, only the factory agent or a human raises the spend limit: no session's worth fits under it\n"; !strings.Contains(got, want) {
 		t.Errorf("the statement lacks %q:\n%s", want, got)
 	}
@@ -495,7 +495,7 @@ func TestAHandoverAtTheCapTakesARoomWithoutMoney(t *testing.T) {
 	if got := offeredNames(f, 1); !slices.Contains(got, ActHandover) {
 		t.Errorf("the check-in is offered %v at the cap, want the handover", got)
 	}
-	if got := (&Runner{}).rungStatement(Case{Kind: CaseSessionCap, Problem: "P"}, f, "D", nil, 1); !strings.Contains(got, "- handover, with a draw of 1 session's worth and money false: the cap is reached\n") {
+	if got := (assemble(&runnerBase{})).rungStatement(Case{Kind: CaseSessionCap, Problem: "P"}, f, "D", nil, 1); !strings.Contains(got, "- handover, with a draw of 1 session's worth and money false: the cap is reached\n") {
 		t.Errorf("the statement does not name the handover's draw:\n%s", got)
 	}
 }

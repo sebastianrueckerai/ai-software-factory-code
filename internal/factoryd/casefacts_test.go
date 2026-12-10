@@ -74,8 +74,8 @@ func newFactsRig(t *testing.T) factsRig {
 	store, objects := newFakeStore(), &fakeObjectStore{}
 	store.openings = map[string]policy.Opening{"small": {Sessions: [][]policy.OpeningCall{{
 		{Ref: "big", Bytes: 44342, WantOut: 24576}, {Ref: "small", Bytes: 7031, WantOut: 24576}}}}}
-	r := &Runner{store: store, objects: objects, cfg: cfg, now: func() time.Time { return factsNow },
-		forgejo: &Forgejo{BaseURL: forge.URL, BotUser: "factory-agent", BotPassword: "pw"}}
+	r := assemble(&runnerBase{store: store, objects: objects, cfg: cfg, now: func() time.Time { return factsNow },
+		forgejo: &Forgejo{BaseURL: forge.URL, BotUser: "factory-agent", BotPassword: "pw"}})
 	store.tasks["t1"] = Task{ID: "t1", Kind: "agent", Repository: "demo-app/demo-app", IssueNumber: 12, Status: "waiting-human",
 		Gate: GateApproval, Track: policy.TrackDirect, PRNumber: 9, ModelAlias: "small",
 		BudgetEUR: 5, SpentEUR: 4.5, HeldEUR: 0.25,
@@ -791,7 +791,7 @@ func roomRig(t *testing.T, s roomStore, project string) (*Runner, Task) {
 	cfg.Prices = aliasPrices{"small": {In: 1e-6, CacheRead: 1e-7, Out: 4e-6, MaxOutput: 32768}}
 	card := Task{ID: "t1", Kind: "agent", Repository: "demo-app/demo-app", IssueNumber: 12, Status: "running", Track: policy.TrackDirect, ModelAlias: "small", BudgetEUR: 5, SpentEUR: 1}
 	s.tasks["t1"] = card
-	return &Runner{store: s, objects: &fakeObjectStore{}, cfg: cfg, now: func() time.Time { return factsNow }}, card
+	return assemble(&runnerBase{store: s, objects: &fakeObjectStore{}, cfg: cfg, now: func() time.Time { return factsNow }}), card
 }
 
 // A card's agent time is the policy's, the next session on small opens at the cheap floor,

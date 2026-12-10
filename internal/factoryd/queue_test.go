@@ -2081,7 +2081,7 @@ func TestSyncOverlapAsksPerFileWhichMainTouched(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	r := &Runner{forgejo: &Forgejo{BaseURL: srv.URL}}
+	r := assemble(&runnerBase{forgejo: &Forgejo{BaseURL: srv.URL}})
 	got, err := r.syncOverlap(context.Background(), Repo{Owner: "sf", Name: "code"}, 7, "base1", "main1")
 	if err != nil || !slices.Equal(got, []string{"a.go", "old.go"}) {
 		t.Fatalf("overlap %v, %v; want a.go and the rename's old name", got, err)
@@ -2119,7 +2119,7 @@ func TestSyncOverlapBoundsItsReads(t *testing.T) {
 				}
 			}))
 			defer srv.Close()
-			r := &Runner{forgejo: &Forgejo{BaseURL: srv.URL}}
+			r := assemble(&runnerBase{forgejo: &Forgejo{BaseURL: srv.URL}})
 			got, err := r.syncOverlap(context.Background(), Repo{Owner: "sf", Name: "code"}, 7, "b", "m")
 			if err != nil || len(got) != tc.overlap || reads != tc.reads {
 				t.Fatalf("overlap %d, %d reads, %v; want %d and %d", len(got), reads, err, tc.overlap, tc.reads)
@@ -2144,7 +2144,7 @@ func TestSyncOverlapFailsOnAnotherNotFound(t *testing.T) {
 		io.WriteString(w, `{"message":"GetCommit","errors":[]}`)
 	}))
 	defer srv.Close()
-	r := &Runner{forgejo: &Forgejo{BaseURL: srv.URL}}
+	r := assemble(&runnerBase{forgejo: &Forgejo{BaseURL: srv.URL}})
 	if got, err := r.syncOverlap(context.Background(), Repo{Owner: "sf", Name: "code"}, 7, "b", "m"); err == nil {
 		t.Fatalf("overlap %v with no error, want the 404 to fail the sync", got)
 	}

@@ -112,7 +112,7 @@ func TestRung1StatementOrderMoneyAndRefusals(t *testing.T) {
 	f := CaseFacts{Kind: CaseGateStop, BudgetEUR: 5, SpentEUR: 4, LeftEUR: 1, CeilingEUR: 8,
 		PoolLeft: policy.Draw{Sessions: 3, EUR: 6}, CardDrawLeft: policy.Draw{Sessions: 1, EUR: 2},
 		Head: "h1", PR: 9, PROpen: true, Checks: "green"}
-	got := (&Runner{}).rungStatement(Case{Problem: "PROBLEM"}, f, "DIGEST", []CaseStep{{Rung: 0, Actor: "code", Outcome: "handed_up", Decision: "hand_up", Grounds: "G", Found: "F"}}, 1)
+	got := (assemble(&runnerBase{})).rungStatement(Case{Problem: "PROBLEM"}, f, "DIGEST", []CaseStep{{Rung: 0, Actor: "code", Outcome: "handed_up", Decision: "hand_up", Grounds: "G", Found: "F"}}, 1)
 	for _, w := range []string{"budget 5.00", "spent 4.00", "left 1.00", "ceiling 8.00", drawText(f.PoolLeft), drawText(f.CardDrawLeft),
 		"This card is in no plan.", "- route_approval: not offered: the newest review of the head did not approve it", "- resume"} {
 		if !strings.Contains(got, w) {
@@ -138,7 +138,7 @@ func TestRung1StatementNamesTheAnswersOfAMoneyStop(t *testing.T) {
 	floor := CaseFacts{Kind: CaseBudgetFloor, Attempts: 1, SessionCap: 3, AgentTimeS: 600, AgentTimeCapS: 7200, SessionLeastS: 300,
 		BudgetEUR: 4, SpentEUR: 4, LeftEUR: 0, FloorEUR: 2, CeilingEUR: 18, MonthLeftEUR: 40,
 		PoolLeft: policy.Draw{Sessions: 30, AgentTime: 30 * time.Hour, EUR: 60}, CardDrawLeft: policy.Draw{Sessions: 2, AgentTime: time.Hour, EUR: 4}}
-	got := (&Runner{}).rungStatement(Case{Kind: CaseBudgetFloor, Problem: "PROBLEM"}, floor, "DIGEST", nil, 1)
+	got := (assemble(&runnerBase{})).rungStatement(Case{Kind: CaseBudgetFloor, Problem: "PROBLEM"}, floor, "DIGEST", nil, 1)
 	const answers = " (the card's answers at this stop that the check-in may take: `extend`)\n"
 	for _, w := range []string{
 		"- resume: not offered: 0.00 EUR is left for a session and an opening needs 2.00 EUR" + answers,
@@ -149,7 +149,7 @@ func TestRung1StatementNamesTheAnswersOfAMoneyStop(t *testing.T) {
 		}
 	}
 	// the factory agent takes all three
-	got = (&Runner{}).rungStatement(Case{Kind: CaseBudgetFloor, Problem: "PROBLEM"}, floor, "DIGEST", nil, 2)
+	got = (assemble(&runnerBase{})).rungStatement(Case{Kind: CaseBudgetFloor, Problem: "PROBLEM"}, floor, "DIGEST", nil, 2)
 	if w := "- resume: not offered: 0.00 EUR is left for a session and an opening needs 2.00 EUR (the card's answers at this stop that the factory agent may take: `extend`, `close` and `note`)\n"; !strings.Contains(got, w) {
 		t.Errorf("rung 2's statement lacks %q:\n%s", w, got)
 	}
@@ -161,7 +161,7 @@ func TestRung1StatementNamesTheAnswersOfAMoneyStop(t *testing.T) {
 func TestRung1StatementSaysThePullRequestNoLongerMerges(t *testing.T) {
 	f := rungFacts
 	f.ReviewApproved, f.MergeConflict = true, "the branch conflicts with its base: status 409"
-	got := (&Runner{}).rungStatement(Case{Kind: CaseGateStop, Problem: "PROBLEM"}, f, "DIGEST", nil, 1)
+	got := (assemble(&runnerBase{})).rungStatement(Case{Kind: CaseGateStop, Problem: "PROBLEM"}, f, "DIGEST", nil, 1)
 	said := "The pull request does not merge into main: the branch conflicts with its base: status 409. Neither reverify nor route_approval clears it:" +
 		" the card needs a session that merges main into the branch, which `extend` buys, or the card closes as superseded."
 	refusal := func(name string) string {
@@ -184,28 +184,28 @@ func TestRung1StatementSaysAConflictNoLongerStands(t *testing.T) {
 	f := rungFacts
 	f.ReviewApproved = true
 	opened := Case{Kind: CaseGateStop, Problem: "PROBLEM", Facts: map[string]any{"merge_conflict": "the branch conflicts with its base"}}
-	got := (&Runner{}).rungStatement(opened, f, "DIGEST", nil, 1)
+	got := (assemble(&runnerBase{})).rungStatement(opened, f, "DIGEST", nil, 1)
 	if !strings.Contains(got, "PROBLEM\n"+cleared) || !strings.Contains(got, "- reverify\n") {
 		t.Errorf("cleared conflict: statement lacks %q right after the problem, or the reverify:\n%s", cleared, got)
 	}
 	standing := f
 	standing.MergeConflict = "the branch conflicts with its base"
-	if got := (&Runner{}).rungStatement(opened, standing, "DIGEST", nil, 1); strings.Contains(got, cleared) {
+	if got := (assemble(&runnerBase{})).rungStatement(opened, standing, "DIGEST", nil, 1); strings.Contains(got, cleared) {
 		t.Errorf("standing conflict: statement says it no longer stands:\n%s", got)
 	}
-	if got := (&Runner{}).rungStatement(Case{Kind: CaseGateStop, Problem: "PROBLEM"}, f, "DIGEST", nil, 1); strings.Contains(got, cleared) {
+	if got := (assemble(&runnerBase{})).rungStatement(Case{Kind: CaseGateStop, Problem: "PROBLEM"}, f, "DIGEST", nil, 1); strings.Contains(got, cleared) {
 		t.Errorf("no conflict at the opening: statement says one no longer stands:\n%s", got)
 	}
 	unread := f
 	unread.Partial = []string{"timeline"}
-	if got := (&Runner{}).rungStatement(opened, unread, "DIGEST", nil, 1); strings.Contains(got, cleared) {
+	if got := (assemble(&runnerBase{})).rungStatement(opened, unread, "DIGEST", nil, 1); strings.Contains(got, cleared) {
 		t.Errorf("unread timeline: statement says the conflict no longer stands:\n%s", got)
 	}
 }
 
 func TestRung1StatementCutsAndScrubs(t *testing.T) {
 	found := "clone failed https://user:pass@host/x and Authorization: Bearer abc123 " + strings.Repeat("x", 400)
-	got := (&Runner{}).rungStatement(Case{}, CaseFacts{}, "D", []CaseStep{{Rung: 1, Actor: "checkin", Found: found}}, 1)
+	got := (assemble(&runnerBase{})).rungStatement(Case{}, CaseFacts{}, "D", []CaseStep{{Rung: 1, Actor: "checkin", Found: found}}, 1)
 	for _, bad := range []string{"user:pass", "abc123"} {
 		if strings.Contains(got, bad) {
 			t.Errorf("statement leaks %q:\n%s", bad, got)
@@ -275,7 +275,7 @@ func TestTheRungsWeighTheBoardsAmount(t *testing.T) {
 	if got, why := humanOnly(c, f); !got || why != "a room of 1 session's worth draws 2.74 EUR from the pool, which holds 30 sessions, 30 hours of agent time and 2.00 EUR" {
 		t.Errorf("humanOnly = %v %q, want the human for 2.74 EUR against the pool's 2.00", got, why)
 	}
-	if got := (&Runner{}).rungStatement(c, f, "D", nil, 1); !strings.Contains(got, "; a room of 1 session's worth needs 2.74 EUR more.\n") {
+	if got := (assemble(&runnerBase{})).rungStatement(c, f, "D", nil, 1); !strings.Contains(got, "; a room of 1 session's worth needs 2.74 EUR more.\n") {
 		t.Errorf("the statement names no 2.74 EUR:\n%s", got)
 	}
 	if why, want := FaceOf(c, Facts{CaseFacts: f}).Why, "The card has 0.34 EUR left, the review and the audit need 0.40 EUR for themselves, and the card needs 2.74 EUR more to pay its next session."; why != want {
@@ -308,7 +308,7 @@ func TestRung1StatementPlanReadFailed(t *testing.T) {
 }
 
 func TestRung1StatementWeighsTheCaseKind(t *testing.T) {
-	got := (&Runner{}).rungStatement(Case{Kind: CaseMonitorFlag}, CaseFacts{Head: "h1", PR: 9, PROpen: true}, "D", nil, 1)
+	got := (assemble(&runnerBase{})).rungStatement(Case{Kind: CaseMonitorFlag}, CaseFacts{Head: "h1", PR: 9, PROpen: true}, "D", nil, 1)
 	if !strings.Contains(got, "\n- settle\n") || strings.Contains(got, "\n- reverify\n") {
 		t.Errorf("monitor flag statement:\n%s", got)
 	}
@@ -316,7 +316,7 @@ func TestRung1StatementWeighsTheCaseKind(t *testing.T) {
 
 func TestRung1StatementScrubsDigestAndProblem(t *testing.T) {
 	secret := "https://user:pass@host and Authorization: Bearer abc123"
-	got := (&Runner{}).rungStatement(Case{Problem: "P " + secret}, CaseFacts{}, "D "+secret, nil, 1)
+	got := (assemble(&runnerBase{})).rungStatement(Case{Problem: "P " + secret}, CaseFacts{}, "D "+secret, nil, 1)
 	if strings.Contains(got, "user:pass") || strings.Contains(got, "abc123") {
 		t.Errorf("statement leaks:\n%s", got)
 	}
@@ -324,7 +324,7 @@ func TestRung1StatementScrubsDigestAndProblem(t *testing.T) {
 
 func TestRung1StatementScrubsBeforeItCuts(t *testing.T) {
 	found := strings.Repeat("x", 285) + " https://user:pass@host/x"
-	got := (&Runner{}).rungStatement(Case{}, CaseFacts{}, "D", []CaseStep{{Rung: 1, Found: found}}, 1)
+	got := (assemble(&runnerBase{})).rungStatement(Case{}, CaseFacts{}, "D", []CaseStep{{Rung: 1, Found: found}}, 1)
 	if strings.Contains(got, "user") || strings.Contains(got, "pass") {
 		t.Errorf("cut straddles a secret:\n%s", got)
 	}
@@ -338,7 +338,7 @@ func TestHumanOnlyPoolUnread(t *testing.T) {
 }
 
 func TestRungZeroIgnoresAnUnreadSiblings(t *testing.T) {
-	r := &Runner{}
+	r := assemble(&runnerBase{})
 	_, found, _ := r.rungZero(context.Background(), Task{}, Case{Kind: CaseSessionCap}, CaseFacts{Partial: []string{"siblings", "timeline"}}, nil)
 	if found != "facts read partly: timeline, which route_approval and rerun_checks would read" {
 		t.Errorf("found = %q", found)

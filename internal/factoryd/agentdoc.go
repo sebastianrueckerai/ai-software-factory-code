@@ -256,7 +256,7 @@ func agentDocCheckin(ctx context.Context, gwURL string, v policy.Version, hc *ht
 	}
 	spans = append(spans, agentdoc.Span{Name: "tool " + CheckinAnswerTool, Symbol: "factoryd.momentAnswerTool", Kind: agentdoc.KindBuilder,
 		Place: agentdoc.PlaceTools, Text: string(answerTool)})
-	(&Runner{}).runCheckin(ctx, agentDocTask, alias, ask, parent,
+	(assemble(&runnerBase{})).runCheckin(ctx, agentDocTask, alias, ask, parent,
 		&checkinGateway{URL: gwURL, Token: "agentdoc", HTTP: hc}, agentDocPodTools{}, callsLeft, eurLeft, 1, handoverCap, timeCap)
 	return spans, nil
 }
@@ -407,7 +407,7 @@ func agentDocJudgement(ctx context.Context, gwURL string, v policy.Version, hc *
 	if err != nil {
 		return nil, err
 	}
-	results, err := (&Runner{supervisor: m}).callAll(ctx, agentDocTask, alias, v.Document.Limits.SupervisorTimeout, time.Time{}, []reviewCall{call})
+	results, err := (assemble(&runnerBase{supervisor: m})).callAll(ctx, agentDocTask, alias, v.Document.Limits.SupervisorTimeout, time.Time{}, []reviewCall{call})
 	if err != nil {
 		return nil, err
 	}
@@ -455,7 +455,7 @@ func agentDocHoldout(ctx context.Context, gwURL string, v policy.Version, hc *ht
 		return nil, err
 	}
 	p, reverts := agentDocPlan(), []string{"a past fixture failure"}
-	r := &Runner{store: agentDocCardStore{}, supervisor: m, cfg: RunnerConfig{Policy: func() policy.Version { return v }}}
+	r := assemble(&runnerBase{store: agentDocCardStore{}, supervisor: m, cfg: RunnerConfig{Policy: func() policy.Version { return v }}})
 	if _, err := r.proposeHoldouts(ctx, agentDocCard(), 1, p, alias, reverts); err != nil {
 		return nil, err
 	}
@@ -493,7 +493,7 @@ func agentDocProofJudgment(ctx context.Context, gwURL string, v policy.Version, 
 		State: ProofStored, Path: "proofs/h1/h1_test.go", Suite: "./proofs/h1", Name: "TestH1", Code: "package h1",
 		Result: proofMissing, Output: "undefined: keys.Log", Flag: ProofFlagUnrunnable}}
 	p.Outline = []string{"round 2: the log of skipped rows"}
-	r := &Runner{store: agentDocCardStore{}, supervisor: m, cfg: RunnerConfig{Policy: func() policy.Version { return v }}}
+	r := assemble(&runnerBase{store: agentDocCardStore{}, supervisor: m, cfg: RunnerConfig{Policy: func() policy.Version { return v }}})
 	if _, err := r.askJudgment(ctx, agentDocCard(), p, rows, alias); err != nil {
 		return nil, err
 	}
@@ -520,7 +520,7 @@ func agentDocAnswer(ctx context.Context, gwURL string, v policy.Version, hc *htt
 		return nil, err
 	}
 	const answer = "The counter skips rows when the batch is empty, and the log shows count=0 for batch 7."
-	r := &Runner{store: agentDocCardStore{}, supervisor: m, cfg: RunnerConfig{Policy: func() policy.Version { return v }}}
+	r := assemble(&runnerBase{store: agentDocCardStore{}, supervisor: m, cfg: RunnerConfig{Policy: func() policy.Version { return v }}})
 	restoreTag := randomTag
 	randomTag = func() string { return agentDocAnswerTag }
 	_, err = r.ScreenAnswer(ctx, agentDocTask, answer, "", 0, 0)
@@ -553,7 +553,7 @@ func agentDocTrack(ctx context.Context, gwURL string, v policy.Version, hc *http
 		return nil, err
 	}
 	card := agentDocCard()
-	r := &Runner{store: agentDocCardStore{}, supervisor: m, cfg: RunnerConfig{Policy: func() policy.Version { return v }}}
+	r := assemble(&runnerBase{store: agentDocCardStore{}, supervisor: m, cfg: RunnerConfig{Policy: func() policy.Version { return v }}})
 	if _, err := r.trackDecision(ctx, card, nil); err != nil {
 		return nil, err
 	}
@@ -578,7 +578,7 @@ func agentDocThinIssue(ctx context.Context, gwURL string, v policy.Version, hc *
 		return nil, err
 	}
 	card := agentDocCard()
-	r := &Runner{store: agentDocCardStore{}, supervisor: m, cfg: RunnerConfig{Policy: func() policy.Version { return v }}}
+	r := assemble(&runnerBase{store: agentDocCardStore{}, supervisor: m, cfg: RunnerConfig{Policy: func() policy.Version { return v }}})
 	if _, err := r.thinIssue(ctx, card); err != nil {
 		return nil, err
 	}
@@ -601,7 +601,7 @@ func agentDocTextFact(ctx context.Context, gwURL string, v policy.Version, hc *h
 		return nil, err
 	}
 	card := agentDocCard()
-	r := &Runner{store: agentDocCardStore{}, supervisor: m, cfg: RunnerConfig{Policy: func() policy.Version { return v }}}
+	r := assemble(&runnerBase{store: agentDocCardStore{}, supervisor: m, cfg: RunnerConfig{Policy: func() policy.Version { return v }}})
 	const text = "Can you file a card for the export?"
 	if _, err := r.TextFact(ctx, card.ID, id, text); err != nil {
 		return nil, err
@@ -713,7 +713,7 @@ func agentDocCaseCheckin(ctx context.Context, gwURL string, v policy.Version, hc
 		FindingTexts: map[string]string{agentDocFinding: "New returns 1 where the counter needs the skipped rows counted"},
 		CardDrawLeft: policy.Draw{Sessions: 2, AgentTime: time.Hour, EUR: 4},
 		PoolLeft:     policy.Draw{Sessions: 30, AgentTime: 30 * time.Hour, EUR: 60}}
-	r := &Runner{Scrub: redact.New(), cfg: RunnerConfig{Policy: func() policy.Version { return v }}}
+	r := assemble(&runnerBase{Scrub: redact.New(), cfg: RunnerConfig{Policy: func() policy.Version { return v }}})
 	digest := DigestText(r.Scrub, agentDocLife(), nil)
 	out := r.rung1Converse(ctx, &checkinGateway{URL: gwURL, Token: "agentdoc", HTTP: hc}, agentDocTask, agentDocCard(), c, f, digest, nil, agentDocPodTools{})
 	if out.Answer == nil {
@@ -826,8 +826,8 @@ func agentDocSessionTool(ctx context.Context, v policy.Version, door func(*Runne
 		w.Write(file) // #nosec G104 -- the capture's own reader, and a short write fails the call it serves
 	}))
 	defer worker.Close()
-	r := &Runner{store: agentDocCardStore{}, kube: agentDocPod{}, workerPort: worker.Listener.Addr().(*net.TCPAddr).Port,
-		cfg: RunnerConfig{Policy: func() policy.Version { return v }}}
+	r := assemble(&runnerBase{store: agentDocCardStore{}, kube: agentDocPod{}, workerPort: worker.Listener.Addr().(*net.TCPAddr).Port,
+		cfg: RunnerConfig{Policy: func() policy.Version { return v }}})
 	rec := httptest.NewRecorder()
 	door(r)(rec, httptest.NewRequestWithContext(ctx, http.MethodPost, "/", strings.NewReader(body)))
 	if rec.Code != http.StatusOK {
@@ -889,7 +889,7 @@ func agentDocFollow(ctx context.Context, gwURL string, v policy.Version, hc *htt
 	if err != nil {
 		return nil, err
 	}
-	r := &Runner{store: agentDocCardStore{}, Routines: agentDocRoutines{}, supervisor: m, cfg: RunnerConfig{Policy: func() policy.Version { return v }}}
+	r := assemble(&runnerBase{store: agentDocCardStore{}, Routines: agentDocRoutines{}, supervisor: m, cfg: RunnerConfig{Policy: func() policy.Version { return v }}})
 	if err := r.followModelAnswers(ctx, FollowMoveInput{Project: "fixture"}); err != nil {
 		return nil, err
 	}
@@ -967,7 +967,7 @@ func AgentDocDirectMoment(ctx context.Context, id, moment string, v policy.Versi
 		Place: agentdoc.PlaceTools, Text: string(answerTool)})
 	g := agentdoc.NewGateway(AgentDocDirectAnswer(id))
 	defer g.Close()
-	(&Runner{}).runCheckin(ctx, agentDocTask, alias, ask, parent,
+	(assemble(&runnerBase{})).runCheckin(ctx, agentDocTask, alias, ask, parent,
 		&checkinGateway{URL: g.URL, Token: "agentdoc", HTTP: hc}, agentDocPodTools{}, callsLeft, eurLeft, 1, handoverCap, timeCap)
 	recs := g.Bodies()
 	if len(recs) != 1 {

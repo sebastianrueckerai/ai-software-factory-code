@@ -66,7 +66,7 @@ func parkRig(t *testing.T, images string, pins ...string) (*Runner, *fakeStore, 
 	}
 	v.Projects["ai-software-factory-code"] = c
 	wf := &fakeWorkflows{}
-	r := &Runner{cfg: RunnerConfig{Policy: func() policy.Version { return v }, Workflows: wf}, store: store, forgejo: fj}
+	r := assemble(&runnerBase{cfg: RunnerConfig{Policy: func() policy.Version { return v }, Workflows: wf}, store: store, forgejo: fj})
 	for _, asker := range []Task{
 		{ID: "t-asker", Status: "running", Repository: codeRepo, IssueNumber: 41, Priority: 2, Author: "sebastian", Track: "direct"},
 		{ID: "t-second", Status: "running", Repository: codeRepo, IssueNumber: 42, Priority: 1, Author: "sebastian", Track: "direct"},

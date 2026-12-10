@@ -30,7 +30,7 @@ func TestCaseToolsReadFileEvidenceInTheCheckout(t *testing.T) {
 		return dir, []namedRef{{Name: "head", Rev: "head"}, {Name: "main", Rev: "main"}}, func() {}, nil
 	}
 	t.Cleanup(func() { CheckoutRefs = old })
-	tools := &CaseTools{r: &Runner{Scrub: nil}, t: Task{ID: "t1"}, f: CaseFacts{Head: "c1", PR: 9}, repo: Repo{Owner: "demo-app", Name: "demo-app"}}
+	tools := &CaseTools{r: assemble(&runnerBase{Scrub: nil}), t: Task{ID: "t1"}, f: CaseFacts{Head: "c1", PR: 9}, repo: Repo{Owner: "demo-app", Name: "demo-app"}}
 	defer tools.close()
 	at := EvidenceRef{Name: "head", Sha: commit("head")}.at()
 	atMain := EvidenceRef{Name: "main", Sha: commit("main")}.at()
@@ -71,7 +71,7 @@ func TestCheckEvidenceReadsTheChecksResultAtTheHead(t *testing.T) {
 		w.WriteHeader(http.StatusNotFound)
 	}))
 	t.Cleanup(forge.Close)
-	r := &Runner{forgejo: &Forgejo{BaseURL: forge.URL, BotUser: "factory-agent", BotPassword: "pw"}}
+	r := assemble(&runnerBase{forgejo: &Forgejo{BaseURL: forge.URL, BotUser: "factory-agent", BotPassword: "pw"}})
 	card := Task{ID: "t1", Repository: "demo-app/demo-app", SHA: head}
 	got, err := r.checkEvidence(context.Background(), card, head, "pr / test")
 	if err != nil || got != `check "pr / test" at 1a2b3c4: failure, TestSlugTrims failed` {
@@ -95,13 +95,13 @@ func TestSessionPartsKeepARemarkedFinding(t *testing.T) {
 	f := CaseFacts{Findings: []string{"a", "b", "c"}, FindingTexts: map[string]string{"a": "the handler leaks the client", "b": "the log names no user", "c": "the test is slow"}}
 	in := ActInput{Rung: 1, Res: Resolution{Action: ActHandover, Verdicts: map[string]CheckVerdict{
 		"the handler leaks the client": {State: CheckDropped}, "the test is slow": {State: CheckRemark, Why: "a style preference"}}}}
-	before, _ := new(Runner).sessionParts(f, in)
+	before, _ := assemble(&runnerBase{}).sessionParts(f, in)
 	want := []string{"Your one job: the log names no user\nThen, in order:\n- the test is slow"}
 	if !slices.Equal(before, want) {
 		t.Fatalf("the note's parts = %q, want the remarked finding kept and only the dropped one gone", before)
 	}
 	in.Res.Verdicts["the log names no user"] = CheckVerdict{State: CheckConfirmed}
-	if before, _ = new(Runner).sessionParts(f, in); !slices.Equal(before, want) {
+	if before, _ = assemble(&runnerBase{}).sessionParts(f, in); !slices.Equal(before, want) {
 		t.Fatalf("the note's parts = %q, want a confirmed finding kept", before)
 	}
 }
@@ -112,7 +112,7 @@ func TestPolicyClassNeedsAPathThePolicyReserves(t *testing.T) {
 	risk := policy.Risk{Default: "normal", Classes: []policy.RiskClass{{Name: "normal", Outcome: policy.OutcomeAuto},
 		{Name: "high", Outcome: policy.OutcomeRequiresApproval, Human: true}, {Name: "migration", Outcome: policy.OutcomeRequiresApproval, Migration: true}},
 		Rules: []policy.RiskRule{{Paths: []string{"internal/policy/**"}, Class: "high"}, {Paths: []string{"migrations/**"}, Class: "migration"}}}
-	r := &Runner{cfg: RunnerConfig{Policy: func() policy.Version { return policy.Version{Tree: policy.Tree{Document: policy.Document{Risk: risk}}} }}}
+	r := assemble(&runnerBase{cfg: RunnerConfig{Policy: func() policy.Version { return policy.Version{Tree: policy.Tree{Document: policy.Document{Risk: risk}}} }}})
 	ask := &CheckInAsk{Moment: CheckInGate, Findings: []CheckFinding{{Text: "a", Source: "review"}}}
 	kind := `{"findings":[{"id":"f1","verdict":"confirmed"}],"decision":"hand_up","reason_kind":"%s","reason":"Only a human may approve a change to the policy tree."}`
 	other := "Name what else only a human can act on: goal_conflict, spend_above_policy and access_factory_lacks, or answer another decision."

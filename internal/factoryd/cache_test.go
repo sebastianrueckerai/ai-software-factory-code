@@ -91,7 +91,7 @@ func TestWorkerPodMountsProjectCache(t *testing.T) {
 	store.projects = []Project{{Name: "linkshort", Repository: "linkshort/linkshort"}}
 	cfg := testRunnerConfig()
 	cfg.Leases = &fakeLeases{byID: map[string][]string{}}
-	r := &Runner{cfg: cfg, kube: kube, store: store, forgejo: &Forgejo{BotUser: "factory-agent"}}
+	r := assemble(&runnerBase{cfg: cfg, kube: kube, store: store, forgejo: &Forgejo{BotUser: "factory-agent"}})
 	task := Task{ID: "t1", Repository: "linkshort/linkshort", Track: "direct"}
 	store.CreateTask(context.Background(), task)
 	cache, _, err := r.setupNamespace(context.Background(), &task, ForgejoToken{})
@@ -106,7 +106,7 @@ func TestWorkerPodMountsProjectCache(t *testing.T) {
 // cache. Go's and npm's caches sit in the pod's own emptyDir, and no init
 // container mounts a cache.
 func TestReproPodHasNoSharedCache(t *testing.T) {
-	r := &Runner{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}}
+	r := assemble(&runnerBase{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}})
 	pod := r.reproPodSpec(Task{ID: "t1", Repository: "linkshort/linkshort"}, Repo{Owner: "linkshort", Name: "linkshort"}, pullRef(1), "c1", "b0")
 	spec := pod["spec"].(map[string]any)
 	var vols []string
@@ -165,7 +165,7 @@ func TestPodCommandsNameAbsolutePaths(t *testing.T) {
 	harness := []any{"/bin/sh", "-c", "mkdir -p /factory/bin && cp /usr/local/bin/agent-worker /usr/local/bin/opencode /usr/local/bin/codemap /factory/bin/ && cp -a /opt/opencode-home /factory/"}
 	worker := []any{"/bin/sh", "-c", cacheUmaskSh, "/factory/bin/agent-worker"}
 	spawner := newTestCISpawner(t, newFakeKube(), &ciHub{})
-	r := &Runner{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}}
+	r := assemble(&runnerBase{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}})
 	task := Task{ID: "t1", Repository: "linkshort/linkshort"}
 	ciRepo := CIRepo{}
 	for name, c := range map[string]struct {
@@ -302,7 +302,7 @@ func TestReleasedCachePVsDeleted(t *testing.T) {
 	}
 	want := []string{"pv-released-cache", "pv-released-cache-2"}
 
-	r := &Runner{cfg: testRunnerConfig(), kube: kube}
+	r := assemble(&runnerBase{cfg: testRunnerConfig(), kube: kube})
 	r.forgetNamespace(context.Background(), "t1")
 	if !reflect.DeepEqual(kube.deletedPVs, want) {
 		t.Fatalf("forgetNamespace deleted %v, want %v", kube.deletedPVs, want)
@@ -325,7 +325,7 @@ func TestSetupNamespaceRefusesATaskWithoutProject(t *testing.T) {
 	kube := newFakeKube()
 	store := newFakeStore()
 	store.projects = []Project{{Name: "linkshort", Repository: "linkshort/linkshort"}}
-	r := &Runner{cfg: testRunnerConfig(), kube: kube, store: store}
+	r := assemble(&runnerBase{cfg: testRunnerConfig(), kube: kube, store: store})
 	_, _, err := r.setupNamespace(context.Background(), &Task{ID: "t1", Repository: "someone/else"}, ForgejoToken{})
 	if !isTerminal(err) || !strings.Contains(err.Error(), "repository someone/else is no project's") {
 		t.Fatalf("err = %v, want a terminal error naming the repository", err)

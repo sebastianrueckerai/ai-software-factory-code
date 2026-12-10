@@ -46,7 +46,7 @@ func echoed(label string) string { return fmt.Sprintf(`{"reason":%q,"verdict":"m
 
 func fanRunner(t *testing.T, ll *fakeLiteLLM) *Runner {
 	t.Helper()
-	return &Runner{supervisor: testSupervisorModel(ll.srv(t).URL)}
+	return assemble(&runnerBase{supervisor: testSupervisorModel(ll.srv(t).URL)})
 }
 
 // toldWaves is a context whose gate watch records the waves callAll
@@ -299,7 +299,7 @@ func TestGateRetryPinnedToTheFreezeReset(t *testing.T) {
 		_, _ = w.Write([]byte(answerReply(echo(`"review answer"`))))
 	}))
 	defer srv.Close()
-	r := &Runner{supervisor: testSupervisorModel(srv.URL)}
+	r := assemble(&runnerBase{supervisor: testSupervisorModel(srv.URL)})
 
 	// both calls of the wave are refused, the retry waits the freeze out
 	// in one uncapped wait and re-calls each once, at the reset
@@ -352,7 +352,7 @@ func TestGateRetryPinnedToTheFreezeReset(t *testing.T) {
 		cancel()
 	}))
 	defer srv2.Close()
-	r2 := &Runner{supervisor: testSupervisorModel(srv2.URL)}
+	r2 := assemble(&runnerBase{supervisor: testSupervisorModel(srv2.URL)})
 	if _, err := r2.callAll(ctx, "t1", "big", time.Minute, time.Time{}, labelledCalls(2)); !errors.Is(err, context.Canceled) {
 		t.Fatalf("the attempt inside the freeze = %v, want context.Canceled", err)
 	}

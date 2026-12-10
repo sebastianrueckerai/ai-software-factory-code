@@ -356,7 +356,7 @@ func TestFileProofsKeepsTheFilingAndCountsThree(t *testing.T) {
 	if rows, _ := store.PlanProofs(ctx, "t-plan"); !slices.Equal(rows, []PlanProof{row}) {
 		t.Fatalf("rows after the third = %+v, want %+v", rows, row)
 	}
-	r = &Runner{store: store, cfg: r.cfg, timeline: &Timeline{Objects: objects, Events: store, Store: store}}
+	r = assemble(&runnerBase{store: store, cfg: r.cfg, timeline: &Timeline{Objects: objects, Events: store, Store: store}})
 	liveProver(t, r, kube)
 	if got, err := r.FileProofs(ctx, "t-prove", []FiledProof{filedEntry("size_bound", "TestSizeBound")}); err != nil || !reflect.DeepEqual(got, ProofsFiled{Filing: 3, Left: 0,
 		Findings: []string{"file_proofs: the third filing was the last, and filing 3, the last that passed, stands: end the session"}}) {
@@ -1427,7 +1427,7 @@ func TestACarriedTestsMissingTestAsksNoProofGap(t *testing.T) {
 		{Criterion: "door_open", Verdict: "unmet", Evidence: "criterion door_open: no test TestDoorOpen in ./internal/doors", Kind: CriterionTest}}); err != nil {
 		t.Fatal(err)
 	}
-	r := &Runner{cfg: RunnerConfig{Policy: proverPolicy}, store: s, forgejo: planIssues(t), timeline: &Timeline{Objects: &fakeObjectStore{}}}
+	r := assemble(&runnerBase{cfg: RunnerConfig{Policy: proverPolicy}, store: s, forgejo: planIssues(t), timeline: &Timeline{Objects: &fakeObjectStore{}}})
 	r.CriteriaPass(ctx)
 	pending, _ := s.ApprovalRequests(ctx, "pending")
 	if len(pending) != 1 || pending[0].Kind != ApprovalCriteria || pending[0].TaskID != "t-plan" ||

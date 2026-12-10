@@ -89,7 +89,7 @@ func TestCheckinReadsTheCitedEvidenceAtTheCall(t *testing.T) {
 	line := "internal/factoryd/store.go:672 at main 5aea164: func (s *PGStore) TasksByPR(ctx context.Context) {"
 	tools := evidenceTools{"evidence_line line:672 path:internal/factoryd/store.go ref:main": line}
 	chat := &scriptedChat{answers: []CheckinResponse{{Text: wrong}, {Text: right}}}
-	out := new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, tools, 12, 1.5, 1, 2000, time.Hour)
+	out := assemble(&runnerBase{}).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, tools, 12, 1.5, 1, 2000, time.Hour)
 	if out.Decision != ActReverify || chat.calls != 2 {
 		t.Fatalf("outcome %q after %d calls, want the reverify read after one repair", out.Decision, chat.calls)
 	}
@@ -108,14 +108,14 @@ func TestCheckinReadsTheCitedEvidenceAtTheCall(t *testing.T) {
 	record := strings.Join([]string{`{"kind":"model_call"}`, `{"kind":"command","detail":{"command":"go build ./...","exit":1,"output":"FAIL"}}`}, "\n")
 	ran := `{"findings":[{"id":"f1","verdict":"dropped","evidence":{"kind":"record","record":2},` + dropWhy + `}],"decision":"reverify"}`
 	tools = evidenceTools{"evidence_record record:2": "record 2: $ go build ./...\n(exit 1)\nFAIL"}
-	out = new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, []byte(record), &scriptedChat{answers: []CheckinResponse{{Text: ran}}}, tools, 12, 1.5, 1, 2000, time.Hour)
+	out = assemble(&runnerBase{}).runCheckin(context.Background(), "t-1", "checkin", ask, []byte(record), &scriptedChat{answers: []CheckinResponse{{Text: ran}}}, tools, 12, 1.5, 1, 2000, time.Hour)
 	if got := out.Verdicts["TasksByPR is undefined"]; got.Evidence != "record 2: $ go build ./...\n(exit 1)\nFAIL" {
 		t.Fatalf("verdict = %+v, want the record line code read", got)
 	}
 
 	// a confirm's evidence is not read: the tools would refuse it
 	confirmed := `{"findings":[{"id":"f1","verdict":"confirmed","evidence":{"kind":"line","path":"gone.go","line":1,"ref":"head"}}],"decision":"handover","handover":"n"}`
-	out = new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, nil, &scriptedChat{answers: []CheckinResponse{{Text: confirmed}}}, evidenceTools{}, 12, 1.5, 1, 2000, time.Hour)
+	out = assemble(&runnerBase{}).runCheckin(context.Background(), "t-1", "checkin", ask, nil, &scriptedChat{answers: []CheckinResponse{{Text: confirmed}}}, evidenceTools{}, 12, 1.5, 1, 2000, time.Hour)
 	if out.Decision != CheckHandover || out.Verdicts["TasksByPR is undefined"].State != CheckConfirmed {
 		t.Fatalf("outcome %+v, want the confirm read without its evidence", out)
 	}
@@ -399,7 +399,7 @@ type scriptedTools struct{ out map[string]string }
 func TestCheckinTimeCapIsTheFailedCheckinsStop(t *testing.T) {
 	ask := &CheckInAsk{Moment: CheckInGate, ParentSession: "s-parent-9"}
 	chat := &scriptedChat{delay: time.Second, answers: []CheckinResponse{{ToolName: "grep", ToolArgs: map[string]any{"pattern": "x"}}}}
-	out := new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, scriptedTools{}, 12, 1.5, 1, 2000, 400*time.Millisecond)
+	out := assemble(&runnerBase{}).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, scriptedTools{}, 12, 1.5, 1, 2000, 400*time.Millisecond)
 	const reason = "check-in time cap reached after 400ms"
 	if out.Decision != RungHandUp || out.ReasonKind != CheckTimeCap || out.Reason != reason {
 		t.Fatalf("decision = %q, kind %q, reason %q; want the time cap's stop under its own kind", out.Decision, out.ReasonKind, out.Reason)
@@ -438,7 +438,7 @@ func (c *toolsUntilLast) Call(ctx context.Context, _, _ string, in CheckinReques
 func TestCheckinTimeCapLeavesTheAnswerCall(t *testing.T) {
 	ask := &CheckInAsk{Moment: CheckInGate, ParentSession: "s-parent-9"}
 	chat := &toolsUntilLast{delay: 180 * time.Millisecond}
-	out := new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, scriptedTools{}, 20, 1.5, 1, 2000, 1400*time.Millisecond)
+	out := assemble(&runnerBase{}).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, scriptedTools{}, 20, 1.5, 1, 2000, 1400*time.Millisecond)
 	if out.Decision != CheckHandover || out.Handover != "go on" {
 		t.Fatalf("outcome = %+v, want the answer's handover", out)
 	}
@@ -486,7 +486,7 @@ func TestCheckinRunnerDropsWithEvidence(t *testing.T) {
 		{ToolName: "grep", ToolArgs: map[string]any{"pattern": "TasksByPR"}, UsageEUR: 0.25},
 		{Text: `{"findings":[{"text":"TasksByPR is undefined","verdict":"dropped","evidence":` + goodDrop + `}],"decision":"handover","handover":"the finding is false; build and test as usual"}`, UsageEUR: 0.5},
 	}}
-	out := new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, []byte("the tail"), chat,
+	out := assemble(&runnerBase{}).runCheckin(context.Background(), "t-1", "checkin", ask, []byte("the tail"), chat,
 		scriptedTools{out: map[string]string{"grep": grepOut, evidenceLineTool: cited}}, 12, 1.5, 1, 2000, time.Hour)
 	if out.Decision != CheckHandover {
 		t.Fatalf("decision = %q, want handover", out.Decision)
@@ -535,7 +535,7 @@ func TestCheckinRunnerDropsWithEvidence(t *testing.T) {
 
 	t.Run("the handover is cut at the cap", func(t *testing.T) {
 		chat := &scriptedChat{answers: []CheckinResponse{{Text: `{"findings":[{"text":"TasksByPR is undefined","verdict":"dropped","evidence":` + goodDrop + `}],"decision":"handover","handover":"` + strings.Repeat("k", 2500) + `"}`}}}
-		out := new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, scriptedTools{}, 12, 1.5, 1, 2000, time.Hour)
+		out := assemble(&runnerBase{}).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, scriptedTools{}, 12, 1.5, 1, 2000, time.Hour)
 		if n := utf8.RuneCountInString(out.Handover); n != 2000 {
 			t.Fatalf("handover holds %d runes, want the cap's 2000 runes", n)
 		}
@@ -565,7 +565,7 @@ func TestCheckinRunnerGuardsUpgradeToHuman(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			ask := &CheckInAsk{Moment: CheckInGate, Findings: []CheckFinding{c.finding}}
-			out := new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, nil,
+			out := assemble(&runnerBase{}).runCheckin(context.Background(), "t-1", "checkin", ask, nil,
 				&scriptedChat{answers: []CheckinResponse{{Text: c.answer}}}, scriptedTools{}, 12, 1.5, 1, 2000, time.Hour)
 			if out.Decision != RungHandUp {
 				t.Fatalf("decision = %q, want human", out.Decision)
@@ -580,7 +580,7 @@ func TestCheckinRunnerGuardsUpgradeToHuman(t *testing.T) {
 func TestCheckinRunnerRefusedCallsEndTheConversation(t *testing.T) {
 	ask := &CheckInAsk{Moment: CheckInGate, Findings: []CheckFinding{{Text: "TasksByPR is undefined", Source: "review"}}}
 	chat := &scriptedChat{} // the provider refuses every call
-	out := new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, scriptedTools{}, 12, 1.5, 1, 2000, time.Hour)
+	out := assemble(&runnerBase{}).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, scriptedTools{}, 12, 1.5, 1, 2000, time.Hour)
 	if out.Decision != CheckHandover || out.Handover != "" || len(out.Verdicts) != 0 {
 		t.Fatalf("outcome = %+v, want a handover with no note and no verdicts: the round runs as if no check-in existed", out)
 	}
@@ -601,7 +601,7 @@ func TestCheckinRunnerFinalAnswerShape(t *testing.T) {
 	unreadable := func(t *testing.T, text, want string) {
 		t.Helper()
 		chat := &scriptedChat{answers: []CheckinResponse{{Text: text}, {Text: text}}}
-		out := new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, scriptedTools{}, 12, 1.5, 1, 2000, time.Hour)
+		out := assemble(&runnerBase{}).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, scriptedTools{}, 12, 1.5, 1, 2000, time.Hour)
 		if out.Decision != RungHandUp || !strings.HasPrefix(out.Reason, "check-in answer unreadable: ") {
 			t.Fatalf("outcome = %q %q, want a human over the unreadable answer", out.Decision, out.Reason)
 		}
@@ -629,7 +629,7 @@ func TestCheckinRunnerFinalAnswerShape(t *testing.T) {
 			{Text: "not json"},
 			{Text: `{"findings":[{"text":"TasksByPR is undefined","verdict":"dropped","evidence":` + goodDrop + `},{"text":"no test covers the handler","verdict":"confirmed"}],"decision":"handover","handover":"drop one, fix the other"}`},
 		}}
-		out := new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, scriptedTools{}, 12, 1.5, 1, 2000, time.Hour)
+		out := assemble(&runnerBase{}).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, scriptedTools{}, 12, 1.5, 1, 2000, time.Hour)
 		if out.Decision != CheckHandover || out.Verdicts["no test covers the handler"].State != CheckConfirmed {
 			t.Fatalf("outcome = %+v, want the repaired answer to stand", out)
 		}
@@ -639,7 +639,7 @@ func TestCheckinRunnerFinalAnswerShape(t *testing.T) {
 	})
 	t.Run("a mixed dropped_all is a handover", func(t *testing.T) {
 		chat := &scriptedChat{answers: []CheckinResponse{{Text: `{"findings":[{"text":"TasksByPR is undefined","verdict":"dropped","evidence":` + goodDrop + `},{"text":"no test covers the handler","verdict":"confirmed"}],"decision":"reverify"}`}}}
-		out := new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, scriptedTools{}, 12, 1.5, 1, 2000, time.Hour)
+		out := assemble(&runnerBase{}).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, scriptedTools{}, 12, 1.5, 1, 2000, time.Hour)
 		if out.Decision != CheckHandover {
 			t.Fatalf("decision = %q, want handover: a set with a finding left standing verifies nothing", out.Decision)
 		}
@@ -648,7 +648,7 @@ func TestCheckinRunnerFinalAnswerShape(t *testing.T) {
 		conflict := conflictVerdict("the branch conflicts with its base").findings[0]
 		ask := &CheckInAsk{Moment: CheckInGate, Findings: []CheckFinding{{Text: conflict, Source: "changes"}}}
 		chat := &scriptedChat{answers: []CheckinResponse{{Text: `{"findings":[{"id":"f1","text":"the PR stopped merging into main because main moved under it (Forgejo: the branch conflicts with its base). Merge origin/main into the branch, resolve every conflict keeping both main's changes and the task's, run the tests of the touched packages, and end the session. No rebase; leave .forgejo/ as the merge brings it.","verdict":"confirmed"}],"decision":"handover","handover":"merge main into the branch first"}`}}}
-		out := new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, scriptedTools{}, 12, 1.5, 1, 2000, time.Hour)
+		out := assemble(&runnerBase{}).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, scriptedTools{}, 12, 1.5, 1, 2000, time.Hour)
 		if out.Decision != CheckHandover || chat.calls != 1 {
 			t.Fatalf("outcome %q after %d calls, want the paraphrased verdict read on the first answer", out.Decision, chat.calls)
 		}
@@ -705,7 +705,7 @@ func TestCheckinLastCallForcesTheAnswerTool(t *testing.T) {
 		{ToolName: "card_facts"},
 		{ToolName: CheckinAnswerTool, ToolArgs: map[string]any{"decision": "continue", "reason": "research"}},
 	}}
-	out := new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat,
+	out := assemble(&runnerBase{}).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat,
 		scriptedTools{out: map[string]string{"card_facts": "budget 2 EUR"}}, 2, 1.5, 1, 2000, time.Hour)
 	if len(chat.gots) != 2 {
 		t.Fatalf("calls = %d, want the tool round and the answer", len(chat.gots))
@@ -755,9 +755,9 @@ func TestCheckinAnswerToolCallParsesNeverRuns(t *testing.T) {
 	if err := json.Unmarshal([]byte(answerJSON), &args); err != nil {
 		t.Fatal(err)
 	}
-	asText := new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, nil,
+	asText := assemble(&runnerBase{}).runCheckin(context.Background(), "t-1", "checkin", ask, nil,
 		&scriptedChat{answers: []CheckinResponse{{Text: answerJSON}}}, scriptedTools{}, 12, 1.5, 1, 2000, time.Hour)
-	asTool := new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, nil,
+	asTool := assemble(&runnerBase{}).runCheckin(context.Background(), "t-1", "checkin", ask, nil,
 		&scriptedChat{answers: []CheckinResponse{{ToolName: CheckinAnswerTool, ToolArgs: args}}}, scriptedTools{}, 12, 1.5, 1, 2000, time.Hour)
 	if asTool.Decision != asText.Decision || asTool.Handover != asText.Handover ||
 		!reflect.DeepEqual(asTool.Verdicts, asText.Verdicts) || !reflect.DeepEqual(asTool.Remarks, asText.Remarks) {
@@ -777,7 +777,7 @@ func TestCheckinAnswerToolCallParsesNeverRuns(t *testing.T) {
 func TestCheckinToolAnswerOnTheLastCallIsTheCapStop(t *testing.T) {
 	ask := &CheckInAsk{Moment: CheckInSession, ParentSession: "s-live-1", Trip: &TripReport{Detector: TripRepetition}}
 	chat := &scriptedChat{answers: []CheckinResponse{{ToolName: "card_facts"}, {ToolName: "card_facts"}}}
-	out := new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat,
+	out := assemble(&runnerBase{}).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat,
 		scriptedTools{out: map[string]string{"card_facts": "budget 2 EUR"}}, 2, 1.5, 1, 2000, time.Hour)
 	if out.Decision != RungHandUp || out.ReasonKind != CheckCallCap || out.Reason != "check-in call cap reached after 2 calls" {
 		t.Fatalf("outcome = %+v, want the call cap's stop under its own kind", out)
@@ -796,7 +796,7 @@ func TestCheckinToolAnswerOnTheLastCallIsTheCapStop(t *testing.T) {
 func TestCheckinUnreadableLastAnswerSaysSo(t *testing.T) {
 	ask := &CheckInAsk{Moment: CheckInSession, ParentSession: "s-live-1", Trip: &TripReport{Detector: TripRepetition}}
 	chat := &scriptedChat{answers: []CheckinResponse{{Text: "the session looks fine"}, {Text: "still fine"}}}
-	out := new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, scriptedTools{}, 1, 1.5, 1, 2000, time.Hour)
+	out := assemble(&runnerBase{}).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, scriptedTools{}, 1, 1.5, 1, 2000, time.Hour)
 	if out.Decision != RungHandUp || !strings.HasPrefix(out.Reason, "check-in answer unreadable: ") || strings.HasPrefix(out.Reason, checkinCallCapStop) {
 		t.Fatalf("outcome = %+v, want the unreadable answer's human ask", out)
 	}
@@ -816,7 +816,7 @@ func TestCheckinSessionHandoverNeedsItsNote(t *testing.T) {
 		{Text: `{"decision":"handover","reason":"the agent circles"}`},
 		{Text: `{"decision":"handover","reason":"the agent circles","handover":"start from the failing test"}`},
 	}}
-	out := new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, scriptedTools{}, 12, 1.5, 1, 2000, time.Hour)
+	out := assemble(&runnerBase{}).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, scriptedTools{}, 12, 1.5, 1, 2000, time.Hour)
 	if out.Decision != CheckHandover || out.Handover != "start from the failing test" {
 		t.Fatalf("outcome = %+v, want the second answer's handover", out)
 	}
@@ -895,7 +895,7 @@ func TestCheckinCardStepReturnsOneStep(t *testing.T) {
 func TestRunnerTools(t *testing.T) {
 	kube := newFakeKube()
 	kube.pods["ns1/p1"] = &fakePod{ns: "ns1", name: "p1"}
-	r := &Runner{kube: kube}
+	r := assemble(&runnerBase{kube: kube})
 	worker := &fakeWorkerEndpoint{status: http.StatusNoContent}
 	worker.start(t, r)
 	tools := &runnerTools{r: r, ns: "ns1", pod: "p1", token: "bearer-7",
@@ -1120,7 +1120,7 @@ func TestCheckinRepairsALastCallRefusal(t *testing.T) {
 		{Text: `{"findings":[{"id":"f1","verdict":"confirmed","repeats":"f2"}],"decision":"handover","handover":"n"}`},
 		{Text: `{"findings":[{"id":"f1","verdict":"confirmed"}],"decision":"handover","handover":"n"}`},
 	}}
-	out := new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, scriptedTools{}, 1, 1.5, 1, 2000, time.Hour)
+	out := assemble(&runnerBase{}).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, scriptedTools{}, 1, 1.5, 1, 2000, time.Hour)
 	if out.Decision != CheckHandover || chat.calls != 2 {
 		t.Fatalf("decision %q after %d calls (%+v), want handover after 2", out.Decision, chat.calls, out)
 	}
@@ -1284,7 +1284,7 @@ func TestReplanReasonNamesTheGateTriggerFromCode(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ask := &CheckInAsk{Moment: CheckInSession, ParentSession: "s-live-9", Replan: true,
 				Trip: &TripReport{Detector: TripSize, Detail: "the card's remaining work against its bounds"}, PR: c.pr}
-			out := new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, nil,
+			out := assemble(&runnerBase{}).runCheckin(context.Background(), "t-1", "checkin", ask, nil,
 				&scriptedChat{answers: []CheckinResponse{{Text: answer}}}, scriptedTools{}, 12, 1.5, 1, 2000, time.Hour)
 			if out.Decision != CheckReplan || out.Reason != c.want {
 				t.Fatalf("outcome (%q, %q), want (replan, %q)", out.Decision, out.Reason, c.want)
@@ -1559,7 +1559,7 @@ func TestCheckinGatewayTruncatedAnswerArgumentsGetTheRepairRound(t *testing.T) {
 	ask := &CheckInAsk{Moment: CheckInSession, ParentSession: "s-live-1", Trip: &TripReport{Detector: TripRepetition}}
 	for _, callsLeft := range []int{1, 12} {
 		bodies = nil
-		out := new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, nil, &checkinGateway{URL: srv.URL, Token: "b"}, scriptedTools{}, callsLeft, 1.5, 1, 2000, time.Hour)
+		out := assemble(&runnerBase{}).runCheckin(context.Background(), "t-1", "checkin", ask, nil, &checkinGateway{URL: srv.URL, Token: "b"}, scriptedTools{}, callsLeft, 1.5, 1, 2000, time.Hour)
 		if out.Decision != RungHandUp || !strings.HasPrefix(out.Reason, "check-in answer unreadable: ") {
 			t.Fatalf("callsLeft %d: outcome = %+v, want the human with the unreadable answer", callsLeft, out)
 		}
@@ -1585,7 +1585,7 @@ func TestCheckinGatewayCutAnswerNamesItsLimit(t *testing.T) {
 	}))
 	defer srv.Close()
 	ask := &CheckInAsk{Moment: CheckInSession, ParentSession: "s-live-1", Trip: &TripReport{Detector: TripRepetition}}
-	out := new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, nil, &checkinGateway{URL: srv.URL, Token: "b"}, scriptedTools{}, 12, 1.5, 1, 2000, time.Hour)
+	out := assemble(&runnerBase{}).runCheckin(context.Background(), "t-1", "checkin", ask, nil, &checkinGateway{URL: srv.URL, Token: "b"}, scriptedTools{}, 12, 1.5, 1, 2000, time.Hour)
 	const cause = "the model used its whole answer limit of 24576 tokens before it answered"
 	if out.Decision != RungHandUp || out.ReasonKind != CheckUnreadable || out.Reason != "check-in answer unreadable: "+cause {
 		t.Fatalf("outcome = %+v, want the human with the cut named", out)
@@ -1636,7 +1636,7 @@ func TestCheckinGatewayMalformedEvidenceCallIsAToolError(t *testing.T) {
 	}))
 	defer srv.Close()
 	ask := &CheckInAsk{Moment: CheckInSession, ParentSession: "s-live-1", Trip: &TripReport{Detector: TripRepetition}}
-	out := new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, nil, &checkinGateway{URL: srv.URL, Token: "b"}, scriptedTools{}, 12, 1.5, 1, 2000, time.Hour)
+	out := assemble(&runnerBase{}).runCheckin(context.Background(), "t-1", "checkin", ask, nil, &checkinGateway{URL: srv.URL, Token: "b"}, scriptedTools{}, 12, 1.5, 1, 2000, time.Hour)
 	if out.Decision != CheckHandover || out.Handover != "start from the failing test" {
 		t.Fatalf("outcome = %+v reason %q, want the answer after the corrected call", out, out.Record.Reason)
 	}
@@ -1669,7 +1669,7 @@ func TestCheckinMalformedCallExcerptIsScrubbedBeforeItIsCut(t *testing.T) {
 		{ToolName: "read_file", ToolErr: "unexpected end of JSON input", ToolRaw: raw},
 		{ToolName: CheckinAnswerTool, ToolArgs: map[string]any{"decision": "handover", "handover": "n"}},
 	}}
-	r := &Runner{Scrub: redact.New()}
+	r := assemble(&runnerBase{Scrub: redact.New()})
 	out := r.runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, scriptedTools{}, 12, 1.5, 1, 2000, time.Hour)
 	if out.Decision != CheckHandover {
 		t.Fatalf("outcome = %+v", out)
@@ -1706,7 +1706,7 @@ func TestCostStateAndPaceAgreeOnTheSessionRoom(t *testing.T) {
 	if err := store.CreateTask(context.Background(), task); err != nil {
 		t.Fatal(err)
 	}
-	r := &Runner{store: store}
+	r := assemble(&runnerBase{store: store})
 	c := r.costState(context.Background(), task, 0.4)
 	if c.RemainingEUR != 2.4 || c.ReserveEUR != 0.4 || c.SpentEUR != 1.8 || c.HeldEUR != 0.4 {
 		t.Fatalf("cost block = %+v, want remaining 2.40 with reserve 0.40, spent 1.80 and held 0.40", c)

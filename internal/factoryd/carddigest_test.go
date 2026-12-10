@@ -54,9 +54,9 @@ func newDigestRig(change func(*Task)) digestRig {
 	v := cfg.Policy()
 	v.Document.Budget.TaskDefaultEUR, v.Document.Budget.PlanEUR = 5, 5
 	cfg.Policy = func() policy.Version { return v }
-	return digestRig{r: &Runner{store: store, objects: objects, cfg: cfg, now: func() time.Time { return digestStart },
+	return digestRig{r: assemble(&runnerBase{store: store, objects: objects, cfg: cfg, now: func() time.Time { return digestStart },
 		timeline: &Timeline{Objects: objects, Events: store, Store: store},
-		forgejo:  &Forgejo{BaseURL: "http://forgejo.test", BotUser: "factory-agent", HTTP: &http.Client{Transport: notFoundTrips{}}}},
+		forgejo:  &Forgejo{BaseURL: "http://forgejo.test", BotUser: "factory-agent", HTTP: &http.Client{Transport: notFoundTrips{}}}}),
 		store: store, tl: &Timeline{Objects: objects}}
 }
 

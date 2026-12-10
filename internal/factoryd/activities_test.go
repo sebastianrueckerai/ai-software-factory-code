@@ -3305,7 +3305,7 @@ func newCapRig(t *testing.T) *capRig {
 	cfg := RunnerConfig{Models: ModelLadder{Start: "factory/small", Stronger: "factory/big"}, Prices: stubPrices{price: policy.Price{In: 3e-6, Out: 1.5e-5, MaxOutput: 32768}},
 		Policy: func() policy.Version { return *v }}
 	g := &capRig{store: store, objects: objects, v: v, at: at}
-	g.r = &Runner{store: store, cfg: cfg, timeline: &Timeline{Objects: objects}, now: func() time.Time { return g.at }}
+	g.r = assemble(&runnerBase{store: store, cfg: cfg, timeline: &Timeline{Objects: objects}, now: func() time.Time { return g.at }})
 	return g
 }
 
@@ -3758,7 +3758,7 @@ func TestSessionFundedPricesASessionsOpening(t *testing.T) {
 	s1 := []policy.OpeningCall{{Ref: "big", Bytes: 44342, WantOut: 24576}, {Ref: "small", Bytes: 7031, WantOut: 24576}}
 	s2 := []policy.OpeningCall{{Ref: "big", Bytes: 43683, WantOut: 24576}}
 	store.openings = map[string]policy.Opening{"big": {Sessions: [][]policy.OpeningCall{s2, s1}}}
-	r := &Runner{store: store, cfg: RunnerConfig{Prices: prices, Policy: testPolicyVersion}}
+	r := assemble(&runnerBase{store: store, cfg: RunnerConfig{Prices: prices, Policy: testPolicyVersion}})
 	ctx := context.Background()
 
 	floor, err := r.Funding(ctx, "t-704", "factory/big")
@@ -3820,10 +3820,10 @@ func TestSessionFundedAsksTheFloorOfTheRung(t *testing.T) {
 	v.Tree.Document.Limits.GateReserveEUR = 0.1
 	v.Tree.Document.Budget.SessionFloorCheapEUR = 0.3
 	v.Tree.Document.Budget.SessionFloorFrontierEUR = 0.6
-	r := &Runner{store: store, cfg: RunnerConfig{
+	r := assemble(&runnerBase{store: store, cfg: RunnerConfig{
 		Prices: stubPrices{price: policy.Price{In: 3e-6, CacheRead: 3e-7, Out: 1.5e-5, MaxOutput: 32768}},
 		Policy: func() policy.Version { return v },
-		Models: ModelLadder{Start: "factory/small", Stronger: "factory/big"}}}
+		Models: ModelLadder{Start: "factory/small", Stronger: "factory/big"}}})
 	ctx := context.Background()
 
 	floor, err := r.Funding(ctx, "t-1", "factory/big")
@@ -3861,10 +3861,10 @@ func planFundingRig(store *fakeStore) (*Runner, policy.Version) {
 	v.Tree.Document.Classes["planner"] = policy.Class{Session: policy.SessionPlan, Models: []string{policy.Small, policy.Big, policy.Premium},
 		SessionModel: policy.Premium}
 	v.Tree.Document.Prices.MaxOutputTokens[policy.Premium] = 32768
-	return &Runner{store: store, objects: &fakeObjectStore{}, cfg: RunnerConfig{
+	return assemble(&runnerBase{store: store, objects: &fakeObjectStore{}, cfg: RunnerConfig{
 		Prices: stubPrices{price: policy.Price{In: 3e-6, CacheRead: 3e-7, Out: 1.5e-5, MaxOutput: 32768}},
 		Policy: func() policy.Version { return v },
-		Models: ModelLadder{Start: "factory/small", Stronger: "factory/big"}}}, v
+		Models: ModelLadder{Start: "factory/small", Stronger: "factory/big"}}}), v
 }
 
 // A plan class's session_model is the model its session is funded on, above the start rung.
@@ -4036,7 +4036,7 @@ func TestSessionFundedChecksTheCaps(t *testing.T) {
 	}
 	v := testPolicyVersion()
 	v.Projects = map[string]policy.ProjectConfig{"app": {Repository: "sf/app", Budget: &policy.ProjectBudget{MonthEUR: 3}}}
-	r := &Runner{store: store, cfg: RunnerConfig{Prices: stubPrices{price: frontier}, Policy: func() policy.Version { return v }}}
+	r := assemble(&runnerBase{store: store, cfg: RunnerConfig{Prices: stubPrices{price: frontier}, Policy: func() policy.Version { return v }}})
 	inf := math.Inf(1)
 	const fundTail = ", and a session's opening on factory/big needs 0.02 EUR (no session's opening is recorded: " +
 		"1024 output tokens at the hold machinery's minimum). A session started now could not make its opening calls."
@@ -4091,7 +4091,7 @@ func TestSessionFundedAgreesWithTheGateway(t *testing.T) {
 	}
 	prices := aliasPrices{"big": {In: 3e-6, CacheRead: 3e-7, Out: 1.5e-5, MaxOutput: 32768},
 		"small": {In: 1e-6, CacheRead: 1e-7, Out: 4e-6, MaxOutput: 32768}}
-	r := &Runner{store: s, cfg: RunnerConfig{Prices: prices, Policy: testPolicyVersion}}
+	r := assemble(&runnerBase{store: s, cfg: RunnerConfig{Prices: prices, Policy: testPolicyVersion}})
 	agree := func(stage string, budget float64, refusal, opens string) {
 		t.Helper()
 		if _, err := s.db.ExecContext(ctx, `UPDATE tasks SET budget_eur = $1 WHERE id = 't-704'`, budget); err != nil {
@@ -4157,8 +4157,8 @@ func TestSessionFundedPricesOnlyTheTasksOwnOpenings(t *testing.T) {
 	v.Tree.Document.Budget.SessionFloorFrontierEUR = 2.36
 	prices := aliasPrices{"big": {In: 3e-6, CacheRead: 3e-7, Out: 1.5e-5, MaxOutput: 32768},
 		"small": {In: 1e-6, CacheRead: 1e-7, Out: 4e-6, MaxOutput: 32768}}
-	r := &Runner{store: s, cfg: RunnerConfig{Prices: prices, Policy: func() policy.Version { return v },
-		Models: ModelLadder{Start: "factory/small", Stronger: "factory/big"}}}
+	r := assemble(&runnerBase{store: s, cfg: RunnerConfig{Prices: prices, Policy: func() policy.Version { return v },
+		Models: ModelLadder{Start: "factory/small", Stronger: "factory/big"}}})
 
 	// the premise: t-rich's newest opening prices above the card's budget
 	o, err := s.Opening(ctx, "t-rich", "big")
@@ -4319,10 +4319,10 @@ func TestTheFloorIsRoundedUpWhereItIsRead(t *testing.T) {
 	}
 	v := testPolicyVersion()
 	v.Tree.Document.Budget.SessionFloorCheapEUR = 0.3000004
-	r := &Runner{store: store, cfg: RunnerConfig{
+	r := assemble(&runnerBase{store: store, cfg: RunnerConfig{
 		Prices: stubPrices{price: policy.Price{In: 3e-6, CacheRead: 3e-7, Out: 1.5e-5, MaxOutput: 32768}},
 		Policy: func() policy.Version { return v },
-		Models: ModelLadder{Start: "factory/small", Stronger: "factory/big"}}}
+		Models: ModelLadder{Start: "factory/small", Stronger: "factory/big"}}})
 	ctx := context.Background()
 	n, err := r.needOf(ctx, v, store.tasks["t-1"], "factory/small", true)
 	if err != nil || n.eur != 0.300001 {
@@ -4867,7 +4867,7 @@ func TestWipCommitOfPRReadsTheBaseRepository(t *testing.T) {
 			"commit": map[string]any{"committer": map[string]string{"email": wipEmail}}})
 	}))
 	defer srv.Close()
-	r := &Runner{forgejo: &Forgejo{BaseURL: srv.URL, HTTP: srv.Client(), BotUser: "factory-agent"}}
+	r := assemble(&runnerBase{forgejo: &Forgejo{BaseURL: srv.URL, HTTP: srv.Client(), BotUser: "factory-agent"}})
 	wip, parent, err := r.wipCommitOfPR(context.Background(), Repo{Owner: "loadtest", Name: "loadtest"}, "c9")
 	if err != nil || !wip || parent != "base" {
 		t.Fatalf("wip %v, parent %q, err %v; want the interim commit and its parent", wip, parent, err)

@@ -35,7 +35,7 @@ var (
 // testPlacer places on kube's nodes beside repos' caches. A card on track
 // "light" runs small sessions, any other track coding sessions.
 func testPlacer(kube *fakeKube, repos ...CIRepo) *Placer {
-	r := &Runner{cfg: testRunnerConfig()}
+	r := assemble(&runnerBase{cfg: testRunnerConfig()})
 	return &Placer{Kube: kube, Repos: func(context.Context) ([]CIRepo, error) { return repos, nil },
 		Need: func(track string) PodNeed {
 			if track == "light" {

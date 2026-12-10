@@ -27,7 +27,7 @@ func (s *PGStore) PgInsertTask(ctx context.Context, t Task, onConflict string) e
 // PgRunner builds a Runner over its unexported store, objects and cfg
 // fields, for the moved tests that constructed one directly.
 func PgRunner(store Store, objects ObjectStore, cfg RunnerConfig) *Runner {
-	return &Runner{store: store, objects: objects, cfg: cfg}
+	return assemble(&runnerBase{store: store, objects: objects, cfg: cfg})
 }
 
 // Aliases of the names the moved tests call. main renamed the first four

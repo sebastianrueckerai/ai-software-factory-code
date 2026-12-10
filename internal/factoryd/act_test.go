@@ -939,7 +939,7 @@ func TestActWaitChecksIsAcceptedAtTheAgentTimeCap(t *testing.T) {
 // A human card's answer draws nothing and takes no args: Act refuses a room or
 // args beside a choice, whichever entry sent it.
 func TestHumanChoiceTakesNoRoomAndNoArgs(t *testing.T) {
-	r := new(Runner)
+	r := assemble(&runnerBase{})
 	task := Task{ID: "t1", IssueNumber: 12}
 	for name, res := range map[string]Resolution{"room": {Action: ActClose, Room: &RoomAsk{Sessions: 1}}, "args": {Action: ActClose, Args: map[string]any{"sessions": 1}}} {
 		why, _ := r.humanChoice(context.Background(), task, Case{Kind: CaseHumanCard}, ActInput{Rung: 3, Res: res})

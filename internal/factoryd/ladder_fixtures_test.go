@@ -108,8 +108,8 @@ func newTripRig(t *testing.T, checks string) tripRig {
 	signals, forge := &caseSignals{}, &tripForge{checks: map[string]string{"h2": checks}}
 	cfg.Workflows = signals
 	objects := &fakeObjectStore{}
-	r := &Runner{store: s, objects: objects, cfg: cfg, timeline: &Timeline{Objects: objects, Events: s, Store: s},
-		forgejo: &Forgejo{BaseURL: forge.serve(t).URL, BotUser: "factory-agent", BotPassword: "pw"}}
+	r := assemble(&runnerBase{store: s, objects: objects, cfg: cfg, timeline: &Timeline{Objects: objects, Events: s, Store: s},
+		forgejo: &Forgejo{BaseURL: forge.serve(t).URL, BotUser: "factory-agent", BotPassword: "pw"}})
 	return tripRig{r: r, s: s, forge: forge, signals: signals}
 }
 
