@@ -93,9 +93,8 @@ type Document struct {
 	// the class's chat model alone.
 	Labels map[string]LabelStep `yaml:"labels,omitempty" json:"labels,omitempty"`
 	// Tracks are the values a card's track gives it beside its budget: the
-	// direct line bound and the planner session time. Absent:
-	// DefaultTrackValues.
-	Tracks *TrackValues `yaml:"tracks,omitempty" json:"tracks,omitempty"`
+	// direct line bound and the planner session time.
+	Tracks TrackValues `yaml:"tracks" json:"tracks"`
 }
 
 // ProviderLimit is one provider's limit reading: how its words become a
@@ -871,7 +870,7 @@ func (d Document) Detector(name string) time.Duration {
 const BoundDefault = "default"
 
 // DefaultBounds are the bounds a policy without them gets: a merge attempt is one API call under a 2-minute timeout, its
-// retries on workflow timers. CopyUpstreamImages, FollowChecks, FollowLand,
+// retries on workflow timers. FollowChecks, FollowLand,
 // FollowJudge, FollowReturn, RevertRoll, WatchRoll, RoutineRun, BumpTrial
 // and BumpAdapt
 // are bound a minute under the timeouts factoryd's workflows give them, so
@@ -880,7 +879,7 @@ const BoundDefault = "default"
 // follow the limits (Bound). WaitChecks follows the waits row
 // (waits.checks), not a bounds default.
 var DefaultBounds = map[string]int{
-	"GateReproduction": 900, "GateCriteria": 900, "ProofsAtMain": 900, "Merge": 90, "CopyUpstreamImages": 1740,
+	"GateReproduction": 900, "GateCriteria": 900, "ProofsAtMain": 900, "Merge": 90,
 	"FollowChecks": 1450, "RevertRoll": 1450, "WatchRoll": 840, "FollowLand": 1450, "FollowJudge": 2940, "FollowReturn": 3550,
 	"RoutineRun": 5520, "BumpTrial": 5520, "BumpAdapt": 5520, BoundDefault: 120,
 }
@@ -922,7 +921,7 @@ func (d Document) PartsBound(activity string, parts int) time.Duration {
 	case activity == "RunSession" || activity == "RunReport":
 		return d.Limits.AgentTime + time.Minute
 	case activity == "RunPlan":
-		return PlanRunSessions*(d.TrackValuesOf().Plan.SessionTime+PlanSessionStart) + time.Minute
+		return PlanRunSessions*(d.Tracks.Plan.SessionTime+PlanSessionStart) + time.Minute
 	case activity == "Screen":
 		// a screening's report session, and its pod start
 		return d.Limits.AgentTime + 2*time.Minute
@@ -999,9 +998,8 @@ type Budget struct {
 	// none, and every card's the code files.
 	TaskDefaultEUR float64 `yaml:"task_default_eur" json:"task_default_eur"`
 	// PlanEUR is a plan card's budget when its filer asks for none, and
-	// what a direct card turned plan-track is topped up to. Absent or 0:
-	// task_default_eur.
-	PlanEUR float64 `yaml:"plan_eur,omitempty" json:"plan_eur,omitempty"`
+	// what a direct card turned plan-track is topped up to.
+	PlanEUR float64 `yaml:"plan_eur" json:"plan_eur"`
 	// TaskMaxEUR is the most a task may be given.
 	TaskMaxEUR float64 `yaml:"task_max_eur" json:"task_max_eur"`
 	// DayEUR caps all tasks together per UTC day; 0 stops all spend.
@@ -1210,10 +1208,6 @@ var LabelPurposes = []string{PurposeTrack, PurposeAnswerScreener, PurposeThinIss
 var LabelChoices = map[string][]string{PurposeTrack: TrackNames, PurposeAnswerScreener: {"true", "false"}, PurposeThinIssue: {"true", "false"},
 	PurposeAskedQuestion: {"true", "false"}, PurposeSeveralAsks: {"true", "false"}}
 
-// retiredSizing is the label step the track step replaced: labels.sizing
-// is accepted, and read by nothing, until the policy drops it.
-const retiredSizing = "sizing"
-
 // DefaultLabelBound is the least probability a label stands at when its
 // step names no bound.
 const DefaultLabelBound = 0.7
@@ -1257,9 +1251,6 @@ func (d Document) validateLabels() error {
 	}
 	outside := func(b float64) bool { return b <= 0 || b > 1 }
 	for _, purpose := range slices.Sorted(maps.Keys(d.Labels)) {
-		if purpose == retiredSizing {
-			continue
-		}
 		if !slices.Contains(LabelPurposes, purpose) {
 			return fmt.Errorf("policy: labels.%s: %s answers with a text field someone reads, which the label model cannot write: name it for %s alone",
 				purpose, purpose, textutil.AndList(LabelPurposes))
@@ -1570,13 +1561,11 @@ func (d Document) Validate() error {
 	if b.TaskDefaultEUR > b.TaskMaxEUR {
 		return fmt.Errorf("policy: budget.task_default_eur %g exceeds task_max_eur %g", b.TaskDefaultEUR, b.TaskMaxEUR)
 	}
-	if b.PlanEUR < 0 || b.PlanEUR > b.TaskMaxEUR {
-		return fmt.Errorf("policy: budget.plan_eur %g: want 0 (task_default_eur) up to task_max_eur %g", b.PlanEUR, b.TaskMaxEUR)
+	if b.PlanEUR <= 0 || b.PlanEUR > b.TaskMaxEUR {
+		return fmt.Errorf("policy: budget.plan_eur %g: want above 0 up to task_max_eur %g", b.PlanEUR, b.TaskMaxEUR)
 	}
-	if d.Tracks != nil {
-		if err := d.Tracks.validate(); err != nil {
-			return err
-		}
+	if err := d.Tracks.validate(); err != nil {
+		return err
 	}
 	if b.SessionFloorCheapEUR < 0 || b.SessionFloorFrontierEUR < 0 {
 		return errors.New("policy: budget.session_floor_cheap_eur and session_floor_frontier_eur must not be negative")
@@ -1985,8 +1974,8 @@ func (d Document) SessionModel(classes []string) string {
 type TrackValues struct {
 	// Direct is the direct track's values.
 	Direct DirectTrack `yaml:"direct" json:"direct"`
-	// Plan is the plan track's values. Absent: DefaultTrackValues'.
-	Plan PlanTrack `yaml:"plan,omitempty" json:"plan,omitempty"`
+	// Plan is the plan track's values.
+	Plan PlanTrack `yaml:"plan" json:"plan"`
 }
 
 // DirectTrack is the direct track's values.
@@ -1999,9 +1988,8 @@ type DirectTrack struct {
 
 // PlanTrack is the plan track's values.
 type PlanTrack struct {
-	// SessionTime is the agent time of each planner session. Absent or 0:
-	// DefaultTrackValues'.
-	SessionTime time.Duration `yaml:"session_time,omitempty" json:"session_time,omitempty"`
+	// SessionTime is the agent time of each planner session.
+	SessionTime time.Duration `yaml:"session_time" json:"session_time"`
 }
 
 // PlanRunSessions is the most planner sessions one planning run holds,
@@ -2012,29 +2000,12 @@ const (
 	PlanSessionStart = 2 * time.Minute
 )
 
-// DefaultTrackValues are the track values of a policy without a tracks
-// block.
-var DefaultTrackValues = TrackValues{Direct: DirectTrack{LineBound: 600}, Plan: PlanTrack{SessionTime: 20 * time.Minute}}
-
-// TrackValuesOf is the policy's track values: its tracks block, else
-// DefaultTrackValues.
-func (d Document) TrackValuesOf() TrackValues {
-	if d.Tracks == nil {
-		return DefaultTrackValues
-	}
-	v := *d.Tracks
-	if v.Plan.SessionTime == 0 {
-		v.Plan = DefaultTrackValues.Plan
-	}
-	return v
-}
-
 func (v TrackValues) validate() error {
 	if v.Direct.LineBound <= 0 {
 		return errors.New("policy: tracks.direct.line_bound must be positive")
 	}
-	if v.Plan.SessionTime < 0 {
-		return errors.New("policy: tracks.plan.session_time must not be negative")
+	if v.Plan.SessionTime <= 0 {
+		return errors.New("policy: tracks.plan.session_time must be positive")
 	}
 	return nil
 }
@@ -2049,10 +2020,9 @@ func (b Budget) ClampBudget(requested float64) float64 {
 }
 
 // TrackEUR is a card's budget on track when its filer asks for none:
-// plan_eur on the plan track, task_default_eur on any other. A policy
-// without plan_eur gives a plan card task_default_eur.
+// plan_eur on the plan track, task_default_eur on any other.
 func (b Budget) TrackEUR(track string) float64 {
-	if track == TrackPlan && b.PlanEUR > 0 {
+	if track == TrackPlan {
 		return b.PlanEUR
 	}
 	return b.TaskDefaultEUR

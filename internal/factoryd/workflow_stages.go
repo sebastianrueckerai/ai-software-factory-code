@@ -771,10 +771,6 @@ func (t *taskRun) runStage(name string, head *string, g *GateResults, review *Re
 			}
 			t.holds++
 			*head = branch
-			if err := t.copyUpstream(branch); err != nil {
-				v, stop = failed("copy the upstream inputs", err)
-				return nil, v, stop
-			}
 			t.checkedHead, g.ChecksPassed = "", false
 			cf, cv, cstop := t.runStage(policy.StageChecks, head, g, review)
 			if cstop {
@@ -1438,9 +1434,6 @@ func (t *taskRun) approve(commit string, g GateResults, review Review, earlier [
 				return verdict{final: "failed", reason: fmt.Sprintf("%s: %d heads held, the last move to %s not adopted", headsKeptMoving, t.holds, branch)}
 			}
 			t.holds++
-		}
-		if err := t.copyUpstream(branch); err != nil {
-			return verdict{final: "failed", reason: "copy the upstream inputs: " + errMessage(err)}
 		}
 		t.checkedHead, g.ChecksPassed = "", false
 		if t.autoMovedHead >= versionAutoMovedHead {

@@ -486,7 +486,7 @@ func TestRecordHandlerServesASessionRecord(t *testing.T) {
 // testTree is the policy in force for the task API: its budget and no
 // document repository.
 func testTree() policy.Tree {
-	return policy.Tree{Document: policy.Document{Budget: policy.Budget{TaskDefaultEUR: 1.5, TaskMaxEUR: 4, DayEUR: 20, MonthEUR: 50}}}
+	return policy.Tree{Document: policy.Document{Budget: policy.Budget{TaskDefaultEUR: 1.5, PlanEUR: 1.5, TaskMaxEUR: 4, DayEUR: 20, MonthEUR: 50}}}
 }
 
 // The task budget comes from the policy in force: its default when none is

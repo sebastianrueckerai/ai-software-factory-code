@@ -2166,7 +2166,7 @@ func TestSizeTripPushesWorkOverTheBoundInParts(t *testing.T) {
 	tk.Kind = "agent"
 	store.tasks["t2"] = tk
 	version := testPolicyVersion()
-	version.Document.Tracks = &policy.TrackValues{Direct: policy.DirectTrack{LineBound: 300}, Plan: policy.PlanTrack{SessionTime: 20 * time.Minute}}
+	version.Document.Tracks = policy.TrackValues{Direct: policy.DirectTrack{LineBound: 300}, Plan: policy.PlanTrack{SessionTime: 20 * time.Minute}}
 	runner.cfg.Policy = func() policy.Version { return version }
 	runner.cfg.PolicyVersion = func(context.Context, int64) (policy.Version, bool, error) { return version, true, nil }
 	chat := &wipChat{order: serve.order, answers: []CheckinResponse{{ToolName: "card_facts"}, wipContinue}}

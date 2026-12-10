@@ -132,7 +132,7 @@ func delegateRig(t *testing.T) (func(b BriefText) *httptest.ResponseRecorder, *f
 	}
 	h := DelegationHandler(DelegationDeps{Store: store, Forgejo: fj, Workflows: &fakeWorkflows{}, Tries: &BriefTally{},
 		Budget: func() policy.Budget {
-			return policy.Budget{TaskDefaultEUR: 5, TaskMaxEUR: 15, DayEUR: 20, MonthEUR: 50}
+			return policy.Budget{TaskDefaultEUR: 5, PlanEUR: 5, TaskMaxEUR: 15, DayEUR: 20, MonthEUR: 50}
 		}})
 	return func(b BriefText) *httptest.ResponseRecorder {
 		body, _ := json.Marshal(map[string]any{"task_id": "t-parent", "title": b.Title, "why": b.Why, "summary": b.Summary,

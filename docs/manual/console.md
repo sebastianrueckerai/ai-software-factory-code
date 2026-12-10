@@ -236,7 +236,7 @@ resources page, a period that recurs and no instant.
   `GateWatch` worker interceptor (the policy's `bounds` section, seconds
   per activity and `default`; without it RunSession 1260, WaitChecks 3000,
   GateReproduction, GateCriteria and ProofsAtMain 900, ModelReview 180,
-  Merge 90, SuperviseGate 360, CopyUpstreamImages, RoutineRun and the
+  Merge 90, SuperviseGate 360, RoutineRun and the
   follow move's FollowChecks, FollowLand, FollowJudge and FollowReturn a
   minute under their timeouts, every other activity 120).
   `supervisor_trip` is every detector trip the supervisor decided;

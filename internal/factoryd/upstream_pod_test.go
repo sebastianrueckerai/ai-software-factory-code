@@ -1229,19 +1229,6 @@ func rawAt(raw map[string]string, repoAt string, files map[string][]byte) map[st
 	return raw
 }
 
-func copyFindings(t *testing.T, r *Runner) []string {
-	t.Helper()
-	val, err := execActivity(t, r, ActivityCopyUpstreamImages, "t1", "c1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var findings []string
-	if err := val.Get(&findings); err != nil {
-		t.Fatal(err)
-	}
-	return findings
-}
-
 // openPR is pull request n of sf/repo as Forgejo lists it: its head on a
 // fork, Forgejo's merge base, and no card behind it.
 func openPR(n int, head, mergeBase string) map[string]any {
@@ -1258,38 +1245,6 @@ func passRunner(t *testing.T, fj *prForgejo, u *UpstreamPod) *Runner {
 	v.Tree.Projects = map[string]policy.ProjectConfig{"repo": {Repository: "sf/repo"}}
 	r.cfg.Policy = func() policy.Version { return v }
 	return r
-}
-
-// The activity reads the head's files on the fork, the base's on the
-// repository and the two scripts on main: the pod gets the head's files
-// with main's scripts, never the head's own.
-func TestCopyUpstreamImagesActivityHandsThePodTheHeadsFilesAndMainsScripts(t *testing.T) {
-	u := newUpstreamPod(t)
-	var secret map[string]string
-	podKube(u).run = func(s map[string]string) (string, int32) { secret = s; return "", 0 }
-	head := headFiles()
-	head["upstream-files.txt"] = []byte(nodeLine + "\ntool 2 tool.tgz https://github.com/x/tool.tgz 2222222222222222222222222222222222222222222222222222222222222222\n")
-	raw := rawAt(rawAt(map[string]string{}, "sf/repo@base", headFiles()), "factory-agent/repo@c1", head)
-	raw["factory-agent/repo@c1:scripts/upstream-copy"] = "the head's own upstream-copy\n"
-	raw["factory-agent/repo@c1:scripts/upstream-files"] = "the head's own upstream-files\n"
-	raw["sf/repo@main:scripts/upstream-copy"] = "main's upstream-copy\n"
-	raw["sf/repo@main:scripts/upstream-files"] = "main's upstream-files\n"
-	r := copyRunner(t, prTask, &prForgejo{raw: raw}, u)
-	if findings := copyFindings(t, r); len(findings) != 0 {
-		t.Errorf("findings %q, want none", findings)
-	}
-	if secret == nil {
-		t.Fatal("no pod ran")
-	}
-	for key, want := range map[string]string{
-		"upstream-copy": "main's upstream-copy\n", "upstream-files": "main's upstream-files\n",
-		"upstream-files.txt": string(head["upstream-files.txt"]), "upstream-images.txt": goLine + "\n",
-		"package-lock.json": `{"lockfileVersion":3}` + "\n",
-	} {
-		if secret[key] != want {
-			t.Errorf("the pod's %s = %q, want %q", key, secret[key], want)
-		}
-	}
 }
 
 // A human's pull request, with no card behind it, gets its head copied: the
@@ -1458,25 +1413,5 @@ func TestUpstreamPassErrorIsScrubbedAndTriedAgain(t *testing.T) {
 	}
 	if len(fj.statusPosts) != 0 || len(r.copiedHeads) != 0 {
 		t.Errorf("statuses %q, remembered %v: want none, so the next pass tries again", fj.statusPosts, r.copiedHeads)
-	}
-}
-
-func TestCopyUpstreamImagesActivityReadsAnOpenPullRequestsHeadOnItsBase(t *testing.T) {
-	u := newUpstreamPod(t)
-	var secret map[string]string
-	podKube(u).run = func(s map[string]string) (string, int32) { secret = s; return "", 0 }
-	head := headFiles()
-	head["upstream-images.txt"] = []byte(goLine + "\n# the fork's line\n")
-	raw := rawAt(rawAt(rawAt(map[string]string{}, "sf/repo@base", headFiles()), "sf/repo@c1", head), "sf/repo@main", copyFiles())
-	fj := &prForgejo{
-		pulls: map[int64]string{12: `{"number":12,"state":"open","html_url":"https://git.example/sf/repo/pulls/12","head":{"sha":"c1","ref":"factory/schema-abc","repo":{"full_name":"someone/fork"}},"base":{"ref_name":"main"}}`},
-		raw:   raw,
-	}
-	task := prTask
-	task.PRNumber = 12
-	r := copyRunner(t, task, fj, u)
-	copyFindings(t, r)
-	if secret["upstream-images.txt"] != goLine+"\n# the fork's line\n" {
-		t.Errorf("the pod's list = %q, want the pull request's head on its base", secret["upstream-images.txt"])
 	}
 }

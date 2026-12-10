@@ -343,7 +343,7 @@ func countOf(got []string, want string) int {
 }
 
 // testCardBudget is the policy block the rig sizes a card with.
-var testCardBudget = policy.Budget{TaskDefaultEUR: 2, TaskMaxEUR: 5, DayEUR: 20, MonthEUR: 50}
+var testCardBudget = policy.Budget{TaskDefaultEUR: 2, PlanEUR: 2, TaskMaxEUR: 5, DayEUR: 20, MonthEUR: 50}
 
 // schemaCards are the rows of source schema-copy, by id.
 func schemaCards(store *fakeStore) []Task {

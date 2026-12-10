@@ -239,7 +239,7 @@ func (w *fakeWorkflows) Signal(ctx context.Context, taskID, name string, sig Tas
 
 // testBudget is a policy budget whose default differs from the deployed one.
 func testBudget() policy.Budget {
-	return policy.Budget{TaskDefaultEUR: 1.5, TaskMaxEUR: 4, DayEUR: 20, MonthEUR: 50}
+	return policy.Budget{TaskDefaultEUR: 1.5, PlanEUR: 1.5, TaskMaxEUR: 4, DayEUR: 20, MonthEUR: 50}
 }
 
 // testPolicy is intake's policy: testBudget, and alice the one approver
@@ -2757,7 +2757,7 @@ func TestIntakeReadsTheRung(t *testing.T) {
 	} {
 		in, store, _ := newTestIntake(t)
 		in.Policy = func() policy.Tree {
-			return policy.Tree{Document: policy.Document{Budget: policy.Budget{TaskDefaultEUR: 5, TaskMaxEUR: 15, DayEUR: 20, MonthEUR: 50}}}
+			return policy.Tree{Document: policy.Document{Budget: policy.Budget{TaskDefaultEUR: 5, PlanEUR: 5, TaskMaxEUR: 15, DayEUR: 20, MonthEUR: 50}}}
 		}
 		store.projects = []Project{seedProject("sf/ai-software-factory-code")}
 		body := issueOpenedBody(7, "sebastian", []string{"agent"}, "Add X", tc.body)

@@ -4509,7 +4509,7 @@ func TestRunSessionStatesTheCardsLineBoundInTheFacts(t *testing.T) {
 	task := Task{ID: "t1", Status: "running", Objective: "fix it", Repository: "sf/repo", SHA: "base", BudgetEUR: 5, Track: "direct"}
 	runner, kube, _, _ := soloRig(t, task)
 	version := testPolicyVersion()
-	version.Document.Tracks = &policy.TrackValues{Direct: policy.DirectTrack{LineBound: 450}, Plan: policy.PlanTrack{SessionTime: 20 * time.Minute}}
+	version.Document.Tracks = policy.TrackValues{Direct: policy.DirectTrack{LineBound: 450}, Plan: policy.PlanTrack{SessionTime: 20 * time.Minute}}
 	runner.cfg.Policy = func() policy.Version { return version }
 	runner.cfg.PolicyVersion = func(context.Context, int64) (policy.Version, bool, error) { return version, true, nil }
 	if _, err := runSession(t, nil, runner, SessionInput{TaskID: "t1", Attempt: 1, Sessions: 3, Model: "factory/small"}, nil,
@@ -5237,7 +5237,7 @@ func TestRunSessionAsksTheCheckinWhenTheCardPassesItsBound(t *testing.T) {
 	tk := store.tasks["t2"]
 	store.tasks["t2"] = tk
 	version := testPolicyVersion()
-	version.Document.Tracks = &policy.TrackValues{Direct: policy.DirectTrack{LineBound: 300}, Plan: policy.PlanTrack{SessionTime: 20 * time.Minute}}
+	version.Document.Tracks = policy.TrackValues{Direct: policy.DirectTrack{LineBound: 300}, Plan: policy.PlanTrack{SessionTime: 20 * time.Minute}}
 	runner.cfg.Policy = func() policy.Version { return version }
 	runner.cfg.PolicyVersion = func(context.Context, int64) (policy.Version, bool, error) { return version, true, nil }
 	if _, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "factory/big"}, nil,
@@ -5286,7 +5286,7 @@ func TestRunSessionCheckinReplanStopsTheSession(t *testing.T) {
 	tk := store.tasks["t2"]
 	store.tasks["t2"] = tk
 	version := testPolicyVersion()
-	version.Document.Tracks = &policy.TrackValues{Direct: policy.DirectTrack{LineBound: 300}, Plan: policy.PlanTrack{SessionTime: 20 * time.Minute}}
+	version.Document.Tracks = policy.TrackValues{Direct: policy.DirectTrack{LineBound: 300}, Plan: policy.PlanTrack{SessionTime: 20 * time.Minute}}
 	runner.cfg.Policy = func() policy.Version { return version }
 	runner.cfg.PolicyVersion = func(context.Context, int64) (policy.Version, bool, error) { return version, true, nil }
 	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "factory/big"}, nil,
@@ -5938,7 +5938,7 @@ func TestRunSessionOfACardWithoutAPlanTrackOffersNoReplan(t *testing.T) {
 	tk := store.tasks["t2"]
 	store.tasks["t2"] = tk
 	version := testPolicyVersion()
-	version.Document.Tracks = &policy.TrackValues{Direct: policy.DirectTrack{LineBound: 300}, Plan: policy.PlanTrack{SessionTime: 20 * time.Minute}}
+	version.Document.Tracks = policy.TrackValues{Direct: policy.DirectTrack{LineBound: 300}, Plan: policy.PlanTrack{SessionTime: 20 * time.Minute}}
 	runner.cfg.Policy = func() policy.Version { return version }
 	runner.cfg.PolicyVersion = func(context.Context, int64) (policy.Version, bool, error) { return version, true, nil }
 	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "factory/big"}, nil,
@@ -5973,7 +5973,7 @@ func TestRunSessionRunsWhenTheProjectReadFails(t *testing.T) {
 	tk := store.tasks["t2"]
 	store.tasks["t2"] = tk
 	version := testPolicyVersion()
-	version.Document.Tracks = &policy.TrackValues{Direct: policy.DirectTrack{LineBound: 300}, Plan: policy.PlanTrack{SessionTime: 20 * time.Minute}}
+	version.Document.Tracks = policy.TrackValues{Direct: policy.DirectTrack{LineBound: 300}, Plan: policy.PlanTrack{SessionTime: 20 * time.Minute}}
 	runner.cfg.Policy = func() policy.Version { return version }
 	runner.cfg.PolicyVersion = func(context.Context, int64) (policy.Version, bool, error) { return version, true, nil }
 	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "factory/big"}, nil,
@@ -6881,7 +6881,7 @@ func TestRunSessionCheckinStatementsCarryThePace(t *testing.T) {
 		store.tasks["t2"] = tk
 		store.callTotals["t2"] = TaskCallTotals{Calls: 6, PromptTokens: 2500, CachedTokens: 500, OutputTokens: 1000}
 		version := testPolicyVersion()
-		version.Document.Tracks = &policy.TrackValues{Direct: policy.DirectTrack{LineBound: 300}, Plan: policy.PlanTrack{SessionTime: 20 * time.Minute}}
+		version.Document.Tracks = policy.TrackValues{Direct: policy.DirectTrack{LineBound: 300}, Plan: policy.PlanTrack{SessionTime: 20 * time.Minute}}
 		runner.cfg.Policy = func() policy.Version { return version }
 		runner.cfg.PolicyVersion = func(context.Context, int64) (policy.Version, bool, error) { return version, true, nil }
 		if _, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Sessions: 4, Model: "factory/big"}, nil,
@@ -6936,7 +6936,7 @@ func TestCheckinReadsTheRaiseBeforeItHandsUp(t *testing.T) {
 		tk := store.tasks["t2"]
 		store.tasks["t2"] = tk
 		version := testPolicyVersion()
-		version.Document.Tracks = &policy.TrackValues{Direct: policy.DirectTrack{LineBound: 600}, Plan: policy.PlanTrack{SessionTime: 20 * time.Minute}}
+		version.Document.Tracks = policy.TrackValues{Direct: policy.DirectTrack{LineBound: 600}, Plan: policy.PlanTrack{SessionTime: 20 * time.Minute}}
 		runner.cfg.Policy = func() policy.Version { return version }
 		runner.cfg.PolicyVersion = func(context.Context, int64) (policy.Version, bool, error) { return version, true, nil }
 		chat.onCall = func() {

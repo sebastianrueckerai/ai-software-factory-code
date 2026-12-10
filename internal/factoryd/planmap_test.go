@@ -493,7 +493,7 @@ func TestExploreOfADirectCardKeepsTheClasssTime(t *testing.T) {
 	spy := &liveSpy{Store: store}
 	r.store = spy
 	v := fixtureVersion(t)
-	v.Document.Tracks = &policy.TrackValues{Direct: policy.DirectTrack{LineBound: 600}, Plan: policy.PlanTrack{SessionTime: 3 * time.Minute}}
+	v.Document.Tracks = policy.TrackValues{Direct: policy.DirectTrack{LineBound: 600}, Plan: policy.PlanTrack{SessionTime: 3 * time.Minute}}
 	r.cfg.Policy = func() policy.Version { return v }
 	r.cfg.PolicyVersion = func(_ context.Context, id int64) (policy.Version, bool, error) { return v, id == 7, nil }
 	done := make(chan error)

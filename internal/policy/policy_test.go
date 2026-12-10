@@ -22,9 +22,11 @@ version: 1
 limits: {sessions: 3, agent_time: 20m, supervisor_calls: 3, supervisor_timeout: 6m, stronger_after: 1}
 budget:
   task_default_eur: 2
+  plan_eur: 2
   task_max_eur: 5
   day_eur: 20
   month_eur: 50
+tracks: {direct: {line_bound: 600}, plan: {session_time: 20m}}
 classes:
   coder:
     session: code
@@ -55,7 +57,7 @@ func TestParseValid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.Budget != (Budget{TaskDefaultEUR: 2, TaskMaxEUR: 5, DayEUR: 20, MonthEUR: 50}) {
+	if d.Budget != (Budget{TaskDefaultEUR: 2, PlanEUR: 2, TaskMaxEUR: 5, DayEUR: 20, MonthEUR: 50}) {
 		t.Fatalf("budget = %+v", d.Budget)
 	}
 	want := Envelope{MonthlyEUR: 10, ServerTypes: []string{"cx23", "cx33"}, MaxCount: 2, MaxLeaseHours: 4, VolumeMaxGB: 20}
@@ -103,7 +105,7 @@ func TestParseRejects(t *testing.T) {
 			"session_floor_cheap_eur and session_floor_frontier_eur must not be negative"},
 		"session floor above the card maximum": {strings.Replace(valid, "month_eur: 50", "month_eur: 50\n  session_floor_frontier_eur: 6", 1),
 			"exceeds budget.task_max_eur"},
-		"no classes":          {"version: 1\nbudget: {task_default_eur: 1, task_max_eur: 1, day_eur: 1, month_eur: 1}\nlimits: {sessions: 3, agent_time: 20m, supervisor_calls: 3, supervisor_timeout: 6m, stronger_after: 1}\n", "no capability classes"},
+		"no classes":          {"version: 1\nbudget: {task_default_eur: 1, plan_eur: 1, task_max_eur: 1, day_eur: 1, month_eur: 1}\ntracks: {direct: {line_bound: 600}, plan: {session_time: 20m}}\nlimits: {sessions: 3, agent_time: 20m, supervisor_calls: 3, supervisor_timeout: 6m, stronger_after: 1}\n", "no capability classes"},
 		"class no models":     {strings.Replace(valid, "[small, big]", "[]", 1), "allows no models"},
 		"empty model":         {strings.Replace(valid, "[small, big]", `[small, ""]`, 1), "empty model"},
 		"tool without caps":   {strings.Replace(valid, "tools: {}", "tools: {web_scrape: {max_requests: 5}}", 1), "positive max_requests and max_eur"},
@@ -148,7 +150,8 @@ func TestParseRejects(t *testing.T) {
 const withTools = `
 version: 1
 limits: {sessions: 3, agent_time: 20m, supervisor_calls: 3, supervisor_timeout: 6m, stronger_after: 1}
-budget: {task_default_eur: 2, task_max_eur: 5, day_eur: 20, month_eur: 50}
+budget: {task_default_eur: 2, plan_eur: 2, task_max_eur: 5, day_eur: 20, month_eur: 50}
+tracks: {direct: {line_bound: 600}, plan: {session_time: 20m}}
 classes:
   coder:
     session: code
@@ -890,7 +893,8 @@ func TestAllowsModel(t *testing.T) {
 const withFactoryModels = `
 version: 1
 limits: {sessions: 3, agent_time: 20m, supervisor_calls: 3, supervisor_timeout: 6m, stronger_after: 1}
-budget: {task_default_eur: 2, task_max_eur: 5, day_eur: 20, month_eur: 50}
+budget: {task_default_eur: 2, plan_eur: 4, task_max_eur: 5, day_eur: 20, month_eur: 50}
+tracks: {direct: {line_bound: 600}, plan: {session_time: 20m}}
 classes:
   coder:
     session: code
@@ -1037,9 +1041,8 @@ func TestChatTurnModels(t *testing.T) {
 }
 
 // A card's budget is the one its filer asked for, else its track's: the
-// plan_eur for a plan card, task_default_eur for any other, and
-// task_default_eur for a plan card under a policy without plan_eur; the
-// project's card maximum and the policy's task maximum bound it.
+// plan_eur for a plan card, task_default_eur for any other; the project's
+// card maximum and the policy's task maximum bound it.
 func TestCardBudget(t *testing.T) {
 	b := Budget{TaskDefaultEUR: 3, PlanEUR: 7, TaskMaxEUR: 15}
 	for _, tc := range []struct {
@@ -1057,7 +1060,6 @@ func TestCardBudget(t *testing.T) {
 		{b, &ProjectBudget{TaskMaxEUR: 6}, TrackPlan, 0, 6},
 		{b, &ProjectBudget{TaskMaxEUR: 6}, TrackDirect, 0, 3},
 		{b, &ProjectBudget{TaskMaxEUR: 6}, TrackDirect, 8, 6},
-		{Budget{TaskDefaultEUR: 5, TaskMaxEUR: 15}, nil, TrackPlan, 0, 5},
 	} {
 		if got := CardBudget(tc.b, tc.p, tc.track, tc.requested); got != tc.want {
 			t.Errorf("CardBudget(%+v, %+v, %q, %g) = %g, want %g", tc.b, tc.p, tc.track, tc.requested, got, tc.want)
@@ -1065,49 +1067,35 @@ func TestCardBudget(t *testing.T) {
 	}
 }
 
-// A tracks block names both values, each positive; without one the
-// policy takes DefaultTrackValues: 600 lines for a direct card and 20
-// minutes for each planner session, and a planning run's bound holds
-// four such sessions, each with its 2-minute start, and a minute.
+// The tracks block and budget.plan_eur are required, each value positive,
+// and a planning run's bound holds four sessions, each with its 2-minute
+// start, and a minute.
 func TestTracksBlock(t *testing.T) {
-	d, err := Parse([]byte(withFactoryModels + "tracks: {direct: {line_bound: 450}, plan: {session_time: 25m}}\n"))
+	const tracks = "tracks: {direct: {line_bound: 600}, plan: {session_time: 20m}}\n"
+	d, err := Parse([]byte(strings.Replace(withFactoryModels, tracks, "tracks: {direct: {line_bound: 450}, plan: {session_time: 25m}}\n", 1)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := TrackValues{Direct: DirectTrack{LineBound: 450}, Plan: PlanTrack{SessionTime: 25 * time.Minute}}
-	if got := d.TrackValuesOf(); got != want {
-		t.Errorf("TrackValuesOf = %+v, want %+v", got, want)
+	if d.Tracks != want {
+		t.Errorf("Tracks = %+v, want %+v", d.Tracks, want)
 	}
 	if got := d.Bound("RunPlan"); got != 109*time.Minute {
 		t.Errorf("Bound(RunPlan) = %v, want 4 sessions of 25m and 2m start each, plus a minute", got)
 	}
-	if _, err := Parse([]byte(withFactoryModels + "tracks: {direct: {line_bound: 0}, plan: {session_time: 25m}}\n")); err == nil || !strings.Contains(err.Error(), "must be positive") {
-		t.Errorf("a line bound of 0 = %v, want the positive refusal", err)
-	}
-	plain, err := Parse([]byte(withFactoryModels))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := plain.TrackValuesOf(); got != DefaultTrackValues || got.Direct.LineBound != 600 || got.Plan.SessionTime != 20*time.Minute {
-		t.Errorf("TrackValuesOf without a block = %+v, want 600 lines and 20m", got)
-	}
-	if got := plain.Bound("RunPlan"); got != 89*time.Minute {
-		t.Errorf("Bound(RunPlan) = %v, want 4 sessions of 20m and 2m start each, plus a minute", got)
-	}
-	if _, err := Parse([]byte(strings.Replace(withFactoryModels, "task_max_eur: 5,", "task_max_eur: 5, plan_eur: 6,", 1))); err == nil || !strings.Contains(err.Error(), "budget.plan_eur 6") {
-		t.Errorf("plan_eur over task_max_eur = %v, want its refusal", err)
-	}
-	// a block without plan, as the policy holds it before the plan track's
-	// time lands, reads the default 20m; a negative time is refused
-	direct, err := Parse([]byte(withFactoryModels + "tracks: {direct: {line_bound: 450}}\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := direct.TrackValuesOf(); got.Direct.LineBound != 450 || got.Plan.SessionTime != 20*time.Minute {
-		t.Errorf("TrackValuesOf of a direct block alone = %+v, want 450 lines and 20m", got)
-	}
-	if _, err := Parse([]byte(withFactoryModels + "tracks: {direct: {line_bound: 450}, plan: {session_time: -1m}}\n")); err == nil || !strings.Contains(err.Error(), "must not be negative") {
-		t.Errorf("a negative session time = %v, want its refusal", err)
+	for name, tc := range map[string]struct{ from, to, want string }{
+		"no tracks block":            {tracks, "", "tracks"},
+		"no plan track":              {tracks, "tracks: {direct: {line_bound: 450}}\n", "plan"},
+		"no session time":            {tracks, "tracks: {direct: {line_bound: 450}, plan: {}}\n", "session_time"},
+		"a line bound of 0":          {tracks, "tracks: {direct: {line_bound: 0}, plan: {session_time: 25m}}\n", "tracks.direct.line_bound must be positive"},
+		"a session time of 0":        {tracks, "tracks: {direct: {line_bound: 450}, plan: {session_time: 0s}}\n", "tracks.plan.session_time must be positive"},
+		"no plan_eur":                {"plan_eur: 4, ", "", "plan_eur"},
+		"a plan_eur of 0":            {"plan_eur: 4,", "plan_eur: 0,", "budget.plan_eur 0"},
+		"plan_eur over task_max_eur": {"plan_eur: 4,", "plan_eur: 6,", "budget.plan_eur 6"},
+	} {
+		if _, err := Parse([]byte(strings.Replace(withFactoryModels, tc.from, tc.to, 1))); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s = %v, want a refusal naming %q", name, err, tc.want)
+		}
 	}
 }
 
@@ -1841,12 +1829,10 @@ prices: {label: {eur_per_million_input_tokens: 0.042}}
 // field. A bound is a probability above 0 and at most 1, a label bound names a label of its step,
 // and labels need the label model's price.
 func TestLabelsRefuseATextAnswer(t *testing.T) {
-	if _, err := Parse([]byte(withFactoryModels + "labels: {sizing: {bound: 0.7, label_bounds: {small: 0.9}}}\nprices: {label: {eur_per_million_input_tokens: 0.1}}\n")); err != nil {
-		t.Fatalf("labels.sizing, which the policy drops after the track step lands: %v", err)
-	}
 	const price = "\nprices: {label: {eur_per_million_input_tokens: 0.042}}"
 	for block, want := range map[string]string{
 		"labels: {review: {}}" + price:                                            "labels.review",
+		"labels: {sizing: {}}" + price:                                            "labels.sizing",
 		"labels: {gate-supervisor: {}}" + price:                                   "a text field someone reads, which the label model cannot write: name it for track, answer-screener, thin-issue, asked-question and several-asks alone",
 		"labels: {track: {bound: 1.2}}" + price:                                   "labels.track: bound 1.2 is not above 0 and at most 1",
 		"labels: {track: {bound: 0}}" + price:                                     "labels.track: bound 0 is not above 0 and at most 1: give such a probability, or leave bound out for 0.7",

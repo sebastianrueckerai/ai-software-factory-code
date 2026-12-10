@@ -115,7 +115,7 @@ func (r *Runner) trackDecision(ctx context.Context, t Task, info []string) (map[
 		return stays(fmt.Sprintf("the card carries pull request #%d, whose work exists", t.CarryPR)), nil
 	}
 	doc := r.cfg.Policy().Document
-	lines := doc.TrackValuesOf().Direct.LineBound
+	lines := doc.Tracks.Direct.LineBound
 	p, err := prompts.Build("track", lines)
 	if err != nil {
 		return nil, err
