@@ -49,10 +49,14 @@ if [ "$(id -u)" -eq 0 ]; then
 fi
 
 "${as[@]}" initdb -D "$dir/data" -U postgres -A trust -E UTF8 --locale=C -N >/dev/null
+# Each CREATE DATABASE writes its template's pages to the WAL, which grew to
+# 850 MB in a run's /tmp: a checkpoint every 32 MB keeps it small.
 cat >>"$dir/data/postgresql.conf" <<EOF
 listen_addresses = ''
 unix_socket_directories = '$dir'
 fsync = off
+max_wal_size = 32MB
+min_wal_size = 32MB
 dynamic_shared_memory_type = mmap
 EOF
 if ! "${as[@]}" pg_ctl -D "$dir/data" -l "$dir/server.log" -w start >/dev/null; then
