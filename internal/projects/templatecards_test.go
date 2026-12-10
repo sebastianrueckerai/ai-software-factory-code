@@ -1,5 +1,3 @@
-//go:build projects_template
-
 package projects_test
 
 import (
@@ -378,9 +376,12 @@ func TestACloseForgejoRefusesAfterTheCommentIsRetriedWithoutASecondComment(t *te
 }
 
 // reopen reopens pull request n as the bot does.
-func (r *templateRig) reopen(n int64) {
+func (r *templateRig) reopen(n int64) { r.edit(n, `{"state":"open"}`) }
+
+// edit patches pull request n as the bot does.
+func (r *templateRig) edit(n int64, body string) {
 	r.t.Helper()
-	req, err := http.NewRequest(http.MethodPatch, r.fj.URL+"/api/v1/repos/"+templateRepo+"/pulls/"+strconv.FormatInt(n, 10), strings.NewReader(`{"state":"open"}`))
+	req, err := http.NewRequest(http.MethodPatch, r.fj.URL+"/api/v1/repos/"+templateRepo+"/pulls/"+strconv.FormatInt(n, 10), strings.NewReader(body))
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -392,6 +393,6 @@ func (r *templateRig) reopen(n int64) {
 	}
 	resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		r.t.Fatalf("reopen of #%d: %s", n, resp.Status)
+		r.t.Fatalf("patch of #%d: %s", n, resp.Status)
 	}
 }

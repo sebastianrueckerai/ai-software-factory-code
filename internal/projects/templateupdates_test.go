@@ -1,5 +1,3 @@
-//go:build projects_template
-
 package projects_test
 
 import (
@@ -272,7 +270,9 @@ func (r *templateRig) proposed() map[string]string {
 }
 
 // branchGone reports whether the fork holds no branch of the template update.
-func (r *templateRig) branchGone() bool { return r.fj.Branch(templateFork, factoryd.TemplateUpdateBranch) == "" }
+func (r *templateRig) branchGone() bool {
+	return r.fj.Branch(templateFork, factoryd.TemplateUpdateBranch) == ""
+}
 
 // state is the state of issue or pull request n of the project.
 func (r *templateRig) state(n int64) string { return r.fj.Issue(templateRepo, n).State }

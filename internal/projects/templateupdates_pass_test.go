@@ -1,5 +1,3 @@
-//go:build projects_template
-
 package projects_test
 
 import (
@@ -207,5 +205,20 @@ func TestAPullRequestClosedByAPersonStandsUntilTheRenderChanges(t *testing.T) {
 	r.pass(0)
 	if got, want := r.proposed(), map[string]string{templateCI: templateRenderedCI, "deploy/smoke.sh": "curl -f demo-app\n"}; r.fj.Issue(templateRepo, 2) == nil || r.state(2) != "open" || !maps.Equal(got, want) {
 		t.Errorf("proposed %q, want %q", got, want)
+	}
+}
+
+func TestAChangedDescriptionAloneIsPutBack(t *testing.T) {
+	r := newTemplateRig(t, templateStage15Main())
+	r.pass(0)
+	r.edit(1, `{"body":"edited by hand"}`)
+	before := len(r.writes())
+	r.logs.reset()
+	r.pass(0)
+	if got := r.fj.Issue(templateRepo, 1).Body; got != templateBody("- `.forgejo/workflows/ci.yml`: differs\n", "- `deploy/smoke.sh`: missing\n") {
+		t.Errorf("description %q", got)
+	}
+	if len(r.writes()) != before+1 || !strings.Contains(r.logs.String(), "project demo-app: template update: updated pull request #1: its description\n") {
+		t.Errorf("writes %q\n%s", r.writes()[before:], r.logs)
 	}
 }
