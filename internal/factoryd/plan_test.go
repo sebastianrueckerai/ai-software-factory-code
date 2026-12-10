@@ -5393,12 +5393,9 @@ func TestFileChildrenKeepsTheEdgeOfAnUndeliveredDependency(t *testing.T) {
 // A card's line bound is the direct track's plus its opened proofs' lines,
 // and no raise of sessions or time moves it.
 func TestLineBoundIsTheDirectTracksAndTheProofs(t *testing.T) {
-	d := policy.Document{Tracks: &policy.TrackValues{Direct: policy.DirectTrack{LineBound: 450}, Plan: policy.PlanTrack{SessionTime: time.Minute}}}
+	d := policy.Document{Tracks: policy.TrackValues{Direct: policy.DirectTrack{LineBound: 450}, Plan: policy.PlanTrack{SessionTime: time.Minute}}}
 	if got := EffectiveLineBound(d, TaskUsage{ProofLines: 40, RaisedSessions: 2, RaisedTime: time.Hour}); got != 490 {
 		t.Fatalf("EffectiveLineBound = %d, want 490 (450 plus 40 proof lines)", got)
-	}
-	if got := EffectiveLineBound(policy.Document{}, TaskUsage{}); got != 600 {
-		t.Fatalf("EffectiveLineBound without a tracks block = %d, want the default 600", got)
 	}
 }
 

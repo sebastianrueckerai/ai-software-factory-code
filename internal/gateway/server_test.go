@@ -30,7 +30,8 @@ var coder = []string{"coder"}
 func testPolicy(id int64, dayEUR float64) policy.Version {
 	return policy.Version{ID: id, Commit: fmt.Sprintf("c-%d", id), Tree: policy.Tree{Document: policy.Document{
 		Version: 1,
-		Budget:  policy.Budget{TaskDefaultEUR: 2, TaskMaxEUR: 5, DayEUR: dayEUR, MonthEUR: 50},
+		Budget:  policy.Budget{TaskDefaultEUR: 2, PlanEUR: 2, TaskMaxEUR: 5, DayEUR: dayEUR, MonthEUR: 50},
+		Tracks:  policy.TrackValues{Direct: policy.DirectTrack{LineBound: 600}, Plan: policy.PlanTrack{SessionTime: 20 * time.Minute}},
 		Limits: policy.Limits{Sessions: 3, AgentTime: 20 * time.Minute, SupervisorCalls: 3, SupervisorTimeout: 6 * time.Minute,
 			StrongerAfter: 1},
 		Risk:            policy.Risk{Classes: []policy.RiskClass{{Name: "normal", Outcome: policy.OutcomeRequiresApproval}}, Default: "normal"},

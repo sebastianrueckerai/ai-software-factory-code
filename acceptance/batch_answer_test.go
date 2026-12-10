@@ -1071,7 +1071,8 @@ func batchPolicyTree(t *testing.T) policy.Tree {
 	t.Helper()
 	files := map[string][]byte{
 		policy.FilePolicy: []byte(policy.Header(policy.FilePolicy) + "\n" + `version: 1
-budget: {task_default_eur: 2, task_max_eur: 5, day_eur: 20, month_eur: 50}
+budget: {task_default_eur: 2, plan_eur: 2, task_max_eur: 5, day_eur: 20, month_eur: 50}
+tracks: {direct: {line_bound: 600}, plan: {session_time: 20m}}
 limits: {sessions: 3, agent_time: 10m, supervisor_calls: 3, supervisor_timeout: 6m, stronger_after: 1}
 classes:
   coder: {session: code, models: [small], tools: {}, review_model: big, supervisor_model: supervisor}

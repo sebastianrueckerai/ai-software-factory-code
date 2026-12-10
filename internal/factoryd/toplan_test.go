@@ -295,7 +295,7 @@ func TestBecomePlanClosesAnOpenPullRequest(t *testing.T) {
 		store.approvals = []ApprovalRequest{{ID: 1, TaskID: "t1", Kind: ApprovalMerge, Status: "pending"}}
 		store.queue = []queueEntry{{"sf/repo", "t1", time.Now()}}
 		v := r.cfg.Policy()
-		v.Document.Budget.TaskDefaultEUR = 5
+		v.Document.Budget.TaskDefaultEUR, v.Document.Budget.PlanEUR = 5, 5
 		r.cfg.Policy = func() policy.Version { return v }
 		return r, store, objects, fj
 	}

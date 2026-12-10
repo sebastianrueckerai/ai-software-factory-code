@@ -557,7 +557,7 @@ func agentDocTrack(ctx context.Context, gwURL string, v policy.Version, hc *http
 	if _, err := r.trackDecision(ctx, card, nil); err != nil {
 		return nil, err
 	}
-	lines := v.Document.TrackValuesOf().Direct.LineBound
+	lines := v.Document.Tracks.Direct.LineBound
 	p, err := prompts.Build("track", lines)
 	if err != nil {
 		return nil, err

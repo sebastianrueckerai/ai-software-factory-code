@@ -28,11 +28,13 @@ const agentDocLoopPolicyYAML = `# yaml-language-server: $schema=schema/policy.sc
 version: 1
 budget:
   task_default_eur: 5
+  plan_eur: 5
   task_max_eur: 15
   day_eur: 100
   month_eur: 600
   session_floor_cheap_eur: 0.30
   session_floor_frontier_eur: 0.60
+tracks: {direct: {line_bound: 600}, plan: {session_time: 20m}}
 chat:
   monthly_eur: 30
   model: premium

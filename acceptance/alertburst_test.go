@@ -294,6 +294,7 @@ func acceptancePolicyVersion() policy.Version {
 	return policy.Version{ID: 7, Commit: "c7", Tree: policy.Tree{
 		Document: policy.Document{
 			Budget: acceptanceBudget(),
+			Tracks: policy.TrackValues{Direct: policy.DirectTrack{LineBound: 600}, Plan: policy.PlanTrack{SessionTime: 20 * time.Minute}},
 			Limits: policy.Limits{Sessions: 3, AgentTime: 20 * time.Minute, SupervisorCalls: 3, SupervisorTimeout: 6 * time.Minute, StrongerAfter: 1},
 			Classes: map[string]policy.Class{policy.ClassCoder: {Session: policy.SessionCode,
 				Models: []string{"factory/small", "factory/big"}}},
@@ -316,7 +317,7 @@ func acceptancePolicyVersion() policy.Version {
 }
 
 func acceptanceBudget() policy.Budget {
-	return policy.Budget{TaskDefaultEUR: 1.5, TaskMaxEUR: 4, DayEUR: 20, MonthEUR: 50}
+	return policy.Budget{TaskDefaultEUR: 1.5, PlanEUR: 1.5, TaskMaxEUR: 4, DayEUR: 20, MonthEUR: 50}
 }
 
 // acceptanceLeases leases nothing: no commissioned server joins a card's

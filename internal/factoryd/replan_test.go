@@ -385,7 +385,7 @@ func fundings(store *fakeStore, id string) []Event {
 func TestFundPlannerNetsHolds(t *testing.T) {
 	r, store, _ := replanRig(t, "done", 1)
 	v := r.cfg.Policy()
-	v.Document.Budget.TaskDefaultEUR = 5
+	v.Document.Budget.TaskDefaultEUR, v.Document.Budget.PlanEUR = 5, 5
 	r.cfg.Policy = func() policy.Version { return v }
 	p := store.tasks["p"]
 	p.BudgetEUR, p.SpentEUR, p.HeldEUR = 5, 4.5, 0.4
@@ -404,7 +404,7 @@ func TestFundPlannerLeavesTheDefaultBudget(t *testing.T) {
 	ctx := context.Background()
 	r, store, _ := replanRig(t, "done", 1)
 	v := r.cfg.Policy()
-	v.Document.Budget.TaskDefaultEUR = 5
+	v.Document.Budget.TaskDefaultEUR, v.Document.Budget.PlanEUR = 5, 5
 	r.cfg.Policy = func() policy.Version { return v }
 
 	p := store.tasks["p"]

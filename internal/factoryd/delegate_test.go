@@ -28,7 +28,7 @@ func TestDelegationFilesAChildWithADependency(t *testing.T) {
 	wf := &fakeWorkflows{}
 	h := DelegationHandler(DelegationDeps{Store: store, Forgejo: fj, Workflows: wf, Timeline: nil, Tries: &BriefTally{},
 		Budget: func() policy.Budget {
-			return policy.Budget{TaskDefaultEUR: 5, TaskMaxEUR: 15, DayEUR: 20, MonthEUR: 50}
+			return policy.Budget{TaskDefaultEUR: 5, PlanEUR: 5, TaskMaxEUR: 15, DayEUR: 20, MonthEUR: 50}
 		}})
 	post := func(body string) *httptest.ResponseRecorder {
 		rr := httptest.NewRecorder()
@@ -107,7 +107,7 @@ func TestDelegationNeutralisesTheAgentsText(t *testing.T) {
 	}
 	h := DelegationHandler(DelegationDeps{Store: store, Forgejo: fj, Workflows: &fakeWorkflows{}, Tries: &BriefTally{},
 		Budget: func() policy.Budget {
-			return policy.Budget{TaskDefaultEUR: 5, TaskMaxEUR: 15, DayEUR: 20, MonthEUR: 50}
+			return policy.Budget{TaskDefaultEUR: 5, PlanEUR: 5, TaskMaxEUR: 15, DayEUR: 20, MonthEUR: 50}
 		}})
 	rr := httptest.NewRecorder()
 	h(rr, httptest.NewRequest(http.MethodPost, "/internal/delegations", strings.NewReader(

@@ -50,7 +50,7 @@ var (
 var enums = map[string][]string{
 	"Document.Bounds":                append(slices.Clone(BoundActivities), BoundDefault),
 	"Document.Supervisor":            slices.Sorted(maps.Keys(DefaultDetectors)),
-	"Document.Labels":                append(slices.Clone(LabelPurposes), retiredSizing),
+	"Document.Labels":                LabelPurposes,
 	"Class.Tools":                    append(slices.Clone(PaidTools), FreeTools...),
 	"RiskClass.Outcome":              {OutcomeForbidden, OutcomeRequiresApproval, OutcomeAuto},
 	"ProjectConfig.MergeRule":        MergeRules,

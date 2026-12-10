@@ -117,7 +117,7 @@ func TestDecideTrackNamesThePolicysLineBound(t *testing.T) {
 	ll := trackedBy(policy.TrackDirect, 0.96)
 	r, _, _ := trackRig(t, trackCard(), ll)
 	v := r.cfg.Policy()
-	v.Document.Tracks = &policy.TrackValues{Direct: policy.DirectTrack{LineBound: 450}, Plan: policy.PlanTrack{SessionTime: 20 * time.Minute}}
+	v.Document.Tracks = policy.TrackValues{Direct: policy.DirectTrack{LineBound: 450}, Plan: policy.PlanTrack{SessionTime: 20 * time.Minute}}
 	r.cfg.Policy = func() policy.Version { return v }
 	decideTrack(t, r)
 	if got := ll.labelCalls[0]; got.Choices[0].Means != "a coding agent makes the whole change at once, at most 450 changed lines with its tests" ||

@@ -1559,7 +1559,7 @@ func ImageList(pins map[string]policy.ImagePin) string {
 // under the policy d plus its opened proofs' lines. The supervisor's size
 // trip reads it.
 func EffectiveLineBound(d policy.Document, u TaskUsage) int {
-	return d.TrackValuesOf().Direct.LineBound + u.ProofLines
+	return d.Tracks.Direct.LineBound + u.ProofLines
 }
 
 // PlanAnswerComment is the console's comment, as the member, on the plan's

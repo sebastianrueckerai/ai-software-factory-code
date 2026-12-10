@@ -52,7 +52,7 @@ func newDigestRig(change func(*Task)) digestRig {
 	// the card holds the direct track's budget, 5 EUR
 	cfg := testRunnerConfig()
 	v := cfg.Policy()
-	v.Document.Budget.TaskDefaultEUR = 5
+	v.Document.Budget.TaskDefaultEUR, v.Document.Budget.PlanEUR = 5, 5
 	cfg.Policy = func() policy.Version { return v }
 	return digestRig{r: &Runner{store: store, objects: objects, cfg: cfg, now: func() time.Time { return digestStart },
 		timeline: &Timeline{Objects: objects, Events: store, Store: store},
@@ -120,7 +120,7 @@ func skeletonRig(t *testing.T) digestRig {
 		c.Status, c.Gate, c.SpentEUR = "in-review", GateApproval, 4.92
 	})
 	v := testPolicyVersion()
-	v.Document.Budget.TaskDefaultEUR = 5
+	v.Document.Budget.TaskDefaultEUR, v.Document.Budget.PlanEUR = 5, 5
 	v.Projects["app"] = policy.ProjectConfig{Repository: "sf/app", Waits: &policy.Waits{NoPushSessions: 2}}
 	g.r.cfg.Policy = func() policy.Version { return v }
 	g.store.tasks["t1344"] = Task{ID: "t1344", Kind: "agent", Repository: "sf/app", IssueNumber: 1344, Track: policy.TrackPlan, PlanName: "session-metrics"}

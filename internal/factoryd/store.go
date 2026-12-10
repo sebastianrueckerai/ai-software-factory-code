@@ -825,7 +825,7 @@ type Store interface {
 	// proves.
 	SetTaskPlanRevision(ctx context.Context, id string, revision int) error
 	// UpdatePlanCardBrief replaces a not-yet-started card's stored brief
-	// (Objective), image, rung and size with card's, its card's of the
+	// (Objective), image and rung with card's, its card's of the
 	// plan's newest revision.
 	UpdatePlanCardBrief(ctx context.Context, id string, card Task) error
 	// AddTaskDeps records that task id waits on each of dependsOn; an
