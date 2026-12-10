@@ -3,6 +3,7 @@ package roll_test
 import (
 	"context"
 	"log"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -128,7 +129,7 @@ func newRkRig(t *testing.T) *rkRig {
 		t.Fatal(err)
 	}
 	tree := policy.Tree{Projects: map[string]policy.ProjectConfig{
-		"sf-demo-app": {Repository: rkDemo}, "other": {Repository: rkOther},
+		"sf-demo-app": {Repository: rkDemo, Objects: policy.ObjectsFactory}, "other": {Repository: rkOther, Objects: policy.ObjectsFactory},
 	}}
 	if _, _, err := pg.RecordPolicy(ctx, "rk-projects", tree); err != nil {
 		t.Fatal(err)
@@ -322,7 +323,7 @@ func (r *rkRig) standingAsk(repository string, created time.Time) int64 {
 	r.t.Helper()
 	is := r.f.AddIssue(repository, r.f.BotUser, "Production is held", "body")
 	r.task(factoryd.Task{ID: "t-ask", Kind: "human", Source: factoryd.SourceProductionHeld, Status: "waiting-human", Repository: repository, IssueNumber: is.Number})
-	if _, err := r.s.DB().Exec(`UPDATE tasks SET created_at = $2 WHERE id = 't-ask'`, created); err != nil {
+	if _, err := r.s.DB().Exec(`UPDATE tasks SET created_at = $1 WHERE id = 't-ask'`, created); err != nil {
 		r.t.Fatal(err)
 	}
 	return is.Number
@@ -446,4 +447,79 @@ func (r *rkRig) factoryCloses(id string) []string {
 		}
 	}
 	return out
+}
+
+// taskOf reads card id.
+func (r *rkRig) taskOf(id string) factoryd.Task {
+	r.t.Helper()
+	t, ok, err := r.s.Task(context.Background(), id)
+	if err != nil || !ok {
+		r.t.Fatalf("task %s: %v, found %v", id, err, ok)
+	}
+	return t
+}
+
+// rkEventIs compares the fact an event states: its place, kind, who, when
+// and detail, not the row's id.
+func rkEventIs(got, want factoryd.Event) bool {
+	return got.At.Equal(want.At) && got.Repository == want.Repository && got.Kind == want.Kind && got.Actor == want.Actor && got.Via == want.Via && reflect.DeepEqual(got.Detail, want.Detail)
+}
+
+// reopenPlan takes back the close of plan id.
+func (r *rkRig) reopenPlan(id string) {
+	r.t.Helper()
+	if _, err := r.s.DB().Exec(`DELETE FROM events WHERE task_id = $1 AND kind = 'plan_closed'`, id); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+// withdrawn are the question_withdrawn rows of card id and the withdrawn
+// cases of it, as their reasons.
+func (r *rkRig) withdrawn(id string) (rows []factoryd.Event, reasons []string) {
+	r.t.Helper()
+	ctx := context.Background()
+	rows, err := r.s.TaskEventsOfKind(ctx, id, factoryd.EventQuestionWithdrawn, 100)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	cases, err := r.s.CasesOf(ctx, id)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	for _, c := range cases {
+		if c.Status == factoryd.CaseWithdrawn && c.Resolution != nil {
+			reasons = append(reasons, c.Resolution.Reason)
+		}
+	}
+	return rows, reasons
+}
+
+// openCase opens a case on card id, as the filed ask has.
+func (r *rkRig) openCase(id string) {
+	r.t.Helper()
+	if _, _, err := r.s.OpenCase(context.Background(), factoryd.Case{TaskID: id, Repository: rkDemo, Kind: factoryd.CaseOther, StateKey: "k", Problem: "Production is held."}); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+// refuseFacts makes the database refuse every production_released row, as a
+// store that fails the fact's write; allowFacts takes it back.
+func (r *rkRig) refuseFacts() {
+	r.t.Helper()
+	for _, q := range []string{
+		`CREATE OR REPLACE FUNCTION rk_refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused production_released'; END $$`,
+		`DROP TRIGGER IF EXISTS rk_refuse ON events`,
+		`CREATE TRIGGER rk_refuse BEFORE INSERT ON events FOR EACH ROW WHEN (NEW.kind = 'production_released') EXECUTE FUNCTION rk_refuse()`,
+	} {
+		if _, err := r.s.DB().Exec(q); err != nil {
+			r.t.Fatal(err)
+		}
+	}
+	r.t.Cleanup(r.allowFacts)
+}
+
+func (r *rkRig) allowFacts() {
+	if _, err := r.s.DB().Exec(`DROP TRIGGER IF EXISTS rk_refuse ON events`); err != nil {
+		r.t.Error(err)
+	}
 }
