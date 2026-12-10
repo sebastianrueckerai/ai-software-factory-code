@@ -178,7 +178,7 @@ func TestSystemRoleHasThreeSinks(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	want := map[string]bool{"operator.go SystemMessage": true, "supervisor.go chatPayload": true, "checkin.go checkinGateway.Call": true}
+	want := map[string]bool{"agentdoc_operator.go SystemMessage": true, "session_supervisor.go chatPayload": true, "session_checkin.go checkinGateway.Call": true}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("system role written in %v, want only %v", got, want)
 	}
