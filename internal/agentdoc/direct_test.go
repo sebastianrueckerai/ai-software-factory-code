@@ -338,6 +338,9 @@ func TestAgentDocDirectMomentSessionTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if unknown := agentdoc.UnknownNames(b, spans[:1]); len(unknown) > 0 {
+		t.Errorf("the check-in prompt names %q, which no tool, field or value of its request is", unknown)
+	}
 	var decoded strings.Builder
 	for _, m := range b.Messages {
 		decoded.WriteString(m.Content)
