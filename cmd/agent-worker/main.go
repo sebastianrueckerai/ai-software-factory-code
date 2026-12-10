@@ -27,7 +27,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -140,11 +139,6 @@ func runSession(ctx context.Context, log func(string, ...any), ws string, stdout
 	// period runs out.
 	runCtx, stopRun := signal.NotifyContext(ctx, syscall.SIGTERM)
 	defer stopRun()
-	var stopSignal atomic.Int64
-	go func() {
-		<-runCtx.Done()
-		stopSignal.CompareAndSwap(0, time.Now().UnixNano())
-	}()
 	endRun := s.tel.phase("run")
 	guard := newWorkflowDirGuard(s.repoDir, s.oc.Message, log)
 	res := s.oc.Run(runCtx, s.prompt, guard.wrap(s.emitter(stdout)))
@@ -159,17 +153,8 @@ func runSession(ctx context.Context, log func(string, ...any), ws string, stdout
 	} else {
 		endRun(errors.New("the agent did not finish"))
 	}
-	asked := s.wip.end()
+	s.wip.end()
 	res = deliver(res, stopped, s.env, s.endPush(stdout, killOthers), emit)
-	if errors.Is(s.pushErr, errPushOverBound) {
-		var at time.Time
-		if n := stopSignal.Load(); n != 0 {
-			at = time.Unix(0, n)
-		}
-		if hold := holdFor(at, time.Now()); !s.wip.holdForAsk(asked, hold) {
-			log("factoryd did not take the work the line bound refused within %s", hold)
-		}
-	}
 	s.outcome = sessionOutcome(res, stopped, s.commit, s.pushErr)
 	s.writeResult(stdout, res)
 	if !res.Success {
@@ -188,27 +173,9 @@ func (s *session) endPush(stdout io.Writer, kill func() error) func(workerEnv) (
 		s.commit, s.pushErr = commitAndPush(s.repoDir, e, s.base, s.mainHead, kill, func(commit string) (pushCred, error) {
 			return s.gate.ask(commit, pushWait, stdout)
 		})
-		end(pushFailure(s.pushErr))
+		end(s.pushErr)
 		return s.commit, s.pushErr
 	}
-}
-
-// startOverBound is no push and no failure: the session added nothing to a
-// start the line bound refuses. Its text, the refusal, goes into the
-// summary, so factoryd reads that the work at the start is over the bound.
-// It does not unwrap to errPushOverBound: nothing was pushed, so no hold
-// waits for factoryd's ask.
-type startOverBound struct{ refusal error }
-
-func (e startOverBound) Error() string { return e.refusal.Error() }
-
-// pushFailure is the end push's error, nil for no push at an over-bound
-// start.
-func pushFailure(err error) error {
-	if errors.As(err, new(startOverBound)) {
-		return nil
-	}
-	return err
 }
 
 // startError is the step of the session's start that failed, and why.
@@ -331,11 +298,10 @@ func start(ctx context.Context, log func(string, ...any), ws string, initErr err
 	s.brief.Docs, s.brief.DocsFailed = docsState(ws, s.env.docsDir)
 	s.brief.Companions = companionsState(ws, s.env.companionDirs)
 	resolveDocLinks(log, &s.brief, s.env.docsDir)
-	if s.brief.Map = s.env.repoMap; s.brief.Map == "" {
-		if s.brief.Map, err = cardMap(s.repoDir, s.env.directories); err != nil {
-			return s, startError{"repository map", err}
-		}
+	if s.brief.Map, err = cardMap(s.repoDir, s.env.directories); err != nil {
+		return s, startError{"repository map", err}
 	}
+	s.brief.Memory = s.env.memory
 	if s.brief.Map != "" {
 		log("repository map: %d directories, %d bytes", len(s.env.directories), len(s.brief.Map))
 	}
@@ -466,7 +432,7 @@ func (s *session) writeResult(w io.Writer, res harness.Result) {
 // sessionOutcome is the session's outcome for its duration metric.
 func sessionOutcome(res harness.Result, stopped bool, commit string, pushErr error) string {
 	switch {
-	case pushFailure(pushErr) != nil:
+	case pushErr != nil:
 		return "failed"
 	case res.Success && commit != "":
 		return "pushed"
@@ -488,20 +454,14 @@ func deliver(res harness.Result, stopped bool, e workerEnv, push func(workerEnv)
 	e.startWip = e.startWip && res.Success && !stopped
 	res.Stopped = stopped
 	commit, err := push(e)
-	over, refused := "", err
-	if so := (&startOverBound{}); errors.As(err, so) {
-		over, err = "; "+err.Error(), nil
-		refused = so.refusal
-	}
-	res.OverBound = overBoundOf(refused)
 	switch {
 	case err != nil:
-		emit(harness.Event{Time: time.Now(), Kind: harness.EventPushFailed, Detail: map[string]any{"branch": branch, "error": err.Error(), "over_bound": res.OverBound}})
+		emit(harness.Event{Time: time.Now(), Kind: harness.EventPushFailed, Detail: map[string]any{"branch": branch, "error": err.Error()}})
 		summary := "push failed: " + err.Error()
 		if failed {
 			summary = res.Summary + "; " + summary
 		}
-		return harness.Result{Success: false, Summary: summary, Stopped: stopped, OverBound: res.OverBound}
+		return harness.Result{Success: false, Summary: summary, Stopped: stopped}
 	case commit != "":
 		emit(harness.Event{Time: time.Now(), Kind: harness.EventPushed, Detail: map[string]any{"branch": branch, "commit": commit}})
 	}
@@ -512,23 +472,13 @@ func deliver(res harness.Result, stopped bool, e workerEnv, push func(workerEnv)
 	case res.Success && commit != "":
 		res.Summary = "pushed branch " + branch + " at " + commit
 	case res.Success:
-		res.Summary = "no changes to push" + over
+		res.Summary = "no changes to push"
 	case commit != "":
 		res.Summary = "stopped; work in progress pushed to " + branch + " at " + commit
 	default:
 		res.Summary = "stopped; no work in progress to push"
 	}
 	return res
-}
-
-// overBoundOf is err as the card's line bound's refusal of the push, nil
-// for any other error and for none.
-func overBoundOf(err error) *harness.OverBound {
-	var bound factoryd.OverBound
-	if errors.As(err, &bound) {
-		return &harness.OverBound{Over: bound.Over, Bound: bound.Bound}
-	}
-	return nil
 }
 
 // killOthers SIGKILLs every other process in the container and reaps them.
@@ -607,12 +557,9 @@ type workerEnv struct {
 	strongerModel                          string
 	answerTokens, headroomTokens           int
 	steps                                  int
-	// lineBound is the card's line bound, LINE_BOUND: the changed lines the
-	// pushed diff against its merge base may hold; 0 is off.
-	lineBound                            int
-	findings, answers, posterInfo, tools []string
-	author, authorStanding               string
-	home                                 string
+	findings, answers, posterInfo, tools   []string
+	author, authorStanding                 string
+	home                                   string
 	// messageHash is sha256 of the session's message bearer, which only
 	// factoryd holds
 	messageHash [32]byte
@@ -630,9 +577,9 @@ type workerEnv struct {
 	// the zero change without one
 	stepChange policy.StepChange
 	// directories are the card's (DIRECTORIES), for the brief's map;
-	// repoMap (REPO_MAP) is a finished map, which replaces it
+	// memory (CODE_MEMORY) is the card's code memory as the step reads it
 	directories []string
-	repoMap     string
+	memory      string
 	// mapCheck (MAP_CHECK) is the check command of the repository map the
 	// card's plan filed, "" for none
 	mapCheck string
@@ -704,6 +651,7 @@ func loadEnv() (workerEnv, error) {
 	e.companionDirs = strings.Fields(str("COMPANION_DIRS"))
 	e.facts = str("FACTS")
 	e.mapCheck = str("MAP_CHECK")
+	e.memory = str("CODE_MEMORY")
 	e.egressCanary, e.egressDirectIP = str("EGRESS_CANARY"), str("EGRESS_DIRECT_IP")
 	required := map[string]string{
 		"TASK_ID": e.taskID, "REPOSITORY": e.repository, "STEP": e.step,
@@ -711,7 +659,7 @@ func loadEnv() (workerEnv, error) {
 		"EGRESS_CANARY": e.egressCanary, "EGRESS_DIRECT_IP": e.egressDirectIP,
 	}
 	if str("MODE") == "report" {
-		e.report, e.reportGuide, e.repoMap = true, str("REPORT_GUIDE"), str("REPO_MAP")
+		e.report, e.reportGuide = true, str("REPORT_GUIDE")
 	} else {
 		required["PUSH_URL"] = e.pushURL
 	}
@@ -739,11 +687,6 @@ func loadEnv() (workerEnv, error) {
 	if e.steps, err = strconv.Atoi(str("STEPS")); err != nil || e.steps <= 0 {
 		return e, fmt.Errorf("STEPS must be a positive step cap, is %q", str("STEPS"))
 	}
-	bound, err := strconv.Atoi(str("LINE_BOUND"))
-	if err != nil || bound < 0 {
-		return e, fmt.Errorf("LINE_BOUND must be a non-negative line bound, is %q", str("LINE_BOUND"))
-	}
-	e.lineBound = bound
 	// FINDINGS, ANSWERS, POSTER_INFO, TOOLS, DIRECTORIES, MIGRATION_GLOBS, PIN_FILES and LEFT_OUT arrive as JSON arrays; absent means none.
 	for name, dst := range map[string]*[]string{"FINDINGS": &e.findings, "ANSWERS": &e.answers, "POSTER_INFO": &e.posterInfo, "TOOLS": &e.tools,
 		"DIRECTORIES": &e.directories, "MIGRATION_GLOBS": &e.migrationGlobs, "PIN_FILES": &e.pinFiles, "LEFT_OUT": &e.leftOut} {
@@ -1230,11 +1173,7 @@ func commitAndPush(agentRepo string, e workerEnv, base, mainHead string, killAge
 	if err != nil {
 		return "", err
 	}
-	if head, guard, err = fitBound(e, send, head, tree, base, guard, mainHead, e.lineBound); err != nil {
-		if tree == baseTree && errors.Is(err, errPushOverBound) {
-			// the start is over the bound and the session added nothing
-			return "", startOverBound{err}
-		}
+	if head, guard, err = factoryd.SyncMerge(pushRulesGit{context.Background(), e}, send, head, tree, base, guard, mainHead, botIdentity, commitMessage(e)); err != nil {
 		return "", err
 	}
 	if err := refuseWorkflowDirChange(e, send, guard, head); err != nil {
@@ -1314,22 +1253,6 @@ func (p pushRulesGit) Git(dir string, args ...string) (string, error) {
 
 func (p pushRulesGit) RunGit(dir string, env []string, args ...string) (string, error) {
 	return p.e.runGitCtx(p.ctx, dir, env, args...)
-}
-
-// errPushOverBound is the named refusal of the card's line bound, now
-// factoryd's (pushrules.go).
-var errPushOverBound = factoryd.ErrPushOverBound
-
-// fitBound is the card's line-bound rule on the end push, with the
-// worker's own merge commit: the session's attribution message.
-func fitBound(e workerEnv, send, head, tree, base, guard, mainHead string, bound int) (string, string, error) {
-	return factoryd.FitBound(pushRulesGit{context.Background(), e}, send, head, tree, base, guard, mainHead, bound, botIdentity, commitMessage(e))
-}
-
-// changedLines is the insertions plus deletions between two commits,
-// trees or both; a diff git cannot run is an error, never zero lines.
-func changedLines(e workerEnv, send, a, b string) (int, error) {
-	return factoryd.ChangedLines(pushRulesGit{context.Background(), e}, send, a, b)
 }
 
 // sessionParents answers the pushed commit's parents and the commit whose

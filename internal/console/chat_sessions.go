@@ -38,10 +38,13 @@ const (
 )
 
 // sessionRef is one of a card's sessions by its timeline, N its number
-// among them from 1; a session that has not ended is running.
+// among them from 1; a session that has not ended is running. Step is the
+// session's step and Path the steps of the planning run it is one of, nil
+// outside a planning run.
 type sessionRef struct {
 	N                        int
-	ID, Model                string
+	ID, Model, Step          string
+	Path                     []string
 	Attempt                  int
 	Started, Ended           time.Time
 	Outcome, Summary, Commit string
@@ -60,6 +63,7 @@ func stepTime(m map[string]any) time.Time {
 // with its end and a pushed one with its commit.
 func sessionsOf(steps []map[string]any) []sessionRef {
 	var out []sessionRef
+	var path []string
 	for _, m := range steps {
 		id := textAt(m, "session")
 		i := len(out) - 1
@@ -67,9 +71,20 @@ func sessionsOf(steps []map[string]any) []sessionRef {
 			i--
 		}
 		switch m["step"] {
+		case "plan_run":
+			path = nil
+			if steps, ok := m["path"].([]any); ok {
+				for _, s := range steps {
+					path = append(path, fmt.Sprint(s))
+				}
+			}
 		case "session_start":
-			out = append(out, sessionRef{N: len(out) + 1, ID: id, Model: textAt(m, "model"), Attempt: int(numAt(m, "attempt")),
-				Started: stepTime(m), Outcome: "running"})
+			s := sessionRef{N: len(out) + 1, ID: id, Model: textAt(m, "model"), Step: textAt(m, "session_step"), Attempt: int(numAt(m, "attempt")),
+				Started: stepTime(m), Outcome: "running"}
+			if slices.Contains(path, s.Step) {
+				s.Path = path
+			}
+			out = append(out, s)
 		case "session_end":
 			if i >= 0 && out[i].Ended.IsZero() {
 				s := &out[i]
@@ -206,8 +221,10 @@ func (t *turn) transcript(k factoryd.Task, s sessionRef) ([]byte, error) {
 
 // eachStep calls f with each line of a transcript, numbered from 1; a
 // line too long to decode or no event is an unreadable step. A call's
-// start is the supervisor's, not a step: its end says what the call did.
-func eachStep(body []byte, f func(i int, ev harness.Event)) {
+// start is no step: its end says what the call did. running is the start
+// of the newest call that has not ended, nil for none: a model call ends
+// the calls of its step.
+func eachStep(body []byte, f func(i int, ev harness.Event)) (running *harness.Event) {
 	i := 0
 	for line := range bytes.Lines(body) {
 		if line = bytes.TrimSpace(line); len(line) == 0 {
@@ -218,11 +235,16 @@ func eachStep(body []byte, f func(i int, ev harness.Event)) {
 			ev = harness.Event{Kind: "unreadable"}
 		}
 		if ev.Kind == harness.EventToolRunning {
+			running = &ev
 			continue
+		}
+		if running != nil && (ev.Kind == harness.EventModelCall || textAt(ev.Detail, "call_id") == textAt(running.Detail, "call_id")) {
+			running = nil
 		}
 		i++
 		f(i, ev)
 	}
+	return running
 }
 
 // sessionSteps are the steps of the session in numbers, parsed.
@@ -314,6 +336,9 @@ func stepLine(i int, ev harness.Event, start time.Time) string {
 		if args, ok := d["args"]; ok {
 			sum = textutil.Truncate(compact(args), 80)
 		}
+		if n, ok := d["bytes"].(float64); ok {
+			sum += fmt.Sprintf(", %d bytes", int(n))
+		}
 	case harness.EventFileChange:
 		sum = textutil.Truncate(oneLine(textAt(d, "path")), 200)
 		if n, ok := d["bytes"].(float64); ok {
@@ -347,12 +372,14 @@ func stepFull(ev harness.Event) string {
 	}
 	switch ev.Kind {
 	case harness.EventModelCall:
+		add("reasoning: ", textAt(d, "reasoning"))
 		add("", textAt(d, "text"))
 	case harness.EventToolCall:
 		if args, ok := d["args"]; ok {
 			add("args: ", compact(args))
 		}
 		add("error: ", textAt(d, "error"))
+		add("result: ", textAt(d, "result"))
 	case harness.EventCommand:
 		add("$ ", factoryd.CommandLine(textAt(d, "command")))
 		add("", textAt(d, "output"))
@@ -608,7 +635,7 @@ func stepsText(s sessionRef, evs []harness.Event, from, to int) string {
 // searched are the fields of ev a search reads, in order.
 func searched(ev harness.Event) []string {
 	var out []string
-	for _, k := range []string{"args", "text", "output", "error", "path", "command", "guidance"} {
+	for _, k := range []string{"args", "reasoning", "text", "result", "output", "error", "path", "command", "guidance"} {
 		switch v := ev.Detail[k].(type) {
 		case nil:
 		case string:
@@ -734,4 +761,124 @@ func (t *turn) searchText(in toolInput) (string, error) {
 		answer += "\n" + n
 	}
 	return answer, nil
+}
+
+// sessionRow is one row of the Session tab: a model call's reasoning and
+// text (Agent), a human's steer (Key, the stream's copy of it), or a
+// step's tool with one line of its input and of its result, Full the rest.
+// N is the step's number, 0 for a steer.
+type sessionRow struct {
+	N                         int
+	Key, Who                  string
+	Agent                     bool
+	At                        time.Time
+	Reasoning, Text           string
+	Tool, Input, Result, Full string
+}
+
+// stepRow is step i as a row; false for a step with nothing to show: a
+// model call with neither text nor reasoning, an adapter's checkpoint.
+func stepRow(i int, ev harness.Event) (sessionRow, bool) {
+	d := ev.Detail
+	row := sessionRow{N: i, At: ev.Time, Tool: string(ev.Kind), Full: textutil.Truncate(stepFull(ev), stepCut)}
+	switch ev.Kind {
+	case harness.EventModelCall:
+		row = sessionRow{N: i, At: ev.Time, Who: "agent", Agent: true, Reasoning: textAt(d, "reasoning"), Text: textAt(d, "text")}
+		return row, row.Reasoning != "" || row.Text != ""
+	case harness.EventToolCall:
+		args, _ := d["args"].(map[string]any)
+		row.Tool, row.Input = textAt(d, "tool"), callInput(args)
+		row.Result = textAt(d, "result")
+		if e := textAt(d, "error"); e != "" {
+			row.Result = "error: " + e
+		} else if n, ok := d["bytes"].(float64); ok && row.Result == "" {
+			row.Result = fmt.Sprintf("%d bytes", int(n))
+		}
+	case harness.EventCommand:
+		row.Tool, row.Input = cmp.Or(textAt(d, "tool"), "bash"), factoryd.CommandLine(textAt(d, "command"))
+		var parts []string
+		if exit, ok := d["exit"].(float64); ok {
+			parts = append(parts, fmt.Sprintf("exit %d", int(exit)))
+		}
+		out := strings.TrimRight(textAt(d, "output"), "\n")
+		if last := out[strings.LastIndexByte(out, '\n')+1:]; last != "" {
+			parts = append(parts, last)
+		}
+		row.Result = strings.Join(parts, ", ")
+	case harness.EventFileChange:
+		row.Tool, row.Input = cmp.Or(textAt(d, "tool"), "write"), textAt(d, "path")
+		if n, ok := d["bytes"].(float64); ok {
+			row.Result = fmt.Sprintf("%d bytes", int(n))
+		}
+	case harness.EventCheckpoint:
+		row.Result = diffStat(d)
+		return row, row.Result != ""
+	case harness.EventSupervisor:
+		row.Input, row.Result = textAt(d, "detector"), cmp.Or(textAt(d, "decision"), textAt(d, "trip"))
+	default:
+		row.Result = cmp.Or(textAt(d, "summary"), textAt(d, "error"), textAt(d, "commit"))
+	}
+	row.Input, row.Result = textutil.Truncate(oneLine(row.Input), 160), textutil.Truncate(oneLine(row.Result), 160)
+	return row, true
+}
+
+// callInput is a tool call's arguments on one line: a file by its path in
+// the clone and the lines a read asks for, a search by its pattern, a
+// command as typed, else the arguments' JSON.
+func callInput(args map[string]any) string {
+	if len(args) == 0 {
+		return ""
+	}
+	if path := cmp.Or(textAt(args, "filePath"), textAt(args, "path")); path != "" && textAt(args, "pattern") == "" {
+		path = strings.TrimPrefix(path, "/workspace/repo/")
+		from, n := int(numAt(args, "offset")), int(numAt(args, "limit"))
+		switch {
+		case from > 0 && n > 0:
+			return fmt.Sprintf("%s %d-%d", path, from, from+n-1)
+		case from > 0:
+			return fmt.Sprintf("%s from %d", path, from)
+		}
+		return path
+	}
+	if pattern := textAt(args, "pattern"); pattern != "" {
+		if path := strings.TrimPrefix(cmp.Or(textAt(args, "path"), textAt(args, "include")), "/workspace/repo/"); path != "" {
+			return pattern + " in " + path
+		}
+		return pattern
+	}
+	if cmd := textAt(args, "command"); cmd != "" {
+		return cmd
+	}
+	return compact(args)
+}
+
+// nowDoing is the now line of a call in flight from its start: a verb for
+// the tools whose work has one, and the call's input.
+func nowDoing(start harness.Event) string {
+	tool := textAt(start.Detail, "tool")
+	verb := map[string]string{"read": "reading", "grep": "searching", "glob": "searching", "list": "listing",
+		"edit": "editing", "write": "writing", "patch": "editing", "apply_patch": "editing", "bash": "running"}[tool]
+	args, _ := start.Detail["args"].(map[string]any)
+	return strings.TrimSpace(cmp.Or(verb, tool) + " " + textutil.Truncate(oneLine(callInput(args)), 160))
+}
+
+// contextTokens are the tokens of a model call's context: its prompt and
+// its answer, which the next call reads.
+func contextTokens(d map[string]any) int {
+	tokens, _ := d["tokens"].(map[string]any)
+	if n := numAt(tokens, "total"); n > 0 {
+		return int(n)
+	}
+	cache, _ := tokens["cache"].(map[string]any)
+	return int(numAt(tokens, "input") + numAt(cache, "read") + numAt(cache, "write") + numAt(tokens, "output"))
+}
+
+// planStep is s's place in its planning run, "plan: step 2 of 4, spec",
+// "" outside one.
+func planStep(s sessionRef) string {
+	i := slices.Index(s.Path, s.Step)
+	if i < 0 {
+		return ""
+	}
+	return fmt.Sprintf("plan: step %d of %d, %s", i+1, len(s.Path), strings.TrimPrefix(s.Step, "planner-"))
 }

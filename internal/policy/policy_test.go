@@ -1036,74 +1036,78 @@ func TestChatTurnModels(t *testing.T) {
 	}
 }
 
-func TestClampBudget(t *testing.T) {
-	b := Budget{TaskDefaultEUR: 2, TaskMaxEUR: 5, DayEUR: 20, MonthEUR: 50}
-	for requested, want := range map[float64]float64{0: 2, -1: 2, 0.01: 0.01, 3: 3, 5: 5, 9: 5} {
-		if got := b.ClampBudget(requested); got != want {
-			t.Errorf("ClampBudget(%g) = %g, want %g", requested, got, want)
-		}
-	}
-}
-
-// A card's budget follows its size: small 4, medium 5, large 10, anything
-// else the policy's default; an asked budget wins over the size, bounded by
-// the project's card maximum (else a large card's budget) and the policy's.
+// A card's budget is the one its filer asked for, else its track's: the
+// plan_eur for a plan card, task_default_eur for any other, and
+// task_default_eur for a plan card under a policy without plan_eur; the
+// project's card maximum and the policy's task maximum bound it.
 func TestCardBudget(t *testing.T) {
-	b := Budget{TaskDefaultEUR: 5, TaskMaxEUR: 15}
-	for size, want := range map[string]float64{"small": 4, "medium": 5, "large": 10, "": 5, "huge": 5} {
-		if got := b.SizeBudget(size); got != want {
-			t.Errorf("SizeBudget(%q) = %g, want %g", size, got, want)
-		}
-	}
+	b := Budget{TaskDefaultEUR: 3, PlanEUR: 7, TaskMaxEUR: 15}
 	for _, tc := range []struct {
 		b         Budget
 		p         *ProjectBudget
-		size      string
+		track     string
 		requested float64
 		want      float64
 	}{
-		{b, nil, "large", 0, 10},
-		{b, &ProjectBudget{TaskMaxEUR: 15}, "large", 0, 10},
-		{b, &ProjectBudget{TaskMaxEUR: 15}, "", 15, 15},
-		{b, nil, "", 15, 10},
-		{b, &ProjectBudget{TaskMaxEUR: 1}, "small", 0, 1},
-		{b, &ProjectBudget{TaskMaxEUR: 3}, "", 0, 3},
-		{b, &ProjectBudget{MonthEUR: 50}, "small", 9, 9},
-		{Budget{TaskDefaultEUR: 5, TaskMaxEUR: 4}, nil, "medium", 0, 4},
-		{Budget{TaskDefaultEUR: 5, TaskMaxEUR: 4}, nil, "", 0, 4},
-		{Budget{TaskDefaultEUR: 5, TaskMaxEUR: 4}, &ProjectBudget{TaskMaxEUR: 15}, "", 0, 4},
+		{b, nil, TrackDirect, 0, 3},
+		{b, nil, TrackPlan, 0, 7},
+		{b, nil, "", 0, 3},
+		{b, nil, TrackDirect, 9, 9},
+		{b, nil, TrackPlan, 20, 15},
+		{b, &ProjectBudget{TaskMaxEUR: 6}, TrackPlan, 0, 6},
+		{b, &ProjectBudget{TaskMaxEUR: 6}, TrackDirect, 0, 3},
+		{b, &ProjectBudget{TaskMaxEUR: 6}, TrackDirect, 8, 6},
+		{Budget{TaskDefaultEUR: 5, TaskMaxEUR: 15}, nil, TrackPlan, 0, 5},
 	} {
-		if got := CardBudget(tc.b, tc.p, tc.size, false, tc.requested); got != tc.want {
-			t.Errorf("CardBudget(%+v, %+v, %q, %g) = %g, want %g", tc.b, tc.p, tc.size, tc.requested, got, tc.want)
+		if got := CardBudget(tc.b, tc.p, tc.track, tc.requested); got != tc.want {
+			t.Errorf("CardBudget(%+v, %+v, %q, %g) = %g, want %g", tc.b, tc.p, tc.track, tc.requested, got, tc.want)
 		}
 	}
 }
 
-// A card filed on the strong rung gets at least the medium budget, whatever
-// its size or the default; an asked budget stays the filer's, and the
-// project's card maximum still bounds it.
-func TestCardBudgetOfAStrongCard(t *testing.T) {
-	b := Budget{TaskDefaultEUR: 2, TaskMaxEUR: 15}
-	for _, tc := range []struct {
-		p         *ProjectBudget
-		size      string
-		requested float64
-		want      float64
-	}{
-		{nil, "small", 0, 5},
-		{nil, "medium", 0, 5},
-		{nil, "large", 0, 10},
-		{nil, "", 0, 5},
-		{nil, "small", 1, 1},
-		{&ProjectBudget{TaskMaxEUR: 3}, "small", 0, 3},
-		{&ProjectBudget{TaskMaxEUR: 3}, "", 0, 3},
-	} {
-		if got := CardBudget(b, tc.p, tc.size, true, tc.requested); got != tc.want {
-			t.Errorf("CardBudget(strong, %+v, %q, %g) = %g, want %g", tc.p, tc.size, tc.requested, got, tc.want)
-		}
+// A tracks block names both values, each positive; without one the
+// policy takes DefaultTrackValues: 600 lines for a direct card and 20
+// minutes for each planner session, and a planning run's bound holds
+// four such sessions, each with its 2-minute start, and a minute.
+func TestTracksBlock(t *testing.T) {
+	d, err := Parse([]byte(withFactoryModels + "tracks: {direct: {line_bound: 450}, plan: {session_time: 25m}}\n"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if got := CardBudget(b, nil, "small", false, 0); got != 4 {
-		t.Errorf("CardBudget(cheap, small) = %g, want 4", got)
+	want := TrackValues{Direct: DirectTrack{LineBound: 450}, Plan: PlanTrack{SessionTime: 25 * time.Minute}}
+	if got := d.TrackValuesOf(); got != want {
+		t.Errorf("TrackValuesOf = %+v, want %+v", got, want)
+	}
+	if got := d.Bound("RunPlan"); got != 109*time.Minute {
+		t.Errorf("Bound(RunPlan) = %v, want 4 sessions of 25m and 2m start each, plus a minute", got)
+	}
+	if _, err := Parse([]byte(withFactoryModels + "tracks: {direct: {line_bound: 0}, plan: {session_time: 25m}}\n")); err == nil || !strings.Contains(err.Error(), "must be positive") {
+		t.Errorf("a line bound of 0 = %v, want the positive refusal", err)
+	}
+	plain, err := Parse([]byte(withFactoryModels))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := plain.TrackValuesOf(); got != DefaultTrackValues || got.Direct.LineBound != 600 || got.Plan.SessionTime != 20*time.Minute {
+		t.Errorf("TrackValuesOf without a block = %+v, want 600 lines and 20m", got)
+	}
+	if got := plain.Bound("RunPlan"); got != 89*time.Minute {
+		t.Errorf("Bound(RunPlan) = %v, want 4 sessions of 20m and 2m start each, plus a minute", got)
+	}
+	if _, err := Parse([]byte(strings.Replace(withFactoryModels, "task_max_eur: 5,", "task_max_eur: 5, plan_eur: 6,", 1))); err == nil || !strings.Contains(err.Error(), "budget.plan_eur 6") {
+		t.Errorf("plan_eur over task_max_eur = %v, want its refusal", err)
+	}
+	// a block without plan, as the policy holds it before the plan track's
+	// time lands, reads the default 20m; a negative time is refused
+	direct, err := Parse([]byte(withFactoryModels + "tracks: {direct: {line_bound: 450}}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := direct.TrackValuesOf(); got.Direct.LineBound != 450 || got.Plan.SessionTime != 20*time.Minute {
+		t.Errorf("TrackValuesOf of a direct block alone = %+v, want 450 lines and 20m", got)
+	}
+	if _, err := Parse([]byte(withFactoryModels + "tracks: {direct: {line_bound: 450}, plan: {session_time: -1m}}\n")); err == nil || !strings.Contains(err.Error(), "must not be negative") {
+		t.Errorf("a negative session time = %v, want its refusal", err)
 	}
 }
 
@@ -1125,7 +1129,7 @@ func TestBounds(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, want := range map[string]time.Duration{
-		"RunSession": 31 * time.Minute, "WaitChecks": 50 * time.Minute, "GateReproduction": 15 * time.Minute,
+		"RunSession": 21 * time.Minute, "WaitChecks": 50 * time.Minute, "GateReproduction": 15 * time.Minute,
 		"ModelReview": 20 * time.Minute, "GateAudit": 20 * time.Minute, "Merge": 90 * time.Second, "GatePolicy": 2 * time.Minute,
 		"Finish": 2 * time.Minute, "SuperviseGate": 8 * time.Minute,
 	} {
@@ -1137,8 +1141,8 @@ func TestBounds(t *testing.T) {
 	// supervisor its call's timeout by two, the review its three calls' by
 	// two
 	d.Limits.AgentTime, d.Limits.SupervisorTimeout = 30*time.Minute, 10*time.Minute
-	if got := d.Bound("RunSession"); got != 46*time.Minute {
-		t.Errorf("Bound(RunSession) under agent_time 30m = %s, want 46m", got)
+	if got := d.Bound("RunSession"); got != 31*time.Minute {
+		t.Errorf("Bound(RunSession) under agent_time 30m = %s, want 31m", got)
 	}
 	if got := d.Bound("SuperviseGate"); got != 12*time.Minute {
 		t.Errorf("Bound(SuperviseGate) under supervisor_timeout 10m = %s, want 12m", got)
@@ -1173,7 +1177,7 @@ func TestBounds(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, want := range map[string]time.Duration{
-		"WaitChecks": 15 * time.Minute, "RunSession": 31 * time.Minute, "GatePolicy": time.Minute, "Finish": time.Minute,
+		"WaitChecks": 15 * time.Minute, "RunSession": 21 * time.Minute, "GatePolicy": time.Minute, "Finish": time.Minute,
 	} {
 		if got := d.Bound(name); got != want {
 			t.Errorf("Bound(%s) = %s, want %s", name, got, want)
@@ -1184,7 +1188,7 @@ func TestBounds(t *testing.T) {
 // A sizing is a label call and its answer ladder, bound as the gate
 // supervisor's call is: its timeout plus two minutes, whatever the agent
 // time.
-func TestSizeCardIsBoundLikeTheGateSupervisor(t *testing.T) {
+func TestTrackStepIsBoundLikeTheGateSupervisor(t *testing.T) {
 	var d Document
 	d.Limits.AgentTime, d.Limits.SupervisorTimeout = 10*time.Minute, 3*time.Minute
 	if got := d.Bound("SizeCard"); got != 5*time.Minute {
@@ -1796,7 +1800,7 @@ func TestPurposeModelsAdmitTheAnswerLadder(t *testing.T) {
 // least probability a label stands at, by label or for the step.
 func TestLabelBounds(t *testing.T) {
 	d, err := Parse([]byte(withFactoryModels + `labels:
-  sizing: {bound: 0.8, label_bounds: {small: 0.9}}
+  track: {bound: 0.8, label_bounds: {direct: 0.9}}
   answer-screener: {label_bounds: {"true": 0.95}}
 prices: {label: {eur_per_million_input_tokens: 0.042}}
 `))
@@ -1808,8 +1812,8 @@ prices: {label: {eur_per_million_input_tokens: 0.042}}
 		bound          float64
 		ok             bool
 	}{
-		{PurposeSizing, "small", 0.9, true},
-		{PurposeSizing, "medium", 0.8, true},
+		{PurposeTrack, "direct", 0.9, true},
+		{PurposeTrack, "plan", 0.8, true},
 		{PurposeAnswerScreener, "true", 0.95, true},
 		{PurposeAnswerScreener, "false", 0.7, true},
 		{PurposeReview, "met", 0, false},
@@ -1822,14 +1826,14 @@ prices: {label: {eur_per_million_input_tokens: 0.042}}
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := plain.LabelBound(PurposeSizing, "small"); ok {
-		t.Fatal("a policy without labels grants the label model to sizing")
+	if _, ok := plain.LabelBound(PurposeTrack, "direct"); ok {
+		t.Fatal("a policy without labels grants the label model to the track step")
 	}
-	if Label != "label" || !slices.Equal(LabelPurposes, []string{PurposeSizing, PurposeAnswerScreener, PurposeThinIssue, PurposeAskedQuestion, PurposeSeveralAsks}) {
-		t.Fatalf("Label %q, LabelPurposes %v: want the alias label for sizing, the answer screener, the thin-issue check and the two text facts", Label, LabelPurposes)
+	if Label != "label" || !slices.Equal(LabelPurposes, []string{PurposeTrack, PurposeAnswerScreener, PurposeThinIssue, PurposeAskedQuestion, PurposeSeveralAsks}) {
+		t.Fatalf("Label %q, LabelPurposes %v: want the alias label for the track step, the answer screener, the thin-issue check and the two text facts", Label, LabelPurposes)
 	}
-	if got := d.PurposeModels([]string{"coder"}, PurposeSizing); !reflect.DeepEqual(got, []string{Big, Premium}) {
-		t.Fatalf("PurposeModels(coder, sizing) = %v, want the review model big and its ladder's premium", got)
+	if got := d.PurposeModels([]string{"coder"}, PurposeTrack); !reflect.DeepEqual(got, []string{Big, Premium}) {
+		t.Fatalf("PurposeModels(coder, track) = %v, want the review model big and its ladder's premium", got)
 	}
 }
 
@@ -1837,22 +1841,25 @@ prices: {label: {eur_per_million_input_tokens: 0.042}}
 // field. A bound is a probability above 0 and at most 1, a label bound names a label of its step,
 // and labels need the label model's price.
 func TestLabelsRefuseATextAnswer(t *testing.T) {
+	if _, err := Parse([]byte(withFactoryModels + "labels: {sizing: {bound: 0.7, label_bounds: {small: 0.9}}}\nprices: {label: {eur_per_million_input_tokens: 0.1}}\n")); err != nil {
+		t.Fatalf("labels.sizing, which the policy drops after the track step lands: %v", err)
+	}
 	const price = "\nprices: {label: {eur_per_million_input_tokens: 0.042}}"
 	for block, want := range map[string]string{
-		"labels: {review: {}}" + price:                                             "labels.review",
-		"labels: {gate-supervisor: {}}" + price:                                    "a text field someone reads, which the label model cannot write: name it for sizing, answer-screener, thin-issue, asked-question and several-asks alone",
-		"labels: {sizing: {bound: 1.2}}" + price:                                   "labels.sizing: bound 1.2 is not above 0 and at most 1",
-		"labels: {sizing: {bound: 0}}" + price:                                     "labels.sizing: bound 0 is not above 0 and at most 1: give such a probability, or leave bound out for 0.7",
-		"labels: {sizing: {bound: 1}}" + price:                                     "",
-		"labels: {sizing: {label_bounds: {small: -0.1}}}" + price:                  "labels.sizing: label_bounds.small -0.1",
-		"labels: {sizing: {label_bounds: {small: 0}}}" + price:                     "labels.sizing: label_bounds.small 0 is not above 0",
-		"labels: {sizing: {label_bounds: {smal: 0.9}}}" + price:                    "labels.sizing: label_bounds.smal names no label of sizing: name one of small, medium, large",
-		"labels: {answer-screener: {label_bounds: {maybe: 0.8}}}" + price:          "labels.answer-screener: label_bounds.maybe names no label of answer-screener: name one of true, false",
-		"labels: {answer-screener: {label_bounds: {\"true\": 0.9}}}" + price:       "",
-		"labels: {thin-issue: {bound: 0.7}}" + price:                               "",
-		"labels: {thin-issue: {label_bounds: {thin: 0.8}}}" + price:                "labels.thin-issue: label_bounds.thin names no label of thin-issue: name one of true, false",
-		"labels: {sizing: {}}":                                                     "labels name the label model, which prices.label.eur_per_million_input_tokens prices",
-		"labels: {sizing: {}}\nprices: {label: {eur_per_million_input_tokens: 0}}": "prices.label.eur_per_million_input_tokens",
+		"labels: {review: {}}" + price:                                            "labels.review",
+		"labels: {gate-supervisor: {}}" + price:                                   "a text field someone reads, which the label model cannot write: name it for track, answer-screener, thin-issue, asked-question and several-asks alone",
+		"labels: {track: {bound: 1.2}}" + price:                                   "labels.track: bound 1.2 is not above 0 and at most 1",
+		"labels: {track: {bound: 0}}" + price:                                     "labels.track: bound 0 is not above 0 and at most 1: give such a probability, or leave bound out for 0.7",
+		"labels: {track: {bound: 1}}" + price:                                     "",
+		"labels: {track: {label_bounds: {direct: -0.1}}}" + price:                 "labels.track: label_bounds.direct -0.1",
+		"labels: {track: {label_bounds: {direct: 0}}}" + price:                    "labels.track: label_bounds.direct 0 is not above 0",
+		"labels: {track: {label_bounds: {drect: 0.9}}}" + price:                   "labels.track: label_bounds.drect names no label of track: name one of direct, plan",
+		"labels: {answer-screener: {label_bounds: {maybe: 0.8}}}" + price:         "labels.answer-screener: label_bounds.maybe names no label of answer-screener: name one of true, false",
+		"labels: {answer-screener: {label_bounds: {\"true\": 0.9}}}" + price:      "",
+		"labels: {thin-issue: {bound: 0.7}}" + price:                              "",
+		"labels: {thin-issue: {label_bounds: {thin: 0.8}}}" + price:               "labels.thin-issue: label_bounds.thin names no label of thin-issue: name one of true, false",
+		"labels: {track: {}}":                                                     "labels name the label model, which prices.label.eur_per_million_input_tokens prices",
+		"labels: {track: {}}\nprices: {label: {eur_per_million_input_tokens: 0}}": "prices.label.eur_per_million_input_tokens",
 	} {
 		_, err := Parse([]byte(withFactoryModels + block + "\n"))
 		switch {
@@ -1874,18 +1881,18 @@ func TestTakesHold(t *testing.T) {
 	}{
 		{"running", "s-1", "small", true},
 		{"in-review", "", "review/big", true},
-		{"queued", "", "sizing/label", true},
-		{"queued", "", "sizing/big", true},
-		{"waiting-human", "", "sizing/premium", true},
+		{"queued", "", "track/label", true},
+		{"queued", "", "track/big", true},
+		{"waiting-human", "", "track/premium", true},
 		{"waiting-poster", "", "answer-screener/label", true},
 		{"queued", "", "vision/vision", true},
 		{"queued", "s-1", "vision/vision", false},
 		{"done", "", "vision/vision", false},
-		{"queued", "s-1", "sizing/label", false},
+		{"queued", "s-1", "track/label", false},
 		{"queued", "", "review/big", false},
 		{"waiting-poster", "", "screening/big", false},
 		{"done", "", "review/big", true},
-		{"done", "", "sizing/label", false},
+		{"done", "", "track/label", false},
 		{"closed", "", "answer-screener/label", false},
 	} {
 		if got := TakesHold(tc.status, HoldRequest{Session: tc.session, Ref: tc.ref}); got != tc.want {

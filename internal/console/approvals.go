@@ -32,7 +32,7 @@ type criterionRow struct {
 }
 
 // Words are the row's promise as a face names it.
-func (r criterionRow) Words() string { return factoryd.PromiseOf(r.PlanCriterion) }
+func (r criterionRow) Words() string { return factoryd.PromiseLine(r.PlanCriterion) }
 
 // Detail is the row's claim beside a promise in other words, "" where the
 // promise is the claim.

@@ -2,6 +2,7 @@ package factoryd
 
 import (
 	"cmp"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -170,6 +171,7 @@ const (
 	ActivityJudgeScreening              = "JudgeScreening"
 	ActivityScreenAnswer                = "ScreenAnswer"
 	ActivitySizeCard                    = "SizeCard"
+	ActivityDecideTrack                 = "DecideTrack"
 	ActivityThinIssue                   = "ThinIssue"
 	ActivityRunReport                   = "RunReport"
 	ActivityRollCommit                  = "RollCommit"
@@ -271,6 +273,9 @@ type TaskConfig struct {
 	// session's own policy limits.
 	AgentTime time.Duration
 	CheckIn   time.Duration
+	// PlanSessionTime is the agent time of each planner session, the plan
+	// track's (policy.PlanTrack.SessionTime).
+	PlanSessionTime time.Duration
 	// ChecksBound is the checks wait's bound for the task's repository
 	// (policy.Tree.ChecksBound), which its timeout follows; zero for a run
 	// from before versionChecksWait.
@@ -482,9 +487,9 @@ type SessionResult struct {
 	// information, which its case keeps.
 	Asked *AskFacts `json:",omitempty"`
 	Kind  CaseKind  `json:",omitempty"`
-	// OverBound is the push the card's line bound refused: the lines over
-	// the bound and the bound, nil for none.
-	OverBound *OverBound `json:",omitempty"`
+	// OverBound is the push the card's line bound refused, which a run
+	// from before versionTrackOnce replays; nothing sets it now.
+	OverBound json.RawMessage `json:",omitempty"`
 	// CheckIn is the check-in that ran at the session's start; nil when
 	// none ran. The workflow records its steps from it.
 	CheckIn *CheckInOutcome `json:",omitempty"`
@@ -540,7 +545,11 @@ type RunState struct {
 	// signal and its next session starts one with them.
 	Findings []string
 	Usage    TaskUsage // what earlier runs used of the caps and were granted
-	Size     string    // the card's size, "" before the sizing step or for a card no size binds
+	// Size is the card's size a run from before versionTrackOnce replays.
+	Size string
+	// TrackOpen: the card's filer named no track, and the track step
+	// decides it before the first session.
+	TrackOpen bool
 	// Answers are the human's answers to the task's escalations rebuilt
 	// from the intake events, newest first, and Question the
 	// question of its last escalation, which a healed run asks again with
@@ -733,6 +742,8 @@ func (w TaskWorkflow) Run(ctx workflow.Context, taskID string) (string, error) {
 	run.roomStep = workflow.GetVersion(ctx, "room-step", workflow.DefaultVersion, versionRoomStep)
 	run.factoryPRUnbound = workflow.GetVersion(ctx, "factory-pr-unbound", workflow.DefaultVersion, versionFactoryPRUnbound)
 	run.checksFollow = workflow.GetVersion(ctx, "checks-follow", workflow.DefaultVersion, versionChecksFollow)
+	run.trackOnce = workflow.GetVersion(ctx, "track-once", workflow.DefaultVersion, versionTrackOnce)
+	run.planSessionTime = workflow.GetVersion(ctx, "plan-session-time", workflow.DefaultVersion, versionPlanSessionTime)
 	// their values are unused; both bounds at the drained version, so only a
 	// history that carries the marker runs on
 	workflow.GetVersion(ctx, "typed-ask", versionTypedAsk, versionTypedAsk)
@@ -959,6 +970,19 @@ const (
 	// takes as a moved head (movedPast). Read where the stage calls
 	// WaitChecks. A run from before waits on its head to the bound.
 	versionChecksFollow workflow.Version = 1
+	// versionTrackOnce (change id "track-once"): the filer decides a
+	// card's track, the track step (DecideTrack) decides it for a card
+	// filed with none, and the card size is gone with its agent time, its
+	// push rule and its merge gate check. A run from before replays its
+	// sizing (ActivitySizeCard) and its size's agent time, and its session
+	// or gate refused over the line bound as it was.
+	versionTrackOnce workflow.Version = 1
+	// versionPlanSessionTime (change id "plan-session-time"): each session
+	// of a planning run gets the plan track's session time, and the card's
+	// remaining agent time cuts none of them; the run's window holds
+	// policy.PlanRunSessions of them. A run from before shares the card's
+	// remaining agent time among its sessions.
+	versionPlanSessionTime workflow.Version = 1
 	// versionFoldBeforeMerge (change id "fold-before-merge"): a roll reads
 	// the images folded into it before each merge, on the merge rule auto
 	// as at a human's approval, and cuts again instead of merging the head
@@ -1136,9 +1160,9 @@ const (
 	// activity.
 	versionRoomStep workflow.Version = 1
 	// versionThinIssue (change id "thin-issue"): a fresh card a person or
-	// the chat filed takes the thin-issue check before its sizing, a thin
+	// the chat filed takes the thin-issue check before its track step, a thin
 	// issue's author is asked what a reproduction needs before any session
-	// (askThin), and the answer is screened before the sizing reads it. A
+	// (askThin), and the answer is screened before the track step reads it. A
 	// run from before sizes the card at once.
 	versionThinIssue workflow.Version = 1
 	// versionPlanAnswers (change id "planner-screens-answers"): the plan loop screens
@@ -1152,6 +1176,11 @@ const (
 	// too, takes no person's replan in its waits. A run from before takes
 	// one on a follow card.
 	versionFactoryPRUnbound workflow.Version = 1
+	// versionExplore (change id "explore", read before a run's first
+	// coding session): a direct card without a code memory runs the
+	// exploration step first (ActivityExplore). A run from before codes at
+	// once.
+	versionExplore workflow.Version = 1
 	// versionGateAsked (change id "gate-asked", read at the gate
 	// supervisor's escalation): the stop's reason holds the diagnosis, and
 	// the recommendation and the answer ride as typed facts (GateAsked). A
@@ -1367,6 +1396,11 @@ type taskRun struct {
 	// checksFollow: the checks stage follows a head with no run or a moved
 	// head (versionChecksFollow)
 	checksFollow workflow.Version
+	// trackOnce: the track decided once, no card size (versionTrackOnce)
+	trackOnce workflow.Version
+	// planSessionTime: each planning session its own time
+	// (versionPlanSessionTime)
+	planSessionTime workflow.Version
 	// refiredHead is the head the last re-fire of a head with no run made
 	// (versionChecksFollow): a second head with no run ends the card
 	refiredHead string
@@ -1483,6 +1517,7 @@ func (t *taskRun) lifecycle() (string, error) {
 	var sources []string
 	var handoverNote string // a mid-session check-in's note, riding the next ask-less brief (plan E)
 	var wipLine string      // the newest interim head's refusal among findings (versionWipStart)
+	var explored bool       // the run asked for the exploration step (versionExplore)
 	setFindings := func(fs []string, from string) {
 		findings, sources = fs, slices.Repeat([]string{from}, len(fs))
 	}
@@ -1499,9 +1534,9 @@ func (t *taskRun) lifecycle() (string, error) {
 	reason := "no session produced a result"
 	refusals := 0 // provider_refused sessions in a row
 	// least is the agent time a session needs to start:
-	// minSession, or the card's whole agent time when shorter, as its size
-	// sets it (versionSizedLeast); a run from before reads the class's
-	// agent time before sizing, unsized
+	// minSession, or the card's whole agent time when shorter, as a run
+	// from before versionTrackOnce's size sets it (versionSizedLeast); a
+	// run from before that reads the class's agent time
 	unsized := min(minSession, t.cfg.WallClockCap)
 	least := func() time.Duration {
 		sized := min(minSession, t.cfg.WallClockCap)
@@ -1687,7 +1722,9 @@ func (t *taskRun) lifecycle() (string, error) {
 	if t.wipStart < versionWipStart && st.PR.Number == 0 {
 		st.Head = ""
 	}
-	t.sizeAgentTime(st.Size)
+	if t.trackOnce < versionTrackOnce {
+		t.sizeAgentTime(st.Size)
+	}
 	t.answers = st.Answers
 	t.posterInfo, t.answerComments = st.answers()
 	t.infoRequest = st.InfoRequest
@@ -1707,7 +1744,7 @@ func (t *taskRun) lifecycle() (string, error) {
 	// reopened final card switches before its closed pull request ends
 	// it. A merge not yet recorded on the row, a closed issue and the
 	// screening's wait take none; a fresh card takes it at the loop
-	// top, after its screening and its sizing.
+	// top, after its screening and its track step.
 	if t.replans() && (u.Attempts > 0 || st.PR.Number != 0 || st.PRClosed) &&
 		!st.Skip && !st.Merged && !st.IssueClosed && !st.Screening && st.Status != "closing" {
 		if sw, step, ok := t.takeToPlan(); ok {
@@ -1953,21 +1990,28 @@ func (t *taskRun) lifecycle() (string, error) {
 		}
 		addFindings(more, "changes")
 	}
-	if u.Attempts == 0 && st.PR.Number == 0 && slices.Contains(sizedSources, st.Source) &&
+	if u.Attempts == 0 && st.PR.Number == 0 && slices.Contains(issueSources, st.Source) &&
 		workflow.GetVersion(t.ctx, "thin-issue", workflow.DefaultVersion, versionThinIssue) >= versionThinIssue {
 		if st.InfoRequest == 0 {
 			if final, why := held(t.askThin()); final != "" {
 				return t.finish(final, why)
 			}
 		}
-		// an outsider's answer is screened before the sizing or the planner
+		// an outsider's answer is screened before the track step or the planner
 		// reads it
 		if final, why := held(t.screenAnswers()); final != "" {
 			return t.finish(final, why)
 		}
 	}
-	if u.Attempts == 0 && st.PR.Number == 0 && t.cfg.Task.PlanShape != nil && slices.Contains(sizedSources, st.Source) {
-		final, why, more, toPlan := t.size()
+	if fresh := u.Attempts == 0 && st.PR.Number == 0 && t.cfg.Task.PlanShape != nil; fresh && (t.trackOnce < versionTrackOnce && slices.Contains(issueSources, st.Source) || st.TrackOpen) {
+		var final, why string
+		var more []string
+		var toPlan *PlanSwitch
+		if t.trackOnce < versionTrackOnce {
+			final, why, more, toPlan = t.size()
+		} else {
+			final, why, toPlan = t.decideTrack()
+		}
 		if final != "" {
 			return t.finish(final, why)
 		}
@@ -2101,6 +2145,29 @@ func (t *taskRun) lifecycle() (string, error) {
 		if sw, step, ok := t.takeToPlan(); ok {
 			if final, switched, err := t.replanToPlan(step, sw); switched {
 				return final, err
+			}
+		}
+		if !explored && workflow.GetVersion(t.ctx, "explore", workflow.DefaultVersion, versionExplore) >= versionExplore {
+			explored = true
+			began := workflow.Now(t.ctx)
+			var ran bool
+			// no room step first: most cards need no exploration, and the one
+			// that runs takes its room in the activity
+			v, decided, err := t.race(t.sessionOptions(remaining+sessionWaitBound), &ran, ActivityExplore, t.taskID, model, t.cfg.PolicyVersion, remaining)
+			if decided && v.final != "" {
+				final, why, _ := closedBeforeStart(v.final, v.reason)
+				return t.finish(final, why)
+			}
+			if isTerminal(err) {
+				return t.finish("failed", "exploration: "+errMessage(err))
+			}
+			// the exploration helps the coding session and decides nothing:
+			// a session that filed no memory, or failed, leaves the coding
+			// to read the code itself
+			if ran || decided {
+				u.AgentTime += t.sessionCharge(began, 0)
+				t.recordUsage(u)
+				continue
 			}
 		}
 		began := workflow.Now(t.ctx)
@@ -2417,7 +2484,7 @@ func (t *taskRun) lifecycle() (string, error) {
 			if t.sessionReturn(res, attempt, last) {
 				model = t.cfg.Models.Stronger
 			}
-			if res.Outcome == OutcomeNoPush && res.OverBound != nil {
+			if t.trackOnce < versionTrackOnce && res.Outcome == OutcomeNoPush && res.OverBound != nil {
 				// the merge of main cannot fit the card's line bound: the
 				// card closes into a successor that starts from main's tip
 				// and carries the patch and the findings
@@ -3245,12 +3312,17 @@ func AnswerSlice(cap time.Duration) time.Duration {
 	return max(cap/4, min(minSession, cap))
 }
 
-// sizeAgentTime sets the card's agent time by its size:
-// the class's time halved for a small card, raised by half for a large
-// one (policy.SizeAgentTime). A card no size binds keeps the class's.
+// sizeAgentTime is the agent time a run from before versionTrackOnce
+// replays: the class's time halved for a small card, raised by half for
+// a large one.
 func (t *taskRun) sizeAgentTime(size string) {
-	if size != "" {
-		t.cfg.WallClockCap = policy.SizeAgentTime(size, t.agentTimeBase)
+	switch size {
+	case "small":
+		t.cfg.WallClockCap = t.agentTimeBase / 2
+	case "medium":
+		t.cfg.WallClockCap = t.agentTimeBase
+	case "large":
+		t.cfg.WallClockCap = t.agentTimeBase + t.agentTimeBase/2
 	}
 }
 

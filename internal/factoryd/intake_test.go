@@ -2306,29 +2306,28 @@ func TestIntakeRefusesASandboxBreakingRepro(t *testing.T) {
 	}
 }
 
-// An issue's card block asks for a budget by `size` or `budget_eur`. A size gives its budget,
-// an asked budget wins over it, and the project's card maximum caps it. Lines outside the
-// block are prose.
-func TestIntakeBudgetBySize(t *testing.T) {
+// An issue's card block asks for a budget by `budget_eur`, else the card
+// takes its track's: 5 EUR for a direct card. The project's card maximum
+// and the policy's task maximum of 10 cap it. Lines outside the block are
+// prose.
+func TestIntakeBudgetByTrack(t *testing.T) {
 	for _, tc := range []struct {
 		body    string
 		project float64
 		want    float64
 	}{
-		{"Build it." + blk("size: large"), 0, 10},
-		{"Build it." + blk("budget_eur: 15"), 15, 15},
-		{"Build it." + blk("budget_eur: 15"), 0, 10},
-		{blk("budget_eur: 40"), 15, 15},
 		{"Build it.", 0, 5},
-		{blk("size: small", "budget_eur: 7"), 0, 7},
-		{blk("size: small", "rung: frontier", "rung_reason: the queue code is subtle"), 0, 5},
-		{blk("size: small", "rung: cheap", "rung_reason: a rename"), 0, 4},
-		{"Size: large\nBudget: 7 EUR\nFix internal/factoryd/rolltask.go", 0, 5},
-		{blk("size: small", "rung: frontier", "rung_reason: subtle", "budget_eur: 1"), 0, 1},
+		{"Build it." + blk("budget_eur: 15"), 15, 10},
+		{"Build it." + blk("budget_eur: 9"), 0, 9},
+		{blk("budget_eur: 40"), 8, 8},
+		{blk("budget_eur: 7", "rung: frontier", "rung_reason: subtle"), 0, 7},
+		{blk("rung: frontier", "rung_reason: the queue code is subtle"), 0, 5},
+		{"Budget: 7 EUR\nFix internal/factoryd/rolltask.go", 0, 5},
+		{blk("budget_eur: 1"), 0, 1},
 	} {
 		in, store, _ := newTestIntake(t)
 		in.Policy = func() policy.Tree {
-			return policy.Tree{Document: policy.Document{Budget: policy.Budget{TaskDefaultEUR: 5, TaskMaxEUR: 15, DayEUR: 20, MonthEUR: 50}}}
+			return policy.Tree{Document: policy.Document{Budget: policy.Budget{TaskDefaultEUR: 5, PlanEUR: 8, TaskMaxEUR: 10, DayEUR: 20, MonthEUR: 50}}}
 		}
 		p := seedProject("sf/ai-software-factory-code")
 		if tc.project > 0 {
@@ -2742,23 +2741,19 @@ func TestClosingAMergedCardEndsItClosed(t *testing.T) {
 	}
 }
 
-// A card's rung comes from its body's Rung line, else from its size and
-// its text: large, or factoryd's own package, start on frontier; the rest
-// on cheap (roadmap 222, item 5). The size is kept on the row.
-func TestIntakeReadsAndDerivesTheRung(t *testing.T) {
+// A card's rung comes from its card block's rung line, else cheap. A rung
+// said outside a block, or factoryd's own package in the text, sets none.
+func TestIntakeReadsTheRung(t *testing.T) {
 	for _, tc := range []struct {
-		body       string
-		rung, size string
+		body string
+		rung string
 	}{
-		{"Build it." + blk("size: small"), RungCheap, "small"},
-		{"Build it." + blk("size: medium"), RungCheap, "medium"},
-		{"Build it." + blk("size: large"), RungFrontier, "large"},
-		{"Build it." + blk("size: small", "rung: frontier", "rung_reason: the queue code is subtle"), RungFrontier, "small"},
-		{"Build it." + blk("size: large", "rung: cheap", "rung_reason: a rename"), RungCheap, "large"},
-		{"Fix the roll in internal/factoryd/rolltask.go.", RungCheap, ""},
-		{"Build it." + blk("directories: internal/factoryd, cmd/factoryd"), RungCheap, ""},
-		{"Rung: frontier, said so outside a block", RungCheap, ""},
-		{"Build it.", RungCheap, ""},
+		{"Build it." + blk("rung: frontier", "rung_reason: the queue code is subtle"), RungFrontier},
+		{"Build it." + blk("rung: cheap", "rung_reason: a rename"), RungCheap},
+		{"Fix the roll in internal/factoryd/rolltask.go.", RungCheap},
+		{"Build it." + blk("directories: internal/factoryd, cmd/factoryd"), RungCheap},
+		{"Rung: frontier, said so outside a block", RungCheap},
+		{"Build it.", RungCheap},
 	} {
 		in, store, _ := newTestIntake(t)
 		in.Policy = func() policy.Tree {
@@ -2773,8 +2768,8 @@ func TestIntakeReadsAndDerivesTheRung(t *testing.T) {
 		for _, task := range store.tasks {
 			got = task
 		}
-		if got.Rung != tc.rung || got.Size != tc.size {
-			t.Fatalf("%q: rung %q size %q, want %q %q", tc.body, got.Rung, got.Size, tc.rung, tc.size)
+		if got.Rung != tc.rung {
+			t.Fatalf("%q: rung %q, want %q", tc.body, got.Rung, tc.rung)
 		}
 	}
 }
@@ -2784,7 +2779,7 @@ func TestIntakeReadsAndDerivesTheRung(t *testing.T) {
 // line leave the card on its project's default image.
 func TestIntakeReadsTheImage(t *testing.T) {
 	for _, tc := range []struct{ poster, body, image string }{
-		{"sebastian", "Build it." + blk("size: small", "image: chromium"), "chromium"},
+		{"sebastian", "Build it." + blk("image: chromium"), "chromium"},
 		{"sebastian", "Build it." + blk("image: default"), ""},
 		{"sebastian", "Image: the screenshot is broken", ""},
 		{"sebastian", "Build it.", ""},
@@ -2988,7 +2983,7 @@ func TestIntakeResyncSkipsTheFactorysOwnCloseOfAPullRequest(t *testing.T) {
 func TestIntakeRefusesAnUnreadableCardBlock(t *testing.T) {
 	for _, tc := range []struct{ name, body, poster, want string }{
 		{"unknown key", "Build it." + blk("sizee: small"), "sebastian", "the key `sizee`"},
-		{"unknown size", "Build it." + blk("size: giant"), "sebastian", `"giant"`},
+		{"the size, which no card has", "Build it.\n\n```card\nsize: small\n```", "sebastian", "the key `size`"},
 		{"unpinned image", "Build it." + blk("image: nope"), "sebastian", "pins no sandbox images"},
 		{"rung without reason", "Build it." + blk("rung: cheap"), "sebastian", "gives no reason"},
 	} {

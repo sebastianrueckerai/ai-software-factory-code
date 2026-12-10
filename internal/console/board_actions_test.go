@@ -467,7 +467,7 @@ func TestNewCardOnACaseCarriesEveryField(t *testing.T) {
 	r, _ := newWritesRig(t)
 	r.fg.setPull("/api/v1/repos/sf/code/pulls/9", "open", false)
 	_, err := runTool(t, r, "new_card", "member", toolInput{TaskID: "t-cap", Title: "Fix the cause", Body: "It is the cache.", Track: "direct",
-		TrackReason: "one change", Acceptance: []string{"The cache holds"}, Size: "small", CarryPR: 9, RoadmapItem: 12})
+		TrackReason: "one change", Acceptance: []string{"The cache holds"}, CarryPR: 9, RoadmapItem: 12})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -476,7 +476,7 @@ func TestNewCardOnACaseCarriesEveryField(t *testing.T) {
 		t.Fatalf("Act took %+v, want file_card carrying the pull request", got)
 	}
 	body, _ := r.fg.issues[0]["body"].(string)
-	for _, want := range []string{"It is the cache.", "size: small", "carry_pr: 9", "roadmap_item: 12", "Filed from #14"} {
+	for _, want := range []string{"It is the cache.", "carry_pr: 9", "roadmap_item: 12", "Filed from #14"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the issue's body lacks %q:\n%s", want, body)
 		}

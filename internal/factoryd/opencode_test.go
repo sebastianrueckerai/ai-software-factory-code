@@ -143,6 +143,10 @@ func TestOpencodeMapsMCPToolCalls(t *testing.T) {
 		calls[0].Detail["args"].(map[string]any)["text"] != "hello-from-model" {
 		t.Fatalf("completed MCP call = %+v", calls[0])
 	}
+	// the result {"echo":"MCP-ECHO:hello-from-model"} is 36 bytes, one line
+	if calls[0].Detail["bytes"] != 36 || calls[0].Detail["result"] != `{"echo":"MCP-ECHO:hello-from-model"}` {
+		t.Fatalf("completed MCP call's result = %v bytes, %q", calls[0].Detail["bytes"], calls[0].Detail["result"])
+	}
 	if calls[1].Detail["tool"] != "factory-tools_refuse" || calls[1].Detail["status"] != "error" ||
 		calls[1].Detail["error"] != "refused: cap reached (smoke)" {
 		t.Fatalf("refused MCP call = %+v", calls[1])

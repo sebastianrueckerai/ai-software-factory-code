@@ -871,7 +871,7 @@ func TestCheckinCardStepReturnsOneStep(t *testing.T) {
 	out, cut, err := tools.Tool(t.Context(), "card_step", map[string]any{"step": 1.0})
 	want := "#1410 step 1 of 8 at 2026-11-01 00:00:00 UTC\n" +
 		"   1 +0:00   filed by planner       → revision 2, depends on #1402 (done)\n" +
-		"filed by planner, size medium, budget 5.00 EUR\n" +
+		"filed by planner, track direct, budget 5.00 EUR\n" +
 		"plan #1344 session-metrics, revision 2\n" +
 		"depends on #1402 (done)\n"
 	if out != want || cut || err != nil {

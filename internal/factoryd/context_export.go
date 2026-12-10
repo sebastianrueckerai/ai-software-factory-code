@@ -77,7 +77,7 @@ func (e *FixtureExporter) ExportContext(ctx context.Context, repository string, 
 func (e *FixtureExporter) contextCard(t Task) ContextCard {
 	return ContextCard{ID: t.ID, Issue: t.IssueNumber, IssueURL: e.issueURL(t), Repository: t.Repository, SHA: t.SHA, Status: t.Status, Source: t.Source,
 		Author: t.Author, AuthorWriter: t.AuthorWriter, Standing: t.Standing(), BudgetEUR: t.BudgetEUR, SpentEUR: t.EnforcedSpent(),
-		Attempt: t.Usage.Attempts + t.Usage.ExtraAttempts, Size: t.Size, RequiredCapabilities: t.RequiredCapabilities}
+		Attempt: t.Usage.Attempts + t.Usage.ExtraAttempts, RequiredCapabilities: t.RequiredCapabilities}
 }
 
 // contextFacts are the session's numbers as the brief states them: the
@@ -89,7 +89,7 @@ func (e *FixtureExporter) contextFacts(t Task) SessionFacts {
 	return SessionFacts{BudgetEUR: t.BudgetEUR, SpentEUR: t.EnforcedSpent(), ReserveEUR: e.Policy.Document.Limits.GateReserve(),
 		TimeLeft: max(agentTime-t.Usage.AgentTime-t.Usage.ExtraTime, 0),
 		Attempt:  t.Usage.Attempts + t.Usage.ExtraAttempts + 1, Sessions: e.Policy.Document.Limits.Sessions,
-		Size: t.Size, LargeLines: e.Policy.Document.Risk.LargeLines, Usage: t.Usage}
+		LineBound: EffectiveLineBound(e.Policy.Document, t.Usage)}
 }
 
 // policyClassOf is the task's first required capability, the coder class

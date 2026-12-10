@@ -960,11 +960,11 @@ func TestHoldsForTheLabelStepsBeforeASession(t *testing.T) {
 		id, kind, ref, session string
 		held                   bool
 	}{
-		{"queued", KindTool, "sizing/label", "", true},
-		{"queued", KindModel, "sizing/big", "", true},
+		{"queued", KindTool, "track/label", "", true},
+		{"queued", KindModel, "track/big", "", true},
 		{"poster", KindTool, "answer-screener/label", "", true},
 		{"queued", KindModel, "review/big", "", false},
-		{"queued", KindTool, "sizing/label", "s-1", false},
+		{"queued", KindTool, "track/label", "s-1", false},
 	} {
 		_, err := TakeHold(ctx, db, HoldRequest{TaskID: tc.id, Kind: tc.kind, Ref: tc.ref, Session: tc.session, Bytes: 10, Price: testPrice,
 			DayEUR: 20, MonthEUR: 50, ProjectEUR: inf, EUR: 0.001, Cap: ToolCap{MaxRequests: 5, MaxEUR: 1}})

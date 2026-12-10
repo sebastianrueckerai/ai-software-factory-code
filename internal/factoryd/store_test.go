@@ -50,6 +50,7 @@ type fakeStore struct {
 	released        map[string]bool
 	tasks           map[string]Task
 	drafts          map[string]PlanDraft
+	memories        map[string]CodeMemory
 	sessions        map[string]Session
 	started         map[string]bool
 	finished        map[string]time.Time
@@ -152,8 +153,6 @@ type fakeStore struct {
 	// askRowFails fails that many SetAskFace calls at their last write,
 	// the ask row's, so the transaction writes nothing
 	askRowFails int
-	// sizeFails fails that many SetTaskSizeBudget calls
-	sizeFails int
 	// createCalls counts every CreateTask call, failed or not
 	createCalls      int
 	deps             map[string][]string  // task → the tasks it depends on
@@ -566,6 +565,30 @@ func (s *fakeStore) PlanDraft(ctx context.Context, id string) (PlanDraft, bool, 
 	return d, ok, nil
 }
 
+func (s *fakeStore) CodeMemory(ctx context.Context, id string) (CodeMemory, bool, error) {
+	m, ok := s.memories[id]
+	m.Memory = slices.Clone(m.Memory)
+	return m, ok, nil
+}
+
+func (s *fakeStore) SetCodeMemory(ctx context.Context, id string, m CodeMemory) error {
+	if s.memories == nil {
+		s.memories = map[string]CodeMemory{}
+	}
+	m.At = time.Now()
+	s.memories[id] = m
+	return nil
+}
+
+func (s *fakeStore) AddPlace(ctx context.Context, id string, p answers.Place) (bool, error) {
+	m := s.memories[id]
+	if len(m.Memory) >= answers.MaxPlaces {
+		return false, nil
+	}
+	m.Memory = append(m.Memory, p)
+	return true, s.SetCodeMemory(ctx, id, m)
+}
+
 func (s *fakeStore) PlanRevision(ctx context.Context, id string, n int) (PlanRevision, bool, error) {
 	revs := s.plans[id]
 	if n == 0 {
@@ -899,7 +922,7 @@ func (s *fakeStore) SetTaskPlanRevision(ctx context.Context, id string, revision
 
 func (s *fakeStore) UpdatePlanCardBrief(ctx context.Context, id string, card Task) error {
 	if t, ok := s.tasks[id]; ok {
-		t.Objective, t.Image, t.Rung, t.Size = card.Objective, card.Image, card.Rung, card.Size
+		t.Objective, t.Image, t.Rung = card.Objective, card.Image, card.Rung
 		s.tasks[id] = t
 	}
 	return nil
@@ -1649,32 +1672,6 @@ func (s *fakeStore) SetTaskProofLines(ctx context.Context, id string, lines int)
 	t.Usage.ProofLines = lines
 	s.tasks[id] = t
 	return nil
-}
-
-func (s *fakeStore) SetTaskSizeBudget(ctx context.Context, id, size string, heldCents int64, eur float64) error {
-	if s.sizeFails > 0 {
-		s.sizeFails--
-		return errors.New("the database is down")
-	}
-	t, ok := s.tasks[id]
-	if !ok {
-		return fmt.Errorf("task %s: %w", id, ErrNotFound)
-	}
-	if t.Size == size {
-		return nil
-	}
-	t.Size = size
-	from := t.BudgetEUR
-	if Cents(t.BudgetEUR) == heldCents {
-		t.BudgetEUR = eur
-	}
-	s.tasks[id] = t
-	if Cents(t.BudgetEUR) == Cents(from) {
-		return nil
-	}
-	_, err := s.Record(ctx, Event{Repository: t.Repository, TaskID: id, IssueNumber: t.IssueNumber, Kind: EventCardFunded, Actor: FactoryDecider, Via: ViaFactoryd,
-		Detail: map[string]any{"size": size, "from_eur": from, "to_eur": t.BudgetEUR, "amount_eur": float64(Cents(t.BudgetEUR)-Cents(from)) / 100, "by": sizeGateBy}})
-	return err
 }
 
 func (s *fakeStore) DeliverySeen(ctx context.Context, id string) (bool, error) {
@@ -3723,30 +3720,6 @@ func TestPGStore(t *testing.T) {
 	}
 	if got, _, _ := s.Task(ctx, "t1"); got.Usage != (TaskUsage{}) {
 		t.Fatalf("usage after the reset = %+v, want every counter zero", got.Usage)
-	}
-	// t1 holds 10 EUR: a write that read 1000 cents sets the budget, one
-	// that read 200 sets the size and leaves it
-	if err := s.SetTaskSizeBudget(ctx, "t1", "medium", 1000, 5); err != nil {
-		t.Fatal(err)
-	}
-	if got, _, _ := s.Task(ctx, "t1"); got.Size != "medium" || got.BudgetEUR != 5 {
-		t.Fatalf("size %q, budget %v, want medium and 5", got.Size, got.BudgetEUR)
-	}
-	if err := s.SetTaskSizeBudget(ctx, "t1", "large", 200, 10); err != nil {
-		t.Fatal(err)
-	}
-	if got, _, _ := s.Task(ctx, "t1"); got.Size != "large" || got.BudgetEUR != 5 {
-		t.Fatalf("size %q, budget %v, want large and the moved budget 5 kept", got.Size, got.BudgetEUR)
-	}
-	// the size is written: a repeat whose cents land on the budget changes nothing
-	if err := s.SetTaskSizeBudget(ctx, "t1", "large", 500, 10); err != nil {
-		t.Fatal(err)
-	}
-	if got, _, _ := s.Task(ctx, "t1"); got.Size != "large" || got.BudgetEUR != 5 {
-		t.Fatalf("size %q, budget %v, want large and 5 after the repeat", got.Size, got.BudgetEUR)
-	}
-	if err := s.SetTaskSizeBudget(ctx, "nope", "small", 200, 2); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("SetTaskSizeBudget unknown task = %v, want ErrNotFound", err)
 	}
 	if _, err := s.db.ExecContext(ctx, `UPDATE tasks SET pr_number = 0 WHERE id = 't1'`); err != nil {
 		t.Fatal(err)

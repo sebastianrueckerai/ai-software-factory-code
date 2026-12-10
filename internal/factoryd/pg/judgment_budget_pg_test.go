@@ -31,10 +31,10 @@ func TestSpentJudgmentBudgetFacesTheHumanUnjudged(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := g.s.CreateTask(ctx, Task{ID: "t2", Kind: "agent", Status: "running", Objective: "y", Repository: "demo-app/demo-app",
-		Track: policy.TrackDirect, Size: "medium", BudgetEUR: 3}); err != nil {
+		Track: policy.TrackDirect, BudgetEUR: 3}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := g.s.PgDB().ExecContext(ctx, `UPDATE tasks SET required_capabilities = '["coder"]'::jsonb, size = 'medium' WHERE id = 't2'`); err != nil {
+	if _, err := g.s.PgDB().ExecContext(ctx, `UPDATE tasks SET required_capabilities = '["coder"]'::jsonb WHERE id = 't2'`); err != nil {
 		t.Fatal(err)
 	}
 	a := g.trip(t, tripCapStop)
@@ -253,7 +253,7 @@ func TestRung1StepsStopAtTheLimitUnderRace(t *testing.T) {
 	ctx := context.Background()
 	for round := range 20 {
 		id := fmt.Sprint("race", round)
-		if err := g.s.CreateTask(ctx, Task{ID: id, Kind: "agent", Status: "running", Objective: "x", Repository: "demo-app/demo-app", Track: policy.TrackDirect, Size: "medium", BudgetEUR: 3}); err != nil {
+		if err := g.s.CreateTask(ctx, Task{ID: id, Kind: "agent", Status: "running", Objective: "x", Repository: "demo-app/demo-app", Track: policy.TrackDirect, BudgetEUR: 3}); err != nil {
 			t.Fatal(err)
 		}
 		var cases []Case
@@ -412,7 +412,7 @@ func TestCountReachedAddsOneStep(t *testing.T) {
 func TestUnreadJudgmentBudgetEndToEnd(t *testing.T) {
 	g := newRungRig(t, "success")
 	ctx := context.Background()
-	if err := g.s.CreateTask(ctx, Task{ID: "t3", Kind: "agent", Status: "running", Objective: "z", Repository: "other/unknown", Track: policy.TrackDirect, Size: "medium", BudgetEUR: 3}); err != nil {
+	if err := g.s.CreateTask(ctx, Task{ID: "t3", Kind: "agent", Status: "running", Objective: "z", Repository: "other/unknown", Track: policy.TrackDirect, BudgetEUR: 3}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := g.s.PgDB().ExecContext(ctx, `UPDATE tasks SET required_capabilities = '["coder"]'::jsonb WHERE id = 't3'`); err != nil {

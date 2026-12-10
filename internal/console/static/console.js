@@ -397,33 +397,83 @@ document.addEventListener("change", function (e) {
     if (!log || id && log.dataset.task !== id) return;
     htmx.ajax("GET", "/cards/" + encodeURIComponent(log.dataset.task) + "/drawer?tab=chat", {target: "#drawer", swap: "innerHTML"});
   }
-  // said adds the agent's text or a steer to the drawer's Chat while it
-  // shows that card's session, once; another session's text loads the
-  // tab again
+  // said adds a steer to the drawer's Session tab while it shows that
+  // card's session, once
   function said(e) {
-    var log = document.getElementById("session-log"), d = e.detail, agent = e.kind === "session_said";
+    var log = document.getElementById("session-log"), d = e.detail;
     if (!log || log.dataset.task !== e.task_id) return;
-    if (agent && d.session !== log.dataset.session) return chat(e.task_id);
-    var key = agent ? d.session + "@" + e.at : "e" + e.id, box = document.getElementById("drawer");
+    var key = "e" + e.id, box = document.getElementById("drawer");
     if (log.querySelector("[data-key=\"" + CSS.escape(key) + "\"]")) return;
     var end = box.scrollHeight - box.scrollTop - box.clientHeight < 160;
     var msg = log.appendChild(document.createElement("div"));
-    msg.className = "msg " + (agent ? "agent" : "you");
+    msg.className = "msg you";
     msg.dataset.key = key;
     var av = msg.appendChild(document.createElement("span")), who = msg.appendChild(document.createElement("p")), text = msg.appendChild(document.createElement("p"));
     av.className = "av";
     av.setAttribute("aria-hidden", "true");
-    av.textContent = agent ? "" : String(e.actor || "").charAt(0).toUpperCase();
+    av.textContent = String(e.actor || "").charAt(0).toUpperCase();
     who.className = "who";
     var name = who.appendChild(document.createElement("span")), when = who.appendChild(document.createElement("time")), at = new Date(e.at);
     name.className = "name";
-    name.textContent = agent ? "agent" : e.actor;
+    name.textContent = e.actor;
     when.dateTime = at.toISOString();
     when.dataset.layout = "01-02 15:04 MST";
     when.textContent = localTime(at, when.dataset.layout);
     text.className = "said";
     text.textContent = d.text || "";
     if (end) box.scrollTop = box.scrollHeight;
+  }
+  // step takes a running session's event while the drawer's Session tab
+  // shows that card's session: a step reads the rows after the tab's
+  // newest and starts the thinking, a call's start says what runs, the
+  // reasoning so far fills the fold under the now line; another session's
+  // event loads the tab again
+  function step(e) {
+    var log = document.getElementById("session-log"), d = e.detail, now = document.querySelector("#drawer .now");
+    if (!log || log.dataset.task !== e.task_id) return;
+    if (d.session !== log.dataset.session) return chat(e.task_id);
+    if (now) {
+      var mark = now.querySelector(".thinking"), chev = now.querySelector("[data-think]"), fold = now.querySelector(".tfold");
+      if (d.kind === "thinking") {
+        chev.hidden = false;
+        fold.textContent = d.text || "";
+        return;
+      }
+      chev.hidden = fold.hidden = true;
+      chev.setAttribute("aria-expanded", "false");
+      fold.textContent = "";
+      if (d.kind === "tool_running") {
+        delete now.dataset.since;
+        mark.textContent = d.now;
+        return;
+      }
+      now.dataset.since = e.at;
+      if (d.tokens) now.dataset.tokens = d.tokens;
+      thinking();
+    }
+    if (d.kind !== "thinking" && d.kind !== "tool_running") rows(log);
+  }
+  // rows appends the session's steps after the log's newest, each once,
+  // and folds the older; a session moved on loads the tab again
+  function rows(log) {
+    var task = log.dataset.task;
+    fetch("/cards/" + encodeURIComponent(task) + "/drawer?tab=chat&after=" + log.dataset.last + "&session=" + encodeURIComponent(log.dataset.session)).then(function (r) {
+      if (!r.ok) throw new Error(String(r.status));
+      return r.text();
+    }).then(function (html) {
+      if (!log.isConnected) return;
+      var box = document.getElementById("drawer"), end = box.scrollHeight - box.scrollTop - box.clientHeight < 160;
+      var fresh = document.createElement("template");
+      fresh.innerHTML = html;
+      Array.prototype.forEach.call(fresh.content.querySelectorAll("[data-n]"), function (row) {
+        if (+row.dataset.n <= +log.dataset.last) return;
+        log.appendChild(row);
+        log.dataset.last = row.dataset.n;
+      });
+      localTimes(log);
+      foldSteps(log);
+      if (end) box.scrollTop = box.scrollHeight;
+    }).catch(function () { chat(task); });
   }
   // follow opens the stream; down says it was down before, as a drop is
   function follow(project, query, down) {
@@ -465,7 +515,7 @@ document.addEventListener("change", function (e) {
     s.addEventListener("event", function (m) {
       var e = JSON.parse(m.data);
       document.dispatchEvent(new CustomEvent("factoryevent", { detail: e }));
-      if (e.kind === "session_said") said(e);
+      if (e.kind === "session_step") step(e);
       else if (e.kind === "doc_written") document.dispatchEvent(new CustomEvent("docwritten", { detail: e }));
       else if (!e.task_id || e.kind === "card_filed" || e.kind === "project_merged") swapBoard();
       else {
@@ -509,6 +559,50 @@ document.addEventListener("change", function (e) {
     if (b && b.dataset.project) follow(b.dataset.project, b.dataset.query);
   });
 })();
+// foldSteps folds a session's older rows into one row per 20, the chat's
+// folded rows: the newest 20 to 39 stay open
+function foldSteps(log) {
+  var open = Array.prototype.filter.call(log.children, function (r) { return r.className !== "calls"; });
+  while (open.length >= 40) {
+    var group = open.splice(0, 20), box = document.createElement("details"), sum = box.appendChild(document.createElement("summary"));
+    var ns = group.map(function (r) { return r.dataset.n; }).filter(Boolean);
+    box.className = "calls";
+    sum.textContent = ns.length ? "steps " + ns[0] + " to " + ns[ns.length - 1] : "20 earlier rows";
+    log.insertBefore(box, group[0]);
+    group.forEach(function (r) { box.appendChild(r); });
+  }
+}
+// thinking writes the now line of a session between its calls, each
+// second while there is one: the time since its newest step and the
+// tokens in the model's context
+var ticking = 0;
+function thinking() {
+  var now = document.querySelector("#drawer .now[data-since]");
+  if (!now) {
+    if (ticking) clearInterval(ticking);
+    ticking = 0;
+    return;
+  }
+  var s = Math.max(0, Math.floor((Date.now() - new Date(now.dataset.since)) / 1000)), t = +now.dataset.tokens;
+  var spent = s < 60 ? s + " s" : s < 3600 ? Math.floor(s / 60) + " min " + s % 60 + " s" : Math.floor(s / 3600) + " h " + Math.floor(s % 3600 / 60) + " min";
+  now.querySelector(".thinking").textContent = "thinking " + spent + (t ? ", " + (t >= 1000 ? Math.round(t / 1000) + "k" : t) + " tokens in context" : "");
+  if (!ticking) ticking = setInterval(thinking, 1000);
+}
+// a running session's tab opens on its newest steps and its now line
+document.addEventListener("htmx:afterSwap", function () {
+  var log = document.getElementById("session-log");
+  if (!log) return;
+  foldSteps(log);
+  thinking();
+  if (document.querySelector("#drawer .now")) drawer().scrollTop = drawer().scrollHeight;
+});
+document.addEventListener("click", function (e) {
+  var chev = e.target.closest && e.target.closest("#drawer .now [data-think]");
+  if (!chev) return;
+  var open = chev.getAttribute("aria-expanded") !== "true";
+  chev.setAttribute("aria-expanded", String(open));
+  chev.parentNode.querySelector(".tfold").hidden = !open;
+});
 
 // The whole card opens the drawer (item 226): a click anywhere on the
 // face that is not a link, a button or a field; the link over the face is
@@ -779,7 +873,7 @@ function showDrawer() {
     var pressed = m[3] && d.querySelector('button.pick[aria-expanded="true"]');
     if (pressed) { pressed.focus(); return; }
     var h = d.querySelector("h2");
-    if (h) h.focus();
+    if (h) h.focus({preventScroll: true});
   };
   document.addEventListener("htmx:afterSettle", drawerSettled);
   htmx.ajax("GET", url, {target: "#drawer", swap: "innerHTML"});

@@ -301,7 +301,7 @@ func TestFilingRefusesUncarriedTest(t *testing.T) {
 		Cards: []factoryd.PlanCard{{Key: "integration", Role: factoryd.RoleIntegration, Title: "Integrate the acceptance tests",
 			Why: "So the spec's criteria hold end to end.", Summary: "It turns the spec's criteria into acceptance tests. They pass against the built feature.",
 			Brief: "Turn the spec's criteria into acceptance/ tests.", Directories: []string{"acceptance/", "internal/stats"},
-			Acceptance: []factoryd.PlanItem{{Criterion: "links_crud", Text: "TestCreateLink in internal/links"}}, Size: "medium"}}}
+			Acceptance: []factoryd.PlanItem{{Criterion: "links_crud", Text: "TestCreateLink in internal/links"}}}}}
 	var found []string
 	for _, f := range []struct {
 		tool string
@@ -468,7 +468,7 @@ func TestGuideAndFactsNameCarriedTests(t *testing.T) {
 			Inputs: "POST /api/links with a url", Expected: "201 and the row in the store", Suite: "internal/links", Name: "TestCreateLink"}},
 		Cards: []factoryd.PlanCard{{Key: "builder", Round: 1, Role: factoryd.RoleFeature, Title: "Links API", Brief: "Create links.",
 			Directories: []string{"internal/links"},
-			Acceptance:  []factoryd.PlanItem{{Criterion: "links_crud", Text: "POST /api/links answers 201"}}, Size: "small"}},
+			Acceptance:  []factoryd.PlanItem{{Criterion: "links_crud", Text: "POST /api/links answers 201"}}}},
 		Questions: []factoryd.PlanQuestion{{Text: "Do slugs stay unique across deletes?", Choices: []string{"yes", "no"},
 			Recommended: "yes", Grounds: "the spec keeps one row per slug"}}}
 	b, err := json.Marshal(plan)

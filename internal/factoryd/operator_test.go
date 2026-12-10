@@ -289,9 +289,23 @@ func TestOperatorDigests(t *testing.T) {
 		t.Fatalf("headers = %v", g.headers)
 	}
 	b, _ := json.Marshal(g.request)
-	want := `{"max_tokens":2048,"messages":[{"content":"what ships?\n\nthe run\n- shipped 1.2.3\n","role":"user"}],"model":"small","stream":true}`
+	want := `{"max_tokens":8192,"messages":[{"content":"what ships?\n\nthe run\n- shipped 1.2.3\n","role":"user"}],"model":"small","stream":true}`
 	if string(b) != want {
 		t.Fatalf("request = %s\nwant      %s", b, want)
+	}
+}
+
+// A digest whose whole answer went to thinking, cut at its limit with no
+// text, is ErrAnsweredNothing, not an empty summary.
+func TestOperatorDigestOfNothingIsAnError(t *testing.T) {
+	g := &operatorGateway{chunks: []string{
+		`{"choices":[{"delta":{"reasoning_content":"Count the lines."}}]}`,
+		`{"choices":[{"delta":{"content":" \n"},"finish_reason":"length"}]}`,
+		`[DONE]`,
+	}}
+	m := g.start(t)
+	if _, err := m.Digest(t.Context(), "t-chat-sf-code-2026-10", "", "the lines?", "package x\n"); !errors.Is(err, ErrAnsweredNothing) {
+		t.Fatalf("err = %v, want ErrAnsweredNothing", err)
 	}
 }
 

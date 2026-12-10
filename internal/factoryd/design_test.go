@@ -60,7 +60,7 @@ func TestFindRuling(t *testing.T) {
 }
 
 func TestBriefBodyDropsTheCardBlock(t *testing.T) {
-	got := briefBody("The screen.\n\n```card\nships: C20\nships_clauses: 1, 3\nsize: small\ncarry_pr: 9\nroadmap_item: 276\n```")
+	got := briefBody("The screen.\n\n```card\nships: C20\nships_clauses: 1, 3\ncarry_pr: 9\nroadmap_item: 276\n```")
 	if got != "The screen." {
 		t.Fatalf("brief = %q, want it without the card block", got)
 	}

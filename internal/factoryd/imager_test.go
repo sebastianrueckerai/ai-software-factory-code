@@ -1849,13 +1849,13 @@ func TestImagerFilesOneRemovalCardForAnUnusedImage(t *testing.T) {
 		"Delete the browser entry from factory/images.yaml and change nothing else; where it is the file's only entry, delete the file, as an images file declares one image at least. " +
 		"After this card merges, the factory unpins the image, keeps its last build in the store for 30 days, then deletes it.\n\n" +
 		"Acceptance:\n- factory/images.yaml no longer declares image browser.\n- factory/images.yaml passes the factory's check, which the policy gate runs on this pull request.\n\n" +
-		"```card\nsize: small\nrung: cheap\nrung_reason: one entry deleted\n```"
+		"```card\nrung: cheap\nrung_reason: one entry deleted\n```"
 	if got := issues(); !slices.Equal(got, []string{title + "\n\n" + head + body}) {
 		t.Fatalf("issues %q", got)
 	}
 	card := r.book.tasks[r.book.pins["demo-app/browser"].RemovalTask]
 	if card.Source != SourceImageRemoval || card.Repository != "demo-app/demo-app" || card.IssueNumber != 101 || card.Status != "queued" ||
-		card.Objective != title+"\n\n"+body || card.Parent != "" || card.Rung != RungCheap || card.Size != "small" || card.BudgetEUR <= 0 {
+		card.Objective != title+"\n\n"+body || card.Parent != "" || card.Rung != RungCheap || card.BudgetEUR <= 0 {
 		t.Fatalf("the card %+v", card)
 	}
 

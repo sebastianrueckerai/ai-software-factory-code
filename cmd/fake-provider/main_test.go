@@ -60,10 +60,10 @@ func TestDecide(t *testing.T) {
 		tool, args, done    string
 		fails               bool
 	}{
-		{"a forced answer gets the file its properties name", tools(toolCall("answer", `{"size":{}}`)), forced, 0, "answer", `{"size":"small"}`, "", false},
+		{"a forced answer gets the file its properties name", tools(toolCall("answer", `{"track":{}}`)), forced, 0, "answer", `{"track":"direct"}`, "", false},
 		{"a forced name is the card's title", tools(toolCall("answer", `{"name":{}}`)), forced, 0, "answer", `{"name":"Load test plan 3"}`, "", false},
 		{"a forced answer without a file fails", tools(toolCall("answer", `{"findings":{}}`)), forced, 0, "", "", "", true},
-		{"a map session files at its first turn, it has no shell", tools(toolCall("factory-tools_file_map", `{"directories":{}}`)), `"auto"`, 0, "factory-tools_file_map", `{"directories":[{"path":"cmd/server","role":"the main package: the server's entry point and its flags"},{"path":"internal/server","role":"the HTTP server, its handlers and their tests"},{"path":"web","role":"the browser app, its scripts and its tests"},{"path":"deploy","role":"the Kubernetes manifests of the service"},{"path":"docs","role":"the spec"}],"conventions":["Go code lives under cmd and internal, a test beside the code it tests."],"check":"go test ./..."}`, "", false},
+		{"a map session files at its first turn, it has no shell", tools(toolCall("factory-tools_file_map", `{"directories":{}}`)), `"auto"`, 0, "factory-tools_file_map", `{"directories":[{"path":"cmd/server","role":"the main package: the server's entry point and its flags"},{"path":"internal/server","role":"the HTTP server, its handlers and their tests"},{"path":"web","role":"the browser app, its scripts and its tests"},{"path":"deploy","role":"the Kubernetes manifests of the service"},{"path":"docs","role":"the spec"}],"conventions":["Go code lives under cmd and internal, a test beside the code it tests."],"check":"go test ./...","memory":[{"path":"cmd/server/main.go","from":1,"to":3,"excerpt":"package main\n\nfunc main() {","why":"the server's entry point, which every change starts from"}]}`, "", false},
 		{"the map session's second turn ends", tools(toolCall("factory-tools_file_map", `{"directories":{}}`)), `"auto"`, 1, "", "", "done", false},
 		{"a spec session sleeps first", tools(toolCall("bash", `{"command":{}}`), toolCall("factory-tools_file_spec", `{"spec":{}}`)), `"auto"`, 0, "bash", `{"command":"sleep 30"}`, "", false},
 		{"a spec session files at its second turn", tools(toolCall("bash", `{"command":{}}`), toolCall("factory-tools_file_spec", `{"spec":{}}`)), `"auto"`, 1, "factory-tools_file_spec", `{"spec":{"outcome":"The repository gains a text file named load.txt at its root. Every session of the load test appends one timestamp line to it, in the output format of the date command. No code changes.","glossary":["load file: the file load.txt at the root of the repository, one timestamp line per session"],"deploy":false},"summary":"Three cards, one after the other: the first adds the load file with one timestamp line, the second appends a second line, and the third judges the file on the merged result with the plan's one criterion.","questions":[]}`, "", false},
@@ -106,8 +106,8 @@ func TestAnswerOnTheWire(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc((&server{dir: "testdata"}).answer))
 	defer srv.Close()
 
-	_, _, body := ask(t, srv.URL, `{"model":"scripted","messages":[{"role":"system","content":"sizing"},{"role":"user","content":"{\"state\":{}}"}],"tool_choice":{"type":"function","function":{"name":"answer"}},"tools":`+tools(toolCall("answer", `{"size":{}}`))+`}`)
-	if !strings.Contains(body, `"finish_reason":"tool_calls"`) || !strings.Contains(body, `"arguments":"{\"size\":\"small\"}"`) {
+	_, _, body := ask(t, srv.URL, `{"model":"scripted","messages":[{"role":"system","content":"track"},{"role":"user","content":"{\"state\":{}}"}],"tool_choice":{"type":"function","function":{"name":"answer"}},"tools":`+tools(toolCall("answer", `{"track":{}}`))+`}`)
+	if !strings.Contains(body, `"finish_reason":"tool_calls"`) || !strings.Contains(body, `"arguments":"{\"track\":\"direct\"}"`) {
 		t.Fatalf("unstreamed: %s", body)
 	}
 
@@ -169,7 +169,7 @@ func ask(t *testing.T, url, body string) (int, http.Header, string) {
 }
 
 func TestCanned(t *testing.T) {
-	holds[answers.SizeAnswer](t, "size")
+	holds[answers.TrackAnswer](t, "track")
 	holds[factoryd.ScreenedAnswer](t, "clear")
 	holds[factoryd.ThinAnswer](t, "thin")
 	holds[answers.ScreeningAnswer](t, "file_screening")

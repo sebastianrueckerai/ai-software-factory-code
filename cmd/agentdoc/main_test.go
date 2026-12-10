@@ -185,7 +185,7 @@ func TestShipRefusesADeadLink(t *testing.T) {
 func TestDirectCaptureBodies(t *testing.T) {
 	chat := agentdoc.Recorded{Raw: []byte("chat")}
 	label := agentdoc.Recorded{Raw: []byte("label")}
-	labelAgent := Agent{ID: "sizing", Label: true}
+	labelAgent := Agent{ID: "track", Label: true}
 	plainAgent := Agent{ID: "checkin"}
 
 	labelRaw, body, err := directCaptureBodies(labelAgent, []agentdoc.Recorded{label, chat})

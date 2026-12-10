@@ -30,6 +30,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -217,6 +218,19 @@ func TestLab(t *testing.T) {
 		streamFails.Lock()
 		streamFails.n = n
 		streamFails.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	})
+	// a running session's event on the bus, as factoryd publishes it: the
+	// body is the harness event, ?task the card and ?session its session
+	mux.HandleFunc("POST /lab/session-step", func(w http.ResponseWriter, req *http.Request) {
+		var ev harness.Event
+		if err := json.NewDecoder(req.Body).Decode(&ev); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		q := req.URL.Query()
+		r.events.bus.Publish(factoryd.Event{At: time.Now(), Repository: "sf/code", TaskID: q.Get("task"), Kind: factoryd.EventSessionStep,
+			Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: map[string]any{"session": q.Get("session"), "step": ev}})
 		w.WriteHeader(http.StatusNoContent)
 	})
 	// a refused press (the card-room plan): Act refuses its next call with
@@ -688,18 +702,18 @@ func tokensScene(now time.Time) labScene {
 func assistedScene(now time.Time) labScene {
 	ago := func(d time.Duration) time.Time { return now.Add(-d) }
 	running := factoryd.BoardTask{Task: factoryd.Task{ID: "t-a1", Kind: "agent", Status: "running", Gate: factoryd.GateSession, Track: policy.TrackDirect,
-		Process: "spec", Repository: "sf/code", IssueNumber: 7, Size: "small", BudgetEUR: 2, SpentEUR: 0.31, CreatedAt: ago(40 * time.Minute),
+		Process: "spec", Repository: "sf/code", IssueNumber: 7, BudgetEUR: 2, SpentEUR: 0.31, CreatedAt: ago(40 * time.Minute),
 		Objective: "Speed up the find box.\n\nAcceptance:\n- The find answers in under 100 ms\n"}}
 	moved := factoryd.BoardTask{Task: factoryd.Task{ID: "t-a2", Kind: "agent", Status: "queued", Track: policy.TrackDirect,
-		Process: "spec", Repository: "sf/code", IssueNumber: 8, Size: "small", BudgetEUR: 2, CreatedAt: ago(30 * time.Minute),
+		Process: "spec", Repository: "sf/code", IssueNumber: 8, BudgetEUR: 2, CreatedAt: ago(30 * time.Minute),
 		Objective: "Fix the login redirect.\n\nAcceptance:\n- A signed-in human lands on the board\n"}}
 	waiting := factoryd.BoardTask{Task: factoryd.Task{ID: "t-a3", Kind: "agent", Status: "queued", Track: policy.TrackDirect,
-		Process: "spec", Repository: "sf/code", IssueNumber: 9, Size: "small", CreatedAt: ago(2 * time.Hour),
+		Process: "spec", Repository: "sf/code", IssueNumber: 9, CreatedAt: ago(2 * time.Hour),
 		Objective: "Trim the roll notes.\n\nAcceptance:\n- The roll comment fits on one line\n"}}
 	msgs := []factoryd.ChatMessage{
 		{Role: "user", Content: "File the login redirect fix; it is small.", At: ago(9 * time.Minute)},
 		{Role: "assistant", At: ago(9*time.Minute - 5*time.Second), ToolCalls: []factoryd.ChatToolCall{{
-			ID: "call_1", Name: "new_card", Arguments: `{"title":"Fix the login redirect","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","acceptance":["A signed-in human lands on the board"],"track":"direct","track_reason":"a small, clear fix","size":"small"}`,
+			ID: "call_1", Name: "new_card", Arguments: `{"title":"Fix the login redirect","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","acceptance":["A signed-in human lands on the board"],"track":"direct","track_reason":"a small, clear fix"}`,
 			ReadAt: ago(9*time.Minute - 5*time.Second), Result: "Filed sf/code#8 on track direct."}}},
 		{Role: "assistant", At: ago(9*time.Minute - 3*time.Second), Content: "#8 is queued for a work slot; #7 runs its session. The ready check passed: criteria, size, budget and room."},
 		{Conversation: 2, Role: "assistant", Kind: factoryd.MessagePoke, TaskID: "t-a2", At: ago(9*time.Minute - 4*time.Second),
@@ -843,13 +857,14 @@ func (r *rig) seedScene(s labScene) string {
 		body, _ := issue["body"].(string)
 		t := factoryd.Task{ID: labID(highest), Kind: "agent", Process: p.Process, Repository: repository, IssueNumber: highest,
 			Objective: factoryd.IssueObjective(title, body), Source: "webhook", Author: login, AuthorWriter: true, CreatedAt: time.Now()}
-		switch track := factoryd.IssueTrack(names, p.Tracks); track {
+		track, open := factoryd.IssueTrack(names, p.Tracks)
+		switch track {
 		case factoryd.LabelHuman:
 			t.Kind, t.Status = "human", "waiting-human"
 		case "":
 			return highest // an interest, no card
 		default:
-			t.Status, t.Track = "queued", track
+			t.Status, t.Track, t.TrackOpen = "queued", track, open
 		}
 		r.tasks.mu.Lock()
 		r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: t})
@@ -1179,10 +1194,10 @@ func busyScene(now time.Time) labScene {
 	plan.BudgetEUR, plan.SpentEUR, plan.ModelAlias, plan.PlanName = 5, 0.38, "big", "activity feed"
 	planJSON, _ := json.Marshal(factoryd.Plan{Summary: "Four cards: the feed's read model first, then the page and the filters side by side, then the live rows.",
 		Cards: []factoryd.PlanCard{
-			{Key: "feed-read", Role: factoryd.RoleFoundation, Title: "Events: a paged read of a project's feed", Size: "small"},
-			{Key: "feed-page", Role: factoryd.RoleFeature, Title: "Console: the feed page beside the board", Size: "medium", DependsOn: []string{"feed-read"}},
-			{Key: "feed-filters", Role: factoryd.RoleFeature, Title: "Feed filters: by card and by kind", Size: "small", DependsOn: []string{"feed-read"}},
-			{Key: "feed-live", Role: factoryd.RoleIntegration, Title: "Live rows: the stream appends to the feed", Size: "medium",
+			{Key: "feed-read", Role: factoryd.RoleFoundation, Title: "Events: a paged read of a project's feed"},
+			{Key: "feed-page", Role: factoryd.RoleFeature, Title: "Console: the feed page beside the board", DependsOn: []string{"feed-read"}},
+			{Key: "feed-filters", Role: factoryd.RoleFeature, Title: "Feed filters: by card and by kind", DependsOn: []string{"feed-read"}},
+			{Key: "feed-live", Role: factoryd.RoleIntegration, Title: "Live rows: the stream appends to the feed",
 				DependsOn: []string{"feed-page", "feed-filters"}},
 		}})
 	const planSHA = "9f1c2be07d4a6c31e8b5f0a2d9c47e1186b3fa0c25d7e94b1a60c8f3d2e5b7a9"
@@ -1201,17 +1216,33 @@ func busyScene(now time.Time) labScene {
 			"trip": "no write in 8 min", "digest": "read console.css twice, wrote nothing", "decision": "redirect",
 			"guidance": "stop rereading console.css; run the failing acceptance test", "reason": "", "called": true})
 	s.objects["sessions/"+drawer.ID+"/timeline.jsonl"] = jsonl(tl...)
-	said := func(d time.Duration, text string) map[string]any {
-		return map[string]any{"time": stamp(s2.Add(d)), "kind": "model_call", "detail": map[string]any{"text": text, "cost": 0.02}}
+	// the session's steps: its reasoning, its reads and searches, a test
+	// run; its newest model call answered 3 min 51 s ago, so the tab
+	// shows the model thinking since
+	said := func(d time.Duration, reasoning, text string, tokens int) map[string]any {
+		return map[string]any{"time": stamp(s2.Add(d)), "kind": "model_call", "detail": map[string]any{"reasoning": reasoning, "text": text, "cost": 0.02,
+			"tokens": map[string]any{"total": tokens, "output": 400}}}
 	}
-	s.objects["sessions/"+drawer.ID+"/s-2.jsonl"] = jsonl(
-		said(40*time.Second, "The acceptance job failed on TestDrawerObjective: the clamp cuts the objective at two lines and the test reads three. "+
-			"Reading internal/console/static/console.css first."),
-		map[string]any{"time": stamp(s2.Add(55 * time.Second)), "kind": "tool_call", "detail": map[string]any{"tool": "read"}},
-		said(4*time.Minute, "The clamp sits on `.card .title` and on the drawer's headline alike. I scope it to the board's chips and leave the drawer unclamped."),
-		said(23*time.Minute, "Running go test ./internal/console -run 'TestDrawer|TestCardFace'."),
-		said(31*time.Minute, "Both pass. Next: the scrollbar colours for the dark and the light theme."),
-	)
+	call := func(d time.Duration, tool string, args map[string]any, result string, bytes int) map[string]any {
+		return map[string]any{"time": stamp(s2.Add(d)), "kind": "tool_call", "detail": map[string]any{"tool": tool, "status": "completed", "args": args,
+			"result": result, "bytes": bytes, "duration_ms": 40}}
+	}
+	css := "/workspace/repo/internal/console/static/console.css"
+	steps := []map[string]any{said(40*time.Second, "The acceptance job failed on TestDrawerObjective. The test reads three lines and the clamp allows two.\n"+
+		"The clamp is CSS, so console.css first, then the test.",
+		"The acceptance job failed on TestDrawerObjective: the clamp cuts the objective at two lines and the test reads three. "+
+			"Reading internal/console/static/console.css first.", 41000)}
+	for i := range 22 {
+		d := time.Minute + time.Duration(i)*time.Minute
+		steps = append(steps, call(d, "read", map[string]any{"filePath": css, "offset": 120 * i, "limit": 60}, ".card .title { -webkit-line-clamp: 2; }", 2400),
+			call(d+20*time.Second, "grep", map[string]any{"pattern": "line-clamp", "path": "/workspace/repo/internal/console"}, "Found 4 matches", 310))
+	}
+	steps = append(steps,
+		map[string]any{"time": stamp(s2.Add(23 * time.Minute)), "kind": "command", "detail": map[string]any{"command": "go test ./internal/console -run 'TestDrawer|TestCardFace'",
+			"exit": 0, "output": "ok  \tgithub.com/sebastianrueckerai/ai-software-factory-code/internal/console\t2.104s\n", "duration_ms": 9100}},
+		said(33*time.Minute+9*time.Second, "Both tests pass. The scrollbar is next. The page sets its colours as custom properties, so the scrollbar reads them for both themes.",
+			"Both pass. Next: the scrollbar colours for the dark and the light theme.", 116000))
+	s.objects["sessions/"+drawer.ID+"/s-2.jsonl"] = jsonl(steps...)
 
 	run2 := labCard(now, 611, "running", "direct", 22*time.Minute, "Live check 3.11: split pre-check runs on the parent diff",
 		"The split's pre-check reads the child's diff, so a split card fails a check its parent passed. Run it on the parent's diff.")
@@ -1371,7 +1402,7 @@ func busyChat(now time.Time, running, queued factoryd.Task, title func(factoryd.
 	depArgs := fmt.Sprintf(`{"task_id":%q,"depends_on":%q}`, queued.ID, running.ID)
 	const fileTitle = "Plan: Documents in the conversation (roadmap 300)"
 	const fileBody = "Drag the documents into the chat and read them by tool"
-	noTests := `{"title":"` + fileTitle + `","body":"` + fileBody + `","track":"plan","track_reason":"a feature that needs a plan","size":"medium"}`
+	noTests := `{"title":"` + fileTitle + `","body":"` + fileBody + `","track":"plan","track_reason":"a feature that needs a plan"}`
 	withTests := noTests[:len(noTests)-1] + `,"acceptance":["the chat shows the documents a member sends","the agent reads them by tool"]}`
 	proposals := []factoryd.ChatProposal{
 		{Token: "labTell606xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", Kind: "proposal", Repository: "sf/code", Login: "sebastian", Tool: "tell_card",
@@ -1385,11 +1416,11 @@ func busyChat(now time.Time, running, queued factoryd.Task, title func(factoryd.
 	used := []factoryd.ChatProposal{
 		{Token: "labFile300NoAcceptancexxxxxxxxxxxxxxxxxx", Kind: "proposal", Repository: "sf/code", Login: "sebastian", Tool: "new_card",
 			Args: json.RawMessage(noTests), ExpiresAt: now.Add(30 * time.Minute),
-			Description: "File a card, title " + fileTitle + ", body " + fileBody + ", track plan, track_reason a feature that needs a plan, size medium"},
+			Description: "File a card, title " + fileTitle + ", body " + fileBody + ", track plan, track_reason a feature that needs a plan"},
 	}
 	filed := factoryd.ChatProposal{Token: "labFile300WithTestsxxxxxxxxxxxxxxxxxxxxxx", Kind: "proposal", Repository: "sf/code", Login: "sebastian",
 		Tool: "new_card", Args: json.RawMessage(withTests), ExpiresAt: now.Add(30 * time.Minute),
-		Description: "File a card, title " + fileTitle + ", body " + fileBody + ", track plan, track_reason a feature that needs a plan, size medium, " +
+		Description: "File a card, title " + fileTitle + ", body " + fileBody + ", track plan, track_reason a feature that needs a plan, " +
 			"acceptance the chat shows the documents a member sends; the agent reads them by tool"}
 	proposals = append(proposals, filed)
 	call := func(p factoryd.ChatProposal, id string, read time.Time) factoryd.ChatToolCall {
@@ -1637,8 +1668,8 @@ func criteriaScene(now time.Time) labScene {
 	}
 	planJSON, _ := json.Marshal(factoryd.Plan{Summary: "Two cards: the read model, then the page.", Criteria: criteria,
 		Cards: []factoryd.PlanCard{
-			{Key: "foundation", Role: factoryd.RoleFoundation, Title: "Metrics: the panels' read model", Size: "medium"},
-			{Key: "integration", Role: factoryd.RoleIntegration, Title: "Metrics: the panels on the page", Size: "medium", DependsOn: []string{"foundation"}},
+			{Key: "foundation", Role: factoryd.RoleFoundation, Title: "Metrics: the panels' read model"},
+			{Key: "integration", Role: factoryd.RoleIntegration, Title: "Metrics: the panels on the page", DependsOn: []string{"foundation"}},
 		}})
 	// the gate ran at main's head for the plan as it stands, so the review's
 	// rows judge main

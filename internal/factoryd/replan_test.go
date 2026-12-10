@@ -1281,7 +1281,7 @@ func replanFixture() (st replanState, clean Plan) {
 
 func replanCard(key, role, brief string) PlanCard {
 	return PlanCard{Key: key, Role: role, Title: key, Brief: brief, Directories: []string{key + "/"},
-		Acceptance: []PlanItem{{Criterion: "all_green", Text: "go test ./... passes"}}, Size: "small"}
+		Acceptance: []PlanItem{{Criterion: "all_green", Text: "go test ./... passes"}}}
 }
 
 func fromCard(key, from string) PlanCard {
@@ -1481,7 +1481,7 @@ func TestReplanFromASuccessorsKeyContinuesItsBranch(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			ui2 := PlanCard{Key: "ui2", Role: RoleFeature, Title: "UI again", Brief: "Finish the UI.", Size: "small", From: "ui", Acceptance: []PlanItem{{Text: "the page renders"}}}
+			ui2 := PlanCard{Key: "ui2", Role: RoleFeature, Title: "UI again", Brief: "Finish the UI.", From: "ui", Acceptance: []PlanItem{{Text: "the page renders"}}}
 			cards, err := r.fileChildren(ctx, plan, repo, pinned, "spec", "plan #1", Plan{Summary: "s", Cards: []PlanCard{ui2}}, FactoryDecider, true, 2, step["origin"].(string), old)
 			if err != nil || len(cards) != 1 {
 				t.Fatalf("fileChildren = %+v, %v", cards, err)
@@ -1694,7 +1694,7 @@ func TestRecordReplanCounts(t *testing.T) {
 	ctx := context.Background()
 	at := time.Now().Add(time.Hour).UTC()
 	feature := func(key, from string) PlanCard {
-		return PlanCard{Key: key, Role: RoleFeature, Title: key, Brief: key, Size: "small", From: from}
+		return PlanCard{Key: key, Role: RoleFeature, Title: key, Brief: key, From: from}
 	}
 	after := func(d time.Duration) *time.Time { x := at.Add(d); return &x }
 
@@ -1839,7 +1839,7 @@ func TestRecordReplanCountsAKeyOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	next := Plan{Summary: "s", Cards: []PlanCard{{Key: "api2", Role: RoleFeature, Title: "api2", Brief: "api2", Size: "small", From: "api"}}}
+	next := Plan{Summary: "s", Cards: []PlanCard{{Key: "api2", Role: RoleFeature, Title: "api2", Brief: "api2", From: "api"}}}
 	if err := r.recordReplan(ctx, p, repo, 3, next, step, map[string]int64{"api2": 52}); err != nil {
 		t.Fatal(err)
 	}
@@ -2748,7 +2748,7 @@ func TestRecordReplanOffMain(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			next := Plan{Summary: "s", Cards: []PlanCard{{Key: "api2", Role: RoleFeature, Title: "api2", Brief: "api2", Size: "small"}}}
+			next := Plan{Summary: "s", Cards: []PlanCard{{Key: "api2", Role: RoleFeature, Title: "api2", Brief: "api2"}}}
 			if err := r.recordReplan(ctx, p, repo, 2, next, step, map[string]int64{"api2": 22}); err != nil {
 				t.Fatal(err)
 			}
@@ -2771,7 +2771,7 @@ func TestRecordReplanTakesOffMain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	next := Plan{Summary: "s", TakeOffMain: []string{"api", "cli"}, Cards: []PlanCard{{Key: "api2", Role: RoleFeature, Title: "api2", Brief: "api2", Size: "small"}}}
+	next := Plan{Summary: "s", TakeOffMain: []string{"api", "cli"}, Cards: []PlanCard{{Key: "api2", Role: RoleFeature, Title: "api2", Brief: "api2"}}}
 	if err := r.recordReplan(ctx, p, repo, 2, next, step, map[string]int64{"api2": 22}); err != nil {
 		t.Fatal(err)
 	}
@@ -2805,7 +2805,7 @@ func TestRecordReplanTakesOffMainAKeysCard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	next := Plan{Summary: "s", TakeOffMain: []string{"api"}, Cards: []PlanCard{{Key: "api2", Role: RoleFeature, Title: "api2", Brief: "api2", Size: "small"}}}
+	next := Plan{Summary: "s", TakeOffMain: []string{"api"}, Cards: []PlanCard{{Key: "api2", Role: RoleFeature, Title: "api2", Brief: "api2"}}}
 	if err := r.recordReplan(ctx, p, repo, 2, next, step, map[string]int64{"api2": 22}); err != nil {
 		t.Fatal(err)
 	}

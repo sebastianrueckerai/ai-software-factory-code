@@ -90,11 +90,11 @@ func TestLabelRefusedBillsNothing(t *testing.T) {
 	}
 }
 
-// labelPolicy is testPolicy with the label model named for sizing, at
+// labelPolicy is testPolicy with the label model named for the track step, at
 // 0.05 EUR per million input tokens.
 func labelPolicy() policy.Version {
 	v := testPolicy(7, 20)
-	v.Document.Labels = map[string]policy.LabelStep{policy.PurposeSizing: {Bound: new(0.7), LabelBounds: map[string]float64{"small": 0.9}}}
+	v.Document.Labels = map[string]policy.LabelStep{policy.PurposeTrack: {Bound: new(0.7), LabelBounds: map[string]float64{"direct": 0.9}}}
 	v.Document.Prices.Label.EURPerMillionInputTokens = 0.05
 	return v
 }
@@ -109,8 +109,8 @@ func newLabelDoorEnv(t *testing.T, pv policy.Version, tasks ...Task) *labelDoorE
 	t.Helper()
 	store := newMemStore(tasks...)
 	store.setPolicy(pv)
-	jev := newFakeJev(t, `{"model":"jev-1.14.0","answers":{"label":{"type":"choice","choice":"medium","confidence":0.31,`+
-		`"probabilities":{"small":0.4,"medium":0.54,"large":0.06}}},"usage":{"input_tokens":1290,"output_tokens":38}}`)
+	jev := newFakeJev(t, `{"model":"jev-1.14.0","answers":{"label":{"type":"choice","choice":"plan","confidence":0.31,`+
+		`"probabilities":{"direct":0.46,"plan":0.54}}},"usage":{"input_tokens":1290,"output_tokens":38}}`)
 	s := NewServer(ServerOptions{
 		Auth: fakeAuth{id: Identity{TaskID: "42", SAUID: "u", Session: "s-1"}}, Store: store, Minter: &fakeMinter{}, Prices: testPrices,
 		Labeler:       &Labeler{BaseURL: jev.URL, Key: "jev-key", HTTP: jev.Client()},
@@ -139,7 +139,7 @@ func (e *labelDoorEnv) call(t *testing.T, auth, purpose, body string) (*http.Res
 	return res, string(text)
 }
 
-const sizingCall = `{"question":"Which size fits?","choices":[{"name":"small","means":"at most 300"},{"name":"medium","means":"at most 600"},{"name":"large","means":"more"}],"input":{"issue":"Count the skipped rows."}}`
+const trackCall = `{"question":"Which track fits?","choices":[{"name":"direct","means":"at once"},{"name":"plan","means":"planned first"}],"input":{"issue":"Count the skipped rows."}}`
 
 // factoryd asks the label model through the tool door on a queued card's account for a policy
 // purpose. The answer is the label and its probability, and the call is booked at the policy's
@@ -147,19 +147,19 @@ const sizingCall = `{"question":"Which size fits?","choices":[{"name":"small","m
 func TestLabelDoorBooksTheCall(t *testing.T) {
 	card := Task{ID: "42", BudgetEUR: 1, Status: "queued", Classes: []string{"coder"}, Repository: "sf/code"}
 	e := newLabelDoorEnv(t, labelPolicy(), card)
-	res, text := e.call(t, "fd-token", policy.PurposeSizing, sizingCall)
-	if res.StatusCode != http.StatusOK || text != `{"choice":"medium","p":0.54}` {
-		t.Fatalf("door = %d %s, want 200 with medium at 0.54", res.StatusCode, text)
+	res, text := e.call(t, "fd-token", policy.PurposeTrack, trackCall)
+	if res.StatusCode != http.StatusOK || text != `{"choice":"plan","p":0.54}` {
+		t.Fatalf("door = %d %s, want 200 with plan at 0.54", res.StatusCode, text)
 	}
 	e.store.mu.Lock()
 	ledger := e.store.ledger
 	e.store.mu.Unlock()
-	if len(ledger) != 1 || ledger[0].kind != policy.KindTool || ledger[0].ref != "sizing/label" || !near6(ledger[0].eur, 0.0000645) {
-		t.Fatalf("ledger = %+v, want one tool row sizing/label at 1290 tokens times 0.05 EUR per million, 0.0000645 EUR", ledger)
+	if len(ledger) != 1 || ledger[0].kind != policy.KindTool || ledger[0].ref != "track/label" || !near6(ledger[0].eur, 0.0000645) {
+		t.Fatalf("ledger = %+v, want one tool row track/label at 1290 tokens times 0.05 EUR per million, 0.0000645 EUR", ledger)
 	}
 	rows := e.store.auditRows()
-	if last := rows[len(rows)-1]; last.Tool != "sizing/label" || last.Decision != "allowed" {
-		t.Fatalf("last audit row = %+v, want an allowed sizing/label", last)
+	if last := rows[len(rows)-1]; last.Tool != "track/label" || last.Decision != "allowed" {
+		t.Fatalf("last audit row = %+v, want an allowed track/label", last)
 	}
 }
 
@@ -175,12 +175,12 @@ func TestLabelDoorRefusals(t *testing.T) {
 		status                int
 		decision, reasonShard string
 	}{
-		"a sandbox JWT":        {labelPolicy(), "sandbox-jwt", policy.PurposeSizing, sizingCall, http.StatusUnauthorized, "refused_auth", "factoryd shared token"},
-		"a purpose not named":  {labelPolicy(), "fd-token", policy.PurposeAnswerScreener, sizingCall, http.StatusForbidden, "refused_capability", "labels.answer-screener"},
-		"a policy without it":  {plain, "fd-token", policy.PurposeSizing, sizingCall, http.StatusForbidden, "refused_capability", "labels.sizing"},
-		"no choices":           {labelPolicy(), "fd-token", policy.PurposeSizing, `{"question":"q","choices":[],"input":"x"}`, http.StatusBadRequest, "refused_arguments", "1 to 255 choices"},
-		"a choice named twice": {labelPolicy(), "fd-token", policy.PurposeSizing, `{"question":"q","choices":[{"name":"a"},{"name":"a"}],"input":"x"}`, http.StatusBadRequest, "refused_arguments", "a twice"},
-		"a body over the bound": {labelPolicy(), "fd-token", policy.PurposeSizing, `{"question":"q","choices":[{"name":"a"}],"input":"` + strings.Repeat("x", 98304) + `"}`,
+		"a sandbox JWT":        {labelPolicy(), "sandbox-jwt", policy.PurposeTrack, trackCall, http.StatusUnauthorized, "refused_auth", "factoryd shared token"},
+		"a purpose not named":  {labelPolicy(), "fd-token", policy.PurposeAnswerScreener, trackCall, http.StatusForbidden, "refused_capability", "labels.answer-screener"},
+		"a policy without it":  {plain, "fd-token", policy.PurposeTrack, trackCall, http.StatusForbidden, "refused_capability", "labels.track"},
+		"no choices":           {labelPolicy(), "fd-token", policy.PurposeTrack, `{"question":"q","choices":[],"input":"x"}`, http.StatusBadRequest, "refused_arguments", "1 to 255 choices"},
+		"a choice named twice": {labelPolicy(), "fd-token", policy.PurposeTrack, `{"question":"q","choices":[{"name":"a"},{"name":"a"}],"input":"x"}`, http.StatusBadRequest, "refused_arguments", "a twice"},
+		"a body over the bound": {labelPolicy(), "fd-token", policy.PurposeTrack, `{"question":"q","choices":[{"name":"a"}],"input":"` + strings.Repeat("x", 98304) + `"}`,
 			http.StatusBadRequest, "refused_arguments", "the body is over 98304 bytes, the most the label door reads: send a shorter one"},
 	} {
 		t.Run(name, func(t *testing.T) {

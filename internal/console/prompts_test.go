@@ -105,15 +105,16 @@ func sessionProfiles(t *testing.T) map[string]prompts.Profile {
 }
 
 // Each session step keeps the harness tools its job uses. The coder has all nine, the prover no
-// todo list, check or code map, the planner no edit, the map step three, and screening three.
+// todo list, check or code map, the planner and the exploration step the code tools without a
+// shell, and screening three.
 func TestSessionToolSets(t *testing.T) {
-	planner := []string{"bash", "glob", "grep", "outline", "read", "uses"}
+	planner := []string{"glob", "grep", "outline", "read", "uses"}
 	want := map[string][]string{
 		"coding":       {"bash", "check", "edit", "glob", "grep", "outline", "read", "todowrite", "uses"},
 		"coding-card":  {"bash", "check", "edit", "glob", "grep", "outline", "read", "todowrite", "uses"},
 		"prover":       {"bash", "edit", "glob", "grep", "read"},
 		"planner-spec": planner, "planner-criteria": planner, "planner-cards": planner, "planner-replan": planner, "planner-revert": planner,
-		"repo-map":  {"glob", "grep", "outline", "read"},
+		"repo-map":  planner,
 		"screening": {"glob", "grep", "read"},
 	}
 	for step, p := range sessionProfiles(t) {
@@ -151,10 +152,10 @@ var stepClass = map[string]string{
 // infra repository's factory/policy.yaml.
 var shippedClassTools = map[string][]string{
 	"coder": {"analyze_image", "cloud_prices", "commission_server", "delegate", "deployment_health", "digest", "escalate", "fal_run", "file_repro", "list_resources",
-		"manual", "release_resource", "replicate_predict", "request_close", "request_cut", "request_info", "request_tool", "resource_request_status", "ssh_certificate",
+		"manual", "release_resource", "remember", "replicate_predict", "request_close", "request_cut", "request_info", "request_tool", "resource_request_status", "ssh_certificate",
 		"web_scrape", "web_search"},
 	"analyzer":         {"analyze_image", "deployment_health", "digest", "escalate", "file_screening", "manual", "request_info", "web_scrape", "web_search"},
-	"planner":          {"analyze_image", "digest", "escalate", "file_cards", "file_criteria", "file_map", "file_replan", "file_revert", "file_spec", "manual", "web_scrape", "web_search"},
+	"planner":          {"analyze_image", "digest", "escalate", "file_cards", "file_criteria", "file_map", "file_replan", "file_revert", "file_spec", "manual", "remember", "web_scrape", "web_search"},
 	policy.ClassProver: {"file_proofs", "manual"},
 }
 
@@ -171,8 +172,11 @@ func shippedDocument() policy.Document {
 	return d
 }
 
-// The copy above is the infra repository's: with INFRA_FACTORY_DIR set to
-// its factory/ directory, each session class lists the same tools.
+// The copy above holds the infra repository's lists: with INFRA_FACTORY_DIR
+// set to its factory/ directory, each session class lists no tool the copy
+// lacks. The copy may hold a tool infra does not list yet, since a new tool
+// lands in the code first and in infra after the code's roll, when the
+// running factoryd knows it.
 func TestShippedClassToolsAreTheCopy(t *testing.T) {
 	dir := os.Getenv("INFRA_FACTORY_DIR")
 	if dir == "" {
@@ -186,27 +190,30 @@ func TestShippedClassToolsAreTheCopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for class, want := range shippedClassTools {
-		if got := slices.Sorted(maps.Keys(tree.Document.Classes[class].Tools)); !slices.Equal(got, want) {
-			t.Errorf("class %s: the infra repository lists %q, the copy %q", class, got, want)
+	for class, copied := range shippedClassTools {
+		for _, tool := range slices.Sorted(maps.Keys(tree.Document.Classes[class].Tools)) {
+			if !slices.Contains(copied, tool) {
+				t.Errorf("class %s: the infra repository lists %q, which the copy %q lacks", class, tool, copied)
+			}
 		}
 	}
 }
 
 // Each session step is offered the gateway tools its job uses: the coder
-// thirteen, the planner six, the prover two, and screening a look at an
+// fourteen, a planner step seven with remember, the revert step six, the
+// prover two, the exploration step three, and screening a look at an
 // image, its filing and the manual.
 func TestSessionGatewaySets(t *testing.T) {
-	coder := []string{"analyze_image", "delegate", "deployment_health", "digest", "escalate", "file_repro", "manual", "request_close", "request_cut", "request_info", "request_tool", "web_scrape", "web_search"}
+	coder := []string{"analyze_image", "delegate", "deployment_health", "digest", "escalate", "file_repro", "manual", "remember", "request_close", "request_cut", "request_info", "request_tool", "web_scrape", "web_search"}
 	want := map[string][]string{
 		"coding": coder, "coding-card": coder,
-		"planner-spec":     {"analyze_image", "digest", "file_spec", "manual", "web_scrape", "web_search"},
-		"planner-criteria": {"analyze_image", "digest", "file_criteria", "manual", "web_scrape", "web_search"},
-		"planner-cards":    {"analyze_image", "digest", "file_cards", "manual", "web_scrape", "web_search"},
-		"planner-replan":   {"analyze_image", "digest", "file_replan", "manual", "web_scrape", "web_search"},
+		"planner-spec":     {"analyze_image", "digest", "file_spec", "manual", "remember", "web_scrape", "web_search"},
+		"planner-criteria": {"analyze_image", "digest", "file_criteria", "manual", "remember", "web_scrape", "web_search"},
+		"planner-cards":    {"analyze_image", "digest", "file_cards", "manual", "remember", "web_scrape", "web_search"},
+		"planner-replan":   {"analyze_image", "digest", "file_replan", "manual", "remember", "web_scrape", "web_search"},
 		"planner-revert":   {"analyze_image", "digest", "file_revert", "manual", "web_scrape", "web_search"},
 		"prover":           {"file_proofs", "manual"},
-		"repo-map":         {"file_map", "manual"},
+		"repo-map":         {"digest", "file_map", "manual"},
 		"screening":        {"analyze_image", "file_screening", "manual"},
 	}
 	for step, p := range sessionProfiles(t) {
@@ -617,20 +624,6 @@ func TestScreeningStandingWords(t *testing.T) {
 	standingWords(t, "screening", [4]int{0, 244, 46, 290})
 }
 
-// The line bounds are the sizing's facts, for a risk bound of 600.
-func TestSizingBoundsRenderAsFacts(t *testing.T) {
-	const want = "small at most 180, medium at most 360, large anything more."
-	if p := built(t, "sizing"); !strings.Contains(p.Facts(), want) || strings.Contains(p.Standing(), "at most") {
-		t.Errorf("the sizing's facts lack %q or its standing names a bound:\n%s", want, p.Text())
-	}
-}
-
-// Standing words, counted from the file: a label step carries no form and
-// no chunk, its paragraph 60 words.
-func TestSizingStandingWords(t *testing.T) {
-	standingWords(t, "sizing", [4]int{0, 0, 60, 60})
-}
-
 // The refusals, the filing cap, report mode and the tool's schema carry the
 // filing rules: the prover's text names none.
 func TestProverCarriesNoFilingRules(t *testing.T) {
@@ -655,8 +648,9 @@ func TestProverStandingWords(t *testing.T) {
 	}
 }
 
-// The map step reads the repository's AGENTS.md once, so its session loads
-// the project config: its environment sets nothing that disables it.
+// The exploration step reads the repository's AGENTS.md once, so its session loads
+// the project config: its environment sets nothing that disables it. It reads code with
+// the code tools and the skill code-reading, and has no shell.
 func TestRepoMapLoadsProjectConfig(t *testing.T) {
 	env, err := prompts.SessionEnv("repo-map")
 	if err != nil {
@@ -666,15 +660,18 @@ func TestRepoMapLoadsProjectConfig(t *testing.T) {
 		t.Errorf("the map step's environment is %q, want none", env)
 	}
 	p := sessionProfiles(t)["repo-map"]
-	if got := slices.Sorted(slices.Values(p.Tools.Builtin)); !slices.Equal(got, []string{"glob", "grep", "outline", "read"}) {
-		t.Errorf("the map step's built-in tools = %q, want glob, grep, outline and read", got)
+	if got := slices.Sorted(slices.Values(p.Tools.Builtin)); !slices.Equal(got, []string{"glob", "grep", "outline", "read", "uses"}) {
+		t.Errorf("the exploration step's built-in tools = %q, want glob, grep, outline, read and uses", got)
+	}
+	if !slices.Equal(p.Skills, []string{"coding/code-reading"}) {
+		t.Errorf("the exploration step's skills = %q, want coding/code-reading", p.Skills)
 	}
 }
 
 // Standing words, counted from the files: factory 89 and narration 75 (164
-// chunks), paragraph 82: 246.
+// chunks), paragraph 181: 345.
 func TestRepoMapStandingWords(t *testing.T) {
-	standingWords(t, "repo-map", [4]int{0, 164, 82, 246})
+	standingWords(t, "repo-map", [4]int{0, 164, 181, 345})
 }
 
 // Each planner step carries no form: the cards' fields carry the rules the

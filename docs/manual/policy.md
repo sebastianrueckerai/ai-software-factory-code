@@ -105,8 +105,7 @@ intake, the approvers, the bounds of the other activities,
 `envelope_default` and `project_default`.
 
 `limits` in `policy.yaml`: `sessions` (the round cap, 3), `agent_time`
-(2h, the wall-clock cap across a task's sessions, at most 72h; a sized
-card gets half of it when small and one and a half when large),
+(2h, the wall-clock cap across a task's sessions, at most 72h),
 `supervisor_calls` (6, decides nothing since plan E, kept so a pinned
 policy loads), `checkin_calls` (20, also when absent: the model calls of
 one check-in conversation, the last without tools), `checkin_time` (90 s
@@ -117,8 +116,7 @@ factory's own failure, a checkin_failed case), and never past the session's own 
 one part of the diff a model review reads, one call each; the audit reads
 parts of 48 KiB),
 `stronger_after` (3, the session cap, so a stage's returns never
-climb a card, and 1 for a medium or large card, whose second return from
-the same stage takes the stronger rung) and `steps` (1500, 200 when
+climb a card) and `steps` (1500, 200 when
 absent: the model turns of one agent session, the worker's `STEPS`), `nudge_after` (3)
 and `nudges` (1), also when absent, `nudge_after` below `same_call` (4):
 that many identical tool calls in a row, or `same_call` of them scattered
@@ -127,8 +125,9 @@ running session the message "You repeated the same call three times
 (<tool>). Change approach, then continue." and a `nudge` timeline step,
 once per repetition, counted only when the session took it; the next such
 run trips `same_call` to the check-in. A harness without messages gets the redirect with that text,
-decided in code. The activity bound of `RunSession` is a large card's agent time (one and a half of `agent_time`) plus a minute, of
-`SuperviseGate`, the sizing's `SizeCard` and the thin-issue check's
+decided in code. The activity bound of `RunSession` and `RunReport` is `agent_time` plus a minute, of `RunPlan` four planner sessions of
+`tracks.plan.session_time` and 2 minutes each for its start, plus a minute, of
+`SuperviseGate`, the track step's `DecideTrack` and the thin-issue check's
 `ThinIssue` the supervisor timeout plus two, unless `bounds` names them.
 
 The checks wait (`WaitChecks`, the poll of a pull request head's combined
@@ -204,7 +203,8 @@ tool-cap and envelope matrices one row per block.
 | limits.plan_warn_at | the same for a planner session | 0 and absent read DefaultPlanWarnAt 67 | "factoryd: %.0f percent of this card's budget is spent, %s of %s EUR are left for its calls (the model review and the audit hold %s EUR of it). File your answer now with the filing tool of your step, with what you have read: an answer filed late is better than none." |
 | limits.no_push_spend | the percent of what a card had left at a session's start that the session spends with nothing pushed, at which the session supervisor is called, 1 to 99 | 0 and absent read DefaultNoPushSpend 60 | the supervisor is called on "this session spent %s EUR of the %s EUR the card had left at its start (%.0f percent, the line is %.0f) and no work is pushed" |
 | limits.gate_reserve_eur | the EUR held out of a card's budget for its gates: the whole of a model review and of an audit at the models the gates use. A session's calls fit budget - spent - this reserve; factoryd's gate calls see the full budget - spent | 0 and absent read DefaultGateReserveEUR 0.40 | the session's call is refused with decision refused_budget, the reason ending "; the card spent %s EUR, and %s EUR is held for the review and the audit". The card's money stop reads "the remaining budget cannot fund a call" with the state naming the spent and held EUR; the review and the audit run without a fund |
-| budget.task_default_eur | a task's budget when its intake asks for none | 0 is refused: "policy: budget.task_default_eur and task_max_eur must be positive" | a call the budget cannot fit meets the gateway's refusal "free headroom %s EUR (%s) fits %d output tokens after a request of %d bytes (%s %.0f prompt tokens), below the minimum call of %d", decision refused_budget |
+| budget.task_default_eur | a direct card's budget when its filer asks for none, and every card's the code files | 0 is refused: "policy: budget.task_default_eur and task_max_eur must be positive" | a call the budget cannot fit meets the gateway's refusal, decision refused_budget |
+| budget.plan_eur | a plan card's budget when its filer asks for none, and what a direct card turned plan-track is topped up to | absent or 0: task_default_eur. Above task_max_eur is refused: "policy: budget.plan_eur %g: want 0 (task_default_eur) up to task_max_eur %g" | a call the budget cannot fit meets the gateway's refusal, decision refused_budget |
 | budget.task_max_eur | the most a task may be given. A card's budget is its intake's ask cut at this | 0 is refused as task_default_eur's. A session floor above it is refused: "policy: a session floor of %g exceeds budget.task_max_eur %g, which no card could fund" | the cut is silent. A floor above it refuses the whole file at load, so nothing runs |
 | budget.day_eur | all tasks together per UTC day | 0 stops all spend. A negative one is refused: "policy: budget.day_eur must not be negative (0 stops all spend)" | the gateway refuses with decision refused_day_cap. The card reads "the day cap cannot fund a call: Answer, and the attempt waits on its own for the UTC day's headroom, or reset the day's count in the console's status panel, or raise the day cap in policy.yaml by a commit." with the state "%s EUR of the day's %s EUR is free" |
 | budget.month_eur | all tasks together per UTC calendar month; the same key in a project's file, projects/<project>.yaml, caps that project's tasks together | 0 stops all spend. A negative one is refused as the day's | the gateway refuses with decision refused_month_cap, the reason ending "; the month cap budget.month_eur in policy.yaml is spent, and only a human resets its count in the console's status panel or raises it by a commit". The card reads "the month cap cannot fund a call: Reset the month's count in the console's status panel, or raise the month cap in policy.yaml by a commit, and answer, or wait for the next UTC month and answer." The project cap, that same key, refuses with decision refused_project_cap, the reason ending "; the project cap budget.month_eur in projects/<project>.yaml is spent, and only a human resets its count in the console's status panel or raises it by a commit"; the card reads "the project's month cap is reached" and its ask "The project's month cap is reached" |
@@ -214,9 +214,11 @@ tool-cap and envelope matrices one row per block.
 | escalation.pool.sessions | the sessions all escalation rungs together may grant in a project per UTC month | 0 and absent read the same: the part takes policy.yaml's figure, there 30 sessions | "the escalation pool leaves room for %s this month" |
 | escalation.pool.agent_time | the agent time all escalation rungs together may extend in a project per UTC month | 0 and absent read the same: the part takes policy.yaml's figure, there 30h | "the escalation pool leaves room for %s this month" |
 | escalation.pool.eur | the money all escalation rungs together may grant in a project per UTC month | 0 and absent read the same: the part takes policy.yaml's figure, there 60 EUR | "the escalation pool leaves room for %s this month" |
-| escalation.card_draw.sessions | the sessions the code and the check-in may draw from the pool for one medium card over its whole life. A small card draws half, a large one one and a half times, sessions rounded up | 0 and absent read the same: the part takes policy.yaml's figure, there 2 sessions | "the card's draw bound leaves room for %s" |
-| escalation.card_draw.agent_time | the agent time the code and the check-in may draw from the pool for one medium card over its whole life, sized with the card | 0 and absent read the same: the part takes policy.yaml's figure, there 1h | "the card's draw bound leaves room for %s" |
-| escalation.card_draw.eur | the money the code and the check-in may draw from the pool for one medium card over its whole life, sized with the card | 0 and absent read the same: the part takes policy.yaml's figure, there 4 EUR | "the card's draw bound leaves room for %s" |
+| escalation.card_draw.sessions | the sessions the code and the check-in may draw from the pool for one card over its whole life | 0 and absent read the same: the part takes policy.yaml's figure, there 2 sessions | "the card's draw bound leaves room for %s" |
+| escalation.card_draw.agent_time | the agent time the code and the check-in may draw from the pool for one card over its whole life | 0 and absent read the same: the part takes policy.yaml's figure, there 1h | "the card's draw bound leaves room for %s" |
+| escalation.card_draw.eur | the money the code and the check-in may draw from the pool for one card over its whole life | 0 and absent read the same: the part takes policy.yaml's figure, there 4 EUR | "the card's draw bound leaves room for %s" |
+| tracks.direct.line_bound | the changed lines, added plus deleted, a direct card plans at most, plus the lines of its opened proofs | 0 is refused: "policy: tracks.direct.line_bound must be positive". Absent tracks block: 600 | past it the supervisor's size trip asks the check-in once whether the card goes on or is replanned |
+| tracks.plan.session_time | the agent time of each planner session; a planning run holds at most 4 | absent and 0 read the same: 20m. A negative time is refused: "policy: tracks.plan.session_time must not be negative" | the session stops at its time, and the planning run asks a human for more room |
 | chat.monthly_eur | the judgment budget: the project's chat task's budget each UTC month, which pays the chat, rung 1, rung 2, the check-in's judgment and the card editor | 0 and absent read the same: the policy's figure, which DefaultChat sets at 10 | a wake reads "the chat of %s stands at its judgment budget of %s EUR: the judgment budget is used up". The board shows "the judgment budget is spent: the chat stands until it is raised or the month turns". A chat call the budget cannot fit meets the gateway's refused_budget |
 | classes.<c>.tools | the gateway tools a task of the class may call: a paid tool with its per-task caps (max_requests, max_eur), a free tool as {} | a tool the class does not list is not allowed at all, which is not a cap of 0. A paid tool's caps are refused at load when not positive | the requests cap: "%s: %d of %d calls used on %s: go on without it", decision refused_tool_requests. The money cap: "%s: %s EUR used and a worst case of %s EUR exceed the cap of %s EUR on %s by %s EUR: go on without it", decision refused_tool_eur |
 | envelope_default | what a project's tasks may commission in the agent cloud without a human: EUR per calendar month (reservations and accrued cost together), the server types, how many servers at once, the longest lease, the largest volume. It is also the most any project file's envelope may set | monthly_eur 0 is refused at load: "envelope_default.monthly_eur must be positive". volume_max_gb 0 means no volumes | "pending human approval %d: the request is beyond the project's envelope (%s). Nothing was created or charged. Poll with resource_request_status (request_id %d); once approved, call commission_server again with the same arguments." with the violation, e.g. "the project already holds %d of its %d servers" or "the reservation of %s EUR on top of %s EUR this month exceeds the envelope's %s EUR a month by %s EUR" |
@@ -247,7 +249,7 @@ person for a card's brief, a card before its session (queued, waiting on
 a human or on its poster) for its label steps and its looks at the issue's images, checked with the hold), the alias (an agent's must be in its classes' `models`, factoryd's
 must be the class's alias for the purpose, or under a typed answer's
 purpose that climbs (`review`, `audit`, `gate-supervisor`, `brief`,
-`title`, `sizing`, `answer-screener`, `thin-issue`) a rung of its answer ladder: that
+`title`, `track`, `answer-screener`, `thin-issue`) a rung of its answer ladder: that
 alias, `big` above `small`, and `premium`; the digest's liveness probe
 stays on `small`; else 403 `refused_capability`),
 the task headroom (else 402 `refused_budget`), the day headroom (else
@@ -256,19 +258,21 @@ the task headroom (else 402 `refused_budget`), the day headroom (else
 `refused_project_cap`). The agent's key names the class's `models`
 only; a purpose's call rides factoryd's token.
 
-The label steps, whose answer is a label alone (purposes `sizing`,
+The label steps, whose answer is a label alone (purposes `track`,
 `answer-screener`, `thin-issue`, `asked-question` and `several-asks`), ask the label model first: Jev, TypeSafe AI's model,
 alias `label`, the one model the gateway calls itself instead of through
 LiteLLM, behind the key `TYPESAFE_AI_KEY` (secret `gateway-tool-keys`).
 policy.yaml's `labels` names it for a purpose with its bounds:
-`labels: {sizing: {bound: 0.7, label_bounds: {small: 0.9}}}` (`bound`
+`labels: {track: {bound: 0.7, label_bounds: {direct: 0.9}}}` (`bound`
 absent reads 0.7). The factory's puts the labels that skip a safeguard
-higher: sizing's `small`, which skips the planner, and the screener's
+higher: the track step's `direct`, which skips the planner, and the screener's
 yes, `"true"` (quoted, a YAML key), which lets the answer through, at 0.9.
 Each bound is a probability above 0 and at most 1, and
-a `label_bounds` key is a label of its step (`small`, `medium`, `large`
-for `sizing`, `true` and `false` for `answer-screener` and `thin-issue`);
-anything else fails the load with a line that names it. A purpose outside
+a `label_bounds` key is a label of its step (`direct` and `plan` for
+`track`, `true` and `false` for `answer-screener` and `thin-issue`);
+anything else fails the load with a line that names it. `labels.sizing`,
+the step the track step replaced, is accepted and read by nothing until
+the policy drops it. A purpose outside
 the five is refused: its answer keeps a text field someone reads, which the label
 model cannot write. `labels` needs the label model's price,
 `prices: {label: {eur_per_million_input_tokens: 0.042}}`, or the load
@@ -283,12 +287,12 @@ its bound, a purpose the policy leaves out, a failed call, a probability
 outside 0 to 1 and a request over 98,304 bytes (32k tokens at the densest
 text's bytes per token, the most Jev reads; not sent) send the same
 question to the class's review model as a typed answer; the `label`
-timeline step names the alias that answered and why, as `label medium p
+timeline step names the alias that answered and why, as `label plan p
 0.55 below 0.70` (a p that reads as its bound at two decimals shows with
 as many more as tell them apart, `p 0.6996 below 0.7000`). The
 screener's yes and no read as its verdicts, `clear` and `suspect`:
-`label clear p 0.85 below 0.90`. The card's line is factoryd's: `sized
-medium, p 0.91` or `sized medium, by big: label small p 0.80 below
+`label clear p 0.85 below 0.90`. The card's line is factoryd's: `track
+plan, p 0.91` or `track plan, by big: label direct p 0.80 below
 0.90`, and for a suspect answer of an outsider `answer 1: suspect, p
 0.98` or `answer 1: suspect, by big: label clear p 0.85 below 0.90`. The
 ask's first line, the question every reader takes, holds these lines
@@ -426,7 +430,11 @@ gateway refuses a client's `thinking` field. It refuses a client's
 `reasoning_effort` and `response_format` the call carries: the aliases
 run with `drop_params`, so a LiteLLM provider config that does not list
 a field drops it unless the call names it, and JSON mode would come back
-as free text. An
+as free text. On the `small` alias the gateway sets `reasoning_effort`
+itself, over what the call sent: `high` for an agent session in a sandbox,
+which codes or explores, and `minimal` for factoryd's own calls, which
+summarise or extract. LiteLLM forwards it to z.ai, and a cut answer's
+`low` rung on `small` thinks at `minimal`. An
 admitted call's answer names the output limit the call got in
 `X-Gateway-Output-Limit`. A reasoning model can think a whole limit
 away, so factoryd's typed calls read why the answer stopped: an answer

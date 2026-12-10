@@ -254,50 +254,10 @@ func TestPushRuleRefusesAMigrationThatRemoves(t *testing.T) {
 	}
 }
 
-// The moved line-bound rule refuses a diff over the bound that no merge
-// with main can fit by name, with the sentence that says to merge main,
-// and passes a fitting diff through unchanged.
-func TestPushRuleFitsOrRefusesTheCardBound(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	dir := t.TempDir()
-	wipRun(t, "init", "-q", "-b", "main", dir)
-	os.WriteFile(filepath.Join(dir, "keep.txt"), []byte("keep\n"), 0o644)
-	base := wipCommit(t, dir, "base")
-
-	big := make([]string, 150)
-	for i := range big {
-		big[i] = "line"
-	}
-	os.WriteFile(filepath.Join(dir, "huge.txt"), []byte(strings.Join(big, "\n")+"\n"), 0o644)
-	over := wipCommit(t, dir, "over the bound")
-	overTree := wipRun(t, "-C", dir, "rev-parse", over+"^{tree}")
-	_, _, err := FitBound(wipGit{}, dir, over, overTree, base, base, base, 100, ruleIdentity, "wip merge")
-	if !errors.Is(err, ErrPushOverBound) {
-		t.Fatalf("FitBound = %v, want the over-bound refusal by name", err)
-	}
-	var refused OverBound
-	if !errors.As(err, &refused) || refused.Over != 50 || refused.Bound != 100 {
-		t.Fatalf("the refusal = %#v, want a typed one of 150 lines against the card's 100-line bound", err)
-	}
-	if !strings.Contains(err.Error(), "Merge main") {
-		t.Fatalf("refusal %q does not say to merge main", err)
-	}
-
-	os.Remove(filepath.Join(dir, "huge.txt"))
-	os.WriteFile(filepath.Join(dir, "own.txt"), []byte("own\n"), 0o644)
-	fitting := wipCommit(t, dir, "fits")
-	fitTree := wipRun(t, "-C", dir, "rev-parse", fitting+"^{tree}")
-	head, guard, err := FitBound(wipGit{}, dir, fitting, fitTree, base, base, base, 100, ruleIdentity, "wip merge")
-	if err != nil || head != fitting || guard != base {
-		t.Fatalf("FitBound = %q, %q, %v; want the fitting diff passed through unchanged", head, guard, err)
-	}
-}
-
 // A tree that already holds main's content is recorded as a merge with the pusher's message.
 // Main's commits stay main's in the diff. A sync that also deletes a path main left alone
 // is the same merge.
-func TestPushRuleRecordsTheSyncAsItsOwnMerge(t *testing.T) {
+func TestSyncMergeRecordsTheSyncAsItsOwnMerge(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		delete bool // the session also deletes gone.txt
@@ -332,12 +292,12 @@ func TestPushRuleRecordsTheSyncAsItsOwnMerge(t *testing.T) {
 			head := wipCommit(t, dir, "the session synced main without its ancestry")
 			tree := wipRun(t, "-C", dir, "rev-parse", head+"^{tree}")
 
-			merged, guard, err := FitBound(wipGit{}, dir, head, tree, p1, p1, m1, 100, ruleIdentity, "wip merge")
+			merged, guard, err := SyncMerge(wipGit{}, dir, head, tree, p1, p1, m1, ruleIdentity, "wip merge")
 			if err != nil {
 				t.Fatal(err)
 			}
 			if merged == head {
-				t.Fatalf("FitBound kept the flat head %s, want the rule's merge", merged)
+				t.Fatalf("SyncMerge kept the flat head %s, want the rule's merge", merged)
 			}
 			if guard != m1 {
 				t.Fatalf("guard = %q, want main's head %s", guard, m1)
@@ -443,8 +403,14 @@ func TestSyncOnMainRestoresMainsContentAFalseSyncDiscarded(t *testing.T) {
 			if strings.Join(files, " ") != tc.files {
 				t.Fatalf("the synced tree's files = %q, want %q", strings.Join(files, " "), tc.files)
 			}
-			if n, err := ChangedLines(wipGit{}, dir, m1, got); err != nil || n != tc.lines {
-				t.Fatalf("the synced tree's lines against main's m1 = %d (%v), want %d", n, err, tc.lines)
+			n := 0
+			for _, row := range strings.Split(wipRun(t, "-C", dir, "diff", "-M", "--numstat", m1, got), "\n") {
+				var added, deleted int
+				fmt.Sscanf(row, "%d\t%d", &added, &deleted)
+				n += added + deleted
+			}
+			if n != tc.lines {
+				t.Fatalf("the synced tree's lines against main's m1 = %d, want %d", n, tc.lines)
 			}
 		})
 	}
@@ -466,23 +432,6 @@ func moveFixture() (base, moved func(dir string)) {
 			os.Remove(filepath.Join(dir, "a", "x.go"))
 			write(dir, "b/x.go", strings.Replace(body.String(), "line 50\n", "line fifty\n", 1))
 		}
-}
-
-// The push rule bills a move by its changed lines as the worker's checkpoint counts it,
-// whatever the repository's diff.renames says.
-func TestChangedLinesCountsAMoveAsTheCheckpointDoes(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	dir := t.TempDir()
-	wipRun(t, "init", "-q", "-b", "main", dir)
-	wipRun(t, "-C", dir, "config", "diff.renames", "false")
-	base, moved := moveFixture()
-	base(dir)
-	from := wipCommit(t, dir, "base")
-	moved(dir)
-	to := wipCommit(t, dir, "move")
-	if n, err := ChangedLines(wipGit{}, dir, from, to); err != nil || n != 2 {
-		t.Fatalf("ChangedLines = %d (%v), want the move's 2 changed lines", n, err)
-	}
 }
 
 // wipServe is the pod's half of the interim push for the tests: it
@@ -1315,7 +1264,7 @@ func TestInterimPushRefusesTooLargeWorkBeforeReadingIt(t *testing.T) {
 			serve.mu.Lock()
 			defer serve.mu.Unlock()
 			if len(serve.msgs) != 0 {
-				t.Fatalf("the pod was messaged %q, want no message: the end push has no size bound, so the agent is not at fault", serve.msgs)
+				t.Fatalf("the pod was messaged %q, want no message: the end push has no line bound, so the agent is not at fault", serve.msgs)
 			}
 			if tip := wipRun(t, "-C", serve.fork, "rev-parse", "refs/heads/factory/t2"); tip != serve.base {
 				t.Fatalf("task branch = %s, want the start alone", tip)
@@ -2204,7 +2153,7 @@ func TestCappedGitTimeoutStartsAfterTheSlot(t *testing.T) {
 }
 
 // A size trip on a session with finished work over the card's bound loses nothing. The
-// interim push lands the whole work, and the stop names the bound, the size and the files
+// interim push lands the whole work, and the stop names the direct track's line bound and the files
 // by their changed lines, largest first.
 func TestSizeTripPushesWorkOverTheBoundInParts(t *testing.T) {
 	runner, objects, serve := wipRig(t, nil,
@@ -2214,10 +2163,10 @@ func TestSizeTripPushesWorkOverTheBoundInParts(t *testing.T) {
 		})
 	store := runner.store.(*fakeStore)
 	tk := store.tasks["t2"]
-	tk.Kind, tk.Size = "agent", "small"
+	tk.Kind = "agent"
 	store.tasks["t2"] = tk
 	version := testPolicyVersion()
-	version.Document.Risk.LargeLines = 1000
+	version.Document.Tracks = &policy.TrackValues{Direct: policy.DirectTrack{LineBound: 300}, Plan: policy.PlanTrack{SessionTime: 20 * time.Minute}}
 	runner.cfg.Policy = func() policy.Version { return version }
 	runner.cfg.PolicyVersion = func(context.Context, int64) (policy.Version, bool, error) { return version, true, nil }
 	chat := &wipChat{order: serve.order, answers: []CheckinResponse{{ToolName: "card_facts"}, wipContinue}}
@@ -2229,7 +2178,7 @@ func TestSizeTripPushesWorkOverTheBoundInParts(t *testing.T) {
 	}
 	tip := wipRun(t, "-C", serve.fork, "rev-parse", "refs/heads/factory/t2")
 	if tip == serve.base {
-		t.Fatal("the task branch holds the start alone: the size bound refused the interim push")
+		t.Fatal("the task branch holds the start alone: the interim push was refused")
 	}
 	if got := wipRun(t, "-C", serve.fork, "diff", "--shortstat", serve.base, tip); !strings.Contains(got, "2 files changed, 370 insertions(+)") {
 		t.Fatalf("the pushed work = %q, want both files whole", got)
@@ -2239,9 +2188,9 @@ func TestSizeTripPushesWorkOverTheBoundInParts(t *testing.T) {
 	}
 	chat.mu.Lock()
 	defer chat.mu.Unlock()
-	want := "the card's diff is 370 changed lines (added plus deleted), over the 300 its size plans, and the work is pushed as the branch's work in progress, its files by changed lines: a.txt 350, b.txt 20"
+	want := "the card's diff is 370 changed lines (added plus deleted), over the 300 of the direct track's line bound, and the work is pushed as the branch's work in progress, its files by changed lines: a.txt 350, b.txt 20"
 	if len(chat.inputs) != 2 || !strings.Contains(chat.inputs[0], want) {
-		t.Fatalf("the ask = %q, want the stop naming the bound, the size and the parts: %q", chat.inputs, want)
+		t.Fatalf("the ask = %q, want the stop naming the bound and the parts: %q", chat.inputs, want)
 	}
 	// the check-in's card_facts tool answers with the facts runner.go built
 	if facts := `"wip_files":[{"path":"a.txt","lines":350},{"path":"b.txt","lines":20}]`; !strings.Contains(chat.inputs[1], facts) {
@@ -2335,331 +2284,6 @@ func (failingGit) RunGit(string, []string, ...string) (string, error) {
 func TestWipPartsListingFailureIsUnread(t *testing.T) {
 	if got := listWipParts(failingGit{}, "dir", "start", "head"); !got.unread {
 		t.Fatalf("parts = %+v, want unread", got)
-	}
-}
-
-// When the line bound refuses a session's end push, factoryd takes the finished work
-// through the interim push once the worker reports the refusal, and the result carries the head.
-func TestEndPushRefusedOverTheBoundTakesTheWorkThroughTheInterimPush(t *testing.T) {
-	runner, objects, serve := wipRig(t, nil, func(dir string) {
-		os.WriteFile(filepath.Join(dir, "b.txt"), []byte(strings.Repeat("b\n", 350)), 0o644)
-	})
-	refused := harness.Event{Kind: harness.EventPushFailed, Time: time.Now(), Detail: map[string]any{"branch": "factory/t2",
-		"error":      ErrPushOverBound.Error() + ": the branch's diff against its merge base is 50 lines over the card's 300-line bound",
-		"over_bound": &harness.OverBound{Over: 50, Bound: 300}}}
-	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil,
-		envLine(refused)+"\n"+overBoundLine(false, "push failed: "+ErrPushOverBound.Error(), 50, 300))
-	if err != nil {
-		t.Fatal(err)
-	}
-	tip := wipRun(t, "-C", serve.fork, "rev-parse", "refs/heads/factory/t2")
-	if tip == serve.base {
-		t.Fatal("the task branch holds the start alone: the refused work died with the pod")
-	}
-	if res.Commit != tip {
-		t.Fatalf("result commit = %q, want the interim head %s", res.Commit, tip)
-	}
-	if n := wipSteps(t, objects, "t2", "wip_pushed"); n != 1 {
-		t.Fatalf("wip_pushed steps = %d, want the one interim push", n)
-	}
-	if want := overBoundNote + " factory/t2 at " + tip; len(res.Findings) < 2 || res.Findings[0] != want || strings.Contains(res.Summary, "interim commit") {
-		t.Fatalf("summary %q, findings %q; want the note as the first finding, not in the summary", res.Summary, res.Findings)
-	}
-}
-
-func pushRefusedOverTheBound() string {
-	return envLine(harness.Event{Kind: harness.EventPushFailed, Time: time.Now(), Detail: map[string]any{"branch": "factory/t2",
-		"error":      ErrPushOverBound.Error() + ": the branch's diff against its merge base is 50 lines over the card's 300-line bound",
-		"over_bound": &harness.OverBound{Over: 50, Bound: 300}}}) + "\n"
-}
-
-// The refusal reaches the interim push whatever the session is doing: when
-// the wall-clock cap has stopped it, the SIGTERM end push the bound refused
-// still ships its work, and the result names where the work sits.
-func TestEndPushRefusedOverTheBoundAfterAStopTakesTheWork(t *testing.T) {
-	runner, _, serve := wipRig(t, nil, func(dir string) {
-		os.WriteFile(filepath.Join(dir, "b.txt"), []byte(strings.Repeat("b\n", 350)), 0o644)
-	})
-	runner.stopWait = 5 * time.Second
-	setDetectors(runner, map[string]int{policy.DetectorNoProgress: 3})
-	setLimits(runner, func(l *policy.Limits) { l.AgentTime = 300 * time.Millisecond })
-	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil,
-		envLine(harness.Event{Kind: harness.EventModelCall, Time: time.Now()})+"\n"+sigtermLogs+pushRefusedOverTheBound()+
-			overBoundLine(false, "push failed: "+ErrPushOverBound.Error(), 50, 300))
-	if err != nil || res.Outcome != OutcomeWallClock {
-		t.Fatalf("result = (%+v, %v), want a wall-clock stop", res, err)
-	}
-	tip := wipRun(t, "-C", serve.fork, "rev-parse", "refs/heads/factory/t2")
-	if tip == serve.base || res.Commit != tip {
-		t.Fatalf("branch %s, result commit %q; want the work shipped at the stop and its head in the result", tip, res.Commit)
-	}
-	if want := overBoundNote + " factory/t2 at " + tip; len(res.Findings) == 0 || res.Findings[0] != want {
-		t.Fatalf("findings = %q, want %q first, for the successor", res.Findings, want)
-	}
-}
-
-// waitChat is a check-in that stays in its conversation until the pod's
-// second /wip ask is answered, or 10 s.
-type waitChat struct {
-	serve *wipServe
-	ready atomic.Bool
-}
-
-func (c *waitChat) Call(context.Context, string, string, CheckinRequest) (CheckinResponse, error) {
-	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
-		c.serve.mu.Lock()
-		n := len(c.serve.commits)
-		c.serve.mu.Unlock()
-		if n >= 2 {
-			c.ready.Store(true)
-			break
-		}
-	}
-	return wipContinue, nil
-}
-
-// A refusal that arrives while a check-in's conversation runs is not
-// waiting behind it, which can take minutes: the work ships at once.
-func TestEndPushRefusedOverTheBoundDuringACheckinTakesTheWork(t *testing.T) {
-	runner, _, serve := wipRig(t, nil,
-		wipEdit("b.txt", "one\n"),
-		func(dir string) { os.WriteFile(filepath.Join(dir, "c.txt"), []byte(strings.Repeat("c\n", 350)), 0o644) })
-	chat := &waitChat{serve: serve}
-	runner.Checkin = chat
-	if _, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil,
-		commands(0, 24)+pushRefusedOverTheBound()+overBoundLine(false, "push failed: "+ErrPushOverBound.Error(), 50, 300)); err != nil {
-		t.Fatal(err)
-	}
-	if !chat.ready.Load() {
-		t.Fatal("the refused work was not shipped while the check-in conversation ran")
-	}
-}
-
-// Work the over-bound push could not take is no silent loss: when the slot
-// stays taken past its bound, the result's first finding says the work was
-// not pushed and why, so the case reads it.
-func TestOverBoundWorkThatCannotBePushedIsSaidOnTheResult(t *testing.T) {
-	runner, _, serve := wipRig(t, nil, func(dir string) {
-		os.WriteFile(filepath.Join(dir, "b.txt"), []byte(strings.Repeat("b\n", 350)), 0o644)
-	})
-	old := wipSlotWait
-	wipSlotWait = 100 * time.Millisecond
-	interimSlot <- struct{}{}
-	t.Cleanup(func() { wipSlotWait = old })
-	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil,
-		pushRefusedOverTheBound()+overBoundLine(false, "push failed: "+ErrPushOverBound.Error(), 50, 300))
-	<-interimSlot
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := overBoundUnpushed + "another interim push held the slot for 100ms"; len(res.Findings) == 0 || res.Findings[0] != want {
-		t.Fatalf("findings = %q, want %q first", res.Findings, want)
-	}
-	if tip := wipRun(t, "-C", serve.fork, "rev-parse", "refs/heads/factory/t2"); tip != serve.base {
-		t.Fatalf("the branch moved to %s although the push could not start", tip)
-	}
-}
-
-// startAtInterimWork puts the task branch at a commit of 350 lines of b.txt
-// over the base, as an earlier session's interim push of over-bound work
-// leaves it, so the session starts there; it answers that head.
-func startAtInterimWork(t *testing.T, serve *wipServe) string {
-	t.Helper()
-	os.WriteFile(filepath.Join(serve.seed, "b.txt"), []byte(strings.Repeat("b\n", 350)), 0o644)
-	head := wipCommit(t, serve.seed, "interim work")
-	wipRun(t, "-C", serve.seed, "push", "-q", "-f", serve.fork, head+":refs/heads/factory/t2")
-	serve.hub.mu.Lock()
-	defer serve.hub.mu.Unlock()
-	serve.hub.branches = map[string]string{"factory/t2": head}
-	return head
-}
-
-// A session that starts at an over-bound interim head and adds nothing ends with the result
-// pointing at that start, so the successor continues the work instead of starting from main.
-func TestOverBoundStartWithNothingNewKeepsThePointerToTheWork(t *testing.T) {
-	runner, _, serve := wipRig(t, nil)
-	head := startAtInterimWork(t, serve)
-	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil,
-		pushRefusedOverTheBound()+overBoundLine(false, "push failed: "+ErrPushOverBound.Error(), 50, 300))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if tip := wipRun(t, "-C", serve.fork, "rev-parse", "refs/heads/factory/t2"); tip != head {
-		t.Fatalf("the branch moved to %s, want the start %s kept", tip, head)
-	}
-	if want := overBoundNote + " factory/t2 at " + head; res.Commit != head || len(res.Findings) == 0 || res.Findings[0] != want {
-		t.Fatalf("commit %q, findings %q; want the start %s and %q first", res.Commit, res.Findings, head, want)
-	}
-}
-
-// After a stop the worker has the pod's grace, less a margin for its result line, to hand
-// the refused work over. When the grace runs out the asks end at that bound with the reason,
-// and the result line is read.
-func TestOverBoundAskEndsWhenTheStoppedPodsGraceRunsOut(t *testing.T) {
-	runner, _, serve := wipRig(t, nil, func(dir string) {
-		os.WriteFile(filepath.Join(dir, "b.txt"), []byte(strings.Repeat("b\n", 350)), 0o644)
-	})
-	serve.wipStatus = http.StatusInternalServerError
-	runner.grace = 5200 * time.Millisecond
-	runner.stopWait = 20 * time.Second
-	runner.tick = 20 * time.Millisecond
-	setLimits(runner, func(l *policy.Limits) { l.AgentTime = 300 * time.Millisecond })
-	summary := "push failed: " + ErrPushOverBound.Error()
-	start := time.Now()
-	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil,
-		envLine(harness.Event{Kind: harness.EventModelCall, Time: time.Now()})+"\n"+sigtermLogs+pushRefusedOverTheBound()+overBoundLine(false, summary, 50, 300))
-	if err != nil || res.Outcome != OutcomeWallClock {
-		t.Fatalf("result = (%+v, %v), want a wall-clock stop", res, err)
-	}
-	if took := time.Since(start); took > 3*time.Second {
-		t.Fatalf("the session took %s: the asks ran past the grace", took)
-	}
-	want := []string{overBoundUnpushed + "the time left for the push ran out before the pod handed the work over", "the stopped worker reported: " + summary}
-	if !slices.Equal(res.Findings, want) {
-		t.Fatalf("findings = %q, want %q", res.Findings, want)
-	}
-}
-
-// successorObjective is the objective the real Successor files for a card
-// whose close carried findings, packed as the workflow packs them.
-func successorObjective(t *testing.T, findings []string) string {
-	t.Helper()
-	r, store, _, _, _ := newRetryRig(t)
-	packed, _ := packCardLines(slices.Clone(findings))
-	id := SuccessorID("t-a")
-	_, err := r.Successor(context.Background(), SuccessorInput{TaskID: "t-a", Findings: packed})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return store.tasks[id].Objective
-}
-
-// asSuccessor makes the rig's card t2 a successor with objective.
-func asSuccessor(runner *Runner, objective string) {
-	store := runner.store.(*fakeStore)
-	card := store.tasks["t2"]
-	card.Source, card.Objective = SourceSuccessor, objective
-	store.tasks["t2"] = card
-}
-
-// A successor that ends over the line bound again escalates to a human with the line
-// count against the bound, where the work is and the cut. When the push did not land,
-// the case says the work is not on the branch and why, with its error scrubbed.
-func TestSecondOverBoundEndOpensACase(t *testing.T) {
-	refusal := "push failed: " + ErrPushOverBound.Error() + ": the branch's diff against its merge base is 50 lines over the card's 300-line bound; merge main, run the checks, and push again"
-	first := []string{overBoundNote + " factory/t1 at c7", "previous session ended without a pushed commit: " + refusal}
-	t.Run("first", func(t *testing.T) {
-		runner, _, serve := wipRig(t, nil)
-		startAtInterimWork(t, serve)
-		res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil, pushRefusedOverTheBound()+overBoundLine(false, refusal, 50, 300))
-		if err != nil || res.Outcome != OutcomeNoPush || res.Reason != "" {
-			t.Fatalf("result = (%+v, %v), want the no_push the workflow closes into a successor", res, err)
-		}
-	})
-	t.Run("second", func(t *testing.T) {
-		runner, _, serve := wipRig(t, nil)
-		head := startAtInterimWork(t, serve)
-		asSuccessor(runner, successorObjective(t, first))
-		res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil, pushRefusedOverTheBound()+overBoundLine(false, refusal, 50, 300))
-		if err != nil {
-			t.Fatal(err)
-		}
-		want := "This card continues work an earlier card left over its line bound, and its session ended over the bound again: " +
-			"350 changed lines against the card's 300-line bound, on factory/t2 at " + head + ". Cut the work into cards that each fit the bound. No further successor is filed."
-		if res.Outcome != OutcomeEscalate || res.Reason != want {
-			t.Fatalf("result = %+v, want the escalation %q", res, want)
-		}
-	})
-	t.Run("second, not pushed", func(t *testing.T) {
-		runner, _, serve := wipRig(t, nil, func(dir string) {
-			os.WriteFile(filepath.Join(dir, "b.txt"), []byte(strings.Repeat("b\n", 350)), 0o644)
-		})
-		serve.wipStatus = http.StatusInternalServerError
-		serve.wipBody = "fetch https://user:pass@host/x failed; Authorization: Bearer abcdefghijklmnopqrstuvwx"
-		asSuccessor(runner, successorObjective(t, first))
-		res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil, pushRefusedOverTheBound()+overBoundLine(false, refusal, 50, 300))
-		if err != nil {
-			t.Fatal(err)
-		}
-		lead := "This card continues work an earlier card left over its line bound, and its session ended over the bound again: " +
-			"350 changed lines against the card's 300-line bound, but the work is not on factory/t2: it was not pushed (the ask of the pod failed: worker answered 500: "
-		tail := "). Cut the work into cards that each fit the bound. No further successor is filed."
-		if res.Outcome != OutcomeEscalate || !strings.HasPrefix(res.Reason, lead) || !strings.HasSuffix(res.Reason, tail) {
-			t.Fatalf("result = %+v, want the escalation %q…%q", res, lead, tail)
-		}
-		if strings.Contains(res.Reason, "pass@") || strings.Contains(res.Reason, "abcdefghijklmnopqrstuvwx") {
-			t.Fatalf("reason = %q, want the userinfo and the bearer masked", res.Reason)
-		}
-	})
-}
-
-// With nothing new on an over-bound start, the result points at the start. A first card
-// closes into a successor that continues it, and the successor's first such session already
-// asks a human to cut the work, before any session cap.
-func TestNothingNewOnAnOverBoundStartEndsInTheLineageCase(t *testing.T) {
-	summary := "no changes to push; " + ErrPushOverBound.Error() + ": the branch's diff against its merge base is 50 lines over the card's 300-line bound. " +
-		"Merge main, run the checks, and push again. If the merge cannot fit, the card closes into a successor"
-	run := func(t *testing.T, objective string) (SessionResult, string) {
-		t.Helper()
-		runner, _, serve := wipRig(t, nil)
-		head := startAtInterimWork(t, serve)
-		serve.hub.mu.Lock()
-		serve.hub.committers = map[string]string{head: wipEmail}
-		serve.hub.mu.Unlock()
-		if objective != "" {
-			asSuccessor(runner, objective)
-		}
-		res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil, overBoundLine(true, summary, 50, 300))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return res, head
-	}
-	first, head := run(t, "")
-	note := overBoundNote + " factory/t2 at " + head
-	if first.Outcome != OutcomeNoPush || first.Commit != head || first.Summary != summary || len(first.Findings) == 0 || first.Findings[0] != note {
-		t.Fatalf("the first card's result = %+v; want no_push at the start %s with %q first, which the workflow closes into a successor", first, head, note)
-	}
-	second, head := run(t, successorObjective(t, first.Findings))
-	want := "This card continues work an earlier card left over its line bound, and its session ended over the bound again: " +
-		"350 changed lines against the card's 300-line bound, on factory/t2 at " + head + ". Cut the work into cards that each fit the bound. No further successor is filed."
-	if second.Outcome != OutcomeEscalate || second.Reason != want {
-		t.Fatalf("the successor's result = %+v, want the escalation %q", second, want)
-	}
-}
-
-// Once factoryd holds the bundle, the pod's grace no longer bounds its push. A slot held
-// past the ask's deadline delays the push, which then lands and the result reads its head.
-func TestOverBoundBundleInHandOutlivesThePodsGrace(t *testing.T) {
-	runner, _, serve := wipRig(t, nil, func(dir string) {
-		os.WriteFile(filepath.Join(dir, "b.txt"), []byte(strings.Repeat("b\n", 350)), 0o644)
-	})
-	handOver := 3 * time.Second
-	runner.grace = 5200 * time.Millisecond
-	runner.askMargin = runner.grace - handOver
-	runner.stopWait = 20 * time.Second
-	runner.tick = 20 * time.Millisecond
-	setLimits(runner, func(l *policy.Limits) { l.AgentTime = 300 * time.Millisecond })
-	interimSlot <- struct{}{}
-	runner.kube.(*fakeKube).onCreatePod = func() {
-		go func() {
-			for !slices.Contains(serve.order.all(), "wip") {
-				time.Sleep(10 * time.Millisecond)
-			}
-			// the ask began after the stop, so its deadline is past this far on
-			time.Sleep(handOver)
-			<-interimSlot
-		}()
-	}
-	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil,
-		envLine(harness.Event{Kind: harness.EventModelCall, Time: time.Now()})+"\n"+sigtermLogs+pushRefusedOverTheBound()+
-			overBoundLine(false, "push failed: "+ErrPushOverBound.Error(), 50, 300))
-	if err != nil || res.Outcome != OutcomeWallClock {
-		t.Fatalf("result = (%+v, %v), want a wall-clock stop", res, err)
-	}
-	tip := wipRun(t, "-C", serve.fork, "rev-parse", "refs/heads/factory/t2")
-	if want := overBoundNote + " factory/t2 at " + tip; tip == serve.base || res.Commit != tip || len(res.Findings) == 0 || res.Findings[0] != want {
-		t.Fatalf("branch %s, commit %q, findings %q; want the work pushed after the slot came free and %q first", tip, res.Commit, res.Findings, want)
 	}
 }
 
@@ -3147,42 +2771,6 @@ func TestAnInterimPushLeavesABranchAnotherPushMoved(t *testing.T) {
 	}
 	if tip := forkTip(serve); tip != "" {
 		t.Fatalf("task branch = %q, want none", tip)
-	}
-}
-
-// When the end push is refused over the line bound while a commit's ask is in flight,
-// factoryd's own ask waits for it and lands the finished work.
-func TestAnOverBoundEndWithACommitsAskInFlightLandsTheFinishedWork(t *testing.T) {
-	runner, objects, serve := commitRig(t, 0, nil, func(dir string) {
-		os.WriteFile(filepath.Join(dir, "b.txt"), []byte(strings.Repeat("b\n", 350)), 0o644)
-	})
-	// the log follower hands the refusal to factoryd's handler once the gate
-	// opens
-	gate := runner.kube.(*fakeKube).gate
-	alone := yieldHold(t, serve, func() bool {
-		select {
-		case <-gate:
-			return true
-		default:
-			return false
-		}
-	}, http.StatusServiceUnavailable)
-	awaitThen(t, runner, "the commit's ask", func() bool { return wipAsks(serve) == 1 }, nil)
-
-	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil,
-		checkpointLine(agentHead(1))+gateLogs+pushRefusedOverTheBound()+overBoundLine(false, "push failed: "+ErrPushOverBound.Error(), 50, 300))
-	if err != nil {
-		t.Fatal(err)
-	}
-	tip := forkTip(serve)
-	if want := overBoundNote + " factory/t2 at " + tip; tip == serve.base || res.Commit != tip || len(res.Findings) == 0 || res.Findings[0] != want {
-		t.Fatalf("result = %+v, branch at %s; want the finished work landed and named", res, tip)
-	}
-	if n, failed := wipSteps(t, objects, "t2", "wip_pushed"), wipSteps(t, objects, "t2", "wip_push_failed"); n != 1 || failed != 0 {
-		t.Fatalf("wip_pushed = %d, wip_push_failed = %d; want the finished work's push alone", n, failed)
-	}
-	if n := wipAsks(serve); n != 2 || !alone() {
-		t.Fatalf("the pod saw %d /wip asks, factoryd's own alone %v; want it after the commit's answer", n, alone())
 	}
 }
 
@@ -3683,24 +3271,6 @@ func TestACommitsLandingBoundStartsWithTheBundleInHand(t *testing.T) {
 	}
 	if n, failed := wipSteps(t, objects, "t2", "wip_pushed"), wipSteps(t, objects, "t2", "wip_push_failed"); n != 1 || failed != 0 {
 		t.Fatalf("wip_pushed = %d, wip_push_failed = %d; want the landing within the bound it took with the bundle", n, failed)
-	}
-}
-
-// A line-bound refusal of a session that added nothing to its start, after
-// its commit's push landed: the work on the branch is the push it landed,
-// which the result names.
-func TestAnOverBoundEndWithNothingNewNamesTheLandedPush(t *testing.T) {
-	runner, objects, serve := commitRig(t, 0, nil, wipEdit("b.txt", "one\n"))
-	awaitThen(t, runner, "the commit's push", func() bool { return wipSteps(t, objects, "t2", "wip_pushed") == 1 }, nil)
-
-	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil,
-		checkpointLine(agentHead(1))+gateLogs+overBoundLine(true, "no changes to push; "+ErrPushOverBound.Error()+": the branch's diff against its merge base is 1 line over the card's 0-line bound", 1, 0))
-	if err != nil {
-		t.Fatal(err)
-	}
-	tip := forkTip(serve)
-	if want := overBoundNote + " factory/t2 at " + tip; tip == serve.base || res.Commit != tip || len(res.Findings) == 0 || res.Findings[0] != want {
-		t.Fatalf("result = %+v, branch at %s; want the landed push named as the work", res, tip)
 	}
 }
 

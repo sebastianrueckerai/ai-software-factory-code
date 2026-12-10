@@ -43,13 +43,18 @@ type digestRig struct {
 func newDigestRig(change func(*Task)) digestRig {
 	store := newFakeStore()
 	objects := &fakeObjectStore{}
-	card := Task{ID: "t1410", Kind: "agent", Repository: "sf/app", IssueNumber: 1410, Source: "webhook", Status: "running",
-		Size: "medium", BudgetEUR: 5, CreatedAt: digestStart}
+	card := Task{ID: "t1410", Kind: "agent", Repository: "sf/app", IssueNumber: 1410, Source: "webhook", Status: "running", Track: policy.TrackDirect,
+		BudgetEUR: 5, CreatedAt: digestStart}
 	if change != nil {
 		change(&card)
 	}
 	store.tasks[card.ID] = card
-	return digestRig{r: &Runner{store: store, objects: objects, cfg: testRunnerConfig(), now: func() time.Time { return digestStart },
+	// the card holds the direct track's budget, 5 EUR
+	cfg := testRunnerConfig()
+	v := cfg.Policy()
+	v.Document.Budget.TaskDefaultEUR = 5
+	cfg.Policy = func() policy.Version { return v }
+	return digestRig{r: &Runner{store: store, objects: objects, cfg: cfg, now: func() time.Time { return digestStart },
 		timeline: &Timeline{Objects: objects, Events: store, Store: store},
 		forgejo:  &Forgejo{BaseURL: "http://forgejo.test", BotUser: "factory-agent", HTTP: &http.Client{Transport: notFoundTrips{}}}},
 		store: store, tl: &Timeline{Objects: objects}}
@@ -115,6 +120,7 @@ func skeletonRig(t *testing.T) digestRig {
 		c.Status, c.Gate, c.SpentEUR = "in-review", GateApproval, 4.92
 	})
 	v := testPolicyVersion()
+	v.Document.Budget.TaskDefaultEUR = 5
 	v.Projects["app"] = policy.ProjectConfig{Repository: "sf/app", Waits: &policy.Waits{NoPushSessions: 2}}
 	g.r.cfg.Policy = func() policy.Version { return v }
 	g.store.tasks["t1344"] = Task{ID: "t1344", Kind: "agent", Repository: "sf/app", IssueNumber: 1344, Track: policy.TrackPlan, PlanName: "session-metrics"}
@@ -479,10 +485,6 @@ func TestCardDigestFlagsTheOtherPatterns(t *testing.T) {
 			g.event(0, EventCardCreated, FactoryDecider, map[string]any{"by": "sebastian", "issue": 1410, "budget_eur": 7.0})
 		}, []DigestFlag{{"budget_moved_no_event", "9.00 EUR not 7.00 EUR"}}},
 		{"a human card, which spends no budget", func(c *Task) { c.Kind, c.BudgetEUR = "human", 0 }, nil, nil},
-		{"a budget the size gate moved on a card filed before the rows recorded it", func(c *Task) { c.Size, c.BudgetEUR = "small", 5 }, func(t *testing.T, g digestRig) {
-			g.event(1, EventCardFunded, FactoryDecider, map[string]any{"size": "small", "from_eur": 5.0, "to_eur": 4.0, "amount_eur": -1.0, "by": "size gate"})
-			g.event(2, EventCardFunded, "sebastian", map[string]any{"amount_eur": 1.0})
-		}, nil},
 		{"a budget a fund and an extend moved", func(c *Task) { c.BudgetEUR = 7.5 }, func(t *testing.T, g digestRig) {
 			g.event(5, EventCardFunded, "sebastian", map[string]any{"amount_eur": 2.0})
 			g.event(6, EventCardExtended, "sebastian", map[string]any{"sessions": 1, "amount_eur": 0.5})
@@ -832,7 +834,7 @@ func TestWaitOverBoundOnAQueuedCard(t *testing.T) {
 	if got := g.digest(t).Flags; len(got) != 0 {
 		t.Fatalf("Flags at 1 h 30 m under the default = %v, want none", got)
 	}
-	v := testPolicyVersion()
+	v := g.r.cfg.Policy()
 	v.Projects["app"] = policy.ProjectConfig{Repository: "sf/app", Waits: &policy.Waits{Queued: time.Hour}}
 	g.r.cfg.Policy = func() policy.Version { return v }
 	if d := g.digest(t); d.Waits.Queued != time.Hour || !slices.Equal(d.Flags, want) {

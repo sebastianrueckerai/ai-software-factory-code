@@ -60,16 +60,16 @@ func factInt(t *testing.T, f map[string]any, key string) int {
 	return int(n)
 }
 
-// The merge decision's snapshot records the card's size, the bound it planned
-// under, the policy version and the counted lines, one row per card and head
-// on either path. A card counts above its bound once.
-func TestDivideConquerGateSizeFacts(t *testing.T) {
+// The merge decision's snapshot records the card's line bound under the
+// policy the gates read, the policy version and the counted lines, one row
+// per card and head on either path. A card counts above its bound once.
+func TestDivideConquerGateBoundFacts(t *testing.T) {
 	s := metricsStore(t)
 
 	over := gateTask
-	over.ID, over.Size, over.IssueNumber = "t-over", "small", 41
+	over.ID, over.IssueNumber = "t-over", 41
 	ro, _, _ := gateFactsRunner(t, s, over, &gateForgejo{})
-	out := GateResults{Policy: PolicyGate{LargeLines: 1000, PolicyVersion: 7, Files: 4, Insertions: 281, Deletions: 20}}
+	out := GateResults{Policy: PolicyGate{Bound: 300, PolicyVersion: 7, Files: 4, Insertions: 281, Deletions: 20}}
 	// a retried head records its reading once; the decision's fall from
 	// the automatic merge to a human's approval keeps it too
 	for i := 0; i < 2; i++ {
@@ -77,14 +77,14 @@ func TestDivideConquerGateSizeFacts(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	in := GateResults{Policy: PolicyGate{LargeLines: 1000, PolicyVersion: 7, Files: 2, Insertions: 150, Deletions: 150}}
+	in := GateResults{Policy: PolicyGate{Bound: 300, PolicyVersion: 7, Files: 2, Insertions: 150, Deletions: 150}}
 	if _, err := execActivity(t, ro, ActivityRequestApproval, "t-over",
 		ApprovalInput{PR: PullRequest{Number: 9}, Commit: "h2", Gates: in}); err != nil {
 		t.Fatal(err)
 	}
 
 	within := gateTask
-	within.ID, within.Size, within.IssueNumber = "t-within", "small", 42
+	within.ID, within.IssueNumber = "t-within", 42
 	rw, _, _ := gateFactsRunner(t, s, within, &gateForgejo{})
 	if _, err := execActivity(t, rw, ActivityAutoMergeNote, "t-within", int64(9), "h3", in, Review{}); err != nil {
 		t.Fatal(err)
@@ -98,8 +98,8 @@ func TestDivideConquerGateSizeFacts(t *testing.T) {
 	if h1["head"] != "h1" || h1["gate"] != GateMerge || h1["decision"] != policy.OutcomeAuto {
 		t.Fatalf("h1 = %v, want the automatic merge's reading at the merge gate", h1)
 	}
-	if h1["size"] != "small" || factInt(t, h1, "bound") != 300 {
-		t.Fatalf("h1 = %v, want size small and bound 300: the small bound, not large_lines 1000", h1)
+	if _, found := h1["size"]; found || factInt(t, h1, "bound") != 300 {
+		t.Fatalf("h1 = %v, want bound 300 and no size", h1)
 	}
 	if factInt(t, h1, "policy_version") != 7 || factInt(t, h1, "files") != 4 || factInt(t, h1, "insertions") != 281 || factInt(t, h1, "deletions") != 20 {
 		t.Fatalf("h1 = %v, want policy 7 and the gate's counts: 4 files, 281 added, 20 deleted", h1)
@@ -127,7 +127,7 @@ func TestDivideConquerMergedLineFacts(t *testing.T) {
 
 	// one card: a head abandoned for a newer one, which merges
 	card := gateTask
-	card.ID, card.Size, card.IssueNumber = "t-heads", "small", 43
+	card.ID, card.IssueNumber = "t-heads", 43
 	r, store, objects := gateFactsRunner(t, s, card, &gateForgejo{merged: true, mergedBy: MergeUser, head: "h2", mergeCommit: "m2"})
 	g := GateResults{Policy: PolicyGate{PolicyVersion: 7, Files: 3, Insertions: 40, Deletions: 10}}
 	if _, err := execActivity(t, r, ActivityRequestApproval, "t-heads",
@@ -147,7 +147,7 @@ func TestDivideConquerMergedLineFacts(t *testing.T) {
 
 	// another card: a human merged it in Forgejo without factoryd's gate
 	external := gateTask
-	external.ID, external.Size, external.IssueNumber = "t-human", "small", 44
+	external.ID, external.IssueNumber = "t-human", 44
 	rh, _, _ := gateFactsRunner(t, s, external, &gateForgejo{merged: true, mergedBy: "alice", head: "h9", mergeCommit: "m9"})
 	if _, err := execActivity(t, rh, ActivityMerge, "t-human", int64(9), "h9", "alice", "h9", []string{}); err != nil {
 		t.Fatal(err)
@@ -172,24 +172,21 @@ func TestDivideConquerMergedLineFacts(t *testing.T) {
 	}
 }
 
-// A recorded snapshot never moves when the card or the policy changes. A retry
+// A recorded snapshot never moves when the policy changes. A retry
 // of the head meets its identity, and a store that refuses the row is logged
 // while the decision stands.
 func TestDivideConquerGateSnapshotRetries(t *testing.T) {
 	s := metricsStore(t)
 	card := gateTask
-	card.ID, card.Size, card.IssueNumber = "t-snap", "small", 45
-	r, store, _ := gateFactsRunner(t, s, card, &gateForgejo{})
-	first := GateResults{Policy: PolicyGate{PolicyVersion: 7, Files: 4, Insertions: 120, Deletions: 30}}
+	card.ID, card.IssueNumber = "t-snap", 45
+	r, _, _ := gateFactsRunner(t, s, card, &gateForgejo{})
+	first := GateResults{Policy: PolicyGate{Bound: 300, PolicyVersion: 7, Files: 4, Insertions: 120, Deletions: 30}}
 	if _, err := execActivity(t, r, ActivityAutoMergeNote, "t-snap", int64(9), "h1", first, Review{}); err != nil {
 		t.Fatal(err)
 	}
 
-	// the card is re-sized and a new policy is pinned: 2000 large_lines
-	task := store.tasks["t-snap"]
-	task.Size = "large"
-	store.tasks["t-snap"] = task
-	newer := GateResults{Policy: PolicyGate{LargeLines: 2000, PolicyVersion: 8, Files: 6, Insertions: 900, Deletions: 900}}
+	// a new policy is pinned: a line bound of 2000
+	newer := GateResults{Policy: PolicyGate{Bound: 2000, PolicyVersion: 8, Files: 6, Insertions: 900, Deletions: 900}}
 	for _, head := range []string{"h1", "h2"} {
 		if _, err := execActivity(t, r, ActivityAutoMergeNote, "t-snap", int64(9), head, newer, Review{}); err != nil {
 			t.Fatal(err)
@@ -200,13 +197,13 @@ func TestDivideConquerGateSnapshotRetries(t *testing.T) {
 	if len(facts) != 2 {
 		t.Fatalf("facts = %d rows, want 2: the retried head once, the new head anew", len(facts))
 	}
-	if facts[0]["head"] != "h1" || facts[0]["size"] != "small" || factInt(t, facts[0], "bound") != 300 ||
+	if facts[0]["head"] != "h1" || factInt(t, facts[0], "bound") != 300 ||
 		factInt(t, facts[0], "policy_version") != 7 || factInt(t, facts[0], "insertions") != 120 {
-		t.Fatalf("h1 = %v, want its first reading: small, bound 300, policy 7, 120 added", facts[0])
+		t.Fatalf("h1 = %v, want its first reading: bound 300, policy 7, 120 added", facts[0])
 	}
-	if facts[1]["head"] != "h2" || facts[1]["size"] != "large" || factInt(t, facts[1], "bound") != 2000 ||
+	if facts[1]["head"] != "h2" || factInt(t, facts[1], "bound") != 2000 ||
 		factInt(t, facts[1], "policy_version") != 8 || factInt(t, facts[1], "insertions") != 900 {
-		t.Fatalf("h2 = %v, want the new reading: large, bound 2000, policy 8, 900 added", facts[1])
+		t.Fatalf("h2 = %v, want the new reading: bound 2000, policy 8, 900 added", facts[1])
 	}
 
 	// a store that refuses the fact: logged, the decision stands

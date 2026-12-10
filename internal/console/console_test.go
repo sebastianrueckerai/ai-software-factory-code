@@ -2357,7 +2357,7 @@ func TestPagesRequireASession(t *testing.T) {
 func TestPostWithoutCSRFTokenIsRefused(t *testing.T) {
 	r := newRig(t)
 	ck, s := r.loggedIn(t)
-	form := url.Values{"title": {"x"}, "track": {"direct"}, "project": {"ai-software-factory-code"}, "body": {"Do the thing.\n\nAcceptance:\n- It works\n"}, "size": {"small"}}
+	form := url.Values{"title": {"x"}, "track": {"direct"}, "project": {"ai-software-factory-code"}, "body": {"Do the thing.\n\nAcceptance:\n- It works\n"}}
 	for name, tok := range map[string]string{"missing": "", "wrong": "nope"} {
 		f := url.Values{}
 		for k, v := range form {
@@ -2678,28 +2678,24 @@ func TestNewTaskFilesTheIssueAsTheHumanWithTheTrackLabel(t *testing.T) {
 	}
 	// each track files its label: direct agent, plan plan, human human
 	for _, tc := range []struct {
-		project, track, priority, body, size string
-		labels                               []any
+		project, track, priority, body string
+		labels                         []any
 	}{
-		{"ai-software-factory-code", "direct", "", "details\n\nAcceptance:\n- It works", "small", []any{1.0}},
-		{"ai-software-factory-code", "human", "priority/p1", "details", "", []any{2.0, 7.0}},
-		{"linkshort", "plan", "", "details\n\nAcceptance:\n- It works", "small", []any{24.0}},
-		{"linkshort", "direct", "", "details", "", []any{21.0}},
-		{"linkshort", "human", "", "details", "", []any{22.0}},
+		{"ai-software-factory-code", "direct", "", "details\n\nAcceptance:\n- It works", []any{1.0}},
+		{"ai-software-factory-code", "human", "priority/p1", "details", []any{2.0, 7.0}},
+		{"linkshort", "plan", "", "details\n\nAcceptance:\n- It works", []any{24.0}},
+		{"linkshort", "direct", "", "details", []any{21.0}},
+		{"linkshort", "human", "", "details", []any{22.0}},
 	} {
-		wantBody := tc.body
-		if tc.size != "" {
-			wantBody += "\n\n```card\nsize: " + tc.size + "\n```"
-		}
 		r.fg.issues, r.fg.calls = nil, nil
 		rec := r.do(post("/tasks", url.Values{"csrf": {s.csrf}, "project": {tc.project}, "title": {" Fix the cache "}, "body": {tc.body},
-			"track": {tc.track}, "priority": {tc.priority}, "size": {tc.size}}), ck)
+			"track": {tc.track}, "priority": {tc.priority}}), ck)
 		if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/?project="+tc.project {
 			t.Fatalf("%s %s: POST /tasks = %d to %q: %s", tc.project, tc.track, rec.Code, rec.Header().Get("Location"), rec.Body)
 		}
 		got := r.fg.issues[0]
-		if got["title"] != "Fix the cache" || got["body"] != wantBody || fmt.Sprint(got["labels"]) != fmt.Sprint(tc.labels) {
-			t.Errorf("%s %s: issue %v, want labels %v and body %q", tc.project, tc.track, got, tc.labels, wantBody)
+		if got["title"] != "Fix the cache" || got["body"] != tc.body || fmt.Sprint(got["labels"]) != fmt.Sprint(tc.labels) {
+			t.Errorf("%s %s: issue %v, want labels %v and body %q", tc.project, tc.track, got, tc.labels, tc.body)
 		}
 		for _, call := range r.fg.calls {
 			if !strings.HasSuffix(call, " Bearer access-1") {
@@ -2730,53 +2726,6 @@ func TestNewTaskFilesTheIssueAsTheHumanWithTheTrackLabel(t *testing.T) {
 		if rec := r.do(post("/tasks", tc.form), ck); rec.Code != http.StatusBadRequest || rec.Body.String() != tc.want || len(r.fg.issues) != 0 {
 			t.Errorf("%s: %d %q, want 400 %q and no issue", name, rec.Code, rec.Body, tc.want)
 		}
-	}
-}
-
-// Stage 16 item 3.7: the form asks for a size; a sized card's issue ends
-// with its line "Size: <size>", which intake reads for the budget, and its
-// event names the size.
-func TestNewTaskSize(t *testing.T) {
-	r, ev := newRigWithEvents(t)
-	ck, s := r.loggedIn(t)
-	form := r.do(httptest.NewRequest(http.MethodGet, "/tasks/new", nil), ck).Body.String()
-	want := `<select id="size" name="size">
-<option value="">none</option>
-<option value="small">small</option>
-<option value="medium">medium</option>
-<option value="large">large</option>
-</select>`
-	if !strings.Contains(form, want) {
-		t.Fatalf("form lacks the size select %q: %s", want, form)
-	}
-	file := func(size, track, body string) *httptest.ResponseRecorder {
-		r.fg.issues = nil
-		return r.do(post("/tasks", url.Values{"csrf": {s.csrf}, "project": {"ai-software-factory-code"}, "title": {"Fix the cache"},
-			"body": {body}, "track": {track}, "size": {size}}), ck)
-	}
-	for _, tt := range []struct{ size, track, body, wantBody string }{
-		{"large", "direct", "details\n\nAcceptance:\n- It works", "details\n\nAcceptance:\n- It works\n\n```card\nsize: large\n```"},
-		{"", "human", "details", "details"},
-	} {
-		before := ev.count()
-		if rec := file(tt.size, tt.track, tt.body); rec.Code != http.StatusSeeOther {
-			t.Fatalf("size %q: POST /tasks = %d: %s", tt.size, rec.Code, rec.Body)
-		}
-		if len(r.fg.issues) != 1 || r.fg.issues[0]["body"] != tt.wantBody {
-			t.Fatalf("size %q: issues %v, want one with body %q", tt.size, r.fg.issues, tt.wantBody)
-		}
-		detail := map[string]any{"track": tt.track, "title": "Fix the cache"}
-		if tt.size != "" {
-			detail["size"] = tt.size
-		}
-		checkRows(t, ev, before, wantRow{kind: factoryd.EventCardFiled, repo: "sf/code", detail: detail})
-	}
-	before := ev.count()
-	if rec := file("giant", "direct", "details"); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "Use small, medium or large.") {
-		t.Fatalf("size giant: POST /tasks = %d: %s", rec.Code, rec.Body)
-	}
-	if len(r.fg.issues) != 0 || ev.count() != before {
-		t.Fatalf("size giant filed %v and left %d rows", r.fg.issues, ev.count()-before)
 	}
 }
 

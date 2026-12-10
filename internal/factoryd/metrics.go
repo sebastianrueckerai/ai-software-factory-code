@@ -122,14 +122,6 @@ type ChatWork struct {
 	Weeks       [7]float64 `json:"weeks"`
 }
 
-// SizeFigure is one card size's figure of a divide-and-conquer panel:
-// the window value, the previous window's and the spark, keyed by the
-// policy's card size (small, medium, large).
-type SizeFigure struct {
-	Size   string `json:"size"`
-	Figure Figure `json:"figure"`
-}
-
 // NamedCount is one bucket of a typed distribution: how many of the
 // window's things carry this name. Session ends name session outcomes,
 // replans name replan origins (person, cut, round) and plans by rounds
@@ -150,13 +142,12 @@ type NamedFigure struct {
 	Figure Figure `json:"figure"`
 }
 
-// SizeIntercept is one size's fixed euros per card: the intercept of an
-// ordinary least squares of actual euros on changed lines across the
-// window's merged cards of that size. Available false means the fit is
-// undefined — too few cards, or changed lines without variance — never
-// zero. Cards is the fit's sample size.
-type SizeIntercept struct {
-	Size      string  `json:"size"`
+// Intercept is the fixed euros per card: the intercept of an ordinary
+// least squares of actual euros on changed lines across the window's
+// measured merged cards. Available false means the fit is undefined —
+// too few cards, or changed lines without variance — never zero. Cards
+// is the fit's sample size.
+type Intercept struct {
 	EUR       float64 `json:"eur"`
 	Available bool    `json:"available"`
 	Cards     int     `json:"cards"`
@@ -165,32 +156,26 @@ type SizeIntercept struct {
 // EconomicsCoverage names how far the economics panels reach: the
 // window's first-merged cohort and its holes. Unknown is not zero spend
 // — a card the ledger holds no row for is missing cost, never a free
-// card — and a card without a reading or without a size sits the panels
-// out; every hole is counted, none guessed.
+// card — and a card without a reading sits the panels out; every hole is counted, none guessed.
 type EconomicsCoverage struct {
 	Cards        int `json:"cards"`         // first-merged cards in the window
 	MissingCost  int `json:"missing_cost"`  // of them, cards the ledger holds no row for
 	MissingLines int `json:"missing_lines"` // of them, cards without a gate_head reading
-	MissingSize  int `json:"missing_size"`  // of them, readings that carry no size
 }
 
-// GateBoundCoverage names how far the size-bound panel reaches: the
+// GateBoundCoverage names how far the line-bound panel reaches: the
 // window's merge-gate readings and the holes among them. A reading
 // measures its card only complete — the fact's identity, a bound, both
-// line counts and the size whose bound it planned. Every hole is
-// counted, none guessed and none filled: a missing bound or missing
-// lines never borrow the policy in force now or the card's metadata,
-// a size the reading never carried and an explicitly unsized card
-// measure nothing, and an identity-less legacy row is no reading the
-// panel can stand on. Unknown is not measured passing: the figure
+// line counts. Every hole is counted, none guessed and none filled: a
+// missing bound or missing lines never borrow the policy in force now
+// or the card's metadata, and an identity-less legacy row is no reading
+// the panel can stand on. Unknown is not measured passing: the figure
 // stands on the measured rest.
 type GateBoundCoverage struct {
 	Readings     int `json:"readings"`      // merge-gate readings in the window
 	Measured     int `json:"measured"`      // of them, readings complete enough to measure
 	MissingBound int `json:"missing_bound"` // of them, readings that carry no bound
 	MissingLines int `json:"missing_lines"` // of them, readings without insertions or deletions
-	UnknownSize  int `json:"unknown_size"`  // of them, readings that carry no size
-	UnsizedSize  int `json:"unsized_size"`  // of them, readings of an explicitly unsized card
 	Identityless int `json:"identityless"`  // of them, legacy rows without the fact identity
 }
 
@@ -359,17 +344,16 @@ func (f ReviewAttemptFact) Event(task, repository string, issue int64) Event {
 		IdentityKey: IdentityKey(EventModelReview, task, f.Commit, fmt.Sprintf("%d", f.Round))}
 }
 
-// EventGateHead is one card's reading at one head — its gate decision,
-// size and diff — recorded when a card reaches a gate: the merge gate's
+// EventGateHead is one card's reading at one head — its gate decision
+// and diff — recorded when a card reaches a gate: the merge gate's
 // cards-above-bound panel reads it. Detail {"gate", "head", "decision",
-// "size", "bound", "policy_version", "files", "insertions", "deletions"}.
+// "bound", "policy_version", "files", "insertions", "deletions"}.
 const EventGateHead = "gate_head"
 
 // GateHeadFact is that reading: the merge decision's snapshot of the card
-// as the gates judged it — the card's size, the effective bound under
-// the policy the gates read (the size's plan plus the raises its extend
-// answers added), the policy version
-// and the lines the gates counted. Decision is "auto" (the gates let it
+// as the gates judged it — the effective bound under the policy the
+// gates read (the track's line bound plus proof lines), the policy
+// version and the lines the gates counted. Decision is "auto" (the gates let it
 // merge) or "approval" (a person decides). Identity: the card and the
 // head; one head, one row.
 type GateHeadFact struct {
@@ -377,7 +361,6 @@ type GateHeadFact struct {
 	Head          string
 	Gate          string
 	Decision      string
-	Size          string
 	Bound         int // the effective line bound at the reading
 	PolicyVersion int64
 	Files         int
@@ -389,7 +372,7 @@ type GateHeadFact struct {
 func (f GateHeadFact) Event(repository string, issue int64) Event {
 	return Event{Repository: repository, TaskID: f.Task, IssueNumber: issue, Kind: EventGateHead,
 		Actor: FactoryDecider, Via: ViaFactoryd,
-		Detail: map[string]any{"gate": f.Gate, "head": f.Head, "decision": f.Decision, "size": f.Size,
+		Detail: map[string]any{"gate": f.Gate, "head": f.Head, "decision": f.Decision,
 			"bound": f.Bound, "policy_version": f.PolicyVersion,
 			"files": f.Files, "insertions": f.Insertions, "deletions": f.Deletions},
 		IdentityKey: IdentityKey(EventGateHead, f.Task, f.Head)}
@@ -555,17 +538,13 @@ func sameJSONValue(a, b any) bool {
 // SessionsCoverage names how far the sessions panel reaches: the
 // window's first-merged cohort and the holes around its averages. A card
 // no merge-gate reading at the head it actually built on covers has no
-// historical size — unknown, never the task row's mutable size — and a
-// reading that planned no size is named beside the unsized bucket's own
-// average. A card merged before the repository's first named start holds
+// start evidence. A card merged before the repository's first named start holds
 // no start evidence, and a card whose terminal ends name sessions no
 // start row names holds partial evidence: neither is a measured zero,
 // none enters an average, and no start is invented for either — the
 // ends they hold stay the ends panel's own facts.
 type SessionsCoverage struct {
 	Cards         int `json:"cards"`          // first-merged cards in the window
-	UnknownSize   int `json:"unknown_size"`   // of them, cards no reading at their head covers
-	Unsized       int `json:"unsized"`        // of them, cards whose reading planned no size
 	MissingStarts int `json:"missing_starts"` // of them, cards merged before the repository's first named start
 	PartialStarts int `json:"partial_starts"` // of them, cards whose ends name sessions no start row names
 }
@@ -613,7 +592,7 @@ type HoldWaitCoverage struct {
 
 // DivideConquer measures the divide-and-conquer plan (roadmap 336, doc
 // docs/plans/2026-10-29-divide-and-conquer.md): whether cards stay
-// within their size bound, what one costs in sessions and euros, and
+// within their line bound, what one costs in sessions and euros, and
 // how the plan's rounds and cuts behave. Duration panels answer in
 // milliseconds, precise where an hour's rounding would blur them,
 // beside their legacy hour fields the console kept reading.
@@ -636,7 +615,7 @@ type HoldWaitCoverage struct {
 // zero. CoveredFrom zero means coverage is not established — panels
 // read facts recorded from that moment on, so before it every panel is
 // unknown, not zero. A Figure with Has false is undefined (empty
-// cohort; the page renders a dash), as is a SizeIntercept with
+// cohort; the page renders a dash), as is an Intercept with
 // Available false. A Figure with Has true and Value zero is a measured
 // zero — GateAboveBound and ReviewsNotReviewed are exactly that:
 // targets of none.
@@ -648,17 +627,17 @@ type DivideConquer struct {
 	// holes the panel above reads around; the figure stands on the
 	// measured rest.
 	GateBoundCoverage GateBoundCoverage `json:"gate_bound_coverage"`
-	SessionsPerCard   []SizeFigure      `json:"sessions_per_card"`
+	SessionsPerCard   Figure            `json:"sessions_per_card"`
 	// SessionsCoverage counts the window's first-merged cards and the
-	// holes panel 2's averages read around — unknown or unsized
-	// historical size, missing or partial start evidence — so an old
+	// holes panel 2's average reads around — missing or partial start
+	// evidence — so an old
 	// merged card without start evidence is never a measured zero.
 	SessionsCoverage SessionsCoverage `json:"sessions_coverage"`
 	SessionEnds      []NamedCount     `json:"session_ends"`
 	// EurPerMergedLine divides the window's actual euros by its merged
 	// changed lines; no merged line means undefined, not zero.
-	EurPerMergedLine Figure          `json:"eur_per_merged_line"`
-	FixedEurPerCard  []SizeIntercept `json:"fixed_eur_per_card"`
+	EurPerMergedLine Figure    `json:"eur_per_merged_line"`
+	FixedEurPerCard  Intercept `json:"fixed_eur_per_card"`
 	// EconomicsCoverage counts the window's first-merged cards and the
 	// holes the two economics panels above read around; both stand on
 	// the measured rest.
@@ -1465,34 +1444,31 @@ func metricCIDuration(ctx context.Context, db *sql.DB, repo string, w metricWind
 // metricEconomics: the plan's panels 4 and 5 (roadmap 336), over the
 // same first-merge cohort — EUR per merged line, the cohort's whole-life
 // actual euros over its merged changed lines, and the fixed EUR per
-// card, each size's intercept of an ordinary least squares of a card's
-// actual euros on its changed lines. A card whose reading or whose cost
+// card, the intercept of an ordinary least squares of a card's actual
+// euros on its changed lines. A card whose reading or whose cost
 // is unknown sits both panels out, named in the coverage: unknown is
 // never an invented zero, and an undefined fit is never zero either.
-// Intercepts keep their sign: a size whose euros fall as lines grow
-// reads negative.
-func metricEconomics(ctx context.Context, db *sql.DB, repo string, w metricWindow) (Figure, []SizeIntercept, EconomicsCoverage, error) {
+// The intercept keeps its sign: euros that fall as lines grow read
+// negative.
+func metricEconomics(ctx context.Context, db *sql.DB, repo string, w metricWindow) (Figure, Intercept, EconomicsCoverage, error) {
 	lo := w.SparkFrom
 	if w.PrevFrom.Before(lo) {
 		lo = w.PrevFrom
 	}
 	cards, err := metricEconPull(ctx, db, repo, lo, w.To)
 	if err != nil {
-		return Figure{}, nil, EconomicsCoverage{}, err
+		return Figure{}, Intercept{}, EconomicsCoverage{}, err
 	}
 	var f Figure
 	var cov EconomicsCoverage
-	var cur, prev [2]float64          // window and previous: [euros, lines]
-	var weeks [7][2]float64           // each bucket: [euros, lines]
-	fits := map[string][][2]float64{} // size -> its cards' [lines, euros]
+	var cur, prev [2]float64 // window and previous: [euros, lines]
+	var weeks [7][2]float64  // each bucket: [euros, lines]
+	var fit [][2]float64     // measured cards' [lines, euros]
 	for _, c := range cards {
 		if withinWindow(c.merged, w.From, w.To) {
 			cov.Cards++
-			switch {
-			case !c.read:
+			if !c.read {
 				cov.MissingLines++
-			case c.size == "":
-				cov.MissingSize++
 			}
 			if !c.cost {
 				cov.MissingCost++
@@ -1504,9 +1480,7 @@ func metricEconomics(ctx context.Context, db *sql.DB, repo string, w metricWindo
 		switch {
 		case withinWindow(c.merged, w.From, w.To):
 			cur[0], cur[1] = cur[0]+c.eur, cur[1]+c.lines
-			if c.size != "" {
-				fits[c.size] = append(fits[c.size], [2]float64{c.lines, c.eur})
-			}
+			fit = append(fit, [2]float64{c.lines, c.eur})
 		case withinWindow(c.merged, w.PrevFrom, w.PrevTo):
 			prev[0], prev[1] = prev[0]+c.eur, prev[1]+c.lines
 		}
@@ -1521,18 +1495,9 @@ func metricEconomics(ctx context.Context, db *sql.DB, repo string, w metricWindo
 	for b := range f.Weeks {
 		f.Weeks[b], _ = metricRatio(weeks[b][0], weeks[b][1])
 	}
-	sizes := make([]string, 0, len(fits))
-	for size := range fits {
-		sizes = append(sizes, size)
-	}
-	sort.Strings(sizes)
-	var out []SizeIntercept
-	for _, size := range sizes {
-		si := SizeIntercept{Size: size, Cards: len(fits[size])}
-		if y, ok := metricOLSIntercept(fits[size]); ok {
-			si.EUR, si.Available = y, true
-		}
-		out = append(out, si)
+	out := Intercept{Cards: len(fit)}
+	if y, ok := metricOLSIntercept(fit); ok {
+		out.EUR, out.Available = y, true
 	}
 	return f, out, cov, nil
 }
@@ -1543,7 +1508,6 @@ func metricEconomics(ctx context.Context, db *sql.DB, repo string, w metricWindo
 // never zero).
 type metricEconCard struct {
 	merged time.Time
-	size   string
 	lines  float64
 	eur    float64
 	read   bool
@@ -1560,15 +1524,14 @@ type metricEconCard struct {
 // gate_head without diff statistics stays unavailable — its line count
 // is NULL, never a measured zero.
 func metricEconPull(ctx context.Context, db *sql.DB, repo string, lo, hi time.Time) ([]metricEconCard, error) {
-	rows, err := db.QueryContext(ctx, `SELECT m.at, g.size, g.lines, s.eur
+	rows, err := db.QueryContext(ctx, `SELECT m.at, g.lines, s.eur
 		FROM (SELECT DISTINCT ON (e.task_id) e.task_id, e.at
 			FROM events e JOIN tasks t ON t.id = e.task_id
 			WHERE e.kind = '`+EventPullRequestMerged+`' AND t.repository = $1 AND t.kind <> 'chat'
 				AND t.source <> '`+SourceRoll+`' AND e.at < $3
 			ORDER BY e.task_id, e.at, e.id) m
 		JOIN tasks t ON t.id = m.task_id
-		LEFT JOIN LATERAL (SELECT gh.detail ->> 'size' AS size,
-				(gh.detail ->> 'insertions')::float8 + (gh.detail ->> 'deletions')::float8 AS lines
+		LEFT JOIN LATERAL (SELECT (gh.detail ->> 'insertions')::float8 + (gh.detail ->> 'deletions')::float8 AS lines
 			FROM events gh WHERE gh.kind = '`+EventGateHead+`' AND gh.task_id = m.task_id
 				AND gh.detail ->> 'head' = t.sha
 			ORDER BY gh.id DESC LIMIT 1) g ON true
@@ -1581,18 +1544,17 @@ func metricEconPull(ctx context.Context, db *sql.DB, repo string, lo, hi time.Ti
 	var out []metricEconCard
 	for rows.Next() {
 		var c metricEconCard
-		var size sql.NullString
 		var lines, eur sql.NullFloat64
-		if err := rows.Scan(&c.merged, &size, &lines, &eur); err != nil {
+		if err := rows.Scan(&c.merged, &lines, &eur); err != nil {
 			return nil, err
 		}
-		c.size, c.lines, c.eur, c.read, c.cost = size.String, lines.Float64, eur.Float64, lines.Valid, eur.Valid
+		c.lines, c.eur, c.read, c.cost = lines.Float64, eur.Float64, lines.Valid, eur.Valid
 		out = append(out, c)
 	}
 	return out, rows.Err()
 }
 
-// metricOLSIntercept is the ordinary least squares of a size's cards'
+// metricOLSIntercept is the ordinary least squares of the cards'
 // euros on their changed lines: the intercept where the line of best
 // fit meets the euros axis, sign kept. Two distinct line values make a
 // fit; fewer leave it undefined — never zero.
@@ -1944,8 +1906,8 @@ func (s *PGStore) ProjectMetrics(ctx context.Context, repository string, from, t
 }
 
 // The divide-and-conquer panels this store answers today (roadmap 336):
-// cards above their size bound at the merge gate, sessions per merged
-// card by historical size, session ends by cause and reviews that
+// cards above their line bound at the merge gate, sessions per merged
+// card, session ends by cause and reviews that
 // answered not reviewed. Every panel reads hard rows the factory
 // already stores — one row per fact, each recorded through its payload
 // with an identity key — joined to tasks for the project's card reach
@@ -2031,22 +1993,20 @@ func metricDivideConquer(ctx context.Context, db *sql.DB, repo string, w metricW
 }
 
 // metricDivideGateBound — panel 1: distinct cards reaching the merge
-// gate above their size bound (target: none). A card counts once
+// gate above their line bound (target: none). A card counts once
 // however many heads and retries crossed; the bound and the lines are
 // the ones the reading captured, never today's policy or the card's
 // metadata now. Only a complete reading is evidence — the fact's
-// identity, a bound, both line counts and the size whose bound it
-// planned; a hole the coverage names measures nothing, so a span no
+// identity, a bound and both line counts; a hole the coverage names measures nothing, so a span no
 // complete reading covers is unknown, not zero.
 func metricDivideGateBound(ctx context.Context, db *sql.DB, repo string, w metricWindow) (Figure, GateBoundCoverage, error) {
 	const from = ` FROM events e JOIN tasks t ON t.id = e.task_id
 		WHERE ` + dcCardReach + ` AND e.kind = 'gate_head' AND e.detail->>'gate' = 'merge' AND e.at >= %s AND e.at < $3`
 	// measured: the reading carries its whole comparison — the fact's
-	// identity, the bound, both line counts and a size that planned the
-	// bound; none of it is filled from the policy in force now
+	// identity, the bound and both line counts; none of it is filled
+	// from the policy in force now
 	const measured = `e.identity_key IS NOT NULL AND (e.detail->>'bound') IS NOT NULL
-		AND (e.detail->>'insertions') IS NOT NULL AND (e.detail->>'deletions') IS NOT NULL
-		AND COALESCE(e.detail->>'size', '') <> ''`
+		AND (e.detail->>'insertions') IS NOT NULL AND (e.detail->>'deletions') IS NOT NULL`
 	const over = `(e.detail->>'insertions')::int + (e.detail->>'deletions')::int > (e.detail->>'bound')::int`
 	f, err := metricEvidenceCount(ctx, db, repo, w,
 		fmt.Sprintf(`SELECT count(DISTINCT e.task_id) FILTER (WHERE `+measured+` AND `+over+`),
@@ -2059,36 +2019,31 @@ func metricDivideGateBound(ctx context.Context, db *sql.DB, repo string, w metri
 	err = db.QueryRowContext(ctx, `SELECT count(*)::int, count(*) FILTER (WHERE `+measured+`)::int,
 		count(*) FILTER (WHERE (e.detail->>'bound') IS NULL)::int,
 		count(*) FILTER (WHERE (e.detail->>'insertions') IS NULL OR (e.detail->>'deletions') IS NULL)::int,
-		count(*) FILTER (WHERE (e.detail->>'size') IS NULL)::int,
-		count(*) FILTER (WHERE e.detail->>'size' = '')::int,
 		count(*) FILTER (WHERE e.identity_key IS NULL)::int`+fmt.Sprintf(from, "$2"),
 		repo, w.From, w.To).
 		Scan(&cov.Readings, &cov.Measured, &cov.MissingBound, &cov.MissingLines,
-			&cov.UnknownSize, &cov.UnsizedSize, &cov.Identityless)
+			&cov.Identityless)
 	return f, cov, err
 }
 
 // metricDivideSessions — panel 2: mean lifetime distinct named starts
-// per merged card, grouped by the historical size the merge gate's
-// reading planned at the head the card actually built on — never the
-// task row's mutable size. The cohort is cards whose first merge lands
+// per merged card. The cohort is cards whose first merge lands
 // in the span; the card's starts are its distinct named session_started
-// rows across all time, a start before the window included. A card no
-// reading at its head covers has no historical size and sits the
-// averages out; so does one whose start evidence is missing — merged
+// rows across all time, a start before the window included. A card
+// whose start evidence is missing — merged
 // before the repository's first named start, so its silence is the
 // recorder's, not the card's — or partial, its ends naming sessions no
-// start row names: neither is a measured zero, and every hole is
-// counted in the coverage, never guessed into an average. A size absent
-// from the measured cohort is absent from the slice.
-func metricDivideSessions(ctx context.Context, db *sql.DB, repo string, w metricWindow) ([]SizeFigure, SessionsCoverage, error) {
+// start row names, sits the average out: neither is a measured zero,
+// and every hole is counted in the coverage, never guessed into an
+// average.
+func metricDivideSessions(ctx context.Context, db *sql.DB, repo string, w metricWindow) (Figure, SessionsCoverage, error) {
 	lo := w.SparkFrom
 	if w.PrevFrom.Before(lo) {
 		lo = w.PrevFrom
 	}
 	cards, err := metricSessionPull(ctx, db, repo, lo, w.To)
 	if err != nil {
-		return nil, SessionsCoverage{}, err
+		return Figure{}, SessionsCoverage{}, err
 	}
 	// the repository's first named start bounds when start recording
 	// began: a card merged before it holds no start evidence
@@ -2096,7 +2051,7 @@ func metricDivideSessions(ctx context.Context, db *sql.DB, repo string, w metric
 	if err := db.QueryRowContext(ctx,
 		`SELECT min(e.at) FROM events e JOIN tasks t ON t.id = e.task_id
 		WHERE t.repository = $1 AND e.kind = 'session_started' AND e.detail->>'session' <> ''`, repo).Scan(&firstStart); err != nil {
-		return nil, SessionsCoverage{}, err
+		return Figure{}, SessionsCoverage{}, err
 	}
 	var cov SessionsCoverage
 	for _, c := range cards {
@@ -2104,12 +2059,6 @@ func metricDivideSessions(ctx context.Context, db *sql.DB, repo string, w metric
 			continue
 		}
 		cov.Cards++
-		switch {
-		case !c.size.Valid:
-			cov.UnknownSize++
-		case c.size.String == "":
-			cov.Unsized++
-		}
 		if !c.evidenced(firstStart) {
 			if c.started == 0 {
 				cov.MissingStarts++
@@ -2119,83 +2068,44 @@ func metricDivideSessions(ctx context.Context, db *sql.DB, repo string, w metric
 			}
 		}
 	}
-	figs := map[string]*SizeFigure{}
-	at := func(size string) *SizeFigure {
-		if f, ok := figs[size]; ok {
-			return f
-		}
-		f := &SizeFigure{Size: size}
-		figs[size] = f
-		return f
-	}
-	type totals struct{ starts, cards float64 }
+	var out Figure
 	spans := []struct {
 		lo, hi time.Time
-		set    func(f *Figure, v float64, has bool)
+		set    func(v float64, has bool)
 	}{
-		{w.From, w.To, func(f *Figure, v float64, has bool) { f.Value, f.Has = v, has }},
-		{w.PrevFrom, w.PrevTo, func(f *Figure, v float64, has bool) { f.Prev, f.PrevHas = v, has }},
+		{w.From, w.To, func(v float64, has bool) { out.Value, out.Has = v, has }},
+		{w.PrevFrom, w.PrevTo, func(v float64, has bool) { out.Prev, out.PrevHas = v, has }},
 	}
 	for _, sp := range spans {
-		tots := map[string]*totals{}
+		var starts, n float64
 		for _, c := range cards {
-			if !c.size.Valid || !c.evidenced(firstStart) || !withinWindow(c.merged, sp.lo, sp.hi) {
-				continue
+			if c.evidenced(firstStart) && withinWindow(c.merged, sp.lo, sp.hi) {
+				starts, n = starts+c.started, n+1
 			}
-			t, ok := tots[c.size.String]
-			if !ok {
-				t = &totals{}
-				tots[c.size.String] = t
-			}
-			t.starts, t.cards = t.starts+c.started, t.cards+1
 		}
-		for size, t := range tots {
-			v, has := metricRatio(t.starts, t.cards)
-			sp.set(&at(size).Figure, v, has)
-		}
+		sp.set(metricRatio(starts, n))
 	}
-	var weekTots [7]map[string]*totals
+	var weekStarts, weekCards [7]float64
 	for _, c := range cards {
-		if !c.size.Valid || !c.evidenced(firstStart) {
+		if !c.evidenced(firstStart) || !withinWindow(c.merged, w.SparkFrom, w.To) {
 			continue
 		}
-		b := weekBucket(c.merged, w.SparkFrom)
-		if b < 0 || b >= len(weekTots) || !withinWindow(c.merged, w.SparkFrom, w.To) {
-			continue
-		}
-		if weekTots[b] == nil {
-			weekTots[b] = map[string]*totals{}
-		}
-		t, ok := weekTots[b][c.size.String]
-		if !ok {
-			t = &totals{}
-			weekTots[b][c.size.String] = t
-		}
-		t.starts, t.cards = t.starts+c.started, t.cards+1
-	}
-	for b, sizes := range weekTots {
-		for size, t := range sizes {
-			at(size).Figure.Weeks[b], _ = metricRatio(t.starts, t.cards)
+		if b := weekBucket(c.merged, w.SparkFrom); b >= 0 && b < 7 {
+			weekStarts[b], weekCards[b] = weekStarts[b]+c.started, weekCards[b]+1
 		}
 	}
-	out := make([]SizeFigure, 0, len(figs))
-	for _, f := range figs {
-		out = append(out, *f)
+	for b := range out.Weeks {
+		out.Weeks[b], _ = metricRatio(weekStarts[b], weekCards[b])
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Size < out[j].Size })
 	return out, cov, nil
 }
 
 // metricSessionCard is one card of the sessions cohort: its first merge,
-// the historical size the merge gate's reading planned at the head the
-// card actually built on (valid false: no reading covers the head — an
-// abandoned head's reading is another head's), its lifetime distinct
-// named starts, and the sessions its terminal ends name that no start
+// its lifetime distinct named starts, and the sessions its terminal ends name that no start
 // row names — partial start evidence: the end is a fact, the missing
 // start is never invented from it.
 type metricSessionCard struct {
 	merged      time.Time
-	size        sql.NullString
 	started     float64
 	endsNoStart float64
 }
@@ -2213,15 +2123,12 @@ func (c metricSessionCard) evidenced(firstStart sql.NullTime) bool {
 // metricSessionPull reads the repository's first-merged cards whose
 // first merge falls in [lo, hi) — the economics pull's own shape:
 // DISTINCT ON keeps one row per card before the joins, so duplicate
-// merges and the lookups never fan a card out. The reading is the
-// card's final gate_head fact at the head the task actually built on
-// (task.sha), so an abandoned head's reading cannot stand in for the
-// merged head's; the starts and the ends-without-starts are the card's
+// merges and the lookups never fan a card out. The starts and the ends-without-starts are the card's
 // lifetime rows, unbounded below. A session the platform ended is the
 // cluster's, not the card's: its end does not count, and it writes no
 // start row, because the workflow skips sessionAnswered for it.
 func metricSessionPull(ctx context.Context, db *sql.DB, repo string, lo, hi time.Time) ([]metricSessionCard, error) {
-	rows, err := db.QueryContext(ctx, `SELECT m.at, g.size,
+	rows, err := db.QueryContext(ctx, `SELECT m.at,
 		(SELECT count(DISTINCT st.detail->>'session')::float8 FROM events st
 			WHERE st.task_id = m.task_id AND st.kind = 'session_started' AND st.detail->>'session' <> '') AS starts,
 		(SELECT count(DISTINCT en.detail->>'session')::float8 FROM events en
@@ -2233,11 +2140,6 @@ func metricSessionPull(ctx context.Context, db *sql.DB, repo string, lo, hi time
 			WHERE e.kind = 'pull_request_merged' AND t.repository = $1 AND t.kind <> 'chat'
 				AND t.source <> 'roll' AND e.at < $3
 			ORDER BY e.task_id, e.at, e.id) m
-		JOIN tasks t ON t.id = m.task_id
-		LEFT JOIN LATERAL (SELECT gh.detail->>'size' AS size
-			FROM events gh WHERE gh.kind = 'gate_head' AND gh.task_id = m.task_id
-				AND gh.detail->>'head' = t.sha
-			ORDER BY gh.id DESC LIMIT 1) g ON true
 		WHERE m.at >= $2`, repo, lo, hi)
 	if err != nil {
 		return nil, err
@@ -2246,7 +2148,7 @@ func metricSessionPull(ctx context.Context, db *sql.DB, repo string, lo, hi time
 	var out []metricSessionCard
 	for rows.Next() {
 		var c metricSessionCard
-		if err := rows.Scan(&c.merged, &c.size, &c.started, &c.endsNoStart); err != nil {
+		if err := rows.Scan(&c.merged, &c.started, &c.endsNoStart); err != nil {
 			return nil, err
 		}
 		out = append(out, c)

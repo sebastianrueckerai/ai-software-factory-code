@@ -664,7 +664,7 @@ func (t *turn) settleRows(ctx context.Context, msgs []factoryd.ChatMessage, logi
 		}
 		if choicePoke(m) {
 			var pressed time.Time
-			if j := slices.IndexFunc(msgs[i+1:], factoryd.HumanSaid); j >= 0 {
+			if j := slices.IndexFunc(msgs[i+1:], func(n factoryd.ChatMessage) bool { return factoryd.Answers(n, m) }); j >= 0 {
 				pressed = msgs[i+1+j].At
 			}
 			if s := choiceSettle(m, pressed, events[m.TaskID], ends[m.TaskID], login); !s.Open {
@@ -703,7 +703,7 @@ var cardMoves = []string{factoryd.EventTaskStatus, factoryd.EventTaskEnded, fact
 // concept), the one rule the thread's rows, the cleared view through
 // them and the switcher's badge read: its buttons stand while their
 // action still applies. pressed, the time of the human's first press or
-// words after it in its thread (factoryd.HumanSaid), zero for none, settles it
+// words after it in its thread (factoryd.Answers), zero for none, settles it
 // "answered by <login> · 15:04"; so does the first of events, its card's,
 // at or after it that moves the card on, with the event's word, actor and
 // time; so does parentEnd, the end of the card a step's card stands on,
@@ -2714,10 +2714,7 @@ func (t *turn) summarizeAttachment(in toolInput) (string, error) {
 		b = cut
 	}
 	answer, err := t.c.cfg.Operator.Digest(t.r.Context(), t.task, t.threadRef(), cmp.Or(in.Ask, documentDigestAsk), string(b))
-	if err != nil {
-		return "", err
-	}
-	return label + ": " + answer, nil
+	return labelled(label, answer, err)
 }
 
 // cutText is b's first size bytes, ended at a line boundary inside them
@@ -2741,6 +2738,14 @@ func cutText(b []byte, size int) []byte {
 // asked rule.
 func (t *turn) withDigest(label, ask, text string) (string, error) {
 	answer, err := t.c.cfg.Operator.Digest(t.r.Context(), t.task, t.threadRef(), ask, text)
+	return labelled(label, answer, err)
+}
+
+// labelled is a digest's answer under label as a tool returns it.
+func labelled(label, answer string, err error) (string, error) {
+	if errors.Is(err, factoryd.ErrAnsweredNothing) {
+		return "", refuse(http.StatusBadGateway, "The small model answered nothing on "+label+": ask again, or read the part you need.")
+	}
 	if err != nil {
 		return "", err
 	}
@@ -2897,10 +2902,27 @@ func eventLine(e factoryd.Event) string {
 	}
 	detail := ""
 	if len(e.Detail) > 0 {
-		b, _ := json.Marshal(e.Detail)
+		b, _ := json.Marshal(placesNamed(e.Detail))
 		detail = " " + string(b)
 	}
 	return fmt.Sprintf("%s%s %s by %s via %s%s", e.At.UTC().Format("2006-01-02 15:04"), card, e.Kind, e.Actor, e.Via, detail)
+}
+
+// placesNamed is detail with a card_filed row's code memory as its places'
+// path:from-to alone: the excerpts are the card's, not the history's.
+func placesNamed(detail map[string]any) map[string]any {
+	places, ok := detail["memory"].([]any)
+	if !ok {
+		return detail
+	}
+	named := make([]string, len(places))
+	for i, p := range places {
+		m, _ := p.(map[string]any)
+		named[i] = fmt.Sprintf("%v:%v-%v", m["path"], m["from"], m["to"])
+	}
+	out := maps.Clone(detail)
+	out["memory"] = named
+	return out
 }
 
 // chatNew answers POST /projects/{name}/chat/new: starts a new

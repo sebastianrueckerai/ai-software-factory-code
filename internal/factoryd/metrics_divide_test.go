@@ -18,17 +18,14 @@ import (
 // real tables through the production payloads — the facts' Event
 // builders and the store's Record — and reads ProjectMetrics.
 
-// dcCard inserts a card of repository with size, source s ("" is the
+// dcCard inserts a card of repository, source s ("" is the
 // common api), on its own issue.
-func dcCard(t *testing.T, s *PGStore, id, repository, size, source string, issue int64) {
+func dcCard(t *testing.T, s *PGStore, id, repository, source string, issue int64) {
 	t.Helper()
 	task := Task{ID: id, Status: "in-review", Objective: "the divide panels' fixture", Repository: repository,
 		Kind: "agent", Source: source, Track: "direct", BudgetEUR: 5, IssueNumber: issue}
 	if source == "" {
 		task.Source = "api"
-	}
-	if size != "" {
-		task.Size = size
 	}
 	if err := s.InsertTask(context.Background(), task, ""); err != nil {
 		t.Fatal(err)
@@ -51,8 +48,7 @@ func dcRecord(t *testing.T, s *PGStore, e Event, at time.Time) int64 {
 // through the fact payload the recorder writes.
 func dcGateHead(t *testing.T, s *PGStore, card, repository, head, gate string, bound, insertions, deletions int, at time.Time) int64 {
 	t.Helper()
-	return dcRecord(t, s, GateHeadFact{Task: card, Head: head, Gate: gate, Decision: "auto",
-		Size: "small", Bound: bound, Insertions: insertions, Deletions: deletions}.Event(repository, 9), at)
+	return dcRecord(t, s, GateHeadFact{Task: card, Head: head, Gate: gate, Decision: "auto", Bound: bound, Insertions: insertions, Deletions: deletions}.Event(repository, 9), at)
 }
 
 // dcLegacyGateHead records one merge-gate row exactly as detail says,
@@ -92,30 +88,27 @@ func dcMerged(t *testing.T, s *PGStore, task, repository string, at time.Time) {
 		Actor: MergeUser, Via: ViaFactoryd, Detail: map[string]any{"pr": 9, "commit": "m"}}, at)
 }
 
-// dcDoneCard inserts a done card of repository with size and sha — the
+// dcDoneCard inserts a done card of repository with sha — the
 // head the card actually built on, which the economics reading matches —
 // finished at created: the economics cohort, the sessions cohort and the
 // deck's throughput all read it.
-func dcDoneCard(t *testing.T, s *PGStore, id, repository, size, sha string, issue int64, created time.Time) {
+func dcDoneCard(t *testing.T, s *PGStore, id, repository, sha string, issue int64, created time.Time) {
 	t.Helper()
 	task := Task{ID: id, Status: "done", Objective: "the combined report's fixture", Repository: repository,
 		Kind: "agent", Source: "api", Track: "direct", BudgetEUR: 5, IssueNumber: issue,
 		CreatedAt: created, SHA: sha}
-	if size != "" {
-		task.Size = size
-	}
 	if err := s.InsertTask(context.Background(), task, ""); err != nil {
 		t.Fatal(err)
 	}
 }
 
 // dcReadingFull records one merge-gate reading of card's head at at, through
-// the fact payload the recorder writes: the size the gates judged, the
-// bound that size planned under and the lines they counted.
-func dcReadingFull(t *testing.T, s *PGStore, card, repository, head, size string, bound, insertions, deletions int, issue int64, at time.Time) int64 {
+// the fact payload the recorder writes: the bound the gates planned
+// under and the lines they counted.
+func dcReadingFull(t *testing.T, s *PGStore, card, repository, head string, bound, insertions, deletions int, issue int64, at time.Time) int64 {
 	t.Helper()
 	return dcRecord(t, s, GateHeadFact{Task: card, Head: head, Gate: GateMerge, Decision: "auto",
-		Size: size, Bound: bound, PolicyVersion: 7, Files: 9,
+		Bound: bound, PolicyVersion: 7, Files: 9,
 		Insertions: insertions, Deletions: deletions}.Event(repository, issue), at)
 }
 
@@ -128,10 +121,10 @@ func dcSpend(t *testing.T, s *PGStore, card, day string, eur float64) {
 	}
 }
 
-// Panel 1 counts distinct cards that reached the merge gate above their size
+// Panel 1 counts distinct cards that reached the merge gate above their line
 // bound, from the readings as recorded, and a span no reading covers is
 // unknown, not zero. [size_bound_escape]
-func TestDivideConquerSizeBoundsSQL(t *testing.T) {
+func TestDivideConquerLineBoundsSQL(t *testing.T) {
 	s := metricsStore(t)
 	// the package's tests share one database: clear the tables the
 	// panels read, as the metrics suite's own seeds do, so earlier
@@ -142,8 +135,8 @@ func TestDivideConquerSizeBoundsSQL(t *testing.T) {
 		}
 	}
 	from, to := metricsTestWindow()
-	dcCard(t, s, "t-escape", "sf/dc1", "small", "", 51)
-	// the crossed head, 301 lines against the small bound 300, retried
+	dcCard(t, s, "t-escape", "sf/dc1", "", 51)
+	// the crossed head, 301 lines against the bound 300, retried
 	// once: the identity keeps one row
 	if id := dcGateHead(t, s, "t-escape", "sf/dc1", "h1", GateMerge, 300, 281, 20, from.AddDate(0, 0, 1)); id == 0 {
 		t.Fatal("the first reading recorded no row")
@@ -158,15 +151,15 @@ func TestDivideConquerSizeBoundsSQL(t *testing.T) {
 	// the window's bounds: before it, at its end
 	dcGateHead(t, s, "t-escape", "sf/dc1", "h0", GateMerge, 300, 400, 50, from.AddDate(0, 0, -1)) // the previous window
 	dcGateHead(t, s, "t-escape", "sf/dc1", "h4", GateMerge, 300, 400, 50, to.AddDate(0, 0, 1))    // outside: To itself
-	dcCard(t, s, "t-within", "sf/dc1", "small", "", 52)
+	dcCard(t, s, "t-within", "sf/dc1", "", 52)
 	dcGateHead(t, s, "t-within", "sf/dc1", "w1", GateMerge, 300, 100, 100, from.AddDate(0, 0, 3))
 	// a reading at another gate, and one of another repository, cross
 	// for no panel here
-	dcCard(t, s, "t-review", "sf/dc1", "small", "", 53)
+	dcCard(t, s, "t-review", "sf/dc1", "", 53)
 	dcGateHead(t, s, "t-review", "sf/dc1", "r1", GateReview, 300, 400, 50, from.AddDate(0, 0, 4))
 	// t-afar, not t-other again: the package's tests share one
 	// database, and console_store_pg_test's t-other already sits in it
-	dcCard(t, s, "t-afar", "sf/other1", "small", "", 54)
+	dcCard(t, s, "t-afar", "sf/other1", "", 54)
 	dcGateHead(t, s, "t-afar", "sf/other1", "o1", GateMerge, 300, 400, 50, from.AddDate(0, 0, 5))
 
 	r, err := s.ProjectMetrics(context.Background(), "sf/dc1", from, to)
@@ -185,13 +178,9 @@ func TestDivideConquerSizeBoundsSQL(t *testing.T) {
 	if cov := r.DivideConquer.GateBoundCoverage; cov != (GateBoundCoverage{Readings: 4, Measured: 4}) {
 		t.Fatalf("gate bound coverage = %+v, want four measured readings", cov)
 	}
-	// the readings are history: a new policy in force (large_lines 50,
-	// small 15) and the card re-sized change nothing — the bound stays
-	// the one the gates read
-	if _, _, err := policy.Record(context.Background(), s.db, "dc-size-bounds", policy.Tree{Document: policy.Document{Risk: policy.Risk{LargeLines: 50}}}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.db.ExecContext(context.Background(), `UPDATE tasks SET size = 'large' WHERE id = 't-escape'`); err != nil {
+	// the readings are history: a new policy in force (large_lines 50)
+	// changes nothing — the bound stays the one the gates read
+	if _, _, err := policy.Record(context.Background(), s.db, "dc-line-bounds", policy.Tree{Document: policy.Document{Risk: policy.Risk{LargeLines: 50}}}); err != nil {
 		t.Fatal(err)
 	}
 	again, err := s.ProjectMetrics(context.Background(), "sf/dc1", from, to)
@@ -222,51 +211,41 @@ func TestDivideConquerSizeBoundsSQL(t *testing.T) {
 // Panel 1's evidence: a reading measures its card only when complete. Each
 // missing part names its hole in the coverage and never passes as measured.
 // [size_bound_escape]
-func TestDivideConquerSizeEvidenceSQL(t *testing.T) {
+func TestDivideConquerLineEvidenceSQL(t *testing.T) {
 	s := metricsStore(t)
 	from, to := metricsTestWindow()
 	// the policy in force now, its bounds small enough that any fill
 	// from it would read every hole over: nothing is filled from it
-	if _, _, err := policy.Record(context.Background(), s.db, "dc-size-evidence", policy.Tree{Document: policy.Document{Risk: policy.Risk{LargeLines: 50}}}); err != nil {
+	if _, _, err := policy.Record(context.Background(), s.db, "dc-line-evidence", policy.Tree{Document: policy.Document{Risk: policy.Risk{LargeLines: 50}}}); err != nil {
 		t.Fatal(err)
 	}
-	// every hole on its own card, each card sized small so a fill from
-	// the task's metadata now would read over too
-	dcCard(t, s, "t-nobound", "sf/dc6", "small", "", 91)
+	// every hole on its own card
+	dcCard(t, s, "t-nobound", "sf/dc6", "", 91)
 	if id := dcLegacyGateHead(t, s, "t-nobound", "sf/dc6", "h1", true,
-		map[string]any{"gate": GateMerge, "head": "h1", "decision": "auto", "size": "small", "insertions": 400, "deletions": 20},
+		map[string]any{"gate": GateMerge, "head": "h1", "decision": "auto", "insertions": 400, "deletions": 20},
 		from.AddDate(0, 0, 1)); id == 0 {
 		t.Fatal("the boundless reading recorded no row")
 	}
-	dcCard(t, s, "t-nolines", "sf/dc6", "small", "", 92)
+	dcCard(t, s, "t-nolines", "sf/dc6", "", 92)
 	dcLegacyGateHead(t, s, "t-nolines", "sf/dc6", "h1", true,
-		map[string]any{"gate": GateMerge, "head": "h1", "decision": "auto", "size": "small", "bound": 300},
+		map[string]any{"gate": GateMerge, "head": "h1", "decision": "auto", "bound": 300},
 		from.AddDate(0, 0, 2))
-	dcCard(t, s, "t-nosize", "sf/dc6", "small", "", 93)
-	dcLegacyGateHead(t, s, "t-nosize", "sf/dc6", "h1", true,
-		map[string]any{"gate": GateMerge, "head": "h1", "decision": "auto", "bound": 300, "insertions": 400, "deletions": 20},
-		from.AddDate(0, 0, 3))
-	dcCard(t, s, "t-unsized", "sf/dc6", "small", "", 94)
-	dcLegacyGateHead(t, s, "t-unsized", "sf/dc6", "h1", true,
-		map[string]any{"gate": GateMerge, "head": "h1", "decision": "auto", "size": "", "bound": 300, "insertions": 400, "deletions": 20},
-		from.AddDate(0, 0, 4))
 	// an identity-less legacy row, complete in every field it carries
-	dcCard(t, s, "t-legacy", "sf/dc6", "small", "", 95)
+	dcCard(t, s, "t-legacy", "sf/dc6", "", 95)
 	if id := dcLegacyGateHead(t, s, "t-legacy", "sf/dc6", "h1", false,
-		map[string]any{"gate": GateMerge, "head": "h1", "decision": "auto", "size": "small", "bound": 300, "insertions": 400, "deletions": 20},
+		map[string]any{"gate": GateMerge, "head": "h1", "decision": "auto", "bound": 300, "insertions": 400, "deletions": 20},
 		from.AddDate(0, 0, 5)); id == 0 {
 		t.Fatal("the legacy reading recorded no row")
 	}
-	// the one complete reading: 300 lines at exactly the small bound
-	// 300, a measured zero — the bound is a bound, not a target
-	dcCard(t, s, "t-zero", "sf/dc6", "small", "", 96)
+	// the one complete reading: 300 lines at exactly the bound 300, a measured zero — the bound is a bound, not a target
+	dcCard(t, s, "t-zero", "sf/dc6", "", 96)
 	if id := dcGateHead(t, s, "t-zero", "sf/dc6", "z1", GateMerge, 300, 150, 150, from.AddDate(0, 0, 6)); id == 0 {
 		t.Fatal("the measured reading recorded no row")
 	}
 	// a repository a hole alone covers: unknown, with the hole named
-	dcCard(t, s, "u-nobound", "sf/dc-unknown6", "small", "", 97)
+	dcCard(t, s, "u-nobound", "sf/dc-unknown6", "", 97)
 	if id := dcLegacyGateHead(t, s, "u-nobound", "sf/dc-unknown6", "h1", true,
-		map[string]any{"gate": GateMerge, "head": "h1", "decision": "auto", "size": "small", "insertions": 400, "deletions": 20},
+		map[string]any{"gate": GateMerge, "head": "h1", "decision": "auto", "insertions": 400, "deletions": 20},
 		from.AddDate(0, 0, 1)); id == 0 {
 		t.Fatal("the boundless reading recorded no row")
 	}
@@ -276,13 +255,13 @@ func TestDivideConquerSizeEvidenceSQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	// the panel stands on the one measured reading: a measured zero,
-	// with the four over-looking holes beside it measuring nothing —
+	// with the three over-looking holes beside it measuring nothing —
 	// none of them escaped, and none of them passed
 	if r.DivideConquer.GateAboveBound != (Figure{Has: true}) {
 		t.Fatalf("gate above bound = %+v, want a measured zero on the one complete reading", r.DivideConquer.GateAboveBound)
 	}
-	if cov := r.DivideConquer.GateBoundCoverage; cov != (GateBoundCoverage{Readings: 6, Measured: 1,
-		MissingBound: 1, MissingLines: 1, UnknownSize: 1, UnsizedSize: 1, Identityless: 1}) {
+	if cov := r.DivideConquer.GateBoundCoverage; cov != (GateBoundCoverage{Readings: 4, Measured: 1,
+		MissingBound: 1, MissingLines: 1, Identityless: 1}) {
 		t.Fatalf("gate bound coverage = %+v, want one measured reading and every hole named", cov)
 	}
 	// a span only holes cover reads unknown, never a measured zero —
@@ -310,38 +289,23 @@ func TestDivideConquerSizeEvidenceSQL(t *testing.T) {
 	}
 }
 
-// dcHeadCard inserts a card of repository with size and the head it
-// actually built on, on its own issue: the head the merge gate read and
-// the panels' historical size hangs on.
-func dcHeadCard(t *testing.T, s *PGStore, id, repository, size, head string, issue int64) {
+// dcHeadCard inserts a card of repository with the head it actually
+// built on, on its own issue.
+func dcHeadCard(t *testing.T, s *PGStore, id, repository, head string, issue int64) {
 	t.Helper()
 	task := Task{ID: id, Status: "in-review", Objective: "the divide panels' fixture", Repository: repository,
 		Kind: "agent", Source: "api", Track: "direct", BudgetEUR: 5, IssueNumber: issue, SHA: head}
-	if size != "" {
-		task.Size = size
-	}
 	if err := s.InsertTask(context.Background(), task, ""); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// dcReading records the merge-gate reading of card's head at at, the
-// size the gates judged — the historical size the sessions panel keeps,
-// whatever the task row says later.
-func dcReading(t *testing.T, s *PGStore, card, repository, head, size string, at time.Time) int64 {
-	t.Helper()
-	return dcRecord(t, s, GateHeadFact{Task: card, Head: head, Gate: GateMerge, Decision: "auto",
-		Size: size, Bound: 300, Insertions: 90, Deletions: 10}.Event(repository, 9), at)
-}
-
-// Panels 2 and 3: mean lifetime starts per merged card by the size its merged
-// head planned, and the window's session ends by cause. Repeated rows count
+// Panels 2 and 3: mean lifetime starts per merged card, and the window's session ends by cause. Repeated rows count
 // once. [session_efficiency]
 func TestDivideConquerSessionsSQL(t *testing.T) {
 	s := metricsStore(t)
 	from, to := metricsTestWindow()
-	dcHeadCard(t, s, "s1", "sf/dc2", "small", "h-s1", 61) // merged Oct 1, sessions sa and sb
-	dcReading(t, s, "s1", "sf/dc2", "h-s1", "small", from.AddDate(0, 0, 3))
+	dcHeadCard(t, s, "s1", "sf/dc2", "h-s1", 61) // merged Oct 1, sessions sa and sb
 	dcMerged(t, s, "s1", "sf/dc2", from.AddDate(0, 0, 3))
 	dcMerged(t, s, "s1", "sf/dc2", from.AddDate(0, 0, 10)) // a later landing of the same card: the first merge is the cohort's
 	dcStarted(t, s, "sa", "s1", "sf/dc2", 1, from.AddDate(0, 0, 1))
@@ -355,8 +319,7 @@ func TestDivideConquerSessionsSQL(t *testing.T) {
 	}
 	dcSessionEnd(t, s, "sb", string(OutcomeWallClock), "s1", "sf/dc2", 2, from.AddDate(0, 0, 4))
 
-	dcHeadCard(t, s, "s2", "sf/dc2", "small", "h-s2", 62) // merged Oct 6, sessions sc and sd
-	dcReading(t, s, "s2", "sf/dc2", "h-s2", "small", from.AddDate(0, 0, 8))
+	dcHeadCard(t, s, "s2", "sf/dc2", "h-s2", 62) // merged Oct 6, sessions sc and sd
 	dcMerged(t, s, "s2", "sf/dc2", from.AddDate(0, 0, 8))
 	dcStarted(t, s, "sc", "s2", "sf/dc2", 1, from.AddDate(0, 0, 8))
 	dcStarted(t, s, "sc", "s2", "sf/dc2", 1, from.AddDate(0, 0, 8).Add(time.Hour)) // the reattachment's row
@@ -365,8 +328,7 @@ func TestDivideConquerSessionsSQL(t *testing.T) {
 	// session is ongoing through the window
 	dcSessionEnd(t, s, "sc", string(OutcomePushed), "s2", "sf/dc2", 1, to.AddDate(0, 0, 1))
 
-	dcHeadCard(t, s, "s3", "sf/dc2", "medium", "h-s3", 63) // merged Oct 2, sessions se and sf
-	dcReading(t, s, "s3", "sf/dc2", "h-s3", "medium", from.AddDate(0, 0, 4))
+	dcHeadCard(t, s, "s3", "sf/dc2", "h-s3", 63) // merged Oct 2, sessions se and sf
 	dcMerged(t, s, "s3", "sf/dc2", from.AddDate(0, 0, 4))
 	dcStarted(t, s, "se", "s3", "sf/dc2", 1, from.AddDate(0, 0, 4))
 	dcStarted(t, s, "sf", "s3", "sf/dc2", 2, from.AddDate(0, 0, 5))
@@ -375,56 +337,50 @@ func TestDivideConquerSessionsSQL(t *testing.T) {
 	// no started session, and its end is no end of the window
 	dcSessionEnd(t, s, "sn", string(OutcomeNotStarted), "s3", "sf/dc2", 3, from.AddDate(0, 0, -8))
 
-	dcHeadCard(t, s, "s4", "sf/dc2", "", "h-s4", 64) // unsized, merged Oct 4, no session ever started
-	dcReading(t, s, "s4", "sf/dc2", "h-s4", "", from.AddDate(0, 0, 6))
+	dcHeadCard(t, s, "s4", "sf/dc2", "h-s4", 64) // merged Oct 4, no session ever started
 	dcMerged(t, s, "s4", "sf/dc2", from.AddDate(0, 0, 6))
 	// a never-started attempt ending inside the window: a pod that never
 	// became a session inflates no terminal distribution
 	dcSessionEnd(t, s, "sx", string(OutcomeNotStarted), "s4", "sf/dc2", 1, from.AddDate(0, 0, 7))
 
-	dcHeadCard(t, s, "s5", "sf/dc2", "large", "h-s5", 65) // merged in the window's last instant, lifetime sessions from before the spark
-	dcReading(t, s, "s5", "sf/dc2", "h-s5", "large", to)
+	dcHeadCard(t, s, "s5", "sf/dc2", "h-s5", 65) // merged in the window's last instant, lifetime sessions from before the spark
 	dcMerged(t, s, "s5", "sf/dc2", to)
 	for _, sess := range []string{"sl1", "sl2", "sl3"} {
 		dcStarted(t, s, sess, "s5", "sf/dc2", 1, from.AddDate(0, 0, -58))
 	}
 
-	dcHeadCard(t, s, "s9", "sf/dc2", "small", "h-s9", 66) // merged Oct 7, one lifetime start
-	dcReading(t, s, "s9", "sf/dc2", "h-s9", "small", from.AddDate(0, 0, 9))
+	dcHeadCard(t, s, "s9", "sf/dc2", "h-s9", 66) // merged Oct 7, one lifetime start
 	dcMerged(t, s, "s9", "sf/dc2", from.AddDate(0, 0, 9))
 	dcStarted(t, s, "si", "s9", "sf/dc2", 1, from.AddDate(0, 0, 9))
 
-	dcHeadCard(t, s, "s10", "sf/dc2", "small", "h-s10", 67) // merged Oct 8, three distinct lifetime starts
-	dcReading(t, s, "s10", "sf/dc2", "h-s10", "small", from.AddDate(0, 0, 10))
+	dcHeadCard(t, s, "s10", "sf/dc2", "h-s10", 67) // merged Oct 8, three distinct lifetime starts
 	dcMerged(t, s, "s10", "sf/dc2", from.AddDate(0, 0, 10))
 	for i, sess := range []string{"sj1", "sj2", "sj3"} {
 		dcStarted(t, s, sess, "s10", "sf/dc2", i+1, from.AddDate(0, 0, 10).Add(time.Duration(i)*time.Hour))
 	}
 
-	dcHeadCard(t, s, "s11", "sf/dc2", "medium", "h-s11", 68) // merged Oct 9, two distinct lifetime starts
-	dcReading(t, s, "s11", "sf/dc2", "h-s11", "medium", from.AddDate(0, 0, 11))
+	dcHeadCard(t, s, "s11", "sf/dc2", "h-s11", 68) // merged Oct 9, two distinct lifetime starts
 	dcMerged(t, s, "s11", "sf/dc2", from.AddDate(0, 0, 11))
 	dcStarted(t, s, "sk1", "s11", "sf/dc2", 1, from.AddDate(0, 0, 11))
 	dcStarted(t, s, "sk2", "s11", "sf/dc2", 2, from.AddDate(0, 0, 11).Add(time.Hour))
 
-	dcHeadCard(t, s, "s6", "sf/dc2", "small", "h-s6", 69) // merged in the previous window
-	dcReading(t, s, "s6", "sf/dc2", "h-s6", "small", from.AddDate(0, 0, -8))
+	dcHeadCard(t, s, "s6", "sf/dc2", "h-s6", 69) // merged in the previous window
 	dcMerged(t, s, "s6", "sf/dc2", from.AddDate(0, 0, -8))
 	dcStarted(t, s, "sp", "s6", "sf/dc2", 1, from.AddDate(0, 0, -12))
 
-	dcHeadCard(t, s, "s7", "sf/dc2", "small", "h-s7", 70) // merged exactly at To: no cohort anywhere
+	dcHeadCard(t, s, "s7", "sf/dc2", "h-s7", 70) // merged exactly at To: no cohort anywhere
 	dcMerged(t, s, "s7", "sf/dc2", to.AddDate(0, 0, 1))
 	dcStarted(t, s, "sq", "s7", "sf/dc2", 1, to.AddDate(0, 0, 1))
 	// a session still running when the window closes: its start is a
 	// fact, and it gains no terminal end
 	dcStarted(t, s, "s-ongo", "s7", "sf/dc2", 2, from.AddDate(0, 0, 12))
 
-	dcCard(t, s, "s8", "sf/dc2", "small", SourceRoll, 71) // the factory's own roll card: no panel's cohort
+	dcCard(t, s, "s8", "sf/dc2", SourceRoll, 71) // the factory's own roll card: no panel's cohort
 	dcMerged(t, s, "s8", "sf/dc2", from.AddDate(0, 0, 7))
 	dcStarted(t, s, "sr1", "s8", "sf/dc2", 1, from.AddDate(0, 0, 7))
 	dcStarted(t, s, "sr2", "s8", "sf/dc2", 2, from.AddDate(0, 0, 7))
 
-	dcCard(t, s, "o1", "sf/other2", "small", "", 72) // another repository's card
+	dcCard(t, s, "o1", "sf/other2", "", 72) // another repository's card
 	dcMerged(t, s, "o1", "sf/other2", from.AddDate(0, 0, 7).Add(time.Hour))
 	dcStarted(t, s, "so1", "o1", "sf/other2", 1, from.AddDate(0, 0, 7).Add(2*time.Hour))
 	dcSessionEnd(t, s, "so1", string(OutcomePushed), "o1", "sf/other2", 1, from.AddDate(0, 0, 7).Add(3*time.Hour))
@@ -433,25 +389,18 @@ func TestDivideConquerSessionsSQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []SizeFigure{
-		{Size: "", Figure: Figure{Has: true}}, // the unsized card's measured zero
-		{Size: "large", Figure: Figure{Value: 3, Has: true, Weeks: [7]float64{0, 0, 0, 0, 0, 0, 3}}},
-		{Size: "medium", Figure: Figure{Value: 2, Has: true, Weeks: [7]float64{0, 0, 0, 0, 0, 2, 2}}},
-		{Size: "small", Figure: Figure{Value: 2, Prev: 1, Has: true, PrevHas: true, Weeks: [7]float64{0, 0, 0, 1, 0, 2, 2}}},
-	}
-	got := r.DivideConquer.SessionsPerCard
-	if len(got) != len(want) {
+	// the eight window cards hold 2+2+2+0+3+1+3+2 = 15 starts, 15/8 =
+	// 1.875; s6 alone is the previous window's 1. Bucket 5 (merges up to day
+	// 6) holds s1, s3, s4: 4 starts over 3 cards; bucket 6 holds s2, s5, s9,
+	// s10, s11: 11 over 5 cards, 2.2; bucket 3 holds s6.
+	want := Figure{Value: 1.875, Prev: 1, Has: true, PrevHas: true, Weeks: [7]float64{0, 0, 0, 1, 0, 4.0 / 3, 2.2}}
+	if got := r.DivideConquer.SessionsPerCard; got != want {
 		t.Fatalf("sessions per card = %+v, want %+v", got, want)
 	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("sessions per card[%d] = %+v, want %+v", i, got[i], want[i])
-		}
-	}
-	// the window's eight first-merged cards, one unsized, no hole: the
-	// starts the recorder holds cover them all
-	if cov := r.DivideConquer.SessionsCoverage; cov != (SessionsCoverage{Cards: 8, Unsized: 1}) {
-		t.Fatalf("sessions coverage = %+v, want the eight cards and the unsized one alone", cov)
+	// the eight first-merged cards, no hole: the starts the recorder holds
+	// cover them all
+	if cov := r.DivideConquer.SessionsCoverage; cov != (SessionsCoverage{Cards: 8}) {
+		t.Fatalf("sessions coverage = %+v, want the eight cards alone", cov)
 	}
 	// the window's ends by cause: sa and se pushed, sb against the clock
 	ends := r.DivideConquer.SessionEnds
@@ -460,80 +409,53 @@ func TestDivideConquerSessionsSQL(t *testing.T) {
 	}
 }
 
-// Panel 2's evidence: a card counts by the size its merged head's reading
-// planned. A card with missing or partial start evidence sits out the average
-// and is counted in the coverage. [session_evidence]
+// Panel 2's evidence: a card with missing or partial start evidence sits out
+// the average and is counted in the coverage. [session_evidence]
 func TestDivideConquerSessionEvidenceSQL(t *testing.T) {
 	s := metricsStore(t)
 	from, to := metricsTestWindow()
-	// e1's head was read small and merged; the task row moved to medium
-	// afterwards — the snapshot the merge gate planned is the size the
-	// panel keeps
-	dcHeadCard(t, s, "e1", "sf/dc5", "small", "h-e1", 91)
-	dcReading(t, s, "e1", "sf/dc5", "h-e1", "small", from.AddDate(0, 0, 1))
+	dcHeadCard(t, s, "e1", "sf/dc5", "h-e1", 91)
 	dcMerged(t, s, "e1", "sf/dc5", from.AddDate(0, 0, 2))
 	dcStarted(t, s, "ea1", "e1", "sf/dc5", 1, from.AddDate(0, 0, 2))
 	dcStarted(t, s, "ea2", "e1", "sf/dc5", 2, from.AddDate(0, 0, 2))
 	dcSessionEnd(t, s, "ea1", string(OutcomePushed), "e1", "sf/dc5", 1, from.AddDate(0, 0, 2).Add(3*time.Hour))
-	if err := s.SetTaskSizeBudget(context.Background(), "e1", "medium", 500, 5); err != nil {
-		t.Fatal(err)
-	}
 
-	// e2's row says small and its head's reading medium: the reading
-	// decides, against the row the other way
-	dcHeadCard(t, s, "e2", "sf/dc5", "small", "h-e2", 92)
-	dcReading(t, s, "e2", "sf/dc5", "h-e2", "medium", from.AddDate(0, 0, 3))
+	dcHeadCard(t, s, "e2", "sf/dc5", "h-e2", 92)
 	dcMerged(t, s, "e2", "sf/dc5", from.AddDate(0, 0, 3))
 	dcStarted(t, s, "eb1", "e2", "sf/dc5", 1, from.AddDate(0, 0, 3))
 	dcStarted(t, s, "eb2", "e2", "sf/dc5", 2, from.AddDate(0, 0, 3))
 
-	// e3's reading sits on an abandoned head; the head it merged on was
-	// never read: no historical size, not the abandoned head's
-	dcHeadCard(t, s, "e3", "sf/dc5", "small", "h-e3", 93)
-	dcReading(t, s, "e3", "sf/dc5", "h-e3x", "small", from.AddDate(0, 0, 4))
-	dcMerged(t, s, "e3", "sf/dc5", from.AddDate(0, 0, 4))
-	dcStarted(t, s, "ec1", "e3", "sf/dc5", 1, from.AddDate(0, 0, 4))
-	dcStarted(t, s, "ec2", "e3", "sf/dc5", 2, from.AddDate(0, 0, 4))
-
-	// e4's head was read unsized: its measured figure sits in the
-	// unsized bucket, covered
-	dcHeadCard(t, s, "e4", "sf/dc5", "", "h-e4", 94)
-	dcReading(t, s, "e4", "sf/dc5", "h-e4", "", from.AddDate(0, 0, 5))
+	dcHeadCard(t, s, "e4", "sf/dc5", "h-e4", 94)
 	dcMerged(t, s, "e4", "sf/dc5", from.AddDate(0, 0, 5))
 	dcStarted(t, s, "ed1", "e4", "sf/dc5", 1, from.AddDate(0, 0, 5))
 
 	// e5's end names a session no start row names: partial evidence, the
-	// large card sits the average out, and its end stays an end
-	dcHeadCard(t, s, "e5", "sf/dc5", "large", "h-e5", 95)
-	dcReading(t, s, "e5", "sf/dc5", "h-e5", "large", from.AddDate(0, 0, 6))
+	// card sits the average out, and its end stays an end
+	dcHeadCard(t, s, "e5", "sf/dc5", "h-e5", 95)
 	dcMerged(t, s, "e5", "sf/dc5", from.AddDate(0, 0, 6))
 	dcStarted(t, s, "ee1", "e5", "sf/dc5", 1, from.AddDate(0, 0, 6))
 	dcSessionEnd(t, s, "ee2", string(OutcomePushed), "e5", "sf/dc5", 2, from.AddDate(0, 0, 6).Add(2*time.Hour))
 
-	// e6 merged Sep 29, before the repository's first named start (e1's,
-	// Sep 30): its silence is the recorder's, missing evidence — not a
-	// zero, not in the average
-	dcHeadCard(t, s, "e6", "sf/dc5", "small", "h-e6", 96)
-	dcReading(t, s, "e6", "sf/dc5", "h-e6", "small", from.AddDate(0, 0, 1))
+	// e6 merged before the repository's first named start (e1's): its
+	// silence is the recorder's, missing evidence — not a zero, not in the
+	// average
+	dcHeadCard(t, s, "e6", "sf/dc5", "h-e6", 96)
 	dcMerged(t, s, "e6", "sf/dc5", from.AddDate(0, 0, 1))
 
 	// e7 merged after recording began and started no session ever: a
-	// measured zero inside the small average
-	dcHeadCard(t, s, "e7", "sf/dc5", "small", "h-e7", 97)
-	dcReading(t, s, "e7", "sf/dc5", "h-e7", "small", from.AddDate(0, 0, 7))
+	// measured zero inside the average
+	dcHeadCard(t, s, "e7", "sf/dc5", "h-e7", 97)
 	dcMerged(t, s, "e7", "sf/dc5", from.AddDate(0, 0, 7))
 
 	// e8 merged in the previous window; its session row is dated inside
 	// the current one — the panel counts lifetime starts wherever they
 	// fall
-	dcHeadCard(t, s, "e8", "sf/dc5", "medium", "h-e8", 98)
-	dcReading(t, s, "e8", "sf/dc5", "h-e8", "medium", from.AddDate(0, 0, -8))
+	dcHeadCard(t, s, "e8", "sf/dc5", "h-e8", 98)
 	dcMerged(t, s, "e8", "sf/dc5", from.AddDate(0, 0, -8))
 	dcStarted(t, s, "eh1", "e8", "sf/dc5", 1, from.AddDate(0, 0, 4))
 
 	// another repository's card, however complete, is no figure here
-	dcHeadCard(t, s, "e9", "sf/other9", "small", "h-e9", 99)
-	dcReading(t, s, "e9", "sf/other9", "h-e9", "small", from.AddDate(0, 0, 5))
+	dcHeadCard(t, s, "e9", "sf/other9", "h-e9", 99)
 	dcMerged(t, s, "e9", "sf/other9", from.AddDate(0, 0, 5))
 	dcStarted(t, s, "ei1", "e9", "sf/other9", 1, from.AddDate(0, 0, 5))
 	dcStarted(t, s, "ei2", "e9", "sf/other9", 2, from.AddDate(0, 0, 5))
@@ -543,42 +465,30 @@ func TestDivideConquerSessionEvidenceSQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// small holds e1 (2 starts) and e7 (a measured zero): 1.0, e6's
-	// missing evidence aside; medium holds e2's 2 with e8's 1 before the
-	// window; the unsized bucket holds e4; no large figure — e5's
-	// partial evidence sits it out
-	want := []SizeFigure{
-		{Size: "", Figure: Figure{Value: 1, Has: true, Weeks: [7]float64{0, 0, 0, 0, 0, 1, 0}}},
-		{Size: "medium", Figure: Figure{Value: 2, Prev: 1, Has: true, PrevHas: true, Weeks: [7]float64{0, 0, 0, 1, 0, 2, 0}}},
-		{Size: "small", Figure: Figure{Value: 1, Has: true, Weeks: [7]float64{0, 0, 0, 0, 0, 2, 0}}},
-	}
-	got := r.DivideConquer.SessionsPerCard
-	if len(got) != len(want) {
+	// e1 (2 starts), e2 (2), e4 (1) and e7 (a measured zero): 5/4 = 1.25;
+	// bucket 5 holds e1, e2, e4 (5 over 3), bucket 6 e7's zero; e8's 1 is
+	// the previous window and bucket 3
+	want := Figure{Value: 1.25, Prev: 1, Has: true, PrevHas: true, Weeks: [7]float64{0, 0, 0, 1, 0, 5.0 / 3, 0}}
+	if got := r.DivideConquer.SessionsPerCard; got != want {
 		t.Fatalf("sessions per card = %+v, want %+v", got, want)
 	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("sessions per card[%d] = %+v, want %+v", i, got[i], want[i])
-		}
-	}
-	// the seven window cards, one of each hole the evidence can hold
-	if cov := r.DivideConquer.SessionsCoverage; cov != (SessionsCoverage{Cards: 7, UnknownSize: 1, Unsized: 1,
-		MissingStarts: 1, PartialStarts: 1}) {
-		t.Fatalf("sessions coverage = %+v, want the seven cards with one unknown, unsized, missing and partial", cov)
+	// the six window cards: four measured, one missing start evidence (e6),
+	// one partial (e5)
+	if cov := r.DivideConquer.SessionsCoverage; cov != (SessionsCoverage{Cards: 6, MissingStarts: 1, PartialStarts: 1}) {
+		t.Fatalf("sessions coverage = %+v, want the six cards with one missing and one partial", cov)
 	}
 	// the partial card's end stays a fact of the window beside e1's
 	ends := r.DivideConquer.SessionEnds
 	if len(ends) != 1 || ends[0] != (NamedCount{Name: string(OutcomePushed), Count: 2}) {
 		t.Fatalf("session ends = %+v, want the two pushed ends, evidence aside", ends)
 	}
-	// the other repository's figures answer alone
+	// the other repository's figure answers alone: 2 starts, week bucket 5
 	other, err := s.ProjectMetrics(context.Background(), "sf/other9", from, to)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if o := other.DivideConquer.SessionsPerCard; len(o) != 1 || o[0] != (SizeFigure{Size: "small",
-		Figure: Figure{Value: 2, Has: true, Weeks: [7]float64{0, 0, 0, 0, 0, 2, 0}}}) {
-		t.Fatalf("other repository sessions per card = %+v, want its small card's 2 alone", o)
+	if o := other.DivideConquer.SessionsPerCard; o != (Figure{Value: 2, Has: true, Weeks: [7]float64{0, 0, 0, 0, 0, 2, 0}}) {
+		t.Fatalf("other repository sessions per card = %+v, want its card's 2 alone", o)
 	}
 	if other.DivideConquer.SessionsCoverage != (SessionsCoverage{Cards: 1}) {
 		t.Fatalf("other repository sessions coverage = %+v, want its one covered card", other.DivideConquer.SessionsCoverage)
@@ -591,7 +501,7 @@ func TestDivideConquerSessionEvidenceSQL(t *testing.T) {
 func TestDivideConquerReviewCoverageSQL(t *testing.T) {
 	s := metricsStore(t)
 	from, to := metricsTestWindow()
-	dcCard(t, s, "t-r1", "sf/dc3", "small", "", 71)
+	dcCard(t, s, "t-r1", "sf/dc3", "", 71)
 	// two answers that never judged: at From itself, and within
 	nr1 := ReviewAttemptFact{PR: 9, Commit: "c1", Round: 1, Model: "big", Note: strings.Repeat("n", 600)}
 	if id := dcRecord(t, s, nr1.Event("t-r1", "sf/dc3", 71), from); id == 0 {
@@ -613,11 +523,11 @@ func TestDivideConquerReviewCoverageSQL(t *testing.T) {
 	dcRecord(t, s, late.Event("t-r1", "sf/dc3", 71), to.AddDate(0, 0, 1))
 	// the previous window: a reviewed answer makes its zero proven, an
 	// earlier unjudged one fills the spark's first weeks
-	dcCard(t, s, "t-r2", "sf/dc3", "small", "", 72)
+	dcCard(t, s, "t-r2", "sf/dc3", "", 72)
 	dcRecord(t, s, ReviewAttemptFact{PR: 9, Commit: "c5", Round: 1, Model: "big", Verdict: "concerns"}.Event("t-r2", "sf/dc3", 72), from.AddDate(0, 0, -8))
 	dcRecord(t, s, ReviewAttemptFact{PR: 9, Commit: "c6", Round: 1, Model: "big", Note: "early"}.Event("t-r2", "sf/dc3", 72), from.AddDate(0, 0, -33))
 	// another repository's answers stay out
-	dcCard(t, s, "t-o", "sf/other3", "small", "", 73)
+	dcCard(t, s, "t-o", "sf/other3", "", 73)
 	dcRecord(t, s, ReviewAttemptFact{PR: 9, Commit: "c7", Round: 1, Model: "big", Note: "elsewhere"}.Event("t-o", "sf/other3", 73), from.AddDate(0, 0, 5))
 
 	// the reason a fact row carries is bounded where it was written:
@@ -701,7 +611,7 @@ func dcLegacyReview(t *testing.T, s *PGStore, card, repository, commit, round st
 func TestDivideConquerReviewEvidenceSQL(t *testing.T) {
 	s := metricsStore(t)
 	from, to := metricsTestWindow()
-	dcCard(t, s, "t-ev1", "sf/dc7", "small", "", 74)
+	dcCard(t, s, "t-ev1", "sf/dc7", "", 74)
 	// the window's one genuine answer never judged, its reason bounded
 	// where the payload wrote it (Sep 29, bucket 5)
 	if id := dcRecord(t, s, ReviewAttemptFact{PR: 9, Commit: "k1", Round: 1, Model: "big",
@@ -733,7 +643,7 @@ func TestDivideConquerReviewEvidenceSQL(t *testing.T) {
 	// a genuine answer exactly at To: outside every span
 	dcRecord(t, s, ReviewAttemptFact{PR: 9, Commit: "k6", Round: 1, Model: "big", Verdict: "approve"}.Event("t-ev1", "sf/dc7", 74), to.AddDate(0, 0, 1))
 	// another repository's answer, however genuine, stays out
-	dcCard(t, s, "t-ev9", "sf/other7", "small", "", 75)
+	dcCard(t, s, "t-ev9", "sf/other7", "", 75)
 	dcRecord(t, s, ReviewAttemptFact{PR: 9, Commit: "k7", Round: 1, Model: "big", Note: "elsewhere"}.Event("t-ev9", "sf/other7", 75), from.AddDate(0, 0, 2))
 
 	r, err := s.ProjectMetrics(context.Background(), "sf/dc7", from, to)
@@ -778,7 +688,7 @@ func TestDivideConquerReviewEvidenceSQL(t *testing.T) {
 	}
 	// a repository whose every answer judged: a proven zero over its
 	// measured denominator, no hole to name
-	dcCard(t, s, "t-zero7", "sf/dc-zero7", "small", "", 76)
+	dcCard(t, s, "t-zero7", "sf/dc-zero7", "", 76)
 	dcRecord(t, s, ReviewAttemptFact{PR: 9, Commit: "z1", Round: 1, Model: "big", Verdict: "approve"}.Event("t-zero7", "sf/dc-zero7", 76), from.AddDate(0, 0, 2))
 	dcRecord(t, s, ReviewAttemptFact{PR: 9, Commit: "z2", Round: 1, Model: "big", Verdict: "concerns"}.Event("t-zero7", "sf/dc-zero7", 76), from.AddDate(0, 0, 6))
 	zero, err := s.ProjectMetrics(context.Background(), "sf/dc-zero7", from, to)
@@ -801,7 +711,7 @@ func TestDivideConquerReviewEvidenceSQL(t *testing.T) {
 func TestDivideConquerFlowWindowsSQL(t *testing.T) {
 	s := metricsStore(t)
 	from, to := metricsTestWindow()
-	dcCard(t, s, "c1", "sf/dc4", "small", "", 81)
+	dcCard(t, s, "c1", "sf/dc4", "", 81)
 	dcGateHead(t, s, "c1", "sf/dc4", "g1", GateMerge, 300, 350, 0, from.AddDate(0, 0, 8))  // window, bucket 6
 	dcGateHead(t, s, "c1", "sf/dc4", "g0", GateMerge, 300, 350, 0, from.AddDate(0, 0, -8)) // previous window, bucket 3
 	dcSessionEnd(t, s, "se1", string(OutcomeWallClock), "c1", "sf/dc4", 1, from.AddDate(0, 0, 9))
@@ -813,9 +723,9 @@ func TestDivideConquerFlowWindowsSQL(t *testing.T) {
 	// a legacy identity-less row, over-looking in the window (Sep 30,
 	// bucket 5) — it measures nothing: the panel keeps its one escape
 	// and the bucket its zero, and the coverage names the hole
-	dcCard(t, s, "c2", "sf/dc4", "small", "", 84)
+	dcCard(t, s, "c2", "sf/dc4", "", 84)
 	if id := dcLegacyGateHead(t, s, "c2", "sf/dc4", "g8", false,
-		map[string]any{"gate": GateMerge, "head": "g8", "decision": "auto", "size": "small", "bound": 300, "insertions": 900, "deletions": 900},
+		map[string]any{"gate": GateMerge, "head": "g8", "decision": "auto", "bound": 300, "insertions": 900, "deletions": 900},
 		from.AddDate(0, 0, 2)); id == 0 {
 		t.Fatal("the legacy reading recorded no row")
 	}
@@ -830,16 +740,16 @@ func TestDivideConquerFlowWindowsSQL(t *testing.T) {
 	}
 	// another repository's rows the same instants — ow1, not o1 again:
 	// the package's tests share one database, one task id once
-	dcCard(t, s, "ow1", "sf/other4", "small", "", 82)
+	dcCard(t, s, "ow1", "sf/other4", "", 82)
 	dcGateHead(t, s, "ow1", "sf/other4", "g1", GateMerge, 300, 999, 0, from.AddDate(0, 0, 8))
 	dcSessionEnd(t, s, "oe1", string(OutcomePushed), "ow1", "sf/other4", 1, from.AddDate(0, 0, 9))
-	dcCard(t, s, "ow2", "sf/other4", "small", "", 85)
+	dcCard(t, s, "ow2", "sf/other4", "", 85)
 	dcLegacyGateHead(t, s, "ow2", "sf/other4", "g8", false,
-		map[string]any{"gate": GateMerge, "head": "g8", "decision": "auto", "size": "small", "bound": 300, "insertions": 900, "deletions": 900},
+		map[string]any{"gate": GateMerge, "head": "g8", "decision": "auto", "bound": 300, "insertions": 900, "deletions": 900},
 		from.AddDate(0, 0, 2))
 	// a done card of the window: the deck's throughput still counts it
 	done := Task{ID: "c-done", Status: "done", Objective: "the deck's figure", Repository: "sf/dc4", Kind: "agent",
-		Source: "api", Track: "direct", BudgetEUR: 5, IssueNumber: 83, Size: "small",
+		Source: "api", Track: "direct", BudgetEUR: 5, IssueNumber: 83,
 		CreatedAt: from.AddDate(0, 0, 8)}
 	if err := s.InsertTask(context.Background(), done, ""); err != nil {
 		t.Fatal(err)
@@ -891,7 +801,7 @@ func TestDivideConquerFlowWindowsSQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e := empty.DivideConquer; !e.CoveredFrom.IsZero() || len(e.SessionsPerCard) != 0 || len(e.SessionEnds) != 0 ||
+	if e := empty.DivideConquer; !e.CoveredFrom.IsZero() || e.SessionsPerCard != (Figure{}) || e.FixedEurPerCard != (Intercept{}) || len(e.SessionEnds) != 0 ||
 		e.GateAboveBound != (Figure{}) || e.GateBoundCoverage != (GateBoundCoverage{}) ||
 		e.ReviewsNotReviewed != (Figure{}) || e.ReviewEvidence != (ReviewEvidence{}) {
 		t.Fatalf("divide conquer without evidence = %+v, want the zero block", e)
@@ -905,60 +815,60 @@ func TestDivideConquerCombinedReportSQL(t *testing.T) {
 	s := seedEconStore(t)
 	from, to := metricsTestWindow()
 	eq := func(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
-	// cb1: small, 100 merged lines, 3 EUR. Its abandoned head crossed the
-	// small bound (700 lines) and its reading landed after the merged
+	// cb1: 100 merged lines, 3 EUR. Its abandoned head crossed the
+	// bound (700 lines) and its reading landed after the merged
 	// head's own row: the crossing counts the card once for panel 1, the
 	// abandoned lines never reach the economics panels
-	dcDoneCard(t, s, "cb1", "sf/dc5", "small", "cb1-h", 91, from.AddDate(0, 0, 7))
+	dcDoneCard(t, s, "cb1", "sf/dc5", "cb1-h", 91, from.AddDate(0, 0, 7))
 	dcMerged(t, s, "cb1", "sf/dc5", from.AddDate(0, 0, 7).Add(10*time.Hour))
-	dcReadingFull(t, s, "cb1", "sf/dc5", "cb1-h", "small", 300, 80, 20, 91, from.AddDate(0, 0, 7).Add(10*time.Hour+30*time.Minute))
-	dcReadingFull(t, s, "cb1", "sf/dc5", "cb1-x", "small", 300, 500, 200, 91, from.AddDate(0, 0, 9).Add(9*time.Hour))
+	dcReadingFull(t, s, "cb1", "sf/dc5", "cb1-h", 300, 80, 20, 91, from.AddDate(0, 0, 7).Add(10*time.Hour+30*time.Minute))
+	dcReadingFull(t, s, "cb1", "sf/dc5", "cb1-x", 300, 500, 200, 91, from.AddDate(0, 0, 9).Add(9*time.Hour))
 	dcSpend(t, s, "cb1", "2026-10-05", 3)
 	dcStarted(t, s, "c1a", "cb1", "sf/dc5", 1, from.AddDate(0, 0, 7).Add(2*time.Hour))
 	dcStarted(t, s, "c1b", "cb1", "sf/dc5", 2, from.AddDate(0, 0, 7).Add(3*time.Hour))
 	dcSessionEnd(t, s, "c1a", string(OutcomePushed), "cb1", "sf/dc5", 1, from.AddDate(0, 0, 7).Add(12*time.Hour))
 	dcSessionEnd(t, s, "c1b", string(OutcomeWallClock), "cb1", "sf/dc5", 2, from.AddDate(0, 0, 7).Add(13*time.Hour))
-	// cb2: small, 300 lines exactly at its bound — a bound is not a
+	// cb2: 300 lines exactly at its bound — a bound is not a
 	// target — 5 EUR; one session, and the window's two review answers,
 	// one that judged the head and one that never did
-	dcDoneCard(t, s, "cb2", "sf/dc5", "small", "cb2-h", 92, from.AddDate(0, 0, 7))
+	dcDoneCard(t, s, "cb2", "sf/dc5", "cb2-h", 92, from.AddDate(0, 0, 7))
 	dcMerged(t, s, "cb2", "sf/dc5", from.AddDate(0, 0, 7).Add(11*time.Hour))
-	dcReadingFull(t, s, "cb2", "sf/dc5", "cb2-h", "small", 300, 240, 60, 92, from.AddDate(0, 0, 7).Add(11*time.Hour+30*time.Minute))
+	dcReadingFull(t, s, "cb2", "sf/dc5", "cb2-h", 300, 240, 60, 92, from.AddDate(0, 0, 7).Add(11*time.Hour+30*time.Minute))
 	dcSpend(t, s, "cb2", "2026-10-05", 5)
 	dcStarted(t, s, "c2a", "cb2", "sf/dc5", 1, from.AddDate(0, 0, 7).Add(4*time.Hour))
 	dcRecord(t, s, ReviewAttemptFact{PR: 9, Commit: "cb2-r1", Round: 1, Model: "big", Verdict: "approve"}.Event("cb2", "sf/dc5", 92), from.AddDate(0, 0, 7).Add(14*time.Hour))
 	dcRecord(t, s, ReviewAttemptFact{PR: 9, Commit: "cb2-r2", Round: 1, Model: "big", Note: "the gateway refused"}.Event("cb2", "sf/dc5", 92), from.AddDate(0, 0, 8).Add(14*time.Hour))
-	// cb3: medium, 200 lines, 5 EUR; two sessions, one pushed
-	dcDoneCard(t, s, "cb3", "sf/dc5", "medium", "cb3-h", 93, from.AddDate(0, 0, 8))
+	// cb3: 200 lines, 5 EUR; two sessions, one pushed
+	dcDoneCard(t, s, "cb3", "sf/dc5", "cb3-h", 93, from.AddDate(0, 0, 8))
 	dcMerged(t, s, "cb3", "sf/dc5", from.AddDate(0, 0, 8).Add(10*time.Hour))
-	dcReadingFull(t, s, "cb3", "sf/dc5", "cb3-h", "medium", 600, 150, 50, 93, from.AddDate(0, 0, 8).Add(10*time.Hour+30*time.Minute))
+	dcReadingFull(t, s, "cb3", "sf/dc5", "cb3-h", 600, 150, 50, 93, from.AddDate(0, 0, 8).Add(10*time.Hour+30*time.Minute))
 	dcSpend(t, s, "cb3", "2026-10-06", 5)
 	dcStarted(t, s, "c3a", "cb3", "sf/dc5", 1, from.AddDate(0, 0, 8).Add(2*time.Hour))
 	dcStarted(t, s, "c3b", "cb3", "sf/dc5", 2, from.AddDate(0, 0, 8).Add(3*time.Hour))
 	dcSessionEnd(t, s, "c3a", string(OutcomePushed), "cb3", "sf/dc5", 1, from.AddDate(0, 0, 8).Add(12*time.Hour))
-	// cb4: medium, 400 lines, 7 EUR; one session, no end inside the window
-	dcDoneCard(t, s, "cb4", "sf/dc5", "medium", "cb4-h", 94, from.AddDate(0, 0, 8))
+	// cb4: 400 lines, 7 EUR; one session, no end inside the window
+	dcDoneCard(t, s, "cb4", "sf/dc5", "cb4-h", 94, from.AddDate(0, 0, 8))
 	dcMerged(t, s, "cb4", "sf/dc5", from.AddDate(0, 0, 8).Add(11*time.Hour))
-	dcReadingFull(t, s, "cb4", "sf/dc5", "cb4-h", "medium", 600, 300, 100, 94, from.AddDate(0, 0, 8).Add(11*time.Hour+30*time.Minute))
+	dcReadingFull(t, s, "cb4", "sf/dc5", "cb4-h", 600, 300, 100, 94, from.AddDate(0, 0, 8).Add(11*time.Hour+30*time.Minute))
 	dcSpend(t, s, "cb4", "2026-10-06", 7)
 	dcStarted(t, s, "c4a", "cb4", "sf/dc5", 1, from.AddDate(0, 0, 8).Add(5*time.Hour))
 	// cb5: merged and spent, its reading at the merged head carrying no
 	// diff statistics — the lines stay unavailable, a hole the coverage
 	// names, never a zero the panels divide by
-	dcDoneCard(t, s, "cb5", "sf/dc5", "small", "cb5-h", 95, from.AddDate(0, 0, 9))
+	dcDoneCard(t, s, "cb5", "sf/dc5", "cb5-h", 95, from.AddDate(0, 0, 9))
 	dcMerged(t, s, "cb5", "sf/dc5", from.AddDate(0, 0, 9).Add(11*time.Hour))
 	if _, err := s.db.ExecContext(context.Background(), `INSERT INTO events (at, repository, task_id, kind, actor, via, detail)
 		VALUES ($1, 'sf/dc5', 'cb5', 'gate_head', 'factoryd', 'factoryd', $2)`,
 		from.AddDate(0, 0, 9).Add(11*time.Hour+30*time.Minute),
-		`{"gate":"merge","head":"cb5-h","decision":"auto","size":"small","bound":300,"policy_version":7,"files":9}`); err != nil {
+		`{"gate":"merge","head":"cb5-h","decision":"auto","bound":300,"policy_version":7,"files":9}`); err != nil {
 		t.Fatal(err)
 	}
 	dcSpend(t, s, "cb5", "2026-10-07", 2)
 	// cx1, the other project's card: the same days, crossing its own
 	// bound — its rows answer sf/other5's report alone
-	dcDoneCard(t, s, "cx1", "sf/other5", "small", "cx1-h", 96, from.AddDate(0, 0, 8))
+	dcDoneCard(t, s, "cx1", "sf/other5", "cx1-h", 96, from.AddDate(0, 0, 8))
 	dcMerged(t, s, "cx1", "sf/other5", from.AddDate(0, 0, 8).Add(15*time.Hour))
-	dcReadingFull(t, s, "cx1", "sf/other5", "cx1-h", "small", 300, 900, 100, 96, from.AddDate(0, 0, 8).Add(15*time.Hour+30*time.Minute))
+	dcReadingFull(t, s, "cx1", "sf/other5", "cx1-h", 300, 900, 100, 96, from.AddDate(0, 0, 8).Add(15*time.Hour+30*time.Minute))
 	dcSpend(t, s, "cx1", "2026-10-06", 50)
 	dcStarted(t, s, "x1a", "cx1", "sf/other5", 1, from.AddDate(0, 0, 8).Add(16*time.Hour))
 	dcSessionEnd(t, s, "x1a", string(OutcomePushed), "cx1", "sf/other5", 1, from.AddDate(0, 0, 8).Add(17*time.Hour))
@@ -975,27 +885,18 @@ func TestDivideConquerCombinedReportSQL(t *testing.T) {
 	if d.EurPerMergedLine != (Figure{Value: 0.02, Has: true, Weeks: [7]float64{0, 0, 0, 0, 0, 0, 0.02}}) {
 		t.Fatalf("eur per merged line = %+v, want 0.0200 after composition", d.EurPerMergedLine)
 	}
-	// small fits (100,3) and (300,5) at 2.00, medium (200,5) and (400,7)
-	// at 3.00: the abandoned head's 700 lines never enter the fit
-	fits := d.FixedEurPerCard
-	if len(fits) != 2 || fits[0].Size != "medium" || fits[1].Size != "small" {
-		t.Fatalf("fixed eur per card = %+v, want medium then small", fits)
-	}
-	for _, fit := range fits {
-		w := 3.0
-		if fit.Size == "small" {
-			w = 2.0
-		}
-		if !fit.Available || fit.Cards != 2 || !eq(fit.EUR, w) {
-			t.Fatalf("%s = %+v, want the intercept %.2f over 2 cards", fit.Size, fit, w)
-		}
+	// the four measured cards (100,3) (300,5) (200,5) (400,7): means
+	// x 250, y 5, Sxy 600, Sxx 50000, slope 0.012, intercept 5-0.012*250 =
+	// 2.00; the abandoned head's 700 lines never enter the fit
+	if fit := d.FixedEurPerCard; !fit.Available || fit.Cards != 4 || !eq(fit.EUR, 2) {
+		t.Fatalf("fixed eur per card = %+v, want the intercept 2.00 over 4 cards", fit)
 	}
 	if cov := d.EconomicsCoverage; cov != (EconomicsCoverage{Cards: 5, MissingLines: 1}) {
 		t.Fatalf("coverage = %+v, want the five merged cards, cb5's statistics absent", cov)
 	}
 	// the same cards answer the flow panels beside the economics ones:
 	// the abandoned head's crossing counts its card once over five
-	// readings' evidence, the sessions fill both sizes, the ends name
+	// readings' evidence, the ends name
 	// their causes and one answer of two never judged
 	if !d.CoveredFrom.Equal(from.AddDate(0, 0, 7).Add(10*time.Hour + 30*time.Minute)) {
 		t.Fatalf("covered from = %v, want the earliest fact row", d.CoveredFrom)
@@ -1003,12 +904,9 @@ func TestDivideConquerCombinedReportSQL(t *testing.T) {
 	if d.GateAboveBound != (Figure{Value: 1, Has: true, Weeks: [7]float64{0, 0, 0, 0, 0, 0, 1}}) {
 		t.Fatalf("gate above bound = %+v, want cb1's crossing alone", d.GateAboveBound)
 	}
-	wantSessions := []SizeFigure{
-		{Size: "medium", Figure: Figure{Value: 1.5, Has: true, Weeks: [7]float64{0, 0, 0, 0, 0, 0, 1.5}}},
-		{Size: "small", Figure: Figure{Value: 1, Has: true, Weeks: [7]float64{0, 0, 0, 0, 0, 0, 1}}},
-	}
-	if got := d.SessionsPerCard; len(got) != len(wantSessions) || got[0] != wantSessions[0] || got[1] != wantSessions[1] {
-		t.Fatalf("sessions per card = %+v, want %+v", got, wantSessions)
+	// starts 2+1+2+1+0 over five cards, cb5's silence a measured zero
+	if want := (Figure{Value: 1.2, Has: true, Weeks: [7]float64{0, 0, 0, 0, 0, 0, 1.2}}); d.SessionsPerCard != want {
+		t.Fatalf("sessions per card = %+v, want %+v", d.SessionsPerCard, want)
 	}
 	if len(d.SessionEnds) != 2 || d.SessionEnds[0] != (NamedCount{Name: string(OutcomePushed), Count: 2}) ||
 		d.SessionEnds[1] != (NamedCount{Name: string(OutcomeWallClock), Count: 1}) {

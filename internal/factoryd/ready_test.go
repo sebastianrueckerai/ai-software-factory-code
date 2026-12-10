@@ -25,25 +25,17 @@ func TestCardAcceptance(t *testing.T) {
 	}
 }
 
-// A ready card names one of the card sizes and carries acceptance
-// criteria, its own or its body's section.
+// A ready card carries acceptance criteria, its own or its body's section.
 func TestReadyFindings(t *testing.T) {
 	key := "t-key"
-	if got := ReadyFindings(key, "a body", "small", []string{"TestA passes"}); len(got) != 0 {
+	if got := ReadyFindings(key, "a body", []string{"TestA passes"}); len(got) != 0 {
 		t.Errorf("a ready card: findings %v, want none", got)
 	}
-	if got := ReadyFindings(key, "b", "large", []string{"x"}); len(got) != 0 {
-		t.Errorf("a large card: findings %v, want none", got)
-	}
-	got := ReadyFindings(key, "a body", "", nil)
+	got := ReadyFindings(key, "a body", nil)
 	if want := "card t-key: 0 acceptance tests, want 1 to 10"; len(got) != 1 || got[0] != want {
 		t.Errorf("findings = %v, want [%q]", got, want)
 	}
-	got = ReadyFindings(key, "b", "huge", []string{"x"})
-	if len(got) != 1 || got[0] != "card t-key: size huge: split it; a card is one package, one page or one set of endpoints" {
-		t.Errorf("a size the ladder does not name: findings %v, want the taxonomy line", got)
-	}
-	got = ReadyFindings(key, "b\n\nAcceptance:\n- TestA\n", "small", nil)
+	got = ReadyFindings(key, "b\n\nAcceptance:\n- TestA\n", nil)
 	if len(got) != 0 {
 		t.Errorf("a card whose body carries the section: findings %v, want none", got)
 	}
@@ -65,14 +57,14 @@ func readyTree() policy.Tree {
 func TestFileRefusal(t *testing.T) {
 	ctx := context.Background()
 	tree := readyTree()
-	got := FileRefusal(ctx, fakeCounts{queue: 3}, tree, "o/r", "t-new", "Title", "body\n\nAcceptance:\n- TestA\n", "small")
+	got := FileRefusal(ctx, fakeCounts{queue: 3}, tree, "o/r", "t-new", "Title", "body\n\nAcceptance:\n- TestA\n")
 	if got != "card t-new: the queue holds 3 of its 3 cards; file it when one starts" {
 		t.Errorf("at the cap: refusal %q, want the cap line", got)
 	}
-	if got := FileRefusal(ctx, fakeCounts{queue: 2}, tree, "o/r", "t-new", "Title", "body\n\nAcceptance:\n- TestA\n", "small"); got != "" {
+	if got := FileRefusal(ctx, fakeCounts{queue: 2}, tree, "o/r", "t-new", "Title", "body\n\nAcceptance:\n- TestA\n"); got != "" {
 		t.Errorf("under the cap: refusal %q, want none", got)
 	}
-	got = FileRefusal(ctx, fakeCounts{queue: 0}, tree, "o/r", "t-new", "Title", "a body without criteria", "small")
+	got = FileRefusal(ctx, fakeCounts{queue: 0}, tree, "o/r", "t-new", "Title", "a body without criteria")
 	if got != "card t-new: 0 acceptance tests, want 1 to 10" {
 		t.Errorf("without criteria: refusal %q, want the acceptance line", got)
 	}

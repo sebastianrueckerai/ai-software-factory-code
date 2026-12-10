@@ -6,9 +6,9 @@ changes.
 - screening: Reads a fresh issue before any code exists and answers clear or suspect as JSON. Only work it understands becomes a card.
 - asked-question: Reads one message of a human and says whether it asks a question. The chat keeps an open question until a reply answers it.
 - several-asks: Reads the title of an ask to a human and says whether it asks for more than one thing. Such an ask is sent back to its writer.
-- sizing: Reads a clear issue and sizes the card small, medium or large before the first session starts.
+- track: Reads a clear issue that its filer filed with no track and decides direct or plan before the first session starts.
 - thin-issue: Reads a fault report before the first session starts and says whether it gives anything to reproduce. A thin one's author is asked first.
-- repo-map: Reads the repository once per commit on the small alias and files a map of its directories, conventions and check command through the file_map tool. The planner reads that map instead of the repository.
+- repo-map: Explores the repository once per commit on the small alias for one card. It files the map of its directories, conventions and check command and the code memory, the places of the code the card needs with their excerpts, through the file_map tool. Every later step of the card starts from that memory.
 - planner: Files a plan in steps, each through its own tool: a spec, the criteria and the cards of a first plan, the cards of a later round, or a replan with the cards that come off main. The page shows the replan step, the largest.
 - prover: Writes one test per criterion on main before the cards build the feature, and files them through the file_proofs tool. The builder sees a test only after it has run once at the gate.
 - message-responder: Answers a writer's message pushed into a running session. The message becomes the loop's next turn.

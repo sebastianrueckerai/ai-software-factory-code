@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -16,11 +17,11 @@ import (
 // as the model rows of the phases models names and the final settlement
 // that brings the card's life to final. Its merge and reading are recorded
 // at at.
-func accEconCard(t *testing.T, s *factoryd.PGStore, db *sql.DB, id, size string, lines int, budget float64, models []float64, final float64, issue int64, at time.Time) {
+func accEconCard(t *testing.T, s *factoryd.PGStore, db *sql.DB, id string, lines int, budget float64, models []float64, final float64, issue int64, at time.Time) {
 	t.Helper()
 	task := factoryd.Task{ID: id, Status: "merged", Objective: "the divide panels' fixture",
 		Repository: "sf/code", Kind: "agent", Source: "api", Track: "direct", BudgetEUR: budget,
-		IssueNumber: issue, SHA: "h" + id, Size: size, CreatedAt: at}
+		IssueNumber: issue, SHA: "h" + id, CreatedAt: at}
 	if err := s.CreateTask(context.Background(), task); err != nil {
 		t.Fatal(err)
 	}
@@ -33,11 +34,11 @@ func accEconCard(t *testing.T, s *factoryd.PGStore, db *sql.DB, id, size string,
 	if _, err := s.SettleSpendFinal(context.Background(), id, final); err != nil {
 		t.Fatal(err)
 	}
-	accReading(t, s, id, "sf/code", "h"+id, size, 500, lines, 0, issue, at)
+	accReading(t, s, id, "sf/code", "h"+id, 500, lines, 0, issue, at)
 	accMerged(t, s, id, "sf/code", at)
 }
 
-// Panels 4 and 5: the window's actual euros over its merged changed lines, and each size's
+// Panels 4 and 5: the window's actual euros over its merged changed lines, and the
 // fixed euros per card as the intercept of its fit. Budgets unlike spends and phased
 // bookings defeat a budget-based or one-phase reading. Odd cards stay out.
 func TestDivideConquerEconomics(t *testing.T) {
@@ -46,7 +47,7 @@ func TestDivideConquerEconomics(t *testing.T) {
 		body := rig.page()
 		holds(t, body, []string{
 			"0.0200 EUR",
-			"small 2.00 / medium 3.00",
+			"2.00",
 			"4 cards",
 			"TestDivideConquerEconomics in acceptance",
 		}, nil)
@@ -57,41 +58,41 @@ func TestDivideConquerEconomics(t *testing.T) {
 
 	t.Run("store", func(t *testing.T) {
 		s, db := divideStore(t)
-		// e1 and e2 small, e3 and e4 medium, el large: 22 EUR over 1100
-		// merged changed lines is 0.0200 EUR; the small fit through (100, 3)
-		// and (300, 5) meets the euros axis at 2.00, the medium through
-		// (200, 5) and (400, 7) at 3.00, and one large card holds no fit
-		accEconCard(t, s, db, "t-econ-1", "small", 100, 9, []float64{1}, 3, 401, accDay(3))
-		accEconCard(t, s, db, "t-econ-2", "small", 300, 8, []float64{2, 1}, 5, 402, accDay(3))
-		accEconCard(t, s, db, "t-econ-3", "medium", 200, 7, nil, 5, 403, accDay(4))
-		accEconCard(t, s, db, "t-econ-4", "medium", 400, 6, []float64{3}, 7, 404, accDay(4))
-		accEconCard(t, s, db, "t-econ-l", "large", 100, 9, nil, 2, 405, accDay(5))
-		// the window before: one small card, 1 EUR over 100 lines
-		accEconCard(t, s, db, "t-econ-p", "small", 100, 9, nil, 1, 406, accDay(-5))
+		// five cards, 22 EUR over 1100 merged changed lines is 0.0200 EUR.
+		// The fit over (lines, euros) (100, 3) (300, 5) (200, 5) (400, 7)
+		// (100, 2): means 220 and 4.4, slope 960/68000, intercept
+		// 4.4 - 220*960/68000 = 22/17 = 1.29
+		accEconCard(t, s, db, "t-econ-1", 100, 9, []float64{1}, 3, 401, accDay(3))
+		accEconCard(t, s, db, "t-econ-2", 300, 8, []float64{2, 1}, 5, 402, accDay(3))
+		accEconCard(t, s, db, "t-econ-3", 200, 7, nil, 5, 403, accDay(4))
+		accEconCard(t, s, db, "t-econ-4", 400, 6, []float64{3}, 7, 404, accDay(4))
+		accEconCard(t, s, db, "t-econ-l", 100, 9, nil, 2, 405, accDay(5))
+		// the window before: one card, 1 EUR over 100 lines
+		accEconCard(t, s, db, "t-econ-p", 100, 9, nil, 1, 406, accDay(-5))
 		// a second merge row of e1 fans no card out
 		accMerged(t, s, "t-econ-1", "sf/code", accDay(3).Add(2*time.Hour))
 		// an unmerged card with spend and a reading, and another
 		// repository's merged card, belong to no cohort of this window
 		if err := s.CreateTask(context.Background(), factoryd.Task{ID: "t-econ-x", Status: "in-review", Objective: "the divide panels' fixture",
-			Repository: "sf/code", Kind: "agent", Source: "api", Track: "direct", BudgetEUR: 4, IssueNumber: 407, SHA: "hx", Size: "small"}); err != nil {
+			Repository: "sf/code", Kind: "agent", Source: "api", Track: "direct", BudgetEUR: 4, IssueNumber: 407, SHA: "hx"}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := db.Exec(`INSERT INTO ledger (task_id, kind, ref, eur) VALUES ('t-econ-x', 'model', 'phase-0', 4)`); err != nil {
 			t.Fatal(err)
 		}
-		accReading(t, s, "t-econ-x", "sf/code", "hx", "small", 300, 500, 0, 407, accDay(6))
-		accCard(t, s, "t-econ-o", "sf/other", "medium", "ho", 408)
+		accReading(t, s, "t-econ-x", "sf/code", "hx", 300, 500, 0, 407, accDay(6))
+		accCard(t, s, "t-econ-o", "sf/other", "ho", 408)
 		if _, err := db.Exec(`INSERT INTO ledger (task_id, kind, ref, eur) VALUES ('t-econ-o', 'model', 'phase-0', 6)`); err != nil {
 			t.Fatal(err)
 		}
-		accReading(t, s, "t-econ-o", "sf/other", "ho", "medium", 600, 400, 0, 408, accDay(6))
+		accReading(t, s, "t-econ-o", "sf/other", "ho", 600, 400, 0, 408, accDay(6))
 		accMerged(t, s, "t-econ-o", "sf/other", accDay(6))
 		// a merged card whose spend no row books is unknown, never free;
 		// one with no reading kept no diff statistics
-		accCard(t, s, "t-econ-nc", "sf/code", "small", "hnc", 409)
-		accReading(t, s, "t-econ-nc", "sf/code", "hnc", "small", 300, 90, 10, 409, accDay(8))
+		accCard(t, s, "t-econ-nc", "sf/code", "hnc", 409)
+		accReading(t, s, "t-econ-nc", "sf/code", "hnc", 300, 90, 10, 409, accDay(8))
 		accMerged(t, s, "t-econ-nc", "sf/code", accDay(8))
-		accCard(t, s, "t-econ-nl", "sf/code", "medium", "hnl", 410)
+		accCard(t, s, "t-econ-nl", "sf/code", "hnl", 410)
 		if _, err := db.Exec(`INSERT INTO ledger (task_id, kind, ref, eur) VALUES ('t-econ-nl', 'model', 'phase-0', 5)`); err != nil {
 			t.Fatal(err)
 		}
@@ -100,33 +101,30 @@ func TestDivideConquerEconomics(t *testing.T) {
 		rig := newDivideRig(t, s)
 		dc := rig.report()
 		same(t, "eur_per_merged_line", dc.EurPerMergedLine, accFig(0.02, 0.01, [7]float64{0, 0, 0, 0, 0.01, 0.02, 0}))
-		same(t, "fixed_eur_per_card", dc.FixedEurPerCard, []factoryd.SizeIntercept{
-			{Size: "large", Cards: 1},
-			{Size: "medium", EUR: 3, Available: true, Cards: 2},
-			{Size: "small", EUR: 2, Available: true, Cards: 2},
-		})
+		if fit := dc.FixedEurPerCard; !fit.Available || fit.Cards != 5 || math.Abs(fit.EUR-22.0/17) > 1e-9 {
+			t.Errorf("fixed_eur_per_card = %+v, want 22/17 over 5 cards", fit)
+		}
 		same(t, "economics_coverage", dc.EconomicsCoverage, factoryd.EconomicsCoverage{Cards: 7, MissingCost: 1, MissingLines: 1})
 		body := rig.page()
 		holds(t, panel(t, body, "EUR per merged line"), []string{"0.0200 EUR", "7 cards · 1 missing cost · 1 missing lines",
 			"TestDivideConquerEconomics in acceptance"}, []string{"0.0182 EUR", "0.0354 EUR"})
-		holds(t, panel(t, body, "fixed EUR per card"), []string{"large unavailable / medium 3.00 / small 2.00",
-			"TestDivideConquerEconomics in acceptance"}, []string{"large 0.00"})
+		holds(t, panel(t, body, "fixed EUR per card"), []string{"1.29", "TestDivideConquerEconomics in acceptance"}, []string{"unavailable"})
 
 		// a window of two cards that both changed no line: no denominator
 		// (an em dash, never zero euros per line), and no variance in
 		// their lines, so the fit is unavailable
-		accEconCard(t, s, db, "t-econ-z1", "small", 0, 5, nil, 4, 411, accDay(22))
-		accEconCard(t, s, db, "t-econ-z2", "small", 0, 5, nil, 6, 412, accDay(23))
+		accEconCard(t, s, db, "t-econ-z1", 0, 5, nil, 4, 411, accDay(22))
+		accEconCard(t, s, db, "t-econ-z2", 0, 5, nil, 6, 412, accDay(23))
 		zero := rig.reportAt(accSpan(accDay(21), accDay(27))).DivideConquer
 		same(t, "zero-line eur_per_merged_line has", zero.EurPerMergedLine.Has, false)
-		same(t, "zero-line fits", zero.FixedEurPerCard, []factoryd.SizeIntercept{{Size: "small", Cards: 2}})
+		same(t, "zero-line fits", zero.FixedEurPerCard, factoryd.Intercept{Cards: 2})
 		page := rig.pageQuery(accSpan(accDay(21), accDay(27)))
 		holds(t, panel(t, page, "EUR per merged line"), []string{">—<", "2 cards"}, []string{"0.0000 EUR"})
-		holds(t, panel(t, page, "fixed EUR per card"), []string{"small unavailable"}, []string{"small 0.00"})
+		holds(t, panel(t, page, "fixed EUR per card"), []string{"unavailable"}, []string{"0.00"})
 		// a window with no merged card at all
 		empty := rig.pageQuery(accSpan(accDay(100), accDay(106)))
 		holds(t, panel(t, empty, "EUR per merged line"), []string{">—<", "0 cards"}, nil)
-		holds(t, panel(t, empty, "fixed EUR per card"), []string{">—<"}, nil)
+		holds(t, panel(t, empty, "fixed EUR per card"), []string{"unavailable"}, nil)
 	})
 }
 

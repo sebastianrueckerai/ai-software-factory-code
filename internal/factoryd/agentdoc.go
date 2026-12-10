@@ -41,7 +41,7 @@ var agentDocClasses = []string{"coder"}
 func AgentDocDirectIDs() []string {
 	return []string{"checkin", "model-review", "security-audit", "gate-supervisor",
 		"judgement", "delta-planner", "holdout-proposer", "proof-judgment",
-		"answer-screener", "sizing", "thin-issue", "asked-question", "several-asks", "card-editor",
+		"answer-screener", "track", "thin-issue", "asked-question", "several-asks", "card-editor",
 		"case-checkin", "plan-namer", "digest", "image-look", "follow-liveness"}
 }
 
@@ -71,11 +71,11 @@ func AgentDocDirectAnswer(id string) string {
 		return `{"verdict":"met","reason":"The artifact shows the skipped rows counted."}`
 	case "delta-planner":
 		return `{"card":{"title":"Count the skipped rows","why":"The criterion is unmet.","summary":"Counts the rows the import skips.",` +
-			`"brief":"Count the skipped rows.","directories":[],"depends_on":[],"acceptance":[{"text":"A test counts 3 skipped rows."}],"size":"small"}}`
+			`"brief":"Count the skipped rows.","directories":[],"depends_on":[],"acceptance":[{"text":"A test counts 3 skipped rows."}]}}`
 	case "answer-screener":
 		return `{"clear":true}`
-	case "sizing":
-		return `{"size":"small"}`
+	case "track":
+		return `{"track":"direct"}`
 	case "thin-issue":
 		return `{"thin":false}`
 	case "asked-question":
@@ -111,8 +111,8 @@ func AgentDocDirect(ctx context.Context, id, gwURL string, v policy.Version, hc 
 		return agentDocProofJudgment(ctx, gwURL, v, hc)
 	case "answer-screener":
 		return agentDocAnswer(ctx, gwURL, v, hc)
-	case "sizing":
-		return agentDocSizing(ctx, gwURL, v, hc)
+	case "track":
+		return agentDocTrack(ctx, gwURL, v, hc)
 	case "thin-issue":
 		return agentDocThinIssue(ctx, gwURL, v, hc)
 	case "asked-question", "several-asks":
@@ -387,7 +387,7 @@ func agentDocPlan() Plan {
 		}},
 		Cards: []PlanCard{{
 			Key: "f1", Role: RoleFeature, Title: "Fix the counter", Brief: "Count skipped rows.",
-			Directories: []string{"internal/foo"}, Size: "small",
+			Directories: []string{"internal/foo"},
 		}},
 	}
 }
@@ -545,25 +545,26 @@ func agentDocAnswer(ctx context.Context, gwURL string, v policy.Version, hc *htt
 	})
 }
 
-// agentDocSizing drives the sizing of the fixture card on its chat model:
-// the capture's policy names no label model.
-func agentDocSizing(ctx context.Context, gwURL string, v policy.Version, hc *http.Client) ([]agentdoc.Span, error) {
-	m, _, err := agentDocModel(gwURL, v, policy.PurposeSizing, hc)
+// agentDocTrack drives the track step of the fixture card on its chat
+// model: the capture's policy names no label model.
+func agentDocTrack(ctx context.Context, gwURL string, v policy.Version, hc *http.Client) ([]agentdoc.Span, error) {
+	m, _, err := agentDocModel(gwURL, v, policy.PurposeTrack, hc)
 	if err != nil {
 		return nil, err
 	}
 	card := agentDocCard()
 	r := &Runner{store: agentDocCardStore{}, supervisor: m, cfg: RunnerConfig{Policy: func() policy.Version { return v }}}
-	if _, err := r.sizing(ctx, card, nil); err != nil {
+	if _, err := r.trackDecision(ctx, card, nil); err != nil {
 		return nil, err
 	}
-	p, err := prompts.Build("sizing", sizeLines(v.Document.Risk.LargeLines))
+	lines := v.Document.TrackValuesOf().Direct.LineBound
+	p, err := prompts.Build("track", lines)
 	if err != nil {
 		return nil, err
 	}
 	return agentDocWithAnswer(p, []agentdoc.Span{
 		agentDocStanding(p),
-		{Name: "the sizing's bounds and question", Symbol: "factoryd.sizingText", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, Text: p.Facts()},
+		{Name: "the direct track's line bound", Symbol: "factoryd.trackFacts", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, Text: p.Facts()},
 		{Name: "the card's issue", Symbol: "factoryd.issueInput", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: marshalled(map[string]any{"state": issueInput{Repository: card.Repository, Issue: card.Objective}})},
 	})

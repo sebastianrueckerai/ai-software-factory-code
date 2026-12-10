@@ -105,7 +105,7 @@ func TestParkForToolFilesOneCard(t *testing.T) {
 		t.Fatalf("park = %+v, want a tool card for image ffmpeg", p)
 	}
 	card := store.tasks[p.Park.ToolTask]
-	if card.Source != policy.SourceToolRequest || card.Parent != "t-asker" || card.Rung != RungCheap || card.Size != "small" || card.Track != policy.TrackDirect ||
+	if card.Source != policy.SourceToolRequest || card.Parent != "t-asker" || card.Rung != RungCheap || card.Track != policy.TrackDirect ||
 		card.Status != "queued" || card.Priority != 2 || card.IssueNumber != 31 || card.Repository != codeRepo {
 		t.Fatalf("tool card = %+v", card)
 	}
@@ -120,14 +120,14 @@ func TestParkForToolFilesOneCard(t *testing.T) {
 		"Acceptance:\n" +
 		"- factory/images.yaml declares image ffmpeg, and ffmpeg is in it.\n" +
 		"- factory/images.yaml passes the factory's check, which the policy gate runs on this pull request.\n\n" +
-		"```card\nsize: small\nrung: cheap\nrung_reason: one file edit\n```"
+		"```card\nrung: cheap\nrung_reason: one file edit\n```"
 	if want := "Add ffmpeg to the image ffmpeg\n\n" + body; card.Objective != want {
 		t.Fatalf("objective:\n%s\nwant:\n%s", card.Objective, want)
 	}
 	if !slices.Equal(rf.issues, []string{"Add ffmpeg to the image ffmpeg\n\nWhy: A card needs ffmpeg in its sandbox, and the image ffmpeg lacks it.\n\nSummary: It adds ffmpeg to the image ffmpeg in the project's images file. The factory then builds the image, signs it and pins it, and the card that asked runs on it. The image's build checks the change.\n\n---\n\n" + body}) {
 		t.Fatalf("issues = %q", rf.issues)
 	}
-	if f := ReadyFindings("", card.Objective, card.Size, nil); len(f) > 0 {
+	if f := ReadyFindings("", card.Objective, nil); len(f) > 0 {
 		t.Fatalf("the tool card fails the ready check: %q", f)
 	}
 	if !slices.Equal(store.deps["t-asker"], []string{p.Park.ToolTask}) || !slices.Equal(rf.deps, []string{"41 on 31"}) {
@@ -1234,7 +1234,7 @@ func TestRequestImageFilesAToolCard(t *testing.T) {
 		t.Fatal(err)
 	}
 	card := ask.Card
-	if !ask.Filed || ask.Target != "ffmpeg" || card.Source != policy.SourceToolRequest || card.Parent != "" || card.Rung != RungCheap || card.Size != "small" ||
+	if !ask.Filed || ask.Target != "ffmpeg" || card.Source != policy.SourceToolRequest || card.Parent != "" || card.Rung != RungCheap ||
 		card.Track != policy.TrackDirect || card.Status != "queued" || card.Priority != 0 || card.IssueNumber != 31 || card.Repository != codeRepo ||
 		card.Author != "sebastian" || !card.AuthorWriter {
 		t.Fatalf("ask = %+v", ask)
@@ -1250,14 +1250,14 @@ func TestRequestImageFilesAToolCard(t *testing.T) {
 		"Acceptance:\n" +
 		"- factory/images.yaml declares image ffmpeg, and ffmpeg is in it.\n" +
 		"- factory/images.yaml passes the factory's check, which the policy gate runs on this pull request.\n\n" +
-		"```card\nsize: small\nrung: cheap\nrung_reason: one file edit\n```"
+		"```card\nrung: cheap\nrung_reason: one file edit\n```"
 	if want := "Add ffmpeg to the image ffmpeg\n\n" + body; store.tasks[card.ID].Objective != want {
 		t.Fatalf("objective:\n%s\nwant:\n%s", store.tasks[card.ID].Objective, want)
 	}
 	if !slices.Equal(rf.issues, []string{"Add ffmpeg to the image ffmpeg\n\nWhy: A card needs ffmpeg in its sandbox, and the image ffmpeg lacks it.\n\nSummary: It adds ffmpeg to the image ffmpeg in the project's images file. The factory then builds the image, signs it and pins it, and the card that asked runs on it. The image's build checks the change.\n\n---\n\n" + body}) {
 		t.Fatalf("issues = %q", rf.issues)
 	}
-	if f := ReadyFindings("", store.tasks[card.ID].Objective, "small", nil); len(f) > 0 {
+	if f := ReadyFindings("", store.tasks[card.ID].Objective, nil); len(f) > 0 {
 		t.Fatalf("the tool card fails the ready check: %q", f)
 	}
 	if !slices.Equal(wf.started, []string{card.ID}) || len(store.deps) != 0 || len(rf.deps) != 0 {

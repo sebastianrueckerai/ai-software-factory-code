@@ -167,7 +167,7 @@ func TestDivideConquerMetricsCompatibility(t *testing.T) {
 		t.Errorf("%d named panels, want twelve", n)
 	}
 	for _, label := range []string{
-		"TestDivideConquerSizeBounds in acceptance",
+		"TestDivideConquerLineBounds in acceptance",
 		"TestDivideConquerSessions in acceptance",
 		"TestDivideConquerEconomics in acceptance",
 		"TestDivideConquerCuts in acceptance",
@@ -279,11 +279,11 @@ func TestDivideConquerMetricsCompatibility(t *testing.T) {
 		t.Errorf("%d named panels over the store, want twelve", n)
 	}
 	// measured zero, unknown and undefined stay three words: the hold
-	// total of a span with one empty week is zero hours, the size bound
+	// total of a span with one empty week is zero hours, the line bound
 	// without a reading unknown, the euros per line undefined
 	empty := rig.pageQuery(accSpan(accDay(100), accDay(106)))
 	holds(t, panel(t, empty, "production hold hours"), []string{">0.0 hours<"}, nil)
-	holds(t, panel(t, empty, "cards over size bound"), []string{">— · target 0<"}, nil)
+	holds(t, panel(t, empty, "cards over line bound"), []string{">— · target 0<"}, nil)
 	holds(t, panel(t, empty, "EUR per merged line"), []string{">—<"}, nil)
 	holds(t, panel(t, empty, "cuts / closed cut groups"), []string{">0 / 0<"}, nil)
 	holds(t, panel(t, empty, "throughput"), []string{">0 cards<"}, nil)

@@ -1,1 +1,0 @@
-Your step sizes one card before any coding session runs on it. A small card goes to a coding agent at once. A card that is not small goes to the planner, which cuts it into smaller cards. Answer small only when the change is obviously small. Which size fits the whole change the issue asks for, its tests included?

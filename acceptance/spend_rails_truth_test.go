@@ -43,6 +43,7 @@ var zeroNamed = []string{
 var refused = map[string][]string{
 	"limits.gate_reserve_eur":  {policy.RefusedBudget},
 	"budget.task_default_eur":  {policy.RefusedBudget},
+	"budget.plan_eur":          {policy.RefusedBudget},
 	"budget.day_eur":           {policy.RefusedDayCap},
 	"budget.month_eur":         {policy.RefusedMonthCap, policy.RefusedProjectCap},
 	"budget.premium_month_eur": {policy.RefusedPremiumCap},
@@ -66,8 +67,11 @@ var wantTrip = map[string][]string{
 	"limits.plan_warn_at":       {`"factoryd: %.0f percent of this card's budget is spent, %s of %s EUR are left for its calls (the model review and the audit hold %s EUR of it). File your answer now with the filing tool of your step, with what you have read: an answer filed late is better than none."`},
 	"limits.gate_reserve_eur":   {`"; the card spent %s EUR, and %s EUR is held for the review and the audit"`, "refused_budget"},
 	"limits.no_push_spend":      {`"this session spent %s EUR of the %s EUR the card had left at its start (%.0f percent, the line is %.0f) and no work is pushed"`},
-	"budget.task_default_eur":   {`"free headroom %s EUR (%s) fits %d output tokens after a request of %d bytes (%s %.0f prompt tokens), below the minimum call of %d"`},
+	"budget.task_default_eur":   {"refused_budget"},
+	"budget.plan_eur":           {"refused_budget"},
 	"budget.task_max_eur":       nil, // the cut is silent; only the load refuses
+	"tracks.direct.line_bound":  nil, // the supervisor's size trip quotes no line of its own
+	"tracks.plan.session_time":  nil, // the session ends at its time without a line naming the key
 	"budget.day_eur": {`"the day cap cannot fund a call: Answer, and the attempt waits on its own for the UTC day's headroom, or reset the day's count in the console's status panel, or raise the day cap in policy.yaml by a commit."`,
 		`"%s EUR of the day's %s EUR is free"`},
 	"budget.month_eur": {`"; the month cap budget.month_eur in policy.yaml is spent, and only a human resets its count in the console's status panel or raises it by a commit"`,
@@ -113,6 +117,9 @@ var wantText = map[string][]string{
 	"limits.no_push_spend":            {"DefaultNoPushSpend 60"},
 	"limits.gate_reserve_eur":         {"DefaultGateReserveEUR 0.40"},
 	"budget.task_default_eur":         {`"policy: budget.task_default_eur and task_max_eur must be positive"`},
+	"budget.plan_eur":                 {`"policy: budget.plan_eur %g: want 0 (task_default_eur) up to task_max_eur %g"`},
+	"tracks.direct.line_bound":        {`"policy: tracks.direct.line_bound must be positive"`},
+	"tracks.plan.session_time":        {"20m", `"policy: tracks.plan.session_time must not be negative"`},
 	"budget.task_max_eur":             {`"policy: a session floor of %g exceeds budget.task_max_eur %g, which no card could fund"`},
 	"budget.day_eur":                  {`"policy: budget.day_eur must not be negative (0 stops all spend)"`},
 	"budget.month_eur":                {"refused as the day's"},
@@ -132,8 +139,8 @@ var wantText = map[string][]string{
 // carries its wantTrip quotes and wantText, every zero-named cap's zero column names what a missing key reads as, and the tables agree.
 func TestAccRowTruthAllCaps(t *testing.T) {
 	rows, byKey := readManualSpendRails(t)
-	if len(wantTrip) != 29 || len(wantText) != 28 || len(zeroNamed) != 3 {
-		t.Fatalf("the row-truth tables hold %d trip, %d text and %d zero-named keys, want 29, 28 and 3",
+	if len(wantTrip) != 32 || len(wantText) != 31 || len(zeroNamed) != 3 {
+		t.Fatalf("the row-truth tables hold %d trip, %d text and %d zero-named keys, want 32, 31 and 3",
 			len(wantTrip), len(wantText), len(zeroNamed))
 	}
 	for key, trips := range wantTrip {

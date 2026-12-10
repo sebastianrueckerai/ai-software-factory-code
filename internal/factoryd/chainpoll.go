@@ -1863,7 +1863,7 @@ func (p *ChainPoller) fileRepair(ctx context.Context, repository string, run Act
 	}
 	b := RepairCard(repository, run.CommitSHA, findings, runURL, issues)
 	t, ref, err := FileAgentTask(ctx, p.Store, p.Forgejo, p.Workflows, p.Timeline, proj, b, nil, Task{
-		ID: NewTaskID(), RiskClass: "standard", BudgetEUR: policy.CardBudget(p.Policy().Document.Budget, proj.Budget, "", false, 0),
+		ID: NewTaskID(), RiskClass: "standard", BudgetEUR: policy.CardBudget(p.Policy().Document.Budget, proj.Budget, policy.TrackDirect, 0),
 		Objective: IssueObjective(b.Title, b.Body), SHA: run.CommitSHA, Source: SourceChainRepair,
 	})
 	if err != nil {

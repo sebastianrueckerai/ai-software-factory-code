@@ -53,7 +53,7 @@ func (c *Console) chatAnswer(w http.ResponseWriter, r *http.Request) {
 			(m.Kind == factoryd.MessagePoke && len(m.Choices) > 0))
 	})
 	if i < 0 {
-		c.fail(w, r, refuse(http.StatusNotFound, "404 page not found"))
+		http.Error(w, fmt.Sprintf("Row %d asks nothing open in this thread: its press, typed words or a later ask answered it, or it is no row of this thread. Read the thread again.", id), http.StatusNotFound)
 		return
 	}
 	if !slices.Contains(rows[i].Choices, choice) {
@@ -77,7 +77,7 @@ func (c *Console) chatAnswer(w http.ResponseWriter, r *http.Request) {
 	queued, land := c.Behind(t.p.Repository, t.owner, t.conv)
 	var ids []int64
 	defer func() { land(ids...) }()
-	for _, m := range []factoryd.ChatMessage{{Role: "user", Content: choice}, {Role: "assistant", Kind: factoryd.MessagePoke, Content: note, TaskID: rows[i].TaskID}} {
+	for _, m := range []factoryd.ChatMessage{{Role: "user", Content: choice, Presses: rows[i].ID}, {Role: "assistant", Kind: factoryd.MessagePoke, Content: note, TaskID: rows[i].TaskID}} {
 		m.Conversation, m.Queued = t.conv, queued
 		id, err := c.cfg.Chat.AddChatMessage(ctx, t.p.Repository, t.owner, m)
 		if err != nil {
@@ -133,7 +133,7 @@ func (c *Console) chatAskPress(w http.ResponseWriter, r *http.Request, t *turn, 
 	} else {
 		t.takeTurn(pos, wait)
 	}
-	id, ok := t.save(factoryd.ChatMessage{Role: "user", Content: choice})
+	id, ok := t.save(factoryd.ChatMessage{Role: "user", Content: choice, Presses: m.ID})
 	if !ok {
 		return
 	}

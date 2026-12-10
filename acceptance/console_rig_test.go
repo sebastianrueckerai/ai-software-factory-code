@@ -222,7 +222,7 @@ func newAcceptanceRig(t *testing.T, steer bool, docs map[string]string, figures 
 		plans: map[string][]factoryd.PlanRevision{}, questions: map[string][]factoryd.PlanQuestion{}, caseNext: 4000}
 	a.tasks = []factoryd.BoardTask{
 		{Task: factoryd.Task{ID: "t-m", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "maintenance",
-			Repository: "sf/code", IssueNumber: 5, Size: "small", BudgetEUR: 3, SpentEUR: 0.4,
+			Repository: "sf/code", IssueNumber: 5, BudgetEUR: 3, SpentEUR: 0.4,
 			Objective: "Fix the cache. It drops entries.\n\nAcceptance:\n- The cache keeps entries across a restart\n"}},
 		{Task: factoryd.Task{ID: "t-r", Kind: "agent", Status: "running", Gate: factoryd.GateSession, Track: policy.TrackDirect,
 			Process: "maintenance", Repository: "sf/code", IssueNumber: 11, PRNumber: 9, Objective: "Speed up the board."}},
@@ -1268,11 +1268,11 @@ func roomAsk(res factoryd.Resolution) (n int, money, ok bool) {
 }
 
 // roomFacts are card t's facts as Runner.RoomFacts reads them under v,
-// with no ledger rows: its card facts, its sized agent-time cap, the
+// with no ledger rows: its card facts, its agent-time cap, the
 // policy's session floor and the month the caps leave.
 func roomFacts(t factoryd.Task, v policy.Version) factoryd.CaseFacts {
 	f := factoryd.CardFacts(t, v, "")
-	f.AgentTimeCapS = (policy.SizeAgentTime(t.Size, v.Document.Limits.AgentTime) + t.Usage.TimeAdded()).Seconds()
+	f.AgentTimeCapS = (v.Document.Limits.AgentTime + t.Usage.TimeAdded()).Seconds()
 	f.FloorEUR = v.Document.Budget.SessionFloor(false)
 	_, project := v.ProjectCap(t.Repository)
 	f.MonthLeftEUR = min(project, v.Document.Budget.MonthEUR)
@@ -1739,7 +1739,7 @@ func (a *AcceptanceRig) ChatAsks(_ context.Context, repository, login string) ([
 		ask := factoryd.ChatAsk{ChatMessage: m.ChatMessage}
 		if m.Kind == factoryd.MessagePoke && len(m.Choices) > 0 {
 			if j := slices.IndexFunc(a.msgs[i+1:], func(n accMessage) bool {
-				return n.Repository == repository && n.Login == login && n.Conversation == m.Conversation && n.Role == "user" && n.BirthKind == ""
+				return n.Repository == repository && n.Login == login && n.Conversation == m.Conversation && factoryd.Answers(n.ChatMessage, m.ChatMessage)
 			}); j >= 0 {
 				ask.Pressed = a.msgs[i+1+j].At
 			}
@@ -1953,7 +1953,7 @@ func requestsBefore(rows []factoryd.ChatMessage, n, before int64) []factoryd.Cha
 		if m.ID < before && (m.Kind == factoryd.MessageAsk && factoryd.AskOpen(thread, i) ||
 			m.Kind == factoryd.MessageEscalation && card ||
 			m.Kind == factoryd.MessagePoke && card && m.BirthKind == factoryd.EventQuestionAsked ||
-			m.Kind == factoryd.MessagePoke && card && len(m.Choices) > 0 && !slices.ContainsFunc(thread[i+1:], factoryd.HumanSaid)) {
+			m.Kind == factoryd.MessagePoke && card && len(m.Choices) > 0 && !slices.ContainsFunc(thread[i+1:], func(n factoryd.ChatMessage) bool { return factoryd.Answers(n, m) })) {
 			out = append(out, m)
 		}
 	}

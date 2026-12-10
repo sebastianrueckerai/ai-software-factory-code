@@ -58,8 +58,7 @@ var funcs = template.FuncMap{
 	// the divide-and-conquer panels (roadmap 336): the deck's own
 	// formatters above and the section's lists and coverage notes
 	"mEur4": mEur4, "mEur4Move": mEur4Move, "mHours": mHours, "mHoursMove": mHoursMove,
-	"mSizes": mSizes, "mNamed": mNamed, "mIntercepts": mIntercepts,
-	"mRoundName": mRoundName, "mRoundSpans": mRoundSpans, "mOriginSpans": mOriginSpans,
+	"mNamed": mNamed, "mRoundName": mRoundName, "mRoundSpans": mRoundSpans, "mOriginSpans": mOriginSpans,
 	"mGateCov": mGateCov, "mSessCov": mSessCov, "mEconCov": mEconCov,
 	"mGroupCov": mGroupCov, "mHoldCov": mHoldCov, "mReviewCov": mReviewCov,
 	// maxAnswer is the answer box's bound (answerFits)
@@ -3002,7 +3001,7 @@ func (c *Console) activeProjects(ctx context.Context) ([]factoryd.Project, error
 // findings of a first submit with the text as the member wrote it
 // (roadmap 125).
 type newTask struct {
-	Project, Title, Why, Summary, Body, Track, Priority, Size string
+	Project, Title, Why, Summary, Body, Track, Priority string
 	// Refused is the filing door's refusal of the brief, "" for none
 	Refused string
 }
@@ -3056,7 +3055,7 @@ func (c *Console) renderNewTask(w http.ResponseWriter, r *http.Request, form new
 // it; the door then files it marked unchecked.
 func (c *Console) createTask(w http.ResponseWriter, r *http.Request) {
 	form := newTask{Project: r.PostFormValue("project"), Title: r.PostFormValue("title"), Why: r.PostFormValue("why"), Summary: r.PostFormValue("summary"),
-		Body: r.PostFormValue("body"), Track: r.PostFormValue("track"), Priority: r.PostFormValue("priority"), Size: r.PostFormValue("size")}
+		Body: r.PostFormValue("body"), Track: r.PostFormValue("track"), Priority: r.PostFormValue("priority")}
 	try := factoryd.BriefTries
 	if r.PostFormValue("as_written") == "" {
 		if flags := filingFlags(form.Title, form.Body); len(flags) > 0 {
@@ -3066,7 +3065,7 @@ func (c *Console) createTask(w http.ResponseWriter, r *http.Request) {
 		try = 1
 	}
 	_, _, err := c.doFileCard(r.Context(), button(r), form.Project, factoryd.BriefText{Title: form.Title, Why: form.Why, Summary: form.Summary, Body: form.Body}, try,
-		form.Track, "", form.Priority, form.Size, "", "", "", 0, 0, 0)
+		form.Track, "", form.Priority, "", "", "", 0, 0, 0, nil)
 	var no *briefRefusal
 	if errors.As(err, &no) {
 		form.Refused = no.msg
@@ -3319,8 +3318,7 @@ type drawerData struct {
 	Entries   []timelineEntry
 	Files     []prFile
 	MoreFiles bool // Files are the first filesPages pages
-	Session   *sessionRef
-	Said      []said
+	Session   sessionTab
 	Problem   string // what the tab could not read
 	// Chain is the chain behind the card's change as the Chain section
 	// reads it (C38), nil while the chain holds nothing to say.
@@ -3520,13 +3518,24 @@ func (c *Console) cardThread(ctx context.Context, t factoryd.Task, viewer string
 	return l
 }
 
-// said is a message of a session in the drawer's Chat: the agent's text
-// between its tool calls, or a member's steer. Key is what the stream's
-// copy of it carries, so the live one is not added twice.
-type said struct {
-	Key, Who, Text string
-	Agent          bool
-	At             time.Time
+// sessionTab is the Session tab: the session, its place in its planning
+// run, its rows, the number of its newest step and, while it runs, its
+// now line.
+type sessionTab struct {
+	Session *sessionRef
+	Path    string
+	Rows    []sessionRow
+	Last    int
+	Now     *nowLine
+}
+
+// nowLine is what a running session does: a call in flight by its Text,
+// or the model's thinking since Since with Tokens in its context, whose
+// line the page writes and keeps current.
+type nowLine struct {
+	Text   string
+	Since  time.Time
+	Tokens int
 }
 
 // cardDrawer answers GET /cards/{id}/drawer?tab=overview|activity|files|chat|receipt
@@ -3666,48 +3675,75 @@ func (c *Console) drawer(w http.ResponseWriter, r *http.Request, tab string) {
 	case "chat":
 		var err error
 		var no *refusal
-		switch d.Session, d.Said, err = c.sessionChat(r, bt.Task); {
+		switch d.Session, err = c.sessionView(r, bt.Task); {
 		case errors.As(err, &no):
 			d.Problem = factoryd.ForHuman(no.msg)
 		case err != nil:
 			problem("session", "Reload the board.", err)
 		}
+		// the page's live copy asks for the steps after its newest
+		if after, ok := r.URL.Query()["after"]; ok {
+			n, aerr := strconv.Atoi(after[0])
+			if aerr != nil || err != nil || d.Session.Session == nil || d.Session.Session.ID != r.URL.Query().Get("session") {
+				http.Error(w, "the session moved on: read the tab again", http.StatusConflict)
+				return
+			}
+			var rows []sessionRow
+			for _, row := range d.Session.Rows {
+				if row.N > n {
+					rows = append(rows, row)
+				}
+			}
+			c.render(w, "session-rows", rows)
+			return
+		}
 	}
 	c.render(w, "drawer.html", d)
 }
 
-// sessionChat is card k's newest session, nil before its first, and its
-// messages in time order: the agent's text of each model call in the
-// transcript, and the steers among the card's events from the session's
-// start to its end. A transcript refused unread (a prover's) is the
-// refusal.
-func (c *Console) sessionChat(r *http.Request, k factoryd.Task) (*sessionRef, []said, error) {
-	id := k.ID
-	steps, err := c.readTimeline(r.Context(), id)
+// sessionView is card k's newest session as the Session tab shows it, a
+// nil Session before its first: its rows in time order, the steps of the
+// transcript and the steers among the card's events from the session's
+// start to its end, Last the number of its newest step, and while it runs
+// Now. A transcript refused unread (a prover's) is the refusal.
+func (c *Console) sessionView(r *http.Request, k factoryd.Task) (sessionTab, error) {
+	steps, err := c.readTimeline(r.Context(), k.ID)
 	all := sessionsOf(steps)
 	if err != nil || len(all) == 0 {
-		return nil, nil, err
+		return sessionTab{}, err
 	}
 	s := sessionAt(all, 0)
+	v := sessionTab{Session: &s, Path: planStep(s)}
 	body, err := (&turn{c: c, r: r}).transcript(k, s)
 	var no *refusal
 	if err != nil && !(errors.As(err, &no) && no.status == http.StatusNotFound) {
-		return &s, nil, err
+		return v, err
 	}
-	var out []said
-	eachStep(body, func(_ int, ev harness.Event) {
-		if text := textAt(ev.Detail, "text"); ev.Kind == harness.EventModelCall && text != "" {
-			out = append(out, said{Key: s.ID + "@" + ev.Time.UTC().Format(time.RFC3339Nano), Who: "agent", Text: text, Agent: true, At: ev.Time})
+	since, tokens := s.Started, 0
+	running := eachStep(body, func(i int, ev harness.Event) {
+		v.Last, since = i, ev.Time
+		if ev.Kind == harness.EventModelCall {
+			tokens = contextTokens(ev.Detail)
+		}
+		if row, ok := stepRow(i, ev); ok {
+			v.Rows = append(v.Rows, row)
 		}
 	})
-	events, err := c.cfg.Events.TaskEvents(r.Context(), id, startEvents)
+	switch {
+	case !s.Ended.IsZero():
+	case running != nil:
+		v.Now = &nowLine{Text: nowDoing(*running)}
+	default:
+		v.Now = &nowLine{Text: "thinking", Since: since, Tokens: tokens}
+	}
+	events, err := c.cfg.Events.TaskEvents(r.Context(), k.ID, startEvents)
 	for _, e := range events {
 		if e.Kind == factoryd.EventCardSteered && !e.At.Before(s.Started) && (s.Ended.IsZero() || !e.At.After(s.Ended)) {
-			out = append(out, said{Key: fmt.Sprintf("e%d", e.ID), Who: e.Actor, Text: textAt(e.Detail, "text"), At: e.At})
+			v.Rows = append(v.Rows, sessionRow{Key: fmt.Sprintf("e%d", e.ID), Who: e.Actor, Text: textAt(e.Detail, "text"), At: e.At})
 		}
 	}
-	slices.SortStableFunc(out, func(a, b said) int { return a.At.Compare(b.At) })
-	return &s, out, err
+	slices.SortStableFunc(v.Rows, func(a, b sessionRow) int { return a.At.Compare(b.At) })
+	return v, err
 }
 
 // prFile is a changed file of a pull request, as Forgejo lists it.

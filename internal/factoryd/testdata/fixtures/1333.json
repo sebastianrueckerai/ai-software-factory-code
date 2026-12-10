@@ -6,7 +6,6 @@
     "kind": "agent",
     "track": "direct",
     "source": "revert",
-    "size": "",
     "rung": "",
     "budget_eur": 5,
     "ceiling_eur": 0,

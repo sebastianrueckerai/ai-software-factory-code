@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"math"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -264,49 +263,6 @@ func TestFundCardStopsAtTheCardsCeiling(t *testing.T) {
 	}
 	if _, to, err := s.FundCard(ctx, "t-g", 5, 3, fund); err != nil || to != 8 {
 		t.Fatalf("a fund of 5 on 3 under its own ceiling of 3 + 4 + 1 = %v, %v; want 8", to, err)
-	}
-}
-
-// The size gate's budget move is a card_funded row by factoryd: 5 to 10
-// EUR records 5. A size write that leaves the budget records none, and
-// the digest finds the moved budget explained.
-func TestSizeGateBudgetMoveRecordsAFund(t *testing.T) {
-	ctx := context.Background()
-	s := drawStore(t, "t-s", 5)
-	recordAll(t, s, Event{Repository: "sf/r", TaskID: "t-s", IssueNumber: 9, Kind: EventCardCreated, Actor: FactoryDecider, Via: ViaFactoryd,
-		Detail: map[string]any{"budget_eur": 5.0}})
-	if err := s.SetTaskSizeBudget(ctx, "t-s", "large", 500, 10); err != nil {
-		t.Fatalf("SetTaskSizeBudget: %v", err)
-	}
-	rows, err := s.TaskEvents(ctx, "t-s", 10)
-	if err != nil || len(rows) != 2 {
-		t.Fatalf("the rows = %+v, %v; want card_created and the size gate's card_funded", rows, err)
-	}
-	if r := rows[0]; r.Kind != EventCardFunded || r.Actor != FactoryDecider || r.Via != ViaFactoryd || r.Repository != "sf/r" || r.IssueNumber != 9 ||
-		r.Detail["size"] != "large" || r.Detail["by"] != "size gate" || r.Detail["amount_eur"] != 5.0 || r.Detail["from_eur"] != 5.0 || r.Detail["to_eur"] != 10.0 {
-		t.Fatalf("the size gate's row = %+v, want card_funded by factoryd of 5 EUR from 5 to 10, size large, by size gate", r)
-	}
-	r := PgRunner(s, &fakeObjectStore{}, testRunnerConfig())
-	d, err := r.CardDigest(ctx, "t-s")
-	if err != nil {
-		t.Fatalf("CardDigest: %v", err)
-	}
-	if slices.ContainsFunc(d.Flags, func(f DigestFlag) bool { return f.Name == "budget_moved_no_event" }) {
-		t.Fatalf("Flags = %v, want no budget_moved_no_event", d.Flags)
-	}
-
-	drawCard(t, s, "t-u", 10, 5)
-	if err := s.SetTaskSizeBudget(ctx, "t-u", "medium", 200, 10); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SetTaskSizeBudget(ctx, "t-u", "large", 500, 5); err != nil {
-		t.Fatal(err)
-	}
-	if card, _, _ := s.Task(ctx, "t-u"); card.Size != "large" || card.BudgetEUR != 5 {
-		t.Fatalf("the card = size %q, budget %v; want large and 5", card.Size, card.BudgetEUR)
-	}
-	if rows, err := s.TaskEvents(ctx, "t-u", 10); err != nil || len(rows) != 0 {
-		t.Fatalf("the rows = %+v, %v; want none for a budget that did not move", rows, err)
 	}
 }
 

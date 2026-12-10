@@ -527,16 +527,16 @@ func TestChatNewCardSize(t *testing.T) {
 	r, g := newWritesRig(t)
 	instructed(t, r.chat, "sf/code", "sebastian", "new_card", "escalate")
 	before := r.events.count()
-	args := `{"title":"Cache metrics","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Count hits.","acceptance":["The hits count"],"track":"direct","track_reason":"one small change","size":"large"}`
+	args := `{"title":"Cache metrics","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Count hits.","acceptance":["The hits count"],"track":"direct","track_reason":"one small change"}`
 	proposed, done, _ := proposeAndDo(t, r, g, "new_card", args)
 	equal(t, "proposal", proposed, []string{
-		`proposal {"arguments":` + args + `,"description":"File a card, title Cache metrics, why The board needs it., body Count hits., track direct, track_reason one small change, size large, summary It builds what the title names. A test checks it., acceptance The hits count","expires":"EXPIRES","id":"TOKEN","tool":"new_card"}`,
+		`proposal {"arguments":` + args + `,"description":"File a card, title Cache metrics, why The board needs it., body Count hits., track direct, track_reason one small change, summary It builds what the title names. A test checks it., acceptance The hits count","expires":"EXPIRES","id":"TOKEN","tool":"new_card"}`,
 		`done {}`})
 	equal(t, "Do it", done, ran("new_card", args, "Filed sf/code#41 on track direct."))
-	equal(t, "the issue's body", r.fg.issues[0]["body"], briefHead+"Count hits.\n\nAcceptance:\n- The hits count\n\n```card\nsize: large\n```")
+	equal(t, "the issue's body", r.fg.issues[0]["body"], briefHead+"Count hits.\n\nAcceptance:\n- The hits count")
 	equal(t, "the issue's labels", fmt.Sprint(r.fg.issues[0]["labels"]), "[1]")
 	chatRows(t, r.events, before, "sebastian", factoryd.Event{Repository: "sf/code", IssueNumber: 41, Kind: factoryd.EventCardFiled,
-		Detail: map[string]any{"track": "direct", "reason": "one small change", "title": "Cache metrics", "size": "large", "thread": int64(1)}})
+		Detail: map[string]any{"track": "direct", "reason": "one small change", "title": "Cache metrics", "thread": int64(1)}})
 }
 
 // A new_card call without a size files: the sizing step sizes the card
@@ -597,15 +597,15 @@ func TestChatNewCardCarriesAPullRequest(t *testing.T) {
 	instructed(t, r.chat, "sf/code", "sebastian", "new_card", "escalate")
 	r.fg.setPull("/api/v1/repos/sf/code/pulls/9", "open", false)
 	before := r.events.count()
-	args := `{"title":"Re-land the feed fix","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Carry pull request #9 to green checks.","acceptance":["The checks are green"],"track":"direct","track_reason":"the fix is known","size":"small","carry_pr":9}`
+	args := `{"title":"Re-land the feed fix","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Carry pull request #9 to green checks.","acceptance":["The checks are green"],"track":"direct","track_reason":"the fix is known","carry_pr":9}`
 	proposed, done, _ := proposeAndDo(t, r, g, "new_card", args)
 	equal(t, "proposal", proposed, []string{
-		`proposal {"arguments":` + args + `,"description":"File a card, title Re-land the feed fix, why The board needs it., body Carry pull request #9 to green checks., track direct, track_reason the fix is known, size small, summary It builds what the title names. A test checks it., carries #9, acceptance The checks are green","expires":"EXPIRES","id":"TOKEN","tool":"new_card"}`,
+		`proposal {"arguments":` + args + `,"description":"File a card, title Re-land the feed fix, why The board needs it., body Carry pull request #9 to green checks., track direct, track_reason the fix is known, summary It builds what the title names. A test checks it., carries #9, acceptance The checks are green","expires":"EXPIRES","id":"TOKEN","tool":"new_card"}`,
 		`done {}`})
 	equal(t, "Do it", done, ran("new_card", args, "Filed sf/code#41 on track direct."))
-	equal(t, "the issue's body", r.fg.issues[0]["body"], briefHead+"Carry pull request #9 to green checks.\n\nAcceptance:\n- The checks are green\n\n```card\nsize: small\ncarry_pr: 9\n```")
+	equal(t, "the issue's body", r.fg.issues[0]["body"], briefHead+"Carry pull request #9 to green checks.\n\nAcceptance:\n- The checks are green\n\n```card\ncarry_pr: 9\n```")
 	chatRows(t, r.events, before, "sebastian", factoryd.Event{Repository: "sf/code", IssueNumber: 41, Kind: factoryd.EventCardFiled,
-		Detail: map[string]any{"track": "direct", "reason": "the fix is known", "title": "Re-land the feed fix", "size": "small", "carry": int64(9), "thread": int64(1)}})
+		Detail: map[string]any{"track": "direct", "reason": "the fix is known", "title": "Re-land the feed fix", "carry": int64(9), "thread": int64(1)}})
 
 	ck, s := r.loggedIn(t)
 
@@ -643,7 +643,7 @@ func TestChatNewCardRefusesALinkToNoDocument(t *testing.T) {
 	instructed(t, r.chat, "sf/code", "sebastian", "new_card", "escalate")
 	r.ledger.chat = &policy.ChatConfig{DocRepo: "sf/docs"}
 	f := withDocs(t, r, docs)
-	args := `{"title":"Collapse the lanes","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Builds [the plan](../plans/2026-10-14-lane-collapse.md) as [the readme](README.md) says.","acceptance":["The board shows no lanes"],"track":"direct","track_reason":"the plan is written","size":"small"}`
+	args := `{"title":"Collapse the lanes","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Builds [the plan](../plans/2026-10-14-lane-collapse.md) as [the readme](README.md) says.","acceptance":["The board shows no lanes"],"track":"direct","track_reason":"the plan is written"}`
 	_, done, _ := proposeAndDo(t, r, g, "new_card", args)
 	equal(t, "a link to the plan and to the root's README.md", done, ran("new_card", args, "Filed sf/code#41 on track direct."))
 
@@ -670,7 +670,7 @@ func TestChatNewCardRefusesALinkToNoDocument(t *testing.T) {
 	r, g = newWritesRig(t)
 	instructed(t, r.chat, "sf/code", "sebastian", "new_card", "escalate")
 	withDocs(t, r, docs)
-	args = `{"title":"Collapse the lanes","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Builds [the plan](../plans/2026-10-15-none.md).","acceptance":["The board shows no lanes"],"track":"direct","track_reason":"the plan is written","size":"small"}`
+	args = `{"title":"Collapse the lanes","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Builds [the plan](../plans/2026-10-15-none.md).","acceptance":["The board shows no lanes"],"track":"direct","track_reason":"the plan is written"}`
 	_, done, _ = proposeAndDo(t, r, g, "new_card", args)
 	equal(t, "a project without a document repository", done, ran("new_card", args, "Filed sf/code#41 on track direct."))
 
@@ -1301,11 +1301,11 @@ func TestPoolProposalTopUp(t *testing.T) {
 func TestChatNewCardRung(t *testing.T) {
 	r, g := newWritesRig(t)
 	instructed(t, r.chat, "sf/code", "sebastian", "new_card", "escalate")
-	args := `{"title":"Cache metrics","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Count hits.\n\nAcceptance:\n- The metrics work","track":"direct","track_reason":"small and clear","size":"small","rung":"frontier","rung_reason":"touches the queue"}`
+	args := `{"title":"Cache metrics","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Count hits.\n\nAcceptance:\n- The metrics work","track":"direct","track_reason":"small and clear","rung":"frontier","rung_reason":"touches the queue"}`
 	_, done, _ := proposeAndDo(t, r, g, "new_card", args)
 	equal(t, "Do it", done, ran("new_card", args, "Filed sf/code#41 on track direct."))
-	equal(t, "the issue's body", r.fg.issues[0]["body"], briefHead+"Count hits.\n\nAcceptance:\n- The metrics work\n\n```card\nsize: small\nrung: frontier\nrung_reason: touches the queue\n```")
-	if _, _, err := r.c.doFileCard(t.Context(), actor{}, "code", factoryd.BriefText{Title: "x", Body: "y"}, 1, "direct", "", "", "", "cheap", "", "", 0, 0, 0); err == nil {
+	equal(t, "the issue's body", r.fg.issues[0]["body"], briefHead+"Count hits.\n\nAcceptance:\n- The metrics work\n\n```card\nrung: frontier\nrung_reason: touches the queue\n```")
+	if _, _, err := r.c.doFileCard(t.Context(), actor{}, "code", factoryd.BriefText{Title: "x", Body: "y"}, 1, "direct", "", "", "cheap", "", "", 0, 0, 0, nil); err == nil {
 		t.Fatal("a rung without a reason was filed")
 	}
 }

@@ -809,6 +809,19 @@ var forwardedFields = map[string]bool{
 // carries, so JSON mode and a bounded thinking depth reach every provider.
 var passedParams = []string{"reasoning_effort", "response_format"}
 
+// smallThinking is how deep the small class thinks on a call of purpose,
+// set on every small call over what its caller sent. An agent session in a
+// sandbox (purpose "") codes or explores and thinks high. Factoryd's own
+// calls summarise, extract or pick a label the label model left open, and
+// think at the lowest depth z.ai offers. LiteLLM forwards reasoning_effort
+// to z.ai, and its router drops a deployment's thinking setting beside it.
+func smallThinking(purpose string) string {
+	if purpose == "" {
+		return "high"
+	}
+	return "minimal"
+}
+
 type chatRequest struct {
 	Model  string
 	Stream bool
@@ -857,6 +870,9 @@ func parseChat(body []byte, purpose string) (chatRequest, error) {
 		if err := json.Unmarshal(raw, &req.Stream); err != nil {
 			return req, errors.New("stream is not a boolean")
 		}
+	}
+	if req.Model == policy.Small {
+		req.fields["reasoning_effort"], _ = json.Marshal(smallThinking(purpose))
 	}
 	var passed []string
 	for _, f := range passedParams {

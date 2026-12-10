@@ -213,7 +213,7 @@ func TestCardStepReturnsEachKindsSource(t *testing.T) {
 		n    int
 		want []string
 	}{
-		{1, []string{"\nfiled by planner, size medium, budget 5.00 EUR\n", "\nplan #1344 session-metrics, revision 2\n",
+		{1, []string{"\nfiled by planner, track direct, budget 5.00 EUR\n", "\nplan #1344 session-metrics, revision 2\n",
 			"\ndepends on #1402 (done)\n"}},
 		{3, []string{"\nfindings:\n- " + idA + " " + findingA + "\n- " + idB + " " + findingB + "\n", "\nsummary: two reads miss the repository\n",
 			"\nverdict: concerns\n"}},

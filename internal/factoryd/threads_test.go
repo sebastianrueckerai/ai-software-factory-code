@@ -3,6 +3,7 @@ package factoryd
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"testing"
 	"time"
@@ -550,5 +551,73 @@ func TestPGStoreChatRequestsBefore(t *testing.T) {
 	}
 	if len(rows) > 0 && !slices.Equal(rows[0].Choices, []string{"Night", "Hour"}) {
 		t.Errorf("the open ask's choices = %v, want its buttons", rows[0].Choices)
+	}
+}
+
+// A press answers its own row alone, typed words every row before them: the ask's press closes the
+// ask and leaves the poke before it open, the poke's own press closes the poke, and typed words
+// close a later ask and poke both. ChatRequestsBefore and ChatAsks read the same rule.
+func TestPGStorePressAnswersItsOwnRow(t *testing.T) {
+	s := chatStore(t)
+	ctx := t.Context()
+	repo, login := "sf/code", "anna"
+	add := func(m ChatMessage) int64 {
+		t.Helper()
+		m.Conversation = 1
+		id, err := s.AddChatMessage(ctx, repo, login, m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	poke := add(ChatMessage{Role: "assistant", Kind: MessagePoke, Content: "#1 failed.", TaskID: "t-1", Choices: []string{"Try again", "Not now"}})
+	ask := add(ChatMessage{Role: "assistant", Kind: MessageAsk, Content: "Night or hour?", Choices: []string{"Night", "Hour"}})
+	add(ChatMessage{Role: "user", Content: "Night", Presses: ask})
+	cut := add(ChatMessage{Role: "assistant", Content: "Noted."})
+	requests := func(before int64) []int64 {
+		t.Helper()
+		rows, err := s.ChatRequestsBefore(ctx, repo, login, 1, before)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []int64
+		for _, m := range rows {
+			got = append(got, m.ID)
+		}
+		return got
+	}
+	pressed := func() map[int64]bool {
+		t.Helper()
+		asks, err := s.ChatAsks(ctx, repo, login)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[int64]bool{}
+		for _, a := range asks {
+			out[a.ID] = !a.Pressed.IsZero()
+		}
+		return out
+	}
+	if got, want := requests(cut+1), []int64{poke}; !slices.Equal(got, want) {
+		t.Errorf("the requests after the ask's press = %v, want %v", got, want)
+	}
+	if got, want := pressed(), map[int64]bool{poke: false}; !maps.Equal(got, want) {
+		t.Errorf("the pokes pressed after the ask's press = %v, want %v", got, want)
+	}
+	add(ChatMessage{Role: "user", Content: "Not now", Presses: poke})
+	if got := requests(cut + 10); len(got) != 0 {
+		t.Errorf("the requests after the poke's press = %v, want none", got)
+	}
+	if got, want := pressed(), map[int64]bool{poke: true}; !maps.Equal(got, want) {
+		t.Errorf("the pokes pressed after the poke's press = %v, want %v", got, want)
+	}
+	later := add(ChatMessage{Role: "assistant", Kind: MessagePoke, Content: "#2 failed.", TaskID: "t-2", Choices: []string{"Try again", "Not now"}})
+	add(ChatMessage{Role: "assistant", Kind: MessageAsk, Content: "Keep it?", Choices: []string{"Yes", "No"}})
+	end := add(ChatMessage{Role: "user", Content: "Leave both for now."})
+	if got := requests(end + 1); len(got) != 0 {
+		t.Errorf("the requests after typed words = %v, want none", got)
+	}
+	if got, want := pressed(), map[int64]bool{poke: true, later: true}; !maps.Equal(got, want) {
+		t.Errorf("the pokes pressed after typed words = %v, want %v", got, want)
 	}
 }

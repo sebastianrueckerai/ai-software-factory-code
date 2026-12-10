@@ -12,7 +12,6 @@ import (
 	"io"
 	"log"
 	"maps"
-	"math"
 	"net/http"
 	"path"
 	"reflect"
@@ -112,9 +111,11 @@ type Plan struct {
 // concept, piece 5): the outcome in a few sentences and a glossary that
 // names each component once, the members' confirmation question carries
 // it and the criteria beside it. Deploy is whether the work changes the
-// manifests under deploy/, which one card then owns (deployOwner).
+// manifests under deploy/, which one card then owns (deployOwner). Sites
+// are the numbers of the code memory's places the work changes.
 type Spec struct {
 	Outcome  string   `json:"outcome"`
+	Sites    []int    `json:"sites,omitempty"`
 	Glossary []string `json:"glossary,omitempty"`
 	Deploy   bool     `json:"deploy"`
 }
@@ -267,7 +268,6 @@ type PlanCard struct {
 	// each by the key of the card that does it
 	FollowUps  []answers.FollowUp `json:"follow_ups,omitempty"`
 	Acceptance []PlanItem         `json:"acceptance"`
-	Size       string             `json:"size"`
 	// Rung and RungReason: the model rung the card starts on and why,
 	// cheap or frontier; "" lets intake derive it (roadmap 222, item 5)
 	Rung       string `json:"rung,omitempty"`
@@ -673,8 +673,7 @@ const maxPlanChoices = 3
 
 // PromiseBounds are the findings on the criteria's promises, which only
 // the planner's filing judges, so a revision stored before them still
-// reads: each criterion states its promise in one line. The filing tools'
-// schema bounds its length.
+// reads: each criterion states its promise in one line.
 func PromiseBounds(cs []PlanCriterion) []string {
 	var out []string
 	for _, c := range cs {
@@ -683,7 +682,7 @@ func PromiseBounds(cs []PlanCriterion) []string {
 		}
 		switch {
 		case strings.TrimSpace(c.Promise) == "":
-			add("promise empty: write the claim in plain words for a human who did not read the plan, at most %d characters", answers.MaxPromise)
+			add("promise empty: write the claim in plain words for a human who did not read the plan")
 		case strings.ContainsAny(c.Promise, "\r\n"):
 			add("promise: one line")
 		}
@@ -704,19 +703,9 @@ func PromiseOf(c PlanCriterion) string {
 	return endSentence(capitalize(strings.TrimSpace(c.Claim)))
 }
 
-// sizeFindings are a card size's findings, the plan card's and the ready
-// check's alike: one of the card sizes.
-func sizeFindings(size string) []string {
-	var out []string
-	switch {
-	case slices.Contains(policy.CardSizes, size):
-	case size == "":
-		out = append(out, `size "": want small, medium or large`)
-	default:
-		out = append(out, fmt.Sprintf("size %s: split it; a card is one package, one page or one set of endpoints", size))
-	}
-	return out
-}
+// PromiseLine is criterion c's promise as a list on the face shows it:
+// cut to promiseShown characters.
+func PromiseLine(c PlanCriterion) string { return wordCut(PromiseOf(c), promiseShown) }
 
 // acceptanceFindings are a card's acceptance criteria's findings, the
 // plan card's and the ready check's alike, on the item lines as cardFacts
@@ -972,9 +961,6 @@ func cardFindings(c PlanCard, limits policy.Limits) []string {
 	add := func(format string, args ...any) {
 		out = append(out, fmt.Sprintf("plan: card %s: "+format, append([]any{c.Key}, args...)...))
 	}
-	for _, f := range sizeFindings(c.Size) {
-		add("%s", f)
-	}
 	if c.Rung != "" && c.Rung != RungCheap && c.Rung != RungFrontier {
 		add("rung %s: want cheap, frontier or none", c.Rung)
 	}
@@ -1209,9 +1195,9 @@ func cardMarker(taskID, key string) string {
 
 // PlanRow is one card of a plan as the console's plan card shows it.
 type PlanRow struct {
-	Key, Role, Title, Size string
-	DependsOn              []string
-	FollowUps              []PlanFollowUp
+	Key, Role, Title string
+	DependsOn        []string
+	FollowUps        []PlanFollowUp
 }
 
 // PlanFollowUp is work a plan's card leaves to another of its cards, that
@@ -1232,7 +1218,7 @@ func PlanRows(p Plan) []PlanRow {
 	order := planOrder(p, edges)
 	rows := make([]PlanRow, len(order))
 	for i, c := range order {
-		rows[i] = PlanRow{Key: c.Key, Role: c.Role, Title: c.Title, Size: c.Size, DependsOn: dependsOn(order, edges, c.Key), FollowUps: planFollowUps(p, c)}
+		rows[i] = PlanRow{Key: c.Key, Role: c.Role, Title: c.Title, DependsOn: dependsOn(order, edges, c.Key), FollowUps: planFollowUps(p, c)}
 	}
 	return rows
 }
@@ -1304,7 +1290,7 @@ func planComment(revision int, p Plan, issues map[string]int64) string {
 	case p.Round > 1:
 		fmt.Fprintf(&b, "Round %d, the last.\n\n", p.Round)
 	}
-	head, rule := "| # | key | role | title | size | depends on | issue |", "|---|---|---|---|---|---|---|"
+	head, rule := "| # | key | role | title | depends on | issue |", "|---|---|---|---|---|---|"
 	if p.Round > 1 {
 		head, rule = head+" round |", rule+"---|"
 	}
@@ -1318,7 +1304,7 @@ func planComment(revision int, p Plan, issues map[string]int64) string {
 		if n := issues[c.Key]; n != 0 {
 			issue = fmt.Sprintf("#%d", n)
 		}
-		fmt.Fprintf(&b, "| %d | %s | %s | %s | %s | %s | %s |", i+1, cell(c.Key), cell(c.Role), cell(c.Title), cell(c.Size),
+		fmt.Fprintf(&b, "| %d | %s | %s | %s | %s | %s |", i+1, cell(c.Key), cell(c.Role), cell(c.Title),
 			cell(strings.Join(dependsOn(order, edges, c.Key), ", ")), issue)
 		if p.Round > 1 {
 			fmt.Fprintf(&b, " %d |", c.Round)
@@ -1424,14 +1410,13 @@ func cardAcceptance(c PlanCard, criteria []PlanCriterion) string {
 }
 
 // cardFacts are a card's directories, acceptance tests, each criterion
-// of criteria its items cite, in full, and size, as the plan comment
+// of criteria its items cite, in full, and rung, as the plan comment
 // lists them. Nothing reads them back: the card's issue carries its fields
 // in the card block (CardFields).
 func cardFacts(c PlanCard, criteria []PlanCriterion) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Directories (guidance, not a boundary): %s\n", cmp.Or(strings.Join(c.Directories, ", "), "none"))
 	b.WriteString(cardAcceptance(c, criteria))
-	fmt.Fprintf(&b, "Size: %s\n", c.Size)
 	if c.Rung != "" {
 		fmt.Fprintf(&b, "Rung: %s, %s\n", c.Rung, cmp.Or(strings.TrimSpace(c.RungReason), "the planner's choice"))
 	}
@@ -1440,7 +1425,7 @@ func cardFacts(c PlanCard, criteria []PlanCriterion) string {
 
 // planCardFields are the fields of plan card c's issue.
 func planCardFields(c PlanCard) CardFields {
-	f := CardFields{Size: c.Size, Rung: c.Rung, Directories: c.Directories}
+	f := CardFields{Rung: c.Rung, Directories: c.Directories}
 	if c.Rung != "" {
 		f.RungReason = cmp.Or(strings.TrimSpace(c.RungReason), "the planner's choice")
 	}
@@ -1570,35 +1555,11 @@ func ImageList(pins map[string]policy.ImagePin) string {
 	return strings.Join(images, ", ")
 }
 
-// sizeLines are the changed lines a card of each size plans at most,
-// derived from the risk bound (roadmap 159, 184): large is the bound
-// itself, medium 60 percent of it, small 30 percent, rounded to whole
-// lines. Without a bound (0) the figures are 300/600/1000.
-func sizeLines(bound int) map[string]int {
-	if bound <= 0 {
-		bound = 1000
-	}
-	return map[string]int{"small": int(math.Round(0.3 * float64(bound))), "medium": int(math.Round(0.6 * float64(bound))), "large": bound}
-}
-
-// cardLineBound is the changed lines a card of the given size plans at
-// most, and whether the size is one of small, medium, large. An unsized
-// card is bound by large.
-func cardLineBound(size string, largeLines int) (lines int, sized bool) {
-	bounds := sizeLines(largeLines)
-	lines, sized = bounds[size]
-	if !sized {
-		lines = bounds["large"]
-	}
-	return lines, sized
-}
-
-// EffectiveLineBound is the card's line bound: what its size plans under
-// the policy plus its opened proofs' lines. The worker's push rule, the
-// gate's check and the supervisor's trip all read this one number.
-func EffectiveLineBound(size string, largeLines int, u TaskUsage) int {
-	lines, _ := cardLineBound(size, largeLines)
-	return lines + u.ProofLines
+// EffectiveLineBound is a direct card's line bound: the direct track's
+// under the policy d plus its opened proofs' lines. The supervisor's size
+// trip reads it.
+func EffectiveLineBound(d policy.Document, u TaskUsage) int {
+	return d.TrackValuesOf().Direct.LineBound + u.ProofLines
 }
 
 // PlanAnswerComment is the console's comment, as the member, on the plan's
@@ -2395,18 +2356,25 @@ func (t *taskRun) planLoop() (string, error) {
 			onCap = nil
 			continue
 		}
-		remaining := t.cfg.WallClockCap + u.TimeAdded() - u.AgentTime
-		switch short, retry := t.plannerTime(u); {
-		case short && retry:
-			u.RetryTime = t.cfg.WallClockCap/2 - remaining
-			t.recordUsage(u)
+		// remaining is the time the run's sessions share; under
+		// versionPlanSessionTime each session has its own, and the run
+		// passes none
+		remaining, window := time.Duration(0), policy.PlanRunSessions*(t.cfg.Task.PlanSessionTime+policy.PlanSessionStart)
+		if t.planSessionTime < versionPlanSessionTime {
 			remaining = t.cfg.WallClockCap + u.TimeAdded() - u.AgentTime
-		case short:
-			ask = t.plannerTimeCard(u)
-			continue
-		}
-		if remaining <= 0 {
-			return t.finish("failed", "wall-clock cap reached")
+			switch short, retry := t.plannerTime(u); {
+			case short && retry:
+				u.RetryTime = t.cfg.WallClockCap/2 - remaining
+				t.recordUsage(u)
+				remaining = t.cfg.WallClockCap + u.TimeAdded() - u.AgentTime
+			case short:
+				ask = t.plannerTimeCard(u)
+				continue
+			}
+			if remaining <= 0 {
+				return t.finish("failed", "wall-clock cap reached")
+			}
+			window = remaining
 		}
 		if t.surge >= versionSurgeResume {
 			if final, why := t.awaitSlot(); final != "" {
@@ -2426,7 +2394,7 @@ func (t *taskRun) planLoop() (string, error) {
 		began := workflow.Now(t.ctx)
 		var res PlanResult
 		t.dropRetryPresses()
-		window, args := remaining, []any{t.taskID, t.cfg.Models.Stronger, t.cfg.PolicyVersion, findings}
+		args := []any{t.taskID, t.cfg.Models.Stronger, t.cfg.PolicyVersion, findings}
 		var room, added time.Duration
 		if t.roomWindow >= versionRoomWindow {
 			room, added = t.roomExtra(u), u.TimeAdded()
@@ -2598,7 +2566,8 @@ func (t *taskRun) awaitFilingStops() error {
 	return t.awaitReplanStops()
 }
 
-// plannerTime tells a plan card's agent time: short
+// plannerTime tells, for a run from before versionPlanSessionTime, a
+// plan card's agent time: short
 // when less is left than a session needs, retry when its one automatic
 // top-up to half the cap is still to come and half the cap is enough for a
 // session.
@@ -2611,8 +2580,11 @@ func (t *taskRun) plannerTime(u TaskUsage) (short, retry bool) {
 // want of a draw (versionCases): at the session cap, or out of agent time
 // with no automatic session to come.
 func (t *taskRun) planAsksAgain(u TaskUsage) bool {
+	if u.Attempts >= t.cfg.MaxSessions+u.SessionsAdded() {
+		return true
+	}
 	short, retry := t.plannerTime(u)
-	return u.Attempts >= t.cfg.MaxSessions+u.SessionsAdded() || short && !retry
+	return t.planSessionTime < versionPlanSessionTime && short && !retry
 }
 
 // PlannerOutOfTime is the head of the question of a plan card whose planner is out
@@ -2925,7 +2897,7 @@ func planShape(v policy.Version, t Task) (policy.PlanShape, string, error) {
 // RunPlan is one planning run under the pinned version, with findings, the
 // last plan as its planner reads it again (planView) and the humans'
 // answers to its questions. The run is the steps PlanStepsFor names, in
-// order: the map step, and a session for each planner step. A session
+// order: the exploration step, and a session for each planner step. A session
 // answers by the filing tool of its step, which checks its part while it
 // runs (FilePart); the last step's filing stores the revision, and RunPlan
 // returns it. A session that ends without filing says so, with its last
@@ -3000,6 +2972,7 @@ func (r *Runner) RunPlan(ctx context.Context, taskID, model string, pin int64, f
 		}
 	}
 	path := planPath(shape, last, step, pending)
+	r.record(ctx, taskID, "plan_run", map[string]any{"path": path})
 	draft, err := r.planDraftState(ctx, taskID, path)
 	if err != nil {
 		return PlanResult{}, err
@@ -3021,8 +2994,7 @@ func (r *Runner) RunPlan(ctx context.Context, taskID, model string, pin int64, f
 	told := false
 	for i, name := range path {
 		if name == stepRepoMap {
-			var stop *PlanResult
-			if extra.repoMap, stop, err = r.planMap(ctx, t, repo, head, run); err != nil {
+			if stop, err := r.planMap(ctx, t, repo, head, run); err != nil {
 				return PlanResult{}, err
 			} else if stop != nil {
 				return *stop, nil
@@ -3063,6 +3035,9 @@ func (r *Runner) planStep(ctx context.Context, t Task, repo Repo, v policy.Versi
 	change := v.StepChangeOf(t.Repository, step)
 	tools := prompts.Offered(step, v.Document.Tools(t.RequiredCapabilities, policy.ToolCard(t.Source, t.ToolImage)), change)
 	extra.role = step
+	if extra.memory, err = r.stepMemory(ctx, t.ID, step); err != nil {
+		return PlanResult{}, false, err
+	}
 	end, err := r.reportSession(ctx, t, repo, run.model, t.Standing(), step, run.pin, planGuide(step, shape, projectPins(r.cfg.Policy(), t.Repository), earlier), findings, answers, extra)
 	if err != nil {
 		return PlanResult{}, false, err
@@ -3297,10 +3272,6 @@ func (r *Runner) storePlan(ctx context.Context, f planFiling, p Plan) (PlanResul
 	// a re-file of the newest revision by value: already stored. By
 	// value, not by hash: the stored row's hash can drift (a settled
 	// card gains its issue number) while the plan is the same.
-	heldMap, err := r.heldMap(ctx, taskID)
-	if err != nil {
-		return PlanResult{}, err
-	}
 	if st.newest != nil && reflect.DeepEqual(*st.newest, p) {
 		rev, _, err := r.store.PlanRevision(ctx, taskID, st.revision)
 		if err != nil {
@@ -3310,7 +3281,7 @@ func (r *Runner) storePlan(ctx context.Context, f planFiling, p Plan) (PlanResul
 		if err != nil {
 			return PlanResult{}, err
 		}
-		if err := r.settleDraft(ctx, taskID, heldMap); err != nil {
+		if err := r.store.DeletePlanDraft(ctx, taskID); err != nil {
 			return PlanResult{}, err
 		}
 		r.noteFiled(taskID, PlanResult{Revision: st.revision, SHA256: rev.SHA256, Gate: gate})
@@ -3340,7 +3311,7 @@ func (r *Runner) storePlan(ctx context.Context, f planFiling, p Plan) (PlanResul
 	if err != nil {
 		return PlanResult{}, err
 	}
-	if err := r.settleDraft(ctx, taskID, heldMap); err != nil {
+	if err := r.store.DeletePlanDraft(ctx, taskID); err != nil {
 		return PlanResult{}, err
 	}
 	if r.Namer != nil && t.PlanName == "" {
@@ -3579,7 +3550,7 @@ func (r *Runner) restartChildren(ctx context.Context, t Task, repo Repo, revisio
 			}
 		}
 		body := r.untrusted(t, CardBody(c, p.Criteria, of, place[c.Key], len(order), k.Author, deps, start))
-		if err := r.store.UpdatePlanCardBrief(ctx, k.ID, Task{Objective: r.untrusted(t, c.Title) + "\n\n" + body, Image: c.Image, Rung: c.Rung, Size: c.Size,
+		if err := r.store.UpdatePlanCardBrief(ctx, k.ID, Task{Objective: r.untrusted(t, c.Title) + "\n\n" + body, Image: c.Image, Rung: c.Rung,
 			Why: r.untrusted(t, c.Why), Summary: r.untrusted(t, c.Summary), BriefUnchecked: c.Unchecked}); err != nil {
 			log.Printf("card %s: the plan's revision %d rebriefs it: %v", k.ID, revision, err)
 		}
@@ -4280,10 +4251,10 @@ func (r *Runner) fileChildren(ctx context.Context, t Task, repo Repo, v policy.V
 		}
 		body := r.untrusted(t, CardBody(c, p.Criteria, of, i+1, len(order), approver, deps, start))
 		row := Task{ID: NewTaskID(), Priority: t.Priority, RiskClass: "standard",
-			BudgetEUR: policy.CardBudget(v.Document.Budget, project.Budget, c.Size, c.Rung == RungFrontier, 0), Status: "queued",
+			BudgetEUR: policy.CardBudget(v.Document.Budget, project.Budget, policy.TrackDirect, 0), Status: "queued",
 			Track: policy.TrackDirect, RequiredCapabilities: []string{direct.Class}, SHA: base, Process: process,
 			Objective: title + "\n\n" + body, Repository: t.Repository, Kind: "agent", Source: SourcePlan, Parent: t.ID, PlanKey: c.Key,
-			Rung: c.Rung, Size: c.Size, Image: cardImage(c.Image), Author: approver, AuthorWriter: writer,
+			Rung: c.Rung, Image: cardImage(c.Image), Author: approver, AuthorWriter: writer,
 			Why: r.untrusted(t, c.Why), Summary: r.untrusted(t, c.Summary), BriefUnchecked: c.Unchecked}
 		if inherits {
 			row.Usage.RaisedSessions, row.Usage.RaisedTime = from.Usage.RaisedSessions, from.Usage.RaisedTime

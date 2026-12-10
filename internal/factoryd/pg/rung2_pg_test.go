@@ -430,7 +430,7 @@ func TestWakeTextIsMaskedThroughTheRealReads(t *testing.T) {
 	if _, err := g.s.AppendCaseStep(ctx, CaseStep{CaseID: c.ID, Rung: 2, Actor: ChatUser, Outcome: StepInProgress}); err != nil {
 		t.Fatal(err)
 	}
-	if err := g.s.CreateTask(ctx, Task{ID: "t3", Kind: "agent", Status: "running", Objective: "z", Repository: "demo-app/demo-app", IssueNumber: 14, Track: policy.TrackPlan, Size: "small", BudgetEUR: 1}); err != nil {
+	if err := g.s.CreateTask(ctx, Task{ID: "t3", Kind: "agent", Status: "running", Objective: "z", Repository: "demo-app/demo-app", IssueNumber: 14, Track: policy.TrackPlan, BudgetEUR: 1}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := g.s.PgDB().ExecContext(ctx, `UPDATE tasks SET plan_name = $1 WHERE id = 't3'`, "plan "+secretURL+" "+secretBearer); err != nil {
@@ -578,7 +578,7 @@ func TestHandUpRung2RefusesAnotherCardsCase(t *testing.T) {
 	out := g.trip(t, tripCapStop)
 	g.settle()
 	ctx := context.Background()
-	if err := g.s.CreateTask(ctx, Task{ID: "t2", Kind: "agent", Status: "running", Objective: "y", Repository: "demo-app/demo-app", Track: policy.TrackDirect, Size: "medium", BudgetEUR: 3}); err != nil {
+	if err := g.s.CreateTask(ctx, Task{ID: "t2", Kind: "agent", Status: "running", Objective: "y", Repository: "demo-app/demo-app", Track: policy.TrackDirect, BudgetEUR: 3}); err != nil {
 		t.Fatal(err)
 	}
 	other, _, err := g.s.OpenCase(ctx, Case{TaskID: "t2", Repository: "demo-app/demo-app", Kind: CaseOther, StateKey: "k", Status: CaseOpen, Problem: "p"})
@@ -654,7 +654,7 @@ func TestRung2ReadsTheCutAChildsReplanCarriedToItsPlan(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := g.s.CreateTask(ctx, Task{ID: "c1587", Kind: "agent", Status: "running", Objective: "the size bound", Repository: "demo-app/demo-app", IssueNumber: 1587,
-		Track: policy.TrackDirect, Source: SourcePlan, Parent: "t1", PlanKey: "api", Size: "large", BudgetEUR: 3}); err != nil {
+		Track: policy.TrackDirect, Source: SourcePlan, Parent: "t1", PlanKey: "api", BudgetEUR: 3}); err != nil {
 		t.Fatal(err)
 	}
 	const cut = "land one card that compiles, then one card per proof"

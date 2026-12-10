@@ -33,21 +33,23 @@ func trackLabels(tracks policy.Tracks) map[string]string {
 // IssueTrack is intake's track rule, the same for every process: human
 // wins; then agent or bug asks for the direct track; then plan for the
 // plan track where the process has one; then backlog or improvement, and
-// plan where the process has no plan track, file no card (""); an issue
-// with none of these labels is a direct card.
-func IssueTrack(names []string, tracks policy.Tracks) string {
+// plan where the process has no plan track, file no card (""). An issue
+// with none of these labels is a direct card whose track is open where
+// the process has a plan track: its filer named none, and the track step
+// decides it.
+func IssueTrack(names []string, tracks policy.Tracks) (track string, open bool) {
 	has := func(n string) bool { return slices.Contains(names, n) }
 	switch {
 	case has(LabelHuman):
-		return LabelHuman
+		return LabelHuman, false
 	case has(LabelAgent) || has("bug"):
-		return policy.TrackDirect
+		return policy.TrackDirect, false
 	case has(LabelPlan) && tracks.Plan != nil:
-		return policy.TrackPlan
+		return policy.TrackPlan, false
 	case has(LabelPlan) || has(LabelBacklog) || has("improvement"):
-		return ""
+		return "", false
 	}
-	return policy.TrackDirect
+	return policy.TrackDirect, tracks.Plan != nil
 }
 
 // unboundSources are the sources of the agent cards the work bound leaves

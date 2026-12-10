@@ -242,7 +242,21 @@ tokens: {read: forgejo-ci-registrar, actions: forgejo-ci-registrar, merge: forge
 // projectTree is testTree with the code and demo-app files beside infra's.
 func projectTree(t *testing.T) policy.Tree {
 	t.Helper()
-	files := testFiles(testPolicyYAML)
+	return projectTreeOf(t, testPolicyYAML)
+}
+
+// roomyTree is projectTree with an agent time of 15 minutes: three sessions
+// of the 5-minute least fit it, so a card at its session cap has no starts
+// left and 1 session's worth of room asks 1 start and 5 minutes.
+func roomyTree(t *testing.T) policy.Tree {
+	t.Helper()
+	return projectTreeOf(t, strings.Replace(testPolicyYAML, "agent_time: 10m", "agent_time: 15m", 1))
+}
+
+// projectTreeOf is projectTree under the policy file yaml.
+func projectTreeOf(t *testing.T, yaml string) policy.Tree {
+	t.Helper()
+	files := testFiles(yaml)
 	for name, body := range map[string]string{"ai-software-factory-code": codeFile, "demo-app": demoFile} {
 		files["projects/"+name+".yaml"] = []byte(policy.Header("projects/"+name+".yaml") + "\n" + body)
 	}
@@ -409,16 +423,22 @@ type tripRig struct {
 
 func newTripRig(t *testing.T, checks string) tripRig {
 	t.Helper()
+	return newTripRigIn(t, checks, roomyTree(t))
+}
+
+// newTripRigIn is newTripRig under the policy tree tree.
+func newTripRigIn(t *testing.T, checks string, tree policy.Tree) tripRig {
+	t.Helper()
 	ctx := context.Background()
 	// The db name is pg's own: the ladder rig still in factoryd uses
 	// "ladder", and the suites share one postgres when they run in
 	// parallel.
 	s := cardCaseStore(t, "pg_ladder")
 	if err := s.CreateTask(ctx, Task{ID: "t1", Kind: "agent", Status: "running", Objective: "x", Repository: "demo-app/demo-app",
-		IssueNumber: 12, Track: policy.TrackDirect, Size: "large", BudgetEUR: 3}); err != nil {
+		IssueNumber: 12, Track: policy.TrackDirect, BudgetEUR: 3}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	v := policy.Version{ID: 7, Tree: projectTree(t)}
+	v := policy.Version{ID: 7, Tree: tree}
 	v.Document.Budget.SessionFloorCheapEUR, v.Document.Budget.SessionFloorFrontierEUR = 0.3, 0.3
 	cfg := testRunnerConfig()
 	cfg.Policy = func() policy.Version { return v }

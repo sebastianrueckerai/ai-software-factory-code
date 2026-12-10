@@ -38,20 +38,10 @@ func (r run) Duration() string { return minutes(time.Duration(r.Minutes) * time.
 // Note is the run's notes on one line.
 func (r run) Note() string { return strings.Join(r.Notes, " · ") }
 
-// sizingNote is the sizing step's note on its run: the card's line of a
-// sizing (factoryd.SizedLine), the filer's size where no sizing ran, ""
-// for a step that was skipped.
-func sizingNote(m map[string]any) string {
-	sized, plan, reason := textAt(m, "sized"), m["plan"] == true, textAt(m, "reason")
-	switch {
-	case textAt(m, "skipped") != "":
-		return ""
-	case sized == "" && plan:
-		return "filed " + textAt(m, "size") + ", not small, so no sizing ran"
-	case sized == "":
-		return "not sized, it runs as filed: " + reason
-	}
-	return factoryd.SizedLine(sized, reason)
+// trackNote is the track step's note on its run: the track it decided
+// and who decided it.
+func trackNote(m map[string]any) string {
+	return "track " + textAt(m, "track") + ", " + textAt(m, "reason")
 }
 
 // Costs is whether the run shows a cost: a building or planning run.
@@ -177,8 +167,8 @@ func runsOf(t factoryd.Task, events []factoryd.Event, steps []map[string]any, ca
 			pts = append(pts, point{at: at, order: 2, note: fmt.Sprintf("digest of %s, %s", textAt(m, "path"), textutil.Plural(int(numAt(m, "calls")), "small call", "small calls"))})
 		case "held":
 			pts = append(pts, point{at: at, order: 2, note: "held for a roll"})
-		case factoryd.StepSizing:
-			pts = append(pts, point{at: at, order: 2, note: sizingNote(m)})
+		case factoryd.StepTrack:
+			pts = append(pts, point{at: at, order: 2, note: trackNote(m)})
 		case "to_plan_refused":
 			pts = append(pts, point{at: at, order: 2, note: "the switch to the planner was refused: " + textAt(m, "reason")})
 		}

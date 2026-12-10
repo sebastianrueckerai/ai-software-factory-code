@@ -32,7 +32,7 @@ type Profile struct {
 	Paragraph string   `yaml:"paragraph"` // name of steps/<name>.md, "" for none
 	Facts     string   `yaml:"facts"`     // the registered renderer
 	Answer    string   `yaml:"answer"`    // the registered answer type, "" for none
-	Skills    []string `yaml:"skills"`    // "<agent>/<name>" under skills/, none or at least two
+	Skills    []string `yaml:"skills"`    // "<agent>/<name>" under skills/
 	Tools     Tools    `yaml:"tools"`
 	// Gated names, per skill by its base name, the tools whose first call
 	// in a session hands the skill's text out and does nothing else.

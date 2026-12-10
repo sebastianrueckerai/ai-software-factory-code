@@ -1520,7 +1520,7 @@ func (r *Roller) file(ctx context.Context, req RollRequest) error {
 	}
 	b := RollBrief(req.Summary, req.Changes)
 	t, ref, err := FileAgentTask(ctx, r.Store, r.Forgejo, r.Workflows, r.Timeline, p, b, nil, Task{
-		ID: req.TaskID, RiskClass: "standard", BudgetEUR: policy.CardBudget(r.Budget(), p.Budget, "", false, 0),
+		ID: req.TaskID, RiskClass: "standard", BudgetEUR: policy.CardBudget(r.Budget(), p.Budget, policy.TrackDirect, 0),
 		Objective: IssueObjective(b.Title, b.Body), SHA: req.SHA, Source: SourceRoll,
 	})
 	if err != nil {

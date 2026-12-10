@@ -194,9 +194,9 @@ type reportEnd struct {
 // reportExtra is what a session gets beyond a report session's: a
 // replan's planner the fork's branches its clone fetches and the record
 // its brief carries, the prover its role on its timeline lines and its
-// session_end summary in factoryd's words; the map step its alias, the
-// directories its worker maps and, for the planner, the finished map its
-// brief carries.
+// session_end summary in factoryd's words; the exploration step its
+// alias and the directories its worker maps; a step after it the code
+// memory its brief carries.
 type reportExtra struct {
 	branches  []string
 	record    *carryState
@@ -206,10 +206,10 @@ type reportExtra struct {
 	remaining time.Duration // the card's agent time when the activity was scheduled, which its sessions share; 0 for none passed
 	summary   func() string // the session_end summary in factoryd's words; nil keeps the agent's
 	alias     string        // the model alias the session runs on, over its class's session model; "" keeps that
-	// directories are what the worker maps from its clone, repoMap a
-	// finished map its brief carries instead
+	// directories are what the worker maps from its clone, memory the
+	// card's code memory as the step reads it
 	directories []string
-	repoMap     string
+	memory      string
 	// posterInfo are the author's answers the workflow's screening passed
 	// and answerComments the comments they came in: the brief quotes the
 	// answers and carries the comments' images
@@ -233,7 +233,7 @@ func reportLatest(activityDeadline time.Time, room time.Duration) time.Time {
 // fork when extra has branches to fetch; no push token.
 func (r *Runner) reportSession(ctx context.Context, t Task, repo Repo, model, standing, step string, pin int64, guide string, findings, answers []string, extra reportExtra) (end reportEnd, err error) {
 	s := sessionSpec{id: newID("s-"), owner: r.ownerID(), model: model, repo: repo, startRef: t.SHA, step: step, report: true, guide: guide, standing: standing, findings: findings, answers: answers, planner: slices.Contains(plannerSteps, step),
-		branches: extra.branches, record: extra.record, directories: extra.directories, repoMap: extra.repoMap}
+		branches: extra.branches, record: extra.record, directories: extra.directories, memory: extra.memory}
 	v, err := r.pinnedVersion(ctx, pin)
 	if err != nil {
 		return reportEnd{}, err
@@ -248,6 +248,11 @@ func (r *Runner) reportSession(ctx context.Context, t Task, repo Repo, model, st
 		return reportEnd{}, err
 	}
 	s.agentTime, s.checkIn = tc.AgentTime, tc.CheckIn
+	if tc.Session == policy.SessionPlan {
+		// a plan card's session, the planner's or its repo map's: the plan
+		// track's own time, not a share of the card's
+		s.agentTime = tc.PlanSessionTime
+	}
 	if s.docs, err = r.docRepo(ctx, t, pin); err != nil {
 		return reportEnd{}, err
 	}
@@ -455,9 +460,10 @@ func parseScreening(text string) ScreenResult {
 
 // FileAnswer is the hand-over of the filing tools that store one answer
 // object: the running task it answers for, its object checked and kept, a
-// report task's as its summary, which the report's reader parses, the map
-// step's and a planner step's in the plan draft (FilePart), a coding
-// session's reproduction on its task (fileRepro). The findings are
+// report task's as its summary, which the report's reader parses, the
+// exploration's and a remembered place in the card's code memory, a
+// planner step's in the plan draft (FilePart), a coding session's
+// reproduction on its task (fileRepro). The findings are
 // why a filing is refused, none when it is stored.
 func (r *Runner) FileAnswer(ctx context.Context, taskID, tool string, raw json.RawMessage) ([]string, error) {
 	t, _, err := r.task(ctx, taskID)
@@ -473,6 +479,8 @@ func (r *Runner) FileAnswer(ctx context.Context, taskID, tool string, raw json.R
 	switch tool {
 	case policy.ToolFileMap:
 		return r.fileMap(ctx, t, raw)
+	case policy.ToolRemember:
+		return r.remember(ctx, t, raw)
 	case policy.ToolFileRepro:
 		return r.fileRepro(ctx, t, raw)
 	case policy.ToolFileScreening:
@@ -719,7 +727,8 @@ func (r *Runner) ScreenAnswer(ctx context.Context, taskID, text, question string
 	return res, nil
 }
 
-// sizingFacts is the changed-line bounds of lines.
-func sizingFacts(lines map[string]int) string {
-	return fmt.Sprintf("Sizes by changed lines: small at most %d, medium at most %d, large anything more.", lines["small"], lines["medium"])
+// trackFacts is the track step's facts: the direct track's line bound,
+// lines, and the question that closes them.
+func trackFacts(lines int) (string, error) {
+	return fmt.Sprintf("The direct track's line bound: at most %d changed lines, added plus deleted. Which track fits the whole change the card in `state` needs?", lines), nil
 }

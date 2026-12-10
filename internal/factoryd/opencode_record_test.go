@@ -427,3 +427,78 @@ func tapAtIdle(tap []byte) []byte {
 	}
 	return tap[:at]
 }
+
+// reasoningChunks are the reasoning_content deltas fakeReasoningModel
+// streams before each loop call's answer, as z.ai's GLM sends its thinking.
+var reasoningChunks = [][]string{{"Read the task first.\n", "Then write one.txt."}, {"one.txt is written."}}
+
+// fakeReasoningModel streams reasoning before its answer: a command on the
+// first loop call, text on the second.
+type fakeReasoningModel struct {
+	mu sync.Mutex
+	n  int
+}
+
+func (f *fakeReasoningModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Stream bool              `json:"stream"`
+		Tools  []json.RawMessage `json:"tools"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if len(req.Tools) == 0 || !req.Stream {
+		writeCompletion(w, req.Stream, 0, "", "", "Recorded reasoning fixture")
+		return
+	}
+	f.mu.Lock()
+	n := min(f.n, 1)
+	f.n++
+	f.mu.Unlock()
+	w.Header().Set("Content-Type", "text/event-stream")
+	for _, c := range reasoningChunks[n] {
+		b, _ := json.Marshal(map[string]any{"id": "cmpl", "object": "chat.completion.chunk", "created": 1, "model": "factory-main",
+			"choices": []any{map[string]any{"index": 0, "delta": map[string]any{"role": "assistant", "reasoning_content": c}, "finish_reason": nil}}})
+		w.Write([]byte("data: " + string(b) + "\n\n"))
+	}
+	if n == 0 {
+		writeCompletion(w, true, 1, "bash", "echo one > one.txt", "")
+		return
+	}
+	writeCompletion(w, true, 2, "", "", "Wrote one.txt.")
+}
+
+// TestRecordOpencodeReasoningFixture records testdata/opencode-serve-reasoning.sse
+// from the pinned `opencode serve`: the bus carries each model call's
+// reasoning_content as a reasoning part.
+func TestRecordOpencodeReasoningFixture(t *testing.T) {
+	bin := os.Getenv("OPENCODE_RECORD_BIN")
+	if bin == "" {
+		t.Skip("OPENCODE_RECORD_BIN not set")
+	}
+	home, work := t.TempDir(), t.TempDir()
+	for k, v := range map[string]string{"HOME": home, "XDG_CONFIG_HOME": filepath.Join(home, ".config"), "XDG_DATA_HOME": filepath.Join(home, ".local/share"),
+		"XDG_CACHE_HOME": filepath.Join(home, ".cache"), "XDG_STATE_HOME": filepath.Join(home, ".local/state")} {
+		t.Setenv(k, v)
+	}
+	var tap bytes.Buffer
+	tokenFile := filepath.Join(t.TempDir(), "token")
+	os.WriteFile(tokenFile, []byte("jwt"), 0o600)
+	srv := httptest.NewServer(&fakeReasoningModel{})
+	defer srv.Close()
+	oc := &Opencode{Binary: bin, WorkDir: work, GatewayURL: srv.URL, TokenFile: tokenFile, Model: "factory/factory-main",
+		Budget: TokenBudget{AnswerTokens: 8000, HeadroomTokens: 2000}, Steps: 20, eventTap: &tap}
+	var events []harness.Event
+	res := oc.Run(context.Background(), sessionPrompt(t, "Write one.txt."), func(ev harness.Event) { events = append(events, ev) })
+	if !res.Success {
+		t.Fatalf("Run = %+v", res)
+	}
+	if err := os.WriteFile(filepath.Join("testdata", "opencode-serve-reasoning.sse"), tapAtIdle(tap.Bytes()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(tap.Bytes(), []byte(`"type":"reasoning"`)) {
+		t.Error("the recording holds no reasoning part")
+	}
+	t.Logf("%d events, summary %q", len(events), res.Summary)
+}

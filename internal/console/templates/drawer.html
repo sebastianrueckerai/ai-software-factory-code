@@ -11,11 +11,12 @@
 {{end}}{{if eq .Tab "overview"}}{{else if eq .Tab "activity"}}{{if not .Problem}}{{template "gates" .}}
 {{template "steps" .}}
 {{template "chain" .}}
-{{end}}{{else if eq .Tab "chat"}}{{with .Session}}<p class="meta">Session {{.N}} · {{.Model}} · {{.Outcome}}</p>
-<div id="session-log" class="session-log" role="log" aria-label="The messages of session {{.N}}" data-task="{{$.Card.ID}}" data-session="{{.ID}}">{{range $.Said}}
-<div class="msg {{if .Agent}}agent{{else}}you{{end}}" data-key="{{.Key}}"><span class="av" aria-hidden="true">{{if not .Agent}}{{initial .Who}}{{end}}</span><p class="who"><span class="name">{{.Who}}</span> {{moment .At "01-02 15:04 MST"}}</p><p class="said">{{.Text}}</p></div>{{end}}
+{{end}}{{else if eq .Tab "chat"}}{{with .Session.Session}}<p class="meta">Session {{.N}} · {{.Model}} · {{.Outcome}}</p>
+{{with $.Session.Path}}<p class="meta">{{.}}</p>
+{{end}}<div id="session-log" class="session-log" role="log" aria-label="The steps of session {{.N}}" data-task="{{$.Card.ID}}" data-session="{{.ID}}" data-last="{{$.Session.Last}}">{{template "session-rows" $.Session.Rows}}
 </div>
-{{else}}{{if not $.Problem}}<p class="meta">No session yet</p>
+{{with $.Session.Now}}<div class="now"{{if not .Since.IsZero}} data-since="{{.Since.UTC.Format "2006-01-02T15:04:05.999Z07:00"}}" data-tokens="{{.Tokens}}"{{end}}><span class="turn-tail"><button type="button" class="tthink" data-think title="Show the thinking" aria-expanded="false" hidden></button><span class="thinking">{{.Text}}</span><div class="tfold" hidden></div></span></div>
+{{end}}{{else}}{{if not $.Problem}}<p class="meta">No session yet</p>
 {{end}}{{end}}{{else if eq .Tab "receipt"}}{{with .Receipt}}<dl class="top-block">
 <dt>Task</dt><dd><span class="mono">{{.TaskID}}</span>{{with .Repository}} · {{.}}{{end}}{{if .Issue}} · #{{.Issue}}{{end}}{{if .PR}} · PR #{{.PR}}{{end}}</dd>
 <dt>Base</dt><dd class="mono">{{.Base}}</dd>
@@ -52,3 +53,6 @@
 {{end}}{{end}}
 
 {{define "glosses"}}{{with .}}<details class="fold glosses"><summary>What these words mean</summary><dl>{{range .}}<dt>{{.Term}}</dt><dd>{{.Sentence}}</dd>{{end}}</dl></details>{{end}}{{end}}
+
+{{define "session-rows"}}{{range .}}
+{{if .Agent}}<div class="msg agent" data-n="{{.N}}"><span class="av" aria-hidden="true"></span><p class="who"><span class="name">agent</span> {{moment .At "01-02 15:04 MST"}}</p>{{with .Reasoning}}<pre class="tfold">{{.}}</pre>{{end}}{{with .Text}}<p class="said">{{.}}</p>{{end}}</div>{{else if .N}}<details class="tool" data-n="{{.N}}"><summary>🔧 {{.Tool}}{{with .Input}} · {{.}}{{end}}{{with .Result}} · {{.}}{{end}}</summary>{{with .Full}}<pre>{{.}}</pre>{{end}}</details>{{else}}<div class="msg you" data-key="{{.Key}}"><span class="av" aria-hidden="true">{{initial .Who}}</span><p class="who"><span class="name">{{.Who}}</span> {{moment .At "01-02 15:04 MST"}}</p><p class="said">{{.Text}}</p></div>{{end}}{{end}}{{end}}

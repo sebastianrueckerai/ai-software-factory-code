@@ -43,14 +43,14 @@ type CaseFacts struct {
 	Attempts       int    `json:"attempts"`
 	SessionCap     int    `json:"session_cap"`
 	// AgentTimeS is the agent time the card used and AgentTimeCapS its cap,
-	// the class's sized by the card plus what was added, in seconds with
-	// their fraction; SizedTimeS is the sized cap alone. SessionLeastS is
-	// what a session needs to start, as the run reads it: minSession, or
-	// the card's sized agent time when shorter. The caps and the least are
+	// the class's plus what was added, in seconds with their fraction;
+	// OwnTimeS is the class's cap alone. SessionLeastS is what a session
+	// needs to start, as the run reads it: minSession, or the card's agent
+	// time when shorter. The caps and the least are
 	// 0 when the config is unread.
 	AgentTimeS    float64 `json:"agent_time_s"`
 	AgentTimeCapS float64 `json:"agent_time_cap_s"`
-	SizedTimeS    float64 `json:"sized_time_s,omitempty"`
+	OwnTimeS      float64 `json:"own_time_s,omitempty"`
 	SessionLeastS float64 `json:"session_least_s"`
 	// Model is the model the next session runs on, "" when none is known
 	// yet: the class's session_model, else the one the run's trip names,
@@ -171,11 +171,8 @@ type CaseFacts struct {
 	// answersFor is the rung a refusal lists a stop's answers for
 	// (stopAnswers), 0 for the card's whole list
 	answersFor int
-	Planner    bool `json:"planner,omitempty"` // the card is a plan, whose sessions file revisions and push nothing
-	// PlannerRetry: the plan's automatic second session, topped up to half
-	// its agent time, is still to come (plannerTime).
-	PlannerRetry bool   `json:"planner_retry,omitempty"`
-	Plan         string `json:"plan,omitempty"` // the plan's task id, for a plan or a plan's card
+	Planner    bool   `json:"planner,omitempty"` // the card is a plan, whose sessions file revisions and push nothing
+	Plan       string `json:"plan,omitempty"`    // the plan's task id, for a plan or a plan's card
 	// PlanIssue, PlanName and PlanStatus name the plan of a plan's card and
 	// Siblings are its other keys' cards (PlanWaits), by issue; all empty
 	// for a direct card.
@@ -308,7 +305,8 @@ func (f CaseFacts) unfunded() bool { return !f.FloorFree && f.FloorEUR > f.Sessi
 // (waiting), the budget floor when the card's money no longer funds a
 // session's opening (a plan's loop reads neither), the session cap once
 // the attempts reached it, the agent-time cap when less is left than a
-// session needs, unless a plan's automatic second session tops it up. A
+// session needs, which a plan's loop does not read: each planner session
+// has its own time. A
 // reply that buys back what the stopped session took (refund) leaves the
 // money alone to weigh. read is false when a limit weighed is unread,
 // which fits none.
@@ -327,7 +325,7 @@ func (f CaseFacts) noSession(refund, waiting bool) (asked CaseKind, read bool) {
 		return "", false
 	case f.Attempts >= f.SessionCap:
 		return CaseSessionCap, true
-	case left < need && !f.PlannerRetry:
+	case left < need && !f.Planner:
 		return CaseAgentTimeCap, true
 	}
 	return "", true
@@ -703,7 +701,7 @@ func (r *Runner) tripFacts(ctx context.Context, t Task, head, model string) (Cas
 		{"card draw", func() error {
 			drawn, err := r.store.CardDrawn(ctx, t.ID)
 			if err == nil {
-				f.CardDrawLeft = esc.CardDrawOf(t.Size).Minus(drawn)
+				f.CardDrawLeft = esc.CardDraw.Minus(drawn)
 			}
 			return err
 		}},
@@ -734,21 +732,15 @@ func readFacts(ctx context.Context, f *CaseFacts, readers []factReader) error {
 	return ctx.Err()
 }
 
-// configFacts sets f's agent-time cap, its sized cap, the least a session
-// needs and the plan's retry from card t's config.
+// configFacts sets f's agent-time cap, its own cap and the least a
+// session needs from card t's config.
 func (r *Runner) configFacts(ctx context.Context, t Task, f *CaseFacts) error {
 	tc, err := r.TaskConfig(ctx, t.ID, 0)
 	if err != nil {
 		return err
 	}
-	sized := tc.AgentTime
-	if !f.Planner {
-		// the plan's loop reads the class's time unsized
-		sized = policy.SizeAgentTime(t.Size, tc.AgentTime)
-	}
-	f.AgentTimeCapS, f.SizedTimeS = (sized + t.Usage.TimeAdded()).Seconds(), sized.Seconds()
-	f.SessionLeastS = min(minSession, sized).Seconds()
-	f.PlannerRetry = f.Planner && t.Usage.RetryTime == 0 && tc.AgentTime/2 >= min(minSession, tc.AgentTime)
+	f.AgentTimeCapS, f.OwnTimeS = (tc.AgentTime + t.Usage.TimeAdded()).Seconds(), tc.AgentTime.Seconds()
+	f.SessionLeastS = min(minSession, tc.AgentTime).Seconds()
 	return nil
 }
 

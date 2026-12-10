@@ -223,9 +223,39 @@ func TestChatSessionStepsLeaveOutCallStarts(t *testing.T) {
 		"1 0:00 checkpoint\n2 6:01 command 360.0 s: bash check, exit 0\nsteps 1 to 2 of 2"})
 }
 
-// The step read gives steps in full: a tool call's arguments and error, a model call's text,
-// a command's output. from defaults to 1, to to from and clamps at 20 steps. A step is cut at
-// 8 KiB and the answer at 32 KiB.
+// eachStep returns the start of the call in flight: one whose end has not come. A model call
+// ends the calls of its step, also one whose end was a line too long to keep.
+func TestEachStepReturnsTheCallInFlight(t *testing.T) {
+	running := func(body string) string {
+		ev := eachStep([]byte(body), func(int, harness.Event) {})
+		if ev == nil {
+			return ""
+		}
+		return textAt(ev.Detail, "call_id")
+	}
+	start := func(id string) string {
+		return `{"kind":"tool_running","detail":{"call_id":"` + id + `","tool":"read"}}` + "\n"
+	}
+	end := func(id string) string {
+		return `{"kind":"tool_call","detail":{"call_id":"` + id + `","tool":"read"}}` + "\n"
+	}
+	model := `{"kind":"model_call","detail":{}}` + "\n"
+	for _, c := range []struct{ name, body, want string }{
+		{"none", model, ""},
+		{"one in flight", model + start("c1"), "c1"},
+		{"ended", start("c1") + end("c1"), ""},
+		{"the newest of two", start("c1") + end("c1") + start("c2"), "c2"},
+		{"an end lost to a long line", start("c1") + model, ""},
+	} {
+		if got := running(c.body); got != c.want {
+			t.Errorf("%s: in flight %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// The step read gives steps in full: a tool call's arguments, error and result (its line the
+// result's size), a model call's reasoning and text, a command's output. from defaults to 1,
+// to to from and clamps at 20 steps. A step is cut at 8 KiB and the answer at 32 KiB.
 func TestChatSessionStep(t *testing.T) {
 	r, g := newSessionsRig(t)
 	equal(t, "the step reads", reads(t, r, g, "session_step", `{"task_id":"t-r","n":1,"from":5}`, "session_step", `{"task_id":"t-r","n":1,"from":1,"to":2}`,
@@ -245,6 +275,16 @@ func TestChatSessionStep(t *testing.T) {
 		`1 1:00 bash 3 ms, error: {"command":"rm -rf /"}` + "\n" + `args: {"command":"rm -rf /"}` + "\nerror: refused by the sandbox\n\n" +
 			"2 2:00 supervisor: stall\ndecision: guide\ndetector: stall\nguidance: run the tests\n\nsteps 1 to 2 of 2",
 	})
+
+	r.objects["sessions/t-r/s2.jsonl"] = []byte(`{"time":"2026-10-11T10:14:00Z","kind":"model_call","detail":{"tokens":{"total":900,"output":100},"text":"Reading a.go.","reasoning":"The bug is in a.go.\nRead it."}}
+{"time":"2026-10-11T10:14:30Z","kind":"tool_call","detail":{"tool":"read","status":"completed","args":{"path":"a.go"},"result":"package a","bytes":1200,"duration_ms":40}}
+`)
+	equal(t, "a model call's reasoning and a call's result", reads(t, r, g, "session_step", `{"task_id":"t-r","from":1,"to":2}`), []string{
+		"1 1:00 model call, 800 prompt tokens\nreasoning: The bug is in a.go.\nRead it.\nReading a.go.\n\n" +
+			`2 1:30 read 40 ms: {"path":"a.go"}, 1200 bytes` + "\n" + `args: {"path":"a.go"}` + "\nresult: package a\n\nsteps 1 to 2 of 2",
+	})
+	equal(t, "a search finds the reasoning", reads(t, r, g, "session_search", `{"task_id":"t-r","query":"bug is in","n":2}`),
+		[]string{"session 2 step 1 (model_call): The bug is in a.go.\n  after: Read it."})
 
 	var big strings.Builder
 	for range 30 {

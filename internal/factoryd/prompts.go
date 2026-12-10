@@ -44,7 +44,7 @@ func init() {
 	prompts.RegisterFacts("delta", deltaPrompt)
 	prompts.RegisterFacts("judgement", judgementText)
 	prompts.RegisterFacts("answer", answerSystem)
-	prompts.RegisterFacts("sizing", sizingText)
+	prompts.RegisterFacts("track", trackFacts)
 	prompts.RegisterFacts("card-edit", cardEditPrompt)
 
 	checkin := []string{"factoryd.(*Runner).runCheckin"}
@@ -65,7 +65,7 @@ func init() {
 	prompts.RegisterStep("proof-judgment", []string{"factoryd.(*Runner).askJudgment"}, "")
 	prompts.RegisterStep("judgement", []string{"factoryd.(*Runner).judgeArtifacts"}, judgementFacts{"Does the page read calm?"})
 	prompts.RegisterStep("answer-screener", []string{"factoryd.(*Runner).ScreenAnswer"}, screenMarkers{"===ANSWER-T", "ANSWER-T==="})
-	prompts.RegisterStep("sizing", []string{"factoryd.(*Runner).sizing"}, sizeLines(600))
+	prompts.RegisterStep("track", []string{"factoryd.(*Runner).trackDecision"}, 600)
 	prompts.RegisterStep("thin-issue", []string{"factoryd.(*Runner).thinIssue"}, "")
 	prompts.RegisterStep("asked-question", []string{"factoryd.(*Runner).textFact"}, "")
 	prompts.RegisterStep("several-asks", []string{"factoryd.(*Runner).textFact"}, "")
@@ -84,7 +84,7 @@ func init() {
 		sessionFixture("prover", harness.TaskBrief{ReportMode: true, Report: proverGuide(agentDocPlan(), nil, nil)}))
 	prompts.RegisterStep("screening", []string{"factoryd.(*Runner).RunReport"},
 		sessionFixture("screening", harness.TaskBrief{ReportMode: true}))
-	prompts.RegisterStep("repo-map", []string{"factoryd.(*Runner).planMap"},
+	prompts.RegisterStep("repo-map", []string{"factoryd.(*Runner).explore"},
 		sessionFixture("repo-map", harness.TaskBrief{ReportMode: true, Map: agentDocLoopMap}))
 	prompts.RegisterStep("message-responder", []string{"factoryd.(*Runner).MessageSession"}, sessionMessage(ChatUser, "Why is the check red?"))
 	prompts.RegisterStep("message-responder-human", []string{"factoryd.(*Runner).MessageSession"}, sessionMessage("sebastian", "Why is the check red?"))

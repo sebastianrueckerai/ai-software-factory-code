@@ -22,11 +22,11 @@ func filingProofPlan() Plan {
 			{ID: "door_open", Kind: CriterionTest, Claim: "a door opens for its key", Inputs: "POST /doors/1/open with key 7", Expected: "200", Suite: "internal/doors", Name: "TestDoorOpen"},
 		}, Cards: []PlanCard{
 			{Key: "foundation", Role: RoleFoundation, Title: "Foundation: layout, contract, schema", Brief: "Lay out cmd/server, the store and one end-to-end test.",
-				Directories: []string{"cmd/server", "internal/"}, Acceptance: []PlanItem{{Text: "go test ./... passes with TestEndToEndHealth"}}, Size: "medium"},
+				Directories: []string{"cmd/server", "internal/"}, Acceptance: []PlanItem{{Text: "go test ./... passes with TestEndToEndHealth"}}},
 			{Key: "doors", Role: RoleFeature, Title: "Doors API", Brief: "Open a door for its key.",
-				Directories: []string{"internal/doors"}, Acceptance: []PlanItem{{Criterion: "door_open", Text: "POST /doors/1/open answers 200"}}, Size: "small"},
+				Directories: []string{"internal/doors"}, Acceptance: []PlanItem{{Criterion: "door_open", Text: "POST /doors/1/open answers 200"}}},
 			{Key: "integration", Role: RoleIntegration, Title: "Integration: acceptance tests", Brief: "Turn the criteria into acceptance/ tests.",
-				Directories: []string{"acceptance/"}, Acceptance: []PlanItem{{Criterion: "door_open", Text: "TestDoorOpen in internal/doors: POST /doors/1/open with key 7: 200"}}, Size: "medium"},
+				Directories: []string{"acceptance/"}, Acceptance: []PlanItem{{Criterion: "door_open", Text: "TestDoorOpen in internal/doors: POST /doors/1/open with key 7: 200"}}},
 		}}
 }
 

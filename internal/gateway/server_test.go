@@ -698,11 +698,11 @@ func TestChatCompletions(t *testing.T) {
 			task:    &runningTask,
 			reqBody: chatBody("small"),
 			resp:    stubResp{status: http.StatusOK, body: `{}`, headers: map[string]string{"x-litellm-response-cost": "NaN"}},
-			// 132 input tokens at 1e-6 and 32768 output tokens at 4e-6
+			// 196 input tokens at 1e-6 and 32768 output tokens at 4e-6
 			wantStatus:      http.StatusOK,
 			wantDecision:    "allowed",
 			wantReason:      "cost not reported, booked the hold 0.13 EUR",
-			wantSpent:       ptr(2.131197),
+			wantSpent:       ptr(2.131268),
 			wantUpstreamHit: 1,
 		},
 		{
@@ -795,8 +795,8 @@ func TestChatCompletions(t *testing.T) {
 			wantDecision: "error_upstream",
 			wantErrType:  "upstream_error",
 			// the provider may have run part of it: the hold is booked,
-			// 132 input tokens at 1e-6 and 32768 output tokens at 4e-6
-			wantSpent:       ptr(2.131197),
+			// 196 input tokens at 1e-6 and 32768 output tokens at 4e-6
+			wantSpent:       ptr(2.131268),
 			wantUpstreamHit: 0,
 		},
 		{
@@ -817,8 +817,8 @@ func TestChatCompletions(t *testing.T) {
 			wantUpstreamHit: 1,
 		},
 		{
-			// 132 input bytes and 32768 output tokens at 1e-6 and 4e-6 EUR
-			// hold 0.131197 EUR
+			// 196 input bytes and 32768 output tokens at 1e-6 and 4e-6 EUR
+			// hold 0.131268 EUR
 			name:            "a cost above the hold is booked in full and flagged",
 			task:            &runningTask,
 			reqBody:         chatBody("small"),
@@ -1006,33 +1006,44 @@ func TestChatCompletions(t *testing.T) {
 			// unless the call's allowed_openai_params names it
 			name:            "reasoning_effort goes on with the allowed_openai_params that pass it",
 			task:            &runningTask,
+			reqBody:         `{"max_tokens":100,"messages":[],"model":"big","reasoning_effort":"low"}`,
+			resp:            stubResp{status: http.StatusOK, body: `{}`, headers: map[string]string{"x-litellm-response-cost": "0.0005"}},
+			wantStatus:      http.StatusOK,
+			wantDecision:    "allowed",
+			wantUpstreamReq: `{"allowed_openai_params":["reasoning_effort"],"max_tokens":100,"messages":[],"model":"big","reasoning_effort":"low"}`,
+			wantSpent:       ptr(2.0005),
+			wantUpstreamHit: 1,
+		},
+		{
+			name:            "a sandbox call on small thinks high whatever depth it asks",
+			task:            &runningTask,
 			reqBody:         `{"max_tokens":100,"messages":[],"model":"small","reasoning_effort":"low"}`,
 			resp:            stubResp{status: http.StatusOK, body: `{}`, headers: map[string]string{"x-litellm-response-cost": "0.0005"}},
 			wantStatus:      http.StatusOK,
 			wantDecision:    "allowed",
-			wantUpstreamReq: `{"allowed_openai_params":["reasoning_effort"],"max_tokens":100,"messages":[],"model":"small","reasoning_effort":"low"}`,
+			wantUpstreamReq: `{"allowed_openai_params":["reasoning_effort"],"max_tokens":100,"messages":[],"model":"small","reasoning_effort":"high"}`,
 			wantSpent:       ptr(2.0005),
 			wantUpstreamHit: 1,
 		},
 		{
 			name:            "response_format goes on with the allowed_openai_params that pass it, a null reasoning_effort without",
 			task:            &runningTask,
-			reqBody:         `{"max_tokens":100,"messages":[],"model":"small","reasoning_effort":null,"response_format":{"type":"json_object"}}`,
+			reqBody:         `{"max_tokens":100,"messages":[],"model":"big","reasoning_effort":null,"response_format":{"type":"json_object"}}`,
 			resp:            stubResp{status: http.StatusOK, body: `{}`, headers: map[string]string{"x-litellm-response-cost": "0.0005"}},
 			wantStatus:      http.StatusOK,
 			wantDecision:    "allowed",
-			wantUpstreamReq: `{"allowed_openai_params":["response_format"],"max_tokens":100,"messages":[],"model":"small","reasoning_effort":null,"response_format":{"type":"json_object"}}`,
+			wantUpstreamReq: `{"allowed_openai_params":["response_format"],"max_tokens":100,"messages":[],"model":"big","reasoning_effort":null,"response_format":{"type":"json_object"}}`,
 			wantSpent:       ptr(2.0005),
 			wantUpstreamHit: 1,
 		},
 		{
 			name:            "reasoning_effort and response_format go on with both in allowed_openai_params",
 			task:            &runningTask,
-			reqBody:         `{"max_tokens":100,"messages":[],"model":"small","reasoning_effort":"low","response_format":{"type":"json_object"}}`,
+			reqBody:         `{"max_tokens":100,"messages":[],"model":"big","reasoning_effort":"low","response_format":{"type":"json_object"}}`,
 			resp:            stubResp{status: http.StatusOK, body: `{}`, headers: map[string]string{"x-litellm-response-cost": "0.0005"}},
 			wantStatus:      http.StatusOK,
 			wantDecision:    "allowed",
-			wantUpstreamReq: `{"allowed_openai_params":["reasoning_effort","response_format"],"max_tokens":100,"messages":[],"model":"small","reasoning_effort":"low","response_format":{"type":"json_object"}}`,
+			wantUpstreamReq: `{"allowed_openai_params":["reasoning_effort","response_format"],"max_tokens":100,"messages":[],"model":"big","reasoning_effort":"low","response_format":{"type":"json_object"}}`,
 			wantSpent:       ptr(2.0005),
 			wantUpstreamHit: 1,
 		},
@@ -1052,16 +1063,17 @@ func TestChatCompletions(t *testing.T) {
 			resp:         stubResp{status: http.StatusOK, body: `{"choices":[]}`, headers: map[string]string{"x-litellm-response-cost": "0.001"}},
 			wantStatus:   http.StatusOK,
 			wantDecision: "allowed",
-			// 0.01 free: 68 body bytes + 64 = 132 input tokens at 1e-6 leave
-			// 0.009872, 2468 output tokens at 4e-6
-			wantUpstreamReq: `{"max_completion_tokens":2468,"messages":[],"model":"small"}`,
+			// 0.01 free: 132 body bytes (the depth small thinks at included)
+			// + 64 = 196 input tokens at 1e-6 leave 0.009804, 2451 output
+			// tokens at 4e-6
+			wantUpstreamReq: `{"allowed_openai_params":["reasoning_effort"],"max_completion_tokens":2451,"messages":[],"model":"small","reasoning_effort":"high"}`,
 			wantSpent:       ptr(0.001),
 			wantUpstreamHit: 1,
 		},
 		{
 			name:       "a headroom below the minimum call refuses 402",
 			wantNoMint: true,
-			// 0.004 free: 132 input tokens leave room for 967 output tokens
+			// 0.004 free: 196 input tokens leave room for 951 output tokens
 			task:         &Task{Classes: coder, ID: "42", BudgetEUR: 0.004, Status: "running"},
 			reqBody:      chatBody("small"),
 			wantStatus:   http.StatusPaymentRequired,
@@ -1084,7 +1096,7 @@ func TestChatCompletions(t *testing.T) {
 			resp:            stubResp{status: http.StatusOK, body: `{"choices":[]}`, headers: map[string]string{"x-litellm-response-cost": "0.1"}},
 			wantStatus:      http.StatusOK,
 			wantDecision:    "allowed",
-			wantUpstreamReq: `{"messages":[],"model":"small"}`,
+			wantUpstreamReq: `{"allowed_openai_params":["reasoning_effort"],"messages":[],"model":"small","reasoning_effort":"high"}`,
 			wantSpent:       ptr(2.1),
 			wantUpstreamHit: 1,
 			wantAlias:       "small",
@@ -1251,7 +1263,10 @@ func TestChatCompletions(t *testing.T) {
 					t.Fatalf("upstream path[%d] = %q, want /v1/chat/completions", i, paths[i])
 				}
 				want := tt.wantUpstreamReq
-				if want == "" {
+				if want == "" && strings.Contains(tt.reqBody, `"model":"small"`) {
+					// a sandbox call on small thinks high
+					want = withThinking(t, tt.reqBody, "high")
+				} else if want == "" {
 					want = tt.reqBody
 				}
 				if !strings.Contains(want, `"max_`) {
@@ -1626,10 +1641,10 @@ func TestCallAskingNoLimitTakesTheAliasLimit(t *testing.T) {
 		wantEUR    float64
 	}{
 		// 32768 output tokens 0.131072
-		{name: "the configured limit", configured: map[string]int{"small": 32768}, wantLimit: 32768, wantEUR: 0.131167},
+		{name: "the configured limit", configured: map[string]int{"small": 32768}, wantLimit: 32768, wantEUR: 0.131238},
 		// 8192 output tokens 0.032768
-		{name: "a smaller published limit lowers it", published: 8192, configured: map[string]int{"small": 32768}, wantLimit: 8192, wantEUR: 0.032863},
-		{name: "a larger published limit leaves it", published: 65536, configured: map[string]int{"small": 8192}, wantLimit: 8192, wantEUR: 0.032863},
+		{name: "a smaller published limit lowers it", published: 8192, configured: map[string]int{"small": 32768}, wantLimit: 8192, wantEUR: 0.032934},
+		{name: "a larger published limit leaves it", published: 65536, configured: map[string]int{"small": 8192}, wantLimit: 8192, wantEUR: 0.032934},
 		{name: "no configured limit", published: 32768},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1655,7 +1670,7 @@ func TestCallAskingNoLimitTakesTheAliasLimit(t *testing.T) {
 				return
 			}
 			if rr.Code != http.StatusOK || last.Decision != "allowed" || len(bodies) != 1 ||
-				bodies[0] != withMaxTokens(t, body, tc.wantLimit) || *last.OutputLimit != tc.wantLimit || math.Abs(*last.HoldEUR-tc.wantEUR) > 1e-12 {
+				bodies[0] != withMaxTokens(t, withThinking(t, body, "high"), tc.wantLimit) || *last.OutputLimit != tc.wantLimit || math.Abs(*last.HoldEUR-tc.wantEUR) > 1e-12 {
 				t.Fatalf("%d %s, audit %+v, upstream %q; want max_tokens %d held at %g EUR", rr.Code, rr.Body.String(), last, bodies, tc.wantLimit, tc.wantEUR)
 			}
 			if got := rr.Header().Get(HeaderOutputLimit); got != fmt.Sprint(tc.wantLimit) {
@@ -1723,7 +1738,7 @@ func TestDayCapAcrossTasks(t *testing.T) {
 			t.Fatalf("%s after the day's 1.125 = %d %s, want 402 naming the day's headroom", task, rr.Code, rr.Body.String())
 		}
 	}
-	// both calls report more than their 0.131197 EUR holds
+	// both calls report more than their 0.131268 EUR holds
 	audits := store.auditRows()
 	for i, want := range []string{"allowed", "allowed", "refused_day_cap", "refused_day_cap"} {
 		if audits[i].Decision != want || (i < 2) != (audits[i].OverHold != "") || audits[i].PolicyVersion == nil || *audits[i].PolicyVersion != 3 {
@@ -1828,6 +1843,20 @@ func TestPolicyCachedForAtMost30s(t *testing.T) {
 
 // withMaxTokens is body as the gateway forwards it when the caller set no
 // output limit and the headroom allows limit tokens.
+// withThinking is body with the depth the gateway sets on a small call and
+// the allowed_openai_params that pass it.
+func withThinking(t *testing.T, body, effort string) string {
+	t.Helper()
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(body), &m); err != nil {
+		t.Fatal(err)
+	}
+	m["reasoning_effort"], _ = json.Marshal(effort)
+	m["allowed_openai_params"] = json.RawMessage(`["reasoning_effort"]`)
+	b, _ := json.Marshal(m)
+	return string(b)
+}
+
 func withMaxTokens(t *testing.T, body string, limit int) string {
 	t.Helper()
 	var m map[string]json.RawMessage
@@ -1891,8 +1920,8 @@ func TestConcurrentCallsCannotShareTheLastHeadroom(t *testing.T) {
 		w.Write([]byte(`{}`))
 	}))
 	defer up.Close()
-	// 0.135 free: the first call holds 125e-6 + 32768 * 4e-6 = 0.131197,
-	// leaving 0.003796, below 1024 output tokens
+	// 0.135 free: the first call holds 196e-6 + 32768 * 4e-6 = 0.131268,
+	// leaving 0.003732, below 1024 output tokens
 	store := newMemStore(Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 0.135, Status: "running"})
 	s := taskServer(fakeAuth{id: Identity{TaskID: "42", SAUID: "u"}}, store, &fakeMinter{}, up.URL)
 
@@ -1910,8 +1939,8 @@ func TestConcurrentCallsCannotShareTheLastHeadroom(t *testing.T) {
 	}
 	audits := store.auditRows()
 	last := audits[len(audits)-1]
-	if last.Decision != "allowed" || *last.OutputLimit != 32768 || math.Abs(*last.HoldEUR-0.131197) > 1e-12 {
-		t.Fatalf("allowed audit = %+v, want output limit 32768 and hold 0.131197", last)
+	if last.Decision != "allowed" || *last.OutputLimit != 32768 || math.Abs(*last.HoldEUR-0.131268) > 1e-12 {
+		t.Fatalf("allowed audit = %+v, want output limit 32768 and hold 0.131268", last)
 	}
 }
 
@@ -2401,8 +2430,8 @@ func TestCanceledCallWithNoSpendRecordBooksNothing(t *testing.T) {
 // full, as before.
 func TestCanceledCallWithAnUnreadableSpendLogBooksTheHold(t *testing.T) {
 	store, _, _ := canceledCall(t, &fakeSpend{err: errors.New("litellm down")}, 200*time.Millisecond, false)
-	if got, ok := store.spentOf("42"); !ok || got != 2.131197 {
-		t.Fatalf("spent = (%v, %v), want (2.131197, true): the hold of 132 input tokens at 1e-6 and 32768 output tokens at 4e-6", got, ok)
+	if got, ok := store.spentOf("42"); !ok || got != 2.131268 {
+		t.Fatalf("spent = (%v, %v), want (2.131268, true): the hold of 196 input tokens at 1e-6 and 32768 output tokens at 4e-6", got, ok)
 	}
 	audits := store.auditRows()
 	want := "caller left; spend log unreadable (litellm down): cost not reported, booked the hold 0.13 EUR"
@@ -2419,8 +2448,8 @@ func TestCanceledCallWithNoSpendLogBooksTheHoldAtOnce(t *testing.T) {
 	if rr.Code != 499 || rr.Header().Get(HeaderDecision) != "client_canceled" {
 		t.Fatalf("status %d, decision %q, want 499 client_canceled", rr.Code, rr.Header().Get(HeaderDecision))
 	}
-	if got, ok := store.spentOf("42"); !ok || got != 2.131197 {
-		t.Fatalf("spent = (%v, %v), want (2.131197, true)", got, ok)
+	if got, ok := store.spentOf("42"); !ok || got != 2.131268 {
+		t.Fatalf("spent = (%v, %v), want (2.131268, true)", got, ok)
 	}
 	audits := store.auditRows()
 	want := "caller left; spend log unreadable (no spend log configured): cost not reported, booked the hold 0.13 EUR"
@@ -3868,8 +3897,13 @@ func TestFactorydForcedAnswerToolPassesForEveryDirectPurpose(t *testing.T) {
 			if rr := doFactorydChat(t, s.Routes("test"), testFactorydToken, tc.task.ID, purpose, body); rr.Code != http.StatusOK {
 				t.Fatalf("the forced tool call = %d %q: %s", rr.Code, rr.Header().Get(HeaderDecision), rr.Body)
 			}
-			if len(stub.bodies) != 1 || stub.bodies[0] != body {
-				t.Fatalf("upstream bodies = %q, want the request as sent: %s", stub.bodies, body)
+			want := body
+			if tc.alias == policy.Small {
+				// factoryd's own call on small thinks at the lowest depth
+				want = withThinking(t, body, "minimal")
+			}
+			if len(stub.bodies) != 1 || stub.bodies[0] != want {
+				t.Fatalf("upstream bodies = %q, want %s", stub.bodies, want)
 			}
 		})
 	}

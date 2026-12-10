@@ -42,9 +42,9 @@ const readsTimeline = `{"step":"session_start","time":"2026-10-11T09:00:00Z","se
 func newReadsRig(t *testing.T) (*rig, *chatGateway) {
 	r, _, g := newChatRig(t)
 	plan, err := json.Marshal(factoryd.Plan{Summary: "An API, then its web UI.", Cards: []factoryd.PlanCard{
-		{Key: "api", Role: "foundation", Title: "API layer", Size: "small"},
-		{Key: "web", Role: "feature", Title: "Web UI", Size: "medium", DependsOn: []string{"api"}},
-		{Key: "accept", Role: "integration", Title: "Acceptance tests", Size: "small"}}})
+		{Key: "api", Role: "foundation", Title: "API layer"},
+		{Key: "web", Role: "feature", Title: "Web UI", DependsOn: []string{"api"}},
+		{Key: "accept", Role: "integration", Title: "Acceptance tests"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,18 +214,18 @@ func TestChatPlanReadReadsEachKeysCard(t *testing.T) {
 	r.tasks.mu.Unlock()
 	equal(t, "the plan read", reads(t, r, g, "plan", `{"task_id":"t-p"}`),
 		[]string{"revision 1, sha256 5e1f\nsummary: An API, then its web UI.\nrounds:\n- round 2: 2 cards, 1 done. This round.\n- still to plan: the console\n" +
-			`api foundation "API layer" small depends on none issue #25` + "\n" +
-			`web feature "Web UI" medium depends on api issue #22` + "\n" +
-			`accept integration "Acceptance tests" small depends on api, web not filed` + "\n" +
+			`api foundation "API layer" depends on none issue #25` + "\n" +
+			`web feature "Web UI" depends on api issue #22` + "\n" +
+			`accept integration "Acceptance tests" depends on api, web not filed` + "\n" +
 			`#25 ` + succ + ` "Build the API, carried on." done (is done), 0.75 of 2.00 EUR` + "\n" +
 			`#22 t-c2 "Build the web UI." waiting-deps (waits for the cards it depends on), 0.00 of 2.00 EUR`})
 }
 
 // readsPlanRows are plan t-p's rows and its filed cards as the plan read
 // lists them.
-const readsPlanRows = `api foundation "API layer" small depends on none issue #21` + "\n" +
-	`web feature "Web UI" medium depends on api issue #22` + "\n" +
-	`accept integration "Acceptance tests" small depends on api, web not filed` + "\n" +
+const readsPlanRows = `api foundation "API layer" depends on none issue #21` + "\n" +
+	`web feature "Web UI" depends on api issue #22` + "\n" +
+	`accept integration "Acceptance tests" depends on api, web not filed` + "\n" +
 	`#21 t-c1 "Build the API." running (runs an agent session), gate session (an agent works in a sandbox), 0.50 of 2.00 EUR` + "\n" +
 	`#22 t-c2 "Build the web UI." waiting-deps (waits for the cards it depends on), 0.00 of 2.00 EUR`
 
@@ -530,6 +530,16 @@ func TestChatFileAskDigests(t *testing.T) {
 	}
 }
 
+// A digest that answers no text, its budget spent thinking, refuses the
+// asked read with the way on, never a label over an empty answer.
+func TestChatAskDigestOfNothingRefuses(t *testing.T) {
+	r, g := newReadsRig(t)
+	g.answers = []string{""}
+	equal(t, "the asked read", reads(t, r, g, "file", `{"ref":"main","path":"README.md","ask":"what is this?"}`), []string{
+		"Refused: The small model answered nothing on README.md at main: ask again, or read the part you need.",
+	})
+}
+
 // The ask rides diff, read_doc and session_step like file's: one digest
 // on the small alias, the labelled answer the tool's result.
 func TestChatAskDigestsTheOtherReads(t *testing.T) {
@@ -638,8 +648,8 @@ func TestChatTreeRead(t *testing.T) {
 	})
 }
 
-// The grep read walks the ref's tarball in memory, one line a match, with binaries skipped
-// and every bound named in the count line. No ref reads main.
+// The grep read walks the ref's tarball in memory, one line a match, with binaries skipped,
+// each file read whole up to 4 MiB, and every bound named in the count line. No ref reads main.
 // It refuses a missing or invalid pattern, a ref with no archive and an oversized archive.
 func TestChatGrepRead(t *testing.T) {
 	r, g := newReadsRig(t)
@@ -659,11 +669,15 @@ func TestChatGrepRead(t *testing.T) {
 		"grep", `{"pattern":"plain"}`,
 	), []string{
 		"a.go:1:the cache leaks\na.go:3:cache hits\ndocs/d.md:1:cache in docs\n.forgejo/workflows/ci.yml:2:# cache\nlong.txt:1:" + long[:200] +
-			"\n(scanned 6 of 6 files, 5 matches)\n",
+			"\nlate.txt:32769:cache\n(scanned 6 of 6 files, 6 matches)\n",
 		"docs/d.md:1:cache in docs\n(scanned 1 of 1 file, 1 match)\n",
 		".forgejo/workflows/ci.yml:2:# cache\n(scanned 1 of 1 file, 1 match)\n",
 		"a.go:2:plain\n(scanned 6 of 6 files, 1 match)\n",
 	})
+	// a file over 4 MiB is read to its first 4 MiB, and the count line names it
+	r.fg.archives["huge"] = tgz(t, [2]string{"huge.txt", "cache\n" + strings.Repeat("n\n", 2<<20) + "cache\n"})
+	equal(t, "the file cut", reads(t, r, g, "grep", `{"pattern":"cache","ref":"huge"}`),
+		[]string{"huge.txt:1:cache\n(scanned 1 of 1 file, 1 match, 1 file cut at 4.0 MiB)\n"})
 	// 51 matches: the 50 shown, the count line naming the cut
 	r.fg.archives["many"] = tgz(t, [2]string{"hits.txt", strings.Repeat("cache\n", 51)})
 	equal(t, "the match cut", reads(t, r, g, "grep", `{"pattern":"cache","ref":"many"}`),

@@ -155,7 +155,7 @@ func (g monitorRig) card(t *testing.T, id string, issue int64, status string) {
 	t.Helper()
 	ctx := context.Background()
 	if err := g.s.CreateTask(ctx, Task{ID: id, Kind: "agent", Status: status, Objective: "x", Repository: "demo-app/demo-app",
-		IssueNumber: issue, Track: policy.TrackDirect, Size: "large", BudgetEUR: 3}); err != nil {
+		IssueNumber: issue, Track: policy.TrackDirect, BudgetEUR: 3}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
 	if _, err := g.s.PgDB().ExecContext(ctx, `UPDATE tasks SET created_at = $2 WHERE id = $1`, id, monitorAt.Add(-4*time.Hour)); err != nil {

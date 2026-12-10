@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 )
 
 // eventLimitDefault is the project feed's page size when the query names
@@ -137,13 +138,39 @@ func (c *Console) pathProject(w http.ResponseWriter, r *http.Request) (factoryd.
 	return p, true
 }
 
-// feedRow is e as the feed and the stream answer it: a missing detail is {}.
+// feedRow is e as the feed and the stream answer it: a missing detail is
+// {}, a session's step what the Session tab reads of it (liveStep).
 func feedRow(e factoryd.Event) eventJSON {
 	detail := e.Detail
 	if detail == nil {
 		detail = map[string]any{}
 	}
+	if e.Kind == factoryd.EventSessionStep {
+		detail = liveStep(detail)
+	}
 	return eventJSON{e.ID, e.At.UTC(), e.Repository, e.TaskID, e.IssueNumber, e.Kind, e.Actor, e.Via, detail}
+}
+
+// liveStep is a running session's event as the Session tab reads it: the
+// session and the event's kind, a call's start with its now line, the
+// reasoning so far as text, a model call with the tokens of its context.
+// The step is read as a transcript line is: its rows the tab reads from
+// the transcript.
+func liveStep(d map[string]any) map[string]any {
+	var ev harness.Event
+	if b, err := json.Marshal(d["step"]); err == nil {
+		_ = json.Unmarshal(b, &ev)
+	}
+	out := map[string]any{"session": d["session"], "kind": ev.Kind}
+	switch ev.Kind {
+	case harness.EventToolRunning:
+		out["now"] = nowDoing(ev)
+	case harness.EventThinking:
+		out["text"] = textAt(ev.Detail, "text")
+	case harness.EventModelCall:
+		out["tokens"] = contextTokens(ev.Detail)
+	}
+	return out
 }
 
 // projectEvents answers GET /projects/{name}/events: the project's events,
@@ -302,7 +329,7 @@ func (c *Console) sight(r *http.Request, p factoryd.Project) (sees, writes bool,
 // sees the project's board. It opens with event "ping" and sends it at
 // every heartbeat. A writer gets one SSE message per new events
 // row, event "event", its id the row's, its data the feed's row, and a
-// live-only event (session_said) without an id; a reconnect's
+// live-only event (session_step) without an id; a reconnect's
 // Last-Event-ID replays the rows after it from the table, oldest first
 // and at most the newest eventLimitMax of them; a first connect replays
 // nothing. A member who only reads it gets no row: they carry steers and
@@ -435,7 +462,7 @@ func (c *Console) projectEventsStream(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 			}
-			if due == nil && e.Kind != factoryd.EventSessionSaid {
+			if due == nil && e.Kind != factoryd.EventSessionStep {
 				due = time.After(countersWait)
 			}
 		case <-due:

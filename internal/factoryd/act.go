@@ -1570,7 +1570,7 @@ func (r *Runner) caseDraw(t Task, f CaseFacts, c Case, in ActInput, via string) 
 	beside(detail, in.Detail)
 	esc := v.EscalationOf(t.Repository)
 	return &CaseDraw{Rung: in.Rung, Raise: room.Limit, Extend: policy.Draw{Sessions: room.Starts, AgentTime: room.AgentTime}, FundEUR: room.EUR,
-		PolicyCeiling: CardCeiling(v.Document, project), CardBound: esc.CardDrawOf(t.Size), Pool: esc.Pool, Below: below(f, room),
+		PolicyCeiling: CardCeiling(v.Document, project), CardBound: esc.CardDraw, Pool: esc.Pool, Below: below(f, room),
 		Event: Event{Repository: t.Repository, TaskID: t.ID, IssueNumber: t.IssueNumber, Actor: in.By, Via: via, Detail: detail}}
 }
 
@@ -1628,7 +1628,7 @@ func (r *Runner) grantDraw(ctx context.Context, taskID string, rung int, by stri
 	v := r.cfg.Policy()
 	_, project, _ := v.ProjectOf(t.Repository)
 	esc := v.EscalationOf(t.Repository)
-	wrote, err := r.store.DrawCard(ctx, t.ID, CaseDraw{Rung: rung, Extend: d, PolicyCeiling: CardCeiling(v.Document, project), CardBound: esc.CardDrawOf(t.Size),
+	wrote, err := r.store.DrawCard(ctx, t.ID, CaseDraw{Rung: rung, Extend: d, PolicyCeiling: CardCeiling(v.Document, project), CardBound: esc.CardDraw,
 		Pool: esc.Pool, RunGrants: true, Event: Event{Repository: t.Repository, TaskID: t.ID, IssueNumber: t.IssueNumber, Actor: by, Via: ViaFactoryd,
 			Detail: map[string]any{"pool": true, "rung": rung}, IdentityKey: key}})
 	return t, wrote, err

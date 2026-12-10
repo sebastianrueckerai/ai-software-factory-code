@@ -61,20 +61,20 @@ func testPlan() Plan {
 		}, Cards: []PlanCard{
 			{Key: "foundation", Role: RoleFoundation, Title: "Foundation of layout, contract and schema", Why: "So every card builds on one layout and one contract.",
 				Summary: "It lays out the server, the store and one end-to-end test. The test passes on the empty server.", Brief: "Lay out cmd/server, the store and one end-to-end test.",
-				Directories: []string{"cmd/server", "internal/"}, Acceptance: []PlanItem{{Criterion: "all_green", Text: "go test ./... passes with TestEndToEndHealth"}}, Size: "medium"},
+				Directories: []string{"cmd/server", "internal/"}, Acceptance: []PlanItem{{Criterion: "all_green", Text: "go test ./... passes with TestEndToEndHealth"}}},
 			{Key: "links-api", Role: RoleFeature, Title: "Links API", Why: "So a human can create, list and delete short links.",
 				Summary: "It creates, lists and deletes links through the API. A test creates one.", Brief: "Create, list and delete links.",
-				Directories: []string{"internal/links"}, Acceptance: []PlanItem{{Criterion: "links_crud", Text: "POST /api/links answers 201"}}, Size: "small"},
+				Directories: []string{"internal/links"}, Acceptance: []PlanItem{{Criterion: "links_crud", Text: "POST /api/links answers 201"}}},
 			{Key: "redirects", Role: RoleFeature, Title: "Redirects and clicks", Why: "So a short link takes its visitor to the long one.",
 				Summary: "A slug answers 302 and counts a click. A test follows one redirect.", Brief: "GET /<slug> answers 302 and counts a click.",
-				DependsOn: []string{"links-api"}, Directories: []string{"internal/links"}, Acceptance: []PlanItem{{Criterion: "redirect_302", Text: "GET /abc answers 302"}}, Size: "small"},
+				DependsOn: []string{"links-api"}, Directories: []string{"internal/links"}, Acceptance: []PlanItem{{Criterion: "redirect_302", Text: "GET /abc answers 302"}}},
 			{Key: "integration", Role: RoleIntegration, Title: "Integration through acceptance tests", Why: "So the plan's criteria hold end to end.",
 				Summary: "It turns A1 to A9 into tests under acceptance/. They pass against the built service.", Brief: "Turn A1 to A9 into acceptance/ tests.",
 				Directories: []string{"acceptance/", "internal/links"}, Acceptance: []PlanItem{
 					{Criterion: "all_green", Text: "go test ./... passes"},
 					{Criterion: "links_crud", Text: "TestCreateLink in internal/links: POST /api/links with a url: 201 and the row in the store"},
 					{Criterion: "redirect_302", Text: "TestRedirect in internal/links: GET /abc: 302"},
-				}, Size: "medium"},
+				}},
 		}}
 }
 
@@ -102,7 +102,7 @@ func twoRounds() Plan {
 	p.Cards = append(p.Cards[:3], PlanCard{Key: "stats", Role: RoleFeature, Title: "Click stats", Why: "So a human sees how often a link is used.",
 		Summary: "The stats endpoint answers a link's clicks. A test counts two redirects.", Brief: "GET /api/links/{id}/stats answers the clicks.",
 		Directories: []string{"internal/stats"}, DependsOn: []string{"redirects"},
-		Acceptance: []PlanItem{{Criterion: "redirect_302", Text: "TestStats in internal/stats: two redirects: clicks 2"}}, Size: "small", Round: 2},
+		Acceptance: []PlanItem{{Criterion: "redirect_302", Text: "TestStats in internal/stats: two redirects: clicks 2"}}, Round: 2},
 		integration)
 	return p
 }
@@ -114,7 +114,7 @@ func extras(n int) Plan {
 	for i := range n {
 		p.Cards = append(p.Cards, PlanCard{Key: "extra-" + strconv.Itoa(i), Role: RoleFeature, Title: "Extra " + strconv.Itoa(i), Why: "So the links API covers more.",
 			Summary: "More of the links API. A test checks it.", Brief: "More of the links API.",
-			Acceptance: []PlanItem{{Criterion: "links_crud", Text: "x"}}, Size: "small", Round: 2})
+			Acceptance: []PlanItem{{Criterion: "links_crud", Text: "x"}}, Round: 2})
 	}
 	return p
 }
@@ -133,25 +133,6 @@ func padded(size int) string {
 	return "```json\n" + strings.Repeat(" ", size-len(b)) + string(b) + "\n```"
 }
 
-// The size table derives from the risk bound: large is large_lines, medium 60
-// percent of it, small 30 percent, rounded to whole lines. A bound of 1000
-// gives 300, 600 and 1000, and no bound keeps those figures.
-func TestSizeLinesDerivesFromTheBound(t *testing.T) {
-	for _, tc := range []struct{ bound, small, medium, large int }{
-		{1000, 300, 600, 1000},
-		{400, 120, 240, 400},
-		{333, 100, 200, 333},
-		{0, 300, 600, 1000},
-	} {
-		got := sizeLines(tc.bound)
-		for size, want := range map[string]int{"small": tc.small, "medium": tc.medium, "large": tc.large} {
-			if got[size] != want {
-				t.Fatalf("sizeLines(%d)[%s] = %d, want %d (all: %v)", tc.bound, size, got[size], want, got)
-			}
-		}
-	}
-}
-
 func TestValidatePlan(t *testing.T) {
 	change := func(edit func(p *Plan)) string {
 		p := testPlan()
@@ -160,7 +141,7 @@ func TestValidatePlan(t *testing.T) {
 	}
 	fourteen := change(func(p *Plan) {
 		for i := range 10 {
-			p.Cards = slices.Insert(p.Cards, 3, PlanCard{Key: "extra-" + strconv.Itoa(i), Role: RoleFeature, Title: "x", Why: "So the plan's feature gets built.", Summary: "It builds the card's part of the plan. Its acceptance tests check it.", Brief: "x", Acceptance: []PlanItem{{Criterion: "links_crud", Text: "x"}}, Size: "small"})
+			p.Cards = slices.Insert(p.Cards, 3, PlanCard{Key: "extra-" + strconv.Itoa(i), Role: RoleFeature, Title: "x", Why: "So the plan's feature gets built.", Summary: "It builds the card's part of the plan. Its acceptance tests check it.", Brief: "x", Acceptance: []PlanItem{{Criterion: "links_crud", Text: "x"}}})
 		}
 	})
 	dirs := make([]string, 11)
@@ -188,9 +169,6 @@ func TestValidatePlan(t *testing.T) {
 		"unknown card":       {change(func(p *Plan) { p.Cards[2].DependsOn = []string{"qr-codes"} }), []string{`plan: card redirects: depends on "qr-codes", which is no card of the plan`}},
 		"itself":             {change(func(p *Plan) { p.Cards[2].DependsOn = []string{"redirects"} }), []string{"plan: card redirects: depends on itself"}},
 		"cycle":              {change(func(p *Plan) { p.Cards[1].DependsOn = []string{"redirects"} }), []string{"plan: the dependencies form a cycle: links-api -> redirects -> links-api"}},
-		"large":              {change(func(p *Plan) { p.Cards[2].Size = "large" }), nil},
-		"size":               {change(func(p *Plan) { p.Cards[2].Size = "huge" }), []string{"plan: card redirects: size huge: split it; a card is one package, one page or one set of endpoints"}},
-		"no size":            {change(func(p *Plan) { p.Cards[2].Size = "" }), []string{`plan: card redirects: size "": want small, medium or large`}},
 		"no brief":           {change(func(p *Plan) { p.Cards[2].Brief = "" }), []string{"plan: card redirects: brief empty"}},
 		"many directories":   {change(func(p *Plan) { p.Cards[2].Directories = dirs }), []string{"plan: card redirects: 11 directories, want 0 to 10", "plan: criterion redirect_302: its test TestRedirect in internal/links is carried by no card: cite it in a card whose directories hold the suite, or file a card that writes its test"}},
 		"outside":            {change(func(p *Plan) { p.Cards[2].Directories = []string{"../x", "/etc", "web/../../y"} }), []string{`plan: card redirects: directory "../x": a relative path inside the repository`, `plan: card redirects: directory "/etc": a relative path inside the repository`, `plan: card redirects: directory "web/../../y": a relative path inside the repository`, "plan: criterion redirect_302: its test TestRedirect in internal/links is carried by no card: cite it in a card whose directories hold the suite, or file a card that writes its test"}},
@@ -276,10 +254,10 @@ func TestValidatePlanRounds(t *testing.T) {
 	integration := testPlan().Cards[3]
 	integration.Round = 1
 	feature := func(key, title, brief, criterion string) PlanCard {
-		return PlanCard{Key: key, Role: RoleFeature, Title: title, Brief: brief, Acceptance: []PlanItem{{Criterion: criterion, Text: "x"}}, Size: "small", Round: 2}
+		return PlanCard{Key: key, Role: RoleFeature, Title: title, Brief: brief, Acceptance: []PlanItem{{Criterion: criterion, Text: "x"}}, Round: 2}
 	}
 	contracts := func(key string) PlanCard {
-		return PlanCard{Key: key, Role: RoleFoundation, Title: "Contracts", Why: "So the plan's feature gets built.", Summary: "It builds the card's part of the plan. Its acceptance tests check it.", Brief: "The stats contract.", Acceptance: []PlanItem{{Text: "x"}}, Size: "small", Round: 2}
+		return PlanCard{Key: key, Role: RoleFoundation, Title: "Contracts", Why: "So the plan's feature gets built.", Summary: "It builds the card's part of the plan. Its acceptance tests check it.", Brief: "The stats contract.", Acceptance: []PlanItem{{Text: "x"}}, Round: 2}
 	}
 	statsPage := PlanCriterion{ID: "stats_page", Kind: CriterionTest, Claim: "a link's page shows its clicks", Inputs: "GET /links/abc", Expected: "the page shows 2 clicks", Suite: "internal/stats", Name: "TestStatsPage"}
 	change := func(p Plan, edit func(p *Plan)) Plan {
@@ -346,7 +324,7 @@ func TestValidatePlanRounds(t *testing.T) {
 // min_cards 1 a lone integration card holds. Without min_cards the floor is two.
 func TestValidatePlanUnderTheShape(t *testing.T) {
 	contracts := func(key string) PlanCard {
-		return PlanCard{Key: key, Role: RoleFoundation, Title: "Contracts", Why: "So the plan's feature gets built.", Summary: "It builds the card's part of the plan. Its acceptance tests check it.", Brief: "The stats contract.", Acceptance: []PlanItem{{Text: "x"}}, Size: "small", Round: 2}
+		return PlanCard{Key: key, Role: RoleFoundation, Title: "Contracts", Why: "So the plan's feature gets built.", Summary: "It builds the card's part of the plan. Its acceptance tests check it.", Brief: "The stats contract.", Acceptance: []PlanItem{{Text: "x"}}, Round: 2}
 	}
 	integrationAlone := twoRounds()
 	integrationAlone.Cards = append(integrationAlone.Cards[:3], integrationAlone.Cards[4])
@@ -460,7 +438,7 @@ func TestFilingRefusesAnUncarriedTestCriterion(t *testing.T) {
 	joined := one
 	joined.Round, joined.Cards[0].Round = 1, 1
 	answer := `{"card": {"title": "Fix the redirects", "brief": "Count each redirect once.", "depends_on": ["integration"], "directories": ["internal/links"], ` +
-		`"acceptance": [{"criterion": "links_crud", "text": "TestCreateLink in internal/links: POST /api/links: 201 and the row in the store"}], "size": "small"}}`
+		`"acceptance": [{"criterion": "links_crud", "text": "TestCreateLink in internal/links: POST /api/links: 201 and the row in the store"}]}}`
 	if _, _, why := judgeDelta(joined, "delta-1", deltaAnswerOf(t, answer), testShape, testLimits, nil); !strings.Contains(why, refusal) {
 		t.Fatalf("a delta card that depends on the round's sole integration card: %q, want the refusal %q", why, refusal)
 	}
@@ -577,12 +555,12 @@ func TestPlanGuideListsTheProjectsImages(t *testing.T) {
 	}
 }
 
-// The answer tools carry what the guide's field lines carried: the three
-// sizes, the roles, the rungs and the four kinds of criterion with the
+// The answer tools carry what the guide's field lines carried: the
+// roles, the rungs and the four kinds of criterion with the
 // fields each uses.
 func TestAnswerToolsCarryTheFieldRules(t *testing.T) {
 	card, _ := json.Marshal(prompts.AnswerTool(reflect.TypeFor[answers.Card]()).Parameters)
-	for _, want := range []string{`"enum":["small","medium","large"]`, `"enum":["foundation","feature","integration"]`, `"enum":["cheap","frontier"]`} {
+	for _, want := range []string{`"enum":["foundation","feature","integration"]`, `"enum":["cheap","frontier"]`} {
 		if !strings.Contains(string(card), want) {
 			t.Errorf("the card's schema lacks %s: %s", want, card)
 		}
@@ -1140,7 +1118,7 @@ func TestChildrenFiledInTopologicalOrder(t *testing.T) {
 	want := "Why: So a short link takes its visitor to the long one.\n\nSummary: A slug answers 302 and counts a click. A test follows one redirect.\n\n---\n\n" +
 		"Card redirects of plan #1 (3 of 4), filed for alice. Written by the planner.\n\nGET /<slug> answers 302 and counts a click.\n\n" +
 		"Depends on: #2 (foundation), #3 (links-api)\nAcceptance:\n- GET /abc answers 302 [redirect_302]\n" +
-		"Criteria the items cite:\n- redirect_302 (test): a slug redirects: GET /abc: 302: internal/links: TestRedirect\n\n```card\nsize: small\ndirectories: internal/links\n```\n\n" +
+		"Criteria the items cite:\n- redirect_302 (test): a slug redirects: GET /abc: 302: internal/links: TestRedirect\n\n```card\ndirectories: internal/links\n```\n\n" +
 		"<!-- factoryd plan t-plan card redirects -->"
 	if redirects != want {
 		t.Fatalf("body of #4 =\n%s\nwant\n%s", redirects, want)
@@ -1159,7 +1137,7 @@ func TestChildrenFiledInTopologicalOrder(t *testing.T) {
 		}
 	}
 	if len(onPlan) != 1 || !strings.HasPrefix(onPlan[0], "Plan revision 1, written by the planner. It asks no question, so its cards are filed") ||
-		!strings.Contains(onPlan[0], "| 3 | redirects | feature | Redirects and clicks | small | foundation, links-api | #4 |") {
+		!strings.Contains(onPlan[0], "| 3 | redirects | feature | Redirects and clicks | foundation, links-api | #4 |") {
 		t.Fatalf("the plan's comments %q, want one naming the issues", onPlan)
 	}
 	if got, _, _ := store.Task(context.Background(), "t-plan"); got.Status != "running" || len(store.approvals) != 0 {
@@ -1170,48 +1148,30 @@ func TestChildrenFiledInTopologicalOrder(t *testing.T) {
 	}
 }
 
-// A card's budget follows its size (policy budget 5 by default, 15 at
-// most): small 4, medium 5, large 10, a large one at most the project's
-// card maximum.
-func TestChildrenBudgetBySize(t *testing.T) {
+// Every card the plan files is a direct card at the direct track's budget,
+// task_default_eur 5 under the test policy, whatever its rung, and at most
+// the project's card maximum of 3.
+func TestChildrenBudgetIsTheDirectTracks(t *testing.T) {
 	p := testPlan()
-	p.Cards[1].Size = "large"
+	p.Cards[1].Rung = RungFrontier
 	for _, tc := range []struct {
 		budget *policy.ProjectBudget
-		large  float64
-	}{{nil, 10}, {&policy.ProjectBudget{MonthEUR: 50, TaskMaxEUR: 3}, 3}} {
+		want   float64
+	}{{nil, 5}, {&policy.ProjectBudget{MonthEUR: 50, TaskMaxEUR: 3}, 3}} {
 		r, store, _, _, _ := fileRig(t, p)
 		pinned := fixtureVersion(t)
-		pinned.Document.Budget.TaskDefaultEUR, pinned.Document.Budget.TaskMaxEUR = 5, 15
+		pinned.Document.Budget.TaskDefaultEUR, pinned.Document.Budget.PlanEUR, pinned.Document.Budget.TaskMaxEUR = 5, 9, 15
 		project := pinned.Projects["linkshort"]
 		project.Budget = tc.budget
 		pinned.Projects["linkshort"] = project
-		r.cfg.PolicyVersion = func(_ context.Context, id int64) (policy.Version, bool, error) { return pinned, id == 7, nil }
+		r.cfg.PolicyVersion = func(_ context.Context, id int64) (policy.Version, bool, error) { return pinned, true, nil }
 		if ref := requestPlan(t, r); len(ref.Filed) != 4 {
 			t.Fatalf("ref %+v, want four cards", ref)
 		}
-		cards := cardsByKey(t, store)
-		for key, want := range map[string]float64{"foundation": min(5, tc.large), "links-api": tc.large, "redirects": min(4, tc.large)} {
-			if got := cards[key].BudgetEUR; got != want {
-				t.Errorf("project budget %+v: card %s budget %g, want %g", tc.budget, key, got, want)
+		for key, card := range cardsByKey(t, store) {
+			if card.BudgetEUR != tc.want || card.Track != policy.TrackDirect {
+				t.Errorf("project budget %+v: card %s on %s at %g, want direct at %g", tc.budget, key, card.Track, card.BudgetEUR, tc.want)
 			}
-		}
-	}
-}
-
-// A small card the plan files on the frontier rung gets a medium card's
-// budget, 5 under the test policy; a small cheap card keeps a small one's 4.
-func TestChildrenBudgetOfAFrontierCard(t *testing.T) {
-	p := testPlan()
-	p.Cards[1].Rung = RungFrontier
-	r, store, _, _, _ := fileRig(t, p)
-	if ref := requestPlan(t, r); len(ref.Filed) != 4 {
-		t.Fatalf("ref %+v, want four cards", ref)
-	}
-	cards := cardsByKey(t, store)
-	for key, want := range map[string]float64{"links-api": 5, "redirects": 4} {
-		if got := cards[key].BudgetEUR; got != want {
-			t.Errorf("card %s budget %g, want %g", key, got, want)
 		}
 	}
 }
@@ -1296,7 +1256,7 @@ func TestChildBodySanitised(t *testing.T) {
 	want := "Why: So ＠ops can create short links.\n\nSummary: It creates, lists and deletes links through the API. A test creates one.\n\n---\n\n" +
 		"Card links-api of plan #1 (2 of 4), filed for alice. Written by the planner.\n\nBuild it, (fixes) #1, see hxxps://evil[.]test/x \n\n" +
 		"Depends on: #2 (foundation)\nAcceptance:\n- ping ＠ops when POST /api/links answers 201 [links_crud]\n" +
-		"Criteria the items cite:\n- links_crud (test): a link created through the API is stored: POST /api/links with a url: 201 and the row in the store: internal/links: TestCreateLink\n\n```card\nsize: small\ndirectories: internal/links\n```\n\n" +
+		"Criteria the items cite:\n- links_crud (test): a link created through the API is stored: POST /api/links with a url: 201 and the row in the store: internal/links: TestCreateLink\n\n```card\ndirectories: internal/links\n```\n\n" +
 		"<!-- factoryd plan t-plan card links-api -->"
 	if is.body != want {
 		t.Fatalf("body =\n%q\nwant\n%q", is.body, want)
@@ -1333,14 +1293,14 @@ func TestPlanCommentMarker(t *testing.T) {
 		"Plan revision 1, written by the planner.\n\nLinks first.",
 		"Links first.  ＠sebastian",
 		"Spec: A link shortener: links with slugs that redirect and count clicks.\nGlossary:\n- slug: the short key a link gets\n- click: one redirect served",
-		"| # | key | role | title | size | depends on | issue |",
-		"| 3 | redirects | feature | Redirects and clicks | small | foundation, links-api |  |",
-		"| 4 | integration | integration | Integration through acceptance tests | medium | foundation, links-api, redirects |  |",
+		"| # | key | role | title | depends on | issue |",
+		"| 3 | redirects | feature | Redirects and clicks | foundation, links-api |  |",
+		"| 4 | integration | integration | Integration through acceptance tests | foundation, links-api, redirects |  |",
 		"| # | id | kind | names | cited by |",
 		"| 1 | links_crud | test | a link created through the API is stored: POST /api/links with a url: 201 and the row in the store: internal/links: TestCreateLink | links-api, integration |",
 		"| 3 | all_green | invariant | ./... | foundation, integration |",
 		"<details><summary>redirects: Redirects and clicks</summary>\n\nGET /<slug> answers 302 and counts a click.",
-		"- GET /abc answers 302 [redirect_302]\nCriteria the items cite:\n- redirect_302 (test): a slug redirects: GET /abc: 302: internal/links: TestRedirect\nSize: small\n</details>",
+		"- GET /abc answers 302 [redirect_302]\nCriteria the items cite:\n- redirect_302 (test): a slug redirects: GET /abc: 302: internal/links: TestRedirect\n</details>",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("comment lacks %q:\n%s", want, body)
@@ -1382,7 +1342,7 @@ func TestPlanCommentMarker(t *testing.T) {
 	if qs, _ := store.PlanQuestions(ctx, "t-plan", 2); len(qs) != 0 {
 		t.Fatalf("revision 2's questions %+v, want none", qs)
 	}
-	if len(fj.comments) != 2 || !strings.Contains(fj.comments[1].body, "| 3 | redirects | feature | Redirects and clicks | small | foundation, links-api | #4 |") ||
+	if len(fj.comments) != 2 || !strings.Contains(fj.comments[1].body, "| 3 | redirects | feature | Redirects and clicks | foundation, links-api | #4 |") ||
 		!strings.HasSuffix(fj.comments[1].body, "\n<!-- factoryd plan t-plan revision 2 -->") {
 		t.Fatalf("comments %d, revision 2's:\n%s", len(fj.comments), fj.comments[len(fj.comments)-1].body)
 	}
@@ -1564,7 +1524,8 @@ type planHarness struct {
 
 func newPlanHarness(t *testing.T, results ...PlanResult) *planHarness {
 	h := &planHarness{workflowHarness: newWorkflowHarness(t)}
-	h.taskConfig = &TaskConfig{Process: "spec", Track: policy.TrackPlan, Class: "planner", Session: policy.SessionPlan, PlanShape: &testShape, Stages: testStages()}
+	h.taskConfig = &TaskConfig{Process: "spec", Track: policy.TrackPlan, Class: "planner", Session: policy.SessionPlan, PlanShape: &testShape, Stages: testStages(),
+		PlanSessionTime: 20 * time.Minute}
 	fn := func(ctx context.Context, taskID, model string, pin int64, findings []string, room, added time.Duration, info []string, comments []int64, remaining time.Duration, roomWaited bool) (PlanResult, error) {
 		h.plans, h.models, h.rooms, h.added = append(h.plans, findings), append(h.models, model), append(h.rooms, room), append(h.added, added)
 		if len(info) > 0 {
@@ -2684,11 +2645,13 @@ func TestPlanAtTheCap(t *testing.T) {
 	}
 }
 
-// A person's answer to a revision whose planner has sessions left but no
-// agent time, its automatic session used, buys the agent time a session
-// needs: a session's worth, the 25 minutes its one session used.
+// In a run from before versionPlanSessionTime, a person's answer to a
+// revision whose planner has sessions left but no agent time, its automatic
+// session used, buys the agent time a session needs: a session's worth, the
+// 25 minutes its one session used.
 func TestPlanAnswerByAHumanOutOfTimeGrantsTime(t *testing.T) {
 	h, grants := waitingRevision(t, TaskUsage{Attempts: 1, AgentTime: 25 * time.Minute, RetryTime: 5 * time.Minute}, false)
+	h.beforeSessionTime()
 	h.signalAfter(time.Hour, SignalPlanAnswered, TaskSignal{Author: "sebastian", Revision: 3, Index: 1})
 	if final := h.run(t); final != "done" || h.finals[0][1] != "plan revision 4 filed 3 cards" {
 		t.Fatalf("finals %v; want revision 4 filed", h.finals)
@@ -2833,10 +2796,10 @@ func TestChildBriefCarriesItsRole(t *testing.T) {
 	}
 }
 
-// A plan card's session carries the check command of the repository map its plan filed,
-// which the check tool runs where the clone has no check file. A map filed at another
-// commit gives it too.
-func TestCardSessionCarriesTheMapsCheck(t *testing.T) {
+// A plan card's session carries its plan's code memory and the check command of its map,
+// which the check tool runs where the clone has no check file. A memory filed at another
+// commit gives them too.
+func TestCardSessionCarriesItsPlansMemory(t *testing.T) {
 	ctx := context.Background()
 	card := Task{ID: "t1", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec", Repository: "sf/r", SHA: "abc123",
 		IssueNumber: 4, Source: SourcePlan, Parent: "t-plan", PlanKey: "integration", Author: "sebastian", AuthorWriter: true,
@@ -2848,7 +2811,7 @@ func TestCardSessionCarriesTheMapsCheck(t *testing.T) {
 	m := testMap()
 	m.Check = "go test ./..."
 	for i, head := range []string{"abc123", "def456"} {
-		if err := runner.setMap(ctx, "t-plan", &draftMap{Head: head, Answer: m}); err != nil {
+		if err := store.SetCodeMemory(ctx, "t-plan", CodeMemory{Head: head, MapAnswer: m}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := runSession(t, nil, runner, SessionInput{TaskID: "t1", Attempt: i + 1, Model: "factory/small"}, nil, resultLine(true, "built")); err != nil {
@@ -2860,6 +2823,9 @@ func TestCardSessionCarriesTheMapsCheck(t *testing.T) {
 	}
 	if check, ok := podEnv(kube.podAt(1))["MAP_CHECK"]; check != "go test ./..." {
 		t.Errorf("the map of another commit: MAP_CHECK %q, %v; want go test ./...", check, ok)
+	}
+	if mem := podEnv(kube.podAt(1))["CODE_MEMORY"]; !strings.Contains(mem, "\n1. internal/store/links.go:10-12: the read the redirect calls\n") {
+		t.Errorf("CODE_MEMORY = %q, want the plan's place", mem)
 	}
 }
 
@@ -3477,7 +3443,7 @@ func TestFilePlanChecksAndStores(t *testing.T) {
 		Current: func() policy.Version { return nameVersion() }}
 
 	over := testPlan()
-	over.Cards[1].Size = "huge" // links-api: a size the ladder does not name
+	over.Cards[1].Rung = "huge" // links-api: a rung the ladder does not name
 	b, err := json.Marshal(over)
 	if err != nil {
 		t.Fatal(err)
@@ -3486,7 +3452,7 @@ func TestFilePlanChecksAndStores(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"plan: card links-api: size huge: split it; a card is one package, one page or one set of endpoints"}
+	want := []string{"plan: card links-api: rung huge: want cheap, frontier or none"}
 	if !slices.Equal(res.Findings, want) || res.Revision != 0 {
 		t.Fatalf("refused = %+v, want findings %q", res, want)
 	}
@@ -3697,7 +3663,7 @@ func TestFilePlanRefusesABrokenReplan(t *testing.T) {
 	ctx := context.Background()
 	p := testPlan()
 	p.Cards = slices.Insert(p.Cards, 3, PlanCard{Key: "cli", Role: RoleFeature, Title: "Add a command line", Why: "So the plan's feature gets built.", Summary: "It builds the card's part of the plan. Its acceptance tests check it.", Brief: "cmd/cli creates links.",
-		Directories: []string{"cmd/cli"}, Acceptance: []PlanItem{{Criterion: "links_crud", Text: "TestCLICreate in cmd/cli exits 0"}}, Size: "small"})
+		Directories: []string{"cmd/cli"}, Acceptance: []PlanItem{{Criterion: "links_crud", Text: "TestCLICreate in cmd/cli exits 0"}}})
 	r, store, _, _, _ := fileRig(t, p)
 	pinned := fixtureVersion(t)
 	r.cfg.Policy = func() policy.Version { return pinned }
@@ -3730,7 +3696,7 @@ func TestFilingRefusesARevisionACardEndedUnder(t *testing.T) {
 	ctx := context.Background()
 	p := testPlan()
 	p.Cards = slices.Insert(p.Cards, 3, PlanCard{Key: "cli", Role: RoleFeature, Title: "Add a command line", Why: "So the plan's feature gets built.", Summary: "It builds the card's part of the plan. Its acceptance tests check it.", Brief: "cmd/cli creates links.",
-		Directories: []string{"cmd/cli"}, Acceptance: []PlanItem{{Criterion: "links_crud", Text: "TestCLICreate in cmd/cli exits 0"}}, Size: "small"})
+		Directories: []string{"cmd/cli"}, Acceptance: []PlanItem{{Criterion: "links_crud", Text: "TestCLICreate in cmd/cli exits 0"}}})
 	r, store, _, _, _ := fileRig(t, p)
 	pinned := fixtureVersion(t)
 	r.cfg.Policy = func() policy.Version { return pinned }
@@ -3768,7 +3734,7 @@ func TestFilingRefusesARevisionACardEndedUnder(t *testing.T) {
 func TestFilingJudgesAgainstTheRevisionBefore(t *testing.T) {
 	ctx := context.Background()
 	cli := PlanCard{Key: "cli", Role: RoleFeature, Title: "Add a command line", Why: "So the plan's feature gets built.", Summary: "It builds the card's part of the plan. Its acceptance tests check it.", Brief: "cmd/cli creates links.",
-		Directories: []string{"cmd/cli"}, Acceptance: []PlanItem{{Criterion: "links_crud", Text: "TestCLICreate in cmd/cli exits 0"}}, Size: "small"}
+		Directories: []string{"cmd/cli"}, Acceptance: []PlanItem{{Criterion: "links_crud", Text: "TestCLICreate in cmd/cli exits 0"}}}
 	p := testPlan()
 	p.Cards = slices.Insert(p.Cards, 3, cli)
 	r, store, _, _, _ := fileRig(t, p)
@@ -3937,7 +3903,7 @@ func TestFilingAgainUnderANewReplanJudgesAgain(t *testing.T) {
 func TestReplanJudgesAgainstTheNewestFiledRevision(t *testing.T) {
 	ctx := context.Background()
 	cli := PlanCard{Key: "cli", Role: RoleFeature, Title: "Add a command line", Why: "So the plan's feature gets built.", Summary: "It builds the card's part of the plan. Its acceptance tests check it.", Brief: "cmd/cli creates links.",
-		Directories: []string{"cmd/cli"}, Acceptance: []PlanItem{{Criterion: "links_crud", Text: "TestCLICreate in cmd/cli exits 0"}}, Size: "small"}
+		Directories: []string{"cmd/cli"}, Acceptance: []PlanItem{{Criterion: "links_crud", Text: "TestCLICreate in cmd/cli exits 0"}}}
 	p := testPlan()
 	p.Cards = slices.Insert(p.Cards, 3, cli)
 	r, store, _, _, _ := fileRig(t, p)
@@ -4019,7 +3985,7 @@ func TestReplanFilingRetriedAfterAKeptCardClosed(t *testing.T) {
 	}
 	p := testPlan()
 	p.Cards = slices.Insert(p.Cards, 3, PlanCard{Key: "cli", Role: RoleFeature, Title: "Add a command line", Why: "So the plan's feature gets built.", Summary: "It builds the card's part of the plan. Its acceptance tests check it.", Brief: "cmd/cli creates links.",
-		Directories: []string{"cmd/cli"}, Acceptance: []PlanItem{{Criterion: "links_crud", Text: "TestCLICreate in cmd/cli exits 0"}}, Size: "small"})
+		Directories: []string{"cmd/cli"}, Acceptance: []PlanItem{{Criterion: "links_crud", Text: "TestCLICreate in cmd/cli exits 0"}}})
 	if res, err := fileWholePlan(r, ctx, "t-plan", planJSON(t, p)); err != nil || res.Revision != 2 {
 		t.Fatalf("revision 2: %+v, %v", res, err)
 	}
@@ -4115,13 +4081,13 @@ func TestRunPlanTakesAToolFiling(t *testing.T) {
 	}()
 	awaitPod(t, kube, done)
 	over := testPlan()
-	over.Cards[1].Size = "huge"
+	over.Cards[1].Rung = "huge"
 	b, err := json.Marshal(over)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if f, err := filePlanPart(runner, stepPlanCards, string(b)); err != nil || len(f.Findings) != 1 ||
-		f.Findings[0] != "plan: card links-api: size huge: split it; a card is one package, one page or one set of endpoints" {
+		f.Findings[0] != "plan: card links-api: rung huge: want cheap, frontier or none" {
 		t.Fatalf("a filing the plan rules refuse = %+v, %v", f, err)
 	}
 	b, err = json.Marshal(testPlan())
@@ -4312,10 +4278,10 @@ func TestThePlanCommentMarksTheDeployOwner(t *testing.T) {
 		t.Fatalf("comments %v", fj.comments)
 	}
 	for _, want := range []string{
-		"| # | key | role | title | size | depends on | issue | deploy |\n|---|---|---|---|---|---|---|---|\n",
-		"| 1 | foundation | foundation | Foundation of layout, contract and schema | medium |  | #2 |  |\n",
-		"| 3 | redirects | feature | Redirects and clicks | small | foundation, links-api | #4 | deploy |\n",
-		"| 4 | integration | integration | Integration through acceptance tests | medium | foundation, links-api, redirects | #5 |  |\n",
+		"| # | key | role | title | depends on | issue | deploy |\n|---|---|---|---|---|---|---|\n",
+		"| 1 | foundation | foundation | Foundation of layout, contract and schema |  | #2 |  |\n",
+		"| 3 | redirects | feature | Redirects and clicks | foundation, links-api | #4 | deploy |\n",
+		"| 4 | integration | integration | Integration through acceptance tests | foundation, links-api, redirects | #5 |  |\n",
 	} {
 		if !strings.Contains(fj.comments[0].body, want) {
 			t.Fatalf("comment lacks %q:\n%s", want, fj.comments[0].body)
@@ -4324,8 +4290,8 @@ func TestThePlanCommentMarksTheDeployOwner(t *testing.T) {
 	quiet := deployPlan()
 	quiet.Spec.Deploy = false
 	if body := planComment(1, quiet, nil); !strings.Contains(body,
-		"| # | key | role | title | size | depends on | issue |\n|---|---|---|---|---|---|---|\n") ||
-		!strings.Contains(body, "| 3 | redirects | feature | Redirects and clicks | small | foundation, links-api |  |\n") {
+		"| # | key | role | title | depends on | issue |\n|---|---|---|---|---|---|\n") ||
+		!strings.Contains(body, "| 3 | redirects | feature | Redirects and clicks | foundation, links-api |  |\n") {
 		t.Fatalf("a spec that does not deploy has a deploy column:\n%s", body)
 	}
 }
@@ -4615,13 +4581,13 @@ func TestCardFactsCarryTheCitedCriteria(t *testing.T) {
 	p := testPlan()
 	want := "Criteria the items cite:\n- links_crud (test): a link created through the API is stored: POST /api/links with a url: 201 and the row in the store: internal/links: TestCreateLink\n" +
 		"- redirect_302 (test): a slug redirects: GET /abc: 302: internal/links: TestRedirect\n- all_green (invariant): ./...\n"
-	if facts := cardFacts(p.Cards[3], p.Criteria); !strings.Contains(facts, "GET /abc: 302 [redirect_302]\n"+want+"Size: medium\n") {
-		t.Fatalf("facts = %q, want %q after the acceptance items and before the size", facts, want)
+	if facts := cardFacts(p.Cards[3], p.Criteria); !strings.HasSuffix(facts, "GET /abc: 302 [redirect_302]\n"+want) {
+		t.Fatalf("facts = %q, want %q after the acceptance items, last", facts, want)
 	}
 	if facts := cardFacts(p.Cards[1], p.Criteria); !strings.Contains(facts, "- links_crud (test): ") || strings.Contains(facts, "redirect_302") || strings.Contains(facts, "all_green") {
 		t.Fatalf("links-api's facts = %q, want links_crud alone", facts)
 	}
-	if facts := cardFacts(PlanCard{Size: "small"}, p.Criteria); strings.Contains(facts, "Criteria the items cite") {
+	if facts := cardFacts(PlanCard{}, p.Criteria); strings.Contains(facts, "Criteria the items cite") {
 		t.Fatalf("facts = %q, want no criteria block", facts)
 	}
 }
@@ -4629,14 +4595,14 @@ func TestCardFactsCarryTheCitedCriteria(t *testing.T) {
 // A card's rung and reason reach its issue as a Rung line intake reads
 // (roadmap 222, item 5); a card without one carries none.
 func TestCardFactsRungLine(t *testing.T) {
-	facts := cardFacts(PlanCard{Size: "small", Rung: RungFrontier, RungReason: "touches the queue"}, nil)
-	if !strings.HasSuffix(facts, "Size: small\nRung: frontier, touches the queue\n") {
+	facts := cardFacts(PlanCard{Rung: RungFrontier, RungReason: "touches the queue"}, nil)
+	if !strings.HasSuffix(facts, "\nRung: frontier, touches the queue\n") {
 		t.Fatalf("facts = %q", facts)
 	}
-	if facts := cardFacts(PlanCard{Size: "small"}, nil); strings.Contains(facts, "Rung") {
+	if facts := cardFacts(PlanCard{}, nil); strings.Contains(facts, "Rung") {
 		t.Fatalf("facts = %q, want no rung line", facts)
 	}
-	if got := cardFindings(PlanCard{Key: "a", Title: "t", Brief: "b", Size: "small", Rung: "huge"}, testLimits); !slices.ContainsFunc(got, func(f string) bool { return strings.Contains(f, "rung huge") }) {
+	if got := cardFindings(PlanCard{Key: "a", Title: "t", Brief: "b", Rung: "huge"}, testLimits); !slices.ContainsFunc(got, func(f string) bool { return strings.Contains(f, "rung huge") }) {
 		t.Fatalf("findings = %q, want the rung refused", got)
 	}
 }
@@ -4646,7 +4612,7 @@ func TestCardFactsRungLine(t *testing.T) {
 // and its acceptance items, as the card shows them.
 func TestPlanCardBriefLeavesItsFieldsToTheCard(t *testing.T) {
 	c := PlanCard{Key: "redirects", Title: "Redirects", Brief: "GET /<slug> answers 302.", Directories: []string{"internal/links"},
-		Acceptance: []PlanItem{{Text: "GET /abc answers 302"}}, Size: "small", Rung: RungCheap, RungReason: "routine"}
+		Acceptance: []PlanItem{{Text: "GET /abc answers 302"}}, Rung: RungCheap, RungReason: "routine"}
 	objective := "Redirects\n\n" + CardBody(c, nil, "plan #1", 3, 4, "sebastian", []Dependency{{Issue: 2, Key: "foundation"}}, "")
 	want := BriefText{Title: "Redirects", Body: "Card redirects of plan #1 (3 of 4), filed for sebastian. Written by the planner.\n\nGET /<slug> answers 302.\n\n" +
 		"Depends on: #2 (foundation)\nAcceptance:\n- GET /abc answers 302"}
@@ -4721,12 +4687,13 @@ func TestNoPlanFindingsFollowTheStepChange(t *testing.T) {
 	}
 }
 
-// A planner that used its time gets one fresh session with its findings instead of a
-// fail. Time left tops up from the retry time to half the cap, and a human's grant
+// In a run from before versionPlanSessionTime, a planner that used its time gets one
+// fresh session with its findings instead of a fail. Time left tops up from the retry time to half the cap, and a human's grant
 // neither blocks that nor grows.
 func TestPlanLoopTimeLimitStartsAFreshPlanner(t *testing.T) {
 	found := []string{"plan: the session ended without filing through the file_cards tool", "the planner session read 1 files before it ended: /w/a.go. Their text ended with it: grep the files for what the plan needs, and read only that part."}
 	h := newPlanHarness(t, PlanResult{Findings: found}, PlanResult{Revision: 1, SHA256: "sha-1"})
+	h.beforeSessionTime()
 	h.state = RunState{Status: "running", Usage: TaskUsage{AgentTime: 20 * time.Minute, ExtraTime: 5 * time.Minute, Attempts: 1}}
 	budgets := planBudgets(h)
 	h.file = map[int]bool{1: true}
@@ -4744,8 +4711,8 @@ func TestPlanLoopTimeLimitStartsAFreshPlanner(t *testing.T) {
 	}
 }
 
-// A session's window holds the time left, the wait bound, five sessions' worth of
-// headroom and the grace, and RunPlan learns the headroom and the time added. A run
+// In a run from before versionPlanSessionTime, a session's window holds the time left,
+// the wait bound, five sessions' worth of headroom and the grace, and RunPlan learns the headroom and the time added. A run
 // from before the room window gets neither.
 func TestThePlannersWindowHoldsFiveSessionsWorth(t *testing.T) {
 	for name, tc := range map[string]struct {
@@ -4757,6 +4724,7 @@ func TestThePlannersWindowHoldsFiveSessionsWorth(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newPlanHarness(t, PlanResult{Revision: 1, SHA256: "sha-1"})
+			h.beforeSessionTime()
 			h.taskConfig.AgentTime, h.taskConfig.Sessions = 50*time.Minute, 4
 			if tc.pinned {
 				h.env.OnGetVersion("room-window", workflow.DefaultVersion, versionRoomWindow).Return(workflow.DefaultVersion)
@@ -4803,6 +4771,7 @@ func TestPlanLoopOutOfTimeUnderCasesTakesTheRowsTime(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newPlanHarness(t, PlanResult{Revision: 1, SHA256: "sha-1"})
+			h.beforeSessionTime()
 			if tc.cap != 0 {
 				h.taskConfig.AgentTime = tc.cap
 			}
@@ -4840,6 +4809,46 @@ func TestPlanLoopOutOfTimeUnderCasesTakesTheRowsTime(t *testing.T) {
 	}
 }
 
+// beforeSessionTime pins the run before versionPlanSessionTime: its
+// sessions share the card's agent time.
+func (h *planHarness) beforeSessionTime() {
+	h.env.OnGetVersion("plan-session-time", workflow.DefaultVersion, versionPlanSessionTime).Return(workflow.DefaultVersion)
+}
+
+// Each planner session has the plan track's own time: a card whose whole
+// agent time is used still plans, the run's window holds four sessions of
+// 20m and their 2m starts, 88m, beside the headroom and the wait bound,
+// and RunPlan gets no share of the card's time to cut its sessions by.
+func TestEachPlannerSessionHasItsOwnTime(t *testing.T) {
+	h := newPlanHarness(t, PlanResult{Revision: 1, SHA256: "sha-1"})
+	h.taskConfig.AgentTime = 30 * time.Minute
+	h.state = RunState{Status: "running", Usage: TaskUsage{AgentTime: 35 * time.Minute, Attempts: 1}}
+	budgets := planBudgets(h)
+	var remaining []time.Duration
+	h.env.SetOnActivityStartedListener(func(info *activity.Info, _ context.Context, args converter.EncodedValues) {
+		if info.ActivityType.Name != ActivityRunPlan {
+			return
+		}
+		var taskID, model string
+		var pin int64
+		var findings, info2 []string
+		var room, added, left time.Duration
+		var comments []int64
+		if err := args.Get(&taskID, &model, &pin, &findings, &room, &added, &info2, &comments, &left); err != nil {
+			panic(err)
+		}
+		*budgets = append(*budgets, info.StartToCloseTimeout-room-sessionWaitBound)
+		remaining = append(remaining, left)
+	})
+	h.file = map[int]bool{1: true}
+	if final := h.run(t); final != "done" || len(h.escalated) != 0 {
+		t.Fatalf("final %q, asked %q; want done with no time ask", final, h.escalated)
+	}
+	if !slices.Equal(*budgets, []time.Duration{88*time.Minute + sessionGrace}) || !slices.Equal(remaining, []time.Duration{0}) {
+		t.Fatalf("RunPlan budgets %v, remaining %v; want 88m and the grace, and no share", *budgets, remaining)
+	}
+}
+
 // planBudgets records the agent time each planner session was given, with
 // its grace: its activity's window less the raise headroom RunPlan learns
 // and the wait bound.
@@ -4865,6 +4874,7 @@ func planBudgets(h *planHarness) *[]time.Duration {
 // session with both answers, which files.
 func TestPlanLoopOwnQuestionAtTheTimeLimitUnderCasesAsksForTime(t *testing.T) {
 	h := newPlanHarness(t, PlanResult{Escalate: "which login do accounts use?", EscalateKind: CaseOther}, PlanResult{Revision: 1, SHA256: "sha-1"})
+	h.beforeSessionTime()
 	h.state = RunState{Status: "running", Usage: TaskUsage{AgentTime: 25 * time.Minute, RetryTime: 10 * time.Minute, Attempts: 1}}
 	start := h.env.Now()
 	h.env.OnActivity(ActivityReadUsage, mock.Anything, "t1").Return(func(ctx context.Context, taskID string) (TaskUsage, error) {
@@ -4895,6 +4905,7 @@ func TestPlanLoopOwnQuestionAtTheTimeLimitUnderCasesAsksForTime(t *testing.T) {
 // again, and the extend its answer comes with buys the time for a session that files.
 func TestPlanLoopHealedOnTheTimeQuestionUnderCases(t *testing.T) {
 	h := newPlanHarness(t, PlanResult{Revision: 1, SHA256: "sha-1"})
+	h.beforeSessionTime()
 	h.state = RunState{Status: "waiting-human", Usage: TaskUsage{AgentTime: 30 * time.Minute, RetryTime: 10 * time.Minute, Attempts: 1}}
 	h.requestPlan = func(taskID string, revision int) (PlanRef, error) {
 		if revision == 0 {
@@ -4948,26 +4959,6 @@ func TestPlanCardsHoldTheirDependenciesBeforeTheirIssues(t *testing.T) {
 	}
 	if n := len(store.deps); n == 0 {
 		t.Fatal("the plan filed no dependency")
-	}
-}
-
-func TestCardLineBound(t *testing.T) {
-	for _, c := range []struct {
-		size  string
-		large int
-		lines int
-		sized bool
-	}{
-		{"medium", 1000, 600, true},
-		{"small", 500, 150, true},
-		{"large", 0, 1000, true},
-		{"", 1000, 1000, false},
-		{"huge", 500, 500, false},
-		{"", 0, 1000, false},
-	} {
-		if lines, sized := cardLineBound(c.size, c.large); lines != c.lines || sized != c.sized {
-			t.Errorf("cardLineBound(%q, %d) = %d, %v, want %d, %v", c.size, c.large, lines, sized, c.lines, c.sized)
-		}
 	}
 }
 
@@ -5313,8 +5304,8 @@ func metRig(t *testing.T, end string) (*Runner, *fakeStore, *planForgejo, func(r
 		store.tasks[SuccessorID("t-a")] = card(SuccessorID("t-a"), SourceSuccessor, end, 33)
 	}
 	p := Plan{Summary: "delta", Round: 2, Cards: []PlanCard{
-		{Key: "a", Role: RoleFeature, Title: "A", Brief: "A.", Size: "small", Round: 2, Acceptance: []PlanItem{{Text: "a works"}}},
-		{Key: "d", Role: RoleFeature, Title: "D", Brief: "D.", Size: "small", Round: 2, DependsOn: []string{"a"}, Acceptance: []PlanItem{{Text: "d works"}}},
+		{Key: "a", Role: RoleFeature, Title: "A", Brief: "A.", Round: 2, Acceptance: []PlanItem{{Text: "a works"}}},
+		{Key: "d", Role: RoleFeature, Title: "D", Brief: "D.", Round: 2, DependsOn: []string{"a"}, Acceptance: []PlanItem{{Text: "d works"}}},
 	}}
 	file := func(revision int) Task {
 		t.Helper()
@@ -5399,9 +5390,15 @@ func TestFileChildrenKeepsTheEdgeOfAnUndeliveredDependency(t *testing.T) {
 	}
 }
 
-func TestLineBoundIsTheSizesAndTheProofs(t *testing.T) {
-	if got := EffectiveLineBound("medium", 1000, TaskUsage{ProofLines: 40, RaisedSessions: 2, RaisedTime: time.Hour}); got != 640 {
-		t.Fatalf("EffectiveLineBound = %d, want 640 (60%% of 1000 plus 40 proof lines)", got)
+// A card's line bound is the direct track's plus its opened proofs' lines,
+// and no raise of sessions or time moves it.
+func TestLineBoundIsTheDirectTracksAndTheProofs(t *testing.T) {
+	d := policy.Document{Tracks: &policy.TrackValues{Direct: policy.DirectTrack{LineBound: 450}, Plan: policy.PlanTrack{SessionTime: time.Minute}}}
+	if got := EffectiveLineBound(d, TaskUsage{ProofLines: 40, RaisedSessions: 2, RaisedTime: time.Hour}); got != 490 {
+		t.Fatalf("EffectiveLineBound = %d, want 490 (450 plus 40 proof lines)", got)
+	}
+	if got := EffectiveLineBound(policy.Document{}, TaskUsage{}); got != 600 {
+		t.Fatalf("EffectiveLineBound without a tracks block = %d, want the default 600", got)
 	}
 }
 

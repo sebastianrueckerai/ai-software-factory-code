@@ -139,8 +139,8 @@ func TestAgentDocDirectEnvelope(t *testing.T) {
 				}
 				return
 			case "digest":
-				if !b.Stream || b.ResponseFormat != "" || b.MaxTokens != 2048 || b.Model != policy.Small {
-					t.Fatalf("the digest streams on the small alias with a 2048-token answer, got %+v", b)
+				if !b.Stream || b.ResponseFormat != "" || b.MaxTokens != 8192 || b.Model != policy.Small {
+					t.Fatalf("the digest streams on the small alias with an 8192-token answer, got %+v", b)
 				}
 				return
 			case "image-look":
@@ -247,7 +247,7 @@ func TestAgentDocDirectSendsThePurpose(t *testing.T) {
 		"security-audit": policy.PurposeAudit, "gate-supervisor": policy.PurposeGateSupervisor,
 		"judgement":     policy.PurposeReview,
 		"delta-planner": policy.PurposeReview, "holdout-proposer": policy.PurposeReview, "proof-judgment": policy.PurposeReview,
-		"answer-screener": policy.PurposeAnswerScreener, "sizing": policy.PurposeSizing, "thin-issue": policy.PurposeThinIssue, "asked-question": policy.PurposeAskedQuestion, "several-asks": policy.PurposeSeveralAsks, "card-editor": policy.PurposeBrief,
+		"answer-screener": policy.PurposeAnswerScreener, "track": policy.PurposeTrack, "thin-issue": policy.PurposeThinIssue, "asked-question": policy.PurposeAskedQuestion, "several-asks": policy.PurposeSeveralAsks, "card-editor": policy.PurposeBrief,
 		"case-checkin": policy.PurposeCheckin, "plan-namer": policy.PurposeTitle,
 		"digest": policy.PurposeDigest, "image-look": policy.PurposeVision, "follow-liveness": policy.PurposeDigest,
 	}

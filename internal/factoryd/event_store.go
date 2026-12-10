@@ -115,11 +115,12 @@ const (
 // after the store changed either: detail {"status", "gate"}.
 const EventTaskStatus = "task_status"
 
-// EventSessionSaid is the agent's text between its tool calls in a
-// running session: published on the bus for the drawer's Chat, never
-// stored, as the session's transcript is its record. Detail {"session",
-// "text"}.
-const EventSessionSaid = "session_said"
+// EventSessionStep is one event of a running session, a tool call's
+// start and the reasoning so far of a model call in flight among them:
+// published on the bus for the drawer's Session tab, never stored, as the
+// session's transcript is its record. Detail {"session", "step"}, step
+// the harness.Event.
+const EventSessionStep = "session_step"
 
 // EventQuestionAsked is factoryd's record of an escalation, the question
 // question_answered answers: detail {"question", "comment", "source",
@@ -376,7 +377,8 @@ func (s *PGStore) FiledFor(ctx context.Context, repository string, issue int64) 
 // marks, when the issue's card_filed row is a chat filing's: the card is
 // the project agent's, unchecked as the row says, and its why line the
 // filing's own, why, in place of the one a human's issue takes from its
-// text. The console records its row after it posts the issue, so the
+// text, and the row's code memory, the project agent's reads, becomes the
+// card's. The console records its row after it posts the issue, so the
 // intake may make the card first; both call it once the card or the row
 // is theirs, and whichever comes second marks the card.
 func (s *PGStore) MarkChatFiled(ctx context.Context, repository string, issue int64, why string) error {
@@ -385,6 +387,15 @@ func (s *PGStore) MarkChatFiled(ctx context.Context, repository string, issue in
 			WHERE repository = $1 AND issue_number = $2 AND kind = $3 ORDER BY id LIMIT 1) f
 		WHERE f.via = $4 AND tasks.repository = $1 AND tasks.issue_number = $2 AND NOT tasks.chat_filed`,
 		repository, issue, EventCardFiled, ViaChat, why)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT INTO code_memories (task_id, memory)
+		SELECT tasks.id, jsonb_build_object('directories', '[]'::jsonb, 'conventions', '[]'::jsonb, 'check', '', 'memory', f.memory)
+		FROM tasks, (SELECT via, detail->'memory' AS memory FROM events
+			WHERE repository = $1 AND issue_number = $2 AND kind = $3 ORDER BY id LIMIT 1) f
+		WHERE f.via = $4 AND jsonb_typeof(f.memory) = 'array' AND tasks.repository = $1 AND tasks.issue_number = $2
+		ON CONFLICT (task_id) DO NOTHING`, repository, issue, EventCardFiled, ViaChat)
 	return err
 }
 

@@ -335,7 +335,7 @@ func TestMCPListsTheTools(t *testing.T) {
 	for _, tl := range res.Tools {
 		names = append(names, tl.Name)
 	}
-	want := "analyze_image,delegate,deployment_health,digest,escalate,fal_run,file_cards,file_criteria,file_map,file_proofs,file_replan,file_repro,file_revert,file_screening,file_spec,manual,replicate_predict,request_close,request_cut,request_info,request_tool,task_costs,web_scrape,web_search"
+	want := "analyze_image,delegate,deployment_health,digest,escalate,fal_run,file_cards,file_criteria,file_map,file_proofs,file_replan,file_repro,file_revert,file_screening,file_spec,manual,remember,replicate_predict,request_close,request_cut,request_info,request_tool,task_costs,web_scrape,web_search"
 	if strings.Join(names, ",") != want {
 		t.Fatalf("tools = %v, want %s", names, want)
 	}
@@ -2380,6 +2380,22 @@ func TestFileScreeningTool(t *testing.T) {
 	}
 }
 
+// remember takes one place of the code memory and hands it to factoryd: a place without
+// an excerpt is refused by the schema, and a stored place leaves the session going.
+func TestRememberTool(t *testing.T) {
+	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
+	if text, isErr := e.call(t, policy.ToolRemember, map[string]any{"path": "a.go", "from": 1, "to": 2, "why": "w"}); !isErr || len(e.answers.in) != 0 || !strings.Contains(text, "excerpt") {
+		t.Fatalf("a place without an excerpt = %q (%v), want a refusal naming excerpt and no hand-over (%v)", text, isErr, e.answers.in)
+	}
+	text, isErr := e.call(t, policy.ToolRemember, map[string]any{"path": "a.go", "from": 1, "to": 2, "excerpt": "x := 1", "why": "the value the fix changes"})
+	if want := "Stored in the code memory. The next step reads it. Carry on with your step."; isErr || text != want {
+		t.Fatalf("stored = %q (%v), want %q", text, isErr, want)
+	}
+	if want := `{"path":"a.go","from":1,"to":2,"excerpt":"x := 1","why":"the value the fix changes"}`; len(e.answers.in) != 1 || e.answers.in[0] != want || e.answers.tools[0] != policy.ToolRemember {
+		t.Fatalf("hand-overs = %v %q", e.answers.tools, e.answers.in)
+	}
+}
+
 // file_repro takes the reproduction object the answer type's schema allows. A command past
 // its bound is refused before factoryd sees it, factoryd's refusal comes back with its
 // findings, and a stored filing leaves the session going.
@@ -2423,11 +2439,12 @@ func TestFileMapRefusesMoreDirectoriesThanTheBound(t *testing.T) {
 	if len(e.answers.in) != 0 {
 		t.Fatalf("handed over %v, want nothing", e.answers.in)
 	}
-	text, isErr := e.call(t, policy.ToolFileMap, map[string]any{"directories": dirs[:1], "conventions": []any{"tests beside the code"}, "check": "bash check changed"})
+	place := map[string]any{"path": "a.go", "from": 1, "to": 2, "excerpt": "x", "why": "w"}
+	text, isErr := e.call(t, policy.ToolFileMap, map[string]any{"directories": dirs[:1], "conventions": []any{"tests beside the code"}, "check": "bash check changed", "memory": []any{place}})
 	if want := "stored as this session's answer. You may end the session."; isErr || text != want {
 		t.Fatalf("stored = %q (%v), want %q", text, isErr, want)
 	}
-	if want := `{"directories":[{"path":"d0","role":"r"}],"conventions":["tests beside the code"],"check":"bash check changed"}`; len(e.answers.in) != 1 || e.answers.in[0] != want || e.answers.tools[0] != policy.ToolFileMap {
+	if want := `{"directories":[{"path":"d0","role":"r"}],"conventions":["tests beside the code"],"check":"bash check changed","memory":[{"path":"a.go","from":1,"to":2,"excerpt":"x","why":"w"}]}`; len(e.answers.in) != 1 || e.answers.in[0] != want || e.answers.tools[0] != policy.ToolFileMap {
 		t.Fatalf("hand-over = %v %q, want %s", e.answers.tools, e.answers.in, want)
 	}
 }
@@ -2437,7 +2454,7 @@ func TestFileMapRefusesMoreDirectoriesThanTheBound(t *testing.T) {
 // findings come back into the session.
 func TestPlannerFilingTools(t *testing.T) {
 	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
-	card := map[string]any{"key": "links-api", "role": "feature", "title": "t", "why": "w", "summary": "s", "brief": "b", "acceptance": []any{map[string]any{"text": "x"}}, "size": "small"}
+	card := map[string]any{"key": "links-api", "role": "feature", "title": "t", "why": "w", "summary": "s", "brief": "b", "acceptance": []any{map[string]any{"text": "x"}}}
 	green := map[string]any{"id": "all_green", "kind": "invariant", "suite": "./...", "promise": "the tests stay green"}
 	for tool, args := range map[string]map[string]any{
 		policy.ToolFileSpec:     {"spec": map[string]any{"outcome": "o", "deploy": false}, "summary": "s"},
@@ -2459,10 +2476,10 @@ func TestPlannerFilingTools(t *testing.T) {
 	for k, v := range card {
 		bad[k] = v
 	}
-	bad["size"] = "huge"
+	bad["rung"] = "huge"
 	before := len(e.answers.in)
-	if text, isErr := e.call(t, policy.ToolFileCards, map[string]any{"cards": []any{bad}}); !isErr || !strings.Contains(text, "small") {
-		t.Fatalf("an unknown size = %q (%v), want a refusal naming the sizes", text, isErr)
+	if text, isErr := e.call(t, policy.ToolFileCards, map[string]any{"cards": []any{bad}}); !isErr || !strings.Contains(text, "frontier") {
+		t.Fatalf("an unknown rung = %q (%v), want a refusal naming the rungs", text, isErr)
 	}
 	if len(e.answers.in) != before {
 		t.Fatalf("a refused card was handed over: %v", e.answers.in[before:])
@@ -2488,14 +2505,12 @@ func TestPlannerFilingTools(t *testing.T) {
 		args       map[string]any
 		names      string
 	}{
-		{"a promise over 80 characters", policy.ToolFileCriteria, map[string]any{"criteria": []any{with(green, "promise", strings.Repeat("p", 81))}}, "/properties/promise: maxLength"},
 		{"a criterion with no promise", policy.ToolFileCriteria, map[string]any{"criteria": []any{map[string]any{"id": "all_green", "kind": "invariant", "suite": "./..."}}}, `required: missing properties: ["promise"]`},
 		{"an id of 33 characters", policy.ToolFileCriteria, map[string]any{"criteria": []any{with(green, "id", "a"+strings.Repeat("b", 32))}}, "/properties/id: pattern"},
 		{"an id with a capital", policy.ToolFileCriteria, map[string]any{"criteria": []any{with(green, "id", "Links_api")}}, "/properties/id: pattern"},
 		{"11 criteria", policy.ToolFileCriteria, map[string]any{"criteria": slices.Repeat([]any{green}, 11)}, "/properties/criteria: maxItems"},
 		{"11 criteria in a replan", policy.ToolFileReplan, map[string]any{"spec": map[string]any{"outcome": "o", "deploy": true}, "summary": "s", "cards": []any{card},
 			"criteria": slices.Repeat([]any{green}, 11)}, "/properties/criteria: maxItems"},
-		{"a change line over 100 characters", policy.ToolFileSpec, spec(with(question, "changes", []any{strings.Repeat("c", 101), "weeks[0] is this week"})), "/properties/changes/items: maxLength"},
 		{"a choice over 60 characters", policy.ToolFileSpec, spec(with(question, "choices", []any{strings.Repeat("o", 61), "Newest first"})), "/properties/choices/items: maxLength"},
 		{"a question over 300 characters", policy.ToolFileSpec, spec(with(question, "text", strings.Repeat("q", 301))), "/properties/text: maxLength"},
 		{"a card summary over 600 characters", policy.ToolFileCards, map[string]any{"cards": []any{with(card, "summary", strings.Repeat("s", 601))}}, "/properties/summary: maxLength"},
@@ -2506,6 +2521,18 @@ func TestPlannerFilingTools(t *testing.T) {
 		}
 		if len(e.answers.in) != before {
 			t.Fatalf("%s was handed over: %v", tt.name, e.answers.in[before:])
+		}
+	}
+	// the face shortens a long promise and a long change line, so the schema takes them whole
+	for _, tt := range []struct {
+		name, tool string
+		args       map[string]any
+	}{
+		{"a promise of 200 characters", policy.ToolFileCriteria, map[string]any{"criteria": []any{with(green, "promise", strings.Repeat("p", 200))}}},
+		{"a change line of 200 characters", policy.ToolFileSpec, spec(with(question, "changes", []any{strings.Repeat("c", 200), "weeks[0] is this week"}))},
+	} {
+		if text, isErr := e.call(t, tt.tool, tt.args); isErr {
+			t.Errorf("%s: refused %q, want it stored", tt.name, text)
 		}
 	}
 	e.answers.res = AnswerFiled{Findings: []string{"plan: card links-api: brief empty"}}

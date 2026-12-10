@@ -477,7 +477,7 @@ func (t *turn) planText(in toolInput) (string, error) {
 		if n := issues[row.Key]; n > 0 {
 			issue = fmt.Sprintf("issue #%d", n)
 		}
-		fmt.Fprintf(&b, "\n%s %s %q %s depends on %s %s", row.Key, row.Role, row.Title, row.Size, cmp.Or(strings.Join(row.DependsOn, ", "), "none"), issue)
+		fmt.Fprintf(&b, "\n%s %s %q depends on %s %s", row.Key, row.Role, row.Title, cmp.Or(strings.Join(row.DependsOn, ", "), "none"), issue)
 		for _, f := range row.FollowUps {
 			b.WriteString(" " + f.Line())
 		}
@@ -874,12 +874,13 @@ func (t *turn) treeText(in toolInput) (string, error) {
 }
 
 // The tarball a read fetches is at most archiveLimit bytes. The grep
-// walk opens at most grepFiles files and of each its first fileLimit
+// walk opens at most grepFiles files and of each its first grepFile
 // bytes, stops at grepMatches and shows a line's first grepLine
 // characters.
 const (
 	archiveLimit = 100 << 20
 	grepFiles    = 2000
+	grepFile     = 4 << 20
 	grepMatches  = 50
 	grepLine     = 200
 )
@@ -932,7 +933,7 @@ func (t *turn) grepText(in toolInput) (string, error) {
 	}
 	tr := tar.NewReader(gz)
 	var b strings.Builder
-	files, opened, matches := 0, 0, 0
+	files, opened, matches, partial := 0, 0, 0, 0
 	for {
 		hd, err := tr.Next()
 		if errors.Is(err, io.EOF) {
@@ -953,11 +954,17 @@ func (t *turn) grepText(in toolInput) (string, error) {
 		if opened >= grepFiles || matches >= grepMatches {
 			continue
 		}
-		head := make([]byte, fileLimit)
-		n, _ := io.ReadFull(tr, head)
-		head, opened = head[:n], opened+1
+		head, err := io.ReadAll(io.LimitReader(tr, grepFile))
+		if err != nil {
+			return "", &forgejoRefusal{what: "read the archive", err: err}
+		}
+		n := len(head)
+		opened++
 		if bytes.IndexByte(head[:min(n, binarySniff)], 0) >= 0 {
 			continue
+		}
+		if hd.Size > grepFile {
+			partial++
 		}
 		lines := strings.Split(string(head), "\n")
 		if bytes.HasSuffix(head, []byte{'\n'}) {
@@ -981,6 +988,9 @@ func (t *turn) grepText(in toolInput) (string, error) {
 	matchWord := "matches"
 	if shown == 1 {
 		matchWord = "match"
+	}
+	if partial > 0 {
+		cut += fmt.Sprintf(", %d %s cut at %s", partial, plural(partial, "file"), imageSize(grepFile))
 	}
 	fmt.Fprintf(&b, "(scanned %d of %d %s, %d %s%s)\n", opened, files, plural(files, "file"), shown, matchWord, cut)
 	return b.String(), nil

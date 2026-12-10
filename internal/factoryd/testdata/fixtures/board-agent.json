@@ -6,7 +6,6 @@
   "kind": "agent",
   "track": "direct",
   "source": "webhook",
-  "size": "",
   "rung": "",
   "budget_eur": 10,
   "ceiling_eur": 14,

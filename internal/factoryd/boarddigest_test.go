@@ -40,10 +40,10 @@ func newBoardRig(project policy.ProjectConfig) boardRig {
 		tl: &Timeline{Objects: objects}}
 }
 
-// card files an agent card of sf/app, medium with its budget of 5, filed
+// card files an agent card of sf/app with the policy default budget of 2, filed
 // minute m of the day before boardNow.
 func (g boardRig) card(id string, issue int64, status, gate string, m int, change func(*Task)) {
-	t := Task{ID: id, Kind: "agent", Repository: "sf/app", IssueNumber: issue, Status: status, Gate: gate, Size: "medium", BudgetEUR: 5,
+	t := Task{ID: id, Kind: "agent", Repository: "sf/app", IssueNumber: issue, Status: status, Gate: gate, BudgetEUR: 2,
 		CreatedAt: boardNow.Add(-24*time.Hour + time.Duration(m)*time.Minute)}
 	if change != nil {
 		change(&t)
