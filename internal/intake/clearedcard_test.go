@@ -1,5 +1,3 @@
-//go:build intake_cleared
-
 package intake_test
 
 import (
