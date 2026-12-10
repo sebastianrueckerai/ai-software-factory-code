@@ -107,7 +107,7 @@ func TestRung1ResolvesWithinBound(t *testing.T) {
 	if sig := g.signalsOf(SignalCaseResolved); len(sig) != 1 || sig[0].sig.Case.CaseID != c.ID || sig[0].sig.Case.Res.Action != ActExtend || sig[0].sig.Case.Rung != 1 {
 		t.Fatalf("case_resolved signals = %+v, want one for case %d with extend on rung 1", sig, c.ID)
 	}
-	if want := ChatTaskID("demo-app", time.Now()); !slices.Equal(g.chat.ids, []string{want, want}) || !slices.Equal(g.chat.aliases, []string{"big", "big"}) {
+	if want := ChatTaskID("demo-app", time.Time{}, time.Now()); !slices.Equal(g.chat.ids, []string{want, want}) || !slices.Equal(g.chat.aliases, []string{"big", "big"}) {
 		t.Fatalf("calls booked on %v under %v, want the project's chat task %s on the check-in alias big", g.chat.ids, g.chat.aliases, want)
 	}
 	if !slices.Equal(g.chat.cards, []string{"coder", "coder"}) {

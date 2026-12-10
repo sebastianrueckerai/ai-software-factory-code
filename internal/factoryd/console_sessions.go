@@ -10,8 +10,9 @@ import (
 // ConsoleSession is one row of console_sessions: a login of the console,
 // kept so it survives a restart of factoryd (roadmap 164). IDHash is the
 // SHA-256 hex of the cookie's id, never the id. Access and Refresh are
-// the member's Forgejo OAuth tokens encrypted with AES-256-GCM under a
-// key derived from the console's session key; TokenExpiry is when the
+// the human's Forgejo OAuth tokens encrypted with AES-256-GCM under a
+// key derived from the console's session key, the same on every row of
+// the login; TokenExpiry is when the
 // access token runs out. LastSeen moves at most once a minute.
 type ConsoleSession struct {
 	IDHash      string
@@ -83,10 +84,11 @@ func (s *PGStore) TouchConsoleSession(ctx context.Context, hash string, seenAt t
 	return n > 0, err
 }
 
-// UpdateConsoleSessionTokens stores the refreshed tokens on the row.
-func (s *PGStore) UpdateConsoleSessionTokens(ctx context.Context, hash, access, refresh string, expiry time.Time) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE console_sessions SET access = $2, refresh = $3, token_expiry = $4 WHERE id_hash = $1`,
-		hash, access, refresh, expiry)
+// UpdateConsoleSessionTokens stores the login's new tokens on every row of
+// the login.
+func (s *PGStore) UpdateConsoleSessionTokens(ctx context.Context, login, access, refresh string, expiry time.Time) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE console_sessions SET access = $2, refresh = $3, token_expiry = $4 WHERE login = $1`,
+		login, access, refresh, expiry)
 	return err
 }
 

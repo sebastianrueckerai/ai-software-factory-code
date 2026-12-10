@@ -28,9 +28,9 @@ const consoleTokenKeyLabel = "console-session-tokens-v1"
 var consoleTestSessionKey = []byte("0123456789abcdef0123456789abcdef")
 
 // sealConsoleToken seals tok as the console does (internal/sealed).
-func sealConsoleToken(t *testing.T, tok, idHash string) string {
+func sealConsoleToken(t *testing.T, tok, login string) string {
 	t.Helper()
-	sealedTok, err := sealed.Seal(consoleTestSessionKey, consoleTokenKeyLabel, tok, idHash)
+	sealedTok, err := sealed.Seal(consoleTestSessionKey, consoleTokenKeyLabel, tok, login)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,9 +38,9 @@ func sealConsoleToken(t *testing.T, tok, idHash string) string {
 }
 
 // openConsoleToken is sealConsoleToken's inverse.
-func openConsoleToken(t *testing.T, sealedTok, idHash string) string {
+func openConsoleToken(t *testing.T, sealedTok, login string) string {
 	t.Helper()
-	tok, err := sealed.Open(consoleTestSessionKey, consoleTokenKeyLabel, sealedTok, idHash)
+	tok, err := sealed.Open(consoleTestSessionKey, consoleTokenKeyLabel, sealedTok, login)
 	if err != nil {
 		t.Fatalf("the stored token does not decrypt under the session key: %v", err)
 	}
@@ -49,7 +49,8 @@ func openConsoleToken(t *testing.T, sealedTok, idHash string) string {
 
 // Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). A row one store writes reads
 // back on another over the same table. An expired row is refused and deleted by its read.
-// last_seen moves at most once a minute. The token update and the purge do their rows.
+// last_seen moves at most once a minute. The token update writes every row of the login and
+// no other. The purge takes the expired rows.
 func TestPGStoreConsoleSessions(t *testing.T) {
 	s, ctx := consoleSessionStore(t), context.Background()
 	// the id_hash is the SHA-256 hex of a cookie id, as the console stores
@@ -61,7 +62,7 @@ func TestPGStoreConsoleSessions(t *testing.T) {
 	// The row was written an hour ago, so the minute gate below can pass.
 	at := now.Add(-time.Hour)
 	if err := s.SaveConsoleSession(ctx, ConsoleSession{IDHash: hash, Login: "sebastian", CSRF: "tok",
-		Access: sealConsoleToken(t, clearAccess, hash), Refresh: sealConsoleToken(t, clearRefresh, hash),
+		Access: sealConsoleToken(t, clearAccess, "sebastian"), Refresh: sealConsoleToken(t, clearRefresh, "sebastian"),
 		TokenExpiry: at.Add(2 * time.Hour), CreatedAt: at, LastSeen: at, ExpiresAt: at.Add(13 * time.Hour)}); err != nil {
 		t.Fatalf("SaveConsoleSession: %v", err)
 	}
@@ -75,15 +76,15 @@ func TestPGStoreConsoleSessions(t *testing.T) {
 		t.Fatalf("the row reads back as %+v, written at %s", row, at)
 	}
 	// the tokens travel to and from the store sealed, never in clear, and
-	// open back to what the member got from Forgejo.
+	// open back to what the human got from Forgejo.
 	if row.Access == clearAccess || strings.Contains(row.Access, clearAccess) ||
 		row.Refresh == clearRefresh || strings.Contains(row.Refresh, clearRefresh) {
 		t.Fatalf("the row holds a clear token: %q / %q", row.Access, row.Refresh)
 	}
-	if got := openConsoleToken(t, row.Access, hash); got != clearAccess {
+	if got := openConsoleToken(t, row.Access, "sebastian"); got != clearAccess {
 		t.Fatalf("the stored access token opens to %q, want %q", got, clearAccess)
 	}
-	if got := openConsoleToken(t, row.Refresh, hash); got != clearRefresh {
+	if got := openConsoleToken(t, row.Refresh, "sebastian"); got != clearRefresh {
 		t.Fatalf("the stored refresh token opens to %q, want %q", got, clearRefresh)
 	}
 	// the raw cookie id is nowhere in the row, and the key is its hash.
@@ -126,18 +127,34 @@ func TestPGStoreConsoleSessions(t *testing.T) {
 	if moved, err := other.TouchConsoleSession(ctx, hash, seen.LastSeen); err != nil || !moved {
 		t.Fatalf("the touch a minute later = %v, %v: want the move", moved, err)
 	}
+	// a second login of sebastian and a login of another human.
+	twin := fmt.Sprintf("%x", sha256.Sum256([]byte("twin-cookie-id")))
+	stranger := fmt.Sprintf("%x", sha256.Sum256([]byte("stranger-cookie-id")))
+	for h, login := range map[string]string{twin: "sebastian", stranger: "ana"} {
+		if err := s.SaveConsoleSession(ctx, ConsoleSession{IDHash: h, Login: login, CSRF: "t",
+			Access: sealConsoleToken(t, clearAccess, login), Refresh: sealConsoleToken(t, clearRefresh, login),
+			TokenExpiry: at.Add(time.Hour), CreatedAt: at, LastSeen: at, ExpiresAt: at.Add(13 * time.Hour)}); err != nil {
+			t.Fatalf("the row of %s: %v", login, err)
+		}
+	}
 	newAccess, newRefresh := "ghp_access_refreshed_2", "gho_refresh_rotated_2"
-	if err := other.UpdateConsoleSessionTokens(ctx, hash, sealConsoleToken(t, newAccess, hash), sealConsoleToken(t, newRefresh, hash), at.Add(2*time.Hour)); err != nil {
+	if err := other.UpdateConsoleSessionTokens(ctx, "sebastian", sealConsoleToken(t, newAccess, "sebastian"), sealConsoleToken(t, newRefresh, "sebastian"), at.Add(2*time.Hour)); err != nil {
 		t.Fatalf("UpdateConsoleSessionTokens: %v", err)
+	}
+	if row, _, _ := other.ConsoleSessionByHash(ctx, twin); openConsoleToken(t, row.Refresh, "sebastian") != newRefresh || !within(row.TokenExpiry, at.Add(2*time.Hour)) {
+		t.Fatal("the second row of the login kept its old pair")
+	}
+	if row, _, _ := other.ConsoleSessionByHash(ctx, stranger); openConsoleToken(t, row.Refresh, "ana") != clearRefresh || !within(row.TokenExpiry, at.Add(time.Hour)) {
+		t.Fatal("the update of sebastian reached the row of ana")
 	}
 	row, _, _ = other.ConsoleSessionByHash(ctx, hash)
 	if row.Access == newAccess || strings.Contains(row.Access, newAccess) {
 		t.Fatalf("the refreshed access token reached the row in clear: %q", row.Access)
 	}
-	if got := openConsoleToken(t, row.Access, hash); got != newAccess {
+	if got := openConsoleToken(t, row.Access, "sebastian"); got != newAccess {
 		t.Fatalf("the refreshed access token opens to %q, want %q", got, newAccess)
 	}
-	if got := openConsoleToken(t, row.Refresh, hash); got != newRefresh {
+	if got := openConsoleToken(t, row.Refresh, "sebastian"); got != newRefresh {
 		t.Fatalf("the refreshed refresh token opens to %q, want %q", got, newRefresh)
 	}
 	if !within(row.TokenExpiry, at.Add(2*time.Hour)) {

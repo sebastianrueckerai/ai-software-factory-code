@@ -567,7 +567,7 @@ func TestChatAskDigestsTheOtherReads(t *testing.T) {
 	cfg.DocRepo = "sf/docs"
 	out, _, err := runWriteOn(tool, &turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: factoryd.ViaChat},
 		p: factoryd.Project{Name: "ai-software-factory-code", Repository: "sf/code"}, cfg: cfg,
-		task: factoryd.ChatTaskID("ai-software-factory-code", time.Now())}, toolInput{Path: "docs/plans/cache.md", Ask: "what is the store?"})
+		task: factoryd.ChatTaskID("ai-software-factory-code", time.Time{}, time.Now())}, toolInput{Path: "docs/plans/cache.md", Ask: "what is the store?"})
 	if err != nil || out != "docs/plans/cache.md: digest 3" {
 		t.Fatalf("the asked read_doc = %q, %v", out, err)
 	}
@@ -716,7 +716,7 @@ func TestChatWebTools(t *testing.T) {
 		"[]",
 		"# Example Domain\n\nThis domain is for use in documentation examples.",
 	}
-	task := factoryd.ChatTaskID("ai-software-factory-code", time.Now())
+	task := factoryd.ChatTaskID("ai-software-factory-code", time.Time{}, time.Now())
 	equal(t, "the web reads", reads(t, r, g,
 		"web_search", `{"query":"example domains"}`,
 		"web_search", `{"query":"nothing","limit":2}`,

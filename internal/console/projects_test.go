@@ -1025,8 +1025,8 @@ func TestRacingFilingsKeepTheWinnersBranch(t *testing.T) {
 }
 
 // A filing starts only on a token that outlasts its writes. A shorter one is
-// refreshed first, and a refresh Forgejo refuses sends the human to /login
-// with nothing written.
+// refreshed first, and a refresh Forgejo refuses answers the refusal with
+// nothing written.
 func TestFilingRefreshesTheSessionFirst(t *testing.T) {
 	r := newRig(t)
 	infra := withInfra(t, r)
@@ -1047,8 +1047,9 @@ func TestFilingRefreshesTheSessionFirst(t *testing.T) {
 
 	r.fg.refuse = true
 	r.setTokenExpiry(t, ck, time.Now().Add(2*time.Minute))
-	if rec := r.do(post("/projects", linkshortForm(s.csrf)), ck); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/login" {
-		t.Fatalf("a refused refresh: POST /projects = %d to %q, want 303 to /login", rec.Code, rec.Header().Get("Location"))
+	want := "Forgejo ended your login, so the console could not file the project. Log in again at /login, then press again.\n"
+	if rec := r.do(post("/projects", linkshortForm(s.csrf)), ck); rec.Code != http.StatusUnauthorized || rec.Body.String() != want {
+		t.Fatalf("a refused refresh: POST /projects = %d %q, want 401 %q", rec.Code, rec.Body.String(), want)
 	}
 	infra.mu.Lock()
 	defer infra.mu.Unlock()

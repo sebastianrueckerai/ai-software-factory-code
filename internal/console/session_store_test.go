@@ -102,15 +102,15 @@ func (f *fakeSessions) TouchConsoleSession(_ context.Context, hash string, seenA
 	return true, nil
 }
 
-func (f *fakeSessions) UpdateConsoleSessionTokens(_ context.Context, hash, access, refresh string, expiry time.Time) error {
+func (f *fakeSessions) UpdateConsoleSessionTokens(_ context.Context, login, access, refresh string, expiry time.Time) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	row, ok := f.rows[hash]
-	if !ok {
-		return nil
+	for hash, row := range f.rows {
+		if row.Login == login {
+			row.Access, row.Refresh, row.TokenExpiry = access, refresh, expiry
+			f.rows[hash] = row
+		}
 	}
-	row.Access, row.Refresh, row.TokenExpiry = access, refresh, expiry
-	f.rows[hash] = row
 	f.tokens++
 	return nil
 }
@@ -227,27 +227,27 @@ func TestSessionRowHoldsTheHashNotTheIDAndNoClearToken(t *testing.T) {
 	if row.Refresh == "refresh-1" || strings.Contains(row.Refresh, "refresh-1") {
 		t.Errorf("the refresh token is stored in clear: %q", row.Refresh)
 	}
-	if access, err := openToken(r.c.cfg.SessionKey, row.Access, row.IDHash); err != nil || access != "access-1" {
+	if access, err := openToken(r.c.cfg.SessionKey, row.Access, row.Login); err != nil || access != "access-1" {
 		t.Errorf("the stored access token opens to %q, %v; want access-1", access, err)
 	}
-	if refresh, err := openToken(r.c.cfg.SessionKey, row.Refresh, row.IDHash); err != nil || refresh != "refresh-1" {
+	if refresh, err := openToken(r.c.cfg.SessionKey, row.Refresh, row.Login); err != nil || refresh != "refresh-1" {
 		t.Errorf("the stored refresh token opens to %q, %v; want refresh-1", refresh, err)
 	}
 	other := append([]byte(nil), r.c.cfg.SessionKey...)
 	other[len(other)-1] ^= 1
-	if _, err := openToken(other, row.Access, row.IDHash); err == nil {
+	if _, err := openToken(other, row.Access, row.Login); err == nil {
 		t.Error("another session key decrypts the stored token")
 	}
 }
 
 func TestSealTokenNonceIsFreshPerValue(t *testing.T) {
 	key := []byte("0123456789abcdef0123456789abcdef")
-	hash := "test-hash"
-	a, err := sealToken(key, "same-token", hash)
+	login := "sebastian"
+	a, err := sealToken(key, "same-token", login)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := sealToken(key, "same-token", hash)
+	b, err := sealToken(key, "same-token", login)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -255,28 +255,28 @@ func TestSealTokenNonceIsFreshPerValue(t *testing.T) {
 		t.Fatal("two seals of one token are equal: the nonce is not random")
 	}
 	for _, sealed := range []string{a, b} {
-		if got, err := openToken(key, sealed, hash); err != nil || got != "same-token" {
+		if got, err := openToken(key, sealed, login); err != nil || got != "same-token" {
 			t.Fatalf("open(%q) = %q, %v", sealed, got, err)
 		}
 	}
-	if got, err := sealToken(key, "", hash); err != nil || got != "" {
+	if got, err := sealToken(key, "", login); err != nil || got != "" {
 		t.Fatalf(`the empty token seals to %q, %v`, got, err)
 	}
 }
 
-// The id_hash is the seal's additional data: a token sealed for one row
-// does not open under another row's hash.
-func TestSealedTokenOpensOnlyUnderItsHash(t *testing.T) {
+// The login is the seal's additional data: a token sealed for one human
+// does not open under another human's login.
+func TestSealedTokenOpensOnlyUnderItsLogin(t *testing.T) {
 	key := []byte("0123456789abcdef0123456789abcdef")
-	sealed, err := sealToken(key, "access-1", "hash-a")
+	sealed, err := sealToken(key, "access-1", "sebastian")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := openToken(key, sealed, "hash-a"); err != nil || got != "access-1" {
-		t.Fatalf("under hash-a the token opens to %q, %v; want access-1", got, err)
+	if got, err := openToken(key, sealed, "sebastian"); err != nil || got != "access-1" {
+		t.Fatalf("under sebastian the token opens to %q, %v; want access-1", got, err)
 	}
-	if got, err := openToken(key, sealed, "hash-b"); err == nil {
-		t.Fatalf("the token sealed under hash-a opens under hash-b to %q", got)
+	if got, err := openToken(key, sealed, "mallory"); err == nil {
+		t.Fatalf("the token sealed under sebastian opens under mallory to %q", got)
 	}
 }
 
@@ -485,5 +485,30 @@ func TestConcurrentRefreshesOfOneLoginGrantOnce(t *testing.T) {
 	}
 	if access, refresh := r.tokens(t, ck); access != "access-2" || refresh != "refresh-2" {
 		t.Fatalf("the row holds %q/%q, want access-2/refresh-2", access, refresh)
+	}
+}
+
+// Forgejo keeps one grant per human and the console's app, and every token
+// it issues on that grant voids the refresh token before. A second login
+// of the human hands its pair to the first login's row, so the first login
+// refreshes with the one refresh token Forgejo still honours.
+func TestASecondLoginKeepsTheFirstRefreshing(t *testing.T) {
+	r := newRig(t)
+	first, _ := r.loggedIn(t)
+	second, _ := r.loggedIn(t)
+	if access, refresh := r.tokens(t, first); access != "access-2" || refresh != "refresh-2" {
+		t.Fatalf("after the second login the first row holds %q/%q, want access-2/refresh-2", access, refresh)
+	}
+	r.setTokenExpiry(t, first, time.Now())
+	if rec := r.do(httptest.NewRequest(http.MethodGet, "/tasks/new", nil), first); rec.Code != http.StatusOK {
+		t.Fatalf("GET /tasks/new on the first login = %d, want 200", rec.Code)
+	}
+	if g := r.fg.grants[len(r.fg.grants)-1]; g.Get("grant_type") != "refresh_token" || g.Get("refresh_token") != "refresh-2" {
+		t.Fatalf("the refresh grant = %v, want refresh_token refresh-2", g)
+	}
+	for name, ck := range map[string]*http.Cookie{"first": first, "second": second} {
+		if access, refresh := r.tokens(t, ck); access != "access-3" || refresh != "refresh-3" {
+			t.Errorf("the %s row holds %q/%q, want access-3/refresh-3", name, access, refresh)
+		}
 	}
 }

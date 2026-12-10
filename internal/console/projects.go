@@ -302,7 +302,7 @@ func (c *Console) createProject(w http.ResponseWriter, r *http.Request) {
 	switch _, err := c.tokenFor(r.Context(), current(r), filingTime); {
 	case errors.Is(err, errLoggedOut):
 		c.end(current(r))
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		loggedOut(w, r, "Forgejo ended your login, so the console could not file the project.")
 		return
 	case err != nil:
 		log.Printf("console: the Forgejo session of %s: %v", user, err)

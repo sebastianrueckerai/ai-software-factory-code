@@ -211,10 +211,11 @@ func (c *Console) accessToken(ctx context.Context, s *session) (string, error) {
 }
 
 // tokenFor returns the session's access token, refreshed when it expires
-// within margin (Forgejo issues 1 h tokens with rotating refresh tokens
-// and invalidates a refresh token on use). The refresh runs under
+// within margin (Forgejo issues 1 h tokens on one grant per human, and each
+// token it issues voids the refresh token before). The refresh runs under
 // refreshMu from the row: a newer pair there is another request's refresh
-// of the same login, taken instead of a second grant. s holds the newer
+// or login of the same human, taken instead of a second grant. The new
+// pair goes to every row of the login. s holds the newer
 // pair only when storing its own last refresh failed. A session without
 // a refresh token, a wake's or a chat token's, answers its token as it is.
 func (c *Console) tokenFor(ctx context.Context, s *session, margin time.Duration) (string, error) {
@@ -236,11 +237,11 @@ func (c *Console) tokenFor(ctx context.Context, s *session, margin time.Duration
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if row.TokenExpiry.After(s.expiry) {
-		access, err := openToken(c.cfg.SessionKey, row.Access, row.IDHash)
+		access, err := openToken(c.cfg.SessionKey, row.Access, row.Login)
 		if err != nil {
 			return "", err
 		}
-		refresh, err := openToken(c.cfg.SessionKey, row.Refresh, row.IDHash)
+		refresh, err := openToken(c.cfg.SessionKey, row.Refresh, row.Login)
 		if err != nil {
 			return "", err
 		}
@@ -256,7 +257,7 @@ func (c *Console) tokenFor(ctx context.Context, s *session, margin time.Duration
 	if err != nil {
 		return "", err
 	}
-	if err := c.cfg.Sessions.UpdateConsoleSessionTokens(ctx, s.hash, sealedAccess, sealedRefresh, s.expiry); err != nil {
+	if err := c.cfg.Sessions.UpdateConsoleSessionTokens(ctx, s.user, sealedAccess, sealedRefresh, s.expiry); err != nil {
 		log.Printf("console: the refreshed tokens of %s could not be stored: %v", s.user, err)
 	}
 	return s.access, nil

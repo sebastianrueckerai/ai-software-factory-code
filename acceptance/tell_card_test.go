@@ -220,7 +220,7 @@ func TestTellCardAtRunningSession(t *testing.T) {
 		"Told #11 (its session reads the message): The session of #11 has your message. It cannot be undone.")
 	checkEvents(t, r, factoryd.Event{Repository: repository, TaskID: "t-r", IssueNumber: 11, Kind: factoryd.EventCardSteered,
 		Detail: map[string]any{"text": "Rebase on main first.", "autonomy": "manual", "decider": "member", "merge_rule": "human",
-			"chat_task": factoryd.ChatTaskID("ai-software-factory-code", time.Now()), "thread": int64(1)}})
+			"chat_task": factoryd.ChatTaskID("ai-software-factory-code", time.Time{}, time.Now()), "thread": int64(1)}})
 }
 
 // The live check of the routing's second branch. A human tells a card waiting at its approval
@@ -275,7 +275,7 @@ func TestTellCardAtApprovalGate(t *testing.T) {
 		"Told #15 (the text denies its merge request, changes requested): Denied pull request #12 (request changes). It cannot be undone.")
 	checkEvents(t, r, factoryd.Event{Repository: repository, TaskID: "t-g", IssueNumber: 15, Kind: factoryd.EventMergeDenied,
 		Detail: map[string]any{"pr": int64(12), "action": "request_changes", "autonomy": "manual", "decider": "member", "merge_rule": "human",
-			"chat_task": factoryd.ChatTaskID("ai-software-factory-code", time.Now())}})
+			"chat_task": factoryd.ChatTaskID("ai-software-factory-code", time.Time{}, time.Now())}})
 }
 
 // tellRunDescription is the line the member reads on the running card's

@@ -2213,7 +2213,7 @@ func (c *Console) doChatFund(ctx context.Context, a actor, name string, eur floa
 	case !ok:
 		return 0, 0, refuse(http.StatusNotFound, "There is no project "+name+".")
 	}
-	t, ok, err := c.cfg.Tasks.Task(ctx, factoryd.ChatTaskID(p.Name, time.Now()))
+	t, ok, err := c.cfg.Tasks.Task(ctx, factoryd.ChatTaskID(p.Name, p.CreatedAt, time.Now()))
 	switch {
 	case err != nil:
 		log.Printf("console: %s funds the chat of %s: %v", a.s.user, p.Repository, err)

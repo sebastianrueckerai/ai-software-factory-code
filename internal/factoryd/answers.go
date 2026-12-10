@@ -23,6 +23,7 @@ func init() {
 		"editEffectMax":     editEffectMax,
 		"editDetailMax":     editDetailMax,
 		"planNameMax":       planNameMax,
+		"planNameAccept":    planNameAccept,
 		"maxHoldouts":       maxHoldouts,
 		"maxJudgmentText":   maxJudgmentText,
 	} {
@@ -262,7 +263,7 @@ var currencyAmount = regexp.MustCompile(`(?i)\b(?:EUR|USD|GBP|CHF)\s?\d[\d.,]*|\
 
 // NameAnswer is the plan namer's name.
 type NameAnswer struct {
-	Name string `json:"name" max:"planNameMax" desc:"short plain words saying what the plan does, fixes or enables, one line, no trailing period"`
+	Name string `json:"name" max:"planNameMax" accept:"planNameAccept" desc:"short plain words saying what the plan does, fixes or enables, one line, no trailing period"`
 }
 
 // Faults are what a name's schema cannot say (planNameFault), input the

@@ -870,16 +870,7 @@ func (c *Console) auth(next http.HandlerFunc) http.Handler {
 			return
 		}
 		if s == nil {
-			if r.Method != http.MethodGet {
-				http.Error(w, "not logged in", http.StatusUnauthorized)
-				return
-			}
-			if r.Header.Get("HX-Request") != "" {
-				w.Header().Set("HX-Redirect", "/login")
-				w.WriteHeader(http.StatusUnauthorized)
-				return
-			}
-			http.Redirect(w, r, "/login", http.StatusSeeOther)
+			loggedOut(w, r, "Your login ended.")
 			return
 		}
 		if r.Method != http.MethodGet {
@@ -963,11 +954,11 @@ func (c *Console) sessionByCookie(ctx context.Context, value string) (*session, 
 
 // openSession is the row's session, its tokens decrypted.
 func (c *Console) openSession(row factoryd.ConsoleSession) (*session, error) {
-	access, err := openToken(c.cfg.SessionKey, row.Access, row.IDHash)
+	access, err := openToken(c.cfg.SessionKey, row.Access, row.Login)
 	if err != nil {
 		return nil, err
 	}
-	refresh, err := openToken(c.cfg.SessionKey, row.Refresh, row.IDHash)
+	refresh, err := openToken(c.cfg.SessionKey, row.Refresh, row.Login)
 	if err != nil {
 		return nil, err
 	}
@@ -1159,9 +1150,32 @@ func (c *Console) inForce(ctx context.Context) (policy.Version, bool) {
 	return v, true
 }
 
+// loggedOut answers a request without a login: a page read goes to
+// /login, and a press is refused with state, the sentence that names why
+// it was not done, so the human logs in and presses again.
+func loggedOut(w http.ResponseWriter, r *http.Request, state string) {
+	switch {
+	case r.Method != http.MethodGet:
+		http.Error(w, state+" Log in again at /login, then press again.", http.StatusUnauthorized)
+	case r.Header.Get("HX-Request") != "":
+		w.Header().Set("HX-Redirect", "/login")
+		w.WriteHeader(http.StatusUnauthorized)
+	default:
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+	}
+}
+
+// loginEnded is the sentence a chat tool answers when Forgejo refused the
+// human's refresh while it did step what: the agent passes it on.
+func loginEnded(what string) string {
+	return "Forgejo ended the human's login, so the console could not " + what +
+		". The human logs in again at /login and asks again."
+}
+
 // newSession stores s as a row of console_sessions under the SHA-256 hex
 // of a fresh cookie id and sets the cookie; the lifetime is sessionTTL.
-// The expired rows are purged on the way, as today's sweep was.
+// The login's other rows take its new token pair, the one Forgejo honours
+// now. The expired rows are purged on the way.
 func (c *Console) newSession(w http.ResponseWriter, r *http.Request, s *session) error {
 	ctx := context.WithoutCancel(r.Context())
 	c.purgeSessions(ctx)
@@ -1176,6 +1190,9 @@ func (c *Console) newSession(w http.ResponseWriter, r *http.Request, s *session)
 		return err
 	}
 	if err := c.cfg.Sessions.SaveConsoleSession(ctx, row); err != nil {
+		return err
+	}
+	if err := c.cfg.Sessions.UpdateConsoleSessionTokens(ctx, row.Login, row.Access, row.Refresh, row.TokenExpiry); err != nil {
 		return err
 	}
 	setCookie(w, sessionCookie, id, int(sessionTTL.Seconds()))

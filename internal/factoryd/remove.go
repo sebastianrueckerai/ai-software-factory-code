@@ -31,9 +31,10 @@ const (
 // project's row (the configuration's files joined in, so a file still in
 // the version in force is visible), its cards (the open ones refuse the
 // removal, the rest name their LiteLLM keys), the work the factory still
-// does for it, and its rows (the project's,
-// its mirrors', its images' and its production hold's; the tasks, events,
-// ledger, audit and chat rows stay as history).
+// does for it, and its rows (the project's, its mirrors', its images' and
+// its production hold's go; the rest of the registration's rows, its
+// tasks, events, cases, asks and chat among them, stay as history under a
+// key no registration holds).
 type RemovalStore interface {
 	Project(ctx context.Context, name string) (Project, bool, error)
 	ProjectTasks(ctx context.Context, repository string) ([]Task, error)
@@ -49,6 +50,9 @@ type RemovalStore interface {
 	// registered again starts with no hold and no ask of /release, and
 	// says how many went (0: none was left).
 	DeleteProjectRelease(ctx context.Context, repository string) (int64, error)
+	// RetireProjectRows moves the registration's other rows to a key no
+	// registration holds and says how many (PGStore.RetireProjectRows).
+	RetireProjectRows(ctx context.Context, name, repository string, at time.Time) (int64, error)
 }
 
 // RemovalKube is the slice of the Kubernetes API removal uses: the
@@ -367,7 +371,8 @@ func (run *removalRun) litellmKeys(ctx context.Context, repo Repo, dry bool) {
 		return
 	}
 	if len(ids) == 0 {
-		run.line("litellm keys", Unchanged+": no card ever ran")
+		// no card ever ran, or a former run retired the cards (step 7)
+		run.line("litellm keys", Gone)
 		return
 	}
 	n, err := rem.LiteLLM.DeleteTaskKeys(ctx, ids)
@@ -379,8 +384,8 @@ func (run *removalRun) litellmKeys(ctx context.Context, repo Repo, dry bool) {
 
 // rows is step 7: the projects row (with its tokens), the project's
 // project_mirrors rows, its image rows (image_pins, image_builds) and its
-// repository's releases row. The tasks, events, ledger, audit and chat
-// rows stay as history.
+// repository's releases row go; the registration's other rows stay as
+// history under a key no registration holds (PGStore.RetireProjectRows).
 func (run *removalRun) rows(ctx context.Context, repo Repo, dry bool) {
 	rem, name := run.rem, run.name
 	_, ok, err := rem.Store.Project(ctx, name)
@@ -396,6 +401,7 @@ func (run *removalRun) rows(ctx context.Context, repo Repo, dry bool) {
 		run.line("project_mirrors rows", Change("would delete"))
 		run.line("image rows", Change("would delete"))
 		run.line("releases row", Change("would delete"))
+		run.line("rows of "+repo.String(), Change("would retire"))
 		return
 	}
 	if ok {
@@ -421,6 +427,15 @@ func (run *removalRun) rows(ctx context.Context, repo Repo, dry bool) {
 		return
 	}
 	run.line("releases row", count(int(n)))
+	n, err = rem.Store.RetireProjectRows(ctx, name, repo.String(), time.Now())
+	if run.fail("rows of "+repo.String(), err) {
+		return
+	}
+	if n == 0 {
+		run.line("rows of "+repo.String(), Gone)
+	} else {
+		run.line("rows of "+repo.String(), Change(fmt.Sprintf("retired %d", n)))
+	}
 }
 
 func count(n int) Change {

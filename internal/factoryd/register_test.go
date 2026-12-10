@@ -854,6 +854,21 @@ func (s *memProjects) DeleteProjectRelease(_ context.Context, repository string)
 	return 1, nil
 }
 
+// RetireProjectRows moves repository's tasks to the retired key and says
+// how many moved.
+func (s *memProjects) RetireProjectRows(_ context.Context, _, repository string, at time.Time) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var n int64
+	for i, t := range s.tasks {
+		if t.Repository == repository {
+			s.tasks[i].Repository += "@removed-" + at.UTC().Format("20060102T150405Z")
+			n++
+		}
+	}
+	return n, nil
+}
+
 // fakeKV is OpenBao's kv-v2 as the Registrar reads it.
 type fakeKV struct {
 	mu    sync.Mutex

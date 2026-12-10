@@ -31,7 +31,7 @@ const sleep = "sleep 30"
 // LiteLLM to retry at once.
 const retryAfter = 2 * time.Second
 
-// nameMax is the longest plan name the namer accepts.
+// nameMax is the plan name's cap the namer tells the model.
 const nameMax = 24
 
 // loadtest is the script line a card's text carries: call, the seconds each
