@@ -1,4 +1,4 @@
-package factoryd_test
+package workflow_test
 
 import (
 	"bytes"
