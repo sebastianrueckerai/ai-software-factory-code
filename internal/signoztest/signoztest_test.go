@@ -17,11 +17,13 @@ func client(s *signoztest.Server) *factoryd.SigNoz {
 func TestTheClientLogsInOnceAndListsTheFiringAlerts(t *testing.T) {
 	s := signoztest.New(t)
 	at := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
-	s.SetAlerts(signoztest.Alert{Labels: map[string]string{"alertname": "5xx"}, StartsAt: at, Fingerprint: "fp1"})
+	s.SetAlerts(signoztest.Alert{Labels: map[string]string{"alertname": "5xx"}, StartsAt: at, Fingerprint: "fp1"},
+		signoztest.Alert{Labels: map[string]string{"alertname": "silenced"}, StartsAt: at, Fingerprint: "fp2", State: "suppressed"})
 	c := client(s)
 	for range 2 {
 		got, err := c.FiringAlerts(t.Context())
-		if err != nil || len(got) != 1 || got[0].Labels["alertname"] != "5xx" || got[0].Fingerprint != "fp1" || !got[0].StartsAt.Equal(at) {
+		if err != nil || len(got) != 2 || got[0].Labels["alertname"] != "5xx" || got[0].Fingerprint != "fp1" || !got[0].StartsAt.Equal(at) ||
+			got[0].Status.State != "active" || got[1].Fingerprint != "fp2" || got[1].Status.State != "suppressed" {
 			t.Fatalf("FiringAlerts = %+v, %v", got, err)
 		}
 	}

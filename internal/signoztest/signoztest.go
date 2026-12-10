@@ -10,6 +10,7 @@
 package signoztest
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -65,6 +66,9 @@ type Alert struct {
 	StartsAt     time.Time         `json:"startsAt"`
 	GeneratorURL string            `json:"generatorURL"`
 	Fingerprint  string            `json:"fingerprint"`
+	// State is the alert's status.state: active when empty, suppressed
+	// for a silenced alert.
+	State string `json:"-"`
 }
 
 // LogRow is one log line: its node is the resource k8s.node.name, its seq
@@ -166,7 +170,18 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	case "GET /api/v1/alerts":
 		if s.authorized(w, r) {
 			s.mu.Lock()
-			out := map[string]any{"status": "success", "data": append([]Alert{}, s.alerts...)}
+			type state struct {
+				State string `json:"state"`
+			}
+			type listed struct {
+				Alert
+				Status state `json:"status"`
+			}
+			data := []listed{}
+			for _, a := range s.alerts {
+				data = append(data, listed{a, state{cmp.Or(a.State, "active")}})
+			}
+			out := map[string]any{"status": "success", "data": data}
 			s.mu.Unlock()
 			writeJSON(w, http.StatusOK, out)
 		}
