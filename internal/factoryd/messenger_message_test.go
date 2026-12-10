@@ -1,6 +1,7 @@
 package factoryd
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -1129,6 +1130,58 @@ func TestPushAnsweredDuringACheckin(t *testing.T) {
 	}
 }
 
+// A writer's steer reaches the task's running session on the message path. The worker gets the
+// text marked as the writer's and the timeline names the writer, and the project agent's message
+// answers under the model responder's step. A task with no session running is refused.
+func TestMessageSessionReachesTheRunningSession(t *testing.T) {
+	kube := newFakeKube()
+	objects := &fakeObjectStore{}
+	runner, _, _ := newTestRunner(t, supervisedTask("t2"), kube, objects)
+	worker := &fakeWorkerEndpoint{status: http.StatusNoContent}
+	worker.start(t, runner)
+	kube.pods["agent-t2/worker-t2"] = &fakePod{ns: "agent-t2", name: "worker-t2"}
+	_, unregister := runner.liveSession("t2", sessionWorker{session: "s1", ns: "agent-t2", pod: "worker-t2", token: "bearer-1"})
+	defer unregister()
+	if err := runner.MessageSession(t.Context(), "t2", "anna", "rebase on main first"); err != nil {
+		t.Fatalf("MessageSession = %v", err)
+	}
+	if err := runner.MessageSession(t.Context(), "t2", ChatUser, "why is the check red"); err != nil {
+		t.Fatalf("MessageSession = %v", err)
+	}
+	worker.mu.Lock()
+	texts, steps, auth := worker.texts, worker.steps, worker.auth
+	worker.mu.Unlock()
+	if !slices.Equal(texts, []string{"POST /message A message from anna, a writer of this project: rebase on main first",
+		"POST /message A message from the project agent: why is the check red"}) ||
+		!slices.Equal(steps, []string{"message-responder-human", "message-responder"}) || !slices.Equal(auth, []string{"Bearer bearer-1", "Bearer bearer-1"}) {
+		t.Fatalf("worker got %q under %q with %q", texts, steps, auth)
+	}
+	b, err := objects.Get(t.Context(), "sessions/t2/timeline.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var step, agentStep map[string]any
+	lines := bytes.Split(bytes.TrimSpace(b), []byte("\n"))
+	if len(lines) != 2 {
+		t.Fatalf("timeline holds %d message steps, want two:\n%s", len(lines), b)
+	}
+	if err := json.Unmarshal(lines[0], &step); err != nil {
+		t.Fatalf("timeline %q: %v", lines[0], err)
+	}
+	if step["step"] != "message" || step["session"] != "s1" || step["from"] != "anna" || step["error"] != nil {
+		t.Fatalf("timeline step = %v, want message of session s1 from anna", step)
+	}
+	if err := json.Unmarshal(lines[1], &agentStep); err != nil {
+		t.Fatalf("timeline %q: %v", lines[1], err)
+	}
+	if agentStep["from"] != ChatUser || agentStep["error"] != nil {
+		t.Fatalf("timeline second step = %v, want the project agent's message with no error", agentStep)
+	}
+	if err := runner.MessageSession(t.Context(), "t3", "anna", "hello"); !errors.Is(err, ErrNoLiveSession) {
+		t.Fatalf("MessageSession to a task without a session = %v, want ErrNoLiveSession", err)
+	}
+}
+
 // The responder splits by sender: a writer's first message carries the
 // chat form, whose lead names what the human must do; the project agent's
 // message carries its paragraph alone, neither the lead nor the guide.
@@ -1188,6 +1241,35 @@ func TestMessageSessionNamesAStartingSession(t *testing.T) {
 	}
 	if err := runner.MessageSession(t.Context(), "t2", "anna", "hello"); !errors.Is(err, ErrNoLiveSession) {
 		t.Fatalf("MessageSession after the session = %v, want ErrNoLiveSession", err)
+	}
+}
+
+// Every writer message through the card's chat goes to the worker under the message responder's
+// step, and every supervisor message under the guidance's step. The harness puts a step's
+// standing text before its first message.
+func TestMessagesGoUnderTheirSteps(t *testing.T) {
+	runner, kube, _, _ := soloRig(t, supervisedTask("t2"))
+	worker := &fakeWorkerEndpoint{status: http.StatusNoContent}
+	worker.start(t, runner)
+	kube.pods["agent-t2/worker-t2"] = &fakePod{ns: "agent-t2", name: "worker-t2"}
+	_, unregister := runner.liveSession("t2", sessionWorker{session: "s1", ns: "agent-t2", pod: "worker-t2", token: "bearer-1"})
+	defer unregister()
+	if err := runner.MessageSession(t.Context(), "t2", "anna", "rebase on main first"); err != nil {
+		t.Fatalf("MessageSession = %v", err)
+	}
+	if err := runner.MessageSession(t.Context(), "t2", "anna", "and push"); err != nil {
+		t.Fatalf("second MessageSession = %v", err)
+	}
+	if err := runner.message(t.Context(), supervisedTask("t2"), sessionSpec{id: "s1", messageToken: "bearer-1"}, "agent-t2", "worker-t2", "periodic check-in"); err != nil {
+		t.Fatalf("supervisor message = %v", err)
+	}
+	worker.mu.Lock()
+	texts, steps := slices.Clone(worker.texts), slices.Clone(worker.steps)
+	worker.mu.Unlock()
+	want := []string{"POST /message A message from anna, a writer of this project: rebase on main first",
+		"POST /message A message from anna, a writer of this project: and push", "POST /message periodic check-in"}
+	if !slices.Equal(texts, want) || !slices.Equal(steps, []string{"message-responder-human", "message-responder-human", "supervisor-guidance"}) {
+		t.Fatalf("worker got %q under %q, want %q", texts, steps, want)
 	}
 }
 
