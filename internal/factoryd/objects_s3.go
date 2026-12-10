@@ -14,9 +14,6 @@ import (
 
 var errObjectStore = errors.New("object store refused the request")
 
-// s3Now is the signing clock; a test replaces it to move x-amz-date.
-var s3Now = time.Now
-
 // s3RetryWaits are the pauses before the first and the second retry.
 var s3RetryWaits = []time.Duration{200 * time.Millisecond, 800 * time.Millisecond}
 
@@ -87,20 +84,12 @@ func (s *S3) attempt(ctx context.Context, method, key string, body []byte) (out 
 	if err != nil {
 		return nil, false, err
 	}
-	host := req.URL.Host
-	if req.URL.Port() == "" {
-		if req.URL.Scheme == "https" {
-			host = req.URL.Hostname()
-		} else {
-			host = req.URL.Hostname() + ":80"
-		}
-	}
 	signer := signer{AccessKey: s.AccessKey, SecretKey: s.SecretKey, Region: s.Region}
-	amzDate := s3Now()
+	amzDate := time.Now()
 	auth := signer.sign(putRequest{
 		Method:  method,
 		Path:    req.URL.Path,
-		Headers: [][2]string{{"Host", host}},
+		Headers: [][2]string{{"Host", req.URL.Host}},
 		Body:    body,
 		AmzDate: amzDate,
 	})
