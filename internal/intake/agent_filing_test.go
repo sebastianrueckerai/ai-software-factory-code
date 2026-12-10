@@ -3,7 +3,10 @@ package intake_test
 import (
 	"context"
 	"fmt"
+	"log"
 	"math"
+	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -123,6 +126,32 @@ func TestFileAgentTaskEntersTheDirectTrack(t *testing.T) {
 	}
 	if n := filingIssues(r.fj); n != 1 {
 		t.Fatalf("%d issues, want no second one for the refused card", n)
+	}
+}
+
+// A card whose issue cannot take its labels is filed all the same: the
+// failed label write is logged, and the card, its issue and its start
+// stand.
+func TestACardWhoseIssueCannotBeLabelledIsFiledAllTheSame(t *testing.T) {
+	ctx := context.Background()
+	r := newRig(t, "filing")
+	var logs strings.Builder
+	log.SetOutput(&logs)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	r.fj.FailTimes("PUT /api/v1/repos/"+codeRepo+"/issues/1/labels", 1, http.StatusInternalServerError, `{"message":"labels are down"}`)
+	got, ref, err := factoryd.FileAgentTask(ctx, r.pg, r.f, r.wf, newTimeline(t, r.pg), filingProject(t, r), factoryd.BriefText{Title: "Fix it", Body: "body"},
+		[]string{"agent"}, factoryd.Task{ID: "t-unlabelled", Source: "api", Author: r.fj.BotUser})
+	if err != nil || ref.Number != 1 || got.IssueNumber != 1 || got.Status != "queued" {
+		t.Fatalf("FileAgentTask = %+v, %+v, %v; want the queued card on issue 1", got, ref, err)
+	}
+	if _, ok, err := r.pg.Task(ctx, "t-unlabelled"); err != nil || !ok {
+		t.Fatalf("the stored card: %v, %v", ok, err)
+	}
+	if is := filingIssue(r.fj, 1); is == nil || is.State != "open" || len(is.Labels) != 0 || !slices.Equal(r.wf.Started(), []string{"t-unlabelled"}) {
+		t.Fatalf("issue %+v, started %v; want issue 1 open without labels and the card started", is, r.wf.Started())
+	}
+	if !strings.Contains(logs.String(), "task t-unlabelled: label issue 1: ") || !strings.Contains(logs.String(), "labels are down") {
+		t.Fatalf("log %q, want the failed label write of issue 1 named", logs.String())
 	}
 }
 
