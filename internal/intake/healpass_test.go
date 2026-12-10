@@ -3,6 +3,7 @@
 package intake_test
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -457,5 +458,95 @@ func TestTheHealPassTakesInTheIssuesTheWebhooksMissed(t *testing.T) {
 	}
 	if got := r.fj.Issue(codeRepo, unvouched).Labels; !slices.Equal(got, []string{"improvement"}) {
 		t.Errorf("labels of the wish no writer labelled %q, want improvement alone", got)
+	}
+}
+
+// The heal pass finishes a close factoryd recorded and did not confirm: it
+// posts the recorded comment where it is missing, closes the issue and
+// confirms the record. It leaves a confirmed record and a young one, only
+// confirms an issue a person closed, a deleted issue and a repository that
+// does not split, settles a close Forgejo refuses, and keeps the record of
+// a close or a read that fails for the next pass, naming its issue.
+func TestTheHealPassFinishesTheFactorysUnconfirmedCloses(t *testing.T) {
+	r := newRig(t, "events")
+	ctx := context.Background()
+	const body = "Closing this issue."
+	type outcome struct {
+		state     string
+		comments  int
+		confirmed bool
+	}
+	cases := []struct {
+		name      string
+		young     bool
+		confirmed bool
+		closed    bool
+		commented bool
+		deleted   bool
+		repo      string
+		fail      string // the method failing on the issue
+		status    int
+		want      outcome
+	}{
+		{name: "confirmed", confirmed: true, want: outcome{"open", 0, true}},
+		{name: "commented", commented: true, want: outcome{"closed", 1, true}},
+		{name: "uncommented", want: outcome{"closed", 1, true}},
+		{name: "person-closed", closed: true, want: outcome{"closed", 0, true}},
+		{name: "young", young: true, want: outcome{"open", 0, false}},
+		{name: "refused", commented: true, fail: http.MethodPatch, status: http.StatusUnprocessableEntity, want: outcome{"open", 1, true}},
+		{name: "close-fails", commented: true, fail: http.MethodPatch, status: http.StatusBadGateway, want: outcome{"open", 1, false}},
+		{name: "unsplittable", repo: "not-a-repo", want: outcome{"open", 0, true}},
+		{name: "deleted", deleted: true, want: outcome{"", 0, true}},
+		{name: "read-fails", fail: http.MethodGet, status: http.StatusBadGateway, want: outcome{"open", 0, false}},
+	}
+	issues := map[string]int64{}
+	for _, tc := range cases {
+		n := eventsIssue(r)
+		if tc.deleted {
+			n += 1000
+		}
+		issues[tc.name] = n
+		id := "t-" + tc.name
+		eventsCard(t, r, factoryd.Task{ID: id, Status: "failed", IssueNumber: n, Repository: cmp.Or(tc.repo, codeRepo)})
+		if tc.commented {
+			eventsSay(r, n, 7000+n, r.fj.BotUser, body, eventsAt(9, 0))
+		}
+		if tc.closed {
+			r.fj.Close(codeRepo, n, writer)
+		}
+		row := eventsRecord(t, r, factoryd.IntakeEvent{TaskID: id, Kind: factoryd.IntakeFactoryClosed, Author: factoryd.FactoryDecider, CommentID: n, Body: body})
+		eventsAge(t, r, row, map[bool]time.Duration{true: 30 * time.Second, false: 3 * time.Minute}[tc.young])
+		if tc.confirmed {
+			if err := r.pg.ConfirmFactoryClose(ctx, id, n); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if tc.fail != "" {
+			r.fj.Fail(fmt.Sprintf("%s /api/v1/repos/%s/issues/%d", tc.fail, codeRepo, n), tc.status, `{"message":"no"}`)
+		}
+	}
+	err := r.in.HealFactoryCloses(ctx)
+	if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("#%d ", issues["close-fails"])) || !strings.Contains(err.Error(), fmt.Sprintf("#%d ", issues["read-fails"])) ||
+		strings.Count(err.Error(), "close of #") != 2 {
+		t.Fatalf("HealFactoryCloses %v, want the failed close's and the failed read's issues named", err)
+	}
+	open, err := r.pg.UnconfirmedFactoryCloses(ctx, 0, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range cases {
+		n := issues[tc.name]
+		got := outcome{confirmed: !slices.ContainsFunc(open, func(e factoryd.IntakeEvent) bool { return e.TaskID == "t-"+tc.name })}
+		if is := r.fj.Issue(codeRepo, n); is != nil {
+			got.state = is.State
+			for _, c := range is.Comments {
+				if c.Body == body {
+					got.comments++
+				}
+			}
+		}
+		if got != tc.want {
+			t.Errorf("%s: %+v, want %+v", tc.name, got, tc.want)
+		}
 	}
 }
