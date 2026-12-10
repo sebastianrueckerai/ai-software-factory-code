@@ -111,6 +111,16 @@ func (f *Forgejo) Repo(full string) *Repo {
 	return f.repos[full]
 }
 
+// ActionSecret is the Actions secret name of the repository full.
+func (f *Forgejo) ActionSecret(full, name string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if r := f.repos[full]; r != nil {
+		return r.Secrets[name]
+	}
+	return ""
+}
+
 // Commit commits files on branch of full, on top of its head (a new
 // branch starts from the default branch's head), and answers the commit.
 func (f *Forgejo) Commit(full, branch, message string, files map[string]string) string {
