@@ -223,6 +223,7 @@ func TestANudgedTickAndTheTickerNeverOverlap(t *testing.T) {
 	for range 4 {
 		<-done
 	}
+	await(t, "the head and the card's row", r.hasRows(pollCode, 2))
 	stop()
 	if len(r.rows(pollCode)) != 2 {
 		t.Fatalf("rows %+v, want the head and the card's row", r.rows(pollCode))
