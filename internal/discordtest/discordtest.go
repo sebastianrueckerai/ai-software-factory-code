@@ -156,7 +156,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		s.messages++
 		reply(w, fmt.Sprintf(`{"id":"m-%d"}`, s.messages))
 	case r.Method == "PATCH" && len(parts) == 4 && parts[0] == "channels" && parts[2] == "messages":
-		reply(w, fmt.Sprintf(`{"id":%q}`, parts[3]))
+		reply(w, `{}`)
 	default:
 		s.t.Errorf("discordtest: unexpected request %s %s", r.Method, r.URL.Path)
 		refuse(w, Refusal{Status: http.StatusNotFound, Message: "Unknown"})
