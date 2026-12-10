@@ -13,6 +13,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 )
 
@@ -112,7 +113,7 @@ func (p *RevertPass) repository(ctx context.Context, repository string, tasks []
 		}
 	}
 	prs, err := p.Forgejo.MergedPullRequestsSince(ctx, repo.Owner, repo.Name, since)
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, kernel.ErrNotFound) {
 		// a removed project's repository: nothing on it can revert its cards
 		return nil
 	}

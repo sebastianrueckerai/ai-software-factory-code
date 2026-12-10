@@ -31,6 +31,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -105,7 +106,7 @@ func TestLab(t *testing.T) {
 				return nil
 			}
 		}
-		return factoryd.ErrNotFound
+		return kernel.ErrNotFound
 	}
 	r.c.cfg.Kustomization = func(_ context.Context, namespace, _ string) (factoryd.FluxState, error) {
 		if namespace == "demo-prod" {

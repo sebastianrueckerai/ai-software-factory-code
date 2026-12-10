@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 func stubKube(t *testing.T, h http.HandlerFunc) *InClusterKube {
@@ -148,7 +150,7 @@ func TestKubeKustomizationState(t *testing.T) {
 			t.Errorf("%s: %+v, %v; want %+v", ns, got, err, want)
 		}
 	}
-	if _, err := k.KustomizationState(context.Background(), "gone", "app"); !errors.Is(err, ErrNotFound) {
+	if _, err := k.KustomizationState(context.Background(), "gone", "app"); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("a missing Kustomization: %v, want ErrNotFound", err)
 	}
 }

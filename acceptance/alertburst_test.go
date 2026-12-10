@@ -21,6 +21,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"go.temporal.io/sdk/activity"
 	tlog "go.temporal.io/sdk/log"
@@ -336,7 +337,7 @@ func (acceptanceLeases) ClaimCommissioned(context.Context) ([]cloudres.Commissio
 // session creates no namespace, so deleting none is all it must answer.
 type acceptanceKube struct{ factoryd.Kube }
 
-func (*acceptanceKube) DeleteNamespace(context.Context, string) error { return factoryd.ErrNotFound }
+func (*acceptanceKube) DeleteNamespace(context.Context, string) error { return kernel.ErrNotFound }
 
 func (*acceptanceKube) PersistentVolumes(context.Context) ([]factoryd.PersistentVolume, error) {
 	return nil, nil

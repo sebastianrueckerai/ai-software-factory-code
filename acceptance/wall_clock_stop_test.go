@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	tlog "go.temporal.io/sdk/log"
 	"go.temporal.io/sdk/testsuite"
@@ -161,7 +162,7 @@ func (k *stopKube) NamespacesByLabel(context.Context, string, string) ([]string,
 func (k *stopKube) ListNamespacesByLabel(context.Context, string, string) ([]factoryd.NamespaceInfo, error) {
 	return nil, nil
 }
-func (*stopKube) DeleteNamespace(context.Context, string) error { return factoryd.ErrNotFound }
+func (*stopKube) DeleteNamespace(context.Context, string) error { return kernel.ErrNotFound }
 func (*stopKube) PersistentVolumes(context.Context) ([]factoryd.PersistentVolume, error) {
 	return nil, nil
 }
@@ -197,7 +198,7 @@ func (k *stopKube) DeletePod(_ context.Context, ns, name string) error {
 	key := k.key(ns, name)
 	p, ok := k.pods[key]
 	if !ok || k.gone[key] {
-		return factoryd.ErrNotFound
+		return kernel.ErrNotFound
 	}
 	k.gone[key] = true
 	p.pw.Close()
@@ -211,7 +212,7 @@ func (k *stopKube) PodStatus(_ context.Context, ns, name string) (string, int32,
 	defer k.mu.Unlock()
 	key := k.key(ns, name)
 	if _, ok := k.pods[key]; !ok || k.gone[key] {
-		return "", -1, factoryd.PodWait{}, factoryd.ErrNotFound
+		return "", -1, factoryd.PodWait{}, kernel.ErrNotFound
 	}
 	return "Running", 0, factoryd.PodWait{}, nil
 }
@@ -222,7 +223,7 @@ func (k *stopKube) PodIP(_ context.Context, ns, name string) (string, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if _, ok := k.pods[k.key(ns, name)]; !ok {
-		return "", factoryd.ErrNotFound
+		return "", kernel.ErrNotFound
 	}
 	return "127.0.0.1", nil
 }
@@ -233,7 +234,7 @@ func (k *stopKube) PodLog(_ context.Context, ns, name string) (io.ReadCloser, er
 	key := k.key(ns, name)
 	p, ok := k.pods[key]
 	if !ok || k.gone[key] {
-		return nil, factoryd.ErrNotFound
+		return nil, kernel.ErrNotFound
 	}
 	return io.NopCloser(p.pr), nil
 }
@@ -243,7 +244,7 @@ func (k *stopKube) PodDiagnosis(_ context.Context, ns, name string) (factoryd.Po
 	defer k.mu.Unlock()
 	key := k.key(ns, name)
 	if _, ok := k.pods[key]; !ok {
-		return factoryd.PodDiagnosis{}, factoryd.ErrNotFound
+		return factoryd.PodDiagnosis{}, kernel.ErrNotFound
 	}
 	if k.gone[key] {
 		return factoryd.PodDiagnosis{Phase: "Succeeded"}, nil
@@ -256,7 +257,7 @@ func (k *stopKube) PodInitFinished(context.Context, string, string) (time.Time, 
 }
 
 func (k *stopKube) PodLogTail(context.Context, string, string, int) (string, error) {
-	return "", factoryd.ErrNotFound
+	return "", kernel.ErrNotFound
 }
 
 func (k *stopKube) NewestPodEvent(context.Context, string, string) (string, error) { return "", nil }

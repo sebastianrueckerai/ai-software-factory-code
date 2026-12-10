@@ -30,6 +30,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 )
@@ -697,7 +698,7 @@ func (s *fakeTasks) answer(id string, revision, idx int, decision, answer, by st
 	qs := s.questions[fmt.Sprintf("%s %d", id, revision)]
 	switch {
 	case idx < 1 || idx > len(qs):
-		return factoryd.ErrNotFound
+		return kernel.ErrNotFound
 	}
 	q := &qs[idx-1]
 	confirming := q.Kind == factoryd.QuestionConfirmation
@@ -973,7 +974,7 @@ func (s *fakeTasks) SetBrief(_ context.Context, id, why, summary string, uncheck
 			return nil
 		}
 	}
-	return fmt.Errorf("task %s: %w", id, factoryd.ErrNotFound)
+	return fmt.Errorf("task %s: %w", id, kernel.ErrNotFound)
 }
 
 // MarkChatFiled notes the issue whose card a chat filing marks.
@@ -994,7 +995,7 @@ func (s *fakeTasks) SetObjective(_ context.Context, id, objective string) error 
 			return nil
 		}
 	}
-	return fmt.Errorf("task %s: %w", id, factoryd.ErrNotFound)
+	return fmt.Errorf("task %s: %w", id, kernel.ErrNotFound)
 }
 
 // RaiseTaskBudget raises task id's budget by eur, as the store's one
@@ -1009,7 +1010,7 @@ func (s *fakeTasks) RaiseTaskBudget(_ context.Context, id string, eur float64) (
 			return from, s.tasks[i].BudgetEUR, nil
 		}
 	}
-	return 0, 0, fmt.Errorf("task %s: %w", id, factoryd.ErrNotFound)
+	return 0, 0, fmt.Errorf("task %s: %w", id, kernel.ErrNotFound)
 }
 
 func (s *fakeTasks) AddTaskDeps(_ context.Context, id string, dependsOn []string) error {
@@ -1043,7 +1044,7 @@ func (s *fakeTasks) SetTaskAccent(_ context.Context, id, accent string) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("task %s: %w", id, factoryd.ErrNotFound)
+	return fmt.Errorf("task %s: %w", id, kernel.ErrNotFound)
 }
 
 // fakeWriters are each project's writers by repository, the factory's own
@@ -1116,7 +1117,7 @@ func (a *fakeApprovals) DecideApproval(ctx context.Context, id int64, kind, stat
 			return nil
 		}
 	}
-	return factoryd.ErrNotFound
+	return kernel.ErrNotFound
 }
 
 // approveMerge decides task taskID's pending merge request of pull
@@ -1706,7 +1707,7 @@ func newRig(t *testing.T) *rig {
 			if i := slices.IndexFunc(all, func(k factoryd.Case) bool { return k.ID == id }); i >= 0 {
 				return all[i], nil
 			}
-			return factoryd.Case{}, fmt.Errorf("case %d: %w", id, factoryd.ErrNotFound)
+			return factoryd.Case{}, fmt.Errorf("case %d: %w", id, kernel.ErrNotFound)
 		},
 		CaseDesk: func(ctx context.Context, repository string) (factoryd.CaseDesk, error) {
 			// the desk reads every case of the repository, a final card's

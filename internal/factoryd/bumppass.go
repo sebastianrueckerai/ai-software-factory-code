@@ -14,6 +14,7 @@ import (
 
 	pins "github.com/sebastianrueckerai/ai-software-factory-code"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/follow"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -208,7 +209,7 @@ func (l lookup) text() string {
 func (r *Runner) updateLookup(ctx context.Context, p Project, head string, names []string) (lookup, error) {
 	repo := p.Repo()
 	raw, err := r.forgejo.FileAt(ctx, repo.Owner, repo.Name, head, policy.UpdatePath)
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, kernel.ErrNotFound) {
 		return lookup{}, terminalError("main %s of %s holds no %s, which names the update's list and apply commands and the hosts they reach: a pull request adds it, and the project's template brings one", ShortSHA(head), repo, policy.UpdatePath)
 	}
 	if err != nil {
@@ -272,7 +273,7 @@ func (r *Runner) storeInputs(ctx context.Context, repo Repo, head string) (map[s
 	main := map[string][]byte{}
 	for _, path := range slices.Concat(upstreamHeadFiles, upstreamScripts) {
 		b, err := r.forgejo.FileAt(ctx, repo.Owner, repo.Name, head, path)
-		if errors.Is(err, ErrNotFound) && path == upstreamImagesPath {
+		if errors.Is(err, kernel.ErrNotFound) && path == upstreamImagesPath {
 			return nil, nil
 		}
 		if err != nil {

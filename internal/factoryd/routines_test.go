@@ -13,6 +13,7 @@ import (
 
 	"go.temporal.io/sdk/temporal"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -69,7 +70,7 @@ func (f *fakeSchedules) Create(_ context.Context, s ScheduleSpec) error {
 
 func (f *fakeSchedules) Update(_ context.Context, s ScheduleSpec) error {
 	if _, ok := f.have[s.ID]; !ok {
-		return fmt.Errorf("schedule %s: %w", s.ID, ErrNotFound)
+		return fmt.Errorf("schedule %s: %w", s.ID, kernel.ErrNotFound)
 	}
 	f.have[s.ID] = s
 	f.updates++
@@ -78,7 +79,7 @@ func (f *fakeSchedules) Update(_ context.Context, s ScheduleSpec) error {
 
 func (f *fakeSchedules) Delete(_ context.Context, id string) error {
 	if _, ok := f.have[id]; !ok {
-		return fmt.Errorf("schedule %s: %w", id, ErrNotFound)
+		return fmt.Errorf("schedule %s: %w", id, kernel.ErrNotFound)
 	}
 	delete(f.have, id)
 	f.deletes++
@@ -404,7 +405,7 @@ func TestRunNowStartsARunDueNow(t *testing.T) {
 		t.Fatalf("runs %+v", wf.routineRuns)
 	}
 	for _, c := range [][2]string{{"demo-app", "template-pass"}, {"ai-software-factory-code", "nightly"}, {"", "weekly-bump"}} {
-		if err := r.RunNow(ctx, c[0], c[1]); !errors.Is(err, ErrNotFound) {
+		if err := r.RunNow(ctx, c[0], c[1]); !errors.Is(err, kernel.ErrNotFound) {
 			t.Errorf("%v: %v", c, err)
 		}
 	}
@@ -445,10 +446,10 @@ func TestRoutineActsReachTheStoreByKey(t *testing.T) {
 	}
 
 	for _, c := range [][2]string{{"demo-app", "template-pass"}, {"ai-software-factory-code", "nightly"}} {
-		if err := r.Skip(ctx, c[0], c[1], true, "sebastian"); !errors.Is(err, ErrNotFound) {
+		if err := r.Skip(ctx, c[0], c[1], true, "sebastian"); !errors.Is(err, kernel.ErrNotFound) {
 			t.Errorf("skip %v: %v", c, err)
 		}
-		if _, err := r.Runs(ctx, c[0], c[1], 1); !errors.Is(err, ErrNotFound) {
+		if _, err := r.Runs(ctx, c[0], c[1], 1); !errors.Is(err, kernel.ErrNotFound) {
 			t.Errorf("runs %v: %v", c, err)
 		}
 	}

@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 )
@@ -63,7 +64,7 @@ func TestPGStorePlanDraft(t *testing.T) {
 	if err := s.ResolveCase(ctx, c.ID, CaseResolution{By: FactoryDecider, Rung: 0, Action: "wait"}, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetCaseFact(ctx, c.ID, "plan_draft", "x"); !errors.Is(err, ErrNotFound) {
+	if err := s.SetCaseFact(ctx, c.ID, "plan_draft", "x"); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("SetCaseFact on a resolved case = %v, want ErrNotFound", err)
 	}
 	if _, err := s.Record(ctx, Event{Repository: "sf/r", TaskID: "t-plan", Kind: EventQuestionAsked, Actor: FactoryDecider, Via: ViaFactoryd,

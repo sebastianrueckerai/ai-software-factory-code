@@ -35,6 +35,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/imagegen"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
@@ -1032,7 +1033,7 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 			out.superseded = true
 			return
 		}
-		if err := r.kube.DeletePod(delCtx, ns, podName); err != nil && !errors.Is(err, ErrNotFound) {
+		if err := r.kube.DeletePod(delCtx, ns, podName); err != nil && !errors.Is(err, kernel.ErrNotFound) {
 			log.Printf("task %s: delete pod %s: %v", t.ID, podName, err)
 		}
 	}()
@@ -1362,7 +1363,7 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 			}
 		}
 		out.trip = r.abandon(recorder, trip)
-		if err := r.kube.DeletePod(ctx, ns, podName); err != nil && !errors.Is(err, ErrNotFound) {
+		if err := r.kube.DeletePod(ctx, ns, podName); err != nil && !errors.Is(err, kernel.ErrNotFound) {
 			log.Printf("task %s: stop pod %s: %v", t.ID, podName, err)
 		}
 		return true
@@ -2713,7 +2714,7 @@ func (r *Runner) awaitPodStart(ctx context.Context, ns, podName string, timeout 
 		if err == nil && d.Phase != "" && d.Phase != "Pending" {
 			return d, nil
 		}
-		if err != nil && !errors.Is(err, ErrNotFound) {
+		if err != nil && !errors.Is(err, kernel.ErrNotFound) {
 			return PodDiagnosis{}, err
 		}
 		if err == nil {
@@ -3080,7 +3081,7 @@ func (r *Runner) freshNamespace(ctx context.Context, ns string, labels map[strin
 		if !errors.Is(err, ErrAlreadyExists) {
 			return err
 		}
-		if err := r.kube.DeleteNamespace(ctx, ns); err != nil && !errors.Is(err, ErrNotFound) {
+		if err := r.kube.DeleteNamespace(ctx, ns); err != nil && !errors.Is(err, kernel.ErrNotFound) {
 			return err
 		}
 		if time.Now().After(deadline) {
@@ -3167,7 +3168,7 @@ var forgetNamespaceBound = 30 * time.Second
 func (r *Runner) forgetNamespace(ctx context.Context, taskID string) {
 	ctx, cancel := context.WithTimeout(ctx, forgetNamespaceBound)
 	defer cancel()
-	if err := r.kube.DeleteNamespace(ctx, r.agentNamespace(taskID)); err != nil && !errors.Is(err, ErrNotFound) {
+	if err := r.kube.DeleteNamespace(ctx, r.agentNamespace(taskID)); err != nil && !errors.Is(err, kernel.ErrNotFound) {
 		log.Printf("task %s: delete namespace: %v", taskID, err)
 	}
 	deleteReleasedCaches(ctx, r.kube)
@@ -3783,7 +3784,7 @@ func (r *Runner) AdmitLeases(ctx context.Context) error {
 			// policy itself, and a torn-down namespace needs none
 			continue
 		}
-		if err != nil && !errors.Is(err, ErrNotFound) {
+		if err != nil && !errors.Is(err, kernel.ErrNotFound) {
 			errs = append(errs, fmt.Errorf("%s: %w", ns, err))
 			continue
 		}
@@ -3797,7 +3798,7 @@ func (r *Runner) AdmitLeases(ctx context.Context) error {
 		}
 		err = r.kube.ApplyCiliumNetworkPolicy(ctx, ns, workerEgress, want)
 		switch {
-		case errors.Is(err, ErrNotFound): // the namespace went meanwhile
+		case errors.Is(err, kernel.ErrNotFound): // the namespace went meanwhile
 		case err != nil:
 			errs = append(errs, fmt.Errorf("%s: %w", ns, err))
 		default:

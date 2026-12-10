@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/manual"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
@@ -838,7 +839,7 @@ func (r *Runner) rung1Run(ctx context.Context, caseID, stepID int64) {
 	var refused ErrActRefused
 	var ended ErrCaseEnded
 	switch {
-	case err == nil, errors.As(err, &ended), errors.Is(err, ErrNotFound):
+	case err == nil, errors.As(err, &ended), errors.Is(err, kernel.ErrNotFound):
 		return
 	case errors.As(err, &refused):
 		r.rungUp(ctx, t, c, f, stepID, out, a.Recommendation.Action, r.scrub(a.Recommendation.Grounds),
@@ -912,7 +913,7 @@ func (r *Runner) rungUp(ctx context.Context, t Task, c Case, f CaseFacts, stepID
 	found = textutil.Truncate(r.scrub(found), 1200)
 	err := r.store.EndCaseStep(ctx, CaseStep{ID: stepID, Outcome: StepHandedUp, Found: found, Did: nonNil(did), Decision: decision,
 		Grounds: textutil.Truncate(grounds, 1200), CostEUR: out.CostEUR, Read: nonNil(out.Read)})
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, kernel.ErrNotFound) {
 		return
 	}
 	if err == nil {

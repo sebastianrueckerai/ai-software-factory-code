@@ -20,6 +20,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // TestInClusterKubeWire verifies the raw-REST client against a scripted
@@ -187,7 +189,7 @@ func TestInClusterKubeWire(t *testing.T) {
 	if spec, err := k.CiliumNetworkPolicySpec(ctx, "factory-agents-t1", "worker-egress"); err != nil || fmt.Sprint(spec) != "map[egress:[map[toCIDR:[203.0.113.7/32]]]]" {
 		t.Fatalf("CiliumNetworkPolicySpec = %v, %v", spec, err)
 	}
-	if _, err := k.CiliumNetworkPolicySpec(ctx, "factory-agents-t1", "missing"); !errors.Is(err, ErrNotFound) {
+	if _, err := k.CiliumNetworkPolicySpec(ctx, "factory-agents-t1", "missing"); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("missing policy err = %v", err)
 	}
 	if err := k.Create(ctx, "/api/v1/namespaces/factory-agents-t1/resourcequotas", map[string]any{"kind": "ResourceQuota"}); err != nil {
@@ -217,7 +219,7 @@ func TestInClusterKubeWire(t *testing.T) {
 	}
 
 	// Status mapping: gone → NotFound, conflict → AlreadyExists.
-	if err := k.DeletePod(ctx, "factory-agents-t1", "gone"); err != ErrNotFound {
+	if err := k.DeletePod(ctx, "factory-agents-t1", "gone"); err != kernel.ErrNotFound {
 		t.Fatalf("delete missing pod = %v, want ErrNotFound", err)
 	}
 	conflict := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -331,7 +333,7 @@ func TestInClusterKubePodDiagnosisAndLogTail(t *testing.T) {
 	if tail, err := k.PodLogTail(context.Background(), "factory-agents-t1", "worker-s1", 100); err != nil || tail != "a\nb\n" {
 		t.Fatalf("PodLogTail = %q, %v", tail, err)
 	}
-	if _, err := k.PodLogTail(context.Background(), "factory-agents-t1", "gone", 100); !errors.Is(err, ErrNotFound) {
+	if _, err := k.PodLogTail(context.Background(), "factory-agents-t1", "gone", 100); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("gone pod's tail err = %v", err)
 	}
 }
@@ -401,7 +403,7 @@ func TestInClusterKubePodIPOfARunningPodAlone(t *testing.T) {
 	if ip, err := k.PodIP(context.Background(), "ns", "Running-10.0.0.7"); err != nil || ip != "10.0.0.7" {
 		t.Fatalf("running: %q, %v", ip, err)
 	}
-	if _, err := k.PodIP(context.Background(), "ns", "Pending-"); !errors.Is(err, ErrNotFound) {
+	if _, err := k.PodIP(context.Background(), "ns", "Pending-"); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("pending: %v, want ErrNotFound", err)
 	}
 	for _, phase := range []string{"Succeeded", "Failed"} {
@@ -434,7 +436,7 @@ func TestInClusterKubePodEnv(t *testing.T) {
 	if err != nil || !maps.Equal(env, map[string]string{"MODEL": "m", "LINE_BOUND": "600"}) {
 		t.Fatalf("env = %v, %v; want the worker container's MODEL and LINE_BOUND 600", env, err)
 	}
-	if _, err := k.PodEnv(context.Background(), "ns", "worker-s-1", "agent"); !errors.Is(err, ErrNotFound) {
+	if _, err := k.PodEnv(context.Background(), "ns", "worker-s-1", "agent"); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("a container the pod lacks: %v, want ErrNotFound", err)
 	}
 }
@@ -599,30 +601,30 @@ func TestInClusterKubeCronJobUID(t *testing.T) {
 	if uid, err := k.CronJobUID(context.Background(), "forgejo", "forgejo-dump"); err != nil || uid != "u1" {
 		t.Fatalf("CronJobUID = %q, %v; want u1", uid, err)
 	}
-	if _, err := k.CronJobUID(context.Background(), "forgejo", "gone"); !errors.Is(err, ErrNotFound) {
+	if _, err := k.CronJobUID(context.Background(), "forgejo", "gone"); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("CronJobUID of a gone CronJob = %v, want ErrNotFound", err)
 	}
 }
 
 // kube429Client points an InClusterKube at srv with a stub token and swaps
-// retryWait for a recorder, so no test sleeps.
+// RetryWait for a recorder, so no test sleeps.
 func kube429Client(t *testing.T, srv *httptest.Server, wait func(context.Context, time.Duration) error) (*InClusterKube, *[]time.Duration) {
 	t.Helper()
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "token"), []byte("tok"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	oldDir, oldWait := saDir, retryWait
+	oldDir, oldWait := saDir, kernel.RetryWait
 	saDir = dir
 	waits := &[]time.Duration{}
-	retryWait = func(ctx context.Context, d time.Duration) error {
+	kernel.RetryWait = func(ctx context.Context, d time.Duration) error {
 		*waits = append(*waits, d)
 		if wait != nil {
 			return wait(ctx, d)
 		}
 		return nil
 	}
-	t.Cleanup(func() { saDir, retryWait = oldDir, oldWait })
+	t.Cleanup(func() { saDir, kernel.RetryWait = oldDir, oldWait })
 	return &InClusterKube{Host: srv.URL, HTTP: srv.Client()}, waits
 }
 
@@ -1002,7 +1004,7 @@ func TestNodeStateReadsTheBootID(t *testing.T) {
 	if n.Name != "sf-1" || n.BootID != "b1" || n.Ready || !n.Since.Equal(time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)) {
 		t.Errorf("node = %+v", n)
 	}
-	if _, err := k.NodeState(context.Background(), "gone"); !errors.Is(err, ErrNotFound) {
+	if _, err := k.NodeState(context.Background(), "gone"); !errors.Is(err, kernel.ErrNotFound) {
 		t.Errorf("missing node err = %v, want ErrNotFound", err)
 	}
 }

@@ -22,6 +22,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -37,7 +38,7 @@ func (e *FixtureExporter) ExportContext(ctx context.Context, repository string, 
 		return ContextFixture{}, err
 	}
 	if !ok {
-		return ContextFixture{}, fmt.Errorf("%s#%d: no card has this issue: %w", repository, issue, ErrNotFound)
+		return ContextFixture{}, fmt.Errorf("%s#%d: no card has this issue: %w", repository, issue, kernel.ErrNotFound)
 	}
 	f := ContextFixture{Card: e.contextCard(t), Facts: e.contextFacts(t)}
 	if f.Brief, err = ReadCardBrief(ctx, e.Store, t.ID); err != nil {

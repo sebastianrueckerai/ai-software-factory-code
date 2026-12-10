@@ -11,6 +11,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	aiharness "github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // accReproKube scripts the reproduction pods the review's settling runs
@@ -48,7 +49,7 @@ func (k *accReproKube) PodLog(_ context.Context, _, name string) (io.ReadCloser,
 	defer k.mu.Unlock()
 	i, ok := k.opens[name]
 	if !ok || i >= len(k.bodies) {
-		return nil, factoryd.ErrNotFound
+		return nil, kernel.ErrNotFound
 	}
 	delete(k.opens, name)
 	return io.NopCloser(strings.NewReader(k.bodies[i])), nil

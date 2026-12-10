@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
@@ -448,7 +449,7 @@ func (c *ForgejoConfig) PullRequest(ctx context.Context, number int64) (PullRequ
 // Holds reports whether Branch's head holds file path of Dir.
 func (c *ForgejoConfig) Holds(ctx context.Context, path string) (bool, error) {
 	_, err := c.call(ctx, "contents/"+c.Dir+"/"+path+"?ref="+url.QueryEscape(c.Branch))
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, kernel.ErrNotFound) {
 		return false, nil
 	}
 	return err == nil, err

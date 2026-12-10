@@ -25,6 +25,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -286,7 +287,7 @@ func (k *copyPodKube) PodStatus(ctx context.Context, namespace, name string) (st
 	}
 	exit, ok := k.status[namespace]
 	if !ok {
-		return "", -1, PodWait{}, ErrNotFound
+		return "", -1, PodWait{}, kernel.ErrNotFound
 	}
 	if exit != 0 {
 		return "Failed", exit, PodWait{}, nil

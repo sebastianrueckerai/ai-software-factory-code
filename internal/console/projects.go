@@ -19,6 +19,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -109,7 +110,7 @@ func (c *Console) deployState(ctx context.Context, p factoryd.Project, e factory
 	}
 	s, err := c.cfg.Kustomization(ctx, e.Namespace, p.Name)
 	switch {
-	case errors.Is(err, factoryd.ErrNotFound):
+	case errors.Is(err, kernel.ErrNotFound):
 		return "no Flux Kustomization yet"
 	case err != nil:
 		log.Printf("console: the Kustomization %s/%s: %v", e.Namespace, p.Name, err)

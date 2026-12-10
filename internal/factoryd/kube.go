@@ -23,13 +23,14 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // Sentinel errors so callers can treat already-exists and gone as normal
 // control flow instead of inspecting messages.
 var (
 	ErrAlreadyExists = errors.New("kubernetes: already exists")
-	ErrNotFound      = errors.New("not found") // shared by the kube, S3, Forgejo and store clients
 	ErrForbidden     = errors.New("kubernetes: forbidden")
 	// ErrRefused is a Forgejo 4xx no retry can fix: everything but a 404
 	// (errForgejoNotFound) and the transient 408, 409 and 429.
@@ -45,7 +46,7 @@ var (
 	// errForgejoNotFound is Forgejo's 404. It is also ErrNotFound, so a
 	// caller tolerating an absent object needs no second check, but only
 	// it, not a kube, S3 or store not-found, ends an activity's retries.
-	errForgejoNotFound = fmt.Errorf("forgejo: %w", ErrNotFound)
+	errForgejoNotFound = fmt.Errorf("forgejo: %w", kernel.ErrNotFound)
 )
 
 // saDir is where the pod's service-account token lives; a var so a test can
@@ -249,13 +250,13 @@ func (k *InClusterKube) DeleteNamespace(ctx context.Context, name string) error 
 // partial failure finishes the rest (roadmap 272).
 func (k *InClusterKube) Delete(ctx context.Context, path string) (bool, error) {
 	if err := k.getJSON(ctx, path, nil); err != nil {
-		if errors.Is(err, ErrNotFound) {
+		if errors.Is(err, kernel.ErrNotFound) {
 			return false, nil
 		}
 		return false, err
 	}
 	if _, err := k.call(ctx, http.MethodDelete, path, nil, nil); err != nil {
-		if errors.Is(err, ErrNotFound) { // deleted between the read and the delete
+		if errors.Is(err, kernel.ErrNotFound) { // deleted between the read and the delete
 			return false, nil
 		}
 		return false, err
@@ -584,7 +585,7 @@ func (k *InClusterKube) PodIP(ctx context.Context, namespace, name string) (stri
 		return "", err
 	}
 	if pod.Status.PodIP == "" {
-		return "", fmt.Errorf("pod %s/%s has no address yet: %w", namespace, name, ErrNotFound)
+		return "", fmt.Errorf("pod %s/%s has no address yet: %w", namespace, name, kernel.ErrNotFound)
 	}
 	return pod.Status.PodIP, nil
 }
@@ -613,7 +614,7 @@ func (k *InClusterKube) PodEnv(ctx context.Context, namespace, name, container s
 			return env, nil
 		}
 	}
-	return nil, fmt.Errorf("pod %s/%s has no container %s: %w", namespace, name, container, ErrNotFound)
+	return nil, fmt.Errorf("pod %s/%s has no container %s: %w", namespace, name, container, kernel.ErrNotFound)
 }
 
 // PodInitFinished is when the pod's first init container exited 0 with
@@ -894,7 +895,7 @@ func (k *InClusterKube) NodeState(ctx context.Context, name string) (NodeState, 
 		return NodeState{}, err
 	}
 	if len(ns) == 0 {
-		return NodeState{}, ErrNotFound
+		return NodeState{}, kernel.ErrNotFound
 	}
 	return ns[0], nil
 }
@@ -1066,7 +1067,7 @@ func deleteReleasedCaches(ctx context.Context, kube Kube) {
 		if pv.StorageClass != CacheClass || pv.Phase != "Released" {
 			continue
 		}
-		if err := kube.DeletePersistentVolume(ctx, pv.Name); err != nil && !errors.Is(err, ErrNotFound) {
+		if err := kube.DeletePersistentVolume(ctx, pv.Name); err != nil && !errors.Is(err, kernel.ErrNotFound) {
 			log.Printf("cache volumes: delete %s: %v", pv.Name, err)
 		}
 	}
@@ -1532,7 +1533,7 @@ func (k *InClusterKube) call(ctx context.Context, method, path string, body any,
 		if res.StatusCode != http.StatusTooManyRequests || err != nil || retries == 3 {
 			break
 		}
-		if err := retryWait(ctx, time.Duration(min(max(secs, 1), 5))*time.Second); err != nil {
+		if err := kernel.RetryWait(ctx, time.Duration(min(max(secs, 1), 5))*time.Second); err != nil {
 			return nil, err
 		}
 	}
@@ -1540,7 +1541,7 @@ func (k *InClusterKube) call(ctx context.Context, method, path string, body any,
 		return nil, ErrAlreadyExists
 	}
 	if res.StatusCode == http.StatusNotFound {
-		return nil, ErrNotFound
+		return nil, kernel.ErrNotFound
 	}
 	if res.StatusCode == http.StatusForbidden {
 		return nil, fmt.Errorf("%w: %s %s: %s", ErrForbidden, method, path, raw)
@@ -1615,7 +1616,7 @@ func (k *InClusterKube) Apply(ctx context.Context, path string, obj map[string]a
 		} `json:"metadata"`
 	}
 	err := k.getJSON(ctx, path, &before)
-	if err != nil && !errors.Is(err, ErrNotFound) {
+	if err != nil && !errors.Is(err, kernel.ErrNotFound) {
 		return "", err
 	}
 	if _, err := k.call(ctx, http.MethodPatch, path+"?fieldManager=factoryd&force=true", obj, &after); err != nil {

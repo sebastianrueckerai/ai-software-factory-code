@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 	"maps"
 	"math"
 	"net/url"
@@ -17,6 +16,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -307,7 +309,7 @@ func (s *fakeStore) MoveDependents(ctx context.Context, from, to string) ([]stri
 func (s *fakeStore) FundCard(ctx context.Context, id string, eur, ceiling float64, e Event) (from, to float64, err error) {
 	t, ok := s.tasks[id]
 	if !ok {
-		return 0, 0, ErrNotFound
+		return 0, 0, kernel.ErrNotFound
 	}
 	if bound := cmp.Or(t.CeilingEUR, ceiling); bound > 0 && Cents(t.BudgetEUR)+Cents(eur) > Cents(bound) {
 		return 0, 0, &CardCapError{Budget: t.BudgetEUR}
@@ -329,7 +331,7 @@ func (s *fakeStore) FundCard(ctx context.Context, id string, eur, ceiling float6
 func (s *fakeStore) extendCard(ctx context.Context, id string, d policy.Draw, runGrants bool, e Event) (from, to float64, err error) {
 	t, ok := s.tasks[id]
 	if !ok {
-		return 0, 0, ErrNotFound
+		return 0, 0, kernel.ErrNotFound
 	}
 	from, t.BudgetEUR = t.BudgetEUR, t.BudgetEUR+d.EUR
 	if !runGrants {
@@ -405,7 +407,7 @@ func (s *fakeStore) DrawCard(ctx context.Context, taskID string, d CaseDraw) (wr
 	if d.Raise != 0 {
 		t, ok := s.tasks[taskID]
 		if !ok {
-			return false, ErrNotFound
+			return false, kernel.ErrNotFound
 		}
 		t.CeilingEUR = cmp.Or(t.CeilingEUR, d.PolicyCeiling) + d.Raise
 		s.tasks[taskID] = t
@@ -434,7 +436,7 @@ func (s *fakeStore) DrawCard(ctx context.Context, taskID string, d CaseDraw) (wr
 func (s *fakeStore) SetPlanName(ctx context.Context, id, name string) error {
 	t, ok := s.tasks[id]
 	if !ok {
-		return ErrNotFound
+		return kernel.ErrNotFound
 	}
 	t.PlanName = name
 	s.tasks[id] = t
@@ -615,7 +617,7 @@ func (s *fakeStore) CreatePlanCard(ctx context.Context, t Task) (Task, error) {
 func (s *fakeStore) SetTaskIssue(ctx context.Context, id string, issue int64) error {
 	t, ok := s.tasks[id]
 	if !ok {
-		return fmt.Errorf("task %s: %w", id, ErrNotFound)
+		return fmt.Errorf("task %s: %w", id, kernel.ErrNotFound)
 	}
 	t.IssueNumber = issue
 	s.tasks[id] = t
@@ -1291,7 +1293,7 @@ func (s *fakeStore) EndClosed(ctx context.Context, id string, from []string, rea
 func (s *fakeStore) transition(id string, from []string, to string) error {
 	t, ok := s.tasks[id]
 	if !ok || !slices.Contains(from, t.Status) {
-		return fmt.Errorf("task %s: %w (not in %v, cannot move to %s)", id, ErrNotFound, from, to)
+		return fmt.Errorf("task %s: %w (not in %v, cannot move to %s)", id, kernel.ErrNotFound, from, to)
 	}
 	t.Status = to
 	if t.ResumedAt != nil {
@@ -1325,7 +1327,7 @@ func (s *fakeStore) transition(id string, from []string, to string) error {
 func (s *fakeStore) MarkStarted(ctx context.Context, id string) error {
 	t, ok := s.tasks[id]
 	if !ok || !slices.Contains([]string{"queued", "waiting-deps", "running", "in-review", "waiting-human", "waiting-poster", "waiting-image"}, t.Status) {
-		return fmt.Errorf("task %s: %w", id, ErrNotFound)
+		return fmt.Errorf("task %s: %w", id, kernel.ErrNotFound)
 	}
 	t.Status, t.ResumedAt, t.QueueReason, t.QueueSince = "running", nil, "", nil
 	s.tasks[id] = t
@@ -1336,7 +1338,7 @@ func (s *fakeStore) MarkStarted(ctx context.Context, id string) error {
 func (s *fakeStore) SetAdmitted(ctx context.Context, id string) error {
 	t, ok := s.tasks[id]
 	if !ok {
-		return fmt.Errorf("task %s: %w", id, ErrNotFound)
+		return fmt.Errorf("task %s: %w", id, kernel.ErrNotFound)
 	}
 	if t.AdmittedAt == nil && t.Hold != nil {
 		return errHeld
@@ -1512,7 +1514,7 @@ func (s *fakeStore) ListQueuedByRepository(ctx context.Context, repository strin
 func (s *fakeStore) SetTaskPR(ctx context.Context, id string, number int64) error {
 	t, ok := s.tasks[id]
 	if !ok {
-		return fmt.Errorf("task %s: %w", id, ErrNotFound)
+		return fmt.Errorf("task %s: %w", id, kernel.ErrNotFound)
 	}
 	t.PRNumber = number
 	s.tasks[id] = t
@@ -1522,7 +1524,7 @@ func (s *fakeStore) SetTaskPR(ctx context.Context, id string, number int64) erro
 func (s *fakeStore) SetAgentSummary(ctx context.Context, id, summary string) error {
 	t, ok := s.tasks[id]
 	if !ok {
-		return fmt.Errorf("task %s: %w", id, ErrNotFound)
+		return fmt.Errorf("task %s: %w", id, kernel.ErrNotFound)
 	}
 	t.AgentSummary = summary
 	s.tasks[id] = t
@@ -1532,7 +1534,7 @@ func (s *fakeStore) SetAgentSummary(ctx context.Context, id, summary string) err
 func (s *fakeStore) SetAgentRepro(ctx context.Context, id string, repro answers.ReproAnswer) error {
 	t, ok := s.tasks[id]
 	if !ok {
-		return fmt.Errorf("task %s: %w", id, ErrNotFound)
+		return fmt.Errorf("task %s: %w", id, kernel.ErrNotFound)
 	}
 	t.AgentRepro = repro
 	s.tasks[id] = t
@@ -1644,7 +1646,7 @@ func (s *fakeStore) ProjectByRepository(ctx context.Context, repository string) 
 func (s *fakeStore) ResetTaskUsage(ctx context.Context, id string) error {
 	t, ok := s.tasks[id]
 	if !ok {
-		return fmt.Errorf("task %s: %w", id, ErrNotFound)
+		return fmt.Errorf("task %s: %w", id, kernel.ErrNotFound)
 	}
 	t.Usage = TaskUsage{}
 	s.tasks[id] = t
@@ -1656,7 +1658,7 @@ func (s *fakeStore) ResetTaskUsage(ctx context.Context, id string) error {
 func (s *fakeStore) SetTaskUsage(ctx context.Context, id string, u TaskUsage) error {
 	t, ok := s.tasks[id]
 	if !ok {
-		return fmt.Errorf("task %s: %w", id, ErrNotFound)
+		return fmt.Errorf("task %s: %w", id, kernel.ErrNotFound)
 	}
 	u.RaisedSessions, u.RaisedTime, u.ProofLines = t.Usage.RaisedSessions, t.Usage.RaisedTime, t.Usage.ProofLines
 	t.Usage = u
@@ -1667,7 +1669,7 @@ func (s *fakeStore) SetTaskUsage(ctx context.Context, id string, u TaskUsage) er
 func (s *fakeStore) SetTaskProofLines(ctx context.Context, id string, lines int) error {
 	t, ok := s.tasks[id]
 	if !ok {
-		return fmt.Errorf("task %s: %w", id, ErrNotFound)
+		return fmt.Errorf("task %s: %w", id, kernel.ErrNotFound)
 	}
 	t.Usage.ProofLines = lines
 	s.tasks[id] = t
@@ -1879,7 +1881,7 @@ func (s *fakeStore) EndFreezeCard(ctx context.Context, t Task, face, comment str
 func (s *fakeStore) ReopenFreezeCard(ctx context.Context, t Task, face, comment string, ask HumanAsk) (string, error) {
 	was, ok := s.tasks[t.ID]
 	if !ok || was.Status != "done" || was.Source != SourceFreezeCard {
-		return "", fmt.Errorf("freeze card %s: %w (not done, cannot open again)", t.ID, ErrNotFound)
+		return "", fmt.Errorf("freeze card %s: %w (not done, cannot open again)", t.ID, kernel.ErrNotFound)
 	}
 	c := was
 	c.Objective = face
@@ -1918,7 +1920,7 @@ func (s *fakeStore) ReopenFreezeCard(ctx context.Context, t Task, face, comment 
 func (s *fakeStore) FaceFreezeCard(ctx context.Context, taskID, face, info string, said Moments) error {
 	c := s.tasks[taskID]
 	if c.Source != SourceFreezeCard {
-		return fmt.Errorf("freeze card %s: %w", taskID, ErrNotFound)
+		return fmt.Errorf("freeze card %s: %w", taskID, kernel.ErrNotFound)
 	}
 	c.Objective, c.Moments = face, said.In(face)
 	s.tasks[taskID] = c
@@ -1931,7 +1933,7 @@ func (s *fakeStore) FaceFreezeCard(ctx context.Context, taskID, face, info strin
 func (s *fakeStore) AskFreezeCard(ctx context.Context, t Task, face string, ask HumanAsk) error {
 	was, ok := s.tasks[t.ID]
 	if !ok || was.Source != SourceFreezeCard {
-		return fmt.Errorf("freeze card %s: %w", t.ID, ErrNotFound)
+		return fmt.Errorf("freeze card %s: %w", t.ID, kernel.ErrNotFound)
 	}
 	c := was
 	c.Objective, c.Moments = face, ask.Q.Moments.In(face)
@@ -2193,7 +2195,7 @@ func (s *fakeStore) ToHuman(ctx context.Context, id int64) error {
 func (s *fakeStore) toHuman(ctx context.Context, id int64) error {
 	i := slices.IndexFunc(s.cases, func(c Case) bool { return c.ID == id && (c.Status == CaseOpen || c.Status == CaseAtHuman) })
 	if i < 0 {
-		return fmt.Errorf("live case %d: %w", id, ErrNotFound)
+		return fmt.Errorf("live case %d: %w", id, kernel.ErrNotFound)
 	}
 	if s.cases[i].Status == CaseAtHuman {
 		return nil
@@ -2210,7 +2212,7 @@ func (s *fakeStore) SetCaseFact(ctx context.Context, id int64, key, value string
 	defer s.casesMu.Unlock()
 	i := slices.IndexFunc(s.cases, func(c Case) bool { return c.ID == id && (c.Status == CaseOpen || c.Status == CaseAtHuman) })
 	if i < 0 {
-		return fmt.Errorf("live case %d: %w", id, ErrNotFound)
+		return fmt.Errorf("live case %d: %w", id, kernel.ErrNotFound)
 	}
 	facts := maps.Clone(s.cases[i].Facts)
 	if facts == nil {
@@ -2238,7 +2240,7 @@ func (s *fakeStore) setCaseFacts(ctx context.Context, id int64, facts map[string
 	}
 	i := slices.IndexFunc(s.cases, func(c Case) bool { return c.ID == id && (c.Status == CaseOpen || c.Status == CaseAtHuman) })
 	if i < 0 {
-		return fmt.Errorf("live case %d: %w", id, ErrNotFound)
+		return fmt.Errorf("live case %d: %w", id, kernel.ErrNotFound)
 	}
 	merged := maps.Clone(s.cases[i].Facts)
 	if merged == nil {
@@ -2263,7 +2265,7 @@ func (s *fakeStore) setCaseWake(ctx context.Context, id int64, rung int, on []st
 	}
 	i := slices.IndexFunc(s.cases, func(c Case) bool { return c.ID == id && (c.Status == CaseOpen || c.Status == CaseAtHuman) })
 	if i < 0 {
-		return fmt.Errorf("live case %d: %w", id, ErrNotFound)
+		return fmt.Errorf("live case %d: %w", id, kernel.ErrNotFound)
 	}
 	s.cases[i].OwnerRung, s.cases[i].WakeOn, s.cases[i].NextWakeAt = rung, nonNil(on), at
 	return nil
@@ -2406,7 +2408,7 @@ func (s *fakeStore) resolveCase(ctx context.Context, id int64, r CaseResolution,
 	s.resolved = append(s.resolved, id)
 	i := slices.IndexFunc(s.cases, func(c Case) bool { return c.ID == id })
 	if i < 0 {
-		return fmt.Errorf("case %d: %w", id, ErrNotFound)
+		return fmt.Errorf("case %d: %w", id, kernel.ErrNotFound)
 	}
 	comment, _ := toInt(r.Args["comment"])
 	copied := func(c Case) bool {
@@ -2448,7 +2450,7 @@ func (s *fakeStore) WithdrawCase(ctx context.Context, id int64, reason string) e
 func (s *fakeStore) withdrawCase(ctx context.Context, id int64, reason string) error {
 	i := slices.IndexFunc(s.cases, func(c Case) bool { return c.ID == id && (c.Status == CaseOpen || c.Status == CaseAtHuman) })
 	if i < 0 {
-		return fmt.Errorf("live case %d: %w", id, ErrNotFound)
+		return fmt.Errorf("live case %d: %w", id, kernel.ErrNotFound)
 	}
 	s.endCase(i, CaseWithdrawn, StepWithdrawn, CaseResolution{By: FactoryDecider, Rung: 0, Action: "withdraw", Reason: reason})
 	return nil
@@ -2476,7 +2478,7 @@ func (s *fakeStore) CaseByID(ctx context.Context, id int64) (Case, error) {
 func (s *fakeStore) caseByID(ctx context.Context, id int64) (Case, error) {
 	i := slices.IndexFunc(s.cases, func(c Case) bool { return c.ID == id })
 	if i < 0 {
-		return Case{}, fmt.Errorf("case %d: %w", id, ErrNotFound)
+		return Case{}, fmt.Errorf("case %d: %w", id, kernel.ErrNotFound)
 	}
 	return s.cases[i], nil
 }
@@ -2634,7 +2636,7 @@ func (s *fakeStore) ReconcileCases(ctx context.Context, repository string) (Case
 func (s *fakeStore) SetTaskRisk(ctx context.Context, id, class string) error {
 	t, ok := s.tasks[id]
 	if !ok {
-		return fmt.Errorf("task %s: %w", id, ErrNotFound)
+		return fmt.Errorf("task %s: %w", id, kernel.ErrNotFound)
 	}
 	t.RiskClass = class
 	s.tasks[id] = t
@@ -2644,7 +2646,7 @@ func (s *fakeStore) SetTaskRisk(ctx context.Context, id, class string) error {
 func (s *fakeStore) SetTaskAlertFingerprint(ctx context.Context, id, fingerprint string) error {
 	t, ok := s.tasks[id]
 	if !ok {
-		return fmt.Errorf("task %s: %w", id, ErrNotFound)
+		return fmt.Errorf("task %s: %w", id, kernel.ErrNotFound)
 	}
 	t.AlertFingerprint = fingerprint
 	s.tasks[id] = t
@@ -2654,7 +2656,7 @@ func (s *fakeStore) SetTaskAlertFingerprint(ctx context.Context, id, fingerprint
 func (s *fakeStore) SetTaskImage(ctx context.Context, id, digest string, egress []string) error {
 	t, ok := s.tasks[id]
 	if !ok {
-		return fmt.Errorf("task %s: %w", id, ErrNotFound)
+		return fmt.Errorf("task %s: %w", id, kernel.ErrNotFound)
 	}
 	t.ImageDigest, t.ImageEgress = digest, slices.Clone(egress)
 	s.tasks[id] = t
@@ -2664,7 +2666,7 @@ func (s *fakeStore) SetTaskImage(ctx context.Context, id, digest string, egress 
 func (s *fakeStore) SetTaskImageName(ctx context.Context, id, image string) error {
 	t, ok := s.tasks[id]
 	if !ok {
-		return fmt.Errorf("task %s: %w", id, ErrNotFound)
+		return fmt.Errorf("task %s: %w", id, kernel.ErrNotFound)
 	}
 	t.Image = image
 	s.tasks[id] = t
@@ -2674,7 +2676,7 @@ func (s *fakeStore) SetTaskImageName(ctx context.Context, id, image string) erro
 func (s *fakeStore) SetObjective(ctx context.Context, id, objective string) error {
 	t, ok := s.tasks[id]
 	if !ok {
-		return fmt.Errorf("task %s: %w", id, ErrNotFound)
+		return fmt.Errorf("task %s: %w", id, kernel.ErrNotFound)
 	}
 	t.Objective = objective
 	s.tasks[id] = t
@@ -2722,7 +2724,7 @@ func (s *fakeStore) OpenToolCard(ctx context.Context, repository, target string)
 func (s *fakeStore) SetTaskMergeCommit(ctx context.Context, id, commit string) error {
 	t, ok := s.tasks[id]
 	if !ok {
-		return fmt.Errorf("task %s: %w", id, ErrNotFound)
+		return fmt.Errorf("task %s: %w", id, kernel.ErrNotFound)
 	}
 	if t.MergeCommit == "" {
 		t.MergeCommit = commit
@@ -2774,7 +2776,7 @@ func (s *fakeStore) DecideApproval(ctx context.Context, id int64, kind, status, 
 			return nil
 		}
 	}
-	return ErrNotFound
+	return kernel.ErrNotFound
 }
 
 func (s *fakeStore) UndecideApproval(ctx context.Context, id int64, reason string) error {
@@ -3161,7 +3163,7 @@ func (s *fakeStore) RoutineRunFiled(ctx context.Context, project, routine string
 			return nil
 		}
 	}
-	return fmt.Errorf("routine run %s/%s #%d: %w", project, routine, run, ErrNotFound)
+	return fmt.Errorf("routine run %s/%s #%d: %w", project, routine, run, kernel.ErrNotFound)
 }
 
 func (s *fakeStore) EndRoutineRun(ctx context.Context, project, routine string, run int, outcome, note, taskID string, issue int64, costEUR float64) error {
@@ -3172,7 +3174,7 @@ func (s *fakeStore) EndRoutineRun(ctx context.Context, project, routine string, 
 			return nil
 		}
 	}
-	return fmt.Errorf("routine run %s/%s #%d: %w", project, routine, run, ErrNotFound)
+	return fmt.Errorf("routine run %s/%s #%d: %w", project, routine, run, kernel.ErrNotFound)
 }
 
 func (s *fakeStore) RepointRoutineRun(ctx context.Context, taskID, newTaskID string, issue int64) error {
@@ -3202,7 +3204,7 @@ func (s *fakeStore) EndBumpRun(ctx context.Context, project, routine string, run
 	runs := s.routineRuns[key]
 	i := slices.IndexFunc(runs, func(r RoutineRun) bool { return r.Run == run })
 	if i < 0 {
-		return false, fmt.Errorf("routine run %s/%s #%d: %w", project, routine, run, ErrNotFound)
+		return false, fmt.Errorf("routine run %s/%s #%d: %w", project, routine, run, kernel.ErrNotFound)
 	}
 	if !runs[i].Ended.IsZero() {
 		return false, nil
@@ -3221,7 +3223,7 @@ func (s *fakeStore) SetBumpLoopRun(ctx context.Context, project, routine string,
 		runs[i].LoopWorkflowID, runs[i].LoopRunID = workflowID, runID
 		return nil
 	}
-	return fmt.Errorf("routine run %s/%s #%d: %w", project, routine, run, ErrNotFound)
+	return fmt.Errorf("routine run %s/%s #%d: %w", project, routine, run, kernel.ErrNotFound)
 }
 
 func (s *fakeStore) BumpRunsInFlight(ctx context.Context) ([]RoutineRun, error) {
@@ -3380,7 +3382,7 @@ func (s *fakeStore) SetAlertTask(ctx context.Context, id int64, taskID string, d
 			return nil
 		}
 	}
-	return ErrNotFound
+	return kernel.ErrNotFound
 }
 
 func (s *fakeStore) ResolveAlert(ctx context.Context, id int64, kind, verdict, by string, detail map[string]any) error {
@@ -3399,7 +3401,7 @@ func (s *fakeStore) ResolveAlert(ctx context.Context, id int64, kind, verdict, b
 			return nil
 		}
 	}
-	return fmt.Errorf("open gate_bound alert: %w", ErrNotFound)
+	return fmt.Errorf("open gate_bound alert: %w", kernel.ErrNotFound)
 }
 
 func (s *fakeStore) SetAskFace(ctx context.Context, t Task, caseID int64, facts, face map[string]any) error {
@@ -3409,7 +3411,7 @@ func (s *fakeStore) SetAskFace(ctx context.Context, t Task, caseID int64, facts,
 	if !ok || !slices.ContainsFunc(s.cases, func(c Case) bool {
 		return c.ID == caseID && c.TaskID == t.ID && (c.Status == CaseOpen || c.Status == CaseAtHuman)
 	}) {
-		return fmt.Errorf("task %s or case %d: %w", t.ID, caseID, ErrNotFound)
+		return fmt.Errorf("task %s or case %d: %w", t.ID, caseID, kernel.ErrNotFound)
 	}
 	// a failed write leaves the card, the case and the row as they were,
 	// as the store's one transaction does
@@ -3431,7 +3433,7 @@ func (s *fakeStore) CloseClearedCard(ctx context.Context, alertID int64, taskID,
 	open := slices.ContainsFunc(s.alerts, func(a Alert) bool { return a.ID == alertID && a.Kind == AlertSigNoz && a.Verdict == "" })
 	s.alertsMu.Unlock()
 	if !ok || !slices.Contains(humanCardWaits, t.Status) || !open {
-		return fmt.Errorf("task %s or alert %d: %w", taskID, alertID, ErrNotFound)
+		return fmt.Errorf("task %s or alert %d: %w", taskID, alertID, kernel.ErrNotFound)
 	}
 	if err := s.ResolveAlert(ctx, alertID, AlertSigNoz, VerdictUnjudged, FactoryDecider, map[string]any{"closed": "cleared"}); err != nil {
 		return err
@@ -3484,7 +3486,7 @@ func (s *fakeStore) MergeAlertDetail(ctx context.Context, id int64, detail map[s
 			return nil
 		}
 	}
-	return ErrNotFound
+	return kernel.ErrNotFound
 }
 
 func (s *fakeStore) JudgeTaskAlerts(ctx context.Context, taskID, kind, verdict, by string) error {
@@ -3681,7 +3683,7 @@ func TestPGStore(t *testing.T) {
 	if got, _, _ := s.Task(ctx, "t1"); got.Usage != usage {
 		t.Fatalf("usage = %+v, want %+v", got.Usage, usage)
 	}
-	if err := s.SetTaskUsage(ctx, "nope", usage); !errors.Is(err, ErrNotFound) {
+	if err := s.SetTaskUsage(ctx, "nope", usage); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("SetTaskUsage unknown task = %v, want ErrNotFound", err)
 	}
 	// the console's Extend raises columns the workflow's snapshot leaves:
@@ -3712,7 +3714,7 @@ func TestPGStore(t *testing.T) {
 	if got, _, _ := s.Task(ctx, "t1"); got.Usage != raised {
 		t.Fatalf("usage after the proof lines and a snapshot = %+v, want %+v", got.Usage, raised)
 	}
-	if err := s.SetTaskProofLines(ctx, "nope", 300); !errors.Is(err, ErrNotFound) {
+	if err := s.SetTaskProofLines(ctx, "nope", 300); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("SetTaskProofLines unknown task = %v, want ErrNotFound", err)
 	}
 	if err := s.ResetTaskUsage(ctx, "t1"); err != nil {
@@ -3897,7 +3899,7 @@ func TestPGStore(t *testing.T) {
 		n != 3 || math.Abs(last-2e-9) > 1e-12 {
 		t.Fatalf("after 2e-9: %d settlement rows, last %v (%v); want 3, 2e-9", n, last, err)
 	}
-	if _, err := s.SettleSpend(ctx, "nope", 1); !errors.Is(err, ErrNotFound) {
+	if _, err := s.SettleSpend(ctx, "nope", 1); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("SettleSpend of an unknown task = %v, want ErrNotFound", err)
 	}
 	// the final settlement: a task past the window, two
@@ -3930,7 +3932,7 @@ func TestPGStore(t *testing.T) {
 	if ids, err := s.UnsettledTasks(ctx, 2*time.Hour); err != nil || !reflect.DeepEqual(ids, []string{"s-old"}) {
 		t.Fatalf("unsettled after the final settlement = (%v, %v), want [s-old]", ids, err)
 	}
-	if _, err := s.SettleSpendFinal(ctx, "s-cut", 0.1); !errors.Is(err, ErrNotFound) {
+	if _, err := s.SettleSpendFinal(ctx, "s-cut", 0.1); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("a second final settlement = %v, want ErrNotFound (settled once)", err)
 	}
 	// LiteLLM's figure equal to the booked spend marks the task settled with no row
@@ -4321,13 +4323,13 @@ func TestPGStoreApprovals(t *testing.T) {
 		t.Fatalf("approved = %+v", approved)
 	}
 	// the console decides one pending request of its kind, once
-	if err := s.DecideApproval(ctx, res, "merge", "denied", "sebastian", "wrong kind"); !errors.Is(err, ErrNotFound) {
+	if err := s.DecideApproval(ctx, res, "merge", "denied", "sebastian", "wrong kind"); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("deciding a resource request as a merge: %v", err)
 	}
 	if err := s.DecideApproval(ctx, res, "resource", "denied", "sebastian", "too big"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DecideApproval(ctx, res, "resource", "approved", "sebastian", "changed my mind"); !errors.Is(err, ErrNotFound) {
+	if err := s.DecideApproval(ctx, res, "resource", "approved", "sebastian", "changed my mind"); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("a decided request was decided again: %v", err)
 	}
 	denied, _ = s.ApprovalRequests(ctx, "denied")
@@ -4584,7 +4586,7 @@ func TestPGStoreIntakeAuto(t *testing.T) {
 	if err := s.SetAgentRepro(ctx, "t-w", answers.ReproAnswer{NotReproduced: "the cache key"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetAgentRepro(ctx, "t-none", answers.ReproAnswer{NotReproduced: "x"}); !errors.Is(err, ErrNotFound) {
+	if err := s.SetAgentRepro(ctx, "t-none", answers.ReproAnswer{NotReproduced: "x"}); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("the filing of an unknown task = %v, want ErrNotFound", err)
 	}
 	if err := s.TransitionTask(ctx, "t-w", []string{"queued"}, "waiting-poster"); err != nil {
@@ -4843,7 +4845,7 @@ func TestPGStoreProverRows(t *testing.T) {
 		t.Fatalf("rows = %+v, %v; want\n%+v", rows, err, []PlanProof{hold, crit})
 	}
 	if err := s.FilePlanProofs(ctx, "t-plan", []PlanProof{{Idx: 9, Origin: ProofOriginHoldout, State: ProofFiled, Path: "p_test.go", Suite: "./p",
-		Name: "TestP", Code: "package p"}}); !errors.Is(err, ErrNotFound) {
+		Name: "TestP", Code: "package p"}}); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("a filing of no such hold-out = %v, want ErrNotFound", err)
 	}
 	if err := s.StorePlanProofs(ctx, "t-plan"); err != nil {
@@ -5002,7 +5004,7 @@ func TestPGStoreConfigRejectedAlert(t *testing.T) {
 	if err != nil || !ok || a.ID != rejected || a.Verdict != "" || a.TaskID != "t-cfg" || a.Detail["issue"] != float64(41) || a.Detail["commit"] != "c1" {
 		t.Fatalf("config_rejected by fingerprint: %+v %v %v, want row %d open on t-cfg", a, ok, err, rejected)
 	}
-	if err := s.ResolveAlert(ctx, rejected, AlertGateBound, VerdictReal, "factoryd", nil); !errors.Is(err, ErrNotFound) {
+	if err := s.ResolveAlert(ctx, rejected, AlertGateBound, VerdictReal, "factoryd", nil); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("resolve as another kind = %v, want ErrNotFound", err)
 	}
 	if err := s.ResolveAlert(ctx, rejected, AlertConfigRejected, VerdictReal, "factoryd", map[string]any{"fixed_by": "c2"}); err != nil {
@@ -5723,7 +5725,7 @@ func (s *fakeStore) ClosePlanWithWaivers(ctx context.Context, plan, by string, p
 	t, ok := s.tasks[plan]
 	switch _, stands := s.closed[plan]; {
 	case !ok:
-		return ErrNotFound
+		return kernel.ErrNotFound
 	case !ClosablePlan(t):
 		return ErrNotDonePlan
 	case stands:
@@ -5840,7 +5842,7 @@ func (s *fakeStore) AnswerPlanQuestion(ctx context.Context, id string, revision,
 	qs := s.questions[k]
 	switch {
 	case idx < 1 || idx > len(qs):
-		return ErrNotFound
+		return kernel.ErrNotFound
 	case s.planAnswered(k, idx-1):
 		return ErrAnswered
 	}
@@ -5854,7 +5856,7 @@ func (s *fakeStore) AnswerPlanQuestions(ctx context.Context, id string, revision
 	for _, a := range answers {
 		switch {
 		case a.Idx < 1 || a.Idx > len(qs):
-			return ErrNotFound
+			return kernel.ErrNotFound
 		case s.planAnswered(k, a.Idx-1):
 			return ErrAnswered
 		}
@@ -5954,7 +5956,7 @@ func (s *fakeStore) FilePlanProofs(ctx context.Context, id string, filed []PlanP
 		})
 		switch {
 		case i < 0 && pp.Origin == ProofOriginHoldout:
-			return fmt.Errorf("hold-out %d of %s: %w", pp.Idx, id, ErrNotFound)
+			return fmt.Errorf("hold-out %d of %s: %w", pp.Idx, id, kernel.ErrNotFound)
 		case i < 0:
 			pp.Idx = 1
 			for _, h := range rows {
@@ -5982,7 +5984,7 @@ func (s *fakeStore) JudgePlanProofs(ctx context.Context, id string, judged []Pla
 	for _, pp := range judged {
 		i := slices.IndexFunc(s.proofs[id], func(h PlanProof) bool { return h.Idx == pp.Idx })
 		if i < 0 {
-			return fmt.Errorf("proof %d of %s: %w", pp.Idx, id, ErrNotFound)
+			return fmt.Errorf("proof %d of %s: %w", pp.Idx, id, kernel.ErrNotFound)
 		}
 		h := &s.proofs[id][i]
 		h.Judgment, h.Blocker, h.JudgmentReason, h.Recommendation, h.Flag = pp.Judgment, pp.Blocker, pp.JudgmentReason, pp.Recommendation, pp.Flag
@@ -6081,7 +6083,7 @@ func TestPGStoreRaiseTaskBudget(t *testing.T) {
 	if got, _, _ := s.Task(ctx, "t-c"); got.BudgetEUR != 2.5 || got.SpentEUR != 1.83 {
 		t.Fatalf("after the raise: budget %v spent %v, want 2.5 and 1.83", got.BudgetEUR, got.SpentEUR)
 	}
-	if _, _, err := s.RaiseTaskBudget(ctx, "nope", 1); !errors.Is(err, ErrNotFound) {
+	if _, _, err := s.RaiseTaskBudget(ctx, "nope", 1); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("raise of no task = %v, want ErrNotFound", err)
 	}
 }
@@ -6783,7 +6785,7 @@ func (s *fakeStore) WaitCaseStep(_ context.Context, id int64, found string) erro
 			return nil
 		}
 	}
-	return ErrNotFound
+	return kernel.ErrNotFound
 }
 
 // ProviderWaits lists the rung-2 steps in progress of the repositories

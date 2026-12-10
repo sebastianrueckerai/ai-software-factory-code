@@ -26,6 +26,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -1275,7 +1276,7 @@ func (r *Runner) RunSession(ctx context.Context, in SessionInput) (SessionResult
 	} else if ok {
 		phase, _, _, perr := r.kube.PodStatus(ctx, l.Namespace, l.Pod)
 		switch {
-		case perr != nil && !errors.Is(perr, ErrNotFound):
+		case perr != nil && !errors.Is(perr, kernel.ErrNotFound):
 			// an unknown status is no dead pod: nothing is deleted or
 			// revoked, and the activity runs again
 			return SessionResult{}, named("pod status", perr)
@@ -1296,7 +1297,7 @@ func (r *Runner) RunSession(ctx context.Context, in SessionInput) (SessionResult
 			// pod runs, so it is no dead pod either
 			return SessionResult{}, named("pod status", fmt.Errorf("pod %s is in phase %q", l.Pod, phase))
 		default:
-			if errors.Is(perr, ErrNotFound) && l.Activity == s.activity {
+			if errors.Is(perr, kernel.ErrNotFound) && l.Activity == s.activity {
 				// the pod this activity ran went while factoryd was away
 				last := ""
 				if s.startRef != s.base {
@@ -1612,7 +1613,7 @@ func (r *Runner) startRef(ctx context.Context, t *Task, repo Repo, given string)
 	switch {
 	case err == nil:
 		return head, nil
-	case !errors.Is(err, ErrNotFound):
+	case !errors.Is(err, kernel.ErrNotFound):
 		return "", fmt.Errorf("branch head: %w", err)
 	case given != "":
 		return given, nil
@@ -1651,7 +1652,7 @@ func (r *Runner) reattachStart(ctx context.Context, t Task, repo Repo, l LiveSes
 	fork := r.forgejo.Fork(repo)
 	head, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, taskBranch(t))
 	switch {
-	case errors.Is(err, ErrNotFound):
+	case errors.Is(err, kernel.ErrNotFound):
 		return start, landed, nil
 	case err != nil:
 		return "", nil, fmt.Errorf("branch head: %w", err)
@@ -2410,7 +2411,7 @@ func (r *Runner) copyUpstreamHead(ctx context.Context, repo, holder Repo, base, 
 	changed := false
 	for _, p := range upstreamHeadFiles {
 		now, err := r.forgejo.FileAt(ctx, holder.Owner, holder.Name, head, p)
-		if errors.Is(err, ErrNotFound) {
+		if errors.Is(err, kernel.ErrNotFound) {
 			if p == upstreamImagesPath {
 				return nil, false, nil
 			}
@@ -2421,7 +2422,7 @@ func (r *Runner) copyUpstreamHead(ctx context.Context, repo, holder Repo, base, 
 			return nil, false, err
 		}
 		was, err := r.forgejo.FileAt(ctx, repo.Owner, repo.Name, base, p)
-		if err != nil && !errors.Is(err, ErrNotFound) {
+		if err != nil && !errors.Is(err, kernel.ErrNotFound) {
 			return nil, false, err
 		}
 		changed = changed || !bytes.Equal(was, now)
@@ -3296,7 +3297,7 @@ func (r *Runner) branchHead(ctx context.Context, t Task, repo Repo) (string, err
 	fork := r.forgejo.Fork(repo)
 	head, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, taskBranch(t))
 	switch {
-	case errors.Is(err, ErrNotFound):
+	case errors.Is(err, kernel.ErrNotFound):
 		return "", nil
 	case err != nil:
 		return "", fmt.Errorf("branch head: %w", err)
@@ -3912,7 +3913,7 @@ func (r *Runner) closeTaskPullRequest(ctx context.Context, repo Repo, t Task, ms
 	var pr *PullRequestRef
 	if t.PRNumber != 0 {
 		state, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, t.PRNumber)
-		if errors.Is(err, ErrNotFound) {
+		if errors.Is(err, kernel.ErrNotFound) {
 			return nil
 		}
 		if err != nil {

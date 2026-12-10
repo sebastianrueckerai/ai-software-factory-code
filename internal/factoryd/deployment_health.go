@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 const (
@@ -459,7 +461,7 @@ func DeploymentHealthText(ctx context.Context, r DeploymentHealthReader, p Proje
 		switch {
 		case err == nil:
 			return h.Text(), nil
-		case errors.Is(err, ErrNotFound):
+		case errors.Is(err, kernel.ErrNotFound):
 		case failed != nil:
 		case errors.Is(err, ErrForbidden):
 			failed = refuse(http.StatusForbidden, "factoryd may not read pods and events in namespace %s: bind ClusterRole factoryd-health to ServiceAccount factory/factoryd there", ns)

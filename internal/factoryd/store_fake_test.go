@@ -6,6 +6,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // A card holds no work slot while its approval waits for a human or it waits on a
@@ -236,7 +238,7 @@ func TestACardEndsClosedWithWhy(t *testing.T) {
 			if err := s.TransitionTask(ctx, "t-a", []string{"failed"}, "closed"); err == nil {
 				t.Fatal("TransitionTask moved the card to closed")
 			}
-			if err := s.EndClosed(ctx, "t-a", []string{"running"}, "closed by sebastian"); !errors.Is(err, ErrNotFound) {
+			if err := s.EndClosed(ctx, "t-a", []string{"running"}, "closed by sebastian"); !errors.Is(err, kernel.ErrNotFound) {
 				t.Fatalf("EndClosed from running = %v, want ErrNotFound", err)
 			}
 			if got, _, _ := s.Task(ctx, "t-a"); got.Status != "failed" || got.ClosingReason != "" {

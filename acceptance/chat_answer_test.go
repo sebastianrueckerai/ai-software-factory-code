@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -107,7 +108,7 @@ func (a *AcceptanceRig) CaseOf(t *testing.T, caseID int64) (factoryd.Case, error
 			}
 		}
 	}
-	return factoryd.Case{}, fmt.Errorf("case %d: %w", caseID, factoryd.ErrNotFound)
+	return factoryd.Case{}, fmt.Errorf("case %d: %w", caseID, kernel.ErrNotFound)
 }
 
 // OpenCases reads taskID's open cases (OpenCasesOf): the cases the

@@ -18,6 +18,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 )
@@ -522,7 +523,7 @@ func newFakeKube() *fakeKube { return &fakeKube{} }
 func (k *fakeKube) CreateNamespace(context.Context, string, map[string]string) error { return nil }
 
 func (k *fakeKube) DeleteNamespace(ctx context.Context, name string) error {
-	return factoryd.ErrNotFound
+	return kernel.ErrNotFound
 }
 
 func (k *fakeKube) NamespacesByLabel(context.Context, string, string) ([]string, error) {
@@ -540,7 +541,7 @@ func (k *fakeKube) CreateSecret(context.Context, string, string, string, map[str
 }
 
 func (k *fakeKube) GetSecretData(context.Context, string, string) (map[string]string, error) {
-	return nil, factoryd.ErrNotFound
+	return nil, kernel.ErrNotFound
 }
 
 func (k *fakeKube) CreateCiliumNetworkPolicy(context.Context, string, string, map[string]any) error {
@@ -552,7 +553,7 @@ func (k *fakeKube) ApplyCiliumNetworkPolicy(context.Context, string, string, map
 }
 
 func (k *fakeKube) CiliumNetworkPolicySpec(context.Context, string, string) (map[string]any, error) {
-	return nil, factoryd.ErrNotFound
+	return nil, kernel.ErrNotFound
 }
 
 func (k *fakeKube) Create(context.Context, string, map[string]any) error { return nil }
@@ -563,18 +564,18 @@ func (k *fakeKube) NodeStorage(context.Context) ([]factoryd.NodeStorage, []facto
 	return []factoryd.NodeStorage{{Name: "n1", Allocatable: 1 << 50}}, nil, nil
 }
 
-func (k *fakeKube) DeletePod(context.Context, string, string) error { return factoryd.ErrNotFound }
+func (k *fakeKube) DeletePod(context.Context, string, string) error { return kernel.ErrNotFound }
 
 func (k *fakeKube) PodStatus(context.Context, string, string) (string, int32, factoryd.PodWait, error) {
-	return "", -1, factoryd.PodWait{}, factoryd.ErrNotFound
+	return "", -1, factoryd.PodWait{}, kernel.ErrNotFound
 }
 
 func (k *fakeKube) PodIP(context.Context, string, string) (string, error) {
-	return "", factoryd.ErrNotFound
+	return "", kernel.ErrNotFound
 }
 
 func (k *fakeKube) PodEnv(context.Context, string, string, string) (map[string]string, error) {
-	return nil, factoryd.ErrNotFound
+	return nil, kernel.ErrNotFound
 }
 
 func (k *fakeKube) PodInitFinished(context.Context, string, string) (time.Time, bool, error) {
@@ -582,15 +583,15 @@ func (k *fakeKube) PodInitFinished(context.Context, string, string) (time.Time, 
 }
 
 func (k *fakeKube) PodLog(context.Context, string, string) (io.ReadCloser, error) {
-	return nil, factoryd.ErrNotFound
+	return nil, kernel.ErrNotFound
 }
 
 func (k *fakeKube) PodDiagnosis(context.Context, string, string) (factoryd.PodDiagnosis, error) {
-	return factoryd.PodDiagnosis{}, factoryd.ErrNotFound
+	return factoryd.PodDiagnosis{}, kernel.ErrNotFound
 }
 
 func (k *fakeKube) PodLogTail(context.Context, string, string, int) (string, error) {
-	return "", factoryd.ErrNotFound
+	return "", kernel.ErrNotFound
 }
 
 func (k *fakeKube) NewestPodEvent(context.Context, string, string) (string, error) {
@@ -602,7 +603,7 @@ func (k *fakeKube) PodEvents(context.Context, string, string) ([]factoryd.PodEve
 }
 
 func (k *fakeKube) NodeState(context.Context, string) (factoryd.NodeState, error) {
-	return factoryd.NodeState{}, factoryd.ErrNotFound
+	return factoryd.NodeState{}, kernel.ErrNotFound
 }
 
 func (k *fakeKube) Nodes(context.Context) ([]factoryd.NodeState, error) { return nil, nil }
@@ -630,7 +631,7 @@ func (k *fakeKube) ScheduledBackups(context.Context, string) ([]factoryd.CronJob
 }
 
 func (k *fakeKube) Deployment(ctx context.Context, namespace, name string) (factoryd.Deployment, error) {
-	return factoryd.Deployment{}, factoryd.ErrNotFound
+	return factoryd.Deployment{}, kernel.ErrNotFound
 }
 
 // settle waits for the rung 1 conversations the rig launched, through the

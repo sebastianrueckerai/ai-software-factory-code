@@ -15,6 +15,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
@@ -856,7 +857,7 @@ func (s *CISpawner) reconcile(ctx context.Context, repos []CIRepo, st *runnerSta
 			continue // teardown already took it; no read, not live
 		}
 		phase, _, wait, err := s.kube.PodStatus(ctx, ns.Name, ciPodName)
-		if err != nil && !errors.Is(err, ErrNotFound) {
+		if err != nil && !errors.Is(err, kernel.ErrNotFound) {
 			log.Printf("ci spawner: reconcile %s status: %v", ns.Name, err)
 			st.unread = true
 			live++
@@ -932,7 +933,7 @@ func (s *CISpawner) recordDeath(ctx context.Context, ns, phase string, gone bool
 	rctx, cancel := context.WithTimeout(ctx, s.deathBound)
 	defer cancel()
 	data, err := s.kube.GetSecretData(rctx, ns, ciSecretName)
-	if err != nil && !errors.Is(err, ErrNotFound) {
+	if err != nil && !errors.Is(err, kernel.ErrNotFound) {
 		log.Printf("ci spawner: %s: read the runner registration for its death: %v", ns, err)
 	}
 	runner := data["uuid"]
@@ -1086,7 +1087,7 @@ func (s *CISpawner) teardown(ctx context.Context, ns string, repos []CIRepo) {
 				log.Printf("ci spawner: delete runner registration for %s: %v", ns, err)
 			}
 		}
-	case errors.Is(err, ErrNotFound):
+	case errors.Is(err, kernel.ErrNotFound):
 		// no registration secret was ever written; nothing to deregister
 	default:
 		log.Printf("ci spawner: read registration secret for %s: %v", ns, err)
@@ -1097,7 +1098,7 @@ func (s *CISpawner) teardown(ctx context.Context, ns string, repos []CIRepo) {
 			log.Printf("ci spawner: release build vm of %s: %v", ns, err)
 		}
 	}
-	if err := s.kube.DeleteNamespace(ctx, ns); err != nil && !errors.Is(err, ErrNotFound) {
+	if err := s.kube.DeleteNamespace(ctx, ns); err != nil && !errors.Is(err, kernel.ErrNotFound) {
 		log.Printf("ci spawner: delete namespace %s: %v", ns, err)
 	}
 	deleteReleasedCaches(ctx, s.kube)
@@ -1190,7 +1191,7 @@ func createFactorydNamespace(ctx context.Context, kube Kube, factoryNamespace, n
 			"subjects": []any{map[string]any{"kind": "ServiceAccount", "name": "factoryd", "namespace": factoryNamespace}},
 		})
 	}); err != nil && !errors.Is(err, ErrAlreadyExists) {
-		if derr := kube.DeleteNamespace(ctx, ns); derr != nil && !errors.Is(derr, ErrNotFound) {
+		if derr := kube.DeleteNamespace(ctx, ns); derr != nil && !errors.Is(derr, kernel.ErrNotFound) {
 			log.Printf("delete namespace %s without its role binding: %v", ns, derr)
 		}
 		return fmt.Errorf("setup role binding: %w", err)

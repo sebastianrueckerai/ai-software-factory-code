@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // The bot, a write collaborator of a private repository whose main is protected,
@@ -206,7 +208,7 @@ func TestCopyBranchOnFork(t *testing.T) {
 	if err := bot.CopyBranch(ctx, fork, "factory/t-gone", "factory/t-x"); err != nil {
 		t.Fatalf("copy of a missing branch: %v, want nothing done", err)
 	}
-	if _, err := bot.BranchHeadSHA(ctx, fork.Owner, fork.Name, "factory/t-x"); !errors.Is(err, ErrNotFound) {
+	if _, err := bot.BranchHeadSHA(ctx, fork.Owner, fork.Name, "factory/t-x"); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("factory/t-x after copying a missing branch: %v, want not found", err)
 	}
 }

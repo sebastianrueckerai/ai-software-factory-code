@@ -30,6 +30,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/console"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	gwpack "github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -563,7 +564,7 @@ func (a *acceptApprovals) ApprovalRequests(_ context.Context, status string) ([]
 }
 
 func (a *acceptApprovals) DecideApproval(_ context.Context, _ int64, _, _, _, _ string) error {
-	return factoryd.ErrNotFound
+	return kernel.ErrNotFound
 }
 
 type acceptProjects struct{ rows []factoryd.Project }

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -1469,7 +1470,7 @@ type fakeFlux map[string]FluxState
 func (f fakeFlux) KustomizationState(_ context.Context, namespace, name string) (FluxState, error) {
 	s, ok := f[namespace+"/"+name]
 	if !ok {
-		return FluxState{}, ErrNotFound
+		return FluxState{}, kernel.ErrNotFound
 	}
 	return s, nil
 }
@@ -1981,7 +1982,7 @@ func TestAClearedAlertAlreadyJudgedKeepsItsCard(t *testing.T) {
 	if err := r.store.ResolveAlert(context.Background(), row.ID, AlertSigNoz, VerdictReal, "sebastian", nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.store.CloseClearedCard(context.Background(), row.ID, task.ID, "The alert cleared."); !errors.Is(err, ErrNotFound) {
+	if err := r.store.CloseClearedCard(context.Background(), row.ID, task.ID, "The alert cleared."); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("err = %v, want ErrNotFound", err)
 	}
 	if got := r.store.tasks[task.ID].Status; got != "waiting-human" {
@@ -2269,7 +2270,7 @@ func (f *fakeJobs) CronJobUID(_ context.Context, namespace, name string) (string
 	if uid, ok := f.uids[namespace+"/"+name]; ok {
 		return uid, nil
 	}
-	return "", ErrNotFound
+	return "", kernel.ErrNotFound
 }
 
 func (f *fakeJobs) Jobs(_ context.Context, namespace string) ([]JobState, error) {

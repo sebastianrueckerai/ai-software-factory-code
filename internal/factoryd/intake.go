@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
@@ -1573,7 +1574,7 @@ func (in *Intake) finishHumanTask(ctx context.Context, t Task, final, why, close
 	} else {
 		err = in.Store.TransitionTask(ctx, t.ID, humanCardWaits, final)
 	}
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, kernel.ErrNotFound) {
 		return nil
 	} else if err != nil {
 		return err

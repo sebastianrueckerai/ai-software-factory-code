@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // Roadmap 272: remove-project, register's inverse. The removal of
@@ -230,7 +232,7 @@ func (run *removalRun) exportOff(ctx context.Context, repo Repo, dry bool) {
 	rem := run.rem
 	pms, err := rem.Forgejo.PushMirrors(ctx, repo)
 	switch {
-	case errors.Is(err, ErrNotFound): // the repository is already gone
+	case errors.Is(err, kernel.ErrNotFound): // the repository is already gone
 		run.line("github export", Gone)
 		return
 	case run.fail("github export", err):
@@ -463,7 +465,7 @@ func (f *Forgejo) AdminPackages(ctx context.Context, a AdminAuth, owner, q strin
 // admin; one already gone is no error.
 func (f *Forgejo) AdminDeletePackage(ctx context.Context, a AdminAuth, owner string, p PackageVersion) error {
 	path := fmt.Sprintf("/api/v1/packages/%s/%s/%s/%s", url.PathEscape(owner), url.PathEscape(p.Type), url.PathEscape(p.Name), url.PathEscape(p.Version))
-	if _, err := f.adminCall(a)(ctx, http.MethodDelete, path, nil, http.StatusNoContent); err != nil && !errors.Is(err, ErrNotFound) {
+	if _, err := f.adminCall(a)(ctx, http.MethodDelete, path, nil, http.StatusNoContent); err != nil && !errors.Is(err, kernel.ErrNotFound) {
 		return err
 	}
 	return nil
@@ -474,7 +476,7 @@ func (f *Forgejo) AdminDeletePackage(ctx context.Context, a AdminAuth, owner str
 // none.
 func (f *Forgejo) AdminDeletePackages(ctx context.Context, a AdminAuth, owner, q string, drop func(PackageVersion) bool) (int, error) {
 	pkgs, err := f.AdminPackages(ctx, a, owner, q)
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, kernel.ErrNotFound) {
 		return 0, nil
 	}
 	if err != nil {
@@ -498,7 +500,7 @@ func (f *Forgejo) AdminDeletePackages(ctx context.Context, a AdminAuth, owner, q
 func (f *Forgejo) adminDeletePath(ctx context.Context, a AdminAuth, path string) (Change, error) {
 	call := f.adminCall(a)
 	_, err := call(ctx, http.MethodDelete, path, nil, http.StatusNoContent)
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, kernel.ErrNotFound) {
 		return Gone, nil
 	}
 	if err != nil {
@@ -540,7 +542,7 @@ func (f *Forgejo) AdminDeleteTokens(ctx context.Context, a AdminAuth, user, name
 			continue
 		}
 		if _, err := call(ctx, http.MethodDelete, fmt.Sprintf("/api/v1/users/%s/tokens/%d?sudo=%s",
-			url.PathEscape(user), t.ID, url.QueryEscape(user)), nil, http.StatusNoContent); err != nil && !errors.Is(err, ErrNotFound) {
+			url.PathEscape(user), t.ID, url.QueryEscape(user)), nil, http.StatusNoContent); err != nil && !errors.Is(err, kernel.ErrNotFound) {
 			return n, err
 		}
 		n++

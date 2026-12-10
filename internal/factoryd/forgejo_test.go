@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -714,7 +715,7 @@ func TestForgejoWorkflowTreeEntriesPagesATruncatedListing(t *testing.T) {
 	if got, err := f.WorkflowTreeEntries(ctx, "sf", "r", "c2"); err != nil || len(got) != 0 {
 		t.Fatalf("c2 = (%v, %v), want none", got, err)
 	}
-	if _, err := f.WorkflowTreeEntries(ctx, "sf", "r", "c3"); !errors.Is(err, ErrNotFound) {
+	if _, err := f.WorkflowTreeEntries(ctx, "sf", "r", "c3"); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("c3 = %v, want ErrNotFound: a commit Forgejo does not have", err)
 	}
 	// a listing that ends short of its total names no entry for sure
@@ -850,7 +851,7 @@ func TestForgejoClientErrorsAreRefusals(t *testing.T) {
 	f := &Forgejo{BaseURL: srv.URL, BotUser: "factory-agent", BotPassword: "bot-pw"}
 	for code, want := range map[int]error{
 		400: ErrRefused, 401: ErrRefused, 403: ErrRefused, 405: ErrRefused, 410: ErrRefused, 422: ErrRefused,
-		404: ErrNotFound, 408: nil, 409: nil, 429: nil, 500: nil, 502: nil,
+		404: kernel.ErrNotFound, 408: nil, 409: nil, 429: nil, 500: nil, 502: nil,
 	} {
 		status = code
 		_, err := f.RepoDefaultBranch(context.Background(), "sf", "r")
@@ -860,10 +861,10 @@ func TestForgejoClientErrorsAreRefusals(t *testing.T) {
 		if got := errors.Is(err, ErrRefused); got != (want == ErrRefused) {
 			t.Fatalf("%d: refused = %v: %v", code, got, err)
 		}
-		if got := errors.Is(err, ErrNotFound); got != (want == ErrNotFound) {
+		if got := errors.Is(err, kernel.ErrNotFound); got != (want == kernel.ErrNotFound) {
 			t.Fatalf("%d: not found = %v: %v", code, got, err)
 		}
-		if got := errors.Is(err, errForgejoNotFound); got != (want == ErrNotFound) {
+		if got := errors.Is(err, errForgejoNotFound); got != (want == kernel.ErrNotFound) {
 			t.Fatalf("%d: forgejo not found = %v: %v", code, got, err)
 		}
 		if got := errors.Is(err, errForgejoForbidden); got != (code == 403) {
@@ -944,7 +945,7 @@ func TestForgejoRepoWritersTrustsCodeWritersOnly(t *testing.T) {
 	if want := []string{"dave", "factory-agent", "factory-ci", "sebastian"}; err != nil || !slices.Equal(got, want) {
 		t.Fatalf("writers = %q, %v; want %q", got, err, want)
 	}
-	if _, err := f.RepoWriters(context.Background(), Repo{"nobody", "r"}, "registrar"); !errors.Is(err, ErrNotFound) {
+	if _, err := f.RepoWriters(context.Background(), Repo{"nobody", "r"}, "registrar"); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("owner that is no org: %v, want ErrNotFound", err)
 	}
 }
@@ -1441,7 +1442,7 @@ func TestForgejoFileContentOfAListIsNotFound(t *testing.T) {
 		f := &Forgejo{BaseURL: srv.URL, BotUser: "factory-bot", BotPassword: "bot-pw"}
 		_, _, err := f.FileContent(context.Background(), "miniflux-none", "miniflux-none", "main", "factory/images.yaml")
 		srv.Close()
-		if !errors.Is(err, ErrNotFound) {
+		if !errors.Is(err, kernel.ErrNotFound) {
 			t.Errorf("FileContent of the answer %s = %v, want ErrNotFound", list, err)
 		}
 	}

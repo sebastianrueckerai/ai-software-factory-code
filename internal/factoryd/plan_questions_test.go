@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -183,7 +184,7 @@ func TestPGStorePlanQuestions(t *testing.T) {
 	for _, tc := range []struct {
 		revision, idx int
 		want          error
-	}{{1, 1, ErrAnswered}, {1, 3, ErrNotFound}, {2, 1, ErrNotFound}, {1, 2, nil}} {
+	}{{1, 1, ErrAnswered}, {1, 3, kernel.ErrNotFound}, {2, 1, kernel.ErrNotFound}, {1, 2, nil}} {
 		if err := s.AnswerPlanQuestion(ctx, "t-plan", tc.revision, tc.idx, "", "30 days", "bob"); !errors.Is(err, tc.want) {
 			t.Fatalf("revision %d question %d: %v, want %v", tc.revision, tc.idx, err, tc.want)
 		}
@@ -427,7 +428,7 @@ func TestAnswerPlan(t *testing.T) {
 	if err := AnswerPlan(ctx, store, wf, "t-plan", 1, 1, "", "60 seconds", "alice"); err != nil || store.approvals[0].Status != "pending" {
 		t.Fatalf("the first answer: %v, approval %+v", err, store.approvals[0])
 	}
-	for idx, want := range map[int]error{1: ErrAnswered, 3: ErrNotFound} {
+	for idx, want := range map[int]error{1: ErrAnswered, 3: kernel.ErrNotFound} {
 		if err := AnswerPlan(ctx, store, wf, "t-plan", 1, idx, "", "5 minutes", "bob"); !errors.Is(err, want) {
 			t.Fatalf("question %d: %v, want %v", idx, err, want)
 		}
@@ -673,8 +674,8 @@ func TestPGStoreAnswerPlanQuestions(t *testing.T) {
 		want     error
 	}{
 		"answered already": {"t-plan", 1, []PlanAnswer{{Idx: 1, Text: "5 minutes"}}, ErrAnswered},
-		"unknown idx":      {"t-plan", 1, []PlanAnswer{{Idx: 2, Text: "7 days"}, {Idx: 4, Text: "no"}}, ErrNotFound},
-		"no such revision": {"t-plan", 2, []PlanAnswer{{Idx: 1, Text: "5 minutes"}}, ErrNotFound},
+		"unknown idx":      {"t-plan", 1, []PlanAnswer{{Idx: 2, Text: "7 days"}, {Idx: 4, Text: "no"}}, kernel.ErrNotFound},
+		"no such revision": {"t-plan", 2, []PlanAnswer{{Idx: 1, Text: "5 minutes"}}, kernel.ErrNotFound},
 	} {
 		if err := s.AnswerPlanQuestions(ctx, tc.id, tc.revision, tc.answers, "bob"); !errors.Is(err, tc.want) {
 			t.Fatalf("%s: %v, want %v", name, err, tc.want)
@@ -776,7 +777,7 @@ func TestAnswerPlanQuestionsNotFound(t *testing.T) {
 	store.OpenApproval(ctx, ApprovalRequest{Kind: ApprovalPlan, TaskID: "t-plan"})
 	wf := &signalLog{}
 	err := AnswerPlanQuestions(ctx, store, wf, "t-plan", 1, []PlanAnswer{{Idx: 2, Text: "30 days"}, {Idx: 3, Text: "weekly"}}, "bob")
-	if !errors.Is(err, ErrNotFound) || len(wf.got) != 0 {
+	if !errors.Is(err, kernel.ErrNotFound) || len(wf.got) != 0 {
 		t.Fatalf("%v, signals %q, want ErrNotFound and none", err, wf.got)
 	}
 	qs, _ := store.PlanQuestions(ctx, "t-plan", 1)

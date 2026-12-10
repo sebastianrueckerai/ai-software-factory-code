@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -159,7 +160,7 @@ func TestProjectsShowEachEnvironmentsDeployState(t *testing.T) {
 		"broken-staging/broken": {factoryd.FluxState{Ready: "False", Message: "Deployment/broken-staging/app dry-run failed: no matches for kind Thing",
 			Applied: "deploy@sha1:5f6d735b077a3bd077e556109d5651d4abfb8456"}, nil},
 		"broken-prod/broken":   {},
-		"broken-new/broken":    {err: factoryd.ErrNotFound},
+		"broken-new/broken":    {err: kernel.ErrNotFound},
 		"broken-locked/broken": {err: factoryd.ErrForbidden},
 		"broken-gone/broken": {factoryd.FluxState{Ready: "False", Message: "kustomization path not found: stat /tmp/kustomization-103304189/deploy/gone: no such file or directory",
 			Applied: "deploy@sha1:5f6d735b077a3bd077e556109d5651d4abfb8456"}, nil},

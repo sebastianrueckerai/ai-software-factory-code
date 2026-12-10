@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -217,7 +218,7 @@ func TestPGProjects(t *testing.T) {
 	if _, ok, err := s.ProjectByRepository(ctx, "someone/else"); err != nil || ok {
 		t.Fatalf("an unknown repository = %v, %v", ok, err)
 	}
-	if err := s.SetProjectTokens(ctx, "nope", ProjectTokens{GitToken: "x"}); !errors.Is(err, ErrNotFound) {
+	if err := s.SetProjectTokens(ctx, "nope", ProjectTokens{GitToken: "x"}); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("tokens of an unknown project = %v", err)
 	}
 }

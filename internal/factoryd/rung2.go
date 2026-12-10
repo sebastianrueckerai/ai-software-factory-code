@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
@@ -156,7 +157,7 @@ func (r *Runner) HandUpRung2(ctx context.Context, taskID string, caseID int64, f
 	lock.(*sync.Mutex).Lock()
 	err = r.store.EndCaseStep(ctx, CaseStep{ID: own.ID, Outcome: StepHandedUp, Found: found, Did: did, Decision: rec.Action, Grounds: grounds, Read: nonNil(reads)})
 	lock.(*sync.Mutex).Unlock()
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, kernel.ErrNotFound) {
 		return 0, nil
 	}
 	if err != nil {
@@ -285,7 +286,7 @@ func (r *Runner) WaitOnProvider(ctx context.Context, cases []int64, detail strin
 		if err == nil {
 			if step, ok := inProgress(steps, 2); ok {
 				err = r.store.WaitCaseStep(ctx, step.ID, textutil.Truncate(r.scrub(providerWaitMark+detail), 1200))
-				if errors.Is(err, ErrNotFound) {
+				if errors.Is(err, kernel.ErrNotFound) {
 					err = nil
 				}
 			}

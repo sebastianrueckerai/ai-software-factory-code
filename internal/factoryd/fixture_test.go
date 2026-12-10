@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
@@ -459,7 +460,7 @@ func TestExportFixtureCutsTheSummaryAt2KiB(t *testing.T) {
 
 func TestExportFixtureOfNoCardIsNotFound(t *testing.T) {
 	g := newFixtureSeed(t, "t-x", 1413)
-	if _, err := g.ex.Export(context.Background(), "sf/r", 999); !errors.Is(err, ErrNotFound) || !strings.Contains(err.Error(), "sf/r#999") {
+	if _, err := g.ex.Export(context.Background(), "sf/r", 999); !errors.Is(err, kernel.ErrNotFound) || !strings.Contains(err.Error(), "sf/r#999") {
 		t.Fatalf("Export of no card = %v, want ErrNotFound naming sf/r#999", err)
 	}
 }

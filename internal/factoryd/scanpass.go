@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -206,7 +207,7 @@ func (r *Runner) scanUnits(ctx context.Context, p Project, head string, findings
 	update := r.cfg.Policy().Tree.ProjectRoutines(p.Name)[i]
 	repo := p.Repo()
 	raw, err := r.forgejo.FileAt(ctx, repo.Owner, repo.Name, head, policy.UpdatePath)
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, kernel.ErrNotFound) {
 		return update, nil, fmt.Sprintf("Main %s holds no %s, whose list would name the unit that moves the package.", ShortSHA(head), policy.UpdatePath), nil
 	}
 	if err != nil {
@@ -368,7 +369,7 @@ func (r *Runner) refaceScanCard(ctx context.Context, repo Repo, t Task, q HumanQ
 	ask, _ := caseAskIn(ctx, r.store, c)
 	card, set, face := AlertOnCard(t, c, q, nil, ask.Detail)
 	card.Objective, face["info"] = IssueObjective(b.Title, b.Body), q.Info
-	if err := r.store.SetAskFace(ctx, card, c.ID, set, face); errors.Is(err, ErrNotFound) {
+	if err := r.store.SetAskFace(ctx, card, c.ID, set, face); errors.Is(err, kernel.ErrNotFound) {
 		return false, nil
 	} else if err != nil {
 		return false, err

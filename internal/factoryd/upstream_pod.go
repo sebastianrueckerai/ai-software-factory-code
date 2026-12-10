@@ -24,6 +24,7 @@ import (
 
 	pins "github.com/sebastianrueckerai/ai-software-factory-code"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 )
 
@@ -463,7 +464,7 @@ func (u *UpstreamPod) run(ctx context.Context, job podRun, admin AdminAuth, read
 		}
 		dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		defer cancel()
-		if err := u.Kube.DeleteNamespace(dctx, ns); err != nil && !errors.Is(err, ErrNotFound) {
+		if err := u.Kube.DeleteNamespace(dctx, ns); err != nil && !errors.Is(err, kernel.ErrNotFound) {
 			log.Printf("upstream copy: delete namespace %s: %v", ns, err)
 		}
 	}()
@@ -593,7 +594,7 @@ func (u *UpstreamPod) Sweep(ctx context.Context, force bool) {
 				names = nil
 			}
 			// no copy user yet, before the first run: nothing to revoke
-			if err != nil && !errors.Is(err, ErrNotFound) {
+			if err != nil && !errors.Is(err, kernel.ErrNotFound) {
 				errs = append(errs, fmt.Errorf("%s: %w", l.user, err))
 			}
 			tokens = append(tokens, names)
@@ -616,7 +617,7 @@ func (u *UpstreamPod) Sweep(ctx context.Context, force bool) {
 			live[info.Name] = true
 			continue
 		}
-		if err := u.Kube.DeleteNamespace(ctx, info.Name); err != nil && !errors.Is(err, ErrNotFound) {
+		if err := u.Kube.DeleteNamespace(ctx, info.Name); err != nil && !errors.Is(err, kernel.ErrNotFound) {
 			log.Printf("upstream copy: delete the old namespace %s: %v", info.Name, err)
 		}
 	}

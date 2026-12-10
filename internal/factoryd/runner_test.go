@@ -37,6 +37,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 )
@@ -154,7 +155,7 @@ func (k *fakeKube) DeleteNamespace(ctx context.Context, name string) error {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if _, ok := k.namespaces[name]; !ok {
-		return ErrNotFound
+		return kernel.ErrNotFound
 	}
 	delete(k.namespaces, name)
 	k.deletedNs = append(k.deletedNs, name)
@@ -263,7 +264,7 @@ func (k *fakeKube) GetSecretData(ctx context.Context, namespace, name string) (m
 	if data, ok := k.secrets[namespace+"/"+name]; ok {
 		return data, nil
 	}
-	return nil, ErrNotFound
+	return nil, kernel.ErrNotFound
 }
 
 func (k *fakeKube) CreateCiliumNetworkPolicy(ctx context.Context, namespace, name string, spec map[string]any) error {
@@ -277,7 +278,7 @@ func (k *fakeKube) ApplyCiliumNetworkPolicy(ctx context.Context, namespace, name
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if _, ok := k.namespaces[namespace]; !ok {
-		return ErrNotFound
+		return kernel.ErrNotFound
 	}
 	if k.applyErr != nil {
 		return k.applyErr
@@ -292,7 +293,7 @@ func (k *fakeKube) CiliumNetworkPolicySpec(ctx context.Context, namespace, name 
 	defer k.mu.Unlock()
 	spec, ok := k.cnps[namespace+"/"+name]
 	if !ok {
-		return nil, ErrNotFound
+		return nil, kernel.ErrNotFound
 	}
 	return spec, nil
 }
@@ -310,7 +311,7 @@ func (k *fakeKube) CreatePod(ctx context.Context, namespace, name string, pod ma
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if _, ok := k.namespaces[namespace]; !ok {
-		return fmt.Errorf("%w: namespace %s", ErrNotFound, namespace)
+		return fmt.Errorf("%w: namespace %s", kernel.ErrNotFound, namespace)
 	}
 	if k.terminating[namespace] {
 		return fmt.Errorf("%w: namespace %s is being terminated", ErrForbidden, namespace)
@@ -340,7 +341,7 @@ func (k *fakeKube) DeletePod(ctx context.Context, namespace, name string) error 
 	defer k.mu.Unlock()
 	p, ok := k.pods[namespace+"/"+name]
 	if !ok || p.deleted {
-		return ErrNotFound
+		return kernel.ErrNotFound
 	}
 	k.deletedPods = append(k.deletedPods, namespace+"/"+name)
 	if k.onDeletePod != nil {
@@ -383,7 +384,7 @@ func (k *fakeKube) PodStatus(ctx context.Context, namespace, name string) (strin
 	}
 	p, ok := k.pods[namespace+"/"+name]
 	if !ok {
-		return "", -1, PodWait{}, ErrNotFound
+		return "", -1, PodWait{}, kernel.ErrNotFound
 	}
 	return p.phase, 0, p.wait, nil
 }
@@ -395,7 +396,7 @@ func (k *fakeKube) PodIP(ctx context.Context, namespace, name string) (string, e
 	defer k.mu.Unlock()
 	p, ok := k.pods[namespace+"/"+name]
 	if !ok {
-		return "", ErrNotFound
+		return "", kernel.ErrNotFound
 	}
 	if err := podEnded(namespace, name, p.phase); err != nil && !p.logEnded {
 		return "", err
@@ -408,14 +409,14 @@ func (k *fakeKube) PodEnv(ctx context.Context, namespace, name, container string
 	defer k.mu.Unlock()
 	p, ok := k.pods[namespace+"/"+name]
 	if !ok || p.spec == nil {
-		return nil, ErrNotFound
+		return nil, kernel.ErrNotFound
 	}
 	for _, c := range p.spec["spec"].(map[string]any)["containers"].([]any) {
 		if c := c.(map[string]any); c["name"] == container {
 			return containerEnv(c), nil
 		}
 	}
-	return nil, ErrNotFound
+	return nil, kernel.ErrNotFound
 }
 
 func (k *fakeKube) PodDiagnosis(ctx context.Context, namespace, name string) (PodDiagnosis, error) {
@@ -426,7 +427,7 @@ func (k *fakeKube) PodDiagnosis(ctx context.Context, namespace, name string) (Po
 	}
 	p, ok := k.pods[namespace+"/"+name]
 	if !ok {
-		return PodDiagnosis{}, ErrNotFound
+		return PodDiagnosis{}, kernel.ErrNotFound
 	}
 	return PodDiagnosis{Phase: p.phase, Reason: p.reason, Message: p.message, Conditions: p.conditions, Containers: p.containers,
 		UID: p.uid, Node: p.node, StartedAt: p.started, Deleting: p.deleted}, nil
@@ -438,7 +439,7 @@ func (k *fakeKube) PodLogTail(ctx context.Context, namespace, name string, lines
 	defer k.mu.Unlock()
 	p, ok := k.pods[namespace+"/"+name]
 	if !ok {
-		return "", ErrNotFound
+		return "", kernel.ErrNotFound
 	}
 	all := strings.SplitAfter(p.logs, "\n")
 	if all[len(all)-1] == "" {
@@ -465,7 +466,7 @@ func (k *fakeKube) NodeState(ctx context.Context, name string) (NodeState, error
 	k.stateReads++
 	n, ok := k.nodeStates[name]
 	if !ok {
-		return NodeState{}, ErrNotFound
+		return NodeState{}, kernel.ErrNotFound
 	}
 	return n, nil
 }
@@ -509,7 +510,7 @@ func (k *fakeKube) PodLog(ctx context.Context, namespace, name string) (io.ReadC
 	p := k.pods[namespace+"/"+name]
 	k.mu.Unlock()
 	if p == nil {
-		return nil, ErrNotFound
+		return nil, kernel.ErrNotFound
 	}
 	select {
 	case <-p.logsReady:
@@ -678,7 +679,7 @@ func (k *fakeKube) Deployment(ctx context.Context, namespace, name string) (Depl
 	defer k.mu.Unlock()
 	body, ok := k.deployments[namespace+"/"+name]
 	if !ok {
-		return Deployment{}, fmt.Errorf("deployment %s/%s: %w", namespace, name, ErrNotFound)
+		return Deployment{}, fmt.Errorf("deployment %s/%s: %w", namespace, name, kernel.ErrNotFound)
 	}
 	var d Deployment
 	return d, json.Unmarshal([]byte(body), &d)

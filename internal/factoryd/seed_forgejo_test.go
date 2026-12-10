@@ -13,6 +13,7 @@ import (
 	"time"
 
 	pins "github.com/sebastianrueckerai/ai-software-factory-code"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // forgejoImage is the Forgejo image the chart pins, by the same digest:
@@ -146,7 +147,7 @@ func TestContentsAPIOnEmptyRepository(t *testing.T) {
 
 func branchExists(ctx context.Context, f *Forgejo, token string, repo Repo, branch string) (bool, error) {
 	_, err := f.tokenCall(token)(ctx, http.MethodGet, "/api/v1/repos/"+repo.String()+"/branches/"+branch, nil, http.StatusOK)
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, kernel.ErrNotFound) {
 		return false, nil
 	}
 	return err == nil, err

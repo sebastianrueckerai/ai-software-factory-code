@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
@@ -465,7 +466,7 @@ func (in *AlertIntake) FluxPass(ctx context.Context, p Project, now time.Time) {
 		if err == nil {
 			err = in.flux(ctx, p.Name, e, s, now)
 		}
-		if err != nil && !errors.Is(err, ErrNotFound) {
+		if err != nil && !errors.Is(err, kernel.ErrNotFound) {
 			log.Printf("project %s: %s flux alert: %v", p.Name, e.Namespace, err)
 		}
 	}
@@ -679,7 +680,7 @@ func (in *AlertIntake) closeQuiet(ctx context.Context, row Alert, t Task, senten
 // card that left waiting-human meanwhile stays as it is.
 func (in *AlertIntake) endCard(ctx context.Context, row Alert, t Task, reason, note string) error {
 	if err := in.Store.CloseClearedCard(ctx, row.ID, t.ID, closeBodyReason(note)); err != nil {
-		if errors.Is(err, ErrNotFound) {
+		if errors.Is(err, kernel.ErrNotFound) {
 			return nil
 		}
 		return err
@@ -821,7 +822,7 @@ func (in *AlertIntake) closeCompletedJob(ctx context.Context, row Alert, jobsOf 
 		owner, failedAt = jobs[i].Owner, jobs[i].Started
 	} else if cron := cronJobOf(name); cron != "" {
 		uid, err := in.Jobs.CronJobUID(ctx, ns, cron)
-		if errors.Is(err, ErrNotFound) {
+		if errors.Is(err, kernel.ErrNotFound) {
 			return nil
 		}
 		if err != nil {
@@ -1037,7 +1038,7 @@ func (in *AlertIntake) rolloutAt(ctx context.Context, at time.Time, name, ns str
 			}
 			checked[target.Deployment] = true
 			d, err := in.Kube.Deployment(ctx, in.Namespace, target.Deployment)
-			if errors.Is(err, ErrNotFound) {
+			if errors.Is(err, kernel.ErrNotFound) {
 				continue
 			}
 			if err != nil {
@@ -1209,7 +1210,7 @@ func (in *AlertIntake) project(ctx context.Context, ns string) (Project, bool, e
 	name, ok := in.projectOf[ns]
 	if !ok {
 		label, err := in.Namespaces.NamespaceLabel(ctx, ns, ProjectLabel)
-		if errors.Is(err, ErrNotFound) {
+		if errors.Is(err, kernel.ErrNotFound) {
 			return Project{}, false, nil
 		}
 		if err != nil {
@@ -1406,7 +1407,7 @@ func (in *AlertIntake) alertOnCard(ctx context.Context, t Task, p Project, q Hum
 	q.Ask, q.Why = sanitize.Outbound(q.Ask, in.hostsFor(p)), sanitize.Outbound(q.Why, in.hostsFor(p))
 	ask, _ := caseAskIn(ctx, in.Store, c)
 	card, set, face := AlertOnCard(t, c, q, facts, ask.Detail)
-	if err := in.Store.SetAskFace(ctx, card, c.ID, set, face); !errors.Is(err, ErrNotFound) {
+	if err := in.Store.SetAskFace(ctx, card, c.ID, set, face); !errors.Is(err, kernel.ErrNotFound) {
 		return err
 	}
 	return nil // the case ended since the read

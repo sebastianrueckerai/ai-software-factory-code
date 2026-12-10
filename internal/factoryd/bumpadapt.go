@@ -10,6 +10,7 @@ import (
 
 	"go.temporal.io/sdk/workflow"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -124,7 +125,7 @@ func (r *Runner) closeAdapt(ctx context.Context, t Task, c Case) (TripOutcome, e
 // card's branch moves. A main with no such file has none.
 func (r *Runner) pinFiles(ctx context.Context, repo Repo) ([]string, error) {
 	raw, err := r.forgejo.FileAt(ctx, repo.Owner, repo.Name, prBase, policy.UpdatePath)
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, kernel.ErrNotFound) {
 		return nil, nil
 	}
 	if err != nil {

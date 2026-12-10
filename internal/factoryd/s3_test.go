@@ -13,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 func TestS3PutSignsAndShipsBody(t *testing.T) {
@@ -120,15 +122,15 @@ func s3Retry(t *testing.T, wait func(context.Context, time.Duration) error, step
 	}))
 	t.Cleanup(srv.Close)
 	waits := &[]time.Duration{}
-	old := retryWait
-	retryWait = func(ctx context.Context, d time.Duration) error {
+	old := kernel.RetryWait
+	kernel.RetryWait = func(ctx context.Context, d time.Duration) error {
 		*waits = append(*waits, d)
 		if wait != nil {
 			return wait(ctx, d)
 		}
 		return nil
 	}
-	t.Cleanup(func() { retryWait = old })
+	t.Cleanup(func() { kernel.RetryWait = old })
 	s := &S3{Endpoint: srv.URL, Region: "fsn1", Bucket: "b", AccessKey: "ak", SecretKey: "sk"}
 	return s, waits, &reqs, &bodies
 }
@@ -304,16 +306,5 @@ func TestS3BodyReadFailureAfterCallerContextEndedIsNotRetried(t *testing.T) {
 	}
 	if len(*reqs) != 1 || len(*waits) != 0 {
 		t.Fatalf("%d requests, %d waits; want 1, 0", len(*reqs), len(*waits))
-	}
-}
-
-func TestRetryWaitStopsOnCancelledContext(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	if err := retryWait(ctx, time.Hour); !errors.Is(err, context.Canceled) {
-		t.Fatalf("retryWait(cancelled) = %v, want context.Canceled", err)
-	}
-	if err := retryWait(context.Background(), time.Millisecond); err != nil {
-		t.Fatalf("retryWait(1ms) = %v, want nil", err)
 	}
 }

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 func putSessionDeath(t *testing.T, s ClusterStore, task, session string, d DeathRecord) {
@@ -332,11 +334,11 @@ func TestSessionFactsTextOfARunningSessionNamesItsNodeWhateverTheReads(t *testin
 		kube PodReader
 		want string
 	}{
-		"pod gone": {factsKube{podErr: ErrNotFound, node: ready},
+		"pod gone": {factsKube{podErr: kernel.ErrNotFound, node: ready},
 			"session s1 is running\npod phase: the pod is gone\nnode: n1\n" + nodeLine},
 		"pod unreadable": {factsKube{podErr: errors.New("api down"), node: ready},
 			"session s1 is running\npod phase: not readable now\nnode: n1\n" + nodeLine},
-		"node gone": {factsKube{pod: PodDiagnosis{Phase: "Running", Node: "n1"}, nodeErr: ErrNotFound},
+		"node gone": {factsKube{pod: PodDiagnosis{Phase: "Running", Node: "n1"}, nodeErr: kernel.ErrNotFound},
 			"session s1 is running\npod phase: Running\nnode: n1\nnode now: gone\n"},
 		"no kube": {nil, "session s1 is running\nnode: n1\n"},
 	} {

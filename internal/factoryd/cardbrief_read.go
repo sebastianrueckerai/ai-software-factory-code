@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 )
@@ -98,7 +99,7 @@ func ReadCardBrief(ctx context.Context, s BriefReads, id string) (CardBrief, err
 	case err != nil:
 		return CardBrief{}, err
 	case !ok:
-		return CardBrief{}, fmt.Errorf("card %s: %w", id, ErrNotFound)
+		return CardBrief{}, fmt.Errorf("card %s: %w", id, kernel.ErrNotFound)
 	}
 	b := CardBrief{Text: storedBrief(t)}
 	deps, err := s.Dependencies(ctx, id)
@@ -399,7 +400,7 @@ func CardBriefHandler(store interface {
 		}
 		b, err := store.CardBrief(r.Context(), in.TaskID)
 		switch {
-		case errors.Is(err, ErrNotFound):
+		case errors.Is(err, kernel.ErrNotFound):
 			http.Error(w, err.Error(), http.StatusNotFound)
 		case err != nil:
 			http.Error(w, err.Error(), http.StatusInternalServerError)

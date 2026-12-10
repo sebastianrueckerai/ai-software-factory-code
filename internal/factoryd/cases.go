@@ -14,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -524,7 +525,7 @@ func (s *PGStore) ToHuman(ctx context.Context, id int64) error {
 func toHuman(ctx context.Context, q rowQuerier, id int64) error {
 	c, err := scanCase(q.QueryRowContext(ctx, `SELECT `+caseColumns+` FROM cases WHERE id = $1 AND `+caseLive, id))
 	if errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("live case %d: %w", id, ErrNotFound)
+		return fmt.Errorf("live case %d: %w", id, kernel.ErrNotFound)
 	}
 	if err != nil || c.Status == CaseAtHuman {
 		// a case at the human already moves nowhere
@@ -541,7 +542,7 @@ func toHuman(ctx context.Context, q rowQuerier, id int64) error {
 	err = q.QueryRowContext(ctx, `UPDATE cases SET status = $2, owner_rung = 3, next_wake_at = NULL WHERE id = $1 AND `+caseLive+` RETURNING id`,
 		id, CaseAtHuman).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("live case %d: %w", id, ErrNotFound)
+		return fmt.Errorf("live case %d: %w", id, kernel.ErrNotFound)
 	}
 	return err
 }
@@ -875,10 +876,10 @@ func (s *PGStore) ResolveCase(ctx context.Context, id int64, r CaseResolution, d
 	}
 	return s.commitRows(ctx, func(tx *sql.Tx) ([]Event, error) {
 		taskID, err := endCase(ctx, tx, id, status, outcome, r, int64(comment))
-		if errors.Is(err, ErrNotFound) {
+		if errors.Is(err, kernel.ErrNotFound) {
 			c, cerr := scanCase(tx.QueryRowContext(ctx, `SELECT `+caseColumns+` FROM cases WHERE id = $1`, id))
 			if errors.Is(cerr, sql.ErrNoRows) {
-				return nil, fmt.Errorf("case %d: %w", id, ErrNotFound)
+				return nil, fmt.Errorf("case %d: %w", id, kernel.ErrNotFound)
 			}
 			if cerr != nil {
 				return nil, cerr
@@ -1009,7 +1010,7 @@ func endCase(ctx context.Context, q rowQuerier, id int64, status, outcome string
 		 SELECT task_id FROM ended`,
 		id, status, b, outcome, StepInProgress, answered, CaseResolved, CaseAnswer).Scan(&taskID)
 	if errors.Is(err, sql.ErrNoRows) {
-		err = fmt.Errorf("live case %d: %w", id, ErrNotFound)
+		err = fmt.Errorf("live case %d: %w", id, kernel.ErrNotFound)
 	}
 	return taskID, err
 }
@@ -1018,7 +1019,7 @@ func endCase(ctx context.Context, q rowQuerier, id int64, status, outcome string
 func (s *PGStore) CaseByID(ctx context.Context, id int64) (Case, error) {
 	c, err := scanCase(s.db.QueryRowContext(ctx, `SELECT `+caseColumns+` FROM cases WHERE id = $1`, id))
 	if errors.Is(err, sql.ErrNoRows) {
-		return Case{}, fmt.Errorf("case %d: %w", id, ErrNotFound)
+		return Case{}, fmt.Errorf("case %d: %w", id, kernel.ErrNotFound)
 	}
 	return c, err
 }

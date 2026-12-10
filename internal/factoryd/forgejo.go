@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 )
@@ -226,7 +227,7 @@ func GetPagesUpTo[T any](ctx context.Context, call func(context.Context, string,
 func (f *Forgejo) RevokeToken(ctx context.Context, id int64) error {
 	_, err := f.call(ctx, http.MethodDelete,
 		fmt.Sprintf("/api/v1/users/%s/tokens/%d", f.BotUser, id), nil, http.StatusNoContent)
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, kernel.ErrNotFound) {
 		return nil
 	}
 	return err
@@ -698,7 +699,7 @@ var ErrNoRerun = errors.New("forgejo offers no re-run of an action run")
 // 17's rerun API; a 404 or a 403 answers ErrNoRerun.
 func (f *Forgejo) RerunActionRun(ctx context.Context, token, owner, repo string, runID int64) error {
 	_, err := f.tokenCall(token)(ctx, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/actions/runs/%d/rerun", owner, repo, runID), nil, anySuccess)
-	if errors.Is(err, ErrNotFound) || errors.Is(err, errForgejoForbidden) {
+	if errors.Is(err, kernel.ErrNotFound) || errors.Is(err, errForgejoForbidden) {
 		return fmt.Errorf("run %d of %s/%s: %w: %v", runID, owner, repo, ErrNoRerun, err)
 	}
 	return err
@@ -737,7 +738,7 @@ func (f *Forgejo) ActionRunJobs(ctx context.Context, token, owner, repo string, 
 // ErrNoRerun.
 func (f *Forgejo) RerunActionJob(ctx context.Context, token, owner, repo string, jobID int64) error {
 	_, err := f.tokenCall(token)(ctx, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/actions/jobs/%d/rerun", owner, repo, jobID), nil, anySuccess)
-	if errors.Is(err, ErrNotFound) || errors.Is(err, errForgejoForbidden) {
+	if errors.Is(err, kernel.ErrNotFound) || errors.Is(err, errForgejoForbidden) {
 		return fmt.Errorf("job %d of %s/%s: %w: %v", jobID, owner, repo, ErrNoRerun, err)
 	}
 	return err
@@ -987,7 +988,7 @@ func (f *Forgejo) RegisterCIRunner(ctx context.Context, r CIRepo, name string) (
 func (f *Forgejo) DeleteCIRunner(ctx context.Context, r CIRepo, id int64) error {
 	path := fmt.Sprintf("/api/v1/repos/%s/actions/runners/%d", r.Repo, id)
 	_, err := f.tokenCall(r.Token)(ctx, http.MethodDelete, path, nil, http.StatusNoContent)
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, kernel.ErrNotFound) {
 		return nil
 	}
 	return err
@@ -1198,7 +1199,7 @@ func (f *Forgejo) EnsureFork(ctx context.Context, upstream Repo) error {
 	fork := f.Fork(upstream)
 	path := fmt.Sprintf("/api/v1/repos/%s/%s", fork.Owner, fork.Name)
 	body, err := f.call(ctx, http.MethodGet, path, nil, http.StatusOK)
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, kernel.ErrNotFound) {
 		payload, _ := json.Marshal(map[string]string{"name": fork.Name})
 		body, err = f.call(ctx, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/forks", upstream.Owner, upstream.Name), payload, http.StatusAccepted)
 	}
@@ -1237,13 +1238,13 @@ func (f *Forgejo) EnsureFork(ctx context.Context, upstream Repo) error {
 func (f *Forgejo) DeleteBranch(ctx context.Context, owner, repo, branch string) error {
 	path := fmt.Sprintf("/api/v1/repos/%s/%s/branches/%s", owner, repo, url.PathEscape(branch))
 	if _, err := f.call(ctx, http.MethodGet, path, nil, http.StatusOK); err != nil {
-		if errors.Is(err, ErrNotFound) {
+		if errors.Is(err, kernel.ErrNotFound) {
 			return nil
 		}
 		return err
 	}
 	_, err := f.call(ctx, http.MethodDelete, path, nil, http.StatusNoContent)
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, kernel.ErrNotFound) {
 		return nil
 	}
 	return err
@@ -1253,12 +1254,12 @@ func (f *Forgejo) DeleteBranch(ctx context.Context, owner, repo, branch string) 
 // from does not exist (Forgejo answers 404), and a branch to that exists
 // is kept (Forgejo would answer 409).
 func (f *Forgejo) CopyBranch(ctx context.Context, repo Repo, from, to string) error {
-	if _, err := f.BranchHeadSHA(ctx, repo.Owner, repo.Name, to); !errors.Is(err, ErrNotFound) {
+	if _, err := f.BranchHeadSHA(ctx, repo.Owner, repo.Name, to); !errors.Is(err, kernel.ErrNotFound) {
 		return err
 	}
 	_, err := f.call(ctx, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/branches", repo.Owner, repo.Name),
 		mustJSON(map[string]string{"new_branch_name": to, "old_branch_name": from}), http.StatusCreated)
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, kernel.ErrNotFound) {
 		return nil
 	}
 	return err
@@ -1438,7 +1439,7 @@ func (f *Forgejo) LastClosedPullRequestFrom(ctx context.Context, owner, repo, po
 func (f *Forgejo) FindPullRequestByHead(ctx context.Context, owner, repo, base string, headRepo Repo, branch string) (*PullRequestRef, error) {
 	path := fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%s/%s:%s", owner, repo, url.PathEscape(base), headRepo.String(), branch)
 	body, err := f.call(ctx, http.MethodGet, path, nil, http.StatusOK)
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, kernel.ErrNotFound) {
 		return nil, nil
 	}
 	if err != nil {
@@ -1958,7 +1959,7 @@ func (f *Forgejo) IssueClosed(ctx context.Context, owner, repo string, number in
 // state, ok false when there is none.
 func (f *Forgejo) Issue(ctx context.Context, owner, repo string, number int64) (title, state string, ok bool, err error) {
 	body, err := f.call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/issues/%d", owner, repo, number), nil, http.StatusOK)
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, kernel.ErrNotFound) {
 		return "", "", false, nil
 	}
 	if err != nil {
@@ -2270,7 +2271,7 @@ func (f *Forgejo) FileContent(ctx context.Context, owner, repo, ref, path string
 		return nil, "", err
 	}
 	if trimmed := bytes.TrimSpace(body); len(trimmed) > 0 && trimmed[0] == '[' {
-		return nil, "", fmt.Errorf("forgejo contents %s: a directory or an empty repository, no file: %w", path, ErrNotFound)
+		return nil, "", fmt.Errorf("forgejo contents %s: a directory or an empty repository, no file: %w", path, kernel.ErrNotFound)
 	}
 	var res struct {
 		Content  string `json:"content"`

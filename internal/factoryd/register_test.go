@@ -23,6 +23,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/openbao"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -620,7 +621,7 @@ func (k *fakeProjectKube) GetSecretData(_ context.Context, ns, name string) (map
 	if d, ok := k.secrets[ns+"/"+name]; ok {
 		return d, nil
 	}
-	return nil, ErrNotFound
+	return nil, kernel.ErrNotFound
 }
 
 func (k *fakeProjectKube) NamespaceLabel(_ context.Context, name, key string) (string, error) {
@@ -628,7 +629,7 @@ func (k *fakeProjectKube) NamespaceLabel(_ context.Context, name, key string) (s
 	defer k.mu.Unlock()
 	labels, ok := k.labels[name]
 	if !ok {
-		return "", ErrNotFound
+		return "", kernel.ErrNotFound
 	}
 	return labels[key], nil
 }
@@ -989,7 +990,7 @@ func TestRegisterIsIdempotent(t *testing.T) {
 			t.Fatalf("registering %s = %v", name, err)
 		}
 	}
-	if _, err := rig.reg.Register(ctx, "nothing", false); !errors.Is(err, ErrNotFound) {
+	if _, err := rig.reg.Register(ctx, "nothing", false); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("registering a project no file names = %v", err)
 	}
 }

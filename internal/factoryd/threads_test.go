@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
 )
 
@@ -205,7 +206,7 @@ func TestPGStoreChatThreads(t *testing.T) {
 	if err != nil || gone != 4 {
 		t.Fatalf("DeleteConversation = %d, %v, want 4 rows gone", gone, err)
 	}
-	if _, _, err := s.DeleteConversation(ctx, repo, login, n); !errors.Is(err, ErrNotFound) {
+	if _, _, err := s.DeleteConversation(ctx, repo, login, n); !errors.Is(err, kernel.ErrNotFound) {
 		t.Errorf("deleting the inbox = %v, want ErrNotFound: the inbox stays", err)
 	}
 	if ok, err := s.ArchiveConversation(ctx, repo, login, n, true); err != nil || ok {
@@ -288,7 +289,7 @@ func TestOpenConversationSkipsTheInbox(t *testing.T) {
 	if err != nil || inbox != 2 {
 		t.Fatalf("EnsureInbox = %d, %v, want 2", inbox, err)
 	}
-	if err := s.OpenConversation(ctx, repo, login, inbox); !errors.Is(err, ErrNotFound) {
+	if err := s.OpenConversation(ctx, repo, login, inbox); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("OpenConversation of the inbox = %v, want ErrNotFound", err)
 	}
 	if n, err := s.CurrentConversation(ctx, repo, login); err != nil || n != 1 {

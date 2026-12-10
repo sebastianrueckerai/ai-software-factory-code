@@ -16,6 +16,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // Registry reads image manifests from Forgejo's container registry. It
@@ -187,7 +189,7 @@ func (r *Registry) Verify(ctx context.Context, token, repository, digest string,
 		return fmt.Errorf("registry %s@%s: not a sha256 digest", repository, digest)
 	}
 	body, err := r.get(ctx, "/v2/"+repository+"/manifests/sha256-"+hexDigest, bearer(token))
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, kernel.ErrNotFound) {
 		return NoSignature(repository, digest)
 	}
 	if err != nil {
@@ -237,7 +239,7 @@ func ForeignSignature(repository, digest string, n int) ErrUnsigned {
 // bundle by key over the image of hexDigest.
 func (r *Registry) signedBy(ctx context.Context, token, repository, manifest, hexDigest string, key *ecdsa.PublicKey) (bool, error) {
 	body, err := r.get(ctx, "/v2/"+repository+"/manifests/"+manifest, bearer(token))
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, kernel.ErrNotFound) {
 		return false, nil
 	}
 	if err != nil {
@@ -257,7 +259,7 @@ func (r *Registry) signedBy(ctx context.Context, token, repository, manifest, he
 			continue
 		}
 		bundle, err := r.get(ctx, "/v2/"+repository+"/blobs/"+l.Digest, bearer(token))
-		if errors.Is(err, ErrNotFound) {
+		if errors.Is(err, kernel.ErrNotFound) {
 			continue
 		}
 		if err != nil {
@@ -352,7 +354,7 @@ func (r *Registry) get(ctx context.Context, path string, auth func(*http.Request
 		return nil, fmt.Errorf("registry GET %s: the answer is longer than 1 MiB", path)
 	}
 	if res.StatusCode == http.StatusNotFound {
-		return nil, fmt.Errorf("registry GET %s: status 404: %w", path, ErrNotFound)
+		return nil, fmt.Errorf("registry GET %s: status 404: %w", path, kernel.ErrNotFound)
 	}
 	if res.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("registry GET %s: status %d", path, res.StatusCode)

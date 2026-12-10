@@ -29,6 +29,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/console"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -126,7 +127,7 @@ func (s *accBatchTasks) SetAdmitted(_ context.Context, id string) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("task %s: %w", id, factoryd.ErrNotFound)
+	return fmt.Errorf("task %s: %w", id, kernel.ErrNotFound)
 }
 
 func (s *accBatchTasks) CountAdmitted(_ context.Context, repository string) (int, error) {
@@ -336,7 +337,7 @@ func (s *accBatchTasks) answerBatch(id string, revision int, answers []factoryd.
 	qs := s.questions[key]
 	for _, a := range answers {
 		if a.Idx < 1 || a.Idx > len(qs) {
-			return factoryd.ErrNotFound
+			return kernel.ErrNotFound
 		}
 		if qs[a.Idx-1].Answered() {
 			return factoryd.ErrAnswered
@@ -407,7 +408,7 @@ func (f *accBatchApprovals) DecideApproval(_ context.Context, id int64, kind, st
 			return nil
 		}
 	}
-	return factoryd.ErrNotFound
+	return kernel.ErrNotFound
 }
 
 func (f *accBatchApprovals) ResolveApprovals(_ context.Context, taskID, kind, status, by, note string) error {
@@ -421,7 +422,7 @@ func (f *accBatchApprovals) ResolveApprovals(_ context.Context, taskID, kind, st
 		}
 	}
 	if !hit {
-		return factoryd.ErrNotFound
+		return kernel.ErrNotFound
 	}
 	return nil
 }

@@ -15,6 +15,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 )
 
@@ -300,7 +301,7 @@ func (w *RollWatcher) judge(ctx context.Context, parent string) error {
 		}
 		if parent != "" {
 			// a target whose manifest the commit adds was pinned nowhere before
-			if before, err := w.refAt(ctx, parent, t); err != nil && !errors.Is(err, ErrNotFound) {
+			if before, err := w.refAt(ctx, parent, t); err != nil && !errors.Is(err, kernel.ErrNotFound) {
 				return err
 			} else if err == nil && before == now {
 				continue

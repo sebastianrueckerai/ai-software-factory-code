@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // SessionBrief is the text a card's session gave its first model call, as
@@ -71,7 +72,7 @@ func (s *PGStore) StoreSessionBrief(ctx context.Context, taskID, sessionID, text
 		return 0, err
 	}
 	if n == 0 {
-		return 0, fmt.Errorf("session %s of %s: %w", sessionID, taskID, ErrNotFound)
+		return 0, fmt.Errorf("session %s of %s: %w", sessionID, taskID, kernel.ErrNotFound)
 	}
 	if !inserted {
 		// a statement of its own: its snapshot holds the row a store that
@@ -118,7 +119,7 @@ func SessionBriefHandler(store interface {
 		_, err = store.StoreSessionBrief(r.Context(), in.TaskID, in.Session, in.Text)
 		var stored ErrSessionBriefStored
 		switch {
-		case errors.Is(err, ErrNotFound):
+		case errors.Is(err, kernel.ErrNotFound):
 			http.Error(w, err.Error(), http.StatusNotFound)
 		case errors.As(err, &stored):
 			http.Error(w, err.Error(), http.StatusConflict)

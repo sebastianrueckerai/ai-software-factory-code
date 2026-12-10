@@ -26,6 +26,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
@@ -1943,7 +1944,7 @@ func (s *PGStore) AnswerPlanQuestion(ctx context.Context, id string, revision, i
 	case asked:
 		return ErrAnswered
 	}
-	return ErrNotFound
+	return kernel.ErrNotFound
 }
 
 // AnswerPlanQuestions stores every answer in one statement: any bad entry
@@ -1977,11 +1978,11 @@ func (s *PGStore) AnswerPlanQuestions(ctx context.Context, id string, revision i
 	}
 	switch {
 	case missing > 0 && open == 0:
-		return ErrNotFound
+		return kernel.ErrNotFound
 	case answered > 0:
 		return ErrAnswered
 	case missing > 0:
-		return ErrNotFound
+		return kernel.ErrNotFound
 	}
 	res, err := tx.ExecContext(ctx, `UPDATE plan_questions q SET answer = NULLIF(w.text, ''), decision = NULLIF(w.decision, ''), answered_by = $3, answered_at = now()
  		FROM (SELECT (e->>'idx')::int AS idx, e->>'text' AS text, e->>'decision' AS decision FROM jsonb_array_elements($4::jsonb) AS a(e)) AS w
@@ -3552,7 +3553,7 @@ func (r *Runner) restartChildren(ctx context.Context, t Task, repo Repo, revisio
 		start := ""
 		if from, named := byRef[c.From]; c.From != "" && named {
 			switch _, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, taskBranch(k)); {
-			case errors.Is(err, ErrNotFound):
+			case errors.Is(err, kernel.ErrNotFound):
 				start = goneLine(from)
 			case err != nil:
 				log.Printf("card %s: the plan's revision %d rebriefs it without its start line: %v", k.ID, revision, err)
@@ -4289,7 +4290,7 @@ func (r *Runner) fileChildren(ctx context.Context, t Task, repo Repo, v policy.V
 			start, continues = againLine(from), false
 		case continues:
 			switch _, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, taskBranch(from)); {
-			case errors.Is(err, ErrNotFound):
+			case errors.Is(err, kernel.ErrNotFound):
 				start, continues = goneLine(from), false
 			case err != nil:
 				return nil, fmt.Errorf("branch head of %s: %w", from.ID, err)

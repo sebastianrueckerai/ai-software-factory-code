@@ -29,6 +29,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/manual"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
@@ -470,7 +471,7 @@ func (f *fakeChat) DeleteConversation(_ context.Context, repository, login strin
 	}
 	gone := int64(before - len(f.msgs[k]))
 	if gone == 0 && sides == len(f.sides[k]) {
-		return 0, nil, factoryd.ErrNotFound
+		return 0, nil, kernel.ErrNotFound
 	}
 	var ids []int64
 	for _, s := range f.atts {
@@ -642,7 +643,7 @@ func (f *fakeChat) OpenConversation(_ context.Context, repository, login string,
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if in, ok := f.inboxes[repository+" "+login]; ok && in.Number == n {
-		return factoryd.ErrNotFound
+		return kernel.ErrNotFound
 	}
 	if f.started == nil {
 		f.started = map[string]int64{}

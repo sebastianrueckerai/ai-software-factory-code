@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -1756,7 +1757,7 @@ func (s *PGStore) ReopenFreezeCard(ctx context.Context, t Task, face, comment st
 		return "", err
 	}
 	if !moved {
-		return "", fmt.Errorf("freeze card %s: %w (not done, cannot open again)", t.ID, ErrNotFound)
+		return "", fmt.Errorf("freeze card %s: %w (not done, cannot open again)", t.ID, kernel.ErrNotFound)
 	}
 	asked, inserted, err := s.insertEvent(ctx, tx, ask.Event(t))
 	if err != nil {
