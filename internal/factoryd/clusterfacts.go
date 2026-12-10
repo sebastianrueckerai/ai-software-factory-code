@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 const (
@@ -111,7 +113,7 @@ func (r ClusterFactsReader) nodeFacts(ctx context.Context, b *strings.Builder, n
 	}
 	n, err := r.Kube.NodeState(ctx, node)
 	switch {
-	case errors.Is(err, ErrNotFound):
+	case errors.Is(err, kernel.ErrNotFound):
 		b.WriteString("node now: gone\n")
 	case err != nil:
 		b.WriteString("node now: not readable\n")
@@ -226,7 +228,7 @@ func (r ClusterFactsReader) liveText(ctx context.Context, taskID, sessionID stri
 	if r.Kube != nil {
 		d, err := r.Kube.PodDiagnosis(ctx, live.Namespace, live.Pod)
 		switch {
-		case errors.Is(err, ErrNotFound):
+		case errors.Is(err, kernel.ErrNotFound):
 			b.WriteString("pod phase: the pod is gone\n")
 		case err != nil:
 			b.WriteString("pod phase: not readable now\n")

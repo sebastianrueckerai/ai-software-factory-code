@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -376,7 +377,7 @@ func (f *Forgejo) WorkflowList(ctx context.Context, repo Repo) ([]string, error)
 	for _, dir := range []string{".forgejo/workflows", ".gitea/workflows"} {
 		body, err := f.projectsCall(ctx, http.MethodGet,
 			fmt.Sprintf("/api/v1/repos/%s/contents/%s?ref=%s", repo, dir, prBase), nil, http.StatusOK)
-		if errors.Is(err, ErrNotFound) {
+		if errors.Is(err, kernel.ErrNotFound) {
 			continue // a repository without the directory
 		}
 		if err != nil {
@@ -854,7 +855,7 @@ func (f *Forgejo) RepoVisible(ctx context.Context, repo Repo) (bool, error) {
 	switch {
 	case err == nil:
 		return true, nil
-	case errors.Is(err, ErrNotFound):
+	case errors.Is(err, kernel.ErrNotFound):
 		return false, nil
 	}
 	return false, err
@@ -1338,7 +1339,7 @@ func (p *ChainPoller) passOver(ctx context.Context, repo Repo, run ActionRun, pr
 // reportedContexts is the state each status context of sha reports.
 func (p *ChainPoller) reportedContexts(ctx context.Context, repo Repo, sha string) (map[string]string, error) {
 	combined, err := p.Forgejo.CombinedStatus(ctx, repo.Owner, repo.Name, sha)
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, kernel.ErrNotFound) {
 		combined, err = CombinedStatus{}, nil // a commit nothing reported on yet
 	}
 	if err != nil {
@@ -1439,7 +1440,7 @@ func (p *ChainPoller) CommitVerdict(ctx context.Context, repository, sha string)
 		return verdict, findings, err
 	}
 	combined, err := p.Forgejo.CombinedStatus(ctx, repo.Owner, repo.Name, sha)
-	if err != nil && !errors.Is(err, ErrNotFound) {
+	if err != nil && !errors.Is(err, kernel.ErrNotFound) {
 		return "", nil, err
 	}
 	for i, f := range findings {

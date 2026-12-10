@@ -15,6 +15,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
@@ -137,7 +138,7 @@ func askCase(ctx context.Context, tx *sql.Tx, e Event) (bool, error) {
 				return false, err
 			}
 		}
-		if err != nil && !errors.Is(err, ErrNotFound) {
+		if err != nil && !errors.Is(err, kernel.ErrNotFound) {
 			return false, err
 		}
 		if revision, _ := toInt(e.Detail["revision"]); revision > 0 {
@@ -724,7 +725,7 @@ func pendFaced(ctx context.Context, tx *sql.Tx, id, comment int64) error {
 
 // caseEnded drops ErrNotFound from err: the case had ended already.
 func caseEnded(err error) error {
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, kernel.ErrNotFound) {
 		return nil
 	}
 	return err

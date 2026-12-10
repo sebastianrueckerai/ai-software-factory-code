@@ -26,6 +26,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 
 	"gopkg.in/yaml.v3"
@@ -327,7 +328,7 @@ func (s *fakeStore) RollTaskPRs(ctx context.Context, repository string) ([]int64
 func (s *fakeStore) SetTaskSHA(ctx context.Context, id, sha string) error {
 	t, ok := s.tasks[id]
 	if !ok {
-		return fmt.Errorf("task %s: %w", id, ErrNotFound)
+		return fmt.Errorf("task %s: %w", id, kernel.ErrNotFound)
 	}
 	t.SHA = sha
 	s.tasks[id] = t

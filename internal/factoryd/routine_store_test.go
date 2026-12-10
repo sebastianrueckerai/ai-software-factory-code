@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -252,7 +253,7 @@ func checkRoutineStore(t *testing.T, s routineCardStore) {
 	if live, err := s.BumpRunsInFlight(ctx); err != nil || len(live) != 1 || live[0].Run != 2 || live[0].LoopWorkflowID != "routine//weekly-bump-2026-12-06T06:00:00Z" || live[0].LoopRunID != "e1" {
 		t.Fatalf("the bump runs in flight %+v %v: want run 2 with its loop's execution", live, err)
 	}
-	if err := s.SetBumpLoopRun(ctx, "linkshort", "weekly-bump", 9, "w", "r"); !errors.Is(err, ErrNotFound) {
+	if err := s.SetBumpLoopRun(ctx, "linkshort", "weekly-bump", 9, "w", "r"); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("the loop's execution of a run that never began: %v", err)
 	}
 	at := time.Date(2026, 12, 6, 7, 30, 0, 0, time.UTC)
@@ -281,16 +282,16 @@ func checkRoutineStore(t *testing.T, s routineCardStore) {
 	if live, err := s.BumpRunsInFlight(ctx); err != nil || len(live) != 0 {
 		t.Fatalf("the bump runs in flight after the end %+v %v: want none", live, err)
 	}
-	if _, err := s.EndBumpRun(ctx, "linkshort", "weekly-bump", 9, "closed", "", "", 0, 0, nil); !errors.Is(err, ErrNotFound) {
+	if _, err := s.EndBumpRun(ctx, "linkshort", "weekly-bump", 9, "closed", "", "", 0, 0, nil); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("the end of a bump run that never began: %v", err)
 	}
 	if last, err := s.RoutineRuns(ctx, "linkshort", "weekly-bump", 1); err != nil || len(last) != 1 || last[0].Run != 2 {
 		t.Fatalf("the last run %+v %v", last, err)
 	}
-	if err := s.RoutineRunFiled(ctx, "linkshort", "weekly-bump", 9, "t-9", 799, ""); !errors.Is(err, ErrNotFound) {
+	if err := s.RoutineRunFiled(ctx, "linkshort", "weekly-bump", 9, "t-9", 799, ""); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("a run that never began filed: %v", err)
 	}
-	if err := s.EndRoutineRun(ctx, "linkshort", "weekly-bump", 9, "done", "", "", 0, 0); !errors.Is(err, ErrNotFound) {
+	if err := s.EndRoutineRun(ctx, "linkshort", "weekly-bump", 9, "done", "", "", 0, 0); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("a run that never began ended: %v", err)
 	}
 
@@ -301,7 +302,7 @@ func checkRoutineStore(t *testing.T, s routineCardStore) {
 	if err := s.EndRoutineRun(ctx, "linkshort", "weekly-bump", 3, "held", "held: #790 is still open", "t-1", 790, 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.RoutineRunFiled(ctx, "linkshort", "weekly-bump", 3, "t-3", 791, ""); !errors.Is(err, ErrNotFound) {
+	if err := s.RoutineRunFiled(ctx, "linkshort", "weekly-bump", 3, "t-3", 791, ""); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("an ended run filed: %v", err)
 	}
 	if got, ok, err := s.RoutineRunOfTask(ctx, "t-1"); err != nil || !ok || got.Run != 1 || got.Routine != "weekly-bump" || got.Project != "linkshort" || !got.Ended.IsZero() {

@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -85,7 +86,7 @@ func (r *Registrar) templateUpdate(ctx context.Context, p Project) (Change, erro
 		}
 		have, _, err := f.FileContent(ctx, repo.Owner, repo.Name, "main", path)
 		switch {
-		case errors.Is(err, ErrNotFound):
+		case errors.Is(err, kernel.ErrNotFound):
 			want[path], why[path] = content, "missing"
 		case err != nil:
 			return "", err
@@ -120,7 +121,7 @@ func (r *Registrar) openTemplateUpdate(ctx context.Context, p Project, want map[
 	if err == nil {
 		return r.leftBranch(ctx, f, p, want)
 	}
-	if !errors.Is(err, ErrNotFound) {
+	if !errors.Is(err, kernel.ErrNotFound) {
 		return "", err
 	}
 	last, err := f.LastClosedPullRequestFrom(ctx, repo.Owner, repo.Name, f.BotUser, fork, TemplateUpdateBranch)
@@ -366,7 +367,7 @@ func branchChanges(ctx context.Context, f *Forgejo, repo Repo, number int64, wan
 		}
 		content, _, err := f.FileContent(ctx, repo.Owner, repo.Name, "main", path)
 		switch {
-		case errors.Is(err, ErrNotFound):
+		case errors.Is(err, kernel.ErrNotFound):
 			gone = append(gone, path)
 		case err != nil:
 			return nil, err
@@ -383,7 +384,7 @@ func fileChanges(ctx context.Context, f *Forgejo, repo Repo, ref string, files m
 	var out []FileChange
 	for _, path := range slices.Concat(slices.Sorted(maps.Keys(files)), gone) {
 		have, blob, err := f.FileContent(ctx, repo.Owner, repo.Name, ref, path)
-		if err != nil && !errors.Is(err, ErrNotFound) {
+		if err != nil && !errors.Is(err, kernel.ErrNotFound) {
 			return nil, err
 		}
 		content, keep := files[path]

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -73,7 +74,7 @@ func (r *Runner) WakeReplyFirstRead(ctx context.Context, caseID int64) (CaseStep
 			return s, nil
 		}
 	}
-	return CaseStep{}, ErrNotFound
+	return CaseStep{}, kernel.ErrNotFound
 }
 
 func countRung(steps []CaseStep, rung int) int {

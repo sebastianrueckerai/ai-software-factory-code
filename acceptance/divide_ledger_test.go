@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	gwhdr "github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -394,7 +395,7 @@ func (accKube) CreateSecret(context.Context, string, string, string, map[string]
 	return nil
 }
 func (accKube) GetSecretData(context.Context, string, string) (map[string]string, error) {
-	return nil, factoryd.ErrNotFound
+	return nil, kernel.ErrNotFound
 }
 func (accKube) CreateCiliumNetworkPolicy(context.Context, string, string, map[string]any) error {
 	return nil
@@ -403,7 +404,7 @@ func (accKube) ApplyCiliumNetworkPolicy(context.Context, string, string, map[str
 	return nil
 }
 func (accKube) CiliumNetworkPolicySpec(context.Context, string, string) (map[string]any, error) {
-	return nil, factoryd.ErrNotFound
+	return nil, kernel.ErrNotFound
 }
 func (accKube) Create(context.Context, string, map[string]any) error { return nil }
 func (accKube) CreatePod(context.Context, string, string, map[string]any) error {
@@ -411,37 +412,37 @@ func (accKube) CreatePod(context.Context, string, string, map[string]any) error 
 }
 func (accKube) DeletePod(context.Context, string, string) error { return nil }
 func (accKube) PodStatus(context.Context, string, string) (string, int32, factoryd.PodWait, error) {
-	return "", -1, factoryd.PodWait{}, factoryd.ErrNotFound
+	return "", -1, factoryd.PodWait{}, kernel.ErrNotFound
 }
 func (accKube) PodIP(context.Context, string, string) (string, error) {
-	return "", factoryd.ErrNotFound
+	return "", kernel.ErrNotFound
 }
 func (accKube) PodEnv(context.Context, string, string, string) (map[string]string, error) {
-	return nil, factoryd.ErrNotFound
+	return nil, kernel.ErrNotFound
 }
 func (accKube) NodeStorage(context.Context) ([]factoryd.NodeStorage, []factoryd.UnplacedPod, error) {
 	return nil, nil, nil
 }
 func (accKube) PodInitFinished(context.Context, string, string) (time.Time, bool, error) {
-	return time.Time{}, false, factoryd.ErrNotFound
+	return time.Time{}, false, kernel.ErrNotFound
 }
 func (accKube) PodLog(context.Context, string, string) (io.ReadCloser, error) {
-	return nil, factoryd.ErrNotFound
+	return nil, kernel.ErrNotFound
 }
 func (accKube) PodDiagnosis(context.Context, string, string) (factoryd.PodDiagnosis, error) {
-	return factoryd.PodDiagnosis{}, factoryd.ErrNotFound
+	return factoryd.PodDiagnosis{}, kernel.ErrNotFound
 }
 func (accKube) PodLogTail(context.Context, string, string, int) (string, error) {
-	return "", factoryd.ErrNotFound
+	return "", kernel.ErrNotFound
 }
 func (accKube) NewestPodEvent(context.Context, string, string) (string, error) {
-	return "", factoryd.ErrNotFound
+	return "", kernel.ErrNotFound
 }
 func (accKube) PodEvents(context.Context, string, string) ([]factoryd.PodEvent, error) {
 	return nil, nil
 }
 func (accKube) NodeState(context.Context, string) (factoryd.NodeState, error) {
-	return factoryd.NodeState{}, factoryd.ErrNotFound
+	return factoryd.NodeState{}, kernel.ErrNotFound
 }
 func (accKube) Nodes(context.Context) ([]factoryd.NodeState, error) { return nil, nil }
 func (accKube) ServicePods(context.Context, string, string) ([]factoryd.ServicePod, error) {
@@ -459,7 +460,7 @@ func (accKube) ScheduledBackups(context.Context, string) ([]factoryd.CronJobStat
 	return nil, nil
 }
 func (accKube) Deployment(context.Context, string, string) (factoryd.Deployment, error) {
-	return factoryd.Deployment{}, factoryd.ErrNotFound
+	return factoryd.Deployment{}, kernel.ErrNotFound
 }
 
 // accPolicyTree is the tree the runner validates, its limits the agent

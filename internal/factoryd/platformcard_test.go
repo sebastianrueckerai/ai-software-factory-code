@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -50,7 +51,7 @@ func (s *platformStore) PlatformCards(ctx context.Context) ([]Task, error) {
 func (s *platformStore) FacePlatformCard(ctx context.Context, id, objective, info string, said Moments) error {
 	c := s.tasks[id]
 	if c.Source != SourcePlatformDeaths {
-		return fmt.Errorf("platform card %s: %w", id, ErrNotFound)
+		return fmt.Errorf("platform card %s: %w", id, kernel.ErrNotFound)
 	}
 	s.faces++
 	c.Objective, c.Moments = objective, said.In(objective)

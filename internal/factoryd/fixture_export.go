@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
@@ -92,7 +93,7 @@ func (e *FixtureExporter) Export(ctx context.Context, repository string, issue i
 		return Fixture{}, err
 	}
 	if !ok {
-		return Fixture{}, fmt.Errorf("%s#%d: no card has this issue: %w", repository, issue, ErrNotFound)
+		return Fixture{}, fmt.Errorf("%s#%d: no card has this issue: %w", repository, issue, kernel.ErrNotFound)
 	}
 	events, err := e.Store.TaskEvents(ctx, t.ID, cardDigestEvents)
 	if err != nil {

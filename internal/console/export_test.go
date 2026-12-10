@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // fakeMirrors are the mirror rows by project and direction and Forgejo's
@@ -79,7 +80,7 @@ func (f *fakeMirrors) SetImportPR(_ context.Context, project string, pr int64) e
 	}
 	m, ok := f.rows[project+" import"]
 	if !ok {
-		return factoryd.ErrNotFound
+		return kernel.ErrNotFound
 	}
 	m.PR = pr
 	f.rows[project+" import"] = m

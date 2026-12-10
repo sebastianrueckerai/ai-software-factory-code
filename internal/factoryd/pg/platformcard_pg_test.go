@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -74,7 +75,7 @@ func TestPlatformCardFaceIsOneWritePG(t *testing.T) {
 		t.Fatalf("the card's moments %+v and its ask's %s, want %+v on both", card.Moments, asked, said)
 	}
 	for _, id := range []string{"hu", "pd-gone"} {
-		if err := s.FacePlatformCard(ctx, id, "a face", "what it says", nil); !errors.Is(err, factoryd.ErrNotFound) {
+		if err := s.FacePlatformCard(ctx, id, "a face", "what it says", nil); !errors.Is(err, kernel.ErrNotFound) {
 			t.Fatalf("FacePlatformCard on %s = %v, want ErrNotFound", id, err)
 		}
 	}

@@ -16,6 +16,7 @@ import (
 	"go.temporal.io/sdk/activity"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
@@ -274,7 +275,7 @@ func (r *Runner) rollChecksLine(ctx context.Context, t Task, in GateSupervision)
 // (a retry of this call) stays as it is.
 func (r *Runner) DropTrip(ctx context.Context, taskID string, trip GateTrip) error {
 	err := r.store.ResolveAlert(ctx, trip.AlertID, AlertGateBound, attemptEnded.verdict(), FactoryDecider, attemptEnded.detail())
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, kernel.ErrNotFound) {
 		return nil
 	}
 	if err != nil {
@@ -388,7 +389,7 @@ func (r *Runner) gateBundle(ctx context.Context, t Task, workflowID string, in G
 	var secrets []string
 	if ns, _, ok := r.sandboxPod(t.ID); ok {
 		tokens, err := r.kube.GetSecretData(ctx, ns, "task-git")
-		if err != nil && !errors.Is(err, ErrNotFound) {
+		if err != nil && !errors.Is(err, kernel.ErrNotFound) {
 			b.State = map[string]any{"withheld": "the task's tokens are unreadable to scrub the bundle: " + err.Error()}
 			b.Timeline, b.LastError, b.Input = nil, "", ""
 			return b, nil

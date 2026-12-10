@@ -12,6 +12,7 @@ import (
 
 	"go.temporal.io/sdk/temporal"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -365,7 +366,7 @@ func (r *Routines) RunOfTask(ctx context.Context, taskID string) (RoutineRun, bo
 func (r *Routines) key(project, routine string) (string, error) {
 	key, ok := routineKey(r.Current().Tree, project, routine)
 	if !ok {
-		return "", fmt.Errorf("routine %s of project %q: %w", routine, project, ErrNotFound)
+		return "", fmt.Errorf("routine %s of project %q: %w", routine, project, kernel.ErrNotFound)
 	}
 	return key, nil
 }

@@ -19,6 +19,7 @@ import (
 	"go.temporal.io/sdk/activity"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -619,7 +620,7 @@ func (r *Runner) podsGone(ctx context.Context, t Task, own string) (why string, 
 			if !strings.HasPrefix(p.Name, runnerPodPrefix) {
 				continue
 			}
-			if err := r.kube.DeletePod(ctx, ns, p.Name); err != nil && !errors.Is(err, ErrNotFound) {
+			if err := r.kube.DeletePod(ctx, ns, p.Name); err != nil && !errors.Is(err, kernel.ErrNotFound) {
 				return "", fmt.Errorf("delete runner pod %s: %w", p.Name, err)
 			}
 		}

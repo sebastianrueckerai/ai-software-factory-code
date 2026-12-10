@@ -25,6 +25,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/console"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	factorygateway "github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -440,7 +441,7 @@ func cardReads(cfg *console.Config, rig *AcceptanceRig, tasks console.Tasks) {
 				}
 			}
 		}
-		return factoryd.Case{}, fmt.Errorf("case %d: %w", id, factoryd.ErrNotFound)
+		return factoryd.Case{}, fmt.Errorf("case %d: %w", id, kernel.ErrNotFound)
 	}
 	// the newest of the cases OpenCasesOf answers that an answer on the
 	// card ends, as the store reads it
@@ -1123,7 +1124,7 @@ func (a *AcceptanceRig) RaiseTaskBudget(_ context.Context, id string, eur float6
 			return from, a.tasks[i].BudgetEUR, nil
 		}
 	}
-	return 0, 0, factoryd.ErrNotFound
+	return 0, 0, kernel.ErrNotFound
 }
 
 // SetCardBudget holds card id's budget at eur.
@@ -1175,7 +1176,7 @@ func (a *AcceptanceRig) Act(ctx context.Context, in factoryd.ActInput) (factoryd
 	i := slices.IndexFunc(a.tasks, func(t factoryd.BoardTask) bool { return t.ID == in.TaskID })
 	if i < 0 {
 		a.mu.Unlock()
-		return out, factoryd.ErrNotFound
+		return out, kernel.ErrNotFound
 	}
 	k := &a.tasks[i]
 	row := func(kind string, detail map[string]any) (factoryd.Event, error) {
@@ -1395,7 +1396,7 @@ func (a *AcceptanceRig) DecideApproval(_ context.Context, id int64, kind, status
 			return nil
 		}
 	}
-	return factoryd.ErrNotFound
+	return kernel.ErrNotFound
 }
 
 // approveMerge decides task taskID's pending merge request of pull

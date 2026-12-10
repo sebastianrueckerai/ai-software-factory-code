@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
@@ -282,7 +283,7 @@ func (k *ReleaseKeeper) refreshFacts(ctx context.Context, card Task, groups []Gr
 		return err
 	}
 	err = k.Store.SetCaseFacts(ctx, c.ID, HoldFacts(plans, since))
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, kernel.ErrNotFound) {
 		return nil // the case ended since the read: nothing to refresh
 	}
 	if err != nil {
@@ -472,7 +473,7 @@ func (k *ReleaseKeeper) promoteAgain(ctx context.Context, repository, told strin
 func (k *ReleaseKeeper) rerunPromote(ctx context.Context, p Project, run ActionRun) error {
 	repo, token := p.Repo(), k.Forgejo.Access(p).Actions
 	jobs, err := k.Forgejo.ActionRunJobs(ctx, token, repo.Owner, repo.Name, run.ID)
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, kernel.ErrNotFound) {
 		return fmt.Errorf("jobs of run %d of %s: %w: %v", run.ID, repo, ErrNoRerun, err)
 	}
 	if err != nil {

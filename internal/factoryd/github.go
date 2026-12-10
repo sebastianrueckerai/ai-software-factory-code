@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
@@ -304,7 +305,7 @@ func (r *Registrar) dropSyncBranches(ctx context.Context, p Project) error {
 	repo := p.Repo()
 	fork := r.Forgejo.Fork(repo)
 	branches, err := GetPages[struct{ Name string }](ctx, r.Forgejo.call, "/api/v1/repos/"+fork.String()+"/branches?")
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, kernel.ErrNotFound) {
 		return nil
 	}
 	var open []wirePR

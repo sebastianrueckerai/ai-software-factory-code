@@ -13,6 +13,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -136,7 +137,7 @@ func TestStoreSessionBriefNumbersTheCardsSessions(t *testing.T) {
 		t.Fatalf("another text = %v, want the refusal", err)
 	}
 	for _, other := range []string{"s-9", "s-gone"} {
-		if _, err := store("t-1", other, "text"); !errors.Is(err, ErrNotFound) {
+		if _, err := store("t-1", other, "text"); !errors.Is(err, kernel.ErrNotFound) {
 			t.Fatalf("session %s for t-1 = %v, want not found", other, err)
 		}
 	}
@@ -231,7 +232,7 @@ func TestSessionBriefHandler(t *testing.T) {
 		stored int
 	}{
 		"stored":         {body: full, status: http.StatusNoContent, stored: 1},
-		"another card's": {err: ErrNotFound, body: full, status: http.StatusNotFound, stored: 1},
+		"another card's": {err: kernel.ErrNotFound, body: full, status: http.StatusNotFound, stored: 1},
 		"stored already": {err: ErrSessionBriefStored{Task: "t-1", Session: 1}, body: full, status: http.StatusConflict, stored: 1},
 		"no task":        {body: map[string]string{"session": "s-1", "text": "the text"}, status: http.StatusBadRequest},
 		"no session":     {body: map[string]string{"task_id": "t-1", "text": "the text"}, status: http.StatusBadRequest},

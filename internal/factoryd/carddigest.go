@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -195,7 +196,7 @@ func (r *Runner) readCard(ctx context.Context, taskID string) (cardRows, error) 
 		return cardRows{}, err
 	}
 	if !ok {
-		return cardRows{}, fmt.Errorf("task %s: %w", taskID, ErrNotFound)
+		return cardRows{}, fmt.Errorf("task %s: %w", taskID, kernel.ErrNotFound)
 	}
 	rows := cardRows{task: t}
 	if rows.events, err = r.store.TaskEvents(ctx, taskID, cardDigestEvents); err != nil {

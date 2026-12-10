@@ -23,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -2185,7 +2186,7 @@ func (s *PGStore) RaiseTaskBudget(ctx context.Context, id string, eur float64) (
 		 RETURNING (budget_eur - $2::numeric)::float8, budget_eur::float8`,
 		id, eur).Scan(&from, &to)
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, 0, ErrNotFound
+		return 0, 0, kernel.ErrNotFound
 	}
 	return from, to, err
 }
@@ -2257,7 +2258,7 @@ func (s *PGStore) fundCard(ctx context.Context, tx *sql.Tx, id string, eur, ceil
 		var held float64
 		if err := tx.QueryRowContext(ctx, `SELECT budget_eur::float8 FROM tasks WHERE id = $1`, id).Scan(&held); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
-				return 0, 0, Event{}, ErrNotFound
+				return 0, 0, Event{}, kernel.ErrNotFound
 			}
 			return 0, 0, Event{}, err
 		}
@@ -2294,7 +2295,7 @@ func (s *PGStore) extendCard(ctx context.Context, tx *sql.Tx, id string, d polic
 		 RETURNING (budget_eur - $4::numeric)::float8, budget_eur::float8`,
 		id, sessions, raised, d.EUR).Scan(&from, &to)
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, 0, Event{}, ErrNotFound
+		return 0, 0, Event{}, kernel.ErrNotFound
 	}
 	if err != nil {
 		return 0, 0, Event{}, err
@@ -2324,7 +2325,7 @@ func (s *PGStore) raiseCeiling(ctx context.Context, tx *sql.Tx, taskID string, e
 		RETURNING ceiling_eur::float8, budget_eur::float8, repository, issue_number`,
 		taskID, eur, policyCeiling).Scan(&ceiling, &budget, &e.Repository, &e.IssueNumber)
 	if errors.Is(err, sql.ErrNoRows) {
-		return Event{}, ErrNotFound
+		return Event{}, kernel.ErrNotFound
 	}
 	if err != nil {
 		return Event{}, err
@@ -2609,7 +2610,7 @@ func (s *PGStore) TransitionTask(ctx context.Context, id string, from []string, 
 	}
 	changed, err := s.changeStatus(ctx, transitionSet, transitionWhere, id, to, from)
 	if err == nil && !changed {
-		err = fmt.Errorf("task %s: %w", id, ErrNotFound)
+		err = fmt.Errorf("task %s: %w", id, kernel.ErrNotFound)
 	}
 	if err != nil {
 		return fmt.Errorf("%w (not in %v, cannot move to %s)", err, from, to)
@@ -2622,7 +2623,7 @@ func (s *PGStore) TransitionTask(ctx context.Context, id string, from []string, 
 func (s *PGStore) EndClosed(ctx context.Context, id string, from []string, reason string) error {
 	changed, err := s.changeStatus(ctx, transitionSet+`, closing_reason = $4`, transitionWhere, id, "closed", from, reason)
 	if err == nil && !changed {
-		err = fmt.Errorf("task %s: %w", id, ErrNotFound)
+		err = fmt.Errorf("task %s: %w", id, kernel.ErrNotFound)
 	}
 	if err != nil {
 		return fmt.Errorf("%w (not in %v, cannot move to closed)", err, from)
@@ -2635,7 +2636,7 @@ func (s *PGStore) EndClosed(ctx context.Context, id string, from []string, reaso
 func (s *PGStore) CloseTask(ctx context.Context, id string, from []string, final, reason string) error {
 	changed, err := s.changeStatus(ctx, transitionSet+`, closing_final = $4, closing_reason = $5`, transitionWhere, id, "closing", from, final, reason)
 	if err == nil && !changed {
-		err = fmt.Errorf("task %s: %w", id, ErrNotFound)
+		err = fmt.Errorf("task %s: %w", id, kernel.ErrNotFound)
 	}
 	if err != nil {
 		return fmt.Errorf("%w (not in %v, cannot move to closing)", err, from)
@@ -2663,7 +2664,7 @@ func (s *PGStore) MarkStarted(ctx context.Context, id string) error {
 	changed, err := s.changeStatus(ctx, `status = 'running', resumed_at = NULL, queue_reason = '', queue_since = NULL`,
 		`id = $1 AND status IN ('queued', 'waiting-deps', 'running', 'in-review', 'waiting-human', 'waiting-poster', 'waiting-image')`, id)
 	if err == nil && !changed {
-		err = fmt.Errorf("task %s: %w", id, ErrNotFound)
+		err = fmt.Errorf("task %s: %w", id, kernel.ErrNotFound)
 	}
 	return err
 }
@@ -2922,7 +2923,7 @@ func (s *PGStore) SettleSpend(ctx context.Context, id string, reported float64) 
 	defer tx.Rollback() // #nosec G104 -- a no-op after Commit; on an earlier error the tx is abandoned anyway
 	err = tx.QueryRowContext(ctx, `SELECT 1 FROM tasks WHERE id = $1 FOR UPDATE`, id).Scan(new(int))
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, fmt.Errorf("task %s: %w", id, ErrNotFound)
+		return false, fmt.Errorf("task %s: %w", id, kernel.ErrNotFound)
 	}
 	if err != nil {
 		return false, err
@@ -2984,7 +2985,7 @@ func (s *PGStore) SettleSpendFinal(ctx context.Context, id string, reported floa
 	var finished time.Time
 	err = tx.QueryRowContext(ctx, `SELECT finished_at FROM tasks WHERE id = $1 AND settled_at IS NULL FOR UPDATE`, id).Scan(&finished)
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, fmt.Errorf("task %s: %w", id, ErrNotFound)
+		return false, fmt.Errorf("task %s: %w", id, kernel.ErrNotFound)
 	}
 	if err != nil {
 		return false, err
@@ -3034,7 +3035,7 @@ func oneRow(res sql.Result, err error, what string) error {
 		return err
 	}
 	if n != 1 {
-		return fmt.Errorf("%s: %w", what, ErrNotFound)
+		return fmt.Errorf("%s: %w", what, kernel.ErrNotFound)
 	}
 	return nil
 }
@@ -3318,7 +3319,7 @@ func (s *PGStore) DecideApproval(ctx context.Context, id int64, kind, status, by
 		`UPDATE approval_requests SET status = $3, decided_by = $4, decided_at = now(), decision_note = $5
 		 WHERE id = $1 AND kind = $2 AND status = 'pending' RETURNING task_id`, id, kind, status, by, note).Scan(&taskID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("pending %s approval request %d: %w", kind, id, ErrNotFound)
+		return fmt.Errorf("pending %s approval request %d: %w", kind, id, kernel.ErrNotFound)
 	}
 	if err != nil {
 		return err

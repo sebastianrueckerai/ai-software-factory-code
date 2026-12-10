@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 var (
@@ -215,7 +217,7 @@ func (f *fakeDeployments) Deployment(ctx context.Context, namespace, name string
 	f.reads[name]++
 	body, ok := f.json[name]
 	if !ok {
-		return Deployment{}, fmt.Errorf("deployment %s/%s: %w", namespace, name, ErrNotFound)
+		return Deployment{}, fmt.Errorf("deployment %s/%s: %w", namespace, name, kernel.ErrNotFound)
 	}
 	var d Deployment
 	return d, json.Unmarshal([]byte(body), &d)

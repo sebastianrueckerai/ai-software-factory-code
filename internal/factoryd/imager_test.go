@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -1443,7 +1444,7 @@ func TestRegistryLayerBytes(t *testing.T) {
 	if n, err := reg.LayerBytes(ctx, tok, "sf/x", m.Platform); err != nil || n != 7 {
 		t.Fatalf("layer bytes %d %v, want 7", n, err)
 	}
-	if _, err := reg.LayerBytes(ctx, tok, "sf/x", "sha256:"+strings.Repeat("f", 64)); !errors.Is(err, ErrNotFound) {
+	if _, err := reg.LayerBytes(ctx, tok, "sf/x", "sha256:"+strings.Repeat("f", 64)); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("a missing manifest: %v", err)
 	}
 }

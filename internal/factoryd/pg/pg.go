@@ -3,7 +3,10 @@
 // compiling against the package's export surface.
 package pg
 
-import "github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+import (
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+)
 
 // Unexported factoryd names the moved files reach through the surface.
 var (
@@ -141,7 +144,7 @@ var (
 	ErrNotHeld                = factoryd.ErrNotHeld
 	CriteriaSourceGate        = factoryd.CriteriaSourceGate
 	ErrNotPerson              = factoryd.ErrNotPerson
-	ErrNotFound               = factoryd.ErrNotFound
+	ErrNotFound               = kernel.ErrNotFound
 	ErrPlanClosed             = factoryd.ErrPlanClosed
 	ErrWakeVenueGone          = factoryd.ErrWakeVenueGone
 	EscalationQuestion        = factoryd.EscalationQuestion

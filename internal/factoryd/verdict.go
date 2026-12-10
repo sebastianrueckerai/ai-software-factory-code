@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
@@ -149,7 +150,7 @@ func (s *PGStore) ClosePlanWithWaivers(ctx context.Context, plan, by string, pre
 	var status, track string
 	switch err := tx.QueryRowContext(ctx, `SELECT status, COALESCE(track, '') FROM tasks WHERE id = $1 FOR UPDATE`, plan).Scan(&status, &track); {
 	case errors.Is(err, sql.ErrNoRows):
-		return ErrNotFound
+		return kernel.ErrNotFound
 	case err != nil:
 		return err
 	case !ClosablePlan(Task{Track: track, Status: status}):
@@ -329,7 +330,7 @@ func DecideCriterion(ctx context.Context, store Store, id, cid, verdict, by, rea
 		return fmt.Errorf("plan %s: %w", id, err)
 	}
 	if !ok {
-		return fmt.Errorf("plan %s: %w", id, ErrNotFound)
+		return fmt.Errorf("plan %s: %w", id, kernel.ErrNotFound)
 	}
 	p, _, err := planOfStore(ctx, store, id, t.ID)
 	if err != nil {
@@ -585,7 +586,7 @@ func (r *Runner) closablePlan(ctx context.Context, id, note string) (Task, error
 	}
 	switch {
 	case !ok:
-		return t, fmt.Errorf("plan %s: %w", id, ErrNotFound)
+		return t, fmt.Errorf("plan %s: %w", id, kernel.ErrNotFound)
 	case !ClosablePlan(t):
 		return t, ErrNotDonePlan
 	case len(note) > MaxWaiverNote:
@@ -700,7 +701,7 @@ func GrantCriteria(ctx context.Context, store Store, id, by string, approval int
 		return 0, fmt.Errorf("plan %s: %w", id, err)
 	}
 	if !ok {
-		return 0, fmt.Errorf("plan %s: %w", id, ErrNotFound)
+		return 0, fmt.Errorf("plan %s: %w", id, kernel.ErrNotFound)
 	}
 	p, revision, err := planOfStore(ctx, store, id, t.ID)
 	if err != nil {
@@ -843,7 +844,7 @@ func ConfirmDeliveredCriteria(ctx context.Context, store Store, id, by, line str
 		return 0, fmt.Errorf("plan %s: %w", id, err)
 	}
 	if !ok {
-		return 0, fmt.Errorf("plan %s: %w", id, ErrNotFound)
+		return 0, fmt.Errorf("plan %s: %w", id, kernel.ErrNotFound)
 	}
 	p, _, err := planOfStore(ctx, store, id, t.ID)
 	if err != nil {

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -382,13 +383,13 @@ func TestFreezeCardEndsAndReopensInOneWritePG(t *testing.T) {
 			t.Fatalf("EndFreezeCard on %s = %v, %v; the card stands %s under %q with %+v; want nothing written", id, moved, err, card.Status, card.Objective, events)
 		}
 	}
-	if _, err := s.ReopenFreezeCard(ctx, cards["fz-a"], "the face again", "factoryd: re-armed", ask); !errors.Is(err, factoryd.ErrNotFound) {
+	if _, err := s.ReopenFreezeCard(ctx, cards["fz-a"], "the face again", "factoryd: re-armed", ask); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("ReopenFreezeCard on a waiting card = %v, want ErrNotFound", err)
 	}
 	if card, events, _ := freezeCardState(t, s, "fz-a"); card.Status != "waiting-human" || card.Objective != "the holding face" || len(events) != 0 || len(owed()) != 0 {
 		t.Fatalf("after the refused reopen fz-a stands %s under %q with %+v, owed %+v; want nothing written", card.Status, card.Objective, events, owed())
 	}
-	if _, err := s.ReopenFreezeCard(ctx, cards["hu-done"], "the face again", "factoryd: re-armed", ask); !errors.Is(err, factoryd.ErrNotFound) {
+	if _, err := s.ReopenFreezeCard(ctx, cards["hu-done"], "the face again", "factoryd: re-armed", ask); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("ReopenFreezeCard on a done card of another source = %v, want ErrNotFound", err)
 	}
 	if card, events, _ := freezeCardState(t, s, "hu-done"); card.Status != "done" || card.Objective != "the holding face" || len(events) != 0 || len(owed()) != 0 {
@@ -539,10 +540,10 @@ func TestFreezeCardFaceAndAskAreOneWritePG(t *testing.T) {
 		t.Fatalf("after FaceFreezeCard the card stands under %q and its %d asks know %q; want the third face on both, and no second ask", face, asks, info)
 	}
 
-	if err := s.FaceFreezeCard(ctx, "hu", "the second face", "what it says", nil); !errors.Is(err, factoryd.ErrNotFound) {
+	if err := s.FaceFreezeCard(ctx, "hu", "the second face", "what it says", nil); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("FaceFreezeCard on a card of another source = %v, want ErrNotFound", err)
 	}
-	if err := s.AskFreezeCard(ctx, hu, "the second face", freezeAskOf("what it says")); !errors.Is(err, factoryd.ErrNotFound) {
+	if err := s.AskFreezeCard(ctx, hu, "the second face", freezeAskOf("what it says")); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("AskFreezeCard on a card of another source = %v, want ErrNotFound", err)
 	}
 	if face, _, asks := state("hu"); face != "the first face" || asks != 0 {

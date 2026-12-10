@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -405,7 +406,7 @@ func (s *PGStore) OpenConversation(ctx context.Context, repository, login string
 		return err
 	}
 	if k, err := res.RowsAffected(); err != nil || k == 0 {
-		return cmp.Or(err, ErrNotFound)
+		return cmp.Or(err, kernel.ErrNotFound)
 	}
 	return tx.Commit()
 }
@@ -465,7 +466,7 @@ func (s *PGStore) DeleteConversation(ctx context.Context, repository, login stri
 		return 0, nil, err
 	}
 	if k, err := res.RowsAffected(); err != nil || k == 0 {
-		return 0, nil, cmp.Or(err, ErrNotFound)
+		return 0, nil, cmp.Or(err, kernel.ErrNotFound)
 	}
 	rows, err := tx.QueryContext(ctx, `DELETE FROM chat_attachments WHERE repository = $1 AND login = $2 AND conversation = $3 RETURNING id`, repository, login, n)
 	if err != nil {

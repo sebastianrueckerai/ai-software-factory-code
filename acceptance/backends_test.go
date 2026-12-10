@@ -17,6 +17,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -248,7 +249,7 @@ func (s *acceptanceStore) transition(id string, from []string, to, reason string
 	defer s.mu.Unlock()
 	t, ok := s.tasks[id]
 	if !ok || !slices.Contains(from, t.Status) {
-		return fmt.Errorf("task %s: %w (not in %v, cannot move to %s)", id, factoryd.ErrNotFound, from, to)
+		return fmt.Errorf("task %s: %w (not in %v, cannot move to %s)", id, kernel.ErrNotFound, from, to)
 	}
 	t.Status = to
 	if factoryd.Final(to) {
@@ -279,7 +280,7 @@ func (s *acceptanceStore) MarkStarted(_ context.Context, id string) error {
 	defer s.mu.Unlock()
 	t, ok := s.tasks[id]
 	if !ok || !slices.Contains([]string{"queued", "waiting-deps", "running", "in-review", "waiting-human", "waiting-poster"}, t.Status) {
-		return fmt.Errorf("task %s: %w", id, factoryd.ErrNotFound)
+		return fmt.Errorf("task %s: %w", id, kernel.ErrNotFound)
 	}
 	t.Status = "running"
 	s.tasks[id] = t
@@ -291,7 +292,7 @@ func (s *acceptanceStore) SetAdmitted(_ context.Context, id string) error {
 	defer s.mu.Unlock()
 	t, ok := s.tasks[id]
 	if !ok {
-		return fmt.Errorf("task %s: %w", id, factoryd.ErrNotFound)
+		return fmt.Errorf("task %s: %w", id, kernel.ErrNotFound)
 	}
 	if t.AdmittedAt == nil {
 		now := time.Now()
@@ -1072,7 +1073,7 @@ func (s *acceptanceStore) SetAskFace(_ context.Context, t factoryd.Task, _ int64
 	defer s.mu.Unlock()
 	cur, ok := s.tasks[t.ID]
 	if !ok {
-		return fmt.Errorf("task %s: %w", t.ID, factoryd.ErrNotFound)
+		return fmt.Errorf("task %s: %w", t.ID, kernel.ErrNotFound)
 	}
 	cur.Objective, cur.Why = t.Objective, t.Why
 	s.tasks[t.ID] = cur
@@ -1088,7 +1089,7 @@ func (s *acceptanceStore) CloseClearedCard(ctx context.Context, alertID int64, t
 	s.mu.Unlock()
 	waits := []string{"waiting-agent", "waiting-human"}
 	if !ok || !slices.Contains(waits, t.Status) || !open {
-		return fmt.Errorf("task %s or alert %d: %w", taskID, alertID, factoryd.ErrNotFound)
+		return fmt.Errorf("task %s or alert %d: %w", taskID, alertID, kernel.ErrNotFound)
 	}
 	if err := s.ResolveAlert(ctx, alertID, factoryd.AlertSigNoz, factoryd.VerdictUnjudged, factoryd.FactoryDecider, map[string]any{"closed": "cleared"}); err != nil {
 		return err
@@ -1380,7 +1381,7 @@ func (s *acceptanceStore) FundCard(_ context.Context, id string, eur, ceiling fl
 	defer s.mu.Unlock()
 	t, ok := s.tasks[id]
 	if !ok {
-		return 0, 0, factoryd.ErrNotFound
+		return 0, 0, kernel.ErrNotFound
 	}
 	if bound := cmp.Or(t.CeilingEUR, ceiling); bound > 0 && factoryd.Cents(t.BudgetEUR)+factoryd.Cents(eur) > factoryd.Cents(bound) {
 		return 0, 0, &factoryd.CardCapError{Budget: t.BudgetEUR}
@@ -1397,7 +1398,7 @@ func (s *acceptanceStore) extendCard(id string, d policy.Draw, runGrants bool) e
 	defer s.mu.Unlock()
 	t, ok := s.tasks[id]
 	if !ok {
-		return factoryd.ErrNotFound
+		return kernel.ErrNotFound
 	}
 	t.BudgetEUR += d.EUR
 	if !runGrants {
@@ -1431,7 +1432,7 @@ func (s *acceptanceStore) DrawCard(ctx context.Context, id string, d factoryd.Ca
 		}
 		s.mu.Unlock()
 		if !ok {
-			return false, factoryd.ErrNotFound
+			return false, kernel.ErrNotFound
 		}
 	}
 	if !d.Extend.IsZero() {

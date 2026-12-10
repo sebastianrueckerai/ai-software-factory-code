@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -63,7 +64,7 @@ func salvageBranch(plan string) string { return "salvage/" + plan }
 func (r *Runner) salvagePair(ctx context.Context, repo Repo, plan string) (string, error) {
 	fork := r.forgejo.Fork(repo)
 	switch _, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, salvageBranch(plan)); {
-	case errors.Is(err, ErrNotFound):
+	case errors.Is(err, kernel.ErrNotFound):
 		return "", nil
 	case err != nil:
 		return "", err
@@ -303,7 +304,7 @@ func (r *Runner) fileGroupRevert(ctx context.Context, p Task, repo Repo, cards [
 	fork, salvage, branch := r.forgejo.Fork(repo), salvageBranch(p.ID), "factory/"+id
 	_, err = r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, salvage)
 	salvageExists := err == nil
-	if err != nil && !errors.Is(err, ErrNotFound) {
+	if err != nil && !errors.Is(err, kernel.ErrNotFound) {
 		return 0, 0, err
 	}
 	main, err := r.forgejo.DefaultBranchHeadSHA(ctx, repo.Owner, repo.Name, prBase)

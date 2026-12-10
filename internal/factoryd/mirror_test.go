@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -1036,7 +1037,7 @@ func TestImportRowFiledByItsPullRequest(t *testing.T) {
 	if got, ok, err := s.MirrorToken(ctx, "refiled", MirrorImport); err != nil || !ok || got.PR != 0 || got.Token != "ghp_t0ken" {
 		t.Fatalf("refiled row %+v, %v, %v; want no pull request, its token", got, ok, err)
 	}
-	if err := s.DeleteImport(ctx, "refiled", 11); !errors.Is(err, ErrNotFound) {
+	if err := s.DeleteImport(ctx, "refiled", 11); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("DeleteImport of #11 = %v, want not found", err)
 	}
 	if err := errors.Join(s.SetImportPR(ctx, "refiled", 12), s.DeleteImport(ctx, "refiled", 12)); err != nil {
@@ -1045,7 +1046,7 @@ func TestImportRowFiledByItsPullRequest(t *testing.T) {
 	if _, ok, err := s.Mirror(ctx, "refiled", MirrorImport); err != nil || ok {
 		t.Fatalf("row after #12's delete: %v, %v; want none", ok, err)
 	}
-	if err := s.SetImportPR(ctx, "refiled", 13); !errors.Is(err, ErrNotFound) {
+	if err := s.SetImportPR(ctx, "refiled", 13); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("SetImportPR without a row = %v, want not found", err)
 	}
 }

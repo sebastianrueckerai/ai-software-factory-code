@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 )
@@ -173,7 +174,7 @@ func TestDecideCriterion(t *testing.T) {
 	if err := DecideCriterion(ctx, s, "t-plan", "c9", "waived", "sebastian", "not this one"); !errors.Is(err, ErrNoCriterion) {
 		t.Errorf("unknown criterion: %v, want ErrNoCriterion", err)
 	}
-	if err := DecideCriterion(ctx, s, "t-none", "c1", "waived", "sebastian", "why"); !errors.Is(err, ErrNotFound) {
+	if err := DecideCriterion(ctx, s, "t-none", "c1", "waived", "sebastian", "why"); !errors.Is(err, kernel.ErrNotFound) {
 		t.Errorf("unknown plan: %v, want ErrNotFound", err)
 	}
 	// a waiver and a met are a person's word: the factory's own deciders record neither
@@ -3580,7 +3581,7 @@ func TestCloseHeldPlanWaives(t *testing.T) {
 		{"a writer who is no approver", "t-plan", "mallory", "why", false, ErrNotApprover},
 		{"an empty note", "t-plan", "sebastian", " \t", true, ErrNoReason},
 		{"a note one byte too long", "t-plan", "sebastian", strings.Repeat("x", MaxWaiverNote+1), true, ErrNoteTooLong},
-		{"an unknown plan", "t-none", "sebastian", "why", true, ErrNotFound},
+		{"an unknown plan", "t-none", "sebastian", "why", true, kernel.ErrNotFound},
 		{"a card that is no done plan", "card-1", "sebastian", "why", true, ErrNotDonePlan},
 	} {
 		if _, _, _, err := r.CloseHeldPlan(ctx, tc.id, tc.by, tc.note, tc.approver); !errors.Is(err, tc.want) {

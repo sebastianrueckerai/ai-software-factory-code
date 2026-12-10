@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -961,7 +962,7 @@ func (c *Console) doAnswerPlanQuestion(ctx context.Context, a actor, id string, 
 		return "", refuse(http.StatusConflict, stale.Error())
 	case errors.Is(err, factoryd.ErrAnswered):
 		return "", refuse(http.StatusConflict, fmt.Sprintf("Question %d of plan #%d is answered already.", idx, t.IssueNumber))
-	case errors.Is(err, factoryd.ErrNotFound):
+	case errors.Is(err, kernel.ErrNotFound):
 		return "", refuse(http.StatusConflict, fmt.Sprintf("Plan #%d revision %d has no question %d.", t.IssueNumber, revision, idx))
 	case errors.Is(err, factoryd.ErrDecisionRequired):
 		return "", refuse(http.StatusConflict, fmt.Sprintf("Question %d of plan #%d is its confirmation: Confirm the plan fixes the spec and the criteria, Ask for changes sends your words to the planner.", idx, t.IssueNumber))
@@ -1117,7 +1118,7 @@ func (c *Console) doAnswerPlanQuestions(ctx context.Context, a actor, id string,
 		return "", refuse(http.StatusConflict, stale.Error())
 	case errors.Is(err, factoryd.ErrAnswered):
 		return "", refuse(http.StatusConflict, "One of those questions is answered already.")
-	case errors.Is(err, factoryd.ErrNotFound):
+	case errors.Is(err, kernel.ErrNotFound):
 		return "", refuse(http.StatusConflict, fmt.Sprintf("Plan #%d revision %d has no such question.", t.IssueNumber, revision))
 	case errors.Is(err, factoryd.ErrDecisionRequired):
 		return "", refuse(http.StatusConflict, "One of those questions is its confirmation: Confirm the plan fixes the spec and the criteria, Ask for changes sends your words to the planner.")
@@ -1574,7 +1575,7 @@ func (c *Console) noLiveCase(ctx context.Context, a actor, t factoryd.Task, id i
 	why := "Card " + ref + " has no ask by that number."
 	k, err := c.cfg.CaseByID(ctx, id)
 	switch {
-	case errors.Is(err, factoryd.ErrNotFound):
+	case errors.Is(err, kernel.ErrNotFound):
 	case err != nil:
 		log.Printf("console: case %d: %v", id, err)
 		return refuse(http.StatusServiceUnavailable, "The ask could not be read, so nothing was answered. Try again.")
@@ -2167,7 +2168,7 @@ func (c *Console) actErr(ctx context.Context, a actor, t factoryd.Task, res fact
 	case errors.As(err, &part):
 		log.Printf("console: %s answers %s with %s: %v", a.s.user, t.ID, res.Action, err)
 		return partialPress(part)
-	case errors.Is(err, factoryd.ErrNotFound):
+	case errors.Is(err, kernel.ErrNotFound):
 		return refuse(http.StatusNotFound, "There is no card "+t.ID+" in this project.")
 	}
 	log.Printf("console: %s answers %s with %s: %v", a.s.user, t.ID, res.Action, err)
@@ -2223,7 +2224,7 @@ func (c *Console) doChatFund(ctx context.Context, a actor, name string, eur floa
 	}
 	from, to, err = c.cfg.Tasks.RaiseTaskBudget(ctx, t.ID, eur)
 	switch {
-	case errors.Is(err, factoryd.ErrNotFound):
+	case errors.Is(err, kernel.ErrNotFound):
 		return 0, 0, refuse(http.StatusNotFound, "There is no project "+name+".")
 	case err != nil:
 		log.Printf("console: %s funds the chat of %s: %v", a.s.user, p.Repository, err)
@@ -2576,7 +2577,7 @@ func (e sessionEdges) IssueDependencies(ctx context.Context, owner, name string,
 		} `json:"repository"`
 	}](ctx, e.c.userCall(e.a.s), fmt.Sprintf("/api/v1/repos/%s/%s/issues/%d/dependencies?", url.PathEscape(owner), url.PathEscape(name), number))
 	if ae := (*apiError)(nil); errors.As(err, &ae) && ae.status == http.StatusNotFound {
-		return nil, factoryd.ErrNotFound
+		return nil, kernel.ErrNotFound
 	}
 	if err != nil {
 		return nil, err
@@ -3353,7 +3354,7 @@ func (c *Console) doSetAccent(ctx context.Context, a actor, id, accent string) (
 		return t, err
 	}
 	if err := c.cfg.Tasks.SetTaskAccent(ctx, t.ID, accent); err != nil {
-		if errors.Is(err, factoryd.ErrNotFound) {
+		if errors.Is(err, kernel.ErrNotFound) {
 			return t, refuse(http.StatusNotFound, "There is no card "+id+" in this project.")
 		}
 		log.Printf("console: %s accented %s: %v", a.s.user, t.ID, err)
@@ -3409,7 +3410,7 @@ func (a actor) approver() string {
 func (c *Console) decide(ctx context.Context, a actor, q factoryd.ApprovalRequest, status, note string) error {
 	err := c.cfg.Approvals.DecideApproval(ctx, q.ID, q.Kind, status, a.approver(), note)
 	switch {
-	case errors.Is(err, factoryd.ErrNotFound) && q.Kind == factoryd.ApprovalMerge:
+	case errors.Is(err, kernel.ErrNotFound) && q.Kind == factoryd.ApprovalMerge:
 		log.Printf("console: approval request %d was decided by the factory before %s's %s was recorded", q.ID, a.s.user, status)
 	case errors.Is(err, factoryd.ErrNotPerson):
 		return refuse(http.StatusConflict, err.Error())
@@ -3558,7 +3559,7 @@ func (c *Console) grantCriteria(ctx context.Context, a actor, q factoryd.Approva
 	// takes no approved grant
 	n, err := c.cfg.GrantCriteria(ctx, q.TaskID, a.approver(), q.ID)
 	switch {
-	case errors.Is(err, factoryd.ErrNotFound):
+	case errors.Is(err, kernel.ErrNotFound):
 		return "", refuse(http.StatusNotFound, fmt.Sprintf("There is no plan %s.", q.TaskID))
 	case err != nil:
 		log.Printf("console: %s granted the gap of %s, the dues failed: %v", a.s.user, q.TaskID, err)
@@ -3812,7 +3813,7 @@ func (c *Console) criterionVerdict(ctx context.Context, a actor, q factoryd.Appr
 			return "", refuse(http.StatusConflict, fmt.Sprintf("Criterion %s is the gate's to judge.", cid))
 		case errors.Is(err, factoryd.ErrNotPerson):
 			return "", refuse(http.StatusConflict, err.Error())
-		case errors.Is(err, factoryd.ErrNotFound):
+		case errors.Is(err, kernel.ErrNotFound):
 			return "", refuse(http.StatusNotFound, fmt.Sprintf("There is no plan %s.", plan))
 		case err != nil:
 			log.Printf("console: %s decides %s of %s %s: %v", a.s.user, cid, plan, verb, err)
@@ -3856,7 +3857,7 @@ func (c *Console) confirmCriteria(ctx context.Context, a actor, q factoryd.Appro
 		return "", refuse(http.StatusBadRequest, fmt.Sprintf("Cannot confirm the delivered cards: %v. Type the line that shows main meets the promises, then confirm again.", err))
 	case errors.Is(err, factoryd.ErrNotPerson):
 		return "", refuse(http.StatusConflict, err.Error())
-	case errors.Is(err, factoryd.ErrNotFound):
+	case errors.Is(err, kernel.ErrNotFound):
 		return "", refuse(http.StatusNotFound, fmt.Sprintf("There is no plan %s.", q.TaskID))
 	case err != nil:
 		log.Printf("console: %s confirmed the criteria of %s: %v", a.s.user, q.TaskID, err)

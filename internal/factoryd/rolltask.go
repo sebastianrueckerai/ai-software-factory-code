@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"go.temporal.io/sdk/activity"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
@@ -1331,7 +1332,7 @@ func (r *Roller) changes(ctx context.Context, repo Repo, ref, tag string) (chang
 			return nil, nil, nil, err
 		}
 		was, err := resolve(path, digest)
-		if err != nil && !errors.Is(err, ErrNotFound) {
+		if err != nil && !errors.Is(err, kernel.ErrNotFound) {
 			return nil, nil, nil, err
 		}
 		if err == nil && now.Platform == was.Platform {
@@ -1609,7 +1610,7 @@ func (r *Runner) RollCommit(ctx context.Context, taskID string) (string, error) 
 	fork, branch := r.forgejo.Fork(repo), taskBranch(t)
 	head, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, branch)
 	exists := err == nil
-	if err != nil && !errors.Is(err, ErrNotFound) {
+	if err != nil && !errors.Is(err, kernel.ErrNotFound) {
 		return "", err
 	}
 	if exists && head == t.SHA {
@@ -1775,7 +1776,7 @@ func movedFiles(ctx context.Context, f *Forgejo, repo Repo, ref string, mains ma
 	var moved []string
 	for _, name := range rollFileNames() {
 		theirs, err := f.FileAt(ctx, repo.Owner, repo.Name, ref, name)
-		if errors.Is(err, ErrNotFound) || err == nil && !bytes.Equal(mains[name], theirs) {
+		if errors.Is(err, kernel.ErrNotFound) || err == nil && !bytes.Equal(mains[name], theirs) {
 			moved = append(moved, name)
 		} else if err != nil {
 			return nil, err

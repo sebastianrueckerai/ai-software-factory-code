@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // BranchRetention is how long a card's branch stays on the fork after the
@@ -34,7 +36,7 @@ func (r *Runner) sweepProjectBranches(ctx context.Context, repository string, no
 	}
 	fork := r.forgejo.Fork(repo)
 	branches, err := GetPages[struct{ Name string }](ctx, r.forgejo.call, fmt.Sprintf("/api/v1/repos/%s/%s/branches?", fork.Owner, fork.Name))
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, kernel.ErrNotFound) {
 		return nil
 	}
 	if err != nil {

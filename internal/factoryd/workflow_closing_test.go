@@ -11,6 +11,7 @@ import (
 	historypb "go.temporal.io/api/history/v1"
 	"go.temporal.io/sdk/workflow"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
 )
 
@@ -117,7 +118,7 @@ func TestPGStoreCloseTaskStoresTheEnd(t *testing.T) {
 			t.Fatalf("t-live = %s, end %q %q (%v); want closing, closed, issue closed without merge", got.Status, got.ClosingFinal, got.ClosingReason, err)
 		}
 	}
-	if err := s.CloseTask(ctx, "t-done", from, "failed", "x"); !errors.Is(err, ErrNotFound) {
+	if err := s.CloseTask(ctx, "t-done", from, "failed", "x"); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("CloseTask of a done card = %v, want ErrNotFound", err)
 	}
 	if got, _, _ := s.Task(ctx, "t-done"); got.Status != "done" || got.ClosingFinal != "" {

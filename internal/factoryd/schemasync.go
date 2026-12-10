@@ -12,6 +12,7 @@ import (
 	"time"
 
 	pins "github.com/sebastianrueckerai/ai-software-factory-code"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -98,7 +99,7 @@ func (c *SchemaCopier) sync(ctx context.Context) error {
 	}
 	if len(diffs) > 0 {
 		stamp, err := c.Config.File(ctx, head, policy.DirSchema+"/"+policy.SchemaCommit)
-		if err != nil && !errors.Is(err, ErrNotFound) {
+		if err != nil && !errors.Is(err, kernel.ErrNotFound) {
 			return err
 		}
 		// copies without a commit predate the commit file: any build that
@@ -209,7 +210,7 @@ func (c *SchemaCopier) differences(ctx context.Context, head string, schemas map
 	var out []copyDifference
 	for _, path := range slices.Sorted(maps.Keys(want)) {
 		b, err := c.Config.RepoFile(ctx, head, path)
-		if err != nil && !errors.Is(err, ErrNotFound) {
+		if err != nil && !errors.Is(err, kernel.ErrNotFound) {
 			return nil, err
 		}
 		if err != nil || !bytes.Equal(b, want[path]) {
@@ -249,7 +250,7 @@ func (c *SchemaCopier) foreign(ctx context.Context, pr PullRequestRef, schemas m
 	}
 	for _, name := range names {
 		b, err := c.Config.RepoFile(ctx, pr.HeadSHA, name)
-		if err != nil && !errors.Is(err, ErrNotFound) {
+		if err != nil && !errors.Is(err, kernel.ErrNotFound) {
 			return "", err
 		}
 		if !bytes.Equal(b, want[name]) {

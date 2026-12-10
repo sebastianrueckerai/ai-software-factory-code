@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 )
 
@@ -95,7 +96,7 @@ func (d deathReader) read(ctx context.Context, in deathInput) DeathRecord {
 		Started: in.started, Ended: in.ended, LastCommand: in.lastCommand}
 	pod, err := d.kube.PodDiagnosis(ctx, in.ns, in.pod)
 	switch {
-	case errors.Is(err, ErrNotFound):
+	case errors.Is(err, kernel.ErrNotFound):
 		f.PodGone = true
 	case err != nil:
 		d.logf("death of pod %s/%s: read the pod: %v", in.ns, in.pod, err)
@@ -113,7 +114,7 @@ func (d deathReader) read(ctx context.Context, in deathInput) DeathRecord {
 		switch {
 		case err == nil:
 			f.Node = &n
-		case errors.Is(err, ErrNotFound):
+		case errors.Is(err, kernel.ErrNotFound):
 			f.NodeGone = true
 		default:
 			d.logf("death of pod %s/%s: read node %s: %v", in.ns, in.pod, f.Pod.Node, err)

@@ -38,6 +38,7 @@ import (
 	"go.temporal.io/sdk/worker"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
@@ -505,8 +506,8 @@ func TestTerminalForgejoErrorsEndRetries(t *testing.T) {
 	}{
 		"refused":          {fmt.Errorf("forgejo GET /x: %w: status 422: no", ErrRefused), true},
 		"forgejo 404":      {fmt.Errorf("forgejo GET /x: %w", errForgejoNotFound), true},
-		"store not found":  {fmt.Errorf("task t1: %w", ErrNotFound), false},
-		"kube not found":   {ErrNotFound, false},
+		"store not found":  {fmt.Errorf("task t1: %w", kernel.ErrNotFound), false},
+		"kube not found":   {kernel.ErrNotFound, false},
 		"already terminal": {terminalError("task gone"), true},
 		"transient":        {fmt.Errorf("forgejo GET /x: status 502: bad gateway"), false},
 		"none":             {nil, false},
@@ -627,7 +628,7 @@ func TestActivityErrorsScrubbed(t *testing.T) {
 	})
 
 	t.Run("leaves an error with nothing to scrub the same value", func(t *testing.T) {
-		in := fmt.Errorf("task t1: %w", ErrNotFound)
+		in := fmt.Errorf("task t1: %w", kernel.ErrNotFound)
 		if got := run(in); got != in { //nolint:errorlint // same value, not just equal, is the point
 			t.Fatalf("err = %v, want the identical value %v", got, in)
 		}

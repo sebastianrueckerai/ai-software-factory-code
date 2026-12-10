@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -47,7 +48,7 @@ func (f *fakeRoutines) known(project, routine string) error {
 	if slices.ContainsFunc(f.views, func(v factoryd.RoutineView) bool { return v.Project == project && v.Routine.Name == routine }) {
 		return nil
 	}
-	return fmt.Errorf("routine %s of project %q: %w", routine, project, factoryd.ErrNotFound)
+	return fmt.Errorf("routine %s of project %q: %w", routine, project, kernel.ErrNotFound)
 }
 
 func (f *fakeRoutines) Views(_ context.Context, project string) ([]factoryd.RoutineView, error) {

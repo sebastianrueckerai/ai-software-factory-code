@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // The routines' answers (roadmap 267): "Skip the next run", "Run it now"
@@ -217,7 +218,7 @@ func (c *Console) routineCheck(ctx context.Context, project, name string, skip b
 	i := slices.IndexFunc(views, func(v factoryd.RoutineView) bool { return v.Routine.Name == name })
 	switch {
 	case i < 0:
-		return routineFailed(factoryd.ErrNotFound, project, name)
+		return routineFailed(kernel.ErrNotFound, project, name)
 	case skip && len(views[i].Routine.Schedule) == 0:
 		return routineFailed(factoryd.ErrOnDemand, project, name)
 	}
@@ -226,7 +227,7 @@ func (c *Console) routineCheck(ctx context.Context, project, name string, skip b
 
 func routineFailed(err error, project, name string) error {
 	switch {
-	case errors.Is(err, factoryd.ErrNotFound):
+	case errors.Is(err, kernel.ErrNotFound):
 		return refuse(http.StatusNotFound, "There is no routine "+name+" in project "+project+".")
 	case errors.Is(err, factoryd.ErrOnDemand):
 		return refuse(http.StatusConflict, "Routine "+name+" runs on demand: it has no next run to skip. Run now starts a run.")

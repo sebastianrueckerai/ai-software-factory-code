@@ -20,6 +20,7 @@ import (
 	"go.temporal.io/sdk/activity"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
@@ -716,7 +717,7 @@ func (r *Runner) factoryFileFindings(ctx context.Context, repo Repo, pr int64, c
 		}
 		// on the base repository, which keeps the head (wipCommitOfPR)
 		raw, err := r.forgejo.FileAt(ctx, repo.Owner, repo.Name, cmp.Or(commit, head.HeadSHA), ff.path)
-		if errors.Is(err, ErrNotFound) {
+		if errors.Is(err, kernel.ErrNotFound) {
 			continue
 		}
 		if err != nil {
@@ -1215,7 +1216,7 @@ func (r *Runner) runnerPod(ctx context.Context, t Task, spec map[string]any, rea
 		if ran && ctx.Err() == nil {
 			return
 		}
-		if err := r.kube.DeletePod(context.WithoutCancel(ctx), ns, podName); err != nil && !errors.Is(err, ErrNotFound) {
+		if err := r.kube.DeletePod(context.WithoutCancel(ctx), ns, podName); err != nil && !errors.Is(err, kernel.ErrNotFound) {
 			log.Printf("task %s: delete runner pod %s: %v", t.ID, podName, err)
 		}
 	}()

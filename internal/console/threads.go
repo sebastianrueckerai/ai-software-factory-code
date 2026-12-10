@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -505,7 +506,7 @@ func (c *Console) chatDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	gone, images, err := c.cfg.Chat.DeleteConversation(r.Context(), t.p.Repository, t.owner, t.conv)
 	switch {
-	case errors.Is(err, factoryd.ErrNotFound):
+	case errors.Is(err, kernel.ErrNotFound):
 		c.fail(w, r, refuse(http.StatusNotFound, "404 page not found"))
 		return
 	case err != nil:

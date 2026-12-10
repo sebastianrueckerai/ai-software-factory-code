@@ -23,6 +23,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -475,7 +476,7 @@ func (run *reconcileRun) seed(ctx context.Context) {
 			objects, err = run.r.Kube.NamespaceLabel(ctx, ns, ObjectsLabel)
 		}
 		switch {
-		case errors.Is(err, ErrNotFound):
+		case errors.Is(err, kernel.ErrNotFound):
 			run.line(object, Change("missing: no namespace "+ns+"; the infra repository makes it"))
 		case run.fail(object, err):
 		case label == run.p.Name && objects == policy.ObjectsSeed:
@@ -946,7 +947,7 @@ func (run *reconcileRun) staging(ctx context.Context, secrets []string) (Change,
 		var v string
 		if shellName.MatchString(key) {
 			data, err := run.r.Kube.GetSecretData(ctx, e.Namespace, name)
-			if err != nil && !errors.Is(err, ErrNotFound) {
+			if err != nil && !errors.Is(err, kernel.ErrNotFound) {
 				return "", err
 			}
 			var ok bool
@@ -1210,7 +1211,7 @@ func (run *reconcileRun) generatedSecret(ctx context.Context, ns, entry string, 
 	name, key, _ := strings.Cut(entry, "/")
 	object := ns + " secret " + entry
 	data, err := run.r.Kube.GetSecretData(ctx, ns, name)
-	if err != nil && !errors.Is(err, ErrNotFound) {
+	if err != nil && !errors.Is(err, kernel.ErrNotFound) {
 		run.fail(object, err)
 		return
 	}
@@ -1590,7 +1591,7 @@ func adminAuth(ctx context.Context, openBao SecretReader) (AdminAuth, error) {
 func (r *Registrar) stored(ctx context.Context, name string) (Project, error) {
 	p, ok, err := r.Store.Project(ctx, name)
 	if err == nil && !ok {
-		err = fmt.Errorf("project %s: %w", name, ErrNotFound)
+		err = fmt.Errorf("project %s: %w", name, kernel.ErrNotFound)
 	}
 	return p, err
 }

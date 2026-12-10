@@ -21,6 +21,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/imagegen"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -341,7 +342,7 @@ func (i *Imager) sweep(ctx context.Context, a AdminAuth, v policy.Version, proje
 		}
 		ref := cmp.Or(digest, key)
 		digest, entries, err := i.Registry.IndexEntries(ctx, tok, repo, ref)
-		if errors.Is(err, ErrNotFound) {
+		if errors.Is(err, kernel.ErrNotFound) {
 			return nil
 		}
 		if err != nil {
@@ -349,7 +350,7 @@ func (i *Imager) sweep(ctx context.Context, a AdminAuth, v policy.Version, proje
 		}
 		sig := "sha256-" + strings.TrimPrefix(digest, "sha256:")
 		_, sigEntries, err := i.Registry.IndexEntries(ctx, tok, repo, sig)
-		if err != nil && !errors.Is(err, ErrNotFound) {
+		if err != nil && !errors.Is(err, kernel.ErrNotFound) {
 			return err
 		}
 		keep[digest], keep[sig] = true, true
@@ -513,7 +514,7 @@ func (i *Imager) project(ctx context.Context, name string, c policy.ProjectConfi
 			if err == nil {
 				continue
 			}
-			if !errors.Is(err, ErrNotFound) && !errors.As(err, &unsigned) {
+			if !errors.Is(err, kernel.ErrNotFound) && !errors.As(err, &unsigned) {
 				return keys, failed, fmt.Errorf("image %s: %w", n, err)
 			}
 			log.Printf("imager: the pinned build %s@%s is not in the store signed (%v): it builds again", imageRepository(name, n), pins[n].Digest, err)
@@ -618,7 +619,7 @@ func (i *Imager) declared(ctx context.Context, project, repository string) (poli
 		return policy.ImagesFile{}, nil, false, err
 	}
 	raw, blob, err := i.Forgejo.FileContent(ctx, repo.Owner, repo.Name, branch, imagesPath)
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, kernel.ErrNotFound) {
 		return policy.ImagesFile{}, nil, true, nil
 	}
 	if err != nil {
@@ -649,7 +650,7 @@ func (i *Imager) build(ctx context.Context, project, name string, spec policy.Im
 	}
 	var unsigned ErrUnsigned
 	switch {
-	case errors.Is(err, ErrNotFound) || errors.As(err, &unsigned):
+	case errors.Is(err, kernel.ErrNotFound) || errors.As(err, &unsigned):
 		failed, err := i.dispatch(ctx, project, name, key, file)
 		return policy.ImagePin{}, false, failed, err
 	case err != nil:

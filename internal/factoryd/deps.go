@@ -16,6 +16,7 @@ import (
 
 	"go.temporal.io/sdk/workflow"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -854,10 +855,10 @@ func (r *Runner) ContinueBranch(ctx context.Context, from, to Task) (string, err
 	fork := r.forgejo.Fork(repo)
 	if head, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, taskBranch(to)); err == nil {
 		return head, nil
-	} else if !errors.Is(err, ErrNotFound) {
+	} else if !errors.Is(err, kernel.ErrNotFound) {
 		return "", fmt.Errorf("branch head of %s: %w", to.ID, err)
 	}
-	if _, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, taskBranch(from)); errors.Is(err, ErrNotFound) {
+	if _, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, taskBranch(from)); errors.Is(err, kernel.ErrNotFound) {
 		return "", ErrNoBranch
 	} else if err != nil {
 		return "", fmt.Errorf("branch head of %s: %w", from.ID, err)
@@ -866,7 +867,7 @@ func (r *Runner) ContinueBranch(ctx context.Context, from, to Task) (string, err
 		return "", fmt.Errorf("copy the branch of %s: %w", from.ID, err)
 	}
 	head, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, taskBranch(to))
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, kernel.ErrNotFound) {
 		return "", ErrNoBranch
 	}
 	return head, err

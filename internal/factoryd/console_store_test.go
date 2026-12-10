@@ -11,6 +11,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // The go action's hand-over claim is one row per card. Of two racing hands the second
@@ -529,13 +531,13 @@ func TestPGStoreBriefAndAccent(t *testing.T) {
 	if tk, _ := read(); tk.Objective != "Fix the cache eviction\n\nIt drops entries." {
 		t.Fatalf("objective = %q, want the edited one", tk.Objective)
 	}
-	if err := s.SetObjective(ctx, "t-gone", "x"); !errors.Is(err, ErrNotFound) {
+	if err := s.SetObjective(ctx, "t-gone", "x"); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("SetObjective of no task = %v, want ErrNotFound", err)
 	}
-	if err := s.SetBrief(ctx, "t-gone", "x", "y", false); !errors.Is(err, ErrNotFound) {
+	if err := s.SetBrief(ctx, "t-gone", "x", "y", false); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("SetBrief of no task = %v, want ErrNotFound", err)
 	}
-	if err := s.SetTaskAccent(ctx, "t-gone", "red"); !errors.Is(err, ErrNotFound) {
+	if err := s.SetTaskAccent(ctx, "t-gone", "red"); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("SetTaskAccent of no task = %v, want ErrNotFound", err)
 	}
 }
@@ -640,10 +642,10 @@ func TestPGStoreResolveAlert(t *testing.T) {
 	if err := s.ResolveAlert(ctx, bound, AlertGateBound, VerdictNoise, "supervisor", map[string]any{"action": "wait", "diagnosis": "checks run"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ResolveAlert(ctx, bound, AlertGateBound, VerdictReal, "supervisor", map[string]any{"action": "cancel"}); !errors.Is(err, ErrNotFound) {
+	if err := s.ResolveAlert(ctx, bound, AlertGateBound, VerdictReal, "supervisor", map[string]any{"action": "cancel"}); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("second verdict err = %v, want ErrNotFound", err)
 	}
-	if err := s.ResolveAlert(ctx, esc, AlertGateBound, VerdictReal, "supervisor", nil); !errors.Is(err, ErrNotFound) {
+	if err := s.ResolveAlert(ctx, esc, AlertGateBound, VerdictReal, "supervisor", nil); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("verdict on another kind's alert err = %v, want ErrNotFound", err)
 	}
 	alerts, err := s.Alerts(ctx, 10)
@@ -684,7 +686,7 @@ func TestCloseClearedCardIsOneStep(t *testing.T) {
 	}
 
 	finished := add("t-done", "done")
-	if err := s.CloseClearedCard(ctx, finished, "t-done", "The alert cleared."); !errors.Is(err, ErrNotFound) {
+	if err := s.CloseClearedCard(ctx, finished, "t-done", "The alert cleared."); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("a finished card: err = %v, want ErrNotFound", err)
 	}
 	if status, verdict := state("t-done", finished); status != "done" || verdict != "" {
@@ -695,7 +697,7 @@ func TestCloseClearedCardIsOneStep(t *testing.T) {
 	if err := s.ResolveAlert(ctx, judged, AlertSigNoz, VerdictReal, "sebastian", nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.CloseClearedCard(ctx, judged, "t-judged", "The alert cleared."); !errors.Is(err, ErrNotFound) {
+	if err := s.CloseClearedCard(ctx, judged, "t-judged", "The alert cleared."); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("a judged alert: err = %v, want ErrNotFound", err)
 	}
 	if status, verdict := state("t-judged", judged); status != "waiting-human" || verdict != VerdictReal {
@@ -769,7 +771,7 @@ func TestSetAskFaceIsOneStep(t *testing.T) {
 	if err := s.WithdrawCase(ctx, ask.ID, "answered"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetAskFace(ctx, Task{ID: "t-h", Objective: "SigNoz fires again", Why: "It fires again."}, ask.ID, map[string]any{"ask": "again"}, map[string]any{"ask": "again"}); !errors.Is(err, ErrNotFound) {
+	if err := s.SetAskFace(ctx, Task{ID: "t-h", Objective: "SigNoz fires again", Why: "It fires again."}, ask.ID, map[string]any{"ask": "again"}, map[string]any{"ask": "again"}); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("an ended case: err = %v, want ErrNotFound", err)
 	}
 	if o, w, a, r, _ := read(); o != card.Objective || w != card.Why || a != "SigNoz cleared the alert" || r != "SigNoz cleared the alert" {

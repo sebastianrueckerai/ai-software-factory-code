@@ -15,6 +15,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
@@ -284,7 +285,7 @@ type DependencyEdges interface {
 // dependencies switched off answers 404: none.
 func DropOpenDependencies(ctx context.Context, e DependencyEdges, repo Repo, number int64) ([]int64, error) {
 	deps, err := e.IssueDependencies(ctx, repo.Owner, repo.Name, number)
-	if err != nil && !errors.Is(err, ErrNotFound) {
+	if err != nil && !errors.Is(err, kernel.ErrNotFound) {
 		return nil, err
 	}
 	var freed []int64
@@ -558,7 +559,7 @@ func closeRow(ctx context.Context, store interface {
 	TransitionTask(ctx context.Context, id string, from []string, to string) error
 }, id string) (bool, error) {
 	err := store.TransitionTask(ctx, id, []string{"waiting-human"}, "done")
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, kernel.ErrNotFound) {
 		return false, nil
 	}
 	return err == nil, err

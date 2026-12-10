@@ -8,6 +8,7 @@ import (
 	"log"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 )
@@ -110,7 +111,7 @@ func (s *PGStore) endDecidedMergeCases(ctx context.Context, repository string) (
 	for _, d := range ds {
 		ended, err := s.endDecidedCase(ctx, d.id, d.kind, d.status, d.by, d.note)
 		switch {
-		case errors.Is(err, ErrNotFound), ended == "":
+		case errors.Is(err, kernel.ErrNotFound), ended == "":
 		case err != nil:
 			return resolved, withdrawn, err
 		case ended == CaseWithdrawn:
@@ -158,7 +159,7 @@ func (s *PGStore) withdrawCases(ctx context.Context, recorded bool, query string
 			end = func() error { return s.withdrawRecorded(ctx, w.id, w.reason) }
 		}
 		switch err := end(); {
-		case errors.Is(err, ErrNotFound):
+		case errors.Is(err, kernel.ErrNotFound):
 		case err != nil:
 			return n, err
 		default:
@@ -184,7 +185,7 @@ func (s *PGStore) withdrawRecorded(ctx context.Context, id int64, reason string)
 		return err
 	}
 	if !ok {
-		return fmt.Errorf("case %d: no task %s: %w", id, c.TaskID, ErrNotFound)
+		return fmt.Errorf("case %d: no task %s: %w", id, c.TaskID, kernel.ErrNotFound)
 	}
 	_, err = s.Record(ctx, Event{Repository: c.Repository, TaskID: c.TaskID, IssueNumber: t.IssueNumber, Kind: EventQuestionWithdrawn,
 		Actor: FactoryDecider, Via: ViaFactoryd, Detail: WithdrawnRow(c, reason, nil)})

@@ -6,6 +6,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // caseWaitStores are the stores whose case wait rows must agree: the fake the
@@ -75,18 +77,18 @@ func TestSetCaseWakeAndDueCases(t *testing.T) {
 			if c, err := s.CaseByID(ctx, due.ID); err != nil || c.OwnerRung != 3 || c.NextWakeAt != nil || len(c.WakeOn) != 0 {
 				t.Fatalf("cleared case = %+v, %v; want rung 3, no wake, no events", c, err)
 			}
-			if err := s.SetCaseWake(ctx, done.ID, 0, nil, at(time.Minute)); !errors.Is(err, ErrNotFound) {
+			if err := s.SetCaseWake(ctx, done.ID, 0, nil, at(time.Minute)); !errors.Is(err, kernel.ErrNotFound) {
 				t.Fatalf("SetCaseWake on a resolved case = %v, want ErrNotFound", err)
 			}
-			if err := s.SetCaseWake(ctx, gone.ID, 0, nil, at(time.Minute)); !errors.Is(err, ErrNotFound) {
+			if err := s.SetCaseWake(ctx, gone.ID, 0, nil, at(time.Minute)); !errors.Is(err, kernel.ErrNotFound) {
 				t.Fatalf("SetCaseWake on a withdrawn case = %v, want ErrNotFound", err)
 			}
 			for _, rung := range []int{-1, 4} {
-				if err := s.SetCaseWake(ctx, earlier.ID, rung, nil, nil); err == nil || errors.Is(err, ErrNotFound) {
+				if err := s.SetCaseWake(ctx, earlier.ID, rung, nil, nil); err == nil || errors.Is(err, kernel.ErrNotFound) {
 					t.Fatalf("SetCaseWake to rung %d = %v, want a refusal", rung, err)
 				}
 			}
-			if err := s.SetCaseWake(ctx, earlier.ID+1000, 0, nil, nil); !errors.Is(err, ErrNotFound) {
+			if err := s.SetCaseWake(ctx, earlier.ID+1000, 0, nil, nil); !errors.Is(err, kernel.ErrNotFound) {
 				t.Fatalf("SetCaseWake on no case = %v, want ErrNotFound", err)
 			}
 		})

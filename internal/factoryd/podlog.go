@@ -10,6 +10,8 @@ import (
 	"log"
 	"sync"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // maxLogLine bounds one worker log line; a longer one is dropped (and
@@ -134,7 +136,7 @@ func followPodLogCap(ctx context.Context, kube Kube, ns, pod, taskID string, see
 			}
 			phase, _, _, perr := kube.PodStatus(ctx, ns, pod)
 			switch {
-			case errors.Is(perr, ErrNotFound):
+			case errors.Is(perr, kernel.ErrNotFound):
 				return
 			case perr == nil && (phase == "Succeeded" || phase == "Failed"):
 				if drainedAfterExit {

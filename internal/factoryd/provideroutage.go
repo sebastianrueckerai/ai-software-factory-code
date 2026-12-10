@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -205,7 +206,7 @@ func (c *ProviderOutageCards) check(ctx context.Context, repository string, wait
 	}
 	// a step still running to its due waits too, so none expires to a face of its own
 	for _, w := range running {
-		if err := r.store.WaitCaseStep(ctx, w.StepID, providerWaitFound); err != nil && !errors.Is(err, ErrNotFound) {
+		if err := r.store.WaitCaseStep(ctx, w.StepID, providerWaitFound); err != nil && !errors.Is(err, kernel.ErrNotFound) {
 			return err
 		}
 	}

@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // Alert kinds: an activity past its policy bound, a session
@@ -250,7 +252,7 @@ func (s *PGStore) CloseClearedCard(ctx context.Context, alertID int64, taskID, r
 	}
 	events, changed, err := changeStatusOn(ctx, tx, transitionSet+`, closing_reason = $4`, transitionWhere, taskID, "closed", humanCardWaits, reason)
 	if err == nil && !changed {
-		err = fmt.Errorf("task %s: %w (not waiting, cannot move to closed)", taskID, ErrNotFound)
+		err = fmt.Errorf("task %s: %w (not waiting, cannot move to closed)", taskID, kernel.ErrNotFound)
 	}
 	if err != nil {
 		return err

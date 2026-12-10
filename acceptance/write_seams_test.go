@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/console"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -258,7 +259,7 @@ func (w *writeSeams) Skip(_ context.Context, project, routine string, skip bool,
 	_, ok := w.routines[routine]
 	w.mu.Unlock()
 	if !ok {
-		return factoryd.ErrNotFound
+		return kernel.ErrNotFound
 	}
 	w.log("skip %s %s %t by %s", project, routine, skip, by)
 	return nil
@@ -275,7 +276,7 @@ func (w *writeSeams) RunNow(_ context.Context, project, routine string) error {
 	}
 	w.mu.Unlock()
 	if !ok {
-		return factoryd.ErrNotFound
+		return kernel.ErrNotFound
 	}
 	w.log("run now %s %s", project, routine)
 	return nil

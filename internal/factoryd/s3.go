@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 var errObjectStore = errors.New("object store refused the request")
@@ -55,7 +57,7 @@ func (s *S3) Delete(ctx context.Context, key string) error {
 
 func (s *S3) Get(ctx context.Context, key string) ([]byte, error) {
 	body, err := s.do(ctx, http.MethodGet, key, nil)
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, kernel.ErrNotFound) {
 		return nil, nil
 	}
 	return body, err
@@ -70,7 +72,7 @@ func (s *S3) do(ctx context.Context, method, key string, body []byte) ([]byte, e
 		if !retry || attempt == len(s3RetryWaits) {
 			return out, err
 		}
-		if werr := retryWait(ctx, s3RetryWaits[attempt]); werr != nil {
+		if werr := kernel.RetryWait(ctx, s3RetryWaits[attempt]); werr != nil {
 			return nil, werr
 		}
 	}
@@ -116,7 +118,7 @@ func (s *S3) attempt(ctx context.Context, method, key string, body []byte) (out 
 	}
 	defer res.Body.Close()
 	if res.StatusCode == http.StatusNotFound && method == http.MethodGet {
-		return nil, false, ErrNotFound
+		return nil, false, kernel.ErrNotFound
 	}
 	if res.StatusCode/100 != 2 {
 		snippet, _ := io.ReadAll(io.LimitReader(res.Body, 4<<10))

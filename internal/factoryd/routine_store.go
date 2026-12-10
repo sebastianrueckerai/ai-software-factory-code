@@ -10,6 +10,8 @@ import (
 	"maps"
 	"slices"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // SourceRoutine is the source of a card a routine's run files.
@@ -310,7 +312,7 @@ func routineRunChanged(res sql.Result, err error, project, routine string, run i
 		return err
 	}
 	if n, err := res.RowsAffected(); err != nil || n == 0 {
-		return cmp.Or(err, fmt.Errorf("routine run %s/%s #%d: %w", project, routine, run, ErrNotFound))
+		return cmp.Or(err, fmt.Errorf("routine run %s/%s #%d: %w", project, routine, run, kernel.ErrNotFound))
 	}
 	return nil
 }
@@ -394,7 +396,7 @@ func (s *PGStore) OpenRoutineRun(ctx context.Context, project, routine string, b
 	}
 	t, ok, err := s.Task(ctx, run.TaskID)
 	if err != nil || !ok {
-		return RoutineRun{}, Task{}, false, cmp.Or(err, fmt.Errorf("routine run %s/%s #%d: task %s: %w", project, routine, run.Run, run.TaskID, ErrNotFound))
+		return RoutineRun{}, Task{}, false, cmp.Or(err, fmt.Errorf("routine run %s/%s #%d: task %s: %w", project, routine, run.Run, run.TaskID, kernel.ErrNotFound))
 	}
 	return run, t, true, nil
 }
@@ -481,7 +483,7 @@ func (s *PGStore) EndBumpRun(ctx context.Context, project, routine string, run i
 	if n, err := res.RowsAffected(); err != nil || n == 0 {
 		var one int
 		if err := tx.QueryRowContext(ctx, `SELECT 1 FROM routine_runs WHERE project = $1 AND routine = $2 AND run = $3`, project, routine, run).Scan(&one); errors.Is(err, sql.ErrNoRows) {
-			return false, fmt.Errorf("routine run %s/%s #%d: %w", project, routine, run, ErrNotFound)
+			return false, fmt.Errorf("routine run %s/%s #%d: %w", project, routine, run, kernel.ErrNotFound)
 		}
 		return false, err
 	}

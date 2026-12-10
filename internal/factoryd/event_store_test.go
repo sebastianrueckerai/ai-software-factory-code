@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 func TestPGStoreEventsRecordAndList(t *testing.T) {
@@ -326,7 +327,7 @@ func TestPGStoreStatusChangesLeaveTaskStatusRows(t *testing.T) {
 		{"SetGate to the gate the task is in", func() error { return s.SetGate(ctx, "t-s", GateChecks, time.Now()) }, "t-s", 7, nil},
 		{"MarkStarted on a running task", func() error { return s.MarkStarted(ctx, "t-s") }, "t-s", 7, nil},
 		{"TransitionTask from a status the task is not in", func() error {
-			if err := s.TransitionTask(ctx, "t-s", []string{"queued"}, "in-review"); !errors.Is(err, ErrNotFound) {
+			if err := s.TransitionTask(ctx, "t-s", []string{"queued"}, "in-review"); !errors.Is(err, kernel.ErrNotFound) {
 				return fmt.Errorf("= %v, want ErrNotFound", err)
 			}
 			return nil
@@ -460,7 +461,7 @@ func TestFundCardRaisesAndRecordsOrNothing(t *testing.T) {
 	if got, _, _ := s.Task(ctx, "t-c"); got.BudgetEUR != 2.5 {
 		t.Fatalf("budget_eur = %v after a failed ledger write, want 2.5 (rolled back)", got.BudgetEUR)
 	}
-	if _, _, err := s.FundCard(ctx, "nope", 1, 0, fundEvent()); !errors.Is(err, ErrNotFound) {
+	if _, _, err := s.FundCard(ctx, "nope", 1, 0, fundEvent()); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("FundCard of no task = %v, want ErrNotFound", err)
 	}
 }
@@ -499,7 +500,7 @@ func TestFundCardCapHoldsUnderParallelTurns(t *testing.T) {
 	if got, _, _ := s.Task(ctx, "t-c"); got.BudgetEUR != 5 {
 		t.Fatalf("budget_eur = %v, want 5", got.BudgetEUR)
 	}
-	if _, _, err := s.FundCard(ctx, "nope", 1, 0, fundEvent()); !errors.Is(err, ErrNotFound) {
+	if _, _, err := s.FundCard(ctx, "nope", 1, 0, fundEvent()); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("FundCard of no task = %v, want ErrNotFound", err)
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -157,7 +158,7 @@ func TestDeploymentHealthNamesACrashedContainersLastTermination(t *testing.T) {
 
 func TestDeploymentHealthMapsTheAPIsAnswers(t *testing.T) {
 	k := healthAPI(t, livePod)
-	if _, err := k.DeploymentHealth(context.Background(), "factory", "nope", healthNow); !errors.Is(err, ErrNotFound) {
+	if _, err := k.DeploymentHealth(context.Background(), "factory", "nope", healthNow); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("err = %v, want ErrNotFound", err)
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusForbidden) }))
@@ -216,7 +217,7 @@ func TestDeploymentHealthTextScopesToTheProject(t *testing.T) {
 	for i := 22; i >= 0; i-- {
 		many = append(many, fmt.Sprintf("d%02d", i))
 	}
-	notFound := map[string]error{"platform": ErrNotFound, "forgejo": ErrNotFound}
+	notFound := map[string]error{"platform": kernel.ErrNotFound, "forgejo": kernel.ErrNotFound}
 	const reads = "Deployment forgejo in namespace %s: 1 of 1 ready (1 updated, 1 available)\nReplicaSets: none\nPods: none\nEvents of the last hour: none"
 	for _, c := range []struct {
 		name, deployment, namespace string
@@ -229,7 +230,7 @@ func TestDeploymentHealthTextScopesToTheProject(t *testing.T) {
 	}{
 		{name: "another project's namespace", deployment: "forgejo", namespace: "factory", status: 403,
 			err: "namespace factory is none of project infra's namespaces (platform, forgejo): name one or leave namespace out"},
-		{name: "the second namespace", deployment: "forgejo", byNS: map[string]error{"platform": ErrNotFound},
+		{name: "the second namespace", deployment: "forgejo", byNS: map[string]error{"platform": kernel.ErrNotFound},
 			text: fmt.Sprintf(reads, "forgejo"), calls: []string{"platform/forgejo", "forgejo/forgejo"}},
 		{name: "a given namespace", deployment: "forgejo", namespace: "forgejo", text: fmt.Sprintf(reads, "forgejo"), calls: []string{"forgejo/forgejo"}},
 		{name: "found nowhere", deployment: "forgejo", byNS: notFound, deps: deps, status: 404,
@@ -252,7 +253,7 @@ func TestDeploymentHealthTextScopesToTheProject(t *testing.T) {
 			err: "factoryd may not read pods and events in namespace platform: bind ClusterRole factoryd-health to ServiceAccount factory/factoryd there", calls: []string{"platform/forgejo"}},
 		{name: "forbidden in the first, found in the second", deployment: "forgejo", byNS: map[string]error{"platform": fmt.Errorf("%w: GET", ErrForbidden)},
 			text: fmt.Sprintf(reads, "forgejo"), calls: []string{"platform/forgejo", "forgejo/forgejo"}},
-		{name: "forbidden in the first, found nowhere", deployment: "forgejo", byNS: map[string]error{"platform": fmt.Errorf("%w: GET", ErrForbidden), "forgejo": ErrNotFound}, status: 403,
+		{name: "forbidden in the first, found nowhere", deployment: "forgejo", byNS: map[string]error{"platform": fmt.Errorf("%w: GET", ErrForbidden), "forgejo": kernel.ErrNotFound}, status: 403,
 			err: "factoryd may not read pods and events in namespace platform: bind ClusterRole factoryd-health to ServiceAccount factory/factoryd there", calls: []string{"platform/forgejo", "forgejo/forgejo"}},
 		{name: "a bad deployment", deployment: "Forgejo/../x", status: 400,
 			err: "deployment must be a Deployment's name (lower-case letters, digits, '-' and '.', at most 253 characters), as the cluster lists it"},
@@ -332,7 +333,7 @@ func TestDeploymentHealthEndpoint(t *testing.T) {
 			}
 		})
 	}
-	f.byNS["platform"] = ErrNotFound
+	f.byNS["platform"] = kernel.ErrNotFound
 	rr := httptest.NewRecorder()
 	h(rr, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"task_id":"t1","deployment":"forgejo"}`)))
 	if rr.Code != 404 || rr.Body.String() != "no Deployment forgejo in namespace platform of project infra; it has no Deployment; factoryd reads only the project's namespaces\n" {

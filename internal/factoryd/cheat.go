@@ -16,6 +16,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 const maxCheats = 10
@@ -184,7 +186,7 @@ func (r *Runner) lostTestsAt(ctx context.Context, repo Repo, base, head string, 
 		}
 		b, err := r.forgejo.FileAt(ctx, repo.Owner, repo.Name, ref, p)
 		switch {
-		case errors.Is(err, ErrNotFound):
+		case errors.Is(err, kernel.ErrNotFound):
 			return true, nil
 		case errors.Is(err, ErrAnswerTooLong):
 			return false, nil

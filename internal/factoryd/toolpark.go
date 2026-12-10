@@ -15,6 +15,7 @@ import (
 	"go.temporal.io/sdk/workflow"
 	"gopkg.in/yaml.v3"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -254,7 +255,7 @@ func (r *Runner) RequestImage(ctx context.Context, repository, tool, need, image
 // nil and none where it has no file.
 func (r *Runner) imagesOnMain(ctx context.Context, repo Repo) ([]byte, map[string]policy.ImageSpec, error) {
 	raw, _, err := r.forgejo.FileContent(ctx, repo.Owner, repo.Name, prBase, imagesPath)
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, kernel.ErrNotFound) {
 		return nil, nil, nil
 	}
 	if err != nil {

@@ -16,6 +16,7 @@ import (
 
 	"go.temporal.io/sdk/activity"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -330,7 +331,7 @@ func (r *Runner) expireCardSteps(ctx context.Context, taskID string) ([]string, 
 			took := tookSince(steps, st)
 			found := stepExpired(st.Found, st.Rung, took, st.StartedAt, *st.DueAt)
 			err := r.store.EndCaseStep(ctx, CaseStep{ID: st.ID, Outcome: StepHandedUp, Found: found, Did: st.Did, Decision: st.Decision, Grounds: st.Grounds, CostEUR: st.CostEUR})
-			if errors.Is(err, ErrNotFound) {
+			if errors.Is(err, kernel.ErrNotFound) {
 				continue
 			}
 			if err != nil {
@@ -774,7 +775,7 @@ func (r *Runner) FileJudgmentCard(ctx context.Context, t Task, chat Task) {
 	}
 	p, ok, err := r.store.ProjectByRepository(ctx, t.Repository)
 	if err == nil && !ok {
-		err = fmt.Errorf("project of %s: %w", t.Repository, ErrNotFound)
+		err = fmt.Errorf("project of %s: %w", t.Repository, kernel.ErrNotFound)
 	}
 	if err == nil {
 		if err = r.ChatBudget.File(ctx, p, chat); err == nil {

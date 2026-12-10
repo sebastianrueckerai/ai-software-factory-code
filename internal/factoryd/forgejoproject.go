@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // Forgejo calls for a project's objects: the projects
@@ -57,7 +59,7 @@ func mustJSON(v any) []byte {
 // administers it; a repository it cannot see answers not found.
 func (f *Forgejo) ProjectRepoAccess(ctx context.Context, repo Repo) (exists, admin bool, err error) {
 	body, err := f.projectsCall(ctx, http.MethodGet, "/api/v1/repos/"+repo.String(), nil, http.StatusOK)
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, kernel.ErrNotFound) {
 		return false, false, nil
 	}
 	if err != nil {
@@ -102,7 +104,7 @@ func (f *Forgejo) Hooks(ctx context.Context, repo Repo, token string) ([]Hook, e
 func (f *Forgejo) SaveProjectHook(ctx context.Context, repo Repo, id int64, hookURL, secret string, events []string) error {
 	if id != 0 {
 		_, err := f.projectsCall(ctx, http.MethodDelete, fmt.Sprintf("/api/v1/repos/%s/hooks/%d", repo, id), nil, http.StatusNoContent)
-		if err != nil && !errors.Is(err, ErrNotFound) {
+		if err != nil && !errors.Is(err, kernel.ErrNotFound) {
 			return err
 		}
 	}
@@ -120,7 +122,7 @@ func (f *Forgejo) CollaboratorPermission(ctx context.Context, repo Repo, user st
 
 func collaboratorPermission(ctx context.Context, call func(context.Context, string, string, []byte, int) ([]byte, error), repo Repo, user string) (string, error) {
 	body, err := call(ctx, http.MethodGet, "/api/v1/repos/"+repo.String()+"/collaborators/"+url.PathEscape(user)+"/permission", nil, http.StatusOK)
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, kernel.ErrNotFound) {
 		return "", nil
 	}
 	if err != nil {
@@ -207,7 +209,7 @@ func (b BranchProtection) equal(o BranchProtection) bool {
 // ProjectBranchProtection reads branch's protection; false when it has none.
 func (f *Forgejo) ProjectBranchProtection(ctx context.Context, repo Repo, branch string) (BranchProtection, bool, error) {
 	body, err := f.projectsCall(ctx, http.MethodGet, "/api/v1/repos/"+repo.String()+"/branch_protections/"+url.PathEscape(branch), nil, http.StatusOK)
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, kernel.ErrNotFound) {
 		return BranchProtection{}, false, nil
 	}
 	if err != nil {
@@ -226,7 +228,7 @@ const NoMain Change = "waiting: main has no commit yet"
 // ProjectBranchExists reports whether repo has branch.
 func (f *Forgejo) ProjectBranchExists(ctx context.Context, repo Repo, branch string) (bool, error) {
 	_, err := f.projectsCall(ctx, http.MethodGet, "/api/v1/repos/"+repo.String()+"/branches/"+url.PathEscape(branch), nil, http.StatusOK)
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, kernel.ErrNotFound) {
 		return false, nil
 	}
 	return err == nil, err
@@ -290,7 +292,7 @@ func (f *Forgejo) PutActionSecret(ctx context.Context, repo Repo, name, value st
 // IsCollaborator reports whether user is a direct collaborator on repo.
 func (f *Forgejo) IsCollaborator(ctx context.Context, repo Repo, user string) (bool, error) {
 	_, err := f.projectsCall(ctx, http.MethodGet, "/api/v1/repos/"+repo.String()+"/collaborators/"+url.PathEscape(user), nil, http.StatusNoContent)
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, kernel.ErrNotFound) {
 		return false, nil
 	}
 	return err == nil, err
@@ -315,7 +317,7 @@ func (f *Forgejo) DeployKeys(ctx context.Context, repo Repo) ([]DeployKey, error
 
 func (f *Forgejo) DeleteDeployKey(ctx context.Context, repo Repo, id int64) error {
 	_, err := f.projectsCall(ctx, http.MethodDelete, fmt.Sprintf("/api/v1/repos/%s/keys/%d", repo, id), nil, http.StatusNoContent)
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, kernel.ErrNotFound) {
 		return nil
 	}
 	return err
@@ -330,7 +332,7 @@ func (f *Forgejo) AddDeployKey(ctx context.Context, repo Repo, title, publicKey 
 
 func adminExists(ctx context.Context, call func(context.Context, string, string, []byte, int) ([]byte, error), path string) (bool, []byte, error) {
 	body, err := call(ctx, http.MethodGet, path, nil, http.StatusOK)
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, kernel.ErrNotFound) {
 		return false, nil, nil
 	}
 	return err == nil, body, err
@@ -422,7 +424,7 @@ func (f *Forgejo) MainAsDefault(ctx context.Context, repo Repo) (bool, error) {
 // ProjectFileExists reports whether repo has path at ref.
 func (f *Forgejo) ProjectFileExists(ctx context.Context, repo Repo, ref, path string) (bool, error) {
 	_, err := f.projectsCall(ctx, http.MethodGet, "/api/v1/repos/"+repo.String()+"/contents/"+path+"?ref="+url.QueryEscape(ref), nil, http.StatusOK)
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, kernel.ErrNotFound) {
 		return false, nil
 	}
 	return err == nil, err
@@ -551,7 +553,7 @@ func (f *Forgejo) AdminMintToken(ctx context.Context, a AdminAuth, user, name st
 			continue
 		}
 		if _, err := call(ctx, http.MethodDelete, fmt.Sprintf("/api/v1/users/%s/tokens/%d?sudo=%s", url.PathEscape(user), t.ID, url.QueryEscape(user)),
-			nil, http.StatusNoContent); err != nil && !errors.Is(err, ErrNotFound) {
+			nil, http.StatusNoContent); err != nil && !errors.Is(err, kernel.ErrNotFound) {
 			return "", err
 		}
 	}
@@ -629,7 +631,7 @@ func (f *Forgejo) ProjectRepoSize(ctx context.Context, repo Repo) (int64, error)
 // no error.
 func (f *Forgejo) DeletePushMirror(ctx context.Context, repo Repo, name string) error {
 	_, err := f.projectsCall(ctx, http.MethodDelete, "/api/v1/repos/"+repo.String()+"/push_mirrors/"+url.PathEscape(name), nil, anySuccess)
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, kernel.ErrNotFound) {
 		return nil
 	}
 	return err
