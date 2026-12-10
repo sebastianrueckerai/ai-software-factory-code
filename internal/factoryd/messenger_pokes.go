@@ -165,10 +165,6 @@ func (p *Poker) Pass(ctx context.Context) error {
 			if ok {
 				to = pokeTo(tree, e.Repository)
 			}
-			if e.Kind == EventAutonomyChanged {
-				// the member who set the level knows it: the row tells the others
-				to = slices.DeleteFunc(slices.Clone(to), func(login string) bool { return login == e.Actor })
-			}
 			if err := p.poke(ctx, e, to, m, pokePlan(tree, e.Repository, m, to)); err != nil {
 				return err
 			}
@@ -188,6 +184,10 @@ func (p *Poker) poke(ctx context.Context, e Event, logins []string, m ChatMessag
 			return err
 		}
 		logins = joined
+	}
+	if e.Kind == EventAutonomyChanged {
+		// the member who set the level knows it: the row tells the others
+		logins = slices.DeleteFunc(slices.Clone(logins), func(login string) bool { return login == e.Actor })
 	}
 	queued, ids := make([]bool, len(logins)), make([]int64, len(logins))
 	var lands []func(...int64)

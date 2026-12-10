@@ -9,7 +9,7 @@ package factoryd
 // TestPulseAsksOnceAnHourOfASpentChatBudget,
 // TestPulseKeepsThePreviousOnANonJSONAnswer and
 // TestPulseBacksOffAFailingGateway — went with it. The chat task they
-// coupled to keeps its tests in messenger_chat_test.go, its budget-spent ask
-// (EventChatBudgetSpent, the defect-b path that survives the band) in
-// messenger_pokes_test.go, and the historical pulse events' place in a project's
+// coupled to keeps its tests in internal/messenger/chat_task_spend_test.go,
+// its budget-spent ask (EventChatBudgetSpent, the defect-b path that survives
+// the band) in internal/messenger/poke_rows_test.go, and the historical pulse events' place in a project's
 // feed in event_store_test.go (TestPGStoreLeavesHistoricalPulseEventsOut).

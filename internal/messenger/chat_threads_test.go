@@ -1,4 +1,4 @@
-package factoryd
+package messenger_test
 
 import (
 	"errors"
@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
 )
@@ -17,9 +18,9 @@ import (
 // The threads: one row per conversation with its title, state, inbox flag and current pointer.
 // It covers the seen and clear markers, the lazy inbox and the hard delete's count, hand-derived
 // from the plan's data model.
-func TestPGStoreChatThreads(t *testing.T) {
-	s := pgStore(t, "factoryd_threads", "")
-	if _, err := s.db.Exec(`TRUNCATE chat_messages, chat_conversations, chat_seen, chat_proposals, tasks CASCADE`); err != nil {
+func TestAThreadHoldsItsMarkersQueueInboxAndDelete(t *testing.T) {
+	s := chatStoreOf(t, "chat")
+	if _, err := s.DB().Exec(`TRUNCATE chat_messages, chat_conversations, chat_seen, chat_proposals, tasks CASCADE`); err != nil {
 		t.Fatal(err)
 	}
 	ctx := t.Context()
@@ -27,7 +28,7 @@ func TestPGStoreChatThreads(t *testing.T) {
 
 	// the first message lands in conversation 1 and marks it current
 	for _, text := range []string{"What is stuck?", "Nothing: two cards run."} {
-		if _, err := s.AddChatMessage(ctx, repo, login, ChatMessage{Role: "assistant", Content: text}); err != nil {
+		if _, err := s.AddChatMessage(ctx, repo, login, factoryd.ChatMessage{Role: "assistant", Content: text}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -46,14 +47,14 @@ func TestPGStoreChatThreads(t *testing.T) {
 	if n, err := s.NewConversation(ctx, repo, login); err != nil || n != 2 {
 		t.Fatalf("NewConversation = %d, %v, want 2", n, err)
 	}
-	if _, err := s.AddChatMessage(ctx, repo, login, ChatMessage{Role: "user", Content: "Fresh start."}); err != nil {
+	if _, err := s.AddChatMessage(ctx, repo, login, factoryd.ChatMessage{Role: "user", Content: "Fresh start."}); err != nil {
 		t.Fatal(err)
 	}
 	// seen: the member read thread 1; a late answer there marks it unread
 	if err := s.MarkSeen(ctx, repo, login, 1); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.AddChatMessage(ctx, repo, login, ChatMessage{Role: "assistant", Content: "Late answer.", Conversation: 1}); err != nil {
+	if _, err := s.AddChatMessage(ctx, repo, login, factoryd.ChatMessage{Role: "assistant", Content: "Late answer.", Conversation: 1}); err != nil {
 		t.Fatal(err)
 	}
 	threads, _ = s.Conversations(ctx, repo, login)
@@ -85,7 +86,7 @@ func TestPGStoreChatThreads(t *testing.T) {
 	if th, ok, err := s.Conversation(ctx, repo, login, 1); err != nil || !ok || th.ClearedUpto != 4 || th.Unswept != 0 {
 		t.Errorf("thread 1 after the sweep = %+v, %v, %v, want the marker at its newest row 4 and no row past it", th, ok, err)
 	}
-	if _, err := s.AddChatMessage(ctx, repo, login, ChatMessage{Role: "assistant", Content: "Later still.", Conversation: 1}); err != nil {
+	if _, err := s.AddChatMessage(ctx, repo, login, factoryd.ChatMessage{Role: "assistant", Content: "Later still.", Conversation: 1}); err != nil {
 		t.Fatal(err)
 	}
 	if th, _, _ := s.Conversation(ctx, repo, login, 1); th.ClearedUpto != 4 || th.Unswept != 1 {
@@ -101,15 +102,15 @@ func TestPGStoreChatThreads(t *testing.T) {
 	// a queued message and a queued poke wait as queued, the poke keeping
 	// its kind, and move after the rows of the turn before them, in their
 	// order, once their place comes
-	q, err := s.AddChatMessage(ctx, repo, login, ChatMessage{Role: "user", Content: "And the second?", Conversation: 2, Queued: true})
+	q, err := s.AddChatMessage(ctx, repo, login, factoryd.ChatMessage{Role: "user", Content: "And the second?", Conversation: 2, Queued: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	qp, err := s.AddChatMessage(ctx, repo, login, ChatMessage{Role: "assistant", Kind: MessagePoke, Content: "Filed #4.", Conversation: 2, Queued: true})
+	qp, err := s.AddChatMessage(ctx, repo, login, factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessagePoke, Content: "Filed #4.", Conversation: 2, Queued: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.AddChatMessage(ctx, repo, login, ChatMessage{Role: "assistant", Content: "The first answer.", Conversation: 2}); err != nil {
+	if _, err := s.AddChatMessage(ctx, repo, login, factoryd.ChatMessage{Role: "assistant", Content: "The first answer.", Conversation: 2}); err != nil {
 		t.Fatal(err)
 	}
 	order := func() []string {
@@ -179,7 +180,7 @@ func TestPGStoreChatThreads(t *testing.T) {
 	if n, err := s.CurrentConversation(ctx, repo, "bob"); err != nil || n != 1 {
 		t.Fatalf("bob's current thread = %d, %v, want 1", n, err)
 	}
-	poke := ChatMessage{Role: "assistant", Kind: "poke", Content: "Card #9 waits on you.", Choices: []string{"Answer it", "Skip"}, Conversation: n}
+	poke := factoryd.ChatMessage{Role: "assistant", Kind: "poke", Content: "Card #9 waits on you.", Choices: []string{"Answer it", "Skip"}, Conversation: n}
 	if _, err := s.AddChatMessage(ctx, repo, login, poke); err != nil {
 		t.Fatal(err)
 	}
@@ -225,13 +226,13 @@ func TestPGStoreChatThreads(t *testing.T) {
 
 	// the images ride the delete: their rows go in the thread's own
 	// transaction, their ids answered for the objects' sweep
-	img, err := s.AddChatMessage(ctx, repo, login, ChatMessage{Role: "user", Content: "look at img1", Conversation: 2})
+	img, err := s.AddChatMessage(ctx, repo, login, factoryd.ChatMessage{Role: "user", Content: "look at img1", Conversation: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
 	var want []int64
 	for _, name := range []string{"img1", "img2"} {
-		a, err := s.AddChatAttachment(ctx, repo, login, ChatAttachment{Conversation: 2, MessageID: img,
+		a, err := s.AddChatAttachment(ctx, repo, login, factoryd.ChatAttachment{Conversation: 2, MessageID: img,
 			Name: name, FileName: name + ".png", ContentType: "image/png", Bytes: 70})
 		if err != nil {
 			t.Fatal(err)
@@ -247,15 +248,15 @@ func TestPGStoreChatThreads(t *testing.T) {
 
 	// a message whose image could not be stored is withdrawn whole: its
 	// row, its image rows, the ids answered for the sweep
-	keep, err := s.AddChatMessage(ctx, repo, login, ChatMessage{Role: "user", Content: "this one stays", Conversation: 3})
+	keep, err := s.AddChatMessage(ctx, repo, login, factoryd.ChatMessage{Role: "user", Content: "this one stays", Conversation: 3})
 	if err != nil {
 		t.Fatal(err)
 	}
-	half, err := s.AddChatMessage(ctx, repo, login, ChatMessage{Role: "user", Content: "look at img1", Conversation: 3})
+	half, err := s.AddChatMessage(ctx, repo, login, factoryd.ChatMessage{Role: "user", Content: "look at img1", Conversation: 3})
 	if err != nil {
 		t.Fatal(err)
 	}
-	ha, err := s.AddChatAttachment(ctx, repo, login, ChatAttachment{Conversation: 3, MessageID: half,
+	ha, err := s.AddChatAttachment(ctx, repo, login, factoryd.ChatAttachment{Conversation: 3, MessageID: half,
 		Name: "img1", FileName: "shot.png", ContentType: "image/png", Bytes: 70})
 	if err != nil {
 		t.Fatal(err)
@@ -275,14 +276,14 @@ func TestPGStoreChatThreads(t *testing.T) {
 // Opening the inbox is refused as no thread to open: the inbox is the
 // factory's thread, never a human's current one, and the current flag
 // stays on their thread 1.
-func TestOpenConversationSkipsTheInbox(t *testing.T) {
-	s := pgStore(t, "factoryd_open_inbox", "")
-	if _, err := s.db.Exec(`TRUNCATE chat_messages, chat_conversations CASCADE`); err != nil {
+func TestOpeningTheInboxIsRefused(t *testing.T) {
+	s := chatStoreOf(t, "chat")
+	if _, err := s.DB().Exec(`TRUNCATE chat_messages, chat_conversations CASCADE`); err != nil {
 		t.Fatal(err)
 	}
 	ctx := t.Context()
 	repo, login := "sf/code", "sebastian"
-	if _, err := s.AddChatMessage(ctx, repo, login, ChatMessage{Role: "user", Content: "hello"}); err != nil {
+	if _, err := s.AddChatMessage(ctx, repo, login, factoryd.ChatMessage{Role: "user", Content: "hello"}); err != nil {
 		t.Fatal(err)
 	}
 	inbox, err := s.EnsureInbox(ctx, repo, login)
@@ -300,14 +301,14 @@ func TestOpenConversationSkipsTheInbox(t *testing.T) {
 // The inbox is never current, by a check on its row. A human whose current row was the inbox
 // loses the flag and lands on the next thread, and a write that sets the flag again fails
 // on the check.
-func TestInboxNeverCurrentMigration(t *testing.T) {
+func TestTheInboxNeverCurrentMigrationMovesTheFlagOffTheInbox(t *testing.T) {
 	ctx := t.Context()
-	s := pgStore(t, "factoryd_inbox_never_current", "")
-	if _, err := s.db.Exec(`TRUNCATE chat_messages, chat_conversations CASCADE`); err != nil {
+	s := chatStoreOf(t, "chat")
+	if _, err := s.DB().Exec(`TRUNCATE chat_messages, chat_conversations CASCADE`); err != nil {
 		t.Fatal(err)
 	}
 	repo, login := "sf/code", "sebastian"
-	if _, err := s.AddChatMessage(ctx, repo, login, ChatMessage{Role: "user", Content: "hello"}); err != nil {
+	if _, err := s.AddChatMessage(ctx, repo, login, factoryd.ChatMessage{Role: "user", Content: "hello"}); err != nil {
 		t.Fatal(err)
 	}
 	if inbox, err := s.EnsureInbox(ctx, repo, login); err != nil || inbox != 2 {
@@ -319,20 +320,20 @@ func TestInboxNeverCurrentMigration(t *testing.T) {
 		inboxCurrent,
 		`DELETE FROM schema_migrations WHERE name = 'factoryd/20261114103000_inbox_never_current.sql'`,
 	} {
-		if _, err := s.db.ExecContext(ctx, q); err != nil {
+		if _, err := s.DB().ExecContext(ctx, q); err != nil {
 			t.Fatalf("%s: %v", q, err)
 		}
 	}
 	if n, err := s.CurrentConversation(ctx, repo, login); err != nil || n != 2 {
 		t.Fatalf("the current thread before the migration = %d, %v, want the inbox 2", n, err)
 	}
-	if err := schema.Migrate(ctx, s.db); err != nil {
+	if err := schema.Migrate(ctx, s.DB()); err != nil {
 		t.Fatal(err)
 	}
 	if n, err := s.CurrentConversation(ctx, repo, login); err != nil || n != 3 {
 		t.Fatalf("the current thread after the migration = %d, %v, want 3", n, err)
 	}
-	_, err := s.db.ExecContext(ctx, inboxCurrent)
+	_, err := s.DB().ExecContext(ctx, inboxCurrent)
 	var pe *pgconn.PgError
 	if !errors.As(err, &pe) || pe.ConstraintName != "chat_conversations_inbox_never_current" {
 		t.Fatalf("setting the inbox current = %v, want the check chat_conversations_inbox_never_current", err)
@@ -342,16 +343,16 @@ func TestInboxNeverCurrentMigration(t *testing.T) {
 // A compaction is kept on its thread and counted; the thread's newest
 // operator call after a time is its token projection, and its calls of
 // every purpose sum to its totals (roadmap 239).
-func TestPGStoreThreadSummaryAndTokens(t *testing.T) {
-	s := pgStore(t, "factoryd_thread_tokens", "")
-	if _, err := s.db.Exec(`TRUNCATE chat_messages, chat_conversations, chat_seen, audit CASCADE`); err != nil {
+func TestACompactionIsKeptAndTheThreadsTokensAreProjected(t *testing.T) {
+	s := chatStoreOf(t, "chat")
+	if _, err := s.DB().Exec(`TRUNCATE chat_messages, chat_conversations, chat_seen, audit CASCADE`); err != nil {
 		t.Fatal(err)
 	}
 	ctx := t.Context()
-	if _, err := s.AddChatMessage(ctx, "sf/code", "anna", ChatMessage{Role: "user", Content: "hello"}); err != nil {
+	if _, err := s.AddChatMessage(ctx, "sf/code", "anna", factoryd.ChatMessage{Role: "user", Content: "hello"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SaveSummary(ctx, "sf/code", "anna", 1, ThreadSummary{Text: "the summary", Model: "pulse", Upto: 1, Before: 900, After: 120}); err != nil {
+	if err := s.SaveSummary(ctx, "sf/code", "anna", 1, factoryd.ThreadSummary{Text: "the summary", Model: "pulse", Upto: 1, Before: 900, After: 120}); err != nil {
 		t.Fatal(err)
 	}
 	th, ok, err := s.Conversation(ctx, "sf/code", "anna", 1)
@@ -372,7 +373,7 @@ func TestPGStoreThreadSummaryAndTokens(t *testing.T) {
 		{"operator", "sf/code:anna:2", 9000, 900, 0.5, 3},
 		{"operator", thread, 0, 0, 0, 4}, // a refusal: no tokens
 	} {
-		if _, err := s.db.Exec(`INSERT INTO audit (task_id, decision, reason, model_alias, kind, thread, prompt_tokens, output_tokens, call_cost_eur, ts)
+		if _, err := s.DB().Exec(`INSERT INTO audit (task_id, decision, reason, model_alias, kind, thread, prompt_tokens, output_tokens, call_cost_eur, ts)
 			VALUES ('t-chat', 'allowed', '', 'operator', $1, $2, $3, $4, $5, $6)`, row.kind, row.thread, row.prompt, row.out, row.eur, at.Add(time.Duration(row.minutes)*time.Minute)); err != nil {
 			t.Fatal(err)
 		}
@@ -398,17 +399,17 @@ func TestPGStoreThreadSummaryAndTokens(t *testing.T) {
 // The naming call's title lands only while the thread's title is still the head its first
 // message wrote. A human's rename in between wins, the model names a thread once, and the fixed
 // titles of the inbox and a card thread never take a model's.
-func TestPGStoreModelTitle(t *testing.T) {
-	s := pgStore(t, "factoryd_model_title", "")
-	if _, err := s.db.Exec(`TRUNCATE chat_messages, chat_conversations, chat_seen, tasks CASCADE`); err != nil {
+func TestTheModelsTitleLandsOnlyOverTheFirstMessagesHead(t *testing.T) {
+	s := chatStoreOf(t, "chat")
+	if _, err := s.DB().Exec(`TRUNCATE chat_messages, chat_conversations, chat_seen, tasks CASCADE`); err != nil {
 		t.Fatal(err)
 	}
 	ctx := t.Context()
 	repo, login, first := "sf/code", "sebastian", "Kannst du den Cache-Bug in main finden?"
-	if _, err := s.AddChatMessage(ctx, repo, login, ChatMessage{Role: "user", Content: first}); err != nil {
+	if _, err := s.AddChatMessage(ctx, repo, login, factoryd.ChatMessage{Role: "user", Content: first}); err != nil {
 		t.Fatal(err)
 	}
-	derived := ThreadTitle(first)
+	derived := factoryd.ThreadTitle(first)
 	th, ok, err := s.Conversation(ctx, repo, login, 1)
 	if err != nil || !ok || th.Title != derived || th.TaskID != "" {
 		t.Fatalf("thread 1 = %+v, %v, %v, want the first message's head %q", th, ok, err, derived)
@@ -437,7 +438,7 @@ func TestPGStoreModelTitle(t *testing.T) {
 	if n, err := s.EnsureCardThread(ctx, repo, login, "t-card"); err != nil || n != 2 {
 		t.Fatalf("EnsureCardThread = %d, %v, want thread 2", n, err)
 	}
-	if ok, err := s.ModelTitle(ctx, repo, login, 2, "A card thread's name", ThreadTitle("What is stuck on this card?")); err != nil || ok {
+	if ok, err := s.ModelTitle(ctx, repo, login, 2, "A card thread's name", factoryd.ThreadTitle("What is stuck on this card?")); err != nil || ok {
 		t.Fatalf("ModelTitle on the card thread = %t, %v, want refused", ok, err)
 	}
 	if th, _, _ := s.Conversation(ctx, repo, login, 2); th.Title != "#t-card" || th.TaskID != "t-card" {
@@ -447,18 +448,18 @@ func TestPGStoreModelTitle(t *testing.T) {
 	if err != nil || n != 3 {
 		t.Fatalf("EnsureInbox = %d, %v, want thread 3", n, err)
 	}
-	if ok, err := s.ModelTitle(ctx, repo, login, n, "The inbox's name", InboxTitle); err != nil || ok {
+	if ok, err := s.ModelTitle(ctx, repo, login, n, "The inbox's name", factoryd.InboxTitle); err != nil || ok {
 		t.Fatalf("ModelTitle on the inbox = %t, %v, want refused even on a matching head", ok, err)
 	}
-	if th, _, _ := s.Conversation(ctx, repo, login, n); th.Title != InboxTitle {
-		t.Fatalf("the inbox's title = %q, want %q", th.Title, InboxTitle)
+	if th, _, _ := s.Conversation(ctx, repo, login, n); th.Title != factoryd.InboxTitle {
+		t.Fatalf("the inbox's title = %q, want %q", th.Title, factoryd.InboxTitle)
 	}
 }
 
 // Clear old reads as read: a row up to the clear marker is no unread turn, whatever the seen
 // marker says, a notice after the sweep counts until read, and the record keeps every row.
-func TestPGStoreClearedRowsReadAsSeen(t *testing.T) {
-	s := chatStore(t)
+func TestClearedRowsReadAsSeen(t *testing.T) {
+	s := chatStoreOf(t, "chat")
 	ctx := t.Context()
 	repo, login := "sf/code", "anna"
 	inbox, err := s.EnsureInbox(ctx, repo, login)
@@ -467,7 +468,7 @@ func TestPGStoreClearedRowsReadAsSeen(t *testing.T) {
 	}
 	notice := func(text string) int64 {
 		t.Helper()
-		id, err := s.AddChatMessage(ctx, repo, login, ChatMessage{Role: "assistant", Kind: MessagePoke, Content: text, Conversation: inbox})
+		id, err := s.AddChatMessage(ctx, repo, login, factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessagePoke, Content: text, Conversation: inbox})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -512,11 +513,11 @@ func TestPGStoreClearedRowsReadAsSeen(t *testing.T) {
 // The rows before a view's window that may still ask the human: an open ask, an escalation about a
 // card, a question's poke, a poke with choices no press followed. A closed ask, a pressed
 // poke, an inform, an escalation about no card and another thread's ask stay out.
-func TestPGStoreChatRequestsBefore(t *testing.T) {
-	s := chatStore(t)
+func TestRequestsBeforeAWindowAreTheRowsThatMayStillAsk(t *testing.T) {
+	s := chatStoreOf(t, "chat")
 	ctx := t.Context()
 	repo, login := "sf/code", "anna"
-	add := func(m ChatMessage) int64 {
+	add := func(m factoryd.ChatMessage) int64 {
 		t.Helper()
 		if m.Conversation == 0 {
 			m.Conversation = 1
@@ -527,18 +528,18 @@ func TestPGStoreChatRequestsBefore(t *testing.T) {
 		}
 		return id
 	}
-	add(ChatMessage{Role: "assistant", Kind: MessageAsk, Content: "Old?", Choices: []string{"Yes", "No"}})
-	add(ChatMessage{Role: "assistant", Kind: MessagePoke, Content: "#1 failed.", TaskID: "t-1", Choices: []string{"Try again", "Not now"}})
-	add(ChatMessage{Role: "user", Content: "Yes"})
-	ask := add(ChatMessage{Role: "assistant", Kind: MessageAsk, Content: "Night or hour?", Choices: []string{"Night", "Hour"}})
-	esc := add(ChatMessage{Role: "assistant", Kind: MessageEscalation, Content: "#2 needs you.", TaskID: "t-2", Choices: []string{"Yes", "No"}})
-	add(ChatMessage{Role: "assistant", Kind: MessageEscalation, Content: "Unbound."})
-	add(ChatMessage{Role: "assistant", Kind: MessagePoke, Content: "#3 merged.", TaskID: "t-3"})
-	choice := add(ChatMessage{Role: "assistant", Kind: MessagePoke, Content: "#4 failed.", TaskID: "t-4", Choices: []string{"Try again", "Not now"}})
-	question := add(ChatMessage{Role: "assistant", Kind: MessagePoke, Content: "#5 asks: which port?", TaskID: "t-5", BirthKind: EventQuestionAsked})
-	add(ChatMessage{Role: "assistant", Kind: MessageAsk, Content: "Elsewhere?", Choices: []string{"Yes"}, Conversation: 2})
-	before := add(ChatMessage{Role: "assistant", Content: "The window starts here."})
-	add(ChatMessage{Role: "assistant", Kind: MessageEscalation, Content: "#6 needs you.", TaskID: "t-6"})
+	add(factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessageAsk, Content: "Old?", Choices: []string{"Yes", "No"}})
+	add(factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessagePoke, Content: "#1 failed.", TaskID: "t-1", Choices: []string{"Try again", "Not now"}})
+	add(factoryd.ChatMessage{Role: "user", Content: "Yes"})
+	ask := add(factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessageAsk, Content: "Night or hour?", Choices: []string{"Night", "Hour"}})
+	esc := add(factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessageEscalation, Content: "#2 needs you.", TaskID: "t-2", Choices: []string{"Yes", "No"}})
+	add(factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessageEscalation, Content: "Unbound."})
+	add(factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessagePoke, Content: "#3 merged.", TaskID: "t-3"})
+	choice := add(factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessagePoke, Content: "#4 failed.", TaskID: "t-4", Choices: []string{"Try again", "Not now"}})
+	question := add(factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessagePoke, Content: "#5 asks: which port?", TaskID: "t-5", BirthKind: factoryd.EventQuestionAsked})
+	add(factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessageAsk, Content: "Elsewhere?", Choices: []string{"Yes"}, Conversation: 2})
+	before := add(factoryd.ChatMessage{Role: "assistant", Content: "The window starts here."})
+	add(factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessageEscalation, Content: "#6 needs you.", TaskID: "t-6"})
 	rows, err := s.ChatRequestsBefore(ctx, repo, login, 1, before)
 	if err != nil {
 		t.Fatal(err)
@@ -558,11 +559,11 @@ func TestPGStoreChatRequestsBefore(t *testing.T) {
 // A press answers its own row alone, typed words every row before them: the ask's press closes the
 // ask and leaves the poke before it open, the poke's own press closes the poke, and typed words
 // close a later ask and poke both. ChatRequestsBefore and ChatAsks read the same rule.
-func TestPGStorePressAnswersItsOwnRow(t *testing.T) {
-	s := chatStore(t)
+func TestAPressAnswersItsOwnRowAndTypedWordsEveryRowBefore(t *testing.T) {
+	s := chatStoreOf(t, "chat")
 	ctx := t.Context()
 	repo, login := "sf/code", "anna"
-	add := func(m ChatMessage) int64 {
+	add := func(m factoryd.ChatMessage) int64 {
 		t.Helper()
 		m.Conversation = 1
 		id, err := s.AddChatMessage(ctx, repo, login, m)
@@ -571,10 +572,10 @@ func TestPGStorePressAnswersItsOwnRow(t *testing.T) {
 		}
 		return id
 	}
-	poke := add(ChatMessage{Role: "assistant", Kind: MessagePoke, Content: "#1 failed.", TaskID: "t-1", Choices: []string{"Try again", "Not now"}})
-	ask := add(ChatMessage{Role: "assistant", Kind: MessageAsk, Content: "Night or hour?", Choices: []string{"Night", "Hour"}})
-	add(ChatMessage{Role: "user", Content: "Night", Presses: ask})
-	cut := add(ChatMessage{Role: "assistant", Content: "Noted."})
+	poke := add(factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessagePoke, Content: "#1 failed.", TaskID: "t-1", Choices: []string{"Try again", "Not now"}})
+	ask := add(factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessageAsk, Content: "Night or hour?", Choices: []string{"Night", "Hour"}})
+	add(factoryd.ChatMessage{Role: "user", Content: "Night", Presses: ask})
+	cut := add(factoryd.ChatMessage{Role: "assistant", Content: "Noted."})
 	requests := func(before int64) []int64 {
 		t.Helper()
 		rows, err := s.ChatRequestsBefore(ctx, repo, login, 1, before)
@@ -605,16 +606,16 @@ func TestPGStorePressAnswersItsOwnRow(t *testing.T) {
 	if got, want := pressed(), map[int64]bool{poke: false}; !maps.Equal(got, want) {
 		t.Errorf("the pokes pressed after the ask's press = %v, want %v", got, want)
 	}
-	add(ChatMessage{Role: "user", Content: "Not now", Presses: poke})
+	add(factoryd.ChatMessage{Role: "user", Content: "Not now", Presses: poke})
 	if got := requests(cut + 10); len(got) != 0 {
 		t.Errorf("the requests after the poke's press = %v, want none", got)
 	}
 	if got, want := pressed(), map[int64]bool{poke: true}; !maps.Equal(got, want) {
 		t.Errorf("the pokes pressed after the poke's press = %v, want %v", got, want)
 	}
-	later := add(ChatMessage{Role: "assistant", Kind: MessagePoke, Content: "#2 failed.", TaskID: "t-2", Choices: []string{"Try again", "Not now"}})
-	add(ChatMessage{Role: "assistant", Kind: MessageAsk, Content: "Keep it?", Choices: []string{"Yes", "No"}})
-	end := add(ChatMessage{Role: "user", Content: "Leave both for now."})
+	later := add(factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessagePoke, Content: "#2 failed.", TaskID: "t-2", Choices: []string{"Try again", "Not now"}})
+	add(factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessageAsk, Content: "Keep it?", Choices: []string{"Yes", "No"}})
+	end := add(factoryd.ChatMessage{Role: "user", Content: "Leave both for now."})
 	if got := requests(end + 1); len(got) != 0 {
 		t.Errorf("the requests after typed words = %v, want none", got)
 	}
