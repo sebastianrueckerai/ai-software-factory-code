@@ -1178,7 +1178,7 @@ func converse(ctx context.Context, chat checkinChat, tools podTools, taskID, ali
 
 // scrub is s through the runner's scrubber, the generic rules alone when it
 // has none.
-func (r *Runner) scrub(s string) string {
+func (r *runnerBase) scrub(s string) string {
 	if r.Scrub == nil {
 		return redact.New().String(s)
 	}

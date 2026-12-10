@@ -1361,13 +1361,13 @@ func (r *Runner) readRunnerLog(ctx context.Context, ns, podName, taskID string, 
 
 // untrusted is agent-, model- or issue-written text as factoryd posts it on
 // t's repository: sanitize.Outbound, links allowed to linkHosts.
-func (r *Runner) untrusted(t Task, s string) string {
+func (r *runnerBase) untrusted(t Task, s string) string {
 	return sanitize.Outbound(s, r.linkHosts(t))
 }
 
 // linkHosts are the hosts a link in text factoryd posts on t's repository
 // may point at (OutboundHosts).
-func (r *Runner) linkHosts(t Task) []string {
+func (r *runnerBase) linkHosts(t Task) []string {
 	public := ""
 	if r.forgejo != nil {
 		public = r.forgejo.PublicURL
