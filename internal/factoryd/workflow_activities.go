@@ -349,7 +349,7 @@ func (r *Runner) botRefs(ctx context.Context, tree policy.Tree, t Task) (*botRef
 	return botRefsOf(ctx, r.forgejo, tree, t.Repository, taskFacts{r, t}, t.ID)
 }
 
-func (r *Runner) task(ctx context.Context, id string) (Task, Repo, error) {
+func (r *runnerBase) task(ctx context.Context, id string) (Task, Repo, error) {
 	t, ok, err := r.store.Task(ctx, id)
 	if err != nil {
 		return Task{}, Repo{}, err
@@ -2145,7 +2145,7 @@ func (r *Runner) CloseNotReproduced(ctx context.Context, taskID string) error {
 
 // record appends to the timeline; a failed append is logged, never fails
 // the step it describes.
-func (r *Runner) record(ctx context.Context, taskID, step string, detail map[string]any) {
+func (r *runnerBase) record(ctx context.Context, taskID, step string, detail map[string]any) {
 	if r.timeline == nil {
 		return
 	}

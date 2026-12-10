@@ -2660,7 +2660,7 @@ func (r *Runner) pinned(ctx context.Context, id int64) (policy.Document, error) 
 }
 
 // pinnedVersion is pinned's whole version, its ID with it.
-func (r *Runner) pinnedVersion(ctx context.Context, id int64) (policy.Version, error) {
+func (r *runnerBase) pinnedVersion(ctx context.Context, id int64) (policy.Version, error) {
 	if id == 0 {
 		return r.cfg.Policy(), nil
 	}
@@ -2680,7 +2680,7 @@ func (r *Runner) pinnedVersion(ctx context.Context, id int64) (policy.Version, e
 // loaded after the task pinned can strand — and no alias under the version
 // in force means no call. The pinned document still governs limits and
 // prompts.
-func (r *Runner) callModel(t Task, purpose string) string {
+func (r *runnerBase) callModel(t Task, purpose string) string {
 	return r.cfg.Policy().Document.FactoryModel(t.RequiredCapabilities, purpose)
 }
 

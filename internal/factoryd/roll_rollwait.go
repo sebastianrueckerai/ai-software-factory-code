@@ -17,7 +17,7 @@ const rollWaitSlack = 5 * time.Minute
 
 var errStopping = errors.New("factoryd stopping; the wait goes on in the next")
 
-func (r *Runner) Clock() time.Time {
+func (r *runnerBase) Clock() time.Time {
 	if r.now != nil {
 		return r.now()
 	}
