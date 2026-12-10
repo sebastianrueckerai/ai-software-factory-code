@@ -890,7 +890,6 @@ type registerRig struct {
 	store *memProjects
 	reg   *Registrar
 	logs  *bytes.Buffer
-	gh    *fakeGitHub
 }
 
 func newRegisterRig(t *testing.T) *registerRig {
