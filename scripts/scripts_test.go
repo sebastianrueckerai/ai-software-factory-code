@@ -103,6 +103,13 @@ func TestAffectedPackages(t *testing.T) {
 		"k8s/ and a Go change": {func(t *testing.T, dir string) {
 			write(t, dir, map[string]string{"k8s/probe.yaml": "kind: ConfigMap\n", "a/a.go": "package a\n\nconst X = 1\n"})
 		}, "./...\n"},
+		"a Go change before more k8s/ paths than a pipe holds": {func(t *testing.T, dir string) {
+			files := map[string]string{"a/a.go": "package a\n\nconst X = 1\n"}
+			for i := range 16000 {
+				files[fmt.Sprintf("k8s/a-manifest-whose-path-is-long-enough-to-fill-a-pipe-%05d.yaml", i)] = "k: v\n"
+			}
+			write(t, dir, files)
+		}, "./...\n"},
 		"a non-Go file outside k8s/": {func(t *testing.T, dir string) {
 			write(t, dir, map[string]string{"docs/notes.md": "n\n"})
 		}, "./...\n"},

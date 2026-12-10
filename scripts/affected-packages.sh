@@ -30,16 +30,19 @@ changed=$({ git diff --name-only "$point"; git ls-files --others --exclude-stand
 echo "changed files:" >&2
 echo "$changed" >&2
 [ -n "$changed" ] || full "empty diff"
-if ! echo "$changed" | grep -qv '^k8s/'; then
+# grep reads a here-string, not a pipe: a grep that stops at its first match
+# would fail the pipe's writer under pipefail, and ! would take that for no
+# match
+if ! grep -qv '^k8s/' <<<"$changed"; then
   echo "a diff confined to k8s/: the reproducible package" >&2
   echo "./internal/reproducible/..."
   exit 0
 fi
-if ! echo "$changed" | grep -qvxF -e README.md -e CLAUDE.md -e SECURITY.md -e internal/console/AGENTS.md; then
+if ! grep -qvxF -e README.md -e CLAUDE.md -e SECURITY.md -e internal/console/AGENTS.md <<<"$changed"; then
   echo "a diff of documentation no test reads: no test to run" >&2
   exit 0
 fi
-if echo "$changed" | grep -qvE '\.go$'; then full "a non-Go input changed"; fi
+if grep -qvE '\.go$' <<<"$changed"; then full "a non-Go input changed"; fi
 mapfile -t dirs < <(echo "$changed" | while IFS= read -r f; do dirname "$f"; done | sort -u)
 for d in "${dirs[@]}"; do
   compgen -G "$d/*.go" >/dev/null || full "$d holds no Go files"
