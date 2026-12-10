@@ -3,7 +3,10 @@
 package intake_test
 
 import (
+	"context"
+	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -95,6 +98,41 @@ func TestReproQuestionNamesTheIssueThePosterAndTheRule(t *testing.T) {
 		"Gateway; the retry loses the request id", "The retry fails. It loses the request id"} {
 		if q := factoryd.ReproQuestion(title, "sebastian", factoryd.ValidateReproCommand("cd /tmp/x && make repro")); q.Why != "The reproduction command sebastian wrote breaks the sandbox rule, so no agent works on the issue" {
 			t.Errorf("the why of title %q = %q, want the why without it, which a face shows", title, q.Why)
+		}
+	}
+}
+
+// A writer's agent issue whose directories all sit under a workflow
+// directory, in any case, is a person's card: the push rule keeps agents
+// out of them. One path outside, a path that only looks like one, or no
+// directories leave it an agent's card.
+func TestAnIssueOnWorkflowDirectoriesOnlyIsAPersonsCard(t *testing.T) {
+	r := newRig(t, "refusal")
+	for _, tc := range []struct {
+		dirs string
+		kind string
+	}{
+		{".forgejo/workflows/pr.yml", "human"},
+		{"./.github, .Gitea/y.yml", "human"},
+		{".forgejo/x, internal/x.go", "agent"},
+		{"/.forgejo/x", "agent"},
+		{".forgejo-helper/x", "agent"},
+		{"", "agent"},
+	} {
+		body := "Change the pipeline."
+		if tc.dirs != "" {
+			body += refusalBlock("directories: " + tc.dirs)
+		}
+		n := r.fj.AddIssue(codeRepo, writer, "Change the pipeline", body, "agent").Number
+		if rec := r.post("issues", issuePayload("opened", n, writer, "Change the pipeline", body, "agent")); rec.Code != http.StatusOK {
+			t.Fatalf("%q: webhook %d %s", tc.dirs, rec.Code, rec.Body)
+		}
+		c, ok, err := r.pg.TaskByIssue(context.Background(), codeRepo, n)
+		if err != nil || !ok || c.Kind != tc.kind {
+			t.Errorf("%q: card %+v %v %v, want a %s card", tc.dirs, c.Kind, ok, err, tc.kind)
+		}
+		if started := slices.Contains(r.wf.Started(), c.ID); started != (tc.kind == "agent") {
+			t.Errorf("%q: workflow started %v, want %v", tc.dirs, started, tc.kind == "agent")
 		}
 	}
 }
