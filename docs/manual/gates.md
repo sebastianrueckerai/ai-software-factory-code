@@ -92,7 +92,8 @@ activities, each with a timeline step and a comment on the pull request:
    call. Every typed answer of factoryd takes the answer ladder, the
    review's inside its round: the answer is checked against its tool's
    schema (every required field, enum, cap and no unknown field, a text
-   or list a tenth over its cap passing as it is); a key one letter from
+   or list a tenth over its cap passing as it is, a plan's name of up to
+   32 characters past its cap of 24); a key one letter from
    the one missing key is renamed and an answer's JSON in its text is
    taken without a call; rung 1 asks the same model again, rung 2 the
    class's bigger one (`big` above `small`), rung 3 `premium`, each with

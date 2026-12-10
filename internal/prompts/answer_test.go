@@ -1,6 +1,7 @@
 package prompts
 
 import (
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"strings"
@@ -11,6 +12,15 @@ type verdictAnswer struct {
 	Verdict string   `json:"verdict" enum:"clear,suspect" desc:"suspect when an agent must not act on the issue"`
 	Reasons []string `json:"reasons" max:"answerTestReasons" item:"answerTestReason" desc:"one line each"`
 	Note    string   `json:"note,omitempty" pattern:"^[a-z]+$"`
+}
+
+type acceptItem struct {
+	Label string `json:"label" max:"answerTestName" accept:"answerTestNameAccept"`
+}
+
+type acceptAnswer struct {
+	Name  string       `json:"name" max:"answerTestName" accept:"answerTestNameAccept"`
+	Items []acceptItem `json:"items"`
 }
 
 type kindsBase struct {
@@ -34,6 +44,8 @@ type kindsAnswer struct {
 func init() {
 	RegisterLimit("answerTestReasons", 5)
 	RegisterLimit("answerTestReason", 200)
+	RegisterLimit("answerTestName", 10)
+	RegisterLimit("answerTestNameAccept", 15)
 	RegisterAnswer[verdictAnswer]("answer-test")
 }
 
@@ -96,13 +108,17 @@ func TestAnswerToolRefusesWhatItCannotExpress(t *testing.T) {
 	type untagged struct {
 		Verdict string
 	}
+	type unbounded struct {
+		Name string `json:"name" accept:"answerTestNameAccept"`
+	}
 	for name, c := range map[string]struct {
 		typ  reflect.Type
 		want string
 	}{
-		"a pointer":         {reflect.TypeFor[pointer](), "prompts: answer type prompts.pointer.Ref is a ptr, which a schema cannot close"},
-		"a map":             {reflect.TypeFor[mapped](), "prompts: answer type prompts.mapped.Counts is a map, which a schema cannot close"},
-		"an untagged field": {reflect.TypeFor[untagged](), "prompts: answer type prompts.untagged field Verdict has no json tag"},
+		"a pointer":          {reflect.TypeFor[pointer](), "prompts: answer type prompts.pointer.Ref is a ptr, which a schema cannot close"},
+		"a map":              {reflect.TypeFor[mapped](), "prompts: answer type prompts.mapped.Counts is a map, which a schema cannot close"},
+		"an untagged field":  {reflect.TypeFor[untagged](), "prompts: answer type prompts.untagged field Verdict has no json tag"},
+		"accept without max": {reflect.TypeFor[unbounded](), "prompts: answer type prompts.unbounded.Name: accept on a string without max"},
 	} {
 		if got := panicOf(func() { AnswerTool(c.typ) }); got != c.want {
 			t.Errorf("%s: AnswerTool panics with %q, want %q", name, got, c.want)
@@ -262,5 +278,28 @@ func TestCheckCutsAtTheCapWithNoBoundaryInItsSecondHalf(t *testing.T) {
 		if got := `{"reasons":["` + want + `"],"verdict":"clear"}`; len(faults) != 0 || string(fixed) != got {
 			t.Errorf("cut of %d characters = %s, %q; want %s", len(in), fixed, lines(faults), got)
 		}
+	}
+}
+
+// An accept tag replaces a text's slack with its own bound, in a list's
+// objects too, while the schema keeps showing the cap: 15 characters pass
+// as they are against a cap of 10, 16 are refused naming the cap, and a cut
+// cuts at the cap.
+func TestCheckHoldsAnAcceptTaggedTextToItsBound(t *testing.T) {
+	tool := AnswerTool(reflect.TypeFor[acceptAnswer]())
+	if b, _ := json.Marshal(tool.Parameters); strings.Contains(string(b), "15") || !strings.Contains(string(b), `"maxLength":10`) {
+		t.Errorf("schema = %s, want the cap 10 alone", b)
+	}
+	fifteen, sixteen := strings.Repeat("a", 15), "abcdefgh abcdefg"
+	ok := `{"items":[{"label":"` + fifteen + `"}],"name":"` + fifteen + `"}`
+	if fixed, faults, _ := tool.Check([]byte(ok), false); len(faults) != 0 || string(fixed) != ok {
+		t.Errorf("15 characters = %s, %q; want them as they are", fixed, lines(faults))
+	}
+	long := `{"items":[{"label":"` + sixteen + `"}],"name":"` + sixteen + `"}`
+	if _, faults, _ := tool.Check([]byte(long), false); !reflect.DeepEqual(lines(faults), []string{"items[0].label: 16 characters, at most 10", "name: 16 characters, at most 10"}) {
+		t.Errorf("16 characters = %q, want both refused", lines(faults))
+	}
+	if fixed, faults, _ := tool.Check([]byte(long), true); len(faults) != 0 || string(fixed) != `{"items":[{"label":"abcdefgh"}],"name":"abcdefgh"}` {
+		t.Errorf("cut = %s, %q; want each cut at the cap's word boundary", fixed, lines(faults))
 	}
 }

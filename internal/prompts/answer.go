@@ -78,17 +78,26 @@ func answerOf(name string) (answerType, bool) {
 //	line:"title"           the description, a card line of writingguide: title, why, summary or brief
 //	enum:"a,b"             a closed string set
 //	max:"limit"            string: maxLength, slice: maxItems, the registered limit's value
+//	accept:"limit"         string with max: the most characters Check passes as it is, in
+//	                       place of Slack(max); the schema the model sees keeps max
 //	item:"limit"           slice of string: maxLength of each element
 //	pattern:"re"           string: the regular expression it matches
 func AnswerTool(t reflect.Type) Tool {
 	if t.Kind() != reflect.Struct {
 		panic(fmt.Sprintf("prompts: answer type %s is no struct", t))
 	}
-	return Tool{Name: AnswerToolName, Description: answerDescription, Parameters: objectSchema(t, t.String())}
+	accept := map[string]int{}
+	tool := Tool{Name: AnswerToolName, Description: answerDescription, Parameters: objectSchema(t, t.String(), "", accept)}
+	if len(accept) > 0 {
+		tool.accept = accept
+	}
+	return tool
 }
 
-// objectSchema is struct type t's object schema; where names t in a panic.
-func objectSchema(t reflect.Type, where string) map[string]any {
+// objectSchema is struct type t's object schema at property path path
+// (WithEnum's form), each accept tag recorded in accept; where names t in a
+// panic.
+func objectSchema(t reflect.Type, where, path string, accept map[string]int) map[string]any {
 	props := map[string]any{}
 	var required []string
 	var fields func(t reflect.Type)
@@ -109,7 +118,7 @@ func objectSchema(t reflect.Type, where string) map[string]any {
 			if name == "" {
 				panic(fmt.Sprintf("prompts: answer type %s field %s names no property in its json tag", where, f.Name))
 			}
-			props[name] = fieldSchema(f, where+"."+f.Name)
+			props[name] = fieldSchema(f, where+"."+f.Name, at(path, name), accept)
 			if !slices.Contains(strings.Split(opts, ","), "omitempty") {
 				required = append(required, name)
 			}
@@ -124,8 +133,8 @@ func objectSchema(t reflect.Type, where string) map[string]any {
 }
 
 // fieldSchema is field f's schema under its tags; where names it in a panic.
-func fieldSchema(f reflect.StructField, where string) map[string]any {
-	s := valueSchema(f.Type, where)
+func fieldSchema(f reflect.StructField, where, path string, accept map[string]int) map[string]any {
+	s := valueSchema(f.Type, where, path, accept)
 	if d := f.Tag.Get("desc"); d != "" {
 		s["description"] = d
 	}
@@ -168,6 +177,12 @@ func fieldSchema(f reflect.StructField, where string) map[string]any {
 		}
 		s["pattern"] = regexp.MustCompile(p).String()
 	}
+	if a := f.Tag.Get("accept"); a != "" {
+		if s["maxLength"] == nil {
+			panic(fmt.Sprintf("prompts: answer type %s: accept on a %s without max", where, f.Type))
+		}
+		accept[path] = limit(a, where)
+	}
 	return s
 }
 
@@ -175,8 +190,8 @@ func fieldSchema(f reflect.StructField, where string) map[string]any {
 var cardLines = map[string]string{"title": writingguide.TitleLine, "why": writingguide.WhyLine,
 	"summary": writingguide.SummaryLine, "brief": writingguide.CardBriefLine}
 
-// valueSchema is the schema of a value of type t; where names it in a panic.
-func valueSchema(t reflect.Type, where string) map[string]any {
+// valueSchema is the schema of a value of type t at path; where names it in a panic.
+func valueSchema(t reflect.Type, where, path string, accept map[string]int) map[string]any {
 	switch t.Kind() {
 	case reflect.String:
 		return map[string]any{"type": "string"}
@@ -188,9 +203,9 @@ func valueSchema(t reflect.Type, where string) map[string]any {
 	case reflect.Float32, reflect.Float64:
 		return map[string]any{"type": "number"}
 	case reflect.Slice:
-		return map[string]any{"type": "array", "items": valueSchema(t.Elem(), where)}
+		return map[string]any{"type": "array", "items": valueSchema(t.Elem(), where, path, accept)}
 	case reflect.Struct:
-		return objectSchema(t, where)
+		return objectSchema(t, where, path, accept)
 	}
 	panic(fmt.Sprintf("prompts: answer type %s is a %s, which a schema cannot close", where, t.Kind()))
 }
@@ -280,10 +295,11 @@ type Fault struct {
 
 // Check reads args, the arguments a model answered t with, against t's
 // schema: every required field present and a required text not blank,
-// every enum, maxLength and maxItems kept up to Slack, no field the schema
-// lacks. An optional field left empty is absent. An unknown key one
+// every enum, maxLength and maxItems kept up to Slack (a text up to its
+// accept bound where its field has one), no field the schema lacks. An
+// optional field left empty is absent. An unknown key one
 // letter from exactly one missing required key is taken as that key.
-// With cut, a text past its slack is cut at its cap (cutWords) instead of
+// With cut, a text past its bound is cut at its cap (cutWords) instead of
 // a fault. It returns the arguments with those repairs, one
 // fault per line and one line per repair.
 func (t Tool) Check(args []byte, cut bool) ([]byte, []Fault, []string) {
@@ -296,7 +312,7 @@ func (t Tool) Check(args []byte, cut bool) ([]byte, []Fault, []string) {
 	if dec.More() {
 		return args, []Fault{{Line: "not one JSON object: text after it"}}, nil
 	}
-	c := &checker{cut: cut}
+	c := &checker{cut: cut, accept: t.accept}
 	c.object("", t.Parameters, v)
 	fixed, err := json.Marshal(v)
 	if err != nil {
@@ -308,6 +324,7 @@ func (t Tool) Check(args []byte, cut bool) ([]byte, []Fault, []string) {
 // checker walks an answer against its schema.
 type checker struct {
 	cut     bool
+	accept  map[string]int
 	faults  []Fault
 	repairs []string
 }
@@ -369,7 +386,11 @@ func (c *checker) value(path string, s map[string]any, v any) any {
 			c.fault("%s: %q does not match %s", path, str, s["pattern"])
 		case s["maxLength"] != nil:
 			limit := s["maxLength"].(int)
-			if n := utf8.RuneCountInString(str); n > Slack(limit) {
+			bound := Slack(limit)
+			if a, ok := c.accept[index.ReplaceAllString(path, "")]; ok {
+				bound = a
+			}
+			if n := utf8.RuneCountInString(str); n > bound {
 				if c.cut {
 					c.repairs = append(c.repairs, fmt.Sprintf("%s cut at %d characters", path, limit))
 					return cutWords(str, limit)
@@ -411,6 +432,9 @@ func (c *checker) value(path string, s map[string]any, v any) any {
 	}
 	return v
 }
+
+// index is a list index in a checked value's path, which accept's paths lack.
+var index = regexp.MustCompile(`\[\d+\]`)
 
 // at is key's path under path.
 func at(path, key string) string {

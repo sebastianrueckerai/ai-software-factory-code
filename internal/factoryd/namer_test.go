@@ -100,15 +100,29 @@ func TestNamePlanTakesTheFirstValidAnswer(t *testing.T) {
 	}
 }
 
-// A name of 40 characters, past its cap of 24 and the tenth over it, is
-// rung 1 of the answer ladder, whose refusal names the length.
+// A name of 32 characters, past the cap of 24 the model is told, is
+// within the bound of 32 and taken as it is on the first call.
+func TestNamePlanTakesANameUpToItsBound(t *testing.T) {
+	const name = "cache the gateway's model answer"
+	ll := &fakeLiteLLM{contents: []string{`{"name":"` + name + `"}`}}
+	n, store := newNamer(t, ll, nil)
+	if got := n.Name(context.Background(), nameTask(), "Fix the check!", "the check passes", "it fails on rerun"); got != name || store.names["p1"] != name {
+		t.Fatalf("name %q, stored %q; want %q", got, store.names["p1"], name)
+	}
+	if len(ll.chats) != 1 {
+		t.Fatalf("%d calls, want 1", len(ll.chats))
+	}
+}
+
+// A name of 33 characters, one past its bound, is rung 1 of the answer
+// ladder, whose refusal names the length and the cap of 24.
 func TestNamePlanShrinksALongAnswer(t *testing.T) {
-	ll := &fakeLiteLLM{contents: []string{`{"name":"fix the latency of the production system"}`, `{"name":"fix prod latency"}`}}
+	ll := &fakeLiteLLM{contents: []string{`{"name":"cache the gateway's model answers"}`, `{"name":"fix prod latency"}`}}
 	n, store := newNamer(t, ll, nil)
 	if got := n.Name(context.Background(), nameTask(), "Fix the check!", "the check passes", "it fails on rerun"); got != "fix prod latency" {
 		t.Fatalf("name %q, want %q", got, "fix prod latency")
 	}
-	if len(ll.chats) != 2 || !strings.Contains(refusal(ll, 1), "\nname: 40 characters, at most 24") {
+	if len(ll.chats) != 2 || !strings.Contains(refusal(ll, 1), "\nname: 33 characters, at most 24") {
 		t.Fatalf("rung 1's refusal = %q, want the length named", refusal(ll, 1))
 	}
 	if store.names["p1"] != "fix prod latency" {
@@ -178,8 +192,8 @@ func TestNamePlanSurvivesABadShape(t *testing.T) {
 	}
 }
 
-// A plan always gets a name: past rung 3 a name still over its cap is cut
-// at its 24 characters at a word boundary, "plan" cut off after "a".
+// A plan always gets a name: past rung 3 a name still over its bound of 32
+// is cut at its cap of 24 at a word boundary, "plan" cut off after "a".
 func TestNamePlanCutsALongNameAfterRungThree(t *testing.T) {
 	ll := &fakeLiteLLM{content: `{"name":"way too long to be a plan name at all"}`}
 	n, store := newNamer(t, ll, nil)

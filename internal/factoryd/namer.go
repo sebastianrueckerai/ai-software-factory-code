@@ -19,19 +19,21 @@ import (
 // Plan names: every plan carries a short name a person reads at a
 // glance — the child card's plan chip, the approval header, the find
 // box — written when the plan's first revision files. The small model
-// proposes; code decides. The answer ladder holds the name to its cap,
-// cutting it there at last, and to a plan's name (NameAnswer.Faults): one
+// proposes; code decides. The answer ladder holds the name to its bound,
+// cutting it at its cap at last, and to a plan's name (NameAnswer.Faults): one
 // line, 3 runes at least, none of the project's other open plans' names;
 // a name that does not hold is refused on the ladder's rungs. When no
 // answer holds, the plan stays unnamed and shows its title, and the next
 // start names it again. Naming never fails and never blocks a filing.
 
-// planNameMin and planNameMax bound a name: three runes at least after
-// normalization, twenty-four at most, the answer's cap — a chip, not a
-// sentence.
+// planNameMin and planNameAccept bound a name: three runes at least after
+// normalization, thirty-two at most. planNameMax, twenty-four, is the cap
+// the model is told and the ladder's last cut — a chip, not a sentence; a
+// name a little over it passes as it is, so naming stays on small.
 const (
-	planNameMin = 3
-	planNameMax = 24
+	planNameMin    = 3
+	planNameMax    = 24
+	planNameAccept = 32
 )
 
 // recordWindow bounds the write of a name.

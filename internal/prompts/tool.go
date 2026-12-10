@@ -9,6 +9,9 @@ import (
 type Tool struct {
 	Name, Description string
 	Parameters        map[string]any
+	// accept is the bound Check holds each accept-tagged text to, by
+	// property path (AnswerTool).
+	accept map[string]int
 }
 
 // ToolWords is the words of a tool's description and of every description
