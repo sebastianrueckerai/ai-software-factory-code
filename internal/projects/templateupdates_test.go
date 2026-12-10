@@ -164,7 +164,7 @@ type templateRig struct {
 func newTemplateRig(t *testing.T, main map[string]string) *templateRig {
 	t.Helper()
 	fj, f := newForge(t)
-	newRepo(t, fj, templateRepo, main)
+	newTemplateRepo(t, fj, templateRepo, main)
 	fj.Grant(templateRepo, projectsUser, "admin")
 	faults := &templateFaults{}
 	target, err := url.Parse(fj.URL)
@@ -224,6 +224,9 @@ func (r *templateRig) withCards() {
 	s3 := objectstest.New(r.t)
 	r.reg.Cards, r.reg.Workflows = r.pg, r.wf
 	r.reg.Timeline = &factoryd.Timeline{Objects: &objects.S3{Endpoint: s3.URL, Region: s3.Region, Bucket: s3.Bucket, AccessKey: s3.AccessKey, SecretKey: s3.SecretKey}}
+	if _, err := r.reg.Forgejo.EnsureLabels(context.Background(), "demo-app", "demo-app", factoryd.BootLabels); err != nil {
+		r.t.Fatal(err)
+	}
 	r.card = true
 }
 
@@ -304,7 +307,7 @@ func (r *templateRig) merge(n int64) {
 	}
 }
 
-func newRepo(t *testing.T, f *forgetest.Forgejo, full string, files map[string]string) {
+func newTemplateRepo(t *testing.T, f *forgetest.Forgejo, full string, files map[string]string) {
 	t.Helper()
 	f.AddRepo(full, files)
 	f.Grant(full, f.BotUser, "write")
