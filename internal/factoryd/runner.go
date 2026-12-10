@@ -134,6 +134,20 @@ type LeaseReader interface {
 // runnerBase holds what Runner's methods read. Runner and each part type
 // hold the same one, so a field set after assemble reaches every part.
 type runnerBase struct {
+	*chain
+	*digest
+	*flow
+	*forge
+	*gates
+	*ladder
+	*messenger
+	*metrics
+	*planning
+	*proofs
+	*roll
+	*routines
+	*session
+	*upkeep
 	// deltaLast is the plan the delta pass visited last; only that pass reads it
 	deltaLast  string
 	cfg        RunnerConfig
@@ -305,8 +319,41 @@ type Runner struct {
 	*runnerBase
 }
 
+// The parts' types. A part's methods sit in the files with its prefix, and
+// the type of the part workflow is flow, since those files import
+// Temporal's package workflow. Each part reaches the others through
+// runnerBase, which embeds them all.
+type chain struct{ *runnerBase }
+type digest struct{ *runnerBase }
+type flow struct{ *runnerBase }
+type forge struct{ *runnerBase }
+type gates struct{ *runnerBase }
+type ladder struct{ *runnerBase }
+type messenger struct{ *runnerBase }
+type metrics struct{ *runnerBase }
+type planning struct{ *runnerBase }
+type proofs struct{ *runnerBase }
+type roll struct{ *runnerBase }
+type routines struct{ *runnerBase }
+type session struct{ *runnerBase }
+type upkeep struct{ *runnerBase }
+
 // assemble builds the Runner over b, with each part's type.
 func assemble(b *runnerBase) *Runner {
+	b.chain = &chain{b}
+	b.digest = &digest{b}
+	b.flow = &flow{b}
+	b.forge = &forge{b}
+	b.gates = &gates{b}
+	b.ladder = &ladder{b}
+	b.messenger = &messenger{b}
+	b.metrics = &metrics{b}
+	b.planning = &planning{b}
+	b.proofs = &proofs{b}
+	b.roll = &roll{b}
+	b.routines = &routines{b}
+	b.session = &session{b}
+	b.upkeep = &upkeep{b}
 	return &Runner{runnerBase: b}
 }
 
