@@ -72,7 +72,7 @@ func TestRun(t *testing.T) {
 		stdout string
 	}{
 		{"file", []string{"outline", "a/a.go"}, nil, 0, aGo + outlineEnd},
-		{"directory", []string{"outline", "-detail", "names", "-from", "2", "."}, nil, 0, `.: 6 files (3 Go, 2 TypeScript, 1 Python), 79 lines, 16 declarations (tests left out)
+		{"directory", []string{"outline", "-detail", "names", "-from", "2", "."}, nil, 0, `.: 6 files (3 Go, 2 TypeScript, 1 Python), 79 lines, 16 declarations (without tests)
 dirs: a/ 1 file, b/ 1 file, cmd/ 1 file, tools/ 1 file, web/ 2 files
 links:
   cmd/ -> a/, b/

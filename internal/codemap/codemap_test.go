@@ -720,7 +720,7 @@ func TestImports(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("Refs:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	check(t, x, ".", "", `.: 8 files (3 TypeScript, 5 Python), 23 lines, 7 declarations (tests left out)
+	check(t, x, ".", "", `.: 8 files (3 TypeScript, 5 Python), 23 lines, 7 declarations (without tests)
 dirs: lib/ 1 file, pkg/ 2 files, py/ 3 files, web/ 2 files
 links:
   py/ -> pkg/
@@ -733,7 +733,7 @@ most used, 1-7 of 7:
   5  used 1  web/u.tsx:1-1  export function g()
   6  used 0  py/app.py:7-11  def main():
   7  used 0  web/app.ts:4-4  export function main()`)
-	check(t, x, "py", "", `py/: 3 files (3 Python), 15 lines, 3 declarations (tests left out)
+	check(t, x, "py", "", `py/: 3 files (3 Python), 15 lines, 3 declarations (without tests)
 files: app.py 1, y.py 1, z.py 1
 imports: pkg/
 most used, 1-3 of 3:
@@ -775,7 +775,7 @@ func TestUseCounts(t *testing.T) {
 
 func TestOutlineDir(t *testing.T) {
 	x := Build(t.Context(), Dir(t.Context(), "testdata/mod"))
-	check(t, x, ".", "", `.: 6 files (3 Go, 2 TypeScript, 1 Python), 79 lines, 16 declarations (tests left out)
+	check(t, x, ".", "", `.: 6 files (3 Go, 2 TypeScript, 1 Python), 79 lines, 16 declarations (without tests)
 dirs: a/ 1 file, b/ 1 file, cmd/ 1 file, tools/ 1 file, web/ 2 files
 links:
   cmd/ -> a/, b/
@@ -799,8 +799,9 @@ most used, 1-15 of 15:
 	if root := outline(t, x, "", "", 0); root != outline(t, x, ".", "", 0) {
 		t.Errorf("Outline(\"\") is not the root:\n%s", root)
 	}
-	check(t, x, "a", "", `a/: 1 file (1 Go), 27 lines, 5 declarations (tests left out)
+	check(t, x, "a", "", `a/: 1 file (1 Go), 27 lines, 5 declarations (without tests)
 files: a.go 5
+tests: a_test.go 1
 imports: b/
 imported by: cmd/
 most used, 1-4 of 4:
@@ -808,8 +809,9 @@ most used, 1-4 of 4:
   2  used 1  a/a.go:24-24  func (s *Store) check() error
   3  used 1  a/a.go:27-27  func New() *Store
   4  used 0 ~1  a/a.go:16-22  func (s *Store) Add(v string) error`)
-	if got := outline(t, x, "a/", Names, 3); got != `a/: 1 file (1 Go), 27 lines, 5 declarations (tests left out)
+	if got := outline(t, x, "a/", Names, 3); got != `a/: 1 file (1 Go), 27 lines, 5 declarations (without tests)
 files: a.go 5
+tests: a_test.go 1
 imports: b/
 imported by: cmd/
 most used, 3-4 of 4:
@@ -817,14 +819,14 @@ most used, 3-4 of 4:
   4  used 0 ~1  a/a.go:16-22  method Store.Add` {
 		t.Errorf("Outline(a/, names, 3):\n%s", got)
 	}
-	check(t, x, "b", "", `b/: 1 file (1 Go), 10 lines, 3 declarations (tests left out)
+	check(t, x, "b", "", `b/: 1 file (1 Go), 10 lines, 3 declarations (without tests)
 files: b.go 3
 imported by: a/, cmd/
 most used, 1-3 of 3:
   1  used 1  b/b.go:6-6  func Full(v string) error
   2  used 1  b/b.go:8-8  type Closer struct
   3  used 0 ~1  b/b.go:10-10  func (Closer) Close() error`)
-	check(t, x, "web", "", `web/: 2 files (2 TypeScript), 16 lines, 5 declarations (tests left out)
+	check(t, x, "web", "", `web/: 2 files (2 TypeScript), 16 lines, 5 declarations (without tests)
 files: app.ts 4, util.ts 1
 most used, 1-5 of 5:
   1  used 1  web/app.ts:4-11  export class App
@@ -887,11 +889,11 @@ func TestSkipped(t *testing.T) {
 		}
 	}
 	x := Build(t.Context(), Dir(t.Context(), root))
-	check(t, x, ".", "", `.: 1 file (1 Go), 3 lines, 1 declaration (tests left out)
+	check(t, x, ".", "", `.: 1 file (1 Go), 3 lines, 1 declaration (without tests)
 dirs: a/ 1 file
 most used, 1-1 of 1:
   1  used 0  a/a.go:3-3  func F()`)
-	check(t, x, "a", "", `a/: 1 file (1 Go), 3 lines, 1 declaration (tests left out)
+	check(t, x, "a", "", `a/: 1 file (1 Go), 3 lines, 1 declaration (without tests)
 files: a.go 1
 most used, 1-1 of 1:
   1  used 0  a/a.go:3-3  func F()`)
@@ -1680,7 +1682,7 @@ func TestLargeFileLeftOut(t *testing.T) {
 	if want := "outline and uses leave out big.go: it is over 1 KiB. read it with offset and limit, or grep it."; err == nil || err.Error() != want {
 		t.Errorf("Outline(big.go) = %v, want refusal %q", err, want)
 	}
-	if got := outline(t, x, ".", Names, 0); !strings.HasPrefix(got, ".: 2 files (2 Go), 1030 lines, 1 declaration (tests left out)\n1 file left out: too large or too slow to index. Outlining one says which.\n") ||
+	if got := outline(t, x, ".", Names, 0); !strings.HasPrefix(got, ".: 2 files (2 Go), 1030 lines, 1 declaration (without tests)\n1 file left out: too large or too slow to index. Outlining one says which.\n") ||
 		!strings.Contains(got, "1-1 of 1:\n  1  used 0  a.go:3-3  func A") {
 		t.Errorf("Outline(.) = %q, want the file left out named and A alone", got)
 	}
