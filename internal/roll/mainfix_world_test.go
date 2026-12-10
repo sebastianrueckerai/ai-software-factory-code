@@ -302,6 +302,8 @@ type mfStore struct {
 	factoryd.RollerStore
 	onCreateTask       func(t factoryd.Task) error
 	onSetQueuePauseRev func() error
+	onQueuePause       func() (bool, error)
+	onTask             func(id string) error
 }
 
 func (s *mfStore) CreateTask(ctx context.Context, t factoryd.Task) error {
@@ -366,3 +368,21 @@ func (w *mfWorld) Finish(run *forgetest.Run, status string, logs ...string) {
 const mfRunnerLost = "2026-01-01T00:00:00.0000000Z #31 building\n" +
 	"2026-01-01T00:00:30.0000000Z \u2699\ufe0f [runner]: context canceled\\nGet \"https://127.0.0.1:2376/containers/6e2d/archive\": context canceled\n" +
 	"2026-01-01T00:00:31.0000000Z \U0001F3C1  Job failed\n"
+
+func (s *mfStore) QueuePause(ctx context.Context, project string) (factoryd.QueuePause, bool, error) {
+	if s.onQueuePause != nil {
+		if hide, err := s.onQueuePause(); err != nil || hide {
+			return factoryd.QueuePause{}, false, err
+		}
+	}
+	return s.RollerStore.QueuePause(ctx, project)
+}
+
+func (s *mfStore) Task(ctx context.Context, id string) (factoryd.Task, bool, error) {
+	if s.onTask != nil {
+		if err := s.onTask(id); err != nil {
+			return factoryd.Task{}, false, err
+		}
+	}
+	return s.RollerStore.Task(ctx, id)
+}
