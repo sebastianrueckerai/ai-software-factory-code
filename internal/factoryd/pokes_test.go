@@ -144,6 +144,9 @@ func TestPokeOf(t *testing.T) {
 		{"a card done", Event{Kind: EventTaskEnded, TaskID: "t-1", Detail: map[string]any{"state": "done"}}, card,
 			ChatMessage{Kind: MessagePoke, Content: "Nothing for you. " + named + " is done and live. It cost 0.21 EUR."}, true},
 		{"a plan's card done", Event{Kind: EventTaskEnded, TaskID: "t-1", Detail: map[string]any{"state": "done"}}, child, ChatMessage{}, false},
+		// a plan ends done once it files its cards: nothing of it is live
+		// then, and all_children_done informs of its cards' end
+		{"a plan done filing its cards", Event{Kind: EventTaskEnded, TaskID: "t-plan", Detail: map[string]any{"state": "done"}}, plan, ChatMessage{}, false},
 		// a merged card informs once at its merge; the done poke comes at
 		// live, so a card already done by then (live at once) is quiet here
 		{"a merge waits for the chain", Event{Kind: EventPullRequestMerged, TaskID: "t-1", Detail: map[string]any{"pr": float64(9), "by": MergeUser}}, func() Task { c := card; c.Status = "merged"; return c }(),

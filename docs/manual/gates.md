@@ -292,7 +292,13 @@ activities, each with a timeline step and a comment on the pull request:
    commit carries it, so a running or red image job fails no invariant, with no comment, after it withdraws every row but the
    approver's (`criteria_rows_withdrawn` on the plan's timeline); each
    record of a run's outcome names the criteria it left met (`met`). A failed
-   card is final as any other. Each state of the plan gets at most two
+   card is final as any other. A plan every card of which closed without a
+   merge put no change on main: the gate does not run, and the close
+   check ends the plan closed. It denies the criteria asks, closes the
+   plan's issue with "Every card of this plan closed without a merge, so
+   the plan is closed. It merged no change.", records `plan_closed` and
+   moves the plan card to `closed` with the reason `every card closed
+   without a merge`. Each state of the plan gets at most two
    attempts; a card that ends or is reverted after the last run, or a new
    revision, makes the gate due again.
 6. `AutoMerge` decides:

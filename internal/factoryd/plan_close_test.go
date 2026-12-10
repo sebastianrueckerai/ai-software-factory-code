@@ -784,3 +784,77 @@ func TestAHeldPlansCommentSanitisesThePromises(t *testing.T) {
 		t.Fatalf("the held plan's comment = %q, want the promise with its mention and outside link made harmless", held)
 	}
 }
+
+// A done plan whose every card closed without a merge delivered nothing. The close check ends it
+// closed: its issue closes with one comment that says so, plan_closed is recorded once, its
+// criteria request is denied and no criteria gate runs. A second pass changes nothing. A plan with
+// one merged card beside a closed one keeps its gate on main.
+func TestAPlanWhoseCardsClosedWithoutAMergeEndsClosed(t *testing.T) {
+	ctx := context.Background()
+	const words = "#1 Every card of this plan closed without a merge, so the plan is closed. It merged no change."
+	for _, tc := range []struct {
+		name     string
+		statuses []string
+		ends     bool
+	}{
+		{"one card closed", []string{"closed"}, true},
+		{"two cards closed", []string{"closed", "closed"}, true},
+		{"a card closed beside a merged one", []string{"closed", "done"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, s, fj := tenCriteriaPlan(t, tc.statuses...)
+			unmergeCard(s, "card-1")
+			if len(tc.statuses) > 1 && tc.statuses[1] == "done" {
+				mergeCard(s, "card-2")
+			}
+			if _, err := s.OpenApproval(ctx, ApprovalRequest{Kind: ApprovalCriteriaRerun, TaskID: "t-plan", Project: "linkshort/linkshort", Spec: json.RawMessage(`{}`), Reason: "never judged"}); err != nil {
+				t.Fatal(err)
+			}
+			for pass := 1; pass <= 2; pass++ {
+				r.CriteriaPass(ctx)
+				r.gateMu.Lock()
+				queued := slices.Contains(r.gateQueue, "t-plan")
+				r.gateMu.Unlock()
+				denied, _ := s.ApprovalRequests(ctx, "denied")
+				plan := s.tasks["t-plan"]
+				if !tc.ends {
+					if plan.Status != "done" || closeRows(s) != 0 || !queued || len(fj.comments) != 0 {
+						t.Fatalf("pass %d: status %q, plan_closed %d, gate queued %t, comments %q; want done, 0, queued, none", pass, plan.Status, closeRows(s), queued, commentBodies(fj))
+					}
+					return
+				}
+				if plan.Status != "closed" || plan.ClosingReason != "every card closed without a merge" || closeRows(s) != 1 || queued ||
+					!slices.Equal(commentBodies(fj), []string{words}) || fj.issues[1].state != "closed" || len(denied) != 1 {
+					t.Fatalf("pass %d: status %q for %q, plan_closed %d, gate queued %t, comments %q, issue %s, denied %d; want closed for every card closed without a merge, 1, not queued, the words once, the issue closed, 1 denied",
+						pass, plan.Status, plan.ClosingReason, closeRows(s), queued, commentBodies(fj), fj.issues[1].state, len(denied))
+				}
+			}
+		})
+	}
+}
+
+// The criteria gate runs on no plan every card of which closed without a merge: such a plan put
+// no change on main. A plan with one card done beside a closed one may run it.
+func TestTheGateRunsOnNoPlanThatDeliveredNothing(t *testing.T) {
+	ctx := context.Background()
+	r, s, _ := tenCriteriaPlan(t, "closed")
+	plan := s.tasks["t-plan"]
+	p, _, err := planOfStore(ctx, s, "t-plan", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name  string
+		cards []Task
+		want  bool
+	}{
+		{"one card closed", []Task{{ID: "a", Status: "closed"}}, false},
+		{"two cards closed", []Task{{ID: "a", Status: "closed"}, {ID: "b", Status: "closed"}}, false},
+		{"a card done beside a closed one", []Task{{ID: "a", Status: "closed"}, {ID: "b", Status: "done", MergeCommit: "c1"}}, true},
+		{"a card closed after its merge", []Task{{ID: "a", Status: "closed", MergeCommit: "c1"}}, true},
+	} {
+		if got, err := r.gateMayRun(ctx, plan, p.Criteria, planGate{cards: tc.cards}); err != nil || got != tc.want {
+			t.Errorf("%s: gateMayRun = %t (%v), want %t", tc.name, got, err, tc.want)
+		}
+	}
+}
