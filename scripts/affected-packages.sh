@@ -1,17 +1,26 @@
 #!/usr/bin/env bash
 # scripts/affected-packages.sh <base> prints the Go packages a change since
-# its branch point with base reaches, on one line, or ./... for the whole
-# suite; why goes to stderr. Commits base gained after the branch point are
+# its branch point with base reaches, on one line, ./... for the whole
+# suite, or nothing when no package reads the change; why goes to stderr.
+# Commits base gained after the branch point are
 # not the change. The change is the work tree's, untracked files included: a
 # sandbox's uncommitted work counts, and a CI checkout's work tree is its
 # HEAD. pr.yml runs the base's copy, bash check changed the work tree's.
 # One rule covers every input the package walk cannot see — workflows,
-# scripts, Dockerfiles, migrations, testdata, go.mod: any non-Go file in
-# the diff selects the whole suite, as does any surprise in the walk
-# Fail open to more testing, never less. One exception: a diff confined
+# scripts, Dockerfiles, migrations, testdata, go.mod, a Markdown file,
+# which a package may embed or a test may read by its path: any non-Go file
+# in the diff selects the whole suite, as does any surprise in the walk.
+# Fail open to more testing, never less. Two exceptions. A diff confined
 # to k8s/ selects ./internal/reproducible/... only, the package whose
 # tests read the pins and the manifests; a roll cut from a green main
-# need not re-run the whole suite for a manifest tweak.
+# need not re-run the whole suite for a manifest tweak. A diff of nothing
+# but README.md, CLAUDE.md, SECURITY.md or internal/console/AGENTS.md
+# prints no package: no package embeds one and no test reads one by its
+# path, and the whole suite outlasts the check tool's limit. bash check
+# changed then ends with its static checks alone; pr.yml keeps the whole
+# suite, as it tests ./... for an empty selection. A diff with any other
+# file runs the whole suite, and so does one of these four once a test
+# reads it: take it out of the list then.
 set -euo pipefail
 base=${1:?usage: $0 <base>}
 cd "$(git rev-parse --show-toplevel)"
@@ -21,12 +30,19 @@ changed=$({ git diff --name-only "$point"; git ls-files --others --exclude-stand
 echo "changed files:" >&2
 echo "$changed" >&2
 [ -n "$changed" ] || full "empty diff"
-if ! echo "$changed" | grep -qv '^k8s/'; then
+# grep reads a here-string, not a pipe: a grep that stops at its first match
+# would fail the pipe's writer under pipefail, and ! would take that for no
+# match
+if ! grep -qv '^k8s/' <<<"$changed"; then
   echo "a diff confined to k8s/: the reproducible package" >&2
   echo "./internal/reproducible/..."
   exit 0
 fi
-if echo "$changed" | grep -qvE '\.go$'; then full "a non-Go input changed"; fi
+if ! grep -qvxF -e README.md -e CLAUDE.md -e SECURITY.md -e internal/console/AGENTS.md <<<"$changed"; then
+  echo "a diff of documentation no test reads: no test to run" >&2
+  exit 0
+fi
+if grep -qvE '\.go$' <<<"$changed"; then full "a non-Go input changed"; fi
 mapfile -t dirs < <(echo "$changed" | while IFS= read -r f; do dirname "$f"; done | sort -u)
 for d in "${dirs[@]}"; do
   compgen -G "$d/*.go" >/dev/null || full "$d holds no Go files"

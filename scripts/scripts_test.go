@@ -103,11 +103,33 @@ func TestAffectedPackages(t *testing.T) {
 		"k8s/ and a Go change": {func(t *testing.T, dir string) {
 			write(t, dir, map[string]string{"k8s/probe.yaml": "kind: ConfigMap\n", "a/a.go": "package a\n\nconst X = 1\n"})
 		}, "./...\n"},
+		"a Go change before more k8s/ paths than a pipe holds": {func(t *testing.T, dir string) {
+			files := map[string]string{"a/a.go": "package a\n\nconst X = 1\n"}
+			for i := range 16000 {
+				files[fmt.Sprintf("k8s/a-manifest-whose-path-is-long-enough-to-fill-a-pipe-%05d.yaml", i)] = "k: v\n"
+			}
+			write(t, dir, files)
+		}, "./...\n"},
 		"a non-Go file outside k8s/": {func(t *testing.T, dir string) {
 			write(t, dir, map[string]string{"docs/notes.md": "n\n"})
 		}, "./...\n"},
-		"a non-Go file": {func(t *testing.T, dir string) {
+		"documentation no test reads and a Go change": {func(t *testing.T, dir string) {
 			write(t, dir, map[string]string{"a/a.go": "package a\n\nconst X = 1\n", "README.md": "m\n"})
+		}, "./...\n"},
+		"documentation no test reads": {func(t *testing.T, dir string) {
+			write(t, dir, map[string]string{"README.md": "m\n", "CLAUDE.md": "r\n", "SECURITY.md": "s\n", "internal/console/AGENTS.md": "notes\n"})
+		}, ""},
+		"a Markdown file beside Go files, which a test may read by its path": {func(t *testing.T, dir string) {
+			write(t, dir, map[string]string{"a/AGENTS.md": "notes\n"})
+		}, "./...\n"},
+		"a fixture a test may read and an unrelated Go change": {func(t *testing.T, dir string) {
+			write(t, dir, map[string]string{"a/fixture.md": "notes\n", "b/b.go": "package b\n\nimport _ \"example.com/m/a\"\n\nconst X = 1\n"})
+		}, "./...\n"},
+		"an embedded file with a space in its name": {func(t *testing.T, dir string) {
+			write(t, dir, map[string]string{
+				"a/a.go":             "package a\n\nimport _ \"embed\"\n\n//go:embed \"release notes.md\"\n\nvar notes string\n",
+				"a/release notes.md": "notes\n",
+			})
 		}, "./...\n"},
 		"a directory left without Go files": {func(t *testing.T, dir string) {
 			git(t, dir, "rm", "-q", "d/d.go")
@@ -316,7 +338,11 @@ func checkRun(t *testing.T, args ...string) (log string, err error) {
 		}
 		args = args[1:]
 	}
-	write(t, dir, map[string]string{"a/a.go": "package a\n\nconst X = 1\n"})
+	changed := map[string]string{"a/a.go": "package a\n\nconst X = 1\n"}
+	if len(args) > 0 && args[0] == "documentation" {
+		args, changed = args[1:], map[string]string{"internal/console/AGENTS.md": "notes\n"}
+	}
+	write(t, dir, changed)
 	cmd := exec.Command("bash", append([]string{"check"}, args...)...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "LOG="+logFile, "TMPDIR="+t.TempDir(), "CHECK_REPORT=r.xml")
@@ -336,6 +362,7 @@ func TestCheckModes(t *testing.T) {
 		{nil, "go vet\ngo run\nmake test\n"},
 		{[]string{"static"}, "go vet\ngo run\n"},
 		{[]string{"changed"}, "go vet\ngo run\npg-test.sh go test -p 2 -timeout 30m example.com/m/a example.com/m/b example.com/m/c\n"},
+		{[]string{"documentation", "changed"}, "go vet\ngo run\n"},
 	} {
 		log, err := checkRun(t, tt.args...)
 		if err != nil {
