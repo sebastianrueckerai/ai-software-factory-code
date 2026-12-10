@@ -12,7 +12,7 @@ import (
 // Another project's timer fires in the same pass, the running wake's timer
 // row stands, and no second wake of that project starts.
 func TestAPassReturnsWhileAWakeTurnRuns(t *testing.T) {
-	r := wakeNewRig(t, "wake_turns", map[string]policy.ProjectConfig{
+	r := wakeNewRig(t, "wake", map[string]policy.ProjectConfig{
 		"a-proj": {Repository: "sf/a", Autonomy: policy.AutonomyAutonomous, Notify: []string{"sebastian"}},
 		"b-proj": {Repository: "sf/b", Autonomy: policy.AutonomyAutonomous, Notify: []string{"sebastian"}},
 	})
@@ -61,7 +61,7 @@ func TestAPassReturnsWhileAWakeTurnRuns(t *testing.T) {
 // A second wake inside ten seconds of the last one does not start and the
 // cursor waits; eleven seconds later it starts.
 func TestASecondWakeInsideTheTurnGapWaits(t *testing.T) {
-	r := wakeNewRig(t, "wake_turns", nil)
+	r := wakeNewRig(t, "wake", nil)
 	wakeClimb(t, r.s, "sf/wake", "t-1", "Raise the month cap?")
 	r.drain(t)
 	capped := wakeCursorOf(t, r.s, "sf/wake")

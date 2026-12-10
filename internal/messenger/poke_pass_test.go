@@ -10,7 +10,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-const pokeWipe = `TRUNCATE chat_messages, chat_conversations, chat_seen, chat_poke_cursor, events, tasks, chain_runs, cases CASCADE`
+const pokeWipe = `TRUNCATE chat_messages, chat_conversations, chat_seen, chat_poke_cursor, events, tasks, chain_runs, cases, notify_levels, notify_deliveries, messenger_links CASCADE`
 
 // pokeLine is the chat's line as the poker sees it: a turn runs in the inbox
 // of each login busy marks, and landed holds the queued rows handed to land.
@@ -98,7 +98,7 @@ func pokeTree(notify ...string) policy.Tree {
 }
 
 func TestThePokerWritesEachPokeIntoTheNotifyListsInboxes(t *testing.T) {
-	r := newPokeRig(t, "poke_pass", pokeTree("sebastian", "bob"))
+	r := newPokeRig(t, "poke", pokeTree("sebastian", "bob"))
 	r.task(factoryd.Task{ID: "t-1", Kind: "agent", Repository: "sf/code", IssueNumber: 603, Status: "waiting-human", Objective: "Session store", Track: "direct"})
 	r.task(factoryd.Task{ID: "t-2", Kind: "agent", Repository: "sf/other", IssueNumber: 7, Status: "failed", Objective: "Feed page", Track: "direct"})
 	asked := factoryd.Event{Repository: "sf/code", TaskID: "t-1", Kind: factoryd.EventQuestionAsked,
@@ -202,7 +202,7 @@ func TestThePokerWritesEachPokeIntoTheNotifyListsInboxes(t *testing.T) {
 }
 
 func TestThePokerPassReadsMoreThanOneBatch(t *testing.T) {
-	r := newPokeRig(t, "poke_batch", pokeTree("bob"))
+	r := newPokeRig(t, "poke", pokeTree("bob"))
 	r.task(factoryd.Task{ID: "t-1", Kind: "agent", Repository: "sf/code", IssueNumber: 1, Status: "running", Objective: "Pages", Track: "direct"})
 	r.pass()
 	const events = 130
@@ -221,7 +221,7 @@ func TestTheMergedInformReachesACardOnItsWayToMerged(t *testing.T) {
 		"code": {Repository: "sf/code", Notify: []string{"bob"}},
 		"demo": {Repository: "sf/demo", Notify: []string{"bob"}, Chain: policy.ChainConfig{Mode: "none"}},
 	}}
-	r := newPokeRig(t, "poke_merged", tree)
+	r := newPokeRig(t, "poke", tree)
 	tasks := []factoryd.Task{
 		{ID: "t-rev", Kind: "agent", Repository: "sf/code", IssueNumber: 601, PRNumber: 9, Status: "in-review", Objective: "Feed page", Track: "direct"},
 		{ID: "t-cls", Kind: "agent", Repository: "sf/code", IssueNumber: 602, PRNumber: 10, Status: "closing", Objective: "Feed page", Track: "direct"},
@@ -249,7 +249,7 @@ func TestTheMergedInformReachesACardOnItsWayToMerged(t *testing.T) {
 }
 
 func TestALevelChangePokesTheOthersAndNotTheMemberWhoSetIt(t *testing.T) {
-	r := newPokeRig(t, "poke_level", pokeTree("sebastian", "bob"))
+	r := newPokeRig(t, "poke", pokeTree("sebastian", "bob"))
 	r.pass()
 	r.record(factoryd.Event{Repository: "sf/code", Kind: factoryd.EventAutonomyChanged, Actor: "sebastian", Via: factoryd.ViaButton,
 		Detail: map[string]any{"from": "manual", "to": "assisted"}})
@@ -262,8 +262,27 @@ func TestALevelChangePokesTheOthersAndNotTheMemberWhoSetIt(t *testing.T) {
 	}
 }
 
+// The member who sets the autonomy hears nothing of it even when an explicit
+// level of all would join them to every poke of the project.
+func TestALevelChangeKeepsItsMemberOutWhoseLevelJoinsEveryPoke(t *testing.T) {
+	r := newPokeRig(t, "poke", pokeTree("bob"))
+	if err := r.s.SetNotifyLevel(r.ctx, "sebastian", "sf/code", factoryd.LevelAll); err != nil {
+		t.Fatal(err)
+	}
+	r.pass()
+	r.record(factoryd.Event{Repository: "sf/code", Kind: factoryd.EventAutonomyChanged, Actor: "sebastian", Via: factoryd.ViaButton,
+		Detail: map[string]any{"from": "manual", "to": "assisted"}})
+	r.pass()
+	if rows := r.inbox("sf/code", "bob"); len(rows) != 1 {
+		t.Fatalf("bob's inbox = %+v, want the level change", rows)
+	}
+	if rows := r.inbox("sf/code", "sebastian"); len(rows) != 0 {
+		t.Fatalf("sebastian's inbox = %+v, want his own level change kept out", rows)
+	}
+}
+
 func TestAnEventThatPokesNobodyOnlyMovesTheCursor(t *testing.T) {
-	r := newPokeRig(t, "poke_quiet", pokeTree("bob"))
+	r := newPokeRig(t, "poke", pokeTree("bob"))
 	r.pass()
 	r.record(factoryd.Event{Repository: "sf/code", Kind: factoryd.EventAutonomyChanged, Actor: "bob", Via: factoryd.ViaButton,
 		Detail: map[string]any{"from": "assisted", "to": "assisted"}})
@@ -278,7 +297,7 @@ func TestAnEventThatPokesNobodyOnlyMovesTheCursor(t *testing.T) {
 }
 
 func TestAStrandedHoldPokesTheHumanOnce(t *testing.T) {
-	r := newPokeRig(t, "poke_stranded", pokeTree("sebastian"))
+	r := newPokeRig(t, "poke", pokeTree("sebastian"))
 	at := time.Date(2026, 11, 17, 9, 0, 0, 0, time.UTC)
 	card := func(id string, n int64, status string) factoryd.Task {
 		return factoryd.Task{ID: id, Kind: "agent", Repository: "sf/code", IssueNumber: n, Status: status, Objective: "Card " + id, Track: "direct"}
@@ -323,7 +342,7 @@ func TestAStrandedHoldPokesTheHumanOnce(t *testing.T) {
 }
 
 func TestACardsOwnThreadTakesEveryLaterAskBesideTheInbox(t *testing.T) {
-	r := newPokeRig(t, "poke_card_thread", pokeTree("sebastian", "bob"))
+	r := newPokeRig(t, "poke", pokeTree("sebastian", "bob"))
 	r.task(factoryd.Task{ID: "t-1", Kind: "agent", Repository: "sf/code", IssueNumber: 603, Status: "waiting-human", Objective: "Session store", Track: "direct"})
 	thread, err := r.s.EnsureCardThread(r.ctx, "sf/code", "sebastian", "t-1")
 	if err != nil {
@@ -365,7 +384,7 @@ func TestACardsOwnThreadTakesEveryLaterAskBesideTheInbox(t *testing.T) {
 }
 
 func TestTheLoopPokesOnItsInterval(t *testing.T) {
-	r := newPokeRig(t, "poke_loop", pokeTree("bob"))
+	r := newPokeRig(t, "poke", pokeTree("bob"))
 	r.task(factoryd.Task{ID: "t-1", Kind: "agent", Repository: "sf/code", IssueNumber: 1, Status: "running", Objective: "Pages", Track: "direct"})
 	r.pass()
 	r.record(factoryd.Event{Repository: "sf/code", TaskID: "t-1", Kind: factoryd.EventQuestionAsked, Detail: map[string]any{"question": "Which store?"}})

@@ -18,7 +18,7 @@ func TestAPokeWritesOneOutboxRowPerConnectionWhoseLevelPassesIt(t *testing.T) {
 			"code":  {Repository: "sf/code", Notify: []string{"sebastian", "bob", "carla"}},
 			"quiet": {Repository: "sf/quiet", Notify: []string{"sebastian"}, Messengers: &no},
 		}}
-	r := newPokeRig(t, "poke_deliveries", tree)
+	r := newPokeRig(t, "poke", tree)
 	ctx, s := r.ctx, r.s
 	bind := func(login, venue, address string) {
 		t.Helper()

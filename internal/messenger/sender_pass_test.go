@@ -13,7 +13,7 @@ import (
 var deliverAllWrite = map[string][]string{"sf/code": {"bob", "alice", "carla", "gina", "hana", "ira"}, "sf/other": {"bob"}}
 
 func TestADueRowSendsOnceToItsVenueWithItsCardLink(t *testing.T) {
-	r := newDeliverRig(t, "deliversend")
+	r := newDeliverRig(t, "deliver")
 	bob, gina, hana := r.bind("bob", factoryd.VenueTelegram, "1"), r.bind("gina", factoryd.VenueDiscord, "d-9"), r.bind("hana", factoryd.VenueTelegram, "5")
 	headsUp := r.msg("sf/code", "the run finished", factoryd.MessagePoke, "T-7")
 	openAsk := r.msg("sf/code", "the card asks a question", factoryd.MessageEscalation, "T-1")
@@ -47,7 +47,7 @@ func TestADueRowSendsOnceToItsVenueWithItsCardLink(t *testing.T) {
 }
 
 func TestASettledAskSaysNothingNewAndItsSentCopyIsEditedOnce(t *testing.T) {
-	r := newDeliverRig(t, "deliversettle")
+	r := newDeliverRig(t, "deliver")
 	bob := r.bind("bob", factoryd.VenueTelegram, "1")
 	// T-gone has no row: its ask moved on
 	sentAsk := r.msg("sf/code", "the card asks a question", factoryd.MessageEscalation, "T-gone")
@@ -76,7 +76,7 @@ func TestASettledAskSaysNothingNewAndItsSentCopyIsEditedOnce(t *testing.T) {
 }
 
 func TestASentAskWhoseVenueLeftTheConfigKeepsItsEditForLater(t *testing.T) {
-	r := newDeliverRig(t, "deliverunmade")
+	r := newDeliverRig(t, "deliver")
 	karl := r.bind("karl", factoryd.VenueTelegram, "8")
 	ask := r.msg("sf/code", "the card asks a question", factoryd.MessageEscalation, "T-gone")
 	r.queue(ask, karl)
@@ -104,7 +104,7 @@ func TestASentAskWhoseVenueLeftTheConfigKeepsItsEditForLater(t *testing.T) {
 }
 
 func TestAHumanWhoNoLongerWritesTheProjectLosesTheirRowAndTheirLevel(t *testing.T) {
-	r := newDeliverRig(t, "deliverentitled")
+	r := newDeliverRig(t, "deliver")
 	frank := r.bind("frank", factoryd.VenueTelegram, "6")
 	if err := r.s.SetNotifyLevel(r.ctx, "frank", "sf/other", "all"); err != nil {
 		t.Fatal(err)
@@ -130,7 +130,7 @@ func TestAHumanWhoNoLongerWritesTheProjectLosesTheirRowAndTheirLevel(t *testing.
 }
 
 func TestAnUnreadableWriterCheckHoldsEveryRowBack(t *testing.T) {
-	r := newDeliverRig(t, "deliverblind")
+	r := newDeliverRig(t, "deliver")
 	ira := r.bind("ira", factoryd.VenueTelegram, "7")
 	held := r.msg("sf/code", "the run finished again", factoryd.MessagePoke, "T-7")
 	r.queue(held, ira)
@@ -149,7 +149,7 @@ func TestAnUnreadableWriterCheckHoldsEveryRowBack(t *testing.T) {
 }
 
 func TestASecondSendToAChatTheSenderJustWroteWaitsASecondWithoutATry(t *testing.T) {
-	r := newDeliverRig(t, "deliverrate")
+	r := newDeliverRig(t, "deliver")
 	bob := r.bind("bob", factoryd.VenueTelegram, "1")
 	first, second := r.msg("sf/code", "the run finished", factoryd.MessagePoke, "T-7"), r.msg("sf/code", "the run finished again", factoryd.MessagePoke, "T-7")
 	r.queue(first, bob)
@@ -168,7 +168,7 @@ func TestASecondSendToAChatTheSenderJustWroteWaitsASecondWithoutATry(t *testing.
 }
 
 func TestRefusedSendsTakeTheirOwnPaths(t *testing.T) {
-	r := newDeliverRig(t, "deliverrefused")
+	r := newDeliverRig(t, "deliver")
 	r.tg.RefuseChat("2", refusalOf(429, "Too Many Requests: retry after 7", 7))
 	for _, chat := range []string{"3", "3b", "3c"} {
 		r.tg.RefuseChat(chat, refusalOf(500, "boom", 0))
@@ -232,7 +232,7 @@ func TestRefusedSendsTakeTheirOwnPaths(t *testing.T) {
 }
 
 func TestLongTextIsCutAtTheVenuesCapKeepingWholeRunes(t *testing.T) {
-	r := newDeliverRig(t, "deliverclip")
+	r := newDeliverRig(t, "deliver")
 	bob, gina := r.bind("bob", factoryd.VenueTelegram, "1"), r.bind("gina", factoryd.VenueDiscord, "d-1")
 	long := r.msg("sf/code", strings.Repeat("ä", 5000), factoryd.MessagePoke, "T-7")
 	r.queue(long, bob)
@@ -250,7 +250,7 @@ func TestLongTextIsCutAtTheVenuesCapKeepingWholeRunes(t *testing.T) {
 }
 
 func TestTheSenderLoopSendsDueRowsUntilItsContextEnds(t *testing.T) {
-	r := newDeliverRig(t, "deliverloop")
+	r := newDeliverRig(t, "deliver")
 	bob := r.bind("bob", factoryd.VenueTelegram, "1")
 	m := r.msg("sf/code", "the run finished", factoryd.MessagePoke, "T-7")
 	r.queue(m, bob)

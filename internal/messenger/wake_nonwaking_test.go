@@ -15,7 +15,7 @@ import (
 // to rung 2 on its own or reaches the human. The cursor stays where the
 // Waker's own rows leave it.
 func TestNoAskWakesTheAgent(t *testing.T) {
-	r := wakeNewRig(t, "wake_nonwaking", nil)
+	r := wakeNewRig(t, "wake", nil)
 	before := wakeCursorOf(t, r.s, "sf/wake")
 	for _, detail := range []map[string]any{
 		{"ask": "3 rolls failed since the last one merged. Retry the roll?", "source": factoryd.SourceRollFailed},
@@ -41,7 +41,7 @@ func TestNoAskWakesTheAgent(t *testing.T) {
 // A wake that fails leaves the cursor behind and cools the project down a
 // minute; inside the cooldown no new start, after it the same cause starts.
 func TestAFailedTurnRetriesAfterTheCooldown(t *testing.T) {
-	r := wakeNewRig(t, "wake_nonwaking", nil)
+	r := wakeNewRig(t, "wake", nil)
 	r.starter.setErr(errors.New("the wake did not run"))
 	id := wakeClimb(t, r.s, "sf/wake", "t-1", "Raise the month cap?")
 	r.drain(t)

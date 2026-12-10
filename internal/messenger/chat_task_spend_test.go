@@ -14,7 +14,7 @@ import (
 // A project's chat task is filed once a month, running, with the month's budget. A later call
 // that month changes nothing, the next month files a new task and closes the last one, and none is a card.
 func TestAChatTaskIsFiledOncePerMonthAndNoCard(t *testing.T) {
-	s, ctx := chatStoreOf(t, "chat_spend"), context.Background()
+	s, ctx := chatStoreOf(t, "chat"), context.Background()
 	oct := time.Date(2026, 10, 11, 9, 0, 0, 0, time.UTC)
 	got, err := s.EnsureChatTask(ctx, "linkshort", "linkshort/linkshort", 5, oct)
 	if err != nil {
@@ -64,7 +64,7 @@ func TestAChatTaskIsFiledOncePerMonthAndNoCard(t *testing.T) {
 // chat task at its next ensure, and a policy below a funded budget leaves
 // the fund standing: the budget never falls.
 func TestAPolicyRaiseReachesTheChatTaskButNeverLowersIt(t *testing.T) {
-	s, ctx := chatStoreOf(t, "chat_spend"), context.Background()
+	s, ctx := chatStoreOf(t, "chat"), context.Background()
 	oct := time.Date(2026, 10, 28, 22, 0, 0, 0, time.UTC)
 	if got, err := s.EnsureChatTask(ctx, "code", "sf/code", 15, oct); err != nil || got.BudgetEUR != 15 {
 		t.Fatalf("the first ensure = %+v, %v: want budget 15", got, err)
@@ -87,7 +87,7 @@ func TestAPolicyRaiseReachesTheChatTaskButNeverLowersIt(t *testing.T) {
 // the chat's as its own line; another project's rows and another month's
 // stay out.
 func TestAProjectsMonthSpendSumsItsTasksLedgerRows(t *testing.T) {
-	s, ctx := chatStoreOf(t, "chat_spend"), context.Background()
+	s, ctx := chatStoreOf(t, "chat"), context.Background()
 	oct := time.Date(2026, 10, 11, 9, 0, 0, 0, time.UTC)
 	chat, err := s.EnsureChatTask(ctx, "linkshort", "linkshort/linkshort", 5, oct)
 	if err != nil {
@@ -124,7 +124,7 @@ func TestAProjectsMonthSpendSumsItsTasksLedgerRows(t *testing.T) {
 // chat's booking before the reset is not counted, the card's after it is, and another project
 // without a reset counts whole.
 func TestAProjectsMonthSpendCountsFromItsNewestReset(t *testing.T) {
-	s, ctx := chatStoreOf(t, "chat_spend"), context.Background()
+	s, ctx := chatStoreOf(t, "chat"), context.Background()
 	now := time.Now().UTC()
 	month := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
 	chat, err := s.EnsureChatTask(ctx, "a", "a", 50, month)
@@ -175,7 +175,7 @@ func TestAProjectsMonthSpendCountsFromItsNewestReset(t *testing.T) {
 // A task's spend since a time sums its ledger rows booked from that time
 // on: an earlier row of the task and another task's row stay out.
 func TestATasksSpendSinceSumsItsLaterLedgerRows(t *testing.T) {
-	s, ctx := chatStoreOf(t, "chat_spend"), context.Background()
+	s, ctx := chatStoreOf(t, "chat"), context.Background()
 	since := time.Date(2026, 10, 21, 22, 0, 0, 0, time.UTC)
 	for _, row := range []struct {
 		task string
@@ -198,7 +198,7 @@ func TestATasksSpendSinceSumsItsLaterLedgerRows(t *testing.T) {
 // ProjectMonthSpend's Hit is a refused_project_cap row of a task of the repository in the month.
 // Another repository's row and last month's stay out.
 func TestTheMonthSpendHitIsARefusedProjectCapOfTheMonth(t *testing.T) {
-	s, ctx := chatStoreOf(t, "chat_spend"), context.Background()
+	s, ctx := chatStoreOf(t, "chat"), context.Background()
 	oct := time.Date(2026, 10, 11, 9, 0, 0, 0, time.UTC)
 	for _, task := range []factoryd.Task{{ID: "t-a", Kind: "agent", Status: "running", Repository: "a/a", IssueNumber: 1, Track: "direct"},
 		{ID: "t-b", Kind: "agent", Status: "running", Repository: "b/b", IssueNumber: 1, Track: "direct"}} {

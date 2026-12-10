@@ -14,7 +14,7 @@ import (
 // The wake text lists each case with its card ref and reads the problem its
 // climb carries; no rule of the old prose follows it.
 func TestTheWakeTextNamesTheCardsOfItsCases(t *testing.T) {
-	r := wakeNewRig(t, "wake_text", nil)
+	r := wakeNewRig(t, "wake", nil)
 	if err := r.s.CreateTask(t.Context(), factoryd.Task{ID: "t-1", Kind: "agent", Status: "waiting-human",
 		Repository: "sf/wake", IssueNumber: 40, Objective: "Use a replica?", Track: "direct"}); err != nil {
 		t.Fatal(err)
@@ -45,7 +45,7 @@ func TestTheWakeTextNamesTheCardsOfItsCases(t *testing.T) {
 // case that offers none, or names extend as not offered, ends with answer as
 // before.
 func TestTheWakeNamesGiveRoomWhereTheCaseOffersRoom(t *testing.T) {
-	r := wakeNewRig(t, "wake_text", nil)
+	r := wakeNewRig(t, "wake", nil)
 	statements := map[string]string{
 		"Grant the cap?":    "Case: the session cap\n- extend\n- close",
 		"Fund the build?":   "Case: the budget floor\n- extend, with money false: with money true, the project has 0.00 EUR left this month\n- close",
@@ -76,7 +76,7 @@ func TestTheWakeNamesGiveRoomWhereTheCaseOffersRoom(t *testing.T) {
 // two cases wait, then the cards they wait on, whose task ids the wake
 // carries typed for its turn and the inbox.
 func TestTheWakeTextCountsItsCases(t *testing.T) {
-	r := wakeNewRig(t, "wake_text", nil)
+	r := wakeNewRig(t, "wake", nil)
 	wakeClimb(t, r.s, "sf/wake", "t-1", "Raise the month cap?")
 	r.drain(t)
 	wakeClimb(t, r.s, "sf/wake", "t-2", "Fund the build?")
@@ -105,7 +105,7 @@ func TestTheWakeTextCountsItsCases(t *testing.T) {
 // The marks and the cursor are rows, so a restart changes nothing: what one
 // Waker handled stays handled, and what it left blocked still starts.
 func TestTheMarksSurviveARestart(t *testing.T) {
-	r := wakeNewRig(t, "wake_restart", nil)
+	r := wakeNewRig(t, "wake", nil)
 	wakeClimb(t, r.s, "sf/wake", "t-1", "Raise the month cap?")
 	r.drain(t)
 	wakeClimb(t, r.s, "sf/wake", "t-2", "Fund the build?")

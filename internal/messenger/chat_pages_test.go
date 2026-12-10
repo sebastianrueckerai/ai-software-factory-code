@@ -12,7 +12,7 @@ import (
 // A reader behind by more than a page reads forward from the last id it holds: the rows come
 // oldest first, at most limit, and a row's cards and moments come back as stored.
 func TestAReaderPagesForwardAndRowsKeepCardsAndMoments(t *testing.T) {
-	s := chatStoreOf(t, "chat_pages")
+	s := chatStoreOf(t, "chat")
 	ctx := context.Background()
 	moment := factoryd.Moment{At: time.Date(2026, 12, 10, 7, 0, 0, 0, time.UTC), Layout: factoryd.LayoutClock}
 	var ids []int64
@@ -52,7 +52,7 @@ func TestAReaderPagesForwardAndRowsKeepCardsAndMoments(t *testing.T) {
 // A stored cards or moments value of the wrong shape fails the read with its error, never as a
 // row with the field silently empty.
 func TestARowWithMalformedCardsOrMomentsFailsTheRead(t *testing.T) {
-	s := chatStoreOf(t, "chat_pages")
+	s := chatStoreOf(t, "chat")
 	ctx := context.Background()
 	for _, column := range []string{"cards", "moments"} {
 		id, err := s.AddChatMessage(ctx, "sf/code", "anna", factoryd.ChatMessage{Role: "user", Content: column, Conversation: 1})

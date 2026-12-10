@@ -14,7 +14,7 @@ import (
 // A conversation is one member's on one project: its newest messages,
 // oldest first, the tool calls with their results as stored.
 func TestAConversationReadsItsNewestMessagesOldestFirst(t *testing.T) {
-	s, ctx := chatStoreOf(t, "chat_messages"), context.Background()
+	s, ctx := chatStoreOf(t, "chat"), context.Background()
 	calls := []factoryd.ChatToolCall{{ID: "call_1", Name: "board", Arguments: "{}", Result: "Backlog (1): #4"}}
 	for _, m := range []struct {
 		repo, login string
@@ -58,7 +58,7 @@ func TestAConversationReadsItsNewestMessagesOldestFirst(t *testing.T) {
 // the conversation; by id a row of any member's thread reads, another
 // project's id is none.
 func TestAttachmentsListOldestFirstAndReadByID(t *testing.T) {
-	s, ctx := chatStoreOf(t, "chat_messages"), context.Background()
+	s, ctx := chatStoreOf(t, "chat"), context.Background()
 	id, err := s.AddChatMessage(ctx, "linkshort/linkshort", "anna", factoryd.ChatMessage{Role: "user", Content: "look", Conversation: 1})
 	if err != nil {
 		t.Fatal(err)
@@ -97,7 +97,7 @@ func TestAttachmentsListOldestFirstAndReadByID(t *testing.T) {
 // budget's stop: a thread answered after its stop, a stop row of a factory
 // cap, an archived thread and another project's thread are not.
 func TestOnlyThreadsEndingInTheChatBudgetStopAreStopped(t *testing.T) {
-	s, ctx := chatStoreOf(t, "chat_messages"), context.Background()
+	s, ctx := chatStoreOf(t, "chat"), context.Background()
 	stop := factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessageBudget, BirthKind: factoryd.EventChatBudgetSpent, Content: "The chat's budget is used up."}
 	for _, m := range []struct {
 		repo, login string
@@ -132,7 +132,7 @@ func TestOnlyThreadsEndingInTheChatBudgetStopAreStopped(t *testing.T) {
 // thread's, oldest first, with their choices. A poke carries the time of the human's first press
 // or words after it in its own thread.
 func TestTheBadgeAsksAreEscalationsAndPokesWithTheirPresses(t *testing.T) {
-	s, ctx := chatStoreOf(t, "chat_messages"), context.Background()
+	s, ctx := chatStoreOf(t, "chat"), context.Background()
 	failed := func(task string, n int64) factoryd.ChatMessage {
 		m, _ := factoryd.PokeOf(factoryd.Event{Kind: factoryd.EventTaskEnded, TaskID: task, Detail: map[string]any{"state": "failed"}}, factoryd.Task{ID: task, Kind: "agent", IssueNumber: 21}, factoryd.Task{})
 		m.Conversation = n
@@ -198,7 +198,7 @@ func TestTheBadgeAsksAreEscalationsAndPokesWithTheirPresses(t *testing.T) {
 // The open asks are login's ask rows on a repository that no later row of their thread closed,
 // oldest first. An answered or replaced ask is closed, and ChatAskByID reads one ask row's closing times.
 func TestOpenAsksAreThoseNoLaterRowClosed(t *testing.T) {
-	s, ctx := chatStoreOf(t, "chat_messages"), context.Background()
+	s, ctx := chatStoreOf(t, "chat"), context.Background()
 	ids := map[string]int64{}
 	for _, m := range []struct {
 		name, login string
@@ -265,7 +265,7 @@ func TestOpenAsksAreThoseNoLaterRowClosed(t *testing.T) {
 // start without a message keeps the number. ChatMessages reads the current one unless told another,
 // and another human's or project's conversation stays as it was.
 func TestRowsLandInTheCurrentConversationUntilANewOne(t *testing.T) {
-	s, ctx := chatStoreOf(t, "chat_messages"), context.Background()
+	s, ctx := chatStoreOf(t, "chat"), context.Background()
 	add := func(repo, login, content string) {
 		t.Helper()
 		if _, err := s.AddChatMessage(ctx, repo, login, factoryd.ChatMessage{Role: "user", Content: content}); err != nil {

@@ -15,7 +15,7 @@ import (
 // withdrawal names its case, so it settles that row alone, and another monitor's
 // ask moves on.
 func TestTheInboxSettlesAMonitorsAskByItsCase(t *testing.T) {
-	r := newPokeRig(t, "poke_cases", pokeTree("sebastian"))
+	r := newPokeRig(t, "poke", pokeTree("sebastian"))
 	ctx, s := r.ctx, r.s
 	r.task(factoryd.Task{ID: "t-1", Kind: "agent", Repository: "sf/code", IssueNumber: 603, Status: "waiting-human", Objective: "Session store", Track: "direct"})
 	r.pass()
@@ -111,7 +111,7 @@ func TestTheInboxSettlesAMonitorsAskByItsCase(t *testing.T) {
 // The migration renames the old buttons of a request and a failure to the
 // vocabulary's labels. It leaves an ask's choices, its asker's own words, as they are.
 func TestTheChoiceLabelsMigrationRenamesTheOldButtons(t *testing.T) {
-	s := pgStore(t, "poke_labels", `TRUNCATE chat_messages, chat_conversations CASCADE`)
+	s := pgStore(t, "poke", `TRUNCATE chat_messages, chat_conversations CASCADE`)
 	ctx := t.Context()
 	conv, err := s.EnsureInbox(ctx, "sf/wake", "sebastian")
 	if err != nil {
@@ -168,7 +168,7 @@ func TestTheChoiceLabelsMigrationRenamesTheOldButtons(t *testing.T) {
 // A chat row keeps its moments: they read back beside its words, and a row
 // with none reads back with none.
 func TestAChatRowKeepsItsMoments(t *testing.T) {
-	s := pgStore(t, "poke_moments", `TRUNCATE chat_messages, chat_conversations CASCADE`)
+	s := pgStore(t, "poke", `TRUNCATE chat_messages, chat_conversations CASCADE`)
 	ctx := t.Context()
 	said := factoryd.Moments{{At: time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC), Layout: factoryd.LayoutClock}, {At: time.Date(2026, 7, 1, 10, 30, 5, 0, time.UTC), Layout: factoryd.LayoutRFC3339}}
 	for _, m := range []factoryd.ChatMessage{{Role: "assistant", Kind: factoryd.MessagePoke, Content: "Back at 00:00 UTC, reset 2026-07-01T10:30:05Z.", Moments: said},

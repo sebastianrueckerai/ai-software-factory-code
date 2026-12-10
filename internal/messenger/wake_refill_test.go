@@ -47,7 +47,7 @@ func wakeRefillRig(t *testing.T, below int) (*wakeRig, *wakeRoadmap) {
 	projects := map[string]policy.ProjectConfig{
 		"wake-proj": {Repository: "sf/wake", Autonomy: policy.AutonomyAutonomous, Notify: []string{"sebastian"}, RefillBelow: below},
 	}
-	r := wakeNewRig(t, "wake_refill", projects)
+	r := wakeNewRig(t, "wake", projects)
 	roadmap := &wakeRoadmap{head: "head-1"}
 	r.w.RoadmapHead = roadmap.read
 	r.w.Current = func() policy.Version {

@@ -55,7 +55,7 @@ func TestAMessageToATaskWithoutARunningSessionIsRefused(t *testing.T) {
 		Policy:               func() policy.Version { return v },
 		PolicyVersion:        func(context.Context, int64) (policy.Version, bool, error) { return v, true, nil },
 	}
-	s := pgStore(t, "deliversession", `TRUNCATE tasks CASCADE`)
+	s := pgStore(t, "deliver", `TRUNCATE tasks CASCADE`)
 	runner, err := factoryd.NewRunner(cfg, s, nil, nil, nil, deliverObjects{}, &factoryd.SupervisorModel{})
 	if err != nil {
 		t.Fatal(err)

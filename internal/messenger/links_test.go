@@ -31,7 +31,7 @@ func deliverLinks(t *testing.T, s *factoryd.PGStore, login string) []factoryd.Me
 
 func TestAConnectCodeBindsItsLoginOnceAndOnlyWhileItLives(t *testing.T) {
 	ctx := context.Background()
-	s := pgStore(t, "deliverlinks", `TRUNCATE messenger_codes, messenger_links CASCADE`)
+	s := pgStore(t, "deliver", `TRUNCATE messenger_codes, messenger_links CASCADE`)
 
 	// 128 random bits in unpadded base64url are 22 characters
 	first := deliverCode(t, s, "sebastian")
@@ -73,7 +73,7 @@ func TestAConnectCodeBindsItsLoginOnceAndOnlyWhileItLives(t *testing.T) {
 
 func TestARebindReplacesTheMembersLinkAndAnotherMemberStealsTheAddress(t *testing.T) {
 	ctx := context.Background()
-	s := pgStore(t, "deliverrebind", `TRUNCATE messenger_codes, messenger_links CASCADE`)
+	s := pgStore(t, "deliver", `TRUNCATE messenger_codes, messenger_links CASCADE`)
 
 	if _, ok, err := s.ConsumeMessengerCode(ctx, deliverCode(t, s, "sebastian"), factoryd.VenueTelegram, "4242", "7"); err != nil || !ok {
 		t.Fatalf("bind: %v %v", ok, err)
@@ -119,7 +119,7 @@ func TestARebindReplacesTheMembersLinkAndAnotherMemberStealsTheAddress(t *testin
 
 func TestLevelRowsUpsertReadAndDelete(t *testing.T) {
 	ctx := context.Background()
-	s := pgStore(t, "deliverlevels", `TRUNCATE notify_levels CASCADE`)
+	s := pgStore(t, "deliver", `TRUNCATE notify_levels CASCADE`)
 
 	for _, l := range []struct{ repo, level string }{{"sf/code", factoryd.LevelAll}, {"sf/infra", factoryd.LevelOff}} {
 		if err := s.SetNotifyLevel(ctx, "sebastian", l.repo, l.level); err != nil {
@@ -149,7 +149,7 @@ func TestLevelRowsUpsertReadAndDelete(t *testing.T) {
 
 func TestPokeRecipientsAreTheBaseAndEveryoneWhoOptedIn(t *testing.T) {
 	ctx := context.Background()
-	s := pgStore(t, "deliverrecipients", `TRUNCATE notify_levels CASCADE`)
+	s := pgStore(t, "deliver", `TRUNCATE notify_levels CASCADE`)
 	for _, l := range []struct{ login, repo, level string }{
 		{"carol", "sf/code", factoryd.LevelNeedsYou}, {"dave", "sf/code", factoryd.LevelAll}, {"erin", "sf/code", factoryd.LevelOff},
 		{"frank", "sf/other", factoryd.LevelAll}, {"anna", "sf/code", factoryd.LevelAll}} {
@@ -169,7 +169,7 @@ func TestPokeRecipientsAreTheBaseAndEveryoneWhoOptedIn(t *testing.T) {
 
 func TestAnExplicitLevelDecidesWhoGetsACopyOfARowAndWithoutOneTheDerivedDefaultDoes(t *testing.T) {
 	ctx := context.Background()
-	s := pgStore(t, "deliverlevelplan", `TRUNCATE messenger_codes, messenger_links, notify_levels, notify_deliveries, chat_messages, chat_conversations CASCADE`)
+	s := pgStore(t, "deliver", `TRUNCATE messenger_codes, messenger_links, notify_levels, notify_deliveries, chat_messages, chat_conversations CASCADE`)
 	for i, login := range []string{"ann", "ben", "cat", "dan", "eve"} {
 		if _, ok, err := s.ConsumeMessengerCode(ctx, deliverCode(t, s, login), factoryd.VenueTelegram, fmt.Sprint(i+1), "u"); err != nil || !ok {
 			t.Fatalf("bind %s: %v %v", login, ok, err)

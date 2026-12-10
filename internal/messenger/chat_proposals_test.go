@@ -16,7 +16,7 @@ import (
 // until it expires: another member's take leaves it, another project's or
 // another kind's finds none and leaves it too.
 func TestAProposalIsTakenOnceByItsMemberOnItsProject(t *testing.T) {
-	s, ctx := chatStoreOf(t, "chat_proposals"), context.Background()
+	s, ctx := chatStoreOf(t, "chat"), context.Background()
 	now := time.Date(2026, 10, 11, 9, 0, 0, 0, time.UTC)
 	p := factoryd.ChatProposal{Token: "tok-1", Kind: "proposal", Repository: "sf/code", Login: "anna", Tool: "new_card",
 		Args: json.RawMessage(`{"title": "Cache metrics", "track": "direct"}`), Description: "File a card, title Cache metrics, track direct",
@@ -77,7 +77,7 @@ func TestAProposalIsTakenOnceByItsMemberOnItsProject(t *testing.T) {
 // The thread's live read answers the bindings of its open asks and a purge leaves them. Once a later
 // row closes the ask, the binding is dead to the read and the purge deletes it.
 func TestAnAskBindingLivesWhileItsAskIsOpen(t *testing.T) {
-	s, ctx := chatStoreOf(t, "chat_proposals"), context.Background()
+	s, ctx := chatStoreOf(t, "chat"), context.Background()
 	now := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
 	put := func(token, choice string) {
 		t.Helper()
@@ -186,7 +186,7 @@ func TestAnAskBindingLivesWhileItsAskIsOpen(t *testing.T) {
 // used proposal, which stays so the conversation reads it used; it keeps
 // the rows not yet expired.
 func TestThePurgeDeletesExpiredRowsAndKeepsUsedProposals(t *testing.T) {
-	s, ctx := chatStoreOf(t, "chat_proposals"), context.Background()
+	s, ctx := chatStoreOf(t, "chat"), context.Background()
 	now := time.Date(2026, 10, 11, 9, 0, 0, 0, time.UTC)
 	for _, p := range []struct {
 		token, kind string
@@ -235,7 +235,7 @@ func TestThePurgeDeletesExpiredRowsAndKeepsUsedProposals(t *testing.T) {
 // with no proposal row of the human on the project counts as expired. A pool capture's row carries
 // its safe preview with its state, and a capture that previews no whole cents carries none.
 func TestProposalStatesAnswerPendingUsedOrExpired(t *testing.T) {
-	s, ctx := chatStoreOf(t, "chat_proposals"), context.Background()
+	s, ctx := chatStoreOf(t, "chat"), context.Background()
 	now := time.Date(2026, 10, 11, 9, 0, 0, 0, time.UTC)
 	set := &factoryd.PoolCapture{Action: "set", Reason: "the findings cost money", Source: "blob-set", From: 800, EUR: 10}
 	top := &factoryd.PoolCapture{Action: "top_up", Reason: "a second finding", Source: "blob-top", From: 1000, EUR: 5}

@@ -11,7 +11,7 @@ import (
 // binds it, every later caller gets the same conversation, and the
 // binding row carries the card and its title.
 func TestACardHasOneThreadBoundByItsFirstCaller(t *testing.T) {
-	s := chatStoreOf(t, "chat_card_threads")
+	s := chatStoreOf(t, "chat")
 	ctx := t.Context()
 	first, err := s.EnsureCardThread(ctx, "sf/code", "sebastian", "t-1")
 	if err != nil {
@@ -45,7 +45,7 @@ func TestACardHasOneThreadBoundByItsFirstCaller(t *testing.T) {
 // each named by its owner: the same number under two members is two
 // threads, not one merged.
 func TestProjectConversationsNameEveryOwner(t *testing.T) {
-	s := chatStoreOf(t, "chat_card_threads")
+	s := chatStoreOf(t, "chat")
 	ctx := t.Context()
 	for _, login := range []string{"sebastian", "bob"} {
 		if _, err := s.EnsureInbox(ctx, "sf/code", login); err != nil {
@@ -97,7 +97,7 @@ func TestProjectConversationsNameEveryOwner(t *testing.T) {
 // CardThreads is CardThreadFor for many cards at once: one read of the
 // project's bindings, cards with no thread left out.
 func TestCardThreadsReadManyBindingsAtOnce(t *testing.T) {
-	s := chatStoreOf(t, "chat_card_threads")
+	s := chatStoreOf(t, "chat")
 	ctx := t.Context()
 	one, err := s.EnsureCardThread(ctx, "sf/code", "sebastian", "t-1")
 	if err != nil {

@@ -32,7 +32,7 @@ func TestTheAuthorizePageAsksForIdentifyAlone(t *testing.T) {
 func TestADiscordCallbackBecomesTheMembersDMAndARebindReplacesIt(t *testing.T) {
 	ctx := context.Background()
 	api := discordtest.New(t)
-	s := pgStore(t, "deliverdiscord", `TRUNCATE messenger_codes, messenger_links, notify_levels, notify_deliveries CASCADE`)
+	s := pgStore(t, "deliver", `TRUNCATE messenger_codes, messenger_links, notify_levels, notify_deliveries CASCADE`)
 	d := &factoryd.Discord{ClientID: "cid", ClientSecret: "s3cret", BotToken: "bot-token",
 		BaseURL: api.URL, PublicURL: "https://console.example", Store: s}
 
@@ -73,7 +73,7 @@ func TestADiscordCallbackBecomesTheMembersDMAndARebindReplacesIt(t *testing.T) {
 func TestAMemberSharingNoServerWithTheBotIsToldToJoinAndKeepsTheirLink(t *testing.T) {
 	ctx := context.Background()
 	api := discordtest.New(t)
-	s := pgStore(t, "deliverdiscordnoshare", `TRUNCATE messenger_codes, messenger_links CASCADE`)
+	s := pgStore(t, "deliver", `TRUNCATE messenger_codes, messenger_links CASCADE`)
 	d := &factoryd.Discord{ClientSecret: "s3cret", BotToken: "bot-token", BaseURL: api.URL, Store: s}
 	if err := d.Connect(ctx, "sebastian", "abc"); err != nil {
 		t.Fatal(err)
@@ -122,7 +122,7 @@ func TestADiscordNotificationCarriesItsLinkButtonAndItsRefEditsIt(t *testing.T) 
 func TestARefusedDiscordCallNeverNamesTheSecrets(t *testing.T) {
 	ctx := context.Background()
 	api := discordtest.New(t)
-	s := pgStore(t, "deliverdiscordrefused", `TRUNCATE messenger_codes, messenger_links CASCADE`)
+	s := pgStore(t, "deliver", `TRUNCATE messenger_codes, messenger_links CASCADE`)
 	d := &factoryd.Discord{ClientSecret: "s3cret", BotToken: "bot-token", BaseURL: api.URL, Store: s}
 
 	// Discord's own words may carry a secret back at us

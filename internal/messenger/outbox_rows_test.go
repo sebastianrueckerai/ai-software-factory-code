@@ -10,7 +10,7 @@ import (
 
 func TestAnOutboxRowJoinsItsLinkAndInboxRowAndKeepsItsTryBookkeeping(t *testing.T) {
 	ctx := context.Background()
-	s := pgStore(t, "deliveroutbox", `TRUNCATE messenger_codes, messenger_links, notify_levels, notify_deliveries, chat_messages, chat_conversations CASCADE`)
+	s := pgStore(t, "deliver", `TRUNCATE messenger_codes, messenger_links, notify_levels, notify_deliveries, chat_messages, chat_conversations CASCADE`)
 
 	n, err := s.EnsureInbox(ctx, "sf/code", "sebastian")
 	if err != nil {
@@ -110,7 +110,7 @@ func TestAnOutboxRowJoinsItsLinkAndInboxRowAndKeepsItsTryBookkeeping(t *testing.
 
 func TestADueRowWaitsForItsInboxRowToLandAndTheLimitCapsThePass(t *testing.T) {
 	ctx := context.Background()
-	s := pgStore(t, "deliverdue", `TRUNCATE messenger_codes, messenger_links, notify_deliveries, chat_messages, chat_conversations CASCADE`)
+	s := pgStore(t, "deliver", `TRUNCATE messenger_codes, messenger_links, notify_deliveries, chat_messages, chat_conversations CASCADE`)
 	n, err := s.EnsureInbox(ctx, "sf/code", "anna")
 	if err != nil {
 		t.Fatal(err)

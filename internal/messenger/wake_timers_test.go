@@ -38,7 +38,7 @@ func wakeDate(t *testing.T, s *factoryd.PGStore, id int64, at time.Time) {
 // A timer's wake states what its note cannot know, the open asks of its
 // thread: none, then the ask row and its age once one stands open.
 func TestATimersWakeStatesTheOpenAsksOfItsThread(t *testing.T) {
-	r := wakeNewRig(t, "wake_timers", nil)
+	r := wakeNewRig(t, "wake", nil)
 	ctx := t.Context()
 	conv, err := r.s.NewConversation(ctx, "sf/wake", "sebastian")
 	if err != nil {
@@ -115,7 +115,7 @@ func wakeNotes(t *testing.T, s *factoryd.PGStore, conv int64) []string {
 // with no wake. A human's row that starts a turn takes that thread's
 // human-waiting timers and no other thread's.
 func TestATimerThatWaitsForTheHumanFiresOnlyOnAnAskClosedWithNoTurn(t *testing.T) {
-	r := wakeNewRig(t, "wake_timers", nil)
+	r := wakeNewRig(t, "wake", nil)
 	reads := 0
 	r.w.Store = wakeThreadReads{WakeStore: r.s, n: &reads}
 	ctx := t.Context()
@@ -180,7 +180,7 @@ func TestATimerThatWaitsForTheHumanFiresOnlyOnAnAskClosedWithNoTurn(t *testing.T
 // Another thread's timer on the card and the thread's timers that name no
 // card stay, and the replaced slot is inside the cap.
 func TestATimerOnACardReplacesTheThreadsTimerOnIt(t *testing.T) {
-	r := wakeNewRig(t, "wake_timers", nil)
+	r := wakeNewRig(t, "wake", nil)
 	add := func(conv int64, note, taskID, waits string) string {
 		t.Helper()
 		replaced, err := r.s.AddChatTimer(t.Context(), "sf/wake", "sebastian", conv, r.clock.Add(time.Hour), note, taskID, waits)
@@ -229,7 +229,7 @@ func TestATimerOnACardReplacesTheThreadsTimerOnIt(t *testing.T) {
 // A timer waits for time or human alone: the column's check refuses any other
 // value and stores no row.
 func TestATimerWaitsForAKnownThing(t *testing.T) {
-	r := wakeNewRig(t, "wake_timers", nil)
+	r := wakeNewRig(t, "wake", nil)
 	for _, waits := range factoryd.TimerWaits {
 		if _, err := r.s.AddChatTimer(t.Context(), "sf/wake", "sebastian", 1, r.clock.Add(time.Minute), "n", "", waits); err != nil {
 			t.Fatalf("a timer that waits for %s: %v", waits, err)
@@ -251,7 +251,7 @@ func TestATimerWaitsForAKnownThing(t *testing.T) {
 // refused naming the cap, an upsert of a watched card stays inside it, and a
 // removed watch frees its slot.
 func TestTheSeventeenthWatchOrTimerIsRefused(t *testing.T) {
-	r := wakeNewRig(t, "wake_timers", nil)
+	r := wakeNewRig(t, "wake", nil)
 	for i := range 8 {
 		if err := r.s.AddChatWatch(t.Context(), "sf/wake", "sebastian", 1, fmt.Sprintf("t-%d", i)); err != nil {
 			t.Fatal(err)
@@ -297,7 +297,7 @@ func (f wakeFailingCursor) WakeCursor(ctx context.Context, repository string) (i
 // One project's failing pass holds only that project back: the sweep logs its
 // error and the other projects' timers still fire.
 func TestOneProjectsFailingPassHoldsOnlyThatProjectBack(t *testing.T) {
-	r := wakeNewRig(t, "wake_timers", map[string]policy.ProjectConfig{
+	r := wakeNewRig(t, "wake", map[string]policy.ProjectConfig{
 		"one": {Repository: "sf/one", Autonomy: policy.AutonomyAssisted, Notify: []string{"sebastian"}},
 		"two": {Repository: "sf/two", Autonomy: policy.AutonomyAssisted, Notify: []string{"sebastian"}},
 	})
@@ -320,7 +320,7 @@ func TestOneProjectsFailingPassHoldsOnlyThatProjectBack(t *testing.T) {
 // the watcher, while the watcher's own row still moves to a new thread of
 // theirs.
 func TestAWatchBelongsToOneHumanPerCard(t *testing.T) {
-	r := wakeNewRig(t, "wake_timers", nil)
+	r := wakeNewRig(t, "wake", nil)
 	seb, err := r.s.NewConversation(t.Context(), "sf/wake", "sebastian")
 	if err != nil {
 		t.Fatal(err)
@@ -353,7 +353,7 @@ func TestAWatchBelongsToOneHumanPerCard(t *testing.T) {
 // for its card waits for its time, of a thread's timers on one card the newest
 // stays, and the timers that name no card all stay.
 func TestTheTimerRemovalLeavesOneTimerPerThreadAndCard(t *testing.T) {
-	r := wakeNewRig(t, "wake_timers", nil)
+	r := wakeNewRig(t, "wake", nil)
 	ctx := t.Context()
 	db := r.s.DB()
 	if _, err := db.ExecContext(ctx, `DROP INDEX chat_timers_thread_card;

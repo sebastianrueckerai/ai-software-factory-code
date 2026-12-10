@@ -14,7 +14,7 @@ import (
 // birth kind case_climbed and the case named, and the cursor moves past the
 // event.
 func TestAClimbedCaseWakesOneTurnOnTheInbox(t *testing.T) {
-	r := wakeNewRig(t, "wake_climbed", nil)
+	r := wakeNewRig(t, "wake", nil)
 	id := wakeClimb(t, r.s, "sf/wake", "t-1", "Raise the month cap?")
 	r.drain(t)
 	calls := r.starter.recorded()
@@ -38,7 +38,7 @@ func TestAClimbedCaseWakesOneTurnOnTheInbox(t *testing.T) {
 // Autonomy never gates a climbed case: manual, assisted and autonomous
 // projects are all woken.
 func TestAClimbedCaseWakesAtEveryLevel(t *testing.T) {
-	r := wakeNewRig(t, "wake_climbed", map[string]policy.ProjectConfig{
+	r := wakeNewRig(t, "wake", map[string]policy.ProjectConfig{
 		"auto":     {Repository: "sf/auto", Autonomy: policy.AutonomyAutonomous, Notify: []string{"sebastian"}},
 		"assisted": {Repository: "sf/assisted", Autonomy: policy.AutonomyAssisted, Notify: []string{"sebastian"}, Escalation: &policy.Escalation{Judgment: policy.JudgmentAutonomousAndAbove}},
 		"manual":   {Repository: "sf/manual", Autonomy: policy.AutonomyManual, Notify: []string{"sebastian"}},
@@ -62,7 +62,7 @@ func TestAClimbedCaseWakesAtEveryLevel(t *testing.T) {
 // Cases of one batch wake one turn that names them all, and every case
 // carries its mark.
 func TestClimbedCasesOfOneBatchWakeOneTurn(t *testing.T) {
-	r := wakeNewRig(t, "wake_climbed", nil)
+	r := wakeNewRig(t, "wake", nil)
 	wakeClimb(t, r.s, "sf/wake", "t-1", "Raise the month cap?")
 	wakeClimb(t, r.s, "sf/wake", "t-2", "Fund the build?")
 	wakeClimb(t, r.s, "sf/wake", "t-3", "Merge the branch?")
@@ -85,7 +85,7 @@ func TestClimbedCasesOfOneBatchWakeOneTurn(t *testing.T) {
 // back, finds its mark standing. The same case handed to rung 2 again by a
 // row of its own wakes a second time.
 func TestTheSameRowWakesOnceAndAClimbAgainWakes(t *testing.T) {
-	r := wakeNewRig(t, "wake_climbed", nil)
+	r := wakeNewRig(t, "wake", nil)
 	first := wakeClimb(t, r.s, "sf/wake", "t-1", "Raise the month cap?")
 	r.drain(t)
 	wakeSetCursor(t, r.s, "sf/wake", first-1)
@@ -110,7 +110,7 @@ func TestTheSameRowWakesOnceAndAClimbAgainWakes(t *testing.T) {
 // rerun's rows start no turn and leave no mark. A climbed case after them
 // wakes alone, and its pass moves the cursor past them all.
 func TestApprovalRowsWakeNobody(t *testing.T) {
-	r := wakeNewRig(t, "wake_climbed", map[string]policy.ProjectConfig{
+	r := wakeNewRig(t, "wake", map[string]policy.ProjectConfig{
 		"wake-proj": {Repository: "sf/wake", Autonomy: policy.AutonomyAutonomous, MergeRule: policy.MergeAuto,
 			Notify: []string{"sebastian"}, Approvers: []string{"sebastian"}},
 	})

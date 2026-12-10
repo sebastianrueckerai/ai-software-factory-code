@@ -9,7 +9,7 @@ import (
 // chatStoreOf is a store on database name with the chat tables empty.
 func chatStoreOf(t *testing.T, name string) *factoryd.PGStore {
 	t.Helper()
-	s := pgStore(t, name, `TRUNCATE tasks, chat_messages, chat_attachments, chat_conversations, chat_proposals, chat_seen, chat_poke_cursor, ledger, events, audit, cap_resets CASCADE`)
+	s := pgStore(t, name, `TRUNCATE tasks, chat_messages, chat_attachments, chat_conversations, chat_proposals, chat_seen, chat_poke_cursor, ledger, events, audit, cap_resets RESTART IDENTITY CASCADE`)
 	s.SetSealKey([]byte("0123456789abcdef0123456789abcdef"))
 	return s
 }

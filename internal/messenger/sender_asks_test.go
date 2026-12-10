@@ -14,7 +14,7 @@ import (
 // level and nothing for a human below it; the sender edits the copy once the ask is answered, and a repeated ask
 // sends nothing twice.
 func TestAChatAsksCopyIsQueuedForItsHumanSentEditedOnAnswerAndNotRepeated(t *testing.T) {
-	r := newDeliverRig(t, "deliverasks")
+	r := newDeliverRig(t, "deliver")
 	r.bind("anna", factoryd.VenueTelegram, "1")
 	r.bind("bob", factoryd.VenueTelegram, "2")
 	ask := func(login, content, proposal string, n int64, plan factoryd.PokeDelivery) int64 {

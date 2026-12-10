@@ -51,7 +51,7 @@ func TestBootReadsTheBotsNameAndPointsTheWebhookAtTheConsole(t *testing.T) {
 func TestAPrivateChatBindsWithItsCodeAndStopsWithStop(t *testing.T) {
 	ctx := context.Background()
 	api := telegramtest.New(t)
-	s := pgStore(t, "delivertelegram", `TRUNCATE messenger_codes, messenger_links, notify_levels, notify_deliveries CASCADE`)
+	s := pgStore(t, "deliver", `TRUNCATE messenger_codes, messenger_links, notify_levels, notify_deliveries CASCADE`)
 	tg := &factoryd.Telegram{Token: "bot-key", BaseURL: api.URL, PublicURL: "https://console.example", Store: s}
 
 	code := deliverCode(t, s, "sebastian")

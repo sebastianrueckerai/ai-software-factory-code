@@ -19,7 +19,7 @@ import (
 // It covers the seen and clear markers, the lazy inbox and the hard delete's count, hand-derived
 // from the plan's data model.
 func TestAThreadHoldsItsMarkersQueueInboxAndDelete(t *testing.T) {
-	s := pgStore(t, "chat_threads", "")
+	s := chatStoreOf(t, "chat")
 	if _, err := s.DB().Exec(`TRUNCATE chat_messages, chat_conversations, chat_seen, chat_proposals, tasks CASCADE`); err != nil {
 		t.Fatal(err)
 	}
@@ -277,7 +277,7 @@ func TestAThreadHoldsItsMarkersQueueInboxAndDelete(t *testing.T) {
 // factory's thread, never a human's current one, and the current flag
 // stays on their thread 1.
 func TestOpeningTheInboxIsRefused(t *testing.T) {
-	s := pgStore(t, "chat_open_inbox", "")
+	s := chatStoreOf(t, "chat")
 	if _, err := s.DB().Exec(`TRUNCATE chat_messages, chat_conversations CASCADE`); err != nil {
 		t.Fatal(err)
 	}
@@ -303,7 +303,7 @@ func TestOpeningTheInboxIsRefused(t *testing.T) {
 // on the check.
 func TestTheInboxNeverCurrentMigrationMovesTheFlagOffTheInbox(t *testing.T) {
 	ctx := t.Context()
-	s := pgStore(t, "chat_inbox_never_current", "")
+	s := chatStoreOf(t, "chat")
 	if _, err := s.DB().Exec(`TRUNCATE chat_messages, chat_conversations CASCADE`); err != nil {
 		t.Fatal(err)
 	}
@@ -344,7 +344,7 @@ func TestTheInboxNeverCurrentMigrationMovesTheFlagOffTheInbox(t *testing.T) {
 // operator call after a time is its token projection, and its calls of
 // every purpose sum to its totals (roadmap 239).
 func TestACompactionIsKeptAndTheThreadsTokensAreProjected(t *testing.T) {
-	s := pgStore(t, "chat_thread_tokens", "")
+	s := chatStoreOf(t, "chat")
 	if _, err := s.DB().Exec(`TRUNCATE chat_messages, chat_conversations, chat_seen, audit CASCADE`); err != nil {
 		t.Fatal(err)
 	}
@@ -400,7 +400,7 @@ func TestACompactionIsKeptAndTheThreadsTokensAreProjected(t *testing.T) {
 // message wrote. A human's rename in between wins, the model names a thread once, and the fixed
 // titles of the inbox and a card thread never take a model's.
 func TestTheModelsTitleLandsOnlyOverTheFirstMessagesHead(t *testing.T) {
-	s := pgStore(t, "chat_model_title", "")
+	s := chatStoreOf(t, "chat")
 	if _, err := s.DB().Exec(`TRUNCATE chat_messages, chat_conversations, chat_seen, tasks CASCADE`); err != nil {
 		t.Fatal(err)
 	}
@@ -459,7 +459,7 @@ func TestTheModelsTitleLandsOnlyOverTheFirstMessagesHead(t *testing.T) {
 // Clear old reads as read: a row up to the clear marker is no unread turn, whatever the seen
 // marker says, a notice after the sweep counts until read, and the record keeps every row.
 func TestClearedRowsReadAsSeen(t *testing.T) {
-	s := chatStoreOf(t, "chat_threads")
+	s := chatStoreOf(t, "chat")
 	ctx := t.Context()
 	repo, login := "sf/code", "anna"
 	inbox, err := s.EnsureInbox(ctx, repo, login)
@@ -514,7 +514,7 @@ func TestClearedRowsReadAsSeen(t *testing.T) {
 // card, a question's poke, a poke with choices no press followed. A closed ask, a pressed
 // poke, an inform, an escalation about no card and another thread's ask stay out.
 func TestRequestsBeforeAWindowAreTheRowsThatMayStillAsk(t *testing.T) {
-	s := chatStoreOf(t, "chat_threads")
+	s := chatStoreOf(t, "chat")
 	ctx := t.Context()
 	repo, login := "sf/code", "anna"
 	add := func(m factoryd.ChatMessage) int64 {
@@ -560,7 +560,7 @@ func TestRequestsBeforeAWindowAreTheRowsThatMayStillAsk(t *testing.T) {
 // ask and leaves the poke before it open, the poke's own press closes the poke, and typed words
 // close a later ask and poke both. ChatRequestsBefore and ChatAsks read the same rule.
 func TestAPressAnswersItsOwnRowAndTypedWordsEveryRowBefore(t *testing.T) {
-	s := chatStoreOf(t, "chat_threads")
+	s := chatStoreOf(t, "chat")
 	ctx := t.Context()
 	repo, login := "sf/code", "anna"
 	add := func(m factoryd.ChatMessage) int64 {

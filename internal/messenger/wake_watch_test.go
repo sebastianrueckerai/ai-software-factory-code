@@ -14,7 +14,7 @@ import (
 // again. A manual project's watched card wakes nobody while its cursor still
 // moves.
 func TestAWatchedCardsMoveWakesItsThread(t *testing.T) {
-	r := wakeNewRig(t, "wake_watch", map[string]policy.ProjectConfig{
+	r := wakeNewRig(t, "wake", map[string]policy.ProjectConfig{
 		"wake-proj": {Repository: "sf/wake", Autonomy: policy.AutonomyAssisted, Notify: []string{"sebastian"}},
 		"manual":    {Repository: "sf/manual", Autonomy: policy.AutonomyManual, Notify: []string{"sebastian"}},
 	})
@@ -77,7 +77,7 @@ func TestAWatchedCardsMoveWakesItsThread(t *testing.T) {
 // gone. The same pass wakes nobody again, a timer not yet due wakes nobody,
 // and a row added later wakes when due.
 func TestADueTimerFiresOnceOnItsThread(t *testing.T) {
-	r := wakeNewRig(t, "wake_watch", nil)
+	r := wakeNewRig(t, "wake", nil)
 	conv, err := r.s.NewConversation(t.Context(), "sf/wake", "sebastian")
 	if err != nil {
 		t.Fatal(err)
@@ -118,7 +118,7 @@ func TestADueTimerFiresOnceOnItsThread(t *testing.T) {
 // end was filed, and leaves the unbound timers alone; the card's later moves
 // wake nobody.
 func TestWatchesDieWithTheirCard(t *testing.T) {
-	r := wakeNewRig(t, "wake_watch", nil)
+	r := wakeNewRig(t, "wake", nil)
 	conv, err := r.s.NewConversation(t.Context(), "sf/wake", "sebastian")
 	if err != nil {
 		t.Fatal(err)
@@ -162,7 +162,7 @@ func TestWatchesDieWithTheirCard(t *testing.T) {
 
 // A quiet day wakes nobody: no event and no due timer starts a turn.
 func TestNoWakeWithoutAnEventOrATimer(t *testing.T) {
-	r := wakeNewRig(t, "wake_watch", nil)
+	r := wakeNewRig(t, "wake", nil)
 	for range 25 {
 		r.advance(time.Hour)
 		r.drain(t)

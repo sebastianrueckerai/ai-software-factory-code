@@ -12,7 +12,7 @@ import (
 // with the thread, the cursor moves past the move, and a later climbed case on
 // the same project still wakes.
 func TestAGoneVenueDropsItsWatch(t *testing.T) {
-	r := wakeNewRig(t, "wake_venue", nil)
+	r := wakeNewRig(t, "wake", nil)
 	conv, err := r.s.NewConversation(t.Context(), "sf/wake", "sebastian")
 	if err != nil {
 		t.Fatal(err)
@@ -39,7 +39,7 @@ func TestAGoneVenueDropsItsWatch(t *testing.T) {
 // A due timer on a gone venue drops its row instead of holding the cooldown:
 // the sweep does not retry it.
 func TestAGoneVenueDropsItsTimer(t *testing.T) {
-	r := wakeNewRig(t, "wake_venue", map[string]policy.ProjectConfig{
+	r := wakeNewRig(t, "wake", map[string]policy.ProjectConfig{
 		"wake-proj": {Repository: "sf/wake", Autonomy: policy.AutonomyAssisted, Notify: []string{"sebastian"}},
 	})
 	conv, err := r.s.NewConversation(t.Context(), "sf/wake", "sebastian")

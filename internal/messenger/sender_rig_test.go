@@ -31,8 +31,7 @@ type deliverRig struct {
 func newDeliverRig(t *testing.T, name string) *deliverRig {
 	t.Helper()
 	r := &deliverRig{t: t, ctx: context.Background(), tg: telegramtest.New(t), dc: discordtest.New(t)}
-	r.s = pgStore(t, name, `TRUNCATE messenger_codes, messenger_links, notify_levels, notify_deliveries, chat_messages, chat_proposals, tasks, events, projects CASCADE;
-		DELETE FROM policy_activations; DELETE FROM policy_versions`)
+	r.s = pgStore(t, name, `TRUNCATE messenger_codes, messenger_links, notify_levels, notify_deliveries, chat_messages, chat_proposals, tasks, events, projects CASCADE`)
 	tree := policy.Tree{Document: policy.Document{Approvers: []string{"anna"}},
 		Projects: map[string]policy.ProjectConfig{"demo": {Repository: "sf/code"}, "other": {Repository: "sf/other"}}}
 	r.tree = tree
