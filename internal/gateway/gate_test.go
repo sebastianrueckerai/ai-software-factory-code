@@ -63,7 +63,7 @@ func skillText(t *testing.T, name string) string {
 
 var (
 	anEscalation = map[string]any{"question": "Which license?", "reason": "the issue names none",
-		"recommendation": "MIT, as the other repositories", "choices": []string{"MIT", "Apache-2.0"}}
+		"recommendation": "MIT, as the other repositories", "choices": []string{"MIT", "Apache-2.0"}, "choice": "MIT"}
 	aQuestion   = map[string]any{"question": "Which browser?", "tried": "the steps on Go 1.26", "needs": "the browser and its version"}
 	aDelegation = map[string]any{"title": "Add the rung index", "why": "So the board reads cards by rung at once.",
 		"summary": "An index on tasks.rung. A test reads the plan.", "brief": "In store.go add an index on tasks.rung; a test reads it.",

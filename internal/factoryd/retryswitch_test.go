@@ -80,7 +80,7 @@ func (g *switchGateway) TaskCosts(context.Context, string) (gateway.TaskCosts, b
 	return gateway.TaskCosts{}, true, nil
 }
 
-func (g *switchGateway) HasSkill(context.Context, string, string, string) (bool, error) {
+func (g *switchGateway) HasAudit(context.Context, string, string, string, ...string) (bool, error) {
 	return false, nil
 }
 func (g *switchGateway) InsertAudit(context.Context, gateway.AuditRow) error { return nil }

@@ -619,7 +619,12 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   fields: the why line is the kind's own, the reason stands in the story
   as the agent wrote it, quoted whole and in a fold when it runs past 240
   characters, and the picked choice is the suggested answer, with the
-  recommendation as its grounds. Every face keeps to that rule: its why
+  recommendation as its grounds. The agent names its recommended one of
+  2 to 5 `choices` as `choice`, by label or number from 1. A call with
+  choices and no `choice` is refused with "escalate: choice is missing:
+  name the one of your choices you recommend, by label or number". The
+  session's audit rows count that refusal: once one stands, the next
+  such call goes through with no button marked. Every face keeps to that rule: its why
   line is its kind's own fixed line, and a reason a model wrote, the
   check's, the screening's, the gate supervisor's or the agent's, stands
   whole in the story under its writer. The reason is the story in three

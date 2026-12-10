@@ -126,9 +126,9 @@ type Store interface {
 	// false when no task row holds id.
 	TaskCosts(ctx context.Context, id string) (TaskCosts, bool, error)
 	InsertAudit(ctx context.Context, row AuditRow) error
-	// HasSkill is true once session of task holds a skill_read or a
-	// skill_handed audit row of skill.
-	HasSkill(ctx context.Context, task, session, skill string) (bool, error)
+	// HasAudit is true once session of task holds an audit row with
+	// reason and one of decisions.
+	HasAudit(ctx context.Context, task, session, reason string, decisions ...string) (bool, error)
 	// InsertEvent writes one row on the events table factoryd reads;
 	// best-effort on the caller's side.
 	InsertEvent(ctx context.Context, row EventRow) error
@@ -212,11 +212,11 @@ func (s *PGStore) InsertAudit(ctx context.Context, row AuditRow) error {
 	return err
 }
 
-func (s *PGStore) HasSkill(ctx context.Context, task, session, skill string) (bool, error) {
+func (s *PGStore) HasAudit(ctx context.Context, task, session, reason string, decisions ...string) (bool, error) {
 	var has bool
 	err := s.db.QueryRowContext(ctx,
-		`SELECT EXISTS (SELECT 1 FROM audit WHERE task_id = $1 AND session = $2 AND reason = $3 AND decision IN ($4, $5))`,
-		task, session, skill, DecisionSkillRead, DecisionSkillHanded).Scan(&has)
+		`SELECT EXISTS (SELECT 1 FROM audit WHERE task_id = $1 AND session = $2 AND reason = $3 AND decision = ANY($4))`,
+		task, session, reason, decisions).Scan(&has)
 	return has, err
 }
 
