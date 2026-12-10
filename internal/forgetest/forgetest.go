@@ -47,7 +47,8 @@ type Forgejo struct {
 	repos    map[string]*Repo  // by "owner/name"
 	orgs     map[string]*Org
 	teams    map[int64]*Team
-	sessions map[string]string // web session cookie -> login
+	packages map[string][]Package // by owner
+	sessions map[string]string    // web session cookie -> login
 	attach   map[string][]byte
 	nextID   int64
 	clock    time.Time
@@ -427,6 +428,7 @@ func (f *Forgejo) route() {
 	f.routePulls()
 	f.routeActions()
 	f.routeAdmin()
+	f.routeRemoval()
 	f.routeWeb()
 }
 
