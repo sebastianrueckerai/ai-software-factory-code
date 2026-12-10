@@ -66,9 +66,9 @@ func TestClosingAnIssueEndsOrSignalsItsCard(t *testing.T) {
 	ctx := context.Background()
 	for _, tc := range []struct {
 		id, kind, status, closer, after string
-		recorded, answered               bool
-		reason                           string
-		signals                          []string
+		recorded, answered              bool
+		reason                          string
+		signals                         []string
 	}{
 		{id: "failed-writer", status: "failed", closer: writer, after: "closed", reason: "closed in Forgejo by sebastian"},
 		{id: "failed-bot-recorded", status: "failed", closer: r.fj.BotUser, recorded: true, after: "closed", reason: "This card ended failed, so its issue closes."},
