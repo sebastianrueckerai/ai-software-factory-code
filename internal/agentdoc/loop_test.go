@@ -594,7 +594,7 @@ func clipRun(s string) string {
 	return s
 }
 
-// TestAgentDocLoopMomentsRecord drives every other loop moment against the
+// Drives every other loop moment against the
 // pinned binary on its card: the recorded request tiles with no
 // unlabelled byte and holds the part the moment is named for.
 func TestEveryOtherLoopMomentRecordsItsCard(t *testing.T) {

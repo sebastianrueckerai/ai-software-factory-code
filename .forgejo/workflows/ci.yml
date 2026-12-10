@@ -252,7 +252,7 @@ jobs:
             -e GOCACHE=/cache/go-build -e GOMODCACHE=/modcache -e GOPATH=/tmp/go -e GOFLAGS=-gcflags=all=-dwarf=false \
             -e OPENCODE_RECORD_BIN=/usr/local/bin/opencode -e OPENCODE_BAKE=/opt/opencode-home/.config/opencode \
             --entrypoint /bin/bash git.aisoftwarefactory.world/sf/opencode-worker:${GITHUB_SHA::7} \
-            -c 'mkdir -p /tmp/src && tar -x -C /tmp/src && cd /tmp/src && go test -count=1 -timeout 10m -run "^(TestAgentDocLoopRecord|TestAgentDocLoopMomentRecord|TestAgentDocLoopMomentsRecord|TestPluginReplacesABuiltinText|TestRecordCheckTool|TestRecordOpencodeFixture|TestRecordOpencodeServeFixture)$" ./internal/factoryd/'
+            -c 'mkdir -p /tmp/src && tar -x -C /tmp/src && cd /tmp/src && go test -count=1 -timeout 10m -run "^(TestEveryModeRecordedOnThePinnedBinaryTilesAndOffersItsTool|TestTheCodingAfterCheckinMomentRecordsTheGuidance|TestEveryOtherLoopMomentRecordsItsCard|TestAPluginReplacesABuiltinText|TestRecordCheckTool|TestRecordOpencodeFixture|TestRecordOpencodeServeFixture)$" ./internal/factoryd/ ./internal/agentdoc/'
   image-runner:
     needs: check
     runs-on: ubuntu-latest
