@@ -36,6 +36,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/imagegen"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
@@ -155,7 +156,7 @@ type runnerBase struct {
 	kube       Kube
 	forgejo    *Forgejo
 	completion *Completion
-	objects    ObjectStore
+	objects    objects.ObjectStore
 	timeline   *Timeline
 	supervisor *SupervisorModel
 	// Checkin is the check-in's model client, wired like the supervisor's
@@ -638,7 +639,7 @@ func (r *Runner) liveSession(taskID string, worker sessionWorker) (<-chan AgentA
 	}
 }
 
-func NewRunner(cfg RunnerConfig, store Store, kube Kube, forgejo *Forgejo, completion *Completion, objects ObjectStore, supervisor *SupervisorModel) (*Runner, error) {
+func NewRunner(cfg RunnerConfig, store Store, kube Kube, forgejo *Forgejo, completion *Completion, objects objects.ObjectStore, supervisor *SupervisorModel) (*Runner, error) {
 	if supervisor == nil {
 		return nil, fmt.Errorf("runner: a supervisor model is required")
 	}

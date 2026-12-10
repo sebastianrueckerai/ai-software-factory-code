@@ -36,6 +36,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/hcloud"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/health"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
@@ -110,7 +111,7 @@ func main() {
 	if err := metrics.Tasks(otelProviders.Analytics.Meter("factoryd")); err != nil {
 		log.Fatalf("telemetry: %v", err)
 	}
-	objects := &factoryd.S3{
+	objects := &objects.S3{
 		Endpoint:  mustURL("S3_ENDPOINT"),
 		Region:    env("S3_REGION", "fsn1"),
 		Bucket:    mustEnv("S3_BUCKET"),
@@ -1135,7 +1136,7 @@ var sessionID = regexp.MustCompile(`^s-[0-9a-f]{12}$`)
 // (sessions/<id>/timeline.jsonl) or, with a session path value, one
 // session's event history (sessions/<id>/<session>.jsonl). Only an
 // existing task's id and a well-formed session id reach the object store.
-func recordHandler(tasks taskReader, objects factoryd.ObjectStore) http.HandlerFunc {
+func recordHandler(tasks taskReader, objects objects.ObjectStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		name := "timeline"
 		if s := r.PathValue("session"); s != "" {

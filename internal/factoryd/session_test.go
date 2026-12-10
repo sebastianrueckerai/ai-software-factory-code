@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 )
 
@@ -56,7 +57,7 @@ func (s *fakeObjectStore) Delete(_ context.Context, key string) error {
 	return nil
 }
 
-var _ ObjectStore = (*fakeObjectStore)(nil)
+var _ objects.ObjectStore = (*fakeObjectStore)(nil)
 
 func TestSessionRecorderStreamsHistoryToS3(t *testing.T) {
 	store := newFakeStore()

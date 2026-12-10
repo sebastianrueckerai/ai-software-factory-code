@@ -38,6 +38,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 )
@@ -1017,7 +1018,7 @@ func unexpectedSupervisor(t *testing.T, report func(format string, args ...any))
 }
 
 // newTestRunner wires a runner against scripted backends and a queued task.
-func newTestRunner(t *testing.T, task Task, kube *fakeKube, objects ObjectStore) (*Runner, *forgejoHub, *fakeStore) {
+func newTestRunner(t *testing.T, task Task, kube *fakeKube, objects objects.ObjectStore) (*Runner, *forgejoHub, *fakeStore) {
 	t.Helper()
 	// main is where the task was filed unless a test moves it
 	hub := &forgejoHub{nextID: 100, mainHead: cmp.Or(task.SHA, "m0")}

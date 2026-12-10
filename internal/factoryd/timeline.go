@@ -14,6 +14,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 )
 
@@ -25,7 +26,7 @@ import (
 // work runs: the work lock). A task's lock lives while an append holds or awaits
 // it.
 type Timeline struct {
-	Objects ObjectStore
+	Objects objects.ObjectStore
 	// Events receives a row beside every event timeline line (the store);
 	// nil records none.
 	Events eventRecorder

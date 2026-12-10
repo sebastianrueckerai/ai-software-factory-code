@@ -6,6 +6,7 @@ package pg
 import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 )
 
 // Unexported factoryd names the moved files reach through the surface.
@@ -407,7 +408,7 @@ type (
 	HandUp                = factoryd.HandUp
 	LiveSession           = factoryd.LiveSession
 	Monitor               = factoryd.Monitor
-	ObjectStore           = factoryd.ObjectStore
+	ObjectStore           = objects.ObjectStore
 	PendingSignal         = factoryd.PendingSignal
 	PlanProof             = factoryd.PlanProof
 	PlanQuestion          = factoryd.PlanQuestion

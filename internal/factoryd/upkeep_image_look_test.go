@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -537,7 +538,7 @@ func TestIssueImagesAreBounded(t *testing.T) {
 // heldReads is an object store whose reads wait until hold closes, each
 // telling entered first.
 type heldReads struct {
-	ObjectStore
+	objects.ObjectStore
 	entered chan struct{}
 	hold    chan struct{}
 }

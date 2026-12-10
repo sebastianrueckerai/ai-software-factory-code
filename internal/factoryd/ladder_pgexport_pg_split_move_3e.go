@@ -3,6 +3,8 @@ package factoryd
 import (
 	"context"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 )
 
 // The export surface of the third move round (pg-split-move-3e): the names
@@ -11,11 +13,11 @@ import (
 
 // PgObjects exposes the runner's unexported objects, for the moved trip
 // tests that seed the timeline the runner reads.
-func (r *Runner) PgObjects() ObjectStore { return r.objects }
+func (r *Runner) PgObjects() objects.ObjectStore { return r.objects }
 
 // PgSetObjects sets the runner's unexported objects, for the moved trip
 // test that takes its timeline down.
-func (r *Runner) PgSetObjects(o ObjectStore) { r.objects = o }
+func (r *Runner) PgSetObjects(o objects.ObjectStore) { r.objects = o }
 
 // PgTripFacts runs the runner's unexported tripFacts, for the moved trip
 // tests that read the facts of the case a trip would open.

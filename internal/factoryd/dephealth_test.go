@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 )
 
 // The dependency prober (roadmap 299): five probes, each injectable, write
@@ -45,7 +47,7 @@ func (b *atomicBool) get() bool  { b.mu.Lock(); defer b.mu.Unlock(); return b.v 
 
 // newDepProber wires a prober whose every probe succeeds unless a fake is
 // told otherwise. SlowAfter of an hour keeps every fast success up.
-func newDepProber(t *testing.T, control ControlPlane, pg, temporal func(context.Context) error, objects ObjectStore) (*DepProber, *PGStore) {
+func newDepProber(t *testing.T, control ControlPlane, pg, temporal func(context.Context) error, objects objects.ObjectStore) (*DepProber, *PGStore) {
 	t.Helper()
 	s := pgStore(t, "factoryd_dephealth", "")
 	if _, err := s.db.Exec(`TRUNCATE dependency_health`); err != nil {

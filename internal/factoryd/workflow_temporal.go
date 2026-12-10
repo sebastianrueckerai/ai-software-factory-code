@@ -16,6 +16,7 @@ import (
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/converter"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 )
@@ -750,7 +751,7 @@ type StaleCards interface {
 // work. nudged is the sweep's memory of its signals (task id to when),
 // owned by the caller's pass. A card that reports again is forgotten, and
 // so is one the sweep no longer lists, once every list was read.
-func StaleSweep(ctx context.Context, store StaleCards, wf Workflows, objects ObjectStore, alive func(ctx context.Context, taskID string) (bool, error), nudged map[string]time.Time) {
+func StaleSweep(ctx context.Context, store StaleCards, wf Workflows, objects objects.ObjectStore, alive func(ctx context.Context, taskID string) (bool, error), nudged map[string]time.Time) {
 	listed, complete := map[string]bool{}, true
 	for _, status := range []string{"running", "waiting-deps", "waiting-poster"} {
 		tasks, err := store.ListTasksByStatus(ctx, status)
@@ -843,7 +844,7 @@ const staleQuiet = "The card was quiet for "
 // newestStepAt is taskID's newest timeline step's time, the card's own
 // work as the sweep reads it; an unreadable timeline, or one whose lines
 // carry no time, leaves the zero time.
-func newestStepAt(ctx context.Context, objects ObjectStore, taskID string) time.Time {
+func newestStepAt(ctx context.Context, objects objects.ObjectStore, taskID string) time.Time {
 	if objects == nil {
 		return time.Time{}
 	}

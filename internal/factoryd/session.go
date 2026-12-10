@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 )
 
@@ -18,14 +19,14 @@ import (
 // event is scrubbed with scrub before it is kept.
 type SessionRecorder struct {
 	store   Store
-	objects ObjectStore
+	objects objects.ObjectStore
 	scrub   *redact.Scrubber
 	taskID  string
 	id      string
 	history bytes.Buffer
 }
 
-func NewSessionRecorder(ctx context.Context, store Store, objects ObjectStore, scrub *redact.Scrubber, taskID, sessionID, parentSessionID, model string) (*SessionRecorder, error) {
+func NewSessionRecorder(ctx context.Context, store Store, objects objects.ObjectStore, scrub *redact.Scrubber, taskID, sessionID, parentSessionID, model string) (*SessionRecorder, error) {
 	if err := store.InsertSession(ctx, Session{ID: sessionID, TaskID: taskID, ParentSessionID: parentSessionID, Model: aliasOf(model)}); err != nil {
 		return nil, err
 	}
@@ -34,7 +35,7 @@ func NewSessionRecorder(ctx context.Context, store Store, objects ObjectStore, s
 
 // ResumeSessionRecorder continues a session's record from its object: a
 // reattached session appends to the same history.
-func ResumeSessionRecorder(ctx context.Context, store Store, objects ObjectStore, scrub *redact.Scrubber, taskID, sessionID string) (*SessionRecorder, error) {
+func ResumeSessionRecorder(ctx context.Context, store Store, objects objects.ObjectStore, scrub *redact.Scrubber, taskID, sessionID string) (*SessionRecorder, error) {
 	body, err := objects.Get(ctx, "sessions/"+taskID+"/"+sessionID+".jsonl")
 	if err != nil {
 		return nil, err

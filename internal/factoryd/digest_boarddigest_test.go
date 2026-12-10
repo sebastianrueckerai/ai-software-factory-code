@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -195,7 +196,7 @@ func TestBoardDigestCountsTheBlindRows(t *testing.T) {
 
 // unreadable is an object store whose Get of key fails.
 type unreadable struct {
-	ObjectStore
+	objects.ObjectStore
 	key string
 }
 
