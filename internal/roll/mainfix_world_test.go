@@ -194,7 +194,7 @@ var _ = strings.Contains
 func (w *mfWorld) Status(sha, context, state string, run *forgetest.Run, i int) {
 	w.t.Helper()
 	body, _ := json.Marshal(map[string]string{"state": state, "context": context,
-		"target_url": fmt.Sprintf("%s/%s/actions/runs/%d/jobs/%d", w.F.URL, mfRepo, run.Index, i)})
+		"target_url": fmt.Sprintf("/%s/actions/runs/%d/jobs/%d", mfRepo, run.Index, i)})
 	req, _ := http.NewRequest(http.MethodPost, w.F.URL+"/api/v1/repos/"+mfRepo+"/statuses/"+sha, bytes.NewReader(body))
 	req.Header.Set("Authorization", "token actions-token")
 	req.Header.Set("Content-Type", "application/json")
@@ -342,3 +342,27 @@ func (w *mfWorld) FixPull(fix factoryd.Task, merged bool) *forgetest.Issue {
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+// Age moves the pause's start back by d.
+func (w *mfWorld) Age(d time.Duration) {
+	w.t.Helper()
+	if _, err := w.S.DB().ExecContext(context.Background(), `UPDATE queue_pauses SET since = since - $1::interval`, fmt.Sprintf("%d seconds", int(d.Seconds()))); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// Finish ends run and its first job in status, as a re-run's end does.
+func (w *mfWorld) Finish(run *forgetest.Run, status string, logs ...string) {
+	w.F.Edit(func() {
+		run.Status = status
+		run.Jobs[0].Status = status
+		for i, l := range logs {
+			run.Jobs[0].Logs[strconv.Itoa(i+1)] = l
+		}
+	})
+}
+
+// mfRunnerLost is the log of a job whose runner shut down under it.
+const mfRunnerLost = "2026-01-01T00:00:00.0000000Z #31 building\n" +
+	"2026-01-01T00:00:30.0000000Z \u2699\ufe0f [runner]: context canceled\\nGet \"https://127.0.0.1:2376/containers/6e2d/archive\": context canceled\n" +
+	"2026-01-01T00:00:31.0000000Z \U0001F3C1  Job failed\n"
