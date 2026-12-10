@@ -2,6 +2,9 @@ package schematest
 
 import (
 	"database/sql"
+	"os"
+	"os/exec"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -73,5 +76,63 @@ func TestDatabaseNameStaysWithinPostgresLimit(t *testing.T) {
 	}
 	if other := databaseName("/repo/y", strings.Repeat("n", 100)); other == n {
 		t.Fatal("the hash was truncated away")
+	}
+}
+
+// A database whose comment names a process that is gone is dropped; one of a
+// live process and one without the comment stay. DSN comments its database
+// with the binary's own process.
+func TestTheSweepDropsOnlyTheDatabasesOfGoneProcesses(t *testing.T) {
+	db, err := sql.Open("pgx", DSN(t, "schematest_sweep"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var owner string
+	if err := db.QueryRow(`SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = current_database()`).Scan(&owner); err != nil {
+		t.Fatal(err)
+	}
+	if owner != strconv.Itoa(os.Getpid()) {
+		t.Fatalf("DSN's database names owner %q, want this binary %d", owner, os.Getpid())
+	}
+
+	ended := exec.Command("true")
+	if err := ended.Run(); err != nil {
+		t.Fatal(err)
+	}
+	made := map[string]string{
+		dbPrefix + "sweep_gone":    strconv.Itoa(ended.Process.Pid),
+		dbPrefix + "sweep_live":    strconv.Itoa(os.Getppid()),
+		dbPrefix + "sweep_unowned": "",
+	}
+	for name, owner := range made {
+		for _, stmt := range []string{`DROP DATABASE IF EXISTS "` + name + `"`, `CREATE DATABASE "` + name + `"`} {
+			if _, err := db.Exec(stmt); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if owner != "" {
+			if _, err := db.Exec(`COMMENT ON DATABASE "` + name + `" IS '` + owner + `'`); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Cleanup(func() { db.Exec(`DROP DATABASE IF EXISTS "` + name + `"`) })
+	}
+
+	dropOrphans(t, db)
+
+	for name, want := range map[string]bool{
+		dbPrefix + "sweep_gone":                        false,
+		dbPrefix + "sweep_live":                        true,
+		dbPrefix + "sweep_unowned":                     true,
+		databaseName(callerDir(0), "schematest_sweep"): true,
+	} {
+		var there bool
+		if err := db.QueryRow(`SELECT EXISTS (SELECT FROM pg_database WHERE datname = $1)`, name).Scan(&there); err != nil {
+			t.Fatal(err)
+		}
+		if there != want {
+			t.Errorf("%s there = %v, want %v", name, there, want)
+		}
 	}
 }
