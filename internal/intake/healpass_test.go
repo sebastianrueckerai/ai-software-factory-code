@@ -18,7 +18,9 @@ import (
 )
 
 // eventsAt is a time of the fake's timelines.
-func eventsAt(hour, minute int) time.Time { return time.Date(2026, 9, 20, hour, minute, 0, 0, time.UTC) }
+func eventsAt(hour, minute int) time.Time {
+	return time.Date(2026, 9, 20, hour, minute, 0, 0, time.UTC)
+}
 
 // eventsTimeline makes issue n's timeline events, its state the last
 // close's or reopen's.
