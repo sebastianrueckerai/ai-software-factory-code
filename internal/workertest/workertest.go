@@ -34,6 +34,7 @@ type Server struct {
 
 	onPush func()
 	onTool func(name string, args map[string]any) (int, string)
+	onWip  func() (string, []byte)
 	seen   chan struct{}
 	t      testing.TB
 }
@@ -91,6 +92,17 @@ func (s *Server) OnTool(answer func(name string, args map[string]any) (int, stri
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.onTool = answer
+}
+
+// OnWip answers every POST /wip with the commit and the git bundle it
+// returns, as the worker's staging hands its work in progress over: the
+// runner reads the commit from the answer's Wip-Commit header (the
+// production wipCommitHeader) and the bundle from the body. Without an
+// answer the fake keeps its default: 204, nothing to ship.
+func (s *Server) OnWip(answer func() (string, []byte)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.onWip = answer
 }
 
 // MessageSeen carries one signal per POST /message: a test that waits on
@@ -178,6 +190,7 @@ func (s *Server) serve(w http.ResponseWriter, req *http.Request) {
 	status := s.status
 	onTool := s.onTool
 	onPush := s.onPush
+	onWip := s.onWip
 	s.mu.Unlock()
 	if refused != "" {
 		http.Error(w, refused, http.StatusBadRequest)
@@ -199,6 +212,13 @@ func (s *Server) serve(w http.ResponseWriter, req *http.Request) {
 	}
 	if req.URL.Path == "/push" && onPush != nil {
 		onPush()
+	}
+	if req.URL.Path == "/wip" && onWip != nil {
+		commit, bundle := onWip()
+		w.Header().Set("Wip-Commit", commit)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(bundle)
+		return
 	}
 	w.WriteHeader(status)
 }
