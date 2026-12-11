@@ -3,7 +3,6 @@ package roll_test
 import (
 	"context"
 	"net/http"
-	"net/http/httptest"
 	"strconv"
 	"strings"
 	"sync"
@@ -29,27 +28,6 @@ func (w *rtWorld) rtSQL(up, down string) {
 func (w *rtWorld) rtBreak(table string) {
 	w.t.Helper()
 	w.rtSQL(`ALTER TABLE `+table+` RENAME TO `+table+`_x`, `ALTER TABLE `+table+`_x RENAME TO `+table)
-}
-
-// rtBefore runs fn(n) before the fake answers the nth request match accepts,
-// so a test can change the world between two calls of one activity.
-func (w *rtWorld) rtBefore(match func(r *http.Request) bool, fn func(n int)) {
-	w.t.Helper()
-	var mu sync.Mutex
-	n := 0
-	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-		if match(r) {
-			mu.Lock()
-			n++
-			c := n
-			mu.Unlock()
-			fn(c)
-		}
-		w.f.ServeHTTP(rw, r)
-	}))
-	w.t.Cleanup(srv.Close)
-	w.fj.BaseURL = srv.URL
-	w.t.Cleanup(func() { w.fj.BaseURL = w.f.URL })
 }
 
 // mergedRollWithRetiree leaves a merged roll and a failed roll card older
@@ -134,7 +112,7 @@ func TestRetryRollFailsWholeWhenTheStoreCannot(t *testing.T) {
 func (w *rtWorld) armKube(n int) {
 	w.t.Helper()
 	var once sync.Once
-	w.rtBefore(func(r *http.Request) bool { return strings.HasSuffix(r.URL.Path, "/actions/runs") }, func(int) {
+	w.f.Before("GET /api/v1/repos/{owner}/{repo}/actions/runs", func(int) {
 		once.Do(func() {
 			faults := make([]kubetest.Fault, n)
 			for i := range faults {
@@ -619,9 +597,7 @@ func TestRollCommitAfterARebaseFailsWholeWhenTheReadAgainFails(t *testing.T) {
 			if err := w.fj.CreateBranchAt(context.Background(), fork, "factory/"+task, head1); err != nil {
 				t.Fatal(err)
 			}
-			w.rtBefore(func(r *http.Request) bool {
-				return r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/branches/factory/"+task)
-			}, func(n int) {
+			w.f.Before("GET /api/v1/repos/{owner}/{repo}/branches/{branch...}", func(n int) {
 				if n == 2 {
 					hit(w, task)
 				}
