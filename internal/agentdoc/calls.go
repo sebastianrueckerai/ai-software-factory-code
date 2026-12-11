@@ -135,6 +135,11 @@ func readCallGraph(root string) (callGraph, error) {
 	fset := token.NewFileSet()
 	for _, dir := range []string{"internal", "cmd"} {
 		err := filepath.WalkDir(filepath.Join(root, dir), func(p string, d fs.DirEntry, err error) error {
+			// a package internal/**/*test is a fake for tests, no step of the
+			// factory
+			if err == nil && d.IsDir() && dir == "internal" && strings.HasSuffix(d.Name(), "test") {
+				return filepath.SkipDir
+			}
 			if err != nil || d.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
 				return err
 			}
