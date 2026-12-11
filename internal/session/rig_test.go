@@ -225,6 +225,13 @@ func newWorld(t *testing.T) *world {
 	if err != nil {
 		t.Fatalf("NewRunner: %v", err)
 	}
+	fjClient := &factoryd.Forgejo{BaseURL: fj.URL, BotUser: fj.BotUser, BotPassword: fj.BotPassword}
+	// the runner places each session's pod as main's factoryd does: one
+	// big node serves every session a row runs, and a row that tests the
+	// wait for room replaces it with a smaller one
+	runner.Placer = &factoryd.Placer{Kube: kubeFrom(t, kube), Repos: factoryd.CIReposOf(fjClient, pg),
+		Need: runner.TrackNeed, Namespace: runner.SessionNamespace}
+	kube.Put("/api/v1/nodes/sf-1", nodeJSON())
 	worker := workertest.New(t)
 	runner.SetTestEndpoints(worker.Port(), gitBase)
 	return &world{t: t, pg: pg, runner: runner, kube: kube, fj: fj, worker: worker, flows: flows,
@@ -245,6 +252,15 @@ func truncate(pg *factoryd.PGStore) error {
 	return err
 }
 
+// nodeJSON is the rig's one node, big enough for any session pod a row
+// runs on it.
+func nodeJSON() string {
+	return `{"apiVersion":"v1","kind":"Node","metadata":{"name":"sf-1"},` +
+		`"status":{"allocatable":{"cpu":"8000m","memory":"64Gi","ephemeral-storage":"1Ti"},` +
+		`"capacity":{"cpu":"8000m","memory":"64Gi","ephemeral-storage":"1Ti"},` +
+		`"conditions":[{"type":"Ready","status":"True"}]}}`
+}
+
 // seedPullSecret puts the registry pull secret the sandbox pods copy.
 func seedPullSecret(t *testing.T, kube *kubetest.Server) {
 	t.Helper()
@@ -258,7 +274,9 @@ func seedRepos(t *testing.T, fj *forgetest.Forgejo) {
 	t.Helper()
 	fj.AddUser("sebastian", "")
 	fj.AddOrg("sf", "sebastian")
-	fj.AddRepo(repo, map[string]string{"README.md": "# repo\n"})
+	// the bot reads the task's repository: the factory's own repo, whose
+	// branch heads and main every session's start and interim push read
+	fj.AddRepo(repo, map[string]string{"README.md": "# repo\n"}).Private = false
 	frk := fj.AddRepo(fork, nil)
 	frk.Private, frk.Fork, frk.Parent, frk.HasActions = true, true, repo, false
 }
