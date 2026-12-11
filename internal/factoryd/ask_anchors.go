@@ -112,9 +112,12 @@ func stringsOf(v any) []string {
 	return nil
 }
 
+// askStore is the ask part's store: its SQL on the base's pool.
+type askStore struct{ *storeBase }
+
 // AskAnchors are card taskID's ask anchors (askAnchorsOf), read from its
 // record.
-func (s *PGStore) AskAnchors(ctx context.Context, taskID string) ([]AskAnchor, error) {
+func (s *askStore) AskAnchors(ctx context.Context, taskID string) ([]AskAnchor, error) {
 	cases, err := s.CasesOf(ctx, taskID)
 	if err != nil {
 		return nil, err

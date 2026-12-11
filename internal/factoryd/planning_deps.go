@@ -73,24 +73,27 @@ func ended(deps []Dependency) *Dependency {
 	return nil
 }
 
-func (s *PGStore) AddTaskDeps(ctx context.Context, id string, dependsOn []string) error {
+// planningStore is the planning part's store: its SQL on the base's pool.
+type planningStore struct{ *storeBase }
+
+func (s *planningStore) AddTaskDeps(ctx context.Context, id string, dependsOn []string) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO task_deps (task_id, depends_on) SELECT $1, unnest($2::text[]) ON CONFLICT DO NOTHING`, id, dependsOn)
 	return err
 }
 
-func (s *PGStore) RemoveTaskDeps(ctx context.Context, id string, dependsOn []string) error {
+func (s *planningStore) RemoveTaskDeps(ctx context.Context, id string, dependsOn []string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM task_deps WHERE task_id = $1 AND depends_on = ANY($2::text[])`, id, dependsOn)
 	return err
 }
 
-func (s *PGStore) OpenDependencies(ctx context.Context, id string) ([]Dependency, error) {
+func (s *planningStore) OpenDependencies(ctx context.Context, id string) ([]Dependency, error) {
 	return s.dependencies(ctx, `SELECT t.id, t.issue_number, COALESCE(t.plan_key, ''), t.status
 		FROM task_deps d JOIN tasks t ON t.id = d.depends_on
 		WHERE d.task_id = $1 AND t.status <> 'done' ORDER BY t.issue_number, t.id`, id)
 }
 
 // Dependencies are the cards task id depends on, those not done first.
-func (s *PGStore) Dependencies(ctx context.Context, id string) ([]Dependency, error) {
+func (s *planningStore) Dependencies(ctx context.Context, id string) ([]Dependency, error) {
 	return s.dependencies(ctx, `SELECT t.id, t.issue_number, COALESCE(t.plan_key, ''), t.status
 		FROM task_deps d JOIN tasks t ON t.id = d.depends_on
 		WHERE d.task_id = $1 ORDER BY t.status = 'done', t.issue_number, t.id`, id)
@@ -108,7 +111,7 @@ func LiveDependents(deps []Dependency) int {
 }
 
 // Dependents are the cards that depend on task id.
-func (s *PGStore) Dependents(ctx context.Context, id string) ([]Dependency, error) {
+func (s *planningStore) Dependents(ctx context.Context, id string) ([]Dependency, error) {
 	return s.dependencies(ctx, `SELECT t.id, t.issue_number, COALESCE(t.plan_key, ''), t.status
 		FROM task_deps d JOIN tasks t ON t.id = d.task_id
 		WHERE d.depends_on = $1 ORDER BY t.issue_number, t.id`, id)
@@ -116,7 +119,7 @@ func (s *PGStore) Dependents(ctx context.Context, id string) ([]Dependency, erro
 
 // dependencies are the cards query selects (id, issue, plan key, status)
 // for task id.
-func (s *PGStore) dependencies(ctx context.Context, query, id string) ([]Dependency, error) {
+func (s *planningStore) dependencies(ctx context.Context, query, id string) ([]Dependency, error) {
 	rows, err := s.db.QueryContext(ctx, query, id)
 	if err != nil {
 		return nil, err
@@ -133,7 +136,7 @@ func (s *PGStore) dependencies(ctx context.Context, query, id string) ([]Depende
 	return out, rows.Err()
 }
 
-func (s *PGStore) WaitingDependents(ctx context.Context, id string) ([]string, error) {
+func (s *planningStore) WaitingDependents(ctx context.Context, id string) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT d.task_id FROM task_deps d JOIN tasks t ON t.id = d.task_id
 		WHERE d.depends_on = $1 AND t.status = 'waiting-deps' ORDER BY d.task_id`, id)
 	if err != nil {
@@ -151,7 +154,7 @@ func (s *PGStore) WaitingDependents(ctx context.Context, id string) ([]string, e
 	return out, rows.Err()
 }
 
-func (s *PGStore) ReplaceCard(ctx context.Context, id, status string, t Task) (bool, error) {
+func (s *planningStore) ReplaceCard(ctx context.Context, id, status string, t Task) (bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
@@ -181,7 +184,7 @@ func (s *PGStore) ReplaceCard(ctx context.Context, id, status string, t Task) (b
 	return true, tx.Commit()
 }
 
-func (s *PGStore) CreateSuccessor(ctx context.Context, id string, t Task) error {
+func (s *planningStore) CreateSuccessor(ctx context.Context, id string, t Task) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -244,7 +247,7 @@ func (r *planning) showTakeOver(ctx context.Context, from, to Task) {
 	r.repointIssues(ctx, repo, issues, from.IssueNumber, to.IssueNumber)
 }
 
-func (s *PGStore) MoveDependents(ctx context.Context, from, to string) ([]string, error) {
+func (s *planningStore) MoveDependents(ctx context.Context, from, to string) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, `WITH moved AS (
 			DELETE FROM task_deps d USING tasks c
 			WHERE d.depends_on = $1 AND c.id = d.task_id AND `+planCardRow+` AND c.parent_task = $2

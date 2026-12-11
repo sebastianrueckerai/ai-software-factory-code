@@ -72,7 +72,7 @@ func scanRelease(scan func(dest ...any) error) (Release, error) {
 	return r, err
 }
 
-func (s *PGStore) Release(ctx context.Context, repository string) (Release, error) {
+func (s *rollStore) Release(ctx context.Context, repository string) (Release, error) {
 	r, err := scanRelease(s.db.QueryRowContext(ctx, `SELECT `+releaseColumns+` FROM releases WHERE repository = $1`, repository).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Release{Repository: repository}, nil
@@ -80,7 +80,7 @@ func (s *PGStore) Release(ctx context.Context, repository string) (Release, erro
 	return r, err
 }
 
-func (s *PGStore) Releases(ctx context.Context) ([]Release, error) {
+func (s *rollStore) Releases(ctx context.Context) ([]Release, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+releaseColumns+` FROM releases ORDER BY repository`)
 	if err != nil {
 		return nil, err
@@ -97,7 +97,7 @@ func (s *PGStore) Releases(ctx context.Context) ([]Release, error) {
 	return out, rows.Err()
 }
 
-func (s *PGStore) RecordReleaseAsk(ctx context.Context, repository, commit string, held bool, at time.Time) error {
+func (s *rollStore) RecordReleaseAsk(ctx context.Context, repository, commit string, held bool, at time.Time) error {
 	told := ""
 	if held {
 		told = commit
@@ -108,7 +108,7 @@ func (s *PGStore) RecordReleaseAsk(ctx context.Context, repository, commit strin
 	return err
 }
 
-func (s *PGStore) PutReleaseHold(ctx context.Context, repository string, since, asked, was, wasHeld time.Time) (bool, error) {
+func (s *rollStore) PutReleaseHold(ctx context.Context, repository string, since, asked, was, wasHeld time.Time) (bool, error) {
 	res, err := s.db.ExecContext(ctx, `INSERT INTO releases (repository, held_since, asked_at) VALUES ($1, $2, $3)
 		ON CONFLICT (repository) DO UPDATE SET held_since = COALESCE(releases.held_since, EXCLUDED.held_since), asked_at = EXCLUDED.asked_at
 		WHERE releases.asked_at IS NOT DISTINCT FROM $4 AND releases.held_since IS NOT DISTINCT FROM $5`,
@@ -120,18 +120,18 @@ func (s *PGStore) PutReleaseHold(ctx context.Context, repository string, since, 
 	return n > 0, err
 }
 
-func (s *PGStore) SetDeployNow(ctx context.Context, repository, commit string, since time.Time, ended Event) error {
+func (s *rollStore) SetDeployNow(ctx context.Context, repository, commit string, since time.Time, ended Event) error {
 	return s.releaseWrite(ctx, ended, `INSERT INTO releases (repository, held_since, deploy_now) VALUES ($1, $3, $4)
 		ON CONFLICT (repository) DO UPDATE SET deploy_now = EXCLUDED.deploy_now, held_since = EXCLUDED.held_since, asked_at = NULL
 		WHERE `+heldAsRead, repository, since, commit)
 }
 
-func (s *PGStore) ClearDeployNow(ctx context.Context, repository, commit string) error {
+func (s *rollStore) ClearDeployNow(ctx context.Context, repository, commit string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE releases SET deploy_now = '' WHERE repository = $1 AND deploy_now = $2`, repository, commit)
 	return err
 }
 
-func (s *PGStore) EndReleaseHold(ctx context.Context, repository string, ended Event) error {
+func (s *rollStore) EndReleaseHold(ctx context.Context, repository string, ended Event) error {
 	return s.releaseWrite(ctx, ended, `UPDATE releases SET held_since = NULL, asked_at = NULL, deploy_now = ''
 		WHERE repository = $1 AND `+heldAsRead, repository)
 }
@@ -149,7 +149,7 @@ var ErrHoldMoved = errors.New("the production hold changed since it was read; re
 // transaction: the state and the fact of its change land together or not
 // at all, and a hold that moved since it was read refuses with
 // ErrHoldMoved. A zero ended writes no row and guards nothing.
-func (s *PGStore) releaseWrite(ctx context.Context, ended Event, query string, args ...any) error {
+func (s *rollStore) releaseWrite(ctx context.Context, ended Event, query string, args ...any) error {
 	var held any
 	if ended.Kind != "" {
 		held = ended.Detail["held_since"]
@@ -183,12 +183,12 @@ func (s *PGStore) releaseWrite(ctx context.Context, ended Event, query string, a
 	return nil
 }
 
-func (s *PGStore) ClearToldHeld(ctx context.Context, repository, commit string) error {
+func (s *rollStore) ClearToldHeld(ctx context.Context, repository, commit string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE releases SET told_held = '' WHERE repository = $1 AND told_held = $2`, repository, commit)
 	return err
 }
 
-func (s *PGStore) DeleteProjectRelease(ctx context.Context, repository string) (int64, error) {
+func (s *rollStore) DeleteProjectRelease(ctx context.Context, repository string) (int64, error) {
 	res, err := s.db.ExecContext(ctx, `DELETE FROM releases WHERE repository = $1`, repository)
 	if err != nil {
 		return 0, err
@@ -196,7 +196,7 @@ func (s *PGStore) DeleteProjectRelease(ctx context.Context, repository string) (
 	return res.RowsAffected()
 }
 
-func (s *PGStore) FixesMergedSince(ctx context.Context, repository string, since time.Time) ([]Task, error) {
+func (s *rollStore) FixesMergedSince(ctx context.Context, repository string, since time.Time) ([]Task, error) {
 	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks
 		CROSS JOIN LATERAL (SELECT COALESCE(min(e.at), CASE WHEN tasks.merge_commit <> '' THEN tasks.finished_at END) AS merged_at
 			FROM events e WHERE e.task_id = tasks.id AND e.kind = 'pull_request_merged') m

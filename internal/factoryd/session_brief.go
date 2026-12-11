@@ -33,8 +33,11 @@ func (e ErrSessionBriefStored) Error() string {
 	return fmt.Sprintf("session %d of %s stored the text it got already", e.Session, e.Task)
 }
 
+// sessionStore is the session part's store: its SQL on the base's pool.
+type sessionStore struct{ *storeBase }
+
 // SessionBriefs are the texts task taskID's sessions got, oldest first.
-func (s *PGStore) SessionBriefs(ctx context.Context, taskID string) ([]SessionBrief, error) {
+func (s *sessionStore) SessionBriefs(ctx context.Context, taskID string) ([]SessionBrief, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT session, brief, created_at FROM session_briefs WHERE task_id = $1 ORDER BY session`, taskID)
 	if err != nil {
 		return nil, err
@@ -56,7 +59,7 @@ func (s *PGStore) SessionBriefs(ctx context.Context, taskID string) ([]SessionBr
 // it returns. A session that is none of the task's is ErrNotFound; the
 // same text again is stored once, and another refused
 // (ErrSessionBriefStored).
-func (s *PGStore) StoreSessionBrief(ctx context.Context, taskID, sessionID, text string) (int, error) {
+func (s *sessionStore) StoreSessionBrief(ctx context.Context, taskID, sessionID, text string) (int, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err

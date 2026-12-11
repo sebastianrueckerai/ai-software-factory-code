@@ -217,7 +217,7 @@ func namespaceAlerts(ctx context.Context, alerts AlertRowReader, deploys Deploym
 // one row per repository and digest; the first confirmation wins, and a
 // later one repairs an empty commit (a poll whose workflow predates the
 // template's commit parameter).
-func (s *PGStore) RecordProjectRoll(ctx context.Context, repository, namespace, digest, commit string, readyAt time.Time) error {
+func (s *intakeStore) RecordProjectRoll(ctx context.Context, repository, namespace, digest, commit string, readyAt time.Time) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO project_rolls (repository, namespace, digest, commit, ready_at)
 		VALUES ($1, $2, $3, $4, $5)
 		ON CONFLICT (repository, digest) DO UPDATE

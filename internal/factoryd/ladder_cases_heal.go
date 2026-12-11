@@ -25,7 +25,7 @@ type CaseHealReport struct {
 // ReconcileCases ends repository's live cases the events writer cannot
 // reach, and opens a case for each pending merge request it missed. The heal pass runs
 // it once a minute.
-func (s *PGStore) ReconcileCases(ctx context.Context, repository string) (CaseHealReport, error) {
+func (s *storeBase) ReconcileCases(ctx context.Context, repository string) (CaseHealReport, error) {
 	var r CaseHealReport
 	// a card's end denies its pending merge request: one the end missed
 	// would wait on a card no page asks for
@@ -93,7 +93,7 @@ func (s *PGStore) ReconcileCases(ctx context.Context, repository string) (CaseHe
 
 // endDecidedMergeCases ends repository's live merge cases whose request
 // is no longer pending by its decision, and counts how they ended.
-func (s *PGStore) endDecidedMergeCases(ctx context.Context, repository string) (resolved, withdrawn int, err error) {
+func (s *storeBase) endDecidedMergeCases(ctx context.Context, repository string) (resolved, withdrawn int, err error) {
 	type decision struct {
 		id               int64
 		kind             CaseKind
@@ -126,7 +126,7 @@ func (s *PGStore) endDecidedMergeCases(ctx context.Context, repository string) (
 // endDecidedCase ends case id by its request's decision under the lock Act
 // holds while it answers the case. A case Act is answering is Act's to end:
 // the heal skips it ("") and the next pass takes it.
-func (s *PGStore) endDecidedCase(ctx context.Context, id int64, kind CaseKind, status, by, note string) (string, error) {
+func (s *storeBase) endDecidedCase(ctx context.Context, id int64, kind CaseKind, status, by, note string) (string, error) {
 	if s.TryLockCase != nil {
 		unlock, ok := s.TryLockCase(id)
 		if !ok {
@@ -141,7 +141,7 @@ func (s *PGStore) endDecidedCase(ctx context.Context, id int64, kind CaseKind, s
 // it answers beside the case's id, and counts the cases it withdrew. With
 // recorded, a case at the human is withdrawn by the question_withdrawn row
 // that records the close, which the events writer ends it by.
-func (s *PGStore) withdrawCases(ctx context.Context, recorded bool, query string, args ...any) (int, error) {
+func (s *storeBase) withdrawCases(ctx context.Context, recorded bool, query string, args ...any) (int, error) {
 	type withdrawal struct {
 		id     int64
 		reason string
@@ -172,7 +172,7 @@ func (s *PGStore) withdrawCases(ctx context.Context, recorded bool, query string
 // withdrawRecorded withdraws live case id for reason: by the
 // question_withdrawn row that records the close when the case is at the
 // human, else with no row, for no human was asked.
-func (s *PGStore) withdrawRecorded(ctx context.Context, id int64, reason string) error {
+func (s *storeBase) withdrawRecorded(ctx context.Context, id int64, reason string) error {
 	c, err := s.CaseByID(ctx, id)
 	if err != nil {
 		return err
@@ -199,7 +199,7 @@ func (s *PGStore) withdrawRecorded(ctx context.Context, id int64, reason string)
 // after it; a request whose case a confirmation resolved stays pending until
 // the criteria pass and is left as it is; an ended card's is denied before
 // this runs.
-func (s *PGStore) openMissedMerges(ctx context.Context, repository string) (int, error) {
+func (s *storeBase) openMissedMerges(ctx context.Context, repository string) (int, error) {
 	ids, err := queryAll(ctx, s.db, `SELECT a.id FROM approval_requests a JOIN tasks t ON t.id = a.task_id
 		WHERE t.repository = $1 AND a.kind IN ($2, $3, $4) AND a.status = 'pending' AND a.created_at < now() - interval '1 minute'
 		AND (a.kind <> $2 OR t.status NOT IN ('done', 'failed', 'closed'))

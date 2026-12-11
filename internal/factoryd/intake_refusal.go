@@ -81,7 +81,7 @@ func IssueSHA(title, body string) string {
 // RecordRefusal keeps reason as issue's refusal under key, with the hash
 // of the issue's text; a second record of the key holds the current
 // reason, time and hash.
-func (s *PGStore) RecordRefusal(ctx context.Context, repository string, issue int64, key, reason, bodySHA string) error {
+func (s *intakeStore) RecordRefusal(ctx context.Context, repository string, issue int64, key, reason, bodySHA string) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO intake_refusals (repository, issue_number, key, reason, body_sha)
 		VALUES ($1, $2, $3, $4, $5)
 		ON CONFLICT (repository, issue_number, key) DO UPDATE SET at = now(), body_sha = EXCLUDED.body_sha, reason = EXCLUDED.reason`,
@@ -90,7 +90,7 @@ func (s *PGStore) RecordRefusal(ctx context.Context, repository string, issue in
 }
 
 // IntakeRefusals are issue's recorded refusals, the least recently refused first.
-func (s *PGStore) IntakeRefusals(ctx context.Context, repository string, issue int64) ([]IntakeRefusal, error) {
+func (s *intakeStore) IntakeRefusals(ctx context.Context, repository string, issue int64) ([]IntakeRefusal, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT key, reason, body_sha, at FROM intake_refusals
 		WHERE repository = $1 AND issue_number = $2 ORDER BY at, key`, repository, issue)
 	if err != nil {

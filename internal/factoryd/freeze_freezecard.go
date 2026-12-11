@@ -1625,7 +1625,7 @@ func (w *FreezeCard) file(ctx context.Context, st *freezeClass, ev FreezeEvent, 
 // FreezeEvents reads the gateway's class_frozen and class_resumed rows
 // after the stored cursor, oldest first, and returns the newest row's id
 // as the cursor to persist.
-func (s *PGStore) FreezeEvents(ctx context.Context) ([]FreezeEvent, int64, error) {
+func (s *freezeStore) FreezeEvents(ctx context.Context) ([]FreezeEvent, int64, error) {
 	var stored int64
 	if err := s.db.QueryRowContext(ctx, `SELECT cursor FROM freeze_cursor WHERE id = 1`).Scan(&stored); err != nil {
 		return nil, 0, err
@@ -1645,7 +1645,7 @@ func (s *PGStore) FreezeEvents(ctx context.Context) ([]FreezeEvent, int64, error
 // event for each repository that armed a class since the class's last
 // class_resumed, with that repository and with the id, time, reset and
 // words of the class's newest class_frozen, in that id's order.
-func (s *PGStore) StandingFreezes(ctx context.Context) ([]FreezeEvent, error) {
+func (s *freezeStore) StandingFreezes(ctx context.Context) ([]FreezeEvent, error) {
 	return s.freezeEvents(ctx, `WITH armed AS (
 			SELECT e.id, e.at, e.repository, e.detail, e.detail->>'class' AS class FROM events e
 			WHERE e.id <= (SELECT cursor FROM freeze_cursor WHERE id = 1) AND e.kind = 'class_frozen'
@@ -1661,7 +1661,7 @@ func (s *PGStore) StandingFreezes(ctx context.Context) ([]FreezeEvent, error) {
 const freezeEventColumns = `id, at, repository, COALESCE(task_id, ''), kind,
 	COALESCE(detail->>'class', ''), COALESCE(detail->>'reset', ''), COALESCE(detail->>'words', '')`
 
-func (s *PGStore) freezeEvents(ctx context.Context, query string, args ...any) ([]FreezeEvent, error) {
+func (s *freezeStore) freezeEvents(ctx context.Context, query string, args ...any) ([]FreezeEvent, error) {
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -1680,7 +1680,7 @@ func (s *PGStore) freezeEvents(ctx context.Context, query string, args ...any) (
 
 // SetFreezeCursor persists the watcher's cursor: the id of the last
 // events row it read.
-func (s *PGStore) SetFreezeCursor(ctx context.Context, cursor int64) error {
+func (s *freezeStore) SetFreezeCursor(ctx context.Context, cursor int64) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE freeze_cursor SET cursor = $1 WHERE id = 1`, cursor)
 	return err
 }
@@ -1688,14 +1688,14 @@ func (s *PGStore) SetFreezeCursor(ctx context.Context, cursor int64) error {
 // ListFrozenCards lists the running and queued cards whose classes hold
 // class, in every repository, in id order: the cards that hold a work slot
 // or wait for one.
-func (s *PGStore) ListFrozenCards(ctx context.Context, class string) ([]Task, error) {
+func (s *freezeStore) ListFrozenCards(ctx context.Context, class string) ([]Task, error) {
 	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks
 		WHERE status IN ('running', 'queued') AND required_capabilities @> jsonb_build_array($1::text) ORDER BY id`, class)
 }
 
 // FreezeCards lists the freeze cards (source provider_freeze) in status,
 // every repository's, in id order.
-func (s *PGStore) FreezeCards(ctx context.Context, status string) ([]Task, error) {
+func (s *freezeStore) FreezeCards(ctx context.Context, status string) ([]Task, error) {
 	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks WHERE source = $1 AND status = $2 ORDER BY id`, SourceFreezeCard, status)
 }
 
@@ -1705,7 +1705,7 @@ func (s *PGStore) FreezeCards(ctx context.Context, status string) ([]Task, error
 // reopen of the card is deleted. A row that no longer waits, or a close
 // record that stands on the issue already, rolls all of it back and
 // answers false.
-func (s *PGStore) EndFreezeCard(ctx context.Context, t Task, face, comment string, said Moments) (bool, error) {
+func (s *freezeStore) EndFreezeCard(ctx context.Context, t Task, face, comment string, said Moments) (bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
@@ -1745,7 +1745,7 @@ func (s *PGStore) EndFreezeCard(ctx context.Context, t Task, face, comment strin
 // as its body, after the comment of that close when Forgejo did not
 // confirm it (freezeOwedSplit). A row that is not done is ErrNotFound, and
 // nothing is written.
-func (s *PGStore) ReopenFreezeCard(ctx context.Context, t Task, face, comment string, ask HumanAsk) (string, error) {
+func (s *freezeStore) ReopenFreezeCard(ctx context.Context, t Task, face, comment string, ask HumanAsk) (string, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return "", err
@@ -1794,7 +1794,7 @@ const sourceFaceSQL = `UPDATE tasks SET objective = $2, moments = $4::jsonb WHER
 // FaceFreezeCard writes face on freeze card taskID and info on the card's
 // newest ask of its own, the question_asked row the opened card reads, in
 // one transaction. A card that is no freeze card is ErrNotFound.
-func (s *PGStore) FaceFreezeCard(ctx context.Context, taskID, face, info string, said Moments) error {
+func (s *freezeStore) FaceFreezeCard(ctx context.Context, taskID, face, info string, said Moments) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -1812,7 +1812,7 @@ func (s *PGStore) FaceFreezeCard(ctx context.Context, taskID, face, info string,
 
 // AskFreezeCard writes face on freeze card t and records ask, the card's
 // ask, in one transaction. A card that is no freeze card is ErrNotFound.
-func (s *PGStore) AskFreezeCard(ctx context.Context, t Task, face string, ask HumanAsk) error {
+func (s *freezeStore) AskFreezeCard(ctx context.Context, t Task, face string, ask HumanAsk) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -1836,7 +1836,7 @@ func (s *PGStore) AskFreezeCard(ctx context.Context, t Task, face string, ask Hu
 }
 
 // OwedFreezeReopens lists the reopens factoryd owes Forgejo, oldest first.
-func (s *PGStore) OwedFreezeReopens(ctx context.Context) ([]IntakeEvent, error) {
+func (s *freezeStore) OwedFreezeReopens(ctx context.Context) ([]IntakeEvent, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+intakeColumns+` FROM intake_events WHERE kind = 'factory_reopened' ORDER BY id`)
 	return scanIntakeEvents(rows, err)
 }
@@ -1844,7 +1844,7 @@ func (s *PGStore) OwedFreezeReopens(ctx context.Context) ([]IntakeEvent, error) 
 // UnconfirmedFreezeCloses lists the closes of freeze cards that stand on
 // their issues unconfirmed for olderThan (on the store's clock), oldest
 // first.
-func (s *PGStore) UnconfirmedFreezeCloses(ctx context.Context, olderThan time.Duration) ([]IntakeEvent, error) {
+func (s *freezeStore) UnconfirmedFreezeCloses(ctx context.Context, olderThan time.Duration) ([]IntakeEvent, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+intakeColumns+` FROM intake_events
 		WHERE kind = $1 AND comment_id <> 0 AND confirmed_at IS NULL AND created_at < now() - $2 * interval '1 second'
 		  AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = intake_events.task_id AND t.source = $3)
@@ -1855,7 +1855,7 @@ func (s *PGStore) UnconfirmedFreezeCloses(ctx context.Context, olderThan time.Du
 // HeldResumes lists the class_resumed rows that are the newest row of
 // their class at the stored cursor and that no class_woken row names,
 // oldest first.
-func (s *PGStore) HeldResumes(ctx context.Context) ([]FreezeEvent, error) {
+func (s *freezeStore) HeldResumes(ctx context.Context) ([]FreezeEvent, error) {
 	return s.freezeEvents(ctx, `SELECT `+freezeEventColumns+` FROM (
 		SELECT DISTINCT ON (detail->>'class') * FROM events
 		WHERE id <= (SELECT cursor FROM freeze_cursor WHERE id = 1) AND kind IN ('class_frozen', 'class_resumed')
@@ -1866,7 +1866,7 @@ func (s *PGStore) HeldResumes(ctx context.Context) ([]FreezeEvent, error) {
 
 // RecordFreezeWake records, on the events table, that the frozen cards of
 // resumed's class were woken for that class_resumed row.
-func (s *PGStore) RecordFreezeWake(ctx context.Context, resumed FreezeEvent) error {
+func (s *freezeStore) RecordFreezeWake(ctx context.Context, resumed FreezeEvent) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO events (repository, kind, actor, via, detail)
 		VALUES ($1, $2, $3, $4, jsonb_build_object('class', $5::text, 'resumed', $6::text))`,
 		resumed.Repository, EventClassWoken, FactoryDecider, ViaFactoryd, resumed.Class, strconv.FormatInt(resumed.ID, 10))
@@ -1875,7 +1875,7 @@ func (s *PGStore) RecordFreezeWake(ctx context.Context, resumed FreezeEvent) err
 
 // SettleFreezeReopen deletes the owed reopen of task taskID's issue, which
 // Forgejo took.
-func (s *PGStore) SettleFreezeReopen(ctx context.Context, taskID string, issue int64) error {
+func (s *freezeStore) SettleFreezeReopen(ctx context.Context, taskID string, issue int64) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM intake_events WHERE task_id = $1 AND kind = $2 AND comment_id = $3`, taskID, IntakeFactoryReopened, issue)
 	return err
 }

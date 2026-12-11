@@ -106,112 +106,28 @@ func providerStatus(reason string) int {
 func (r *Runner) RegisterActivities(w interface {
 	RegisterActivityWithOptions(a any, options activity.RegisterOptions)
 }) {
-	if r.runnerBase == nil {
-		r = assemble(&runnerBase{})
+	base := r.runnerBase
+	if base == nil {
+		base = assemble(&runnerBase{}).runnerBase
 	}
-	for name, fn := range map[string]any{
-		ActivityEnsureIssue:                 r.EnsureIssue,
-		ActivitySetState:                    r.SetState,
-		ActivitySetGate:                     r.SetGate,
-		ActivityRunSession:                  r.RunSession,
-		ActivityAwaitRoom:                   r.AwaitRoom,
-		ActivityRunningTime:                 r.RunningTime,
-		ActivityOpenPullRequest:             r.OpenPullRequest,
-		ActivityWaitChecks:                  r.WaitChecks,
-		ActivityHeadChecks:                  r.HeadChecks,
-		ActivityRerunChecks:                 r.RerunChecks,
-		ActivityBranchHead:                  r.BranchHead,
-		ActivityChangeSet:                   r.ChangeSet,
-		ActivityPullRequestMerged:           r.PullRequestMerged,
-		ActivityRecordStep:                  r.RecordStep,
-		ActivityRecordNotRun:                r.RecordNotRun,
-		ActivityFinish:                      r.Finish,
-		ActivityReconcile:                   r.Reconcile,
-		ActivityRecordUsage:                 r.RecordUsage,
-		ActivityReadUsage:                   r.ReadUsage,
-		ActivitySuccessor:                   r.Successor,
-		ActivityGatePolicy:                  r.GatePolicy,
-		ActivityGateMigration:               r.GateMigration,
-		ActivityGateReproduction:            r.GateReproduction,
-		ActivityGateCriteria:                r.GateCriteria,
-		ActivityHoldoutSettlement:           r.SettleHoldouts,
-		ActivityModelReview:                 r.ModelReview,
-		ActivityRequestApproval:             r.RequestApproval,
-		ActivityMerge:                       r.Merge,
-		ActivityReportMergeFailure:          r.ReportMergeFailure,
-		ActivityReportMergeRetriesExhausted: r.ReportMergeRetriesExhausted,
-		ActivityUnjudged:                    r.Unjudged,
-		ActivityHoldMerge:                   r.HoldMerge,
-		ActivitySuperviseGate:               r.SuperviseGate,
-		ActivityDropTrip:                    r.DropTrip,
-		ActivityWithdrawQuestion:            r.WithdrawQuestion,
-		ActivityAutoMergeNote:               r.AutoMergeNote,
-		ActivityRequestInfo:                 r.RequestInfo,
-		ActivityCloseNotReproduced:          r.CloseNotReproduced,
-		ActivityScreen:                      r.Screen,
-		ActivityJudgeScreening:              r.JudgeScreening,
-		ActivityScreenAnswer:                r.ScreenAnswer,
-		ActivitySizeCard:                    r.sizeCardReplay,
-		ActivityDecideTrack:                 r.DecideTrack,
-		ActivityThinIssue:                   r.ThinIssue,
-		ActivityRunReport:                   r.RunReport,
-		ActivityRollCommit:                  r.RollCommit,
-		ActivityGateAudit:                   r.GateAudit,
-		ActivityGateCompanion:               r.GateCompanion,
-		ActivityTaskConfig:                  r.TaskConfig,
-		ActivityDependencies:                r.Dependencies,
-		ActivityEnterQueue:                  r.EnterQueue,
-		ActivityAdmitResume:                 r.AdmitResume,
-		ActivitySyncWithMain:                r.SyncWithMain,
-		ActivityLeaveQueue:                  r.LeaveQueue,
-		ActivityWithdrawApproval:            r.WithdrawApproval,
-		ActivityRunPlan:                     r.RunPlan,
-		ActivityExplore:                     r.Explore,
-		ActivityRequestPlan:                 r.RequestPlan,
-		ActivityOpenPlanQuestions:           r.OpenPlanQuestions,
-		ActivityAwaitRollout:                r.AwaitRollout,
-		ActivityWatchRoll:                   r.WatchRoll,
-		ActivityRevertRoll:                  r.RevertRoll,
-		ActivityProviderWait:                r.ProviderWait,
-		ActivityAlertPreCheck:               r.AlertPreCheck,
-		ActivityFunding:                     r.Funding,
-		ActivitySessionAnswered:             r.SessionAnswered,
-		ActivityCapResume:                   r.CapResume,
-		ActivityLimitResume:                 r.LimitResume,
-		ActivityEndCase:                     r.EndCase,
-		ActivityCaseState:                   r.CaseState,
-		ActivityRecordGrant:                 r.RecordGrant,
-		ActivityAuditDraw:                   r.AuditDraw,
-		ActivityAgentDraw:                   r.AgentDraw,
-		ActivityOpenTrip:                    r.openTrip,
-		ActivityRoutineRun:                  r.RoutineRun,
-		ActivityRoutineRunFailed:            r.RoutineRunFailed,
-		ActivityBumpRed:                     r.BumpRed,
-		ActivityBumpTrial:                   r.BumpTrial,
-		ActivityBumpAdapt:                   r.BumpAdapt,
-		ActivityBumpCard:                    r.BumpCard,
-		ActivityBumpClose:                   r.BumpClose,
-		ActivityBumpReport:                  r.BumpReport,
-		ActivityParkForTool:                 r.ParkForTool,
-		ActivityImageArrived:                r.ImageArrived,
-		ActivityLeaveImagePark:              r.LeaveImagePark,
-		ActivityBecomePlan:                  r.BecomePlan,
-		ActivityReplanChild:                 r.ReplanChild,
-		ActivitySupersedeApproval:           r.SupersedeApproval,
-		ActivityReplanStopped:               r.ReplanStopped,
-		ActivityProofsAtMain:                r.ProofsAtMain,
-		ActivityFollowChecks:                r.FollowChecks,
-		ActivityFollowLand:                  r.FollowLand,
-		ActivityFollowJudge:                 r.FollowJudge,
-		ActivityFollowEnd:                   r.FollowEnd,
-		ActivityFollowAsk:                   r.FollowAsk,
-		ActivityFollowPR:                    r.FollowPR,
-		ActivityFollowClose:                 r.FollowClose,
-		ActivityFollowReturn:                r.FollowReturn,
-		ActivityFollowFail:                  r.FollowFail,
-	} {
+	for name, fn := range base.activities() {
 		w.RegisterActivityWithOptions(fn, activity.RegisterOptions{Name: name})
 	}
+}
+
+// activities are every part's activities by name: each part lists its own.
+func (b *runnerBase) activities() map[string]any {
+	all := make(map[string]any, 99)
+	maps.Copy(all, b.flow.activities())
+	maps.Copy(all, b.gates.activities())
+	maps.Copy(all, b.upkeep.activities())
+	maps.Copy(all, b.planning.activities())
+	maps.Copy(all, b.ladder.activities())
+	maps.Copy(all, b.session.activities())
+	maps.Copy(all, b.roll.activities())
+	maps.Copy(all, b.proofs.activities())
+	maps.Copy(all, b.routines.activities())
+	return all
 }
 
 // TerminalForgejoErrors is the worker interceptor that ends an activity's
@@ -3954,4 +3870,45 @@ func andSentence(text, sentence string) string {
 		text += "."
 	}
 	return text + " " + sentence
+}
+
+// activities are the workflow part's Temporal activities by name: RegisterActivities sums them.
+func (p *flow) activities() map[string]any {
+	return map[string]any{
+		ActivityEnsureIssue:        p.EnsureIssue,
+		ActivitySetState:           p.SetState,
+		ActivitySetGate:            p.SetGate,
+		ActivityRunSession:         p.RunSession,
+		ActivityRunningTime:        p.RunningTime,
+		ActivityOpenPullRequest:    p.OpenPullRequest,
+		ActivityWaitChecks:         p.WaitChecks,
+		ActivityHeadChecks:         p.HeadChecks,
+		ActivityRerunChecks:        p.RerunChecks,
+		ActivityBranchHead:         p.BranchHead,
+		ActivityPullRequestMerged:  p.PullRequestMerged,
+		ActivityRecordStep:         p.RecordStep,
+		ActivityRecordNotRun:       p.RecordNotRun,
+		ActivityFinish:             p.Finish,
+		ActivityReconcile:          p.Reconcile,
+		ActivityRecordUsage:        p.RecordUsage,
+		ActivityReadUsage:          p.ReadUsage,
+		ActivitySuccessor:          p.Successor,
+		ActivityRequestInfo:        p.RequestInfo,
+		ActivityCloseNotReproduced: p.CloseNotReproduced,
+		ActivityTaskConfig:         p.TaskConfig,
+		ActivityEnterQueue:         p.EnterQueue,
+		ActivityAdmitResume:        p.AdmitResume,
+		ActivitySyncWithMain:       p.SyncWithMain,
+		ActivityLeaveQueue:         p.LeaveQueue,
+		ActivityWithdrawApproval:   p.WithdrawApproval,
+		ActivityProviderWait:       p.ProviderWait,
+		ActivityAlertPreCheck:      p.AlertPreCheck,
+		ActivityFunding:            p.Funding,
+		ActivitySessionAnswered:    p.SessionAnswered,
+		ActivityCapResume:          p.CapResume,
+		ActivityLimitResume:        p.LimitResume,
+		ActivityParkForTool:        p.ParkForTool,
+		ActivityImageArrived:       p.ImageArrived,
+		ActivityLeaveImagePark:     p.LeaveImagePark,
+	}
 }

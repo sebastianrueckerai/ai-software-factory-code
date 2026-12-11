@@ -380,14 +380,14 @@ func platformCause(r DeathRecord) string {
 
 // PlatformCards lists the platform cards, every repository's in any
 // status, newest first.
-func (s *PGStore) PlatformCards(ctx context.Context) ([]Task, error) {
+func (s *ladderStore) PlatformCards(ctx context.Context) ([]Task, error) {
 	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks WHERE source = $1 ORDER BY created_at DESC, id DESC`, SourcePlatformDeaths)
 }
 
 // FacePlatformCard writes objective on platform card id and info on the
 // card's newest ask of its own, with the moments said of info, in one
 // transaction. A card that is no platform card is ErrNotFound.
-func (s *PGStore) FacePlatformCard(ctx context.Context, id, objective, info string, said Moments) error {
+func (s *ladderStore) FacePlatformCard(ctx context.Context, id, objective, info string, said Moments) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err

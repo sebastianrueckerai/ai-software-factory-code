@@ -16,7 +16,7 @@ import (
 
 // SetChatIntake upserts repository's intake: closed stops the roadmap
 // pull.
-func (s *PGStore) SetChatIntake(ctx context.Context, repository string, closed bool, by string, at time.Time) error {
+func (s *intakeStore) SetChatIntake(ctx context.Context, repository string, closed bool, by string, at time.Time) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO chat_intake (repository, closed, set_by, at) VALUES ($1, $2, $3, $4)
 		ON CONFLICT (repository) DO UPDATE SET closed = excluded.closed, set_by = excluded.set_by, at = excluded.at`,
 		repository, closed, by, at)
@@ -25,7 +25,7 @@ func (s *PGStore) SetChatIntake(ctx context.Context, repository string, closed b
 
 // ChatIntakeClosed reads whether repository's intake is closed; no row:
 // open. The waker's roadmap pull is what it gates.
-func (s *PGStore) ChatIntakeClosed(ctx context.Context, repository string) (bool, error) {
+func (s *intakeStore) ChatIntakeClosed(ctx context.Context, repository string) (bool, error) {
 	var closed bool
 	err := s.db.QueryRowContext(ctx, `SELECT closed FROM chat_intake WHERE repository = $1`, repository).Scan(&closed)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -47,7 +47,7 @@ type IntakeRow struct {
 
 // ChatIntake reads repository's intake switch row whole; no row: open,
 // with no setter.
-func (s *PGStore) ChatIntake(ctx context.Context, repository string) (IntakeRow, bool, error) {
+func (s *intakeStore) ChatIntake(ctx context.Context, repository string) (IntakeRow, bool, error) {
 	var row IntakeRow
 	err := s.db.QueryRowContext(ctx, `SELECT closed, set_by, at FROM chat_intake WHERE repository = $1`, repository).
 		Scan(&row.Closed, &row.By, &row.At)

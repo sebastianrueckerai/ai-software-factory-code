@@ -873,7 +873,7 @@ const imageParkColumns = `p.task, p.project, p.target, p.tool, p.need, p.tool_ta
 	FROM image_parks p LEFT JOIN tasks t ON t.id = p.tool_task `
 
 // ImagePark is task's latest park on an image.
-func (s *PGStore) ImagePark(ctx context.Context, task string) (ImagePark, bool, error) {
+func (s *workflowStore) ImagePark(ctx context.Context, task string) (ImagePark, bool, error) {
 	parks, err := s.imageParks(ctx, `SELECT `+imageParkColumns+`WHERE p.task = $1`, task)
 	if err != nil || len(parks) == 0 {
 		return ImagePark{}, false, err
@@ -886,16 +886,16 @@ const openParks = `JOIN tasks a ON a.id = p.task WHERE p.woken_at IS NULL AND a.
 
 // OpenImageParks are the parks that wait of cards that have not ended,
 // the oldest first.
-func (s *PGStore) OpenImageParks(ctx context.Context) ([]ImagePark, error) {
+func (s *workflowStore) OpenImageParks(ctx context.Context) ([]ImagePark, error) {
 	return s.imageParks(ctx, `SELECT `+imageParkColumns+openParks+`ORDER BY p.created_at, p.task`, FinalStatuses)
 }
 
 // ProjectImageParks are OpenImageParks of project's cards.
-func (s *PGStore) ProjectImageParks(ctx context.Context, project string) ([]ImagePark, error) {
+func (s *workflowStore) ProjectImageParks(ctx context.Context, project string) ([]ImagePark, error) {
 	return s.imageParks(ctx, `SELECT `+imageParkColumns+openParks+`AND p.project = $2 ORDER BY p.created_at, p.task`, FinalStatuses, project)
 }
 
-func (s *PGStore) imageParks(ctx context.Context, query string, args ...any) ([]ImagePark, error) {
+func (s *workflowStore) imageParks(ctx context.Context, query string, args ...any) ([]ImagePark, error) {
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -914,7 +914,7 @@ func (s *PGStore) imageParks(ctx context.Context, query string, args ...any) ([]
 
 // ParkImage records park p as its task's latest, parked now: waiting
 // (waits), else woken at once, as a refusal is.
-func (s *PGStore) ParkImage(ctx context.Context, p ImagePark, waits bool) (ImagePark, error) {
+func (s *workflowStore) ParkImage(ctx context.Context, p ImagePark, waits bool) (ImagePark, error) {
 	err := s.db.QueryRowContext(ctx, `INSERT INTO image_parks (task, project, target, tool, need, tool_task, refused, refused_kind, created_at, woken_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $9, now(), CASE WHEN $8 THEN NULL ELSE now() END)
 		ON CONFLICT (task) DO UPDATE SET project = EXCLUDED.project, target = EXCLUDED.target, tool = EXCLUDED.tool, need = EXCLUDED.need,
@@ -926,7 +926,7 @@ func (s *PGStore) ParkImage(ctx context.Context, p ImagePark, waits bool) (Image
 // WakeImagePark wakes task's park of created, with refused as why no image
 // comes and kind as its kind; a later park, or one woken already, stays as
 // it is.
-func (s *PGStore) WakeImagePark(ctx context.Context, task string, created time.Time, refused string, kind ParkRefusalKind) error {
+func (s *workflowStore) WakeImagePark(ctx context.Context, task string, created time.Time, refused string, kind ParkRefusalKind) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE image_parks SET woken_at = now(), refused = $3, refused_kind = $4 WHERE task = $1 AND created_at = $2 AND woken_at IS NULL`,
 		task, created, refused, kind)
 	return err
@@ -936,7 +936,7 @@ func (s *PGStore) WakeImagePark(ctx context.Context, task string, created time.T
 // and has not ended or merged: the tool card, or the card that continues
 // it (a retry's replacement, a successor, a hand-over), which carries its
 // image.
-func (s *PGStore) OpenToolCard(ctx context.Context, repository, target string) (Task, bool, error) {
+func (s *workflowStore) OpenToolCard(ctx context.Context, repository, target string) (Task, bool, error) {
 	tasks, err := s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks WHERE repository = $1
 		AND tool_image = $2 AND status <> ALL($3) AND status <> 'merged'
 		ORDER BY created_at DESC LIMIT 1`, repository, target, FinalStatuses)
@@ -948,7 +948,7 @@ func (s *PGStore) OpenToolCard(ctx context.Context, repository, target string) (
 
 // ImageReadAt is when a pass last read key as the desired key of project's
 // image, zero when none did.
-func (s *PGStore) ImageReadAt(ctx context.Context, project, image, key string) (time.Time, error) {
+func (s *workflowStore) ImageReadAt(ctx context.Context, project, image, key string) (time.Time, error) {
 	var at sql.NullTime
 	err := s.db.QueryRowContext(ctx, `SELECT read_at FROM image_builds WHERE project = $1 AND image = $2 AND key = $3`, project, image, key).Scan(&at)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -958,7 +958,7 @@ func (s *PGStore) ImageReadAt(ctx context.Context, project, image, key string) (
 }
 
 // SetTaskImageName sets the project image task id runs on, by name.
-func (s *PGStore) SetTaskImageName(ctx context.Context, id, image string) error {
+func (s *workflowStore) SetTaskImageName(ctx context.Context, id, image string) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET image = $2 WHERE id = $1`, id, image)
 	return oneRow(res, err, "task "+id)
 }

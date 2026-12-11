@@ -66,7 +66,7 @@ type CriterionVerdict struct {
 
 // PutCriteriaVerdicts stores task's verdict rows of one source, each row
 // over the row of the same criterion and source.
-func (s *PGStore) PutCriteriaVerdicts(ctx context.Context, taskID, source, by string, rows []CriterionVerdict) error {
+func (s *gatesStore) PutCriteriaVerdicts(ctx context.Context, taskID, source, by string, rows []CriterionVerdict) error {
 	return putCriteriaVerdicts(ctx, s.db, taskID, source, by, rows)
 }
 
@@ -95,7 +95,7 @@ func putCriteriaVerdicts(ctx context.Context, db interface {
 // is terminal: a retry would run the proofs pod again to the same refusal.
 var ErrCardEnded = terminalError("the card ended undelivered: its gate run writes no row")
 
-func (s *PGStore) PutGateVerdicts(ctx context.Context, writer, taskID, source string, rows []CriterionVerdict, drop []string) error {
+func (s *gatesStore) PutGateVerdicts(ctx context.Context, writer, taskID, source string, rows []CriterionVerdict, drop []string) error {
 	if len(rows) == 0 && len(drop) == 0 {
 		return nil
 	}
@@ -141,7 +141,7 @@ type PlanClose struct {
 // plan not at rest, or closed already, is refused (ErrNotDonePlan,
 // ErrPlanClosed), and prepare reads the open criteria after the lock. The
 // close check never sees the waivers without the close.
-func (s *PGStore) ClosePlanWithWaivers(ctx context.Context, plan, by string, prepare func(context.Context) (PlanClose, error)) error {
+func (s *gatesStore) ClosePlanWithWaivers(ctx context.Context, plan, by string, prepare func(context.Context) (PlanClose, error)) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -195,13 +195,13 @@ func (s *PGStore) ClosePlanWithWaivers(ctx context.Context, plan, by string, pre
 	return nil
 }
 
-func (s *PGStore) DeleteVerdictsButApprover(ctx context.Context, taskID, criterion string) error {
+func (s *gatesStore) DeleteVerdictsButApprover(ctx context.Context, taskID, criterion string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM criteria_verdicts WHERE task_id = $1 AND criterion_id = $2 AND source <> $3`, taskID, criterion, CriteriaSourceApprover)
 	return err
 }
 
 // CriteriaVerdicts are task's verdict rows, in criterion order.
-func (s *PGStore) CriteriaVerdicts(ctx context.Context, taskID string) ([]CriterionVerdict, error) {
+func (s *gatesStore) CriteriaVerdicts(ctx context.Context, taskID string) ([]CriterionVerdict, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT criterion_id, COALESCE(kind, ''), verdict, evidence, fix, source, COALESCE(decided_by, ''), created_at
 		FROM criteria_verdicts WHERE task_id = $1 ORDER BY criterion_id, source`, taskID)
 	if err != nil {
@@ -221,7 +221,7 @@ func (s *PGStore) CriteriaVerdicts(ctx context.Context, taskID string) ([]Criter
 
 // CriteriaVerdictTasks are the tasks that carry verdict rows, the plans
 // whose criteria the sweep judges.
-func (s *PGStore) CriteriaVerdictTasks(ctx context.Context) ([]string, error) {
+func (s *gatesStore) CriteriaVerdictTasks(ctx context.Context) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT task_id FROM criteria_verdicts`)
 	if err != nil {
 		return nil, err
@@ -248,7 +248,7 @@ type PlanCatch struct {
 }
 
 // PlanCatches are plan task id's catches, revision, kind and idx order.
-func (s *PGStore) PlanCatches(ctx context.Context, id string) ([]PlanCatch, error) {
+func (s *gatesStore) PlanCatches(ctx context.Context, id string) ([]PlanCatch, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT task_id, revision, kind, finder, detail FROM plan_catches
 		WHERE task_id = $1 ORDER BY revision, kind, idx`, id)
 	if err != nil {

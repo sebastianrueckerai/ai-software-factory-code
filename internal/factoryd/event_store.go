@@ -246,7 +246,7 @@ type Events interface {
 	ClosedAsks(ctx context.Context, tasks []string) (map[string]ClosedAsk, error)
 }
 
-func (s *PGStore) Record(ctx context.Context, e Event) (int64, error) {
+func (s *storeBase) Record(ctx context.Context, e Event) (int64, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
@@ -263,7 +263,7 @@ func (s *PGStore) Record(ctx context.Context, e Event) (int64, error) {
 	return e.ID, nil
 }
 
-func (s *PGStore) publish(e Event) {
+func (s *storeBase) publish(e Event) {
 	if s.bus != nil {
 		s.bus.Publish(e)
 	}
@@ -277,7 +277,7 @@ type rowQuerier interface {
 // insertEvent writes e as a row of tx, and the cases it opens, appends
 // to or ends (casesFromEvent); inserted is false for the row a conflict
 // dropped, which touches no case.
-func (s *PGStore) insertEvent(ctx context.Context, tx *sql.Tx, e Event) (_ Event, inserted bool, _ error) {
+func (s *storeBase) insertEvent(ctx context.Context, tx *sql.Tx, e Event) (_ Event, inserted bool, _ error) {
 	if e.Repository == "" || e.Kind == "" {
 		return e, false, errors.New("event: repository and kind are required")
 	}
@@ -345,7 +345,7 @@ func scanEvent(scan func(dest ...any) error) (Event, error) {
 	return e, nil
 }
 
-func (s *PGStore) ProjectEvents(ctx context.Context, repository string, after int64, limit int) ([]Event, error) {
+func (s *storeBase) ProjectEvents(ctx context.Context, repository string, after int64, limit int) ([]Event, error) {
 	return s.events(ctx, `SELECT `+eventColumns+` FROM events WHERE repository = $1 AND id > $2
 		AND kind NOT IN ('`+EventPulse+`', '`+EventPulseComputing+`') ORDER BY id DESC LIMIT $3`,
 		repository, after, limit)
@@ -362,7 +362,7 @@ type Filing struct {
 }
 
 // FiledFor is the console's card_filed row of repository's issue.
-func (s *PGStore) FiledFor(ctx context.Context, repository string, issue int64) (Filing, bool, error) {
+func (s *storeBase) FiledFor(ctx context.Context, repository string, issue int64) (Filing, bool, error) {
 	var f Filing
 	err := s.db.QueryRowContext(ctx, `SELECT actor, COALESCE((detail->>'brief_unchecked')::boolean, false), via = $4 FROM events
 		WHERE repository = $1 AND issue_number = $2 AND kind = $3 ORDER BY id LIMIT 1`,
@@ -381,7 +381,7 @@ func (s *PGStore) FiledFor(ctx context.Context, repository string, issue int64) 
 // card's. The console records its row after it posts the issue, so the
 // intake may make the card first; both call it once the card or the row
 // is theirs, and whichever comes second marks the card.
-func (s *PGStore) MarkChatFiled(ctx context.Context, repository string, issue int64, why string) error {
+func (s *storeBase) MarkChatFiled(ctx context.Context, repository string, issue int64, why string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE tasks SET chat_filed = true, brief_unchecked = f.unchecked, why = $5
 		FROM (SELECT via, COALESCE((detail->>'brief_unchecked')::boolean, false) AS unchecked FROM events
 			WHERE repository = $1 AND issue_number = $2 AND kind = $3 ORDER BY id LIMIT 1) f
@@ -399,19 +399,19 @@ func (s *PGStore) MarkChatFiled(ctx context.Context, repository string, issue in
 	return err
 }
 
-func (s *PGStore) TaskEvents(ctx context.Context, id string, limit int) ([]Event, error) {
+func (s *storeBase) TaskEvents(ctx context.Context, id string, limit int) ([]Event, error) {
 	return s.events(ctx, `SELECT `+eventColumns+` FROM events WHERE task_id = $1 ORDER BY id DESC LIMIT $2`, id, limit)
 }
 
 // TaskEventsOfKind is task id's events of kind newest first, at most limit.
-func (s *PGStore) TaskEventsOfKind(ctx context.Context, id, kind string, limit int) ([]Event, error) {
+func (s *storeBase) TaskEventsOfKind(ctx context.Context, id, kind string, limit int) ([]Event, error) {
 	return s.events(ctx, `SELECT `+eventColumns+` FROM events WHERE task_id = $1 AND kind = $2 ORDER BY id DESC LIMIT $3`, id, kind, limit)
 }
 
 // TaskEventsFor is TaskEvents over many cards at once, keyed by task id:
 // one query, each card its own newest-first rows under its own limit. A
 // card with no event gets no entry.
-func (s *PGStore) TaskEventsFor(ctx context.Context, ids []string, limit int) (map[string][]Event, error) {
+func (s *storeBase) TaskEventsFor(ctx context.Context, ids []string, limit int) (map[string][]Event, error) {
 	out := map[string][]Event{}
 	if len(ids) == 0 {
 		return out, nil
@@ -437,7 +437,7 @@ func (s *PGStore) TaskEventsFor(ctx context.Context, ids []string, limit int) (m
 
 // ReachedReview reads changeStatus's record: a task_status event that
 // says in-review.
-func (s *PGStore) ReachedReview(ctx context.Context, id string) (bool, error) {
+func (s *storeBase) ReachedReview(ctx context.Context, id string) (bool, error) {
 	var ok bool
 	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM events WHERE task_id = $1 AND kind = $2 AND detail->>'status' = 'in-review')`,
 		id, EventTaskStatus).Scan(&ok)
@@ -446,7 +446,7 @@ func (s *PGStore) ReachedReview(ctx context.Context, id string) (bool, error) {
 
 // FiledPR reads project name's last project_filed event: the infra pull
 // request the console last filed the project with; false for none.
-func (s *PGStore) FiledPR(ctx context.Context, name string) (int64, bool, error) {
+func (s *storeBase) FiledPR(ctx context.Context, name string) (int64, bool, error) {
 	var pr int64
 	err := s.db.QueryRowContext(ctx, `SELECT COALESCE((detail->>'pr')::bigint, 0) FROM events WHERE repository = $1 AND kind = $2
 		ORDER BY id DESC LIMIT 1`, name+"/"+name, EventProjectFiled).Scan(&pr)
@@ -457,7 +457,7 @@ func (s *PGStore) FiledPR(ctx context.Context, name string) (int64, bool, error)
 }
 
 // events runs query, which returns eventColumns, and scans its rows.
-func (s *PGStore) events(ctx context.Context, query string, args ...any) ([]Event, error) {
+func (s *storeBase) events(ctx context.Context, query string, args ...any) ([]Event, error) {
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -474,7 +474,7 @@ func (s *PGStore) events(ctx context.Context, query string, args ...any) ([]Even
 	return out, rows.Err()
 }
 
-func (s *PGStore) NewestTaskEvents(ctx context.Context, tasks []string) (map[string]Event, error) {
+func (s *storeBase) NewestTaskEvents(ctx context.Context, tasks []string) (map[string]Event, error) {
 	out := map[string]Event{}
 	if len(tasks) == 0 {
 		return out, nil
@@ -508,7 +508,7 @@ type ClosedAsk struct {
 // ClosedAsks is read as the Events interface says: a card is in the map
 // when its newest question_asked or settling event is a question_withdrawn
 // by factoryd with a reason.
-func (s *PGStore) ClosedAsks(ctx context.Context, tasks []string) (map[string]ClosedAsk, error) {
+func (s *storeBase) ClosedAsks(ctx context.Context, tasks []string) (map[string]ClosedAsk, error) {
 	out := map[string]ClosedAsk{}
 	if len(tasks) == 0 {
 		return out, nil
@@ -544,7 +544,7 @@ func (s *PGStore) ClosedAsks(ctx context.Context, tasks []string) (map[string]Cl
 
 // SessionsStartedSince counts the session_started rows of every card after
 // since.
-func (s *PGStore) SessionsStartedSince(ctx context.Context, since time.Time) (int, error) {
+func (s *storeBase) SessionsStartedSince(ctx context.Context, since time.Time) (int, error) {
 	var n int
 	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM events WHERE kind = $1 AND at > $2`, EventSessionStarted, since).Scan(&n)
 	return n, err

@@ -1142,18 +1142,20 @@ const CheckinDecider = "checkin"
 // at the autonomous level.
 const AgentDecider = "agent"
 
-// PGStore is the Postgres task store, pgx/v5 in stdlib mode.
-type PGStore struct {
+// storeBase is what every part's store holds: the pool, the event bus and
+// the seal key, with the SQL of the kernel's tables. PGStore is the sum of
+// the parts' stores over one base.
+type storeBase struct {
 	db  *sql.DB
 	bus *EventBus
-	// SelfRepository is the factory's own repository (owner/name), the
-	// project whose deploys are its rolls; main sets it from the project
-	// file that lists factoryd's namespace.
-	SelfRepository string
 	// TryLockCase takes the lock Act holds while it answers a case, which the heal
 	// takes before it ends one, and answers false when Act holds it; main sets it
 	// from the Runner. Nil takes none.
 	TryLockCase func(id int64) (unlock func(), ok bool)
+	// SelfRepository is the factory's own repository (owner/name), the
+	// project whose deploys are its rolls; main sets it from the project
+	// file that lists factoryd's namespace.
+	SelfRepository string
 	// sealKey is the key the mirror tokens are sealed under, the console
 	// session key (CONSOLE_SESSION_KEY), set once by SetSealKey before
 	// factoryd serves; nil: no mirror token may be written or read. It
@@ -1162,11 +1164,67 @@ type PGStore struct {
 	sealKey atomic.Pointer[[]byte]
 }
 
+// PGStore is the Postgres task store, pgx/v5 in stdlib mode: the base's
+// store and every part's store over it, so a caller that holds the sum
+// reaches every method through the embedded stores. A part's own code holds
+// its store alone.
+type PGStore struct {
+	*storeBase
+	*askStore
+	*cardStore
+	*chainStore
+	*forgeStore
+	*freezeStore
+	*gatesStore
+	*intakeStore
+	*kubeStore
+	*ladderStore
+	*messengerStore
+	*metricsStore
+	*planningStore
+	*projectsStore
+	*proofsStore
+	*rollStore
+	*routinesStore
+	*sessionStore
+	*upkeepStore
+	*workflowStore
+	*consoleStore
+	*digestStore
+}
+
+// newPGStore sums every part's store over base.
+func newPGStore(base *storeBase) *PGStore {
+	s := &PGStore{storeBase: base}
+	s.askStore = &askStore{storeBase: base}
+	s.cardStore = &cardStore{storeBase: base}
+	s.chainStore = &chainStore{storeBase: base}
+	s.forgeStore = &forgeStore{storeBase: base}
+	s.freezeStore = &freezeStore{storeBase: base}
+	s.gatesStore = &gatesStore{storeBase: base}
+	s.intakeStore = &intakeStore{storeBase: base}
+	s.kubeStore = &kubeStore{storeBase: base}
+	s.ladderStore = &ladderStore{storeBase: base}
+	s.messengerStore = &messengerStore{storeBase: base, chainStore: s.chainStore}
+	s.metricsStore = &metricsStore{storeBase: base}
+	s.planningStore = &planningStore{storeBase: base}
+	s.projectsStore = &projectsStore{storeBase: base}
+	s.proofsStore = &proofsStore{storeBase: base}
+	s.rollStore = &rollStore{storeBase: base}
+	s.routinesStore = &routinesStore{storeBase: base}
+	s.sessionStore = &sessionStore{storeBase: base}
+	s.upkeepStore = &upkeepStore{storeBase: base}
+	s.workflowStore = &workflowStore{storeBase: base}
+	s.consoleStore = &consoleStore{storeBase: base, chainStore: s.chainStore, workflowStore: s.workflowStore}
+	s.digestStore = &digestStore{storeBase: base, planningStore: s.planningStore, workflowStore: s.workflowStore}
+	return s
+}
+
 // SetSealKey sets the key the mirror tokens are sealed at rest with:
 // the console session key (CONSOLE_SESSION_KEY), which factoryd reads
 // beside the console (roadmap 273). factoryd's mains call it once at
 // boot, before any store call, and it is safe beside one.
-func (s *PGStore) SetSealKey(key []byte) {
+func (s *storeBase) SetSealKey(key []byte) {
 	k := slices.Clone(key)
 	s.sealKey.Store(&k)
 }
@@ -1174,7 +1232,7 @@ func (s *PGStore) SetSealKey(key []byte) {
 // sealKeyBytes is the seal key SetSealKey set, nil while none was set.
 // The mirror token's seal and open are its callers; the atomic load
 // keeps their read safe beside a boot-time store of the key.
-func (s *PGStore) sealKeyBytes() []byte {
+func (s *storeBase) sealKeyBytes() []byte {
 	if k := s.sealKey.Load(); k != nil {
 		return *k
 	}
@@ -1184,7 +1242,7 @@ func (s *PGStore) sealKeyBytes() []byte {
 // SetBus wires the event bus: Record publishes every row through it so
 // the console's stream can fan out without polling the table. factoryd's
 // main is its sole caller, once at boot before serving.
-func (s *PGStore) SetBus(b *EventBus) { s.bus = b }
+func (s *storeBase) SetBus(b *EventBus) { s.bus = b }
 
 // OpenStore opens the task store and applies pending migrations on boot:
 // factoryd's three mains (main, register, remove-project) call it. An
@@ -1195,7 +1253,7 @@ func OpenStore(ctx context.Context, databaseURL string) (*PGStore, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &PGStore{db: db}
+	s := newPGStore(&storeBase{db: db})
 	if err := schema.Migrate(ctx, db); err != nil {
 		db.Close() // #nosec G104 -- already returning the migrate error; the close error would only mask it
 		return nil, err
@@ -1218,7 +1276,7 @@ func OpenStoreReadOnly(ctx context.Context, databaseURL string) (*PGStore, error
 		db.Close() // #nosec G104 -- already returning the ping error
 		return nil, err
 	}
-	return &PGStore{db: db}, nil
+	return newPGStore(&storeBase{db: db}), nil
 }
 
 // toJSON marshals v for a jsonb column, passing a []byte v through as it
@@ -1250,7 +1308,7 @@ func fromJSON(b []byte) ([]string, error) {
 // insert of the same id errors at the base. Its callers file agent cards
 // (an issue webhook, the API's FileTask, a successor); a human card goes
 // through CreateHumanCard. insertTask's one-card-per-issue guard runs first.
-func (s *PGStore) CreateTask(ctx context.Context, t Task) error {
+func (s *storeBase) CreateTask(ctx context.Context, t Task) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -1357,14 +1415,14 @@ func refiledCard(n string) string {
 // InsertTask, the PGStore method, runs the package's InsertTask on the
 // pool: CreateTask, OpenReportTask, EnsureChatTask and CreatePlanCard
 // pass their conflict clauses through it.
-func (s *PGStore) InsertTask(ctx context.Context, t Task, onConflict string) error {
+func (s *storeBase) InsertTask(ctx context.Context, t Task, onConflict string) error {
 	return InsertTask(ctx, s.db, t, onConflict)
 }
 
 // RoadmapHolder names the card of repository that builds roadmap item —
 // the check insertTask enforces — so the filing refuses before an issue
 // is posted: the card's id, status and issue; false when no card holds it.
-func (s *PGStore) RoadmapHolder(ctx context.Context, repository string, item int, refile int64) (Task, bool, error) {
+func (s *storeBase) RoadmapHolder(ctx context.Context, repository string, item int, refile int64) (Task, bool, error) {
 	var holder Task
 	err := s.db.QueryRowContext(ctx, `SELECT id, status, COALESCE(issue_number, 0) FROM tasks
 		WHERE repository = $1 AND roadmap_item = $2 AND NOT roadmap_released AND NOT `+refiledCard("$3")+`
@@ -1383,7 +1441,7 @@ func (s *PGStore) RoadmapHolder(ctx context.Context, repository string, item int
 // report task of that source. openReport, the screening and prover
 // sessions' opener, is its sole caller; a re-read that finds none errors.
 // The clause names the index's predicate, reportSources.
-func (s *PGStore) OpenReportTask(ctx context.Context, t Task) (Task, error) {
+func (s *storeBase) OpenReportTask(ctx context.Context, t Task) (Task, error) {
 	if err := s.InsertTask(ctx, t, `ON CONFLICT (parent_task, source) WHERE parent_task IS NOT NULL AND source IN ('screening', 'sizing', 'prover') DO NOTHING`); err != nil {
 		return Task{}, err
 	}
@@ -1398,27 +1456,27 @@ func (s *PGStore) OpenReportTask(ctx context.Context, t Task) (Task, error) {
 // its insert through it, and the store tests probe it. The partial
 // unique index holds one report task per parent and source, so the read
 // answers one row or none.
-func (s *PGStore) ReportOf(ctx context.Context, parent, source string) (Task, bool, error) {
+func (s *storeBase) ReportOf(ctx context.Context, parent, source string) (Task, bool, error) {
 	return s.oneTask(ctx, `parent_task = $1 AND source = $2`, parent, source)
 }
 
 // PlanCards are the cards plan filed (source plan) that hold their key,
 // ordered by id, so a retried card's replacement sits in its place. The
 // plan's verdict, rounds and replan passes are its callers.
-func (s *PGStore) PlanCards(ctx context.Context, plan string) ([]Task, error) {
+func (s *storeBase) PlanCards(ctx context.Context, plan string) ([]Task, error) {
 	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks WHERE parent_task = $1 AND source = $2 AND plan_key IS NOT NULL ORDER BY id`, plan, SourcePlan)
 }
 
 // PlanDelivered says whether every card plan filed is delivered — done,
 // merged or closed, or cut into a successor that is (PlanDelivered).
-func (s *PGStore) PlanDelivered(ctx context.Context, plan string) (bool, Task, error) {
+func (s *storeBase) PlanDelivered(ctx context.Context, plan string) (bool, Task, error) {
 	return PlanDelivered(ctx, s, plan)
 }
 
 // HeldPlanCards are the repository's plan cards waiting on a human's
 // approval, a successor that carries a plan card's key among them, the
 // cards a landed companion pin can wake.
-func (s *PGStore) HeldPlanCards(ctx context.Context, repository string) ([]Task, error) {
+func (s *storeBase) HeldPlanCards(ctx context.Context, repository string) ([]Task, error) {
 	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks WHERE repository = $1 AND parent_task IS NOT NULL
 		AND (source = $2 OR source = $3 AND plan_key IS NOT NULL) AND status = $4 AND gate = $5 ORDER BY id`,
 		repository, SourcePlan, SourceSuccessor, "waiting-human", GateApproval)
@@ -1427,12 +1485,12 @@ func (s *PGStore) HeldPlanCards(ctx context.Context, repository string) ([]Task,
 // SetPlanName records plan id's short name; the naming pass is its sole
 // writer. The write stands as given: the read of the open plans' names,
 // not the schema, carries the name's uniqueness.
-func (s *PGStore) SetPlanName(ctx context.Context, id, name string) error {
+func (s *storeBase) SetPlanName(ctx context.Context, id, name string) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET plan_name = NULLIF($2, '') WHERE id = $1`, id, name)
 	return oneRow(res, err, "task "+id)
 }
 
-func (s *PGStore) OpenPlans(ctx context.Context, repository string) ([]Task, error) {
+func (s *storeBase) OpenPlans(ctx context.Context, repository string) ([]Task, error) {
 	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks
 		WHERE repository = $1 AND track = 'plan'
 			AND NOT EXISTS (SELECT 1 FROM events WHERE task_id = tasks.id AND kind = 'plan_closed')
@@ -1442,7 +1500,7 @@ func (s *PGStore) OpenPlans(ctx context.Context, repository string) ([]Task, err
 // OpenPlanNames are the names project's open plans hold (OpenPlans),
 // every one but excludeID's, the plan the naming pass is naming: what a
 // new name must not repeat.
-func (s *PGStore) OpenPlanNames(ctx context.Context, projectID, excludeID string) ([]string, error) {
+func (s *storeBase) OpenPlanNames(ctx context.Context, projectID, excludeID string) ([]string, error) {
 	plans, err := s.OpenPlans(ctx, projectID)
 	if err != nil {
 		return nil, err
@@ -1456,32 +1514,10 @@ func (s *PGStore) OpenPlanNames(ctx context.Context, projectID, excludeID string
 	return out, nil
 }
 
-// UnnamedOpenPlans are the open plans — plan-track tasks without a
-// plan_closed event — that hold no name yet, oldest first: the naming
-// pass's queue.
-func (s *PGStore) UnnamedOpenPlans(ctx context.Context) ([]Task, error) {
-	candidates, err := s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks
-		WHERE track = 'plan' AND COALESCE(plan_name, '') = ''
-		ORDER BY created_at, issue_number, id`)
-	if err != nil {
-		return nil, err
-	}
-	var out []Task
-	for _, t := range candidates {
-		if _, closed, err := s.PlanClosed(ctx, t.ID); err != nil {
-			return nil, err
-		} else if closed {
-			continue
-		}
-		out = append(out, t)
-	}
-	return out, nil
-}
-
 // SetTaskPlanRevision records the plan revision task id runs against: a
 // card's at its start, where the guard pins it (roadmap 291), and a
 // prover's at each round it proves (proveAgain).
-func (s *PGStore) SetTaskPlanRevision(ctx context.Context, id string, revision int) error {
+func (s *storeBase) SetTaskPlanRevision(ctx context.Context, id string, revision int) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE tasks SET plan_revision = $2 WHERE id = $1 AND (plan_revision = 0 OR source = $3)`,
 		id, revision, SourceProver)
 	return err
@@ -1490,7 +1526,7 @@ func (s *PGStore) SetTaskPlanRevision(ctx context.Context, id string, revision i
 // SetTaskImage records the image digest task id's sandbox ran on and
 // the registries it reached, at each sandbox's start. setupNamespace is
 // its sole caller; oneRow answers ErrNotFound when the task has no row.
-func (s *PGStore) SetTaskImage(ctx context.Context, id, digest string, egress []string) error {
+func (s *storeBase) SetTaskImage(ctx context.Context, id, digest string, egress []string) error {
 	b, err := json.Marshal(append([]string{}, egress...))
 	if err != nil {
 		return err
@@ -1504,7 +1540,7 @@ func (s *PGStore) SetTaskImage(ctx context.Context, id, digest string, egress []
 // with card's, its card's of the plan's newest revision (roadmap
 // 291); restartChildren is its sole caller. The UPDATE guards nothing: it
 // stamps whatever row id names.
-func (s *PGStore) UpdatePlanCardBrief(ctx context.Context, id string, card Task) error {
+func (s *storeBase) UpdatePlanCardBrief(ctx context.Context, id string, card Task) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE tasks SET objective = $2, image = $3, rung = $4, why = $5, summary = $6, brief_unchecked = $7 WHERE id = $1`,
 		id, card.Objective, card.Image, card.Rung, card.Why, card.Summary, card.BriefUnchecked)
 	return err
@@ -1591,7 +1627,7 @@ func scanTask(scan func(dest ...any) error) (Task, error) {
 // chain-poll's. No row answers ok false; a key the table does not bind
 // (a unique key) is what makes the one row the right one, and where it
 // does not (TaskByIssue) the tail's order picks it.
-func (s *PGStore) oneTask(ctx context.Context, where string, args ...any) (Task, bool, error) {
+func (s *storeBase) oneTask(ctx context.Context, where string, args ...any) (Task, bool, error) {
 	t, err := scanTask(s.db.QueryRowContext(ctx, `SELECT `+taskColumns+` FROM tasks WHERE `+where, args...).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Task{}, false, nil
@@ -1605,7 +1641,7 @@ func (s *PGStore) oneTask(ctx context.Context, where string, args ...any) (Task,
 // Task reads task id's row; no row answers ok false. The console (its
 // board, chat, wake and actions), the gateway's tool surface, the merge
 // and poster queues, the sweep and the handout read cards through it.
-func (s *PGStore) Task(ctx context.Context, id string) (Task, bool, error) {
+func (s *storeBase) Task(ctx context.Context, id string) (Task, bool, error) {
 	return s.oneTask(ctx, `id = $1`, id)
 }
 
@@ -1613,7 +1649,7 @@ func (s *PGStore) Task(ctx context.Context, id string) (Task, bool, error) {
 // with no row gets no entry. The console's chat facts read a board of
 // cards in one round with it, and the board reads the statuses of the
 // cards past Done's pages that hold a case.
-func (s *PGStore) TaskStatuses(ctx context.Context, ids []string) (map[string]string, error) {
+func (s *storeBase) TaskStatuses(ctx context.Context, ids []string) (map[string]string, error) {
 	out := map[string]string{}
 	if len(ids) == 0 {
 		return out, nil
@@ -1636,7 +1672,7 @@ func (s *PGStore) TaskStatuses(ctx context.Context, ids []string) (map[string]st
 // ParentEnds reads, keyed by id, the end time of each card's parent
 // that is in a final state: a card with no parent, or one whose parent
 // still runs, gets no entry.
-func (s *PGStore) ParentEnds(ctx context.Context, ids []string) (map[string]time.Time, error) {
+func (s *storeBase) ParentEnds(ctx context.Context, ids []string) (map[string]time.Time, error) {
 	out := map[string]time.Time{}
 	if len(ids) == 0 {
 		return out, nil
@@ -1664,7 +1700,7 @@ func (s *PGStore) ParentEnds(ctx context.Context, ids []string) (map[string]time
 // among live cards only — insertTask's guard holds one at a time — so a
 // re-filed issue can hold a final card beside the live one: the live
 // card answers, and among final ones the newest.
-func (s *PGStore) TaskByIssue(ctx context.Context, repository string, issueNumber int64) (Task, bool, error) {
+func (s *storeBase) TaskByIssue(ctx context.Context, repository string, issueNumber int64) (Task, bool, error) {
 	return s.oneTask(ctx, `repository = $1 AND issue_number = $2
 		ORDER BY status IN ('done', 'failed', 'closed'), created_at DESC, id DESC`, repository, issueNumber)
 }
@@ -1685,7 +1721,7 @@ func IssueCardOrder(a, b Task) int {
 // repository, no row ok false. The registrar's fileSyncCard, telling
 // whether a sync pull request already has its card, is its sole caller;
 // it takes TasksByPR's first, for several cards can hold one pull request.
-func (s *PGStore) TaskByPR(ctx context.Context, repository string, pr int64) (Task, bool, error) {
+func (s *storeBase) TaskByPR(ctx context.Context, repository string, pr int64) (Task, bool, error) {
 	cards, err := s.TasksByPR(ctx, repository, pr)
 	if err != nil || len(cards) == 0 {
 		return Task{}, false, err
@@ -1697,7 +1733,7 @@ func (s *PGStore) TaskByPR(ctx context.Context, repository string, pr int64) (Ta
 // first — several can link one pull request: unlike TaskByIssue no
 // index binds (repository, pr_number) to one row. The template update's
 // cardByPR and cardDue, and the intake's taskOfHead, read them.
-func (s *PGStore) TasksByPR(ctx context.Context, repository string, pr int64) ([]Task, error) {
+func (s *storeBase) TasksByPR(ctx context.Context, repository string, pr int64) ([]Task, error) {
 	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks WHERE repository = $1 AND pr_number = $2 ORDER BY created_at DESC, id DESC`, repository, pr)
 }
 
@@ -1705,12 +1741,12 @@ func (s *PGStore) TasksByPR(ctx context.Context, repository string, pr int64) ([
 // in their card block, oldest first, whatever their status: the review
 // gate (design.go) unions their stated clauses over the ruling's screen
 // after; ships_ruling carries the ruling verbatim, empty for none.
-func (s *PGStore) TasksByRuling(ctx context.Context, repository, ruling string) ([]Task, error) {
+func (s *storeBase) TasksByRuling(ctx context.Context, repository, ruling string) ([]Task, error) {
 	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks WHERE repository = $1 AND ships_ruling = $2 ORDER BY created_at, id`, repository, ruling)
 }
 
 // TasksByParent is the tasks whose parent is task id, in any status.
-func (s *PGStore) TasksByParent(ctx context.Context, id string) ([]Task, error) {
+func (s *storeBase) TasksByParent(ctx context.Context, id string) ([]Task, error) {
 	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks WHERE parent_task = $1 ORDER BY created_at, id`, id)
 }
 
@@ -1718,7 +1754,7 @@ func (s *PGStore) TasksByParent(ctx context.Context, id string) ([]Task, error) 
 // row, no error. The intake's delivery dedup (delivery_id, comment_id)
 // rides the ON CONFLICT DO NOTHING. The intake recorder's every event,
 // the question, escalation and hand-over paths call it.
-func (s *PGStore) InsertIntakeEvent(ctx context.Context, e IntakeEvent) (int64, error) {
+func (s *storeBase) InsertIntakeEvent(ctx context.Context, e IntakeEvent) (int64, error) {
 	var asked []byte
 	if e.Asked != nil {
 		var err error
@@ -1737,12 +1773,12 @@ func (s *PGStore) InsertIntakeEvent(ctx context.Context, e IntakeEvent) (int64, 
 	return id, err
 }
 
-func (s *PGStore) DeleteIntakeEvent(ctx context.Context, id int64) error {
+func (s *storeBase) DeleteIntakeEvent(ctx context.Context, id int64) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM intake_events WHERE id = $1`, id)
 	return err
 }
 
-func (s *PGStore) SetQuestionInfo(ctx context.Context, taskID string, commentID int64, info string) error {
+func (s *storeBase) SetQuestionInfo(ctx context.Context, taskID string, commentID int64, info string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE events SET detail = jsonb_set(detail, '{info}', to_jsonb($3::text))
 		WHERE id = (SELECT id FROM events WHERE task_id = $1 AND kind = $4 AND detail->>'comment' = $2 ORDER BY id DESC LIMIT 1)`,
 		taskID, strconv.FormatInt(commentID, 10), info, EventQuestionAsked)
@@ -1761,14 +1797,14 @@ const askInfoSQL = `UPDATE events SET detail = jsonb_set(detail, '{info}', to_js
 // SetAskInfo rewrites the info of card taskID's newest ask from source:
 // its own question_asked row, which the opened card reads, and
 // not a proposal's row beside it.
-func (s *PGStore) SetAskInfo(ctx context.Context, taskID, source, info string) error {
+func (s *storeBase) SetAskInfo(ctx context.Context, taskID, source, info string) error {
 	_, err := s.db.ExecContext(ctx, askInfoSQL, taskID, info, EventQuestionAsked, source, nil)
 	return err
 }
 
 // AddAskLine adds line, a paragraph, to the info of card taskID's newest
 // ask from source, once: an info that holds it already writes nothing.
-func (s *PGStore) AddAskLine(ctx context.Context, taskID, source, line string) error {
+func (s *storeBase) AddAskLine(ctx context.Context, taskID, source, line string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE events SET detail = jsonb_set(detail, '{info}', to_jsonb(COALESCE(detail->>'info', '') || E'\n\n' || $2::text))
 		WHERE id = (SELECT id FROM events WHERE task_id = $1 AND kind = $3 AND detail->>'source' = $4 ORDER BY id DESC LIMIT 1)
 			AND strpos(COALESCE(detail->>'info', ''), $2::text) = 0`, taskID, line, EventQuestionAsked, source)
@@ -1781,7 +1817,7 @@ const caseFaceSQL = `UPDATE events SET detail = (detail - 'preselected' - 'recom
 		WHERE id = (SELECT e.id FROM events e JOIN cases c ON c.id = $1 AND e.task_id = c.task_id AND e.kind = $3
 		    AND e.detail->>'case_id' = c.id::text ORDER BY e.id DESC LIMIT 1)`
 
-func (s *PGStore) SetCaseFace(ctx context.Context, caseID int64, keys map[string]any) error {
+func (s *storeBase) SetCaseFace(ctx context.Context, caseID int64, keys map[string]any) error {
 	k, err := json.Marshal(keys)
 	if err != nil {
 		return err
@@ -1790,7 +1826,7 @@ func (s *PGStore) SetCaseFace(ctx context.Context, caseID int64, keys map[string
 	return err
 }
 
-func (s *PGStore) SetQuestionProposal(ctx context.Context, taskID string, caseID int64, recommendation, by string, preselected map[string]any) error {
+func (s *storeBase) SetQuestionProposal(ctx context.Context, taskID string, caseID int64, recommendation, by string, preselected map[string]any) error {
 	pre, err := json.Marshal(preselected)
 	if err != nil {
 		return err
@@ -1813,7 +1849,7 @@ func (s *PGStore) SetQuestionProposal(ctx context.Context, taskID string, caseID
 // comment's issue number rides comment_id, so one UPDATE can touch no
 // other row. The intake's healFactoryClose and the escalation's
 // factory-close answer call it; already-confirmed rows stay as they lie.
-func (s *PGStore) ConfirmFactoryClose(ctx context.Context, taskID string, issue int64) error {
+func (s *storeBase) ConfirmFactoryClose(ctx context.Context, taskID string, issue int64) error {
 	_, err := s.db.ExecContext(ctx,
 		`UPDATE intake_events SET confirmed_at = now() WHERE task_id = $1 AND kind = $2 AND comment_id = $3 AND confirmed_at IS NULL`,
 		taskID, IntakeFactoryClosed, issue)
@@ -1829,7 +1865,7 @@ func (s *PGStore) ConfirmFactoryClose(ctx context.Context, taskID string, issue 
 // watcher's (UnconfirmedFreezeCloses), and its record off its issue
 // (comment_id 0) is the card's earlier end, not the close of a card with
 // no issue.
-func (s *PGStore) UnconfirmedFactoryCloses(ctx context.Context, olderThan time.Duration, limit int) ([]IntakeEvent, error) {
+func (s *storeBase) UnconfirmedFactoryCloses(ctx context.Context, olderThan time.Duration, limit int) ([]IntakeEvent, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT `+intakeColumns+`
 		 FROM intake_events WHERE kind = $1 AND confirmed_at IS NULL AND (comment_id = 0 OR created_at < now() - $2 * interval '1 second')
@@ -1840,7 +1876,7 @@ func (s *PGStore) UnconfirmedFactoryCloses(ctx context.Context, olderThan time.D
 
 // ReleaseHandover deletes the card's hand-over claim, the failed filing's,
 // so a retry can claim it again. Go (planning_deps.go) is its sole caller; a task with no claim deletes nothing and still succeeds.
-func (s *PGStore) ReleaseHandover(ctx context.Context, taskID string) error {
+func (s *storeBase) ReleaseHandover(ctx context.Context, taskID string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM intake_events WHERE task_id = $1 AND kind = 'handover'`, taskID)
 	return err
 }
@@ -1849,7 +1885,7 @@ func (s *PGStore) ReleaseHandover(ctx context.Context, taskID string) error {
 // touched the card: an intake event of another author, or a question
 // factoryd answered. reproBase, the alert intake's human-report gate
 // (roadmap 194), is its sole caller.
-func (s *PGStore) TouchedByPerson(ctx context.Context, taskID string, bots ...string) (bool, error) {
+func (s *storeBase) TouchedByPerson(ctx context.Context, taskID string, bots ...string) (bool, error) {
 	var touched bool
 	err := s.db.QueryRowContext(ctx,
 		`SELECT EXISTS (SELECT 1 FROM intake_events WHERE task_id = $1 AND author <> ALL($2))
@@ -1866,7 +1902,7 @@ const intakeColumns = `id, task_id, kind, author, body, created_at, delivery_id,
 // runner's session guide and reconcile, the intake's own resolvers, the
 // roll, replan and chain-poll passes read them — the same stream that
 // fed a session re-reads whole on a retry.
-func (s *PGStore) IntakeEvents(ctx context.Context, taskID string) ([]IntakeEvent, error) {
+func (s *storeBase) IntakeEvents(ctx context.Context, taskID string) ([]IntakeEvent, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT `+intakeColumns+` FROM intake_events WHERE task_id = $1 ORDER BY id`, taskID)
 	return scanIntakeEvents(rows, err)
@@ -1876,7 +1912,7 @@ func (s *PGStore) IntakeEvents(ctx context.Context, taskID string) ([]IntakeEven
 // than its newest session — what arrived while no session ran. The
 // runner's reconcile (RunState) is its sole caller; '-infinity' covers
 // a card no session has run on yet.
-func (s *PGStore) UnaddressedChangeRequests(ctx context.Context, taskID string) ([]IntakeEvent, error) {
+func (s *storeBase) UnaddressedChangeRequests(ctx context.Context, taskID string) ([]IntakeEvent, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT `+intakeColumns+`
 		 FROM intake_events WHERE task_id = $1 AND signalled AND kind = ANY($2)
@@ -1915,7 +1951,7 @@ func scanIntakeEvents(rows *sql.Rows, err error) ([]IntakeEvent, error) {
 // runner files the card's signal, false when it releases it — under a
 // row lock, and answers whether the flag changed. signalEvent is its
 // sole caller; an unknown id is an error, not ok false.
-func (s *PGStore) SetSignalled(ctx context.Context, id int64, signalled bool) (bool, error) {
+func (s *storeBase) SetSignalled(ctx context.Context, id int64, signalled bool) (bool, error) {
 	var changed bool
 	err := s.db.QueryRowContext(ctx,
 		`WITH before AS (SELECT signalled FROM intake_events WHERE id = $1 FOR UPDATE)
@@ -1931,7 +1967,7 @@ func (s *PGStore) SetSignalled(ctx context.Context, id int64, signalled bool) (b
 // the poster opens the pull request, and RollCommit, when a hand-rolled
 // commit names its own, call it; oneRow answers ErrNotFound for an
 // unknown task.
-func (s *PGStore) SetTaskPR(ctx context.Context, id string, number int64) error {
+func (s *storeBase) SetTaskPR(ctx context.Context, id string, number int64) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET pr_number = $2 WHERE id = $1`, id, number)
 	return oneRow(res, err, "task "+id)
 }
@@ -1940,7 +1976,7 @@ func (s *PGStore) SetTaskPR(ctx context.Context, id string, number int64) error 
 // the workflow's own: the console's raises (RaisedSessions,
 // RaisedTime) and the proof lines it leaves as they stand. RunSession's
 // RecordUsage writes it. oneRow answers ErrNotFound for an unknown task.
-func (s *PGStore) SetTaskUsage(ctx context.Context, id string, u TaskUsage) error {
+func (s *storeBase) SetTaskUsage(ctx context.Context, id string, u TaskUsage) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET agent_time_ns = $2, attempts = $3, extra_time_ns = $4, extra_attempts = $5, poster_attempts = $6,
 		last_uncounted = $7, retry_time_ns = $8 WHERE id = $1`,
 		id, int64(u.AgentTime), u.Attempts, int64(u.ExtraTime), u.ExtraAttempts, u.PosterAttempts, u.LastUncounted, int64(u.RetryTime))
@@ -1950,7 +1986,7 @@ func (s *PGStore) SetTaskUsage(ctx context.Context, id string, u TaskUsage) erro
 // ResetTaskUsage zeroes every usage counter of task id and the console's
 // raised sessions and agent time: BecomePlan and a replan's reopen start
 // the card over.
-func (s *PGStore) ResetTaskUsage(ctx context.Context, id string) error {
+func (s *storeBase) ResetTaskUsage(ctx context.Context, id string) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET agent_time_ns = 0, attempts = 0, extra_time_ns = 0, extra_attempts = 0, poster_attempts = 0,
 		last_uncounted = false, retry_time_ns = 0, proof_lines = 0, raised_sessions = 0, raised_time_s = 0 WHERE id = $1`, id)
 	return oneRow(res, err, "task "+id)
@@ -1958,7 +1994,7 @@ func (s *PGStore) ResetTaskUsage(ctx context.Context, id string) error {
 
 // SetTaskProofLines sets task id's proof lines (TaskUsage.ProofLines).
 // oneRow answers ErrNotFound for an unknown task.
-func (s *PGStore) SetTaskProofLines(ctx context.Context, id string, lines int) error {
+func (s *storeBase) SetTaskProofLines(ctx context.Context, id string, lines int) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET proof_lines = $2 WHERE id = $1`, id, lines)
 	return oneRow(res, err, "task "+id)
 }
@@ -1968,7 +2004,7 @@ func (s *PGStore) SetTaskProofLines(ctx context.Context, id string, lines int) e
 // track — capabilities set, pr_number cleared — and answers whether it
 // moved. BecomePlan, at the to-plan gate, is its sole caller; a card the
 // guard refuses stays direct, false, no error.
-func (s *PGStore) SwitchToPlan(ctx context.Context, id string, capabilities []string) (bool, error) {
+func (s *storeBase) SwitchToPlan(ctx context.Context, id string, capabilities []string) (bool, error) {
 	caps, err := toJSON(capabilities)
 	if err != nil {
 		return false, err
@@ -1986,7 +2022,7 @@ func (s *PGStore) SwitchToPlan(ctx context.Context, id string, capabilities []st
 // startRef, at a session's start, and RollCommit, when a hand-rolled
 // commit names its own, call it; oneRow answers ErrNotFound for an
 // unknown task.
-func (s *PGStore) SetTaskSHA(ctx context.Context, id, sha string) error {
+func (s *storeBase) SetTaskSHA(ctx context.Context, id, sha string) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET sha = $2 WHERE id = $1`, id, sha)
 	return oneRow(res, err, "task "+id)
 }
@@ -1995,7 +2031,7 @@ func (s *PGStore) SetTaskSHA(ctx context.Context, id, sha string) error {
 // project or day cap, the day cap first of equals — with whether an
 // allowed model call lies at or after it. RunSession's end and the
 // report session's end read it; none in window answers nil.
-func (s *PGStore) CapRefusal(ctx context.Context, taskID string, since time.Time) (*CapRefusal, error) {
+func (s *storeBase) CapRefusal(ctx context.Context, taskID string, since time.Time) (*CapRefusal, error) {
 	var r CapRefusal
 	err := s.db.QueryRowContext(ctx,
 		`SELECT decision, reason, ts,
@@ -2015,7 +2051,7 @@ func (s *PGStore) CapRefusal(ctx context.Context, taskID string, since time.Time
 // BudgetRefused reports whether the gateway refused a model call of the
 // card for budget since since. RunSession, weighing a budget refusal
 // against a session it may still reuse, is its sole caller.
-func (s *PGStore) BudgetRefused(ctx context.Context, taskID string, since time.Time) (bool, error) {
+func (s *storeBase) BudgetRefused(ctx context.Context, taskID string, since time.Time) (bool, error) {
 	var refused bool
 	err := s.db.QueryRowContext(ctx,
 		`SELECT EXISTS (SELECT 1 FROM audit WHERE task_id = $1 AND kind = $2 AND tool = '' AND decision = $3 AND ts >= $4)`,
@@ -2026,7 +2062,7 @@ func (s *PGStore) BudgetRefused(ctx context.Context, taskID string, since time.T
 // ProviderRefusal is the first model call's decision and reason since
 // since, ok true, when no later call of the window was allowed: an outage,
 // not a refusal. providerRefusal, at a session's end, is its sole caller.
-func (s *PGStore) ProviderRefusal(ctx context.Context, taskID string, since time.Time) (decision, reason string, ok bool, err error) {
+func (s *storeBase) ProviderRefusal(ctx context.Context, taskID string, since time.Time) (decision, reason string, ok bool, err error) {
 	err = s.db.QueryRowContext(ctx,
 		`WITH calls AS (SELECT id, ts, decision, reason FROM audit WHERE task_id = $1 AND kind = $2 AND tool = '' AND ts >= $3)
 		 SELECT decision, reason FROM (SELECT decision, reason FROM calls ORDER BY ts, id LIMIT 1) first
@@ -2041,7 +2077,7 @@ func (s *PGStore) ProviderRefusal(ctx context.Context, taskID string, since time
 // ModelAnswered reports whether a model call of the card was allowed
 // since since. SessionAnswered, telling a session that ran from a
 // session that never reached the model, is its sole caller.
-func (s *PGStore) ModelAnswered(ctx context.Context, taskID string, since time.Time) (bool, error) {
+func (s *storeBase) ModelAnswered(ctx context.Context, taskID string, since time.Time) (bool, error) {
 	var answered bool
 	err := s.db.QueryRowContext(ctx,
 		`SELECT EXISTS (SELECT 1 FROM audit WHERE task_id = $1 AND kind = $2 AND tool = '' AND decision = 'allowed' AND ts >= $3)`,
@@ -2052,7 +2088,7 @@ func (s *PGStore) ModelAnswered(ctx context.Context, taskID string, since time.T
 // ModelAnsweredSince is when the gateway first allowed a model call on
 // alias, on any alias for "", after since, whichever card or purpose made
 // it; zero for none.
-func (s *PGStore) ModelAnsweredSince(ctx context.Context, alias string, since time.Time) (time.Time, error) {
+func (s *storeBase) ModelAnsweredSince(ctx context.Context, alias string, since time.Time) (time.Time, error) {
 	var at sql.NullTime
 	err := s.db.QueryRowContext(ctx,
 		`SELECT min(ts) FROM audit WHERE ($1 = '' OR model_alias = $1) AND tool = '' AND decision = 'allowed' AND ts > $2`,
@@ -2073,7 +2109,7 @@ type CallWindow struct {
 
 // SpendAndCallsBetween is the task's CallWindow over [from, to), in one
 // scan; a row without a cost adds to the counts alone.
-func (s *PGStore) SpendAndCallsBetween(ctx context.Context, taskID string, from, to time.Time) (CallWindow, error) {
+func (s *storeBase) SpendAndCallsBetween(ctx context.Context, taskID string, from, to time.Time) (CallWindow, error) {
 	var w CallWindow
 	err := s.db.QueryRowContext(ctx,
 		`SELECT COALESCE(SUM(call_cost_eur), 0)::float8, count(*),
@@ -2087,7 +2123,7 @@ func (s *PGStore) SpendAndCallsBetween(ctx context.Context, taskID string, from,
 // TaskCallTotals is the count of the task's model calls (audit rows with
 // tool = ”) and the sums of their token columns, in one scan; the cost and
 // state block reads them for the supervisor inputs.
-func (s *PGStore) TaskCallTotals(ctx context.Context, taskID string) (TaskCallTotals, error) {
+func (s *storeBase) TaskCallTotals(ctx context.Context, taskID string) (TaskCallTotals, error) {
 	var t TaskCallTotals
 	err := s.db.QueryRowContext(ctx,
 		`SELECT count(*), COALESCE(SUM(prompt_tokens), 0), COALESCE(SUM(cached_tokens), 0), COALESCE(SUM(output_tokens), 0)
@@ -2098,7 +2134,7 @@ func (s *PGStore) TaskCallTotals(ctx context.Context, taskID string) (TaskCallTo
 
 // NewestCallAt is the time of the task's newest audit row, zero when it
 // has none.
-func (s *PGStore) NewestCallAt(ctx context.Context, taskID string) (time.Time, error) {
+func (s *storeBase) NewestCallAt(ctx context.Context, taskID string) (time.Time, error) {
 	var at sql.NullTime
 	err := s.db.QueryRowContext(ctx, `SELECT max(ts) FROM audit WHERE task_id = $1`, taskID).Scan(&at)
 	return at.Time, err
@@ -2110,7 +2146,7 @@ func (s *PGStore) NewestCallAt(ctx context.Context, taskID string) (time.Time, e
 // a model call since; MonthAlarm.Check and the question facts of a card stopped at the cap read
 // it, for only a model call finds the cap spent: a reservation or a tool call may be refused while
 // euros remain.
-func (s *PGStore) MonthSpend(ctx context.Context, at time.Time) (MonthSpend, error) {
+func (s *storeBase) MonthSpend(ctx context.Context, at time.Time) (MonthSpend, error) {
 	var m MonthSpend
 	var reason sql.NullString
 	var refusedAt sql.NullTime
@@ -2141,7 +2177,7 @@ func (s *PGStore) MonthSpend(ctx context.Context, at time.Time) (MonthSpend, err
 // SetTaskModelAlias sets the model the gateway routes the card's model
 // calls to. climb, the rung ladder's step, is its sole caller — each
 // step writes the alias it moves to, and the fall back to the base.
-func (s *PGStore) SetTaskModelAlias(ctx context.Context, id, alias string) error {
+func (s *storeBase) SetTaskModelAlias(ctx context.Context, id, alias string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE tasks SET model_alias = $2 WHERE id = $1`, id, alias)
 	return err
 }
@@ -2149,12 +2185,12 @@ func (s *PGStore) SetTaskModelAlias(ctx context.Context, id, alias string) error
 // SetAgentSummary sets the summary the session's end leaves on the
 // card. RunSession's end, the report session's end and the roller's
 // file write it; oneRow answers ErrNotFound for an unknown task.
-func (s *PGStore) SetAgentSummary(ctx context.Context, id, summary string) error {
+func (s *storeBase) SetAgentSummary(ctx context.Context, id, summary string) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET agent_summary = $2 WHERE id = $1`, id, summary)
 	return oneRow(res, err, "task "+id)
 }
 
-func (s *PGStore) SetAgentRepro(ctx context.Context, id string, repro answers.ReproAnswer) error {
+func (s *storeBase) SetAgentRepro(ctx context.Context, id string, repro answers.ReproAnswer) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET agent_repro_command = $2, agent_repro_in_test = $3, agent_not_reproduced = $4 WHERE id = $1`,
 		id, repro.Command, repro.InTest, repro.NotReproduced)
 	return oneRow(res, err, "task "+id)
@@ -2163,7 +2199,7 @@ func (s *PGStore) SetAgentRepro(ctx context.Context, id string, repro answers.Re
 // SetBrief stores task id's why line, summary and unchecked mark. The
 // console's card edit is its sole caller; oneRow answers ErrNotFound for
 // an unknown task.
-func (s *PGStore) SetBrief(ctx context.Context, id, why, summary string, unchecked bool) error {
+func (s *storeBase) SetBrief(ctx context.Context, id, why, summary string, unchecked bool) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET why = $2, summary = $3, brief_unchecked = $4 WHERE id = $1`, id, why, summary, unchecked)
 	return oneRow(res, err, "task "+id)
 }
@@ -2171,7 +2207,7 @@ func (s *PGStore) SetBrief(ctx context.Context, id, why, summary string, uncheck
 // SetObjective replaces task id's objective, which the next session's
 // brief reads. putOnToolCard (a tool-park card's objective) and the
 // console's card edit call it; oneRow answers ErrNotFound.
-func (s *PGStore) SetObjective(ctx context.Context, id, objective string) error {
+func (s *storeBase) SetObjective(ctx context.Context, id, objective string) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET objective = $2 WHERE id = $1`, id, objective)
 	return oneRow(res, err, "task "+id)
 }
@@ -2180,7 +2216,7 @@ func (s *PGStore) SetObjective(ctx context.Context, id, objective string) error 
 // (roadmap 210: the console's Fund action) and answers the budget before
 // and after the raise, the one statement both doing the raise and reading
 // what the audit row carries.
-func (s *PGStore) RaiseTaskBudget(ctx context.Context, id string, eur float64) (from, to float64, err error) {
+func (s *storeBase) RaiseTaskBudget(ctx context.Context, id string, eur float64) (from, to float64, err error) {
 	err = s.db.QueryRowContext(ctx,
 		`UPDATE tasks SET budget_eur = budget_eur + $2 WHERE id = $1
 		 RETURNING (budget_eur - $2::numeric)::float8, budget_eur::float8`,
@@ -2208,7 +2244,7 @@ func (e *CardCapError) Error() string {
 
 // commitRows runs write in one transaction and publishes the rows it
 // wrote once the transaction commits.
-func (s *PGStore) commitRows(ctx context.Context, write func(tx *sql.Tx) ([]Event, error)) error {
+func (s *storeBase) commitRows(ctx context.Context, write func(tx *sql.Tx) ([]Event, error)) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -2232,7 +2268,7 @@ func (s *PGStore) commitRows(ctx context.Context, write func(tx *sql.Tx) ([]Even
 // parallel raises never pass it (CardCapError): the card's own ceiling,
 // else ceiling, the caller's policy cap, 0 for none. No task:
 // ErrNotFound.
-func (s *PGStore) FundCard(ctx context.Context, id string, eur, ceiling float64, e Event) (from, to float64, err error) {
+func (s *storeBase) FundCard(ctx context.Context, id string, eur, ceiling float64, e Event) (from, to float64, err error) {
 	err = s.commitRows(ctx, func(tx *sql.Tx) ([]Event, error) {
 		var stored Event
 		from, to, stored, err = s.fundCard(ctx, tx, id, eur, ceiling, e)
@@ -2247,7 +2283,7 @@ func (s *PGStore) FundCard(ctx context.Context, id string, eur, ceiling float64,
 // fundCard is FundCard inside tx, which the caller commits before it
 // publishes stored. ceiling is the policy's, 0 for none: the card's own
 // ceiling, once set, takes its place.
-func (s *PGStore) fundCard(ctx context.Context, tx *sql.Tx, id string, eur, ceiling float64, e Event) (from, to float64, stored Event, err error) {
+func (s *storeBase) fundCard(ctx context.Context, tx *sql.Tx, id string, eur, ceiling float64, e Event) (from, to float64, stored Event, err error) {
 	// a NULL bound, no ceiling at all, holds no raise back
 	err = tx.QueryRowContext(ctx,
 		`UPDATE tasks SET budget_eur = budget_eur + $2 WHERE id = $1
@@ -2282,7 +2318,7 @@ func (s *PGStore) fundCard(ctx context.Context, tx *sql.Tx, id string, eur, ceil
 // the caller commits before it publishes stored. With runGrants the row
 // records d's sessions and agent time, which the card's run grants
 // itself, and the caps take neither. No task: ErrNotFound.
-func (s *PGStore) extendCard(ctx context.Context, tx *sql.Tx, id string, d policy.Draw, runGrants bool, e Event) (from, to float64, stored Event, err error) {
+func (s *storeBase) extendCard(ctx context.Context, tx *sql.Tx, id string, d policy.Draw, runGrants bool, e Event) (from, to float64, stored Event, err error) {
 	seconds := int64(d.AgentTime / time.Second)
 	sessions, raised := d.Sessions, seconds
 	if runGrants {
@@ -2316,7 +2352,7 @@ func (s *PGStore) extendCard(ctx context.Context, tx *sql.Tx, id string, d polic
 // count, and writes e as its card_funded row of 0 EUR naming the new
 // ceiling. A raise of no whole cent above zero is refused. No task:
 // ErrNotFound.
-func (s *PGStore) raiseCeiling(ctx context.Context, tx *sql.Tx, taskID string, eur, policyCeiling float64, e Event) (stored Event, err error) {
+func (s *storeBase) raiseCeiling(ctx context.Context, tx *sql.Tx, taskID string, eur, policyCeiling float64, e Event) (stored Event, err error) {
 	if math.IsNaN(eur) || math.IsInf(eur, 0) || Cents(eur) <= 0 {
 		return Event{}, fmt.Errorf("a raise of the ceiling by %v EUR is no amount above zero: raise it by at least 0.01 EUR", eur)
 	}
@@ -2342,7 +2378,7 @@ func (s *PGStore) raiseCeiling(ctx context.Context, tx *sql.Tx, taskID string, e
 // one transaction (drawCase), and answers whether it wrote a row: a draw
 // whose identity key a row holds already, a retry's after the commit,
 // writes none.
-func (s *PGStore) DrawCard(ctx context.Context, taskID string, d CaseDraw) (bool, error) {
+func (s *storeBase) DrawCard(ctx context.Context, taskID string, d CaseDraw) (bool, error) {
 	var wrote bool
 	err := s.commitRows(ctx, func(tx *sql.Tx) ([]Event, error) {
 		rows, err := s.drawCase(ctx, tx, taskID, d)
@@ -2397,7 +2433,7 @@ func (e *DrawBoundError) Error() string {
 // a draw that asks for some of it, and a draw of nothing fits. The human's draw takes the lock and is refused nothing. A
 // draw whose identity key a row holds already, a retry's after its commit,
 // writes no row and is refused nothing: its own row stands in the pool.
-func (s *PGStore) drawFits(ctx context.Context, tx *sql.Tx, taskID string, d CaseDraw) error {
+func (s *storeBase) drawFits(ctx context.Context, tx *sql.Tx, taskID string, d CaseDraw) error {
 	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext('pool:' || $1::text))`, d.Event.Repository); err != nil {
 		return err
 	}
@@ -2443,7 +2479,7 @@ func drawn(ctx context.Context, q rowQuerier, where string, args ...any) (policy
 // PoolDrawn is what repository's cards drew from the escalation pool in
 // the UTC calendar month of month, on every rung below a human's, since a
 // human's newest reset of the pool in that month.
-func (s *PGStore) PoolDrawn(ctx context.Context, repository string, month time.Time) (policy.Draw, error) {
+func (s *storeBase) PoolDrawn(ctx context.Context, repository string, month time.Time) (policy.Draw, error) {
 	return poolDrawn(ctx, s.db, repository, month)
 }
 
@@ -2454,7 +2490,7 @@ func poolDrawn(ctx context.Context, q rowQuerier, repository string, month time.
 // CardDrawn is what task taskID drew from the pool in its life on rungs 0
 // and 1, the draws its per-card bound counts. The rung is compared as
 // text: a card_created row's rung is a model rung's name.
-func (s *PGStore) CardDrawn(ctx context.Context, taskID string) (policy.Draw, error) {
+func (s *storeBase) CardDrawn(ctx context.Context, taskID string) (policy.Draw, error) {
 	return cardDrawn(ctx, s.db, taskID)
 }
 
@@ -2465,7 +2501,7 @@ func cardDrawn(ctx context.Context, q rowQuerier, taskID string) (policy.Draw, e
 // SetTaskAccent sets task id's accent colour; "" removes it (NULL). The
 // console's set-accent action is its sole caller; the value is one of
 // Accents or nothing, checked before the write.
-func (s *PGStore) SetTaskAccent(ctx context.Context, id, accent string) error {
+func (s *storeBase) SetTaskAccent(ctx context.Context, id, accent string) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET accent = NULLIF($2, '') WHERE id = $1`, id, accent)
 	return oneRow(res, err, "task "+id)
 }
@@ -2479,7 +2515,7 @@ func (s *PGStore) SetTaskAccent(ctx context.Context, id, accent string) error {
 // answers itself and false, with no ask written; a plan's card whose key
 // already has its row answers that row and false, with no second ask.
 // Otherwise it inserts t.
-func (s *PGStore) CreateHumanCard(ctx context.Context, t Task, ask HumanAsk) (Task, bool, error) {
+func (s *storeBase) CreateHumanCard(ctx context.Context, t Task, ask HumanAsk) (Task, bool, error) {
 	t.Kind, t.Status = "human", HumanCardStatus(t.Source)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -2538,7 +2574,7 @@ func (s *PGStore) CreateHumanCard(ctx context.Context, t Task, ask HumanAsk) (Ta
 // DeliverySeen reports whether webhook delivery id was recorded. The
 // intake's webhook entry is its sole caller: a seen delivery is not
 // handled twice.
-func (s *PGStore) DeliverySeen(ctx context.Context, id string) (bool, error) {
+func (s *storeBase) DeliverySeen(ctx context.Context, id string) (bool, error) {
 	var seen bool
 	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM webhook_deliveries WHERE id = $1)`, id).Scan(&seen)
 	return seen, err
@@ -2547,7 +2583,7 @@ func (s *PGStore) DeliverySeen(ctx context.Context, id string) (bool, error) {
 // RecordDelivery records webhook delivery id seen; ON CONFLICT DO
 // NOTHING makes the re-handle a no-op. The intake's webhook entry, after
 // a delivery passes, is its sole caller.
-func (s *PGStore) RecordDelivery(ctx context.Context, id string) error {
+func (s *storeBase) RecordDelivery(ctx context.Context, id string) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO webhook_deliveries (id) VALUES ($1) ON CONFLICT DO NOTHING`, id)
 	return err
 }
@@ -2555,7 +2591,7 @@ func (s *PGStore) RecordDelivery(ctx context.Context, id string) error {
 // PruneDeliveries drops delivery stamps older than age, keeping the
 // delivery table a dedup window, not a log. HealPass, the temporal
 // heal pass, is its sole caller.
-func (s *PGStore) PruneDeliveries(ctx context.Context, age time.Duration) error {
+func (s *storeBase) PruneDeliveries(ctx context.Context, age time.Duration) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM webhook_deliveries WHERE received_at < now() - make_interval(secs => $1)`, age.Seconds())
 	return err
 }
@@ -2563,17 +2599,17 @@ func (s *PGStore) PruneDeliveries(ctx context.Context, age time.Duration) error 
 // CloudResources is the cloud resource registry on the same database:
 // factoryd's mains hand it to the cloud commissioners, the retention
 // pass and the resource tools.
-func (s *PGStore) CloudResources() cloudres.PG { return cloudres.PG{DB: s.db} }
+func (s *storeBase) CloudResources() cloudres.PG { return cloudres.PG{DB: s.db} }
 
 // Close releases the database connection pool. factoryd's mains defer
 // it at boot, after OpenStore and a failed migration too.
-func (s *PGStore) Close() error {
+func (s *storeBase) Close() error {
 	return s.db.Close()
 }
 
 // Ping checks database connectivity for readiness probing: factoryd's
 // health endpoint is its sole caller.
-func (s *PGStore) Ping(ctx context.Context) error {
+func (s *storeBase) Ping(ctx context.Context) error {
 	return s.db.PingContext(ctx)
 }
 
@@ -2604,7 +2640,7 @@ const (
 // from. The runner's SetState and every status change of the gates, the
 // queues, the intake's ends and the heal passes call it. A card ends
 // closed through EndClosed alone, which stores why.
-func (s *PGStore) TransitionTask(ctx context.Context, id string, from []string, to string) error {
+func (s *storeBase) TransitionTask(ctx context.Context, id string, from []string, to string) error {
 	if to == "closed" {
 		return fmt.Errorf("task %s: a card ends closed through EndClosed, which stores why it closed", id)
 	}
@@ -2620,7 +2656,7 @@ func (s *PGStore) TransitionTask(ctx context.Context, id string, from []string, 
 
 // EndClosed moves task id from one of from to closed, as TransitionTask
 // moves it, and stores reason, why it closed, as its closing reason.
-func (s *PGStore) EndClosed(ctx context.Context, id string, from []string, reason string) error {
+func (s *storeBase) EndClosed(ctx context.Context, id string, from []string, reason string) error {
 	changed, err := s.changeStatus(ctx, transitionSet+`, closing_reason = $4`, transitionWhere, id, "closed", from, reason)
 	if err == nil && !changed {
 		err = fmt.Errorf("task %s: %w", id, kernel.ErrNotFound)
@@ -2633,7 +2669,7 @@ func (s *PGStore) EndClosed(ctx context.Context, id string, from []string, reaso
 
 // CloseTask moves task id from one of from to closing, as TransitionTask
 // does, and stores final and reason with the move.
-func (s *PGStore) CloseTask(ctx context.Context, id string, from []string, final, reason string) error {
+func (s *storeBase) CloseTask(ctx context.Context, id string, from []string, final, reason string) error {
 	changed, err := s.changeStatus(ctx, transitionSet+`, closing_final = $4, closing_reason = $5`, transitionWhere, id, "closing", from, final, reason)
 	if err == nil && !changed {
 		err = fmt.Errorf("task %s: %w", id, kernel.ErrNotFound)
@@ -2648,7 +2684,7 @@ func (s *PGStore) CloseTask(ctx context.Context, id string, from []string, final
 // since it entered it; a final card keeps its last gate — the WHERE
 // refuses done, failed and closed. SetState, the merge queue, the gate
 // watchers and the gates' approval paths call it.
-func (s *PGStore) SetGate(ctx context.Context, id, gate string, since time.Time) error {
+func (s *storeBase) SetGate(ctx context.Context, id, gate string, since time.Time) error {
 	_, err := s.changeStatus(ctx, `gate = $2, gate_since = $3`,
 		`id = $1 AND status NOT IN ('done', 'failed', 'closed')`, id, gate, since)
 	return err
@@ -2660,7 +2696,7 @@ func (s *PGStore) SetGate(ctx context.Context, id, gate string, since time.Time)
 // admission. SetState, on a move to running or a queued card's move to
 // in review, and AdmitResume's grant are its callers; a card outside the
 // startable set answers ErrNotFound.
-func (s *PGStore) MarkStarted(ctx context.Context, id string) error {
+func (s *storeBase) MarkStarted(ctx context.Context, id string) error {
 	changed, err := s.changeStatus(ctx, `status = 'running', resumed_at = NULL, queue_reason = '', queue_since = NULL`,
 		`id = $1 AND status IN ('queued', 'waiting-deps', 'running', 'in-review', 'waiting-human', 'waiting-poster', 'waiting-image')`, id)
 	if err == nil && !changed {
@@ -2674,7 +2710,7 @@ func (s *PGStore) MarkStarted(ctx context.Context, id string) error {
 // write, so no refusal lands between the two. A card a hold took since
 // admit read it is stamped not: errHeld. admit, the bound's admission
 // pass, is its sole caller.
-func (s *PGStore) SetAdmitted(ctx context.Context, id string) error {
+func (s *storeBase) SetAdmitted(ctx context.Context, id string) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET admitted_at = now(), queue_reason = '', queue_since = NULL WHERE id = $1 AND admitted_at IS NULL AND hold_at IS NULL`, id)
 	if err != nil {
 		return err
@@ -2694,7 +2730,7 @@ func (s *PGStore) SetAdmitted(ctx context.Context, id string) error {
 // planning run, or in waiting-deps on a dependency that has not ended. A
 // hold it holds already is replaced.
 // False: the card is in no such state.
-func (s *PGStore) SetCardHold(ctx context.Context, id string, h CardHold) (bool, error) {
+func (s *storeBase) SetCardHold(ctx context.Context, id string, h CardHold) (bool, error) {
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET hold_at = $2, hold_by = $3, hold_reason = $4, hold_release = NULLIF($5, '')
 		WHERE id = $1 AND `+boundCards+` AND (status = 'queued' AND admitted_at IS NULL AND resumed_at IS NULL
 		OR status = 'queued' AND resumed_at IS NOT NULL AND track <> 'plan'
@@ -2711,7 +2747,7 @@ func (s *PGStore) SetCardHold(ctx context.Context, id string, h CardHold) (bool,
 // EndCardHold ends card id's hold while it holds the card (Held): any
 // hold for release "", else only one whose release card is release.
 // False: no such hold holds it.
-func (s *PGStore) EndCardHold(ctx context.Context, id, release string) (bool, error) {
+func (s *storeBase) EndCardHold(ctx context.Context, id, release string) (bool, error) {
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET hold_at = NULL, hold_by = '', hold_reason = '', hold_release = NULL
 		WHERE id = $1 AND hold_at IS NOT NULL AND status <> ALL($3) AND ($2 = '' OR hold_release = $2)`, id, release, FinalStatuses)
 	if err != nil {
@@ -2721,7 +2757,7 @@ func (s *PGStore) EndCardHold(ctx context.Context, id, release string) (bool, er
 	return n > 0, err
 }
 
-func (s *PGStore) HeldOn(ctx context.Context, release string) ([]Task, error) {
+func (s *storeBase) HeldOn(ctx context.Context, release string) ([]Task, error) {
 	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks WHERE hold_release = $1 AND hold_at IS NOT NULL AND status <> ALL($2) ORDER BY id`, release, FinalStatuses)
 }
 
@@ -2730,14 +2766,14 @@ func (s *PGStore) HeldOn(ctx context.Context, release string) ([]Task, error) {
 // a node (reason a NodeWaitReason line), goes queued with its reason, its first wait's time kept. A queued
 // card that never resumed (admitted, its workflow not yet running) takes
 // none.
-func (s *PGStore) SetResumeWait(ctx context.Context, id, reason string, now time.Time) (bool, error) {
+func (s *storeBase) SetResumeWait(ctx context.Context, id, reason string, now time.Time) (bool, error) {
 	return s.changeStatus(ctx, `status = 'queued', resumed_at = COALESCE(resumed_at, $3::timestamptz), queue_reason = $2, queue_since = COALESCE(resumed_at, $3::timestamptz)`,
 		`id = $1 AND (status IN ('waiting-deps', 'in-review', 'waiting-human', 'waiting-poster', 'waiting-image') OR status = 'queued' AND resumed_at IS NOT NULL OR status = 'running' AND (hold_at IS NOT NULL OR starts_with($2, $4)))`, id, reason, now, NodeWaitReason)
 }
 
 // ResumeWaiters lists repository's bound cards waiting queued to resume,
 // the oldest resumption first; repository "" lists every project's.
-func (s *PGStore) ResumeWaiters(ctx context.Context, repository string) ([]Task, error) {
+func (s *storeBase) ResumeWaiters(ctx context.Context, repository string) ([]Task, error) {
 	return s.tasks(ctx, `SELECT `+taskColumns+`
 		FROM tasks WHERE ($1 = '' OR repository = $1) AND `+boundCards+` AND status = 'queued' AND resumed_at IS NOT NULL
 		ORDER BY resumed_at, id`, repository) // #nosec G202 -- boundCards is built from constants
@@ -2750,7 +2786,7 @@ func (s *PGStore) ResumeWaiters(ctx context.Context, repository string) ([]Task,
 // the minute's admissions keep the first time. An admitted card takes
 // none: a refusal read before another admission took the card must not
 // mark it, since nothing clears it after.
-func (s *PGStore) SetQueueReason(ctx context.Context, id, reason string, now time.Time) error {
+func (s *storeBase) SetQueueReason(ctx context.Context, id, reason string, now time.Time) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE tasks SET queue_reason = $2, queue_since = CASE
 		WHEN starts_with(queue_reason, $4) AND starts_with($2, $4) THEN queue_since ELSE $3::timestamptz END
 		WHERE id = $1 AND queue_reason <> $2 AND admitted_at IS NULL`, id, reason, now, WorkBoundReason)
@@ -2761,7 +2797,7 @@ func (s *PGStore) SetQueueReason(ctx context.Context, id, reason string, now tim
 // admitted after since, when its wait for a slot began, that the queue
 // puts after t: one filed later, or any when t is a resumed card, which
 // the queue serves first; 0 for none.
-func (s *PGStore) PassedOver(ctx context.Context, t Task, since time.Time) (int64, error) {
+func (s *storeBase) PassedOver(ctx context.Context, t Task, since time.Time) (int64, error) {
 	var issue int64
 	err := s.db.QueryRowContext(ctx, `SELECT COALESCE((SELECT issue_number FROM tasks WHERE repository = $1 AND id <> $2 AND `+slotCards+` AND admitted_at > $3
 		AND ($4 OR (created_at, issue_number, id) > ($5, $6, $2)) ORDER BY admitted_at LIMIT 1), 0)`,
@@ -2776,13 +2812,13 @@ func (s *PGStore) PassedOver(ctx context.Context, t Task, since time.Time) (int6
 // card). A card waiting on a dependency or on a human's approval holds
 // none. admit, the bound's entry, is its sole caller; unbound cards (a
 // roll, a factory pull request) never count.
-func (s *PGStore) CountAdmitted(ctx context.Context, repository string) (int, error) {
+func (s *storeBase) CountAdmitted(ctx context.Context, repository string) (int, error) {
 	var n int
 	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM tasks WHERE ($1 = '' OR repository = $1) AND `+holdsSlotSQL, repository, GateApproval).Scan(&n) // #nosec G202 -- holdsSlotSQL is built from constants
 	return n, err
 }
 
-func (s *PGStore) SlotHolders(ctx context.Context) ([]Task, error) {
+func (s *storeBase) SlotHolders(ctx context.Context) ([]Task, error) {
 	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks WHERE ($1 = '' OR repository = $1) AND `+holdsSlotSQL+` ORDER BY created_at, id`, "", GateApproval) // #nosec G202 -- the columns and holdsSlotSQL are built from constants
 }
 
@@ -2798,7 +2834,7 @@ var holdsSlotSQL = slotCards + `
 // A card with no issue, half filed by a plan (its row first, its issue
 // last), waits for its issue: it holds no slot. pullQueued, the bound's
 // admission pass, is its sole caller.
-func (s *PGStore) ListQueuedByRepository(ctx context.Context, repository string) ([]Task, error) {
+func (s *storeBase) ListQueuedByRepository(ctx context.Context, repository string) ([]Task, error) {
 	return s.tasks(ctx, `SELECT `+taskColumns+`
 		FROM tasks WHERE repository = $1 AND `+boundCards+` AND status = 'queued' AND issue_number > 0 AND resumed_at IS NULL
 		ORDER BY created_at, issue_number, id`, repository) // #nosec G202 -- boundCards is built from constants
@@ -2808,7 +2844,7 @@ func (s *PGStore) ListQueuedByRepository(ctx context.Context, repository string)
 // task_status event — status and gate after it, by factoryd — so the console's stream
 // carries it; no row matched answers false. TransitionTask, MarkStarted, SetGate and
 // the heal's lane moves call it; a no-change update records nothing, a failed record never fails it.
-func (s *PGStore) changeStatus(ctx context.Context, set, where string, args ...any) (bool, error) {
+func (s *storeBase) changeStatus(ctx context.Context, set, where string, args ...any) (bool, error) {
 	events, changed, err := changeStatusOn(ctx, s.db, set, where, args...)
 	s.recordStatus(ctx, events)
 	return changed, err
@@ -2847,7 +2883,7 @@ func changeStatusOn(ctx context.Context, q rowQuerier, set, where string, args .
 
 // recordStatus writes changeStatusOn's events through Record. A failed
 // write is logged, never returned: the status change stands.
-func (s *PGStore) recordStatus(ctx context.Context, events []Event) {
+func (s *storeBase) recordStatus(ctx context.Context, events []Event) {
 	for _, e := range events {
 		if _, err := s.Record(ctx, e); err != nil {
 			log.Printf("task %s: event %s: %v", e.TaskID, e.Kind, err)
@@ -2859,7 +2895,7 @@ func (s *PGStore) recordStatus(ctx context.Context, events []Event) {
 // then id: the heal pass's sweeps and stale scans, the schema sync's
 // close pass, the merge queue's review and the answer path's
 // waiting-human scan read it.
-func (s *PGStore) ListTasksByStatus(ctx context.Context, status string) ([]Task, error) {
+func (s *storeBase) ListTasksByStatus(ctx context.Context, status string) ([]Task, error) {
 	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks WHERE status = $1 ORDER BY priority DESC, id`, status)
 }
 
@@ -2867,7 +2903,7 @@ func (s *PGStore) ListTasksByStatus(ctx context.Context, status string) ([]Task,
 // every task-list read here and in the other store files (revert,
 // release, project, mirror, chainpoll, toolpark) goes through it. No
 // rows answer nil, not an empty slice.
-func (s *PGStore) tasks(ctx context.Context, query string, args ...any) ([]Task, error) {
+func (s *storeBase) tasks(ctx context.Context, query string, args ...any) ([]Task, error) {
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -2888,7 +2924,7 @@ func (s *PGStore) tasks(ctx context.Context, query string, args ...any) ([]Task,
 // within, on the store's clock, with no open model hold — a call still
 // streaming books its own cost — oldest finish first. Completion's
 // settle pass is its sole caller.
-func (s *PGStore) RecentlyFinishedTasks(ctx context.Context, within time.Duration) ([]string, error) {
+func (s *storeBase) RecentlyFinishedTasks(ctx context.Context, within time.Duration) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT id FROM tasks WHERE status IN ('done', 'failed', 'closed') AND finished_at > now() - make_interval(secs => $1)
 		 AND NOT EXISTS (SELECT 1 FROM holds WHERE holds.task_id = tasks.id AND holds.kind = $2)
@@ -2915,7 +2951,7 @@ const settleEpsilon = 1e-9
 // lock the raise over its model and settlement rows — never against spent_eur, which
 // carries tool rows — is booked as a litellm settlement row and spent_eur follows the
 // ledger. Completion's settle pass is its sole caller; below a nano-euro, nothing.
-func (s *PGStore) SettleSpend(ctx context.Context, id string, reported float64) (bool, error) {
+func (s *storeBase) SettleSpend(ctx context.Context, id string, reported float64) (bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
@@ -2951,7 +2987,7 @@ func (s *PGStore) SettleSpend(ctx context.Context, id string, reported float64) 
 // UnsettledTasks lists tasks that finished at least olderThan ago, on
 // the store's clock, still without a final settlement and no open model
 // hold, oldest finish first. Completion's settle pass is its sole caller.
-func (s *PGStore) UnsettledTasks(ctx context.Context, olderThan time.Duration) ([]string, error) {
+func (s *storeBase) UnsettledTasks(ctx context.Context, olderThan time.Duration) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT id FROM tasks WHERE status IN ('done', 'failed', 'closed') AND settled_at IS NULL
 		 AND finished_at <= now() - make_interval(secs => $1)
@@ -2976,7 +3012,7 @@ func (s *PGStore) UnsettledTasks(ctx context.Context, olderThan time.Duration) (
 // as well as up: under a row lock only an unsettled task
 // gets, the delta both ways is booked on the task's own finish day and
 // the task marked settled. Completion's settle pass is its sole caller.
-func (s *PGStore) SettleSpendFinal(ctx context.Context, id string, reported float64) (bool, error) {
+func (s *storeBase) SettleSpendFinal(ctx context.Context, id string, reported float64) (bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
@@ -3046,7 +3082,7 @@ func oneRow(res sql.Result, err error, what string) error {
 // start, is its sole caller; a session factoryd adopts after a restart
 // inserts no row and keeps its filing. A fresh session's restart state is
 // "{}", never NULL (the column refuses it).
-func (s *PGStore) InsertSession(ctx context.Context, sess Session) error {
+func (s *storeBase) InsertSession(ctx context.Context, sess Session) error {
 	findings, err := toJSON(sess.Findings)
 	if err != nil {
 		return err
@@ -3094,7 +3130,7 @@ func scanSession(row interface{ Scan(...any) error }) (Session, error) {
 // Session reads session id of a task, ok false when there is none. The
 // gateway's cloud commissioning tool is its sole caller: it names the
 // session on the reservation row.
-func (s *PGStore) Session(ctx context.Context, id string) (Session, bool, error) {
+func (s *storeBase) Session(ctx context.Context, id string) (Session, bool, error) {
 	sess, err := scanSession(s.db.QueryRowContext(ctx, `SELECT `+sessionColumns+` FROM sessions WHERE id = $1`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Session{}, false, nil
@@ -3108,7 +3144,7 @@ func (s *PGStore) Session(ctx context.Context, id string) (Session, bool, error)
 // RecentSessions are task taskID's newest n sessions created strictly
 // before before, newest first. The runner's lastToolRefusal and a
 // replan's oldCardText read them.
-func (s *PGStore) RecentSessions(ctx context.Context, taskID string, before time.Time, n int) ([]Session, error) {
+func (s *storeBase) RecentSessions(ctx context.Context, taskID string, before time.Time, n int) ([]Session, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+sessionColumns+` FROM sessions WHERE task_id = $1 AND created_at < $2 ORDER BY created_at DESC LIMIT $3`,
 		taskID, before, n)
 	if err != nil {
@@ -3129,7 +3165,7 @@ func (s *PGStore) RecentSessions(ctx context.Context, taskID string, before time
 // UpdateSession overwrites session id's findings and restart state with
 // the recorder's snapshot. SessionRecorder's Snapshot is its sole
 // caller; oneRow answers ErrNotFound when the session has no row.
-func (s *PGStore) UpdateSession(ctx context.Context, id string, findings []string, restartState []byte) error {
+func (s *storeBase) UpdateSession(ctx context.Context, id string, findings []string, restartState []byte) error {
 	fb, err := toJSON(findings)
 	if err != nil {
 		return err
@@ -3143,7 +3179,7 @@ func (s *PGStore) UpdateSession(ctx context.Context, id string, findings []strin
 // SetTaskRisk records the risk class GatePolicy gave the task's pull
 // request; GatePolicy itself is the sole caller. oneRow answers
 // ErrNotFound when the task has no row.
-func (s *PGStore) SetTaskRisk(ctx context.Context, id, class string) error {
+func (s *storeBase) SetTaskRisk(ctx context.Context, id, class string) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET risk_class = $2 WHERE id = $1`, id, class)
 	return oneRow(res, err, "task "+id)
 }
@@ -3152,7 +3188,7 @@ func (s *PGStore) SetTaskRisk(ctx context.Context, id, class string) error {
 // filed an alert card's task (alert-precheck, roadmap 181 item 3.12).
 // It has no caller today, cmd and tests included: an alert's
 // fingerprint rides the insert (intake_signozwebhook.go), never a later write.
-func (s *PGStore) SetTaskAlertFingerprint(ctx context.Context, id, fingerprint string) error {
+func (s *storeBase) SetTaskAlertFingerprint(ctx context.Context, id, fingerprint string) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET alert_fingerprint = $2 WHERE id = $1`, id, fingerprint)
 	return oneRow(res, err, "task "+id)
 }
@@ -3161,7 +3197,7 @@ func (s *PGStore) SetTaskAlertFingerprint(ctx context.Context, id, fingerprint s
 // stands (WHERE merge_commit is empty), so a repeat — the merge queue, the merge
 // webhook and cardMerged may pass a merged card twice — changes nothing and reports
 // no error. A zero-row update with no task earns a log line, not silence.
-func (s *PGStore) SetTaskMergeCommit(ctx context.Context, id, commit string) error {
+func (s *storeBase) SetTaskMergeCommit(ctx context.Context, id, commit string) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET merge_commit = $2 WHERE id = $1 AND merge_commit = ''`, id, commit)
 	if err != nil {
 		return err
@@ -3187,7 +3223,7 @@ const supersededNote = "superseded by a newer request"
 // plan kind as superseded (a retry, a new head, a new revision), and
 // resolves a superseded merge request's case.
 // RequestApproval, RequestPlan and the verdict's gap question call it.
-func (s *PGStore) OpenApproval(ctx context.Context, a ApprovalRequest) (int64, error) {
+func (s *storeBase) OpenApproval(ctx context.Context, a ApprovalRequest) (int64, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
@@ -3224,7 +3260,7 @@ func (s *PGStore) OpenApproval(ctx context.Context, a ApprovalRequest) (int64, e
 // plan's criteria request it decided; with none decided it ends no case. The gates' merges and refusals, the plan's
 // denials, a switch to plan and the verdict's criteria grants call it;
 // nothing pending is a no-op, no error.
-func (s *PGStore) ResolveApprovals(ctx context.Context, taskID, kind, status, by, note string) error {
+func (s *storeBase) ResolveApprovals(ctx context.Context, taskID, kind, status, by, note string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -3257,7 +3293,7 @@ func (s *PGStore) ResolveApprovals(ctx context.Context, taskID, kind, status, by
 // the merge case its decision ended back at the human with reason. The
 // gates' decide-and-signal path is its sole caller, undoing its decision
 // when the signal fails; it decides no guard — any row goes back.
-func (s *PGStore) UndecideApproval(ctx context.Context, id int64, reason string) error {
+func (s *storeBase) UndecideApproval(ctx context.Context, id int64, reason string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -3278,7 +3314,7 @@ func (s *PGStore) UndecideApproval(ctx context.Context, id int64, reason string)
 // effect (a refused or failed merge) — and a merge request's case with
 // it; a denied one stays denied. The gates' merge refusal note is its
 // sole caller.
-func (s *PGStore) ReopenApproval(ctx context.Context, taskID, kind, note string) error {
+func (s *storeBase) ReopenApproval(ctx context.Context, taskID, kind, note string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -3305,7 +3341,7 @@ func (s *PGStore) ReopenApproval(ctx context.Context, taskID, kind, note string)
 // console, or the gates' decide-and-signal pass. ErrNotFound when no
 // such request is pending; a criteria request's denial by anyone but a
 // person is ErrNotPerson.
-func (s *PGStore) DecideApproval(ctx context.Context, id int64, kind, status, by, note string) error {
+func (s *storeBase) DecideApproval(ctx context.Context, id int64, kind, status, by, note string) error {
 	if status == "denied" && slices.Contains(criteriaKinds, kind) && !isPerson(by) {
 		return ErrNotPerson
 	}
@@ -3335,7 +3371,7 @@ func (s *PGStore) DecideApproval(ctx context.Context, id int64, kind, status, by
 // ApprovalRequests lists the requests in status, oldest first (by id):
 // the console's board, chat and answer pages and factoryd's senders,
 // gates and plan passes read them. Rows are read whole, spec included.
-func (s *PGStore) ApprovalRequests(ctx context.Context, status string) ([]ApprovalRequest, error) {
+func (s *storeBase) ApprovalRequests(ctx context.Context, status string) ([]ApprovalRequest, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+approvalColumns+` FROM approval_requests WHERE status = $1 ORDER BY id`, status)
 	if err != nil {
 		return nil, err
@@ -3355,7 +3391,7 @@ func (s *PGStore) ApprovalRequests(ctx context.Context, status string) ([]Approv
 // NewestApproval is task taskID's newest request of kind, whatever its
 // status; false when it has none. The merge hold reads the request a
 // press decided.
-func (s *PGStore) NewestApproval(ctx context.Context, taskID, kind string) (ApprovalRequest, bool, error) {
+func (s *storeBase) NewestApproval(ctx context.Context, taskID, kind string) (ApprovalRequest, bool, error) {
 	a, err := scanApproval(s.db.QueryRowContext(ctx, `SELECT `+approvalColumns+` FROM approval_requests
 		WHERE task_id = $1 AND kind = $2 ORDER BY id DESC LIMIT 1`, taskID, kind))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -3382,7 +3418,7 @@ func scanApproval(row interface{ Scan(...any) error }) (ApprovalRequest, error) 
 // RollRecorded reports whether a roll of sha on image is recorded. The
 // roll watcher's judge, before it measures a deployment's changes, is
 // its sole caller; the EXISTS read answers false for an unseen pair.
-func (s *PGStore) RollRecorded(ctx context.Context, sha, image string) (bool, error) {
+func (s *storeBase) RollRecorded(ctx context.Context, sha, image string) (bool, error) {
 	var found bool
 	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM rolls WHERE sha = $1 AND image = $2)`, sha, image).Scan(&found)
 	return found, err
@@ -3391,7 +3427,7 @@ func (s *PGStore) RollRecorded(ctx context.Context, sha, image string) (bool, er
 // RecordRoll records r and answers whether it wrote a row: the (sha,
 // image) conflict clause makes a re-measured roll one row. The roll
 // watcher's measure is its sole caller.
-func (s *PGStore) RecordRoll(ctx context.Context, r Roll) (bool, error) {
+func (s *storeBase) RecordRoll(ctx context.Context, r Roll) (bool, error) {
 	res, err := s.db.ExecContext(ctx, `INSERT INTO rolls (sha, image, deployment, pushed_at, applied_at, live_at) VALUES ($1, $2, $3, $4, $5, $6)
 		ON CONFLICT (sha, image) DO NOTHING`, r.SHA, r.Image, r.Deployment, r.PushedAt, r.AppliedAt, r.LiveAt)
 	if err != nil {
@@ -3405,7 +3441,7 @@ func (s *PGStore) RecordRoll(ctx context.Context, r Roll) (bool, error) {
 // tree its digest pins last rolled from, the one live when an alert on it
 // fires (roadmap 194). reproBase, the alert intake, is its sole caller;
 // ok false when no roll of it is recorded.
-func (s *PGStore) DeployedCommit(ctx context.Context, deployment string) (string, bool, error) {
+func (s *storeBase) DeployedCommit(ctx context.Context, deployment string) (string, bool, error) {
 	var sha string
 	err := s.db.QueryRowContext(ctx,
 		`SELECT sha FROM rolls WHERE deployment = $1 ORDER BY live_at DESC, applied_at DESC, pushed_at DESC, sha LIMIT 1`,
@@ -3422,7 +3458,7 @@ func (s *PGStore) DeployedCommit(ctx context.Context, deployment string) (string
 // CountQueue counts repository's queued cards not yet admitted (roadmap
 // 239's queue cap): a card past its start counts in no queue, whatever
 // its wait. QueueRefusal, the ready check, and the roadmap refill call it.
-func (s *PGStore) CountQueue(ctx context.Context, repository string) (int, error) {
+func (s *storeBase) CountQueue(ctx context.Context, repository string) (int, error) {
 	var n int
 	err := s.db.QueryRowContext(ctx, `
 		SELECT count(*) FROM tasks
@@ -3435,7 +3471,7 @@ func (s *PGStore) CountQueue(ctx context.Context, repository string) (int, error
 // gateway booked beyond its hold (COST OVER HOLD), nil for none.
 // RunSession's end and the report session's end read it, for the share
 // the card's budget must carry.
-func (s *PGStore) OverHoldCall(ctx context.Context, taskID string, since time.Time) (*OverHoldCall, error) {
+func (s *storeBase) OverHoldCall(ctx context.Context, taskID string, since time.Time) (*OverHoldCall, error) {
 	var c OverHoldCall
 	err := s.db.QueryRowContext(ctx,
 		`SELECT model_alias, prompt_tokens, cached_tokens, output_tokens, COALESCE(output_limit, 0), COALESCE(hold_eur, 0)::float8, COALESCE(call_cost_eur, 0)::float8

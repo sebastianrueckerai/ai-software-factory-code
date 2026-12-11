@@ -61,10 +61,13 @@ type QueuePause struct {
 	Reverts             []string
 }
 
+// rollStore is the roll part's store: its SQL on the base's pool.
+type rollStore struct{ *storeBase }
+
 // PauseQueue writes the project's pause; a pause that stands, a re-run's,
 // takes p's run and card and keeps its since. A plan's pause stands as it
 // is, and the answer is false: nothing was written.
-func (s *PGStore) PauseQueue(ctx context.Context, p QueuePause) (bool, error) {
+func (s *rollStore) PauseQueue(ctx context.Context, p QueuePause) (bool, error) {
 	res, err := s.db.ExecContext(ctx, `INSERT INTO queue_pauses (project, run_id, sha, since, fix_task) VALUES ($1, $2, $3, $4, $5)
 		ON CONFLICT (project) DO UPDATE SET run_id = EXCLUDED.run_id, sha = EXCLUDED.sha, fix_task = EXCLUDED.fix_task
 		WHERE queue_pauses.plan = ''`,
@@ -78,7 +81,7 @@ func (s *PGStore) PauseQueue(ctx context.Context, p QueuePause) (bool, error) {
 
 // PauseQueueForRevert pauses the project's queue for a plan's group revert.
 // It answers false when a pause stands, whatever its kind.
-func (s *PGStore) PauseQueueForRevert(ctx context.Context, p QueuePause) (bool, error) {
+func (s *rollStore) PauseQueueForRevert(ctx context.Context, p QueuePause) (bool, error) {
 	reverts, err := json.Marshal(append([]string{}, p.Reverts...))
 	if err != nil {
 		return false, err
@@ -111,7 +114,7 @@ func scanQueuePause(row rowScanner) (QueuePause, error) {
 	return p, nil
 }
 
-func (s *PGStore) QueuePause(ctx context.Context, project string) (QueuePause, bool, error) {
+func (s *rollStore) QueuePause(ctx context.Context, project string) (QueuePause, bool, error) {
 	p, err := scanQueuePause(s.db.QueryRowContext(ctx, `SELECT `+queuePauseColumns+` FROM queue_pauses WHERE project = $1`, project))
 	if errors.Is(err, sql.ErrNoRows) {
 		return QueuePause{}, false, nil
@@ -120,7 +123,7 @@ func (s *PGStore) QueuePause(ctx context.Context, project string) (QueuePause, b
 }
 
 // PlanQueuePauses are the pauses that name a plan, in project order.
-func (s *PGStore) PlanQueuePauses(ctx context.Context) ([]QueuePause, error) {
+func (s *rollStore) PlanQueuePauses(ctx context.Context) ([]QueuePause, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+queuePauseColumns+` FROM queue_pauses WHERE plan <> '' ORDER BY project`)
 	if err != nil {
 		return nil, err
@@ -137,17 +140,17 @@ func (s *PGStore) PlanQueuePauses(ctx context.Context) ([]QueuePause, error) {
 	return out, rows.Err()
 }
 
-func (s *PGStore) SetQueuePauseRevert(ctx context.Context, project, taskID string) error {
+func (s *rollStore) SetQueuePauseRevert(ctx context.Context, project, taskID string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE queue_pauses SET revert_task = $2 WHERE project = $1`, project, taskID)
 	return err
 }
 
-func (s *PGStore) ClearQueuePause(ctx context.Context, project string) error {
+func (s *rollStore) ClearQueuePause(ctx context.Context, project string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM queue_pauses WHERE project = $1`, project)
 	return err
 }
 
-func (s *PGStore) ClearRevertPause(ctx context.Context, project, revertTask string) error {
+func (s *rollStore) ClearRevertPause(ctx context.Context, project, revertTask string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM queue_pauses WHERE project = $1 AND revert_task = $2`, project, revertTask)
 	return err
 }

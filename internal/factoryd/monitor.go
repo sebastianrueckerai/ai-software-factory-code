@@ -455,7 +455,7 @@ func digestHeadCommit(d CardDigest) string {
 // MonitorEvents are the events of kinds past the monitor's cursor and past
 // after, oldest first, at most limit. The first read plants the cursor at
 // the newest event, so no history raises a flag.
-func (s *PGStore) MonitorEvents(ctx context.Context, after int64, kinds []string, limit int) ([]Event, error) {
+func (s *storeBase) MonitorEvents(ctx context.Context, after int64, kinds []string, limit int) ([]Event, error) {
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO monitor_cursor (event_id) SELECT coalesce(max(id), 0) FROM events
 		ON CONFLICT DO NOTHING`); err != nil {
 		return nil, err
@@ -465,7 +465,7 @@ func (s *PGStore) MonitorEvents(ctx context.Context, after int64, kinds []string
 }
 
 // SetMonitorCursor moves the monitor's cursor to eventID, never back.
-func (s *PGStore) SetMonitorCursor(ctx context.Context, eventID int64) error {
+func (s *storeBase) SetMonitorCursor(ctx context.Context, eventID int64) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE monitor_cursor SET event_id = greatest(event_id, $1)`, eventID)
 	return err
 }
@@ -474,7 +474,7 @@ func (s *PGStore) SetMonitorCursor(ctx context.Context, eventID int64) error {
 // flag's case, distinct, and no chat card's: the sweep reads each, so a
 // flag whose condition cleared with no event left on the card — its
 // issue closed on the forge with no row — still withdraws.
-func (s *PGStore) FlaggedEnds(ctx context.Context) ([]string, error) {
+func (s *storeBase) FlaggedEnds(ctx context.Context) ([]string, error) {
 	return queryAll(ctx, s.db, `SELECT c.task_id FROM cases c JOIN tasks t ON t.id = c.task_id
 		WHERE c.kind = $1 AND c.status IN `+caseLiveStatuses+` AND t.status = ANY($2) AND t.kind <> $3
 		GROUP BY c.task_id ORDER BY c.task_id`,

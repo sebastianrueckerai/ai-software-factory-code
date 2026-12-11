@@ -227,7 +227,7 @@ type CaseDesk struct {
 }
 
 // CaseDesk reads repository's CaseDesk.
-func (s *PGStore) CaseDesk(ctx context.Context, repository string) (CaseDesk, error) {
+func (s *digestStore) CaseDesk(ctx context.Context, repository string) (CaseDesk, error) {
 	var d CaseDesk
 	var err error
 	if d.Cases, err = s.OpenCasesIn(ctx, repository); err != nil {
@@ -242,7 +242,7 @@ func (s *PGStore) CaseDesk(ctx context.Context, repository string) (CaseDesk, er
 // caseAnalyses adds to asks the project agent's newest analysis of each
 // live case of repository, one recorded on its card since the case opened
 // that names the case by its id (AttachAnalysis).
-func (s *PGStore) caseAnalyses(ctx context.Context, repository string, asks map[int64]CaseAsk) error {
+func (s *digestStore) caseAnalyses(ctx context.Context, repository string, asks map[int64]CaseAsk) error {
 	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT ON (c.id) c.id, e.detail
 		FROM cases c JOIN events e ON e.task_id = c.task_id AND e.kind = $2 AND e.at >= c.opened_at
 		AND e.detail->>'case_id' = c.id::text
@@ -281,7 +281,7 @@ func analysisLine(detail map[string]any) string {
 
 // caseAsks are the newest question_asked of each live case of repository,
 // by case id: every ask names the case it opened or went to.
-func (s *PGStore) caseAsks(ctx context.Context, repository string) (map[int64]CaseAsk, error) {
+func (s *digestStore) caseAsks(ctx context.Context, repository string) (map[int64]CaseAsk, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT ON (c.id) c.id, e.at, e.detail
 		FROM cases c JOIN events e ON e.task_id = c.task_id AND e.kind = $2
 		AND e.detail->>'case_id' = c.id::text

@@ -63,7 +63,7 @@ var errNoSealKey = errors.New("the mirror seal key is not set (CONSOLE_SESSION_K
 // project's name as additional data, so the stored value is not the token
 // and one project's does not open as another's; "" seals to "" (an
 // import's public source). Without a seal key no token is stored at all.
-func (s *PGStore) sealMirrorToken(project, token string) (string, error) {
+func (s *forgeStore) sealMirrorToken(project, token string) (string, error) {
 	if token == "" {
 		return "", nil
 	}
@@ -77,7 +77,7 @@ func (s *PGStore) sealMirrorToken(project, token string) (string, error) {
 // openMirrorToken opens a stored mirror token of project; a value that
 // does not open is an error naming the project, never a plain-text
 // fallback.
-func (s *PGStore) openMirrorToken(project, stored string) (string, error) {
+func (s *forgeStore) openMirrorToken(project, stored string) (string, error) {
 	if stored == "" {
 		return "", nil
 	}
@@ -96,7 +96,7 @@ func (s *PGStore) openMirrorToken(project, stored string) (string, error) {
 // token (sealed at rest, sealMirrorToken), mode (default ModeMirror) and
 // pull request with no sync yet; a row of the same remote and mode keeps
 // its since and its last GitHubSync.
-func (s *PGStore) PutMirror(ctx context.Context, m Mirror) error {
+func (s *forgeStore) PutMirror(ctx context.Context, m Mirror) error {
 	token, err := s.sealMirrorToken(m.Project, m.Token)
 	if err != nil {
 		return err
@@ -113,7 +113,7 @@ func (s *PGStore) PutMirror(ctx context.Context, m Mirror) error {
 }
 
 // Mirror is project's mirror of direction without its token.
-func (s *PGStore) Mirror(ctx context.Context, project, direction string) (Mirror, bool, error) {
+func (s *forgeStore) Mirror(ctx context.Context, project, direction string) (Mirror, bool, error) {
 	return s.mirror(ctx, project, direction, `''`)
 }
 
@@ -121,7 +121,7 @@ func (s *PGStore) Mirror(ctx context.Context, project, direction string) (Mirror
 // from its sealed rest (openMirrorToken): the registrar's read and the
 // chat export's, which pushes with the token the projects page's form
 // stored; never a page's or a tool answer's.
-func (s *PGStore) MirrorToken(ctx context.Context, project, direction string) (Mirror, bool, error) {
+func (s *forgeStore) MirrorToken(ctx context.Context, project, direction string) (Mirror, bool, error) {
 	m, ok, err := s.mirror(ctx, project, direction, `token`)
 	if err == nil && ok {
 		m.Token, err = s.openMirrorToken(project, m.Token)
@@ -129,7 +129,7 @@ func (s *PGStore) MirrorToken(ctx context.Context, project, direction string) (M
 	return m, ok, err
 }
 
-func (s *PGStore) mirror(ctx context.Context, project, direction, token string) (Mirror, bool, error) {
+func (s *forgeStore) mirror(ctx context.Context, project, direction, token string) (Mirror, bool, error) {
 	m := Mirror{Project: project, Direction: direction}
 	var last sql.NullTime
 	err := s.db.QueryRowContext(ctx, `SELECT remote, username, `+token+`, state, last_error, last_update, mode, synced, sync_result, since, pr
@@ -144,7 +144,7 @@ func (s *PGStore) mirror(ctx context.Context, project, direction, token string) 
 
 // SetMirrorState records the registrar's reading of project's mirror of
 // direction.
-func (s *PGStore) SetMirrorState(ctx context.Context, project, direction, state, lastError string, lastUpdate time.Time) error {
+func (s *forgeStore) SetMirrorState(ctx context.Context, project, direction, state, lastError string, lastUpdate time.Time) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE project_mirrors SET state = $3, last_error = $4, last_update = $5, updated_at = now()
 		WHERE project = $1 AND direction = $2`, project, direction, state, lastError, sql.NullTime{Time: lastUpdate, Valid: !lastUpdate.IsZero()})
 	return err
@@ -152,7 +152,7 @@ func (s *PGStore) SetMirrorState(ctx context.Context, project, direction, state,
 
 // SetMirrorToken replaces the token of project's mirror of direction,
 // sealed at rest; the empty token clears it.
-func (s *PGStore) SetMirrorToken(ctx context.Context, project, direction, token string) error {
+func (s *forgeStore) SetMirrorToken(ctx context.Context, project, direction, token string) error {
 	sealedTok, err := s.sealMirrorToken(project, token)
 	if err != nil {
 		return err
@@ -164,7 +164,7 @@ func (s *PGStore) SetMirrorToken(ctx context.Context, project, direction, token 
 
 // SetImportPR records pr as the infra pull request that files project's
 // import row.
-func (s *PGStore) SetImportPR(ctx context.Context, project string, pr int64) error {
+func (s *forgeStore) SetImportPR(ctx context.Context, project string, pr int64) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE project_mirrors SET pr = $2, updated_at = now() WHERE project = $1 AND direction = 'import'`,
 		project, pr)
 	return oneRow(res, err, "import row of "+project)
@@ -172,7 +172,7 @@ func (s *PGStore) SetImportPR(ctx context.Context, project string, pr int64) err
 
 // SetMirrorSynced records sha as the GitHub head project's export last
 // brought back and result as what the last GitHubSync answered.
-func (s *PGStore) SetMirrorSynced(ctx context.Context, project, sha, result string) error {
+func (s *forgeStore) SetMirrorSynced(ctx context.Context, project, sha, result string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE project_mirrors SET synced = $2, sync_result = $3, updated_at = now()
 		WHERE project = $1 AND direction = 'export'`, project, sha, result)
 	return err
@@ -181,13 +181,13 @@ func (s *PGStore) SetMirrorSynced(ctx context.Context, project, sha, result stri
 // GitHubCards are repository's done cards with a pull request that
 // finished since since and have no GitHub pull request yet or an open
 // one, oldest first.
-func (s *PGStore) GitHubCards(ctx context.Context, repository string, since time.Time) ([]Task, error) {
+func (s *forgeStore) GitHubCards(ctx context.Context, repository string, since time.Time) ([]Task, error) {
 	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks WHERE repository = $1 AND status = 'done' AND pr_number > 0
 		AND finished_at >= $2 AND github_pr_state IN ('', 'open') ORDER BY finished_at, id`, repository, since)
 }
 
 // SetGitHubPR records task id's GitHub pull request and its state.
-func (s *PGStore) SetGitHubPR(ctx context.Context, id string, number int64, url, state string) error {
+func (s *forgeStore) SetGitHubPR(ctx context.Context, id string, number int64, url, state string) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET github_pr = $2, github_pr_url = $3, github_pr_state = $4 WHERE id = $1`,
 		id, number, url, state)
 	return oneRow(res, err, "task "+id)
@@ -195,14 +195,14 @@ func (s *PGStore) SetGitHubPR(ctx context.Context, id string, number int64, url,
 
 // ClearGitHubFailures empties the failed state of repository's cards
 // without a GitHub pull request: each export put gives them one more try.
-func (s *PGStore) ClearGitHubFailures(ctx context.Context, repository string) error {
+func (s *forgeStore) ClearGitHubFailures(ctx context.Context, repository string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE tasks SET github_pr_state = '' WHERE repository = $1 AND github_pr = 0 AND github_pr_state LIKE 'failed:%'`,
 		repository)
 	return err
 }
 
 // DeleteMirror forgets project's mirror of direction.
-func (s *PGStore) DeleteMirror(ctx context.Context, project, direction string) error {
+func (s *forgeStore) DeleteMirror(ctx context.Context, project, direction string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM project_mirrors WHERE project = $1 AND direction = $2`, project, direction)
 	return err
 }
@@ -210,7 +210,7 @@ func (s *PGStore) DeleteMirror(ctx context.Context, project, direction string) e
 // WaitingImports are the import rows not imported of projects not in
 // files, by project, without their tokens: filings not loaded yet, or
 // projects whose file went before their import.
-func (s *PGStore) WaitingImports(ctx context.Context, files []string) ([]Mirror, error) {
+func (s *forgeStore) WaitingImports(ctx context.Context, files []string) ([]Mirror, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT project, remote, state, pr FROM project_mirrors
 		WHERE direction = 'import' AND state NOT LIKE 'imported%' AND project <> ALL($1::text[]) ORDER BY project`, files)
 	if err != nil {
@@ -230,7 +230,7 @@ func (s *PGStore) WaitingImports(ctx context.Context, files []string) ([]Mirror,
 
 // DeleteImport deletes project's import row, with its token, while pull
 // request pr still files it.
-func (s *PGStore) DeleteImport(ctx context.Context, project string, pr int64) error {
+func (s *forgeStore) DeleteImport(ctx context.Context, project string, pr int64) error {
 	res, err := s.db.ExecContext(ctx, `DELETE FROM project_mirrors WHERE project = $1 AND direction = 'import' AND pr = $2`, project, pr)
 	return oneRow(res, err, fmt.Sprintf("import row of %s filed by #%d", project, pr))
 }

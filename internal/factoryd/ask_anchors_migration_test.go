@@ -131,7 +131,7 @@ func TestAskAnchorsMigrationCarriesTheCommentOntoTheFaceOfOldCases(t *testing.T)
 		}
 	}
 
-	asks, err := (&PGStore{db: db}).AskAnchors(ctx, "t1")
+	asks, err := newPGStore(&storeBase{db: db}).AskAnchors(ctx, "t1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +143,7 @@ func TestAskAnchorsMigrationCarriesTheCommentOntoTheFaceOfOldCases(t *testing.T)
 	if want := []string{`sebastian (2026-11-01), to "the cap is reached": after the face`}; !reflect.DeepEqual(answers, want) {
 		t.Fatalf("answers = %q, want %q: a comment before the face answers nothing", answers, want)
 	}
-	twice, err := (&PGStore{db: db}).AskAnchors(ctx, "t4")
+	twice, err := newPGStore(&storeBase{db: db}).AskAnchors(ctx, "t4")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -47,7 +47,10 @@ type Group struct {
 	Children map[string]int
 }
 
-func (s *PGStore) PlanClosed(ctx context.Context, plan string) (time.Time, bool, error) {
+// gatesStore is the gates part's store: its SQL on the base's pool.
+type gatesStore struct{ *storeBase }
+
+func (s *gatesStore) PlanClosed(ctx context.Context, plan string) (time.Time, bool, error) {
 	var at sql.NullTime
 	err := s.db.QueryRowContext(ctx, `SELECT min(at) FROM events WHERE task_id = $1 AND kind = 'plan_closed'`, plan).Scan(&at)
 	return at.Time, at.Valid, err
@@ -59,7 +62,7 @@ func (s *PGStore) PlanClosed(ctx context.Context, plan string) (time.Time, bool,
 // turn again before the merge (versionQueueWaits): its merge would open
 // the plan's group on main. A card merged by hand keeps its gate but has
 // left the queue.
-func (s *PGStore) QueuedPlans(ctx context.Context, repository string) ([]int64, error) {
+func (s *gatesStore) QueuedPlans(ctx context.Context, repository string) ([]int64, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT p.issue_number FROM tasks c JOIN tasks p ON p.id = c.parent_task
 		WHERE c.repository = $1 AND `+planCardRow+` AND c.plan_key IS NOT NULL AND c.status = 'in-review'
 			AND (c.gate IN ($2, $3) OR EXISTS (SELECT 1 FROM merge_queue q WHERE q.task_id = c.id))
@@ -97,7 +100,7 @@ const groupOpenings = `SELECT plan, repository, min(merged) AS first_merge FROM 
 		GROUP BY c.parent_task, c.repository, c.id
 	) child GROUP BY plan, repository`
 
-func (s *PGStore) OpenGroups(ctx context.Context) (map[string][]Group, error) {
+func (s *gatesStore) OpenGroups(ctx context.Context) (map[string][]Group, error) {
 	rows, err := s.db.QueryContext(ctx, `WITH merged AS (`+groupOpenings+`)
 		SELECT p.id, p.issue_number, p.repository, m.first_merge, COALESCE(p.plan_name, ''), p.objective
 		FROM merged m JOIN tasks p ON p.id = m.plan
@@ -158,7 +161,7 @@ func (s *PGStore) OpenGroups(ctx context.Context) (map[string][]Group, error) {
 	return out, nil
 }
 
-func (s *PGStore) PlanClosesToFinish(ctx context.Context) (map[string]string, error) {
+func (s *gatesStore) PlanClosesToFinish(ctx context.Context) (map[string]string, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT t.id, COALESCE(e.detail->>'words', '') FROM tasks t JOIN events e ON e.task_id = t.id AND e.kind = 'plan_closed'
 		WHERE t.track = $1 AND e.at < now() - interval '1 minute'
 			AND (t.status = 'failed' OR t.status = 'done' AND COALESCE(e.detail->>'words', '') <> '')`, policy.TrackPlan)
@@ -179,7 +182,7 @@ func (s *PGStore) PlanClosesToFinish(ctx context.Context) (map[string]string, er
 
 // PlanMerged says whether a card of plan holds an unreverted merge: the
 // plan has an opening in groupOpenings, as OpenGroups reads it.
-func (s *PGStore) PlanMerged(ctx context.Context, plan string) (bool, error) {
+func (s *gatesStore) PlanMerged(ctx context.Context, plan string) (bool, error) {
 	var merged bool
 	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM (`+groupOpenings+`) g WHERE g.plan = $1)`, plan).Scan(&merged)
 	return merged, err
@@ -192,7 +195,7 @@ func (s *PGStore) PlanMerged(ctx context.Context, plan string) (bool, error) {
 // filed the integration card of that revision, and whose cards, each
 // successor that carries a key among them, are all final or merged, by
 // id.
-func (s *PGStore) PlansAwaitingCriteria(ctx context.Context) ([]string, error) {
+func (s *gatesStore) PlansAwaitingCriteria(ctx context.Context) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT r.task_id FROM plan_revisions r JOIN tasks t ON t.id = r.task_id
 		WHERE (t.status IN ('done', 'failed') OR t.status = 'closed' AND EXISTS (SELECT 1 FROM events
 				WHERE task_id = r.task_id AND kind = 'criteria_gate_run' AND detail->>'pr' = '0'))
@@ -220,7 +223,7 @@ func (s *PGStore) PlansAwaitingCriteria(ctx context.Context) ([]string, error) {
 	return out, rows.Err()
 }
 
-func (s *PGStore) PlansBetweenRounds(ctx context.Context) ([]string, error) {
+func (s *gatesStore) PlansBetweenRounds(ctx context.Context) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT r.task_id FROM plan_revisions r JOIN tasks t ON t.id = r.task_id
 		WHERE t.status IN ('done', 'closed')
 			AND r.revision = (SELECT max(revision) FROM plan_revisions WHERE task_id = r.task_id)
@@ -240,4 +243,26 @@ func (s *PGStore) PlansBetweenRounds(ctx context.Context) ([]string, error) {
 		out = append(out, id)
 	}
 	return out, rows.Err()
+}
+
+// UnnamedOpenPlans are the open plans — plan-track tasks without a
+// plan_closed event — that hold no name yet, oldest first: the naming
+// pass's queue.
+func (s *gatesStore) UnnamedOpenPlans(ctx context.Context) ([]Task, error) {
+	candidates, err := s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks
+		WHERE track = 'plan' AND COALESCE(plan_name, '') = ''
+		ORDER BY created_at, issue_number, id`)
+	if err != nil {
+		return nil, err
+	}
+	var out []Task
+	for _, t := range candidates {
+		if _, closed, err := s.PlanClosed(ctx, t.ID); err != nil {
+			return nil, err
+		} else if closed {
+			continue
+		}
+		out = append(out, t)
+	}
+	return out, nil
 }

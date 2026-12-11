@@ -4382,3 +4382,27 @@ func TestWipCommitOfPRReadsTheBaseRepository(t *testing.T) {
 		t.Fatalf("read %q, want %q", paths, want)
 	}
 }
+
+// No two parts list the same activity: RegisterActivities sums the parts'
+// maps, where a name two of them list would keep the last one's method
+// without a word.
+func TestNoActivityIsListedByTwoParts(t *testing.T) {
+	base := assemble(&runnerBase{}).runnerBase
+	parts := map[string]map[string]any{
+		"workflow": base.flow.activities(), "gates": base.gates.activities(), "upkeep": base.upkeep.activities(),
+		"planning": base.planning.activities(), "ladder": base.ladder.activities(), "session": base.session.activities(),
+		"roll": base.roll.activities(), "proofs": base.proofs.activities(), "routines": base.routines.activities(),
+	}
+	seen := map[string]string{}
+	for part, acts := range parts {
+		for name := range acts {
+			if other, ok := seen[name]; ok {
+				t.Errorf("%s lists %s, which %s lists too", part, name, other)
+			}
+			seen[name] = part
+		}
+	}
+	if registered := len(base.activities()); registered != len(seen) {
+		t.Errorf("%d activities among the parts, %d registered", len(seen), registered)
+	}
+}

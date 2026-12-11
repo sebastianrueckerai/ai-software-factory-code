@@ -475,7 +475,7 @@ func diffHash(files []fileDiff) string {
 // stands (ON CONFLICT DO NOTHING), so a merge path that runs again — the
 // merge queue, the merge webhook — writes nothing over the receipt it
 // already wrote. It reports true only when this call stored the receipt.
-func (s *PGStore) PutMergeReceipt(ctx context.Context, taskID string, receipt MergeReceipt) (bool, error) {
+func (s *gatesStore) PutMergeReceipt(ctx context.Context, taskID string, receipt MergeReceipt) (bool, error) {
 	b, err := json.Marshal(receipt)
 	if err != nil {
 		return false, err
@@ -493,7 +493,7 @@ func (s *PGStore) PutMergeReceipt(ctx context.Context, taskID string, receipt Me
 }
 
 // MergeReceipt is the task's stored receipt; false when it has none.
-func (s *PGStore) MergeReceipt(ctx context.Context, taskID string) (MergeReceipt, bool, error) {
+func (s *gatesStore) MergeReceipt(ctx context.Context, taskID string) (MergeReceipt, bool, error) {
 	var b []byte
 	err := s.db.QueryRowContext(ctx, `SELECT document FROM merge_receipts WHERE task_id = $1`, taskID).Scan(&b)
 	if errors.Is(err, sql.ErrNoRows) {
