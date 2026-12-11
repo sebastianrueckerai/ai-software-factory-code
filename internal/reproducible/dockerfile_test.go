@@ -679,3 +679,22 @@ func TestSandboxBaseKeepsItsAptSources(t *testing.T) {
 		}
 	}
 }
+
+// No image reads a test file: .dockerignore leaves them out of the context,
+// and each image line that names Go sources excludes them from its epoch.
+// A merge that changes only tests then keeps every digest, and main's run
+// rolls nothing.
+func TestNoImageReadsATestFile(t *testing.T) {
+	ignore, err := os.ReadFile(filepath.Join("..", "..", ".dockerignore"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(strings.Fields(string(ignore)), "**/*_test.go") {
+		t.Error(".dockerignore keeps test files in the build context")
+	}
+	for _, image := range []string{"gateway", "sandbox", "fake-provider"} {
+		if !slices.Contains(imageInputs(t, image), ":(exclude,glob)**/*_test.go") {
+			t.Errorf("image-inputs.txt %s: a test-only commit moves its epoch", image)
+		}
+	}
+}
