@@ -536,6 +536,57 @@ func TestEveryTestBuildDropsDebugInformation(t *testing.T) {
 	}
 }
 
+// Each job of main's CI and of the nightly run that runs go is bounded in
+// memory under the runner pod's limit, so a job past its bound dies at once
+// where an unbounded one sat at the pod's limit and stalled the node
+// (2026-12-11): a test container by --memory, the race runs with go at four
+// packages at once, and each image's builder by its driver's memory, so two
+// image jobs at once fit the pod.
+func TestMainJobsAreBoundedInMemory(t *testing.T) {
+	read := func(f string) string {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	dockerRun := regexp.MustCompile(`docker run (?:.*\\\n)*.*`)
+	for _, f := range []string{"../.forgejo/workflows/ci.yml", "../.forgejo/workflows/nightly.yml"} {
+		raceRuns := 0
+		for _, run := range dockerRun.FindAllString(read(f), -1) {
+			if !strings.Contains(run, "go test") {
+				continue
+			}
+			bounds := []string{" --memory=5g ", " -e GOMEMLIMIT=3000MiB "}
+			if strings.Contains(run, "go test -race") {
+				bounds = []string{" --memory=7g ", " -e GOMAXPROCS=4 "}
+				raceRuns++
+			}
+			for _, b := range bounds {
+				if !strings.Contains(run, b) {
+					t.Errorf("%s runs go test without %q: %s", f, strings.TrimSpace(b), run)
+				}
+			}
+		}
+		if raceRuns != 1 {
+			t.Errorf("%s has %d docker runs of the race suite, want 1", f, raceRuns)
+		}
+	}
+	builders := 0
+	for _, line := range strings.Split(read("../.forgejo/workflows/ci.yml"), "\n") {
+		if !strings.Contains(line, "docker buildx create") || !strings.Contains(line, "--driver docker-container") {
+			continue
+		}
+		builders++
+		if !strings.Contains(line, "--driver-opt memory=3g,memory-swap=3g ") {
+			t.Errorf("an image builder has no memory bound: %s", strings.TrimSpace(line))
+		}
+	}
+	if builders != 4 {
+		t.Errorf("ci.yml has %d image builders, want 4", builders)
+	}
+}
+
 // ci-volume-use.sh reads each CI volume's disk use in MiB, each from its own
 // path: a volume holding an n MiB file reads n or n+1 (du rounds the
 // directory's own blocks up), and an absent one reads 0.
@@ -667,5 +718,19 @@ func TestPGTestEndsTheServersOfKilledRuns(t *testing.T) {
 	}
 	if dirs := pgDirs(t, base); len(dirs) != 0 {
 		t.Errorf("directories after every run ended = %v, want none", dirs)
+	}
+}
+
+// main's CI and the nightly run share the queue ci-main, so the runner pod
+// never holds two race-detector runs of the whole suite at once.
+func TestMainAndTheNightlyShareOneQueue(t *testing.T) {
+	for _, f := range []string{"../.forgejo/workflows/ci.yml", "../.forgejo/workflows/nightly.yml"} {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(b), "concurrency:\n  group: ci-main\n  cancel-in-progress: false\n") {
+			t.Errorf("%s runs outside the queue ci-main", f)
+		}
 	}
 }

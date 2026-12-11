@@ -8,6 +8,12 @@ on:
     - cron: '0 3 * * *'
 env:
   CACHE: build-cache.forgejo.svc.cluster.local:5000/cache
+# main's runs and this one share one queue: two race-detector runs of the
+# whole suite in the one runner pod passed its memory limit together, and
+# the kernel killed the pod with both (2026-12-11 03:53)
+concurrency:
+  group: ci-main
+  cancel-in-progress: false
 jobs:
   test-race:
     runs-on: ubuntu-latest
@@ -21,6 +27,7 @@ jobs:
         run: |
           set -euo pipefail
           tar -c . | docker run -i --rm --user 0:0 \
+            --memory=7g -e GOMAXPROCS=4 \
             -v ci-go-build:/cache/go-build -v ci-go-mod:/modcache \
             -e GOCACHE=/cache/go-build -e GOMODCACHE=/modcache -e GOPATH=/tmp/go -e GOFLAGS=-gcflags=all=-dwarf=false \
             --entrypoint /bin/bash ci-runner:test \
