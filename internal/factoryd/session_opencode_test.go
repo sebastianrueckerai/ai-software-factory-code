@@ -21,6 +21,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/imagegen"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/opencodetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
@@ -316,7 +317,7 @@ func TestOpencodePrepareWritesBriefAndRunDrivesServe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	session, ask := serveFixtureIDs(fixture)
+	session, ask := opencodetest.FixtureIDs(fixture)
 	brief := harness.TaskBrief{
 		Step:       "coding",
 		Objective:  "Add the store",
@@ -613,7 +614,7 @@ func TestOpencodeRunSurvivesAnOversizeLine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	session, _ := serveFixtureIDs(fixture)
+	session, _ := opencodetest.FixtureIDs(fixture)
 	var events []harness.Event
 	res := oc.Run(context.Background(), sessionPrompt(t, "x"), func(ev harness.Event) { events = append(events, ev) })
 	if !res.Success {
@@ -623,7 +624,7 @@ func TestOpencodeRunSurvivesAnOversizeLine(t *testing.T) {
 		t.Fatalf("events start with %v, want the event before the drop, then the note", kinds(events))
 	}
 	note := events[1].Detail
-	if note["bytes"] != oversizeLen(session) || note["event"] != "message.part.updated" || note["part"] != "prt_2mib" {
+	if note["bytes"] != opencodetest.OversizeLen(session) || note["event"] != "message.part.updated" || note["part"] != "prt_2mib" {
 		t.Fatalf("note = %v, want the dropped line's size, event type and part id", note)
 	}
 	// the fixture's own three steps still arrive after the dropped line
