@@ -85,7 +85,7 @@ func sums(t *testing.T, reader *sdkmetric.ManualReader, name string) map[string]
 	return out
 }
 
-func metricsStore(t *testing.T) *PGStore {
+func metricsTestStore(t *testing.T) *PGStore {
 	t.Helper()
 	s := pgStore(t, "factoryd", "")
 	return s

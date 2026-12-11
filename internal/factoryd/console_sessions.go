@@ -26,8 +26,15 @@ type ConsoleSession struct {
 	ExpiresAt   time.Time
 }
 
+// consoleStore is the console part's store: its SQL on the base's pool.
+type consoleStore struct {
+	*storeBase
+	*chainStore
+	*workflowStore
+}
+
 // SaveConsoleSession stores the row s, replacing the row of the same hash.
-func (s *PGStore) SaveConsoleSession(ctx context.Context, sess ConsoleSession) error {
+func (s *consoleStore) SaveConsoleSession(ctx context.Context, sess ConsoleSession) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO console_sessions (id_hash, login, csrf, access, refresh, token_expiry, created_at, last_seen, expires_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 		ON CONFLICT (id_hash) DO UPDATE SET login = EXCLUDED.login, csrf = EXCLUDED.csrf, access = EXCLUDED.access,
@@ -40,7 +47,7 @@ func (s *PGStore) SaveConsoleSession(ctx context.Context, sess ConsoleSession) e
 // ConsoleSessionByHash reads the row of the hash; false when there is
 // none. An expired row is refused and deleted here, so a lookup both
 // reads and sweeps its own row.
-func (s *PGStore) ConsoleSessionByHash(ctx context.Context, hash string) (ConsoleSession, bool, error) {
+func (s *consoleStore) ConsoleSessionByHash(ctx context.Context, hash string) (ConsoleSession, bool, error) {
 	var sess ConsoleSession
 	var expiry sql.NullTime
 	err := s.db.QueryRowContext(ctx, `SELECT id_hash, login, csrf, access, refresh, token_expiry, created_at, last_seen, expires_at
@@ -61,7 +68,7 @@ func (s *PGStore) ConsoleSessionByHash(ctx context.Context, hash string) (Consol
 }
 
 // DeleteConsoleSession removes the row of the hash (a logout).
-func (s *PGStore) DeleteConsoleSession(ctx context.Context, hash string) error {
+func (s *consoleStore) DeleteConsoleSession(ctx context.Context, hash string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM console_sessions WHERE id_hash = $1`, hash)
 	return err
 }
@@ -74,7 +81,7 @@ func (s *PGStore) DeleteConsoleSession(ctx context.Context, hash string) error {
 // nanoseconds, so an "older than" test against either clock would hinge on
 // rounding. A caller holding the value it read touches once per change of
 // the column, however many processes share the table (roadmap 164).
-func (s *PGStore) TouchConsoleSession(ctx context.Context, hash string, seenAt time.Time) (bool, error) {
+func (s *consoleStore) TouchConsoleSession(ctx context.Context, hash string, seenAt time.Time) (bool, error) {
 	res, err := s.db.ExecContext(ctx, `UPDATE console_sessions SET last_seen = now() WHERE id_hash = $1 AND last_seen = $2`,
 		hash, seenAt.UTC().Truncate(time.Microsecond))
 	if err != nil {
@@ -86,7 +93,7 @@ func (s *PGStore) TouchConsoleSession(ctx context.Context, hash string, seenAt t
 
 // UpdateConsoleSessionTokens stores the login's new tokens on every row of
 // the login.
-func (s *PGStore) UpdateConsoleSessionTokens(ctx context.Context, login, access, refresh string, expiry time.Time) error {
+func (s *consoleStore) UpdateConsoleSessionTokens(ctx context.Context, login, access, refresh string, expiry time.Time) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE console_sessions SET access = $2, refresh = $3, token_expiry = $4 WHERE login = $1`,
 		login, access, refresh, expiry)
 	return err
@@ -94,7 +101,7 @@ func (s *PGStore) UpdateConsoleSessionTokens(ctx context.Context, login, access,
 
 // PurgeConsoleSessions deletes the rows expired before at and answers how
 // many.
-func (s *PGStore) PurgeConsoleSessions(ctx context.Context, at time.Time) (int64, error) {
+func (s *consoleStore) PurgeConsoleSessions(ctx context.Context, at time.Time) (int64, error) {
 	res, err := s.db.ExecContext(ctx, `DELETE FROM console_sessions WHERE expires_at < $1`, at)
 	if err != nil {
 		return 0, err

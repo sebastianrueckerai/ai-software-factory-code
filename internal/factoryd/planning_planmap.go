@@ -28,7 +28,7 @@ type CodeMemory struct {
 }
 
 // CodeMemory is card id's code memory.
-func (s *PGStore) CodeMemory(ctx context.Context, id string) (CodeMemory, bool, error) {
+func (s *planningStore) CodeMemory(ctx context.Context, id string) (CodeMemory, bool, error) {
 	var m CodeMemory
 	var raw []byte
 	err := s.db.QueryRowContext(ctx, `SELECT head, at, memory FROM code_memories WHERE task_id = $1`, id).Scan(&m.Head, &m.At, &raw)
@@ -42,7 +42,7 @@ func (s *PGStore) CodeMemory(ctx context.Context, id string) (CodeMemory, bool, 
 }
 
 // SetCodeMemory replaces card id's code memory with m.
-func (s *PGStore) SetCodeMemory(ctx context.Context, id string, m CodeMemory) error {
+func (s *planningStore) SetCodeMemory(ctx context.Context, id string, m CodeMemory) error {
 	raw, err := json.Marshal(wholeMemory(m.MapAnswer))
 	if err != nil {
 		return err
@@ -55,7 +55,7 @@ func (s *PGStore) SetCodeMemory(ctx context.Context, id string, m CodeMemory) er
 // AddPlace adds p to card id's code memory, a memory of p alone when the
 // card holds none. It reports false when the memory holds
 // answers.MaxPlaces places already.
-func (s *PGStore) AddPlace(ctx context.Context, id string, p answers.Place) (bool, error) {
+func (s *planningStore) AddPlace(ctx context.Context, id string, p answers.Place) (bool, error) {
 	place, err := json.Marshal([]answers.Place{p})
 	if err != nil {
 		return false, err

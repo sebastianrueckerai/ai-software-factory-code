@@ -30,9 +30,12 @@ type DependencyState struct {
 	CheckedAt time.Time
 }
 
+// forgeStore is the forge part's store: its SQL on the base's pool.
+type forgeStore struct{ *storeBase }
+
 // SetDependencyState overwrites the dependency's row: the latest state
 // only, no history.
-func (s *PGStore) SetDependencyState(ctx context.Context, d DependencyState) error {
+func (s *forgeStore) SetDependencyState(ctx context.Context, d DependencyState) error {
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO dependency_health (name, state, detail, latency_ms, checked_at)
 		VALUES ($1, $2, $3, $4, $5)
@@ -44,7 +47,7 @@ func (s *PGStore) SetDependencyState(ctx context.Context, d DependencyState) err
 }
 
 // DependencyStates lists every dependency's latest state, by name.
-func (s *PGStore) DependencyStates(ctx context.Context) ([]DependencyState, error) {
+func (s *forgeStore) DependencyStates(ctx context.Context) ([]DependencyState, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT name, state, detail, latency_ms, checked_at FROM dependency_health ORDER BY name`)
 	if err != nil {

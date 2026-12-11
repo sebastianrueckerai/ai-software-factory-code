@@ -1781,10 +1781,13 @@ func metricReviewAcceptance(ctx context.Context, db *sql.DB, repo string, w metr
 	return f, nil
 }
 
+// metricsStore is the metrics part's store: its SQL on the base's pool.
+type metricsStore struct{ *storeBase }
+
 // Metrics assembles the report every figure function fills one field of.
 // The factory's own project deploys by its rolls: its deploys and lead
 // time read the rolls table.
-func (s *PGStore) ProjectMetrics(ctx context.Context, repository string, from, to time.Time) (MetricsReport, error) {
+func (s *metricsStore) ProjectMetrics(ctx context.Context, repository string, from, to time.Time) (MetricsReport, error) {
 	db, w := s.db, newMetricWindow(from, to)
 	r := MetricsReport{Repository: repository, From: w.From, To: w.To.AddDate(0, 0, -1)}
 	// asof is the instant this report was taken, captured once at the

@@ -50,7 +50,7 @@ type WaitingStep struct {
 // found as its words: no due ends it and its case gets no wake, until
 // RearmCaseSteps. A step already waiting keeps when its wait began.
 // ErrNotFound when the step is not in progress.
-func (s *PGStore) WaitCaseStep(ctx context.Context, id int64, found string) error {
+func (s *freezeStore) WaitCaseStep(ctx context.Context, id int64, found string) error {
 	res, err := s.db.ExecContext(ctx, `WITH step AS (
 			UPDATE case_steps SET due_at = NULL, waiting_since = COALESCE(waiting_since, now()), found = $2 WHERE id = $1 AND outcome = $3 RETURNING case_id)
 		UPDATE cases SET next_wake_at = NULL WHERE id = (SELECT case_id FROM step)`, id, found, StepInProgress)
@@ -60,7 +60,7 @@ func (s *PGStore) WaitCaseStep(ctx context.Context, id int64, found string) erro
 // ProviderWaits lists the rung-2 steps in progress of every repository
 // that waits on its model provider, the oldest wait first and the steps
 // still running to their due last.
-func (s *PGStore) ProviderWaits(ctx context.Context) ([]WaitingStep, error) {
+func (s *freezeStore) ProviderWaits(ctx context.Context) ([]WaitingStep, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT s.id, s.case_id, c.task_id, t.repository, t.issue_number, c.kind, c.problem, s.waiting_since, s.found
 		FROM case_steps s JOIN cases c ON c.id = s.case_id JOIN tasks t ON t.id = c.task_id
@@ -87,7 +87,7 @@ func (s *PGStore) ProviderWaits(ctx context.Context) ([]WaitingStep, error) {
 
 // RearmCaseSteps ends the wait of steps ids at a new due, an open case's
 // wake with it, and answers the ids it re-armed.
-func (s *PGStore) RearmCaseSteps(ctx context.Context, ids []int64, due time.Time) ([]int64, error) {
+func (s *freezeStore) RearmCaseSteps(ctx context.Context, ids []int64, due time.Time) ([]int64, error) {
 	rows, err := s.db.QueryContext(ctx, `WITH ended AS (
 			UPDATE case_steps SET due_at = $2, waiting_since = NULL WHERE id = ANY($1::bigint[]) AND outcome = $3 AND waiting_since IS NOT NULL RETURNING id, case_id),
 		woken AS (UPDATE cases SET next_wake_at = $2 WHERE status = $4 AND id IN (SELECT case_id FROM ended) RETURNING id)
@@ -109,7 +109,7 @@ func (s *PGStore) RearmCaseSteps(ctx context.Context, ids []int64, due time.Time
 
 // ProviderOutageCards lists the provider outage cards, every repository's
 // in any status, newest first.
-func (s *PGStore) ProviderOutageCards(ctx context.Context) ([]Task, error) {
+func (s *freezeStore) ProviderOutageCards(ctx context.Context) ([]Task, error) {
 	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks WHERE source = $1 ORDER BY created_at DESC, id DESC`, SourceProviderOutage)
 }
 

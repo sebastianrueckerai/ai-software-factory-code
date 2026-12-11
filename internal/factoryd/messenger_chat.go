@@ -170,6 +170,12 @@ func StampReadAt(calls []ChatToolCall, now time.Time) []ChatToolCall {
 	return calls
 }
 
+// messengerStore is the messenger part's store: its SQL on the base's pool.
+type messengerStore struct {
+	*storeBase
+	*chainStore
+}
+
 // EnsureChatTask is project name's chat task for the month of at, filed
 // running with budget the first time: a later call that month raises the
 // task's budget to budget when the policy's rose, and never lowers it, so
@@ -177,7 +183,7 @@ func StampReadAt(calls []ChatToolCall, now time.Time) []ChatToolCall {
 // closes (finished now) as its month ended, so the settlement pass
 // settles it and the gateway takes no more of its calls. The projects
 // row's created_at is the registration's start.
-func (s *PGStore) EnsureChatTask(ctx context.Context, name, repository string, budget float64, at time.Time) (Task, error) {
+func (s *messengerStore) EnsureChatTask(ctx context.Context, name, repository string, budget float64, at time.Time) (Task, error) {
 	var registered time.Time
 	if err := s.db.QueryRowContext(ctx, `SELECT created_at FROM projects WHERE name = $1`, name).Scan(&registered); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return Task{}, err
@@ -207,7 +213,7 @@ const currentConversation = `coalesce(
 	(SELECT max(conversation) + 1 FROM chat_conversations WHERE repository = $1 AND login = $2), 1)`
 
 // CurrentConversation is login's current conversation on repository.
-func (s *PGStore) CurrentConversation(ctx context.Context, repository, login string) (int64, error) {
+func (s *messengerStore) CurrentConversation(ctx context.Context, repository, login string) (int64, error) {
 	var n int64
 	err := s.db.QueryRowContext(ctx, `SELECT `+currentConversation, repository, login).Scan(&n)
 	return n, err
@@ -216,7 +222,7 @@ func (s *PGStore) CurrentConversation(ctx context.Context, repository, login str
 // NewConversation makes a new thread login's current one on repository
 // and answers its number, one past their highest; started again before a
 // message, the empty current thread stays the one.
-func (s *PGStore) NewConversation(ctx context.Context, repository, login string) (int64, error) {
+func (s *messengerStore) NewConversation(ctx context.Context, repository, login string) (int64, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
@@ -344,7 +350,7 @@ func scanConversation(scan func(...any) error) (ChatConversation, error) {
 
 // Conversations lists login's threads on repository: the inbox first,
 // then the active by their last message, newest first, the archived last.
-func (s *PGStore) Conversations(ctx context.Context, repository, login string) ([]ChatConversation, error) {
+func (s *messengerStore) Conversations(ctx context.Context, repository, login string) ([]ChatConversation, error) {
 	rows, err := s.db.QueryContext(ctx, conversationSelect+` AND c.login = $2`+conversationGroup, repository, login)
 	if err != nil {
 		return nil, err
@@ -363,7 +369,7 @@ func (s *PGStore) Conversations(ctx context.Context, repository, login string) (
 
 // ProjectConversations lists every member's threads on repository, each
 // named by its owner, the busiest first; there are no private threads.
-func (s *PGStore) ProjectConversations(ctx context.Context, repository string) ([]ChatConversation, error) {
+func (s *messengerStore) ProjectConversations(ctx context.Context, repository string) ([]ChatConversation, error) {
 	rows, err := s.db.QueryContext(ctx, conversationSelect+conversationGroup, repository)
 	if err != nil {
 		return nil, err
@@ -381,7 +387,7 @@ func (s *PGStore) ProjectConversations(ctx context.Context, repository string) (
 }
 
 // Conversation is login's thread n on repository; false for none.
-func (s *PGStore) Conversation(ctx context.Context, repository, login string, n int64) (ChatConversation, bool, error) {
+func (s *messengerStore) Conversation(ctx context.Context, repository, login string, n int64) (ChatConversation, bool, error) {
 	c, err := scanConversation(s.db.QueryRowContext(ctx, conversationSelect+` AND c.login = $2 AND c.conversation = $3`+conversationGroup, repository, login, n).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ChatConversation{}, false, nil
@@ -392,7 +398,7 @@ func (s *PGStore) Conversation(ctx context.Context, repository, login string, n 
 // OpenConversation makes thread n login's current one on repository;
 // ErrNotFound for none and for the inbox, which is never current, the
 // current thread left as it was.
-func (s *PGStore) OpenConversation(ctx context.Context, repository, login string, n int64) error {
+func (s *messengerStore) OpenConversation(ctx context.Context, repository, login string, n int64) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -412,7 +418,7 @@ func (s *PGStore) OpenConversation(ctx context.Context, repository, login string
 }
 
 // RenameConversation sets thread n's title; false for no such thread.
-func (s *PGStore) RenameConversation(ctx context.Context, repository, login string, n int64, title string) (bool, error) {
+func (s *messengerStore) RenameConversation(ctx context.Context, repository, login string, n int64, title string) (bool, error) {
 	return s.changeThread(ctx, `title = $4`, `true`, repository, login, n, title)
 }
 
@@ -422,13 +428,13 @@ func (s *PGStore) RenameConversation(ctx context.Context, repository, login stri
 // inbox's title no longer match, so they win, and the model names a
 // thread once. The inbox never takes a model's title. False when the
 // title was someone's already.
-func (s *PGStore) ModelTitle(ctx context.Context, repository, login string, n int64, title, derived string) (bool, error) {
+func (s *messengerStore) ModelTitle(ctx context.Context, repository, login string, n int64, title, derived string) (bool, error) {
 	return s.changeThread(ctx, `title = $4`, `title = $5 AND NOT inbox`, repository, login, n, title, derived)
 }
 
 // ArchiveConversation archives thread n, or restores it; the inbox stays.
 // An archived thread is no one's current. False for no such thread.
-func (s *PGStore) ArchiveConversation(ctx context.Context, repository, login string, n int64, archived bool) (bool, error) {
+func (s *messengerStore) ArchiveConversation(ctx context.Context, repository, login string, n int64, archived bool) (bool, error) {
 	if archived {
 		return s.changeThread(ctx, `state = 'archived', current = false`, `NOT inbox`, repository, login, n)
 	}
@@ -437,7 +443,7 @@ func (s *PGStore) ArchiveConversation(ctx context.Context, repository, login str
 
 // changeThread updates thread n SET set WHERE where, its args after the
 // thread's three; false when no row matched.
-func (s *PGStore) changeThread(ctx context.Context, set, where, repository, login string, n int64, args ...any) (bool, error) {
+func (s *messengerStore) changeThread(ctx context.Context, set, where, repository, login string, n int64, args ...any) (bool, error) {
 	q := `UPDATE chat_conversations SET ` + set + ` WHERE repository = $1 AND login = $2 AND conversation = $3 AND ` + where // #nosec G202 -- set and where are the callers' literals
 	res, err := s.db.ExecContext(ctx, q, append([]any{repository, login, n}, args...)...)
 	if err != nil {
@@ -454,7 +460,7 @@ func (s *PGStore) changeThread(ctx context.Context, set, where, repository, logi
 // token whose own thread it was has none again, so its next turn makes a
 // fresh one rather than reuse the number. The inbox stays: ErrNotFound
 // for it, as for no thread.
-func (s *PGStore) DeleteConversation(ctx context.Context, repository, login string, n int64) (int64, []int64, error) {
+func (s *messengerStore) DeleteConversation(ctx context.Context, repository, login string, n int64) (int64, []int64, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, nil, err
@@ -511,7 +517,7 @@ func (s *PGStore) DeleteConversation(ctx context.Context, repository, login stri
 // console's rollback when an image of the message could not be stored —
 // and answers the ids of the images it removed, the objects then
 // swept the same way.
-func (s *PGStore) AbandonChatMessage(ctx context.Context, repository, login string, conversation, id int64) ([]int64, error) {
+func (s *messengerStore) AbandonChatMessage(ctx context.Context, repository, login string, conversation, id int64) ([]int64, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -555,7 +561,7 @@ type ThreadSummary struct {
 
 // SaveSummary stores compaction s on login's thread n on repository and
 // counts it.
-func (s *PGStore) SaveSummary(ctx context.Context, repository, login string, n int64, sum ThreadSummary) error {
+func (s *messengerStore) SaveSummary(ctx context.Context, repository, login string, n int64, sum ThreadSummary) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE chat_conversations SET summary = $4, summary_model = $5, summary_upto = $6, summary_at = now(),
 		compact_count = compact_count + 1, compact_tokens_before = $7, compact_tokens_after = $8
 		WHERE repository = $1 AND login = $2 AND conversation = $3`, repository, login, n, sum.Text, sum.Model, sum.Upto, sum.Before, sum.After)
@@ -565,7 +571,7 @@ func (s *PGStore) SaveSummary(ctx context.Context, repository, login string, n i
 // ThreadTokens is the newest operator call of chat thread thread after
 // since as the gateway's audit booked it: its prompt and its answer's
 // tokens, which the thread's next prompt starts from; 0 for none.
-func (s *PGStore) ThreadTokens(ctx context.Context, thread string, since time.Time) (int, error) {
+func (s *messengerStore) ThreadTokens(ctx context.Context, thread string, since time.Time) (int, error) {
 	var n int
 	err := s.db.QueryRowContext(ctx, `SELECT coalesce((SELECT prompt_tokens + output_tokens FROM audit
 		WHERE thread = $1 AND kind = $2 AND prompt_tokens > 0 AND ts > $3 ORDER BY ts DESC, id DESC LIMIT 1), 0)`,
@@ -575,7 +581,7 @@ func (s *PGStore) ThreadTokens(ctx context.Context, thread string, since time.Ti
 
 // ThreadTotals are chat thread thread's model calls' tokens and modeled
 // cost, every purpose's.
-func (s *PGStore) ThreadTotals(ctx context.Context, thread string) (int, float64, error) {
+func (s *messengerStore) ThreadTotals(ctx context.Context, thread string) (int, float64, error) {
 	var tokens int
 	var eur float64
 	err := s.db.QueryRowContext(ctx, `SELECT coalesce(sum(prompt_tokens + output_tokens), 0)::int, coalesce(sum(call_cost_eur), 0)::float8
@@ -585,7 +591,7 @@ func (s *PGStore) ThreadTotals(ctx context.Context, thread string) (int, float64
 
 // MarkSeen moves login's seen marker of thread n on repository to its
 // newest row: the thread reads as read.
-func (s *PGStore) MarkSeen(ctx context.Context, repository, login string, n int64) error {
+func (s *messengerStore) MarkSeen(ctx context.Context, repository, login string, n int64) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO chat_seen (repository, login, conversation, last_seen_message_id)
 		VALUES ($1, $2, $3, (SELECT coalesce(max(id), 0) FROM chat_messages WHERE repository = $1 AND login = $2 AND conversation = $3))
 		ON CONFLICT (repository, login, conversation) DO UPDATE
@@ -597,7 +603,7 @@ func (s *PGStore) MarkSeen(ctx context.Context, repository, login string, n int6
 // its newest row: the console's Clear old sweeps the thread's old rows
 // from the member's view, the record keeps them. An open ask never leaves
 // with the sweep; the console's read keeps it whatever the marker says.
-func (s *PGStore) MarkCleared(ctx context.Context, repository, login string, n int64) error {
+func (s *messengerStore) MarkCleared(ctx context.Context, repository, login string, n int64) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO chat_seen (repository, login, conversation, last_seen_message_id, cleared_message_id)
 		VALUES ($1, $2, $3, (SELECT coalesce(max(id), 0) FROM chat_messages WHERE repository = $1 AND login = $2 AND conversation = $3),
 			(SELECT coalesce(max(id), 0) FROM chat_messages WHERE repository = $1 AND login = $2 AND conversation = $3))
@@ -614,7 +620,7 @@ const InboxTitle = "Inbox"
 // speak in uninvited (roadmap 239). It never becomes their current one:
 // a current thread with no row yet gets its row first, so the inbox never
 // takes its number.
-func (s *PGStore) EnsureInbox(ctx context.Context, repository, login string) (int64, error) {
+func (s *messengerStore) EnsureInbox(ctx context.Context, repository, login string) (int64, error) {
 	return ensureInbox(ctx, s.db, repository, login)
 }
 
@@ -660,7 +666,7 @@ func cardThreadOf(ctx context.Context, db sqlRunner, repository, taskID string) 
 
 // CardThreadFor answers the login and conversation of repository's thread
 // bound to card taskID, if it has one.
-func (s *PGStore) CardThreadFor(ctx context.Context, repository, taskID string) (string, int64, bool, error) {
+func (s *messengerStore) CardThreadFor(ctx context.Context, repository, taskID string) (string, int64, bool, error) {
 	return cardThreadOf(ctx, s.db, repository, taskID)
 }
 
@@ -673,7 +679,7 @@ type CardThread struct {
 
 // CardThreads is CardThreadFor over many cards at once: one query for the
 // project's bindings. A card with no thread gets no entry.
-func (s *PGStore) CardThreads(ctx context.Context, repository string, ids []string) (map[string]CardThread, error) {
+func (s *messengerStore) CardThreads(ctx context.Context, repository string, ids []string) (map[string]CardThread, error) {
 	out := map[string]CardThread{}
 	if len(ids) == 0 {
 		return out, nil
@@ -699,7 +705,7 @@ func (s *PGStore) CardThreads(ctx context.Context, repository string, ids []stri
 // taskID, making it for login when the card has none: the first caller
 // binds the thread, titled #taskID, and every later caller, whoever they
 // are, gets the same one (the card door).
-func (s *PGStore) EnsureCardThread(ctx context.Context, repository, login, taskID string) (int64, error) {
+func (s *messengerStore) EnsureCardThread(ctx context.Context, repository, login, taskID string) (int64, error) {
 	for i := 0; i < 3; i++ {
 		// another racing maker can eat this number; a card bound meanwhile
 		// answers below
@@ -744,7 +750,7 @@ func OpenedQuestion(m ChatMessage) string {
 // ChatOpenQuestion is the thread's open question, the last human message
 // that asked one and that no reply has answered, and whether a reply has
 // already passed it once (carried), which the next turn's prompt carries.
-func (s *PGStore) ChatOpenQuestion(ctx context.Context, repository, login string, conversation int64) (string, bool, error) {
+func (s *messengerStore) ChatOpenQuestion(ctx context.Context, repository, login string, conversation int64) (string, bool, error) {
 	var question string
 	var carried bool
 	err := s.db.QueryRowContext(ctx, `SELECT question, carried FROM chat_open_questions
@@ -757,7 +763,7 @@ func (s *PGStore) ChatOpenQuestion(ctx context.Context, repository, login string
 
 // PutChatQuestion stores the thread's open question and its carried
 // state; an empty question removes it.
-func (s *PGStore) PutChatQuestion(ctx context.Context, repository, login string, conversation int64, question string, carried bool) error {
+func (s *messengerStore) PutChatQuestion(ctx context.Context, repository, login string, conversation int64, question string, carried bool) error {
 	if question == "" {
 		_, err := s.db.ExecContext(ctx, `DELETE FROM chat_open_questions
 			WHERE repository = $1 AND login = $2 AND conversation = $3`, repository, login, conversation)
@@ -826,7 +832,7 @@ func (e *WatchTakenError) Error() string {
 // AddChatWatch stores login's watch of taskID on the thread
 // conversation, the row it already has for the card when there is one.
 // A card another member watches is refused with the watcher named.
-func (s *PGStore) AddChatWatch(ctx context.Context, repository, login string, conversation int64, taskID string) error {
+func (s *messengerStore) AddChatWatch(ctx context.Context, repository, login string, conversation int64, taskID string) error {
 	var other string
 	err := s.db.QueryRowContext(ctx, `SELECT login FROM chat_watches
 		WHERE repository = $1 AND task_id = $2 AND login <> $3 LIMIT 1`,
@@ -857,7 +863,7 @@ func (s *PGStore) AddChatWatch(ctx context.Context, repository, login string, co
 
 // RemoveChatWatch ends login's watch of taskID and says whether there
 // was one.
-func (s *PGStore) RemoveChatWatch(ctx context.Context, repository, login, taskID string) (bool, error) {
+func (s *messengerStore) RemoveChatWatch(ctx context.Context, repository, login, taskID string) (bool, error) {
 	res, err := s.db.ExecContext(ctx, `DELETE FROM chat_watches WHERE repository = $1 AND login = $2 AND task_id = $3`,
 		repository, login, taskID)
 	if err != nil {
@@ -874,7 +880,7 @@ func (s *PGStore) RemoveChatWatch(ctx context.Context, repository, login, taskID
 // card in place (the unique index chat_timers_thread_card), whose note it
 // answers as replaced. The replaced timer's slot is
 // inside the cap.
-func (s *PGStore) AddChatTimer(ctx context.Context, repository, login string, conversation int64, due time.Time, note, taskID, waitsFor string) (replaced string, err error) {
+func (s *messengerStore) AddChatTimer(ctx context.Context, repository, login string, conversation int64, due time.Time, note, taskID, waitsFor string) (replaced string, err error) {
 	var n int
 	if err := s.db.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM chat_watches WHERE repository = $1)
 		+ (SELECT count(*) FROM chat_timers WHERE repository = $1)
@@ -901,7 +907,7 @@ func (s *PGStore) AddChatTimer(ctx context.Context, repository, login string, co
 // first, each with whether its thread holds an open ask (ChatTimer
 // .AskOpen, askClosedSQL in SQL), which a timer that waits for the human
 // reads.
-func (s *PGStore) DueChatTimers(ctx context.Context, repository string, now time.Time) ([]ChatTimer, error) {
+func (s *messengerStore) DueChatTimers(ctx context.Context, repository string, now time.Time) ([]ChatTimer, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT t.id, t.repository, t.login, t.conversation, t.due_at, t.note, coalesce(t.task_id, ''), t.waits_for,
 		EXISTS (SELECT 1 FROM chat_messages m WHERE m.repository = t.repository AND m.login = t.login
 			AND m.conversation = t.conversation AND m.kind = 'ask' AND NOT `+askClosedSQL+`)
@@ -922,14 +928,14 @@ func (s *PGStore) DueChatTimers(ctx context.Context, repository string, now time
 }
 
 // DeleteChatTimer takes repository's timer id, the fired row.
-func (s *PGStore) DeleteChatTimer(ctx context.Context, repository string, id int64) error {
+func (s *messengerStore) DeleteChatTimer(ctx context.Context, repository string, id int64) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM chat_timers WHERE repository = $1 AND id = $2`, repository, id)
 	return err
 }
 
 // ChatWatchesFor answers repository's watches of taskID's card, the
 // oldest first.
-func (s *PGStore) ChatWatchesFor(ctx context.Context, repository, taskID string) ([]ChatWatch, error) {
+func (s *messengerStore) ChatWatchesFor(ctx context.Context, repository, taskID string) ([]ChatWatch, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT repository, login, conversation, task_id
 		FROM chat_watches WHERE repository = $1 AND task_id = $2 ORDER BY id`, repository, taskID)
 	if err != nil {
@@ -949,7 +955,7 @@ func (s *PGStore) ChatWatchesFor(ctx context.Context, repository, taskID string)
 
 // DeleteChatWatchesOfTask ends every watch of taskID's card on
 // repository and takes the timers bound to the card with them.
-func (s *PGStore) DeleteChatWatchesOfTask(ctx context.Context, repository, taskID string) error {
+func (s *messengerStore) DeleteChatWatchesOfTask(ctx context.Context, repository, taskID string) error {
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM chat_watches WHERE repository = $1 AND task_id = $2`, repository, taskID); err != nil {
 		return err
 	}
@@ -961,7 +967,7 @@ func (s *PGStore) DeleteChatWatchesOfTask(ctx context.Context, repository, taskI
 // repository, their current one for 0, and answers its id; the thread's
 // row is made with its first message's title when it has none, the
 // member's current one when they have none.
-func (s *PGStore) AddChatMessage(ctx context.Context, repository, login string, m ChatMessage) (int64, error) {
+func (s *messengerStore) AddChatMessage(ctx context.Context, repository, login string, m ChatMessage) (int64, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
@@ -1050,7 +1056,7 @@ func insertChatMessage(ctx context.Context, tx sqlRunner, repository, login stri
 // notification born mid-turn still names a row the console shows. It
 // answers the landed row's new id, 0 when another turn already landed
 // it.
-func (s *PGStore) StartQueued(ctx context.Context, repository, login string, id int64) (int64, error) {
+func (s *messengerStore) StartQueued(ctx context.Context, repository, login string, id int64) (int64, error) {
 	var landed int64
 	err := s.db.QueryRowContext(ctx, `WITH landed AS (
 		UPDATE chat_messages SET id = nextval(pg_get_serial_sequence('chat_messages', 'id')), queued = false, at = now()
@@ -1063,7 +1069,7 @@ func (s *PGStore) StartQueued(ctx context.Context, repository, login string, id 
 
 // RequeueChatMessage puts landed row id back to the queue a turn that
 // read it and failed left: the retry turn reads it first.
-func (s *PGStore) RequeueChatMessage(ctx context.Context, repository, login string, id int64) error {
+func (s *messengerStore) RequeueChatMessage(ctx context.Context, repository, login string, id int64) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE chat_messages SET queued = true WHERE id = $1 AND repository = $2 AND login = $3 AND NOT queued`,
 		id, repository, login)
 	return err
@@ -1071,7 +1077,7 @@ func (s *PGStore) RequeueChatMessage(ctx context.Context, repository, login stri
 
 // ChatMessages are the newest limit messages of login's conversation on
 // repository, oldest first: the current one for conversation 0.
-func (s *PGStore) ChatMessages(ctx context.Context, repository, login string, conversation int64, limit int) ([]ChatMessage, error) {
+func (s *messengerStore) ChatMessages(ctx context.Context, repository, login string, conversation int64, limit int) ([]ChatMessage, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+chatMessageColumns+` FROM (
 		SELECT * FROM chat_messages WHERE repository = $1 AND login = $2 AND conversation = coalesce(nullif($3::bigint, 0), `+currentConversation+`)
 		ORDER BY id DESC LIMIT $4) newest ORDER BY id`,
@@ -1088,7 +1094,7 @@ func (s *PGStore) ChatMessages(ctx context.Context, repository, login string, co
 // about a card, a poke with choices no press or words of the human
 // followed. A view of the newest rows reads them too, so every request
 // the thread list counts stays in view.
-func (s *PGStore) ChatRequestsBefore(ctx context.Context, repository, login string, conversation, before int64) ([]ChatMessage, error) {
+func (s *messengerStore) ChatRequestsBefore(ctx context.Context, repository, login string, conversation, before int64) ([]ChatMessage, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+chatMessageColumns+` FROM chat_messages m
 		WHERE m.repository = $1 AND m.login = $2 AND m.conversation = $3 AND m.id < $4 AND (
 			m.kind = 'ask' AND NOT `+askClosedSQL+`
@@ -1108,7 +1114,7 @@ func (s *PGStore) ChatRequestsBefore(ctx context.Context, repository, login stri
 // ChatMessagesAfter is login's thread conversation on repository from
 // the row after id after on, oldest first, at most limit rows: a reader
 // behind by more than limit pages forward.
-func (s *PGStore) ChatMessagesAfter(ctx context.Context, repository, login string, conversation, after int64, limit int) ([]ChatMessage, error) {
+func (s *messengerStore) ChatMessagesAfter(ctx context.Context, repository, login string, conversation, after int64, limit int) ([]ChatMessage, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+chatMessageColumns+` FROM chat_messages
 		WHERE repository = $1 AND login = $2 AND conversation = $3 AND id > $4 ORDER BY id LIMIT $5`,
 		repository, login, conversation, after, limit)
@@ -1160,7 +1166,7 @@ func scanChatMessages(rows *sql.Rows) ([]ChatMessage, error) {
 // AddChatAttachment stores a, its MessageID and Conversation already set,
 // and answers it with its id. The bytes stay in the object store; this is
 // the meta row.
-func (s *PGStore) AddChatAttachment(ctx context.Context, repository, login string, a ChatAttachment) (ChatAttachment, error) {
+func (s *messengerStore) AddChatAttachment(ctx context.Context, repository, login string, a ChatAttachment) (ChatAttachment, error) {
 	if err := s.db.QueryRowContext(ctx, `INSERT INTO chat_attachments (repository, login, conversation, message_id, name, file_name, content_type, bytes)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id, created_at`,
 		repository, login, a.Conversation, a.MessageID, a.Name, a.FileName, a.ContentType, a.Bytes).Scan(&a.ID, &a.At); err != nil {
@@ -1171,7 +1177,7 @@ func (s *PGStore) AddChatAttachment(ctx context.Context, repository, login strin
 
 // ChatAttachments are login's conversation's images on repository,
 // oldest first, laid under their message rows at read.
-func (s *PGStore) ChatAttachments(ctx context.Context, repository, login string, conversation int64) ([]ChatAttachment, error) {
+func (s *messengerStore) ChatAttachments(ctx context.Context, repository, login string, conversation int64) ([]ChatAttachment, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT id, conversation, message_id, name, file_name, content_type, bytes, created_at
 		FROM chat_attachments WHERE repository = $1 AND login = $2 AND conversation = $3 ORDER BY id`, repository, login, conversation)
 	if err != nil {
@@ -1192,7 +1198,7 @@ func (s *PGStore) ChatAttachments(ctx context.Context, repository, login string,
 // ChatAttachmentByID is id's image row on repository — a row of any
 // member's thread, as threads are project-visible — ok false when no
 // such row is the project's.
-func (s *PGStore) ChatAttachmentByID(ctx context.Context, repository string, id int64) (ChatAttachment, bool, error) {
+func (s *messengerStore) ChatAttachmentByID(ctx context.Context, repository string, id int64) (ChatAttachment, bool, error) {
 	var a ChatAttachment
 	err := s.db.QueryRowContext(ctx, `SELECT id, conversation, message_id, name, file_name, content_type, bytes, created_at
 		FROM chat_attachments WHERE repository = $1 AND id = $2`, repository, id).
@@ -1220,7 +1226,7 @@ type ChatAsk struct {
 // repository, every thread's, oldest first, with their choices: the rows
 // whose state the settle rule derives at read (the notification-settling
 // concept). The chat's asks are OpenChatAsks'.
-func (s *PGStore) ChatAsks(ctx context.Context, repository, login string) ([]ChatAsk, error) {
+func (s *messengerStore) ChatAsks(ctx context.Context, repository, login string) ([]ChatAsk, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT m.id, m.at, m.conversation, m.task_id, m.birth_kind, m.kind, m.content, m.choices,
 		CASE WHEN m.kind = $4 AND m.choices IS NOT NULL THEN (SELECT u.at FROM chat_messages u
 			WHERE u.repository = m.repository AND u.login = m.login AND u.conversation = m.conversation AND u.id > m.id
@@ -1262,7 +1268,7 @@ const askClosedSQL = `EXISTS (SELECT 1 FROM chat_messages u
 
 // OpenChatAsks are login's ask rows on repository that stand open
 // (AskOpen), every thread's, oldest first.
-func (s *PGStore) OpenChatAsks(ctx context.Context, repository, login string) ([]ChatMessage, error) {
+func (s *messengerStore) OpenChatAsks(ctx context.Context, repository, login string) ([]ChatMessage, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT m.id, m.at, m.conversation, m.content, m.proposal FROM chat_messages m
 		WHERE m.repository = $1 AND m.login = $2 AND m.kind = 'ask' AND NOT `+askClosedSQL+` ORDER BY m.id`, repository, login)
 	if err != nil {
@@ -1283,7 +1289,7 @@ func (s *PGStore) OpenChatAsks(ctx context.Context, repository, login string) ([
 // ChatAskByID is ask row id as ChatAsk.Settle reads it: the human's first
 // press or words after it (Pressed) and the next ask (Superseded), each in
 // its thread; false for no ask row id.
-func (s *PGStore) ChatAskByID(ctx context.Context, id int64) (ChatAsk, bool, error) {
+func (s *messengerStore) ChatAskByID(ctx context.Context, id int64) (ChatAsk, bool, error) {
 	a := ChatAsk{ChatMessage: ChatMessage{ID: id, Role: "assistant", Kind: MessageAsk}}
 	var pressed, superseded sql.NullTime
 	err := s.db.QueryRowContext(ctx, `SELECT m.at, m.conversation, m.content,
@@ -1306,7 +1312,7 @@ func (s *PGStore) ChatAskByID(ctx context.Context, id int64) (ChatAsk, bool, err
 // whose newest row is the chat budget's stop (MessageBudget of birth kind
 // EventChatBudgetSpent), the turns a fund resumes: each one's owner and
 // number.
-func (s *PGStore) BudgetStoppedThreads(ctx context.Context, repository string) ([]ChatConversation, error) {
+func (s *messengerStore) BudgetStoppedThreads(ctx context.Context, repository string) ([]ChatConversation, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT n.login, n.conversation FROM (
 			SELECT DISTINCT ON (login, conversation) login, conversation, kind, birth_kind FROM chat_messages
 			WHERE repository = $1 ORDER BY login, conversation, id DESC) n
@@ -1360,7 +1366,7 @@ func (e *AskUnshownError) Error() string { return "no case shows the question" }
 // newest ask there is refuses as AskSettledError with its state, a card
 // without an ask as ErrNoAsk. The row names the ask's case by its id; a
 // question whose row names no case refuses as AskUnshownError.
-func (s *PGStore) AttachAnalysis(ctx context.Context, taskID, found, recommendation string, e Event) error {
+func (s *messengerStore) AttachAnalysis(ctx context.Context, taskID, found, recommendation string, e Event) error {
 	t, ok, err := s.Task(ctx, taskID)
 	if err != nil {
 		return err
@@ -1451,7 +1457,7 @@ type ProposalState struct {
 
 // ProposalStates is the state of each of tokens, login's proposals on
 // repository, at now, in their order; a token with no such row is expired.
-func (s *PGStore) ProposalStates(ctx context.Context, repository, login string, tokens []string, now time.Time) ([]ProposalState, error) {
+func (s *messengerStore) ProposalStates(ctx context.Context, repository, login string, tokens []string, now time.Time) ([]ProposalState, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT token, used_at, expires_at, pool FROM chat_proposals
 		WHERE kind = 'proposal' AND repository = $1 AND login = $2 AND token = ANY($3)`, repository, login, tokens)
 	if err != nil {
@@ -1508,7 +1514,7 @@ type ProjectSpend struct {
 
 // ProjectMonthSpend is repository's spend over the ledger in the UTC month
 // of at, as the gateway's project headroom counts it.
-func (s *PGStore) ProjectMonthSpend(ctx context.Context, repository string, at time.Time) (ProjectSpend, error) {
+func (s *messengerStore) ProjectMonthSpend(ctx context.Context, repository string, at time.Time) (ProjectSpend, error) {
 	var p ProjectSpend
 	r := policy.CapReset{Cap: policy.CapProject, Repository: repository}
 	counted := policy.CountedSQL(policy.CapProject, "$1", "$2::timestamptz", "t.finished_at")
@@ -1534,7 +1540,7 @@ func (s *PGStore) ProjectMonthSpend(ctx context.Context, repository string, at t
 }
 
 // TaskSpendSince is task id's ledger spend booked at or after since.
-func (s *PGStore) TaskSpendSince(ctx context.Context, id string, since time.Time) (float64, error) {
+func (s *messengerStore) TaskSpendSince(ctx context.Context, id string, since time.Time) (float64, error) {
 	var eur float64
 	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(sum(eur), 0)::float8 FROM ledger WHERE task_id = $1 AND created_at >= $2`,
 		id, since).Scan(&eur)
@@ -1657,7 +1663,7 @@ var (
 var ErrProposalExpiry = errors.New("an ask's binding has no expiry, and a proposal or an undo has one")
 
 // PutProposal stores p, its expiry NULL for an ask's binding.
-func (s *PGStore) PutProposal(ctx context.Context, p ChatProposal) error {
+func (s *messengerStore) PutProposal(ctx context.Context, p ChatProposal) error {
 	if (p.Kind == "ask") != p.ExpiresAt.IsZero() {
 		return ErrProposalExpiry
 	}
@@ -1680,7 +1686,7 @@ func (s *PGStore) PutProposal(ctx context.Context, p ChatProposal) error {
 // the row unused and unexpired, marked used. ErrOthersProposal for such a
 // row of another login, which stays unused; ErrUsedProposal for one
 // already used, ErrNoProposal for none.
-func (s *PGStore) TakeProposal(ctx context.Context, kind, token, repository, login string, now time.Time) (ChatProposal, error) {
+func (s *messengerStore) TakeProposal(ctx context.Context, kind, token, repository, login string, now time.Time) (ChatProposal, error) {
 	p := ChatProposal{Token: token, Kind: kind, Repository: repository, Login: login}
 	var args, pool []byte
 	var expires sql.NullTime
@@ -1719,7 +1725,7 @@ func (s *PGStore) TakeProposal(ctx context.Context, kind, token, repository, log
 // before its token is taken. ErrOthersProposal for another login's row,
 // which stays unused; ErrUsedProposal for one used, ErrNoProposal for
 // none, an expired one or another kind's.
-func (s *PGStore) ReadProposal(ctx context.Context, kind, token, repository, login string, now time.Time) (ChatProposal, error) {
+func (s *messengerStore) ReadProposal(ctx context.Context, kind, token, repository, login string, now time.Time) (ChatProposal, error) {
 	p := ChatProposal{Token: token, Kind: kind, Repository: repository}
 	var args, pool []byte
 	var rowLogin string
@@ -1755,7 +1761,7 @@ func (s *PGStore) ReadProposal(ctx context.Context, kind, token, repository, log
 // it. A binding lives as long as its ask stands open. One that the rule
 // before it stored with an expiry lives no longer than that. The tool
 // park of a bound ask reads here.
-func (s *PGStore) LiveAskBinds(ctx context.Context, repository, login string, conversation int64, now time.Time) ([]ChatProposal, error) {
+func (s *messengerStore) LiveAskBinds(ctx context.Context, repository, login string, conversation int64, now time.Time) ([]ChatProposal, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT p.token, p.login, p.tool, p.description, p.choice, p.conversation FROM chat_proposals p
 		JOIN chat_messages m ON m.proposal = p.token AND m.kind = 'ask' AND m.repository = p.repository AND m.login = p.login AND m.conversation = p.conversation
 		WHERE p.repository = $1 AND p.login = $2 AND p.conversation = $3 AND p.kind = 'ask' AND p.used_at IS NULL
@@ -1779,7 +1785,7 @@ func (s *PGStore) LiveAskBinds(ctx context.Context, repository, login string, co
 // proposal, which stays so the conversation reads it used, and the
 // bindings of closed asks (AskOpen), and answers how many. The binding of
 // an open ask stays.
-func (s *PGStore) PurgeProposals(ctx context.Context, before time.Time) (int64, error) {
+func (s *messengerStore) PurgeProposals(ctx context.Context, before time.Time) (int64, error) {
 	res, err := s.db.ExecContext(ctx, `DELETE FROM chat_proposals WHERE expires_at < $1 AND (used_at IS NULL OR kind = 'undo')
 		OR kind = 'ask' AND token IN (SELECT m.proposal FROM chat_messages m WHERE m.kind = 'ask' AND m.proposal <> '' AND `+askClosedSQL+`)`, before)
 	if err != nil {
@@ -1791,7 +1797,7 @@ func (s *PGStore) PurgeProposals(ctx context.Context, before time.Time) (int64, 
 // DropHumanTimers takes the timers of login's thread conversation that
 // wait for the human: a human's row that starts the thread's turn is the
 // wake they stood for, so none of them fires a second turn.
-func (s *PGStore) DropHumanTimers(ctx context.Context, repository, login string, conversation int64) error {
+func (s *messengerStore) DropHumanTimers(ctx context.Context, repository, login string, conversation int64) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM chat_timers WHERE repository = $1 AND login = $2 AND conversation = $3 AND waits_for = $4`,
 		repository, login, conversation, WaitsHuman)
 	return err

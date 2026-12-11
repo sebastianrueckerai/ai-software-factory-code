@@ -334,9 +334,12 @@ func (r *proofs) SettleHoldouts(ctx context.Context, taskID string, pin int64, p
 	return HoldoutSettlement{Settled: true}, nil
 }
 
+// proofsStore is the proofs part's store: its SQL on the base's pool.
+type proofsStore struct{ *storeBase }
+
 // PutPlanProofs stores round's hold-out proposals: false when the round
 // holds hold-outs already, so an activity retry adds nothing.
-func (s *PGStore) PutPlanProofs(ctx context.Context, id string, round int, proposals []PlanProof) (bool, error) {
+func (s *proofsStore) PutPlanProofs(ctx context.Context, id string, round int, proposals []PlanProof) (bool, error) {
 	b, err := json.Marshal(proposals)
 	if err != nil {
 		return false, err
@@ -356,7 +359,7 @@ func (s *PGStore) PutPlanProofs(ctx context.Context, id string, round int, propo
 }
 
 // PlanProofs are task id's proof rows in idx order, every round's.
-func (s *PGStore) PlanProofs(ctx context.Context, id string) ([]PlanProof, error) {
+func (s *proofsStore) PlanProofs(ctx context.Context, id string) ([]PlanProof, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT idx, round, id, origin, criterion, claim, inputs, expected,
 		state, path, suite, name, code, artifact, result, output, flag, judgment, blocker, judgment_reason, recommendation FROM plan_proofs
 		WHERE task_id = $1 ORDER BY idx`, id)
@@ -379,7 +382,7 @@ func (s *PGStore) PlanProofs(ctx context.Context, id string) ([]PlanProof, error
 
 // UndecidedProofs is how many of round's hold-outs wait for the human's
 // okay or drop.
-func (s *PGStore) UndecidedProofs(ctx context.Context, id string, round int) (int, error) {
+func (s *proofsStore) UndecidedProofs(ctx context.Context, id string, round int) (int, error) {
 	var n int
 	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM plan_proofs
 		WHERE task_id = $1 AND round = $2 AND state = 'proposed'`, id, round).Scan(&n)
@@ -390,7 +393,7 @@ func (s *PGStore) UndecidedProofs(ctx context.Context, id string, round int) (in
 // new state, okayed or dropped: a row decided already, or a click its
 // state takes not, is ErrHoldoutClick; a hold-out the task does not hold
 // is ErrNoHoldout.
-func (s *PGStore) DecidePlanProof(ctx context.Context, id string, round, idx int, state string) error {
+func (s *proofsStore) DecidePlanProof(ctx context.Context, id string, round, idx int, state string) error {
 	var decided, holds bool
 	err := s.db.QueryRowContext(ctx, `WITH done AS (UPDATE plan_proofs SET state = $4, decided_at = now()
 			WHERE task_id = $1 AND round = $2 AND idx = $3 AND origin = 'hold-out' AND state = 'proposed'
@@ -413,7 +416,7 @@ func (s *PGStore) DecidePlanProof(ctx context.Context, id string, round, idx int
 // SweepPlanProofs drops every hold-out proposal of task id: the round
 // closed (its confirmation answered, or a newer round asked), and a
 // proposal no click can reach is not a hold-out.
-func (s *PGStore) SweepPlanProofs(ctx context.Context, id string) error {
+func (s *proofsStore) SweepPlanProofs(ctx context.Context, id string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE plan_proofs SET state = 'dropped', decided_at = now()
 		WHERE task_id = $1 AND state = 'proposed'`, id)
 	return err
@@ -426,7 +429,7 @@ func (s *PGStore) SweepPlanProofs(ctx context.Context, id string) error {
 // idx, takes the test's path, suite, name, code and artifact. Each takes
 // its run's result, output and flag, and loses the judgment of an earlier
 // filing's run, which the new run at main is not.
-func (s *PGStore) FilePlanProofs(ctx context.Context, id string, filed []PlanProof) error {
+func (s *proofsStore) FilePlanProofs(ctx context.Context, id string, filed []PlanProof) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -462,7 +465,7 @@ func (s *PGStore) FilePlanProofs(ctx context.Context, id string, filed []PlanPro
 // JudgePlanProofs stores the review model's judgment on each row of
 // judged of plan id, found by its idx, with the row's flag as judged sets
 // it.
-func (s *PGStore) JudgePlanProofs(ctx context.Context, id string, judged []PlanProof) error {
+func (s *proofsStore) JudgePlanProofs(ctx context.Context, id string, judged []PlanProof) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -484,7 +487,7 @@ func (s *PGStore) JudgePlanProofs(ctx context.Context, id string, judged []PlanP
 // it and the criteria gate neither runs it nor waits for it. It answers
 // false for a row no such state holds, as when a later press drops it
 // again, and ErrNoHoldout for a hold-out the plan does not hold.
-func (s *PGStore) DropPlanProof(ctx context.Context, id string, idx int) (bool, error) {
+func (s *proofsStore) DropPlanProof(ctx context.Context, id string, idx int) (bool, error) {
 	var dropped, holds bool
 	err := s.db.QueryRowContext(ctx, `WITH done AS (UPDATE plan_proofs SET state = 'dropped', decided_at = now()
 			WHERE task_id = $1 AND idx = $2 AND origin = 'hold-out' AND state IN ('okayed', 'filed', 'stored')
@@ -501,14 +504,14 @@ func (s *PGStore) DropPlanProof(ctx context.Context, id string, idx int) (bool, 
 }
 
 // StorePlanProofs moves every filed row of plan id to stored.
-func (s *PGStore) StorePlanProofs(ctx context.Context, id string) error {
+func (s *proofsStore) StorePlanProofs(ctx context.Context, id string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE plan_proofs SET state = 'stored' WHERE task_id = $1 AND state = 'filed'`, id)
 	return err
 }
 
 // OpenPlanProof moves stored row idx of plan id to opened: true when it
 // did, false when the row was not stored.
-func (s *PGStore) OpenPlanProof(ctx context.Context, id string, idx int) (bool, error) {
+func (s *proofsStore) OpenPlanProof(ctx context.Context, id string, idx int) (bool, error) {
 	res, err := s.db.ExecContext(ctx, `UPDATE plan_proofs SET state = 'opened' WHERE task_id = $1 AND idx = $2 AND state = 'stored'`, id, idx)
 	if err != nil {
 		return false, err
@@ -520,7 +523,7 @@ func (s *PGStore) OpenPlanProof(ctx context.Context, id string, idx int) (bool, 
 // PlansOwedProofs are the open plans, by id, whose cards are filed: the
 // prover pass reads each plan's own proofs to see what it owes, so a plan
 // whose replan added a criterion is among them although its prover ran.
-func (s *PGStore) PlansOwedProofs(ctx context.Context) ([]string, error) {
+func (s *proofsStore) PlansOwedProofs(ctx context.Context) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT p.id FROM tasks p
 		WHERE p.track = 'plan'
 			AND NOT EXISTS (SELECT 1 FROM events WHERE task_id = p.id AND kind = 'plan_closed')
@@ -544,7 +547,7 @@ func (s *PGStore) PlansOwedProofs(ctx context.Context) ([]string, error) {
 // PastReverts are the project's last revert objectives, one line each:
 // the material a hold-out proposal may draw on, so the project's own
 // failures shape its proofs.
-func (s *PGStore) PastReverts(ctx context.Context, repository string) ([]string, error) {
+func (s *proofsStore) PastReverts(ctx context.Context, repository string) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT objective FROM tasks
 		WHERE repository = $1 AND source = 'revert' ORDER BY created_at DESC LIMIT 3`, repository)
 	if err != nil {

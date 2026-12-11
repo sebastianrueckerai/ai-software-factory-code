@@ -62,9 +62,12 @@ type QueueSpot struct {
 	New       bool // this call put it there
 }
 
+// workflowStore is the workflow part's store: its SQL on the base's pool.
+type workflowStore struct{ *storeBase }
+
 // EnterQueue puts taskID at the end of project's merge queue unless it is
 // in it, and answers its place.
-func (s *PGStore) EnterQueue(ctx context.Context, project, taskID string) (QueueSpot, error) {
+func (s *workflowStore) EnterQueue(ctx context.Context, project, taskID string) (QueueSpot, error) {
 	res, err := s.db.ExecContext(ctx, `INSERT INTO merge_queue (project, task_id) VALUES ($1, $2) ON CONFLICT (task_id) DO NOTHING`, project, taskID)
 	if err != nil {
 		return QueueSpot{}, err
@@ -80,7 +83,7 @@ func (s *PGStore) EnterQueue(ctx context.Context, project, taskID string) (Queue
 }
 
 // QueueHead is the task holding project's turn.
-func (s *PGStore) QueueHead(ctx context.Context, project string) (string, bool, error) {
+func (s *workflowStore) QueueHead(ctx context.Context, project string) (string, bool, error) {
 	var id string
 	err := s.db.QueryRowContext(ctx, `SELECT task_id FROM merge_queue WHERE project = $1 ORDER BY entered_at, task_id LIMIT 1`, project).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -101,7 +104,7 @@ type QueuePlace struct {
 // queue, as EnterQueue gives the turn: ordered as QueueHead orders them,
 // except that a paused queue puts its pause's own cards first and holds
 // every other task behind them.
-func (s *PGStore) MergeQueuePlaces(ctx context.Context) (map[string]QueuePlace, error) {
+func (s *workflowStore) MergeQueuePlaces(ctx context.Context) (map[string]QueuePlace, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT r.task_id, r.ahead, r.head, COALESCE(h.issue_number, 0) FROM (
 		SELECT q.task_id,
 			CASE WHEN q.is_pause THEN 0
@@ -132,7 +135,7 @@ func (s *PGStore) MergeQueuePlaces(ctx context.Context) (map[string]QueuePlace, 
 
 // LeaveQueue takes taskID out of its project's merge queue; left: it was
 // in one.
-func (s *PGStore) LeaveQueue(ctx context.Context, taskID string) (project string, left bool, err error) {
+func (s *workflowStore) LeaveQueue(ctx context.Context, taskID string) (project string, left bool, err error) {
 	err = s.db.QueryRowContext(ctx, `DELETE FROM merge_queue WHERE task_id = $1 RETURNING project`, taskID).Scan(&project)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil
@@ -142,7 +145,7 @@ func (s *PGStore) LeaveQueue(ctx context.Context, taskID string) (project string
 
 // WaitingQueueHeads are the heads of every merge queue still in gate
 // merge-queue: their turn came and no signal has woken them yet.
-func (s *PGStore) WaitingQueueHeads(ctx context.Context) ([]string, error) {
+func (s *workflowStore) WaitingQueueHeads(ctx context.Context) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT h.task_id FROM (SELECT DISTINCT ON (project) task_id FROM merge_queue
 		ORDER BY project, entered_at, task_id) h JOIN tasks t ON t.id = h.task_id WHERE t.gate = $1 ORDER BY h.task_id`, GateMergeQueue)
 	if err != nil {

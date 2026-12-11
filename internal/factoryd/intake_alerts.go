@@ -91,7 +91,10 @@ func tripVerdict(a SupervisorAction) string {
 	return VerdictReal
 }
 
-func (s *PGStore) InsertAlert(ctx context.Context, a Alert) (int64, error) {
+// intakeStore is the intake part's store: its SQL on the base's pool.
+type intakeStore struct{ *storeBase }
+
+func (s *intakeStore) InsertAlert(ctx context.Context, a Alert) (int64, error) {
 	if a.Detail == nil {
 		a.Detail = map[string]any{}
 	}
@@ -124,7 +127,7 @@ func scanAlert(row interface{ Scan(...any) error }) (Alert, error) {
 }
 
 // Alerts lists the newest limit alerts, newest first.
-func (s *PGStore) Alerts(ctx context.Context, limit int) ([]Alert, error) {
+func (s *intakeStore) Alerts(ctx context.Context, limit int) ([]Alert, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+alertColumns+` FROM alerts ORDER BY id DESC LIMIT $1`, limit)
 	if err != nil {
 		return nil, err
@@ -143,7 +146,7 @@ func (s *PGStore) Alerts(ctx context.Context, limit int) ([]Alert, error) {
 
 // NewestAlertRows is the newest alerts row of kind of each fingerprint
 // whose detail names namespace, every namespace for "", oldest first.
-func (s *PGStore) NewestAlertRows(ctx context.Context, kind, namespace string) ([]Alert, error) {
+func (s *intakeStore) NewestAlertRows(ctx context.Context, kind, namespace string) ([]Alert, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+alertColumns+` FROM (
 		SELECT DISTINCT ON (fingerprint) * FROM alerts WHERE kind = $1 AND fingerprint IS NOT NULL ORDER BY fingerprint, id DESC) newest
 		WHERE $2 = '' OR detail->>'namespace' = $2 ORDER BY id`, kind, namespace)
@@ -163,7 +166,7 @@ func (s *PGStore) NewestAlertRows(ctx context.Context, kind, namespace string) (
 }
 
 // AlertByFingerprint is the newest SigNoz alert row of fingerprint.
-func (s *PGStore) AlertByFingerprint(ctx context.Context, kind, fingerprint string) (Alert, bool, error) {
+func (s *intakeStore) AlertByFingerprint(ctx context.Context, kind, fingerprint string) (Alert, bool, error) {
 	a, err := scanAlert(s.db.QueryRowContext(ctx,
 		`SELECT `+alertColumns+` FROM alerts WHERE fingerprint = $1 AND kind = $2 ORDER BY id DESC LIMIT 1`, fingerprint, kind))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -173,7 +176,7 @@ func (s *PGStore) AlertByFingerprint(ctx context.Context, kind, fingerprint stri
 }
 
 // AlertByTask is the newest alert of kind linked to task taskID.
-func (s *PGStore) AlertByTask(ctx context.Context, kind, taskID string) (Alert, bool, error) {
+func (s *intakeStore) AlertByTask(ctx context.Context, kind, taskID string) (Alert, bool, error) {
 	a, err := scanAlert(s.db.QueryRowContext(ctx,
 		`SELECT `+alertColumns+` FROM alerts WHERE task_id = $1 AND kind = $2 ORDER BY id DESC LIMIT 1`, taskID, kind))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -183,7 +186,7 @@ func (s *PGStore) AlertByTask(ctx context.Context, kind, taskID string) (Alert, 
 }
 
 // MergeAlertDetail merges detail into alert id's.
-func (s *PGStore) MergeAlertDetail(ctx context.Context, id int64, detail map[string]any) error {
+func (s *intakeStore) MergeAlertDetail(ctx context.Context, id int64, detail map[string]any) error {
 	b, err := detailJSON(detail)
 	if err != nil {
 		return err
@@ -203,7 +206,7 @@ func detailJSON(detail map[string]any) ([]byte, error) {
 }
 
 // JudgeTaskAlerts sets verdict on task's alert rows of kind that have none.
-func (s *PGStore) JudgeTaskAlerts(ctx context.Context, taskID, kind, verdict, by string) error {
+func (s *intakeStore) JudgeTaskAlerts(ctx context.Context, taskID, kind, verdict, by string) error {
 	_, err := s.db.ExecContext(ctx,
 		`UPDATE alerts SET verdict = $2, resolved_by = $3, resolved_at = now()
 		 WHERE task_id = $1 AND kind = $4 AND verdict IS NULL`, taskID, verdict, by, kind)
@@ -211,14 +214,14 @@ func (s *PGStore) JudgeTaskAlerts(ctx context.Context, taskID, kind, verdict, by
 }
 
 // JudgeOpenTaskAlerts closes every open alert of the task, of any kind.
-func (s *PGStore) JudgeOpenTaskAlerts(ctx context.Context, taskID, verdict, by string) error {
+func (s *intakeStore) JudgeOpenTaskAlerts(ctx context.Context, taskID, verdict, by string) error {
 	_, err := s.db.ExecContext(ctx,
 		`UPDATE alerts SET verdict = $2, resolved_by = $3, resolved_at = now()
 		 WHERE task_id = $1 AND verdict IS NULL`, taskID, verdict, by)
 	return err
 }
 
-func (s *PGStore) ScreeningLetRun(ctx context.Context, taskID string) (bool, error) {
+func (s *intakeStore) ScreeningLetRun(ctx context.Context, taskID string) (bool, error) {
 	var let bool
 	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM alerts WHERE task_id = $1 AND kind = $2 AND verdict = $3)`,
 		taskID, AlertScreening, VerdictNoise).Scan(&let)
@@ -228,7 +231,7 @@ func (s *PGStore) ScreeningLetRun(ctx context.Context, taskID string) (bool, err
 // ResolveAlert is a machine's verdict on an open alert of kind (the gate
 // supervisor's on a gate_bound, a loaded commit's on a config_rejected),
 // detail merged in; ErrNotFound when there is none.
-func (s *PGStore) ResolveAlert(ctx context.Context, id int64, kind, verdict, by string, detail map[string]any) error {
+func (s *intakeStore) ResolveAlert(ctx context.Context, id int64, kind, verdict, by string, detail map[string]any) error {
 	b, err := detailJSON(detail)
 	if err != nil {
 		return err
@@ -246,7 +249,7 @@ const resolveAlertSQL = `UPDATE alerts SET verdict = $2, resolved_by = $3, resol
 // both back with ErrNotFound.
 // The task's status event is recorded after the commit, as changeStatus
 // does, so a failed record never undoes the close.
-func (s *PGStore) CloseClearedCard(ctx context.Context, alertID int64, taskID, reason string) error {
+func (s *intakeStore) CloseClearedCard(ctx context.Context, alertID int64, taskID, reason string) error {
 	b, err := json.Marshal(map[string]any{"closed": "cleared"})
 	if err != nil {
 		return err
@@ -278,7 +281,7 @@ func (s *PGStore) CloseClearedCard(ctx context.Context, alertID int64, taskID, r
 // its live case caseID and stores face on the case's ask row, in one
 // transaction; oneRow answers ErrNotFound for an unknown card or a case
 // that ended.
-func (s *PGStore) SetAskFace(ctx context.Context, t Task, caseID int64, facts, face map[string]any) error {
+func (s *intakeStore) SetAskFace(ctx context.Context, t Task, caseID int64, facts, face map[string]any) error {
 	b, err := json.Marshal(facts)
 	if err != nil {
 		return err
@@ -307,7 +310,7 @@ func (s *PGStore) SetAskFace(ctx context.Context, t Task, caseID int64, facts, f
 }
 
 // SetAlertTask links alert id to the task filed for it, detail merged in.
-func (s *PGStore) SetAlertTask(ctx context.Context, id int64, taskID string, detail map[string]any) error {
+func (s *intakeStore) SetAlertTask(ctx context.Context, id int64, taskID string, detail map[string]any) error {
 	b, err := detailJSON(detail)
 	if err != nil {
 		return err
@@ -318,7 +321,7 @@ func (s *PGStore) SetAlertTask(ctx context.Context, id int64, taskID string, det
 
 // ResolveChainAlerts resolves a repository's open chain alerts: its head
 // concluded green, the red or stall it raised was real and is mended.
-func (s *PGStore) ResolveChainAlerts(ctx context.Context, repository string) error {
+func (s *intakeStore) ResolveChainAlerts(ctx context.Context, repository string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE alerts SET verdict = $2, resolved_by = $3, resolved_at = now()
 		WHERE kind = ANY($4) AND fingerprint = $1 AND verdict IS NULL`,
 		repository, VerdictReal, "factoryd", []string{AlertChainRed, AlertChainStalled})
@@ -328,7 +331,7 @@ func (s *PGStore) ResolveChainAlerts(ctx context.Context, repository string) err
 // ResolveChainUncarried resolves repository's open chain_uncarried alerts
 // whose fingerprint standing does not name: their cards are carried, or
 // no longer merged.
-func (s *PGStore) ResolveChainUncarried(ctx context.Context, repository string, standing []string) error {
+func (s *intakeStore) ResolveChainUncarried(ctx context.Context, repository string, standing []string) error {
 	if standing == nil {
 		standing = []string{} // a nil array is NULL, and <> ALL(NULL) matches nothing
 	}
@@ -345,7 +348,7 @@ type AlertCount struct {
 	N             int64
 }
 
-func (s *PGStore) AlertCounts(ctx context.Context) ([]AlertCount, error) {
+func (s *intakeStore) AlertCounts(ctx context.Context) ([]AlertCount, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT kind, coalesce(verdict, 'open'), count(*) FROM alerts GROUP BY 1, 2`)
 	if err != nil {
 		return nil, err

@@ -254,7 +254,7 @@ type ProjectStore interface {
 // ProjectTasks are every card of repository, open and ended, oldest
 // first: remove-project refuses while one is open and names their tasks'
 // LiteLLM keys.
-func (s *PGStore) ProjectTasks(ctx context.Context, repository string) ([]Task, error) {
+func (s *projectsStore) ProjectTasks(ctx context.Context, repository string) ([]Task, error) {
 	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks WHERE repository = $1 ORDER BY created_at, id`, repository)
 }
 
@@ -270,7 +270,7 @@ type ProjectWork struct {
 // EndProjectWork ends repository's work in one transaction: it closes the
 // chat tasks, withdraws the live cases and writes each open plan's
 // plan_closed row, all for reason. dry lists the same and rolls back.
-func (s *PGStore) EndProjectWork(ctx context.Context, repository, reason string, dry bool) (ProjectWork, error) {
+func (s *projectsStore) EndProjectWork(ctx context.Context, repository, reason string, dry bool) (ProjectWork, error) {
 	var w ProjectWork
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -318,7 +318,7 @@ func (s *PGStore) EndProjectWork(ctx context.Context, repository, reason string,
 
 // DeleteProject removes project's row, its minted tokens with it. Its
 // tasks, events, ledger, audit and chat rows stay as history.
-func (s *PGStore) DeleteProject(ctx context.Context, name string) error {
+func (s *projectsStore) DeleteProject(ctx context.Context, name string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM projects WHERE name = $1`, name)
 	return err
 }
@@ -330,7 +330,7 @@ func (s *PGStore) DeleteProject(ctx context.Context, name string) error {
 // and repository then never meets the old registration's tasks, cases,
 // asks or chat. cloud_resources is left out: its project column names a
 // kind of resource. It says how many rows moved.
-func (s *PGStore) RetireProjectRows(ctx context.Context, name, repository string, at time.Time) (int64, error) {
+func (s *projectsStore) RetireProjectRows(ctx context.Context, name, repository string, at time.Time) (int64, error) {
 	cols, err := queryAll(ctx, s.db, `SELECT c.table_name, c.column_name FROM information_schema.columns c
 		JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name AND t.table_type = 'BASE TABLE'
 		WHERE c.table_schema = current_schema() AND c.column_name IN ('repository', 'project') AND c.table_name <> 'cloud_resources'
@@ -365,7 +365,7 @@ func (s *PGStore) RetireProjectRows(ctx context.Context, name, repository string
 
 // DeleteProjectMirrors removes project's project_mirrors rows, their
 // sealed tokens with them, and says how many went (0: none were left).
-func (s *PGStore) DeleteProjectMirrors(ctx context.Context, project string) (int64, error) {
+func (s *projectsStore) DeleteProjectMirrors(ctx context.Context, project string) (int64, error) {
 	res, err := s.db.ExecContext(ctx, `DELETE FROM project_mirrors WHERE project = $1`, project)
 	if err != nil {
 		return 0, err
@@ -382,7 +382,7 @@ const projectColumns = `name, read_token_hash, hook_secret_hash, host_key_hash, 
 
 // Projects are the current configuration's projects with their rows, and
 // the rows no file names.
-func (s *PGStore) Projects(ctx context.Context) ([]Project, error) {
+func (s *projectsStore) Projects(ctx context.Context) ([]Project, error) {
 	v, _, err := s.CurrentPolicy(ctx)
 	if err != nil {
 		return nil, err
@@ -409,12 +409,12 @@ func (s *PGStore) Projects(ctx context.Context) ([]Project, error) {
 	return projectsOf(ps, v), nil
 }
 
-func (s *PGStore) Project(ctx context.Context, name string) (Project, bool, error) {
+func (s *projectsStore) Project(ctx context.Context, name string) (Project, bool, error) {
 	return findProject(ctx, s, func(p Project) bool { return p.Name == name })
 }
 
 // ProjectByRepository is the project whose file names repository.
-func (s *PGStore) ProjectByRepository(ctx context.Context, repository string) (Project, bool, error) {
+func (s *projectsStore) ProjectByRepository(ctx context.Context, repository string) (Project, bool, error) {
 	return findProject(ctx, s, func(p Project) bool { return p.File && p.Repository == repository })
 }
 
@@ -431,7 +431,7 @@ func findProject(ctx context.Context, s interface {
 	return Project{}, false, nil
 }
 
-func (s *PGStore) EnsureProjectRows(ctx context.Context, names []string) ([]string, error) {
+func (s *projectsStore) EnsureProjectRows(ctx context.Context, names []string) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, `INSERT INTO projects (name) SELECT unnest($1::text[]) ON CONFLICT DO NOTHING RETURNING name`, nonNil(names))
 	if err != nil {
 		return nil, err
@@ -449,7 +449,7 @@ func (s *PGStore) EnsureProjectRows(ctx context.Context, names []string) ([]stri
 	return created, rows.Err()
 }
 
-func (s *PGStore) SetProjectTokens(ctx context.Context, name string, t ProjectTokens) error {
+func (s *projectsStore) SetProjectTokens(ctx context.Context, name string, t ProjectTokens) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE projects SET read_token_hash = COALESCE(NULLIF($2, ''), read_token_hash),
 		hook_secret_hash = COALESCE(NULLIF($3, ''), hook_secret_hash), pull_token = COALESCE(NULLIF($4, ''), pull_token),
 		git_token = COALESCE(NULLIF($5, ''), git_token), merge_token = COALESCE(NULLIF($6, ''), merge_token),
@@ -459,7 +459,7 @@ func (s *PGStore) SetProjectTokens(ctx context.Context, name string, t ProjectTo
 	return oneRow(res, err, "project "+name)
 }
 
-func (s *PGStore) ClaimReadToken(ctx context.Context, name, hash string) (bool, error) {
+func (s *projectsStore) ClaimReadToken(ctx context.Context, name, hash string) (bool, error) {
 	res, err := s.db.ExecContext(ctx, `UPDATE projects SET read_token_hash = $2, updated_at = now() WHERE name = $1 AND read_token_hash = ''`, name, hash)
 	if err != nil {
 		return false, err
@@ -468,14 +468,14 @@ func (s *PGStore) ClaimReadToken(ctx context.Context, name, hash string) (bool, 
 	return n == 1, err
 }
 
-func (s *PGStore) SetProjectReady(ctx context.Context, name string) error {
+func (s *projectsStore) SetProjectReady(ctx context.Context, name string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE projects SET ready_at = now() WHERE name = $1 AND ready_at IS NULL`, name)
 	return err
 }
 
 // ForgetReadToken clears the stored hash when it is still hash, so the
 // next reconcile mints a fresh token.
-func (s *PGStore) ForgetReadToken(ctx context.Context, name, hash string) error {
+func (s *projectsStore) ForgetReadToken(ctx context.Context, name, hash string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE projects SET read_token_hash = '' WHERE name = $1 AND read_token_hash = $2`, name, hash)
 	return err
 }

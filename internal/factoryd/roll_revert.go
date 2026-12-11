@@ -277,13 +277,13 @@ func reverts(agent, later string) bool {
 	return changed
 }
 
-func (s *PGStore) RevertCandidates(ctx context.Context, since time.Time) ([]Task, error) {
+func (s *rollStore) RevertCandidates(ctx context.Context, since time.Time) ([]Task, error) {
 	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks
 		WHERE status = 'done' AND pr_number <> 0 AND reverted_at IS NULL AND source <> $2 AND finished_at >= $1
 		ORDER BY finished_at, id`, since, SourceRoll)
 }
 
-func (s *PGStore) MarkReverted(ctx context.Context, id string, at time.Time) (bool, error) {
+func (s *rollStore) MarkReverted(ctx context.Context, id string, at time.Time) (bool, error) {
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET reverted_at = $2 WHERE id = $1 AND reverted_at IS NULL`, id, at)
 	if err != nil {
 		return false, err
@@ -294,13 +294,13 @@ func (s *PGStore) MarkReverted(ctx context.Context, id string, at time.Time) (bo
 
 // SetDiffSize writes the task's diff size (roadmap 198): the pass holds
 // the diff and counts it. A task the pass has not seen keeps NULL.
-func (s *PGStore) SetDiffSize(ctx context.Context, id string, files, insertions, deletions int) error {
+func (s *rollStore) SetDiffSize(ctx context.Context, id string, files, insertions, deletions int) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE tasks SET files = $2, insertions = $3, deletions = $4 WHERE id = $1`,
 		id, files, insertions, deletions)
 	return err
 }
 
-func (s *PGStore) MarkRefiledFixes(ctx context.Context, since time.Time, within time.Duration) ([]Task, error) {
+func (s *rollStore) MarkRefiledFixes(ctx context.Context, since time.Time, within time.Duration) ([]Task, error) {
 	return s.tasks(ctx, `UPDATE tasks SET reverted_at = r.first
 		FROM (SELECT a1.task_id, min(a2.raised_at) AS first
 		      FROM alerts a1

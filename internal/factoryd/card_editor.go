@@ -479,7 +479,10 @@ func (b *CardEditor) frozen(ctx context.Context, t Task, c Case, at time.Time) e
 	return b.failed(ctx, t, c, frozenError{at}, map[string]any{"case": c.ID, "backoff_s": at.Sub(b.now()).Seconds()})
 }
 
-func (s *PGStore) UneditedCases(ctx context.Context, perRepo int) ([]Case, error) {
+// cardStore is the card part's store: its SQL on the base's pool.
+type cardStore struct{ *storeBase }
+
+func (s *cardStore) UneditedCases(ctx context.Context, perRepo int) ([]Case, error) {
 	return s.cases(ctx, `SELECT `+caseColumns+` FROM (SELECT *, row_number() OVER (PARTITION BY repository ORDER BY id) AS n
 		FROM cases c WHERE status = $1 AND (next_wake_at IS NULL OR next_wake_at <= now())
 		AND (edit_error = '' OR edit_error NOT LIKE $2)
@@ -488,7 +491,7 @@ func (s *PGStore) UneditedCases(ctx context.Context, perRepo int) ([]Case, error
 		WHERE n <= $3 ORDER BY id`, CaseAtHuman, EditTerminal+"%", perRepo, EventQuestionAsked)
 }
 
-func (s *PGStore) SetCaseEdit(ctx context.Context, id int64, e CardEdit) error {
+func (s *cardStore) SetCaseEdit(ctx context.Context, id int64, e CardEdit) error {
 	raw, err := json.Marshal(e)
 	if err != nil {
 		return err
@@ -497,12 +500,12 @@ func (s *PGStore) SetCaseEdit(ctx context.Context, id int64, e CardEdit) error {
 	return err
 }
 
-func (s *PGStore) SetCaseEditError(ctx context.Context, id int64, e string) error {
+func (s *cardStore) SetCaseEditError(ctx context.Context, id int64, e string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE cases SET edit_error = $2 WHERE id = $1`, id, e)
 	return err
 }
 
-func (s *PGStore) CaseAskOf(ctx context.Context, c Case) (CaseAsk, error) {
+func (s *cardStore) CaseAskOf(ctx context.Context, c Case) (CaseAsk, error) {
 	var a CaseAsk
 	var detail []byte
 	err := s.db.QueryRowContext(ctx, `SELECT e.at, e.detail FROM events e

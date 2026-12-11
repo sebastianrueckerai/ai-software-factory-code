@@ -27,7 +27,7 @@ func ContentHash(text string) string {
 }
 
 // Notes is repository's scratchpad, empty before its first write.
-func (s *PGStore) Notes(ctx context.Context, repository string) (Notes, error) {
+func (s *storeBase) Notes(ctx context.Context, repository string) (Notes, error) {
 	var n Notes
 	err := s.db.QueryRowContext(ctx, `SELECT content, updated_at, updated_by FROM chat_notes WHERE repository = $1`, repository).
 		Scan(&n.Content, &n.At, &n.By)
@@ -40,7 +40,7 @@ func (s *PGStore) Notes(ctx context.Context, repository string) (Notes, error) {
 // PutNotes replaces repository's scratchpad with content as login, when
 // the scratchpad still hashes to base: false, and nothing written, when
 // another write came between.
-func (s *PGStore) PutNotes(ctx context.Context, repository, login, content, base string) (bool, error) {
+func (s *storeBase) PutNotes(ctx context.Context, repository, login, content, base string) (bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err

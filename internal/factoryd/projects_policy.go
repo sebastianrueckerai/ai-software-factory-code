@@ -649,9 +649,12 @@ func writeJSON(w http.ResponseWriter, v any) {
 
 // the PGStore side of PolicyStore
 
+// projectsStore is the projects part's store: its SQL on the base's pool.
+type projectsStore struct{ *storeBase }
+
 // RecordPolicy is PolicyStore.RecordPolicy (policy.Record): tree stored
 // under commit unless known, then activated.
-func (s *PGStore) RecordPolicy(ctx context.Context, commit string, tree policy.Tree) (policy.Version, bool, error) {
+func (s *projectsStore) RecordPolicy(ctx context.Context, commit string, tree policy.Tree) (policy.Version, bool, error) {
 	return policy.Record(ctx, s.db, commit, tree)
 }
 
@@ -659,7 +662,7 @@ func (s *PGStore) RecordPolicy(ctx context.Context, commit string, tree policy.T
 // project is the one whose file in force names its repository, a card of
 // no project is left out, and a card with no process of its own follows
 // its project's in force.
-func (s *PGStore) OpenCardsByTrack(ctx context.Context) ([]OpenCard, error) {
+func (s *projectsStore) OpenCardsByTrack(ctx context.Context) ([]OpenCard, error) {
 	ps, err := s.Projects(ctx)
 	if err != nil {
 		return nil, err
@@ -695,76 +698,76 @@ func (s *PGStore) OpenCardsByTrack(ctx context.Context) ([]OpenCard, error) {
 
 // PolicyVersion is version id (policy.VersionByID), the one a task
 // pinned.
-func (s *PGStore) PolicyVersion(ctx context.Context, id int64) (policy.Version, bool, error) {
+func (s *projectsStore) PolicyVersion(ctx context.Context, id int64) (policy.Version, bool, error) {
 	return policy.VersionByID(ctx, s.db, id)
 }
 
 // CurrentPolicy is the version in force (policy.Current), false when
 // none was ever loaded.
-func (s *PGStore) CurrentPolicy(ctx context.Context) (policy.Version, bool, error) {
+func (s *projectsStore) CurrentPolicy(ctx context.Context) (policy.Version, bool, error) {
 	return policy.Current(ctx, s.db)
 }
 
 // SweepHolds books the holds whose caller never released them, at their
 // full amount (policy.SweepHolds).
-func (s *PGStore) SweepHolds(ctx context.Context) (int, error) {
+func (s *projectsStore) SweepHolds(ctx context.Context) (int, error) {
 	return policy.SweepHolds(ctx, s.db)
 }
 
 // Costs is the ledger's days from from to to, both included
 // (policy.LedgerCosts).
-func (s *PGStore) Costs(ctx context.Context, from, to time.Time) (policy.Costs, error) {
+func (s *projectsStore) Costs(ctx context.Context, from, to time.Time) (policy.Costs, error) {
 	return policy.LedgerCosts(ctx, s.db, from, to)
 }
 
 // Enforced is the spend the caps count at at, the board's figures
 // against the day, month and premium caps (policy.LedgerEnforced).
-func (s *PGStore) Enforced(ctx context.Context, at time.Time) (policy.Enforced, error) {
+func (s *projectsStore) Enforced(ctx context.Context, at time.Time) (policy.Enforced, error) {
 	return policy.LedgerEnforced(ctx, s.db, at)
 }
 
 // ResetCap restarts cap's count for login (policy.ResetCap): the day's
 // and the month's with repository "", a project's with its repository,
 // when seen is the newest reset of the cap in its period, 0 for none.
-func (s *PGStore) ResetCap(ctx context.Context, cap, repository, login string, seen int64) (policy.CapReset, error) {
+func (s *projectsStore) ResetCap(ctx context.Context, cap, repository, login string, seen int64) (policy.CapReset, error) {
 	return policy.ResetCap(ctx, s.db, cap, repository, login, seen)
 }
 
 // CapResets are the resets with at in [from, to), newest first
 // (policy.CapResets).
-func (s *PGStore) CapResets(ctx context.Context, from, to time.Time) ([]policy.CapReset, error) {
+func (s *projectsStore) CapResets(ctx context.Context, from, to time.Time) ([]policy.CapReset, error) {
 	return policy.CapResets(ctx, s.db, from, to)
 }
 
 // NewestCapReset is the newest reset of cap, of repository for a
 // project's ("" for the day's and the month's), in the cap's UTC period of
 // at (policy.NewestCapReset); nil without one.
-func (s *PGStore) NewestCapReset(ctx context.Context, cap, repository string, at time.Time) (*policy.CapReset, error) {
+func (s *projectsStore) NewestCapReset(ctx context.Context, cap, repository string, at time.Time) (*policy.CapReset, error) {
 	return policy.NewestCapReset(ctx, s.db, cap, repository, at)
 }
 
 // ModelCalls are task taskID's model calls, oldest first
 // (policy.ModelCalls).
-func (s *PGStore) ModelCalls(ctx context.Context, taskID string) ([]policy.ModelCall, error) {
+func (s *projectsStore) ModelCalls(ctx context.Context, taskID string) ([]policy.ModelCall, error) {
 	return policy.ModelCalls(ctx, s.db, taskID)
 }
 
 // Free is the headroom the gateway fits a task's next call into
 // (policy.ReadFree): the task's own and its outstanding holds, and the
 // free task, day, month and project headroom under r's caps.
-func (s *PGStore) Free(ctx context.Context, r policy.HoldRequest) (policy.TaskFree, policy.Free, error) {
+func (s *projectsStore) Free(ctx context.Context, r policy.HoldRequest) (policy.TaskFree, policy.Free, error) {
 	return policy.ReadFree(ctx, s.db, r)
 }
 
 // CalibrateEstimate is model call r calibrated for an estimate of calls
 // not yet made, and the ref's mean output (policy.CalibrateEstimate).
-func (s *PGStore) CalibrateEstimate(ctx context.Context, r policy.HoldRequest) (policy.HoldRequest, int, error) {
+func (s *projectsStore) CalibrateEstimate(ctx context.Context, r policy.HoldRequest) (policy.HoldRequest, int, error) {
 	return policy.CalibrateEstimate(ctx, s.db, r)
 }
 
 // Opening is how the task's own newest sessions opened on ref
 // (policy.ReadOpening).
-func (s *PGStore) Opening(ctx context.Context, taskID, ref string) (policy.Opening, error) {
+func (s *projectsStore) Opening(ctx context.Context, taskID, ref string) (policy.Opening, error) {
 	return policy.ReadOpening(ctx, s.db, taskID, ref)
 }
 
@@ -775,7 +778,7 @@ func (s *PGStore) Opening(ctx context.Context, taskID, ref string) (policy.Openi
 // time, never stored (roadmap 206); a deployment the plan holds no rate
 // for contributes its tokens and cost but no credits. A task without
 // call rows is absent from the answer.
-func (s *PGStore) CallTotals(ctx context.Context, tasks []string) (map[string]policy.CallTotals, error) {
+func (s *projectsStore) CallTotals(ctx context.Context, tasks []string) (map[string]policy.CallTotals, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT task_id, deployment, sum(prompt_tokens), sum(cached_tokens), sum(output_tokens), COALESCE(sum(call_cost_eur), 0)::float8
 		 FROM audit WHERE task_id = ANY($1) GROUP BY task_id, deployment`, tasks)

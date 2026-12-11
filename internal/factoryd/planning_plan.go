@@ -1734,7 +1734,7 @@ func pendingPlan(ctx context.Context, store Store, taskID string) (ApprovalReque
 	return ApprovalRequest{}, fmt.Errorf("task %s %w", taskID, errNoPlanWaiting)
 }
 
-func (s *PGStore) AddPlanRevision(ctx context.Context, id string, plan json.RawMessage, sha string) (int, error) {
+func (s *planningStore) AddPlanRevision(ctx context.Context, id string, plan json.RawMessage, sha string) (int, error) {
 	var n int
 	err := s.db.QueryRowContext(ctx, `WITH newest AS (SELECT revision, sha256 FROM plan_revisions WHERE task_id = $1 ORDER BY revision DESC LIMIT 1),
 		added AS (INSERT INTO plan_revisions (task_id, revision, plan, sha256)
@@ -1754,7 +1754,7 @@ type PlanDraft struct {
 	Findings []string
 }
 
-func (s *PGStore) SetPlanDraft(ctx context.Context, id string, plan json.RawMessage, findings []string) error {
+func (s *planningStore) SetPlanDraft(ctx context.Context, id string, plan json.RawMessage, findings []string) error {
 	fb, err := json.Marshal(findings)
 	if err != nil {
 		return err
@@ -1764,12 +1764,12 @@ func (s *PGStore) SetPlanDraft(ctx context.Context, id string, plan json.RawMess
 	return err
 }
 
-func (s *PGStore) DeletePlanDraft(ctx context.Context, id string) error {
+func (s *planningStore) DeletePlanDraft(ctx context.Context, id string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM plan_drafts WHERE task_id = $1`, id)
 	return err
 }
 
-func (s *PGStore) PlanDraft(ctx context.Context, id string) (PlanDraft, bool, error) {
+func (s *planningStore) PlanDraft(ctx context.Context, id string) (PlanDraft, bool, error) {
 	d := PlanDraft{TaskID: id}
 	var plan, findings []byte
 	err := s.db.QueryRowContext(ctx, `SELECT plan, findings FROM plan_drafts WHERE task_id = $1`, id).Scan(&plan, &findings)
@@ -1783,7 +1783,7 @@ func (s *PGStore) PlanDraft(ctx context.Context, id string) (PlanDraft, bool, er
 	return d, true, json.Unmarshal(findings, &d.Findings)
 }
 
-func (s *PGStore) PlanRevision(ctx context.Context, id string, n int) (PlanRevision, bool, error) {
+func (s *planningStore) PlanRevision(ctx context.Context, id string, n int) (PlanRevision, bool, error) {
 	var p PlanRevision
 	var plan []byte
 	err := s.db.QueryRowContext(ctx, `SELECT task_id, revision, plan, sha256, created_at FROM plan_revisions
@@ -1821,7 +1821,7 @@ var ErrDecisionReserved = errors.New("a decision belongs to the confirmation que
 // planner round as findings.
 var ErrReviseWords = errors.New("a revise carries its words to the next planner round")
 
-func (s *PGStore) PutPlanQuestions(ctx context.Context, id string, revision int, qs []PlanQuestion) (bool, error) {
+func (s *planningStore) PutPlanQuestions(ctx context.Context, id string, revision int, qs []PlanQuestion) (bool, error) {
 	b, err := json.Marshal(qs)
 	if err != nil {
 		return false, err
@@ -1840,7 +1840,7 @@ func (s *PGStore) PutPlanQuestions(ctx context.Context, id string, revision int,
 // questions, after the planner's: kind confirmation, the index after the
 // last question the revision holds, nothing when it has it already (an
 // activity retry).
-func (s *PGStore) PutPlanConfirmation(ctx context.Context, id string, revision int, q PlanQuestion) (int, bool, error) {
+func (s *planningStore) PutPlanConfirmation(ctx context.Context, id string, revision int, q PlanQuestion) (int, bool, error) {
 	var idx int
 	err := s.db.QueryRowContext(ctx, `INSERT INTO plan_questions (task_id, revision, idx, text, choices, kind)
 		SELECT $1, $2, COALESCE(MAX(idx), 0) + 1, $3, '[]'::jsonb, 'confirmation' FROM plan_questions WHERE task_id = $1 AND revision = $2
@@ -1858,7 +1858,7 @@ func (s *PGStore) PutPlanConfirmation(ctx context.Context, id string, revision i
 // PlanConfirmed is the newest of plan task id's revisions whose
 // confirmation question is decided confirm, and whether there is one: a
 // later revision is judged against it.
-func (s *PGStore) PlanConfirmed(ctx context.Context, id string) (int, bool, error) {
+func (s *planningStore) PlanConfirmed(ctx context.Context, id string) (int, bool, error) {
 	var revision sql.NullInt64
 	err := s.db.QueryRowContext(ctx, `SELECT max(revision) FROM plan_questions WHERE task_id = $1 AND kind = 'confirmation' AND decision = 'confirm'`, id).Scan(&revision)
 	return int(revision.Int64), revision.Valid, err
@@ -1866,7 +1866,7 @@ func (s *PGStore) PlanConfirmed(ctx context.Context, id string) (int, bool, erro
 
 // ConfirmationIndex is revision's confirmation question's index, and
 // whether it has one.
-func (s *PGStore) ConfirmationIndex(ctx context.Context, id string, revision int) (int, bool, error) {
+func (s *planningStore) ConfirmationIndex(ctx context.Context, id string, revision int) (int, bool, error) {
 	var idx int
 	err := s.db.QueryRowContext(ctx, `SELECT idx FROM plan_questions WHERE task_id = $1 AND revision = $2 AND kind = 'confirmation'`, id, revision).Scan(&idx)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -1883,7 +1883,7 @@ func (s *PGStore) ConfirmationIndex(ctx context.Context, id string, revision int
 // after the kind's rows the revision holds: a detail the revision holds
 // of the kind already adds nothing, so an activity retry adds nothing and
 // a second grant adds its own dues. False when nothing was added.
-func (s *PGStore) PutPlanCatches(ctx context.Context, id string, revision int, kind, finder string, details []string) (bool, error) {
+func (s *planningStore) PutPlanCatches(ctx context.Context, id string, revision int, kind, finder string, details []string) (bool, error) {
 	b, err := json.Marshal(details)
 	if err != nil {
 		return false, err
@@ -1901,7 +1901,7 @@ func (s *PGStore) PutPlanCatches(ctx context.Context, id string, revision int, k
 	return n > 0, err
 }
 
-func (s *PGStore) PlanQuestions(ctx context.Context, id string, revision int) ([]PlanQuestion, error) {
+func (s *planningStore) PlanQuestions(ctx context.Context, id string, revision int) ([]PlanQuestion, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT text, choices, changes, recommended, grounds, COALESCE(kind, 'question'), COALESCE(decision, ''), COALESCE(answer, ''), COALESCE(answered_by, ''), answered_at FROM plan_questions
 		WHERE task_id = $1 AND revision = $2 ORDER BY idx`, id, revision)
 	if err != nil {
@@ -1932,7 +1932,7 @@ func (s *PGStore) PlanQuestions(ctx context.Context, id string, revision int) ([
 // confirmation's decision and the findings (the words a revise carries),
 // a real question's answer. ErrAnswered for a second one — a
 // confirmation's is its decision, a real question's its answer.
-func (s *PGStore) AnswerPlanQuestion(ctx context.Context, id string, revision, idx int, decision, answer, by string) error {
+func (s *planningStore) AnswerPlanQuestion(ctx context.Context, id string, revision, idx int, decision, answer, by string) error {
 	var answered, asked bool
 	err := s.db.QueryRowContext(ctx, `WITH done AS (UPDATE plan_questions SET answer = NULLIF($4, ''), decision = NULLIF($5, ''), answered_by = $6, answered_at = now()
 			WHERE task_id = $1 AND revision = $2 AND idx = $3 AND answer IS NULL AND (COALESCE(kind, 'question') <> 'confirmation' OR decision IS NULL) RETURNING 1)
@@ -1951,7 +1951,7 @@ func (s *PGStore) AnswerPlanQuestion(ctx context.Context, id string, revision, i
 // — an idx with an answer (ErrAnswered, a confirmation's being its
 // decision) or without a question (ErrNotFound) — refuses the whole
 // batch, so none is stored. Duplicate entries count once.
-func (s *PGStore) AnswerPlanQuestions(ctx context.Context, id string, revision int, answers []PlanAnswer, by string) error {
+func (s *planningStore) AnswerPlanQuestions(ctx context.Context, id string, revision int, answers []PlanAnswer, by string) error {
 	if len(answers) == 0 {
 		return nil
 	}
@@ -2000,14 +2000,14 @@ func (s *PGStore) AnswerPlanQuestions(ctx context.Context, id string, revision i
 
 // OpenPlanQuestions is how many of revision's questions wait: a
 // confirmation until its decision, every other question until its answer.
-func (s *PGStore) OpenPlanQuestions(ctx context.Context, id string, revision int) (int, error) {
+func (s *planningStore) OpenPlanQuestions(ctx context.Context, id string, revision int) (int, error) {
 	var n int
 	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM plan_questions WHERE task_id = $1 AND revision = $2
 		AND ((kind = 'confirmation' AND decision IS NULL) OR (COALESCE(kind, 'question') <> 'confirmation' AND answer IS NULL))`, id, revision).Scan(&n)
 	return n, err
 }
 
-func (s *PGStore) CreatePlanCard(ctx context.Context, t Task) (Task, error) {
+func (s *planningStore) CreatePlanCard(ctx context.Context, t Task) (Task, error) {
 	if err := s.InsertTask(ctx, t, `ON CONFLICT (parent_task, plan_key) WHERE source = 'plan' DO NOTHING`); err != nil {
 		return Task{}, err
 	}
@@ -2018,7 +2018,7 @@ func (s *PGStore) CreatePlanCard(ctx context.Context, t Task) (Task, error) {
 	return got, err
 }
 
-func (s *PGStore) SetTaskIssue(ctx context.Context, id string, issue int64) error {
+func (s *planningStore) SetTaskIssue(ctx context.Context, id string, issue int64) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET issue_number = $2 WHERE id = $1`, id, issue)
 	return oneRow(res, err, "task "+id)
 }

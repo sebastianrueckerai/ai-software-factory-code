@@ -16,13 +16,16 @@ import (
 // client sends for the card ctx carries.
 func PgCardHeader(ctx context.Context) string { return cardHeader(ctx) }
 
+// ladderStore is the ladder part's store: its SQL on the base's pool.
+type ladderStore struct{ *storeBase }
+
 // DB returns the store's database handle, for the tests moved into the pg
 // package that read and write a store's rows directly.
-func (s *PGStore) DB() *sql.DB { return s.db }
+func (s *ladderStore) DB() *sql.DB { return s.db }
 
 // PgInsertTask exposes the store's InsertTask (main exported insertTask
 // with its own list) to the moved tests that inserted rows directly.
-func (s *PGStore) PgInsertTask(ctx context.Context, t Task, onConflict string) error {
+func (s *ladderStore) PgInsertTask(ctx context.Context, t Task, onConflict string) error {
 	return s.InsertTask(ctx, t, onConflict)
 }
 

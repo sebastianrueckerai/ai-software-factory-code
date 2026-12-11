@@ -76,7 +76,7 @@ type RollRequest struct {
 	FailedTasks []string
 }
 
-func (s *PGStore) RollRequestSeen(ctx context.Context, sha string) (bool, error) {
+func (s *rollStore) RollRequestSeen(ctx context.Context, sha string) (bool, error) {
 	var found bool
 	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM roll_requests WHERE sha = $1)`, sha).Scan(&found)
 	return found, err
@@ -86,14 +86,14 @@ func (s *PGStore) RollRequestSeen(ctx context.Context, sha string) (bool, error)
 // the oldest it judged (0 for none), and carried, the newest a roll task
 // carries (opened or merged): an older run going green later would roll
 // main back.
-func (s *PGStore) RollRuns(ctx context.Context, repository string) (first, carried int64, err error) {
+func (s *rollStore) RollRuns(ctx context.Context, repository string) (first, carried int64, err error) {
 	err = s.db.QueryRowContext(ctx, `SELECT COALESCE(min(run_id), 0), COALESCE(max(run_id) FILTER (WHERE state IN ('opened', 'merged')), 0)
 		FROM roll_requests WHERE repository = $1`, repository).Scan(&first, &carried)
 	return first, carried, err
 }
 
 // OpenRollTask is repository's roll task still running, if any.
-func (s *PGStore) OpenRollTask(ctx context.Context, repository string) (Task, bool, error) {
+func (s *rollStore) OpenRollTask(ctx context.Context, repository string) (Task, bool, error) {
 	var id string
 	err := s.db.QueryRowContext(ctx, `SELECT r.task_id FROM roll_requests r JOIN tasks t ON t.id = r.task_id
 		WHERE r.repository = $1 AND r.state = 'opened' AND t.status <> ALL($2) ORDER BY r.run_id DESC LIMIT 1`,
@@ -107,7 +107,7 @@ func (s *PGStore) OpenRollTask(ctx context.Context, repository string) (Task, bo
 	return s.Task(ctx, id)
 }
 
-func (s *PGStore) InsertRollRequest(ctx context.Context, r RollRequest) error {
+func (s *rollStore) InsertRollRequest(ctx context.Context, r RollRequest) error {
 	changes, err := json.Marshal(r.Changes)
 	if err != nil {
 		return err
@@ -150,7 +150,7 @@ const rollUndo = `state = 'failed', task_id = failed_tasks[cardinality(failed_ta
 // commit is judged again: a first attempt's request goes, a retry's goes
 // back to the failed attempt it overwrote, which keeps its place on the
 // ladder.
-func (s *PGStore) ForgetRollRequest(ctx context.Context, sha string) error {
+func (s *rollStore) ForgetRollRequest(ctx context.Context, sha string) error {
 	_, err := s.db.ExecContext(ctx, `WITH undone AS (
 		UPDATE roll_requests SET `+rollUndo+`
 		WHERE sha = $1 AND cardinality(failed_tasks) > 0 RETURNING sha)
@@ -158,7 +158,7 @@ func (s *PGStore) ForgetRollRequest(ctx context.Context, sha string) error {
 	return err
 }
 
-func (s *PGStore) DeleteRollRequest(ctx context.Context, sha string) error {
+func (s *rollStore) DeleteRollRequest(ctx context.Context, sha string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM roll_requests WHERE sha = $1`, sha)
 	return err
 }
@@ -166,7 +166,7 @@ func (s *PGStore) DeleteRollRequest(ctx context.Context, sha string) error {
 // TaskRolls are task's roll requests, oldest first: a write cuts the branch
 // at the newest run's commit that holds main's files, pins that run's build,
 // and carries the requests of that run and the older ones.
-func (s *PGStore) TaskRolls(ctx context.Context, taskID string) ([]RollRequest, error) {
+func (s *rollStore) TaskRolls(ctx context.Context, taskID string) ([]RollRequest, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT sha, repository, run_id, state, committed, changes, summary, created_at, prs FROM roll_requests
 		WHERE task_id = $1 ORDER BY run_id`, taskID)
 	if err != nil {
@@ -192,7 +192,7 @@ func (s *PGStore) TaskRolls(ctx context.Context, taskID string) ([]RollRequest, 
 
 // UncommittedRolls are the roll requests of task its branch does not carry
 // yet, oldest first.
-func (s *PGStore) UncommittedRolls(ctx context.Context, taskID string) ([]RollRequest, error) {
+func (s *rollStore) UncommittedRolls(ctx context.Context, taskID string) ([]RollRequest, error) {
 	reqs, err := s.TaskRolls(ctx, taskID)
 	if err != nil {
 		return nil, err
@@ -200,14 +200,14 @@ func (s *PGStore) UncommittedRolls(ctx context.Context, taskID string) ([]RollRe
 	return slices.DeleteFunc(reqs, func(r RollRequest) bool { return r.Committed }), nil
 }
 
-func (s *PGStore) MarkRollsCommitted(ctx context.Context, taskID string, shas []string, head string) error {
+func (s *rollStore) MarkRollsCommitted(ctx context.Context, taskID string, shas []string, head string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE roll_requests SET committed = true, head = $3 WHERE task_id = $1 AND sha = ANY($2)`, taskID, shas, head)
 	return err
 }
 
 // RollHead is the branch commit RollCommit last wrote for task, "" before
 // its first.
-func (s *PGStore) RollHead(ctx context.Context, taskID string) (string, error) {
+func (s *rollStore) RollHead(ctx context.Context, taskID string) (string, error) {
 	var head sql.NullString
 	err := s.db.QueryRowContext(ctx, `SELECT head FROM roll_requests WHERE task_id = $1 AND committed ORDER BY run_id DESC LIMIT 1`, taskID).Scan(&head)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -224,7 +224,7 @@ func (s *PGStore) RollHead(ctx context.Context, taskID string) (string, error) {
 // the branch again with them. It reports whether any request of the task
 // is marked at head at all: false means the branch is at a commit factoryd
 // does not know, another writer's move.
-func (s *PGStore) RebaseRolls(ctx context.Context, taskID, head string) (bool, error) {
+func (s *rollStore) RebaseRolls(ctx context.Context, taskID, head string) (bool, error) {
 	var recorded bool
 	err := s.db.QueryRowContext(ctx, `WITH stale AS (
 		UPDATE roll_requests SET committed = false, head = ''
@@ -237,7 +237,7 @@ func (s *PGStore) RebaseRolls(ctx context.Context, taskID, head string) (bool, e
 }
 
 // RollTaskPRs are the pull requests of repository's roll tasks.
-func (s *PGStore) RollTaskPRs(ctx context.Context, repository string) ([]int64, error) {
+func (s *rollStore) RollTaskPRs(ctx context.Context, repository string) ([]int64, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT pr_number FROM tasks WHERE source = $1 AND repository = $2 AND pr_number <> 0 ORDER BY pr_number`,
 		SourceRoll, repository)
 	if err != nil {
@@ -264,7 +264,7 @@ func (s *PGStore) RollTaskPRs(ctx context.Context, repository string) ([]int64, 
 // settle cannot leave the window standing. It returns the requests it
 // settled, whose verdicts the caller reports as commit statuses (roadmap
 // 297).
-func (s *PGStore) SettleRollRequests(ctx context.Context) ([]RollRequest, error) {
+func (s *rollStore) SettleRollRequests(ctx context.Context) ([]RollRequest, error) {
 	rows, err := s.db.QueryContext(ctx, `WITH forgotten AS (
 		SELECT r.sha FROM roll_requests r WHERE r.state IN ('opened', 'refused') AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.id = r.task_id)
 			OR r.state = 'opened' AND NOT r.committed AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = r.task_id AND t.status IN ('done', 'merged'))),
@@ -300,7 +300,7 @@ func (s *PGStore) SettleRollRequests(ctx context.Context) ([]RollRequest, error)
 // FailedRolls are repository's roll requests that failed since the last
 // one merged, oldest first: the roll ladder's attempts. None before a
 // merged roll counts — the ladder climbs from the last success.
-func (s *PGStore) FailedRolls(ctx context.Context, repository string) ([]RollRequest, error) {
+func (s *rollStore) FailedRolls(ctx context.Context, repository string) ([]RollRequest, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT sha, run_id, task_id, summary, failed_tasks FROM roll_requests
 		WHERE repository = $1 AND state = 'failed'
 		AND run_id > COALESCE((SELECT max(run_id) FROM roll_requests WHERE repository = $1 AND state = 'merged'), 0)
@@ -326,7 +326,7 @@ func (s *PGStore) FailedRolls(ctx context.Context, repository string) ([]RollReq
 // backoff ago by the database's clock, no roll is open, and fewer than bound attempts failed
 // since the last merged roll. A newer request of any state, a new head's,
 // takes the place of the retry.
-func (s *PGStore) RetryableRoll(ctx context.Context, repository string, backoff time.Duration, bound int) (string, bool, error) {
+func (s *rollStore) RetryableRoll(ctx context.Context, repository string, backoff time.Duration, bound int) (string, bool, error) {
 	var sha string
 	err := s.db.QueryRowContext(ctx, `SELECT sha FROM roll_requests
 		WHERE repository = $1 AND state = 'failed' AND settled_at <= now() - make_interval(secs => $2)
@@ -345,7 +345,7 @@ func (s *PGStore) RetryableRoll(ctx context.Context, repository string, backoff 
 // carries marker: the question the marker names stands, no ladder
 // escalates twice while it does, and its answer, when one comes, is the
 // card's to consume.
-func (s *PGStore) StandingQuestion(ctx context.Context, repository, marker string) (Task, bool, error) {
+func (s *rollStore) StandingQuestion(ctx context.Context, repository, marker string) (Task, bool, error) {
 	return s.oneTask(ctx, `repository = $1 AND kind = 'human' AND status = ANY($3) AND objective LIKE '%' || $2 || '%'`,
 		repository, marker, humanCardWaits)
 }
@@ -356,7 +356,7 @@ func (s *PGStore) StandingQuestion(ctx context.Context, repository, marker strin
 // settled, and the human card of a refused commit older than roll's run.
 // A card whose close factoryd recorded is left to that close. With no
 // merged roll there is none.
-func (s *PGStore) RollRetirees(ctx context.Context, repository string) (roll Task, cards []Task, err error) {
+func (s *rollStore) RollRetirees(ctx context.Context, repository string) (roll Task, cards []Task, err error) {
 	var id string
 	var run int64
 	var settled time.Time

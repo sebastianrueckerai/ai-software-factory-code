@@ -327,7 +327,7 @@ func CIJobsOf(ctx context.Context, f *Forgejo, token, owner, repo, sha string, q
 
 // RecordCIRun appends a finished run to ci_runs: the first run of a
 // (repository, commit) stands, a re-run writes nothing.
-func (s *PGStore) RecordCIRun(ctx context.Context, repository, commit string, pushedAt time.Time, durationMS int64) error {
+func (s *chainStore) RecordCIRun(ctx context.Context, repository, commit string, pushedAt time.Time, durationMS int64) error {
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO ci_runs (repository, commit, pushed_at, duration_ms) VALUES ($1, $2, $3, $4)
 		 ON CONFLICT (repository, commit) DO NOTHING`,

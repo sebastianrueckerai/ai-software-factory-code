@@ -25,7 +25,7 @@ import (
 // live ask, a withdrawal withdraws it, a plan answer resolves its
 // question's case, a merge request opens its merge case, and a plan's
 // close ends its held ask.
-func (s *PGStore) casesFromEvent(ctx context.Context, tx *sql.Tx, e Event) error {
+func (s *storeBase) casesFromEvent(ctx context.Context, tx *sql.Tx, e Event) error {
 	if e.TaskID == "" {
 		return nil
 	}
@@ -630,7 +630,7 @@ func AnsweredOnCard(k CaseKind) bool { return !slices.Contains(ownAnswerKinds, k
 // NewestAskCase is task taskID's newest live case an answer on the card
 // ends, the zero Case for none (newestAskCase): the one read the trips,
 // Act and the console find a card's live ask by.
-func (s *PGStore) NewestAskCase(ctx context.Context, taskID string) (Case, error) {
+func (s *storeBase) NewestAskCase(ctx context.Context, taskID string) (Case, error) {
 	return newestAskCase(ctx, s.db, taskID)
 }
 

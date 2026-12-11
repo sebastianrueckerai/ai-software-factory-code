@@ -180,7 +180,7 @@ func scanBoardTask(scan func(dest ...any) error) (BoardTask, error) {
 // the board's query already joined by the card's own task id, by the one
 // derivation the readers of the cases take (askBody, askChoices,
 // questionOfAsk).
-func (s *PGStore) fillAsks(ctx context.Context, tasks []BoardTask) error {
+func (s *consoleStore) fillAsks(ctx context.Context, tasks []BoardTask) error {
 	var ids []int64
 	for _, b := range tasks {
 		if b.AskCase != 0 {
@@ -217,7 +217,7 @@ func BoardAsk(c Case, ask map[string]any) (escalation string, choices []string, 
 // is open: its card waits until the chain runs its change live. The
 // escalation reason comes from the escalation's intake event, so a poll
 // reads no timeline object.
-func (s *PGStore) BoardTasks(ctx context.Context, repository string) ([]BoardTask, error) {
+func (s *consoleStore) BoardTasks(ctx context.Context, repository string) ([]BoardTask, error) {
 	tasks, err := s.boardTasks(ctx, `
 		 WHERE repository = $2 AND kind <> $1 AND status NOT IN ('done', 'failed', 'closed') AND tasks.source NOT IN `+reportSourcesSQL+`
 		 ORDER BY priority DESC, finished_at DESC NULLS LAST, tasks.id`, KindChat, repository)
@@ -230,7 +230,7 @@ func (s *PGStore) BoardTasks(ctx context.Context, repository string) ([]BoardTas
 
 // boardTasks reads the tasks where, the WHERE and ORDER BY of
 // boardTaskQuery with its args, names.
-func (s *PGStore) boardTasks(ctx context.Context, where string, args ...any) ([]BoardTask, error) {
+func (s *consoleStore) boardTasks(ctx context.Context, where string, args ...any) ([]BoardTask, error) {
 	rows, err := s.db.QueryContext(ctx, boardTaskQuery+where, args...)
 	if err != nil {
 		return nil, err
@@ -255,7 +255,7 @@ var liveHelper = `EXISTS (SELECT 1 FROM tasks h WHERE h.parent_task = tasks.id A
 // fillCards fills the merge queue places, the holds and the asks of the
 // cards in tasks and puts on each its helper tasks that have not ended,
 // oldest first, with their asks.
-func (s *PGStore) fillCards(ctx context.Context, tasks []BoardTask) error {
+func (s *consoleStore) fillCards(ctx context.Context, tasks []BoardTask) error {
 	if len(tasks) == 0 {
 		return nil
 	}
@@ -316,7 +316,7 @@ func HelpersOf(tasks []BoardTask, id string) []BoardTask {
 }
 
 // fillHolds sets HoldView on the cards of tasks a human holds.
-func (s *PGStore) fillHolds(ctx context.Context, tasks []BoardTask) error {
+func (s *consoleStore) fillHolds(ctx context.Context, tasks []BoardTask) error {
 	for i := range tasks {
 		if !tasks[i].Held() {
 			continue
@@ -332,7 +332,7 @@ func (s *PGStore) fillHolds(ctx context.Context, tasks []BoardTask) error {
 
 // fillHeldFor sets HeldFor on the cards of tasks named in held, from the
 // plan issue of each one's newest queue_group_wait event.
-func (s *PGStore) fillHeldFor(ctx context.Context, tasks []BoardTask, held []string) error {
+func (s *consoleStore) fillHeldFor(ctx context.Context, tasks []BoardTask, held []string) error {
 	if len(held) == 0 {
 		return nil
 	}
@@ -390,7 +390,7 @@ func setSlotWaits(tasks []BoardTask) {
 
 // RollCarries are the cards the requests of roll task id carry: those
 // whose pull request one of them lists, by issue.
-func (s *PGStore) RollCarries(ctx context.Context, id string) ([]Task, error) {
+func (s *consoleStore) RollCarries(ctx context.Context, id string) ([]Task, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+taskColumns+` FROM tasks WHERE EXISTS (SELECT 1 FROM roll_requests rr
 		WHERE (rr.task_id = $1 OR $1 = ANY(rr.failed_tasks)) AND `+rollCarries+`) ORDER BY tasks.issue_number, tasks.id`, id)
 	if err != nil {
@@ -448,7 +448,7 @@ func arrival(t Task) time.Time {
 // change is not live yet is no finished card: it waits in the board's
 // progress (roadmap 296). A card whose helper task has not ended stays
 // past the window, so the helper's ask has its card to stand on.
-func (s *PGStore) FinishedTasks(ctx context.Context, q FinishedQuery) ([]BoardTask, int, error) {
+func (s *consoleStore) FinishedTasks(ctx context.Context, q FinishedQuery) ([]BoardTask, int, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+boardTaskColumns+`, count(*) OVER ()`+boardTaskFrom+`
 		 WHERE repository = $1 AND status = ANY($2) AND kind <> $3 AND tasks.source NOT IN `+reportSourcesSQL+`
 		   AND (finished_at > $4 OR status = 'failed' AND plan_key IS NOT NULL AND EXISTS (SELECT 1 FROM task_deps td JOIN tasks w ON w.id = td.task_id
@@ -480,7 +480,7 @@ func (s *PGStore) FinishedTasks(ctx context.Context, q FinishedQuery) ([]BoardTa
 
 // BoardTask is task id as BoardTasks reads it, whether or not the board
 // lists it; false when there is no such task, or it is a chat task.
-func (s *PGStore) BoardTask(ctx context.Context, id string) (BoardTask, bool, error) {
+func (s *consoleStore) BoardTask(ctx context.Context, id string) (BoardTask, bool, error) {
 	b, err := scanBoardTask(s.db.QueryRowContext(ctx, boardTaskQuery+` WHERE tasks.id = $1 AND kind <> $2`,
 		id, KindChat).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -519,7 +519,7 @@ type ChainFacts struct {
 // newest green run, and the chain's acting cards. Zero facts without a
 // carry row: the chain has not picked the change up, so there is nothing
 // to read.
-func (s *PGStore) ChainFacts(ctx context.Context, repository string, pr int64) (ChainFacts, error) {
+func (s *consoleStore) ChainFacts(ctx context.Context, repository string, pr int64) (ChainFacts, error) {
 	var f ChainFacts
 	var headRun sql.NullInt64
 	var headStatus sql.NullString

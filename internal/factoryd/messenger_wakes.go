@@ -698,7 +698,7 @@ func (w *Waker) now() time.Time {
 
 // WakeEvents lists repository's wake-kind events above after, oldest
 // first, at most limit.
-func (s *PGStore) WakeEvents(ctx context.Context, repository string, after int64, limit int) ([]Event, error) {
+func (s *messengerStore) WakeEvents(ctx context.Context, repository string, after int64, limit int) ([]Event, error) {
 	return s.events(ctx, `SELECT `+eventColumns+` FROM events
 		WHERE repository = $1 AND id > $2 AND kind = ANY($3) ORDER BY id LIMIT $4`,
 		repository, after, wakeKinds, limit)
@@ -706,7 +706,7 @@ func (s *PGStore) WakeEvents(ctx context.Context, repository string, after int64
 
 // WakeCursor is repository's last handled event. The first read plants it
 // at the newest event, so no history wakes.
-func (s *PGStore) WakeCursor(ctx context.Context, repository string) (int64, error) {
+func (s *messengerStore) WakeCursor(ctx context.Context, repository string) (int64, error) {
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO chat_wake_cursor (repository, event_id)
 		SELECT $1, coalesce(max(id), 0) FROM events ON CONFLICT DO NOTHING`, repository); err != nil {
 		return 0, err
@@ -719,7 +719,7 @@ func (s *PGStore) WakeCursor(ctx context.Context, repository string) (int64, err
 }
 
 // SetWakeCursor moves repository's cursor to id, never back.
-func (s *PGStore) SetWakeCursor(ctx context.Context, repository string, id int64) error {
+func (s *messengerStore) SetWakeCursor(ctx context.Context, repository string, id int64) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO chat_wake_cursor (repository, event_id) VALUES ($1, $2)
 		ON CONFLICT (repository) DO UPDATE SET event_id = greatest(chat_wake_cursor.event_id, excluded.event_id)`,
 		repository, id)
@@ -727,14 +727,14 @@ func (s *PGStore) SetWakeCursor(ctx context.Context, repository string, id int64
 }
 
 // WakeMark upserts one of the Waker's marks of repository.
-func (s *PGStore) WakeMark(ctx context.Context, repository, key string, at time.Time) error {
+func (s *messengerStore) WakeMark(ctx context.Context, repository, key string, at time.Time) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO chat_wake_state (repository, key, at) VALUES ($1, $2, $3)
 		ON CONFLICT (repository, key) DO UPDATE SET at = excluded.at`, repository, key, at)
 	return err
 }
 
 // WakeMarkAt reads one of the Waker's marks of repository.
-func (s *PGStore) WakeMarkAt(ctx context.Context, repository, key string) (time.Time, bool, error) {
+func (s *messengerStore) WakeMarkAt(ctx context.Context, repository, key string) (time.Time, bool, error) {
 	var at time.Time
 	err := s.db.QueryRowContext(ctx, `SELECT at FROM chat_wake_state WHERE repository = $1 AND key = $2`,
 		repository, key).Scan(&at)
@@ -749,7 +749,7 @@ func (s *PGStore) WakeMarkAt(ctx context.Context, repository, key string) (time.
 
 // RoadmapPullStamp is the head of docs/roadmap.md repository's last pull
 // turn read, and when it read it; false before the first pull.
-func (s *PGStore) RoadmapPullStamp(ctx context.Context, repository string) (string, bool, error) {
+func (s *messengerStore) RoadmapPullStamp(ctx context.Context, repository string) (string, bool, error) {
 	var head string
 	var at time.Time
 	err := s.db.QueryRowContext(ctx, `SELECT head, at FROM roadmap_pull WHERE repository = $1`, repository).
@@ -765,7 +765,7 @@ func (s *PGStore) RoadmapPullStamp(ctx context.Context, repository string) (stri
 
 // SetRoadmapPullStamp stamps repository's pull with the head its wake
 // read, so the same roadmap never wakes the project twice.
-func (s *PGStore) SetRoadmapPullStamp(ctx context.Context, repository, head string, at time.Time) error {
+func (s *messengerStore) SetRoadmapPullStamp(ctx context.Context, repository, head string, at time.Time) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO roadmap_pull (repository, head, at) VALUES ($1, $2, $3)
 		ON CONFLICT (repository) DO UPDATE SET head = excluded.head, at = excluded.at`, repository, head, at)
 	return err

@@ -607,7 +607,7 @@ func cardRef(e Event, t Task) string {
 	return e.TaskID
 }
 
-func (s *PGStore) ChainInform(ctx context.Context, repository string, pr int64, taskID string) (string, int64, bool, error) {
+func (s *messengerStore) ChainInform(ctx context.Context, repository string, pr int64, taskID string) (string, int64, bool, error) {
 	var state string
 	var repair int64
 	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE((SELECT status FROM chain_runs WHERE repository = $1 AND pr_number = $2), ''),
@@ -622,7 +622,7 @@ func (s *PGStore) ChainInform(ctx context.Context, repository string, pr int64, 
 	return state, repair, covered[taskID] > 0, nil
 }
 
-func (s *PGStore) PokeEvents(ctx context.Context, limit int) ([]Event, error) {
+func (s *messengerStore) PokeEvents(ctx context.Context, limit int) ([]Event, error) {
 	// the first read starts at the newest event: no history pokes
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO chat_poke_cursor (event_id) SELECT coalesce(max(id), 0) FROM events
 		ON CONFLICT DO NOTHING`); err != nil {
@@ -646,7 +646,7 @@ func bumpRepeat(ctx context.Context, db sqlRunner, repository, login string, n i
 	return repeated > 0, err
 }
 
-func (s *PGStore) Poke(ctx context.Context, id int64, repository string, logins []string, queued []bool, m ChatMessage, plan PokeDelivery) ([]int64, error) {
+func (s *messengerStore) Poke(ctx context.Context, id int64, repository string, logins []string, queued []bool, m ChatMessage, plan PokeDelivery) ([]int64, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err

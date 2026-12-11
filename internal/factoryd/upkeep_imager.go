@@ -1032,9 +1032,12 @@ func withImages(file []byte, block string) []byte {
 	return []byte(strings.Join(lines[:start], "") + block + strings.Join(lines[end:], ""))
 }
 
+// upkeepStore is the upkeep part's store: its SQL on the base's pool.
+type upkeepStore struct{ *storeBase }
+
 // ImageDispatches is when factoryd last dispatched the build of key of
 // project's image and how often it did, zero and 0 when never.
-func (s *PGStore) ImageDispatches(ctx context.Context, project, image, key string) (time.Time, int, error) {
+func (s *upkeepStore) ImageDispatches(ctx context.Context, project, image, key string) (time.Time, int, error) {
 	var at sql.NullTime
 	var n int
 	err := s.db.QueryRowContext(ctx, `SELECT dispatched_at, dispatches FROM image_builds WHERE project = $1 AND image = $2 AND key = $3`,
@@ -1046,7 +1049,7 @@ func (s *PGStore) ImageDispatches(ctx context.Context, project, image, key strin
 }
 
 // RecordImageDispatch records a dispatch of the build of key at at.
-func (s *PGStore) RecordImageDispatch(ctx context.Context, project, image, key string, at time.Time) error {
+func (s *upkeepStore) RecordImageDispatch(ctx context.Context, project, image, key string, at time.Time) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO image_builds (project, image, key, dispatched_at, dispatches) VALUES ($1, $2, $3, $4, 1)
 		ON CONFLICT (project, image, key) DO UPDATE SET dispatched_at = EXCLUDED.dispatched_at, dispatches = image_builds.dispatches + 1`,
 		project, image, key, at)
@@ -1054,7 +1057,7 @@ func (s *PGStore) RecordImageDispatch(ctx context.Context, project, image, key s
 }
 
 // ResetImageDispatches sets the dispatches of key to none.
-func (s *PGStore) ResetImageDispatches(ctx context.Context, project, image, key string) error {
+func (s *upkeepStore) ResetImageDispatches(ctx context.Context, project, image, key string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE image_builds SET dispatches = 0 WHERE project = $1 AND image = $2 AND key = $3 AND dispatches <> 0`,
 		project, image, key)
 	return err
@@ -1062,14 +1065,14 @@ func (s *PGStore) ResetImageDispatches(ctx context.Context, project, image, key 
 
 // RecordImageRead records that the pass started at at read key as the
 // desired key of project's image.
-func (s *PGStore) RecordImageRead(ctx context.Context, project, image, key string, at time.Time) error {
+func (s *upkeepStore) RecordImageRead(ctx context.Context, project, image, key string, at time.Time) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO image_builds (project, image, key, read_at) VALUES ($1, $2, $3, $4)
 		ON CONFLICT (project, image, key) DO UPDATE SET read_at = EXCLUDED.read_at`, project, image, key, at)
 	return err
 }
 
 // ImagePins are image_pins' rows, by project and image.
-func (s *PGStore) ImagePins(ctx context.Context) ([]ImagePinRow, error) {
+func (s *upkeepStore) ImagePins(ctx context.Context) ([]ImagePinRow, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT project, image, key, digest, previous_key, previous_digest, since, unpinned_at, retained, removal_task, checked_at
 		FROM image_pins ORDER BY project, image`)
 	if err != nil {
@@ -1090,7 +1093,7 @@ func (s *PGStore) ImagePins(ctx context.Context) ([]ImagePinRow, error) {
 }
 
 // SaveImagePin writes r over the row of its project and image.
-func (s *PGStore) SaveImagePin(ctx context.Context, r ImagePinRow) error {
+func (s *upkeepStore) SaveImagePin(ctx context.Context, r ImagePinRow) error {
 	unpinned := sql.NullTime{Time: r.UnpinnedAt, Valid: !r.UnpinnedAt.IsZero()}
 	checked := sql.NullTime{Time: r.CheckedAt, Valid: !r.CheckedAt.IsZero()}
 	_, err := s.db.ExecContext(ctx, `INSERT INTO image_pins (project, image, key, digest, previous_key, previous_digest, since, unpinned_at, retained, removal_task, checked_at)
@@ -1103,14 +1106,14 @@ func (s *PGStore) SaveImagePin(ctx context.Context, r ImagePinRow) error {
 }
 
 // DeleteImagePin deletes the row of project's image.
-func (s *PGStore) DeleteImagePin(ctx context.Context, project, image string) error {
+func (s *upkeepStore) DeleteImagePin(ctx context.Context, project, image string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM image_pins WHERE project = $1 AND image = $2`, project, image)
 	return err
 }
 
 // DeleteProjectImages deletes project's image_pins and image_builds rows
 // and says how many went.
-func (s *PGStore) DeleteProjectImages(ctx context.Context, project string) (int64, error) {
+func (s *upkeepStore) DeleteProjectImages(ctx context.Context, project string) (int64, error) {
 	var n int64
 	err := s.db.QueryRowContext(ctx, `WITH pins AS (DELETE FROM image_pins WHERE project = $1 RETURNING 1),
 		builds AS (DELETE FROM image_builds WHERE project = $1 RETURNING 1)
@@ -1121,7 +1124,7 @@ func (s *PGStore) DeleteProjectImages(ctx context.Context, project string) (int6
 // ImageUsed is whether a card of repository, unfinished or finished since
 // since, names image, or ran on a build of it: its image_digest is
 // <host>/<store>@<digest>. A card created since since is one of them.
-func (s *PGStore) ImageUsed(ctx context.Context, repository, image, store string, since time.Time) (bool, error) {
+func (s *upkeepStore) ImageUsed(ctx context.Context, repository, image, store string, since time.Time) (bool, error) {
 	var used bool
 	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM tasks WHERE repository = $1 AND (image = $2 OR strpos(image_digest, $3) > 0)
 		AND (finished_at IS NULL OR finished_at >= $4))`, repository, image, "/"+store+"@", since).Scan(&used)

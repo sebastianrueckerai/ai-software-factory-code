@@ -411,7 +411,7 @@ func scanCase(row rowScanner) (Case, error) {
 // and changes nothing on it. The case opens open, owned by rung 0 and due
 // at c.NextWakeAt; any other status is refused, for only the door
 // (ToHuman) moves a case to the human.
-func (s *PGStore) OpenCase(ctx context.Context, c Case) (Case, bool, error) {
+func (s *storeBase) OpenCase(ctx context.Context, c Case) (Case, bool, error) {
 	return openCase(ctx, s.db, c)
 }
 
@@ -456,7 +456,7 @@ func openCase(ctx context.Context, q rowQuerier, c Case) (Case, bool, error) {
 // AppendCaseStep inserts step st of its case and answers its id. StartedAt
 // is the store's now; an empty Outcome is in_progress; a nil DueAt bounds
 // nothing.
-func (s *PGStore) AppendCaseStep(ctx context.Context, st CaseStep) (int64, error) {
+func (s *storeBase) AppendCaseStep(ctx context.Context, st CaseStep) (int64, error) {
 	return appendCaseStep(ctx, s.db, st)
 }
 
@@ -481,7 +481,7 @@ func appendCaseStep(ctx context.Context, q rowQuerier, st CaseStep) (int64, erro
 // step found, did, decided and cost; a nil st.Read keeps the list the step
 // began with. ErrNotFound when no such step is in progress, as after its
 // case ended.
-func (s *PGStore) EndCaseStep(ctx context.Context, st CaseStep) error {
+func (s *storeBase) EndCaseStep(ctx context.Context, st CaseStep) error {
 	if st.Outcome == StepInProgress {
 		return errors.New("EndCaseStep ends a step as resolved, handed_up or withdrawn, not in_progress")
 	}
@@ -504,7 +504,7 @@ func (s *PGStore) EndCaseStep(ctx context.Context, st CaseStep) error {
 
 // AddRungCost adds eur to the cost of case caseID's newest step of rung, the
 // turn's spend once the turn that ended it is over.
-func (s *PGStore) AddRungCost(ctx context.Context, caseID int64, rung int, eur float64) error {
+func (s *storeBase) AddRungCost(ctx context.Context, caseID int64, rung int, eur float64) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE case_steps SET cost_eur = cost_eur + $3
 		WHERE id = (SELECT max(id) FROM case_steps WHERE case_id = $1 AND rung = $2)`, caseID, rung, eur)
 	return oneRow(res, err, fmt.Sprintf("a step of rung %d on case %d", rung, caseID))
@@ -516,7 +516,7 @@ var errOpenOnly = errors.New("OpenCase opens a case only as open: the door moves
 // ToHuman moves live case id to the human, the one writer of at_human:
 // owned by rung 3 with no wake, once doorRefusal passes it. A case at the
 // human already stays as it is. ErrNotFound when the case is not live.
-func (s *PGStore) ToHuman(ctx context.Context, id int64) error {
+func (s *storeBase) ToHuman(ctx context.Context, id int64) error {
 	return toHuman(ctx, s.db, id)
 }
 
@@ -569,13 +569,13 @@ func climbed(steps []CaseStep) bool {
 	})
 }
 
-func (s *PGStore) SetCaseFact(ctx context.Context, id int64, key, value string) error {
+func (s *storeBase) SetCaseFact(ctx context.Context, id int64, key, value string) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE cases SET facts = CASE WHEN $3::text = '' THEN facts - $2::text
 		ELSE jsonb_set(facts, ARRAY[$2::text], to_jsonb($3::text)) END WHERE id = $1 AND `+caseLive, id, key, value)
 	return oneRow(res, err, fmt.Sprintf("live case %d", id))
 }
 
-func (s *PGStore) SetCaseFacts(ctx context.Context, id int64, facts map[string]any) error {
+func (s *storeBase) SetCaseFacts(ctx context.Context, id int64, facts map[string]any) error {
 	b, err := json.Marshal(facts)
 	if err != nil {
 		return err
@@ -584,7 +584,7 @@ func (s *PGStore) SetCaseFacts(ctx context.Context, id int64, facts map[string]a
 	return oneRow(res, err, fmt.Sprintf("live case %d", id))
 }
 
-func (s *PGStore) StartRung1Step(ctx context.Context, taskID string, limit int, st CaseStep) (int64, bool, error) {
+func (s *storeBase) StartRung1Step(ctx context.Context, taskID string, limit int, st CaseStep) (int64, bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, false, err
@@ -618,7 +618,7 @@ func (s *PGStore) StartRung1Step(ctx context.Context, taskID string, limit int, 
 // an open case the case-wake pass would not wake; a case at the human stays
 // owned by rung 3 with no wake, its answer its end, and the due bounds the
 // step alone (ExpireSteps). ErrNotFound when the case is not live.
-func (s *PGStore) StartRungStep(ctx context.Context, st CaseStep) (int64, error) {
+func (s *storeBase) StartRungStep(ctx context.Context, st CaseStep) (int64, error) {
 	var id int64
 	err := s.commitRows(ctx, func(tx *sql.Tx) ([]Event, error) {
 		res, err := tx.ExecContext(ctx, `UPDATE cases SET owner_rung = CASE WHEN status = $4 THEN $2 ELSE owner_rung END,
@@ -660,7 +660,7 @@ func pendCaseSignal(ctx context.Context, tx *sql.Tx, caseID int64, taskID, name 
 
 // PendingCaseSignals lists the case signals pending since before at, the
 // oldest first, at most limit, with their cards' status and kind.
-func (s *PGStore) PendingCaseSignals(ctx context.Context, at time.Time, limit int) ([]PendingSignal, error) {
+func (s *storeBase) PendingCaseSignals(ctx context.Context, at time.Time, limit int) ([]PendingSignal, error) {
 	return queryAll(ctx, s.db, `SELECT p.case_id, p.task_id, p.signal, p.payload, p.tries, t.status, t.kind
 		FROM case_signals p JOIN tasks t ON t.id = p.task_id WHERE p.pending_since < $1 ORDER BY p.pending_since, p.case_id LIMIT $2`,
 		[]any{at, limit}, func(row rowScanner) (p PendingSignal, err error) {
@@ -674,7 +674,7 @@ func (s *PGStore) PendingCaseSignals(ctx context.Context, at time.Time, limit in
 
 // SettleCaseSignal ends case caseID's pending signal name when done, and
 // else counts a failed send of it. No such row is no error.
-func (s *PGStore) SettleCaseSignal(ctx context.Context, caseID int64, name string, done bool) error {
+func (s *storeBase) SettleCaseSignal(ctx context.Context, caseID int64, name string, done bool) error {
 	q := `UPDATE case_signals SET tries = tries + 1 WHERE case_id = $1 AND signal = $2`
 	if done {
 		q = `DELETE FROM case_signals WHERE case_id = $1 AND signal = $2`
@@ -686,7 +686,7 @@ func (s *PGStore) SettleCaseSignal(ctx context.Context, caseID int64, name strin
 // SetCaseWake sets who owns the next move on live case id, the events that
 // end its wait, and when the case-wake pass wakes it if none does; a nil at clears
 // the wake. ErrNotFound when the case is not live.
-func (s *PGStore) SetCaseWake(ctx context.Context, id int64, rung int, on []string, at *time.Time) error {
+func (s *storeBase) SetCaseWake(ctx context.Context, id int64, rung int, on []string, at *time.Time) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE cases SET owner_rung = $2, wake_on = $3, next_wake_at = $4 WHERE id = $1 AND `+caseLive,
 		id, rung, nonNil(on), at)
 	return oneRow(res, err, fmt.Sprintf("live case %d", id))
@@ -694,7 +694,7 @@ func (s *PGStore) SetCaseWake(ctx context.Context, id int64, rung int, on []stri
 
 // DueCases are the live cases whose wake is at or before now, the oldest
 // wake first, at most limit.
-func (s *PGStore) DueCases(ctx context.Context, now time.Time, limit int) ([]Case, error) {
+func (s *storeBase) DueCases(ctx context.Context, now time.Time, limit int) ([]Case, error) {
 	return s.cases(ctx, `SELECT `+caseColumns+` FROM cases WHERE `+caseLive+` AND next_wake_at <= $1 ORDER BY next_wake_at, id LIMIT $2`, now, limit)
 }
 
@@ -702,7 +702,7 @@ func (s *PGStore) DueCases(ctx context.Context, now time.Time, limit int) ([]Cas
 // its Found naming the bound its rung did not answer within after what it
 // found before, or what its rung took since, and answers them, oldest
 // first.
-func (s *PGStore) ExpireSteps(ctx context.Context, now time.Time) ([]CaseStep, error) {
+func (s *storeBase) ExpireSteps(ctx context.Context, now time.Time) ([]CaseStep, error) {
 	// the constant outcome lets the partial index case_steps_due serve
 	rows, err := s.db.QueryContext(ctx, `SELECT s.id, s.rung, s.started_at, s.due_at, s.found,
 		COALESCE((SELECT r.decision FROM case_steps r WHERE r.case_id = s.case_id AND r.rung = s.rung AND r.id > s.id AND r.outcome = '`+StepResolved+`'
@@ -868,7 +868,7 @@ func (d CaseDraw) rows() (ceiling, extend, fund Event) {
 // ended with st's content, not a second step. sig, nil for none, is the
 // case_resolved the card's run is told, pending until a send delivers it.
 // A case that ended otherwise is ErrCaseEnded, no case ErrNotFound.
-func (s *PGStore) ResolveCase(ctx context.Context, id int64, r CaseResolution, d *CaseDraw, st *CaseStep, sig *TaskSignal) error {
+func (s *storeBase) ResolveCase(ctx context.Context, id int64, r CaseResolution, d *CaseDraw, st *CaseStep, sig *TaskSignal) error {
 	comment, _ := toInt(r.Args["comment"])
 	status, outcome := CaseResolved, StepResolved
 	if r.Action == ActWithdraw {
@@ -936,7 +936,7 @@ func endOwnStep(ctx context.Context, tx *sql.Tx, st CaseStep) error {
 // drawCase writes d for card taskID inside tx once its rung's bounds fit
 // it (drawFits), the raise first, and answers the rows it wrote: a row its
 // identity dropped (ID 0) is no row to publish.
-func (s *PGStore) drawCase(ctx context.Context, tx *sql.Tx, taskID string, d CaseDraw) ([]Event, error) {
+func (s *storeBase) drawCase(ctx context.Context, tx *sql.Tx, taskID string, d CaseDraw) ([]Event, error) {
 	if err := s.drawFits(ctx, tx, taskID, d); err != nil {
 		return nil, err
 	}
@@ -979,7 +979,7 @@ func resolveCase(ctx context.Context, q rowQuerier, id int64, r CaseResolution) 
 // WithdrawCase ends live case id as withdrawn by the factory for reason,
 // and its in-progress steps with it; ErrNotFound when the case is not
 // live.
-func (s *PGStore) WithdrawCase(ctx context.Context, id int64, reason string) error {
+func (s *storeBase) WithdrawCase(ctx context.Context, id int64, reason string) error {
 	return withdrawCase(ctx, s.db, id, reason)
 }
 
@@ -1016,7 +1016,7 @@ func endCase(ctx context.Context, q rowQuerier, id int64, status, outcome string
 }
 
 // CaseByID is case id; ErrNotFound when there is none.
-func (s *PGStore) CaseByID(ctx context.Context, id int64) (Case, error) {
+func (s *storeBase) CaseByID(ctx context.Context, id int64) (Case, error) {
 	c, err := scanCase(s.db.QueryRowContext(ctx, `SELECT `+caseColumns+` FROM cases WHERE id = $1`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Case{}, fmt.Errorf("case %d: %w", id, kernel.ErrNotFound)
@@ -1026,24 +1026,24 @@ func (s *PGStore) CaseByID(ctx context.Context, id int64) (Case, error) {
 
 // OpenCasesOf are the open and at_human cases of task taskID, oldest
 // first.
-func (s *PGStore) OpenCasesOf(ctx context.Context, taskID string) ([]Case, error) {
+func (s *storeBase) OpenCasesOf(ctx context.Context, taskID string) ([]Case, error) {
 	return s.cases(ctx, `SELECT `+caseColumns+` FROM cases WHERE task_id = $1 AND `+caseLive+` ORDER BY id`, taskID)
 }
 
 // CasesOf are every case of task taskID, oldest first.
-func (s *PGStore) CasesOf(ctx context.Context, taskID string) ([]Case, error) {
+func (s *storeBase) CasesOf(ctx context.Context, taskID string) ([]Case, error) {
 	return s.cases(ctx, `SELECT `+caseColumns+` FROM cases WHERE task_id = $1 ORDER BY id`, taskID)
 }
 
 // OpenCasesIn are the open and at_human cases of repository, oldest
 // first.
-func (s *PGStore) OpenCasesIn(ctx context.Context, repository string) ([]Case, error) {
+func (s *storeBase) OpenCasesIn(ctx context.Context, repository string) ([]Case, error) {
 	return s.cases(ctx, `SELECT `+caseColumns+` FROM cases WHERE repository = $1 AND `+caseLive+` ORDER BY id`, repository)
 }
 
 // OpenCasesOfKinds are the open and at_human cases of kinds in every
 // repository whose card has not ended, oldest first.
-func (s *PGStore) OpenCasesOfKinds(ctx context.Context, kinds ...CaseKind) ([]Case, error) {
+func (s *storeBase) OpenCasesOfKinds(ctx context.Context, kinds ...CaseKind) ([]Case, error) {
 	return s.cases(ctx, `SELECT `+caseColumns+` FROM cases c WHERE `+caseLive+` AND kind = ANY($1::text[])
 		AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.id = c.task_id AND t.status = ANY($2)) ORDER BY id`, kindNames(kinds), FinalStatuses)
 }
@@ -1057,7 +1057,7 @@ func kindNames(kinds []CaseKind) []string {
 	return out
 }
 
-func (s *PGStore) cases(ctx context.Context, query string, args ...any) ([]Case, error) {
+func (s *storeBase) cases(ctx context.Context, query string, args ...any) ([]Case, error) {
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -1077,11 +1077,11 @@ func (s *PGStore) cases(ctx context.Context, query string, args ...any) ([]Case,
 const caseStepColumns = `id, case_id, rung, actor, started_at, ended_at, read, found, did, decision, grounds, cost_eur::float8, outcome, due_at, comment_id`
 
 // CaseSteps are the steps of case caseID, oldest first.
-func (s *PGStore) CaseSteps(ctx context.Context, caseID int64) ([]CaseStep, error) {
+func (s *storeBase) CaseSteps(ctx context.Context, caseID int64) ([]CaseStep, error) {
 	return s.caseSteps(ctx, `SELECT `+caseStepColumns+` FROM case_steps WHERE case_id = $1 ORDER BY id`, caseID)
 }
 
-func (s *PGStore) caseSteps(ctx context.Context, query string, args ...any) ([]CaseStep, error) {
+func (s *storeBase) caseSteps(ctx context.Context, query string, args ...any) ([]CaseStep, error) {
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err

@@ -64,7 +64,7 @@ func factInt(t *testing.T, f map[string]any, key string) int {
 // policy the gates read, the policy version and the counted lines, one row
 // per card and head on either path. A card counts above its bound once.
 func TestDivideConquerGateBoundFacts(t *testing.T) {
-	s := metricsStore(t)
+	s := metricsTestStore(t)
 
 	over := gateTask
 	over.ID, over.IssueNumber = "t-over", 41
@@ -123,7 +123,7 @@ func TestDivideConquerGateBoundFacts(t *testing.T) {
 // once however often the boundary runs. A merge factoryd never decided leaves
 // the head unknown and records no fact.
 func TestDivideConquerMergedLineFacts(t *testing.T) {
-	s := metricsStore(t)
+	s := metricsTestStore(t)
 
 	// one card: a head abandoned for a newer one, which merges
 	card := gateTask
@@ -176,7 +176,7 @@ func TestDivideConquerMergedLineFacts(t *testing.T) {
 // of the head meets its identity, and a store that refuses the row is logged
 // while the decision stands.
 func TestDivideConquerGateSnapshotRetries(t *testing.T) {
-	s := metricsStore(t)
+	s := metricsTestStore(t)
 	card := gateTask
 	card.ID, card.IssueNumber = "t-snap", 45
 	r, _, _ := gateFactsRunner(t, s, card, &gateForgejo{})

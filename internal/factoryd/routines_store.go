@@ -136,9 +136,12 @@ func scanRoutineState(scan func(dest ...any) error) (RoutineState, error) {
 	return st, err
 }
 
+// routinesStore is the routines part's store: its SQL on the base's pool.
+type routinesStore struct{ *storeBase }
+
 // routineStates runs query, which selects routineStateColumns, and
 // scans its rows in order; RoutineStates' listing is its only caller.
-func (s *PGStore) routineStates(ctx context.Context, query string, args ...any) ([]RoutineState, error) {
+func (s *routinesStore) routineStates(ctx context.Context, query string, args ...any) ([]RoutineState, error) {
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -169,7 +172,7 @@ func routineState(ctx context.Context, tx *sql.Tx, project, routine string) (Rou
 // RoutineState reads the routine's row, creating it at zero when
 // missing, the row held to the commit: the schedule listing reads one
 // routine's state, the run workflow the files rule in force.
-func (s *PGStore) RoutineState(ctx context.Context, project, routine string) (RoutineState, error) {
+func (s *routinesStore) RoutineState(ctx context.Context, project, routine string) (RoutineState, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return RoutineState{}, err
@@ -185,7 +188,7 @@ func (s *PGStore) RoutineState(ctx context.Context, project, routine string) (Ro
 // RoutineStates lists the project's state rows ordered by routine, nil
 // for a project with none (no error): the merge pass reads its projects'
 // merge counts, the schedules listing their routines' state.
-func (s *PGStore) RoutineStates(ctx context.Context, project string) ([]RoutineState, error) {
+func (s *routinesStore) RoutineStates(ctx context.Context, project string) ([]RoutineState, error) {
 	return s.routineStates(ctx, `SELECT `+routineStateColumns+` FROM routine_state WHERE project = $1 ORDER BY routine`, project)
 }
 
@@ -193,7 +196,7 @@ func (s *PGStore) RoutineStates(ctx context.Context, project string) ([]RoutineS
 // row at zero first: the merge pass writes the remainder once it has
 // started the run the count reached, so a crash between the two starts
 // a second run at most, held while a card is open.
-func (s *PGStore) SetRoutineMerges(ctx context.Context, project, routine string, merges int) error {
+func (s *routinesStore) SetRoutineMerges(ctx context.Context, project, routine string, merges int) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO routine_state (project, routine, merges) VALUES ($1, $2, $3)
 		ON CONFLICT (project, routine) DO UPDATE SET merges = EXCLUDED.merges`, project, routine, merges)
 	return err
@@ -202,7 +205,7 @@ func (s *PGStore) SetRoutineMerges(ctx context.Context, project, routine string,
 // SetRoutineSkip arms or clears the routine's Skip once, recorded with
 // who set it ("" when cleared): a member's skip action writes it and
 // BeginRoutineRun consumes it on the next run it begins.
-func (s *PGStore) SetRoutineSkip(ctx context.Context, project, routine string, skip bool, by string) error {
+func (s *routinesStore) SetRoutineSkip(ctx context.Context, project, routine string, skip bool, by string) error {
 	if !skip {
 		by = ""
 	}
@@ -214,7 +217,7 @@ func (s *PGStore) SetRoutineSkip(ctx context.Context, project, routine string, s
 // SetRoutineNeedsMe sets the routine's live NeedsMe side — nil follows
 // the config's files — and who set it, "" with none: the console's
 // needs-me action writes it. Creates the state row at zero first.
-func (s *PGStore) SetRoutineNeedsMe(ctx context.Context, project, routine string, needsMe *bool, by string) error {
+func (s *routinesStore) SetRoutineNeedsMe(ctx context.Context, project, routine string, needsMe *bool, by string) error {
 	if needsMe == nil {
 		by = ""
 	}
@@ -239,7 +242,7 @@ func scanRoutineRun(scan func(dest ...any) error) (RoutineRun, error) {
 // of the same due returns that run with began false, so a retry and two
 // racing triggers begin one. The run workflow calls it — skip false only
 // for a Run now — consuming a pending Skip once as outcome "skipped".
-func (s *PGStore) BeginRoutineRun(ctx context.Context, r RoutineRun, skip bool) (RoutineRun, bool, error) {
+func (s *routinesStore) BeginRoutineRun(ctx context.Context, r RoutineRun, skip bool) (RoutineRun, bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return RoutineRun{}, false, err
@@ -279,7 +282,7 @@ func (s *PGStore) BeginRoutineRun(ctx context.Context, r RoutineRun, skip bool) 
 // task id and issue, and the note — and leaves the run open until EndRoutineRun;
 // ErrNotFound for a run that never began or already ended. The run
 // workflow files the card it just opened here.
-func (s *PGStore) RoutineRunFiled(ctx context.Context, project, routine string, run int, taskID string, issue int64, note string) error {
+func (s *routinesStore) RoutineRunFiled(ctx context.Context, project, routine string, run int, taskID string, issue int64, note string) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE routine_runs SET outcome = 'filed', task_id = $4, issue_number = $5, note = $6
 		WHERE project = $1 AND routine = $2 AND run = $3 AND ended IS NULL`, project, routine, run, taskID, issue, note)
 	return routineRunChanged(res, err, project, routine, run)
@@ -289,7 +292,7 @@ func (s *PGStore) RoutineRunFiled(ctx context.Context, project, routine string, 
 // that ran it and its cost. It matches the run by number with no open
 // guard — the run workflow's own ends and endRoutineRun, on a routine
 // card's end, own that — and ErrNotFound names a run that never began.
-func (s *PGStore) EndRoutineRun(ctx context.Context, project, routine string, run int, outcome, note, taskID string, issue int64, costEUR float64) error {
+func (s *routinesStore) EndRoutineRun(ctx context.Context, project, routine string, run int, outcome, note, taskID string, issue int64, costEUR float64) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE routine_runs SET ended = now(), outcome = $4, note = $5, task_id = $6, issue_number = $7, cost_eur = $8
 		WHERE project = $1 AND routine = $2 AND run = $3`, project, routine, run, outcome, note, taskID, issue, costEUR)
 	return routineRunChanged(res, err, project, routine, run)
@@ -298,7 +301,7 @@ func (s *PGStore) EndRoutineRun(ctx context.Context, project, routine string, ru
 // RepointRoutineRun moves the open run that filed taskID onto newTaskID
 // and its issue: the go action's hand-over (Runner.Go), so the hold
 // keeps holding and the run ends with the card that ran the work.
-func (s *PGStore) RepointRoutineRun(ctx context.Context, taskID, newTaskID string, issue int64) error {
+func (s *routinesStore) RepointRoutineRun(ctx context.Context, taskID, newTaskID string, issue int64) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE routine_runs SET task_id = $2, issue_number = $3
 		WHERE task_id = $1 AND ended IS NULL`, taskID, newTaskID, issue)
 	return err
@@ -320,7 +323,7 @@ func routineRunChanged(res sql.Result, err error, project, routine string, run i
 // RoutineRuns is the routine's last limit runs, newest first (the run
 // numbers descend): the schedules listing reads the newest, the
 // console's routine drawer the history.
-func (s *PGStore) RoutineRuns(ctx context.Context, project, routine string, limit int) ([]RoutineRun, error) {
+func (s *routinesStore) RoutineRuns(ctx context.Context, project, routine string, limit int) ([]RoutineRun, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+routineRunColumns+` FROM routine_runs
 		WHERE project = $1 AND routine = $2 ORDER BY run DESC LIMIT $3`, project, routine, limit)
 	if err != nil {
@@ -341,7 +344,7 @@ func (s *PGStore) RoutineRuns(ctx context.Context, project, routine string, limi
 // RoutineRunOfTask is the earliest run that filed the task, ok false
 // for a task no run filed: endRoutineRun ends a routine card's run
 // through it, and the go action tells a routine's card by it.
-func (s *PGStore) RoutineRunOfTask(ctx context.Context, taskID string) (RoutineRun, bool, error) {
+func (s *routinesStore) RoutineRunOfTask(ctx context.Context, taskID string) (RoutineRun, bool, error) {
 	r, err := scanRoutineRun(s.db.QueryRowContext(ctx, `SELECT `+routineRunColumns+` FROM routine_runs
 		WHERE task_id = $1 AND task_id <> '' ORDER BY run LIMIT 1`, taskID).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -351,7 +354,7 @@ func (s *PGStore) RoutineRunOfTask(ctx context.Context, taskID string) (RoutineR
 }
 
 // SetBumpLoopRun names the workflow execution that runs the loop of run.
-func (s *PGStore) SetBumpLoopRun(ctx context.Context, project, routine string, run int, workflowID, runID string) error {
+func (s *routinesStore) SetBumpLoopRun(ctx context.Context, project, routine string, run int, workflowID, runID string) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE routine_runs SET loop_workflow_id = $4, loop_run_id = $5 WHERE project = $1 AND routine = $2 AND run = $3`,
 		project, routine, run, workflowID, runID)
 	return routineRunChanged(res, err, project, routine, run)
@@ -360,7 +363,7 @@ func (s *PGStore) SetBumpLoopRun(ctx context.Context, project, routine string, r
 // BumpRunsInFlight are the runs of bump routines that are in flight, oldest
 // first: a run that filed a card of source bump and has not ended, whatever
 // its card did.
-func (s *PGStore) BumpRunsInFlight(ctx context.Context) ([]RoutineRun, error) {
+func (s *routinesStore) BumpRunsInFlight(ctx context.Context) ([]RoutineRun, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+routineRunColumns+` FROM routine_runs r WHERE ended IS NULL AND task_id <> ''
 		AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = r.task_id AND t.source = $1) ORDER BY project, routine, run`, SourceBump)
 	if err != nil {
@@ -384,7 +387,7 @@ func (s *PGStore) BumpRunsInFlight(ctx context.Context) ([]RoutineRun, error) {
 // whose run ends with it. A bump's run stays in flight while its loop
 // runs, whatever its combined card did. A later run holds while one is in
 // flight, and the schedule listing shows its card.
-func (s *PGStore) OpenRoutineRun(ctx context.Context, project, routine string, before int) (RoutineRun, Task, bool, error) {
+func (s *routinesStore) OpenRoutineRun(ctx context.Context, project, routine string, before int) (RoutineRun, Task, bool, error) {
 	run, err := scanRoutineRun(s.db.QueryRowContext(ctx, `SELECT `+routineRunColumns+` FROM routine_runs r WHERE project = $1 AND routine = $2 AND run < $3
 		AND ended IS NULL AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = r.task_id AND (t.source = $4 OR t.status <> ALL($5)))
 		ORDER BY run DESC LIMIT 1`, project, routine, before, SourceBump, FinalStatuses).Scan)
@@ -404,7 +407,7 @@ func (s *PGStore) OpenRoutineRun(ctx context.Context, project, routine string, b
 // RoutineMergeCursor is the merge pass's cursor, the id of the last
 // pull_request_merged event it counted: countMerges reads it at a
 // pass's start and CountRoutineMerges moves it, one batch at a time.
-func (s *PGStore) RoutineMergeCursor(ctx context.Context) (int64, error) {
+func (s *routinesStore) RoutineMergeCursor(ctx context.Context) (int64, error) {
 	var id int64
 	err := s.db.QueryRowContext(ctx, `SELECT last_event_id FROM routine_merge_cursor`).Scan(&id)
 	return id, err
@@ -414,7 +417,7 @@ func (s *PGStore) RoutineMergeCursor(ctx context.Context) (int64, error) {
 // row of each project and moves the merge pass's cursor to through, in
 // one transaction, the projects in name order so two passes lock the
 // rows in one order; countMerges commits one batch of merges per call.
-func (s *PGStore) CountRoutineMerges(ctx context.Context, through int64, merged map[string]int) error {
+func (s *routinesStore) CountRoutineMerges(ctx context.Context, through int64, merged map[string]int) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -434,7 +437,7 @@ func (s *PGStore) CountRoutineMerges(ctx context.Context, through int64, merged 
 // MergedEvents is the pull_request_merged events with an id above
 // after, oldest first, at most limit: countMerges reads one batch a
 // pass and ends on the short one.
-func (s *PGStore) MergedEvents(ctx context.Context, after int64, limit int) ([]Event, error) {
+func (s *routinesStore) MergedEvents(ctx context.Context, after int64, limit int) ([]Event, error) {
 	return s.events(ctx, `SELECT `+eventColumns+` FROM events WHERE id > $1 AND kind = $2 ORDER BY id LIMIT $3`,
 		after, EventPullRequestMerged, limit)
 }
@@ -447,7 +450,7 @@ type RoutineRunStore interface {
 	Projects(ctx context.Context) ([]Project, error)
 }
 
-func (s *PGStore) BumpDrops(ctx context.Context, project, routine string) ([]BumpDrop, error) {
+func (s *routinesStore) BumpDrops(ctx context.Context, project, routine string) ([]BumpDrop, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT grp, from_version, version, pr, checks, dropped_at FROM bump_drops
 		WHERE project = $1 AND routine = $2 ORDER BY dropped_at, grp, version`, project, routine)
 	if err != nil {
@@ -469,7 +472,7 @@ func (s *PGStore) BumpDrops(ctx context.Context, project, routine string) ([]Bum
 	return out, rows.Err()
 }
 
-func (s *PGStore) EndBumpRun(ctx context.Context, project, routine string, run int, outcome, note, taskID string, issue int64, costEUR float64, drops []BumpDrop) (bool, error) {
+func (s *routinesStore) EndBumpRun(ctx context.Context, project, routine string, run int, outcome, note, taskID string, issue int64, costEUR float64, drops []BumpDrop) (bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err

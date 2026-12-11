@@ -112,7 +112,7 @@ func timeRow(t *testing.T, s *PGStore, repository, session string, at time.Time,
 // the hours by class and by tool, and the full check's median run. It reports the longest command
 // too, and counts none of another repository's rows.
 func TestSessionTimeFigures(t *testing.T) {
-	s := metricsStore(t)
+	s := metricsTestStore(t)
 	from, to := metricsTestWindow()
 	const repo = "sf/sessiontime"
 	ms := func(n int) time.Duration { return time.Duration(n) * time.Millisecond }
