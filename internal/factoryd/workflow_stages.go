@@ -667,211 +667,258 @@ const maxHeadHolds = 3
 // runStage runs one stage on head and returns its findings, or stop with
 // the task's verdict (a terminal signal, a failed activity); a re-run of
 // the checks moves head.
+// runStage runs one stage on head and returns its findings, or stop with
+// the task's verdict (a terminal signal, a failed activity); a re-run of
+// the checks moves head. A name without a function returns no findings.
 func (t *taskRun) runStage(name string, head *string, g *GateResults, review *Review) (findings []string, v verdict, stop bool) {
+	t.head = *head
+	if stage, ok := gateStages()[name]; ok {
+		return stage(t, name, head, g, review)
+	}
+	return nil, verdict{}, false
+}
+
+type gateStage func(t *taskRun, name string, head *string, g *GateResults, review *Review) (findings []string, v verdict, stop bool)
+
+// gateStages names the function of each gate stage that runs on a head.
+func gateStages() map[string]gateStage {
+	return map[string]gateStage{
+		policy.StageChecks:       (*taskRun).stageChecks,
+		policy.StageReproduction: (*taskRun).stageReproduction,
+		policy.StagePolicy:       (*taskRun).stagePolicy,
+		policy.StageMigration:    (*taskRun).stageMigration,
+		policy.StageReview:       (*taskRun).stageReview,
+		policy.StageAudit:        (*taskRun).stageAudit,
+	}
+}
+
+func (t *taskRun) stageChecks(name string, head *string, g *GateResults, review *Review) (findings []string, v verdict, stop bool) {
 	commit := *head
-	t.head = commit
 	failed := func(what string, err error) (verdict, bool) {
 		return verdict{final: "failed", reason: what + ": " + errMessage(err)}, true
 	}
-	switch name {
-	case policy.StageChecks:
-		var checks ChecksResult
-		v, decided, err := t.gateActivity(true, t.checksOptions(), &checks, ActivityWaitChecks, t.waitChecksArgs(commit, true)...)
-		if decided {
-			return nil, v, true
+	var checks ChecksResult
+	v, decided, err := t.gateActivity(true, t.checksOptions(), &checks, ActivityWaitChecks, t.waitChecksArgs(commit, true)...)
+	if decided {
+		return nil, v, true
+	}
+	if err != nil {
+		v, stop = failed("wait for checks", err)
+		return nil, v, stop
+	}
+	if final, why, ok := t.decided(); ok {
+		return nil, verdict{final: final, reason: why}, true
+	}
+	switch checks.State {
+	case ChecksMoved:
+		*head = checks.Head
+		return t.nextHead(name, commit, head, g, review, headMoved)
+	case ChecksNoRun:
+		// one re-fire per head: a head the re-fire made that starts no
+		// run either ends the card
+		if commit == t.refiredHead {
+			return nil, verdict{final: "failed", reason: fmt.Sprintf("no CI run started on %s, the empty commit that fired the checks of the head before it once more", commit)}, true
 		}
-		if err != nil {
-			v, stop = failed("wait for checks", err)
+		if err := workflow.ExecuteActivity(t.short, ActivityRerunChecks, t.taskID, commit).Get(t.ctx, head); err != nil {
+			v, stop = failed("re-run the checks", err)
 			return nil, v, stop
 		}
-		if final, why, ok := t.decided(); ok {
-			return nil, verdict{final: final, reason: why}, true
+		t.refiredHead = *head
+		return t.nextHead(name, commit, head, g, review, headMoved)
+	}
+	if checks.State == ChecksFailure {
+		// a red head runs again when it comes back red; a bump card's
+		// runs again at once, each head but its re-run's, so a head
+		// the merge queue's sync made gets its own re-run too
+		again := commit == t.redHead && commit != t.rerunHead
+		if t.bump {
+			again = commit != t.bumpRerun
 		}
-		switch checks.State {
-		case ChecksMoved:
-			*head = checks.Head
-			return t.nextHead(name, commit, head, g, review, headMoved)
-		case ChecksNoRun:
-			// one re-fire per head: a head the re-fire made that starts no
-			// run either ends the card
-			if commit == t.refiredHead {
-				return nil, verdict{final: "failed", reason: fmt.Sprintf("no CI run started on %s, the empty commit that fired the checks of the head before it once more", commit)}, true
-			}
+		if !again {
+			t.redHead = commit
+		} else {
 			if err := workflow.ExecuteActivity(t.short, ActivityRerunChecks, t.taskID, commit).Get(t.ctx, head); err != nil {
 				v, stop = failed("re-run the checks", err)
 				return nil, v, stop
 			}
-			t.refiredHead = *head
-			return t.nextHead(name, commit, head, g, review, headMoved)
-		}
-		if checks.State == ChecksFailure {
-			// a red head runs again when it comes back red; a bump card's
-			// runs again at once, each head but its re-run's, so a head
-			// the merge queue's sync made gets its own re-run too
-			again := commit == t.redHead && commit != t.rerunHead
+			t.rerunHead = *head
 			if t.bump {
-				again = commit != t.bumpRerun
+				t.bumpRerun = *head
 			}
-			if !again {
-				t.redHead = commit
-			} else {
-				if err := workflow.ExecuteActivity(t.short, ActivityRerunChecks, t.taskID, commit).Get(t.ctx, head); err != nil {
-					v, stop = failed("re-run the checks", err)
-					return nil, v, stop
-				}
-				t.rerunHead = *head
-				if t.bump {
-					t.bumpRerun = *head
-				}
-				return t.nextHead(name, commit, head, g, review, checksFailed)
-			}
+			return t.nextHead(name, commit, head, g, review, checksFailed)
 		}
-		switch checks.State {
-		case ChecksSuccess:
-			g.ChecksPassed = true
-		case ChecksTimeout:
-			return nil, verdict{final: "failed", reason: fmt.Sprintf("checks did not finish within %s", t.checksBound())}, true
-		case ChecksFailure:
-			if t.bump {
-				return nil, t.bumpRed(checks.Failed), true
-			}
-			findings := checks.Findings
-			if len(findings) == 0 {
-				findings = []string{"the checks failed on " + commit}
-			}
-			if commit == t.syncedHead {
-				for i, f := range findings {
-					findings[i] = queuePrefix + f
-				}
-			}
-			return findings, verdict{}, false
+	}
+	switch checks.State {
+	case ChecksSuccess:
+		g.ChecksPassed = true
+	case ChecksTimeout:
+		return nil, verdict{final: "failed", reason: fmt.Sprintf("checks did not finish within %s", t.checksBound())}, true
+	case ChecksFailure:
+		if t.bump {
+			return nil, t.bumpRed(checks.Failed), true
 		}
-	case policy.StagePolicy:
-		err := workflow.ExecuteActivity(t.short, ActivityGatePolicy, t.taskID, t.pr.Number, commit, t.cfg.PolicyVersion).Get(t.ctx, &g.Policy)
-		for err != nil && isHeadMoved(err) {
-			// the agent moved the head past its gates: hold the head, not
-			// the task. From versionAutoMovedHead on, every stage runs
-			// again on it from the first; before, the checks run on it,
-			// and a green one is gated again
-			if t.holds >= maxHeadHolds && t.autoMovedHead < versionAutoMovedHead {
-				break // the gate's refusal fails the task below
-			}
-			var branch string
-			if e := workflow.ExecuteActivity(t.short, ActivityBranchHead, t.taskID).Get(t.ctx, &branch); e != nil {
-				v, stop = failed("read the branch head", e)
-				return nil, v, stop
-			}
-			if branch == "" || branch == commit {
-				break // a raced read: the gate's refusal stands
-			}
-			if t.autoMovedHead >= versionAutoMovedHead {
-				// every stage runs again on the moved head, from the first
-				t.cancelBeside(changedHead)
-				return nil, t.judgeAgain(branch), true
-			}
-			t.holds++
-			*head = branch
-			t.checkedHead, g.ChecksPassed = "", false
-			cf, cv, cstop := t.runStage(policy.StageChecks, head, g, review)
-			if cstop {
-				return cf, cv, true
-			}
-			if len(cf) > 0 {
-				// the moved head's red checks go out as the checks
-				// stage's findings: this stage's on_findings would fail
-				// the task for them
-				cv.moved = true
-				return cf, cv, false
-			}
-			commit = *head // the checks' re-run may have moved it
-			err = workflow.ExecuteActivity(t.short, ActivityGatePolicy, t.taskID, t.pr.Number, commit, t.cfg.PolicyVersion).Get(t.ctx, &g.Policy)
+		findings := checks.Findings
+		if len(findings) == 0 {
+			findings = []string{"the checks failed on " + commit}
 		}
-		if err != nil {
-			v, stop = failed("policy gate", err)
-			// the refusal of a head the agent moved past the gates keeps
-			// its type: a resumed run's answer-verify holds it
-			v.moved = isHeadMoved(err)
-			return nil, v, stop
-		}
-		// the plan card's companion pins read live at each pass,
-		// so a held card that wakes reads them again
-		var cs []CompanionGate
-		if err := workflow.ExecuteActivity(t.short, ActivityGateCompanion, t.taskID).Get(t.ctx, &cs); err != nil {
-			v, stop = failed("companion gate", err)
-			return nil, v, stop
-		}
-		g.Companions = cs
-		if g.Policy.Outcome == policy.OutcomeForbidden {
-			return []string{fmt.Sprintf("policy version %d: risk class %s is forbidden to agents: %s",
-				g.Policy.PolicyVersion, g.Policy.Class, strings.Join(g.Policy.Paths, ", "))}, verdict{}, false
-		}
-	case policy.StageMigration:
-		if len(g.Policy.Migrations) == 0 {
-			return nil, verdict{}, false
-		}
-		if err := workflow.ExecuteActivity(t.short, ActivityGateMigration, t.taskID, t.pr.Number, g.Policy.Migrations).Get(t.ctx, nil); err != nil {
-			v, stop = failed("migration gate", err)
-			return nil, v, stop
-		}
-		lines := []string{"schema migration, human review required: " + strings.Join(g.Policy.Migrations, ", ")}
-		if removals := slices.DeleteFunc(slices.Clone(g.Policy.Migrations), func(p string) bool { return !schema.IsRemoval(p) }); len(removals) > 0 {
-			lines = append(lines, "removal, which a revert does not bring back: "+strings.Join(removals, ", "))
-		}
-		return lines, verdict{}, false
-	case policy.StageReproduction:
-		v, decided, err := t.reproduction(&g.Reproduction, commit)
-		if decided {
-			return nil, v, true
-		}
-		if err != nil {
-			v, stop = failed("reproduction gate", err)
-			return nil, v, stop
-		}
-		if g.Reproduction.Unfiled {
-			return []string{reproUnfiled}, verdict{}, false
-		}
-		if !g.Reproduction.Passed() {
-			return []string{fmt.Sprintf("the task's reproduction command failed (exit %d) against %s: %s\noutput tail:\n%s",
-				g.Reproduction.Exit, commit, g.Reproduction.Command, g.Reproduction.Output)}, verdict{}, false
-		}
-	case policy.StageReview:
-		v, decided, err := t.besideGate(policy.StageReview, GateReview, commit, review, ActivityModelReview, t.taskID, t.pr, commit, *g, lastVerdict(t.reviews), len(t.reviews)+1)
-		if decided {
-			return nil, v, true
-		}
-		if err != nil {
-			*review = Review{Note: "model review failed: " + errMessage(err)}
-			t.notRunRow(policy.StageReview, t.pr.Number, commit, len(t.reviews)+1, errMessage(err))
-			// the activity recorded nothing: a restart rebuilds the
-			// reviews from the timeline
-			detail := map[string]any{"pr": t.pr.Number, "commit": commit, "note": review.Note, "round": len(t.reviews) + 1}
-			if err := workflow.ExecuteActivity(t.short, ActivityRecordStep, t.taskID, "model_review", detail).Get(t.ctx, nil); err != nil {
-				workflow.GetLogger(t.ctx).Warn("record the failed review", "error", err)
+		if commit == t.syncedHead {
+			for i, f := range findings {
+				findings[i] = queuePrefix + f
 			}
 		}
-		t.reviews = append(t.reviews, *review)
-		if final, why, ok := t.decided(); ok {
-			return nil, verdict{final: final, reason: why}, true
-		}
-		if review.MovedTo != "" && t.autoMovedHead >= versionAutoMovedHead {
-			// the review found the pull request on another head: every
-			// stage runs again on it, from the first
-			t.cancelBeside(changedHead)
-			return nil, t.judgeAgain(review.MovedTo), true
-		}
-		if review.Verdict == "concerns" {
-			if len(review.Findings) == 0 {
-				if len(review.Dropped) > 0 {
-					return nil, verdict{}, false
-				}
-				return []string{"model review: " + review.Summary}, verdict{}, false
-			}
-			return review.Findings, verdict{}, false
-		}
-	case policy.StageAudit:
-		return t.audit(commit, g)
+		return findings, verdict{}, false
 	}
 	return nil, verdict{}, false
+}
+
+func (t *taskRun) stagePolicy(name string, head *string, g *GateResults, review *Review) (findings []string, v verdict, stop bool) {
+	commit := *head
+	failed := func(what string, err error) (verdict, bool) {
+		return verdict{final: "failed", reason: what + ": " + errMessage(err)}, true
+	}
+	err := workflow.ExecuteActivity(t.short, ActivityGatePolicy, t.taskID, t.pr.Number, commit, t.cfg.PolicyVersion).Get(t.ctx, &g.Policy)
+	for err != nil && isHeadMoved(err) {
+		// the agent moved the head past its gates: hold the head, not
+		// the task. From versionAutoMovedHead on, every stage runs
+		// again on it from the first; before, the checks run on it,
+		// and a green one is gated again
+		if t.holds >= maxHeadHolds && t.autoMovedHead < versionAutoMovedHead {
+			break // the gate's refusal fails the task below
+		}
+		var branch string
+		if e := workflow.ExecuteActivity(t.short, ActivityBranchHead, t.taskID).Get(t.ctx, &branch); e != nil {
+			v, stop = failed("read the branch head", e)
+			return nil, v, stop
+		}
+		if branch == "" || branch == commit {
+			break // a raced read: the gate's refusal stands
+		}
+		if t.autoMovedHead >= versionAutoMovedHead {
+			// every stage runs again on the moved head, from the first
+			t.cancelBeside(changedHead)
+			return nil, t.judgeAgain(branch), true
+		}
+		t.holds++
+		*head = branch
+		t.checkedHead, g.ChecksPassed = "", false
+		cf, cv, cstop := t.runStage(policy.StageChecks, head, g, review)
+		if cstop {
+			return cf, cv, true
+		}
+		if len(cf) > 0 {
+			// the moved head's red checks go out as the checks
+			// stage's findings: this stage's on_findings would fail
+			// the task for them
+			cv.moved = true
+			return cf, cv, false
+		}
+		commit = *head // the checks' re-run may have moved it
+		err = workflow.ExecuteActivity(t.short, ActivityGatePolicy, t.taskID, t.pr.Number, commit, t.cfg.PolicyVersion).Get(t.ctx, &g.Policy)
+	}
+	if err != nil {
+		v, stop = failed("policy gate", err)
+		// the refusal of a head the agent moved past the gates keeps
+		// its type: a resumed run's answer-verify holds it
+		v.moved = isHeadMoved(err)
+		return nil, v, stop
+	}
+	// the plan card's companion pins read live at each pass,
+	// so a held card that wakes reads them again
+	var cs []CompanionGate
+	if err := workflow.ExecuteActivity(t.short, ActivityGateCompanion, t.taskID).Get(t.ctx, &cs); err != nil {
+		v, stop = failed("companion gate", err)
+		return nil, v, stop
+	}
+	g.Companions = cs
+	if g.Policy.Outcome == policy.OutcomeForbidden {
+		return []string{fmt.Sprintf("policy version %d: risk class %s is forbidden to agents: %s",
+			g.Policy.PolicyVersion, g.Policy.Class, strings.Join(g.Policy.Paths, ", "))}, verdict{}, false
+	}
+	return nil, verdict{}, false
+}
+
+func (t *taskRun) stageMigration(name string, head *string, g *GateResults, review *Review) (findings []string, v verdict, stop bool) {
+	failed := func(what string, err error) (verdict, bool) {
+		return verdict{final: "failed", reason: what + ": " + errMessage(err)}, true
+	}
+	if len(g.Policy.Migrations) == 0 {
+		return nil, verdict{}, false
+	}
+	if err := workflow.ExecuteActivity(t.short, ActivityGateMigration, t.taskID, t.pr.Number, g.Policy.Migrations).Get(t.ctx, nil); err != nil {
+		v, stop = failed("migration gate", err)
+		return nil, v, stop
+	}
+	lines := []string{"schema migration, human review required: " + strings.Join(g.Policy.Migrations, ", ")}
+	if removals := slices.DeleteFunc(slices.Clone(g.Policy.Migrations), func(p string) bool { return !schema.IsRemoval(p) }); len(removals) > 0 {
+		lines = append(lines, "removal, which a revert does not bring back: "+strings.Join(removals, ", "))
+	}
+	return lines, verdict{}, false
+}
+
+func (t *taskRun) stageReproduction(name string, head *string, g *GateResults, review *Review) (findings []string, v verdict, stop bool) {
+	commit := *head
+	failed := func(what string, err error) (verdict, bool) {
+		return verdict{final: "failed", reason: what + ": " + errMessage(err)}, true
+	}
+	v, decided, err := t.reproduction(&g.Reproduction, commit)
+	if decided {
+		return nil, v, true
+	}
+	if err != nil {
+		v, stop = failed("reproduction gate", err)
+		return nil, v, stop
+	}
+	if g.Reproduction.Unfiled {
+		return []string{reproUnfiled}, verdict{}, false
+	}
+	if !g.Reproduction.Passed() {
+		return []string{fmt.Sprintf("the task's reproduction command failed (exit %d) against %s: %s\noutput tail:\n%s",
+			g.Reproduction.Exit, commit, g.Reproduction.Command, g.Reproduction.Output)}, verdict{}, false
+	}
+	return nil, verdict{}, false
+}
+
+func (t *taskRun) stageReview(name string, head *string, g *GateResults, review *Review) (findings []string, v verdict, stop bool) {
+	commit := *head
+	v, decided, err := t.besideGate(policy.StageReview, GateReview, commit, review, ActivityModelReview, t.taskID, t.pr, commit, *g, lastVerdict(t.reviews), len(t.reviews)+1)
+	if decided {
+		return nil, v, true
+	}
+	if err != nil {
+		*review = Review{Note: "model review failed: " + errMessage(err)}
+		t.notRunRow(policy.StageReview, t.pr.Number, commit, len(t.reviews)+1, errMessage(err))
+		// the activity recorded nothing: a restart rebuilds the
+		// reviews from the timeline
+		detail := map[string]any{"pr": t.pr.Number, "commit": commit, "note": review.Note, "round": len(t.reviews) + 1}
+		if err := workflow.ExecuteActivity(t.short, ActivityRecordStep, t.taskID, "model_review", detail).Get(t.ctx, nil); err != nil {
+			workflow.GetLogger(t.ctx).Warn("record the failed review", "error", err)
+		}
+	}
+	t.reviews = append(t.reviews, *review)
+	if final, why, ok := t.decided(); ok {
+		return nil, verdict{final: final, reason: why}, true
+	}
+	if review.MovedTo != "" && t.autoMovedHead >= versionAutoMovedHead {
+		// the review found the pull request on another head: every
+		// stage runs again on it, from the first
+		t.cancelBeside(changedHead)
+		return nil, t.judgeAgain(review.MovedTo), true
+	}
+	if review.Verdict == "concerns" {
+		if len(review.Findings) == 0 {
+			if len(review.Dropped) > 0 {
+				return nil, verdict{}, false
+			}
+			return []string{"model review: " + review.Summary}, verdict{}, false
+		}
+		return review.Findings, verdict{}, false
+	}
+	return nil, verdict{}, false
+}
+
+func (t *taskRun) stageAudit(name string, head *string, g *GateResults, review *Review) (findings []string, v verdict, stop bool) {
+	commit := *head
+	return t.audit(commit, g)
 }
 
 // notRunRow records that the review or the audit of kind failed for good
