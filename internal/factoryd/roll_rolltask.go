@@ -1847,9 +1847,6 @@ func movedWhy(ctx context.Context, f *Forgejo, repo Repo, files []string) string
 // pinsMoved reads whether main changed a file a roll edits since the commit
 // its branch is cut at.
 func (r *roll) pinsMoved(ctx context.Context, repo Repo, cut string) (bool, error) {
-	if cut == "" {
-		return false, nil
-	}
 	m, err := readMain(ctx, r.forgejo, repo)
 	if err != nil {
 		return false, err

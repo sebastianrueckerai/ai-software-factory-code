@@ -444,3 +444,171 @@ func TestARefusalWhoseCardFailsLeavesNoRequest(t *testing.T) {
 		t.Fatalf("a request stayed\nlog: %s", w.logged())
 	}
 }
+
+func (w *rtWorld) forkRepo() factoryd.Repo {
+	return w.fj.Fork(factoryd.Repo{Owner: "sf", Name: "ai-software-factory-code"})
+}
+
+// resetBranch cuts the roll's branch on the fork again at sha and forgets
+// what the store recorded of its commits, as a run that died after cutting
+// leaves it.
+func (w *rtWorld) resetBranch(task, sha string) {
+	w.t.Helper()
+	ctx := context.Background()
+	fork := w.forkRepo()
+	if err := w.fj.DeleteBranch(ctx, fork.Owner, fork.Name, "factory/"+task); err != nil {
+		w.t.Fatal(err)
+	}
+	if err := w.fj.CreateBranchAt(ctx, fork, "factory/"+task, sha); err != nil {
+		w.t.Fatal(err)
+	}
+	if _, err := w.store.DB().ExecContext(ctx, `UPDATE roll_requests SET committed = false, head = NULL WHERE task_id = $1`, task); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+func (w *rtWorld) taskBase(task string) string {
+	w.t.Helper()
+	t, _, err := w.store.Task(context.Background(), task)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return t.SHA
+}
+
+// A branch the roller cut and wrote nothing to is cut anew by the next
+// RollCommit, which writes the commit.
+func TestRollCommitWritesOnABranchThatHoldsNoCommit(t *testing.T) {
+	w := newRtWorld(t)
+	_, task := w.rolled("one", map[string]string{"a.go": "package a\n"}, w.pins.with(1, "att-1", "factory-gateway"))
+	if _, err := w.rollCommit(task); err != nil {
+		t.Fatal(err)
+	}
+	w.resetBranch(task, w.taskBase(task))
+	head, err := w.rollCommit(task)
+	if err != nil || head == w.taskBase(task) {
+		t.Fatalf("RollCommit = %q, %v; want a written commit", head, err)
+	}
+}
+
+// A commit that is not the roll's write, whether it changes another file or
+// the roll's files to other content, is refused for good.
+func TestRollCommitRefusesAnUnrecordedCommitThatIsNotItsWrite(t *testing.T) {
+	cases := map[string]map[string]string{
+		"another file":       {"extra.txt": "x\n"},
+		"other roll content": {"k8s/deployment.yaml": "kind: Nothing\n"},
+	}
+	for name, files := range cases {
+		t.Run(name, func(t *testing.T) {
+			w := newRtWorld(t)
+			_, task := w.rolled("one", map[string]string{"a.go": "package a\n"}, w.pins.with(1, "att-1", "factory-gateway"))
+			if _, err := w.rollCommit(task); err != nil {
+				t.Fatal(err)
+			}
+			w.resetBranch(task, w.taskBase(task))
+			w.f.Commit(w.f.BotUser+"/ai-software-factory-code", "factory/"+task, "a stranger's", files)
+			_, err := w.rollCommit(task)
+			if err == nil || !strings.Contains(err.Error(), "a roll adopts only the commit it writes on its cut") {
+				t.Fatalf("RollCommit = %v", err)
+			}
+		})
+	}
+}
+
+// Two commits of a stranger on the branch are no empty commit on the written
+// one: they are refused like any other.
+func TestRollCommitRefusesTwoStrangerCommitsOnItsWrite(t *testing.T) {
+	w := newRtWorld(t)
+	_, task := w.rolled("one", map[string]string{"a.go": "package a\n"}, w.pins.with(1, "att-1", "factory-gateway"))
+	if _, err := w.rollCommit(task); err != nil {
+		t.Fatal(err)
+	}
+	fork := w.f.BotUser + "/ai-software-factory-code"
+	w.f.Commit(fork, "factory/"+task, "one", map[string]string{"x.txt": "1\n"})
+	w.f.Commit(fork, "factory/"+task, "two", map[string]string{"y.txt": "2\n"})
+	if _, err := w.rollCommit(task); err == nil || !strings.Contains(err.Error(), "a roll adopts only the commit it writes on its cut") {
+		t.Fatalf("RollCommit = %v", err)
+	}
+}
+
+// A manifest naming two FACTORY_COMMIT values cannot be set to the cut: the
+// roll ends for good, naming the count.
+func TestRollCommitRefusesAMainWithTwoPinnedCommits(t *testing.T) {
+	w := newRtWorld(t)
+	cur, _ := w.f.File(rtCode, "main", "k8s/factoryd.yaml")
+	extra := "        - name: FACTORY_COMMIT\n          value: \"" + w.c0 + "\"\n"
+	cur = strings.Replace(cur, "        - name: FACTORY_COMMIT\n", extra+"        - name: FACTORY_COMMIT\n", 1)
+	w.f.Commit(rtCode, "main", "two pins", map[string]string{"k8s/factoryd.yaml": cur})
+	_, task := w.rolled("one", map[string]string{"a.go": "package a\n"}, w.pins.with(1, "att-1", "factory-gateway"))
+	_, err := w.rollCommit(task)
+	if err == nil || !strings.Contains(err.Error(), "2 FACTORY_COMMIT values, want exactly 1") {
+		t.Fatalf("RollCommit = %v", err)
+	}
+}
+
+// A refused note on the hold's ask is the poll's error, logged.
+func TestAFailedNoteOnTheHoldsAskIsLogged(t *testing.T) {
+	w := newRtWorld(t)
+	w.rtOpenPlan("t-plan", 40)
+	is := w.f.AddIssue(rtCode, w.f.BotUser, "Production is held", "body")
+	if err := w.store.CreateTask(context.Background(), factoryd.Task{ID: "t-ask", IssueNumber: is.Number, Repository: rtCode, Kind: "human", Source: factoryd.SourceProductionHeld, Status: "waiting-human"}); err != nil {
+		t.Fatal(err)
+	}
+	w.kube.Fail(kubetest.Status(http.StatusForbidden, "no"), kubetest.Status(http.StatusForbidden, "no"))
+	w.f.Fail("POST /api/v1/repos/{owner}/{repo}/issues/{n}/comments", http.StatusInternalServerError, `{"message":"down"}`)
+	w.polls(1)
+	if !strings.Contains(w.logged(), "note the refused suspend on the hold's ask") {
+		t.Fatalf("log: %s", w.logged())
+	}
+}
+
+// A roll whose branch head the store wrote earlier, not its newest, is cut
+// again with the freed requests; a branch or store that fails in between
+// fails the call, and the next one writes.
+func TestRollCommitAfterARebaseFailsWholeWhenTheReadAgainFails(t *testing.T) {
+	cases := map[string]func(w *rtWorld, task string){
+		"the branch is gone": func(w *rtWorld, task string) {
+			fork := w.forkRepo()
+			_ = w.fj.DeleteBranch(context.Background(), fork.Owner, fork.Name, "factory/"+task)
+		},
+		"the store fails": func(w *rtWorld, task string) { w.rtBreak("roll_requests") },
+	}
+	for name, hit := range cases {
+		t.Run(name, func(t *testing.T) {
+			w := newRtWorld(t)
+			_, task := w.rolled("one", map[string]string{"a.go": "package a\n"}, w.pins.with(1, "att-1", "factory-gateway"))
+			head1, err := w.rollCommit(task)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w.openPull(task)
+			second := w.push("two", map[string]string{"b.go": "package b\n"}, "success", true)
+			w.publishCommit(second, w.pins.with(2, "att-2", "factory-gateway"))
+			w.polls(2)
+			head2, err := w.rollCommit(task)
+			if err != nil || head2 == head1 {
+				t.Fatalf("second RollCommit = %q, %v", head2, err)
+			}
+			if _, err := w.store.DB().ExecContext(context.Background(), `UPDATE roll_requests SET head = $2 WHERE task_id = $1 AND run_id = (SELECT min(run_id) FROM roll_requests WHERE task_id = $1)`, task, head1); err != nil {
+				t.Fatal(err)
+			}
+			fork := w.forkRepo()
+			if err := w.fj.DeleteBranch(context.Background(), fork.Owner, fork.Name, "factory/"+task); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.fj.CreateBranchAt(context.Background(), fork, "factory/"+task, head1); err != nil {
+				t.Fatal(err)
+			}
+			w.rtBefore(func(r *http.Request) bool {
+				return r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/branches/factory/"+task)
+			}, func(n int) {
+				if n == 2 {
+					hit(w, task)
+				}
+			})
+			if _, err := w.rollCommit(task); err == nil {
+				t.Fatal("RollCommit succeeded")
+			}
+		})
+	}
+}
