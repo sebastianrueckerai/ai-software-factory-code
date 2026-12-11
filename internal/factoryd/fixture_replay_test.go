@@ -1177,7 +1177,7 @@ var replayCoverage = map[string]string{
 	"I12": "internal/freeze TestTheOuterGuardsCardSaysToRaiseMaxBudgetAndMasksTheRefusal",
 	"I13": "testdata/fixtures/1380.json",
 	"I14": "internal/console TestChatCompactionHalvesAnEmptySummariser",
-	"I15": "TestRollerEndsTheRevertWhenMainTurnsGreenWithoutIt",
+	"I15": "internal/roll TestAGreenRunEndsAnAgentRevertThatDidNotMerge",
 	"I16": "testdata/fixtures/1452.json",
 	"I17": "testdata/fixtures/1410.json",
 	"I18": "TestFinishClosesEveryOpenAlertOfTheCardAndKeepsTheJudgedOnes",
