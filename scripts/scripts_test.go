@@ -669,3 +669,17 @@ func TestPGTestEndsTheServersOfKilledRuns(t *testing.T) {
 		t.Errorf("directories after every run ended = %v, want none", dirs)
 	}
 }
+
+// main's CI and the nightly run share the queue ci-main, so the runner pod
+// never holds two race-detector runs of the whole suite at once.
+func TestMainAndTheNightlyShareOneQueue(t *testing.T) {
+	for _, f := range []string{"../.forgejo/workflows/ci.yml", "../.forgejo/workflows/nightly.yml"} {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(b), "concurrency:\n  group: ci-main\n  cancel-in-progress: false\n") {
+			t.Errorf("%s runs outside the queue ci-main", f)
+		}
+	}
+}
