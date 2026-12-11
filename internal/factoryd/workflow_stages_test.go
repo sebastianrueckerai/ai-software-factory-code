@@ -2247,3 +2247,22 @@ func TestStagesReviewConcernsLoopTripsTheCapAtTheLastRound(t *testing.T) {
 		t.Fatalf("the third review's concerns went onto an approval at the cap: %+v", g.approvals[0])
 	}
 }
+
+func TestEveryGateStageHasItsOwnFunction(t *testing.T) {
+	// screening, approval and merge run from the gates part and the ladder, not from runStage
+	other := map[string]bool{policy.StageScreening: true, policy.StageApproval: true, policy.StageMerge: true}
+	table := gateStages()
+	if len(table) != len(policy.StageNames)-len(other) {
+		t.Fatalf("%d stages in the table, want %d", len(table), len(policy.StageNames)-len(other))
+	}
+	for _, stage := range policy.StageNames {
+		if _, ok := table[stage]; ok == other[stage] {
+			t.Fatalf("stage %q is in the table: %t", stage, ok)
+		}
+	}
+	head := "0f3a91c"
+	tr := &taskRun{}
+	if findings, v, stop := tr.runStage("no such stage", &head, &GateResults{}, &Review{}); findings != nil || !reflect.DeepEqual(v, verdict{}) || stop || tr.head != head {
+		t.Fatalf("a stage without a function returned %v, %+v, %t; head %q", findings, v, stop, tr.head)
+	}
+}
