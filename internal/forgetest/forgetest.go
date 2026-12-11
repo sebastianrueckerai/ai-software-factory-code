@@ -132,7 +132,11 @@ func New(t testing.TB) *Forgejo {
 	f.users[f.BotUser] = &User{Login: f.BotUser, Email: f.BotUser + "@factory.local", Password: f.BotPassword}
 	f.users[f.AdminUser] = &User{Login: f.AdminUser, Email: f.AdminUser + "@factory.local", Password: f.AdminPassword, Admin: true}
 	f.route()
-	srv := httptest.NewServer(f)
+	srv := httptest.NewUnstartedServer(f)
+	// No keep-alives: a session in a synctest bubble cannot carry a
+	// connection's idle reader in an IO wait across a bubble wait.
+	srv.Config.SetKeepAlivesEnabled(false)
+	srv.Start()
 	t.Cleanup(srv.Close)
 	f.URL = srv.URL
 	return f

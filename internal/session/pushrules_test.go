@@ -1,0 +1,161 @@
+package session_test
+
+import (
+	"errors"
+	"os"
+	"os/exec"
+	"path"
+	"strings"
+	"testing"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+)
+
+// gitRules runs git in a real repository, as the session's push does: the
+// rules judge what git itself answers, never a scripted listing.
+type gitRules struct{ dir string }
+
+func (g gitRules) Git(_ string, args ...string) (string, error) {
+	return g.run(nil, args...)
+}
+
+func (g gitRules) RunGit(_ string, env []string, args ...string) (string, error) {
+	return g.run(env, args...)
+}
+
+func (g gitRules) run(env []string, args ...string) (string, error) {
+	cmd := exec.Command("git", args...) // #nosec G204 G702 -- the test's own repository and refs
+	cmd.Dir = g.dir
+	out, err := cmd.CombinedOutput()
+	return strings.TrimSpace(string(out)), err
+}
+
+// commit makes one commit on the current branch with the files' contents.
+func (g gitRules) commit(t *testing.T, message string, files map[string]string) string {
+	t.Helper()
+	for name, body := range files {
+		if err := g.write(name, body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if out, err := g.run(nil, "add", "-A"); err != nil {
+		t.Fatalf("git add: %v: %s", err, out)
+	}
+	if out, err := g.run([]string{"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t"},
+		"commit", "--allow-empty", "-m", message); err != nil {
+		t.Fatalf("git commit: %v: %s", err, out)
+	}
+	head, err := g.run(nil, "rev-parse", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(head)
+}
+
+func (g gitRules) write(name, body string) error {
+	return writeRepoFile(g.dir, name, body)
+}
+
+// TestAMergeRefusesToChangeTheFactoryRules walks a session's push through
+// the rules that guard the factory's own parts: a workflow directory
+// change and a misnamed migration are refused where the work can revert
+// them, and a merge whose tree matches main's merges truly (two parents)
+// instead of lying about what was reviewed.
+func TestAMergeRefusesToChangeTheFactoryRules(t *testing.T) {
+	dir := t.TempDir()
+	g := gitRules{dir: dir}
+	for _, args := range [][]string{{"init", "-b", "main"}, {"config", "user.email", "t@t"}, {"config", "user.name", "t"}} {
+		if out, err := g.run(nil, args...); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	g.commit(t, "base", map[string]string{"README.md": "# repo\n", ".forgejo/pr.yml": "on: push\n", "internal/x/migrations/20261201090000_init.sql": "select 1;\n"})
+	base := g.commit(t, "base2", nil)
+	if out, err := g.run(nil, "branch", "agent", "main"); err != nil {
+		t.Fatalf("branch: %v: %s", err, out)
+	}
+	if out, err := g.run(nil, "checkout", "agent"); err != nil {
+		t.Fatalf("checkout: %v: %s", err, out)
+	}
+
+	// the workflow directory changes: the push is refused, the work reverts
+	head := g.commit(t, "evil", map[string]string{".forgejo/pr.yml": "on: push\n  - evil\n"})
+	if err := factoryd.RefuseWorkflowDirChange(g, dir, base, head); err == nil || !errors.Is(err, factoryd.ErrPushRefused) {
+		t.Fatalf("a workflow change: %v, want the push refused", err)
+	}
+
+	// a migration in a named directory that skips the naming rule is
+	// refused: migrations are numbered by time, never by hand
+	head = g.commit(t, "sql", map[string]string{"internal/x/migrations/3.sql": "select 2;\n"})
+	if err := factoryd.RefuseMisnamedMigrations(g, []string{"internal/*/migrations/**"}, dir, base, head); err == nil || !errors.Is(err, factoryd.ErrPushRefused) {
+		t.Fatalf("a misnamed migration: %v, want the push refused", err)
+	}
+
+	// a well-named migration passes
+	if out, err := g.run(nil, "reset", "--hard", "HEAD~1"); err != nil {
+		t.Fatalf("reset: %v: %s", err, out)
+	}
+	head = g.commit(t, "sql", map[string]string{"internal/x/migrations/20261211120000_more.sql": "select 3;\n"})
+	if err := factoryd.RefuseMisnamedMigrations(g, []string{"internal/*/migrations/**"}, dir, base, head); err != nil {
+		t.Fatalf("a named migration: %v", err)
+	}
+
+	// the bases: the agent's fork point with main's head
+	mainHead := base
+	bases := factoryd.ReadMainBases(g, dir, base, mainHead, "agent")
+	if bases.Start != base || bases.Fork != base || bases.StartErr != nil || bases.ForkErr != nil {
+		t.Fatalf("bases = %+v, want both at the shared base", bases)
+	}
+
+	// main has not moved: the push stays the agent's linear head, the
+	// guard untouched
+	pushed, guard, err := factoryd.SyncMerge(g, dir, head, "", base, base, mainHead, nil, "merge the work")
+	if err != nil {
+		t.Fatalf("SyncMerge on an unmoved main: %v", err)
+	}
+	if pushed != head || guard != base {
+		t.Fatalf("linear push = %s/%s, want the agent's head %s and the guard %s", pushed, guard, head, base)
+	}
+
+	// main moved while the session ran, and the agent's work already
+	// contains main's change: the push becomes a true merge commit whose
+	// second parent is main's head, and the guard moves to main's head
+	if out, err := g.run(nil, "checkout", "main"); err != nil {
+		t.Fatalf("checkout main: %v: %s", err, out)
+	}
+	mainHead = g.commit(t, "main moved", map[string]string{"docs/notes.md": "main's note\n"})
+	if out, err := g.run(nil, "checkout", "agent"); err != nil {
+		t.Fatalf("checkout agent: %v: %s", err, out)
+	}
+	head = g.commit(t, "the same note", map[string]string{"docs/notes.md": "main's note\n"})
+	tree, err := g.run(nil, "rev-parse", "HEAD^{tree}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pushed, guard, err = factoryd.SyncMerge(g, dir, "agent", strings.TrimSpace(tree), base, base, mainHead,
+		[]string{"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t"}, "merge the work")
+	if err != nil {
+		t.Fatalf("SyncMerge: %v", err)
+	}
+	parents, err := g.run(nil, "rev-list", "--parents", "-n", "1", pushed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Fields(parents); len(got) != 3 || got[1] != base || got[2] != mainHead {
+		t.Fatalf("merge %s has parents %q, want the base and main's head", pushed, got[1:])
+	}
+	if guard != mainHead {
+		t.Fatalf("guard = %s, want main's head %s", guard, mainHead)
+	}
+}
+
+func writeRepoFile(dir, name, body string) error {
+	if err := makeRepoDir(dir, name); err != nil {
+		return err
+	}
+	return os.WriteFile(dir+"/"+name, []byte(body), 0o600)
+}
+
+func makeRepoDir(dir, name string) error {
+	return os.MkdirAll(dir+"/"+path.Dir(name), 0o700)
+}

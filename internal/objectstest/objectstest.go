@@ -87,7 +87,11 @@ func (s *Store) Client() *http.Client {
 // New starts a store that the test's end stops.
 func New(t testing.TB) *Store {
 	s := &Store{Region: "fsn1", Bucket: "bucket", AccessKey: "AKIDTEST", SecretKey: "test-secret", objects: map[string][]byte{}}
-	srv := httptest.NewServer(http.HandlerFunc(s.serve))
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(s.serve))
+	// No keep-alives: a session in a synctest bubble cannot carry a
+	// connection's idle reader in an IO wait across a bubble wait.
+	srv.Config.SetKeepAlivesEnabled(false)
+	srv.Start()
 	t.Cleanup(srv.Close)
 	s.URL = srv.URL
 	return s
