@@ -17,7 +17,7 @@ func (w *rtWorld) rtFailedAttempts(sha string, n int) []string {
 	ctx := context.Background()
 	var ids []string
 	for i := 0; i < n; i++ {
-		id := "t-fail" + string(rune('a'+i))
+		id := "t-fail-" + sha + string(rune('a'+i))
 		is := w.f.AddIssue(rtCode, w.f.BotUser, "Deploy the new images factoryd", "body")
 		if err := w.store.CreateTask(ctx, factoryd.Task{ID: id, IssueNumber: is.Number, Repository: rtCode, Kind: "agent", Track: "direct", Source: factoryd.SourceRoll, Status: "running", Objective: "roll"}); err != nil {
 			w.t.Fatal(err)
