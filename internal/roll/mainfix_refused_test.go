@@ -1,6 +1,7 @@
 package roll_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -97,5 +98,21 @@ func TestAFixCardTellsAnEmptyLogAndAnUnreadableOne(t *testing.T) {
 	card := w.Task(pause.FixTask)
 	if red.Jobs[0].Attempt != 2 || !strings.Contains(card.Objective, "empty, attempt 2: its log is empty.") || !strings.Contains(card.Objective, "gone, attempt 2: the factory cannot read its log (") {
 		t.Fatalf("objective %q", card.Objective)
+	}
+}
+
+func TestAFixCardCarriesTheLastLinesOfTheAttemptThatFailedAndNoMore(t *testing.T) {
+	var log strings.Builder
+	for i := 1; i <= 100; i++ {
+		fmt.Fprintf(&log, "2026-01-01T00:00:00.0000000Z line %03d\n", i)
+	}
+	w := mfNewWorld(t)
+	w.Run("success", w.Commit("one"), mfJob("check", "success", 1, "ok"))
+	w.Run("failure", w.Commit("two"), forgetest.Job{Name: "check", Status: "failure", Attempt: 2, Logs: map[string]string{"1": "first attempt\n", "2": log.String()}})
+	w.Polls(1)
+	pause, _ := w.Pause()
+	obj := w.Task(pause.FixTask).Objective
+	if strings.Contains(obj, "first attempt") || !strings.Contains(obj, "line 100") || !strings.Contains(obj, "line 041") || strings.Contains(obj, "line 040") {
+		t.Fatalf("objective %q, want the last 60 lines of attempt 2 alone", obj)
 	}
 }
