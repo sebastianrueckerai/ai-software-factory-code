@@ -182,6 +182,19 @@ func (s *store) read(full, ref, path string) ([]byte, string, bool) {
 	return b, sha, err == nil
 }
 
+// archive is the gzipped tar of the tree at ref, every path under the
+// repository's name as Forgejo's archive has it.
+func (s *store) archive(full, ref string) ([]byte, bool) {
+	sha := s.rev(full, ref)
+	if sha == "" {
+		return nil, false
+	}
+	cmd := exec.Command("git", "archive", "--format=tar.gz", "--prefix="+filepath.Base(full)+"/", sha) // #nosec G204 G702 -- a test fake reading its own repository
+	cmd.Dir, cmd.Env = s.dir(full), s.env
+	b, err := cmd.Output()
+	return b, err == nil
+}
+
 // entry is one entry of a git tree.
 type entry struct {
 	Path string `json:"path"`

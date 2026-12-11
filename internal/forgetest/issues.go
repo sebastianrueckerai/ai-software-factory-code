@@ -22,6 +22,15 @@ type Issue struct {
 	UpdatedAt   time.Time
 	ClosedAt    time.Time
 	Pull        *Pull
+	// DependsOn are the issues this one waits for, as Forgejo's blocking
+	// dependencies.
+	DependsOn []IssueRef
+}
+
+// IssueRef names an issue by its repository and number.
+type IssueRef struct {
+	Repo   string
+	Number int64
 }
 
 // Comment is an issue comment.
@@ -349,6 +358,48 @@ func (f *Forgejo) routeIssues() {
 		}
 		page(f, w, r, out)
 	})
+	m.HandleFunc("GET /api/v1/repos/{owner}/{repo}/issues/{n}/dependencies", func(w http.ResponseWriter, r *http.Request) {
+		_, is := f.issueOf(w, r, "read")
+		if is == nil {
+			return
+		}
+		out := []map[string]any{}
+		for _, d := range is.DependsOn {
+			owner, name, _ := strings.Cut(d.Repo, "/")
+			state := "open"
+			if repo := f.repos[d.Repo]; repo != nil {
+				if dep := f.issue(repo, d.Number); dep != nil {
+					state = dep.State
+				}
+			}
+			out = append(out, map[string]any{"number": d.Number, "state": state, "repository": map[string]string{"owner": owner, "name": name, "full_name": d.Repo}})
+		}
+		page(f, w, r, out)
+	})
+	// A dependency is added with 201 and removed with 200, as Forgejo
+	// answers; a dependency already held is a 409.
+	m.HandleFunc("POST /api/v1/repos/{owner}/{repo}/issues/{n}/dependencies", func(w http.ResponseWriter, r *http.Request) {
+		_, is := f.issueOf(w, r, "write")
+		ref, ok := f.dependencyRef(w, r, is)
+		if !ok {
+			return
+		}
+		if slices.Contains(is.DependsOn, ref) {
+			apiError(w, http.StatusConflict, "the dependency already exists")
+			return
+		}
+		is.DependsOn = append(is.DependsOn, ref)
+		writeJSON(w, http.StatusCreated, f.issueJSON(f.repos[ref.Repo], f.issue(f.repos[ref.Repo], ref.Number)))
+	})
+	m.HandleFunc("DELETE /api/v1/repos/{owner}/{repo}/issues/{n}/dependencies", func(w http.ResponseWriter, r *http.Request) {
+		_, is := f.issueOf(w, r, "write")
+		ref, ok := f.dependencyRef(w, r, is)
+		if !ok {
+			return
+		}
+		is.DependsOn = slices.DeleteFunc(is.DependsOn, func(d IssueRef) bool { return d == ref })
+		writeJSON(w, http.StatusOK, f.issueJSON(f.repos[ref.Repo], f.issue(f.repos[ref.Repo], ref.Number)))
+	})
 	m.HandleFunc("GET /api/v1/repos/{owner}/{repo}/labels", func(w http.ResponseWriter, r *http.Request) {
 		if repo := f.repo(w, r, "read"); repo != nil {
 			page(f, w, r, repo.Labels)
@@ -379,3 +430,26 @@ func commentJSON(c Comment) map[string]any {
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+// dependencyRef reads the issue a dependency request names, with an answer
+// of its own when is is nil or the issue does not exist.
+func (f *Forgejo) dependencyRef(w http.ResponseWriter, r *http.Request, is *Issue) (IssueRef, bool) {
+	if is == nil {
+		return IssueRef{}, false
+	}
+	var opt struct {
+		Owner string `json:"owner"`
+		Repo  string `json:"repo"`
+		Index int64  `json:"index"`
+	}
+	if decode(r, &opt) != nil {
+		apiError(w, http.StatusUnprocessableEntity, "bad dependency")
+		return IssueRef{}, false
+	}
+	repo := f.repos[opt.Owner+"/"+opt.Repo]
+	if repo == nil || f.issue(repo, opt.Index) == nil {
+		apiError(w, http.StatusNotFound, "issue does not exist")
+		return IssueRef{}, false
+	}
+	return IssueRef{Repo: repo.Full(), Number: opt.Index}, true
+}

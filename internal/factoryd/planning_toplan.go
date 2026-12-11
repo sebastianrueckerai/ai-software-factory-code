@@ -192,8 +192,6 @@ func planRefusal(t Task, plan int64, planTrack bool) string {
 	switch {
 	case t.Kind != "agent":
 		return personCardRefusal(t)
-	case t.Track != policy.TrackDirect:
-		return fmt.Sprintf("%s is on track %q, not the direct track%sfile its work as a direct card first.", card, t.Track, cannotPlan)
 	case t.Source == SourcePlan:
 		return card + " belongs to a plan" + cannotPlan + "revise the plan instead."
 	case t.PlanCard():

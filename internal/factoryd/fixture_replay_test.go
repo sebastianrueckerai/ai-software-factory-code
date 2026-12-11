@@ -1163,7 +1163,7 @@ func TestReplayFixtures(t *testing.T) {
 // registers to what proves its construct: a fixture file, the name of an
 // existing test, or "open: <reason>".
 var replayCoverage = map[string]string{
-	"I1":  "TestFilePlanRefileOfTheNewestIsANoop",
+	"I1":  "internal/planning TestFilePartRefileOfTheNewestRevisionIsANoopEvenWhenItsHashDrifted",
 	"I2":  "open: declined, the ask quotes the refusal instead",
 	"I3":  "internal/factoryd/pg TestOneSendCarriesTheDecisionTheRoomAndTheNote",
 	"I4":  "internal/console TestChatCarriesAQuestionAStopOrAFailureLeftUnanswered",
@@ -1193,9 +1193,9 @@ var replayCoverage = map[string]string{
 	"S8":  "internal/factoryd/pg TestACardWaitingOnAPlanAtTheHumanOpensOneCaseNamingThePlansAsk",
 	"S9":  "testdata/fixtures/1452.json",
 	"S10": "open: by design, a merged dependency waits for its green chain run",
-	"S11": "TestAPlansFailedLeafIsACaseAtTheHumanUntilRetryOrClose",
+	"S11": "internal/planning TestAPlansFailedLeafIsACaseAtTheHumanUntilRetryOrClose",
 	"S12": "TestSuccessorTakesOverTheDependents",
-	"S13": "TestHealSignalsWaitingCards",
+	"S13": "internal/planning TestTheHealPassSignalsAWaitingCardWhoseWaitWouldEnd",
 	"S14": "TestAdmitRecordsTheRefusalAndClearsItOnAdmission",
 	"S15": "internal/factoryd/pg TestCountAdmittedFreesTheApprovalAndDependencyWaits",
 	"S16": "TestBoundedStartTakesNoSlotFromAFixForwardCard",
@@ -1205,7 +1205,7 @@ var replayCoverage = map[string]string{
 	"S20": "TestARestartedRunFormsTheDeadlockAskAtTheSecondEqualStop",
 	"S21": "TestRunSessionCheckinJudgmentGateMomentRunsOnTheChatTask",
 	"S22": "testdata/fixtures/1347.json",
-	"S23": "TestReportSessionRefusesAnOpeningTheBudgetCannotPay",
+	"S23": "internal/planning TestReportSessionRefusesAnOpeningTheBudgetCannotPay",
 	"S24": "open: by decision, a done integration card re-runs no review",
 	"S25": "internal/factoryd/pg TestRung2ProposesAtAssistedAndManual",
 	"S26": "internal/metrics TestARunPastItsBoundIsCancelledLoggedAndFlaggedLate",
@@ -1218,9 +1218,9 @@ var replayCoverage = map[string]string{
 	"S33": "internal/policy TestLoaderCanonicalisesPolicyChatAndClassTools",
 	"S34": "open: the planner's read set is a hand step on the infra tree",
 	"S35": "TestWorkflowReplaysDevServerHistories",
-	"S36": "TestFileChildrenCarriesTheRaisesOfTheCardItContinues",
+	"S36": "internal/planning TestRequestPlanCarriesTheRaisesOfTheCardItContinues",
 	"S37": "open: the card size and its budget move are gone; a card's budget is its track's from filing",
-	"S38": "TestReplanChildRefusalOfAFailedCardSaysRetryOrClose",
+	"S38": "internal/planning TestReplanChildRefusalOfAFailedCardSaysRetryOrClose",
 	"S39": "open: dormant under the shipped process",
 }
 
