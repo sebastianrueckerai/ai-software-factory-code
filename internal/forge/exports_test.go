@@ -63,7 +63,7 @@ func (w *startedWorkflows) Start(_ context.Context, id string) error {
 }
 
 // exportRig is a registrar on a fake Forgejo and GitHub, a Postgres store and
-// the project demo-app, whose loop runs once start is called.
+// the project demo-app, whose loop runs from start until stop.
 type exportRig struct {
 	t    *testing.T
 	fj   *forgetest.Forgejo
@@ -74,6 +74,7 @@ type exportRig struct {
 	wf   *startedWorkflows
 	fork string
 	sha  string // main of demo-app
+	stop func()
 }
 
 func newExportRig(t *testing.T) *exportRig {
@@ -103,7 +104,7 @@ func newExportRig(t *testing.T) *exportRig {
 	return r
 }
 
-// start runs the registrar's loop until the test's end.
+// start runs the registrar's loop until stop is called or the test ends.
 func (r *exportRig) start() {
 	r.t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -112,7 +113,8 @@ func (r *exportRig) start() {
 		defer close(done)
 		r.reg.ReconcileLoop(ctx, func() int64 { return 1 }, 10*time.Millisecond, time.Hour)
 	}()
-	r.t.Cleanup(func() { cancel(); <-done })
+	r.stop = sync.OnceFunc(func() { cancel(); <-done })
+	r.t.Cleanup(r.stop)
 }
 
 // eventually polls cond until it holds.
