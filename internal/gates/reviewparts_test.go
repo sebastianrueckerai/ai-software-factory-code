@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
@@ -37,6 +38,9 @@ type g1Server struct {
 	peak   int
 	seen   []call
 	answer func(user string) g1Reply
+	// hold is the number of calls the handler lets arrive before it answers
+	// any; a test of parallel calls sets it
+	hold int
 }
 
 func newG1Server(t *testing.T, answer func(user string) g1Reply) *g1Server {
@@ -52,6 +56,7 @@ func newG1Server(t *testing.T, answer func(user string) g1Reply) *g1Server {
 			g.atOnce--
 			g.mu.Unlock()
 		}()
+		g.meet()
 		var body struct {
 			Messages []struct {
 				Role, Content string
@@ -124,6 +129,20 @@ func (g *g1Server) asked() []call {
 	return append([]call(nil), g.seen...)
 }
 
+// meet holds a call until hold calls are in their handlers at once, so that
+// parallel calls meet under any load. A call that still sees fewer when its
+// bound is over goes on, and the test reads the smaller peak.
+func (g *g1Server) meet() {
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
+		g.mu.Lock()
+		here := g.atOnce
+		g.mu.Unlock()
+		if here >= g.hold || time.Now().After(deadline) {
+			return
+		}
+	}
+}
+
 // g1PartOf is the number in a call input's part label, 0 without one.
 func g1PartOf(user string) int {
 	label := g1PartLabel(user)
@@ -174,6 +193,7 @@ func TestAnInvalidPartsNoteNamesThePartAndEveryPartsCallIsMade(t *testing.T) {
 
 func TestThePartsCallsRunInParallelAndEachNamesItsPart(t *testing.T) {
 	r, g := g1PartRig(t, g1FourParts, func(string) g1Reply { return g1Reply{content: g1Approve} })
+	g.hold = 4
 	rv, err := g1Review(r, factoryd.GateResults{})
 	if err != nil {
 		t.Fatal(err)

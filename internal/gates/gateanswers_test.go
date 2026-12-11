@@ -27,7 +27,8 @@ func g7Prompt(t *testing.T, step string) prompts.Prompt {
 		}
 	}
 	t.Fatalf("step %s is not registered", step)
-	return prompts.Prompt{}
+	var none prompts.Prompt
+	return none
 }
 
 // g7Model is the rig's model over its gateway, recording its rungs on the card's timeline.
