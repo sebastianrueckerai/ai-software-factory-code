@@ -1,0 +1,159 @@
+package upkeep_test
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+)
+
+// bumpScanLog is what a scan pod prints: the inventory of the ecosystems
+// ecos and the scan with each finding of findings, an OSV group and record.
+func bumpScanLog(t *testing.T, ecos []string, findings []factoryd.Finding) string {
+	t.Helper()
+	type pkg = map[string]any
+	inv := []any{}
+	for _, e := range ecos {
+		inv = append(inv, pkg{"package": pkg{"name": "x", "version": "1", "ecosystem": e}})
+	}
+	var pkgs []any
+	for _, f := range findings {
+		events := []any{map[string]string{"introduced": "0"}}
+		for _, v := range f.Fixed {
+			events = append(events, map[string]string{"fixed": v})
+		}
+		pkgs = append(pkgs, pkg{
+			"package": pkg{"name": f.Package.Name, "version": f.Version, "ecosystem": f.Package.Ecosystem},
+			"groups":  []any{pkg{"ids": []string{f.ID}, "aliases": append([]string{f.ID}, f.Aliases...), "max_severity": f.Severity}},
+			"vulnerabilities": []any{pkg{"id": f.ID, "affected": []any{pkg{
+				"package": pkg{"ecosystem": f.Package.Ecosystem, "name": f.Package.Name}, "ranges": []any{pkg{"events": events}}}}}},
+		})
+	}
+	scan := pkg{"results": []any{}}
+	if len(pkgs) > 0 {
+		scan = pkg{"results": []any{pkg{"source": pkg{"path": "/tmp/scan/repo/go.mod"}, "packages": pkgs}}}
+	}
+	i, _ := json.Marshal(pkg{"results": []any{pkg{"source": pkg{"path": "/tmp/scan/repo/go.mod"}, "packages": inv}}})
+	s, _ := json.Marshal(scan)
+	return "scan: result\n" + bumpTarB64(t, map[string]string{"./inventory.json": string(i), "./scan.json": string(s)}) + "scan: end\n"
+}
+
+// The scan starts the update for the fix a unit moves and keeps the
+// project's one card on the rest: filed, written again, closed when empty,
+// and filed anew after a human's close.
+func TestTheScanStartsTheUpdateForAFixAndKeepsOneCardForTheRest(t *testing.T) {
+	list := bumpUpdated{units: []factoryd.Move{bumpGoMove, {Group: "node", From: "24", To: "25"}},
+		packages: map[string][]factoryd.ScanPackage{"go": {{Ecosystem: "Go", Name: "stdlib"}}}}
+	b := newBumpRigTree(t, bumpMain(), func(tree *policy.Tree) {
+		tree.Document.Routines = append(tree.Document.Routines, policy.Routine{Name: "vulnerability-scan", Title: "Scan main of every project",
+			Files: policy.FilesReport, Pass: policy.PassScan, Schedule: []policy.Trigger{{Cron: "30 4 * * *"}}})
+	}, list)
+	text, nt := factoryd.ScanPackage{Ecosystem: "Go", Name: "golang.org/x/text"}, factoryd.ScanPackage{Ecosystem: "Go", Name: "golang.org/x/net"}
+	fixed := factoryd.Finding{Package: factoryd.ScanPackage{Ecosystem: "Go", Name: "stdlib"}, Version: "1.26.10", Path: "go.mod", ID: "GO-2026-1", Severity: "7.5", Fixed: []string{"1.26.11"}}
+	two := factoryd.Finding{Package: text, Version: "0.3.7", Path: "go.mod", ID: "GO-2026-2", Aliases: []string{"CVE-2026-2"}}
+	three := factoryd.Finding{Package: text, Version: "0.3.7", Path: "go.mod", ID: "GO-2026-3", Fixed: []string{"0.3.8"}}
+	four := factoryd.Finding{Package: nt, Version: "0.1.0", Path: "go.mod", ID: "GO-2026-4"}
+	day := bumpDue.UTC().Format("20060102")
+	var held, copied, names []string
+	found := []factoryd.Finding{fixed, two, three, four}
+	b.pod = func(kind string, secret map[string]string) (string, int32) {
+		switch kind {
+		case "database pod":
+			copied = append(copied, secret["ecosystems"])
+			b.fj.AddPackageFile("upstream", "generic", "osv-database", day, "Go.zip", "")
+			return "copied Go\n", 0
+		case "update pod":
+			names = append(names, secret["apply"]+"|"+secret["names"])
+			return bumpUpdateLog(t, list), 0
+		}
+		held = append(held, secret["held"])
+		if secret["held"] == "\n" {
+			return bumpScanLog(t, []string{"Go"}, nil), 0
+		}
+		return bumpScanLog(t, []string{"Go"}, found), 0
+	}
+	due := bumpDue
+	run := func() {
+		t.Helper()
+		if _, err := b.runner.RoutineRun(t.Context(), factoryd.RoutineRunInput{Routine: "vulnerability-scan", Trigger: "cron", Due: due}); err != nil {
+			t.Fatal(err)
+		}
+		due = due.Add(time.Hour)
+	}
+	scanCards := func() []factoryd.Task {
+		return slices.DeleteFunc(bumpCards(t, b), func(c factoryd.Task) bool { return c.Source != factoryd.SourceRoutine || c.Kind != "human" })
+	}
+	run()
+	if want := []string{"\n", "Go\n"}; !slices.Equal(held, want) || !slices.Equal(copied, []string{"Go\n"}) || !slices.Equal(names, []string{"|"}) {
+		t.Errorf("scans held %q, copied %q, update pods ran %q; want none then Go, Go once, the list alone", held, copied, names)
+	}
+	head := b.bumpMainShort()
+	update := "The daily scan of main " + head + " found:\n- GO-2026-1 in Go stdlib 1.26.10, CVSS 7.5, fixed in 1.26.11"
+	started := b.wf.routineRuns()
+	wantRun := factoryd.RoutineRunInput{Project: bumpProject, Routine: "weekly-bump", Trigger: factoryd.TriggerScan, Due: bumpDue, Units: []string{"go"}, Found: update}
+	if len(started) != 1 || !started[0].Due.Equal(wantRun.Due) || started[0].Project != wantRun.Project || started[0].Routine != wantRun.Routine ||
+		started[0].Trigger != wantRun.Trigger || !slices.Equal(started[0].Units, wantRun.Units) || started[0].Found != wantRun.Found {
+		t.Errorf("started %+v, want %+v", started, wantRun)
+	}
+	body := func(n int, list string) string {
+		return "Decide what ai-software-factory-code does about " + n2s(n) + " known vulnerabilities no update moves\n\n" +
+			"```\nDecide what ai-software-factory-code does about " + n2s(n) + " known vulnerabilities no update moves\n```\n\n" +
+			"Info: The daily scan of main " + head + " finds these known vulnerabilities, by package:\n\n" + list
+	}
+	left3 := "- Go golang.org/x/text 0.3.7: GO-2026-2; GO-2026-3, fixed in 0.3.8\n- Go golang.org/x/net 0.1.0: GO-2026-4\n"
+	cards := scanCards()
+	if len(cards) != 1 || !strings.Contains(cards[0].Objective, body(3, left3)+"\nNo unit of the update's list at main "+head+" moves the package now.\n\nEach daily scan writes this list again") ||
+		cards[0].Status != "waiting-agent" || !strings.HasPrefix(cards[0].SHA, head) {
+		t.Fatalf("cards %+v, want the routine's human card waiting for the project agent, with the three findings no unit moves", cards)
+	}
+	first := cards[0]
+	// the card was filed without an issue; one that a human's press made is the one the scan writes again
+	issue := b.fj.AddIssue(bumpRepo, b.fj.BotUser, "the filed title", "the filed text")
+	if _, err := b.store.DB().ExecContext(t.Context(), `UPDATE tasks SET issue_number = $2 WHERE id = $1`, first.ID, issue.Number); err != nil {
+		t.Fatal(err)
+	}
+	first.IssueNumber = issue.Number
+	found = []factoryd.Finding{two, four}
+	left := "- Go golang.org/x/text 0.3.7: GO-2026-2\n- Go golang.org/x/net 0.1.0: GO-2026-4\n"
+	run()
+	cards = scanCards()
+	if len(cards) != 1 || cards[0].ID != first.ID || !strings.Contains(cards[0].Objective, body(2, left)+"\nEach daily scan writes this list again") {
+		t.Fatalf("cards %+v, want the same card written again with the two findings left", cards)
+	}
+	title, _, _ := strings.Cut(cards[0].Objective, "\n\n")
+	if is := b.fj.Issue(bumpRepo, first.IssueNumber); is == nil || is.Title != title || !strings.HasPrefix(is.Body, "Why: ") || !strings.Contains(is.Body, "by package:\n\n"+left+"\n") || is.State == "closed" {
+		t.Errorf("issue #%d %+v, want the card's new text, open", first.IssueNumber, is)
+	}
+	if c, err := b.store.NewestAskCase(t.Context(), first.ID); err != nil || c.ID == 0 {
+		t.Errorf("the card's case %+v %v, want one open", c, err)
+	}
+	if err := b.store.EndClosed(t.Context(), first.ID, []string{"waiting-agent", "waiting-human"}, "a human closed it"); err != nil {
+		t.Fatal(err)
+	}
+	run()
+	var second factoryd.Task
+	for _, c := range scanCards() {
+		if c.ID != first.ID {
+			second = c
+		}
+	}
+	if len(scanCards()) != 2 || !strings.Contains(second.Objective, "about 2 known vulnerabilities no update moves") {
+		t.Fatalf("cards %+v, want a second card for the two findings after a human's close", scanCards())
+	}
+	found = nil
+	run()
+	got, _, err := b.store.Task(t.Context(), second.ID)
+	if err != nil || got.Status != "done" || len(b.wf.routineRuns()) != 1 {
+		t.Errorf("the empty scan left card %s %s and %d update runs (%v), want it done and the one run", got.ID, got.Status, len(b.wf.routineRuns()), err)
+	}
+	closing := "The daily scan of main " + head + " finds no known vulnerability left that no update moves, so this card closes."
+	if events, err := b.store.IntakeEvents(t.Context(), second.ID); err != nil || len(events) != 1 || events[0].Kind != factoryd.IntakeFactoryClosed || events[0].Body != closing {
+		t.Errorf("card %s's close %+v %v, want one factory close saying %q", second.ID, events, err, closing)
+	}
+}
+
+func n2s(n int) string { return string(rune('0' + n)) }

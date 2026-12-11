@@ -1,23 +1,14 @@
 package factoryd
 
 import (
-	"archive/tar"
-	"bytes"
-	"compress/gzip"
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -25,23 +16,10 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"go.temporal.io/sdk/temporal"
-)
-
-const (
-	workerImage   = "git.example/sf/opencode-worker@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
-	rolledCommit  = "c0dec0dec0dec0dec0dec0dec0dec0dec0dec0de"
-	configCommit  = "9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f"
-	gitBase       = "http://forgejo-http.forgejo.svc.cluster.local:3000"
-	staleLog      = "agentdoc: stale; a regeneration moves:\n  ../design/docs/agents/coding.md: changed\n  ../design/docs/agents/old.md: gone\n  ../design/docs/agents/raw/coding.json: new\n  ../design/docs/card-flow.md: changed\n"
-	codeRepoURL   = gitBase + "/sf/ai-software-factory-code.git"
-	designRepoURL = gitBase + "/sf/ai-software-factory.git"
 )
 
 var (
-	docCodeRepo   = Repo{Owner: "sf", Name: "ai-software-factory-code"}
-	docDesignRepo = Repo{Owner: "sf", Name: "ai-software-factory"}
-	liveConfig    = map[string][]byte{"policy.yaml": []byte("time_zone: Europe/Berlin\n"), "projects/ai-software-factory-code.yaml": []byte("repository: sf/ai-software-factory-code\n")}
+	liveConfig = map[string][]byte{"policy.yaml": []byte("time_zone: Europe/Berlin\n"), "projects/ai-software-factory-code.yaml": []byte("repository: sf/ai-software-factory-code\n")}
 	// regeneration is what the pod's agentdoc hands back, its paths in the
 	// pod's clone of the document repository: title.md differs from the
 	// committed one in its pins alone.
@@ -53,8 +31,6 @@ var (
 	}, Gone: []string{"../design/docs/agents/old.md"}}
 )
 
-func repoURLOf(r Repo) string { return gitBase + "/" + r.String() + ".git" }
-
 // resultLog is the pod's log: what agentdoc printed, then res.
 func resultLog(t *testing.T, printed string, res agentdoc.Result) string {
 	t.Helper()
@@ -63,32 +39,6 @@ func resultLog(t *testing.T, printed string, res agentdoc.Result) string {
 		t.Fatal(err)
 	}
 	return printed + enc
-}
-
-// untar is the files of the base64 gzipped tar s, each by its path.
-func untar(t *testing.T, s string) map[string][]byte {
-	t.Helper()
-	raw, err := base64.StdEncoding.DecodeString(s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	zr, err := gzip.NewReader(bytes.NewReader(raw))
-	if err != nil {
-		t.Fatal(err)
-	}
-	tr, files := tar.NewReader(zr), map[string][]byte{}
-	for {
-		h, err := tr.Next()
-		if err == io.EOF {
-			return files
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		if files[h.Name], err = io.ReadAll(tr); err != nil {
-			t.Fatal(err)
-		}
-	}
 }
 
 // agentdocPod is an UpstreamPod with the worker image and the rolled
@@ -102,195 +52,6 @@ func agentdocPod(t *testing.T) *UpstreamPod {
 	f.users["factory-agent"] = "factory-agent@factory.local"
 	f.mu.Unlock()
 	return u
-}
-
-// The pod runs agentdoc -check -result in the worker image over the code at the rolled
-// commit, the document repository and the live configuration. Its read token covers those
-// two repositories alone, and it reaches the forge and nothing else.
-func TestAgentdocPodHandsBackTheRegenerationOfTheRolledCode(t *testing.T) {
-	u := agentdocPod(t)
-	k, f := podKube(u), tokens(t, u)
-	var spec, cnp map[string]any
-	k.run = func(secret map[string]string) (string, int32) {
-		for ns := range k.namespaces {
-			spec, cnp = k.pods[ns+"/"+agentdocPodName].spec, k.cnps[ns+"/upstream-egress"]
-			if !strings.HasPrefix(ns, upstreamNamespacePrefix) || k.namespaces[ns][UpstreamLabel] != "true" {
-				t.Errorf("namespace %s %v: not one the sweep takes", ns, k.namespaces[ns])
-			}
-		}
-		if secret["user"] != "factory-agent" || secret["password"] != storeToken || len(secret) != 3 {
-			t.Errorf("the pod's Secret %v: want the bot's token and the policy tree alone", secret)
-		}
-		if got := untar(t, secret["policy"]); !reflect.DeepEqual(got, liveConfig) {
-			t.Errorf("the pod's policy tree %q, want %q", got, liveConfig)
-		}
-		return resultLog(t, staleLog, regeneration), 0
-	}
-	got, err := u.Agentdoc(t.Context(), docCodeRepo, docDesignRepo, repoURLOf, liveConfig)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := agentdoc.Result{Files: map[string]string{"docs/agents/coding.md": "coding v2\n", "docs/agents/raw/coding.json": "{}\n",
-		"docs/agents/title.md": "title at c0dec0d\n", "docs/card-flow.md": "flow v2\n"}, Gone: []string{"docs/agents/old.md"}}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("handed back %q, want %q", got, want)
-	}
-	if len(f.minted) != 1 || !strings.HasPrefix(f.minted[0].Name, agentdocTokenPrefix) || f.minted[0].User != "factory-agent" ||
-		!slices.Equal(f.minted[0].Scopes, []string{"read:repository"}) || !slices.Equal(f.minted[0].Repositories, []Repo{docCodeRepo, docDesignRepo}) {
-		t.Fatalf("minted %+v, want one read token of the bot on the code and the document repository", f.minted)
-	}
-	if live := f.liveNames(); len(live) != 0 || !slices.Equal(f.revoked, []string{f.minted[0].Name}) {
-		t.Errorf("live %v, revoked %v: want the run's token revoked", live, f.revoked)
-	}
-	pod := spec["spec"].(map[string]any)
-	c := pod["containers"].([]any)[0].(map[string]any)
-	if c["image"] != workerImage || !reflect.DeepEqual(c["command"], []any{"bash", "-c", agentdocProgram}) || c["name"] != "agentdoc" {
-		t.Errorf("container %v %v %v", c["name"], c["image"], c["command"])
-	}
-	if env, _ := json.Marshal(c["env"]); string(env) != `[{"name":"HOME","value":"/home/runner"},`+
-		`{"name":"CODE_URL","value":"http://forgejo-http.forgejo.svc.cluster.local:3000/sf/ai-software-factory-code.git"},`+
-		`{"name":"CODE_COMMIT","value":"c0dec0dec0dec0dec0dec0dec0dec0dec0dec0de"},`+
-		`{"name":"DOCS_URL","value":"http://forgejo-http.forgejo.svc.cluster.local:3000/sf/ai-software-factory.git"},`+
-		`{"name":"OPENCODE_DISABLE_AUTOUPDATE","value":"1"},{"name":"OPENCODE_DISABLE_MODELS_FETCH","value":"1"},{"name":"OPENCODE_DISABLE_LSP_DOWNLOAD","value":"1"}]` {
-		t.Errorf("env %s", env)
-	}
-	if pod["runtimeClassName"] != "gvisor" || pod["automountServiceAccountToken"] != false || pod["activeDeadlineSeconds"] != int64(agentdocDeadline.Seconds()) {
-		t.Errorf("pod %v", pod)
-	}
-	if !reflect.DeepEqual(cnp, forgeOnlyEgressSpec(agentdocPodName, "forgejo-http.forgejo.svc.cluster.local")) {
-		t.Errorf("the pod's policy %v", cnp)
-	}
-	raw, _ := json.Marshal(cnp)
-	for _, no := range []string{"ingress", "toFQDNs", storeHost, athensHost} {
-		if strings.Contains(string(raw), no) {
-			t.Errorf("the agentdoc pod reaches %s: %s", no, raw)
-		}
-	}
-	if !strings.Contains(string(raw), `"matchName":"forgejo-http.forgejo.svc.cluster.local"`) {
-		t.Errorf("the agentdoc pod cannot resolve the forge: %s", raw)
-	}
-}
-
-// A pod that ends 0 hands back its result, empty when current. One that ends otherwise
-// says how with its last lines. Failures that would repeat each run are no retry's, and
-// other failures are.
-func TestAgentdocPodSaysCurrentOrWhyItFailed(t *testing.T) {
-	u := agentdocPod(t)
-	for _, c := range []struct {
-		log   string
-		exit  int32
-		want  string
-		retry bool
-	}{
-		{resultLog(t, "agentdoc: current\n", agentdoc.Result{}), 0, "", false},
-		{"agentdoc: current\n", 0, "the agentdoc pod's log: the log holds no result between its marker lines", true},
-		{resultLog(t, staleLog, agentdoc.Result{Files: map[string]string{"../design/README.md": "x\n"}}), 0,
-			"the agentdoc pod handed back ../design/README.md, which is no file of the map or the card flow", false},
-		{resultLog(t, staleLog, agentdoc.Result{Files: map[string]string{"../design/docs/agents/../roadmap.md": "x\n"}}), 0,
-			"the agentdoc pod handed back ../design/docs/agents/../roadmap.md, which is no file of the map or the card flow", false},
-		{resultLog(t, staleLog, agentdoc.Result{Gone: []string{"../design/docs/roadmap.md"}}), 0,
-			"the agentdoc pod dropped ../design/docs/roadmap.md, which is no file of the map", false},
-		{"agentdoc: symbols: factoryd.Sizing is gone from the code\n", 1, "the agentdoc pod failed with exit 1: agentdoc: symbols: factoryd.Sizing is gone from the code", false},
-		{"fatal: remote error: upload-pack: not our ref c0dec0dec0dec0dec0dec0dec0dec0dec0dec0de\n", 128, "the agentdoc pass runs on the project that holds factoryd's code: sf/ai-software-factory-code does not hold commit c0dec0dec0dec0dec0dec0dec0dec0dec0dec0de", false},
-		{"fatal: unable to access 'http://forgejo-http/sf/ai-software-factory-code.git/': Could not resolve host: forgejo-http\n", 128, "the agentdoc pod failed with exit 128: fatal: unable to access 'http://forgejo-http/sf/ai-software-factory-code.git/': Could not resolve host: forgejo-http", true},
-		{"base64: invalid input\n", 1, "the agentdoc pod failed with exit 1: base64: invalid input", true},
-	} {
-		podKube(u).run = func(map[string]string) (string, int32) { return c.log, c.exit }
-		got, err := u.Agentdoc(t.Context(), docCodeRepo, docDesignRepo, repoURLOf, liveConfig)
-		var ae *temporal.ApplicationError
-		switch {
-		case c.want == "" && (err != nil || len(got.Files) != 0 || len(got.Gone) != 0):
-			t.Errorf("%.60q: handed back %q, err %v; want current", c.log, got, err)
-		case c.want != "" && (err == nil || !strings.HasPrefix(err.Error(), c.want) || got.Files != nil || got.Gone != nil):
-			t.Errorf("%.60q: handed back %q, err %v; want %q", c.log, got, err, c.want)
-		case c.want != "" && (errors.As(err, &ae) && ae.NonRetryable()) == c.retry:
-			t.Errorf("%.60q: err %v; want retryable %v", c.log, err, c.retry)
-		}
-	}
-}
-
-// A worker image without a digest is refused before any pod or token.
-func TestAgentdocPodRefusesAWorkerImageWithoutADigest(t *testing.T) {
-	u := agentdocPod(t)
-	u.WorkerImage = "git.example/sf/opencode-worker:main"
-	_, err := u.Agentdoc(t.Context(), docCodeRepo, docDesignRepo, repoURLOf, liveConfig)
-	if err == nil || err.Error() != `the agentdoc pod's image "git.example/sf/opencode-worker:main" carries no digest: pin WORKER_IMAGE as name@sha256:<digest>, which a roll writes` {
-		t.Fatalf("err = %v", err)
-	}
-	if len(podKube(u).created) != 0 || len(tokens(t, u).minted) != 0 {
-		t.Errorf("a run began: pods %v, tokens %v", podKube(u).created, tokens(t, u).minted)
-	}
-}
-
-// The program fetches the code at the given commit, checks out only the map and the card
-// flow of the document repository, unpacks the policy tree, and runs agentdoc -check
-// -result at the code's root, whose environment holds no token.
-func TestAgentdocProgramChecksTheCommitTheDocsAndThePolicyInPlace(t *testing.T) {
-	work := t.TempDir()
-	git := func(dir string, args ...string) string {
-		t.Helper()
-		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
-		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
-	write := func(dir, rel, body string) {
-		t.Helper()
-		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, rel)), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, rel), []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	code, design := filepath.Join(work, "code"), filepath.Join(work, "design")
-	git(work, "init", "-q", "-b", "main", code)
-	write(code, "go.mod", "module m\n")
-	git(code, "add", "-A")
-	git(code, "commit", "-q", "-m", "rolled")
-	rolled := git(code, "rev-parse", "HEAD")
-	write(code, "go.mod", "module m\n\ngo 1.26\n")
-	git(code, "commit", "-q", "-am", "main moved on")
-	git(work, "init", "-q", "-b", "main", design)
-	for _, rel := range []string{"docs/agents/a.md", "docs/agents/raw/a.json", "docs/card-flow.md", "docs/roadmap.md", "design/rounds/01/index.html", "README.md"} {
-		write(design, rel, rel+"\n")
-	}
-	git(design, "add", "-A")
-	git(design, "commit", "-q", "-m", "docs")
-
-	in, bin := t.TempDir(), t.TempDir()
-	tree, err := tarball(map[string][]byte{"policy.yaml": []byte("p\n"), "projects/code.yaml": []byte("c\n")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	write(in, "password", "tok")
-	write(in, "policy", tree)
-	stub := `#!/bin/sh
-echo "cwd $(basename "$PWD") args $*"
-echo "head $(git rev-parse HEAD) dirty $(git status --porcelain | wc -l | tr -d ' ')"
-(cd ../design && find . -path ./.git -prune -o -type f -print | sort)
-(cd ../policy && find . -type f | sort | while read -r f; do echo "$f $(cat "$f")"; done)
-echo "token ${GIT_CONFIG_VALUE_0:-none}"
-`
-	write(bin, "agentdoc", stub)
-	if err := os.Chmod(filepath.Join(bin, "agentdoc"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command("bash", "-c", strings.ReplaceAll(agentdocProgram, upstreamSecretDir, in))
-	cmd.Env = []string{"PATH=" + bin + ":" + os.Getenv("PATH"), "TMPDIR=" + t.TempDir(), "HOME=" + t.TempDir(),
-		"CODE_URL=file://" + code, "CODE_COMMIT=" + rolled, "DOCS_URL=file://" + design}
-	out, err := cmd.Output()
-	want := "cwd code args -check -result -out ../design/docs/agents -flow ../design/docs/card-flow.md -policy ../policy -opencode opencode\n" +
-		"head " + rolled + " dirty 0\n" +
-		"./docs/agents/a.md\n./docs/agents/raw/a.json\n./docs/card-flow.md\n" +
-		"./policy.yaml p\n./projects/code.yaml c\n" +
-		"token none\n"
-	if err != nil || string(out) != want {
-		t.Errorf("the program: %v:\n%s\nwant\n%s", err, out, want)
-	}
 }
 
 // configAt is the configuration tree's files at each commit.

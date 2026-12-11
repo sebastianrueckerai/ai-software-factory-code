@@ -123,7 +123,7 @@ func TestAuditFindingTextHasNoLine(t *testing.T) {
 	}
 }
 
-// The card's own case: a confirmation of the secrets in upkeep_image_look_test.go
+// The card's own case: a confirmation of the secrets at a test file
 // covers them at the line the next run cites, and covers no other file,
 // not even one whose path its file starts.
 func TestConfirmationSurvivesAnotherRun(t *testing.T) {

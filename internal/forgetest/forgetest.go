@@ -49,10 +49,13 @@ type Forgejo struct {
 	orgs     map[string]*Org
 	teams    map[int64]*Team
 	packages map[string][]Package // by owner
+	held     map[string]bool      // owners whose downloads HoldDownloads holds
 	sessions map[string]string    // web session cookie -> login
 	attach   map[string][]byte
 	nextID   int64
 	hooks    *http.ServeMux // what Before set, by pattern
+	afters   *http.ServeMux // what After set, by pattern
+	afterOf  map[string]*after
 	hooked   map[string]*hook
 	sources  []*GitHub
 	clock    time.Time
@@ -320,7 +323,18 @@ func (f *Forgejo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.requests = append(f.requests, req)
 	h, pattern := f.handlers.Handler(r)
 	hooks := f.hooks
+	var done *after
+	if f.afters != nil {
+		if a, p := f.afters.Handler(r); p != "" {
+			done = a.(*after)
+		}
+	}
 	f.mu.Unlock()
+	if done != nil {
+		sw := &statusWriter{ResponseWriter: w}
+		w = sw
+		defer func() { done.run(r, sw.status) }()
+	}
 	if hooks != nil {
 		if hook, p := hooks.Handler(r); p != "" {
 			hook.ServeHTTP(w, r)
@@ -342,6 +356,10 @@ func (f *Forgejo) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if r.URL.Path != "/user/login" && !f.authenticate(w, r) {
+		return
+	}
+	if (r.Method == http.MethodGet || r.Method == http.MethodHead) && (strings.HasPrefix(r.URL.Path, "/api/packages/") || strings.HasPrefix(r.URL.Path, "/v2/")) {
+		f.download(w, r)
 		return
 	}
 	f.routes.ServeHTTP(w, r)
