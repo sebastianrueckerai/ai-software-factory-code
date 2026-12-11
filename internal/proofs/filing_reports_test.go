@@ -30,9 +30,9 @@ func TestAFilingReadsEachReportByTheNameOfItsTest(t *testing.T) {
 	readReports(t, 0, 3)
 }
 
-// A passed test beside a skipped subtest, a test the report lacks, and a report past the cap.
+// A passed test beside a skipped subtest, a test the report lacks, a report past the cap, and one with no root element.
 func TestAFilingReadsASubtestSkipAMissingTestAndAnOverlongReport(t *testing.T) {
-	readReports(t, 3, 4)
+	readReports(t, 3, 5)
 }
 
 func readReports(t *testing.T, from, to int) {
@@ -59,6 +59,9 @@ func readReports(t *testing.T, from, to int) {
 		{[]harness.ProofRun{reportRun(t, "size_bound", junit(`<testcase name="TestSizeBound/sub"><skipped message="s"></skipped></testcase><testcase name="TestSizeBound"></testcase>`)),
 			reportRun(t, "door", junit(`<testcase name="TestOther"></testcase>`)), {ID: "holdout-4", Started: true, Report: gz(t, string(make([]byte, 32<<20+1)))}},
 			map[string]string{"size_bound": "passed", "door": "missing", "holdout-4": "no report"}},
+		{[]harness.ProofRun{reportRun(t, "size_bound", `<?xml version="1.0"?>`), reportRun(t, "door", "<!-- no test --><testsuites><testsuite></testsuite></testsuites>"),
+			reportRun(t, "holdout-4", junit(`<testcase name="TestKeyLog"><failure message="Failed">boom</failure></testcase>`))},
+			map[string]string{"size_bound": "no report", "door": "missing", "holdout-4": "failed"}},
 	}
 	for i, f := range all[from:to] {
 		r.cluster.script(runs(proofLines(append(f.runs, passedRun(t, "reads_calm", "TestReadsCalm"), passedRun(t, "pages_ok", "TestPagesOk"))...)))

@@ -216,3 +216,21 @@ func TestOnlyADropTakesAFindingOutOfTheNextSession(t *testing.T) {
 		t.Fatalf("the session's note = %q, want %q", got, want)
 	}
 }
+
+// A check is read from Forgejo at the call: a read that fails refuses the citation, and the repair call says so.
+func TestRung1RefusesACheckWhenForgejoCannotBeRead(t *testing.T) {
+	ch := &chat{}
+	g := newCheckinRig(t, ch)
+	ch.answers = []factoryd.CheckinResponse{verdictOn(dropped(map[string]any{"kind": "check", "check": "pr / test"})), verdictOn(confirmed)}
+	status := "GET /api/v1/repos/sf/repo/commits/" + g.head + "/status"
+	g.fj.Before(status, func(n int) {
+		if n == 2 {
+			g.fj.FailTimes(status, 1, 500, `{"message":"boom"}`)
+		}
+	})
+	g.climb(t)
+	inputs := ch.inputs()
+	if len(inputs) != 2 || !strings.Contains(inputs[1], "cites no check that the head holds") || !strings.Contains(inputs[1], "boom") {
+		t.Fatalf("the model was asked %d times, the repair call %q; want a repair call that names the failed read", len(inputs), inputs[len(inputs)-1])
+	}
+}
