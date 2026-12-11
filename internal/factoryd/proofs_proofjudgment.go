@@ -206,10 +206,7 @@ func (r *proofs) judgeProofs(ctx context.Context, plan Task) error {
 // judgedRevision is the plan revision a proofs_judged event settled, 0
 // for an event of before the field.
 func judgedRevision(e Event) int {
-	switch n := e.Detail["revision"].(type) {
-	case int:
-		return n
-	case float64:
+	if n, ok := e.Detail["revision"].(float64); ok {
 		return int(n)
 	}
 	return 0

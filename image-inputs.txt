@@ -6,9 +6,11 @@
 # the lists in ci.yml were none: a line changes with its Dockerfile, which
 # is one, and an edit of one line must not move the other images' digests.
 # No image reads a test file (.dockerignore leaves them out), so a commit
-# that changes only tests keeps every digest and rolls nothing.
-gateway Dockerfile .dockerignore go.mod go.sum cmd internal pins.go upstream-files.txt upstream-images.txt :(exclude,glob)**/*_test.go
-sandbox Dockerfile.sandbox .dockerignore go.mod go.sum cmd internal opencode-plugin pins.go upstream-files.txt upstream-images.txt :(exclude,glob)**/*_test.go
+# that changes only tests keeps every digest and rolls nothing. The
+# packages internal/**/*test are fakes for tests, which no image builds, so
+# the context and the epoch leave them out too.
+gateway Dockerfile .dockerignore go.mod go.sum cmd internal pins.go upstream-files.txt upstream-images.txt :(exclude,glob)**/*_test.go :(exclude,glob)internal/**/*test/**
+sandbox Dockerfile.sandbox .dockerignore go.mod go.sum cmd internal opencode-plugin pins.go upstream-files.txt upstream-images.txt :(exclude,glob)**/*_test.go :(exclude,glob)internal/**/*test/**
 # the sandbox's base stage copies nothing from the context
 sandbox-base Dockerfile.sandbox
 # the runner copies nothing from the context

@@ -2,6 +2,7 @@ package reproducible
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -695,6 +696,41 @@ func TestNoImageReadsATestFile(t *testing.T) {
 	for _, image := range []string{"gateway", "sandbox", "fake-provider"} {
 		if !slices.Contains(imageInputs(t, image), ":(exclude,glob)**/*_test.go") {
 			t.Errorf("image-inputs.txt %s: a test-only commit moves its epoch", image)
+		}
+	}
+	// The fakes for tests are packages internal/**/*test, which the context
+	// and the epoch leave out. So a merge that adds a fake changes no image.
+	if !slices.Contains(strings.Fields(string(ignore)), "internal/**/*test") {
+		t.Error(".dockerignore keeps the packages internal/**/*test in the build context")
+	}
+	for _, image := range []string{"gateway", "sandbox"} {
+		if !slices.Contains(imageInputs(t, image), ":(exclude,glob)internal/**/*test/**") {
+			t.Errorf("image-inputs.txt %s: a commit that changes only a fake for tests moves its epoch", image)
+		}
+	}
+	// No package outside tests imports a fake, so no image build lacks one.
+	mod, err := os.ReadFile(filepath.Join("..", "..", "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	module := strings.TrimSpace(strings.TrimPrefix(strings.SplitN(string(mod), "\n", 2)[0], "module")) + "/"
+	fake := regexp.MustCompile(`"` + regexp.QuoteMeta(module) + `internal/(?:[a-z0-9]+/)*[a-z0-9]*test"`)
+	for _, tree := range []string{"cmd", "internal"} {
+		err := filepath.WalkDir(filepath.Join("..", "..", tree), func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") || strings.Contains(path, "testdata") {
+				return err
+			}
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			for _, imp := range fake.FindAllStringSubmatch(string(raw), -1) {
+				t.Errorf("%s imports the fake for tests %s, which no image carries", path, imp[0])
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
 		}
 	}
 }

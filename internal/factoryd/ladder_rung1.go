@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	pathpkg "path"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -543,7 +544,8 @@ func (p *CaseTools) fileEvidence(ctx context.Context, name string, args map[stri
 	path, _ := args["path"].(string)
 	switch name {
 	case evidenceLineTool:
-		out, _, err := EvidenceLineAt(ctx, p.evidenceGit, path, argInt(args["line"]), at)
+		n, _ := strconv.Atoi(fmt.Sprint(args["line"]))
+		out, _, err := EvidenceLineAt(ctx, p.evidenceGit, path, n, at)
 		return out, err
 	case evidenceAbsentTool:
 		return EvidenceAbsentAt(ctx, p.evidenceGit, path, at)

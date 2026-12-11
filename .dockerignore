@@ -1,3 +1,4 @@
 .git
 .infra
 **/*_test.go
+internal/**/*test

@@ -150,15 +150,14 @@ func holdoutEntry(idx int) string { return fmt.Sprintf("holdout-%d", idx) }
 // shape (the test runs and fails), green already passes (a guard to
 // keep), unrunnable is anything else (no such test, a build that fails, a
 // skip, no report).
-func holdoutDryVerdict(o proofOutcome) (dry, evidence string) {
-	ev := shortenEvidence(o.Message)
+func holdoutDryVerdict(o proofOutcome) string {
 	switch o.Outcome {
 	case proofFailed:
-		return "red", ev
+		return "red"
 	case proofPassed:
-		return "green", ev
+		return "green"
 	}
-	return "unrunnable", ev
+	return "unrunnable"
 }
 
 // holdoutProposal is the review model's proposal of one hold-out, as its
