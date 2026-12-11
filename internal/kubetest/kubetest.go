@@ -88,6 +88,9 @@ func New(t testing.TB) *Server {
 	s := &Server{t: t, token: "kubetest-token", objects: map[string]map[string]any{}, logs: map[string]string{}, Dir: t.TempDir()}
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(s.serve))
 	srv.Config.ErrorLog = log.New(io.Discard, "", 0) // a client that refuses the certificate is a test's own finding
+	// No keep-alives: a session in a synctest bubble cannot carry a
+	// connection's idle reader in an IO wait across a bubble wait.
+	srv.Config.SetKeepAlivesEnabled(false)
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
 	s.URL = srv.URL
@@ -180,6 +183,44 @@ func (s *Server) SetLog(podPath, text string) {
 	s.logs[r.key()] = text
 }
 
+// SetPodStatus sets the phase and the pod IP of the pod at podPath, as a
+// node reports them once the pod runs; a start reads the phase and the
+// address back through its client, which answers the real code.
+func (s *Server) SetPodStatus(podPath, phase, ip string) {
+	r, ok := parse(podPath)
+	if !ok || r.name == "" || r.resource != "pods" || r.sub != "" {
+		s.t.Fatalf("kubetest: %s is no pod's path", podPath)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	o, ok := s.objects[r.key()]
+	if !ok {
+		s.t.Fatalf("kubetest: pod %s does not exist", podPath)
+	}
+	st, _ := o["status"].(map[string]any)
+	if st == nil {
+		st = map[string]any{}
+		o["status"] = st
+	}
+	st["phase"] = phase
+	if ip != "" {
+		st["podIP"] = ip
+	}
+}
+
+// AppendLog appends text to the pod's log at podPath, as its container
+// writes it over the pod's life; the log's next read answers it too, so a
+// follower sees it after the lines it has already read.
+func (s *Server) AppendLog(podPath, text string) {
+	r, ok := parse(podPath)
+	if !ok {
+		s.t.Fatalf("kubetest: %s is no pod's path", podPath)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.logs[r.key()] += text
+}
+
 func (s *Server) nextVersion() string {
 	s.version++
 	return strconv.Itoa(s.version)
@@ -203,6 +244,12 @@ func parse(p string) (ref, bool) {
 	}
 	if len(rest) >= 3 && rest[0] == "namespaces" {
 		r.ns, rest = rest[1], rest[2:]
+	}
+	// the namespace object itself: /api/v1/namespaces/<ns>
+	if len(rest) == 0 && r.ns != "" {
+		r.resource, r.name = "namespaces", r.ns
+		r.ns = ""
+		return r, true
 	}
 	if len(rest) > 3 {
 		return r, false
@@ -292,6 +339,16 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		delete(s.objects, ref.key())
 		delete(s.logs, ref.key())
+		// a namespace's delete takes its contents with it, as the API
+		// server's does
+		if ref.resource == "namespaces" {
+			for k := range s.objects {
+				if strings.Contains(k, "/namespaces/"+ref.name+"/") {
+					delete(s.objects, k)
+					delete(s.logs, k)
+				}
+			}
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"kind": "Status", "apiVersion": "v1", "status": "Success"})
 	case r.Method == http.MethodPatch && ref.name != "" && ref.sub == "":
 		s.apply(w, r, ref, body)

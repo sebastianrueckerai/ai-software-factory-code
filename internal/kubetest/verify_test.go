@@ -186,3 +186,41 @@ func TestAPodLogTakesTailLinesAndLimitBytes(t *testing.T) {
 		t.Errorf("a missing pod's log: %d", code)
 	}
 }
+
+func TestASetPodStatusGivesThePodItsPhaseAndItsAddress(t *testing.T) {
+	s := kubetest.New(t)
+	s.Put("/api/v1/namespaces/ns/pods/p", `{}`)
+	s.SetPodStatus("/api/v1/namespaces/ns/pods/p", "Running", "10.244.0.7")
+	_, got := call(t, s, "GET", "/api/v1/namespaces/ns/pods/p", "", "")
+	if got["status"].(map[string]any)["phase"] != "Running" || got["status"].(map[string]any)["podIP"] != "10.244.0.7" {
+		t.Errorf("pod status = %v, want phase Running with podIP 10.244.0.7", got["status"])
+	}
+}
+
+func TestAnAppendedLogReachesTheReadsAfterItsLines(t *testing.T) {
+	s := kubetest.New(t)
+	s.Put("/api/v1/namespaces/ns/pods/p", `{}`)
+	s.SetLog("/api/v1/namespaces/ns/pods/p", "start\n")
+	s.AppendLog("/api/v1/namespaces/ns/pods/p", "mid\n")
+	if _, got := call(t, s, "GET", "/api/v1/namespaces/ns/pods/p/log", "", ""); got["text"] != "start\nmid\n" {
+		t.Errorf("log = %q, want %q", got["text"], "start\nmid\n")
+	}
+	s.AppendLog("/api/v1/namespaces/ns/pods/p", "end\n")
+	if _, got := call(t, s, "GET", "/api/v1/namespaces/ns/pods/p/log?tailLines=1", "", ""); got["text"] != "end\n" {
+		t.Errorf("tail = %q, want %q", got["text"], "end\n")
+	}
+}
+
+func TestADeletedNamespaceTakesItsContentsWithIt(t *testing.T) {
+	s := kubetest.New(t)
+	s.Put("/api/v1/namespaces/ns", `{}`)
+	s.Put("/api/v1/namespaces/ns/pods/p", `{}`)
+	s.SetLog("/api/v1/namespaces/ns/pods/p", "line\n")
+	call(t, s, "DELETE", "/api/v1/namespaces/ns", "", "")
+	if _, ok := s.Object("/api/v1/namespaces/ns/pods/p"); ok {
+		t.Error("a namespace's delete left its pod behind")
+	}
+	if code, _ := call(t, s, "GET", "/api/v1/namespaces/ns/pods/p/log", "", ""); code != 404 {
+		t.Errorf("a deleted pod's log: %d, want 404", code)
+	}
+}

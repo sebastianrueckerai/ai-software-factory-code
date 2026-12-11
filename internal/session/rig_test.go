@@ -1,0 +1,512 @@
+package session_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/workertest"
+	"go.temporal.io/sdk/log"
+	"go.temporal.io/sdk/testsuite"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/fakemodel"
+)
+
+const (
+	repo    = "sf/ai-software-factory-code"
+	fork    = "factory-agent/ai-software-factory-code"
+	gitBase = "http://forgejo-http.forgejo.svc.cluster.local:3000"
+)
+
+// policyVersion is the rig's pinned policy: the session limits, the
+// classes and the risk rules of the whole plan's tests.
+func policyVersion() policy.Version {
+	files := map[string][]byte{
+		"policy.yaml": []byte(policy.Header("policy.yaml") + `
+version: 1
+budget:
+  task_default_eur: 2
+  plan_eur: 2
+  task_max_eur: 5
+  day_eur: 20
+  month_eur: 50
+tracks: {direct: {line_bound: 600}, plan: {session_time: 20m}}
+limits: {sessions: 3, agent_time: 10m, supervisor_calls: 3, supervisor_timeout: 6m, stronger_after: 1}
+classes:
+  coder:
+    session: code
+    models: [small, big]
+    tools: {}
+    review_model: big
+    supervisor_model: supervisor
+prices:
+  max_output_tokens: {small: 32768, big: 32768, supervisor: 32768, operator: 32768, pulse: 32768}
+risk:
+  classes:
+    - {name: forbidden, outcome: forbidden}
+    - {name: migration, outcome: requires_approval, migration: true}
+    - {name: high, outcome: requires_approval}
+    - {name: normal, outcome: requires_approval}
+  rules:
+    - {class: forbidden, paths: [".forgejo/**", ".gitea/**", ".github/**"]}
+    - {class: migration, paths: ["internal/*/migrations/**", "internal/policy/schema.sql"]}
+    - {class: high, paths: ["k8s/**", "**/Dockerfile*", "go.mod", "go.sum"]}
+  default: normal
+envelope_default: {monthly_eur: 10, server_types: [cx23], max_count: 2, max_lease_hours: 4, volume_max_gb: 20}
+`),
+		"processes/maintenance.yaml": []byte(policy.Header("processes/maintenance.yaml") + `
+tracks:
+  direct: {class: coder}
+merge: {queue: none}
+stages:
+  - {name: checks, on_findings: agent, enabled: true}
+  - {name: policy, on_findings: fail, enabled: true}
+  - {name: review, on_findings: agent, enabled: true}
+  - {name: approval, on_findings: human, enabled: true}
+  - {name: merge, on_findings: human, enabled: true}
+`),
+		"projects/repo.yaml": []byte(policy.Header("projects/repo.yaml") +
+			"\nrepository: sf/ai-software-factory-code\nmerge_rule: human\nobjects: seed\nagents: none\ntokens: {read: forgejo-config}\nchain: {mode: off}\n"),
+	}
+	tree, err := policy.ParseTree(files)
+	if err != nil {
+		panic(err)
+	}
+	return policy.Version{ID: 7, Commit: "c7", Tree: tree}
+}
+
+// leaseBook answers the runner's lease reads: no task holds a server.
+type leaseBook struct{}
+
+func (leaseBook) ClaimCommissioned(context.Context) ([]cloudres.Commissioned, error) {
+	return nil, nil
+}
+
+func (leaseBook) LiveAddresses(context.Context) (map[string][]string, error) {
+	return map[string][]string{}, nil
+}
+
+// flowBook answers the runner's workflow calls with their record alone.
+type flowBook struct {
+	starts []string
+}
+
+func (b *flowBook) Start(_ context.Context, taskID string) error {
+	b.starts = append(b.starts, taskID)
+	return nil
+}
+
+func (b *flowBook) Signal(context.Context, string, string, factoryd.TaskSignal) error { return nil }
+
+func (b *flowBook) Reopen(context.Context, string, string, factoryd.TaskSignal) error { return nil }
+
+func (b *flowBook) StartRoutineRun(context.Context, factoryd.RoutineRunInput) error { return nil }
+
+func (b *flowBook) Terminate(context.Context, string, string, string) error { return nil }
+
+func (b *flowBook) RunningRuns(context.Context) ([]factoryd.RunningRun, error) { return nil, nil }
+
+func (b *flowBook) Alive(context.Context, string) (bool, error) { return false, nil }
+
+func (b *flowBook) ExecutionStatus(context.Context, string, string) (string, error) {
+	return factoryd.ExecutionGone, nil
+}
+
+// rigStore is the Postgres store with the project the sessions run on:
+// no project part registers one in a session test.
+type rigStore struct {
+	*factoryd.PGStore
+}
+
+func (s rigStore) ProjectByRepository(_ context.Context, repository string) (factoryd.Project, bool, error) {
+	return factoryd.Project{Name: strings.ReplaceAll(repository, "/", "-"), Repository: repository,
+		MergeRule: "human", Objects: "seed", Agents: "coder", File: true,
+		Tokens: policy.SeedTokens{Read: policy.SecretCIRegistrar, Actions: policy.SecretCIRegistrar,
+			Merge: policy.SecretMerge, Gate: policy.SecretGate, Chat: policy.SecretChat},
+		Process: "maintenance", Tracks: policy.Tracks{Direct: policy.Track{Class: policy.ClassCoder}}}, true, nil
+}
+
+// world is the rig of one session test: the runner over a Postgres store,
+// a fake Kubernetes API server, a fake Forgejo, a fake worker endpoint and
+// a fake gateway, each reached through its real client.
+type world struct {
+	t      *testing.T
+	pg     *rigStore
+	runner *factoryd.Runner
+	kube   *kubetest.Server
+	fj     *forgetest.Forgejo
+	worker *workertest.Server
+	flows  *flowBook
+	gw     *gatewayFake
+	sup    *factoryd.SupervisorModel
+	s3     *objects.S3
+	store  *objectstest.Store
+
+	pods     []string            // the pod paths RunSession created, in order
+	podEnvs  []map[string]string // each pod's worker env, as it was created with
+	podSpecs []map[string]any    // each pod's spec as it was created with
+	nsPolicy []kubetest.Request  // every write of the namespace's objects, up to the pod's creation
+}
+
+// newWorld builds the rig: one Postgres database (truncated), the fake
+// Kubernetes server, the fake Forgejo with the task's repository and its
+// fork, the fake object store, the fake gateway and the runner over them.
+func newWorld(t *testing.T) *world {
+	t.Helper()
+	ctx := context.Background()
+	raw, err := factoryd.OpenStore(ctx, schematest.DSN(t, "session"))
+	if err != nil {
+		t.Fatalf("OpenStore: %v", err)
+	}
+	pg := &rigStore{raw}
+	t.Cleanup(func() { pg.Close() })
+	if err := truncate(pg.PGStore); err != nil {
+		t.Fatalf("truncate: %v", err)
+	}
+	kube := kubetest.New(t)
+	seedPullSecret(t, kube)
+	fj := forgetest.New(t)
+	seedRepos(t, fj)
+	store := objectstest.New(t)
+	s3 := &objects.S3{Endpoint: store.URL, Region: store.Region, Bucket: store.Bucket,
+		AccessKey: store.AccessKey, SecretKey: store.SecretKey, HTTP: store.Client()}
+	gw := newGateway(t)
+	flows := &flowBook{}
+	cfg := factoryd.RunnerConfig{
+		AgentNamespacePrefix: "factory-agents-",
+		WorkerImage:          "store.test/factory/worker@sha256:abc",
+		SandboxBaseImage:     "store.test/factory/sandbox-base@sha256:bcd",
+		RegistryHost:         "store.test",
+		PullSecret:           "forgejo-registry",
+		FactoryNamespace:     "factory",
+		GatewayURL:           gw.url,
+		GitBaseURL:           gitBase,
+		Models:               factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"},
+		AnswerTokens:         8192,
+		HeadroomTokens:       16384,
+		ChecksPoll:           time.Millisecond,
+		EgressCanary:         "example.com:443",
+		EgressDirectIP:       "192.0.2.7:443",
+		Supervisor:           factoryd.SupervisorConfig{RepetitionEvents: 24},
+		Policy:               policyVersion,
+		PolicyVersion: func(_ context.Context, id int64) (policy.Version, bool, error) {
+			v := policyVersion()
+			return v, id == v.ID, nil
+		},
+		Leases:      leaseBook{},
+		Gates:       &factoryd.GateWatch{},
+		LastFailure: func(context.Context, string, string) (string, error) { return "", nil },
+		Workflows:   flows,
+		Timeline:    &factoryd.Timeline{Objects: s3, Store: pg, Events: pg},
+	}
+	runner, err := factoryd.NewRunner(cfg, pg, kubeFrom(t, kube), &factoryd.Forgejo{BaseURL: fj.URL, BotUser: fj.BotUser, BotPassword: fj.BotPassword},
+		&factoryd.Completion{Store: pg, Forgejo: &factoryd.Forgejo{BaseURL: fj.URL, BotUser: fj.BotUser, BotPassword: fj.BotPassword},
+			LiteLLM: &factoryd.LiteLLMAdmin{BaseURL: gw.litellm, MasterKey: "mk"}},
+		s3, gw.sup)
+	if err != nil {
+		t.Fatalf("NewRunner: %v", err)
+	}
+	worker := workertest.New(t)
+	runner.SetTestEndpoints(worker.Port(), gitBase)
+	return &world{t: t, pg: pg, runner: runner, kube: kube, fj: fj, worker: worker, flows: flows,
+		gw: gw, sup: gw.sup, s3: s3, store: store}
+}
+
+// truncate empties every table of the rig's database but the migrations'.
+func truncate(pg *factoryd.PGStore) error {
+	var list string
+	if err := pg.DB().QueryRow(`SELECT string_agg(quote_ident(tablename), ', ') FROM pg_tables
+		WHERE schemaname = 'public' AND tablename <> 'schema_migrations'`).Scan(&list); err != nil {
+		return err
+	}
+	if list == "" {
+		return nil
+	}
+	_, err := pg.DB().Exec("TRUNCATE " + list + " RESTART IDENTITY CASCADE")
+	return err
+}
+
+// seedPullSecret puts the registry pull secret the sandbox pods copy.
+func seedPullSecret(t *testing.T, kube *kubetest.Server) {
+	t.Helper()
+	kube.Put("/api/v1/namespaces/factory/secrets/forgejo-registry",
+		`{"data":{".dockerconfigjson":"e30="}}`)
+}
+
+// seedRepos makes the task's repository with a main branch and the bot's
+// fork of it.
+func seedRepos(t *testing.T, fj *forgetest.Forgejo) {
+	t.Helper()
+	fj.AddUser("sebastian", "")
+	fj.AddOrg("sf", "sebastian")
+	fj.AddRepo(repo, map[string]string{"README.md": "# repo\n"})
+	frk := fj.AddRepo(fork, nil)
+	frk.Private, frk.Fork, frk.Parent, frk.HasActions = true, true, repo, false
+}
+
+// task seeds the rig's task row.
+func (w *world) task(task factoryd.Task) factoryd.Task {
+	if err := w.pg.CreateTask(context.Background(), task); err != nil {
+		w.t.Fatalf("CreateTask: %v", err)
+	}
+	return task
+}
+
+// run drives one RunSession to its end through the Temporal test
+// activity environment, in a synctest bubble: the session's production
+// waits pass without real time. The pod's log is staged in parts: the
+// pod starts with parts[0] in its log, and a test reveals the rest with
+// moreLog as the session runs.
+func (w *world) run(in factoryd.SessionInput, parts ...string) (factoryd.SessionResult, error) {
+	var res factoryd.SessionResult
+	var err error
+	synctest.Test(w.t, func(t *testing.T) {
+		done := make(chan struct{})
+		defer close(done)
+		go w.runPod(t, done, in.TaskID, parts)
+		var suite testsuite.WorkflowTestSuite
+		suite.SetLogger(log.NewStructuredLogger(slog.New(slog.NewTextHandler(io.Discard, nil))))
+		env := suite.NewTestActivityEnvironment()
+		w.runner.RegisterActivities(env)
+		val, execErr := env.ExecuteActivity(factoryd.ActivityRunSession, in)
+		if execErr == nil {
+			execErr = val.Get(&res)
+		}
+		err = execErr
+	})
+	return res, err
+}
+
+// runPod starts the session's pod as its namespace appears and serves its
+// log's first part.
+func (w *world) runPod(t *testing.T, done <-chan struct{}, taskID string, parts []string) {
+	t.Helper()
+	ns := "factory-agents-" + taskID
+	for {
+		select {
+		case <-done:
+			return
+		default:
+		}
+		pods := w.podsOf(ns)
+		if len(pods) > len(w.pods) {
+			w.pods = pods
+			pod := pods[len(pods)-1]
+			w.podEnvs = append(w.podEnvs, podEnvOf(w.t, w.kube, pod))
+			if podObj, ok := w.kube.Object(pod); ok {
+				w.podSpecs = append(w.podSpecs, podObj["spec"].(map[string]any))
+			}
+			for _, r := range w.kube.Requests() {
+				if (r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch) &&
+					strings.Contains(r.Path, "/namespaces/"+ns+"/") {
+					w.nsPolicy = append(w.nsPolicy, r)
+				}
+			}
+			w.kube.SetPodStatus(pod, "Running", "127.0.0.1")
+			w.kube.SetLog(pod, joinParts(parts, 0))
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// podEnvOf is the worker container's environment as the pod was created
+// with it.
+func podEnvOf(t *testing.T, kube *kubetest.Server, podPath string) map[string]string {
+	t.Helper()
+	pod, ok := kube.Object(podPath)
+	if !ok {
+		t.Fatalf("no pod at %s", podPath)
+	}
+	env := map[string]string{}
+	spec := pod["spec"].(map[string]any)
+	container := spec["containers"].([]any)[0].(map[string]any)
+	for _, e := range container["env"].([]any) {
+		entry := e.(map[string]any)
+		if v, ok := entry["value"].(string); ok {
+			env[entry["name"].(string)] = v
+			continue
+		}
+		if ref, ok := entry["valueFrom"].(map[string]any)["secretKeyRef"].(map[string]any); ok {
+			env[entry["name"].(string)] = fmt.Sprintf("secret:%v/%v", ref["name"], ref["key"])
+		}
+	}
+	return env
+}
+
+// podsOf lists the pod paths of ns, in creation order.
+func (w *world) podsOf(ns string) []string {
+	var pods []string
+	for _, r := range w.kube.Requests() {
+		if r.Method != http.MethodPost || !strings.HasSuffix(r.Path, "/pods") || !strings.HasPrefix(r.Path, "/api/v1/namespaces/"+ns+"/pods") {
+			continue
+		}
+		var meta struct {
+			Metadata struct {
+				Name string `json:"name"`
+			} `json:"metadata"`
+		}
+		if err := json.Unmarshal(r.Body, &meta); err != nil || meta.Metadata.Name == "" {
+			continue
+		}
+		pods = append(pods, r.Path+"/"+meta.Metadata.Name)
+	}
+	return pods
+}
+
+// moreLog reveals the next part of the pod's log, as the worker prints it
+// over its life.
+func (w *world) moreLog(taskID string, text string) {
+	w.kube.AppendLog(w.lastPod(taskID), text)
+}
+
+// lastPod is the newest pod of the task's namespace.
+func (w *world) lastPod(taskID string) string {
+	pods := w.podsOf("factory-agents-" + taskID)
+	if len(pods) == 0 {
+		w.t.Fatalf("task %s has no pod", taskID)
+	}
+	return pods[len(pods)-1]
+}
+
+// joinParts is the log up to part i.
+func joinParts(parts []string, i int) string {
+	var b strings.Builder
+	for _, p := range parts[:min(i+1, len(parts))] {
+		b.WriteString(p)
+		if !strings.HasSuffix(p, "\n") {
+			b.WriteString("\n")
+		}
+	}
+	return b.String()
+}
+
+// kubeFrom joins the runner to the fake Kubernetes server through the
+// production client: the service-account directory the server serves and
+// its host and port in the environment.
+func kubeFrom(t *testing.T, kube *kubetest.Server) factoryd.Kube {
+	t.Helper()
+	old := factoryd.SaDirForTest(kube.Dir)
+	t.Cleanup(func() { factoryd.SaDirForTest(old) })
+	t.Setenv("KUBERNETES_SERVICE_HOST", kube.Host)
+	t.Setenv("KUBERNETES_SERVICE_PORT", kube.Port)
+	k, err := factoryd.NewInClusterKube()
+	if err != nil {
+		t.Fatalf("NewInClusterKube: %v", err)
+	}
+	k.HTTP.Transport.(*http.Transport).DisableKeepAlives = true
+	return k
+}
+
+// gatewayFake is the supervisor's gateway: it answers the several-asks
+// check of every session with no, and a test scripts its other answers
+// with gw.answer. It also serves the LiteLLM admin reads the runner's
+// completion reads.
+type gatewayFake struct {
+	url     string
+	litellm string
+	calls   []string
+	sup     *factoryd.SupervisorModel
+	answer  func(w http.ResponseWriter, r *http.Request)
+}
+
+func newGateway(t *testing.T) *gatewayFake {
+	g := &gatewayFake{}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/chat/completions", func(w http.ResponseWriter, r *http.Request) {
+		g.calls = append(g.calls, r.Header.Get(gateway.HeaderFactoryPurpose))
+		if r.Header.Get(gateway.HeaderFactoryPurpose) == policy.PurposeSeveralAsks {
+			fakemodel.Answer(w, false, 1, prompts.AnswerToolName, map[string]any{"several": false}, "")
+			return
+		}
+		if g.answer != nil {
+			g.answer(w, r)
+			return
+		}
+		http.Error(w, `{"error":{"message":"no answer scripted"}}`, http.StatusInternalServerError)
+	})
+	lm := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// No keep-alives: a session in a synctest bubble cannot carry a
+		// connection's idle reader in an IO wait across a bubble wait.
+
+		if r.URL.Path == "/key/info" {
+			writeJSON(w, `{"data":[]}`)
+			return
+		}
+		writeJSON(w, `{"data":[],"total_count":0,"total_pages":1}`)
+	}))
+	lm.Config.SetKeepAlivesEnabled(false)
+	lm.Start()
+	t.Cleanup(lm.Close)
+	g.litellm = lm.URL
+	srv := httptest.NewUnstartedServer(mux)
+	// No keep-alives: a session in a synctest bubble cannot carry a
+	// connection's idle reader in an IO wait across a bubble wait.
+	srv.Config.SetKeepAlivesEnabled(false)
+	srv.Start()
+	t.Cleanup(srv.Close)
+	g.url = srv.URL
+	g.sup = &factoryd.SupervisorModel{GatewayURL: g.url, Token: "gw-token",
+		Budget: factoryd.TokenBudget{AnswerTokens: 1000, HeadroomTokens: 8000}}
+	return g
+}
+
+// writeJSON answers one JSON body.
+func writeJSON(w http.ResponseWriter, body string) {
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = io.WriteString(w, body)
+}
+
+// envLine is one worker event line as the pod's log carries it.
+func envLine(ev harness.Event) string {
+	b, _ := json.Marshal(harness.WorkerEnvelope{Type: "event", Event: &ev})
+	return string(b)
+}
+
+// resultLine is the worker's end line: its success and its summary.
+func resultLine(success bool, summary string) string {
+	b, _ := json.Marshal(harness.WorkerEnvelope{Type: "result", Result: &harness.Result{Success: success, Summary: summary}})
+	return string(b)
+}
+
+// pushAskLine is the worker's push ask of commit with own as its own
+// work's round.
+func pushAskLine(commit string, own int) string {
+	b, _ := json.Marshal(harness.WorkerEnvelope{Type: "push", Push: &harness.PushRequest{Commit: commit, Own: own}})
+	return string(b)
+}
+
+// pushedLine is the worker's word that it pushed commit to its branch.
+func pushedLine(taskID, commit string) string {
+	return envLine(harness.Event{Kind: harness.EventPushed, Time: time.Now(),
+		Detail: map[string]any{"branch": "factory/" + taskID, "commit": commit}})
+}
+
+// commands is n command events numbered from, as a busy worker prints.
+func commands(from, n int) string {
+	var b strings.Builder
+	for i := from; i < from+n; i++ {
+		fmt.Fprintf(&b, "%s\n", envLine(harness.Event{Kind: harness.EventCommand,
+			Detail: map[string]any{"command": fmt.Sprint("ls ", i), "exit": 0}}))
+	}
+	return b.String()
+}
