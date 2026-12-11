@@ -861,6 +861,12 @@ func TestFileProofsWithOtherTestsEndsTheRunInFlight(t *testing.T) {
 	}()
 	awaitPods(t, kube, nil, 1)
 	kube.scriptPods(0, hangLogs)
+	// the first run posts its list before the other call ends it
+	eventually(t, "the first run's list", func() bool {
+		worker.mu.Lock()
+		defer worker.mu.Unlock()
+		return len(worker.lists) == 1
+	})
 	other := validFiling()
 	other[1].Code = "package door // v2"
 	if got := fileAtMain(t, r, kube, 1, other, fitLines(t)); !reflect.DeepEqual(got, ProofsFiled{Filing: 1, Left: 2, Replaced: true}) {
