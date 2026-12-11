@@ -5,13 +5,20 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -73,6 +80,8 @@ type grRig struct {
 	planIssue int64
 	// base is the head of main before any card merged.
 	base string
+	// hook, when set, sees every request to Forgejo before Forgejo does.
+	hook atomic.Pointer[func(*http.Request)]
 }
 
 func newGrRig(t *testing.T) *grRig {
@@ -85,6 +94,14 @@ func newGrRigOn(t *testing.T, wrap func(*factoryd.PGStore) factoryd.Store) *grRi
 	t.Helper()
 	g := &grRig{t: t, wf: &grWorkflows{}}
 	g.f, g.c = grForge(t, grRepo)
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hook := g.hook.Load(); hook != nil {
+			(*hook)(r)
+		}
+		httputil.NewSingleHostReverseProxy(&url.URL{Scheme: "http", Host: strings.TrimPrefix(g.f.URL, "http://")}).ServeHTTP(w, r)
+	}))
+	t.Cleanup(proxy.Close)
+	g.c.BaseURL = proxy.URL
 	var tree policy.Tree
 	g.s, tree = grStore(t, map[string]string{"demo": grRepo})
 	v := policy.Version{ID: 7, Commit: "c7", Tree: tree}
@@ -114,7 +131,7 @@ func newGrRigOn(t *testing.T, wrap func(*factoryd.PGStore) factoryd.Store) *grRi
 		Metrics:              m,
 	}
 	store := &objects.S3{Endpoint: g.objs.URL, Region: g.objs.Region, Bucket: g.objs.Bucket, AccessKey: g.objs.AccessKey, SecretKey: g.objs.SecretKey}
-	r, err := factoryd.NewRunner(cfg, wrap(g.s), nil, g.c, &factoryd.Completion{Store: g.s, Forgejo: g.c, Metrics: m}, store, &factoryd.SupervisorModel{})
+	r, err := factoryd.NewRunner(cfg, wrap(g.s), grKube(t), g.c, &factoryd.Completion{Store: g.s, Forgejo: g.c, Metrics: m, LiteLLM: grLiteLLM(t)}, store, &factoryd.SupervisorModel{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,6 +140,9 @@ func newGrRigOn(t *testing.T, wrap func(*factoryd.PGStore) factoryd.Store) *grRi
 	g.planIssue = g.f.AddIssue(grRepo, g.f.BotUser, "the link API", "plan body").Number
 	g.plan = factoryd.Task{ID: "p", Kind: "agent", Track: policy.TrackPlan, Source: "webhook", Repository: grRepo, IssueNumber: g.planIssue, Status: "running", PlanName: "link API", RiskClass: "standard", BudgetEUR: 1, Objective: "o"}
 	if err := g.s.CreateTask(context.Background(), g.plan); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.s.DB().Exec(`UPDATE tasks SET plan_name = $1 WHERE id = 'p'`, g.plan.PlanName); err != nil {
 		t.Fatal(err)
 	}
 	return g
@@ -255,4 +275,29 @@ type grStaleRead struct {
 
 func (s *grStaleRead) QueuePause(context.Context, string) (factoryd.QueuePause, bool, error) {
 	return s.stale, true, nil
+}
+
+// grKube is the pod's client on a fake API server that holds nothing.
+func grKube(t *testing.T) *factoryd.InClusterKube {
+	t.Helper()
+	api := kubetest.New(t)
+	old := factoryd.SaDirForTest(api.Dir)
+	t.Cleanup(func() { factoryd.SaDirForTest(old) })
+	t.Setenv("KUBERNETES_SERVICE_HOST", api.Host)
+	t.Setenv("KUBERNETES_SERVICE_PORT", api.Port)
+	k, err := factoryd.NewInClusterKube()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k
+}
+
+// grLiteLLM is the key admin of a LiteLLM that holds no keys.
+func grLiteLLM(t *testing.T) *factoryd.LiteLLMAdmin {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"keys":[],"total_pages":1}`))
+	}))
+	t.Cleanup(srv.Close)
+	return &factoryd.LiteLLMAdmin{BaseURL: srv.URL, MasterKey: "mk"}
 }
