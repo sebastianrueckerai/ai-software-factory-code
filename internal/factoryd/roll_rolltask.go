@@ -406,9 +406,6 @@ var FullSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
 // setCommit points factoryd's FACTORY_COMMIT in its manifest at sha, the
 // commit whose images the roll pins, and changes nothing else.
 func setCommit(content []byte, sha string) ([]byte, error) {
-	if !FullSHA.MatchString(sha) {
-		return nil, fmt.Errorf("commit %q is no full sha", sha)
-	}
 	if n := len(commitValue.FindAll(content, -1)); n != 1 {
 		return nil, fmt.Errorf("%d FACTORY_COMMIT values, want exactly 1", n)
 	}
@@ -1847,9 +1844,6 @@ func movedWhy(ctx context.Context, f *Forgejo, repo Repo, files []string) string
 // pinsMoved reads whether main changed a file a roll edits since the commit
 // its branch is cut at.
 func (r *roll) pinsMoved(ctx context.Context, repo Repo, cut string) (bool, error) {
-	if cut == "" {
-		return false, nil
-	}
 	m, err := readMain(ctx, r.forgejo, repo)
 	if err != nil {
 		return false, err

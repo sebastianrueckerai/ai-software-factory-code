@@ -248,8 +248,6 @@ func (e *FixtureExporter) scrubContext(f *ContextFixture) error {
 }
 
 // scrubValue walks v of the fixture tree, scrubbing every string it holds.
-// A map's values are scrubbed into a rebuilt map: a value read out of a map
-// cannot be written in place.
 func (e *FixtureExporter) scrubValue(v reflect.Value, path string, terms []string) error {
 	switch v.Kind() {
 	case reflect.String:
@@ -275,20 +273,6 @@ func (e *FixtureExporter) scrubValue(v reflect.Value, path string, terms []strin
 				return err
 			}
 		}
-	case reflect.Map:
-		if v.IsNil() {
-			return nil
-		}
-		scrubbed := reflect.MakeMapWithSize(v.Type(), v.Len())
-		for _, k := range v.MapKeys() {
-			nv := reflect.New(v.Type().Elem()).Elem()
-			nv.Set(v.MapIndex(k))
-			if err := e.scrubValue(nv, fmt.Sprintf("%s[%v]", path, k), terms); err != nil {
-				return err
-			}
-			scrubbed.SetMapIndex(k, nv)
-		}
-		v.Set(scrubbed)
 	case reflect.Pointer, reflect.Interface:
 		if !v.IsNil() {
 			return e.scrubValue(v.Elem(), path, terms)

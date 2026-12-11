@@ -124,6 +124,11 @@ func TestSystemRoleHasThreeSinks(t *testing.T) {
 	got := map[string]bool{}
 	for _, tree := range []string{"../../internal", "../../cmd"} {
 		err := filepath.WalkDir(tree, func(path string, d fs.DirEntry, err error) error {
+			// internal/**/*test fakes an outside system for tests: opencodetest
+			// plays opencode, which writes its own system role
+			if err == nil && d.IsDir() && tree == "../../internal" && strings.HasSuffix(d.Name(), "test") {
+				return filepath.SkipDir
+			}
 			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 				return err
 			}
