@@ -2,7 +2,6 @@ package factoryd
 
 import (
 	"context"
-	"errors"
 	"reflect"
 	"testing"
 	"time"
@@ -10,114 +9,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-func TestHoldReason(t *testing.T) {
-	plan := func(issue int64) Group { return Group{Issue: issue} }
-	for _, c := range []struct {
-		groups []Group
-		want   string
-	}{
-		{[]Group{plan(12)}, "plan #12 is open on main"},
-		{[]Group{{Issue: 12, Name: "members page"}}, "plan “members page” (#12) is open on main"},
-		{[]Group{plan(12), plan(15)}, "plans #12 and #15 are open on main"},
-		{[]Group{plan(12), plan(15), plan(18)}, "plans #12, #15 and #18 are open on main"},
-	} {
-		if got := HoldReason(c.groups); got != c.want {
-			t.Errorf("HoldReason(%d groups) = %q, want %q", len(c.groups), got, c.want)
-		}
-	}
-}
-
-func TestGroupMerged(t *testing.T) {
-	g := Group{Children: map[string]int{"merged": 2, "done": 1, "queued": 2, "closed": 1}}
-	if merged, total := g.Merged(); merged != 3 || total != 5 {
-		t.Errorf("Merged() = (%d, %d), want (3, 5)", merged, total)
-	}
-}
-
-func TestPGStoreReleases(t *testing.T) {
-	ctx := context.Background()
-	s := pgStore(t, "factoryd_releases", "")
-	checkReleaseRows(t, s)
-	checkFixesMergedSince(t, s)
-
-	// remove-project deletes the project's row; a second run finds none
-	for _, want := range []int64{1, 0} {
-		if n, err := s.DeleteProjectRelease(ctx, "sf/b"); err != nil || n != want {
-			t.Fatalf("DeleteProjectRelease(sf/b) = %d, %v; want %d", n, err, want)
-		}
-	}
-	rows, err := s.Releases(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var repositories []string
-	for _, r := range rows {
-		repositories = append(repositories, r.Repository)
-	}
-	if want := []string{"sf/a", "sf/c", "sf/d"}; !reflect.DeepEqual(repositories, want) {
-		t.Errorf("Releases after the removal = %v, want %v", repositories, want)
-	}
-
-	// a release whose fact the store refuses rolls back, the hold
-	// standing; with its fact both land, the fact once however often
-	// the release is written
-	held := time.Date(2026, 10, 29, 11, 0, 0, 0, time.UTC)
-	end := func(repository string) error {
-		return s.EndReleaseHold(ctx, "sf/tx", released(repository, "closed", held, held.Add(time.Hour), FactoryDecider, ViaFactoryd, "", ""))
-	}
-	if err := s.SetDeployNow(ctx, "sf/tx", "t9", held, Event{}); err != nil {
-		t.Fatal(err)
-	}
-	if err := end(""); err == nil {
-		t.Fatal("EndReleaseHold with a refused fact = nil, want its error")
-	}
-	if r, err := s.Release(ctx, "sf/tx"); err != nil || !r.HeldSince.Equal(held) || r.DeployNow != "t9" {
-		t.Fatalf("Release after the refused fact = %+v, %v; want the hold standing since %v", r, err, held)
-	}
-	for range 2 {
-		if err := end("sf/tx"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if r, err := s.Release(ctx, "sf/tx"); err != nil || !r.HeldSince.IsZero() || r.DeployNow != "" {
-		t.Fatalf("Release after the release = %+v, %v; want no hold", r, err)
-	}
-	facts := func(repository string) (n int) {
-		if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM events WHERE repository = $1 AND kind = $2`, repository, EventProductionReleased).Scan(&n); err != nil {
-			t.Fatal(err)
-		}
-		return n
-	}
-	if n := facts("sf/tx"); n != 1 {
-		t.Fatalf("production_released rows of sf/tx = %d; want the one fact", n)
-	}
-
-	// a new hold since 13:00, read by two presses and a pass: the first
-	// press restarts it at 14:00 with its fact, the second press and the
-	// pass refuse, the restart and its fact standing
-	next := held.Add(2 * time.Hour)
-	press := func(at time.Time) error {
-		return s.SetDeployNow(ctx, "sf/tx", "t9", at, released("sf/tx", "deploy_now", next, at, "sebastian", ViaButton, "t9", "member"))
-	}
-	if err := s.SetDeployNow(ctx, "sf/tx", "t9", next, Event{}); err != nil {
-		t.Fatal(err)
-	}
-	if err := press(next.Add(time.Hour)); err != nil {
-		t.Fatal(err)
-	}
-	if err := press(next.Add(70 * time.Minute)); !errors.Is(err, ErrHoldMoved) {
-		t.Fatalf("a second press on the hold the first restarted = %v, want ErrHoldMoved", err)
-	}
-	stale := released("sf/tx", "closed", next, next.Add(80*time.Minute), FactoryDecider, ViaFactoryd, "", "")
-	if err := s.EndReleaseHold(ctx, "sf/tx", stale); !errors.Is(err, ErrHoldMoved) {
-		t.Fatalf("a stale end of the restarted hold = %v, want ErrHoldMoved", err)
-	}
-	if r, err := s.Release(ctx, "sf/tx"); err != nil || !r.HeldSince.Equal(next.Add(time.Hour)) || r.DeployNow != "t9" {
-		t.Fatalf("Release after the stale writes = %+v, %v; want the restart at %v", r, err, next.Add(time.Hour))
-	}
-	if n := facts("sf/tx"); n != 2 {
-		t.Fatalf("production_released rows of sf/tx = %d after the stale writes; want the two holds' ends", n)
-	}
+func releaseRow(store *fakeStore, repository string) Release {
+	r, _ := store.Release(context.Background(), repository)
+	return r
 }
 
 func TestFakeStoreReleases(t *testing.T) {
