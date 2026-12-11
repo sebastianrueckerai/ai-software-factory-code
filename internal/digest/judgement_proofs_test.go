@@ -7,8 +7,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
-// u3Verdict writes a human's verdict row of the card at minute m.
-func (g *digestWorld) u3Verdict(m int, by string, v factoryd.CriterionVerdict) {
+// proofVerdict writes a human's verdict row of the card at minute m.
+func (g *digestWorld) proofVerdict(m int, by string, v factoryd.CriterionVerdict) {
 	g.t.Helper()
 	if err := g.pg.PutCriteriaVerdicts(g.t.Context(), cardID, factoryd.CriteriaSourceApprover, by, []factoryd.CriterionVerdict{v}); err != nil {
 		g.t.Fatal(err)
@@ -17,7 +17,7 @@ func (g *digestWorld) u3Verdict(m int, by string, v factoryd.CriterionVerdict) {
 }
 
 func TestTheDigestShowsTheJudgementTheProofsAtMainAndTheHumansNotMet(t *testing.T) {
-	g := u3KeyCard(t, 60, "integ", nil)
+	g := proofKeyCard(t, 60, "integ", nil)
 	g.line(40, "judgement", map[string]any{"criterion": "reads_calm", "artifact": "reads_calm.html", "model": "factory/big",
 		"prompt_hash": "6b2355d78a19", "verdict": "met", "reason": "the page names every panel's proof", "cost": 0.04})
 	var atMain []map[string]string
@@ -28,7 +28,7 @@ func TestTheDigestShowsTheJudgementTheProofsAtMainAndTheHumansNotMet(t *testing.
 	g.event(42, factoryd.EventCriterionDecided, "sebastian", map[string]any{"approval": 31, "criterion": "pages_ok", "verb": "not_met",
 		"reason": "The help page has no links yet."})
 	g.event(43, factoryd.EventCriterionDecided, "sebastian", map[string]any{"approval": 32, "criterion": "pages_ok", "verb": "met"})
-	g.u3Verdict(43, "sebastian", factoryd.CriterionVerdict{Criterion: "pages_ok", Verdict: "met", Evidence: "met (pages_ok.txt at 8e3a1b0)", Kind: factoryd.CriterionHuman})
+	g.proofVerdict(43, "sebastian", factoryd.CriterionVerdict{Criterion: "pages_ok", Verdict: "met", Evidence: "met (pages_ok.txt at 8e3a1b0)", Kind: factoryd.CriterionHuman})
 
 	d := g.digest()
 	if len(d.Steps) != 5 {
@@ -57,17 +57,17 @@ func TestTheDigestShowsTheJudgementTheProofsAtMainAndTheHumansNotMet(t *testing.
 	if pages != 2 || met != 1 {
 		t.Fatalf("pages_ok made %d criteria steps, %d of them met, want 2 with 1 met: the row and its event make one step", pages, met)
 	}
-	if judged := g.u3Step(2); !strings.Contains(judged, "criterion reads_calm, artifact reads_calm.html\nmodel big, prompt 6b2355d78a19, cost 0.04 EUR\n"+
+	if judged := g.proofStep(2); !strings.Contains(judged, "criterion reads_calm, artifact reads_calm.html\nmodel big, prompt 6b2355d78a19, cost 0.04 EUR\n"+
 		"reason: the page names every panel's proof\n") {
 		t.Fatalf("CardStep(2) =\n%s\nwant the judgement's criterion, artifact, model, prompt, cost and reason", judged)
 	}
-	atMainStep := g.u3Step(3)
+	atMainStep := g.proofStep(3)
 	for _, w := range []string{"main at 29b0d33aa\n", "size_bound passed\n"} {
 		if !strings.Contains(atMainStep, w) {
 			t.Fatalf("CardStep(3) =\n%s\nwant it to hold\n%s", atMainStep, w)
 		}
 	}
-	if notMet := g.u3Step(4); !strings.Contains(notMet, "reason: The help page has no links yet.") {
+	if notMet := g.proofStep(4); !strings.Contains(notMet, "reason: The help page has no links yet.") {
 		t.Fatalf("CardStep(4) =\n%s\nwant the human's reason", notMet)
 	}
 }

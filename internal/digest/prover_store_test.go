@@ -12,14 +12,14 @@ import (
 
 func TestAProofTheRunAtMainFlaggedFlags(t *testing.T) {
 	t.Run("two flagged", func(t *testing.T) {
-		g := u3PlanWorld(t, 40, u3ProverPlan())
-		g.event(30, factoryd.EventProofsStored, factoryd.FactoryDecider, u3Detail(t, `{"prover": "t-prove", "commit": "m0", "stored": ["size_bound", "door", "reads_calm", "holdout-4"],
+		g := proofPlanWorld(t, 40, proofProverPlan())
+		g.event(30, factoryd.EventProofsStored, factoryd.FactoryDecider, proofDetail(t, `{"prover": "t-prove", "commit": "m0", "stored": ["size_bound", "door", "reads_calm", "holdout-4"],
 			"flagged": [{"criterion": "door", "flag": "unrunnable"}, {"criterion": "holdout-4", "flag": "unrunnable"}]}`))
 		d := g.digest()
 		if len(d.Steps) != 2 {
 			t.Fatalf("Steps = %+v, want filed and the store", d.Steps)
 		}
-		if want := []factoryd.DigestFlag{u3Flag("prover_refused_thrice", "door"), u3Flag("prover_refused_thrice", "holdout-4")}; !slices.Equal(d.Flags, want) {
+		if want := []factoryd.DigestFlag{proofFlag("prover_refused_thrice", "door"), proofFlag("prover_refused_thrice", "holdout-4")}; !slices.Equal(d.Flags, want) {
 			t.Fatalf("Flags = %v, want %v", d.Flags, want)
 		}
 		if got, want := d.Steps[1].Outcome, "4 stored, 2 flagged unrunnable"; got != want {
@@ -27,8 +27,8 @@ func TestAProofTheRunAtMainFlaggedFlags(t *testing.T) {
 		}
 	})
 	t.Run("a store with no flag", func(t *testing.T) {
-		g := u3PlanWorld(t, 40, u3ProverPlan())
-		g.event(30, factoryd.EventProofsStored, factoryd.FactoryDecider, u3Detail(t, `{"prover": "t-prove", "commit": "m0", "stored": ["size_bound"], "flagged": []}`))
+		g := proofPlanWorld(t, 40, proofProverPlan())
+		g.event(30, factoryd.EventProofsStored, factoryd.FactoryDecider, proofDetail(t, `{"prover": "t-prove", "commit": "m0", "stored": ["size_bound"], "flagged": []}`))
 		if d := g.digest(); len(d.Flags) != 0 || len(d.Steps) != 2 || d.Steps[1].Outcome != "1 stored" {
 			t.Fatalf("Flags = %v, step 2 %+v, want none and 1 stored", d.Flags, d.Steps[1])
 		}
@@ -38,7 +38,7 @@ func TestAProofTheRunAtMainFlaggedFlags(t *testing.T) {
 // A proofs event whose detail does not decode is a step that says so, its filing's number kept, and its
 // detail a line that says so too.
 func TestAnUnreadableProofsEventIsAStepThatSaysSo(t *testing.T) {
-	g := u3PlanWorld(t, 60, u3ProverPlan())
+	g := proofPlanWorld(t, 60, proofProverPlan())
 	g.event(30, factoryd.EventProofsFiled, factoryd.FactoryDecider, map[string]any{"prover": "t-prove", "filing": 2, "proofs": "not a list"})
 	g.event(40, factoryd.EventProofsStored, factoryd.FactoryDecider, map[string]any{"prover": "t-prove", "stored": 4})
 	d := g.digest()
@@ -51,7 +51,7 @@ func TestAnUnreadableProofsEventIsAStepThatSaysSo(t *testing.T) {
 		}
 	}
 	for n := 2; n <= 3; n++ {
-		if got := g.u3Step(n); !strings.Contains(got, "\nunreadable detail\n") {
+		if got := g.proofStep(n); !strings.Contains(got, "\nunreadable detail\n") {
 			t.Fatalf("CardStep(%d) = %q; want the detail named unreadable", n, got)
 		}
 	}
@@ -102,7 +102,7 @@ func TestSessionNoPushReadsThePolicyBound(t *testing.T) {
 	}
 	g.session(25, 30, 3, "no_push")
 	g.spend(g.at(26), 0.05)
-	if got, want := g.digest().Flags, []factoryd.DigestFlag{u3Flag("session_no_push", "session 1")}; !slices.Equal(got, want) {
+	if got, want := g.digest().Flags, []factoryd.DigestFlag{proofFlag("session_no_push", "session 1")}; !slices.Equal(got, want) {
 		t.Fatalf("Flags after three = %v, want %v", got, want)
 	}
 }

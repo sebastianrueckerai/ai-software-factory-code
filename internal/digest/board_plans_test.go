@@ -11,8 +11,8 @@ import (
 
 func TestTheBoardDigestPlanLineCountsTheProofs(t *testing.T) {
 	g := newU5Board(t, nil)
-	g.u5plan("session-metrics", u5proverPlan())
-	g.u5card("t1440", 1440, "done", "", 1, u5child("k1440"))
+	g.boardPlan("session-metrics", boardProverPlan())
+	g.boardCard("t1440", 1440, "done", "", 1, boardChild("k1440"))
 	stored := factoryd.PlanProof{Idx: 1, Round: 1, ID: "size_bound", Criterion: "size_bound", Origin: factoryd.ProofOriginCriterion, State: factoryd.ProofStored,
 		Path: "proofs/size_bound/size_bound_test.go", Suite: "./proofs/size_bound", Name: "TestSizeBound", Code: "package size_bound"}
 	keyLog := factoryd.PlanProof{Idx: 4, Round: 1, ID: "key_log", Origin: factoryd.ProofOriginHoldout, Claim: "Every key turn lands in the log",
@@ -20,7 +20,7 @@ func TestTheBoardDigestPlanLineCountsTheProofs(t *testing.T) {
 	if _, err := g.pg.PutPlanProofs(t.Context(), "t1344", 1, []factoryd.PlanProof{stored, keyLog}); err != nil {
 		t.Fatal(err)
 	}
-	b := g.u5digest()
+	b := g.boardDigestOf()
 	if len(b.Plans) != 1 || b.Plans[0].ProofsStored != 1 || b.Plans[0].ProofsWanted != 4 {
 		t.Fatalf("Plans = %+v, want one plan with proofs 1 of 4", b.Plans)
 	}
@@ -33,10 +33,10 @@ func TestTheBoardDigestPlanLineCountsTheProofs(t *testing.T) {
 // the digest: a done plan whose prover runs stands on no card line.
 func TestTheBoardDigestPlanLineNamesItsLiveProver(t *testing.T) {
 	g := newU5Board(t, nil)
-	g.u5plan("session-metrics", u5proverPlan())
-	g.u5card("t1440", 1440, "done", "", 1, u5child("k1440"))
-	g.u5card("t-prove", 0, "running", "session", 3, func(t *factoryd.Task) { t.Source, t.Parent = factoryd.SourceProver, "t1344" })
-	b := g.u5digest()
+	g.boardPlan("session-metrics", boardProverPlan())
+	g.boardCard("t1440", 1440, "done", "", 1, boardChild("k1440"))
+	g.boardCard("t-prove", 0, "running", "session", 3, func(t *factoryd.Task) { t.Source, t.Parent = factoryd.SourceProver, "t1344" })
+	b := g.boardDigestOf()
 	if len(b.Cards) != 0 {
 		t.Errorf("Cards = %+v, want none: the prover is a step of its plan", b.Cards)
 	}
@@ -48,10 +48,10 @@ func TestTheBoardDigestPlanLineNamesItsLiveProver(t *testing.T) {
 // A prover that is done is no live prover: the plan's line names none.
 func TestTheBoardDigestPlanLineNamesNoFinishedProver(t *testing.T) {
 	g := newU5Board(t, nil)
-	g.u5plan("session-metrics", u5proverPlan())
-	g.u5card("t-prove", 0, "done", "", 3, func(t *factoryd.Task) { t.Source, t.Parent = factoryd.SourceProver, "t1344" })
-	if want := "\nplans:\n#1344 session-metrics  no cards · proofs 0 of 3 stored\ncaps:\n"; !strings.Contains(g.u5digest().Render(), want) {
-		t.Fatalf("Render =\n%s\nwant it to hold\n%s", g.u5digest().Render(), want)
+	g.boardPlan("session-metrics", boardProverPlan())
+	g.boardCard("t-prove", 0, "done", "", 3, func(t *factoryd.Task) { t.Source, t.Parent = factoryd.SourceProver, "t1344" })
+	if want := "\nplans:\n#1344 session-metrics  no cards · proofs 0 of 3 stored\ncaps:\n"; !strings.Contains(g.boardDigestOf().Render(), want) {
+		t.Fatalf("Render =\n%s\nwant it to hold\n%s", g.boardDigestOf().Render(), want)
 	}
 }
 
@@ -59,11 +59,11 @@ func TestTheBoardDigestPlanLineNamesNoFinishedProver(t *testing.T) {
 // running successor counts as the successor, running.
 func TestTheBoardDigestCountsEachKeysCard(t *testing.T) {
 	g := newU5Board(t, nil)
-	g.u5plan("session-metrics", factoryd.Plan{})
-	g.u5card("t1440", 1440, "done", "", 1, u5child("k1440"))
-	g.u5card("t1451", 1451, "failed", "", 2, u5child("k1451"))
-	g.u5card(factoryd.SuccessorID("t1451"), 1460, "running", factoryd.GateSession, 3, func(t *factoryd.Task) { u5child("k1451")(t); t.Source = factoryd.SourceSuccessor })
-	plans := g.u5digest().Plans
+	g.boardPlan("session-metrics", factoryd.Plan{})
+	g.boardCard("t1440", 1440, "done", "", 1, boardChild("k1440"))
+	g.boardCard("t1451", 1451, "failed", "", 2, boardChild("k1451"))
+	g.boardCard(factoryd.SuccessorID("t1451"), 1460, "running", factoryd.GateSession, 3, func(t *factoryd.Task) { boardChild("k1451")(t); t.Source = factoryd.SourceSuccessor })
+	plans := g.boardDigestOf().Plans
 	if want := map[string]int{"done": 1, "running": 1}; len(plans) != 1 || !maps.Equal(plans[0].Children, want) {
 		t.Fatalf("plans %+v, want one whose cards count %v", plans, want)
 	}
@@ -74,12 +74,12 @@ func TestTheBoardDigestCountsEachKeysCard(t *testing.T) {
 // that fails is the digest's error.
 func TestTheBoardDigestNamesAnUnreadablePlan(t *testing.T) {
 	g := newU5Board(t, nil)
-	g.u5plan("session-metrics", u5proverPlan())
-	g.u5planCard("t1345", 1345, "door-keys", 1)
+	g.boardPlan("session-metrics", boardProverPlan())
+	g.boardPlanCard("t1345", 1345, "door-keys", 1)
 	if _, err := g.pg.AddPlanRevision(t.Context(), "t1345", json.RawMessage(`{"criteria": 5}`), "r2"); err != nil {
 		t.Fatal(err)
 	}
-	b := g.u5digest()
+	b := g.boardDigestOf()
 	if want := "\nplans:\n#1344 session-metrics  no cards · proofs 0 of 3 stored\n#1345 door-keys  unreadable\ncaps:\n"; !strings.Contains(b.Render(), want) {
 		t.Fatalf("Render =\n%s\nwant it to hold\n%s", b.Render(), want)
 	}

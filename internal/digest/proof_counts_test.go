@@ -11,14 +11,14 @@ import (
 // The head counts the due proofs whose row is stored or opened against all the prover owes: a row the
 // newest revision dropped, or a dropped hold-out, is no proof owed.
 func TestTheHeadCountsThePlansProofs(t *testing.T) {
-	dropped := u3KeyLog()
+	dropped := proofKeyLog()
 	dropped.Idx, dropped.ID, dropped.State = 5, "slow_door", factoryd.ProofDropped
-	rows := []factoryd.PlanProof{u3ProofRow(1, "size_bound", factoryd.ProofStored), u3ProofRow(2, "door", factoryd.ProofFiled), u3KeyLog(),
-		u3ProofRow(6, "old_bound", factoryd.ProofStored), dropped}
+	rows := []factoryd.PlanProof{proofProofRow(1, "size_bound", factoryd.ProofStored), proofProofRow(2, "door", factoryd.ProofFiled), proofKeyLog(),
+		proofProofRow(6, "old_bound", factoryd.ProofStored), dropped}
 	opened := slices.Clone(rows)
 	opened[1].State = factoryd.ProofOpened
 	// a stored hold-out the criterion reads_calm shadows is holdout-7's proof, not the criterion's
-	shadowed := u3StoredKeyLog()
+	shadowed := proofStoredKeyLog()
 	shadowed.Idx, shadowed.ID = 7, "reads_calm"
 	for _, tc := range []struct {
 		name           string
@@ -30,7 +30,7 @@ func TestTheHeadCountsThePlansProofs(t *testing.T) {
 		{"a shadowed hold-out stored", append(slices.Clone(opened), shadowed), 3, 5},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			d := u3PlanWorld(t, 0, u3ProverPlan(), tc.rows...).digest()
+			d := proofPlanWorld(t, 0, proofProverPlan(), tc.rows...).digest()
 			if d.Head.ProofsStored != tc.stored || d.Head.ProofsWanted != tc.wanted {
 				t.Fatalf("Head = %+v, want proofs %d of %d", d.Head, tc.stored, tc.wanted)
 			}
@@ -71,15 +71,15 @@ func TestAMissingProofFlagsAnHourAfterTheProverIsDue(t *testing.T) {
 	}
 	stored := func(holdout factoryd.PlanProof) func(g *digestWorld) {
 		return func(g *digestWorld) {
-			if _, err := g.pg.PutPlanProofs(t.Context(), cardID, 1, []factoryd.PlanProof{u3ProofRow(1, "size_bound", factoryd.ProofStored),
-				u3ProofRow(2, "door", factoryd.ProofStored), u3ProofRow(3, "reads_calm", factoryd.ProofStored), holdout}); err != nil {
+			if _, err := g.pg.PutPlanProofs(t.Context(), cardID, 1, []factoryd.PlanProof{proofProofRow(1, "size_bound", factoryd.ProofStored),
+				proofProofRow(2, "door", factoryd.ProofStored), proofProofRow(3, "reads_calm", factoryd.ProofStored), holdout}); err != nil {
 				t.Fatal(err)
 			}
 		}
 	}
-	noFoundation := u3ProverPlan()
+	noFoundation := proofProverPlan()
 	noFoundation.Cards = noFoundation.Cards[1:]
-	invariants := u3ProverPlan()
+	invariants := proofProverPlan()
 	invariants.Criteria = invariants.Criteria[3:]
 	done := foundation("done", "abc")
 	for _, tc := range []struct {
@@ -89,25 +89,25 @@ func TestAMissingProofFlagsAnHourAfterTheProverIsDue(t *testing.T) {
 		seed []func(g *digestWorld)
 		want []factoryd.DigestFlag
 	}{
-		{"an hour and a minute after the merge", u3ProverPlan(), 61, []func(*digestWorld){done}, []factoryd.DigestFlag{u3Flag("proofs_missing", "1 hour")}},
-		{"three hours and a minute after", u3ProverPlan(), 181, []func(*digestWorld){done}, []factoryd.DigestFlag{u3Flag("proofs_missing", "3 hours")}},
-		{"under an hour after", u3ProverPlan(), 59, []func(*digestWorld){done}, nil},
-		{"a foundation done without a merge", u3ProverPlan(), 61, []func(*digestWorld){foundation("done", "")}, []factoryd.DigestFlag{u3Flag("proofs_missing", "1 hour")}},
-		{"every proof stored", u3ProverPlan(), 181, []func(*digestWorld){done, stored(u3StoredKeyLog())}, nil},
-		{"3 of 4 stored", u3ProverPlan(), 181, []func(*digestWorld){done, stored(u3KeyLog())},
-			[]factoryd.DigestFlag{u3Flag("proofs_missing", "1 of 4 wanted proofs without a store")}},
-		{"the store's event with no row stored", u3ProverPlan(), 181, []func(*digestWorld){done, func(g *digestWorld) {
+		{"an hour and a minute after the merge", proofProverPlan(), 61, []func(*digestWorld){done}, []factoryd.DigestFlag{proofFlag("proofs_missing", "1 hour")}},
+		{"three hours and a minute after", proofProverPlan(), 181, []func(*digestWorld){done}, []factoryd.DigestFlag{proofFlag("proofs_missing", "3 hours")}},
+		{"under an hour after", proofProverPlan(), 59, []func(*digestWorld){done}, nil},
+		{"a foundation done without a merge", proofProverPlan(), 61, []func(*digestWorld){foundation("done", "")}, []factoryd.DigestFlag{proofFlag("proofs_missing", "1 hour")}},
+		{"every proof stored", proofProverPlan(), 181, []func(*digestWorld){done, stored(proofStoredKeyLog())}, nil},
+		{"3 of 4 stored", proofProverPlan(), 181, []func(*digestWorld){done, stored(proofKeyLog())},
+			[]factoryd.DigestFlag{proofFlag("proofs_missing", "1 of 4 wanted proofs without a store")}},
+		{"the store's event with no row stored", proofProverPlan(), 181, []func(*digestWorld){done, func(g *digestWorld) {
 			g.event(30, factoryd.EventProofsStored, factoryd.FactoryDecider, map[string]any{"prover": "t-prove", "commit": "m0", "stored": []any{"size_bound"}, "flagged": []any{}})
-		}}, []factoryd.DigestFlag{u3Flag("proofs_missing", "3 hours")}},
-		{"a foundation not done", u3ProverPlan(), 181, []func(*digestWorld){foundation("in-review", "")}, nil},
+		}}, []factoryd.DigestFlag{proofFlag("proofs_missing", "3 hours")}},
+		{"a foundation not done", proofProverPlan(), 181, []func(*digestWorld){foundation("in-review", "")}, nil},
 		{"a plan with no foundation card, its first card filed 61 minutes ago", noFoundation, 181, []func(*digestWorld){filed(120)},
-			[]factoryd.DigestFlag{u3Flag("proofs_missing", "1 hour")}},
+			[]factoryd.DigestFlag{proofFlag("proofs_missing", "1 hour")}},
 		{"a plan with no foundation card, its first card filed 59 minutes ago", noFoundation, 181, []func(*digestWorld){filed(122)}, nil},
 		{"a plan with no foundation card and no card filed", noFoundation, 181, nil, nil},
 		{"a plan that owes no proof", invariants, 181, []func(*digestWorld){done}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			g := u3PlanWorld(t, tc.at, tc.plan)
+			g := proofPlanWorld(t, tc.at, tc.plan)
 			for _, seed := range tc.seed {
 				seed(g)
 			}

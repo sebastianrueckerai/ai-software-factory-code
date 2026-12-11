@@ -12,8 +12,8 @@ import (
 
 func TestTheBoardDigestNamesAQueuedCardWithoutAnIssue(t *testing.T) {
 	g := newU5Board(t, nil)
-	g.u5card("t-noissue", 0, "queued", "", 0, nil)
-	b := g.u5digest()
+	g.boardCard("t-noissue", 0, "queued", "", 0, nil)
+	b := g.boardDigestOf()
 	if want := []factoryd.BoardDigestQueued{{Issue: 0, TaskID: "t-noissue", Reason: "no issue"}}; !slices.Equal(b.Queue, want) || len(b.Cards) != 0 {
 		t.Fatalf("Queue = %+v, Cards = %+v; want %+v and no card", b.Queue, b.Cards, want)
 	}
@@ -27,18 +27,18 @@ func TestTheBoardDigestNamesAQueuedCardWithoutAnIssue(t *testing.T) {
 // minute shows none.
 func TestTheBoardDigestReadsTheStoredQueueReason(t *testing.T) {
 	g := newU5Board(t, func(p *policy.ProjectConfig) { p.Budget = &policy.ProjectBudget{MonthEUR: 10} })
-	g.u5card("t9", 9, "running", factoryd.GateSession, 0, nil)
-	g.u5card("t1500", 1500, "queued", factoryd.GateIntake, 1, nil)
-	g.u5queued("t1500", "project month cap", 2*time.Hour)
-	g.u5card("t1501", 1501, "queued", factoryd.GateIntake, 2, nil)
-	g.u5queued("t1501", "work bound 3 of 3", 90*time.Minute+40*time.Second)
-	g.u5card("t1502", 1502, "queued", factoryd.GateIntake, 3, nil)
-	g.u5card("t-noissue", 0, "queued", "", 4, nil)
-	g.u5card("t1503", 1503, "queued", factoryd.GateIntake, 5, nil)
-	g.u5queued("t1503", "waits on #9", 40*time.Second)
+	g.boardCard("t9", 9, "running", factoryd.GateSession, 0, nil)
+	g.boardCard("t1500", 1500, "queued", factoryd.GateIntake, 1, nil)
+	g.boardQueued("t1500", "project month cap", 2*time.Hour)
+	g.boardCard("t1501", 1501, "queued", factoryd.GateIntake, 2, nil)
+	g.boardQueued("t1501", "work bound 3 of 3", 90*time.Minute+40*time.Second)
+	g.boardCard("t1502", 1502, "queued", factoryd.GateIntake, 3, nil)
+	g.boardCard("t-noissue", 0, "queued", "", 4, nil)
+	g.boardCard("t1503", 1503, "queued", factoryd.GateIntake, 5, nil)
+	g.boardQueued("t1503", "waits on #9", 40*time.Second)
 	g.depends("t1500", "t9")
-	g.u5ledger("t9", time.Second, 4)
-	b := g.u5digest()
+	g.boardLedger("t9", time.Second, 4)
+	b := g.boardDigestOf()
 	want := []factoryd.BoardDigestQueued{{Issue: 1500, TaskID: "t1500", Reason: "project month cap", Age: 2 * time.Hour},
 		{Issue: 1501, TaskID: "t1501", Reason: "work bound 3 of 3", Age: 90*time.Minute + 40*time.Second},
 		{Issue: 1502, TaskID: "t1502", Reason: "next"}, {TaskID: "t-noissue", Reason: "no issue"},

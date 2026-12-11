@@ -27,15 +27,15 @@ import (
 )
 
 const (
-	u4Ns       = "factory-agents-x"
-	u4Pod      = "p1"
-	u4Token    = "msg-tok"
-	u4PlanText = "Plan\nStore card first, page card second.\n"
+	stepNs       = "factory-agents-x"
+	stepPod      = "p1"
+	stepToken    = "msg-tok"
+	stepPlanText = "Plan\nStore card first, page card second.\n"
 )
 
-// u4Long is 900 lines of exactly 100 bytes each, 90,000 bytes, with a fact on line 1 and another
+// stepLong is 900 lines of exactly 100 bytes each, 90,000 bytes, with a fact on line 1 and another
 // among the last 50.
-func u4Long() string {
+func stepLong() string {
 	var b strings.Builder
 	for i := 1; i <= 900; i++ {
 		line := fmt.Sprintf("line %d", i)
@@ -50,12 +50,12 @@ func u4Long() string {
 	return b.String()
 }
 
-// u4Wide is 20 lines of 8,600 bytes each, 172,000 bytes.
-func u4Wide() string { return strings.Repeat(strings.Repeat("w", 8_599)+"\n", 20) }
+// stepWide is 20 lines of 8,600 bytes each, 172,000 bytes.
+func stepWide() string { return strings.Repeat(strings.Repeat("w", 8_599)+"\n", 20) }
 
-// u4Facts is the stub model: it answers the FACT words its input holds, the digest so far among
+// stepFacts is the stub model: it answers the FACT words its input holds, the digest so far among
 // them, each once.
-func u4Facts(text string) string {
+func stepFacts(text string) string {
 	var facts []string
 	for _, w := range strings.Fields(text) {
 		if strings.HasPrefix(w, "FACT-") && !slices.Contains(facts, w) {
@@ -65,9 +65,9 @@ func u4Facts(text string) string {
 	return "facts: " + strings.Join(facts, " ")
 }
 
-// u4Model is the small model: the gateway's window is read over HTTP by the real operator
+// stepModel is the small model: the gateway's window is read over HTTP by the real operator
 // model, the call itself is scripted.
-type u4Model struct {
+type stepModel struct {
 	*factoryd.OperatorModel
 	mu    sync.Mutex
 	calls []string
@@ -79,7 +79,7 @@ type u4Model struct {
 	refuseOnce bool
 }
 
-func (m *u4Model) Digest(_ context.Context, taskID, thread, ask, text string) (string, error) {
+func (m *stepModel) Digest(_ context.Context, taskID, thread, ask, text string) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.calls = append(m.calls, taskID+"|"+thread+"|"+ask+"|"+text)
@@ -93,10 +93,10 @@ func (m *u4Model) Digest(_ context.Context, taskID, thread, ask, text string) (s
 	return m.answer, m.err
 }
 
-// u4Env is a runner whose kube is a fake API server holding the pod of card t1410's session, whose
+// stepEnv is a runner whose kube is a fake API server holding the pod of card t1410's session, whose
 // pod address leads to a worker that serves the workspace files, and whose small model's window is
 // read from a gateway that serves it.
-type u4Env struct {
+type stepEnv struct {
 	*digestWorld
 	runner *factoryd.Runner
 	kube   *kubetest.Server
@@ -115,28 +115,28 @@ type u4Env struct {
 
 // newU4Env is a world at minute 100 with card t1410 running a session in pod p1, and cards t1411
 // (no session) and t1412 (done).
-func newU4Env(t *testing.T) *u4Env {
+func newU4Env(t *testing.T) *stepEnv {
 	t.Helper()
-	e := &u4Env{digestWorld: newDigest(t, 100, nil), kube: kubetest.New(t), window: 100_000,
-		files: map[string]string{"docs/plan.md": u4PlanText, "docs/long.md": u4Long(), "docs/wide.md": u4Wide()}}
+	e := &stepEnv{digestWorld: newDigest(t, 100, nil), kube: kubetest.New(t), window: 100_000,
+		files: map[string]string{"docs/plan.md": stepPlanText, "docs/long.md": stepLong(), "docs/wide.md": stepWide()}}
 	worker := httptest.NewServer(http.HandlerFunc(e.serveWorker))
 	t.Cleanup(worker.Close)
 	gw := httptest.NewServer(http.HandlerFunc(e.serveWindow))
 	t.Cleanup(gw.Close)
 	e.gatewayURL = gw.URL
 	_, port, _ := net.SplitHostPort(worker.Listener.Addr().String())
-	e.kube.Put("/api/v1/namespaces/"+u4Ns+"/pods/"+u4Pod, `{"status":{"phase":"Running","podIP":"127.0.0.1"}}`)
-	e.runner = e.u4Runner(t, port)
+	e.kube.Put("/api/v1/namespaces/"+stepNs+"/pods/"+stepPod, `{"status":{"phase":"Running","podIP":"127.0.0.1"}}`)
+	e.runner = e.stepRunner(t, port)
 	e.task(factoryd.Task{ID: "t1411", Kind: "agent", Repository: "sf/app", IssueNumber: 1411, Status: "running", Track: policy.TrackDirect, CreatedAt: e.start})
 	e.task(factoryd.Task{ID: "t1412", Kind: "agent", Repository: "sf/app", IssueNumber: 1412, Status: "done", Track: policy.TrackDirect, CreatedAt: e.start})
-	if err := e.pg.PutLiveSession(t.Context(), factoryd.LiveSession{TaskID: cardID, SessionID: "s1", Namespace: u4Ns, Pod: u4Pod, MessageToken: u4Token}); err != nil {
+	if err := e.pg.PutLiveSession(t.Context(), factoryd.LiveSession{TaskID: cardID, SessionID: "s1", Namespace: stepNs, Pod: stepPod, MessageToken: stepToken}); err != nil {
 		t.Fatal(err)
 	}
 	return e
 }
 
-// u4Runner is the world's runner built again with the fake kube, the worker on port.
-func (e *u4Env) u4Runner(t *testing.T, port string) *factoryd.Runner {
+// stepRunner is the world's runner built again with the fake kube, the worker on port.
+func (e *stepEnv) stepRunner(t *testing.T, port string) *factoryd.Runner {
 	t.Helper()
 	dir, host, kport := closingKube(t, e.kube)
 	old := factoryd.SaDirForTest(dir)
@@ -177,7 +177,7 @@ func (e *u4Env) u4Runner(t *testing.T, port string) *factoryd.Runner {
 }
 
 // serveWorker is the pod's worker: POST /size and POST /file read a workspace file.
-func (e *u4Env) serveWorker(w http.ResponseWriter, r *http.Request) {
+func (e *stepEnv) serveWorker(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Connection", "close")
 	b, _ := io.ReadAll(r.Body)
 	e.mu.Lock()
@@ -215,7 +215,7 @@ func (e *u4Env) serveWorker(w http.ResponseWriter, r *http.Request) {
 }
 
 // serveWindow is the gateway's GET /v1/window/{alias}.
-func (e *u4Env) serveWindow(w http.ResponseWriter, r *http.Request) {
+func (e *stepEnv) serveWindow(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Connection", "close")
 	e.mu.Lock()
 	e.windowSeen = append(e.windowSeen, r.URL.Path+" "+r.Header.Get("Authorization")+" "+r.Header.Get(gateway.HeaderFactoryTask))
@@ -229,22 +229,22 @@ func (e *u4Env) serveWindow(w http.ResponseWriter, r *http.Request) {
 }
 
 // model is the small model with the gateway's window and the scripted answers.
-func (e *u4Env) model(window int, answer string) *u4Model {
+func (e *stepEnv) model(window int, answer string) *stepModel {
 	e.mu.Lock()
 	e.window = window
 	e.mu.Unlock()
-	return &u4Model{OperatorModel: &factoryd.OperatorModel{GatewayURL: e.gatewayURL, Token: "gw-token"}, answer: answer}
+	return &stepModel{OperatorModel: &factoryd.OperatorModel{GatewayURL: e.gatewayURL, Token: "gw-token"}, answer: answer}
 }
 
 // digest posts body to the runner's digest door and answers its status and trimmed body.
-func (e *u4Env) digest(m factoryd.Digester, body string) (int, string) {
+func (e *stepEnv) digest(m factoryd.Digester, body string) (int, string) {
 	e.t.Helper()
 	rr := httptest.NewRecorder()
 	e.runner.DigestHandler(m)(rr, httptest.NewRequest(http.MethodPost, "/internal/digest", strings.NewReader(body)))
 	return rr.Code, strings.TrimSpace(rr.Body.String())
 }
 
-func (e *u4Env) in(taskID, path, ask string) string {
+func (e *stepEnv) in(taskID, path, ask string) string {
 	b, _ := json.Marshal(map[string]string{"task_id": taskID, "path": path, "ask": ask})
 	return string(b)
 }

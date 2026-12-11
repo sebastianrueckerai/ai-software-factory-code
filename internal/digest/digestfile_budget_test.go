@@ -30,7 +30,7 @@ func (w waitsOutItsBudget) Digest(context.Context, string, string, string, strin
 
 // serveInBubble answers one digest request on a clock that stands still until every goroutine waits,
 // so the budget of 570 s ends in no real time.
-func serveInBubble(t *testing.T, e *u4Env, d factoryd.Digester, body string) (code int, text string) {
+func serveInBubble(t *testing.T, e *stepEnv, d factoryd.Digester, body string) (code int, text string) {
 	t.Helper()
 	// a connection the bubble opens keeps a goroutine that never ends, so the request may reach Postgres,
 	// whose pool was opened before, and no other system
@@ -57,7 +57,7 @@ func TestADigestThatWaitsForTheWindowAnswersItsBudgetsEnd(t *testing.T) {
 
 // partWaitsOutItsBudget is a small model that answers the first part and then waits for the digest's budget.
 type partWaitsOutItsBudget struct {
-	*u4Model
+	*stepModel
 	asked int
 }
 
@@ -74,7 +74,7 @@ func (m *partWaitsOutItsBudget) Digest(ctx context.Context, taskID, thread, ask,
 // after the read, so the agent asks about a part of the file.
 func TestADigestThatWaitsForThePartsAnswerAnswersItsBudgetsEnd(t *testing.T) {
 	e := newU4Env(t)
-	m := &partWaitsOutItsBudget{u4Model: e.model(22_538, "")}
+	m := &partWaitsOutItsBudget{stepModel: e.model(22_538, "")}
 	var code int
 	var body string
 	synctest.Test(t, func(t *testing.T) {

@@ -14,14 +14,14 @@ import (
 func TestTheBoardDigestNamesReset(t *testing.T) {
 	g := newU5Board(t, func(p *policy.ProjectConfig) { p.Budget = &policy.ProjectBudget{MonthEUR: 10} })
 	g.setTree(func(tr *policy.Tree) { tr.Document.Budget.DayEUR = 100 })
-	g.u5card("t9", 9, "running", factoryd.GateSession, 0, nil)
-	g.u5ledger("t9", time.Second, 0.40)
+	g.boardCard("t9", 9, "running", factoryd.GateSession, 0, nil)
+	g.boardLedger("t9", time.Second, 0.40)
 	now := g.base.UTC()
 	dayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
 	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
 	exec(t, g.pg, `INSERT INTO cap_resets (cap, repository, at, login, before_eur) VALUES ($1, '', $2, 'sebastian', 19.62), ($3, 'sf/app', $4, 'anna', 9.75)`,
 		policy.CapDay, dayStart, policy.CapProject, monthStart)
-	b := g.u5digest()
+	b := g.boardDigestOf()
 	if len(b.Caps) != 3 || b.Caps[0].Reset != nil || b.Caps[1].Reset == nil || b.Caps[2].Reset == nil {
 		t.Fatalf("Caps = %+v, want the day's and the project's reset and the month's none", b.Caps)
 	}

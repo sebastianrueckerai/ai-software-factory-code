@@ -13,10 +13,10 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// u6CarriesCheck fails t unless refusal carries every line CheckBrief writes for b as job, so the writer reads the door's own words.
-func u6CarriesCheck(t *testing.T, refusal string, b factoryd.BriefText, job factoryd.BriefJob) {
+// briefCarriesCheck fails t unless refusal carries every line CheckBrief writes for b as job, so the writer reads the door's own words.
+func briefCarriesCheck(t *testing.T, refusal string, b factoryd.BriefText, job factoryd.BriefJob) {
 	t.Helper()
-	lines := factoryd.CheckBrief(b, job, u6BriefRefs{})
+	lines := factoryd.CheckBrief(b, job, briefBriefRefs{})
 	if len(lines) == 0 {
 		t.Fatalf("CheckBrief passes %+v", b)
 	}
@@ -27,14 +27,14 @@ func u6CarriesCheck(t *testing.T, refusal string, b factoryd.BriefText, job fact
 	}
 }
 
-// u6DelegateDoor is a delegate hand-over of card t-parent whose tries count per parent; post sends the brief b.
-func u6DelegateDoor(t *testing.T) (post func(b factoryd.BriefText) (int, http.Header, string), d *u6Delegation) {
+// briefDelegateDoor is a delegate hand-over of card t-parent whose tries count per parent; post sends the brief b.
+func briefDelegateDoor(t *testing.T) (post func(b factoryd.BriefText) (int, http.Header, string), d *briefDelegation) {
 	t.Helper()
-	d = u6NewDelegation(t, nil)
+	d = briefNewDelegation(t, nil)
 	return func(b factoryd.BriefText) (int, http.Header, string) {
 		body, _ := json.Marshal(map[string]any{"task_id": "t-parent", "title": b.Title, "why": b.Why, "summary": b.Summary,
 			"brief": "In store.go add an index on the priority column; a test reads it.", "acceptance": []string{"TestPriorityIndex passes"}})
-		rr := u6Serve(d.handler, http.MethodPost, "/internal/delegations", string(body))
+		rr := briefServe(d.handler, http.MethodPost, "/internal/delegations", string(body))
 		return rr.Code, rr.Header(), rr.Body.String()
 	}, d
 }
@@ -48,10 +48,10 @@ func TestEveryFilingDoorChecksTheBrief(t *testing.T) {
 		file func(t *testing.T, b factoryd.BriefText) (string, factoryd.Task)
 	}{
 		{"planner card", factoryd.BriefWork, func(t *testing.T, b factoryd.BriefText) (string, factoryd.Task) {
-			return u6NewPlanner(t, nil).filePlanCard(b)
+			return briefNewPlanner(t, nil).filePlanCard(b)
 		}},
 		{"delegate", factoryd.BriefWork, func(t *testing.T, b factoryd.BriefText) (string, factoryd.Task) {
-			post, d := u6DelegateDoor(t)
+			post, d := briefDelegateDoor(t)
 			code, header, body := post(b)
 			if code != http.StatusCreated {
 				if header.Get(gateway.HeaderDecision) != gateway.RefusedBrief {
@@ -64,8 +64,8 @@ func TestEveryFilingDoorChecksTheBrief(t *testing.T) {
 		}},
 		{"chat escalate", factoryd.BriefAsk, func(t *testing.T, b factoryd.BriefText) (string, factoryd.Task) {
 			g := bareDigest(t, 0)
-			u6Maintenance(g)
-			u6Repo(g)
+			briefMaintenance(g)
+			briefRepo(g)
 			card, err := factoryd.EscalateToHuman(factoryd.WithBriefTry(t.Context(), 1), g.pg, g.f, factoryd.Repo{Owner: "sf", Name: "app"},
 				factoryd.HumanQuestion{Ask: b.Title, Why: b.Why, Info: "i", Recommendation: "r", Choices: []factoryd.QuestionChoice{{Value: "a", Label: "a"}, {Value: "b", Label: "b"}}},
 				"sebastian", factoryd.Task{Source: factoryd.SourceChat})
@@ -80,8 +80,8 @@ func TestEveryFilingDoorChecksTheBrief(t *testing.T) {
 		}},
 		{"agent escalate", factoryd.BriefAsk, func(t *testing.T, b factoryd.BriefText) (string, factoryd.Task) {
 			g := newDigest(t, 0, func(c *factoryd.Task) { c.Track = policy.TrackDirect })
-			u6Repo(g)
-			u6LabelGateway(g, "false")
+			briefRepo(g)
+			briefLabelGateway(g, "false")
 			card, _, err := g.pg.Task(t.Context(), cardID)
 			if err != nil {
 				t.Fatal(err)
@@ -93,19 +93,19 @@ func TestEveryFilingDoorChecksTheBrief(t *testing.T) {
 		}},
 	} {
 		t.Run(door.name+" refuses the live title", func(t *testing.T) {
-			refusal, filed := door.file(t, u6LiveBrief)
+			refusal, filed := door.file(t, briefLiveBrief)
 			if filed.ID != "" {
 				t.Fatalf("the live title filed %+v", filed)
 			}
-			u6CarriesCheck(t, refusal, u6LiveBrief, door.job)
+			briefCarriesCheck(t, refusal, briefLiveBrief, door.job)
 		})
 		t.Run(door.name+" files the accepted brief", func(t *testing.T) {
-			refusal, filed := door.file(t, u6AcceptedBrief)
-			summary := u6AcceptedBrief.Summary
+			refusal, filed := door.file(t, briefAcceptedBrief)
+			summary := briefAcceptedBrief.Summary
 			if door.job == factoryd.BriefAsk {
 				summary = ""
 			}
-			if refusal != "" || filed.Why != u6AcceptedBrief.Why || filed.Summary != summary || filed.BriefUnchecked {
+			if refusal != "" || filed.Why != briefAcceptedBrief.Why || filed.Summary != summary || filed.BriefUnchecked {
 				t.Fatalf("the accepted brief: refusal %q, stored why %q, summary %q, unchecked %v", refusal, filed.Why, filed.Summary, filed.BriefUnchecked)
 			}
 		})
@@ -115,17 +115,17 @@ func TestEveryFilingDoorChecksTheBrief(t *testing.T) {
 // A writer the door refuses three times files its last text on the third try, marked unchecked, each door counting the tries
 // of one filing: the planner's plan and the delegate hand-over of one parent.
 func TestThePlannersThirdRefusedTryFilesMarkedUnchecked(t *testing.T) {
-	p := u6NewPlanner(t, nil)
+	p := briefNewPlanner(t, nil)
 	for try := 1; try < factoryd.BriefTries; try++ {
-		if refusal, _ := p.filePlanCard(u6LiveBrief); refusal == "" {
+		if refusal, _ := p.filePlanCard(briefLiveBrief); refusal == "" {
 			t.Fatalf("plan try %d filed", try)
 		}
 	}
-	refusal, card := p.filePlanCard(u6LiveBrief)
-	if refusal != "" || card.ID == "" || !card.BriefUnchecked || factoryd.CardTitle(card) != u6Title2100 || card.Why != u6LiveBrief.Why {
+	refusal, card := p.filePlanCard(briefLiveBrief)
+	if refusal != "" || card.ID == "" || !card.BriefUnchecked || factoryd.CardTitle(card) != briefTitle2100 || card.Why != briefLiveBrief.Why {
 		t.Fatalf("the third plan try: refusal %q, card %+v", refusal, card)
 	}
-	rev, ok, err := p.pg.PlanRevision(t.Context(), u6PlanID, 1)
+	rev, ok, err := p.pg.PlanRevision(t.Context(), briefPlanID, 1)
 	var stored factoryd.Plan
 	if err != nil || !ok || json.Unmarshal(rev.Plan, &stored) != nil {
 		t.Fatalf("the stored revision: %v, found %v", err, ok)
@@ -141,26 +141,26 @@ func TestThePlannersThirdRefusedTryFilesMarkedUnchecked(t *testing.T) {
 }
 
 func TestTheThirdRefusedDelegateTryFilesMarkedUnchecked(t *testing.T) {
-	post, d := u6DelegateDoor(t)
+	post, d := briefDelegateDoor(t)
 	for try := 1; try < factoryd.BriefTries; try++ {
-		if code, _, body := post(u6LiveBrief); code != http.StatusBadRequest {
+		if code, _, body := post(briefLiveBrief); code != http.StatusBadRequest {
 			t.Fatalf("delegate try %d = %d %s", try, code, body)
 		}
 	}
-	code, _, body := post(u6LiveBrief)
-	if child, _ := d.filed(code, body); !child.BriefUnchecked || factoryd.CardTitle(child) != u6Title2100 {
+	code, _, body := post(briefLiveBrief)
+	if child, _ := d.filed(code, body); !child.BriefUnchecked || factoryd.CardTitle(child) != briefTitle2100 {
 		t.Fatalf("the third delegate try filed %+v", child)
 	}
-	if code, _, body = post(u6LiveBrief); code != http.StatusBadRequest {
+	if code, _, body = post(briefLiveBrief); code != http.StatusBadRequest {
 		t.Fatalf("the next filing's first try = %d %s, want its own count", code, body)
 	}
 }
 
 // A session's delegates count together, whatever each title: a rewrite is the same writer's next try.
 func TestADelegatesRewriteIsTheSameWritersNextTry(t *testing.T) {
-	post, d := u6DelegateDoor(t)
+	post, d := briefDelegateDoor(t)
 	titled := func(n int) factoryd.BriefText {
-		b := u6LiveBrief
+		b := briefLiveBrief
 		b.Title = fmt.Sprintf("The doClose refusal narrowed, rewrite %d: the review finding answered on branch card/2084", n)
 		return b
 	}
@@ -177,8 +177,8 @@ func TestADelegatesRewriteIsTheSameWritersNextTry(t *testing.T) {
 
 // A planner card without a title is refused once, by the door, on every try: no issue carries an empty title.
 func TestAnUntitledPlanCardIsRefusedOnce(t *testing.T) {
-	p := u6NewPlanner(t, nil)
-	untitled := u6AcceptedBrief
+	p := briefNewPlanner(t, nil)
+	untitled := briefAcceptedBrief
 	untitled.Title = ""
 	for try := 1; try <= factoryd.BriefTries; try++ {
 		if refusal, _ := p.filePlanCard(untitled); refusal != "plan: card links-api: The title is empty. Write it in 1 to 70 characters." {
@@ -190,9 +190,9 @@ func TestAnUntitledPlanCardIsRefusedOnce(t *testing.T) {
 // A planner card's section is a path of the document repository with a heading. A section that does not resolve is refused
 // in one sentence on every try, and one that resolves files.
 func TestAPlanCardsSectionMustResolve(t *testing.T) {
-	p := u6NewPlanner(t, map[string]string{"docs/plan.md": "# Plan\n\n## Phase B\n\nThe board.\n", "docs/notes.md": "# Notes\n", "guide/notes.md": "# Notes\n"})
+	p := briefNewPlanner(t, map[string]string{"docs/plan.md": "# Plan\n\n## Phase B\n\nThe board.\n", "docs/notes.md": "# Notes\n", "guide/notes.md": "# Notes\n"})
 	section := func(s string) []string {
-		pl := u6WithBrief(u6AcceptedBrief)
+		pl := briefWithBrief(briefAcceptedBrief)
 		pl.Cards[1].Section = s
 		return p.file(pl).Findings
 	}
@@ -217,11 +217,11 @@ func TestAPlanCardsSectionMustResolve(t *testing.T) {
 
 // A section label and the steps of a body are the writer's words, not a part of a document: only the label is refused.
 func TestASectionLabelIsRefusedButTheStepsOfABodyAreNot(t *testing.T) {
-	labelled := u6AcceptedBrief
+	labelled := briefAcceptedBrief
 	labelled.Summary = "It narrows the refusal, as phase B of the plan says. A test closes a plan with none."
 	labelled.Body = "Step 1 reads the plan. Step 2 closes it."
 	want := []string{"'phase B' names a part of a document. Link it as [words](path#heading), or say what it is."}
-	if lines := factoryd.CheckBrief(labelled, factoryd.BriefWork, u6BriefRefs{}); fmt.Sprint(lines) != fmt.Sprint(want) {
+	if lines := factoryd.CheckBrief(labelled, factoryd.BriefWork, briefBriefRefs{}); fmt.Sprint(lines) != fmt.Sprint(want) {
 		t.Fatalf("a section label in the summary and steps in the body: %q, want %q", lines, want)
 	}
 }

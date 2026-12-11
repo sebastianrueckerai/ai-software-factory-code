@@ -11,13 +11,13 @@ import (
 )
 
 const (
-	u2SizeBoundCode = "package size_bound\n\nfunc TestSizeBound(t *testing.T) {}\n"
-	u2SizeBoundMsg  = "Failed\n=== RUN   TestSizeBound\n    size_bound_test.go:12: want 3.75, got 3.5\n--- FAIL: TestSizeBound (0.00s)"
+	flagSizeBoundCode = "package size_bound\n\nfunc TestSizeBound(t *testing.T) {}\n"
+	flagSizeBoundMsg  = "Failed\n=== RUN   TestSizeBound\n    size_bound_test.go:12: want 3.75, got 3.5\n--- FAIL: TestSizeBound (0.00s)"
 )
 
-// u2Plan is a plan of six test or invariant or judgement criteria, a human criterion, an
+// flagPlan is a plan of six test or invariant or judgement criteria, a human criterion, an
 // integration card integ and a feature card sizes.
-func u2Plan() factoryd.Plan {
+func flagPlan() factoryd.Plan {
 	test := func(id string) factoryd.PlanCriterion {
 		return factoryd.PlanCriterion{ID: id, Kind: factoryd.CriterionTest, Claim: "c", Inputs: "i", Expected: "e"}
 	}
@@ -31,8 +31,8 @@ func u2Plan() factoryd.Plan {
 	}
 }
 
-// u2PlanCard is card t1410 as plan1's card under key, plan1 done with u2Plan as its revision 1.
-func u2PlanCard(t *testing.T, now int, key string, change func(*factoryd.Task)) *digestWorld {
+// flagPlanCard is card t1410 as plan1's card under key, plan1 done with flagPlan as its revision 1.
+func flagPlanCard(t *testing.T, now int, key string, change func(*factoryd.Task)) *digestWorld {
 	t.Helper()
 	g := bareDigest(t, now)
 	g.task(factoryd.Task{ID: "plan1", Kind: "agent", Repository: "sf/app", IssueNumber: 1340, Track: policy.TrackPlan, Status: "done", PlanName: "blind proofs"})
@@ -42,7 +42,7 @@ func u2PlanCard(t *testing.T, now int, key string, change func(*factoryd.Task)) 
 			change(c)
 		}
 	})
-	if _, err := g.pg.AddPlanRevision(t.Context(), "plan1", mustJSON(u2Plan()), "r1"); err != nil {
+	if _, err := g.pg.AddPlanRevision(t.Context(), "plan1", mustJSON(flagPlan()), "r1"); err != nil {
 		t.Fatal(err)
 	}
 	return g
@@ -52,12 +52,12 @@ func u2PlanCard(t *testing.T, now int, key string, change func(*factoryd.Task)) 
 // criteria and reads their rows on the integration card. At its approval the test criterion
 // no row holds flags, and a human criterion does not.
 func TestADigestOfASuccessorReadsTheIntegrationCardsRows(t *testing.T) {
-	g := u2PlanCard(t, 60, "integ", func(c *factoryd.Task) {
+	g := flagPlanCard(t, 60, "integ", func(c *factoryd.Task) {
 		c.Source, c.Status, c.Gate = factoryd.SourceSuccessor, "in-review", factoryd.GateApproval
 	})
 	g.task(factoryd.Task{ID: "t-int", Kind: "agent", Repository: "sf/app", IssueNumber: 1400, Source: factoryd.SourcePlan, Parent: "plan1", PlanKey: "integ", Status: "failed"})
 	var rows []factoryd.CriterionVerdict
-	for _, c := range u2Plan().Criteria {
+	for _, c := range flagPlan().Criteria {
 		if c.ID != "pages_ok" && c.ID != "group_open" {
 			rows = append(rows, factoryd.CriterionVerdict{Criterion: c.ID, Verdict: "met", Kind: c.Kind})
 		}
@@ -78,28 +78,28 @@ func TestADigestOfASuccessorReadsTheIntegrationCardsRows(t *testing.T) {
 // The gate's line with states counts blind and open, a proof's opening is a step with its
 // failure, and a met gate row names the state it met in.
 func TestADigestShowsTheBlindTryAndTheOpening(t *testing.T) {
-	g := u2PlanCard(t, 60, "integ", nil)
+	g := flagPlanCard(t, 60, "integ", nil)
 	blindMet := func(id string) map[string]any {
-		p := u2Proof(id, factoryd.CriterionTest, "./"+id, "Test"+id, "passed", true, "criterion "+id+": Test"+id+" in ./"+id+" passed", "")
+		p := flagProof(id, factoryd.CriterionTest, "./"+id, "Test"+id, "passed", true, "criterion "+id+": Test"+id+" in ./"+id+" passed", "")
 		p["state"] = "blind"
 		return p
 	}
-	sizeBound := u2Proof("size_bound", factoryd.CriterionTest, "./proofs/size_bound", "TestSizeBound", "failed", false,
-		"criterion size_bound: TestSizeBound in ./proofs/size_bound failed: want 3.75, got 3.5", u2SizeBoundMsg)
+	sizeBound := flagProof("size_bound", factoryd.CriterionTest, "./proofs/size_bound", "TestSizeBound", "failed", false,
+		"criterion size_bound: TestSizeBound in ./proofs/size_bound failed: want 3.75, got 3.5", flagSizeBoundMsg)
 	sizeBound["state"] = "blind"
-	door := u2Proof("door", factoryd.CriterionTest, "./proofs/door", "TestDoor", "failed", false,
+	door := flagProof("door", factoryd.CriterionTest, "./proofs/door", "TestDoor", "failed", false,
 		"criterion door: TestDoor in ./proofs/door failed", "Failed\n--- FAIL: TestDoor (0.00s)")
 	door["state"] = "blind"
-	groupOpen := u2Proof("group_open", factoryd.CriterionTest, "./acceptance", "TestGroupOpen", "passed", true,
+	groupOpen := flagProof("group_open", factoryd.CriterionTest, "./acceptance", "TestGroupOpen", "passed", true,
 		"criterion group_open: TestGroupOpen in ./acceptance passed", "")
 	groupOpen["state"], groupOpen["changed"], groupOpen["path"] = "open", true, "acceptance/group_open_test.go"
 	g.line(30, "gate_criteria", map[string]any{"pr": 12, "commit": "8e3a1b0c9d",
 		"proofs": []map[string]any{blindMet("t_a"), blindMet("t_b"), blindMet("t_c"), blindMet("t_d"), blindMet("t_e"), blindMet("t_f"), sizeBound, door, groupOpen,
-			u2Proof("all_green", factoryd.CriterionInvariant, "./...", "", "passed", true, "criterion all_green: suite ./... passed", "")},
+			flagProof("all_green", factoryd.CriterionInvariant, "./...", "", "passed", true, "criterion all_green: suite ./... passed", "")},
 		"opened": []string{"size_bound", "door"}})
 	g.event(31, factoryd.EventProofOpened, factoryd.FactoryDecider, map[string]any{"criterion": "size_bound", "head": "8e3a1b0c9d", "outcome": "failed",
-		"message": u2SizeBoundMsg, "path": "proofs/size_bound/size_bound_test.go", "suite": "./proofs/size_bound",
-		"name": "TestSizeBound", "code": u2SizeBoundCode, "at_main": "failed", "at_main_output": "Failed\nwant 400, got 404"})
+		"message": flagSizeBoundMsg, "path": "proofs/size_bound/size_bound_test.go", "suite": "./proofs/size_bound",
+		"name": "TestSizeBound", "code": flagSizeBoundCode, "at_main": "failed", "at_main_output": "Failed\nwant 400, got 404"})
 	g.event(32, factoryd.EventProofOpened, factoryd.FactoryDecider, map[string]any{"criterion": "reads_calm", "head": "8e3a1b0c9d",
 		"outcome": "no artifact", "message": "Failed\npanic: no page", "path": "proofs/reads_calm/reads_calm_test.go",
 		"suite": "./proofs/reads_calm", "name": "TestReadsCalm", "code": "package reads_calm"})
@@ -123,7 +123,7 @@ func TestADigestShowsTheBlindTryAndTheOpening(t *testing.T) {
 			t.Fatalf("step %d = %+v, want %+v", i+3, s, w)
 		}
 	}
-	opened := u2CardStep(g, 3)
+	opened := flagCardStep(g, 3)
 	for _, w := range []string{"size_bound opened at 8e3a1b0c9d: failed\n" +
 		"TestSizeBound in ./proofs/size_bound at proofs/size_bound/size_bound_test.go\ncode:\n  package size_bound\n",
 		"output:\n  Failed\n  === RUN   TestSizeBound\n", "at main when filed: failed\n  Failed\n  want 400, got 404\n"} {
@@ -131,7 +131,7 @@ func TestADigestShowsTheBlindTryAndTheOpening(t *testing.T) {
 			t.Fatalf("CardStep(3) =\n%s\nwant it to hold\n%s", opened, w)
 		}
 	}
-	if w, proofs := "group_open met (open) changed: criterion group_open: TestGroupOpen in ./acceptance passed", u2CardStep(g, 2); !strings.Contains(proofs, w) {
+	if w, proofs := "group_open met (open) changed: criterion group_open: TestGroupOpen in ./acceptance passed", flagCardStep(g, 2); !strings.Contains(proofs, w) {
 		t.Fatalf("CardStep(2) =\n%s\nwant it to hold\n%s", proofs, w)
 	}
 }

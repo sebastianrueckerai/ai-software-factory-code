@@ -10,12 +10,12 @@ import (
 	"testing"
 )
 
-// u6BriefRefs is a project with cards #2100 and #2101, the document
+// briefBriefRefs is a project with cards #2100 and #2101, the document
 // docs/plan.md with its heading phase-b, docs/board-cards.md with none,
 // and two notes.md.
-type u6BriefRefs struct{}
+type briefBriefRefs struct{}
 
-func (u6BriefRefs) Issue(n int) (string, string, bool) {
+func (briefBriefRefs) Issue(n int) (string, string, bool) {
 	switch n {
 	case 2100:
 		return "Narrow the close refusal to plans that hold criteria", "queued", true
@@ -25,7 +25,7 @@ func (u6BriefRefs) Issue(n int) (string, string, bool) {
 	return "", "", false
 }
 
-func (u6BriefRefs) Files(path string) []string {
+func (briefBriefRefs) Files(path string) []string {
 	switch path {
 	case "docs/plan.md", "docs/board-cards.md":
 		return []string{path}
@@ -35,29 +35,29 @@ func (u6BriefRefs) Files(path string) []string {
 	return nil
 }
 
-func (u6BriefRefs) Heading(file, id string) bool { return file == "docs/plan.md" && id == "phase-b" }
+func (briefBriefRefs) Heading(file, id string) bool { return file == "docs/plan.md" && id == "phase-b" }
 
 // SeveralAsks stands for the label model: it holds the two texts of the
 // table below that name two things.
-func (u6BriefRefs) SeveralAsks(text string) bool {
+func (briefBriefRefs) SeveralAsks(text string) bool {
 	return text == "Fund it? Park it?" || text == "The plan finished. No test ran. Settle each one."
 }
 
-func (u6BriefRefs) Err() error { return nil }
+func (briefBriefRefs) Err() error { return nil }
 
 // Three live titles of the board that a brief must not carry.
 const (
-	u6Title2101 = "The two reproducible manifests name the proofs trees: the red goes green and the merge records the six verdicts"
-	u6Title2004 = "The three faults end to end: priced, asked, funded"
-	u6Title2100 = "The doClose refusal narrowed to plans that hold criteria: the review finding answered on branch card/2084"
+	briefTitle2101 = "The two reproducible manifests name the proofs trees: the red goes green and the merge records the six verdicts"
+	briefTitle2004 = "The three faults end to end: priced, asked, funded"
+	briefTitle2100 = "The doClose refusal narrowed to plans that hold criteria: the review finding answered on branch card/2084"
 )
 
-var u6AcceptedBrief = factoryd.BriefText{Title: "Narrow the close refusal to plans that hold criteria", Why: "So a plan with no criteria closes without a waiver.",
+var briefAcceptedBrief = factoryd.BriefText{Title: "Narrow the close refusal to plans that hold criteria", Why: "So a plan with no criteria closes without a waiver.",
 	Summary: "The console refuses to close a plan while criteria are open. This card limits the refusal to plans that hold criteria. A test closes a plan with none and one with two."}
 
 func TestTheBriefCheckNamesEachDefectOfABrief(t *testing.T) {
 	with := func(f func(*factoryd.BriefText)) factoryd.BriefText {
-		b := u6AcceptedBrief
+		b := briefAcceptedBrief
 		f(&b)
 		return b
 	}
@@ -73,23 +73,23 @@ func TestTheBriefCheckNamesEachDefectOfABrief(t *testing.T) {
 		job  factoryd.BriefJob
 		want string
 	}{
-		{"a title over 70 runes", titled(u6Title2101), factoryd.BriefWork, "The title has 111 characters. Keep it under 70."},
+		{"a title over 70 runes", titled(briefTitle2101), factoryd.BriefWork, "The title has 111 characters. Keep it under 70."},
 		{"a line number in the text", with(func(b *factoryd.BriefText) { b.Body = "Fix the date bug near line 88 of `due.go`." }), factoryd.BriefWork,
 			`The text names "line 88". Lines move with a merge. Name the function or the type.`},
 		{"a line number after a file in the summary", with(func(b *factoryd.BriefText) { b.Summary = "It fixes the zone read at due.go:88. A test checks it." }), factoryd.BriefWork,
 			`The text names "due.go:88". Lines move with a merge. Name the function or the type.`},
-		{"a second title over 70 runes", titled(u6Title2100), factoryd.BriefWork, "The title has 105 characters. Keep it under 70."},
-		{"an ask over 110 runes", titled(u6Title2101), factoryd.BriefAsk, "The ask has 111 characters. Keep it under 110."},
-		{"a human's title over 70 runes", titled(u6Title2101), factoryd.BriefHumanIssue, "The title has 111 characters. Keep it under 70."},
+		{"a second title over 70 runes", titled(briefTitle2100), factoryd.BriefWork, "The title has 105 characters. Keep it under 70."},
+		{"an ask over 110 runes", titled(briefTitle2101), factoryd.BriefAsk, "The ask has 111 characters. Keep it under 110."},
+		{"a human's title over 70 runes", titled(briefTitle2101), factoryd.BriefHumanIssue, "The title has 111 characters. Keep it under 70."},
 		{"a title on two lines", titled("Narrow the close refusal\nto plans that hold criteria"), factoryd.BriefWork, "The title has 2 lines. Write it on one line."},
 		{"an empty title", titled(" "), factoryd.BriefWork, "The title is empty. Write it in 1 to 70 characters."},
-		{"a #N in the title", titled("Change two lines after #2100 merges"), factoryd.BriefWork, u6PlainWords("#2100")},
-		{"a branch in the title", titled(u6Title2100), factoryd.BriefWork, u6PlainWords("card/2084")},
-		{"a branch in an ask", titled(u6Title2100), factoryd.BriefAsk, u6PlainWords("card/2084")},
-		{"a hex id in the title", titled("Roll 50f5db9 to production"), factoryd.BriefWork, u6PlainWords("50f5db9")},
-		{"a backtick in the title", titled("Change two lines in `Dockerfile.runner`"), factoryd.BriefWork, u6PlainWords("`Dockerfile.runner`")},
-		{"a camelCase word in the title", titled(u6Title2100), factoryd.BriefWork, u6PlainWords("doClose")},
-		{"a snake_case word in the title", titled("Drop the human_summary column"), factoryd.BriefWork, u6PlainWords("human_summary")},
+		{"a #N in the title", titled("Change two lines after #2100 merges"), factoryd.BriefWork, briefPlainWords("#2100")},
+		{"a branch in the title", titled(briefTitle2100), factoryd.BriefWork, briefPlainWords("card/2084")},
+		{"a branch in an ask", titled(briefTitle2100), factoryd.BriefAsk, briefPlainWords("card/2084")},
+		{"a hex id in the title", titled("Roll 50f5db9 to production"), factoryd.BriefWork, briefPlainWords("50f5db9")},
+		{"a backtick in the title", titled("Change two lines in `Dockerfile.runner`"), factoryd.BriefWork, briefPlainWords("`Dockerfile.runner`")},
+		{"a camelCase word in the title", titled(briefTitle2100), factoryd.BriefWork, briefPlainWords("doClose")},
+		{"a snake_case word in the title", titled("Drop the human_summary column"), factoryd.BriefWork, briefPlainWords("human_summary")},
 		{"an ask of two questions", titled("Fund it? Park it?"), factoryd.BriefAsk, "An ask is one question or one instruction."},
 		{"an ask after two statements", titled("The plan finished. No test ran. Settle each one."), factoryd.BriefAsk, "An ask is one question or one instruction."},
 		{"no why line", with(func(b *factoryd.BriefText) { b.Why = "" }), factoryd.BriefWork, why},
@@ -124,7 +124,7 @@ func TestTheBriefCheckNamesEachDefectOfABrief(t *testing.T) {
 		{"a reference after a code span", with(func(b *factoryd.BriefText) { b.Body = "It follows the fix of`the cache`#999 on the board." }), factoryd.BriefWork,
 			"#999 is no card or pull request of this project."},
 	} {
-		if got := factoryd.CheckBrief(tc.b, tc.job, u6BriefRefs{}); !slices.Contains(got, tc.want) {
+		if got := factoryd.CheckBrief(tc.b, tc.job, briefBriefRefs{}); !slices.Contains(got, tc.want) {
 			t.Errorf("%s: factoryd.CheckBrief = %q, want it to hold %q", tc.name, got, tc.want)
 		}
 	}
@@ -132,7 +132,7 @@ func TestTheBriefCheckNamesEachDefectOfABrief(t *testing.T) {
 
 func TestTheBriefCheckAcceptsWhatABriefMayHold(t *testing.T) {
 	with := func(f func(*factoryd.BriefText)) factoryd.BriefText {
-		b := u6AcceptedBrief
+		b := briefAcceptedBrief
 		f(&b)
 		return b
 	}
@@ -141,7 +141,7 @@ func TestTheBriefCheckAcceptsWhatABriefMayHold(t *testing.T) {
 		b    factoryd.BriefText
 		job  factoryd.BriefJob
 	}{
-		{"the work brief", u6AcceptedBrief, factoryd.BriefWork},
+		{"the work brief", briefAcceptedBrief, factoryd.BriefWork},
 		{"a line number in a quoted error", with(func(b *factoryd.BriefText) {
 			b.Body = "The build stops with `due.go:88: undefined: zone`, and the first line of the log names it."
 		}), factoryd.BriefWork},
@@ -182,12 +182,12 @@ func TestTheBriefCheckAcceptsWhatABriefMayHold(t *testing.T) {
 			Why: "The last card closed without a merge, so the plan's tests never ran."}, factoryd.BriefAsk},
 		{"an ask that is a question", factoryd.BriefText{Title: "Add 2.00 EUR to fix the 8 open review findings, or end the card?",
 			Why: "It spent 4.00 of 4.00 EUR in 3 sessions."}, factoryd.BriefAsk},
-		{"a human's own title", factoryd.BriefText{Title: u6Title2004}, factoryd.BriefHumanIssue},
+		{"a human's own title", factoryd.BriefText{Title: briefTitle2004}, factoryd.BriefHumanIssue},
 		{"references that resolve", factoryd.BriefText{Title: "Change two lines in the runner's build files", Why: "Agents may not push to workflow folders.",
 			Summary: "This part of [Phase B](docs/plan.md#phase-b) needs a human. Wait for #2100 to merge first, then #2101 closes. See [the plan](docs/plan.md).",
 			Body:    "The pull request github.com/o/r/pull/5 shows the change."}, factoryd.BriefWork},
 	} {
-		if got := factoryd.CheckBrief(tc.b, tc.job, u6BriefRefs{}); len(got) != 0 {
+		if got := factoryd.CheckBrief(tc.b, tc.job, briefBriefRefs{}); len(got) != 0 {
 			t.Errorf("%s: factoryd.CheckBrief = %q, want none", tc.name, got)
 		}
 	}
@@ -197,44 +197,44 @@ func TestTheBriefCheckAcceptsWhatABriefMayHold(t *testing.T) {
 // its title 111 characters long, takes a why line and a summary; a new
 // title, or a reference in the field the edit sets, is checked.
 func TestAnEditIsCheckedOnTheFieldsItSets(t *testing.T) {
-	old := factoryd.BriefText{Title: u6Title2101, Why: "So a plan closes.", Summary: "The summary."}
+	old := factoryd.BriefText{Title: briefTitle2101, Why: "So a plan closes.", Summary: "The summary."}
 	edit := factoryd.BriefText{Why: "So the proofs run on the merge.", Summary: "Two manifests name the proofs trees. A test builds both."}
 	b := factoryd.BriefText{Title: old.Title, Why: edit.Why, Summary: edit.Summary}
-	if got := factoryd.CheckEdit(b, edit, factoryd.BriefWork, u6BriefRefs{}); len(got) != 0 {
+	if got := factoryd.CheckEdit(b, edit, factoryd.BriefWork, briefBriefRefs{}); len(got) != 0 {
 		t.Fatalf("a why line and a summary under an old title: factoryd.CheckEdit = %q, want none", got)
 	}
-	edit.Title, b.Title = u6Title2100, u6Title2100
-	if got := factoryd.CheckEdit(b, edit, factoryd.BriefWork, u6BriefRefs{}); !slices.Contains(got, u6PlainWords("card/2084")) {
+	edit.Title, b.Title = briefTitle2100, briefTitle2100
+	if got := factoryd.CheckEdit(b, edit, factoryd.BriefWork, briefBriefRefs{}); !slices.Contains(got, briefPlainWords("card/2084")) {
 		t.Fatalf("a new title: factoryd.CheckEdit = %q, want its branch refused", got)
 	}
 	edit = factoryd.BriefText{Summary: "It waits for #2084."}
-	b = factoryd.BriefText{Title: u6Title2101, Summary: edit.Summary}
-	if got := factoryd.CheckEdit(b, edit, factoryd.BriefWork, u6BriefRefs{}); !slices.Equal(got, []string{"#2084 is no card or pull request of this project."}) {
+	b = factoryd.BriefText{Title: briefTitle2101, Summary: edit.Summary}
+	if got := factoryd.CheckEdit(b, edit, factoryd.BriefWork, briefBriefRefs{}); !slices.Equal(got, []string{"#2084 is no card or pull request of this project."}) {
 		t.Fatalf("a summary with a reference: factoryd.CheckEdit = %q, want the reference refused alone", got)
 	}
 }
 
-func u6PlainWords(x string) string {
+func briefPlainWords(x string) string {
 	return `The title names "` + x + `". A title uses plain words. Move "` + x + `" to the text.`
 }
 
-// u6CountingRefs counts the issue lookups of u6BriefRefs.
-type u6CountingRefs struct {
-	u6BriefRefs
+// briefCountingRefs counts the issue lookups of briefBriefRefs.
+type briefCountingRefs struct {
+	briefBriefRefs
 	asked map[int]int
 }
 
-func (r u6CountingRefs) Issue(n int) (string, string, bool) {
+func (r briefCountingRefs) Issue(n int) (string, string, bool) {
 	r.asked[n]++
-	return r.u6BriefRefs.Issue(n)
+	return r.briefBriefRefs.Issue(n)
 }
 
 // A fault named in two fields is one refusal, and each number is looked
 // up once.
 func TestAFaultNamedInTwoFieldsIsOneRefusalAndOneLookup(t *testing.T) {
-	b := u6AcceptedBrief
+	b := briefAcceptedBrief
 	b.Summary, b.Body = "It answers #2084 after #2100.", "See #2084 and #2100."
-	refs := u6CountingRefs{asked: map[int]int{}}
+	refs := briefCountingRefs{asked: map[int]int{}}
 	if got := factoryd.CheckBrief(b, factoryd.BriefWork, refs); !slices.Equal(got, []string{"#2084 is no card or pull request of this project."}) {
 		t.Fatalf("CheckBrief = %q", got)
 	}
@@ -243,13 +243,13 @@ func TestAFaultNamedInTwoFieldsIsOneRefusalAndOneLookup(t *testing.T) {
 	}
 }
 
-// u6FailedRefs is u6BriefRefs whose read of a reference failed.
-type u6FailedRefs struct {
-	u6BriefRefs
+// briefFailedRefs is briefBriefRefs whose read of a reference failed.
+type briefFailedRefs struct {
+	briefBriefRefs
 	err error
 }
 
-func (r u6FailedRefs) Err() error { return r.err }
+func (r briefFailedRefs) Err() error { return r.err }
 
 // The door refuses a writer's brief with factoryd.CheckBrief's lines until its third try, which files it
 // unchecked. A read that failed fails the tries before the last and marks the last, and a title
@@ -264,25 +264,25 @@ func TestTheDoorFilesAnUncheckedBriefOnItsThirdTry(t *testing.T) {
 		unchecked, refused, err := factoryd.AdmitBrief(b, factoryd.BriefWork, refs, try)
 		return verdict{unchecked, refused, err}
 	}
-	bad := factoryd.BriefText{Title: u6Title2100}
+	bad := factoryd.BriefText{Title: briefTitle2100}
 	read := errors.New("forgejo: 502")
-	untitled := u6AcceptedBrief
+	untitled := briefAcceptedBrief
 	untitled.Title = ""
-	long := u6AcceptedBrief
+	long := briefAcceptedBrief
 	long.Title = strings.Repeat("Narrow it ", 26)
 	for _, tc := range []struct {
 		name string
 		got  verdict
 		want verdict
 	}{
-		{"the first try", admit(bad, u6BriefRefs{}, 1), verdict{refused: factoryd.CheckBrief(bad, factoryd.BriefWork, u6BriefRefs{})}},
-		{"the second try", admit(bad, u6BriefRefs{}, 2), verdict{refused: factoryd.CheckBrief(bad, factoryd.BriefWork, u6BriefRefs{})}},
-		{"the third try", admit(bad, u6BriefRefs{}, factoryd.BriefTries), verdict{unchecked: true}},
-		{"the accepted brief", admit(u6AcceptedBrief, u6BriefRefs{}, 1), verdict{}},
-		{"a failed read", admit(u6AcceptedBrief, u6FailedRefs{err: read}, 2), verdict{err: read}},
-		{"a failed read on the third try", admit(u6AcceptedBrief, u6FailedRefs{err: read}, factoryd.BriefTries), verdict{unchecked: true}},
-		{"no title on the third try", admit(untitled, u6BriefRefs{}, factoryd.BriefTries), verdict{refused: []string{"The title is empty. Write it in 1 to 70 characters."}}},
-		{"a title of 260 characters on the third try", admit(long, u6BriefRefs{}, factoryd.BriefTries), verdict{refused: factoryd.CheckBrief(long, factoryd.BriefWork, u6BriefRefs{})}},
+		{"the first try", admit(bad, briefBriefRefs{}, 1), verdict{refused: factoryd.CheckBrief(bad, factoryd.BriefWork, briefBriefRefs{})}},
+		{"the second try", admit(bad, briefBriefRefs{}, 2), verdict{refused: factoryd.CheckBrief(bad, factoryd.BriefWork, briefBriefRefs{})}},
+		{"the third try", admit(bad, briefBriefRefs{}, factoryd.BriefTries), verdict{unchecked: true}},
+		{"the accepted brief", admit(briefAcceptedBrief, briefBriefRefs{}, 1), verdict{}},
+		{"a failed read", admit(briefAcceptedBrief, briefFailedRefs{err: read}, 2), verdict{err: read}},
+		{"a failed read on the third try", admit(briefAcceptedBrief, briefFailedRefs{err: read}, factoryd.BriefTries), verdict{unchecked: true}},
+		{"no title on the third try", admit(untitled, briefBriefRefs{}, factoryd.BriefTries), verdict{refused: []string{"The title is empty. Write it in 1 to 70 characters."}}},
+		{"a title of 260 characters on the third try", admit(long, briefBriefRefs{}, factoryd.BriefTries), verdict{refused: factoryd.CheckBrief(long, factoryd.BriefWork, briefBriefRefs{})}},
 	} {
 		if !reflect.DeepEqual(tc.got, tc.want) {
 			t.Errorf("%s: %+v, want %+v", tc.name, tc.got, tc.want)
@@ -311,5 +311,5 @@ func TestTheJobOfABriefFollowsItsSourceAndKind(t *testing.T) {
 	}
 }
 
-// u6LiveBrief is card #2100's live title with the accepted why line and summary: the door refuses the title alone.
-var u6LiveBrief = factoryd.BriefText{Title: u6Title2100, Why: u6AcceptedBrief.Why, Summary: u6AcceptedBrief.Summary}
+// briefLiveBrief is card #2100's live title with the accepted why line and summary: the door refuses the title alone.
+var briefLiveBrief = factoryd.BriefText{Title: briefTitle2100, Why: briefAcceptedBrief.Why, Summary: briefAcceptedBrief.Summary}

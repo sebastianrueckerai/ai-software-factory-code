@@ -15,10 +15,10 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-const u2AuditRefused = "the audit call was refused by the gateway (refused_budget): the card's budget is spent"
+const flagAuditRefused = "the audit call was refused by the gateway (refused_budget): the card's budget is spent"
 
-// u2NotRun runs the activity the workflow calls when a review or an audit failed for want of a model.
-func u2NotRun(g *digestWorld, kind string, round int, reason string) {
+// flagNotRun runs the activity the workflow calls when a review or an audit failed for want of a model.
+func flagNotRun(g *digestWorld, kind string, round int, reason string) {
 	g.t.Helper()
 	var suite testsuite.WorkflowTestSuite
 	suite.SetLogger(tlog.NewStructuredLogger(slog.New(slog.NewTextHandler(io.Discard, nil))))
@@ -30,7 +30,7 @@ func u2NotRun(g *digestWorld, kind string, round int, reason string) {
 	}
 }
 
-func u2Flags(t *testing.T, g *digestWorld, want ...factoryd.DigestFlag) {
+func flagFlags(t *testing.T, g *digestWorld, want ...factoryd.DigestFlag) {
 	t.Helper()
 	if got := g.digest().Flags; !slices.Equal(got, want) {
 		t.Fatalf("Flags = %v, want %v", got, want)
@@ -42,16 +42,16 @@ func u2Flags(t *testing.T, g *digestWorld, want ...factoryd.DigestFlag) {
 func TestTheNotRunActivitysRowFlagsTheInReviewCard(t *testing.T) {
 	g := newDigest(t, 40, func(c *factoryd.Task) { c.Status, c.Gate = "in-review", factoryd.GateChecks })
 	g.event(10, factoryd.EventSessionPushed, factoryd.FactoryDecider, map[string]any{"session": "s-1", "attempt": 1})
-	u2NotRun(g, policy.StageReview, 1, "litellm down")
-	u2Flags(t, g, factoryd.DigestFlag{Name: "review_refused_not_run", Detail: "review: litellm down"})
-	u2NotRun(g, policy.StageAudit, 2, "the audit failed: sandbox down")
+	flagNotRun(g, policy.StageReview, 1, "litellm down")
+	flagFlags(t, g, factoryd.DigestFlag{Name: "review_refused_not_run", Detail: "review: litellm down"})
+	flagNotRun(g, policy.StageAudit, 2, "the audit failed: sandbox down")
 	both := []factoryd.DigestFlag{{Name: "review_refused_not_run", Detail: "audit: the audit failed: sandbox down"},
 		{Name: "review_refused_not_run", Detail: "review: litellm down"}}
-	u2Flags(t, g, both...)
+	flagFlags(t, g, both...)
 	g.event(50, factoryd.EventModelReview, factoryd.FactoryDecider, map[string]any{"commit": "c1", "round": 2, "verdict": "approve", "reviewed": true})
-	u2Flags(t, g, both[:1]...)
+	flagFlags(t, g, both[:1]...)
 	g.event(51, factoryd.EventGateAudit, factoryd.FactoryDecider, map[string]any{"commit": "c1", "ran": true, "verdict": factoryd.AuditClear})
-	u2Flags(t, g)
+	flagFlags(t, g)
 }
 
 // The newest model_review and gate_audit rows since the newest push each flag the in-review card
@@ -62,24 +62,24 @@ func TestReviewRefusedNotRunReadsBothRows(t *testing.T) {
 	g.event(10, factoryd.EventSessionPushed, factoryd.FactoryDecider, map[string]any{"session": "s-1", "attempt": 1})
 	g.event(20, factoryd.EventModelReview, factoryd.FactoryDecider, map[string]any{"commit": "c1", "round": 1, "verdict": "", "reviewed": false,
 		"reason": "model review not run: the gateway refused the call"})
-	g.event(21, factoryd.EventGateAudit, factoryd.FactoryDecider, map[string]any{"commit": "c1", "ran": false, "verdict": "", "reason": u2AuditRefused})
-	both := []factoryd.DigestFlag{{Name: "review_refused_not_run", Detail: "audit: " + u2AuditRefused},
+	g.event(21, factoryd.EventGateAudit, factoryd.FactoryDecider, map[string]any{"commit": "c1", "ran": false, "verdict": "", "reason": flagAuditRefused})
+	both := []factoryd.DigestFlag{{Name: "review_refused_not_run", Detail: "audit: " + flagAuditRefused},
 		{Name: "review_refused_not_run", Detail: "review: the gateway refused the call"}}
-	u2Flags(t, g, both...)
+	flagFlags(t, g, both...)
 
 	g.line(55, "session_start", map[string]any{"session": "s-2", "model": "factory/small", "attempt": 2})
 	exec(t, g.pg, `UPDATE tasks SET status = 'running', gate = '' WHERE id = $1`, cardID)
-	u2Flags(t, g)
+	flagFlags(t, g)
 	exec(t, g.pg, `UPDATE tasks SET status = 'in-review', gate = $2 WHERE id = $1`, cardID, factoryd.GateChecks)
 
 	g.event(30, factoryd.EventModelReview, factoryd.FactoryDecider, map[string]any{"commit": "c1", "round": 2, "verdict": "approve", "reviewed": true})
-	u2Flags(t, g, both[:1]...)
+	flagFlags(t, g, both[:1]...)
 	g.event(31, factoryd.EventGateAudit, factoryd.FactoryDecider, map[string]any{"commit": "c1", "ran": true, "verdict": factoryd.AuditClear})
-	u2Flags(t, g)
-	g.event(32, factoryd.EventGateAudit, factoryd.FactoryDecider, map[string]any{"commit": "c1", "ran": false, "verdict": "", "reason": u2AuditRefused})
-	u2Flags(t, g, both[:1]...)
+	flagFlags(t, g)
+	g.event(32, factoryd.EventGateAudit, factoryd.FactoryDecider, map[string]any{"commit": "c1", "ran": false, "verdict": "", "reason": flagAuditRefused})
+	flagFlags(t, g, both[:1]...)
 	g.event(40, factoryd.EventSessionPushed, factoryd.FactoryDecider, map[string]any{"session": "s-2", "attempt": 2})
-	u2Flags(t, g)
+	flagFlags(t, g)
 }
 
 // No wait passed its bound: each is inside it or at it.
@@ -92,11 +92,11 @@ func TestNoFlagInsideTheBound(t *testing.T) {
 	}{
 		{"queued 1 h of 2 h", func(c *factoryd.Task) { c.Status = "queued" }, func(g *digestWorld) {
 			since := g.at(60)
-			u2Queue(g, cardID, "waits on #7", &since, nil, nil)
+			flagQueue(g, cardID, "waits on #7", &since, nil, nil)
 		}, 120},
 		{"queued 1 h 59 m of 2 h", func(c *factoryd.Task) { c.Status = "queued" }, func(g *digestWorld) {
 			since := g.at(60)
-			u2Queue(g, cardID, "waits on #7", &since, nil, nil)
+			flagQueue(g, cardID, "waits on #7", &since, nil, nil)
 		}, 179},
 		{"a run quiet 20 m of 30 m", nil, func(g *digestWorld) {
 			g.line(40, "session_start", map[string]any{"session": "s-1", "model": "factory/small", "attempt": 1})
@@ -109,7 +109,7 @@ func TestNoFlagInsideTheBound(t *testing.T) {
 			if tc.seed != nil {
 				tc.seed(g)
 			}
-			u2Flags(t, g)
+			flagFlags(t, g)
 		})
 	}
 }

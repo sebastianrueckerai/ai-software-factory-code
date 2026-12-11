@@ -8,9 +8,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
-// u3QueueCard is a card in gate merge-queue since minute 30, 6:31 into its life, with the merge queue
+// proofQueueCard is a card in gate merge-queue since minute 30, 6:31 into its life, with the merge queue
 // holding queue's tasks in order; cardID is the card and t1949 is another card of the queue.
-func u3QueueCard(t *testing.T, queue ...string) *digestWorld {
+func proofQueueCard(t *testing.T, queue ...string) *digestWorld {
 	g := newDigest(t, 6*60+31, func(c *factoryd.Task) { c.Status, c.Gate = "in-review", factoryd.GateMergeQueue })
 	g.task(factoryd.Task{ID: "t1949", Kind: "agent", Repository: "sf/app", IssueNumber: 1949, Status: "in-review", Gate: factoryd.GateMergeQueue, CreatedAt: g.start})
 	exec(t, g.pg, `UPDATE tasks SET gate_since = NULL WHERE id = $1`, cardID)
@@ -22,7 +22,7 @@ func u3QueueCard(t *testing.T, queue ...string) *digestWorld {
 }
 
 func TestWaitBehindAnotherCardInTheMergeQueueRaisesNoFlag(t *testing.T) {
-	g := u3QueueCard(t, "t1949", cardID)
+	g := proofQueueCard(t, "t1949", cardID)
 	d := g.digest()
 	if len(d.Flags) != 0 {
 		t.Fatalf("Flags = %v, want none for a card that waits behind #1949", d.Flags)
@@ -36,9 +36,9 @@ func TestWaitBehindAnotherCardInTheMergeQueueRaisesNoFlag(t *testing.T) {
 }
 
 func TestTheMergeQueueHeadStillOwnsItsGateWait(t *testing.T) {
-	g := u3QueueCard(t, cardID, "t1949")
+	g := proofQueueCard(t, cardID, "t1949")
 	d := g.digest()
-	if want := []factoryd.DigestFlag{u3Flag("wait_over_bound", "gate since +0:30")}; !slices.Equal(d.Flags, want) {
+	if want := []factoryd.DigestFlag{proofFlag("wait_over_bound", "gate since +0:30")}; !slices.Equal(d.Flags, want) {
 		t.Fatalf("Flags = %v, want %v", d.Flags, want)
 	}
 	if line, _, _ := strings.Cut(d.Render(), "\n"); strings.Contains(line, "waits to merge behind") {
@@ -47,7 +47,7 @@ func TestTheMergeQueueHeadStillOwnsItsGateWait(t *testing.T) {
 }
 
 func TestAHeldPlanCardRaisesNoFlag(t *testing.T) {
-	g := u3QueueCard(t)
+	g := proofQueueCard(t)
 	d := g.digest()
 	if len(d.Flags) != 0 || d.Head.MergeQueue != nil {
 		t.Fatalf("Flags = %v, MergeQueue = %+v, want none and nil for a card with no queue row", d.Flags, d.Head.MergeQueue)
@@ -80,13 +80,13 @@ func TestTheMonitorWatchesAHeldCardUntilItParks(t *testing.T) {
 	}{
 		{"running", nil, func(g *digestWorld) {
 			g.line(20, "session_start", map[string]any{"session": "s-1", "model": "factory/small", "attempt": 1})
-		}, 51, []factoryd.DigestFlag{u3Flag("wait_over_bound", "run_quiet since +0:20")}},
+		}, 51, []factoryd.DigestFlag{proofFlag("wait_over_bound", "run_quiet since +0:20")}},
 		{"in review", func(c *factoryd.Task) { c.Status, c.Gate = "in-review", factoryd.GateReview }, func(g *digestWorld) {
 			exec(g.t, g.pg, `UPDATE tasks SET gate_since = NULL WHERE id = $1`, cardID)
 			g.event(30, factoryd.EventTaskStatus, factoryd.FactoryDecider, map[string]any{"status": "in-review", "gate": factoryd.GateReview})
-		}, 6*60 + 31, []factoryd.DigestFlag{u3Flag("wait_over_bound", "gate since +0:30")}},
+		}, 6*60 + 31, []factoryd.DigestFlag{proofFlag("wait_over_bound", "gate since +0:30")}},
 		{"parked", func(c *factoryd.Task) { c.Status = "queued" }, func(g *digestWorld) {
-			g.u3Held("on hold: after the split", g.at(60))
+			g.proofHeld("on hold: after the split", g.at(60))
 			g.line(20, "session_start", map[string]any{"session": "s-1", "model": "factory/small", "attempt": 1})
 		}, 4 * 60, nil},
 	} {

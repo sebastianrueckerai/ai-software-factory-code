@@ -7,8 +7,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
-// u3Open is the gate_criteria entry of the opened proof group_open: red, or green with its file changed.
-func u3Open(changed bool) map[string]any {
+// proofOpen is the gate_criteria entry of the opened proof group_open: red, or green with its file changed.
+func proofOpen(changed bool) map[string]any {
 	p := map[string]any{"id": "group_open", "kind": factoryd.CriterionTest, "suite": "./acceptance", "name": "TestGroupOpen", "outcome": "failed", "met": false,
 		"state": "open", "path": "acceptance/group_open_test.go", "line": "criterion group_open: TestGroupOpen in ./acceptance failed"}
 	if changed {
@@ -19,7 +19,7 @@ func u3Open(changed bool) map[string]any {
 
 func TestTheDigestFlagsTheOpenedProofs(t *testing.T) {
 	run := func(g *digestWorld, m int, commit string, changed bool) {
-		g.line(m, "gate_criteria", map[string]any{"pr": 12, "commit": commit, "proofs": []map[string]any{u3Open(changed)}})
+		g.line(m, "gate_criteria", map[string]any{"pr": 12, "commit": commit, "proofs": []map[string]any{proofOpen(changed)}})
 	}
 	for _, tc := range []struct {
 		name string
@@ -29,14 +29,14 @@ func TestTheDigestFlagsTheOpenedProofs(t *testing.T) {
 		{"red at two heads", func(g *digestWorld) {
 			run(g, 30, "c1c1c1c1c1", false)
 			run(g, 35, "c2c2c2c2c2", false)
-		}, []factoryd.DigestFlag{u3Flag("opened_proof_red_twice", "group_open")}},
+		}, []factoryd.DigestFlag{proofFlag("opened_proof_red_twice", "group_open")}},
 		{"red at one head", func(g *digestWorld) { run(g, 30, "c1c1c1c1c1", false) }, nil},
 		{"red twice at one head", func(g *digestWorld) {
 			run(g, 30, "c1c1c1c1c1", false)
 			run(g, 35, "c1c1c1c1c1", false)
 		}, nil},
 		{"changed in the newest run", func(g *digestWorld) { run(g, 30, "c1c1c1c1c1", true) },
-			[]factoryd.DigestFlag{u3Flag("opened_proof_changed", "group_open acceptance/group_open_test.go")}},
+			[]factoryd.DigestFlag{proofFlag("opened_proof_changed", "group_open acceptance/group_open_test.go")}},
 		{"changed only in an older run", func(g *digestWorld) {
 			run(g, 30, "c1c1c1c1c1", true)
 			run(g, 35, "c2c2c2c2c2", false)
@@ -56,7 +56,7 @@ func TestTheDigestFlagsTheOpenedProofs(t *testing.T) {
 // A promise a human judges on the merge's own pages does not flag, nor one at another gate or on a non-integration card.
 func TestTheDigestFlagsACriterionNoRowHolds(t *testing.T) {
 	var rows []factoryd.CriterionVerdict
-	for _, c := range u3Plan().Criteria {
+	for _, c := range proofPlan().Criteria {
 		if c.ID == "pages_ok" || c.ID == "group_open" {
 			continue
 		}
@@ -66,12 +66,12 @@ func TestTheDigestFlagsACriterionNoRowHolds(t *testing.T) {
 		key, gate string
 		want      []factoryd.DigestFlag
 	}{
-		{"integ", factoryd.GateApproval, []factoryd.DigestFlag{u3Flag("criterion_unproven", "group_open")}},
+		{"integ", factoryd.GateApproval, []factoryd.DigestFlag{proofFlag("criterion_unproven", "group_open")}},
 		{"integ", factoryd.GateReview, nil},
 		{"sizes", factoryd.GateApproval, nil},
 	} {
 		t.Run(tc.key+" at "+tc.gate, func(t *testing.T) {
-			g := u3KeyCard(t, 40, tc.key, func(c *factoryd.Task) { c.Status, c.Gate = "in-review", tc.gate })
+			g := proofKeyCard(t, 40, tc.key, func(c *factoryd.Task) { c.Status, c.Gate = "in-review", tc.gate })
 			if err := g.pg.PutCriteriaVerdicts(t.Context(), cardID, factoryd.CriteriaSourceGate, factoryd.FactoryDecider, rows); err != nil {
 				t.Fatal(err)
 			}

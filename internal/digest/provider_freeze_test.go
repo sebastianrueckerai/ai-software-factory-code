@@ -8,9 +8,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
-// u3Freeze is a card whose session of attempt on minute 180 to 192 the provider refused with a limit that
+// proofFreeze is a card whose session of attempt on minute 180 to 192 the provider refused with a limit that
 // resets at +10:00, the grant of a session at +2:30 before it; now is the clock's minute.
-func u3Freeze(t *testing.T, now int) *digestWorld {
+func proofFreeze(t *testing.T, now int) *digestWorld {
 	g := newDigest(t, now, nil)
 	g.event(150, factoryd.EventSessionGranted, "sebastian", map[string]any{"sessions": 1})
 	g.session(180, 192, 1, string(factoryd.OutcomeProviderRefused))
@@ -27,7 +27,7 @@ func TestProviderBackoffAgesFromTheDueRetry(t *testing.T) {
 		want []factoryd.DigestFlag
 	}{
 		{43, nil},
-		{73, []factoryd.DigestFlag{u3Flag("wait_over_bound", "provider_backoff since +0:42")}},
+		{73, []factoryd.DigestFlag{proofFlag("wait_over_bound", "provider_backoff since +0:42")}},
 	} {
 		t.Run(fmt.Sprintf("at +%d", tc.now), func(t *testing.T) {
 			g := newDigest(t, tc.now, nil)
@@ -47,7 +47,7 @@ func TestProviderBackoffAgesFromTheDueRetry(t *testing.T) {
 func TestADigestIsQuietInsideTheFreeze(t *testing.T) {
 	for _, at := range []int{193, 300, 420, 599} {
 		t.Run(fmt.Sprintf("at +%d", at), func(t *testing.T) {
-			g := u3Freeze(t, at)
+			g := proofFreeze(t, at)
 			g.line(300, "checkin", map[string]any{"moment": "gate", "decision": "handover", "reason": factoryd.CheckinRefusedReason + "class frozen"})
 			if got := g.digest().Flags; len(got) != 0 {
 				t.Fatalf("Flags = %v, want none inside the freeze", got)
@@ -55,10 +55,10 @@ func TestADigestIsQuietInsideTheFreeze(t *testing.T) {
 		})
 	}
 	t.Run("past the reset", func(t *testing.T) {
-		g := u3Freeze(t, 620)
+		g := proofFreeze(t, 620)
 		g.line(300, "checkin", map[string]any{"moment": "gate", "decision": "handover", "reason": factoryd.CheckinRefusedReason + "class frozen"})
 		g.line(610, "checkin", map[string]any{"moment": "gate", "decision": "handover", "reason": factoryd.CheckinRefusedReason + "overloaded"})
-		if want := []factoryd.DigestFlag{u3Flag("checkin_refused", "+10:10")}; !slices.Equal(g.digest().Flags, want) {
+		if want := []factoryd.DigestFlag{proofFlag("checkin_refused", "+10:10")}; !slices.Equal(g.digest().Flags, want) {
 			t.Fatalf("Flags = %v, want the check-in outside the freeze to flag: %v", g.digest().Flags, want)
 		}
 	})
@@ -73,7 +73,7 @@ func TestACheckinRefusedBeforeTheFreezeFlags(t *testing.T) {
 	g.session(180, 192, 1, string(factoryd.OutcomeProviderRefused))
 	g.line(192, factoryd.StepProviderRefused, map[string]any{"status": 429, "reason": "provider limit for class big",
 		"backoff_s": 24480, "words": "rate limit exceeded, resets at 17:04:50 UTC"})
-	if want := []factoryd.DigestFlag{u3Flag("checkin_refused", "+2:40")}; !slices.Equal(g.digest().Flags, want) {
+	if want := []factoryd.DigestFlag{proofFlag("checkin_refused", "+2:40")}; !slices.Equal(g.digest().Flags, want) {
 		t.Fatalf("Flags = %v, want the check-in before the freeze to flag and the emptied session to flag nothing: %v", g.digest().Flags, want)
 	}
 }

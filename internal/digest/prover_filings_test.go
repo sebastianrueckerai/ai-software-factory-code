@@ -8,19 +8,19 @@ import (
 )
 
 func TestTheDigestShowsTheProversFilingsAndTheStore(t *testing.T) {
-	g := u3PlanWorld(t, 120, u3ProverPlan(), u3ProofRow(1, "size_bound", factoryd.ProofStored), u3ProofRow(2, "door", factoryd.ProofStored),
-		u3ProofRow(3, "reads_calm", factoryd.ProofStored), u3StoredKeyLog())
-	g.event(40, factoryd.EventProofsFiled, factoryd.FactoryDecider, u3Detail(t, `{"prover": "t-prove", "filing": 1,
+	g := proofPlanWorld(t, 120, proofProverPlan(), proofProofRow(1, "size_bound", factoryd.ProofStored), proofProofRow(2, "door", factoryd.ProofStored),
+		proofProofRow(3, "reads_calm", factoryd.ProofStored), proofStoredKeyLog())
+	g.event(40, factoryd.EventProofsFiled, factoryd.FactoryDecider, proofDetail(t, `{"prover": "t-prove", "filing": 1,
 		"proofs": [{"criterion": "size_bound", "path": "proofs/size_bound/size_bound_test.go", "suite": "./proofs/size_bound", "name": "TestSizeBound"},
 			{"criterion": "holdout-4"}],
 		"refusals": ["file_proofs: no proof for reads_calm", "file_proofs: no proof for door"]}`))
-	g.event(45, factoryd.EventProofsFiled, factoryd.FactoryDecider, u3Detail(t, `{"prover": "t-prove", "filing": 2,
+	g.event(45, factoryd.EventProofsFiled, factoryd.FactoryDecider, proofDetail(t, `{"prover": "t-prove", "filing": 2,
 		"proofs": [{"criterion": "size_bound", "path": "proofs/size_bound/size_bound_test.go", "suite": "./proofs/size_bound", "name": "TestSizeBound", "outcome": "failed"},
 			{"criterion": "door", "path": "proofs/door/door_test.go", "suite": "./proofs/door", "name": "TestDoor", "outcome": "missing"},
 			{"criterion": "reads_calm", "path": "proofs/reads_calm/reads_calm_test.go", "suite": "./proofs/reads_calm", "name": "TestReadsCalm", "outcome": "passed"},
 			{"criterion": "holdout-4", "outcome": "failed"}],
 		"refusals": []}`))
-	g.event(60, factoryd.EventProofsStored, factoryd.FactoryDecider, u3Detail(t, `{"prover": "t-prove", "commit": "m0", "stored": ["size_bound", "door", "reads_calm", "holdout-4"],
+	g.event(60, factoryd.EventProofsStored, factoryd.FactoryDecider, proofDetail(t, `{"prover": "t-prove", "commit": "m0", "stored": ["size_bound", "door", "reads_calm", "holdout-4"],
 		"flagged": [{"criterion": "door", "flag": "unrunnable"}]}`))
 
 	d := g.digest()
@@ -47,7 +47,7 @@ func TestTheDigestShowsTheProversFilingsAndTheStore(t *testing.T) {
 	// surfaces[n] is CardStep(n)
 	surfaces := []string{render}
 	for n := range len(d.Steps) {
-		surfaces = append(surfaces, g.u3Step(n+1))
+		surfaces = append(surfaces, g.proofStep(n+1))
 	}
 	for n, wants := range map[int][]string{
 		2: {"\nprover t-prove, filing 1\n", "\nsize_bound: TestSizeBound in ./proofs/size_bound at proofs/size_bound/size_bound_test.go\n",

@@ -32,7 +32,7 @@ func TestADigestReadsAWorkspaceFileFromThePodAndAsksTheSmallModelOnce(t *testing
 	if code, _ := e.digest(m, e.in(cardID, "docs/plan.md", "")); code != http.StatusOK {
 		t.Fatalf("no ask = %d", code)
 	}
-	want := []string{cardID + "||which cards, in which order?|" + u4PlanText, cardID + "||Summarise this file.|" + u4PlanText}
+	want := []string{cardID + "||which cards, in which order?|" + stepPlanText, cardID + "||Summarise this file.|" + stepPlanText}
 	if strings.Join(m.calls, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("model calls = %q, want %q", m.calls, want)
 	}
@@ -88,7 +88,7 @@ func TestADigestAnswersASandboxThatDoesNotAnswerAsTryAgainShortly(t *testing.T) 
 	if code, body := e.digest(m, e.in(cardID, "docs/plan.md", "")); code != http.StatusBadGateway || body != want {
 		t.Fatalf("worker down = %d %q, want %d %q", code, body, http.StatusBadGateway, want)
 	}
-	e.kube.Put("/api/v1/namespaces/"+u4Ns+"/pods/"+u4Pod, `{"status":{"phase":"Pending"}}`)
+	e.kube.Put("/api/v1/namespaces/"+stepNs+"/pods/"+stepPod, `{"status":{"phase":"Pending"}}`)
 	if code, body := e.digest(m, e.in(cardID, "docs/plan.md", "")); code != http.StatusBadGateway || body != want {
 		t.Fatalf("pod with no address = %d %q, want %d %q", code, body, http.StatusBadGateway, want)
 	}
@@ -170,13 +170,13 @@ func TestADigestRefusesAWindowThatCannotSizeAPart(t *testing.T) {
 func TestADigestReadsALongFileInPartsAndKeepsTheFactsOfAllOfThem(t *testing.T) {
 	e := newU4Env(t)
 	m := e.model(22_538, "")
-	m.reply = u4Facts
+	m.reply = stepFacts
 	ask := strings.Repeat("a", 299) + "?"
 	code, body := e.digest(m, e.in(cardID, "docs/long.md", ask))
 	if code != http.StatusOK || body != `{"calls":6,"text":"docs/long.md: facts: FACT-first FACT-last"}` {
 		t.Fatalf("digest = %d %s", code, body)
 	}
-	lines := strings.SplitAfter(u4Long(), "\n")
+	lines := strings.SplitAfter(stepLong(), "\n")
 	part := func(from, to int) string { return strings.Join(lines[from:to], "") }
 	const so = "The digest so far:\nfacts: FACT-first\n\nThe next lines:\n"
 	want := []string{
@@ -206,12 +206,12 @@ func TestADigestReadsALongFileInPartsAndKeepsTheFactsOfAllOfThem(t *testing.T) {
 func TestADigestHalvesAPartTheModelRefusesAsTooLong(t *testing.T) {
 	e := newU4Env(t)
 	m := e.model(22_538, "")
-	m.reply, m.refuseOnce = u4Facts, true
+	m.reply, m.refuseOnce = stepFacts, true
 	code, body := e.digest(m, e.in(cardID, "docs/long.md", strings.Repeat("a", 299)+"?"))
 	if code != http.StatusOK || body != `{"calls":11,"text":"docs/long.md: facts: FACT-first FACT-last"}` || len(m.calls) != 12 {
 		t.Fatalf("digest = %d %s after %d asks", code, body, len(m.calls))
 	}
-	lines := strings.SplitAfter(u4Long(), "\n")
+	lines := strings.SplitAfter(stepLong(), "\n")
 	if want := strings.Join(lines[:168], ""); !strings.HasSuffix(m.calls[0], "|"+want) {
 		t.Errorf("the first ask is not the 168 lines")
 	}

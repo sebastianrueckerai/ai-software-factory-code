@@ -10,22 +10,22 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// u2Queue stores the queue columns of card id; nil means NULL.
-func u2Queue(g *digestWorld, id, reason string, since, resumed, admitted *time.Time) {
+// flagQueue stores the queue columns of card id; nil means NULL.
+func flagQueue(g *digestWorld, id, reason string, since, resumed, admitted *time.Time) {
 	g.t.Helper()
 	exec(g.t, g.pg, `UPDATE tasks SET queue_reason = $2, queue_since = $3, resumed_at = $4, admitted_at = $5 WHERE id = $1`, id, reason, since, resumed, admitted)
 }
 
-// u2Other stores a running card of sf/app, filed at minute filed and admitted at minute admitted.
-func u2Other(g *digestWorld, id string, issue int64, filed, admitted int) {
+// flagOther stores a running card of sf/app, filed at minute filed and admitted at minute admitted.
+func flagOther(g *digestWorld, id string, issue int64, filed, admitted int) {
 	g.t.Helper()
 	g.task(factoryd.Task{ID: id, Kind: "agent", Repository: "sf/app", IssueNumber: issue, Status: "running", CreatedAt: g.at(filed)})
 	at := g.at(admitted)
-	u2Queue(g, id, "", nil, nil, &at)
+	flagQueue(g, id, "", nil, nil, &at)
 }
 
-// u2Queued is the card queued since minute 60 for reason; change edits it before it is stored.
-func u2Queued(t *testing.T, now int, change func(c *factoryd.Task)) (*digestWorld, time.Time) {
+// flagQueued is the card queued since minute 60 for reason; change edits it before it is stored.
+func flagQueued(t *testing.T, now int, change func(c *factoryd.Task)) (*digestWorld, time.Time) {
 	g := bareDigest(t, now)
 	since := g.at(60)
 	g.card(func(c *factoryd.Task) {
@@ -41,9 +41,9 @@ func u2Queued(t *testing.T, now int, change func(c *factoryd.Task)) (*digestWorl
 // passed over. It flags its wait since the refusal and the queue with the card
 // that went ahead. A project that shortens the bound flags a shorter wait.
 func TestAQueuedCardPassedOverFlagsItsWaitAndTheCardAhead(t *testing.T) {
-	g, since := u2Queued(t, 240, nil)
-	u2Queue(g, cardID, "work bound 3 of 3", &since, nil, nil)
-	u2Other(g, "t1411", 1411, 10, 120)
+	g, since := flagQueued(t, 240, nil)
+	flagQueue(g, cardID, "work bound 3 of 3", &since, nil, nil)
+	flagOther(g, "t1411", 1411, 10, 120)
 	d := g.digest()
 	want := []factoryd.DigestFlag{{Name: "queued_over_bound", Detail: "#1411 started ahead of it"}, {Name: "wait_over_bound", Detail: "queued since +1:00"}}
 	if !slices.Equal(d.Flags, want) {
@@ -65,8 +65,8 @@ func TestAQueuedCardPassedOverFlagsItsWaitAndTheCardAhead(t *testing.T) {
 
 // At 1 h 30 m of waiting, the default bound of 2 h holds no flag; a project's bound of 1 h does.
 func TestAQueuedCardFlagsItsWaitOnlyOverTheProjectsBound(t *testing.T) {
-	g, since := u2Queued(t, 150, nil)
-	u2Queue(g, cardID, "work bound 3 of 3", &since, nil, nil)
+	g, since := flagQueued(t, 150, nil)
+	flagQueue(g, cardID, "work bound 3 of 3", &since, nil, nil)
 	if got := g.digest().Flags; len(got) != 0 {
 		t.Fatalf("Flags at 1 h 30 m under the default = %v, want none", got)
 	}
@@ -93,25 +93,25 @@ func TestAQueuedCardIsPassedOverOnlyWhenTheQueueSkippedIt(t *testing.T) {
 		want    []factoryd.DigestFlag
 	}{
 		{name: "older cards take the slots", reason: "work bound 3 of 3", others: func(g *digestWorld) {
-			u2Other(g, "ta", 1401, -30, 70)
-			u2Other(g, "tb", 1402, -20, 130)
-			u2Other(g, "tc", 1403, -10, 190)
+			flagOther(g, "ta", 1401, -30, 70)
+			flagOther(g, "tb", 1402, -20, 130)
+			flagOther(g, "tc", 1403, -10, 190)
 		}, want: []factoryd.DigestFlag{waited}},
 		{name: "a card filed after it starts ahead of it", reason: "work bound 3 of 3",
-			others: func(g *digestWorld) { u2Other(g, "ta", 1411, 10, 120) },
+			others: func(g *digestWorld) { flagOther(g, "ta", 1411, 10, 120) },
 			want:   []factoryd.DigestFlag{{Name: "queued_over_bound", Detail: "#1411 started ahead of it"}, waited}},
 		{name: "a card filed after it started before its wait began", reason: "work bound 3 of 3",
-			others: func(g *digestWorld) { u2Other(g, "tc", 1411, 10, 30) }, want: []factoryd.DigestFlag{waited}},
+			others: func(g *digestWorld) { flagOther(g, "tc", 1411, 10, 30) }, want: []factoryd.DigestFlag{waited}},
 		{name: "an older card starts ahead of a resumed one", reason: factoryd.ResumedWaitReason + "3 of 3, 0 ahead", resumed: true,
-			others: func(g *digestWorld) { u2Other(g, "ta", 1401, -30, 120) },
+			others: func(g *digestWorld) { flagOther(g, "ta", 1401, -30, 120) },
 			want:   []factoryd.DigestFlag{{Name: "queued_over_bound", Detail: "#1401 started ahead of it"}, waited}},
 		{name: "a card that waits on its dependency", reason: "waits on #7",
-			others: func(g *digestWorld) { u2Other(g, "ta", 1411, 10, 120) }, want: []factoryd.DigestFlag{waited}},
+			others: func(g *digestWorld) { flagOther(g, "ta", 1411, 10, 120) }, want: []factoryd.DigestFlag{waited}},
 		{name: "a card with no issue, which admission always passes over", reason: factoryd.QueueNoIssue, noIssue: true,
 			want: []factoryd.DigestFlag{{Name: "queued_over_bound", Detail: "no issue for 3h"}, waited}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			g, since := u2Queued(t, 240, func(c *factoryd.Task) {
+			g, since := flagQueued(t, 240, func(c *factoryd.Task) {
 				if tt.noIssue {
 					c.IssueNumber = 0
 				}
@@ -120,7 +120,7 @@ func TestAQueuedCardIsPassedOverOnlyWhenTheQueueSkippedIt(t *testing.T) {
 			if tt.resumed {
 				resumed = &since
 			}
-			u2Queue(g, cardID, tt.reason, &since, resumed, nil)
+			flagQueue(g, cardID, tt.reason, &since, resumed, nil)
 			if tt.others != nil {
 				tt.others(g)
 			}

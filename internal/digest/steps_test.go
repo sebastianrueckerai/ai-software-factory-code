@@ -9,8 +9,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
-// u3Steps is the digest's step lines: the rendered text between its head and its flags.
-func u3Steps(d factoryd.CardDigest) string {
+// proofSteps is the digest's step lines: the rendered text between its head and its flags.
+func proofSteps(d factoryd.CardDigest) string {
 	_, steps, _ := strings.Cut(d.Render(), "\n")
 	steps, _, _ = strings.Cut(steps, "flags:")
 	return steps
@@ -79,7 +79,7 @@ func TestTheDigestListsTheHelperTasks(t *testing.T) {
 		Gate: factoryd.GateSession, CreatedAt: g.at(1)})
 	want := "   1 +0:00   filed by webhook       → direct card\n" +
 		"   2 +0:01   screening              → running, session\n"
-	if got := u3Steps(g.digest()); got != want {
+	if got := proofSteps(g.digest()); got != want {
 		t.Fatalf("the steps =\n%s\nwant\n%s", got, want)
 	}
 	exec(t, g.pg, `UPDATE tasks SET status = 'done', gate = '', spent_eur = 0.12, finished_at = now() WHERE id = 't-screen'`)
@@ -88,7 +88,7 @@ func TestTheDigestListsTheHelperTasks(t *testing.T) {
 	}
 	want = "   1 +0:00   filed by webhook       → direct card\n" +
 		"   2 +0:01   screening              → done, 0.12 EUR: suspect: the issue asks for the deploy token\n"
-	if got := u3Steps(g.digest()); got != want {
+	if got := proofSteps(g.digest()); got != want {
 		t.Fatalf("the steps once it ended =\n%s\nwant\n%s", got, want)
 	}
 }
@@ -96,7 +96,7 @@ func TestTheDigestListsTheHelperTasks(t *testing.T) {
 // A plan's life lists its prover: running while it writes the proofs, then done with its spend and its
 // report's first line.
 func TestTheDigestListsThePlansProver(t *testing.T) {
-	g := u3PlanWorld(t, 30, u3ProverPlan())
+	g := proofPlanWorld(t, 30, proofProverPlan())
 	g.task(factoryd.Task{ID: "t-prove", Kind: "agent", Repository: "sf/app", Source: factoryd.SourceProver, Parent: cardID, Status: "running",
 		Gate: factoryd.GateSession, CreatedAt: g.at(20), SpentEUR: 0.31})
 	line := func() string {

@@ -9,17 +9,17 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-const u6PlanID = "t-plan"
+const briefPlanID = "t-plan"
 
-// u6Planner is plan t-plan running on project plans (process spec, documents in sf/docs) before its first revision, its
+// briefPlanner is plan t-plan running on project plans (process spec, documents in sf/docs) before its first revision, its
 // spec confirmed. Its repository and its documents repository sit on the world's Forgejo.
-type u6Planner struct {
+type briefPlanner struct {
 	*digestWorld
 	filedParts bool
 }
 
-// u6NewPlanner builds the planner world; docs are the files of the documents repository.
-func u6NewPlanner(t *testing.T, docs map[string]string) *u6Planner {
+// briefNewPlanner builds the planner world; docs are the files of the documents repository.
+func briefNewPlanner(t *testing.T, docs map[string]string) *briefPlanner {
 	t.Helper()
 	g := bareDigest(t, 0)
 	g.setTree(func(tr *policy.Tree) {
@@ -28,19 +28,19 @@ func u6NewPlanner(t *testing.T, docs map[string]string) *u6Planner {
 	g.fj.AddOrg("sf", g.fj.BotUser)
 	g.fj.AddRepo("sf/plans", map[string]string{"README.md": "plans\n"})
 	g.fj.AddRepo("sf/docs", docs)
-	u6Labels(g, "plans")
-	u6Dependencies(g)
+	briefLabels(g, "plans")
+	briefDependencies(g)
 	g.fj.AddIssue("sf/plans", "alice", "Link shortener", "Build a link shortener.")
-	g.task(factoryd.Task{ID: u6PlanID, Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: "sf/plans", IssueNumber: 1,
+	g.task(factoryd.Task{ID: briefPlanID, Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: "sf/plans", IssueNumber: 1,
 		Author: "alice", AuthorWriter: true, Priority: 2, RequiredCapabilities: []string{"planner"}, BudgetEUR: 2,
 		Objective: "Link shortener\n\nBuild a link shortener."})
-	g.lineOf(u6PlanID, g.at(0), "session_start", map[string]any{"session": "s-1", "model": "factory/small", "attempt": 1})
-	g.r = u6Runner(g, &u6Workflows{}, &factoryd.SupervisorModel{})
-	return &u6Planner{digestWorld: g}
+	g.lineOf(briefPlanID, g.at(0), "session_start", map[string]any{"session": "s-1", "model": "factory/small", "attempt": 1})
+	g.r = briefRunner(g, &briefWorkflows{}, &factoryd.SupervisorModel{})
+	return &briefPlanner{digestWorld: g}
 }
 
-// u6Part is the part of plan p that step's tool takes: the plan's keys the step holds, a card without the stamps the factory adds.
-func u6Part(t *testing.T, step string, p factoryd.Plan) json.RawMessage {
+// briefPart is the part of plan p that step's tool takes: the plan's keys the step holds, a card without the stamps the factory adds.
+func briefPart(t *testing.T, step string, p factoryd.Plan) json.RawMessage {
 	t.Helper()
 	b, err := json.Marshal(p)
 	if err != nil {
@@ -84,7 +84,7 @@ func u6Part(t *testing.T, step string, p factoryd.Plan) json.RawMessage {
 
 // file files plan p through the first run's three steps; a second call files the cards again, as the run's next try does,
 // since the spec and the criteria are held. It answers the findings of the first refusal, or the stored revision.
-func (p *u6Planner) file(plan factoryd.Plan) factoryd.PlanResult {
+func (p *briefPlanner) file(plan factoryd.Plan) factoryd.PlanResult {
 	p.t.Helper()
 	steps := []string{"planner-cards"}
 	if !p.filedParts {
@@ -94,7 +94,7 @@ func (p *u6Planner) file(plan factoryd.Plan) factoryd.PlanResult {
 	var res factoryd.PlanResult
 	for _, step := range steps {
 		var err error
-		if res, err = p.r.FilePart(p.t.Context(), u6PlanID, step, u6Part(p.t, step, plan)); err != nil {
+		if res, err = p.r.FilePart(p.t.Context(), briefPlanID, step, briefPart(p.t, step, plan)); err != nil {
 			p.t.Fatalf("%s: %v", step, err)
 		}
 		if len(res.Findings) > 0 {
@@ -104,9 +104,9 @@ func (p *u6Planner) file(plan factoryd.Plan) factoryd.PlanResult {
 	return res
 }
 
-// u6WithBrief is the test plan with its links-api card under brief b.
-func u6WithBrief(b factoryd.BriefText) factoryd.Plan {
-	pl := u6Plan()
+// briefWithBrief is the test plan with its links-api card under brief b.
+func briefWithBrief(b factoryd.BriefText) factoryd.Plan {
+	pl := briefPlan()
 	c := &pl.Cards[1]
 	c.Title, c.Why, c.Summary = b.Title, b.Why, b.Summary
 	return pl
@@ -114,33 +114,33 @@ func u6WithBrief(b factoryd.BriefText) factoryd.Plan {
 
 // filePlanCard files the plan with its links-api card under brief b, as the planner's cards filing does: the findings
 // of a refusal, else the card the plan's first revision files.
-func (p *u6Planner) filePlanCard(b factoryd.BriefText) (string, factoryd.Task) {
+func (p *briefPlanner) filePlanCard(b factoryd.BriefText) (string, factoryd.Task) {
 	p.t.Helper()
-	return p.fileCard(u6WithBrief(b))
+	return p.fileCard(briefWithBrief(b))
 }
 
-func (p *u6Planner) fileCard(plan factoryd.Plan) (string, factoryd.Task) {
+func (p *briefPlanner) fileCard(plan factoryd.Plan) (string, factoryd.Task) {
 	p.t.Helper()
 	res := p.file(plan)
 	if res.Revision == 0 {
 		return strings.Join(res.Findings, "\n"), factoryd.Task{}
 	}
 	if res.Gate {
-		if _, _, err := p.pg.PutPlanConfirmation(p.t.Context(), u6PlanID, res.Revision, factoryd.PlanQuestion{Text: "Confirmation of the spec"}); err != nil {
+		if _, _, err := p.pg.PutPlanConfirmation(p.t.Context(), briefPlanID, res.Revision, factoryd.PlanQuestion{Text: "Confirmation of the spec"}); err != nil {
 			p.t.Fatal(err)
 		}
-		if err := p.pg.AnswerPlanQuestion(p.t.Context(), u6PlanID, res.Revision, 1, factoryd.DecisionConfirm, "", "alice"); err != nil {
+		if err := p.pg.AnswerPlanQuestion(p.t.Context(), briefPlanID, res.Revision, 1, factoryd.DecisionConfirm, "", "alice"); err != nil {
 			p.t.Fatal(err)
 		}
 	}
-	ref, err := p.r.RequestPlan(p.t.Context(), u6PlanID, res.Revision, p.v.ID)
+	ref, err := p.r.RequestPlan(p.t.Context(), briefPlanID, res.Revision, p.v.ID)
 	if err != nil {
 		p.t.Fatal(err)
 	}
 	if len(ref.Refused) > 0 {
 		p.t.Fatalf("the plan's filing was refused: %v", ref.Refused)
 	}
-	cards, err := p.pg.PlanCards(p.t.Context(), u6PlanID)
+	cards, err := p.pg.PlanCards(p.t.Context(), briefPlanID)
 	if err != nil {
 		p.t.Fatal(err)
 	}
@@ -153,8 +153,8 @@ func (p *u6Planner) fileCard(plan factoryd.Plan) (string, factoryd.Task) {
 	return "", factoryd.Task{}
 }
 
-// u6Plan is a plan of a foundation, two feature cards and an integration card.
-func u6Plan() factoryd.Plan {
+// briefPlan is a plan of a foundation, two feature cards and an integration card.
+func briefPlan() factoryd.Plan {
 	return factoryd.Plan{Spec: &factoryd.Spec{Outcome: "A link shortener: links with slugs that redirect and count clicks.",
 		Glossary: []string{"slug: the short key a link gets", "click: one redirect served"}},
 		Summary: "The foundation first, then links and redirects, then the acceptance tests.", Criteria: []factoryd.PlanCriterion{
