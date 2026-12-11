@@ -136,10 +136,17 @@ jobs:
           test -f .infra/factory/policy.yaml
       - name: test and vet with the warm caches
         # the checkout travels as a tar stream: the job container's filesystem
-        # holds it, and the dind daemon can bind-mount only its own paths
+        # holds it, and the dind daemon can bind-mount only its own paths.
+        # The container's memory is bounded under the runner pod's (8.9 GiB
+        # on sf-1) and go runs four packages at once: unbounded on eight, the
+        # suite took 9.9 GiB, and once it sat at the pod's limit for an hour
+        # and stalled the node (2026-12-11). Bounded this way the suite, vet
+        # and gosec ran with a working set under 7 GiB. A job past its limit
+        # now dies at once.
         run: |
           set -euo pipefail
           tar -c . | docker run -i --rm --user 0:0 \
+            --memory=7g -e GOMAXPROCS=4 \
             -v ci-go-build:/cache/go-build -v ci-go-mod:/modcache \
             -e GOCACHE=/cache/go-build -e GOMODCACHE=/modcache -e GOPATH=/tmp/go -e GOFLAGS=-gcflags=all=-dwarf=false \
             -e INFRA_FACTORY_DIR=/tmp/src/.infra/factory \
@@ -166,9 +173,14 @@ jobs:
           docker context rm -f "$B-tls" >/dev/null 2>&1 || true
           docker context create "$B-tls" --docker "host=$DOCKER_HOST,ca=$DOCKER_CERT_PATH/ca.pem,cert=$DOCKER_CERT_PATH/cert.pem,key=$DOCKER_CERT_PATH/key.pem" >/dev/null 2>&1
           BUILDKIT=git.aisoftwarefactory.world/upstream/$(awk '$1 ~ /^docker\.io\/moby\/buildkit:/ {print $1; exit}' upstream-images.txt)
-          # a cancelled run leaves its buildkitd behind: clear it first
+          # a cancelled run leaves its buildkitd behind: clear it first.
+          # The builder's memory is bounded, so two image jobs at once fit
+          # the runner pod: each image built in 3 GiB, where unbounded the
+          # gateway build took 5.4 GiB and the sandbox build more than 6,
+          # most of it page cache. The record tests' container is bounded
+          # the same way under the pod's limit.
           docker buildx create --name "$B" "$B-tls" >/dev/null && docker buildx rm "$B"
-          docker buildx create --name "$B" --driver docker-container --driver-opt network=host --driver-opt image=$BUILDKIT --buildkitd-config /tmp/buildkitd.toml "$B-tls"
+          docker buildx create --name "$B" --driver docker-container --driver-opt memory=3g,memory-swap=3g --driver-opt network=host --driver-opt image=$BUILDKIT --buildkitd-config /tmp/buildkitd.toml "$B-tls"
           trap 'docker buildx rm "$B"' EXIT
           docker buildx build --builder "$B" --build-arg SOURCE_DATE_EPOCH=$EPOCH --metadata-file /tmp/image.json \
             --cache-from type=registry,ref=$CACHE/factory-gateway:main,registry.insecure=true \
@@ -212,7 +224,7 @@ jobs:
           BUILDKIT=git.aisoftwarefactory.world/upstream/$(awk '$1 ~ /^docker\.io\/moby\/buildkit:/ {print $1; exit}' upstream-images.txt)
           # a cancelled run leaves its buildkitd behind: clear it first
           docker buildx create --name "$B" "$B-tls" >/dev/null && docker buildx rm "$B"
-          docker buildx create --name "$B" --driver docker-container --driver-opt network=host --driver-opt image=$BUILDKIT --buildkitd-config /tmp/buildkitd.toml "$B-tls"
+          docker buildx create --name "$B" --driver docker-container --driver-opt memory=3g,memory-swap=3g --driver-opt network=host --driver-opt image=$BUILDKIT --buildkitd-config /tmp/buildkitd.toml "$B-tls"
           trap 'docker buildx rm "$B"' EXIT
           docker buildx build --builder "$B" -f Dockerfile.sandbox --target base --build-arg SOURCE_DATE_EPOCH=$BASE_EPOCH --metadata-file /tmp/base.json \
             --cache-from type=registry,ref=$CACHE/sandbox-base:main,registry.insecure=true \
@@ -248,6 +260,7 @@ jobs:
         run: |
           set -euo pipefail
           tar -c . | docker run -i --rm --user 0:0 \
+            --memory=5g -e GOMEMLIMIT=3000MiB \
             -v ci-go-build:/cache/go-build -v ci-go-mod:/modcache \
             -e GOCACHE=/cache/go-build -e GOMODCACHE=/modcache -e GOPATH=/tmp/go -e GOFLAGS=-gcflags=all=-dwarf=false \
             -e OPENCODE_RECORD_BIN=/usr/local/bin/opencode -e OPENCODE_BAKE=/opt/opencode-home/.config/opencode \
@@ -274,7 +287,7 @@ jobs:
           BUILDKIT=git.aisoftwarefactory.world/upstream/$(awk '$1 ~ /^docker\.io\/moby\/buildkit:/ {print $1; exit}' upstream-images.txt)
           # a cancelled run leaves its buildkitd behind: clear it first
           docker buildx create --name "$B" "$B-tls" >/dev/null && docker buildx rm "$B"
-          docker buildx create --name "$B" --driver docker-container --driver-opt network=host --driver-opt image=$BUILDKIT --buildkitd-config /tmp/buildkitd.toml "$B-tls"
+          docker buildx create --name "$B" --driver docker-container --driver-opt memory=3g,memory-swap=3g --driver-opt network=host --driver-opt image=$BUILDKIT --buildkitd-config /tmp/buildkitd.toml "$B-tls"
           trap 'docker buildx rm "$B"' EXIT
           docker buildx build --builder "$B" -f Dockerfile.runner --build-arg SOURCE_DATE_EPOCH=$EPOCH --metadata-file /tmp/image.json \
             --cache-from type=registry,ref=$CACHE/ci-runner:main,registry.insecure=true \
@@ -311,7 +324,7 @@ jobs:
           BUILDKIT=git.aisoftwarefactory.world/upstream/$(awk '$1 ~ /^docker\.io\/moby\/buildkit:/ {print $1; exit}' upstream-images.txt)
           # a cancelled run leaves its buildkitd behind: clear it first
           docker buildx create --name "$B" "$B-tls" >/dev/null && docker buildx rm "$B"
-          docker buildx create --name "$B" --driver docker-container --driver-opt network=host --driver-opt image=$BUILDKIT --buildkitd-config /tmp/buildkitd.toml "$B-tls"
+          docker buildx create --name "$B" --driver docker-container --driver-opt memory=3g,memory-swap=3g --driver-opt network=host --driver-opt image=$BUILDKIT --buildkitd-config /tmp/buildkitd.toml "$B-tls"
           trap 'docker buildx rm "$B"' EXIT
           docker buildx build --builder "$B" -f cmd/fake-provider/Dockerfile --build-arg SOURCE_DATE_EPOCH=$EPOCH --metadata-file /tmp/image.json \
             --cache-from type=registry,ref=$CACHE/fake-provider:main,registry.insecure=true \

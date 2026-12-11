@@ -27,6 +27,7 @@ jobs:
         run: |
           set -euo pipefail
           tar -c . | docker run -i --rm --user 0:0 \
+            --memory=7g -e GOMAXPROCS=4 \
             -v ci-go-build:/cache/go-build -v ci-go-mod:/modcache \
             -e GOCACHE=/cache/go-build -e GOMODCACHE=/modcache -e GOPATH=/tmp/go -e GOFLAGS=-gcflags=all=-dwarf=false \
             --entrypoint /bin/bash ci-runner:test \
