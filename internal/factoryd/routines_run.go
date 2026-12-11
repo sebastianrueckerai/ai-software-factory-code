@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -93,14 +94,8 @@ func (r *routines) RoutineRun(ctx context.Context, in RoutineRunInput) (RoutineR
 	}
 
 	brief, _ := v.Brief(rt.Brief)
-	brief = strings.TrimSpace(brief)
-	provenance := RoutineProvenanceLine(rt.Name, run.Run)
-	told := func(text string) string {
-		if !tell {
-			return ""
-		}
-		return text
-	}
+	rr := &routineRun{in: in, p: p, rt: rt, v: v, run: run, loc: loc, brief: strings.TrimSpace(brief),
+		provenance: RoutineProvenanceLine(rt.Name, run.Run), tell: tell, end: end, filed: filed}
 	files := rt.Files
 	if files == policy.FilesHuman || files == policy.FilesAgent {
 		st, err := r.Routines.RoutineState(ctx, in.Project, in.Routine)
@@ -109,96 +104,146 @@ func (r *routines) RoutineRun(ctx context.Context, in RoutineRunInput) (RoutineR
 		}
 		files = filesInForce(rt, st)
 	}
-	switch files {
-	case policy.FilesHuman:
-		q := RoutineQuestion(rt, brief, provenance, p.Agents != policy.AgentsNone)
-		t, issue, err := fileHumanTask(ctx, r.store, r.forgejo, r.timeline, p.Repo(), q, []string{"routine"}, Task{ID: NewTaskID(), Kind: "human",
-			RiskClass: "standard", Source: SourceRoutine, Author: r.forgejo.BotUser}, RoutineDecider(in.Routine, run.Run, rt.Words()))
-		if err != nil {
-			return RoutineRunResult{}, err
-		}
-		// the card's question_asked row pokes the inbox under the routine's
-		// decider line, tell quiet or not
-		return filed(t.ID, issue, "", "")
-	case policy.FilesAgent:
-		b := RoutineCard(rt, brief)
-		objective := IssueObjective(b.Title, b.Body)
-		b.Body += "\n\n" + provenance
-		t, ref, err := FileAgentTask(ctx, r.store, r.forgejo, r.cfg.Workflows, r.timeline, p, b, []string{"routine"},
-			Task{ID: NewTaskID(), RiskClass: "standard", BudgetEUR: v.Document.Budget.ClampBudget(0), Objective: objective, Source: SourceRoutine})
-		if err != nil {
-			return RoutineRunResult{}, err
-		}
-		return filed(t.ID, ref.Number, "", told(fmt.Sprintf("%s Filed #%d %q.", NothingForYou, ref.Number, rt.Title)))
-	case policy.FilesPullRequest:
-		if rt.Pass == policy.PassFollow {
-			outcome, note, err := r.followPass(ctx, p, rt, run.Run)
-			if err != nil {
-				return RoutineRunResult{}, err
-			}
-			return end(outcome, note, "")
-		}
-		if rt.Updates() {
-			// the run's one inbox row is its report (BumpReport)
-			b, note, err := r.updatePass(ctx, p, rt, run.Run, run.Started, loc, in)
-			if err != nil || b == nil {
-				if err != nil {
-					return RoutineRunResult{}, err
-				}
-				return end("no change", note, "")
-			}
-			res, err := filed(b.Card.TaskID, b.Card.Issue, note, "")
-			if err != nil {
-				return RoutineRunResult{}, err
-			}
-			res.Bump = b
-			return res, r.loopHandover(ctx, in.Project, in.Routine, run.Run)
-		}
-		cards, err := r.TemplatePass(ctx)
-		if err != nil {
-			return RoutineRunResult{}, err
-		}
-		if cards == 0 {
-			return end("no change", "", "")
-		}
-		note := fmt.Sprintf("%d cards", cards)
-		if cards == 1 {
-			note = "1 card"
-		}
-		return end("filed", note, told(NothingForYou+" "+rt.Title+": "+note+"."))
-	default: // a report: a poke and no card
-		switch rt.Pass {
-		case policy.PassLongWaits:
-			list, note, err := r.longWaits(ctx, p, in, run, loc)
-			if err != nil {
-				return RoutineRunResult{}, err
-			}
-			if list == "" {
-				return end("no change", note, "")
-			}
-			return end("reported", "", told(strings.TrimSpace(rt.Title+"\n\n"+list)))
-		case policy.PassScan:
-			report, note, err := r.scanPass(ctx, rt, run.Run, in.Due)
-			if err != nil {
-				return RoutineRunResult{}, err
-			}
-			if report == "" {
-				return end("no change", note, "")
-			}
-			return end("reported", note, told(report))
-		case policy.PassAgentdoc:
-			files, commit, err := r.agentdocPass(ctx, p, rt, v)
-			if err != nil {
-				return RoutineRunResult{}, err
-			}
-			if files == 0 {
-				return end("no change", "the map and the card flow are current", "")
-			}
-			did := fmt.Sprintf("%s, commit %s", textutil.Plural(files, "file", "files"), ShortSHA(commit))
-			return end("reported", "regenerated "+did, told(fmt.Sprintf("%s Regenerated the agent context map and the card flow: %s.", NothingForYou, did)))
-		}
-		return end("reported", "", told(strings.TrimSpace(rt.Title+"\n\n"+brief)))
+	pass := r.passOf(files, rt.Pass)
+	res, err := pass(ctx, rr)
+	if res.Bump != nil {
+		// the update pass filed its bump: the bump's loop goes on with the run
+		err = r.loopHandover(ctx, in.Project, in.Routine, run.Run)
 	}
+	return res, err
+}
+
+// routineRun is a routine's run once it is open, with what every pass
+// reads. end and filed record the outcome: the run's row, its event and
+// the inbox's words.
+type routineRun struct {
+	in         RoutineRunInput
+	p          Project
+	rt         policy.Routine
+	v          policy.Version
+	run        RoutineRun
+	loc        *time.Location
+	brief      string
+	provenance string
+	tell       bool
+	end        func(outcome, note, poke string) (RoutineRunResult, error)
+	filed      func(taskID string, issue int64, note, poke string) (RoutineRunResult, error)
+}
+
+// told is the pass's words for the inbox, "" when the routine tells none.
+func (rr *routineRun) told(text string) string {
+	if !rr.tell {
+		return ""
+	}
+	return text
+}
+
+// routinePass is one way a routine's run ends: it files what the
+// routine's kind and pass ask for and answers the run's result.
+type routinePass func(ctx context.Context, rr *routineRun) (RoutineRunResult, error)
+
+// passKey names a pass by what the routine files and by its pass. A pass
+// "" is what a kind files when its pass is none of the kind's own.
+type passKey struct{ files, pass string }
+
+// passOf is the pass of a run: the kind's pass by name, else what the kind
+// files by default. What files no card and names no known kind is a
+// report.
+func (r *routines) passOf(files, pass string) routinePass {
+	passes := r.passes()
+	if p, ok := passes[passKey{files, pass}]; ok {
+		return p
+	}
+	if p, ok := passes[passKey{files, ""}]; ok {
+		return p
+	}
+	return passes[passKey{policy.FilesReport, ""}]
+}
+
+// passes are every part's routine passes by name: a part lists the passes
+// it runs, and no two parts list one name.
+func (r *routines) passes() map[passKey]routinePass {
+	all := r.routinePasses()
+	maps.Copy(all, r.upkeep.routinePasses())
+	return all
+}
+
+// routinePasses are the routines part's own passes.
+func (r *routines) routinePasses() map[passKey]routinePass {
+	return map[passKey]routinePass{
+		{policy.FilesHuman, ""}:                    r.fileHumanCard,
+		{policy.FilesAgent, ""}:                    r.fileAgentCard,
+		{policy.FilesPullRequest, ""}:              r.templateRoutine,
+		{policy.FilesReport, ""}:                   r.reportBrief,
+		{policy.FilesReport, policy.PassLongWaits}: r.reportLongWaits,
+		{policy.FilesReport, policy.PassAgentdoc}:  r.reportAgentdoc,
+	}
+}
+
+func (r *routines) fileHumanCard(ctx context.Context, rr *routineRun) (RoutineRunResult, error) {
+	q := RoutineQuestion(rr.rt, rr.brief, rr.provenance, rr.p.Agents != policy.AgentsNone)
+	t, issue, err := fileHumanTask(ctx, r.store, r.forgejo, r.timeline, rr.p.Repo(), q, []string{"routine"}, Task{ID: NewTaskID(), Kind: "human",
+		RiskClass: "standard", Source: SourceRoutine, Author: r.forgejo.BotUser}, RoutineDecider(rr.in.Routine, rr.run.Run, rr.rt.Words()))
+	if err != nil {
+		return RoutineRunResult{}, err
+	}
+	// the card's question_asked row pokes the inbox under the routine's
+	// decider line, tell quiet or not
+	return rr.filed(t.ID, issue, "", "")
+}
+
+func (r *routines) fileAgentCard(ctx context.Context, rr *routineRun) (RoutineRunResult, error) {
+	b := RoutineCard(rr.rt, rr.brief)
+	objective := IssueObjective(b.Title, b.Body)
+	b.Body += "\n\n" + rr.provenance
+	t, ref, err := FileAgentTask(ctx, r.store, r.forgejo, r.cfg.Workflows, r.timeline, rr.p, b, []string{"routine"},
+		Task{ID: NewTaskID(), RiskClass: "standard", BudgetEUR: rr.v.Document.Budget.ClampBudget(0), Objective: objective, Source: SourceRoutine})
+	if err != nil {
+		return RoutineRunResult{}, err
+	}
+	return rr.filed(t.ID, ref.Number, "", rr.told(fmt.Sprintf("%s Filed #%d %q.", NothingForYou, ref.Number, rr.rt.Title)))
+}
+
+func (r *routines) templateRoutine(ctx context.Context, rr *routineRun) (RoutineRunResult, error) {
+	cards, err := r.TemplatePass(ctx)
+	if err != nil {
+		return RoutineRunResult{}, err
+	}
+	if cards == 0 {
+		return rr.end("no change", "", "")
+	}
+	note := fmt.Sprintf("%d cards", cards)
+	if cards == 1 {
+		note = "1 card"
+	}
+	return rr.end("filed", note, rr.told(NothingForYou+" "+rr.rt.Title+": "+note+"."))
+}
+
+func (r *routines) reportBrief(ctx context.Context, rr *routineRun) (RoutineRunResult, error) {
+	return rr.end("reported", "", rr.told(strings.TrimSpace(rr.rt.Title+"\n\n"+rr.brief)))
+}
+
+func (r *routines) reportLongWaits(ctx context.Context, rr *routineRun) (RoutineRunResult, error) {
+	list, note, err := r.longWaits(ctx, rr.p, rr.in, rr.run, rr.loc)
+	if err != nil {
+		return RoutineRunResult{}, err
+	}
+	if list == "" {
+		return rr.end("no change", note, "")
+	}
+	return rr.end("reported", "", rr.told(strings.TrimSpace(rr.rt.Title+"\n\n"+list)))
+}
+
+func (r *routines) reportAgentdoc(ctx context.Context, rr *routineRun) (RoutineRunResult, error) {
+	files, commit, err := r.agentdocPass(ctx, rr.p, rr.rt, rr.v)
+	if err != nil {
+		return RoutineRunResult{}, err
+	}
+	if files == 0 {
+		return rr.end("no change", "the map and the card flow are current", "")
+	}
+	did := fmt.Sprintf("%s, commit %s", textutil.Plural(files, "file", "files"), ShortSHA(commit))
+	return rr.end("reported", "regenerated "+did, rr.told(fmt.Sprintf("%s Regenerated the agent context map and the card flow: %s.", NothingForYou, did)))
 }
 
 // agentdocPass is a run of routine rt, a report routine of pass agentdoc,
