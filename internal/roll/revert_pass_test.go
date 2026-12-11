@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -429,5 +430,39 @@ func TestAFixIsRevertedByItsAlertFiledAgainWithinTheWindow(t *testing.T) {
 	}
 	if got, want := r.reader("factory.task.reverted"), map[string]float64{"project=sf/other": 1}; fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("factory.task.reverted = %v, want %v", got, want)
+	}
+}
+
+// grReversed is a book whose candidates come newest finish first.
+type grReversed struct{ *factoryd.PGStore }
+
+func (b grReversed) RevertCandidates(ctx context.Context, since time.Time) ([]factoryd.Task, error) {
+	tasks, err := b.PGStore.RevertCandidates(ctx, since)
+	slices.Reverse(tasks)
+	return tasks, err
+}
+
+// The pass reads a repository's merged pull requests back to its oldest candidate's finish,
+// whatever order the book lists the candidates in: the revert of the card that finished first
+// merged before the other card finished.
+func TestThePassReadsBackToTheOldestCandidateOfARepository(t *testing.T) {
+	r := newGrPassRig(t, grRepo)
+	r.pass.Book = grReversed{r.s}
+	first := r.merge(grRepo, grAgentDiff)
+	r.merge(grRepo, grRevertSlug+grRevertTest)
+	second := r.merge(grRepo, grChange("later.go", "a", "b"))
+	r.card("t-first", grRepo, first, grDay(33, 0))
+	r.card("t-second", grRepo, second, grDay(33, 0))
+	if _, err := r.s.DB().Exec(`UPDATE tasks SET finished_at = $2 WHERE id = $1`, "t-first", r.mergedAt(grRepo, first).Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.s.DB().Exec(`UPDATE tasks SET finished_at = $2 WHERE id = $1`, "t-second", r.mergedAt(grRepo, second).Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+
+	r.run()
+
+	if r.revertedAt("t-first") == nil || r.revertedAt("t-second") != nil {
+		t.Errorf("t-first reverted %v, t-second %v; want only t-first marked", r.revertedAt("t-first"), r.revertedAt("t-second"))
 	}
 }

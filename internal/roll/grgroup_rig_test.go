@@ -5,10 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -32,6 +34,8 @@ type grWorkflows struct {
 	started []string
 	signals []string
 	reopens []string
+	// reopenErr, when set, is what Reopen answers.
+	reopenErr error
 }
 
 func (w *grWorkflows) Start(_ context.Context, id string) error {
@@ -51,6 +55,9 @@ func (w *grWorkflows) Signal(_ context.Context, id, name string, _ factoryd.Task
 func (w *grWorkflows) Reopen(_ context.Context, id, signal string, _ factoryd.TaskSignal) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.reopenErr != nil {
+		return w.reopenErr
+	}
 	w.reopens = append(w.reopens, id+" "+signal)
 	return nil
 }
@@ -280,7 +287,12 @@ func (s *grStaleRead) QueuePause(context.Context, string) (factoryd.QueuePause, 
 // grKube is the pod's client on a fake API server that holds nothing.
 func grKube(t *testing.T) *factoryd.InClusterKube {
 	t.Helper()
-	api := kubetest.New(t)
+	return grKubeOn(t, kubetest.New(t))
+}
+
+// grKubeOn is the pod's client on the fake API server api.
+func grKubeOn(t *testing.T, api *kubetest.Server) *factoryd.InClusterKube {
+	t.Helper()
 	old := factoryd.SaDirForTest(api.Dir)
 	t.Cleanup(func() { factoryd.SaDirForTest(old) })
 	t.Setenv("KUBERNETES_SERVICE_HOST", api.Host)
@@ -300,4 +312,26 @@ func grLiteLLM(t *testing.T) *factoryd.LiteLLMAdmin {
 	}))
 	t.Cleanup(srv.Close)
 	return &factoryd.LiteLLMAdmin{BaseURL: srv.URL, MasterKey: "mk"}
+}
+
+// grPauseReadFails is a store whose QueuePause fails while fail is set.
+type grPauseReadFails struct {
+	*factoryd.PGStore
+	fail bool
+}
+
+func (s *grPauseReadFails) QueuePause(ctx context.Context, project string) (factoryd.QueuePause, bool, error) {
+	if s.fail {
+		return factoryd.QueuePause{}, false, errors.New("the database is gone")
+	}
+	return s.PGStore.QueuePause(ctx, project)
+}
+
+// grLogs captures what the package logs until the test ends.
+func grLogs(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	return &buf
 }
