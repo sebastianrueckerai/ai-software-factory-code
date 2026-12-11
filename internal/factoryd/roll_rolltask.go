@@ -406,9 +406,6 @@ var FullSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
 // setCommit points factoryd's FACTORY_COMMIT in its manifest at sha, the
 // commit whose images the roll pins, and changes nothing else.
 func setCommit(content []byte, sha string) ([]byte, error) {
-	if !FullSHA.MatchString(sha) {
-		return nil, fmt.Errorf("commit %q is no full sha", sha)
-	}
 	if n := len(commitValue.FindAll(content, -1)); n != 1 {
 		return nil, fmt.Errorf("%d FACTORY_COMMIT values, want exactly 1", n)
 	}

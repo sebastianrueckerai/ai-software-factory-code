@@ -305,18 +305,38 @@ func TestAMergedRollClosesTheRefusedCardOfAnOlderRun(t *testing.T) {
 	}
 }
 
-// Retry the roll while a plan is open says the roll starts once none is.
-func TestRetryRollWhileAPlanIsOpenSaysWhen(t *testing.T) {
-	w := newRtWorld(t)
-	w.rtFailedAttempts("aaaaaaa7", 3)
-	w.polls(1)
-	card := w.rtCards(factoryd.SourceRollFailed)[0]
-	w.rtOpenPlan("t-plan", 40)
-	if err := factoryd.RetryRoll(context.Background(), w.store.PGStore, w.fj, card); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(w.logged(), "") {
-		t.Fatal()
+// Retry the roll says the roll starts once no plan is open on main only
+// while a plan is open, in the log and in the card's closing comment.
+func TestRetryRollSaysWhenOnlyWhileAPlanIsOpen(t *testing.T) {
+	for name, open := range map[string]bool{"a plan is open": true, "no plan is open": false} {
+		t.Run(name, func(t *testing.T) {
+			w := newRtWorld(t)
+			w.rtFailedAttempts("aaaaaaa7", 3)
+			w.polls(1)
+			card := w.rtCards(factoryd.SourceRollFailed)[0]
+			if open {
+				w.rtOpenPlan("t-plan", 40)
+			}
+			if err := factoryd.RetryRoll(context.Background(), w.store.PGStore, w.fj, card); err != nil {
+				t.Fatal(err)
+			}
+			events, err := w.store.IntakeEvents(context.Background(), card.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			said := false
+			for _, e := range events {
+				if e.Kind == factoryd.IntakeFactoryClosed {
+					said = strings.Contains(e.Body, " once no plan is open on main")
+				}
+			}
+			if logged := strings.Contains(w.logged(), "the roll starts again once no plan is open on main"); logged != open {
+				t.Fatalf("the log names the wait = %v, want %v: %s", logged, open, w.logged())
+			}
+			if said != open {
+				t.Fatalf("the closing comment names the wait = %v, want %v: %+v", said, open, events)
+			}
+		})
 	}
 }
 
@@ -610,5 +630,26 @@ func TestRollCommitAfterARebaseFailsWholeWhenTheReadAgainFails(t *testing.T) {
 				t.Fatal("RollCommit succeeded")
 			}
 		})
+	}
+}
+
+// A main commit pushed between the judge and the write that removes a pin a
+// roll bumps ends the roll through the moved-files rule, before the manifest
+// is edited: every request a cut can carry already passed the pin check at
+// main's files, which the cut equals.
+func TestRollCommitEndsWhenMainLostAPinTheRollBumps(t *testing.T) {
+	w := newRtWorld(t)
+	sha, task := w.rolled("one", map[string]string{"a.go": "package a\n"}, w.pins.with(1, "att-1", "factory-gateway"))
+	cur, _ := w.f.File(rtCode, "main", "k8s/deployment.yaml")
+	i := strings.Index(cur, "@sha256:")
+	cut := cur[:i] + ":latest" + cur[i+len("@sha256:")+64:]
+	pushed := w.f.Commit(rtCode, "main", "unpin the gateway", map[string]string{"k8s/deployment.yaml": cut})
+	w.f.AddStatus(rtCode, pushed, "ci / lint (push)", "success")
+	_, err := w.rollCommit(task)
+	if err == nil || !strings.Contains(err.Error(), "main changed k8s/deployment.yaml") {
+		t.Fatalf("RollCommit = %v", err)
+	}
+	if _, ok := w.request(sha); ok {
+		t.Fatal("the request stayed after the roll ended")
 	}
 }
