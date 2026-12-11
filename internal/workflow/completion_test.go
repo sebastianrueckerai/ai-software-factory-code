@@ -1,0 +1,169 @@
+package workflow_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+)
+
+// callBack is a recording backend for the Forgejo and LiteLLM APIs the
+// completion talks to.
+type callBack struct {
+	forgejoCalls []string
+	liteCalls    []string
+	spend        float64
+	failsRevokes bool
+	tokens       []map[string]any
+}
+
+func (b *callBack) srv(t *testing.T) string {
+	t.Helper()
+	mux := http.NewServeMux()
+	if b.tokens == nil {
+		b.tokens = []map[string]any{
+			{"id": 77, "name": "task-t1900"},
+			{"id": 78, "name": "task-t1900-base"},
+			{"id": 79, "name": "someone else's token"},
+		}
+	}
+	mux.HandleFunc("/api/v1/users/factory-bot/tokens", func(w http.ResponseWriter, r *http.Request) {
+		b.forgejoCalls = append(b.forgejoCalls, "GET "+r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Query().Get("page") > "1" {
+			w.Write([]byte("[]"))
+			return
+		}
+		json.NewEncoder(w).Encode(b.tokens)
+	})
+	mux.HandleFunc("DELETE /api/v1/users/factory-bot/tokens/", func(w http.ResponseWriter, r *http.Request) {
+		if b.failsRevokes {
+			w.WriteHeader(http.StatusForbidden)
+			fmt.Fprint(w, `{"message":"forbidden"}`)
+			return
+		}
+		b.forgejoCalls = append(b.forgejoCalls, "DELETE "+r.URL.Path)
+		id := 0
+		fmt.Sscanf(r.URL.Path, "/api/v1/users/factory-bot/tokens/%d", &id)
+		for i, tok := range b.tokens {
+			if tok["id"] == id {
+				b.tokens = append(b.tokens[:i], b.tokens[i+1:]...)
+				break
+			}
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("/key/list", func(w http.ResponseWriter, r *http.Request) {
+		b.liteCalls = append(b.liteCalls, "GET /key/list")
+		if r.URL.Query().Get("page") != "1" {
+			json.NewEncoder(w).Encode(map[string]any{"keys": []map[string]any{}, "total_pages": 1})
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]any{"keys": []map[string]any{
+			{"token": "k1", "blocked": false, "spend": b.spend, "metadata": map[string]any{"task_id": "t1900"}},
+			{"token": "k2", "blocked": false, "spend": 100, "metadata": map[string]any{"slot": "factoryd"}},
+		}, "total_pages": 1})
+	})
+	mux.HandleFunc("/key/block", func(w http.ResponseWriter, r *http.Request) {
+		b.liteCalls = append(b.liteCalls, "POST /key/block")
+		json.NewEncoder(w).Encode(map[string]string{"key": "blocked"})
+	})
+	mux.HandleFunc("/spend/task", func(w http.ResponseWriter, r *http.Request) {
+		b.liteCalls = append(b.liteCalls, "GET /spend/task")
+		json.NewEncoder(w).Encode(map[string]any{"spend": b.spend})
+	})
+	lite := httptest.NewServer(mux)
+	t.Cleanup(lite.Close)
+	return lite.URL
+}
+
+// completion is the card's completion over the world's store and the fake
+// backends.
+func completion(t *testing.T, back *callBack) *factoryd.Completion {
+	t.Helper()
+	g := newCardWorld(t, nil)
+	url := back.srv(t)
+	return &factoryd.Completion{
+		Store:   g.pg,
+		Forgejo: &factoryd.Forgejo{BaseURL: url, PublicURL: "https://git.example", BotUser: "factory-bot", BotPassword: "bot-pw"},
+		LiteLLM: &factoryd.LiteLLMAdmin{BaseURL: url, MasterKey: "mk"},
+	}
+}
+
+// The end closes the card's spend, blocks its keys and revokes its tokens
+// before done: the move to closing stores the end, the revocations run by
+// name, and the key is blocked last.
+func TestCompleteClosesSpendBlocksKeysRevokesTokensThenDones(t *testing.T) {
+	back := &callBack{spend: 6.5}
+	c := completion(t, back)
+
+	if err := c.Complete(context.Background(), cardID, "done", "done", "pull request merged"); err != nil {
+		t.Fatalf("Complete: %v", err)
+	}
+	task, _, err := c.Store.Task(context.Background(), cardID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task.Status != "done" {
+		t.Fatalf("status = %q, want done", task.Status)
+	}
+	if len(back.forgejoCalls) != 4 ||
+		back.forgejoCalls[2] != "DELETE /api/v1/users/factory-bot/tokens/77" ||
+		back.forgejoCalls[3] != "DELETE /api/v1/users/factory-bot/tokens/78" {
+		t.Fatalf("forgejo calls = %v, want the card's two tokens revoked by name and nobody else's", back.forgejoCalls)
+	}
+	if back.liteCalls[len(back.liteCalls)-1] != "POST /key/block" {
+		t.Fatalf("lite calls = %v, want the key blocked last", back.liteCalls)
+	}
+}
+
+// A revocation that fails leaves the card closing: the end is stored with
+// its move there, the error comes back, and the retry ends it.
+func TestAFailedRevocationStaysClosing(t *testing.T) {
+	back := &callBack{failsRevokes: true}
+	c := completion(t, back)
+
+	if err := c.Complete(context.Background(), cardID, "done", "done", "pull request merged"); err == nil {
+		t.Fatal("Complete: want the revocation's error back")
+	}
+	task, _, err := c.Store.Task(context.Background(), cardID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task.Status != "closing" {
+		t.Fatalf("status = %q, want closing", task.Status)
+	}
+	back.failsRevokes = false
+	if err := c.Complete(context.Background(), cardID, "done", "done", "pull request merged"); err != nil {
+		t.Fatalf("retry Complete: %v", err)
+	}
+}
+
+// SettleSpend raises a finished task's spend to the gateway's figure and
+// never lowers it inside the window.
+func TestSettleSpendRaisesNeverLowers(t *testing.T) {
+	g := newCardWorld(t, func(task *factoryd.Task) {
+		task.Status = "done"
+		task.SpentEUR = 2
+		task.CreatedAt = time.Now().UTC().Add(-factoryd.SpendSettleWindow / 2)
+	})
+	back := &callBack{spend: 7.25}
+	url := back.srv(t)
+	c := &factoryd.Completion{Store: g.pg, Forgejo: &factoryd.Forgejo{BaseURL: url, BotUser: "factory-bot", BotPassword: "bot-pw"}, LiteLLM: &factoryd.LiteLLMAdmin{BaseURL: url, MasterKey: "mk"}}
+
+	if n, err := c.SettleSpend(context.Background()); err != nil || n == 0 {
+		t.Fatalf("SettleSpend: n=%d err=%v, want the card raised", n, err)
+	}
+	task, _, err := c.Store.Task(context.Background(), cardID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task.SpentEUR < 7.25 {
+		t.Fatalf("spent = %v, want the gateway's 7.25", task.SpentEUR)
+	}
+}
