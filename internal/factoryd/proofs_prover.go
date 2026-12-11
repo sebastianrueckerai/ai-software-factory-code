@@ -158,18 +158,6 @@ func holdoutWords(due []proofDue, proofs []FiledProof) func(FiledProof) bool {
 	}
 }
 
-// proofFindings are the refusals of a filing of proofs against due, the
-// shape alone: per entry in filing order, then the proofs missing in due
-// order. No test runs here: a filing of the right shape runs at main
-// (runAtMain) and its runs decide (judgeAtMain).
-func proofFindings(due []proofDue, proofs []FiledProof) []string {
-	var out []string
-	for _, f := range checkProofs(due, proofs) {
-		out = append(out, f.text)
-	}
-	return out
-}
-
 func checkProofs(due []proofDue, proofs []FiledProof) []proofFinding {
 	var out []proofFinding
 	owed := map[string]proofDue{}

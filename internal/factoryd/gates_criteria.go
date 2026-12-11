@@ -379,8 +379,7 @@ func criteriaReport(p Plan, head string, runs []criterionRun, results map[string
 					rep.findings = append(rep.findings, g.Line)
 				}
 			case blind && c.holdout() && (g.Met || !res.ran):
-				dry, _ := holdoutDryVerdict(o)
-				rep.holdouts = append(rep.holdouts, map[string]any{"id": c.id, "verdict": dry})
+				rep.holdouts = append(rep.holdouts, map[string]any{"id": c.id, "verdict": holdoutDryVerdict(o)})
 				continue
 			case g.Met:
 			case blind && res.ran:
