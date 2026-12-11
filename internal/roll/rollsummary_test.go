@@ -100,3 +100,35 @@ func TestARefusedResumeFilesNoRoll(t *testing.T) {
 		t.Fatalf("the refusal logged %d times, want once: %s", n, w.logged())
 	}
 }
+
+// With a plan card queued, a commit that changes no image waits unjudged
+// until Flux applied it; the log says so once, and the commit reads live
+// once the Kustomization's applied revision is that commit.
+func TestAQueuedPlanMakesACommitWaitUntilFluxAppliedIt(t *testing.T) {
+	w := newRtWorld(t)
+	w.kube.Put(rtKustomization, `{"spec":{"suspend":false},"status":{"lastAppliedRevision":"main@sha1:old"}}`)
+	ctx := context.Background()
+	if err := w.store.CreateTask(ctx, factoryd.Task{ID: "t-plan", IssueNumber: 41, Repository: rtCode, Kind: "agent", Track: "plan", Status: "running"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.store.CreateTask(ctx, factoryd.Task{ID: "t-c", Source: factoryd.SourcePlan, Parent: "t-plan", PlanKey: "a", Repository: rtCode, Kind: "agent", Track: "direct", Status: "in-review"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.store.SetGate(ctx, "t-c", factoryd.GateMergeQueue, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	sha := w.push("docs", map[string]string{"README.md": "more\n"}, "success", true)
+	w.publishCommit(sha, w.pins)
+	w.polls(3)
+	if _, ok := w.request(sha); ok {
+		t.Fatalf("the commit was judged before Flux applied it\nlog: %s", w.logged())
+	}
+	if n := strings.Count(w.logged(), "changed no image: it waits until Flux applied it"); n != 1 {
+		t.Fatalf("the wait logged %d times: %s", n, w.logged())
+	}
+	w.kube.Put(rtKustomization, `{"spec":{"suspend":false},"status":{"lastAppliedRevision":"main@sha1:`+sha+`"}}`)
+	w.polls(2)
+	if r, ok := w.request(sha); !ok || r.State != factoryd.RollSkipped {
+		t.Fatalf("request = %+v, %v; want skipped once Flux applied it\nlog: %s", r, ok, w.logged())
+	}
+}
