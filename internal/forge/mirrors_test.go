@@ -72,6 +72,8 @@ func TestMirrorStatesReadEachExportFromItsPushMirror(t *testing.T) {
 			if m.LastError != c.err || !m.LastUpdate.Equal(c.updated) {
 				t.Errorf("last error %q at %v, want %q at %v", m.LastError, m.LastUpdate, c.err, c.updated)
 			}
+			// the loop logs while it runs: read the log once it stopped
+			r.stop()
 			if strings.Contains(logged.String(), exportToken) {
 				t.Error("the log holds the token")
 			}
