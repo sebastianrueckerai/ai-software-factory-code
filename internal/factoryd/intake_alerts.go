@@ -184,12 +184,22 @@ func (s *PGStore) AlertByTask(ctx context.Context, kind, taskID string) (Alert, 
 
 // MergeAlertDetail merges detail into alert id's.
 func (s *PGStore) MergeAlertDetail(ctx context.Context, id int64, detail map[string]any) error {
-	b, err := json.Marshal(detail)
+	b, err := detailJSON(detail)
 	if err != nil {
 		return err
 	}
 	res, err := s.db.ExecContext(ctx, `UPDATE alerts SET detail = detail || $2::jsonb WHERE id = $1`, id, b)
 	return oneRow(res, err, "alert")
+}
+
+// detailJSON is detail as the JSON object a write merges into a row's
+// detail: no detail merges as {}, where JSON null would turn the row's
+// object into an array.
+func detailJSON(detail map[string]any) ([]byte, error) {
+	if detail == nil {
+		return []byte("{}"), nil
+	}
+	return json.Marshal(detail)
 }
 
 // JudgeTaskAlerts sets verdict on task's alert rows of kind that have none.
@@ -219,7 +229,7 @@ func (s *PGStore) ScreeningLetRun(ctx context.Context, taskID string) (bool, err
 // supervisor's on a gate_bound, a loaded commit's on a config_rejected),
 // detail merged in; ErrNotFound when there is none.
 func (s *PGStore) ResolveAlert(ctx context.Context, id int64, kind, verdict, by string, detail map[string]any) error {
-	b, err := json.Marshal(detail)
+	b, err := detailJSON(detail)
 	if err != nil {
 		return err
 	}
@@ -298,7 +308,7 @@ func (s *PGStore) SetAskFace(ctx context.Context, t Task, caseID int64, facts, f
 
 // SetAlertTask links alert id to the task filed for it, detail merged in.
 func (s *PGStore) SetAlertTask(ctx context.Context, id int64, taskID string, detail map[string]any) error {
-	b, err := json.Marshal(detail)
+	b, err := detailJSON(detail)
 	if err != nil {
 		return err
 	}

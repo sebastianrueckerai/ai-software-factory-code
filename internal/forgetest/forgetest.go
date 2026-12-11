@@ -147,6 +147,25 @@ func (f *Forgejo) Fail(pattern string, status int, body string) {
 	})
 }
 
+// FailTimes answers the first n requests that pattern matches with the
+// status and body, and the later ones as the fake does.
+func (f *Forgejo) FailTimes(pattern string, n int, status int, body string) {
+	var mu sync.Mutex
+	f.Handle(pattern, func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		fail := n > 0
+		n--
+		mu.Unlock()
+		if !fail {
+			f.serve(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, body) // a failed write reaches the client as a cut body
+	})
+}
+
 // Requests are the requests received so far.
 func (f *Forgejo) Requests() []Request {
 	f.mu.Lock()
@@ -284,6 +303,11 @@ func (f *Forgejo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.ServeHTTP(w, r)
 		return
 	}
+	f.serve(w, r)
+}
+
+// serve answers r as the fake does, past the handlers of Handle.
+func (f *Forgejo) serve(w http.ResponseWriter, r *http.Request) {
 	if strings.Contains(r.URL.Path, ".git/") {
 		f.serveGit(w, r)
 		return

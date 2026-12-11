@@ -131,6 +131,24 @@ func TestIssueWritesAnswerAsForgejo17(t *testing.T) {
 	}
 }
 
+// FailTimes fails the first requests it matches, and the fake answers the
+// later ones.
+func TestFailTimesFailsTheFirstRequestsOnly(t *testing.T) {
+	f := forgetest.New(t)
+	f.AddRepo("sf/r", map[string]string{"README.md": "r\n"})
+	f.Grant("sf/r", f.BotUser, "write")
+	f.AddIssue("sf/r", f.BotUser, "first", "body")
+	f.FailTimes("POST /api/v1/repos/sf/r/issues/1/comments", 2, http.StatusInternalServerError, `{"message":"blip"}`)
+	for i, want := range []int{500, 500, 201} {
+		if code, body := call(t, f, http.MethodPost, "/api/v1/repos/sf/r/issues/1/comments", map[string]string{"body": "c"}); code != want {
+			t.Fatalf("comment %d = %d %s, want %d", i+1, code, body, want)
+		}
+	}
+	if is := f.Issue("sf/r", 1); len(is.Comments) != 1 || is.Comments[0].Body != "c" {
+		t.Fatalf("comments = %+v, want the third request's alone", is.Comments)
+	}
+}
+
 // The contents API commits several created files as one commit, and into
 // an empty repository it makes main.
 func TestTheContentsAPIMakesMainInAnEmptyRepository(t *testing.T) {
