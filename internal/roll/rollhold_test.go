@@ -123,3 +123,42 @@ func TestARefusedSuspendLogsOnceAndTheHoldGoesOn(t *testing.T) {
 		t.Fatal("a roll was filed under a hold")
 	}
 }
+
+// A held mark Forgejo refuses is logged once, however many polls it fails,
+// and the roll stays held.
+func TestARefusedHeldMarkIsLoggedOnce(t *testing.T) {
+	w := newRtWorld(t)
+	w.rtOpenPlan("t-plan", 40)
+	sha := w.push("feature", map[string]string{"a.go": "package a\n"}, "success", true)
+	w.publishCommit(sha, w.pins.with(1, "att-1", "factory-gateway"))
+	w.f.Fail("POST /api/v1/repos/{owner}/{repo}/statuses/{sha}", http.StatusInternalServerError, `{"message":"down"}`)
+	w.polls(3)
+	if n := strings.Count(w.logged(), "the next poll posts it again"); n != 1 {
+		t.Fatalf("the refused mark logged %d times: %s", n, w.logged())
+	}
+	if st, _ := w.status(sha); st != "" {
+		t.Fatalf("status = %q, want none while Forgejo refuses it", st)
+	}
+	if _, ok := w.request(sha); ok {
+		t.Fatal("a roll was filed under the hold")
+	}
+}
+
+// Main's runs list that Forgejo cannot answer fails the poll; the roller logs
+// it once and files nothing.
+func TestAFailingRunsListLogsOnceAndFilesNothing(t *testing.T) {
+	w := newRtWorld(t)
+	sha := w.push("feature", map[string]string{"a.go": "package a\n"}, "success", true)
+	w.publishCommit(sha, w.pins.with(1, "att-1", "factory-gateway"))
+	w.f.Fail("GET /api/v1/repos/{owner}/{repo}/actions/runs", http.StatusInternalServerError, `{"message":"down"}`)
+	w.polls(3)
+	if n := strings.Count(w.logged(), "roller: "); n < 1 {
+		t.Fatalf("nothing logged: %s", w.logged())
+	}
+	if strings.Count(w.logged(), "actions/runs") != 1 {
+		t.Fatalf("the failed read logged %d times: %s", strings.Count(w.logged(), "actions/runs"), w.logged())
+	}
+	if _, ok := w.request(sha); ok {
+		t.Fatal("a roll was filed with the runs list down")
+	}
+}
