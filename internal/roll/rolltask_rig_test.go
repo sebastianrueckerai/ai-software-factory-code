@@ -51,7 +51,7 @@ type rtBuild struct {
 	att string
 }
 
-func (b rtBuild) index(img string) string { return rtIndex(rtPlatform(img, b.n), b.att) }
+func (b rtBuild) index(img string) string  { return rtIndex(rtPlatform(img, b.n), b.att) }
 func (b rtBuild) digest(img string) string { return registrytest.Digest(b.index(img)) }
 
 // rtPins are the build of each image main's manifests pin.

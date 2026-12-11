@@ -11,7 +11,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
-
 // rolled pushes a green commit whose images are pins, lets the roller file
 // its roll and answers the commit and the roll task.
 func (w *rtWorld) rolled(message string, files map[string]string, pins rtPins) (sha, task string) {
