@@ -270,3 +270,36 @@ func TestGitHubRefusesABadTokenAsGitHubDoes(t *testing.T) {
 		t.Fatalf("status %d %s, want 401 Bad credentials", res.StatusCode, b)
 	}
 }
+
+// A dependency is added with 201, listed with its state, refused a second
+// time with 409 and removed with 200.
+func TestIssueDependenciesAreAddedListedAndRemoved(t *testing.T) {
+	f := forgetest.New(t)
+	f.AddRepo("sf/r", map[string]string{"README.md": "r\n"})
+	f.Grant("sf/r", f.BotUser, "write")
+	f.AddIssue("sf/r", f.BotUser, "card", "body")
+	f.AddIssue("sf/r", f.BotUser, "foundation", "body")
+	dep := map[string]any{"owner": "sf", "repo": "r", "index": 2}
+	const path = "/api/v1/repos/sf/r/issues/1/dependencies"
+	for i, want := range []int{201, 409} {
+		if code, body := call(t, f, http.MethodPost, path, dep); code != want {
+			t.Fatalf("add %d = %d %s, want %d", i+1, code, body, want)
+		}
+	}
+	f.Close("sf/r", 2, f.BotUser)
+	code, body := call(t, f, http.MethodGet, path, nil)
+	var got []struct {
+		Number     int64
+		State      string
+		Repository struct{ Owner, Name string }
+	}
+	if code != 200 || json.Unmarshal(body, &got) != nil || len(got) != 1 || got[0].Number != 2 || got[0].State != "closed" || got[0].Repository.Owner != "sf" || got[0].Repository.Name != "r" {
+		t.Fatalf("list = %d %s, want issue 2 closed in sf/r", code, body)
+	}
+	if code, body := call(t, f, http.MethodDelete, path, dep); code != 200 {
+		t.Fatalf("remove = %d %s, want 200", code, body)
+	}
+	if is := f.Issue("sf/r", 1); len(is.DependsOn) != 0 {
+		t.Fatalf("dependencies = %+v, want none", is.DependsOn)
+	}
+}
