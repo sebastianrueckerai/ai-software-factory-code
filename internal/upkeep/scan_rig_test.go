@@ -51,11 +51,14 @@ func (b scanBao) KV(_ context.Context, path string) (map[string]string, error) {
 }
 
 // scanPod is one pod the factory created: its namespace, its spec as
-// created and the Secret it mounts.
+// created, the Secret it mounts and the egress policy of its run, each read
+// while the pod existed. The run deletes its namespace, and the fake deletes
+// its contents with it.
 type scanPod struct {
 	ns, name string
 	spec     map[string]any
 	secret   map[string]string
+	policy   map[string]any
 }
 
 // container is the pod's one container.
@@ -129,6 +132,9 @@ func (r *scanRig) end(ns string, body []byte) {
 			p.secret[k] = v.(string)
 		}
 	}
+	if cnp, ok := r.Kube.Object("/apis/cilium.io/v2/namespaces/" + ns + "/ciliumnetworkpolicies/upstream-egress"); ok {
+		p.policy, _ = cnp["spec"].(map[string]any)
+	}
 	r.mu.Lock()
 	run := r.run
 	r.pods = append(r.pods, p)
@@ -165,11 +171,10 @@ func (r *scanRig) Pods() []scanPod {
 // Egress is the policy the pod's run was given.
 func (r *scanRig) Egress(p scanPod) map[string]any {
 	r.t.Helper()
-	o, ok := r.Kube.Object("/apis/cilium.io/v2/namespaces/" + p.ns + "/ciliumnetworkpolicies/upstream-egress")
-	if !ok {
+	if p.policy == nil {
 		r.t.Fatalf("no egress policy in %s", p.ns)
 	}
-	return o["spec"].(map[string]any)
+	return p.policy
 }
 
 // scanTarLog is files as a pod prints its result between the markers: a
