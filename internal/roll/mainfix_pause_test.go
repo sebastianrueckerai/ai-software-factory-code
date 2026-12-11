@@ -1,6 +1,7 @@
 package roll_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -43,5 +44,55 @@ func TestARedMainPausesTheQueueAndReRunsItsFailedJobsOnce(t *testing.T) {
 	}
 	if !strings.Contains(is[0].Body, "The run: https://git.example/"+mfRepo+"/actions/runs/2.") || !strings.Contains(fix.Objective, "check, attempt 2:\n\n```\nboom") {
 		t.Fatalf("issue %q, objective %q", is[0].Body, fix.Objective)
+	}
+}
+
+func TestARedRunWithAJobStillRunningWaitsForItBeforeTheCard(t *testing.T) {
+	w := mfNewWorld(t)
+	w.Run("success", w.Commit("one"), mfJob("check", "success", 1, "ok"))
+	red := w.Run("failure", w.Commit("two"), mfJob("check", "failure", 1, "boom"), mfJob("image", "running", 1, ""))
+	w.Polls(1)
+	p, ok := w.Pause()
+	if !ok || p.FixTask != "" || red.Jobs[0].Attempt != 1 || len(w.Issues()) != 0 {
+		t.Fatalf("pause %+v (%v), attempt %d, %d issues; want the pause alone while a job runs", p, ok, red.Jobs[0].Attempt, len(w.Issues()))
+	}
+}
+
+func TestAPauseThatCannotNameItsCardIsFiledAgain(t *testing.T) {
+	w := mfNewWorld(t)
+	w.Run("success", w.Commit("one"), mfJob("check", "success", 1, "ok"))
+	w.Run("failure", w.Commit("two"), mfJob("check", "failure", 2, "boom"))
+	failing := true
+	w.Hook().onPauseQueue = func(p factoryd.QueuePause) error {
+		if failing && p.FixTask != "" {
+			return errors.New("store down")
+		}
+		return nil
+	}
+	w.Polls(1)
+	if p, _ := w.Pause(); p.FixTask != "" {
+		t.Fatalf("pause %+v names a card the store refused", p)
+	}
+	failing = false
+	w.Polls(1)
+	if p, _ := w.Pause(); p.FixTask == "" {
+		t.Fatalf("pause %+v, want the card named on the next poll", p)
+	}
+}
+
+func TestACardThatCannotBeFiledForARedMainIsFiledByTheNextPoll(t *testing.T) {
+	w := mfNewWorld(t)
+	w.Run("success", w.Commit("one"), mfJob("check", "success", 1, "ok"))
+	w.Run("failure", w.Commit("two"), mfJob("check", "failure", 2, "boom"))
+	h := w.Hook()
+	h.onCreateTask = func(factoryd.Task) error { return errors.New("store down") }
+	w.Polls(1)
+	if p, ok := w.Pause(); !ok || p.FixTask != "" {
+		t.Fatalf("pause %+v (%v), want the pause alone", p, ok)
+	}
+	h.onCreateTask = nil
+	w.Polls(1)
+	if p, _ := w.Pause(); p.FixTask == "" {
+		t.Fatalf("pause %+v, want the card named on the next poll", p)
 	}
 }

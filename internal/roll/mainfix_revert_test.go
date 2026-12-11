@@ -1,6 +1,7 @@
 package roll_test
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"strings"
@@ -182,5 +183,51 @@ func TestARevertAlreadyFiledOnlyEndsTheFixCard(t *testing.T) {
 	w.Polls(1)
 	if got := len(w.Issue(fix.IssueNumber).Comments); got != before {
 		t.Fatalf("a second poll commented again: %d, then %d", before, got)
+	}
+}
+
+// A revert of a red main gives way to the fix-forward card whose merge runs or
+// ran, and its refusal names that card.
+func TestARevertDoesNotMergeWhileTheFixForwardCardLanded(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		fix     factoryd.Task
+		pause   bool
+		refused bool
+		source  string
+	}{
+		{"the fix merged", factoryd.Task{Status: "merged", MergeCommit: mfC1}, true, true, ""},
+		{"the fix is in its merge", factoryd.Task{Status: "in-review", Gate: factoryd.GateMerge}, true, true, ""},
+		{"the fix is still at work", factoryd.Task{Status: "running"}, true, false, ""},
+		{"the fix failed", factoryd.Task{Status: "failed"}, true, false, ""},
+		{"no pause names the revert", factoryd.Task{Status: "merged", MergeCommit: mfC1}, false, false, ""},
+		{"the card is no revert", factoryd.Task{Status: "merged", MergeCommit: mfC1}, true, false, factoryd.SourceRoll},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := mfNewWorld(t)
+			bad := w.Commit("bad")
+			red := w.Run("failure", bad, mfJob("check", "failure", 1, "boom"))
+			c.fix.Source = factoryd.SourceMainFix
+			fix := w.Card(c.fix)
+			revSource := cmp.Or(c.source, factoryd.SourceRevert)
+			rev := w.Card(factoryd.Task{Source: revSource, Status: "in-review", Gate: factoryd.GateMerge})
+			head := w.F.Commit(mfRepo, "rev", "revert", map[string]string{"r.txt": "r"})
+			pr := w.F.AddPull(mfRepo, mfRepo, "rev", "main", w.F.BotUser, "Revert")
+			if _, err := w.S.DB().ExecContext(context.Background(), `UPDATE tasks SET pr_number = $2 WHERE id = $1`, rev.ID, pr.Number); err != nil {
+				t.Fatal(err)
+			}
+			if c.pause {
+				w.PauseOf(red, bad, time.Now().Add(-3*time.Hour), fix.ID, rev.ID)
+			}
+			var res factoryd.MergeResult
+			err := w.Activity(w.Runner(), factoryd.ActivityMerge, &res, rev.ID, pr.Number, head, factoryd.AutoApprover, "", []string(nil))
+			refused := err == nil && strings.Contains(res.Refusal, "fix-forward card #"+itoa(fix.IssueNumber)+" ("+fix.ID+") of main's red merged or merges: a red main gets one remedy at a time")
+			if c.refused && !refused {
+				t.Fatalf("merge %+v (%v), want the refusal naming the fix card", res, err)
+			}
+			if !c.refused && strings.Contains(res.Refusal, "remedy at a time") {
+				t.Fatalf("merge %+v refused for the fix card", res)
+			}
+		})
 	}
 }

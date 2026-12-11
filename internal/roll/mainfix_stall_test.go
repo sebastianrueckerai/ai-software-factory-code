@@ -76,6 +76,9 @@ func TestAStalledMainKeepsThePausesStartAndLeavesItsCardAlone(t *testing.T) {
 		fix := w.Card(factoryd.Task{Source: factoryd.SourceMainFix, Status: "running"})
 		w.PauseOf(stalled, stalled.CommitSHA, since, fix.ID, "")
 		before := len(w.Issues())
+		w.F.Edit(func() { stalled.Jobs[0].Status = "failure"; stalled.Status = "blocked" })
+		w.Polls(1)
+		time.Sleep(6 * time.Minute)
 		w.Polls(1)
 		if len(w.Issues()) != before || stalled.Jobs[0].Attempt != 2 {
 			t.Fatalf("a stalled main with a card worked again: %d issues, then %d, attempt %d", before, len(w.Issues()), stalled.Jobs[0].Attempt)

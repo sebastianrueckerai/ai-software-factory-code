@@ -6,6 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
+	"go.temporal.io/sdk/converter"
+	"go.temporal.io/sdk/testsuite"
 	"net/http"
 	"slices"
 	"strconv"
@@ -98,6 +101,7 @@ type mfWorld struct {
 	WF     *mfWorkflows
 	Flux   *mfFlux
 	Roller *factoryd.Roller
+	Policy policy.Version
 }
 
 func mfNewWorld(t *testing.T) *mfWorld {
@@ -119,7 +123,8 @@ func mfNewWorld(t *testing.T) *mfWorld {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.RecordPolicy(context.Background(), "mainfix", tree); err != nil {
+	version, _, err := s.RecordPolicy(context.Background(), "mainfix", tree)
+	if err != nil {
 		t.Fatal(err)
 	}
 	f := forgetest.New(t)
@@ -133,7 +138,7 @@ func mfNewWorld(t *testing.T) *mfWorld {
 	}
 	o := objectstest.New(t)
 	tl := &factoryd.Timeline{Objects: &objects.S3{Endpoint: o.URL, Region: o.Region, Bucket: o.Bucket, AccessKey: o.AccessKey, SecretKey: o.SecretKey, HTTP: o.Client()}, Store: s, Events: s}
-	w := &mfWorld{t: t, F: f, Client: client, S: s, WF: &mfWorkflows{}, Flux: &mfFlux{}}
+	w := &mfWorld{Policy: version, t: t, F: f, Client: client, S: s, WF: &mfWorkflows{}, Flux: &mfFlux{}}
 	w.Roller = &factoryd.Roller{Forgejo: client, Store: s, Workflows: w.WF, Timeline: tl, Repo: factoryd.Repo{Owner: "sf", Name: "ai-software-factory-code"},
 		Token: "actions-token", Budget: func() policy.Budget {
 			return policy.Budget{TaskDefaultEUR: 1.5, PlanEUR: 1.5, TaskMaxEUR: 4, DayEUR: 20, MonthEUR: 50}
@@ -305,6 +310,7 @@ type mfStore struct {
 	onSetQueuePauseRev func() error
 	onQueuePause       func() (bool, error)
 	onTask             func(id string) error
+	onPauseQueue       func(p factoryd.QueuePause) error
 }
 
 func (s *mfStore) CreateTask(ctx context.Context, t factoryd.Task) error {
@@ -422,4 +428,53 @@ func (w *mfWorld) HumanRevert() (factoryd.Task, *forgetest.Issue) {
 		w.t.Fatal(err)
 	}
 	return w.Task(rev.ID), pr
+}
+
+func (s *mfStore) PauseQueue(ctx context.Context, p factoryd.QueuePause) (bool, error) {
+	if s.onPauseQueue != nil {
+		if err := s.onPauseQueue(p); err != nil {
+			return false, err
+		}
+	}
+	return s.RollerStore.PauseQueue(ctx, p)
+}
+
+type mfNoLeases struct{}
+
+func (mfNoLeases) LiveAddresses(context.Context) (map[string][]string, error) { return nil, nil }
+func (mfNoLeases) ClaimCommissioned(context.Context) ([]cloudres.Commissioned, error) {
+	return nil, nil
+}
+
+// Runner is the gates' runner over the world's store and forge.
+func (w *mfWorld) Runner() *factoryd.Runner {
+	w.t.Helper()
+	v := w.Policy
+	cfg := factoryd.RunnerConfig{
+		AgentNamespacePrefix: "factory-agents-", WorkerImage: "reg/worker@sha256:abc", SandboxBaseImage: "reg/sandbox-base@sha256:bcd",
+		RegistryHost: "store.test", GatewayURL: "http://factory-gateway.factory.svc.cluster.local:8081",
+		GitBaseURL: "http://forgejo-http.forgejo.svc.cluster.local:3000", Models: factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"},
+		AnswerTokens: 8192, HeadroomTokens: 16384, EgressCanary: "example.com:443", EgressDirectIP: "192.0.2.7:443",
+		Supervisor: factoryd.SupervisorConfig{RepetitionEvents: 24}, Leases: mfNoLeases{}, Gates: &factoryd.GateWatch{},
+		Policy: func() policy.Version { return v }, PolicyVersion: func(context.Context, int64) (policy.Version, bool, error) { return v, true, nil },
+		Workflows: w.WF, LastFailure: func(context.Context, string, string) (string, error) { return "", nil }, Timeline: w.Roller.Timeline,
+	}
+	r, err := factoryd.NewRunner(cfg, w.S, nil, w.Client, nil, cfg.Timeline.Objects, &factoryd.SupervisorModel{})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return r
+}
+
+// Activity runs the runner's activity name and decodes its answer into out.
+func (w *mfWorld) Activity(r *factoryd.Runner, name string, out any, args ...any) error {
+	var ts testsuite.WorkflowTestSuite
+	env := ts.NewTestActivityEnvironment()
+	env.SetTestTimeout(30 * time.Second)
+	r.RegisterActivities(env)
+	val, err := env.ExecuteActivity(name, args...)
+	if err != nil {
+		return err
+	}
+	return val.(converter.EncodedValue).Get(out)
 }
