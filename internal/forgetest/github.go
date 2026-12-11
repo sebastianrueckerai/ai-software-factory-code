@@ -63,12 +63,18 @@ func (g *GitHub) AddToken(token, login string) {
 
 // AddRepo creates full with one commit of files on its default branch main.
 func (g *GitHub) AddRepo(full string, files map[string]string) *GitHubRepo {
+	return g.AddRepoOn(full, "main", files)
+}
+
+// AddRepoOn creates full with one commit of files on its default branch;
+// without files the repository has no commit.
+func (g *GitHub) AddRepoOn(full, branch string, files map[string]string) *GitHubRepo {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if err := g.git.init(full, "main"); err != nil {
+	if err := g.git.init(full, branch); err != nil {
 		g.t.Fatalf("forgetest: %v", err)
 	}
-	r := &GitHubRepo{Full: full, DefaultBranch: "main", SizeKiB: 23}
+	r := &GitHubRepo{Full: full, DefaultBranch: branch, SizeKiB: 23}
 	g.repos[full] = r
 	if len(files) > 0 {
 		var cs []change
@@ -77,7 +83,7 @@ func (g *GitHub) AddRepo(full string, files map[string]string) *GitHubRepo {
 		}
 		sha, err := g.git.write(full, "", cs, "Initial commit", "", "")
 		if err == nil {
-			err = g.git.setRef(full, "refs/heads/main", sha)
+			err = g.git.setRef(full, "refs/heads/"+branch, sha)
 		}
 		if err != nil {
 			g.t.Fatalf("forgetest: %v", err)
@@ -232,6 +238,18 @@ func (g *GitHub) route() {
 		if repo := g.repoOf(w, r); repo != nil {
 			writeJSON(w, http.StatusOK, map[string]any{"full_name": repo.Full, "default_branch": repo.DefaultBranch, "size": repo.SizeKiB})
 		}
+	})
+	m.HandleFunc("GET /repos/{owner}/{repo}/commits", func(w http.ResponseWriter, r *http.Request) {
+		repo := g.repoOf(w, r)
+		if repo == nil {
+			return
+		}
+		head := g.git.branch(repo.Full, repo.DefaultBranch)
+		if head == "" {
+			writeJSON(w, http.StatusConflict, map[string]string{"message": "Git Repository is empty.", "status": "409"})
+			return
+		}
+		writeJSON(w, http.StatusOK, []map[string]string{{"sha": head}})
 	})
 	m.HandleFunc("POST /repos/{owner}/{repo}/pulls", func(w http.ResponseWriter, r *http.Request) {
 		repo := g.repoOf(w, r)

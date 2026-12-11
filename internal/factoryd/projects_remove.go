@@ -163,8 +163,8 @@ func (rem *Remover) Remove(ctx context.Context, name string, dry bool) ([]string
 // files are the configuration's repository itself, never pass this —
 // they are projects like any other, found through their files)
 // and while a card of the project is open. Each refusal names the
-// state and what to do. It answers the project's repository: the row's,
-// or the factory ruling's <name>/<name> for a row already gone.
+// state and what to do. It answers the project's repository,
+// <name>/<name>: a row without a file carries no repository of its own.
 func (run *removalRun) refusals(ctx context.Context) (Repo, error) {
 	rem, name := run.rem, run.name
 	p, ok, err := rem.Store.Project(ctx, name)
@@ -175,9 +175,6 @@ func (run *removalRun) refusals(ctx context.Context) (Repo, error) {
 		return Repo{}, fmt.Errorf("projects/%s.yaml is in the configuration in force: remove the file from the configuration repository and let factoryd load the new version first, else the hourly reconcile registers the project again", name)
 	}
 	repo := Repo{Owner: name, Name: name}
-	if ok && p.Repository != "" {
-		repo = p.Repo()
-	}
 	tasks, err := rem.Store.ProjectTasks(ctx, repo.String())
 	if err != nil {
 		return Repo{}, err

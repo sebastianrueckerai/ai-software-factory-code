@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,6 +20,8 @@ type Repo struct {
 	Parent        string // "owner/name" of a fork's parent
 	HasActions    bool
 	DefaultBranch string
+	// CreatedAt is when the repository was made, by the real clock.
+	CreatedAt time.Time
 	// SizeKiB is what the API answers as the repository's size.
 	SizeKiB       int64
 	Collaborators map[string]string // login -> read, write or admin
@@ -111,6 +114,16 @@ func (f *Forgejo) Repo(full string) *Repo {
 	return f.repos[full]
 }
 
+// ActionSecret is the Actions secret name of the repository full.
+func (f *Forgejo) ActionSecret(full, name string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if r := f.repos[full]; r != nil {
+		return r.Secrets[name]
+	}
+	return ""
+}
+
 // Commit commits files on branch of full, on top of its head (a new
 // branch starts from the default branch's head), and answers the commit.
 func (f *Forgejo) Commit(full, branch, message string, files map[string]string) string {
@@ -120,6 +133,27 @@ func (f *Forgejo) Commit(full, branch, message string, files map[string]string) 
 	if err != nil {
 		f.fatalf("%v", err)
 	}
+	return sha
+}
+
+// CommitSymlink commits a symbolic link at path to target on branch of
+// full, on top of its head, and answers the commit.
+func (f *Forgejo) CommitSymlink(full, branch, message, path, target string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r := f.repos[full]
+	parent := f.git.branch(full, branch)
+	if parent == "" {
+		parent = f.git.branch(full, r.DefaultBranch)
+	}
+	sha, err := f.git.write(full, parent, []change{{Path: path, Content: []byte(target), Mode: "120000"}}, message, "", "")
+	if err == nil {
+		err = f.git.setRef(full, "refs/heads/"+branch, sha)
+	}
+	if err != nil {
+		f.fatalf("%v", err)
+	}
+	f.refreshPulls()
 	return sha
 }
 
@@ -210,7 +244,7 @@ func (f *Forgejo) newRepo(full string, private bool, branch string) (*Repo, erro
 	}
 	r := &Repo{Owner: owner, Name: name, Private: private, HasActions: true, DefaultBranch: branch, SizeKiB: 23,
 		Collaborators: map[string]string{}, Protections: map[string]map[string]any{}, Secrets: map[string]string{},
-		Statuses: map[string][]Status{}}
+		Statuses: map[string][]Status{}, CreatedAt: time.Now()}
 	f.repos[full] = r
 	return r, nil
 }
@@ -308,7 +342,7 @@ func (f *Forgejo) repoJSON(r *Repo, login string) map[string]any {
 	return map[string]any{"id": len(r.Full()), "name": r.Name, "full_name": r.Full(), "owner": userJSON(r.Owner),
 		"private": r.Private, "fork": r.Fork, "parent": parent, "has_actions": r.HasActions,
 		"default_branch": r.DefaultBranch, "empty": len(f.git.branches(r.Full())) == 0, "size": r.SizeKiB,
-		"html_url": f.URL + "/" + r.Full(), "clone_url": f.GitURL(r.Full()),
+		"html_url": f.URL + "/" + r.Full(), "clone_url": f.GitURL(r.Full()), "created_at": r.CreatedAt,
 		"permissions": map[string]bool{"admin": perm == "admin" || perm == "owner", "push": perm != "read" && perm != "none", "pull": perm != "none"}}
 }
 
@@ -350,6 +384,10 @@ func (f *Forgejo) routeRepos() {
 	})
 	m.HandleFunc("DELETE /api/v1/repos/{owner}/{repo}", func(w http.ResponseWriter, r *http.Request) {
 		if repo := f.repo(w, r, "admin"); repo != nil {
+			if err := os.RemoveAll(f.git.dir(repo.Full())); err != nil {
+				apiError(w, http.StatusInternalServerError, err.Error())
+				return
+			}
 			delete(f.repos, repo.Full())
 			w.WriteHeader(http.StatusNoContent)
 		}
@@ -392,6 +430,9 @@ func (f *Forgejo) routeRepos() {
 		create(w, r, org.Name)
 	})
 	m.HandleFunc("POST /api/v1/repos/migrate", func(w http.ResponseWriter, r *http.Request) {
+		if !f.admin(w, r) {
+			return
+		}
 		var opt map[string]any
 		if decode(r, &opt) != nil {
 			apiError(w, http.StatusUnprocessableEntity, "invalid body")
@@ -405,6 +446,10 @@ func (f *Forgejo) routeRepos() {
 			return
 		}
 		repo.Migrated = opt
+		if msg := f.migrateClone(repo, opt); msg != "" {
+			apiError(w, http.StatusInternalServerError, msg)
+			return
+		}
 		writeJSON(w, http.StatusCreated, f.repoJSON(repo, f.caller(r)))
 	})
 	m.HandleFunc("POST /api/v1/repos/{owner}/{repo}/forks", func(w http.ResponseWriter, r *http.Request) {

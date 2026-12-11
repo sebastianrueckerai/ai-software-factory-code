@@ -332,6 +332,9 @@ func (f *Forgejo) routeGit() {
 			return
 		}
 		sha := f.git.rev(repo.Full(), r.PathValue("sha"))
+		if sha == "" {
+			sha = f.git.treeRev(repo.Full(), r.PathValue("sha"))
+		}
 		es, ok := f.git.tree(repo.Full(), sha, "", r.URL.Query().Get("recursive") == "true")
 		if sha == "" || !ok {
 			apiError(w, http.StatusNotFound, "object does not exist")

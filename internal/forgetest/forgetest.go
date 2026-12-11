@@ -41,15 +41,20 @@ type Forgejo struct {
 	mu       sync.Mutex
 	requests []Request
 	handlers *http.ServeMux
+	specs    map[string]http.HandlerFunc // what Handle set, by pattern
 	routes   *http.ServeMux
 	users    map[string]*User
 	tokens   map[string]*Token // by secret
 	repos    map[string]*Repo  // by "owner/name"
 	orgs     map[string]*Org
 	teams    map[int64]*Team
-	sessions map[string]string // web session cookie -> login
+	packages map[string][]Package // by owner
+	sessions map[string]string    // web session cookie -> login
 	attach   map[string][]byte
 	nextID   int64
+	hooks    *http.ServeMux // what Before set, by pattern
+	hooked   map[string]*hook
+	sources  []*GitHub
 	clock    time.Time
 }
 
@@ -135,7 +140,23 @@ func New(t testing.TB) *Forgejo {
 func (f *Forgejo) Handle(pattern string, h http.HandlerFunc) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.specs == nil {
+		f.specs = map[string]http.HandlerFunc{}
+	}
+	f.specs[pattern] = h
 	f.handlers.HandleFunc(pattern, h)
+}
+
+// Unhandle ends what Handle or Fail set for pattern: its requests reach
+// the fake again.
+func (f *Forgejo) Unhandle(pattern string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.specs, pattern)
+	f.handlers = http.NewServeMux()
+	for p, h := range f.specs {
+		f.handlers.HandleFunc(p, h)
+	}
 }
 
 // Fail answers the requests that pattern matches with the status and body.
@@ -298,7 +319,13 @@ func (f *Forgejo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	f.requests = append(f.requests, req)
 	h, pattern := f.handlers.Handler(r)
+	hooks := f.hooks
 	f.mu.Unlock()
+	if hooks != nil {
+		if hook, p := hooks.Handler(r); p != "" {
+			hook.ServeHTTP(w, r)
+		}
+	}
 	if pattern != "" {
 		h.ServeHTTP(w, r)
 		return
@@ -427,6 +454,7 @@ func (f *Forgejo) route() {
 	f.routePulls()
 	f.routeActions()
 	f.routeAdmin()
+	f.routeRemoval()
 	f.routeWeb()
 }
 
