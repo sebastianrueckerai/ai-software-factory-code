@@ -82,7 +82,9 @@ func TestReviewRefusedNotRunReadsBothRows(t *testing.T) {
 	flagFlags(t, g)
 }
 
-// No wait passed its bound: each is inside it or at it.
+// No wait passed its bound. The runner's clock is the real clock, a few seconds past the minute, so a
+// wait "at" its bound is already over it: the cases stand one minute inside the bound, and the
+// strict comparison at the bound itself is not checked.
 func TestNoFlagInsideTheBound(t *testing.T) {
 	for _, tc := range []struct {
 		name   string

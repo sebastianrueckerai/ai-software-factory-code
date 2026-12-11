@@ -1,6 +1,7 @@
 package digest_test
 
 import (
+	"context"
 	"encoding/json"
 	"maps"
 	"strings"
@@ -84,6 +85,9 @@ func TestTheBoardDigestNamesAnUnreadablePlan(t *testing.T) {
 		t.Fatalf("Render =\n%s\nwant it to hold\n%s", b.Render(), want)
 	}
 	exec(t, g.pg, `ALTER TABLE plan_proofs RENAME TO plan_proofs_gone`)
+	t.Cleanup(func() {
+		g.pg.DB().ExecContext(context.Background(), `ALTER TABLE plan_proofs_gone RENAME TO plan_proofs`)
+	})
 	if _, err := g.r.BoardDigest(t.Context(), "sf/app"); err == nil || !strings.Contains(err.Error(), "plan_proofs") {
 		t.Fatalf("BoardDigest with the proofs unread = %v, want the read's error", err)
 	}

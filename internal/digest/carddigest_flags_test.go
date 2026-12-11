@@ -43,15 +43,26 @@ func TestADigestFlagsAFindingConfirmedTwice(t *testing.T) {
 	}
 }
 
-// A money ask over open review findings names the findings itself, so the
-// digest raises no flag about it.
-func TestADigestRaisesNoFlagOnAMoneyAskOverFindings(t *testing.T) {
-	g := newDigest(t, 15, nil)
+// The review's findings and the check-in's confirmations of them are two steps: a finding the model
+// review raised and the check-in confirmed once is not confirmed twice, with a money ask open
+// beside them or not. The second confirmation is the flag (the control that the test can fail).
+func TestADigestCountsAReviewsFindingAndOneConfirmationOnceNotTwice(t *testing.T) {
+	g := newDigest(t, 25, nil)
 	g.line(10, "model_review", map[string]any{"verdict": "concerns", "findings": []string{findingA}, "round": 1})
 	g.ladderCase(factoryd.Case{Kind: factoryd.CaseSessionCap, StateKey: "k1", Status: factoryd.CaseOpen,
 		Money: &factoryd.CaseMoney{Kind: string(factoryd.CaseSessionCap), BudgetEUR: 5, SpentEUR: 4}})
+	checkin := func(m int) {
+		g.line(m, "checkin", map[string]any{"round": 1, "decision": factoryd.CheckHandover,
+			"verdicts": map[string]factoryd.CheckVerdict{findingA: {State: factoryd.CheckConfirmed}},
+			"record":   factoryd.CheckInRecord{Moment: factoryd.CheckInGate, Decision: factoryd.CheckHandover}})
+	}
+	checkin(12)
 	if got := g.digest().Flags; len(got) != 0 {
-		t.Fatalf("Flags = %v, want none", got)
+		t.Fatalf("one review finding, one confirmation: Flags = %v, want none", got)
+	}
+	checkin(14)
+	if got, want := g.digest().Flags, []factoryd.DigestFlag{{Name: "finding_confirmed_twice", Detail: idA}}; !slices.Equal(got, want) {
+		t.Fatalf("two confirmations: Flags = %v, want %v", got, want)
 	}
 }
 

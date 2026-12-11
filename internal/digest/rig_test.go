@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"sync"
 	"testing"
 	"time"
 
@@ -34,13 +35,29 @@ type world struct {
 	recorded int
 }
 
+var (
+	sharedOnce  sync.Once
+	sharedStore *factoryd.PGStore
+	sharedErr   error
+)
+
+// newStore is the package's one Postgres database, emptied: its tables are truncated, its migrations
+// stay. A test that changes the schema restores it in a cleanup.
 func newStore(t *testing.T) *factoryd.PGStore {
 	t.Helper()
-	s, err := factoryd.OpenStore(t.Context(), schematest.Scratch(t, "digest"))
-	if err != nil {
-		t.Fatal(err)
+	sharedOnce.Do(func() {
+		sharedStore, sharedErr = factoryd.OpenStore(context.Background(), schematest.DSN(t, "digest"))
+	})
+	if sharedErr != nil {
+		t.Fatal(sharedErr)
 	}
-	t.Cleanup(func() { s.Close() })
+	s := sharedStore
+	// only a table that holds a row is truncated: truncating all 74 costs 50 ms
+	exec(t, s, `DO $$ DECLARE r record; filled boolean; BEGIN
+		FOR r IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename NOT LIKE '%migration%' LOOP
+			EXECUTE format('SELECT EXISTS (SELECT 1 FROM %I)', r.tablename) INTO filled;
+			IF filled THEN EXECUTE format('TRUNCATE %I RESTART IDENTITY CASCADE', r.tablename); END IF;
+		END LOOP; END $$`)
 	return s
 }
 
