@@ -16,7 +16,8 @@ const grPlainBody = "Takes plan #%d's merged cards off main, newest first: #%d %
 	"The merge queue of sf/repo waits for this revert. A salvage branch of the bot's fork keeps main as it stood before the plan's first revert."
 
 // A plain revert pauses the project's queue for the plan and its cards, reverts
-// the merges newest first on the bot's fork (whichever order the cards come in),
+// the merges newest first on the bot's fork whatever order the cards come in (c1
+// first would conflict, c2 having changed a.go since),
 // keeps main as it stood on the salvage branch, and files a factory pull request
 // card whose pull request holds the revert.
 func TestAPlainGroupRevertFilesAFactoryPullRequestCard(t *testing.T) {
@@ -24,7 +25,6 @@ func TestAPlainGroupRevertFilesAFactoryPullRequestCard(t *testing.T) {
 	g.history("b.go", "package a\n\nfunc B() int { return 3 }\n")
 	c1, c2 := g.cards[0], g.cards[1]
 	head := g.f.Branch(grRepo, "main")
-	g.cards = []factoryd.Task{c2, c1}
 
 	note, err := g.revert()
 	if err != nil {
@@ -33,7 +33,7 @@ func TestAPlainGroupRevertFilesAFactoryPullRequestCard(t *testing.T) {
 
 	pause, ok := g.pause()
 	id := pause.RevertTask
-	if !ok || !strings.HasPrefix(id, "t-") || pause.Plan != "p" || !reflect.DeepEqual(pause.Reverts, []string{"c2", "c1"}) {
+	if !ok || !strings.HasPrefix(id, "t-") || pause.Plan != "p" || !reflect.DeepEqual(pause.Reverts, []string{"c1", "c2"}) {
 		t.Fatalf("pause = %+v, want the plan's, its cards and the revert card", pause)
 	}
 	card := g.task(id)

@@ -14,7 +14,7 @@ import (
 // A commit that changed the control-plane image in both manifests rolls both
 // Deployments: each gets its row, its times and its metrics as soon as it is
 // live on the new image, the one still rolling is waited for. A watcher started
-// by the roll finds the rows and emits nothing twice.
+// again finds the rows and emits nothing twice.
 func TestAnImageRollIsRecordedForEachDeploymentWhenItIsLive(t *testing.T) {
 	w := newGrWatch(t, time.Hour)
 	pins := grOldPins()
@@ -67,6 +67,18 @@ func TestAnImageRollIsRecordedForEachDeploymentWhenItIsLive(t *testing.T) {
 	w.step()
 	if got := w.reads("factoryd") + w.reads("factory-gateway"); got != reads {
 		t.Fatalf("a recorded roll read the Deployments again: %d reads, had %d", got, reads)
+	}
+
+	w.restart(time.Hour)
+	w.steps(2)
+
+	if got := w.rows(); len(got) != 2 {
+		t.Fatalf("rows after a restart %+v, want the two as they were", got)
+	}
+	for _, name := range []string{"factory.roll.duration", "factory.roll.apply", "factory.roll.ready"} {
+		if got := w.reader(name); len(got) != 0 {
+			t.Fatalf("%s emitted %v again after a restart", name, got)
+		}
 	}
 }
 

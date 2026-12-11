@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -135,8 +136,9 @@ type grWatch struct {
 	logs    *bytes.Buffer
 	turn    chan struct{}
 	arrived chan struct{}
+	mu      sync.Mutex
+	quit    chan struct{}
 	done    chan struct{}
-	stop    context.CancelFunc
 }
 
 func newGrWatch(t *testing.T, timeout time.Duration) *grWatch {
@@ -147,25 +149,24 @@ func newGrWatch(t *testing.T, timeout time.Duration) *grWatch {
 // newGrWatchOn is newGrWatch on a repository that starts with files.
 func newGrWatchOn(t *testing.T, timeout time.Duration, files map[string]string) *grWatch {
 	t.Helper()
-	w := &grWatch{t: t, turn: make(chan struct{}), arrived: make(chan struct{}), done: make(chan struct{}), logs: &bytes.Buffer{}}
+	w := &grWatch{t: t, turn: make(chan struct{}), arrived: make(chan struct{}), logs: &bytes.Buffer{}}
 	w.f = forgetest.New(t)
 	w.f.AddUser(grProjectsUser, "projects-pw")
 	w.f.AddToken(grProjectsToken, grProjectsUser)
 	w.f.AddRepo(grCode, files)
 	w.f.Grant(grCode, w.f.BotUser, "write")
 	w.f.Grant(grCode, grProjectsUser, "read")
-	ctx, stop := context.WithCancel(context.Background())
-	w.stop = stop
 	proxy := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/commits") {
+			quit := w.quitChan()
 			select {
 			case w.arrived <- struct{}{}:
-			case <-ctx.Done():
+			case <-quit:
 				return
 			}
 			select {
 			case <-w.turn:
-			case <-ctx.Done():
+			case <-quit:
 				return
 			}
 		}
@@ -175,21 +176,60 @@ func newGrWatchOn(t *testing.T, timeout time.Duration, files map[string]string) 
 	w.c = &factoryd.Forgejo{BaseURL: proxy.URL, PublicURL: "https://git.example", BotUser: w.f.BotUser, BotPassword: w.f.BotPassword, ProjectsToken: grProjectsToken}
 	w.api = kubetest.New(t)
 	w.s, _ = grStore(t, map[string]string{"demo": grRepo})
-	m, reader := grMetrics(t)
-	w.reader = func(name string) map[string]grPoint { return grHistograms(t, reader, name) }
-	w.w = w.watcher(m, timeout)
 	log.SetOutput(w.logs)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
-	t.Cleanup(func() {
-		stop()
-		<-w.done
-	})
+	t.Cleanup(w.halt)
+	w.start(timeout)
+	return w
+}
+
+func (w *grWatch) quitChan() chan struct{} {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.quit
+}
+
+// start runs a fresh watcher, on fresh metrics, until halt, and answers once it
+// has reached its first commit query.
+func (w *grWatch) start(timeout time.Duration) {
+	m, reader := grMetrics(w.t)
+	w.reader = func(name string) map[string]grPoint { return grHistograms(w.t, reader, name) }
+	w.mu.Lock()
+	w.quit, w.done = make(chan struct{}), make(chan struct{})
+	quit, done := w.quit, w.done
+	w.mu.Unlock()
+	ctx, cancel := context.WithCancel(context.Background())
 	go func() {
-		defer close(w.done)
-		w.w.Run(ctx)
+		<-quit
+		cancel()
+	}()
+	watcher := w.watcher(m, timeout)
+	go func() {
+		defer close(done)
+		watcher.Run(ctx)
 	}()
 	<-w.arrived
-	return w
+}
+
+// halt stops the running watcher and waits for it.
+func (w *grWatch) halt() {
+	w.mu.Lock()
+	quit, done := w.quit, w.done
+	w.mu.Unlock()
+	select {
+	case <-quit:
+	default:
+		close(quit)
+	}
+	<-done
+}
+
+// restart stops the watcher and starts another on the same store: factoryd
+// booting again.
+func (w *grWatch) restart(timeout time.Duration) {
+	w.t.Helper()
+	w.halt()
+	w.start(timeout)
 }
 
 // watcher is a RollWatcher of the rig, on its own metrics.
