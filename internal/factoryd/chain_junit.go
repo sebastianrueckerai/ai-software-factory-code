@@ -58,7 +58,7 @@ func (c testCase) failed() *note {
 	return c.Error
 }
 
-// readJUnit reads a JUnit XML report: name the one test the run asked for, "" a suite run.
+// readJUnit reads a JUnit XML report for the one test the run asked for by name.
 func readJUnit(report []byte, name string) proofOutcome {
 	if len(bytes.TrimSpace(report)) == 0 {
 		return proofOutcome{proofNoReport, "check test wrote an empty report"}
@@ -66,9 +66,6 @@ func readJUnit(report []byte, name string) proofOutcome {
 	cases, err := testCases(report)
 	if err != nil {
 		return proofOutcome{proofNoReport, "the report does not parse: " + err.Error()}
-	}
-	if name == "" {
-		return suiteOutcome(cases)
 	}
 	var named []testCase
 	for _, c := range cases {
@@ -95,25 +92,6 @@ func readJUnit(report []byte, name string) proofOutcome {
 		}
 	}
 	return proofOutcome{proofSkipped, named[0].Skipped.evidence()}
-}
-
-func suiteOutcome(cases []testCase) proofOutcome {
-	if len(cases) == 0 {
-		return proofOutcome{proofMissing, ""}
-	}
-	skipped := 0
-	for _, c := range cases {
-		if f := c.failed(); f != nil {
-			return proofOutcome{proofFailed, f.evidence()}
-		}
-		if c.Skipped != nil {
-			skipped++
-		}
-	}
-	if skipped == len(cases) {
-		return proofOutcome{proofSkipped, cases[0].Skipped.evidence()}
-	}
-	return proofOutcome{proofPassed, fmt.Sprintf("%d passed, %d skipped", len(cases)-skipped, skipped)}
 }
 
 // testCases reads the report's test cases up to its root element's end.

@@ -3,7 +3,6 @@ package factoryd
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"path"
 	"slices"
@@ -357,9 +356,6 @@ const evidenceOutputCap = 600
 // commit. A head that holds no check of that name is refused, naming the
 // checks the head holds.
 func (r *proofs) checkEvidence(ctx context.Context, t Task, head, name string) (string, error) {
-	if head == "" {
-		return "", errors.New("the card has no head to read a check at")
-	}
 	repo, err := SplitRepo(t.Repository)
 	if err != nil {
 		return "", err
