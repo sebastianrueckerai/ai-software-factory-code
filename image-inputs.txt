@@ -5,10 +5,12 @@
 # Dockerfile copies, which internal/reproducible holds them to. This file is no image's input, as
 # the lists in ci.yml were none: a line changes with its Dockerfile, which
 # is one, and an edit of one line must not move the other images' digests.
-gateway Dockerfile .dockerignore go.mod go.sum cmd internal pins.go upstream-files.txt upstream-images.txt
-sandbox Dockerfile.sandbox .dockerignore go.mod go.sum cmd internal opencode-plugin pins.go upstream-files.txt upstream-images.txt
+# No image reads a test file (.dockerignore leaves them out), so a commit
+# that changes only tests keeps every digest and rolls nothing.
+gateway Dockerfile .dockerignore go.mod go.sum cmd internal pins.go upstream-files.txt upstream-images.txt :(exclude,glob)**/*_test.go
+sandbox Dockerfile.sandbox .dockerignore go.mod go.sum cmd internal opencode-plugin pins.go upstream-files.txt upstream-images.txt :(exclude,glob)**/*_test.go
 # the sandbox's base stage copies nothing from the context
 sandbox-base Dockerfile.sandbox
 # the runner copies nothing from the context
 runner Dockerfile.runner
-fake-provider cmd/fake-provider/Dockerfile .dockerignore go.mod go.sum cmd/fake-provider internal/fakemodel
+fake-provider cmd/fake-provider/Dockerfile .dockerignore go.mod go.sum cmd/fake-provider internal/fakemodel :(exclude,glob)**/*_test.go
