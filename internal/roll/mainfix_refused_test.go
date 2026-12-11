@@ -76,9 +76,8 @@ func TestAFailedJobWhoseLogCannotBeReadIsToldSo(t *testing.T) {
 func TestAFailedStatusOfAnotherRunsJobIsNoLostRunner(t *testing.T) {
 	w := mfNewWorld(t)
 	w.Run("success", w.Commit("one"), mfJob("check", "success", 1, "ok"))
-	red := w.Run("failure", w.Commit("two"), mfJob("check", "failure", 1, mfRunnerLost))
-	other := w.Run("success", w.Commit("three"), mfJob("x", "success", 1, ""))
-	w.F.Edit(func() { other.Status = "failure"; red.Jobs[0].Attempt = 2 })
+	other := w.Run("running", w.Commit("two"), mfJob("x", "running", 1, ""))
+	red := w.Run("failure", w.Commit("three"), mfJob("check", "failure", 2, mfRunnerLost))
 	w.Status(red.CommitSHA, "ci / check (push)", "failure", other, 0)
 	w.Polls(1)
 	pause, _ := w.Pause()
