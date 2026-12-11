@@ -2,12 +2,18 @@ package digest_test
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -132,10 +138,11 @@ func newU4Env(t *testing.T) *u4Env {
 // u4Runner is the world's runner built again with the fake kube, the worker on port.
 func (e *u4Env) u4Runner(t *testing.T, port string) *factoryd.Runner {
 	t.Helper()
-	old := factoryd.SaDirForTest(e.kube.Dir)
+	dir, host, kport := closingKube(t, e.kube)
+	old := factoryd.SaDirForTest(dir)
 	t.Cleanup(func() { factoryd.SaDirForTest(old) })
-	t.Setenv("KUBERNETES_SERVICE_HOST", e.kube.Host)
-	t.Setenv("KUBERNETES_SERVICE_PORT", e.kube.Port)
+	t.Setenv("KUBERNETES_SERVICE_HOST", host)
+	t.Setenv("KUBERNETES_SERVICE_PORT", kport)
 	k, err := factoryd.NewInClusterKube()
 	if err != nil {
 		t.Fatal(err)
@@ -171,6 +178,7 @@ func (e *u4Env) u4Runner(t *testing.T, port string) *factoryd.Runner {
 
 // serveWorker is the pod's worker: POST /size and POST /file read a workspace file.
 func (e *u4Env) serveWorker(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Connection", "close")
 	b, _ := io.ReadAll(r.Body)
 	e.mu.Lock()
 	e.workerIn = append(e.workerIn, r.URL.Path+" "+r.Header.Get("Authorization")+" "+string(b))
@@ -208,6 +216,7 @@ func (e *u4Env) serveWorker(w http.ResponseWriter, r *http.Request) {
 
 // serveWindow is the gateway's GET /v1/window/{alias}.
 func (e *u4Env) serveWindow(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Connection", "close")
 	e.mu.Lock()
 	e.windowSeen = append(e.windowSeen, r.URL.Path+" "+r.Header.Get("Authorization")+" "+r.Header.Get(gateway.HeaderFactoryTask))
 	status, window := e.windowStatus, e.window
@@ -238,4 +247,37 @@ func (e *u4Env) digest(m factoryd.Digester, body string) (int, string) {
 func (e *u4Env) in(taskID, path, ask string) string {
 	b, _ := json.Marshal(map[string]string{"task_id": taskID, "path": path, "ask": ask})
 	return string(b)
+}
+
+// closingKube is a TLS proxy before the fake API server that closes every connection after its response,
+// so a test inside a synctest bubble leaves no idle connection whose goroutine waits on the real network
+// and keeps the bubble's clock from moving. It answers the service-account directory, host and port that
+// point a client at the proxy.
+func closingKube(t *testing.T, k *kubetest.Server) (dir, host, port string) {
+	t.Helper()
+	target, err := url.Parse(k.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	proxy.Transport = &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, DisableKeepAlives: true} // #nosec G402 -- a test proxy to the fake API server
+	proxy.ModifyResponse = func(r *http.Response) error {
+		r.Header.Set("Connection", "close")
+		return nil
+	}
+	srv := httptest.NewTLSServer(proxy)
+	t.Cleanup(srv.Close)
+	dir = t.TempDir()
+	token, err := os.ReadFile(filepath.Join(k.Dir, "token"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
+	for name, b := range map[string][]byte{"token": token, "ca.crt": cert} {
+		if err := os.WriteFile(filepath.Join(dir, name), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	host, port, _ = net.SplitHostPort(srv.Listener.Addr().String())
+	return dir, host, port
 }
