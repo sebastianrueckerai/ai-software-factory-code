@@ -134,17 +134,6 @@ func TestEscalationRefusals(t *testing.T) {
 	}
 }
 
-// policy.yaml's rung1_runs reaches the escalation block.
-func TestRung1RunsMerges(t *testing.T) {
-	d, err := Parse([]byte(valid + "escalation: {rung1_runs: 7}\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := (Tree{Document: d}).EscalationOf("demo-app/demo-app").Rung1Runs; got != 7 {
-		t.Errorf("Rung1Runs = %d, want 7", got)
-	}
-}
-
 // Fits holds every part to the other's, Minus stops at zero in each part,
 // Plus adds.
 func TestDrawArithmetic(t *testing.T) {

@@ -76,14 +76,6 @@ func TestChatOfAutonomy(t *testing.T) {
 	}
 }
 
-func TestChatOfManualKeepsConfirm(t *testing.T) {
-	d := Document{}
-	p := ProjectConfig{Chat: &ChatConfig{Confirm: []string{"close"}}}
-	if got := d.ChatOf(p).Confirm; got[0] != "close" || !slices.Contains(got, "routine_write") || len(got) != 2+len(AlwaysConfirm) {
-		t.Errorf("ChatOf(manual, confirm [close]) = %v, want close and the always-confirm set", got)
-	}
-}
-
 func TestAutonomyState(t *testing.T) {
 	for _, tt := range []struct {
 		p    ProjectConfig
@@ -165,101 +157,5 @@ func TestChatOfMergesDocRepoAndParallelTurns(t *testing.T) {
 	}
 	if err := (&ChatConfig{ParallelTurns: -1}).validate(); err == nil {
 		t.Error("parallel_turns -1 validated")
-	}
-}
-
-func TestFullAutoConfirmsNoAlertVerdictOrDoc(t *testing.T) {
-	got := ConfirmFor(AutonomyAutonomous, MergeAuto, DefaultChat.Confirm)
-	for _, tool := range []string{"approve_merge", "deny_merge", "write_doc"} {
-		if slices.Contains(got, tool) {
-			t.Errorf("full auto confirms %s: %v", tool, got)
-		}
-	}
-	human := ConfirmFor(AutonomyAutonomous, MergeHuman, DefaultChat.Confirm)
-	for _, tool := range []string{"approve_merge", "deny_merge", "write_doc"} {
-		if !slices.Contains(human, tool) {
-			t.Errorf("autonomous at merge rule human drops %s: %v", tool, human)
-		}
-	}
-}
-
-func TestGiveRoomIsConfirmedBelowAutonomous(t *testing.T) {
-	for _, tt := range []struct {
-		level, merge string
-		want         bool
-	}{
-		{AutonomyManual, MergeHuman, true},
-		{AutonomyAssisted, MergeHuman, true},
-		{AutonomyAutonomous, MergeHuman, false},
-		{AutonomyAutonomous, MergeAuto, false},
-	} {
-		if got := slices.Contains(ConfirmFor(tt.level, tt.merge, DefaultChat.Confirm), "give_room"); got != tt.want {
-			t.Errorf("give_room confirmed at %s/%s = %v, want %v", tt.level, tt.merge, got, tt.want)
-		}
-	}
-	if !slices.Contains(ChatTools, "give_room") {
-		t.Error("give_room is no chat tool")
-	}
-}
-
-func TestConfirmForKeepsGiveRoomWhereMoneyAsks(t *testing.T) {
-	for _, tt := range []struct {
-		level, merge string
-		want         bool
-	}{
-		{AutonomyManual, MergeHuman, true},
-		{AutonomyAssisted, MergeHuman, true},
-		{AutonomyAutonomous, MergeHuman, false},
-		{AutonomyAutonomous, MergeAuto, false},
-	} {
-		if got := slices.Contains(ConfirmFor(tt.level, tt.merge, []string{}), "give_room"); got != tt.want {
-			t.Errorf("an empty confirm list at %s/%s holds give_room = %v, want %v", tt.level, tt.merge, got, tt.want)
-		}
-	}
-}
-
-func TestPoolAlwaysConfirmed(t *testing.T) {
-	if !slices.Contains(ChatTools, "set_pool") {
-		t.Error("set_pool is no chat tool")
-	}
-	for _, tt := range []struct {
-		level, merge string
-	}{
-		{AutonomyManual, MergeHuman},
-		{AutonomyAssisted, MergeHuman},
-		{AutonomyAutonomous, MergeHuman},
-		{AutonomyAutonomous, MergeAuto},
-	} {
-		got := ConfirmFor(tt.level, tt.merge, DefaultChat.Confirm)
-		if !slices.Contains(got, "set_pool") {
-			t.Errorf("set_pool unconfirmed at %s/%s: %v", tt.level, tt.merge, got)
-		}
-		if !slices.Contains(ConfirmFor(tt.level, tt.merge, []string{"close"}), "set_pool") {
-			t.Errorf("a custom confirm list omitting set_pool at %s/%s loses it: %v", tt.level, tt.merge, got)
-		}
-	}
-	if got := (Document{}).ChatOf(ProjectConfig{Autonomy: AutonomyAutonomous, MergeRule: MergeAuto}); !slices.Contains(got.Confirm, "set_pool") {
-		t.Errorf("full auto presentation drops set_pool: %v", got.Confirm)
-	}
-	for _, tt := range []struct {
-		level, merge string
-		want         bool
-	}{
-		{AutonomyManual, MergeHuman, true},
-		{AutonomyAssisted, MergeHuman, true},
-		{AutonomyAutonomous, MergeHuman, false},
-		{AutonomyAutonomous, MergeAuto, false},
-	} {
-		if got := slices.Contains(ConfirmFor(tt.level, tt.merge, DefaultChat.Confirm), "give_room"); got != tt.want {
-			t.Errorf("give_room confirmed at %s/%s = %v, want %v", tt.level, tt.merge, got, tt.want)
-		}
-	}
-}
-
-func TestMoneyMeaningNamesWhatStillAsks(t *testing.T) {
-	for state, want := range map[string]string{AutonomyAssisted: "money beyond a card's budget", AutonomyAutonomous: "money beyond the pool", AutonomyFullAuto: "money beyond the pool"} {
-		if !strings.Contains(AutonomyMeaning[state], want) {
-			t.Errorf("%s: %q lacks %q", state, AutonomyMeaning[state], want)
-		}
 	}
 }

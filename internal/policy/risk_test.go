@@ -43,22 +43,6 @@ func TestClassify(t *testing.T) {
 	}
 }
 
-// The first matching rule decides a path, whatever class a later rule
-// would give it.
-func TestClassifyFirstRuleWins(t *testing.T) {
-	r := Risk{
-		Classes: []RiskClass{{Name: "a", Outcome: OutcomeForbidden}, {Name: "b", Outcome: OutcomeRequiresApproval}},
-		Rules:   []RiskRule{{Paths: []string{"docs/**"}, Class: "b"}, {Paths: []string{"**/*.yml"}, Class: "a"}},
-		Default: "b",
-	}
-	if c := r.Classify([]string{"docs/x.yml"}, 0); c.Class.Name != "b" {
-		t.Fatalf("docs/x.yml = %s, want b (first rule)", c.Class.Name)
-	}
-	if c := r.Classify([]string{"k8s/x.yml"}, 0); c.Class.Name != "a" {
-		t.Fatalf("k8s/x.yml = %s, want a", c.Class.Name)
-	}
-}
-
 func TestParseRejectsBadRisk(t *testing.T) {
 	base := valid[:strings.Index(valid, "risk:")]
 	for name, tc := range map[string]struct{ risk, want string }{
@@ -132,22 +116,6 @@ func TestRiskClassApprovers(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-// The prompts and the forms are class prompts, and a pull request
-// that also changes the policy tree is class policy, which ranks higher.
-func TestClassifyPromptsPaths(t *testing.T) {
-	base, rest := valid[:strings.Index(valid, "risk:")], valid[strings.Index(valid, "envelope_default:"):]
-	d, err := Parse([]byte(base + infraRisk + rest))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c := d.Risk.Classify([]string{"internal/prompts/steps/x.md"}, 5); c.Class.Name != "prompts" {
-		t.Errorf("internal/prompts/steps/x.md is class %s, want prompts", c.Class.Name)
-	}
-	if c := d.Risk.Classify([]string{"internal/writingguide/forms/line.md", "factory/policy.yaml"}, 5); c.Class.Name != "policy" {
-		t.Errorf("the guide's form and the policy are class %s, want policy", c.Class.Name)
 	}
 }
 

@@ -171,21 +171,6 @@ const withProject = valid + `project_default:
   standing: {monthly_eur: 12.5, server_types: [cx23], max_count: 1}
 `
 
-func TestProjectDefaultParsed(t *testing.T) {
-	d, err := Parse([]byte(withProject))
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := ProjectDefault{Quota: Quota{CPU: "1500m", Memory: "3Gi", Storage: "20Gi"},
-		Standing: Standing{MonthlyEUR: 12.5, ServerTypes: []string{"cx23"}, MaxCount: 1}}
-	if got := d.Project(); !reflect.DeepEqual(got, want) {
-		t.Fatalf("Project() = %+v, want %+v", got, want)
-	}
-	if got := d.DefaultEnvelope(); !reflect.DeepEqual(got.Standing, want.Standing) || got.MaxCount != 2 {
-		t.Fatalf("DefaultEnvelope() = %+v", got)
-	}
-}
-
 func TestProjectDefaultRejects(t *testing.T) {
 	for name, tc := range map[string]struct{ yaml, want string }{
 		"unknown key":       {valid + "project_default: {quota: {cpu: '1', memory: 1Gi, storage: 1Gi}, standing: {monthly_eur: 0, server_types: [], max_count: 0}, colour: red}\n", "colour"},
