@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -45,7 +46,7 @@ func newProjectalertsRig(t *testing.T, rolls ...factoryd.ProjectRollRecorder) *p
 	if err := pg.SetProjectTokens(ctx, "demo-app", factoryd.ProjectTokens{ReadTokenHash: hash}); err != nil {
 		t.Fatal(err)
 	}
-	if err := pg.SetProjectTokens(ctx, "other", factoryd.ProjectTokens{ReadTokenHash: factoryd.HashToken("other-token")}); err != nil {
+	if err := pg.SetProjectTokens(ctx, "other", factoryd.ProjectTokens{ReadTokenHash: kernel.HashToken("other-token")}); err != nil {
 		t.Fatal(err)
 	}
 	api, kube := newKube(t)
@@ -155,7 +156,7 @@ func TestOnlyTheProjectsReadTokenReadsOnlyItsNamespaces(t *testing.T) {
 		"wrong token":       {"/projects/demo-app/alerts?namespace=demo-staging", wrong, http.StatusUnauthorized},
 		"another project's": {"/projects/demo-app/alerts?namespace=demo-staging", "other-token", http.StatusUnauthorized},
 		"unknown project":   {"/projects/nope/alerts?namespace=demo-staging", r.token, http.StatusUnauthorized},
-		"hash as the token": {"/projects/demo-app/alerts?namespace=demo-staging", factoryd.HashToken(r.token), http.StatusUnauthorized},
+		"hash as the token": {"/projects/demo-app/alerts?namespace=demo-staging", kernel.HashToken(r.token), http.StatusUnauthorized},
 		"no token row":      {"/projects/code/alerts?namespace=factory", r.token, http.StatusUnauthorized},
 		"foreign namespace": {"/projects/demo-app/alerts?namespace=other-ns", r.token, http.StatusForbidden},
 		"factory namespace": {"/projects/demo-app/alerts?namespace=factory", r.token, http.StatusForbidden},

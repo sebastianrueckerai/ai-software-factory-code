@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -34,11 +35,11 @@ type PlatformCardStore interface {
 	PlatformIncidents(ctx context.Context, from, to time.Time, limit int) ([]kube.PlatformIncident, error)
 	// PlatformCards lists the platform cards, every repository's in any
 	// status, newest first.
-	PlatformCards(ctx context.Context) ([]Task, error)
+	PlatformCards(ctx context.Context) ([]kernel.Task, error)
 	// FacePlatformCard writes objective on platform card id and info, with
 	// the moments said of it, on its newest ask, in one transaction.
-	FacePlatformCard(ctx context.Context, id, objective, info string, said Moments) error
-	Task(ctx context.Context, id string) (Task, bool, error)
+	FacePlatformCard(ctx context.Context, id, objective, info string, said kernel.Moments) error
+	Task(ctx context.Context, id string) (kernel.Task, bool, error)
 	// SessionsStartedSince counts the sessions of every card that started
 	// after since.
 	SessionsStartedSince(ctx context.Context, since time.Time) (int, error)
@@ -64,7 +65,7 @@ type PlatformCard struct {
 	Forgejo *Forgejo
 	// Repo is the configuration repository, where a card whose deaths hit
 	// no card files.
-	Repo Repo
+	Repo kernel.Repo
 	// Timeline records the card's card_created; nil records none.
 	Timeline *Timeline
 	// Kube lists the nodes the cluster has.
@@ -77,8 +78,8 @@ func (w *PlatformCard) Check(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	var open *Task
-	var endedCard *Task
+	var open *kernel.Task
+	var endedCard *kernel.Task
 	var ended time.Time
 	for i, c := range cards {
 		switch {
@@ -114,7 +115,7 @@ func (w *PlatformCard) Check(ctx context.Context) error {
 	if open != nil {
 		shown = deaths[:min(len(deaths), platformDeathsShown)]
 	}
-	hit := map[string]Task{}
+	hit := map[string]kernel.Task{}
 	for _, d := range shown {
 		if _, read := hit[d.TaskID]; d.TaskID == "" || read {
 			continue
@@ -124,7 +125,7 @@ func (w *PlatformCard) Check(ctx context.Context) error {
 		}
 	}
 	if open != nil {
-		var said Moments
+		var said kernel.Moments
 		info := platformDeathsInfo(deaths, hit, open.Repository, &said)
 		if face := IssueObjective(platformCardTitle, info); face != open.Objective {
 			return w.Store.FacePlatformCard(ctx, open.ID, face, info, said)
@@ -136,7 +137,7 @@ func (w *PlatformCard) Check(ctx context.Context) error {
 		return err
 	}
 	q := PlatformDeathsQuestion(deaths, hit, repo.String())
-	t := Task{ID: NewTaskID(), RiskClass: "standard", Source: SourcePlatformDeaths, Author: w.Forgejo.BotUser, CreatedAt: w.Now()}
+	t := kernel.Task{ID: kernel.NewTaskID(), RiskClass: "standard", Source: SourcePlatformDeaths, Author: w.Forgejo.BotUser, CreatedAt: w.Now()}
 	got, _, err := FileHumanCard(ctx, w.Store, w.Forgejo, repo, BriefText{Title: q.Ask, Why: q.Why, Body: q.Info}, []string{"human"}, t,
 		HumanAsk{Q: q, By: "factoryd", Asker: SourcePlatformDeaths, Via: ViaFactoryd})
 	if err != nil {
@@ -154,7 +155,7 @@ const platformQuietLead = "No platform death since "
 // its filing, lies at least platformDeathsWindow back and
 // platformDeathsFile sessions started after it, unless the newest ended
 // card closed the same way. It reports whether it closed the card.
-func (w *PlatformCard) closeWhenQuiet(ctx context.Context, card Task, endedCard *Task, deaths []kube.PodDeath) (bool, error) {
+func (w *PlatformCard) closeWhenQuiet(ctx context.Context, card kernel.Task, endedCard *kernel.Task, deaths []kube.PodDeath) (bool, error) {
 	last := card.CreatedAt
 	if len(deaths) > 0 {
 		last = deaths[0].Record.At
@@ -180,8 +181,8 @@ func (w *PlatformCard) closeWhenQuiet(ctx context.Context, card Task, endedCard 
 			}
 		}
 	}
-	var said Moments
-	sentence := fmt.Sprintf("%s%s, while %s started, so the card closes.", platformQuietLead, said.Say(last, LayoutWords), textutil.Plural(n, "session", "sessions"))
+	var said kernel.Moments
+	sentence := fmt.Sprintf("%s%s, while %s started, so the card closes.", platformQuietLead, said.Say(last, kernel.LayoutWords), textutil.Plural(n, "session", "sessions"))
 	if err := w.Timeline.WithdrawAsk(ctx, card, sentence, said); err != nil {
 		return false, err
 	}
@@ -278,23 +279,23 @@ var platformCardTitle = SourceBriefs[SourcePlatformDeaths](BriefFacts{}).Title
 // title with no card, which a filing whose row failed left; else the
 // first of them whose search answered. A repository whose search fails is
 // passed over, and only when every search fails is the filing refused.
-func (w *PlatformCard) fileRepo(ctx context.Context, deaths []kube.PodDeath, hit map[string]Task) (Repo, error) {
-	var repos []Repo
+func (w *PlatformCard) fileRepo(ctx context.Context, deaths []kube.PodDeath, hit map[string]kernel.Task) (kernel.Repo, error) {
+	var repos []kernel.Repo
 	for _, d := range deaths {
 		name := hit[d.TaskID].Repository
-		if name == "" || slices.ContainsFunc(repos, func(r Repo) bool { return r.String() == name }) {
+		if name == "" || slices.ContainsFunc(repos, func(r kernel.Repo) bool { return r.String() == name }) {
 			continue
 		}
-		r, err := SplitRepo(name)
+		r, err := kernel.SplitRepo(name)
 		if err != nil {
-			return Repo{}, err
+			return kernel.Repo{}, err
 		}
 		repos = append(repos, r)
 	}
 	if !slices.Contains(repos, w.Repo) {
 		repos = append(repos, w.Repo)
 	}
-	var readable []Repo
+	var readable []kernel.Repo
 	var errs []error
 	for _, r := range repos {
 		n, err := strandedIssue(ctx, w.Store, w.Forgejo, r, platformCardTitle)
@@ -309,7 +310,7 @@ func (w *PlatformCard) fileRepo(ctx context.Context, deaths []kube.PodDeath, hit
 		}
 	}
 	if len(readable) == 0 {
-		return Repo{}, errors.Join(errs...)
+		return kernel.Repo{}, errors.Join(errs...)
 	}
 	return readable[0], nil
 }
@@ -317,15 +318,15 @@ func (w *PlatformCard) fileRepo(ctx context.Context, deaths []kube.PodDeath, hit
 // PlatformDeathsQuestion is the platform card's ask at its filing over
 // deaths, newest first, on repository repo; hit holds the cards they hit by
 // id. Its story names the deaths' span, which later deaths leave true.
-func PlatformDeathsQuestion(deaths []kube.PodDeath, hit map[string]Task, repo string) HumanQuestion {
+func PlatformDeathsQuestion(deaths []kube.PodDeath, hit map[string]kernel.Task, repo string) HumanQuestion {
 	b := SourceBriefs[SourcePlatformDeaths](BriefFacts{})
 	q := HumanQuestion{Ask: b.Title, Why: b.Why, Choices: choices(ActClose+"/"+variantNoted, KeyPark)}
 	q.Info = platformDeathsInfo(deaths, hit, repo, &q.Moments)
 	if len(deaths) > 0 {
 		newest, oldest := deaths[0].Record.At, deaths[len(deaths)-1].Record.At
-		span := "at " + q.Moments.Say(newest, LayoutDay)
-		if (Moment{At: oldest, Layout: LayoutDay}).Words() != (Moment{At: newest, Layout: LayoutDay}).Words() {
-			span = "between " + q.Moments.Say(oldest, LayoutDay) + " and " + q.Moments.Say(newest, LayoutDay)
+		span := "at " + q.Moments.Say(newest, kernel.LayoutDay)
+		if (kernel.Moment{At: oldest, Layout: kernel.LayoutDay}).Words() != (kernel.Moment{At: newest, Layout: kernel.LayoutDay}).Words() {
+			span = "between " + q.Moments.Say(oldest, kernel.LayoutDay) + " and " + q.Moments.Say(newest, kernel.LayoutDay)
 		}
 		q.Happened = "The platform ended the factory's work " + textutil.Plural(len(deaths), "time", "times") + " " + span + "."
 	}
@@ -335,7 +336,7 @@ func PlatformDeathsQuestion(deaths []kube.PodDeath, hit map[string]Task, repo st
 // platformDeathsInfo is the platform card's face on repository repo: the
 // count of deaths and the newest platformDeathsShown, one a line, the
 // instants it names kept in said.
-func platformDeathsInfo(deaths []kube.PodDeath, hit map[string]Task, repo string, said *Moments) string {
+func platformDeathsInfo(deaths []kube.PodDeath, hit map[string]kernel.Task, repo string, said *kernel.Moments) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "The platform ended the factory's work %s, newest first:\n\n", textutil.Plural(len(deaths), "time", "times"))
 	for _, d := range deaths[:min(len(deaths), platformDeathsShown)] {
@@ -352,7 +353,7 @@ func platformDeathsInfo(deaths []kube.PodDeath, hit map[string]Task, repo string
 // platformDeathLine is death d as the card on repository repo lists it,
 // its time kept in said; card is the card it hit, a card of another
 // repository named with its repository.
-func platformDeathLine(d kube.PodDeath, card Task, repo string, said *Moments) string {
+func platformDeathLine(d kube.PodDeath, card kernel.Task, repo string, said *kernel.Moments) string {
 	who := "a CI job"
 	if d.Kind != "ci" {
 		switch {
@@ -367,7 +368,7 @@ func platformDeathLine(d kube.PodDeath, card Task, repo string, said *Moments) s
 			who = "a gate of " + who
 		}
 	}
-	return said.Say(d.Record.At, LayoutDay) + ", " + who + ": " + platformCause(d.Record)
+	return said.Say(d.Record.At, kernel.LayoutDay) + ", " + who + ": " + platformCause(d.Record)
 }
 
 // platformCause is what ended the pod, on its node when the record names
@@ -381,14 +382,14 @@ func platformCause(r kube.DeathRecord) string {
 
 // PlatformCards lists the platform cards, every repository's in any
 // status, newest first.
-func (s *ladderStore) PlatformCards(ctx context.Context) ([]Task, error) {
+func (s *ladderStore) PlatformCards(ctx context.Context) ([]kernel.Task, error) {
 	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks WHERE source = $1 ORDER BY created_at DESC, id DESC`, SourcePlatformDeaths)
 }
 
 // FacePlatformCard writes objective on platform card id and info on the
 // card's newest ask of its own, with the moments said of info, in one
 // transaction. A card that is no platform card is ErrNotFound.
-func (s *ladderStore) FacePlatformCard(ctx context.Context, id, objective, info string, said Moments) error {
+func (s *ladderStore) FacePlatformCard(ctx context.Context, id, objective, info string, said kernel.Moments) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err

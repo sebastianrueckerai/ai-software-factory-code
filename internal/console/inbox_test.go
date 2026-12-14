@@ -11,6 +11,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // Every birth kind the factory writes has its inbox rule, every rule
@@ -68,7 +69,7 @@ func TestWakeNotesFoldToOneLine(t *testing.T) {
 	} {
 		r, chat, _ := newChatRig(t)
 		ck, _ := r.loggedIn(t)
-		r.tasks.set("", factoryd.Task{ID: "t-g", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 2084,
+		r.tasks.set("", kernel.Task{ID: "t-g", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 2084,
 			Objective: "Build the criteria gate"})
 		rows := append([]factoryd.ChatMessage{{Role: "user", BirthKind: factoryd.EventCaseClimbed, Content: note, Cards: []string{"t-g"}}}, c.reply...)
 		inboxRows(t, chat, "sebastian", rows...)
@@ -95,8 +96,8 @@ func TestAWakeOnCardsPastItsLineCountsThem(t *testing.T) {
 	r, chat, _ := newChatRig(t)
 	ck, _ := r.loggedIn(t)
 	long := strings.Repeat("Build the criteria gate and its ledger ", 3) // 117 characters
-	r.tasks.set("", factoryd.Task{ID: "t-g", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 2084, Objective: long},
-		factoryd.Task{ID: "t-h", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 2085, Objective: long})
+	r.tasks.set("", kernel.Task{ID: "t-g", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 2084, Objective: long},
+		kernel.Task{ID: "t-h", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 2085, Objective: long})
 	inboxRows(t, chat, "sebastian", factoryd.ChatMessage{Role: "user", BirthKind: factoryd.WakeAsk, Content: "Wake: 2 asks wait for a human: #2084, #2085.", Cards: []string{"t-g", "t-h"}},
 		factoryd.ChatMessage{Role: "assistant", Content: "Both wait for a human's call."})
 	inbox, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
@@ -156,10 +157,10 @@ func TestTheInboxSaysWhatTheCardAsks(t *testing.T) {
 			t.Fatal(err)
 		}
 		c.Facts["kind"], c.Facts["problem"] = fx.Approval.Kind, c.Problem
-		e := factoryd.Event{Kind: factoryd.EventApprovalRequested, TaskID: fx.Task.ID, Repository: fx.Task.Repository, Detail: c.Facts}
+		e := kernel.Event{Kind: factoryd.EventApprovalRequested, TaskID: fx.Task.ID, Repository: fx.Task.Repository, Detail: c.Facts}
 		// a request pokes nobody: its case's face does, with the ask row it
 		// writes as the case reaches the human
-		if m, ok := factoryd.PokeOf(e, fx.Task, factoryd.Task{}); ok {
+		if m, ok := factoryd.PokeOf(e, fx.Task, kernel.Task{}); ok {
 			t.Errorf("%s/%s: the request's own row pokes with %q", fx.Group, fx.Kind, m.Content)
 		}
 		if fx.Ask == nil {
@@ -168,8 +169,8 @@ func TestTheInboxSaysWhatTheCardAsks(t *testing.T) {
 			}
 			continue
 		}
-		e = factoryd.Event{Kind: factoryd.EventQuestionAsked, TaskID: fx.Task.ID, Repository: fx.Task.Repository, Detail: fx.Ask.Detail}
-		m, ok := factoryd.PokeOf(e, fx.Task, factoryd.Task{})
+		e = kernel.Event{Kind: factoryd.EventQuestionAsked, TaskID: fx.Task.ID, Repository: fx.Task.Repository, Detail: fx.Ask.Detail}
+		m, ok := factoryd.PokeOf(e, fx.Task, kernel.Task{})
 		if !ok {
 			continue
 		}
@@ -194,18 +195,18 @@ func TestTheInboxSaysWhatTheCardAsks(t *testing.T) {
 func TestEveryInboxMessageFitsItsBound(t *testing.T) {
 	n := 0
 	for _, fx := range facefixtures.All() {
-		var events []factoryd.Event
+		var events []kernel.Event
 		if fx.Approval != nil {
 			row, err := factoryd.RequestRow(*fx.Approval)
 			if err != nil {
 				t.Fatal(err)
 			}
-			events = append(events, factoryd.Event{Kind: factoryd.EventApprovalRequested, Detail: row})
+			events = append(events, kernel.Event{Kind: factoryd.EventApprovalRequested, Detail: row})
 		}
 		if fx.Ask != nil {
-			events = append(events, factoryd.Event{Kind: factoryd.EventQuestionAsked, Detail: fx.Ask.Detail})
+			events = append(events, kernel.Event{Kind: factoryd.EventQuestionAsked, Detail: fx.Ask.Detail})
 		}
-		var parent factoryd.Task
+		var parent kernel.Task
 		if fx.Parent != nil {
 			parent = *fx.Parent
 		}

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -29,7 +30,7 @@ func (w *g2Signals) Signal(_ context.Context, taskID, name string, sig factoryd.
 
 func g2Event(t *testing.T, r *rig, kind string, detail map[string]any) {
 	t.Helper()
-	if _, err := r.pg.Record(t.Context(), factoryd.Event{TaskID: r.task, Repository: repoFull, Kind: kind, Detail: detail}); err != nil {
+	if _, err := r.pg.Record(t.Context(), kernel.Event{TaskID: r.task, Repository: repoFull, Kind: kind, Detail: detail}); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -52,22 +53,22 @@ func TestCardFaceTitle(t *testing.T) {
 	ck, _ := r.loggedIn(t)
 	for _, tc := range []struct {
 		name string
-		task factoryd.Task
+		task kernel.Task
 		want string
 	}{
-		{"plan key", factoryd.Task{PlanKey: "web-pages", Objective: "Build the pages. All of them."}, "Build the pages. All of them."},
-		{"no full stop, a long body first sentence", factoryd.Task{Objective: factoryd.IssueObjective("Merge approval only on a green staged head",
+		{"plan key", kernel.Task{PlanKey: "web-pages", Objective: "Build the pages. All of them."}, "Build the pages. All of them."},
+		{"no full stop, a long body first sentence", kernel.Task{Objective: factoryd.IssueObjective("Merge approval only on a green staged head",
 			"A merge approval request reaches the merge gate after its checks pass, and the approver should see a green staged head before approving it.")}, "Merge approval only on a green staged head"},
-		{"an internal full stop keeps the whole title", factoryd.Task{Objective: factoryd.IssueObjective("Fix the cache. It drops entries.", "Then update the tests.")}, "Fix the cache. It drops entries."},
-		{"a final full stop keeps the title", factoryd.Task{Objective: factoryd.IssueObjective("Fix the cache.", "Then update the tests.")}, "Fix the cache."},
-		{"an objective with no body", factoryd.Task{Objective: factoryd.IssueObjective("Speed up the board", "")}, "Speed up the board"},
-		{"a path keeps its dot", factoryd.Task{Objective: "Fix internal/console/board.go so it renders"}, "Fix internal/console/board.go so it renders"},
-		{"a version keeps its dot", factoryd.Task{Objective: "Bump to v1.2 and release"}, "Bump to v1.2 and release"},
-		{"lines joined", factoryd.Task{Objective: "Fix the\ncache"}, "Fix the cache"},
-		{"a hidden comment shows on no face", factoryd.Task{Objective: factoryd.IssueObjective("Fix the cache <!-- later --> now", "Then the tests.")}, "Fix the cache now"},
-		{"80 runes", factoryd.Task{Objective: strings.Repeat("é", 80)}, strings.Repeat("é", 80)},
-		{"over 80 runes, whole", factoryd.Task{Objective: strings.Repeat("abcdefghij ", 10)}, strings.TrimSuffix(strings.Repeat("abcdefghij ", 10), " ")},
-		{"over 80 runes, one word", factoryd.Task{Objective: strings.Repeat("é", 81)}, strings.Repeat("é", 81)},
+		{"an internal full stop keeps the whole title", kernel.Task{Objective: factoryd.IssueObjective("Fix the cache. It drops entries.", "Then update the tests.")}, "Fix the cache. It drops entries."},
+		{"a final full stop keeps the title", kernel.Task{Objective: factoryd.IssueObjective("Fix the cache.", "Then update the tests.")}, "Fix the cache."},
+		{"an objective with no body", kernel.Task{Objective: factoryd.IssueObjective("Speed up the board", "")}, "Speed up the board"},
+		{"a path keeps its dot", kernel.Task{Objective: "Fix internal/console/board.go so it renders"}, "Fix internal/console/board.go so it renders"},
+		{"a version keeps its dot", kernel.Task{Objective: "Bump to v1.2 and release"}, "Bump to v1.2 and release"},
+		{"lines joined", kernel.Task{Objective: "Fix the\ncache"}, "Fix the cache"},
+		{"a hidden comment shows on no face", kernel.Task{Objective: factoryd.IssueObjective("Fix the cache <!-- later --> now", "Then the tests.")}, "Fix the cache now"},
+		{"80 runes", kernel.Task{Objective: strings.Repeat("é", 80)}, strings.Repeat("é", 80)},
+		{"over 80 runes, whole", kernel.Task{Objective: strings.Repeat("abcdefghij ", 10)}, strings.TrimSuffix(strings.Repeat("abcdefghij ", 10), " ")},
+		{"over 80 runes, one word", kernel.Task{Objective: strings.Repeat("é", 81)}, strings.Repeat("é", 81)},
 	} {
 		tc.task.ID, tc.task.Kind, tc.task.Status, tc.task.Repository = "t-1", "agent", "running", "sf/code"
 		r.tasks.set("", tc.task)
@@ -96,7 +97,7 @@ func TestCardFacePillPerStatus(t *testing.T) {
 		"failed":         `<p class="foot"><span class="it st">failed</span>`,
 		"closed":         `<p class="foot"><span class="it st">closed</span>`,
 	} {
-		r.tasks.set("", factoryd.Task{ID: "t-1", Kind: "agent", Status: status, Track: "direct", Repository: "sf/code", Objective: "work"})
+		r.tasks.set("", kernel.Task{ID: "t-1", Kind: "agent", Status: status, Track: "direct", Repository: "sf/code", Objective: "work"})
 		body := r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck).Body.String()
 		face := faceOf(t, body, "t-1")
 		if status == "waiting-human" || status == "waiting-poster" {
@@ -115,10 +116,10 @@ func TestCardFaceSpend(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
 	r.tasks.set("",
-		factoryd.Task{ID: "t-low", Kind: "agent", Status: "running", Repository: "sf/code", Objective: "low", BudgetEUR: 10, SpentEUR: 7.99},
-		factoryd.Task{ID: "t-at", Kind: "agent", Status: "running", Repository: "sf/code", Objective: "at 80", BudgetEUR: 10, SpentEUR: 8},
-		factoryd.Task{ID: "t-cents", Kind: "agent", Status: "running", Repository: "sf/code", Objective: "at 80 in floats", BudgetEUR: 3, SpentEUR: 2.4},
-		factoryd.Task{ID: "t-none", Kind: "agent", Status: "running", Repository: "sf/code", Objective: "no budget"})
+		kernel.Task{ID: "t-low", Kind: "agent", Status: "running", Repository: "sf/code", Objective: "low", BudgetEUR: 10, SpentEUR: 7.99},
+		kernel.Task{ID: "t-at", Kind: "agent", Status: "running", Repository: "sf/code", Objective: "at 80", BudgetEUR: 10, SpentEUR: 8},
+		kernel.Task{ID: "t-cents", Kind: "agent", Status: "running", Repository: "sf/code", Objective: "at 80 in floats", BudgetEUR: 3, SpentEUR: 2.4},
+		kernel.Task{ID: "t-none", Kind: "agent", Status: "running", Repository: "sf/code", Objective: "no budget"})
 	body := r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck).Body.String()
 	const near = `<span class="it flag">⚠ near its budget</span>`
 	for _, id := range []string{"t-at", "t-cents"} {
@@ -141,7 +142,7 @@ func TestCardFaceSpend(t *testing.T) {
 // percent, over it.
 func TestNearBudgetNetsHolds(t *testing.T) {
 	r := newRig(t)
-	held := factoryd.Task{ID: "t-held", Kind: "agent", Status: "running", Repository: "sf/code", BudgetEUR: 5, SpentEUR: 3.8, HeldEUR: 0.4}
+	held := kernel.Task{ID: "t-held", Kind: "agent", Status: "running", Repository: "sf/code", BudgetEUR: 5, SpentEUR: 3.8, HeldEUR: 0.4}
 	settled := held
 	settled.ID, settled.HeldEUR = "t-settled", 0
 	if !r.c.card(held).NearBudget {
@@ -157,7 +158,7 @@ func TestNearBudgetNetsHolds(t *testing.T) {
 // on the opened card's head, and its life shows 4.90 spent.
 func TestBoardLeftNetsHolds(t *testing.T) {
 	r := fundRig(t)
-	r.tasks.set("", factoryd.Task{ID: "t-e", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 13, Objective: "Use a replica?",
+	r.tasks.set("", kernel.Task{ID: "t-e", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 13, Objective: "Use a replica?",
 		BudgetEUR: 5, SpentEUR: 4.5, HeldEUR: 0.4, ModelAlias: "factory/small"})
 	ck, _ := r.loggedIn(t)
 	body := r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck).Body.String()
@@ -178,8 +179,8 @@ func TestCardFaceCalls(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
 	r.tasks.set("",
-		factoryd.Task{ID: "t-calls", Kind: "agent", Status: "running", Repository: "sf/code", Objective: "calls", BudgetEUR: 5, SpentEUR: 1.2},
-		factoryd.Task{ID: "t-none", Kind: "agent", Status: "running", Repository: "sf/code", Objective: "no calls", BudgetEUR: 5, SpentEUR: 1.2})
+		kernel.Task{ID: "t-calls", Kind: "agent", Status: "running", Repository: "sf/code", Objective: "calls", BudgetEUR: 5, SpentEUR: 1.2},
+		kernel.Task{ID: "t-none", Kind: "agent", Status: "running", Repository: "sf/code", Objective: "no calls", BudgetEUR: 5, SpentEUR: 1.2})
 	r.ledger.calls = map[string][]policy.ModelCall{
 		"t-calls": {
 			{Ref: "small", EUR: 0.0180, Usage: policy.Usage{PromptTokens: 70000, CachedTokens: 66000, OutputTokens: 1200}},
@@ -205,13 +206,13 @@ func TestCardFaceChips(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
 	r.tasks.tasks = []factoryd.BoardTask{
-		{Task: factoryd.Task{ID: "t-bare", Kind: "agent", Status: "running", Repository: "sf/code", Objective: "bare", CreatedAt: time.Now()}},
-		{Task: factoryd.Task{ID: "t-full", Kind: "agent", Status: "running", Track: "direct", Repository: "sf/code", Objective: "full",
+		{Task: kernel.Task{ID: "t-bare", Kind: "agent", Status: "running", Repository: "sf/code", Objective: "bare", CreatedAt: time.Now()}},
+		{Task: kernel.Task{ID: "t-full", Kind: "agent", Status: "running", Track: "direct", Repository: "sf/code", Objective: "full",
 			ModelAlias: "small"}, Dependencies: []factoryd.DepFact{{Issue: 3, Status: "queued"}, {Issue: 5, Status: "queued"}}},
-		{Task: factoryd.Task{ID: "t-blocked", Kind: "agent", Status: "queued", Track: "direct", Repository: "sf/code", Objective: "blocked"},
+		{Task: kernel.Task{ID: "t-blocked", Kind: "agent", Status: "queued", Track: "direct", Repository: "sf/code", Objective: "blocked"},
 			Dependencies: []factoryd.DepFact{{Issue: 3, Status: "queued"}, {Issue: 5, Status: "queued"}}},
-		{Task: factoryd.Task{ID: "t-free", Kind: "agent", Status: "queued", Track: "direct", Repository: "sf/code", Objective: "deps done"}},
-		{Task: factoryd.Task{ID: "t-wait", Kind: "agent", Status: "waiting-deps", Track: "direct", Repository: "sf/code", Objective: "waits"},
+		{Task: kernel.Task{ID: "t-free", Kind: "agent", Status: "queued", Track: "direct", Repository: "sf/code", Objective: "deps done"}},
+		{Task: kernel.Task{ID: "t-wait", Kind: "agent", Status: "waiting-deps", Track: "direct", Repository: "sf/code", Objective: "waits"},
 			WaitingOn: "#7", Dependencies: []factoryd.DepFact{{Issue: 7, Status: "queued"}}},
 	}
 	body := r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck).Body.String()
@@ -241,9 +242,9 @@ func TestPlanChildChipCarriesTheName(t *testing.T) {
 	withLinkshort(r)
 	ck, _ := r.loggedIn(t)
 	r.tasks.tasks = []factoryd.BoardTask{
-		{Task: factoryd.Task{ID: "t-plan", Kind: "agent", Status: "running", Track: "plan", Process: "spec", Objective: "Link shortener",
+		{Task: kernel.Task{ID: "t-plan", Kind: "agent", Status: "running", Track: "plan", Process: "spec", Objective: "Link shortener",
 			Repository: "linkshort/linkshort", IssueNumber: 1}},
-		{Task: factoryd.Task{ID: "t-c4", Kind: "agent", Status: "running", Track: "direct", Process: "spec", Objective: "Links API",
+		{Task: kernel.Task{ID: "t-c4", Kind: "agent", Status: "running", Track: "direct", Process: "spec", Objective: "Links API",
 			Repository: "linkshort/linkshort", IssueNumber: 4, Source: factoryd.SourcePlan, Parent: "t-plan", PlanKey: "links-api"}},
 	}
 	r.tasks.plans = map[string][]factoryd.PlanRevision{"t-plan": {planRevision("t-plan", 1, "sha-1")}}
@@ -300,10 +301,10 @@ func TestCardFaceChecks(t *testing.T) {
 	r.objects["sessions/t-skip/timeline.jsonl"] = []byte(`{"step":"checks","state":"success","jobs":[{"name":"test","status":"success"},{"name":"docs","status":"skipped"},{"name":"vet","status":"success"}]}
 `)
 	r.tasks.set("",
-		factoryd.Task{ID: "t-pr", Kind: "agent", Status: "in-review", Repository: "sf/code", Objective: "a pr", PRNumber: 4},
-		factoryd.Task{ID: "t-done", Kind: "agent", Status: "done", Repository: "sf/code", Objective: "merged", PRNumber: 5},
-		factoryd.Task{ID: "t-nopr", Kind: "agent", Status: "running", Repository: "sf/code", Objective: "no pr yet"},
-		factoryd.Task{ID: "t-skip", Kind: "agent", Status: "in-review", Repository: "sf/code", Objective: "a skipped job", PRNumber: 6})
+		kernel.Task{ID: "t-pr", Kind: "agent", Status: "in-review", Repository: "sf/code", Objective: "a pr", PRNumber: 4},
+		kernel.Task{ID: "t-done", Kind: "agent", Status: "done", Repository: "sf/code", Objective: "merged", PRNumber: 5},
+		kernel.Task{ID: "t-nopr", Kind: "agent", Status: "running", Repository: "sf/code", Objective: "no pr yet"},
+		kernel.Task{ID: "t-skip", Kind: "agent", Status: "in-review", Repository: "sf/code", Objective: "a skipped job", PRNumber: 6})
 	body := r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck).Body.String()
 	if face := faceOf(t, body, "t-pr"); !strings.Contains(face, `<span class="it">2/3 checks</span>`) {
 		t.Errorf("the card in review lacks 2/3 checks:\n%s", face)
@@ -336,9 +337,9 @@ func TestCardFaceChecksNameTheHeadTheyJudged(t *testing.T) {
 	r.objects["sessions/t-caught-up/timeline.jsonl"] = []byte(start + "\n" + push("aaa") + "\n" + fiveOf("aaa") + "\n" + push("bbb") + "\n" + fiveOf("bbb") + "\n")
 	r.objects["sessions/t-no-push/timeline.jsonl"] = []byte(start + "\n" + fiveOf("aaa") + "\n")
 	r.tasks.set("",
-		factoryd.Task{ID: "t-stale", Kind: "agent", Status: "in-review", Repository: "sf/code", Objective: "a newer push", PRNumber: 4},
-		factoryd.Task{ID: "t-caught-up", Kind: "agent", Status: "in-review", Repository: "sf/code", Objective: "checked again", PRNumber: 5},
-		factoryd.Task{ID: "t-no-push", Kind: "agent", Status: "in-review", Repository: "sf/code", Objective: "checks only", PRNumber: 6})
+		kernel.Task{ID: "t-stale", Kind: "agent", Status: "in-review", Repository: "sf/code", Objective: "a newer push", PRNumber: 4},
+		kernel.Task{ID: "t-caught-up", Kind: "agent", Status: "in-review", Repository: "sf/code", Objective: "checked again", PRNumber: 5},
+		kernel.Task{ID: "t-no-push", Kind: "agent", Status: "in-review", Repository: "sf/code", Objective: "checks only", PRNumber: 6})
 	body := r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck).Body.String()
 	if face := faceOf(t, body, "t-stale"); strings.Contains(face, "checks</span>") {
 		t.Errorf("a push the checks never ran on still wears their counts:\n%s", face)
@@ -364,7 +365,7 @@ func TestCardFaceAttemptBesideTheGateClock(t *testing.T) {
 {"step":"session_start","attempt":3}`
 	r.objects["sessions/t-gate/timeline.jsonl"] = []byte(attempts)
 	since := time.Now().Add(-(25*time.Minute + 30*time.Second))
-	r.tasks.set("", factoryd.Task{ID: "t-gate", Kind: "agent", Status: "in-review", Repository: "sf/code", Objective: "at the gate", PRNumber: 4,
+	r.tasks.set("", kernel.Task{ID: "t-gate", Kind: "agent", Status: "in-review", Repository: "sf/code", Objective: "at the gate", PRNumber: 4,
 		CreatedAt: since, Gate: factoryd.GateChecks, GateSince: &since})
 	body := r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck).Body.String()
 	want := `<span class="it"><span class="st st-review"><i class="dot" aria-hidden="true"></i>verifying</span> 25 min</span>`
@@ -396,7 +397,7 @@ func TestCardFaceChecksCached(t *testing.T) {
 	r.c.cfg.Timelines = objects
 	key := "sessions/t-pr/timeline.jsonl"
 	r.objects[key] = []byte(`{"step":"checks","state":"success","jobs":[{"name":"test","status":"success"}]}` + "\n")
-	r.tasks.set("", factoryd.Task{ID: "t-pr", Kind: "agent", Status: "in-review", Repository: "sf/code", Objective: "a pr", PRNumber: 4})
+	r.tasks.set("", kernel.Task{ID: "t-pr", Kind: "agent", Status: "in-review", Repository: "sf/code", Objective: "a pr", PRNumber: 4})
 	render := func(wantReads int) {
 		t.Helper()
 		body := r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck).Body.String()
@@ -423,7 +424,7 @@ func TestCardFaceChecksCached(t *testing.T) {
 func TestEscalatedCardRepeatsNoID(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
-	r.tasks.set("The agent asks: which region?", factoryd.Task{ID: "t-e", Kind: "agent", Status: "waiting-human", Repository: "sf/code",
+	r.tasks.set("The agent asks: which region?", kernel.Task{ID: "t-e", Kind: "agent", Status: "waiting-human", Repository: "sf/code",
 		IssueNumber: 13, Objective: "asks"})
 	body := r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck).Body.String()
 	if n := strings.Count(body, `data-card="t-e"`); n != 1 {
@@ -465,7 +466,7 @@ func TestCardFaceCSS(t *testing.T) {
 	r := newRig(t)
 	css := r.do(httptest.NewRequest(http.MethodGet, "/static/console.css", nil)).Body.String()
 	nested := strings.Index(css, ".card .card {")
-	for _, accent := range factoryd.Accents {
+	for _, accent := range kernel.Accents {
 		if edge := strings.Index(css, ".face.edge-"+accent+" {"); edge < nested {
 			t.Errorf(".face.edge-%s at %d, not after .card .card at %d", accent, edge, nested)
 		}
@@ -490,8 +491,8 @@ func TestCardFaceAccent(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
 	r.tasks.set("",
-		factoryd.Task{ID: "t-teal", Kind: "agent", Status: "running", Repository: "sf/code", Objective: "teal work", Accent: "teal", CreatedAt: time.Now()},
-		factoryd.Task{ID: "t-none", Kind: "agent", Status: "running", Repository: "sf/code", Objective: "plain work", CreatedAt: time.Now()})
+		kernel.Task{ID: "t-teal", Kind: "agent", Status: "running", Repository: "sf/code", Objective: "teal work", Accent: "teal", CreatedAt: time.Now()},
+		kernel.Task{ID: "t-none", Kind: "agent", Status: "running", Repository: "sf/code", Objective: "plain work", CreatedAt: time.Now()})
 	body := r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck).Body.String()
 	teal := faceOf(t, body, "t-teal")
 	if !strings.HasPrefix(teal, `<article class="card face edge-teal" data-card="t-teal" `) ||
@@ -511,18 +512,18 @@ func TestCardFaceStaleRing(t *testing.T) {
 	ck, _ := r.loggedIn(t)
 	old, recent := time.Now().Add(-45*time.Minute), time.Now().Add(-5*time.Minute)
 	r.tasks.set("",
-		factoryd.Task{ID: "t-quiet", Kind: "agent", Status: "running", Repository: "sf/code", Objective: "quiet", CreatedAt: old},
-		factoryd.Task{ID: "t-silent", Kind: "agent", Status: "running", Repository: "sf/code", Objective: "silent", CreatedAt: old},
-		factoryd.Task{ID: "t-busy", Kind: "agent", Status: "running", Repository: "sf/code", Objective: "busy", CreatedAt: old},
-		factoryd.Task{ID: "t-new", Kind: "agent", Status: "queued", Track: "direct", Repository: "sf/code", Objective: "never moved", CreatedAt: old},
-		factoryd.Task{ID: "t-done", Kind: "agent", Status: "done", Repository: "sf/code", Objective: "done", CreatedAt: old})
+		kernel.Task{ID: "t-quiet", Kind: "agent", Status: "running", Repository: "sf/code", Objective: "quiet", CreatedAt: old},
+		kernel.Task{ID: "t-silent", Kind: "agent", Status: "running", Repository: "sf/code", Objective: "silent", CreatedAt: old},
+		kernel.Task{ID: "t-busy", Kind: "agent", Status: "running", Repository: "sf/code", Objective: "busy", CreatedAt: old},
+		kernel.Task{ID: "t-new", Kind: "agent", Status: "queued", Track: "direct", Repository: "sf/code", Objective: "never moved", CreatedAt: old},
+		kernel.Task{ID: "t-done", Kind: "agent", Status: "done", Repository: "sf/code", Objective: "done", CreatedAt: old})
 	for id, at := range map[string]time.Time{"t-quiet": old, "t-busy": recent, "t-done": old, "t-new": old} {
-		if _, err := ev.Record(context.Background(), factoryd.Event{Repository: "sf/code", TaskID: id, Kind: factoryd.EventCardRetried,
+		if _, err := ev.Record(context.Background(), kernel.Event{Repository: "sf/code", TaskID: id, Kind: factoryd.EventCardRetried,
 			Actor: "sebastian", Via: factoryd.ViaButton, At: at}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-ask", Kind: "agent", Status: "waiting-human",
+	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-ask", Kind: "agent", Status: "waiting-human",
 		Repository: "sf/code", Objective: "asks", CreatedAt: old}, Escalation: "The agent asks: which region?\nthe details"})
 	body := r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck).Body.String()
 	// a quiet running card wears the ring, its mark in its band, and the
@@ -550,10 +551,10 @@ func TestCardFaceStaleRingReadsTheTimeline(t *testing.T) {
 	ck, _ := r.loggedIn(t)
 	old := time.Now().Add(-45 * time.Minute)
 	r.tasks.set("",
-		factoryd.Task{ID: "t-live", Kind: "agent", Status: "running", Repository: "sf/code", Objective: "live session", CreatedAt: old},
-		factoryd.Task{ID: "t-dead", Kind: "agent", Status: "running", Repository: "sf/code", Objective: "dead workflow", CreatedAt: old})
+		kernel.Task{ID: "t-live", Kind: "agent", Status: "running", Repository: "sf/code", Objective: "live session", CreatedAt: old},
+		kernel.Task{ID: "t-dead", Kind: "agent", Status: "running", Repository: "sf/code", Objective: "dead workflow", CreatedAt: old})
 	for _, id := range []string{"t-live", "t-dead"} {
-		if _, err := ev.Record(context.Background(), factoryd.Event{Repository: "sf/code", TaskID: id, Kind: factoryd.EventCardRetried,
+		if _, err := ev.Record(context.Background(), kernel.Event{Repository: "sf/code", TaskID: id, Kind: factoryd.EventCardRetried,
 			Actor: "sebastian", Via: factoryd.ViaButton, At: old}); err != nil {
 			t.Fatal(err)
 		}
@@ -586,10 +587,10 @@ func TestCardFaceWaitingReason(t *testing.T) {
 	r, ev := newRigWithEvents(t)
 	ck, _ := r.loggedIn(t)
 	r.tasks.set(factoryd.AgentAsks+"use a replica or a shard?",
-		factoryd.Task{ID: "t-e", Kind: "agent", Status: "waiting-human", Repository: "sf/code", Objective: "add the feed", IssueNumber: 12})
+		kernel.Task{ID: "t-e", Kind: "agent", Status: "waiting-human", Repository: "sf/code", Objective: "add the feed", IssueNumber: 12})
 	r.openCases = map[string][]factoryd.Case{"t-e": {{ID: 1, TaskID: "t-e", Kind: factoryd.CaseAgentEscalate, Status: factoryd.CaseAtHuman, Problem: "use a replica or a shard?",
 		Facts: map[string]any{factoryd.FactAsked: factoryd.AskFacts{Question: "use a replica or a shard?"}}}}}
-	if _, err := ev.Record(context.Background(), factoryd.Event{Repository: "sf/code", TaskID: "t-e", Kind: factoryd.EventCardRetried,
+	if _, err := ev.Record(context.Background(), kernel.Event{Repository: "sf/code", TaskID: "t-e", Kind: factoryd.EventCardRetried,
 		Actor: "sebastian", Via: factoryd.ViaButton, At: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
@@ -687,7 +688,7 @@ func TestThemeOnHTMLAndToggleServed(t *testing.T) {
 func TestBriefPost(t *testing.T) {
 	r, ev := newRigWithEvents(t)
 	ck, s := r.loggedIn(t)
-	r.tasks.set("", factoryd.Task{ID: "t-1", Kind: "agent", Status: "queued", Repository: "sf/code", Objective: "Fix the cache. Then the tests.",
+	r.tasks.set("", kernel.Task{ID: "t-1", Kind: "agent", Status: "queued", Repository: "sf/code", Objective: "Fix the cache. Then the tests.",
 		IssueNumber: 1, BriefUnchecked: true})
 	const mark = `<span class="it unchecked">brief not checked</span>`
 	if face := faceOf(t, r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck).Body.String(), "t-1"); !strings.Contains(face, mark) {
@@ -697,7 +698,7 @@ func TestBriefPost(t *testing.T) {
 		return r.do(post("/tasks/t-1/resolve", url.Values{"csrf": {s.csrf}, "action": {"edit_brief"}, "edit_brief.title": {"Fix the cache. Then the tests."},
 			"edit_brief.why": {why}, "edit_brief.summary": {summary}}), ck)
 	}
-	stored := func() factoryd.Task {
+	stored := func() kernel.Task {
 		k, _, _ := r.tasks.Task(t.Context(), "t-1")
 		return k
 	}
@@ -758,7 +759,7 @@ func TestCaseFaceMarksAnUncheckedBrief(t *testing.T) {
 func TestAccentPost(t *testing.T) {
 	r, ev := newRigWithEvents(t)
 	ck, s := r.loggedIn(t)
-	r.tasks.set("", factoryd.Task{ID: "t-1", Kind: "agent", Status: "running", Repository: "sf/code", Objective: "work", IssueNumber: 1})
+	r.tasks.set("", kernel.Task{ID: "t-1", Kind: "agent", Status: "running", Repository: "sf/code", Objective: "work", IssueNumber: 1})
 	stored := func() string {
 		r.tasks.mu.Lock()
 		defer r.tasks.mu.Unlock()
@@ -803,7 +804,7 @@ func TestAccentPost(t *testing.T) {
 func TestFilteredBoardFormsCarryTheFilter(t *testing.T) {
 	r := newRig(t)
 	withLinkshort(r)
-	tasks := append(planTasks(), failedCard(), factoryd.BoardTask{Task: factoryd.Task{ID: "t-ask", Kind: "agent", Status: "waiting-human",
+	tasks := append(planTasks(), failedCard(), factoryd.BoardTask{Task: kernel.Task{ID: "t-ask", Kind: "agent", Status: "waiting-human",
 		Repository: "linkshort/linkshort", IssueNumber: 30, Objective: "asks"}, Escalation: "The agent asks: which region?"})
 	for i := range tasks {
 		tasks[i].Accent = "teal"
@@ -898,9 +899,9 @@ func otherActionsOf(t *testing.T, body string) string {
 func TestNeedsYouCardAnswersWithAChoice(t *testing.T) {
 	r, ev := newRigWithEvents(t)
 	r.tasks.tasks = []factoryd.BoardTask{
-		{Task: factoryd.Task{ID: "t-ch", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 13, Objective: "add the feed"},
+		{Task: kernel.Task{ID: "t-ch", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 13, Objective: "add the feed"},
 			Escalation: "The agent asks: a replica or a shard?", Choices: []string{"a replica", "a shard", "both"}},
-		{Task: factoryd.Task{ID: "t-plain", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 14, Objective: "pick a port"},
+		{Task: kernel.Task{ID: "t-plain", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 14, Objective: "pick a port"},
 			Escalation: "The agent asks: which port?"},
 	}
 	ck, s := r.loggedIn(t)
@@ -972,7 +973,7 @@ func TestNeedsYouCardRendersTheShapedQuestion(t *testing.T) {
 		ck, _ := r.loggedIn(t)
 		return r.do(httptest.NewRequest(http.MethodGet, url, nil), ck).Body.String()
 	}
-	bt := factoryd.BoardTask{Task: factoryd.Task{ID: "t-q", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 15, Objective: "add the feed"},
+	bt := factoryd.BoardTask{Task: kernel.Task{ID: "t-q", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 15, Objective: "add the feed"},
 		Escalation: "the session cap is reached: every finding sent to a human returns unacted", Question: question}
 	// the small card asks the register's ask and suggests its pick, which
 	// asks how many sessions, so it opens the card rather than sends
@@ -1048,7 +1049,7 @@ func humanCardPage(t *testing.T, act string) string {
 		Info:    "## What each answer does\n- Done closes the card\n\n```sh\nrenew --now\n```",
 		Act:     act,
 		Choices: []factoryd.QuestionChoice{{Value: factoryd.AnswerDone, Label: "I did it"}, {Value: factoryd.AnswerPark, Label: "Not now"}}}
-	card := factoryd.Task{ID: "t-h", Kind: "human", Status: "waiting-human", Repository: "sf/code", IssueNumber: 16, Objective: "Renew the certificate"}
+	card := kernel.Task{ID: "t-h", Kind: "human", Status: "waiting-human", Repository: "sf/code", IssueNumber: 16, Objective: "Renew the certificate"}
 	r.tasks.tasks = []factoryd.BoardTask{{Task: card, Escalation: q.Ask, Question: &q}}
 	detail := factoryd.HumanAsk{Q: q, By: "sebastian", Asker: "agent", Via: factoryd.ViaChat}.Event(card).Detail
 	seatAsk(r, "t-h", factoryd.CaseHumanCard, detail)
@@ -1140,9 +1141,9 @@ func TestBoardFixturesRenderTheirAsks(t *testing.T) {
 func TestAskingCardClosesOnANoteWithoutAConfirm(t *testing.T) {
 	r, _ := newRigWithEvents(t)
 	r.tasks.tasks = []factoryd.BoardTask{
-		{Task: factoryd.Task{ID: "t-idle", Kind: "human", Status: "waiting-human", Repository: "sf/code", IssueNumber: 41, Objective: "Pick the next work."},
+		{Task: kernel.Task{ID: "t-idle", Kind: "human", Status: "waiting-human", Repository: "sf/code", IssueNumber: 41, Objective: "Pick the next work."},
 			Escalation: "The board is idle and main is green. What should I start or improve next?"},
-		{Task: factoryd.Task{ID: "t-q", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 42, Objective: "the feed"},
+		{Task: kernel.Task{ID: "t-q", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 42, Objective: "the feed"},
 			Escalation: "the session cap is reached",
 			Question: &factoryd.HumanQuestion{Ask: "The call cap is reached. Which way on?", Why: "the session cap is reached",
 				Choices: []factoryd.QuestionChoice{{Value: "park", Label: "Park it"}, {Value: "close", Label: "End the card"}}}},
@@ -1171,7 +1172,7 @@ func TestAskingCardClosesOnANoteWithoutAConfirm(t *testing.T) {
 func TestNeedsYouCardOpensItsDrawerFromAnywhere(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
-	r.tasks.tasks = []factoryd.BoardTask{{Task: factoryd.Task{ID: "t-q", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 15, Objective: "add the feed"},
+	r.tasks.tasks = []factoryd.BoardTask{{Task: kernel.Task{ID: "t-q", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 15, Objective: "add the feed"},
 		Escalation: "the session cap is reached: every finding sent to a human returns unacted",
 		Question: &factoryd.HumanQuestion{Ask: "The call cap is reached: which way on?",
 			Choices: []factoryd.QuestionChoice{{Value: "park", Label: "Park it"}, {Value: "close", Label: "End the card"}}}}}
@@ -1204,7 +1205,7 @@ func TestNeedsYouCardRoutesTheValue(t *testing.T) {
 	}
 	setup := func(t *testing.T) (*rig, *fakeEvents, *http.Cookie, *session) {
 		r, ev := newRigWithEvents(t)
-		r.tasks.tasks = []factoryd.BoardTask{{Task: factoryd.Task{ID: "t-q", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 15, Objective: "add the feed"},
+		r.tasks.tasks = []factoryd.BoardTask{{Task: kernel.Task{ID: "t-q", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 15, Objective: "add the feed"},
 			Escalation: "the card's spend is above the policy's bound", Question: question()}}
 		ck, s := r.loggedIn(t)
 		return r, ev, ck, s
@@ -1283,7 +1284,7 @@ func TestNeedsYouCardAnswersAChoiceWithoutText(t *testing.T) {
 	}
 	setup := func(t *testing.T) (*rig, *fakeEvents, *http.Cookie, *session) {
 		r, ev := newRigWithEvents(t)
-		r.tasks.tasks = []factoryd.BoardTask{{Task: factoryd.Task{ID: "t-q", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 15, Objective: "add the feed"},
+		r.tasks.tasks = []factoryd.BoardTask{{Task: kernel.Task{ID: "t-q", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 15, Objective: "add the feed"},
 			Escalation: "the card's spend is above the policy's bound", Question: question()}}
 		ck, s := r.loggedIn(t)
 		return r, ev, ck, s
@@ -1321,7 +1322,7 @@ func TestNeedsYouCardAnswersAChoiceWithoutText(t *testing.T) {
 // the human lands on the chat page.
 func TestNeedsYouFreeAnswerGoesToTheChat(t *testing.T) {
 	r, chat, g := newChatRig(t)
-	r.tasks.tasks = []factoryd.BoardTask{{Task: factoryd.Task{ID: "t-e", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 13, Objective: "Use a replica?"},
+	r.tasks.tasks = []factoryd.BoardTask{{Task: kernel.Task{ID: "t-e", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 13, Objective: "Use a replica?"},
 		Question: &factoryd.HumanQuestion{Ask: "The session hit its cap. Which way on?", Choices: []factoryd.QuestionChoice{
 			{Value: "fund", Label: "Fund one more session"}, {Value: "park", Label: "Park it"}}}}}
 	ck, s := r.loggedIn(t)
@@ -1362,7 +1363,7 @@ func TestNeedsYouFreeAnswerGoesToTheChat(t *testing.T) {
 // board.
 func TestNeedsYouFreeAnswerByHtmxLandsOnTheChat(t *testing.T) {
 	r, _, g := newChatRig(t)
-	r.tasks.tasks = []factoryd.BoardTask{{Task: factoryd.Task{ID: "t-e", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 13, Objective: "Use a replica?"},
+	r.tasks.tasks = []factoryd.BoardTask{{Task: kernel.Task{ID: "t-e", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 13, Objective: "Use a replica?"},
 		Question: &factoryd.HumanQuestion{Ask: "The session hit its cap. Which way on?", Choices: []factoryd.QuestionChoice{
 			{Value: "fund", Label: "Fund one more session"}, {Value: "park", Label: "Park it"}}}}}
 	ck, s := r.loggedIn(t)
@@ -1393,7 +1394,7 @@ func TestNeedsYouMergeFaceStaysSmall(t *testing.T) {
 	}
 	kase.ID, kase.Status = 90, factoryd.CaseAtHuman
 	r.openCases = map[string][]factoryd.Case{"t-m2": {kase}}
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-m2", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 12, PRNumber: 12, Objective: "Add the column"}})
+	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-m2", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 12, PRNumber: 12, Objective: "Add the column"}})
 	ck, _ := r.loggedIn(t)
 	body := r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck).Body.String()
 	face := faceOf(t, body, "t-m2")
@@ -1439,7 +1440,7 @@ func TestNeedsYouMergeFaceStaysSmall(t *testing.T) {
 }
 
 func humanAsk(id string, issue int64, choices ...factoryd.QuestionChoice) factoryd.BoardTask {
-	return factoryd.BoardTask{Task: factoryd.Task{ID: id, Kind: "human", Status: "waiting-human", Repository: "sf/code", IssueNumber: issue,
+	return factoryd.BoardTask{Task: kernel.Task{ID: id, Kind: "human", Status: "waiting-human", Repository: "sf/code", IssueNumber: issue,
 		Objective: "Which store?"},
 		Escalation: "Which store keeps the snapshots?",
 		Question: &factoryd.HumanQuestion{Ask: "Which store keeps the snapshots?", Why: "Two stores fit.", Info: "Postgres is shared, SQLite is local.",
@@ -1450,7 +1451,7 @@ func humanAsk(id string, issue int64, choices ...factoryd.QuestionChoice) factor
 // first while a card waits for it, in a plan or outside one.
 func TestAHumanCardsEndSaysItsWaitingCardsAsk(t *testing.T) {
 	r := newRig(t)
-	waiter := factoryd.BoardTask{Task: factoryd.Task{ID: "t-w", Kind: "agent", Status: "waiting-deps", Repository: "sf/code", IssueNumber: 52, Objective: "Ship the export"}}
+	waiter := factoryd.BoardTask{Task: kernel.Task{ID: "t-w", Kind: "agent", Status: "waiting-deps", Repository: "sf/code", IssueNumber: 52, Objective: "Ship the export"}}
 	r.tasks.tasks = []factoryd.BoardTask{humanAsk("t-hq", 51, factoryd.QuestionChoice{Value: factoryd.AnswerDone, Label: "I did it"}), waiter}
 	ck, _ := r.loggedIn(t)
 	if body := drawer(t, r, ck, "t-hq", "overview"); !strings.Contains(body, "Ends the card and closes its issue. Nothing more runs.") {
@@ -1545,10 +1546,10 @@ func TestAHumanCardChoicesLeaveTheBoardOrStay(t *testing.T) {
 func TestAskLessAndQuestionLessCardsKeepTheirForms(t *testing.T) {
 	r, ev := newRigWithEvents(t)
 	r.tasks.tasks = []factoryd.BoardTask{
-		{Task: factoryd.Task{ID: "t-wait", Kind: "human", Status: "waiting-human", Repository: "sf/code", IssueNumber: 31, Objective: "Bump the weekly numbers."}},
-		{Task: factoryd.Task{ID: "t-ask", Kind: "human", Status: "waiting-human", Repository: "sf/code", IssueNumber: 33, Objective: "Pick the store."},
+		{Task: kernel.Task{ID: "t-wait", Kind: "human", Status: "waiting-human", Repository: "sf/code", IssueNumber: 31, Objective: "Bump the weekly numbers."}},
+		{Task: kernel.Task{ID: "t-ask", Kind: "human", Status: "waiting-human", Repository: "sf/code", IssueNumber: 33, Objective: "Pick the store."},
 			Escalation: "The card asks: which store keeps the snapshots?"},
-		{Task: factoryd.Task{ID: "t-agent", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 34, Objective: "the feed"}},
+		{Task: kernel.Task{ID: "t-agent", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 34, Objective: "the feed"}},
 	}
 	ck, s := r.loggedIn(t)
 	if agent := drawer(t, r, ck, "t-agent", "overview"); strings.Contains(agent, `name="answer"`) {
@@ -1582,7 +1583,7 @@ func TestDonePlanRowCarriesTheName(t *testing.T) {
 	withLinkshort(r)
 	ck, _ := r.loggedIn(t)
 	r.tasks.tasks = []factoryd.BoardTask{
-		{Task: factoryd.Task{ID: "t-plan", Kind: "agent", Status: "done", Track: "plan", Process: "spec", Objective: "Link shortener",
+		{Task: kernel.Task{ID: "t-plan", Kind: "agent", Status: "done", Track: "plan", Process: "spec", Objective: "Link shortener",
 			Repository: "linkshort/linkshort", IssueNumber: 1, PlanName: "fix prod latency"}},
 	}
 	get := func() string {
@@ -1726,7 +1727,7 @@ func seatApprovalFixture(t *testing.T, r *rig, name string) factoryd.Fixture {
 	if fx.Asks[0].CaseKind == factoryd.ApprovalResource {
 		status = "waiting-human"
 	}
-	task := factoryd.Task{ID: c.TaskID, Kind: cmp.Or(c.Kind, "agent"), Track: cmp.Or(c.Track, "direct"), Status: status,
+	task := kernel.Task{ID: c.TaskID, Kind: cmp.Or(c.Kind, "agent"), Track: cmp.Or(c.Track, "direct"), Status: status,
 		Repository: c.Repository, IssueNumber: c.Issue, Objective: c.Objective,
 		BudgetEUR: c.BudgetEUR, CeilingEUR: c.CeilingEUR, CreatedAt: time.Now().Add(-time.Minute)}
 	spec, err := json.Marshal(fx.Cases[0].Facts)
@@ -1923,7 +1924,7 @@ func TestFactoryMergeFaceKeepsTheClose(t *testing.T) {
 // among the plan's cards.
 func TestAPlanCardsSuccessorNamesItsPlan(t *testing.T) {
 	r, ck := drawerRig(t)
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-s4", Kind: "agent", Status: "running", Track: "direct",
+	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-s4", Kind: "agent", Status: "running", Track: "direct",
 		Process: "spec", Objective: "Links API, carried on", Repository: "linkshort/linkshort", IssueNumber: 14, Source: factoryd.SourceSuccessor,
 		Parent: "t-plan", PlanKey: "links-api"}})
 	body := r.do(httptest.NewRequest(http.MethodGet, "/?project=linkshort", nil), ck).Body.String()

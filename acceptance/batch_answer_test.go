@@ -69,7 +69,7 @@ func newAccBatchTasks() *accBatchTasks {
 	copy(qs, planFixtureQuestions)
 	return &accBatchTasks{
 		tasks: []factoryd.BoardTask{
-			{Task: factoryd.Task{ID: planTask, Kind: "agent", Status: "waiting-human", Track: policy.TrackPlan,
+			{Task: kernel.Task{ID: planTask, Kind: "agent", Status: "waiting-human", Track: policy.TrackPlan,
 				Process: "maintenance", Repository: "sf/code", IssueNumber: planIssue,
 				Objective: "Every plan answer in one turn."}},
 		},
@@ -83,7 +83,7 @@ func (s *accBatchTasks) ChainFacts(context.Context, string, int64) (factoryd.Cha
 	return factoryd.ChainFacts{}, nil
 }
 
-func (s *accBatchTasks) Task(_ context.Context, id string) (factoryd.Task, bool, error) {
+func (s *accBatchTasks) Task(_ context.Context, id string) (kernel.Task, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, t := range s.tasks {
@@ -91,7 +91,7 @@ func (s *accBatchTasks) Task(_ context.Context, id string) (factoryd.Task, bool,
 			return t.Task, true, nil
 		}
 	}
-	return factoryd.Task{}, false, nil
+	return kernel.Task{}, false, nil
 }
 
 func (s *accBatchTasks) ParentEnds(_ context.Context, ids []string) (map[string]time.Time, error) {
@@ -135,7 +135,7 @@ func (s *accBatchTasks) CountAdmitted(_ context.Context, repository string) (int
 	defer s.mu.Unlock()
 	n := 0
 	for _, t := range s.tasks {
-		if repository != "" && t.Repository != repository || t.Kind != "agent" || t.Unbound() {
+		if repository != "" && t.Repository != repository || t.Kind != "agent" || factoryd.IsUnbound(t.Task) {
 			continue
 		}
 		if slices.Contains([]string{"running", "closing"}, t.Status) || (t.Status == "in-review" && t.Gate != factoryd.GateApproval) ||
@@ -146,16 +146,16 @@ func (s *accBatchTasks) CountAdmitted(_ context.Context, repository string) (int
 	return n, nil
 }
 
-func (s *accBatchTasks) ListQueuedByRepository(_ context.Context, repository string) ([]factoryd.Task, error) {
+func (s *accBatchTasks) ListQueuedByRepository(_ context.Context, repository string) ([]kernel.Task, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var out []factoryd.Task
+	var out []kernel.Task
 	for _, bt := range s.tasks {
-		if bt.Repository == repository && bt.Kind == "agent" && !bt.Unbound() && bt.Status == "queued" {
+		if bt.Repository == repository && bt.Kind == "agent" && !factoryd.IsUnbound(bt.Task) && bt.Status == "queued" {
 			out = append(out, bt.Task)
 		}
 	}
-	slices.SortFunc(out, func(a, b factoryd.Task) int {
+	slices.SortFunc(out, func(a, b kernel.Task) int {
 		if !a.CreatedAt.Equal(b.CreatedAt) {
 			return a.CreatedAt.Compare(b.CreatedAt)
 		}
@@ -175,26 +175,26 @@ func (s *accBatchTasks) ListQueuedByRepository(_ context.Context, repository str
 	return out, nil
 }
 
-func (s *accBatchTasks) TaskByPR(_ context.Context, repository string, pr int64) (factoryd.Task, bool, error) {
+func (s *accBatchTasks) TaskByPR(_ context.Context, repository string, pr int64) (kernel.Task, bool, error) {
 	cards, err := s.TasksByPR(context.Background(), repository, pr)
 	if err != nil || len(cards) == 0 {
-		return factoryd.Task{}, false, err
+		return kernel.Task{}, false, err
 	}
 	return cards[0], true, nil
 }
 
 // TasksByPR lists every card linked to pr on repository, newest first, as
 // the SQL store does.
-func (s *accBatchTasks) TasksByPR(_ context.Context, repository string, pr int64) ([]factoryd.Task, error) {
+func (s *accBatchTasks) TasksByPR(_ context.Context, repository string, pr int64) ([]kernel.Task, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var cards []factoryd.Task
+	var cards []kernel.Task
 	for _, bt := range s.tasks {
 		if bt.Task.Repository == repository && bt.Task.PRNumber == pr && pr != 0 {
 			cards = append(cards, bt.Task)
 		}
 	}
-	slices.SortFunc(cards, func(a, b factoryd.Task) int {
+	slices.SortFunc(cards, func(a, b kernel.Task) int {
 		if !a.CreatedAt.Equal(b.CreatedAt) {
 			return b.CreatedAt.Compare(a.CreatedAt)
 		}
@@ -205,16 +205,16 @@ func (s *accBatchTasks) TasksByPR(_ context.Context, repository string, pr int64
 
 // TasksByRuling lists repository's cards citing design ruling ruling,
 // oldest first, whatever their status, as the SQL store does.
-func (s *accBatchTasks) TasksByRuling(_ context.Context, repository, ruling string) ([]factoryd.Task, error) {
+func (s *accBatchTasks) TasksByRuling(_ context.Context, repository, ruling string) ([]kernel.Task, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var cards []factoryd.Task
+	var cards []kernel.Task
 	for _, bt := range s.tasks {
 		if bt.Task.Repository == repository && bt.Task.ShipsRuling == ruling {
 			cards = append(cards, bt.Task)
 		}
 	}
-	slices.SortFunc(cards, func(a, b factoryd.Task) int {
+	slices.SortFunc(cards, func(a, b kernel.Task) int {
 		if !a.CreatedAt.Equal(b.CreatedAt) {
 			return a.CreatedAt.Compare(b.CreatedAt)
 		}
@@ -223,7 +223,7 @@ func (s *accBatchTasks) TasksByRuling(_ context.Context, repository, ruling stri
 	return cards, nil
 }
 
-func (s *accBatchTasks) TaskByIssue(_ context.Context, repository string, issue int64) (factoryd.Task, bool, error) {
+func (s *accBatchTasks) TaskByIssue(_ context.Context, repository string, issue int64) (kernel.Task, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, t := range s.tasks {
@@ -231,7 +231,7 @@ func (s *accBatchTasks) TaskByIssue(_ context.Context, repository string, issue 
 			return t.Task, true, nil
 		}
 	}
-	return factoryd.Task{}, false, nil
+	return kernel.Task{}, false, nil
 }
 
 // BoardTasks lists repository's open cards, as the store does, in its
@@ -240,7 +240,7 @@ func (s *accBatchTasks) BoardTasks(_ context.Context, repository string) ([]fact
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := slices.DeleteFunc(slices.Clone(s.tasks), func(t factoryd.BoardTask) bool {
-		return t.Repository != repository || t.Kind == factoryd.KindChat || factoryd.Final(t.Status)
+		return t.Repository != repository || t.Kind == factoryd.KindChat || kernel.Final(t.Status)
 	})
 	factoryd.SortBoardTasks(out)
 	return out, nil
@@ -292,12 +292,12 @@ func (s *accBatchTasks) PlanProofs(_ context.Context, id string) ([]factoryd.Pla
 	return slices.Clone(s.proofs[id]), nil
 }
 
-func (s *accBatchTasks) PlanCards(_ context.Context, _ string) ([]factoryd.Task, error) {
+func (s *accBatchTasks) PlanCards(_ context.Context, _ string) ([]kernel.Task, error) {
 	return nil, nil
 }
 
-func (s *accBatchTasks) PlanDelivered(_ context.Context, _ string) (bool, factoryd.Task, error) {
-	return true, factoryd.Task{}, nil
+func (s *accBatchTasks) PlanDelivered(_ context.Context, _ string) (bool, kernel.Task, error) {
+	return true, kernel.Task{}, nil
 }
 
 func (s *accBatchTasks) CriteriaVerdicts(_ context.Context, _ string) ([]factoryd.CriterionVerdict, error) {
@@ -312,7 +312,7 @@ func (s *accBatchTasks) Dependents(_ context.Context, _ string) ([]factoryd.Depe
 	return nil, nil
 }
 
-func (s *accBatchTasks) RollCarries(_ context.Context, _ string) ([]factoryd.Task, error) {
+func (s *accBatchTasks) RollCarries(_ context.Context, _ string) ([]kernel.Task, error) {
 	return nil, nil
 }
 
@@ -374,8 +374,8 @@ func (*accBatchTasks) IntakeRefusals(context.Context, string, int64) ([]factoryd
 	return nil, nil
 }
 
-func (*accBatchTasks) RoadmapHolder(context.Context, string, int, int64) (factoryd.Task, bool, error) {
-	return factoryd.Task{}, false, nil
+func (*accBatchTasks) RoadmapHolder(context.Context, string, int, int64) (kernel.Task, bool, error) {
+	return kernel.Task{}, false, nil
 }
 
 // accBatchApprovals are the approval_requests rows in memory;
@@ -446,7 +446,7 @@ type accBatchStore struct {
 	approvals      *accBatchApprovals
 }
 
-func (s *accBatchStore) Task(ctx context.Context, id string) (factoryd.Task, bool, error) {
+func (s *accBatchStore) Task(ctx context.Context, id string) (kernel.Task, bool, error) {
 	return s.tasks.Task(ctx, id)
 }
 
@@ -454,17 +454,17 @@ func (s *accBatchStore) SetAdmitted(ctx context.Context, id string) error {
 	return s.tasks.SetAdmitted(ctx, id)
 }
 
-func (s *accBatchStore) SlotHolders(context.Context) ([]factoryd.Task, error) { return nil, nil }
+func (s *accBatchStore) SlotHolders(context.Context) ([]kernel.Task, error) { return nil, nil }
 
 func (s *accBatchStore) CountAdmitted(ctx context.Context, repository string) (int, error) {
 	return s.tasks.CountAdmitted(ctx, repository)
 }
 
-func (s *accBatchStore) ResumeWaiters(context.Context, string) ([]factoryd.Task, error) {
+func (s *accBatchStore) ResumeWaiters(context.Context, string) ([]kernel.Task, error) {
 	return nil, nil
 }
 
-func (s *accBatchStore) ListQueuedByRepository(ctx context.Context, repository string) ([]factoryd.Task, error) {
+func (s *accBatchStore) ListQueuedByRepository(ctx context.Context, repository string) ([]kernel.Task, error) {
 	return s.tasks.ListQueuedByRepository(ctx, repository)
 }
 
@@ -545,13 +545,13 @@ func (s *accBatchStore) TaskCallTotals(_ context.Context, _ string) (factoryd.Ta
 	return factoryd.TaskCallTotals{}, nil
 }
 
-func (s *accBatchStore) TaskByPR(ctx context.Context, repository string, pr int64) (factoryd.Task, bool, error) {
+func (s *accBatchStore) TaskByPR(ctx context.Context, repository string, pr int64) (kernel.Task, bool, error) {
 	return s.tasks.TaskByPR(ctx, repository, pr)
 }
-func (s *accBatchStore) TasksByPR(ctx context.Context, repository string, pr int64) ([]factoryd.Task, error) {
+func (s *accBatchStore) TasksByPR(ctx context.Context, repository string, pr int64) ([]kernel.Task, error) {
 	return s.tasks.TasksByPR(ctx, repository, pr)
 }
-func (s *accBatchStore) TasksByRuling(ctx context.Context, repository, ruling string) ([]factoryd.Task, error) {
+func (s *accBatchStore) TasksByRuling(ctx context.Context, repository, ruling string) ([]kernel.Task, error) {
 	return s.tasks.TasksByRuling(ctx, repository, ruling)
 }
 func (s *accBatchStore) QueuePause(ctx context.Context, project string) (factoryd.QueuePause, bool, error) {
@@ -588,7 +588,7 @@ func (*accBatchStore) ProjectMonthSpend(context.Context, string, time.Time) (fac
 
 func (*accBatchStore) CountQueue(context.Context, string) (int, error) { return 0, nil }
 
-func (*accBatchStore) PassedOver(context.Context, factoryd.Task, time.Time) (int64, error) {
+func (*accBatchStore) PassedOver(context.Context, kernel.Task, time.Time) (int64, error) {
 	return 0, nil
 }
 
@@ -615,7 +615,7 @@ type accBatchProposal struct {
 	used time.Time
 }
 
-func (f *accBatchChat) EnsureChatTask(_ context.Context, name, repository string, budget float64, at time.Time) (factoryd.Task, error) {
+func (f *accBatchChat) EnsureChatTask(_ context.Context, name, repository string, budget float64, at time.Time) (kernel.Task, error) {
 	id := factoryd.ChatTaskID(name, time.Time{}, at)
 	f.tasks.mu.Lock()
 	defer f.tasks.mu.Unlock()
@@ -625,7 +625,7 @@ func (f *accBatchChat) EnsureChatTask(_ context.Context, name, repository string
 			return f.tasks.tasks[i].Task, nil
 		}
 	}
-	t := factoryd.Task{ID: id, Kind: factoryd.KindChat, Status: "running", BudgetEUR: budget, Repository: repository}
+	t := kernel.Task{ID: id, Kind: factoryd.KindChat, Status: "running", BudgetEUR: budget, Repository: repository}
 	f.tasks.tasks = append(f.tasks.tasks, factoryd.BoardTask{Task: t})
 	return t, nil
 }
@@ -1054,10 +1054,10 @@ func (r *batchRig) noteSignal(s string) {
 
 func (r *batchRig) approvalRow(id int64) factoryd.ApprovalRequest { return r.apprs.row(id) }
 
-func (r *batchRig) eventRows(kind string) []factoryd.Event {
+func (r *batchRig) eventRows(kind string) []kernel.Event {
 	r.evs.mu.Lock()
 	defer r.evs.mu.Unlock()
-	var out []factoryd.Event
+	var out []kernel.Event
 	for _, e := range r.evs.rows {
 		if e.Kind == kind {
 			out = append(out, e)
@@ -1146,7 +1146,7 @@ func newBatchRig(t *testing.T) *batchRig {
 			return repository == "sf/code" && user == "sebastian", nil
 		},
 		Approvals: apprs, Resources: &acceptResources{}, Alerts: &acceptAlerts{},
-		Projects: &acceptProjects{rows: []factoryd.Project{{Name: accBatchProject, Repository: "sf/code",
+		Projects: &acceptProjects{rows: []kernel.Project{{Name: accBatchProject, Repository: "sf/code",
 			MergeRule: "human", Objects: policy.ObjectsSeed, Agents: "coder", File: true, Process: "maintenance",
 			Tracks: tree.Processes["maintenance"].Tracks}}},
 		Events: evs, Bus: evs.bus, Chat: &accBatchChat{tasks: tasks},

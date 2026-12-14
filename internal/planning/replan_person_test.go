@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 const replanWhy = "stopped for the replan of plan #1"
@@ -24,7 +25,7 @@ func TestReplanOfAPlanStopsItsStartedOpenCards(t *testing.T) {
 	if got := x.steps("p"); !reflect.DeepEqual(got, want) {
 		t.Fatalf("the plan's replan steps %+v, want %+v", got, want)
 	}
-	if p := x.task("p"); p.Status != "queued" || p.Usage != (factoryd.TaskUsage{}) || p.FinishedAt != nil {
+	if p := x.task("p"); p.Status != "queued" || p.Usage != (kernel.TaskUsage{}) || p.FinishedAt != nil {
 		t.Fatalf("plan %s with usage %+v, finished %v; want queued with none", p.Status, p.Usage, p.FinishedAt)
 	}
 	if got := x.wf.reopened(); !reflect.DeepEqual(got, []replanReopen{{ID: "p"}}) {

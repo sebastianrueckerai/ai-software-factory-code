@@ -11,12 +11,13 @@ import (
 	"go.temporal.io/sdk/temporal"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // g5Integration files the plan's integration card t-int, a plan-filed card of status.
 func (g *gateRig) g5Integration(status string) {
 	g.t.Helper()
-	if err := g.pg.CreateTask(context.Background(), factoryd.Task{ID: "t-int", Kind: "agent", Track: "direct", Status: status, Repository: repoFull,
+	if err := g.pg.CreateTask(context.Background(), kernel.Task{ID: "t-int", Kind: "agent", Track: "direct", Status: status, Repository: repoFull,
 		Source: factoryd.SourcePlan, Parent: gateRigPlan, PlanKey: "integ", Objective: "integration", BudgetEUR: 5}); err != nil {
 		g.t.Fatal(err)
 	}
@@ -46,7 +47,7 @@ func TestADeltaCardRunsTheGateAndItsRowsLandOnTheIntegrationCard(t *testing.T) {
 
 func TestTheSuccessorOfTheIntegrationCardRunsTheGateOnItsOwnHead(t *testing.T) {
 	r := newGateRig(t, gateRigCriteria(testCriterion("size_bound")), storedCriterion(1, "size_bound"))
-	r.rig.card(func(t *factoryd.Task) {
+	r.rig.card(func(t *kernel.Task) {
 		t.Source, t.Parent, t.PlanKey = factoryd.SourceSuccessor, gateRigPlan, "integ"
 	})
 	r.g5Integration("failed")
@@ -164,7 +165,7 @@ func TestTheCriteriaGateWritesNoRowForACardThatEndedUndelivered(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newGateRig(t, gateRigCriteria(testCriterion("green_login")))
-			r.rig.card(func(t *factoryd.Task) {
+			r.rig.card(func(t *kernel.Task) {
 				t.Source, t.Parent, t.PlanKey, t.Status = factoryd.SourcePlan, gateRigPlan, "integ", tc.status
 			})
 			if tc.merge != "" {

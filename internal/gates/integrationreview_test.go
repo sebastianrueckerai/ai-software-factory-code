@@ -13,6 +13,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -47,13 +48,13 @@ func g3FeatureRig(t *testing.T, files map[string]string) *rig {
 		lower := strings.ToLower(k)
 		r.fj.Commit(repoFull, "card-"+lower, "card "+k, map[string]string{lower + ".go": "package x\n// MARK-" + k + "\n"})
 		pr := r.fj.AddPull(repoFull, repoFull, "card-"+lower, "main", r.fj.BotUser, "card "+k).Number
-		g3Task(r, factoryd.Task{ID: "t-" + k, Status: "done", Source: factoryd.SourcePlan, Parent: g3Plan, PlanKey: k, PRNumber: pr,
+		g3Task(r, kernel.Task{ID: "t-" + k, Status: "done", Source: factoryd.SourcePlan, Parent: g3Plan, PlanKey: k, PRNumber: pr,
 			Objective: "Card " + k + " title\n\nthe card's body"})
 	}
 	if len(files) > 0 {
 		r.head = r.fj.Commit(repoFull, "card", "more", files)
 	}
-	r.card(func(c *factoryd.Task) {
+	r.card(func(c *kernel.Task) {
 		c.Source, c.Parent, c.PlanKey, c.Status = factoryd.SourcePlan, g3Plan, "I", "in-review"
 	})
 	return r

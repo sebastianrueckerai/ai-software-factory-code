@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"golang.org/x/net/html"
 )
@@ -29,16 +30,16 @@ import (
 // the factory's 50.00 EUR month, nothing spent.
 func aheadRig(t *testing.T) (*rig, *realAct) {
 	t.Helper()
-	r, ra, _ := roomRig(t, policy.AutonomyManual, roomCard{task: factoryd.Task{ID: "t-run", Status: "running", IssueNumber: 32, BudgetEUR: 6, SpentEUR: 3.6,
-		CeilingEUR: 10, Usage: factoryd.TaskUsage{RaisedSessions: 1, RaisedTime: 40 * time.Minute}}, attempts: 3, agentTime: 42 * time.Minute})
+	r, ra, _ := roomRig(t, policy.AutonomyManual, roomCard{task: kernel.Task{ID: "t-run", Status: "running", IssueNumber: 32, BudgetEUR: 6, SpentEUR: 3.6,
+		CeilingEUR: 10, Usage: kernel.TaskUsage{RaisedSessions: 1, RaisedTime: 40 * time.Minute}}, attempts: 3, agentTime: 42 * time.Minute})
 	r.c.cfg.RoomFacts = storedRoomFacts(ra)
 	return r, ra
 }
 
 // storedRoomFacts are the real runner's room facts of a card as the store
 // holds it, as the console reads its cards from the store.
-func storedRoomFacts(ra *realAct) func(context.Context, factoryd.Task) (factoryd.CaseFacts, error) {
-	return func(ctx context.Context, t factoryd.Task) (factoryd.CaseFacts, error) {
+func storedRoomFacts(ra *realAct) func(context.Context, kernel.Task) (factoryd.CaseFacts, error) {
+	return func(ctx context.Context, t kernel.Task) (factoryd.CaseFacts, error) {
 		k, _, err := ra.pg.Task(ctx, t.ID)
 		if err != nil {
 			return factoryd.CaseFacts{}, err
@@ -324,8 +325,8 @@ func TestAProposalOpensTheRoomAtItsCount(t *testing.T) {
 // press gives the room. The second press's guard no longer matches the room, so
 // it is refused and the card keeps the first press's raised sessions.
 func TestASecondPressOnOneReadoutIsRefused(t *testing.T) {
-	r, ra, _ := roomRig(t, policy.AutonomyManual, roomCard{task: factoryd.Task{ID: "t-st", Status: "running", IssueNumber: 33, BudgetEUR: 10, SpentEUR: 1.2,
-		CeilingEUR: 20, Usage: factoryd.TaskUsage{RaisedSessions: 1, RaisedTime: 100 * time.Minute}}, attempts: 1, agentTime: 14 * time.Minute})
+	r, ra, _ := roomRig(t, policy.AutonomyManual, roomCard{task: kernel.Task{ID: "t-st", Status: "running", IssueNumber: 33, BudgetEUR: 10, SpentEUR: 1.2,
+		CeilingEUR: 20, Usage: kernel.TaskUsage{RaisedSessions: 1, RaisedTime: 100 * time.Minute}}, attempts: 1, agentTime: 14 * time.Minute})
 	r.c.cfg.RoomFacts = storedRoomFacts(ra)
 	ck, s := r.loggedIn(t)
 	_, guard := readout(t, r, ck, "t-st", "1", "yes")
@@ -419,7 +420,7 @@ func TestTwoPressesAtOnceGiveOnce(t *testing.T) {
 
 // roomyCard seats running card #34, t-ahead, with room facts f.
 func roomyCard(r *rig, f factoryd.CaseFacts) {
-	r.tasks.set("", factoryd.Task{ID: "t-ahead", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 34, BudgetEUR: f.BudgetEUR, SpentEUR: f.SpentEUR})
+	r.tasks.set("", kernel.Task{ID: "t-ahead", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 34, BudgetEUR: f.BudgetEUR, SpentEUR: f.SpentEUR})
 	r.roomFacts = map[string]factoryd.CaseFacts{"t-ahead": f}
 }
 
@@ -544,8 +545,8 @@ func TestADoItAfterTheRoomMovedIsRefused(t *testing.T) {
 // that became short. After a model call settles, the press of the untouched box is
 // refused with the shortfall. A box the human cleared gives the room without money.
 func TestAnUntouchedBoxWeighsMoneyThatBecameShort(t *testing.T) {
-	r, ra, _ := roomRig(t, policy.AutonomyManual, roomCard{task: factoryd.Task{ID: "t-short", Status: "running", IssueNumber: 35, BudgetEUR: 6.4, SpentEUR: 3.6,
-		CeilingEUR: 10, Usage: factoryd.TaskUsage{RaisedSessions: 1, RaisedTime: 40 * time.Minute}}, attempts: 3, agentTime: 42 * time.Minute})
+	r, ra, _ := roomRig(t, policy.AutonomyManual, roomCard{task: kernel.Task{ID: "t-short", Status: "running", IssueNumber: 35, BudgetEUR: 6.4, SpentEUR: 3.6,
+		CeilingEUR: 10, Usage: kernel.TaskUsage{RaisedSessions: 1, RaisedTime: 40 * time.Minute}}, attempts: 3, agentTime: 42 * time.Minute})
 	r.c.cfg.RoomFacts = storedRoomFacts(ra)
 	ck, s := r.loggedIn(t)
 	body, guard := readoutOn(t, r, ck, "t-short", url.Values{"at": {"f-t"}, "extend.sessions": {"1"}, "extend.money_touched": {"no"}})

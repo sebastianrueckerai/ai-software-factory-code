@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -20,7 +21,7 @@ func g5Held(id string) factoryd.CriterionVerdict {
 // g5Sibling files a card of plan1 beside t1.
 func (g *gateRig) g5Sibling(id, key, source, status string) {
 	g.t.Helper()
-	task := factoryd.Task{ID: id, Kind: "agent", Track: "direct", Status: status, Repository: repoFull, Source: source, Parent: gateRigPlan, PlanKey: key, Objective: id, BudgetEUR: 5}
+	task := kernel.Task{ID: id, Kind: "agent", Track: "direct", Status: status, Repository: repoFull, Source: source, Parent: gateRigPlan, PlanKey: key, Objective: id, BudgetEUR: 5}
 	if source == factoryd.SourceProver {
 		task.RequiredCapabilities = []string{policy.ClassProver}
 	}

@@ -90,10 +90,10 @@ type ChatMessage struct {
 	Reason    string    `json:"reason,omitempty"`
 	SettledAt time.Time `json:"settled_at,omitzero"`
 	// ReasonMoments are the instants the reason names.
-	ReasonMoments Moments `json:"-"`
+	ReasonMoments kernel.Moments `json:"-"`
 	// Moments are the instants its content names, stored beside it
 	// (Moment): a screen shows them in the reader's zone.
-	Moments Moments `json:"-"`
+	Moments kernel.Moments `json:"-"`
 	// Line is the one line the inbox shows of a note to the agent with the
 	// agent's reply to it, Short the opening of a long message above its
 	// fold; both derived, never stored.
@@ -183,20 +183,20 @@ type messengerStore struct {
 // closes (finished now) as its month ended, so the settlement pass
 // settles it and the gateway takes no more of its calls. The projects
 // row's created_at is the registration's start.
-func (s *messengerStore) EnsureChatTask(ctx context.Context, name, repository string, budget float64, at time.Time) (Task, error) {
+func (s *messengerStore) EnsureChatTask(ctx context.Context, name, repository string, budget float64, at time.Time) (kernel.Task, error) {
 	var registered time.Time
 	if err := s.db.QueryRowContext(ctx, `SELECT created_at FROM projects WHERE name = $1`, name).Scan(&registered); err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return Task{}, err
+		return kernel.Task{}, err
 	}
-	t := Task{ID: ChatTaskID(name, registered, at), Kind: KindChat, Status: "running", BudgetEUR: budget, Repository: repository,
+	t := kernel.Task{ID: ChatTaskID(name, registered, at), Kind: KindChat, Status: "running", BudgetEUR: budget, Repository: repository,
 		RequiredCapabilities: []string{policy.ClassChat},
 		Objective:            "the project agent's chat of " + name + " in " + at.UTC().Format("2006-01"), Source: SourceChat}
 	if err := s.InsertTask(ctx, t, `ON CONFLICT (id) DO UPDATE SET budget_eur = EXCLUDED.budget_eur WHERE tasks.budget_eur < EXCLUDED.budget_eur`); err != nil {
-		return Task{}, err
+		return kernel.Task{}, err
 	}
 	if _, err := s.db.ExecContext(ctx, `UPDATE tasks SET status = 'closed', finished_at = now(), closing_reason = 'its month ended'
 		WHERE kind = $1 AND repository = $2 AND id <> $3 AND status = 'running'`, KindChat, repository, t.ID); err != nil {
-		return Task{}, err
+		return kernel.Task{}, err
 	}
 	got, ok, err := s.Task(ctx, t.ID)
 	if err == nil && !ok {
@@ -1366,7 +1366,7 @@ func (e *AskUnshownError) Error() string { return "no case shows the question" }
 // newest ask there is refuses as AskSettledError with its state, a card
 // without an ask as ErrNoAsk. The row names the ask's case by its id; a
 // question whose row names no case refuses as AskUnshownError.
-func (s *messengerStore) AttachAnalysis(ctx context.Context, taskID, found, recommendation string, e Event) error {
+func (s *messengerStore) AttachAnalysis(ctx context.Context, taskID, found, recommendation string, e kernel.Event) error {
 	t, ok, err := s.Task(ctx, taskID)
 	if err != nil {
 		return err
@@ -1382,9 +1382,9 @@ func (s *messengerStore) AttachAnalysis(ctx context.Context, taskID, found, reco
 	if err != nil {
 		return err
 	}
-	var ask, newest, plan *Event
+	var ask, newest, plan *kernel.Event
 	var newestState PokeSettle
-	revision := func(e *Event) int { n, _ := toInt(e.Detail["revision"]); return n }
+	revision := func(e *kernel.Event) int { n, _ := toInt(e.Detail["revision"]); return n }
 	for i := range events { // newest first
 		e := &events[i]
 		if e.Kind != EventQuestionAsked || e.Detail["case_kind"] == string(CaseMonitorFlag) {

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 const rkEndNote = "No plan is open on main any more, so production goes ahead. Closing this issue."
@@ -55,13 +56,13 @@ func TestAHoldEndsAndTheToldPromoteJobRunsAgain(t *testing.T) {
 	if len(rows) != 2 {
 		t.Fatalf("production_released rows %+v, want one per ended hold", rows)
 	}
-	for _, want := range []factoryd.Event{
+	for _, want := range []kernel.Event{
 		{At: rkAt(18, 0), Repository: rkDemo, Kind: factoryd.EventProductionReleased, Actor: "factoryd", Via: factoryd.ViaFactoryd,
 			Detail: map[string]any{"how": "closed", "held_since": "2026-10-29T10:00:00Z", "hours": 8.0}},
 		{At: rkAt(18, 0), Repository: rkCode, Kind: factoryd.EventProductionReleased, Actor: "factoryd", Via: factoryd.ViaFactoryd,
 			Detail: map[string]any{"how": "closed", "held_since": "2026-10-29T09:40:00Z", "hours": rkAt(18, 0).Sub(rkAt(9, 40)).Hours()}},
 	} {
-		i := slices.IndexFunc(rows, func(e factoryd.Event) bool { return e.Repository == want.Repository })
+		i := slices.IndexFunc(rows, func(e kernel.Event) bool { return e.Repository == want.Repository })
 		if i < 0 || !rkEventIs(rows[i], want) {
 			t.Errorf("rows %+v, want one %+v", rows, want)
 		}

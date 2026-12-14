@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // A card parked on a person — waiting-human or waiting-poster — holds no
@@ -16,8 +17,8 @@ import (
 func TestParkingOnAPersonFreesItsSlot(t *testing.T) {
 	ctx := context.Background()
 	base := time.Now()
-	card := func(id, status string, issue int64) factoryd.Task {
-		return factoryd.Task{ID: id, Kind: "agent", Track: "direct", Repository: repo,
+	card := func(id, status string, issue int64) kernel.Task {
+		return kernel.Task{ID: id, Kind: "agent", Track: "direct", Repository: repo,
 			Status: status, CreatedAt: base, IssueNumber: issue}
 	}
 	t.Run("the count drops a card parked on a person", func(t *testing.T) {
@@ -39,7 +40,7 @@ func TestParkingOnAPersonFreesItsSlot(t *testing.T) {
 	t.Run("the escalation pulls the next queued card", func(t *testing.T) {
 		w := newWorld(t, 1, nil)
 		w.fj.AddIssue("demo/demo", "poster", "the card's title", "the body", "agent")
-		w.task(factoryd.Task{ID: "t1", Kind: "agent", Track: "direct", Repository: repo,
+		w.task(kernel.Task{ID: "t1", Kind: "agent", Track: "direct", Repository: repo,
 			Status: "running", CreatedAt: base, IssueNumber: 1})
 		w.task(card("t-q", "queued", 6))
 		if err := w.pg.SetAdmitted(ctx, "t1"); err != nil {
@@ -71,9 +72,9 @@ func TestParkingOnAPersonFreesItsSlot(t *testing.T) {
 	t.Run("entering the dependency wait pulls the next queued card", func(t *testing.T) {
 		w := newWorld(t, 2, nil)
 		w.fj.AddIssue("demo/demo", "poster", "the card's title", "the body", "agent")
-		w.task(factoryd.Task{ID: "t1", Kind: "agent", Track: "direct", Repository: repo,
+		w.task(kernel.Task{ID: "t1", Kind: "agent", Track: "direct", Repository: repo,
 			Status: "queued", Gate: factoryd.GateIntake, CreatedAt: base, IssueNumber: 4})
-		w.task(factoryd.Task{ID: "t-dep", Kind: "agent", Track: "direct", Repository: repo,
+		w.task(kernel.Task{ID: "t-dep", Kind: "agent", Track: "direct", Repository: repo,
 			Status: "running", CreatedAt: base, IssueNumber: 3})
 		w.task(card("t-q", "queued", 6))
 		if err := w.pg.AddTaskDeps(ctx, "t1", []string{"t-dep"}); err != nil {

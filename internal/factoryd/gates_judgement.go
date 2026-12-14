@@ -14,6 +14,7 @@ import (
 
 	"go.temporal.io/sdk/activity"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -96,7 +97,7 @@ func judge(c PlanCriterion, a GateArtifact, model string, res callResult) (Crite
 // cost is an even share of the task's spend booked while the calls ran,
 // unknown when the ledger cannot be read. A retry calls again: a second
 // line and a second spend, and the row written over the first.
-func (r *gates) judgeArtifacts(ctx context.Context, t Task, writer, home string, p Plan, artifacts []GateArtifact) (findings, card []string, met int, err error) {
+func (r *gates) judgeArtifacts(ctx context.Context, t kernel.Task, writer, home string, p Plan, artifacts []GateArtifact) (findings, card []string, met int, err error) {
 	var judged []PlanCriterion
 	var of []GateArtifact
 	var calls []reviewCall
@@ -139,7 +140,7 @@ func (r *gates) judgeArtifacts(ctx context.Context, t Task, writer, home string,
 		row, detail := judge(c, of[i], model, results[i])
 		detail["cost"] = cost
 		r.record(ctx, t.ID, "judgement", detail)
-		at := ShortSHA(of[i].Head)
+		at := textutil.ShortSHA(of[i].Head)
 		if row.Verdict == "" {
 			if err := r.store.PutGateVerdicts(ctx, writer, home, CriteriaSourceJudgement, nil, []string{c.ID}); err != nil {
 				return nil, nil, 0, err

@@ -11,6 +11,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -75,7 +76,7 @@ var writeCases = []writeCase{
 		result:  "Filed sf/code#51 on track direct.", event: factoryd.EventCardFiled, calls: []string{"POST /api/v1/repos/sf/code/issues"}},
 	{name: "request_image", tool: "request_image", args: `{"tool":"jq","need":"the cards parse JSON"}`, confirm: true,
 		setup: func(r *AcceptanceRig) {
-			r.ws.seatImageCard(factoryd.Task{ID: "t-img", Repository: "sf/code", IssueNumber: 60, Objective: "Add jq to the default image"})
+			r.ws.seatImageCard(kernel.Task{ID: "t-img", Repository: "sf/code", IssueNumber: 60, Objective: "Add jq to the default image"})
 		},
 		result: `Filed tool card #60 t-img "Add jq to the default image". After it merges, the factory builds, signs and pins the image; cards can then name it in image.`,
 		event:  factoryd.EventCardFiled, calls: []string{"image sf/code jq for the cards parse JSON by sebastian"}},
@@ -92,7 +93,7 @@ var writeCases = []writeCase{
 		}},
 	{name: "retry", tool: "retry", args: `{"task_id":"t-f"}`, confirm: true,
 		setup: func(r *AcceptanceRig) {
-			r.AddCard(factoryd.Task{ID: "t-f", Kind: "agent", Status: "failed", Track: policy.TrackDirect, Source: factoryd.SourceWebhook, IssueNumber: 31, Objective: "Add the cache."})
+			r.AddCard(kernel.Task{ID: "t-f", Kind: "agent", Status: "failed", Track: policy.TrackDirect, Source: factoryd.SourceWebhook, IssueNumber: 31, Objective: "Add the cache."})
 		},
 		result: "Retried #31 as #61; it starts once a work slot is free.", event: factoryd.EventCardRetried, calls: []string{"retry t-f by sebastian"}},
 	{name: "request_changes", tool: "request_changes", args: `{"task_id":"t-pl","text":"Split it in two."}`, confirm: true,
@@ -129,7 +130,7 @@ var writeCases = []writeCase{
 		}},
 	{name: "rerun_checks", tool: "rerun_checks", args: `{"task_id":"t-g"}`,
 		setup: func(r *AcceptanceRig) {
-			r.AddCard(factoryd.Task{ID: "t-g", Kind: "agent", Status: "in-review", Gate: factoryd.GateApproval, IssueNumber: 15, PRNumber: 12})
+			r.AddCard(kernel.Task{ID: "t-g", Kind: "agent", Status: "in-review", Gate: factoryd.GateApproval, IssueNumber: 15, PRNumber: 12})
 			r.PendRequest(6, factoryd.ApprovalMerge, "t-g", 12, `{"head_sha":"c0ffee1","factory":true,"red_checks":true}`)
 		},
 		result: "Running the checks of pull request #12 again; the card asks again once they settle.", event: factoryd.EventMergeDenied,
@@ -185,14 +186,14 @@ var writeCases = []writeCase{
 		calls: []string{`hold t-m on "" by sebastian: after the pg split`}},
 	{name: "release_hold", tool: "release_hold", args: `{"task_id":"t-h"}`,
 		setup: func(r *AcceptanceRig) {
-			r.AddCard(factoryd.Task{ID: "t-h", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Repository: "sf/code", IssueNumber: 32,
-				Objective: "Prove the split.", Hold: &factoryd.CardHold{Reason: "after the pg split", By: "sebastian"}})
+			r.AddCard(kernel.Task{ID: "t-h", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Repository: "sf/code", IssueNumber: 32,
+				Objective: "Prove the split.", Hold: &kernel.CardHold{Reason: "after the pg split", By: "sebastian"}})
 		},
 		result: "#32's hold is released: it queues for a work slot.", event: factoryd.EventCardHoldEnded,
 		calls: []string{"release the hold of t-h"}},
 	{name: "replan", tool: "replan", args: `{"task_id":"t-f","note":"Plan it again."}`, confirm: true,
 		setup: func(r *AcceptanceRig) {
-			r.AddCard(factoryd.Task{ID: "t-f", Kind: "agent", Status: "failed", IssueNumber: 31, Objective: "Add the cache."})
+			r.AddCard(kernel.Task{ID: "t-f", Kind: "agent", Status: "failed", IssueNumber: 31, Objective: "Add the cache."})
 		},
 		result: "Sent t-f back to the planner.", event: factoryd.EventCardReplanned,
 		calls: []string{"replan t-f by sebastian off_main false", "POST /api/v1/repos/sf/code/issues/31/comments"}},
@@ -258,13 +259,13 @@ var writeCases = []writeCase{
 		result: "Recorded the analysis on the card #13; the humans read it beside its ask there.", event: factoryd.EventAnalysisAttached},
 }
 
-func planCard() factoryd.Task {
-	return factoryd.Task{ID: "t-pl", Kind: "agent", Status: "waiting-human", Track: policy.TrackPlan, Process: "maintenance",
+func planCard() kernel.Task {
+	return kernel.Task{ID: "t-pl", Kind: "agent", Status: "waiting-human", Track: policy.TrackPlan, Process: "maintenance",
 		IssueNumber: 30, Objective: "Plan the links."}
 }
 
-func planChild(id string, issue int64) factoryd.Task {
-	return factoryd.Task{ID: id, Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "maintenance",
+func planChild(id string, issue int64) kernel.Task {
+	return kernel.Task{ID: id, Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "maintenance",
 		IssueNumber: issue, Objective: "Add " + id + ".", Source: factoryd.SourcePlan, Parent: "t-pl"}
 }
 
@@ -412,7 +413,7 @@ func TestWriteToolsStream(t *testing.T) {
 			}
 			if c.event != "" {
 				within(t, "the event row "+c.event, func() bool {
-					return slices.ContainsFunc(r.Events(), func(e factoryd.Event) bool { return e.Kind == c.event })
+					return slices.ContainsFunc(r.Events(), func(e kernel.Event) bool { return e.Kind == c.event })
 				})
 			}
 			if c.check != nil {

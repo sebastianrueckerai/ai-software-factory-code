@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
@@ -56,7 +57,7 @@ func TestFilePartSettlesAKeyItsSuccessorMerged(t *testing.T) {
 	w.roundsCardTask("foundation", 10, "failed", "")
 	w.roundsCardTask("links-api", 11, "done", "m-links-api")
 	w.roundsCardTask("redirects", 12, "done", "m-redirects")
-	if err := w.pg.CreateSuccessor(t.Context(), "t-foundation", factoryd.Task{ID: factoryd.SuccessorID("t-foundation"), Kind: "agent", Track: "direct",
+	if err := w.pg.CreateSuccessor(t.Context(), "t-foundation", kernel.Task{ID: factoryd.SuccessorID("t-foundation"), Kind: "agent", Track: "direct",
 		Source: factoryd.SourceSuccessor, Parent: "t-plan", PlanKey: "foundation", PlanRevision: 1, IssueNumber: 13, Status: "done", MergeCommit: "m13",
 		Repository: repo, SHA: "abc123"}); err != nil {
 		t.Fatal(err)

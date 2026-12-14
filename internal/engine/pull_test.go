@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // A card's end hands its freed slot to its project's queued cards, the
@@ -15,13 +16,13 @@ import (
 func TestAnEndHandsTheFreedSlotToTheOldestQueuedCard(t *testing.T) {
 	ctx := context.Background()
 	base := time.Now()
-	card := func(id string, issue int64, at time.Time) factoryd.Task {
-		return factoryd.Task{ID: id, Kind: "agent", Track: "direct", Repository: repo,
+	card := func(id string, issue int64, at time.Time) kernel.Task {
+		return kernel.Task{ID: id, Kind: "agent", Track: "direct", Repository: repo,
 			Status: "queued", CreatedAt: at, IssueNumber: issue}
 	}
 	t.Run("the end pulls the next queued card", func(t *testing.T) {
 		w := newWorld(t, 1, nil)
-		w.task(factoryd.Task{ID: "t-done", Kind: "agent", Track: "direct", Repository: repo,
+		w.task(kernel.Task{ID: "t-done", Kind: "agent", Track: "direct", Repository: repo,
 			Status: "running", CreatedAt: base, IssueNumber: 1})
 		w.task(card("t-q", 2, base.Add(time.Minute)))
 		if err := w.runAct(factoryd.ActivityFinish, "t-done", "done", ""); err != nil {
@@ -38,7 +39,7 @@ func TestAnEndHandsTheFreedSlotToTheOldestQueuedCard(t *testing.T) {
 	t.Run("a same-second burst is admitted in issue order", func(t *testing.T) {
 		w := newWorld(t, 1, nil)
 		same := base.Truncate(time.Second)
-		w.task(factoryd.Task{ID: "t-done", Kind: "agent", Track: "direct", Repository: repo,
+		w.task(kernel.Task{ID: "t-done", Kind: "agent", Track: "direct", Repository: repo,
 			Status: "running", CreatedAt: same.Add(-time.Minute), IssueNumber: 1})
 		w.task(card("t-aaa", 652, same)) // its id sorts first, its issue last
 		w.task(card("t-zzz", 651, same))
@@ -59,7 +60,7 @@ func TestAnEndHandsTheFreedSlotToTheOldestQueuedCard(t *testing.T) {
 	})
 	t.Run("the pull stops at the bound", func(t *testing.T) {
 		w := newWorld(t, 1, nil)
-		w.task(factoryd.Task{ID: "t-done", Kind: "agent", Track: "direct", Repository: repo,
+		w.task(kernel.Task{ID: "t-done", Kind: "agent", Track: "direct", Repository: repo,
 			Status: "running", CreatedAt: base, IssueNumber: 1})
 		w.task(card("t-q1", 2, base.Add(time.Minute)))
 		w.task(card("t-q2", 3, base.Add(2*time.Minute)))

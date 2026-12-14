@@ -10,13 +10,14 @@ import (
 	"unicode/utf8"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // inboxRow is a row of a thread as the inbox renders it: the row, the
 // cards a note to the agent names, and the agent's rows that answer it.
 type inboxRow struct {
 	m     factoryd.ChatMessage
-	cards []factoryd.Task
+	cards []kernel.Task
 	reply []factoryd.ChatMessage
 	// live: the note's turn runs or waits its place
 	live bool
@@ -166,14 +167,14 @@ var askedForReport = regexp.MustCompile(`(?i)\breports?\b`)
 // past agentFold show their opening above a fold, unless the human's last
 // words asked for a report.
 func (t *turn) inboxViews(ctx context.Context, msgs []factoryd.ChatMessage) {
-	cards := map[string]factoryd.Task{}
-	card := func(id string) (factoryd.Task, bool) {
+	cards := map[string]kernel.Task{}
+	card := func(id string) (kernel.Task, bool) {
 		if c, ok := cards[id]; ok {
 			return c, c.ID != ""
 		}
 		c, _, err := t.c.cfg.Tasks.Task(ctx, id)
 		if err != nil {
-			c = factoryd.Task{}
+			c = kernel.Task{}
 		}
 		cards[id] = c
 		return c, c.ID != ""

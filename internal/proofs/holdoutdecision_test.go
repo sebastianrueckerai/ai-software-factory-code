@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -16,7 +17,7 @@ func holdoutRig(t *testing.T) (*rig, string) {
 	r := newRig(t, false)
 	ctx := context.Background()
 	id := "t-plan-" + r.task
-	if err := r.pg.CreateTask(ctx, factoryd.Task{ID: id, Kind: "agent", Track: policy.TrackPlan, Status: "waiting-human", Repository: repoFull}); err != nil {
+	if err := r.pg.CreateTask(ctx, kernel.Task{ID: id, Kind: "agent", Track: policy.TrackPlan, Status: "waiting-human", Repository: repoFull}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.pg.AddPlanRevision(ctx, id, json.RawMessage(`{"summary":"s"}`), "sha1"); err != nil {

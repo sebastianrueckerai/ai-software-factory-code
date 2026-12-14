@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // nodeOfMemory is the rig's one node with that much allocatable memory.
@@ -25,7 +26,7 @@ func TestASessionQueuedForItsRoomWaitsItsTurnAndStartsAfterTheWait(t *testing.T)
 	w := newWorld(t)
 	w.kube.Put("/api/v1/nodes/sf-1", nodeOfMemory("3Gi"))
 	seed := w.fj.Commit(repo, "main", "seed the task's start", map[string]string{"notes/plan.md": "seed\n"})
-	w.task(factoryd.Task{ID: "t1", Status: "running", Objective: "add a README line",
+	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "add a README line",
 		Repository: repo, SHA: seed, Track: "direct"})
 	want := factoryd.NodeWaitReason + "no node has 4Gi of memory free"
 	var freed time.Time

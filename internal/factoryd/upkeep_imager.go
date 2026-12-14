@@ -90,7 +90,7 @@ type Imager struct {
 	// Builder holds the builder; BuildToken dispatches it: factory-ci's
 	// registrar token, which runs the Actions and neither pushes nor merges
 	// main.
-	Builder    Repo
+	Builder    kernel.Repo
 	BuildToken string
 	// Ladder is the model ladder's aliases CheckTree holds a tree to.
 	Ladder []string
@@ -116,7 +116,7 @@ type Imager struct {
 // ImageStore keeps image_builds, image_pins, the imager's alerts, the cards
 // parked on an image and the removal cards it files.
 type ImageStore interface {
-	CreateHumanCard(ctx context.Context, t Task, ask HumanAsk) (Task, bool, error)
+	CreateHumanCard(ctx context.Context, t kernel.Task, ask HumanAsk) (kernel.Task, bool, error)
 	// ImageDispatches is when the build of key of project's image was last
 	// dispatched and how often it was; zero and 0 when never.
 	ImageDispatches(ctx context.Context, project, image, key string) (time.Time, int, error)
@@ -133,7 +133,7 @@ type ImageStore interface {
 	// park of created with refused, a later one left as it is.
 	OpenImageParks(ctx context.Context) ([]ImagePark, error)
 	WakeImagePark(ctx context.Context, task string, created time.Time, refused string, kind ParkRefusalKind) error
-	Task(ctx context.Context, id string) (Task, bool, error)
+	Task(ctx context.Context, id string) (kernel.Task, bool, error)
 	// ImagePins are the pins the imager last saw in force; SaveImagePin
 	// replaces a row whole.
 	ImagePins(ctx context.Context) ([]ImagePinRow, error)
@@ -143,8 +143,8 @@ type ImageStore interface {
 	// since since, names image or ran on a build of it, which the store
 	// keeps at store.
 	ImageUsed(ctx context.Context, repository, image, store string, since time.Time) (bool, error)
-	Project(ctx context.Context, name string) (Project, bool, error)
-	CreateTask(ctx context.Context, t Task) error
+	Project(ctx context.Context, name string) (kernel.Project, bool, error)
+	CreateTask(ctx context.Context, t kernel.Task) error
 }
 
 // ImagePinRow is image_pins' row: the pin of Project's Image the imager
@@ -464,13 +464,13 @@ func (i *Imager) removal(ctx context.Context, v policy.Version, repository strin
 		return fmt.Errorf("project %s has no row", r.Project)
 	}
 	if id == "" {
-		r.RemovalTask = NewTaskID()
+		r.RemovalTask = kernel.NewTaskID()
 		if err := i.Store.SaveImagePin(ctx, r); err != nil {
 			return err
 		}
 	}
 	b := ImageRemovalCard(r.Image, r.Project)
-	card, ref, err := FileAgentTask(ctx, i.Store, i.Forgejo, i.Workflows, i.Timeline, p, b, nil, Task{
+	card, ref, err := FileAgentTask(ctx, i.Store, i.Forgejo, i.Workflows, i.Timeline, p, b, nil, kernel.Task{
 		ID: r.RemovalTask, RiskClass: "standard", BudgetEUR: policy.CardBudget(v.Document.Budget, p.Budget, policy.TrackDirect, 0),
 		Objective: IssueObjective(b.Title, b.Body), Source: SourceImageRemoval, Rung: RungCheap,
 	})
@@ -611,7 +611,7 @@ func (i *Imager) woken(ctx context.Context, v policy.Version, desired map[string
 // branch; a repository without one declares none. An invalid file raises
 // one alert per blob and is not ok.
 func (i *Imager) declared(ctx context.Context, project, repository string) (policy.ImagesFile, []byte, bool, error) {
-	repo, err := SplitRepo(repository)
+	repo, err := kernel.SplitRepo(repository)
 	if err != nil {
 		return policy.ImagesFile{}, nil, false, err
 	}
@@ -825,7 +825,7 @@ func (i *Imager) pin(ctx context.Context, project, repository string, pins, inFo
 
 // ownPullRequest is the open pull request from branch on fork into main, or
 // nil.
-func (i *Imager) ownPullRequest(ctx context.Context, fork Repo, branch string) (*PullRequestRef, error) {
+func (i *Imager) ownPullRequest(ctx context.Context, fork kernel.Repo, branch string) (*PullRequestRef, error) {
 	infra := i.Config.Repo
 	open, err := i.Forgejo.OpenPullRequests(ctx, infra.Owner, infra.Name)
 	if err != nil {
@@ -855,7 +855,7 @@ func (i *Imager) closePin(ctx context.Context, pr PullRequestRef, why string) er
 
 // open cuts branch afresh from main with the images block, as a branch a
 // closed pull request left may hold anything, and opens the pull request.
-func (i *Imager) open(ctx context.Context, project, repository string, fork Repo, branch, path, block string) error {
+func (i *Imager) open(ctx context.Context, project, repository string, fork kernel.Repo, branch, path, block string) error {
 	infra := i.Config.Repo
 	if err := i.Forgejo.DeleteBranch(ctx, fork.Owner, fork.Name, branch); err != nil {
 		return err

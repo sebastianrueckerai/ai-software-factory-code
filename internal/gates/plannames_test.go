@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -14,12 +15,12 @@ import (
 var g7Issues atomic.Int64
 
 // g7Plan files plan card id of sf/repo, in review of nothing: a done plan with an issue.
-func g7Plan(t *testing.T, r *rig, id, objective string, caps ...string) factoryd.Task {
+func g7Plan(t *testing.T, r *rig, id, objective string, caps ...string) kernel.Task {
 	t.Helper()
 	if len(caps) == 0 {
 		caps = []string{policy.ClassCoder}
 	}
-	task := factoryd.Task{ID: id, Kind: "agent", Track: policy.TrackPlan, Status: "done", Repository: repoFull, Objective: objective,
+	task := kernel.Task{ID: id, Kind: "agent", Track: policy.TrackPlan, Status: "done", Repository: repoFull, Objective: objective,
 		Source: "webhook", IssueNumber: 1000 + g7Issues.Add(1), BudgetEUR: 1, RequiredCapabilities: caps}
 	if err := r.pg.CreateTask(t.Context(), task); err != nil {
 		t.Fatal(err)
@@ -43,7 +44,7 @@ func g7Namer(r *rig) *factoryd.Namer {
 }
 
 // g7Name names plan p1 of a fresh card with the facts every naming test uses.
-func g7Name(t *testing.T, r *rig, n *factoryd.Namer, task factoryd.Task) string {
+func g7Name(t *testing.T, r *rig, n *factoryd.Namer, task kernel.Task) string {
 	t.Helper()
 	return n.Name(t.Context(), task, "Fix the check!", "the check passes", "it fails on rerun")
 }

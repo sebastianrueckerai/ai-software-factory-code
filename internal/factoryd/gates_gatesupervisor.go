@@ -225,8 +225,8 @@ func (r *gates) SuperviseGate(ctx context.Context, taskID string, in GateSupervi
 // the combined status and its jobs by state (green, failed, errored,
 // warning, skipped, waiting for a runner, waiting for a job before it,
 // running), or why they are unreadable, scrubbed.
-func (r *gates) rollChecksLine(ctx context.Context, t Task, in GateSupervision) string {
-	repo, err := SplitRepo(t.Repository)
+func (r *gates) rollChecksLine(ctx context.Context, t kernel.Task, in GateSupervision) string {
+	repo, err := kernel.SplitRepo(t.Repository)
 	sha := ""
 	if len(in.Input) > 1 {
 		sha, _ = in.Input[1].(string)
@@ -312,7 +312,7 @@ func (r *gates) WithdrawQuestion(ctx context.Context, taskID, reason string, com
 // withdraws with it and the inbox settles by. A card that holds another
 // live ask an answer on the card ends still waits on it and stays where
 // it is; a flag beside it holds no card.
-func (r *gates) withdrawQuestion(ctx context.Context, taskID string, comment int64, why string, said Moments, c Case) (int64, error) {
+func (r *gates) withdrawQuestion(ctx context.Context, taskID string, comment int64, why string, said kernel.Moments, c Case) (int64, error) {
 	t, _, err := r.task(ctx, taskID)
 	if err != nil {
 		return 0, err
@@ -346,11 +346,11 @@ func (r *gates) withdrawQuestion(ctx context.Context, taskID string, comment int
 // by a comment (facesByComment) and posted one. A merge, a plan's ask, a
 // human card whose issue is its face and a case never faced get none. It
 // answers the comment's id, 0 for none.
-func (r *gates) postWithdrawal(ctx context.Context, t Task, c Case, why string) (int64, error) {
+func (r *gates) postWithdrawal(ctx context.Context, t kernel.Task, c Case, why string) (int64, error) {
 	if !facesByComment(t, c) || c.CommentID == 0 {
 		return 0, nil
 	}
-	repo, err := SplitRepo(t.Repository)
+	repo, err := kernel.SplitRepo(t.Repository)
 	if err != nil {
 		return 0, err
 	}
@@ -361,13 +361,13 @@ func (r *gates) postWithdrawal(ctx context.Context, t Task, c Case, why string) 
 // gateBundle reads what the supervisor needs for the activity, and the
 // task's git tokens the bundle is scrubbed of; a read that fails puts its
 // error in the bundle instead.
-func (r *gates) gateBundle(ctx context.Context, t Task, workflowID string, in GateSupervision, pinned policy.Document) (gateBundle, []string) {
+func (r *gates) gateBundle(ctx context.Context, t kernel.Task, workflowID string, in GateSupervision, pinned policy.Document) (gateBundle, []string) {
 	input, _ := json.Marshal(in.Input) // #nosec G104 -- the workflow's decoded arguments re-encode
 	objective := "unreadable: "
 	if brief, err := r.store.CardBrief(ctx, t.ID); err != nil {
 		objective += err.Error()
 	} else {
-		objective = InboundBrief(harness.TaskBrief{Objective: brief.AgentText(), AuthorStanding: t.Standing()}).Objective
+		objective = InboundBrief(harness.TaskBrief{Objective: brief.AgentText(), AuthorStanding: AuthorStanding(t)}).Objective
 	}
 	b := gateBundle{Activity: in.Trip.Activity, Attempt: in.Trip.Attempt, Bound: in.Trip.Bound.String(),
 		Elapsed: time.Since(in.Trip.Started).Round(time.Second).String(), Objective: objective,
@@ -396,7 +396,7 @@ func (r *gates) gateBundle(ctx context.Context, t Task, workflowID string, in Ga
 		}
 		secrets = slices.Collect(maps.Values(tokens))
 	}
-	repo, err := SplitRepo(t.Repository)
+	repo, err := kernel.SplitRepo(t.Repository)
 	if err != nil {
 		return b, secrets
 	}

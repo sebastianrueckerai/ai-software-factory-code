@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -236,7 +237,7 @@ func (r *Roller) mainState(ctx context.Context, runs []ActionRun) error {
 // humanPauseCard tells a pause's card that a person works: the re-run
 // card, or the card of a red that outlived its remedy. Main's green ends
 // it, and no revert follows it.
-func humanPauseCard(t Task) bool {
+func humanPauseCard(t kernel.Task) bool {
 	return t.Source == SourceRerun || t.Source == SourceStillRed
 }
 
@@ -291,7 +292,7 @@ func (r *Roller) stillRed(ctx context.Context, pause QueuePause, run ActionRun, 
 		return false, fmt.Errorf("no project has the repository %s", r.Repo)
 	}
 	link := fmt.Sprintf("%s/%s/actions/runs/%d", r.Forgejo.PublicURL, r.Repo, run.Index)
-	t, err := EscalateToHuman(ctx, r.Store, r.Forgejo, p.Repo(), StillRedQuestion(run.Index, run.CommitSHA, remedy, link), "factoryd", Task{
+	t, err := EscalateToHuman(ctx, r.Store, r.Forgejo, p.Repo(), StillRedQuestion(run.Index, run.CommitSHA, remedy, link), "factoryd", kernel.Task{
 		SHA: run.CommitSHA, Source: SourceStillRed,
 	})
 	if err != nil {
@@ -305,7 +306,7 @@ func (r *Roller) stillRed(ctx context.Context, pause QueuePause, run ActionRun, 
 		return true, nil
 	}
 	return true, closeIssueAsFactory(ctx, r.Store, r.Forgejo, fix, fmt.Sprintf("Main is still red at commit %s after %s merged: the human card %s replaces this card. Closing this issue.",
-		ShortSHA(run.CommitSHA), remedy, ShownName(t)))
+		textutil.ShortSHA(run.CommitSHA), remedy, ShownName(t)))
 }
 
 // newestMain is main's newest push run among runs, nil without one.
@@ -417,7 +418,7 @@ func (r *Roller) pause(ctx context.Context, run ActionRun, since time.Time) erro
 		}
 	}
 	failed, lost := "main CI", []string(nil)
-	var said Moments
+	var said kernel.Moments
 	if cs, err := r.Forgejo.CombinedStatus(ctx, r.Repo.Owner, r.Repo.Name, run.CommitSHA); err == nil {
 		var red []CommitStatus
 		var names []string
@@ -432,12 +433,12 @@ func (r *Roller) pause(ctx context.Context, run ActionRun, since time.Time) erro
 		}
 		lost, said = r.lostRunners(ctx, run, red)
 	}
-	var t Task
+	var t kernel.Task
 	card := "fix-forward card"
 	if lost != nil {
 		card = "re-run card"
 		why := RerunWhy(refused, unlisted, r.Scrub.String)
-		t, err = EscalateToHuman(ctx, r.Store, r.Forgejo, p.Repo(), RerunQuestion(run.Index, run.CommitSHA, failed, lost, said, why), "factoryd", Task{
+		t, err = EscalateToHuman(ctx, r.Store, r.Forgejo, p.Repo(), RerunQuestion(run.Index, run.CommitSHA, failed, lost, said, why), "factoryd", kernel.Task{
 			SHA: run.CommitSHA, Source: SourceRerun,
 		})
 	} else {
@@ -447,8 +448,8 @@ func (r *Roller) pause(ctx context.Context, run ActionRun, since time.Time) erro
 		} else {
 			b.Body += r.failedLogs(ctx, redJobs)
 		}
-		t, _, err = FileAgentTask(ctx, r.Store, r.Forgejo, r.Workflows, r.Timeline, p, b, nil, Task{
-			ID: NewTaskID(), RiskClass: "standard", BudgetEUR: policy.CardBudget(r.Budget(), p.Budget, policy.TrackDirect, 0), Objective: IssueObjective(b.Title, b.Body), SHA: run.CommitSHA, Source: SourceMainFix, Moments: said,
+		t, _, err = FileAgentTask(ctx, r.Store, r.Forgejo, r.Workflows, r.Timeline, p, b, nil, kernel.Task{
+			ID: kernel.NewTaskID(), RiskClass: "standard", BudgetEUR: policy.CardBudget(r.Budget(), p.Budget, policy.TrackDirect, 0), Objective: IssueObjective(b.Title, b.Body), SHA: run.CommitSHA, Source: SourceMainFix, Moments: said,
 		})
 	}
 	if err != nil {
@@ -513,7 +514,7 @@ func (r *Roller) failedLogs(ctx context.Context, red []ActionJob) string {
 // card that merged made main green itself and is left as it is, as is one
 // that ended or is ending; a re-run's pause has none.
 func (r *Roller) endPauseCard(ctx context.Context, pause QueuePause, run ActionRun) error {
-	green := fmt.Sprintf("CI run %d on main, at commit %s, is green (%s/%s/actions/runs/%d)", run.Index, ShortSHA(run.CommitSHA), r.Forgejo.PublicURL, r.Repo, run.Index)
+	green := fmt.Sprintf("CI run %d on main, at commit %s, is green (%s/%s/actions/runs/%d)", run.Index, textutil.ShortSHA(run.CommitSHA), r.Forgejo.PublicURL, r.Repo, run.Index)
 	return errors.Join(r.endFixCard(ctx, pause, green), r.endRevertCard(ctx, pause, green))
 }
 
@@ -561,7 +562,7 @@ func (r *Roller) endRevertCard(ctx context.Context, pause QueuePause, green stri
 // bot while it is open, commenting first and once, so a failed comment or
 // close is retried without a second comment; one a person merged or closed
 // is left.
-func (r *Roller) closeRevertPR(ctx context.Context, t Task, comment string) error {
+func (r *Roller) closeRevertPR(ctx context.Context, t kernel.Task, comment string) error {
 	st, err := r.Forgejo.PullRequestState(ctx, r.Repo.Owner, r.Repo.Name, t.PRNumber)
 	if err != nil || st.State != "open" {
 		return err
@@ -578,10 +579,10 @@ func (r *Roller) closeRevertPR(ctx context.Context, t Task, comment string) erro
 // run: the fix-forward card stays the default. A log factoryd cannot read
 // counts as lost: a runner lost before the job's first line leaves none,
 // and with no line run, no code failed.
-func (r *Roller) lostRunners(ctx context.Context, run ActionRun, failed []CommitStatus) ([]string, Moments) {
+func (r *Roller) lostRunners(ctx context.Context, run ActionRun, failed []CommitStatus) ([]string, kernel.Moments) {
 	jobs := fmt.Sprintf("/%s/actions/runs/%d/jobs/", r.Repo, run.Index)
 	var out []string
-	var said Moments
+	var said kernel.Moments
 	for _, s := range failed {
 		if !strings.HasPrefix(s.TargetURL, jobs) {
 			return nil, nil
@@ -615,13 +616,13 @@ func StillRedRemedy(revert bool, issue int64) string {
 // lost its runner: an empty log (line ""), a last line silent before
 // Forgejo failed the job at failed, kept in said, or the runner's own last
 // line.
-func LostRunnerLine(job, line string, silent time.Duration, failed time.Time, said *Moments) string {
+func LostRunnerLine(job, line string, silent time.Duration, failed time.Time, said *kernel.Moments) string {
 	switch {
 	case line == "":
 		return job + ": its log is empty, its runner lost before the job's first line."
 	case silent > 0:
 		return fmt.Sprintf("%s: Forgejo failed it at %s, %s after its log's last line, its runner silent since:\n\n%s",
-			job, said.Say(failed, LayoutRFC3339), silent.Round(time.Second), fenced(line))
+			job, said.Say(failed, kernel.LayoutRFC3339), silent.Round(time.Second), fenced(line))
 	}
 	return job + ":\n\n" + fenced(line)
 }
@@ -723,7 +724,7 @@ func (r *Roller) revert(ctx context.Context, pause QueuePause) error {
 	}
 	taskID := pause.RevertTask
 	if taskID == "" {
-		taskID = NewTaskID()
+		taskID = kernel.NewTaskID()
 		if err := r.Store.SetQueuePauseRevert(ctx, pause.Project, taskID); err != nil {
 			return err
 		}
@@ -772,7 +773,7 @@ func (r *Roller) revert(ctx context.Context, pause QueuePause) error {
 		}
 		pr, opened = &created, created.Number
 	}
-	t, _, err := FileFactoryPRTask(ctx, r.Store, r.Forgejo, r.Workflows, r.Timeline, r.Budget(), p, b, nil, Task{
+	t, _, err := FileFactoryPRTask(ctx, r.Store, r.Forgejo, r.Workflows, r.Timeline, r.Budget(), p, b, nil, kernel.Task{
 		ID: taskID, RiskClass: "standard", Objective: IssueObjective(b.Title, b.Body), SHA: pause.SHA, Source: SourceRevert, Moments: said,
 	}, pr.Number, "")
 	if err != nil {
@@ -787,8 +788,8 @@ func (r *Roller) revert(ctx context.Context, pause QueuePause) error {
 
 // landing tells a remedy card of a red main whose merge runs (its gate is
 // merge) or ran (remedyMerge).
-func landing(ctx context.Context, forgejo *Forgejo, t Task) (bool, error) {
-	if !Final(t.Status) && t.Gate == GateMerge {
+func landing(ctx context.Context, forgejo *Forgejo, t kernel.Task) (bool, error) {
+	if !kernel.Final(t.Status) && t.Gate == GateMerge {
 		return true, nil
 	}
 	_, merged, err := remedyMerge(ctx, forgejo, t)
@@ -800,14 +801,14 @@ func landing(ctx context.Context, forgejo *Forgejo, t Task) (bool, error) {
 // person can merge it while the card still reads in-review, before its
 // workflow takes the merge. A pull request the forge refuses to show
 // counts as merged only by the card's status.
-func remedyMerge(ctx context.Context, forgejo *Forgejo, t Task) (commit string, merged bool, err error) {
+func remedyMerge(ctx context.Context, forgejo *Forgejo, t kernel.Task) (commit string, merged bool, err error) {
 	if t.MergeCommit != "" {
 		return t.MergeCommit, true, nil
 	}
 	if t.PRNumber == 0 {
 		return "", t.Status == "merged", nil
 	}
-	repo, err := SplitRepo(t.Repository)
+	repo, err := kernel.SplitRepo(t.Repository)
 	if err != nil {
 		return "", false, err
 	}
@@ -828,7 +829,7 @@ func remedyMerge(ctx context.Context, forgejo *Forgejo, t Task) (commit string, 
 // merge retry or an end that failed would revert a commit on a green main;
 // and a red main's revert gives way to its fix-forward card whose merge
 // runs or ran (landing).
-func (r *roll) revertRefusal(ctx context.Context, t Task) (string, error) {
+func (r *roll) revertRefusal(ctx context.Context, t kernel.Task) (string, error) {
 	if t.Source != SourceRevert {
 		return "", nil
 	}
@@ -855,7 +856,7 @@ func (r *roll) revertRefusal(ctx context.Context, t Task) (string, error) {
 // rev replaces, while its work still runs (stoppable): a comment naming
 // the revert, then the issue's close as factoryd's own, which stops its
 // session. A close recorded already is the heal pass's to finish.
-func (r *Roller) replaceFix(ctx context.Context, pause QueuePause, fix, rev Task) error {
+func (r *Roller) replaceFix(ctx context.Context, pause QueuePause, fix, rev kernel.Task) error {
 	if fix.ID == "" {
 		return nil
 	}
@@ -897,26 +898,26 @@ func RerunWhy(refused, unlisted error, scrub func(string) string) string {
 // index of commit sha, red in the jobs failed, at runURL, red since since,
 // and the instant it names, the fix's deadline; the failed jobs' log lines
 // follow its text.
-func MainFixCard(index int64, sha, failed, runURL string, since time.Time) (BriefText, Moments) {
-	short := ShortSHA(sha)
-	var said Moments
+func MainFixCard(index int64, sha, failed, runURL string, since time.Time) (BriefText, kernel.Moments) {
+	short := textutil.ShortSHA(sha)
+	var said kernel.Moments
 	b := SourceBriefs[SourceMainFix](BriefFacts{Name: failed})
 	b.Body = fmt.Sprintf("CI run %d on main, at commit %s, failed: %s. The run: %s.\n\n"+
 		"The project's merge queue is paused until a push run of main is green. Read the run's log, find the cause in main at commit %s, "+
 		"fix it on this card's branch from main's head, and push: this card merges ahead of the queue, and main's next green run "+
 		"ends the pause. A fix that does not land by %s has factoryd file the revert of commit %s.",
-		index, sha, failed, runURL, short, said.Say(since.Add(mainRedBound), LayoutRFC3339), short)
+		index, sha, failed, runURL, short, said.Say(since.Add(mainRedBound), kernel.LayoutRFC3339), short)
 	return b, said
 }
 
 // RevertCard is the brief of the revert of pause's red commit, whose
 // fix-forward card did not land within mainRedBound, and the instant it
 // names, when main went red.
-func RevertCard(pause QueuePause) (BriefText, Moments) {
-	short := ShortSHA(pause.SHA)
-	var said Moments
+func RevertCard(pause QueuePause) (BriefText, kernel.Moments) {
+	short := textutil.ShortSHA(pause.SHA)
+	var said kernel.Moments
 	b := SourceBriefs[SourceRevert](BriefFacts{})
 	b.Body = fmt.Sprintf("Main's push run at commit %s failed on %s, and the fix-forward card %s did not land within %s. This pull request reverts commit %s. "+
-		"An approval merges it and main's next green run ends the queue's pause.", pause.SHA, said.Say(pause.Since, LayoutRFC3339), pause.FixTask, mainRedBound, short)
+		"An approval merges it and main's next green run ends the queue's pause.", pause.SHA, said.Say(pause.Since, kernel.LayoutRFC3339), pause.FixTask, mainRedBound, short)
 	return b, said
 }

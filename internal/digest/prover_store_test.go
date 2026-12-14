@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 func TestAProofTheRunAtMainFlaggedFlags(t *testing.T) {
@@ -69,8 +70,8 @@ func TestTheProversSessionIsNamedByItsRole(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g := bareDigest(t, 10)
-			g.task(factoryd.Task{ID: "t-plan", Kind: "agent", Repository: "sf/app", IssueNumber: 1340, Status: "done", Track: "plan", CreatedAt: g.start})
-			g.card(func(c *factoryd.Task) { c.Source, c.Parent, c.IssueNumber = factoryd.SourceProver, "t-plan", 0 })
+			g.task(kernel.Task{ID: "t-plan", Kind: "agent", Repository: "sf/app", IssueNumber: 1340, Status: "done", Track: "plan", CreatedAt: g.start})
+			g.card(func(c *kernel.Task) { c.Source, c.Parent, c.IssueNumber = factoryd.SourceProver, "t-plan", 0 })
 			line := func(detail map[string]any) map[string]any { maps.Copy(detail, tc.role); return detail }
 			g.line(1, "session_start", line(map[string]any{"session": "s-p", "model": "factory/big", "mode": "report"}))
 			g.line(5, "session_end", line(map[string]any{"session": "s-p", "model": "factory/big", "mode": "report", "outcome": "reported",

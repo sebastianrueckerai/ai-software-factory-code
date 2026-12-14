@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/signoztest"
 )
 
@@ -204,13 +205,13 @@ func TestAFiringAfterItsCardEndedStillChecksTheWindow(t *testing.T) {
 
 // alertsInfraCard is the waiting human card of the project infra whose
 // objective begins with ask; the zero task when there is none.
-func alertsInfraCard(r *alertRig, ask string) factoryd.Task {
+func alertsInfraCard(r *alertRig, ask string) kernel.Task {
 	for _, task := range alertsTasks(r) {
 		if strings.HasPrefix(task.Objective, ask) && task.Repository == alertsInfraRepo && task.Status == "waiting-agent" {
 			return task
 		}
 	}
-	return factoryd.Task{}
+	return kernel.Task{}
 }
 
 // Every alert that starts inside a platform rollout's window is held, the
@@ -333,7 +334,7 @@ func TestARolloutNotSettledAtTheCapReleasesItsAlertsAndRaisesItsOwn(t *testing.T
 		"Filed by the factory from the Flux alert rollout/HelmRelease/platform/signoz.\n\n" +
 		"Choices:\n- Noted\n- Not now\n\n" +
 		"The factory asks. Answer on the card in the console or in the chat's inbox, or close this issue once decided.\n\nFiled by the factory."
-	var raised []factoryd.Task
+	var raised []kernel.Task
 	for _, task := range alertsTasks(r) {
 		if task.Repository == alertsInfraRepo {
 			raised = append(raised, task)

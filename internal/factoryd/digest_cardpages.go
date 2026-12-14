@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -83,13 +84,13 @@ var ErrRequestSpec = errors.New("the request's spec does not read")
 // RequestReads are the store's reads a request's rows come from.
 type RequestReads interface {
 	PlanRevision(ctx context.Context, id string, n int) (PlanRevision, bool, error)
-	PlanCards(ctx context.Context, plan string) ([]Task, error)
-	Task(ctx context.Context, id string) (Task, bool, error)
+	PlanCards(ctx context.Context, plan string) ([]kernel.Task, error)
+	Task(ctx context.Context, id string) (kernel.Task, bool, error)
 	PlanQuestions(ctx context.Context, id string, revision int) ([]PlanQuestion, error)
 	PlanProofs(ctx context.Context, id string) ([]PlanProof, error)
-	PlanDelivered(ctx context.Context, plan string) (bool, Task, error)
+	PlanDelivered(ctx context.Context, plan string) (bool, kernel.Task, error)
 	CriteriaVerdicts(ctx context.Context, taskID string) ([]CriterionVerdict, error)
-	TaskEventsOfKind(ctx context.Context, id, kind string, limit int) ([]Event, error)
+	TaskEventsOfKind(ctx context.Context, id, kind string, limit int) ([]kernel.Event, error)
 }
 
 // ChecksRead says whether the checks of commit sha of project are green
@@ -98,7 +99,7 @@ type ChecksRead func(ctx context.Context, project, sha string) (bool, error)
 
 // ReadRequest is pending request a of card t with its rows, read through
 // s and checks. A read that fails leaves the rows read before it.
-func ReadRequest(ctx context.Context, s RequestReads, a ApprovalRequest, t Task, checks ChecksRead) (Request, error) {
+func ReadRequest(ctx context.Context, s RequestReads, a ApprovalRequest, t kernel.Task, checks ChecksRead) (Request, error) {
 	r := Request{ApprovalRequest: a}
 	switch a.Kind {
 	case ApprovalMerge:
@@ -128,10 +129,10 @@ func ReadRequest(ctx context.Context, s RequestReads, a ApprovalRequest, t Task,
 // delta card of a plan with criteria.
 func MergeRows(ctx context.Context, s interface {
 	PlanRevision(ctx context.Context, id string, n int) (PlanRevision, bool, error)
-	PlanCards(ctx context.Context, plan string) ([]Task, error)
+	PlanCards(ctx context.Context, plan string) ([]kernel.Task, error)
 	CriteriaVerdicts(ctx context.Context, taskID string) ([]CriterionVerdict, error)
-}, t Task) (rows []PromiseRow, unsettled []string, integration string, err error) {
-	if !t.PlanCard() {
+}, t kernel.Task) (rows []PromiseRow, unsettled []string, integration string, err error) {
+	if !IsPlanCard(t) {
 		return nil, nil, "", nil
 	}
 	rev, ok, err := s.PlanRevision(ctx, t.Parent, 0)
@@ -252,7 +253,7 @@ func (r *Request) criteriaRows(ctx context.Context, s RequestReads) error {
 			rows = g.settling(rows)
 		}
 		r.ClosesItself = closesItself(g.cards)
-		r.ClosedCard = slices.ContainsFunc(g.cards, func(c Task) bool { return c.Status == "closed" })
+		r.ClosedCard = slices.ContainsFunc(g.cards, func(c kernel.Task) bool { return c.Status == "closed" })
 	}
 	for _, c := range r.Plan.Criteria {
 		v, _ := StandingRow(rows, c)
@@ -412,9 +413,9 @@ func withDeps(c Case, t BoardTask) Case {
 // card shows them all, a finished one only for a plan's wait, its
 // criteria, a held plan, its issue left open after its end or a helper's
 // case.
-func ShowsCases(t Task, cases []Case) bool {
+func ShowsCases(t kernel.Task, cases []Case) bool {
 	return slices.ContainsFunc(cases, func(o Case) bool {
-		return !Final(t.Status) || PlanWaitCase(o, t) || o.Kind == CasePlanCriteria || o.Kind == CasePlanHeld || EndedCardCase(o, t) || o.TaskID != t.ID
+		return !kernel.Final(t.Status) || PlanWaitCase(o, t) || o.Kind == CasePlanCriteria || o.Kind == CasePlanHeld || EndedCardCase(o, t) || o.TaskID != t.ID
 	})
 }
 
@@ -480,11 +481,11 @@ func AskingCards(ctx context.Context, s interface {
 	}
 	var out []BoardTask
 	for _, id := range ids {
-		if held[id] || !ShowsCases(Task{ID: id, Status: statuses[id], Track: policy.TrackPlan}, atHuman[id]) {
+		if held[id] || !ShowsCases(kernel.Task{ID: id, Status: statuses[id], Track: policy.TrackPlan}, atHuman[id]) {
 			continue
 		}
 		b, ok := read(id)
-		if ok && b.Report() {
+		if ok && IsReport(b.Task) {
 			if held[b.Parent] {
 				continue
 			}

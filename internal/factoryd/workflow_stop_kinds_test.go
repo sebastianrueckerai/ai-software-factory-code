@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -54,7 +55,7 @@ func TestEveryStopNamesItsKindAndFacts(t *testing.T) {
 		{"the session cap of a run from before the ladder", run.sessionCapCard(CapReached, "the review asked for changes", nil), CaseSessionCap, nil},
 		{"the agent-time cap", CapStopReason(TimeCapReachedLadder, "the session ran out of time", nil, nil), CaseAgentTimeCap, nil},
 		{"the agent-time cap of a run from before the ladder", CapStopReason(TimeCapReached, "the session ran out of time", nil, nil), CaseAgentTimeCap, nil},
-		{"the planner out of time", run.plannerTimeCard(TaskUsage{}), CaseAgentTimeCap, nil},
+		{"the planner out of time", run.plannerTimeCard(kernel.TaskUsage{}), CaseAgentTimeCap, nil},
 		{"the day cap", capped(policy.RefusedDayCap), CaseDayCap, map[string]any{FactCapResumes: policy.RefusedDayCap, FactCapAtCall: true}},
 		{"the month cap", capped(policy.RefusedMonthCap), CaseMonthCap, map[string]any{FactCapResumes: policy.RefusedMonthCap, FactCapAtCall: true}},
 		{"the project's month cap", capped(policy.RefusedProjectCap), CaseProjectCap, map[string]any{FactCapResumes: policy.RefusedProjectCap, FactCapAtCall: true}},

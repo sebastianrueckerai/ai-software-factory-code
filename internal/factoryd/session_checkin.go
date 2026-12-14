@@ -1032,7 +1032,7 @@ const (
 
 // convEnd is how a conversation ended. Detail is the scrubbed text of the
 // last refusal or parse error, Refusals every parse error in order, and
-// Evidence the evidence calls among Calls. Err is the last call's own
+// Evidence the evidence calls among Calls. Err is the last Call's own
 // error, unscrubbed, when the end is a refusal: it carries the refusal's
 // chain, whose named limit's reset the frozen record reads.
 type convEnd struct {

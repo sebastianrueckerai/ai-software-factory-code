@@ -213,7 +213,7 @@ func (a CardEditAnswer) Faults(input any) []string {
 		_ = json.Unmarshal(raw, &in)
 	}
 	if len(a.Effects) != len(in.Choices) {
-		faults = append(faults, fmt.Sprintf("`effects` holds %s for %s: write one for each choice, in their order", plural(len(a.Effects), "sentence"), plural(len(in.Choices), "choice")))
+		faults = append(faults, fmt.Sprintf("`effects` holds %s for %s: write one for each choice, in their order", textutil.Plural(len(a.Effects), "sentence", "sentences"), textutil.Plural(len(in.Choices), "choice", "choices")))
 	}
 	for i, e := range a.Effects {
 		switch n := len(sentencesOf(e)); {

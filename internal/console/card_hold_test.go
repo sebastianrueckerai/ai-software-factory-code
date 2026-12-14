@@ -13,11 +13,12 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // holdOf is card id's hold as the board's store holds it, nil for none.
-func holdOf(r *rig, id string) *factoryd.CardHold {
+func holdOf(r *rig, id string) *kernel.CardHold {
 	k, _, _ := r.tasks.Task(context.Background(), id)
 	return k.Hold
 }
@@ -36,8 +37,8 @@ func TestChatHoldsACardOnTheHumansWord(t *testing.T) {
 	held := "#31 is on hold until #33 is merged or done, or a human releases it."
 	equal(t, "stream", events, []string{`tool {"arguments":` + args + `,"duration_ms":0,"name":"hold_card","result":"` + held + `"}`,
 		`applied {"result":"` + held + `","tool":"hold_card"}`, `text {"text":"Held."}`, `done {}`})
-	equal(t, "the hold", *holdOf(r, "t-k1"), factoryd.CardHold{Reason: "it needs the lone card's table", Release: "t-d", By: "sebastian"})
-	chatRows(t, r.events, before, "sebastian", factoryd.Event{Repository: "sf/code", TaskID: "t-k1", IssueNumber: 31, Kind: factoryd.EventCardHeld,
+	equal(t, "the hold", *holdOf(r, "t-k1"), kernel.CardHold{Reason: "it needs the lone card's table", Release: "t-d", By: "sebastian"})
+	chatRows(t, r.events, before, "sebastian", kernel.Event{Repository: "sf/code", TaskID: "t-k1", IssueNumber: 31, Kind: factoryd.EventCardHeld,
 		Detail: map[string]any{"reason": "it needs the lone card's table", "release": int64(33)}})
 
 	startedCards(r)
@@ -57,8 +58,8 @@ func TestChatReleasesAHoldOnlyOnTheHumansLine(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	withPlan(r)
 	r.ledger.chat = &policy.ChatConfig{MonthlyEUR: 4, Confirm: []string{}}
-	r.tasks.setHold("t-k1", &factoryd.CardHold{Reason: "after #33", Release: "t-d", By: "sebastian"})
-	r.tasks.setHold("t-d2", &factoryd.CardHold{Reason: "after the review", By: "sebastian"})
+	r.tasks.setHold("t-k1", &kernel.CardHold{Reason: "after #33", Release: "t-d", By: "sebastian"})
+	r.tasks.setHold("t-d2", &kernel.CardHold{Reason: "after the review", By: "sebastian"})
 	conv, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
 	if err != nil {
 		t.Fatal(err)
@@ -103,8 +104,8 @@ func TestChatReleasesAHoldOnlyOnTheHumansLine(t *testing.T) {
 	}
 	equal(t, "the close", r.fg.patched, []string{`/api/v1/repos/sf/code/issues/34 {"state":"closed"}`})
 	chatRows(t, r.events, before, "sebastian",
-		factoryd.Event{Repository: "sf/code", TaskID: "t-k1", IssueNumber: 31, Kind: factoryd.EventCardHoldEnded, Detail: map[string]any{"reason": "after #33"}},
-		factoryd.Event{Repository: "sf/code", TaskID: "t-d2", IssueNumber: 34, Kind: factoryd.EventCardClosed, Detail: map[string]any{"note": "superseded"}})
+		kernel.Event{Repository: "sf/code", TaskID: "t-k1", IssueNumber: 31, Kind: factoryd.EventCardHoldEnded, Detail: map[string]any{"reason": "after #33"}},
+		kernel.Event{Repository: "sf/code", TaskID: "t-d2", IssueNumber: 34, Kind: factoryd.EventCardClosed, Detail: map[string]any{"note": "superseded"}})
 }
 
 // The drawer's Hold and Release run the same actions as buttons: a hold by issue number
@@ -116,21 +117,21 @@ func TestHoldButtonsAndTheirRefusals(t *testing.T) {
 	now := time.Now()
 	r.tasks.mu.Lock()
 	r.tasks.tasks = append(r.tasks.tasks,
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-other", Kind: "agent", Status: "queued", Repository: "sf/other", IssueNumber: 3}},
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-adm", Kind: "agent", Status: "queued", Repository: "sf/code", IssueNumber: 35, AdmittedAt: &now}},
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-rev", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 36}},
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-clo", Kind: "agent", Status: "closing", Repository: "sf/code", IssueNumber: 37}},
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-mer", Kind: "agent", Status: "merged", Repository: "sf/code", IssueNumber: 38}},
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-wh", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 39}},
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-wp", Kind: "agent", Status: "waiting-poster", Repository: "sf/code", IssueNumber: 41}},
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-wi", Kind: "agent", Status: "waiting-image", Repository: "sf/code", IssueNumber: 42}})
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-other", Kind: "agent", Status: "queued", Repository: "sf/other", IssueNumber: 3}},
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-adm", Kind: "agent", Status: "queued", Repository: "sf/code", IssueNumber: 35, AdmittedAt: &now}},
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-rev", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 36}},
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-clo", Kind: "agent", Status: "closing", Repository: "sf/code", IssueNumber: 37}},
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-mer", Kind: "agent", Status: "merged", Repository: "sf/code", IssueNumber: 38}},
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-wh", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 39}},
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-wp", Kind: "agent", Status: "waiting-poster", Repository: "sf/code", IssueNumber: 41}},
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-wi", Kind: "agent", Status: "waiting-image", Repository: "sf/code", IssueNumber: 42}})
 	r.tasks.mu.Unlock()
 	ck, s := r.loggedIn(t)
 	before := r.events.count()
 	rec := r.do(post("/tasks/t-k1/resolve", url.Values{"csrf": {s.csrf}, "project": {"ai-software-factory-code"}, "action": {factoryd.AnswerHold},
 		"hold_card.release": {"#33"}, "hold_card.note": {"needs the lone card"}}), ck)
 	equal(t, "the Hold button", []any{rec.Code, rec.Header().Get("Location")}, []any{http.StatusSeeOther, "/?project=ai-software-factory-code"})
-	equal(t, "the hold", *holdOf(r, "t-k1"), factoryd.CardHold{Reason: "needs the lone card", Release: "t-d", By: "sebastian"})
+	equal(t, "the hold", *holdOf(r, "t-k1"), kernel.CardHold{Reason: "needs the lone card", Release: "t-d", By: "sebastian"})
 	checkRows(t, r.events, before, wantRow{kind: factoryd.EventCardHeld, repo: "sf/code", taskID: "t-k1", detail: map[string]any{"reason": "needs the lone card", "release": int64(33)}})
 
 	if err := r.tasks.AddTaskDeps(t.Context(), "t-d2", []string{"t-k2"}); err != nil {
@@ -204,7 +205,7 @@ func TestHoldButtonsAndTheirRefusals(t *testing.T) {
 	r.tasks.mu.Lock()
 	for i := range r.tasks.tasks {
 		if r.tasks.tasks[i].ID == "t-d2" {
-			r.tasks.tasks[i].Status, r.tasks.tasks[i].Hold = "closed", &factoryd.CardHold{Reason: "after the review", By: "sebastian"}
+			r.tasks.tasks[i].Status, r.tasks.tasks[i].Hold = "closed", &kernel.CardHold{Reason: "after the review", By: "sebastian"}
 		}
 	}
 	r.tasks.mu.Unlock()
@@ -226,9 +227,9 @@ func startedCards(r *rig) {
 	r.tasks.mu.Lock()
 	defer r.tasks.mu.Unlock()
 	r.tasks.tasks = append(r.tasks.tasks,
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-run", Kind: "agent", Status: "running", Track: policy.TrackDirect, Process: "spec", Repository: "sf/code", IssueNumber: 50, Objective: "Add the cache."}},
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-res", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec", Repository: "sf/code", IssueNumber: 51,
-			Objective: "Add the index.", AdmittedAt: &then, ResumedAt: &then, Hold: &factoryd.CardHold{Reason: "out of the way", By: "sebastian"}}})
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-run", Kind: "agent", Status: "running", Track: policy.TrackDirect, Process: "spec", Repository: "sf/code", IssueNumber: 50, Objective: "Add the cache."}},
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-res", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec", Repository: "sf/code", IssueNumber: 51,
+			Objective: "Add the index.", AdmittedAt: &then, ResumedAt: &then, Hold: &kernel.CardHold{Reason: "out of the way", By: "sebastian"}}})
 }
 
 // A writer's press on a running card hands the seam the reason and the
@@ -375,8 +376,8 @@ func TestAPlansPlanningRunTakesNoHold(t *testing.T) {
 	then := time.Now().Add(-time.Hour)
 	r.tasks.mu.Lock()
 	r.tasks.tasks = append(r.tasks.tasks,
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-pq", Kind: "agent", Status: "queued", Track: policy.TrackPlan, Process: "spec", Repository: "sf/code", IssueNumber: 60, AdmittedAt: &then, ResumedAt: &then}},
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-pr", Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: "sf/code", IssueNumber: 61}})
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-pq", Kind: "agent", Status: "queued", Track: policy.TrackPlan, Process: "spec", Repository: "sf/code", IssueNumber: 60, AdmittedAt: &then, ResumedAt: &then}},
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-pr", Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: "sf/code", IssueNumber: 61}})
 	r.tasks.mu.Unlock()
 	_, s := r.loggedIn(t)
 	for id, n := range map[string]int{"t-pq": 60, "t-pr": 61} {
@@ -414,7 +415,7 @@ func TestTheDrawerOffersTheStartedVariants(t *testing.T) {
 	if !strings.Contains(res, `data-answer="release_hold/started"`) || !strings.Contains(res, "Release the hold") || !strings.Contains(res, releaseStarted) || strings.Contains(res, releaseFresh) {
 		t.Errorf("a held parked card's drawer lacks Release the hold with the started line:\n%s", res)
 	}
-	r.tasks.setHold("t-k1", &factoryd.CardHold{Reason: "wait", By: "sebastian"})
+	r.tasks.setHold("t-k1", &kernel.CardHold{Reason: "wait", By: "sebastian"})
 	fresh, free := drawer("t-k1"), drawer("t-d")
 	if !strings.Contains(fresh, releaseFresh) || strings.Contains(fresh, releaseStarted) || !strings.Contains(free, holdFresh) || strings.Contains(free, holdStarted) {
 		t.Errorf("a card that has not started lost its lines:\n%s\n%s", fresh, free)
@@ -454,10 +455,10 @@ type rereadFails struct {
 	reads int
 }
 
-func (s *rereadFails) Task(ctx context.Context, id string) (factoryd.Task, bool, error) {
+func (s *rereadFails) Task(ctx context.Context, id string) (kernel.Task, bool, error) {
 	if id == s.id {
 		if s.reads++; s.reads > 1 {
-			return factoryd.Task{}, false, errors.New("the store is down")
+			return kernel.Task{}, false, errors.New("the store is down")
 		}
 	}
 	return s.Tasks.Task(ctx, id)
@@ -470,7 +471,7 @@ func TestAHoldWhoseRereadFailsSaysSo(t *testing.T) {
 	r, _ := newWritesRig(t)
 	withPlan(r)
 	r.tasks.mu.Lock()
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-wd", Kind: "agent", Status: "waiting-deps", Track: policy.TrackDirect,
+	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-wd", Kind: "agent", Status: "waiting-deps", Track: policy.TrackDirect,
 		Process: "spec", Repository: "sf/code", IssueNumber: 43}})
 	r.tasks.mu.Unlock()
 	_, s := r.loggedIn(t)
@@ -500,8 +501,8 @@ func TestAHoldWhoseRereadFailsSaysSo(t *testing.T) {
 func TestBoardShowsTheHoldAndTheDrawerOffersIt(t *testing.T) {
 	r, _ := newWritesRig(t)
 	withPlan(r)
-	r.tasks.setHold("t-k1", &factoryd.CardHold{Reason: "after #33", Release: "t-d"})
-	r.tasks.setHold("t-k2", &factoryd.CardHold{Reason: "after #2062", Release: "t-x"})
+	r.tasks.setHold("t-k1", &kernel.CardHold{Reason: "after #33", Release: "t-d"})
+	r.tasks.setHold("t-k2", &kernel.CardHold{Reason: "after #2062", Release: "t-x"})
 	r.tasks.mu.Lock()
 	for i, bt := range r.tasks.tasks {
 		switch bt.ID {
@@ -563,8 +564,8 @@ func TestTheAgentsReplanOfAHeldCard(t *testing.T) {
 		asked = append(asked, id+" by "+by)
 		return "Plan #30 goes back to its planner.", nil
 	}
-	r.tasks.setHold("t-d", &factoryd.CardHold{Reason: "after the review", By: "sebastian"})
-	r.tasks.setHold("t-k1", &factoryd.CardHold{Reason: "after the review", By: "sebastian"})
+	r.tasks.setHold("t-d", &kernel.CardHold{Reason: "after the review", By: "sebastian"})
+	r.tasks.setHold("t-k1", &kernel.CardHold{Reason: "after the review", By: "sebastian"})
 	agent := actor{s: s, repository: "sf/code", via: factoryd.ViaChat, decider: "agent", level: policy.AutonomyAutonomous}
 	for id, issue := range map[string]int{"t-d": 33, "t-k1": 31} {
 		_, err := r.c.doReplan(t.Context(), agent, id, "too wide", false)
@@ -592,10 +593,10 @@ func TestAPlansCloseWaivesOnlyOnTheHumansPress(t *testing.T) {
 	}
 	r.tasks.mu.Lock()
 	r.tasks.tasks = append(r.tasks.tasks,
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-lr", Kind: "agent", Status: "done", Track: policy.TrackPlan, Repository: "sf/code", IssueNumber: 51, Objective: "Build the links."}},
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-lr-int", Kind: "agent", Status: "merged", MergeCommit: "abc", Source: factoryd.SourcePlan, Parent: "t-lr", PlanKey: "int",
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-lr", Kind: "agent", Status: "done", Track: policy.TrackPlan, Repository: "sf/code", IssueNumber: 51, Objective: "Build the links."}},
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-lr-int", Kind: "agent", Status: "merged", MergeCommit: "abc", Source: factoryd.SourcePlan, Parent: "t-lr", PlanKey: "int",
 			Repository: "sf/code", IssueNumber: 52, Objective: "Integrate."}},
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-br", Kind: "agent", Status: "done", Track: policy.TrackPlan, Repository: "sf/code", IssueNumber: 50, Objective: "Build the stats."}})
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-br", Kind: "agent", Status: "done", Track: policy.TrackPlan, Repository: "sf/code", IssueNumber: 50, Objective: "Build the stats."}})
 	r.tasks.plans = map[string][]factoryd.PlanRevision{
 		"t-lr": {{TaskID: "t-lr", Revision: 1, Plan: critJSON}},
 		"t-br": {{TaskID: "t-br", Revision: 1, Plan: json.RawMessage(`{"round": 1, "outline": ["the console"]}`)}}}
@@ -604,8 +605,8 @@ func TestAPlansCloseWaivesOnlyOnTheHumansPress(t *testing.T) {
 	// the integration card merged at the head its criteria gate judged
 	r.events.mu.Lock()
 	r.events.rows = append(r.events.rows,
-		factoryd.Event{TaskID: "t-lr-int", Kind: factoryd.EventCriteriaJudged, Detail: map[string]any{"head": "h-lr"}},
-		factoryd.Event{TaskID: "t-lr-int", Kind: factoryd.EventPullRequestMerged, Detail: map[string]any{"by": factoryd.MergeUser, "head": "h-lr"}})
+		kernel.Event{TaskID: "t-lr-int", Kind: factoryd.EventCriteriaJudged, Detail: map[string]any{"head": "h-lr"}},
+		kernel.Event{TaskID: "t-lr-int", Kind: factoryd.EventPullRequestMerged, Detail: map[string]any{"by": factoryd.MergeUser, "head": "h-lr"}})
 	r.events.mu.Unlock()
 	if open, err := factoryd.PlanOpenCriteria(t.Context(), planReader{r.c.cfg.Tasks, r.c.cfg.Events}, "t-lr", crit); err != nil || len(open) != 2 {
 		t.Fatalf("plan #51's open criteria = %v, %v; want k2 and k3", open, err)

@@ -10,6 +10,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 )
@@ -126,7 +127,7 @@ func (p *g8podPlacer) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 // g8podRig is the rig with its runner on the cluster, a task that has a reproduction command.
-func g8podRig(t *testing.T, change func(*factoryd.Task)) (*rig, *g8cluster) {
+func g8podRig(t *testing.T, change func(*kernel.Task)) (*rig, *g8cluster) {
 	t.Helper()
 	r := newRig(t, nil)
 	c := g8newCluster(t)
@@ -136,7 +137,7 @@ func g8podRig(t *testing.T, change func(*factoryd.Task)) (*rig, *g8cluster) {
 		t.Fatal(err)
 	}
 	r.runner = runner
-	r.card(func(tk *factoryd.Task) {
+	r.card(func(tk *kernel.Task) {
 		tk.ReproCommand = "go test ./internal/x -run TestY"
 		if change != nil {
 			change(tk)

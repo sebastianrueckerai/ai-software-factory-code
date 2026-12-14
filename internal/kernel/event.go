@@ -1,0 +1,23 @@
+package kernel
+
+import "time"
+
+// Event is one row of the events table: what happened, to which card or
+// project, who did it, and how it reached the factory. Repository is
+// owner/name, the project the event belongs to; TaskID and IssueNumber are
+// empty for a project-level event. Detail is free-form JSON. IdentityKey
+// is the fact's identity, the metrics contracts' one-row-per-fact key;
+// empty leaves the row unkeyed, as every row before the contracts is.
+// The key is written, never read back: reads go by kind and detail.
+type Event struct {
+	ID          int64
+	At          time.Time
+	Repository  string
+	TaskID      string
+	IssueNumber int64
+	Kind        string
+	Actor       string
+	Via         string
+	Detail      map[string]any
+	IdentityKey string
+}

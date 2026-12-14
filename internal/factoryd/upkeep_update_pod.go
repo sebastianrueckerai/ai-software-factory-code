@@ -16,6 +16,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -77,7 +78,7 @@ echo "` + updateEnd + `"
 // read from the file UPDATE_REFUSED names. A File with no Apply, and no
 // Names, runs the list alone.
 type UpdateRun struct {
-	Repo    Repo
+	Repo    kernel.Repo
 	URL     string
 	Commit  string
 	Image   string
@@ -135,7 +136,7 @@ func (u *UpstreamPod) Update(ctx context.Context, run UpdateRun) (UpdateResult, 
 	var raw []byte
 	job := podRun{pod: updatePodName, container: "update", image: run.Image, imageEnv: "the project's default image", program: updateProgram, home: updateHome,
 		files:  map[string][]byte{"list": lines(run.File.List), "apply": lines(run.File.Apply), "names": lines(run.Names), "refused": refused},
-		login:  &podLogin{user: u.Forgejo.BotUser, prefix: updateTokenPrefix, scopes: []string{"read:repository"}, repos: []Repo{run.Repo}},
+		login:  &podLogin{user: u.Forgejo.BotUser, prefix: updateTokenPrefix, scopes: []string{"read:repository"}, repos: []kernel.Repo{run.Repo}},
 		egress: updateEgressSpec(git.Hostname(), run.File.Egress),
 		env: []any{
 			map[string]any{"name": "HOME", "value": updateHome},

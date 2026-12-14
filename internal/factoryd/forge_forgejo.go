@@ -22,15 +22,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
-
-// Repo names one repository a per-task Forgejo token is scoped to.
-type Repo struct {
-	Owner string `json:"owner"`
-	Name  string `json:"name"`
-}
-
-func (r Repo) String() string { return r.Owner + "/" + r.Name }
 
 // Forgejo mints and revokes the per-task git tokens (architecture 6.3,
 // research Q3), authenticating as the bot user with basic auth — the live
@@ -112,7 +105,7 @@ type ProjectAccess struct {
 // Actions), a seed project's are the seeded secrets its file names, never
 // factory-projects'.
 // An empty field is a token the project has none of.
-func (f *Forgejo) Access(p Project) ProjectAccess {
+func (f *Forgejo) Access(p kernel.Project) ProjectAccess {
 	if p.Objects == policy.ObjectsFactory {
 		return ProjectAccess{Read: p.MergeToken, Actions: f.ProjectsToken, Merge: p.MergeToken, Gate: p.GateToken, Chat: p.ChatToken}
 	}
@@ -124,7 +117,7 @@ func (f *Forgejo) Access(p Project) ProjectAccess {
 // project's write collaborators (its organisation holds only
 // factory-projects and its CI user in a team without code), a seed
 // project's RepoWriters.
-func (f *Forgejo) Writers(ctx context.Context, p Project) ([]string, error) {
+func (f *Forgejo) Writers(ctx context.Context, p kernel.Project) ([]string, error) {
 	token := f.Access(p).Read
 	if token == "" {
 		return nil, fmt.Errorf("forgejo writers of %s: project %s has no read token", p.Repository, p.Name)
@@ -148,7 +141,7 @@ type ForgejoToken struct {
 
 // MintToken mints a bot token limited to one scope ("read:repository" or
 // "write:repository") on exactly the given repositories.
-func (f *Forgejo) MintToken(ctx context.Context, name, scope string, repos []Repo) (ForgejoToken, error) {
+func (f *Forgejo) MintToken(ctx context.Context, name, scope string, repos []kernel.Repo) (ForgejoToken, error) {
 	var tok ForgejoToken
 	if len(repos) == 0 {
 		return tok, fmt.Errorf("forgejo mint %s: at least one repository is required", name)
@@ -377,7 +370,7 @@ func requestCredential(req *http.Request) string {
 // the project's read token, reads the collaborators and assignees. An
 // owner that is no organization has no team list, and the gate trusts no
 // one.
-func (f *Forgejo) RepoWriters(ctx context.Context, r Repo, token string) ([]string, error) {
+func (f *Forgejo) RepoWriters(ctx context.Context, r kernel.Repo, token string) ([]string, error) {
 	owner, repo := r.Owner, r.Name
 	type user struct {
 		Login string `json:"login"`
@@ -624,7 +617,7 @@ const companionWindow = 50
 
 // defaultCommits lists the newest commits of r's default branch, newest
 // first, as bare shas.
-func (f *Forgejo) defaultCommits(ctx context.Context, token string, r Repo) ([]string, error) {
+func (f *Forgejo) defaultCommits(ctx context.Context, token string, r kernel.Repo) ([]string, error) {
 	body, err := f.tokenCall(token)(ctx, http.MethodGet,
 		fmt.Sprintf("/api/v1/repos/%s/%s/commits?limit=%d", r.Owner, r.Name, companionWindow), nil, http.StatusOK)
 	if err != nil {
@@ -646,7 +639,7 @@ func (f *Forgejo) defaultCommits(ctx context.Context, token string, r Repo) ([]s
 // MainAtLeast reports whether r's default branch holds sha at or after
 // it, with the branch's head, however far main has moved past the pin. A
 // token that cannot read the repository is an error naming the companion, not a verdict.
-func (f *Forgejo) MainAtLeast(ctx context.Context, token string, r Repo, sha string) (bool, string, error) {
+func (f *Forgejo) MainAtLeast(ctx context.Context, token string, r kernel.Repo, sha string) (bool, string, error) {
 	head, err := f.DefaultHead(ctx, token, r)
 	if err != nil {
 		return false, "", err
@@ -660,14 +653,14 @@ func (f *Forgejo) MainAtLeast(ctx context.Context, token string, r Repo, sha str
 
 // Holds reports whether head's history in r holds sha, head itself
 // included, as the bot reads r.
-func (f *Forgejo) Holds(ctx context.Context, r Repo, head, sha string) (bool, error) {
+func (f *Forgejo) Holds(ctx context.Context, r kernel.Repo, head, sha string) (bool, error) {
 	return holds(ctx, f.call, r, head, sha)
 }
 
 // holds lists one commit of sha's history that head's lacks: none, and
 // head holds sha. The listing carries no commit bodies; a sha the
 // repository does not know is Forgejo's 404.
-func holds(ctx context.Context, call func(context.Context, string, string, []byte, int) ([]byte, error), r Repo, head, sha string) (bool, error) {
+func holds(ctx context.Context, call func(context.Context, string, string, []byte, int) ([]byte, error), r kernel.Repo, head, sha string) (bool, error) {
 	body, err := call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/commits?%s", r.Owner, r.Name,
 		commitsQuery(sha, head, url.Values{"limit": {"1"}})), nil, http.StatusOK)
 	if err != nil {
@@ -683,7 +676,7 @@ func holds(ctx context.Context, call func(context.Context, string, string, []byt
 // DefaultHead is the head of r's default branch, the pin a plan filing
 // stamps on its cards. A token that cannot read the repository is an
 // error naming the companion, not an empty head.
-func (f *Forgejo) DefaultHead(ctx context.Context, token string, r Repo) (string, error) {
+func (f *Forgejo) DefaultHead(ctx context.Context, token string, r kernel.Repo) (string, error) {
 	commits, err := f.defaultCommits(ctx, token, r)
 	if err != nil {
 		return "", err
@@ -859,7 +852,7 @@ const (
 
 // DispatchWorkflow runs workflow, a file of repo's .forgejo/workflows/, on
 // ref with inputs through token (workflow_dispatch).
-func (f *Forgejo) DispatchWorkflow(ctx context.Context, token string, repo Repo, workflow, ref string, inputs map[string]string) error {
+func (f *Forgejo) DispatchWorkflow(ctx context.Context, token string, repo kernel.Repo, workflow, ref string, inputs map[string]string) error {
 	_, err := f.tokenCall(token)(ctx, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/actions/workflows/%s/dispatches", repo, url.PathEscape(workflow)),
 		mustJSON(map[string]any{"ref": ref, "inputs": inputs}), anySuccess)
 	return err
@@ -1172,11 +1165,11 @@ func (f *Forgejo) SetStateLabel(ctx context.Context, owner, repo string, issueNu
 // every mirror call site: the runner (state/running), completion
 // (state/done, state/failed, ...), and the webhook intake (state/queued,
 // state/waiting-human).
-func mirrorTaskState(ctx context.Context, forgejo *Forgejo, t Task, state string) {
+func mirrorTaskState(ctx context.Context, forgejo *Forgejo, t kernel.Task, state string) {
 	if t.IssueNumber == 0 {
 		return
 	}
-	repo, err := SplitRepo(t.Repository)
+	repo, err := kernel.SplitRepo(t.Repository)
 	if err != nil {
 		log.Printf("task %s: mirror state %s: %v", t.ID, state, err)
 		return
@@ -1188,15 +1181,15 @@ func mirrorTaskState(ctx context.Context, forgejo *Forgejo, t Task, state string
 
 // Fork is the bot's private fork of upstream: same name under the bot user.
 // Agent branches live there, so a pull request's job token is read-only.
-func (f *Forgejo) Fork(upstream Repo) Repo {
-	return Repo{Owner: f.BotUser, Name: upstream.Name}
+func (f *Forgejo) Fork(upstream kernel.Repo) kernel.Repo {
+	return kernel.Repo{Owner: f.BotUser, Name: upstream.Name}
 }
 
 // EnsureFork creates the bot's fork of upstream if it is missing, switches
 // the fork's Actions unit off (a session's write token must not be able to
 // run workflows there by pushing the fork's main), and refuses a repository
 // under that name that is not a private fork of upstream with Actions off.
-func (f *Forgejo) EnsureFork(ctx context.Context, upstream Repo) error {
+func (f *Forgejo) EnsureFork(ctx context.Context, upstream kernel.Repo) error {
 	fork := f.Fork(upstream)
 	path := fmt.Sprintf("/api/v1/repos/%s/%s", fork.Owner, fork.Name)
 	body, err := f.call(ctx, http.MethodGet, path, nil, http.StatusOK)
@@ -1254,7 +1247,7 @@ func (f *Forgejo) DeleteBranch(ctx context.Context, owner, repo, branch string) 
 // CopyBranch creates branch to on repo at branch from's head; nothing when
 // from does not exist (Forgejo answers 404), and a branch to that exists
 // is kept (Forgejo would answer 409).
-func (f *Forgejo) CopyBranch(ctx context.Context, repo Repo, from, to string) error {
+func (f *Forgejo) CopyBranch(ctx context.Context, repo kernel.Repo, from, to string) error {
 	if _, err := f.BranchHeadSHA(ctx, repo.Owner, repo.Name, to); !errors.Is(err, kernel.ErrNotFound) {
 		return err
 	}
@@ -1267,7 +1260,7 @@ func (f *Forgejo) CopyBranch(ctx context.Context, repo Repo, from, to string) er
 }
 
 // CreateBranchAt creates branch on repo at ref, a commit, branch or tag.
-func (f *Forgejo) CreateBranchAt(ctx context.Context, repo Repo, branch, ref string) error {
+func (f *Forgejo) CreateBranchAt(ctx context.Context, repo kernel.Repo, branch, ref string) error {
 	_, err := f.call(ctx, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/branches", repo.Owner, repo.Name),
 		mustJSON(map[string]string{"new_branch_name": branch, "old_ref_name": ref}), http.StatusCreated)
 	return err
@@ -1387,7 +1380,7 @@ func (f *Forgejo) CreatePullRequest(ctx context.Context, owner, repo, head, base
 // head is branch in headRepo (the idempotency key OpenPullRequest reuses
 // across a retried or replayed attempt). A nil ref with a nil error means no
 // open PR exists yet.
-func (f *Forgejo) FindOpenPullRequestForBranch(ctx context.Context, owner, repo string, headRepo Repo, branch string) (*PullRequestRef, error) {
+func (f *Forgejo) FindOpenPullRequestForBranch(ctx context.Context, owner, repo string, headRepo kernel.Repo, branch string) (*PullRequestRef, error) {
 	open, err := f.OpenPullRequests(ctx, owner, repo)
 	if err != nil {
 		return nil, err
@@ -1413,7 +1406,7 @@ func (f *Forgejo) OpenPullRequests(ctx context.Context, owner, repo string) ([]P
 // LastClosedPullRequestFrom is the pull request from branch on headRepo
 // into owner/repo that closed last among poster's 50 closed last, or nil.
 // (Forgejo 15's base and head lookup answers the oldest.)
-func (f *Forgejo) LastClosedPullRequestFrom(ctx context.Context, owner, repo, poster string, headRepo Repo, branch string) (*PullRequestRef, error) {
+func (f *Forgejo) LastClosedPullRequestFrom(ctx context.Context, owner, repo, poster string, headRepo kernel.Repo, branch string) (*PullRequestRef, error) {
 	path := fmt.Sprintf("/api/v1/repos/%s/%s/pulls?state=closed&sort=recentclose&poster=%s&page=1&limit=50", owner, repo, url.QueryEscape(poster))
 	body, err := f.call(ctx, http.MethodGet, path, nil, http.StatusOK)
 	if err != nil {
@@ -1437,7 +1430,7 @@ func (f *Forgejo) LastClosedPullRequestFrom(ctx context.Context, owner, repo, po
 // is recorded: a crash between opening the pull request and recording it
 // leaves one the open list stops showing once the reviewer merges or closes
 // it.
-func (f *Forgejo) FindPullRequestByHead(ctx context.Context, owner, repo, base string, headRepo Repo, branch string) (*PullRequestRef, error) {
+func (f *Forgejo) FindPullRequestByHead(ctx context.Context, owner, repo, base string, headRepo kernel.Repo, branch string) (*PullRequestRef, error) {
 	path := fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%s/%s:%s", owner, repo, url.PathEscape(base), headRepo.String(), branch)
 	body, err := f.call(ctx, http.MethodGet, path, nil, http.StatusOK)
 	if errors.Is(err, kernel.ErrNotFound) {
@@ -2240,7 +2233,7 @@ func (f *Forgejo) UpdatePullRequest(ctx context.Context, owner, repo string, num
 // SyncFork fast-forwards fork's default branch to its upstream's head.
 // Forgejo 15 reports an up-to-date fork as not allowed and answers its
 // sync 400, so the state is read first.
-func (f *Forgejo) SyncFork(ctx context.Context, fork Repo) error {
+func (f *Forgejo) SyncFork(ctx context.Context, fork kernel.Repo) error {
 	path := fmt.Sprintf("/api/v1/repos/%s/%s/sync_fork", fork.Owner, fork.Name)
 	body, err := f.call(ctx, http.MethodGet, path, nil, http.StatusOK)
 	if err != nil {
@@ -2338,13 +2331,13 @@ func (f *Forgejo) CommitFiles(ctx context.Context, owner, repo, branch, newBranc
 	if newBranch != "" {
 		req["new_branch"] = newBranch
 	}
-	return f.postContents(ctx, Repo{Owner: owner, Name: repo}, req)
+	return f.postContents(ctx, kernel.Repo{Owner: owner, Name: repo}, req)
 }
 
 // CreateFiles commits files, keyed by path, as one commit on branch with
 // token, every file created: into an empty repository too, whose branch
 // it starts. It returns the commit's sha.
-func (f *Forgejo) CreateFiles(ctx context.Context, token string, repo Repo, branch string, a Attribution, subject string, files map[string][]byte) (string, error) {
+func (f *Forgejo) CreateFiles(ctx context.Context, token string, repo kernel.Repo, branch string, a Attribution, subject string, files map[string][]byte) (string, error) {
 	ops := make([]map[string]string, 0, len(files))
 	for _, path := range slices.Sorted(maps.Keys(files)) {
 		ops = append(ops, map[string]string{"operation": "create", "path": path, "content": base64.StdEncoding.EncodeToString(files[path])})
@@ -2355,7 +2348,7 @@ func (f *Forgejo) CreateFiles(ctx context.Context, token string, repo Repo, bran
 // postContents is repoChangeFiles: one commit of req's files. Its answer
 // holds each file's content again, so it is read up to the request's size
 // past the usual bound.
-func (f *Forgejo) postContents(ctx context.Context, r Repo, req map[string]any) (string, error) {
+func (f *Forgejo) postContents(ctx context.Context, r kernel.Repo, req map[string]any) (string, error) {
 	owner, repo := r.Owner, r.Name
 	payload := mustJSON(req)
 	body, err := f.doLimit(ctx, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/contents", owner, repo), payload, http.StatusCreated, f.callAuth(),
@@ -2482,7 +2475,7 @@ const maxUntestedCommits = 50
 // run for a push that changes only files under k8s/ (an empty push
 // included), so such a commit carries no status and the commit below it
 // holds the same tested code; a project whose CI runs for it has its own.
-func (f *Forgejo) TestedCommit(ctx context.Context, repo Repo, sha string) (string, error) {
+func (f *Forgejo) TestedCommit(ctx context.Context, repo kernel.Repo, sha string) (string, error) {
 	at := sha
 	for range maxUntestedCommits {
 		body, err := f.call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/git/commits/%s?stat=false&verification=false&files=true", repo.Owner, repo.Name, url.PathEscape(at)), nil, http.StatusOK)
@@ -2513,7 +2506,7 @@ func (f *Forgejo) TestedCommit(ctx context.Context, repo Repo, sha string) (stri
 		}
 		at = c.Parents[0].SHA
 	}
-	return "", fmt.Errorf("more than %d commits below %s in %s change only k8s/ and carry no status: no main CI run stands for it", maxUntestedCommits, ShortSHA(sha), repo)
+	return "", fmt.Errorf("more than %d commits below %s in %s change only k8s/ and carry no status: no main CI run stands for it", maxUntestedCommits, textutil.ShortSHA(sha), repo)
 }
 
 // CommitParents are a commit's parents, the first parent first.

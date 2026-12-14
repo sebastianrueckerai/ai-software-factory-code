@@ -160,13 +160,13 @@ func (r *digest) CardDigest(ctx context.Context, taskID string) (CardDigest, err
 // confirmation; zero while the foundation is not done, no card is filed
 // or the plan owes no proof.
 type cardRows struct {
-	task                       Task
-	events                     []Event
+	task                       kernel.Task
+	events                     []kernel.Event
 	deps                       []Dependency
 	cases                      []Case
 	caseSteps                  []CaseStep
 	verdicts                   []CriterionVerdict
-	helpers                    []Task
+	helpers                    []kernel.Task
 	timeline                   []byte
 	proofsStored, proofsWanted int
 	proverDue                  time.Time
@@ -183,7 +183,7 @@ type cardRows struct {
 // slotWaiter reports whether queued card t waits for a work slot, a
 // resumed card among them, not for a dependency, a hold, an issue or the
 // project's month cap.
-func slotWaiter(t Task) bool {
+func slotWaiter(t kernel.Task) bool {
 	return t.Status == "queued" && t.QueueSince != nil && t.Hold == nil &&
 		(strings.HasPrefix(t.QueueReason, WorkBoundReason) || strings.HasPrefix(t.QueueReason, ResumedWaitReason))
 }
@@ -229,7 +229,7 @@ func (r *digest) readCard(ctx context.Context, taskID string) (cardRows, error) 
 		return cardRows{}, err
 	}
 	for _, h := range children {
-		if h.Report() {
+		if IsReport(h) {
 			rows.helpers = append(rows.helpers, h)
 		}
 	}
@@ -238,7 +238,7 @@ func (r *digest) readCard(ctx context.Context, taskID string) (cardRows, error) 
 	}
 	home := taskID
 	var plan Plan
-	if t.PlanCard() {
+	if IsPlanCard(t) {
 		if plan, _, err = planOfStore(ctx, r.store, t.Parent, taskID); err != nil {
 			return cardRows{}, err
 		}
@@ -323,7 +323,7 @@ func (r *digest) cardDigest(ctx context.Context, rows cardRows) (CardDigest, err
 	}
 	d := CardDigest{Head: head, Steps: steps, Waits: r.cfg.Policy().WaitsOf(t.Repository), caseSteps: rows.caseSteps, at: r.Clock(), cases: rows.cases, passedBy: rows.passedBy,
 		issueCloses: finishClosesIssue(t, t.Status, mergedBefore(rows.events)),
-		issueClosed: slices.ContainsFunc(rows.events, func(e Event) bool { return e.Kind == EventIssueClosed }), judged: rows.judged}
+		issueClosed: slices.ContainsFunc(rows.events, func(e kernel.Event) bool { return e.Kind == EventIssueClosed }), judged: rows.judged}
 	newest := newestLine(rows.timeline, "")
 	d.lastStep, d.LastStepAt = newest.Step, newest.Time
 	if t.Status == "running" {
@@ -344,7 +344,7 @@ func (r *digest) cardDigest(ctx context.Context, rows cardRows) (CardDigest, err
 
 // digestHead is card t's head. Its events, oldest first, give its
 // status's since.
-func (r *digest) digestHead(ctx context.Context, t Task, events []Event) (DigestHead, error) {
+func (r *digest) digestHead(ctx context.Context, t kernel.Task, events []kernel.Event) (DigestHead, error) {
 	h := DigestHead{Issue: int(t.IssueNumber), BudgetEUR: t.BudgetEUR, SpentEUR: t.SpentEUR, SlotHeld: HoldsSlot(t),
 		Status: t.Status, Gate: t.Gate, StatusSince: t.CreatedAt, QueueReason: t.QueueReason, QueueSince: t.QueueSince}
 	if t.GateSince != nil {
@@ -390,8 +390,8 @@ func (r *digest) digestHead(ctx context.Context, t Task, events []Event) (Digest
 }
 
 // HoldsSlot is CountAdmitted's rule for one card.
-func HoldsSlot(t Task) bool {
-	if defaultKind(t.Kind) != "agent" || t.TakesNoSlot() {
+func HoldsSlot(t kernel.Task) bool {
+	if defaultKind(t.Kind) != "agent" || IsSlotFree(t) {
 		return false
 	}
 	switch t.Status {
@@ -405,7 +405,7 @@ func HoldsSlot(t Task) bool {
 
 // filedStep is the card's filing: by its source, against its plan
 // revision, on its dependencies with their statuses.
-func filedStep(t Task, deps []Dependency) DigestStep {
+func filedStep(t kernel.Task, deps []Dependency) DigestStep {
 	var parts []string
 	if t.PlanRevision > 0 {
 		parts = append(parts, fmt.Sprintf("revision %d", t.PlanRevision))
@@ -427,8 +427,8 @@ func filedStep(t Task, deps []Dependency) DigestStep {
 // eventSteps are the steps the card's events, oldest first, record. A
 // status move to waiting-human is the ask's, and a final one the
 // task_ended row's when the card has one.
-func eventSteps(scrub *redact.Scrubber, t Task, events []Event, cases []Case, deps []Dependency) []DigestStep {
-	ended := slices.ContainsFunc(events, func(e Event) bool { return e.Kind == EventTaskEnded })
+func eventSteps(scrub *redact.Scrubber, t kernel.Task, events []kernel.Event, cases []Case, deps []Dependency) []DigestStep {
+	ended := slices.ContainsFunc(events, func(e kernel.Event) bool { return e.Kind == EventTaskEnded })
 	issueOf := func(id string) string {
 		if i := slices.IndexFunc(deps, func(d Dependency) bool { return d.TaskID == id }); i >= 0 {
 			return fmt.Sprintf("#%d", deps[i].Issue)
@@ -536,11 +536,11 @@ func eventSteps(scrub *redact.Scrubber, t Task, events []Event, cases []Case, de
 			status = to
 			s.Actor = ""
 			switch {
-			case !moved || to == "waiting-human" || (Final(to) && ended):
+			case !moved || to == "waiting-human" || (kernel.Final(to) && ended):
 				continue
 			case to == "merged":
 				s.Kind, s.Outcome = "merged", fmt.Sprintf("pull request #%d", t.PRNumber)
-			case Final(to):
+			case kernel.Final(to):
 				s.Kind, s.Outcome = "ended", to
 			default:
 				s.Kind, s.Outcome = "status", statusText(to, word("gate"))
@@ -556,14 +556,14 @@ func eventSteps(scrub *redact.Scrubber, t Task, events []Event, cases []Case, de
 // helperSteps are the card's helper tasks as steps of its life: each when
 // it was filed, by its source, with where it stands and what it spent, a
 // finished one with its result.
-func helperSteps(scrub *redact.Scrubber, helpers []Task) []DigestStep {
+func helperSteps(scrub *redact.Scrubber, helpers []kernel.Task) []DigestStep {
 	var out []DigestStep
 	for _, h := range helpers {
 		outcome := statusText(h.Status, h.Gate)
 		if h.SpentEUR > 0 {
 			outcome += fmt.Sprintf(", %s EUR", textutil.EUR(h.SpentEUR))
 		}
-		if result := helperResult(h); Final(h.Status) && result != "" {
+		if result := helperResult(h); kernel.Final(h.Status) && result != "" {
 			outcome += ": " + result
 		}
 		out = append(out, DigestStep{At: h.CreatedAt, Kind: h.Source, Outcome: digestText(scrub, outcome)})
@@ -574,7 +574,7 @@ func helperSteps(scrub *redact.Scrubber, helpers []Task) []DigestStep {
 // helperResult is helper task h's report on one line: a screening's
 // verdict with its first reason, else the report's first line; "" for
 // none.
-func helperResult(h Task) string {
+func helperResult(h kernel.Task) string {
 	report := strings.TrimSpace(h.AgentSummary)
 	switch {
 	case report == "":
@@ -588,14 +588,14 @@ func helperResult(h Task) string {
 
 // openedStep is a proof_opened event's step: the criterion that opened,
 // why, at the head the gate judged, its failure on one line.
-func openedStep(s DigestStep, e Event) DigestStep {
+func openedStep(s DigestStep, e kernel.Event) DigestStep {
 	word := func(k string) string { v, _ := e.Detail[k].(string); return v }
 	outcome := word("outcome")
 	if outcome == proofFailed {
 		outcome = "red"
 	}
 	s.Kind, s.Actor = "opened", "gate"
-	s.Outcome = fmt.Sprintf("%s: %s at %s", word("criterion"), outcome, ShortSHA(word("head")))
+	s.Outcome = fmt.Sprintf("%s: %s at %s", word("criterion"), outcome, textutil.ShortSHA(word("head")))
 	if line := failureLine(word("message")); line != "" {
 		s.Outcome += ": " + line
 	}
@@ -648,7 +648,7 @@ type proofsEvent struct {
 
 // readProofsEvent is e's detail as a proofsEvent, as written or as its row
 // reads back; ok false for a detail that does not decode.
-func readProofsEvent(e Event) (d proofsEvent, ok bool) {
+func readProofsEvent(e kernel.Event) (d proofsEvent, ok bool) {
 	b, err := json.Marshal(e.Detail)
 	if err == nil {
 		err = json.Unmarshal(b, &d)
@@ -660,7 +660,7 @@ func readProofsEvent(e Event) (d proofsEvent, ok bool) {
 // filing's results at main and its refusals, by the prover; the store's
 // count and its flags, by factoryd, the flagged ids its state; a detail
 // that does not decode says so.
-func proofsEventStep(s DigestStep, e Event) DigestStep {
+func proofsEventStep(s DigestStep, e kernel.Event) DigestStep {
 	d, ok := readProofsEvent(e)
 	s.Kind = "proofs"
 	switch {
@@ -708,7 +708,7 @@ func proofsEventStep(s DigestStep, e Event) DigestStep {
 // askOutcome is an ask's case kind and what the case asks, its problem:
 // case i of cases when the ask names one that holds a problem, else the
 // case the events writer files for it (caseFromAsk).
-func askOutcome(scrub *redact.Scrubber, t Task, e Event, cases []Case, i int) string {
+func askOutcome(scrub *redact.Scrubber, t kernel.Task, e kernel.Event, cases []Case, i int) string {
 	if i >= 0 && cases[i].Problem != "" {
 		out := string(cases[i].Kind) + ": " + digestText(scrub, cases[i].Problem)
 		if why := factoryClosedReason(cases[i]); why != "" {
@@ -737,7 +737,7 @@ func factoryClosedReason(c Case) string {
 // comment when it has one, else the newest of its kind and words opened by
 // the time it was asked, as a plan question's or a human card's ask, which
 // have no comment.
-func askCaseIndex(t Task, e Event, cases []Case) int {
+func askCaseIndex(t kernel.Task, e kernel.Event, cases []Case) int {
 	if id, _ := toInt(e.Detail["case_id"]); id > 0 {
 		return slices.IndexFunc(cases, func(c Case) bool { return c.ID == int64(id) })
 	}

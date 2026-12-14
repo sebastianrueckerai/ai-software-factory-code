@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -57,7 +58,7 @@ func checkTurn(t *testing.T, r *rig, decider string, wake bool) *turn {
 	req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, s))
 	v, _ := r.c.inForce(req.Context())
 	return &turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: factoryd.ViaChat, decider: decider, wake: wake},
-		p: factoryd.Project{Name: "ai-software-factory-code", Repository: "sf/code"}, cfg: v.Document.ChatOf(v.Projects["ai-software-factory-code"]), tree: v.Tree}
+		p: kernel.Project{Name: "ai-software-factory-code", Repository: "sf/code"}, cfg: v.Document.ChatOf(v.Projects["ai-software-factory-code"]), tree: v.Tree}
 }
 
 // refusalOf is err's status and words, or 0 and its text when it is no
@@ -154,7 +155,7 @@ func TestAStalePressOverwritesNoNewerState(t *testing.T) {
 // change and the fitting action. The tools are edit, hold_card, release_hold, tell_card,
 // routine_write, routine_delete, github_export and answer.
 func TestAStalePressOfEveryPinnedWriteNamesTheChange(t *testing.T) {
-	change := func(r *rig, id string, f func(*factoryd.Task)) {
+	change := func(r *rig, id string, f func(*kernel.Task)) {
 		r.tasks.mu.Lock()
 		defer r.tasks.mu.Unlock()
 		for i := range r.tasks.tasks {
@@ -196,25 +197,25 @@ func TestAStalePressOfEveryPinnedWriteNamesTheChange(t *testing.T) {
 		want    string
 	}{
 		{"edit", nil, "edit", toolInput{TaskID: "t-a", Summary: "The endpoints and their tests."}, "",
-			func(r *rig) { change(r, "t-a", func(k *factoryd.Task) { k.Objective = "Add the API and its tests." }) },
+			func(r *rig) { change(r, "t-a", func(k *kernel.Task) { k.Objective = "Add the API and its tests." }) },
 			"Card #21's brief changed since the offer. Read the card, then offer the edit again."},
 		{"hold_card after another hold", nil, "hold_card", toolInput{TaskID: "t-a", Reason: "The schema waits."}, "none",
 			func(r *rig) {
-				r.tasks.setHold("t-a", &factoryd.CardHold{Reason: "The schema is late.", By: "ada", At: time.Now()})
+				r.tasks.setHold("t-a", &kernel.CardHold{Reason: "The schema is late.", By: "ada", At: time.Now()})
 			},
 			"Card #21's hold changed since the offer: it is held now for “The schema is late.”" + holdMoved},
 		{"release_hold after another hold",
 			func(r *rig) {
-				r.tasks.setHold("t-a", &factoryd.CardHold{Reason: "The schema waits.", By: "ada", At: time.Now()})
+				r.tasks.setHold("t-a", &kernel.CardHold{Reason: "The schema waits.", By: "ada", At: time.Now()})
 			},
 			"release_hold", toolInput{TaskID: "t-a"}, "",
 			func(r *rig) {
-				r.tasks.setHold("t-a", &factoryd.CardHold{Reason: "The schema is late.", By: "ada", At: time.Now()})
+				r.tasks.setHold("t-a", &kernel.CardHold{Reason: "The schema is late.", By: "ada", At: time.Now()})
 			},
 			"Card #21's hold changed since the offer: it is held now for “The schema is late.”" + holdMoved},
 		{"tell_card after the card ran", ask(factoryd.CaseAgentEscalate), "tell_card", toolInput{TaskID: "t-e", Text: "Use one replica."},
 			factoryd.EventQuestionAnswered + " 5",
-			func(r *rig) { change(r, "t-e", func(k *factoryd.Task) { k.Status = "running" }) },
+			func(r *rig) { change(r, "t-e", func(k *kernel.Task) { k.Status = "running" }) },
 			"Card #13 runs an agent session now, or waits on another request or question, so the text would go elsewhere than the offer said. Offer tell_card again."},
 		{"routine_write after the file changed", withRoutine, "routine_write",
 			toolInput{Name: nightly.Name, Title: nightly.Title, Why: nightly.Why, Files: nightly.Files, Schedule: nightly.Schedule}, heldRoutine(nightly),

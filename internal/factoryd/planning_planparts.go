@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -171,7 +172,7 @@ func followUpFindings(tool string, cards []answers.Card) []string {
 // revertFindings are the findings on the cards a revert names: each key a
 // merged card of the plan's record that may come off main, with a reason.
 func revertFindings(st replanState, a answers.RevertAnswer) []string {
-	old := map[string]Task{}
+	old := map[string]kernel.Task{}
 	for _, k := range st.old {
 		old[fromRef(k)] = k
 	}
@@ -196,15 +197,15 @@ func revertFindings(st replanState, a answers.RevertAnswer) []string {
 // planFiling is what a filing reads of its plan task once: the task, the
 // version in force, the plan's record and the steps the run holds.
 type planFiling struct {
-	t     Task
-	repo  Repo
+	t     kernel.Task
+	repo  kernel.Repo
 	v     policy.Version
 	shape policy.PlanShape
 	st    replanState
 	path  []string
 }
 
-func (r *planning) readPlanFiling(ctx context.Context, t Task, repo Repo) (planFiling, error) {
+func (r *planning) readPlanFiling(ctx context.Context, t kernel.Task, repo kernel.Repo) (planFiling, error) {
 	f := planFiling{t: t, repo: repo, v: r.cfg.Policy()}
 	var err error
 	if f.shape, _, err = planShape(f.v, t); err != nil {

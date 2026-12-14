@@ -8,11 +8,12 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // mfLostMain is main red at one commit whose one failed job, check, lost its
 // runner, with a card waiting at the merge queue's head.
-func mfLostMain(t *testing.T, log string) (*mfWorld, *forgetest.Run, factoryd.Task) {
+func mfLostMain(t *testing.T, log string) (*mfWorld, *forgetest.Run, kernel.Task) {
 	w := mfNewWorld(t)
 	w.Run("success", w.Commit("one"), mfJob("check", "success", 1, "ok"))
 	red := w.Run("failure", w.Commit("two"), mfJob("check", "failure", 1, log), mfJob("image", "success", 1, "ok"))

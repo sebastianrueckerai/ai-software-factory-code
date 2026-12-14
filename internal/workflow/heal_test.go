@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // healWorkflows records the starts and signals the heal presses.
@@ -33,7 +34,7 @@ func (h *healWorkflows) RunningRuns(context.Context) ([]factoryd.RunningRun, err
 func TestHealPassRestartsEveryUnfinishedCard(t *testing.T) {
 	g := newCardWorld(t, nil)
 	ctx := context.Background()
-	for _, c := range []factoryd.Task{
+	for _, c := range []kernel.Task{
 		{ID: "t2001", Kind: "agent", Repository: "sf/app", IssueNumber: 1901, Source: "webhook", Status: "waiting-human", Track: "direct"},
 		{ID: "t2002", Kind: "chat", Repository: "sf/app", IssueNumber: 1902, Source: "chat", Status: "running", Track: "direct"},
 	} {

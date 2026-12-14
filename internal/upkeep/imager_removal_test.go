@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 const imagerDay = 24 * time.Hour
@@ -54,7 +55,7 @@ func TestImagerFilesOneRemovalCardForAnUnusedImage(t *testing.T) {
 			t.Fatalf("a check within the day of the failed one ran: checked at %v", got)
 		}
 		r.Edit(map[string]string{"factory/routines/note.md": "a person's edit\n"})
-		r.Task(factoryd.Task{ID: "t-ran", Status: "running", Repository: imagerDemoRepo, Image: "browser"})
+		r.Task(kernel.Task{ID: "t-ran", Status: "running", Repository: imagerDemoRepo, Image: "browser"})
 		pass(50 * time.Hour)
 		if got := r.Issues(); len(got) != 0 {
 			t.Fatalf("issues %+v; want none while a card names the image", got)

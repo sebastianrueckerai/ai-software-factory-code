@@ -18,6 +18,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sealed"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -1232,7 +1233,7 @@ func TestMCPChatConfirmApplies(t *testing.T) {
 	a := confirmed(t, session, id)
 	equal(t, "the answer", a, sendAnswer{Conversation: 2, Tools: []mcpTool{{Name: "new_card", Result: filed}},
 		Proposals: []mcpProposal{}, Applied: []mcpApplied{{Tool: "new_card", Result: filed}}, Ended: true})
-	chatRows(t, r.events, before, "sebastian", factoryd.Event{Repository: "sf/code", IssueNumber: 41, Kind: factoryd.EventCardFiled,
+	chatRows(t, r.events, before, "sebastian", kernel.Event{Repository: "sf/code", IssueNumber: 41, Kind: factoryd.EventCardFiled,
 		Detail: map[string]any{"track": "direct", "reason": "a small read", "title": "Cache metrics", "autonomy": "manual", "merge_rule": "human",
 			"decider": "member", "chat_task": factoryd.ChatTaskID("ai-software-factory-code", time.Time{}, time.Now()), "thread": int64(2),
 			"token": map[string]any{"id": int64(1), "name": "laptop"}}})

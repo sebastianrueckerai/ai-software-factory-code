@@ -11,7 +11,9 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 const imageNotFound = `rpc error: code = NotFound desc = failed to pull and unpack image "reg/worker@sha256:abc": failed to resolve reference "reg/worker@sha256:abc": reg/worker@sha256:abc: not found`
@@ -52,7 +54,7 @@ func (r *rig) seedPlanOf(p factoryd.Plan, rows ...factoryd.PlanProof) {
 	r.t.Helper()
 	ctx := context.Background()
 	id := planOf(r)
-	if err := r.pg.CreateTask(ctx, factoryd.Task{ID: id, Kind: "agent", Track: policy.TrackPlan, Status: "running", Repository: r.repo}); err != nil {
+	if err := r.pg.CreateTask(ctx, kernel.Task{ID: id, Kind: "agent", Track: policy.TrackPlan, Status: "running", Repository: r.repo}); err != nil {
 		r.t.Fatal(err)
 	}
 	if _, err := r.pg.AddPlanRevision(ctx, id, mustMarshal(p), "sha1"); err != nil {
@@ -66,7 +68,7 @@ func (r *rig) seedPlanOf(p factoryd.Plan, rows ...factoryd.PlanProof) {
 // cardOf creates the card of key under the plan of r as task id.
 func (r *rig) cardOf(id, key, source string) {
 	r.t.Helper()
-	if err := r.pg.CreateTask(context.Background(), factoryd.Task{ID: id, Kind: "agent", Track: "direct", Status: "running", Repository: r.repo,
+	if err := r.pg.CreateTask(context.Background(), kernel.Task{ID: id, Kind: "agent", Track: "direct", Status: "running", Repository: r.repo,
 		Source: source, Parent: planOf(r), PlanKey: key, Objective: "card", BudgetEUR: 5}); err != nil {
 		r.t.Fatal(err)
 	}
@@ -172,11 +174,11 @@ func (r *rig) criteriaLine(t *testing.T, id string) string {
 }
 
 func wantMet(r *rig, ids string) factoryd.ProofsAtMain {
-	return factoryd.ProofsAtMain{Head: r.mainHead(), Met: true, Reason: "proofs met at " + factoryd.ShortSHA(r.mainHead()) + ": " + ids}
+	return factoryd.ProofsAtMain{Head: r.mainHead(), Met: true, Reason: "proofs met at " + textutil.ShortSHA(r.mainHead()) + ": " + ids}
 }
 
 func wantFinding(r *rig, text string) factoryd.ProofsAtMain {
-	return factoryd.ProofsAtMain{Head: r.mainHead(), Findings: []string{text + factoryd.ShortSHA(r.mainHead())}}
+	return factoryd.ProofsAtMain{Head: r.mainHead(), Findings: []string{text + textutil.ShortSHA(r.mainHead())}}
 }
 
 func TestProofsAtMainRunsTheCitedCriteriaAtMainsHeadAlone(t *testing.T) {
@@ -420,7 +422,7 @@ func TestProofsAtMainThatEndsEarly(t *testing.T) {
 // from sha when sha is not "", else one commit past main's head.
 func (r *rig) branchOf(t *testing.T, id, sha string) string {
 	t.Helper()
-	repo, _ := factoryd.SplitRepo(r.repo)
+	repo, _ := kernel.SplitRepo(r.repo)
 	if err := r.f.EnsureFork(context.Background(), repo); err != nil {
 		t.Fatal(err)
 	}
@@ -458,7 +460,7 @@ func TestProofsAtMainTakesABranchMainHolds(t *testing.T) {
 func TestProofsAtMainFailsClosedOnAnUnreadBranch(t *testing.T) {
 	r := atMain(t, "doors", atMainPlan(), atMainRows()...)
 	id := "c-" + r.task
-	repo, _ := factoryd.SplitRepo(r.repo)
+	repo, _ := kernel.SplitRepo(r.repo)
 	fork := r.f.Fork(repo)
 	full := fork.Owner + "/" + fork.Name
 	r.fj.AddRepo(full, map[string]string{"other.txt": "unrelated history\n"})

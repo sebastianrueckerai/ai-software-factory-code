@@ -43,7 +43,7 @@ var ErrNotHeld = errors.New("production is not held")
 type ErrMainRed struct{ Commit string }
 
 func (e ErrMainRed) Error() string {
-	return "main's newest push run at commit " + ShortSHA(e.Commit) + " is red"
+	return "main's newest push run at commit " + textutil.ShortSHA(e.Commit) + " is red"
 }
 
 // promoteJob is the job of a project's main run that asks /release and
@@ -62,24 +62,24 @@ func ReplanChoice(value string) (plan string, takeOff bool, ok bool) {
 
 // ReleaseStore is what the ReleaseKeeper reads and writes.
 type ReleaseStore interface {
-	CreateHumanCard(ctx context.Context, t Task, ask HumanAsk) (Task, bool, error)
-	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (Task, bool, error)
+	CreateHumanCard(ctx context.Context, t kernel.Task, ask HumanAsk) (kernel.Task, bool, error)
+	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
 	OpenGroups(ctx context.Context) (map[string][]Group, error)
 	Release(ctx context.Context, repository string) (Release, error)
 	Releases(ctx context.Context) ([]Release, error)
 	PutReleaseHold(ctx context.Context, repository string, since, asked, was, wasHeld time.Time) (bool, error)
-	SetDeployNow(ctx context.Context, repository, commit string, since time.Time, ended Event) error
-	EndReleaseHold(ctx context.Context, repository string, ended Event) error
+	SetDeployNow(ctx context.Context, repository, commit string, since time.Time, ended kernel.Event) error
+	EndReleaseHold(ctx context.Context, repository string, ended kernel.Event) error
 	ClearToldHeld(ctx context.Context, repository, commit string) error
-	FixesMergedSince(ctx context.Context, repository string, since time.Time) ([]Task, error)
+	FixesMergedSince(ctx context.Context, repository string, since time.Time) ([]kernel.Task, error)
 	NewestAskCase(ctx context.Context, taskID string) (Case, error)
 	SetAskInfo(ctx context.Context, taskID, source, info string) error
 	SetCaseFacts(ctx context.Context, id int64, facts map[string]any) error
-	PlanCards(ctx context.Context, plan string) ([]Task, error)
-	Task(ctx context.Context, id string) (Task, bool, error)
-	ChainCard(ctx context.Context, repository, source string) (Task, bool, error)
-	ProjectByRepository(ctx context.Context, repository string) (Project, bool, error)
-	CreateTask(ctx context.Context, t Task) error
+	PlanCards(ctx context.Context, plan string) ([]kernel.Task, error)
+	Task(ctx context.Context, id string) (kernel.Task, bool, error)
+	ChainCard(ctx context.Context, repository, source string) (kernel.Task, bool, error)
+	ProjectByRepository(ctx context.Context, repository string) (kernel.Project, bool, error)
+	CreateTask(ctx context.Context, t kernel.Task) error
 	InsertIntakeEvent(ctx context.Context, e IntakeEvent) (int64, error)
 	IntakeEvents(ctx context.Context, taskID string) ([]IntakeEvent, error)
 	ConfirmFactoryClose(ctx context.Context, taskID string, issue int64) error
@@ -95,7 +95,7 @@ type ReleaseKeeper struct {
 	Store    ReleaseStore
 	Forgejo  *Forgejo
 	Timeline *Timeline
-	Own      Repo
+	Own      kernel.Repo
 	Now      func() time.Time
 }
 
@@ -193,7 +193,7 @@ func (k *ReleaseKeeper) hold(ctx context.Context, row Release, groups []Group, n
 	if err != nil {
 		return err
 	}
-	standing := filed && !Final(card.Status)
+	standing := filed && !kernel.Final(card.Status)
 	from := since
 	if row.AskedAt.After(from) {
 		from = row.AskedAt
@@ -240,7 +240,7 @@ func (k *ReleaseKeeper) hold(ctx context.Context, row Release, groups []Group, n
 	case standing:
 		// a card that waits for its face has no issue to say it on
 	default:
-		_, err = EscalateToHumanWith(ctx, k.Store, k.Forgejo, repo, q, "the production hold", Task{Source: SourceProductionHeld},
+		_, err = EscalateToHumanWith(ctx, k.Store, k.Forgejo, repo, q, "the production hold", kernel.Task{Source: SourceProductionHeld},
 			HoldFacts(plans, since))
 	}
 	if forgejoTerminal(err) {
@@ -263,7 +263,7 @@ func (k *ReleaseKeeper) hold(ctx context.Context, row Release, groups []Group, n
 	}
 	sent := "main"
 	if fresh.DeployNow != "" {
-		sent = "main at commit " + ShortSHA(fresh.DeployNow)
+		sent = "main at commit " + textutil.ShortSHA(fresh.DeployNow)
 	}
 	overtaken := "Deploy now sent " + sent + " to production while this ask was filed. Closing this issue."
 	if err := k.withdrawAsk(ctx, repository, overtaken); err != nil {
@@ -274,7 +274,7 @@ func (k *ReleaseKeeper) hold(ctx context.Context, row Release, groups []Group, n
 
 // refreshFacts writes the hold as it stands now on the facts of the standing
 // ask's live case, so a plan that joined the hold is named there and on the ask's face.
-func (k *ReleaseKeeper) refreshFacts(ctx context.Context, card Task, groups []Group, since time.Time) error {
+func (k *ReleaseKeeper) refreshFacts(ctx context.Context, card kernel.Task, groups []Group, since time.Time) error {
 	c, err := k.Store.NewestAskCase(ctx, card.ID)
 	if err != nil || c.ID == 0 {
 		return err
@@ -295,7 +295,7 @@ func (k *ReleaseKeeper) refreshFacts(ctx context.Context, card Task, groups []Gr
 
 // question is the hold's ask on project name (HoldQuestion), over the
 // open plans of groups as the hold stands.
-func (k *ReleaseKeeper) question(ctx context.Context, name string, since, now time.Time, groups []Group, fixes []Task) (HumanQuestion, []HoldPlan, error) {
+func (k *ReleaseKeeper) question(ctx context.Context, name string, since, now time.Time, groups []Group, fixes []kernel.Task) (HumanQuestion, []HoldPlan, error) {
 	plans, err := k.holdPlans(ctx, groups)
 	if err != nil {
 		return HumanQuestion{}, nil, err
@@ -309,7 +309,7 @@ func (k *ReleaseKeeper) question(ctx context.Context, name string, since, now ti
 // plan that holds longest (OpenGroups orders by first merge). Within
 // MaxChoices, the other plans are named, to be replanned from their
 // drawers.
-func HoldQuestion(name string, since, now time.Time, groups []Group, fixes []Task, plans []HoldPlan) HumanQuestion {
+func HoldQuestion(name string, since, now time.Time, groups []Group, fixes []kernel.Task, plans []HoldPlan) HumanQuestion {
 	b := SourceBriefs[SourceProductionHeld](BriefFacts{Name: name})
 	q := HumanQuestion{
 		Ask:     b.Title,
@@ -342,7 +342,7 @@ func HoldQuestion(name string, since, now time.Time, groups []Group, fixes []Tas
 	}
 	q.Waits = fmt.Sprintf("Production of %s stays held while %s.", name, HoldReason(groups))
 	q.Info = strings.Join(append(why, fmt.Sprintf("Merged is not live: while a plan is open on main, no merge of %s goes to production. Production has waited since %s.",
-		name, q.Moments.Say(since, LayoutStamp))), " ") + "\n\n" + holdInfo(plans)
+		name, q.Moments.Say(since, kernel.LayoutStamp))), " ") + "\n\n" + holdInfo(plans)
 	return q
 }
 
@@ -388,8 +388,8 @@ func (k *ReleaseKeeper) holdPlans(ctx context.Context, groups []Group) ([]HoldPl
 		if err != nil {
 			return nil, err
 		}
-		cards = slices.DeleteFunc(cards, func(c Task) bool { return c.Status == "merged" || c.Status == "done" || c.Status == "closed" })
-		slices.SortFunc(cards, func(a, b Task) int { return cmp.Compare(a.IssueNumber, b.IssueNumber) })
+		cards = slices.DeleteFunc(cards, func(c kernel.Task) bool { return c.Status == "merged" || c.Status == "done" || c.Status == "closed" })
+		slices.SortFunc(cards, func(a, b kernel.Task) int { return cmp.Compare(a.IssueNumber, b.IssueNumber) })
 		merged, total := g.Merged()
 		plans[i] = HoldPlan{Issue: g.Issue, Name: g.Name, Merged: merged, Total: total, WaitsOn: make([]HoldWait, len(cards))}
 		for j, c := range cards {
@@ -422,7 +422,7 @@ type HoldWait struct {
 }
 
 // fixRefs are the fixes' issues as a person reads them: "#40 and #41".
-func fixRefs(fixes []Task) string {
+func fixRefs(fixes []kernel.Task) string {
 	refs := make([]string, len(fixes))
 	for i, f := range fixes {
 		refs[i] = fmt.Sprintf("#%d", f.IssueNumber)
@@ -471,7 +471,7 @@ func (k *ReleaseKeeper) promoteAgain(ctx context.Context, repository, told strin
 // rerunPromote re-runs run's promote job, and no other. A job list Forgejo
 // does not serve (before Forgejo 17) answers ErrNoRerun; a run without a
 // promote job has nothing to run again.
-func (k *ReleaseKeeper) rerunPromote(ctx context.Context, p Project, run ActionRun) error {
+func (k *ReleaseKeeper) rerunPromote(ctx context.Context, p kernel.Project, run ActionRun) error {
 	repo, token := p.Repo(), k.Forgejo.Access(p).Actions
 	jobs, err := k.Forgejo.ActionRunJobs(ctx, token, repo.Owner, repo.Name, run.ID)
 	if errors.Is(err, kernel.ErrNotFound) {
@@ -545,7 +545,7 @@ func (k *ReleaseKeeper) DeployNow(ctx context.Context, repository, by, via, deci
 	if decider == "agent" {
 		who = "The factory agent"
 	}
-	note := fmt.Sprintf("%s chose Deploy now: main at commit %s goes to production. Closing this issue.", who, ShortSHA(commit))
+	note := fmt.Sprintf("%s chose Deploy now: main at commit %s goes to production. Closing this issue.", who, textutil.ShortSHA(commit))
 	if err := k.closeAsk(ctx, repository, note); err != nil {
 		log.Printf("release keeper: %s: close the ask after Deploy now: %v", repository, err)
 	}
@@ -553,7 +553,7 @@ func (k *ReleaseKeeper) DeployNow(ctx context.Context, repository, by, via, deci
 }
 
 // project is repository's project, an error without one.
-func (k *ReleaseKeeper) project(ctx context.Context, repository string) (Project, error) {
+func (k *ReleaseKeeper) project(ctx context.Context, repository string) (kernel.Project, error) {
 	p, ok, err := k.Store.ProjectByRepository(ctx, repository)
 	if err == nil && !ok {
 		err = fmt.Errorf("no project has the repository %s", repository)
@@ -576,10 +576,10 @@ func (k *ReleaseKeeper) MainCommit(ctx context.Context, repository string) (stri
 
 // pushRuns are repository's project and its newest push runs, read with
 // the project's Actions token.
-func (k *ReleaseKeeper) pushRuns(ctx context.Context, repository string) (Project, []ActionRun, error) {
+func (k *ReleaseKeeper) pushRuns(ctx context.Context, repository string) (kernel.Project, []ActionRun, error) {
 	p, err := k.project(ctx, repository)
 	if err != nil {
-		return Project{}, nil, err
+		return kernel.Project{}, nil, err
 	}
 	repo := p.Repo()
 	runs, err := k.Forgejo.ActionRuns(ctx, k.Forgejo.Access(p).Actions, repo.Owner, repo.Name,
@@ -592,7 +592,7 @@ func (k *ReleaseKeeper) pushRuns(ctx context.Context, repository string) (Projec
 // gone, not a human's Deploy now.
 func (k *ReleaseKeeper) withdrawAsk(ctx context.Context, repository, comment string) error {
 	card, ok, err := k.Store.ChainCard(ctx, repository, SourceProductionHeld)
-	if err != nil || !ok || Final(card.Status) {
+	if err != nil || !ok || kernel.Final(card.Status) {
 		return err
 	}
 	return k.Timeline.WithdrawAsk(ctx, card, comment, nil)
@@ -605,7 +605,7 @@ func (k *ReleaseKeeper) withdrawAsk(ctx context.Context, repository, comment str
 // still the error.
 func (k *ReleaseKeeper) closeAsk(ctx context.Context, repository, comment string) error {
 	card, ok, err := k.Store.ChainCard(ctx, repository, SourceProductionHeld)
-	if err != nil || !ok || Final(card.Status) {
+	if err != nil || !ok || kernel.Final(card.Status) {
 		return err
 	}
 	err = closeIssueAsFactory(ctx, k.Store, k.Forgejo, card, comment)
@@ -626,7 +626,7 @@ func (k *ReleaseKeeper) closeAsk(ctx context.Context, repository, comment string
 // it with the state it closes, in one transaction: a failed write
 // changes neither, and the next pass or press records the hold's end as
 // it then happens.
-func released(repository, how string, since, now time.Time, actor, via, commit, decider string) Event {
+func released(repository, how string, since, now time.Time, actor, via, commit, decider string) kernel.Event {
 	fact := HoldIntervalFact{Repository: repository, HeldSince: since, How: how, Hours: now.Sub(since).Hours()}
 	event := fact.Event()
 	event.At, event.Actor, event.Via = now, actor, via

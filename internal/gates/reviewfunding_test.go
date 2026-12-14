@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -31,7 +32,7 @@ func g1Funded(t *testing.T, budget, in, out float64) *rig {
 	t.Helper()
 	r := newRig(t, g1Classes(0))
 	g1Edit(r, nil, map[string]string{"README.md": "x\n"}, g1FourParts)
-	r.card(func(k *factoryd.Task) { k.BudgetEUR = budget })
+	r.card(func(k *kernel.Task) { k.BudgetEUR = budget })
 	r.cfg.Prices = g1Prices{policy.Big: {In: in, Out: out}}
 	r.build()
 	return r
@@ -96,7 +97,7 @@ func TestTheEstimateIsTheGatewaysHoldUntilASettledCallCalibratesIt(t *testing.T)
 func TestAReviewWithoutAReviewModelNamedIsANote(t *testing.T) {
 	r := newRig(t, g1Classes(0))
 	g1Edit(r, nil, map[string]string{"README.md": "x\n"}, "d")
-	r.card(func(k *factoryd.Task) { k.RequiredCapabilities = nil })
+	r.card(func(k *kernel.Task) { k.RequiredCapabilities = nil })
 	r.gateway.answer("{}")
 	rv, err := g1Review(r, factoryd.GateResults{})
 	if err != nil {

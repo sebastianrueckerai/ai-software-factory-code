@@ -7,26 +7,27 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 func TestADigestNamesThePlanOfASuccessorsParent(t *testing.T) {
 	g := bareDigest(t, 15)
-	g.task(factoryd.Task{ID: "t1344", Kind: "agent", Repository: "sf/app", IssueNumber: 1344, Track: policy.TrackPlan})
+	g.task(kernel.Task{ID: "t1344", Kind: "agent", Repository: "sf/app", IssueNumber: 1344, Track: policy.TrackPlan})
 	if err := g.pg.SetPlanName(t.Context(), "t1344", "session-metrics"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := g.pg.AddPlanRevision(t.Context(), "t1344", mustJSON(factoryd.Plan{Summary: "s", Cards: []factoryd.PlanCard{{Key: "k1", Role: factoryd.RoleFeature}}}), "r1"); err != nil {
 		t.Fatal(err)
 	}
-	g.card(func(c *factoryd.Task) { c.Source, c.Parent, c.PlanKey = factoryd.SourceSuccessor, "t1344", "k1" })
+	g.card(func(c *kernel.Task) { c.Source, c.Parent, c.PlanKey = factoryd.SourceSuccessor, "t1344", "k1" })
 	if h := g.digest().Head; h.Plan != 1344 || h.PlanName != "session-metrics" {
 		t.Fatalf("Head = %+v, want plan #1344 session-metrics", h)
 	}
 }
 
 func TestADigestWithoutATimelineRendersTheEventsAlone(t *testing.T) {
-	g := newDigest(t, 35, func(c *factoryd.Task) { c.Status, c.SpentEUR = "waiting-human", 1 })
+	g := newDigest(t, 35, func(c *kernel.Task) { c.Status, c.SpentEUR = "waiting-human", 1 })
 	g.event(30, factoryd.EventTaskStatus, factoryd.FactoryDecider, map[string]any{"status": "waiting-human", "gate": ""})
 	g.event(30, factoryd.EventQuestionAsked, factoryd.FactoryDecider, map[string]any{"question": "Which file should change?", "comment": 27003,
 		"source": "agent", "reason": "Which file should change?"})
@@ -56,7 +57,7 @@ func TestADigestWithoutATimelineRendersTheEventsAlone(t *testing.T) {
 // raised to, and an extend that bought agent time says so beside its
 // sessions; an extend without agent time reads as it always did.
 func TestADigestReadsTheCeilingAndTheAgentTime(t *testing.T) {
-	g := newDigest(t, 15, func(c *factoryd.Task) { c.BudgetEUR = 5.5 })
+	g := newDigest(t, 15, func(c *kernel.Task) { c.BudgetEUR = 5.5 })
 	g.event(1, factoryd.EventCardFunded, "sebastian", map[string]any{"ceiling_eur": 9.0, "amount_eur": 0.0, "from_eur": 5.0, "to_eur": 5.0})
 	g.event(2, factoryd.EventCardExtended, "sebastian", map[string]any{"sessions": 1, "agent_time_s": 1800, "amount_eur": 0.0})
 	g.event(3, factoryd.EventCardExtended, "sebastian", map[string]any{"sessions": 2, "agent_time_s": 0, "amount_eur": 0.5})
@@ -98,8 +99,8 @@ func (g *digestWorld) criteria(source, by string, minute int, rows ...factoryd.C
 }
 
 func TestADigestReadsEveryStepKind(t *testing.T) {
-	g := newDigest(t, 25, func(c *factoryd.Task) { c.Status, c.PRNumber, c.BudgetEUR = "done", 12, 6.5 })
-	g.task(factoryd.Task{ID: "t9", Kind: "agent", Repository: "sf/app", IssueNumber: 1409, Status: "done"})
+	g := newDigest(t, 25, func(c *kernel.Task) { c.Status, c.PRNumber, c.BudgetEUR = "done", 12, 6.5 })
+	g.task(kernel.Task{ID: "t9", Kind: "agent", Repository: "sf/app", IssueNumber: 1409, Status: "done"})
 	g.depends(cardID, "t9")
 	g.event(1, factoryd.EventDependencySet, "sebastian", map[string]any{"depends_on": "t9", "removed": false})
 	g.event(2, factoryd.EventTaskStatus, factoryd.FactoryDecider, map[string]any{"status": "queued", "gate": factoryd.GateIntake})

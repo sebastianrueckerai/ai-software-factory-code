@@ -6,6 +6,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // roundsContinuing is a world whose plan t-plan filed the foundation, the
@@ -53,7 +54,7 @@ func roundsContinuing(t *testing.T, ceiling float64) *world {
 
 // roundsContinueFromUi files the replan whose ui2 card continues the ui
 // card, and answers whether it filed.
-func (w *world) roundsContinueFromUi(t *testing.T, dirs []string) factoryd.Task {
+func (w *world) roundsContinueFromUi(t *testing.T, dirs []string) kernel.Task {
 	t.Helper()
 	w.t.Helper()
 	rev, _ := w.roundsStored(0)
@@ -112,7 +113,7 @@ func (w *world) roundsContinueFromUi(t *testing.T, dirs []string) factoryd.Task 
 	return ui2
 }
 
-func keysOf(cards map[string]factoryd.Task) []string {
+func keysOf(cards map[string]kernel.Task) []string {
 	var out []string
 	for k := range cards {
 		out = append(out, k)

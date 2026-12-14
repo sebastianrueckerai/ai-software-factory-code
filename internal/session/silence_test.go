@@ -10,6 +10,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
@@ -20,7 +21,7 @@ import (
 func TestASessionWhoseWorkerGoesSilentIsDeclaredDeadAndItsTaskMovesOn(t *testing.T) {
 	w := newWorld(t)
 	seed := w.fj.Commit(repo, "main", "seed the task's start", map[string]string{"notes/plan.md": "seed\n"})
-	w.task(factoryd.Task{ID: "t1", Status: "running", Objective: "add a README line",
+	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "add a README line",
 		Repository: repo, SHA: seed, Track: "direct"})
 	res, err := runWith(t, w, factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"},
 		[]string{envLine(harness.Event{Kind: harness.EventModelCall, Time: time.Now()})}, nil, func(done <-chan struct{}) {

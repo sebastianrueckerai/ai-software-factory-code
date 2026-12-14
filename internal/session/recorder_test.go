@@ -10,6 +10,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 )
@@ -36,7 +37,7 @@ func recordPuts(t *testing.T, store *objectstest.Store, key string) [][]byte {
 func TestARecorderStreamsItsHistoryToTheObjectStore(t *testing.T) {
 	w := newWorld(t)
 	ctx := context.Background()
-	w.task(factoryd.Task{ID: "t1", Status: "running", Objective: "fix it", Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
+	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "fix it", Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
 	r, err := factoryd.NewSessionRecorder(ctx, w.pg.PGStore, w.s3, redact.New(), "t1", "s1", "s0", "factory/small")
 	if err != nil {
 		t.Fatalf("NewSessionRecorder: %v", err)
@@ -91,7 +92,7 @@ func TestARecorderStreamsItsHistoryToTheObjectStore(t *testing.T) {
 func TestARecorderSnapshotGoesToPostgres(t *testing.T) {
 	w := newWorld(t)
 	ctx := context.Background()
-	w.task(factoryd.Task{ID: "t1", Status: "running", Objective: "fix it", Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
+	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "fix it", Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
 	r, err := factoryd.NewSessionRecorder(ctx, w.pg.PGStore, w.s3, redact.New(), "t1", "s1", "", "factory/small")
 	if err != nil {
 		t.Fatal(err)

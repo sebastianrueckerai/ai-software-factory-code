@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // The census fixes (the one-face plan, task 8): every card kind's face
@@ -82,7 +83,7 @@ func TestCensusAskingFaceHoldsNoExtendInputs(t *testing.T) {
 	r := newRig(t)
 	r.openCases = map[string][]factoryd.Case{}
 	r.tasks.set("the session cap is reached: every finding sent to a human returns unacted",
-		factoryd.Task{ID: "t-q", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 15, Objective: "add the feed"})
+		kernel.Task{ID: "t-q", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 15, Objective: "add the feed"})
 	ck, _ := r.loggedIn(t)
 	body := r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck).Body.String()
 	if face := faceOf(t, body, "t-q"); strings.Contains(face, "extend") || strings.Contains(face, "<input") {
@@ -101,7 +102,7 @@ func TestCensusAskingFaceHoldsNoExtendInputs(t *testing.T) {
 func TestCensusWideLaneHoldsEachCardOnceGhostsIncluded(t *testing.T) {
 	r := newRig(t)
 	r.routines.views = []factoryd.RoutineView{audit()}
-	r.tasks.tasks = []factoryd.BoardTask{{Task: factoryd.Task{ID: "t-e", Kind: "human", Status: "waiting-human",
+	r.tasks.tasks = []factoryd.BoardTask{{Task: kernel.Task{ID: "t-e", Kind: "human", Status: "waiting-human",
 		Repository: "sf/code", IssueNumber: 13, Objective: "asks"},
 		Question: &factoryd.HumanQuestion{Ask: "which region?", Choices: []factoryd.QuestionChoice{{Value: "fsn1", Label: "fsn1"}}}}}
 	ck, _ := r.loggedIn(t)

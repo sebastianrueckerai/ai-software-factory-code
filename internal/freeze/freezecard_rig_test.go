@@ -13,6 +13,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -78,9 +79,9 @@ func (f *flaky) hit(op string) error {
 	return nil
 }
 
-func (f *flaky) Task(ctx context.Context, id string) (factoryd.Task, bool, error) {
+func (f *flaky) Task(ctx context.Context, id string) (kernel.Task, bool, error) {
 	if err := f.hit("Task"); err != nil {
-		return factoryd.Task{}, false, err
+		return kernel.Task{}, false, err
 	}
 	return f.PGStore.Task(ctx, id)
 }
@@ -113,14 +114,14 @@ func (f *flaky) SetFreezeCursor(ctx context.Context, c int64) error {
 	return f.PGStore.SetFreezeCursor(ctx, c)
 }
 
-func (f *flaky) ListFrozenCards(ctx context.Context, class string) ([]factoryd.Task, error) {
+func (f *flaky) ListFrozenCards(ctx context.Context, class string) ([]kernel.Task, error) {
 	if err := f.hit("ListFrozenCards"); err != nil {
 		return nil, err
 	}
 	return f.PGStore.ListFrozenCards(ctx, class)
 }
 
-func (f *flaky) FreezeCards(ctx context.Context, status string) ([]factoryd.Task, error) {
+func (f *flaky) FreezeCards(ctx context.Context, status string) ([]kernel.Task, error) {
 	if err := f.hit("FreezeCards"); err != nil {
 		return nil, err
 	}
@@ -134,28 +135,28 @@ func (f *flaky) SetObjective(ctx context.Context, id, o string) error {
 	return f.PGStore.SetObjective(ctx, id, o)
 }
 
-func (f *flaky) FaceFreezeCard(ctx context.Context, id, face, info string, said factoryd.Moments) error {
+func (f *flaky) FaceFreezeCard(ctx context.Context, id, face, info string, said kernel.Moments) error {
 	if err := f.hit("FaceFreezeCard"); err != nil {
 		return err
 	}
 	return f.PGStore.FaceFreezeCard(ctx, id, face, info, said)
 }
 
-func (f *flaky) AskFreezeCard(ctx context.Context, t factoryd.Task, face string, a factoryd.HumanAsk) error {
+func (f *flaky) AskFreezeCard(ctx context.Context, t kernel.Task, face string, a factoryd.HumanAsk) error {
 	if err := f.hit("AskFreezeCard"); err != nil {
 		return err
 	}
 	return f.PGStore.AskFreezeCard(ctx, t, face, a)
 }
 
-func (f *flaky) EndFreezeCard(ctx context.Context, t factoryd.Task, face, comment string, said factoryd.Moments) (bool, error) {
+func (f *flaky) EndFreezeCard(ctx context.Context, t kernel.Task, face, comment string, said kernel.Moments) (bool, error) {
 	if err := f.hit("EndFreezeCard"); err != nil {
 		return false, err
 	}
 	return f.PGStore.EndFreezeCard(ctx, t, face, comment, said)
 }
 
-func (f *flaky) ReopenFreezeCard(ctx context.Context, t factoryd.Task, face, comment string, a factoryd.HumanAsk) (string, error) {
+func (f *flaky) ReopenFreezeCard(ctx context.Context, t kernel.Task, face, comment string, a factoryd.HumanAsk) (string, error) {
 	if err := f.hit("ReopenFreezeCard"); err != nil {
 		return "", err
 	}
@@ -296,14 +297,14 @@ func (r *rig) work(repository, prefix, status string, n int, classes ...string) 
 	var ids []string
 	for i := range n {
 		id := fmt.Sprintf("%s%d", prefix, i)
-		create(r.t, r.s, factoryd.Task{ID: id, Kind: "agent", Track: policy.TrackDirect, Status: status, Repository: repository, RequiredCapabilities: classes})
+		create(r.t, r.s, kernel.Task{ID: id, Kind: "agent", Track: policy.TrackDirect, Status: status, Repository: repository, RequiredCapabilities: classes})
 		ids = append(ids, id)
 	}
 	return ids
 }
 
 // freezeCards are the freeze cards of status, oldest first.
-func (r *rig) freezeCards(status string) []factoryd.Task {
+func (r *rig) freezeCards(status string) []kernel.Task {
 	r.t.Helper()
 	cards, err := r.s.FreezeCards(context.Background(), status)
 	if err != nil {
@@ -313,9 +314,9 @@ func (r *rig) freezeCards(status string) []factoryd.Task {
 }
 
 // cardOf is the one freeze card of class on repository, whatever its status; it fails on none or two.
-func (r *rig) cardOf(repository, class string) factoryd.Task {
+func (r *rig) cardOf(repository, class string) kernel.Task {
 	r.t.Helper()
-	var found []factoryd.Task
+	var found []kernel.Task
 	for _, status := range []string{"waiting-human", "done"} {
 		for _, c := range r.freezeCards(status) {
 			if c.Repository == repository && strings.Contains(c.Objective, "\nClass: "+class+"\n") {
@@ -330,13 +331,13 @@ func (r *rig) cardOf(repository, class string) factoryd.Task {
 }
 
 // card is card id's row now.
-func (r *rig) card(id string) factoryd.Task { return task(r.t, r.s, id) }
+func (r *rig) card(id string) kernel.Task { return task(r.t, r.s, id) }
 
 // said are the comments of card c's issue.
-func (r *rig) said(c factoryd.Task) []string { return comments(r.f, c.Repository, c.IssueNumber) }
+func (r *rig) said(c kernel.Task) []string { return comments(r.f, c.Repository, c.IssueNumber) }
 
 // count is how many of c's issue's comments contain part.
-func (r *rig) count(c factoryd.Task, part string) int {
+func (r *rig) count(c kernel.Task, part string) int {
 	n := 0
 	for _, s := range r.said(c) {
 		if strings.Contains(s, part) {
@@ -360,10 +361,10 @@ func (r *rig) asks(id string) int {
 
 // humanCloses is a human's close of c through the console: Forgejo closes the issue, the close is
 // recorded as factoryd's with note. With webhook the close's webhook then ends the row.
-func (r *rig) humanCloses(c factoryd.Task, note string, webhook bool) {
+func (r *rig) humanCloses(c kernel.Task, note string, webhook bool) {
 	r.t.Helper()
 	ctx := context.Background()
-	repo, err := factoryd.SplitRepo(c.Repository)
+	repo, err := kernel.SplitRepo(c.Repository)
 	if err != nil {
 		r.t.Fatal(err)
 	}

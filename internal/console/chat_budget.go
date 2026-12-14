@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
@@ -35,14 +36,14 @@ const (
 // task's budget is not above the budget it recorded, so neither a fund
 // nor a raise of the policy came since.
 type chatStop struct {
-	task    factoryd.Task
-	event   factoryd.Event
-	funds   []factoryd.Event
+	task    kernel.Task
+	event   kernel.Event
+	funds   []kernel.Event
 	stopped bool
 }
 
 // chatStopOf reads chat task task's stop.
-func (c *Console) chatStopOf(ctx context.Context, task factoryd.Task) (chatStop, error) {
+func (c *Console) chatStopOf(ctx context.Context, task kernel.Task) (chatStop, error) {
 	s := chatStop{task: task}
 	stops, err := c.cfg.Events.TaskEventsOfKind(ctx, task.ID, factoryd.EventChatBudgetSpent, 1)
 	if err != nil {
@@ -63,7 +64,7 @@ func (c *Console) chatStopOf(ctx context.Context, task factoryd.Task) (chatStop,
 
 // chatStopNow is project p's chat stop this UTC month; a month whose
 // chat task is not filed yet is not stopped.
-func (c *Console) chatStopNow(ctx context.Context, p factoryd.Project) (chatStop, error) {
+func (c *Console) chatStopNow(ctx context.Context, p kernel.Project) (chatStop, error) {
 	task, ok, err := c.cfg.Tasks.Task(ctx, factoryd.ChatTaskID(p.Name, p.CreatedAt, time.Now()))
 	if err != nil || !ok || task.Kind != factoryd.KindChat || task.Status != "running" {
 		return chatStop{task: task}, err
@@ -100,7 +101,7 @@ func (c *Console) fundState(ctx context.Context, s chatStop, login, repository s
 // recorded whatever the filing does; a card that fails to file is filed by
 // factoryd's minute loop (factoryd.ChatBudgetCards.Check). It answers the
 // stop as it then stands.
-func (c *Console) askFund(ctx context.Context, p factoryd.Project, task factoryd.Task) chatStop {
+func (c *Console) askFund(ctx context.Context, p kernel.Project, task kernel.Task) chatStop {
 	s, err := c.chatStopOf(ctx, task)
 	if err != nil {
 		log.Printf("console: the chat stop of %s: %v", p.Repository, err)
@@ -118,7 +119,7 @@ func (c *Console) askFund(ctx context.Context, p factoryd.Project, task factoryd
 			log.Printf("console: the chat budget card of %s: %v", p.Repository, err)
 		}
 	}
-	e := factoryd.Event{Repository: p.Repository, TaskID: task.ID, Kind: factoryd.EventChatBudgetSpent,
+	e := kernel.Event{Repository: p.Repository, TaskID: task.ID, Kind: factoryd.EventChatBudgetSpent,
 		Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: map[string]any{"budget_eur": task.BudgetEUR,
 			"spent_eur": task.EnforcedSpent(), "suggest_eur": factoryd.SuggestFund(spent7, now)}}
 	if e.ID, err = c.cfg.Events.Record(ctx, e); err != nil {
@@ -284,7 +285,7 @@ func (c *Console) closeRaised(ctx context.Context) {
 // resumeStopped goes on with every turn of project p the chat's budget
 // stopped, thread skip's aside (a thread key, "" for none): each thread
 // whose newest row is the stop resumes detached (resume).
-func (c *Console) resumeStopped(ctx context.Context, p factoryd.Project, skip string) {
+func (c *Console) resumeStopped(ctx context.Context, p kernel.Project, skip string) {
 	threads, err := c.cfg.Chat.BudgetStoppedThreads(ctx, p.Repository)
 	if err != nil {
 		log.Printf("console: the stopped threads of %s: %v", p.Repository, err)
@@ -300,7 +301,7 @@ func (c *Console) resumeStopped(ctx context.Context, p factoryd.Project, skip st
 // resume goes on with login's thread n of project p as the owner's wake
 // on p's chat token (wakeTurn), behind a turn in flight there, when its
 // place comes and its newest row is still the stop.
-func (c *Console) resume(ctx context.Context, p factoryd.Project, login string, n int64) {
+func (c *Console) resume(ctx context.Context, p kernel.Project, login string, n int64) {
 	t, err := c.wakeTurn(ctx, p, login, n)
 	if err != nil {
 		log.Printf("console: resume thread %d of %s on %s: %v", n, login, p.Repository, err)
@@ -327,7 +328,7 @@ func (c *Console) resume(ctx context.Context, p factoryd.Project, login string, 
 // that read its rows failed and put them back to the queue: a quiet wake
 // turn (wakeTurn), behind any turn in flight there, whose own failure
 // strands the rows for the next member turn instead of chaining retries.
-func (c *Console) retryTurn(ctx context.Context, p factoryd.Project, login string, n int64) {
+func (c *Console) retryTurn(ctx context.Context, p kernel.Project, login string, n int64) {
 	t, err := c.wakeTurn(ctx, p, login, n)
 	if err != nil {
 		log.Printf("console: retry thread %d of %s on %s: %v", n, login, p.Repository, err)

@@ -109,7 +109,7 @@ func (s *freezeStore) RearmCaseSteps(ctx context.Context, ids []int64, due time.
 
 // ProviderOutageCards lists the provider outage cards, every repository's
 // in any status, newest first.
-func (s *freezeStore) ProviderOutageCards(ctx context.Context) ([]Task, error) {
+func (s *freezeStore) ProviderOutageCards(ctx context.Context) ([]kernel.Task, error) {
 	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks WHERE source = $1 ORDER BY created_at DESC, id DESC`, SourceProviderOutage)
 }
 
@@ -169,9 +169,9 @@ func (c *ProviderOutageCards) Check(ctx context.Context) error {
 
 // check is one pass on repository: waits are its rung-2 steps in progress
 // and cards its outage cards.
-func (c *ProviderOutageCards) check(ctx context.Context, repository string, waits []WaitingStep, cards []Task, now time.Time) error {
+func (c *ProviderOutageCards) check(ctx context.Context, repository string, waits []WaitingStep, cards []kernel.Task, now time.Time) error {
 	r := c.Runner
-	var open *Task
+	var open *kernel.Task
 	for i, card := range cards {
 		if card.Repository == repository && slices.Contains(humanCardWaits, card.Status) {
 			open = &cards[i]
@@ -201,7 +201,7 @@ func (c *ProviderOutageCards) check(ctx context.Context, repository string, wait
 		if err != nil || back.IsZero() {
 			return err
 		}
-		var said Moments
+		var said kernel.Moments
 		return c.close(ctx, *open, back, &said)
 	}
 	// a step still running to its due waits too, so none expires to a face of its own
@@ -215,7 +215,7 @@ func (c *ProviderOutageCards) check(ctx context.Context, repository string, wait
 		return err
 	}
 	if back.IsZero() {
-		if open != nil || now.Sub(since) < providerOutageBound || slices.ContainsFunc(cards, func(card Task) bool {
+		if open != nil || now.Sub(since) < providerOutageBound || slices.ContainsFunc(cards, func(card kernel.Task) bool {
 			return card.Repository == repository && !card.CreatedAt.Before(since)
 		}) {
 			return nil
@@ -244,7 +244,7 @@ func (c *ProviderOutageCards) check(ctx context.Context, repository string, wait
 	if open == nil {
 		return nil
 	}
-	var said Moments
+	var said kernel.Moments
 	return c.close(ctx, *open, back, &said)
 }
 
@@ -255,7 +255,7 @@ func (c *ProviderOutageCards) file(ctx context.Context, repository string, waiti
 	if err != nil || !ok {
 		return err
 	}
-	t := Task{ID: NewTaskID(), Kind: "human", RiskClass: "standard", Source: SourceProviderOutage, Author: r.forgejo.BotUser}
+	t := kernel.Task{ID: kernel.NewTaskID(), Kind: "human", RiskClass: "standard", Source: SourceProviderOutage, Author: r.forgejo.BotUser}
 	_, issue, err := fileHumanTask(ctx, r.store, r.forgejo, r.timeline, p.Repo(), ProviderOutageQuestion(waiting, since, now), nil, t, "")
 	if err != nil {
 		return err
@@ -266,8 +266,8 @@ func (c *ProviderOutageCards) file(ctx context.Context, repository string, waiti
 
 // close ends open card card: its ask withdrawn with the words that a call
 // on big answered at back, its issue closed, the card done.
-func (c *ProviderOutageCards) close(ctx context.Context, card Task, back time.Time, said *Moments) error {
-	msg := fmt.Sprintf("A call on the big model class answered at %s, so the asks that waited go to the factory agent again. The card closes.", said.Say(back, LayoutWords))
+func (c *ProviderOutageCards) close(ctx context.Context, card kernel.Task, back time.Time, said *kernel.Moments) error {
+	msg := fmt.Sprintf("A call on the big model class answered at %s, so the asks that waited go to the factory agent again. The card closes.", said.Say(back, kernel.LayoutWords))
 	if err := c.Runner.timeline.WithdrawAsk(ctx, card, msg, *said); err != nil {
 		return err
 	}
@@ -313,7 +313,7 @@ func ProviderOutageQuestion(waiting []WaitingStep, since, now time.Time) HumanQu
 	q.Info = fmt.Sprintf("The model provider has refused or not answered the project agent's calls since %s, %d minutes now. Its last words: %s\n\n"+
 		"%s of %s wait on the provider and are judged when it answers again. "+
 		"When a call on the big model class answers again, this card closes itself and those asks go to the factory agent at once. No agent works this card.",
-		q.Moments.Say(since, LayoutWords), minutes, cmp.Or(words, "none heard"), asks, list)
+		q.Moments.Say(since, kernel.LayoutWords), minutes, cmp.Or(words, "none heard"), asks, list)
 	return q
 }
 

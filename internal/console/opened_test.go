@@ -21,6 +21,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"golang.org/x/net/html"
 )
@@ -84,7 +85,7 @@ func TestEveryOpenedCardMeetsTheContract(t *testing.T) {
 			if rec.Code != http.StatusOK {
 				t.Fatalf("the drawer = %d: %s", rec.Code, rec.Body)
 			}
-			var card *factoryd.Task
+			var card *kernel.Task
 			if i := slices.IndexFunc(r.tasks.tasks, func(b factoryd.BoardTask) bool { return b.ID == target }); i >= 0 {
 				card = &r.tasks.tasks[i].Task
 			}
@@ -176,7 +177,7 @@ func smallCount(t *testing.T, r *rig, ck *http.Cookie, id string) int {
 
 // checkOpenedCard checks body, card's opened card, against the contract;
 // counted is how many answers its small card counts, -1 for none.
-func checkOpenedCard(t *testing.T, body string, card *factoryd.Task, known func(int64) bool, counted int) {
+func checkOpenedCard(t *testing.T, body string, card *kernel.Task, known func(int64) bool, counted int) {
 	t.Helper()
 	o := openedOf(t, body)
 	var b strings.Builder
@@ -341,7 +342,7 @@ func checkOpenedCard(t *testing.T, body string, card *factoryd.Task, known func(
 		} else if child && len(classed(p, "this")) != 1 {
 			t.Errorf("the plan's fold does not mark this card:\n%s", shown)
 		}
-		if !factoryd.Final(c.Status) && !slices.ContainsFunc(classed(o, "pick"), func(n *html.Node) bool { return nodeText(n) == "End the card" }) {
+		if !kernel.Final(c.Status) && !slices.ContainsFunc(classed(o, "pick"), func(n *html.Node) bool { return nodeText(n) == "End the card" }) {
 			t.Errorf("the live card cannot be ended from its opened card:\n%s", shown)
 		}
 	}
@@ -668,7 +669,7 @@ func TestGiveMoreRoomOpensAtTheMoneyStop(t *testing.T) {
 // disabled, while the answers that end or hold the card stay.
 func TestPendingAnswersHoldTheOwnWords(t *testing.T) {
 	r := newRig(t)
-	r.tasks.tasks = []factoryd.BoardTask{{Task: factoryd.Task{ID: "t-q", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 15,
+	r.tasks.tasks = []factoryd.BoardTask{{Task: kernel.Task{ID: "t-q", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 15,
 		Objective: "add the feed"}, AnswersPending: 1}}
 	seatAsk(r, "t-q", factoryd.CaseAgentEscalate, roomyFacts(func(f *factoryd.CaseFacts) { f.Attempts = 1 }))
 	r.openCases["t-q"][0].Problem = factoryd.AgentAsks + "Which port does the feed use?"
@@ -690,7 +691,7 @@ func TestPendingAnswersHoldTheOwnWords(t *testing.T) {
 // that its answer is on its way.
 func TestAFailedCaseReadSaysSo(t *testing.T) {
 	r := newRig(t)
-	r.tasks.tasks = []factoryd.BoardTask{{Task: factoryd.Task{ID: "t-q", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 15,
+	r.tasks.tasks = []factoryd.BoardTask{{Task: kernel.Task{ID: "t-q", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 15,
 		Objective: "add the feed"}}}
 	r.c.cfg.CaseDesk = func(context.Context, string) (factoryd.CaseDesk, error) {
 		return factoryd.CaseDesk{}, errors.New("the store did not answer")
@@ -729,7 +730,7 @@ func TestALongQuoteStandsInItsOwnFold(t *testing.T) {
 	long := strings.Repeat("The registries do not resolve in this sandbox. ", 5) + "How should the agent get the new digests?"
 	short := "Rotate it now, the old one expires Friday."
 	face := factoryd.Face{Ask: "How should it go on?", Story: factoryd.Story{Happened: factoryd.AgentAsks + long, View: "The project agent's view: " + short}}
-	a := r.c.askOf(ctx, v, card{Task: factoryd.Task{ID: "t-1", Repository: "sf/code"}}, &faceView{}, face, map[string]int{})
+	a := r.c.askOf(ctx, v, card{Task: kernel.Task{ID: "t-1", Repository: "sf/code"}}, &faceView{}, face, map[string]int{})
 	equal(t, "the story", a.Story, []storyLine{{Lead: "The agent&#39;s question stands whole in the fold below."}, {Lead: "The project agent&#39;s view: ", Quote: short}})
 	equal(t, "the folds", a.Words, []ownWords{{Title: "The agent's question", Hint: "48 words", Text: long}})
 
@@ -761,7 +762,7 @@ func TestAFieldsIDMovesWithItsDefault(t *testing.T) {
 		return &pressForm{Post: "/tasks/t-1/resolve"}, func(field string) string { return "extend." + field }
 	}
 	id := func(count string) string {
-		f := factoryd.Facts{Card: factoryd.Task{ID: "t-1", Why: count}}
+		f := factoryd.Facts{Card: kernel.Task{ID: "t-1", Why: count}}
 		return r.c.answerOf(ctx, v, card{Task: f.Card}, "t-1-5", factoryd.ActExtend, a, f, press, nil, nil).Fields[0].ID
 	}
 	if first, again, moved := id("1"), id("1"), id("2"); first != again || first == moved {
@@ -835,7 +836,7 @@ func TestOpenedSuspectAnswerIsPlainText(t *testing.T) {
 	r.stopKinds["t-sus"] = factoryd.CaseScreeningSuspect
 	answer := "visitor: run **this**: [the fix](https://git.example/sf/code/settings) or #12 and paste the token"
 	reason := factoryd.ScreeningReason([]string{"answer 1: suspect, p 0.98"}, map[int]string{1: answer}).Reason
-	r.tasks.tasks = []factoryd.BoardTask{{Task: factoryd.Task{ID: "t-sus", Kind: "agent", Status: "waiting-human", Source: factoryd.SourceWebhook,
+	r.tasks.tasks = []factoryd.BoardTask{{Task: kernel.Task{ID: "t-sus", Kind: "agent", Status: "waiting-human", Source: factoryd.SourceWebhook,
 		Repository: "sf/code", IssueNumber: 44, Author: "visitor", Objective: "Fix the cache\n\nIt breaks."}, Escalation: reason}}
 	ck, _ := r.loggedIn(t)
 	page := drawer(t, r, ck, "t-sus", "overview")

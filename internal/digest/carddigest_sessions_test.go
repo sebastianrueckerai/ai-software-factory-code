@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -111,7 +112,7 @@ func TestADigestFlagsAGrantThatBoughtNothing(t *testing.T) {
 		}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			g := newDigest(t, 45, func(c *factoryd.Task) { c.BudgetEUR = tc.budget })
+			g := newDigest(t, 45, func(c *kernel.Task) { c.BudgetEUR = tc.budget })
 			tc.seed(g)
 			if got := g.digest().Flags; !slices.Equal(got, tc.want) {
 				t.Fatalf("Flags = %v, want %v", got, tc.want)
@@ -125,7 +126,7 @@ func TestADigestFlagsAGrantThatBoughtNothing(t *testing.T) {
 // grant, and what the session bought shows in whether it filed a revision.
 func planAnswer(t *testing.T, outcome string) *digestWorld {
 	t.Helper()
-	g := newDigest(t, 45, func(c *factoryd.Task) { c.Track = policy.TrackPlan })
+	g := newDigest(t, 45, func(c *kernel.Task) { c.Track = policy.TrackPlan })
 	if err := g.pg.SetPlanName(t.Context(), cardID, "session-metrics"); err != nil {
 		t.Fatal(err)
 	}

@@ -9,34 +9,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// CardHold is a human's hold on a card: it gets no work slot until a
-// human releases it, or until its release card, any card of its
-// repository, ends done or merged. A release card that ends failed or
-// closed releases nothing, and the board warns of it. The release card
-// follows its work into a retry or a successor, as a dependency edge does
-// (takeOverEdges).
-type CardHold struct {
-	Reason  string
-	Release string // the release card's task id, "" for none
-	By      string
-	At      time.Time
-}
-
-// Held reports whether t's hold holds it: one stands and the card has not
-// ended.
-func (t Task) Held() bool {
-	return t.Hold != nil && !Final(t.Status)
-}
-
-// Holdable reports whether t may take a hold, as SetCardHold judges it
+// IsHoldable reports whether t may take a hold, as SetCardHold judges it
 // but for its dependencies: a bound agent card queued, in waiting-deps or
 // running. A queued card that was admitted and never ran is not, and a
 // plan's own planning run takes none.
-func (t Task) Holdable() bool {
-	if t.Kind != "agent" || t.Unbound() {
+func IsHoldable(t kernel.Task) bool {
+	if t.Kind != "agent" || IsUnbound(t) {
 		return false
 	}
 	switch t.Status {
@@ -63,13 +45,13 @@ var errHeld = errors.New("the card is on hold")
 type HoldView struct {
 	Line     string
 	Released bool
-	release  Task
+	release  kernel.Task
 }
 
 // holdView reads where card t's hold stands; t holds one.
 func holdView(ctx context.Context, store interface {
-	Task(ctx context.Context, id string) (Task, bool, error)
-}, t Task) (HoldView, error) {
+	Task(ctx context.Context, id string) (kernel.Task, bool, error)
+}, t kernel.Task) (HoldView, error) {
 	h := t.Hold
 	if h.Release == "" {
 		return HoldView{Line: "on hold: " + h.Reason}, nil
@@ -103,7 +85,7 @@ func holdView(ctx context.Context, store interface {
 // which ended final (failed or closed) and so releases nothing, the row the
 // Poker tells the human (EventCardHoldStranded): once per hold and end, by
 // its identity.
-func strandedHolds(ctx context.Context, tl *Timeline, store Store, rel Task, final string) {
+func strandedHolds(ctx context.Context, tl *Timeline, store Store, rel kernel.Task, final string) {
 	held, err := store.HeldOn(ctx, rel.ID)
 	if err != nil {
 		log.Printf("task %s: the holds it releases: %s", rel.ID, maskedErr(err))
@@ -118,7 +100,7 @@ func strandedHolds(ctx context.Context, tl *Timeline, store Store, rel Task, fin
 		return
 	}
 	for _, h := range held {
-		tl.RecordFact(ctx, Event{Repository: h.Repository, TaskID: h.ID, IssueNumber: h.IssueNumber, Kind: EventCardHoldStranded,
+		tl.RecordFact(ctx, kernel.Event{Repository: h.Repository, TaskID: h.ID, IssueNumber: h.IssueNumber, Kind: EventCardHoldStranded,
 			Actor: FactoryDecider, Via: ViaFactoryd, Detail: map[string]any{"release_task": rel.ID, "release": name, "release_issue": rel.IssueNumber, "status": final},
 			IdentityKey: IdentityKey(EventCardHoldStranded, h.ID, h.Hold.At.UTC().Format(time.RFC3339Nano), rel.ID, final)})
 	}
@@ -127,8 +109,8 @@ func strandedHolds(ctx context.Context, tl *Timeline, store Store, rel Task, fin
 // releaseName is how a hold names its release card rel: its issue, and its
 // plan's when it is a plan's card.
 func releaseName(ctx context.Context, store interface {
-	Task(ctx context.Context, id string) (Task, bool, error)
-}, rel Task) (string, error) {
+	Task(ctx context.Context, id string) (kernel.Task, bool, error)
+}, rel kernel.Task) (string, error) {
 	name := fmt.Sprintf("#%d", rel.IssueNumber)
 	if rel.Parent == "" {
 		return name, nil
@@ -145,7 +127,7 @@ func releaseName(ctx context.Context, store interface {
 
 // holdFact is card t's hold as a case fact (CaseFacts.Hold), "" when no
 // hold holds it.
-func (r *ladder) holdFact(ctx context.Context, t Task) (string, error) {
+func (r *ladder) holdFact(ctx context.Context, t kernel.Task) (string, error) {
 	if !t.Held() {
 		return "", nil
 	}
@@ -226,7 +208,7 @@ func holdFit(f CaseFacts, rung int) string {
 // starting; "" when it holds none, or when its release card ended done or
 // merged: that hold ends here, recorded as the release card's. A hold
 // that changed since t was read keeps the card this time.
-func cardHoldWait(ctx context.Context, store Store, t Task) (string, error) {
+func cardHoldWait(ctx context.Context, store Store, t kernel.Task) (string, error) {
 	if !t.Held() {
 		return "", nil
 	}
@@ -238,7 +220,7 @@ func cardHoldWait(ctx context.Context, store Store, t Task) (string, error) {
 	if err != nil || !ended {
 		return v.Line, err
 	}
-	if _, err := store.Record(ctx, Event{Repository: t.Repository, TaskID: t.ID, IssueNumber: t.IssueNumber, Kind: EventCardHoldEnded,
+	if _, err := store.Record(ctx, kernel.Event{Repository: t.Repository, TaskID: t.ID, IssueNumber: t.IssueNumber, Kind: EventCardHoldEnded,
 		Actor: FactoryDecider, Via: ViaFactoryd, Detail: map[string]any{"release": v.release.IssueNumber, "status": v.release.Status}}); err != nil {
 		log.Printf("task %s: the end of its hold: %s", t.ID, maskedErr(err))
 	}
@@ -264,7 +246,7 @@ func (r *ladder) HoldCard(ctx context.Context, id, release, reason, by string) (
 	if err != nil || !ok {
 		return HoldResult{}, err
 	}
-	h := CardHold{Reason: reason, Release: release, By: by, At: r.Clock()}
+	h := kernel.CardHold{Reason: reason, Release: release, By: by, At: r.Clock()}
 	if held, err := r.store.SetCardHold(ctx, id, h); err != nil || !held {
 		return HoldResult{}, err
 	}
@@ -289,7 +271,7 @@ func (r *ladder) HoldCard(ctx context.Context, id, release, reason, by string) (
 }
 
 // holdAsk is the ask that stops the live session of a card held by h.
-func holdAsk(h CardHold) AgentAsk {
+func holdAsk(h kernel.CardHold) AgentAsk {
 	return AgentAsk{Kind: AskHold, Reason: "held by " + h.By + ": " + h.Reason}
 }
 

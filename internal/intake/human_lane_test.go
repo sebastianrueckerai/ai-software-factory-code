@@ -7,13 +7,14 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // issuesPersonsCard fails the test unless the card of issue n is a
 // person's card waiting on its face, with no track, no class and no
 // reproduction command, and nothing started; it is that card.
-func issuesPersonsCard(r *rig, n int64) factoryd.Task {
+func issuesPersonsCard(r *rig, n int64) kernel.Task {
 	r.t.Helper()
 	got, ok := issuesCard(r, n)
 	if !ok || got.Kind != "human" || got.Status != "waiting-agent" || got.Track != "" || len(got.RequiredCapabilities) != 0 ||
@@ -105,7 +106,7 @@ func TestQueuedCardsOfAProjectWithoutAgentsMoveToTheHumanLane(t *testing.T) {
 			ctx := context.Background()
 			p := issuesOpen(r, writer, "Add the runner", "objective body", "agent")
 			n := issuesNumber(p)
-			if err := r.pg.CreateTask(ctx, factoryd.Task{ID: "t-q", Repository: codeRepo, Status: "queued", Kind: "agent", Track: "direct", IssueNumber: n,
+			if err := r.pg.CreateTask(ctx, kernel.Task{ID: "t-q", Repository: codeRepo, Status: "queued", Kind: "agent", Track: "direct", IssueNumber: n,
 				Objective: "Add the runner\n\nobjective body", Author: writer, Source: factoryd.SourceWebhook}); err != nil {
 				t.Fatal(err)
 			}

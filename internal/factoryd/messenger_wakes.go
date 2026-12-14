@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -63,7 +64,7 @@ var ErrChatUnfunded = errors.New("the judgment budget is used up")
 // WakeStore is the Waker's rows: the cards, the inbox, the events and the
 // wake cursor and marks.
 type WakeStore interface {
-	Task(ctx context.Context, id string) (Task, bool, error)
+	Task(ctx context.Context, id string) (kernel.Task, bool, error)
 	EnsureInbox(ctx context.Context, repository, login string) (int64, error)
 	DueChatTimers(ctx context.Context, repository string, now time.Time) ([]ChatTimer, error)
 	DeleteChatTimer(ctx context.Context, repository string, id int64) error
@@ -71,7 +72,7 @@ type WakeStore interface {
 	RemoveChatWatch(ctx context.Context, repository, login, taskID string) (bool, error)
 	DeleteChatWatchesOfTask(ctx context.Context, repository, taskID string) error
 	CaseSteps(ctx context.Context, caseID int64) ([]CaseStep, error)
-	WakeEvents(ctx context.Context, repository string, after int64, limit int) ([]Event, error)
+	WakeEvents(ctx context.Context, repository string, after int64, limit int) ([]kernel.Event, error)
 	WakeCursor(ctx context.Context, repository string) (int64, error)
 	SetWakeCursor(ctx context.Context, repository string, id int64) error
 	WakeMark(ctx context.Context, repository, key string, at time.Time) error
@@ -215,7 +216,7 @@ func (w *Waker) goWake(ctx context.Context, repository string, turn func(ctx con
 
 // pendingAsk is one unhandled ask of a batch, with its mark key.
 type pendingAsk struct {
-	e   Event
+	e   kernel.Event
 	key string
 }
 
@@ -363,7 +364,7 @@ func (w *Waker) passProject(ctx context.Context, v policy.Version, name string, 
 // pendingCard is one watched card's move of a batch, with the watch its
 // wake turns on.
 type pendingCard struct {
-	e     Event
+	e     kernel.Event
 	watch ChatWatch
 }
 
@@ -571,7 +572,7 @@ func humanAnswered(rows []ChatMessage, now time.Time) string {
 const wakeAskRows = 500
 
 // cardText is the watched card's wake: the card, then the turn's charge.
-func (w *Waker) cardText(ctx context.Context, e Event) string {
+func (w *Waker) cardText(ctx context.Context, e kernel.Event) string {
 	t, _, _ := w.Store.Task(ctx, e.TaskID)
 	return fmt.Sprintf("The watched card %s moved: read the card and act on where it stands.", cardRef(e, t))
 }
@@ -596,7 +597,7 @@ func (w *Waker) askText(ctx context.Context, asks []pendingAsk, repository strin
 	if len(asks) == 1 {
 		verb = "waits"
 	}
-	cards := make([]Task, len(asks))
+	cards := make([]kernel.Task, len(asks))
 	var refs []string
 	for i, a := range asks {
 		cards[i], _, _ = w.Store.Task(ctx, a.e.TaskID)
@@ -605,7 +606,7 @@ func (w *Waker) askText(ctx context.Context, asks []pendingAsk, repository strin
 		}
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Wake: %s %s for the factory agent: %s.", plural(len(asks), "case"), verb, strings.Join(refs, ", "))
+	fmt.Fprintf(&b, "Wake: %s %s for the factory agent: %s.", textutil.Plural(len(asks), "case", "cases"), verb, strings.Join(refs, ", "))
 	for i, a := range asks {
 		t := cards[i]
 		line, _ := a.e.Detail["problem"].(string)
@@ -649,7 +650,7 @@ func (w *Waker) askText(ctx context.Context, asks []pendingAsk, repository strin
 
 // staleCaseEvent says case_climbed e no longer asks rung 2: its step ended
 // since.
-func (w *Waker) staleCaseEvent(ctx context.Context, e Event) (bool, error) {
+func (w *Waker) staleCaseEvent(ctx context.Context, e kernel.Event) (bool, error) {
 	id, _ := toInt(e.Detail["case_id"])
 	if id == 0 {
 		return false, nil
@@ -665,14 +666,14 @@ func (w *Waker) staleCaseEvent(ctx context.Context, e Event) (bool, error) {
 // askKey is the identity of row e, which hands a case to rung 2, on its
 // mark: the case and the row, so a reprocessed batch wakes once and a case
 // handed to rung 2 again (judgeAgain) wakes again.
-func askKey(e Event) string {
+func askKey(e kernel.Event) string {
 	id, _ := toInt(e.Detail["case_id"])
 	return fmt.Sprintf("case:%d@%d", id, e.ID)
 }
 
 // askSentence is the ask event's own words: a shaped ask carries its full
 // ask, the rest the question every real asker records.
-func askSentence(e Event) string {
+func askSentence(e kernel.Event) string {
 	if s, _ := e.Detail["ask"].(string); s != "" {
 		return s
 	}
@@ -698,7 +699,7 @@ func (w *Waker) now() time.Time {
 
 // WakeEvents lists repository's wake-kind events above after, oldest
 // first, at most limit.
-func (s *messengerStore) WakeEvents(ctx context.Context, repository string, after int64, limit int) ([]Event, error) {
+func (s *messengerStore) WakeEvents(ctx context.Context, repository string, after int64, limit int) ([]kernel.Event, error) {
 	return s.events(ctx, `SELECT `+eventColumns+` FROM events
 		WHERE repository = $1 AND id > $2 AND kind = ANY($3) ORDER BY id LIMIT $4`,
 		repository, after, wakeKinds, limit)

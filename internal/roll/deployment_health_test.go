@@ -231,7 +231,7 @@ func (f *mfHealthReader) Deployments(_ context.Context, ns string) ([]kube.Deplo
 }
 
 func TestDeploymentHealthTextScopesToTheProjectsNamespaces(t *testing.T) {
-	p := factoryd.Project{Name: "infra", Namespaces: []string{"platform", "forgejo"}}
+	p := kernel.Project{Name: "infra", Namespaces: []string{"platform", "forgejo"}}
 	deps := map[string][]string{"platform": {"web", "api"}, "forgejo": {"web", "runner"}, "factory": {"factoryd"}}
 	var many []string
 	for i := 22; i >= 0; i-- {
@@ -303,25 +303,25 @@ func TestDeploymentHealthTextScopesToTheProjectsNamespaces(t *testing.T) {
 	}
 }
 
-type mfHealthStore struct{ tasks map[string]factoryd.Task }
+type mfHealthStore struct{ tasks map[string]kernel.Task }
 
-func (s mfHealthStore) Task(_ context.Context, id string) (factoryd.Task, bool, error) {
+func (s mfHealthStore) Task(_ context.Context, id string) (kernel.Task, bool, error) {
 	t, ok := s.tasks[id]
 	return t, ok, nil
 }
 
-func (s mfHealthStore) ProjectByRepository(_ context.Context, repo string) (factoryd.Project, bool, error) {
+func (s mfHealthStore) ProjectByRepository(_ context.Context, repo string) (kernel.Project, bool, error) {
 	switch repo {
 	case "sf/infra":
-		return factoryd.Project{Name: "infra", Namespaces: []string{"platform"}, File: true, Objects: policy.ObjectsSeed}, true, nil
+		return kernel.Project{Name: "infra", Namespaces: []string{"platform"}, File: true, Objects: policy.ObjectsSeed}, true, nil
 	case "sf/old":
-		return factoryd.Project{Name: "old", Namespaces: []string{"old"}}, true, nil
+		return kernel.Project{Name: "old", Namespaces: []string{"old"}}, true, nil
 	}
-	return factoryd.Project{}, false, nil
+	return kernel.Project{}, false, nil
 }
 
 func TestDeploymentHealthHandlerAnswersTheGatewayHandOver(t *testing.T) {
-	store := mfHealthStore{tasks: map[string]factoryd.Task{
+	store := mfHealthStore{tasks: map[string]kernel.Task{
 		"t1":   {ID: "t1", Status: "running", Repository: "sf/infra"},
 		"done": {ID: "done", Status: "done", Repository: "sf/infra"},
 		"orph": {ID: "orph", Status: "running", Repository: "sf/none"},

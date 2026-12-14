@@ -281,7 +281,7 @@ func (s *intakeStore) CloseClearedCard(ctx context.Context, alertID int64, taskI
 // its live case caseID and stores face on the case's ask row, in one
 // transaction; oneRow answers ErrNotFound for an unknown card or a case
 // that ended.
-func (s *intakeStore) SetAskFace(ctx context.Context, t Task, caseID int64, facts, face map[string]any) error {
+func (s *intakeStore) SetAskFace(ctx context.Context, t kernel.Task, caseID int64, facts, face map[string]any) error {
 	b, err := json.Marshal(facts)
 	if err != nil {
 		return err

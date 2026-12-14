@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // eventsClosedPull is Forgejo's payload of pull request n, whose head is
@@ -64,7 +65,7 @@ func eventsPRCard(t *testing.T, r *rig, id string) (pr, issue int64) {
 	t.Helper()
 	pr = eventsPull(t, r, "factory/schema-"+id)
 	issue = r.fj.AddIssue(codeRepo, r.fj.BotUser, "Copy the schema", "the human merges it").Number
-	eventsCard(t, r, factoryd.Task{ID: id, Kind: "human", Status: "waiting-human", Source: factoryd.SourceSchemaCopy, PRNumber: pr, IssueNumber: issue})
+	eventsCard(t, r, kernel.Task{ID: id, Kind: "human", Status: "waiting-human", Source: factoryd.SourceSchemaCopy, PRNumber: pr, IssueNumber: issue})
 	return pr, issue
 }
 
@@ -80,7 +81,7 @@ func eventsEnded(t *testing.T, r *rig, id string, issue int64, final, reason, ki
 	if len(ended) != 1 || ended[0].Detail["state"] != final || ended[0].Detail["reason"] != reason {
 		t.Fatalf("%s: task_ended %+v, want one %s naming %q", id, ended, final, reason)
 	}
-	var settled []factoryd.Event
+	var settled []kernel.Event
 	for _, e := range eventsRows(t, r, id, "") {
 		if e.Kind == factoryd.EventQuestionAnswered || e.Kind == factoryd.EventQuestionWithdrawn {
 			settled = append(settled, e)
@@ -101,8 +102,8 @@ func eventsEnded(t *testing.T, r *rig, id string, issue int64, final, reason, ki
 func TestASynchronizeWithdrawsTheMergeApproval(t *testing.T) {
 	r := newRig(t, "events")
 	ctx := context.Background()
-	eventsCard(t, r, factoryd.Task{ID: "t1", Status: "in-review"})
-	eventsCard(t, r, factoryd.Task{ID: "t2", Status: "in-review"})
+	eventsCard(t, r, kernel.Task{ID: "t1", Status: "in-review"})
+	eventsCard(t, r, kernel.Task{ID: "t2", Status: "in-review"})
 	for _, a := range []factoryd.ApprovalRequest{{TaskID: "t1", Kind: factoryd.ApprovalMerge}, {TaskID: "t1", Kind: factoryd.ApprovalResource}, {TaskID: "t2", Kind: factoryd.ApprovalMerge}} {
 		a.Status, a.Project, a.PRNumber, a.Reason = "pending", codeRepo, 5, "merge"
 		if _, err := r.pg.OpenApproval(ctx, a); err != nil {
@@ -146,7 +147,7 @@ func TestASynchronizeWithdrawsTheMergeApproval(t *testing.T) {
 // and the head it merged at.
 func TestAMergedPullRequestSignalsItsCard(t *testing.T) {
 	r := newRig(t, "events")
-	eventsCard(t, r, factoryd.Task{ID: "t1", Status: "in-review"})
+	eventsCard(t, r, kernel.Task{ID: "t1", Status: "in-review"})
 	for _, p := range []map[string]any{
 		eventsClosedPull(5, eventsFork, "factory/t1", writer, true),
 		eventsClosedPull(5, eventsFork, "factory/t1", writer, false),
@@ -321,7 +322,7 @@ func TestTheHealPassSkipsTheFactorysOwnCloseOfAPullRequest(t *testing.T) {
 	} {
 		pr := eventsPull(t, r, "factory/"+tc.id)
 		issue := r.fj.AddIssue(codeRepo, writer, "Bump", "bump it").Number
-		eventsCard(t, r, factoryd.Task{ID: tc.id, Status: "in-review", IssueNumber: issue, PRNumber: pr})
+		eventsCard(t, r, kernel.Task{ID: tc.id, Status: "in-review", IssueNumber: issue, PRNumber: pr})
 		if tc.closer == "" {
 			eventsClosedSilently(r, pr)
 		} else {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -84,8 +85,8 @@ func TestTheScanStartsTheUpdateForAFixAndKeepsOneCardForTheRest(t *testing.T) {
 		}
 		due = due.Add(time.Hour)
 	}
-	scanCards := func() []factoryd.Task {
-		return slices.DeleteFunc(bumpCards(t, b), func(c factoryd.Task) bool { return c.Source != factoryd.SourceRoutine || c.Kind != "human" })
+	scanCards := func() []kernel.Task {
+		return slices.DeleteFunc(bumpCards(t, b), func(c kernel.Task) bool { return c.Source != factoryd.SourceRoutine || c.Kind != "human" })
 	}
 	run()
 	if want := []string{"\n", "Go\n"}; !slices.Equal(held, want) || !slices.Equal(copied, []string{"Go\n"}) || !slices.Equal(names, []string{"|"}) {
@@ -135,7 +136,7 @@ func TestTheScanStartsTheUpdateForAFixAndKeepsOneCardForTheRest(t *testing.T) {
 		t.Fatal(err)
 	}
 	run()
-	var second factoryd.Task
+	var second kernel.Task
 	for _, c := range scanCards() {
 		if c.ID != first.ID {
 			second = c

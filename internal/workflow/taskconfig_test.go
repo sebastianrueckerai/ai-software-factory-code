@@ -5,13 +5,14 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // The card's process in its pinned policy version decides its session mode
 // and its agent time; an unreadable process fails the card terminally.
 func TestTaskConfigReadsThePinnedProcess(t *testing.T) {
-	g := newCardWorld(t, func(task *factoryd.Task) { task.Process = "maintenance" })
+	g := newCardWorld(t, func(task *kernel.Task) { task.Process = "maintenance" })
 	var tc factoryd.TaskConfig
 	env := g.actEnv()
 	actOut(t, env, factoryd.ActivityTaskConfig, &tc, cardID, g.v.ID)

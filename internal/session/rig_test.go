@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
@@ -142,11 +143,11 @@ type rigStore struct {
 	noProject bool
 }
 
-func (s rigStore) ProjectByRepository(_ context.Context, repository string) (factoryd.Project, bool, error) {
+func (s rigStore) ProjectByRepository(_ context.Context, repository string) (kernel.Project, bool, error) {
 	if s.noProject {
-		return factoryd.Project{}, false, nil
+		return kernel.Project{}, false, nil
 	}
-	return factoryd.Project{Name: strings.ReplaceAll(repository, "/", "-"), Repository: repository,
+	return kernel.Project{Name: strings.ReplaceAll(repository, "/", "-"), Repository: repository,
 		MergeRule: "human", Objects: "seed", Agents: "coder", File: true,
 		Tokens: policy.SeedTokens{Read: policy.SecretCIRegistrar, Actions: policy.SecretCIRegistrar,
 			Merge: policy.SecretMerge, Gate: policy.SecretGate, Chat: policy.SecretChat},
@@ -294,7 +295,7 @@ func seedRepos(t *testing.T, fj *forgetest.Forgejo) {
 }
 
 // task seeds the rig's task row.
-func (w *world) task(task factoryd.Task) factoryd.Task {
+func (w *world) task(task kernel.Task) kernel.Task {
 	if err := w.pg.CreateTask(context.Background(), task); err != nil {
 		w.t.Fatalf("CreateTask: %v", err)
 	}

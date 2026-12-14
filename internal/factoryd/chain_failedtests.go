@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // What a red job's log says is red, one entry each. Kind is one of the
@@ -185,7 +187,7 @@ func (s *failScan) end() {
 // failure logs and leaves the list out: a request opens without it rather
 // than not at all. Job names and packages are the free text kept, and go
 // through the scrubber.
-func (r *chain) failedTests(ctx context.Context, t Task, repo Repo, sha string) (out []FailedTest, more int) {
+func (r *chain) failedTests(ctx context.Context, t kernel.Task, repo kernel.Repo, sha string) (out []FailedTest, more int) {
 	ctx, cancel := context.WithTimeout(ctx, failedTestsBudget)
 	defer cancel()
 	p, ok, err := r.store.ProjectByRepository(ctx, t.Repository)
@@ -259,7 +261,7 @@ func (r *chain) failedTests(ctx context.Context, t Task, repo Repo, sha string) 
 // log names none. A failed step that wrote no line never ran. An error
 // when Forgejo lists the steps of another attempt, when no failed step
 // wrote a line, or when a log is not read whole: no failure is known then.
-func failuresOf(ctx context.Context, f *Forgejo, token string, repo Repo, j ActionJob) (map[string]bool, error) {
+func failuresOf(ctx context.Context, f *Forgejo, token string, repo kernel.Repo, j ActionJob) (map[string]bool, error) {
 	attempt, steps, err := f.ActionJobSteps(ctx, token, repo.Owner, repo.Name, j.ID)
 	if err != nil {
 		return nil, err

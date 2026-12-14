@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 // rtSQL runs up now and down when the test ends: a failure of the store that
@@ -143,10 +145,10 @@ func TestAResumeRefusedWhileFilingFilesNoRoll(t *testing.T) {
 func TestAResumeRefusedWhileAQueuedCommitWaitsEndsThePoll(t *testing.T) {
 	w := newRtWorld(t)
 	ctx := context.Background()
-	if err := w.store.CreateTask(ctx, factoryd.Task{ID: "t-plan", IssueNumber: 41, Repository: rtCode, Kind: "agent", Track: "plan", Status: "running"}); err != nil {
+	if err := w.store.CreateTask(ctx, kernel.Task{ID: "t-plan", IssueNumber: 41, Repository: rtCode, Kind: "agent", Track: "plan", Status: "running"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.store.CreateTask(ctx, factoryd.Task{ID: "t-c", Source: factoryd.SourcePlan, Parent: "t-plan", PlanKey: "a", Repository: rtCode, Kind: "agent", Track: "direct", Status: "in-review"}); err != nil {
+	if err := w.store.CreateTask(ctx, kernel.Task{ID: "t-c", Source: factoryd.SourcePlan, Parent: "t-plan", PlanKey: "a", Repository: rtCode, Kind: "agent", Track: "direct", Status: "in-review"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.store.SetGate(ctx, "t-c", factoryd.GateMergeQueue, time.Now()); err != nil {
@@ -170,10 +172,10 @@ func TestAnUnreadableKustomizationCountsAsNotAppliedAndIsLoggedOnce(t *testing.T
 	w := newRtWorld(t)
 	w.kube.Put(rtKustomization, `{"spec":{"suspend":false},"status":"garbled"}`)
 	ctx := context.Background()
-	if err := w.store.CreateTask(ctx, factoryd.Task{ID: "t-plan", IssueNumber: 41, Repository: rtCode, Kind: "agent", Track: "plan", Status: "running"}); err != nil {
+	if err := w.store.CreateTask(ctx, kernel.Task{ID: "t-plan", IssueNumber: 41, Repository: rtCode, Kind: "agent", Track: "plan", Status: "running"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.store.CreateTask(ctx, factoryd.Task{ID: "t-c", Source: factoryd.SourcePlan, Parent: "t-plan", PlanKey: "a", Repository: rtCode, Kind: "agent", Track: "direct", Status: "in-review"}); err != nil {
+	if err := w.store.CreateTask(ctx, kernel.Task{ID: "t-c", Source: factoryd.SourcePlan, Parent: "t-plan", PlanKey: "a", Repository: rtCode, Kind: "agent", Track: "direct", Status: "in-review"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.store.SetGate(ctx, "t-c", factoryd.GateMergeQueue, time.Now()); err != nil {
@@ -209,7 +211,7 @@ func TestAHoldMarksNothingWithoutARunOrForDeployNowsCommit(t *testing.T) {
 	w.polls(1)
 	sha := w.push("feature", map[string]string{"a.go": "package a\n"}, "success", true)
 	w.publishCommit(sha, w.pins.with(1, "att-1", "factory-gateway"))
-	if err := w.store.SetDeployNow(context.Background(), rtCode, sha, time.Now(), factoryd.Event{}); err != nil {
+	if err := w.store.SetDeployNow(context.Background(), rtCode, sha, time.Now(), kernel.Event{}); err != nil {
 		t.Fatal(err)
 	}
 	w.polls(1)
@@ -226,7 +228,7 @@ func TestDeployNowEndsOnceItsRollMergedAndFluxAppliedIt(t *testing.T) {
 	sha := w.push("feature", map[string]string{"a.go": "package a\n"}, "success", true)
 	w.publishCommit(sha, w.pins.with(1, "att-1", "factory-gateway"))
 	ctx := context.Background()
-	if err := w.store.SetDeployNow(ctx, rtCode, sha, time.Now(), factoryd.Event{}); err != nil {
+	if err := w.store.SetDeployNow(ctx, rtCode, sha, time.Now(), kernel.Event{}); err != nil {
 		t.Fatal(err)
 	}
 	w.polls(2)
@@ -251,7 +253,7 @@ func TestARefusedSuspendIsNotedOnceOnTheHoldsAsk(t *testing.T) {
 	w := newRtWorld(t)
 	w.rtOpenPlan("t-plan", 40)
 	is := w.f.AddIssue(rtCode, w.f.BotUser, "Production is held", "body")
-	if err := w.store.CreateTask(context.Background(), factoryd.Task{ID: "t-ask", IssueNumber: is.Number, Repository: rtCode, Kind: "human", Source: factoryd.SourceProductionHeld, Status: "waiting-human"}); err != nil {
+	if err := w.store.CreateTask(context.Background(), kernel.Task{ID: "t-ask", IssueNumber: is.Number, Repository: rtCode, Kind: "human", Source: factoryd.SourceProductionHeld, Status: "waiting-human"}); err != nil {
 		t.Fatal(err)
 	}
 	w.kube.Fail(kubetest.Status(http.StatusForbidden, "no"), kubetest.Status(http.StatusForbidden, "no"), kubetest.Status(http.StatusForbidden, "no"))
@@ -434,7 +436,7 @@ func TestARefusalWhoseCardFailsLeavesNoRequest(t *testing.T) {
 	sha := w.push("feature", map[string]string{"a.go": "package a\n"}, "success", true)
 	next := w.pins.with(1, "a", "factory-gateway")
 	for _, img := range rtImages {
-		w.pushImage(factoryd.ShortSHA(sha), img, next[img])
+		w.pushImage(textutil.ShortSHA(sha), img, next[img])
 	}
 	w.rtRefuseInserts("roll-refused")
 	w.polls(2)
@@ -443,8 +445,8 @@ func TestARefusalWhoseCardFailsLeavesNoRequest(t *testing.T) {
 	}
 }
 
-func (w *rtWorld) forkRepo() factoryd.Repo {
-	return w.fj.Fork(factoryd.Repo{Owner: "sf", Name: "ai-software-factory-code"})
+func (w *rtWorld) forkRepo() kernel.Repo {
+	return w.fj.Fork(kernel.Repo{Owner: "sf", Name: "ai-software-factory-code"})
 }
 
 // resetBranch cuts the roll's branch on the fork again at sha and forgets
@@ -549,7 +551,7 @@ func TestAFailedNoteOnTheHoldsAskIsLogged(t *testing.T) {
 	w := newRtWorld(t)
 	w.rtOpenPlan("t-plan", 40)
 	is := w.f.AddIssue(rtCode, w.f.BotUser, "Production is held", "body")
-	if err := w.store.CreateTask(context.Background(), factoryd.Task{ID: "t-ask", IssueNumber: is.Number, Repository: rtCode, Kind: "human", Source: factoryd.SourceProductionHeld, Status: "waiting-human"}); err != nil {
+	if err := w.store.CreateTask(context.Background(), kernel.Task{ID: "t-ask", IssueNumber: is.Number, Repository: rtCode, Kind: "human", Source: factoryd.SourceProductionHeld, Status: "waiting-human"}); err != nil {
 		t.Fatal(err)
 	}
 	w.kube.Fail(kubetest.Status(http.StatusForbidden, "no"), kubetest.Status(http.StatusForbidden, "no"))

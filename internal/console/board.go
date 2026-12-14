@@ -24,6 +24,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -35,7 +36,7 @@ var funcs = template.FuncMap{
 	"markup": markup, "askline": askline,
 	"eur":   textutil.EUR,
 	"rate":  textutil.Rate,
-	"short": factoryd.ShortSHA,
+	"short": textutil.ShortSHA,
 	// away reports whether a link leaves the console, so it opens its own
 	// tab while a console path stays in this one
 	"away": func(href string) bool { return !strings.HasPrefix(href, "/") },
@@ -72,7 +73,7 @@ var funcs = template.FuncMap{
 	},
 	"moment":      moment,
 	"momentTitle": momentTitle,
-	"timed":       func(text string, ms factoryd.Moments) template.HTML { return timed(escaped(text), ms) },
+	"timed":       func(text string, ms kernel.Moments) template.HTML { return timed(escaped(text), ms) },
 	// ago and schedule word a cluster job's last runs and cron
 	"ago":      jobAge,
 	"schedule": jobSchedule,
@@ -163,7 +164,7 @@ var columnHolds = [][]string{
 
 // fiveColumn is t's column, -1 for a status none holds: Needs you holds
 // every card whose next actor is a person, its author's wait included.
-func fiveColumn(t factoryd.Task) int {
+func fiveColumn(t kernel.Task) int {
 	for i, holds := range columnHolds {
 		if slices.Contains(holds, t.Status) {
 			return i
@@ -192,7 +193,7 @@ func arrivedAt(k card) time.Time {
 	switch {
 	case slices.Contains([]string{"running", "closing", "in-review"}, k.Status) && k.AdmittedAt != nil:
 		return *k.AdmittedAt
-	case factoryd.Final(k.Status) && k.FinishedAt != nil:
+	case kernel.Final(k.Status) && k.FinishedAt != nil:
 		return *k.FinishedAt
 	}
 	return k.CreatedAt
@@ -445,7 +446,7 @@ func isState(k card, v string) bool {
 }
 
 type card struct {
-	factoryd.Task
+	kernel.Task
 	// HeldFor is the issue of the open plan this card waits for, 0 for none.
 	HeldFor  int64
 	IssueURL string
@@ -545,7 +546,7 @@ type card struct {
 	Face faceView
 	// Helper is the card's newest helper task that has not ended, nil for
 	// none: the step its state names.
-	Helper *factoryd.Task
+	Helper *kernel.Task
 }
 
 // Routine: a routine's run filed the card, which wears the chip (C16).
@@ -736,7 +737,7 @@ type checks struct {
 // and reading is best-effort here, never a reason to fail the board.
 func (c *Console) faceTimelines(ctx context.Context, everyCard func(func(*card))) {
 	everyCard(func(k *card) {
-		if factoryd.Final(k.Status) || k.PRNumber == 0 && k.Status != "running" {
+		if kernel.Final(k.Status) || k.PRNumber == 0 && k.Status != "running" {
 			return
 		}
 		got := c.timelineFace(ctx, k.ID)
@@ -786,7 +787,7 @@ func (c *Console) timelineFace(ctx context.Context, id string) checks {
 
 // planIssue is plan task id's issue, its name (its title while it has
 // none) and its repository: from the board's tasks, else read.
-func (c *Console) planIssue(ctx context.Context, byID map[string]factoryd.Task, id string) (int64, string, string) {
+func (c *Console) planIssue(ctx context.Context, byID map[string]kernel.Task, id string) (int64, string, string) {
 	t, ok := byID[id]
 	if !ok {
 		var err error
@@ -1325,7 +1326,7 @@ func (d boardData) cols() []column {
 }
 
 // Final is a done, failed or closed card: a two-line row on the board.
-func (k card) Final() bool { return factoryd.Final(k.Status) }
+func (k card) Final() bool { return kernel.Final(k.Status) }
 
 // ChainHue is the merged card's chain word's hue: red where the chain
 // failed, amber while it stalls, the merged teal while it runs.
@@ -1393,7 +1394,7 @@ func (d boardData) faces() string {
 // finishedPerPage is how many finished cards a column reads at a time.
 const finishedPerPage = 50
 
-func (c *Console) card(t factoryd.Task) card {
+func (c *Console) card(t kernel.Task) card {
 	base := strings.TrimSuffix(c.cfg.ForgejoPublicURL, "/") + "/" + t.Repository
 	k := card{Task: t}
 	if t.IssueNumber > 0 {
@@ -1424,7 +1425,7 @@ func (c *Console) card(t factoryd.Task) card {
 // planning or building since the admission, verifying since its gate
 // began, else since the admission; a card never admitted counts from its
 // filing.
-func stage(t factoryd.Task, now time.Time) (string, string) {
+func stage(t kernel.Task, now time.Time) (string, string) {
 	word := runKind(t.Status, t.Track)
 	if !slices.Contains([]string{"planning", "building", "verifying"}, word) {
 		return "", ""
@@ -1437,7 +1438,7 @@ func stage(t factoryd.Task, now time.Time) (string, string) {
 
 // stageStart is when t entered its work stage word: the admission, the
 // gate's start for verifying, else the filing.
-func stageStart(t factoryd.Task, word string) time.Time {
+func stageStart(t kernel.Task, word string) time.Time {
 	since := t.CreatedAt
 	if t.AdmittedAt != nil {
 		since = *t.AdmittedAt
@@ -1718,7 +1719,7 @@ type boardView struct {
 	policy          policy.Version
 	policyOK        bool // the policy could be read; false leaves the board's version line off
 	filter          boardFilter
-	byID            map[string]factoryd.Task
+	byID            map[string]kernel.Task
 	pending         []factoryd.ApprovalRequest
 	carded, planned map[string]bool
 	writes          bool // the viewer writes the shown project
@@ -1746,7 +1747,7 @@ type boardView struct {
 
 // viewOf reads what every card of a render shares, and the projects
 // factoryd works on, by name.
-func (c *Console) viewOf(r *http.Request, f boardFilter) (*boardView, []factoryd.Project, error) {
+func (c *Console) viewOf(r *http.Request, f boardFilter) (*boardView, []kernel.Project, error) {
 	v, all, err := c.projectsOf(r, f)
 	if err != nil {
 		return v, nil, err
@@ -1766,9 +1767,9 @@ func (c *Console) viewOf(r *http.Request, f boardFilter) (*boardView, []factoryd
 // projectsOf reads the view's policy and the projects factoryd works on,
 // by name: what a page of finished cards reads, whose cards never wait on
 // an approval.
-func (c *Console) projectsOf(r *http.Request, f boardFilter) (*boardView, []factoryd.Project, error) {
+func (c *Console) projectsOf(r *http.Request, f boardFilter) (*boardView, []kernel.Project, error) {
 	ctx, s := r.Context(), current(r)
-	v := &boardView{user: s.user, csrf: s.csrf, filter: f, byID: map[string]factoryd.Task{}, carded: map[string]bool{}, planned: map[string]bool{}}
+	v := &boardView{user: s.user, csrf: s.csrf, filter: f, byID: map[string]kernel.Task{}, carded: map[string]bool{}, planned: map[string]bool{}}
 	v.policy, v.policyOK = c.inForce(ctx)
 	all, err := c.activeProjects(ctx)
 	if err != nil {
@@ -1799,7 +1800,7 @@ func (c *Console) cardLink(ctx context.Context, v *boardView, repository, id str
 
 // humanLane: t has no agent, so its card is in the human lane: a human
 // task.
-func (v *boardView) humanLane(t factoryd.Task) bool {
+func (v *boardView) humanLane(t kernel.Task) bool {
 	return t.Kind == "human"
 }
 
@@ -1832,7 +1833,7 @@ func deployStage(state string, rollIssue, run int64) string {
 
 // escalated: t waits on an escalation of its own; a waiting plan's card is
 // its escalation, which Request changes answers.
-func (v *boardView) escalated(t factoryd.Task) bool {
+func (v *boardView) escalated(t kernel.Task) bool {
 	return t.Status == "waiting-human" && !v.planned[t.ID]
 }
 
@@ -1890,7 +1891,7 @@ func (c *Console) boardCard(ctx context.Context, v *boardView, bt factoryd.Board
 		}
 		return k
 	}
-	if t.PlanCard() {
+	if factoryd.IsPlanCard(t) {
 		var planRepo string
 		k.PlanIssue, k.PlanName, planRepo = c.planIssue(ctx, v.byID, t.Parent)
 		if k.PlanIssue > 0 {
@@ -1901,7 +1902,7 @@ func (c *Console) boardCard(ctx context.Context, v *boardView, bt factoryd.Board
 	// a card cut into a successor is that card's to answer: RetryCard refuses it
 	replacement, retried := v.byID[factoryd.RetryID(t.ID)]
 	_, cut := v.byID[factoryd.SuccessorID(t.ID)]
-	if t.Status == "failed" && (t.PlanCard() && t.PlanKey != "" || retried && replacement.PlanCard() && replacement.IssueNumber == 0) &&
+	if t.Status == "failed" && (factoryd.IsPlanCard(t) && t.PlanKey != "" || retried && factoryd.IsPlanCard(replacement) && replacement.IssueNumber == 0) &&
 		!cut && v.approves(t.Repository) {
 		k.MayRetry = true
 	}
@@ -1980,7 +1981,7 @@ func (c *Console) finishCards(ctx context.Context, v *boardView, each func(func(
 			return slices.MaxFunc(last, time.Time.Compare)
 		}
 		ring := func(d time.Duration) bool { return d >= factoryd.StaleWindow }
-		live := !factoryd.Final(k.Status) && k.Status != "queued" && k.Status != "waiting-human" && k.Status != "waiting-poster" && k.MergeBehind == 0 && k.HeldFor == 0
+		live := !kernel.Final(k.Status) && k.Status != "queued" && k.Status != "waiting-human" && k.Status != "waiting-poster" && k.MergeBehind == 0 && k.HeldFor == 0
 		if e, ok := newest[k.ID]; ok {
 			if why, _ := e.Detail["reason"].(string); e.Kind == factoryd.EventTaskEnded && k.Status == "failed" {
 				k.Failure = failureClause(why)
@@ -2076,7 +2077,7 @@ func callsLine(t policy.CallTotals) string {
 // project they write or read, the factory's writers every
 // board, read-only where they do not write; errNoProject is the refusal.
 // The whole board and a page of finished cards show the same one.
-func (c *Console) shownProject(ctx context.Context, r *http.Request, v *boardView, all []factoryd.Project, f boardFilter) (shown factoryd.Project, projects []string, writable map[string]bool, err error) {
+func (c *Console) shownProject(ctx context.Context, r *http.Request, v *boardView, all []kernel.Project, f boardFilter) (shown kernel.Project, projects []string, writable map[string]bool, err error) {
 	writable = map[string]bool{}
 	for _, p := range all {
 		writes, werr := c.writesRepo(ctx, v.user, p.Repository)
@@ -2205,7 +2206,7 @@ func (c *Console) boardOf(r *http.Request, f boardFilter, act actor) (boardData,
 		t := bt.Task
 		// factoryd's own human card works with the factory agent until its
 		// face asks a human; one that ended stands in Done
-		human, col := v.humanLane(t) && t.Status != "waiting-agent" && !factoryd.Final(t.Status), fiveColumn(t)
+		human, col := v.humanLane(t) && t.Status != "waiting-agent" && !kernel.Final(t.Status), fiveColumn(t)
 		// a done plan that waits on its failed card holds its case at the
 		// human: its row of Needs you carries the case
 		holds := cs.holds(t)
@@ -2354,7 +2355,7 @@ const backstopWait = 2 * time.Second
 // word, its spend this UTC month (its chat's included) and its month cap:
 // its file's budget.month_eur, else the policy's; the spent state of its
 // chat's monthly budget.
-func (c *Console) statusLine(ctx context.Context, v *boardView, f boardFilter, p factoryd.Project, d *boardData) {
+func (c *Console) statusLine(ctx context.Context, v *boardView, f boardFilter, p kernel.Project, d *boardData) {
 	s := &d.Status
 	s.Project, s.Filter = p.Name, f
 	asks, err := c.openAsks(ctx, p.Repository, v.user)
@@ -2498,7 +2499,7 @@ func (c *Console) statusLine(ctx context.Context, v *boardView, f boardFilter, p
 					log.Printf("console: the head of %s: %v", p.Repository, err)
 					d.Problems = append(d.Problems, "main's head could not be read")
 				case head == h.DeployNow:
-					s.Hold.Released = &releaseStanding{Commit: factoryd.ShortSHA(h.DeployNow), Age: coarse(time.Since(h.DeployAt))}
+					s.Hold.Released = &releaseStanding{Commit: textutil.ShortSHA(h.DeployNow), Age: coarse(time.Since(h.DeployAt))}
 				}
 			}
 		}
@@ -2666,7 +2667,7 @@ func cellWord(name string) string { return name[strings.LastIndex(name, "-")+1:]
 // factory's whole ledger with its holds — so the meter reads what the cap
 // stops. The third return says the cap is the factory's, not a project
 // file's.
-func (c *Console) monthFigures(ctx context.Context, v policy.Version, p factoryd.Project, e policy.Enforced, now time.Time) (factoryd.ProjectSpend, float64, bool, error) {
+func (c *Console) monthFigures(ctx context.Context, v policy.Version, p kernel.Project, e policy.Enforced, now time.Time) (factoryd.ProjectSpend, float64, bool, error) {
 	if _, eur := v.ProjectCap(p.Repository); !math.IsInf(eur, 1) {
 		spend, err := c.cfg.Chat.ProjectMonthSpend(ctx, p.Repository, now)
 		spend.Hit = policy.CapHit(spend.EUR, eur, spend.Hit)
@@ -2818,9 +2819,9 @@ type gateRow struct {
 // gateRows are the task's gates from its timeline, each from its start to
 // the step that ended it, the CI jobs under their checks, and the gate the
 // task's row is in when no step ended it yet; longest scales the bars.
-func gateRows(steps []map[string]any, t factoryd.Task, now time.Time) (rows []gateRow, longest int) {
+func gateRows(steps []map[string]any, t kernel.Task, now time.Time) (rows []gateRow, longest int) {
 	attempt := ""
-	open := t.Gate != "" && t.GateSince != nil && !factoryd.Final(t.Status)
+	open := t.Gate != "" && t.GateSince != nil && !kernel.Final(t.Status)
 	for _, m := range steps {
 		step, _ := m["step"].(string)
 		if step == "session_start" || step == "session_end" {
@@ -2949,7 +2950,7 @@ func (c *Console) timeline(w http.ResponseWriter, r *http.Request) {
 	entries := timelineEntries(steps)
 	gates, longest := gateRows(steps, t, time.Now())
 	force, _ := c.inForce(r.Context())
-	v := &boardView{user: current(r).user, csrf: current(r).csrf, policy: force, byID: map[string]factoryd.Task{t.ID: t}}
+	v := &boardView{user: current(r).user, csrf: current(r).csrf, policy: force, byID: map[string]kernel.Task{t.ID: t}}
 	chain, err := c.chainOf(r.Context(), v, bt, time.Now())
 	if err != nil {
 		log.Printf("console: the chain of %s: %v", t.ID, err)
@@ -2968,7 +2969,7 @@ func (c *Console) userCall(s *session) func(context.Context, string, string, []b
 }
 
 // labels lists repo's labels as member s, all pages.
-func (c *Console) labels(ctx context.Context, s *session, repo factoryd.Repo) (map[string]int64, error) {
+func (c *Console) labels(ctx context.Context, s *session, repo kernel.Repo) (map[string]int64, error) {
 	ls, err := factoryd.GetPages[factoryd.RepoLabel](ctx, c.userCall(s),
 		fmt.Sprintf("/api/v1/repos/%s/%s/labels?", url.PathEscape(repo.Owner), url.PathEscape(repo.Name)))
 	if err != nil {
@@ -2985,16 +2986,16 @@ var priorities = []string{"priority/p0", "priority/p1", "priority/p2", "priority
 
 // coderProjects are the projects agents work on, by name: the new-task
 // form's choices, the first its default.
-func (c *Console) coderProjects(ctx context.Context) ([]factoryd.Project, error) {
+func (c *Console) coderProjects(ctx context.Context) ([]kernel.Project, error) {
 	ps, err := c.cfg.Projects.Projects(ctx)
-	return slices.DeleteFunc(ps, func(p factoryd.Project) bool { return !p.Coder() }), err
+	return slices.DeleteFunc(ps, func(p kernel.Project) bool { return !p.Coder() }), err
 }
 
 // activeProjects are the projects factoryd works on (Project.Active), by
 // name: each has its board, a project without agents too.
-func (c *Console) activeProjects(ctx context.Context) ([]factoryd.Project, error) {
+func (c *Console) activeProjects(ctx context.Context) ([]kernel.Project, error) {
 	ps, err := c.cfg.Projects.Projects(ctx)
-	return slices.DeleteFunc(ps, func(p factoryd.Project) bool { return !p.Active() }), err
+	return slices.DeleteFunc(ps, func(p kernel.Project) bool { return !p.Active() }), err
 }
 
 // newTask is the New task form's values, kept when the form answers the
@@ -3268,7 +3269,7 @@ func (c *Console) cardFragment(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	// the five columns stand a human's open card in Needs you
-	needs := fiveColumn(bt.Task) == colNeedsYou || bt.Kind == "human" && !factoryd.Final(bt.Status)
+	needs := fiveColumn(bt.Task) == colNeedsYou || bt.Kind == "human" && !kernel.Final(bt.Status)
 	n := need{Since: waitingSince(bt), Card: k}
 	if bt.Kind == "human" {
 		n.Since = bt.CreatedAt
@@ -3279,7 +3280,7 @@ func (c *Console) cardFragment(w http.ResponseWriter, r *http.Request) {
 		v.cases = cs
 		if cs.holds(bt.Task) {
 			all, _ := c.activeProjects(ctx)
-			if i := slices.IndexFunc(all, func(p factoryd.Project) bool { return p.Repository == bt.Repository }); i >= 0 {
+			if i := slices.IndexFunc(all, func(p kernel.Project) bool { return p.Repository == bt.Repository }); i >= 0 {
 				v.filter.Project = all[i].Name
 			}
 			v.writes, _ = c.writesRepo(ctx, v.user, bt.Repository)
@@ -3466,11 +3467,11 @@ func (c *Console) chainOf(ctx context.Context, v *boardView, bt factoryd.BoardTa
 		open = open || f.HeadStatus == "stalled"
 	}
 	switch {
-	case f.Repair != nil && !factoryd.Final(f.Repair.Status):
+	case f.Repair != nil && !kernel.Final(f.Repair.Status):
 		rows = append(rows, chainRow{Why: "repair card", Ref: fmt.Sprintf("#%d", f.Repair.IssueNumber), RefURL: c.cardLink(ctx, v, bt.Repository, f.Repair.ID, f.Repair.IssueNumber),
 			Card: true, Age: age(f.Repair.CreatedAt), Verdict: f.Repair.Status, Hue: statusClass(f.Repair.Status)})
 		hint = fmt.Sprintf("run %d red · repair card #%d", f.CarryRun, f.Repair.IssueNumber)
-	case f.Stall != nil && !factoryd.Final(f.Stall.Status) && (f.CarryStatus == "stalled" || f.HeadStatus == "stalled"):
+	case f.Stall != nil && !kernel.Final(f.Stall.Status) && (f.CarryStatus == "stalled" || f.HeadStatus == "stalled"):
 		carry.Act, carry.ActLink = fmt.Sprintf("stall card #%d", f.Stall.IssueNumber), c.cardLink(ctx, v, bt.Repository, f.Stall.ID, f.Stall.IssueNumber)
 		hint = fmt.Sprintf("run %d stalled %s · stall card #%d", f.CarryRun, age(f.CarryAt), f.Stall.IssueNumber)
 	case !f.RerunAt.IsZero() && f.HeadRun > 0:
@@ -3492,7 +3493,7 @@ type threadLink struct {
 
 // cardThread is the chat thread behind card t: the one its oldest event
 // from the chat names; nil for none (roadmap 239's card link).
-func (c *Console) cardThread(ctx context.Context, t factoryd.Task, viewer string) *threadLink {
+func (c *Console) cardThread(ctx context.Context, t kernel.Task, viewer string) *threadLink {
 	events, err := c.cfg.Events.TaskEvents(ctx, t.ID, startEvents)
 	if err != nil {
 		log.Printf("console: the events of %s: %v", t.ID, err)
@@ -3582,7 +3583,7 @@ func (c *Console) seedCardAsk(ctx context.Context, bt factoryd.BoardTask, who st
 		log.Printf("console: the events of %s: %v", bt.ID, err)
 		return
 	}
-	var ask *factoryd.Event
+	var ask *kernel.Event
 	for i := range events { // newest first
 		// a monitor's ask sits beside the card's run and is answered by its
 		// case's number: the thread is the card's own ask's
@@ -3598,7 +3599,7 @@ func (c *Console) seedCardAsk(ctx context.Context, bt factoryd.BoardTask, who st
 		BirthKind: factoryd.EventQuestionAsked, At: ask.At}, events, bt.Status, false); !s.Open {
 		return
 	}
-	m, ok := factoryd.PokeOf(*ask, bt.Task, factoryd.Task{})
+	m, ok := factoryd.PokeOf(*ask, bt.Task, kernel.Task{})
 	if !ok {
 		return
 	}
@@ -3700,7 +3701,7 @@ func (c *Console) drawer(w http.ResponseWriter, r *http.Request, tab string) {
 // transcript and the steers among the card's events from the session's
 // start to its end, Last the number of its newest step, and while it runs
 // Now. A transcript refused unread (a prover's) is the refusal.
-func (c *Console) sessionView(r *http.Request, k factoryd.Task) (sessionTab, error) {
+func (c *Console) sessionView(r *http.Request, k kernel.Task) (sessionTab, error) {
 	steps, err := c.readTimeline(r.Context(), k.ID)
 	all := sessionsOf(steps)
 	if err != nil || len(all) == 0 {
@@ -3755,7 +3756,7 @@ const filesPages = 10
 // prFiles are pull request pr's changed files, read through the human's
 // token, up to filesPages pages; more when Forgejo may list others.
 func (c *Console) prFiles(r *http.Request, repository string, pr int64) ([]prFile, bool, error) {
-	repo, err := factoryd.SplitRepo(repository)
+	repo, err := kernel.SplitRepo(repository)
 	if err != nil {
 		return nil, false, err
 	}

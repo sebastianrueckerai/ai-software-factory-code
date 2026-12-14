@@ -50,7 +50,7 @@ type Dependency struct {
 }
 
 // DepState is where a card's dependencies stand: Ended, one that ended
-// closed; else waiting, the open ones' issues ascending, a failed one's
+// closed; else Waiting, the open ones' issues ascending, a Failed one's
 // included until it is retried; neither: the card starts. Failed is the
 // first that failed and has no replacement (RetryID) yet. Hold is the
 // line of a human's hold, which keeps the card waiting whatever its
@@ -103,7 +103,7 @@ func (s *planningStore) Dependencies(ctx context.Context, id string) ([]Dependen
 func LiveDependents(deps []Dependency) int {
 	n := 0
 	for _, d := range deps {
-		if !Final(d.Status) {
+		if !kernel.Final(d.Status) {
 			n++
 		}
 	}
@@ -154,7 +154,7 @@ func (s *planningStore) WaitingDependents(ctx context.Context, id string) ([]str
 	return out, rows.Err()
 }
 
-func (s *planningStore) ReplaceCard(ctx context.Context, id, status string, t Task) (bool, error) {
+func (s *planningStore) ReplaceCard(ctx context.Context, id, status string, t kernel.Task) (bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
@@ -184,7 +184,7 @@ func (s *planningStore) ReplaceCard(ctx context.Context, id, status string, t Ta
 	return true, tx.Commit()
 }
 
-func (s *planningStore) CreateSuccessor(ctx context.Context, id string, t Task) error {
+func (s *planningStore) CreateSuccessor(ctx context.Context, id string, t kernel.Task) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -218,8 +218,8 @@ func takeOverEdges(ctx context.Context, tx *sql.Tx, from, to string) error {
 // from (takeOverEdges): to's issue depends on the issues of its
 // dependencies, and each issue that waited on from's waits on to's. A call
 // that fails is logged: the rows hold the waits, the issues show them.
-func (r *planning) showTakeOver(ctx context.Context, from, to Task) {
-	repo, err := SplitRepo(to.Repository)
+func (r *planning) showTakeOver(ctx context.Context, from, to kernel.Task) {
+	repo, err := kernel.SplitRepo(to.Repository)
 	if err != nil {
 		log.Printf("task %s: the waits it took over from %s: %v", to.ID, from.ID, err)
 		return
@@ -366,7 +366,7 @@ func DepFailedReason(d Dependency) Stop {
 
 // planCardFailedReason is a plan's question when its card k failed and the
 // plan's close or its next round waits on it.
-func planCardFailedReason(k Task) string {
+func planCardFailedReason(k kernel.Task) string {
 	return fmt.Sprintf(depFailed+"%s, card %s, ended failed with no replacement, and this plan's close and its next round wait on it. Retry the card or close it.",
 		depName(Dependency{Issue: k.IssueNumber, Key: k.PlanKey}), k.ID)
 }
@@ -402,7 +402,7 @@ func signalDependents(ctx context.Context, store Store, wf Workflows, taskID str
 // healDependencyWait signals dep_ended to waiting card t when its wait
 // would end: every dependency done, or one ended closed, and no hold
 // keeps it but one its release card ended.
-func healDependencyWait(ctx context.Context, store Store, wf Workflows, t Task) {
+func healDependencyWait(ctx context.Context, store Store, wf Workflows, t kernel.Task) {
 	if t.Held() {
 		v, err := holdView(ctx, store, t)
 		if err != nil {
@@ -427,7 +427,7 @@ func healDependencyWait(ctx context.Context, store Store, wf Workflows, t Task) 
 
 // waitsForDependencies: the run has a card of a process with the
 // dependencies block that no session has touched yet.
-func (t *taskRun) waitsForDependencies(st RunState, u TaskUsage) bool {
+func (t *taskRun) waitsForDependencies(st RunState, u kernel.TaskUsage) bool {
 	return t.cfg.Task.Dependencies != nil && !st.Skip && !t.isReport() && !st.Roll &&
 		u.Attempts == 0 && st.PR.Number == 0 && !st.Screening && !st.Merged && st.Status != "closing"
 }
@@ -528,7 +528,7 @@ func (e ErrNoRetry) Error() string { return string(e) }
 // RetryObjective is the objective of the retry of failed card old: old's
 // title, its text opening with "Continues #N." (ContinuesBody), then the
 // line with reason, its final reason ("" for none), masked by mask.
-func RetryObjective(old Task, reason string, mask func(string) string) string {
+func RetryObjective(old kernel.Task, reason string, mask func(string) string) string {
 	return IssueObjective(CardTitle(old), ContinuesBody(old)) + "\n\n" + mask(fmt.Sprintf("It failed: %s", cmp.Or(reason, "the timeline records no reason")))
 }
 
@@ -548,17 +548,17 @@ func retryMarker(id string) string {
 // RetryRefusal is the refusal of a retry of card old that its row alone
 // decides: a plan, a report, the bump's card, no work card, or a card
 // that did not fail.
-func RetryRefusal(old Task) error {
+func RetryRefusal(old kernel.Task) error {
 	switch {
 	case old.Track == policy.TrackPlan:
 		return ErrNoRetry(fmt.Sprintf("Card #%d is a plan: ask for changes to it, or replan it.", old.IssueNumber))
-	case old.Report():
+	case IsReport(old):
 		return ErrNoRetry(fmt.Sprintf("Task %s is the %s report of task %s, not a work card: retry that card if it failed.", old.ID, old.Source, old.Parent))
 	case old.Source == SourceAdapt:
 		return ErrNoRetry(fmt.Sprintf("Card #%d adapts the code to a move of the bump, and the factory closed it when its sessions did not get the checks green: run the routine again, and its lookup tries the group again.", old.IssueNumber))
 	case old.Source == SourceBump:
 		return ErrNoRetry(fmt.Sprintf("Card #%d is the bump's card, which no agent works on: run its routine again, and its lookup tries every group again.", old.IssueNumber))
-	case old.Track != policy.TrackDirect || !(old.PlanCard() || slices.Contains([]string{SourceWebhook, SourceAPI, SourceRoutine}, old.Source)):
+	case old.Track != policy.TrackDirect || !(IsPlanCard(old) || slices.Contains([]string{SourceWebhook, SourceAPI, SourceRoutine}, old.Source)):
 		return ErrNoRetry(fmt.Sprintf("Card #%d is no work card of a person, a routine or a plan: file the work as a new card if it is still needed.", old.IssueNumber))
 	case old.Status != "failed":
 		return ErrNoRetry(fmt.Sprintf("Card #%d did not fail: it is %s.", old.IssueNumber, old.Status))
@@ -630,7 +630,7 @@ func (r *planning) RetryCard(ctx context.Context, taskID, by string) (int64, err
 		}
 		reason, _ := lastStep(tl, "final")["reason"].(string)
 		objective := RetryObjective(old, reason, func(s string) string { return r.untrusted(old, s) })
-		t = Task{ID: RetryID(old.ID), Priority: old.Priority, RiskClass: old.RiskClass, BudgetEUR: old.BudgetEUR, Status: "queued",
+		t = kernel.Task{ID: RetryID(old.ID), Priority: old.Priority, RiskClass: old.RiskClass, BudgetEUR: old.BudgetEUR, Status: "queued",
 			Track: policy.TrackDirect, RequiredCapabilities: []string{class}, Process: old.Process, Objective: objective, Repository: old.Repository,
 			SHA: old.SHA, Kind: "agent", Source: old.Source, Parent: old.Parent, PlanKey: old.PlanKey, Rung: old.Rung, Image: old.Image, Author: old.Author, AuthorWriter: old.AuthorWriter,
 			ToolImage: old.ToolImage, ChatFiled: old.ChatFiled}
@@ -777,14 +777,14 @@ func (r *planning) Go(ctx context.Context, taskID, by string) (int64, error) {
 	// text, which no alert's telemetry fills. Its budget is the one its text
 	// asked for, else the direct track's
 	asked := CardOf(t.Objective).BudgetEUR
-	agent := Task{ID: NewTaskID(), Priority: t.Priority, RiskClass: t.RiskClass, BudgetEUR: policy.CardBudget(v.Document.Budget, p.Budget, policy.TrackDirect, asked),
+	agent := kernel.Task{ID: kernel.NewTaskID(), Priority: t.Priority, RiskClass: t.RiskClass, BudgetEUR: policy.CardBudget(v.Document.Budget, p.Budget, policy.TrackDirect, asked),
 		Objective: IssueObjective(b.Title, b.Body), Source: t.Source, Rung: t.Rung, Image: t.Image, ToolImage: t.ToolImage, ChatFiled: t.ChatFiled}
 	inPlace := t.Source == SourcePlan && t.Parent != ""
 	if t.Author != r.forgejo.BotUser || inPlace || t.Source == SourceAlert {
 		agent.Author, agent.AuthorWriter = t.Author, t.AuthorWriter
 	}
 	var into interface {
-		CreateTask(ctx context.Context, t Task) error
+		CreateTask(ctx context.Context, t kernel.Task) error
 	} = r.store
 	if inPlace {
 		// a plan's card: the agent card takes its place, as a retry's
@@ -828,11 +828,11 @@ func (r *planning) Go(ctx context.Context, taskID, by string) (int64, error) {
 // plan's other cards do; the project's when the plan names none.
 type handOver struct {
 	s       Store
-	card    Task
+	card    kernel.Task
 	process string
 }
 
-func (h handOver) CreateTask(ctx context.Context, t Task) error {
+func (h handOver) CreateTask(ctx context.Context, t kernel.Task) error {
 	t.Process = cmp.Or(h.process, t.Process)
 	switch ok, err := h.s.ReplaceCard(ctx, h.card.ID, "waiting-human", t); {
 	case err != nil:
@@ -850,7 +850,7 @@ var ErrNoBranch = errors.New("the branch of the card to continue does not exist"
 // from's branch and returns that head. to's first session then starts there
 // (startRef reads the branch first); the caller files to with from's base. A
 // branch of to that exists is kept: a filing that is repeated finds it.
-func (r *planning) ContinueBranch(ctx context.Context, from, to Task) (string, error) {
+func (r *planning) ContinueBranch(ctx context.Context, from, to kernel.Task) (string, error) {
 	_, repo, err := r.task(ctx, from.ID)
 	if err != nil {
 		return "", err

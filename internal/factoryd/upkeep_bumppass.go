@@ -25,7 +25,7 @@ import (
 // what the run's loop needs (BumpRun). The run's note names the units that
 // moved and the versions tried again (bumpNote). An update that moves no
 // unit files nothing: a nil BumpRun, and the note says why.
-func (r *upkeep) updatePass(ctx context.Context, p Project, rt policy.Routine, n int, started time.Time, loc *time.Location, in RoutineRunInput) (*BumpRun, string, error) {
+func (r *upkeep) updatePass(ctx context.Context, p kernel.Project, rt policy.Routine, n int, started time.Time, loc *time.Location, in RoutineRunInput) (*BumpRun, string, error) {
 	f, err := r.fileBump(ctx, p, rt, n, "", 0, nil, in)
 	if err != nil || f.Skip != "" {
 		return nil, f.Skip, err
@@ -60,7 +60,7 @@ func bumpTaskID(project, routine string, n int, only string) string {
 // the card is the adapt card of unit only instead: the same move on its
 // branch, filed as an ordinary card of source adapt, whose sessions change
 // the code, with the dropped trial's checks in its text.
-func (r *upkeep) fileBump(ctx context.Context, p Project, rt policy.Routine, n int, only string, combined int64, adapt *AdaptInput, scan RoutineRunInput) (BumpFiled, error) {
+func (r *upkeep) fileBump(ctx context.Context, p kernel.Project, rt policy.Routine, n int, only string, combined int64, adapt *AdaptInput, scan RoutineRunInput) (BumpFiled, error) {
 	id := bumpTaskID(p.Name, rt.Name, n, only)
 	source := SourceBump
 	if adapt != nil {
@@ -88,7 +88,7 @@ func (r *upkeep) fileBump(ctx context.Context, p Project, rt policy.Routine, n i
 	if len(l.moves) == 0 {
 		skip := noMove(l.refused, l.findings)
 		if len(names) > 0 {
-			skip = "on main " + ShortSHA(base) + " " + skip
+			skip = "on main " + textutil.ShortSHA(base) + " " + skip
 		}
 		return BumpFiled{Skip: skip}, nil
 	}
@@ -106,14 +106,14 @@ func (r *upkeep) fileBump(ctx context.Context, p Project, rt policy.Routine, n i
 	} else {
 		title = "Move " + strings.Join(bumpMovesText(f.Moves), ", ") + ", alone"
 		text = fmt.Sprintf("The checks of pull request #%d, which moved every unit, failed after one re-run. This pull request moves one unit alone on main %s. Its card's checks, review and approval decide it, and it merges at its turn in the merge queue. When a check still fails after one re-run, the factory closes it, and main keeps the old version.\n\n%s",
-			combined, ShortSHA(base), text)
+			combined, textutil.ShortSHA(base), text)
 	}
 	if adapt != nil {
 		moves := bumpMovesText(f.Moves)
 		title = "Adapt the code to " + strings.Join(moves, ", ")
-		text = AdaptBody(AdaptFacts{Moves: moves, Trial: adapt.Trial, Checks: adapt.Checks, Main: ShortSHA(base)})
+		text = AdaptBody(AdaptFacts{Moves: moves, Trial: adapt.Trial, Checks: adapt.Checks, Main: textutil.ShortSHA(base)})
 	}
-	text = r.untrusted(Task{Repository: p.Repository}, text)
+	text = r.untrusted(kernel.Task{Repository: p.Repository}, text)
 	if err := r.recordBumpFiled(ctx, p, f); err != nil {
 		return BumpFiled{}, err
 	}
@@ -122,7 +122,7 @@ func (r *upkeep) fileBump(ctx context.Context, p Project, rt policy.Routine, n i
 		b.Summary = updateSummary(len(l.moves))
 	}
 	b.Body = text
-	t := Task{ID: id, RiskClass: "standard", BudgetEUR: r.cfg.Policy().Document.Budget.ClampBudget(0),
+	t := kernel.Task{ID: id, RiskClass: "standard", BudgetEUR: r.cfg.Policy().Document.Budget.ClampBudget(0),
 		Objective: IssueObjective(b.Title, b.Body), Source: source}
 	b.Body += "\n\n" + RoutineProvenanceLine(rt.Name, n)
 	branch, fork := taskBranch(t), r.forgejo.Fork(repo)
@@ -206,24 +206,24 @@ func (l lookup) text() string {
 // it in UPDATE_REFUSED, which holds its unit. A copy that fails as a whole,
 // or a store that still lacks a new pin after bumpRounds runs, moves
 // nothing. An update that lists no unit or changes no file moves nothing.
-func (r *upkeep) updateLookup(ctx context.Context, p Project, head string, names []string) (lookup, error) {
+func (r *upkeep) updateLookup(ctx context.Context, p kernel.Project, head string, names []string) (lookup, error) {
 	repo := p.Repo()
 	raw, err := r.forgejo.FileAt(ctx, repo.Owner, repo.Name, head, policy.UpdatePath)
 	if errors.Is(err, kernel.ErrNotFound) {
-		return lookup{}, terminalError("main %s of %s holds no %s, which names the update's list and apply commands and the hosts they reach: a pull request adds it, and the project's template brings one", ShortSHA(head), repo, policy.UpdatePath)
+		return lookup{}, terminalError("main %s of %s holds no %s, which names the update's list and apply commands and the hosts they reach: a pull request adds it, and the project's template brings one", textutil.ShortSHA(head), repo, policy.UpdatePath)
 	}
 	if err != nil {
 		return lookup{}, fmt.Errorf("main's %s: %w", policy.UpdatePath, err)
 	}
 	file, findings := policy.ParseUpdateFile(raw)
 	if len(findings) > 0 {
-		return lookup{}, terminalError("%s at main %s: %s", policy.UpdatePath, ShortSHA(head), strings.Join(findings, "; "))
+		return lookup{}, terminalError("%s at main %s: %s", policy.UpdatePath, textutil.ShortSHA(head), strings.Join(findings, "; "))
 	}
 	main, err := r.storeInputs(ctx, repo, head)
 	if err != nil {
 		return lookup{}, err
 	}
-	image, _, err := r.taskImage(ctx, Task{Repository: p.Repository})
+	image, _, err := r.taskImage(ctx, kernel.Task{Repository: p.Repository})
 	if err != nil {
 		return lookup{}, err
 	}
@@ -269,7 +269,7 @@ func (r *upkeep) updateLookup(ctx context.Context, p Project, head string, names
 // the lists, the inputs of the Go module and npm tarballs and the copy's
 // scripts. They are nil when main holds no upstream-images.txt: the store
 // copies nothing of such a project.
-func (r *upkeep) storeInputs(ctx context.Context, repo Repo, head string) (map[string][]byte, error) {
+func (r *upkeep) storeInputs(ctx context.Context, repo kernel.Repo, head string) (map[string][]byte, error) {
 	main := map[string][]byte{}
 	for _, path := range slices.Concat(upstreamHeadFiles, upstreamScripts) {
 		b, err := r.forgejo.FileAt(ctx, repo.Owner, repo.Name, head, path)

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -27,7 +28,7 @@ func (w *world) pass(m *factoryd.Monitor) {
 // aged files card id on issue, created four hours ago.
 func (w *world) aged(id string, issue int64, status string) {
 	w.t.Helper()
-	w.card(id, status, func(t *factoryd.Task) { t.IssueNumber = issue; t.BudgetEUR = 3 })
+	w.card(id, status, func(t *kernel.Task) { t.IssueNumber = issue; t.BudgetEUR = 3 })
 	w.exec(`UPDATE tasks SET created_at = now() - interval '4 hours' WHERE id = $1`, id)
 }
 
@@ -45,7 +46,7 @@ func (w *world) queuedCard(id string, issue int64) {
 
 func (w *world) filed(id string, issue int64) int64 {
 	w.t.Helper()
-	res, err := w.pg.Record(w.t.Context(), factoryd.Event{Repository: demoRepo, TaskID: id, IssueNumber: issue, Kind: factoryd.EventCardCreated,
+	res, err := w.pg.Record(w.t.Context(), kernel.Event{Repository: demoRepo, TaskID: id, IssueNumber: issue, Kind: factoryd.EventCardCreated,
 		Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: map[string]any{"budget_eur": 3.0}})
 	if err != nil {
 		w.t.Fatal(err)
@@ -107,13 +108,13 @@ func (w *world) faceUp(id string) {
 	}
 }
 
-func (w *world) rows(taskID, kind string) []factoryd.Event {
+func (w *world) rows(taskID, kind string) []kernel.Event {
 	w.t.Helper()
 	evs, err := w.pg.TaskEvents(w.t.Context(), taskID, 500)
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	return slices.DeleteFunc(evs, func(e factoryd.Event) bool { return e.Kind != kind })
+	return slices.DeleteFunc(evs, func(e kernel.Event) bool { return e.Kind != kind })
 }
 
 func (w *world) commentCount(issue int64) int { return len(w.fj.Issue(demoRepo, issue).Comments) }
@@ -448,7 +449,7 @@ func TestACardWaitingOnAPlanAtTheHumanOpensOneCaseNamingThePlansAsk(t *testing.T
 		kind   string
 		detail map[string]any
 	}{{factoryd.EventCardCreated, map[string]any{"budget_eur": 3.0}}, {factoryd.EventTaskStatus, map[string]any{"status": "waiting-deps"}}} {
-		if _, err := w.pg.Record(ctx, factoryd.Event{Repository: demoRepo, TaskID: "t-dep", IssueNumber: issue, Kind: e.kind,
+		if _, err := w.pg.Record(ctx, kernel.Event{Repository: demoRepo, TaskID: "t-dep", IssueNumber: issue, Kind: e.kind,
 			Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: e.detail, At: since}); err != nil {
 			t.Fatal(err)
 		}
@@ -571,7 +572,7 @@ func TestTheMonitorsFirstReadPlantsItsCursorAndTheCursorOnlyMovesForward(t *test
 	m := w.monitor()
 	record := func(kind string) int64 {
 		t.Helper()
-		id, err := w.pg.Record(ctx, factoryd.Event{Repository: demoRepo, TaskID: "t1", Kind: kind, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd})
+		id, err := w.pg.Record(ctx, kernel.Event{Repository: demoRepo, TaskID: "t1", Kind: kind, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd})
 		if err != nil {
 			t.Fatal(err)
 		}

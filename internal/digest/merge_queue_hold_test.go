@@ -6,13 +6,14 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // proofQueueCard is a card in gate merge-queue since minute 30, 6:31 into its life, with the merge queue
 // holding queue's tasks in order; cardID is the card and t1949 is another card of the queue.
 func proofQueueCard(t *testing.T, queue ...string) *digestWorld {
-	g := newDigest(t, 6*60+31, func(c *factoryd.Task) { c.Status, c.Gate = "in-review", factoryd.GateMergeQueue })
-	g.task(factoryd.Task{ID: "t1949", Kind: "agent", Repository: "sf/app", IssueNumber: 1949, Status: "in-review", Gate: factoryd.GateMergeQueue, CreatedAt: g.start})
+	g := newDigest(t, 6*60+31, func(c *kernel.Task) { c.Status, c.Gate = "in-review", factoryd.GateMergeQueue })
+	g.task(kernel.Task{ID: "t1949", Kind: "agent", Repository: "sf/app", IssueNumber: 1949, Status: "in-review", Gate: factoryd.GateMergeQueue, CreatedAt: g.start})
 	exec(t, g.pg, `UPDATE tasks SET gate_since = NULL WHERE id = $1`, cardID)
 	g.event(30, factoryd.EventTaskStatus, factoryd.FactoryDecider, map[string]any{"status": "in-review", "gate": factoryd.GateMergeQueue})
 	for i, id := range queue {
@@ -73,7 +74,7 @@ func TestADigestFlagsARefusedCheckin(t *testing.T) {
 func TestTheMonitorWatchesAHeldCardUntilItParks(t *testing.T) {
 	for _, c := range []struct {
 		name   string
-		change func(*factoryd.Task)
+		change func(*kernel.Task)
 		seed   func(g *digestWorld)
 		at     int
 		flags  []factoryd.DigestFlag
@@ -81,11 +82,11 @@ func TestTheMonitorWatchesAHeldCardUntilItParks(t *testing.T) {
 		{"running", nil, func(g *digestWorld) {
 			g.line(20, "session_start", map[string]any{"session": "s-1", "model": "factory/small", "attempt": 1})
 		}, 51, []factoryd.DigestFlag{proofFlag("wait_over_bound", "run_quiet since +0:20")}},
-		{"in review", func(c *factoryd.Task) { c.Status, c.Gate = "in-review", factoryd.GateReview }, func(g *digestWorld) {
+		{"in review", func(c *kernel.Task) { c.Status, c.Gate = "in-review", factoryd.GateReview }, func(g *digestWorld) {
 			exec(g.t, g.pg, `UPDATE tasks SET gate_since = NULL WHERE id = $1`, cardID)
 			g.event(30, factoryd.EventTaskStatus, factoryd.FactoryDecider, map[string]any{"status": "in-review", "gate": factoryd.GateReview})
 		}, 6*60 + 31, []factoryd.DigestFlag{proofFlag("wait_over_bound", "gate since +0:30")}},
-		{"parked", func(c *factoryd.Task) { c.Status = "queued" }, func(g *digestWorld) {
+		{"parked", func(c *kernel.Task) { c.Status = "queued" }, func(g *digestWorld) {
 			g.proofHeld("on hold: after the split", g.at(60))
 			g.line(20, "session_start", map[string]any{"session": "s-1", "model": "factory/small", "attempt": 1})
 		}, 4 * 60, nil},

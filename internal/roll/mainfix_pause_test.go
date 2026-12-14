@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 func TestARedMainPausesTheQueueAndReRunsItsFailedJobsOnce(t *testing.T) {
@@ -85,7 +86,7 @@ func TestACardThatCannotBeFiledForARedMainIsFiledByTheNextPoll(t *testing.T) {
 	w.Run("success", w.Commit("one"), mfJob("check", "success", 1, "ok"))
 	w.Run("failure", w.Commit("two"), mfJob("check", "failure", 2, "boom"))
 	h := w.Hook()
-	h.onCreateTask = func(factoryd.Task) error { return errors.New("store down") }
+	h.onCreateTask = func(kernel.Task) error { return errors.New("store down") }
 	w.Polls(1)
 	if p, ok := w.Pause(); !ok || p.FixTask != "" {
 		t.Fatalf("pause %+v (%v), want the pause alone", p, ok)

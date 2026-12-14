@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // The wait for a node's room is a step of its own before every session, and
@@ -13,7 +14,7 @@ import (
 func TestTheRoomWaitIsAStepBeforeEverySession(t *testing.T) {
 	h := newRig(t, func(h *rig) {
 		h.cfg.WallClockCap = 2 * time.Minute
-		h.state.Usage = factoryd.TaskUsage{AgentTime: 90 * time.Second, Attempts: 1}
+		h.state.Usage = kernel.TaskUsage{AgentTime: 90 * time.Second, Attempts: 1}
 		h.sessionResults = []factoryd.SessionResult{pushed("s1", "c1")}
 	})
 	h.signalAfter(time.Hour, factoryd.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 9})

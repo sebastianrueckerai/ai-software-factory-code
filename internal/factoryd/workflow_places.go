@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
@@ -199,7 +200,7 @@ func largestFirst(needs []kube.PodNeed) []kube.PodNeed {
 // t fits when a node has room left for its own need. A holder no node can
 // take refuses every card: the nodes are already short of what the
 // admitted cards need.
-func (r *nodeRoom) admits(holders []Task, t Task) bool {
+func (r *nodeRoom) admits(holders []kernel.Task, t kernel.Task) bool {
 	if !r.read {
 		return false
 	}

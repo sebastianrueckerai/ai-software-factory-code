@@ -52,7 +52,7 @@ type Intake struct {
 	// turned into a task, on every active project's repository, and for
 	// the cases to reconcile, on every project's.
 	Projects interface {
-		Projects(ctx context.Context) ([]Project, error)
+		Projects(ctx context.Context) ([]kernel.Project, error)
 	}
 	// Scrub masks credentials in the text a refusal posts on an issue; nil
 	// applies the generic rules.
@@ -502,7 +502,7 @@ func WorkflowQuestion(title string) HumanQuestion {
 // PlanHumanAsk is the ask of plan's work card for a human, titled title: a
 // workflow files card the plan waits for, which the human may hand back
 // to its planner.
-func PlanHumanAsk(plan Task, title string) HumanAsk {
+func PlanHumanAsk(plan kernel.Task, title string) HumanAsk {
 	q := WorkflowQuestion(title)
 	q.Why = fmt.Sprintf("The factory's push rule keeps agents out of workflow files, so a human does this card, and plan #%d waits for it", plan.IssueNumber)
 	q.Waits = "The plan waits for it."
@@ -685,7 +685,7 @@ func (in *Intake) docsWritten(ctx context.Context, p pushPayload) error {
 				continue
 			}
 			c := changed[path]
-			in.Timeline.RecordProjectRow(ctx, Event{Repository: pc.Repository, Kind: EventDocWritten,
+			in.Timeline.RecordProjectRow(ctx, kernel.Event{Repository: pc.Repository, Kind: EventDocWritten,
 				Actor: c.Author.who(), Via: ViaWebhook,
 				Detail: map[string]any{"path": path, "commit": c.ID}})
 		}
@@ -826,7 +826,7 @@ func healFactoryClose(ctx context.Context, store interface {
 		return store.ConfirmFactoryClose(ctx, row.TaskID, row.CommentID)
 	}
 	t.IssueNumber = row.CommentID
-	repo, err := SplitRepo(t.Repository)
+	repo, err := kernel.SplitRepo(t.Repository)
 	if err != nil {
 		log.Printf("heal pass: task %s: issue #%d closes nowhere, the close is settled: %s", t.ID, row.CommentID, maskedErr(err))
 		return store.ConfirmFactoryClose(ctx, t.ID, row.CommentID)
@@ -920,7 +920,7 @@ func (in *Intake) intakeIssue(ctx context.Context, via, repo, defaultBranch stri
 	// a writer's label event vouches for the labels the issue carries; the
 	// bot's own (its strip of an outside account's labels) vouches for none
 	kept := outsiderLabels(names)
-	parts, err := SplitRepo(repo)
+	parts, err := kernel.SplitRepo(repo)
 	if err != nil {
 		return err
 	}
@@ -963,8 +963,8 @@ func (in *Intake) intakeIssue(ctx context.Context, via, repo, defaultBranch stri
 		return in.refused(ctx, via, parts, issue, &Refusal{Kind: RefusalBlock, Block: ce})
 	}
 	rung := rungOf(fields)
-	task := Task{
-		ID:             NewTaskID(),
+	task := kernel.Task{
+		ID:             kernel.NewTaskID(),
 		Priority:       priorityFromLabels(names),
 		RiskClass:      "standard",
 		Rung:           rung,
@@ -1034,7 +1034,7 @@ func (in *Intake) intakeIssue(ctx context.Context, via, repo, defaultBranch stri
 	}
 	var created error
 	if task.Kind == "human" {
-		var filed Task
+		var filed kernel.Task
 		filed, _, created = in.Store.CreateHumanCard(ctx, task, HumanAsk{Q: ask, By: "factoryd", Asker: SourceWebhook, Via: ViaFactoryd})
 		task.Status = filed.Status
 	} else {
@@ -1070,7 +1070,7 @@ func (in *Intake) intakeIssue(ctx context.Context, via, repo, defaultBranch stri
 // labelled acts on a label event, or a heal pass's read, of the issue of
 // card t: a queued card's workflow start that failed is retried. A card's
 // track is set at its filing, so no label moves it.
-func (in *Intake) labelled(ctx context.Context, t Task) error {
+func (in *Intake) labelled(ctx context.Context, t kernel.Task) error {
 	if t.Kind != "agent" || t.Status != "queued" {
 		return nil
 	}
@@ -1083,7 +1083,7 @@ func (in *Intake) labelled(ctx context.Context, t Task) error {
 // humanLaneWithoutAgents moves queued agent task t to the human lane when
 // its project no longer lets agents work (agents none): nothing restarts
 // it, and its issue's title is the ask. moved reports whether it did.
-func (in *Intake) humanLaneWithoutAgents(ctx context.Context, t Task) (moved bool, err error) {
+func (in *Intake) humanLaneWithoutAgents(ctx context.Context, t kernel.Task) (moved bool, err error) {
 	p, ok, err := in.Store.ProjectByRepository(ctx, t.Repository)
 	if err != nil || !ok || p.Agents != policy.AgentsNone {
 		return false, err
@@ -1101,7 +1101,7 @@ func (in *Intake) humanLaneWithoutAgents(ctx context.Context, t Task) (moved boo
 }
 
 func (in *Intake) baseSHA(ctx context.Context, repo, defaultBranch string) (string, error) {
-	parts, err := SplitRepo(repo)
+	parts, err := kernel.SplitRepo(repo)
 	if err != nil {
 		return "", err
 	}
@@ -1163,12 +1163,12 @@ func mechanicalSource(source string) bool {
 // issue stands open without its row: a row the store refuses closes the
 // issue filed for it, best effort.
 func FileTask(ctx context.Context, store interface {
-	CreateTask(ctx context.Context, t Task) error
-}, forgejo *Forgejo, repo Repo, b BriefText, labels []string, t Task) (Task, IssueRef, error) {
+	CreateTask(ctx context.Context, t kernel.Task) error
+}, forgejo *Forgejo, repo kernel.Repo, b BriefText, labels []string, t kernel.Task) (kernel.Task, IssueRef, error) {
 	if t.Kind == "human" {
-		return Task{}, IssueRef{}, fmt.Errorf("task %s is a human card: FileHumanCard files it with its ask", t.ID)
+		return kernel.Task{}, IssueRef{}, fmt.Errorf("task %s is a human card: FileHumanCard files it with its ask", t.ID)
 	}
-	return fileOnIssue(ctx, forgejo, repo, b, labels, t, 0, func(t Task) (Task, error) { return t, store.CreateTask(ctx, t) })
+	return fileOnIssue(ctx, forgejo, repo, b, labels, t, 0, func(t kernel.Task) (kernel.Task, error) { return t, store.CreateTask(ctx, t) })
 }
 
 // FileHumanCard is FileTask for human card t: it has no workflow, and its
@@ -1181,14 +1181,14 @@ func FileTask(ctx context.Context, store interface {
 // A card of t's id that stands already refuses the filing by name, and the
 // issue filed or taken on for it is closed with a comment naming that card.
 // The card takes the ask's moments its objective names.
-func FileHumanCard(ctx context.Context, store humanCardStore, forgejo *Forgejo, repo Repo, b BriefText, labels []string, t Task, ask HumanAsk) (Task, IssueRef, error) {
+func FileHumanCard(ctx context.Context, store humanCardStore, forgejo *Forgejo, repo kernel.Repo, b BriefText, labels []string, t kernel.Task, ask HumanAsk) (kernel.Task, IssueRef, error) {
 	t.Kind, t.Status = "human", HumanCardStatus(t.Source)
 	for _, m := range ask.Q.Moments {
 		t.Moments.Say(m.At, m.Layout)
 	}
 	if t.Status == "waiting-agent" {
 		if err := admitFiling(ctx, forgejo, repo, &t, b); err != nil {
-			return Task{}, IssueRef{}, err
+			return kernel.Task{}, IssueRef{}, err
 		}
 		t.Repository, ask.Labels = repo.String(), labels
 		got, created, err := store.CreateHumanCard(ctx, t, ask)
@@ -1199,21 +1199,21 @@ func FileHumanCard(ctx context.Context, store humanCardStore, forgejo *Forgejo, 
 	}
 	reuse, err := strandedIssue(ctx, store, forgejo, repo, b.Title)
 	if err != nil {
-		return Task{}, IssueRef{}, err
+		return kernel.Task{}, IssueRef{}, err
 	}
-	return fileOnIssue(ctx, forgejo, repo, b, labels, t, reuse, func(t Task) (Task, error) {
+	return fileOnIssue(ctx, forgejo, repo, b, labels, t, reuse, func(t kernel.Task) (kernel.Task, error) {
 		got, created, err := store.CreateHumanCard(ctx, t, ask)
 		if err != nil || created {
 			return got, err
 		}
-		return Task{}, cardStands(ctx, forgejo, repo, got, t.IssueNumber)
+		return kernel.Task{}, cardStands(ctx, forgejo, repo, got, t.IssueNumber)
 	})
 }
 
 // strandedIssue is the number of the bot's open issue of title on repo
 // that no task row holds, 0 for none. An issue a task holds is that
 // card's, such as an earlier routine run's still open.
-func strandedIssue(ctx context.Context, store humanCardStore, forgejo *Forgejo, repo Repo, title string) (int64, error) {
+func strandedIssue(ctx context.Context, store humanCardStore, forgejo *Forgejo, repo kernel.Repo, title string) (int64, error) {
 	open, more, err := forgejo.SearchOpenIssues(ctx, repo.Owner, repo.Name, title)
 	if err != nil {
 		return 0, fmt.Errorf("search %s's open issues for a stranded one titled %q: %w; the card is not filed, so file it again", repo, title, err)
@@ -1239,7 +1239,7 @@ func strandedIssue(ctx context.Context, store humanCardStore, forgejo *Forgejo, 
 // issue: when issue is not the card's own, it says so there in words and
 // closes it, the card keeping its issue; an issue the card holds is left
 // as it is.
-func cardStands(ctx context.Context, forgejo *Forgejo, repo Repo, got Task, issue int64) error {
+func cardStands(ctx context.Context, forgejo *Forgejo, repo kernel.Repo, got kernel.Task, issue int64) error {
 	if got.IssueNumber == issue {
 		return fmt.Errorf("card %s stands already (#%d, %s), so this second filing of it is refused: the card's ask is on #%d",
 			got.ID, got.IssueNumber, got.Status, got.IssueNumber)
@@ -1265,15 +1265,15 @@ func cardStands(ctx context.Context, forgejo *Forgejo, repo Repo, got Task, issu
 // row store refuses closes the issue
 // filed for it, best effort, unless t is a human card: its issue stays open
 // for the retry to take on, and a human closes what no retry takes.
-func fileOnIssue(ctx context.Context, forgejo *Forgejo, repo Repo, b BriefText, labels []string, t Task, reuse int64, store func(Task) (Task, error)) (Task, IssueRef, error) {
+func fileOnIssue(ctx context.Context, forgejo *Forgejo, repo kernel.Repo, b BriefText, labels []string, t kernel.Task, reuse int64, store func(kernel.Task) (kernel.Task, error)) (kernel.Task, IssueRef, error) {
 	if err := admitFiling(ctx, forgejo, repo, &t, b); err != nil {
-		return Task{}, IssueRef{}, err
+		return kernel.Task{}, IssueRef{}, err
 	}
 	ref := IssueRef{Number: reuse}
 	if reuse == 0 {
 		var err error
 		if ref, err = forgejo.CreateIssue(ctx, repo.Owner, repo.Name, b.Title, IssueText(b)); err != nil {
-			return Task{}, IssueRef{}, fmt.Errorf("create issue: %w", err)
+			return kernel.Task{}, IssueRef{}, fmt.Errorf("create issue: %w", err)
 		}
 	}
 	if err := forgejo.ReplaceIssueLabels(ctx, repo.Owner, repo.Name, ref.Number, append(slices.Clone(labels), "state/"+t.Status)); err != nil {
@@ -1287,7 +1287,7 @@ func fileOnIssue(ctx context.Context, forgejo *Forgejo, repo Repo, b BriefText, 
 				log.Printf("task %s: issue #%d of %s stands without its card: close it: %v", t.ID, ref.Number, repo, cerr)
 			}
 		}
-		return Task{}, IssueRef{}, err
+		return kernel.Task{}, IssueRef{}, err
 	}
 	return got, ref, nil
 }
@@ -1296,11 +1296,11 @@ func fileOnIssue(ctx context.Context, forgejo *Forgejo, repo Repo, b BriefText, 
 // the writer's try ctx carries; a card filed without an objective takes
 // the brief's title and text. The card keeps the moments its objective
 // names.
-func admitFiling(ctx context.Context, forgejo *Forgejo, repo Repo, t *Task, b BriefText) error {
+func admitFiling(ctx context.Context, forgejo *Forgejo, repo kernel.Repo, t *kernel.Task, b BriefText) error {
 	try, writer := writerTry(ctx)
 	var refs RefResolver
 	if writer {
-		docs, _ := ctx.Value(briefDocsKey{}).(Repo)
+		docs, _ := ctx.Value(briefDocsKey{}).(kernel.Repo)
 		refs = &botRefs{ctx: ctx, f: forgejo, repo: repo, docs: docs}
 	}
 	if err := admit(t, b, refs, try); err != nil {
@@ -1316,17 +1316,17 @@ func admitFiling(ctx context.Context, forgejo *Forgejo, repo Repo, t *Task, b Br
 // the work bound (a failed start is logged and healed by the next
 // HealPass). tl records the card's events.
 func FileAgentTask(ctx context.Context, store interface {
-	CreateTask(ctx context.Context, t Task) error
-}, forgejo *Forgejo, workflows Workflows, tl *Timeline, p Project, b BriefText, labels []string, t Task) (Task, IssueRef, error) {
+	CreateTask(ctx context.Context, t kernel.Task) error
+}, forgejo *Forgejo, workflows Workflows, tl *Timeline, p kernel.Project, b BriefText, labels []string, t kernel.Task) (kernel.Task, IssueRef, error) {
 	t, err := fileEntry(p, t)
 	if err != nil {
-		return Task{}, IssueRef{}, err
+		return kernel.Task{}, IssueRef{}, err
 	}
 	t, ref, err := FileTask(ctx, store, forgejo, p.Repo(), b, labels, t)
 	if err != nil {
-		return Task{}, IssueRef{}, err
+		return kernel.Task{}, IssueRef{}, err
 	}
-	if !t.Unbound() {
+	if !IsUnbound(t) {
 		tl.recordEvent(ctx, t.ID, EventCardCreated, map[string]any{"by": cmp.Or(t.Author, forgejo.BotUser), "issue": ref.Number, "track": t.Track, "budget_eur": t.BudgetEUR})
 	}
 	if err := workflows.Start(ctx, t.ID); err != nil {
@@ -1351,12 +1351,12 @@ func FileAgentTask(ctx context.Context, store interface {
 // human to merge it or close it, on the card or in Forgejo, and names
 // refusal, why factoryd did not merge it itself ("" where it never does).
 func FileFactoryPRTask(ctx context.Context, store interface {
-	CreateTask(ctx context.Context, t Task) error
-	CreateHumanCard(ctx context.Context, t Task, ask HumanAsk) (Task, bool, error)
-	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (Task, bool, error)
-}, forgejo *Forgejo, workflows Workflows, tl *Timeline, budget policy.Budget, p Project, b BriefText, labels []string, t Task, prNumber int64, refusal string) (Task, IssueRef, error) {
+	CreateTask(ctx context.Context, t kernel.Task) error
+	CreateHumanCard(ctx context.Context, t kernel.Task, ask HumanAsk) (kernel.Task, bool, error)
+	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
+}, forgejo *Forgejo, workflows Workflows, tl *Timeline, budget policy.Budget, p kernel.Project, b BriefText, labels []string, t kernel.Task, prNumber int64, refusal string) (kernel.Task, IssueRef, error) {
 	if prNumber == 0 {
-		return Task{}, IssueRef{}, fmt.Errorf("a %s card needs its pull request", t.Source)
+		return kernel.Task{}, IssueRef{}, fmt.Errorf("a %s card needs its pull request", t.Source)
 	}
 	t.PRNumber = prNumber
 	if p.Agents == policy.AgentsNone {
@@ -1377,7 +1377,7 @@ func (in *Intake) handleIssueClosed(ctx context.Context, p issuesPayload) error 
 	if !ok {
 		return nil
 	}
-	if Final(t.Status) {
+	if kernel.Final(t.Status) {
 		// the monitor's case that asks the issue closed ends with this row
 		in.Timeline.RecordRow(ctx, t.ID, EventIssueClosed, p.Sender.UserName, ViaWebhook, map[string]any{"issue": p.Issue.Index})
 	}
@@ -1395,7 +1395,7 @@ func (in *Intake) handleIssueClosed(ctx context.Context, p issuesPayload) error 
 // human's, and its workflow ended at the merge; the chain ends it, or
 // the console's Close (CloseCard). Only a close that counts acts
 // (closeCounts).
-func (in *Intake) issueClosed(ctx context.Context, t Task, closer string) (counted bool, err error) {
+func (in *Intake) issueClosed(ctx context.Context, t kernel.Task, closer string) (counted bool, err error) {
 	if counts, err := closeCounts(ctx, in.Store, in.BotUser, in.trusted, t, closer); err != nil || !counts {
 		return false, err
 	}
@@ -1403,7 +1403,7 @@ func (in *Intake) issueClosed(ctx context.Context, t Task, closer string) (count
 }
 
 // endByClose acts on the close of t's issue by closer, which counts.
-func (in *Intake) endByClose(ctx context.Context, t Task, closer string) error {
+func (in *Intake) endByClose(ctx context.Context, t kernel.Task, closer string) error {
 	switch {
 	case t.Kind == "human" && t.PRNumber != 0 && closer == in.BotUser:
 		return nil // endPRCard closed the issue and ends the card itself
@@ -1423,7 +1423,7 @@ func (in *Intake) endByClose(ctx context.Context, t Task, closer string) error {
 		if later, err := leavesRounds(ctx, in.Store, t.ID); closer == in.BotUser && (err != nil || !later) {
 			return err
 		}
-		return planHolder{store: in.Store, forgejo: in.Forgejo, timeline: in.Timeline, scrub: in.Scrub, untrusted: func(t Task, s string) string {
+		return planHolder{store: in.Store, forgejo: in.Forgejo, timeline: in.Timeline, scrub: in.Scrub, untrusted: func(t kernel.Task, s string) string {
 			var tree policy.Tree
 			if in.Policy != nil {
 				tree = in.Policy()
@@ -1447,7 +1447,7 @@ func untrustedCloseRecorded(events []IntakeEvent, at time.Time) bool {
 // says so once; the issue gets no reply. A recorded close is skipped, so
 // each pass makes no Writers call for it, and a close after a reopen is
 // another record.
-func (in *Intake) healClosed(ctx context.Context, t Task, closer string, at time.Time, known []IntakeEvent) error {
+func (in *Intake) healClosed(ctx context.Context, t kernel.Task, closer string, at time.Time, known []IntakeEvent) error {
 	if untrustedCloseRecorded(known, at) {
 		return nil
 	}
@@ -1492,7 +1492,7 @@ func (in *Intake) CloseCard(ctx context.Context, id, by string) error {
 // task.
 func closeCounts(ctx context.Context, store interface {
 	IntakeEvents(context.Context, string) ([]IntakeEvent, error)
-}, bot string, writes func(ctx context.Context, repository, user string) (bool, error), t Task, closer string) (bool, error) {
+}, bot string, writes func(ctx context.Context, repository, user string) (bool, error), t kernel.Task, closer string) (bool, error) {
 	if closer != bot {
 		return writes(ctx, t.Repository, closer)
 	}
@@ -1546,14 +1546,14 @@ func (in *Intake) decide(ctx context.Context, taskID, kind, author string, numbe
 // card another end moved first is left as it is. A card that ends closed
 // stores why (endClosed). A SigNoz alert's gets its verdict from the
 // close: noise when the issue carries LabelNoise, else real.
-func (in *Intake) finishHumanTask(ctx context.Context, t Task, final, why, closer string, settle *Event) error {
+func (in *Intake) finishHumanTask(ctx context.Context, t kernel.Task, final, why, closer string, settle *kernel.Event) error {
 	if !slices.Contains(humanCardWaits, t.Status) {
 		return nil
 	}
 	if t.Source == SourceAlert {
 		verdict := VerdictReal
 		if t.IssueNumber != 0 {
-			repo, err := SplitRepo(t.Repository)
+			repo, err := kernel.SplitRepo(t.Repository)
 			if err != nil {
 				return err
 			}
@@ -1597,7 +1597,7 @@ func (in *Intake) finishHumanTask(ctx context.Context, t Task, final, why, close
 // first wrote it, the first write standing, so a redelivered webhook or
 // the heal pass running the same end again writes nothing over it and
 // posts nothing either.
-func (in *Intake) prDecided(ctx context.Context, t Task, pr int64, merged bool, by, via string) error {
+func (in *Intake) prDecided(ctx context.Context, t kernel.Task, pr int64, merged bool, by, via string) error {
 	if merged && in.MergeReceipt != nil {
 		if err := in.MergeReceipt(ctx, t.ID, pr); err != nil {
 			log.Printf("task %s: record the merge receipt: %v", t.ID, err)
@@ -1607,14 +1607,14 @@ func (in *Intake) prDecided(ctx context.Context, t Task, pr int64, merged bool, 
 	if merged {
 		final, why = "done", fmt.Sprintf("pull request #%d merged by %s", pr, by)
 	}
-	return in.endPRCard(ctx, t, final, why, &Event{Kind: EventQuestionAnswered, Actor: by, Via: via, Detail: map[string]any{"answer": why}})
+	return in.endPRCard(ctx, t, final, why, &kernel.Event{Kind: EventQuestionAnswered, Actor: by, Via: via, Detail: map[string]any{"answer": why}})
 }
 
 // WithdrawPRCard ends human card t, whose pull request pr factoryd closed
 // itself for why: no person decided, so its ask is withdrawn, and the card
 // ends closed. The withdrawal names the card's live ask (WithdrawnRow). A
 // held card's withdrawal is marked held: its ask reached nobody.
-func (in *Intake) WithdrawPRCard(ctx context.Context, t Task, pr int64, why string) error {
+func (in *Intake) WithdrawPRCard(ctx context.Context, t kernel.Task, pr int64, why string) error {
 	reason := fmt.Sprintf("the factory closed pull request #%d: %s", pr, why)
 	c, err := in.Store.NewestAskCase(ctx, t.ID)
 	if err != nil {
@@ -1627,7 +1627,7 @@ func (in *Intake) WithdrawPRCard(ctx context.Context, t Task, pr int64, why stri
 	if t.Status == "waiting-agent" {
 		detail["held"] = true
 	}
-	return in.endPRCard(ctx, t, "closed", reason, &Event{Kind: EventQuestionWithdrawn, Actor: FactoryDecider, Via: ViaFactoryd, Detail: detail})
+	return in.endPRCard(ctx, t, "closed", reason, &kernel.Event{Kind: EventQuestionWithdrawn, Actor: FactoryDecider, Via: ViaFactoryd, Detail: detail})
 }
 
 // endPRCard ends human card t, its pull request merged or closed, as final
@@ -1635,11 +1635,11 @@ func (in *Intake) WithdrawPRCard(ctx context.Context, t Task, pr int64, why stri
 // (closeIssueAsFactory: the recorded close's comment posted where it is
 // missing): a close that fails leaves the card waiting, and a redelivery
 // or the heal pass ends it again.
-func (in *Intake) endPRCard(ctx context.Context, t Task, final, why string, settle *Event) error {
+func (in *Intake) endPRCard(ctx context.Context, t kernel.Task, final, why string, settle *kernel.Event) error {
 	if !slices.Contains(humanCardWaits, t.Status) {
 		return nil
 	}
-	if err := closeIssueAsFactory(ctx, in.Store, in.Forgejo, t, capitalize(why)+". This card ends with it."); err != nil {
+	if err := closeIssueAsFactory(ctx, in.Store, in.Forgejo, t, textutil.Capitalize(why)+". This card ends with it."); err != nil {
 		return err
 	}
 	return in.finishHumanTask(ctx, t, final, why, settle.Actor, settle)
@@ -1651,7 +1651,7 @@ func (in *Intake) endPRCard(ctx context.Context, t Task, final, why string, sett
 // bot's close withdrawn as factoryd's own. done: the pull request was
 // closed and the card's end ran. A read that fails is the caller's to log:
 // the card's issue is read next.
-func (in *Intake) resyncPRCard(ctx context.Context, t Task, repo Repo) (done bool, err error) {
+func (in *Intake) resyncPRCard(ctx context.Context, t kernel.Task, repo kernel.Repo) (done bool, err error) {
 	pr, err := in.Forgejo.PullRequestState(ctx, repo.Owner, repo.Name, t.PRNumber)
 	if err != nil || pr.State != "closed" {
 		return false, err
@@ -1771,7 +1771,7 @@ func (in *Intake) humanMerged(ctx context.Context, taskID, by string, pr int64, 
 
 // agentTask is task id when it exists and runs a workflow to signal: a
 // human-lane task has none.
-func (in *Intake) agentTask(ctx context.Context, id string) (Task, bool, error) {
+func (in *Intake) agentTask(ctx context.Context, id string) (kernel.Task, bool, error) {
 	t, ok, err := in.Store.Task(ctx, id)
 	return t, ok && t.Kind == "agent", err
 }
@@ -1785,7 +1785,7 @@ func (in *Intake) agentTask(ctx context.Context, id string) (Task, bool, error) 
 // task id, so when the head names no task, pr resolves the factory pull
 // request card that records that number, if it is still open.
 func (in *Intake) taskOfHead(ctx context.Context, repo, headRepo, ref string, pr int64) (string, bool, error) {
-	if base, err := SplitRepo(repo); err == nil && headRepo == in.Forgejo.Fork(base).String() {
+	if base, err := kernel.SplitRepo(repo); err == nil && headRepo == in.Forgejo.Fork(base).String() {
 		if id, ok := strings.CutPrefix(ref, "factory/"); ok {
 			if _, have, err := in.Store.Task(ctx, id); err != nil {
 				return "", false, fmt.Errorf("task of head %s: %w", ref, err)
@@ -1799,7 +1799,7 @@ func (in *Intake) taskOfHead(ctx context.Context, repo, headRepo, ref string, pr
 		return "", false, fmt.Errorf("the cards of pull request %d: %w", pr, err)
 	}
 	for _, t := range cards {
-		if factoryPRSources(t.Source) && !Final(t.Status) {
+		if factoryPRSources(t.Source) && !kernel.Final(t.Status) {
 			return t.ID, true, nil
 		}
 	}
@@ -1825,7 +1825,7 @@ func (in *Intake) handleIssueComment(ctx context.Context, body []byte, eventType
 
 	var taskID string
 	if p.IsPull {
-		repoParts, err := SplitRepo(repo)
+		repoParts, err := kernel.SplitRepo(repo)
 		if err != nil {
 			return err
 		}
@@ -1859,7 +1859,7 @@ func (in *Intake) handleIssueComment(ctx context.Context, body []byte, eventType
 // request number and signals it to the workflow when its author is
 // trusted: an issue comment may answer an escalation, a pull request
 // comment asks for changes.
-func (in *Intake) recordComment(ctx context.Context, t Task, onPR bool, number int64, c IssueComment, delivery string) error {
+func (in *Intake) recordComment(ctx context.Context, t kernel.Task, onPR bool, number int64, c IssueComment, delivery string) error {
 	kind := "issue_comment"
 	if onPR {
 		kind = "pull_request_comment"
@@ -1901,7 +1901,7 @@ func (in *Intake) recordComment(ctx context.Context, t Task, onPR bool, number i
 // every comment does. The console stored the answer before it commented and
 // signalled the workflow itself: the comment is recorded as signalled, no
 // change request.
-func (in *Intake) planAnswer(ctx context.Context, t Task, c IssueComment) (bool, error) {
+func (in *Intake) planAnswer(ctx context.Context, t kernel.Task, c IssueComment) (bool, error) {
 	var idx int
 	if _, err := fmt.Sscanf(c.Body, "Answer %d:", &idx); err != nil || t.Track != policy.TrackPlan || idx < 1 {
 		return false, nil
@@ -1931,7 +1931,7 @@ func (in *Intake) planAnswer(ctx context.Context, t Task, c IssueComment) (bool,
 // an issue comment itself and files its own row naming that comment; the
 // partial unique index on (task_id, detail->>'comment') keeps one row per
 // answer whatever the timing.
-func (in *Intake) countAnswer(ctx context.Context, t Task, author string, trusted bool, commentID int64) {
+func (in *Intake) countAnswer(ctx context.Context, t kernel.Task, author string, trusted bool, commentID int64) {
 	switch {
 	case t.Status == "waiting-poster" && author == t.Author:
 		in.intervened(ctx, t, author, InterventionPosterAnswer)
@@ -1945,7 +1945,7 @@ func (in *Intake) countAnswer(ctx context.Context, t Task, author string, truste
 
 // recordAnswer writes the question_answered row of the comment (0 = none of
 // its own) that answered t's question, by its author, through the webhook.
-func (in *Intake) recordAnswer(ctx context.Context, t Task, author string, commentID int64) {
+func (in *Intake) recordAnswer(ctx context.Context, t kernel.Task, author string, commentID int64) {
 	detail := map[string]any{}
 	if commentID != 0 {
 		detail["comment"] = commentID
@@ -1955,7 +1955,7 @@ func (in *Intake) recordAnswer(ctx context.Context, t Task, author string, comme
 
 // intervened counts a human intervention of kind in task t by author. The
 // project agent's account (ChatUser) is no human: its acts count none.
-func (in *Intake) intervened(ctx context.Context, t Task, author, kind string) {
+func (in *Intake) intervened(ctx context.Context, t kernel.Task, author, kind string) {
 	if author == ChatUser {
 		return
 	}
@@ -2047,7 +2047,7 @@ const decisionResignalAfter = 15 * time.Minute
 // resignalDecision sends decision e again: claimed but never delivered
 // (factoryd died between the claim and the signal), it would otherwise
 // strand the task. The workflow ignores a decision it already acted on.
-func (in *Intake) resignalDecision(ctx context.Context, t Task, e IntakeEvent) error {
+func (in *Intake) resignalDecision(ctx context.Context, t kernel.Task, e IntakeEvent) error {
 	name, sig, decision := signalOf(e, t.PRNumber)
 	// a decision on another pull request of the task branch was ignored
 	// by the workflow and stays ignored
@@ -2135,8 +2135,8 @@ const healAuthor = "factoryd heal pass"
 // to the heal pass. A trusted event recorded but not signalled (factoryd
 // died between the two) is signalled now. Reviews carry no id
 // in their webhook payload and are not re-read.
-func (in *Intake) Resync(ctx context.Context, t Task) error {
-	repo, err := SplitRepo(t.Repository)
+func (in *Intake) Resync(ctx context.Context, t kernel.Task) error {
+	repo, err := kernel.SplitRepo(t.Repository)
 	if err != nil {
 		return err
 	}
@@ -2218,7 +2218,7 @@ func (in *Intake) Resync(ctx context.Context, t Task) error {
 // the webhook skips its sender (handlePullRequest), lands on a workflow
 // that already knows. A closed pull request whose timeline names no closer
 // counts as a human's close.
-func (in *Intake) healPRClosed(ctx context.Context, t Task, repo Repo) error {
+func (in *Intake) healPRClosed(ctx context.Context, t kernel.Task, repo kernel.Repo) error {
 	closer, _, err := in.Forgejo.IssueClosedBy(ctx, repo.Owner, repo.Name, t.PRNumber)
 	switch {
 	case err != nil && !errors.Is(err, errNoCloser):
@@ -2235,8 +2235,8 @@ func (in *Intake) healPRClosed(ctx context.Context, t Task, repo Repo) error {
 // recorded before comment ids were (migration 0010) has id 0 and matches
 // no comment, so any comment no newer than the latest such event counts
 // as covered rather than recorded and signalled twice.
-func (in *Intake) resyncComments(ctx context.Context, t Task, onPR bool, number int64, known []IntakeEvent) error {
-	repo, err := SplitRepo(t.Repository)
+func (in *Intake) resyncComments(ctx context.Context, t kernel.Task, onPR bool, number int64, known []IntakeEvent) error {
+	repo, err := kernel.SplitRepo(t.Repository)
 	if err != nil {
 		return err
 	}
@@ -2272,7 +2272,7 @@ func (in *Intake) resyncComments(ctx context.Context, t Task, onPR bool, number 
 // recorded reason and the state/refused label that keeps the heal pass
 // off it (see refusedStale). A comment already on the issue (a crash
 // before the record) is not posted again.
-func (in *Intake) refused(ctx context.Context, via string, repo Repo, issue webhookIssue, r *Refusal) error {
+func (in *Intake) refused(ctx context.Context, via string, repo kernel.Repo, issue webhookIssue, r *Refusal) error {
 	in.refuseMu.Lock()
 	defer in.refuseMu.Unlock()
 	full := repo.String()

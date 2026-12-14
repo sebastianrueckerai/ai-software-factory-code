@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
@@ -48,7 +49,7 @@ func (e ErrNoFreeze) Error() string { return string(e) }
 // freezeEnded is why freeze card t holds no freeze a retry ends, and what
 // follows: its freeze ended and the card is done, or its class resumed on
 // its own and the card closes itself; "" while it holds.
-func freezeEnded(t Task) string {
+func freezeEnded(t kernel.Task) string {
 	switch {
 	case t.Status != "waiting-human":
 		return fmt.Sprintf("the freeze of %s ended, the card is %s: nothing waits for a retry, and a new limit on the class opens a freeze card again", ShownName(t), t.Status)
@@ -64,7 +65,7 @@ func freezeEnded(t Task) string {
 }
 
 // PartialPressError is a press that cleared the hold and then failed part
-// of what follows: Err joins the closes and the wakes that failed.
+// of what follows: Err joins the closes and the wakes that Failed.
 type PartialPressError struct{ Err error }
 
 func (e *PartialPressError) Error() string { return "the freeze ended, but " + e.Err.Error() }
@@ -112,7 +113,7 @@ func (s *RetrySwitch) RetryFreeze(ctx context.Context, cardID, by, via string) e
 // re-arms the same card. One failed close or wake does not stop the others,
 // and the failures come back as a PartialPressError. The press is recorded
 // on card cardID, the one pressed (EventFreezeRetried).
-func (s *RetrySwitch) retryFreeze(ctx context.Context, cardID, class, by, via string, cards []Task) error {
+func (s *RetrySwitch) retryFreeze(ctx context.Context, cardID, class, by, via string, cards []kernel.Task) error {
 	var errs []error
 	repos, err := s.Freeze.openCardRepositories(ctx, class)
 	if err != nil {

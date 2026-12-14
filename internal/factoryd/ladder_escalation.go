@@ -23,7 +23,7 @@ import (
 
 // EscalationStore is what the escalation endpoint reads and records.
 type EscalationStore interface {
-	Task(ctx context.Context, id string) (Task, bool, error)
+	Task(ctx context.Context, id string) (kernel.Task, bool, error)
 	InsertIntakeEvent(ctx context.Context, e IntakeEvent) (int64, error)
 }
 
@@ -36,7 +36,7 @@ type SessionEscalator interface {
 	// information's needs as its why line: a *BriefRefusal goes back to
 	// the agent. unchecked names the fields whose rules the last try still
 	// broke and that pass as written.
-	AdmitAsk(ctx context.Context, t Task, ask AgentAsk) (unchecked []string, err error)
+	AdmitAsk(ctx context.Context, t kernel.Task, ask AgentAsk) (unchecked []string, err error)
 }
 
 // AgentAsk is an agent's escalate (Kind AskEscalation: the
@@ -268,7 +268,7 @@ const IntakeHandover = "handover"
 
 // botCloseRecorded reports whether events hold factoryd's record of
 // closing t's issue itself.
-func botCloseRecorded(events []IntakeEvent, t Task) bool {
+func botCloseRecorded(events []IntakeEvent, t kernel.Task) bool {
 	return slices.ContainsFunc(events, func(e IntakeEvent) bool { return e.Kind == IntakeFactoryClosed && e.CommentID == t.IssueNumber })
 }
 
@@ -276,14 +276,14 @@ func botCloseRecorded(events []IntakeEvent, t Task) bool {
 // dependencies: Forgejo itself, or a human's session.
 type DependencyEdges interface {
 	IssueDependencies(ctx context.Context, owner, repo string, number int64) ([]IssueDependency, error)
-	RemoveIssueDependency(ctx context.Context, repo Repo, number int64, dep IssueDependency) error
+	RemoveIssueDependency(ctx context.Context, repo kernel.Repo, number int64, dep IssueDependency) error
 }
 
 // DropOpenDependencies removes the open issues issue number of repo depends
 // on, which Forgejo refuses to close it over, and answers their numbers.
 // The edges other issues hold on it stay. A repository with issue
 // dependencies switched off answers 404: none.
-func DropOpenDependencies(ctx context.Context, e DependencyEdges, repo Repo, number int64) ([]int64, error) {
+func DropOpenDependencies(ctx context.Context, e DependencyEdges, repo kernel.Repo, number int64) ([]int64, error) {
 	deps, err := e.IssueDependencies(ctx, repo.Owner, repo.Name, number)
 	if err != nil && !errors.Is(err, kernel.ErrNotFound) {
 		return nil, err
@@ -472,7 +472,7 @@ func closeIssueAsFactory(ctx context.Context, store interface {
 	InsertIntakeEvent(context.Context, IntakeEvent) (int64, error)
 	IntakeEvents(context.Context, string) ([]IntakeEvent, error)
 	ConfirmFactoryClose(context.Context, string, int64) error
-}, forgejo *Forgejo, t Task, comment string) error {
+}, forgejo *Forgejo, t kernel.Task, comment string) error {
 	if t.IssueNumber == 0 {
 		// a card with no issue, factoryd's own human card before its face:
 		// the record alone, once, which the heal pass ends the card on
@@ -483,7 +483,7 @@ func closeIssueAsFactory(ctx context.Context, store interface {
 		_, err = store.InsertIntakeEvent(ctx, IntakeEvent{TaskID: t.ID, Kind: IntakeFactoryClosed, Author: "factoryd", Body: comment})
 		return err
 	}
-	repo, err := SplitRepo(t.Repository)
+	repo, err := kernel.SplitRepo(t.Repository)
 	if err != nil {
 		return err
 	}
@@ -527,8 +527,8 @@ func closeIssueAsFactory(ctx context.Context, store interface {
 // refuses (forgejoTerminal) is logged, and the close goes on.
 func finishClose(ctx context.Context, store interface {
 	ConfirmFactoryClose(context.Context, string, int64) error
-}, forgejo *Forgejo, t Task, comment string, closes int) error {
-	repo, err := SplitRepo(t.Repository)
+}, forgejo *Forgejo, t kernel.Task, comment string, closes int) error {
+	repo, err := kernel.SplitRepo(t.Repository)
 	if err != nil {
 		return err
 	}

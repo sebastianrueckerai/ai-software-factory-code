@@ -11,6 +11,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -60,7 +61,7 @@ func replanFilingWorld(t *testing.T) *replanFiling {
 func replanFilingWorldRev1(t *testing.T, rev1 answers.ReplanAnswer) *replanFiling {
 	t.Helper()
 	x := replanBase(t)
-	x.world.create(factoryd.Task{ID: "p", Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: repo, SHA: "abc123",
+	x.world.create(kernel.Task{ID: "p", Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: repo, SHA: "abc123",
 		IssueNumber: 1, Author: "alice", AuthorWriter: true, RequiredCapabilities: []string{"planner"}, BudgetEUR: 5, Objective: "Link shortener"})
 	x.putTimeline("p", nil)
 	x.shape(false, true)
@@ -258,7 +259,7 @@ func (f *replanFiling) cutSuccessor(work bool) {
 	f.t.Helper()
 	f.exec(`UPDATE tasks SET status = 'failed', finished_at = now() WHERE id = 't-ui'`)
 	succ := factoryd.SuccessorID("t-ui")
-	if err := f.pg.CreateSuccessor(context.Background(), "t-ui", factoryd.Task{ID: succ, Kind: "agent", Track: policy.TrackDirect,
+	if err := f.pg.CreateSuccessor(context.Background(), "t-ui", kernel.Task{ID: succ, Kind: "agent", Track: policy.TrackDirect,
 		Source: factoryd.SourceSuccessor, Parent: "p", PlanKey: "ui", PlanRevision: 1, Repository: repo, IssueNumber: 10, Status: "closed"}); err != nil {
 		f.t.Fatal(err)
 	}

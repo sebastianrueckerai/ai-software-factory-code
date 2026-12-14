@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -128,7 +129,7 @@ func (r *digest) serveDigest(w http.ResponseWriter, req *http.Request, d Digeste
 		http.Error(w, "no task "+in.TaskID, http.StatusNotFound)
 		return
 	}
-	if Final(t.Status) {
+	if kernel.Final(t.Status) {
 		http.Error(w, "task "+in.TaskID+" is "+t.Status, http.StatusConflict)
 		return
 	}

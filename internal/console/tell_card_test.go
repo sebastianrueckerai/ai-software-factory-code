@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -23,12 +24,12 @@ func tellRig(t *testing.T) (*rig, *chatGateway, int) {
 	t.Helper()
 	r, _, g := newChatRig(t)
 	r.tasks.mu.Lock()
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-g", Kind: "agent", Status: "in-review",
+	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-g", Kind: "agent", Status: "in-review",
 		Gate: factoryd.GateApproval, Track: policy.TrackDirect, Process: "maintenance", Repository: "sf/code", IssueNumber: 15,
 		PRNumber: 12, Objective: "Cache the board."}})
 	r.tasks.mu.Unlock()
 	r.tasks.mu.Lock()
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-x", Kind: "agent", Status: "done",
+	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-x", Kind: "agent", Status: "done",
 		Repository: "sf/code", IssueNumber: 9, Objective: "Done work."}})
 	r.tasks.mu.Unlock()
 	r.approvals.mu.Lock()
@@ -62,7 +63,7 @@ func toldRefused(t *testing.T, r *rig, in toolInput) (string, int, string) {
 		t.Fatal("the chat offers no tool tell_card")
 	}
 	out, _, err := runWriteOn(tool, &turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: factoryd.ViaChat},
-		p: factoryd.Project{Name: "ai-software-factory-code", Repository: "sf/code"}}, in)
+		p: kernel.Project{Name: "ai-software-factory-code", Repository: "sf/code"}}, in)
 	var no *refusal
 	if errors.As(err, &no) {
 		return "", no.status, no.msg
@@ -86,7 +87,7 @@ func TestTellCardRunning(t *testing.T) {
 	equal(t, "the answer", got, `Told #11 (its session reads the message): The session of #11 has your message.`)
 	equal(t, "steered", steered, []string{"t-r sebastian: Rebase on main first."})
 	chatRows(t, r.events, before, "sebastian",
-		factoryd.Event{Repository: "sf/code", TaskID: "t-r", IssueNumber: 11, Kind: factoryd.EventCardSteered,
+		kernel.Event{Repository: "sf/code", TaskID: "t-r", IssueNumber: 11, Kind: factoryd.EventCardSteered,
 			Detail: map[string]any{"text": "Rebase on main first."}})
 }
 
@@ -105,7 +106,7 @@ func TestTellCardApprovalGate(t *testing.T) {
 		t.Fatalf("approval request 6 = %+v, want it denied with the change request", q)
 	}
 	chatRows(t, r.events, before, "sebastian",
-		factoryd.Event{Repository: "sf/code", TaskID: "t-g", IssueNumber: 15, Kind: factoryd.EventMergeDenied,
+		kernel.Event{Repository: "sf/code", TaskID: "t-g", IssueNumber: 15, Kind: factoryd.EventMergeDenied,
 			Detail: map[string]any{"pr": int64(12), "action": "request_changes"}})
 }
 
@@ -137,7 +138,7 @@ func TestDenyMergeDefaultsToRequestChanges(t *testing.T) {
 		t.Fatalf("reviews = %+v, want one REQUEST_CHANGES", r.fg.reviews)
 	}
 	chatRows(t, r.events, before, "sebastian",
-		factoryd.Event{Repository: "sf/code", TaskID: "t-g", IssueNumber: 15, Kind: factoryd.EventMergeDenied,
+		kernel.Event{Repository: "sf/code", TaskID: "t-g", IssueNumber: 15, Kind: factoryd.EventMergeDenied,
 			Detail: map[string]any{"pr": int64(12), "action": "request_changes"}})
 }
 
@@ -152,7 +153,7 @@ func TestTellCardWaitingHuman(t *testing.T) {
 		t.Fatalf("the comment = %q, want the text", got)
 	}
 	chatRows(t, r.events, before, "sebastian",
-		factoryd.Event{Repository: "sf/code", TaskID: "t-e", IssueNumber: 13, Kind: factoryd.EventQuestionAnswered,
+		kernel.Event{Repository: "sf/code", TaskID: "t-e", IssueNumber: 13, Kind: factoryd.EventQuestionAnswered,
 			Detail: map[string]any{"action": factoryd.ActContinue, "answer": "a shard", "case_id": int64(1), "comment": int64(1)}})
 }
 

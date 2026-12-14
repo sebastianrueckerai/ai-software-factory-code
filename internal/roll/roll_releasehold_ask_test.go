@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 var rkChoices = []factoryd.QuestionChoice{
@@ -54,7 +55,7 @@ func TestTheHoldAsksAfterSixHours(t *testing.T) {
 		Choices:  rkChoices,
 		Happened: "Production of sf-demo-app has waited 6 hours for plan #12, which has 2 of 4 cards merged.",
 		Waits:    "Production of sf-demo-app stays held while plan #12 is open on main.",
-		Moments:  factoryd.Moments{{At: rkAt(10, 0), Layout: factoryd.LayoutStamp}},
+		Moments:  kernel.Moments{{At: rkAt(10, 0), Layout: kernel.LayoutStamp}},
 	}
 	if !reflect.DeepEqual(q, want) {
 		t.Errorf("question\n%+v, want\n%+v", q, want)
@@ -145,7 +146,7 @@ func TestTheHoldOffersTheReplansOfTheLongestHeldPlan(t *testing.T) {
 				Choices:  choices,
 				Happened: "Production of sf-demo-app has waited 6 hours: " + c.reason + " are open on main.",
 				Waits:    "Production of sf-demo-app stays held while " + c.reason + " are open on main.",
-				Moments:  factoryd.Moments{{At: time.Date(2026, 10, 29, 9, 50, 0, 0, time.UTC), Layout: factoryd.LayoutStamp}},
+				Moments:  kernel.Moments{{At: time.Date(2026, 10, 29, 9, 50, 0, 0, time.UTC), Layout: kernel.LayoutStamp}},
 			}
 			if !reflect.DeepEqual(q, want) {
 				t.Errorf("question\n%+v, want\n%+v", q, want)

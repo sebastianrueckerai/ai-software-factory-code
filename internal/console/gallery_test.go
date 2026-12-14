@@ -18,6 +18,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"golang.org/x/net/html"
 )
@@ -71,9 +72,9 @@ func inboxEntries(all []facefixtures.Fixture) []galleryEntry {
 		fixture(facefixtures.GroupApproval, factoryd.ApprovalPlan)
 	card := capped.Task
 	ref := "#" + strconv.FormatInt(card.IssueNumber, 10)
-	poke := func(e factoryd.Event, t factoryd.Task) factoryd.ChatMessage {
+	poke := func(e kernel.Event, t kernel.Task) factoryd.ChatMessage {
 		e.TaskID, e.Repository = t.ID, t.Repository
-		m, ok := factoryd.PokeOf(e, t, factoryd.Task{})
+		m, ok := factoryd.PokeOf(e, t, kernel.Task{})
 		if !ok {
 			panic("gallery: no poke of " + e.Kind)
 		}
@@ -88,20 +89,20 @@ func inboxEntries(all []facefixtures.Fixture) []galleryEntry {
 	merged.Status = "merged"
 	statement := strings.Repeat("The criteria gate ran twice on the same head, and the review raised the same two findings each time. ", 40)
 	rows := map[string][]factoryd.ChatMessage{
-		factoryd.EventQuestionAsked: {poke(factoryd.Event{Kind: factoryd.EventQuestionAsked, Detail: capped.Ask.Detail}, card),
-			poke(factoryd.Event{Kind: factoryd.EventQuestionAsked, Detail: merge.Ask.Detail}, merge.Task)},
-		factoryd.EventQuestionWithdrawn: {poke(factoryd.Event{Kind: factoryd.EventQuestionWithdrawn, Detail: map[string]any{"reason": "the card ended"}}, card)},
-		factoryd.EventTaskEnded: {poke(factoryd.Event{Kind: factoryd.EventTaskEnded, Detail: map[string]any{"state": "failed", "reason": "checks: the checks failed on c1."}}, card),
-			poke(factoryd.Event{Kind: factoryd.EventTaskEnded, Detail: map[string]any{"state": "done"}}, card)},
-		factoryd.EventAllChildrenDone:   {poke(factoryd.Event{Kind: factoryd.EventAllChildrenDone, Detail: map[string]any{"cards": float64(5)}}, plan.Task)},
-		factoryd.EventAutonomyChanged:   {poke(factoryd.Event{Kind: factoryd.EventAutonomyChanged, Actor: "anna", Detail: map[string]any{"from": "manual", "to": "assisted"}}, factoryd.Task{})},
-		factoryd.EventCardFiled:         {poke(factoryd.Event{Kind: factoryd.EventCardFiled, Detail: agent}, card)},
-		factoryd.EventCardRetried:       {poke(factoryd.Event{Kind: factoryd.EventCardRetried, Detail: agent}, card)},
-		factoryd.EventSessionGranted:    {poke(factoryd.Event{Kind: factoryd.EventSessionGranted, Detail: agent}, card)},
-		factoryd.EventChatBudgetSpent:   {poke(factoryd.Event{Kind: factoryd.EventChatBudgetSpent, Detail: map[string]any{"budget_eur": 5.0, "spent_eur": 5.0}}, factoryd.Task{ID: "t-chat-code", Kind: factoryd.KindChat})},
-		factoryd.EventPullRequestMerged: {poke(factoryd.Event{Kind: factoryd.EventPullRequestMerged, Detail: map[string]any{"chain": "failure", "repair": float64(2190)}}, merged)},
-		factoryd.EventRoutineRan: {poke(factoryd.Event{Kind: factoryd.EventRoutineRan, Detail: map[string]any{"routine": "long-waits", "run": float64(3), "schedule": "every day at 08:00",
-			"poke": "Cards that wait long for a human\n\n- " + ref + " “" + factoryd.CardTitle(card) + "” · code · since 09:12 · waits for: a human's answer"}}, factoryd.Task{})},
+		factoryd.EventQuestionAsked: {poke(kernel.Event{Kind: factoryd.EventQuestionAsked, Detail: capped.Ask.Detail}, card),
+			poke(kernel.Event{Kind: factoryd.EventQuestionAsked, Detail: merge.Ask.Detail}, merge.Task)},
+		factoryd.EventQuestionWithdrawn: {poke(kernel.Event{Kind: factoryd.EventQuestionWithdrawn, Detail: map[string]any{"reason": "the card ended"}}, card)},
+		factoryd.EventTaskEnded: {poke(kernel.Event{Kind: factoryd.EventTaskEnded, Detail: map[string]any{"state": "failed", "reason": "checks: the checks failed on c1."}}, card),
+			poke(kernel.Event{Kind: factoryd.EventTaskEnded, Detail: map[string]any{"state": "done"}}, card)},
+		factoryd.EventAllChildrenDone:   {poke(kernel.Event{Kind: factoryd.EventAllChildrenDone, Detail: map[string]any{"cards": float64(5)}}, plan.Task)},
+		factoryd.EventAutonomyChanged:   {poke(kernel.Event{Kind: factoryd.EventAutonomyChanged, Actor: "anna", Detail: map[string]any{"from": "manual", "to": "assisted"}}, kernel.Task{})},
+		factoryd.EventCardFiled:         {poke(kernel.Event{Kind: factoryd.EventCardFiled, Detail: agent}, card)},
+		factoryd.EventCardRetried:       {poke(kernel.Event{Kind: factoryd.EventCardRetried, Detail: agent}, card)},
+		factoryd.EventSessionGranted:    {poke(kernel.Event{Kind: factoryd.EventSessionGranted, Detail: agent}, card)},
+		factoryd.EventChatBudgetSpent:   {poke(kernel.Event{Kind: factoryd.EventChatBudgetSpent, Detail: map[string]any{"budget_eur": 5.0, "spent_eur": 5.0}}, kernel.Task{ID: "t-chat-code", Kind: factoryd.KindChat})},
+		factoryd.EventPullRequestMerged: {poke(kernel.Event{Kind: factoryd.EventPullRequestMerged, Detail: map[string]any{"chain": "failure", "repair": float64(2190)}}, merged)},
+		factoryd.EventRoutineRan: {poke(kernel.Event{Kind: factoryd.EventRoutineRan, Detail: map[string]any{"routine": "long-waits", "run": float64(3), "schedule": "every day at 08:00",
+			"poke": "Cards that wait long for a human\n\n- " + ref + " “" + factoryd.CardTitle(card) + "” · code · since 09:12 · waits for: a human's answer"}}, kernel.Task{})},
 		factoryd.WakeAsk: note(factoryd.WakeAsk, "Wake: 1 ask waits for a human: "+ref+".\n"+ref+": The card used all 3 sessions. How should it go on?",
 			said("The card waits for a human's call on its sessions. I left the ask on the card.")),
 		factoryd.EventCaseClimbed: note(factoryd.EventCaseClimbed, "Wake: 1 case waits for the factory agent: "+ref+".\n"+ref+":\n"+statement,
@@ -124,10 +125,10 @@ func inboxEntries(all []facefixtures.Fixture) []galleryEntry {
 			if birth == factoryd.EventChatBudgetSpent {
 				// the chat stands stopped, so its row offers the fund
 				now := time.Now()
-				chat := factoryd.Task{ID: factoryd.ChatTaskID(labCodeProject.Name, time.Time{}, now), Kind: factoryd.KindChat, Status: "running", Repository: facefixtures.Repository,
+				chat := kernel.Task{ID: factoryd.ChatTaskID(labCodeProject.Name, time.Time{}, now), Kind: factoryd.KindChat, Status: "running", Repository: facefixtures.Repository,
 					BudgetEUR: 5, SpentEUR: 5, Source: factoryd.SourceChat, CreatedAt: now.Add(-10 * 24 * time.Hour)}
 				s.tasks = append(s.tasks, factoryd.BoardTask{Task: chat})
-				s.events = append(s.events, factoryd.Event{At: now.Add(-30 * time.Minute), TaskID: chat.ID, Kind: factoryd.EventChatBudgetSpent,
+				s.events = append(s.events, kernel.Event{At: now.Add(-30 * time.Minute), TaskID: chat.ID, Kind: factoryd.EventChatBudgetSpent,
 					Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: map[string]any{"budget_eur": 5.0, "spent_eur": 5.0, "suggest_eur": 2.0}})
 			}
 			r.seedScene(s)
@@ -233,7 +234,7 @@ func boardEntries(all []facefixtures.Fixture) []galleryEntry {
 		}
 		return all[i]
 	}
-	plain := func(t factoryd.Task) func(*rig) string {
+	plain := func(t kernel.Task) func(*rig) string {
 		return func(r *rig) string {
 			s := galleryScene()
 			s.drawer, s.tasks = t.ID, []factoryd.BoardTask{{Task: t}}
@@ -255,14 +256,14 @@ func boardEntries(all []facefixtures.Fixture) []galleryEntry {
 		}},
 		{galleryBoard, "closed into its successor", func(r *rig) string {
 			s := galleryScene()
-			old := factoryd.Task{ID: facefixtures.TaskID(2403), Kind: "agent", Status: "failed", Track: policy.TrackDirect, Repository: facefixtures.Repository,
+			old := kernel.Task{ID: facefixtures.TaskID(2403), Kind: "agent", Status: "failed", Track: policy.TrackDirect, Repository: facefixtures.Repository,
 				IssueNumber: 2403, Source: factoryd.SourceWebhook, Author: "alice", CreatedAt: now.Add(-5 * time.Hour), FinishedAt: new(now.Add(-time.Hour)),
 				Objective: "Export the board as CSV\n\nOne row per card, its title, state and spend."}
-			succ := factoryd.Task{ID: factoryd.SuccessorID(old.ID), Kind: "agent", Status: "queued", Track: policy.TrackDirect, Repository: facefixtures.Repository,
+			succ := kernel.Task{ID: factoryd.SuccessorID(old.ID), Kind: "agent", Status: "queued", Track: policy.TrackDirect, Repository: facefixtures.Repository,
 				IssueNumber: 2404, Source: factoryd.SourceSuccessor, Author: "factory-agent", CreatedAt: now.Add(-time.Hour),
 				Objective: "Export the board as CSV, carried on\n\nThe export's findings so far, carried on."}
 			s.drawer, s.tasks = old.ID, []factoryd.BoardTask{{Task: old}, {Task: succ}}
-			s.events = []factoryd.Event{{At: now.Add(-time.Hour), TaskID: old.ID, Kind: factoryd.EventTaskEnded, Actor: factoryd.FactoryDecider,
+			s.events = []kernel.Event{{At: now.Add(-time.Hour), TaskID: old.ID, Kind: factoryd.EventTaskEnded, Actor: factoryd.FactoryDecider,
 				Via: factoryd.ViaFactoryd, Detail: map[string]any{"final": "failed", "reason": "closed into successor " + succ.ID}}}
 			return r.seedScene(s)
 		}},
@@ -275,7 +276,7 @@ func boardEntries(all []facefixtures.Fixture) []galleryEntry {
 			p.Questions = []factoryd.PlanQuestion{q}
 			fx.Plan = &p
 			row := roundTripped(factoryd.PlanQuestionRow(q, 1, 1))
-			opened, err := factoryd.CaseFromAsk(fx.Task, factoryd.Event{TaskID: fx.Task.ID, Kind: factoryd.EventQuestionAsked, Detail: row}, "")
+			opened, err := factoryd.CaseFromAsk(fx.Task, kernel.Event{TaskID: fx.Task.ID, Kind: factoryd.EventQuestionAsked, Detail: row}, "")
 			if err != nil {
 				panic(err)
 			}
@@ -284,18 +285,18 @@ func boardEntries(all []facefixtures.Fixture) []galleryEntry {
 			fx.Case, fx.Ask = &k, &factoryd.CaseAsk{At: fx.Ask.At, Detail: row}
 			return r.seedScene(fixtureScene(fx, all))
 		}},
-		{galleryBoard, "queued at the month cap", plain(factoryd.Task{ID: facefixtures.TaskID(2405), Kind: "agent", Status: "queued", Track: policy.TrackDirect,
+		{galleryBoard, "queued at the month cap", plain(kernel.Task{ID: facefixtures.TaskID(2405), Kind: "agent", Status: "queued", Track: policy.TrackDirect,
 			Repository: facefixtures.Repository, IssueNumber: 2405, Source: factoryd.SourceWebhook, Author: "alice", CreatedAt: now.Add(-3 * time.Hour),
 			QueueReason: factoryd.QueueMonthCap, QueueSince: new(now.Add(-2 * time.Hour)),
 			Objective: "Show the month's spend per project\n\nA line per project on the costs page.",
 			Why:       "The costs page shows the factory's total, so a project's share stays hidden."})},
 		{galleryBoard, "behind another card in the merge queue", func(r *rig) string {
 			s := galleryScene()
-			head := factoryd.Task{ID: facefixtures.TaskID(2406), Kind: "agent", Status: "in-review", Track: policy.TrackDirect, Repository: facefixtures.Repository,
+			head := kernel.Task{ID: facefixtures.TaskID(2406), Kind: "agent", Status: "in-review", Track: policy.TrackDirect, Repository: facefixtures.Repository,
 				IssueNumber: 2406, Source: factoryd.SourceWebhook, Author: "alice", CreatedAt: now.Add(-6 * time.Hour), PRNumber: 2416,
 				Gate: factoryd.GateMergeQueue, GateSince: new(now.Add(-2 * time.Hour)),
 				Objective: "Settle every acceptance claim\n\nEach claim of the plan's acceptance card runs once."}
-			behind := factoryd.Task{ID: facefixtures.TaskID(2407), Kind: "agent", Status: "in-review", Track: policy.TrackDirect, Repository: facefixtures.Repository,
+			behind := kernel.Task{ID: facefixtures.TaskID(2407), Kind: "agent", Status: "in-review", Track: policy.TrackDirect, Repository: facefixtures.Repository,
 				IssueNumber: 2407, Source: factoryd.SourceWebhook, Author: "alice", CreatedAt: now.Add(-4 * time.Hour), PRNumber: 2417,
 				Gate: factoryd.GateMergeQueue, GateSince: new(now.Add(-time.Hour)),
 				Objective: "Narrow the close refusal\n\nThe refusal names the card's state."}
@@ -309,7 +310,7 @@ func boardEntries(all []facefixtures.Fixture) []galleryEntry {
 			fx := fixture(facefixtures.GroupCard, "workflow-files card")
 			s := fixtureScene(fx, all)
 			s.tasks[slices.IndexFunc(s.tasks, func(b factoryd.BoardTask) bool { return b.ID == fx.Task.ID })].Dependencies = []factoryd.DepFact{{TaskID: facefixtures.TaskID(2100), Issue: 2100, Status: "queued"}}
-			s.tasks = append(s.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: facefixtures.TaskID(2100), Kind: "agent", Status: "queued", Track: policy.TrackDirect,
+			s.tasks = append(s.tasks, factoryd.BoardTask{Task: kernel.Task{ID: facefixtures.TaskID(2100), Kind: "agent", Status: "queued", Track: policy.TrackDirect,
 				Repository: facefixtures.Repository, IssueNumber: 2100, Source: factoryd.SourcePlan, Author: "controller", CreatedAt: now.Add(-2 * time.Hour),
 				Objective: "Narrow the close refusal to plans that hold criteria\n\nThe close refusal applies only to plans that hold criteria.",
 				Why:       "A plan without criteria cannot close today, because the close refusal asks every plan for criteria."}})
@@ -318,7 +319,7 @@ func boardEntries(all []facefixtures.Fixture) []galleryEntry {
 		{galleryBoard, "author wait", func(r *rig) string {
 			return r.seedScene(fixtureScene(fixture(facefixtures.GroupCase, string(factoryd.CaseAgentRequestInfo)), all))
 		}},
-		{galleryBoard, "long words", plain(factoryd.Task{ID: facefixtures.TaskID(2402), Kind: "agent", Status: "queued", Track: policy.TrackDirect,
+		{galleryBoard, "long words", plain(kernel.Task{ID: facefixtures.TaskID(2402), Kind: "agent", Status: "queued", Track: policy.TrackDirect,
 			Repository: facefixtures.Repository, IssueNumber: 2402, Source: factoryd.SourceAPI, Author: "factory-chat", ChatFiled: true, CreatedAt: now.Add(-2 * time.Hour),
 			Objective: "Fix TestWallClockStopShipsTheWorkAcrossEveryRetryAndHandover\n\nThe test fails on a retry.",
 			Why:       "The page https://git.example/sf/code/wiki/Wall-clock-stops-on-the-runner-and-its-retries says why the run stops before it ships."})},
@@ -330,10 +331,10 @@ func boardEntries(all []facefixtures.Fixture) []galleryEntry {
 		}},
 		{galleryBoard, "status: Fund the chat", func(r *rig) string {
 			s := galleryScene()
-			chat := factoryd.Task{ID: factoryd.ChatTaskID(labCodeProject.Name, time.Time{}, now), Kind: factoryd.KindChat, Status: "running", Repository: facefixtures.Repository,
+			chat := kernel.Task{ID: factoryd.ChatTaskID(labCodeProject.Name, time.Time{}, now), Kind: factoryd.KindChat, Status: "running", Repository: facefixtures.Repository,
 				BudgetEUR: 5, SpentEUR: 5.02, Source: factoryd.SourceChat, CreatedAt: now.Add(-10 * 24 * time.Hour)}
 			s.tasks = []factoryd.BoardTask{{Task: chat}}
-			s.events = []factoryd.Event{{At: now.Add(-30 * time.Minute), TaskID: chat.ID, Kind: factoryd.EventChatBudgetSpent, Actor: factoryd.FactoryDecider,
+			s.events = []kernel.Event{{At: now.Add(-30 * time.Minute), TaskID: chat.ID, Kind: factoryd.EventChatBudgetSpent, Actor: factoryd.FactoryDecider,
 				Via: factoryd.ViaFactoryd, Detail: map[string]any{"budget_eur": 5.0, "spent_eur": 5.02, "suggest_eur": 2.0}}}
 			r.seedScene(s)
 			return galleryStatus
@@ -440,7 +441,7 @@ var nonSlug = regexp.MustCompile(`[^a-z0-9]+`)
 // endedHumanCard says card id of r's store is a human card that ended: the
 // board holds no small card of it, and its opened card alone shows it.
 func endedHumanCard(r *rig, id string) bool {
-	return slices.ContainsFunc(r.tasks.tasks, func(b factoryd.BoardTask) bool { return b.ID == id && b.Kind == "human" && factoryd.Final(b.Status) })
+	return slices.ContainsFunc(r.tasks.tasks, func(b factoryd.BoardTask) bool { return b.ID == id && b.Kind == "human" && kernel.Final(b.Status) })
 }
 
 // boardItems are the board's columns that show the items whose attr is

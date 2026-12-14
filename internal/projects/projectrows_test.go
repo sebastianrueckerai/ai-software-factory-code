@@ -38,7 +38,7 @@ func rowsRecorded(t *testing.T, tree policy.Tree) *factoryd.PGStore {
 	return s
 }
 
-func rowsProject(t *testing.T, s *factoryd.PGStore, name string) factoryd.Project {
+func rowsProject(t *testing.T, s *factoryd.PGStore, name string) kernel.Project {
 	t.Helper()
 	all, err := s.Projects(context.Background())
 	if err != nil {
@@ -50,7 +50,7 @@ func rowsProject(t *testing.T, s *factoryd.PGStore, name string) factoryd.Projec
 		}
 	}
 	t.Fatalf("no project %s in %v", name, all)
-	return factoryd.Project{}
+	return kernel.Project{}
 }
 
 // A project is its file's settings over its row's tokens: a file without a
@@ -88,7 +88,7 @@ func TestAProjectIsItsFilesSettingsOverItsRowsTokens(t *testing.T) {
 		demo.GitToken != "g" || demo.MergeToken != "m" || demo.PullToken != "" || demo.CacheGiB != policy.DefaultCacheGiB {
 		t.Fatalf("demo-app = %+v", demo)
 	}
-	if want := []factoryd.Environment{
+	if want := []kernel.Environment{
 		{Namespace: "demo-staging", Path: "deploy/staging", Hostname: "demo-staging.example.org"},
 		{Namespace: "demo-prod", Path: "deploy/prod"}}; !slices.Equal(demo.Environments, want) {
 		t.Fatalf("environments = %+v, want %+v", demo.Environments, want)
@@ -268,17 +268,17 @@ func TestAReadTokenMatchesOnlyItsOwnHash(t *testing.T) {
 		t.Fatalf("token %d chars, hash %q", len(token), hash)
 	}
 	// sha256("abc"), hand-checked against sha256sum
-	if got := factoryd.HashToken("abc"); got != "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" {
+	if got := kernel.HashToken("abc"); got != "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" {
 		t.Fatalf("HashToken(abc) = %s", got)
 	}
-	if factoryd.HashToken(token) != hash {
+	if kernel.HashToken(token) != hash {
 		t.Fatal("NewReadToken's hash is not HashToken of its token")
 	}
-	p := factoryd.Project{ReadTokenHash: hash}
+	p := kernel.Project{ReadTokenHash: hash}
 	if !p.ReadTokenMatches(token) || p.ReadTokenMatches(token+"x") || p.ReadTokenMatches("") || p.ReadTokenMatches(hash) {
 		t.Fatal("ReadTokenMatches accepts the wrong token or refuses the right one")
 	}
-	if (factoryd.Project{}).ReadTokenMatches("") {
+	if (kernel.Project{}).ReadTokenMatches("") {
 		t.Fatal("an unset hash matches the empty token")
 	}
 }
@@ -301,7 +301,7 @@ func TestAQuotaBoundsRequestsAndLimitsAlike(t *testing.T) {
 // A hostname gets a listener admitting only its namespace and a
 // certificate, and the redirect route's hostnames; no hostname, no YAML.
 func TestAProjectsHostnamesGetListenersCertificatesAndARedirect(t *testing.T) {
-	got := factoryd.ListenerYAML(factoryd.Project{Name: "demo-app", Environments: []factoryd.Environment{
+	got := factoryd.ListenerYAML(kernel.Project{Name: "demo-app", Environments: []kernel.Environment{
 		{Namespace: "demo-staging", Path: "deploy/staging", Hostname: "demo-staging.aisoftwarefactory.world"},
 		{Namespace: "demo-prod", Path: "deploy/prod", Hostname: "demo.aisoftwarefactory.world"}}})
 	for _, want := range []string{
@@ -317,7 +317,7 @@ func TestAProjectsHostnamesGetListenersCertificatesAndARedirect(t *testing.T) {
 			t.Errorf("listener YAML lacks %q:\n%s", want, got)
 		}
 	}
-	if factoryd.ListenerYAML(factoryd.Project{Environments: []factoryd.Environment{{Namespace: "a", Path: "deploy"}}}) != "" {
+	if factoryd.ListenerYAML(kernel.Project{Environments: []kernel.Environment{{Namespace: "a", Path: "deploy"}}}) != "" {
 		t.Fatal("no hostnames, yet YAML")
 	}
 }
@@ -325,11 +325,11 @@ func TestAProjectsHostnamesGetListenersCertificatesAndARedirect(t *testing.T) {
 // A project's staging is its environment at deploy/staging, and its pings
 // go to its notify list, else to the approvers.
 func TestAProjectKnowsItsStagingAndWhoItsPingsGoTo(t *testing.T) {
-	p := factoryd.Project{Environments: []factoryd.Environment{{Namespace: "p-prod", Path: "deploy/prod"}, {Namespace: "p-staging", Path: factoryd.StagingPath}}}
+	p := kernel.Project{Environments: []kernel.Environment{{Namespace: "p-prod", Path: "deploy/prod"}, {Namespace: "p-staging", Path: kernel.StagingPath}}}
 	if e, ok := p.Staging(); !ok || e.Namespace != "p-staging" {
 		t.Fatalf("staging = %+v, %v", e, ok)
 	}
-	if e, ok := (factoryd.Project{Environments: p.Environments[:1]}).Staging(); ok || e != (factoryd.Environment{}) {
+	if e, ok := (kernel.Project{Environments: p.Environments[:1]}).Staging(); ok || e != (kernel.Environment{}) {
 		t.Fatalf("staging of a project with only prod = %+v, %v; want none", e, ok)
 	}
 	approvers := []string{"sebastian"}

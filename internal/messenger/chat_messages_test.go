@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // A conversation is one member's on one project: its newest messages,
@@ -134,7 +135,7 @@ func TestOnlyThreadsEndingInTheChatBudgetStopAreStopped(t *testing.T) {
 func TestTheBadgeAsksAreEscalationsAndPokesWithTheirPresses(t *testing.T) {
 	s, ctx := chatStoreOf(t, "chat"), context.Background()
 	failed := func(task string, n int64) factoryd.ChatMessage {
-		m, _ := factoryd.PokeOf(factoryd.Event{Kind: factoryd.EventTaskEnded, TaskID: task, Detail: map[string]any{"state": "failed"}}, factoryd.Task{ID: task, Kind: "agent", IssueNumber: 21}, factoryd.Task{})
+		m, _ := factoryd.PokeOf(kernel.Event{Kind: factoryd.EventTaskEnded, TaskID: task, Detail: map[string]any{"state": "failed"}}, kernel.Task{ID: task, Kind: "agent", IssueNumber: 21}, kernel.Task{})
 		m.Conversation = n
 		return m
 	}

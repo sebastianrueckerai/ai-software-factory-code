@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -33,7 +34,7 @@ func TestChatRecordsTheDecider(t *testing.T) {
 	if !slices.Contains(events, applied) {
 		t.Errorf("the stream lacks the applied line: %v", events)
 	}
-	var filed *factoryd.Event
+	var filed *kernel.Event
 	for i, e := range r.events.all() {
 		if e.Kind == factoryd.EventCardFiled && e.IssueNumber == 41 {
 			filed = &r.events.all()[i]
@@ -160,7 +161,7 @@ func TestSetAutonomyFilesAndMergesAsTheApprover(t *testing.T) {
 	if len(rows) != 1 {
 		t.Fatalf("%d events, want 1: %+v", len(rows), rows)
 	}
-	equal(t, "the event", rows[0], factoryd.Event{ID: rows[0].ID, At: rows[0].At, Repository: "demo-app/demo-app", Kind: factoryd.EventAutonomyChanged,
+	equal(t, "the event", rows[0], kernel.Event{ID: rows[0].ID, At: rows[0].At, Repository: "demo-app/demo-app", Kind: factoryd.EventAutonomyChanged,
 		Actor: "sebastian", Via: factoryd.ViaButton, Detail: map[string]any{"from": "manual", "to": "full auto", "pr": int64(12)}})
 
 	r.c.cfg.CheckChange = func(context.Context, map[string][]byte) ([]string, error) {
@@ -218,7 +219,7 @@ func TestSetAutonomyToolOnAnEndedForgejoSessionNamesTheLogin(t *testing.T) {
 	tool, _ := r.c.chatTool("set_autonomy")
 	req := httptest.NewRequest(http.MethodGet, "/", nil).WithContext(context.WithValue(t.Context(), ctxKey{}, s))
 	a := actor{s: s, repository: "demo-app/demo-app", via: factoryd.ViaChat, decider: "member"}
-	_, _, err := runWriteOn(tool, &turn{c: r.c, r: req, a: a, p: factoryd.Project{Name: "demo-app", Repository: "demo-app/demo-app"}},
+	_, _, err := runWriteOn(tool, &turn{c: r.c, r: req, a: a, p: kernel.Project{Name: "demo-app", Repository: "demo-app/demo-app"}},
 		toolInput{Autonomy: "full auto"})
 	want := "Forgejo ended the human's login, so the console could not commit the project file. The human logs in again at /login and asks again."
 	if got := errSentence(a, err); got != want {

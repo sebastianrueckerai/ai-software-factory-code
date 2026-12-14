@@ -10,6 +10,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -259,19 +260,19 @@ func TestAMergeRefusesAHeadWhoseChecksAreNotGreen(t *testing.T) {
 func TestARevertCardMergesUnlessItsFixForwardCardLanded(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
-		fix     factoryd.Task
+		fix     kernel.Task
 		noPause bool
 		refusal string
 	}{
-		{"fix merged", factoryd.Task{Status: "merged", MergeCommit: "m9"}, false, "fix-forward card #40 (fix1)"},
-		{"fix merging", factoryd.Task{Status: "in-review", Gate: factoryd.GateMerge}, false, "fix-forward card #40 (fix1)"},
-		{"fix closed", factoryd.Task{Status: "closed"}, false, ""},
-		{"the pause ended", factoryd.Task{Status: "closed"}, true, "no pause of the merge queue names this revert"},
+		{"fix merged", kernel.Task{Status: "merged", MergeCommit: "m9"}, false, "fix-forward card #40 (fix1)"},
+		{"fix merging", kernel.Task{Status: "in-review", Gate: factoryd.GateMerge}, false, "fix-forward card #40 (fix1)"},
+		{"fix closed", kernel.Task{Status: "closed"}, false, ""},
+		{"the pause ended", kernel.Task{Status: "closed"}, true, "no pause of the merge queue names this revert"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newRig(t, nil)
 			g2Green(r)
-			r.card(func(c *factoryd.Task) { c.Source = factoryd.SourceRevert })
+			r.card(func(c *kernel.Task) { c.Source = factoryd.SourceRevert })
 			fix := tc.fix
 			fix.ID, fix.Source, fix.Kind, fix.Track, fix.Repository, fix.IssueNumber, fix.Objective, fix.BudgetEUR = "fix1", factoryd.SourceMainFix, "agent", "direct", repoFull, 40, "fix main", 5
 			if err := r.pg.CreateTask(t.Context(), fix); err != nil {

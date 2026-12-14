@@ -5,12 +5,13 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // dGroupChild inserts a plan's filed card the group contract reads: source plan, parent the plan, a plan key.
 func dGroupChild(t *testing.T, s *factoryd.PGStore, id, plan, repo string, issue int64) {
 	t.Helper()
-	dInsert(t, s, factoryd.Task{ID: id, Status: "done", Repository: repo, Source: factoryd.SourcePlan, Parent: plan, PlanKey: id, IssueNumber: issue})
+	dInsert(t, s, kernel.Task{ID: id, Status: "done", Repository: repo, Source: factoryd.SourcePlan, Parent: plan, PlanKey: id, IssueNumber: issue})
 }
 
 const hourMs = 3600000.0

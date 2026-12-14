@@ -6,6 +6,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -92,7 +93,7 @@ type Alerts interface {
 // Projects are the configuration's project files joined with their rows
 // (factoryd.PGStore).
 type Projects interface {
-	Projects(ctx context.Context) ([]factoryd.Project, error)
+	Projects(ctx context.Context) ([]kernel.Project, error)
 }
 
 // Metrics is the metrics page's seam (factoryd.PGStore.Metrics): one
@@ -123,7 +124,7 @@ type ChatTokens interface {
 // chat task, each member's conversations, their proposals and undos, and a
 // project's month spend.
 type Chat interface {
-	EnsureChatTask(ctx context.Context, name, repository string, budget float64, at time.Time) (factoryd.Task, error)
+	EnsureChatTask(ctx context.Context, name, repository string, budget float64, at time.Time) (kernel.Task, error)
 	AddChatMessage(ctx context.Context, repository, login string, m factoryd.ChatMessage) (int64, error)
 	// AddAsk stores the ask tool's row as AddChatMessage does, with its
 	// messenger copy queued under plan in the same write
@@ -297,10 +298,10 @@ type Mirrors interface {
 	PutMirror(ctx context.Context, m factoryd.Mirror) error
 	SetImportPR(ctx context.Context, project string, pr int64) error
 	DeleteMirror(ctx context.Context, project, direction string) error
-	PushMirrors(ctx context.Context, repo factoryd.Repo) ([]factoryd.PushMirror, error)
-	AddPushMirror(ctx context.Context, repo factoryd.Repo, address, username, token string) error
-	SyncPushMirrors(ctx context.Context, repo factoryd.Repo) error
-	DeletePushMirror(ctx context.Context, repo factoryd.Repo, name string) error
+	PushMirrors(ctx context.Context, repo kernel.Repo) ([]factoryd.PushMirror, error)
+	AddPushMirror(ctx context.Context, repo kernel.Repo, address, username, token string) error
+	SyncPushMirrors(ctx context.Context, repo kernel.Repo) error
+	DeletePushMirror(ctx context.Context, repo kernel.Repo, name string) error
 	ClearGitHubFailures(ctx context.Context, repository string) error
 }
 

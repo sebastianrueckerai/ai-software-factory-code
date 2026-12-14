@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -59,9 +60,9 @@ func TestCardDrawerCarriesTheProvenanceLine(t *testing.T) {
 	r.routines.views = []factoryd.RoutineView{weeklyBump()}
 	r.routines.runs = map[string][]factoryd.RoutineRun{bumpKey: bumpRuns()}
 	r.tasks.set("which pins?",
-		factoryd.Task{ID: "t-790", Kind: "human", Status: "waiting-human", Repository: "sf/code", IssueNumber: 790, Source: factoryd.SourceRoutine,
+		kernel.Task{ID: "t-790", Kind: "human", Status: "waiting-human", Repository: "sf/code", IssueNumber: 790, Source: factoryd.SourceRoutine,
 			Objective: "Weekly bump\n\nBump the pins.\n\nfiled by the factory · routine weekly-bump · run 15"},
-		factoryd.Task{ID: "t-455", Status: "queued", Repository: "sf/code", IssueNumber: 455, Track: policy.TrackDirect})
+		kernel.Task{ID: "t-455", Status: "queued", Repository: "sf/code", IssueNumber: 455, Track: policy.TrackDirect})
 	ck, _ := r.loggedIn(t)
 	line := func(want string) {
 		t.Helper()
@@ -100,7 +101,7 @@ func TestRoutineDrawerTabs(t *testing.T) {
 	r := newRig(t)
 	bump := soonBump()
 	bump.Routine.Brief, bump.State.Runs = "routines/weekly-bump.md", 15
-	bump.Last, bump.Open = bumpRuns()[0], &factoryd.Task{ID: "t-790", Status: "waiting-human", IssueNumber: 790}
+	bump.Last, bump.Open = bumpRuns()[0], &kernel.Task{ID: "t-790", Status: "waiting-human", IssueNumber: 790}
 	r.routines.views = []factoryd.RoutineView{bump, audit()}
 	r.routines.runs = map[string][]factoryd.RoutineRun{bumpKey: bumpRuns()}
 	r.ledger.briefs = map[string]string{"routines/weekly-bump.md": "Bump the pinned inputs to the newest release of each line.\n"}

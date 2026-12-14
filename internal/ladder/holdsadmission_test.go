@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -14,7 +15,7 @@ import (
 func holdWorld(t *testing.T, w *world, release string) {
 	t.Helper()
 	ctx := w.t.Context()
-	for _, k := range []factoryd.Task{
+	for _, k := range []kernel.Task{
 		{ID: "t-held", Status: "queued", IssueNumber: 1960, Kind: "agent", Repository: demoRepo, Track: policy.TrackDirect},
 		{ID: "t-run", Status: "running", IssueNumber: 2062, Kind: "agent", Repository: demoRepo, Track: policy.TrackDirect},
 	} {
@@ -22,7 +23,7 @@ func holdWorld(t *testing.T, w *world, release string) {
 			t.Fatal(err)
 		}
 	}
-	hold := factoryd.CardHold{Reason: "needs the finished pg split", By: "sebastian"}
+	hold := kernel.CardHold{Reason: "needs the finished pg split", By: "sebastian"}
 	if release != "" {
 		hold.Release = release
 	}
@@ -44,7 +45,7 @@ func TestAHeldCardIsNotAdmittedWhileOtherQueuedCardsRun(t *testing.T) {
 	holdWorld(t, w, "")
 	ctx := w.t.Context()
 	now := time.Now()
-	late := factoryd.Task{ID: "t-q2", Status: "queued", IssueNumber: 2, Kind: "agent", Repository: demoRepo, Track: policy.TrackDirect, CreatedAt: now}
+	late := kernel.Task{ID: "t-q2", Status: "queued", IssueNumber: 2, Kind: "agent", Repository: demoRepo, Track: policy.TrackDirect, CreatedAt: now}
 	if err := w.pg.CreateTask(ctx, late); err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +97,7 @@ func TestTheReleaseCardsMergeEndsTheHoldAndStartsTheCard(t *testing.T) {
 func TestAHoldBetweenSessionsSignalsTheSession(t *testing.T) {
 	w := newWorld(t)
 	ctx := w.t.Context()
-	w.task("t-mid", "running", func(c *factoryd.Task) { c.IssueNumber = 8 })
+	w.task("t-mid", "running", func(c *kernel.Task) { c.IssueNumber = 8 })
 	got, err := w.r.HoldCard(ctx, "t-mid", "", "out of the way until the split lands", "sebastian")
 	if err != nil {
 		t.Fatal(err)
@@ -121,8 +122,8 @@ func TestRungAnswersOnAHeldCaseAreRefusedNamingTheHold(t *testing.T) {
 	w.repo()
 	ctx := w.t.Context()
 	issue := w.fj.AddIssue(demoRepo, "sebastian", "the review stopped the card", "work")
-	w.task("t-hold2", "running", func(c *factoryd.Task) { c.IssueNumber = issue.Number })
-	if ok, err := w.pg.SetCardHold(ctx, "t-hold2", factoryd.CardHold{Reason: "out of the way until the split lands", By: "sebastian"}); err != nil || !ok {
+	w.task("t-hold2", "running", func(c *kernel.Task) { c.IssueNumber = issue.Number })
+	if ok, err := w.pg.SetCardHold(ctx, "t-hold2", kernel.CardHold{Reason: "out of the way until the split lands", By: "sebastian"}); err != nil || !ok {
 		t.Fatalf("SetCardHold = %v, %v", ok, err)
 	}
 	out := w.trip(factoryd.TripInput{TaskID: "t-hold2", Reason: "the review stopped the card", Kind: factoryd.CaseGateStop})

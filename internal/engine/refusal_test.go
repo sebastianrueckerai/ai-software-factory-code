@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -21,9 +22,9 @@ func TestAdmitRecordsTheRefusalAndClearsItOnAdmission(t *testing.T) {
 		demo.Budget = &policy.ProjectBudget{MonthEUR: 10}
 		tree.Projects["demo"] = demo
 	})
-	w.task(factoryd.Task{ID: "t-run", Kind: "agent", Track: "direct", Repository: repo, Status: "running", CreatedAt: base, IssueNumber: 1})
-	w.task(factoryd.Task{ID: "t-dep", Kind: "agent", Track: "direct", Repository: repo, Status: "running", CreatedAt: base, IssueNumber: 7})
-	w.task(factoryd.Task{ID: "t-q", Kind: "agent", Track: "direct", Repository: repo, Status: "queued", CreatedAt: base, IssueNumber: 9})
+	w.task(kernel.Task{ID: "t-run", Kind: "agent", Track: "direct", Repository: repo, Status: "running", CreatedAt: base, IssueNumber: 1})
+	w.task(kernel.Task{ID: "t-dep", Kind: "agent", Track: "direct", Repository: repo, Status: "running", CreatedAt: base, IssueNumber: 7})
+	w.task(kernel.Task{ID: "t-q", Kind: "agent", Track: "direct", Repository: repo, Status: "queued", CreatedAt: base, IssueNumber: 9})
 	if err := w.pg.AddTaskDeps(ctx, "t-q", []string{"t-dep"}); err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +56,7 @@ func TestAdmitRecordsTheRefusalAndClearsItOnAdmission(t *testing.T) {
 	}
 	start(3*time.Hour, "work bound 1 of 1", at(3*time.Hour))
 	start(4*time.Hour, "work bound 1 of 1", at(3*time.Hour))
-	w.task(factoryd.Task{ID: "t-run2", Kind: "agent", Track: "direct", Repository: repo, Status: "running", CreatedAt: base, IssueNumber: 2})
+	w.task(kernel.Task{ID: "t-run2", Kind: "agent", Track: "direct", Repository: repo, Status: "running", CreatedAt: base, IssueNumber: 2})
 	start(4*time.Hour+30*time.Minute, "work bound 2 of 1", at(3*time.Hour))
 	if got := w.flows.started; len(got) != 0 {
 		t.Fatalf("starts = %v, want none while a reason holds the card", got)

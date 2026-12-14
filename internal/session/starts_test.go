@@ -13,6 +13,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 const imageNotFound = `rpc error: code = NotFound desc = failed to pull and unpack image "reg/worker@sha256:abc": failed to resolve reference "reg/worker@sha256:abc": reg/worker@sha256:abc: not found`
@@ -24,7 +25,7 @@ const imageNotFound = `rpc error: code = NotFound desc = failed to pull and unpa
 // count as an attempt.
 func TestASessionThatCannotStartEscalatesAtOnce(t *testing.T) {
 	in := factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"}
-	task := factoryd.Task{ID: "t1", Status: "running", Objective: "add a README line", Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"}
+	task := kernel.Task{ID: "t1", Status: "running", Objective: "add a README line", Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"}
 
 	t.Run("the worker image is missing", func(t *testing.T) {
 		w := newWorld(t)
@@ -68,7 +69,7 @@ func TestAContentFilterRefusalOfASessionGoesToAHuman(t *testing.T) {
 	const limited = `AI_APICallError: rate limited (status 429)`
 	for summary, want := range map[string]factoryd.SessionOutcome{filter: factoryd.OutcomeEscalate, limited: factoryd.OutcomeNoPush} {
 		w := newWorld(t)
-		w.task(factoryd.Task{ID: "t1", Status: "running", Objective: "add a README line", Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
+		w.task(kernel.Task{ID: "t1", Status: "running", Objective: "add a README line", Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
 		res, err := w.run(factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"}, resultLine(false, summary))
 		if err != nil || res.Outcome != want || (want == factoryd.OutcomeEscalate) != (res.Kind == factoryd.CaseContentFilter) {
 			t.Fatalf("summary %q: result = (%+v, %v), want %s", summary, res, err, want)
@@ -82,7 +83,7 @@ func TestAContentFilterRefusalOfASessionGoesToAHuman(t *testing.T) {
 // one session.
 func TestAStaleAttemptLeavesTheSessionToTheNewerOne(t *testing.T) {
 	w := newWorld(t)
-	w.task(factoryd.Task{ID: "t1", Status: "running", Objective: "add a README line", Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
+	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "add a README line", Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
 	ctx := context.Background()
 	_, err := runWith(t, w, factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"},
 		[]string{envLine(harness.Event{Kind: harness.EventModelCall, Time: time.Now()})}, nil, func(done <-chan struct{}) {
@@ -115,7 +116,7 @@ func TestAStaleAttemptLeavesTheSessionToTheNewerOne(t *testing.T) {
 // result the worker wrote meanwhile as the same session's end.
 func TestADetachedSessionIsReattachedByTheRetry(t *testing.T) {
 	w := newWorld(t)
-	w.task(factoryd.Task{ID: "t1", Status: "running", Objective: "add a README line", Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
+	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "add a README line", Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
 	ctx := context.Background()
 	in := factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"}
 	var stop chan struct{}

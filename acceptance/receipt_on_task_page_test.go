@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // seededTaskReceipt is a merged task's stored receipt, one of every fact
@@ -51,9 +52,9 @@ func TestAcceptanceReceiptOnTaskPage(t *testing.T) {
 	r, _, _ := NewAcceptanceRig(t, false, nil)
 	r.mu.Lock()
 	r.tasks = append(r.tasks,
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-merged", Kind: "agent", Status: "merged", Track: "direct",
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-merged", Kind: "agent", Status: "merged", Track: "direct",
 			Process: "maintenance", Repository: "sf/code", IssueNumber: 91, PRNumber: 17, Objective: "Add the column"}},
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-bare", Kind: "agent", Status: "done", Track: "direct",
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-bare", Kind: "agent", Status: "done", Track: "direct",
 			Process: "maintenance", Repository: "sf/code", IssueNumber: 92, Objective: "No receipt on this one"}})
 	r.receipts = map[string]factoryd.MergeReceipt{"t-merged": seededTaskReceipt("t-merged")}
 	r.mu.Unlock()

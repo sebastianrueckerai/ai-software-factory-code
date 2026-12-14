@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -43,8 +44,8 @@ func TestARetryProposesAtAssistedAndRunsAbove(t *testing.T) {
 			atLevel(w, level)
 			ctx := w.t.Context()
 			issue := w.fj.AddIssue(demoRepo, "sebastian", "the dependency stopped", "work")
-			w.task("t-a", "failed", func(c *factoryd.Task) { c.Source = factoryd.SourceWebhook; c.IssueNumber = issue.Number })
-			w.task("t-b", "waiting-deps", func(c *factoryd.Task) { c.Source = factoryd.SourceWebhook })
+			w.task("t-a", "failed", func(c *kernel.Task) { c.Source = factoryd.SourceWebhook; c.IssueNumber = issue.Number })
+			w.task("t-b", "waiting-deps", func(c *kernel.Task) { c.Source = factoryd.SourceWebhook })
 			if err := w.pg.AddTaskDeps(ctx, "t-b", []string{"t-a"}); err != nil {
 				t.Fatal(err)
 			}
@@ -92,7 +93,7 @@ func TestTheBoardKindsChoicesRunThroughAct(t *testing.T) {
 	atLevel(w, policy.AutonomyAssisted)
 	ctx := w.t.Context()
 	issue := w.fj.AddIssue(demoRepo, "sebastian", "the roll is held", "work")
-	w.task("t-h", "waiting-human", func(c *factoryd.Task) { c.Kind = "human"; c.Source = factoryd.SourceRoll; c.IssueNumber = issue.Number })
+	w.task("t-h", "waiting-human", func(c *kernel.Task) { c.Kind = "human"; c.Source = factoryd.SourceRoll; c.IssueNumber = issue.Number })
 	c := w.humanCase("t-h", factoryd.CaseRollHeld, "the roll waits on a human")
 	got, err := w.r.Act(ctx, factoryd.ActInput{TaskID: "t-h", CaseID: c.ID, By: "sebastian", Via: factoryd.ViaChat, Rung: 3,
 		Res: factoryd.Resolution{Action: factoryd.AnswerClose, Note: "Done"}})
@@ -120,8 +121,8 @@ func TestASecondProposalOnTheSameCaseIsRefused(t *testing.T) {
 	atLevel(w, policy.AutonomyAssisted)
 	ctx := w.t.Context()
 	issue := w.fj.AddIssue(demoRepo, "sebastian", "the dependency stopped", "work")
-	w.task("t-a", "failed", func(c *factoryd.Task) { c.Source = factoryd.SourceWebhook; c.IssueNumber = issue.Number })
-	w.task("t-b", "waiting-deps", func(c *factoryd.Task) { c.Source = factoryd.SourceWebhook })
+	w.task("t-a", "failed", func(c *kernel.Task) { c.Source = factoryd.SourceWebhook; c.IssueNumber = issue.Number })
+	w.task("t-b", "waiting-deps", func(c *kernel.Task) { c.Source = factoryd.SourceWebhook })
 	if err := w.pg.AddTaskDeps(ctx, "t-b", []string{"t-a"}); err != nil {
 		t.Fatal(err)
 	}
@@ -160,8 +161,8 @@ func TestTheProposalsNoteNamesNoMachinery(t *testing.T) {
 	atLevel(w, policy.AutonomyManual)
 	ctx := w.t.Context()
 	issue := w.fj.AddIssue(demoRepo, "sebastian", "the dependency stopped", "work")
-	w.task("t-a", "failed", func(c *factoryd.Task) { c.Source = factoryd.SourceWebhook; c.IssueNumber = issue.Number })
-	w.task("t-b", "waiting-deps", func(c *factoryd.Task) { c.Source = factoryd.SourceWebhook })
+	w.task("t-a", "failed", func(c *kernel.Task) { c.Source = factoryd.SourceWebhook; c.IssueNumber = issue.Number })
+	w.task("t-b", "waiting-deps", func(c *kernel.Task) { c.Source = factoryd.SourceWebhook })
 	if err := w.pg.AddTaskDeps(ctx, "t-b", []string{"t-a"}); err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +195,7 @@ func TestAnAnswersWorkRunsOnlyOnceActAccepts(t *testing.T) {
 	atLevel(w, policy.AutonomyAssisted)
 	ctx := w.t.Context()
 	issue := w.fj.AddIssue(demoRepo, "sebastian", "the roll is held", "work")
-	w.task("t-h", "waiting-human", func(c *factoryd.Task) { c.Kind = "human"; c.Source = factoryd.SourceRoll; c.IssueNumber = issue.Number })
+	w.task("t-h", "waiting-human", func(c *kernel.Task) { c.Kind = "human"; c.Source = factoryd.SourceRoll; c.IssueNumber = issue.Number })
 	c := w.humanCase("t-h", factoryd.CaseRollHeld, "the roll waits on a human")
 	ran := 0
 	got, err := w.r.Act(ctx, factoryd.ActInput{TaskID: "t-h", CaseID: c.ID, By: "sebastian", Via: factoryd.ViaChat, Rung: 3,

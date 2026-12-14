@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // The close press on the criteria card is refused while the plan's pull
@@ -22,9 +23,9 @@ func TestCardDoesNotCloseBeforeMerge(t *testing.T) {
 	}})
 	r := newRig(t)
 	r.tasks.tasks = []factoryd.BoardTask{
-		{Task: factoryd.Task{ID: "t-plan", Kind: "agent", Status: "done", Process: "spec", Objective: "The criteria gate",
+		{Task: kernel.Task{ID: "t-plan", Kind: "agent", Status: "done", Process: "spec", Objective: "The criteria gate",
 			Repository: "sf/code", IssueNumber: 3}},
-		{Task: factoryd.Task{ID: "t-int", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 5, PRNumber: 12,
+		{Task: kernel.Task{ID: "t-int", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 5, PRNumber: 12,
 			Parent: "t-plan", Source: factoryd.SourcePlan, PlanKey: "integration"}},
 	}
 	r.tasks.plans = map[string][]factoryd.PlanRevision{"t-plan": {{TaskID: "t-plan", Revision: 1, Plan: plan, SHA256: "sha-1"}}}
@@ -51,11 +52,11 @@ func TestASuccessorOfTheCriteriaCardDoesNotCloseBeforeMerge(t *testing.T) {
 	}})
 	r := newRig(t)
 	r.tasks.tasks = []factoryd.BoardTask{
-		{Task: factoryd.Task{ID: "t-plan", Kind: "agent", Status: "done", Process: "spec", Objective: "The criteria gate",
+		{Task: kernel.Task{ID: "t-plan", Kind: "agent", Status: "done", Process: "spec", Objective: "The criteria gate",
 			Repository: "sf/code", IssueNumber: 3}},
-		{Task: factoryd.Task{ID: "t-int", Kind: "agent", Status: "failed", Repository: "sf/code", IssueNumber: 5,
+		{Task: kernel.Task{ID: "t-int", Kind: "agent", Status: "failed", Repository: "sf/code", IssueNumber: 5,
 			Parent: "t-plan", Source: factoryd.SourcePlan, PlanKey: "integration"}},
-		{Task: factoryd.Task{ID: "t-is", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 6, PRNumber: 12,
+		{Task: kernel.Task{ID: "t-is", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 6, PRNumber: 12,
 			Parent: "t-plan", Source: factoryd.SourceSuccessor, PlanKey: "integration"}},
 	}
 	r.tasks.plans = map[string][]factoryd.PlanRevision{"t-plan": {{TaskID: "t-plan", Revision: 1, Plan: plan, SHA256: "sha-1"}}}
@@ -75,9 +76,9 @@ func TestCardWithoutCriteriaClosesBeforeMerge(t *testing.T) {
 	}})
 	r := newRig(t)
 	r.tasks.tasks = []factoryd.BoardTask{
-		{Task: factoryd.Task{ID: "t-plan", Kind: "agent", Status: "done", Process: "spec", Objective: "The criteria gate",
+		{Task: kernel.Task{ID: "t-plan", Kind: "agent", Status: "done", Process: "spec", Objective: "The criteria gate",
 			Repository: "sf/code", IssueNumber: 3}},
-		{Task: factoryd.Task{ID: "t-int", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 5, PRNumber: 12,
+		{Task: kernel.Task{ID: "t-int", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 5, PRNumber: 12,
 			Parent: "t-plan", Source: factoryd.SourcePlan, PlanKey: "integration"}},
 	}
 	r.tasks.plans = map[string][]factoryd.PlanRevision{"t-plan": {{TaskID: "t-plan", Revision: 1, Plan: plan, SHA256: "sha-1"}}}

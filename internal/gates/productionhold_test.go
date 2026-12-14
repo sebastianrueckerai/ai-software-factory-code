@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // g3OffMain seeds the criteria plan with its integration card closed and unmerged, its
@@ -112,9 +113,9 @@ func TestPlanDeliveredReadsACardThroughItsSuccessor(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			exec(r.t, r.pg, `DELETE FROM tasks WHERE id IN ($1, $2)`, "t-last", factoryd.SuccessorID("t-last"))
-			g3Task(r, factoryd.Task{ID: "t-last", Status: tc.last, Source: factoryd.SourcePlan, Parent: g3Plan, PlanKey: "last"})
+			g3Task(r, kernel.Task{ID: "t-last", Status: tc.last, Source: factoryd.SourcePlan, Parent: g3Plan, PlanKey: "last"})
 			if tc.successor != "" {
-				g3Task(r, factoryd.Task{ID: factoryd.SuccessorID("t-last"), Status: tc.successor, Source: factoryd.SourceSuccessor, Parent: g3Plan, PlanKey: "last"})
+				g3Task(r, kernel.Task{ID: factoryd.SuccessorID("t-last"), Status: tc.successor, Source: factoryd.SourceSuccessor, Parent: g3Plan, PlanKey: "last"})
 			}
 			ok, open, err := factoryd.PlanDelivered(ctx, r.pg, g3Plan)
 			if err != nil || ok != tc.delivered || open.ID != tc.open {

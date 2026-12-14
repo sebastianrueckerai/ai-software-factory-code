@@ -54,7 +54,7 @@ type docSaved struct {
 // docRefusal is the save's refusal with the document's current state when
 // it changed under the editor: the text and its hash, which the editor
 // lays beside the member's own for a merge by eye. When the change met
-// the member's own on the same lines, Who, At and Lines also name the
+// the member's own on the same Lines, Who, At and Lines also name the
 // head commit's author and time and the clashing lines' 1-based [first,
 // last] ranges in Current.
 type docRefusal struct {

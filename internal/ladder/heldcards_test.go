@@ -7,15 +7,16 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // heldCard files factoryd's card for a stop with no issue, as the roller and
 // the release keeper file theirs, and puts its case at rung 2.
-func (w *world) heldCard(source, ask string, choices []factoryd.QuestionChoice) (factoryd.Task, factoryd.Case) {
+func (w *world) heldCard(source, ask string, choices []factoryd.QuestionChoice) (kernel.Task, factoryd.Case) {
 	w.t.Helper()
 	ctx := w.t.Context()
-	card, err := factoryd.EscalateToHuman(ctx, w.pg, w.f, factoryd.Repo{Owner: "demo-app", Name: "demo-app"}, factoryd.HumanQuestion{
-		Ask: ask, Why: "main stands as it is", Choices: choices}, "factoryd", factoryd.Task{SHA: "abcdef1234", Source: source})
+	card, err := factoryd.EscalateToHuman(ctx, w.pg, w.f, kernel.Repo{Owner: "demo-app", Name: "demo-app"}, factoryd.HumanQuestion{
+		Ask: ask, Why: "main stands as it is", Choices: choices}, "factoryd", kernel.Task{SHA: "abcdef1234", Source: source})
 	if err != nil {
 		w.t.Fatal(err)
 	}

@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/converter"
@@ -77,11 +78,11 @@ func newWorkflowHarness(t *testing.T, wf ...TaskWorkflow) *workflowHarness {
 		},
 		ActivityFinish:    func(ctx context.Context, taskID, final, reason string) error { return nil },
 		ActivityReconcile: func(ctx context.Context, taskID string) (RunState, error) { return RunState{}, nil },
-		ActivityRecordUsage: func(ctx context.Context, taskID string, u TaskUsage) error {
+		ActivityRecordUsage: func(ctx context.Context, taskID string, u kernel.TaskUsage) error {
 			h.rowUsage = u
 			return nil
 		},
-		ActivityReadUsage: func(ctx context.Context, taskID string) (TaskUsage, error) { return h.rowUsage, nil },
+		ActivityReadUsage: func(ctx context.Context, taskID string) (kernel.TaskUsage, error) { return h.rowUsage, nil },
 		ActivitySuccessor: func(ctx context.Context, in SuccessorInput) (string, error) {
 			h.successions = append(h.successions, in)
 			return "#41", nil
@@ -193,7 +194,7 @@ func newWorkflowHarness(t *testing.T, wf ...TaskWorkflow) *workflowHarness {
 		ActivitySessionAnswered: func(ctx context.Context, in SessionAnswerInput) (bool, error) { return true, nil },
 		ActivityCapResume:       func(ctx context.Context, in CapCheck) (CapResumed, error) { return CapResumed{Resume: in.Turned}, nil },
 		ActivityLimitResume:     func(ctx context.Context, taskID, model string) (bool, error) { return false, nil },
-		ActivityEndCase:         func(ctx context.Context, caseID int64, reason string, said Moments) error { return nil },
+		ActivityEndCase:         func(ctx context.Context, caseID int64, reason string, said kernel.Moments) error { return nil },
 		ActivityCaseState:       func(ctx context.Context, caseID int64) (CaseState, error) { return CaseState{}, nil },
 		ActivityRecordGrant:     func(ctx context.Context, taskID, by string, d policy.Draw, key string) error { return nil },
 		ActivityAuditDraw:       func(ctx context.Context, taskID string, d policy.Draw, key string) error { return nil },
@@ -254,7 +255,7 @@ func newWorkflowHarness(t *testing.T, wf ...TaskWorkflow) *workflowHarness {
 			return nil
 		})
 	h.env.OnActivity(ActivityRecordUsage, mock.Anything, "t1", mock.Anything).Return(
-		func(ctx context.Context, taskID string, u TaskUsage) error {
+		func(ctx context.Context, taskID string, u kernel.TaskUsage) error {
 			h.usage, h.rowUsage = append(h.usage, u), u
 			return nil
 		})
@@ -295,7 +296,7 @@ func newWorkflowHarness(t *testing.T, wf ...TaskWorkflow) *workflowHarness {
 			return CaseState{}, nil
 		})
 	h.env.OnActivity(ActivityEndCase, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
-		func(ctx context.Context, caseID int64, reason string, said Moments) error {
+		func(ctx context.Context, caseID int64, reason string, said kernel.Moments) error {
 			h.ended = append(h.ended, fmt.Sprintf("%d %s", caseID, reason))
 			h.endedSaid = append(h.endedSaid, said)
 			return nil
@@ -384,10 +385,10 @@ type workflowHarness struct {
 	escalatedAt []time.Time
 	choices     [][]string       // Escalate choices, in order
 	successions []SuccessorInput // Successor filings, in order
-	usage       []TaskUsage
-	windows     []time.Duration // the start-to-close of each session's activity, where a test records it
-	rowUsage    TaskUsage       // what ReadUsage reads back: the last recorded usage
-	logs        *lockedBuffer   // the workflow's log
+	usage       []kernel.TaskUsage
+	windows     []time.Duration  // the start-to-close of each session's activity, where a test records it
+	rowUsage    kernel.TaskUsage // what ReadUsage reads back: the last recorded usage
+	logs        *lockedBuffer    // the workflow's log
 	recorded    []recordedStep
 	infoAsked   []string    // RequestInfo reasons, in order
 	closedAt    []time.Time // CloseNotReproduced calls
@@ -427,7 +428,7 @@ type workflowHarness struct {
 	// the nth trip (from 1), nil to ask. A trip that asks opens case 700+n
 	// with Escalate's comment. ended are EndCase's calls as "case reason"
 	trips     []TripInput
-	tripUsage []TaskUsage
+	tripUsage []kernel.TaskUsage
 	rungZero  func(n int, in TripInput) *Resolution
 	// rungOne: the trip is held by rung 1, which faces the human later: no comment comes back
 	rungOne bool
@@ -436,7 +437,7 @@ type workflowHarness struct {
 	tripCases []int64
 	ended     []string
 	// endedSaid are the moments each EndCase call carried
-	endedSaid []Moments
+	endedSaid []kernel.Moments
 	// caseState answers CaseState, the store's face of a case, when set: none
 	// by default; stateReads are its calls' cases
 	caseState  func(caseID int64) CaseState

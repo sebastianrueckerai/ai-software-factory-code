@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -100,7 +100,7 @@ const chatResetNote = "reset in the status panel"
 // chatResetEUR is what a Reset adds to chat task t's budget so that
 // monthly, the policy's monthly figure, is free again: 0 when that much
 // is free already.
-func chatResetEUR(t factoryd.Task, monthly float64) float64 {
+func chatResetEUR(t kernel.Task, monthly float64) float64 {
 	return max(math.Round((monthly-(t.BudgetEUR-t.EnforcedSpent()))*100)/100, 0)
 }
 

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -17,7 +18,7 @@ func TestAPlainRevertMergesWhateverItsSizeButAGroupRevertIsLargeToo(t *testing.T
 		t.Run(source, func(t *testing.T) {
 			r := newRig(t, g1Classes(1000))
 			g1Pull(r, map[string]string{"README.md": "x\n"})
-			r.card(func(k *factoryd.Task) { k.Source = source })
+			r.card(func(k *kernel.Task) { k.Source = source })
 			g1Serve(r, g1Mod("internal/a.go", 200, 1000))
 			g, err := g1Policy(r)
 			if err != nil {
@@ -81,7 +82,7 @@ func TestTheApprovalCardNamesAFactoryPullRequestsForbiddenPathsFirst(t *testing.
 	} {
 		t.Run(tc.source, func(t *testing.T) {
 			r := newRig(t, g1Classes(0))
-			r.card(func(k *factoryd.Task) { k.Source = tc.source })
+			r.card(func(k *kernel.Task) { k.Source = tc.source })
 			in := factoryd.ApprovalInput{PR: r.pull(), Commit: r.head, Gates: factoryd.GateResults{Policy: factoryd.PolicyGate{Class: "forbidden",
 				Outcome: policy.OutcomeRequiresApproval, Paths: []string{".forgejo/workflows/ci.yml", ".github/x.yml"}, Factory: true}},
 				WhyHuman: []string{"audit: a finding"}}

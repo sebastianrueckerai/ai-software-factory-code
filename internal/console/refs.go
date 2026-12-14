@@ -17,6 +17,7 @@ import (
 	"golang.org/x/net/html"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -114,7 +115,7 @@ func (v *boardView) refsOf(ctx context.Context, c *Console, repo string) renderR
 	}
 	s, _ := ctx.Value(ctxKey{}).(*session)
 	one := func() *cardRefs {
-		return &cardRefs{ctx: ctx, c: c, a: actor{s: s, repository: repo}, t: factoryd.Task{Repository: repo}}
+		return &cardRefs{ctx: ctx, c: c, a: actor{s: s, repository: repo}, t: kernel.Task{Repository: repo}}
 	}
 	r := renderRefs{issues: one(), docs: one()}
 	if v.refs == nil {
@@ -244,7 +245,7 @@ func (c *Console) issueLink(v *boardView, r *cardRefs, i resolvedIssue, ref stri
 // failed, a number the board lacks stays unresolved for the rest of the
 // render, and the fault is logged.
 func (c *Console) issue(v *boardView, r *cardRefs, n int) resolvedIssue {
-	var held []factoryd.Task
+	var held []kernel.Task
 	for _, t := range v.byID {
 		if t.Repository == r.t.Repository && t.IssueNumber == int64(n) {
 			held = append(held, t)
@@ -267,7 +268,7 @@ func (c *Console) issue(v *boardView, r *cardRefs, n int) resolvedIssue {
 // stateWord is card t's state as the board says it: "needs you" while a
 // human holds it, its stage while it runs, a plan that is done planning
 // how many of its cards are done while some are not, else its state.
-func (c *Console) stateWord(ctx context.Context, v *boardView, t factoryd.Task) string {
+func (c *Console) stateWord(ctx context.Context, v *boardView, t kernel.Task) string {
 	if fiveColumn(t) == colNeedsYou {
 		return "needs you"
 	}
@@ -283,7 +284,7 @@ func (c *Console) stateWord(ctx context.Context, v *boardView, t factoryd.Task) 
 // them has not ended; "its state could not be read" and open when the
 // plan or its cards could not be read; none for a plan that is not done
 // planning.
-func (c *Console) planState(ctx context.Context, v *boardView, t factoryd.Task) (words string, open bool) {
+func (c *Console) planState(ctx context.Context, v *boardView, t kernel.Task) (words string, open bool) {
 	if t.Track != policy.TrackPlan || t.Status != "done" {
 		return "", false
 	}
@@ -303,7 +304,7 @@ func (c *Console) planState(ctx context.Context, v *boardView, t factoryd.Task) 
 			switch {
 			case k.State == "done" || k.State == "merged":
 				done++
-			case !factoryd.Final(k.State):
+			case !kernel.Final(k.State):
 				r.open = true
 			}
 		}
@@ -347,7 +348,7 @@ func (c *Console) docLink(r *cardRefs, words, target string) string {
 		c.logFault("documents "+r.t.Repository, "console: the documents of %s: %v", r.t.Repository, r.err)
 		return words
 	}
-	if r.docs == (factoryd.Repo{}) || len(files) != 1 {
+	if r.docs == (kernel.Repo{}) || len(files) != 1 {
 		return words
 	}
 	return `<a class="doc-link" data-doc="` + template.HTMLEscapeString(files[0]) + `" href="` + template.HTMLEscapeString(docHref(files[0], frag)) + `">` + words + `</a>`

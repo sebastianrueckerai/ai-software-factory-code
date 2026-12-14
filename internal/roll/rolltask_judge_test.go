@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 // status is the roller's verdict on sha, "" when none was posted.
@@ -95,7 +96,7 @@ func TestAnUnsignedImageRefusesTheCommitWithAHumanCard(t *testing.T) {
 	sha := w.push("feature", map[string]string{"main.go": "package main // 2\n"}, "success", true)
 	next := w.pins.with(1, "a", "factory-gateway")
 	for _, img := range rtImages {
-		w.pushImage(factoryd.ShortSHA(sha), img, next[img])
+		w.pushImage(textutil.ShortSHA(sha), img, next[img])
 		if img != "factory-gateway" {
 			w.reg.Sign(w.key, "sf/"+img, next[img].digest(img))
 		}
@@ -121,7 +122,7 @@ func TestACommitTheLivePinsHoldIsSkippedAsOlder(t *testing.T) {
 	sha := w.push("feature", map[string]string{"main.go": "package main // 2\n"}, "success", true)
 	w.publishCommit(sha, w.pins.with(1, "a", "factory-gateway"))
 	// a hand roll pins this commit's images
-	w.f.Commit(rtCode, "main", "roll "+factoryd.ShortSHA(sha)+": hand\n\nMain CI's push run 99 published", rtManifests(w.pins.with(1, "a", "factory-gateway"), sha))
+	w.f.Commit(rtCode, "main", "roll "+textutil.ShortSHA(sha)+": hand\n\nMain CI's push run 99 published", rtManifests(w.pins.with(1, "a", "factory-gateway"), sha))
 	w.polls(2)
 	if r, ok := w.request(sha); !ok || r.State != factoryd.RollSkipped {
 		t.Fatalf("request = %+v, %v; want skipped", r, ok)

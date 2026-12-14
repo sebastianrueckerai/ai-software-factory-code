@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // g4Judges settles plan t-plan with met rows on t-int and a red main, then runs the passes: the
@@ -68,7 +69,7 @@ func TestTheRowsJudgeMainThroughALandedSuccessorOfTheIntegrationCard(t *testing.
 	g.merged("card-foundation", "h1", g4At(9, 0))
 	g.card("t-int", "integ", "failed", g4At(10, 0))
 	succ := factoryd.SuccessorID("t-int")
-	if err := g.pg.CreateTask(t.Context(), factoryd.Task{ID: succ, Kind: "agent", Track: "direct", Status: "done", Repository: repoFull, Source: factoryd.SourceSuccessor,
+	if err := g.pg.CreateTask(t.Context(), kernel.Task{ID: succ, Kind: "agent", Track: "direct", Status: "done", Repository: repoFull, Source: factoryd.SourceSuccessor,
 		Parent: g4Plan, PlanKey: "integ", Objective: "o", BudgetEUR: 5, RequiredCapabilities: []string{"coder"}}); err != nil {
 		t.Fatal(err)
 	}

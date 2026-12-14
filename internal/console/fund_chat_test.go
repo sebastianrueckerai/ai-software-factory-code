@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -39,7 +40,7 @@ func roomOf(sessions int, money bool, note string, rung int, via string) factory
 // on the card as the answer with the project's chat token.
 func TestGiveRoomAtAWakeAnswersAsTheChatBot(t *testing.T) {
 	r := fundRig(t)
-	p := factoryd.Project{Name: "ai-software-factory-code", Repository: "sf/code"}
+	p := kernel.Project{Name: "ai-software-factory-code", Repository: "sf/code"}
 	s, err := r.c.wakeSession(p, "sebastian")
 	if err != nil {
 		t.Fatal(err)
@@ -72,7 +73,7 @@ const needRefusal = "the remaining budget cannot fund a call: 0.17 EUR of the 2.
 // of 0.73 EUR.
 func needRig(t *testing.T) *rig {
 	r := fundRig(t)
-	r.tasks.set(needRefusal, factoryd.Task{ID: "t-e", Kind: "agent", Status: "waiting-human",
+	r.tasks.set(needRefusal, kernel.Task{ID: "t-e", Kind: "agent", Status: "waiting-human",
 		Repository: "sf/code", IssueNumber: 13, Objective: "Use a replica?", BudgetEUR: 2, SpentEUR: 1.83, ModelAlias: "factory/small"})
 	return r
 }

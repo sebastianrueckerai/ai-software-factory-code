@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -83,7 +84,7 @@ func TestClosingAnIssueEndsOrSignalsItsCard(t *testing.T) {
 		{id: "human-answered", kind: "human", status: "waiting-human", closer: writer, answered: true, after: "closed", reason: "closed by sebastian: Done by hand."},
 	} {
 		n := eventsIssue(r)
-		eventsCard(t, r, factoryd.Task{ID: tc.id, Kind: tc.kind, Status: tc.status, IssueNumber: n})
+		eventsCard(t, r, kernel.Task{ID: tc.id, Kind: tc.kind, Status: tc.status, IssueNumber: n})
 		if tc.kind == "human" {
 			if _, _, err := r.pg.OpenCase(ctx, factoryd.Case{TaskID: tc.id, Repository: codeRepo, Kind: factoryd.CaseHumanCard, StateKey: "ask",
 				Status: factoryd.CaseOpen, Problem: "Do it by hand", Facts: map[string]any{"ends": "closed"}}); err != nil {
@@ -126,7 +127,7 @@ func TestAHumanCardEndsOnATrustedClose(t *testing.T) {
 		{"t-bot-recorded", r.fj.BotUser, true, "done"},
 	} {
 		n := eventsIssue(r)
-		eventsCard(t, r, factoryd.Task{ID: tc.id, Kind: "human", Status: "waiting-human", IssueNumber: n})
+		eventsCard(t, r, kernel.Task{ID: tc.id, Kind: "human", Status: "waiting-human", IssueNumber: n})
 		if tc.recorded {
 			eventsFactoryClosed(t, r, tc.id, n, "")
 		}
@@ -149,8 +150,8 @@ func TestAnIssueCloseSignalsTheLiveCardOfARefiledIssue(t *testing.T) {
 	r := newRig(t, "events")
 	at := time.Date(2026, 11, 4, 9, 0, 0, 0, time.UTC)
 	n := eventsIssue(r)
-	eventsCard(t, r, factoryd.Task{ID: "t-old", Status: "done", IssueNumber: n, CreatedAt: at})
-	eventsCard(t, r, factoryd.Task{ID: "t-live", Status: "in-review", IssueNumber: n, CreatedAt: at.Add(time.Hour)})
+	eventsCard(t, r, kernel.Task{ID: "t-old", Status: "done", IssueNumber: n, CreatedAt: at})
+	eventsCard(t, r, kernel.Task{ID: "t-live", Status: "in-review", IssueNumber: n, CreatedAt: at.Add(time.Hour)})
 	eventsClose(t, r, n, writer)
 	if got := eventsSignals(r); !slices.Equal(got, []string{"t-live issue_closed sebastian #0: "}) {
 		t.Fatalf("signals %q, want the live card's", got)
@@ -165,7 +166,7 @@ func TestAnIssueCloseSignalsTheLiveCardOfARefiledIssue(t *testing.T) {
 func TestAnEndedCardsIssueCloseIsARow(t *testing.T) {
 	r := newRig(t, "events")
 	n := eventsIssue(r)
-	eventsCard(t, r, factoryd.Task{ID: "t-pr", Kind: "human", Status: "done", Source: factoryd.SourceSchemaCopy, PRNumber: 5, IssueNumber: n})
+	eventsCard(t, r, kernel.Task{ID: "t-pr", Kind: "human", Status: "done", Source: factoryd.SourceSchemaCopy, PRNumber: 5, IssueNumber: n})
 	eventsClose(t, r, n, writer)
 	if rows := eventsRows(t, r, "t-pr", ""); len(rows) != 1 || rows[0].Kind != factoryd.EventIssueClosed || rows[0].Actor != writer || rows[0].Via != factoryd.ViaWebhook {
 		t.Fatalf("rows %+v, want the issue's close by sebastian through the webhook", rows)
@@ -184,8 +185,8 @@ func TestClosingAMergedCardEndsItThroughCloseMerged(t *testing.T) {
 		return nil
 	}
 	n := eventsIssue(r)
-	eventsCard(t, r, factoryd.Task{ID: "t1", Status: "merged", IssueNumber: n, PRNumber: 7})
-	eventsCard(t, r, factoryd.Task{ID: "t2", Status: "merged", IssueNumber: eventsIssue(r), PRNumber: 8})
+	eventsCard(t, r, kernel.Task{ID: "t1", Status: "merged", IssueNumber: n, PRNumber: 7})
+	eventsCard(t, r, kernel.Task{ID: "t2", Status: "merged", IssueNumber: eventsIssue(r), PRNumber: 8})
 	eventsClose(t, r, n, writer)
 	if len(closed) != 0 || len(eventsSignals(r)) != 0 || eventsTask(t, r, "t1").Status != "merged" {
 		t.Fatalf("the issue's close: closed %q, signals %q, status %s; want the card left merged", closed, eventsSignals(r), eventsTask(t, r, "t1").Status)
@@ -211,7 +212,7 @@ func TestClosingACardWithoutAnIssue(t *testing.T) {
 		{"t-human", "human", "waiting-human", "done", ""},
 	}
 	for _, tc := range cases {
-		eventsCard(t, r, factoryd.Task{ID: tc.id, Kind: tc.kind, Status: tc.status})
+		eventsCard(t, r, kernel.Task{ID: tc.id, Kind: tc.kind, Status: tc.status})
 		if _, err := r.in.RecordCloseAnswer(ctx, tc.id, writer, "Moved to the local plan. It lands there."); err != nil {
 			t.Fatal(err)
 		}
@@ -281,7 +282,7 @@ func TestClosingADonePlansIssue(t *testing.T) {
 	} {
 		n := eventsIssue(r)
 		id := "t-" + tc.name
-		eventsCard(t, r, factoryd.Task{ID: id, Status: "done", Track: policy.TrackPlan, IssueNumber: n})
+		eventsCard(t, r, kernel.Task{ID: id, Status: "done", Track: policy.TrackPlan, IssueNumber: n})
 		plan, err := json.Marshal(eventsPlan(tc.criteria, tc.later))
 		if err != nil {
 			t.Fatal(err)
@@ -290,7 +291,7 @@ func TestClosingADonePlansIssue(t *testing.T) {
 			t.Fatal(err)
 		}
 		// a merged card makes the plan hold production
-		eventsCard(t, r, factoryd.Task{ID: id + "-card", Parent: id, Source: factoryd.SourcePlan, PlanKey: "foundation", Status: "done"})
+		eventsCard(t, r, kernel.Task{ID: id + "-card", Parent: id, Source: factoryd.SourcePlan, PlanKey: "foundation", Status: "done"})
 		if err := r.pg.SetTaskMergeCommit(ctx, id+"-card", "abc"); err != nil {
 			t.Fatal(err)
 		}
@@ -333,7 +334,7 @@ func TestAHumanLaneAlertIsJudgedByItsClose(t *testing.T) {
 	} {
 		n := r.fj.AddIssue(infra, r.fj.BotUser, "5xx above 5 %", "the alert", tc.labels...).Number
 		id, fp := fmt.Sprintf("t-%d", n), fmt.Sprintf("fp%d", n)
-		eventsCard(t, r, factoryd.Task{ID: id, Kind: "human", Status: "waiting-human", Repository: infra, IssueNumber: n, Source: factoryd.SourceAlert})
+		eventsCard(t, r, kernel.Task{ID: id, Kind: "human", Status: "waiting-human", Repository: infra, IssueNumber: n, Source: factoryd.SourceAlert})
 		if _, err := r.pg.InsertAlert(ctx, factoryd.Alert{Kind: factoryd.AlertSigNoz, TaskID: id, Fingerprint: fp}); err != nil {
 			t.Fatal(err)
 		}

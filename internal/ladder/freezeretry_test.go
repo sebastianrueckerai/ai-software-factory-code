@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -43,7 +44,7 @@ func TestARetryOnAFrozenCardPressesItsClassesFreezeCard(t *testing.T) {
 		}
 	}
 	frozen("t-z")
-	w.task("t-fz", "waiting-human", func(task *factoryd.Task) {
+	w.task("t-fz", "waiting-human", func(task *kernel.Task) {
 		task.Kind, task.Source, task.IssueNumber = "human", factoryd.SourceFreezeCard, 8
 		task.Objective = "Model calls of the coder class froze at the provider's limit\n\nClass: coder\n"
 	})

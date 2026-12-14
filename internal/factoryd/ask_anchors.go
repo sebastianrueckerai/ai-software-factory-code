@@ -5,6 +5,8 @@ import (
 	"context"
 	"slices"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // AskAnchor is one face of an ask case, a comment on the card's issue that
@@ -60,11 +62,11 @@ func askAnchorsOf(cases []Case, faces []CaseStep, asks map[int64]CaseAsk, withdr
 }
 
 // caseAskOf is the newest question_asked row of a case as the readers take it.
-func caseAskOf(e Event) CaseAsk { return CaseAsk{At: e.At, Detail: e.Detail} }
+func caseAskOf(e kernel.Event) CaseAsk { return CaseAsk{At: e.At, Detail: e.Detail} }
 
 // withdrawalComment is the comment a question_withdrawn row left on the
 // issue, 0 for none.
-func withdrawalComment(e Event) int64 {
+func withdrawalComment(e kernel.Event) int64 {
 	id, _ := toInt(e.Detail["withdrawal"])
 	return int64(id)
 }
@@ -127,7 +129,7 @@ func (s *askStore) AskAnchors(ctx context.Context, taskID string) ([]AskAnchor, 
 	if err != nil {
 		return nil, err
 	}
-	newest := func(kind, where string) (map[int64]Event, error) {
+	newest := func(kind, where string) (map[int64]kernel.Event, error) {
 		evs, err := s.events(ctx, `SELECT DISTINCT ON (detail->>'case_id') `+eventColumns+` FROM events
 			WHERE task_id = $1 AND kind = $2 AND detail->>'case_id' IS NOT NULL `+where+` ORDER BY detail->>'case_id', id DESC`, taskID, kind)
 		if err != nil {
@@ -147,8 +149,8 @@ func (s *askStore) AskAnchors(ctx context.Context, taskID string) ([]AskAnchor, 
 }
 
 // byCase keys events by the case they name.
-func byCase(evs []Event) map[int64]Event {
-	out := map[int64]Event{}
+func byCase(evs []kernel.Event) map[int64]kernel.Event {
+	out := map[int64]kernel.Event{}
 	for _, e := range evs {
 		id, _ := toInt(e.Detail["case_id"])
 		if id != 0 {
@@ -158,7 +160,7 @@ func byCase(evs []Event) map[int64]Event {
 	return out
 }
 
-func asksOf(evs map[int64]Event) map[int64]CaseAsk {
+func asksOf(evs map[int64]kernel.Event) map[int64]CaseAsk {
 	out := map[int64]CaseAsk{}
 	for id, e := range evs {
 		out[id] = caseAskOf(e)
@@ -166,7 +168,7 @@ func asksOf(evs map[int64]Event) map[int64]CaseAsk {
 	return out
 }
 
-func withdrawalsOf(evs map[int64]Event) map[int64]int64 {
+func withdrawalsOf(evs map[int64]kernel.Event) map[int64]int64 {
 	out := map[int64]int64{}
 	for id, e := range evs {
 		out[id] = withdrawalComment(e)

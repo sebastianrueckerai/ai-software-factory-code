@@ -16,6 +16,7 @@ import (
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/converter"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
@@ -404,7 +405,7 @@ func HealPass(ctx context.Context, store Store, wf Workflows, in *Intake, comple
 				continue
 			}
 			// a report task whose card is gone ends here, and gets no run
-			if t.Report() && t.Parent != "" {
+			if IsReport(t) && t.Parent != "" {
 				gone, err := cardGone(ctx, store, t)
 				if err != nil {
 					log.Printf("heal pass: the card of %s task %s: %s", t.Source, t.ID, maskedErr(err))
@@ -419,7 +420,7 @@ func HealPass(ctx context.Context, store Store, wf Workflows, in *Intake, comple
 			// is completed failed here like any failure (credentials
 			// revoked, keys blocked, the label mirrored where the repository
 			// allows), or it would be restarted every pass
-			if _, err := SplitRepo(t.Repository); err != nil {
+			if _, err := kernel.SplitRepo(t.Repository); err != nil {
 				log.Printf("heal pass: task %s failed: %s", t.ID, maskedErr(err))
 				if err := completion.Complete(ctx, t.ID, "failed", "failed", err.Error()); err != nil {
 					log.Printf("heal pass: fail task %s: %s", t.ID, maskedErr(err))
@@ -437,7 +438,7 @@ func HealPass(ctx context.Context, store Store, wf Workflows, in *Intake, comple
 				}
 			}
 			if !reopenCompleted(ctx, store, wf, completed, t) {
-				if status == "queued" && !t.Unbound() {
+				if status == "queued" && !IsUnbound(t) {
 					pulls[t.Repository] = true
 					if t.ResumedAt == nil {
 						continue
@@ -524,7 +525,7 @@ func healBumpRuns(ctx context.Context, store Store, wf Workflows) {
 // names the case it asks again and climbs the rungs to its face, so the
 // console's answer paths find an ask to press and the waiting run hears
 // its answer.
-func healParkedAsk(ctx context.Context, store Store, r *Runner, tree func() policy.Tree, t Task) {
+func healParkedAsk(ctx context.Context, store Store, r *Runner, tree func() policy.Tree, t kernel.Task) {
 	if t.Kind == "human" || t.Kind == KindChat {
 		return
 	}
@@ -570,7 +571,7 @@ func healParkedAsk(ctx context.Context, store Store, r *Runner, tree func() poli
 // revision and the plan's request waits for answers: each case opens from
 // its row with the key its answer finds it by, so the waiting run takes
 // the answer. It tells how many it wrote.
-func restorePlanAsk(ctx context.Context, store Store, r *Runner, t Task) (int, error) {
+func restorePlanAsk(ctx context.Context, store Store, r *Runner, t kernel.Task) (int, error) {
 	rev, ok, err := store.PlanRevision(ctx, t.ID, 0)
 	if err != nil || !ok {
 		return 0, err
@@ -647,7 +648,7 @@ func endStrayRuns(ctx context.Context, store Store, wf Workflows, tree func() po
 	for _, run := range runs {
 		id := run.TaskID
 		t, ok, err := store.Task(ctx, id)
-		if err != nil || !ok || !Final(t.Status) || t.FinishedAt == nil {
+		if err != nil || !ok || !kernel.Final(t.Status) || t.FinishedAt == nil {
 			if err != nil {
 				log.Printf("heal pass: task %s: %s", id, scrub.String(err.Error()))
 			}
@@ -679,7 +680,7 @@ func endStrayRuns(ctx context.Context, store Store, wf Workflows, tree func() po
 // and its finish finds the row ended. The end is read from the rows in
 // every heal pass, so no crash at a card's end and no stopped activity
 // loses it. A failure is logged and the next pass tries again.
-func endOrphanReport(ctx context.Context, store Store, wf Workflows, in *Intake, completion *Completion, completed func(context.Context, string) (bool, error), c Task, reason string) {
+func endOrphanReport(ctx context.Context, store Store, wf Workflows, in *Intake, completion *Completion, completed func(context.Context, string) (bool, error), c kernel.Task, reason string) {
 	done, err := completed(ctx, c.ID)
 	if err != nil {
 		log.Printf("heal pass: %s task %s: its run: %s", c.Source, c.ID, maskedErr(err))
@@ -703,7 +704,7 @@ func endOrphanReport(ctx context.Context, store Store, wf Workflows, in *Intake,
 // The row is read again after the check, since a run that just ended its
 // card leaves it final or merged: a card that moved is left to the next
 // pass.
-func reopenCompleted(ctx context.Context, store Store, wf Workflows, completed func(context.Context, string) (bool, error), t Task) bool {
+func reopenCompleted(ctx context.Context, store Store, wf Workflows, completed func(context.Context, string) (bool, error), t kernel.Task) bool {
 	done, err := completed(ctx, t.ID)
 	if err != nil {
 		log.Printf("heal pass: task %s: its run: %s", t.ID, maskedErr(err))
@@ -732,8 +733,8 @@ const StaleWindow = 30 * time.Minute
 // StaleCards is what the stale sweep reads: the cards of its statuses and
 // their newest events.
 type StaleCards interface {
-	ListTasksByStatus(ctx context.Context, status string) ([]Task, error)
-	NewestTaskEvents(ctx context.Context, tasks []string) (map[string]Event, error)
+	ListTasksByStatus(ctx context.Context, status string) ([]kernel.Task, error)
+	NewestTaskEvents(ctx context.Context, tasks []string) (map[string]kernel.Event, error)
 }
 
 // StaleSweep restarts the dead runs among the cards the console's ring
@@ -768,7 +769,7 @@ func StaleSweep(ctx context.Context, store StaleCards, wf Workflows, objects obj
 		newest, err := store.NewestTaskEvents(ctx, ids)
 		if err != nil {
 			log.Printf("stale sweep: newest events of %s: %s", status, maskedErr(err))
-			newest = map[string]Event{}
+			newest = map[string]kernel.Event{}
 		}
 		for _, t := range tasks {
 			if t.Kind == KindChat || t.Kind == "human" {

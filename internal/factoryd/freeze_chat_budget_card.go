@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"log"
 	"math"
 	"sync"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 )
@@ -19,15 +21,15 @@ const SourceChatBudget = "chat_budget"
 
 // ChatBudgetBook is what the chat budget's cards read and keep.
 type ChatBudgetBook interface {
-	CreateTask(ctx context.Context, t Task) error
-	CreateHumanCard(ctx context.Context, t Task, ask HumanAsk) (Task, bool, error)
-	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (Task, bool, error)
+	CreateTask(ctx context.Context, t kernel.Task) error
+	CreateHumanCard(ctx context.Context, t kernel.Task, ask HumanAsk) (kernel.Task, bool, error)
+	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
 	InsertIntakeEvent(ctx context.Context, e IntakeEvent) (int64, error)
 	IntakeEvents(ctx context.Context, taskID string) ([]IntakeEvent, error)
 	ConfirmFactoryClose(ctx context.Context, taskID string, issue int64) error
-	ListTasksByStatus(ctx context.Context, status string) ([]Task, error)
-	TasksByParent(ctx context.Context, id string) ([]Task, error)
-	TaskEventsOfKind(ctx context.Context, id, kind string, limit int) ([]Event, error)
+	ListTasksByStatus(ctx context.Context, status string) ([]kernel.Task, error)
+	TasksByParent(ctx context.Context, id string) ([]kernel.Task, error)
+	TaskEventsOfKind(ctx context.Context, id, kind string, limit int) ([]kernel.Event, error)
 	TransitionTask(ctx context.Context, id string, from []string, to string) error
 	projectLookup
 	taskReader
@@ -63,7 +65,7 @@ func chatMonth(id string) string {
 	return id[len(id)-len("2006-01"):]
 }
 
-func ChatBudgetQuestion(chat Task) HumanQuestion {
+func ChatBudgetQuestion(chat kernel.Task) HumanQuestion {
 	month := chatMonth(chat.ID)
 	b := SourceBriefs[SourceChatBudget](BriefFacts{Name: month})
 	return HumanQuestion{
@@ -81,7 +83,7 @@ func ChatBudgetQuestion(chat Task) HumanQuestion {
 // File opens the card of project p's chat task chat at its budget, unless
 // a card of that chat task and budget exists in any status: a card a human
 // closed by hand is not filed again.
-func (c *ChatBudgetCards) File(ctx context.Context, p Project, chat Task) error {
+func (c *ChatBudgetCards) File(ctx context.Context, p kernel.Project, chat kernel.Task) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	read := chat
@@ -98,7 +100,7 @@ func (c *ChatBudgetCards) File(ctx context.Context, p Project, chat Task) error 
 			return nil
 		}
 	}
-	t := Task{ID: NewTaskID(), Kind: "human", RiskClass: "standard", Source: SourceChatBudget, Parent: chat.ID, BudgetEUR: chat.BudgetEUR, Author: c.Forgejo.BotUser}
+	t := kernel.Task{ID: kernel.NewTaskID(), Kind: "human", RiskClass: "standard", Source: SourceChatBudget, Parent: chat.ID, BudgetEUR: chat.BudgetEUR, Author: c.Forgejo.BotUser}
 	_, _, err = fileHumanTask(ctx, c.Store, c.Forgejo, c.Timeline, p.Repo(), ChatBudgetQuestion(chat), nil, t, "")
 	return err
 }

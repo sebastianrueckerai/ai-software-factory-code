@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -67,7 +68,7 @@ func put(t *testing.T, s *factoryd.PGStore, c card) {
 	if c.kind == "chat" {
 		track = ""
 	}
-	if err := s.InsertTask(ctx, factoryd.Task{ID: c.id, Repository: c.repo, Kind: c.kind, Source: c.source, Status: c.status,
+	if err := s.InsertTask(ctx, kernel.Task{ID: c.id, Repository: c.repo, Kind: c.kind, Source: c.source, Status: c.status,
 		Track: track, BudgetEUR: 1, AlertFingerprint: c.fingerprint, SHA: c.sha, CreatedAt: c.created, Objective: "work " + c.id}, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +98,7 @@ func event(t *testing.T, s *factoryd.PGStore, repo, task, kind, via string, at t
 	if detail == nil {
 		detail = map[string]any{}
 	}
-	if _, err := s.Record(context.Background(), factoryd.Event{Repository: repo, TaskID: task, Kind: kind, Actor: "x", Via: via, At: at, Detail: detail}); err != nil {
+	if _, err := s.Record(context.Background(), kernel.Event{Repository: repo, TaskID: task, Kind: kind, Actor: "x", Via: via, At: at, Detail: detail}); err != nil {
 		t.Fatal(err)
 	}
 }

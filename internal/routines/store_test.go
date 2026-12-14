@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -26,7 +27,7 @@ func TestTheRunRowsHoldAndRepoint(t *testing.T) {
 
 	// run 1 filed t-1, a routine card open: in flight
 	run1 := begin(1)
-	if err := w.pg.CreateTask(ctx, factoryd.Task{ID: "t-1", Kind: "human", Status: "waiting-human", Repository: "sf/" + codeProject,
+	if err := w.pg.CreateTask(ctx, kernel.Task{ID: "t-1", Kind: "human", Status: "waiting-human", Repository: "sf/" + codeProject,
 		Source: factoryd.SourceRoutine, Objective: "Update the fixed versions"}); err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +54,7 @@ func TestTheRunRowsHoldAndRepoint(t *testing.T) {
 
 	// a bump's card that ended leaves the run in flight, whatever it did
 	run2 := begin(2)
-	if err := w.pg.CreateTask(ctx, factoryd.Task{ID: "t-bump", Kind: "agent", Status: "closed", Track: policy.TrackDirect,
+	if err := w.pg.CreateTask(ctx, kernel.Task{ID: "t-bump", Kind: "agent", Status: "closed", Track: policy.TrackDirect,
 		FinishedAt: &at, Repository: "sf/" + codeProject, Source: factoryd.SourceBump, Objective: "Move go to 1.26.11"}); err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +66,7 @@ func TestTheRunRowsHoldAndRepoint(t *testing.T) {
 	}
 
 	// the go hand-over moves the open run onto the card that runs the work
-	if err := w.pg.CreateTask(ctx, factoryd.Task{ID: "t-work", Kind: "agent", Status: "queued", Track: policy.TrackDirect,
+	if err := w.pg.CreateTask(ctx, kernel.Task{ID: "t-work", Kind: "agent", Status: "queued", Track: policy.TrackDirect,
 		Repository: "sf/" + codeProject, Source: factoryd.SourceRoutine, Objective: "Move go to 1.26.11"}); err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +86,7 @@ func TestTheRunRowsHoldAndRepoint(t *testing.T) {
 	if err := w.pg.EndRoutineRun(ctx, codeProject, "weekly-bump", run2.Run, "merged", "", "t-work", 800, 1.25); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.pg.CreateTask(ctx, factoryd.Task{ID: "t-later", Kind: "agent", Status: "queued", Track: policy.TrackDirect,
+	if err := w.pg.CreateTask(ctx, kernel.Task{ID: "t-later", Kind: "agent", Status: "queued", Track: policy.TrackDirect,
 		Repository: "sf/" + codeProject, Source: factoryd.SourceRoutine, Objective: "Move go again"}); err != nil {
 		t.Fatal(err)
 	}

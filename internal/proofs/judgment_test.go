@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -213,7 +214,7 @@ func TestTheJudgmentAsksAboutTheUnjudgedRowsAlone(t *testing.T) {
 // pass judges the plan's rows and records its own event beside it.
 func TestAJudgmentEventWithoutARevisionSettlesNothing(t *testing.T) {
 	r := judgedRig(t, "done", []factoryd.PlanProof{stored("size_bound", "failed", redMessage)})
-	if _, err := r.pg.Record(context.Background(), factoryd.Event{TaskID: planOf(r), Repository: r.repo, Kind: factoryd.EventProofsJudged, Detail: map[string]any{"judged": []any{}}}); err != nil {
+	if _, err := r.pg.Record(context.Background(), kernel.Event{TaskID: planOf(r), Repository: r.repo, Kind: factoryd.EventProofsJudged, Detail: map[string]any{"judged": []any{}}}); err != nil {
 		t.Fatal(err)
 	}
 	r.gateway.answer(`{"proofs":[{"proof":"size_bound","judgment":"can_pass","reason":"The sizes card adds the bound."}]}`)

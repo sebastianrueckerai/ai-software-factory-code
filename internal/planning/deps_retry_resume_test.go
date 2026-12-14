@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // cancelOnReplace cancels the request's context once the retry's
@@ -21,7 +22,7 @@ type cancelOnReplace struct {
 	cancel context.CancelFunc
 }
 
-func (s cancelOnReplace) ReplaceCard(ctx context.Context, id, status string, t factoryd.Task) (bool, error) {
+func (s cancelOnReplace) ReplaceCard(ctx context.Context, id, status string, t kernel.Task) (bool, error) {
 	defer s.cancel()
 	return s.Store.ReplaceCard(ctx, id, status, t)
 }

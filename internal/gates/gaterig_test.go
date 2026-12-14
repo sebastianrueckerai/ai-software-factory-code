@@ -10,6 +10,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -95,7 +96,7 @@ func gateRigBase(t *testing.T, withProver bool, change func(*factoryd.RunnerConf
 func (g *gateRig) plan(p factoryd.Plan, rows ...factoryd.PlanProof) {
 	g.t.Helper()
 	ctx := context.Background()
-	if err := g.pg.CreateTask(ctx, factoryd.Task{ID: gateRigPlan, Kind: "agent", Track: policy.TrackPlan, Status: "running", Repository: repoFull,
+	if err := g.pg.CreateTask(ctx, kernel.Task{ID: gateRigPlan, Kind: "agent", Track: policy.TrackPlan, Status: "running", Repository: repoFull,
 		IssueNumber: 9, Process: "maintenance", RequiredCapabilities: []string{policy.ClassCoder}, BudgetEUR: 2}); err != nil {
 		g.t.Fatal(err)
 	}
@@ -116,7 +117,7 @@ func (g *gateRig) plan(p factoryd.Plan, rows ...factoryd.PlanProof) {
 // card makes card t1 the plan's card key, in status.
 func (g *gateRig) card(key, status string) {
 	g.t.Helper()
-	g.rig.card(func(t *factoryd.Task) {
+	g.rig.card(func(t *kernel.Task) {
 		t.Source, t.Parent, t.PlanKey, t.Status = factoryd.SourcePlan, gateRigPlan, key, status
 	})
 }

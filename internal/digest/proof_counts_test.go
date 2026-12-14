@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // The head counts the due proofs whose row is stored or opened against all the prover owes: a row the
@@ -59,13 +60,13 @@ func TestTheHeadCountsThePlansProofs(t *testing.T) {
 func TestAMissingProofFlagsAnHourAfterTheProverIsDue(t *testing.T) {
 	foundation := func(status, merge string) func(g *digestWorld) {
 		return func(g *digestWorld) {
-			g.task(factoryd.Task{ID: "t1411", Kind: "agent", Repository: "sf/app", IssueNumber: 1411, Source: factoryd.SourcePlan, Parent: cardID,
+			g.task(kernel.Task{ID: "t1411", Kind: "agent", Repository: "sf/app", IssueNumber: 1411, Source: factoryd.SourcePlan, Parent: cardID,
 				PlanKey: "foundation", Status: status, MergeCommit: merge, CreatedAt: g.at(0)})
 		}
 	}
 	filed := func(m int) func(g *digestWorld) {
 		return func(g *digestWorld) {
-			g.task(factoryd.Task{ID: "t1412", Kind: "agent", Repository: "sf/app", IssueNumber: 1412, Source: factoryd.SourcePlan, Parent: cardID,
+			g.task(kernel.Task{ID: "t1412", Kind: "agent", Repository: "sf/app", IssueNumber: 1412, Source: factoryd.SourcePlan, Parent: cardID,
 				PlanKey: "sizes", Status: "queued", CreatedAt: g.at(m)})
 		}
 	}

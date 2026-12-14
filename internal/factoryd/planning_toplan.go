@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -65,8 +66,8 @@ func (r *planning) BecomePlan(ctx context.Context, taskID string, sw PlanSwitch)
 			return PlanSwitchResult{}, err
 		}
 		class, planTrack := trackClass(p, policy.TrackPlan)
-		var plan Task
-		if t.PlanCard() {
+		var plan kernel.Task
+		if IsPlanCard(t) {
 			if plan, _, err = r.task(ctx, t.Parent); err != nil {
 				return PlanSwitchResult{}, err
 			}
@@ -151,7 +152,7 @@ func (r *planning) SupersedeApproval(ctx context.Context, taskID, reason string)
 
 // relabelPlan labels card t's issue plan in place of agent. The label only
 // mirrors the row, so Forgejo's refusal is logged and other errors retry.
-func (r *planning) relabelPlan(ctx context.Context, repo Repo, t Task) error {
+func (r *planning) relabelPlan(ctx context.Context, repo kernel.Repo, t kernel.Task) error {
 	labels, err := r.forgejo.IssueLabels(ctx, repo.Owner, repo.Name, t.IssueNumber)
 	if err != nil {
 		return cleanup(t.ID, "read the issue's labels", err)
@@ -187,16 +188,16 @@ func (r *planning) workSoFar(ctx context.Context, taskID string, sw PlanSwitch) 
 // planRefusal is why card t may not turn plan-track, "" when it may; plan
 // is the issue of the plan whose card a successor carries on, planTrack
 // whether its project's process has a plan track.
-func planRefusal(t Task, plan int64, planTrack bool) string {
+func planRefusal(t kernel.Task, plan int64, planTrack bool) string {
 	card := fmt.Sprintf("Card #%d", t.IssueNumber)
 	switch {
 	case t.Kind != "agent":
 		return personCardRefusal(t)
 	case t.Source == SourcePlan:
 		return card + " belongs to a plan" + cannotPlan + "revise the plan instead."
-	case t.PlanCard():
+	case IsPlanCard(t):
 		return fmt.Sprintf("%s carries plan #%d's card %s: its work goes back to plan #%d's planner: replan plan #%d.", card, plan, t.PlanKey, plan, plan)
-	case t.Unbound():
+	case IsUnbound(t):
 		return unboundRefusal(t)
 	case t.MergeCommit != "":
 		return mergedRefusal(t)
@@ -211,23 +212,23 @@ func planRefusal(t Task, plan int64, planTrack bool) string {
 const cannotPlan = ", so its work cannot go back to the planner: "
 
 // The refusals planRefusal and Replan share.
-func personCardRefusal(t Task) string {
+func personCardRefusal(t kernel.Task) string {
 	return fmt.Sprintf("Card #%d is a person's card%sfile the work as an issue labelled plan.", t.IssueNumber, cannotPlan)
 }
 
-func unboundRefusal(t Task) string {
+func unboundRefusal(t kernel.Task) string {
 	return fmt.Sprintf("Card #%d is a %s card%slet it finish or close it.", t.IssueNumber, t.Source, cannotPlan)
 }
 
-func mergedRefusal(t Task) string {
+func mergedRefusal(t kernel.Task) string {
 	return fmt.Sprintf("Card #%d merged, so its work is on main: file a new card for what is still missing.", t.IssueNumber)
 }
 
-func noPlanTrackRefusal(t Task) string {
+func noPlanTrackRefusal(t kernel.Task) string {
 	return fmt.Sprintf("Card #%d's project follows no process with a plan track%ssplit the work into smaller cards.", t.IssueNumber, cannotPlan)
 }
 
 // statusRefusal refuses card t, whose status allows no switch.
-func statusRefusal(t Task) string {
+func statusRefusal(t kernel.Task) string {
 	return fmt.Sprintf("Card #%d is %s%sswitch it while it is queued, waiting on its dependencies or running.", t.IssueNumber, t.Status, cannotPlan)
 }

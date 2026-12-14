@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 
 	_ "github.com/jackc/pgx/v5/stdlib" // the store's driver, and the reads back
@@ -165,7 +166,7 @@ func plFreezeWatcher(s *factoryd.PGStore, forge *factoryd.Forgejo, limit time.Du
 func plFreezeWorkCards(ctx context.Context, t *testing.T, s *factoryd.PGStore, prefix string) {
 	t.Helper()
 	for i := 0; i < 9; i++ {
-		card := factoryd.Task{ID: fmt.Sprintf("%s-%d", prefix, i), Kind: "agent", Track: policy.TrackDirect, Status: "running",
+		card := kernel.Task{ID: fmt.Sprintf("%s-%d", prefix, i), Kind: "agent", Track: policy.TrackDirect, Status: "running",
 			Repository: plFreezeRepo, Objective: "the freeze's work", RequiredCapabilities: []string{"big"}}
 		if err := s.CreateTask(ctx, card); err != nil {
 			t.Fatal(err)
@@ -175,7 +176,7 @@ func plFreezeWorkCards(ctx context.Context, t *testing.T, s *factoryd.PGStore, p
 
 // plFreezeCard reads the class's freeze card off the store, the waiting
 // one first; ok is false while none stands.
-func plFreezeCard(ctx context.Context, t *testing.T, s *factoryd.PGStore) (factoryd.Task, bool) {
+func plFreezeCard(ctx context.Context, t *testing.T, s *factoryd.PGStore) (kernel.Task, bool) {
 	t.Helper()
 	for _, status := range []string{"waiting-human", "done"} {
 		cards, err := s.ListTasksByStatus(ctx, status)
@@ -188,7 +189,7 @@ func plFreezeCard(ctx context.Context, t *testing.T, s *factoryd.PGStore) (facto
 			}
 		}
 	}
-	return factoryd.Task{}, false
+	return kernel.Task{}, false
 }
 
 // plFreezeCards counts the store's freeze-card rows.

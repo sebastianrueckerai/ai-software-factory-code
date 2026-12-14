@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
@@ -67,7 +68,7 @@ func plancWorld(t *testing.T) *world {
 		t.Fatal(err)
 	}
 	w.f.AddIssue(repo, "alice", "Link shortener", "Build a link shortener.")
-	w.create(factoryd.Task{ID: plancTask, Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: repo,
+	w.create(kernel.Task{ID: plancTask, Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: repo,
 		IssueNumber: 1, Author: "alice", AuthorWriter: true, Priority: 2, Objective: "Link shortener\n\nBuild a link shortener."})
 	return w
 }
@@ -190,13 +191,13 @@ func (w *world) plancBrowser() {
 }
 
 // plancCards are the plan's filed cards, by key.
-func (w *world) plancCards() map[string]factoryd.Task {
+func (w *world) plancCards() map[string]kernel.Task {
 	w.t.Helper()
 	cards, err := w.pg.PlanCards(context.Background(), plancTask)
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	out := map[string]factoryd.Task{}
+	out := map[string]kernel.Task{}
 	for _, c := range cards {
 		out[c.PlanKey] = c
 	}

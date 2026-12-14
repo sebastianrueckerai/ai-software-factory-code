@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"go.temporal.io/sdk/activity"
 )
 
@@ -121,8 +122,8 @@ func (r *roll) RevertRoll(ctx context.Context, taskID string, pr int64, why stri
 		return RollReverted{Why: fmt.Sprintf("pull request #%d is not merged, so there is no merge to revert", pr)}, nil
 	}
 	title := fmt.Sprintf("Revert the roll of pull request #%d", pr)
-	body := fmt.Sprintf("The roll's merge %s did not hold: %s. This pull request reverts it, so main pins the previous images again.", ShortSHA(rolled.MergeCommit), why)
-	state, stuck, err := r.landRevert(ctx, repo, rolled.MergeCommit, "factory/roll-revert-"+ShortSHA(rolled.MergeCommit), title, body, "roll", func(int64) {})
+	body := fmt.Sprintf("The roll's merge %s did not hold: %s. This pull request reverts it, so main pins the previous images again.", textutil.ShortSHA(rolled.MergeCommit), why)
+	state, stuck, err := r.landRevert(ctx, repo, rolled.MergeCommit, "factory/roll-revert-"+textutil.ShortSHA(rolled.MergeCommit), title, body, "roll", func(int64) {})
 	if err != nil {
 		return RollReverted{}, err
 	}

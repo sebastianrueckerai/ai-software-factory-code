@@ -7,6 +7,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -18,11 +19,11 @@ func TestAFinishRecordsItsEndOnceAndADonePlanClosesOnce(t *testing.T) {
 	w.withCompletion()
 	ctx := w.t.Context()
 	planIssue := w.f.AddIssue(repo, botUser, "the plan", "two cards")
-	w.create(factoryd.Task{ID: "t-plan", Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec",
+	w.create(kernel.Task{ID: "t-plan", Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec",
 		Repository: repo, IssueNumber: planIssue.Number, Source: factoryd.SourcePlan})
-	child := func(id, key string) factoryd.Task {
+	child := func(id, key string) kernel.Task {
 		is := w.f.AddIssue(repo, botUser, "card "+id, "work of "+id, "agent")
-		return w.create(factoryd.Task{ID: id, Kind: "agent", Status: "running", Track: policy.TrackDirect, Process: "spec",
+		return w.create(kernel.Task{ID: id, Kind: "agent", Status: "running", Track: policy.TrackDirect, Process: "spec",
 			Repository: repo, IssueNumber: is.Number, Parent: "t-plan", PlanKey: key, Source: factoryd.SourcePlan, BudgetEUR: 2})
 	}
 	a, b := child("t-a", "k1"), child("t-b", "k2")
@@ -71,7 +72,7 @@ func TestAFinishRecordsItsEndOnceAndADonePlanClosesOnce(t *testing.T) {
 	}) {
 		t.Fatalf("the plan's issue stands %s with %d comments, want it open with the all-children comment", is.State, len(is.Comments))
 	}
-	for _, c := range []factoryd.Task{a, b} {
+	for _, c := range []kernel.Task{a, b} {
 		if is := w.f.Issue(repo, c.IssueNumber); is.State != "closed" {
 			t.Fatalf("card %s's issue stands %s, want closed by its done end", c.ID, is.State)
 		}

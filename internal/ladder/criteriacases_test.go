@@ -7,13 +7,14 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // criteriaCase files a done plan whose criteria request waits and lets the heal open its
 // case, as the close check does for a plan whose events writer missed it.
 func (w *world) criteriaCase(taskID string) (int64, factoryd.Case) {
 	w.t.Helper()
-	w.task(taskID, "done", func(c *factoryd.Task) { c.Track = "plan"; c.Source = "" })
+	w.task(taskID, "done", func(c *kernel.Task) { c.Track = "plan"; c.Source = "" })
 	w.exec(`UPDATE tasks SET finished_at = now() WHERE id = $1`, taskID)
 	spec, _ := json.Marshal(factoryd.CriteriaSpec{Task: taskID})
 	id, err := w.pg.OpenApproval(w.t.Context(), factoryd.ApprovalRequest{Kind: factoryd.ApprovalCriteria, TaskID: taskID, Project: demoRepo, Spec: spec, Reason: "criteria not met: c1"})
@@ -88,7 +89,7 @@ func TestAMergeRequestWhoseCaseWasAnsweredWithoutDecidingGetsItsCaseAgain(t *tes
 	} {
 		t.Run(res.Action, func(t *testing.T) {
 			w := newWorld(t)
-			w.task("t-merge", "waiting-agent", func(c *factoryd.Task) { c.Source = ""; c.BudgetEUR = 5 })
+			w.task("t-merge", "waiting-agent", func(c *kernel.Task) { c.Source = ""; c.BudgetEUR = 5 })
 			id := w.openMerge("t-merge", "abc1479")
 			w.backdateApproval(id)
 			if rep, err := w.pg.ReconcileCases(t.Context(), demoRepo); err != nil || rep.Opened != 1 {

@@ -6,13 +6,14 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 type oneProject struct{ repository string }
 
-func (o oneProject) Projects(context.Context) ([]factoryd.Project, error) {
-	return []factoryd.Project{{Name: "demo", Repository: o.repository, File: true, Objects: policy.ObjectsSeed}}, nil
+func (o oneProject) Projects(context.Context) ([]kernel.Project, error) {
+	return []kernel.Project{{Name: "demo", Repository: o.repository, File: true, Objects: policy.ObjectsSeed}}, nil
 }
 
 // pollerOnADownForge is a poller whose forge refuses every connection: every tick fails, and the repository still ages.

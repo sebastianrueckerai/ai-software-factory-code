@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 func rkPressRig(t *testing.T) *rkRig {
@@ -16,13 +17,13 @@ func rkPressRig(t *testing.T) *rkRig {
 	return r
 }
 
-func rkFact(at time.Time, actor, via string, detail map[string]any) factoryd.Event {
-	return factoryd.Event{At: at, Repository: rkDemo, Kind: factoryd.EventProductionReleased, Actor: actor, Via: via, Detail: detail}
+func rkFact(at time.Time, actor, via string, detail map[string]any) kernel.Event {
+	return kernel.Event{At: at, Repository: rkDemo, Kind: factoryd.EventProductionReleased, Actor: actor, Via: via, Detail: detail}
 }
 
-func rkFactsAre(got, want []factoryd.Event) bool {
-	return len(got) == len(want) && !slices.ContainsFunc(want, func(w factoryd.Event) bool {
-		return !slices.ContainsFunc(got, func(g factoryd.Event) bool { return rkEventIs(g, w) })
+func rkFactsAre(got, want []kernel.Event) bool {
+	return len(got) == len(want) && !slices.ContainsFunc(want, func(w kernel.Event) bool {
+		return !slices.ContainsFunc(got, func(g kernel.Event) bool { return rkEventIs(g, w) })
 	})
 }
 
@@ -60,7 +61,7 @@ func TestEachHoldIsRecordedFromItsFirstMerge(t *testing.T) {
 	r.at(15, 16)
 	r.pass()
 
-	want := []factoryd.Event{
+	want := []kernel.Event{
 		rkFact(start.Add(90*time.Minute), "factoryd", factoryd.ViaFactoryd, map[string]any{"how": "closed", "held_since": "2026-10-29T10:30:00.5Z", "hours": 1.5}),
 		rkFact(rkAt(15, 15), "sebastian", factoryd.ViaButton, map[string]any{"how": "deploy_now", "held_since": "2026-10-29T13:00:00Z", "hours": 2.25, "commit": rkCommit, "decider": "member"}),
 	}
@@ -124,7 +125,7 @@ func TestOneFactIsKeptPerHoldHoweverOftenPassesRepeat(t *testing.T) {
 	r.at(21, 1)
 	r.pass()
 
-	want := []factoryd.Event{
+	want := []kernel.Event{
 		rkFact(rkAt(18, 0), "factoryd", factoryd.ViaFactoryd, map[string]any{"how": "closed", "held_since": "2026-10-29T10:00:00Z", "hours": 8.0}),
 		rkFact(rkAt(20, 30), "sebastian", factoryd.ViaButton, map[string]any{"how": "deploy_now", "held_since": "2026-10-29T18:30:00Z", "hours": 2.0, "commit": rkCommit, "decider": "member"}),
 		rkFact(rkAt(20, 45), "sebastian", factoryd.ViaButton, map[string]any{"how": "deploy_now", "held_since": "2026-10-29T20:30:00Z", "hours": 0.25, "commit": rkCommit, "decider": "member"}),
@@ -163,7 +164,7 @@ func TestARefusedFactWriteLeavesTheHoldStanding(t *testing.T) {
 	r.allowFacts()
 	r.at(18, 5)
 	r.pass()
-	want := []factoryd.Event{rkFact(rkAt(18, 5), "factoryd", factoryd.ViaFactoryd,
+	want := []kernel.Event{rkFact(rkAt(18, 5), "factoryd", factoryd.ViaFactoryd,
 		map[string]any{"how": "closed", "held_since": "2026-10-29T10:00:00Z", "hours": (8*time.Hour + 5*time.Minute).Hours()})}
 	if got := r.released(rkDemo); !rkFactsAre(got, want) {
 		t.Fatalf("facts %+v, want the retried end once %+v", got, want)

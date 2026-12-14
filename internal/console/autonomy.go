@@ -22,6 +22,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -102,7 +103,7 @@ func (c *Console) doSetAutonomy(ctx context.Context, name, state string, queueCa
 	if queueCap > 0 && queueCap != policy.DefaultQueueCap {
 		detail["queue_cap"] = queueCap
 	}
-	c.event(context.WithoutCancel(ctx), factoryd.Event{Repository: repo, Kind: factoryd.EventAutonomyChanged,
+	c.event(context.WithoutCancel(ctx), kernel.Event{Repository: repo, Kind: factoryd.EventAutonomyChanged,
 		Actor: a.approver(), Via: cmp.Or(a.via, factoryd.ViaChat), Detail: detail})
 	log.Printf("console: %s set %s to %s via %s (%s#%d) in %.1fs", a.s.user, name, state, a.via, c.cfg.InfraRepo, pr, time.Since(start).Seconds())
 	return nil
@@ -271,7 +272,7 @@ func (c *Console) intakeButton(w http.ResponseWriter, r *http.Request) {
 	if !closed {
 		from, to = "closed", "open"
 	}
-	c.event(context.WithoutCancel(r.Context()), factoryd.Event{Repository: p.Repository, Kind: factoryd.EventIntakeChanged,
+	c.event(context.WithoutCancel(r.Context()), kernel.Event{Repository: p.Repository, Kind: factoryd.EventIntakeChanged,
 		Actor: b.s.user, Via: b.via, Detail: map[string]any{"from": from, "to": to}})
 	log.Printf("console: %s set the intake of %s %s: the roadmap pull %s", b.s.user, name, to, map[bool]string{true: "stops", false: "returns"}[closed])
 	w.WriteHeader(http.StatusNoContent)
@@ -416,46 +417,46 @@ const docFinds = 12
 
 // docRepoOf checks a document door's repository, token and path, and
 // answers the repository: a read opens any file of the repository.
-func (c *Console) docRepoOf(docRepo, path string) (factoryd.Repo, error) {
+func (c *Console) docRepoOf(docRepo, path string) (kernel.Repo, error) {
 	switch {
 	case docRepo == "":
-		return factoryd.Repo{}, refuse(http.StatusConflict, "The project names no document repository, so there are no documents (`chat.doc_repo`).")
+		return kernel.Repo{}, refuse(http.StatusConflict, "The project names no document repository, so there are no documents (`chat.doc_repo`).")
 	case c.cfg.DocsToken == "":
-		return factoryd.Repo{}, refuse(http.StatusConflict, "No docs writer token is set, so the documents cannot be reached (`FORGEJO_DOCS_TOKEN`).")
+		return kernel.Repo{}, refuse(http.StatusConflict, "No docs writer token is set, so the documents cannot be reached (`FORGEJO_DOCS_TOKEN`).")
 	case !docPathOK(path):
-		return factoryd.Repo{}, refuse(http.StatusBadRequest, path+" is no file path: name a path from the repository's root, with no . or .. segments")
+		return kernel.Repo{}, refuse(http.StatusBadRequest, path+" is no file path: name a path from the repository's root, with no . or .. segments")
 	}
-	repo, err := factoryd.SplitRepo(docRepo)
+	repo, err := kernel.SplitRepo(docRepo)
 	if err != nil {
-		return factoryd.Repo{}, refuse(http.StatusConflict, "the document repository is no owner/name")
+		return kernel.Repo{}, refuse(http.StatusConflict, "the document repository is no owner/name")
 	}
 	return repo, nil
 }
 
 // docWriteRepoOf is docRepoOf for the write doors, which keep to the
 // document roots.
-func (c *Console) docWriteRepoOf(docRepo, path string) (factoryd.Repo, error) {
+func (c *Console) docWriteRepoOf(docRepo, path string) (kernel.Repo, error) {
 	if !docRootOK(path) {
-		return factoryd.Repo{}, refuse(http.StatusBadRequest, path+" is outside the document roots: docs/roadmap.md, docs/plans/, docs/board/ or docs/<name>.md")
+		return kernel.Repo{}, refuse(http.StatusBadRequest, path+" is outside the document roots: docs/roadmap.md, docs/plans/, docs/board/ or docs/<name>.md")
 	}
 	return c.docRepoOf(docRepo, path)
 }
 
 // docAPI is repo's API path.
-func docAPI(repo factoryd.Repo) string {
+func docAPI(repo kernel.Repo) string {
 	return "/api/v1/repos/" + url.PathEscape(repo.Owner) + "/" + url.PathEscape(repo.Name)
 }
 
 // docFile is path's content and blob sha on repo's master; present false
 // when there is no such file.
-func (c *Console) docFile(ctx context.Context, repo factoryd.Repo, path string) (content, blob string, present bool, err error) {
+func (c *Console) docFile(ctx context.Context, repo kernel.Repo, path string) (content, blob string, present bool, err error) {
 	return c.docFileAt(ctx, repo, path, "master")
 }
 
 // docFileAt is path's content and blob sha at ref — master, or a commit
 // the door merges a stale save over; present false when there is no such
 // file at it.
-func (c *Console) docFileAt(ctx context.Context, repo factoryd.Repo, path, ref string) (content, blob string, present bool, err error) {
+func (c *Console) docFileAt(ctx context.Context, repo kernel.Repo, path, ref string) (content, blob string, present bool, err error) {
 	var file struct {
 		Content string `json:"content"`
 		SHA     string `json:"sha"`
@@ -479,7 +480,7 @@ func (c *Console) docFileAt(ctx context.Context, repo factoryd.Repo, path, ref s
 // The listing is paged by total_count, as Forgejo.WorkflowTreeEntries
 // reads it, and pages after the first ask for the commit the first
 // answered, so a commit between pages cannot drop or repeat a path.
-func (c *Console) docTree(ctx context.Context, repo factoryd.Repo) ([]string, error) {
+func (c *Console) docTree(ctx context.Context, repo kernel.Repo) ([]string, error) {
 	var paths []string
 	ref := "HEAD"
 	for page := 1; ; page++ {
@@ -641,7 +642,7 @@ func readTextDocument(label string, data []byte, from, to int, find string, rege
 // console (roadmap 277, the 2026-10-15 plan, item 4). project is the
 // repository of the project the write belongs to.
 func (c *Console) docWritten(ctx context.Context, a actor, project, path, hash, commit string) {
-	c.event(context.WithoutCancel(ctx), factoryd.Event{Repository: project, Kind: factoryd.EventDocWritten,
+	c.event(context.WithoutCancel(ctx), kernel.Event{Repository: project, Kind: factoryd.EventDocWritten,
 		Actor: a.approver(), Via: a.via, Detail: map[string]any{"path": path, "hash": hash, "commit": commit}})
 }
 

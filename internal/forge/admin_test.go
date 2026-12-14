@@ -59,7 +59,7 @@ func TestAdminEnsureRepo(t *testing.T) {
 	if c, err := fg.AdminEnsureRepo(ctx, a, appRepo); err != nil || c != kube.Unchanged {
 		t.Errorf("again: %v %v", c, err)
 	}
-	if _, err := fg.AdminEnsureRepo(ctx, a, factoryd.Repo{Owner: "noorg", Name: "app"}); !errors.Is(err, kernel.ErrNotFound) {
+	if _, err := fg.AdminEnsureRepo(ctx, a, kernel.Repo{Owner: "noorg", Name: "app"}); !errors.Is(err, kernel.ErrNotFound) {
 		t.Errorf("an organisation that is not there: %v", err)
 	}
 }
@@ -118,7 +118,7 @@ func TestMainAsDefault(t *testing.T) {
 	create("trunk", `{"name":"trunk","private":true,"auto_init":true,"default_branch":"master"}`)
 	create("empty", `{"name":"empty","private":true,"default_branch":"master"}`)
 
-	trunk := factoryd.Repo{Owner: "acme", Name: "trunk"}
+	trunk := kernel.Repo{Owner: "acme", Name: "trunk"}
 	if ok, err := fg.MainAsDefault(ctx, trunk); err != nil || !ok {
 		t.Fatalf("trunk: %v %v", ok, err)
 	}
@@ -130,13 +130,13 @@ func TestMainAsDefault(t *testing.T) {
 	}
 
 	f.Reset()
-	if ok, err := fg.MainAsDefault(ctx, factoryd.Repo{Owner: "acme", Name: "empty"}); err != nil || ok {
+	if ok, err := fg.MainAsDefault(ctx, kernel.Repo{Owner: "acme", Name: "empty"}); err != nil || ok {
 		t.Errorf("empty: %v %v", ok, err)
 	}
 	if got := f.Calls(); len(got) != 0 {
 		t.Errorf("an empty repository was changed: %q", got)
 	}
-	if _, err := fg.MainAsDefault(ctx, factoryd.Repo{Owner: "acme", Name: "none"}); !errors.Is(err, kernel.ErrNotFound) {
+	if _, err := fg.MainAsDefault(ctx, kernel.Repo{Owner: "acme", Name: "none"}); !errors.Is(err, kernel.ErrNotFound) {
 		t.Errorf("a repository that is not there: %v", err)
 	}
 }
@@ -250,7 +250,7 @@ func TestAdminTokensAreMintedAsTheUser(t *testing.T) {
 	if err != nil || len(first) != 40 {
 		t.Fatalf("mint %q %v", first, err)
 	}
-	if _, err := fg.AdminMintToken(ctx, a, "ci-app", "scoped", []string{"read:repository"}, []factoryd.Repo{appRepo, {Owner: "acme", Name: "lib"}}); err != nil {
+	if _, err := fg.AdminMintToken(ctx, a, "ci-app", "scoped", []string{"read:repository"}, []kernel.Repo{appRepo, {Owner: "acme", Name: "lib"}}); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := fg.AdminTokenNames(ctx, a, "ci-app"); !slices.Equal(got, []string{"push", "scoped"}) {
@@ -290,7 +290,7 @@ func TestAdminMintTokenRefusals(t *testing.T) {
 	f, fg := newForge(t)
 	ctx := context.Background()
 	f.AddUser("ci-app", "pw")
-	if _, err := fg.AdminMintToken(ctx, adminAuth(f), "ci-app", "t", []string{"read:repository"}, []factoryd.Repo{{Owner: "acme", Name: "gone"}}); !errors.Is(err, kernel.ErrNotFound) {
+	if _, err := fg.AdminMintToken(ctx, adminAuth(f), "ci-app", "t", []string{"read:repository"}, []kernel.Repo{{Owner: "acme", Name: "gone"}}); !errors.Is(err, kernel.ErrNotFound) {
 		t.Errorf("a repository that is not there: %v", err)
 	}
 	if _, err := fg.AdminMintToken(ctx, factoryd.AdminAuth{User: f.BotUser, Password: f.BotPassword}, "ci-app", "t", nil, nil); !errors.Is(err, kube.ErrRefused) {

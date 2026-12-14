@@ -13,7 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
-var sfr = factoryd.Repo{Owner: "sf", Name: "r"}
+var sfr = kernel.Repo{Owner: "sf", Name: "r"}
 
 // A pull request opens from a branch of the repository itself, reads back
 // with its numbers, branches and body, and lists as open.

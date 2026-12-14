@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 )
@@ -73,9 +74,9 @@ func TestAnEventIsStoredOnceAndAStatusChangeLeavesOneRow(t *testing.T) {
 	s := newStore(t)
 	bus := factoryd.NewEventBus()
 	s.SetBus(bus)
-	ch := make(chan factoryd.Event, 16)
+	ch := make(chan kernel.Event, 16)
 	defer bus.Subscribe(repo, ch)()
-	answer := factoryd.Event{Repository: repo, TaskID: "t-1", Kind: factoryd.EventQuestionAnswered, Actor: "alice", Via: factoryd.ViaButton,
+	answer := kernel.Event{Repository: repo, TaskID: "t-1", Kind: factoryd.EventQuestionAnswered, Actor: "alice", Via: factoryd.ViaButton,
 		Detail: map[string]any{"comment": int64(7)}}
 	id, err := s.Record(ctx, answer)
 	if err != nil || id == 0 {
@@ -88,7 +89,7 @@ func TestAnEventIsStoredOnceAndAStatusChangeLeavesOneRow(t *testing.T) {
 	if again, err := s.Record(ctx, answer); again != 0 || err != nil {
 		t.Fatalf("the same answer again = %d, %v; want 0 and no error", again, err)
 	}
-	if err := s.CreateTask(ctx, factoryd.Task{ID: "t-s", Repository: repo, IssueNumber: 7, Kind: "agent", Status: "queued", BudgetEUR: 1, Track: "direct"}); err != nil {
+	if err := s.CreateTask(ctx, kernel.Task{ID: "t-s", Repository: repo, IssueNumber: 7, Kind: "agent", Status: "queued", BudgetEUR: 1, Track: "direct"}); err != nil {
 		t.Fatal(err)
 	}
 	rows := func() int {
@@ -127,11 +128,11 @@ func TestAnEventIsStoredOnceAndAStatusChangeLeavesOneRow(t *testing.T) {
 func TestAFundedCardRaisesAndRecordsOrNothing(t *testing.T) {
 	ctx := context.Background()
 	s := newStore(t)
-	if err := s.CreateTask(ctx, factoryd.Task{ID: "t-c", BudgetEUR: 2, Status: "waiting-human", Repository: repo, IssueNumber: 7, Track: "direct"}); err != nil {
+	if err := s.CreateTask(ctx, kernel.Task{ID: "t-c", BudgetEUR: 2, Status: "waiting-human", Repository: repo, IssueNumber: 7, Track: "direct"}); err != nil {
 		t.Fatal(err)
 	}
-	fund := func() factoryd.Event {
-		return factoryd.Event{Repository: repo, TaskID: "t-c", IssueNumber: 7, Kind: factoryd.EventCardFunded, Actor: "alice", Via: factoryd.ViaChat, Detail: map[string]any{"reason": "go"}}
+	fund := func() kernel.Event {
+		return kernel.Event{Repository: repo, TaskID: "t-c", IssueNumber: 7, Kind: factoryd.EventCardFunded, Actor: "alice", Via: factoryd.ViaChat, Detail: map[string]any{"reason": "go"}}
 	}
 	from, to, err := s.FundCard(ctx, "t-c", 0.5, 0, fund())
 	if err != nil || from != 2 || to != 2.5 {
@@ -181,12 +182,12 @@ func TestAFundedCardRaisesAndRecordsOrNothing(t *testing.T) {
 // stalls the factory's writes.
 func TestASlowSubscriberIsDroppedAlone(t *testing.T) {
 	b := factoryd.NewEventBus()
-	full, roomy, other := make(chan factoryd.Event, 1), make(chan factoryd.Event, 2), make(chan factoryd.Event, 1)
+	full, roomy, other := make(chan kernel.Event, 1), make(chan kernel.Event, 2), make(chan kernel.Event, 1)
 	cancelFull := b.Subscribe("sf/r", full)
 	defer b.Subscribe("sf/r", roomy)()
 	defer b.Subscribe("sf/other", other)()
-	b.Publish(factoryd.Event{ID: 1, Repository: "sf/r"})
-	b.Publish(factoryd.Event{ID: 2, Repository: "sf/r"})
+	b.Publish(kernel.Event{ID: 1, Repository: "sf/r"})
+	b.Publish(kernel.Event{ID: 2, Repository: "sf/r"})
 	if e, ok := <-full; !ok || e.ID != 1 {
 		t.Fatalf("the full subscriber's first read = %d, %v; want event 1", e.ID, ok)
 	}

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -16,7 +17,7 @@ import (
 // integration card.
 func g2Plan(t *testing.T, r *rig, key, source string) {
 	t.Helper()
-	if err := r.pg.CreateTask(t.Context(), factoryd.Task{ID: "t-plan", Kind: "agent", Track: "direct", Status: "done", Repository: repoFull, Objective: "the plan", Source: "api", BudgetEUR: 5}); err != nil {
+	if err := r.pg.CreateTask(t.Context(), kernel.Task{ID: "t-plan", Kind: "agent", Track: "direct", Status: "done", Repository: repoFull, Objective: "the plan", Source: "api", BudgetEUR: 5}); err != nil {
 		t.Fatal(err)
 	}
 	plan := factoryd.Plan{
@@ -35,7 +36,7 @@ func g2Plan(t *testing.T, r *rig, key, source string) {
 	if _, err := r.pg.AddPlanRevision(context.Background(), "t-plan", b, "s1"); err != nil {
 		t.Fatal(err)
 	}
-	r.card(func(task *factoryd.Task) {
+	r.card(func(task *kernel.Task) {
 		task.Source, task.Parent, task.PlanKey, task.PlanRevision = source, "t-plan", key, 1
 	})
 }
@@ -111,7 +112,7 @@ func TestGatePolicyTakesThePinAndTheReviewTheVersionInForce(t *testing.T) {
 func TestAMergeRefusesAPlanRevisionThatDropsTheCard(t *testing.T) {
 	r := newRig(t, nil)
 	g2Green(r)
-	if err := r.pg.CreateTask(t.Context(), factoryd.Task{ID: "t-plan", Kind: "agent", Track: "direct", Status: "done", Repository: repoFull, Objective: "the plan", Source: "api", BudgetEUR: 5}); err != nil {
+	if err := r.pg.CreateTask(t.Context(), kernel.Task{ID: "t-plan", Kind: "agent", Track: "direct", Status: "done", Repository: repoFull, Objective: "the plan", Source: "api", BudgetEUR: 5}); err != nil {
 		t.Fatal(err)
 	}
 	for i, rev := range []string{
@@ -123,7 +124,7 @@ func TestAMergeRefusesAPlanRevisionThatDropsTheCard(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	r.card(func(task *factoryd.Task) {
+	r.card(func(task *kernel.Task) {
 		task.Source, task.Parent, task.PlanKey, task.PlanRevision = factoryd.SourcePlan, "t-plan", "ui", 2
 	})
 	res, err := g2Merge(t, r, "sebastian")
@@ -138,7 +139,7 @@ func TestAMergeRefusesAPlanRevisionThatDropsTheCard(t *testing.T) {
 func TestAMergeKeepsADeltaCardANewerRevisionDropsNot(t *testing.T) {
 	r := newRig(t, nil)
 	g2Green(r)
-	if err := r.pg.CreateTask(t.Context(), factoryd.Task{ID: "t-plan", Kind: "agent", Track: "direct", Status: "done", Repository: repoFull, Objective: "the plan", Source: "api", BudgetEUR: 5}); err != nil {
+	if err := r.pg.CreateTask(t.Context(), kernel.Task{ID: "t-plan", Kind: "agent", Track: "direct", Status: "done", Repository: repoFull, Objective: "the plan", Source: "api", BudgetEUR: 5}); err != nil {
 		t.Fatal(err)
 	}
 	for i, rev := range []string{
@@ -149,7 +150,7 @@ func TestAMergeKeepsADeltaCardANewerRevisionDropsNot(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	r.card(func(task *factoryd.Task) {
+	r.card(func(task *kernel.Task) {
 		task.Source, task.Parent, task.PlanKey, task.PlanRevision = factoryd.SourcePlan, "t-plan", "d1", 1
 	})
 	res, err := g2Merge(t, r, "sebastian")

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // A revision whose cards form a cycle files none. The refusal is commented once
@@ -106,7 +107,7 @@ func TestRequestPlanAnswersAnIdenticalRefilesConfirmationItself(t *testing.T) {
 			if len(qs) != 1 || qs[0].Kind != factoryd.QuestionConfirmation || len(asked) != 1 || asked[0].Detail["kind"] != factoryd.QuestionConfirmation || asked[0].Detail["revision"] != float64(6) {
 				t.Fatalf("questions %+v, asked rows %+v; want revision 6's confirmation asked", qs, asked)
 			}
-			_, poked := factoryd.PokeOf(asked[0], w.task(plan.ID), factoryd.Task{})
+			_, poked := factoryd.PokeOf(asked[0], w.task(plan.ID), kernel.Task{})
 			if !tc.same {
 				if qs[0].Decision != "" || open != 1 || poked || asked[0].Detail["settled"] != nil || len(answered) != 0 || len(ref.Filed) != 0 || ref.Comment == 0 {
 					t.Fatalf("confirmation %+v, open %d, poked %v, ask %v, answers %+v, ref %+v; want it asked, its case to climb to its face", qs[0], open, poked, asked[0].Detail, answered, ref)
@@ -152,7 +153,7 @@ func (s *planbSweepFails) SweepPlanProofs(ctx context.Context, id string) error 
 
 // planbRefileOfConfirmed is a plan task whose revision 1 a human confirmed and
 // whose revision 2 holds the same plan.
-func (w *world) planbRefileOfConfirmed() factoryd.Task {
+func (w *world) planbRefileOfConfirmed() kernel.Task {
 	plan := w.planbPlanTask("alice")
 	w.planbAdd(plan.ID, testPlan(), "sha-1")
 	w.planbAdd(plan.ID, testPlan(), "sha-2")

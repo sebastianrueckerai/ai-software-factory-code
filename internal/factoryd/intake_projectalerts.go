@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
@@ -67,7 +68,7 @@ type AlertRowReader interface {
 
 // ProjectReader finds a project row.
 type ProjectReader interface {
-	Project(ctx context.Context, name string) (Project, bool, error)
+	Project(ctx context.Context, name string) (kernel.Project, bool, error)
 }
 
 // alertsCacheFor is how long one namespace's answer serves.

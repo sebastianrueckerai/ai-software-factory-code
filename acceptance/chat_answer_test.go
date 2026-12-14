@@ -31,7 +31,7 @@ func (a *AcceptanceRig) seedAsk(t *testing.T, taskID string, issue int64, questi
 	if err != nil || !ok {
 		t.Fatalf("the seeded card %s: %v, %v", taskID, ok, err)
 	}
-	if _, err := a.Record(t.Context(), factoryd.Event{Repository: card.Repository, TaskID: taskID, IssueNumber: issue,
+	if _, err := a.Record(t.Context(), kernel.Event{Repository: card.Repository, TaskID: taskID, IssueNumber: issue,
 		Kind: factoryd.EventQuestionAsked, Actor: "the factory",
 		Detail: map[string]any{"question": question}}); err != nil {
 		t.Fatal(err)
@@ -71,7 +71,7 @@ func (a *AcceptanceRig) SeedChoiceCase(t *testing.T, question string, choices []
 	t.Helper()
 	const taskID = "t-h"
 	a.mu.Lock()
-	a.tasks = append(a.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: taskID, Kind: "human", Status: "waiting-human",
+	a.tasks = append(a.tasks, factoryd.BoardTask{Task: kernel.Task{ID: taskID, Kind: "human", Status: "waiting-human",
 		Repository: "sf/code", IssueNumber: 21, Objective: question},
 		Question: &factoryd.HumanQuestion{Ask: question, Choices: choices}})
 	a.caseNext++
@@ -137,9 +137,9 @@ func (a *AcceptanceRig) StepsOf(t *testing.T, caseID int64) []factoryd.CaseStep 
 // AskRows reads the question rows asked of taskID (Events of kind
 // EventQuestionAsked): the asks an answer answers, and the read whose
 // count proves the expiry filed no identical ask again.
-func (a *AcceptanceRig) AskRows(t *testing.T, taskID string) []factoryd.Event {
+func (a *AcceptanceRig) AskRows(t *testing.T, taskID string) []kernel.Event {
 	t.Helper()
-	var rows []factoryd.Event
+	var rows []kernel.Event
 	for _, e := range a.Events() {
 		if e.TaskID == taskID && e.Kind == factoryd.EventQuestionAsked {
 			rows = append(rows, e)
@@ -188,7 +188,7 @@ func TestBoardAnswerRidesOneMapping(t *testing.T) {
 	if len(acted) != 1 || acted[0].TaskID != taskID || acted[0].CaseID != k.ID || acted[0].By != "sebastian" {
 		t.Fatalf("Act took %+v, want the board press as sebastian on the card's case", acted)
 	}
-	var answered []factoryd.Event
+	var answered []kernel.Event
 	for _, e := range r.Events() {
 		if e.Kind == factoryd.EventQuestionAnswered {
 			answered = append(answered, e)
@@ -245,7 +245,7 @@ func TestChatAnswerSettlesRungCase(t *testing.T) {
 	if in.Res.Action != factoryd.ActContinue || in.Res.Note != "Go on" {
 		t.Fatalf("the answer's resolution = %+v, want continue with the member's words", in.Res)
 	}
-	var answered []factoryd.Event
+	var answered []kernel.Event
 	for _, e := range r.Events() {
 		if e.Kind == factoryd.EventQuestionAnswered {
 			answered = append(answered, e)
@@ -273,7 +273,7 @@ func TestChatAnswerSettlesChoiceCase(t *testing.T) {
 	if len(acted) != 1 || acted[0].TaskID != taskID || acted[0].CaseID != k.ID || acted[0].By != "sebastian" {
 		t.Fatalf("Act took %+v, want sebastian's press on the card's case", acted)
 	}
-	var answered []factoryd.Event
+	var answered []kernel.Event
 	for _, e := range r.Events() {
 		if e.Kind == factoryd.EventQuestionAnswered {
 			answered = append(answered, e)
@@ -309,7 +309,7 @@ func TestChatAnswerSettlesTheCaseItAnswers(t *testing.T) {
 	if res := acted[0].Res; res.Action != factoryd.ActSettle || res.Args["park"] != factoryd.AnswerPark {
 		t.Fatalf("the answer's resolution = %+v, want the settle of the park", res)
 	}
-	var answered []factoryd.Event
+	var answered []kernel.Event
 	for _, e := range r.Events() {
 		if e.Kind == factoryd.EventQuestionAnswered {
 			answered = append(answered, e)

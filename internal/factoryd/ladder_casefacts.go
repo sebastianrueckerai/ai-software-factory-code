@@ -364,7 +364,7 @@ func (f *CaseFacts) atCase(c Case) {
 // read is named in Partial and leaves the answer to the human. A plan's
 // wait on its failed card lists the card as the case's one dependency, so
 // its retry and close apply as a dependent's do.
-func (r *ladder) atCaseOf(ctx context.Context, f *CaseFacts, t Task, c Case) {
+func (r *ladder) atCaseOf(ctx context.Context, f *CaseFacts, t kernel.Task, c Case) {
 	f.atCase(c)
 	f.HumanClasses = nil
 	if PlanWaitCase(c, t) {
@@ -445,19 +445,19 @@ type SiblingFact struct {
 // the next session on model, the card's own when "": its pull request,
 // stage, sessions, agent time, money and state, and none a reader of its
 // events, timeline or checks would add.
-func CardFacts(t Task, v policy.Version, model string) CaseFacts {
+func CardFacts(t kernel.Task, v policy.Version, model string) CaseFacts {
 	_, project, _ := v.ProjectOf(t.Repository)
-	f := CaseFacts{PR: t.PRNumber, PROpen: t.PRNumber > 0 && t.Status != "merged" && !Final(t.Status), Stage: t.Gate,
+	f := CaseFacts{PR: t.PRNumber, PROpen: t.PRNumber > 0 && t.Status != "merged" && !kernel.Final(t.Status), Stage: t.Gate,
 		Attempts: t.Usage.Attempts, SessionCap: SessionCap(t, v.Document.Limits.Sessions) + t.Usage.SessionsAdded(),
 		AgentTimeS: t.Usage.AgentTime.Seconds(), Model: sessionModel(v.Document, t, cmp.Or(model, t.ModelAlias)),
 		BudgetEUR: t.BudgetEUR, SpentEUR: t.EnforcedSpent(), LeftEUR: t.Left(), ReserveEUR: v.Document.Limits.GateReserve(), CeilingEUR: cmp.Or(t.CeilingEUR, CardCeiling(v.Document, project)),
-		Planner: t.Track == policy.TrackPlan, Running: t.Status == "running", Autonomy: project.AutonomyState(), NoIssue: t.IssueNumber == 0 && t.Status == "queued" && !t.Report(), Report: t.Report(),
+		Planner: t.Track == policy.TrackPlan, Running: t.Status == "running", Autonomy: project.AutonomyState(), NoIssue: t.IssueNumber == 0 && t.Status == "queued" && !IsReport(t), Report: IsReport(t),
 		PosterGrant: t.Usage.PosterAttempts < MaxPosterAttempts, DayCapEUR: v.Document.Budget.DayEUR, MonthCapEUR: v.Document.Budget.MonthEUR,
 		SpendShare: v.Document.Limits.NoPushShare()}
 	if _, eur := v.ProjectCap(t.Repository); !math.IsInf(eur, 1) {
 		f.ProjectCapEUR = eur
 	}
-	if Final(t.Status) {
+	if kernel.Final(t.Status) {
 		f.Final = t.Status
 	}
 	if InPlan(t) {
@@ -471,7 +471,7 @@ func CardFacts(t Task, v policy.Version, model string) CaseFacts {
 // the card's last session's when model is "", and names the readers that
 // failed in Partial, their facts left zero. It fails only when ctx ends,
 // since facts read past that are no facts.
-func (r *ladder) tripFacts(ctx context.Context, t Task, head, model string) (CaseFacts, error) {
+func (r *ladder) tripFacts(ctx context.Context, t kernel.Task, head, model string) (CaseFacts, error) {
 	v := r.cfg.Policy()
 	f := CardFacts(t, v, model)
 	f.Head = head
@@ -535,7 +535,7 @@ func (r *ladder) tripFacts(ctx context.Context, t Task, head, model string) (Cas
 			// an interim commit starts no checks ([skip ci], wipMessage):
 			// its checks are none, not pending. A head whose kind cannot be
 			// read keeps them pending.
-			if repo, err := SplitRepo(t.Repository); err == nil {
+			if repo, err := kernel.SplitRepo(t.Repository); err == nil {
 				if wip, _, err := r.wipCommit(ctx, repo, f.Head); err == nil && wip {
 					f.Checks = ""
 				}
@@ -558,7 +558,7 @@ func (r *ladder) tripFacts(ctx context.Context, t Task, head, model string) (Cas
 			if f.Checks != "red" || f.Head == "" {
 				return nil
 			}
-			repo, err := SplitRepo(t.Repository)
+			repo, err := kernel.SplitRepo(t.Repository)
 			if err != nil {
 				return err
 			}
@@ -573,7 +573,7 @@ func (r *ladder) tripFacts(ctx context.Context, t Task, head, model string) (Cas
 			if !f.PROpen || f.Head == "" || pushed == "" {
 				return nil
 			}
-			repo, err := SplitRepo(t.Repository)
+			repo, err := kernel.SplitRepo(t.Repository)
 			if err != nil {
 				return err
 			}
@@ -599,7 +599,7 @@ func (r *ladder) tripFacts(ctx context.Context, t Task, head, model string) (Cas
 			return err
 		}},
 		{"criteria", func() error {
-			if !t.PlanCard() {
+			if !IsPlanCard(t) {
 				return nil
 			}
 			rev, ok, err := r.store.PlanRevision(ctx, t.Parent, 0)
@@ -664,7 +664,7 @@ func (r *ladder) tripFacts(ctx context.Context, t Task, head, model string) (Cas
 			if err != nil {
 				return err
 			}
-			if i := slices.IndexFunc(cards, Task.Held); i >= 0 {
+			if i := slices.IndexFunc(cards, kernel.Task.Held); i >= 0 {
 				f.PlanHold, err = r.holdFact(ctx, cards[i])
 			}
 			return err
@@ -736,7 +736,7 @@ func readFacts(ctx context.Context, f *CaseFacts, readers []factReader) error {
 
 // configFacts sets f's agent-time cap, its own cap and the least a
 // session needs from card t's config.
-func (r *ladder) configFacts(ctx context.Context, t Task, f *CaseFacts) error {
+func (r *ladder) configFacts(ctx context.Context, t kernel.Task, f *CaseFacts) error {
 	tc, err := r.TaskConfig(ctx, t.ID, 0)
 	if err != nil {
 		return err
@@ -748,7 +748,7 @@ func (r *ladder) configFacts(ctx context.Context, t Task, f *CaseFacts) error {
 
 // floorFacts sets f's floor of card t's next session on model, the card's
 // own when "", under v, and the cap wait the run's floor would ask.
-func (r *ladder) floorFacts(ctx context.Context, v policy.Version, t Task, model string, f *CaseFacts) error {
+func (r *ladder) floorFacts(ctx context.Context, v policy.Version, t kernel.Task, model string, f *CaseFacts) error {
 	if r.cfg.Prices == nil {
 		f.FloorEUR, f.FloorFree = v.Document.Budget.SessionFloor(f.Model != "" && r.frontier(f.Model)), true
 		return nil
@@ -781,7 +781,7 @@ func (r *ladder) floorFacts(ctx context.Context, v policy.Version, t Task, model
 
 // monthFacts sets f's MonthLeftEUR from the headroom the gateway admits
 // card t's calls against under v.
-func (r *ladder) monthFacts(ctx context.Context, v policy.Version, t Task, f *CaseFacts) error {
+func (r *ladder) monthFacts(ctx context.Context, v policy.Version, t kernel.Task, f *CaseFacts) error {
 	_, free, err := r.store.Free(ctx, capsRequest(v, t))
 	if err == nil {
 		f.MonthLeftEUR = min(free.Project, free.Month)
@@ -797,21 +797,21 @@ func (r *ladder) monthFacts(ctx context.Context, v policy.Version, t Task, f *Ca
 // after it or a planner filed a revision. A row of no sessions, no agent
 // time and no money drew nothing and is no draw. TimeDraw is the newest draw that raised
 // agent time, read the same way: the one an agent time stop weighs.
-func (f *CaseFacts) eventFacts(events []Event) {
-	word := func(e Event, k string) string { s, _ := e.Detail[k].(string); return s }
-	pushed := func(e Event) bool { return e.Kind == EventSessionPushed }
+func (f *CaseFacts) eventFacts(events []kernel.Event) {
+	word := func(e kernel.Event, k string) string { s, _ := e.Detail[k].(string); return s }
+	pushed := func(e kernel.Event) bool { return e.Kind == EventSessionPushed }
 	f.Pushed = slices.ContainsFunc(events, pushed)
-	if i := slices.IndexFunc(events, func(e Event) bool { return e.Kind == EventGateHead }); i >= 0 && f.Head == "" {
+	if i := slices.IndexFunc(events, func(e kernel.Event) bool { return e.Kind == EventGateHead }); i >= 0 && f.Head == "" {
 		f.Head = word(events[i], "head")
 	}
-	if i := slices.IndexFunc(events, func(e Event) bool {
+	if i := slices.IndexFunc(events, func(e kernel.Event) bool {
 		return e.Kind == EventModelReview && f.Head != "" && word(e, "commit") == f.Head
 	}); i >= 0 {
 		reviewed, _ := events[i].Detail["reviewed"].(bool)
 		f.ReviewApproved = reviewed && word(events[i], "verdict") == "approve"
 	}
 	drawn := func(timeOnly bool) int {
-		return slices.IndexFunc(events, func(e Event) bool {
+		return slices.IndexFunc(events, func(e kernel.Event) bool {
 			sessions, _ := toInt(e.Detail["sessions"])
 			seconds, _ := toInt(e.Detail["agent_time_s"])
 			eur, _ := e.Detail["amount_eur"].(float64)
@@ -828,7 +828,7 @@ func (f *CaseFacts) eventFacts(events []Event) {
 
 // drawFactsAt reads the draw at events[i], nil when i is none or its row
 // recorded no head and checks.
-func drawFactsAt(events []Event, i int, pushed func(Event) bool) *DrawFacts {
+func drawFactsAt(events []kernel.Event, i int, pushed func(kernel.Event) bool) *DrawFacts {
 	if i < 0 {
 		return nil
 	}
@@ -839,7 +839,7 @@ func drawFactsAt(events []Event, i int, pushed func(Event) bool) *DrawFacts {
 	}
 	from, _ := toInt(events[i].Detail["from_sessions"])
 	d := &DrawFacts{At: events[i].At, Head: head, Checks: checks, FromSessions: from, Pushed: slices.ContainsFunc(events[:i], pushed),
-		Revised: slices.ContainsFunc(events[:i], func(e Event) bool { return e.Kind == EventPlanRevision })}
+		Revised: slices.ContainsFunc(events[:i], func(e kernel.Event) bool { return e.Kind == EventPlanRevision })}
 	switch ids := events[i].Detail["findings"].(type) {
 	case []string:
 		d.Findings = append([]string{}, ids...)
@@ -1034,7 +1034,7 @@ func (r *ladder) depFacts(ctx context.Context, id string) ([]DepFact, error) {
 	var out []DepFact
 	for _, d := range deps {
 		fact := DepFact{TaskID: d.TaskID, Issue: d.Issue, Status: d.Status}
-		if !Final(d.Status) {
+		if !kernel.Final(d.Status) {
 			dep, _, err := r.store.Task(ctx, d.TaskID)
 			if err != nil {
 				return nil, err
@@ -1059,11 +1059,11 @@ func (r *ladder) depFacts(ctx context.Context, id string) ([]DepFact, error) {
 			if err != nil {
 				return nil, err
 			}
-			if i := slices.IndexFunc(events, func(e Event) bool { return e.Kind == EventTaskEnded }); i >= 0 {
+			if i := slices.IndexFunc(events, func(e kernel.Event) bool { return e.Kind == EventTaskEnded }); i >= 0 {
 				why, _ := events[i].Detail["reason"].(string)
 				fact.Why = r.Scrub.String(why)
 			}
-			if i := slices.IndexFunc(events, func(e Event) bool { return e.Kind == EventCardCreated }); i >= 0 {
+			if i := slices.IndexFunc(events, func(e kernel.Event) bool { return e.Kind == EventCardCreated }); i >= 0 {
 				fact.RetryOf, _ = events[i].Detail["replaces"].(string)
 			}
 		}
@@ -1093,7 +1093,7 @@ func (r *ladder) depFactOf(ctx context.Context, id string) (DepFact, error) {
 	if err != nil {
 		return DepFact{}, err
 	}
-	if i := slices.IndexFunc(events, func(e Event) bool { return e.Kind == EventTaskEnded }); i >= 0 {
+	if i := slices.IndexFunc(events, func(e kernel.Event) bool { return e.Kind == EventTaskEnded }); i >= 0 {
 		why, _ := events[i].Detail["reason"].(string)
 		fact.Why = r.Scrub.String(why)
 	}
@@ -1110,7 +1110,7 @@ func (r *ladder) depFactOf(ctx context.Context, id string) (DepFact, error) {
 // FactsAtCase are the facts Act judges case c of card t on: the card's facts
 // read now, at the case's head and model, with the case's kind. c may be the
 // zero Case, an answer with none.
-func (r *ladder) FactsAtCase(ctx context.Context, t Task, c Case) (CaseFacts, error) {
+func (r *ladder) FactsAtCase(ctx context.Context, t kernel.Task, c Case) (CaseFacts, error) {
 	head, _ := c.Facts["head"].(string)
 	model, _ := c.Facts["model"].(string)
 	f, err := r.tripFacts(ctx, t, head, model)
@@ -1128,7 +1128,7 @@ var runGoneStatuses = []string{"running", "in-review", "waiting-human", "waiting
 // runGone reports whether card t is live and runs a workflow of which none
 // runs. A workflow that cannot be read is unknown: false, the error logged,
 // and nothing else is told of it.
-func (r *ladder) runGone(ctx context.Context, t Task) bool {
+func (r *ladder) runGone(ctx context.Context, t kernel.Task) bool {
 	if r.cfg.Workflows == nil || t.Kind == "human" || t.Kind == KindChat || !slices.Contains(runGoneStatuses, t.Status) {
 		return false
 	}
@@ -1144,13 +1144,13 @@ func (r *ladder) runGone(ctx context.Context, t Task) bool {
 // agent time: whole hours in hours, and one under a minute in seconds.
 func minutesWord(d time.Duration) string {
 	if d < time.Minute {
-		return plural(int(d.Round(time.Second)/time.Second), "second")
+		return textutil.Plural(int(d.Round(time.Second)/time.Second), "second", "seconds")
 	}
 	m := int(d.Round(time.Minute) / time.Minute)
 	if m%60 == 0 {
-		return plural(m/60, "hour")
+		return textutil.Plural(m/60, "hour", "hours")
 	}
-	return plural(m, "minute")
+	return textutil.Plural(m, "minute", "minutes")
 }
 
 // fundFor is the raise in EUR, rounded up to a cent, that lifts a session
@@ -1170,7 +1170,7 @@ func fundFor(need, left float64) float64 {
 // provider_refused line, refused, names a reset still ahead, which the
 // undated ladder's never does — the card of the class the policy holds t
 // under, its own repository's first; "" when no freeze holds t.
-func (r *ladder) freezeCardOf(ctx context.Context, t Task, refused lineMark, read bool) (card, none string, err error) {
+func (r *ladder) freezeCardOf(ctx context.Context, t kernel.Task, refused lineMark, read bool) (card, none string, err error) {
 	if t.Source == SourceFreezeCard {
 		if !FreezeCardHolds(t) {
 			return "", freezeEnded(t), nil
@@ -1204,13 +1204,13 @@ func (r *ladder) freezeCardOf(ctx context.Context, t Task, refused lineMark, rea
 	if err != nil {
 		return "", "", err
 	}
-	ownFirst := func(cards []Task) Task {
-		if i := slices.IndexFunc(cards, func(c Task) bool { return c.Repository == t.Repository }); i >= 0 {
+	ownFirst := func(cards []kernel.Task) kernel.Task {
+		if i := slices.IndexFunc(cards, func(c kernel.Task) bool { return c.Repository == t.Repository }); i >= 0 {
 			return cards[i]
 		}
 		return cards[0]
 	}
-	holding := slices.DeleteFunc(slices.Clone(cards), func(c Task) bool { return !FreezeCardHolds(c) })
+	holding := slices.DeleteFunc(slices.Clone(cards), func(c kernel.Task) bool { return !FreezeCardHolds(c) })
 	switch {
 	case len(holding) > 0:
 		return ownFirst(holding).ID, "", nil

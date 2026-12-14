@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -27,7 +28,7 @@ func (x *replanFx) money(budget, spent, held float64) {
 	}
 }
 
-func (x *replanFx) fundings() []factoryd.Event {
+func (x *replanFx) fundings() []kernel.Event {
 	x.t.Helper()
 	es, err := x.pg.TaskEventsOfKind(context.Background(), "p", factoryd.EventCardFunded, 10)
 	if err != nil {

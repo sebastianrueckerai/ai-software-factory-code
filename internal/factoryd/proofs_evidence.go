@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
@@ -355,8 +356,8 @@ const evidenceOutputCap = 600
 // as a verdict keeps it: its state and its description under the head's
 // commit. A head that holds no check of that name is refused, naming the
 // checks the head holds.
-func (r *proofs) checkEvidence(ctx context.Context, t Task, head, name string) (string, error) {
-	repo, err := SplitRepo(t.Repository)
+func (r *proofs) checkEvidence(ctx context.Context, t kernel.Task, head, name string) (string, error) {
+	repo, err := kernel.SplitRepo(t.Repository)
 	if err != nil {
 		return "", err
 	}
@@ -368,14 +369,14 @@ func (r *proofs) checkEvidence(ctx context.Context, t Task, head, name string) (
 	for _, s := range cs.Statuses {
 		held = append(held, s.Context)
 		if strings.EqualFold(strings.TrimSpace(s.Context), strings.TrimSpace(name)) {
-			line := fmt.Sprintf("check %q at %s: %s", s.Context, ShortSHA(head), s.State)
+			line := fmt.Sprintf("check %q at %s: %s", s.Context, textutil.ShortSHA(head), s.State)
 			if s.Description != "" {
 				line += ", " + strings.TrimSuffix(s.Description, ".")
 			}
 			return line, nil
 		}
 	}
-	return "", fmt.Errorf("the head %s holds no check named %q; its checks are %s", ShortSHA(head), name, textutil.AndList(held))
+	return "", fmt.Errorf("the head %s holds no check named %q; its checks are %s", textutil.ShortSHA(head), name, textutil.AndList(held))
 }
 
 // EvidenceRef is a ref of a clone as the reads of a verdict's file

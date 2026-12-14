@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // Panel 1, over the scripted Figures port and a real PostgreSQL store. A card that
@@ -42,7 +43,7 @@ func TestDivideConquerLineBounds(t *testing.T) {
 	accReading(t, s, "t-ok", "sf/code", "h4", 600, 100, 20, 53, accDay(8))
 	// a reading that measures nothing: no bound
 	card("t-nobound", 54)
-	accRecord(t, s, factoryd.Event{Repository: "sf/code", TaskID: "t-nobound", IssueNumber: 54, Kind: factoryd.EventGateHead,
+	accRecord(t, s, kernel.Event{Repository: "sf/code", TaskID: "t-nobound", IssueNumber: 54, Kind: factoryd.EventGateHead,
 		Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, IdentityKey: "gate_head t-nobound h5",
 		Detail: map[string]any{"gate": factoryd.GateMerge, "head": "h5", "insertions": 400, "deletions": 50}}, accDay(4))
 	// outside the window: the day before it crossed (the previous span's),

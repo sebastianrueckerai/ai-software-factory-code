@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // proofOpen is the gate_criteria entry of the opened proof group_open: red, or green with its file changed.
@@ -71,7 +72,7 @@ func TestTheDigestFlagsACriterionNoRowHolds(t *testing.T) {
 		{"sizes", factoryd.GateApproval, nil},
 	} {
 		t.Run(tc.key+" at "+tc.gate, func(t *testing.T) {
-			g := proofKeyCard(t, 40, tc.key, func(c *factoryd.Task) { c.Status, c.Gate = "in-review", tc.gate })
+			g := proofKeyCard(t, 40, tc.key, func(c *kernel.Task) { c.Status, c.Gate = "in-review", tc.gate })
 			if err := g.pg.PutCriteriaVerdicts(t.Context(), cardID, factoryd.CriteriaSourceGate, factoryd.FactoryDecider, rows); err != nil {
 				t.Fatal(err)
 			}

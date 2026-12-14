@@ -16,6 +16,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	factorygateway "github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/workflow"
@@ -73,7 +74,7 @@ func TestRetrySwitchEndsFreeze(t *testing.T) {
 
 			cards := []string{"t-retry-1", "t-retry-2"}
 			for i, id := range cards {
-				if err := r.store.CreateTask(ctx, factoryd.Task{ID: id, Status: "queued", Objective: "work through the freeze", Repository: parkRepo,
+				if err := r.store.CreateTask(ctx, kernel.Task{ID: id, Status: "queued", Objective: "work through the freeze", Repository: parkRepo,
 					Kind: "agent", Source: "api", Track: "direct", BudgetEUR: 5, IssueNumber: int64(61 + i), SHA: wipBase,
 					RequiredCapabilities: []string{policy.ClassCoder}}); err != nil {
 					t.Fatal(err)
@@ -180,7 +181,7 @@ func TestRetrySwitchEndsFreeze(t *testing.T) {
 			}
 			// the card's face names the reset it holds and both cards; a
 			// card the press closed names who pressed instead
-			freezeCard := func(what, status string, reset time.Time) factoryd.Task {
+			freezeCard := func(what, status string, reset time.Time) kernel.Task {
 				t.Helper()
 				if err := watch.Check(ctx); err != nil {
 					t.Fatal(err)
@@ -196,14 +197,14 @@ func TestRetrySwitchEndsFreeze(t *testing.T) {
 				}
 				return fc
 			}
-			pressed := func(what string, card factoryd.Task) {
+			pressed := func(what string, card kernel.Task) {
 				t.Helper()
 				if got, _, err := r.store.Task(ctx, card.ID); err != nil || got.Status != "done" || fj.patches[card.IssueNumber] != "closed" {
 					t.Errorf("%s: the freeze card = %s (issue %q), %v; want it closed at once", what, got.Status, fj.patches[card.IssueNumber], err)
 				}
 			}
 
-			var fc factoryd.Task
+			var fc kernel.Task
 			env.RegisterDelayedCallback(func() {
 				fc = freezeCard("the arm", "waiting-human", first)
 				ck, csrf = r.login(t)

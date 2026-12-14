@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -60,7 +61,7 @@ func wakeRefillRig(t *testing.T, below int) (*wakeRig, *wakeRoadmap) {
 // wakeWaiting puts one waiting card on sf/wake.
 func wakeWaiting(t *testing.T, s *factoryd.PGStore) {
 	t.Helper()
-	if err := s.InsertTask(t.Context(), factoryd.Task{ID: "t-wait", Repository: "sf/wake", Kind: "agent", Track: "direct",
+	if err := s.InsertTask(t.Context(), kernel.Task{ID: "t-wait", Repository: "sf/wake", Kind: "agent", Track: "direct",
 		Source: "webhook", Status: "queued", Objective: "b"}, ""); err != nil {
 		t.Fatal(err)
 	}

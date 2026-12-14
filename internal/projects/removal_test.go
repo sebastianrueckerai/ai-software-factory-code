@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -65,7 +65,7 @@ func TestARefusedRemovalNamesTheStateAndTouchesNothing(t *testing.T) {
 				}
 			}
 			if c.open {
-				if err := r.store.InsertTask(ctx, factoryd.Task{ID: "t-open-1", Repository: "demo-app/demo-app", Kind: "agent", Status: "running", Objective: "o", Track: "direct"}, ""); err != nil {
+				if err := r.store.InsertTask(ctx, kernel.Task{ID: "t-open-1", Repository: "demo-app/demo-app", Kind: "agent", Status: "running", Objective: "o", Track: "direct"}, ""); err != nil {
 					t.Fatal(err)
 				}
 			}

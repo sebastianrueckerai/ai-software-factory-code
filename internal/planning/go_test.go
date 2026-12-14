@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -18,7 +19,7 @@ func TestGoFilesTheWorkAsAnAgentCardOnTheDirectTrack(t *testing.T) {
 	w := newWorld(t)
 	w.runner.Routines = w.pg
 
-	w.create(factoryd.Task{ID: "t-human", Kind: "human", Status: "waiting-human", Repository: repo, IssueNumber: 7,
+	w.create(kernel.Task{ID: "t-human", Kind: "human", Status: "waiting-human", Repository: repo, IssueNumber: 7,
 		Source: factoryd.SourceWebhook, RiskClass: "standard", Author: "alice",
 		Objective: "Fix the counter\n\nThe counter skips a row.\n\n```card\ndirectories: internal/count\n```"})
 	n, err := w.runner.Go(ctx, "t-human", "sebastian")
@@ -32,9 +33,9 @@ func TestGoFilesTheWorkAsAnAgentCardOnTheDirectTrack(t *testing.T) {
 		t.Fatalf("the agent card = %+v, want alice's webhook card queued on the direct track of spec for a coder", agent)
 	}
 
-	w.create(factoryd.Task{ID: "p", Kind: "agent", Track: policy.TrackPlan, Source: factoryd.SourceWebhook, Repository: repo,
+	w.create(kernel.Task{ID: "p", Kind: "agent", Track: policy.TrackPlan, Source: factoryd.SourceWebhook, Repository: repo,
 		IssueNumber: 101, Status: "queued", Process: "spec"})
-	w.create(factoryd.Task{ID: "t-child", Kind: "human", Status: "waiting-human", Repository: repo, IssueNumber: 8,
+	w.create(kernel.Task{ID: "t-child", Kind: "human", Status: "waiting-human", Repository: repo, IssueNumber: 8,
 		Source: factoryd.SourcePlan, Parent: "p", PlanKey: "links-api", Author: "alice",
 		Objective: "Mind the plan's card\n\nIts work is a human's.\n\n```card\ndirectories: internal/links\n```"})
 	m, err := w.runner.Go(ctx, "t-child", "sebastian")
@@ -49,7 +50,7 @@ func TestGoFilesTheWorkAsAnAgentCardOnTheDirectTrack(t *testing.T) {
 		t.Fatalf("the plan's human card = %+v, want it left as it was for the close that follows", left)
 	}
 
-	w.create(factoryd.Task{ID: "t-workflow", Kind: "human", Status: "waiting-human", Repository: repo, IssueNumber: 9,
+	w.create(kernel.Task{ID: "t-workflow", Kind: "human", Status: "waiting-human", Repository: repo, IssueNumber: 9,
 		Source: factoryd.SourceWebhook, Author: "alice",
 		Objective: "Mind the workflows\n\nOnly workflow files.\n\n```card\ndirectories: .github/workflows\n```"})
 	var no factoryd.ErrNoGo

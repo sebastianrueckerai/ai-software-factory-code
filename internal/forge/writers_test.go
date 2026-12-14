@@ -58,7 +58,7 @@ func TestRepoWritersTrustsCodeWritersOnly(t *testing.T) {
 	f, c := writersForge(t)
 	f.MaxItems = 2
 	f.Reset()
-	got, err := c.RepoWriters(context.Background(), factoryd.Repo{Owner: "sf", Name: "r"}, "registrar")
+	got, err := c.RepoWriters(context.Background(), kernel.Repo{Owner: "sf", Name: "r"}, "registrar")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestRepoWritersTrustsCodeWritersOnly(t *testing.T) {
 
 func TestRepoWritersOfAnOwnerThatIsNoOrganisation(t *testing.T) {
 	_, c := writersForge(t)
-	_, err := c.RepoWriters(context.Background(), factoryd.Repo{Owner: "nobody", Name: "r"}, "registrar")
+	_, err := c.RepoWriters(context.Background(), kernel.Repo{Owner: "nobody", Name: "r"}, "registrar")
 	if !errors.Is(err, kernel.ErrNotFound) || !strings.HasPrefix(err.Error(), "forgejo writers of nobody/r: ") {
 		t.Errorf("error %v", err)
 	}
@@ -114,7 +114,7 @@ func TestRepoWritersNamesWhichReadFailed(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f, c := writersForge(t)
 			f.Fail(tc.pattern, http.StatusInternalServerError, `{"message":"boom"}`)
-			got, err := c.RepoWriters(context.Background(), factoryd.Repo{Owner: "sf", Name: "r"}, "registrar")
+			got, err := c.RepoWriters(context.Background(), kernel.Repo{Owner: "sf", Name: "r"}, "registrar")
 			if err == nil || !strings.HasPrefix(err.Error(), "forgejo writers of sf/r: ") || !strings.Contains(err.Error(), "status 500") {
 				t.Errorf("error %v", err)
 			}
@@ -128,7 +128,7 @@ func TestRepoWritersNamesWhichReadFailed(t *testing.T) {
 func TestRepoWritersFailsOnAnUnreadableAssigneeList(t *testing.T) {
 	f, c := writersForge(t)
 	f.Fail("GET /api/v1/repos/sf/r/assignees", http.StatusOK, `{"not":"a list"}`)
-	if _, err := c.RepoWriters(context.Background(), factoryd.Repo{Owner: "sf", Name: "r"}, "registrar"); err == nil {
+	if _, err := c.RepoWriters(context.Background(), kernel.Repo{Owner: "sf", Name: "r"}, "registrar"); err == nil {
 		t.Error("an assignee answer that is no list was taken")
 	}
 }
@@ -136,7 +136,7 @@ func TestRepoWritersFailsOnAnUnreadableAssigneeList(t *testing.T) {
 func TestRepoWritersFailsOnAnUnreadableTeamList(t *testing.T) {
 	f, c := writersForge(t)
 	f.Fail("GET /api/v1/orgs/sf/teams", http.StatusOK, `{"not":"a list"}`)
-	if _, err := c.RepoWriters(context.Background(), factoryd.Repo{Owner: "sf", Name: "r"}, "registrar"); err == nil ||
+	if _, err := c.RepoWriters(context.Background(), kernel.Repo{Owner: "sf", Name: "r"}, "registrar"); err == nil ||
 		!strings.HasPrefix(err.Error(), "forgejo writers of sf/r: ") {
 		t.Errorf("error %v", err)
 	}
@@ -160,7 +160,7 @@ func TestRepoWritersCountsAWriteAdminOrOwnerCodeUnit(t *testing.T) {
 		f.AddTeam("sf", forgetest.Team{Name: login, Permission: "read", IncludesAllRepositories: true,
 			UnitsMap: map[string]string{"repo.code": mode}, Members: []string{login}})
 	}
-	got, err := c.RepoWriters(context.Background(), factoryd.Repo{Owner: "sf", Name: "r"}, "registrar")
+	got, err := c.RepoWriters(context.Background(), kernel.Repo{Owner: "sf", Name: "r"}, "registrar")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +171,7 @@ func TestRepoWritersCountsAWriteAdminOrOwnerCodeUnit(t *testing.T) {
 
 func TestAccessOfAFactoryProjectUsesItsOwnTokens(t *testing.T) {
 	c := &factoryd.Forgejo{ProjectsToken: "projects-tok", Seeded: map[string]string{"forgejo-config": "config-tok"}}
-	got := c.Access(factoryd.Project{Objects: policy.ObjectsFactory, MergeToken: "own-merge", GateToken: "own-gate", ChatToken: "own-chat"})
+	got := c.Access(kernel.Project{Objects: policy.ObjectsFactory, MergeToken: "own-merge", GateToken: "own-gate", ChatToken: "own-chat"})
 	want := factoryd.ProjectAccess{Read: "own-merge", Actions: "projects-tok", Merge: "own-merge", Gate: "own-gate", Chat: "own-chat"}
 	if got != want {
 		t.Errorf("access %+v, want %+v", got, want)
@@ -185,18 +185,18 @@ func TestAccessOfASeedProjectReadsTheSeededSecretsItNames(t *testing.T) {
 	}}
 	for _, tc := range []struct {
 		name string
-		p    factoryd.Project
+		p    kernel.Project
 		want factoryd.ProjectAccess
 	}{
-		{"every token named", factoryd.Project{Objects: policy.ObjectsSeed, Tokens: policy.SeedTokens{
+		{"every token named", kernel.Project{Objects: policy.ObjectsSeed, Tokens: policy.SeedTokens{
 			Read: "forgejo-registrar", Actions: "forgejo-registrar", Merge: "forgejo-merge", Gate: "forgejo-gate", Chat: "forgejo-chat"}},
 			factoryd.ProjectAccess{Read: "registrar-tok", Actions: "registrar-tok", Merge: "merge-tok", Gate: "gate-tok", Chat: "chat-tok"}},
-		{"only some named", factoryd.Project{Objects: policy.ObjectsSeed, Tokens: policy.SeedTokens{Read: policy.SecretConfig, Chat: policy.SecretChat}},
+		{"only some named", kernel.Project{Objects: policy.ObjectsSeed, Tokens: policy.SeedTokens{Read: policy.SecretConfig, Chat: policy.SecretChat}},
 			factoryd.ProjectAccess{Read: "config-tok", Chat: "chat-tok"}},
-		{"names that are no secret", factoryd.Project{Objects: policy.ObjectsSeed, Tokens: policy.SeedTokens{
+		{"names that are no secret", kernel.Project{Objects: policy.ObjectsSeed, Tokens: policy.SeedTokens{
 			Read: "ProjectsToken", Actions: "projects-tok", Merge: "MergeToken", Gate: "GateToken", Chat: "ChatToken"}},
 			factoryd.ProjectAccess{}},
-		{"the factory's own token fields are no seed's", factoryd.Project{Objects: policy.ObjectsSeed, MergeToken: "own-merge", ChatToken: "own-chat"},
+		{"the factory's own token fields are no seed's", kernel.Project{Objects: policy.ObjectsSeed, MergeToken: "own-merge", ChatToken: "own-chat"},
 			factoryd.ProjectAccess{}},
 	} {
 		if got := c.Access(tc.p); got != tc.want {
@@ -208,7 +208,7 @@ func TestAccessOfASeedProjectReadsTheSeededSecretsItNames(t *testing.T) {
 func TestWritersOfAFactoryProjectAreItsAssignedCollaborators(t *testing.T) {
 	f, c := writersForge(t)
 	f.AddToken("own-merge", f.BotUser)
-	p := factoryd.Project{Name: "factory", Repository: "sf/r", Objects: policy.ObjectsFactory, MergeToken: "own-merge"}
+	p := kernel.Project{Name: "factory", Repository: "sf/r", Objects: policy.ObjectsFactory, MergeToken: "own-merge"}
 	f.Reset()
 	got, err := c.Writers(context.Background(), p)
 	if err != nil {
@@ -229,7 +229,7 @@ func TestWritersOfAFactoryProjectAreItsAssignedCollaborators(t *testing.T) {
 func TestWritersOfASeedProjectAreTheRepositoryWriters(t *testing.T) {
 	f, c := writersForge(t)
 	c.Seeded = map[string]string{"forgejo-registrar": "registrar"}
-	p := factoryd.Project{Name: "code", Repository: "sf/r", Objects: policy.ObjectsSeed, Tokens: policy.SeedTokens{Read: "forgejo-registrar"}}
+	p := kernel.Project{Name: "code", Repository: "sf/r", Objects: policy.ObjectsSeed, Tokens: policy.SeedTokens{Read: "forgejo-registrar"}}
 	got, err := c.Writers(context.Background(), p)
 	if err != nil {
 		t.Fatal(err)
@@ -244,7 +244,7 @@ func TestWritersOfASeedProjectAreTheRepositoryWriters(t *testing.T) {
 
 func TestWritersNeedAReadTokenAndNameWhoseFailed(t *testing.T) {
 	f, c := writersForge(t)
-	p := factoryd.Project{Name: "code", Repository: "sf/r", Objects: policy.ObjectsSeed, Tokens: policy.SeedTokens{Read: "forgejo-registrar"}}
+	p := kernel.Project{Name: "code", Repository: "sf/r", Objects: policy.ObjectsSeed, Tokens: policy.SeedTokens{Read: "forgejo-registrar"}}
 	f.Reset()
 	if _, err := c.Writers(context.Background(), p); err == nil || err.Error() != "forgejo writers of sf/r: project code has no read token" {
 		t.Errorf("error %v", err)
@@ -254,7 +254,7 @@ func TestWritersNeedAReadTokenAndNameWhoseFailed(t *testing.T) {
 	}
 	f.AddToken("own-merge", f.BotUser)
 	f.Fail("GET /api/v1/repos/sf/r/assignees", http.StatusInternalServerError, `{"message":"boom"}`)
-	fp := factoryd.Project{Name: "factory", Repository: "sf/r", Objects: policy.ObjectsFactory, MergeToken: "own-merge"}
+	fp := kernel.Project{Name: "factory", Repository: "sf/r", Objects: policy.ObjectsFactory, MergeToken: "own-merge"}
 	if _, err := c.Writers(context.Background(), fp); err == nil || !strings.HasPrefix(err.Error(), "forgejo writers of sf/r: ") ||
 		!strings.Contains(err.Error(), "status 500") {
 		t.Errorf("error %v", err)

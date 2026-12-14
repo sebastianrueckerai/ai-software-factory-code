@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // A card parked on an image wakes once the image is pinned at the key of the
@@ -15,13 +16,13 @@ func TestImagerWakesParkedCards(t *testing.T) {
 	imagerTest(t, imagerOpts{Images: imagerBothImages, Edit: imagerBothPinned}, func(r *imagerRig) {
 		t := r.T
 		merged := r.Start.Add(time.Minute)
-		r.Park(factoryd.Task{ID: "t-a"}, "browser", "chromium", &factoryd.Task{ID: "t-tool-a", Status: "merged", IssueNumber: 60, FinishedAt: &merged})
-		r.Park(factoryd.Task{ID: "t-b"}, "browser", "", nil)
-		r.Park(factoryd.Task{ID: "t-c"}, "video", "", nil)
-		r.Park(factoryd.Task{ID: "t-d"}, "browser", "chromium", &factoryd.Task{ID: "t-tool-d", Status: "closed", IssueNumber: 61, FinishedAt: &merged})
-		r.Park(factoryd.Task{ID: "t-e"}, "docs", "pandoc", &factoryd.Task{ID: "t-tool-e", Status: "done", IssueNumber: 62, FinishedAt: &merged})
-		r.Park(factoryd.Task{ID: "t-f"}, "browser", "chromium", &factoryd.Task{ID: "t-tool-f", Status: "running", IssueNumber: 63})
-		r.Park(factoryd.Task{ID: "t-g", Status: "closed"}, "browser", "", nil)
+		r.Park(kernel.Task{ID: "t-a"}, "browser", "chromium", &kernel.Task{ID: "t-tool-a", Status: "merged", IssueNumber: 60, FinishedAt: &merged})
+		r.Park(kernel.Task{ID: "t-b"}, "browser", "", nil)
+		r.Park(kernel.Task{ID: "t-c"}, "video", "", nil)
+		r.Park(kernel.Task{ID: "t-d"}, "browser", "chromium", &kernel.Task{ID: "t-tool-d", Status: "closed", IssueNumber: 61, FinishedAt: &merged})
+		r.Park(kernel.Task{ID: "t-e"}, "docs", "pandoc", &kernel.Task{ID: "t-tool-e", Status: "done", IssueNumber: 62, FinishedAt: &merged})
+		r.Park(kernel.Task{ID: "t-f"}, "browser", "chromium", &kernel.Task{ID: "t-tool-f", Status: "running", IssueNumber: 63})
+		r.Park(kernel.Task{ID: "t-g", Status: "closed"}, "browser", "", nil)
 
 		r.Pass()
 		if want := []string{"t-b image_ready browser: ", "t-d image_ready browser: #61 closed without a merge"}; !reflect.DeepEqual(r.Signals.Got(), want) {
@@ -69,7 +70,7 @@ func TestImagerWaitsForTheMergedKey(t *testing.T) {
 	imagerTest(t, imagerOpts{Images: newBrowser, Edit: imagerBothPinned}, func(r *imagerRig) {
 		t := r.T
 		merged := r.Start.Add(-time.Minute)
-		r.Park(factoryd.Task{ID: "t-a"}, "browser", "ffmpeg", &factoryd.Task{ID: "t-tool", Status: "merged", IssueNumber: 60, FinishedAt: &merged})
+		r.Park(kernel.Task{ID: "t-a"}, "browser", "ffmpeg", &kernel.Task{ID: "t-tool", Status: "merged", IssueNumber: 60, FinishedAt: &merged})
 		r.Pass()
 		if got := r.Signals.Got(); len(got) != 0 || r.Parks()["t-a"].WokenAt != nil {
 			t.Fatalf("signals %q, park %+v: want none while the pin is at the old key", got, r.Parks()["t-a"])
@@ -84,7 +85,7 @@ func TestImagerWakesAParkWhoseImageNeverBuilds(t *testing.T) {
 	imagerTest(t, imagerOpts{Images: imagerBothImages}, func(r *imagerRig) {
 		t := r.T
 		merged := r.Start.Add(-time.Minute)
-		r.Park(factoryd.Task{ID: "t-a"}, "browser", "chromium", &factoryd.Task{ID: "t-tool", Status: "merged", IssueNumber: 60, FinishedAt: &merged})
+		r.Park(kernel.Task{ID: "t-a"}, "browser", "chromium", &kernel.Task{ID: "t-tool", Status: "merged", IssueNumber: 60, FinishedAt: &merged})
 		for n := range 3 {
 			imagerAt(r, time.Duration(n)*46*time.Minute)
 			r.Pass()

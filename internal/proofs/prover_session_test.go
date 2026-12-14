@@ -8,17 +8,18 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // eventsOf are plan1's events of kind.
-func (r *rig) eventsOf(kind string) []factoryd.Event {
+func (r *rig) eventsOf(kind string) []kernel.Event {
 	r.t.Helper()
 	all, err := r.pg.TaskEvents(context.Background(), plan1, 500)
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	var out []factoryd.Event
+	var out []kernel.Event
 	for _, e := range all {
 		if e.Kind == kind {
 			out = append(out, e)
@@ -152,7 +153,7 @@ func TestAClosedPlanTakesNoFilingAndNoStore(t *testing.T) {
 	for name, closeIt := range map[string]func(r *rig){
 		"plan_closed": func(r *rig) {
 			err := r.pg.ClosePlanWithWaivers(context.Background(), plan1, "sebastian", func(context.Context) (factoryd.PlanClose, error) {
-				return factoryd.PlanClose{Closed: &factoryd.Event{TaskID: plan1, Repository: r.repo, Kind: factoryd.EventPlanClosed, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd}}, nil
+				return factoryd.PlanClose{Closed: &kernel.Event{TaskID: plan1, Repository: r.repo, Kind: factoryd.EventPlanClosed, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd}}, nil
 			})
 			if err != nil {
 				t.Fatal(err)

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
@@ -35,11 +36,11 @@ func pgStore(t *testing.T) *factoryd.PGStore {
 func merged(t *testing.T, s *factoryd.PGStore, id, repo string, pr, issue int64) {
 	t.Helper()
 	now := time.Now()
-	file(t, s, factoryd.Task{ID: id, Kind: "agent", Track: "direct", BudgetEUR: 1, Status: "merged", FinishedAt: &now,
+	file(t, s, kernel.Task{ID: id, Kind: "agent", Track: "direct", BudgetEUR: 1, Status: "merged", FinishedAt: &now,
 		Repository: repo, PRNumber: pr, IssueNumber: issue})
 }
 
-func file(t *testing.T, s *factoryd.PGStore, tk factoryd.Task) {
+func file(t *testing.T, s *factoryd.PGStore, tk kernel.Task) {
 	t.Helper()
 	if err := s.CreateTask(context.Background(), tk); err != nil {
 		t.Fatalf("CreateTask %s: %v", tk.ID, err)

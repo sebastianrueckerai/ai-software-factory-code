@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -141,7 +142,7 @@ func wakeClimbCase(t *testing.T, s *factoryd.PGStore, repository, task, problem 
 	if _, err := s.StartRungStep(ctx, factoryd.CaseStep{CaseID: c.ID, Rung: 2, Actor: factoryd.ChatUser, Outcome: factoryd.StepInProgress, DueAt: &due}); err != nil {
 		t.Fatalf("start rung 2's step: %v", err)
 	}
-	id, err := s.Record(ctx, factoryd.Event{Repository: repository, TaskID: task, Kind: factoryd.EventCaseClimbed, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd,
+	id, err := s.Record(ctx, kernel.Event{Repository: repository, TaskID: task, Kind: factoryd.EventCaseClimbed, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd,
 		Detail: map[string]any{"case_id": c.ID, "rung": 2, "kind": string(kind), "problem": problem}})
 	if err != nil {
 		t.Fatalf("record the climb: %v", err)
@@ -153,7 +154,7 @@ func wakeClimbCase(t *testing.T, s *factoryd.PGStore, repository, task, problem 
 // through via, and returns the row's id.
 func wakeMove(t *testing.T, s *factoryd.PGStore, repository, task, via string) int64 {
 	t.Helper()
-	id, err := s.Record(t.Context(), factoryd.Event{Repository: repository, TaskID: task, Kind: factoryd.EventTaskStatus, Via: via})
+	id, err := s.Record(t.Context(), kernel.Event{Repository: repository, TaskID: task, Kind: factoryd.EventTaskStatus, Via: via})
 	if err != nil {
 		t.Fatalf("record the move: %v", err)
 	}

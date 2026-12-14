@@ -9,7 +9,7 @@ import (
 
 	"golang.org/x/net/html"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // screenZone is the zone a screen's times read in until the browser reads
@@ -61,8 +61,8 @@ func escaped(text string) template.HTML {
 
 // screenLayout is the layout a screen reads m in: m's own with the zone
 // named, an RFC 3339 stamp's as a stamp to the second.
-func screenLayout(m factoryd.Moment) string {
-	if m.Layout == factoryd.LayoutRFC3339 {
+func screenLayout(m kernel.Moment) string {
+	if m.Layout == kernel.LayoutRFC3339 {
 		return momentSecond
 	}
 	return m.Layout + " MST"
@@ -77,7 +77,7 @@ type screenTime struct {
 }
 
 // screenTimes are ms as a page's script shows them.
-func screenTimes(ms factoryd.Moments) []screenTime {
+func screenTimes(ms kernel.Moments) []screenTime {
 	var out []screenTime
 	for _, m := range ms {
 		out = append(out, screenTime{m.Words(), m.At.UTC(), screenLayout(m)})
@@ -87,12 +87,12 @@ func screenTimes(ms factoryd.Moments) []screenTime {
 
 // timed is h with the words of each of ms in its text shown as its moment,
 // the longest words first; words in code stay as they are written.
-func timed(h template.HTML, ms factoryd.Moments) template.HTML {
+func timed(h template.HTML, ms kernel.Moments) template.HTML {
 	if len(ms) == 0 {
 		return h
 	}
 	pairs := make([]string, 0, 2*len(ms))
-	for _, m := range slices.SortedStableFunc(slices.Values(ms), func(a, b factoryd.Moment) int { return len(b.Words()) - len(a.Words()) }) {
+	for _, m := range slices.SortedStableFunc(slices.Values(ms), func(a, b kernel.Moment) int { return len(b.Words()) - len(a.Words()) }) {
 		pairs = append(pairs, m.Words(), string(moment(m.At, screenLayout(m))))
 	}
 	said := strings.NewReplacer(pairs...)

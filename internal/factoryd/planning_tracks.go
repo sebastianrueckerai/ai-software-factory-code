@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -60,8 +61,8 @@ func IssueTrack(names []string, tracks policy.Tracks) (track string, open bool) 
 // merge queue stands paused, and none waits for a work slot.
 var unboundSources = append([]string{SourceRoll, SourceScreening, SourceProver, SourceGroupRevert}, factoryPRSourceList...)
 
-// Unbound reports whether agent card t runs outside the work bound.
-func (t Task) Unbound() bool { return slices.Contains(unboundSources, t.Source) }
+// IsUnbound reports whether agent card t runs outside the work bound.
+func IsUnbound(t kernel.Task) bool { return slices.Contains(unboundSources, t.Source) }
 
 // slotFreeSources are the sources whose cards take no work slot: the unbound
 // ones, and the fix-forward card of a red main, which a pause of the merge
@@ -70,9 +71,9 @@ func (t Task) Unbound() bool { return slices.Contains(unboundSources, t.Source) 
 // bound, replan and the heal pass's pull.
 var slotFreeSources = append(slices.Clone(unboundSources), SourceMainFix)
 
-// TakesNoSlot reports whether agent card t is left out of the work bound's
+// IsSlotFree reports whether agent card t is left out of the work bound's
 // slots.
-func (t Task) TakesNoSlot() bool { return slices.Contains(slotFreeSources, t.Source) }
+func IsSlotFree(t kernel.Task) bool { return slices.Contains(slotFreeSources, t.Source) }
 
 // boundCards is the SQL condition of the cards the work bound covers.
 var boundCards = "kind = 'agent' AND source NOT IN ('" + strings.Join(unboundSources, "', '") + "')"
@@ -81,14 +82,14 @@ var boundCards = "kind = 'agent' AND source NOT IN ('" + strings.Join(unboundSou
 var slotCards = "kind = 'agent' AND source NOT IN ('" + strings.Join(slotFreeSources, "', '") + "')"
 
 // trackClass is the class a card on track of project p's process starts.
-func trackClass(p Project, track string) (string, bool) {
+func trackClass(p kernel.Project, track string) (string, bool) {
 	tr, ok := p.Tracks.Track(track)
 	return tr.Class, ok && tr.Class != ""
 }
 
 // errNoTrack refuses a card of project p, whose process has no direct
 // track: a project on agents none, or one whose process is not in force.
-func errNoTrack(p Project) error {
+func errNoTrack(p kernel.Project) error {
 	return fmt.Errorf("project %s follows no process with a direct track", p.Name)
 }
 
@@ -97,13 +98,13 @@ func errNoTrack(p Project) error {
 // with its class. A roll and a factory pull request's card follow no
 // process of their own: their run verifies the pull request linked to
 // them, under the work bound's exemption (FileFactoryPRTask).
-func fileEntry(p Project, t Task) (Task, error) {
+func fileEntry(p kernel.Project, t kernel.Task) (kernel.Task, error) {
 	class, ok := trackClass(p, policy.TrackDirect)
 	if !ok {
-		return Task{}, errNoTrack(p)
+		return kernel.Task{}, errNoTrack(p)
 	}
 	t.Kind, t.Status, t.Track, t.RequiredCapabilities = "agent", "queued", policy.TrackDirect, []string{class}
-	if !t.Unbound() {
+	if !IsUnbound(t) {
 		t.Process = p.Process
 	}
 	return t, nil

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -42,7 +43,7 @@ func TestAChatTaskIsFiledOncePerMonthAndNoCard(t *testing.T) {
 	if code, _, err := s.Task(ctx, other.ID); err != nil || code.Status != "running" {
 		t.Fatalf("another project's chat task = %+v, %v: want it running", code, err)
 	}
-	if err := s.CreateTask(ctx, factoryd.Task{ID: "t-card", Kind: "agent", Status: "queued", Repository: "linkshort/linkshort", IssueNumber: 4, Track: "direct"}); err != nil {
+	if err := s.CreateTask(ctx, kernel.Task{ID: "t-card", Kind: "agent", Status: "queued", Repository: "linkshort/linkshort", IssueNumber: 4, Track: "direct"}); err != nil {
 		t.Fatal(err)
 	}
 	board, err := s.BoardTasks(ctx, "linkshort/linkshort")
@@ -93,7 +94,7 @@ func TestAProjectsMonthSpendSumsItsTasksLedgerRows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, task := range []factoryd.Task{{ID: "t-card", Kind: "agent", Status: "running", Repository: "linkshort/linkshort", IssueNumber: 4, Track: "direct"},
+	for _, task := range []kernel.Task{{ID: "t-card", Kind: "agent", Status: "running", Repository: "linkshort/linkshort", IssueNumber: 4, Track: "direct"},
 		{ID: "t-other", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 4, Track: "direct"}} {
 		if err := s.CreateTask(ctx, task); err != nil {
 			t.Fatal(err)
@@ -131,7 +132,7 @@ func TestAProjectsMonthSpendCountsFromItsNewestReset(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, task := range []factoryd.Task{{ID: "t-ra", Kind: "agent", Status: "running", Repository: "a", IssueNumber: 1, Track: "direct"},
+	for _, task := range []kernel.Task{{ID: "t-ra", Kind: "agent", Status: "running", Repository: "a", IssueNumber: 1, Track: "direct"},
 		{ID: "t-rb", Kind: "agent", Status: "running", Repository: "b", IssueNumber: 1, Track: "direct"}} {
 		if err := s.CreateTask(ctx, task); err != nil {
 			t.Fatal(err)
@@ -200,7 +201,7 @@ func TestATasksSpendSinceSumsItsLaterLedgerRows(t *testing.T) {
 func TestTheMonthSpendHitIsARefusedProjectCapOfTheMonth(t *testing.T) {
 	s, ctx := chatStoreOf(t, "chat"), context.Background()
 	oct := time.Date(2026, 10, 11, 9, 0, 0, 0, time.UTC)
-	for _, task := range []factoryd.Task{{ID: "t-a", Kind: "agent", Status: "running", Repository: "a/a", IssueNumber: 1, Track: "direct"},
+	for _, task := range []kernel.Task{{ID: "t-a", Kind: "agent", Status: "running", Repository: "a/a", IssueNumber: 1, Track: "direct"},
 		{ID: "t-b", Kind: "agent", Status: "running", Repository: "b/b", IssueNumber: 1, Track: "direct"}} {
 		if err := s.CreateTask(ctx, task); err != nil {
 			t.Fatal(err)

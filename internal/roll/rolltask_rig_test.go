@@ -15,6 +15,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
@@ -23,6 +24,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registrytest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 const (
@@ -254,7 +256,7 @@ func newRtWorld(t *testing.T) *rtWorld {
 	tl := &factoryd.Timeline{Objects: &objects.S3{Endpoint: o.URL, Region: o.Region, Bucket: o.Bucket, AccessKey: o.AccessKey, SecretKey: o.SecretKey, HTTP: o.Client()}, Store: pg, Events: pg}
 	w.wf = &rtWorkflows{}
 	w.store = &rtStore{PGStore: pg}
-	own, _ := factoryd.SplitRepo(rtCode)
+	own, _ := kernel.SplitRepo(rtCode)
 	w.roller = &factoryd.Roller{
 		Forgejo: w.fj, Store: w.store, Workflows: w.wf, Timeline: tl, Repo: own, Token: "projects-tok",
 		Registry:   &factoryd.Registry{BaseURL: w.reg.URL, User: w.reg.User, Password: w.reg.Password},
@@ -305,7 +307,7 @@ func (w *rtWorld) push(message string, files map[string]string, status string, g
 // main CI does for each push.
 func (w *rtWorld) publishCommit(sha string, pins rtPins) {
 	w.t.Helper()
-	w.publish(factoryd.ShortSHA(sha), pins, rtImages...)
+	w.publish(textutil.ShortSHA(sha), pins, rtImages...)
 }
 
 // logged is what the roller logged.

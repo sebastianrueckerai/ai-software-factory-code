@@ -10,6 +10,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 )
 
@@ -20,7 +21,7 @@ import (
 // leaves the session's record and the task's timeline behind.
 func TestASessionPushesItsWorkInItsOwnSandbox(t *testing.T) {
 	w := newWorld(t)
-	w.task(factoryd.Task{ID: "t1", Status: "running", Objective: "add a README line",
+	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "add a README line",
 		Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
 	logs := envLine(harness.Event{Kind: harness.EventFileChange, Detail: map[string]any{"path": "README.md"}}) + "\n" +
 		pushAskLine("c0ffee", 1) + "\n" + pushedLine("t1", "c0ffee") + "\n" +

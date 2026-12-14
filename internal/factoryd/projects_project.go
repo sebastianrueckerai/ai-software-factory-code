@@ -3,8 +3,6 @@ package factoryd
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
-	"crypto/subtle"
 	"database/sql"
 	"encoding/hex"
 	"fmt"
@@ -16,132 +14,17 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
-
-// Project is a repository the factory works on, the namespaces it deploys
-// into and its settings: its file projects/<name>.yaml in the
-// configuration joined with its row, which keeps what
-// registration minted. objects factory makes the project its own Forgejo
-// organisation <name>/<name> whose Forgejo and cluster
-// objects factoryd keeps; objects seed leaves them to the
-// infra repository and the seed, and factoryd only reads.
-type Project struct {
-	Name         string
-	Repository   string // owner/name
-	MergeRule    string // auto | human
-	Objects      string // factory | seed
-	Agents       string // coder | none
-	Notify       []string
-	Namespaces   []string
-	Environments []Environment
-	Quota        policy.Quota
-	// Secrets are "secret/key" entries: each namespace gets the secret with
-	// a random value for the key when it is missing.
-	Secrets []string
-	// Egress are the host names outside the cluster its namespaces reach
-	// on 443.
-	Egress []string
-	// Envelope is the file's envelope and standing block, else the policy's.
-	Envelope policy.Envelope
-	// Budget is the file's budget block; nil without one.
-	Budget *policy.ProjectBudget
-	// CacheGiB is the cap of each of its two caches.
-	CacheGiB int
-	// CI sizes the runner pods of its CI jobs; nil for the default size.
-	CI *policy.CIConfig
-	// Tokens name a seed project's seeded secrets.
-	Tokens policy.SeedTokens
-	// Process names the process the project's cards follow and Tracks are
-	// its tracks, both in the version in force; "" and none on agents none.
-	Process string
-	Tracks  policy.Tracks
-	// Template names the template registration seeds an empty repository
-	// with; TemplateFiles are its files in the same configuration version.
-	Template      string
-	TemplateFiles map[string]string
-	// Images are the file's image pins by name.
-	Images map[string]policy.ImagePin
-	// Companions are the repositories the project reads beside its own, as
-	// its file declares them.
-	Companions []policy.Companion
-	// File is whether the configuration holds projects/<name>.yaml: a row
-	// without one is kept for its tokens and nothing acts on it.
-	File      bool
-	CreatedAt time.Time
-	UpdatedAt time.Time
-	// ReadyAt is when a reconcile first found every object in place; zero:
-	// not yet.
-	ReadyAt time.Time
-
-	// ReadTokenHash and HookSecretHash are sha256 hex of FACTORY_READ_TOKEN
-	// and of the webhook secret last set. The tokens registration
-	// mints, never shown: ci-<name>'s read:package (PullToken, the image
-	// pull secret), factory-projects' read:repository limited to the
-	// repository (GitToken, Flux's source), factory-merge's
-	// write:repository limited to it (MergeToken, the merge),
-	// factory-gate's (GateToken, the merge gate's approval) and
-	// factory-chat's write:repository and write:issue limited to it
-	// (ChatToken, the project agent's turns no member started).
-	ReadTokenHash  string
-	HookSecretHash string
-	// HostKeyHash is sha256 hex of the FACTORY_SSH_HOST_KEY secret set;
-	// StagingHash of STAGING_URL and STAGING_SECRETS.
-	HostKeyHash string
-	StagingHash string
-	PullToken   string
-	GitToken    string
-	MergeToken  string
-	GateToken   string
-	ChatToken   string
-}
-
-// Minted reports whether registration has run: the organisation, the
-// repository and the tokens exist.
-func (p Project) Minted() bool { return p.GitToken != "" }
-
-// Active reports whether factoryd works on the project's repository: it
-// has a file, and a factory project's registration has run.
-func (p Project) Active() bool {
-	return p.File && (p.Objects == policy.ObjectsSeed || p.Minted())
-}
-
-// Coder reports whether agent tasks run on the project.
-func (p Project) Coder() bool { return p.Active() && p.Agents == policy.AgentsCoder }
-
-// CIUser is the project's own CI user, member of its organisation only
-// with package write.
-func (p Project) CIUser() string { return "ci-" + p.Name }
-
-// Environment is one Flux Kustomization of a project.
-type Environment = policy.Environment
-
-// StagingPath is the environment a template's main CI rolls and
-// smoke-tests (templates/ts-go/.forgejo/workflows/ci.yml).
-const StagingPath = "deploy/staging"
-
-// Staging is the project's environment at StagingPath.
-func (p Project) Staging() (Environment, bool) {
-	i := slices.IndexFunc(p.Environments, func(e Environment) bool { return e.Path == StagingPath })
-	if i < 0 {
-		return Environment{}, false
-	}
-	return p.Environments[i], true
-}
-
-// Repo is the project's repository.
-func (p Project) Repo() Repo {
-	owner, name, _ := strings.Cut(p.Repository, "/")
-	return Repo{Owner: owner, Name: name}
-}
 
 var dnsLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
 // projectsOf joins the rows with version v's project files: a file's
 // settings over its row's tokens (a file without a row has none yet), and
 // a row without a file marked so, by name.
-func projectsOf(rows []Project, v policy.Version) []Project {
-	byName := map[string]Project{}
+func projectsOf(rows []kernel.Project, v policy.Version) []kernel.Project {
+	byName := map[string]kernel.Project{}
 	for _, r := range rows {
 		byName[r.Name] = r
 	}
@@ -159,17 +42,8 @@ func projectsOf(rows []Project, v policy.Version) []Project {
 		byName[name] = p
 	}
 	out := slices.Collect(maps.Values(byName))
-	slices.SortFunc(out, func(a, b Project) int { return strings.Compare(a.Name, b.Name) })
+	slices.SortFunc(out, func(a, b kernel.Project) int { return strings.Compare(a.Name, b.Name) })
 	return out
-}
-
-// NotifyOrApprovers is who the project's pings go to: its notify list,
-// else its approvers.
-func (p Project) NotifyOrApprovers(approvers []string) []string {
-	if len(p.Notify) > 0 {
-		return p.Notify
-	}
-	return approvers
 }
 
 // NewReadToken is a fresh FACTORY_READ_TOKEN and the hash the row keeps.
@@ -179,22 +53,7 @@ func NewReadToken() (token, hash string) {
 		panic(err) // crypto/rand never fails on Linux
 	}
 	token = hex.EncodeToString(b)
-	return token, HashToken(token)
-}
-
-// HashToken is the stored form of a bearer token.
-func HashToken(token string) string {
-	sum := sha256.Sum256([]byte(token))
-	return hex.EncodeToString(sum[:])
-}
-
-// ReadTokenMatches compares a presented bearer against the stored hash in
-// constant time; an empty stored hash matches nothing.
-func (p Project) ReadTokenMatches(token string) bool {
-	if p.ReadTokenHash == "" || token == "" {
-		return false
-	}
-	return subtle.ConstantTimeCompare([]byte(HashToken(token)), []byte(p.ReadTokenHash)) == 1
+	return token, kernel.HashToken(token)
 }
 
 // ResourceQuotaHard is the quota's ResourceQuota: CPU and memory bound
@@ -215,11 +74,11 @@ func ResourceQuotaHard(q policy.Quota) map[string]any {
 // PGStore answers to it; a test may give a Registrar both this and
 // ProjectStore in one Store.
 type FactoryPRCardStore interface {
-	CreateTask(ctx context.Context, t Task) error
-	CreateHumanCard(ctx context.Context, t Task, ask HumanAsk) (Task, bool, error)
+	CreateTask(ctx context.Context, t kernel.Task) error
+	CreateHumanCard(ctx context.Context, t kernel.Task, ask HumanAsk) (kernel.Task, bool, error)
 	// TasksByPR are the cards whose rows link pull request number on
 	// repository, newest first; none means the pull request has none yet.
-	TasksByPR(ctx context.Context, repository string, number int64) ([]Task, error)
+	TasksByPR(ctx context.Context, repository string, number int64) ([]kernel.Task, error)
 	// ReachedReview reports whether task id ever moved to in-review: its
 	// pull request reached the gates.
 	ReachedReview(ctx context.Context, id string) (bool, error)
@@ -227,14 +86,14 @@ type FactoryPRCardStore interface {
 	IntakeEvents(ctx context.Context, taskID string) ([]IntakeEvent, error)
 	ConfirmFactoryClose(ctx context.Context, taskID string, issue int64) error
 	// a project without agents gets a human card (FileFactoryPRTask)
-	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (Task, bool, error)
+	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
 }
 
 // ProjectStore is the projects: the configuration's files joined with
 // the projects table.
 type ProjectStore interface {
-	Projects(ctx context.Context) ([]Project, error)
-	Project(ctx context.Context, name string) (Project, bool, error)
+	Projects(ctx context.Context) ([]kernel.Project, error)
+	Project(ctx context.Context, name string) (kernel.Project, bool, error)
 	// EnsureProjectRows inserts a row for each name that has none and
 	// returns the names it inserted.
 	EnsureProjectRows(ctx context.Context, names []string) ([]string, error)
@@ -254,7 +113,7 @@ type ProjectStore interface {
 // ProjectTasks are every card of repository, open and ended, oldest
 // first: remove-project refuses while one is open and names their tasks'
 // LiteLLM keys.
-func (s *projectsStore) ProjectTasks(ctx context.Context, repository string) ([]Task, error) {
+func (s *projectsStore) ProjectTasks(ctx context.Context, repository string) ([]kernel.Task, error) {
 	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks WHERE repository = $1 ORDER BY created_at, id`, repository)
 }
 
@@ -295,9 +154,9 @@ func (s *projectsStore) EndProjectWork(ctx context.Context, repository, reason s
 		AND NOT EXISTS (SELECT 1 FROM events WHERE task_id = t.id AND kind = $2)`, repository, EventPlanClosed).Scan(pgtype.NewMap().SQLScanner(&w.Plans)); err != nil {
 		return w, err
 	}
-	var closed []Event
+	var closed []kernel.Event
 	for _, id := range w.Plans {
-		e, _, err := s.insertEvent(ctx, tx, Event{Repository: repository, TaskID: id, Kind: EventPlanClosed,
+		e, _, err := s.insertEvent(ctx, tx, kernel.Event{Repository: repository, TaskID: id, Kind: EventPlanClosed,
 			Actor: FactoryDecider, Via: ViaFactoryd, Detail: map[string]any{"criteria": 0, "reason": reason}})
 		if err != nil {
 			return w, err
@@ -382,7 +241,7 @@ const projectColumns = `name, read_token_hash, hook_secret_hash, host_key_hash, 
 
 // Projects are the current configuration's projects with their rows, and
 // the rows no file names.
-func (s *projectsStore) Projects(ctx context.Context) ([]Project, error) {
+func (s *projectsStore) Projects(ctx context.Context) ([]kernel.Project, error) {
 	v, _, err := s.CurrentPolicy(ctx)
 	if err != nil {
 		return nil, err
@@ -392,9 +251,9 @@ func (s *projectsStore) Projects(ctx context.Context) ([]Project, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	var ps []Project
+	var ps []kernel.Project
 	for rows.Next() {
-		var p Project
+		var p kernel.Project
 		var ready sql.NullTime
 		if err := rows.Scan(&p.Name, &p.ReadTokenHash, &p.HookSecretHash, &p.HostKeyHash, &p.StagingHash, &p.PullToken, &p.GitToken, &p.MergeToken, &p.GateToken, &p.ChatToken,
 			&p.CreatedAt, &p.UpdatedAt, &ready); err != nil {
@@ -409,26 +268,26 @@ func (s *projectsStore) Projects(ctx context.Context) ([]Project, error) {
 	return projectsOf(ps, v), nil
 }
 
-func (s *projectsStore) Project(ctx context.Context, name string) (Project, bool, error) {
-	return findProject(ctx, s, func(p Project) bool { return p.Name == name })
+func (s *projectsStore) Project(ctx context.Context, name string) (kernel.Project, bool, error) {
+	return findProject(ctx, s, func(p kernel.Project) bool { return p.Name == name })
 }
 
 // ProjectByRepository is the project whose file names repository.
-func (s *projectsStore) ProjectByRepository(ctx context.Context, repository string) (Project, bool, error) {
-	return findProject(ctx, s, func(p Project) bool { return p.File && p.Repository == repository })
+func (s *projectsStore) ProjectByRepository(ctx context.Context, repository string) (kernel.Project, bool, error) {
+	return findProject(ctx, s, func(p kernel.Project) bool { return p.File && p.Repository == repository })
 }
 
 func findProject(ctx context.Context, s interface {
-	Projects(ctx context.Context) ([]Project, error)
-}, match func(Project) bool) (Project, bool, error) {
+	Projects(ctx context.Context) ([]kernel.Project, error)
+}, match func(kernel.Project) bool) (kernel.Project, bool, error) {
 	ps, err := s.Projects(ctx)
 	if err != nil {
-		return Project{}, false, err
+		return kernel.Project{}, false, err
 	}
 	if i := slices.IndexFunc(ps, match); i >= 0 {
 		return ps[i], true, nil
 	}
-	return Project{}, false, nil
+	return kernel.Project{}, false, nil
 }
 
 func (s *projectsStore) EnsureProjectRows(ctx context.Context, names []string) ([]string, error) {
@@ -491,7 +350,7 @@ func nonNil[T any](s []T) []T {
 // to the edge gateway: one HTTPS listener per hostname
 // admitting only its namespace, its Certificate, and the hostnames for
 // the HTTP to HTTPS redirect route.
-func ListenerYAML(p Project) string {
+func ListenerYAML(p kernel.Project) string {
 	var listeners, certs, hosts strings.Builder
 	for _, e := range p.Environments {
 		if e.Hostname == "" {
@@ -539,7 +398,7 @@ spec:
 // OwnProject is the project whose namespaces hold ns, factoryd's own
 // namespace: the factory's own code, found by its file.
 func OwnProject(ctx context.Context, store interface {
-	Projects(ctx context.Context) ([]Project, error)
-}, ns string) (Project, bool, error) {
-	return findProject(ctx, store, func(p Project) bool { return p.File && slices.Contains(p.Namespaces, ns) })
+	Projects(ctx context.Context) ([]kernel.Project, error)
+}, ns string) (kernel.Project, bool, error) {
+	return findProject(ctx, store, func(p kernel.Project) bool { return p.File && slices.Contains(p.Namespaces, ns) })
 }

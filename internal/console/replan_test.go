@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -39,19 +40,19 @@ func TestReplanCard(t *testing.T) {
 	}
 	r.tasks.mu.Lock()
 	r.tasks.tasks = append(r.tasks.tasks,
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-mg", Kind: "agent", Status: "merged", Track: policy.TrackDirect, Process: "maintenance",
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-mg", Kind: "agent", Status: "merged", Track: policy.TrackDirect, Process: "maintenance",
 			Repository: "sf/code", IssueNumber: 40, PRNumber: 42, MergeCommit: "4f1c2a9", Objective: "Links."}},
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-roll", Kind: "agent", Status: "running", Track: policy.TrackDirect, Source: factoryd.SourceRoll,
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-roll", Kind: "agent", Status: "running", Track: policy.TrackDirect, Source: factoryd.SourceRoll,
 			Repository: "sf/code", IssueNumber: 41, Objective: "Roll."}},
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-x", Kind: "agent", Status: "running", Track: policy.TrackDirect, Process: "maintenance",
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-x", Kind: "agent", Status: "running", Track: policy.TrackDirect, Process: "maintenance",
 			Repository: "sf/code", Objective: "No issue yet."}},
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-y", Kind: "agent", Status: "running", Track: policy.TrackDirect, Process: "maintenance",
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-y", Kind: "agent", Status: "running", Track: policy.TrackDirect, Process: "maintenance",
 			Repository: "sf/code", Objective: "No issue either."}},
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-pl", Kind: "agent", Status: "done", Track: policy.TrackPlan, Process: "spec",
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-pl", Kind: "agent", Status: "done", Track: policy.TrackPlan, Process: "spec",
 			Repository: "sf/code", IssueNumber: 50, Objective: "A plan."}},
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-ch", Kind: "agent", Status: "running", Track: policy.TrackDirect, Process: "spec",
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-ch", Kind: "agent", Status: "running", Track: policy.TrackDirect, Process: "spec",
 			Source: factoryd.SourcePlan, Parent: "t-pl", PlanKey: "api", Repository: "sf/code", IssueNumber: 51, Objective: "The plan's card."}},
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-chs", Kind: "agent", Status: "running", Track: policy.TrackDirect, Process: "spec",
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-chs", Kind: "agent", Status: "running", Track: policy.TrackDirect, Process: "spec",
 			Source: factoryd.SourceSuccessor, Parent: "t-pl", PlanKey: "web", Repository: "sf/code", IssueNumber: 52, Objective: "The plan's card, carried on."}})
 	r.tasks.mu.Unlock()
 	ck, s := r.loggedIn(t)
@@ -240,7 +241,7 @@ func TestAnAgentsOffMainReplanIsRefusedAtEveryLevel(t *testing.T) {
 				return "Plan #50 goes to the planner.", nil
 			}
 			r.tasks.mu.Lock()
-			r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-pl", Kind: "agent", Status: "done", Track: policy.TrackPlan,
+			r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-pl", Kind: "agent", Status: "done", Track: policy.TrackPlan,
 				Process: "spec", Repository: "sf/code", IssueNumber: 50, Objective: "A plan."}})
 			r.tasks.mu.Unlock()
 			_, s := r.loggedIn(t)

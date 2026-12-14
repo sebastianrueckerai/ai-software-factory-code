@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 )
@@ -22,11 +23,11 @@ const SourceDelegate = "delegate"
 
 // DelegationStore is what the delegate hand-over reads and writes.
 type DelegationStore interface {
-	Task(ctx context.Context, id string) (Task, bool, error)
-	CreateTask(ctx context.Context, t Task) error
-	CreateHumanCard(ctx context.Context, t Task, ask HumanAsk) (Task, bool, error)
+	Task(ctx context.Context, id string) (kernel.Task, bool, error)
+	CreateTask(ctx context.Context, t kernel.Task) error
+	CreateHumanCard(ctx context.Context, t kernel.Task, ask HumanAsk) (kernel.Task, bool, error)
 	AddTaskDeps(ctx context.Context, id string, dependsOn []string) error
-	ProjectByRepository(ctx context.Context, repository string) (Project, bool, error)
+	ProjectByRepository(ctx context.Context, repository string) (kernel.Project, bool, error)
 	CountAdmitted(ctx context.Context, repository string) (int, error)
 	CountQueue(ctx context.Context, repository string) (int, error)
 }
@@ -153,7 +154,7 @@ func DelegationHandler(d DelegationDeps) http.HandlerFunc {
 
 // DelegationBody is the body of the card parent's agent delegates with
 // brief.
-func DelegationBody(parent Task, brief string) string {
+func DelegationBody(parent kernel.Task, brief string) string {
 	return CardText(fmt.Sprintf("Delegated by card #%d (%s): it starts when that card is done and builds on its merge.\n\n%s",
 		parent.IssueNumber, parent.ID, brief), CardFields{Rung: RungCheap, RungReason: "delegated routine work"})
 }
@@ -161,22 +162,22 @@ func DelegationBody(parent Task, brief string) string {
 // fileDelegation files the child of brief b on the direct track: the
 // issue and the row (FileTask), the dependency on the parent, then its
 // workflow, which waits in waiting-deps until the parent is done.
-func fileDelegation(ctx context.Context, d DelegationDeps, p Project, parent Task, b BriefText) (Task, IssueRef, error) {
+func fileDelegation(ctx context.Context, d DelegationDeps, p kernel.Project, parent kernel.Task, b BriefText) (kernel.Task, IssueRef, error) {
 	b.Body = DelegationBody(parent, b.Body)
-	t, err := fileEntry(p, Task{
-		ID: NewTaskID(), Priority: parent.Priority, RiskClass: "standard", BudgetEUR: policy.CardBudget(d.Budget(), p.Budget, policy.TrackDirect, 0),
+	t, err := fileEntry(p, kernel.Task{
+		ID: kernel.NewTaskID(), Priority: parent.Priority, RiskClass: "standard", BudgetEUR: policy.CardBudget(d.Budget(), p.Budget, policy.TrackDirect, 0),
 		Objective: IssueObjective(b.Title, b.Body), Repository: parent.Repository, Source: SourceDelegate, Parent: parent.ID,
 		Rung: RungCheap, Author: parent.Author, AuthorWriter: true,
 	})
 	if err != nil {
-		return Task{}, IssueRef{}, err
+		return kernel.Task{}, IssueRef{}, err
 	}
 	t, ref, err := FileTask(ctx, d.Store, d.Forgejo, p.Repo(), b, nil, t)
 	if err != nil {
-		return Task{}, IssueRef{}, err
+		return kernel.Task{}, IssueRef{}, err
 	}
 	if err := d.Store.AddTaskDeps(ctx, t.ID, []string{parent.ID}); err != nil {
-		return Task{}, IssueRef{}, err
+		return kernel.Task{}, IssueRef{}, err
 	}
 	if parent.IssueNumber > 0 {
 		if err := d.Forgejo.AddIssueDependency(ctx, p.Repo(), ref.Number, parent.IssueNumber); err != nil {

@@ -386,7 +386,7 @@ func newIntakeRig(t *testing.T) *intakeRig {
 	r := &intakeRig{store: newAcceptanceStore(), fj: fj, objects: &stubObjects{data: map[string][]byte{}},
 		flows: &acceptanceWorkflows{}, gateway: quiet, litellm: litellm}
 	r.ns = acceptanceNamespaces{"demo-staging": "demo-app", "demo-prod": "demo-app"}
-	r.projects = &memProjectBook{m: map[string]factoryd.Project{"demo-app": demoProjectWithoutAgents()}}
+	r.projects = &memProjectBook{m: map[string]kernel.Project{"demo-app": demoProjectWithoutAgents()}}
 	r.in = &factoryd.AlertIntake{User: "signoz", Password: "hook-pw", Namespaces: r.ns, Projects: r.projects,
 		Store: r.store, Forgejo: r.forgejoClient(), Workflows: r.flows,
 		Timeline: &factoryd.Timeline{Objects: r.objects}, Budget: acceptanceBudget}
@@ -416,14 +416,14 @@ func (r *intakeRig) post(t *testing.T, labels map[string]string, fingerprint str
 	}
 }
 
-func demoProjectWithAgents() factoryd.Project {
-	return factoryd.Project{Name: "demo-app", Repository: "demo-app/demo-app", Objects: "factory",
+func demoProjectWithAgents() kernel.Project {
+	return kernel.Project{Name: "demo-app", Repository: "demo-app/demo-app", Objects: "factory",
 		Agents: "coder", File: true, GitToken: "git-tok", Namespaces: []string{"demo-staging", "demo-prod"},
 		Process: "maintenance",
 		Tracks:  policy.Tracks{Direct: policy.Track{Class: policy.ClassCoder}}}
 }
 
-func demoProjectWithoutAgents() factoryd.Project {
+func demoProjectWithoutAgents() kernel.Project {
 	p := demoProjectWithAgents()
 	p.Agents = policy.AgentsNone
 	return p
@@ -441,10 +441,10 @@ func (m acceptanceNamespaces) NamespaceLabel(_ context.Context, name, key string
 // memProjectBook is the project rows the intake reads.
 type memProjectBook struct {
 	mu sync.Mutex
-	m  map[string]factoryd.Project
+	m  map[string]kernel.Project
 }
 
-func (b *memProjectBook) Project(_ context.Context, name string) (factoryd.Project, bool, error) {
+func (b *memProjectBook) Project(_ context.Context, name string) (kernel.Project, bool, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	p, ok := b.m[name]

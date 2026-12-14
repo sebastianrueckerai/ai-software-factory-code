@@ -8,13 +8,14 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // The card's end judges its alerts: an unjudged alert closes with the card
 // as factoryd's, a human-judged one stays, a Signoz alert is judged noise,
 // another card's alert is not touched, and the end is idempotent.
 func TestFinishClosesEveryOpenAlertOfTheCardAndKeepsTheJudgedOnes(t *testing.T) {
-	g := newCardWorld(t, func(task *factoryd.Task) {
+	g := newCardWorld(t, func(task *kernel.Task) {
 		task.Status = "in-review"
 		task.Source = factoryd.SourceAlert
 	})

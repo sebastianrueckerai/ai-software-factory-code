@@ -12,6 +12,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -154,8 +155,8 @@ func TestRoutineWriteProposesThenCommitsTheProjectFile(t *testing.T) {
 		[]any{[]policy.Trigger{{Cron: "0 6 * * 4"}, {Merges: 20}}, "routines/demo-app.dependency-update.md", "Update the dependencies and run the tests.\n"})
 
 	chatRows(t, r.events, before, "sebastian",
-		factoryd.Event{Repository: "demo-app/demo-app", Kind: factoryd.EventRoutineWritten, Detail: routineDetail(map[string]any{"routine": "dependency-update", "created": true})},
-		factoryd.Event{Repository: "demo-app/demo-app", Kind: factoryd.EventRoutineWritten, Detail: routineDetail(map[string]any{"routine": "dependency-update", "created": false})})
+		kernel.Event{Repository: "demo-app/demo-app", Kind: factoryd.EventRoutineWritten, Detail: routineDetail(map[string]any{"routine": "dependency-update", "created": true})},
+		kernel.Event{Repository: "demo-app/demo-app", Kind: factoryd.EventRoutineWritten, Detail: routineDetail(map[string]any{"routine": "dependency-update", "created": false})})
 }
 
 // routineKept ends a refusal of a chat's routine_write call, which keeps
@@ -215,7 +216,7 @@ func TestRoutineDeleteRemovesTheRoutineAndItsBrief(t *testing.T) {
 	equal(t, "the commit", lastCommit(t, infra), []string{"update factory/projects/demo-app.yaml blob1\n" + original,
 		"delete factory/routines/demo-app.dependency-update.md blob1\n"})
 	chatRows(t, r.events, before, "sebastian",
-		factoryd.Event{Repository: "demo-app/demo-app", Kind: factoryd.EventRoutineDeleted, Detail: routineDetail(map[string]any{"routine": "dependency-update"})})
+		kernel.Event{Repository: "demo-app/demo-app", Kind: factoryd.EventRoutineDeleted, Detail: routineDetail(map[string]any{"routine": "dependency-update"})})
 
 	// a second routine names the same brief: the brief stays
 	second := strings.ReplaceAll(entry, "dependency-update\n", "dependency-audit\n")
@@ -252,7 +253,7 @@ func TestRoutinesReadListsTheProject(t *testing.T) {
 	audit := factoryd.RoutineView{Project: "ai-software-factory-code",
 		Routine: policy.Routine{Name: "audit", Title: "Audit pair", Files: policy.FilesAgent, Schedule: []policy.Trigger{{Merges: 20}},
 			WhileOpen: policy.WhileOpenFile},
-		NextWords: "after 6 more merges", Last: factoryd.RoutineRun{Run: 2, Outcome: "filed", Issue: 790}, Open: &factoryd.Task{IssueNumber: 790}}
+		NextWords: "after 6 more merges", Last: factoryd.RoutineRun{Run: 2, Outcome: "filed", Issue: 790}, Open: &kernel.Task{IssueNumber: 790}}
 	bump := weeklyBump()
 	bump.Last = factoryd.RoutineRun{Run: 3, Outcome: "merged", Issue: 781}
 	nightly := factoryd.RoutineView{Project: "ai-software-factory-code",
@@ -313,9 +314,9 @@ func TestChatRoutineRunAndSkip(t *testing.T) {
 		return d
 	}
 	chatRows(t, r.events, before, "sebastian",
-		factoryd.Event{Repository: "sf/code", Kind: factoryd.EventRoutineRunNow, Detail: routine(map[string]any{"outcome": "held"})},
-		factoryd.Event{Repository: "sf/code", Kind: factoryd.EventRoutineSkipped, Detail: routine(map[string]any{"undo": false})},
-		factoryd.Event{Repository: "sf/code", Kind: factoryd.EventRoutineSkipped, Detail: routine(map[string]any{"undo": true})})
+		kernel.Event{Repository: "sf/code", Kind: factoryd.EventRoutineRunNow, Detail: routine(map[string]any{"outcome": "held"})},
+		kernel.Event{Repository: "sf/code", Kind: factoryd.EventRoutineSkipped, Detail: routine(map[string]any{"undo": false})},
+		kernel.Event{Repository: "sf/code", Kind: factoryd.EventRoutineSkipped, Detail: routine(map[string]any{"undo": true})})
 }
 
 // The routine edits keep every other line and comment of the file. A change

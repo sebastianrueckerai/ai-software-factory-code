@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // monitorKinds are the kinds the monitor reads from the board, as
@@ -24,7 +25,7 @@ func TestTheMonitorsReadAnswersItsKindsPastItsCursorOnce(t *testing.T) {
 	ctx, s := r.ctx, r.s
 	record := func(kind string) int64 {
 		t.Helper()
-		id, err := s.Record(ctx, factoryd.Event{Repository: "sf/code", TaskID: "t-1", Kind: kind, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd})
+		id, err := s.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: "t-1", Kind: kind, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd})
 		if err != nil || id == 0 {
 			r.t.Fatalf("Record %s = %d, %v", kind, id, err)
 		}

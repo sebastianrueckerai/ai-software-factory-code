@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -143,7 +144,7 @@ func TestAWaitReopensAReportTaskItsCardsEndClosed(t *testing.T) {
 	if err := w.pg.CreateTask(ctx, card); err != nil {
 		t.Fatal(err)
 	}
-	frozen := factoryd.Task{ID: "t-frozen", Kind: "agent", Status: "running", Repository: repo, Track: policy.TrackDirect,
+	frozen := kernel.Task{ID: "t-frozen", Kind: "agent", Status: "running", Repository: repo, Track: policy.TrackDirect,
 		Source: factoryd.SourceScreening, Parent: "t-card"}
 	if err := w.pg.CreateTask(ctx, frozen); err != nil {
 		t.Fatal(err)

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // attach_analysis records what the wake turn found inside the card's open ask. It refuses an ask
@@ -25,10 +26,10 @@ func TestAttachAnalysisTool(t *testing.T) {
 	equal(t, "without the factory's seam", err.Error(), "this factory records no analysis in its asks")
 	type filed struct {
 		task, found, recommendation string
-		e                           factoryd.Event
+		e                           kernel.Event
 	}
 	var calls []filed
-	r.c.cfg.AttachAnalysis = func(_ context.Context, taskID, found, recommendation string, e factoryd.Event) error {
+	r.c.cfg.AttachAnalysis = func(_ context.Context, taskID, found, recommendation string, e kernel.Event) error {
 		calls = append(calls, filed{taskID, found, recommendation, e})
 		return nil
 	}
@@ -51,7 +52,7 @@ func TestAttachAnalysisTool(t *testing.T) {
 	equal(t, "the tool's answer", []any{note, err},
 		[]any{"Recorded the analysis on the card #13; the humans read it beside its ask there.", error(nil)})
 	equal(t, "what it filed", calls, []filed{{"t-e", "The replica adds 12 ms of lag.", "Keep one replica",
-		factoryd.Event{Repository: "sf/code", Actor: "sebastian", Via: factoryd.ViaChat}}})
+		kernel.Event{Repository: "sf/code", Actor: "sebastian", Via: factoryd.ViaChat}}})
 	for _, tc := range []struct {
 		err    error
 		status int
@@ -69,7 +70,7 @@ func TestAttachAnalysisTool(t *testing.T) {
 			"The analysis could not be recorded: the store is down. Attach the analysis again."},
 	} {
 		err := tc.err
-		r.c.cfg.AttachAnalysis = func(context.Context, string, string, string, factoryd.Event) error { return err }
+		r.c.cfg.AttachAnalysis = func(context.Context, string, string, string, kernel.Event) error { return err }
 		in := toolInput{TaskID: "t-e", Found: "found"}
 		_, _, got := trn.runWrite(tool, in)
 		var no *refusal
@@ -86,7 +87,7 @@ func TestTheChatsRecommendationsNameNoMachinery(t *testing.T) {
 	_, s := r.loggedIn(t)
 	var events []string
 	trn := r.chatTurnOf(t, s, &events)
-	r.c.cfg.AttachAnalysis = func(context.Context, string, string, string, factoryd.Event) error {
+	r.c.cfg.AttachAnalysis = func(context.Context, string, string, string, kernel.Event) error {
 		t.Error("an analysis with a faulty recommendation was filed")
 		return nil
 	}

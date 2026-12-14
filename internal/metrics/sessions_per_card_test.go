@@ -6,11 +6,12 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 func dHeadCard(t *testing.T, s *factoryd.PGStore, id, repo string, issue int64) {
 	t.Helper()
-	task := factoryd.Task{ID: id, Status: "in-review", Objective: "the divide panels' fixture", Repository: repo,
+	task := kernel.Task{ID: id, Status: "in-review", Objective: "the divide panels' fixture", Repository: repo,
 		Kind: "agent", Source: "api", Track: "direct", BudgetEUR: 5, IssueNumber: issue, SHA: "h-" + id}
 	if err := s.InsertTask(context.Background(), task, ""); err != nil {
 		t.Fatal(err)

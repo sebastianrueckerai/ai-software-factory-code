@@ -3,8 +3,8 @@ package proofs_test
 import (
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // reportRun is a run of test entry id whose report file holds raw, gzipped.
@@ -13,7 +13,7 @@ func reportRun(t *testing.T, id, raw string) harness.ProofRun {
 }
 
 // outcomes are the filing's outcome of each entry the proofs_filed event names, by the criterion it logs.
-func outcomes(t *testing.T, e factoryd.Event) map[string]string {
+func outcomes(t *testing.T, e kernel.Event) map[string]string {
 	t.Helper()
 	out := map[string]string{}
 	for _, p := range e.Detail["proofs"].([]any) {

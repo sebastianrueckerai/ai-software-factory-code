@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // stored is detail as the events table gives it back: through JSON.
@@ -28,7 +29,7 @@ func stored(t *testing.T, detail map[string]any) map[string]any {
 // ask, the why line, the story, the answers with their labels and effects,
 // the suggestion with who made it and why, and the agent's view.
 func TestCaseFaceReadsTheStoredFace(t *testing.T) {
-	card := factoryd.Task{ID: "t1", Kind: "agent", IssueNumber: 1, Objective: "Count the skipped rows"}
+	card := kernel.Task{ID: "t1", Kind: "agent", IssueNumber: 1, Objective: "Count the skipped rows"}
 	c := factoryd.Case{ID: 3, Kind: factoryd.CaseSessionCap, Facts: map[string]any{}}
 	f := factoryd.CaseFacts{Kind: factoryd.CaseSessionCap, SessionCap: 3, Attempts: 3, BudgetEUR: 2, SpentEUR: 1.48}
 	face := factoryd.FaceOf(c, factoryd.Facts{CaseFacts: f, Card: card, Recommend: factoryd.Recommendation{Action: factoryd.ActClose, By: "the factory agent", Grounds: "no session fixes the two findings"}})
@@ -54,15 +55,15 @@ func TestCaseFaceReadsTheStoredFace(t *testing.T) {
 func TestAMomentsWordsNameUTC(t *testing.T) {
 	winter, summer := time.Date(2026, 1, 15, 5, 12, 0, 0, time.UTC), time.Date(2026, 7, 1, 10, 30, 5, 0, time.FixedZone("CEST", 2*3600))
 	for _, c := range []struct {
-		m    factoryd.Moment
+		m    kernel.Moment
 		want string
 	}{
-		{factoryd.Moment{At: winter, Layout: factoryd.LayoutWords}, "15 January at 05:12 UTC"},
-		{factoryd.Moment{At: summer, Layout: factoryd.LayoutClock}, "08:30 UTC"},
-		{factoryd.Moment{At: summer, Layout: factoryd.LayoutDay}, "1 Jul 08:30 UTC"},
-		{factoryd.Moment{At: winter, Layout: factoryd.LayoutStamp}, "2026-01-15 05:12 UTC"},
-		{factoryd.Moment{At: winter, Layout: factoryd.LayoutRFC3339}, "2026-01-15T05:12:00Z"},
-		{factoryd.Moment{At: summer, Layout: factoryd.LayoutRFC3339}, "2026-07-01T08:30:05Z"},
+		{kernel.Moment{At: winter, Layout: kernel.LayoutWords}, "15 January at 05:12 UTC"},
+		{kernel.Moment{At: summer, Layout: kernel.LayoutClock}, "08:30 UTC"},
+		{kernel.Moment{At: summer, Layout: kernel.LayoutDay}, "1 Jul 08:30 UTC"},
+		{kernel.Moment{At: winter, Layout: kernel.LayoutStamp}, "2026-01-15 05:12 UTC"},
+		{kernel.Moment{At: winter, Layout: kernel.LayoutRFC3339}, "2026-01-15T05:12:00Z"},
+		{kernel.Moment{At: summer, Layout: kernel.LayoutRFC3339}, "2026-07-01T08:30:05Z"},
 	} {
 		if got := c.m.Words(); got != c.want {
 			t.Errorf("%s in %q = %q, want %q", c.m.At, c.m.Layout, got, c.want)
@@ -88,7 +89,7 @@ func TestACaseEndedSaysWhenInUTC(t *testing.T) {
 		if got := c.err.Error(); !strings.HasSuffix(got, c.want) {
 			t.Errorf("Error() = %q, want it to end %q", got, c.want)
 		}
-		if want := (factoryd.Moments{{At: c.at.UTC(), Layout: factoryd.LayoutClock}}); !reflect.DeepEqual(c.err.Moments(), want) {
+		if want := (kernel.Moments{{At: c.at.UTC(), Layout: kernel.LayoutClock}}); !reflect.DeepEqual(c.err.Moments(), want) {
 			t.Errorf("Moments() = %+v, want %+v", c.err.Moments(), want)
 		}
 	}
@@ -102,13 +103,13 @@ func TestACaseEndedSaysWhenInUTC(t *testing.T) {
 func TestAnAsksMomentsTravelToItsFace(t *testing.T) {
 	since := time.Date(2026, 11, 16, 5, 12, 0, 0, time.UTC)
 	q := factoryd.StallQuestion("sf/code", "abc1234def", since, []string{"ci / check"}, nil)
-	card := factoryd.Task{ID: "t-stall", Kind: "human", Repository: "sf/code", IssueNumber: 7, Status: "waiting-human"}
+	card := kernel.Task{ID: "t-stall", Kind: "human", Repository: "sf/code", IssueNumber: 7, Status: "waiting-human"}
 	row := stored(t, factoryd.HumanAsk{Q: q, By: "factoryd", Asker: factoryd.SourceChainStall, Via: factoryd.ViaFactoryd}.Event(card).Detail)
-	c, err := factoryd.CaseFromAsk(card, factoryd.Event{Detail: row}, "")
+	c, err := factoryd.CaseFromAsk(card, kernel.Event{Detail: row}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := factoryd.Moments{{At: since, Layout: factoryd.LayoutStamp}, {At: since, Layout: factoryd.LayoutWords}}
+	want := kernel.Moments{{At: since, Layout: kernel.LayoutStamp}, {At: since, Layout: kernel.LayoutWords}}
 	face := factoryd.CaseFace(c, card, factoryd.CaseAsk{Detail: row})
 	if !reflect.DeepEqual(face.Moments, want) {
 		t.Errorf("moments = %+v, want %+v", face.Moments, want)
@@ -133,7 +134,7 @@ func TestAnAsksMomentsTravelToItsFace(t *testing.T) {
 // register on the case's own facts, its suggestion the ask row's.
 func TestCaseFaceWithoutAStoredFaceReadsTheRegister(t *testing.T) {
 	c := factoryd.Case{Kind: factoryd.CaseMergeApproval, Facts: map[string]any{"class": "migration", "pr": 9, "checks": "green", "pr_open": true}}
-	card := factoryd.Task{ID: "t1", Kind: "agent", IssueNumber: 4}
+	card := kernel.Task{ID: "t1", Kind: "agent", IssueNumber: 4}
 	ask := factoryd.CaseAsk{Detail: map[string]any{"preselected": map[string]any{"action": factoryd.ActApproveMerge}, "recommended_by": "the factory agent"}}
 	got := factoryd.CaseFace(c, card, ask)
 	want := factoryd.FaceOf(c, factoryd.Facts{CaseFacts: factoryd.FactsOf(c), Card: card, Recommend: factoryd.Recommendation{Action: factoryd.ActApproveMerge, By: "the factory agent"}})
@@ -153,7 +154,7 @@ func TestCaseFaceWithoutAStoredFaceReadsTheRegister(t *testing.T) {
 func TestCaseFaceOfAMergeApprovalNamesTheReviewThatDidNotRun(t *testing.T) {
 	line := "The model review did not run: the month cap is spent."
 	c := factoryd.Case{Kind: factoryd.CaseMergeApproval, Facts: map[string]any{"class": "normal", "review_not_run": line}}
-	if got := factoryd.CaseFace(c, factoryd.Task{ID: "t1"}, factoryd.CaseAsk{}).Why; got != line {
+	if got := factoryd.CaseFace(c, kernel.Task{ID: "t1"}, factoryd.CaseAsk{}).Why; got != line {
 		t.Errorf("Why = %q, want %q", got, line)
 	}
 }
@@ -166,19 +167,19 @@ func TestCaseFaceOfADependencyWaitNamesThePlansOwnWait(t *testing.T) {
 	c := factoryd.Case{Kind: factoryd.CaseMonitorFlag, Facts: map[string]any{"flag": "wait_over_bound", "wait": "dependency",
 		"dependencies": []any{map[string]any{"issue": 31, "status": "waiting-human", "plan": true, "ask": "Confirm the plan?", "since": since}}}}
 	want := `The card waits on plan #31, which waits on a human to answer "Confirm the plan?" since 2026-11-01 08:00 UTC.`
-	face := factoryd.CaseFace(c, factoryd.Task{ID: "t1"}, factoryd.CaseAsk{})
+	face := factoryd.CaseFace(c, kernel.Task{ID: "t1"}, factoryd.CaseAsk{})
 	if got := face.Story.Left; got != want {
 		t.Errorf("Left = %q, want %q", got, want)
 	}
-	if want := (factoryd.Moments{{At: since, Layout: factoryd.LayoutStamp}}); !reflect.DeepEqual(face.Moments, want) {
+	if want := (kernel.Moments{{At: since, Layout: kernel.LayoutStamp}}); !reflect.DeepEqual(face.Moments, want) {
 		t.Errorf("moments = %+v, want the since beside its words, %+v", face.Moments, want)
 	}
 	c.Facts["dependencies"] = []any{map[string]any{"issue": 5, "status": "running", "since": since}}
-	if got, want := factoryd.CaseFace(c, factoryd.Task{ID: "t1"}, factoryd.CaseAsk{}).Story.Left, "The card waits on card #5, which is running since 2026-11-01 08:00 UTC."; got != want {
+	if got, want := factoryd.CaseFace(c, kernel.Task{ID: "t1"}, factoryd.CaseAsk{}).Story.Left, "The card waits on card #5, which is running since 2026-11-01 08:00 UTC."; got != want {
 		t.Errorf("Left = %q, want %q", got, want)
 	}
 	c.Facts["wait"] = "gate"
-	if got := factoryd.CaseFace(c, factoryd.Task{ID: "t1"}, factoryd.CaseAsk{}).Story.Left; strings.Contains(got, "waits on card") {
+	if got := factoryd.CaseFace(c, kernel.Task{ID: "t1"}, factoryd.CaseAsk{}).Story.Left; strings.Contains(got, "waits on card") {
 		t.Errorf("Left = %q, want no dependency sentence for a gate wait", got)
 	}
 }
@@ -189,7 +190,7 @@ func TestCaseFaceOfADependencyWaitNamesThePlansOwnWait(t *testing.T) {
 func TestAnAgentsWordsNeverStandForTheCardsOwnAnswer(t *testing.T) {
 	c := factoryd.Case{Kind: factoryd.CaseAgentEscalate, Facts: map[string]any{"reason": factoryd.AgentAsks + "Ship A or B?", "choices": []any{"Ship A", "end the card.", "Not now"}}}
 	room := factoryd.CaseFacts{Attempts: 1, SessionCap: 3, AgentTimeCapS: 7200, SessionLeastS: 300, BudgetEUR: 2, LeftEUR: 1.5, FloorEUR: 0.3}
-	face := factoryd.FaceOf(c, factoryd.Facts{CaseFacts: room, Card: factoryd.Task{ID: "t1", Kind: "agent"}})
+	face := factoryd.FaceOf(c, factoryd.Facts{CaseFacts: room, Card: kernel.Task{ID: "t1", Kind: "agent"}})
 	var keys []string
 	for _, a := range face.Answers {
 		keys = append(keys, a.Key())
@@ -224,7 +225,7 @@ func TestAMergeSuggestsWhatItsReviewApproved(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		face := factoryd.CaseFace(k, factoryd.Task{ID: "t-m", Kind: "agent"}, factoryd.CaseAsk{})
+		face := factoryd.CaseFace(k, kernel.Task{ID: "t-m", Kind: "agent"}, factoryd.CaseAsk{})
 		if face.Preselected != c.want || c.want != "" && (face.Source != "the model review" || face.Recommendation != "It approved the change with no finding.") {
 			t.Errorf("%s: suggests %q by %q on %q, want %q by the model review", name, face.Preselected, face.Source, face.Recommendation, c.want)
 		}

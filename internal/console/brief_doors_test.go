@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -685,7 +686,7 @@ func TestRestartedPlanCarriesTheBrief(t *testing.T) {
 	r, _ := newWritesRig(t)
 	withLinkshort(r)
 	r.tasks.mu.Lock()
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-br", Kind: "agent", Status: "done", Track: policy.TrackPlan,
+	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-br", Kind: "agent", Status: "done", Track: policy.TrackPlan,
 		Repository: "linkshort/linkshort", IssueNumber: 30, Objective: "Build the stats\n\nCount the hits.", Why: acceptedBrief.Why, Summary: acceptedBrief.Summary}})
 	r.tasks.mu.Unlock()
 	r.c.cfg.CheckClosePlan = func(context.Context, string, string, string, bool) error { return nil }
@@ -728,7 +729,7 @@ func TestOneResponsesFilingsShareATry(t *testing.T) {
 func TestCaseFormFilesAsWritten(t *testing.T) {
 	r := newRig(t)
 	ck, s := r.loggedIn(t)
-	r.tasks.set("the findings repeat", factoryd.Task{ID: "t-g", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 21, Objective: "Gate"})
+	r.tasks.set("the findings repeat", kernel.Task{ID: "t-g", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 21, Objective: "Gate"})
 	seatAsk(r, "t-g", factoryd.CaseFindingsRepeated, roomyFacts(nil))
 	fileCard, _ := factoryd.AnswerOf(factoryd.ActFileCard)
 	r.caseAsks = map[int64]factoryd.CaseAsk{1: {At: time.Now(), Detail: map[string]any{"ask": "Go on?", "story": factoryd.Story{},
@@ -764,7 +765,7 @@ func TestCaseFormFilesAsWritten(t *testing.T) {
 		t.Fatalf("file as written = %d %q", rec.Code, rec.Body)
 	}
 	rows := r.events.all()[before:]
-	if len(r.fg.issues) != 1 || !slices.ContainsFunc(rows, func(e factoryd.Event) bool {
+	if len(r.fg.issues) != 1 || !slices.ContainsFunc(rows, func(e kernel.Event) bool {
 		return e.Kind == factoryd.EventCardFiled && e.Detail["brief_unchecked"] == true
 	}) {
 		t.Fatalf("issues %v, rows %+v; want the card filed marked unchecked", r.fg.issues, rows)
@@ -797,7 +798,7 @@ func TestAConfirmedChatCardStaysTheAgents(t *testing.T) {
 	before := r.events.count()
 	_, done, _ := chatPost(t, r, ck, s, chatPath+"/proposals/"+tokens[0], nil)
 	equal(t, "the human's Do it", done, ran("new_card", args, "Filed sf/code#41 on track direct."))
-	var filed []factoryd.Event
+	var filed []kernel.Event
 	for _, e := range r.events.all()[before:] {
 		if e.Kind == factoryd.EventCardFiled {
 			filed = append(filed, e)
@@ -850,7 +851,7 @@ func TestAHumansTextPassesEveryHumanDoor(t *testing.T) {
 	if rec := r.do(post("/tasks", form), ck); rec.Code != http.StatusSeeOther {
 		t.Fatalf("the New task form = %d: %s", rec.Code, rec.Body)
 	}
-	r.tasks.set("the findings repeat", factoryd.Task{ID: "t-g", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 21, Objective: "Gate"})
+	r.tasks.set("the findings repeat", kernel.Task{ID: "t-g", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 21, Objective: "Gate"})
 	seatAsk(r, "t-g", factoryd.CaseFindingsRepeated, roomyFacts(nil))
 	cased := url.Values{"csrf": {s.csrf}, "project": {"ai-software-factory-code"}, "case_id": {"1"}, "action": {"file_card"},
 		"file_card.title": {"Keep the cache"}, "file_card.body": {text}}
@@ -864,7 +865,7 @@ func TestAHumansTextPassesEveryHumanDoor(t *testing.T) {
 	}
 
 	w, _ := newWritesRig(t)
-	w.tasks.set("", factoryd.Task{ID: "t-h", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Repository: "sf/code", IssueNumber: 5,
+	w.tasks.set("", kernel.Task{ID: "t-h", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Repository: "sf/code", IssueNumber: 5,
 		Source: factoryd.SourceWebhook, Objective: "Fix the cache\n\nIt drops entries."})
 	_, ws := w.loggedIn(t)
 	if note, err := w.c.doEdit(t.Context(), actor{s: ws, via: factoryd.ViaButton}, "t-h", factoryd.BriefText{Body: text}); err != nil {

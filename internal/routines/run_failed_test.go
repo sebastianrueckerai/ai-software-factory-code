@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -73,7 +74,7 @@ func TestAFailedRunLeavesOrEndsItsCard(t *testing.T) {
 	}
 
 	// a bump card's run ends: the loop that would end it is gone
-	bump := factoryd.Task{ID: "t-bump", Kind: "agent", Status: "closed", Track: policy.TrackDirect,
+	bump := kernel.Task{ID: "t-bump", Kind: "agent", Status: "closed", Track: policy.TrackDirect,
 		Repository: "sf/" + codeProject, Source: factoryd.SourceBump, Objective: "Move go to 1.26.11"}
 	if err := w.pg.CreateTask(ctx, bump); err != nil {
 		t.Fatal(err)

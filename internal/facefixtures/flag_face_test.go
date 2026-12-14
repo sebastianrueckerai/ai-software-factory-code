@@ -7,6 +7,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // Every monitor flag asks in words: a sentence about the card with no flag name, no
@@ -86,7 +87,7 @@ func TestAnEndedCardsOpenIssueCanBeAnswered(t *testing.T) {
 		if x.fx.Group != facefixtures.GroupFlag || x.fx.Kind != "issue_open_after_end" {
 			continue
 		}
-		if !factoryd.Final(x.fx.Task.Status) {
+		if !kernel.Final(x.fx.Task.Status) {
 			t.Fatalf("the fixture's card is %s, want it ended", x.fx.Task.Status)
 		}
 		f := x.face
@@ -126,7 +127,7 @@ func TestAnEndedCardsOpenIssueCanBeAnswered(t *testing.T) {
 func TestNoAnswerOnAnEndedCardIsRefused(t *testing.T) {
 	seen := 0
 	for _, x := range facedFixtures(t) {
-		if x.fx.Case == nil || !factoryd.Final(x.fx.Task.Status) {
+		if x.fx.Case == nil || !kernel.Final(x.fx.Task.Status) {
 			continue
 		}
 		seen++
@@ -190,7 +191,7 @@ func TestAHelpersPageNamesItsStep(t *testing.T) {
 			t.Errorf("%s: the extra answers %v, want “Go on with my note” to start a session of %s", x.fx.Kind, x.face.More, step)
 		}
 		parent := x.fx.Parent
-		m, ok := factoryd.PokeOf(factoryd.Event{Kind: factoryd.EventQuestionAsked, TaskID: x.fx.Task.ID, IssueNumber: parent.IssueNumber, Detail: x.fx.Ask.Detail},
+		m, ok := factoryd.PokeOf(kernel.Event{Kind: factoryd.EventQuestionAsked, TaskID: x.fx.Task.ID, IssueNumber: parent.IssueNumber, Detail: x.fx.Ask.Detail},
 			x.fx.Task, *parent)
 		head := factoryd.CardName(*parent, 0) + " needs you. " + strings.ToUpper(step[:1]) + step[1:] + " asks."
 		if !ok || !strings.HasPrefix(m.Content, head) {

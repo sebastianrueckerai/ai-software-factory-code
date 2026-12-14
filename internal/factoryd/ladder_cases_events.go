@@ -25,7 +25,7 @@ import (
 // live ask, a withdrawal withdraws it, a plan answer resolves its
 // question's case, a merge request opens its merge case, and a plan's
 // close ends its held ask.
-func (s *storeBase) casesFromEvent(ctx context.Context, tx *sql.Tx, e Event) error {
+func (s *storeBase) casesFromEvent(ctx context.Context, tx *sql.Tx, e kernel.Event) error {
 	if e.TaskID == "" {
 		return nil
 	}
@@ -96,7 +96,7 @@ func (s *storeBase) casesFromEvent(ctx context.Context, tx *sql.Tx, e Event) err
 // the factory's close of case c at the human for reason: the case, its
 // face's question and, when the reason names a time, the moments said
 // holds for it.
-func WithdrawnRow(c Case, reason string, said Moments) map[string]any {
+func WithdrawnRow(c Case, reason string, said kernel.Moments) map[string]any {
 	row := map[string]any{"case_id": c.ID, "case_kind": string(c.Kind), "reason": reason}
 	if q := textutil.Truncate(caseQuestion(c), 300); q != "" {
 		row["question"] = q
@@ -121,7 +121,7 @@ func WithdrawnRow(c Case, reason string, said Moments) map[string]any {
 // wake either: the chat's escalation, with the agent's filing as rung 2's
 // step, for the agent worked the problem and chose to ask, and a kind the
 // kind table names an exception go through the door at once.
-func askCase(ctx context.Context, tx *sql.Tx, e Event) (bool, error) {
+func askCase(ctx context.Context, tx *sql.Tx, e kernel.Event) (bool, error) {
 	if id, _ := toInt(e.Detail["case_id"]); id != 0 {
 		mine, err := taskCase(ctx, tx, id, e.TaskID)
 		if mine && err == nil {
@@ -225,7 +225,7 @@ func askCase(ctx context.Context, tx *sql.Tx, e Event) (bool, error) {
 // asksAtOnce says ask row e, whose case is of kind k, reaches the human at
 // its opening: the chat's escalation, whose agent worked the problem and
 // chose to ask, and a kind the kind table names an exception.
-func asksAtOnce(e Event, k CaseKind) bool {
+func asksAtOnce(e kernel.Event, k CaseKind) bool {
 	return e.Via == ViaChat || kindRow(k).Exception != ""
 }
 
@@ -234,7 +234,7 @@ func asksAtOnce(e Event, k CaseKind) bool {
 // escalation is a human card and not an agent's, and the month cap's card
 // is the factory's month cap, not an agent card's stop at it; every other
 // kind a source gives stands.
-func HumanCardKind(kind CaseKind, t Task) CaseKind {
+func HumanCardKind(kind CaseKind, t kernel.Task) CaseKind {
 	switch {
 	case t.Kind != "human":
 		return kind
@@ -249,7 +249,7 @@ func HumanCardKind(kind CaseKind, t Task) CaseKind {
 // stampAsk makes the ask row of event e name the case it went to, for the
 // face to find it by, when it names another case or none (a case that ended,
 // or never was).
-func stampAsk(ctx context.Context, tx *sql.Tx, e Event, caseID int64) error {
+func stampAsk(ctx context.Context, tx *sql.Tx, e kernel.Event, caseID int64) error {
 	stamp := jsonStamp(caseID)
 	if named, ok := e.Detail["case_id"]; ok {
 		if id, _ := toInt(named); int64(id) == caseID {
@@ -273,7 +273,7 @@ var cardMoneyKinds = []CaseKind{CaseSessionCap, CaseAgentTimeCap, CaseBudgetFloo
 // finds it by: a later revision asking the same words opens its own. Any
 // other ask's kind is the one its row names (case_kind), else its source's
 // (caseSourceKinds), else other.
-func CaseFromAsk(t Task, e Event, head string) (Case, error) {
+func CaseFromAsk(t kernel.Task, e kernel.Event, head string) (Case, error) {
 	ask := askSentence(e)
 	if strings.TrimSpace(ask) == "" {
 		return Case{}, fmt.Errorf("task %s: question_asked names no ask", t.ID)
@@ -333,7 +333,7 @@ func planHead(revision int) string { return fmt.Sprintf("r%d", revision) }
 // plan_question_answered event e answers, by who answered it as the
 // question stores it: the row's actor in a wake is the venue's human. A
 // question with no answer stored resolves nothing.
-func resolvePlanCase(ctx context.Context, q rowQuerier, e Event) error {
+func resolvePlanCase(ctx context.Context, q rowQuerier, e kernel.Event) error {
 	var text, kind, by string
 	revision, _ := toInt(e.Detail["revision"])
 	index, _ := toInt(e.Detail["index"])
@@ -547,7 +547,7 @@ func endRequestCase(ctx context.Context, q rowQuerier, taskID, kind, status, by,
 // plan_closed row e closes, whoever closed it: a human's Close is the
 // ask's answer, their drop of the open promises with the close's words; the
 // factory's close found every promise settled, which withdraws it.
-func endHoldCase(ctx context.Context, q rowQuerier, e Event) error {
+func endHoldCase(ctx context.Context, q rowQuerier, e kernel.Event) error {
 	var id int64
 	err := q.QueryRowContext(ctx, `SELECT id FROM cases WHERE task_id = $1 AND kind = $2 AND `+caseLive+` ORDER BY id DESC LIMIT 1`, e.TaskID, CasePlanHeld).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {

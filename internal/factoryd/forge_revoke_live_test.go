@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // Live check that completion's revocation refuses a task's Forgejo token and LiteLLM key.
@@ -24,18 +25,18 @@ func TestLiveRevocationRefusesTaskCredentials(t *testing.T) {
 	}
 	ctx := context.Background()
 	taskID := fmt.Sprintf("t-revoke-%d", time.Now().Unix())
-	repo := Repo{Owner: "sf", Name: "ai-software-factory-code"}
+	repo := kernel.Repo{Owner: "sf", Name: "ai-software-factory-code"}
 	c := &Completion{
 		Forgejo: &Forgejo{BaseURL: env["FACTORYD_LIVE_FORGEJO_URL"], BotUser: "factory-agent", BotPassword: env["FACTORYD_LIVE_FORGEJO_BOT_PASSWORD"]},
 		LiteLLM: &LiteLLMAdmin{BaseURL: env["FACTORYD_LIVE_LITELLM_URL"], MasterKey: env["FACTORYD_LIVE_LITELLM_MASTER_KEY"]},
 	}
 	// what production mints: read on the repository, write on the bot's fork
-	base, err := c.Forgejo.MintToken(ctx, BaseTokenName(taskID), "read:repository", []Repo{repo})
+	base, err := c.Forgejo.MintToken(ctx, BaseTokenName(taskID), "read:repository", []kernel.Repo{repo})
 	if err != nil {
 		t.Fatal(err)
 	}
 	fork := c.Forgejo.Fork(repo)
-	tok, err := c.Forgejo.MintToken(ctx, TokenName(taskID), "write:repository", []Repo{fork})
+	tok, err := c.Forgejo.MintToken(ctx, TokenName(taskID), "write:repository", []kernel.Repo{fork})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +46,7 @@ func TestLiveRevocationRefusesTaskCredentials(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	gitCall := func(r Repo, secret string) int {
+	gitCall := func(r kernel.Repo, secret string) int {
 		req, _ := http.NewRequest(http.MethodGet, fmt.Sprintf("%s/api/v1/repos/%s/%s", env["FACTORYD_LIVE_FORGEJO_URL"], r.Owner, r.Name), nil)
 		req.Header.Set("Authorization", "token "+secret)
 		return status(t, req)

@@ -11,6 +11,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
@@ -151,7 +152,7 @@ func TestEveryNeedsYouCardHoldsACase(t *testing.T) {
 	t.Cleanup(func() { s.Close() })
 	type filed struct {
 		name string
-		card factoryd.Task
+		card kernel.Task
 		file func() error
 	}
 	var cards []filed
@@ -161,7 +162,7 @@ func TestEveryNeedsYouCardHoldsACase(t *testing.T) {
 		if p := fx.Task.Parent; p != "" && !parents[p] {
 			// the plan or the chat a card belongs to stands first
 			parents[p] = true
-			if err := s.CreateTask(ctx, factoryd.Task{ID: p, Kind: "agent", Track: policy.TrackPlan, Status: "done", Repository: facefixtures.Repository, RiskClass: "standard", Objective: "Its parent"}); err != nil {
+			if err := s.CreateTask(ctx, kernel.Task{ID: p, Kind: "agent", Track: policy.TrackPlan, Status: "done", Repository: facefixtures.Repository, RiskClass: "standard", Objective: "Its parent"}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -170,7 +171,7 @@ func TestEveryNeedsYouCardHoldsACase(t *testing.T) {
 			return err
 		}})
 	}
-	bare := factoryd.Task{ID: "t-0bare0", Kind: "human", Status: "waiting-human", Repository: facefixtures.Repository, IssueNumber: 3001,
+	bare := kernel.Task{ID: "t-0bare0", Kind: "human", Status: "waiting-human", Repository: facefixtures.Repository, IssueNumber: 3001,
 		Source: factoryd.SourceChat, RiskClass: "standard", Objective: "Should the nightly snapshots move to S3?"}
 	cards = append(cards, filed{"a question with no answers of its own", bare, func() error {
 		q := factoryd.HumanQuestion{Ask: "Should the nightly snapshots move to S3?", Why: "Only a human sets where the snapshots go."}
@@ -182,7 +183,7 @@ func TestEveryNeedsYouCardHoldsACase(t *testing.T) {
 		if err := s.CreateTask(ctx, info.Task); err != nil {
 			return err
 		}
-		_, err := s.Record(ctx, factoryd.Event{Repository: info.Task.Repository, TaskID: info.Task.ID, IssueNumber: info.Task.IssueNumber,
+		_, err := s.Record(ctx, kernel.Event{Repository: info.Task.Repository, TaskID: info.Task.ID, IssueNumber: info.Task.IssueNumber,
 			Kind: factoryd.EventQuestionAsked, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: info.Ask.Detail})
 		return err
 	}})
@@ -224,7 +225,7 @@ func TestEveryNeedsYouCardHoldsACase(t *testing.T) {
 // none of the ladder's words, over every kind of death. Its ask passes the filing
 // door.
 func TestPlatformCardFaceIsPlain(t *testing.T) {
-	cards := map[string]factoryd.Task{
+	cards := map[string]kernel.Task{
 		"t-own":   {ID: "t-own", Repository: facefixtures.Repository, IssueNumber: 2004},
 		"t-other": {ID: "t-other", Repository: "sf/infra", IssueNumber: 14},
 	}

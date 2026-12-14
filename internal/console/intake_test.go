@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -174,7 +175,7 @@ func TestNewCardRefusesATakenRoadmapItem(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	instructed(t, chat, "sf/code", "sebastian", "new_card", "escalate")
 	r.ledger.files = map[string]policy.ProjectConfig{"ai-software-factory-code": {Repository: "sf/code", Autonomy: policy.AutonomyAssisted, MergeRule: policy.MergeHuman}}
-	r.tasks.roadmap = map[string]factoryd.Task{"sf/code 276": {ID: "t-holder", Status: "running", IssueNumber: 12}}
+	r.tasks.roadmap = map[string]kernel.Task{"sf/code 276": {ID: "t-holder", Status: "running", IssueNumber: 12}}
 	ck, s := r.loggedIn(t)
 	g.replies = [][]string{{call(1, "new_card", `{"title":"Build roadmap 276","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"The plan's item.\n\nAcceptance:\n- The pull files it","track":"direct","track_reason":"the pull","roadmap_item":276}`)}, {say("It is taken.")}}
 	code, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"file roadmap item 276"}})
@@ -210,7 +211,7 @@ func TestRoadmapRefusalByHolderState(t *testing.T) {
 		{"done", "Card t-h (#1547, done) already built roadmap item 66. Cite a new roadmap item, or file without `roadmap_item` and `refile_of`."},
 		{"merged", "Card t-h (#1547, merged) already built roadmap item 66. Cite a new roadmap item, or file without `roadmap_item` and `refile_of`."},
 	} {
-		got := roadmapRefusal(factoryd.Task{ID: "t-h", Status: c.status, IssueNumber: 1547}, 66)
+		got := roadmapRefusal(kernel.Task{ID: "t-h", Status: c.status, IssueNumber: 1547}, 66)
 		equal(t, c.status, got, c.want)
 	}
 }
@@ -239,11 +240,11 @@ func TestNewCardRefileCheckReadsWhatTheIntakeReads(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	instructed(t, chat, "sf/code", "sebastian", "new_card", "escalate")
 	r.ledger.files = map[string]policy.ProjectConfig{"ai-software-factory-code": {Repository: "sf/code", Autonomy: policy.AutonomyAssisted, MergeRule: policy.MergeHuman}}
-	r.tasks.roadmap = map[string]factoryd.Task{"sf/code 66": {ID: "t-h", Status: "closed", IssueNumber: 1547}}
+	r.tasks.roadmap = map[string]kernel.Task{"sf/code 66": {ID: "t-h", Status: "closed", IssueNumber: 1547}}
 	// the cards whose issues the bodies' refile lines name
 	r.tasks.mu.Lock()
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-h", Status: "closed", Repository: "sf/code", IssueNumber: 1547}},
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-g", Status: "closed", Repository: "sf/code", IssueNumber: 1546}})
+	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-h", Status: "closed", Repository: "sf/code", IssueNumber: 1547}},
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-g", Status: "closed", Repository: "sf/code", IssueNumber: 1546}})
 	r.tasks.mu.Unlock()
 	ck, s := r.loggedIn(t)
 	file := func(args string) []string {

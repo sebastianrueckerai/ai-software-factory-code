@@ -14,6 +14,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -173,7 +174,7 @@ func (r *removalRig) seed(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, tk := range []factoryd.Task{
+	for _, tk := range []kernel.Task{
 		{ID: "t-done-1", Repository: "demo-app/demo-app", Kind: "agent", Status: "done", Objective: "o", Track: "direct"},
 		{ID: "t-done-2", Repository: "demo-app/demo-app", Kind: "agent", Status: "closed", Objective: "o", Track: "direct"},
 	} {

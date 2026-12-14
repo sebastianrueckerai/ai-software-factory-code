@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -89,7 +90,7 @@ func newOutage(t *testing.T) *outage {
 func (o *outage) ask(id string, n int64) factoryd.Case {
 	o.t.Helper()
 	ctx := context.Background()
-	create(o.t, o.s, factoryd.Task{ID: id, Kind: "agent", Status: "running", Objective: "x", Repository: "sf/acme", IssueNumber: n,
+	create(o.t, o.s, kernel.Task{ID: id, Kind: "agent", Status: "running", Objective: "x", Repository: "sf/acme", IssueNumber: n,
 		Track: policy.TrackDirect, BudgetEUR: 3})
 	c, _, err := o.s.OpenCase(ctx, factoryd.Case{TaskID: id, Repository: "sf/acme", Kind: factoryd.CaseOther, StateKey: id, Problem: "open problem of " + id})
 	if err != nil {
@@ -142,17 +143,17 @@ func (o *outage) check(at time.Time) {
 	}
 }
 
-func (o *outage) open() []factoryd.Task {
+func (o *outage) open() []kernel.Task {
 	o.t.Helper()
 	cards, err := o.s.ProviderOutageCards(context.Background())
 	if err != nil {
 		o.t.Fatal(err)
 	}
-	return slices.DeleteFunc(cards, func(c factoryd.Task) bool { return c.Status != "waiting-human" })
+	return slices.DeleteFunc(cards, func(c kernel.Task) bool { return c.Status != "waiting-human" })
 }
 
 func inWords(at time.Time) string {
-	return (factoryd.Moment{At: at.UTC(), Layout: factoryd.LayoutWords}).Words()
+	return (kernel.Moment{At: at.UTC(), Layout: kernel.LayoutWords}).Words()
 }
 
 // Two cards' asks wait on the provider from one moment: a pass ten minutes
@@ -186,7 +187,7 @@ func TestAnOutagePastSixteenMinutesFilesOneCardThatBigsAnswerCloses(t *testing.T
 		Info: "The model provider has refused or not answered the project agent's calls since " + inWords(since) +
 			", 17 minutes now. Its last words: status 429: rate limited\n\n2 asks of #12 and #14 wait on the provider and are judged when it answers again. " +
 			"When a call on the big model class answers again, this card closes itself and those asks go to the factory agent at once. No agent works this card.",
-		Moments: factoryd.Moments{{At: since.UTC(), Layout: factoryd.LayoutWords}},
+		Moments: kernel.Moments{{At: since.UTC(), Layout: kernel.LayoutWords}},
 	}
 	if got := ask(t, o.s, card.ID); !reflect.DeepEqual(got, want) {
 		t.Fatalf("the ask = %+v\nwant     %+v", got, want)

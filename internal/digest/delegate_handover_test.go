@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -18,7 +19,7 @@ const (
 )
 
 // briefFiled reads the child a 201 of the hand-over names.
-func (d *briefDelegation) filed(status int, body string) (factoryd.Task, int64) {
+func (d *briefDelegation) filed(status int, body string) (kernel.Task, int64) {
 	d.t.Helper()
 	if status != http.StatusCreated {
 		d.t.Fatalf("status %d: %s", status, body)
@@ -116,7 +117,7 @@ func TestADelegateWithoutATitleOrAcceptanceIsRefused(t *testing.T) {
 
 // A caller that is not running hands nothing over.
 func TestADelegateOfACallerThatIsNotRunningIsRefused(t *testing.T) {
-	d := briefNewDelegation(t, func(c *factoryd.Task) { c.Status = "done" })
+	d := briefNewDelegation(t, func(c *kernel.Task) { c.Status = "done" })
 	if code, body := d.post(`{"task_id":"t-parent","title":"x","brief":"y","acceptance":["a"]}`); code != http.StatusConflict {
 		t.Fatalf("a done parent: %d %q", code, body)
 	}

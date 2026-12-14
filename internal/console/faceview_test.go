@@ -18,6 +18,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"golang.org/x/net/html"
 )
@@ -33,7 +34,7 @@ type smallItem struct {
 	n      *html.Node
 	column string
 	board  *factoryd.BoardTask
-	card   *factoryd.Task
+	card   *kernel.Task
 	known  func(n int64) bool
 }
 
@@ -175,7 +176,7 @@ func TestEverySmallCardMeetsTheContract(t *testing.T) {
 				attr, value = "data-ghost", name
 			}
 			var board *factoryd.BoardTask
-			var card *factoryd.Task
+			var card *kernel.Task
 			if i := slices.IndexFunc(r.tasks.tasks, func(b factoryd.BoardTask) bool { return b.ID == target }); i >= 0 {
 				board, card = &r.tasks.tasks[i], &r.tasks.tasks[i].Task
 			}
@@ -370,11 +371,11 @@ func TestTheFootSaysWhereACardStands(t *testing.T) {
 	ck, _ := r.loggedIn(t)
 	now := time.Now()
 	r.tasks.tasks = []factoryd.BoardTask{
-		{Task: factoryd.Task{ID: "t-a", Kind: "agent", Status: "waiting-deps", Repository: "sf/code", IssueNumber: 7, Source: factoryd.SourceWebhook, CreatedAt: now,
+		{Task: kernel.Task{ID: "t-a", Kind: "agent", Status: "waiting-deps", Repository: "sf/code", IssueNumber: 7, Source: factoryd.SourceWebhook, CreatedAt: now,
 			Objective: "Show the export\n\nShow it."}, WaitingOn: "#8"},
-		{Task: factoryd.Task{ID: "t-b", Kind: "agent", Status: "queued", Repository: "sf/code", IssueNumber: 8, Source: factoryd.SourceWebhook, CreatedAt: now,
+		{Task: kernel.Task{ID: "t-b", Kind: "agent", Status: "queued", Repository: "sf/code", IssueNumber: 8, Source: factoryd.SourceWebhook, CreatedAt: now,
 			Objective: "Write the export\n\nWrite it."}},
-		{Task: factoryd.Task{ID: "t-c", Kind: "agent", Status: "merged", Repository: "sf/code", IssueNumber: 9, Source: factoryd.SourceWebhook, CreatedAt: now,
+		{Task: kernel.Task{ID: "t-c", Kind: "agent", Status: "merged", Repository: "sf/code", IssueNumber: 9, Source: factoryd.SourceWebhook, CreatedAt: now,
 			PRNumber: 40, FinishedAt: &now, Objective: "Ship the export\n\nShip it."}, ChainRun: 812, ChainState: "running"},
 	}
 	if face := smallCard(t, r, ck, "t-a"); !strings.Contains(face, `<span class="it waits">waits for <a class="ref-link" href="#card=ai-software-factory-code/8">#8</a> <span class="ref-of">(Write the export, queued)</span></span>`) {
@@ -400,11 +401,11 @@ func TestTheFootSaysWhyACardWaits(t *testing.T) {
 	ck, _ := r.loggedIn(t)
 	now := time.Now()
 	queued := func(id string, n int64, reason string) factoryd.BoardTask {
-		return factoryd.BoardTask{Task: factoryd.Task{ID: id, Kind: "agent", Status: "queued", Repository: "sf/code", IssueNumber: n, Source: factoryd.SourceWebhook,
+		return factoryd.BoardTask{Task: kernel.Task{ID: id, Kind: "agent", Status: "queued", Repository: "sf/code", IssueNumber: n, Source: factoryd.SourceWebhook,
 			CreatedAt: now, QueueReason: reason, Objective: "Card " + id + "\n\nIt."}}
 	}
 	review := func(id string, n int64, ahead int, behind int64) factoryd.BoardTask {
-		return factoryd.BoardTask{Task: factoryd.Task{ID: id, Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: n, Source: factoryd.SourceWebhook,
+		return factoryd.BoardTask{Task: kernel.Task{ID: id, Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: n, Source: factoryd.SourceWebhook,
 			CreatedAt: now, PRNumber: n + 100, Gate: factoryd.GateMergeQueue, GateSince: &now, Objective: "Card " + id + "\n\nIt."}, QueueAhead: ahead, MergeBehind: behind}
 	}
 	r.tasks.tasks = []factoryd.BoardTask{queued("t-cap", 30, factoryd.QueueMonthCap), queued("t-dep", 31, factoryd.QueueWaitsOn+"32"), queued("t-dep2", 32, ""),
@@ -453,12 +454,12 @@ func TestAFailedCardNamesItsSuccessorByItsIssue(t *testing.T) {
 	now := time.Now()
 	succ := factoryd.SuccessorID("t-old")
 	r.tasks.tasks = []factoryd.BoardTask{
-		{Task: factoryd.Task{ID: "t-old", Kind: "agent", Status: "failed", Repository: "sf/code", IssueNumber: 40, Source: factoryd.SourceWebhook, CreatedAt: now,
+		{Task: kernel.Task{ID: "t-old", Kind: "agent", Status: "failed", Repository: "sf/code", IssueNumber: 40, Source: factoryd.SourceWebhook, CreatedAt: now,
 			FinishedAt: &now, Objective: "Export the board\n\nExport it."}},
-		{Task: factoryd.Task{ID: succ, Kind: "agent", Status: "queued", Repository: "sf/code", IssueNumber: 41, Source: factoryd.SourceSuccessor, CreatedAt: now,
+		{Task: kernel.Task{ID: succ, Kind: "agent", Status: "queued", Repository: "sf/code", IssueNumber: 41, Source: factoryd.SourceSuccessor, CreatedAt: now,
 			Objective: "Carry the export on\n\nCarry it."}},
 	}
-	if _, err := r.events.Record(context.Background(), factoryd.Event{TaskID: "t-old", Repository: "sf/code", At: now, Kind: factoryd.EventTaskEnded,
+	if _, err := r.events.Record(context.Background(), kernel.Event{TaskID: "t-old", Repository: "sf/code", At: now, Kind: factoryd.EventTaskEnded,
 		Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: map[string]any{"final": "failed", "reason": "closed into successor " + succ}}); err != nil {
 		t.Fatal(err)
 	}
@@ -474,14 +475,14 @@ func TestAFailedCardNamesItsSuccessorByItsIssue(t *testing.T) {
 
 // closeAsk records the factory's withdrawal of an ask of card id with its
 // reason and moments, then a task_status row of each status.
-func closeAsk(t *testing.T, r *rig, id, reason string, moments factoryd.Moments, statuses ...string) {
+func closeAsk(t *testing.T, r *rig, id, reason string, moments kernel.Moments, statuses ...string) {
 	t.Helper()
-	rows := []factoryd.Event{
+	rows := []kernel.Event{
 		{Kind: factoryd.EventQuestionAsked, Actor: factoryd.FactoryDecider, Detail: map[string]any{"question": "q"}},
 		{Kind: factoryd.EventQuestionWithdrawn, Actor: factoryd.FactoryDecider, Detail: map[string]any{"reason": reason, "moments": moments}},
 	}
 	for _, s := range statuses {
-		rows = append(rows, factoryd.Event{Kind: factoryd.EventTaskStatus, Actor: factoryd.FactoryDecider, Detail: map[string]any{"status": s}})
+		rows = append(rows, kernel.Event{Kind: factoryd.EventTaskStatus, Actor: factoryd.FactoryDecider, Detail: map[string]any{"status": s}})
 	}
 	for _, e := range rows {
 		e.TaskID, e.Repository, e.Via = id, "sf/code", factoryd.ViaFactoryd
@@ -496,12 +497,12 @@ func closeAsk(t *testing.T, r *rig, id, reason string, moments factoryd.Moments,
 // the card's own ask in Needs you.
 func TestARunningCardSaysWhyItNeededYouNoMore(t *testing.T) {
 	const reason = "the month cap's count was reset at 07:30 UTC by sebastian"
-	moments := factoryd.Moments{{At: time.Date(2026, 11, 24, 7, 30, 32, 0, time.UTC), Layout: factoryd.LayoutClock}}
+	moments := kernel.Moments{{At: time.Date(2026, 11, 24, 7, 30, 32, 0, time.UTC), Layout: kernel.LayoutClock}}
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
 	now := time.Now()
 	running := func(id string, n int64) factoryd.BoardTask {
-		return factoryd.BoardTask{Task: factoryd.Task{ID: id, Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: n,
+		return factoryd.BoardTask{Task: kernel.Task{ID: id, Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: n,
 			Source: factoryd.SourceWebhook, CreatedAt: now, Objective: "Export the board\n\nExport it."}}
 	}
 	r.tasks.tasks = []factoryd.BoardTask{running("t-one", 1), running("t-two", 2), running("t-ask", 3)}
@@ -537,7 +538,7 @@ func TestAFactoryCardInDoneSaysWhyItClosed(t *testing.T) {
 	ck, _ := r.loggedIn(t)
 	now := time.Now()
 	card := func(id, kind, status string, n int64) factoryd.BoardTask {
-		return factoryd.BoardTask{Task: factoryd.Task{ID: id, Kind: kind, Status: status, Repository: "sf/code", IssueNumber: n, Source: factoryd.SourceWebhook,
+		return factoryd.BoardTask{Task: kernel.Task{ID: id, Kind: kind, Status: status, Repository: "sf/code", IssueNumber: n, Source: factoryd.SourceWebhook,
 			CreatedAt: now, FinishedAt: &now, ClosingReason: "closed by sebastian", Objective: "Raise the month cap\n\nRaise it."}}
 	}
 	r.tasks.tasks = []factoryd.BoardTask{card("t-human", "human", "done", 1), card("t-bare", "human", "done", 2),
@@ -568,13 +569,13 @@ func TestAFactoryCardInDoneSaysWhyItClosed(t *testing.T) {
 // done, and one a human closed shows its words. The agent's reads list them too.
 func TestDoneHoldsTheHumanLanesEndedCards(t *testing.T) {
 	const reason = "the month cap's count was reset at 07:30 UTC by sebastian"
-	moments := factoryd.Moments{{At: time.Date(2026, 11, 24, 7, 30, 32, 0, time.UTC), Layout: factoryd.LayoutClock}}
+	moments := kernel.Moments{{At: time.Date(2026, 11, 24, 7, 30, 32, 0, time.UTC), Layout: kernel.LayoutClock}}
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
 	now := time.Now()
 	ended := func(id, kind, status, objective string, n int64, ago time.Duration) factoryd.BoardTask {
 		at := now.Add(-ago)
-		return factoryd.BoardTask{Task: factoryd.Task{ID: id, Kind: kind, Status: status, Repository: "sf/code", IssueNumber: n, Source: factoryd.SourceWebhook,
+		return factoryd.BoardTask{Task: kernel.Task{ID: id, Kind: kind, Status: status, Repository: "sf/code", IssueNumber: n, Source: factoryd.SourceWebhook,
 			CreatedAt: at.Add(-time.Hour), FinishedAt: &at, Objective: objective}}
 	}
 	shut := ended("t-shut", "human", "closed", "Rotate the token\n\nRotate it.", 4, 4*time.Hour)

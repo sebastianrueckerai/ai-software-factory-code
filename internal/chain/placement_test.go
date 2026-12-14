@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 )
@@ -31,7 +32,7 @@ func (r *ciRig) pinned(id int64) string {
 var codeSizes = &policy.CIConfig{Jobs: map[string]policy.CIJob{"test": {Memory: "4500Mi", CPU: "2"}}}
 
 func codeCIRepo(cache int, sizes *policy.CIConfig) factoryd.CIRepo {
-	r := factoryd.CIRepo{Repo: factoryd.Repo{Owner: "sf", Name: "code"}, Token: ciCodeToken, CI: sizes}
+	r := factoryd.CIRepo{Repo: kernel.Repo{Owner: "sf", Name: "code"}, Token: ciCodeToken, CI: sizes}
 	if cache > 0 {
 		r.AgentCache, r.CacheGiB = "cache-agent-code", cache
 	}

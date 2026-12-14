@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // A signal to a card over the bound is not lost: the card stays queued and
@@ -16,9 +17,9 @@ func TestSignalsPassOrStayAtTheBound(t *testing.T) {
 	ctx := context.Background()
 	base := time.Now()
 	w := newWorld(t, 1, nil)
-	w.task(factoryd.Task{ID: "t-run", Kind: "agent", Track: "direct", Repository: repo,
+	w.task(kernel.Task{ID: "t-run", Kind: "agent", Track: "direct", Repository: repo,
 		Status: "running", CreatedAt: base, IssueNumber: 1})
-	w.task(factoryd.Task{ID: "t-q", Kind: "agent", Track: "direct", Repository: repo,
+	w.task(kernel.Task{ID: "t-q", Kind: "agent", Track: "direct", Repository: repo,
 		Status: "queued", CreatedAt: base.Add(time.Minute), IssueNumber: 2})
 	b := bounded(w.pg, 1, w.flows, nil, nil)
 
@@ -47,9 +48,9 @@ func TestSignalsPassOrStayAtTheBound(t *testing.T) {
 
 	// the slot-free wake passes only while a slot is free
 	w2 := newWorld(t, 2, nil)
-	w2.task(factoryd.Task{ID: "t-run", Kind: "agent", Track: "direct", Repository: repo,
+	w2.task(kernel.Task{ID: "t-run", Kind: "agent", Track: "direct", Repository: repo,
 		Status: "running", CreatedAt: base, IssueNumber: 3})
-	w2.task(factoryd.Task{ID: "t-q", Kind: "agent", Track: "direct", Repository: repo,
+	w2.task(kernel.Task{ID: "t-q", Kind: "agent", Track: "direct", Repository: repo,
 		Status: "queued", CreatedAt: base.Add(time.Minute), IssueNumber: 4})
 	b2 := bounded(w2.pg, 2, w2.flows, nil, nil)
 	if err := b2.Start(ctx, "t-q"); err != nil {

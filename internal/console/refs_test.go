@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -22,7 +23,7 @@ func refsRig(t *testing.T) (*rig, context.Context, *boardView) {
 	t.Helper()
 	r := newRig(t)
 	_, s := r.loggedIn(t)
-	v := &boardView{byID: map[string]factoryd.Task{
+	v := &boardView{byID: map[string]kernel.Task{
 		"t-12": {ID: "t-12", Repository: "sf/code", IssueNumber: 12, Status: "done", Objective: "Add the login page"},
 	}}
 	return r, context.WithValue(t.Context(), ctxKey{}, s), v
@@ -63,12 +64,12 @@ func ref(n int, href string, tab bool, of string) string {
 func TestLinkRefsNamesTheTarget(t *testing.T) {
 	r, ctx, v := refsRig(t)
 	r.tasks.tasks = append(r.tasks.tasks,
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-13", Repository: "sf/code", IssueNumber: 13, Status: "closed", Objective: "Fix the <script>alert(1)</script> & cache"}},
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-14", Repository: "sf/code", IssueNumber: 14, Status: "waiting-human", Objective: "Change two lines"}},
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-15", Repository: "sf/code", IssueNumber: 15, Status: "running", Track: policy.TrackPlan, Objective: "Plan the cache"}},
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-16", Repository: "sf/code", IssueNumber: 16, Status: "in-review", Objective: "Build the cache"}},
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-17", Repository: "sf/code", IssueNumber: 17, Status: "waiting-deps", Objective: "Wire the cache"}},
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-18", Repository: "sf/code", IssueNumber: 18, Status: "running"}})
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-13", Repository: "sf/code", IssueNumber: 13, Status: "closed", Objective: "Fix the <script>alert(1)</script> & cache"}},
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-14", Repository: "sf/code", IssueNumber: 14, Status: "waiting-human", Objective: "Change two lines"}},
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-15", Repository: "sf/code", IssueNumber: 15, Status: "running", Track: policy.TrackPlan, Objective: "Plan the cache"}},
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-16", Repository: "sf/code", IssueNumber: 16, Status: "in-review", Objective: "Build the cache"}},
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-17", Repository: "sf/code", IssueNumber: 17, Status: "waiting-deps", Objective: "Wire the cache"}},
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-18", Repository: "sf/code", IssueNumber: 18, Status: "running"}})
 	r.fg.issueReads = map[string]map[string]any{
 		"/api/v1/repos/sf/code/issues/40": {"title": "Try the cache", "state": "closed", "pull_request": map[string]any{"merged": false}},
 		"/api/v1/repos/sf/code/issues/41": {"title": "Land the cache", "state": "closed", "pull_request": map[string]any{"merged": true}},
@@ -100,7 +101,7 @@ func TestLinkRefsReadsOnlyWhatTheBoardLacks(t *testing.T) {
 		"/api/v1/repos/sf/code/issues/40": {"title": "Try the cache", "state": "open", "pull_request": map[string]any{"merged": false}},
 	}
 	for n := 100; n < 180; n++ {
-		v.byID[fmt.Sprintf("t-%d", n)] = factoryd.Task{ID: fmt.Sprintf("t-%d", n), Repository: "sf/code", IssueNumber: int64(n), Status: "queued", Objective: fmt.Sprintf("Card %d", n)}
+		v.byID[fmt.Sprintf("t-%d", n)] = kernel.Task{ID: fmt.Sprintf("t-%d", n), Repository: "sf/code", IssueNumber: int64(n), Status: "queued", Objective: fmt.Sprintf("Card %d", n)}
 	}
 	for n := 100; n < 180; n++ {
 		got := string(r.c.linkRefs(ctx, v, "sf/code", fmt.Sprintf("Waits for #%d and #40.", n-1)))
@@ -139,8 +140,8 @@ func TestLinkRefsAfterAReadFails(t *testing.T) {
 // as the store's TaskByIssue does.
 func TestLinkRefsTakesTheLiveCard(t *testing.T) {
 	r, ctx, v := refsRig(t)
-	v.byID["t-12b"] = factoryd.Task{ID: "t-12b", Repository: "sf/code", IssueNumber: 12, Status: "queued", Objective: "Add the login page again"}
-	v.byID["t-other"] = factoryd.Task{ID: "t-other", Repository: "sf/other", IssueNumber: 12, Status: "running", Objective: "Another project's card"}
+	v.byID["t-12b"] = kernel.Task{ID: "t-12b", Repository: "sf/code", IssueNumber: 12, Status: "queued", Objective: "Add the login page again"}
+	v.byID["t-other"] = kernel.Task{ID: "t-other", Repository: "sf/other", IssueNumber: 12, Status: "running", Objective: "Another project's card"}
 	equal(t, "#12", r.c.linkRefs(ctx, v, "sf/code", "#12"), template.HTML(ref(12, "#card=ai-software-factory-code/12", false, "Add the login page again, queued")))
 }
 
@@ -238,7 +239,7 @@ func TestExplainTermsMarksTheWordsTheFacesUse(t *testing.T) {
 // change.
 func TestExplainTermsComposesWithLinkRefs(t *testing.T) {
 	r, ctx, v := refsRig(t)
-	v.byID["t-12"] = factoryd.Task{ID: "t-12", Repository: "sf/code", IssueNumber: 12, Status: "done", Objective: "Keep the session in a cookie"}
+	v.byID["t-12"] = kernel.Task{ID: "t-12", Repository: "sf/code", IssueNumber: 12, Status: "done", Objective: "Keep the session in a cookie"}
 	seen := map[string]int{}
 	once := r.c.factoryText(ctx, v, "sf/code", "The check-in waits for #12 & `the proof`. Then the check-in ends.", seen)
 	want := template.HTML(`The <span class="term">check-in</span> waits for ` + ref(12, "#card=ai-software-factory-code/12", false, "Keep the session in a cookie, done") +

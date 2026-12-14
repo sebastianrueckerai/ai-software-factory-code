@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
@@ -325,9 +326,9 @@ func (r *imagelookRig) issue(assets []forgetest.Asset, comments ...forgetest.Com
 }
 
 // task creates a running coder task on sf/app issue n, with its timeline started.
-func (r *imagelookRig) task(id string, n int64, edit ...func(*factoryd.Task)) factoryd.Task {
+func (r *imagelookRig) task(id string, n int64, edit ...func(*kernel.Task)) kernel.Task {
 	r.t.Helper()
-	t := factoryd.Task{ID: id, Repository: "sf/app", IssueNumber: n, Status: "running", RequiredCapabilities: []string{"coder"}, Track: "direct"}
+	t := kernel.Task{ID: id, Repository: "sf/app", IssueNumber: n, Status: "running", RequiredCapabilities: []string{"coder"}, Track: "direct"}
 	for _, e := range edit {
 		e(&t)
 	}

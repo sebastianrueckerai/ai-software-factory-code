@@ -126,7 +126,7 @@ func (d CardDigest) Life() []LifeLine {
 // length and a session's cost and calls.
 func lifeText(s DigestStep) string {
 	words := func(w string) string { return strings.NewReplacer("_", " ", "-", " ").Replace(w) }
-	lead := cmp.Or(lifeLeads[s.Kind], capitalize(words(s.Kind)))
+	lead := cmp.Or(lifeLeads[s.Kind], textutil.Capitalize(words(s.Kind)))
 	switch {
 	case s.Actor == "":
 	case s.Kind == "session":

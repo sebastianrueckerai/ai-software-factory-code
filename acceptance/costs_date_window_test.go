@@ -228,7 +228,7 @@ func (s *acceptTasks) ChainFacts(context.Context, string, int64) (factoryd.Chain
 	return factoryd.ChainFacts{}, nil
 }
 
-func (s *acceptTasks) Task(_ context.Context, id string) (factoryd.Task, bool, error) {
+func (s *acceptTasks) Task(_ context.Context, id string) (kernel.Task, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, t := range s.tasks {
@@ -236,7 +236,7 @@ func (s *acceptTasks) Task(_ context.Context, id string) (factoryd.Task, bool, e
 			return t.Task, true, nil
 		}
 	}
-	return factoryd.Task{}, false, nil
+	return kernel.Task{}, false, nil
 }
 
 func (s *acceptTasks) ParentEnds(_ context.Context, ids []string) (map[string]time.Time, error) {
@@ -261,17 +261,17 @@ func (s *acceptTasks) TaskStatuses(_ context.Context, ids []string) (map[string]
 
 // TaskByIssue mirrors PGStore.TaskByIssue: the live card first, the
 // newest one among the rest.
-func (s *acceptTasks) TaskByIssue(_ context.Context, repository string, issue int64) (factoryd.Task, bool, error) {
+func (s *acceptTasks) TaskByIssue(_ context.Context, repository string, issue int64) (kernel.Task, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var held []factoryd.Task
+	var held []kernel.Task
 	for _, t := range s.tasks {
 		if t.Repository == repository && t.IssueNumber == issue {
 			held = append(held, t.Task)
 		}
 	}
-	slices.SortFunc(held, func(a, b factoryd.Task) int {
-		if da, db := factoryd.Final(a.Status), factoryd.Final(b.Status); da != db {
+	slices.SortFunc(held, func(a, b kernel.Task) int {
+		if da, db := kernel.Final(a.Status), kernel.Final(b.Status); da != db {
 			if da {
 				return 1
 			}
@@ -280,7 +280,7 @@ func (s *acceptTasks) TaskByIssue(_ context.Context, repository string, issue in
 		return cmp.Or(b.CreatedAt.Compare(a.CreatedAt), strings.Compare(b.ID, a.ID))
 	})
 	if len(held) == 0 {
-		return factoryd.Task{}, false, nil
+		return kernel.Task{}, false, nil
 	}
 	return held[0], true, nil
 }
@@ -291,7 +291,7 @@ func (s *acceptTasks) BoardTasks(_ context.Context, repository string) ([]factor
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := slices.DeleteFunc(slices.Clone(s.tasks), func(t factoryd.BoardTask) bool {
-		return t.Repository != repository || t.Kind == factoryd.KindChat || factoryd.Final(t.Status)
+		return t.Repository != repository || t.Kind == factoryd.KindChat || kernel.Final(t.Status)
 	})
 	factoryd.SortBoardTasks(out)
 	return out, nil
@@ -332,12 +332,12 @@ func (s *acceptTasks) PlanProofs(_ context.Context, _ string) ([]factoryd.PlanPr
 	return nil, nil
 }
 
-func (s *acceptTasks) PlanCards(_ context.Context, _ string) ([]factoryd.Task, error) {
+func (s *acceptTasks) PlanCards(_ context.Context, _ string) ([]kernel.Task, error) {
 	return nil, nil
 }
 
-func (s *acceptTasks) PlanDelivered(_ context.Context, _ string) (bool, factoryd.Task, error) {
-	return true, factoryd.Task{}, nil
+func (s *acceptTasks) PlanDelivered(_ context.Context, _ string) (bool, kernel.Task, error) {
+	return true, kernel.Task{}, nil
 }
 
 func (s *acceptTasks) CriteriaVerdicts(_ context.Context, _ string) ([]factoryd.CriterionVerdict, error) {
@@ -351,7 +351,7 @@ func (s *acceptTasks) Dependencies(_ context.Context, _ string) ([]factoryd.Depe
 func (s *acceptTasks) Dependents(_ context.Context, _ string) ([]factoryd.Dependency, error) {
 	return nil, nil
 }
-func (s *acceptTasks) RollCarries(_ context.Context, _ string) ([]factoryd.Task, error) {
+func (s *acceptTasks) RollCarries(_ context.Context, _ string) ([]kernel.Task, error) {
 	return nil, nil
 }
 
@@ -387,7 +387,7 @@ func (s *acceptTasks) RemoveTaskDeps(_ context.Context, _ string, _ []string) er
 	return nil
 }
 
-func (s *acceptTasks) add(t factoryd.Task) {
+func (s *acceptTasks) add(t kernel.Task) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.tasks = append(s.tasks, factoryd.BoardTask{Task: t})
@@ -405,7 +405,7 @@ func (o acceptObjects) Delete(_ context.Context, k string) error        { delete
 // acceptEvents is the event spine in memory.
 type acceptEvents struct {
 	mu    sync.Mutex
-	rows  []factoryd.Event
+	rows  []kernel.Event
 	next  int64
 	bus   *factoryd.EventBus
 	tasks *acceptTasks
@@ -416,11 +416,11 @@ func (*acceptTasks) IntakeRefusals(context.Context, string, int64) ([]factoryd.I
 	return nil, nil
 }
 
-func (*acceptTasks) RoadmapHolder(context.Context, string, int, int64) (factoryd.Task, bool, error) {
-	return factoryd.Task{}, false, nil
+func (*acceptTasks) RoadmapHolder(context.Context, string, int, int64) (kernel.Task, bool, error) {
+	return kernel.Task{}, false, nil
 }
 
-func (f *acceptEvents) Record(_ context.Context, e factoryd.Event) (int64, error) {
+func (f *acceptEvents) Record(_ context.Context, e kernel.Event) (int64, error) {
 	if e.Repository == "" || e.Kind == "" {
 		return 0, fmt.Errorf("event: repository and kind are required")
 	}
@@ -436,10 +436,10 @@ func (f *acceptEvents) Record(_ context.Context, e factoryd.Event) (int64, error
 	return e.ID, nil
 }
 
-func (f *acceptEvents) ProjectEvents(_ context.Context, repository string, after int64, limit int) ([]factoryd.Event, error) {
+func (f *acceptEvents) ProjectEvents(_ context.Context, repository string, after int64, limit int) ([]kernel.Event, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	var out []factoryd.Event
+	var out []kernel.Event
 	for i := len(f.rows) - 1; i >= 0 && len(out) < limit; i-- {
 		if r := f.rows[i]; r.Repository == repository && r.ID > after {
 			out = append(out, r)
@@ -460,10 +460,10 @@ func (f *acceptEvents) FiledPR(_ context.Context, name string) (int64, bool, err
 	return 0, false, nil
 }
 
-func (f *acceptEvents) TaskEvents(_ context.Context, id string, limit int) ([]factoryd.Event, error) {
+func (f *acceptEvents) TaskEvents(_ context.Context, id string, limit int) ([]kernel.Event, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	var out []factoryd.Event
+	var out []kernel.Event
 	for i := len(f.rows) - 1; i >= 0 && len(out) < limit; i-- {
 		if f.rows[i].TaskID == id {
 			out = append(out, f.rows[i])
@@ -472,8 +472,8 @@ func (f *acceptEvents) TaskEvents(_ context.Context, id string, limit int) ([]fa
 	return out, nil
 }
 
-func (f *acceptEvents) TaskEventsFor(ctx context.Context, ids []string, limit int) (map[string][]factoryd.Event, error) {
-	out := map[string][]factoryd.Event{}
+func (f *acceptEvents) TaskEventsFor(ctx context.Context, ids []string, limit int) (map[string][]kernel.Event, error) {
+	out := map[string][]kernel.Event{}
 	for _, id := range ids {
 		evs, err := f.TaskEvents(ctx, id, limit)
 		if err != nil {
@@ -484,10 +484,10 @@ func (f *acceptEvents) TaskEventsFor(ctx context.Context, ids []string, limit in
 	return out, nil
 }
 
-func (f *acceptEvents) TaskEventsOfKind(_ context.Context, id, kind string, limit int) ([]factoryd.Event, error) {
+func (f *acceptEvents) TaskEventsOfKind(_ context.Context, id, kind string, limit int) ([]kernel.Event, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	var out []factoryd.Event
+	var out []kernel.Event
 	for i := len(f.rows) - 1; i >= 0 && len(out) < limit; i-- {
 		if f.rows[i].TaskID == id && f.rows[i].Kind == kind {
 			out = append(out, f.rows[i])
@@ -500,14 +500,14 @@ func (f *acceptEvents) ClosedAsks(context.Context, []string) (map[string]factory
 	return map[string]factoryd.ClosedAsk{}, nil
 }
 
-func (f *acceptEvents) NewestTaskEvents(_ context.Context, tasks []string) (map[string]factoryd.Event, error) {
+func (f *acceptEvents) NewestTaskEvents(_ context.Context, tasks []string) (map[string]kernel.Event, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	set := map[string]bool{}
 	for _, t := range tasks {
 		set[t] = true
 	}
-	out := map[string]factoryd.Event{}
+	out := map[string]kernel.Event{}
 	for i := len(f.rows) - 1; i >= 0; i-- {
 		e := f.rows[i]
 		if e.TaskID != "" && set[e.TaskID] {
@@ -567,9 +567,9 @@ func (a *acceptApprovals) DecideApproval(_ context.Context, _ int64, _, _, _, _ 
 	return kernel.ErrNotFound
 }
 
-type acceptProjects struct{ rows []factoryd.Project }
+type acceptProjects struct{ rows []kernel.Project }
 
-func (p *acceptProjects) Projects(context.Context) ([]factoryd.Project, error) { return p.rows, nil }
+func (p *acceptProjects) Projects(context.Context) ([]kernel.Project, error) { return p.rows, nil }
 
 type acceptMirrors struct {
 	mu   sync.Mutex
@@ -610,13 +610,13 @@ func (m *acceptMirrors) DeleteMirror(_ context.Context, project, direction strin
 	return nil
 }
 
-func (m *acceptMirrors) PushMirrors(_ context.Context, repo factoryd.Repo) ([]factoryd.PushMirror, error) {
+func (m *acceptMirrors) PushMirrors(_ context.Context, repo kernel.Repo) ([]factoryd.PushMirror, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return slices.Clone(m.push[repo.String()]), nil
 }
 
-func (m *acceptMirrors) AddPushMirror(_ context.Context, repo factoryd.Repo, address, username, token string) error {
+func (m *acceptMirrors) AddPushMirror(_ context.Context, repo kernel.Repo, address, username, token string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	key := repo.String()
@@ -624,9 +624,9 @@ func (m *acceptMirrors) AddPushMirror(_ context.Context, repo factoryd.Repo, add
 	return nil
 }
 
-func (m *acceptMirrors) SyncPushMirrors(_ context.Context, _ factoryd.Repo) error { return nil }
+func (m *acceptMirrors) SyncPushMirrors(_ context.Context, _ kernel.Repo) error { return nil }
 
-func (m *acceptMirrors) DeletePushMirror(_ context.Context, repo factoryd.Repo, name string) error {
+func (m *acceptMirrors) DeletePushMirror(_ context.Context, repo kernel.Repo, name string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	key := repo.String()
@@ -658,7 +658,7 @@ func newAcceptChat(tasks *acceptTasks) *acceptChat {
 		at: time.Date(2026, 10, 11, 12, 0, 0, 0, time.UTC), tasks: tasks}
 }
 
-func (f *acceptChat) EnsureChatTask(_ context.Context, name, repository string, budget float64, at time.Time) (factoryd.Task, error) {
+func (f *acceptChat) EnsureChatTask(_ context.Context, name, repository string, budget float64, at time.Time) (kernel.Task, error) {
 	id := factoryd.ChatTaskID(name, time.Time{}, at)
 	f.tasks.mu.Lock()
 	defer f.tasks.mu.Unlock()
@@ -668,7 +668,7 @@ func (f *acceptChat) EnsureChatTask(_ context.Context, name, repository string, 
 			return f.tasks.tasks[i].Task, nil
 		}
 	}
-	t := factoryd.Task{ID: id, Kind: factoryd.KindChat, Status: "running", BudgetEUR: budget, Repository: repository}
+	t := kernel.Task{ID: id, Kind: factoryd.KindChat, Status: "running", BudgetEUR: budget, Repository: repository}
 	f.tasks.tasks = append(f.tasks.tasks, factoryd.BoardTask{Task: t})
 	return t, nil
 }
@@ -1230,9 +1230,9 @@ func newRig(t *testing.T) *rig {
 	t.Cleanup(fgsrv.Close)
 	led := &acceptLedger{}
 	tasks := &acceptTasks{tasks: []factoryd.BoardTask{
-		{Task: factoryd.Task{ID: "t-m", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "maintenance",
+		{Task: kernel.Task{ID: "t-m", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "maintenance",
 			Repository: "sf/code", IssueNumber: 5, Objective: "Fix the cache.\n\nAcceptance:\n- go test ./internal/cache/", BudgetEUR: 3}},
-		{Task: factoryd.Task{ID: "t-r", Kind: "agent", Status: "running", Gate: factoryd.GateSession, Track: policy.TrackDirect,
+		{Task: kernel.Task{ID: "t-r", Kind: "agent", Status: "running", Gate: factoryd.GateSession, Track: policy.TrackDirect,
 			Process: "maintenance", Repository: "sf/code", IssueNumber: 11, PRNumber: 9, Objective: "Speed up the board."}},
 	}}
 	evs := &acceptEvents{bus: factoryd.NewEventBus(), tasks: tasks}
@@ -1253,7 +1253,7 @@ func newRig(t *testing.T) *rig {
 		},
 		ConfigRepo: "https://git.example/sf/infra", ConfigDir: "factory",
 		Approvals: &acceptApprovals{}, Resources: &acceptResources{}, Alerts: &acceptAlerts{},
-		Projects: &acceptProjects{rows: []factoryd.Project{{Name: "ai-software-factory-code", Repository: "sf/code",
+		Projects: &acceptProjects{rows: []kernel.Project{{Name: "ai-software-factory-code", Repository: "sf/code",
 			MergeRule: "human", Objects: policy.ObjectsSeed, Agents: "coder", File: true, Process: "maintenance",
 			Tracks: policy.Tracks{Direct: policy.Track{Class: "coder"}}}}},
 		Events: evs, Bus: evs.bus, Chat: ch,
@@ -1516,7 +1516,7 @@ func parentEnds(tasks []factoryd.BoardTask, ids []string) map[string]time.Time {
 			continue
 		}
 		for _, p := range tasks {
-			if p.ID == t.Parent && factoryd.Final(p.Status) && p.FinishedAt != nil {
+			if p.ID == t.Parent && kernel.Final(p.Status) && p.FinishedAt != nil {
 				out[t.ID] = *p.FinishedAt
 			}
 		}

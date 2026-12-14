@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -47,8 +48,8 @@ func gateWorld(t *testing.T, status string) *world {
 	if pr := w.f.AddPull(repo, "", "factory/t-c", "main", botUser, "Integration"); pr.Number != 12 {
 		t.Fatalf("the pull request opened as #%d, want #12", pr.Number)
 	}
-	w.create(factoryd.Task{ID: "p", Kind: "agent", Track: policy.TrackPlan, Source: "webhook", Repository: repo, IssueNumber: 10,
-		Status: status, BudgetEUR: 5, Usage: factoryd.TaskUsage{Attempts: 1}})
+	w.create(kernel.Task{ID: "p", Kind: "agent", Track: policy.TrackPlan, Source: "webhook", Repository: repo, IssueNumber: 10,
+		Status: status, BudgetEUR: 5, Usage: kernel.TaskUsage{Attempts: 1}})
 	b, err := json.Marshal(gateCriteriaPlan())
 	if err != nil {
 		t.Fatal(err)
@@ -56,7 +57,7 @@ func gateWorld(t *testing.T, status string) *world {
 	if _, err := w.pg.AddPlanRevision(ctx, "p", b, "sha-1"); err != nil {
 		t.Fatal(err)
 	}
-	w.create(factoryd.Task{ID: "c", Kind: "agent", Track: policy.TrackDirect, Source: factoryd.SourcePlan, Parent: "p", Repository: repo,
+	w.create(kernel.Task{ID: "c", Kind: "agent", Track: policy.TrackDirect, Source: factoryd.SourcePlan, Parent: "p", Repository: repo,
 		PlanKey: "integration", PlanRevision: 1, IssueNumber: 11, Status: "in-review", PRNumber: 12, SHA: head})
 	w.putTimeline("p", "")
 	w.putTimeline("c", "")

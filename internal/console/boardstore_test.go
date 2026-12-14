@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
@@ -37,7 +38,7 @@ func finish(t *testing.T, pg *factoryd.PGStore, interval, ids string) {
 	}
 }
 
-func make1(t *testing.T, pg *factoryd.PGStore, tasks ...factoryd.Task) {
+func make1(t *testing.T, pg *factoryd.PGStore, tasks ...kernel.Task) {
 	t.Helper()
 	for _, tk := range tasks {
 		tk.BudgetEUR, tk.Repository, tk.Kind = 1, cmp.Or(tk.Repository, "sf/r"), cmp.Or(tk.Kind, "agent")
@@ -57,12 +58,12 @@ func TestTheBoardHoldsOneProjectsOpenCardsMostUrgentFirst(t *testing.T) {
 	ctx := context.Background()
 	pg := boardStore(t, "board_open")
 	make1(t, pg,
-		factoryd.Task{ID: "low", Status: "queued"},
-		factoryd.Task{ID: "waits", Priority: 1, Status: "waiting-deps", IssueNumber: 4},
-		factoryd.Task{ID: "high", Priority: 3, Status: "running"},
-		factoryd.Task{ID: "done", Priority: 5, Status: "done"},
-		factoryd.Task{ID: "chat", Priority: 5, Status: "running", Kind: factoryd.KindChat},
-		factoryd.Task{ID: "theirs", Priority: 5, Status: "queued", IssueNumber: 9, Repository: "sf/other"})
+		kernel.Task{ID: "low", Status: "queued"},
+		kernel.Task{ID: "waits", Priority: 1, Status: "waiting-deps", IssueNumber: 4},
+		kernel.Task{ID: "high", Priority: 3, Status: "running"},
+		kernel.Task{ID: "done", Priority: 5, Status: "done"},
+		kernel.Task{ID: "chat", Priority: 5, Status: "running", Kind: factoryd.KindChat},
+		kernel.Task{ID: "theirs", Priority: 5, Status: "queued", IssueNumber: 9, Repository: "sf/other"})
 	if err := pg.AddTaskDeps(ctx, "waits", []string{"theirs"}); err != nil {
 		t.Fatal(err)
 	}
@@ -85,19 +86,19 @@ func TestTheDoneColumnIsNewestFirstAndPagesDropAndRepeatNoCard(t *testing.T) {
 	base := time.Now().Add(-time.Hour).Truncate(time.Second)
 	minute := func(n int) time.Time { return base.Add(time.Duration(-n) * time.Minute) }
 	cards := []struct {
-		factoryd.Task
+		kernel.Task
 		at *time.Time
 	}{
-		{factoryd.Task{ID: "a", Status: "done"}, ptr(minute(0))},
-		{factoryd.Task{ID: "b", Status: "failed"}, ptr(minute(1))},
-		{factoryd.Task{ID: "c", Status: "done"}, ptr(minute(1))},
-		{factoryd.Task{ID: "d", Status: "closed"}, ptr(minute(1))},
-		{factoryd.Task{ID: "e", Priority: 9, Status: "done"}, ptr(minute(2))},
-		{factoryd.Task{ID: "g", Status: "done"}, ptr(base.AddDate(0, 0, -8))},
-		{factoryd.Task{ID: "h", Status: "done", Kind: "human"}, ptr(minute(0))},
-		{factoryd.Task{ID: "i", Status: "closed", Kind: factoryd.KindChat}, ptr(minute(0))},
-		{factoryd.Task{ID: "j", Status: "done", Repository: "sf/other"}, ptr(minute(0))},
-		{factoryd.Task{ID: "k", Status: "running"}, nil},
+		{kernel.Task{ID: "a", Status: "done"}, ptr(minute(0))},
+		{kernel.Task{ID: "b", Status: "failed"}, ptr(minute(1))},
+		{kernel.Task{ID: "c", Status: "done"}, ptr(minute(1))},
+		{kernel.Task{ID: "d", Status: "closed"}, ptr(minute(1))},
+		{kernel.Task{ID: "e", Priority: 9, Status: "done"}, ptr(minute(2))},
+		{kernel.Task{ID: "g", Status: "done"}, ptr(base.AddDate(0, 0, -8))},
+		{kernel.Task{ID: "h", Status: "done", Kind: "human"}, ptr(minute(0))},
+		{kernel.Task{ID: "i", Status: "closed", Kind: factoryd.KindChat}, ptr(minute(0))},
+		{kernel.Task{ID: "j", Status: "done", Repository: "sf/other"}, ptr(minute(0))},
+		{kernel.Task{ID: "k", Status: "running"}, nil},
 	}
 	for _, c := range cards {
 		make1(t, pg, c.Task)
@@ -131,7 +132,7 @@ func ptr[T any](v T) *T { return &v }
 func TestAHandOverIsClaimedOncePerCard(t *testing.T) {
 	ctx := context.Background()
 	pg := boardStore(t, "board_handover")
-	make1(t, pg, factoryd.Task{ID: "t-go", Kind: "human", Status: "waiting-human"})
+	make1(t, pg, kernel.Task{ID: "t-go", Kind: "human", Status: "waiting-human"})
 	claim := func() int64 {
 		id, err := pg.InsertIntakeEvent(ctx, factoryd.IntakeEvent{TaskID: "t-go", Kind: factoryd.IntakeHandover, Author: "sebastian", Body: "handed to the factory"})
 		if err != nil {
@@ -157,10 +158,10 @@ func TestAMergedCardWaitsOnTheBoardForItsChainRun(t *testing.T) {
 	ctx := context.Background()
 	pg := boardStore(t, "board_chain")
 	make1(t, pg,
-		factoryd.Task{ID: "t-era", Status: "done", PRNumber: 11},
-		factoryd.Task{ID: "t-green", Status: "done", PRNumber: 12},
-		factoryd.Task{ID: "t-run", Status: "merged", PRNumber: 13},
-		factoryd.Task{ID: "t-red", Status: "merged", PRNumber: 14})
+		kernel.Task{ID: "t-era", Status: "done", PRNumber: 11},
+		kernel.Task{ID: "t-green", Status: "done", PRNumber: 12},
+		kernel.Task{ID: "t-run", Status: "merged", PRNumber: 13},
+		kernel.Task{ID: "t-red", Status: "merged", PRNumber: 14})
 	finish(t, pg, "90 minutes", "'t-era'")
 	finish(t, pg, "20 minutes", "'t-green'")
 	for _, row := range []struct {

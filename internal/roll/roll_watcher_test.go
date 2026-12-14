@@ -9,6 +9,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // A commit that changed the control-plane image in both manifests rolls both
@@ -218,7 +219,7 @@ func TestARollsMergePastTheClosedPageIsFoundByItsRecordedPullRequest(t *testing.
 	w := newGrWatch(t, time.Hour)
 	w.f.DefaultItems = 2
 	merge, number := grMergeRoll(t, w, "2026-09-29T12:00:00Z")
-	if err := w.s.CreateTask(t.Context(), factoryd.Task{ID: "t-roll", Kind: "agent", Track: "direct", Source: factoryd.SourceRoll, Repository: grCode, Status: "queued", RiskClass: "standard", BudgetEUR: 1, Objective: "o"}); err != nil {
+	if err := w.s.CreateTask(t.Context(), kernel.Task{ID: "t-roll", Kind: "agent", Track: "direct", Source: factoryd.SourceRoll, Repository: grCode, Status: "queued", RiskClass: "standard", BudgetEUR: 1, Objective: "o"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := w.s.DB().Exec(`UPDATE tasks SET pr_number = $1 WHERE id = 't-roll'`, number); err != nil {

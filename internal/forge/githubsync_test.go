@@ -16,6 +16,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 func short(sha string) string { return sha[:7] }
@@ -194,7 +195,7 @@ func TestGitHubSyncFilesNoSecondCardForAPullRequestThatHasOne(t *testing.T) {
 	r := newExportRig(t)
 	r.shareHistory()
 	r.put(factoryd.Mirror{Remote: exportRemote, State: "created"})
-	if err := r.pg.CreateTask(context.Background(), factoryd.Task{ID: "t-has", Kind: "agent", Status: "in-review", Repository: exportRepo, Objective: "has", Track: "direct", PRNumber: 1}); err != nil {
+	if err := r.pg.CreateTask(context.Background(), kernel.Task{ID: "t-has", Kind: "agent", Status: "in-review", Repository: exportRepo, Objective: "has", Track: "direct", PRNumber: 1}); err != nil {
 		t.Fatal(err)
 	}
 	moved := r.gh.Commit(exportRemote, "main", "on GitHub", map[string]string{"NOTES": "n"})
@@ -359,7 +360,7 @@ func TestGitHubSyncGitRequestsCarryTheBasicLoginOfTheirHost(t *testing.T) {
 
 func TestExportSyncBranchCleanupKeepsTheOnesOfAForkAndRunsOncePerFiveMinutes(t *testing.T) {
 	r := newExportRig(t)
-	if err := r.f.EnsureFork(context.Background(), factoryd.Repo{Owner: "demo-app", Name: "demo-app"}); err != nil {
+	if err := r.f.EnsureFork(context.Background(), kernel.Repo{Owner: "demo-app", Name: "demo-app"}); err != nil {
 		t.Fatal(err)
 	}
 	for _, b := range []string{"github/sync-aaaaaaa", "github/sync-bbbbbbb"} {

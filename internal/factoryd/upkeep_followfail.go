@@ -9,7 +9,9 @@ import (
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/follow"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 // The facts of a failure card's ask: factFollowPart names the part, which
@@ -32,7 +34,7 @@ func FollowFailedQuestion(in FollowMoveInput, f FollowFailure) HumanQuestion {
 	case !f.Merged:
 		ret = "The pull request did not merge, so nothing was returned."
 	case f.Returned.Held:
-		ret = fmt.Sprintf("The factory returned the move: pull request #%d reverted the merge %s, and its checks and Flux's statuses are success. The repository and the cluster say the old versions again.", f.Returned.PR, ShortSHA(f.Commit))
+		ret = fmt.Sprintf("The factory returned the move: pull request #%d reverted the merge %s, and its checks and Flux's statuses are success. The repository and the cluster say the old versions again.", f.Returned.PR, textutil.ShortSHA(f.Commit))
 	case f.Returned.Why != "":
 		ret = fmt.Sprintf("The factory could not return the move: %s.", strings.TrimSuffix(f.Returned.Why, "."))
 		if f.Returned.PR != 0 {
@@ -40,7 +42,7 @@ func FollowFailedQuestion(in FollowMoveInput, f FollowFailure) HumanQuestion {
 		}
 		ret += " The cluster may still run the new versions: look at it first."
 	default:
-		ret = fmt.Sprintf("The move merged as %s, and the factory did not return it: the judgment itself did not run. Look at the cluster, and revert the merge by hand if it needs it.", ShortSHA(f.Commit))
+		ret = fmt.Sprintf("The move merged as %s, and the factory did not return it: the judgment itself did not run. Look at the cluster, and revert the merge by hand if it needs it.", textutil.ShortSHA(f.Commit))
 	}
 	info := fmt.Sprintf("The follow routine moved part %s (lane %s) in pull request #%d: %s.\n\nThe move failed: %s\n\n%s",
 		in.Part, in.Lane, in.PR, strings.Join(in.Moves, "; "), f.Why, ret)
@@ -83,7 +85,7 @@ func (r *upkeep) FollowFail(ctx context.Context, in FollowMoveInput, f FollowFai
 	if _, standing, err := r.Follow.Cards.StandingQuestion(ctx, p.Repository, followMarker); err != nil || standing {
 		return err
 	}
-	card, err := EscalateToHumanWith(ctx, r.store, r.forgejo, repo, FollowFailedQuestion(in, f), "the follow routine", Task{Source: SourceFollowFailed},
+	card, err := EscalateToHumanWith(ctx, r.store, r.forgejo, repo, FollowFailedQuestion(in, f), "the follow routine", kernel.Task{Source: SourceFollowFailed},
 		map[string]any{factFollowPart: in.Part, factFollowHeld: !f.Merged || f.Returned.Held})
 	if err != nil {
 		return err
@@ -98,7 +100,7 @@ func (r *upkeep) FollowFail(ctx context.Context, in FollowMoveInput, f FollowFai
 // another version, a target that has no attempt yet. It reports the close,
 // after which the routine's runs go on. A card whose move the factory could
 // not return stays: a human looks at the cluster first.
-func (r *upkeep) followTargetGone(ctx context.Context, p Project, card Task) (bool, error) {
+func (r *upkeep) followTargetGone(ctx context.Context, p kernel.Project, card kernel.Task) (bool, error) {
 	c, err := r.store.NewestAskCase(ctx, card.ID)
 	if err != nil {
 		return false, err
@@ -137,8 +139,8 @@ func (r *upkeep) FollowReturn(ctx context.Context, in FollowMoveInput, landed Fo
 		return FollowReturned{}, err
 	}
 	title := "Return the follow routine's move of part " + in.Part
-	body := fmt.Sprintf("The judgment of the follow routine's move of part %s (pull request #%d) failed, so this pull request reverts its merge %s.", in.Part, in.PR, ShortSHA(landed.Commit))
-	state, why, err := r.landRevert(ctx, repo, landed.Commit, "factory/follow-return-"+ShortSHA(landed.Commit), title, body, "follow", func(number int64) {
+	body := fmt.Sprintf("The judgment of the follow routine's move of part %s (pull request #%d) failed, so this pull request reverts its merge %s.", in.Part, in.PR, textutil.ShortSHA(landed.Commit))
+	state, why, err := r.landRevert(ctx, repo, landed.Commit, "factory/follow-return-"+textutil.ShortSHA(landed.Commit), title, body, "follow", func(number int64) {
 		r.followStep(ctx, repo, in, fmt.Sprintf("the judgment failed: pull request #%d reverts the merge.", number))
 	})
 	if err != nil {
@@ -148,9 +150,9 @@ func (r *upkeep) FollowReturn(ctx context.Context, in FollowMoveInput, landed Fo
 		return FollowReturned{PR: state.Number, Why: why}, nil
 	}
 	if why, err := r.followChain(ctx, repo, FollowLanded{Commit: state.MergeCommit, At: r.Clock()}); err != nil || why != "" {
-		return FollowReturned{PR: state.Number, Why: "the revert merged as " + ShortSHA(state.MergeCommit) + ", and " + why}, err
+		return FollowReturned{PR: state.Number, Why: "the revert merged as " + textutil.ShortSHA(state.MergeCommit) + ", and " + why}, err
 	}
-	r.followStep(ctx, repo, in, "the return held: the chain is green on "+ShortSHA(state.MergeCommit)+".")
+	r.followStep(ctx, repo, in, "the return held: the chain is green on "+textutil.ShortSHA(state.MergeCommit)+".")
 	return FollowReturned{PR: state.Number, Held: true}, nil
 }
 
@@ -160,7 +162,7 @@ func (r *upkeep) FollowReturn(ctx context.Context, in FollowMoveInput, landed Fo
 // one of the target. A move that runs, or a part that is not behind any
 // more, answers a refusal that names it. The card closes once the new pull
 // request opens.
-func (r *upkeep) RetryFollow(ctx context.Context, t Task) error {
+func (r *upkeep) RetryFollow(ctx context.Context, t kernel.Task) error {
 	if r.Follow == nil {
 		return errors.New("this factoryd runs no follow routine")
 	}
@@ -230,7 +232,7 @@ func (r *upkeep) RetryFollow(ctx context.Context, t Task) error {
 // itself, so the factory's own gate approves the revert as it approves a
 // card's merge (factory-gate). Without a gate token the revert stops at
 // its pull request and why names it, because a merge would be refused.
-func (r *upkeep) landRevert(ctx context.Context, repo Repo, commit, branch, title, body, role string, opened func(number int64)) (PullRequestRef, string, error) {
+func (r *upkeep) landRevert(ctx context.Context, repo kernel.Repo, commit, branch, title, body, role string, opened func(number int64)) (PullRequestRef, string, error) {
 	fork := r.forgejo.Fork(repo)
 	pr, err := r.forgejo.FindPullRequestByHead(ctx, repo.Owner, repo.Name, prBase, fork, branch)
 	if err != nil {
@@ -252,7 +254,7 @@ func (r *upkeep) landRevert(ctx context.Context, repo Repo, commit, branch, titl
 		return PullRequestRef{}, "", err
 	}
 	if conflict != "" {
-		return PullRequestRef{}, "the revert of " + ShortSHA(conflict) + " conflicts with main, which moved on since the merge", nil
+		return PullRequestRef{}, "the revert of " + textutil.ShortSHA(conflict) + " conflicts with main, which moved on since the merge", nil
 	}
 	head, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, branch)
 	if err != nil {
@@ -283,7 +285,7 @@ func (r *upkeep) landRevert(ctx context.Context, repo Repo, commit, branch, titl
 // approveRevert is the gate's approval of a revert's pull request, which
 // main's one required approval asks for and a bot merge does not carry.
 // Why names what stands in the way, "" when the approval stands.
-func (r *upkeep) approveRevert(ctx context.Context, repo Repo, pr PullRequestRef, subject string) string {
+func (r *upkeep) approveRevert(ctx context.Context, repo kernel.Repo, pr PullRequestRef, subject string) string {
 	p, ok, err := r.store.ProjectByRepository(ctx, repo.String())
 	if err != nil {
 		return "the project of " + repo.String() + " did not read: " + err.Error()

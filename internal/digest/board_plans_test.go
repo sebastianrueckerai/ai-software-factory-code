@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 func TestTheBoardDigestPlanLineCountsTheProofs(t *testing.T) {
@@ -36,7 +37,7 @@ func TestTheBoardDigestPlanLineNamesItsLiveProver(t *testing.T) {
 	g := newU5Board(t, nil)
 	g.boardPlan("session-metrics", boardProverPlan())
 	g.boardCard("t1440", 1440, "done", "", 1, boardChild("k1440"))
-	g.boardCard("t-prove", 0, "running", "session", 3, func(t *factoryd.Task) { t.Source, t.Parent = factoryd.SourceProver, "t1344" })
+	g.boardCard("t-prove", 0, "running", "session", 3, func(t *kernel.Task) { t.Source, t.Parent = factoryd.SourceProver, "t1344" })
 	b := g.boardDigestOf()
 	if len(b.Cards) != 0 {
 		t.Errorf("Cards = %+v, want none: the prover is a step of its plan", b.Cards)
@@ -50,7 +51,7 @@ func TestTheBoardDigestPlanLineNamesItsLiveProver(t *testing.T) {
 func TestTheBoardDigestPlanLineNamesNoFinishedProver(t *testing.T) {
 	g := newU5Board(t, nil)
 	g.boardPlan("session-metrics", boardProverPlan())
-	g.boardCard("t-prove", 0, "done", "", 3, func(t *factoryd.Task) { t.Source, t.Parent = factoryd.SourceProver, "t1344" })
+	g.boardCard("t-prove", 0, "done", "", 3, func(t *kernel.Task) { t.Source, t.Parent = factoryd.SourceProver, "t1344" })
 	if want := "\nplans:\n#1344 session-metrics  no cards · proofs 0 of 3 stored\ncaps:\n"; !strings.Contains(g.boardDigestOf().Render(), want) {
 		t.Fatalf("Render =\n%s\nwant it to hold\n%s", g.boardDigestOf().Render(), want)
 	}
@@ -63,7 +64,7 @@ func TestTheBoardDigestCountsEachKeysCard(t *testing.T) {
 	g.boardPlan("session-metrics", factoryd.Plan{})
 	g.boardCard("t1440", 1440, "done", "", 1, boardChild("k1440"))
 	g.boardCard("t1451", 1451, "failed", "", 2, boardChild("k1451"))
-	g.boardCard(factoryd.SuccessorID("t1451"), 1460, "running", factoryd.GateSession, 3, func(t *factoryd.Task) { boardChild("k1451")(t); t.Source = factoryd.SourceSuccessor })
+	g.boardCard(factoryd.SuccessorID("t1451"), 1460, "running", factoryd.GateSession, 3, func(t *kernel.Task) { boardChild("k1451")(t); t.Source = factoryd.SourceSuccessor })
 	plans := g.boardDigestOf().Plans
 	if want := map[string]int{"done": 1, "running": 1}; len(plans) != 1 || !maps.Equal(plans[0].Children, want) {
 		t.Fatalf("plans %+v, want one whose cards count %v", plans, want)

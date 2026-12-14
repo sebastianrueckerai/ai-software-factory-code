@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // An escalation keeps the card it belongs to: the card's id and its given
@@ -13,9 +14,9 @@ import (
 func TestAnEscalationKeepsTheCardItBelongsTo(t *testing.T) {
 	w := newWorld(t)
 	w.repo()
-	got, err := factoryd.EscalateToHuman(w.t.Context(), w.pg, w.f, factoryd.Repo{Owner: "demo-app", Name: "demo-app"},
+	got, err := factoryd.EscalateToHuman(w.t.Context(), w.pg, w.f, kernel.Repo{Owner: "demo-app", Name: "demo-app"},
 		factoryd.HumanQuestion{Ask: "Handle it?", Why: "w", Info: "i"}, "sebastian",
-		factoryd.Task{ID: "t-given", Source: factoryd.SourceChat, Repository: demoRepo}, "bug")
+		kernel.Task{ID: "t-given", Source: factoryd.SourceChat, Repository: demoRepo}, "bug")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,11 +37,11 @@ func TestAnEscalationKeepsTheCardItBelongsTo(t *testing.T) {
 // ride with the question, and the row is factoryd's own.
 func TestTheFactorysOwnCardIsAskedInPlace(t *testing.T) {
 	w := newWorld(t)
-	got, err := factoryd.EscalateToHuman(w.t.Context(), w.pg, w.f, factoryd.Repo{Owner: "demo-app", Name: "demo-app"},
+	got, err := factoryd.EscalateToHuman(w.t.Context(), w.pg, w.f, kernel.Repo{Owner: "demo-app", Name: "demo-app"},
 		factoryd.HumanQuestion{
 			Ask: "The chain is pending. Re-run it?", Why: "pending past the bound", Info: "a re-run moves it",
 			Choices: []factoryd.QuestionChoice{{Value: factoryd.AnswerRerunAgain, Label: "Re-run again"}, {Value: factoryd.AnswerDismiss, Label: "Dismiss"}},
-		}, "the chain poller", factoryd.Task{Source: factoryd.SourceChainStall, SHA: "c2c2"})
+		}, "the chain poller", kernel.Task{Source: factoryd.SourceChainStall, SHA: "c2c2"})
 	if err != nil {
 		t.Fatal(err)
 	}

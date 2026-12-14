@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
@@ -52,7 +53,7 @@ func TestWiringBuildsThePollerAsMainDoes(t *testing.T) {
 		return nil
 	}
 	p := newChainPoller(&factoryd.Forgejo{}, store, func() policy.Version { return policy.Version{} }, factoryd.BoundedWorkflows{},
-		nil, factoryd.Repo{}, end)
+		nil, kernel.Repo{}, end)
 	if err := p.Tick(ctx); err != nil {
 		t.Fatalf("tick: %v", err)
 	}

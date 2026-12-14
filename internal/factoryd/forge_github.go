@@ -297,7 +297,7 @@ func (r *Registrar) githubPass(ctx context.Context) {
 // dropSyncBranches deletes the github/sync-* branches of p's fork whose
 // pull request is no longer open, unless a git operation runs: a sync's
 // push and pull request come under the same lock.
-func (r *Registrar) dropSyncBranches(ctx context.Context, p Project) error {
+func (r *Registrar) dropSyncBranches(ctx context.Context, p kernel.Project) error {
 	if !r.gitMu.TryLock() {
 		return nil
 	}
@@ -322,7 +322,7 @@ func (r *Registrar) dropSyncBranches(ctx context.Context, p Project) error {
 	return err
 }
 
-func (r *Registrar) githubPulls(ctx context.Context, p Project, m Mirror, refresh bool) error {
+func (r *Registrar) githubPulls(ctx context.Context, p kernel.Project, m Mirror, refresh bool) error {
 	cards, err := r.Mirrors.GitHubCards(ctx, p.Repository, m.Since)
 	if err != nil {
 		return err
@@ -365,7 +365,7 @@ func (r *Registrar) githubPulls(ctx context.Context, p Project, m Mirror, refres
 // repository over githubCapKiB, a push GitHub refuses)
 // answers the card's failed state; any other failure is an error the next
 // pass retries.
-func (r *Registrar) exportCard(ctx context.Context, p Project, m Mirror, t Task) (int64, string, string, error) {
+func (r *Registrar) exportCard(ctx context.Context, p kernel.Project, m Mirror, t kernel.Task) (int64, string, string, error) {
 	if !r.gitMu.TryLock() {
 		return 0, "", "", errors.New("another git operation runs")
 	}
@@ -413,7 +413,7 @@ func (r *Registrar) exportCard(ctx context.Context, p Project, m Mirror, t Task)
 
 // overCap answers, for project p's repository over githubCapKiB, the
 // plain line refusing to fetch it for why.
-func (r *Registrar) overCap(ctx context.Context, p Project, why string) (string, error) {
+func (r *Registrar) overCap(ctx context.Context, p kernel.Project, why string) (string, error) {
 	kib, err := r.Forgejo.ProjectRepoSize(ctx, p.Repo())
 	if err != nil || kib <= githubCapKiB {
 		return "", err
@@ -482,7 +482,7 @@ func (r *Registrar) githubSync(ctx context.Context, name string, m Mirror, by st
 	if err != nil {
 		return "", "", err
 	}
-	short, of := ShortSHA(sha), "GitHub's default branch of "+m.Remote
+	short, of := textutil.ShortSHA(sha), "GitHub's default branch of "+m.Remote
 	if sha == m.Synced {
 		return sha, of + " is still at " + short + ", which the last sync brought back: nothing to sync.", nil
 	}
@@ -536,7 +536,7 @@ func GitHubSyncCard(repository, sha, by string, pr int64) BriefText {
 // returned: the pull request stands open either way, and the next sync of
 // a newer SHA opens another card. Idempotent by repository and pull request,
 // so a sync whose pull request already has a card files none.
-func (r *Registrar) fileSyncCard(ctx context.Context, p Project, fork Repo, pr int64, sha, by string) {
+func (r *Registrar) fileSyncCard(ctx context.Context, p kernel.Project, fork kernel.Repo, pr int64, sha, by string) {
 	if r.Tasks == nil || pr == 0 {
 		return
 	}
@@ -553,7 +553,7 @@ func (r *Registrar) fileSyncCard(ctx context.Context, p Project, fork Repo, pr i
 	}
 	b := GitHubSyncCard(p.Repository, sha, by, pr)
 	if _, ref, err := FileFactoryPRTask(ctx, r.Tasks, r.Forgejo, r.Workflows, r.Timeline, r.Policy().Document.Budget, p, b, nil,
-		Task{ID: id, Kind: "agent", Objective: IssueObjective(b.Title, b.Body), Author: by, Source: SourceGitHubSync}, pr, ""); err != nil {
+		kernel.Task{ID: id, Kind: "agent", Objective: IssueObjective(b.Title, b.Body), Author: by, Source: SourceGitHubSync}, pr, ""); err != nil {
 		log.Printf("project %s: the card of the sync pull request %d: %v", p.Name, pr, err)
 	} else {
 		log.Printf("project %s: sync pull request %d filed as issue #%d", p.Name, pr, ref.Number)

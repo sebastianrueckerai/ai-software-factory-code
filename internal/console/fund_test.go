@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // Roadmap 210: a card that outlives its budget has a human's path: an
@@ -25,7 +26,7 @@ const budgetRefusal = "the remaining budget cannot fund a call: 0.17 EUR of the 
 // cannot fund a call.
 func cappedCard(r *rig, t *testing.T) {
 	t.Helper()
-	r.tasks.set(budgetRefusal, factoryd.Task{ID: "t-e", Kind: "agent", Status: "waiting-human",
+	r.tasks.set(budgetRefusal, kernel.Task{ID: "t-e", Kind: "agent", Status: "waiting-human",
 		Repository: "sf/code", IssueNumber: 13, Objective: "Use a replica?", BudgetEUR: 2, ModelAlias: "factory/small"})
 	r.stopKinds["t-e"] = factoryd.CaseBudgetFloor
 }
@@ -60,7 +61,7 @@ func TestTheMoneyStopOpensGiveMoreRoom(t *testing.T) {
 func TestGiveMoreRoomOnARunningCardDrawsOnNoCase(t *testing.T) {
 	r := newRig(t)
 	ck, s := r.loggedIn(t)
-	r.tasks.set("", factoryd.Task{ID: "t-r", Kind: "agent", Status: "running", Repository: "sf/code",
+	r.tasks.set("", kernel.Task{ID: "t-r", Kind: "agent", Status: "running", Repository: "sf/code",
 		IssueNumber: 14, Objective: "Speed up the board.", BudgetEUR: 2, ModelAlias: "factory/small"})
 	room := answerForm(t, drawer(t, r, ck, "t-r", "overview"), factoryd.ActExtend)
 	room.Values.Set("extend.sessions", "2")
@@ -109,7 +110,7 @@ func TestARoomWhoseNoteForgejoRefusesAnswers502(t *testing.T) {
 func TestARoomOnAMergeCardLeavesItsCaseOpen(t *testing.T) {
 	r := newRig(t)
 	_, s := r.loggedIn(t)
-	r.tasks.set("", factoryd.Task{ID: "t-m", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 8, PRNumber: 10,
+	r.tasks.set("", kernel.Task{ID: "t-m", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 8, PRNumber: 10,
 		BudgetEUR: 2, SpentEUR: 1.99})
 	r.openCases = map[string][]factoryd.Case{"t-m": {{ID: 4, TaskID: "t-m", Kind: factoryd.CaseMergeApproval, Status: factoryd.CaseAtHuman, Facts: map[string]any{"approval": 6.0}}}}
 	r.approvals.rows = append(r.approvals.rows, factoryd.ApprovalRequest{ID: 6, Kind: factoryd.ApprovalMerge, TaskID: "t-m", Project: "sf/code",

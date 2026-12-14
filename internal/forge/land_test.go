@@ -10,6 +10,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 // The waits of LandPullRequest are unexported (a poll of 15 s, a 20 minute
@@ -127,7 +128,7 @@ func TestLandRefusesAFailedCheckAndMergesAPassedOne(t *testing.T) {
 			why := c.LandPullRequest(context.Background(), sfr, n, landAttr, "s", nil)
 			want := tc.why
 			if want != "" {
-				want = strings.Replace(want, "%s", factoryd.ShortSHA(head), 1)
+				want = strings.Replace(want, "%s", textutil.ShortSHA(head), 1)
 			}
 			if why != want {
 				t.Fatalf("why = %q, want %q", why, want)
@@ -161,7 +162,7 @@ func TestLandRefusesWhenTheChecksDoNotRead(t *testing.T) {
 	f, c, head, n := landRig(t, nil)
 	f.Fail("GET /api/v1/repos/sf/r/commits/"+head+"/status", http.StatusInternalServerError, `{"message":"down"}`)
 	why := c.LandPullRequest(context.Background(), sfr, n, landAttr, "s", nil)
-	if !strings.HasPrefix(why, "the checks of its head "+factoryd.ShortSHA(head)+" did not read: ") {
+	if !strings.HasPrefix(why, "the checks of its head "+textutil.ShortSHA(head)+" did not read: ") {
 		t.Fatalf("why = %q", why)
 	}
 	if got := mergeCalls(f); len(got) != 0 {
@@ -197,7 +198,7 @@ func TestLandWaitsForPendingChecks(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 		defer cancel()
 		why := c.LandPullRequest(ctx, sfr, n, landAttr, "s", nil)
-		if !strings.HasPrefix(why, "the checks of its head "+factoryd.ShortSHA(head)+" did not read: ") || !strings.Contains(why, "deadline") {
+		if !strings.HasPrefix(why, "the checks of its head "+textutil.ShortSHA(head)+" did not read: ") || !strings.Contains(why, "deadline") {
 			t.Fatalf("why = %q", why)
 		}
 		if got := mergeCalls(f); len(got) != 0 {
@@ -268,7 +269,7 @@ func TestLandReadsTheStatusesOncePerPollUntilTheyEnd(t *testing.T) {
 			why := c.LandPullRequest(context.Background(), sfr, n, landAttr, "s", nil)
 			want := tc.refusal
 			if strings.Contains(want, "%s") {
-				want = fmt.Sprintf(want, factoryd.ShortSHA(head))
+				want = fmt.Sprintf(want, textutil.ShortSHA(head))
 			}
 			if why != want {
 				t.Fatalf("why = %q, want %q", why, want)

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -24,7 +25,7 @@ func TestTheBoardDigestRendersLiveCardsQueueSlotsPlansAndCaps(t *testing.T) {
 	g := newU5Board(t, nil)
 	g.boardPlan("session-metrics", factoryd.Plan{})
 	g.boardPlanCard("t1300", 1300, "closed-plan", 0)
-	if _, err := g.pg.Record(t.Context(), factoryd.Event{At: g.ago(48 * time.Hour), Repository: "sf/app", TaskID: "t1300", Kind: factoryd.EventPlanClosed, Actor: factoryd.FactoryDecider}); err != nil {
+	if _, err := g.pg.Record(t.Context(), kernel.Event{At: g.ago(48 * time.Hour), Repository: "sf/app", TaskID: "t1300", Kind: factoryd.EventPlanClosed, Actor: factoryd.FactoryDecider}); err != nil {
 		t.Fatal(err)
 	}
 	g.boardCard("t1440", 1440, "done", "", 1, boardChild("k1440"))
@@ -44,7 +45,7 @@ func TestTheBoardDigestRendersLiveCardsQueueSlotsPlansAndCaps(t *testing.T) {
 		Money: &factoryd.CaseMoney{Kind: string(factoryd.CaseBudgetFloor), BudgetEUR: 5, SpentEUR: 4.9}})
 	g.caseStep(factoryd.CaseStep{CaseID: floor, Rung: 2, Outcome: factoryd.StepHandedUp})
 
-	g.boardCard("t1452", 1452, "waiting-deps", "", 11, func(t *factoryd.Task) { boardChild("k1452")(t) })
+	g.boardCard("t1452", 1452, "waiting-deps", "", 11, func(t *kernel.Task) { boardChild("k1452")(t) })
 	g.boardadmitted("t1452")
 	g.boardMoved("t1452", "waiting-deps", "", 3*time.Hour+2*time.Minute)
 	g.boardCard("t1472", 1472, "running", factoryd.GateSession, 12, boardChild("k1472"))
@@ -81,7 +82,7 @@ func TestTheBoardDigestRendersLiveCardsQueueSlotsPlansAndCaps(t *testing.T) {
 // plan's; a feature card's line counts none.
 func TestTheBoardDigestCountsTheBlindRows(t *testing.T) {
 	g := newU5Board(t, nil)
-	g.boardCard("plan1", 1340, "done", "", 0, func(t *factoryd.Task) { t.Track = policy.TrackPlan })
+	g.boardCard("plan1", 1340, "done", "", 0, func(t *kernel.Task) { t.Track = policy.TrackPlan })
 	var criteria []factoryd.PlanCriterion
 	for _, id := range []string{"t_a", "t_b", "t_c", "t_d", "t_e", "t_f", "group_open", "size_bound", "door"} {
 		criteria = append(criteria, factoryd.PlanCriterion{ID: id, Kind: factoryd.CriterionTest})
@@ -90,8 +91,8 @@ func TestTheBoardDigestCountsTheBlindRows(t *testing.T) {
 		Cards: []factoryd.PlanCard{{Key: "integ", Role: factoryd.RoleIntegration}, {Key: "sizes", Role: factoryd.RoleFeature}}}), "r1"); err != nil {
 		t.Fatal(err)
 	}
-	of := func(key string) func(*factoryd.Task) {
-		return func(t *factoryd.Task) { t.Source, t.Parent, t.PlanKey = factoryd.SourcePlan, "plan1", key }
+	of := func(key string) func(*kernel.Task) {
+		return func(t *kernel.Task) { t.Source, t.Parent, t.PlanKey = factoryd.SourcePlan, "plan1", key }
 	}
 	g.boardCard("t1346", 1346, "in-review", factoryd.GateApproval, 5, of("integ"))
 	g.boardMoved("t1346", "in-review", factoryd.GateApproval, 2*time.Hour)

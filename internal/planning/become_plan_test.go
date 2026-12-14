@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -14,7 +15,7 @@ var toplanSwitch = factoryd.PlanSwitch{Reason: "too big", Work: "split by the ch
 
 // toplanCard files card t: kind agent on the direct track, running, on
 // repoFull's project (or repository when set), its issue labelled agent.
-func (w *world) toplanCard(t factoryd.Task) factoryd.Task {
+func (w *world) toplanCard(t kernel.Task) kernel.Task {
 	w.t.Helper()
 	if t.Repository == "" {
 		t.Repository = repo
@@ -78,19 +79,19 @@ func slicesContains(xs []string, x string) bool {
 func TestBecomePlanRefusesEveryCardThatCannotPlan(t *testing.T) {
 	cases := []struct {
 		name   string
-		change func(*factoryd.Task)
+		change func(*kernel.Task)
 		set    func(*world, string)
 		repo   string
 		parent bool
 		want   string
 	}{
-		{"a person's card", func(c *factoryd.Task) { c.Kind = "human" }, nil, "", false,
+		{"a person's card", func(c *kernel.Task) { c.Kind = "human" }, nil, "", false,
 			"Card #%d is a person's card, so its work cannot go back to the planner: file the work as an issue labelled plan."},
-		{"a plan's child", func(c *factoryd.Task) { c.Source, c.Parent, c.PlanKey = factoryd.SourcePlan, "t-plan", "api" }, nil, "", true,
+		{"a plan's child", func(c *kernel.Task) { c.Source, c.Parent, c.PlanKey = factoryd.SourcePlan, "t-plan", "api" }, nil, "", true,
 			"Card #%d belongs to a plan, so its work cannot go back to the planner: revise the plan instead."},
-		{"a plan card's successor", func(c *factoryd.Task) { c.Source, c.Parent, c.PlanKey = factoryd.SourceSuccessor, "t-plan", "api" }, nil, "", true,
+		{"a plan card's successor", func(c *kernel.Task) { c.Source, c.Parent, c.PlanKey = factoryd.SourceSuccessor, "t-plan", "api" }, nil, "", true,
 			"Card #%d carries plan #1's card api: its work goes back to plan #1's planner: replan plan #1."},
-		{"an unbound card", func(c *factoryd.Task) { c.Source = factoryd.SourceRoll }, nil, "", false,
+		{"an unbound card", func(c *kernel.Task) { c.Source = factoryd.SourceRoll }, nil, "", false,
 			"Card #%d is a roll card, so its work cannot go back to the planner: let it finish or close it."},
 		{"a merged card", nil, func(w *world, id string) {
 			if _, err := w.pg.DB().Exec(`UPDATE tasks SET merge_commit = 'abc123' WHERE id = $1`, id); err != nil {
@@ -98,7 +99,7 @@ func TestBecomePlanRefusesEveryCardThatCannotPlan(t *testing.T) {
 			}
 		}, "", false,
 			"Card #%d merged, so its work is on main: file a new card for what is still missing."},
-		{"a card waiting on a human", func(c *factoryd.Task) { c.Status = "waiting-human" }, nil, "", false,
+		{"a card waiting on a human", func(c *kernel.Task) { c.Status = "waiting-human" }, nil, "", false,
 			"Card #%d is waiting-human, so its work cannot go back to the planner: switch it while it is queued, waiting on its dependencies or running."},
 		{"a project with no plan track", nil, nil, "demo-app/demo-app", false,
 			"Card #%d's project follows no process with a plan track, so its work cannot go back to the planner: split the work into smaller cards."},
@@ -107,9 +108,9 @@ func TestBecomePlanRefusesEveryCardThatCannotPlan(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			w := newWorld(t)
 			if tc.parent {
-				w.planbCard(factoryd.Task{ID: "t-plan", Status: "running", Track: policy.TrackPlan, Process: "spec", Author: "ana"})
+				w.planbCard(kernel.Task{ID: "t-plan", Status: "running", Track: policy.TrackPlan, Process: "spec", Author: "ana"})
 			}
-			card := factoryd.Task{ID: "t1", Status: "running", Track: policy.TrackDirect, Source: "webhook", Author: "ana"}
+			card := kernel.Task{ID: "t1", Status: "running", Track: policy.TrackDirect, Source: "webhook", Author: "ana"}
 			if tc.change != nil {
 				tc.change(&card)
 			}
@@ -158,7 +159,7 @@ func (s toplanMovesFirst) SwitchToPlan(ctx context.Context, id string, capabilit
 func TestBecomePlanJudgesTheRowItFindsAfterARace(t *testing.T) {
 	t.Run("closed meanwhile", func(t *testing.T) {
 		w := newWorld(t)
-		w.toplanCard(factoryd.Task{ID: "t1", Status: "running", Track: policy.TrackDirect, Source: "webhook", Author: "ana"})
+		w.toplanCard(kernel.Task{ID: "t1", Status: "running", Track: policy.TrackDirect, Source: "webhook", Author: "ana"})
 		r, err := factoryd.NewRunner(w.cfg, toplanMovesFirst{PGStore: w.pg, toClosed: true}, w.kubeC, w.fj, nil, w.objects, &factoryd.SupervisorModel{})
 		if err != nil {
 			t.Fatal(err)
@@ -172,7 +173,7 @@ func TestBecomePlanJudgesTheRowItFindsAfterARace(t *testing.T) {
 	})
 	t.Run("plan meanwhile", func(t *testing.T) {
 		w := newWorld(t)
-		card := w.toplanCard(factoryd.Task{ID: "t1", Status: "running", Track: policy.TrackDirect, Source: "webhook", Author: "ana"})
+		card := w.toplanCard(kernel.Task{ID: "t1", Status: "running", Track: policy.TrackDirect, Source: "webhook", Author: "ana"})
 		r, err := factoryd.NewRunner(w.cfg, toplanMovesFirst{PGStore: w.pg}, w.kubeC, w.fj, nil, w.objects, &factoryd.SupervisorModel{})
 		if err != nil {
 			t.Fatal(err)
@@ -195,7 +196,7 @@ func TestBecomePlanJudgesTheRowItFindsAfterARace(t *testing.T) {
 func TestBecomePlanNamesTheBranchsHeadInThePlannersBlock(t *testing.T) {
 	t.Run("a commit past the base", func(t *testing.T) {
 		w := newWorld(t)
-		card := w.toplanCard(factoryd.Task{ID: "t1", Status: "running", Track: policy.TrackDirect, Source: "webhook", Author: "ana", SHA: "b0"})
+		card := w.toplanCard(kernel.Task{ID: "t1", Status: "running", Track: policy.TrackDirect, Source: "webhook", Author: "ana", SHA: "b0"})
 		const fork = "factory-agent/linkshort"
 		w.f.AddRepo(fork, map[string]string{"README.md": "hi\n"})
 		w.f.Grant(fork, w.f.BotUser, "write")
@@ -211,7 +212,7 @@ func TestBecomePlanNamesTheBranchsHeadInThePlannersBlock(t *testing.T) {
 	})
 	t.Run("no commit past the base", func(t *testing.T) {
 		w := newWorld(t)
-		card := w.toplanCard(factoryd.Task{ID: "t2", Status: "running", Track: policy.TrackDirect, Source: "webhook", Author: "ana", SHA: "b0"})
+		card := w.toplanCard(kernel.Task{ID: "t2", Status: "running", Track: policy.TrackDirect, Source: "webhook", Author: "ana", SHA: "b0"})
 		if got := w.toplanBecome(card.ID, toplanSwitch); !got.Switched {
 			t.Fatalf("BecomePlan = %+v, want switched", got)
 		}
@@ -229,7 +230,7 @@ func TestBecomePlanClosesThePullRequestAndDeniesItsApproval(t *testing.T) {
 	w := newWorld(t)
 	w.f.Commit(repo, "factory/t1", "the card's work", map[string]string{"x.go": "package x\n"})
 	pr := w.f.AddPull(repo, "", "factory/t1", "main", w.f.BotUser, "Too big")
-	card := w.toplanCard(factoryd.Task{ID: "t1", Status: "running", Track: policy.TrackDirect, Source: "webhook", Author: "ana", SHA: "b0", BudgetEUR: 1, PRNumber: pr.Number})
+	card := w.toplanCard(kernel.Task{ID: "t1", Status: "running", Track: policy.TrackDirect, Source: "webhook", Author: "ana", SHA: "b0", BudgetEUR: 1, PRNumber: pr.Number})
 	if _, err := w.pg.DB().Exec(`INSERT INTO approval_requests (kind, task_id, project, pr_number, reason)
 		VALUES ('merge', 't1', 'linkshort', $1, 'the card asked to merge')`, pr.Number); err != nil {
 		t.Fatal(err)
@@ -289,8 +290,8 @@ func itoa(n int64) string {
 // task dependency on the tool card, none on its issue.
 func TestBecomePlanLeavesTheImageParkAndItsDependencies(t *testing.T) {
 	w := newWorld(t)
-	card := w.toplanCard(factoryd.Task{ID: "t1", Status: "running", Track: policy.TrackDirect, Source: "webhook", Author: "ana"})
-	w.toplanCard(factoryd.Task{ID: "t-tool", Status: "running", Track: policy.TrackDirect, Source: "webhook", Author: "ana"})
+	card := w.toplanCard(kernel.Task{ID: "t1", Status: "running", Track: policy.TrackDirect, Source: "webhook", Author: "ana"})
+	w.toplanCard(kernel.Task{ID: "t-tool", Status: "running", Track: policy.TrackDirect, Source: "webhook", Author: "ana"})
 	if _, err := w.pg.DB().Exec(`INSERT INTO image_parks (task, project, target, tool, tool_task)
 		VALUES ('t1', 'linkshort', 'ffmpeg', 'ffmpeg', 't-tool')`); err != nil {
 		t.Fatal(err)
@@ -299,7 +300,7 @@ func TestBecomePlanLeavesTheImageParkAndItsDependencies(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.f.Issue(repo, card.IssueNumber)
-	if err := w.fj.SetIssueDependency(context.Background(), factoryd.Repo{Owner: "linkshort", Name: "linkshort"}, card.IssueNumber, mustIssue(t, w, "t-tool"), false); err != nil {
+	if err := w.fj.SetIssueDependency(context.Background(), kernel.Repo{Owner: "linkshort", Name: "linkshort"}, card.IssueNumber, mustIssue(t, w, "t-tool"), false); err != nil {
 		t.Fatal(err)
 	}
 	if got := w.toplanBecome(card.ID, toplanSwitch); !got.Switched {
@@ -319,7 +320,7 @@ func TestBecomePlanLeavesTheImageParkAndItsDependencies(t *testing.T) {
 // reason, and only that.
 func TestASupersededApprovalDeniesOnlyTheMergeApproval(t *testing.T) {
 	w := newWorld(t)
-	w.toplanCard(factoryd.Task{ID: "t1", Status: "in-review", Track: policy.TrackDirect, Source: "webhook", Author: "ana"})
+	w.toplanCard(kernel.Task{ID: "t1", Status: "in-review", Track: policy.TrackDirect, Source: "webhook", Author: "ana"})
 	for _, kind := range []string{"merge", "resource"} {
 		if _, err := w.pg.DB().Exec(`INSERT INTO approval_requests (kind, task_id, project, pr_number, reason)
 			VALUES ($1, 't1', 'linkshort', 0, 'asked')`, kind); err != nil {

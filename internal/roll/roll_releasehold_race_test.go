@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // A pass whose ask write lost to a writer that landed after its read files
@@ -38,7 +39,7 @@ func TestAPassWhoseAskWriteLostFilesNoAsk(t *testing.T) {
 		return r
 	}
 	deployNow := func(r *rkRig) {
-		if err := r.s.PGStore.SetDeployNow(ctx, rkDemo, rkCommit, rkAt(16, 30), factoryd.Event{}); err != nil {
+		if err := r.s.PGStore.SetDeployNow(ctx, rkDemo, rkCommit, rkAt(16, 30), kernel.Event{}); err != nil {
 			t.Error(err)
 		}
 	}
@@ -120,7 +121,7 @@ func TestADeployNowBetweenTheAsksWriteAndItsFilingClosesTheAsk(t *testing.T) {
 	r.pushRun(rkDemo, 21, rkCommit, "success", rkJobs(21)...)
 	r.s.afterAsk = func() {
 		r.s.afterAsk = nil
-		if err := r.s.PGStore.SetDeployNow(context.Background(), rkDemo, rkCommit, rkAt(16, 0), factoryd.Event{}); err != nil {
+		if err := r.s.PGStore.SetDeployNow(context.Background(), rkDemo, rkCommit, rkAt(16, 0), kernel.Event{}); err != nil {
 			t.Error(err)
 		}
 	}

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -105,7 +106,7 @@ func TestChatNewCardRefusesFlaggedText(t *testing.T) {
 		t.Fatalf("issues %v, want the rewritten body filed alone", r.fg.issues)
 	}
 	chatRows(t, r.events, before, "sebastian",
-		factoryd.Event{Repository: "sf/code", IssueNumber: 41, Kind: factoryd.EventCardFiled,
+		kernel.Event{Repository: "sf/code", IssueNumber: 41, Kind: factoryd.EventCardFiled,
 			Detail: map[string]any{"track": "human", "reason": "a human checks it", "title": "Cache metrics", "thread": int64(1)}})
 }
 
@@ -136,7 +137,7 @@ func TestChatNewCardRefusesFlaggedTitle(t *testing.T) {
 		t.Fatalf("issues %v, want the rewritten title filed alone", r.fg.issues)
 	}
 	chatRows(t, r.events, before, "sebastian",
-		factoryd.Event{Repository: "sf/code", IssueNumber: 41, Kind: factoryd.EventCardFiled,
+		kernel.Event{Repository: "sf/code", IssueNumber: 41, Kind: factoryd.EventCardFiled,
 			Detail: map[string]any{"track": "human", "reason": "a human checks it", "title": "Fix the cache", "thread": int64(1)}})
 }
 

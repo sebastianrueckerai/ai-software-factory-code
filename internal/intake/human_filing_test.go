@@ -12,6 +12,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -21,18 +22,18 @@ var filingAsk = factoryd.HumanAsk{Q: factoryd.HumanQuestion{Ask: "Config?", Why:
 // filingChatCard files the chat's human card id titled title, which asks at
 // once, on the code repository of store.
 func filingChatCard(r *rig, store interface {
-	CreateHumanCard(ctx context.Context, t factoryd.Task, ask factoryd.HumanAsk) (factoryd.Task, bool, error)
-	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (factoryd.Task, bool, error)
-}, id, title string) (factoryd.Task, factoryd.IssueRef, error) {
+	CreateHumanCard(ctx context.Context, t kernel.Task, ask factoryd.HumanAsk) (kernel.Task, bool, error)
+	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
+}, id, title string) (kernel.Task, factoryd.IssueRef, error) {
 	return factoryd.FileHumanCard(context.Background(), store, r.f, filingRepo, factoryd.BriefText{Title: title, Body: "body"}, []string{"human"},
-		factoryd.Task{ID: id, Source: factoryd.SourceChat}, filingAsk)
+		kernel.Task{ID: id, Source: factoryd.SourceChat}, filingAsk)
 }
 
 // filingStanding stores the chat's human card id on issue n, with its ask,
 // as a card that stands.
 func filingStanding(t *testing.T, r *rig, id string, n int64) {
 	t.Helper()
-	if _, created, err := r.pg.CreateHumanCard(context.Background(), factoryd.Task{ID: id, Repository: codeRepo, IssueNumber: n, Source: factoryd.SourceChat,
+	if _, created, err := r.pg.CreateHumanCard(context.Background(), kernel.Task{ID: id, Repository: codeRepo, IssueNumber: n, Source: factoryd.SourceChat,
 		Objective: "standing"}, filingAsk); err != nil || !created {
 		t.Fatalf("the standing card: %v, %v", created, err)
 	}
@@ -61,8 +62,8 @@ func filingTouched(fj *forgetest.Forgejo, n int64) []string {
 // attempt stored its card.
 type filingNotHeld struct{ *factoryd.PGStore }
 
-func (filingNotHeld) TaskByIssue(context.Context, string, int64) (factoryd.Task, bool, error) {
-	return factoryd.Task{}, false, nil
+func (filingNotHeld) TaskByIssue(context.Context, string, int64) (kernel.Task, bool, error) {
+	return kernel.Task{}, false, nil
 }
 
 // A human card's row and its ask row land in one transaction. The webhook
@@ -106,7 +107,7 @@ func TestAHumanLaneMoveLeavesTheQueuedCardWhenItsTransactionFails(t *testing.T) 
 	ctx := context.Background()
 	r := newRig(t, "filing")
 	r.fj.AddIssue(codeRepo, writer, "Add the runner", "objective body", "agent")
-	if err := r.pg.CreateTask(ctx, factoryd.Task{ID: "t-q", Repository: codeRepo, Status: "queued", Kind: "agent", IssueNumber: 1,
+	if err := r.pg.CreateTask(ctx, kernel.Task{ID: "t-q", Repository: codeRepo, Status: "queued", Kind: "agent", IssueNumber: 1,
 		Objective: "Add the runner\n\nobjective body", Author: writer, Source: factoryd.SourceWebhook, Track: policy.TrackDirect, Process: "maintenance",
 		RequiredCapabilities: []string{policy.ClassCoder}}); err != nil {
 		t.Fatal(err)
@@ -326,9 +327,9 @@ func TestAFactoryPRCardOfAProjectWithoutAgentsIsAHumanCardFiledOnce(t *testing.T
 	r := newRig(t, "filing")
 	filingNoAgents(r)
 	p, tl := filingProject(t, r), newTimeline(t, r.pg)
-	file := func() (factoryd.Task, factoryd.IssueRef, error) {
+	file := func() (kernel.Task, factoryd.IssueRef, error) {
 		return factoryd.FileFactoryPRTask(ctx, r.pg, r.f, r.wf, tl, budget, p, factoryd.BriefText{Title: "Schema copies for abc123", Body: "body"}, nil,
-			factoryd.Task{ID: "t-1", Source: factoryd.SourceSchemaCopy}, 9, "")
+			kernel.Task{ID: "t-1", Source: factoryd.SourceSchemaCopy}, 9, "")
 	}
 	card, ref, err := file()
 	if err != nil || card.Kind != "human" || card.Status != "waiting-agent" || card.PRNumber != 9 || ref.Number != 0 {

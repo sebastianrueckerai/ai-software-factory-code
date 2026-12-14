@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -89,7 +90,7 @@ func proofStoredKeyLog() factoryd.PlanProof {
 // proofPlanWorld is a world whose card t1410 is the plan itself, done, with plan p's revision and the proof rows.
 func proofPlanWorld(t *testing.T, now int, p factoryd.Plan, rows ...factoryd.PlanProof) *digestWorld {
 	t.Helper()
-	g := newDigest(t, now, func(c *factoryd.Task) { c.Track, c.Status, c.PlanName = policy.TrackPlan, "done", "size-doors" })
+	g := newDigest(t, now, func(c *kernel.Task) { c.Track, c.Status, c.PlanName = policy.TrackPlan, "done", "size-doors" })
 	if err := g.pg.SetPlanName(t.Context(), cardID, "size-doors"); err != nil {
 		t.Fatal(err)
 	}
@@ -106,14 +107,14 @@ func proofPlanWorld(t *testing.T, now int, p factoryd.Plan, rows ...factoryd.Pla
 
 // proofKeyCard is a world whose card t1410 is plan1's card under key, plan1 holding proofPlan's revision;
 // change edits the card as well.
-func proofKeyCard(t *testing.T, now int, key string, change func(*factoryd.Task)) *digestWorld {
+func proofKeyCard(t *testing.T, now int, key string, change func(*kernel.Task)) *digestWorld {
 	t.Helper()
 	g := bareDigest(t, now)
-	g.task(factoryd.Task{ID: "plan1", Repository: "sf/app", IssueNumber: 1340, Kind: "agent", Track: policy.TrackPlan, Status: "done", PlanName: "blind proofs", CreatedAt: g.start})
+	g.task(kernel.Task{ID: "plan1", Repository: "sf/app", IssueNumber: 1340, Kind: "agent", Track: policy.TrackPlan, Status: "done", PlanName: "blind proofs", CreatedAt: g.start})
 	if _, err := g.pg.AddPlanRevision(t.Context(), "plan1", mustJSON(proofPlan()), "r1"); err != nil {
 		t.Fatal(err)
 	}
-	g.card(func(c *factoryd.Task) {
+	g.card(func(c *kernel.Task) {
 		c.Source, c.Parent, c.PlanKey = factoryd.SourcePlan, "plan1", key
 		if change != nil {
 			change(c)

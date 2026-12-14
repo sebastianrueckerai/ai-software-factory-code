@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // waitUntil polls ok for up to five seconds.
@@ -384,10 +385,10 @@ func TestSettleCounts(t *testing.T) {
 	ctx := t.Context()
 	r.tasks.mu.Lock()
 	r.tasks.tasks = append(r.tasks.tasks,
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-open", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 15, Objective: "Which port?"}},
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-both", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 17, Objective: "Merge the bump"}},
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-done", Kind: "agent", Status: "done", Repository: "sf/code", IssueNumber: 18, Objective: "Done card"}},
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-week", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 19, Objective: "Weekly bump"}})
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-open", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 15, Objective: "Which port?"}},
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-both", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 17, Objective: "Merge the bump"}},
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-done", Kind: "agent", Status: "done", Repository: "sf/code", IssueNumber: 18, Objective: "Done card"}},
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-week", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 19, Objective: "Weekly bump"}})
 	r.tasks.mu.Unlock()
 	inbox, _ := chat.EnsureInbox(ctx, "sf/code", "sebastian")
 	done, _ := chat.NewConversation(ctx, "sf/code", "sebastian")
@@ -473,7 +474,7 @@ func TestChatArchiveAndDelete(t *testing.T) {
 	r.c.turns.leave(key)
 	equal(t, "a delete while a turn runs", []any{code, body}, []any{http.StatusConflict, "A turn runs in conversation 2: wait for it to end."})
 
-	filed := factoryd.Event{Repository: "sf/code", TaskID: "t-m", IssueNumber: 5, Kind: factoryd.EventCardFiled, Actor: "sebastian", Via: factoryd.ViaChat,
+	filed := kernel.Event{Repository: "sf/code", TaskID: "t-m", IssueNumber: 5, Kind: factoryd.EventCardFiled, Actor: "sebastian", Via: factoryd.ViaChat,
 		Detail: map[string]any{"thread": float64(2)}}
 	if _, err := r.events.Record(t.Context(), filed); err != nil {
 		t.Fatal(err)
@@ -488,10 +489,10 @@ func TestChatArchiveAndDelete(t *testing.T) {
 	if len(after) != 1 {
 		t.Fatalf("%d event rows of the delete, want 1: %+v", len(after), after)
 	}
-	equal(t, "the delete's event", after[0], factoryd.Event{ID: after[0].ID, At: after[0].At, Repository: "sf/code", Kind: factoryd.EventChatThreadDeleted,
+	equal(t, "the delete's event", after[0], kernel.Event{ID: after[0].ID, At: after[0].At, Repository: "sf/code", Kind: factoryd.EventChatThreadDeleted,
 		Actor: "sebastian", Via: factoryd.ViaButton, Detail: map[string]any{"thread": int64(2), "messages": int64(2)}})
 	r.events.mu.Lock()
-	kept := slices.ContainsFunc(r.events.rows, func(e factoryd.Event) bool { return e.Kind == factoryd.EventCardFiled && e.TaskID == "t-m" })
+	kept := slices.ContainsFunc(r.events.rows, func(e kernel.Event) bool { return e.Kind == factoryd.EventCardFiled && e.TaskID == "t-m" })
 	r.events.mu.Unlock()
 	if !kept {
 		t.Error("the card's filing event went with the thread")

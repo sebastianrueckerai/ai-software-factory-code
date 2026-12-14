@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 const imagerstoreRepo = "demo/app"
@@ -16,7 +17,7 @@ var imagerstoreSince = time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
 func imagerstoreCard(t *testing.T, s *factoryd.PGStore, id, repository, image, ranOn, status string, created time.Time) {
 	t.Helper()
 	ctx := context.Background()
-	if err := s.CreateTask(ctx, factoryd.Task{ID: id, Status: status, Repository: repository, Objective: id, Image: image, Track: "direct", CreatedAt: created}); err != nil {
+	if err := s.CreateTask(ctx, kernel.Task{ID: id, Status: status, Repository: repository, Objective: id, Image: image, Track: "direct", CreatedAt: created}); err != nil {
 		t.Fatal(err)
 	}
 	if ranOn != "" {

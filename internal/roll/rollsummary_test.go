@@ -9,7 +9,9 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 // The roll's text names the images that change with their pinned
@@ -37,7 +39,7 @@ func TestARollsSummaryNamesItsImagesCommitsAndMergedPullRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"roll " + factoryd.ShortSHA(sha) + ": factoryd, gateway\n\n",
+		"roll " + textutil.ShortSHA(sha) + ": factoryd, gateway\n\n",
 		"images of commit " + sha,
 		"\n- factoryd: " + rtRegistry + "factory-gateway@" + next["factory-gateway"].digest("factory-gateway"),
 		"Commits it carries since the last roll:",
@@ -60,10 +62,10 @@ func TestAQueuedPlanCardSuspendsFluxAndTheEmptyQueueResumesIt(t *testing.T) {
 	w := newRtWorld(t)
 	w.kube.Put(rtKustomization, `{"spec":{"suspend":false}}`)
 	ctx := context.Background()
-	if err := w.store.CreateTask(ctx, factoryd.Task{ID: "t-plan", IssueNumber: 41, Repository: rtCode, Kind: "agent", Track: "plan", Status: "running"}); err != nil {
+	if err := w.store.CreateTask(ctx, kernel.Task{ID: "t-plan", IssueNumber: 41, Repository: rtCode, Kind: "agent", Track: "plan", Status: "running"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.store.CreateTask(ctx, factoryd.Task{ID: "t-c", Source: factoryd.SourcePlan, Parent: "t-plan", PlanKey: "a", Repository: rtCode, Kind: "agent", Track: "direct", Status: "in-review"}); err != nil {
+	if err := w.store.CreateTask(ctx, kernel.Task{ID: "t-c", Source: factoryd.SourcePlan, Parent: "t-plan", PlanKey: "a", Repository: rtCode, Kind: "agent", Track: "direct", Status: "in-review"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.store.SetGate(ctx, "t-c", factoryd.GateMergeQueue, time.Now()); err != nil {
@@ -108,10 +110,10 @@ func TestAQueuedPlanMakesACommitWaitUntilFluxAppliedIt(t *testing.T) {
 	w := newRtWorld(t)
 	w.kube.Put(rtKustomization, `{"spec":{"suspend":false},"status":{"lastAppliedRevision":"main@sha1:old"}}`)
 	ctx := context.Background()
-	if err := w.store.CreateTask(ctx, factoryd.Task{ID: "t-plan", IssueNumber: 41, Repository: rtCode, Kind: "agent", Track: "plan", Status: "running"}); err != nil {
+	if err := w.store.CreateTask(ctx, kernel.Task{ID: "t-plan", IssueNumber: 41, Repository: rtCode, Kind: "agent", Track: "plan", Status: "running"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.store.CreateTask(ctx, factoryd.Task{ID: "t-c", Source: factoryd.SourcePlan, Parent: "t-plan", PlanKey: "a", Repository: rtCode, Kind: "agent", Track: "direct", Status: "in-review"}); err != nil {
+	if err := w.store.CreateTask(ctx, kernel.Task{ID: "t-c", Source: factoryd.SourcePlan, Parent: "t-plan", PlanKey: "a", Repository: rtCode, Kind: "agent", Track: "direct", Status: "in-review"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.store.SetGate(ctx, "t-c", factoryd.GateMergeQueue, time.Now()); err != nil {

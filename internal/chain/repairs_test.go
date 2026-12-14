@@ -7,10 +7,12 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
-func (r *verdictRig) repairCards(repository string) []factoryd.Task {
+func (r *verdictRig) repairCards(repository string) []kernel.Task {
 	return r.cards(repository, factoryd.SourceChainRepair)
 }
 
@@ -19,7 +21,7 @@ func (r *verdictRig) repairCards(repository string) []factoryd.Task {
 func (r *verdictRig) merged(n int64, sha string) {
 	r.t.Helper()
 	ctx := r.t.Context()
-	if err := r.store.CreateTask(ctx, factoryd.Task{ID: "t-merged", Kind: "agent", Track: "direct", Status: "merged", Repository: verdictDemo,
+	if err := r.store.CreateTask(ctx, kernel.Task{ID: "t-merged", Kind: "agent", Track: "direct", Status: "merged", Repository: verdictDemo,
 		IssueNumber: n, BudgetEUR: 1}); err != nil {
 		r.t.Fatal(err)
 	}
@@ -38,7 +40,7 @@ func (r *verdictRig) merged(n int64, sha string) {
 func TestARedHeadFilesOneRepairCardPerRepository(t *testing.T) {
 	const web, code = "sf/web", "sf/code"
 	r := newVerdictRig(t, map[string]policy.ProjectConfig{"demo": project(verdictDemo), "web": project(web), "code": project(code)})
-	r.poller.Own = factoryd.Repo{Owner: "sf", Name: "code"}
+	r.poller.Own = kernel.Repo{Owner: "sf", Name: "code"}
 	for _, repository := range []string{verdictDemo, web, code} {
 		r.run(repository, r.push(repository), "failure")
 	}
@@ -108,7 +110,7 @@ func TestTheRepairBriefNamesWhatItRepairs(t *testing.T) {
 
 // redHuman is demo on agents none requiring flux/platform, its head red on
 // the status, and its human repair card.
-func redHuman(t *testing.T) (*verdictRig, string, factoryd.Task) {
+func redHuman(t *testing.T) (*verdictRig, string, kernel.Task) {
 	t.Helper()
 	r := newVerdictRig(t, map[string]policy.ProjectConfig{"demo": noAgents(project(verdictDemo, "flux/platform"))})
 	sha := r.push(verdictDemo)
@@ -151,7 +153,7 @@ func TestARedHeadWithoutAgentsFilesAHumanRepairCard(t *testing.T) {
 			t.Fatalf("POST %s, want no issue filed and none labelled", path)
 		}
 	}
-	for _, want := range []string{"The chain of sf/demo is red at commit " + factoryd.ShortSHA(sha) + ": required context flux/platform: failure. The project runs no agents, so a human repairs it.",
+	for _, want := range []string{"The chain of sf/demo is red at commit " + textutil.ShortSHA(sha) + ": required context flux/platform: failure. The project runs no agents, so a human repairs it.",
 		"The run: " + public + "/sf/demo/actions/runs/1", "The head carries #12: merged"} {
 		if !strings.Contains(cards[0].Objective, want) {
 			t.Fatalf("the card misses %q:\n%s", want, cards[0].Objective)
@@ -189,7 +191,7 @@ func TestAHumanRepairCardClosesWhenTheHeadMovesOn(t *testing.T) {
 	next := r.push(verdictDemo)
 	r.run(verdictDemo, next, "success")
 	r.tick()
-	if closes := r.factoryCloses(card.ID); len(closes) != 1 || !strings.Contains(closes[0], "The head of sf/demo moved on to "+factoryd.ShortSHA(next)) {
+	if closes := r.factoryCloses(card.ID); len(closes) != 1 || !strings.Contains(closes[0], "The head of sf/demo moved on to "+textutil.ShortSHA(next)) {
 		t.Fatalf("close records %q, want the head moved on", closes)
 	}
 }

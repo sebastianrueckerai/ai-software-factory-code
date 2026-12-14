@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 type strayWorkflows struct {
@@ -36,7 +37,7 @@ func TestTheHealEndsOnlyTheRunsOfCardsFinalPastTheQuietWait(t *testing.T) {
 	now := time.Now().UTC()
 	ago := func(d time.Duration) *time.Time { at := now.Add(-d); return &at }
 	var listed []factoryd.RunningRun
-	for i, c := range []factoryd.Task{
+	for i, c := range []kernel.Task{
 		{ID: "old-closed", Status: "closed", FinishedAt: ago(48 * time.Hour)},
 		{ID: "old-failed", Status: "failed", FinishedAt: ago(72 * time.Hour)},
 		{ID: "old-done", Status: "done", FinishedAt: ago(48 * time.Hour)},

@@ -17,6 +17,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // The scan pod and the database copy pod: their names, the prefixes of
@@ -130,7 +132,7 @@ type Database struct {
 // main's commit, and the base URL of the copy it scans against, which
 // holds the database of each ecosystem db names.
 type ScanRun struct {
-	Repo   Repo
+	Repo   kernel.Repo
 	URL    string
 	Commit string
 	Store  string
@@ -276,7 +278,7 @@ func (u *UpstreamPod) Scan(ctx context.Context, run ScanRun) (ScanResult, error)
 	var raw []byte
 	job := podRun{pod: scanPodName, container: "scan", image: u.RunnerImage, imageEnv: "CI_RUNNER_IMAGE", program: scanProgram,
 		files:  map[string][]byte{"held": []byte(strings.Join(run.DB.Ecosystems, "\n") + "\n")},
-		login:  &podLogin{user: u.Forgejo.BotUser, prefix: scanTokenPrefix, scopes: []string{"read:repository"}, repos: []Repo{run.Repo}},
+		login:  &podLogin{user: u.Forgejo.BotUser, prefix: scanTokenPrefix, scopes: []string{"read:repository"}, repos: []kernel.Repo{run.Repo}},
 		egress: forgeOnlyEgressSpec(scanPodName, git.Hostname()),
 		env: []any{
 			map[string]any{"name": "REPO_URL", "value": run.URL},

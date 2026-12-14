@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
@@ -378,7 +379,7 @@ var failedStatus = regexp.MustCompile(`^status \d+`)
 // wait (besideEnd). The findings a person confirmed hold no verdict: each
 // covered one leaves the findings for the covered list, beside the
 // confirmation that covers it, whose who and why are scrubbed the same way.
-func (r *gates) recordAudit(ctx context.Context, t Task, pr PullRequest, commit string, round int, beside bool, res AuditResult, scrub *redact.Scrubber) (AuditResult, error) {
+func (r *gates) recordAudit(ctx context.Context, t kernel.Task, pr PullRequest, commit string, round int, beside bool, res AuditResult, scrub *redact.Scrubber) (AuditResult, error) {
 	for i, f := range res.Findings {
 		res.Findings[i] = asRecorded(f, scrub)
 	}
@@ -461,11 +462,11 @@ func diffPath(file string, paths map[string]bool) string {
 // false when res holds the no-verdict finding, its why the bounded
 // reason. A failed write is the caller's, and the activity's retry
 // writes the row the identity keeps single.
-func (r *gates) auditFact(ctx context.Context, t Task, pr PullRequest, commit string, round int, res AuditResult) error {
+func (r *gates) auditFact(ctx context.Context, t kernel.Task, pr PullRequest, commit string, round int, res AuditResult) error {
 	detail := map[string]any{"pr": pr.Number, "commit": commit, "model": aliasOf(res.Model), "ran": true, "verdict": res.Verdict}
 	if i := slices.IndexFunc(res.Findings, func(f AuditFinding) bool { return f.Item == auditNoVerdict }); i >= 0 {
 		detail["ran"], detail["verdict"], detail["reason"] = false, "", textutil.Truncate(res.Findings[i].Why, maxFactReason)
 	}
-	return r.timeline.RecordFactRow(ctx, Event{Repository: t.Repository, TaskID: t.ID, IssueNumber: t.IssueNumber, Kind: EventGateAudit,
+	return r.timeline.RecordFactRow(ctx, kernel.Event{Repository: t.Repository, TaskID: t.ID, IssueNumber: t.IssueNumber, Kind: EventGateAudit,
 		Actor: FactoryDecider, Via: ViaFactoryd, Detail: detail, IdentityKey: IdentityKey(EventGateAudit, t.ID, commit, strconv.Itoa(round))})
 }

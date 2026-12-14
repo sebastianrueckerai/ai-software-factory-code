@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -35,8 +36,8 @@ func TestACardStepReturnsASessionsLinesAndItsTranscriptRead(t *testing.T) {
 // A prover's session holds the plan's blind proofs: its step points at no transcript.
 func TestACardStepPointsAtNoTranscriptOfAProver(t *testing.T) {
 	g := bareDigest(t, 20)
-	g.task(factoryd.Task{ID: "t-plan", Kind: "agent", Repository: "sf/app", IssueNumber: 1300, Status: "running", Track: policy.TrackPlan})
-	g.card(func(c *factoryd.Task) { c.Source, c.Parent, c.IssueNumber = factoryd.SourceProver, "t-plan", 0 })
+	g.task(kernel.Task{ID: "t-plan", Kind: "agent", Repository: "sf/app", IssueNumber: 1300, Status: "running", Track: policy.TrackPlan})
+	g.card(func(c *kernel.Task) { c.Source, c.Parent, c.IssueNumber = factoryd.SourceProver, "t-plan", 0 })
 	id := g.session(1, 5, 1, "reported")
 	got := g.stepStep(cardID, 2)
 	if !strings.Contains(got, "session "+id+", 2 timeline lines:") || strings.Contains(got, "transcript:") {
@@ -73,6 +74,6 @@ func TestACardStepReturnsEachKindsSource(t *testing.T) {
 
 // The filing's detail ends with the card's objective, as filed.
 func TestACardStepOfTheFilingEndsWithTheObjective(t *testing.T) {
-	g := newDigest(t, 20, func(c *factoryd.Task) { c.Objective = "Make the door open\nand close." })
+	g := newDigest(t, 20, func(c *kernel.Task) { c.Objective = "Make the door open\nand close." })
 	stepContains(t, "CardStep", g.stepStep(cardID, 1), ", budget 5.00 EUR\nobjective:\nMake the door open\nand close.\n")
 }

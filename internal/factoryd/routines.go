@@ -32,7 +32,7 @@ type Routines struct {
 type MergeEvents interface {
 	// MergedEvents are the pull_request_merged events with an id above
 	// after, oldest first, at most limit.
-	MergedEvents(ctx context.Context, after int64, limit int) ([]Event, error)
+	MergedEvents(ctx context.Context, after int64, limit int) ([]kernel.Event, error)
 }
 
 // RoutineView is a routine as a project's board shows it. Project is the
@@ -63,7 +63,7 @@ type RoutineView struct {
 	// says the newest run was held: it filed nothing, as the card of a run
 	// before is still open. Last.Note says so ("held: #781 is still
 	// open").
-	Open *Task
+	Open *kernel.Task
 	Held bool
 	// Column is the preview's column, always "queued":
 	// needs-you holds only what needs a human's action now, and a

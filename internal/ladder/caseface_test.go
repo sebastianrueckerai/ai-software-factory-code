@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // A new face of a case lands on the newest ask that names the case and replaces what the
@@ -13,7 +14,7 @@ func TestANewFaceWritesTheNewestAskAndDropsItsOldSuggestion(t *testing.T) {
 	ctx := t.Context()
 	w.task("t-face", "waiting-human")
 	c := w.humanCase("t-face", factoryd.CaseOther, "the importer cannot read the snapshot")
-	if _, err := w.pg.Record(ctx, factoryd.Event{TaskID: "t-face", Repository: demoRepo, Kind: factoryd.EventQuestionAsked, Actor: factoryd.FactoryDecider,
+	if _, err := w.pg.Record(ctx, kernel.Event{TaskID: "t-face", Repository: demoRepo, Kind: factoryd.EventQuestionAsked, Actor: factoryd.FactoryDecider,
 		Via: factoryd.ViaFactoryd, Detail: map[string]any{"case_id": c.ID, "ask": "asked again"}}); err != nil {
 		t.Fatal(err)
 	}

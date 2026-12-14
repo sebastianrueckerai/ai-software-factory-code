@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -25,7 +26,7 @@ func companionRig(t *testing.T) (r *pollRig, pin string) {
 	r.projects.list[0].Companions = []policy.Companion{{Repository: infra}}
 	r.projects.mu.Unlock()
 	ctx := context.Background()
-	if err := r.store.CreateTask(ctx, factoryd.Task{ID: "t-plan", Kind: "agent", Track: "direct", Status: "running", Repository: pollCode, BudgetEUR: 1}); err != nil {
+	if err := r.store.CreateTask(ctx, kernel.Task{ID: "t-plan", Kind: "agent", Track: "direct", Status: "running", Repository: pollCode, BudgetEUR: 1}); err != nil {
 		t.Fatal(err)
 	}
 	plan, err := json.Marshal(factoryd.Plan{Summary: "s", Cards: []factoryd.PlanCard{{Key: "foundation",
@@ -36,7 +37,7 @@ func companionRig(t *testing.T) (r *pollRig, pin string) {
 	if _, err := r.store.AddPlanRevision(ctx, "t-plan", plan, "sha-1"); err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range []factoryd.Task{
+	for _, c := range []kernel.Task{
 		{ID: "t-card", Source: factoryd.SourcePlan},
 		{ID: "t-succ", Source: factoryd.SourceSuccessor},
 	} {

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -35,7 +36,7 @@ func TestACardStepKeepsTheLinesDecisionOverAnEmptyRecord(t *testing.T) {
 // result.
 func TestACardStepShowsAProofsEntryByItsIDAlone(t *testing.T) {
 	g := bareDigest(t, 60)
-	g.card(func(c *factoryd.Task) { c.Track, c.Status, c.PlanName = policy.TrackPlan, "done", "size-doors" })
+	g.card(func(c *kernel.Task) { c.Track, c.Status, c.PlanName = policy.TrackPlan, "done", "size-doors" })
 	if _, err := g.pg.AddPlanRevision(t.Context(), cardID, mustJSON(factoryd.Plan{}), "r1"); err != nil {
 		t.Fatal(err)
 	}

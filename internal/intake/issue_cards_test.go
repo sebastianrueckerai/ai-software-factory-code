@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -50,7 +51,7 @@ func issuesDeliver(r *rig, eventType string, p map[string]any) {
 }
 
 // issuesCard is the card of issue n of codeRepo, and whether there is one.
-func issuesCard(r *rig, n int64) (factoryd.Task, bool) {
+func issuesCard(r *rig, n int64) (kernel.Task, bool) {
 	r.t.Helper()
 	task, ok, err := r.pg.TaskByIssue(context.Background(), codeRepo, n)
 	if err != nil {
@@ -500,7 +501,7 @@ func TestALabelOnAFiledCardMovesNothing(t *testing.T) {
 	running := issuesOpen(r, r.fj.BotUser, "A plan's card", "body")
 	person := issuesOpen(r, r.fj.BotUser, "An alert", "body")
 	queued := issuesOpen(r, writer, "Queued", "body", "agent")
-	for _, task := range []factoryd.Task{
+	for _, task := range []kernel.Task{
 		{ID: "t-c", Kind: "agent", Status: "running", Track: "direct", Process: "spec", Repository: codeRepo, IssueNumber: issuesNumber(running), Source: factoryd.SourcePlan},
 		{ID: "t-h", Kind: "human", Status: "waiting-human", Repository: codeRepo, IssueNumber: issuesNumber(person), Source: factoryd.SourceAlert},
 		{ID: "t-q", Kind: "agent", Status: "queued", Track: "direct", Repository: codeRepo, IssueNumber: issuesNumber(queued)},

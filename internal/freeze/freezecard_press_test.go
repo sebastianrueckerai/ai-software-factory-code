@@ -7,15 +7,16 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 const freezeFace = "Model calls of the %s class froze at the provider's limit\n\nClass: %s\n\nbody"
 
 // neighbour stores an open freeze card of class on repository that no watcher filed.
-func (r *rig) neighbour(id, repository, class string) factoryd.Task {
+func (r *rig) neighbour(id, repository, class string) kernel.Task {
 	r.t.Helper()
 	is := r.f.AddIssue(repository, r.f.BotUser, "neighbour", "body")
-	c := factoryd.Task{ID: id, Kind: "human", Status: "waiting-human", RiskClass: "standard", Repository: repository, IssueNumber: is.Number,
+	c := kernel.Task{ID: id, Kind: "human", Status: "waiting-human", RiskClass: "standard", Repository: repository, IssueNumber: is.Number,
 		Source: factoryd.SourceFreezeCard, Author: "factory-agent", Objective: strings.NewReplacer("%s", class).Replace(freezeFace)}
 	create(r.t, r.s, c)
 	return c
@@ -191,7 +192,7 @@ func TestADatedRefusalInsideAPressedResetReopensEveryRepositorysCard(t *testing.
 		r.at(11 * time.Minute)
 		r.row("sf/acme", "class_frozen", "big", r.now.Add(8*time.Hour+59*time.Minute), "")
 		r.check()
-		for _, c := range []factoryd.Task{a, o} {
+		for _, c := range []kernel.Task{a, o} {
 			got := r.card(c.ID)
 			if got.Status != "waiting-human" || !strings.Contains(got.Objective, "in 8h 59m") || r.count(c, "holds the class again after the retry") != 1 {
 				t.Fatalf("restart %v: %s's card is %s with %d re-arm comments:\n%s", restart, c.Repository, got.Status, r.count(c, "holds the class again after the retry"), got.Objective)

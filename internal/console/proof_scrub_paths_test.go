@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 )
@@ -117,7 +118,7 @@ func TestAnalysisRefusalIsScrubbed(t *testing.T) {
 	_, s := r.loggedIn(t)
 	var events []string
 	trn := r.chatTurnOf(t, s, &events)
-	r.c.cfg.AttachAnalysis = func(context.Context, string, string, string, factoryd.Event) error { return leakyError() }
+	r.c.cfg.AttachAnalysis = func(context.Context, string, string, string, kernel.Event) error { return leakyError() }
 	tool, _ := r.c.chatTool("attach_analysis")
 	_, _, err := trn.runWrite(tool, toolInput{TaskID: "t-e", Found: "found"})
 	maskedLeak(t, "the analysis refusal", err.Error())
@@ -153,7 +154,7 @@ func TestForgejoFailedKeepsTheRawBodyOut(t *testing.T) {
 func TestStatusPanelScrubsTheMainError(t *testing.T) {
 	s := newStatusRig(t)
 	s.force.load("linkshort")
-	s.row(factoryd.Project{Name: "linkshort", Repository: "linkshort/linkshort", Objects: "factory", Agents: "coder", File: true, GitToken: "g"})
+	s.row(kernel.Project{Name: "linkshort", Repository: "linkshort/linkshort", Objects: "factory", Agents: "coder", File: true, GitToken: "g"})
 	s.mainErr = leakyError()
 	maskedLeak(t, "the status panel", html.UnescapeString(s.status(t)))
 }

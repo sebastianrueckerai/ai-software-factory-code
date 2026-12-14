@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -34,14 +33,7 @@ func capRunes(s string, n int) string {
 	return s
 }
 
-func plural(n int, one string) string {
-	if n == 1 {
-		return "1 " + one
-	}
-	return strconv.Itoa(n) + " " + one + "s"
-}
-
-// HealthText is h as plain lines, cut on a line boundary at about 12 KiB.
+// HealthText is h as plain Lines, cut on a line boundary at about 12 KiB.
 func HealthText(h kube.DeploymentHealth) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Deployment %s in namespace %s: %d of %d ready (%d updated, %d available)\n", h.Name, h.Namespace, h.Ready, h.Desired, h.Updated, h.Available)
@@ -83,7 +75,7 @@ func HealthText(h kube.DeploymentHealth) string {
 		}
 		b.WriteString("\n")
 		for _, c := range p.Containers {
-			fmt.Fprintf(&b, "  container %s: %s", c.Name, plural(c.Restarts, "restart"))
+			fmt.Fprintf(&b, "  container %s: %s", c.Name, textutil.Plural(c.Restarts, "restart", "restarts"))
 			switch c.State {
 			case "running":
 				b.WriteString(", running since " + healthStamp(c.At))
@@ -136,7 +128,7 @@ var dnsSubdomain = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]
 // DeploymentHealthText reads deployment of project p: in namespace, which
 // must be one of the project's, or, with none given, in the first of the
 // project's namespaces that holds it. A *HealthRefusal says what to change.
-func DeploymentHealthText(ctx context.Context, r DeploymentHealthReader, p Project, deployment, namespace string, now time.Time) (string, error) {
+func DeploymentHealthText(ctx context.Context, r DeploymentHealthReader, p kernel.Project, deployment, namespace string, now time.Time) (string, error) {
 	refuse := func(status int, f string, args ...any) error {
 		return &HealthRefusal{Status: status, Msg: fmt.Sprintf(f, args...)}
 	}
@@ -207,8 +199,8 @@ func deploymentNames(ctx context.Context, r DeploymentHealthReader, namespaces [
 
 // HealthStore is what the health hand-over reads: the task and its project.
 type HealthStore interface {
-	Task(ctx context.Context, id string) (Task, bool, error)
-	ProjectByRepository(ctx context.Context, repository string) (Project, bool, error)
+	Task(ctx context.Context, id string) (kernel.Task, bool, error)
+	ProjectByRepository(ctx context.Context, repository string) (kernel.Project, bool, error)
 }
 
 // DeploymentHealthHandler is POST /internal/deployment-health, the
@@ -239,7 +231,7 @@ func DeploymentHealthHandler(store HealthStore, kube DeploymentHealthReader, now
 			http.Error(w, "no task "+in.TaskID, http.StatusNotFound)
 			return
 		}
-		if Final(t.Status) {
+		if kernel.Final(t.Status) {
 			http.Error(w, "task "+in.TaskID+" is "+t.Status, http.StatusConflict)
 			return
 		}

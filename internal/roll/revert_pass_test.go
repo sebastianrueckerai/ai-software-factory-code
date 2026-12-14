@@ -14,6 +14,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 const grAgentDiff = `diff --git a/slug.go b/slug.go
@@ -130,7 +131,7 @@ func (r *grPassRig) merge(repository, diff string) int64 {
 func (r *grPassRig) card(id, repository string, pr int64, finished *time.Time) {
 	r.t.Helper()
 	ctx := context.Background()
-	if err := r.s.CreateTask(ctx, factoryd.Task{ID: id, RiskClass: "standard", BudgetEUR: 1, Status: "queued", Objective: "o", Repository: repository, Source: "webhook", Track: "direct"}); err != nil {
+	if err := r.s.CreateTask(ctx, kernel.Task{ID: id, RiskClass: "standard", BudgetEUR: 1, Status: "queued", Objective: "o", Repository: repository, Source: "webhook", Track: "direct"}); err != nil {
 		r.t.Fatal(err)
 	}
 	if _, err := r.s.DB().ExecContext(ctx, `UPDATE tasks SET status = 'done', pr_number = $2, finished_at = $3 WHERE id = $1`, id, pr, finished); err != nil {
@@ -213,7 +214,7 @@ func TestThePassMarksACardRevertedByALaterMergeWithinTheWindow(t *testing.T) {
 	r.card("t-before", grRepo, early, grDay(33, 0))
 	r.card("t-closed", grRepo, closed, grDay(30, 0))
 	r.card("t-fix", "sf/other", 4, grDay(29, 0))
-	if err := r.s.CreateTask(context.Background(), factoryd.Task{ID: "t-refiled", RiskClass: "standard", BudgetEUR: 1, Status: "queued", Objective: "o", Repository: "sf/other", Source: factoryd.AlertSigNoz, Track: "direct"}); err != nil {
+	if err := r.s.CreateTask(context.Background(), kernel.Task{ID: "t-refiled", RiskClass: "standard", BudgetEUR: 1, Status: "queued", Objective: "o", Repository: "sf/other", Source: factoryd.AlertSigNoz, Track: "direct"}); err != nil {
 		t.Fatal(err)
 	}
 	r.alert("t-fix", "fp1", grDay(28, 0))
@@ -389,7 +390,7 @@ func TestThePassJudgesOnlyDoneCardsWithAPullRequestWithinItsReach(t *testing.T) 
 func TestAFixIsRevertedByItsAlertFiledAgainWithinTheWindow(t *testing.T) {
 	r := newGrPassRig(t, grRepo)
 	filed := func(id string) {
-		if err := r.s.CreateTask(context.Background(), factoryd.Task{ID: id, RiskClass: "standard", BudgetEUR: 1, Status: "queued", Objective: "o", Repository: "sf/other", Source: factoryd.AlertSigNoz, Track: "direct"}); err != nil {
+		if err := r.s.CreateTask(context.Background(), kernel.Task{ID: id, RiskClass: "standard", BudgetEUR: 1, Status: "queued", Objective: "o", Repository: "sf/other", Source: factoryd.AlertSigNoz, Track: "direct"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -436,7 +437,7 @@ func TestAFixIsRevertedByItsAlertFiledAgainWithinTheWindow(t *testing.T) {
 // grReversed is a book whose candidates come newest finish first.
 type grReversed struct{ *factoryd.PGStore }
 
-func (b grReversed) RevertCandidates(ctx context.Context, since time.Time) ([]factoryd.Task, error) {
+func (b grReversed) RevertCandidates(ctx context.Context, since time.Time) ([]kernel.Task, error) {
 	tasks, err := b.PGStore.RevertCandidates(ctx, since)
 	slices.Reverse(tasks)
 	return tasks, err

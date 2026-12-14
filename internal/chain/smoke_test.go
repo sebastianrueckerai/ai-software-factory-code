@@ -11,12 +11,13 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 const demo = "demo/demo"
 
-var demoRepo = factoryd.CIRepo{Repo: factoryd.Repo{Owner: "demo", Name: "demo"}, Token: "demo-tok", Project: "demo",
+var demoRepo = factoryd.CIRepo{Repo: kernel.Repo{Owner: "demo", Name: "demo"}, Token: "demo-tok", Project: "demo",
 	AgentCache: "cache-agent-demo", CacheGiB: 10, Staging: "demo-staging"}
 
 // projectEgress is the egress of a runner of project demo; with staging,
@@ -231,11 +232,11 @@ func TestSmokeRunnersFitTheNodesToo(t *testing.T) {
 }
 
 type projectList struct {
-	ps  []factoryd.Project
+	ps  []kernel.Project
 	err error
 }
 
-func (l projectList) Projects(context.Context) ([]factoryd.Project, error) { return l.ps, l.err }
+func (l projectList) Projects(context.Context) ([]kernel.Project, error) { return l.ps, l.err }
 
 // The spawner serves every project agents work on, each with its own
 // Actions token: a factory project's is the projects token, a seed
@@ -245,9 +246,9 @@ func (l projectList) Projects(context.Context) ([]factoryd.Project, error) { ret
 func TestEveryProjectAgentsWorkOnIsServed(t *testing.T) {
 	sizes := &policy.CIConfig{Jobs: map[string]policy.CIJob{"test": {Memory: "2Gi", CPU: "1"}}}
 	f := &factoryd.Forgejo{ProjectsToken: "projects-tok", Seeded: map[string]string{"code-actions": "code-tok"}}
-	l := projectList{ps: []factoryd.Project{
+	l := projectList{ps: []kernel.Project{
 		{Name: "demo", Repository: "demo/demo", Objects: policy.ObjectsFactory, Agents: policy.AgentsCoder, File: true, GitToken: "g", CacheGiB: 10, CI: sizes,
-			Environments: []factoryd.Environment{{Namespace: "demo-prod", Path: "deploy/prod"}, {Namespace: "demo-staging", Path: "deploy/staging"}}},
+			Environments: []kernel.Environment{{Namespace: "demo-prod", Path: "deploy/prod"}, {Namespace: "demo-staging", Path: "deploy/staging"}}},
 		{Name: "code", Repository: "sf/code", Objects: policy.ObjectsSeed, Agents: policy.AgentsCoder, File: true, CacheGiB: 20, Tokens: policy.SeedTokens{Actions: "code-actions"}},
 		{Name: "docs", Repository: "sf/docs", Objects: policy.ObjectsSeed, Agents: policy.AgentsNone, File: true},
 		{Name: "fresh", Repository: "o/fresh", Objects: policy.ObjectsFactory, Agents: policy.AgentsCoder, File: true},
@@ -255,8 +256,8 @@ func TestEveryProjectAgentsWorkOnIsServed(t *testing.T) {
 	}}
 	got, err := factoryd.CIReposOf(f, l)(context.Background())
 	want := []factoryd.CIRepo{
-		{Repo: factoryd.Repo{Owner: "demo", Name: "demo"}, Token: "projects-tok", Project: "demo", AgentCache: "cache-agent-demo", CacheGiB: 10, Staging: "demo-staging", CI: sizes},
-		{Repo: factoryd.Repo{Owner: "sf", Name: "code"}, Token: "code-tok", AgentCache: "cache-agent-code", CacheGiB: 20},
+		{Repo: kernel.Repo{Owner: "demo", Name: "demo"}, Token: "projects-tok", Project: "demo", AgentCache: "cache-agent-demo", CacheGiB: 10, Staging: "demo-staging", CI: sizes},
+		{Repo: kernel.Repo{Owner: "sf", Name: "code"}, Token: "code-tok", AgentCache: "cache-agent-code", CacheGiB: 20},
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("repos %+v, %v; want %+v", got, err, want)

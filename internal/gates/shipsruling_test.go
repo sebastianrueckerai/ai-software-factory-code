@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -30,7 +31,7 @@ Body of the later ruling, no screen after.
 // shipsReview runs the model review, at the model's approve, of card t1 citing ruling with clauses
 // over a document repository holding doc ("" holds no design decisions file) and the sibling
 // cards of the same repository.
-func shipsReview(t *testing.T, ruling string, clauses []int, doc string, siblings ...factoryd.Task) factoryd.Review {
+func shipsReview(t *testing.T, ruling string, clauses []int, doc string, siblings ...kernel.Task) factoryd.Review {
 	t.Helper()
 	r := newRig(t, func(tr *policy.Tree) {
 		if tr.Document.Chat == nil {
@@ -44,7 +45,7 @@ func shipsReview(t *testing.T, ruling string, clauses []int, doc string, sibling
 		r.fj.Commit("sf/docs", "master", "the rulings", map[string]string{"design/design-decisions.md": doc})
 	}
 	g1Serve(r, "diff --git a/Makefile b/Makefile\n+check:\n")
-	r.card(func(c *factoryd.Task) { c.ShipsRuling, c.ShipsClauses = ruling, clauses })
+	r.card(func(c *kernel.Task) { c.ShipsRuling, c.ShipsClauses = ruling, clauses })
 	for _, s := range siblings {
 		s.Repository, s.Status, s.Track, s.Kind = repoFull, "done", "direct", "agent"
 		if err := r.pg.CreateTask(t.Context(), s); err != nil {
@@ -59,8 +60,8 @@ func shipsReview(t *testing.T, ruling string, clauses []int, doc string, sibling
 	return rv
 }
 
-func sibling(id string, clauses ...int) factoryd.Task {
-	return factoryd.Task{ID: id, ShipsRuling: "C20", ShipsClauses: clauses}
+func sibling(id string, clauses ...int) kernel.Task {
+	return kernel.Task{ID: id, ShipsRuling: "C20", ShipsClauses: clauses}
 }
 
 // A card that cites a design ruling ships it when its clauses with every other card's of the
@@ -86,10 +87,10 @@ func TestAReviewRefusesABrokenShipsStatement(t *testing.T) {
 		ruling   string
 		clauses  []int
 		doc      string
-		siblings []factoryd.Task
+		siblings []kernel.Task
 		want     []string
 	}{
-		"unknown clause":    {"C20", []int{1, 7}, designDecisions, []factoryd.Task{sibling("t2", 2)}, []string{"clause 7 of C20, which the entry does not have", "clause 3 of C20"}},
+		"unknown clause":    {"C20", []int{1, 7}, designDecisions, []kernel.Task{sibling("t2", 2)}, []string{"clause 7 of C20, which the entry does not have", "clause 3 of C20"}},
 		"no clauses":        {"C20", nil, designDecisions, nil, []string{"without stating clauses", "clause 2 of C20"}},
 		"no such entry":     {"C99", []int{1}, designDecisions, nil, []string{"names no entry C99"}},
 		"no decisions file": {"C20", []int{1}, "", nil, []string{"is unreadable"}},

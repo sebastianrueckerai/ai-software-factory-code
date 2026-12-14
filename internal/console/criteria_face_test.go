@@ -16,6 +16,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // cardPages are the opened card id of project at each page of its
@@ -107,7 +108,7 @@ func TestEveryMergeStateHasItsFace(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newRig(t)
-			r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-m", Kind: "agent", Status: "in-review", Repository: "sf/code",
+			r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-m", Kind: "agent", Status: "in-review", Repository: "sf/code",
 				IssueNumber: 9, PRNumber: 9, Objective: "Add the size column\n\nThe sizes table holds each card's size."}})
 			r.approvals.rows[1].Spec = json.RawMessage(tc.spec)
 			if tc.checks != "" {
@@ -226,7 +227,7 @@ func TestCriteriaNeverJudgedTellsWhy(t *testing.T) {
 		}
 	}
 	r.events.mu.Lock()
-	r.events.rows = append(r.events.rows, factoryd.Event{TaskID: never.Task.ID, Kind: factoryd.EventCriteriaGateRun, At: time.Date(2026, 11, 17, 14, 2, 0, 0, time.UTC),
+	r.events.rows = append(r.events.rows, kernel.Event{TaskID: never.Task.ID, Kind: factoryd.EventCriteriaGateRun, At: time.Date(2026, 11, 17, 14, 2, 0, 0, time.UTC),
 		Detail: map[string]any{"task": facefixtures.TaskID(never.Task.IssueNumber + 1), "outcome": "cut", "by": "sebastian", "why": "its sandbox did not run"}})
 	r.events.mu.Unlock()
 	_, answers, words := askParts(t, cardPages(t, r, ck, never.Task.ID, labCodeProject.Name)[0])

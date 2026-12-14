@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -99,14 +100,14 @@ func TestDependenciesActivityNamesTheFirstFailedOne(t *testing.T) {
 	replace := func(id string) int64 {
 		t.Helper()
 		old := w.task(id)
-		n := factoryd.Task{ID: factoryd.RetryID(id), Kind: "agent", Status: "queued", Track: "direct", Repository: repo,
+		n := kernel.Task{ID: factoryd.RetryID(id), Kind: "agent", Status: "queued", Track: "direct", Repository: repo,
 			IssueNumber: w.f.AddIssue(repo, botUser, "retry of "+id, "").Number}
 		if ok, err := w.pg.ReplaceCard(ctx, old.ID, "failed", n); !ok || err != nil {
 			t.Fatalf("replace %s = %v, %v", id, ok, err)
 		}
 		return n.IssueNumber
 	}
-	dep := func(c factoryd.Task, status string) *factoryd.Dependency {
+	dep := func(c kernel.Task, status string) *factoryd.Dependency {
 		return &factoryd.Dependency{TaskID: c.ID, Issue: c.IssueNumber, Status: status}
 	}
 	same := func(got, want *factoryd.Dependency) bool {

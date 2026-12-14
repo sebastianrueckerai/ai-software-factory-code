@@ -10,6 +10,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // pollRig is the registerRig whose reconcile loop polls the import rows
@@ -30,7 +31,7 @@ func newPollRig(t *testing.T) *pollRig {
 	infra.AddToken("config-tok", "config-reader")
 	infra.Grant("sf/infra", "config-reader", "read")
 	r.reg.Mirrors = r.store
-	r.reg.Infra = &factoryd.ForgejoConfig{Forgejo: &factoryd.Forgejo{BaseURL: infra.URL}, Token: "config-tok", Repo: factoryd.Repo{Owner: "sf", Name: "infra"}, Branch: "main", Dir: "factory"}
+	r.reg.Infra = &factoryd.ForgejoConfig{Forgejo: &factoryd.Forgejo{BaseURL: infra.URL}, Token: "config-tok", Repo: kernel.Repo{Owner: "sf", Name: "infra"}, Branch: "main", Dir: "factory"}
 	return &pollRig{r, infra}
 }
 

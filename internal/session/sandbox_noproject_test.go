@@ -8,6 +8,7 @@ import (
 	"testing/synctest"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"go.temporal.io/sdk/log"
 	"go.temporal.io/sdk/testsuite"
 )
@@ -31,7 +32,7 @@ func runActivity(t *testing.T, w *world, in factoryd.SessionInput) error {
 // no sandbox: the card ends instead of looping on a sandbox it cannot have.
 func TestASessionOfARepositoryNoProjectServesRefusesAndBuildsNoSandbox(t *testing.T) {
 	w := newWorldStore(t, true)
-	w.task(factoryd.Task{ID: "t1", Status: "running", Objective: "add a README line",
+	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "add a README line",
 		Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
 	err := runActivity(t, w, factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"})
 	if err == nil || !strings.Contains(err.Error(), "type: terminal") || !strings.Contains(err.Error(), "repository "+repo+" is no project's") {

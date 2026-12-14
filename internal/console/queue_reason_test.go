@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
@@ -19,7 +20,7 @@ func TestACardsRefusalKeepsItsFirstTime(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { pg.Close() })
-	if err := pg.CreateTask(ctx, factoryd.Task{ID: "t-q", Repository: "linkshort/linkshort", Kind: "agent", Track: "direct", Status: "queued", Objective: "b", IssueNumber: 3}); err != nil {
+	if err := pg.CreateTask(ctx, kernel.Task{ID: "t-q", Repository: "linkshort/linkshort", Kind: "agent", Track: "direct", Status: "queued", Objective: "b", IssueNumber: 3}); err != nil {
 		t.Fatal(err)
 	}
 	t0 := time.Date(2026, 11, 4, 9, 0, 0, 0, time.UTC)

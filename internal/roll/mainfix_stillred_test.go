@@ -6,16 +6,17 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // mfStillRed sets main red at bad with a failed fix card and a revert
 // card merged at merge, and answers the world and the pause.
-func mfStillRed(t *testing.T, fixStatus string, merge func(w *mfWorld) string) (*mfWorld, factoryd.QueuePause, factoryd.Task, factoryd.Task) {
+func mfStillRed(t *testing.T, fixStatus string, merge func(w *mfWorld) string) (*mfWorld, factoryd.QueuePause, kernel.Task, kernel.Task) {
 	w := mfNewWorld(t)
 	bad := w.Commit("bad")
 	red := w.Run("failure", bad, mfJob("check", "failure", 1, "boom"))
-	fix := w.Card(factoryd.Task{Source: factoryd.SourceMainFix, Status: fixStatus})
-	rev := w.Card(factoryd.Task{Source: factoryd.SourceRevert, Status: "merged", MergeCommit: merge(w)})
+	fix := w.Card(kernel.Task{Source: factoryd.SourceMainFix, Status: fixStatus})
+	rev := w.Card(kernel.Task{Source: factoryd.SourceRevert, Status: "merged", MergeCommit: merge(w)})
 	w.PauseOf(red, bad, time.Now().Add(-mfBound-time.Minute), fix.ID, rev.ID)
 	p, _ := w.Pause()
 	return w, p, fix, rev
@@ -50,7 +51,7 @@ func TestARedAfterTheFixMergedLeavesTheFixCardsIssueAlone(t *testing.T) {
 	bad := w.Commit("bad")
 	red := w.Run("failure", bad, mfJob("check", "failure", 1, "boom"))
 	merged := w.Commit("fix")
-	fix := w.Card(factoryd.Task{Source: factoryd.SourceMainFix, Status: "merged", MergeCommit: merged})
+	fix := w.Card(kernel.Task{Source: factoryd.SourceMainFix, Status: "merged", MergeCommit: merged})
 	w.PauseOf(red, bad, time.Now(), fix.ID, "")
 	w.Run("failure", merged, mfJob("check", "failure", 1, "boom again"))
 	w.Polls(1)
@@ -106,7 +107,7 @@ func TestAHumanCardOfThePauseIsLeftToThePerson(t *testing.T) {
 	w := mfNewWorld(t)
 	bad := w.Commit("bad")
 	red := w.Run("failure", bad, mfJob("check", "failure", 1, "boom"))
-	card := w.Card(factoryd.Task{Source: factoryd.SourceStillRed, Kind: "human", Track: "", Status: "waiting-human"})
+	card := w.Card(kernel.Task{Source: factoryd.SourceStillRed, Kind: "human", Track: "", Status: "waiting-human"})
 	w.PauseOf(red, bad, time.Now().Add(-mfBound-time.Minute), card.ID, "")
 	w.Run("failure", w.Commit("other"), mfJob("check", "failure", 1, "boom"))
 	w.Polls(2)

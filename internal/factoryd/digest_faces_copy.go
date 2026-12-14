@@ -10,10 +10,10 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -232,7 +232,7 @@ func criterionField() Field {
 // accentOptions are the colours a card may wear, and none.
 func accentOptions() []Option {
 	out := []Option{{"", "none"}}
-	for _, a := range Accents {
+	for _, a := range kernel.Accents {
 		out = append(out, Option{a, a})
 	}
 	return out
@@ -282,7 +282,7 @@ func roomMoney(f Facts) string {
 func openDependency(f Facts) string {
 	var open []DepFact
 	for _, d := range f.Dependencies {
-		if !Final(d.Status) || d.Status == "failed" || d.Status == "closed" {
+		if !kernel.Final(d.Status) || d.Status == "failed" || d.Status == "closed" {
 			open = append(open, d)
 		}
 	}
@@ -387,7 +387,7 @@ func waitEffect(f Facts) string {
 		return "The notice stays on the card. Nothing else changes."
 	}
 	if p, _ := planOn(f); f.Case.Kind == CasePlanConfirmation && p.HoldoutsOpen > 0 {
-		return fmt.Sprintf("The plan's cards wait until its %s %s kept or dropped.", plural(p.HoldoutsOpen, "extra promise"), isAre(p.HoldoutsOpen))
+		return fmt.Sprintf("The plan's cards wait until its %s %s kept or dropped.", textutil.Plural(p.HoldoutsOpen, "extra promise", "extra promises"), isAre(p.HoldoutsOpen))
 	}
 	if p, ok := promiseOn(f); ok {
 		if state, _ := promiseState(f, p); state == stateRunning {
@@ -401,7 +401,7 @@ func waitEffect(f Facts) string {
 		return "The plan stays open until someone closes it."
 	}
 	if asked, err := time.Parse(time.RFC3339, factString(f.Case, "asked_at")); err == nil && f.Case.Kind == CaseAgentRequestInfo {
-		return "The card keeps waiting for the author's answer until " + f.say(asked.Add(infoWait), LayoutWords) +
+		return "The card keeps waiting for the author's answer until " + f.say(asked.Add(infoWait), kernel.LayoutWords) +
 			", then its issue closes as not reproducible."
 	}
 	return ""
@@ -421,7 +421,7 @@ func capReset(f Facts) string {
 	default:
 		return ""
 	}
-	return f.say(CapTurn(decision, capFrom(f)), LayoutWords)
+	return f.say(CapTurn(decision, capFrom(f)), kernel.LayoutWords)
 }
 
 // capFrom is when the cap a card waits on bound: when its case opened, or
@@ -647,7 +647,7 @@ func plannedLine(f Facts) string {
 
 // TitleLine says story line l only names card t's work by its title
 // (plannedLine), which a face whose head shows the title leaves out.
-func TitleLine(l string, t Task) bool {
+func TitleLine(l string, t kernel.Task) bool {
 	for _, f := range []Facts{{Card: t}, {Card: t, CaseFacts: CaseFacts{Planner: true}}, {Card: t, CaseFacts: CaseFacts{Report: true}}} {
 		if l != "" && l == plannedLine(f) {
 			return true
@@ -761,7 +761,7 @@ func progressLine(f Facts) string {
 	if len(before) == 0 {
 		return ""
 	}
-	return fmt.Sprintf("Before the last session, %s %s open.", plural(len(before), word), wasWere(len(before)))
+	return fmt.Sprintf("Before the last session, %s %s open.", textutil.Plural(len(before), word, word+"s"), wasWere(len(before)))
 }
 
 // notRanWords says why a session's agent never ran, by notRunOf's word.
@@ -914,7 +914,7 @@ func inARow(f Facts) string {
 	if !ok {
 		return ""
 	}
-	return plural(n, "start") + " in a row failed."
+	return textutil.Plural(n, "start", "starts") + " in a row failed."
 }
 
 // platformLine names the sessions in a row the platform ended and how it
@@ -925,9 +925,9 @@ func platformLine(f Facts) string {
 		return ""
 	}
 	if f.Death == nil {
-		return fmt.Sprintf("The platform ended %s in a row.", plural(n, "session"))
+		return fmt.Sprintf("The platform ended %s in a row.", textutil.Plural(n, "session", "sessions"))
 	}
-	return fmt.Sprintf("The platform ended %s in a row; in the last one, %s.", plural(n, "session"), f.Death.Short())
+	return fmt.Sprintf("The platform ended %s in a row; in the last one, %s.", textutil.Plural(n, "session", "sessions"), f.Death.Short())
 }
 
 // imageWaitLine names the card and the tool an image wait waits for, the
@@ -946,9 +946,9 @@ func spentLine(f Facts) string {
 	case f.Attempts == 0:
 		return fmt.Sprintf("No session has run on its %s EUR budget yet.", textutil.EUR(f.BudgetEUR))
 	case f.Kind == CaseSessionCap:
-		return fmt.Sprintf("It spent %s of %s EUR in all %s it was given.", textutil.EUR(f.SpentEUR), textutil.EUR(f.BudgetEUR), plural(f.Attempts, "session"))
+		return fmt.Sprintf("It spent %s of %s EUR in all %s it was given.", textutil.EUR(f.SpentEUR), textutil.EUR(f.BudgetEUR), textutil.Plural(f.Attempts, "session", "sessions"))
 	}
-	return fmt.Sprintf("It spent %s of %s EUR in %s.", textutil.EUR(f.SpentEUR), textutil.EUR(f.BudgetEUR), plural(f.Attempts, "session"))
+	return fmt.Sprintf("It spent %s of %s EUR in %s.", textutil.EUR(f.SpentEUR), textutil.EUR(f.BudgetEUR), textutil.Plural(f.Attempts, "session", "sessions"))
 }
 
 // leftLine is what is left of the card's work: the open findings and the
@@ -965,13 +965,13 @@ func leftLine(f Facts) string {
 		if len(f.Siblings) == 0 {
 			return ""
 		}
-		return fmt.Sprintf("%d of its %s %s merged.", merged, plural(len(f.Siblings), "card"), isAre(merged))
+		return fmt.Sprintf("%d of its %s %s merged.", merged, textutil.Plural(len(f.Siblings), "card", "cards"), isAre(merged))
 	}
 	var parts []string
 	before, _ := findingsBefore(f)
 	switch n := openFindings(f.CaseFacts); {
 	case n > 0:
-		parts = append(parts, fmt.Sprintf("%s %s open", plural(n, "finding"), isAre(n)))
+		parts = append(parts, fmt.Sprintf("%s %s open", textutil.Plural(n, "finding", "findings"), isAre(n)))
 	case len(before) > 0:
 		// the story counted the findings before: it says none is left
 		parts = append(parts, "no finding is open")
@@ -986,9 +986,9 @@ func leftLine(f Facts) string {
 	var out string
 	switch {
 	case len(parts) > 0 && unchecked != "":
-		out = capitalize(strings.Join(parts, ", and ")) + ". " + capitalize(unchecked) + "."
+		out = textutil.Capitalize(strings.Join(parts, ", and ")) + ". " + textutil.Capitalize(unchecked) + "."
 	case len(parts) > 0:
-		out = capitalize(strings.Join(parts, ", and ")) + "."
+		out = textutil.Capitalize(strings.Join(parts, ", and ")) + "."
 	case f.Report:
 		out = "Its report is not written yet."
 	case f.Head == "" && f.Attempts == 0:
@@ -998,7 +998,7 @@ func leftLine(f Facts) string {
 	case unchecked != "" && f.Checks == "green":
 		out = "The checks are green, and " + unchecked + "."
 	case unchecked != "":
-		out = capitalize(unchecked) + "."
+		out = textutil.Capitalize(unchecked) + "."
 	case f.Checks == "green":
 		out = "No finding is open, and the checks are green."
 	}
@@ -1016,7 +1016,7 @@ func leftLine(f Facts) string {
 	case f.Kind != CaseBudgetFloor:
 		out = strings.TrimSpace(out + fmt.Sprintf(" One more session costs about %s EUR.", textutil.EUR(s.CostEUR)))
 	case est.FromSessions > 0 && est.EUR > f.FloorEUR:
-		out = strings.TrimSpace(out + fmt.Sprintf(" A session's worth costs about %s EUR, from its %s so far.", textutil.EUR(est.EUR), plural(est.FromSessions, "session")))
+		out = strings.TrimSpace(out + fmt.Sprintf(" A session's worth costs about %s EUR, from its %s so far.", textutil.EUR(est.EUR), textutil.Plural(est.FromSessions, "session", "sessions")))
 	}
 	return out
 }
@@ -1034,15 +1034,6 @@ func isAre(n int) string {
 		return "is"
 	}
 	return "are"
-}
-
-// capitalize is s with its first letter up.
-func capitalize(s string) string {
-	r, n := utf8.DecodeRuneInString(s)
-	if n == 0 {
-		return s
-	}
-	return string(unicode.ToUpper(r)) + s[n:]
 }
 
 // openFindings is how many review and audit findings stand on the head.
@@ -1074,12 +1065,12 @@ func findingWord(ids, review, audit []string) string {
 func openWord(f CaseFacts) string { return findingWord(openIDs(f), f.ReviewFindings, f.AuditFindings) }
 
 func limitAsk(f Facts) string {
-	what := fmt.Sprintf("all %s", plural(f.SessionCap, "session"))
+	what := fmt.Sprintf("all %s", textutil.Plural(f.SessionCap, "session", "sessions"))
 	if f.Kind == CaseAgentTimeCap {
 		what = "its agent time of " + minutesWord(time.Duration(f.AgentTimeCapS)*time.Second)
 	}
 	if n := openFindings(f.CaseFacts); n > 0 {
-		return fmt.Sprintf("The card used %s with %s open. How should it go on?", what, plural(n, openWord(f.CaseFacts)))
+		return fmt.Sprintf("The card used %s with %s open. How should it go on?", what, textutil.Plural(n, openWord(f.CaseFacts), openWord(f.CaseFacts)+"s"))
 	}
 	return fmt.Sprintf("The card used %s. How should it go on?", what)
 }
@@ -1097,7 +1088,7 @@ func limitWhy(f Facts) string {
 func budgetFaceAsk(f Facts) string {
 	ask := "The card's money left does not pay its next session"
 	n, limit := openFindings(f.CaseFacts), RoomFor(f.CaseFacts, 1, true).Limit > 0
-	open := fmt.Sprintf("%s %s open", plural(n, openWord(f.CaseFacts)), isAre(n))
+	open := fmt.Sprintf("%s %s open", textutil.Plural(n, openWord(f.CaseFacts), openWord(f.CaseFacts)+"s"), isAre(n))
 	switch {
 	case limit && n > 0:
 		ask += ", the card is at its spend limit, and " + open
@@ -1133,7 +1124,7 @@ func capWhy(f Facts) string {
 	case CaseProjectCap:
 		count, turn = "the project's month count", "when the month turns"
 	default:
-		turn = "at " + f.say(CapTurn(policy.RefusedDayCap, capFrom(f)), LayoutClock)
+		turn = "at " + f.say(CapTurn(policy.RefusedDayCap, capFrom(f)), kernel.LayoutClock)
 	}
 	if slices.Contains(questionKinds, f.Case.Kind) {
 		return fmt.Sprintf("Reset %s in the status panel to have the agent's question back sooner, or it comes back %s.", count, turn)
@@ -1169,7 +1160,7 @@ func whyOf(s string) string {
 	if s == "" || strings.HasSuffix(s, "?") {
 		return ""
 	}
-	s = capitalize(s)
+	s = textutil.Capitalize(s)
 	if utf8.RuneCountInString(s) > whyMax || len(sentenceBreaks(s)) > 0 || strings.ContainsAny(s, ";—") {
 		return ""
 	}
@@ -1236,7 +1227,7 @@ func reasonLine(writer, words string, unchecked bool) string {
 	if unchecked {
 		lead += ", unchecked"
 	}
-	return lead + ": " + endSentence(capitalize(writerWords(words)))
+	return lead + ": " + endSentence(textutil.Capitalize(writerWords(words)))
 }
 
 // writerWords are a model's words as the face quotes them: each line
@@ -1431,7 +1422,7 @@ func agentAsk(fallback string) func(Facts) string {
 // agentParts are the agent's question as the face shows it: the question
 // as its ask when it reads as one, else the question whole for the story.
 func agentParts(f Facts) (before, ask string) {
-	q := capitalize(agentQuestion(f))
+	q := textutil.Capitalize(agentQuestion(f))
 	a, typed := askedOf(f.Case)
 	if typed && q != "" && !a.unchecked("question") && readsAsAsk(q) {
 		return "", q
@@ -1513,7 +1504,7 @@ func asks(kind CaseKind) string {
 // words are the agent's, and the face wraps them. A case stored before the
 // typed facts shows its stored stop whole, which opens with its own lead.
 func agentWhole(f Facts, lead string) string {
-	words := endSentence(capitalize(strings.Join(strings.Fields(agentQuestion(f)), " ")))
+	words := endSentence(textutil.Capitalize(strings.Join(strings.Fields(agentQuestion(f)), " ")))
 	if _, ok := askedOf(f.Case); !ok {
 		return words
 	}
@@ -1594,7 +1585,7 @@ func (noRefs) Err() error                       { return nil }
 // choices and an answer in the human's words.
 var planQuestionFace = FaceSpec{
 	Ask: func(f Facts) string {
-		q := capitalize(strings.TrimSpace(f.Case.Problem))
+		q := textutil.Capitalize(strings.TrimSpace(f.Case.Problem))
 		if q != "" && readsAsAsk(q) {
 			return q
 		}
@@ -1634,16 +1625,16 @@ var planConfirmFace = FaceSpec{
 		p, ok := planOn(f)
 		if p.HoldoutsOpen > 0 {
 			// a confirm waits until they are settled
-			n := plural(p.HoldoutsOpen, "extra promise")
+			n := textutil.Plural(p.HoldoutsOpen, "extra promise", "extra promises")
 			return firstAsk(fmt.Sprintf("Does %s need changes before its %s %s settled?", askedPlan(f), n, isAre(p.HoldoutsOpen)),
 				fmt.Sprintf("Does this plan need changes before its %s %s settled?", n, isAre(p.HoldoutsOpen)))
 		}
 		if !ok || len(p.Cards) == 0 {
 			return firstAsk("Confirm "+askedPlan(f)+" so its cards can start?", "Confirm this plan so its cards can start?")
 		}
-		what := plural(len(p.Cards), "card")
+		what := textutil.Plural(len(p.Cards), "card", "cards")
 		if len(p.Promises) > 0 {
-			what += " and " + plural(len(p.Promises), "promise")
+			what += " and " + textutil.Plural(len(p.Promises), "promise", "promises")
 		}
 		ask := fmt.Sprintf("Confirm %s with %s", askedPlan(f), what)
 		if len(p.OffMain) > 0 {
@@ -1656,7 +1647,7 @@ var planConfirmFace = FaceSpec{
 			return "The plan's cards start only once each extra promise is kept or dropped."
 		}
 		if p, _ := planOn(f); p.HoldoutsOpen > 0 {
-			return fmt.Sprintf("The plan's cards start only once its %s %s kept or dropped.", plural(p.HoldoutsOpen, "extra promise"), isAre(p.HoldoutsOpen))
+			return fmt.Sprintf("The plan's cards start only once its %s %s kept or dropped.", textutil.Plural(p.HoldoutsOpen, "extra promise", "extra promises"), isAre(p.HoldoutsOpen))
 		}
 		return planConfirmWhy
 	},
@@ -1668,10 +1659,10 @@ var planConfirmFace = FaceSpec{
 		p, _ := planOn(f)
 		s := Story{Planned: line(firstSentence(strings.TrimSpace(p.Outcome)))}
 		if len(p.Cards) > 0 {
-			s.Happened = cmp.Or(line("Its cards: "+textutil.AndList(p.Cards)+"."), fmt.Sprintf("It files %s, listed in the full brief.", plural(len(p.Cards), "card")))
+			s.Happened = cmp.Or(line("Its cards: "+textutil.AndList(p.Cards)+"."), fmt.Sprintf("It files %s, listed in the full brief.", textutil.Plural(len(p.Cards), "card", "cards")))
 		}
 		if len(p.Promises) > 0 {
-			s.Left = cmp.Or(line("It promises: "+strings.Join(p.Promises, " ")), fmt.Sprintf("It makes %s, listed in the full brief.", plural(len(p.Promises), "promise")))
+			s.Left = cmp.Or(line("It promises: "+strings.Join(p.Promises, " ")), fmt.Sprintf("It makes %s, listed in the full brief.", textutil.Plural(len(p.Promises), "promise", "promises")))
 		}
 		if len(p.OffMainWhys) > 0 {
 			s.View = cmp.Or(line("The planner's view: "+strings.Join(p.OffMainWhys, " ")), "The planner's view: each card it takes off main has its reason in the full brief.")
@@ -1726,7 +1717,7 @@ func askedPlan(f Facts) string {
 }
 
 // planName is plan p's name: its short name, else its title.
-func planName(p Task) string {
+func planName(p kernel.Task) string {
 	return strings.TrimSpace(cmp.Or(p.PlanName, strings.TrimRight(CardTitle(p), ".?! ")))
 }
 
@@ -1846,7 +1837,7 @@ func reviewLine(f Facts) string {
 	case "approve":
 		return "The model review approved the change" + findingsClause(f) + "."
 	case "concerns":
-		return fmt.Sprintf("The model review raised concerns in %s%s.", plural(caseInt(f.Case, "review_findings"), "finding"), auditClause(f))
+		return fmt.Sprintf("The model review raised concerns in %s%s.", textutil.Plural(caseInt(f.Case, "review_findings"), "finding", "findings"), auditClause(f))
 	}
 	return ""
 }
@@ -1857,14 +1848,14 @@ func findingsClause(f Facts) string {
 	n := caseInt(f.Case, "review_findings")
 	clause := " with no finding"
 	if n > 0 {
-		clause = " with " + plural(n, "finding")
+		clause = " with " + textutil.Plural(n, "finding", "findings")
 	}
 	return clause + auditClause(f)
 }
 
 func auditClause(f Facts) string {
 	if n := caseInt(f.Case, "audit_findings"); n > 0 {
-		return ", and the security audit raised " + plural(n, "finding")
+		return ", and the security audit raised " + textutil.Plural(n, "finding", "findings")
 	}
 	return ""
 }
@@ -1936,7 +1927,7 @@ type RunFact struct {
 
 // RunOf is the run a criteria gate run row e records, false for the
 // factory's own gate.
-func RunOf(e Event) (RunFact, bool) {
+func RunOf(e kernel.Event) (RunFact, bool) {
 	by, _ := e.Detail["by"].(string)
 	outcome, _ := e.Detail["outcome"].(string)
 	why, _ := e.Detail["why"].(string)
@@ -2093,17 +2084,17 @@ var criteriaFace = FaceSpec{
 		if f.Settled {
 			return firstAsk(fmt.Sprintf("Every promise of %s is met or dropped. Close it now?", askedPlan(f)), "Every promise of this plan is met or dropped. Close it now?")
 		}
-		plan := capitalize(askedPlan(f))
+		plan := textutil.Capitalize(askedPlan(f))
 		either := func(format string, args ...any) string {
 			return firstAsk(fmt.Sprintf(format, append([]any{plan}, args...)...), fmt.Sprintf(format, append([]any{"This plan"}, args...)...))
 		}
 		switch unmet := open - unchecked; {
 		case unchecked > 0 && unmet == 0:
-			return either("%s finished, but no test checked its %s. Settle each one.", plural(open, "promise"))
+			return either("%s finished, but no test checked its %s. Settle each one.", textutil.Plural(open, "promise", "promises"))
 		case unchecked > 0:
-			return either("%s finished, but no test checked %s, and %d %s not met. Settle each one.", plural(unchecked, "promise"), unmet, isAre(unmet))
+			return either("%s finished, but no test checked %s, and %d %s not met. Settle each one.", textutil.Plural(unchecked, "promise", "promises"), unmet, isAre(unmet))
 		case of == 0:
-			return either("%s finished, but %s %s not met. Settle each one.", plural(open, "promise"), isAre(open))
+			return either("%s finished, but %s %s not met. Settle each one.", textutil.Plural(open, "promise", "promises"), isAre(open))
 		}
 		return either("%s finished, but %d of %d promises %s not met. Settle each one.", open, of, isAre(open))
 	},
@@ -2125,15 +2116,15 @@ var criteriaFace = FaceSpec{
 		case stateHuman:
 			s.Left = "No human judged it yet."
 		case stateRunning:
-			s.Happened, s.Left = fmt.Sprintf("The tests run now, as %s asked at %s.", askedBy(run.By), f.say(run.At, LayoutStamp)), "Each result lands on its promise."
+			s.Happened, s.Left = fmt.Sprintf("The tests run now, as %s asked at %s.", askedBy(run.By), f.say(run.At, kernel.LayoutStamp)), "Each result lands on its promise."
 		case stateNoRoom:
 			s.Happened = fmt.Sprintf("The last card had no room under its spend limit for the tests %s asked for, so they did not run.", askedBy(run.By))
 			s.Left = "A new card brings a budget of its own."
 		case stateCut:
-			s.Happened = line(fmt.Sprintf("The tests %s asked for at %s stopped before they finished: %s.", askedBy(run.By), f.say(run.At, LayoutStamp), cmp.Or(run.Why, "no reason was recorded")))
+			s.Happened = line(fmt.Sprintf("The tests %s asked for at %s stopped before they finished: %s.", askedBy(run.By), f.say(run.At, kernel.LayoutStamp), cmp.Or(run.Why, "no reason was recorded")))
 			s.Left = "No test checked it."
 		case stateRanPast:
-			s.Happened, s.Left = fmt.Sprintf("The tests ran at %s, but left no result for it.", f.say(run.At, LayoutStamp)), "No test checked it."
+			s.Happened, s.Left = fmt.Sprintf("The tests ran at %s, but left no result for it.", f.say(run.At, kernel.LayoutStamp)), "No test checked it."
 		case stateRunnable:
 			s.Happened, s.Left = line(factString(f.Case, "not_run")), "No test checked it."
 		case stateNoTest:
@@ -2182,7 +2173,7 @@ var heldPlanFace = FaceSpec{
 		if dropsNone(f) {
 			return firstAsk(fmt.Sprintf("Close %s now?", askedPlan(f)), "Close this plan now?")
 		}
-		n := plural(len(factStrings(f.Case, "open")), "open promise")
+		n := textutil.Plural(len(factStrings(f.Case, "open")), "open promise", "open promises")
 		return firstAsk(fmt.Sprintf("Close %s and drop its %s?", askedPlan(f), n), fmt.Sprintf("Close this plan and drop its %s?", n))
 	},
 	Why: fixed("Until it closes, the plan holds production deploys."),
@@ -2221,7 +2212,7 @@ func dropsNone(f Facts) bool {
 // promise on a line of its own, as the issue holds no full brief, what a
 // close drops where the tests on main met some, and the answers an
 // approver gives on the board.
-func HeldPlanComment(c Case, t Task) string {
+func HeldPlanComment(c Case, t kernel.Task) string {
 	face := FaceOf(c, Facts{CaseFacts: FactsOf(c), Card: t, Case: c})
 	happened := strings.TrimSuffix(face.Story.Happened, ".") + ":"
 	for _, p := range factStrings(c, "promises") {
@@ -2324,7 +2315,7 @@ func HumanMergeEffect(head string) string {
 	if head == "" {
 		return "Merges the pull request as you. The card ends."
 	}
-	return "Merges commit " + ShortSHA(head) + " as you. The card ends."
+	return "Merges commit " + textutil.ShortSHA(head) + " as you. The card ends."
 }
 
 // WorkDoneAsk is a human card's ask where neither its stored ask nor its
@@ -2513,7 +2504,7 @@ func (d DepFact) waitSentence(f Facts) string {
 		s = fmt.Sprintf("The card waits on %s #%d, which waits on a human to answer %q", what, d.Issue, d.Ask)
 	}
 	if d.Since != nil {
-		s += " since " + f.say(*d.Since, LayoutStamp)
+		s += " since " + f.say(*d.Since, kernel.LayoutStamp)
 	}
 	return s + "."
 }
@@ -2698,9 +2689,9 @@ func spanWords(d time.Duration) string {
 	case h == 0:
 		return minutesWord(d)
 	case m == 0:
-		return plural(h, "hour")
+		return textutil.Plural(h, "hour", "hours")
 	}
-	return plural(h, "hour") + " and " + plural(m, "minute")
+	return textutil.Plural(h, "hour", "hours") + " and " + textutil.Plural(m, "minute", "minutes")
 }
 
 // cut is s cut to n characters, marked "…" when cut.

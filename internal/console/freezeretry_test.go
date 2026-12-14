@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // freezeCard is a freeze card of the coder class on repository, at status,
@@ -19,7 +20,7 @@ import (
 func freezeCard(id, repository string, issue int64, status string) factoryd.BoardTask {
 	q := factoryd.FreezeQuestion(factoryd.FreezeEvent{Class: "coder", Reset: "2026-11-21T17:00:00Z", Words: "rate limit exceeded"}, 2,
 		time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC), time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC))
-	return factoryd.BoardTask{Task: factoryd.Task{ID: id, Kind: "human", Status: status, Source: factoryd.SourceFreezeCard, Repository: repository,
+	return factoryd.BoardTask{Task: kernel.Task{ID: id, Kind: "human", Status: status, Source: factoryd.SourceFreezeCard, Repository: repository,
 		IssueNumber: issue, Objective: factoryd.IssueObjective(q.Ask, q.Info)}, Escalation: q.Ask, Question: &q}
 }
 
@@ -112,7 +113,7 @@ func runToolAs(t *testing.T, r *rig, user, name, decider string, in toolInput) (
 		t.Fatalf("there is no %s tool", name)
 	}
 	note, _, err := runWriteOn(tool, &turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: factoryd.ViaChat, decider: decider},
-		p: factoryd.Project{Name: "ai-software-factory-code", Repository: "sf/code"}}, in)
+		p: kernel.Project{Name: "ai-software-factory-code", Repository: "sf/code"}}, in)
 	return note, err
 }
 

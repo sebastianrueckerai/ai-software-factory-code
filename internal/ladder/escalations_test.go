@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -19,7 +20,7 @@ type sessionsSpy struct {
 	calls []string
 }
 
-func (s *sessionsSpy) AdmitAsk(context.Context, factoryd.Task, factoryd.AgentAsk) ([]string, error) {
+func (s *sessionsSpy) AdmitAsk(context.Context, kernel.Task, factoryd.AgentAsk) ([]string, error) {
 	return nil, nil
 }
 
@@ -106,7 +107,7 @@ func TestARunSessionStopMapsToItsKind(t *testing.T) {
 	})
 	w.repo()
 	issue := w.fj.AddIssue(demoRepo, "sebastian", "the session stopped", "work")
-	w.task("t-stop", "waiting-agent", func(c *factoryd.Task) { c.IssueNumber = issue.Number })
+	w.task("t-stop", "waiting-agent", func(c *kernel.Task) { c.IssueNumber = issue.Number })
 	in := esc.Stop().Input()
 	in.TaskID = "t-stop"
 	out := w.trip(in)

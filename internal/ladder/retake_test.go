@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -24,7 +25,7 @@ func TestAProviderStopResumesOnceItsModelAnswers(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := newWorld(t)
-			w.task("t1", "waiting-human", func(t *factoryd.Task) { t.BudgetEUR = 20 })
+			w.task("t1", "waiting-human", func(t *kernel.Task) { t.BudgetEUR = 20 })
 			w.task("t2", "running")
 			c, _, err := w.pg.OpenCase(t.Context(), factoryd.Case{TaskID: "t1", Repository: demoRepo, Kind: factoryd.CaseProviderRefused,
 				StateKey: "k", Problem: "big refused", Facts: map[string]any{"model": "big"}})

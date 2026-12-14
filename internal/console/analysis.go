@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // checkAnalysis is attach_analysis's check: what was found and the
@@ -59,7 +60,7 @@ func (t *turn) attachAnalysis(in toolInput) (string, error) {
 		}
 	}
 	err = t.c.cfg.AttachAnalysis(t.r.Context(), k.ID, found, recommendation,
-		factoryd.Event{Repository: t.p.Repository, Actor: t.a.approver(), Via: factoryd.ViaChat})
+		kernel.Event{Repository: t.p.Repository, Actor: t.a.approver(), Via: factoryd.ViaChat})
 	var settled *factoryd.AskSettledError
 	var unshown *factoryd.AskUnshownError
 	switch {

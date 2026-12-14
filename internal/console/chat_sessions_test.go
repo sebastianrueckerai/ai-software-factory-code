@@ -12,6 +12,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -153,7 +154,7 @@ func TestChatSessionRead(t *testing.T) {
 func TestChatSessionReadsRefuseAProver(t *testing.T) {
 	r, g := newSessionsRig(t)
 	r.tasks.mu.Lock()
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-prove", Kind: "agent", Status: "running",
+	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-prove", Kind: "agent", Status: "running",
 		Source: factoryd.SourceProver, Parent: "t-plan", Track: policy.TrackDirect, Repository: "sf/code"}})
 	r.tasks.mu.Unlock()
 	r.objects["sessions/t-prove/timeline.jsonl"] = []byte(sessionsTimeline)
@@ -475,7 +476,7 @@ func TestChatSessionStartedBecause(t *testing.T) {
 	r, g := newSessionsRig(t)
 	r.objects["sessions/t-r/timeline.jsonl"] = []byte(startsTimeline)
 	at := func(s string) time.Time { v, _ := time.Parse(time.RFC3339, s); return v }
-	for _, e := range []factoryd.Event{
+	for _, e := range []kernel.Event{
 		{Kind: factoryd.EventSessionGranted, Actor: "sebastian", Via: factoryd.ViaChat, At: at("2026-10-11T10:25:00Z")},
 		{Kind: factoryd.EventQuestionAnswered, Actor: "alice", Via: factoryd.ViaWebhook, At: at("2026-10-11T10:42:00Z")},
 		{Kind: factoryd.EventQuestionAnswered, Actor: "sebastian", Via: factoryd.ViaButton, At: at("2026-10-11T11:01:00Z")},
@@ -526,7 +527,7 @@ func TestChatSessionStartedBecause(t *testing.T) {
 {"step":"session_end","time":"2026-10-11T12:15:00Z","session":"p3","mode":"report","outcome":"done"}
 {"step":"session_start","time":"2026-10-11T12:17:00Z","session":"p4","mode":"report"}
 `)
-	for _, e := range []factoryd.Event{
+	for _, e := range []kernel.Event{
 		{Kind: factoryd.EventPlanQuestionAnswered, Actor: "sebastian", Via: factoryd.ViaChat, At: at("2026-10-11T12:11:00Z")},
 		{Kind: factoryd.EventPlanChangesRequested, Actor: "alice", Via: factoryd.ViaButton, At: at("2026-10-11T12:16:00Z")},
 	} {

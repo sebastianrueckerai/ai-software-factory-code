@@ -7,13 +7,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // pressedAndRefrozen leaves the card of sf/acme closed by the press, then re-armed by a dated refusal
 // inside its reset whose reopen of the issue Forgejo failed with code on the way: the card waits in the
 // store and its issue stays closed with the reopen owed.
-func pressedAndRefrozen(t *testing.T, code int) (*rig, factoryd.Task, *int) {
+func pressedAndRefrozen(t *testing.T, code int) (*rig, kernel.Task, *int) {
 	r := newRig(t, "sf/acme")
 	r.frozen("sf/acme", "big", 5*time.Hour)
 	r.check()
@@ -30,7 +30,7 @@ func pressedAndRefrozen(t *testing.T, code int) (*rig, factoryd.Task, *int) {
 	return r, card, &patches
 }
 
-func fmtIssue(c factoryd.Task) string { return "/issues/" + strconv.FormatInt(c.IssueNumber, 10) }
+func fmtIssue(c kernel.Task) string { return "/issues/" + strconv.FormatInt(c.IssueNumber, 10) }
 
 // A reopen of the issue that Forgejo does not take is owed: the card waits in the store, and every pass
 // opens the issue again until Forgejo takes it, with the press's comment before the re-arm's. A refusal

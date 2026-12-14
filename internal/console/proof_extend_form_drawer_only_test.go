@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // A card that may extend shows no extend input on its small card, with a case or without. The
@@ -16,9 +17,9 @@ func TestProofExtendFormOffTheAskingFace(t *testing.T) {
 	r := newRig(t)
 	r.openCases = map[string][]factoryd.Case{}
 	r.tasks.tasks = []factoryd.BoardTask{
-		{Task: factoryd.Task{ID: "t-q", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 15, Objective: "add the feed"},
+		{Task: kernel.Task{ID: "t-q", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 15, Objective: "add the feed"},
 			Escalation: "the session cap is reached: every finding sent to a human returns unacted"},
-		{Task: factoryd.Task{ID: "t-g", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 21, Objective: "Gate"},
+		{Task: kernel.Task{ID: "t-g", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 21, Objective: "Gate"},
 			Escalation: "the gate stopped"},
 	}
 	seatAsk(r, "t-g", factoryd.CaseSessionCap, roomyFacts(nil))

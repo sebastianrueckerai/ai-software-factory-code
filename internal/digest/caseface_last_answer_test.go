@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // last_answer_suffix_gone_proven: no part of a case's face carries the
@@ -22,7 +23,7 @@ func TestNoPartOfACaseFaceCarriesTheProcessedAtLine(t *testing.T) {
 		{"the case's edit", factoryd.Case{Kind: factoryd.CaseAgentEscalate, Problem: "Use a replica?",
 			Edit: &factoryd.CardEdit{Headline: "Use a replica?", Summary: "Postgres is shared.", AskAt: ask.At}}},
 	} {
-		face := factoryd.CaseFace(tc.c, factoryd.Task{}, ask)
+		face := factoryd.CaseFace(tc.c, kernel.Task{}, ask)
 		for _, part := range []string{face.Ask, face.Money, face.Why, face.Info, face.Recommendation, face.Source, face.Summary, face.Detail} {
 			if strings.Contains(part, "Last answer processed") {
 				t.Errorf("%s: the face carries the processed-at line: %q", tc.name, part)

@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 )
@@ -82,7 +83,7 @@ func (r *gates) ThinIssue(ctx context.Context, taskID string) (string, error) {
 // gateway refused, no model could answer or no rung answered lets the
 // card run as filed; the last files the step's repair card
 // (fileAnswerRepair).
-func (r *gates) thinIssue(ctx context.Context, t Task) (map[string]any, error) {
+func (r *gates) thinIssue(ctx context.Context, t kernel.Task) (map[string]any, error) {
 	if t.CarryPR > 0 {
 		return map[string]any{"thin": false, "reason": fmt.Sprintf("the card carries pull request #%d, whose work exists", t.CarryPR)}, nil
 	}

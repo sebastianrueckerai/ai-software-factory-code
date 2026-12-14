@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -163,7 +164,7 @@ func TestChatAnswersAPlanQuestion(t *testing.T) {
 	equal(t, "Do it", events, []string{`tool {"arguments":` + args + `,"duration_ms":0,"name":"answer","result":"Answered question 1 of plan #20."}`,
 		`applied {"result":"Answered question 1 of plan #20.","tool":"answer"}`, `done {}`})
 	equal(t, "the comment", r.fg.comments["/api/v1/repos/sf/code/issues/20/comments"], "Answer 1: 60 seconds")
-	chatRows(t, r.events, before, "sebastian", factoryd.Event{Repository: "sf/code", TaskID: "t-p", IssueNumber: 20,
+	chatRows(t, r.events, before, "sebastian", kernel.Event{Repository: "sf/code", TaskID: "t-p", IssueNumber: 20,
 		Kind: factoryd.EventPlanQuestionAnswered, Detail: map[string]any{"revision": 1, "index": 1, "answer": "60 seconds"}})
 	if plan := reads(t, r, g, "plan", `{"task_id":"t-p"}`)[0]; !strings.Contains(plan, "\n"+q1+" answered: 60 seconds (sebastian)\n"+q2+"\napi") {
 		t.Fatalf("the plan read after the answer =\n%s", plan)
@@ -283,11 +284,11 @@ func TestChatAnswersAllPlanQuestionsAtOnce(t *testing.T) {
 		t.Errorf("the questions after one call = %+v, %v; want both answered", qs, err)
 	}
 	chatRows(t, r.events, before, "sebastian",
-		factoryd.Event{Repository: "sf/code", TaskID: "t-p", IssueNumber: 20, Kind: factoryd.EventPlanQuestionAnswered,
+		kernel.Event{Repository: "sf/code", TaskID: "t-p", IssueNumber: 20, Kind: factoryd.EventPlanQuestionAnswered,
 			Detail: map[string]any{"revision": 1, "index": 1, "answer": "60 seconds"}},
-		factoryd.Event{Repository: "sf/code", TaskID: "t-p", IssueNumber: 20, Kind: factoryd.EventPlanQuestionAnswered,
+		kernel.Event{Repository: "sf/code", TaskID: "t-p", IssueNumber: 20, Kind: factoryd.EventPlanQuestionAnswered,
 			Detail: map[string]any{"revision": 1, "index": 2, "answer": "30 days"}},
-		factoryd.Event{Repository: "sf/code", TaskID: "t-p", IssueNumber: 20, Kind: factoryd.EventPlanQuestionAnswered,
+		kernel.Event{Repository: "sf/code", TaskID: "t-p", IssueNumber: 20, Kind: factoryd.EventPlanQuestionAnswered,
 			Detail: map[string]any{"revision": 1, "index": 3, "answer": "the owner"}})
 	if plan := reads(t, r, g, "plan", `{"task_id":"t-p"}`)[0]; !strings.Contains(plan,
 		"\n"+q1Line()+" answered: 60 seconds (sebastian)\n"+q2Line()+" answered: 30 days (sebastian)\n3. Who may add a site? (choices: anyone / the owner) answered: the owner (sebastian)\n") {
@@ -461,7 +462,7 @@ func TestChatDecidesTheConfirmation(t *testing.T) {
 	equal(t, "Do it", events, []string{`tool {"arguments":` + args + `,"duration_ms":0,"name":"answer","result":"Confirmed plan #20; its cards file."}`,
 		`applied {"result":"Confirmed plan #20; its cards file.","tool":"answer"}`, `done {}`})
 	equal(t, "the comment", r.fg.comments["/api/v1/repos/sf/code/issues/20/comments"], "Answer 1: confirm · "+night)
-	chatRows(t, r.events, before, "sebastian", factoryd.Event{Repository: "sf/code", TaskID: "t-p", IssueNumber: 20,
+	chatRows(t, r.events, before, "sebastian", kernel.Event{Repository: "sf/code", TaskID: "t-p", IssueNumber: 20,
 		Kind: factoryd.EventPlanQuestionAnswered, Detail: map[string]any{"revision": 1, "index": 1, "answer": night, "decision": "confirm"}})
 	// a fresh round: revise carries its words
 	r.tasks.mu.Lock()
@@ -795,14 +796,14 @@ func TestAnAgentsPlanAnswerRecordsTheAgentAndItsWake(t *testing.T) {
 	if !slices.Contains(r.fg.calls, "SIGNAL plan_answered t-p 1 1 by "+factoryd.ChatUser) {
 		t.Errorf("the signal's author: %v", r.fg.calls)
 	}
-	chatRows(t, r.events, before, "sebastian", factoryd.Event{Repository: "sf/code", TaskID: "t-p", IssueNumber: 20, Kind: factoryd.EventPlanQuestionAnswered,
+	chatRows(t, r.events, before, "sebastian", kernel.Event{Repository: "sf/code", TaskID: "t-p", IssueNumber: 20, Kind: factoryd.EventPlanQuestionAnswered,
 		Detail: map[string]any{"revision": 1, "index": 1, "answer": "fine", "decision": "confirm", "birth": factoryd.EventCaseClimbed,
 			"autonomy": policy.AutonomyFullAuto, "decider": "agent", "thread": int64(7)}})
 	before = r.events.count()
 	if res, _, _ := trn.call(factoryd.OperatorCall{Name: "request_changes", Arguments: changes}); !strings.HasPrefix(res, "Your change request is on plan #20") {
 		t.Fatalf("result %q", res)
 	}
-	chatRows(t, r.events, before, "sebastian", factoryd.Event{Repository: "sf/code", TaskID: "t-p", IssueNumber: 20, Kind: factoryd.EventPlanChangesRequested,
+	chatRows(t, r.events, before, "sebastian", kernel.Event{Repository: "sf/code", TaskID: "t-p", IssueNumber: 20, Kind: factoryd.EventPlanChangesRequested,
 		Detail: map[string]any{"birth": factoryd.EventCaseClimbed, "autonomy": policy.AutonomyFullAuto, "decider": "agent", "thread": int64(7)}})
 }
 
@@ -845,7 +846,7 @@ func TestAHumansLineStoresTheHumanAndAnAbsorbedTurnTheAgent(t *testing.T) {
 				t.Errorf("the comment's poster: %v, want the token %q", r.fg.calls, token)
 			}
 			if c.by != "sebastian" {
-				chatRows(t, r.events, before, "sebastian", factoryd.Event{Repository: "sf/code", TaskID: "t-p", IssueNumber: 20, Kind: factoryd.EventPlanQuestionAnswered,
+				chatRows(t, r.events, before, "sebastian", kernel.Event{Repository: "sf/code", TaskID: "t-p", IssueNumber: 20, Kind: factoryd.EventPlanQuestionAnswered,
 					Detail: map[string]any{"revision": 1, "index": 1, "answer": "fine", "decision": "confirm", "autonomy": policy.AutonomyFullAuto, "decider": "agent", "thread": trn.conv}})
 			}
 		})
@@ -1124,7 +1125,7 @@ func TestRung2ConfirmsAPlanOnceItsHoldoutsAreDecided(t *testing.T) {
 		!slices.Contains(r.fg.calls, "SIGNAL holdout_decided t-p 1 1 okay by "+factoryd.ChatUser) || len(r.fg.comments) > 0 {
 		t.Fatalf("the agent's keep: result %q, calls %v, comments %v", res, r.fg.calls, r.fg.comments)
 	}
-	chatRows(t, r.events, before, "sebastian", factoryd.Event{Repository: "sf/code", TaskID: "t-p", IssueNumber: 20, Kind: factoryd.EventHoldoutDecided,
+	chatRows(t, r.events, before, "sebastian", kernel.Event{Repository: "sf/code", TaskID: "t-p", IssueNumber: 20, Kind: factoryd.EventHoldoutDecided,
 		Detail: map[string]any{"revision": 1, "index": 1, "verb": "okay", "reason": "no test of the gateway covers a store that never comes up",
 			"birth": factoryd.EventCaseClimbed, "autonomy": policy.AutonomyFullAuto, "decider": "agent", "thread": int64(7)}})
 	if res, _, status := trn.call(factoryd.OperatorCall{Name: "answer", Arguments: confirm}); res != "Refused: 1 extra promise of plan #20 waits to be kept or dropped before the confirmation: keep or drop it with the answer tool (`revision` 1, `holdout` 2, `decision` keep or drop, your reason as `text`)." ||
@@ -1142,7 +1143,7 @@ func TestRung2ConfirmsAPlanOnceItsHoldoutsAreDecided(t *testing.T) {
 	}
 	// the row's actor is the venue's human; the stored answer, which the
 	// case's resolution reads, is the agent's
-	chatRows(t, r.events, before, "sebastian", factoryd.Event{Repository: "sf/code", TaskID: "t-p", IssueNumber: 20, Kind: factoryd.EventPlanQuestionAnswered,
+	chatRows(t, r.events, before, "sebastian", kernel.Event{Repository: "sf/code", TaskID: "t-p", IssueNumber: 20, Kind: factoryd.EventPlanQuestionAnswered,
 		Detail: map[string]any{"revision": 1, "index": 1, "answer": "fine", "decision": "confirm", "birth": factoryd.EventCaseClimbed,
 			"autonomy": policy.AutonomyFullAuto, "decider": "agent", "thread": int64(7)}})
 	if qs, _ := r.tasks.PlanQuestions(t.Context(), "t-p", 1); len(qs) != 1 || qs[0].AnsweredBy != factoryd.ChatUser {

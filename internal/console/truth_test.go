@@ -17,6 +17,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -27,14 +28,14 @@ func TestAPlanWithOpenCardsIsNotDone(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
 	planned := time.Now().Add(-time.Hour)
-	plan := factoryd.Task{ID: "t-plan", Kind: "agent", Track: policy.TrackPlan, Status: "done", Repository: "sf/code", IssueNumber: 40, PlanName: "one face",
+	plan := kernel.Task{ID: "t-plan", Kind: "agent", Track: policy.TrackPlan, Status: "done", Repository: "sf/code", IssueNumber: 40, PlanName: "one face",
 		Objective: "Plan one face\n\nOne face for every card.", Why: "Every card shows one face.", CreatedAt: planned.Add(-time.Hour), FinishedAt: &planned}
 	var p factoryd.Plan
 	tasks := []factoryd.BoardTask{{Task: plan}}
 	for i := range 8 {
 		key := fmt.Sprintf("c%d", i+1)
 		p.Cards = append(p.Cards, factoryd.PlanCard{Key: key, Title: "Build part " + key})
-		k := factoryd.Task{ID: "t-" + key, Kind: "agent", Status: "queued", Repository: "sf/code", IssueNumber: int64(41 + i), Source: factoryd.SourcePlan,
+		k := kernel.Task{ID: "t-" + key, Kind: "agent", Status: "queued", Repository: "sf/code", IssueNumber: int64(41 + i), Source: factoryd.SourcePlan,
 			Parent: plan.ID, PlanKey: key, Objective: "Build part " + key, CreatedAt: planned}
 		if i < 3 {
 			k.Status, k.FinishedAt = "done", &planned
@@ -46,7 +47,7 @@ func TestAPlanWithOpenCardsIsNotDone(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.tasks.plans = map[string][]factoryd.PlanRevision{plan.ID: {{TaskID: plan.ID, Revision: 1, Plan: raw, CreatedAt: planned}}}
-	note := factoryd.Task{ID: "t-note", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 60, Objective: "Note the plan",
+	note := kernel.Task{ID: "t-note", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 60, Objective: "Note the plan",
 		Why: "It follows #40.", CreatedAt: planned}
 	r.tasks.tasks = append(tasks, factoryd.BoardTask{Task: note})
 
@@ -121,7 +122,7 @@ func TestFinishedCardsOfferNothing(t *testing.T) {
 	ck, _ := r.loggedIn(t)
 	ended := time.Now().Add(-time.Hour)
 	card := func(id string, n int64, status string) factoryd.BoardTask {
-		return factoryd.BoardTask{Task: factoryd.Task{ID: id, Kind: "agent", Status: status, Repository: "sf/code", IssueNumber: n, Objective: "Build part " + id,
+		return factoryd.BoardTask{Task: kernel.Task{ID: id, Kind: "agent", Status: status, Repository: "sf/code", IssueNumber: n, Objective: "Build part " + id,
 			Why: "The board needs it.", CreatedAt: ended.Add(-time.Hour), FinishedAt: &ended}}
 	}
 	failed := card("t-fail", 42, "failed")
@@ -180,7 +181,7 @@ func TestFindingsPassTheFaceScrubber(t *testing.T) {
 			f.Findings, f.AuditFindings, f.AuditConfirmable, f.FindingOrder, f.FindingTexts[id] = append(f.Findings, id), append(f.AuditFindings, id), append(f.AuditConfirmable, id), append(f.FindingOrder, id), text
 		}
 	})
-	r.tasks.tasks = []factoryd.BoardTask{{Task: factoryd.Task{ID: "t-f", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 41,
+	r.tasks.tasks = []factoryd.BoardTask{{Task: kernel.Task{ID: "t-f", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 41,
 		Objective: "Import a snapshot back", BudgetEUR: 2, CreatedAt: time.Now()}, AskCase: 1}}
 	seatAsk(r, "t-f", factoryd.CaseSessionCap, facts)
 	opened := drawer(t, r, ck, "t-f", "overview")
@@ -206,7 +207,7 @@ func TestAuditBoxesPostEachFindingsID(t *testing.T) {
 	first := "ghp_" + strings.Repeat("a", 36) + " sits in acceptance/rig_test.go"
 	tokenA, tokenB := "the client sends ghp_"+strings.Repeat("b", 36)+" at rig_test.go:4", "the client sends ghp_"+strings.Repeat("c", 36)+" at rig_test.go:4"
 	texts := []string{first, tokenA, tokenB}
-	r.tasks.tasks = []factoryd.BoardTask{{Task: factoryd.Task{ID: "t-f", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 41,
+	r.tasks.tasks = []factoryd.BoardTask{{Task: kernel.Task{ID: "t-f", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 41,
 		Objective: "Import a snapshot back", BudgetEUR: 2, CreatedAt: time.Now()}, AskCase: 1}}
 	seatAsk(r, "t-f", factoryd.CaseSessionCap, roomyFacts(func(f *factoryd.CaseFacts) {
 		f.Head, f.FindingTexts = "c0ffee1", map[string]string{}
@@ -249,7 +250,7 @@ func TestAPlanWhoseCardsCannotBeReadIsNotDone(t *testing.T) {
 		r := newRig(t)
 		ck, _ := r.loggedIn(t)
 		planned := time.Now().Add(-time.Hour)
-		plan := factoryd.Task{ID: "t-plan", Kind: "agent", Track: policy.TrackPlan, Status: "done", Repository: "sf/code", IssueNumber: 40,
+		plan := kernel.Task{ID: "t-plan", Kind: "agent", Track: policy.TrackPlan, Status: "done", Repository: "sf/code", IssueNumber: 40,
 			Objective: "Plan one face", Why: "Every card shows one face.", CreatedAt: planned, FinishedAt: &planned}
 		raw, err := json.Marshal(factoryd.Plan{Cards: []factoryd.PlanCard{{Key: "c1", Title: "Build part c1"}}})
 		if err != nil {
@@ -272,7 +273,7 @@ func TestAPlanWhoseCardsCannotBeReadIsNotDone(t *testing.T) {
 // unreadPlanCards is the rig's store whose read of a plan's cards fails.
 type unreadPlanCards struct{ *fakeTasks }
 
-func (unreadPlanCards) PlanCards(context.Context, string) ([]factoryd.Task, error) {
+func (unreadPlanCards) PlanCards(context.Context, string) ([]kernel.Task, error) {
 	return nil, errors.New("the store did not answer")
 }
 
@@ -290,7 +291,7 @@ func (unreadPlanRevision) PlanRevision(context.Context, string, int) (factoryd.P
 func TestTheRigOpensTheTripsCase(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
-	k := factoryd.Task{ID: "t-cap", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 41, Objective: "Import a snapshot back",
+	k := kernel.Task{ID: "t-cap", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 41, Objective: "Import a snapshot back",
 		BudgetEUR: 2, SpentEUR: 1.48, CreatedAt: time.Now()}
 	k.Usage.Attempts = 3
 	r.tasks.tasks = []factoryd.BoardTask{{Task: k, Escalation: factoryd.CapReached, AskCase: 1}}
@@ -309,7 +310,7 @@ func TestRefsShowLiveState(t *testing.T) {
 	r.fg.issueReads = map[string]map[string]any{
 		"/api/v1/repos/sf/code/issues/40": {"title": "Try the cache", "state": "closed", "pull_request": map[string]any{"merged": false}},
 	}
-	r.tasks.tasks = []factoryd.BoardTask{{Task: factoryd.Task{ID: "t-r", Kind: "agent", Status: "queued", Repository: "sf/code", IssueNumber: 41,
+	r.tasks.tasks = []factoryd.BoardTask{{Task: kernel.Task{ID: "t-r", Kind: "agent", Status: "queued", Repository: "sf/code", IssueNumber: 41,
 		Objective: "Carry the cache on\n\nThe work sits on pull request #40. Keep `#40` in code.", Why: "It carries #40 on.", CreatedAt: time.Now()}}}
 	body := drawer(t, r, ck, "t-r", "overview")
 	const pr = `<a class="ref-link" href="https://git.example/sf/code/pulls/40" target="_blank" rel="noopener">#40</a> <span class="ref-of">(Try the cache, closed without a merge)</span>`
@@ -337,7 +338,7 @@ func TestHumanCardSaysWhatItWaitsFor(t *testing.T) {
 	s.seat(all[i])
 	s.drawer = all[i].Task.ID
 	s.tasks[0].Dependencies = []factoryd.DepFact{{TaskID: "t-2100", Issue: 2100, Status: "queued"}}
-	s.tasks = append(s.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-2100", Kind: "agent", Status: "queued", Repository: "sf/code", IssueNumber: 2100,
+	s.tasks = append(s.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-2100", Kind: "agent", Status: "queued", Repository: "sf/code", IssueNumber: 2100,
 		Objective: "Narrow the close refusal", CreatedAt: time.Now()}})
 	id := r.seedScene(s)
 
@@ -389,9 +390,9 @@ func TestHumanCardSaysWhatItWaitsFor(t *testing.T) {
 func TestFindMatchesWhatTheFaceShows(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
-	r.tasks.tasks = []factoryd.BoardTask{{Task: factoryd.Task{ID: "t-esc", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 12,
+	r.tasks.tasks = []factoryd.BoardTask{{Task: kernel.Task{ID: "t-esc", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 12,
 		Objective: "Pick the snapshot store of #13", CreatedAt: time.Now()}, Escalation: factoryd.AgentAsks + "which region holds the bucket?\nthe quokka note", EscalatedAt: time.Now(), AskCase: 1},
-		{Task: factoryd.Task{ID: "t-13", Kind: "agent", Status: "queued", Repository: "sf/code", IssueNumber: 13, Objective: "Keep the snapshots", CreatedAt: time.Now()}}}
+		{Task: kernel.Task{ID: "t-13", Kind: "agent", Status: "queued", Repository: "sf/code", IssueNumber: 13, Objective: "Keep the snapshots", CreatedAt: time.Now()}}}
 	find := func(q string) string {
 		return col(t, r.do(httptest.NewRequest(http.MethodGet, "/?project="+labCodeProject.Name+"&q="+url.QueryEscape(q), nil), ck).Body.String(), "Needs you")
 	}
@@ -434,9 +435,9 @@ func TestAHelpersStepIsTheFacesOneState(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
 	now := time.Now()
-	card := factoryd.Task{ID: facefixtures.TaskID(2410), Kind: "agent", Status: "queued", Track: policy.TrackDirect, Repository: facefixtures.Repository,
+	card := kernel.Task{ID: facefixtures.TaskID(2410), Kind: "agent", Status: "queued", Track: policy.TrackDirect, Repository: facefixtures.Repository,
 		IssueNumber: 2410, Source: factoryd.SourceWebhook, Author: "alice", CreatedAt: now.Add(-time.Hour), Objective: "Export the board as CSV\n\nOne row per card."}
-	screening := factoryd.Task{ID: facefixtures.TaskID(2411), Kind: "agent", Status: "running", Track: policy.TrackDirect, Repository: facefixtures.Repository,
+	screening := kernel.Task{ID: facefixtures.TaskID(2411), Kind: "agent", Status: "running", Track: policy.TrackDirect, Repository: facefixtures.Repository,
 		Source: factoryd.SourceScreening, Parent: card.ID, CreatedAt: now.Add(-time.Minute), Objective: "Screen #2410"}
 	s := galleryScene()
 	s.drawer, s.tasks = card.ID, []factoryd.BoardTask{{Task: card, SlotWait: "waits for its turn to start, 2 ahead (3 running)"}, {Task: screening}}

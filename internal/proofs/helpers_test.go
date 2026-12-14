@@ -10,6 +10,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -58,7 +59,7 @@ const plan1 = "plan1"
 func (r *rig) seedPlan(p factoryd.Plan, rows ...factoryd.PlanProof) {
 	r.t.Helper()
 	ctx := context.Background()
-	if err := r.pg.CreateTask(ctx, factoryd.Task{ID: plan1, Kind: "agent", Track: policy.TrackPlan, Status: "running", Repository: r.repo}); err != nil {
+	if err := r.pg.CreateTask(ctx, kernel.Task{ID: plan1, Kind: "agent", Track: policy.TrackPlan, Status: "running", Repository: r.repo}); err != nil {
 		r.t.Fatal(err)
 	}
 	b, err := json.Marshal(p)
@@ -79,7 +80,7 @@ func (r *rig) seedPlan(p factoryd.Plan, rows ...factoryd.PlanProof) {
 func (r *rig) card(key string) {
 	r.t.Helper()
 	ctx := context.Background()
-	if err := r.pg.CreateTask(ctx, factoryd.Task{ID: "c-" + r.task, Kind: "agent", Track: "direct", Status: "running", Repository: r.repo,
+	if err := r.pg.CreateTask(ctx, kernel.Task{ID: "c-" + r.task, Kind: "agent", Track: "direct", Status: "running", Repository: r.repo,
 		Source: factoryd.SourcePlan, Parent: plan1, PlanKey: key, Objective: "card", BudgetEUR: 5}); err != nil {
 		r.t.Fatal(err)
 	}

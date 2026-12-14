@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -187,7 +188,7 @@ func (t *turn) cardText(in toolInput) (string, error) {
 	if n := newestChecksCount(steps, pushedHead(steps)); n != "" {
 		fmt.Fprintf(&b, "\nchecks: %s: see pr", n)
 	}
-	if k.Track == policy.TrackPlan || k.PlanCard() {
+	if k.Track == policy.TrackPlan || factoryd.IsPlanCard(k) {
 		b.WriteString("\nplan: see plan")
 	}
 	if n := len(every(steps, "session_start")); n > 0 {
@@ -225,7 +226,7 @@ const (
 // read from Forgejo in every state of the card, each with its writer and
 // time: a human's words on the issue, the close's included, which no
 // event carries. A read Forgejo refuses is a line that says so.
-func (t *turn) commentLines(k factoryd.Task) string {
+func (t *turn) commentLines(k kernel.Task) string {
 	path, err := issuePath(k, "/comments")
 	if err != nil {
 		return "\ncomments: " + errText(err)
@@ -288,23 +289,23 @@ const refTitle = 60
 // end of its successor and retry chain, else the live card of its plan
 // with its key or whose text names it. ok is false for a card that is not
 // ended without a delivery or has none.
-func (c *Console) continuation(ctx context.Context, k factoryd.Task) (next factoryd.Task, ok bool, err error) {
-	if !factoryd.Final(k.Status) || k.Status == "done" || k.Status == "merged" {
+func (c *Console) continuation(ctx context.Context, k kernel.Task) (next kernel.Task, ok bool, err error) {
+	if !kernel.Final(k.Status) || k.Status == "done" || k.Status == "merged" {
 		return next, false, nil
 	}
 	end, found, err := factoryd.ThroughSuccessors(ctx, c.cfg.Tasks, k)
 	if err != nil || found && end.ID != k.ID {
 		return end, found && err == nil, err
 	}
-	if !k.PlanCard() {
+	if !factoryd.IsPlanCard(k) {
 		return next, false, nil
 	}
 	cards, err := c.cfg.Tasks.PlanCards(ctx, k.Parent)
 	if err != nil {
 		return next, false, err
 	}
-	i := slices.IndexFunc(cards, func(s factoryd.Task) bool {
-		return s.ID != k.ID && !factoryd.Final(s.Status) && (s.PlanKey == k.PlanKey || slices.Contains(namedNumbers(s.Objective, s.IssueNumber), int(k.IssueNumber)))
+	i := slices.IndexFunc(cards, func(s kernel.Task) bool {
+		return s.ID != k.ID && !kernel.Final(s.Status) && (s.PlanKey == k.PlanKey || slices.Contains(namedNumbers(s.Objective, s.IssueNumber), int(k.IssueNumber)))
 	})
 	if i < 0 {
 		return next, false, nil
@@ -408,7 +409,7 @@ func (t *turn) planText(in toolInput) (string, error) {
 	var b strings.Builder
 	plan := k
 	switch {
-	case k.PlanCard():
+	case factoryd.IsPlanCard(k):
 		if plan, err = t.c.cardIn(ctx, t.a, k.Parent); err != nil {
 			return "", err
 		}
@@ -586,7 +587,7 @@ func (t *turn) ciText(in toolInput) (string, error) {
 	if sha != "" && (len(sha) < 7 || len(sha) > 64 || strings.Trim(sha, "0123456789abcdef") != "") {
 		return "", refuse(http.StatusBadRequest, "The sha must be 7 to 64 hex digits.")
 	}
-	repo, err := factoryd.SplitRepo(t.p.Repository)
+	repo, err := kernel.SplitRepo(t.p.Repository)
 	if err != nil {
 		return "", err
 	}
@@ -642,7 +643,7 @@ const (
 // rawRoute is Forgejo's raw file route of path p at ref in repository
 // owner/name, every segment of p escaped.
 func rawRoute(repository, p, ref string) (string, error) {
-	repo, err := factoryd.SplitRepo(repository)
+	repo, err := kernel.SplitRepo(repository)
 	if err != nil {
 		return "", err
 	}
@@ -798,7 +799,7 @@ type gitTreeRead struct {
 
 // gitTree is the recursive tree of the project's repository at ref.
 func (t *turn) gitTree(ref string) (tree gitTreeRead, err error) {
-	repo, err := factoryd.SplitRepo(t.p.Repository)
+	repo, err := kernel.SplitRepo(t.p.Repository)
 	if err != nil {
 		return tree, err
 	}
@@ -888,7 +889,7 @@ const (
 // archive is the gzip tarball of the project's repository at ref for the
 // read tool: a ref with none, or one over archiveLimit, refused.
 func (t *turn) archive(tool, ref string) ([]byte, error) {
-	repo, err := factoryd.SplitRepo(t.p.Repository)
+	repo, err := kernel.SplitRepo(t.p.Repository)
 	if err != nil {
 		return nil, err
 	}

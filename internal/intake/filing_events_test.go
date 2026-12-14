@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // The card_created row the factory's own filing leaves carries the factory
@@ -16,7 +17,7 @@ func TestTheCardCreatedRowCarriesItsActorItsViaAndItsCard(t *testing.T) {
 	p := filingProject(t, r)
 	tl := newTimeline(t, r.pg)
 	if _, ref, err := factoryd.FileAgentTask(ctx, r.pg, r.f, r.wf, tl, p, factoryd.BriefText{Title: "Fix it", Body: "body"}, []string{"agent"},
-		factoryd.Task{ID: "t-api", Source: "api", Author: r.fj.BotUser}); err != nil || ref.Number != 1 {
+		kernel.Task{ID: "t-api", Source: "api", Author: r.fj.BotUser}); err != nil || ref.Number != 1 {
 		t.Fatal(ref, err)
 	}
 	rows, err := r.pg.TaskEventsOfKind(ctx, "t-api", factoryd.EventCardCreated, 10)

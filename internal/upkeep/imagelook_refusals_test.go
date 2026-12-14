@@ -8,6 +8,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -48,7 +49,7 @@ func TestAVisionModelsRefusalIsNamedAndItsFailureAsksAgainShortly(t *testing.T) 
 
 func TestALookRequestNeedsATaskAndExactlyOneImageAndAnUnendedTaskThatNamesAVisionModel(t *testing.T) {
 	r := imagelookOneImage(t)
-	r.task("t-9", 0, func(t *factoryd.Task) { t.Status = factoryd.FinalStatuses[0] })
+	r.task("t-9", 0, func(t *kernel.Task) { t.Status = factoryd.FinalStatuses[0] })
 	for in, want := range map[string]struct {
 		code int
 		body string

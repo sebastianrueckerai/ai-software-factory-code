@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -22,7 +23,7 @@ var oneSession = factoryd.Resolution{Action: factoryd.ActExtend, Args: map[strin
 func TestAnExtendResolvesTheCaseAndRaisesTheCardInOneWrite(t *testing.T) {
 	w := newWorld(t)
 	ctx := w.t.Context()
-	w.task("t-cap", "waiting-human", func(c *factoryd.Task) { c.BudgetEUR = 3 })
+	w.task("t-cap", "waiting-human", func(c *kernel.Task) { c.BudgetEUR = 3 })
 	c := w.tripCapCase("t-cap")
 
 	got := w.act(factoryd.ActInput{TaskID: "t-cap", CaseID: c.ID, By: "sebastian", Via: factoryd.ViaConsole, Rung: 3, Res: oneSession})
@@ -70,8 +71,8 @@ func TestThePoolBoundsAgentDrawsAndAGrantIsWrittenOnce(t *testing.T) {
 	ctx := w.t.Context()
 	pool := w.tree.EscalationOf(demoRepo).Pool
 	w.task("t-other", "running")
-	w.task("t-cap", "waiting-human", func(c *factoryd.Task) { c.BudgetEUR = 3 })
-	if _, err := w.pg.Record(ctx, factoryd.Event{Repository: demoRepo, TaskID: "t-other", Kind: factoryd.EventCardExtended,
+	w.task("t-cap", "waiting-human", func(c *kernel.Task) { c.BudgetEUR = 3 })
+	if _, err := w.pg.Record(ctx, kernel.Event{Repository: demoRepo, TaskID: "t-other", Kind: factoryd.EventCardExtended,
 		Actor: factoryd.ChatUser, Via: factoryd.ViaChat, Detail: map[string]any{"pool": true, "rung": 2, "sessions": pool.Sessions,
 			"agent_time_s": pool.AgentTime.Seconds(), "amount_eur": pool.EUR}}); err != nil {
 		t.Fatal(err)
@@ -156,7 +157,7 @@ func TestAnAnswerPostsOneCommentTellsTheRunAndWritesOneRow(t *testing.T) {
 	w := newWorld(t)
 	ctx := w.t.Context()
 	issue := w.fj.AddIssue(demoRepo, "sebastian", "the card used its sessions", "work")
-	w.task("t-cap", "waiting-human", func(c *factoryd.Task) { c.BudgetEUR = 3; c.IssueNumber = issue.Number })
+	w.task("t-cap", "waiting-human", func(c *kernel.Task) { c.BudgetEUR = 3; c.IssueNumber = issue.Number })
 	c := w.tripCapCase("t-cap")
 	comments := func() int { return len(w.fj.Issue(demoRepo, issue.Number).Comments) }
 
@@ -202,7 +203,7 @@ func TestAnAnswerPostsOneCommentTellsTheRunAndWritesOneRow(t *testing.T) {
 func TestARoomPastTheCeilingRaisesTheCeilingThenFundsInOneWrite(t *testing.T) {
 	w := newWorld(t)
 	ctx := w.t.Context()
-	w.task("t-cap", "waiting-human", func(c *factoryd.Task) { c.BudgetEUR = 3 })
+	w.task("t-cap", "waiting-human", func(c *kernel.Task) { c.BudgetEUR = 3 })
 	w.exec(`UPDATE tasks SET attempts = 2, spent_eur = 3 WHERE id = 't-cap'`)
 	c := w.tripCapCase("t-cap")
 	w.act(factoryd.ActInput{TaskID: "t-cap", CaseID: c.ID, By: "sebastian", Rung: 3,
@@ -238,7 +239,7 @@ func TestRung2DecidesNoMergeWhereAHumanKeepsIt(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			w := newWorld(t)
 			atLevel(w, tc.level)
-			w.task("t-merge", "in-review", func(c *factoryd.Task) { c.Source = "" })
+			w.task("t-merge", "in-review", func(c *kernel.Task) { c.Source = "" })
 			head := w.fj.Commit(demoRepo, "card", "the card's work", map[string]string{"x.go": "package x\n"})
 			pull := w.fj.AddPull(demoRepo, demoRepo, "card", "main", w.fj.BotUser, "the card")
 			w.exec(`UPDATE tasks SET pr_number = $1 WHERE id = 't-merge'`, pull.Number)
@@ -298,7 +299,7 @@ func TestAnAnswersSignalLostToTheRunIsSentAgainByTheHealPass(t *testing.T) {
 	flaky := &flakyFlows{fakeFlows: w.wf, fails: 1}
 	w.cfg.Workflows = flaky
 	w.r = w.build(w.pg, w.kube)
-	w.task("t-cap", "waiting-human", func(c *factoryd.Task) { c.BudgetEUR = 3 })
+	w.task("t-cap", "waiting-human", func(c *kernel.Task) { c.BudgetEUR = 3 })
 	c := w.tripCapCase("t-cap")
 	w.act(factoryd.ActInput{TaskID: "t-cap", CaseID: c.ID, By: "sebastian", Via: factoryd.ViaConsole, Rung: 3, Res: oneSession})
 	if got := w.caseByID(c.ID); got.Status != factoryd.CaseResolved {
@@ -328,7 +329,7 @@ func TestAnAnswersSignalLostToTheRunIsSentAgainByTheHealPass(t *testing.T) {
 // refused, and the card is raised once.
 func TestTwoAnswersToOneCaseRunOnce(t *testing.T) {
 	w := newWorld(t)
-	w.task("t-cap", "waiting-human", func(c *factoryd.Task) { c.BudgetEUR = 3 })
+	w.task("t-cap", "waiting-human", func(c *kernel.Task) { c.BudgetEUR = 3 })
 	c := w.tripCapCase("t-cap")
 	errs := make(chan error, 2)
 	for _, by := range []string{"sebastian", "ana"} {
@@ -357,7 +358,7 @@ func TestTheEndOfAWaitWithdrawsItsCaseAndReturnsTheCardToReview(t *testing.T) {
 	ctx := w.t.Context()
 	w.repo()
 	issue := w.fj.AddIssue(demoRepo, "sebastian", "the card used its sessions", "work")
-	w.task("t-cap", "waiting-human", func(c *factoryd.Task) { c.IssueNumber = issue.Number })
+	w.task("t-cap", "waiting-human", func(c *kernel.Task) { c.IssueNumber = issue.Number })
 	c := w.tripCapCase("t-cap")
 	const why = "the wait ended on its own: the month cap turned"
 	if err := w.r.EndCase(ctx, c.ID, why, nil); err != nil {

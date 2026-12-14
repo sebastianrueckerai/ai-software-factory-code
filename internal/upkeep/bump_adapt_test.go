@@ -6,10 +6,11 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // bumpAdaptCard files the adapt card of node and a case of kind on it.
-func bumpAdaptCard(t *testing.T, b *bumpRig, kind factoryd.CaseKind) (factoryd.Task, factoryd.Case) {
+func bumpAdaptCard(t *testing.T, b *bumpRig, kind factoryd.CaseKind) (kernel.Task, factoryd.Case) {
 	t.Helper()
 	f, err := b.runner.BumpAdapt(t.Context(), bumpTrialIn(), 4, factoryd.AdaptInput{Group: "node v24.22.2", Trial: 2390, Checks: bumpRed})
 	if err != nil {

@@ -4,13 +4,14 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // A healed run rebuilds where the card stands from stored rows: the open
 // pull request is adopted with its head, the branch head of a card with
 // none, and the human answers with their dates.
 func TestReconcileRebuildsWhereTheCardStands(t *testing.T) {
-	g := newCardWorld(t, func(task *factoryd.Task) { task.Status = "in-review" })
+	g := newCardWorld(t, func(task *kernel.Task) { task.Status = "in-review" })
 	// the card's open pull request on the forge, with the fork's head
 	fork := g.fj.AddRepo("factory-agent/app", map[string]string{"README.md": "# the fork\n"})
 	fork.Collaborators[g.fj.BotUser] = "write"

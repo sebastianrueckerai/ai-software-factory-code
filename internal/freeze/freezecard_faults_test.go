@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // pass runs one pass and keeps its error: a pass under a fault may fail.
@@ -100,7 +100,7 @@ func (r *rig) settle() {
 // snapshot is what a freeze left, ids left out: each freeze card with its status, face, issue state,
 // comments and asks, in repository and issue order.
 func (r *rig) snapshot() string {
-	var cards []factoryd.Task
+	var cards []kernel.Task
 	cards = append(cards, r.freezeCards("waiting-human")...)
 	cards = append(cards, r.freezeCards("done")...)
 	sort.Slice(cards, func(i, j int) bool {

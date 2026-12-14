@@ -13,9 +13,11 @@ import (
 	"testing/synctest"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 const schemaMergePath = "POST " + schemaAPI + schemaUp + "/pulls/{n}/merge"
@@ -94,9 +96,9 @@ func newSchemaCardRig(t *testing.T, agents bool) *schemaCardRig {
 func (r *schemaCardRig) allowMerge() { r.forge.Unhandle(schemaMergePath) }
 
 // cardsOf are the cards of source schema-copy, by id.
-func (r *schemaCardRig) cardsOf(t *testing.T) []factoryd.Task {
+func (r *schemaCardRig) cardsOf(t *testing.T) []kernel.Task {
 	t.Helper()
-	var out []factoryd.Task
+	var out []kernel.Task
 	for _, status := range []string{"queued", "running", "in-review", "waiting-human", "waiting-agent", "closed", "done"} {
 		tasks, err := r.store.ListTasksByStatus(t.Context(), status)
 		if err != nil {
@@ -108,12 +110,12 @@ func (r *schemaCardRig) cardsOf(t *testing.T) []factoryd.Task {
 			}
 		}
 	}
-	slices.SortFunc(out, func(a, b factoryd.Task) int { return strings.Compare(a.ID, b.ID) })
+	slices.SortFunc(out, func(a, b kernel.Task) int { return strings.Compare(a.ID, b.ID) })
 	return out
 }
 
 // card is the one card of source schema-copy.
-func (r *schemaCardRig) card(t *testing.T) factoryd.Task {
+func (r *schemaCardRig) card(t *testing.T) kernel.Task {
 	t.Helper()
 	cards := r.cardsOf(t)
 	if len(cards) != 1 {
@@ -123,7 +125,7 @@ func (r *schemaCardRig) card(t *testing.T) factoryd.Task {
 }
 
 // asked is the newest question_asked event of card id.
-func (r *schemaCardRig) asked(t *testing.T, id string) factoryd.Event {
+func (r *schemaCardRig) asked(t *testing.T, id string) kernel.Event {
 	t.Helper()
 	events, err := r.store.TaskEventsOfKind(t.Context(), id, factoryd.EventQuestionAsked, 10)
 	if err != nil || len(events) == 0 {
@@ -220,7 +222,7 @@ func TestASchemaPassFilesAHumanCardWithoutAgents(t *testing.T) {
 	if err != nil || len(asked) != 1 {
 		t.Fatalf("question_asked rows %+v, %v; want the card's one", asked, err)
 	}
-	if m, ok := factoryd.PokeOf(asked[0], card, factoryd.Task{}); ok {
+	if m, ok := factoryd.PokeOf(asked[0], card, kernel.Task{}); ok {
 		t.Fatalf("the poke = %+v; want none before the face", m)
 	}
 }
@@ -264,7 +266,7 @@ func TestASchemaPassWithdrawsTheHumanCardOfAPullRequestItCloses(t *testing.T) {
 	if answered, _ := r.store.TaskEventsOfKind(t.Context(), card.ID, factoryd.EventQuestionAnswered, 10); len(answered) != 0 {
 		t.Fatalf("question_answered %+v: the copier's close answers nothing", answered)
 	}
-	if m, ok := factoryd.PokeOf(withdrawn[0], got, factoryd.Task{}); ok {
+	if m, ok := factoryd.PokeOf(withdrawn[0], got, kernel.Task{}); ok {
 		t.Fatalf("the poke %+v; want none for a held card", m)
 	}
 	events, err := r.store.IntakeEvents(t.Context(), card.ID)
@@ -340,7 +342,7 @@ func (s *schemaFailing) fails(n *int) bool {
 	return false
 }
 
-func (s *schemaFailing) ListTasksByStatus(ctx context.Context, status string) ([]factoryd.Task, error) {
+func (s *schemaFailing) ListTasksByStatus(ctx context.Context, status string) ([]kernel.Task, error) {
 	if s.fails(&s.list) {
 		return nil, errSchemaStoreDown
 	}
@@ -361,7 +363,7 @@ func (s *schemaFailing) EndClosed(ctx context.Context, id string, from []string,
 	return s.PGStore.EndClosed(ctx, id, from, reason)
 }
 
-func (s *schemaFailing) WithdrawPRCard(ctx context.Context, t factoryd.Task, pr int64, why string) error {
+func (s *schemaFailing) WithdrawPRCard(ctx context.Context, t kernel.Task, pr int64, why string) error {
 	if s.fails(&s.withdraw) {
 		return errSchemaStoreDown
 	}
@@ -490,7 +492,7 @@ func (r *schemaCardRig) ownPull(t *testing.T, extra map[string]string) {
 // it to a human. The human card is filed with the refusal in its info. A pull request that changes
 // another file or other bytes is not merged. Forgejo's waits are long, so the clock is a bubble's.
 func TestASchemaPassLeavesARefusedMergeToAHuman(t *testing.T) {
-	head := func(r *schemaCardRig) string { return factoryd.ShortSHA(r.forge.Branch(schemaFork, schemaBranch)) }
+	head := func(r *schemaCardRig) string { return textutil.ShortSHA(r.forge.Branch(schemaFork, schemaBranch)) }
 	for _, tc := range []struct {
 		name    string
 		extra   map[string]string

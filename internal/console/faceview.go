@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 )
@@ -325,7 +326,7 @@ func (c *Console) placeOf(ctx context.Context, v *boardView, k card, asks bool) 
 			words += fmt.Sprintf("%s%d %s", sep, len(p.Cards), plural(len(p.Cards), "card"))
 		}
 		return template.HTML(template.HTMLEscapeString(words)) // #nosec G203 -- the words are escaped above
-	case t.PlanCard():
+	case factoryd.IsPlanCard(t):
 		issue, name, repository := c.planIssue(ctx, v.byID, t.Parent)
 		if name = cmp.Or(k.PlanName, name); name == "" {
 			return ""
@@ -514,7 +515,7 @@ func (c *Console) waitsOf(ctx context.Context, v *boardView, k card) template.HT
 // queued cards (slot, with the count when known) while admit recorded no
 // other refusal, else that refusal in words; "" for a refusal it has no
 // words for.
-func queueWait(t factoryd.Task, slot string) string {
+func queueWait(t kernel.Task, slot string) string {
 	switch r := t.QueueReason; {
 	case slot != "":
 		return slot

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -14,7 +15,7 @@ import (
 func replanDirectWorld(t *testing.T, status string) *replanFx {
 	t.Helper()
 	x := replanBase(t)
-	x.world.create(factoryd.Task{ID: "t1", Kind: "agent", Track: policy.TrackDirect, Source: "webhook", Repository: repo, IssueNumber: 6, Status: "queued"})
+	x.world.create(kernel.Task{ID: "t1", Kind: "agent", Track: policy.TrackDirect, Source: "webhook", Repository: repo, IssueNumber: 6, Status: "queued"})
 	x.setStatus("t1", status)
 	x.putTimeline("t1", nil)
 	return x

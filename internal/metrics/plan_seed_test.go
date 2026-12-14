@@ -7,10 +7,11 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-func dInsert(t *testing.T, s *factoryd.PGStore, task factoryd.Task) {
+func dInsert(t *testing.T, s *factoryd.PGStore, task kernel.Task) {
 	t.Helper()
 	task.Objective = "the divide panels' fixture"
 	task.Kind, task.Track, task.BudgetEUR = "agent", "direct", 5
@@ -22,26 +23,26 @@ func dInsert(t *testing.T, s *factoryd.PGStore, task factoryd.Task) {
 // dPlan inserts a done plan task.
 func dPlan(t *testing.T, s *factoryd.PGStore, id, repo string, issue int64) {
 	t.Helper()
-	dInsert(t, s, factoryd.Task{ID: id, Status: "done", Repository: repo, Source: "api", IssueNumber: issue})
+	dInsert(t, s, kernel.Task{ID: id, Status: "done", Repository: repo, Source: "api", IssueNumber: issue})
 	dExec(t, s, `UPDATE tasks SET track = $2 WHERE id = $1`, id, policy.TrackPlan)
 }
 
 // dPlanChild inserts a card a plan filed: source plan, parent the plan, no plan key.
 func dPlanChild(t *testing.T, s *factoryd.PGStore, id, plan, repo string, issue int64) {
 	t.Helper()
-	dInsert(t, s, factoryd.Task{ID: id, Status: "done", Repository: repo, Source: factoryd.SourcePlan, Parent: plan, IssueNumber: issue})
+	dInsert(t, s, kernel.Task{ID: id, Status: "done", Repository: repo, Source: factoryd.SourcePlan, Parent: plan, IssueNumber: issue})
 }
 
 func dClosed(t *testing.T, s *factoryd.PGStore, plan, repo string, at time.Time) {
 	t.Helper()
-	dRecord(t, s, factoryd.Event{Repository: repo, TaskID: plan, Kind: factoryd.EventPlanClosed,
+	dRecord(t, s, kernel.Event{Repository: repo, TaskID: plan, Kind: factoryd.EventPlanClosed,
 		Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: map[string]any{"criteria": 3}}, at)
 }
 
 // dRawReplan records a plan_replanned row exactly as detail says, without an identity.
 func dRawReplan(t *testing.T, s *factoryd.PGStore, plan, repo string, issue int64, detail map[string]any, at time.Time) int64 {
 	t.Helper()
-	return dRecord(t, s, factoryd.Event{Repository: repo, TaskID: plan, IssueNumber: issue, Kind: factoryd.EventPlanReplanned,
+	return dRecord(t, s, kernel.Event{Repository: repo, TaskID: plan, IssueNumber: issue, Kind: factoryd.EventPlanReplanned,
 		Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: detail}, at)
 }
 

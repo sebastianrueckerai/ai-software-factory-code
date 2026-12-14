@@ -16,6 +16,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/hcloud"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -158,21 +159,21 @@ func TestACancelReachesARunningActivityWithinTenSeconds(t *testing.T) {
 	}
 }
 
-type projectRows []factoryd.Project
+type projectRows []kernel.Project
 
-func (p projectRows) Projects(context.Context) ([]factoryd.Project, error) { return p, nil }
+func (p projectRows) Projects(context.Context) ([]kernel.Project, error) { return p, nil }
 
 // The console's writer lists cover every project agents work on and the factory's own code project.
 // A project whose writers cannot be read keeps its last list for a while, then is left out, and one
 // never read is left out at once. The own project's failure fails the lists.
 func TestConsoleWriters(t *testing.T) {
-	coder := func(name, repo string, ns ...string) factoryd.Project {
-		return factoryd.Project{Name: name, Repository: repo, Objects: policy.ObjectsSeed, Agents: policy.AgentsCoder, File: true, Namespaces: ns}
+	coder := func(name, repo string, ns ...string) kernel.Project {
+		return kernel.Project{Name: name, Repository: repo, Objects: policy.ObjectsSeed, Agents: policy.AgentsCoder, File: true, Namespaces: ns}
 	}
 	rows := projectRows{coder("code", "sf/code", "factory"), coder("demo", "demo/demo"), coder("broken", "x/broken"),
 		{Name: "infra", Repository: "sf/infra", Objects: policy.ObjectsSeed, Agents: policy.AgentsNone, File: true}}
 	failing := map[string]bool{"x/broken": true}
-	writersOf := func(_ context.Context, p factoryd.Project) ([]string, error) {
+	writersOf := func(_ context.Context, p kernel.Project) ([]string, error) {
 		if failing[p.Repository] {
 			return nil, errors.New("forgejo: 502")
 		}

@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -484,7 +483,7 @@ func (r *session) EscalateSession(ctx context.Context, taskID string, ask AgentA
 // takes the session's one hold ask, so a press that races it asks
 // nothing; false when s takes no held stop, no hold stands, or a press's
 // ask is on its way.
-func (r *session) heldAtStart(ctx context.Context, t Task, s sessionSpec) (AgentAsk, bool) {
+func (r *session) heldAtStart(ctx context.Context, t kernel.Task, s sessionSpec) (AgentAsk, bool) {
 	if !s.holdStop {
 		return AgentAsk{}, false
 	}
@@ -517,7 +516,7 @@ func (r *session) heldAtStart(ctx context.Context, t Task, s sessionSpec) (Agent
 // its BriefTries-th try, which asks with the words as written, each field
 // that still broke a rule marked unchecked: no code changes an agent's
 // words on their way to a human, and the agent keeps its one way to ask.
-func (r *session) AdmitAsk(ctx context.Context, t Task, ask AgentAsk) (unchecked []string, err error) {
+func (r *session) AdmitAsk(ctx context.Context, t kernel.Task, ask AgentAsk) (unchecked []string, err error) {
 	refs, err := r.botRefs(ctx, r.cfg.Policy().Tree, t)
 	if err != nil {
 		return nil, err
@@ -752,15 +751,15 @@ func (r *session) BootSweep(ctx context.Context) {
 // readable is the repositories the session's read token covers: its task
 // repository, extra, the document repository when there is one, and each
 // sandbox companion (a pin-only companion stays out: no clone, no read).
-func (s sessionSpec) readable(extra ...Repo) []Repo {
-	repos := append([]Repo{s.repo}, extra...)
-	if s.docs != (Repo{}) {
+func (s sessionSpec) readable(extra ...kernel.Repo) []kernel.Repo {
+	repos := append([]kernel.Repo{s.repo}, extra...)
+	if s.docs != (kernel.Repo{}) {
 		repos = append(repos, s.docs)
 	}
 	for _, c := range s.companions {
 		if c.Sandbox {
 			owner, name, _ := strings.Cut(c.Repository, "/")
-			repos = append(repos, Repo{Owner: owner, Name: name})
+			repos = append(repos, kernel.Repo{Owner: owner, Name: name})
 		}
 	}
 	return repos
@@ -800,7 +799,7 @@ type sessionSpec struct {
 	interimStart bool
 	// startWip: startRef itself is an interim commit, no finished work
 	startWip bool
-	repo     Repo
+	repo     kernel.Repo
 	// landed is what the session's interim pushes landed, shared by every
 	// copy of the spec: a reattach reads it from the branch
 	// (reattachStart). nil, as a spec built for one push holds it, reads as
@@ -808,7 +807,7 @@ type sessionSpec struct {
 	landed *wipTip
 	// docs is the project's document repository (chat.doc_repo), which the
 	// session reads at /workspace/docs; the zero Repo when it has none
-	docs Repo
+	docs kernel.Repo
 	// companions are the project's declared companions: a sandbox one the
 	// session also reads, cloned to /workspace/companions/<name>
 	companions []policy.Companion
@@ -997,7 +996,7 @@ const workerTerminationGrace = 60 * time.Second
 // to s.latest (sessionDeadline): the waits for a node and for the pod
 // spend none of it. A reattached session whose pod ran keeps its row's
 // deadline. out.ran is the agent time the session spent.
-func (r *session) runSession(ctx context.Context, t Task, ns string, s sessionSpec, left time.Duration, progress func(events int), workerStop <-chan struct{}, live *LiveSession) (out sessionOutcome, err error) {
+func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s sessionSpec, left time.Duration, progress func(events int), workerStop <-chan struct{}, live *LiveSession) (out sessionOutcome, err error) {
 	if s.landed == nil {
 		s.landed = &wipTip{}
 	}
@@ -1385,7 +1384,7 @@ func (r *session) runSession(ctx context.Context, t Task, ns string, s sessionSp
 		if err != nil {
 			log.Printf("task %s: record event: %v", t.ID, err)
 		} else if r.cfg.Bus != nil {
-			r.cfg.Bus.Publish(Event{At: kept.Time, Repository: t.Repository, TaskID: t.ID, IssueNumber: t.IssueNumber, Kind: EventSessionStep,
+			r.cfg.Bus.Publish(kernel.Event{At: kept.Time, Repository: t.Repository, TaskID: t.ID, IssueNumber: t.IssueNumber, Kind: EventSessionStep,
 				Actor: FactoryDecider, Via: ViaFactoryd, Detail: map[string]any{"session": s.id, "step": kept}})
 		}
 		if env.Event.Kind == harness.EventThinking {
@@ -1921,7 +1920,7 @@ func keepOn(kind TripKind, reason string) string {
 // record is delivered whole to the pod and its tail to the conversation,
 // and a human or dropped-all decision stops the pod with nothing of the
 // conversation spent. stop says the session ends here.
-func (r *session) checkinBlock(ctx context.Context, t Task, s sessionSpec, ns, pod string, workerStop <-chan struct{}, deadline time.Time, parentRecord func() ([]byte, error)) (ck *CheckInOutcome, stop bool) {
+func (r *session) checkinBlock(ctx context.Context, t kernel.Task, s sessionSpec, ns, pod string, workerStop <-chan struct{}, deadline time.Time, parentRecord func() ([]byte, error)) (ck *CheckInOutcome, stop bool) {
 	limits := s.policy.Limits
 	ask := *s.checkInAsk
 	ask.ParentSession = s.parent
@@ -2022,7 +2021,7 @@ func startCheckinTime(limits policy.Limits, deadline time.Time) time.Duration {
 // its row (cardNow): the spend, the line bound and the session cap with
 // an extend's raises, the agent time of the earlier sessions plus this
 // one's. A report session has no card bound and no session count: nil.
-func (r *session) pace(ctx context.Context, t Task, s sessionSpec, lines int, started, deadline time.Time) *Pace {
+func (r *session) pace(ctx context.Context, t kernel.Task, s sessionSpec, lines int, started, deadline time.Time) *Pace {
 	if s.report {
 		return nil
 	}
@@ -2035,7 +2034,7 @@ func (r *session) pace(ctx context.Context, t Task, s sessionSpec, lines int, st
 // cardNow is the card's row read afresh, t where it cannot be read, and s
 // with the session cap the row holds: the cap the session started under,
 // at t, plus every session an extend added since.
-func (r *session) cardNow(ctx context.Context, t Task, s sessionSpec) (Task, sessionSpec) {
+func (r *session) cardNow(ctx context.Context, t kernel.Task, s sessionSpec) (kernel.Task, sessionSpec) {
 	row, ok, err := r.store.Task(ctx, t.ID)
 	if err != nil || !ok {
 		return t, s
@@ -2050,7 +2049,7 @@ func (r *session) cardNow(ctx context.Context, t Task, s sessionSpec) (Task, ses
 // that answer read: an extend answered the hand-up during
 // the conversation. Each run after the first reads the judgment budget
 // again. The record holds every run's calls, cost and time.
-func (r *session) judged(ctx context.Context, t Task, s sessionSpec, ask *CheckInAsk, eurLeft float64, run func(eurLeft float64) CheckInOutcome) CheckInOutcome {
+func (r *session) judged(ctx context.Context, t kernel.Task, s sessionSpec, ask *CheckInAsk, eurLeft float64, run func(eurLeft float64) CheckInOutcome) CheckInOutcome {
 	out := run(eurLeft)
 	for out.Decision == RungHandUp && ask.Pace != nil {
 		read, now := ask.Pace, r.pace(ctx, t, s, 0, time.Now(), time.Now())
@@ -2084,7 +2083,7 @@ func (r *session) judged(ctx context.Context, t Task, s sessionSpec, ask *CheckI
 // the holds (Task.Left), less the reserve (ReserveEUR, the review's and the
 // audit's), through policy.SessionHeadroom and clamped at 0, as the pace's
 // left reads it. The gates' supervisor passes no reserve.
-func (r *session) costState(ctx context.Context, t Task, reserve float64) *CostState {
+func (r *session) costState(ctx context.Context, t kernel.Task, reserve float64) *CostState {
 	if fresh, ok, err := r.store.Task(ctx, t.ID); err == nil && ok {
 		t = fresh
 	}
@@ -2117,15 +2116,15 @@ func (r *session) holds(ctx context.Context, taskID, owner string) bool {
 // sizeBounded: the session codes a card the work bound covers, so the
 // card's diff has the direct track's line bound. A report and a planner
 // session write no card's code.
-func sizeBounded(t Task, s sessionSpec) bool {
-	return !s.report && !s.planner && t.Kind == "agent" && !t.Unbound()
+func sizeBounded(t kernel.Task, s sessionSpec) bool {
+	return !s.report && !s.planner && t.Kind == "agent" && !IsUnbound(t)
 }
 
 // cuttable: the planner can cut the rest of the session's card into
 // smaller cards: a plan's card or its successor goes back to its plan, a
 // direct card only where its project's process has a plan track.
-func cuttable(t Task, s sessionSpec) bool {
-	return sizeBounded(t, s) && (t.PlanCard() || s.planTrack)
+func cuttable(t kernel.Task, s sessionSpec) bool {
+	return sizeBounded(t, s) && (IsPlanCard(t) || s.planTrack)
 }
 
 // closeOffered: the check-in may close the session's card, because the run
@@ -2143,7 +2142,7 @@ func closeOffered(s sessionSpec) bool {
 // ask's facts name it. d is the action for the trip switch; ck the
 // conversation's outcome with its record (nil only under no alias); ride
 // says the outcome stops the session and rides SessionResult.CheckIn.
-func (r *session) checkinLive(ctx context.Context, t Task, s sessionSpec, ns, pod string, rec *SessionRecorder, trip *Trip, messages []string, workerStop <-chan struct{}, deadline time.Time, lines int, started time.Time, wip wipOutcome) (d Decision, ck *CheckInOutcome, ride bool) {
+func (r *session) checkinLive(ctx context.Context, t kernel.Task, s sessionSpec, ns, pod string, rec *SessionRecorder, trip *Trip, messages []string, workerStop <-chan struct{}, deadline time.Time, lines int, started time.Time, wip wipOutcome) (d Decision, ck *CheckInOutcome, ride bool) {
 	limits := s.policy.Limits
 	// a handover's next session runs on the stronger rung, or on the
 	// session_model of a plan or report class, which this session runs on
@@ -2221,7 +2220,7 @@ func unjudged(trip *Trip, reason string) Decision {
 
 // checkinMoney is the task the moment's model calls book on and the money
 // it may spend: the project's chat task of this month and its left money.
-func (r *session) checkinMoney(ctx context.Context, t Task) (callTask string, eurLeft float64, err error) {
+func (r *session) checkinMoney(ctx context.Context, t kernel.Task) (callTask string, eurLeft float64, err error) {
 	chat, err := r.JudgmentTask(ctx, t)
 	if err != nil {
 		return "", 0, err
@@ -2231,7 +2230,7 @@ func (r *session) checkinMoney(ctx context.Context, t Task) (callTask string, eu
 
 // sessionDigest is the card's digest a session after the first reads
 // after its handover, "" for the first session and for a report.
-func (r *session) sessionDigest(ctx context.Context, t Task, s sessionSpec) string {
+func (r *session) sessionDigest(ctx context.Context, t kernel.Task, s sessionSpec) string {
 	if s.parent == "" || s.report {
 		return ""
 	}
@@ -2402,7 +2401,7 @@ func (r *session) postWip(ctx context.Context, ns, pod, token, path string) (str
 // wip, when an interim push landed before the conversation, names the
 // head the session's work sits on and the files it holds with their
 // changed lines.
-func checkinFacts(t Task, s sessionSpec, wip wipOutcome) string {
+func checkinFacts(t kernel.Task, s sessionSpec, wip wipOutcome) string {
 	facts := map[string]any{"budget_eur": t.BudgetEUR, "spent_eur": t.EnforcedSpent(),
 		"attempt": s.attempt, "sessions": s.sessions}
 	if wip.head != "" {
@@ -2618,7 +2617,7 @@ func (r *session) canClimb(s sessionSpec) bool {
 // the worker as the supervisor's guidance: the session's own step takes a
 // typed brief, and the worker refuses plain text under it. The session's
 // record and the events table keep the switch.
-func (r *session) switchModel(ctx context.Context, t Task, s *sessionSpec, ns, pod string, sup *Supervisor, trip *Trip, d Decision) error {
+func (r *session) switchModel(ctx context.Context, t kernel.Task, s *sessionSpec, ns, pod string, sup *Supervisor, trip *Trip, d Decision) error {
 	from, to := s.model, r.cfg.Models.Stronger
 	if err := r.store.SetTaskModelAlias(ctx, t.ID, aliasOf(to)); err != nil {
 		return err
@@ -2682,7 +2681,7 @@ func (r *runnerBase) pinnedVersion(ctx context.Context, id int64) (policy.Versio
 // loaded after the task pinned can strand — and no alias under the version
 // in force means no call. The pinned document still governs limits and
 // prompts.
-func (r *runnerBase) callModel(t Task, purpose string) string {
+func (r *runnerBase) callModel(t kernel.Task, purpose string) string {
 	return r.cfg.Policy().Document.FactoryModel(t.RequiredCapabilities, purpose)
 }
 
@@ -2690,7 +2689,7 @@ func (r *runnerBase) callModel(t Task, purpose string) string {
 // the timeline and, for a detector's trip, an alert the decision judged.
 // The timeline step is the runner's only when the outcome does not ride —
 // a riding outcome's step is the workflow's.
-func (r *session) recordDecision(ctx context.Context, t Task, s sessionSpec, recorder *SessionRecorder, trip *Trip, d Decision, ck *CheckInOutcome, ride bool, digest string) {
+func (r *session) recordDecision(ctx context.Context, t kernel.Task, s sessionSpec, recorder *SessionRecorder, trip *Trip, d Decision, ck *CheckInOutcome, ride bool, digest string) {
 	refused := ck != nil && ck.Decision == CheckHandover && ck.Handover == "" && len(ck.Verdicts) == 0
 	called := ck != nil && !refused
 	decision := string(d.Action)
@@ -2724,11 +2723,11 @@ func (r *session) recordDecision(ctx context.Context, t Task, s sessionSpec, rec
 // commentDecision puts a decision on the issue, with a note when the
 // session's end superseded it. An escalation is commented too: a session
 // that pushed during the call ends pushed, and then no Escalate follows.
-func (r *session) commentDecision(ctx context.Context, t Task, s sessionSpec, trip *Trip, d Decision, digest, note string) {
+func (r *session) commentDecision(ctx context.Context, t kernel.Task, s sessionSpec, trip *Trip, d Decision, digest, note string) {
 	if t.IssueNumber == 0 {
 		return
 	}
-	repo, err := SplitRepo(t.Repository)
+	repo, err := kernel.SplitRepo(t.Repository)
 	if err != nil {
 		return
 	}
@@ -2988,7 +2987,7 @@ func StartRefusedReason(step, then, text string) string {
 // reaches: base is the read token of the pod's clone or fetch init
 // container. It returns the project's cache claim and what the image
 // holds, nil for the factory's.
-func (r *session) setupNamespace(ctx context.Context, t *Task, base ForgejoToken) (string, *imagegen.Manifest, error) {
+func (r *session) setupNamespace(ctx context.Context, t *kernel.Task, base ForgejoToken) (string, *imagegen.Manifest, error) {
 	p, ok, err := r.store.ProjectByRepository(ctx, t.Repository)
 	if err != nil {
 		return "", nil, err
@@ -3109,7 +3108,7 @@ const errImageNotPinned = "image_not_pinned"
 // the factory's image with a nil manifest; any other unpinned name is
 // ErrImageNotPinned, as a non-retryable activity error. A pin the images
 // key did not sign is refused for good and raises one alert per digest.
-func (r *session) taskImage(ctx context.Context, t Task) (string, *imagegen.Manifest, error) {
+func (r *session) taskImage(ctx context.Context, t kernel.Task) (string, *imagegen.Manifest, error) {
 	name := cmp.Or(t.Image, "default")
 	project, c, _ := r.cfg.Policy().ProjectOf(t.Repository)
 	pin, ok := c.Images[name]
@@ -3223,9 +3222,9 @@ func (r *session) agentNamespace(taskID string) string {
 }
 
 // taskBranch is task t's branch on the bot's fork.
-func taskBranch(t Task) string { return "factory/" + t.ID }
+func taskBranch(t kernel.Task) string { return "factory/" + t.ID }
 
-func (r *session) repoURL(repo Repo) string {
+func (r *session) repoURL(repo kernel.Repo) string {
 	return strings.TrimSuffix(r.cfg.GitBaseURL, "/") + "/" + repo.String() + ".git"
 }
 
@@ -3306,7 +3305,7 @@ func (f *envFit) text(name, s, what string) string {
 // reattach reads back.
 const workerContainer = "worker"
 
-func (r *session) workerPodSpec(t Task, s sessionSpec) map[string]any {
+func (r *session) workerPodSpec(t kernel.Task, s sessionSpec) map[string]any {
 	tools := prompts.Offered(s.step, s.policy.Tools(t.RequiredCapabilities, policy.ToolCard(t.Source, t.ToolImage)), s.change)
 	if s.report {
 		// a report session's card restarts on no image
@@ -3335,7 +3334,7 @@ func (r *session) workerPodSpec(t Task, s sessionSpec) map[string]any {
 		{"name": "POSTER_INFO", "value": fit.list("POSTER_INFO", s.posterInfo, maxCarriedAnswers, true, "oldest", "answers of the issue's author")},
 		{"name": "TOOLS", "value": string(toolsJSON)},
 		{"name": "AUTHOR", "value": t.Author},
-		{"name": "AUTHOR_STANDING", "value": cmp.Or(s.standing, t.Standing())},
+		{"name": "AUTHOR_STANDING", "value": cmp.Or(s.standing, AuthorStanding(t))},
 		// each of these opencode fetches phones home past the egress
 		// allowlist and stalls on the drop, whatever image the pod runs
 		{"name": "OPENCODE_DISABLE_AUTOUPDATE", "value": "1"},
@@ -3353,7 +3352,7 @@ func (r *session) workerPodSpec(t Task, s sessionSpec) map[string]any {
 		{"name": "REPO_TOKEN", "valueFrom": map[string]any{
 			"secretKeyRef": map[string]any{"name": "task-git", "key": "REPO_TOKEN"}}},
 	}
-	if s.docs != (Repo{}) {
+	if s.docs != (kernel.Repo{}) {
 		cloneEnv = append(cloneEnv, map[string]any{"name": "DOCS_URL", "value": r.repoURL(s.docs)})
 		env = append(env, map[string]any{"name": "DOCS_DIR", "value": "/workspace/docs"})
 	}
@@ -3366,7 +3365,7 @@ func (r *session) workerPodSpec(t Task, s sessionSpec) map[string]any {
 			continue
 		}
 		owner, name, _ := strings.Cut(c.Repository, "/")
-		companionURLs, companionDirs = append(companionURLs, r.repoURL(Repo{Owner: owner, Name: name})), append(companionDirs, "/workspace/companions/"+name)
+		companionURLs, companionDirs = append(companionURLs, r.repoURL(kernel.Repo{Owner: owner, Name: name})), append(companionDirs, "/workspace/companions/"+name)
 	}
 	if len(companionURLs) > 0 {
 		cloneEnv = append(cloneEnv, map[string]any{"name": "COMPANIONS", "value": strings.Join(companionURLs, " ")})
@@ -3469,7 +3468,7 @@ func (r *session) TrackNeed(track string) kube.PodNeed {
 }
 
 func (r *session) sessionNeed(step string) kube.PodNeed {
-	return podNeedOf(r.sandboxPodSpec(Task{}, step, "", "cache", nil, true))
+	return podNeedOf(r.sandboxPodSpec(kernel.Task{}, step, "", "cache", nil, true))
 }
 
 // SessionNamespace is the namespace of the pods of task id's sessions.
@@ -3477,7 +3476,7 @@ func (r *session) SessionNamespace(taskID string) string { return r.agentNamespa
 
 // sandboxImage is the image t's sandbox pods run: the one its latest
 // sandbox resolved, the factory's before any did.
-func (r *session) sandboxImage(t Task) string {
+func (r *session) sandboxImage(t kernel.Task) string {
 	return cmp.Or(t.ImageDigest, r.cfg.WorkerImage)
 }
 
@@ -3515,7 +3514,7 @@ func sandboxSecurityContext() map[string]any {
 // shared cache claim ("" none). Every sandbox pod carries the
 // worker label the egress policy selects: without it no policy would
 // confine its egress.
-func (r *session) sandboxPodSpec(t Task, step, image, cache string, env []map[string]any, gatewayToken bool) map[string]any {
+func (r *session) sandboxPodSpec(t kernel.Task, step, image, cache string, env []map[string]any, gatewayToken bool) map[string]any {
 	pullSecrets := []any{}
 	if r.cfg.PullSecret != "" {
 		pullSecrets = append(pullSecrets, map[string]any{"name": r.cfg.PullSecret})
@@ -3931,39 +3930,20 @@ func (r *session) LeaseLoop(ctx context.Context, every time.Duration) {
 	}
 }
 
-func SplitRepo(repository string) (Repo, error) {
-	owner, name, found := strings.Cut(repository, "/")
-	if !found || owner == "" || name == "" || strings.Contains(name, "/") {
-		return Repo{}, fmt.Errorf("repository %q is not owner/name", repository)
-	}
-	return Repo{Owner: owner, Name: name}, nil
-}
-
-// NewTaskID mints a task id for the HTTP intake.
-func NewTaskID() string { return newID("t-") }
-
-func newID(prefix string) string {
-	b := make([]byte, 6)
-	if _, err := rand.Read(b); err != nil {
-		panic(err) // crypto/rand failing is not survivable
-	}
-	return prefix + hex.EncodeToString(b)
-}
-
 // takeRaise reads the card's row: a raise of its agent time past what the
 // session took moves deadline, the supervisor's and the watch's span out by
 // as much as the window allows, the live row keeps them and the budget
 // while the session holds it, and the watch owes the agent the line on it;
 // the money reaches the session at its next call. It answers the row, ok
 // false when it could not be read.
-func (r *session) takeRaise(ctx context.Context, t Task, s sessionSpec, w *limitWatch, sup *Supervisor, deadline *time.Time) (Task, bool) {
+func (r *session) takeRaise(ctx context.Context, t kernel.Task, s sessionSpec, w *limitWatch, sup *Supervisor, deadline *time.Time) (kernel.Task, bool) {
 	cur, ok, err := r.store.Task(ctx, t.ID)
 	if err != nil {
 		log.Printf("task %s: read the card's spend: %v", t.ID, err)
-		return Task{}, false
+		return kernel.Task{}, false
 	}
 	if !ok {
-		return Task{}, false
+		return kernel.Task{}, false
 	}
 	grew, cents := cur.Usage.TimeAdded()-w.added, Cents(cur.BudgetEUR)-Cents(w.budget)
 	if grew <= 0 && cents <= 0 {
@@ -3986,7 +3966,7 @@ func (r *session) takeRaise(ctx context.Context, t Task, s sessionSpec, w *limit
 // a raise the session took and the warning it is due; a line the pod did
 // not take stays due, and only its first failure is recorded on the
 // timeline. Then the spend check.
-func (r *session) watchLimits(ctx context.Context, t Task, s sessionSpec, ns, pod string, w *limitWatch, sup *Supervisor, cur Task) *Trip {
+func (r *session) watchLimits(ctx context.Context, t kernel.Task, s sessionSpec, ns, pod string, w *limitWatch, sup *Supervisor, cur kernel.Task) *Trip {
 	for _, wn := range w.due(cur.EnforcedSpent(), cur.BudgetEUR, time.Now()) {
 		p, err := prompts.Build("limit-note", wn.text)
 		if err == nil {

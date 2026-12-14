@@ -9,16 +9,17 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // depsFile files a direct agent card of linkshort in status with its issue
 // on Forgejo, labelled labels, and returns the card as the store holds it.
-func (w *world) depsFile(id, status, key string, labels ...string) factoryd.Task {
+func (w *world) depsFile(id, status, key string, labels ...string) kernel.Task {
 	w.t.Helper()
 	w.depsLabels()
 	is := w.f.AddIssue(repo, botUser, "card "+id, "work of "+id, labels...)
-	return w.create(factoryd.Task{ID: id, Kind: "agent", Status: status, Track: policy.TrackDirect, Process: "spec", Repository: repo,
+	return w.create(kernel.Task{ID: id, Kind: "agent", Status: status, Track: policy.TrackDirect, Process: "spec", Repository: repo,
 		IssueNumber: is.Number, PlanKey: key, Source: factoryd.SourcePlan, BudgetEUR: 2})
 }
 
@@ -96,7 +97,7 @@ const (
 // foundation, and B t-b (#6, redirects) waiting on A. Issues up to #8
 // exist, so a replacement files #9. tweak changes each card before it is
 // stored.
-func retryWorld(t *testing.T, tweak ...func(*factoryd.Task)) *world {
+func retryWorld(t *testing.T, tweak ...func(*kernel.Task)) *world {
 	t.Helper()
 	ctx := context.Background()
 	w := newWorld(t)
@@ -106,14 +107,14 @@ func retryWorld(t *testing.T, tweak ...func(*factoryd.Task)) *world {
 	}
 	w.f.AddRepo(botUser+"/linkshort", map[string]string{"main.go": "package main\n"})
 	w.f.Commit(botUser+"/linkshort", "factory/t-a", "A's work", map[string]string{"a.go": "package main\n"})
-	w.create(factoryd.Task{ID: "t-plan", Kind: "agent", Status: "waiting-human", Track: policy.TrackPlan, Process: "spec", Repository: repo,
+	w.create(kernel.Task{ID: "t-plan", Kind: "agent", Status: "waiting-human", Track: policy.TrackPlan, Process: "spec", Repository: repo,
 		IssueNumber: 1, Author: "alice", Objective: "Link shortener\n\nBuild a link shortener."})
-	card := func(id string, n int64, status, key, objective string) factoryd.Task {
-		return factoryd.Task{ID: id, Kind: "agent", Status: status, Track: policy.TrackDirect, Process: "spec", Repository: repo,
+	card := func(id string, n int64, status, key, objective string) kernel.Task {
+		return kernel.Task{ID: id, Kind: "agent", Status: status, Track: policy.TrackDirect, Process: "spec", Repository: repo,
 			IssueNumber: n, Source: factoryd.SourcePlan, Parent: "t-plan", PlanKey: key, Priority: 2, RiskClass: "standard", BudgetEUR: 2,
 			Author: "sebastian", AuthorWriter: true, SHA: "b0", Objective: objective}
 	}
-	for _, c := range []factoryd.Task{card("t-f", 4, "done", "foundation", "Foundation"),
+	for _, c := range []kernel.Task{card("t-f", 4, "done", "foundation", "Foundation"),
 		card("t-a", 5, "failed", "links-api", retryTitle+"\n\n"+retryBody), card("t-b", 6, "waiting-deps", "redirects", "Redirects")} {
 		for _, f := range tweak {
 			f(&c)
@@ -162,13 +163,13 @@ func (w *world) retryMarkers(id string) int {
 }
 
 // cardsByKey are the plan t-plan's cards by key.
-func (w *world) cardsByKey() map[string]factoryd.Task {
+func (w *world) cardsByKey() map[string]kernel.Task {
 	w.t.Helper()
 	cards, err := w.pg.PlanCards(context.Background(), "t-plan")
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	out := map[string]factoryd.Task{}
+	out := map[string]kernel.Task{}
 	for _, c := range cards {
 		out[c.PlanKey] = c
 	}

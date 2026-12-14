@@ -20,7 +20,7 @@ import (
 func TestAReopenedCardIsUnfinishedAgain(t *testing.T) {
 	ctx := context.Background()
 	s := newStore(t)
-	if err := s.CreateTask(ctx, factoryd.Task{ID: "t-p", BudgetEUR: 1, Status: "done", Kind: "agent", Track: "direct", Repository: repo}); err != nil {
+	if err := s.CreateTask(ctx, kernel.Task{ID: "t-p", BudgetEUR: 1, Status: "done", Kind: "agent", Track: "direct", Repository: repo}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.DB().ExecContext(ctx, `UPDATE tasks SET settled_at = now() WHERE id = 't-p'`); err != nil {
@@ -60,7 +60,7 @@ func TestAReopenedCardIsUnfinishedAgain(t *testing.T) {
 func TestASettlementSetsASpendToTheLedgerAndRunsOnce(t *testing.T) {
 	ctx := context.Background()
 	s := newStore(t)
-	for _, tk := range []factoryd.Task{
+	for _, tk := range []kernel.Task{
 		{ID: "pre-final", BudgetEUR: 2, SpentEUR: 0.5, Status: "done", Track: "direct"},
 		{ID: "pre-window", BudgetEUR: 2, SpentEUR: 0.5, Status: "done", Track: "direct"},
 		{ID: "same", BudgetEUR: 2, SpentEUR: 0.25, Status: "done", Track: "direct"},
@@ -147,7 +147,7 @@ func TestASecondCardOnAnIssueOrARoadmapItemIsRefusedNamingTheHolder(t *testing.T
 	ctx := context.Background()
 	s := newStore(t)
 	file := func(id string, issue int64, repository string, item int) error {
-		return s.CreateTask(ctx, factoryd.Task{ID: id, Status: "queued", Repository: repository, Kind: "agent", Track: "direct", Objective: "o", IssueNumber: issue, RoadmapItem: item})
+		return s.CreateTask(ctx, kernel.Task{ID: id, Status: "queued", Repository: repository, Kind: "agent", Track: "direct", Objective: "o", IssueNumber: issue, RoadmapItem: item})
 	}
 	if err := file("t-first", 1109, repo, 0); err != nil {
 		t.Fatal(err)
@@ -185,7 +185,7 @@ func TestASecondCardOnAnIssueOrARoadmapItemIsRefusedNamingTheHolder(t *testing.T
 func TestAWebhookAndACommentAreActedOnOnce(t *testing.T) {
 	ctx := context.Background()
 	s := newStore(t)
-	if err := s.CreateTask(ctx, factoryd.Task{ID: "t1", Kind: "agent", Status: "running", Track: "direct", Repository: repo, Objective: "o", IssueNumber: 3}); err != nil {
+	if err := s.CreateTask(ctx, kernel.Task{ID: "t1", Kind: "agent", Status: "running", Track: "direct", Repository: repo, Objective: "o", IssueNumber: 3}); err != nil {
 		t.Fatal(err)
 	}
 	comment, err := s.InsertIntakeEvent(ctx, factoryd.IntakeEvent{TaskID: "t1", Kind: "pull_request_comment", Author: "sebastian", Body: "nit", CommentID: 80, Trusted: true})
@@ -240,7 +240,7 @@ func TestACardIsTouchedByAPersonNotByTheBot(t *testing.T) {
 	ctx := context.Background()
 	s := newStore(t)
 	for i, id := range []string{"t-bot", "t-member", "t-park", "t-none"} {
-		if err := s.CreateTask(ctx, factoryd.Task{ID: id, Status: "waiting-human", Objective: "o", Repository: repo, Kind: "human", Track: "direct", IssueNumber: int64(10 + i)}); err != nil {
+		if err := s.CreateTask(ctx, kernel.Task{ID: id, Status: "waiting-human", Objective: "o", Repository: repo, Kind: "human", Track: "direct", IssueNumber: int64(10 + i)}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -254,7 +254,7 @@ func TestACardIsTouchedByAPersonNotByTheBot(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := s.Record(ctx, factoryd.Event{Repository: repo, TaskID: "t-park", Kind: factoryd.EventQuestionAnswered, Actor: "sebastian", Via: factoryd.ViaConsole}); err != nil {
+	if _, err := s.Record(ctx, kernel.Event{Repository: repo, TaskID: "t-park", Kind: factoryd.EventQuestionAnswered, Actor: "sebastian", Via: factoryd.ViaConsole}); err != nil {
 		t.Fatal(err)
 	}
 	for id, want := range map[string]bool{"t-bot": false, "t-member": true, "t-park": true, "t-none": false} {
@@ -270,7 +270,7 @@ func TestACardIsTouchedByAPersonNotByTheBot(t *testing.T) {
 func TestANewSessionStartsWithoutTheLastFilingAndAMergeCommitIsWrittenOnce(t *testing.T) {
 	ctx := context.Background()
 	s := newStore(t)
-	if err := s.CreateTask(ctx, factoryd.Task{ID: "t-a", Kind: "agent", Status: "running", Track: "direct", Repository: repo, Source: factoryd.SourceAlert, Objective: "o"}); err != nil {
+	if err := s.CreateTask(ctx, kernel.Task{ID: "t-a", Kind: "agent", Status: "running", Track: "direct", Repository: repo, Source: factoryd.SourceAlert, Objective: "o"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.InsertSession(ctx, factoryd.Session{ID: "s-1", TaskID: "t-a", Model: "factory/small"}); err != nil {

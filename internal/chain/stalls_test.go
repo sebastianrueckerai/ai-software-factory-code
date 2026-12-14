@@ -10,7 +10,9 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 func demoProject(requires ...string) map[string]policy.ProjectConfig {
@@ -22,7 +24,7 @@ func rerunPath(run *forgetest.Run) string {
 }
 
 // stallCards are demo's stall cards, oldest first.
-func (r *verdictRig) stallCards() []factoryd.Task {
+func (r *verdictRig) stallCards() []kernel.Task {
 	return r.cards(verdictDemo, factoryd.SourceChainStall)
 }
 
@@ -30,7 +32,7 @@ func (r *verdictRig) stallCards() []factoryd.Task {
 func (r *verdictRig) finish(id string) {
 	r.t.Helper()
 	card := r.task(id)
-	if factoryd.Final(card.Status) {
+	if kernel.Final(card.Status) {
 		return
 	}
 	if err := r.store.TransitionTask(r.t.Context(), id, []string{card.Status}, "done"); err != nil {
@@ -44,7 +46,7 @@ func (r *verdictRig) finish(id string) {
 // the stall holds; a later tick adds nothing.
 func TestAStalledRequiredStatusRecordsTheStallAndAsksAtOnce(t *testing.T) {
 	r := newVerdictRig(t, demoProject("factory/roll"))
-	held := factoryd.Task{ID: "t-held", Kind: "agent", Track: "direct", Status: "merged", Repository: verdictDemo, PRNumber: 4, IssueNumber: 7, BudgetEUR: 1}
+	held := kernel.Task{ID: "t-held", Kind: "agent", Track: "direct", Status: "merged", Repository: verdictDemo, PRNumber: 4, IssueNumber: 7, BudgetEUR: 1}
 	if err := r.store.CreateTask(t.Context(), held); err != nil {
 		t.Fatal(err)
 	}
@@ -410,7 +412,7 @@ func TestARedHeadClosesTheStallCardAndRepairs(t *testing.T) {
 // mainfix's, so no repair card files, and the red alerts all the same.
 func TestTheOwnRepositoryGetsAStallCard(t *testing.T) {
 	r := newVerdictRig(t, demoProject("factory/roll"))
-	r.poller.Own = factoryd.Repo{Owner: "sf", Name: "demo"}
+	r.poller.Own = kernel.Repo{Owner: "sf", Name: "demo"}
 	sha := r.push(verdictDemo)
 	r.run(verdictDemo, sha, "success")
 	r.tick()
@@ -440,7 +442,7 @@ func TestASupersededHeadClosesTheStallCard(t *testing.T) {
 	next := r.push(verdictDemo)
 	r.run(verdictDemo, next, "success")
 	r.tick()
-	if closes := r.factoryCloses(first.ID); len(closes) != 1 || !strings.Contains(closes[0], "The head of sf/demo moved on to "+factoryd.ShortSHA(next)) {
+	if closes := r.factoryCloses(first.ID); len(closes) != 1 || !strings.Contains(closes[0], "The head of sf/demo moved on to "+textutil.ShortSHA(next)) {
 		t.Fatalf("close records %q, want the close naming the new head", closes)
 	}
 	var gone factoryd.ErrStallGone
@@ -496,7 +498,7 @@ func TestRerunStallRerunsTheHeadsPendingRun(t *testing.T) {
 	}
 	next := r.push(verdictDemo)
 	r.run(verdictDemo, next, "running")
-	if err := r.poller.RerunStall(ctx, verdictDemo, sha); err == nil || err.Error() != "the head moved on to "+factoryd.ShortSHA(next)+"; this stall no longer stands" {
+	if err := r.poller.RerunStall(ctx, verdictDemo, sha); err == nil || err.Error() != "the head moved on to "+textutil.ShortSHA(next)+"; this stall no longer stands" {
 		t.Fatalf("RerunStall of a superseded commit = %v, want the head moved on", err)
 	}
 	if err := r.poller.RerunStall(ctx, verdictDemo, next); !errors.Is(err, factoryd.ErrNothingToRerun) {

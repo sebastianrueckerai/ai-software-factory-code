@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -84,7 +85,7 @@ func TestActRefusesAnActionTheTableDoesNotOffer(t *testing.T) {
 	w.repo()
 	ctx := w.t.Context()
 	issue := w.fj.AddIssue(demoRepo, "sebastian", "the review stopped the card", "work")
-	w.task("t-door", "waiting-agent", func(c *factoryd.Task) { c.IssueNumber = issue.Number })
+	w.task("t-door", "waiting-agent", func(c *kernel.Task) { c.IssueNumber = issue.Number })
 	out := w.trip(factoryd.TripInput{TaskID: "t-door", Reason: "the review stopped the card", Kind: factoryd.CaseGateStop})
 	if out.Rung != 2 {
 		t.Fatalf("the trip = %+v, want the case at rung 2", out)
@@ -125,8 +126,8 @@ func TestARetryNamesItsReplacementAndRouteApprovalNamesWhatItChecked(t *testing.
 	w.repo()
 	ctx := w.t.Context()
 	failedIssue := w.fj.AddIssue(demoRepo, "sebastian", "the dependency stopped", "work")
-	w.task("t-a", "failed", func(c *factoryd.Task) { c.Source = factoryd.SourceWebhook; c.IssueNumber = failedIssue.Number })
-	w.task("t-b", "waiting-deps", func(c *factoryd.Task) { c.Source = factoryd.SourceWebhook })
+	w.task("t-a", "failed", func(c *kernel.Task) { c.Source = factoryd.SourceWebhook; c.IssueNumber = failedIssue.Number })
+	w.task("t-b", "waiting-deps", func(c *kernel.Task) { c.Source = factoryd.SourceWebhook })
 	if err := w.pg.AddTaskDeps(ctx, "t-b", []string{"t-a"}); err != nil {
 		t.Fatal(err)
 	}

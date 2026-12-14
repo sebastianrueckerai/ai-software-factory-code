@@ -15,6 +15,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 )
@@ -166,7 +167,7 @@ type planHoldout struct {
 // holdoutBlurbs are the hold-out states' words.
 var holdoutBlurbs = map[string]string{factoryd.ProofProposed: "waits for your answer", factoryd.ProofOkayed: "kept", factoryd.ProofDropped: "dropped"}
 
-func (c *Console) approvalCard(ctx context.Context, a factoryd.ApprovalRequest, act actor, tasks map[string]factoryd.Task, csrf string, approver, face bool) approvalCard {
+func (c *Console) approvalCard(ctx context.Context, a factoryd.ApprovalRequest, act actor, tasks map[string]kernel.Task, csrf string, approver, face bool) approvalCard {
 	t, ok := tasks[a.TaskID]
 	r, err := factoryd.ReadRequest(ctx, requestReads{c.cfg.Tasks, c.cfg.Events}, a, t, func(ctx context.Context, project, sha string) (bool, error) {
 		return c.headChecksGreen(ctx, act, project, sha)
@@ -257,8 +258,8 @@ type requestReads struct {
 // openedProofsOf are the opened proofs of plan card t's plan (Task.PlanCard) when t is its
 // integration card or a delta card, each read at head in project as a's
 // human; nil for any other card.
-func (c *Console) openedProofsOf(ctx context.Context, a actor, t factoryd.Task, project, head string) ([]proofView, error) {
-	if !t.PlanCard() || head == "" {
+func (c *Console) openedProofsOf(ctx context.Context, a actor, t kernel.Task, project, head string) ([]proofView, error) {
+	if !factoryd.IsPlanCard(t) || head == "" {
 		return nil, nil
 	}
 	_, p, ok, err := c.planTable(ctx, t.Parent, 0)
@@ -505,7 +506,7 @@ func (c *Console) decideButton(w http.ResponseWriter, r *http.Request, decision 
 // review submits a pull request review on q's pull request as its decider
 // (posterOf), so the agent's decision is never the human's review.
 func (c *Console) review(ctx context.Context, a actor, q factoryd.ApprovalRequest, event, body, commit string) error {
-	repo, err := factoryd.SplitRepo(q.Project)
+	repo, err := kernel.SplitRepo(q.Project)
 	if err != nil {
 		return err
 	}
@@ -527,7 +528,7 @@ func (c *Console) headChecksGreen(ctx context.Context, a actor, project, sha str
 	if a.s == nil {
 		return false, &forgejoRefusal{what: "read the head's checks", err: errors.New("the actor carries no session, so the head's current checks were not read")}
 	}
-	repo, err := factoryd.SplitRepo(project)
+	repo, err := kernel.SplitRepo(project)
 	if err != nil {
 		return false, err
 	}

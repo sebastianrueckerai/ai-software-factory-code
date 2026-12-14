@@ -9,6 +9,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 func sandboxLogs() string {
@@ -20,7 +21,7 @@ func sandboxLogs() string {
 // capabilities, a read-only root, emptyDir volumes and the quota.
 func TestASessionsPodRunsSandboxed(t *testing.T) {
 	w := newWorld(t)
-	w.task(factoryd.Task{ID: "t1", Status: "running", Objective: "add a README line",
+	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "add a README line",
 		Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
 	if _, err := w.run(factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"}, sandboxLogs()); err != nil {
 		t.Fatalf("RunSession: %v", err)
@@ -80,7 +81,7 @@ func TestASessionsPodRunsSandboxed(t *testing.T) {
 // allowlist — and the metadata address is denied outright.
 func TestASessionsPodEgressIsNamedOrDenied(t *testing.T) {
 	w := newWorld(t)
-	w.task(factoryd.Task{ID: "t1", Status: "running", Objective: "add a README line",
+	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "add a README line",
 		Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
 	if _, err := w.run(factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"}, sandboxLogs()); err != nil {
 		t.Fatalf("RunSession: %v", err)
@@ -112,7 +113,7 @@ func TestASessionsPodEgressIsNamedOrDenied(t *testing.T) {
 // resources, and carries no credential but its own read token.
 func TestASessionsSandboxHoldsItsBoundary(t *testing.T) {
 	w := newWorld(t)
-	w.task(factoryd.Task{ID: "t1", Status: "running", Objective: "add a README line",
+	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "add a README line",
 		Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
 	logs := envLine(harness.Event{Kind: harness.EventFileChange, Detail: map[string]any{"path": "README.md"}}) + "\n" +
 		resultLine(true, "pushed branch factory/t1 at c0ffee")

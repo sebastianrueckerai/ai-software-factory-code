@@ -158,7 +158,7 @@ func TestDivideConquerLedgerIntegrity(t *testing.T) {
 				{"id": 21, "commit_sha": "c0ffee1", "event": "push", "status": "success", "prettyref": "main", "created": "2026-10-05T09:00:00Z"}}})
 		}))
 		t.Cleanup(runs.Close)
-		own, _ := factoryd.SplitRepo("sf/code")
+		own, _ := kernel.SplitRepo("sf/code")
 		store := &accKeeperStore{ReleaseStore: s}
 		k := &factoryd.ReleaseKeeper{Store: store, Forgejo: &factoryd.Forgejo{BaseURL: runs.URL}, Own: own,
 			Timeline: &factoryd.Timeline{Store: s, Events: s}, Now: func() time.Time { return now }}
@@ -326,7 +326,7 @@ func accDriveReviews(t *testing.T, s *factoryd.PGStore, db *sql.DB) {
 		t.Fatal(err)
 	}
 	// a keyed row with no classification: unknown evidence
-	accRecord(t, s, factoryd.Event{Repository: "sf/code", TaskID: "t-rev-1", IssueNumber: 81, Kind: factoryd.EventModelReview,
+	accRecord(t, s, kernel.Event{Repository: "sf/code", TaskID: "t-rev-1", IssueNumber: 81, Kind: factoryd.EventModelReview,
 		Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, IdentityKey: "model_review t-rev-1 c3 1"}, time.Now().UTC())
 
 }
@@ -596,7 +596,7 @@ func (l *accLedger) refuse(kind string, err error) {
 	l.refused[kind] = err
 }
 
-func (l *accLedger) Record(ctx context.Context, e factoryd.Event) (int64, error) {
+func (l *accLedger) Record(ctx context.Context, e kernel.Event) (int64, error) {
 	l.mu.Lock()
 	err := l.refused[e.Kind]
 	delete(l.refused, e.Kind)
@@ -612,8 +612,8 @@ func (l *accLedger) ModelAnswered(context.Context, string, time.Time) (bool, err
 // ProjectByRepository answers the one project any test's repository
 // names, as the project file would: the reproduction sandbox a review's
 // settling runs need asks for it.
-func (l *accLedger) ProjectByRepository(context.Context, string) (factoryd.Project, bool, error) {
-	return factoryd.Project{Name: "code", File: true}, true, nil
+func (l *accLedger) ProjectByRepository(context.Context, string) (kernel.Project, bool, error) {
+	return kernel.Project{Name: "code", File: true}, true, nil
 }
 
 // accKeeperStore is the keeper's store with the hold's two writes
@@ -641,22 +641,22 @@ func (s *accKeeperStore) take(write string) error {
 	return err
 }
 
-func (s *accKeeperStore) EndReleaseHold(ctx context.Context, repository string, ended factoryd.Event) error {
+func (s *accKeeperStore) EndReleaseHold(ctx context.Context, repository string, ended kernel.Event) error {
 	if err := s.take("EndReleaseHold"); err != nil {
 		return err
 	}
 	return s.ReleaseStore.EndReleaseHold(ctx, repository, ended)
 }
 
-func (s *accKeeperStore) SetDeployNow(ctx context.Context, repository, commit string, since time.Time, ended factoryd.Event) error {
+func (s *accKeeperStore) SetDeployNow(ctx context.Context, repository, commit string, since time.Time, ended kernel.Event) error {
 	if err := s.take("SetDeployNow"); err != nil {
 		return err
 	}
 	return s.ReleaseStore.SetDeployNow(ctx, repository, commit, since, ended)
 }
 
-func (s *accKeeperStore) ProjectByRepository(_ context.Context, repository string) (factoryd.Project, bool, error) {
-	return factoryd.Project{Name: "code", Repository: repository}, true, nil
+func (s *accKeeperStore) ProjectByRepository(_ context.Context, repository string) (kernel.Project, bool, error) {
+	return kernel.Project{Name: "code", Repository: repository}, true, nil
 }
 
 // accForgejo serves pull request 9 of any repository at the head the test

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -54,10 +55,10 @@ func TestBoardPlacesGhostsAtTheFootOfTheirLane(t *testing.T) {
 	bump.Last.Outcome, bump.Last.Ended = "filed", time.Time{}
 	r.routines.views = []factoryd.RoutineView{audit(), bump}
 	r.tasks.set("which store?",
-		factoryd.Task{ID: "t-603", Status: "waiting-human", Repository: "sf/code", IssueNumber: 603, Track: policy.TrackDirect},
-		factoryd.Task{ID: "t-455", Status: "queued", Repository: "sf/code", IssueNumber: 455, Track: policy.TrackDirect},
-		factoryd.Task{ID: "t-792", Status: "queued", Repository: "sf/code", IssueNumber: 792, Track: policy.TrackDirect, Source: factoryd.SourceRoutine},
-		factoryd.Task{ID: "t-781", Status: "waiting-human", Repository: "sf/code", IssueNumber: 781, Source: factoryd.SourceRoutine})
+		kernel.Task{ID: "t-603", Status: "waiting-human", Repository: "sf/code", IssueNumber: 603, Track: policy.TrackDirect},
+		kernel.Task{ID: "t-455", Status: "queued", Repository: "sf/code", IssueNumber: 455, Track: policy.TrackDirect},
+		kernel.Task{ID: "t-792", Status: "queued", Repository: "sf/code", IssueNumber: 792, Track: policy.TrackDirect, Source: factoryd.SourceRoutine},
+		kernel.Task{ID: "t-781", Status: "waiting-human", Repository: "sf/code", IssueNumber: 781, Source: factoryd.SourceRoutine})
 	ck, s := r.loggedIn(t)
 	body := r.do(httptest.NewRequest(http.MethodGet, codeBoard, nil), ck).Body.String()
 
@@ -145,7 +146,7 @@ func TestBoardRoutinesFilter(t *testing.T) {
 		Routine: policy.Routine{Name: "on-config", Title: "On config", Files: policy.FilesAgent, Schedule: []policy.Trigger{{On: policy.OnConfigurationVersion}}},
 		Column:  "queued"}
 	r.routines.views = []factoryd.RoutineView{deps, pass, onConfig, audit(), soonBump()}
-	r.tasks.set("", factoryd.Task{ID: "t-455", Status: "queued", Repository: "sf/code", IssueNumber: 455, Track: policy.TrackDirect})
+	r.tasks.set("", kernel.Task{ID: "t-455", Status: "queued", Repository: "sf/code", IssueNumber: 455, Track: policy.TrackDirect})
 	ck, s := r.loggedIn(t)
 	board := func(query string) (body, needs, queued string) {
 		t.Helper()
@@ -290,11 +291,11 @@ func TestGhostsForAReader(t *testing.T) {
 func TestHeldGhostSpeaks(t *testing.T) {
 	r := newRig(t)
 	bump := soonBump()
-	bump.Open, bump.Held = &factoryd.Task{ID: "t-781", Status: "waiting-human", IssueNumber: 781}, true
+	bump.Open, bump.Held = &kernel.Task{ID: "t-781", Status: "waiting-human", IssueNumber: 781}, true
 	bump.Last = factoryd.RoutineRun{Project: bump.Project, Routine: "weekly-bump", Run: 15, Started: time.Now(), Ended: time.Now(),
 		Trigger: "cron", Outcome: "held", Note: "held: #781 is still open"}
 	run := audit()
-	run.Open = &factoryd.Task{ID: "t-792", Status: "running", IssueNumber: 792}
+	run.Open = &kernel.Task{ID: "t-792", Status: "running", IssueNumber: 792}
 	run.Last = factoryd.RoutineRun{Project: run.Project, Routine: "audit", Run: 4, Started: time.Now(), Trigger: "merges", TaskID: "t-792", Issue: 792, Outcome: "filed"}
 	r.routines.views = []factoryd.RoutineView{bump, run}
 	ck, _ := r.loggedIn(t)
@@ -344,7 +345,7 @@ func TestStripCellWordIsTheNamesLastSegment(t *testing.T) {
 	}
 	a := audit()
 	a.Routine.Title = "Audit: bug hunt and architecture review"
-	a.Open, a.Held = &factoryd.Task{ID: "t-792", Status: "queued", IssueNumber: 792}, true
+	a.Open, a.Held = &kernel.Task{ID: "t-792", Status: "queued", IssueNumber: 792}, true
 	a.Last = factoryd.RoutineRun{Project: a.Project, Routine: "audit", Run: 5, Started: time.Now(), Ended: time.Now(), Trigger: "merges",
 		Outcome: "held", Note: "held: #792 is still open"}
 	r.routines.views = []factoryd.RoutineView{a}

@@ -19,6 +19,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	workerharness "github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -88,8 +89,8 @@ tokens: {read: forgejo-config, actions: forgejo-ci-registrar, merge: forgejo-mer
 // other read is the real store's.
 type proofStore struct{ *factoryd.PGStore }
 
-func (proofStore) ProjectByRepository(_ context.Context, repository string) (factoryd.Project, bool, error) {
-	return factoryd.Project{Name: "sf-code", Repository: repository, File: true, Objects: policy.ObjectsSeed}, true, nil
+func (proofStore) ProjectByRepository(_ context.Context, repository string) (kernel.Project, bool, error) {
+	return kernel.Project{Name: "sf-code", Repository: repository, File: true, Objects: policy.ObjectsSeed}, true, nil
 }
 
 // proofGitBase is proofRunner's git base.
@@ -266,7 +267,7 @@ func seedProofPlan(ctx context.Context, t *testing.T, s *factoryd.PGStore) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, task := range []factoryd.Task{
+	for _, task := range []kernel.Task{
 		{ID: "t-plan", Repository: "sf/code", IssueNumber: 7, Track: policy.TrackPlan, Kind: "agent",
 			Source: factoryd.SourceChat, Status: "done", Process: "spec"},
 		{ID: "t-int", Repository: "sf/code", Parent: "t-plan", Source: factoryd.SourcePlan, PlanKey: "integ",
@@ -287,7 +288,7 @@ func seedProofPlan(ctx context.Context, t *testing.T, s *factoryd.PGStore) {
 func TestFilingRefusesUncarriedTest(t *testing.T) {
 	ctx := context.Background()
 	s, _ := accReceiptStore(t, "filing_uncarried")
-	if err := s.CreateTask(ctx, factoryd.Task{ID: "t-file", Status: "running", Objective: "Links and redirects",
+	if err := s.CreateTask(ctx, kernel.Task{ID: "t-file", Status: "running", Objective: "Links and redirects",
 		Repository: "sf/code", Kind: "agent", Source: factoryd.SourceChat, Track: policy.TrackPlan,
 		Process: "spec", IssueNumber: 7}); err != nil {
 		t.Fatal(err)
@@ -417,7 +418,7 @@ func TestNoGapCardForMissingProof(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, kind := range []string{factoryd.EventCriteriaJudged, factoryd.EventPullRequestMerged} {
-		if _, err := s.Record(ctx, factoryd.Event{Repository: "sf/code", TaskID: "t-int", IssueNumber: 8, Kind: kind, Actor: factoryd.FactoryDecider,
+		if _, err := s.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: "t-int", IssueNumber: 8, Kind: kind, Actor: factoryd.FactoryDecider,
 			Via: factoryd.ViaFactoryd, Detail: map[string]any{"pr": 12, "head": "h12"}}); err != nil {
 			t.Fatal(err)
 		}
@@ -461,7 +462,7 @@ func TestGuideAndFactsNameCarriedTests(t *testing.T) {
 		t.Fatalf("the criterion's kind description names no carry rule; want the sentence %q", guide)
 	}
 	s, _ := accReceiptStore(t, "guide_facts")
-	if err := s.CreateTask(ctx, factoryd.Task{ID: "t-plan", Repository: "sf/code", IssueNumber: 7,
+	if err := s.CreateTask(ctx, kernel.Task{ID: "t-plan", Repository: "sf/code", IssueNumber: 7,
 		Track: policy.TrackPlan, Kind: "agent", Source: factoryd.SourceChat, Status: "queued", Process: "spec"}); err != nil {
 		t.Fatal(err)
 	}

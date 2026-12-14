@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // callBack is a recording backend for the Forgejo and LiteLLM APIs the
@@ -147,7 +148,7 @@ func TestAFailedRevocationStaysClosing(t *testing.T) {
 // SettleSpend raises a finished task's spend to the gateway's figure and
 // never lowers it inside the window.
 func TestSettleSpendRaisesNeverLowers(t *testing.T) {
-	g := newCardWorld(t, func(task *factoryd.Task) {
+	g := newCardWorld(t, func(task *kernel.Task) {
 		task.Status = "done"
 		task.SpentEUR = 2
 		task.CreatedAt = time.Now().UTC().Add(-factoryd.SpendSettleWindow / 2)

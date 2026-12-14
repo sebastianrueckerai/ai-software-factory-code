@@ -127,7 +127,7 @@ func TestErrorsMaskTheCredentialTheRequestCarried(t *testing.T) {
 		_, _ = fmt.Fprintf(w, "the header was %s", r.Header.Get("Authorization"))
 	})
 	f.AddToken("secret-token-value", f.BotUser)
-	_, err = c.DefaultHead(t.Context(), "secret-token-value", factoryd.Repo{Owner: "sf", Name: "t"})
+	_, err = c.DefaultHead(t.Context(), "secret-token-value", kernel.Repo{Owner: "sf", Name: "t"})
 	if err == nil || strings.Contains(err.Error(), "secret-token-value") {
 		t.Errorf("a token: %v", err)
 	}
@@ -143,7 +143,7 @@ func TestErrorsMaskTheOrgTokenARequestCarried(t *testing.T) {
 		w.WriteHeader(http.StatusUnauthorized)
 		_, _ = fmt.Fprintf(w, `{"message":"bad credential %s"}`, strings.TrimPrefix(r.Header.Get("Authorization"), "token "))
 	})
-	_, err := c.RepoWriters(t.Context(), factoryd.Repo{Owner: "sf", Name: "r"}, "registrar")
+	_, err := c.RepoWriters(t.Context(), kernel.Repo{Owner: "sf", Name: "r"}, "registrar")
 	if err == nil || !strings.Contains(err.Error(), "status 401") || !strings.Contains(err.Error(), "bad credential [redacted]") || strings.Contains(err.Error(), token) {
 		t.Errorf("org token: %v, want the 401 with the token masked", err)
 	}

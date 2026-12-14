@@ -14,6 +14,7 @@ import (
 	pins "github.com/sebastianrueckerai/ai-software-factory-code"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 // schemaBranchPrefix starts the branch of the schema pull request (roadmap
@@ -36,18 +37,18 @@ type SchemaCopier struct {
 	// roll writes into factoryd's Deployment; Code is the repository whose
 	// history orders it against the commit main's copies name.
 	Commit string
-	Code   Repo
+	Code   kernel.Repo
 	// Store holds the tasks the copier files cards in, their projects and
 	// the unfinished ones it looks a build's card up in.
 	Store interface {
-		CreateTask(ctx context.Context, t Task) error
-		CreateHumanCard(ctx context.Context, t Task, ask HumanAsk) (Task, bool, error)
+		CreateTask(ctx context.Context, t kernel.Task) error
+		CreateHumanCard(ctx context.Context, t kernel.Task, ask HumanAsk) (kernel.Task, bool, error)
 		InsertIntakeEvent(ctx context.Context, e IntakeEvent) (int64, error)
-		TaskByIssue(ctx context.Context, repository string, issueNumber int64) (Task, bool, error)
+		TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
 		EndClosed(ctx context.Context, id string, from []string, reason string) error
 		JudgeOpenTaskAlerts(ctx context.Context, taskID, verdict, by string) error
-		ListTasksByStatus(ctx context.Context, status string) ([]Task, error)
-		ProjectByRepository(ctx context.Context, repository string) (Project, bool, error)
+		ListTasksByStatus(ctx context.Context, status string) ([]kernel.Task, error)
+		ProjectByRepository(ctx context.Context, repository string) (kernel.Project, bool, error)
 	}
 	// Workflows starts the workflow of the card it files.
 	Workflows Workflows
@@ -57,7 +58,7 @@ type SchemaCopier struct {
 	// no workflow sees (Intake.WithdrawPRCard); factoryd wires it with the
 	// store.
 	Cards interface {
-		WithdrawPRCard(ctx context.Context, t Task, pr int64, why string) error
+		WithdrawPRCard(ctx context.Context, t kernel.Task, pr int64, why string) error
 	}
 	// Budget is the policy's budget block in force, which sizes the card.
 	Budget func() policy.Budget
@@ -135,7 +136,7 @@ func (c *SchemaCopier) sync(ctx context.Context) error {
 			older = append(older, pr)
 		}
 	}
-	why := "the copies on main equal the factory's schemas of build " + ShortSHA(c.Build)
+	why := "the copies on main equal the factory's schemas of build " + textutil.ShortSHA(c.Build)
 	if len(diffs) > 0 {
 		if own == nil {
 			if own, err = c.open(ctx, fork, branch, diffs); err != nil {
@@ -254,7 +255,7 @@ func (c *SchemaCopier) foreign(ctx context.Context, pr PullRequestRef, schemas m
 			return "", err
 		}
 		if !bytes.Equal(b, want[name]) {
-			return fmt.Sprintf("%s at its head %s is not the copy of build %s", name, ShortSHA(pr.HeadSHA), c.Build), nil
+			return fmt.Sprintf("%s at its head %s is not the copy of build %s", name, textutil.ShortSHA(pr.HeadSHA), c.Build), nil
 		}
 	}
 	return "", nil
@@ -308,7 +309,7 @@ func (c *SchemaCopier) card(ctx context.Context, ref PullRequestRef, paths []str
 	}
 	b := SchemaCopyCard(ref, repo, c.Build, paths, refusal)
 	if _, _, err := FileFactoryPRTask(ctx, c.Store, c.Forgejo, c.Workflows, c.Timeline, c.budget(), p, b, nil,
-		Task{ID: NewTaskID(), RiskClass: "standard", Objective: IssueObjective(b.Title, b.Body), SHA: c.Build, Source: SourceSchemaCopy}, ref.Number, refusal); err != nil {
+		kernel.Task{ID: kernel.NewTaskID(), RiskClass: "standard", Objective: IssueObjective(b.Title, b.Body), SHA: c.Build, Source: SourceSchemaCopy}, ref.Number, refusal); err != nil {
 		log.Printf("schema copies: file the card of pull request #%d: %v", ref.Number, err)
 	} else {
 		log.Printf("schema copies: filed the card of pull request #%d on %s", ref.Number, repo)
@@ -334,8 +335,8 @@ var openStatuses = []string{"queued", "running", "in-review", "waiting-human", "
 // buildCards are the unfinished cards of this copier's build on repository
 // repo: the pass files one per build at most, however often it runs and
 // whichever boot's process runs it.
-func (c *SchemaCopier) buildCards(ctx context.Context, repo string) ([]Task, error) {
-	var out []Task
+func (c *SchemaCopier) buildCards(ctx context.Context, repo string) ([]kernel.Task, error) {
+	var out []kernel.Task
 	for _, status := range openStatuses {
 		tasks, err := c.Store.ListTasksByStatus(ctx, status)
 		if err != nil {
@@ -412,7 +413,7 @@ func pathsOf(diffs []copyDifference) []string {
 // open opens the pull request from branch on fork, which it cuts afresh
 // from main with the files of diffs: a branch a closed pull request left
 // may hold other content, or none once main took it.
-func (c *SchemaCopier) open(ctx context.Context, fork Repo, branch string, diffs []copyDifference) (*PullRequestRef, error) {
+func (c *SchemaCopier) open(ctx context.Context, fork kernel.Repo, branch string, diffs []copyDifference) (*PullRequestRef, error) {
 	repo, title := c.Config.Repo, c.title()
 	want, why := map[string][]byte{}, map[string]string{}
 	for _, d := range diffs {
@@ -447,7 +448,7 @@ func (c *SchemaCopier) open(ctx context.Context, fork Repo, branch string, diffs
 
 // cut makes the bot's fork unless it stands, brings its main to the
 // configuration repository's and cuts branch from it with want.
-func (c *SchemaCopier) cut(ctx context.Context, fork Repo, branch, title string, want map[string][]byte) error {
+func (c *SchemaCopier) cut(ctx context.Context, fork kernel.Repo, branch, title string, want map[string][]byte) error {
 	if err := c.Forgejo.EnsureFork(ctx, c.Config.Repo); err != nil {
 		return err
 	}

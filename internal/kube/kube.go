@@ -169,13 +169,13 @@ type ContainerState struct {
 	MemoryLimit string `json:"memory_limit,omitempty"`
 }
 
-// failed says whether the container ended in failure: a non-zero exit, or
+// Failed says whether the container ended in failure: a non-zero exit, or
 // any reason but Completed.
 func (c ContainerState) Failed() bool {
 	return c.State == "terminated" && (c.ExitCode != 0 || c.Reason != "Completed")
 }
 
-// waiting says what the container waits with: the kubelet's reason and
+// Waiting says what the container waits with: the kubelet's reason and
 // message. A pod still Pending names its hold through it (waitsOn) and
 // a start failure its waiting step (awaitPodStart).
 func (c ContainerState) Waiting() string {
@@ -1036,7 +1036,7 @@ var CacheMounts = []any{
 // 0644 Go writes under umask 022 denies O_RDWR to the same uid in the
 // next pod sharing the claim, which cmd/go reports as `package X is not
 // in std` (debug-cache-race.md: 19/33 concurrent cold-cache pod-runs
-// failed; umask 0000 0/30, same speed). Run as `/bin/sh -c CacheUmaskSh
+// Failed; umask 0000 0/30, same speed). Run as `/bin/sh -c CacheUmaskSh
 // argv0` with the real command in argv0 and its args in args, both by
 // absolute path: PATH leads with /cache/go/bin. Only a session's claim is
 // shared now; a CI pod keeps the wrapper, which costs nothing and holds
@@ -1312,7 +1312,7 @@ type FluxState struct {
 	Ready string
 	// Message is Flux's message on the Ready condition.
 	Message string
-	// Applied is the revision Flux last applied whole, set with Ready
+	// Applied is the revision Flux last Applied whole, set with Ready
 	// True: "" while it never has, as on a path no green build wrote.
 	Applied string
 }
@@ -1497,7 +1497,7 @@ func (k *InClusterKube) getJSON(ctx context.Context, path string, out any) error
 	return err
 }
 
-// call performs one request — every method of this client speaks through
+// Call performs one request — every method of this client speaks through
 // it — and returns the raw body, a non-nil into decoded from it, the body
 // read bounded at 4 MiB. A 429 that carries a Retry-After of plain decimal
 // digits is sent again after that wait, held to 1 to 5 seconds, up to 3
@@ -1917,7 +1917,7 @@ var byteUnits = []struct {
 	{"P", big.NewRat(1e15, 1)}, {"E", big.NewRat(1e18, 1)},
 }
 
-// ParseMilli reads a Kubernetes CPU quantity as whole millicores, rounded
+// ParseMilli reads a Kubernetes CPU Quantity as whole millicores, rounded
 // up: "1", "0.5", "500m"; "" is 0.
 func ParseMilli(q string) (int64, error) {
 	if q == "" {
@@ -1937,7 +1937,7 @@ func ParseMilli(q string) (int64, error) {
 	return n.Int64(), nil
 }
 
-// ParseBytes reads a Kubernetes quantity as whole bytes, rounded up: a
+// ParseBytes reads a Kubernetes Quantity as whole bytes, rounded up: a
 // decimal with an optional binary or decimal suffix or an exponent (1e9,
 // 129e6, 1.5Gi, 500m); "" is 0.
 func ParseBytes(q string) (int64, error) {

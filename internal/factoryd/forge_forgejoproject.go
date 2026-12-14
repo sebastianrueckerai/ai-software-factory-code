@@ -58,7 +58,7 @@ func mustJSON(v any) []byte {
 
 // ProjectRepoAccess reads whether the projects token sees repo and
 // administers it; a repository it cannot see answers not found.
-func (f *Forgejo) ProjectRepoAccess(ctx context.Context, repo Repo) (exists, admin bool, err error) {
+func (f *Forgejo) ProjectRepoAccess(ctx context.Context, repo kernel.Repo) (exists, admin bool, err error) {
 	body, err := f.projectsCall(ctx, http.MethodGet, "/api/v1/repos/"+repo.String(), nil, http.StatusOK)
 	if errors.Is(err, kernel.ErrNotFound) {
 		return false, false, nil
@@ -89,12 +89,12 @@ type Hook struct {
 	} `json:"config"`
 }
 
-func (f *Forgejo) ProjectHooks(ctx context.Context, repo Repo) ([]Hook, error) {
+func (f *Forgejo) ProjectHooks(ctx context.Context, repo kernel.Repo) ([]Hook, error) {
 	return f.Hooks(ctx, repo, f.ProjectsToken)
 }
 
 // Hooks lists repo's webhooks with token, whose user must administer it.
-func (f *Forgejo) Hooks(ctx context.Context, repo Repo, token string) ([]Hook, error) {
+func (f *Forgejo) Hooks(ctx context.Context, repo kernel.Repo, token string) ([]Hook, error) {
 	return GetPages[Hook](ctx, f.tokenCall(token), "/api/v1/repos/"+repo.String()+"/hooks?")
 }
 
@@ -102,7 +102,7 @@ func (f *Forgejo) Hooks(ctx context.Context, repo Repo, token string) ([]Hook, e
 // Forgejo's hook edit ignores the secret and the package, action run and
 // workflow events, so a hook that differs is made again: a delivery
 // between the delete and the create is lost.
-func (f *Forgejo) SaveProjectHook(ctx context.Context, repo Repo, id int64, hookURL, secret string, events []string) error {
+func (f *Forgejo) SaveProjectHook(ctx context.Context, repo kernel.Repo, id int64, hookURL, secret string, events []string) error {
 	if id != 0 {
 		_, err := f.projectsCall(ctx, http.MethodDelete, fmt.Sprintf("/api/v1/repos/%s/hooks/%d", repo, id), nil, http.StatusNoContent)
 		if err != nil && !errors.Is(err, kernel.ErrNotFound) {
@@ -117,11 +117,11 @@ func (f *Forgejo) SaveProjectHook(ctx context.Context, repo Repo, id int64, hook
 
 // CollaboratorPermission is user's permission on repo as a collaborator,
 // "" when it is none.
-func (f *Forgejo) CollaboratorPermission(ctx context.Context, repo Repo, user string) (string, error) {
+func (f *Forgejo) CollaboratorPermission(ctx context.Context, repo kernel.Repo, user string) (string, error) {
 	return collaboratorPermission(ctx, f.projectsCall, repo, user)
 }
 
-func collaboratorPermission(ctx context.Context, call func(context.Context, string, string, []byte, int) ([]byte, error), repo Repo, user string) (string, error) {
+func collaboratorPermission(ctx context.Context, call func(context.Context, string, string, []byte, int) ([]byte, error), repo kernel.Repo, user string) (string, error) {
 	body, err := call(ctx, http.MethodGet, "/api/v1/repos/"+repo.String()+"/collaborators/"+url.PathEscape(user)+"/permission", nil, http.StatusOK)
 	if errors.Is(err, kernel.ErrNotFound) {
 		return "", nil
@@ -138,14 +138,14 @@ func collaboratorPermission(ctx context.Context, call func(context.Context, stri
 	return res.Permission, nil
 }
 
-func addCollaborator(ctx context.Context, call func(context.Context, string, string, []byte, int) ([]byte, error), repo Repo, user, permission string) error {
+func addCollaborator(ctx context.Context, call func(context.Context, string, string, []byte, int) ([]byte, error), repo kernel.Repo, user, permission string) error {
 	_, err := call(ctx, http.MethodPut, "/api/v1/repos/"+repo.String()+"/collaborators/"+url.PathEscape(user),
 		mustJSON(map[string]string{"permission": permission}), http.StatusNoContent)
 	return err
 }
 
 // ProjectCollaborators are repo's direct collaborators' logins.
-func (f *Forgejo) ProjectCollaborators(ctx context.Context, repo Repo) ([]string, error) {
+func (f *Forgejo) ProjectCollaborators(ctx context.Context, repo kernel.Repo) ([]string, error) {
 	users, err := GetPages[struct {
 		Login string `json:"login"`
 	}](ctx, f.projectsCall, "/api/v1/repos/"+repo.String()+"/collaborators?")
@@ -160,12 +160,12 @@ func (f *Forgejo) ProjectCollaborators(ctx context.Context, repo Repo) ([]string
 }
 
 // RemoveProjectCollaborator takes user off repo's collaborators.
-func (f *Forgejo) RemoveProjectCollaborator(ctx context.Context, repo Repo, user string) error {
+func (f *Forgejo) RemoveProjectCollaborator(ctx context.Context, repo kernel.Repo, user string) error {
 	_, err := f.projectsCall(ctx, http.MethodDelete, "/api/v1/repos/"+repo.String()+"/collaborators/"+url.PathEscape(user), nil, http.StatusNoContent)
 	return err
 }
 
-func (f *Forgejo) AddProjectCollaborator(ctx context.Context, repo Repo, user, permission string) error {
+func (f *Forgejo) AddProjectCollaborator(ctx context.Context, repo kernel.Repo, user, permission string) error {
 	return addCollaborator(ctx, f.projectsCall, repo, user, permission)
 }
 
@@ -208,7 +208,7 @@ func (b BranchProtection) equal(o BranchProtection) bool {
 }
 
 // ProjectBranchProtection reads branch's protection; false when it has none.
-func (f *Forgejo) ProjectBranchProtection(ctx context.Context, repo Repo, branch string) (BranchProtection, bool, error) {
+func (f *Forgejo) ProjectBranchProtection(ctx context.Context, repo kernel.Repo, branch string) (BranchProtection, bool, error) {
 	body, err := f.projectsCall(ctx, http.MethodGet, "/api/v1/repos/"+repo.String()+"/branch_protections/"+url.PathEscape(branch), nil, http.StatusOK)
 	if errors.Is(err, kernel.ErrNotFound) {
 		return BranchProtection{}, false, nil
@@ -227,7 +227,7 @@ func (f *Forgejo) ProjectBranchProtection(ctx context.Context, repo Repo, branch
 const NoMain kube.Change = "waiting: main has no commit yet"
 
 // ProjectBranchExists reports whether repo has branch.
-func (f *Forgejo) ProjectBranchExists(ctx context.Context, repo Repo, branch string) (bool, error) {
+func (f *Forgejo) ProjectBranchExists(ctx context.Context, repo kernel.Repo, branch string) (bool, error) {
 	_, err := f.projectsCall(ctx, http.MethodGet, "/api/v1/repos/"+repo.String()+"/branches/"+url.PathEscape(branch), nil, http.StatusOK)
 	if errors.Is(err, kernel.ErrNotFound) {
 		return false, nil
@@ -236,7 +236,7 @@ func (f *Forgejo) ProjectBranchExists(ctx context.Context, repo Repo, branch str
 }
 
 // EnsureBranchFrom creates branch at from's head unless branch exists.
-func (f *Forgejo) EnsureBranchFrom(ctx context.Context, repo Repo, branch, from string) (kube.Change, error) {
+func (f *Forgejo) EnsureBranchFrom(ctx context.Context, repo kernel.Repo, branch, from string) (kube.Change, error) {
 	if ok, err := f.ProjectBranchExists(ctx, repo, branch); ok || err != nil {
 		return kube.Unchanged, err
 	}
@@ -253,7 +253,7 @@ func (f *Forgejo) EnsureBranchFrom(ctx context.Context, repo Repo, branch, from 
 }
 
 // SaveProjectBranchProtection creates branch's protection or edits it to b.
-func (f *Forgejo) SaveProjectBranchProtection(ctx context.Context, repo Repo, branch string, b BranchProtection, exists bool) error {
+func (f *Forgejo) SaveProjectBranchProtection(ctx context.Context, repo kernel.Repo, branch string, b BranchProtection, exists bool) error {
 	// an absent list leaves Forgejo's as it is on edit
 	b.PushWhitelistUsernames, b.MergeWhitelistUsernames = nonNil(b.PushWhitelistUsernames), nonNil(b.MergeWhitelistUsernames)
 	b.ApprovalsWhitelistUsernames = nonNil(b.ApprovalsWhitelistUsernames)
@@ -269,7 +269,7 @@ func (f *Forgejo) SaveProjectBranchProtection(ctx context.Context, repo Repo, br
 }
 
 // ActionSecretNames lists repo's Actions secrets by name.
-func (f *Forgejo) ActionSecretNames(ctx context.Context, repo Repo) ([]string, error) {
+func (f *Forgejo) ActionSecretNames(ctx context.Context, repo kernel.Repo) ([]string, error) {
 	secrets, err := GetPages[struct {
 		Name string `json:"name"`
 	}](ctx, f.projectsCall, "/api/v1/repos/"+repo.String()+"/actions/secrets?")
@@ -284,14 +284,14 @@ func (f *Forgejo) ActionSecretNames(ctx context.Context, repo Repo) ([]string, e
 }
 
 // PutActionSecret creates or replaces repo's Actions secret name.
-func (f *Forgejo) PutActionSecret(ctx context.Context, repo Repo, name, value string) error {
+func (f *Forgejo) PutActionSecret(ctx context.Context, repo kernel.Repo, name, value string) error {
 	_, err := f.projectsCall(ctx, http.MethodPut, "/api/v1/repos/"+repo.String()+"/actions/secrets/"+url.PathEscape(name),
 		mustJSON(map[string]string{"data": value}), anySuccess)
 	return err
 }
 
 // IsCollaborator reports whether user is a direct collaborator on repo.
-func (f *Forgejo) IsCollaborator(ctx context.Context, repo Repo, user string) (bool, error) {
+func (f *Forgejo) IsCollaborator(ctx context.Context, repo kernel.Repo, user string) (bool, error) {
 	_, err := f.projectsCall(ctx, http.MethodGet, "/api/v1/repos/"+repo.String()+"/collaborators/"+url.PathEscape(user), nil, http.StatusNoContent)
 	if errors.Is(err, kernel.ErrNotFound) {
 		return false, nil
@@ -301,7 +301,7 @@ func (f *Forgejo) IsCollaborator(ctx context.Context, repo Repo, user string) (b
 
 // AdminAddCollaborator makes user a collaborator on repo with the site
 // admin's login.
-func (f *Forgejo) AdminAddCollaborator(ctx context.Context, a AdminAuth, repo Repo, user, permission string) error {
+func (f *Forgejo) AdminAddCollaborator(ctx context.Context, a AdminAuth, repo kernel.Repo, user, permission string) error {
 	return addCollaborator(ctx, f.adminCall(a), repo, user, permission)
 }
 
@@ -312,11 +312,11 @@ type DeployKey struct {
 	ReadOnly bool   `json:"read_only"`
 }
 
-func (f *Forgejo) DeployKeys(ctx context.Context, repo Repo) ([]DeployKey, error) {
+func (f *Forgejo) DeployKeys(ctx context.Context, repo kernel.Repo) ([]DeployKey, error) {
 	return GetPages[DeployKey](ctx, f.projectsCall, "/api/v1/repos/"+repo.String()+"/keys?")
 }
 
-func (f *Forgejo) DeleteDeployKey(ctx context.Context, repo Repo, id int64) error {
+func (f *Forgejo) DeleteDeployKey(ctx context.Context, repo kernel.Repo, id int64) error {
 	_, err := f.projectsCall(ctx, http.MethodDelete, fmt.Sprintf("/api/v1/repos/%s/keys/%d", repo, id), nil, http.StatusNoContent)
 	if errors.Is(err, kernel.ErrNotFound) {
 		return nil
@@ -325,7 +325,7 @@ func (f *Forgejo) DeleteDeployKey(ctx context.Context, repo Repo, id int64) erro
 }
 
 // AddDeployKey adds a deploy key with write.
-func (f *Forgejo) AddDeployKey(ctx context.Context, repo Repo, title, publicKey string) error {
+func (f *Forgejo) AddDeployKey(ctx context.Context, repo kernel.Repo, title, publicKey string) error {
 	_, err := f.projectsCall(ctx, http.MethodPost, "/api/v1/repos/"+repo.String()+"/keys",
 		mustJSON(map[string]any{"title": title, "key": publicKey, "read_only": false}), http.StatusCreated)
 	return err
@@ -370,7 +370,7 @@ func (f *Forgejo) AdminEnsureOrg(ctx context.Context, a AdminAuth, org, owner st
 
 // AdminEnsureRepo creates repo in its organisation, private and empty:
 // main's first commit is the project's own, so DeployBranch starts from it.
-func (f *Forgejo) AdminEnsureRepo(ctx context.Context, a AdminAuth, repo Repo) (kube.Change, error) {
+func (f *Forgejo) AdminEnsureRepo(ctx context.Context, a AdminAuth, repo kernel.Repo) (kube.Change, error) {
 	call := f.adminCall(a)
 	exists, _, err := adminExists(ctx, call, "/api/v1/repos/"+repo.String())
 	if err != nil || exists {
@@ -388,7 +388,7 @@ const migrateTimeout = 10 * time.Minute
 // AdminMigrateRepo makes repo, private, Forgejo's copy of the GitHub
 // repository at cloneAddr, read with token ("" for a public one): no
 // mirror, the copy is the project's own.
-func (f *Forgejo) AdminMigrateRepo(ctx context.Context, a AdminAuth, repo Repo, cloneAddr, token string) error {
+func (f *Forgejo) AdminMigrateRepo(ctx context.Context, a AdminAuth, repo kernel.Repo, cloneAddr, token string) error {
 	client := http.Client{}
 	if f.HTTP != nil {
 		client = *f.HTTP
@@ -403,7 +403,7 @@ func (f *Forgejo) AdminMigrateRepo(ctx context.Context, a AdminAuth, repo Repo, 
 
 // MainAsDefault makes main repo's default branch, started at the default
 // branch's head; false: repo is empty.
-func (f *Forgejo) MainAsDefault(ctx context.Context, repo Repo) (bool, error) {
+func (f *Forgejo) MainAsDefault(ctx context.Context, repo kernel.Repo) (bool, error) {
 	body, err := f.projectsCall(ctx, http.MethodGet, "/api/v1/repos/"+repo.String(), nil, http.StatusOK)
 	if err != nil {
 		return false, err
@@ -423,7 +423,7 @@ func (f *Forgejo) MainAsDefault(ctx context.Context, repo Repo) (bool, error) {
 }
 
 // ProjectFileExists reports whether repo has path at ref.
-func (f *Forgejo) ProjectFileExists(ctx context.Context, repo Repo, ref, path string) (bool, error) {
+func (f *Forgejo) ProjectFileExists(ctx context.Context, repo kernel.Repo, ref, path string) (bool, error) {
 	_, err := f.projectsCall(ctx, http.MethodGet, "/api/v1/repos/"+repo.String()+"/contents/"+path+"?ref="+url.QueryEscape(ref), nil, http.StatusOK)
 	if errors.Is(err, kernel.ErrNotFound) {
 		return false, nil
@@ -543,7 +543,7 @@ func (f *Forgejo) AdminTokenNames(ctx context.Context, a AdminAuth, user string)
 // AdminMintToken revokes user's tokens named name and mints a fresh one
 // with scopes, limited to repos when given, as the site admin acting as
 // user.
-func (f *Forgejo) AdminMintToken(ctx context.Context, a AdminAuth, user, name string, scopes []string, repos []Repo) (string, error) {
+func (f *Forgejo) AdminMintToken(ctx context.Context, a AdminAuth, user, name string, scopes []string, repos []kernel.Repo) (string, error) {
 	call := f.adminCall(a)
 	tokens, err := GetPages[TokenRef](ctx, call, "/api/v1/users/"+url.PathEscape(user)+"/tokens?sudo="+url.QueryEscape(user)+"&")
 	if err != nil {
@@ -585,7 +585,7 @@ type PushMirror struct {
 }
 
 // PushMirrors are repo's push mirrors, each address without a login.
-func (f *Forgejo) PushMirrors(ctx context.Context, repo Repo) ([]PushMirror, error) {
+func (f *Forgejo) PushMirrors(ctx context.Context, repo kernel.Repo) ([]PushMirror, error) {
 	ms, err := GetPages[PushMirror](ctx, f.projectsCall, "/api/v1/repos/"+repo.String()+"/push_mirrors?")
 	for i := range ms {
 		u, err := url.Parse(ms[i].RemoteAddress)
@@ -603,20 +603,20 @@ func (f *Forgejo) PushMirrors(ctx context.Context, repo Repo) ([]PushMirror, err
 
 // AddPushMirror makes Forgejo push repo to address as username with
 // token on every commit and every 8 h.
-func (f *Forgejo) AddPushMirror(ctx context.Context, repo Repo, address, username, token string) error {
+func (f *Forgejo) AddPushMirror(ctx context.Context, repo kernel.Repo, address, username, token string) error {
 	_, err := f.projectsCall(ctx, http.MethodPost, "/api/v1/repos/"+repo.String()+"/push_mirrors", mustJSON(map[string]any{
 		"remote_address": address, "remote_username": username, "remote_password": token, "interval": "8h", "sync_on_commit": true}), anySuccess)
 	return err
 }
 
 // SyncPushMirrors makes Forgejo push repo to each of its push mirrors now.
-func (f *Forgejo) SyncPushMirrors(ctx context.Context, repo Repo) error {
+func (f *Forgejo) SyncPushMirrors(ctx context.Context, repo kernel.Repo) error {
 	_, err := f.projectsCall(ctx, http.MethodPost, "/api/v1/repos/"+repo.String()+"/push_mirrors-sync", nil, anySuccess)
 	return err
 }
 
 // ProjectRepoSize is repo's size in KiB as Forgejo counts it.
-func (f *Forgejo) ProjectRepoSize(ctx context.Context, repo Repo) (int64, error) {
+func (f *Forgejo) ProjectRepoSize(ctx context.Context, repo kernel.Repo) (int64, error) {
 	b, err := f.projectsCall(ctx, http.MethodGet, "/api/v1/repos/"+repo.String(), nil, http.StatusOK)
 	if err != nil {
 		return 0, err
@@ -630,7 +630,7 @@ func (f *Forgejo) ProjectRepoSize(ctx context.Context, repo Repo) (int64, error)
 
 // DeletePushMirror deletes repo's push mirror name; one already gone is
 // no error.
-func (f *Forgejo) DeletePushMirror(ctx context.Context, repo Repo, name string) error {
+func (f *Forgejo) DeletePushMirror(ctx context.Context, repo kernel.Repo, name string) error {
 	_, err := f.projectsCall(ctx, http.MethodDelete, "/api/v1/repos/"+repo.String()+"/push_mirrors/"+url.PathEscape(name), nil, anySuccess)
 	if errors.Is(err, kernel.ErrNotFound) {
 		return nil

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -20,7 +21,7 @@ func TestTheBoardShowsTheRoutines(t *testing.T) {
 		t.Fatal(err)
 	}
 	// the bump's last run filed t-1, open
-	if err := w.pg.CreateTask(ctx, factoryd.Task{ID: "t-1", Kind: "human", Status: "waiting-human", Repository: "sf/" + codeProject,
+	if err := w.pg.CreateTask(ctx, kernel.Task{ID: "t-1", Kind: "human", Status: "waiting-human", Repository: "sf/" + codeProject,
 		IssueNumber: 781, Source: factoryd.SourceRoutine, Objective: "Update the fixed versions"}); err != nil {
 		t.Fatal(err)
 	}

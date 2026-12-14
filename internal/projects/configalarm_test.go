@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -40,11 +41,11 @@ func policyRefuseInserts(t *testing.T, rig *policyRig, table, when string) (lift
 }
 
 func policyAlarm(rig *policyRig) *factoryd.ConfigAlarm {
-	return &factoryd.ConfigAlarm{Store: rig.store, Forgejo: rig.fj, Repo: factoryd.Repo{Owner: "sf", Name: "ai-software-factory-infra"}, Dir: "factory"}
+	return &factoryd.ConfigAlarm{Store: rig.store, Forgejo: rig.fj, Repo: kernel.Repo{Owner: "sf", Name: "ai-software-factory-infra"}, Dir: "factory"}
 }
 
 // policyConfigCard is the one open card of a refused commit.
-func policyConfigCard(t *testing.T, rig *policyRig) factoryd.Task {
+func policyConfigCard(t *testing.T, rig *policyRig) kernel.Task {
 	t.Helper()
 	cards, err := rig.store.ListTasksByStatus(context.Background(), "waiting-agent")
 	if err != nil || len(cards) != 1 {

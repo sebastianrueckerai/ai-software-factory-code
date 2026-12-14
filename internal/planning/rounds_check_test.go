@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // A plan whose round is done and whose outline still holds parts goes
@@ -19,7 +20,7 @@ func TestCriteriaPassStartsTheNextRound(t *testing.T) {
 		if got := w.roundsReplans(); !slices.Equal(got, []string{roundsRoundTwoStep}) {
 			t.Fatalf("pass %d: replan steps %q, want %q", pass, got, roundsRoundTwoStep)
 		}
-		if p := w.task("t-plan"); p.Status != "queued" || p.Usage != (factoryd.TaskUsage{}) || p.FinishedAt != nil {
+		if p := w.task("t-plan"); p.Status != "queued" || p.Usage != (kernel.TaskUsage{}) || p.FinishedAt != nil {
 			t.Fatalf("pass %d: plan %s with usage %+v, finished %v; want queued with none", pass, p.Status, p.Usage, p.FinishedAt)
 		}
 		if got := w.roundsReopens(); !slices.Equal(got, []string{"t-plan reopen "}) {
@@ -37,7 +38,7 @@ func TestCriteriaPassFollowsACardsSuccessor(t *testing.T) {
 	w := roundsDoneWorld(t)
 	w.roundsSet("t-links-api", "failed")
 	succ := factoryd.SuccessorID("t-links-api")
-	if err := w.pg.CreateSuccessor(context.Background(), "t-links-api", factoryd.Task{ID: succ, Kind: "agent", Track: "direct", Repository: repo, SHA: "abc123",
+	if err := w.pg.CreateSuccessor(context.Background(), "t-links-api", kernel.Task{ID: succ, Kind: "agent", Track: "direct", Repository: repo, SHA: "abc123",
 		Parent: "t-plan", Source: factoryd.SourceSuccessor, PlanKey: "links-api", PlanRevision: 1, IssueNumber: 21, Status: "running"}); err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +134,7 @@ func TestCriteriaPassWaitsForTheRoundAndThePlan(t *testing.T) {
 			w.roundsAsk(map[string]any{"origin": factoryd.ReplanPerson, "by": "sebastian", "revision": 1})
 		},
 		"the plan_closed row": func(w *world) {
-			if _, err := w.pg.Record(ctx, factoryd.Event{Repository: repo, TaskID: "t-plan", Kind: factoryd.EventPlanClosed, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd}); err != nil {
+			if _, err := w.pg.Record(ctx, kernel.Event{Repository: repo, TaskID: "t-plan", Kind: factoryd.EventPlanClosed, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd}); err != nil {
 				t.Fatal(err)
 			}
 		},

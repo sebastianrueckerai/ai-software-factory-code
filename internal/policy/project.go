@@ -182,7 +182,7 @@ func (t Tree) EnvelopeOf(repository string) Envelope {
 
 var quantity = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?(m|k|M|G|T|Ki|Mi|Gi|Ti)?$`)
 
-// Quantity reports whether q is a plain Kubernetes quantity (no exponent,
+// Quantity reports whether q is a plain Kubernetes Quantity (no exponent,
 // no sign).
 func Quantity(q string) bool { return quantity.MatchString(q) }
 

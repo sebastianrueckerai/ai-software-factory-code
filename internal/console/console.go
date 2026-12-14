@@ -25,6 +25,7 @@ import (
 	"golang.org/x/sync/singleflight"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -79,7 +80,7 @@ const (
 
 // Tasks is the task state the board reads.
 type Tasks interface {
-	Task(ctx context.Context, id string) (factoryd.Task, bool, error)
+	Task(ctx context.Context, id string) (kernel.Task, bool, error)
 	// TaskStatuses reads many cards' statuses at once, keyed by id: a
 	// card with no row gets no entry.
 	TaskStatuses(ctx context.Context, ids []string) (map[string]string, error)
@@ -87,7 +88,7 @@ type Tasks interface {
 	// in a final state; a card whose parent still runs gets no entry.
 	ParentEnds(ctx context.Context, ids []string) (map[string]time.Time, error)
 	// TaskByIssue is repository's card of issue number issue.
-	TaskByIssue(ctx context.Context, repository string, issue int64) (factoryd.Task, bool, error)
+	TaskByIssue(ctx context.Context, repository string, issue int64) (kernel.Task, bool, error)
 	// BoardTasks lists repository's open tasks, each with its latest
 	// escalation's reason.
 	BoardTasks(ctx context.Context, repository string) ([]factoryd.BoardTask, error)
@@ -108,11 +109,11 @@ type Tasks interface {
 	// order; a round's rows carry its number.
 	PlanProofs(ctx context.Context, id string) ([]factoryd.PlanProof, error)
 	// PlanCards are the cards plan task plan filed.
-	PlanCards(ctx context.Context, plan string) ([]factoryd.Task, error)
+	PlanCards(ctx context.Context, plan string) ([]kernel.Task, error)
 	// PlanDelivered says whether every card plan filed is delivered —
 	// done, merged or closed, or cut into a successor that is — and the
 	// first card that is not (factoryd.PlanDelivered).
-	PlanDelivered(ctx context.Context, plan string) (bool, factoryd.Task, error)
+	PlanDelivered(ctx context.Context, plan string) (bool, kernel.Task, error)
 	// PlanMerged says whether a card of plan holds an unreverted merge.
 	PlanMerged(ctx context.Context, plan string) (bool, error)
 	// PlanClosed says whether plan has its plan_closed row.
@@ -125,7 +126,7 @@ type Tasks interface {
 	Dependencies(ctx context.Context, id string) ([]factoryd.Dependency, error)
 	Dependents(ctx context.Context, id string) ([]factoryd.Dependency, error)
 	// RollCarries are the cards the requests of roll task id carry.
-	RollCarries(ctx context.Context, id string) ([]factoryd.Task, error)
+	RollCarries(ctx context.Context, id string) ([]kernel.Task, error)
 	// SetBrief stores task id's why line, summary and unchecked mark.
 	SetBrief(ctx context.Context, id, why, summary string, unchecked bool) error
 	// MarkChatFiled gives the card of repository's issue its chat
@@ -152,7 +153,7 @@ type Tasks interface {
 	// docs/roadmap.md item, open or done; false when none does. A closed or
 	// failed card of the issue refile (the `refile_of` field of its card block) does not
 	// hold it.
-	RoadmapHolder(ctx context.Context, repository string, item int, refile int64) (factoryd.Task, bool, error)
+	RoadmapHolder(ctx context.Context, repository string, item int, refile int64) (kernel.Task, bool, error)
 	// IntakeRefusals are the reasons the intake made no card for issue.
 	IntakeRefusals(ctx context.Context, repository string, issue int64) ([]factoryd.IntakeRefusal, error)
 	// ProjectImageParks are the parks of project's cards that wait for an
@@ -233,7 +234,7 @@ type Config struct {
 	// DeploymentHealth reads a Deployment of the project's namespaces
 	// (factoryd.DeploymentHealthText); its refusals are
 	// *factoryd.HealthRefusal.
-	DeploymentHealth func(ctx context.Context, p factoryd.Project, deployment, namespace string) (string, error)
+	DeploymentHealth func(ctx context.Context, p kernel.Project, deployment, namespace string) (string, error)
 	// ClusterFacts reads what the cluster did to a session of card taskID,
 	// or, with no session, the incidents between since and until
 	// (factoryd.ClusterFactsReader.Text), leaving out the session's last command
@@ -320,11 +321,11 @@ type Config struct {
 	// RetryRoll is the failed-roll card's retry (factoryd.RetryRoll): the
 	// failed roll requests of the card's repository go and the card's issue
 	// closes as factoryd's own.
-	RetryRoll func(ctx context.Context, card factoryd.Task) error
+	RetryRoll func(ctx context.Context, card kernel.Task) error
 	// RetryFollow is the follow failure card's Try again
 	// (factoryd.Runner.RetryFollow): a new attempt at the card's part, and
 	// the card's issue closes as factoryd's own.
-	RetryFollow func(ctx context.Context, card factoryd.Task) error
+	RetryFollow func(ctx context.Context, card kernel.Task) error
 	// Replan sends card taskID, or the plan it belongs to, back to the
 	// planner for by with comment saying why (factoryd's Runner.Replan),
 	// and answers the note for the person; a card or plan that takes no
@@ -349,20 +350,20 @@ type Config struct {
 	// (factoryd's Runner.RoomFacts): its record's, its agent-time cap, the
 	// floor of its next session and the project's money left this month.
 	// New refuses a Config without it.
-	RoomFacts func(ctx context.Context, t factoryd.Task) (factoryd.CaseFacts, error)
+	RoomFacts func(ctx context.Context, t kernel.Task) (factoryd.CaseFacts, error)
 	// InfraRepo is the infra repository (owner/name), where the new-project
 	// button files its pull request; InfraToken reads its pull requests
 	// (factoryd's forgejo-config token).
-	InfraRepo  factoryd.Repo
+	InfraRepo  kernel.Repo
 	InfraToken string
 	// ChatToken is p's chat token (factoryd.ChatUser's, Forgejo.Access's
 	// Chat): every Forgejo call of a wake goes out with it; "" or nil
 	// refuses the wake.
-	ChatToken func(p factoryd.Project) string
+	ChatToken func(p kernel.Project) string
 	// FileChatBudgetCard opens the human card of project p's chat task
 	// once its budget is spent (factoryd.ChatBudgetCards.File); nil files
 	// none.
-	FileChatBudgetCard func(ctx context.Context, p factoryd.Project, chat factoryd.Task) error
+	FileChatBudgetCard func(ctx context.Context, p kernel.Project, chat kernel.Task) error
 	// CheckChatBudgetCards closes the chat budget cards a raise lifted
 	// (factoryd.ChatBudgetCards.Check), so a raise closes its card with
 	// the press; nil leaves the close to factoryd's minute loop.
@@ -387,7 +388,7 @@ type Config struct {
 	// instead of at the loader's next pass; nil skips it.
 	PolicyReload func(ctx context.Context) error
 	// MainExists reports whether a project's repository has main.
-	MainExists func(ctx context.Context, repo factoryd.Repo) (bool, error)
+	MainExists func(ctx context.Context, repo kernel.Repo) (bool, error)
 	// ReconcileError is Registrar.ReconcileError: why the project's last
 	// reconcile failed, "" when it was clean.
 	ReconcileError func(name string) string
@@ -461,7 +462,7 @@ type Config struct {
 	// open ask on the card, e its analysis_attached row with the findings
 	// added (factoryd.PGStore.AttachAnalysis); nil: the
 	// attach_analysis tool says the factory records none.
-	AttachAnalysis func(ctx context.Context, taskID, found, recommendation string, e factoryd.Event) error
+	AttachAnalysis func(ctx context.Context, taskID, found, recommendation string, e kernel.Event) error
 	// OpenWakeReply opens the case of a wake turn's reply text on the chat's
 	// task and its first read (factoryd.Runner.OpenWakeReply); 0 when no
 	// read starts. ReadWakeReply ends a read with its outcome and says
@@ -504,12 +505,12 @@ type Config struct {
 	// AddCollaborator makes user a collaborator of repo with permission
 	// as the token registration keeps project repositories with
 	// (factoryd's Forgejo.AddProjectCollaborator): an invited member.
-	AddCollaborator func(ctx context.Context, repo factoryd.Repo, user, permission string) error
+	AddCollaborator func(ctx context.Context, repo kernel.Repo, user, permission string) error
 	// SetIssueDependency makes issue number of repo depend on issue
 	// dependency, or with remove no longer, as the bot, which keeps
 	// Forgejo's dependencies as it does a plan's; an issue already as asked
 	// is left alone (factoryd's Forgejo.SetIssueDependency).
-	SetIssueDependency func(ctx context.Context, repo factoryd.Repo, number, dependency int64, remove bool) error
+	SetIssueDependency func(ctx context.Context, repo kernel.Repo, number, dependency int64, remove bool) error
 	// Messengers carries the Telegram webhook (roadmap 145); nil and the
 	// console answers no /messengers route.
 	Messengers *Messengers

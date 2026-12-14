@@ -7,13 +7,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 func TestPGStorePlanDraftIsTheTasksOneRowAndAStoredRevisionDeletesIt(t *testing.T) {
 	ctx := context.Background()
 	w := newWorld(t)
-	w.create(factoryd.Task{ID: "t-plan", Status: "running", Kind: "agent", Repository: "sf/r", BudgetEUR: 1, Track: "plan", IssueNumber: 20})
+	w.create(kernel.Task{ID: "t-plan", Status: "running", Kind: "agent", Repository: "sf/r", BudgetEUR: 1, Track: "plan", IssueNumber: 20})
 	if _, ok, err := w.pg.PlanDraft(ctx, "t-plan"); err != nil || ok {
 		t.Fatalf("a draft before any filing: %v, %v", ok, err)
 	}

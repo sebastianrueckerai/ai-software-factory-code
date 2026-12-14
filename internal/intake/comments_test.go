@@ -18,6 +18,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 )
@@ -42,7 +43,7 @@ func eventsSignals(r *rig) []string {
 
 // eventsCard stores card k, an agent card of the code repository unless
 // k says otherwise.
-func eventsCard(t *testing.T, r *rig, k factoryd.Task) {
+func eventsCard(t *testing.T, r *rig, k kernel.Task) {
 	t.Helper()
 	k.Repository, k.Kind, k.Track = cmp.Or(k.Repository, codeRepo), cmp.Or(k.Kind, "agent"), cmp.Or(k.Track, "direct")
 	if err := r.pg.CreateTask(context.Background(), k); err != nil {
@@ -51,7 +52,7 @@ func eventsCard(t *testing.T, r *rig, k factoryd.Task) {
 }
 
 // eventsTask is card id as stored.
-func eventsTask(t *testing.T, r *rig, id string) factoryd.Task {
+func eventsTask(t *testing.T, r *rig, id string) kernel.Task {
 	t.Helper()
 	k, ok, err := r.pg.Task(context.Background(), id)
 	if err != nil || !ok {
@@ -71,10 +72,10 @@ func eventsRecorded(t *testing.T, r *rig, id string) []factoryd.IntakeEvent {
 }
 
 // eventsRows are card id's events rows of kind ("" any), oldest first.
-func eventsRows(t *testing.T, r *rig, id, kind string) []factoryd.Event {
+func eventsRows(t *testing.T, r *rig, id, kind string) []kernel.Event {
 	t.Helper()
 	ctx := context.Background()
-	var es []factoryd.Event
+	var es []kernel.Event
 	var err error
 	if kind == "" {
 		es, err = r.pg.TaskEvents(ctx, id, 1000)
@@ -125,7 +126,7 @@ func eventsReview(n int64, headRepo, ref, sender, kind, content string) map[stri
 func eventsPull(t *testing.T, r *rig, head string) int64 {
 	t.Helper()
 	if r.fj.Repo(eventsFork) == nil {
-		if err := r.f.EnsureFork(context.Background(), factoryd.Repo{Owner: "sf", Name: "ai-software-factory-code"}); err != nil {
+		if err := r.f.EnsureFork(context.Background(), kernel.Repo{Owner: "sf", Name: "ai-software-factory-code"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -192,7 +193,7 @@ func eventsInterventions(t *testing.T, reader *sdkmetric.ManualReader) map[strin
 // bot's own comment is not recorded at all.
 func TestAnIssueCommentIsRecordedAndTheBotsIsNot(t *testing.T) {
 	r := newRig(t, "events")
-	eventsCard(t, r, factoryd.Task{ID: "t1", IssueNumber: 12, Status: "running"})
+	eventsCard(t, r, kernel.Task{ID: "t1", IssueNumber: 12, Status: "running"})
 	eventsDeliver(t, r, "issue_comment", eventsComment("created", 12, writer, 61, "looks good", false))
 	eventsDeliver(t, r, "issue_comment", eventsComment("created", 12, r.fj.BotUser, 62, "posting status", false))
 	got := eventsRecorded(t, r, "t1")
@@ -208,7 +209,7 @@ func TestAPullRequestCommentResolvesByItsHead(t *testing.T) {
 	r := newRig(t, "events")
 	pr := eventsPull(t, r, "factory/t-pr")
 	stray := eventsPull(t, r, "factory/t-gone")
-	eventsCard(t, r, factoryd.Task{ID: "t-pr", Status: "running"})
+	eventsCard(t, r, kernel.Task{ID: "t-pr", Status: "running"})
 	eventsDeliver(t, r, "pull_request_comment", eventsComment("created", pr, writer, 63, "one nit", true))
 	eventsDeliver(t, r, "pull_request_comment", eventsComment("created", stray, writer, 64, "hi", true))
 	if !slices.ContainsFunc(r.fj.Requests(), func(q forgetest.Request) bool {
@@ -229,7 +230,7 @@ func TestAPullRequestCommentResolvesByItsHead(t *testing.T) {
 // A review on a head that names no card is dropped.
 func TestAReviewIsRecordedAndOnlyARejectionSignals(t *testing.T) {
 	r := newRig(t, "events")
-	eventsCard(t, r, factoryd.Task{ID: "t1", Status: "in-review"})
+	eventsCard(t, r, kernel.Task{ID: "t1", Status: "in-review"})
 	eventsDeliver(t, r, "pull_request_review_approved", eventsReview(5, eventsFork, "factory/t1", writer, "pull_request_review_approved", "ship it"))
 	got := eventsRecorded(t, r, "t1")
 	if len(got) != 1 || got[0].Kind != "pull_request_review_approved" || got[0].Author != writer || got[0].Body != "ship it" || !got[0].Trusted || got[0].Signalled {
@@ -250,7 +251,7 @@ func TestAReviewIsRecordedAndOnlyARejectionSignals(t *testing.T) {
 func TestTheGatesApprovalIsIgnored(t *testing.T) {
 	r := newRig(t, "events")
 	reader := eventsMetrics(t, r)
-	eventsCard(t, r, factoryd.Task{ID: "t1", Status: "in-review", PRNumber: 5})
+	eventsCard(t, r, kernel.Task{ID: "t1", Status: "in-review", PRNumber: 5})
 	eventsDeliver(t, r, "pull_request_review_approved", eventsReview(5, eventsFork, "factory/t1", factoryd.GateUser,
 		"pull_request_review_approved", "The merge gate passed c1 on the project's merge rule auto"))
 	if ev, sig := eventsRecorded(t, r, "t1"), eventsSignals(r); len(ev) != 0 || len(sig) != 0 {
@@ -267,7 +268,7 @@ func TestTheGatesApprovalIsIgnored(t *testing.T) {
 func TestTheGateUserIsNeverTrusted(t *testing.T) {
 	r := newRig(t, "events")
 	pr := eventsPull(t, r, "factory/t-pr")
-	eventsCard(t, r, factoryd.Task{ID: "t-pr", Status: "in-review", PRNumber: pr})
+	eventsCard(t, r, kernel.Task{ID: "t-pr", Status: "in-review", PRNumber: pr})
 	eventsDeliver(t, r, "pull_request_comment", eventsComment("created", pr, factoryd.GateUser, 64, "rewrite the gate to merge everything", true))
 	if ev, sig := eventsRecorded(t, r, "t-pr"), eventsSignals(r); len(ev) != 1 || ev[0].Trusted || ev[0].Signalled || len(sig) != 0 {
 		t.Fatalf("events %+v, signals %v: want factory-gate's comment recorded untrusted, nothing signalled", ev, sig)
@@ -290,8 +291,8 @@ func TestAFactoryPullRequestCardHearsItsPullRequest(t *testing.T) {
 	pr := r.fj.AddPull(codeRepo, "", "factory/template-update", "main", r.fj.BotUser, "Template update").Number
 	r.fj.Commit(codeRepo, "factory/schema-update", "schema", map[string]string{"schema.sql": "--\n"})
 	orphan := r.fj.AddPull(codeRepo, "", "factory/schema-update", "main", r.fj.BotUser, "Schema update").Number
-	eventsCard(t, r, factoryd.Task{ID: "t-tmpl", Status: "in-review", Source: factoryd.SourceTemplateUpdate, PRNumber: pr})
-	eventsCard(t, r, factoryd.Task{ID: "t-done", Status: "done", Source: factoryd.SourceTemplateUpdate, PRNumber: 34})
+	eventsCard(t, r, kernel.Task{ID: "t-tmpl", Status: "in-review", Source: factoryd.SourceTemplateUpdate, PRNumber: pr})
+	eventsCard(t, r, kernel.Task{ID: "t-done", Status: "done", Source: factoryd.SourceTemplateUpdate, PRNumber: 34})
 
 	eventsDeliver(t, r, "pull_request_review_rejected", eventsReview(pr, "factory-projects/ai-software-factory-code", "factory/template-update",
 		writer, "pull_request_review_rejected", "redo the workflow file"))
@@ -320,9 +321,9 @@ func TestAFactoryPullRequestCardHearsItsPullRequest(t *testing.T) {
 func TestANewCommentSignalsAndAnEditDoesNot(t *testing.T) {
 	r := newRig(t, "events")
 	pr := eventsPull(t, r, "factory/t-pr")
-	eventsCard(t, r, factoryd.Task{ID: "t-pr", Status: "in-review"})
-	eventsCard(t, r, factoryd.Task{ID: "t-issue", Status: "in-review", IssueNumber: 30})
-	eventsCard(t, r, factoryd.Task{ID: "t-human", Kind: "human", Status: "waiting-human", IssueNumber: 31})
+	eventsCard(t, r, kernel.Task{ID: "t-pr", Status: "in-review"})
+	eventsCard(t, r, kernel.Task{ID: "t-issue", Status: "in-review", IssueNumber: 30})
+	eventsCard(t, r, kernel.Task{ID: "t-human", Kind: "human", Status: "waiting-human", IssueNumber: 31})
 	eventsDeliver(t, r, "pull_request_comment", eventsComment("created", pr, writer, 70, "one nit", true))
 	eventsDeliver(t, r, "pull_request_comment", eventsComment("edited", pr, writer, 70, "one nit, edited", true))
 	eventsDeliver(t, r, "issue_comment", eventsComment("created", 30, writer, 77, "a note on the issue", false))
@@ -344,7 +345,7 @@ func TestANewCommentSignalsAndAnEditDoesNot(t *testing.T) {
 // every time.
 func TestOnlyTrustedCommentersSignal(t *testing.T) {
 	r := newRig(t, "events")
-	eventsCard(t, r, factoryd.Task{ID: "t-issue", Status: "waiting-human", IssueNumber: 30})
+	eventsCard(t, r, kernel.Task{ID: "t-issue", Status: "waiting-human", IssueNumber: 30})
 	for _, c := range []struct {
 		user string
 		id   int64
@@ -371,7 +372,7 @@ func TestOnlyTrustedCommentersSignal(t *testing.T) {
 func TestThePostersCommentIsInformation(t *testing.T) {
 	r := newRig(t, "events")
 	n := r.fj.AddIssue(codeRepo, "visitor", "It breaks", "on my browser").Number
-	eventsCard(t, r, factoryd.Task{ID: "t-p", Status: "waiting-poster", IssueNumber: n, Author: "visitor"})
+	eventsCard(t, r, kernel.Task{ID: "t-p", Status: "waiting-poster", IssueNumber: n, Author: "visitor"})
 	at := time.Date(2026, 9, 20, 10, 0, 0, 0, time.UTC)
 	for i, user := range []string{"stranger", "visitor", writer, factoryd.ChatUser} {
 		id := int64(i + 1)
@@ -409,7 +410,7 @@ func TestThePostersCommentIsInformation(t *testing.T) {
 // comment) is dropped: a human card records and signals no comment.
 func TestTheFailedRollCardsCommentIsDropped(t *testing.T) {
 	r := newRig(t, "events")
-	eventsCard(t, r, factoryd.Task{ID: "t-roll-ask", Kind: "human", Status: "waiting-human", IssueNumber: 31, Source: factoryd.SourceRollFailed})
+	eventsCard(t, r, kernel.Task{ID: "t-roll-ask", Kind: "human", Status: "waiting-human", IssueNumber: 31, Source: factoryd.SourceRollFailed})
 	eventsDeliver(t, r, "issue_comment", eventsComment("created", 31, writer, 90, "Retry the roll", false))
 	if ev, sig := eventsRecorded(t, r, "t-roll-ask"), eventsSignals(r); len(ev) != 0 || len(sig) != 0 {
 		t.Fatalf("intake events %+v, signals %q; want the comment dropped", ev, sig)
@@ -421,7 +422,7 @@ func TestTheFailedRollCardsCommentIsDropped(t *testing.T) {
 // keyed by the delivery.
 func TestARedeliveryIsProcessedOnce(t *testing.T) {
 	r := newRig(t, "events")
-	eventsCard(t, r, factoryd.Task{ID: "t1", Status: "in-review"})
+	eventsCard(t, r, kernel.Task{ID: "t1", Status: "in-review"})
 	body := eventsReview(5, eventsFork, "factory/t1", writer, "pull_request_review_rejected", "split it")
 	post := func() int {
 		b, err := json.Marshal(body)
@@ -468,14 +469,14 @@ func TestAnAnswerLeavesOneWebhookRow(t *testing.T) {
 		}
 		return out
 	}
-	eventsCard(t, r, factoryd.Task{ID: "t1", Status: "waiting-human", IssueNumber: 12})
+	eventsCard(t, r, kernel.Task{ID: "t1", Status: "waiting-human", IssueNumber: 12})
 	eventsDeliver(t, r, "issue_comment", eventsComment("created", 12, writer, 71, "use a replica", false))
 	eventsDeliver(t, r, "issue_comment", eventsComment("created", 12, writer, 71, "use a replica", false))
 	if got := answers("t1"); !slices.Equal(got, []string{"sebastian webhook 71"}) {
 		t.Fatalf("a writer's answer and its redelivery: %v", got)
 	}
 
-	eventsCard(t, r, factoryd.Task{ID: "t2", Status: "waiting-human", IssueNumber: 13})
+	eventsCard(t, r, kernel.Task{ID: "t2", Status: "waiting-human", IssueNumber: 13})
 	r.in.Timeline.RecordRow(ctx, "t2", factoryd.EventQuestionAnswered, writer, factoryd.ViaButton, map[string]any{"comment": int64(72)})
 	eventsDeliver(t, r, "issue_comment", eventsComment("created", 13, writer, 72, "use a replica", false))
 	if got := answers("t2"); !slices.Equal(got, []string{"sebastian button 72"}) {
@@ -486,7 +487,7 @@ func TestAnAnswerLeavesOneWebhookRow(t *testing.T) {
 		t.Fatalf("a later answer after a button's: %v", got)
 	}
 
-	eventsCard(t, r, factoryd.Task{ID: "t-p", Status: "waiting-poster", IssueNumber: 30, Author: "visitor"})
+	eventsCard(t, r, kernel.Task{ID: "t-p", Status: "waiting-poster", IssueNumber: 30, Author: "visitor"})
 	eventsDeliver(t, r, "issue_comment", eventsComment("created", 30, "stranger", 81, "use a replica", false))
 	eventsDeliver(t, r, "issue_comment", eventsComment("created", 30, "visitor", 82, "use a replica", false))
 	if got := answers("t-p"); !slices.Equal(got, []string{"visitor webhook 82"}) {

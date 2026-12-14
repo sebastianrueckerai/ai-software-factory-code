@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 )
@@ -202,7 +203,7 @@ func (c *Console) opened(ctx context.Context, r *http.Request, v *boardView, bt 
 	if i := slices.IndexFunc(o.Face.Marks, func(m fine) bool { return m.Words == "stale" }); i >= 0 && k.StaleText != "" {
 		o.Face.Marks[i].Words += escaped(", " + k.StaleText)
 	}
-	if k.PRURL != "" && k.Status != "merged" && !factoryd.Final(k.Status) {
+	if k.PRURL != "" && k.Status != "merged" && !kernel.Final(k.Status) {
 		o.PR, o.PRNumber = k.PRURL, k.PRNumber
 	}
 	o.Summary = c.linkRefs(ctx, v, k.Repository, k.Summary)
@@ -462,7 +463,7 @@ func (c *Console) opened(ctx context.Context, r *http.Request, v *boardView, bt 
 // holds says card t holds a case at the human that its row of Needs you
 // shows (factoryd.ShowsCases, through the cases cs read for it). The
 // board, a card's swap and its opened card read it alike.
-func (cs caseSet) holds(t factoryd.Task) bool { return len(cs.byCard[t.ID]) > 0 }
+func (cs caseSet) holds(t kernel.Task) bool { return len(cs.byCard[t.ID]) > 0 }
 
 // askOf is the ask block of face on card k: the question and its why in
 // the factory's words with their terms marked into seen, and the story,
@@ -590,7 +591,7 @@ func (c *Console) answersOf(ctx context.Context, v *boardView, k card, ask strin
 // opens with their defaults, named as its press posts them and with ids
 // under scope. A room's fields open on the card's room facts, the facts
 // Act weighs its press on, with the readout of their defaults.
-func (c *Console) answerOf(ctx context.Context, v *boardView, k card, scope, key string, a factoryd.Answer, f factoryd.Facts, press presser, said factoryd.Moments, seen map[string]int) answerView {
+func (c *Console) answerOf(ctx context.Context, v *boardView, k card, scope, key string, a factoryd.Answer, f factoryd.Facts, press presser, said kernel.Moments, seen map[string]int) answerView {
 	// a writer's words reach a label, an effect and a field: each shows
 	// masked, as the face's own texts do
 	clean := func(s string) string { return sanitize.Outbound(scrubText(s), v.policy.Document.LinkHosts) }
@@ -808,13 +809,13 @@ func casePress(v *boardView, k card, row caseRow, a factoryd.Answer, key string)
 // pinMerge names on human card t's Merge it the head of its pull request,
 // read as a, and has the press post that head, so the merge takes the head
 // the human read. A head that cannot be read offers no Merge it.
-func (c *Console) pinMerge(ctx context.Context, a actor, t factoryd.Task, answers []answerView) {
+func (c *Console) pinMerge(ctx context.Context, a actor, t kernel.Task, answers []answerView) {
 	key := factoryd.Answer{Value: factoryd.ActApproveMerge}.Key()
 	i := slices.IndexFunc(answers, func(v answerView) bool { return v.Action == key && v.Press != nil })
 	if i < 0 {
 		return
 	}
-	repo, err := factoryd.SplitRepo(t.Repository)
+	repo, err := kernel.SplitRepo(t.Repository)
 	head := ""
 	if err == nil {
 		head, err = c.pullHead(ctx, a.s, repo, t.PRNumber)
@@ -984,7 +985,7 @@ func (c *Console) planFoldOf(ctx context.Context, v *boardView, k card, p *facto
 		if ref.Issue > 0 {
 			row.Title = c.linkRefs(ctx, v, k.Repository, fmt.Sprintf("#%d", ref.Issue))
 		}
-		if factoryd.Final(ref.State) || ref.State == "merged" {
+		if kernel.Final(ref.State) || ref.State == "merged" {
 			ended++
 		}
 		f.Cards = append(f.Cards, row)
@@ -1044,7 +1045,7 @@ func moreHint(more []answerView) string {
 // card runs none, and an ended card no more.
 func sessionsHint(k card, s []sessionFold) string {
 	switch {
-	case len(s) == 0 && (k.Kind == "human" || factoryd.Final(k.Status)):
+	case len(s) == 0 && (k.Kind == "human" || kernel.Final(k.Status)):
 		return "no session"
 	case len(s) == 0:
 		return "no session yet"

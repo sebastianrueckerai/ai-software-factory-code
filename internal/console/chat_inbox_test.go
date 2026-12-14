@@ -13,13 +13,14 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // failedPoke is the inbox's row of card id, issue n, failed on its
 // checks, as the Poker writes it.
 func failedPoke(id string, n int64) factoryd.ChatMessage {
-	m, _ := factoryd.PokeOf(factoryd.Event{Kind: factoryd.EventTaskEnded, TaskID: id, Detail: map[string]any{"state": "failed", "reason": "checks: the checks failed on c1."}},
-		factoryd.Task{ID: id, Kind: "agent", IssueNumber: n}, factoryd.Task{})
+	m, _ := factoryd.PokeOf(kernel.Event{Kind: factoryd.EventTaskEnded, TaskID: id, Detail: map[string]any{"state": "failed", "reason": "checks: the checks failed on c1."}},
+		kernel.Task{ID: id, Kind: "agent", IssueNumber: n}, kernel.Task{})
 	return m
 }
 
@@ -156,13 +157,13 @@ func TestChatInboxAskStandsPastAPoke(t *testing.T) {
 // comment after it leaves it open with its buttons, and the badge counts it once. A human's
 // press settles it, and so does the first event that moves the card on.
 func TestChatInboxChoicePokeStandsUntilItsCardMovesOn(t *testing.T) {
-	moved := func(kind, actor string, min int) *factoryd.Event {
-		return &factoryd.Event{Kind: kind, Actor: actor, At: at.Add(time.Duration(min) * time.Minute)}
+	moved := func(kind, actor string, min int) *kernel.Event {
+		return &kernel.Event{Kind: kind, Actor: actor, At: at.Add(time.Duration(min) * time.Minute)}
 	}
 	for _, c := range []struct {
 		name   string
-		move   *factoryd.Event // nil and no parent: the human presses Not now at 09:50
-		parent int             // minutes after 09:30 the card's parent ends, 0: no parent
+		move   *kernel.Event // nil and no parent: the human presses Not now at 09:50
+		parent int           // minutes after 09:30 the card's parent ends, 0: no parent
 		reason string
 	}{
 		{"a press of Not now", nil, 0, "answered by sebastian · 09:50"},
@@ -176,25 +177,25 @@ func TestChatInboxChoicePokeStandsUntilItsCardMovesOn(t *testing.T) {
 		ck, s := r.loggedIn(t)
 		ctx := t.Context()
 		r.tasks.mu.Lock()
-		r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-f", Kind: "agent", Status: "failed",
+		r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-f", Kind: "agent", Status: "failed",
 			Repository: "sf/code", IssueNumber: 21}})
 		if c.parent > 0 {
 			r.tasks.tasks[len(r.tasks.tasks)-1].Parent = "t-p"
-			r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-p", Kind: "agent", Status: "running",
+			r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-p", Kind: "agent", Status: "running",
 				Repository: "sf/code", IssueNumber: 20}})
 		}
 		r.tasks.mu.Unlock()
-		record := func(e factoryd.Event) {
+		record := func(e kernel.Event) {
 			t.Helper()
 			e.Repository, e.TaskID = "sf/code", "t-f"
 			if _, err := r.events.Record(ctx, e); err != nil {
 				t.Fatal(err)
 			}
 		}
-		record(factoryd.Event{Kind: factoryd.EventTaskStatus, Actor: factoryd.FactoryDecider, At: at})
-		record(factoryd.Event{Kind: factoryd.EventTaskEnded, Actor: factoryd.FactoryDecider, At: at})
+		record(kernel.Event{Kind: factoryd.EventTaskStatus, Actor: factoryd.FactoryDecider, At: at})
+		record(kernel.Event{Kind: factoryd.EventTaskEnded, Actor: factoryd.FactoryDecider, At: at})
 		ids := inboxRows(t, chat, "sebastian", poke("#21 started.", "t-f"), failedPoke("t-f", 21))
-		record(factoryd.Event{Kind: factoryd.EventCardCommented, Actor: "sebastian", At: at.Add(5 * time.Minute)})
+		record(kernel.Event{Kind: factoryd.EventCardCommented, Actor: "sebastian", At: at.Add(5 * time.Minute)})
 		inbox, err := chat.EnsureInbox(ctx, "sf/code", "sebastian")
 		if err != nil {
 			t.Fatal(err)
@@ -255,11 +256,11 @@ func TestChoiceSettleTakesTheParentsEnd(t *testing.T) {
 	born := time.Date(2026, 11, 9, 20, 0, 0, 0, time.UTC)
 	m := failedPoke("t-f", 21)
 	m.At = born
-	moved := []factoryd.Event{{ID: 7, Kind: factoryd.EventCardRetried, Actor: "anna", At: born.Add(10 * time.Minute)}}
+	moved := []kernel.Event{{ID: 7, Kind: factoryd.EventCardRetried, Actor: "anna", At: born.Add(10 * time.Minute)}}
 	for _, c := range []struct {
 		name    string
 		pressed time.Duration // after the row's birth, 0: no press
-		events  []factoryd.Event
+		events  []kernel.Event
 		parent  time.Duration // after the row's birth, 0: the parent runs
 		want    string
 	}{
@@ -337,7 +338,7 @@ func TestChatInboxFiltersByQuery(t *testing.T) {
 func TestChatInboxPagesWithBefore(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	r.tasks.mu.Lock()
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-f", Kind: "agent", Status: "failed",
+	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-f", Kind: "agent", Status: "failed",
 		Repository: "sf/code", IssueNumber: 21}})
 	r.tasks.mu.Unlock()
 	failed := inboxRows(t, chat, "sebastian", failedPoke("t-f", 21))[0]
@@ -400,7 +401,7 @@ func TestChatInboxNamesSettledReasons(t *testing.T) {
 	ids := inboxRows(t, chat, "sebastian",
 		escalation("#13 needs you: Use a replica?", "t-e"),
 		escalation("#11 needs you: rebase?", "t-r"))
-	if _, err := r.events.Record(t.Context(), factoryd.Event{Repository: "sf/code", TaskID: "t-e", Kind: factoryd.EventQuestionAnswered,
+	if _, err := r.events.Record(t.Context(), kernel.Event{Repository: "sf/code", TaskID: "t-e", Kind: factoryd.EventQuestionAnswered,
 		Actor: "sebastian", Via: factoryd.ViaButton, At: at.Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
@@ -416,12 +417,12 @@ func TestChatInboxNamesSettledReasons(t *testing.T) {
 // monitor's ask on that card moves on.
 func TestChatAskFactsReadAnEndedCardsNewestRows(t *testing.T) {
 	r, _, _ := newChatRig(t)
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-d", Kind: "agent", Status: "done", Repository: "sf/code", IssueNumber: 17}})
+	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-d", Kind: "agent", Status: "done", Repository: "sf/code", IssueNumber: 17}})
 	var rows []factoryd.ChatMessage
 	asks := map[string]string{"issue_open_after_end": "This card ended, and its issue is still open. Close the issue?", "checkin_cut": "This card's last session went unjudged because its check ended early."}
 	for i, flag := range []string{"issue_open_after_end", "checkin_cut"} {
 		question := asks[flag]
-		if _, err := r.events.Record(t.Context(), factoryd.Event{Repository: "sf/code", TaskID: "t-d", Kind: factoryd.EventQuestionAsked, Actor: factoryd.FactoryDecider,
+		if _, err := r.events.Record(t.Context(), kernel.Event{Repository: "sf/code", TaskID: "t-d", Kind: factoryd.EventQuestionAsked, Actor: factoryd.FactoryDecider,
 			Via: factoryd.ViaFactoryd, At: at, Detail: map[string]any{"question": question, "case_id": float64(21 + i), "case_kind": string(factoryd.CaseMonitorFlag), "flag": flag}}); err != nil {
 			t.Fatal(err)
 		}

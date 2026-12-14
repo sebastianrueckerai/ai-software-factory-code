@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // A reader behind by more than a page reads forward from the last id it holds: the rows come
@@ -14,13 +15,13 @@ import (
 func TestAReaderPagesForwardAndRowsKeepCardsAndMoments(t *testing.T) {
 	s := chatStoreOf(t, "chat")
 	ctx := context.Background()
-	moment := factoryd.Moment{At: time.Date(2026, 12, 10, 7, 0, 0, 0, time.UTC), Layout: factoryd.LayoutClock}
+	moment := kernel.Moment{At: time.Date(2026, 12, 10, 7, 0, 0, 0, time.UTC), Layout: kernel.LayoutClock}
 	var ids []int64
 	for i, text := range []string{"one", "two", "three"} {
 		m := factoryd.ChatMessage{Role: "user", Content: text, Conversation: 1}
 		if i == 1 {
 			m.Cards = []string{"t-1", "t-2"}
-			m.Moments = factoryd.Moments{moment}
+			m.Moments = kernel.Moments{moment}
 		}
 		id, err := s.AddChatMessage(ctx, "sf/code", "anna", m)
 		if err != nil {

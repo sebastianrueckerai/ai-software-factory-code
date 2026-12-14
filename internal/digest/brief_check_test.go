@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // briefBriefRefs is a project with cards #2100 and #2101, the document
@@ -293,18 +294,18 @@ func TestTheDoorFilesAnUncheckedBriefOnItsThirdTry(t *testing.T) {
 
 func TestTheJobOfABriefFollowsItsSourceAndKind(t *testing.T) {
 	for _, tc := range []struct {
-		t    factoryd.Task
+		t    kernel.Task
 		want factoryd.BriefJob
 	}{
-		{factoryd.Task{Source: factoryd.SourceWebhook}, factoryd.BriefHumanIssue},
-		{factoryd.Task{Source: factoryd.SourceAPI}, factoryd.BriefHumanIssue},
-		{factoryd.Task{Source: factoryd.SourceWebhook, Author: "sebastian", ChatFiled: true}, factoryd.BriefWork},
-		{factoryd.Task{Source: factoryd.SourceWebhook, Author: "sebastian", ChatFiled: true, Kind: "human"}, factoryd.BriefAsk},
-		{factoryd.Task{Source: factoryd.SourceWebhook, Author: "sebastian"}, factoryd.BriefHumanIssue},
-		{factoryd.Task{Source: factoryd.SourceWebhook, Kind: "human"}, factoryd.BriefHumanIssue},
-		{factoryd.Task{Source: factoryd.SourcePlan, Kind: "human"}, factoryd.BriefAsk},
-		{factoryd.Task{Source: factoryd.SourcePlan}, factoryd.BriefWork},
-		{factoryd.Task{Source: factoryd.SourceRoll}, factoryd.BriefWork},
+		{kernel.Task{Source: factoryd.SourceWebhook}, factoryd.BriefHumanIssue},
+		{kernel.Task{Source: factoryd.SourceAPI}, factoryd.BriefHumanIssue},
+		{kernel.Task{Source: factoryd.SourceWebhook, Author: "sebastian", ChatFiled: true}, factoryd.BriefWork},
+		{kernel.Task{Source: factoryd.SourceWebhook, Author: "sebastian", ChatFiled: true, Kind: "human"}, factoryd.BriefAsk},
+		{kernel.Task{Source: factoryd.SourceWebhook, Author: "sebastian"}, factoryd.BriefHumanIssue},
+		{kernel.Task{Source: factoryd.SourceWebhook, Kind: "human"}, factoryd.BriefHumanIssue},
+		{kernel.Task{Source: factoryd.SourcePlan, Kind: "human"}, factoryd.BriefAsk},
+		{kernel.Task{Source: factoryd.SourcePlan}, factoryd.BriefWork},
+		{kernel.Task{Source: factoryd.SourceRoll}, factoryd.BriefWork},
 	} {
 		if got := factoryd.BriefJobOf(tc.t); got != tc.want {
 			t.Errorf("BriefJobOf(%s, %s) = %d, want %d", tc.t.Source, tc.t.Kind, got, tc.want)

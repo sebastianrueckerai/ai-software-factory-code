@@ -12,13 +12,14 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 const casesProject = "ai-software-factory-code"
 
 func seatCases(r *rig) {
-	r.tasks.set("the agent asks?", factoryd.Task{ID: "t-a", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 21, Objective: "Card A"},
-		factoryd.Task{ID: "t-b", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 22, Objective: "Card B"})
+	r.tasks.set("the agent asks?", kernel.Task{ID: "t-a", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 21, Objective: "Card A"},
+		kernel.Task{ID: "t-b", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 22, Objective: "Card B"})
 	opened := time.Now().Add(-3 * time.Hour)
 	at := func(id int64, task, problem string, d time.Duration) factoryd.Case {
 		return factoryd.Case{ID: id, TaskID: task, Kind: factoryd.CaseOther, Status: factoryd.CaseAtHuman, Problem: problem, OpenedAt: opened.Add(d)}
@@ -194,11 +195,11 @@ func TestAnswerFormsSitOnTheLiveAsksCaseOnly(t *testing.T) {
 func TestBoardReadMakesOneCaseReadAndNoDigest(t *testing.T) {
 	r := newRig(t)
 	r.approvals.rows = nil
-	var tasks []factoryd.Task
+	var tasks []kernel.Task
 	r.openCases = map[string][]factoryd.Case{}
 	for i := range 10 {
 		id := "t-" + string(rune('a'+i))
-		tasks = append(tasks, factoryd.Task{ID: id, Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: int64(30 + i)})
+		tasks = append(tasks, kernel.Task{ID: id, Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: int64(30 + i)})
 		r.openCases[id] = []factoryd.Case{{ID: int64(2*i + 1), TaskID: id, Kind: factoryd.CaseOther, Status: factoryd.CaseAtHuman, Problem: "p"},
 			{ID: int64(2*i + 2), TaskID: id, Kind: factoryd.CaseOther, Status: factoryd.CaseAtHuman, Problem: "q"}}
 	}
@@ -223,8 +224,8 @@ func TestBoardReadMakesOneCaseReadAndNoDigest(t *testing.T) {
 // answer is the opened card's, once.
 func TestACardWithACaseCountsOnceAndShowsOnce(t *testing.T) {
 	r := newRig(t)
-	r.tasks.set("", factoryd.Task{ID: "t-mc", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 8, PRNumber: 10, BudgetEUR: 2},
-		factoryd.Task{ID: "t-run", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 9, BudgetEUR: 2})
+	r.tasks.set("", kernel.Task{ID: "t-mc", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 8, PRNumber: 10, BudgetEUR: 2},
+		kernel.Task{ID: "t-run", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 9, BudgetEUR: 2})
 	ap := factoryd.ApprovalRequest{ID: 61, Kind: factoryd.ApprovalMerge, TaskID: "t-mc", Project: "sf/code",
 		PRNumber: 10, Status: "pending", Spec: json.RawMessage(`{"risk_class":"normal","head_sha":"h1"}`)}
 	r.approvals.rows = append(r.approvals.rows, ap)
@@ -357,7 +358,7 @@ func TestCaseRowsHaveTheirOwnPlace(t *testing.T) {
 	ck, _ := r.loggedIn(t)
 	row := getAs(r, ck, "/cards/t-a", false).Body.String()
 	r.openCases = nil
-	r.tasks.set("the agent asks?", factoryd.Task{ID: "t-a", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 21, Objective: "Card A"})
+	r.tasks.set("the agent asks?", kernel.Task{ID: "t-a", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 21, Objective: "Card A"})
 	r.openCases = map[string][]factoryd.Case{}
 	face := getAs(r, ck, "/cards/t-a", false).Body.String()
 	place := regexp.MustCompile(`data-place="([^"]*)"`)
@@ -376,7 +377,7 @@ func TestCaseRowsHaveTheirOwnPlace(t *testing.T) {
 // asked on another comment carries none.
 func TestAnswerFormsNeedTheQuestionsComment(t *testing.T) {
 	r := newRig(t)
-	r.tasks.tasks = []factoryd.BoardTask{{Task: factoryd.Task{ID: "t-a", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 21, Objective: "Card A"},
+	r.tasks.tasks = []factoryd.BoardTask{{Task: kernel.Task{ID: "t-a", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 21, Objective: "Card A"},
 		Escalation: "the agent asks", QuestionComment: 42, Question: &factoryd.HumanQuestion{Ask: "Which?"}}}
 	r.openCases = map[string][]factoryd.Case{"t-a": {{ID: 1, TaskID: "t-a", Kind: factoryd.CaseOther, Status: factoryd.CaseAtHuman, Problem: "Which?", CommentID: 41,
 		Facts: roomyFacts(nil)}}}
@@ -508,7 +509,7 @@ func TestCaseFaceShowsTheEditMasked(t *testing.T) {
 // request the end has not reached yet has no row of its own.
 func TestAnEndedCardsMergeRequestHasNoRowOfItsOwn(t *testing.T) {
 	r := newRig(t)
-	r.tasks.set("", factoryd.Task{ID: "t-done", Kind: "agent", Status: "done", Repository: "sf/code", IssueNumber: 8, PRNumber: 10})
+	r.tasks.set("", kernel.Task{ID: "t-done", Kind: "agent", Status: "done", Repository: "sf/code", IssueNumber: 8, PRNumber: 10})
 	r.approvals.rows = append(r.approvals.rows, factoryd.ApprovalRequest{ID: 62, Kind: factoryd.ApprovalMerge, TaskID: "t-done", Project: "sf/code",
 		PRNumber: 10, Status: "pending", Spec: json.RawMessage(`{"risk_class":"normal"}`)})
 	r.openCases = map[string][]factoryd.Case{"t-done": {{ID: 6, TaskID: "t-done", Kind: factoryd.CaseMonitorFlag, Status: factoryd.CaseAtHuman, Problem: "flag"}}}
@@ -522,7 +523,7 @@ func TestAnEndedCardsMergeRequestHasNoRowOfItsOwn(t *testing.T) {
 // flag's ask, and its opened card offers the flag's three answers.
 func TestAnEndedCardsOpenIssueStandsInNeedsYou(t *testing.T) {
 	r := newRig(t)
-	r.tasks.set("", factoryd.Task{ID: "t-end", Kind: "agent", Status: "failed", Repository: "sf/code", IssueNumber: 8, BudgetEUR: 2})
+	r.tasks.set("", kernel.Task{ID: "t-end", Kind: "agent", Status: "failed", Repository: "sf/code", IssueNumber: 8, BudgetEUR: 2})
 	r.openCases = map[string][]factoryd.Case{"t-end": {{ID: 6, TaskID: "t-end", Kind: factoryd.CaseMonitorFlag, Status: factoryd.CaseAtHuman,
 		StateKey: "issue_open_after_end|", Facts: map[string]any{"flag": "issue_open_after_end"}}}}
 	ck, _ := r.loggedIn(t)
@@ -541,7 +542,7 @@ func TestAnEndedCardsOpenIssueStandsInNeedsYou(t *testing.T) {
 // one in view, the merge first, oldest, the flag under its own number.
 func TestAnApprovalShowsOnlyUnderItsOwnCase(t *testing.T) {
 	r := newRig(t)
-	r.tasks.set("", factoryd.Task{ID: "t-mc", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 8, PRNumber: 10, BudgetEUR: 2})
+	r.tasks.set("", kernel.Task{ID: "t-mc", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 8, PRNumber: 10, BudgetEUR: 2})
 	r.approvals.rows = append(r.approvals.rows, factoryd.ApprovalRequest{ID: 61, Kind: factoryd.ApprovalMerge, TaskID: "t-mc", Project: "sf/code",
 		PRNumber: 10, Status: "pending", Spec: json.RawMessage(`{"risk_class":"normal"}`)})
 	r.openCases = map[string][]factoryd.Case{"t-mc": {
@@ -560,7 +561,7 @@ func TestAnApprovalShowsOnlyUnderItsOwnCase(t *testing.T) {
 // that said.
 func TestAnAnswerNamingACaseWithNoLiveAskSaysSo(t *testing.T) {
 	r := newRig(t)
-	r.tasks.set("asks", factoryd.Task{ID: "t-a", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 21})
+	r.tasks.set("asks", kernel.Task{ID: "t-a", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 21})
 	r.openCases = map[string][]factoryd.Case{}
 	ck, s := r.loggedIn(t)
 	rec := r.do(post("/tasks/t-a/answer", url.Values{"csrf": {s.csrf}, "project": {casesProject}, "answer": {"x"}, "case": {"7"}}), ck)

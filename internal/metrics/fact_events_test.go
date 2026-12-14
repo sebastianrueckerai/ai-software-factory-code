@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 func factStore(t *testing.T) *factoryd.PGStore {
@@ -14,7 +15,7 @@ func factStore(t *testing.T) *factoryd.PGStore {
 	return pgStore(t, `TRUNCATE events CASCADE`)
 }
 
-func factRecord(t *testing.T, s *factoryd.PGStore, e factoryd.Event) int64 {
+func factRecord(t *testing.T, s *factoryd.PGStore, e kernel.Event) int64 {
 	t.Helper()
 	id, err := s.Record(context.Background(), e)
 	if err != nil {
@@ -23,7 +24,7 @@ func factRecord(t *testing.T, s *factoryd.PGStore, e factoryd.Event) int64 {
 	return id
 }
 
-func factEvents(t *testing.T, s *factoryd.PGStore) []factoryd.Event {
+func factEvents(t *testing.T, s *factoryd.PGStore) []kernel.Event {
 	t.Helper()
 	events, err := s.ProjectEvents(context.Background(), "sf/code", 0, 50)
 	if err != nil {
@@ -53,7 +54,7 @@ func TestAHoldIsOneRowWhicheverRetryRecordsItFirst(t *testing.T) {
 	if len(events) != 2 {
 		t.Fatalf("%d events, want 2", len(events))
 	}
-	var release factoryd.Event
+	var release kernel.Event
 	for _, e := range events {
 		if e.Kind == factoryd.EventProductionReleased && e.Detail["held_since"] == "2026-10-28T09:00:00Z" {
 			release = e
@@ -101,7 +102,7 @@ func TestAFilingsCardRowKeepsItsCardAndKeyCanonicalAndIsOneRowPerKey(t *testing.
 	if id := factRecord(t, s, other.Event("sf/code", 42, nil)); id == 0 {
 		t.Fatal("next card's filing not recorded")
 	}
-	var row factoryd.Event
+	var row kernel.Event
 	for _, e := range factEvents(t, s) {
 		if e.Kind == factoryd.EventPlanReplanned && e.Detail["key"] == "links" {
 			row = e
@@ -143,7 +144,7 @@ func TestAFilingsExtrasCannotOverrideTheRevisionRowsCanonicalDetail(t *testing.T
 	if id := factRecord(t, s, replay); id != 0 {
 		t.Fatalf("replay recorded id %d, want 0", id)
 	}
-	var persisted factoryd.Event
+	var persisted kernel.Event
 	for _, e := range factEvents(t, s) {
 		persisted = e
 	}
@@ -220,7 +221,7 @@ func TestAGateHeadIsOneRowPerCardAndHeadKeepingTheFirstReading(t *testing.T) {
 func TestARowNoPayloadKeysIsRecordedEveryTime(t *testing.T) {
 	s := factStore(t)
 	for i := 0; i < 2; i++ {
-		e := factoryd.Event{Repository: "sf/code", TaskID: "t-old", Kind: factoryd.EventCardRetried, Actor: "alice", Via: factoryd.ViaButton}
+		e := kernel.Event{Repository: "sf/code", TaskID: "t-old", Kind: factoryd.EventCardRetried, Actor: "alice", Via: factoryd.ViaButton}
 		if id := factRecord(t, s, e); id == 0 {
 			t.Fatalf("unkeyed %d not recorded", i)
 		}

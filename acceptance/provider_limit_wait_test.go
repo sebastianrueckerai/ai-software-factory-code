@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/interceptor"
@@ -175,7 +176,7 @@ func plWaitCard(t *testing.T, store *factoryd.PGStore, id string, preGate bool, 
 	ctx := context.Background()
 	objects := &stubObjects{data: map[string][]byte{}}
 	env, move := plWaitEnv(t, store, objects, plWaitStart)
-	if err := store.CreateTask(ctx, factoryd.Task{ID: id, Status: "queued", Objective: "wait out the provider's limit", Repository: "demo-app/demo-app",
+	if err := store.CreateTask(ctx, kernel.Task{ID: id, Status: "queued", Objective: "wait out the provider's limit", Repository: "demo-app/demo-app",
 		Kind: "agent", Source: "api", Track: "direct", BudgetEUR: 5, IssueNumber: 4, SHA: wipBase, RequiredCapabilities: []string{policy.ClassCoder}}); err != nil {
 		t.Fatal(err)
 	}

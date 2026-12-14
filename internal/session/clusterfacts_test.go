@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
@@ -50,7 +51,7 @@ func pgStore(t *testing.T) *factoryd.PGStore {
 // card stores a running agent card of repository o/app.
 func card(t *testing.T, s *factoryd.PGStore, id string) {
 	t.Helper()
-	if err := s.CreateTask(context.Background(), factoryd.Task{ID: id, Kind: "agent", Track: "direct", Status: "running", Repository: "o/app", BudgetEUR: 5}); err != nil {
+	if err := s.CreateTask(context.Background(), kernel.Task{ID: id, Kind: "agent", Track: "direct", Status: "running", Repository: "o/app", BudgetEUR: 5}); err != nil {
 		t.Fatal(err)
 	}
 }

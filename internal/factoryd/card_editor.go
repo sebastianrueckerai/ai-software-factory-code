@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
@@ -53,7 +54,7 @@ type CardEdit struct {
 
 // EditStore is what the card editor reads and writes.
 type EditStore interface {
-	Task(ctx context.Context, id string) (Task, bool, error)
+	Task(ctx context.Context, id string) (kernel.Task, bool, error)
 	// UneditedCases are the live at_human cases whose edit is missing or
 	// older than their newest ask, oldest first, at most perRepo of each
 	// repository: a case a failure once marked retries, unless the failure
@@ -70,8 +71,8 @@ type EditStore interface {
 	CaseAskOf(ctx context.Context, c Case) (CaseAsk, error)
 	// EnsureChatTask is the project's chat task of the month, the judgment
 	// budget.
-	EnsureChatTask(ctx context.Context, name, repository string, budget float64, at time.Time) (Task, error)
-	Record(ctx context.Context, e Event) (int64, error)
+	EnsureChatTask(ctx context.Context, name, repository string, budget float64, at time.Time) (kernel.Task, error)
+	Record(ctx context.Context, e kernel.Event) (int64, error)
 	// the repair card of an edit no rung gave (fileAnswerRepair)
 	answerRepairStore
 }
@@ -113,7 +114,7 @@ var errJudgmentSpent = errors.New("judgment budget spent")
 // passBills are the chat tasks one pass read, by repository, each read
 // once.
 type passBills map[string]struct {
-	task Task
+	task kernel.Task
 	err  error
 }
 
@@ -124,12 +125,12 @@ type spentAt struct {
 	left float64
 }
 
-func leftOf(t Task) float64 { return t.BudgetEUR - t.EnforcedSpent() }
+func leftOf(t kernel.Task) float64 { return t.BudgetEUR - t.EnforcedSpent() }
 
 // bill is repository's judgment budget, errJudgmentSpent when it has no
 // money left, or when it has no more than when a call was refused for want
 // of it: the project's calls wait until the budget grows or the month turns.
-func (b *CardEditor) bill(ctx context.Context, bills passBills, repository string) (Task, error) {
+func (b *CardEditor) bill(ctx context.Context, bills passBills, repository string) (kernel.Task, error) {
 	got, ok := bills[repository]
 	if !ok {
 		got.task, got.err = judgmentTaskOf(ctx, b.Store, b.Current(), repository, b.now())
@@ -150,7 +151,7 @@ func (b *CardEditor) bill(ctx context.Context, bills passBills, repository strin
 	return got.task, got.err
 }
 
-func (b *CardEditor) remember(repository string, t Task) {
+func (b *CardEditor) remember(repository string, t kernel.Task) {
 	if b.spent == nil {
 		b.spent = map[string]spentAt{}
 	}
@@ -160,7 +161,7 @@ func (b *CardEditor) remember(repository string, t Task) {
 // refused notes that the gateway turned a call of repository's judgment
 // budget away for want of money: the pass makes no more for it until the
 // budget grows.
-func (b *CardEditor) refused(bills passBills, repository string, bill Task, err error) {
+func (b *CardEditor) refused(bills passBills, repository string, bill kernel.Task, err error) {
 	var refusal *policy.Refusal
 	if errors.As(err, &refusal) && refusal.Decision == policy.RefusedBudget {
 		b.remember(repository, bill)
@@ -229,7 +230,7 @@ func (b *CardEditor) edit(ctx context.Context, c Case, bills passBills) error {
 // ask is the one model call: the case's facts and the texts before it,
 // scrubbed, as the user message, the answer checked at the call
 // (CardEditAnswer.Faults) and masked for the card.
-func (b *CardEditor) ask(ctx context.Context, c Case, t, bill Task) (CardEdit, error) {
+func (b *CardEditor) ask(ctx context.Context, c Case, t, bill kernel.Task) (CardEdit, error) {
 	ask, err := b.Store.CaseAskOf(ctx, c)
 	if err != nil {
 		return CardEdit{}, err
@@ -286,7 +287,7 @@ type editChoice struct {
 // choices of face in their order, the open findings the card lists, the
 // recommendation, and the refusal of the editor's last answer, if one was
 // refused.
-func (b *CardEditor) editFacts(ctx context.Context, c Case, t Task, face Face) ([]byte, error) {
+func (b *CardEditor) editFacts(ctx context.Context, c Case, t kernel.Task, face Face) ([]byte, error) {
 	steps, err := b.Store.CaseSteps(ctx, c.ID)
 	if err != nil {
 		return nil, err
@@ -415,7 +416,7 @@ func (e *noEditError) Error() string { return "the model's answer is no edit: " 
 // failure's mark carries its class, which the pass then skips: a failure
 // no retry can fix. An answer that is no edit marks the case once and is
 // retried on the next pass; a second one is terminal.
-func (b *CardEditor) failed(ctx context.Context, t Task, c Case, err error, detail map[string]any) error {
+func (b *CardEditor) failed(ctx context.Context, t kernel.Task, c Case, err error, detail map[string]any) error {
 	prev := c.EditError
 	text := b.scrub(err.Error())
 	var refusal *policy.Refusal
@@ -451,7 +452,7 @@ func (b *CardEditor) failed(ctx context.Context, t Task, c Case, err error, deta
 		return err
 	}
 	detail["error"] = text
-	_, err = b.Store.Record(context.WithoutCancel(ctx), Event{Repository: t.Repository, TaskID: t.ID, Kind: EventEditFailed, At: b.now(),
+	_, err = b.Store.Record(context.WithoutCancel(ctx), kernel.Event{Repository: t.Repository, TaskID: t.ID, Kind: EventEditFailed, At: b.now(),
 		Actor: FactoryDecider, Via: ViaFactoryd, Detail: detail})
 	return err
 }
@@ -471,7 +472,7 @@ func (e frozenError) Error() string {
 // case's wake at the reset plus the margin, then the one edit_failed with
 // the reset as BackoffS, the seconds from the event to it (the wait card's
 // shape), so one freeze records one row.
-func (b *CardEditor) frozen(ctx context.Context, t Task, c Case, at time.Time) error {
+func (b *CardEditor) frozen(ctx context.Context, t kernel.Task, c Case, at time.Time) error {
 	wake := at.Add(freezeWakeMargin)
 	if err := b.Store.SetCaseWake(ctx, c.ID, c.OwnerRung, c.WakeOn, &wake); err != nil {
 		return err

@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -101,14 +102,14 @@ type briefDelegation struct {
 	deps    func() []string
 }
 
-func briefNewDelegation(t *testing.T, change func(*factoryd.Task)) *briefDelegation {
+func briefNewDelegation(t *testing.T, change func(*kernel.Task)) *briefDelegation {
 	t.Helper()
 	return briefNewDelegationOn(t, change, nil)
 }
 
 // briefNewDelegationOn is briefNewDelegation with the tree edited by tree before the hand-over reads it, and the tree in force
 // read by the hand-over (its ready check and its document links).
-func briefNewDelegationOn(t *testing.T, change func(*factoryd.Task), tree func(*policy.Tree)) *briefDelegation {
+func briefNewDelegationOn(t *testing.T, change func(*kernel.Task), tree func(*policy.Tree)) *briefDelegation {
 	t.Helper()
 	g := bareDigest(t, 0)
 	briefMaintenance(g)
@@ -116,7 +117,7 @@ func briefNewDelegationOn(t *testing.T, change func(*factoryd.Task), tree func(*
 		g.setTree(tree)
 	}
 	d := &briefDelegation{digestWorld: g, wf: &briefWorkflows{}, deps: briefRepo(g)}
-	g.card(func(c *factoryd.Task) {
+	g.card(func(c *kernel.Task) {
 		c.ID, c.IssueNumber, c.Author, c.Priority = "t-parent", briefParentIssue, "sebastian", 2
 		if change != nil {
 			change(c)
@@ -287,7 +288,7 @@ func (i *briefIntake) deliver(n int64, user, title, body string) int {
 }
 
 // briefOnlyTask is the one card the world holds; it fails when there are others.
-func (g *digestWorld) briefOnlyTask() factoryd.Task {
+func (g *digestWorld) briefOnlyTask() kernel.Task {
 	g.t.Helper()
 	rows, err := g.pg.DB().QueryContext(g.t.Context(), `SELECT id FROM tasks`)
 	if err != nil {

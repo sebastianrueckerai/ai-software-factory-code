@@ -12,6 +12,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
@@ -27,12 +28,12 @@ const (
 // projectList is the project list the poller serves; err fails its read.
 type pollProjects struct {
 	mu    sync.Mutex
-	list  []factoryd.Project
+	list  []kernel.Project
 	err   error
 	reads int
 }
 
-func (l *pollProjects) Projects(context.Context) ([]factoryd.Project, error) {
+func (l *pollProjects) Projects(context.Context) ([]kernel.Project, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.reads++
@@ -115,7 +116,7 @@ func newPollRig(t *testing.T, repositories ...string) *pollRig {
 // newPoller is a fresh chain poller on the rig's forge and store, as a
 // restarted factoryd builds it.
 func (r *pollRig) newPoller() *factoryd.ChainPoller {
-	own, _ := factoryd.SplitRepo(pollCode)
+	own, _ := kernel.SplitRepo(pollCode)
 	return &factoryd.ChainPoller{
 		Forgejo: &factoryd.Forgejo{BaseURL: r.forge.URL, PublicURL: "https://git.example", BotUser: r.forge.BotUser, BotPassword: r.forge.BotPassword,
 			ProjectsToken: pollProjectsToken, Seeded: map[string]string{policy.SecretCIRegistrar: actionsToken, policy.SecretConfig: configToken}},
@@ -172,7 +173,7 @@ func (r *pollRig) addProject(full string) {
 	r.projects.mu.Lock()
 	defer r.projects.mu.Unlock()
 	name := strings.ReplaceAll(full, "/", "-")
-	r.projects.list = append(r.projects.list, factoryd.Project{Name: name, Repository: full, MergeRule: "human", Objects: policy.ObjectsSeed,
+	r.projects.list = append(r.projects.list, kernel.Project{Name: name, Repository: full, MergeRule: "human", Objects: policy.ObjectsSeed,
 		Agents: policy.AgentsCoder, File: true, Tokens: policy.SeedTokens{Read: policy.SecretCIRegistrar, Actions: policy.SecretCIRegistrar}})
 	r.setChain(full, policy.ChainConfig{})
 }
@@ -212,7 +213,7 @@ func (r *pollRig) card(id, full string, pr int64, commit string) {
 func (r *pollRig) cardAt(id, full string, pr int64, commit string, finished time.Time) {
 	r.t.Helper()
 	ctx := context.Background()
-	if err := r.store.CreateTask(ctx, factoryd.Task{ID: id, Kind: "agent", Track: "direct", Status: "merged", Repository: full,
+	if err := r.store.CreateTask(ctx, kernel.Task{ID: id, Kind: "agent", Track: "direct", Status: "merged", Repository: full,
 		PRNumber: pr, BudgetEUR: 1, FinishedAt: &finished}); err != nil {
 		r.t.Fatal(err)
 	}
@@ -370,7 +371,7 @@ func (f *faults) MergedCardCommits(ctx context.Context, repository string, shas 
 	return f.PGStore.MergedCardCommits(ctx, repository, shas)
 }
 
-func (f *faults) UncarriedMerged(ctx context.Context, repository string) ([]factoryd.Task, error) {
+func (f *faults) UncarriedMerged(ctx context.Context, repository string) ([]kernel.Task, error) {
 	if err := f.err("UncarriedMerged"); err != nil {
 		return nil, err
 	}
@@ -433,7 +434,7 @@ func (f *faults) RefreshChainStatus(ctx context.Context, repository, sha, status
 	return f.PGStore.RefreshChainStatus(ctx, repository, sha, status)
 }
 
-func (f *faults) HeldPlanCards(ctx context.Context, repository string) ([]factoryd.Task, error) {
+func (f *faults) HeldPlanCards(ctx context.Context, repository string) ([]kernel.Task, error) {
 	if err := f.err("HeldPlanCards"); err != nil {
 		return nil, err
 	}

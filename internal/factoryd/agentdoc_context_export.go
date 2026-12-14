@@ -75,16 +75,16 @@ func (e *FixtureExporter) ExportContext(ctx context.Context, repository string, 
 }
 
 // contextCard is the card's own row.
-func (e *FixtureExporter) contextCard(t Task) ContextCard {
+func (e *FixtureExporter) contextCard(t kernel.Task) ContextCard {
 	return ContextCard{ID: t.ID, Issue: t.IssueNumber, IssueURL: e.issueURL(t), Repository: t.Repository, SHA: t.SHA, Status: t.Status, Source: t.Source,
-		Author: t.Author, AuthorWriter: t.AuthorWriter, Standing: t.Standing(), BudgetEUR: t.BudgetEUR, SpentEUR: t.EnforcedSpent(),
+		Author: t.Author, AuthorWriter: t.AuthorWriter, Standing: AuthorStanding(t), BudgetEUR: t.BudgetEUR, SpentEUR: t.EnforcedSpent(),
 		Attempt: t.Usage.Attempts + t.Usage.ExtraAttempts, RequiredCapabilities: t.RequiredCapabilities}
 }
 
 // contextFacts are the session's numbers as the brief states them: the
 // card's money, the class's agent time less what the card spent of it,
 // and the session the next one is.
-func (e *FixtureExporter) contextFacts(t Task) SessionFacts {
+func (e *FixtureExporter) contextFacts(t kernel.Task) SessionFacts {
 	_, proj, _ := e.Policy.ProjectOf(t.Repository)
 	agentTime, _ := e.Policy.Document.TimeOf(policyClassOf(t), e.Policy.Processes[proj.Process], proj)
 	return SessionFacts{BudgetEUR: t.BudgetEUR, SpentEUR: t.EnforcedSpent(), ReserveEUR: e.Policy.Document.Limits.GateReserve(),
@@ -95,7 +95,7 @@ func (e *FixtureExporter) contextFacts(t Task) SessionFacts {
 
 // policyClassOf is the task's first required capability, the coder class
 // when it names none.
-func policyClassOf(t Task) string {
+func policyClassOf(t kernel.Task) string {
 	if len(t.RequiredCapabilities) > 0 {
 		return t.RequiredCapabilities[0]
 	}
@@ -103,7 +103,7 @@ func policyClassOf(t Task) string {
 }
 
 // issueURL is the card's issue's public link, the one its brief carries.
-func (e *FixtureExporter) issueURL(t Task) string {
+func (e *FixtureExporter) issueURL(t kernel.Task) string {
 	if t.IssueNumber == 0 {
 		return ""
 	}
@@ -112,7 +112,7 @@ func (e *FixtureExporter) issueURL(t Task) string {
 
 // contextPosterInfo is what the issue's author answered the agent's
 // information requests, as the run state reads it.
-func (e *FixtureExporter) contextPosterInfo(ctx context.Context, t Task) ([]string, error) {
+func (e *FixtureExporter) contextPosterInfo(ctx context.Context, t kernel.Task) ([]string, error) {
 	events, err := e.Store.IntakeEvents(ctx, t.ID)
 	if err != nil {
 		return nil, err
@@ -131,7 +131,7 @@ func (e *FixtureExporter) contextPosterInfo(ctx context.Context, t Task) ([]stri
 
 // contextFindings are the change requests the card has not addressed, as
 // the brief's findings name them.
-func (e *FixtureExporter) contextFindings(ctx context.Context, t Task) ([]string, error) {
+func (e *FixtureExporter) contextFindings(ctx context.Context, t kernel.Task) ([]string, error) {
 	pending, err := e.Store.UnaddressedChangeRequests(ctx, t.ID)
 	if err != nil {
 		return nil, err
@@ -146,7 +146,7 @@ func (e *FixtureExporter) contextFindings(ctx context.Context, t Task) ([]string
 // contextCheckIn is the card's last check-in as the timeline keeps it,
 // with the session tail it judged, cut as the check-in cuts it. The
 // guidance rides the step beside the record, which keeps it too.
-func (e *FixtureExporter) contextCheckIn(ctx context.Context, t Task, tl []byte) (*ContextCheckIn, error) {
+func (e *FixtureExporter) contextCheckIn(ctx context.Context, t kernel.Task, tl []byte) (*ContextCheckIn, error) {
 	var last *ContextCheckIn
 	for line := range bytes.Lines(tl) {
 		var l struct {
@@ -203,7 +203,7 @@ type ContextChat interface {
 // contextThread is the card's console thread with its rows. The store
 // binds a thread to the card; when it holds none, the export falls back
 // to the repository's thread that holds the most rows, and Bound says so.
-func (e *FixtureExporter) contextThread(ctx context.Context, t Task) (*ContextThread, error) {
+func (e *FixtureExporter) contextThread(ctx context.Context, t kernel.Task) (*ContextThread, error) {
 	login, conv, bound, err := e.Chat.CardThreadFor(ctx, t.Repository, t.ID)
 	if err != nil {
 		return nil, err
@@ -323,7 +323,7 @@ func gitShowFile(clone, sha, name string) (string, error) {
 
 // contextMap is the card's repository map: RepoMap over the clone's tree
 // at the card's SHA, the directories the card names.
-func (e *FixtureExporter) contextMap(ctx context.Context, t Task) (string, error) {
+func (e *FixtureExporter) contextMap(ctx context.Context, t kernel.Task) (string, error) {
 	if t.SHA == "" {
 		return "", nil
 	}

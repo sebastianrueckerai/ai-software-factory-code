@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 )
@@ -72,7 +73,7 @@ func underBound(p, bound float64) string {
 // answered or refused, not on a failure the activity retries. Card
 // classes that name no such model give a *noChatModelError, which no
 // retry changes.
-func labelAnswer[T any](ctx context.Context, r *runnerBase, t Task, timeout time.Duration, p prompts.Prompt, choices []gateway.Choice, input any) (T, labeled, error) {
+func labelAnswer[T any](ctx context.Context, r *runnerBase, t kernel.Task, timeout time.Duration, p prompts.Prompt, choices []gateway.Choice, input any) (T, labeled, error) {
 	var out T
 	field, boolean, err := labelField(p, choices)
 	if err != nil {
@@ -242,14 +243,14 @@ func (r *gates) TextFact(ctx context.Context, taskID, purpose, text string) (boo
 // ID a caller names.
 type taskFacts struct {
 	r *flow
-	t Task
+	t kernel.Task
 }
 
 func (f taskFacts) TextFact(ctx context.Context, _, purpose, text string) (bool, error) {
 	return f.r.textFact(ctx, f.t, purpose, text)
 }
 
-func (r *gates) textFact(ctx context.Context, t Task, purpose, text string) (bool, error) {
+func (r *gates) textFact(ctx context.Context, t kernel.Task, purpose, text string) (bool, error) {
 	p, err := prompts.Build(purpose, "")
 	if err != nil {
 		return false, err

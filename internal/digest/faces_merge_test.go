@@ -6,10 +6,11 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // faceOf is the face of case c on card, with the facts a case carries and those edit adds.
-func faceOf(c factoryd.Case, card factoryd.Task, edit func(*factoryd.Facts)) factoryd.AskFace {
+func faceOf(c factoryd.Case, card kernel.Task, edit func(*factoryd.Facts)) factoryd.AskFace {
 	f := factoryd.Facts{CaseFacts: factoryd.FactsOf(c), Card: card}
 	if edit != nil {
 		edit(&f)
@@ -25,7 +26,7 @@ func answerKeys(f factoryd.AskFace) []string {
 	return out
 }
 
-var countRows = factoryd.Task{ID: "t1", Kind: "agent", IssueNumber: 5, Objective: "Count the skipped rows\n\nbody"}
+var countRows = kernel.Task{ID: "t1", Kind: "agent", IssueNumber: 5, Objective: "Count the skipped rows\n\nbody"}
 
 // A merge approval asks what its checks and its pull request's author allow: a card whose checks are
 // red goes back to its agent, a factory pull request runs its checks again, a promise page asks
@@ -112,8 +113,8 @@ func TestACriteriaRequestSaysWhatItHoldsBackUntilItsPromisesAreSettled(t *testin
 func TestACardStoredWithTheInstantsItsObjectiveNamesReadsThemBack(t *testing.T) {
 	s := newStore(t)
 	at := time.Date(2026, 11, 1, 8, 0, 0, 0, time.UTC)
-	card := factoryd.Task{ID: "t-moments", Kind: "agent", Repository: "sf/app", IssueNumber: 1, Status: "queued", Track: "direct",
-		Objective: "Look at 1 November at 08:00 UTC", Moments: factoryd.Moments{{At: at, Layout: factoryd.LayoutWords}}}
+	card := kernel.Task{ID: "t-moments", Kind: "agent", Repository: "sf/app", IssueNumber: 1, Status: "queued", Track: "direct",
+		Objective: "Look at 1 November at 08:00 UTC", Moments: kernel.Moments{{At: at, Layout: kernel.LayoutWords}}}
 	if err := s.CreateTask(t.Context(), card); err != nil {
 		t.Fatal(err)
 	}
@@ -121,8 +122,8 @@ func TestACardStoredWithTheInstantsItsObjectiveNamesReadsThemBack(t *testing.T) 
 	if err != nil || !ok {
 		t.Fatalf("Task = %v, %v", ok, err)
 	}
-	if len(got.Moments) != 1 || !got.Moments[0].At.Equal(at) || got.Moments[0].Layout != factoryd.LayoutWords {
-		t.Errorf("Moments = %+v, want the one instant %s in layout %q", got.Moments, at, factoryd.LayoutWords)
+	if len(got.Moments) != 1 || !got.Moments[0].At.Equal(at) || got.Moments[0].Layout != kernel.LayoutWords {
+		t.Errorf("Moments = %+v, want the one instant %s in layout %q", got.Moments, at, kernel.LayoutWords)
 	}
 }
 
@@ -130,7 +131,7 @@ func TestACardStoredWithTheInstantsItsObjectiveNamesReadsThemBack(t *testing.T) 
 // title is done, and says why only a human can do it. An ask that is the card's whole question leaves
 // the title alone, and an alert that resolved since suggests the note that nothing is left to wait for.
 func TestAHumanCardsFaceAsksItsFilersQuestionOrWhetherItsTitleIsDone(t *testing.T) {
-	card := factoryd.Task{ID: "t2", Kind: "human", IssueNumber: 7, Objective: "Rotate the signing key\n\nbody"}
+	card := kernel.Task{ID: "t2", Kind: "human", IssueNumber: 7, Objective: "Rotate the signing key\n\nbody"}
 	human := func(facts map[string]any) factoryd.Case {
 		return factoryd.Case{Kind: factoryd.CaseHumanCard, Facts: facts}
 	}

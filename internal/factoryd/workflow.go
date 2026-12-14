@@ -17,6 +17,7 @@ import (
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -544,7 +545,7 @@ type RunState struct {
 	// session began and never taken up: a run that died between the
 	// signal and its next session starts one with them.
 	Findings []string
-	Usage    TaskUsage // what earlier runs used of the caps and were granted
+	Usage    kernel.TaskUsage // what earlier runs used of the caps and were granted
 	// Size is the card's size a run from before versionTrackOnce replays.
 	Size string
 	// TrackOpen: the card's filer named no track, and the track step
@@ -677,7 +678,7 @@ const (
 type ChecksResult struct {
 	State    ChecksState
 	Findings []string
-	// Failed is each failed check of a failure, as its finding names it.
+	// Failed is each Failed check of a failure, as its finding names it.
 	Failed []FailedCheck `json:",omitempty"`
 	// NoRunner says the checks are pending because no runner took any of
 	// their jobs.
@@ -1520,7 +1521,7 @@ func (t *taskRun) lifecycle() (string, error) {
 	var parentStop, parentTrip string
 	var parentOutcome SessionOutcome
 	var parentDeadEnd bool
-	var u TaskUsage
+	var u kernel.TaskUsage
 	reason := "no session produced a result"
 	refusals := 0 // provider_refused sessions in a row
 	// least is the agent time a session needs to start:
@@ -3162,7 +3163,7 @@ func (t *taskRun) sessionAnswered(res SessionResult, began time.Time, attempt in
 // grant is what a human answer buys; only a human raises a limit: the
 // starts and the agent time the card lacks for one more session's worth
 // (versionRoomWindow), else one more attempt and grantTime's agent time.
-func (t *taskRun) grant(u *TaskUsage) {
+func (t *taskRun) grant(u *kernel.TaskUsage) {
 	if t.roomWindow >= versionRoomWindow {
 		_, starts, add := SessionRoom(t.cfg.MaxSessions+u.SessionsAdded()-u.Attempts, t.cfg.WallClockCap+u.TimeAdded()-u.AgentTime,
 			t.sessionWorth(*u), math.MaxInt, 1)
@@ -3178,7 +3179,7 @@ func (t *taskRun) grant(u *TaskUsage) {
 // capGrant is what an answer at a cap buys: grant's, and in a run from
 // before the room window an attempt only at the session cap, else the
 // agent time alone.
-func (t *taskRun) capGrant(u *TaskUsage) {
+func (t *taskRun) capGrant(u *kernel.TaskUsage) {
 	if t.roomWindow < versionRoomWindow && u.Attempts < t.cfg.MaxSessions+u.SessionsAdded() {
 		t.grantTime(u)
 		return
@@ -3197,7 +3198,7 @@ func RepeatAsk(prev, mark CheckinStopMark) Stop {
 		return Stop{}
 	}
 	same := prev.RaisedSessions == mark.RaisedSessions
-	sha := ShortSHA(mark.Tip)
+	sha := textutil.ShortSHA(mark.Tip)
 	kind := CheckSpend
 	if checkinFailedKind(mark.Kind) {
 		kind = mark.Kind
@@ -3222,7 +3223,7 @@ type checkinStop struct{ spend, callCap bool }
 // verify: the answer verifies from again instead of buying the session,
 // as a spend stop's does with the pull request open;
 // the call cap's and the time cap's buys the session.
-func (t *taskRun) checkinAnswer(u *TaskUsage, s checkinStop, open bool, pushed, head string) (from string, verify bool) {
+func (t *taskRun) checkinAnswer(u *kernel.TaskUsage, s checkinStop, open bool, pushed, head string) (from string, verify bool) {
 	head = cmp.Or(pushed, head)
 	switch {
 	case s.callCap:
@@ -3267,7 +3268,7 @@ func (t *taskRun) marksKept() bool {
 // grantTime is an answer's agent time: when less than sessionWorth of
 // agent time is left, the difference, so the attempt is not born at the
 // cap; in whole minutes, as grant's (versionRoomWindow).
-func (t *taskRun) grantTime(u *TaskUsage) {
+func (t *taskRun) grantTime(u *kernel.TaskUsage) {
 	if left, slice := t.cfg.WallClockCap+u.TimeAdded()-u.AgentTime, t.sessionWorth(*u); left < slice {
 		add := slice - left
 		if t.roomWindow >= versionRoomWindow {
@@ -3282,7 +3283,7 @@ func (t *taskRun) grantTime(u *TaskUsage) {
 // card's session's worth by u (EstimateTime, versionRoomWindow), else a
 // quarter of the resolved agent time, never under the 5 minutes a session
 // needs to start.
-func (t *taskRun) sessionWorth(u TaskUsage) time.Duration {
+func (t *taskRun) sessionWorth(u kernel.TaskUsage) time.Duration {
 	if t.roomWindow >= versionRoomWindow {
 		return EstimateTime(u.AgentTime, u.Attempts, t.cfg.WallClockCap)
 	}
@@ -3291,7 +3292,7 @@ func (t *taskRun) sessionWorth(u TaskUsage) time.Duration {
 
 // roomExtra is the raise headroom a session's window holds past the card's
 // agent time left: MaxRoomSessions of its sessions' worth by u.
-func (t *taskRun) roomExtra(u TaskUsage) time.Duration {
+func (t *taskRun) roomExtra(u kernel.TaskUsage) time.Duration {
 	return MaxRoomSessions * t.sessionWorth(u)
 }
 
@@ -3318,7 +3319,7 @@ func (t *taskRun) sizeAgentTime(size string) {
 
 // grantPoster is grant for an answer to an information request, up to
 // MaxPosterAttempts per task.
-func (t *taskRun) grantPoster(u *TaskUsage) {
+func (t *taskRun) grantPoster(u *kernel.TaskUsage) {
 	if u.PosterAttempts >= MaxPosterAttempts {
 		return
 	}
@@ -3329,7 +3330,7 @@ func (t *taskRun) grantPoster(u *TaskUsage) {
 // recordGrant records grant d the run made on by's answer, u the usage
 // after it, as by's draw against the pool (versionCases), once (grantKey).
 // The grant stands when the row fails, as the usage's does.
-func (t *taskRun) recordGrant(by string, d policy.Draw, u TaskUsage) {
+func (t *taskRun) recordGrant(by string, d policy.Draw, u kernel.TaskUsage) {
 	key := GrantKey(workflow.GetInfo(t.ctx).WorkflowExecution.RunID, u)
 	if err := workflow.ExecuteActivity(t.short, ActivityRecordGrant, t.taskID, by, d, key).Get(t.ctx, nil); err != nil {
 		workflow.GetLogger(t.ctx).Warn("record the grant's draw", "task", t.taskID, "error", err)
@@ -3342,7 +3343,7 @@ func (t *taskRun) recordGrant(by string, d policy.Draw, u TaskUsage) {
 // The grant stands when the row fails, as the usage's does; a refused
 // draw (an empty pool) returns false: it buys nothing and the card asks
 // a human.
-func (t *taskRun) recordAuditDraw(d policy.Draw, u TaskUsage) bool {
+func (t *taskRun) recordAuditDraw(d policy.Draw, u kernel.TaskUsage) bool {
 	key := GrantKey(workflow.GetInfo(t.ctx).WorkflowExecution.RunID, u)
 	if err := workflow.ExecuteActivity(t.short, ActivityAuditDraw, t.taskID, d, key).Get(t.ctx, nil); err != nil {
 		if drawRefused(err) {
@@ -3358,7 +3359,7 @@ func (t *taskRun) recordAuditDraw(d policy.Draw, u TaskUsage) bool {
 // against the pool (versionAgentDraw), once (grantKey). The grant stands
 // when the row fails, as the usage's does; a refused draw (an empty pool)
 // returns false: it buys nothing and the card asks a human.
-func (t *taskRun) recordAgentDraw(by string, d policy.Draw, u TaskUsage) bool {
+func (t *taskRun) recordAgentDraw(by string, d policy.Draw, u kernel.TaskUsage) bool {
 	key := GrantKey(workflow.GetInfo(t.ctx).WorkflowExecution.RunID, u)
 	if err := workflow.ExecuteActivity(t.short, ActivityAgentDraw, t.taskID, by, d, key).Get(t.ctx, nil); err != nil {
 		if drawRefused(err) {
@@ -3372,14 +3373,14 @@ func (t *taskRun) recordAgentDraw(by string, d policy.Draw, u TaskUsage) bool {
 // GrantKey is the identity of a grant of the run runID, u the usage after
 // it: the run and the grant's own counters, which every grant raises, so
 // two grants at one attempt are two rows and a retry of one meets its own.
-func GrantKey(runID string, u TaskUsage) string {
+func GrantKey(runID string, u kernel.TaskUsage) string {
 	return IdentityKey(EventCardExtended, runID, strconv.Itoa(u.ExtraAttempts), u.ExtraTime.String())
 }
 
 // recordUsage puts the usage on the task row for the next run; the row is
 // bookkeeping, so a failure (the workflow cancelled mid-retry) is logged,
 // not the task's end.
-func (t *taskRun) recordUsage(u TaskUsage) {
+func (t *taskRun) recordUsage(u kernel.TaskUsage) {
 	if err := workflow.ExecuteActivity(t.short, ActivityRecordUsage, t.taskID, u).Get(t.ctx, nil); err != nil {
 		workflow.GetLogger(t.ctx).Warn("record usage", "task", t.taskID, "error", err)
 	}
@@ -3389,8 +3390,8 @@ func (t *taskRun) recordUsage(u TaskUsage) {
 // answer wake reloads them, so a raise the console's Extend made while the
 // card waited survives the wake's own grant. A
 // failure keeps the usage the run holds.
-func (t *taskRun) readUsage(held TaskUsage) TaskUsage {
-	var u TaskUsage
+func (t *taskRun) readUsage(held kernel.TaskUsage) kernel.TaskUsage {
+	var u kernel.TaskUsage
 	if err := workflow.ExecuteActivity(t.short, ActivityReadUsage, t.taskID).Get(t.ctx, &u); err != nil {
 		workflow.GetLogger(t.ctx).Warn("read usage", "task", t.taskID, "error", err)
 		return held
@@ -3402,7 +3403,7 @@ func (t *taskRun) readUsage(held TaskUsage) TaskUsage {
 // the sessions and agent time an Extend
 // added, which the workflow never writes, so the row's numbers are the
 // truth and the rest of u stays the run's own.
-func (t *taskRun) readRaise(u *TaskUsage) {
+func (t *taskRun) readRaise(u *kernel.TaskUsage) {
 	row := t.readUsage(*u)
 	u.RaisedSessions, u.RaisedTime = row.RaisedSessions, row.RaisedTime
 }
@@ -4636,7 +4637,7 @@ type waitEnd interface {
 	over() bool
 	stop()
 	name() string
-	said() Moments
+	said() kernel.Moments
 }
 
 // awaitHumanUntil is awaitHuman that also ends, with no answer, when end
@@ -5013,7 +5014,7 @@ func (t *taskRun) leaveWait(why string) {
 // endCase withdraws the case the run waits on for reason, whose instants
 // said holds (versionCases). A reason that names no instant passes none,
 // so its input reads as the inputs recorded before reasons named any.
-func (t *taskRun) endCase(reason string, said Moments) {
+func (t *taskRun) endCase(reason string, said kernel.Moments) {
 	args := []any{t.caseID, reason}
 	if len(said) > 0 {
 		args = append(args, said)
@@ -5144,7 +5145,7 @@ type capWait struct {
 	ended                   bool
 	// why and words are what the check that ended the wait said
 	why   string
-	words Moments
+	words kernel.Moments
 }
 
 // start arms the wait's first check; a restored wait
@@ -5263,7 +5264,7 @@ func (d *capWait) name() string {
 	return "the " + o.name + " no longer binds a session"
 }
 
-func (d *capWait) said() Moments { return d.words }
+func (d *capWait) said() kernel.Moments { return d.words }
 
 // stop cancels the wait's timer and its running check.
 func (d *capWait) stop() {

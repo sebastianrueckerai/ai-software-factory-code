@@ -9,6 +9,7 @@ import (
 	"go.temporal.io/sdk/temporal"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 // rolled pushes a green commit whose images are pins, lets the roller file
@@ -163,7 +164,7 @@ func TestRollCommitEndsWithNothingToRollWhenTheCutBuildsMainsImages(t *testing.T
 		t.Fatalf("the run was not folded in: %+v, %v", r, ok)
 	}
 	_, err := w.rollCommit(task)
-	if err == nil || !strings.Contains(err.Error(), "nothing to roll: the images of "+factoryd.ShortSHA(back)+" are main's pins") {
+	if err == nil || !strings.Contains(err.Error(), "nothing to roll: the images of "+textutil.ShortSHA(back)+" are main's pins") {
 		t.Fatalf("RollCommit = %v, want nothing to roll", err)
 	}
 	if _, state, _, _ := w.fj.Issue(context.Background(), "sf", "ai-software-factory-code", pr); state != "closed" {

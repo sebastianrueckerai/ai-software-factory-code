@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"go.temporal.io/sdk/converter"
 	"go.temporal.io/sdk/testsuite"
@@ -141,7 +142,7 @@ func mfNewWorld(t *testing.T) *mfWorld {
 	o := objectstest.New(t)
 	tl := &factoryd.Timeline{Objects: &objects.S3{Endpoint: o.URL, Region: o.Region, Bucket: o.Bucket, AccessKey: o.AccessKey, SecretKey: o.SecretKey, HTTP: o.Client()}, Store: s, Events: s}
 	w := &mfWorld{Policy: version, t: t, F: f, Client: client, S: s, WF: &mfWorkflows{}, Flux: &mfFlux{}}
-	w.Roller = &factoryd.Roller{Forgejo: client, Store: s, Workflows: w.WF, Timeline: tl, Repo: factoryd.Repo{Owner: "sf", Name: "ai-software-factory-code"},
+	w.Roller = &factoryd.Roller{Forgejo: client, Store: s, Workflows: w.WF, Timeline: tl, Repo: kernel.Repo{Owner: "sf", Name: "ai-software-factory-code"},
 		Token: "actions-token", Budget: func() policy.Budget {
 			return policy.Budget{TaskDefaultEUR: 1.5, PlanEUR: 1.5, TaskMaxEUR: 4, DayEUR: 20, MonthEUR: 50}
 		},
@@ -179,7 +180,7 @@ func (w *mfWorld) Pause() (factoryd.QueuePause, bool) {
 	return p, ok
 }
 
-func (w *mfWorld) Task(id string) factoryd.Task {
+func (w *mfWorld) Task(id string) kernel.Task {
 	w.t.Helper()
 	tk, ok, err := w.S.Task(context.Background(), id)
 	if err != nil || !ok {
@@ -220,12 +221,12 @@ func (w *mfWorld) Commit(msg string) string {
 
 // Card files a fix-forward card of a red commit with its issue on the forge:
 // t gives the fields it sets.
-func (w *mfWorld) Card(t factoryd.Task) factoryd.Task {
+func (w *mfWorld) Card(t kernel.Task) kernel.Task {
 	w.t.Helper()
 	is := w.F.AddIssue(mfRepo, w.F.BotUser, "Fix main", "red")
 	t.Repository, t.IssueNumber = mfRepo, is.Number
 	if t.ID == "" {
-		t.ID = factoryd.NewTaskID()
+		t.ID = kernel.NewTaskID()
 	}
 	if t.Kind == "" {
 		t.Kind, t.Track = "agent", "direct"
@@ -272,9 +273,9 @@ func (w *mfWorld) Issue(n int64) *forgetest.Issue {
 }
 
 // Head files a card in the merge queue, waiting for its turn.
-func (w *mfWorld) Head() factoryd.Task {
+func (w *mfWorld) Head() kernel.Task {
 	w.t.Helper()
-	t := w.Card(factoryd.Task{Status: "in-review"})
+	t := w.Card(kernel.Task{Status: "in-review"})
 	if err := w.S.SetGate(context.Background(), t.ID, factoryd.GateMergeQueue, time.Now()); err != nil {
 		w.t.Fatal(err)
 	}
@@ -308,14 +309,14 @@ func (w *mfWorld) Write(path, content string) string {
 // mfStore lets a test run code or fail a call at the roller's store.
 type mfStore struct {
 	factoryd.RollerStore
-	onCreateTask       func(t factoryd.Task) error
+	onCreateTask       func(t kernel.Task) error
 	onSetQueuePauseRev func() error
 	onQueuePause       func() (bool, error)
 	onTask             func(id string) error
 	onPauseQueue       func(p factoryd.QueuePause) error
 }
 
-func (s *mfStore) CreateTask(ctx context.Context, t factoryd.Task) error {
+func (s *mfStore) CreateTask(ctx context.Context, t kernel.Task) error {
 	if s.onCreateTask != nil {
 		if err := s.onCreateTask(t); err != nil {
 			return err
@@ -341,7 +342,7 @@ func (w *mfWorld) Hook() *mfStore {
 }
 
 // FixPull files a pull request of a fix card on the forge and sets it on the card.
-func (w *mfWorld) FixPull(fix factoryd.Task, merged bool) *forgetest.Issue {
+func (w *mfWorld) FixPull(fix kernel.Task, merged bool) *forgetest.Issue {
 	w.t.Helper()
 	w.F.Commit(mfRepo, "fix-"+fix.ID, "fix", map[string]string{"fix.txt": "fix"})
 	pr := w.F.AddPull(mfRepo, mfRepo, "fix-"+fix.ID, "main", w.F.BotUser, "the fix")
@@ -387,10 +388,10 @@ func (s *mfStore) QueuePause(ctx context.Context, project string) (factoryd.Queu
 	return s.RollerStore.QueuePause(ctx, project)
 }
 
-func (s *mfStore) Task(ctx context.Context, id string) (factoryd.Task, bool, error) {
+func (s *mfStore) Task(ctx context.Context, id string) (kernel.Task, bool, error) {
 	if s.onTask != nil {
 		if err := s.onTask(id); err != nil {
-			return factoryd.Task{}, false, err
+			return kernel.Task{}, false, err
 		}
 	}
 	return s.RollerStore.Task(ctx, id)
@@ -421,9 +422,9 @@ func (w *mfWorld) FailOnce(match func(*http.Request) bool) {
 }
 
 // HumanRevert files a human-lane revert card with an open pull request.
-func (w *mfWorld) HumanRevert() (factoryd.Task, *forgetest.Issue) {
+func (w *mfWorld) HumanRevert() (kernel.Task, *forgetest.Issue) {
 	w.t.Helper()
-	rev := w.Card(factoryd.Task{Source: factoryd.SourceRevert, Kind: "human", Status: "waiting-human"})
+	rev := w.Card(kernel.Task{Source: factoryd.SourceRevert, Kind: "human", Status: "waiting-human"})
 	w.F.Commit(mfRepo, "rev-"+rev.ID, "revert", map[string]string{"r.txt": "r"})
 	pr := w.F.AddPull(mfRepo, mfRepo, "rev-"+rev.ID, "main", w.F.BotUser, "Revert")
 	if _, err := w.S.DB().ExecContext(context.Background(), `UPDATE tasks SET pr_number = $2 WHERE id = $1`, rev.ID, pr.Number); err != nil {

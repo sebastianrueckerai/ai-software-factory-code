@@ -13,6 +13,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -146,7 +147,7 @@ func (r *registerRig) record(t *testing.T, file string) {
 }
 
 // register registers demo-app and returns its row.
-func (r *registerRig) register(t *testing.T) factoryd.Project {
+func (r *registerRig) register(t *testing.T) kernel.Project {
 	t.Helper()
 	p, err := r.reg.Register(t.Context(), "demo-app", false)
 	if err != nil {
@@ -156,7 +157,7 @@ func (r *registerRig) register(t *testing.T) factoryd.Project {
 }
 
 // row is demo-app's stored project.
-func (r *registerRig) row(t *testing.T) factoryd.Project {
+func (r *registerRig) row(t *testing.T) kernel.Project {
 	t.Helper()
 	p, ok, err := r.store.Project(t.Context(), "demo-app")
 	if err != nil || !ok {

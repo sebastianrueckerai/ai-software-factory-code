@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -167,7 +168,7 @@ func seatBoardFixture(t *testing.T, r *rig, name string) factoryd.Fixture {
 	if track == "" {
 		track = "direct"
 	}
-	task := factoryd.Task{ID: c.TaskID, Kind: k, Track: track, Status: "waiting-human", Repository: c.Repository,
+	task := kernel.Task{ID: c.TaskID, Kind: k, Track: track, Status: "waiting-human", Repository: c.Repository,
 		IssueNumber: c.Issue, Objective: c.Objective, BudgetEUR: c.BudgetEUR, CeilingEUR: c.CeilingEUR,
 		SpentEUR: spent, CreatedAt: time.Now().Add(-time.Minute)}
 	var ask factoryd.FixtureAsk
@@ -259,7 +260,7 @@ func TestFaceButtonsAreTheRegistersAnswers(t *testing.T) {
 	_ = json.Unmarshal(b, &facts)
 
 	r := newRig(t)
-	r.tasks.set("the gate stopped", factoryd.Task{ID: "t-g", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 21, Objective: "Gate"})
+	r.tasks.set("the gate stopped", kernel.Task{ID: "t-g", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 21, Objective: "Gate"})
 	seatAsk(r, "t-g", factoryd.CaseGateStop, facts)
 	if got, want := buttonsOf(t, r, "t-g"), []string{"reverify", "continue", "replan", "close"}; !slices.Equal(got, want) {
 		t.Fatalf("the face's buttons = %v, want the register's %v", got, want)
@@ -280,7 +281,7 @@ func TestFaceButtonsAreTheRegistersAnswers(t *testing.T) {
 func TestOneSendCarriesTheDecisionAlone(t *testing.T) {
 	r := newRig(t)
 	ck, s := r.loggedIn(t)
-	r.tasks.set("the gate stopped", factoryd.Task{ID: "t-g", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 21, Objective: "Gate"})
+	r.tasks.set("the gate stopped", kernel.Task{ID: "t-g", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 21, Objective: "Gate"})
 	seatAsk(r, "t-g", factoryd.CaseGateStop, roomyFacts(nil))
 	rec := r.do(post("/tasks/t-g/resolve", url.Values{"csrf": {s.csrf}, "project": {"ai-software-factory-code"}, "case_id": {"1"},
 		"action": {"handover"}, "handover.model": {"same"}, "extend.sessions": {"9"}, "extend.money": {"yes"}, "note": {"go on with the cache"}}), ck)
@@ -312,7 +313,7 @@ func TestTheFaceOffersNoAnswerItsFactsRefuse(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newRig(t)
-			r.tasks.set("the gate stopped", factoryd.Task{ID: "t-g", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 21, Objective: "Gate"})
+			r.tasks.set("the gate stopped", kernel.Task{ID: "t-g", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 21, Objective: "Gate"})
 			seatAsk(r, "t-g", factoryd.CaseGateStop, roomyFacts(tc.over))
 			if got := buttonsOf(t, r, "t-g"); !slices.Equal(got, tc.want) {
 				t.Fatalf("buttons = %v, want %v", got, tc.want)
@@ -327,7 +328,7 @@ func TestTheFaceOffersNoAnswerItsFactsRefuse(t *testing.T) {
 func TestRestartPlanClosesThePlanAndSaysWhenTheNewOneCannotBeFiled(t *testing.T) {
 	r, _ := newWritesRig(t)
 	r.tasks.mu.Lock()
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-br", Kind: "agent", Status: "done", Track: policy.TrackPlan,
+	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-br", Kind: "agent", Status: "done", Track: policy.TrackPlan,
 		Repository: "sf/code", IssueNumber: 50, Objective: "Build the stats.\n\nCount the hits."}})
 	r.tasks.mu.Unlock()
 	var closes []string
@@ -354,7 +355,7 @@ func TestRestartPlanClosesThePlanAndSaysWhenTheNewOneCannotBeFiled(t *testing.T)
 func TestAnAsksOwnAnswersLeadAndTheRegistersFollow(t *testing.T) {
 	r := newRig(t)
 	reason := "The agent asks: which store?"
-	r.tasks.tasks = []factoryd.BoardTask{{Task: factoryd.Task{ID: "t-ch", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 13, Objective: "add the feed"},
+	r.tasks.tasks = []factoryd.BoardTask{{Task: kernel.Task{ID: "t-ch", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 13, Objective: "add the feed"},
 		Escalation: reason, Choices: []string{"Postgres", "SQLite"}}}
 	facts := roomyFacts(func(f *factoryd.CaseFacts) { f.Attempts = 1 })
 	facts["choices"], facts["reason"] = []any{"Postgres", "SQLite"}, reason
@@ -379,7 +380,7 @@ func TestAnAsksOwnAnswersLeadAndTheRegistersFollow(t *testing.T) {
 // preselected action's name does.
 func TestTheRecommendedButtonIsTheCarriedActionNeverParsedText(t *testing.T) {
 	r := newRig(t)
-	r.tasks.set("the gate stopped", factoryd.Task{ID: "t-g", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 21, Objective: "Gate"})
+	r.tasks.set("the gate stopped", kernel.Task{ID: "t-g", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 21, Objective: "Gate"})
 	seatAsk(r, "t-g", factoryd.CaseGateStop, roomyFacts(nil))
 	r.caseAsks = map[int64]factoryd.CaseAsk{1: {At: time.Now(), Detail: map[string]any{"recommendation": "close: the work is done"}}}
 	if got := buttonsOf(t, r, "t-g"); got[0] == "close" {
@@ -392,7 +393,7 @@ func TestTheRecommendedButtonIsTheCarriedActionNeverParsedText(t *testing.T) {
 // since the face was written. No fold holds an answer of the ask.
 func TestARenderShowsEveryAnswerTheCardHoldsNow(t *testing.T) {
 	r := newRig(t)
-	r.tasks.set("the gate stopped", factoryd.Task{ID: "t-g", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 21, Objective: "Gate"})
+	r.tasks.set("the gate stopped", kernel.Task{ID: "t-g", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 21, Objective: "Gate"})
 	seatAsk(r, "t-g", factoryd.CaseGateStop, roomyFacts(nil))
 	r.caseAsks = map[int64]factoryd.CaseAsk{1: {At: time.Now(), Detail: map[string]any{"ask": "Go on?", "story": factoryd.Story{},
 		"offers": []factoryd.AskOffer{{Value: "close", Label: "End the card", Effect: "Ends the card."}, {Value: "note", Label: "Not now", Effect: "The card stays as it is."}}}}}
@@ -412,7 +413,7 @@ func TestARenderShowsEveryAnswerTheCardHoldsNow(t *testing.T) {
 // block, after the stored offer, and under no fold.
 func TestARepeatedFindingsCardShowsItsLateAnswersInTheAsk(t *testing.T) {
 	r := newRig(t)
-	r.tasks.set("the review repeats", factoryd.Task{ID: "t-g", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 21, Objective: "Gate"})
+	r.tasks.set("the review repeats", kernel.Task{ID: "t-g", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 21, Objective: "Gate"})
 	seatAsk(r, "t-g", factoryd.CaseFindingsRepeated, roomyFacts(nil))
 	r.caseAsks = map[int64]factoryd.CaseAsk{1: {At: time.Now(), Detail: map[string]any{"ask": "Go on?", "story": factoryd.Story{},
 		"offers": []factoryd.AskOffer{{Value: "note", Label: "Not now", Effect: "The card stays as it is."}}}}}
@@ -433,7 +434,7 @@ func TestARepeatedFindingsCardShowsItsLateAnswersInTheAsk(t *testing.T) {
 // answer has one gate, Act, which the rig records.
 func TestAnswerToolTakesAMergeCaseOfACardInReview(t *testing.T) {
 	r := newRig(t)
-	r.tasks.tasks = []factoryd.BoardTask{{Task: factoryd.Task{ID: "t-m", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 5, PRNumber: 9, Objective: "Add the index."}}}
+	r.tasks.tasks = []factoryd.BoardTask{{Task: kernel.Task{ID: "t-m", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 5, PRNumber: 9, Objective: "Add the index."}}}
 	r.approvals.rows = append(r.approvals.rows, factoryd.ApprovalRequest{ID: 4, Kind: factoryd.ApprovalMerge, TaskID: "t-m", Project: "sf/code",
 		PRNumber: 9, Status: "pending", Spec: json.RawMessage(`{"risk_class":"low","head_sha":"h1"}`)})
 	_, err := runTool(t, r, "answer", "member", toolInput{TaskID: "t-m", CaseID: 7004, Action: factoryd.ActApproveMerge})
@@ -448,7 +449,7 @@ func TestTheDrawerAnswersFromTheCasesForm(t *testing.T) {
 	r, _ := newRigWithEvents(t)
 	q := &factoryd.HumanQuestion{Ask: "The call cap is reached: which way on?",
 		Choices: []factoryd.QuestionChoice{{Value: "grant", Label: "Grant one session"}, {Value: "park", Label: "Park it"}}}
-	r.tasks.tasks = []factoryd.BoardTask{{Task: factoryd.Task{ID: "t-q", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 15, Objective: "add the feed"},
+	r.tasks.tasks = []factoryd.BoardTask{{Task: kernel.Task{ID: "t-q", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 15, Objective: "add the feed"},
 		Escalation: "the session cap is reached", Question: q}}
 	seatAsk(r, "t-q", factoryd.CaseSessionCap, roomyFacts(nil))
 	ck, _ := r.loggedIn(t)
@@ -490,7 +491,7 @@ func TestRestartPlanFilesTheNewPlan(t *testing.T) {
 	r, _ := newWritesRig(t)
 	withLinkshort(r)
 	r.tasks.mu.Lock()
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-br", Kind: "agent", Status: "done", Track: policy.TrackPlan,
+	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-br", Kind: "agent", Status: "done", Track: policy.TrackPlan,
 		Repository: "linkshort/linkshort", IssueNumber: 30, Objective: "Build the stats.\n\nCount the hits."}})
 	r.tasks.mu.Unlock()
 	r.c.cfg.CheckClosePlan = func(context.Context, string, string, string, bool) error { return nil }
@@ -518,7 +519,7 @@ func TestRestartPlanFilesTheNewPlan(t *testing.T) {
 // answer a send of its own to the case's resolve. The old answer, fund and extend forms are gone.
 func TestACaseWithNoStoredFaceRendersTheRegistersAndNoOldForms(t *testing.T) {
 	r := newRig(t)
-	r.tasks.set("the gate stopped", factoryd.Task{ID: "t-g", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 21, Objective: "Gate"})
+	r.tasks.set("the gate stopped", kernel.Task{ID: "t-g", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 21, Objective: "Gate"})
 	seatAsk(r, "t-g", factoryd.CaseSessionCap, roomyFacts(nil))
 	ck, _ := r.loggedIn(t)
 	esc := escalationOf(t, r, ck, "t-g")

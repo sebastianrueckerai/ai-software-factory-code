@@ -6,6 +6,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // A session's timeline keeps the rows it had: the session appends its own
@@ -13,7 +14,7 @@ import (
 // of the card's sessions.
 func TestASessionsTimelineKeepsTheRowsItHad(t *testing.T) {
 	w := newWorld(t)
-	w.task(factoryd.Task{ID: "t1", Status: "running", Objective: "add a README line",
+	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "add a README line",
 		Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
 	old := `{"time":"2026-11-12T09:04:00Z","step":"checkin","round":2,"decision":"human","reason_kind":"goal_conflict"}` + "\n" +
 		`{"time":"2026-11-12T09:06:00Z","step":"handover","handover":"start from the store"}` + "\n"

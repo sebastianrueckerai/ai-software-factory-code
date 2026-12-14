@@ -10,6 +10,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 // FieldKind is what a field of an answer takes.
@@ -99,18 +102,18 @@ type FaceSpec struct {
 // recommends, if one does.
 type Facts struct {
 	CaseFacts
-	Card      Task
+	Card      kernel.Task
 	Case      Case
 	Recommend Recommendation
 	// said, set by FaceOf, keeps the instants the face's words name (say)
-	said *Moments
+	said *kernel.Moments
 }
 
 // say is t in layout as a face's words say it (Moment.Words); FaceOf keeps
 // the instant beside them.
 func (f Facts) say(t time.Time, layout string) string {
 	if f.said == nil {
-		return Moment{At: t, Layout: layout}.Words()
+		return kernel.Moment{At: t, Layout: layout}.Words()
 	}
 	return f.said.Say(t, layout)
 }
@@ -138,7 +141,7 @@ type AskFace struct {
 	SuggestedArgs map[string]any
 	More          []Answer
 	Findings      []string
-	Moments       Moments
+	Moments       kernel.Moments
 }
 
 // factoryNames are the names of the factory's own machinery, which no face
@@ -294,7 +297,7 @@ func facing(c Case, f Facts) (Case, Facts) {
 	if f.Kind == "" {
 		f.Kind = c.Kind
 	}
-	if f.Final == "" && Final(f.Card.Status) {
+	if f.Final == "" && kernel.Final(f.Card.Status) {
 		f.Final = f.Card.Status
 	}
 	if capped := f.atCap(); capped.Kind != f.Kind {
@@ -305,7 +308,7 @@ func facing(c Case, f Facts) (Case, Facts) {
 
 // ownAsk is case c's own question on card t, with no cap in front of it:
 // the case's problem, as the rungs and the digest read it.
-func ownAsk(c Case, t Task) string {
+func ownAsk(c Case, t kernel.Task) string {
 	f := Facts{CaseFacts: FactsOf(c), Card: t, Case: c}
 	return faceSpecOf(c, f).Ask(f)
 }
@@ -366,7 +369,7 @@ func FaceOf(c Case, f Facts) AskFace {
 		// words that lead no answer, beside a recommendation or alone, are
 		// their writer's view
 		if key, by, grounds := spec.Suggest(f); grounds != "" && by != "" && grounds != face.Grounds && (led || key == "" || !lead(key, by, grounds)) && shownGrounds(grounds) != "" {
-			face.Story.View = capitalize(by) + "'s view: " + strings.Join(strings.Fields(grounds), " ")
+			face.Story.View = textutil.Capitalize(by) + "'s view: " + strings.Join(strings.Fields(grounds), " ")
 		}
 	}
 	if len(answers) > mostAnswers {
@@ -586,7 +589,7 @@ func openFindingTexts(f CaseFacts) []string {
 // The card's own replan says why it goes back, and a plan's card may take
 // the plan's merged cards off main first. Who may press which is the
 // console's to judge.
-func MoreOf(t Task, f Facts) []Answer {
+func MoreOf(t kernel.Task, f Facts) []Answer {
 	f.Card = t
 	var keys []string
 	switch {
@@ -594,7 +597,7 @@ func MoreOf(t Task, f Facts) []Answer {
 		keys = []string{ActClose}
 	case t.Status == "failed":
 		keys = []string{ActRetry, ActClose}
-	case !Final(t.Status):
+	case !kernel.Final(t.Status):
 		keys = []string{ActReplan, ActExtend, AnswerSteer, ActClose}
 	}
 	// a card that has run: every status but queued before its first
@@ -606,7 +609,7 @@ func MoreOf(t Task, f Facts) []Answer {
 	if t.Held() {
 		keys = append([]string{AnswerRelease + started}, keys...)
 	}
-	if t.Holdable() {
+	if IsHoldable(t) {
 		keys = append(keys, AnswerHold+started)
 	}
 	if t.Status != "done" && t.Status != "closed" {
@@ -701,7 +704,7 @@ func ArgsOf(a Answer, get func(name string) string) (map[string]any, float64, er
 		}
 	}
 	if why := (Resolution{Action: a.Action, Args: args}).RoomRefusal(); a.Action == ActExtend && why != "" {
-		return nil, 0, errors.New(capitalize(why))
+		return nil, 0, errors.New(textutil.Capitalize(why))
 	}
 	if len(args) == 0 {
 		args = nil
@@ -814,7 +817,7 @@ func stepWords(s, step string) string {
 		}
 		parts[i] = quoted + theCard.ReplaceAllStringFunc(rest, func(m string) string {
 			if m[0] == 'T' {
-				return capitalize(step)
+				return textutil.Capitalize(step)
 			}
 			return step
 		})

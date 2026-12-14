@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // Cuts are the CutFact rows, once each; a group closes when its plan closes, read at each span's own end.
@@ -25,7 +26,7 @@ func TestCutsCountOnceAndAGroupCountsClosedOnlyAtTheSpansEnd(t *testing.T) {
 	}
 	// the replan that applied it, a console ask and a legacy replan of origin cut: asks, never cuts
 	dFiling(t, s, "t-cut-a", repo, 2, factoryd.ReplanCut, 0, "", map[string]any{"kept": 1, "dropped": 1, "added": 2}, dDay(2))
-	dRecord(t, s, factoryd.Event{Repository: repo, TaskID: "t-cut-a1", IssueNumber: 311, Kind: factoryd.EventCardReplanned,
+	dRecord(t, s, kernel.Event{Repository: repo, TaskID: "t-cut-a1", IssueNumber: 311, Kind: factoryd.EventCardReplanned,
 		Actor: "someone", Via: factoryd.ViaFactoryd, Detail: map[string]any{"into": []int64{313, 314}}}, dDay(3))
 	dRawReplan(t, s, "t-cut-a", repo, 301, map[string]any{"revision": 9, "origin": factoryd.ReplanCut}, dDay(3))
 	// the second cut of the same group (Oct 6), the group closes Oct 8

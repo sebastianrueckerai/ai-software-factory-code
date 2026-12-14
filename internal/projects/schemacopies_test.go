@@ -14,6 +14,7 @@ import (
 	pins "github.com/sebastianrueckerai/ai-software-factory-code"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -76,8 +77,8 @@ func newSchemaWorld(t *testing.T, change func(main map[string]string)) *schemaWo
 	w.aside = f.Commit(schemaCode, "side", "aside", map[string]string{"s": "1\n"})
 	w.mine = f.Commit(schemaCode, "main", "mine", map[string]string{"b": "1\n"})
 	w.newer = f.Commit(schemaCode, "main", "newer", map[string]string{"c": "1\n"})
-	config := &factoryd.ForgejoConfig{Forgejo: client, Token: "config-tok", Repo: factoryd.Repo{Owner: "sf", Name: "ai-software-factory-infra"}, Branch: "main", Dir: "factory"}
-	w.copier = &factoryd.SchemaCopier{Forgejo: client, Config: config, Build: schemaBuild, Commit: w.mine, Code: factoryd.Repo{Owner: "sf", Name: "ai-software-factory-code"}}
+	config := &factoryd.ForgejoConfig{Forgejo: client, Token: "config-tok", Repo: kernel.Repo{Owner: "sf", Name: "ai-software-factory-infra"}, Branch: "main", Dir: "factory"}
+	w.copier = &factoryd.SchemaCopier{Forgejo: client, Config: config, Build: schemaBuild, Commit: w.mine, Code: kernel.Repo{Owner: "sf", Name: "ai-software-factory-code"}}
 	return w
 }
 
@@ -158,7 +159,7 @@ func (w *schemaWorld) changed(t *testing.T, branch string) []string {
 // API, as the copier does, and commits files on a branch of it.
 func (w *schemaWorld) botFork(t *testing.T, branch string, files map[string]string) {
 	t.Helper()
-	if err := w.client.EnsureFork(t.Context(), factoryd.Repo{Owner: "sf", Name: "ai-software-factory-infra"}); err != nil {
+	if err := w.client.EnsureFork(t.Context(), kernel.Repo{Owner: "sf", Name: "ai-software-factory-infra"}); err != nil {
 		t.Fatal(err)
 	}
 	w.forge.Commit(schemaFork, branch, "older build", files)

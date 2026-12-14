@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -25,7 +26,7 @@ func TestAHeldCardTakesNoSlotAtTheWorkBound(t *testing.T) {
 	at := time.Now().Add(-time.Hour).UTC().Truncate(time.Millisecond)
 	hold := func(t *testing.T, w *world, id, release string) {
 		t.Helper()
-		if ok, err := w.pg.SetCardHold(t.Context(), id, factoryd.CardHold{Reason: "out of the way", Release: release, By: "sebastian", At: at}); err != nil || !ok {
+		if ok, err := w.pg.SetCardHold(t.Context(), id, kernel.CardHold{Reason: "out of the way", Release: release, By: "sebastian", At: at}); err != nil || !ok {
 			t.Fatalf("SetCardHold(%s) = %v, %v", id, ok, err)
 		}
 	}
@@ -40,7 +41,7 @@ func TestAHeldCardTakesNoSlotAtTheWorkBound(t *testing.T) {
 		w.card(id, status)
 		w.exec(`UPDATE tasks SET source = 'webhook' WHERE id = $1`, id)
 	}
-	read := func(t *testing.T, w *world, id string) factoryd.Task {
+	read := func(t *testing.T, w *world, id string) kernel.Task {
 		t.Helper()
 		c, _, err := w.pg.Task(t.Context(), id)
 		if err != nil {

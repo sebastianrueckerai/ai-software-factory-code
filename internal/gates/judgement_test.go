@@ -13,6 +13,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 // proofSizes is the artifact a judged criterion's proof writes.
@@ -203,7 +204,7 @@ func TestG6AJudgementWithoutAVerdictLeavesNoRow(t *testing.T) {
 	}
 	var card string
 	for _, l := range res.Card {
-		if strings.HasPrefix(l, "criterion calm: the judgement over calm.html at "+factoryd.ShortSHA(g.head)+" gave no verdict: ") {
+		if strings.HasPrefix(l, "criterion calm: the judgement over calm.html at "+textutil.ShortSHA(g.head)+" gave no verdict: ") {
 			card = l
 		}
 	}

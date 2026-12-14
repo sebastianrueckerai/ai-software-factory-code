@@ -19,6 +19,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -70,13 +71,13 @@ func templateBody(lines ...string) string {
 type templateProjects struct {
 	factoryd.ProjectStore
 	mu sync.Mutex
-	p  factoryd.Project
+	p  kernel.Project
 }
 
-func (s *templateProjects) Projects(context.Context) ([]factoryd.Project, error) {
+func (s *templateProjects) Projects(context.Context) ([]kernel.Project, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return []factoryd.Project{s.p}, nil
+	return []kernel.Project{s.p}, nil
 }
 
 // templateWorkflows records the cards whose workflow starts.
@@ -180,9 +181,9 @@ func newTemplateRig(t *testing.T, main map[string]string) *templateRig {
 	}))
 	t.Cleanup(front.Close)
 	f.BaseURL = front.URL
-	p := factoryd.Project{Name: "demo-app", Repository: templateRepo, MergeRule: "auto", Objects: policy.ObjectsFactory, Agents: policy.AgentsCoder, File: true,
+	p := kernel.Project{Name: "demo-app", Repository: templateRepo, MergeRule: "auto", Objects: policy.ObjectsFactory, Agents: policy.AgentsCoder, File: true,
 		Namespaces: []string{"demo-staging", "demo-prod"},
-		Environments: []factoryd.Environment{
+		Environments: []kernel.Environment{
 			{Namespace: "demo-staging", Path: "deploy/staging", Hostname: "demo-staging.aisoftwarefactory.world"},
 			{Namespace: "demo-prod", Path: "deploy/prod", Hostname: "demo.aisoftwarefactory.world"}},
 		Process: "maintenance", Tracks: policy.Tracks{Direct: policy.Track{Class: policy.ClassCoder}},
@@ -229,7 +230,7 @@ func (r *templateRig) withCards() {
 }
 
 // project changes the project the pass runs on.
-func (r *templateRig) project(change func(p *factoryd.Project)) {
+func (r *templateRig) project(change func(p *kernel.Project)) {
 	r.list.mu.Lock()
 	defer r.list.mu.Unlock()
 	change(&r.list.p)
@@ -237,7 +238,7 @@ func (r *templateRig) project(change func(p *factoryd.Project)) {
 
 // template changes a file of the template, as the template's own change.
 func (r *templateRig) template(path, content string) {
-	r.project(func(p *factoryd.Project) {
+	r.project(func(p *kernel.Project) {
 		p.TemplateFiles = maps.Clone(p.TemplateFiles)
 		p.TemplateFiles[path] = content
 	})

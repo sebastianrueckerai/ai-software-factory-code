@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -41,7 +42,7 @@ func TestDeployNowReleasesMainAndRunsThePromoteAgain(t *testing.T) {
 		t.Errorf("issue #%d %s with %q; want it closed with %q", n, state, comments, note)
 	}
 	rows := r.released(rkDemo)
-	wantRow := factoryd.Event{At: rkAt(12, 0), Repository: rkDemo, Kind: factoryd.EventProductionReleased, Actor: "sebastian", Via: factoryd.ViaButton,
+	wantRow := kernel.Event{At: rkAt(12, 0), Repository: rkDemo, Kind: factoryd.EventProductionReleased, Actor: "sebastian", Via: factoryd.ViaButton,
 		Detail: map[string]any{"how": "deploy_now", "held_since": "2026-10-29T10:00:00Z", "hours": 2.0, "commit": rkCommit, "decider": "member"}}
 	if len(rows) != 1 || !rkEventIs(rows[0], wantRow) {
 		t.Errorf("rows %+v, want %+v", rows, wantRow)
@@ -95,8 +96,8 @@ func TestDeployNowIsNotHeldByAQueuedPlan(t *testing.T) {
 	r := newRkRig(t)
 	r.demoPlan()
 	for _, c := range []struct{ repository, project string }{{rkCode, "ai-software-factory-code"}, {rkDemo, "sf-demo-app"}} {
-		r.task(factoryd.Task{ID: "t-q" + c.project, IssueNumber: 7, Repository: c.repository, Track: policy.TrackPlan, Status: "running"})
-		r.task(factoryd.Task{ID: "t-q1" + c.project, Source: factoryd.SourcePlan, Parent: "t-q" + c.project, PlanKey: "a", Repository: c.repository, Status: "in-review"})
+		r.task(kernel.Task{ID: "t-q" + c.project, IssueNumber: 7, Repository: c.repository, Track: policy.TrackPlan, Status: "running"})
+		r.task(kernel.Task{ID: "t-q1" + c.project, Source: factoryd.SourcePlan, Parent: "t-q" + c.project, PlanKey: "a", Repository: c.repository, Status: "in-review"})
 		if _, err := r.s.EnterQueue(ctx, c.project, "t-q1"+c.project); err != nil {
 			t.Fatal(err)
 		}
@@ -208,7 +209,7 @@ func TestADeployNowThatOvertookAFiledAskWithdrawsIt(t *testing.T) {
 	r.pushRun(rkDemo, 21, rkCommit, "success", rkJobs(21)...)
 	r.s.afterAsk = func() {
 		r.s.afterAsk = nil
-		if err := r.s.PGStore.SetDeployNow(context.Background(), rkDemo, rkCommit, rkAt(16, 0), factoryd.Event{}); err != nil {
+		if err := r.s.PGStore.SetDeployNow(context.Background(), rkDemo, rkCommit, rkAt(16, 0), kernel.Event{}); err != nil {
 			t.Error(err)
 		}
 	}

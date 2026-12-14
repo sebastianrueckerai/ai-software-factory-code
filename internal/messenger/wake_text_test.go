@@ -9,13 +9,14 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // The wake text lists each case with its card ref and reads the problem its
 // climb carries; no rule of the old prose follows it.
 func TestTheWakeTextNamesTheCardsOfItsCases(t *testing.T) {
 	r := wakeNewRig(t, "wake", nil)
-	if err := r.s.CreateTask(t.Context(), factoryd.Task{ID: "t-1", Kind: "agent", Status: "waiting-human",
+	if err := r.s.CreateTask(t.Context(), kernel.Task{ID: "t-1", Kind: "agent", Status: "waiting-human",
 		Repository: "sf/wake", IssueNumber: 40, Objective: "Use a replica?", Track: "direct"}); err != nil {
 		t.Fatal(err)
 	}

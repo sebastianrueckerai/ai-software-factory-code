@@ -5,30 +5,31 @@ import (
 	"database/sql"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // GroupOf names card t's group: a plan's card (Task.PlanCard) belongs to
 // its plan's group; every other card is a group of one, named by its own
 // id.
-func GroupOf(t Task) string {
-	if t.PlanCard() {
+func GroupOf(t kernel.Task) string {
+	if IsPlanCard(t) {
 		return t.Parent
 	}
 	return t.ID
 }
 
-// PlanCard reports whether card t is its key's card in its parent plan: a
+// IsPlanCard reports whether card t is its key's card in its parent plan: a
 // card the plan filed, or the successor of one, which carries its key. Its
 // replan is its plan's, and it never turns plan-track.
-func (t Task) PlanCard() bool {
+func IsPlanCard(t kernel.Task) bool {
 	return t.Parent != "" && (t.Source == SourcePlan || t.Source == SourceSuccessor && t.PlanKey != "")
 }
 
 // InPlan reports whether card t is a plan or a plan's card
 // (Task.PlanCard), so its replan is its plan's.
-func InPlan(t Task) bool {
-	return t.PlanCard() || t.Track == policy.TrackPlan
+func InPlan(t kernel.Task) bool {
+	return IsPlanCard(t) || t.Track == policy.TrackPlan
 }
 
 // Group is an open plan with a card merged into main.
@@ -114,7 +115,7 @@ func (s *gatesStore) OpenGroups(ctx context.Context) (map[string][]Group, error)
 	for rows.Next() {
 		var g Group
 		var first sql.NullTime
-		var p Task
+		var p kernel.Task
 		if err := rows.Scan(&g.Plan, &g.Issue, &g.Repository, &first, &p.PlanName, &p.Objective); err != nil {
 			return nil, err
 		}
@@ -249,14 +250,14 @@ func (s *gatesStore) PlansBetweenRounds(ctx context.Context) ([]string, error) {
 // plan_closed event whose card did not fail or close — that hold no name
 // yet, oldest first: the naming pass's queue. A done plan stays: the
 // gateway serves a done card's review.
-func (s *gatesStore) UnnamedOpenPlans(ctx context.Context) ([]Task, error) {
+func (s *gatesStore) UnnamedOpenPlans(ctx context.Context) ([]kernel.Task, error) {
 	candidates, err := s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks
 		WHERE track = 'plan' AND COALESCE(plan_name, '') = '' AND status NOT IN ('failed', 'closed')
 		ORDER BY created_at, issue_number, id`)
 	if err != nil {
 		return nil, err
 	}
-	var out []Task
+	var out []kernel.Task
 	for _, t := range candidates {
 		if _, closed, err := s.PlanClosed(ctx, t.ID); err != nil {
 			return nil, err

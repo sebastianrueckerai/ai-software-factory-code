@@ -13,6 +13,7 @@ import (
 
 	"go.temporal.io/sdk/workflow"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -225,7 +226,7 @@ func (r *flow) EnterQueue(ctx context.Context, taskID string) (int, error) {
 // merge.groups one_at_a_time: the project's earliest open group, while
 // t's own group is not open on main. A card whose own group is open is
 // never held back, so two open groups never wait for each other.
-func (r *flow) groupWait(ctx context.Context, t Task) (Group, bool, error) {
+func (r *flow) groupWait(ctx context.Context, t kernel.Task) (Group, bool, error) {
 	if GroupOf(t) == t.ID {
 		return Group{}, false, nil
 	}
@@ -314,7 +315,7 @@ const maxOverlapNames = 100
 // that main changed between base and main. A pull request with more than
 // maxOverlapNames names is not read: every name counts as overlapping, so
 // the head's checks run again.
-func (r *flow) syncOverlap(ctx context.Context, repo Repo, pr int64, base, main string) ([]string, error) {
+func (r *flow) syncOverlap(ctx context.Context, repo kernel.Repo, pr int64, base, main string) ([]string, error) {
 	files, err := r.forgejo.PullRequestFiles(ctx, repo.Owner, repo.Name, pr)
 	if err != nil {
 		return nil, err

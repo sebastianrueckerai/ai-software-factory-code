@@ -13,6 +13,7 @@ import (
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/workflow"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -279,7 +280,7 @@ func awaitBumpCard(ctx workflow.Context, taskID string, until, day time.Time, wh
 			return BumpCard{}, err
 		}
 		c.Closed = !closed.IsZero()
-		if Final(c.Status) || c.Status == "merged" {
+		if kernel.Final(c.Status) || c.Status == "merged" {
 			return c, nil
 		}
 		now := workflow.Now(ctx)
@@ -335,7 +336,7 @@ func (r *upkeep) bumpRedChecks(ctx context.Context, taskID string) (checks []Fai
 }
 
 // detailOf decodes the value of key in event e's detail into v.
-func detailOf(e Event, key string, v any) error {
+func detailOf(e kernel.Event, key string, v any) error {
 	raw, err := json.Marshal(e.Detail[key])
 	if err == nil {
 		err = json.Unmarshal(raw, v)
@@ -348,11 +349,11 @@ func detailOf(e Event, key string, v any) error {
 
 // recordBumpFiled records the moves of f, a bump card not yet filed, as
 // the EventBumpFiled of its ID on project p.
-func (r *upkeep) recordBumpFiled(ctx context.Context, p Project, f BumpFiled) error {
+func (r *upkeep) recordBumpFiled(ctx context.Context, p kernel.Project, f BumpFiled) error {
 	if r.timeline == nil || r.timeline.Events == nil {
 		return errors.New("the update's filing: this factoryd records no events")
 	}
-	_, err := r.timeline.Events.Record(ctx, Event{Repository: p.Repository, TaskID: f.TaskID, Kind: EventBumpFiled, Actor: FactoryDecider, Via: ViaFactoryd,
+	_, err := r.timeline.Events.Record(ctx, kernel.Event{Repository: p.Repository, TaskID: f.TaskID, Kind: EventBumpFiled, Actor: FactoryDecider, Via: ViaFactoryd,
 		Detail: map[string]any{"filed": BumpFiled{Moves: f.Moves}}})
 	return err
 }
@@ -430,7 +431,7 @@ func (r *upkeep) BumpCard(ctx context.Context, taskID string) (BumpCard, error) 
 		return BumpCard{}, cmp.Or(err, terminalError("no bump card %s", taskID))
 	}
 	c := BumpCard{Status: t.Status, SpentEUR: t.SpentEUR}
-	if Final(t.Status) {
+	if kernel.Final(t.Status) {
 		c.Checks, c.Red, err = r.bumpRedChecks(ctx, taskID)
 	}
 	return c, err
@@ -442,7 +443,7 @@ func (r *upkeep) BumpCard(ctx context.Context, taskID string) (BumpCard, error) 
 // withdraws an open approval. A card that ended closes nothing.
 func (r *upkeep) BumpClose(ctx context.Context, taskID, why string) error {
 	t, ok, err := r.store.Task(ctx, taskID)
-	if err != nil || !ok || Final(t.Status) {
+	if err != nil || !ok || kernel.Final(t.Status) {
 		return err
 	}
 	return closeIssueAsFactory(ctx, r.store, r.forgejo, t, why)

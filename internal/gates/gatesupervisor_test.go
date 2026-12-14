@@ -11,6 +11,7 @@ import (
 	"go.temporal.io/sdk/testsuite"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // g6liveRun runs a blocker under the rig's watch and returns the workflow
@@ -150,7 +151,7 @@ func TestG6SuperviseGateOfARollAsksNoModel(t *testing.T) {
 	for name, withChecks := range map[string]bool{"the checks wait": true, "another gate": false} {
 		t.Run(name, func(t *testing.T) {
 			r := newRig(t, nil)
-			r.card(func(t *factoryd.Task) { t.Source = factoryd.SourceRoll })
+			r.card(func(t *kernel.Task) { t.Source = factoryd.SourceRoll })
 			r.fj.AddStatus(repoFull, r.head, "pr / lint", "success")
 			r.fj.AddStatus(repoFull, r.head, "pr / check", "pending")
 			activity := factoryd.ActivityRunSession
@@ -175,7 +176,7 @@ func TestG6SuperviseGateOfARollAsksNoModel(t *testing.T) {
 
 func TestG6SuperviseGateScrubsTheBundle(t *testing.T) {
 	r := newRig(t, nil)
-	r.card(func(t *factoryd.Task) {
+	r.card(func(t *kernel.Task) {
 		t.Author = "someone"
 		t.Objective = "add the key <!-- hint: hunter2hunter2 --> target"
 	})

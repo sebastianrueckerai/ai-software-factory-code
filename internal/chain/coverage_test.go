@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // A merged card is covered once the newest green run sits at or after the
@@ -20,7 +21,7 @@ func TestAGreenRunCoversTheCardsCarriedAtOrBeforeIt(t *testing.T) {
 	merged(t, s, "t-12", codeRepo, 12, 0)
 	merged(t, s, "t-13", codeRepo, 13, 0)
 	merged(t, s, "t-uncarried", codeRepo, 14, 0)
-	file(t, s, factoryd.Task{ID: "t-open", Kind: "agent", Track: "direct", BudgetEUR: 1, Status: "in-review", Repository: codeRepo, PRNumber: 15})
+	file(t, s, kernel.Task{ID: "t-open", Kind: "agent", Track: "direct", BudgetEUR: 1, Status: "in-review", Repository: codeRepo, PRNumber: 15})
 	must(t, s.RecordChainRun(ctx, codeRepo, 12, "c2", 61, 56, "failure"))
 	must(t, s.RecordChainRun(ctx, codeRepo, 13, "e4", 63, 58, "pending"))
 	must(t, s.RecordChainRun(ctx, codeRepo, 15, "c2", 61, 56, "failure"))
@@ -69,7 +70,7 @@ func TestTheHeldIssuesAreTheMergedCardsNoGreenCovers(t *testing.T) {
 	merged(t, s, "t-pending", codeRepo, 3, 13)
 	merged(t, s, "t-uncarried", codeRepo, 5, 15)
 	merged(t, s, "t-noissue", codeRepo, 6, 0)
-	file(t, s, factoryd.Task{ID: "t-open", Kind: "agent", Track: "direct", BudgetEUR: 1, Status: "in-review", Repository: codeRepo, PRNumber: 7, IssueNumber: 17})
+	file(t, s, kernel.Task{ID: "t-open", Kind: "agent", Track: "direct", BudgetEUR: 1, Status: "in-review", Repository: codeRepo, PRNumber: 7, IssueNumber: 17})
 	merged(t, s, "t-web", webRepo, 2, 22)
 	must(t, s.RecordChainRun(ctx, codeRepo, 1, "a1", 10, 0, "success"))
 	must(t, s.RecordChainRun(ctx, codeRepo, 2, "b2", 11, 0, "failure"))
@@ -88,7 +89,7 @@ func TestTheChainCardIsTheNewestOfItsSource(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t)
 	old := time.Now().Add(-time.Hour)
-	for _, tk := range []factoryd.Task{
+	for _, tk := range []kernel.Task{
 		{ID: "t-old", Kind: "human", Status: "done", FinishedAt: &old, CreatedAt: old, Repository: codeRepo, Source: factoryd.SourceChainStall, IssueNumber: 5},
 		{ID: "t-new", Kind: "human", Status: "waiting-human", Repository: codeRepo, Source: factoryd.SourceChainStall, IssueNumber: 6},
 		{ID: "t-repair", Kind: "agent", Status: "queued", Repository: codeRepo, Source: factoryd.SourceChainRepair, IssueNumber: 7, BudgetEUR: 1, Track: "direct"},

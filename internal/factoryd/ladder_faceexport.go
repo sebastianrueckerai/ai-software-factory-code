@@ -1,11 +1,13 @@
 package factoryd
 
+import "github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+
 // For the tests of internal/facefixtures: they import that package, which
 // imports this one, so they cannot be of package factoryd.
 
 // EndedRefusal is why Act refuses action on case c of card t because the
 // card ended, "" where it takes it.
-func EndedRefusal(t Task, c Case, action string) string {
+func EndedRefusal(t kernel.Task, c Case, action string) string {
 	return endedRefusal(t.Status, endedAlsoOf(c, t), action)
 }
 
@@ -43,6 +45,6 @@ func ActRefusal(f CaseFacts, in ActInput, card string) string { return actRefusa
 
 // AnswerComment is the comment the factory posts on t's issue for by's
 // answer res without a note.
-func AnswerComment(t Task, by string, res Resolution) string {
+func AnswerComment(t kernel.Task, by string, res Resolution) string {
 	return (assemble(&runnerBase{})).answerComment(t, by, res, "", "")
 }

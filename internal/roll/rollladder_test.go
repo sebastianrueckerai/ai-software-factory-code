@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // rtFailedAttempts files n roll tasks of one commit as the ladder leaves
@@ -19,7 +20,7 @@ func (w *rtWorld) rtFailedAttempts(sha string, n int) []string {
 	for i := 0; i < n; i++ {
 		id := "t-fail-" + sha + string(rune('a'+i))
 		is := w.f.AddIssue(rtCode, w.f.BotUser, "Deploy the new images factoryd", "body")
-		if err := w.store.CreateTask(ctx, factoryd.Task{ID: id, IssueNumber: is.Number, Repository: rtCode, Kind: "agent", Track: "direct", Source: factoryd.SourceRoll, Status: "running", Objective: "roll"}); err != nil {
+		if err := w.store.CreateTask(ctx, kernel.Task{ID: id, IssueNumber: is.Number, Repository: rtCode, Kind: "agent", Track: "direct", Source: factoryd.SourceRoll, Status: "running", Objective: "roll"}); err != nil {
 			w.t.Fatal(err)
 		}
 		ids = append(ids, id)
@@ -36,14 +37,14 @@ func (w *rtWorld) rtFailedAttempts(sha string, n int) []string {
 	return ids
 }
 
-func (w *rtWorld) rtCards(source string) []factoryd.Task {
+func (w *rtWorld) rtCards(source string) []kernel.Task {
 	w.t.Helper()
 	rows, err := w.store.DB().QueryContext(context.Background(), `SELECT id FROM tasks WHERE source = $1 ORDER BY created_at, id`, source)
 	if err != nil {
 		w.t.Fatal(err)
 	}
 	defer rows.Close()
-	var out []factoryd.Task
+	var out []kernel.Task
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
@@ -135,7 +136,7 @@ func TestAMergedRollClosesTheCardsItRetires(t *testing.T) {
 	w.f.Edit(func() {})
 	is := w.f.AddIssue(rtCode, w.f.BotUser, "Deploy the new images gateway", "body")
 	ctx := context.Background()
-	if err := w.store.CreateTask(ctx, factoryd.Task{ID: "t-good", IssueNumber: is.Number, Repository: rtCode, Kind: "agent", Track: "direct", Source: factoryd.SourceRoll, Status: "running", Objective: "roll"}); err != nil {
+	if err := w.store.CreateTask(ctx, kernel.Task{ID: "t-good", IssueNumber: is.Number, Repository: rtCode, Kind: "agent", Track: "direct", Source: factoryd.SourceRoll, Status: "running", Objective: "roll"}); err != nil {
 		t.Fatal(err)
 	}
 	w.rtReq("bbbbbbb4", 9, factoryd.RollOpened, "t-good")

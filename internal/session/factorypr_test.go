@@ -9,6 +9,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // No session works on a card of a pull request the factory opened: every such source is refused
@@ -17,7 +18,7 @@ import (
 func TestNoSessionStartsOnTheCardOfAFactoryPullRequest(t *testing.T) {
 	for _, source := range []string{factoryd.SourceBump, factoryd.SourceFollow, factoryd.SourceRevert, factoryd.SourceTemplateUpdate} {
 		w := newWorld(t)
-		w.task(factoryd.Task{ID: "t1", Status: "running", Objective: "x", Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct", Source: source, PRNumber: 2400})
+		w.task(kernel.Task{ID: "t1", Status: "running", Objective: "x", Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct", Source: source, PRNumber: 2400})
 		err := runActivity(t, w, factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"})
 		if err == nil || !strings.Contains(err.Error(), "type: terminal") || !strings.Contains(err.Error(), "no session works on it") {
 			t.Errorf("%s: err = %v, want the refusal", source, err)
@@ -32,7 +33,7 @@ func TestNoSessionStartsOnTheCardOfAFactoryPullRequest(t *testing.T) {
 // result the workflow records in its history, not the task's timeline, not the session's record.
 func TestASessionsMintedTokensAreInNoRecord(t *testing.T) {
 	w := newWorld(t)
-	w.task(factoryd.Task{ID: "t1", Status: "running", Objective: "add a README line", Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
+	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "add a README line", Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
 	logs := envLine(harness.Event{Kind: harness.EventFileChange, Detail: map[string]any{"path": "README.md"}}) + "\n" +
 		pushAskLine("c0ffee", 1) + "\n" + pushedLine("t1", "c0ffee") + "\n" + resultLine(true, "pushed branch factory/t1 at c0ffee")
 	res, err := w.run(factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"}, logs)
@@ -68,7 +69,7 @@ func TestASessionsMintedTokensAreInNoRecord(t *testing.T) {
 // and its attempt: the figures the digest and the metrics read count each session once.
 func TestASessionLeavesOneEndFact(t *testing.T) {
 	w := newWorld(t)
-	w.task(factoryd.Task{ID: "t1", Status: "running", Objective: "add a README line", Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
+	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "add a README line", Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
 	logs := envLine(harness.Event{Kind: harness.EventFileChange, Detail: map[string]any{"path": "README.md"}}) + "\n" +
 		pushAskLine("c0ffee", 1) + "\n" + pushedLine("t1", "c0ffee") + "\n" + resultLine(true, "pushed branch factory/t1 at c0ffee")
 	res, err := w.run(factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"}, logs)

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 )
@@ -103,7 +104,7 @@ func (c *Completion) finished(ctx context.Context, taskID, state string) {
 	if !ok {
 		return
 	}
-	if Final(state) {
+	if kernel.Final(state) {
 		countOutcome(ctx, c.Metrics, c.Store, t, state)
 	}
 	mirrorTaskState(ctx, c.Forgejo, t, state)

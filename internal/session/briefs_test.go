@@ -35,7 +35,7 @@ func TestStoreSessionBriefNumbersTheCardsSessions(t *testing.T) {
 	ctx := context.Background()
 	w := newWorld(t)
 	for _, id := range []string{"t-1", "t-2"} {
-		if err := w.pg.CreateTask(ctx, factoryd.Task{ID: id, Kind: "agent", Status: "running", Track: policy.TrackDirect, Repository: "sf/r", BudgetEUR: 2, Objective: "Fix it"}); err != nil {
+		if err := w.pg.CreateTask(ctx, kernel.Task{ID: id, Kind: "agent", Status: "running", Track: policy.TrackDirect, Repository: "sf/r", BudgetEUR: 2, Objective: "Fix it"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -87,7 +87,7 @@ func TestStoreSessionBriefWhileAnotherStores(t *testing.T) {
 	ctx := context.Background()
 	w := newWorld(t)
 	for text, want := range map[string]error{"the text": nil, "a rebuilt text": factoryd.ErrSessionBriefStored{Task: "t-1", Session: 1}} {
-		if err := w.pg.CreateTask(ctx, factoryd.Task{ID: "t-1", Kind: "agent", Status: "running", Track: policy.TrackDirect, Repository: "sf/r", BudgetEUR: 2, Objective: "Fix it"}); err != nil {
+		if err := w.pg.CreateTask(ctx, kernel.Task{ID: "t-1", Kind: "agent", Status: "running", Track: policy.TrackDirect, Repository: "sf/r", BudgetEUR: 2, Objective: "Fix it"}); err != nil {
 			t.Fatal(err)
 		}
 		if err := w.pg.InsertSession(ctx, factoryd.Session{ID: "s-1", TaskID: "t-1"}); err != nil {
@@ -196,7 +196,7 @@ func TestSessionBriefHandler(t *testing.T) {
 func TestAWorkersBriefReachesItsCardThroughTheGateway(t *testing.T) {
 	ctx := context.Background()
 	w := newWorld(t)
-	if err := w.pg.CreateTask(ctx, factoryd.Task{ID: "t-1", Kind: "agent", Status: "running", Track: policy.TrackDirect, Repository: "sf/r", BudgetEUR: 2,
+	if err := w.pg.CreateTask(ctx, kernel.Task{ID: "t-1", Kind: "agent", Status: "running", Track: policy.TrackDirect, Repository: "sf/r", BudgetEUR: 2,
 		Objective: "Count the skipped rows\n\nThe nightly report skips rows."}); err != nil {
 		t.Fatal(err)
 	}

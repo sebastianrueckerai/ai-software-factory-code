@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // chat is the check-in's model: it answers each call with the next scripted response and keeps what it was asked.
@@ -73,7 +74,7 @@ func newCheckinRig(t *testing.T, ch *chat, findings ...string) *checkinRig {
 	}
 	pr := r.fj.AddPull(r.repo, r.repo, "card", "main", r.fj.BotUser, "the card")
 	g := &checkinRig{rig: r, ch: ch, id: "c-" + r.task, head: head, main: r.fj.Branch(r.repo, "main")}
-	if err := r.pg.CreateTask(ctx, factoryd.Task{ID: g.id, Kind: "agent", Track: "direct", Status: "running", Repository: r.repo, Objective: "x",
+	if err := r.pg.CreateTask(ctx, kernel.Task{ID: g.id, Kind: "agent", Track: "direct", Status: "running", Repository: r.repo, Objective: "x",
 		IssueNumber: pr.Number, PRNumber: pr.Number, Process: "maintenance", RequiredCapabilities: []string{"coder"}, BudgetEUR: 5, SHA: head}); err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +82,7 @@ func newCheckinRig(t *testing.T, ch *chat, findings ...string) *checkinRig {
 	if err := r.f.CreateCommitStatus(ctx, "sf", "repo", head, factoryd.CommitStatus{State: "success", Context: "pr / test", Description: "TestSlugTrims passed."}); err != nil {
 		t.Fatal(err)
 	}
-	for _, e := range []factoryd.Event{
+	for _, e := range []kernel.Event{
 		{Kind: factoryd.EventGateHead, Detail: map[string]any{"gate": factoryd.GateMerge, "head": head}},
 		{Kind: factoryd.EventModelReview, Detail: map[string]any{"commit": head, "round": 1, "reviewed": true, "verdict": "concerns"}},
 	} {

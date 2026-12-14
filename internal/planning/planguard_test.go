@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -99,7 +100,7 @@ func planWorld(t *testing.T, autonomy string, takeOff []string, kind factoryd.Ca
 	w.build()
 	w.depsLabels()
 	is := w.f.AddIssue(repo, "alice", "Link shortener", "Build it.")
-	w.create(factoryd.Task{ID: "t1", Kind: "agent", Status: "waiting-human", Track: policy.TrackPlan, Process: "spec", Repository: repo,
+	w.create(kernel.Task{ID: "t1", Kind: "agent", Status: "waiting-human", Track: policy.TrackPlan, Process: "spec", Repository: repo,
 		IssueNumber: is.Number, Author: "alice", Objective: "Link shortener\n\nBuild it.", BudgetEUR: 2})
 	raw, _ := json.Marshal(factoryd.Plan{TakeOffMain: takeOff})
 	if _, err := w.pg.AddPlanRevision(ctx, "t1", raw, "r1"); err != nil {

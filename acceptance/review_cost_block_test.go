@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // Over a real store, a task row and four model-call audit rows drive the Runner's
@@ -16,7 +17,7 @@ import (
 func TestModelReviewInputCarriesTheCostState(t *testing.T) {
 	s, db := divideStore(t)
 	ctx := context.Background()
-	task := factoryd.Task{ID: "t-cost", Status: "in-review", Objective: "the review's cost block", Repository: "sf/code",
+	task := kernel.Task{ID: "t-cost", Status: "in-review", Objective: "the review's cost block", Repository: "sf/code",
 		Kind: "agent", Source: "api", Track: "direct", BudgetEUR: 3, SpentEUR: 0.75, IssueNumber: 91, SHA: "c1",
 		RequiredCapabilities: []string{"coder"}}
 	if err := s.CreateTask(ctx, task); err != nil {

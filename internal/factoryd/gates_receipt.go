@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -187,7 +188,7 @@ func (r *gates) BuildMergeReceipt(ctx context.Context, taskID string, pr int64) 
 	// rows the task reads (verdictHome: the integration key's card reads
 	// the plan's, a card of a plan without them has none)
 	home := taskID
-	if t.PlanCard() {
+	if IsPlanCard(t) {
 		p, _, err := planOfStore(ctx, r.store, t.Parent, t.ID)
 		if err != nil {
 			return MergeReceipt{}, err
@@ -218,7 +219,7 @@ const receiptDraws = 500
 // agent time of its extend rows, the money of its fund rows and the spend
 // limit its ceiling row set. Rows from before the room read the same.
 func caseDrawWords(ctx context.Context, events interface {
-	TaskEventsOfKind(ctx context.Context, id, kind string, limit int) ([]Event, error)
+	TaskEventsOfKind(ctx context.Context, id, kind string, limit int) ([]kernel.Event, error)
 }, taskID string) (map[int64]string, error) {
 	drawn, limit := map[int64]policy.Draw{}, map[int64]float64{}
 	for _, kind := range []string{EventCardExtended, EventCardFunded} {

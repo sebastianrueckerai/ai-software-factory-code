@@ -13,6 +13,7 @@ import (
 	"go.temporal.io/sdk/interceptor"
 	"go.temporal.io/sdk/temporal"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/manual"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -107,7 +108,7 @@ var defaultBoundActivities = []string{ActivityDependencies, ActivityRunPlan, Act
 type GateStore interface {
 	SetGate(ctx context.Context, id, gate string, since time.Time) error
 	InsertAlert(ctx context.Context, a Alert) (int64, error)
-	Task(ctx context.Context, id string) (Task, bool, error)
+	Task(ctx context.Context, id string) (kernel.Task, bool, error)
 }
 
 // SignalGateBound hands a long gate's bound trip to its task's workflow,
@@ -503,7 +504,7 @@ const fanOutTripMargin = 10 * time.Minute
 // gateEnd is the detail of a step that ends gate, with the gate's start
 // when the task's row is in it (GateWatch put it there when the gate's
 // activity was scheduled).
-func gateEnd(t Task, gate string, detail map[string]any) map[string]any {
+func gateEnd(t kernel.Task, gate string, detail map[string]any) map[string]any {
 	if t.Gate == gate && t.GateSince != nil {
 		detail["started"] = rfc3339(*t.GateSince)
 	}
@@ -513,7 +514,7 @@ func gateEnd(t Task, gate string, detail map[string]any) map[string]any {
 // besideEnd is gateEnd for a gate that can run beside the checks wait
 // (GateResults.Beside): that one opened no gate on the task's row, so its
 // own schedule starts it.
-func besideEnd(ctx context.Context, t Task, gate string, beside bool, detail map[string]any) map[string]any {
+func besideEnd(ctx context.Context, t kernel.Task, gate string, beside bool, detail map[string]any) map[string]any {
 	if !beside {
 		return gateEnd(t, gate, detail)
 	}

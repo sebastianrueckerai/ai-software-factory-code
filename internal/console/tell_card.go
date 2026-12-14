@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // tell_card is the chat's one tell-the-card (roadmap 183): the member's
@@ -51,7 +52,7 @@ func tellMeaning(state string) string {
 type tellBranch struct {
 	about string
 	event string
-	run   func(t *turn, in toolInput, k factoryd.Task, q factoryd.ApprovalRequest) (string, error)
+	run   func(t *turn, in toolInput, k kernel.Task, q factoryd.ApprovalRequest) (string, error)
 }
 
 // tellRoutes maps (status, has-pending-merge) to the action that fits it;
@@ -67,19 +68,19 @@ func init() {
 		{status: "running"}: {
 			about: "its session reads the message",
 			event: factoryd.EventCardSteered,
-			run: func(t *turn, in toolInput, _ factoryd.Task, _ factoryd.ApprovalRequest) (string, error) {
+			run: func(t *turn, in toolInput, _ kernel.Task, _ factoryd.ApprovalRequest) (string, error) {
 				return t.c.doSteer(t.r.Context(), t.a, in.TaskID, in.Text)
 			}},
 		{status: "in-review", merge: true}: {
 			about: "the text denies its merge request, changes requested",
 			event: factoryd.EventMergeDenied,
-			run: func(t *turn, in toolInput, _ factoryd.Task, q factoryd.ApprovalRequest) (string, error) {
+			run: func(t *turn, in toolInput, _ kernel.Task, q factoryd.ApprovalRequest) (string, error) {
 				return t.c.doDeny(t.r.Context(), t.a, q.ID, "request_changes", in.Text)
 			}},
 		{status: "waiting-human"}: {
 			about: "the text answers the question it waits on",
 			event: factoryd.EventQuestionAnswered,
-			run: func(t *turn, in toolInput, k factoryd.Task, _ factoryd.ApprovalRequest) (string, error) {
+			run: func(t *turn, in toolInput, k kernel.Task, _ factoryd.ApprovalRequest) (string, error) {
 				return t.tellAnswer(in, k)
 			}},
 	}
@@ -95,7 +96,7 @@ func tellGateStatus(status string) bool { return status == "in-review" }
 // tellAnswer answers waiting-human card k with in's text: a plan's open
 // question through the answer tool's own path, any other question as
 // doAnswer posts it.
-func (t *turn) tellAnswer(in toolInput, k factoryd.Task) (string, error) {
+func (t *turn) tellAnswer(in toolInput, k kernel.Task) (string, error) {
 	ctx := t.r.Context()
 	qs, err := t.c.planQuestions(ctx, k)
 	if err != nil {
@@ -110,7 +111,7 @@ func (t *turn) tellAnswer(in toolInput, k factoryd.Task) (string, error) {
 // pendingMergeOf is card k's pending merge approval request of the chat's
 // project, false when it holds none; a store that cannot be read answers
 // the refusal of the branch that needs it.
-func (t *turn) pendingMergeOf(k factoryd.Task) (factoryd.ApprovalRequest, bool, error) {
+func (t *turn) pendingMergeOf(k kernel.Task) (factoryd.ApprovalRequest, bool, error) {
 	all, err := t.c.cfg.Approvals.ApprovalRequests(t.r.Context(), "pending")
 	if err != nil {
 		log.Printf("console: approvals: %v", err)
@@ -127,7 +128,7 @@ func (t *turn) pendingMergeOf(k factoryd.Task) (factoryd.ApprovalRequest, bool, 
 
 // tellRoute is the turn's card with the branch its state picks: the card
 // read once here, so the routing and the proposal's line agree on it.
-func (t *turn) tellRoute(in toolInput) (tellBranch, factoryd.Task, factoryd.ApprovalRequest, error) {
+func (t *turn) tellRoute(in toolInput) (tellBranch, kernel.Task, factoryd.ApprovalRequest, error) {
 	k, err := t.card(in)
 	if err != nil {
 		return tellBranch{}, k, factoryd.ApprovalRequest{}, err
@@ -173,7 +174,7 @@ func (t *turn) tellRoute(in toolInput) (tellBranch, factoryd.Task, factoryd.Appr
 // tellRefuse refuses card k, whose state tells_card takes no text to,
 // with 409: its state, the states the routing knows, and the action that
 // fits it, so a wrong call corrects itself.
-func (t *turn) tellRefuse(k factoryd.Task, merge bool) error {
+func (t *turn) tellRefuse(k kernel.Task, merge bool) error {
 	state := tellState(k.Status, merge)
 	return refuse(http.StatusConflict, fmt.Sprintf("Card #%d %s is %s (%s), not %s: %s.",
 		k.IssueNumber, k.ID, state, tellMeaning(state), tellFits, fitting(k, t.c.capFactsOf(t.r.Context(), k))))
@@ -196,7 +197,7 @@ func (t *turn) runTellCard(in toolInput) (string, error) {
 // toldLine is tell_card's proposal description: describe's line, with
 // where the card's state sends the text added before any warning, so the
 // member sees the route and the event before they press Do it.
-func toldLine(desc string, branch tellBranch, k factoryd.Task) string {
+func toldLine(desc string, branch tellBranch, k kernel.Task) string {
 	route := fmt.Sprintf(" → %s (#%d %s, event %s)", branch.about, k.IssueNumber, tellState(k.Status, branch.event == factoryd.EventMergeDenied), branch.event)
 	i := strings.LastIndex(desc, ", text ")
 	if i < 0 {

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -69,13 +70,13 @@ func TestAPokeWritesOneOutboxRowPerConnectionWhoseLevelPassesIt(t *testing.T) {
 		}
 		return rows
 	}
-	askEvent := func(repository, task, question string) factoryd.Event {
-		return factoryd.Event{Repository: repository, TaskID: task, Kind: factoryd.EventQuestionAsked,
+	askEvent := func(repository, task, question string) kernel.Event {
+		return kernel.Event{Repository: repository, TaskID: task, Kind: factoryd.EventQuestionAsked,
 			Detail: map[string]any{"question": question, "choices": []string{"Postgres", "SQLite"}}}
 	}
 	// the first pass starts at the newest event: a primer event moves the
 	// cursor there without poking
-	r.record(factoryd.Event{Repository: "sf/code", TaskID: "t-9", Kind: factoryd.EventCardCommented, Actor: "sebastian", Via: factoryd.ViaButton})
+	r.record(kernel.Event{Repository: "sf/code", TaskID: "t-9", Kind: factoryd.EventCardCommented, Actor: "sebastian", Via: factoryd.ViaButton})
 	r.pass()
 	r.record(askEvent("sf/code", "t-1", "Which store?"))
 	r.record(askEvent("sf/quiet", "t-2", "Quiet?"))
@@ -112,7 +113,7 @@ func TestAPokeWritesOneOutboxRowPerConnectionWhoseLevelPassesIt(t *testing.T) {
 	}
 
 	// an inform reaches only all
-	r.record(factoryd.Event{Repository: "sf/code", TaskID: "t-1", Kind: factoryd.EventAllChildrenDone, Detail: map[string]any{"cards": float64(2)}})
+	r.record(kernel.Event{Repository: "sf/code", TaskID: "t-1", Kind: factoryd.EventAllChildrenDone, Detail: map[string]any{"cards": float64(2)}})
 	r.pass()
 	rows, err := s.DB().QueryContext(ctx, `SELECT l.login FROM notify_deliveries d JOIN messenger_links l ON l.id = d.link_id
 		JOIN chat_messages m ON m.id = d.message_id WHERE m.kind = $1 ORDER BY l.login, l.venue`, factoryd.MessagePoke)

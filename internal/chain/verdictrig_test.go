@@ -16,6 +16,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
@@ -167,7 +168,7 @@ func (r *verdictRig) head(repository string) (string, string) {
 }
 
 // cards are repository's cards of source, oldest first.
-func (r *verdictRig) cards(repository, source string) []factoryd.Task {
+func (r *verdictRig) cards(repository, source string) []kernel.Task {
 	r.t.Helper()
 	rows, err := r.store.DB().QueryContext(r.t.Context(), `SELECT id FROM tasks WHERE repository = $1 AND source = $2 ORDER BY created_at, id`, repository, source)
 	if err != nil {
@@ -182,14 +183,14 @@ func (r *verdictRig) cards(repository, source string) []factoryd.Task {
 		}
 		ids = append(ids, id)
 	}
-	var out []factoryd.Task
+	var out []kernel.Task
 	for _, id := range ids {
 		out = append(out, r.task(id))
 	}
 	return out
 }
 
-func (r *verdictRig) task(id string) factoryd.Task {
+func (r *verdictRig) task(id string) kernel.Task {
 	r.t.Helper()
 	t, ok, err := r.store.Task(r.t.Context(), id)
 	if err != nil || !ok {

@@ -15,6 +15,7 @@ import (
 	"strconv"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -68,7 +69,7 @@ func (r *messenger) messageWorker(ctx context.Context, ns, pod, token string, p 
 // and the ask's ordinal keys minted, so the window's paced re-ask lines
 // re-post the same token instead of minting again. The worker's 409 (no
 // push waits) is harness.ErrNotRunning.
-func (r *messenger) answerPush(ctx context.Context, t Task, s sessionSpec, ns, pod string, minted map[int]string, ask harness.PushRequest) error {
+func (r *messenger) answerPush(ctx context.Context, t kernel.Task, s sessionSpec, ns, pod string, minted map[int]string, ask harness.PushRequest) error {
 	if s.report {
 		return errors.New("a report session pushes nothing")
 	}
@@ -81,7 +82,7 @@ func (r *messenger) answerPush(ctx context.Context, t Task, s sessionSpec, ns, p
 		if err := r.forgejo.RevokeTokenNamed(ctx, name); err != nil {
 			return fmt.Errorf("clear the push token's name: %w", err)
 		}
-		tok, err := r.forgejo.MintToken(ctx, name, "write:repository", []Repo{r.forgejo.Fork(s.repo)})
+		tok, err := r.forgejo.MintToken(ctx, name, "write:repository", []kernel.Repo{r.forgejo.Fork(s.repo)})
 		if err != nil {
 			return fmt.Errorf("mint the push token: %w", err)
 		}
@@ -165,7 +166,7 @@ func (r *messenger) messagePort() int {
 // text (a fresh session), and a nudge that cannot be delivered trips the
 // supervisor; both come back as the trip, as does the loop a delivered
 // nudge closes. A session that ended meanwhile needs none.
-func (r *messenger) nudge(ctx context.Context, t Task, s sessionSpec, sup *Supervisor, ns, pod, token string, n Nudge) *Trip {
+func (r *messenger) nudge(ctx context.Context, t kernel.Task, s sessionSpec, sup *Supervisor, ns, pod, token string, n Nudge) *Trip {
 	detail := map[string]any{"session": s.id, "tool": n.Tool, "count": n.Count}
 	p, err := prompts.Build("nudge", n.Text())
 	if err == nil {
@@ -235,7 +236,7 @@ func sessionMessage(user, text string) string {
 
 // message sends the supervisor's guidance into the running session and
 // records it on the timeline.
-func (r *messenger) message(ctx context.Context, t Task, s sessionSpec, ns, pod, text string) error {
+func (r *messenger) message(ctx context.Context, t kernel.Task, s sessionSpec, ns, pod, text string) error {
 	p, err := prompts.Build("supervisor-guidance", text)
 	if err == nil {
 		err = r.messageWorker(ctx, ns, pod, s.messageToken, p)

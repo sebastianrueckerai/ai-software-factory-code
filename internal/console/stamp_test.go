@@ -7,6 +7,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -110,7 +111,7 @@ func TestTokenStampsEveryDecisionEvent(t *testing.T) {
 func TestTokenStampsAttachAnalysis(t *testing.T) {
 	r, _, g := newChatRig(t)
 	cfg := r.c.cfg
-	cfg.AttachAnalysis = func(ctx context.Context, taskID, _, _ string, e factoryd.Event) error {
+	cfg.AttachAnalysis = func(ctx context.Context, taskID, _, _ string, e kernel.Event) error {
 		e.TaskID, e.Kind = taskID, factoryd.EventAnalysisAttached
 		_, err := r.events.Record(ctx, e)
 		return err

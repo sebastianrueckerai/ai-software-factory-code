@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -54,7 +55,7 @@ type mainOutcome struct {
 func (r *proofs) ProofsAtMain(ctx context.Context, taskID string) (ProofsAtMain, error) {
 	defer beatUntilDone(ctx, "proofs at main")()
 	t, repo, err := r.task(ctx, taskID)
-	if err != nil || !t.PlanCard() {
+	if err != nil || !IsPlanCard(t) {
 		return ProofsAtMain{}, err
 	}
 	p, _, err := planOfStore(ctx, r.store, t.Parent, t.ID)
@@ -114,7 +115,7 @@ func (r *proofs) ProofsAtMain(ctx context.Context, taskID string) (ProofsAtMain,
 		}
 	}
 	r.record(ctx, t.ID, "proofs_at_main", map[string]any{"head": head, "criteria": line})
-	at := ShortSHA(head)
+	at := textutil.ShortSHA(head)
 	switch len(unmet) {
 	case 0:
 		return ProofsAtMain{Head: head, Met: true, Reason: "proofs met at " + at + ": " + strings.Join(ids, ", ")}, nil
@@ -127,8 +128,8 @@ func (r *proofs) ProofsAtMain(ctx context.Context, taskID string) (ProofsAtMain,
 // workAhead is the head of card t's branch on the fork while main lacks
 // it, or "" when the fork holds no branch for the card past its base or
 // main holds the branch's head.
-func (r *proofs) workAhead(ctx context.Context, t Task) (head string, err error) {
-	repo, err := SplitRepo(t.Repository)
+func (r *proofs) workAhead(ctx context.Context, t kernel.Task) (head string, err error) {
+	repo, err := kernel.SplitRepo(t.Repository)
 	if err != nil {
 		return "", err
 	}
@@ -144,7 +145,7 @@ func (r *proofs) workAhead(ctx context.Context, t Task) (head string, err error)
 
 // runAt runs entries at head of ref in a sandbox of t's, torn down when
 // they end. An empty ref fetches head itself.
-func (r *proofs) runAt(ctx context.Context, t Task, repo Repo, ref, head string, entries []harness.Proof) (map[string]harness.ProofRun, map[string]proofOutcome, error) {
+func (r *proofs) runAt(ctx context.Context, t kernel.Task, repo kernel.Repo, ref, head string, entries []harness.Proof) (map[string]harness.ProofRun, map[string]proofOutcome, error) {
 	done, err := r.reproSandbox(ctx, &t, repo)
 	if err != nil {
 		return nil, nil, err
@@ -159,7 +160,7 @@ func (r *proofs) runAt(ctx context.Context, t Task, repo Repo, ref, head string,
 }
 
 // cardCriteria are the criterion ids card t's acceptance items cite, in the plan's order. A delta card's criteria come from its delta_card line.
-func (r *proofs) cardCriteria(ctx context.Context, t Task, p Plan) ([]string, error) {
+func (r *proofs) cardCriteria(ctx context.Context, t kernel.Task, p Plan) ([]string, error) {
 	if i := slices.IndexFunc(p.Cards, func(c PlanCard) bool { return c.Key == t.PlanKey }); i >= 0 {
 		var ids []string
 		for _, c := range p.Criteria {
@@ -210,37 +211,37 @@ func runIDs(runs []criterionRun) []string {
 // untestedRuns are plan id's runnableRuns on the rows of its last card,
 // home: every row while the card's pull request is open, else the rows
 // that settle a promise as the plan's gate g stands (planGate.settling).
-func (r *proofs) untestedRuns(ctx context.Context, id string) ([]criterionRun, Plan, Task, planGate, error) {
+func (r *proofs) untestedRuns(ctx context.Context, id string) ([]criterionRun, Plan, kernel.Task, planGate, error) {
 	p, _, err := planOfStore(ctx, r.store, id, "")
 	if err != nil {
-		return nil, Plan{}, Task{}, planGate{}, err
+		return nil, Plan{}, kernel.Task{}, planGate{}, err
 	}
 	home, err := IntegrationCard(ctx, r.store, id, p)
 	if err != nil {
-		return nil, Plan{}, Task{}, planGate{}, err
+		return nil, Plan{}, kernel.Task{}, planGate{}, err
 	}
 	rows, err := r.store.CriteriaVerdicts(ctx, home.ID)
 	if err != nil {
-		return nil, Plan{}, Task{}, planGate{}, err
+		return nil, Plan{}, kernel.Task{}, planGate{}, err
 	}
 	g, err := planGateOf(ctx, r.store, id, home)
 	if err != nil {
-		return nil, Plan{}, Task{}, planGate{}, err
+		return nil, Plan{}, kernel.Task{}, planGate{}, err
 	}
 	if !runsAtPull(home) {
 		rows = g.settling(rows)
 	}
 	proofs, err := r.store.PlanProofs(ctx, id)
 	if err != nil {
-		return nil, Plan{}, Task{}, planGate{}, err
+		return nil, Plan{}, kernel.Task{}, planGate{}, err
 	}
 	return runnableRuns(p, proofs, rows), p, home, g, nil
 }
 
 // runsAtPull says a run of a plan's tests on its last card home runs at
 // the head of the card's open pull request, not at main's.
-func runsAtPull(home Task) bool {
-	return home.PRNumber != 0 && !Final(home.Status) && home.Status != "merged"
+func runsAtPull(home kernel.Task) bool {
+	return home.PRNumber != 0 && !kernel.Final(home.Status) && home.Status != "merged"
 }
 
 // askTestRun is run_criteria on card t, a plan or its last card, by whom:
@@ -249,7 +250,7 @@ func runsAtPull(home Task) bool {
 // restart loses no press (healTests). A plan with none whose test can
 // run, a closed plan, a done plan whose planner is to run again and a run
 // on its way are refused.
-func (r *proofs) askTestRun(ctx context.Context, t Task, by string) ([]CaseAction, error) {
+func (r *proofs) askTestRun(ctx context.Context, t kernel.Task, by string) ([]CaseAction, error) {
 	id := t.ID
 	if t.Track != policy.TrackPlan {
 		id = t.Parent
@@ -271,19 +272,19 @@ func (r *proofs) askTestRun(ctx context.Context, t Task, by string) ([]CaseActio
 		return nil, ErrActRefused("no promise of this plan has a test the factory can run: build the missing part, or drop the promise")
 	case r.planClosed(ctx, id):
 		return nil, ErrActRefused("the plan is closed: its promises take no run")
-	case Final(home.Status) && !r.planAtRest(ctx, plan):
+	case kernel.Final(home.Status) && !r.planAtRest(ctx, plan):
 		return nil, ErrActRefused("the plan is being planned again: its new cards bring their own tests")
 	case r.gateRunning(id) || len(asked) > 0 && (asked[0].Detail["outcome"] == gateAsked || asked[0].Detail["outcome"] == gateStarted):
 		return nil, ErrActRefused("the plan's tests run now: their results land on its promises within minutes")
 	}
 	try := gateTry{plan: plan, card: home, attempt: fmt.Sprint(gateAttempts(asked) + 1), by: by, pr: home.PRNumber}
-	if _, err := r.store.Record(ctx, Event{Repository: plan.Repository, TaskID: id, IssueNumber: plan.IssueNumber, Kind: EventCriteriaGateRun,
+	if _, err := r.store.Record(ctx, kernel.Event{Repository: plan.Repository, TaskID: id, IssueNumber: plan.IssueNumber, Kind: EventCriteriaGateRun,
 		Actor: by, Via: ViaFactoryd, Detail: try.detail(gateAsked, "", "")}); err != nil {
 		return nil, fmt.Errorf("record the run of the tests: %w", err)
 	}
 	r.queueTests(id)
 	return []CaseAction{{Action: ActRunCriteria, Result: fmt.Sprintf("The tests of %s run within minutes, and each result lands on its promise.",
-		plural(len(runs), "promise"))}}, nil
+		textutil.Plural(len(runs), "promise", "promises"))}}, nil
 }
 
 // healTests starts again a run of plan id's tests a human asked for that
@@ -354,7 +355,7 @@ func (r *proofs) runTests(ctx context.Context, id string) {
 	case r.planClosed(ctx, id):
 		r.recordTry(rctx, *try, gateCut, "", "the plan closed")
 		return
-	case Final(home.Status) && !r.planAtRest(ctx, plan):
+	case kernel.Final(home.Status) && !r.planAtRest(ctx, plan):
 		r.recordTry(rctx, *try, gateCut, "", "the plan is being planned again")
 		return
 	}

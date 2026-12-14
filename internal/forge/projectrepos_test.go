@@ -16,7 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
-var appRepo = factoryd.Repo{Owner: "acme", Name: "app"}
+var appRepo = kernel.Repo{Owner: "acme", Name: "app"}
 
 // projectRepo is acme/app, owned by the projects user through its
 // organisation, holding main with two files.
@@ -34,13 +34,13 @@ func TestProjectRepoAccessSeesWhatTheProjectsTokenSees(t *testing.T) {
 	f.Grant("other/writable", projectsUser, "write")
 	newRepo(t, f, "other/hidden", nil)
 	for _, c := range []struct {
-		repo          factoryd.Repo
+		repo          kernel.Repo
 		exists, admin bool
 	}{
 		{appRepo, true, true},
-		{factoryd.Repo{Owner: "other", Name: "writable"}, true, false},
-		{factoryd.Repo{Owner: "other", Name: "hidden"}, false, false},
-		{factoryd.Repo{Owner: "acme", Name: "none"}, false, false},
+		{kernel.Repo{Owner: "other", Name: "writable"}, true, false},
+		{kernel.Repo{Owner: "other", Name: "hidden"}, false, false},
+		{kernel.Repo{Owner: "acme", Name: "none"}, false, false},
 	} {
 		exists, admin, err := fg.ProjectRepoAccess(context.Background(), c.repo)
 		if err != nil || exists != c.exists || admin != c.admin {
@@ -332,7 +332,7 @@ func TestProjectRepoSizeIsWhatForgejoCounts(t *testing.T) {
 	if got, err := fg.ProjectRepoSize(ctx, appRepo); err != nil || got != 4096 {
 		t.Errorf("size %d %v", got, err)
 	}
-	if _, err := fg.ProjectRepoSize(ctx, factoryd.Repo{Owner: "acme", Name: "none"}); !errors.Is(err, kernel.ErrNotFound) {
+	if _, err := fg.ProjectRepoSize(ctx, kernel.Repo{Owner: "acme", Name: "none"}); !errors.Is(err, kernel.ErrNotFound) {
 		t.Errorf("a repository that is not there: %v", err)
 	}
 }

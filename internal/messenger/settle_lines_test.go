@@ -6,12 +6,13 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 func TestAReasonLineNamesTheFactorysAnswerAndItsWithdrawal(t *testing.T) {
 	at := time.Date(2026, 10, 11, 9, 30, 0, 0, time.UTC)
 	settle := func(kind, by string) factoryd.PokeSettle {
-		return factoryd.PokeSettle{Word: factoryd.SettleWord(kind), By: by, At: at, Event: factoryd.Event{Kind: kind, Actor: by}}
+		return factoryd.PokeSettle{Word: factoryd.SettleWord(kind), By: by, At: at, Event: kernel.Event{Kind: kind, Actor: by}}
 	}
 	const reason = "the month cap's count was reset at 07:30 UTC by sebastian"
 	withReason := settle(factoryd.EventQuestionWithdrawn, factoryd.FactoryDecider)

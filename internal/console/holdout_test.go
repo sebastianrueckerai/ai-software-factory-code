@@ -15,6 +15,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // confirmText is the confirmation's stored text, factoryd's multi-line
@@ -207,7 +208,7 @@ func TestPlanHoldoutClicksDecideTheRound(t *testing.T) {
 	keep.Values.Set("project", "linkshort")
 	if rec := r.do(post(keep.Action, keep.Values), ck); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/?project=linkshort" ||
 		!slices.Contains(r.fg.calls, "SIGNAL holdout_decided t-plan 2 2 okay by sebastian") || len(r.fg.comments) != 0 ||
-		!slices.ContainsFunc(r.events.rows, func(e factoryd.Event) bool { return e.Kind == factoryd.EventHoldoutDecided }) {
+		!slices.ContainsFunc(r.events.rows, func(e kernel.Event) bool { return e.Kind == factoryd.EventHoldoutDecided }) {
 		t.Fatalf("Keep it: %d to %q, calls %v, comments %v; body %s", rec.Code, rec.Header().Get("Location"), r.fg.calls, r.fg.comments, rec.Body)
 	}
 	if pages := planPages(t, r, ck); len(pages) != 2 || !strings.Contains(pages[0], "<li>The extra promise: Every key turn lands in the log.</li>") ||

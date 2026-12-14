@@ -94,16 +94,16 @@ func (s *rollStore) RollRuns(ctx context.Context, repository string) (first, car
 }
 
 // OpenRollTask is repository's roll task still running, if any.
-func (s *rollStore) OpenRollTask(ctx context.Context, repository string) (Task, bool, error) {
+func (s *rollStore) OpenRollTask(ctx context.Context, repository string) (kernel.Task, bool, error) {
 	var id string
 	err := s.db.QueryRowContext(ctx, `SELECT r.task_id FROM roll_requests r JOIN tasks t ON t.id = r.task_id
 		WHERE r.repository = $1 AND r.state = 'opened' AND t.status <> ALL($2) ORDER BY r.run_id DESC LIMIT 1`,
 		repository, FinalStatuses).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return Task{}, false, nil
+		return kernel.Task{}, false, nil
 	}
 	if err != nil {
-		return Task{}, false, err
+		return kernel.Task{}, false, err
 	}
 	return s.Task(ctx, id)
 }
@@ -346,7 +346,7 @@ func (s *rollStore) RetryableRoll(ctx context.Context, repository string, backof
 // carries marker: the question the marker names stands, no ladder
 // escalates twice while it does, and its answer, when one comes, is the
 // card's to consume.
-func (s *rollStore) StandingQuestion(ctx context.Context, repository, marker string) (Task, bool, error) {
+func (s *rollStore) StandingQuestion(ctx context.Context, repository, marker string) (kernel.Task, bool, error) {
 	return s.oneTask(ctx, `repository = $1 AND kind = 'human' AND status = ANY($3) AND objective LIKE '%' || $2 || '%'`,
 		repository, marker, humanCardWaits)
 }
@@ -357,21 +357,21 @@ func (s *rollStore) StandingQuestion(ctx context.Context, repository, marker str
 // settled, and the human card of a refused commit older than roll's run.
 // A card whose close factoryd recorded is left to that close. With no
 // merged roll there is none.
-func (s *rollStore) RollRetirees(ctx context.Context, repository string) (roll Task, cards []Task, err error) {
+func (s *rollStore) RollRetirees(ctx context.Context, repository string) (roll kernel.Task, cards []kernel.Task, err error) {
 	var id string
 	var run int64
 	var settled time.Time
 	err = s.db.QueryRowContext(ctx, `SELECT task_id, run_id, settled_at FROM roll_requests
 		WHERE repository = $1 AND state = 'merged' ORDER BY run_id DESC LIMIT 1`, repository).Scan(&id, &run, &settled)
 	if errors.Is(err, sql.ErrNoRows) {
-		return Task{}, nil, nil
+		return kernel.Task{}, nil, nil
 	}
 	if err != nil {
-		return Task{}, nil, err
+		return kernel.Task{}, nil, err
 	}
 	roll, ok, err := s.Task(ctx, id)
 	if err != nil || !ok {
-		return Task{}, nil, err
+		return kernel.Task{}, nil, err
 	}
 	cards, err = s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks WHERE repository = $1 AND (
 			source = $2 AND status = 'failed' AND created_at < $5 AND NOT EXISTS (SELECT 1 FROM roll_requests r
@@ -433,30 +433,30 @@ func rollTarget(name string) (RollTarget, bool) {
 // RollerStore is what the roller keeps: the roll requests and the tasks
 // it files.
 type RollerStore interface {
-	CreateTask(ctx context.Context, t Task) error
-	CreateHumanCard(ctx context.Context, t Task, ask HumanAsk) (Task, bool, error)
+	CreateTask(ctx context.Context, t kernel.Task) error
+	CreateHumanCard(ctx context.Context, t kernel.Task, ask HumanAsk) (kernel.Task, bool, error)
 	RollTaskPRs(ctx context.Context, repository string) ([]int64, error)
 	MergedCardCommits(ctx context.Context, repository string, shas []string) (map[string]int64, error)
 	SetAgentSummary(ctx context.Context, id, summary string) error
 	RollRequestSeen(ctx context.Context, sha string) (bool, error)
 	RollRuns(ctx context.Context, repository string) (first, carried int64, err error)
-	OpenRollTask(ctx context.Context, repository string) (Task, bool, error)
+	OpenRollTask(ctx context.Context, repository string) (kernel.Task, bool, error)
 	InsertRollRequest(ctx context.Context, r RollRequest) error
 	DeleteRollRequest(ctx context.Context, sha string) error
 	SettleRollRequests(ctx context.Context) ([]RollRequest, error)
 	FailedRolls(ctx context.Context, repository string) ([]RollRequest, error)
 	RetryableRoll(ctx context.Context, repository string, backoff time.Duration, bound int) (string, bool, error)
 	ForgetRollRequest(ctx context.Context, sha string) error
-	StandingQuestion(ctx context.Context, repository, marker string) (Task, bool, error)
-	RollRetirees(ctx context.Context, repository string) (Task, []Task, error)
+	StandingQuestion(ctx context.Context, repository, marker string) (kernel.Task, bool, error)
+	RollRetirees(ctx context.Context, repository string) (kernel.Task, []kernel.Task, error)
 	IntakeEvents(ctx context.Context, taskID string) ([]IntakeEvent, error)
-	ProjectByRepository(ctx context.Context, repository string) (Project, bool, error)
+	ProjectByRepository(ctx context.Context, repository string) (kernel.Project, bool, error)
 	// the backstop of the cheap merge turn (roll_mainfix.go)
-	Task(ctx context.Context, id string) (Task, bool, error)
+	Task(ctx context.Context, id string) (kernel.Task, bool, error)
 	InsertIntakeEvent(ctx context.Context, e IntakeEvent) (int64, error)
 	ConfirmFactoryClose(ctx context.Context, taskID string, issue int64) error
 	// a revert on a project without agents is a human card (FileFactoryPRTask)
-	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (Task, bool, error)
+	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
 	SetTaskPR(ctx context.Context, id string, number int64) error
 	WaitingQueueHeads(ctx context.Context) ([]string, error)
 	PauseQueue(ctx context.Context, p QueuePause) (bool, error)
@@ -467,7 +467,7 @@ type RollerStore interface {
 	OpenGroups(ctx context.Context) (map[string][]Group, error)
 	Release(ctx context.Context, repository string) (Release, error)
 	ClearDeployNow(ctx context.Context, repository, commit string) error
-	ChainCard(ctx context.Context, repository, source string) (Task, bool, error)
+	ChainCard(ctx context.Context, repository, source string) (kernel.Task, bool, error)
 	QueuedPlans(ctx context.Context, repository string) ([]int64, error)
 }
 
@@ -500,7 +500,7 @@ type Roller struct {
 	Workflows  Workflows
 	// Timeline records the events of the tasks it files.
 	Timeline *Timeline
-	Repo     Repo
+	Repo     kernel.Repo
 	Token    string // reads the repository's Actions
 	Budget   func() policy.Budget
 	// LinkHosts are policy.yaml's link_hosts: links in the carried
@@ -872,7 +872,7 @@ const fluxRefusedNote = "The factory's Kustomization flux-system/factory could n
 // the keeper files the ask, the log alone says it.
 func (r *Roller) noteFluxRefused(ctx context.Context) error {
 	ask, ok, err := r.Store.ChainCard(ctx, r.Repo.String(), SourceProductionHeld)
-	if err != nil || !ok || Final(ask.Status) || ask.IssueNumber == 0 || ask.IssueNumber == r.fluxNoted {
+	if err != nil || !ok || kernel.Final(ask.Status) || ask.IssueNumber == 0 || ask.IssueNumber == r.fluxNoted {
 		return err
 	}
 	if err := r.Forgejo.CommentOnce(ctx, r.Repo.Owner, r.Repo.Name, ask.IssueNumber, fluxRefusedNote); err != nil {
@@ -974,7 +974,7 @@ func (r *Roller) escalateRolls(ctx context.Context) {
 		}
 	}
 	q := RollFailedQuestion(failed)
-	if _, err := EscalateToHuman(ctx, r.Store, r.Forgejo, r.Repo, q, "the roller", Task{Source: SourceRollFailed}); err != nil {
+	if _, err := EscalateToHuman(ctx, r.Store, r.Forgejo, r.Repo, q, "the roller", kernel.Task{Source: SourceRollFailed}); err != nil {
 		log.Printf("roller: escalate the failed rolls: %v", err)
 	}
 }
@@ -1071,7 +1071,7 @@ type RollRetryStore interface {
 // after it climbs from zero. Park and close need no work: park leaves the
 // card waiting, close ends it. A second call finds nothing to delete and
 // closes the card once.
-func RetryRoll(ctx context.Context, store RollRetryStore, forgejo *Forgejo, t Task) error {
+func RetryRoll(ctx context.Context, store RollRetryStore, forgejo *Forgejo, t kernel.Task) error {
 	reqs, err := store.FailedRolls(ctx, t.Repository)
 	if err != nil {
 		return err
@@ -1122,7 +1122,7 @@ func (r *Roller) judge(ctx context.Context, run ActionRun, runs []ActionRun, que
 	} else if held {
 		return false, r.judgedLive(ctx, run, runs, queued,
 			RollRequest{SHA: run.CommitSHA, Repository: r.Repo.String(), RunID: run.ID, State: RollSkipped},
-			"is older than the live pins ("+ShortSHA(base)+")", "nothing to roll: older than the live pins ("+ShortSHA(base)+")")
+			"is older than the live pins ("+textutil.ShortSHA(base)+")", "nothing to roll: older than the live pins ("+textutil.ShortSHA(base)+")")
 	}
 	commits, merged, err := r.carried(ctx, base, run.CommitSHA)
 	if err != nil {
@@ -1156,7 +1156,7 @@ func (r *Roller) judge(ctx context.Context, run ActionRun, runs []ActionRun, que
 	}
 	// the run's build against main's pins, which its own files hold: what a
 	// roll cut at it pins
-	changes, refs, unsigned, err := r.changes(ctx, r.Repo, prBase, ShortSHA(run.CommitSHA))
+	changes, refs, unsigned, err := r.changes(ctx, r.Repo, prBase, textutil.ShortSHA(run.CommitSHA))
 	if err != nil {
 		return false, err
 	}
@@ -1289,7 +1289,7 @@ func (r *Roller) rolledCommit(ctx context.Context) (string, error) {
 // digest without a signature by SigningKey, why, by target. A pin the
 // registry does not hold (a seed, a digest the store collected) counts as
 // changed.
-func (r *Roller) changes(ctx context.Context, repo Repo, ref, tag string) (changes, refs, unsigned map[string]string, err error) {
+func (r *Roller) changes(ctx context.Context, repo kernel.Repo, ref, tag string) (changes, refs, unsigned map[string]string, err error) {
 	files := map[string][]byte{}
 	resolved := map[string]ImageManifest{}
 	token := ""
@@ -1420,7 +1420,7 @@ func RollSummary(run ActionRun, changes, refs map[string]string, commits []Compa
 		ran = fmt.Sprintf("CI run %d on main", run.Index)
 	}
 	fmt.Fprintf(&b, "roll %s: %s\n\n%s published the images of commit %s. The digests under k8s/ that change:\n",
-		ShortSHA(run.CommitSHA), cmp.Or(strings.Join(rollNames(changes), ", "), "no image changed"), ran, run.CommitSHA)
+		textutil.ShortSHA(run.CommitSHA), cmp.Or(strings.Join(rollNames(changes), ", "), "no image changed"), ran, run.CommitSHA)
 	for _, name := range rollNames(changes) {
 		fmt.Fprintf(&b, "\n- %s: %s", name, refs[name])
 	}
@@ -1432,7 +1432,7 @@ func RollSummary(run ActionRun, changes, refs map[string]string, commits []Compa
 		b.WriteString("\n- none found")
 	}
 	for _, c := range commits {
-		fmt.Fprintf(&b, "\n- %s %s", ShortSHA(c.SHA), sanitize.Outbound(c.Subject, hosts))
+		fmt.Fprintf(&b, "\n- %s %s", textutil.ShortSHA(c.SHA), sanitize.Outbound(c.Subject, hosts))
 	}
 	if len(merged) > 0 {
 		b.WriteString("\n\nMerged pull requests it carries:\n")
@@ -1513,12 +1513,12 @@ func (r *Roller) file(ctx context.Context, req RollRequest) error {
 	if !ok {
 		return fmt.Errorf("no project has the repository %s", r.Repo)
 	}
-	req.TaskID = NewTaskID()
+	req.TaskID = kernel.NewTaskID()
 	if err := r.Store.InsertRollRequest(ctx, req); err != nil {
 		return err
 	}
 	b := RollBrief(req.Summary, req.Changes)
-	t, ref, err := FileAgentTask(ctx, r.Store, r.Forgejo, r.Workflows, r.Timeline, p, b, nil, Task{
+	t, ref, err := FileAgentTask(ctx, r.Store, r.Forgejo, r.Workflows, r.Timeline, p, b, nil, kernel.Task{
 		ID: req.TaskID, RiskClass: "standard", BudgetEUR: policy.CardBudget(r.Budget(), p.Budget, policy.TrackDirect, 0),
 		Objective: IssueObjective(b.Title, b.Body), SHA: req.SHA, Source: SourceRoll,
 	})
@@ -1539,13 +1539,13 @@ func (r *Roller) file(ctx context.Context, req RollRequest) error {
 // forgets. No roll task is filed and nothing is folded.
 func (r *Roller) refuse(ctx context.Context, run ActionRun, req RollRequest, unsigned map[string]string) error {
 	names, lines := RollRefusal(unsigned)
-	q := RollRefusedQuestion(ShortSHA(run.CommitSHA), names, lines, fmt.Sprintf("%s/%s/actions/runs/%d", r.Forgejo.PublicURL, r.Repo, run.Index))
+	q := RollRefusedQuestion(textutil.ShortSHA(run.CommitSHA), names, lines, fmt.Sprintf("%s/%s/actions/runs/%d", r.Forgejo.PublicURL, r.Repo, run.Index))
 	title := askTitle(q)
-	req.State, req.TaskID, req.Summary = RollRefused, NewTaskID(), title
+	req.State, req.TaskID, req.Summary = RollRefused, kernel.NewTaskID(), title
 	if err := r.Store.InsertRollRequest(ctx, req); err != nil {
 		return err
 	}
-	t, err := EscalateToHuman(ctx, r.Store, r.Forgejo, r.Repo, q, "factoryd", Task{
+	t, err := EscalateToHuman(ctx, r.Store, r.Forgejo, r.Repo, q, "factoryd", kernel.Task{
 		ID: req.TaskID, SHA: run.CommitSHA, Source: SourceRollRefused,
 	})
 	if err != nil {
@@ -1559,7 +1559,7 @@ func (r *Roller) refuse(ctx context.Context, run ActionRun, req RollRequest, uns
 // fold adds a newer run to the open roll task: the request, a comment on its
 // pull request, and the roll_folded signal that has its workflow cut the
 // branch again (RollCommit) and run the stages again.
-func (r *Roller) fold(ctx context.Context, open Task, req RollRequest) error {
+func (r *Roller) fold(ctx context.Context, open kernel.Task, req RollRequest) error {
 	req.TaskID = open.ID
 	if err := r.Store.InsertRollRequest(ctx, req); err != nil {
 		return err
@@ -1713,7 +1713,7 @@ func (r *roll) RollCommit(ctx context.Context, taskID string) (string, error) {
 	if at == "" {
 		return "", r.endMoved(ctx, repo, t, reqs)
 	}
-	why := fmt.Sprintf("main's files changed since this commit, so the roll is cut at %s, before it: the next run that holds main's files rolls its change", ShortSHA(cut.SHA))
+	why := fmt.Sprintf("main's files changed since this commit, so the roll is cut at %s, before it: the next run that holds main's files rolls its change", textutil.ShortSHA(cut.SHA))
 	// pending: a success would end the cards of the older commits the open
 	// roll carries, its run being newer than theirs
 	if err := r.takeBack(ctx, repo, t, dropped, "pending", why); err != nil {
@@ -1770,7 +1770,7 @@ func rollFileNames() []string {
 // mains, main's head's. A roll's branch cut at ref merges only when it lists none:
 // the cut is then the merge base, and main changed none of the lines the
 // roll edits or lies next to. A file that ref lacks counts as differing.
-func movedFiles(ctx context.Context, f *Forgejo, repo Repo, ref string, mains map[string][]byte) ([]string, error) {
+func movedFiles(ctx context.Context, f *Forgejo, repo kernel.Repo, ref string, mains map[string][]byte) ([]string, error) {
 	var moved []string
 	for _, name := range rollFileNames() {
 		theirs, err := f.FileAt(ctx, repo.Owner, repo.Name, ref, name)
@@ -1791,7 +1791,7 @@ type mainHead struct {
 }
 
 // readMain reads main's head as a roll reads it.
-func readMain(ctx context.Context, f *Forgejo, repo Repo) (mainHead, error) {
+func readMain(ctx context.Context, f *Forgejo, repo kernel.Repo) (mainHead, error) {
 	sha, err := f.BranchHeadSHA(ctx, repo.Owner, repo.Name, prBase)
 	if err != nil {
 		return mainHead{}, err
@@ -1816,7 +1816,7 @@ func readMain(ctx context.Context, f *Forgejo, repo Repo) (mainHead, error) {
 // is the commit main's run stands for, main having moved past sha only
 // under k8s/; sha itself when it holds main's roll files; "" with the files
 // main changed since sha otherwise.
-func rollBase(ctx context.Context, f *Forgejo, repo Repo, sha string, m mainHead) (string, []string, error) {
+func rollBase(ctx context.Context, f *Forgejo, repo kernel.Repo, sha string, m mainHead) (string, []string, error) {
 	if sha == m.tested {
 		return m.sha, nil, nil
 	}
@@ -1829,7 +1829,7 @@ func rollBase(ctx context.Context, f *Forgejo, repo Repo, sha string, m mainHead
 
 // movedWhy names each moved file with the newest commit on main that
 // changed it, as far as Forgejo answers.
-func movedWhy(ctx context.Context, f *Forgejo, repo Repo, files []string) string {
+func movedWhy(ctx context.Context, f *Forgejo, repo kernel.Repo, files []string) string {
 	var parts []string
 	for _, name := range files {
 		sha, subject, err := f.LatestCommitSubject(ctx, repo.Owner, repo.Name, prBase, name)
@@ -1837,14 +1837,14 @@ func movedWhy(ctx context.Context, f *Forgejo, repo Repo, files []string) string
 			parts = append(parts, name)
 			continue
 		}
-		parts = append(parts, fmt.Sprintf("%s (%s %s)", name, ShortSHA(sha), subject))
+		parts = append(parts, fmt.Sprintf("%s (%s %s)", name, textutil.ShortSHA(sha), subject))
 	}
 	return strings.Join(parts, ", ")
 }
 
 // pinsMoved reads whether main changed a file a roll edits since the commit
 // its branch is cut at.
-func (r *roll) pinsMoved(ctx context.Context, repo Repo, cut string) (bool, error) {
+func (r *roll) pinsMoved(ctx context.Context, repo kernel.Repo, cut string) (bool, error) {
 	m, err := readMain(ctx, r.forgejo, repo)
 	if err != nil {
 		return false, err
@@ -1860,7 +1860,7 @@ func (r *roll) pinsMoved(ctx context.Context, repo Repo, cut string) (bool, erro
 // on main a run's commit descends from every older run's. dropped are the
 // newer runs' requests, whose commits the cut lacks. No request has a
 // commit to be cut at: at is "".
-func (r *roll) rollCut(ctx context.Context, repo Repo, reqs []RollRequest) (at string, cut RollRequest, carried, dropped []RollRequest, err error) {
+func (r *roll) rollCut(ctx context.Context, repo kernel.Repo, reqs []RollRequest) (at string, cut RollRequest, carried, dropped []RollRequest, err error) {
 	m, err := readMain(ctx, r.forgejo, repo)
 	if err != nil {
 		return "", RollRequest{}, nil, nil, err
@@ -1886,7 +1886,7 @@ func (r *roll) rollCut(ctx context.Context, repo Repo, reqs []RollRequest) (at s
 // attempt's request goes and its commit is unjudged again, a retry's goes
 // back to the failed attempt it overwrote, which keeps its place on the
 // ladder and stays seen.
-func (r *roll) takeBack(ctx context.Context, repo Repo, t Task, reqs []RollRequest, state, why string) error {
+func (r *roll) takeBack(ctx context.Context, repo kernel.Repo, t kernel.Task, reqs []RollRequest, state, why string) error {
 	for _, req := range reqs {
 		if err := r.forgejo.CreateCommitStatus(ctx, repo.Owner, repo.Name, req.SHA,
 			CommitStatus{State: state, Context: rollStatusContext, Description: textutil.Truncate("held: "+why, 200)}); err != nil {
@@ -1903,7 +1903,7 @@ func (r *roll) takeBack(ctx context.Context, repo Repo, t Task, reqs []RollReque
 // card having merged while it was open: none of its runs holds main's
 // files. Its requests are taken back (takeBack), so the next run that holds
 // main's files rolls and the end counts no failed attempt.
-func (r *roll) endMoved(ctx context.Context, repo Repo, t Task, reqs []RollRequest) error {
+func (r *roll) endMoved(ctx context.Context, repo kernel.Repo, t kernel.Task, reqs []RollRequest) error {
 	m, err := readMain(ctx, r.forgejo, repo)
 	if err != nil {
 		return err
@@ -1912,7 +1912,7 @@ func (r *roll) endMoved(ctx context.Context, repo Repo, t Task, reqs []RollReque
 	if err != nil {
 		return err
 	}
-	why := fmt.Sprintf("main changed %s since %s: the next run that holds it rolls", movedWhy(ctx, r.forgejo, repo, moved), ShortSHA(t.SHA))
+	why := fmt.Sprintf("main changed %s since %s: the next run that holds it rolls", movedWhy(ctx, r.forgejo, repo, moved), textutil.ShortSHA(t.SHA))
 	if err := r.takeBack(ctx, repo, t, reqs, "success", why); err != nil {
 		return err
 	}
@@ -1923,8 +1923,8 @@ func (r *roll) endMoved(ctx context.Context, repo Repo, t Task, reqs []RollReque
 // no roll changes FACTORY_COMMIT alone. It closes the roll's pull request
 // and marks the requests the cut carries with the roll, so they settle live
 // when the task ends done (versionRollNothing), and answers nothing to roll.
-func (r *roll) nothingToRoll(ctx context.Context, repo Repo, t Task, cut RollRequest, carried []RollRequest, head string) error {
-	why := fmt.Sprintf("nothing to roll: the images of %s are main's pins, every one", ShortSHA(cut.SHA))
+func (r *roll) nothingToRoll(ctx context.Context, repo kernel.Repo, t kernel.Task, cut RollRequest, carried []RollRequest, head string) error {
+	why := fmt.Sprintf("nothing to roll: the images of %s are main's pins, every one", textutil.ShortSHA(cut.SHA))
 	if t.PRNumber != 0 {
 		if st, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, t.PRNumber); err != nil {
 			return err
@@ -1944,11 +1944,6 @@ func (r *roll) nothingToRoll(ctx context.Context, repo Repo, t Task, cut RollReq
 	return nothingToRollError("%s", why)
 }
 
-// ShortSHA is commit sha as a line names it, its first seven characters.
-func ShortSHA(sha string) string {
-	return sha[:min(len(sha), 7)]
-}
-
 // refile answers a roll whose cut moves, a newer run having joined it or
 // main having changed its files past the old cut, by cutting its branch
 // again at the new cut: the superseded pull request closes with a note, the
@@ -1957,7 +1952,7 @@ func ShortSHA(sha string) string {
 // summary, is filed for it, which the roll card names. reqs, the requests
 // the cut carries, are marked with the commit. It returns the fresh branch
 // head.
-func (r *roll) refile(ctx context.Context, t Task, repo, fork Repo, branch, at string, cut RollRequest, reqs []RollRequest) (string, error) {
+func (r *roll) refile(ctx context.Context, t kernel.Task, repo, fork kernel.Repo, branch, at string, cut RollRequest, reqs []RollRequest) (string, error) {
 	changes, err := r.rollEdits(ctx, fork, at, cut)
 	if err != nil {
 		return "", err
@@ -2024,7 +2019,7 @@ func rollSHAs(reqs []RollRequest) []string {
 // on fork, where the branch is cut, to cut's own build: each digest its
 // request names, and FACTORY_COMMIT the cut, the commit the pinned images
 // come from. Only the files whose content changes, in rollFileNames' order.
-func (r *roll) rollEdits(ctx context.Context, fork Repo, at string, cut RollRequest) ([]FileChange, error) {
+func (r *roll) rollEdits(ctx context.Context, fork kernel.Repo, at string, cut RollRequest) ([]FileChange, error) {
 	var changes []FileChange
 	for _, path := range rollFileNames() {
 		was, blob, err := r.forgejo.FileContent(ctx, fork.Owner, fork.Name, at, path)
@@ -2053,7 +2048,7 @@ func (r *roll) rollEdits(ctx context.Context, fork Repo, at string, cut RollRequ
 
 // emptyOn reports whether head is a commit that changes no file and whose
 // one parent is base.
-func (r *roll) emptyOn(ctx context.Context, fork Repo, head, base string) (bool, error) {
+func (r *roll) emptyOn(ctx context.Context, fork kernel.Repo, head, base string) (bool, error) {
 	parents, err := r.forgejo.CommitParents(ctx, fork.Owner, fork.Name, head)
 	if err != nil || !slices.Equal(parents, []string{base}) {
 		return false, err
@@ -2068,7 +2063,7 @@ func (r *roll) emptyOn(ctx context.Context, fork Repo, head, base string) (bool,
 // they hold exactly what rollEdits makes of them. Nothing else on the
 // branch is factoryd's: a roll takes no queue turn, so no sync merges main
 // into it.
-func (r *roll) ownCommit(ctx context.Context, fork Repo, head, at string, cut RollRequest) (bool, error) {
+func (r *roll) ownCommit(ctx context.Context, fork kernel.Repo, head, at string, cut RollRequest) (bool, error) {
 	parents, err := r.forgejo.CommitParents(ctx, fork.Owner, fork.Name, head)
 	if err != nil || !slices.Equal(parents, []string{at}) {
 		return false, err
@@ -2101,7 +2096,7 @@ func (r *roll) ownCommit(ctx context.Context, fork Repo, head, at string, cut Ro
 
 // RolloutResult is what a roll's wait for its rollout answers:
 // Confirmed once every image its merge changed runs on its Deployment
-// and is available, Live the Deployments that went live.
+// and is available, Live the Deployments that went Live.
 type RolloutResult struct {
 	Confirmed bool
 	Live      []string
@@ -2150,7 +2145,7 @@ func (r *roll) AwaitRollout(ctx context.Context, taskID string, pr int64, bound 
 // Deployment and is available after Flux applied it. names are the
 // Deployments that went live; a merge Forgejo has not answered yet is
 // simply not confirmed yet.
-func (r *roll) rolloutConfirmed(ctx context.Context, repo Repo, pr int64) (confirmed bool, names []string, err error) {
+func (r *roll) rolloutConfirmed(ctx context.Context, repo kernel.Repo, pr int64) (confirmed bool, names []string, err error) {
 	state, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, pr)
 	if err != nil {
 		return false, nil, err
@@ -2212,7 +2207,7 @@ func liveDeployments(ctx context.Context, kube DeploymentReader, namespace strin
 }
 
 // rollRefAt is a roll target's pinned reference in its file at ref.
-func (r *roll) rollRefAt(ctx context.Context, repo Repo, ref string, t RollTarget) (string, error) {
+func (r *roll) rollRefAt(ctx context.Context, repo kernel.Repo, ref string, t RollTarget) (string, error) {
 	raw, err := r.forgejo.FileAt(ctx, repo.Owner, repo.Name, ref, t.File)
 	if err != nil {
 		return "", err

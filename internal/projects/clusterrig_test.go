@@ -15,6 +15,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -98,7 +99,7 @@ func newCluster(t *testing.T, db, file string) *clusterRig {
 }
 
 // register registers demo-app and returns its row.
-func (r *clusterRig) register(t *testing.T) factoryd.Project {
+func (r *clusterRig) register(t *testing.T) kernel.Project {
 	t.Helper()
 	p, err := r.reg.Register(t.Context(), "demo-app", false)
 	if err != nil {
@@ -220,7 +221,7 @@ func clusterContains(t *testing.T, what, got string, want ...string) {
 }
 
 // clusterProject is demo-app's row with its file.
-func clusterProject(t *testing.T, r *clusterRig) factoryd.Project {
+func clusterProject(t *testing.T, r *clusterRig) kernel.Project {
 	t.Helper()
 	p, ok, err := r.store.Project(t.Context(), "demo-app")
 	if err != nil || !ok {

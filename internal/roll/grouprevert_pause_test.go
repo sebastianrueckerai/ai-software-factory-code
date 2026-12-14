@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -117,7 +118,7 @@ func TestAGroupRevertThatFailsToFileLeavesAPullRequestAnEarlierCallOpened(t *tes
 	g.history("b.go", "package a\n\nfunc B() int { return 3 }\n")
 	g.pauseFor("t-rv", time.Minute, "c1", "c2")
 	g.f.Fail("POST /api/v1/repos/sf/repo/issues", http.StatusInternalServerError, "forgejo down")
-	if err := g.c.EnsureFork(t.Context(), factoryd.Repo{Owner: "sf", Name: "repo"}); err != nil {
+	if err := g.c.EnsureFork(t.Context(), kernel.Repo{Owner: "sf", Name: "repo"}); err != nil {
 		t.Fatal(err)
 	}
 	fork := g.f.BotUser + "/repo"
@@ -163,7 +164,7 @@ func TestAFailedGroupRevertLiftsThePauseOnlyWithoutItsCard(t *testing.T) {
 			g.history("b.go", "package a\n\nfunc B() int { return 3 }\n")
 			if tc.cardExists {
 				g.pauseFor("t-rv", time.Minute, "c1", "c2")
-				if err := g.s.CreateTask(t.Context(), factoryd.Task{ID: "t-rv", Kind: "agent", Track: policy.TrackDirect, Source: factoryd.SourceRevert, Repository: grRepo, IssueNumber: 21, Status: "queued", RiskClass: "standard", BudgetEUR: 1, Objective: "o"}); err != nil {
+				if err := g.s.CreateTask(t.Context(), kernel.Task{ID: "t-rv", Kind: "agent", Track: policy.TrackDirect, Source: factoryd.SourceRevert, Repository: grRepo, IssueNumber: 21, Status: "queued", RiskClass: "standard", BudgetEUR: 1, Objective: "o"}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -216,29 +217,29 @@ func TestAGroupRevertIsRefusedUnderAnotherPause(t *testing.T) {
 	ownRefusal := "The merge queue of sf/repo is paused: plan #%d is being taken off main. Replan without taking work off main, or wait until the queue goes on."
 	since := time.Date(2026, 11, 7, 11, 0, 0, 0, time.FixedZone("CET", 3600))
 	for name, tc := range map[string]struct {
-		pause func(g *grRig, other factoryd.Task) factoryd.QueuePause
+		pause func(g *grRig, other kernel.Task) factoryd.QueuePause
 		card  string // the status of the pause's revert card; "" for none
-		want  func(g *grRig, other factoryd.Task) string
+		want  func(g *grRig, other kernel.Task) string
 	}{
-		"main red": {func(g *grRig, _ factoryd.Task) factoryd.QueuePause {
+		"main red": {func(g *grRig, _ kernel.Task) factoryd.QueuePause {
 			return factoryd.QueuePause{Project: grRepo, RunID: 58, SHA: "c1c1", Since: since, FixTask: "fix1"}
-		}, "", func(*grRig, factoryd.Task) string {
+		}, "", func(*grRig, kernel.Task) string {
 			return "The merge queue of sf/repo is paused: main is red since 2026-11-07T10:00:00Z. Replan without taking work off main, or wait until the queue goes on."
 		}},
-		"another plan": {func(g *grRig, _ factoryd.Task) factoryd.QueuePause {
+		"another plan": {func(g *grRig, _ kernel.Task) factoryd.QueuePause {
 			return factoryd.QueuePause{Project: grRepo, Since: time.Now(), Plan: "q", Reverts: []string{"d1"}, RevertTask: "t-q"}
-		}, "", func(_ *grRig, other factoryd.Task) string { return fmt.Sprintf(ownRefusal, other.IssueNumber) }},
-		"the plan's revert of other cards": {func(g *grRig, _ factoryd.Task) factoryd.QueuePause {
+		}, "", func(_ *grRig, other kernel.Task) string { return fmt.Sprintf(ownRefusal, other.IssueNumber) }},
+		"the plan's revert of other cards": {func(g *grRig, _ kernel.Task) factoryd.QueuePause {
 			return factoryd.QueuePause{Project: grRepo, Since: time.Now(), Plan: "p", Reverts: []string{"c1"}, RevertTask: "t-rv"}
-		}, "", func(g *grRig, _ factoryd.Task) string { return fmt.Sprintf(ownRefusal, g.planIssue) }},
-		"the plan's revert that ended": {func(g *grRig, _ factoryd.Task) factoryd.QueuePause {
+		}, "", func(g *grRig, _ kernel.Task) string { return fmt.Sprintf(ownRefusal, g.planIssue) }},
+		"the plan's revert that ended": {func(g *grRig, _ kernel.Task) factoryd.QueuePause {
 			return factoryd.QueuePause{Project: grRepo, Since: time.Now(), Plan: "p", Reverts: []string{"c1", "c2"}, RevertTask: "t-rv"}
-		}, "done", func(g *grRig, _ factoryd.Task) string { return fmt.Sprintf(ownRefusal, g.planIssue) }},
+		}, "done", func(g *grRig, _ kernel.Task) string { return fmt.Sprintf(ownRefusal, g.planIssue) }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := newGrRig(t)
 			g.history("b.go", "package a\n\nfunc B() int { return 3 }\n")
-			other := factoryd.Task{ID: "q", Kind: "agent", Track: policy.TrackPlan, Repository: grRepo, IssueNumber: 12, Status: "done", RiskClass: "standard", BudgetEUR: 1, Objective: "o"}
+			other := kernel.Task{ID: "q", Kind: "agent", Track: policy.TrackPlan, Repository: grRepo, IssueNumber: 12, Status: "done", RiskClass: "standard", BudgetEUR: 1, Objective: "o"}
 			if err := g.s.CreateTask(t.Context(), other); err != nil {
 				t.Fatal(err)
 			}
@@ -246,7 +247,7 @@ func TestAGroupRevertIsRefusedUnderAnotherPause(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tc.card != "" {
-				if err := g.s.CreateTask(t.Context(), factoryd.Task{ID: "t-rv", Kind: "agent", Track: policy.TrackDirect, Source: factoryd.SourceRevert, Repository: grRepo, IssueNumber: 21, Status: "queued", RiskClass: "standard", BudgetEUR: 1, Objective: "o"}); err != nil {
+				if err := g.s.CreateTask(t.Context(), kernel.Task{ID: "t-rv", Kind: "agent", Track: policy.TrackDirect, Source: factoryd.SourceRevert, Repository: grRepo, IssueNumber: 21, Status: "queued", RiskClass: "standard", BudgetEUR: 1, Objective: "o"}); err != nil {
 					t.Fatal(err)
 				}
 				if _, err := g.s.DB().Exec(`UPDATE tasks SET status = $1, finished_at = now() WHERE id = 't-rv'`, tc.card); err != nil {

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -28,21 +29,21 @@ const FactAbout = "about"
 // SourceChat card is the chat agent's ask, by the human whose chat asked,
 // in Needs you at once; any other source is factoryd's own, by the part
 // of it that asks, and waits for its case's face (HumanCardStatus).
-func EscalateToHuman(ctx context.Context, store humanCardStore, forgejo *Forgejo, repo Repo, q HumanQuestion, by string, card Task, labels ...string) (Task, error) {
+func EscalateToHuman(ctx context.Context, store humanCardStore, forgejo *Forgejo, repo kernel.Repo, q HumanQuestion, by string, card kernel.Task, labels ...string) (kernel.Task, error) {
 	return EscalateToHumanWith(ctx, store, forgejo, repo, q, by, card, nil, labels...)
 }
 
 // EscalateToHumanWith is EscalateToHuman with facts, which the ask's
 // question_asked row carries beside its own keys and which the ask's case
 // holds as its facts.
-func EscalateToHumanWith(ctx context.Context, store humanCardStore, forgejo *Forgejo, repo Repo, q HumanQuestion, by string, card Task, facts map[string]any, labels ...string) (Task, error) {
+func EscalateToHumanWith(ctx context.Context, store humanCardStore, forgejo *Forgejo, repo kernel.Repo, q HumanQuestion, by string, card kernel.Task, facts map[string]any, labels ...string) (kernel.Task, error) {
 	via, asker := ViaChat, "agent"
 	if card.Source != SourceChat {
 		via, asker = ViaFactoryd, card.Source
 	}
 	b := HumanCardText(q, by, card.Source == SourceChat)
 	t := card
-	t.ID, t.RiskClass, t.Objective, t.Author = cmp.Or(card.ID, NewTaskID()), "standard", IssueObjective(b.Title, b.Body), forgejo.BotUser
+	t.ID, t.RiskClass, t.Objective, t.Author = cmp.Or(card.ID, kernel.NewTaskID()), "standard", IssueObjective(b.Title, b.Body), forgejo.BotUser
 	t, _, err := FileHumanCard(ctx, store, forgejo, repo, b, append([]string{"human"}, labels...), t, HumanAsk{Q: q, By: by, Asker: asker, Via: via, Facts: facts})
 	return t, err
 }
@@ -72,8 +73,8 @@ func HumanCardStatus(source string) string {
 // humanCardStore is the store side of every human card's filing: the card's
 // row and its ask row land in one transaction (CreateHumanCard).
 type humanCardStore interface {
-	CreateHumanCard(ctx context.Context, t Task, ask HumanAsk) (Task, bool, error)
-	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (Task, bool, error)
+	CreateHumanCard(ctx context.Context, t kernel.Task, ask HumanAsk) (kernel.Task, bool, error)
+	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
 }
 
 // HumanCardText is the brief of the human card that asks q: the ask on
@@ -103,7 +104,7 @@ func askQuestion(ask string) string {
 // ask's case takes: the card's title and why line are q's ask and why, as
 // HumanCardText files them, and its text stays as it was filed, so the
 // ask's moments are q's and the card's own, which that text names.
-func Refaced(t Task, q HumanQuestion) (Task, map[string]any) {
+func Refaced(t kernel.Task, q HumanQuestion) (kernel.Task, map[string]any) {
 	_, body, _ := strings.Cut(t.Objective, "\n\n")
 	t.Objective, t.Why = IssueObjective(askTitle(q), body), q.Why
 	said := slices.Clone(q.Moments)
@@ -148,7 +149,7 @@ type HumanAsk struct {
 
 // Event is the ask's question_asked row of card t: held while t waits for
 // its case's face, so the case climbs and no one is poked or woken.
-func (a HumanAsk) Event(t Task) Event {
+func (a HumanAsk) Event(t kernel.Task) kernel.Event {
 	asked := map[string]any{}
 	maps.Copy(asked, a.Facts)
 	maps.Copy(asked, map[string]any{
@@ -191,7 +192,7 @@ func (a HumanAsk) Event(t Task) Event {
 	if t.Status == "waiting-agent" {
 		asked["held"] = true
 	}
-	return Event{Repository: t.Repository, TaskID: t.ID, IssueNumber: t.IssueNumber, Kind: EventQuestionAsked, Actor: FactoryDecider, Via: a.Via, Detail: asked}
+	return kernel.Event{Repository: t.Repository, TaskID: t.ID, IssueNumber: t.IssueNumber, Kind: EventQuestionAsked, Actor: FactoryDecider, Via: a.Via, Detail: asked}
 }
 
 // Question choice values a question's buttons post: close ends the card
@@ -240,7 +241,7 @@ type HumanQuestion struct {
 	Act string `json:"act,omitempty"`
 	// Moments are the instants its texts name, which a screen shows in
 	// the reader's zone.
-	Moments Moments `json:"moments,omitempty"`
+	Moments kernel.Moments `json:"moments,omitempty"`
 }
 
 // The caps an escalation names.
@@ -412,17 +413,17 @@ func (r *ladder) waitOnAsk(ctx context.Context, c Case) (bool, error) {
 
 // openAskAbout is the oldest human card the chat filed about card t, about
 // its plan or about another card of its plan, whose ask waits on a human.
-func (r *ladder) openAskAbout(ctx context.Context, t Task) (Task, bool, error) {
+func (r *ladder) openAskAbout(ctx context.Context, t kernel.Task) (kernel.Task, bool, error) {
 	plan := ""
 	switch {
-	case t.PlanCard():
+	case IsPlanCard(t):
 		plan = t.Parent
 	case t.Track == policy.TrackPlan:
 		plan = t.ID
 	}
 	cases, err := r.store.OpenCasesIn(ctx, t.Repository)
 	if err != nil {
-		return Task{}, false, err
+		return kernel.Task{}, false, err
 	}
 	for _, c := range cases {
 		about, _ := c.Facts[FactAbout].(string)
@@ -433,28 +434,28 @@ func (r *ladder) openAskAbout(ctx context.Context, t Task) (Task, bool, error) {
 		if !same && plan != "" {
 			a, ok, err := r.store.Task(ctx, about)
 			if err != nil {
-				return Task{}, false, err
+				return kernel.Task{}, false, err
 			}
-			same = ok && a.PlanCard() && a.Parent == plan
+			same = ok && IsPlanCard(a) && a.Parent == plan
 		}
 		if !same {
 			continue
 		}
 		h, ok, err := r.store.Task(ctx, c.TaskID)
 		if err != nil {
-			return Task{}, false, err
+			return kernel.Task{}, false, err
 		}
 		if ok && h.Source == SourceChat && h.Status == "waiting-human" {
 			return h, true, nil
 		}
 	}
-	return Task{}, false, nil
+	return kernel.Task{}, false, nil
 }
 
 // askEnd says whether the ask of human card h ended, and the note a card
 // that waited on it goes on with: who answered it and their words, or that
 // it ended with no answer.
-func (r *ladder) askEnd(ctx context.Context, h Task) (note string, over bool, err error) {
+func (r *ladder) askEnd(ctx context.Context, h kernel.Task) (note string, over bool, err error) {
 	cases, err := r.store.CasesOf(ctx, h.ID)
 	if err != nil {
 		return "", false, err
@@ -465,7 +466,7 @@ func (r *ladder) askEnd(ctx context.Context, h Task) (note string, over bool, er
 			ask = c
 		}
 	}
-	if (ask.Status == CaseOpen || ask.Status == CaseAtHuman) && !Final(h.Status) {
+	if (ask.Status == CaseOpen || ask.Status == CaseAtHuman) && !kernel.Final(h.Status) {
 		return "", false, nil
 	}
 	name := fmt.Sprintf("#%d “%s”", h.IssueNumber, CardTitle(h))

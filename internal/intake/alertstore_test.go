@@ -381,12 +381,12 @@ func TestAClearedCardClosesWithItsAlertOrNotAtAll(t *testing.T) {
 	card := func(id, status, kind string) int64 {
 		t.Helper()
 		issue++
-		if err := s.CreateTask(ctx, factoryd.Task{ID: id, Kind: "human", Status: status, Repository: demoRepo, IssueNumber: issue}); err != nil {
+		if err := s.CreateTask(ctx, kernel.Task{ID: id, Kind: "human", Status: status, Repository: demoRepo, IssueNumber: issue}); err != nil {
 			t.Fatal(err)
 		}
 		return alertsInsert(t, s, factoryd.Alert{Kind: kind, Source: "signoz", Fingerprint: id, TaskID: id})
 	}
-	state := func(task string, alert int64) (factoryd.Task, factoryd.Alert) {
+	state := func(task string, alert int64) (kernel.Task, factoryd.Alert) {
 		t.Helper()
 		tk, ok, err := s.Task(ctx, task)
 		if err != nil || !ok {
@@ -447,7 +447,7 @@ func TestAClearedCardClosesWithItsAlertOrNotAtAll(t *testing.T) {
 func TestAnAsksFaceIsWrittenWholeOrNotAtAll(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "projectalerts")
-	if err := s.CreateTask(ctx, factoryd.Task{ID: "t-h", Kind: "human", Status: "waiting-human", Repository: demoRepo, IssueNumber: 1,
+	if err := s.CreateTask(ctx, kernel.Task{ID: "t-h", Kind: "human", Status: "waiting-human", Repository: demoRepo, IssueNumber: 1,
 		Objective: "SigNoz fires the alert\n\nthe body", Why: "It fires."}); err != nil {
 		t.Fatal(err)
 	}
@@ -457,12 +457,12 @@ func TestAnAsksFaceIsWrittenWholeOrNotAtAll(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, ask := range []string{"an older ask", "SigNoz fires the alert"} {
-		if _, err := s.Record(ctx, factoryd.Event{Repository: demoRepo, TaskID: "t-h", Kind: factoryd.EventQuestionAsked, Actor: factoryd.FactoryDecider,
+		if _, err := s.Record(ctx, kernel.Event{Repository: demoRepo, TaskID: "t-h", Kind: factoryd.EventQuestionAsked, Actor: factoryd.FactoryDecider,
 			Via: factoryd.ViaFactoryd, Detail: map[string]any{"ask": ask, "case_id": c.ID, "recommended_by": "the factory"}}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	read := func() (factoryd.Task, factoryd.Case, []factoryd.Event) {
+	read := func() (kernel.Task, factoryd.Case, []kernel.Event) {
 		t.Helper()
 		tk, _, err := s.Task(ctx, "t-h")
 		if err != nil {
@@ -478,7 +478,7 @@ func TestAnAsksFaceIsWrittenWholeOrNotAtAll(t *testing.T) {
 		}
 		return tk, cs, asks
 	}
-	card := factoryd.Task{ID: "t-h", Objective: "SigNoz cleared the alert\n\nthe body", Why: "It may still be there."}
+	card := kernel.Task{ID: "t-h", Objective: "SigNoz cleared the alert\n\nthe body", Why: "It may still be there."}
 	if err := s.SetAskFace(ctx, card, c.ID, map[string]any{"ask": "SigNoz cleared the alert"}, map[string]any{"ask": "SigNoz cleared the alert"}); err != nil {
 		t.Fatal(err)
 	}
@@ -491,13 +491,13 @@ func TestAnAsksFaceIsWrittenWholeOrNotAtAll(t *testing.T) {
 		t.Fatalf("the ask rows = %v and %v; want the face on the newest, the pick dropped, the older as it was", newest, older)
 	}
 
-	if err := s.SetAskFace(ctx, factoryd.Task{ID: "t-none", Objective: "x", Why: "y"}, c.ID, map[string]any{"ask": "x"}, map[string]any{"ask": "x"}); !errors.Is(err, kernel.ErrNotFound) {
+	if err := s.SetAskFace(ctx, kernel.Task{ID: "t-none", Objective: "x", Why: "y"}, c.ID, map[string]any{"ask": "x"}, map[string]any{"ask": "x"}); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("an unknown card: err = %v, want ErrNotFound", err)
 	}
 	if err := s.WithdrawCase(ctx, c.ID, "answered"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetAskFace(ctx, factoryd.Task{ID: "t-h", Objective: "SigNoz fires again", Why: "It fires again."}, c.ID, map[string]any{"ask": "again"}, map[string]any{"ask": "again"}); !errors.Is(err, kernel.ErrNotFound) {
+	if err := s.SetAskFace(ctx, kernel.Task{ID: "t-h", Objective: "SigNoz fires again", Why: "It fires again."}, c.ID, map[string]any{"ask": "again"}, map[string]any{"ask": "again"}); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("an ended case: err = %v, want ErrNotFound", err)
 	}
 	tk, cs, asks = read()

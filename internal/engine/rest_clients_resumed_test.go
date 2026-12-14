@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -15,9 +16,9 @@ func TestAResumedCardOfAFullProjectBlocksNoOtherProject(t *testing.T) {
 	ctx := t.Context()
 	w := newWorld(t, 1, nil)
 	at := time.Now()
-	w.task(factoryd.Task{ID: "rb", Kind: "agent", Track: "direct", Repository: repo, Status: "running", CreatedAt: at, IssueNumber: 1})
-	w.task(factoryd.Task{ID: "wb", Kind: "agent", Track: "direct", Repository: repo, Status: "queued", CreatedAt: at, IssueNumber: 2})
-	w.task(factoryd.Task{ID: "qa", Kind: "agent", Track: "direct", Repository: "a/app", Status: "queued", CreatedAt: at, IssueNumber: 1})
+	w.task(kernel.Task{ID: "rb", Kind: "agent", Track: "direct", Repository: repo, Status: "running", CreatedAt: at, IssueNumber: 1})
+	w.task(kernel.Task{ID: "wb", Kind: "agent", Track: "direct", Repository: repo, Status: "queued", CreatedAt: at, IssueNumber: 2})
+	w.task(kernel.Task{ID: "qa", Kind: "agent", Track: "direct", Repository: "a/app", Status: "queued", CreatedAt: at, IssueNumber: 1})
 	if err := w.pg.SetAdmitted(ctx, "rb"); err != nil {
 		t.Fatal(err)
 	}

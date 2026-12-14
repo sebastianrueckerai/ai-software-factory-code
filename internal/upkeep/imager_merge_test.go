@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 const (
@@ -270,7 +271,7 @@ func TestImagerClosesAnOutdatedPullRequest(t *testing.T) {
 func TestImagerLeavesAPullRequestIntoAnotherBase(t *testing.T) {
 	imagerTest(t, imagerOpts{Images: imagerDemoImages}, func(r *imagerRig) {
 		t := r.T
-		if err := r.Imager.Forgejo.EnsureFork(r.Ctx, factoryd.Repo{Owner: "sf", Name: "ai-software-factory-infra"}); err != nil {
+		if err := r.Imager.Forgejo.EnsureFork(r.Ctx, kernel.Repo{Owner: "sf", Name: "ai-software-factory-infra"}); err != nil {
 			t.Fatal(err)
 		}
 		r.Forge.Commit(imagerInfra, "release", "a release branch", map[string]string{"RELEASE": "1\n"})

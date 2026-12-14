@@ -10,6 +10,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -45,41 +46,41 @@ func TestEveryFilingDoorChecksTheBrief(t *testing.T) {
 	for _, door := range []struct {
 		name string
 		job  factoryd.BriefJob
-		file func(t *testing.T, b factoryd.BriefText) (string, factoryd.Task)
+		file func(t *testing.T, b factoryd.BriefText) (string, kernel.Task)
 	}{
-		{"planner card", factoryd.BriefWork, func(t *testing.T, b factoryd.BriefText) (string, factoryd.Task) {
+		{"planner card", factoryd.BriefWork, func(t *testing.T, b factoryd.BriefText) (string, kernel.Task) {
 			return briefNewPlanner(t, nil).filePlanCard(b)
 		}},
-		{"delegate", factoryd.BriefWork, func(t *testing.T, b factoryd.BriefText) (string, factoryd.Task) {
+		{"delegate", factoryd.BriefWork, func(t *testing.T, b factoryd.BriefText) (string, kernel.Task) {
 			post, d := briefDelegateDoor(t)
 			code, header, body := post(b)
 			if code != http.StatusCreated {
 				if header.Get(gateway.HeaderDecision) != gateway.RefusedBrief {
 					t.Errorf("the refusal's decision = %q, want the door's", header.Get(gateway.HeaderDecision))
 				}
-				return body, factoryd.Task{}
+				return body, kernel.Task{}
 			}
 			child, _ := d.filed(code, body)
 			return "", child
 		}},
-		{"chat escalate", factoryd.BriefAsk, func(t *testing.T, b factoryd.BriefText) (string, factoryd.Task) {
+		{"chat escalate", factoryd.BriefAsk, func(t *testing.T, b factoryd.BriefText) (string, kernel.Task) {
 			g := bareDigest(t, 0)
 			briefMaintenance(g)
 			briefRepo(g)
-			card, err := factoryd.EscalateToHuman(factoryd.WithBriefTry(t.Context(), 1), g.pg, g.f, factoryd.Repo{Owner: "sf", Name: "app"},
+			card, err := factoryd.EscalateToHuman(factoryd.WithBriefTry(t.Context(), 1), g.pg, g.f, kernel.Repo{Owner: "sf", Name: "app"},
 				factoryd.HumanQuestion{Ask: b.Title, Why: b.Why, Info: "i", Recommendation: "r", Choices: []factoryd.QuestionChoice{{Value: "a", Label: "a"}, {Value: "b", Label: "b"}}},
-				"sebastian", factoryd.Task{Source: factoryd.SourceChat})
+				"sebastian", kernel.Task{Source: factoryd.SourceChat})
 			var no *factoryd.BriefRefusal
 			if errors.As(err, &no) {
-				return no.Error(), factoryd.Task{}
+				return no.Error(), kernel.Task{}
 			}
 			if err != nil {
 				t.Fatal(err)
 			}
 			return "", card
 		}},
-		{"agent escalate", factoryd.BriefAsk, func(t *testing.T, b factoryd.BriefText) (string, factoryd.Task) {
-			g := newDigest(t, 0, func(c *factoryd.Task) { c.Track = policy.TrackDirect })
+		{"agent escalate", factoryd.BriefAsk, func(t *testing.T, b factoryd.BriefText) (string, kernel.Task) {
+			g := newDigest(t, 0, func(c *kernel.Task) { c.Track = policy.TrackDirect })
 			briefRepo(g)
 			briefLabelGateway(g, "false")
 			card, _, err := g.pg.Task(t.Context(), cardID)
@@ -87,9 +88,9 @@ func TestEveryFilingDoorChecksTheBrief(t *testing.T) {
 				t.Fatal(err)
 			}
 			if _, err := g.r.AdmitAsk(t.Context(), card, factoryd.AgentAsk{Kind: "question", Question: b.Title, Reason: b.Why}); err != nil {
-				return err.Error(), factoryd.Task{}
+				return err.Error(), kernel.Task{}
 			}
-			return "", factoryd.Task{Why: b.Why}
+			return "", kernel.Task{Why: b.Why}
 		}},
 	} {
 		t.Run(door.name+" refuses the live title", func(t *testing.T) {

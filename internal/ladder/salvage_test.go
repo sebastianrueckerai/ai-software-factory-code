@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // The salvage ends a stuck run and files its successor: the successor
@@ -16,7 +17,7 @@ func TestTheSalvageEndsTheStuckRunAndFilesTheSuccessor(t *testing.T) {
 	w := newWorld(t)
 	ctx := w.t.Context()
 	w.repo()
-	w.task("t-b", "waiting-human", func(t *factoryd.Task) { t.IssueNumber = 1 })
+	w.task("t-b", "waiting-human", func(t *kernel.Task) { t.IssueNumber = 1 })
 	w.fj.AddIssue(demoRepo, "factory-agent", "the run of #6 is stuck", "") // the card's issue, for the face comment
 	c := w.openCase(factoryd.CaseAgentRequestInfo, "t-b", "the agent asked for information")
 	// the climb hands the case up and writes the ask the face answers
@@ -59,7 +60,7 @@ func TestTheSalvageEndsTheStuckRunAndFilesTheSuccessor(t *testing.T) {
 }
 
 // successors are the successor cards filed, oldest first.
-func (w *world) successors() []factoryd.Task {
+func (w *world) successors() []kernel.Task {
 	w.t.Helper()
 	rows, err := w.pg.DB().QueryContext(w.t.Context(),
 		`SELECT id, coalesce(issue_number, 0) FROM tasks WHERE source = $1 ORDER BY created_at, id`, factoryd.SourceSuccessor)
@@ -67,9 +68,9 @@ func (w *world) successors() []factoryd.Task {
 		w.t.Fatal(err)
 	}
 	defer rows.Close()
-	var out []factoryd.Task
+	var out []kernel.Task
 	for rows.Next() {
-		var t factoryd.Task
+		var t kernel.Task
 		if err := rows.Scan(&t.ID, &t.IssueNumber); err != nil {
 			w.t.Fatal(err)
 		}

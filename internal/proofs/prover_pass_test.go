@@ -11,11 +11,12 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // proverOf is plan1's prover task, if it has one.
-func (r *rig) proverOf() (factoryd.Task, bool) {
+func (r *rig) proverOf() (kernel.Task, bool) {
 	r.t.Helper()
 	got, ok, err := r.pg.ReportOf(context.Background(), plan1, factoryd.SourceProver)
 	if err != nil {
@@ -96,7 +97,7 @@ func TestAFoundationThatFailedIntoADoneSuccessorHasTheProverDue(t *testing.T) {
 	if _, ok := r.proverOf(); ok {
 		t.Fatal("a prover while the foundation key's only card failed")
 	}
-	if err := r.pg.CreateSuccessor(ctx, "c-foundation", factoryd.Task{ID: factoryd.SuccessorID("c-foundation"), Status: "done", Repository: r.repo, Kind: "agent",
+	if err := r.pg.CreateSuccessor(ctx, "c-foundation", kernel.Task{ID: factoryd.SuccessorID("c-foundation"), Status: "done", Repository: r.repo, Kind: "agent",
 		Source: factoryd.SourceSuccessor, Parent: plan1, PlanKey: "foundation", Track: policy.TrackDirect}); err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +167,7 @@ func TestTheProverStartsPastTheWorkBound(t *testing.T) {
 	r.seedProver(p, "done", policy.ClassCoder)
 	r.proverCard("sizes", "queued")
 	r.proverCard("integration", "queued")
-	if err := r.pg.CreateTask(ctx, factoryd.Task{ID: "t-busy", Status: "running", Repository: r.repo, Kind: "agent", Source: "webhook", Track: policy.TrackDirect,
+	if err := r.pg.CreateTask(ctx, kernel.Task{ID: "t-busy", Status: "running", Repository: r.repo, Kind: "agent", Source: "webhook", Track: policy.TrackDirect,
 		IssueNumber: 9}); err != nil {
 		t.Fatal(err)
 	}
@@ -369,7 +370,7 @@ func TestAProofsRunAtMainReadsAsASentence(t *testing.T) {
 func (r *rig) mergeCard(id string, at time.Time) {
 	r.t.Helper()
 	ctx := context.Background()
-	for _, e := range []factoryd.Event{
+	for _, e := range []kernel.Event{
 		{TaskID: id, Repository: r.repo, Kind: factoryd.EventCriteriaJudged, At: at.Add(-time.Hour), Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd,
 			Detail: map[string]any{"head": "h-" + id}},
 		{TaskID: id, Repository: r.repo, Kind: factoryd.EventPullRequestMerged, At: at, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd,
@@ -388,7 +389,7 @@ func TestACarriedTestsMissingTestAsksNoProofGap(t *testing.T) {
 		Inputs: "POST /doors/1/open with key 7", Expected: "200", Suite: "internal/doors", Name: "TestDoorOpen"}},
 		Cards: []factoryd.PlanCard{{Key: "integration", Role: factoryd.RoleIntegration, Title: "t"}}}
 	r.seedProver(p, "done", policy.ClassCoder)
-	if err := r.pg.CreateTask(ctx, factoryd.Task{ID: "c-integration", Status: "running", Repository: r.repo, Kind: "agent", Source: factoryd.SourcePlan, Parent: plan1,
+	if err := r.pg.CreateTask(ctx, kernel.Task{ID: "c-integration", Status: "running", Repository: r.repo, Kind: "agent", Source: factoryd.SourcePlan, Parent: plan1,
 		PlanKey: "integration", Track: policy.TrackDirect, PRNumber: 9}); err != nil {
 		t.Fatal(err)
 	}

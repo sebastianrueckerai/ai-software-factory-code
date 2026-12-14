@@ -16,6 +16,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -139,7 +140,7 @@ func pageFixture(r *rig) {
 			Verdict: factoryd.VerdictSameCause, ResolvedBy: "sebastian", Detail: map[string]any{"same_as": "t-n"}},
 	}
 	r.tasks.mu.Lock()
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-n", Kind: "agent", Status: "queued",
+	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-n", Kind: "agent", Status: "queued",
 		Track: policy.TrackDirect, Repository: "sf/code", Objective: "Tidy the docs."}})
 	r.tasks.mu.Unlock()
 	r.resources.rows = []cloudres.Resource{
@@ -150,7 +151,7 @@ func pageFixture(r *rig) {
 		{ID: 12, Kind: cloudres.KindVolume, Repo: "demo-app/demo-app", OwnerRef: "t-vol", State: cloudres.StateLive, HoldID: 8,
 			Lifetime: cloudres.LifetimeStanding, MonthlyEUR: 1},
 	}
-	r.projects.rows = []factoryd.Project{projectRows()[0], {Name: "ready-app", Repository: "ready/app", MergeRule: "auto",
+	r.projects.rows = []kernel.Project{projectRows()[0], {Name: "ready-app", Repository: "ready/app", MergeRule: "auto",
 		Objects: policy.ObjectsFactory, Agents: "coder", File: true, GitToken: "g", ReadyAt: time.Date(2026, 10, 11, 9, 30, 0, 0, time.UTC)}}
 	r.mirrors.rows["ready-app "+factoryd.MirrorExport] = factoryd.Mirror{Project: "ready-app", Direction: factoryd.MirrorExport,
 		Remote: "acme/ready", Mode: factoryd.ModeMirror, State: "mirrored"}
@@ -242,17 +243,17 @@ func TestPageWriteToolsProduceProposals(t *testing.T) {
 		RaisedAt: time.Date(2026, 10, 11, 9, 40, 0, 0, time.UTC)},
 		factoryd.Alert{ID: 9, Kind: "escalation", Source: "agent", TaskID: "t-o", RaisedAt: time.Date(2026, 10, 11, 9, 50, 0, 0, time.UTC)})
 	r.tasks.mu.Lock()
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-o", Kind: "agent", Status: "queued",
+	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-o", Kind: "agent", Status: "queued",
 		Track: policy.TrackDirect, Repository: "sf/code", Objective: "Tidy the docs again."}})
 	r.tasks.mu.Unlock()
 	for _, c := range []struct {
 		tool, args, desc, result string
-		rows                     []factoryd.Event
+		rows                     []kernel.Event
 	}{
 		{"promote_resource", `{"id":11}`, "Make a resource standing, server 11 of sf/code", "Resource 11 is standing now.",
-			[]factoryd.Event{{Repository: "sf/code", TaskID: "t-res", Kind: factoryd.EventResourcePromoted, Detail: map[string]any{"resource": 11, "kind": "server"}}}},
+			[]kernel.Event{{Repository: "sf/code", TaskID: "t-res", Kind: factoryd.EventResourcePromoted, Detail: map[string]any{"resource": 11, "kind": "server"}}}},
 		{"release_resource", `{"id":12}`, "Release a resource, volume 12 of demo-app/demo-app", "Resource 12 is released; the collector deletes it.",
-			[]factoryd.Event{{Repository: "demo-app/demo-app", TaskID: "t-vol", Kind: factoryd.EventResourceReleased, Detail: map[string]any{"resource": 12, "kind": "volume"}}}},
+			[]kernel.Event{{Repository: "demo-app/demo-app", TaskID: "t-vol", Kind: factoryd.EventResourceReleased, Detail: map[string]any{"resource": 12, "kind": "volume"}}}},
 	} {
 		before := r.events.count()
 		proposed, done, _ := proposeAndDo(t, r, g, c.tool, c.args)
@@ -462,7 +463,7 @@ func TestChatClusterFactsWindowNeedsTheFactorysAccess(t *testing.T) {
 	members(r)
 	r.ledger.files = map[string]policy.ProjectConfig{"demo": {Repository: "demo/demo", MergeRule: "human", Objects: "factory",
 		Agents: "coder", Process: "maintenance"}}
-	r.tasks.set("", factoryd.Task{ID: "t-dm", Kind: "agent", Status: "running", Track: policy.TrackDirect, Process: "maintenance",
+	r.tasks.set("", kernel.Task{ID: "t-dm", Kind: "agent", Status: "running", Track: policy.TrackDirect, Process: "maintenance",
 		Repository: "demo/demo", IssueNumber: 3, Objective: "Fix the login."})
 	r.objects["sessions/t-dm/timeline.jsonl"] = []byte(readsTimeline)
 	r.deaths = map[[2]string]kube.DeathRecord{{"t-dm", "s-1"}: {Class: kube.DeathPlatform, Rule: kube.RuleGuardKill,
@@ -486,7 +487,7 @@ func TestChatClusterFactsWindowNeedsTheFactorysAccess(t *testing.T) {
 
 func TestChatClusterFactsRefusesAnotherProjectsCard(t *testing.T) {
 	r, _, g := newChatRig(t)
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-ls", Kind: "agent", Status: "queued", Repository: "sf/other", IssueNumber: 5}})
+	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-ls", Kind: "agent", Status: "queued", Repository: "sf/other", IssueNumber: 5}})
 	equal(t, "the reads", reads(t, r, g, "cluster_facts", `{"task_id":"t-ls"}`), []string{"Refused: There is no card t-ls in this project."})
 }
 
@@ -523,7 +524,7 @@ func TestChatClusterFactsReadsARunningSession(t *testing.T) {
 func TestChatClusterFactsOmitsAProversLastCommand(t *testing.T) {
 	r, g := newSessionsRig(t)
 	r.tasks.mu.Lock()
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-prove", Kind: "agent", Status: "running",
+	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-prove", Kind: "agent", Status: "running",
 		Source: factoryd.SourceProver, Parent: "t-plan", Track: policy.TrackDirect, Repository: "sf/code"}})
 	r.tasks.mu.Unlock()
 	r.objects["sessions/t-prove/timeline.jsonl"] = []byte(sessionsTimeline)

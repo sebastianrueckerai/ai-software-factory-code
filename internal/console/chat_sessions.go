@@ -19,6 +19,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -104,7 +105,7 @@ func sessionsOf(steps []map[string]any) []sessionRef {
 // provider wait or retry between the previous session's end (the card's
 // creation for the first) and s's start, in the card's timeline steps and
 // its events; with none, how the previous session ended.
-func startedBecause(all []sessionRef, s sessionRef, steps []map[string]any, events []factoryd.Event) string {
+func startedBecause(all []sessionRef, s sessionRef, steps []map[string]any, events []kernel.Event) string {
 	var prev *sessionRef
 	var since, newest time.Time
 	if s.N > 1 {
@@ -171,7 +172,7 @@ func startedBecause(all []sessionRef, s sessionRef, steps []map[string]any, even
 
 // sessions are card in's timeline and sessions, refused when in.N
 // numbers none of them.
-func (t *turn) sessions(in toolInput) (factoryd.Task, []map[string]any, []sessionRef, error) {
+func (t *turn) sessions(in toolInput) (kernel.Task, []map[string]any, []sessionRef, error) {
 	k, err := t.card(in)
 	if err != nil {
 		return k, nil, nil, err
@@ -203,7 +204,7 @@ func sessionAt(all []sessionRef, n int) sessionRef {
 // none, and one with the body when it is too large to parse. A prover's
 // is refused unread: it holds the plan's blind proofs, and every
 // transcript read of the console comes here.
-func (t *turn) transcript(k factoryd.Task, s sessionRef) ([]byte, error) {
+func (t *turn) transcript(k kernel.Task, s sessionRef) ([]byte, error) {
 	if k.Source == factoryd.SourceProver {
 		return nil, refuse(http.StatusForbidden, fmt.Sprintf("Task %s is plan %s's prover: its sessions hold the plan's blind proofs, which no read outside the prover shows.", k.ID, k.Parent))
 	}

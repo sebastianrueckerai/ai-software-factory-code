@@ -6,7 +6,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 // The settling rule of roadmap 292, in one place: the console derives its
@@ -35,7 +37,7 @@ type PokeSettle struct {
 	At   time.Time
 	// Event is the settling event, zero when no event names the row and
 	// the wait guard settled it.
-	Event Event
+	Event kernel.Event
 }
 
 // AskFamily is poke row m's family in the settle rule: question or
@@ -164,14 +166,14 @@ func SettleWord(kind string) string { return cmp.Or(settleWords[kind], "moved on
 // PlanWaitAsk says ask row m on card t is a plan's wait on its failed card
 // (PlanWaitCase): an open ask beside the ended plan, answered on the failed
 // card.
-func PlanWaitAsk(m ChatMessage, events []Event, t Task) bool {
-	if !Final(t.Status) || t.Track != policy.TrackPlan {
+func PlanWaitAsk(m ChatMessage, events []kernel.Event, t kernel.Task) bool {
+	if !kernel.Final(t.Status) || t.Track != policy.TrackPlan {
 		return false
 	}
 	return birthOf(m, events).Detail["case_kind"] == string(CaseDependencyFailed)
 }
 
-func SettleOf(m ChatMessage, events []Event, status string, approvalWaits bool) PokeSettle {
+func SettleOf(m ChatMessage, events []kernel.Event, status string, approvalWaits bool) PokeSettle {
 	family := AskFamily(m)
 	cardWaits := status == "waiting-human"
 	birth := birthOf(m, events)
@@ -181,7 +183,7 @@ func SettleOf(m ChatMessage, events []Event, status string, approvalWaits bool) 
 	if birth.ID != 0 {
 		from = birth.At
 	}
-	var first, last Event
+	var first, last kernel.Event
 	for _, e := range events {
 		if e.At.Before(from) || e.ID == birth.ID {
 			continue
@@ -208,8 +210,8 @@ func SettleOf(m ChatMessage, events []Event, status string, approvalWaits bool) 
 		return PokeSettle{Word: settleWords[first.Kind], By: first.Actor, At: first.At, Event: first}
 	}
 	flag, _ := birth.Detail["flag"].(string)
-	if monitor && (!Final(status) || flag == "issue_open_after_end" || slices.Contains(DonePlanFlags, flag)) ||
-		(birth.Detail["case_kind"] == string(CaseDependencyFailed) || birth.Detail["case_kind"] == string(CasePlanHeld)) && Final(status) ||
+	if monitor && (!kernel.Final(status) || flag == "issue_open_after_end" || slices.Contains(DonePlanFlags, flag)) ||
+		(birth.Detail["case_kind"] == string(CaseDependencyFailed) || birth.Detail["case_kind"] == string(CasePlanHeld)) && kernel.Final(status) ||
 		(birth.Detail["case_kind"] == string(CasePlanCriteria) || birth.Detail["case_kind"] == string(CaseMergeApproval)) && approvalWaits {
 		return PokeSettle{Open: true}
 	}
@@ -228,8 +230,8 @@ func SettleOf(m ChatMessage, events []Event, status string, approvalWaits bool) 
 // writes after its event, whose question or why the row's words hold when
 // they hold one, so two asks of a card written in one pass each find
 // their own.
-func birthOf(m ChatMessage, events []Event) Event {
-	var newest, said Event
+func birthOf(m ChatMessage, events []kernel.Event) kernel.Event {
+	var newest, said kernel.Event
 	if m.BirthKind != EventQuestionAsked {
 		return newest
 	}
@@ -252,10 +254,10 @@ func birthOf(m ChatMessage, events []Event) Event {
 
 // saysAsk reports whether a row's content holds ask row e's words: its
 // question, or its why as the message says it (askMessage).
-func saysAsk(content string, e Event) bool {
+func saysAsk(content string, e kernel.Event) bool {
 	q, _ := e.Detail["question"].(string)
 	why, _ := e.Detail["why"].(string)
-	why = strings.TrimRight(capitalize(why), ".")
+	why = strings.TrimRight(textutil.Capitalize(why), ".")
 	return content == "" || q != "" && strings.Contains(content, strings.TrimSuffix(q, "…")) || why != "" && strings.Contains(content, why)
 }
 
@@ -264,7 +266,7 @@ func saysAsk(content string, e Event) bool {
 // question, for a monitor's ask one on its case, for any other ask of the
 // card's own a newer one that is neither a plan question nor a monitor's.
 // askAnswer and SettleOf both stop there.
-func movesOn(ask, e Event) bool {
+func movesOn(ask, e kernel.Event) bool {
 	if e.Kind != EventQuestionAsked {
 		return false
 	}
@@ -272,7 +274,7 @@ func movesOn(ask, e Event) bool {
 	rev, _ := toInt(e.Detail["revision"])
 	own, _ := toInt(ask.Detail["case_id"])
 	named, _ := toInt(e.Detail["case_id"])
-	beside := func(x Event) bool { return x.Detail["case_kind"] == string(CaseMonitorFlag) }
+	beside := func(x kernel.Event) bool { return x.Detail["case_kind"] == string(CaseMonitorFlag) }
 	switch {
 	case revision > 0:
 		return rev > revision
@@ -285,7 +287,7 @@ func movesOn(ask, e Event) bool {
 // answersPlan reports whether answer e answers plan question ask: the
 // same revision and the same index. One question's answer settles its
 // row alone, not its siblings'.
-func answersPlan(ask, e Event) bool {
+func answersPlan(ask, e kernel.Event) bool {
 	revision, _ := toInt(ask.Detail["revision"])
 	index, _ := toInt(ask.Detail["index"])
 	rev, _ := toInt(e.Detail["revision"])
@@ -297,15 +299,15 @@ func answersPlan(ask, e Event) bool {
 // routes them: a row naming that case; a row naming none, unless ask is a
 // monitor's, which is answered by its number alone; and for an ask that
 // names no case, a row naming any case but a monitor's.
-func caseEnds(ask Event, events []Event) func(Event) bool {
+func caseEnds(ask kernel.Event, events []kernel.Event) func(kernel.Event) bool {
 	monitor := map[int]bool{}
-	for _, e := range append([]Event{ask}, events...) {
+	for _, e := range append([]kernel.Event{ask}, events...) {
 		if id, _ := toInt(e.Detail["case_id"]); e.Kind == EventQuestionAsked && e.Detail["case_kind"] == string(CaseMonitorFlag) {
 			monitor[id] = true
 		}
 	}
 	own, _ := toInt(ask.Detail["case_id"])
-	return func(e Event) bool {
+	return func(e kernel.Event) bool {
 		named, _ := toInt(e.Detail["case_id"])
 		return named == own || named == 0 && !monitor[own] || own == 0 && !monitor[named]
 	}
@@ -352,7 +354,7 @@ func SettleLine(reason string, at time.Time) string {
 // words capitalised, a human's login as it is.
 func deciderLead(actor string) string {
 	if who := DeciderWords(actor); who != actor {
-		return capitalize(who)
+		return textutil.Capitalize(who)
 	}
 	return actor
 }

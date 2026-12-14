@@ -6,12 +6,13 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 func (w *world) planCard(id, status, key string, issue int64, kind string, deps ...string) {
 	w.t.Helper()
-	w.create(factoryd.Task{ID: id, Kind: kind, Status: status, Track: policy.TrackDirect, Repository: repo, IssueNumber: issue,
+	w.create(kernel.Task{ID: id, Kind: kind, Status: status, Track: policy.TrackDirect, Repository: repo, IssueNumber: issue,
 		PlanKey: key, Source: factoryd.SourcePlan, Parent: "t-plan", BudgetEUR: 1})
 	if len(deps) > 0 {
 		if err := w.pg.AddTaskDeps(context.Background(), id, deps); err != nil {
@@ -26,13 +27,13 @@ func (w *world) planCard(id, status, key string, issue int64, kind string, deps 
 func TestACardInAPlansPlaceTakesItsKeyAndItsEdges(t *testing.T) {
 	ctx := context.Background()
 	w := newWorld(t)
-	w.create(factoryd.Task{ID: "t-plan", Kind: "agent", Status: "done", Track: policy.TrackPlan, Repository: repo, IssueNumber: 1, Source: factoryd.SourceWebhook, BudgetEUR: 1})
+	w.create(kernel.Task{ID: "t-plan", Kind: "agent", Status: "done", Track: policy.TrackPlan, Repository: repo, IssueNumber: 1, Source: factoryd.SourceWebhook, BudgetEUR: 1})
 	w.planCard("t-f", "done", "foundation", 4, "agent")
 	w.planCard("t-a", "running", "links", 5, "agent", "t-f")
 	w.planCard("t-h", "waiting-human", "approval", 6, "human", "t-f")
 	w.planCard("t-b", "waiting-deps", "redirects", 7, "agent", "t-a", "t-h")
 
-	succ := factoryd.Task{ID: factoryd.SuccessorID("t-a"), Status: "queued", Track: policy.TrackDirect, BudgetEUR: 1, Repository: repo, Kind: "agent",
+	succ := kernel.Task{ID: factoryd.SuccessorID("t-a"), Status: "queued", Track: policy.TrackDirect, BudgetEUR: 1, Repository: repo, Kind: "agent",
 		Source: factoryd.SourceSuccessor, Parent: "t-plan", PlanKey: "links", PlanRevision: 2}
 	if err := w.pg.CreateSuccessor(ctx, "t-a", succ); err != nil {
 		t.Fatal(err)
@@ -56,7 +57,7 @@ func TestACardInAPlansPlaceTakesItsKeyAndItsEdges(t *testing.T) {
 		t.Fatal("a second insert of the successor's id passed")
 	}
 
-	agent := factoryd.Task{ID: "t-ha", Status: "queued", Kind: "agent", Track: policy.TrackDirect, BudgetEUR: 1, Repository: repo, IssueNumber: 10,
+	agent := kernel.Task{ID: "t-ha", Status: "queued", Kind: "agent", Track: policy.TrackDirect, BudgetEUR: 1, Repository: repo, IssueNumber: 10,
 		Source: factoryd.SourcePlan, Parent: "t-plan", PlanKey: "approval"}
 	if ok, err := w.pg.ReplaceCard(ctx, "t-h", "failed", agent); ok || err != nil {
 		t.Fatalf("a retry's replace of a card waiting on a human = %v, %v; want refused", ok, err)
@@ -78,9 +79,9 @@ func TestACardInAPlansPlaceTakesItsKeyAndItsEdges(t *testing.T) {
 func TestACardsPlanRevisionIsPinnedOnceStampedAndItsBriefIsAmended(t *testing.T) {
 	ctx := context.Background()
 	w := newWorld(t)
-	w.create(factoryd.Task{ID: "t-plan", Kind: "agent", Status: "done", Track: policy.TrackPlan, Repository: repo, IssueNumber: 1, Source: factoryd.SourceWebhook, BudgetEUR: 1})
+	w.create(kernel.Task{ID: "t-plan", Kind: "agent", Status: "done", Track: policy.TrackPlan, Repository: repo, IssueNumber: 1, Source: factoryd.SourceWebhook, BudgetEUR: 1})
 	w.planCard("t-fresh", "queued", "redirects", 3, "agent")
-	w.create(factoryd.Task{ID: "t-prover", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Repository: repo, IssueNumber: 4, Source: factoryd.SourceProver, Parent: "t-plan", BudgetEUR: 1})
+	w.create(kernel.Task{ID: "t-prover", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Repository: repo, IssueNumber: 4, Source: factoryd.SourceProver, Parent: "t-plan", BudgetEUR: 1})
 	stamp := func(id string, rev int) int {
 		t.Helper()
 		if err := w.pg.SetTaskPlanRevision(ctx, id, rev); err != nil {
@@ -99,7 +100,7 @@ func TestACardsPlanRevisionIsPinnedOnceStampedAndItsBriefIsAmended(t *testing.T)
 			t.Fatalf("the prover's stamp = %d, want its round %d", got, round)
 		}
 	}
-	if err := w.pg.UpdatePlanCardBrief(ctx, "t-fresh", factoryd.Task{Objective: "Redirects\n\nThe amended brief.", Image: "browser", Rung: factoryd.RungFrontier}); err != nil {
+	if err := w.pg.UpdatePlanCardBrief(ctx, "t-fresh", kernel.Task{Objective: "Redirects\n\nThe amended brief.", Image: "browser", Rung: factoryd.RungFrontier}); err != nil {
 		t.Fatal(err)
 	}
 	if got := w.task("t-fresh"); got.Objective != "Redirects\n\nThe amended brief." || got.Image != "browser" || got.Rung != factoryd.RungFrontier {

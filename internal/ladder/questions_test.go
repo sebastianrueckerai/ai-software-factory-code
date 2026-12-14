@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -51,10 +52,10 @@ func TestTheQuestionsNameWhatAHumanMustDecide(t *testing.T) {
 func TestARefacedAskKeepsTheCardsMoments(t *testing.T) {
 	start := time.Date(2026, 11, 16, 5, 12, 0, 0, time.UTC)
 	until := start.Add(52 * time.Minute)
-	card := factoryd.Task{ID: "t-a", Kind: "human", Objective: "SigNoz fires the alert 5xx\n\nFiring since 2026-11-16T05:12:00Z.",
-		Moments: factoryd.Moments{{At: start, Layout: factoryd.LayoutRFC3339}}}
+	card := kernel.Task{ID: "t-a", Kind: "human", Objective: "SigNoz fires the alert 5xx\n\nFiring since 2026-11-16T05:12:00Z.",
+		Moments: kernel.Moments{{At: start, Layout: kernel.LayoutRFC3339}}}
 	_, set := factoryd.Refaced(card, factoryd.AlertClearedQuestion("SigNoz", "5xx", "factoryd", start, until))
-	want := factoryd.Moments{{At: start, Layout: factoryd.LayoutWords}, {At: until, Layout: factoryd.LayoutWords}, {At: start, Layout: factoryd.LayoutRFC3339}}
+	want := kernel.Moments{{At: start, Layout: kernel.LayoutWords}, {At: until, Layout: kernel.LayoutWords}, {At: start, Layout: kernel.LayoutRFC3339}}
 	if !reflect.DeepEqual(set["moments"], want) {
 		t.Fatalf("the moments are %+v, want %+v", set["moments"], want)
 	}

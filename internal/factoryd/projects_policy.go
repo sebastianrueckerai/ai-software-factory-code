@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 // PolicyStore holds the loaded configuration versions, the holds and the
@@ -427,7 +428,7 @@ type ForgejoConfig struct {
 	// Repo only.
 	Token string
 	// Repo holds the configuration tree in directory Dir.
-	Repo Repo
+	Repo kernel.Repo
 	// Branch is the branch the loader watches, whose head it loads.
 	Branch string
 	// Dir is the tree's directory in Repo, the paths Files answers
@@ -667,7 +668,7 @@ func (s *projectsStore) OpenCardsByTrack(ctx context.Context) ([]OpenCard, error
 	if err != nil {
 		return nil, err
 	}
-	project := map[string]Project{}
+	project := map[string]kernel.Project{}
 	for _, p := range ps {
 		if p.File {
 			project[p.Repository] = p
@@ -815,7 +816,7 @@ func (l ModelLadder) Aliases() []string {
 // sessionModel is the model a plan or report session of t runs on under
 // d: the session_model of t's class under model's opencode
 // provider, else model.
-func sessionModel(d policy.Document, t Task, model string) string {
+func sessionModel(d policy.Document, t kernel.Task, model string) string {
 	m := d.SessionModel(t.RequiredCapabilities)
 	if m == "" {
 		return model
@@ -848,10 +849,10 @@ const SourceConfig = "config"
 // one alerts row per refused commit.
 type ConfigBook interface {
 	// CreateTask stores t, the human-lane task of a refused commit.
-	CreateTask(ctx context.Context, t Task) error
+	CreateTask(ctx context.Context, t kernel.Task) error
 	// ListTasksByStatus lists the tasks of one status, the open
 	// rejections among waiting-human.
-	ListTasksByStatus(ctx context.Context, status string) ([]Task, error)
+	ListTasksByStatus(ctx context.Context, status string) ([]kernel.Task, error)
 	// TransitionTask moves task id to status to, from one of from.
 	TransitionTask(ctx context.Context, id string, from []string, to string) error
 	// InsertAlert stores a, answered with its id.
@@ -867,8 +868,8 @@ type ConfigBook interface {
 	ResolveAlert(ctx context.Context, id int64, kind, verdict, by string, detail map[string]any) error
 	// InsertIntakeEvent records e, answered with its id.
 	InsertIntakeEvent(ctx context.Context, e IntakeEvent) (int64, error)
-	CreateHumanCard(ctx context.Context, t Task, ask HumanAsk) (Task, bool, error)
-	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (Task, bool, error)
+	CreateHumanCard(ctx context.Context, t kernel.Task, ask HumanAsk) (kernel.Task, bool, error)
+	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
 	// IntakeEvents are task taskID's intake events, oldest first.
 	IntakeEvents(ctx context.Context, taskID string) ([]IntakeEvent, error)
 	// ConfirmFactoryClose confirms task taskID's factory-close intake
@@ -887,7 +888,7 @@ type ConfigAlarm struct {
 	// Forgejo files the issues a refused commit raises.
 	Forgejo *Forgejo
 	// Repo holds the tree in directory Dir.
-	Repo Repo
+	Repo kernel.Repo
 	// Dir is the tree's directory in Repo, what the issues link to.
 	Dir string
 	// Metrics counts the outcome of the tasks Resolve ends; nil counts none.
@@ -922,7 +923,7 @@ func (a *ConfigAlarm) Raise(ctx context.Context, commit string, reason error, cu
 	short := commit[:min(10, len(commit))]
 	stays := ConfigStays(current, loaded)
 	link := fmt.Sprintf("%s/%s/src/commit/%s/%s", a.Forgejo.PublicURL, a.Repo, commit, a.Dir)
-	t, err := EscalateToHuman(ctx, a.Store, a.Forgejo, a.Repo, ConfigRejectedQuestion(a.Dir, short, link, stays, reason.Error()), "factoryd", Task{
+	t, err := EscalateToHuman(ctx, a.Store, a.Forgejo, a.Repo, ConfigRejectedQuestion(a.Dir, short, link, stays, reason.Error()), "factoryd", kernel.Task{
 		SHA: commit, Source: SourceConfig,
 	})
 	if err != nil {
@@ -943,7 +944,7 @@ func (a *ConfigAlarm) ReadFailing(ctx context.Context, err error) error {
 // rejection is fixed: each issue gets a comment naming the commit and is
 // closed as the bot, its task ends done, and its alert is judged real.
 func (a *ConfigAlarm) Resolve(ctx context.Context, v policy.Version) error {
-	var open []Task
+	var open []kernel.Task
 	for _, status := range humanCardWaits {
 		waiting, err := a.Store.ListTasksByStatus(ctx, status)
 		if err != nil {
@@ -964,7 +965,7 @@ func (a *ConfigAlarm) Resolve(ctx context.Context, v policy.Version) error {
 				return err
 			}
 		}
-		msg := fmt.Sprintf("The factory loaded commit %s as version %d, so this rejection is resolved.", ShortSHA(v.Commit), v.ID)
+		msg := fmt.Sprintf("The factory loaded commit %s as version %d, so this rejection is resolved.", textutil.ShortSHA(v.Commit), v.ID)
 		if err := a.Timeline.WithdrawAsk(ctx, t, msg, nil); err != nil {
 			return err
 		}

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // A case names its request by the request's id however its facts decode
@@ -53,7 +54,7 @@ func TestAFactslessPlanCaseSortsInItsKeysRevision(t *testing.T) {
 		{ID: 9, Kind: factoryd.CasePlanQuestion, StateKey: "c3@r1", Status: factoryd.CaseAtHuman, TaskID: cardID, Facts: map[string]any{"revision": 1.0, "index": 1.0}},
 	}
 	var got []int64
-	for _, c := range factoryd.CardCases(factoryd.BoardTask{Task: factoryd.Task{ID: cardID, Status: "running"}}, live) {
+	for _, c := range factoryd.CardCases(factoryd.BoardTask{Task: kernel.Task{ID: cardID, Status: "running"}}, live) {
 		got = append(got, c.ID)
 	}
 	if want := []int64{8, 7, 9}; !slices.Equal(got, want) {
@@ -69,7 +70,7 @@ func TestAFactslessPlanCaseTakesItsQuestionsSlot(t *testing.T) {
 	plan := factoryd.ApprovalRequest{ID: 4, TaskID: cardID, Kind: factoryd.ApprovalPlan, Spec: []byte(`{"revision":2}`)}
 	request := factoryd.Request{ApprovalRequest: plan, PlanSpec: factoryd.PlanSpec{Revision: 2},
 		PlanQuestions: []factoryd.PlanQuestion{{Text: "Which store?", Choices: []string{"Postgres", "SQLite"}, Recommended: "Postgres"}, {Text: "Who may read  the feed?"}}}
-	card := factoryd.BoardTask{Task: factoryd.Task{ID: cardID, Status: "running"}}
+	card := factoryd.BoardTask{Task: kernel.Task{ID: cardID, Status: "running"}}
 	page := func(c factoryd.Case) factoryd.CardPage {
 		t.Helper()
 		c.ID, c.TaskID, c.Status = 1, cardID, factoryd.CaseAtHuman

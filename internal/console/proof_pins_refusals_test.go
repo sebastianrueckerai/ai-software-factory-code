@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -67,7 +68,7 @@ func TestProofRefusalPinsErrorAndAction(t *testing.T) {
 	t.Run("board.go drawer plan read", func(t *testing.T) {
 		r := newRig(t)
 		r.tasks.tasks = []factoryd.BoardTask{
-			{Task: factoryd.Task{ID: "t-plan", Kind: "agent", Status: "queued", Track: "plan", Process: "spec", Objective: "Link shortener",
+			{Task: kernel.Task{ID: "t-plan", Kind: "agent", Status: "queued", Track: "plan", Process: "spec", Objective: "Link shortener",
 				Repository: "sf/code", IssueNumber: 1, PlanName: "fix prod latency"}},
 		}
 		ck, _ := r.loggedIn(t)

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -317,7 +318,7 @@ func admit(t *testing.T, s *factoryd.PGStore, w factoryd.BoundedWorkflows, track
 	n := 0
 	for _, id := range ids {
 		issues++
-		if err := s.CreateTask(context.Background(), factoryd.Task{ID: id, Kind: "agent", Track: track, Status: "queued", Repository: "o/app", IssueNumber: issues, BudgetEUR: 5}); err != nil {
+		if err := s.CreateTask(context.Background(), kernel.Task{ID: id, Kind: "agent", Track: track, Status: "queued", Repository: "o/app", IssueNumber: issues, BudgetEUR: 5}); err != nil {
 			t.Fatal(err)
 		}
 		rec := w.Workflows.(*starts)
@@ -497,7 +498,7 @@ func TestASlotFreeWakeWaitsForReadableNodesWithRoom(t *testing.T) {
 	api := prodNodes(t)
 	s := newWorldStore(t)
 	w, rec := bounded(s, placer(t, api))
-	if err := s.CreateTask(context.Background(), factoryd.Task{ID: "r", Kind: "agent", Track: "direct", Status: "queued", Repository: "o/app", IssueNumber: 1, BudgetEUR: 5}); err != nil {
+	if err := s.CreateTask(context.Background(), kernel.Task{ID: "r", Kind: "agent", Track: "direct", Status: "queued", Repository: "o/app", IssueNumber: 1, BudgetEUR: 5}); err != nil {
 		t.Fatal(err)
 	}
 	api.Fail(kubetest.Status(500, "api down"))

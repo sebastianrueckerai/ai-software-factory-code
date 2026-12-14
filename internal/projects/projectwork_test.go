@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // EndProjectWork closes the project's running chat, withdraws its live
@@ -18,7 +19,7 @@ func TestEndingAProjectsWorkClosesItsChatWithdrawsItsCasesAndClosesItsPlans(t *t
 	ctx := context.Background()
 	s := pgStore(t, "removal", "TRUNCATE tasks, events, cases, plan_revisions CASCADE")
 	now := time.Now()
-	for _, tk := range []factoryd.Task{
+	for _, tk := range []kernel.Task{
 		{ID: "t-plan", Repository: "sf/a", Kind: "agent", Status: "done", Objective: "p", Track: "plan"},
 		{ID: "t-plan-closed", Repository: "sf/a", Kind: "agent", Status: "closed", Objective: "p", Track: "plan"},
 		{ID: "t-plan-b", Repository: "sf/b", Kind: "agent", Status: "done", Objective: "p", Track: "plan"},
@@ -106,7 +107,7 @@ func TestEndingAProjectsWorkClosesItsChatWithdrawsItsCasesAndClosesItsPlans(t *t
 func TestRetiringAProjectsRowsKeepsThemUnderAKeyNoRegistrationHolds(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "removal", "TRUNCATE tasks, events, cases, plan_revisions, approval_requests, routine_state CASCADE")
-	for _, tk := range []factoryd.Task{
+	for _, tk := range []kernel.Task{
 		{ID: "t-old-plan", Repository: "sf/a", IssueNumber: 2, Kind: "agent", Status: "closed", Objective: "p", Track: "plan"},
 		{ID: "t-chat-a-2026-12", Repository: "sf/a", Kind: factoryd.KindChat, Status: "closed", Objective: "chat"},
 		{ID: "t-b-plan", Repository: "sf/b", IssueNumber: 2, Kind: "agent", Status: "closed", Objective: "p", Track: "plan"},
@@ -164,7 +165,7 @@ func TestRetiringAProjectsRowsKeepsThemUnderAKeyNoRegistrationHolds(t *testing.T
 	if cases, err := s.CasesOf(ctx, "t-old-plan"); err != nil || len(cases) != 0 {
 		t.Fatalf("cases of the old plan: %v, %v; want none", cases, err)
 	}
-	if err := s.InsertTask(ctx, factoryd.Task{ID: "t-new", Repository: "sf/a", IssueNumber: 2, Kind: "agent", Status: "running", Objective: "n", Track: "direct"}, ""); err != nil {
+	if err := s.InsertTask(ctx, kernel.Task{ID: "t-new", Repository: "sf/a", IssueNumber: 2, Kind: "agent", Status: "running", Objective: "n", Track: "direct"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	if got, ok, err := s.TaskByIssue(ctx, "sf/a", 2); err != nil || !ok || got.ID != "t-new" {

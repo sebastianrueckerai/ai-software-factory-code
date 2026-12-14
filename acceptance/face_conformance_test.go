@@ -22,6 +22,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/console"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // faceFixture names one card kind's board fixture: the fixture file per
@@ -60,7 +61,7 @@ func seatFace(t *testing.T, r *AcceptanceRig, kind, id, status string, budget, s
 	c := loadFaceFixture(t, kind).Card
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.tasks = append(r.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: id, Kind: c.Kind,
+	r.tasks = append(r.tasks, factoryd.BoardTask{Task: kernel.Task{ID: id, Kind: c.Kind,
 		Status: status, Track: c.Track, Repository: c.Repository, IssueNumber: c.Issue,
 		Objective: c.Objective, BudgetEUR: budget, SpentEUR: spend}})
 }
@@ -136,7 +137,7 @@ func TestPlainCardsWhisper(t *testing.T) {
 	// the plan's question row, seated as the one-face pin seats it
 	pfx := loadFaceFixture(t, "plan")
 	r.mu.Lock()
-	r.tasks = append(r.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: pfx.Card.TaskID, Kind: "agent",
+	r.tasks = append(r.tasks, factoryd.BoardTask{Task: kernel.Task{ID: pfx.Card.TaskID, Kind: "agent",
 		Status: "waiting-human", Track: pfx.Card.Track, Repository: pfx.Card.Repository,
 		IssueNumber: pfx.Card.Issue, Objective: pfx.Card.Objective}})
 	r.caseNext++

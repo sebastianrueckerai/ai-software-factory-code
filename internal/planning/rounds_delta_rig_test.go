@@ -13,6 +13,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -207,7 +208,7 @@ func roundsDeltaWorld(t *testing.T, g *roundsGateway, questions ...factoryd.Plan
 	// the integration card merged last, at the head its gate judged: its
 	// rows judge main
 	at := time.Now().Add(time.Hour)
-	for _, e := range []factoryd.Event{
+	for _, e := range []kernel.Event{
 		{Repository: repo, TaskID: integration.ID, Kind: factoryd.EventCriteriaJudged, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, At: at.Add(-time.Hour), Detail: map[string]any{"head": "h-" + integration.ID}},
 		{Repository: repo, TaskID: integration.ID, Kind: factoryd.EventPullRequestMerged, Actor: factoryd.MergeUser, Via: factoryd.ViaFactoryd, At: at, Detail: map[string]any{"by": factoryd.MergeUser, "head": "h-" + integration.ID}},
 	} {
@@ -291,14 +292,14 @@ func (w *world) roundsWithCompletionSupervisor(sup *factoryd.SupervisorModel) {
 }
 
 // roundsDeltaCard is the plan's filed delta card, by its key.
-func (w *world) roundsDeltaCard() (factoryd.Task, bool) {
+func (w *world) roundsDeltaCard() (kernel.Task, bool) {
 	w.t.Helper()
 	for _, c := range w.cardsByKey() {
 		if strings.HasPrefix(c.PlanKey, "delta-") {
 			return c, true
 		}
 	}
-	return factoryd.Task{}, false
+	return kernel.Task{}, false
 }
 
 // roundsCatchesOfKind counts the plan's catches of kind.
@@ -335,7 +336,7 @@ func (w *world) roundsOtherPlan(t *testing.T, met bool) {
 			{Key: "integration", Role: factoryd.RoleIntegration, Title: "Integration", Directories: []string{"a"}},
 		},
 	}
-	w.create(factoryd.Task{ID: "t-z", Repository: repo, IssueNumber: 99, Source: factoryd.SourceChat, Status: "done", Track: policy.TrackPlan})
+	w.create(kernel.Task{ID: "t-z", Repository: repo, IssueNumber: 99, Source: factoryd.SourceChat, Status: "done", Track: policy.TrackPlan})
 	b, err := json.Marshal(plan)
 	if err != nil {
 		t.Fatal(err)
@@ -343,7 +344,7 @@ func (w *world) roundsOtherPlan(t *testing.T, met bool) {
 	if _, err := w.pg.AddPlanRevision(ctx, "t-z", b, "sha"); err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range []factoryd.Task{
+	for _, c := range []kernel.Task{
 		{ID: "z-foundation", Parent: "t-z", PlanKey: "foundation", Status: "done"},
 		{ID: "z-int", Parent: "t-z", PlanKey: "integration", Status: "merged", MergeCommit: "m1"},
 	} {
@@ -354,7 +355,7 @@ func (w *world) roundsOtherPlan(t *testing.T, met bool) {
 		}
 	}
 	at := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
-	for _, e := range []factoryd.Event{
+	for _, e := range []kernel.Event{
 		{Repository: repo, TaskID: "z-int", Kind: factoryd.EventCriteriaJudged, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, At: at.Add(-time.Hour), Detail: map[string]any{"head": "h-z-int"}},
 		{Repository: repo, TaskID: "z-int", Kind: factoryd.EventPullRequestMerged, Actor: factoryd.MergeUser, Via: factoryd.ViaFactoryd, At: at, Detail: map[string]any{"by": factoryd.MergeUser, "head": "h-z-int"}},
 	} {
