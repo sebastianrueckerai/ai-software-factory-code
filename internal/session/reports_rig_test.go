@@ -300,11 +300,13 @@ func reportJudge(w *world, taskID, verdict string) error {
 func reportScreenTask(w *world, taskID, summary string) {
 	w.t.Helper()
 	ctx := context.Background()
-	if err := w.pg.TransitionTask(ctx, taskID, []string{"queued"}, "done"); err != nil {
-		w.t.Fatalf("TransitionTask %s: %v", taskID, err)
-	}
+	// the summary first, as the report activity stores it before the run
+	// ends the task: the screening reads a done task's summary at once
 	if err := w.pg.SetAgentSummary(ctx, taskID, summary); err != nil {
 		w.t.Fatalf("SetAgentSummary %s: %v", taskID, err)
+	}
+	if err := w.pg.TransitionTask(ctx, taskID, []string{"queued"}, "done"); err != nil {
+		w.t.Fatalf("TransitionTask %s: %v", taskID, err)
 	}
 }
 
