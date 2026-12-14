@@ -65,3 +65,6 @@ func (s *liveSpy) PutLiveSession(ctx context.Context, l LiveSession) error {
 	s.mu.Unlock()
 	return s.Store.PutLiveSession(ctx, l)
 }
+
+// judgmentRepository is the check-in tests' one project.
+const judgmentRepository = "sf/ai-software-factory-infra"

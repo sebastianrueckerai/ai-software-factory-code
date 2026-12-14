@@ -1203,7 +1203,7 @@ var replayCoverage = map[string]string{
 	"S18": "internal/console TestAFacePressAnswersAsItsAnswer",
 	"S19": "internal/workflow TestTheSessionCapCardListsEachFindingOnceAndAsksOnce",
 	"S20": "internal/workflow TestARestartedRunFormsTheDeadlockAskAtTheSecondEqualStop",
-	"S21": "TestRunSessionCheckinJudgmentGateMomentRunsOnTheChatTask",
+	"S21": "internal/session TestAMomentsCallsAreBookedOnTheProjectsChatTask",
 	"S22": "testdata/fixtures/1347.json",
 	"S23": "internal/planning TestReportSessionRefusesAnOpeningTheBudgetCannotPay",
 	"S24": "open: by decision, a done integration card re-runs no review",

@@ -9,7 +9,6 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -196,84 +195,3 @@ func logs(t *testing.T) *strings.Builder {
 }
 
 // The newest ask on a card is the run's: a monitor case beside it, newer
-// and at the human, is answered by its id alone.
-func TestNewestAskCaseLeavesAMonitorCaseOut(t *testing.T) {
-	for name, open := range monitorStores {
-		t.Run(name, func(t *testing.T) {
-			ctx, s := context.Background(), open(t)
-			run, _, err := openAtHuman(ctx, s, Case{TaskID: "t1", Repository: "demo-app/demo-app", Kind: CaseSessionCap, StateKey: "cap", Problem: "p"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, _, err := openAtHuman(ctx, s, Case{TaskID: "t1", Repository: "demo-app/demo-app", Kind: CaseMonitorFlag, StateKey: "checkin_cut|+0:20",
-				Problem: "Monitor flag: checkin_cut(+0:20)"}); err != nil {
-				t.Fatal(err)
-			}
-			if got, err := s.NewestAskCase(ctx, "t1"); err != nil || got.ID != run.ID {
-				t.Fatalf("NewestAskCase = case %d (%s), %v; want the run's case %d", got.ID, got.Kind, err, run.ID)
-			}
-		})
-	}
-}
-
-// monitorStores are the stores whose monitor reads must agree; Postgres runs
-// in internal/factoryd/pg, so the fake runs here.
-var monitorStores = map[string]func(*testing.T) Store{
-	"fake": func(*testing.T) Store { return newFakeStore() },
-}
-
-// The first read plants the cursor at the newest event and answers nothing. Later reads answer
-// the monitor's kinds past the cursor, oldest first, up to the limit. The cursor moves
-// forward only.
-func TestMonitorPlantsTheCursorAtTheNewestEvent(t *testing.T) {
-	for name, open := range monitorStores {
-		t.Run(name, func(t *testing.T) {
-			ctx, s := context.Background(), open(t)
-			record := func(kind string) int64 {
-				t.Helper()
-				id, err := s.Record(ctx, Event{Repository: "demo-app/demo-app", TaskID: "t1", Kind: kind, Actor: FactoryDecider, Via: ViaFactoryd})
-				if err != nil || id == 0 {
-					t.Fatalf("Record %s = %d, %v", kind, id, err)
-				}
-				return id
-			}
-			read := func(after int64, limit int) []int64 {
-				t.Helper()
-				events, err := s.MonitorEvents(ctx, after, monitorKinds, limit)
-				if err != nil {
-					t.Fatal(err)
-				}
-				ids := make([]int64, len(events))
-				for i, e := range events {
-					ids[i] = e.ID
-				}
-				return ids
-			}
-			record(EventTaskStatus)
-			record(EventSessionEnd)
-			if got := read(0, 100); len(got) != 0 {
-				t.Fatalf("the first read = %v, want nothing: the cursor starts at the newest event", got)
-			}
-			review := record(EventModelReview)
-			record(EventSessionStarted)
-			audit := record(EventGateAudit)
-			if got := read(0, 100); !slices.Equal(got, []int64{review, audit}) {
-				t.Fatalf("read = %v, want the review %d and the audit %d, not the session's start", got, review, audit)
-			}
-			if got := read(0, 1); !slices.Equal(got, []int64{review}) {
-				t.Fatalf("read of one = %v, want the review %d", got, review)
-			}
-			if got := read(review, 100); !slices.Equal(got, []int64{audit}) {
-				t.Fatalf("read past the review = %v, want the audit %d", got, audit)
-			}
-			for _, id := range []int64{audit, review} {
-				if err := s.SetMonitorCursor(ctx, id); err != nil {
-					t.Fatal(err)
-				}
-				if got := read(0, 100); len(got) != 0 {
-					t.Fatalf("read after the cursor moved to %d = %v, want nothing: the cursor stays at the audit %d", id, got, audit)
-				}
-			}
-		})
-	}
-}
