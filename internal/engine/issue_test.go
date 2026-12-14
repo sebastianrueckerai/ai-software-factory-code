@@ -16,11 +16,12 @@ func TestAnIssueReadsAsItsLiveCardThenItsNewest(t *testing.T) {
 	ctx := context.Background()
 	s := newStore(t)
 	at := time.Date(2026, 11, 4, 9, 0, 0, 0, time.UTC)
-	for id, c := range map[string]struct {
-		status  string
-		created time.Time
-	}{"t-old": {"done", at}, "t-live": {"in-review", at.Add(time.Hour)}} {
-		if err := s.CreateTask(ctx, factoryd.Task{ID: id, Repository: repo, Kind: "agent", Track: "direct", Status: c.status, Objective: "b", IssueNumber: 7, CreatedAt: c.created}); err != nil {
+	// the final card first: the store refuses a card on an issue a live card holds
+	for _, c := range []struct {
+		id, status string
+		created    time.Time
+	}{{"t-old", "done", at}, {"t-live", "in-review", at.Add(time.Hour)}} {
+		if err := s.CreateTask(ctx, factoryd.Task{ID: c.id, Repository: repo, Kind: "agent", Track: "direct", Status: c.status, Objective: "b", IssueNumber: 7, CreatedAt: c.created}); err != nil {
 			t.Fatal(err)
 		}
 	}
