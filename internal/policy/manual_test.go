@@ -21,7 +21,7 @@ func TestSpendRail(t *testing.T) {
 		t.Fatalf("the table is not byte-stable across two runs: %v", err)
 	}
 	want := []string{
-		"limits.sessions", "limits.agent_time", "limits.check_in", "limits.supervisor_calls",
+		"limits.sessions", "limits.agent_time", "limits.check_in",
 		"limits.supervisor_timeout", "limits.stronger_after", "limits.steps", "limits.nudge_after",
 		"limits.nudges", "limits.same_call", "limits.review_diff_kib", "limits.checkin_calls",
 		"limits.checkin_time", "limits.checkin_tail_kib", "limits.checkin_handover_chars",

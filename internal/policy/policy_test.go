@@ -19,7 +19,7 @@ import (
 
 const valid = `
 version: 1
-limits: {sessions: 3, agent_time: 20m, supervisor_calls: 3, supervisor_timeout: 6m, stronger_after: 1}
+limits: {sessions: 3, agent_time: 20m, supervisor_timeout: 6m, stronger_after: 1}
 budget:
   task_default_eur: 2
   plan_eur: 2
@@ -105,7 +105,7 @@ func TestParseRejects(t *testing.T) {
 			"session_floor_cheap_eur and session_floor_frontier_eur must not be negative"},
 		"session floor above the card maximum": {strings.Replace(valid, "month_eur: 50", "month_eur: 50\n  session_floor_frontier_eur: 6", 1),
 			"exceeds budget.task_max_eur"},
-		"no classes":          {"version: 1\nbudget: {task_default_eur: 1, plan_eur: 1, task_max_eur: 1, day_eur: 1, month_eur: 1}\ntracks: {direct: {line_bound: 600}, plan: {session_time: 20m}}\nlimits: {sessions: 3, agent_time: 20m, supervisor_calls: 3, supervisor_timeout: 6m, stronger_after: 1}\n", "no capability classes"},
+		"no classes":          {"version: 1\nbudget: {task_default_eur: 1, plan_eur: 1, task_max_eur: 1, day_eur: 1, month_eur: 1}\ntracks: {direct: {line_bound: 600}, plan: {session_time: 20m}}\nlimits: {sessions: 3, agent_time: 20m, supervisor_timeout: 6m, stronger_after: 1}\n", "no capability classes"},
 		"class no models":     {strings.Replace(valid, "[small, big]", "[]", 1), "allows no models"},
 		"empty model":         {strings.Replace(valid, "[small, big]", `[small, ""]`, 1), "empty model"},
 		"tool without caps":   {strings.Replace(valid, "tools: {}", "tools: {web_scrape: {max_requests: 5}}", 1), "positive max_requests and max_eur"},
@@ -149,7 +149,7 @@ func TestParseRejects(t *testing.T) {
 
 const withTools = `
 version: 1
-limits: {sessions: 3, agent_time: 20m, supervisor_calls: 3, supervisor_timeout: 6m, stronger_after: 1}
+limits: {sessions: 3, agent_time: 20m, supervisor_timeout: 6m, stronger_after: 1}
 budget: {task_default_eur: 2, plan_eur: 2, task_max_eur: 5, day_eur: 20, month_eur: 50}
 tracks: {direct: {line_bound: 600}, plan: {session_time: 20m}}
 classes:
@@ -892,7 +892,7 @@ func TestAllowsModel(t *testing.T) {
 
 const withFactoryModels = `
 version: 1
-limits: {sessions: 3, agent_time: 20m, supervisor_calls: 3, supervisor_timeout: 6m, stronger_after: 1}
+limits: {sessions: 3, agent_time: 20m, supervisor_timeout: 6m, stronger_after: 1}
 budget: {task_default_eur: 2, plan_eur: 4, task_max_eur: 5, day_eur: 20, month_eur: 50}
 tracks: {direct: {line_bound: 600}, plan: {session_time: 20m}}
 classes:
@@ -1258,9 +1258,14 @@ func TestStepCap(t *testing.T) {
 	if got := d.Limits.StepCap(); got != 40 {
 		t.Errorf("step cap = %d, want 40", got)
 	}
+	// a version pinned before steps existed, and with supervisor_calls,
+	// which 447 stored versions carry: the key reads as nothing
 	var pinned Limits
-	if err := json.Unmarshal([]byte(`{"sessions":3,"agent_time":"20m0s","supervisor_calls":3,"supervisor_timeout":"6m0s","stronger_after":1}`), &pinned); err != nil {
+	if err := json.Unmarshal([]byte(`{"sessions":3,"agent_time":"20m0s","supervisor_calls":6,"supervisor_timeout":"6m0s","stronger_after":1}`), &pinned); err != nil {
 		t.Fatal(err)
+	}
+	if err := pinned.validate(); err != nil {
+		t.Fatalf("a pinned version with supervisor_calls: %v", err)
 	}
 	if got := pinned.StepCap(); got != 200 {
 		t.Errorf("pinned version without steps: step cap = %d, want 200", got)
@@ -1285,7 +1290,7 @@ func TestGateReserve(t *testing.T) {
 		t.Errorf("gate reserve = %g, want 0.4", got)
 	}
 	var pinned Limits
-	if err := json.Unmarshal([]byte(`{"sessions":3,"agent_time":"20m0s","supervisor_calls":3,"supervisor_timeout":"6m0s","stronger_after":1}`), &pinned); err != nil {
+	if err := json.Unmarshal([]byte(`{"sessions":3,"agent_time":"20m0s","supervisor_timeout":"6m0s","stronger_after":1}`), &pinned); err != nil {
 		t.Fatal(err)
 	}
 	if got := pinned.GateReserve(); got != DefaultGateReserveEUR {
@@ -1319,7 +1324,7 @@ func TestNudge(t *testing.T) {
 		t.Errorf("nudge = %d after, %d nudges, want 5, 2", after, nudges)
 	}
 	var pinned Limits
-	if err := json.Unmarshal([]byte(`{"sessions":3,"agent_time":"20m0s","supervisor_calls":3,"supervisor_timeout":"6m0s","stronger_after":1,"steps":200}`), &pinned); err != nil {
+	if err := json.Unmarshal([]byte(`{"sessions":3,"agent_time":"20m0s","supervisor_timeout":"6m0s","stronger_after":1,"steps":200}`), &pinned); err != nil {
 		t.Fatal(err)
 	}
 	if after, nudges := pinned.Nudge(); after != 3 || nudges != 1 {
@@ -1419,7 +1424,7 @@ func TestTimeValidation(t *testing.T) {
 			}
 		})
 	}
-	base := Limits{Sessions: 1, AgentTime: 20 * time.Minute, SupervisorCalls: 1, SupervisorTimeout: time.Minute}
+	base := Limits{Sessions: 1, AgentTime: 20 * time.Minute, SupervisorTimeout: time.Minute}
 	for name, tc := range map[string]struct {
 		limits Limits
 		ok     bool
@@ -1546,7 +1551,7 @@ func TestLimitsStopValues(t *testing.T) {
 		t.Errorf("json round trip = (%+v, %v), want %+v", back, err, l)
 	}
 	var pinned Limits
-	if err := json.Unmarshal([]byte(`{"sessions":3,"agent_time":"20m0s","supervisor_calls":3,"supervisor_timeout":"6m0s","stronger_after":1,"steps":200}`), &pinned); err != nil {
+	if err := json.Unmarshal([]byte(`{"sessions":3,"agent_time":"20m0s","supervisor_timeout":"6m0s","stronger_after":1,"steps":200}`), &pinned); err != nil {
 		t.Fatal(err)
 	}
 	if pinned.WarnShare() != 0.80 {

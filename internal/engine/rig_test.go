@@ -85,7 +85,7 @@ budget:
   day_eur: 20
   month_eur: 50
 tracks: {direct: {line_bound: 600}, plan: {session_time: 20m}}
-limits: {sessions: 3, agent_time: 20m, check_in: 20m, supervisor_calls: 3, supervisor_timeout: 6m, stronger_after: 1}
+limits: {sessions: 3, agent_time: 20m, check_in: 20m, supervisor_timeout: 6m, stronger_after: 1}
 classes:
   coder:
     session: code

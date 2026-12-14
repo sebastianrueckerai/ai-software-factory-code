@@ -407,9 +407,6 @@ type Limits struct {
 	// supervisor, at least 10m, or 0 for no check-in. Absent: 0. A class,
 	// process or project may set its own (Time), the most specific wins.
 	CheckIn time.Duration `yaml:"check_in,omitempty" json:"check_in,omitempty"`
-	// SupervisorCalls is read by no code: the in-session check-in replaced
-	// the supervisor's call. It goes once no policy file sets it.
-	SupervisorCalls int `yaml:"supervisor_calls,omitempty" json:"supervisor_calls,omitempty"`
 	// SupervisorTimeout bounds one supervisor or review model call, such as
 	// 6m.
 	SupervisorTimeout time.Duration `yaml:"supervisor_timeout" json:"supervisor_timeout"`
@@ -590,8 +587,6 @@ type limitsJSON struct {
 	AgentTime string `json:"agent_time"`
 	// CheckIn is limits.check_in, a duration string, "" when unset.
 	CheckIn string `json:"check_in"`
-	// SupervisorCalls is limits.supervisor_calls.
-	SupervisorCalls int `json:"supervisor_calls,omitempty"`
 	// SupervisorTimeout is limits.supervisor_timeout, a duration string
 	// such as 6m.
 	SupervisorTimeout string `json:"supervisor_timeout"`
@@ -633,7 +628,7 @@ func (l Limits) MarshalJSON() ([]byte, error) {
 	if l.CheckinTime != 0 {
 		checkinTime = l.CheckinTime.String()
 	}
-	return json.Marshal(limitsJSON{l.Sessions, l.AgentTime.String(), l.CheckIn.String(), l.SupervisorCalls, l.SupervisorTimeout.String(), l.StrongerAfter, l.Steps, l.NudgeAfter, l.Nudges, l.SameCall, l.ReviewDiffKiB,
+	return json.Marshal(limitsJSON{l.Sessions, l.AgentTime.String(), l.CheckIn.String(), l.SupervisorTimeout.String(), l.StrongerAfter, l.Steps, l.NudgeAfter, l.Nudges, l.SameCall, l.ReviewDiffKiB,
 		l.CheckinCalls, l.CheckinTailKiB, l.CheckinHandoverChars, l.CheckinSessions, l.WarnAt, l.PlanWarnAt, l.NoPushSpend, l.GateReserveEUR, checkinTime})
 }
 
@@ -644,7 +639,7 @@ func (l *Limits) UnmarshalJSON(b []byte) error {
 	if err := json.Unmarshal(b, &j); err != nil {
 		return err
 	}
-	out := Limits{Sessions: j.Sessions, SupervisorCalls: j.SupervisorCalls, StrongerAfter: j.StrongerAfter, Steps: j.Steps,
+	out := Limits{Sessions: j.Sessions, StrongerAfter: j.StrongerAfter, Steps: j.Steps,
 		NudgeAfter: j.NudgeAfter, Nudges: j.Nudges, SameCall: j.SameCall, ReviewDiffKiB: j.ReviewDiffKiB,
 		CheckinCalls: j.CheckinCalls, CheckinTailKiB: j.CheckinTailKiB, CheckinHandoverChars: j.CheckinHandoverChars, CheckinSessions: j.CheckinSessions,
 		WarnAt: j.WarnAt, PlanWarnAt: j.PlanWarnAt, NoPushSpend: j.NoPushSpend, GateReserveEUR: j.GateReserveEUR}

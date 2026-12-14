@@ -296,7 +296,7 @@ func acceptancePolicyVersion() policy.Version {
 		Document: policy.Document{
 			Budget: acceptanceBudget(),
 			Tracks: policy.TrackValues{Direct: policy.DirectTrack{LineBound: 600}, Plan: policy.PlanTrack{SessionTime: 20 * time.Minute}},
-			Limits: policy.Limits{Sessions: 3, AgentTime: 20 * time.Minute, SupervisorCalls: 3, SupervisorTimeout: 6 * time.Minute, StrongerAfter: 1},
+			Limits: policy.Limits{Sessions: 3, AgentTime: 20 * time.Minute, SupervisorTimeout: 6 * time.Minute, StrongerAfter: 1},
 			Classes: map[string]policy.Class{policy.ClassCoder: {Session: policy.SessionCode,
 				Models: []string{"factory/small", "factory/big"}}},
 		},
