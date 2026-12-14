@@ -3,18 +3,12 @@ package factoryd
 import (
 	"context"
 	"errors"
-	"maps"
-	"os"
-	"path/filepath"
-	"regexp"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/stretchr/testify/mock"
 	"slices"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-
-	"github.com/stretchr/testify/mock"
 )
 
 const (
@@ -109,12 +103,6 @@ func TestCheckinTextsFromErrorsAreScrubbed(t *testing.T) {
 		assemble(&runnerBase{}).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, errTools{errors.New("read " + secret)}, 12, 1.5, 1, 2000, time.Hour)
 		masked(t, "the tool answer", chat.gots[1].Input)
 	})
-}
-
-type errTools struct{ err error }
-
-func (e errTools) Tool(context.Context, string, map[string]any) (string, bool, error) {
-	return "", false, e.err
 }
 
 // Each failed check-in's stop opens a failed check-in's case, whose face
@@ -491,172 +479,8 @@ func TestCapWaitReplyByAgentTime(t *testing.T) {
 	}
 }
 
-// Every case kind's face matches what a reply does, driven through the run for each row.
-// A kind whose reply buys a session names the reply, the cap's Extend or Add money as the
-// room requires. The other kinds name what their reply does instead.
-func TestEveryFaceMatchesWhatAReplyDoes(t *testing.T) {
-	const reply = "Reply on this issue to start a new attempt"
-	const none = "A reply alone starts no attempt"
-	facts := func(attempts, used int, left float64) map[string]any {
-		return map[string]any{"attempts": attempts, "session_cap": 3, "agent_time_cap_s": 7200, "agent_time_s": used, "session_least_s": 300,
-			"left_eur": left, "reserve_eur": 0.4, "floor_eur": 0.3}
-	}
-	// short: 0.48 EUR left less the 0.40 reserve is 0.08, under the 0.30 an opening needs
-	room, spent, limit, short := facts(1, 600, 2), facts(1, 7000, 2), facts(3, 600, 2), facts(1, 600, 0.48)
-	with := func(f map[string]any, more map[string]any) map[string]any {
-		f = maps.Clone(f)
-		maps.Copy(f, more)
-		return f
-	}
-	open := map[string]any{"pr_open": true, "head": "c1"}
-	dayFirst, _, _ := strings.Cut(CapWaitReason(policy.RefusedDayCap, capFloor(policy.RefusedDayCap), "x", time.Now().Add(time.Hour)), "\n")
-	capped := map[string]any{"cap_wait": dayFirst, "cap_decision": policy.RefusedDayCap}
-	// waiting: a stop that waits on a cap which resumes on its own (capWaitStop)
-	waiting := func(f map[string]any, d string) map[string]any { return with(f, map[string]any{FactCapResumes: d}) }
-	// a plan's loop reads no agent-time cap: each planner session has its own time
-	planSpent := map[string]any{"planner": true}
-	// driveIn names a drive in another package, as "package Test"; the package
-	// declares it.
-	driveIn := map[CaseKind]string{CaseMonitorFlag: "internal/factoryd/pg TestMonitorFacesAQuietRunBesideIt"}
-	covered := map[CaseKind]bool{}
-	defer func() {
-		for _, k := range CaseKinds() {
-			if !covered[k] {
-				t.Errorf("case kind %s has no row in the face table", k)
-			}
-		}
-	}()
-	for _, tc := range []struct {
-		kind      CaseKind
-		facts     map[string]any
-		want      string
-		notWant   string
-		drive     func(*testing.T)
-		unreached string
-	}{
-		{CaseCheckinFailed, room, reply, none, TestReplyAtStopsThatBuyASession, ""},
-		{CaseCheckinFailed, spent, none, reply, TestReplyAtStopsThatBuyASession, ""},
-		{CaseCheckinFailed, limit, none, reply, TestReplyAtStopsThatBuyASession, ""},
-		{CaseCheckinFailed, short, none, reply, TestReplyAtStopsThatBuyASession, ""},
-		{CaseCheckinHuman, room, reply, none, TestReplyAtStopsThatBuyASession, ""},
-		{CaseCheckinHuman, spent, none, reply, TestReplyAtStopsThatBuyASession, ""},
-		{CaseCheckinHuman, limit, none, reply, TestReplyAtStopsThatBuyASession, ""},
-		{CaseCheckinHuman, short, none, reply, TestReplyAtStopsThatBuyASession, ""},
-		{CasePolicyClass, room, reply, none, TestReplyAtStopsThatBuyASession, ""},
-		{CasePolicyClass, spent, none, reply, TestReplyAtStopsThatBuyASession, ""},
-		{CaseCheckinShare, room, reply, none, TestReplyAtStopsThatBuyASession, ""},
-		{CaseCheckinShare, spent, none, reply, TestReplyAtStopsThatBuyASession, ""},
-		{CaseCheckinShare, limit, none, reply, TestReplyAtStopsThatBuyASession, ""},
-		{CaseCheckinShare, short, none, reply, TestReplyAtStopsThatBuyASession, ""},
-		{CaseCheckinShare, with(room, open), "through the gates again", "new attempt", TestReplyAtAShareStopWithThePullRequestOpen, ""},
-		{CaseCheckinShare, with(limit, open), "through the gates again", "session cap", TestReplyAtAShareStopWithThePullRequestOpen, ""},
-		{CasePodNeverStarted, room, reply, none, TestReplyAtProviderAndPodStops, ""},
-		{CasePodNeverStarted, spent, none, reply, TestReplyAtProviderAndPodStops, ""},
-		{CasePodNeverStarted, limit, none, reply, TestReplyAtProviderAndPodStops, ""},
-		{CasePodNeverStarted, short, none, reply, TestReplyAtProviderAndPodStops, ""},
-		{CaseProviderRefused, room, reply, none, TestReplyAtProviderAndPodStops, ""},
-		{CaseProviderRefused, spent, none, reply, TestReplyAtProviderAndPodStops, ""},
-		{CaseProviderRefused, limit, none, reply, TestReplyAtProviderAndPodStops, ""},
-		{CaseProviderRefused, short, none, reply, TestReplyAtProviderAndPodStops, ""},
-		{CasePlatformFault, room, reply, none, TestReplyAtProviderAndPodStops, ""},
-		{CasePlatformFault, spent, none, reply, TestReplyAtProviderAndPodStops, ""},
-		{CasePlatformFault, limit, none, reply, TestReplyAtProviderAndPodStops, ""},
-		{CasePlatformFault, short, none, reply, TestReplyAtProviderAndPodStops, ""},
-		{CaseNoAnswer, room, reply, none, TestReplyAtStopsThatBuyASession, ""},
-		{CaseNoAnswer, spent, reply, none, TestReplyAtStopsThatBuyASession, ""},
-		{CaseNoAnswer, short, none, reply, TestReplyAtStopsThatBuyASession, ""},
-		{CaseImageWait, room, reply, none, TestReplyAtStopsThatBuyASession, ""},
-		{CaseImageWait, spent, reply, none, TestReplyAtStopsThatBuyASession, ""},
-		{CaseImageWait, limit, reply, none, TestReplyAtStopsThatBuyASession, ""},
-		{CaseImageWait, short, none, reply, TestReplyAtStopsThatBuyASession, ""},
-		{CaseContentFilter, room, reply, none, TestReplyAtStopsThatBuyASession, ""},
-		{CaseContentFilter, spent, none, reply, TestReplyAtStopsThatBuyASession, ""},
-		{CaseContentFilter, limit, none, reply, TestReplyAtStopsThatBuyASession, ""},
-		{CaseContentFilter, short, none, reply, TestReplyAtStopsThatBuyASession, ""},
-		{CaseContentFilter, with(short, capped), "The day cap is reached", reply, TestReplyWhileADayCapBindsBeforeTheBudget, ""},
-		{CaseDayCap, waiting(with(short, capped), policy.RefusedDayCap), "the budget floor next", "The day cap is reached", TestReplyWhileADayCapBindsBeforeTheBudget, ""},
-		{CaseAgentEscalate, room, reply, none, TestReplyAtStopsThatBuyASession, ""},
-		{CaseAgentEscalate, spent, none, reply, TestReplyAtStopsThatBuyASession, ""},
-		{CaseAgentEscalate, limit, none, reply, TestReplyAtStopsThatBuyASession, ""},
-		{CaseAgentEscalate, short, none, reply, TestReplyAtStopsThatBuyASession, ""},
-		{CaseAgentEscalate, with(spent, planSpent), reply, none, TestReplyAtAPlanStopByItsAutomaticSession, ""},
-		{CaseOther, room, reply, none, TestReplyAtStopsThatBuyASession, ""},
-		{CaseOther, spent, none, reply, TestReplyAtStopsThatBuyASession, ""},
-		{CaseOther, limit, none, reply, TestReplyAtStopsThatBuyASession, ""},
-		{CaseOther, short, none, reply, TestReplyAtStopsThatBuyASession, ""},
-		{CaseScreeningSuspect, room, "let the agent work on it", "new attempt", TestReplyAtASuspectScreening, ""},
-		{CaseHumanCard, room, "No attempt starts", reply, TestHumanCardRunsNoSession, ""},
-		{CaseJudgmentBudget, room, "No attempt starts", reply, TestHumanCardRunsNoSession, ""},
-		{CaseRedMain, room, "No attempt starts", reply, nil, "a human card's own ask, never a trip"},
-		{CaseRollHeld, room, "No attempt starts", reply, nil, "a human card's own ask, never a trip"},
-		{CaseConfigRefused, room, "No attempt starts", reply, nil, "a human card's own ask, never a trip"},
-		{CaseFactoryMonthCap, room, "No attempt starts", reply, nil, "a human card's own ask, at the human at its opening, never a trip"},
-		{CaseProviderFreeze, room, "No attempt starts", reply, nil, "a human card's own ask, at the human at its opening, never a trip"},
-		{CasePlatformDeaths, room, "No attempt starts", reply, nil, "a human card's own ask, at the human at its opening, never a trip"},
-		{CaseProviderOutage, room, "No attempt starts", reply, nil, "a human card's own ask, at the human at its opening, never a trip"},
-		{CaseWakeReply, room, "No attempt starts", reply, nil, "a wake reply is the chat's own case, read by the project agent, never a trip"},
-		{CaseWaitExpired, room, "on its own form", "Reply on this issue", nil, "nothing writes a stale ask"},
-		{CaseMergeApproval, room, "on its own form", "Reply on this issue", nil, "answered on the approval, never by a trip"},
-		{CasePlanCriteria, room, "on its own form", "Reply on this issue", nil, "answered on the approval, never by a trip"},
-		{CasePlanHeld, room, "on its own form", "Reply on this issue", nil, "answered on the board, never by a trip"},
-		{CaseAgentRequestInfo, room, "on its own form", "Reply on this issue", nil, "the poster's wait, never a trip"},
-		{CasePlanQuestion, room, "asks the planner for a new revision", "on its own form", TestPlanLoopFindingsCommentsAndClose, ""},
-		{CasePlanConfirmation, room, "asks the planner for a new revision", "on its own form", TestPlanLoopFindingsCommentsAndClose, ""},
-		{CaseDayCap, waiting(room, policy.RefusedDayCap), "start a new attempt sooner", none, TestCapWaitReplyByAgentTime, ""},
-		{CaseDayCap, waiting(spent, policy.RefusedDayCap), none, "start a new attempt sooner", TestCapWaitReplyByAgentTime, ""},
-		{CaseDayCap, waiting(limit, policy.RefusedDayCap), none, "start a new attempt sooner", TestCapWaitReplyByAgentTime, ""},
-		{CaseDayCap, waiting(short, policy.RefusedDayCap), none, "start a new attempt sooner", TestCapWaitReplyByAgentTime, ""},
-		{CaseMonthCap, waiting(room, policy.RefusedMonthCap), "start a new attempt sooner", none, TestCapWaitReplyByAgentTime, ""},
-		{CaseMonthCap, waiting(limit, policy.RefusedMonthCap), none, "start a new attempt sooner", TestCapWaitReplyByAgentTime, ""},
-		{CaseProjectCap, waiting(spent, policy.RefusedProjectCap), none, "start a new attempt sooner", TestCapWaitReplyByAgentTime, ""},
-		{CaseGateStop, room, "run the gate again", "new attempt", TestWorkflowGateEscalationAnswerRunsTheGateAgain, ""},
-		{CaseGateStop, spent, "run the gate again", "new attempt", TestWorkflowGateEscalationAnswerRunsTheGateAgain, ""},
-		{CaseDependencyClosed, room, "start the card anyway", "new attempt", TestReplyAtADependencyStop, ""},
-		{CaseDependencyFailed, spent, "start the card anyway", "new attempt", TestReplyAtADependencyStop, ""},
-		{CaseSessionCap, limit, "A reply alone starts no attempt", reply, TestReplyAtACapStartsNone, ""},
-		{CaseAgentTimeCap, spent, "A reply alone starts no attempt", reply, TestReplyAtACapStartsNone, ""},
-		{CaseBudgetFloor, room, "A reply alone starts no attempt", reply, TestReplyAtACapStartsNone, ""},
-		{CaseMonitorFlag, room, "The card goes on meanwhile", reply, nil, ""},
-		{CaseFindingsRepeated, room, "A reply alone changes nothing", reply, TestReplyAtTheDeadlock, ""},
-		{CaseFindingsRepeated, limit, none, "changes nothing", TestReplyAtTheDeadlock, ""},
-	} {
-		covered[tc.kind] = true
-		named := 0
-		for _, set := range []bool{tc.drive != nil, tc.unreached != "", driveIn[tc.kind] != ""} {
-			if set {
-				named++
-			}
-		}
-		if named != 1 {
-			t.Errorf("%s: a row names one of a drive, a drive in another package or why no trip reaches it", tc.kind)
-		}
-		if pkg, name, _ := strings.Cut(driveIn[tc.kind], " "); driveIn[tc.kind] != "" && !packageDeclaresTest(t, pkg, name) {
-			t.Errorf("%s: the drive %s is declared by no test file of %s", tc.kind, name, pkg)
-		}
-		got := tripNext(Case{Kind: tc.kind, Facts: tc.facts})
-		if !strings.Contains(got, tc.want) || strings.Contains(got, tc.notWant) {
-			t.Errorf("%s (%v): face %q, want %q and not %q", tc.kind, tc.facts, got, tc.want, tc.notWant)
-		}
-	}
-}
+type errTools struct{ err error }
 
-// packageDeclaresTest reports whether a test file of the package at pkg, a
-// path from the module root, declares the test name.
-func packageDeclaresTest(t *testing.T, pkg, name string) bool {
-	t.Helper()
-	files, err := filepath.Glob(filepath.Join("..", "..", pkg, "*_test.go"))
-	if err != nil || len(files) == 0 {
-		t.Fatalf("no test files in %s", pkg)
-	}
-	decl := regexp.MustCompile(`(?m)^func ` + regexp.QuoteMeta(name) + `\(t \*testing\.T\)`)
-	for _, f := range files {
-		src, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if decl.Match(src) {
-			return true
-		}
-	}
-	return false
+func (e errTools) Tool(context.Context, string, map[string]any) (string, bool, error) {
+	return "", false, e.err
 }

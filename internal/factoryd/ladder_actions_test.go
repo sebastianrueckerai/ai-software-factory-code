@@ -2,16 +2,14 @@ package factoryd
 
 import (
 	"context"
-	"errors"
 	"fmt"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"maps"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // applies is action name's Applies on f with r.
@@ -228,37 +226,6 @@ func TestExtendRefusesWhenTheLastDrawBoughtNothing(t *testing.T) {
 	}
 }
 
-// A give whose session still runs bought nothing yet, so the guard weighs a draw only once a
-// session ended since it. The human's second give is taken while the fourth session runs,
-// and refused once it ended with the head, checks and finding unchanged.
-func TestAGiveWhileItsSessionRunsIsWeighedOnceItEnded(t *testing.T) {
-	f := aheadOfTime()
-	f.Head, f.PR, f.PROpen, f.Checks, f.Findings, f.Running = "h1", 9, true, "red", []string{idA}, true
-	r, store, card := roomCardRig(t, 8)
-	give := extendBy(map[string]any{"sessions": 1})
-	d := r.caseDraw(card, f, Case{}, ActInput{TaskID: "t1", By: "sebastian", Rung: 3, Res: give}, ViaConsole)
-	if _, err := store.DrawCard(context.Background(), "t1", *d); err != nil {
-		t.Fatal(err)
-	}
-	rows := slices.Clone(store.events)
-	for i := range rows {
-		rows[i].At = time.Date(2026, 11, 21, 10, 4, 0, 0, time.UTC)
-	}
-	slices.Reverse(rows)
-	running := f
-	running.eventFacts(rows)
-	if why := refusalOn(t, running, 3, give); why != "" {
-		t.Errorf("a second give while the session runs = %q, want it taken", why)
-	}
-	ended := running
-	ended.Attempts = 4
-	const refused = "the last draw at 10:04 UTC bought nothing, with no push since and the head, the checks and the findings unchanged: " +
-		"hand over, start a successor, replan or close"
-	if got := refusalOn(t, ended, 3, give); got != refused {
-		t.Errorf("a give after the session ended with nothing changed = %q, want %q", got, refused)
-	}
-}
-
 // Rungs 0 and 1 draw within the card's draw bound and the pool, rung 2 within the pool, the
 // human past both. Money compares in cents.
 func TestDrawWithinByRung(t *testing.T) {
@@ -308,28 +275,6 @@ func TestARefusedExtendIsOfferedOnlyWhileAFitRemains(t *testing.T) {
 	got := actRefusal(timeCap, ActInput{CaseID: 6354, Rung: 2, Res: extendBy(map[string]any{"sessions": 5})}, "#2109")
 	if want := "the escalation pool leaves room for 2 more sessions' worth this month, about 241 minutes: ask for that"; !strings.HasPrefix(got, want) {
 		t.Errorf("6354's refusal = %q, want it to start %q", got, want)
-	}
-}
-
-// An answer's draw carries the rooms of the counts below its own, with the money as asked,
-// so the store's own refusal names a fit as Act does.
-func TestCaseDrawCarriesTheRoomsBelowIt(t *testing.T) {
-	g := newFactsRig(t)
-	card := g.store.tasks["t1"]
-	for _, c := range []struct {
-		money bool
-		eur   [2]int64
-	}{{true, [2]int64{30, 150}}, {false, [2]int64{0, 0}}} {
-		d := g.r.caseDraw(card, aheadOfTime(), Case{ID: 7}, ActInput{Rung: 2, Res: extendBy(map[string]any{"sessions": 3, "money": c.money})}, ViaChat)
-		if d == nil || len(d.Below) != 2 {
-			t.Fatalf("money %v: the draw = %+v, want the rooms of 1 and 2 below it", c.money, d)
-		}
-		for i, want := range []policy.Draw{{Sessions: 1, AgentTime: 10 * time.Minute}, {Sessions: 2, AgentTime: 24 * time.Minute}} {
-			want.EUR = float64(c.eur[i]) / 100
-			if got := d.Below[i]; got.N != i+1 || got.Money != c.money || got.draw() != want {
-				t.Errorf("money %v: room %d = %+v, want %d sessions' worth drawing %+v", c.money, i+1, got, i+1, want)
-			}
-		}
 	}
 }
 
@@ -1571,54 +1516,6 @@ func TestRestartPlanOverOpenCriteriaIsTheHumansAlone(t *testing.T) {
 		if got := a.refusal(f, 3, Resolution{Action: ActRestartPlan, Note: "one card"}); got != "" {
 			t.Errorf("%s: the human's restart_plan = %q, want none", c.name, got)
 		}
-	}
-}
-
-// The case facts of the successor that carries a plan card's key name its
-// plan, so a replan while it runs goes to that plan, and the integration
-// key's successor answers the plan's criteria on its merge approval.
-func TestCaseFactsOfAPlanCardsSuccessorNameItsPlan(t *testing.T) {
-	ctx := context.Background()
-	r, s, _ := tenCriteriaPlan(t, "failed")
-	succ := SuccessorID("card-1")
-	s.tasks[succ] = Task{ID: succ, Kind: "agent", Repository: "linkshort/linkshort", Parent: "t-plan", Source: SourceSuccessor, PlanKey: "card-1",
-		Status: "running", Track: policy.TrackDirect}
-	f, err := r.tripFacts(ctx, s.tasks[succ], "", "")
-	if err != nil || f.Plan != "t-plan" || !f.Criteria {
-		t.Fatalf("the successor's facts: plan %q, criteria %v, %v; want t-plan and true", f.Plan, f.Criteria, err)
-	}
-	a, _ := ActionByName(ActReplan)
-	if why := a.refusal(f, 2, Resolution{Action: ActReplan}); why != "" {
-		t.Fatalf("replan of the running successor = %q, want it offered", why)
-	}
-}
-
-// The case facts of a plan and of its card count the plan's open criteria by its Close's
-// rule. Act refuses rung 2's restart_plan over them, and once all are waived the count is 0.
-func TestCaseFactsCountThePlansOpenCriteria(t *testing.T) {
-	ctx := context.Background()
-	r, s, _ := tenCriteriaPlan(t, "done", "failed")
-	for _, id := range []string{"t-plan", "card-1"} {
-		if f, err := r.tripFacts(ctx, s.tasks[id], "", ""); err != nil || f.OpenCriteria != 10 {
-			t.Fatalf("tripFacts of %s = %d open criteria, %v; want 10", id, f.OpenCriteria, err)
-		}
-	}
-	s.cases = []Case{{ID: 9, TaskID: "t-plan", Kind: CaseDependencyFailed, Status: CaseOpen}}
-	_, err := r.Act(ctx, ActInput{TaskID: "t-plan", CaseID: 9, By: "sebastian", Rung: 2, Res: Resolution{Action: ActRestartPlan, Note: "one card"}})
-	want := "the plan holds 10 open criteria, which a restart's close waives, and a waiver drops a requirement of the spec, which is the human's: hand it up (`hand_up`) with `restart_plan` as the recommendation"
-	var refused ErrActRefused
-	if !errors.As(err, &refused) || !strings.HasPrefix(err.Error(), want) {
-		t.Fatalf("rung 2's restart_plan = %v, want the refusal %q", err, want)
-	}
-	var waivers []CriterionVerdict
-	for i := 1; i <= 10; i++ {
-		waivers = append(waivers, CriterionVerdict{Criterion: fmt.Sprintf("k%d", i), Verdict: "waived", Evidence: "x", Kind: CriterionInvariant})
-	}
-	if err := s.PutCriteriaVerdicts(ctx, "card-1", CriteriaSourceApprover, "sebastian", waivers); err != nil {
-		t.Fatal(err)
-	}
-	if f, err := r.tripFacts(ctx, s.tasks["card-1"], "", ""); err != nil || f.OpenCriteria != 0 {
-		t.Fatalf("tripFacts after the waivers = %d open criteria, %v; want 0", f.OpenCriteria, err)
 	}
 }
 

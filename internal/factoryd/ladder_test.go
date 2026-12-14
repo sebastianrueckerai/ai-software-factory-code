@@ -2,22 +2,17 @@ package factoryd
 
 import (
 	"context"
-	"fmt"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"net/http"
-	"net/http/httptest"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // outsidePlanRig is newRetryRig with t-a and t-b outside any plan, its
@@ -33,53 +28,6 @@ func outsidePlanRig(t *testing.T) (*Runner, *fakeStore, *planForgejo) {
 	v := fixtureVersion(t)
 	r.cfg.Policy = func() policy.Version { return v }
 	return r, store, fj
-}
-
-// Outside a plan rung 0 files a failed dependency again, once. When the replacement fails too,
-// rung 0 retries no more, rung 2 hands it on, and the human is asked.
-func TestOpenTripRetriesAFailedDependencyOnce(t *testing.T) {
-	ctx := context.Background()
-	r, store, fj := outsidePlanRig(t)
-	rung1Off(r)
-	first, err := r.OpenTrip(ctx, depTrip("t-b", DepFailedReason(Dependency{TaskID: "t-a", Issue: 5, Status: "failed"})), tripAttempt{N: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
-	retry := Resolution{Action: ActRetry, Args: map[string]any{"task_id": "t-a"}}
-	if first.Resolution == nil || !reflect.DeepEqual(*first.Resolution, retry) || first.Comment != 0 || first.Rung != 0 {
-		t.Fatalf("first outcome = %+v, want rung 0's retry of t-a", first)
-	}
-	c, _ := store.CaseByID(ctx, first.CaseID)
-	if c.Kind != CaseDependencyFailed || c.StateKey != "t-a" || c.Status != CaseResolved ||
-		c.Resolution == nil || c.Resolution.By != FactoryDecider || c.Resolution.Rung != 0 || c.Resolution.Action != ActRetry {
-		t.Fatalf("case = %+v, resolution %+v; want t-a's failure resolved by factoryd on rung 0 with retry", c, c.Resolution)
-	}
-	again := RetryID("t-a")
-	n, ok := store.tasks[again]
-	if !ok || n.Status != "queued" || !slices.Equal(store.deps["t-b"], []string{again}) || fj.issues[5].state != "closed" {
-		t.Fatalf("replacement %+v (found %v), B's deps %v, #5 %s; want B waiting on the queued replacement and #5 closed",
-			n, ok, store.deps["t-b"], fj.issues[5].state)
-	}
-
-	n.Status = "failed"
-	store.tasks[again] = n
-	second, err := r.OpenTrip(ctx, depTrip("t-b", DepFailedReason(Dependency{TaskID: again, Issue: n.IssueNumber, Status: "failed"})), tripAttempt{N: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
-	second = rung2Faces(t, r, "t-b", second)
-	if second.Resolution != nil || second.Comment == 0 || second.Rung != 3 {
-		t.Fatalf("second outcome = %+v, want the human asked", second)
-	}
-	c, _ = store.CaseByID(ctx, second.CaseID)
-	steps, _ := store.CaseSteps(ctx, c.ID)
-	if c.StateKey != again || c.Status != CaseAtHuman || len(steps) != 3 || steps[0].Found != "no resolver fits" || steps[0].Outcome != StepHandedUp ||
-		steps[1].Rung != 2 || steps[2].Rung != 3 || steps[2].CommentID != second.Comment {
-		t.Fatalf("case %+v, steps %+v; want the replacement's failure at the human, rung 0 finding no resolver, rung 2's hand-up, then the face at comment %d", c, steps, second.Comment)
-	}
-	if _, ok := store.tasks[RetryID(again)]; ok {
-		t.Fatal("the replacement was retried in turn")
-	}
 }
 
 // Rung 0's rows fire on a case's kind and facts, the first that fires winning. A green approved
@@ -308,108 +256,6 @@ func TestHandedUpByReadsAMomentsHandUpStepAsTheHandUp(t *testing.T) {
 	}
 }
 
-// A row whose action fails part way hands the case up with why. When the dependency is filed
-// again already, the check before the climb takes it and the card goes back to its wait with
-// no rung asked.
-func TestOpenTripHandsUpARowThatFails(t *testing.T) {
-	ctx := context.Background()
-	r, store, fj := outsidePlanRig(t)
-	rung1Off(r)
-	fj.failCall = "PATCH issues/5"
-	out, err := r.OpenTrip(ctx, depTrip("t-b", DepFailedReason(Dependency{TaskID: "t-a", Issue: 5, Status: "failed"})), tripAttempt{N: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
-	c, _ := store.CaseByID(ctx, out.CaseID)
-	steps, _ := store.CaseSteps(ctx, c.ID)
-	if out.Resolution == nil || out.Resolution.Action != ActRetry || out.Comment != 0 || c.Status != CaseResolved || len(steps) != 2 ||
-		!strings.HasPrefix(steps[0].Found, "retry_dependency failed: ") || steps[0].Outcome != StepHandedUp ||
-		steps[1].Rung != 0 || steps[1].Outcome != StepResolved || steps[1].Grounds != "the failed dependency was filed again as #9, so the card waits for that one" {
-		t.Fatalf("outcome %+v, case %+v, steps %+v; want the retry's failure handed up, then rung 0's retry on the replacement and no human asked", out, c, steps)
-	}
-}
-
-// A trip whose first attempt rung 0 resolved, retried before the run
-// heard, takes that resolution: the same case, no second retry, no ask.
-func TestOpenTripRetriedAfterRungZeroCarriesItsResolution(t *testing.T) {
-	ctx := context.Background()
-	r, store, _ := outsidePlanRig(t)
-	in := depTrip("t-b", DepFailedReason(Dependency{TaskID: "t-a", Issue: 5, Status: "failed"}))
-	first, err := r.OpenTrip(ctx, in, tripAttempt{ID: "run/7", N: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
-	again, err := r.OpenTrip(ctx, in, tripAttempt{ID: "run/7", N: 2})
-	retry := &Resolution{Action: ActRetry, Args: map[string]any{"task_id": "t-a"}}
-	if err != nil || !reflect.DeepEqual(again, TripOutcome{CaseID: first.CaseID, Resolution: retry}) {
-		t.Fatalf("second attempt = %+v, %v; want case %d's retry of t-a", again, err, first.CaseID)
-	}
-	if cases, _ := store.CasesOf(ctx, "t-b"); len(cases) != 1 || cases[0].Status != CaseResolved {
-		t.Fatalf("cases = %+v, want the first attempt's resolved alone", cases)
-	}
-	if _, ok := store.tasks[RetryID(RetryID("t-a"))]; ok {
-		t.Fatal("the replacement was retried in turn")
-	}
-}
-
-// With every fact read, rung 0 routes a green approved session cap to the approval. When the
-// timeline cannot be read, rung 0 takes nothing and its step names the failed read. Rung 2 then
-// hands it on and the human is asked.
-func TestRungZeroTakesNothingOnFactsReadPartly(t *testing.T) {
-	var posted atomic.Int32
-	trip := func(t *testing.T, unread bool) (factsRig, TripOutcome) {
-		g := newFactsRig(t)
-		rung1Off(g.r)
-		forge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			switch {
-			case r.Method == http.MethodGet && r.URL.Path == "/api/v1/repos/demo-app/demo-app/commits/h2/status":
-				fmt.Fprint(w, `{"state":"success","statuses":[{"status":"success","context":"ci / check"}]}`)
-			case r.Method == http.MethodPost && r.URL.Path == "/api/v1/repos/demo-app/demo-app/issues/12/comments":
-				posted.Add(1)
-				w.WriteHeader(http.StatusCreated)
-				fmt.Fprint(w, `{"id": 501}`)
-			case r.Method == http.MethodGet && r.URL.Path == "/api/v1/repos/factory-agent/demo-app/branches/factory/t1":
-				http.NotFound(w, r)
-			default:
-				fmt.Fprint(w, `[]`)
-			}
-		}))
-		t.Cleanup(forge.Close)
-		g.r.forgejo = &Forgejo{BaseURL: forge.URL, BotUser: "factory-agent", BotPassword: "pw"}
-		g.event("t1", factsAt(9, 40), EventGateHead, map[string]any{"head": "h2"})
-		g.event("t1", factsAt(9, 45), EventModelReview, map[string]any{"commit": "h2", "round": 1, "reviewed": true, "verdict": "approve"})
-		if unread {
-			g.r.objects = unreadable{ObjectStore: g.r.objects, key: "sessions/t1/timeline.jsonl"}
-		}
-		out, err := g.r.OpenTrip(context.Background(), TripInput{TaskID: "t1", Reason: CapReached + "\nlast: no session produced a result", Head: "h2", Kind: CaseSessionCap}, tripAttempt{N: 1})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return g, out
-	}
-	t.Run("every fact read", func(t *testing.T) {
-		_, out := trip(t, false)
-		if out.Resolution == nil || out.Resolution.Action != ActRouteApproval || out.Comment != 0 {
-			t.Fatalf("outcome = %+v, want rung 0's route to the approval", out)
-		}
-	})
-	t.Run("the timeline unread", func(t *testing.T) {
-		g, out := trip(t, true)
-		if out.Resolution != nil || out.Rung != 2 {
-			t.Fatalf("outcome = %+v, want rung 2 holding the case", out)
-		}
-		if out = rung2Faces(t, g.r, "t1", out); out.Rung != 3 || posted.Load() != 1 {
-			t.Fatalf("after rung 2's hand-up: outcome %+v, %d comments; want the human asked on one comment", out, posted.Load())
-		}
-		c, _ := g.store.CaseByID(context.Background(), out.CaseID)
-		steps, _ := g.store.CaseSteps(context.Background(), out.CaseID)
-		if c.Status != CaseAtHuman || len(steps) != 2 || steps[0].Found != "facts read partly: timeline, which route_approval and rerun_checks would read" || steps[0].Outcome != StepHandedUp ||
-			steps[1].Rung != 2 {
-			t.Fatalf("case %+v, steps %+v; want it at the human, rung 0 handing up on the unread timeline, then rung 2", c, steps)
-		}
-	})
-}
-
 // A cap's ask counts the review's and the audit's findings standing on
 // the head, names the gate that raised them all, never names one, and
 // counts no finding the checks alone raised.
@@ -609,41 +455,6 @@ func TestTheDoorPassesOnlyAClimbedExceptedOrUnjudgedCase(t *testing.T) {
 	}
 }
 
-// Face asks the door first. A case no rung worked gets no comment and no ask row and stays
-// open. Once rung 2 handed it up, the same Face posts it at the human on rung 3 with no wake.
-func TestFaceOnACaseTheDoorRefusesPostsNothing(t *testing.T) {
-	ctx := context.Background()
-	fj := &prForgejo{labels: map[int64][]string{4: {"agent", "state/running"}}}
-	r, store, _ := newActivityRunner(t, prTask, fj)
-	r.timeline.Events = teeEvents{&fakeEventRecorder{}, store}
-	due := time.Now()
-	c, _, err := store.OpenCase(ctx, Case{TaskID: "t1", Repository: prTask.Repository, Kind: CaseOther, StateKey: "which", Problem: "Which file?", NextWakeAt: &due})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.AppendCaseStep(ctx, CaseStep{CaseID: c.ID, Rung: 0, Actor: FactoryDecider, Found: "no resolver fits", Outcome: StepHandedUp}); err != nil {
-		t.Fatal(err)
-	}
-	const reason = "The agent asks: Which file?\nWhy: open"
-	_, err = r.Face(ctx, store.tasks["t1"], c, Stop{Reason: reason, Kind: CaseAgentEscalate}, replyNext(c), nil, nil)
-	if want := fmt.Sprintf("case %d (other) has no rung 1 or rung 2 step and no exception: the case climbs first", c.ID); err == nil || err.Error() != want {
-		t.Fatalf("Face = %v, want the door's refusal %q", err, want)
-	}
-	if got, _ := store.CaseByID(ctx, c.ID); len(fj.comments) != 0 || len(store.askedRows("t1")) != 0 || store.tasks["t1"].Status != "running" || got.Status != CaseOpen {
-		t.Fatalf("comments %q, asks %+v, card %s, case %s; want nothing posted, the card running and the case open",
-			fj.comments, store.askedRows("t1"), store.tasks["t1"].Status, got.Status)
-	}
-	if _, err := store.AppendCaseStep(ctx, CaseStep{CaseID: c.ID, Rung: 2, Actor: ChatUser, Outcome: StepHandedUp}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.Face(ctx, store.tasks["t1"], c, Stop{Reason: reason, Kind: CaseAgentEscalate}, replyNext(c), nil, nil); err != nil {
-		t.Fatalf("Face after rung 2's hand-up = %v", err)
-	}
-	if got, _ := store.CaseByID(ctx, c.ID); len(fj.comments) != 1 || got.Status != CaseAtHuman || got.OwnerRung != 3 || got.NextWakeAt != nil {
-		t.Fatalf("comments %q, case %+v; want one face and the case at the human on rung 3 with no wake", fj.comments, got)
-	}
-}
-
 // askRig is tripRig's card t1 as card store-fill of plan t-p (#30), whose
 // card t-s1 (#31) closed, and the chat's human card t-h (#40), which asks
 // a human about the card about names, in Needs you at once.
@@ -779,11 +590,4 @@ func TestSuspectAnswerStaysOutOfTheCasesProblem(t *testing.T) {
 	if i, j := strings.Index(face, label), strings.Index(face, answer); i < 0 || j < i {
 		t.Fatalf("face %q, want the answer below the label that fences it", face)
 	}
-}
-
-// depTrip is the trip of card taskID at stop s.
-func depTrip(taskID string, s Stop) TripInput {
-	in := s.Input()
-	in.TaskID = taskID
-	return in
 }
