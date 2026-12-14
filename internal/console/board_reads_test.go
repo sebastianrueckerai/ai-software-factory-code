@@ -11,7 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
-func boardStore(t *testing.T) *factoryd.PGStore {
+func boardReadsStore(t *testing.T) *factoryd.PGStore {
 	t.Helper()
 	s, err := factoryd.OpenStore(context.Background(), schematest.DSN(t, "board_reads"))
 	if err != nil {
@@ -36,7 +36,7 @@ func boardIDs(tasks []factoryd.BoardTask) []string {
 // does not; a failed card whose pull request never merged stays among the finished.
 func TestTheBoardReadsAChainCoverageAndTheForgesRunNumbers(t *testing.T) {
 	ctx := context.Background()
-	s := boardStore(t)
+	s := boardReadsStore(t)
 	const repo = "sf/chain"
 	for _, tk := range []factoryd.Task{
 		{ID: "c-hold", Status: "done", PRNumber: 7},
@@ -111,7 +111,7 @@ func TestTheBoardReadsAChainCoverageAndTheForgesRunNumbers(t *testing.T) {
 // request, another repository's and a done card read none.
 func TestAMergedCardReadsTheIssueOfTheNewestRollThatCarriesIt(t *testing.T) {
 	ctx := context.Background()
-	s := boardStore(t)
+	s := boardReadsStore(t)
 	const repo = "sf/rolls"
 	for _, c := range []struct {
 		id, status string
@@ -170,7 +170,7 @@ func TestAMergedCardReadsTheIssueOfTheNewestRollThatCarriesIt(t *testing.T) {
 // list carry the task row's holds.
 func TestTheBoardsReadsPutHelpersOnTheirParentAndNetTheHolds(t *testing.T) {
 	ctx := context.Background()
-	s := boardStore(t)
+	s := boardReadsStore(t)
 	const repo = "sf/helpers"
 	now := time.Now()
 	for _, c := range []struct {
@@ -217,7 +217,7 @@ func TestTheBoardsReadsPutHelpersOnTheirParentAndNetTheHolds(t *testing.T) {
 // withdrawal with a reason; a new ask, an answer or a human's withdrawal leaves it out.
 func TestAClosedAskNamesTheFactorysNewestClose(t *testing.T) {
 	ctx := context.Background()
-	s := boardStore(t)
+	s := boardReadsStore(t)
 	at := time.Date(2026, 11, 24, 7, 30, 32, 0, time.UTC)
 	reason := "the month cap's count was reset at 07:30 UTC by sebastian"
 	moments := factoryd.Moments{{At: at, Layout: factoryd.LayoutClock}}
