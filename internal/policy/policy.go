@@ -407,9 +407,9 @@ type Limits struct {
 	// supervisor, at least 10m, or 0 for no check-in. Absent: 0. A class,
 	// process or project may set its own (Time), the most specific wins.
 	CheckIn time.Duration `yaml:"check_in,omitempty" json:"check_in,omitempty"`
-	// SupervisorCalls is how many supervisor model calls one session may
-	// make; the next trip escalates without one.
-	SupervisorCalls int `yaml:"supervisor_calls" json:"supervisor_calls"`
+	// SupervisorCalls is read by no code: the in-session check-in replaced
+	// the supervisor's call. It goes once no policy file sets it.
+	SupervisorCalls int `yaml:"supervisor_calls,omitempty" json:"supervisor_calls,omitempty"`
 	// SupervisorTimeout bounds one supervisor or review model call, such as
 	// 6m.
 	SupervisorTimeout time.Duration `yaml:"supervisor_timeout" json:"supervisor_timeout"`
@@ -591,7 +591,7 @@ type limitsJSON struct {
 	// CheckIn is limits.check_in, a duration string, "" when unset.
 	CheckIn string `json:"check_in"`
 	// SupervisorCalls is limits.supervisor_calls.
-	SupervisorCalls int `json:"supervisor_calls"`
+	SupervisorCalls int `json:"supervisor_calls,omitempty"`
 	// SupervisorTimeout is limits.supervisor_timeout, a duration string
 	// such as 6m.
 	SupervisorTimeout string `json:"supervisor_timeout"`
@@ -691,8 +691,6 @@ func (l Limits) validate() error {
 		return fmt.Errorf("policy: limits.agent_time must lie between 1m and %s, is %s", MaxAgentTime, l.AgentTime)
 	case l.CheckIn != 0 && (l.CheckIn < MinCheckIn || l.CheckIn > l.AgentTime):
 		return fmt.Errorf("policy: limits.check_in must be 0 or lie between %s and agent_time (%s), is %s", MinCheckIn, l.AgentTime, l.CheckIn)
-	case l.SupervisorCalls <= 0:
-		return fmt.Errorf("policy: limits.supervisor_calls must be positive, is %d", l.SupervisorCalls)
 	case l.SupervisorTimeout < 30*time.Second || l.SupervisorTimeout > MaxSupervisorTimeout:
 		return fmt.Errorf("policy: limits.supervisor_timeout must lie between 30s and %s, is %s", MaxSupervisorTimeout, l.SupervisorTimeout)
 	case l.StrongerAfter < 0:

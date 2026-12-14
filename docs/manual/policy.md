@@ -106,8 +106,7 @@ intake, the approvers, the bounds of the other activities,
 
 `limits` in `policy.yaml`: `sessions` (the round cap, 3), `agent_time`
 (2h, the wall-clock cap across a task's sessions, at most 72h),
-`supervisor_calls` (6, decides nothing since plan E, kept so a pinned
-policy loads), `checkin_calls` (20, also when absent: the model calls of
+`checkin_calls` (20, also when absent: the model calls of
 one check-in conversation, the last without tools), `checkin_time` (90 s
 for each of the `checkin_calls` when absent, so 30m at 20 calls, at most
 30m: how long one check-in conversation may run before it fails (the
@@ -186,7 +185,7 @@ tool-cap and envelope matrices one row per block.
 | limits.sessions | how many agent sessions a task gets before the ladder judges the stop at the round cap: its first rung reads the findings, and a human is asked after the rungs. A human may grant more | 0 is refused: "policy: limits.sessions must be positive, is %d". The key is required, absent never loads | the card reads "the session cap is reached: the findings go back to the loop and the ladder judges this stop" |
 | limits.agent_time | the agent's working time across all sessions of a task. Waiting on checks or on a reviewer does not count. A class, process or project may set its own, the most specific wins | 0 is refused: "policy: limits.agent_time must lie between 1m and 72h0m0s, is %s" | the session stops on "the task's wall-clock cap is reached" and the card reads "the agent time is used up: the ladder judges this stop before a human is asked" |
 | limits.check_in | how long a session runs before it must check in with the supervisor, at least 10m | 0 and absent read the same: no check-in. This is one of the caps a missing key reads as zero | the session stops into a check-in conversation (trip kind check_in) whose own caps can send its ask to a human |
-| limits.supervisor_calls | how many supervisor model calls one session may make. The next trip escalates without one | 0 is refused: "policy: limits.supervisor_calls must be positive, is %d" | nothing today: no code reads the key, so it decides nothing. The schema still requires it |
+| limits.supervisor_calls | nothing: the in-session check-in replaced the supervisor's call, and no code reads the key | absent and any value read the same | nothing; the key goes once no policy file sets it |
 | limits.supervisor_timeout | one supervisor or review model call, 30s to 15m | 0 is refused: "policy: limits.supervisor_timeout must lie between 30s and 15m0s, is %s" | the call is cut at the bound. A typed answer's first call cut there is asked once more at low thinking depth. When that call is cut too, the gate's reason reads "the model did not answer within %s". No line names it to the agent. It also bounds the gate activity SuperviseGate at the timeout plus two minutes |
 | limits.stronger_after | how many returns from the same stage a task takes on its model before the next return climbs to the stronger rung | 0 and absent read the same: the first return climbs | "factoryd: this session continues on the stronger model, %s: %s. Carry on from where you are." |
 | limits.steps | one agent session's model turns (opencode's agent steps) | 0 and absent read DefaultSteps 200 | "CRITICAL - MAXIMUM STEPS REACHED" opens the message the harness appends at the cap, which the model's next call reads. The worker pod gets the cap as its STEPS env |
