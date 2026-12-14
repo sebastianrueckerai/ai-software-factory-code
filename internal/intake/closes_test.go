@@ -319,7 +319,7 @@ func TestAHumanLaneAlertIsJudgedByItsClose(t *testing.T) {
 	r.fj.Grant(infra, r.fj.BotUser, "write")
 	r.fj.Grant(infra, registrarUser, "admin")
 	r.fj.Grant(infra, writer, "write")
-	if _, err := r.f.EnsureProjectLabels(ctx, "sf", "ai-software-factory-infra", directTracks); err != nil {
+	if _, err := r.f.EnsureLabels(ctx, "sf", "ai-software-factory-infra", factoryd.ProjectIssueLabels(directTracks)); err != nil {
 		t.Fatal(err)
 	}
 	project := seedProject(infra)

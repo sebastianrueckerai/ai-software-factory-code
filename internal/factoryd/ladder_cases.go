@@ -467,11 +467,11 @@ func (s *storeBase) AppendCaseStep(ctx context.Context, st CaseStep) (int64, err
 }
 
 func appendCaseStep(ctx context.Context, q rowQuerier, st CaseStep) (int64, error) {
-	read, err := toJSON(nonNil(st.Read))
+	read, err := toJSON(kernel.NonNil(st.Read))
 	if err != nil {
 		return 0, err
 	}
-	did, err := toJSON(nonNil(st.Did))
+	did, err := toJSON(kernel.NonNil(st.Did))
 	if err != nil {
 		return 0, err
 	}
@@ -491,7 +491,7 @@ func (s *storeBase) EndCaseStep(ctx context.Context, st CaseStep) error {
 	if st.Outcome == StepInProgress {
 		return errors.New("EndCaseStep ends a step as resolved, handed_up or withdrawn, not in_progress")
 	}
-	did, err := toJSON(nonNil(st.Did))
+	did, err := toJSON(kernel.NonNil(st.Did))
 	if err != nil {
 		return err
 	}
@@ -694,7 +694,7 @@ func (s *storeBase) SettleCaseSignal(ctx context.Context, caseID int64, name str
 // the wake. ErrNotFound when the case is not live.
 func (s *storeBase) SetCaseWake(ctx context.Context, id int64, rung int, on []string, at *time.Time) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE cases SET owner_rung = $2, wake_on = $3, next_wake_at = $4 WHERE id = $1 AND `+caseLive,
-		id, rung, nonNil(on), at)
+		id, rung, kernel.NonNil(on), at)
 	return oneRow(res, err, fmt.Sprintf("live case %d", id))
 }
 
@@ -924,11 +924,11 @@ func (s *storeBase) ResolveCase(ctx context.Context, id int64, r CaseResolution,
 // endOwnStep writes what step st did over the row of the in-progress step
 // it names, which the case's end ended with its outcome alone.
 func endOwnStep(ctx context.Context, tx *sql.Tx, st CaseStep) error {
-	read, err := toJSON(nonNil(st.Read))
+	read, err := toJSON(kernel.NonNil(st.Read))
 	if err != nil {
 		return err
 	}
-	did, err := toJSON(nonNil(st.Did))
+	did, err := toJSON(kernel.NonNil(st.Did))
 	if err != nil {
 		return err
 	}

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
@@ -19,14 +19,14 @@ const (
 
 // projectsForge is a fake Forgejo whose projects user reads sf/code; the
 // client speaks as that user.
-func projectsForge(t *testing.T, files map[string]string) (*forgetest.Forgejo, *factoryd.Forgejo) {
+func projectsForge(t *testing.T, files map[string]string) (*forgetest.Forgejo, *forge.Forgejo) {
 	t.Helper()
 	f := forgetest.New(t)
 	f.AddUser(projectsUser, "pw")
 	f.AddToken(projectsToken, projectsUser)
 	f.AddRepo(codeRepo, files)
 	f.Grant(codeRepo, projectsUser, "read")
-	return f, &factoryd.Forgejo{BaseURL: f.URL, ProjectsToken: projectsToken}
+	return f, &forge.Forgejo{BaseURL: f.URL, ProjectsToken: projectsToken}
 }
 
 var code = kernel.Repo{Owner: "sf", Name: "code"}

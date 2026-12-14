@@ -20,6 +20,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/imagegen"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
@@ -73,7 +74,7 @@ const SourceImageRemoval = "image_removal"
 type Imager struct {
 	// Forgejo is the bot: it reads every project repository, owns the fork
 	// of Config's repository and merges the pin pull requests.
-	Forgejo *Forgejo
+	Forgejo *forge.Forgejo
 	// Config reads the configuration tree: main, and a pull request's base
 	// and head.
 	Config *ForgejoConfig
@@ -241,7 +242,7 @@ func (i *Imager) retain(ctx context.Context, v policy.Version, desired map[strin
 	if err != nil {
 		return err
 	}
-	var a AdminAuth
+	var a forge.AdminAuth
 	// sweep keeps of r's image only kept's builds and the desired key's;
 	// false when it did not
 	sweep := func(r ImagePinRow, kept ...policy.ImagePin) (bool, error) {
@@ -324,7 +325,7 @@ func (i *Imager) retain(ctx context.Context, v policy.Version, desired map[strin
 // infra's main first and again right before the deletes, as a head past
 // v's commit may hold a pin not in force yet, and before each delete the
 // version in force: either moved, it stops, false.
-func (i *Imager) sweep(ctx context.Context, a AdminAuth, v policy.Version, project, image, desired string, kept ...policy.ImagePin) (bool, error) {
+func (i *Imager) sweep(ctx context.Context, a forge.AdminAuth, v policy.Version, project, image, desired string, kept ...policy.ImagePin) (bool, error) {
 	if head, err := i.Config.Head(ctx); err != nil || head != v.Commit {
 		return false, err
 	}
@@ -382,7 +383,7 @@ func (i *Imager) sweep(ctx context.Context, a AdminAuth, v policy.Version, proje
 	if err != nil {
 		return false, err
 	}
-	versions = slices.DeleteFunc(versions, func(p PackageVersion) bool {
+	versions = slices.DeleteFunc(versions, func(p forge.PackageVersion) bool {
 		return p.Type != "container" || p.Name != name || keep[p.Version] || i.Now().Sub(p.CreatedAt) < dispatchWait
 	})
 	if len(versions) > 0 {
@@ -813,8 +814,8 @@ func (i *Imager) pin(ctx context.Context, project, repository string, pins, inFo
 		return err
 	}
 	if want := withImages(have, block); !bytes.Equal(want, have) {
-		if _, err := i.Forgejo.CommitFiles(ctx, fork.Owner, fork.Name, branch, "", Attribution{Role: pinRole}, pinTitle(project),
-			[]FileChange{{Path: path, Content: want, Blob: blob}}); err != nil {
+		if _, err := i.Forgejo.CommitFiles(ctx, fork.Owner, fork.Name, branch, "", forge.Attribution{Role: pinRole}, pinTitle(project),
+			[]forge.FileChange{{Path: path, Content: want, Blob: blob}}); err != nil {
 			return err
 		}
 		log.Printf("imager: wrote the images block of %s on pull request #%d", project, own.Number)
@@ -825,7 +826,7 @@ func (i *Imager) pin(ctx context.Context, project, repository string, pins, inFo
 
 // ownPullRequest is the open pull request from branch on fork into main, or
 // nil.
-func (i *Imager) ownPullRequest(ctx context.Context, fork kernel.Repo, branch string) (*PullRequestRef, error) {
+func (i *Imager) ownPullRequest(ctx context.Context, fork kernel.Repo, branch string) (*forge.PullRequestRef, error) {
 	infra := i.Config.Repo
 	open, err := i.Forgejo.OpenPullRequests(ctx, infra.Owner, infra.Name)
 	if err != nil {
@@ -841,7 +842,7 @@ func (i *Imager) ownPullRequest(ctx context.Context, fork kernel.Repo, branch st
 
 // closePin closes pr, saying why on it: the next pass cuts the branch
 // afresh from main, should main still lack the block.
-func (i *Imager) closePin(ctx context.Context, pr PullRequestRef, why string) error {
+func (i *Imager) closePin(ctx context.Context, pr forge.PullRequestRef, why string) error {
 	infra := i.Config.Repo
 	if err := i.Forgejo.ClosePullRequest(ctx, infra.Owner, infra.Name, pr.Number); err != nil {
 		return err
@@ -875,8 +876,8 @@ func (i *Imager) open(ctx context.Context, project, repository string, fork kern
 		return nil
 	}
 	title := pinTitle(project)
-	if _, err := i.Forgejo.CommitFiles(ctx, fork.Owner, fork.Name, "main", branch, Attribution{Role: pinRole}, title,
-		[]FileChange{{Path: path, Content: want, Blob: blob}}); err != nil {
+	if _, err := i.Forgejo.CommitFiles(ctx, fork.Owner, fork.Name, "main", branch, forge.Attribution{Role: pinRole}, title,
+		[]forge.FileChange{{Path: path, Content: want, Blob: blob}}); err != nil {
 		return err
 	}
 	body := fmt.Sprintf("The factory pins the sandbox images that %s of %s declares. This pull request changes only the images block of %s.\n\n"+
@@ -896,14 +897,14 @@ func (i *Imager) open(ctx context.Context, project, repository string, fork kern
 // request it refuses; a 405 while the head's checks are pending waits. A
 // failed check or refusal on a branch cut before main's head closes it
 // instead, so the next pass cuts it from main: once per change of main.
-func (i *Imager) merge(ctx context.Context, project string, pr PullRequestRef, head string) error {
+func (i *Imager) merge(ctx context.Context, project string, pr forge.PullRequestRef, head string) error {
 	code, why, err := i.judge(ctx, project, pr)
 	if err != nil {
 		return err
 	}
 	if code == "" {
 		infra := i.Config.Repo
-		err := i.Forgejo.MergePullRequestAsBot(ctx, infra.Owner, infra.Name, pr.Number, pr.HeadSHA, Attribution{Role: pinRole}, pinTitle(project))
+		err := i.Forgejo.MergePullRequestAsBot(ctx, infra.Owner, infra.Name, pr.Number, pr.HeadSHA, forge.Attribution{Role: pinRole}, pinTitle(project))
 		if !errors.Is(err, kube.ErrRefused) {
 			if err == nil {
 				delete(i.refusals, project+" merge")
@@ -941,7 +942,7 @@ func (i *Imager) merge(ctx context.Context, project string, pr PullRequestRef, h
 // nothing: a file it changes besides project's file, a field of that file
 // besides images between pr's merge base and head, or a tree at its head
 // CheckTree refuses.
-func (i *Imager) judge(ctx context.Context, project string, pr PullRequestRef) (code, why string, err error) {
+func (i *Imager) judge(ctx context.Context, project string, pr forge.PullRequestRef) (code, why string, err error) {
 	infra, rel := i.Config.Repo, policy.ProjectFile(project)
 	path := i.Config.Dir + "/" + rel
 	files, err := i.Forgejo.PullRequestFiles(ctx, infra.Owner, infra.Name, pr.Number)

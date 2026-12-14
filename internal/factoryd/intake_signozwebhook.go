@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -191,7 +192,7 @@ type AlertIntake struct {
 	Namespaces     NamespaceLabeler
 	Projects       ProjectReader
 	Store          AlertBook
-	Forgejo        *Forgejo
+	Forgejo        *forge.Forgejo
 	Workflows      Workflows
 	// Timeline records the events of the cards it files.
 	Timeline *Timeline
@@ -614,7 +615,7 @@ func (in *AlertIntake) touched(ctx context.Context, t kernel.Task, repo kernel.R
 	if err != nil {
 		return false, err
 	}
-	if slices.ContainsFunc(comments, func(c IssueComment) bool { return c.Author != in.Forgejo.BotUser }) {
+	if slices.ContainsFunc(comments, func(c forge.IssueComment) bool { return c.Author != in.Forgejo.BotUser }) {
 		return true, nil
 	}
 	labels, err := in.Forgejo.IssueLabels(ctx, repo.Owner, repo.Name, t.IssueNumber)
@@ -668,7 +669,7 @@ func (in *AlertIntake) endCard(ctx context.Context, row Alert, t kernel.Task, re
 		return err
 	}
 	countOutcome(ctx, in.Metrics, in.Store, t, "closed")
-	mirrorTaskState(ctx, in.Forgejo, t, "closed")
+	forge.MirrorTaskState(ctx, in.Forgejo, t, "closed")
 	taskEnded(ctx, in.Timeline, in.Store, in.Forgejo, in.Workflows, t, "closed", reason)
 	return closeIssueAsFactory(ctx, in.Store, in.Forgejo, t, note)
 }

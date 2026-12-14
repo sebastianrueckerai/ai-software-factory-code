@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -35,7 +36,7 @@ const (
 type verdictRig struct {
 	t        *testing.T
 	forge    *forgetest.Forgejo
-	client   *factoryd.Forgejo
+	client   *forge.Forgejo
 	store    *factoryd.PGStore
 	poller   *factoryd.ChainPoller
 	flows    *workflows
@@ -94,7 +95,7 @@ func newVerdictRig(t *testing.T, projects map[string]policy.ProjectConfig) *verd
 		t.Fatal(err)
 	}
 	front := r.serveFront(httputil.NewSingleHostReverseProxy(target))
-	r.client = &factoryd.Forgejo{BaseURL: front.URL, PublicURL: public, BotUser: f.BotUser, BotPassword: f.BotPassword, ProjectsToken: projToken,
+	r.client = &forge.Forgejo{BaseURL: front.URL, PublicURL: public, BotUser: f.BotUser, BotPassword: f.BotPassword, ProjectsToken: projToken,
 		Seeded: map[string]string{policy.SecretCIRegistrar: verdictCIToken, policy.SecretMerge: verdictCIToken}}
 	r.configure()
 	r.poller = &factoryd.ChainPoller{Forgejo: r.client, Store: s, Projects: s, Workflows: r.flows,
@@ -141,7 +142,7 @@ func (r *verdictRig) setRun(run *forgetest.Run, status string) {
 func (r *verdictRig) status(repository, sha, context, state, description string) {
 	r.t.Helper()
 	owner, name, _ := strings.Cut(repository, "/")
-	if err := r.client.CreateCommitStatus(r.t.Context(), owner, name, sha, factoryd.CommitStatus{State: state, Context: context, Description: description}); err != nil {
+	if err := r.client.CreateCommitStatus(r.t.Context(), owner, name, sha, forge.CommitStatus{State: state, Context: context, Description: description}); err != nil {
 		r.t.Fatalf("status %s on %s: %v", context, sha, err)
 	}
 }

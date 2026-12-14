@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
@@ -152,7 +153,7 @@ func ProjectAlertsHandler(projects ProjectReader, alerts AlertRowReader, deploys
 					log.Printf("project %q roll %s in %s: %v", name, digest, ns, err) // #nosec G706 -- %q escapes every control character
 				}
 			}
-			e = entry{at: time.Now(), body: mustJSON(list)}
+			e = entry{at: time.Now(), body: forge.MustJSON(list)}
 			mu.Lock()
 			cache[key] = e
 			mu.Unlock()
@@ -379,7 +380,7 @@ func (s *SigNoz) KernelLines(ctx context.Context, from, to time.Time, podUID str
 		return nil, err
 	}
 	defer s.unlock()
-	code, body, err := s.do(ctx, http.MethodPost, "/api/v5/query_range", mustJSON(query))
+	code, body, err := s.do(ctx, http.MethodPost, "/api/v5/query_range", forge.MustJSON(query))
 	if err != nil {
 		return nil, err
 	}
@@ -457,7 +458,7 @@ func (s *SigNoz) ErrorSpans(ctx context.Context, service string, from, to time.T
 		return nil, err
 	}
 	defer s.unlock()
-	code, body, err := s.do(ctx, http.MethodPost, "/api/v5/query_range", mustJSON(query))
+	code, body, err := s.do(ctx, http.MethodPost, "/api/v5/query_range", forge.MustJSON(query))
 	if err != nil {
 		return nil, err
 	}
@@ -512,7 +513,7 @@ func (s *SigNoz) login(ctx context.Context) error {
 			AccessToken string `json:"accessToken"`
 		} `json:"data"`
 	}
-	payload := mustJSON(map[string]string{"email": s.Email, "password": s.Password, "orgId": session.Data.Orgs[0].ID})
+	payload := forge.MustJSON(map[string]string{"email": s.Email, "password": s.Password, "orgId": session.Data.Orgs[0].ID})
 	if err := s.json(ctx, http.MethodPost, "/api/v2/sessions/email_password", payload, &login); err != nil {
 		return err
 	}

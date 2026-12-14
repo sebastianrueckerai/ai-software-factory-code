@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -26,7 +26,7 @@ const writersOrgToken = "org-read"
 // write collaborator: the team's read keeps her out. kim, a write
 // collaborator, is in a team with no code unit, which keeps her out too.
 // ivan writes code on sf/other only, erin only reads sf/r.
-func writersForge(t *testing.T) (*forgetest.Forgejo, *factoryd.Forgejo) {
+func writersForge(t *testing.T) (*forgetest.Forgejo, *forge.Forgejo) {
 	t.Helper()
 	f, c := newForge(t)
 	c.CIOrgToken = writersOrgToken
@@ -170,34 +170,34 @@ func TestRepoWritersCountsAWriteAdminOrOwnerCodeUnit(t *testing.T) {
 }
 
 func TestAccessOfAFactoryProjectUsesItsOwnTokens(t *testing.T) {
-	c := &factoryd.Forgejo{ProjectsToken: "projects-tok", Seeded: map[string]string{"forgejo-config": "config-tok"}}
+	c := &forge.Forgejo{ProjectsToken: "projects-tok", Seeded: map[string]string{"forgejo-config": "config-tok"}}
 	got := c.Access(kernel.Project{Objects: policy.ObjectsFactory, MergeToken: "own-merge", GateToken: "own-gate", ChatToken: "own-chat"})
-	want := factoryd.ProjectAccess{Read: "own-merge", Actions: "projects-tok", Merge: "own-merge", Gate: "own-gate", Chat: "own-chat"}
+	want := forge.ProjectAccess{Read: "own-merge", Actions: "projects-tok", Merge: "own-merge", Gate: "own-gate", Chat: "own-chat"}
 	if got != want {
 		t.Errorf("access %+v, want %+v", got, want)
 	}
 }
 
 func TestAccessOfASeedProjectReadsTheSeededSecretsItNames(t *testing.T) {
-	c := &factoryd.Forgejo{ProjectsToken: "projects-tok", Seeded: map[string]string{
+	c := &forge.Forgejo{ProjectsToken: "projects-tok", Seeded: map[string]string{
 		"forgejo-registrar": "registrar-tok", "forgejo-merge": "merge-tok", "forgejo-gate": "gate-tok",
 		"forgejo-chat": "chat-tok", "forgejo-config": "config-tok",
 	}}
 	for _, tc := range []struct {
 		name string
 		p    kernel.Project
-		want factoryd.ProjectAccess
+		want forge.ProjectAccess
 	}{
 		{"every token named", kernel.Project{Objects: policy.ObjectsSeed, Tokens: policy.SeedTokens{
 			Read: "forgejo-registrar", Actions: "forgejo-registrar", Merge: "forgejo-merge", Gate: "forgejo-gate", Chat: "forgejo-chat"}},
-			factoryd.ProjectAccess{Read: "registrar-tok", Actions: "registrar-tok", Merge: "merge-tok", Gate: "gate-tok", Chat: "chat-tok"}},
+			forge.ProjectAccess{Read: "registrar-tok", Actions: "registrar-tok", Merge: "merge-tok", Gate: "gate-tok", Chat: "chat-tok"}},
 		{"only some named", kernel.Project{Objects: policy.ObjectsSeed, Tokens: policy.SeedTokens{Read: policy.SecretConfig, Chat: policy.SecretChat}},
-			factoryd.ProjectAccess{Read: "config-tok", Chat: "chat-tok"}},
+			forge.ProjectAccess{Read: "config-tok", Chat: "chat-tok"}},
 		{"names that are no secret", kernel.Project{Objects: policy.ObjectsSeed, Tokens: policy.SeedTokens{
 			Read: "ProjectsToken", Actions: "projects-tok", Merge: "MergeToken", Gate: "GateToken", Chat: "ChatToken"}},
-			factoryd.ProjectAccess{}},
+			forge.ProjectAccess{}},
 		{"the factory's own token fields are no seed's", kernel.Project{Objects: policy.ObjectsSeed, MergeToken: "own-merge", ChatToken: "own-chat"},
-			factoryd.ProjectAccess{}},
+			forge.ProjectAccess{}},
 	} {
 		if got := c.Access(tc.p); got != tc.want {
 			t.Errorf("%s: access %+v, want %+v", tc.name, got, tc.want)

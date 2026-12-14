@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sealed"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -269,7 +270,7 @@ func (r *Registrar) mirrorStates(ctx context.Context) {
 	for _, p := range ps {
 		m, ok, err := r.Mirrors.MirrorToken(ctx, p.Name, MirrorExport)
 		ok = ok && m.Mode != ModePullRequests
-		var pms []PushMirror
+		var pms []forge.PushMirror
 		if ok && err == nil {
 			pms, err = r.Forgejo.PushMirrors(ctx, p.Repo())
 		}
@@ -280,7 +281,7 @@ func (r *Registrar) mirrorStates(ctx context.Context) {
 			continue
 		}
 		state, lastErr, last := "failed: Forgejo holds no push mirror to "+m.Remote, "", time.Time{}
-		if i := slices.IndexFunc(pms, func(pm PushMirror) bool { return strings.EqualFold(pm.RemoteAddress, GitHubAddress(m.Remote)) }); i >= 0 {
+		if i := slices.IndexFunc(pms, func(pm forge.PushMirror) bool { return strings.EqualFold(pm.RemoteAddress, GitHubAddress(m.Remote)) }); i >= 0 {
 			lastErr, last, state = strings.ReplaceAll(pms[i].LastError, m.Token, "[token]"), pms[i].LastUpdate, m.State
 			first, _, _ := strings.Cut(lastErr, "\n")
 			switch {

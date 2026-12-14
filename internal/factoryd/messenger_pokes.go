@@ -348,7 +348,7 @@ func PokeOf(e kernel.Event, t, parent kernel.Task) (ChatMessage, bool) {
 		case t.Kind != "agent":
 			return m, false
 		case str("state") == "failed":
-			reason := FirstLine(str("reason"))
+			reason := textutil.FirstLine(str("reason"))
 			if code, rest, ok := strings.Cut(reason, ": "); ok && reasonCode.MatchString(code) {
 				// the gate's code word leads a machine's reason, not a human's line
 				reason = rest

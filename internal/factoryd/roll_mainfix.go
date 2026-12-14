@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -172,7 +173,7 @@ func (s *rollStore) ClearRevertPause(ctx context.Context, project, revertTask st
 // holds main's CI lane, so it is red to the queue as a red newest is, its
 // failed jobs re-run once, unless a card of the pause stands.
 // runs are the poll's, newest first by id.
-func (r *Roller) mainState(ctx context.Context, runs []ActionRun) error {
+func (r *Roller) mainState(ctx context.Context, runs []forge.ActionRun) error {
 	newest, green := newestMain(runs), greenMain(runs)
 	stalled := r.stalledMain(ctx, runs)
 	if stalled == nil && green == nil && (newest == nil || (newest.Status != "failure" && newest.Status != "cancelled")) {
@@ -252,7 +253,7 @@ func humanPauseCard(t kernel.Task) bool {
 // ends, the human card replacing it. handled is true when the pause's card
 // is a person's already or the card is filed, false when no remedy merged:
 // a red pushed by hand waits for the remedy as before.
-func (r *Roller) stillRed(ctx context.Context, pause QueuePause, run ActionRun, runs []ActionRun) (handled bool, err error) {
+func (r *Roller) stillRed(ctx context.Context, pause QueuePause, run forge.ActionRun, runs []forge.ActionRun) (handled bool, err error) {
 	fix, _, err := r.Store.Task(ctx, pause.FixTask)
 	if err != nil || humanPauseCard(fix) {
 		return humanPauseCard(fix), err
@@ -281,7 +282,7 @@ func (r *Roller) stillRed(ctx context.Context, pause QueuePause, run ActionRun, 
 			return false, err
 		}
 	}
-	if remedy == "" || commit != "" && !slices.ContainsFunc(runs, func(x ActionRun) bool { return x.PrettyRef == prBase && x.CommitSHA == commit }) {
+	if remedy == "" || commit != "" && !slices.ContainsFunc(runs, func(x forge.ActionRun) bool { return x.PrettyRef == kernel.MainBranch && x.CommitSHA == commit }) {
 		return false, nil
 	}
 	p, ok, err := r.Store.ProjectByRepository(ctx, r.Repo.String())
@@ -310,10 +311,10 @@ func (r *Roller) stillRed(ctx context.Context, pause QueuePause, run ActionRun, 
 }
 
 // newestMain is main's newest push run among runs, nil without one.
-func newestMain(runs []ActionRun) *ActionRun {
-	var newest *ActionRun
+func newestMain(runs []forge.ActionRun) *forge.ActionRun {
+	var newest *forge.ActionRun
 	for i := range runs {
-		if x := &runs[i]; x.PrettyRef == prBase && (newest == nil || x.ID > newest.ID) {
+		if x := &runs[i]; x.PrettyRef == kernel.MainBranch && (newest == nil || x.ID > newest.ID) {
 			newest = x
 		}
 	}
@@ -322,10 +323,10 @@ func newestMain(runs []ActionRun) *ActionRun {
 
 // greenMain is main's newest push run among runs that ended green, nil
 // without one.
-func greenMain(runs []ActionRun) *ActionRun {
-	var green *ActionRun
+func greenMain(runs []forge.ActionRun) *forge.ActionRun {
+	var green *forge.ActionRun
 	for i := range runs {
-		if x := &runs[i]; x.PrettyRef == prBase && x.Status == "success" && (green == nil || x.ID > green.ID) {
+		if x := &runs[i]; x.PrettyRef == kernel.MainBranch && x.Status == "success" && (green == nil || x.ID > green.ID) {
 			green = x
 		}
 	}
@@ -339,10 +340,10 @@ func greenMain(runs []ActionRun) *ActionRun {
 // run waits behind it (main's run 2317 on 2026-11-02: 2 h 22 min, until a
 // person re-ran it). nil for none, and while Forgejo does not list the
 // run's jobs.
-func (r *Roller) stalledMain(ctx context.Context, runs []ActionRun) *ActionRun {
-	var oldest *ActionRun
+func (r *Roller) stalledMain(ctx context.Context, runs []forge.ActionRun) *forge.ActionRun {
+	var oldest *forge.ActionRun
 	for i := range runs {
-		if x := &runs[i]; x.PrettyRef == prBase && x.Status == "blocked" && (oldest == nil || x.ID < oldest.ID) {
+		if x := &runs[i]; x.PrettyRef == kernel.MainBranch && x.Status == "blocked" && (oldest == nil || x.ID < oldest.ID) {
 			oldest = x
 		}
 	}
@@ -351,7 +352,7 @@ func (r *Roller) stalledMain(ctx context.Context, runs []ActionRun) *ActionRun {
 		return nil
 	}
 	jobs, err := r.Forgejo.ActionRunJobs(ctx, r.Token, r.Repo.Owner, r.Repo.Name, oldest.ID)
-	if err != nil || !slices.ContainsFunc(jobs, func(j ActionJob) bool { return j.Status == "failure" || j.Status == "cancelled" }) {
+	if err != nil || !slices.ContainsFunc(jobs, func(j forge.ActionJob) bool { return j.Status == "failure" || j.Status == "cancelled" }) {
 		r.stall.run = 0
 		return nil
 	}
@@ -379,7 +380,7 @@ func (r *Roller) stalledMain(ctx context.Context, runs []ActionRun) *ActionRun {
 // A job's re-run re-runs the jobs that need it, so a dependent skipped at
 // attempt 1 first runs at attempt 2: two flakes in one run, the second in
 // such a dependent, file the card without a re-run of the second.
-func (r *Roller) pause(ctx context.Context, run ActionRun, since time.Time) error {
+func (r *Roller) pause(ctx context.Context, run forge.ActionRun, since time.Time) error {
 	p, ok, err := r.Store.ProjectByRepository(ctx, r.Repo.String())
 	if err != nil {
 		return err
@@ -394,10 +395,10 @@ func (r *Roller) pause(ctx context.Context, run ActionRun, since time.Time) erro
 	if unlisted != nil {
 		log.Printf("roller: jobs of main's run %d: %v: the card at once", run.ID, unlisted)
 	}
-	var redJobs []ActionJob
+	var redJobs []forge.ActionJob
 	for _, j := range jobs {
 		// a stalled run's blocked jobs wait on its red ones: none will run
-		if !doneStatus(j.Status) && (run.Status != "blocked" || j.Status != "blocked") {
+		if !forge.DoneStatus(j.Status) && (run.Status != "blocked" || j.Status != "blocked") {
 			return nil
 		}
 		if j.Status == "failure" || j.Status == "cancelled" {
@@ -405,7 +406,7 @@ func (r *Roller) pause(ctx context.Context, run ActionRun, since time.Time) erro
 		}
 	}
 	refused := unlisted
-	if refused == nil && len(redJobs) > 0 && !slices.ContainsFunc(redJobs, func(j ActionJob) bool { return j.Attempt > 1 }) {
+	if refused == nil && len(redJobs) > 0 && !slices.ContainsFunc(redJobs, func(j forge.ActionJob) bool { return j.Attempt > 1 }) {
 		for _, j := range redJobs {
 			if refused = r.Forgejo.RerunActionJob(ctx, r.Forgejo.Access(p).Actions, r.Repo.Owner, r.Repo.Name, j.ID); refused != nil {
 				log.Printf("roller: re-run job %s of main's run %d: %v: the card at once", j.Name, run.ID, refused)
@@ -420,7 +421,7 @@ func (r *Roller) pause(ctx context.Context, run ActionRun, since time.Time) erro
 	failed, lost := "main CI", []string(nil)
 	var said kernel.Moments
 	if cs, err := r.Forgejo.CombinedStatus(ctx, r.Repo.Owner, r.Repo.Name, run.CommitSHA); err == nil {
-		var red []CommitStatus
+		var red []forge.CommitStatus
 		var names []string
 		for _, s := range cs.Statuses {
 			if s.State == "failure" || s.State == "error" {
@@ -479,7 +480,7 @@ const (
 // scrubbed whole before the cut, so no cut splits a secret out of the
 // scrubber's sight; the jobs share mainLogTotal evenly. A log factoryd
 // cannot read leaves a line saying so.
-func (r *Roller) failedLogs(ctx context.Context, red []ActionJob) string {
+func (r *Roller) failedLogs(ctx context.Context, red []forge.ActionJob) string {
 	if len(red) == 0 {
 		return ""
 	}
@@ -513,7 +514,7 @@ func (r *Roller) failedLogs(ctx context.Context, red []ActionJob) string {
 // bot instead, which the heal pass takes to the card (WithdrawPRCard). A
 // card that merged made main green itself and is left as it is, as is one
 // that ended or is ending; a re-run's pause has none.
-func (r *Roller) endPauseCard(ctx context.Context, pause QueuePause, run ActionRun) error {
+func (r *Roller) endPauseCard(ctx context.Context, pause QueuePause, run forge.ActionRun) error {
 	green := fmt.Sprintf("CI run %d on main, at commit %s, is green (%s/%s/actions/runs/%d)", run.Index, textutil.ShortSHA(run.CommitSHA), r.Forgejo.PublicURL, r.Repo, run.Index)
 	return errors.Join(r.endFixCard(ctx, pause, green), r.endRevertCard(ctx, pause, green))
 }
@@ -579,7 +580,7 @@ func (r *Roller) closeRevertPR(ctx context.Context, t kernel.Task, comment strin
 // run: the fix-forward card stays the default. A log factoryd cannot read
 // counts as lost: a runner lost before the job's first line leaves none,
 // and with no line run, no code failed.
-func (r *Roller) lostRunners(ctx context.Context, run ActionRun, failed []CommitStatus) ([]string, kernel.Moments) {
+func (r *Roller) lostRunners(ctx context.Context, run forge.ActionRun, failed []forge.CommitStatus) ([]string, kernel.Moments) {
 	jobs := fmt.Sprintf("/%s/actions/runs/%d/jobs/", r.Repo, run.Index)
 	var out []string
 	var said kernel.Moments
@@ -733,7 +734,7 @@ func (r *Roller) revert(ctx context.Context, pause QueuePause) error {
 	} else if filed {
 		return r.replaceFix(ctx, pause, fix, rev)
 	}
-	head, err := r.Forgejo.DefaultBranchHeadSHA(ctx, r.Repo.Owner, r.Repo.Name, prBase)
+	head, err := r.Forgejo.DefaultBranchHeadSHA(ctx, r.Repo.Owner, r.Repo.Name, kernel.MainBranch)
 	if err != nil {
 		return err
 	}
@@ -767,7 +768,7 @@ func (r *Roller) revert(ctx context.Context, pause QueuePause) error {
 	}
 	opened := int64(0)
 	if pr == nil {
-		created, err := r.Forgejo.CreatePullRequest(ctx, r.Repo.Owner, r.Repo.Name, fork.Owner+":"+branch, prBase, b.Title, b.Body)
+		created, err := r.Forgejo.CreatePullRequest(ctx, r.Repo.Owner, r.Repo.Name, fork.Owner+":"+branch, kernel.MainBranch, b.Title, b.Body)
 		if err != nil {
 			return err
 		}
@@ -788,7 +789,7 @@ func (r *Roller) revert(ctx context.Context, pause QueuePause) error {
 
 // landing tells a remedy card of a red main whose merge runs (its gate is
 // merge) or ran (remedyMerge).
-func landing(ctx context.Context, forgejo *Forgejo, t kernel.Task) (bool, error) {
+func landing(ctx context.Context, forgejo *forge.Forgejo, t kernel.Task) (bool, error) {
 	if !kernel.Final(t.Status) && t.Gate == GateMerge {
 		return true, nil
 	}
@@ -801,7 +802,7 @@ func landing(ctx context.Context, forgejo *Forgejo, t kernel.Task) (bool, error)
 // person can merge it while the card still reads in-review, before its
 // workflow takes the merge. A pull request the forge refuses to show
 // counts as merged only by the card's status.
-func remedyMerge(ctx context.Context, forgejo *Forgejo, t kernel.Task) (commit string, merged bool, err error) {
+func remedyMerge(ctx context.Context, forgejo *forge.Forgejo, t kernel.Task) (commit string, merged bool, err error) {
 	if t.MergeCommit != "" {
 		return t.MergeCommit, true, nil
 	}
@@ -883,7 +884,7 @@ func (r *Roller) replaceFix(ctx context.Context, pause QueuePause, fix, rev kern
 // (unlisted), whose words scrub masks.
 func RerunWhy(refused, unlisted error, scrub func(string) string) string {
 	switch {
-	case errors.Is(refused, ErrNoRerun):
+	case errors.Is(refused, forge.ErrNoRerun):
 		return "factoryd re-runs such a run once itself, but Forgejo offered no re-run: it has no rerun API (that came with Forgejo 17), or the project's Actions token lacks the right."
 	case unlisted != nil:
 		return fmt.Sprintf("The factory re-runs such a run once itself, but Forgejo did not list the run's jobs (%s).", textutil.OneLine(scrub(unlisted.Error())))

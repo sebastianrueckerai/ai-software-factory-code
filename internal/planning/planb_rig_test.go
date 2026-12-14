@@ -157,7 +157,7 @@ func (w *world) planbCard(t kernel.Task) kernel.Task {
 	if !ok {
 		w.t.Fatal("no process spec")
 	}
-	if _, err := w.fj.EnsureProjectLabels(context.Background(), "linkshort", "linkshort", proc.Tracks); err != nil {
+	if _, err := w.fj.EnsureLabels(context.Background(), "linkshort", "linkshort", factoryd.ProjectIssueLabels(proc.Tracks)); err != nil {
 		w.t.Fatal(err)
 	}
 	is := w.f.AddIssue(repo, t.Author, "Link shortener", "Build a link shortener.")

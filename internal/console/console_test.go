@@ -30,6 +30,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -109,7 +110,7 @@ type fakeForgejo struct {
 	// posted are the comment bodies per path, in the order they came
 	posted map[string][]string
 	// listed, when it holds a path, is the comments its read answers
-	listed map[string][]factoryd.IssueComment
+	listed map[string][]forge.IssueComment
 	// scene is a lab scene's repository, answered after the rig's own:
 	// its labels are labLabels, and file numbers an issue filed on it and
 	// makes it a card
@@ -268,18 +269,18 @@ func (f *fakeForgejo) serve(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodGet && r.URL.Path == "/api/v1/repos/sf/code/labels":
 		// two a page, as a Forgejo whose MAX_RESPONSE_ITEMS is below the
 		// limit asked for; an empty page ends the list
-		pages := map[string][]factoryd.RepoLabel{
+		pages := map[string][]forge.RepoLabel{
 			"1": {{ID: 1, Name: "agent"}, {ID: 2, Name: "human"}},
 			"2": {{ID: 7, Name: "priority/p1"}, {ID: 9, Name: "state/done"}},
 			"3": {{ID: 3, Name: "backlog"}},
 		}
-		json.NewEncoder(w).Encode(append([]factoryd.RepoLabel{}, pages[r.URL.Query().Get("page")]...))
+		json.NewEncoder(w).Encode(append([]forge.RepoLabel{}, pages[r.URL.Query().Get("page")]...))
 	case r.Method == http.MethodGet && r.URL.Path == "/api/v1/repos/linkshort/linkshort/labels":
-		pages := map[string][]factoryd.RepoLabel{
+		pages := map[string][]forge.RepoLabel{
 			"1": {{ID: 21, Name: "agent"}, {ID: 22, Name: "human"}},
 			"2": {{ID: 23, Name: "backlog"}, {ID: 24, Name: "plan"}},
 		}
-		json.NewEncoder(w).Encode(append([]factoryd.RepoLabel{}, pages[r.URL.Query().Get("page")]...))
+		json.NewEncoder(w).Encode(append([]forge.RepoLabel{}, pages[r.URL.Query().Get("page")]...))
 	case r.Method == http.MethodPost && strings.Contains(r.URL.Path, "/issues/") && strings.HasSuffix(r.URL.Path, "/labels"):
 		var body struct {
 			Labels []int64 `json:"labels"`
@@ -358,7 +359,7 @@ func (f *fakeForgejo) serve(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusCreated)
 		json.NewEncoder(w).Encode(map[string]any{"number": 41})
 	case r.Method == http.MethodGet && f.scene != "" && r.URL.Path == "/api/v1/repos/"+f.scene+"/labels":
-		labels := []factoryd.RepoLabel{}
+		labels := []forge.RepoLabel{}
 		if r.URL.Query().Get("page") == "1" {
 			labels = labLabels
 		}
@@ -1648,7 +1649,7 @@ func newRig(t *testing.T) *rig {
 		resources: &fakeResources{}, alerts: &fakeAlerts{}, projects: &fakeProjects{rows: projectRows()}, metrics: reader,
 		figures:     &fakeFigures{report: metricsFiguresReport()},
 		events:      &fakeEvents{bus: factoryd.NewEventBus()},
-		mirrors:     &fakeMirrors{rows: map[string]factoryd.Mirror{}, push: map[string][]factoryd.PushMirror{}},
+		mirrors:     &fakeMirrors{rows: map[string]factoryd.Mirror{}, push: map[string][]forge.PushMirror{}},
 		routines:    &fakeRoutines{},
 		deps:        &fakeDeps{},
 		receipts:    &fakeReceipts{},

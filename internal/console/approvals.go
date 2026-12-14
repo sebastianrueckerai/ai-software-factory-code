@@ -15,6 +15,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
@@ -532,7 +533,7 @@ func (c *Console) headChecksGreen(ctx context.Context, a actor, project, sha str
 	if err != nil {
 		return false, err
 	}
-	var cs factoryd.CombinedStatus
+	var cs forge.CombinedStatus
 	path := fmt.Sprintf("/api/v1/repos/%s/%s/commits/%s/status", url.PathEscape(repo.Owner), url.PathEscape(repo.Name), url.PathEscape(sha))
 	if err := c.as(ctx, a.s, http.MethodGet, path, nil, http.StatusOK, &cs); err != nil {
 		return false, &forgejoRefusal{what: "read the head's checks", err: err}

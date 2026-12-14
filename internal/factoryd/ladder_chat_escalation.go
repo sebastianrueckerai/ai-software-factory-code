@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -29,14 +30,14 @@ const FactAbout = "about"
 // SourceChat card is the chat agent's ask, by the human whose chat asked,
 // in Needs you at once; any other source is factoryd's own, by the part
 // of it that asks, and waits for its case's face (HumanCardStatus).
-func EscalateToHuman(ctx context.Context, store humanCardStore, forgejo *Forgejo, repo kernel.Repo, q HumanQuestion, by string, card kernel.Task, labels ...string) (kernel.Task, error) {
+func EscalateToHuman(ctx context.Context, store humanCardStore, forgejo *forge.Forgejo, repo kernel.Repo, q HumanQuestion, by string, card kernel.Task, labels ...string) (kernel.Task, error) {
 	return EscalateToHumanWith(ctx, store, forgejo, repo, q, by, card, nil, labels...)
 }
 
 // EscalateToHumanWith is EscalateToHuman with facts, which the ask's
 // question_asked row carries beside its own keys and which the ask's case
 // holds as its facts.
-func EscalateToHumanWith(ctx context.Context, store humanCardStore, forgejo *Forgejo, repo kernel.Repo, q HumanQuestion, by string, card kernel.Task, facts map[string]any, labels ...string) (kernel.Task, error) {
+func EscalateToHumanWith(ctx context.Context, store humanCardStore, forgejo *forge.Forgejo, repo kernel.Repo, q HumanQuestion, by string, card kernel.Task, facts map[string]any, labels ...string) (kernel.Task, error) {
 	via, asker := ViaChat, "agent"
 	if card.Source != SourceChat {
 		via, asker = ViaFactoryd, card.Source
@@ -402,7 +403,7 @@ func (r *ladder) waitOnAsk(ctx context.Context, c Case) (bool, error) {
 	if err := r.store.SetGate(ctx, t.ID, GateDependencies, r.Clock()); err != nil {
 		return false, err
 	}
-	mirrorTaskState(ctx, r.forgejo, t, "waiting-deps")
+	forge.MirrorTaskState(ctx, r.forgejo, t, "waiting-deps")
 	if err := r.forgejo.SetIssueDependency(ctx, repo, t.IssueNumber, h.IssueNumber, false); err != nil {
 		log.Printf("task %s: issue #%d on #%d: %s", t.ID, t.IssueNumber, h.IssueNumber, maskedErr(err))
 	}

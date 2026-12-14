@@ -13,6 +13,7 @@ import (
 
 	pins "github.com/sebastianrueckerai/ai-software-factory-code"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -36,7 +37,7 @@ const (
 // request stays open; schemacards_test.go lets it through.
 type schemaWorld struct {
 	forge   *forgetest.Forgejo
-	client  *factoryd.Forgejo
+	client  *forge.Forgejo
 	copier  *factoryd.SchemaCopier
 	schemas map[string][]byte
 	main    map[string]string

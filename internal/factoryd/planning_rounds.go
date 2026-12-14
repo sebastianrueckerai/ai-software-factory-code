@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
@@ -308,9 +309,9 @@ func (r *planning) personClosedIssue(ctx context.Context, t kernel.Task, repo ke
 		return false, "", false, nil
 	}
 	closer, _, err = r.forgejo.IssueClosedBy(ctx, repo.Owner, repo.Name, t.IssueNumber)
-	closed = closer != "" || errors.Is(err, errNoCloser)
+	closed = closer != "" || errors.Is(err, forge.ErrNoCloser)
 	switch {
-	case errors.Is(err, errNoCloser):
+	case errors.Is(err, forge.ErrNoCloser):
 		log.Printf("plan %s: issue #%d closed, its timeline names no closer: not counted", t.ID, t.IssueNumber)
 	case err != nil:
 		return false, "", false, err
@@ -360,7 +361,7 @@ func ClosablePlan(t kernel.Task) bool {
 // cleaning of text posted on the plan's repository.
 type planHolder struct {
 	store     Store
-	forgejo   *Forgejo
+	forgejo   *forge.Forgejo
 	timeline  *Timeline
 	scrub     *redact.Scrubber
 	untrusted func(kernel.Task, string) string

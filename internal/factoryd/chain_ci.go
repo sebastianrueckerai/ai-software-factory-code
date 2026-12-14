@@ -15,6 +15,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -119,7 +120,7 @@ type CIRepo struct {
 }
 
 // CIReposOf serves every project agents work on.
-func CIReposOf(f *Forgejo, projects interface {
+func CIReposOf(f *forge.Forgejo, projects interface {
 	Projects(ctx context.Context) ([]kernel.Project, error)
 }) func(ctx context.Context) ([]CIRepo, error) {
 	return func(ctx context.Context) ([]CIRepo, error) {
@@ -158,7 +159,7 @@ func CIReposOf(f *Forgejo, projects interface {
 type CISpawner struct {
 	cfg     CIConfig
 	kube    kube.Kube
-	forgejo *Forgejo
+	forgejo *forge.Forgejo
 	builds  *BuildVMs
 	now     func() time.Time
 	// tornDown remembers build jobs whose namespace was torn down, so one
@@ -311,7 +312,7 @@ const (
 	ciSecretName = "ci-runner-registration"
 )
 
-func NewCISpawner(cfg CIConfig, forgejo *Forgejo, kube kube.Kube, builds *BuildVMs) (*CISpawner, error) {
+func NewCISpawner(cfg CIConfig, forgejo *forge.Forgejo, kube kube.Kube, builds *BuildVMs) (*CISpawner, error) {
 	cfg.setDefaults()
 	if cfg.FactoryNamespace == "" || cfg.Repos == nil || cfg.RunnerImage == "" || cfg.GitBaseURL == "" {
 		return nil, fmt.Errorf("ci spawner: FactoryNamespace, Repos, RunnerImage, GitBaseURL are required")
@@ -451,7 +452,7 @@ func (s *CISpawner) sweepUnlisted(ctx context.Context, repos []CIRepo, listed ma
 // runner: it has a handle to bind one to, and no live namespace serves its
 // attempt. A namespace bound to another attempt of it (the job was
 // cancelled and re-run) waits on a dead attempt and is torn down.
-func (s *CISpawner) unserved(ctx context.Context, job CIJob, label string, repos []CIRepo) bool {
+func (s *CISpawner) unserved(ctx context.Context, job forge.CIJob, label string, repos []CIRepo) bool {
 	if job.Handle == "" {
 		if _, ok := s.smokeDone[job.ID]; !ok {
 			log.Printf("ci spawner: job %d (%s) names no handle to bind a runner to: not served", job.ID, label)
@@ -594,7 +595,7 @@ func (s *CISpawner) serveSmoke(ctx context.Context, repos []CIRepo, slots *int, 
 			continue
 		}
 		label := smokeLabel(r.Project)
-		jobs, err := s.forgejo.RunJobs(ctx, r, label)
+		jobs, err := s.forgejo.RunJobs(ctx, r.Repo, r.Token, label)
 		if err != nil {
 			log.Printf("ci spawner: jobs of %s (%s): %v", r.Repo, label, err)
 			unread[r.Repo.String()] = true
@@ -626,7 +627,7 @@ func (s *CISpawner) serveSmoke(ctx context.Context, repos []CIRepo, slots *int, 
 // admitSmoke decides a smoke job its runner took: a run that is a push to
 // main opens staging's egress to the runner, any other run tears it down.
 // Only a runner bound to the attempt that runs is decided on.
-func (s *CISpawner) admitSmoke(ctx context.Context, r CIRepo, job CIJob, repos []CIRepo) {
+func (s *CISpawner) admitSmoke(ctx context.Context, r CIRepo, job forge.CIJob, repos []CIRepo) {
 	nss, err := s.kube.ListNamespacesByLabel(ctx, "factory.ai/task", jobLabel(job.ID))
 	if err != nil {
 		log.Printf("ci spawner: check job %d served: %v", job.ID, err)
@@ -640,7 +641,7 @@ func (s *CISpawner) admitSmoke(ctx context.Context, r CIRepo, job CIJob, repos [
 		log.Printf("ci spawner: job %d: tasks of %s: %v", job.ID, r.Repo, err)
 		return
 	}
-	i := slices.IndexFunc(tasks, func(t ActionTask) bool { return t.ID == job.TaskID })
+	i := slices.IndexFunc(tasks, func(t forge.ActionTask) bool { return t.ID == job.TaskID })
 	if i < 0 {
 		if s.smokeMissed[job.ID] != job.Handle {
 			log.Printf("ci spawner: job %d: its task %d is not among %s's newest tasks", job.ID, job.TaskID, r.Repo)
@@ -658,7 +659,7 @@ func (s *CISpawner) admitSmoke(ctx context.Context, r CIRepo, job CIJob, repos [
 		return
 	}
 	ns := s.namespaceFor(job.ID)
-	if !slices.ContainsFunc(runs, func(x ActionRun) bool {
+	if !slices.ContainsFunc(runs, func(x forge.ActionRun) bool {
 		return x.Index == run && x.Event == "push" && x.PushedRef() == "refs/heads/main"
 	}) {
 		log.Printf("ci spawner: job %d (%s) is in run %d, no push to main: no staging, its runner torn down", job.ID, smokeLabel(r.Project), run)
@@ -675,7 +676,7 @@ func (s *CISpawner) admitSmoke(ctx context.Context, r CIRepo, job CIJob, repos [
 
 type repoJob struct {
 	repo CIRepo
-	job  CIJob
+	job  forge.CIJob
 }
 
 // jobs lists label's jobs of every repository and hands them to the queue
@@ -684,10 +685,10 @@ type repoJob struct {
 // in unread.
 func (s *CISpawner) jobs(ctx context.Context, repos []CIRepo, label string, unread map[string]bool) []repoJob {
 	var out []repoJob
-	var all []CIJob
+	var all []forge.CIJob
 	complete := true
 	for _, r := range repos {
-		jobs, err := s.forgejo.RunJobs(ctx, r, label)
+		jobs, err := s.forgejo.RunJobs(ctx, r.Repo, r.Token, label)
 		if err != nil {
 			log.Printf("ci spawner: jobs of %s (%s): %v", r.Repo, label, err)
 			complete = false
@@ -717,13 +718,13 @@ func (s *CISpawner) namespaceFor(jobID int64) string {
 
 func (s *CISpawner) spawn(ctx context.Context, repo CIRepo, jobID int64, kind ciJobKind) error {
 	name := fmt.Sprintf("ci-job-%d", jobID)
-	reg, err := s.forgejo.RegisterCIRunner(ctx, repo, name)
+	reg, err := s.forgejo.RegisterCIRunner(ctx, repo.Repo, repo.Token, name)
 	if err != nil {
 		return fmt.Errorf("register runner: %w", err)
 	}
 	ns := s.namespaceFor(jobID)
 	if err := s.setupNamespace(ctx, ns, jobID, repo, reg, kind); err != nil {
-		if derr := s.forgejo.DeleteCIRunner(ctx, repo, reg.ID); derr != nil {
+		if derr := s.forgejo.DeleteCIRunner(ctx, repo.Repo, repo.Token, reg.ID); derr != nil {
 			log.Printf("ci spawner: rollback delete runner %d: %v", reg.ID, derr)
 		}
 		return fmt.Errorf("setup namespace %s: %w", ns, err)
@@ -736,7 +737,7 @@ type ciSetupStep struct {
 	do   func() error
 }
 
-func (s *CISpawner) setupNamespace(ctx context.Context, ns string, jobID int64, repo CIRepo, reg CIRunnerRegistration, kind ciJobKind) error {
+func (s *CISpawner) setupNamespace(ctx context.Context, ns string, jobID int64, repo CIRepo, reg forge.CIRunnerRegistration, kind ciJobKind) error {
 	labels := map[string]string{
 		"factory.ai/task":                    jobLabel(jobID),
 		"factory.ai/ci":                      "true", // the build cache admits reads from these namespaces
@@ -1084,7 +1085,7 @@ func (s *CISpawner) teardown(ctx context.Context, ns string, repos []CIRepo) {
 			// its repository takes one that did not
 			log.Printf("ci spawner: %s: runner %d of %q: not a repository served now, left to itself", ns, id, data["repo"])
 		default:
-			if err := s.forgejo.DeleteCIRunner(ctx, repos[i], id); err != nil {
+			if err := s.forgejo.DeleteCIRunner(ctx, repos[i].Repo, repos[i].Token, id); err != nil {
 				log.Printf("ci spawner: delete runner registration for %s: %v", ns, err)
 			}
 		}
@@ -1120,7 +1121,7 @@ func (s *CISpawner) sweepOrphanRunners(ctx context.Context, repos []CIRepo) {
 }
 
 func (s *CISpawner) sweepRepo(ctx context.Context, repo CIRepo) {
-	runners, err := s.forgejo.ListCIRunners(ctx, repo)
+	runners, err := s.forgejo.ListCIRunners(ctx, repo.Repo, repo.Token)
 	if err != nil {
 		log.Printf("ci spawner: sweep orphan runners of %s: list: %v", repo.Repo, err)
 		return
@@ -1138,7 +1139,7 @@ func (s *CISpawner) sweepRepo(ctx context.Context, repo CIRepo) {
 		if len(names) > 0 {
 			continue
 		}
-		if err := s.forgejo.DeleteCIRunner(ctx, repo, r.ID); err != nil {
+		if err := s.forgejo.DeleteCIRunner(ctx, repo.Repo, repo.Token, r.ID); err != nil {
 			log.Printf("ci spawner: sweep delete orphan runner %d: %v", r.ID, err)
 		}
 	}

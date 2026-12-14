@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
@@ -91,7 +92,7 @@ func completion(t *testing.T, back *callBack) *factoryd.Completion {
 	url := back.srv(t)
 	return &factoryd.Completion{
 		Store:   g.pg,
-		Forgejo: &factoryd.Forgejo{BaseURL: url, PublicURL: "https://git.example", BotUser: "factory-bot", BotPassword: "bot-pw"},
+		Forgejo: &forge.Forgejo{BaseURL: url, PublicURL: "https://git.example", BotUser: "factory-bot", BotPassword: "bot-pw"},
 		LiteLLM: &factoryd.LiteLLMAdmin{BaseURL: url, MasterKey: "mk"},
 	}
 }
@@ -155,7 +156,7 @@ func TestSettleSpendRaisesNeverLowers(t *testing.T) {
 	})
 	back := &callBack{spend: 7.25}
 	url := back.srv(t)
-	c := &factoryd.Completion{Store: g.pg, Forgejo: &factoryd.Forgejo{BaseURL: url, BotUser: "factory-bot", BotPassword: "bot-pw"}, LiteLLM: &factoryd.LiteLLMAdmin{BaseURL: url, MasterKey: "mk"}}
+	c := &factoryd.Completion{Store: g.pg, Forgejo: &forge.Forgejo{BaseURL: url, BotUser: "factory-bot", BotPassword: "bot-pw"}, LiteLLM: &factoryd.LiteLLMAdmin{BaseURL: url, MasterKey: "mk"}}
 
 	if n, err := c.SettleSpend(context.Background()); err != nil || n == 0 {
 		t.Fatalf("SettleSpend: n=%d err=%v, want the card raised", n, err)

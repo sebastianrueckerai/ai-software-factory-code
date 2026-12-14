@@ -6,6 +6,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -298,7 +299,7 @@ type Mirrors interface {
 	PutMirror(ctx context.Context, m factoryd.Mirror) error
 	SetImportPR(ctx context.Context, project string, pr int64) error
 	DeleteMirror(ctx context.Context, project, direction string) error
-	PushMirrors(ctx context.Context, repo kernel.Repo) ([]factoryd.PushMirror, error)
+	PushMirrors(ctx context.Context, repo kernel.Repo) ([]forge.PushMirror, error)
 	AddPushMirror(ctx context.Context, repo kernel.Repo, address, username, token string) error
 	SyncPushMirrors(ctx context.Context, repo kernel.Repo) error
 	DeletePushMirror(ctx context.Context, repo kernel.Repo, name string) error

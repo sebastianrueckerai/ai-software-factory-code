@@ -30,6 +30,7 @@ import (
 	"golang.org/x/sync/singleflight"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/imagegen"
@@ -137,7 +138,7 @@ type runnerBase struct {
 	*chain
 	*digest
 	*flow
-	*forge
+	*forgeRun
 	*gates
 	*ladder
 	*messenger
@@ -153,7 +154,7 @@ type runnerBase struct {
 	cfg        RunnerConfig
 	store      Store
 	kube       kube.Kube
-	forgejo    *Forgejo
+	forgejo    *forge.Forgejo
 	completion *Completion
 	objects    objects.ObjectStore
 	timeline   *Timeline
@@ -327,7 +328,7 @@ type Runner struct {
 type chain struct{ *runnerBase }
 type digest struct{ *runnerBase }
 type flow struct{ *runnerBase }
-type forge struct{ *runnerBase }
+type forgeRun struct{ *runnerBase }
 type gates struct{ *runnerBase }
 type ladder struct{ *runnerBase }
 type messenger struct{ *runnerBase }
@@ -344,7 +345,7 @@ func assemble(b *runnerBase) *Runner {
 	b.chain = &chain{b}
 	b.digest = &digest{b}
 	b.flow = &flow{b}
-	b.forge = &forge{b}
+	b.forgeRun = &forgeRun{b}
 	b.gates = &gates{b}
 	b.ladder = &ladder{b}
 	b.messenger = &messenger{b}
@@ -639,7 +640,7 @@ func (r *session) liveSession(taskID string, worker sessionWorker) (<-chan Agent
 	}
 }
 
-func NewRunner(cfg RunnerConfig, store Store, kube kube.Kube, forgejo *Forgejo, completion *Completion, objects objects.ObjectStore, supervisor *SupervisorModel) (*Runner, error) {
+func NewRunner(cfg RunnerConfig, store Store, kube kube.Kube, forgejo *forge.Forgejo, completion *Completion, objects objects.ObjectStore, supervisor *SupervisorModel) (*Runner, error) {
 	if supervisor == nil {
 		return nil, fmt.Errorf("runner: a supervisor model is required")
 	}
@@ -2987,7 +2988,7 @@ func StartRefusedReason(step, then, text string) string {
 // reaches: base is the read token of the pod's clone or fetch init
 // container. It returns the project's cache claim and what the image
 // holds, nil for the factory's.
-func (r *session) setupNamespace(ctx context.Context, t *kernel.Task, base ForgejoToken) (string, *imagegen.Manifest, error) {
+func (r *session) setupNamespace(ctx context.Context, t *kernel.Task, base forge.ForgejoToken) (string, *imagegen.Manifest, error) {
 	p, ok, err := r.store.ProjectByRepository(ctx, t.Repository)
 	if err != nil {
 		return "", nil, err

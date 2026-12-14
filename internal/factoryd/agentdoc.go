@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
@@ -187,8 +188,8 @@ func agentDocStanding(p prompts.Prompt) agentdoc.Span {
 
 // agentDocFiles is the fixture diff one file wide, the review and audit
 // captures both read.
-func agentDocFiles() []fileDiff {
-	return []fileDiff{{
+func agentDocFiles() []forge.FileDiff {
+	return []forge.FileDiff{{
 		Path: "internal/foo/bar.go",
 		Text: "diff --git a/internal/foo/bar.go b/internal/foo/bar.go\n" +
 			"--- a/internal/foo/bar.go\n+++ b/internal/foo/bar.go\n" +

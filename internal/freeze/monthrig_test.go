@@ -67,7 +67,7 @@ func newMonthRig(t *testing.T, limit float64) *monthRig {
 	t.Helper()
 	s := pgStore(t)
 	exec(t, s, `TRUNCATE audit, ledger, alerts, cap_resets RESTART IDENTITY`)
-	f, _ := forge(t, capRepo)
+	f, _ := newForge(t, capRepo)
 	fault, fj := withFaults(t, f)
 	f.AddToken("cfg-tok", f.BotUser)
 	sha := f.Commit(capRepo, "main", "policy", map[string]string{"factory/policy.yaml": capPolicy})

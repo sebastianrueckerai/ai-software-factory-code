@@ -19,6 +19,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -56,12 +57,12 @@ type actor struct {
 
 // attribution is who a's commit is for: the chat or the console, the
 // chat task behind it and the human.
-func (a actor) attribution() factoryd.Attribution {
+func (a actor) attribution() forge.Attribution {
 	role := "console"
 	if a.via == factoryd.ViaChat {
 		role = "chat"
 	}
-	return factoryd.Attribution{Role: role, Task: a.chatTask, Human: a.s.user}
+	return forge.Attribution{Role: role, Task: a.chatTask, Human: a.s.user}
 }
 
 // button is the actor of the request's button.
@@ -410,7 +411,7 @@ func (c *Console) pullClass(ctx context.Context, a actor, repo kernel.Repo, numb
 	if !slices.ContainsFunc(v.Document.Risk.Classes, func(k policy.RiskClass) bool { return len(k.Approvers) > 0 }) {
 		return "", nil
 	}
-	files, err := factoryd.GetPages[factoryd.PRFile](ctx, c.userCall(a.s),
+	files, err := forge.GetPages[forge.PRFile](ctx, c.userCall(a.s),
 		fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/files?", url.PathEscape(repo.Owner), url.PathEscape(repo.Name), number))
 	if err != nil {
 		return "", err
@@ -1807,7 +1808,7 @@ func (c *Console) doHumanAnswer(ctx context.Context, a actor, t kernel.Task, tex
 			switch err := c.cfg.RerunStall(ctx, t.Repository, t.SHA); {
 			case errors.As(err, &gone):
 				return 0, refuse(http.StatusConflict, fmt.Sprintf("Card %s: %s.", cardRef(a, t), gone))
-			case errors.Is(err, factoryd.ErrNoRerun):
+			case errors.Is(err, forge.ErrNoRerun):
 				log.Printf("console: %s re-runs the stall of %s: %v", a.s.user, t.Repository, err)
 				return 0, refuse(http.StatusConflict, "Forgejo re-runs no action run of "+t.Repository+
 					": it has no rerun API (that came with Forgejo 17), or the project's actions token lacks the right. Check again or dismiss.")
@@ -2567,8 +2568,8 @@ type sessionEdges struct {
 	a actor
 }
 
-func (e sessionEdges) IssueDependencies(ctx context.Context, owner, name string, number int64) ([]factoryd.IssueDependency, error) {
-	got, err := factoryd.GetPages[struct {
+func (e sessionEdges) IssueDependencies(ctx context.Context, owner, name string, number int64) ([]forge.IssueDependency, error) {
+	got, err := forge.GetPages[struct {
 		Number     int64  `json:"number"`
 		State      string `json:"state"`
 		Repository struct {
@@ -2582,16 +2583,16 @@ func (e sessionEdges) IssueDependencies(ctx context.Context, owner, name string,
 	if err != nil {
 		return nil, err
 	}
-	out := make([]factoryd.IssueDependency, len(got))
+	out := make([]forge.IssueDependency, len(got))
 	for i, d := range got {
-		out[i] = factoryd.IssueDependency{
+		out[i] = forge.IssueDependency{
 			Repo:   kernel.Repo{Owner: cmp.Or(d.Repository.Owner, owner), Name: cmp.Or(d.Repository.Name, name)},
 			Number: d.Number, State: d.State}
 	}
 	return out, nil
 }
 
-func (e sessionEdges) RemoveIssueDependency(ctx context.Context, repo kernel.Repo, number int64, dep factoryd.IssueDependency) error {
+func (e sessionEdges) RemoveIssueDependency(ctx context.Context, repo kernel.Repo, number int64, dep forge.IssueDependency) error {
 	path := fmt.Sprintf("/api/v1/repos/%s/%s/issues/%d/dependencies", url.PathEscape(repo.Owner), url.PathEscape(repo.Name), number)
 	return e.c.as(ctx, e.a.s, http.MethodDelete, path, map[string]any{"owner": dep.Repo.Owner, "repo": dep.Repo.Name, "index": dep.Number}, anyStatus, nil)
 }

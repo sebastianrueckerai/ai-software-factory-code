@@ -2,6 +2,7 @@ package factoryd
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -29,6 +30,14 @@ func trackLabels(tracks policy.Tracks) map[string]string {
 		out[LabelPlan] = "#5319e7"
 	}
 	return out
+}
+
+// ProjectIssueLabels are the labels every project's repository carries:
+// BootLabels and the track labels of tracks, the project's process's.
+func ProjectIssueLabels(tracks policy.Tracks) map[string]string {
+	wanted := maps.Clone(BootLabels)
+	maps.Copy(wanted, trackLabels(tracks))
+	return wanted
 }
 
 // IssueTrack is intake's track rule, the same for every process: human

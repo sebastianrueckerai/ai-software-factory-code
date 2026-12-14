@@ -22,6 +22,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/console"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	factorygateway "github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -142,7 +143,7 @@ type parkRig struct {
 	replies   [][]string // each the stream chunks of the next operator call
 	store     *factoryd.PGStore
 	runner    *factoryd.Runner
-	forgejo   *factoryd.Forgejo
+	forgejo   *forge.Forgejo
 	fj        *parkForgejo
 	intake    *factoryd.Intake
 	console   *console.Console
@@ -233,7 +234,7 @@ func newParkRig(t *testing.T) *parkRig {
 	}))
 	t.Cleanup(op.Close)
 
-	forgejo := &factoryd.Forgejo{BaseURL: fj.server.URL, BotUser: parkBot, BotPassword: "bot-pw"}
+	forgejo := &forge.Forgejo{BaseURL: fj.server.URL, BotUser: parkBot, BotPassword: "bot-pw"}
 	objects := &stubObjects{data: map[string][]byte{}}
 	workflows := &acceptanceWorkflows{}
 	// the version in force the runner and the intake read, which

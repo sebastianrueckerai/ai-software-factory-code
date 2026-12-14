@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
@@ -27,7 +28,7 @@ func TestLiveRevocationRefusesTaskCredentials(t *testing.T) {
 	taskID := fmt.Sprintf("t-revoke-%d", time.Now().Unix())
 	repo := kernel.Repo{Owner: "sf", Name: "ai-software-factory-code"}
 	c := &Completion{
-		Forgejo: &Forgejo{BaseURL: env["FACTORYD_LIVE_FORGEJO_URL"], BotUser: "factory-agent", BotPassword: env["FACTORYD_LIVE_FORGEJO_BOT_PASSWORD"]},
+		Forgejo: &forge.Forgejo{BaseURL: env["FACTORYD_LIVE_FORGEJO_URL"], BotUser: "factory-agent", BotPassword: env["FACTORYD_LIVE_FORGEJO_BOT_PASSWORD"]},
 		LiteLLM: &LiteLLMAdmin{BaseURL: env["FACTORYD_LIVE_LITELLM_URL"], MasterKey: env["FACTORYD_LIVE_LITELLM_MASTER_KEY"]},
 	}
 	// what production mints: read on the repository, write on the bot's fork

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -20,7 +21,7 @@ func (o oneProject) Projects(context.Context) ([]kernel.Project, error) {
 func pollerOnADownForge(t *testing.T) *factoryd.ChainPoller {
 	t.Helper()
 	return &factoryd.ChainPoller{
-		Forgejo:  &factoryd.Forgejo{BaseURL: "http://127.0.0.1:1"},
+		Forgejo:  &forge.Forgejo{BaseURL: "http://127.0.0.1:1"},
 		Store:    pgStore(t, ""),
 		Projects: oneProject{"sf/demo"},
 		Policy:   func() policy.Version { return policy.Version{} },

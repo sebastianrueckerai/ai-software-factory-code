@@ -13,6 +13,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
@@ -145,7 +146,7 @@ type world struct {
 	t     *testing.T
 	pg    *factoryd.PGStore
 	fj    *forgetest.Forgejo
-	f     *factoryd.Forgejo
+	f     *forge.Forgejo
 	obj   objects.ObjectStore
 	kube  *kube.InClusterKube
 	r     *factoryd.Runner
@@ -244,7 +245,7 @@ func newWorld(t *testing.T, wip int, change func(*policy.Tree, *factoryd.RunnerC
 		t.Fatal(err)
 	}
 	w.v, w.tree = v, tree
-	w.f = &factoryd.Forgejo{BaseURL: w.fj.URL, PublicURL: "https://git.example", BotUser: w.fj.BotUser, BotPassword: w.fj.BotPassword}
+	w.f = &forge.Forgejo{BaseURL: w.fj.URL, PublicURL: "https://git.example", BotUser: w.fj.BotUser, BotPassword: w.fj.BotPassword}
 	cfg.Workflows = bounded(pg, wip, w.flows, nil, tree.Projects["demo"].Budget)
 	hub := liteHub(t)
 	t.Cleanup(hub.Close)

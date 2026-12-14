@@ -21,6 +21,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
@@ -54,7 +55,7 @@ type gateRig struct {
 	t       *testing.T
 	pg      *factoryd.PGStore
 	fj      *forgetest.Forgejo
-	f       *factoryd.Forgejo
+	f       *forge.Forgejo
 	objects *objects.S3
 	runner  *factoryd.Runner
 	cfg     factoryd.RunnerConfig
@@ -101,7 +102,7 @@ func newGateRigIn(t *testing.T, cluster bool, full string) *gateRig {
 	store := objectstest.New(t)
 	obj := &objects.S3{Endpoint: store.URL, Region: store.Region, Bucket: store.Bucket, AccessKey: store.AccessKey, SecretKey: store.SecretKey}
 	r := &gateRig{t: t, pg: pg, fj: fj, objects: obj, head: head, repo: full, n: cards.Add(1),
-		f: &factoryd.Forgejo{BaseURL: fj.URL, PublicURL: "https://git.example", BotUser: fj.BotUser, BotPassword: fj.BotPassword, ProjectsToken: gateProjectsToken}}
+		f: &forge.Forgejo{BaseURL: fj.URL, PublicURL: "https://git.example", BotUser: fj.BotUser, BotPassword: fj.BotPassword, ProjectsToken: gateProjectsToken}}
 	r.cfg = factoryd.RunnerConfig{
 		AgentNamespacePrefix: "factory-agents-",
 		WorkerImage:          "reg/worker@sha256:abc",

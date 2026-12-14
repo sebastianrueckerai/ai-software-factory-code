@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 )
 
@@ -26,7 +26,7 @@ func bigLog(n int) string {
 }
 
 // jobLogForge is run number 7 of sf/code with its one job holding logs.
-func jobLogForge(t *testing.T, attempt int64, logs map[string]string) (*forgetest.Forgejo, *factoryd.Forgejo) {
+func jobLogForge(t *testing.T, attempt int64, logs map[string]string) (*forgetest.Forgejo, *forge.Forgejo) {
 	t.Helper()
 	f, c := actionsForge(t)
 	f.AddRun(actionsFull, forgetest.Run{Index: 7, Status: "success"}, forgetest.Job{ID: 31, Name: "build", Status: "success", Attempt: attempt, Logs: logs})
@@ -136,7 +136,7 @@ func TestAJobLogAnsweredWithTheWholeBodyWhenRangeIsIgnoredFailsAsTooLong(t *test
 		_, _ = w.Write([]byte(bigLog(40000) + logsSentinel))
 	})
 	_, err := c.JobLog(context.Background(), jobPage)
-	if !errors.Is(err, factoryd.ErrAnswerTooLong) {
+	if !errors.Is(err, forge.ErrAnswerTooLong) {
 		t.Errorf("err = %v, want ErrAnswerTooLong", err)
 	}
 }
@@ -256,7 +256,7 @@ func TestAnActionJobLogWithoutALogOrAJobFails(t *testing.T) {
 }
 
 // scanned runs ScanActionJobLog on job 31, attempt 1, the whole log.
-func scanned(c *factoryd.Forgejo, limit int64) ([]string, error) {
+func scanned(c *forge.Forgejo, limit int64) ([]string, error) {
 	var lines []string
 	err := c.ScanActionJobLog(context.Background(), actionsToken, "sf", "code", 31, 1, -1, limit, func(l string) { lines = append(lines, l) })
 	return lines, err
@@ -292,7 +292,7 @@ func TestAScannedJobLogOfExactlyTheLimitPasses(t *testing.T) {
 func TestAScannedJobLogPastTheLimitPassesTheLinesBeforeItAndIsCut(t *testing.T) {
 	_, c := jobLogForge(t, 1, map[string]string{"1": "abc\ndef\nghi\n"})
 	lines, err := scanned(c, 9)
-	if !errors.Is(err, factoryd.ErrLogCut) {
+	if !errors.Is(err, forge.ErrLogCut) {
 		t.Fatalf("err = %v, want ErrLogCut", err)
 	}
 	if want := "abc\n|def\n"; strings.Join(lines, "|") != want {

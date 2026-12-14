@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 )
 
@@ -87,7 +88,7 @@ type DepProber struct {
 	Store   *PGStore
 	Objects objects.ObjectStore
 	Control ControlPlane
-	Forgejo *Forgejo
+	Forgejo *forge.Forgejo
 	// Owner, RepoName and Branch name the factory's own repository, the
 	// Forgejo probe's read.
 	Owner, RepoName, Branch string

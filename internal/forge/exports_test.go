@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -68,7 +69,7 @@ func (w *startedWorkflows) Start(_ context.Context, id string) error {
 type exportRig struct {
 	t    *testing.T
 	fj   *forgetest.Forgejo
-	f    *factoryd.Forgejo
+	f    *forge.Forgejo
 	gh   *forgetest.GitHub
 	pg   *factoryd.PGStore
 	reg  *factoryd.Registrar
@@ -99,7 +100,7 @@ func newExportRig(t *testing.T) *exportRig {
 	r := &exportRig{t: t, fj: fj, f: f, gh: gh, pg: pg, wf: wf, fork: fj.BotUser + "/demo-app", sha: fj.Branch(exportRepo, "main")}
 	r.reg = &factoryd.Registrar{
 		Forgejo: f, Store: &fixedProjects{list: []kernel.Project{p}}, Mirrors: pg, Tasks: pg, Workflows: wf,
-		GitHub: &factoryd.GitHub{API: gh.URL, Git: gh.URL, Forgejo: fj.URL}, ProjectsUser: projectsUser,
+		GitHub: &forge.GitHub{API: gh.URL, Git: gh.URL, Forgejo: fj.URL}, ProjectsUser: projectsUser,
 		Policy: func() policy.Tree { return policy.Tree{} },
 	}
 	return r

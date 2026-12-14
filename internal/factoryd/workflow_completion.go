@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
@@ -23,7 +24,7 @@ import (
 // cleanup (Stage 4 gate item).
 type Completion struct {
 	Store   Store
-	Forgejo *Forgejo
+	Forgejo *forge.Forgejo
 	LiteLLM *LiteLLMAdmin
 	// Metrics counts the completed task's outcome; nil counts none.
 	Metrics *telemetry.Metrics
@@ -92,7 +93,7 @@ func (c *Completion) Complete(ctx context.Context, taskID, state, final, reason 
 
 // finished counts a completed task's outcome — merged is none: the card
 // counts at its done — and swaps its linked Forgejo issue onto exactly
-// one state/* label, via the shared mirrorTaskState helper. Failures are
+// one state/* label, via the shared MirrorTaskState helper. Failures are
 // logged, never returned: Complete's own result must never depend on
 // Forgejo being reachable.
 func (c *Completion) finished(ctx context.Context, taskID, state string) {
@@ -107,7 +108,7 @@ func (c *Completion) finished(ctx context.Context, taskID, state string) {
 	if kernel.Final(state) {
 		countOutcome(ctx, c.Metrics, c.Store, t, state)
 	}
-	mirrorTaskState(ctx, c.Forgejo, t, state)
+	forge.MirrorTaskState(ctx, c.Forgejo, t, state)
 }
 
 // SpendSettleWindow is how long after a task finishes its spend keeps being

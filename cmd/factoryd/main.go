@@ -32,6 +32,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/console"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/hcloud"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/health"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -778,7 +779,7 @@ func main() {
 		Web:                &factoryd.WebTools{GatewayURL: gatewayURL, Token: gatewayToken},
 		Mirrors: struct {
 			*factoryd.PGStore
-			*factoryd.Forgejo
+			*forge.Forgejo
 		}{store, forgejo},
 		GitHubSync: registrar.GitHubSync,
 		Routines:   routines,
@@ -1179,7 +1180,7 @@ func workerOptions(scrub *redact.Scrubber, extra ...interceptor.WorkerIntercepto
 // and ends each covered merged card through end, the runner's EndCovered:
 // the roll stays the factory's own repository's engine and writes none of
 // it.
-func newChainPoller(forgejo *factoryd.Forgejo, store *factoryd.PGStore, current func() policy.Version, workflows factoryd.BoundedWorkflows,
+func newChainPoller(forgejo *forge.Forgejo, store *factoryd.PGStore, current func() policy.Version, workflows factoryd.BoundedWorkflows,
 	timeline *factoryd.Timeline, own kernel.Repo, end func(ctx context.Context, taskID string, run int64) error) *factoryd.ChainPoller {
 	return &factoryd.ChainPoller{Forgejo: forgejo, Store: store, Projects: store, Policy: current,
 		Workflows: workflows, Timeline: timeline, Own: own, End: end, Now: time.Now, Poll: 15 * time.Second}

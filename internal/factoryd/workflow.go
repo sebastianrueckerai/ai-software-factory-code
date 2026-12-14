@@ -3823,16 +3823,6 @@ const maxMergeRetries = 6
 // not refusing) waits before the kept approval is tried again.
 const mergeRetryAfter = 10 * time.Minute
 
-// mergeWaitBound is how long a merge refused with 405 "Please try again
-// later" (Forgejo's check of the head still running) waits in all, in
-// maxMergeWaits sleeps, each followed by a read of the pull request. It
-// is not yet sized from a measurement of production's check time: the
-// value is a guess.
-var mergeWaitBound = 10 * time.Second
-
-// maxMergeWaits is the number of those sleeps.
-const maxMergeWaits = 5
-
 // conflictVerdict sends a pull request that no longer merges into main
 // back to the agent. The worker bases its commit on the main commit the
 // merge brings in, so main's changes, .forgejo/ among them, stay main's.

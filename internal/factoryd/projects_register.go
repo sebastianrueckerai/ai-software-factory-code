@@ -23,6 +23,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -59,7 +60,7 @@ type ProjectKube interface {
 // updated, no change, or what it waits for.
 type Registrar struct {
 	versionFailed atomic.Bool
-	Forgejo       *Forgejo
+	Forgejo       *forge.Forgejo
 	Kube          ProjectKube
 	Store         ProjectStore
 	Policy        func() policy.Tree
@@ -107,7 +108,7 @@ type Registrar struct {
 	// GitHub is GitHub's API and git: registration asks its API whether an
 	// import's source is empty, and githubPass takes the cards of the
 	// exports of mode pull_requests there; nil takes none.
-	GitHub *GitHub
+	GitHub *forge.GitHub
 	// FluxAlerts raises and resolves the alerts of a ready factory
 	// project's environments every poll (AlertIntake.FluxPass, roadmap
 	// 259); nil raises none.
@@ -456,7 +457,7 @@ func (r *Registrar) reconcile(ctx context.Context, p kernel.Project, rotate bool
 // factory-projects and nothing in the cluster.
 func (run *reconcileRun) seed(ctx context.Context) {
 	f, repo := run.r.Forgejo, run.p.Repo()
-	if c, err := f.EnsureProjectLabels(ctx, repo.Owner, repo.Name, run.p.Tracks); !run.fail("labels", err) {
+	if c, err := f.EnsureLabels(ctx, repo.Owner, repo.Name, ProjectIssueLabels(run.p.Tracks)); !run.fail("labels", err) {
 		run.line("labels", c)
 	}
 	fork := "fork " + f.Fork(repo).String()
@@ -505,7 +506,7 @@ func (run *reconcileRun) seedWebhook(ctx context.Context) (kube.Change, error) {
 	if err != nil {
 		return "", fmt.Errorf("cannot read the hooks with %s: %w", run.p.Tokens.Read, err)
 	}
-	if slices.ContainsFunc(hooks, func(h Hook) bool { return h.Active && h.Config.URL == run.r.WebhookURL }) {
+	if slices.ContainsFunc(hooks, func(h forge.Hook) bool { return h.Active && h.Config.URL == run.r.WebhookURL }) {
 		return "present", nil
 	}
 	return "missing: the seed makes it, factoryd never does", nil
@@ -561,7 +562,7 @@ func (run *reconcileRun) forgejo(ctx context.Context) ([]string, bool) {
 		// the API; roll.sh starts a missing deploy with the deploy key
 		{"branch " + DeployBranch, func() (kube.Change, error) {
 			c, err := f.EnsureBranchFrom(ctx, repo, DeployBranch, "main")
-			deploy = c != NoMain
+			deploy = c != forge.NoMain
 			if err != nil {
 				if _, covered, perr := f.ProjectBranchProtection(ctx, repo, DeployBranch); perr == nil && covered {
 					deploy = true // the protection stays and must be kept; roll.sh starts the branch
@@ -572,12 +573,14 @@ func (run *reconcileRun) forgejo(ctx context.Context) ([]string, bool) {
 		}},
 		{"protection " + DeployBranch, func() (kube.Change, error) {
 			if !deploy {
-				return NoMain, nil
+				return forge.NoMain, nil
 			}
 			return run.protection(ctx, DeployBranch, DeployProtection())
 		}},
 		{"fork " + f.Fork(repo).String(), func() (kube.Change, error) { return "ready", f.EnsureFork(ctx, repo) }},
-		{"labels", func() (kube.Change, error) { return f.EnsureProjectLabels(ctx, repo.Owner, repo.Name, run.p.Tracks) }},
+		{"labels", func() (kube.Change, error) {
+			return f.EnsureLabels(ctx, repo.Owner, repo.Name, ProjectIssueLabels(run.p.Tracks))
+		}},
 	}...)
 	for _, step := range steps {
 		c, err := step.do()
@@ -652,7 +655,7 @@ func (run *reconcileRun) seedFromTemplate(ctx context.Context) (kube.Change, err
 		return "", err
 	}
 	if !has {
-		sha, err := f.CreateFiles(ctx, f.ProjectsToken, p.Repo(), "main", Attribution{Role: "registration"}, "Seed from template "+p.Template+" (registration)", files)
+		sha, err := f.CreateFiles(ctx, f.ProjectsToken, p.Repo(), "main", forge.Attribution{Role: "registration"}, "Seed from template "+p.Template+" (registration)", files)
 		if err != nil {
 			return "", err
 		}
@@ -683,7 +686,7 @@ func (run *reconcileRun) seedFromTemplate(ctx context.Context) (kube.Change, err
 	if len(files) == 0 {
 		return kube.Unchanged, nil
 	}
-	sha, err := f.CreateFiles(ctx, f.ProjectsToken, p.Repo(), "main", Attribution{Role: "registration"}, message, files)
+	sha, err := f.CreateFiles(ctx, f.ProjectsToken, p.Repo(), "main", forge.Attribution{Role: "registration"}, message, files)
 	if err != nil {
 		return "", err
 	}
@@ -713,7 +716,7 @@ func (run *reconcileRun) webhook(ctx context.Context) (kube.Change, error) {
 		return "", err
 	}
 	secretHash := kernel.HashToken(run.r.WebhookSecret)
-	i := slices.IndexFunc(hooks, func(h Hook) bool { return h.Config.URL == run.r.WebhookURL })
+	i := slices.IndexFunc(hooks, func(h forge.Hook) bool { return h.Config.URL == run.r.WebhookURL })
 	events := run.r.hookEvents(ctx, hooks, i)
 	c, id := kube.Created, int64(0)
 	if i >= 0 {
@@ -796,12 +799,12 @@ func (run *reconcileRun) pruneCollaborators(ctx context.Context) (kube.Change, e
 // merge a clean pull request; the merge gate's factory-gate
 // approves beside the approvers and neither pushes nor merges. Forgejo keeps only users with write in a whitelist, so the
 // approvers and factory-gate are write collaborators.
-func Protection(mergeRule string, approvers []string) BranchProtection {
+func Protection(mergeRule string, approvers []string) forge.BranchProtection {
 	required := 1
 	if mergeRule == policy.MergeAuto {
 		required = 0
 	}
-	return BranchProtection{
+	return forge.BranchProtection{
 		EnablePush: true, EnablePushWhitelist: true, PushWhitelistUsernames: append(slices.Clone(approvers), MergeUser),
 		EnableMergeWhitelist: true, MergeWhitelistUsernames: append(slices.Clone(approvers), MergeUser),
 		EnableApprovalsWhitelist: true, ApprovalsWhitelistUsernames: append(slices.Clone(approvers), GateUser),
@@ -817,8 +820,8 @@ const DeployBranch = "deploy"
 // DeployProtection lets only the deploy key push to DeployBranch, and no
 // push there may touch ProtectedWorkflows: every non-fork job holds
 // DEPLOY_KEY (review-task65 n1).
-func DeployProtection() BranchProtection {
-	return BranchProtection{
+func DeployProtection() forge.BranchProtection {
+	return forge.BranchProtection{
 		EnablePush: true, EnablePushWhitelist: true, PushWhitelistDeployKeys: true,
 		EnableMergeWhitelist: true, ApplyToAdmins: true, ProtectedFilePatterns: ProtectedWorkflows,
 	}
@@ -828,14 +831,14 @@ func DeployProtection() BranchProtection {
 // its workflows are the ones it was created with from main.
 const ProtectedWorkflows = ".forgejo/**;.gitea/**;.github/**"
 
-func (run *reconcileRun) protection(ctx context.Context, branch string, want BranchProtection) (kube.Change, error) {
+func (run *reconcileRun) protection(ctx context.Context, branch string, want forge.BranchProtection) (kube.Change, error) {
 	have, exists, err := run.r.Forgejo.ProjectBranchProtection(ctx, run.p.Repo(), branch)
 	switch {
 	case err != nil:
 		return "", err
 	case !exists:
 		return kube.Created, run.r.Forgejo.SaveProjectBranchProtection(ctx, run.p.Repo(), branch, want, false)
-	case have.equal(want):
+	case have.Equal(want):
 		return kube.Unchanged, nil
 	}
 	return kube.Updated, run.r.Forgejo.SaveProjectBranchProtection(ctx, run.p.Repo(), branch, want, true)
@@ -849,7 +852,7 @@ func (run *reconcileRun) deployKey(ctx context.Context, secrets []string) (kube.
 	if err != nil {
 		return "", err
 	}
-	var ours []DeployKey
+	var ours []forge.DeployKey
 	for _, k := range keys {
 		if k.Title == deployKeyTitle {
 			ours = append(ours, k)
@@ -1201,7 +1204,7 @@ var (
 func (run *reconcileRun) pullConfig() []byte {
 	user := run.p.CIUser()
 	auth := base64.StdEncoding.EncodeToString([]byte(user + ":" + run.p.PullToken))
-	return mustJSON(map[string]any{"auths": map[string]any{run.r.RegistryHost: map[string]string{
+	return forge.MustJSON(map[string]any{"auths": map[string]any{run.r.RegistryHost: map[string]string{
 		"username": user, "password": run.p.PullToken, "auth": auth}}})
 }
 
@@ -1404,7 +1407,7 @@ func (r *Registrar) admin(ctx context.Context, p *kernel.Project, rotate bool) e
 // fills whole; one with a commit was cut. A refused or cut copy's
 // repository is deleted by the admin, if a second read still finds it as
 // the first did, and the copy starts again.
-func (r *Registrar) ensureRepo(ctx context.Context, a AdminAuth, name string, repo kernel.Repo) (kube.Change, error) {
+func (r *Registrar) ensureRepo(ctx context.Context, a forge.AdminAuth, name string, repo kernel.Repo) (kube.Change, error) {
 	m, ok, err := Mirror{}, false, error(nil)
 	if r.Mirrors != nil {
 		m, ok, err = r.Mirrors.MirrorToken(ctx, name, MirrorImport)
@@ -1418,7 +1421,7 @@ func (r *Registrar) ensureRepo(ctx context.Context, a AdminAuth, name string, re
 	if _, running := r.copying.Load(name); running {
 		return "", copyingSince(m)
 	}
-	call := r.Forgejo.adminCall(a)
+	call := r.Forgejo.AdminCall(a)
 	res, exists, err := readRepo(ctx, call, repo)
 	if err != nil {
 		return "", err
@@ -1426,7 +1429,7 @@ func (r *Registrar) ensureRepo(ctx context.Context, a AdminAuth, name string, re
 	if !exists {
 		return "", r.copy(ctx, a, name, repo, m)
 	}
-	young := time.Since(res.Created) <= 2*migrateTimeout
+	young := time.Since(res.Created) <= 2*forge.MigrateTimeout
 	switch {
 	case !res.Empty:
 		return r.imported(ctx, name, m)
@@ -1462,7 +1465,7 @@ type repoRead struct {
 
 func readRepo(ctx context.Context, call func(context.Context, string, string, []byte, int) ([]byte, error), repo kernel.Repo) (repoRead, bool, error) {
 	var res repoRead
-	exists, body, err := adminExists(ctx, call, "/api/v1/repos/"+repo.String())
+	exists, body, err := forge.AdminExists(ctx, call, "/api/v1/repos/"+repo.String())
 	if err == nil && exists {
 		err = json.Unmarshal(body, &res)
 	}
@@ -1510,7 +1513,7 @@ func copyingSince(m Mirror) error {
 // project again, or failed with the error, which is the project's
 // reconcile error until a reconcile, at least hourly, finds Forgejo's
 // leftover over 20 minutes old and copies again.
-func (r *Registrar) copy(ctx context.Context, a AdminAuth, name string, repo kernel.Repo, m Mirror) error {
+func (r *Registrar) copy(ctx context.Context, a forge.AdminAuth, name string, repo kernel.Repo, m Mirror) error {
 	m.LastUpdate = time.Now()
 	m.State = "copying since " + kernel.Moment{At: m.LastUpdate, Layout: kernel.LayoutStamp}.Words()
 	if err := r.Mirrors.SetMirrorState(ctx, name, MirrorImport, m.State, "", m.LastUpdate); err != nil {
@@ -1573,17 +1576,17 @@ func (r *Registrar) imported(ctx context.Context, name string, m Mirror) (kube.C
 
 // adminAuth reads the site admin's login from OpenBao; the caller holds it
 // for one run and never logs it.
-func adminAuth(ctx context.Context, openBao SecretReader) (AdminAuth, error) {
+func adminAuth(ctx context.Context, openBao SecretReader) (forge.AdminAuth, error) {
 	if openBao == nil {
-		return AdminAuth{}, errors.New("the Forgejo admin's login: no OpenBao client")
+		return forge.AdminAuth{}, errors.New("the Forgejo admin's login: no OpenBao client")
 	}
 	kv, err := openBao.KV(ctx, AdminSecret)
 	if err != nil {
-		return AdminAuth{}, fmt.Errorf("the Forgejo admin's login: %w", err)
+		return forge.AdminAuth{}, fmt.Errorf("the Forgejo admin's login: %w", err)
 	}
-	a := AdminAuth{User: kv["username"], Password: kv["password"]}
+	a := forge.AdminAuth{User: kv["username"], Password: kv["password"]}
 	if a.User == "" || a.Password == "" {
-		return AdminAuth{}, fmt.Errorf("the Forgejo admin's login: %s lacks username or password", AdminSecret)
+		return forge.AdminAuth{}, fmt.Errorf("the Forgejo admin's login: %s lacks username or password", AdminSecret)
 	}
 	return a, nil
 }
@@ -1600,7 +1603,7 @@ func (r *Registrar) stored(ctx context.Context, name string) (kernel.Project, er
 // and the workflow-run events once the server is Forgejo 17 or later. A
 // server whose version cannot be read leaves the subscription as it is:
 // the hook at hooks[i] keeps its events, a new hook gets today's list.
-func (r *Registrar) hookEvents(ctx context.Context, hooks []Hook, i int) []string {
+func (r *Registrar) hookEvents(ctx context.Context, hooks []forge.Hook, i int) []string {
 	major, err := r.Forgejo.MajorVersion(ctx)
 	switch {
 	case err != nil:

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -35,7 +36,7 @@ type DelegationStore interface {
 // DelegationDeps is what DelegationHandler files a card with.
 type DelegationDeps struct {
 	Store     DelegationStore
-	Forgejo   *Forgejo
+	Forgejo   *forge.Forgejo
 	Workflows Workflows
 	Timeline  *Timeline
 	Budget    func() policy.Budget
@@ -162,7 +163,7 @@ func DelegationBody(parent kernel.Task, brief string) string {
 // fileDelegation files the child of brief b on the direct track: the
 // issue and the row (FileTask), the dependency on the parent, then its
 // workflow, which waits in waiting-deps until the parent is done.
-func fileDelegation(ctx context.Context, d DelegationDeps, p kernel.Project, parent kernel.Task, b BriefText) (kernel.Task, IssueRef, error) {
+func fileDelegation(ctx context.Context, d DelegationDeps, p kernel.Project, parent kernel.Task, b BriefText) (kernel.Task, forge.IssueRef, error) {
 	b.Body = DelegationBody(parent, b.Body)
 	t, err := fileEntry(p, kernel.Task{
 		ID: kernel.NewTaskID(), Priority: parent.Priority, RiskClass: "standard", BudgetEUR: policy.CardBudget(d.Budget(), p.Budget, policy.TrackDirect, 0),
@@ -170,14 +171,14 @@ func fileDelegation(ctx context.Context, d DelegationDeps, p kernel.Project, par
 		Rung: RungCheap, Author: parent.Author, AuthorWriter: true,
 	})
 	if err != nil {
-		return kernel.Task{}, IssueRef{}, err
+		return kernel.Task{}, forge.IssueRef{}, err
 	}
 	t, ref, err := FileTask(ctx, d.Store, d.Forgejo, p.Repo(), b, nil, t)
 	if err != nil {
-		return kernel.Task{}, IssueRef{}, err
+		return kernel.Task{}, forge.IssueRef{}, err
 	}
 	if err := d.Store.AddTaskDeps(ctx, t.ID, []string{parent.ID}); err != nil {
-		return kernel.Task{}, IssueRef{}, err
+		return kernel.Task{}, forge.IssueRef{}, err
 	}
 	if parent.IssueNumber > 0 {
 		if err := d.Forgejo.AddIssueDependency(ctx, p.Repo(), ref.Number, parent.IssueNumber); err != nil {

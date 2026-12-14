@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -350,23 +351,23 @@ func (r *session) wipFailureFresh(ctx context.Context, t kernel.Task, s sessionS
 // the session's end push among them, is not replaced. It answers the
 // commit it landed and the files it holds.
 func (r *session) pushWip(ctx context.Context, t kernel.Task, s sessionSpec, commit, bundle string) (string, wipParts, error) {
-	own, err := bareRepo(ctx)
+	own, err := forge.BareRepo(ctx)
 	if err != nil {
 		return "", wipParts{}, err
 	}
 	defer os.RemoveAll(own) // #nosec G104 -- a temporary scratch repository
-	login := basicLogin(r.forgejo.BotUser, r.forgejo.BotPassword)
+	login := forge.BasicLogin(r.forgejo.BotUser, r.forgejo.BotPassword)
 	fork, branch := r.repoURL(r.forgejo.Fork(s.repo)), taskBranch(t)
 	// every git call here reads what the sandbox or an earlier push put on
 	// a branch: each runs under the address-space cap, with its output capped
-	lim := func(maxOut int, stdin io.Reader) gitLimits {
-		return gitLimits{stdin: stdin, maxOut: maxOut, addressSpace: wipGitMemory}
+	lim := func(maxOut int, stdin io.Reader) forge.GitLimits {
+		return forge.GitLimits{Stdin: stdin, MaxOut: maxOut, AddressSpace: wipGitMemory}
 	}
 	run := func(env []string, args ...string) (string, error) {
-		return gitRun(ctx, own, "", env, lim(wipGitOutput, nil), args...)
+		return forge.GitRun(ctx, own, "", env, lim(wipGitOutput, nil), args...)
 	}
 	fetch := func(remote, ref string) error {
-		_, err := gitRun(ctx, own, login, nil, lim(wipGitOutput, nil), "fetch", "-q", remote, "+"+ref+":"+ref)
+		_, err := forge.GitRun(ctx, own, login, nil, lim(wipGitOutput, nil), "fetch", "-q", remote, "+"+ref+":"+ref)
 		return err
 	}
 	tip := ""
@@ -384,7 +385,7 @@ func (r *session) pushWip(ctx context.Context, t kernel.Task, s sessionSpec, com
 		// a first push: the fork has no task branch yet, and main is the
 		// start. A fork Forgejo answers "not found" for is an access refusal,
 		// no first push
-		if err := fetch(r.repoURL(s.repo), prBase); err != nil {
+		if err := fetch(r.repoURL(s.repo), kernel.MainBranch); err != nil {
 			return "", wipParts{}, fmt.Errorf("the fork holds no task branch and main cannot be fetched: %w", err)
 		}
 	default:
@@ -427,7 +428,7 @@ func (r *session) pushWip(ctx context.Context, t kernel.Task, s sessionSpec, com
 			return "", wipParts{}, fmt.Errorf("the bundle builds on commit %s, which neither the task branch nor main holds: nothing is pushed", id)
 		}
 	}
-	if _, err := gitRun(ctx, own, "", nil, lim(wipGitOutput, io.NewSectionReader(f, int64(len(hdr)+2), size-int64(len(hdr)+2))), "index-pack", "--strict", "--fix-thin", "--stdin"); err != nil {
+	if _, err := forge.GitRun(ctx, own, "", nil, lim(wipGitOutput, io.NewSectionReader(f, int64(len(hdr)+2), size-int64(len(hdr)+2))), "index-pack", "--strict", "--fix-thin", "--stdin"); err != nil {
 		return "", wipParts{}, fmt.Errorf("index the shipped bundle: %w", err)
 	}
 	if _, err := run(nil, "rev-parse", "--verify", "--quiet", commit+"^{commit}"); err != nil {
@@ -447,7 +448,7 @@ func (r *session) pushWip(ctx context.Context, t kernel.Task, s sessionSpec, com
 	if tip != "" {
 		// the first push fetched main as its start; a later one reads it
 		// for the parts, which are information, never a reason to refuse
-		_ = fetch(r.repoURL(s.repo), prBase)
+		_ = fetch(r.repoURL(s.repo), kernel.MainBranch)
 		if tipTree, err := run(nil, "rev-parse", tip+"^{tree}"); err == nil && tipTree == tree {
 			// the branch holds this tree: an earlier push landed it
 			return tip, listWipParts(g, own, s.startRef, tip), nil
@@ -474,7 +475,7 @@ func (r *session) pushWip(ctx context.Context, t kernel.Task, s sessionSpec, com
 	if err := RefusePinChange(g, s.pins, own, s.startRef, "", head); err != nil {
 		return "", wipParts{}, err
 	}
-	if _, err := gitRun(ctx, own, login, nil, lim(wipGitOutput, nil), "push", "-q", "--force-with-lease=refs/heads/"+branch+":"+tip, fork, head+":refs/heads/"+branch); err != nil {
+	if _, err := forge.GitRun(ctx, own, login, nil, lim(wipGitOutput, nil), "push", "-q", "--force-with-lease=refs/heads/"+branch+":"+tip, fork, head+":refs/heads/"+branch); err != nil {
 		if strings.Contains(err.Error(), "(stale info)") {
 			return "", wipParts{}, fmt.Errorf("%w: %w", errWipLease, err)
 		}
@@ -489,7 +490,7 @@ func (r *session) pushWip(ctx context.Context, t kernel.Task, s sessionSpec, com
 // unread, never an error.
 func listWipParts(g PushGit, own, start, head string) wipParts {
 	from := start
-	if mb, err := g.Git(own, "merge-base", prBase, head); err == nil && mb != "" {
+	if mb, err := g.Git(own, "merge-base", kernel.MainBranch, head); err == nil && mb != "" {
 		from = mb
 	}
 	out, err := g.Git(own, "diff", "--numstat", "-z", "-M", from, head)
@@ -558,7 +559,7 @@ const (
 	// wipGitMemory is the address space any git call on shipped bytes may
 	// map. The container holds 512 MiB: factoryd's own peak (121 MiB
 	// observed), the 16 MiB body, one capped child at a time in the whole
-	// process (gitRun's slot), and the GitHub exports' git, which is not
+	// process (GitRun's slot), and the GitHub exports' git, which is not
 	// capped: an export reads the factory's own repositories (a fetch of a
 	// 186 MiB repository peaked at 100 MiB). 121 + 16 + 192 + 100 =
 	// 429 MiB. The largest legitimate child measured was 45 MiB: a
@@ -573,19 +574,19 @@ const (
 // their sizes from their headers, and holds each to wipMaxObject
 // (wipMaxTree for a directory) and the sum to wipMaxTotal. A list or a
 // size output past its cap is itself too large.
-func checkShippedSize(ctx context.Context, own, commit, start string, lim func(int, io.Reader) gitLimits) error {
+func checkShippedSize(ctx context.Context, own, commit, start string, lim func(int, io.Reader) forge.GitLimits) error {
 	tooLarge := func(why string) error {
 		return fmt.Errorf("the shipped work is too large (%s)", why)
 	}
-	list, err := gitRun(ctx, own, "", nil, lim(wipListOutput, nil), "rev-list", "--objects", "--no-object-names", commit, "^"+start)
-	if errors.Is(err, errGitOutput) {
+	list, err := forge.GitRun(ctx, own, "", nil, lim(wipListOutput, nil), "rev-list", "--objects", "--no-object-names", commit, "^"+start)
+	if errors.Is(err, forge.ErrGitOutput) {
 		return tooLarge("more than 100,000 new objects")
 	}
 	if err != nil {
 		return err
 	}
-	sizes, err := gitRun(ctx, own, "", nil, lim(wipListOutput, strings.NewReader(list+"\n")), "cat-file", "--batch-check=%(objecttype) %(objectsize)")
-	if errors.Is(err, errGitOutput) {
+	sizes, err := forge.GitRun(ctx, own, "", nil, lim(wipListOutput, strings.NewReader(list+"\n")), "cat-file", "--batch-check=%(objecttype) %(objectsize)")
+	if errors.Is(err, forge.ErrGitOutput) {
 		return tooLarge("more than 100,000 new objects")
 	}
 	if err != nil {
@@ -607,8 +608,8 @@ func checkShippedSize(ctx context.Context, own, commit, start string, lim func(i
 		return tooLarge(fmt.Sprintf("%d bytes of new objects", total))
 	}
 	// the tree as checked out: one object can stand for many paths
-	files, err := gitRun(ctx, own, "", nil, lim(wipTreeOutput, nil), "ls-tree", "-r", "-l", "-z", commit)
-	if errors.Is(err, errGitOutput) {
+	files, err := forge.GitRun(ctx, own, "", nil, lim(wipTreeOutput, nil), "ls-tree", "-r", "-l", "-z", commit)
+	if errors.Is(err, forge.ErrGitOutput) {
 		return tooLarge("a tree listing past its bound")
 	}
 	if err != nil {
@@ -663,7 +664,7 @@ func bundleCommit(header []byte) string {
 // branch, a pull request head — under the address-space cap and with its
 // output capped.
 func gitCapped(ctx context.Context, dir, login string, args ...string) (string, error) {
-	return gitRun(ctx, dir, login, nil, gitLimits{maxOut: wipGitOutput, addressSpace: wipGitMemory}, args...)
+	return forge.GitRun(ctx, dir, login, nil, forge.GitLimits{MaxOut: wipGitOutput, AddressSpace: wipGitMemory}, args...)
 }
 
 // rulesGit is the push rules' git (PushGit) over factoryd's own: the
@@ -673,14 +674,14 @@ type rulesGit struct{ ctx context.Context }
 
 // rulesLimits caps the rules' calls on shipped objects: memory, and an
 // output that fails rather than reads cut off.
-var rulesLimits = gitLimits{maxOut: wipRulesOutput, addressSpace: wipGitMemory}
+var rulesLimits = forge.GitLimits{MaxOut: wipRulesOutput, AddressSpace: wipGitMemory}
 
 func (g rulesGit) Git(dir string, args ...string) (string, error) {
-	return gitRun(g.ctx, dir, "", nil, rulesLimits, args...)
+	return forge.GitRun(g.ctx, dir, "", nil, rulesLimits, args...)
 }
 
 func (g rulesGit) RunGit(dir string, env []string, args ...string) (string, error) {
-	return gitRun(g.ctx, dir, "", env, rulesLimits, args...)
+	return forge.GitRun(g.ctx, dir, "", env, rulesLimits, args...)
 }
 
 // wipIdentity and wipMessage are the identity and message of every
@@ -701,5 +702,5 @@ const wipEmail = "factory-wip@factory.local"
 // synchronize alike (its SKIP_WORKFLOW_STRINGS): no gate judges an interim
 // commit, so its checks would be spent for nothing.
 func wipMessage(t kernel.Task, s sessionSpec) string {
-	return Attribution{Role: "agent", Task: t.ID, Session: s.id, Human: t.Author}.Message("factory task " + t.ID + ": work in progress [skip ci]")
+	return forge.Attribution{Role: "agent", Task: t.ID, Session: s.id, Human: t.Author}.Message("factory task " + t.ID + ": work in progress [skip ci]")
 }

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
@@ -169,7 +170,7 @@ func (r *gates) auditConfirmations(ctx context.Context, taskID string) (map[stri
 // concurrency summary of the whole diff. An answer without a verdict is a
 // finding, and a refused or failed call one for its reason that names its
 // parts; the parts' findings keep the first maxJoinedFindings. A diff the
-// card cannot pay for, or past maxDiffRead, is one finding and no call.
+// card cannot pay for, or past MaxDiffRead, is one finding and no call.
 // The findings go to the card and the timeline, never to the
 // pull request, which the agent reads. The findings a person confirmed
 // (audit-confirm) hold no verdict: the audit reads their steps off the
@@ -215,7 +216,7 @@ func (r *gates) GateAudit(ctx context.Context, taskID string, pr PullRequest, co
 		res.MovedTo = st.HeadSHA
 		return r.recordAudit(ctx, t, pr, commit, round, gates.Beside, res, redact.New())
 	}
-	if errors.Is(err, ErrDiffTooLong) {
+	if errors.Is(err, forge.ErrDiffTooLong) {
 		noVerdict("the audit did not run: " + err.Error())
 		return r.recordAudit(ctx, t, pr, commit, round, gates.Beside, res, redact.New())
 	}

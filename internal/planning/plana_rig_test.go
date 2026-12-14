@@ -97,7 +97,7 @@ func (w *world) newPlanTaskBy(author string, writer bool) planned {
 			w.t.Fatal(err)
 		}
 	}
-	if _, err := w.fj.EnsureProjectLabels(context.Background(), "linkshort", "linkshort", w.version.Processes["spec"].Tracks); err != nil {
+	if _, err := w.fj.EnsureLabels(context.Background(), "linkshort", "linkshort", factoryd.ProjectIssueLabels(w.version.Processes["spec"].Tracks)); err != nil {
 		w.t.Fatal(err)
 	}
 	id := "t-plan"

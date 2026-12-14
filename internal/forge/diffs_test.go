@@ -7,7 +7,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 )
 
@@ -135,13 +135,13 @@ func TestPullRequestFileDiffsPastEightMiBIsDiffTooLong(t *testing.T) {
 		set(diffOf("a.go", tc.size))
 		files, err := c.PullRequestFileDiffs(ctx, "sf", "repo", 7)
 		switch {
-		case tc.long && (err != factoryd.ErrDiffTooLong || files != nil):
+		case tc.long && (err != forge.ErrDiffTooLong || files != nil):
 			t.Fatalf("%s: %d files, %v; want ErrDiffTooLong", tc.name, len(files), err)
 		case !tc.long && (err != nil || len(files) != 1 || len(files[0].Text) != tc.size):
 			t.Fatalf("%s: %d files, %v", tc.name, len(files), err)
 		}
 	}
-	if want := "the diff is longer than 8 MiB, the most factoryd reads: review the change yourself, or replan the card"; factoryd.ErrDiffTooLong.Error() != want {
-		t.Fatalf("message %q", factoryd.ErrDiffTooLong)
+	if want := "the diff is longer than 8 MiB, the most factoryd reads: review the change yourself, or replan the card"; forge.ErrDiffTooLong.Error() != want {
+		t.Fatalf("message %q", forge.ErrDiffTooLong)
 	}
 }

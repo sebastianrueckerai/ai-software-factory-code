@@ -14,6 +14,7 @@ import (
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/workflow"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
@@ -215,12 +216,14 @@ const followJudgeTimeout = rolloutCap + rolloutSettle + followJudgeSlack
 
 // followWaitTimeout is the timeout of the checks' read and of the merge:
 // the checks' wait, the merge's and 5 minutes.
-func followWaitTimeout() time.Duration { return landChecksBound + mergeWaitBound + 5*time.Minute }
+func followWaitTimeout() time.Duration {
+	return forge.LandChecksBound + forge.MergeWaitBound + 5*time.Minute
+}
 
 // followReturnTimeout is the return's timeout: its revert's checks and
 // merge, its rollout and the slack.
 func followReturnTimeout() time.Duration {
-	return landChecksBound + mergeWaitBound + rolloutCap + followJudgeSlack
+	return forge.LandChecksBound + forge.MergeWaitBound + rolloutCap + followJudgeSlack
 }
 
 func followOptions(bound, heartbeat time.Duration) workflow.ActivityOptions {
@@ -276,7 +279,7 @@ func (r *upkeep) FollowChecks(ctx context.Context, in FollowMoveInput) (FollowVe
 	if why := headVet(in.Head)(pr); why != "" {
 		return FollowVerdict{Why: why}, nil
 	}
-	if why := r.forgejo.awaitChecks(ctx, repo, pr.HeadSHA); why != "" {
+	if why := r.forgejo.AwaitChecks(ctx, repo, pr.HeadSHA); why != "" {
 		return FollowVerdict{Why: why}, nil
 	}
 	r.followStep(ctx, repo, in, "the checks of pull request head "+textutil.ShortSHA(pr.HeadSHA)+" are green.")
@@ -290,7 +293,7 @@ func (r *upkeep) FollowLand(ctx context.Context, in FollowMoveInput) (FollowLand
 	if err != nil {
 		return FollowLanded{}, err
 	}
-	why := r.forgejo.LandPullRequest(ctx, repo, in.PR, Attribution{Role: "follow"}, "Follow the lists: part "+in.Part, headVet(in.Head))
+	why := r.forgejo.LandPullRequest(ctx, repo, in.PR, forge.Attribution{Role: "follow"}, "Follow the lists: part "+in.Part, headVet(in.Head))
 	pr, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, in.PR)
 	switch {
 	case err != nil:
@@ -379,7 +382,7 @@ func (r *upkeep) followNamespaces(ctx context.Context, in FollowMoveInput) []str
 // and post on the newer head alone.
 func (r *upkeep) followCommits(ctx context.Context, repo kernel.Repo, commit string) []string {
 	out := []string{commit}
-	head, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, prBase)
+	head, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, kernel.MainBranch)
 	if err != nil || head == commit {
 		return out
 	}

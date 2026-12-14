@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/openbao"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -106,8 +107,8 @@ func registerMain(args []string) {
 	}
 }
 
-func newForgejo() *factoryd.Forgejo {
-	return &factoryd.Forgejo{
+func newForgejo() *forge.Forgejo {
+	return &forge.Forgejo{
 		BaseURL:       daemonURL("FORGEJO_URL"),
 		PublicURL:     daemonURL("FORGEJO_PUBLIC_URL"),
 		BotUser:       env("FORGEJO_BOT_USER", "factory-agent"),
@@ -130,7 +131,7 @@ func newForgejo() *factoryd.Forgejo {
 // organisation.
 func projectsUser() string { return env("FORGEJO_PROJECTS_USER", "factory-projects") }
 
-func newRegistrar(store *factoryd.PGStore, forgejo *factoryd.Forgejo, kc factoryd.ProjectKube, tree func() policy.Tree, webhookSecret string) *factoryd.Registrar {
+func newRegistrar(store *factoryd.PGStore, forgejo *forge.Forgejo, kc factoryd.ProjectKube, tree func() policy.Tree, webhookSecret string) *factoryd.Registrar {
 	return &factoryd.Registrar{Forgejo: forgejo, Kube: kc, Store: store, Mirrors: store, Policy: tree,
 		WebhookURL:       daemonURL("FACTORYD_WEBHOOK_URL"),
 		WebhookSecret:    webhookSecret,
@@ -140,7 +141,7 @@ func newRegistrar(store *factoryd.PGStore, forgejo *factoryd.Forgejo, kc factory
 			return kube.ScanHostKey(ctx, daemonURL("FORGEJO_SSH_ADDR"), 10*time.Second)
 		},
 		ProjectsUser: projectsUser(),
-		GitHub: &factoryd.GitHub{API: "https://api.github.com", Git: "https://github.com",
+		GitHub: &forge.GitHub{API: "https://api.github.com", Git: "https://github.com",
 			Forgejo: daemonURL("FORGEJO_URL")},
 		OpenBao: &openbao.Client{BaseURL: daemonURL("OPENBAO_URL"), AuthRole: "factoryd",
 			TokenFile: openbao.TokenPath, HTTP: &http.Client{Timeout: 15 * time.Second}}}

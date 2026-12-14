@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
@@ -19,7 +20,7 @@ const BranchRetention = 30 * 24 * time.Hour
 // of plans that closed (plan_closed) as long ago. Finish keeps the branch
 // of a card whose work never merged. One project's error does not stop the
 // others.
-func (r *forge) SweepBranches(ctx context.Context, now time.Time) error {
+func (r *forgeRun) SweepBranches(ctx context.Context, now time.Time) error {
 	var errs []error
 	for name, p := range r.cfg.Policy().Tree.Projects {
 		if err := r.sweepProjectBranches(ctx, p.Repository, now); err != nil {
@@ -29,13 +30,13 @@ func (r *forge) SweepBranches(ctx context.Context, now time.Time) error {
 	return errors.Join(errs...)
 }
 
-func (r *forge) sweepProjectBranches(ctx context.Context, repository string, now time.Time) error {
+func (r *forgeRun) sweepProjectBranches(ctx context.Context, repository string, now time.Time) error {
 	repo, err := kernel.SplitRepo(repository)
 	if err != nil {
 		return err
 	}
 	fork := r.forgejo.Fork(repo)
-	branches, err := GetPages[struct{ Name string }](ctx, r.forgejo.call, fmt.Sprintf("/api/v1/repos/%s/%s/branches?", fork.Owner, fork.Name))
+	branches, err := forge.GetPages[struct{ Name string }](ctx, r.forgejo.Call, fmt.Sprintf("/api/v1/repos/%s/%s/branches?", fork.Owner, fork.Name))
 	if errors.Is(err, kernel.ErrNotFound) {
 		return nil
 	}
@@ -62,7 +63,7 @@ func (r *forge) sweepProjectBranches(ctx context.Context, repository string, now
 // branchOutlived tells whether fork branch name has outlived
 // BranchRetention: a card's factory/<id> since the card ended, a plan's
 // salvage/<plan> since the plan closed.
-func (r *forge) branchOutlived(ctx context.Context, name string, now time.Time) (bool, error) {
+func (r *forgeRun) branchOutlived(ctx context.Context, name string, now time.Time) (bool, error) {
 	if plan, salvage := strings.CutPrefix(name, "salvage/"); salvage {
 		at, closed, err := r.store.PlanClosed(ctx, plan)
 		return closed && now.Sub(at) >= BranchRetention, err

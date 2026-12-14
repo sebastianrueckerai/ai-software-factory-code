@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
@@ -346,11 +347,11 @@ func (r *Registry) get(ctx context.Context, path string, auth func(*http.Request
 		return nil, fmt.Errorf("registry GET %s: %w", path, err)
 	}
 	defer res.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(res.Body, maxForgejoAnswer+1))
+	body, err := io.ReadAll(io.LimitReader(res.Body, forge.MaxForgejoAnswer+1))
 	if err != nil {
 		return nil, fmt.Errorf("registry GET %s: %w", path, err)
 	}
-	if len(body) > maxForgejoAnswer {
+	if len(body) > forge.MaxForgejoAnswer {
 		return nil, fmt.Errorf("registry GET %s: the answer is longer than 1 MiB", path)
 	}
 	if res.StatusCode == http.StatusNotFound {

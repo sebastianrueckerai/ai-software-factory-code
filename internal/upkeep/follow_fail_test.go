@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -70,7 +71,7 @@ func followConflictingMove(t *testing.T) (*followRig, factoryd.FollowMoveInput) 
 	t.Helper()
 	r, in := followOpened(t, followBehind())
 	r.statuses(followFluxRed, followFluxGreen)
-	r.whenMerged(func(factoryd.PullRequestRef) {
+	r.whenMerged(func(forge.PullRequestRef) {
 		r.fj.Commit(followRepo, "main", "someone else", map[string]string{followLitellm: "someone else's\n"})
 	})
 	r.report(in.Head, followStatus{followCheck, "success", ""})
@@ -93,7 +94,7 @@ func TestAMoveWhoseMergeIsRevertedAndRedOnItsPushCheckNamesTheRunAndTheCheck(t *
 	r.statuses(
 		append(append([]followStatus{}, followFluxGreen...), followStatus{followPush, "failure", "the store's copy of a line or a bootstrap line by its digest"}),
 		append(append([]followStatus{}, followFluxGreen...), followStatus{followPush, "success", ""}))
-	r.whenMerged(func(pr factoryd.PullRequestRef) {
+	r.whenMerged(func(pr forge.PullRequestRef) {
 		status, index := "failure", int64(12)
 		if pr.Number != 1 {
 			status, index = "success", 13

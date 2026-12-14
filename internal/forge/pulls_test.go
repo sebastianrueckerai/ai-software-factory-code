@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
@@ -27,7 +27,7 @@ func TestPullRequestOpensAndReadsBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := factoryd.PullRequestRef{Number: 1, Title: "Add b", URL: "https://git.example/sf/r/pulls/1", Head: "factory/t1", HeadRepo: "sf/r",
+	want := forge.PullRequestRef{Number: 1, Title: "Add b", URL: "https://git.example/sf/r/pulls/1", Head: "factory/t1", HeadRepo: "sf/r",
 		HeadSHA: head, State: "open", Base: "main", Mergeable: true, MergeBase: f.Branch("sf/r", "main"), Body: "Closes #3"}
 	if pr.Number != 1 || pr.Title != want.Title || pr.Head != want.Head || pr.HeadRepo != want.HeadRepo || pr.HeadSHA != head ||
 		pr.State != "open" || pr.Base != "main" || pr.Body != "Closes #3" {
@@ -257,7 +257,7 @@ func TestPullRequestFromAForkAndItsMergeFacts(t *testing.T) {
 	if pr.HeadRepo != fork.String() || pr.Head != "factory/t1" {
 		t.Fatalf("created %+v, want head repo %s", pr, fork)
 	}
-	if err := c.MergePullRequestAsBot(ctx, "sf", "r", pr.Number, pr.HeadSHA, factoryd.Attribution{Role: "merge"}, "merge it"); err != nil {
+	if err := c.MergePullRequestAsBot(ctx, "sf", "r", pr.Number, pr.HeadSHA, forge.Attribution{Role: "merge"}, "merge it"); err != nil {
 		t.Fatal(err)
 	}
 	s, err := c.PullRequestState(ctx, "sf", "r", pr.Number)
@@ -367,8 +367,8 @@ func TestPullRequestFilesAnswerPreviousNamesAndLines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	slices.SortFunc(files, func(a, b factoryd.PRFile) int { return strings.Compare(a.Filename, b.Filename) })
-	want := []factoryd.PRFile{{Filename: "ci.yml", PreviousFilename: ".forgejo/workflows/ci.yml", Additions: 1, Deletions: 1}, {Filename: "k8s/x.yaml", Additions: 1}}
+	slices.SortFunc(files, func(a, b forge.PRFile) int { return strings.Compare(a.Filename, b.Filename) })
+	want := []forge.PRFile{{Filename: "ci.yml", PreviousFilename: ".forgejo/workflows/ci.yml", Additions: 1, Deletions: 1}, {Filename: "k8s/x.yaml", Additions: 1}}
 	if !slices.Equal(files, want) {
 		t.Fatalf("files = %+v, want %+v", files, want)
 	}

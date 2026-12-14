@@ -15,6 +15,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
@@ -96,7 +97,7 @@ type world struct {
 	t       *testing.T
 	pg      *factoryd.PGStore
 	f       *forgetest.Forgejo
-	fj      *factoryd.Forgejo
+	fj      *forge.Forgejo
 	objects *objects.S3
 	kube    *kubetest.Server
 	kubeC   *kube.InClusterKube
@@ -138,7 +139,7 @@ func newWorld(t *testing.T) *world {
 	w.f.AddRepo(repo, map[string]string{"README.md": "hi\n", "main.go": "package main\n"})
 	w.f.Grant(repo, w.f.BotUser, "write")
 	w.f.Grant(repo, "factory-projects", "write")
-	w.fj = &factoryd.Forgejo{BaseURL: w.f.URL, PublicURL: "https://git.example", BotUser: w.f.BotUser, BotPassword: w.f.BotPassword, ProjectsToken: projectToken}
+	w.fj = &forge.Forgejo{BaseURL: w.f.URL, PublicURL: "https://git.example", BotUser: w.f.BotUser, BotPassword: w.f.BotPassword, ProjectsToken: projectToken}
 
 	w.kube = kubetest.New(t)
 	old := kube.SaDirForTest(w.kube.Dir)

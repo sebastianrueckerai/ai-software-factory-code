@@ -25,6 +25,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -601,7 +602,7 @@ var agentSources = []agentSource{
 		return b.briefed(n, status, factoryd.SourceGitHubSync, 3*time.Hour, factoryd.GitHubSyncCard("acme/app", "abc1234def5678901234", "sebastian", 3))
 	}, factoryd.BriefFacts{Name: "acme/app"}},
 	{factoryd.SourceSchemaCopy, func(b *builder, n int64, status string) kernel.Task {
-		return b.briefed(n, status, factoryd.SourceSchemaCopy, 3*time.Hour, factoryd.SchemaCopyCard(factoryd.PullRequestRef{Number: 2071,
+		return b.briefed(n, status, factoryd.SourceSchemaCopy, 3*time.Hour, factoryd.SchemaCopyCard(forge.PullRequestRef{Number: 2071,
 			URL: "https://git.example/sf/infra/pulls/2071"}, "sf/infra", "ea6d0655f05a", []string{"factory/schema/policy.schema.json"},
 			"Forgejo still reported pull request #2071 as not mergeable after 10s"))
 	}, factoryd.BriefFacts{Name: "sf/infra"}},
@@ -664,8 +665,8 @@ var fiveXX = factoryd.SigNozAlert{Fingerprint: "5xx-factoryd-factory", StartsAt:
 // rollSummary is roll 50f5db9's text: two images that change, two commits.
 func rollSummary() string {
 	refs := map[string]string{"factoryd": "git.example/sf/factory-gateway@sha256:9a1f0c7e", "gateway": "git.example/sf/factory-gateway@sha256:9a1f0c7e"}
-	return factoryd.RollSummary(factoryd.ActionRun{ID: 3391, CommitSHA: "50f5db9e2a9f63d1b0c58e7a2f4d9c31a6b8e054"}, rollChanges, refs,
-		[]factoryd.ComparedCommit{{SHA: "50f5db9e2a9f", Subject: "The digest reads provider_limit"}, {SHA: "4d03448cf237", Subject: "The floor case asks the printed price"}},
+	return factoryd.RollSummary(forge.ActionRun{ID: 3391, CommitSHA: "50f5db9e2a9f63d1b0c58e7a2f4d9c31a6b8e054"}, rollChanges, refs,
+		[]forge.ComparedCommit{{SHA: "50f5db9e2a9f", Subject: "The digest reads provider_limit"}, {SHA: "4d03448cf237", Subject: "The floor case asks the printed price"}},
 		[]factoryd.RollPR{{Number: 2085, Title: "The three faults end to end", Read: true}}, nil)
 }
 

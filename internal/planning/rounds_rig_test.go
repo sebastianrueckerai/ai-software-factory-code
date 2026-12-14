@@ -84,7 +84,7 @@ func roundsStart(t *testing.T, before func(*world)) *world {
 		SHA: "abc123", IssueNumber: 1, Author: "alice", AuthorWriter: true, RequiredCapabilities: []string{"planner"}, BudgetEUR: 5,
 		Objective: "Link shortener\n\nBuild a link shortener."})
 	w.f.AddIssue(repo, "alice", "Link shortener", "Build a link shortener.")
-	if _, err := w.fj.EnsureProjectLabels(context.Background(), "linkshort", "linkshort", policy.Tracks{}); err != nil {
+	if _, err := w.fj.EnsureLabels(context.Background(), "linkshort", "linkshort", factoryd.ProjectIssueLabels(policy.Tracks{})); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.objects.Put(context.Background(), "sessions/t-plan/timeline.jsonl", nil); err != nil {

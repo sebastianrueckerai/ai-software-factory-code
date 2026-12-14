@@ -28,6 +28,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/procgroup"
 )
 
 // The repro pod is factoryd's GateReproduction: an init container in
@@ -526,9 +527,8 @@ func runBounded(dir string, env []string, timeout time.Duration, late, name stri
 	out := &tailBuffer{max: maxReproOutput}
 	cmd := exec.CommandContext(ctx, name, args...) // #nosec G204 -- the task's reproduction command or a proof's check test, run on purpose in the agent-less sandbox
 	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = dir, env, out, out
-	// its own process group, killed whole at the timeout
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	procgroup.Own(cmd)
+	cmd.Cancel = func() error { return procgroup.Kill(cmd) }
 	cmd.WaitDelay = 5 * time.Second
 	err := cmd.Run()
 	var exit *exec.ExitError

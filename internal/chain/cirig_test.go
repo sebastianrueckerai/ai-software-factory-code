@@ -21,6 +21,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/hcloud"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/hcloudtest"
@@ -54,7 +55,7 @@ type ciRig struct {
 	kube    *kube.InClusterKube
 	kubeOut *ciFaults
 	fj      *forgetest.Forgejo
-	forgejo *factoryd.Forgejo
+	forgejo *forge.Forgejo
 	fjOut   *ciFaults
 	cloud   *hcloudtest.Cloud
 	hc      *hcloud.Client
@@ -105,7 +106,7 @@ func newCIRig(t *testing.T) *ciRig {
 	r.fj.AddToken(ciCodeToken, "ci-code")
 	r.fj.Grant(ciCode, "ci-code", "admin")
 	r.fjOut = &ciFaults{next: noKeepAlive(http.DefaultTransport)}
-	r.forgejo = &factoryd.Forgejo{BaseURL: r.fj.URL, HTTP: &http.Client{Transport: r.fjOut}}
+	r.forgejo = &forge.Forgejo{BaseURL: r.fj.URL, HTTP: &http.Client{Transport: r.fjOut}}
 
 	r.cloud = hcloudtest.New(t)
 	r.hc = &hcloud.Client{Token: hcloudtest.Token, BaseURL: r.cloud.URL, HTTP: &http.Client{Transport: noKeepAlive(http.DefaultTransport)}}

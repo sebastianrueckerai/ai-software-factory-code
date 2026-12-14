@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
@@ -39,7 +40,7 @@ import (
 type Intake struct {
 	unknownEvents sync.Map
 	Store         Store
-	Forgejo       *Forgejo
+	Forgejo       *forge.Forgejo
 	Workflows     Workflows
 	BotUser       string // factory-agent: its own issues/comments never spawn tasks or events
 	Secret        string // HMAC-SHA256 webhook secret, shared with Forgejo's webhook config
@@ -222,47 +223,30 @@ func validWebhookSignature(secret string, body []byte, signature string) bool {
 	return subtle.ConstantTimeCompare([]byte(signature), []byte(want)) == 1
 }
 
-type webhookUser struct {
-	UserName string `json:"login"`
-}
-
-type webhookLabel struct {
-	Name string `json:"name"`
-}
-
 type webhookRepository struct {
 	FullName      string `json:"full_name"`
 	DefaultBranch string `json:"default_branch"`
 }
 
-type webhookIssue struct {
-	Index     int64          `json:"number"`
-	Title     string         `json:"title"`
-	Body      string         `json:"body"`
-	Poster    webhookUser    `json:"user"`
-	Labels    []webhookLabel `json:"labels"`
-	CreatedAt time.Time      `json:"created_at"`
-}
-
 type issuesPayload struct {
-	Action     string            `json:"action"`
-	Issue      webhookIssue      `json:"issue"`
-	Repository webhookRepository `json:"repository"`
-	Sender     webhookUser       `json:"sender"`
+	Action     string             `json:"action"`
+	Issue      forge.WebhookIssue `json:"issue"`
+	Repository webhookRepository  `json:"repository"`
+	Sender     forge.WebhookUser  `json:"sender"`
 }
 
 type webhookComment struct {
-	ID     int64       `json:"id"`
-	Poster webhookUser `json:"user"`
-	Body   string      `json:"body"`
+	ID     int64             `json:"id"`
+	Poster forge.WebhookUser `json:"user"`
+	Body   string            `json:"body"`
 }
 
 type issueCommentPayload struct {
-	Action     string            `json:"action"`
-	Issue      webhookIssue      `json:"issue"`
-	Comment    webhookComment    `json:"comment"`
-	Repository webhookRepository `json:"repository"`
-	IsPull     bool              `json:"is_pull"`
+	Action     string             `json:"action"`
+	Issue      forge.WebhookIssue `json:"issue"`
+	Comment    webhookComment     `json:"comment"`
+	Repository webhookRepository  `json:"repository"`
+	IsPull     bool               `json:"is_pull"`
 }
 
 type prBranchInfo struct {
@@ -290,11 +274,11 @@ type pullRequestPayload struct {
 	Action      string             `json:"action"`
 	PullRequest webhookPullRequest `json:"pull_request"`
 	Repository  webhookRepository  `json:"repository"`
-	Sender      webhookUser        `json:"sender"`
+	Sender      forge.WebhookUser  `json:"sender"`
 	Review      *reviewPayload     `json:"review"`
 }
 
-func labelNames(labels []webhookLabel) []string {
+func labelNames(labels []forge.WebhookLabel) []string {
 	names := make([]string, len(labels))
 	for i, l := range labels {
 		names[i] = l.Name
@@ -477,7 +461,7 @@ func ReproQuestion(title, poster, reason string) HumanQuestion {
 func workflowPath(p string) bool {
 	clean := path.Clean(p)
 	top, _, _ := strings.Cut(clean, "/")
-	_, ok := WorkflowDir(top)
+	_, ok := kernel.WorkflowDir(top)
 	return ok
 }
 
@@ -817,7 +801,7 @@ func healFactoryClose(ctx context.Context, store interface {
 	InsertIntakeEvent(context.Context, IntakeEvent) (int64, error)
 	IntakeEvents(context.Context, string) ([]IntakeEvent, error)
 	ConfirmFactoryClose(context.Context, string, int64) error
-}, forgejo *Forgejo, row IntakeEvent, settles func(error) bool) error {
+}, forgejo *forge.Forgejo, row IntakeEvent, settles func(error) bool) error {
 	t, ok, err := store.Task(ctx, row.TaskID)
 	if err != nil {
 		return err
@@ -872,7 +856,7 @@ func outsiderLabels(names []string) []string {
 // it. An issue the bot filed with no task linked is ignored.
 // defaultBranch is the repository's when the caller knows it (a webhook
 // payload), else read. via names the path in the log.
-func (in *Intake) intakeIssue(ctx context.Context, via, repo, defaultBranch string, issue webhookIssue, sender string) error {
+func (in *Intake) intakeIssue(ctx context.Context, via, repo, defaultBranch string, issue forge.WebhookIssue, sender string) error {
 	p, ok, err := in.Store.ProjectByRepository(ctx, repo)
 	if err != nil {
 		return fmt.Errorf("project of %s: %w", repo, err)
@@ -1060,7 +1044,7 @@ func (in *Intake) intakeIssue(ctx context.Context, via, repo, defaultBranch stri
 	}
 	log.Printf("%s: issue #%d on %s by %s: %s task %s", via, issue.Index, repo, poster, track, task.ID)
 	in.Timeline.recordEvent(ctx, task.ID, EventCardCreated, map[string]any{"by": poster, "issue": issue.Index, "track": track, "budget_eur": task.BudgetEUR})
-	mirrorTaskState(ctx, in.Forgejo, task, task.Status)
+	forge.MirrorTaskState(ctx, in.Forgejo, task, task.Status)
 	if task.Status == "queued" {
 		return in.Workflows.Start(ctx, task.ID)
 	}
@@ -1096,7 +1080,7 @@ func (in *Intake) humanLaneWithoutAgents(ctx context.Context, t kernel.Task) (mo
 		return moved, err
 	}
 	log.Printf("intake: task %s: project %s is on agents none: queued task moved to the human lane", t.ID, p.Name)
-	mirrorTaskState(ctx, in.Forgejo, t, t.Status)
+	forge.MirrorTaskState(ctx, in.Forgejo, t, t.Status)
 	return true, nil
 }
 
@@ -1164,9 +1148,9 @@ func mechanicalSource(source string) bool {
 // issue filed for it, best effort.
 func FileTask(ctx context.Context, store interface {
 	CreateTask(ctx context.Context, t kernel.Task) error
-}, forgejo *Forgejo, repo kernel.Repo, b BriefText, labels []string, t kernel.Task) (kernel.Task, IssueRef, error) {
+}, forgejo *forge.Forgejo, repo kernel.Repo, b BriefText, labels []string, t kernel.Task) (kernel.Task, forge.IssueRef, error) {
 	if t.Kind == "human" {
-		return kernel.Task{}, IssueRef{}, fmt.Errorf("task %s is a human card: FileHumanCard files it with its ask", t.ID)
+		return kernel.Task{}, forge.IssueRef{}, fmt.Errorf("task %s is a human card: FileHumanCard files it with its ask", t.ID)
 	}
 	return fileOnIssue(ctx, forgejo, repo, b, labels, t, 0, func(t kernel.Task) (kernel.Task, error) { return t, store.CreateTask(ctx, t) })
 }
@@ -1181,25 +1165,25 @@ func FileTask(ctx context.Context, store interface {
 // A card of t's id that stands already refuses the filing by name, and the
 // issue filed or taken on for it is closed with a comment naming that card.
 // The card takes the ask's moments its objective names.
-func FileHumanCard(ctx context.Context, store humanCardStore, forgejo *Forgejo, repo kernel.Repo, b BriefText, labels []string, t kernel.Task, ask HumanAsk) (kernel.Task, IssueRef, error) {
+func FileHumanCard(ctx context.Context, store humanCardStore, forgejo *forge.Forgejo, repo kernel.Repo, b BriefText, labels []string, t kernel.Task, ask HumanAsk) (kernel.Task, forge.IssueRef, error) {
 	t.Kind, t.Status = "human", HumanCardStatus(t.Source)
 	for _, m := range ask.Q.Moments {
 		t.Moments.Say(m.At, m.Layout)
 	}
 	if t.Status == "waiting-agent" {
 		if err := admitFiling(ctx, forgejo, repo, &t, b); err != nil {
-			return kernel.Task{}, IssueRef{}, err
+			return kernel.Task{}, forge.IssueRef{}, err
 		}
 		t.Repository, ask.Labels = repo.String(), labels
 		got, created, err := store.CreateHumanCard(ctx, t, ask)
 		if err == nil && !created {
 			err = fmt.Errorf("card %s stands already (%s), so this second filing of it is refused: its case asks", cardName(got), got.Status)
 		}
-		return got, IssueRef{}, err
+		return got, forge.IssueRef{}, err
 	}
 	reuse, err := strandedIssue(ctx, store, forgejo, repo, b.Title)
 	if err != nil {
-		return kernel.Task{}, IssueRef{}, err
+		return kernel.Task{}, forge.IssueRef{}, err
 	}
 	return fileOnIssue(ctx, forgejo, repo, b, labels, t, reuse, func(t kernel.Task) (kernel.Task, error) {
 		got, created, err := store.CreateHumanCard(ctx, t, ask)
@@ -1213,7 +1197,7 @@ func FileHumanCard(ctx context.Context, store humanCardStore, forgejo *Forgejo, 
 // strandedIssue is the number of the bot's open issue of title on repo
 // that no task row holds, 0 for none. An issue a task holds is that
 // card's, such as an earlier routine run's still open.
-func strandedIssue(ctx context.Context, store humanCardStore, forgejo *Forgejo, repo kernel.Repo, title string) (int64, error) {
+func strandedIssue(ctx context.Context, store humanCardStore, forgejo *forge.Forgejo, repo kernel.Repo, title string) (int64, error) {
 	open, more, err := forgejo.SearchOpenIssues(ctx, repo.Owner, repo.Name, title)
 	if err != nil {
 		return 0, fmt.Errorf("search %s's open issues for a stranded one titled %q: %w; the card is not filed, so file it again", repo, title, err)
@@ -1230,7 +1214,7 @@ func strandedIssue(ctx context.Context, store humanCardStore, forgejo *Forgejo, 
 		}
 	}
 	if number == 0 && more {
-		log.Printf("the search of %s for %q read %d issues in its first %d pages without the exact title; a new issue is filed", repo, title, len(open), searchPages)
+		log.Printf("the search of %s for %q read %d issues in its first %d pages without the exact title; a new issue is filed", repo, title, len(open), forge.SearchPages)
 	}
 	return number, nil
 }
@@ -1239,7 +1223,7 @@ func strandedIssue(ctx context.Context, store humanCardStore, forgejo *Forgejo, 
 // issue: when issue is not the card's own, it says so there in words and
 // closes it, the card keeping its issue; an issue the card holds is left
 // as it is.
-func cardStands(ctx context.Context, forgejo *Forgejo, repo kernel.Repo, got kernel.Task, issue int64) error {
+func cardStands(ctx context.Context, forgejo *forge.Forgejo, repo kernel.Repo, got kernel.Task, issue int64) error {
 	if got.IssueNumber == issue {
 		return fmt.Errorf("card %s stands already (#%d, %s), so this second filing of it is refused: the card's ask is on #%d",
 			got.ID, got.IssueNumber, got.Status, got.IssueNumber)
@@ -1265,15 +1249,15 @@ func cardStands(ctx context.Context, forgejo *Forgejo, repo kernel.Repo, got ker
 // row store refuses closes the issue
 // filed for it, best effort, unless t is a human card: its issue stays open
 // for the retry to take on, and a human closes what no retry takes.
-func fileOnIssue(ctx context.Context, forgejo *Forgejo, repo kernel.Repo, b BriefText, labels []string, t kernel.Task, reuse int64, store func(kernel.Task) (kernel.Task, error)) (kernel.Task, IssueRef, error) {
+func fileOnIssue(ctx context.Context, forgejo *forge.Forgejo, repo kernel.Repo, b BriefText, labels []string, t kernel.Task, reuse int64, store func(kernel.Task) (kernel.Task, error)) (kernel.Task, forge.IssueRef, error) {
 	if err := admitFiling(ctx, forgejo, repo, &t, b); err != nil {
-		return kernel.Task{}, IssueRef{}, err
+		return kernel.Task{}, forge.IssueRef{}, err
 	}
-	ref := IssueRef{Number: reuse}
+	ref := forge.IssueRef{Number: reuse}
 	if reuse == 0 {
 		var err error
 		if ref, err = forgejo.CreateIssue(ctx, repo.Owner, repo.Name, b.Title, IssueText(b)); err != nil {
-			return kernel.Task{}, IssueRef{}, fmt.Errorf("create issue: %w", err)
+			return kernel.Task{}, forge.IssueRef{}, fmt.Errorf("create issue: %w", err)
 		}
 	}
 	if err := forgejo.ReplaceIssueLabels(ctx, repo.Owner, repo.Name, ref.Number, append(slices.Clone(labels), "state/"+t.Status)); err != nil {
@@ -1287,7 +1271,7 @@ func fileOnIssue(ctx context.Context, forgejo *Forgejo, repo kernel.Repo, b Brie
 				log.Printf("task %s: issue #%d of %s stands without its card: close it: %v", t.ID, ref.Number, repo, cerr)
 			}
 		}
-		return kernel.Task{}, IssueRef{}, err
+		return kernel.Task{}, forge.IssueRef{}, err
 	}
 	return got, ref, nil
 }
@@ -1296,7 +1280,7 @@ func fileOnIssue(ctx context.Context, forgejo *Forgejo, repo kernel.Repo, b Brie
 // the writer's try ctx carries; a card filed without an objective takes
 // the brief's title and text. The card keeps the moments its objective
 // names.
-func admitFiling(ctx context.Context, forgejo *Forgejo, repo kernel.Repo, t *kernel.Task, b BriefText) error {
+func admitFiling(ctx context.Context, forgejo *forge.Forgejo, repo kernel.Repo, t *kernel.Task, b BriefText) error {
 	try, writer := writerTry(ctx)
 	var refs RefResolver
 	if writer {
@@ -1317,14 +1301,14 @@ func admitFiling(ctx context.Context, forgejo *Forgejo, repo kernel.Repo, t *ker
 // HealPass). tl records the card's events.
 func FileAgentTask(ctx context.Context, store interface {
 	CreateTask(ctx context.Context, t kernel.Task) error
-}, forgejo *Forgejo, workflows Workflows, tl *Timeline, p kernel.Project, b BriefText, labels []string, t kernel.Task) (kernel.Task, IssueRef, error) {
+}, forgejo *forge.Forgejo, workflows Workflows, tl *Timeline, p kernel.Project, b BriefText, labels []string, t kernel.Task) (kernel.Task, forge.IssueRef, error) {
 	t, err := fileEntry(p, t)
 	if err != nil {
-		return kernel.Task{}, IssueRef{}, err
+		return kernel.Task{}, forge.IssueRef{}, err
 	}
 	t, ref, err := FileTask(ctx, store, forgejo, p.Repo(), b, labels, t)
 	if err != nil {
-		return kernel.Task{}, IssueRef{}, err
+		return kernel.Task{}, forge.IssueRef{}, err
 	}
 	if !IsUnbound(t) {
 		tl.recordEvent(ctx, t.ID, EventCardCreated, map[string]any{"by": cmp.Or(t.Author, forgejo.BotUser), "issue": ref.Number, "track": t.Track, "budget_eur": t.BudgetEUR})
@@ -1354,16 +1338,16 @@ func FileFactoryPRTask(ctx context.Context, store interface {
 	CreateTask(ctx context.Context, t kernel.Task) error
 	CreateHumanCard(ctx context.Context, t kernel.Task, ask HumanAsk) (kernel.Task, bool, error)
 	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
-}, forgejo *Forgejo, workflows Workflows, tl *Timeline, budget policy.Budget, p kernel.Project, b BriefText, labels []string, t kernel.Task, prNumber int64, refusal string) (kernel.Task, IssueRef, error) {
+}, forgejo *forge.Forgejo, workflows Workflows, tl *Timeline, budget policy.Budget, p kernel.Project, b BriefText, labels []string, t kernel.Task, prNumber int64, refusal string) (kernel.Task, forge.IssueRef, error) {
 	if prNumber == 0 {
-		return kernel.Task{}, IssueRef{}, fmt.Errorf("a %s card needs its pull request", t.Source)
+		return kernel.Task{}, forge.IssueRef{}, fmt.Errorf("a %s card needs its pull request", t.Source)
 	}
 	t.PRNumber = prNumber
 	if p.Agents == policy.AgentsNone {
 		t.Kind, t.RiskClass, t.Author = "human", "standard", cmp.Or(t.Author, forgejo.BotUser)
 		url := fmt.Sprintf("%s/%s/pulls/%d", forgejo.PublicURL, p.Repository, prNumber)
 		t, number, err := fileHumanTask(ctx, store, forgejo, tl, p.Repo(), FactoryPRQuestion(b, prNumber, url, refusal), labels, t, "")
-		return t, IssueRef{Number: number}, err
+		return t, forge.IssueRef{Number: number}, err
 	}
 	t.BudgetEUR = policy.CardBudget(budget, p.Budget, policy.TrackDirect, 0)
 	return FileAgentTask(ctx, store, forgejo, workflows, tl, p, b, labels, t)
@@ -1584,7 +1568,7 @@ func (in *Intake) finishHumanTask(ctx context.Context, t kernel.Task, final, why
 		in.Timeline.RecordRow(ctx, t.ID, settle.Kind, settle.Actor, settle.Via, settle.Detail)
 	}
 	countHumanEnd(ctx, in.Metrics, in.Store, t, final)
-	mirrorTaskState(ctx, in.Forgejo, t, final)
+	forge.MirrorTaskState(ctx, in.Forgejo, t, final)
 	taskEnded(ctx, in.Timeline, in.Store, in.Forgejo, in.Workflows, t, final, why)
 	return nil
 }
@@ -1852,14 +1836,14 @@ func (in *Intake) handleIssueComment(ctx context.Context, body []byte, eventType
 	if err != nil || !ok {
 		return err
 	}
-	return in.recordComment(ctx, t, p.IsPull, p.Issue.Index, IssueComment{ID: p.Comment.ID, Author: p.Comment.Poster.UserName, Body: p.Comment.Body}, delivery)
+	return in.recordComment(ctx, t, p.IsPull, p.Issue.Index, forge.IssueComment{ID: p.Comment.ID, Author: p.Comment.Poster.UserName, Body: p.Comment.Body}, delivery)
 }
 
 // recordComment records comment c on task t's issue (onPR false) or pull
 // request number and signals it to the workflow when its author is
 // trusted: an issue comment may answer an escalation, a pull request
 // comment asks for changes.
-func (in *Intake) recordComment(ctx context.Context, t kernel.Task, onPR bool, number int64, c IssueComment, delivery string) error {
+func (in *Intake) recordComment(ctx context.Context, t kernel.Task, onPR bool, number int64, c forge.IssueComment, delivery string) error {
 	kind := "issue_comment"
 	if onPR {
 		kind = "pull_request_comment"
@@ -1901,7 +1885,7 @@ func (in *Intake) recordComment(ctx context.Context, t kernel.Task, onPR bool, n
 // every comment does. The console stored the answer before it commented and
 // signalled the workflow itself: the comment is recorded as signalled, no
 // change request.
-func (in *Intake) planAnswer(ctx context.Context, t kernel.Task, c IssueComment) (bool, error) {
+func (in *Intake) planAnswer(ctx context.Context, t kernel.Task, c forge.IssueComment) (bool, error) {
 	var idx int
 	if _, err := fmt.Sscanf(c.Body, "Answer %d:", &idx); err != nil || t.Track != policy.TrackPlan || idx < 1 {
 		return false, nil
@@ -2221,7 +2205,7 @@ func (in *Intake) Resync(ctx context.Context, t kernel.Task) error {
 func (in *Intake) healPRClosed(ctx context.Context, t kernel.Task, repo kernel.Repo) error {
 	closer, _, err := in.Forgejo.IssueClosedBy(ctx, repo.Owner, repo.Name, t.PRNumber)
 	switch {
-	case err != nil && !errors.Is(err, errNoCloser):
+	case err != nil && !errors.Is(err, forge.ErrNoCloser):
 		return fmt.Errorf("pull request closer: %w", err)
 	case err == nil && closer == in.BotUser:
 		return nil
@@ -2272,7 +2256,7 @@ func (in *Intake) resyncComments(ctx context.Context, t kernel.Task, onPR bool, 
 // recorded reason and the state/refused label that keeps the heal pass
 // off it (see refusedStale). A comment already on the issue (a crash
 // before the record) is not posted again.
-func (in *Intake) refused(ctx context.Context, via string, repo kernel.Repo, issue webhookIssue, r *Refusal) error {
+func (in *Intake) refused(ctx context.Context, via string, repo kernel.Repo, issue forge.WebhookIssue, r *Refusal) error {
 	in.refuseMu.Lock()
 	defer in.refuseMu.Unlock()
 	full := repo.String()
@@ -2287,7 +2271,7 @@ func (in *Intake) refused(ctx context.Context, via string, repo kernel.Repo, iss
 		if err != nil {
 			return err
 		}
-		if !slices.ContainsFunc(comments, func(c IssueComment) bool {
+		if !slices.ContainsFunc(comments, func(c forge.IssueComment) bool {
 			return c.Author == in.BotUser && strings.HasSuffix(c.Body, marker)
 		}) {
 			if _, err := in.Forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, issue.Index, text+"\n\n"+marker); err != nil {
@@ -2308,7 +2292,7 @@ func (in *Intake) refused(ctx context.Context, via string, repo kernel.Repo, iss
 // refusedStale tells whether the heal pass takes up issue, which carries
 // state/refused, again: its text changed since its last refusal (a lost
 // edit webhook), or that refusal is a day old.
-func (in *Intake) refusedStale(ctx context.Context, repo string, issue webhookIssue) (bool, error) {
+func (in *Intake) refusedStale(ctx context.Context, repo string, issue forge.WebhookIssue) (bool, error) {
 	have, err := in.Store.IntakeRefusals(ctx, repo, issue.Index)
 	if err != nil || len(have) == 0 {
 		return true, err

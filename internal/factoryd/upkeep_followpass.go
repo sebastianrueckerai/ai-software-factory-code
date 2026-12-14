@@ -1,17 +1,13 @@
 package factoryd
 
 import (
-	"archive/tar"
 	"bytes"
-	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
-	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,6 +15,7 @@ import (
 
 	pins "github.com/sebastianrueckerai/ai-software-factory-code"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/follow"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -71,37 +68,6 @@ func followBranch(part string, changes map[string][]byte, attempt int) string {
 	return b
 }
 
-// TreeFiles is every file of ref's tree in repo, by path, read from the
-// repository's archive.
-func (f *Forgejo) TreeFiles(ctx context.Context, repo kernel.Repo, ref string) (map[string][]byte, error) {
-	body, err := f.doLimit(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/archive/%s.tar.gz", repo.Owner, repo.Name, ref), nil, http.StatusOK, f.callAuth(), 256<<20, 5*time.Minute)
-	if err != nil {
-		return nil, err
-	}
-	zr, err := gzip.NewReader(bytes.NewReader(body))
-	if err != nil {
-		return nil, fmt.Errorf("the archive of %s at %s: %w", repo, ref, err)
-	}
-	files := map[string][]byte{}
-	tr := tar.NewReader(zr)
-	for {
-		h, err := tr.Next()
-		if errors.Is(err, io.EOF) {
-			return files, nil
-		}
-		if err != nil {
-			return nil, fmt.Errorf("the archive of %s at %s: %w", repo, ref, err)
-		}
-		if h.Typeflag != tar.TypeReg {
-			continue
-		}
-		_, name, _ := strings.Cut(h.Name, "/")
-		if files[name], err = io.ReadAll(tr); err != nil {
-			return nil, fmt.Errorf("the archive of %s at %s: %w", repo, ref, err)
-		}
-	}
-}
-
 // followPass is a run of a pull-request routine of pass follow: one move of
 // the project's parts to the upstream lists, a program's work that starts
 // no session. It answers the run's outcome and its report line. A run ends
@@ -137,7 +103,7 @@ func (r *upkeep) followPass(ctx context.Context, p kernel.Project, rt policy.Rou
 		}
 		behind++
 		branch := followBranch(res.Part.Name, res.Changes, 1)
-		pr, err := r.forgejo.FindPullRequestByHead(ctx, repo.Owner, repo.Name, prBase, r.forgejo.Fork(repo), branch)
+		pr, err := r.forgejo.FindPullRequestByHead(ctx, repo.Owner, repo.Name, kernel.MainBranch, r.forgejo.Fork(repo), branch)
 		if err != nil {
 			return "", "", err
 		}
@@ -197,7 +163,7 @@ func (s storeReader) FileCopy(f pins.File) ([]byte, error) {
 // followBehind runs the follow program over main's tree as the bot.
 func (r *upkeep) followBehind(ctx context.Context, p kernel.Project) (mainTree, error) {
 	repo := p.Repo()
-	head, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, prBase)
+	head, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, kernel.MainBranch)
 	if err != nil {
 		return mainTree{}, fmt.Errorf("main's head: %w", err)
 	}
@@ -311,7 +277,7 @@ func movesText(moves []follow.Move) []string {
 // startMove carries part res of project p to its pull request, unless
 // adopt names the open one of an attempt that stopped before its workflow
 // started, and starts the workflow that moves it on.
-func (r *upkeep) startMove(ctx context.Context, p kernel.Project, rt policy.Routine, run int, res follow.Result, branch string, adopt *PullRequestRef) (FollowMoveInput, error) {
+func (r *upkeep) startMove(ctx context.Context, p kernel.Project, rt policy.Routine, run int, res follow.Result, branch string, adopt *forge.PullRequestRef) (FollowMoveInput, error) {
 	repo, fork := p.Repo(), r.forgejo.Fork(p.Repo())
 	in := FollowMoveInput{Project: p.Name, Routine: rt.Name, Run: run, Part: res.Part.Name, Lane: res.Part.Lane, Notes: res.Part.Notes, After: res.Part.After}
 	in.Moves = movesText(res.Moves)
@@ -327,17 +293,17 @@ func (r *upkeep) startMove(ctx context.Context, p kernel.Project, rt policy.Rout
 		if err := r.forgejo.SyncFork(ctx, fork); err != nil {
 			return in, err
 		}
-		changes, err := fileChanges(ctx, r.forgejo, fork, prBase, res.Changes, nil)
+		changes, err := fileChanges(ctx, r.forgejo, fork, kernel.MainBranch, res.Changes, nil)
 		if err != nil {
 			return in, err
 		}
 		title := "Follow the lists: part " + res.Part.Name
-		head, err := r.forgejo.CommitFiles(ctx, fork.Owner, fork.Name, prBase, branch, Attribution{Role: "follow"}, title, changes)
+		head, err := r.forgejo.CommitFiles(ctx, fork.Owner, fork.Name, kernel.MainBranch, branch, forge.Attribution{Role: "follow"}, title, changes)
 		if err != nil {
 			return in, err
 		}
 		in.Head = head
-		pr, err := r.forgejo.CreatePullRequest(ctx, repo.Owner, repo.Name, fork.Owner+":"+branch, prBase, title, followBody(in))
+		pr, err := r.forgejo.CreatePullRequest(ctx, repo.Owner, repo.Name, fork.Owner+":"+branch, kernel.MainBranch, title, followBody(in))
 		if err != nil {
 			return in, errors.Join(err, r.forgejo.DeleteBranch(context.WithoutCancel(ctx), fork.Owner, fork.Name, branch))
 		}
@@ -367,7 +333,7 @@ func followBody(in FollowMoveInput) string {
 // adoptable refuses an open pull request of an attempt whose head is not what
 // the program writes for the target: its files are not exactly the changes,
 // or a file differs in a byte. Such a head was pushed by someone else.
-func (r *upkeep) adoptable(ctx context.Context, repo, fork kernel.Repo, pr *PullRequestRef, changes map[string][]byte) error {
+func (r *upkeep) adoptable(ctx context.Context, repo, fork kernel.Repo, pr *forge.PullRequestRef, changes map[string][]byte) error {
 	files, err := r.forgejo.PullRequestFiles(ctx, repo.Owner, repo.Name, pr.Number)
 	if err != nil {
 		return err
@@ -394,8 +360,8 @@ func (r *upkeep) adoptable(ctx context.Context, repo, fork kernel.Repo, pr *Pull
 
 // headVet refuses a pull request whose head is not the commit the pass
 // pushed: a push to the branch after the checks ran would ride in with them.
-func headVet(want string) func(PullRequestRef) string {
-	return func(pr PullRequestRef) string {
+func headVet(want string) func(forge.PullRequestRef) string {
+	return func(pr forge.PullRequestRef) string {
 		if pr.HeadSHA != want {
 			return fmt.Sprintf("the head of pull request #%d is %s, and the pass pushed %s: a push since then is not checked", pr.Number, textutil.ShortSHA(pr.HeadSHA), textutil.ShortSHA(want))
 		}

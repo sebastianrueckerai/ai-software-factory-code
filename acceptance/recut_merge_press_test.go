@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	tlog "go.temporal.io/sdk/log"
@@ -146,7 +147,7 @@ func recutRig(t *testing.T, fj *recutForgejo) (*factoryd.Runner, *factoryd.PGSto
 	}))
 	t.Cleanup(litellm.Close)
 	objects := &stubObjects{data: map[string][]byte{}}
-	forge := &factoryd.Forgejo{BaseURL: fj.server(t).URL, BotUser: "factory-agent", BotPassword: "bot-pw",
+	forge := &forge.Forgejo{BaseURL: fj.server(t).URL, BotUser: "factory-agent", BotPassword: "bot-pw",
 		Seeded: map[string]string{policy.SecretMerge: "9a8b7c6d5e4f30211203f4e5d6c7b8a998877665"}}
 	v := acceptancePolicyVersion()
 	cfg := factoryd.RunnerConfig{

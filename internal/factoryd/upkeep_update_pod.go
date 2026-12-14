@@ -233,7 +233,7 @@ func updatePath(p string) error {
 	if !insideRepo(p) {
 		return fmt.Errorf("the update changed %q, which is no path inside the repository", p)
 	}
-	for _, dir := range WorkflowDirs {
+	for _, dir := range kernel.WorkflowDirs {
 		if strings.HasPrefix(p, dir+"/") {
 			return fmt.Errorf("the update changed %s under %s/, which no update changes: the apply command leaves %s/ as it is", p, dir, dir)
 		}

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 )
 
 // rtMergedPull lands files on main as a merged pull request of the bot and
@@ -16,7 +17,7 @@ func (w *rtWorld) rtMergedPull(title string, files map[string]string) int64 {
 	branch := "b-" + strings.ReplaceAll(strings.ToLower(title), " ", "-")
 	w.f.Commit(rtCode, branch, title, files)
 	is := w.f.AddPull(rtCode, "", branch, "main", w.f.BotUser, title)
-	if err := w.fj.MergePullRequestAsBot(context.Background(), "sf", "ai-software-factory-code", is.Number, w.f.Branch(rtCode, branch), factoryd.Attribution{}, title); err != nil {
+	if err := w.fj.MergePullRequestAsBot(context.Background(), "sf", "ai-software-factory-code", is.Number, w.f.Branch(rtCode, branch), forge.Attribution{}, title); err != nil {
 		w.t.Fatal(err)
 	}
 	return is.Number

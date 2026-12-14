@@ -17,6 +17,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -60,7 +61,7 @@ func walkHunks(text string, fn func(kind byte, line int, s string)) {
 
 // cheats are the named shapes of a diff that skips, removes or excludes a
 // Go test, at most maxCheats, each a finding for the agent.
-func cheats(files []fileDiff) []string {
+func cheats(files []forge.FileDiff) []string {
 	var out []string
 	added := map[string]bool{}
 	type removal struct {
@@ -177,7 +178,7 @@ func lostTests(base, head map[string]string) []string {
 // unchanged. A directory the head holds no test file in loses none. A
 // changed test file past Forgejo's answer bound is named instead of
 // compared; an unchanged one holds the same tests at both ends.
-func (r *gates) lostTestsAt(ctx context.Context, repo kernel.Repo, base, head string, files []fileDiff) ([]string, error) {
+func (r *gates) lostTestsAt(ctx context.Context, repo kernel.Repo, base, head string, files []forge.FileDiff) ([]string, error) {
 	was, is := map[string]string{}, map[string]string{}
 	unread := map[string]string{}
 	// read is test file p at ref into into; false past the read bound
@@ -189,7 +190,7 @@ func (r *gates) lostTestsAt(ctx context.Context, repo kernel.Repo, base, head st
 		switch {
 		case errors.Is(err, kernel.ErrNotFound):
 			return true, nil
-		case errors.Is(err, ErrAnswerTooLong):
+		case errors.Is(err, forge.ErrAnswerTooLong):
 			return false, nil
 		case err != nil:
 			return false, fmt.Errorf("read %s at %s: %w", p, textutil.ShortSHA(ref), err)
@@ -208,7 +209,7 @@ func (r *gates) lostTestsAt(ctx context.Context, repo kernel.Repo, base, head st
 				return nil, err
 			}
 			if !ok {
-				unread[at.p] = fmt.Sprintf("%s at %s is past the %d MiB a read takes: compare its tests in the diff", at.p, textutil.ShortSHA(at.ref), maxForgejoAnswer>>20)
+				unread[at.p] = fmt.Sprintf("%s at %s is past the %d MiB a read takes: compare its tests in the diff", at.p, textutil.ShortSHA(at.ref), forge.MaxForgejoAnswer>>20)
 				delete(was, old)
 			}
 		}

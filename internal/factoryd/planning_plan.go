@@ -12,7 +12,6 @@ import (
 	"io"
 	"log"
 	"maps"
-	"net/http"
 	"path"
 	"reflect"
 	"regexp"
@@ -25,6 +24,7 @@ import (
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -980,7 +980,7 @@ func cardFindings(c PlanCard, limits policy.Limits) []string {
 		}
 	}
 	if slices.ContainsFunc(c.Directories, workflowPath) && !workflowOnly(c.Directories) {
-		add("directories mix workflow paths (%s) with others: put the workflow paths in a card of their own, which a human does", strings.Join(WorkflowDirs, ", "))
+		add("directories mix workflow paths (%s) with others: put the workflow paths in a card of their own, which a human does", strings.Join(kernel.WorkflowDirs, ", "))
 	}
 	lines := make([]string, len(c.Acceptance))
 	for i, it := range c.Acceptance {
@@ -2987,7 +2987,7 @@ func (r *planning) RunPlan(ctx context.Context, taskID, model string, pin int64,
 	extra.room, extra.added, extra.remaining, extra.posterInfo, extra.answerComments = room, added, remaining, info, comments
 	head := t.SHA
 	if head == "" {
-		if head, err = r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, prBase); err != nil {
+		if head, err = r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, kernel.MainBranch); err != nil {
 			return PlanResult{}, err
 		}
 	}
@@ -3682,7 +3682,7 @@ func (r *planning) RequestPlan(ctx context.Context, taskID string, revision int,
 		if err := r.store.TransitionTask(ctx, taskID, []string{"queued", "running"}, "waiting-human"); err != nil {
 			return PlanRef{}, terminalError("task %s is %s, cannot wait for its answers: %v", taskID, t.Status, err)
 		}
-		mirrorTaskState(ctx, r.forgejo, t, "waiting-human")
+		forge.MirrorTaskState(ctx, r.forgejo, t, "waiting-human")
 		pullQueued(ctx, r.store, r.cfg.Workflows, t.Repository)
 	}
 	return ref, nil
@@ -4062,7 +4062,7 @@ func (r *planning) planFaceComment(ctx context.Context, t kernel.Task, repo kern
 	fmt.Fprintf(&b, "Revision %d of the plan waits for the humans' answers in Needs you on the factory console.\n\n", revision)
 	for _, k := range listed {
 		question, _ := k.Facts["question"].(string)
-		fmt.Fprintf(&b, "%d. %s\n%s", index(k), FirstLine(cmp.Or(question, k.Problem)), recs[k.ID])
+		fmt.Fprintf(&b, "%d. %s\n%s", index(k), textutil.FirstLine(cmp.Or(question, k.Problem)), recs[k.ID])
 	}
 	b.WriteString("\n" + next)
 	return r.putMarked(ctx, t, repo, fmt.Sprintf("<!-- factoryd questions of plan %s revision %d -->", t.ID, revision), b.String())
@@ -4246,7 +4246,7 @@ func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.
 	fork := r.forgejo.Fork(repo)
 	cards := map[string]kernel.Task{}
 	on := map[string]Dependency{} // each key's dependency, read once
-	var all []webhookIssue
+	var all []forge.WebhookIssue
 	for i, c := range order {
 		if c.Round < p.Round {
 			row, ok := rows[c.Key]
@@ -4334,7 +4334,7 @@ func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.
 				}
 			}
 			var number int64
-			if i := slices.IndexFunc(all, func(is webhookIssue) bool {
+			if i := slices.IndexFunc(all, func(is forge.WebhookIssue) bool {
 				return is.Poster.UserName == r.forgejo.BotUser && strings.Contains(is.Body, marker)
 			}); i >= 0 {
 				number = all[i].Index
@@ -4420,7 +4420,7 @@ func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.
 			return nil, err
 		}
 		for _, d := range dependsOn(order, edges, c.Key) {
-			if dep := on[d]; dep.DeliveredBy == 0 && !dependsOnIssue(have, repo, dep.Issue) {
+			if dep := on[d]; dep.DeliveredBy == 0 && !forge.DependsOnIssue(have, repo, dep.Issue) {
 				if err := r.forgejo.AddIssueDependency(ctx, repo, child.IssueNumber, dep.Issue); err != nil {
 					return nil, err
 				}
@@ -4449,96 +4449,4 @@ func (r *planning) recordInherited(ctx context.Context, from, card kernel.Task) 
 			"sessions": u.RaisedSessions, "agent_time_s": int64(u.RaisedTime / time.Second),
 			"amount_eur": 0.0, "ceiling_eur": card.CeilingEUR})
 	}
-}
-
-// EditIssueComment replaces comment id's body.
-func (f *Forgejo) EditIssueComment(ctx context.Context, owner, repo string, id int64, body string) error {
-	payload, err := json.Marshal(map[string]any{"body": body})
-	if err != nil {
-		return err
-	}
-	_, err = f.call(ctx, http.MethodPatch, fmt.Sprintf("/api/v1/repos/%s/%s/issues/comments/%d", owner, repo, id), payload, http.StatusOK)
-	return err
-}
-
-// IssueDependency is an issue another issue depends on: its repository,
-// which Forgejo lets differ from the dependent's, its number and its state,
-// open or closed.
-type IssueDependency struct {
-	Repo   kernel.Repo
-	Number int64
-	State  string
-}
-
-// IssueDependencies are the issues issue number of owner/repo depends on
-// (Forgejo's blocking dependencies), all pages. A dependency whose answer
-// names no repository is of owner/repo.
-func (f *Forgejo) IssueDependencies(ctx context.Context, owner, repo string, number int64) ([]IssueDependency, error) {
-	deps, err := GetPages[struct {
-		Number     int64  `json:"number"`
-		State      string `json:"state"`
-		Repository struct {
-			Owner string `json:"owner"`
-			Name  string `json:"name"`
-		} `json:"repository"`
-	}](ctx, f.call, fmt.Sprintf("/api/v1/repos/%s/%s/issues/%d/dependencies?", owner, repo, number))
-	if err != nil {
-		return nil, err
-	}
-	out := make([]IssueDependency, 0, len(deps))
-	for _, d := range deps {
-		dep := IssueDependency{Repo: kernel.Repo{Owner: owner, Name: repo}, Number: d.Number, State: d.State}
-		if d.Repository.Owner != "" && d.Repository.Name != "" {
-			dep.Repo = kernel.Repo{Owner: d.Repository.Owner, Name: d.Repository.Name}
-		}
-		out = append(out, dep)
-	}
-	return out, nil
-}
-
-// dependsOnIssue tells whether deps hold issue number of repo.
-func dependsOnIssue(deps []IssueDependency, repo kernel.Repo, number int64) bool {
-	return slices.ContainsFunc(deps, func(d IssueDependency) bool { return d.Repo == repo && d.Number == number })
-}
-
-// AddIssueDependency makes issue number of repo depend on issue dependency
-// of the same repository (swagger issueCreateIssueDependencies).
-func (f *Forgejo) AddIssueDependency(ctx context.Context, repo kernel.Repo, number, dependency int64) error {
-	payload, err := json.Marshal(map[string]any{"owner": repo.Owner, "repo": repo.Name, "index": dependency})
-	if err != nil {
-		return err
-	}
-	_, err = f.call(ctx, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/issues/%d/dependencies", repo.Owner, repo.Name, number), payload, http.StatusCreated)
-	return err
-}
-
-// SetIssueDependency makes issue number of repo depend on issue
-// dependency, or with remove no longer, as the bot; an issue already as
-// asked is left alone, so a retry or a change made in Forgejo fails
-// nothing.
-func (f *Forgejo) SetIssueDependency(ctx context.Context, repo kernel.Repo, number, dependency int64, remove bool) error {
-	have, err := f.IssueDependencies(ctx, repo.Owner, repo.Name, number)
-	if err != nil {
-		return err
-	}
-	has := dependsOnIssue(have, repo, dependency)
-	switch {
-	case has && !remove, !has && remove:
-		return nil
-	case !remove:
-		return f.AddIssueDependency(ctx, repo, number, dependency)
-	}
-	return f.RemoveIssueDependency(ctx, repo, number, IssueDependency{Repo: repo, Number: dependency})
-}
-
-// RemoveIssueDependency drops issue number of repo's dependency dep, named
-// by its own repository (swagger issueRemoveIssueDependencies says 200,
-// where the add answers 201, so any 2xx).
-func (f *Forgejo) RemoveIssueDependency(ctx context.Context, repo kernel.Repo, number int64, dep IssueDependency) error {
-	payload, err := json.Marshal(map[string]any{"owner": dep.Repo.Owner, "repo": dep.Repo.Name, "index": dep.Number})
-	if err != nil {
-		return err
-	}
-	_, err = f.call(ctx, http.MethodDelete, fmt.Sprintf("/api/v1/repos/%s/%s/issues/%d/dependencies", repo.Owner, repo.Name, number), payload, anySuccess)
-	return err
 }

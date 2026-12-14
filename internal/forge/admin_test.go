@@ -8,14 +8,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
-func adminAuth(f *forgetest.Forgejo) factoryd.AdminAuth {
-	return factoryd.AdminAuth{User: f.AdminUser, Password: f.AdminPassword}
+func adminAuth(f *forgetest.Forgejo) forge.AdminAuth {
+	return forge.AdminAuth{User: f.AdminUser, Password: f.AdminPassword}
 }
 
 func TestAdminEnsureOrg(t *testing.T) {
@@ -160,7 +160,7 @@ func TestAdminEnsureUser(t *testing.T) {
 	if _, err := fg.AdminEnsureUser(ctx, a, "human"); err == nil || !strings.Contains(err.Error(), "refusing to adopt") {
 		t.Errorf("a user registration did not make: %v", err)
 	}
-	if _, err := fg.AdminEnsureUser(ctx, factoryd.AdminAuth{User: f.BotUser, Password: f.BotPassword}, "other"); !errors.Is(err, kube.ErrRefused) {
+	if _, err := fg.AdminEnsureUser(ctx, forge.AdminAuth{User: f.BotUser, Password: f.BotPassword}, "other"); !errors.Is(err, kube.ErrRefused) {
 		t.Errorf("a login that is no admin: %v", err)
 	}
 	if f.User("other") != nil {
@@ -293,10 +293,10 @@ func TestAdminMintTokenRefusals(t *testing.T) {
 	if _, err := fg.AdminMintToken(ctx, adminAuth(f), "ci-app", "t", []string{"read:repository"}, []kernel.Repo{{Owner: "acme", Name: "gone"}}); !errors.Is(err, kernel.ErrNotFound) {
 		t.Errorf("a repository that is not there: %v", err)
 	}
-	if _, err := fg.AdminMintToken(ctx, factoryd.AdminAuth{User: f.BotUser, Password: f.BotPassword}, "ci-app", "t", nil, nil); !errors.Is(err, kube.ErrRefused) {
+	if _, err := fg.AdminMintToken(ctx, forge.AdminAuth{User: f.BotUser, Password: f.BotPassword}, "ci-app", "t", nil, nil); !errors.Is(err, kube.ErrRefused) {
 		t.Errorf("a login that is no admin: %v", err)
 	}
-	if _, err := fg.AdminTokenNames(ctx, factoryd.AdminAuth{User: f.BotUser, Password: f.BotPassword}, "ci-app"); !errors.Is(err, kube.ErrRefused) {
+	if _, err := fg.AdminTokenNames(ctx, forge.AdminAuth{User: f.BotUser, Password: f.BotPassword}, "ci-app"); !errors.Is(err, kube.ErrRefused) {
 		t.Errorf("listing as no admin: %v", err)
 	}
 	f.Handle("POST /api/v1/users/{user}/tokens", func(w http.ResponseWriter, _ *http.Request) {

@@ -28,7 +28,7 @@ type chatBudget struct {
 func newChatBudget(t *testing.T) *chatBudget {
 	t.Helper()
 	s := pgStore(t)
-	f, fj := forge(t, "sf/linkshort")
+	f, fj := newForge(t, "sf/linkshort")
 	projects(t, s, "linkshort")
 	return &chatBudget{s: s, f: f, cards: &factoryd.ChatBudgetCards{Store: s, Forgejo: fj, Timeline: timeline(t, s)},
 		p: kernel.Project{Name: "linkshort", Repository: "sf/linkshort"}}

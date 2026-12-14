@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -127,37 +128,37 @@ func newImagerRig(t *testing.T, o imagerOpts) *imagerRig {
 		t.Fatal(err)
 	}
 
-	forge := forgetest.New(t)
-	forge.AddOrg("sf", forge.AdminUser)
-	forge.AddRepo(imagerInfra, main)
-	forge.AddRepo(imagerCode, map[string]string{".forgejo/workflows/project-image.yml": "name: project-image\n"})
+	fake := forgetest.New(t)
+	fake.AddOrg("sf", fake.AdminUser)
+	fake.AddRepo(imagerInfra, main)
+	fake.AddRepo(imagerCode, map[string]string{".forgejo/workflows/project-image.yml": "name: project-image\n"})
 	demo := map[string]string{"README.md": "demo\n"}
 	if o.Images != "" {
 		demo["factory/images.yaml"] = o.Images
 	}
-	forge.AddRepo(imagerDemoRepo, demo)
-	forge.AddRepo("linkshort/linkshort", map[string]string{"README.md": "linkshort\n"})
-	forge.Grant(imagerInfra, forge.BotUser, "write")
-	forge.Grant(imagerCode, forge.BotUser, "read")
-	forge.Grant("linkshort/linkshort", forge.BotUser, "read")
-	forge.Grant(imagerDemoRepo, forge.BotUser, "read")
-	forge.AddUser("config-reader", "config-reader-pw")
-	forge.AddToken("config-tok", "config-reader")
-	forge.Grant(imagerInfra, "config-reader", "read")
-	forge.AddUser("ci", "ci-pw")
-	forge.AddToken("ci-tok", "ci")
-	forge.Grant(imagerCode, "ci", "write")
+	fake.AddRepo(imagerDemoRepo, demo)
+	fake.AddRepo("linkshort/linkshort", map[string]string{"README.md": "linkshort\n"})
+	fake.Grant(imagerInfra, fake.BotUser, "write")
+	fake.Grant(imagerCode, fake.BotUser, "read")
+	fake.Grant("linkshort/linkshort", fake.BotUser, "read")
+	fake.Grant(imagerDemoRepo, fake.BotUser, "read")
+	fake.AddUser("config-reader", "config-reader-pw")
+	fake.AddToken("config-tok", "config-reader")
+	fake.Grant(imagerInfra, "config-reader", "read")
+	fake.AddUser("ci", "ci-pw")
+	fake.AddToken("ci-tok", "ci")
+	fake.Grant(imagerCode, "ci", "write")
 
 	reg := registrytest.New(t)
 	signals := &imagerSignals{}
-	r := &imagerRig{T: t, Ctx: context.Background(), Forge: forge, Registry: reg, Store: store, DB: db, Signals: signals,
+	r := &imagerRig{T: t, Ctx: context.Background(), Forge: fake, Registry: reg, Store: store, DB: db, Signals: signals,
 		Key: key, paths: map[string]bool{}}
 	for p := range main {
 		r.paths[p] = true
 	}
 	// an idle connection would keep the bubble's clock from moving
 	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
-	f := &factoryd.Forgejo{BaseURL: forge.URL, BotUser: forge.BotUser, BotPassword: forge.BotPassword, HTTP: client}
+	f := &forge.Forgejo{BaseURL: fake.URL, BotUser: fake.BotUser, BotPassword: fake.BotPassword, HTTP: client}
 	r.Imager = &factoryd.Imager{
 		Forgejo:    f,
 		Config:     &factoryd.ForgejoConfig{Forgejo: f, Token: "config-tok", Repo: kernel.Repo{Owner: "sf", Name: "ai-software-factory-infra"}, Branch: "main", Dir: "factory"},
@@ -171,7 +172,7 @@ func newImagerRig(t *testing.T, o imagerOpts) *imagerRig {
 		Ladder:     factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"}.Aliases(),
 		Now:        time.Now,
 		Workflows:  signals,
-		OpenBao:    imagerKV{"username": forge.AdminUser, "password": forge.AdminPassword},
+		OpenBao:    imagerKV{"username": fake.AdminUser, "password": fake.AdminPassword},
 	}
 	for project, c := range r.version().Projects {
 		for image, pin := range c.Images {

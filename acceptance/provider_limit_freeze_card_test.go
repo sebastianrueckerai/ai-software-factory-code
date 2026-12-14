@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 
@@ -49,7 +50,7 @@ type accFreezeForgejo struct {
 	nextNum  int64
 }
 
-func newAccFreezeForgejo(t *testing.T) (*factoryd.Forgejo, *accFreezeForgejo) {
+func newAccFreezeForgejo(t *testing.T) (*forge.Forgejo, *accFreezeForgejo) {
 	t.Helper()
 	fj := &accFreezeForgejo{labels: map[int64][]string{}, patches: map[int64]string{}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -125,7 +126,7 @@ func newAccFreezeForgejo(t *testing.T) (*factoryd.Forgejo, *accFreezeForgejo) {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	return &factoryd.Forgejo{BaseURL: srv.URL, BotUser: "factory-agent", BotPassword: "bot-pw"}, fj
+	return &forge.Forgejo{BaseURL: srv.URL, BotUser: "factory-agent", BotPassword: "bot-pw"}, fj
 }
 
 // plFreezeEvent inserts one gateway event row of the proofs' repository
@@ -153,7 +154,7 @@ func plFreezeEventAt(t *testing.T, db *sql.DB, repository string, at time.Time, 
 // Forgejo, under a policy version that runs the class big on zai and whose
 // waits.provider_limit is limit: the wait past which the class's card
 // speaks once, on the clock now.
-func plFreezeWatcher(s *factoryd.PGStore, forge *factoryd.Forgejo, limit time.Duration, now func() time.Time) *factoryd.FreezeCard {
+func plFreezeWatcher(s *factoryd.PGStore, forge *forge.Forgejo, limit time.Duration, now func() time.Time) *factoryd.FreezeCard {
 	version := policy.Version{ID: 1, Commit: "fz-1", Tree: policy.Tree{Document: policy.Document{
 		Waits:          policy.Waits{ProviderLimit: limit},
 		Classes:        map[string]policy.Class{"big": {Provider: "zai"}},

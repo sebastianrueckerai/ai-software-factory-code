@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -195,7 +196,7 @@ func contradiction(c Claim, hits []grepHit, removed bool) (evidence string, ok b
 // its claim to the next round on rv.Pending. A concerns review whose
 // every finding was dropped turns approve (turnVerdict). The claims are
 // spent either way.
-func applyClaims(rv Review, files []fileDiff, grep func(symbol string) ([]grepHit, error), settle func(Claim) (claimRun, error)) Review {
+func applyClaims(rv Review, files []forge.FileDiff, grep func(symbol string) ([]grepHit, error), settle func(Claim) (claimRun, error)) Review {
 	total, refuted := map[int]int{}, map[int]Dropped{}
 	counted := map[int]int{}
 	// note is one claim's refutation of finding: a finding bundling
@@ -228,7 +229,7 @@ func applyClaims(rv Review, files []fileDiff, grep func(symbol string) ([]grepHi
 			log.Printf("review claim %s: %v", c.Symbol, err)
 			continue
 		}
-		removed := slices.ContainsFunc(files, func(f fileDiff) bool { return removesSymbol(f.Text, c.Symbol) })
+		removed := slices.ContainsFunc(files, func(f forge.FileDiff) bool { return removesSymbol(f.Text, c.Symbol) })
 		if ev, ok := contradiction(c, hits, removed); ok {
 			counted[c.Finding]++
 			note(c.Finding, Dropped{Finding: rv.Findings[c.Finding], Kind: c.Kind, Symbol: c.Symbol, Evidence: ev})
@@ -294,7 +295,7 @@ var errNoMatch = errors.New("git grep: no matches")
 
 // grepLimits caps git grep on an agent-written tree: its output past the cap
 // fails the call, never a cut-off list.
-var grepLimits = gitLimits{maxOut: 16 << 20, addressSpace: wipGitMemory}
+var grepLimits = forge.GitLimits{MaxOut: 16 << 20, AddressSpace: wipGitMemory}
 
 // gitGrep lists the whole-word uses of symbol in each ref's tree, at most
 // maxHits a ref; a ref without a match has none, and no match in any ref
@@ -303,7 +304,7 @@ func gitGrep(ctx context.Context, dir string, refs []namedRef, symbol string) ([
 	const maxHits = 200
 	var hits []grepHit
 	for _, ref := range refs {
-		out, err := gitRun(ctx, dir, "", nil, grepLimits, "grep", "-n", "-w", "-F", "-I", "--no-color", "-e", symbol, ref.Rev, "--")
+		out, err := forge.GitRun(ctx, dir, "", nil, grepLimits, "grep", "-n", "-w", "-F", "-I", "--no-color", "-e", symbol, ref.Rev, "--")
 		if err != nil {
 			var exit *exec.ExitError
 			if errors.As(err, &exit) && exit.ExitCode() == 1 {
@@ -334,15 +335,15 @@ func gitGrep(ctx context.Context, dir string, refs []namedRef, symbol string) ([
 // 1 without a working tree, into a temporary directory and names the two
 // refs to search; with no pull request (pr 0) it fetches main alone. A
 // test substitutes it, git being no fake's. The head must still be commit.
-var CheckoutRefs = func(ctx context.Context, f *Forgejo, repo kernel.Repo, pr int64, commit string) (dir string, refs []namedRef, cleanup func(), err error) {
+var CheckoutRefs = func(ctx context.Context, f *forge.Forgejo, repo kernel.Repo, pr int64, commit string) (dir string, refs []namedRef, cleanup func(), err error) {
 	tmp, err := os.MkdirTemp("", "claims-")
 	if err != nil {
 		return "", nil, nil, err
 	}
 	cleanup = func() { os.RemoveAll(tmp) } // #nosec G104 -- best-effort cleanup of a temporary directory
-	login, src := basicLogin(f.BotUser, f.BotPassword), filepath.Join(tmp, "src")
-	_, err = gitCapped(ctx, tmp, login, "clone", "-q", "--depth=1", "--no-checkout", "--branch", prBase, f.BaseURL+"/"+repo.String()+".git", src)
-	refs = []namedRef{{"main", prBase}}
+	login, src := forge.BasicLogin(f.BotUser, f.BotPassword), filepath.Join(tmp, "src")
+	_, err = gitCapped(ctx, tmp, login, "clone", "-q", "--depth=1", "--no-checkout", "--branch", kernel.MainBranch, f.BaseURL+"/"+repo.String()+".git", src)
+	refs = []namedRef{{"main", kernel.MainBranch}}
 	if err == nil && pr > 0 {
 		_, err = gitCapped(ctx, src, login, "fetch", "-q", "--depth=1", "origin", fmt.Sprintf("refs/pull/%d/head:refs/factory/head", pr))
 		var head string
@@ -352,7 +353,7 @@ var CheckoutRefs = func(ctx context.Context, f *Forgejo, repo kernel.Repo, pr in
 		if err == nil && head != commit {
 			err = fmt.Errorf("pull request %d head is %s, not %s", pr, head, commit)
 		}
-		refs = []namedRef{{"head", "refs/factory/head"}, {"main", prBase}}
+		refs = []namedRef{{"head", "refs/factory/head"}, {"main", kernel.MainBranch}}
 	}
 	if err != nil {
 		cleanup()
@@ -367,7 +368,7 @@ var CheckoutRefs = func(ctx context.Context, f *Forgejo, repo kernel.Repo, pr in
 // a run in the task's sandbox at its ref. cache answers a claim whose
 // substance an earlier run this round settled (a carried claim's) without a
 // second run.
-func (r *gates) dropContradicted(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit string, call time.Duration, told int, rv Review, files []fileDiff, cache map[Claim]claimOutcome) Review {
+func (r *gates) dropContradicted(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit string, call time.Duration, told int, rv Review, files []forge.FileDiff, cache map[Claim]claimOutcome) Review {
 	if len(rv.Claims) == 0 {
 		return rv
 	}

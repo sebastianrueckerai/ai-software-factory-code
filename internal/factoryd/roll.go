@@ -15,6 +15,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
@@ -84,7 +85,7 @@ type RollStore interface {
 // It watches from boot on, so a roll that restarts only the gateway is
 // measured too; factoryd's own roll is measured by the factoryd it starts.
 type RollWatcher struct {
-	Forgejo             *Forgejo
+	Forgejo             *forge.Forgejo
 	Owner, Repo, Branch string
 	Token               string // reads the repository's Actions
 	Namespace           string
@@ -184,7 +185,7 @@ func (w *RollWatcher) step(ctx context.Context) error {
 // other (a human's or an agent's that touched k8s/) is looked for among
 // the closed pull requests updated last.
 func (w *RollWatcher) landed(ctx context.Context, path string, parent *string) (sha string, err error) {
-	var merged []MergedPullRequest
+	var merged []forge.MergedPullRequest
 	rolls, err := w.Store.RollTaskPRs(ctx, w.Owner+"/"+w.Repo)
 	if err != nil {
 		return "", err
@@ -195,10 +196,10 @@ func (w *RollWatcher) landed(ctx context.Context, path string, parent *string) (
 			return "", err
 		}
 		if p.Merged {
-			merged = append(merged, MergedPullRequest{Number: p.Number, MergeCommit: p.MergeCommit, HeadSHA: p.HeadSHA})
+			merged = append(merged, forge.MergedPullRequest{Number: p.Number, MergeCommit: p.MergeCommit, HeadSHA: p.HeadSHA})
 		}
 	}
-	if !slices.ContainsFunc(merged, func(p MergedPullRequest) bool { return p.HeadSHA == path }) {
+	if !slices.ContainsFunc(merged, func(p forge.MergedPullRequest) bool { return p.HeadSHA == path }) {
 		recent, err := w.Forgejo.RecentMergedPullRequests(ctx, w.Owner, w.Repo)
 		if err != nil {
 			return "", err

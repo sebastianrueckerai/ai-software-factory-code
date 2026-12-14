@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
@@ -112,7 +113,7 @@ func newRegisterRig(t *testing.T, db, file string) *registerRig {
 	delete(files, "projects/linkshort.yaml")
 	r := &registerRig{kv: &registerKV{data: map[string]string{"username": "forgejo-admin", "password": "admin-pw"}}, log: &registerLog{}, files: files, db: db}
 	r.store = pgStore(t, db, "TRUNCATE projects, policy_activations, policy_versions CASCADE")
-	var fj *factoryd.Forgejo
+	var fj *forge.Forgejo
 	r.forge, fj = newForge(t)
 	for _, bot := range []string{"factory-merge", "factory-gate", "factory-chat"} {
 		r.forge.AddUser(bot, bot+"-pw")

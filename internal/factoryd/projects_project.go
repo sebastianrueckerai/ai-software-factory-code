@@ -291,7 +291,7 @@ func findProject(ctx context.Context, s interface {
 }
 
 func (s *projectsStore) EnsureProjectRows(ctx context.Context, names []string) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, `INSERT INTO projects (name) SELECT unnest($1::text[]) ON CONFLICT DO NOTHING RETURNING name`, nonNil(names))
+	rows, err := s.db.QueryContext(ctx, `INSERT INTO projects (name) SELECT unnest($1::text[]) ON CONFLICT DO NOTHING RETURNING name`, kernel.NonNil(names))
 	if err != nil {
 		return nil, err
 	}
@@ -337,13 +337,6 @@ func (s *projectsStore) SetProjectReady(ctx context.Context, name string) error 
 func (s *projectsStore) ForgetReadToken(ctx context.Context, name, hash string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE projects SET read_token_hash = '' WHERE name = $1 AND read_token_hash = $2`, name, hash)
 	return err
-}
-
-func nonNil[T any](s []T) []T {
-	if s == nil {
-		return []T{}
-	}
-	return s
 }
 
 // ListenerYAML is what the infra commit for the project's hostnames adds

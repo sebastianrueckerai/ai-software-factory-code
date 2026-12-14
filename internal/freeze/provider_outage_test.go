@@ -43,7 +43,7 @@ func newOutage(t *testing.T) *outage {
 	s := pgStore(t)
 	exec(t, s, `TRUNCATE audit RESTART IDENTITY`)
 	projects(t, s, "acme")
-	f, fj := forge(t, "sf/acme")
+	f, fj := newForge(t, "sf/acme")
 	files, err := policy.ReadDir("../policy/testdata/tree")
 	if err != nil {
 		t.Fatal(err)

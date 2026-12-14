@@ -404,7 +404,7 @@ func (r *planning) Explore(ctx context.Context, taskID, model string, pin int64,
 	}
 	head := t.SHA
 	if head == "" {
-		if head, err = r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, prBase); err != nil {
+		if head, err = r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, kernel.MainBranch); err != nil {
 			return false, err
 		}
 	}

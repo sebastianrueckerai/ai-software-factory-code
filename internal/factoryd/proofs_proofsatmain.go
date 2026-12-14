@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -77,7 +78,7 @@ func (r *proofs) ProofsAtMain(ctx context.Context, taskID string) (ProofsAtMain,
 	if ahead, err := r.workAhead(ctx, t); ahead != "" || err != nil {
 		return ProofsAtMain{}, err
 	}
-	head, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, prBase)
+	head, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, kernel.MainBranch)
 	if err != nil {
 		return ProofsAtMain{}, err
 	}
@@ -363,10 +364,10 @@ func (r *proofs) runTests(ctx context.Context, id string) {
 	// the run of the commit it was tested as (TestedCommit)
 	var ref, head, checked string
 	if runsAtPull(home) {
-		var pr PullRequestRef
+		var pr forge.PullRequestRef
 		pr, err = r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, home.PRNumber)
 		ref, head, checked = pullRef(home.PRNumber), pr.HeadSHA, pr.HeadSHA
-	} else if head, err = r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, prBase); err == nil {
+	} else if head, err = r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, kernel.MainBranch); err == nil {
 		checked, err = r.forgejo.TestedCommit(ctx, repo, head)
 	}
 	if err != nil {

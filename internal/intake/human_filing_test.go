@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -24,7 +25,7 @@ var filingAsk = factoryd.HumanAsk{Q: factoryd.HumanQuestion{Ask: "Config?", Why:
 func filingChatCard(r *rig, store interface {
 	CreateHumanCard(ctx context.Context, t kernel.Task, ask factoryd.HumanAsk) (kernel.Task, bool, error)
 	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
-}, id, title string) (kernel.Task, factoryd.IssueRef, error) {
+}, id, title string) (kernel.Task, forge.IssueRef, error) {
 	return factoryd.FileHumanCard(context.Background(), store, r.f, filingRepo, factoryd.BriefText{Title: title, Body: "body"}, []string{"human"},
 		kernel.Task{ID: id, Source: factoryd.SourceChat}, filingAsk)
 }
@@ -327,7 +328,7 @@ func TestAFactoryPRCardOfAProjectWithoutAgentsIsAHumanCardFiledOnce(t *testing.T
 	r := newRig(t, "filing")
 	filingNoAgents(r)
 	p, tl := filingProject(t, r), newTimeline(t, r.pg)
-	file := func() (kernel.Task, factoryd.IssueRef, error) {
+	file := func() (kernel.Task, forge.IssueRef, error) {
 		return factoryd.FileFactoryPRTask(ctx, r.pg, r.f, r.wf, tl, budget, p, factoryd.BriefText{Title: "Schema copies for abc123", Body: "body"}, nil,
 			kernel.Task{ID: "t-1", Source: factoryd.SourceSchemaCopy}, 9, "")
 	}

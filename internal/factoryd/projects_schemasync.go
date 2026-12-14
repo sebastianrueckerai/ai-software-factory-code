@@ -12,6 +12,7 @@ import (
 	"time"
 
 	pins "github.com/sebastianrueckerai/ai-software-factory-code"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -30,7 +31,7 @@ const schemaBranchPrefix = "factory/schema-"
 // through FileFactoryPRTask (roadmap 187), so the chat, the board and the
 // merge rule cover it; an approver merges through that card.
 type SchemaCopier struct {
-	Forgejo *Forgejo       // the bot
+	Forgejo *forge.Forgejo // the bot
 	Config  *ForgejoConfig // reads main's tree
 	Build   string         // the build id, 12 hex
 	// Commit is the code commit this build's images come from, which the
@@ -125,8 +126,8 @@ func (c *SchemaCopier) sync(ctx context.Context) error {
 		return err
 	}
 	fork, branch := c.Forgejo.Fork(repo), schemaBranchPrefix+c.Build
-	var own *PullRequestRef
-	var older []PullRequestRef
+	var own *forge.PullRequestRef
+	var older []forge.PullRequestRef
 	for _, pr := range open {
 		switch {
 		case pr.HeadRepo != fork.String() || !strings.HasPrefix(pr.Head, schemaBranchPrefix):
@@ -176,7 +177,7 @@ func (c *SchemaCopier) sync(ctx context.Context) error {
 // once foreign finds it changes this build's copies alone, to this build's
 // bytes. It answers why a human merges it, "" when no human needs to.
 func (c *SchemaCopier) land(ctx context.Context, number int64, schemas map[string][]byte) string {
-	return c.Forgejo.LandPullRequest(ctx, c.Config.Repo, number, Attribution{Role: "schema-copy"}, c.title(), func(pr PullRequestRef) string {
+	return c.Forgejo.LandPullRequest(ctx, c.Config.Repo, number, forge.Attribution{Role: "schema-copy"}, c.title(), func(pr forge.PullRequestRef) string {
 		why, err := c.foreign(ctx, pr, schemas)
 		if err != nil {
 			return fmt.Sprintf("the files of pull request #%d did not read: %v", number, err)
@@ -225,7 +226,7 @@ func (c *SchemaCopier) differences(ctx context.Context, head string, schemas map
 // a file that is neither a copy this build keeps nor the commit file, or
 // one whose bytes at pr's head are not this build's. "" when it changes the
 // copies alone.
-func (c *SchemaCopier) foreign(ctx context.Context, pr PullRequestRef, schemas map[string][]byte) (string, error) {
+func (c *SchemaCopier) foreign(ctx context.Context, pr forge.PullRequestRef, schemas map[string][]byte) (string, error) {
 	want := c.wanted(schemas)
 	want[c.stamp()] = []byte(c.Commit + "\n")
 	files, err := c.Forgejo.PullRequestFiles(ctx, c.Config.Repo.Owner, c.Config.Repo.Name, pr.Number)
@@ -273,7 +274,7 @@ func (c *SchemaCopier) stamp() string {
 // SchemaCopyCard is the brief of the card of pull request pr, which copies
 // the schemas build generates to paths of repo and which factoryd did not
 // merge for refusal: its text tells what the card carries and how it ends.
-func SchemaCopyCard(pr PullRequestRef, repo, build string, paths []string, refusal string) BriefText {
+func SchemaCopyCard(pr forge.PullRequestRef, repo, build string, paths []string, refusal string) BriefText {
 	b := SourceBriefs[SourceSchemaCopy](BriefFacts{Name: repo})
 	b.Body = fmt.Sprintf("The factory opened pull request [#%d](%s) on %s: main's copies of the generated schemas and the upstream lists differ from what build %s carries.\n\nFiles: %s\n\nThe factory did not merge it itself: %s.\n\nThe card's work is that very pull request: its gates verify it, an approval merges it as the merge rule of the project says, and the merge closes this card.\n",
 		pr.Number, pr.URL, repo, build, strings.Join(paths, ", "), refusal)
@@ -287,7 +288,7 @@ func SchemaCopyCard(pr PullRequestRef, repo, build string, paths []string, refus
 // the pull request already: the pass files none twice. A failure costs
 // only the log: the pull request stands, and the next pass files the card
 // again.
-func (c *SchemaCopier) card(ctx context.Context, ref PullRequestRef, paths []string, refusal string) {
+func (c *SchemaCopier) card(ctx context.Context, ref forge.PullRequestRef, paths []string, refusal string) {
 	if !c.filing() {
 		return
 	}
@@ -393,7 +394,7 @@ func (c *SchemaCopier) forgetBuildCard(ctx context.Context, repo string, number 
 			if err := c.Store.EndClosed(ctx, t.ID, []string{status}, fmt.Sprintf("the factory closed pull request #%d: %s", number, why)); err != nil {
 				return fmt.Errorf("close the card %s of pull request #%d: %w", t.ID, number, err)
 			}
-			mirrorTaskState(ctx, c.Forgejo, t, "closed")
+			forge.MirrorTaskState(ctx, c.Forgejo, t, "closed")
 			log.Printf("schema copies: closed the card %s: its pull request #%d is closing", t.ID, number)
 		}
 	}
@@ -413,7 +414,7 @@ func pathsOf(diffs []copyDifference) []string {
 // open opens the pull request from branch on fork, which it cuts afresh
 // from main with the files of diffs: a branch a closed pull request left
 // may hold other content, or none once main took it.
-func (c *SchemaCopier) open(ctx context.Context, fork kernel.Repo, branch string, diffs []copyDifference) (*PullRequestRef, error) {
+func (c *SchemaCopier) open(ctx context.Context, fork kernel.Repo, branch string, diffs []copyDifference) (*forge.PullRequestRef, error) {
 	repo, title := c.Config.Repo, c.title()
 	want, why := map[string][]byte{}, map[string]string{}
 	for _, d := range diffs {
@@ -459,6 +460,6 @@ func (c *SchemaCopier) cut(ctx context.Context, fork kernel.Repo, branch, title 
 	if err != nil {
 		return err
 	}
-	_, err = c.Forgejo.CommitFiles(ctx, fork.Owner, fork.Name, "main", branch, Attribution{Role: "schema-copy"}, title, changes)
+	_, err = c.Forgejo.CommitFiles(ctx, fork.Owner, fork.Name, "main", branch, forge.Attribution{Role: "schema-copy"}, title, changes)
 	return err
 }

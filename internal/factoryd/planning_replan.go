@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -172,7 +173,7 @@ func (r *planning) requeuePlan(ctx context.Context, p kernel.Task, openIssue boo
 			return err
 		}
 	}
-	mirrorTaskState(ctx, r.forgejo, p, "queued")
+	forge.MirrorTaskState(ctx, r.forgejo, p, "queued")
 	return r.cfg.Workflows.Reopen(ctx, p.ID, "", TaskSignal{})
 }
 
@@ -1131,7 +1132,7 @@ func (r *planning) replanDirect(ctx context.Context, t kernel.Task, ask ReplanAs
 		if err := r.reopenIssue(ctx, t); err != nil {
 			return "", err
 		}
-		mirrorTaskState(ctx, r.forgejo, t, "queued")
+		forge.MirrorTaskState(ctx, r.forgejo, t, "queued")
 		if err := r.cfg.Workflows.Reopen(ctx, t.ID, SignalToPlan, sig); err != nil {
 			return "", err
 		}

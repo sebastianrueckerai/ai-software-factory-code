@@ -13,6 +13,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
@@ -304,7 +305,7 @@ func cardGone(ctx context.Context, store Store, c kernel.Task) (string, error) {
 // to turn done, a card cut into a successor done through it, and the
 // plan's newest revision leaves no part to a later round, the plan records
 // all_children_done and its issue says so.
-func taskEnded(ctx context.Context, tl *Timeline, store Store, forgejo *Forgejo, wf Workflows, t kernel.Task, final, why string) {
+func taskEnded(ctx context.Context, tl *Timeline, store Store, forgejo *forge.Forgejo, wf Workflows, t kernel.Task, final, why string) {
 	detail := map[string]any{"state": final}
 	if why != "" {
 		detail["reason"] = why

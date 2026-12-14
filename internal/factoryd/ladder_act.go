@@ -731,7 +731,7 @@ func (r *ladder) propose(ctx context.Context, t kernel.Task, c Case, in ActInput
 	grounds := textutil.Truncate(r.scrub(strings.TrimSpace(note)), 1200)
 	found := textutil.Truncate(r.scrub(in.Found), 1200)
 	step := CaseStep{CaseID: c.ID, Rung: 2, Actor: in.By, Outcome: StepHandedUp, Found: found, Decision: res.Action, Grounds: grounds,
-		Did: []CaseAction{{Action: res.Action, Args: res.Args, Room: res.Room, Result: resultProposed}}, Read: nonNil(in.Read), CostEUR: in.CostEUR}
+		Did: []CaseAction{{Action: res.Action, Args: res.Args, Room: res.Room, Result: resultProposed}}, Read: kernel.NonNil(in.Read), CostEUR: in.CostEUR}
 	var err error
 	if own != 0 {
 		step.ID = own
@@ -1566,7 +1566,7 @@ func (r *ladder) caseDraw(t kernel.Task, f CaseFacts, c Case, in ActInput, via s
 		"room_sessions": room.N, "room_money": room.Money, "session_time_s": int64(room.Est.Time / time.Second),
 		"session_eur": room.Est.EUR, "from_sessions": room.Est.FromSessions}
 	if !slices.Contains(f.Partial, partialTimeline) {
-		detail["findings"] = nonNil(f.Findings)
+		detail["findings"] = kernel.NonNil(f.Findings)
 	}
 	beside(detail, in.Detail)
 	esc := v.EscalationOf(t.Repository)

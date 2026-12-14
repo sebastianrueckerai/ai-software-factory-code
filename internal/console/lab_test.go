@@ -30,6 +30,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
@@ -779,7 +780,7 @@ var labCodeProject = labProject{"ai-software-factory-code", "sf/code", "sebastia
 var labFiles = labPRFiles
 
 // labLabels are the labels of a scene's repository.
-var labLabels = []factoryd.RepoLabel{{ID: 1, Name: "agent"}, {ID: 2, Name: "human"}, {ID: 3, Name: "backlog"}, {ID: 4, Name: "plan"}}
+var labLabels = []forge.RepoLabel{{ID: 1, Name: "agent"}, {ID: 2, Name: "human"}, {ID: 3, Name: "backlog"}, {ID: 4, Name: "plan"}}
 
 // labProjects are the project rows of the Go-coded scenes.
 func labProjects() []kernel.Project {
@@ -850,7 +851,7 @@ func (r *rig) seedScene(s labScene) string {
 		var names []string
 		ids, _ := issue["labels"].([]any)
 		for _, id := range ids {
-			if i := slices.IndexFunc(labLabels, func(l factoryd.RepoLabel) bool { return float64(l.ID) == id }); i >= 0 {
+			if i := slices.IndexFunc(labLabels, func(l forge.RepoLabel) bool { return float64(l.ID) == id }); i >= 0 {
 				names = append(names, labLabels[i].Name)
 			}
 		}

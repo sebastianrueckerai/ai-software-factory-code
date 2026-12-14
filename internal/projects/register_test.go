@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
@@ -46,7 +47,7 @@ func TestRegisterMakesTheProjectAndSettles(t *testing.T) {
 		"token registry of ci-demo-app: minted ([write:package]) into REGISTRY_USER and REGISTRY_PASSWORD",
 		"webhook: created", "collaborator factory-agent: created", "collaborator factory-merge: no change", "collaborator factory-gate: no change",
 		"collaborator factory-chat: no change", "collaborator sebastian: created", "protection main: created",
-		"branch deploy: "+string(factoryd.NoMain), "protection deploy: "+string(factoryd.NoMain),
+		"branch deploy: "+string(forge.NoMain), "protection deploy: "+string(forge.NoMain),
 		"deploy key: created", "actions secret FACTORY_READ_TOKEN: created", "actions secrets STAGING_URL, STAGING_SECRETS: created",
 		"namespace demo-staging: created", "demo-prod resourcequota: created", "flux gitrepository: created", "demo-prod flux kustomization: created")
 

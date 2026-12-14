@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -62,7 +63,7 @@ type PlatformCardStore interface {
 // way: a burst that came back after a quiet close stays with the human.
 type PlatformCard struct {
 	Store   PlatformCardStore
-	Forgejo *Forgejo
+	Forgejo *forge.Forgejo
 	// Repo is the configuration repository, where a card whose deaths hit
 	// no card files.
 	Repo kernel.Repo

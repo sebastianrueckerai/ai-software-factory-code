@@ -21,6 +21,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -393,8 +394,8 @@ func newIntakeRig(t *testing.T) *intakeRig {
 	return r
 }
 
-func (r *intakeRig) forgejoClient() *factoryd.Forgejo {
-	return &factoryd.Forgejo{BaseURL: r.fj.baseURL(), BotUser: "factory-agent", BotPassword: "bot-pw"}
+func (r *intakeRig) forgejoClient() *forge.Forgejo {
+	return &forge.Forgejo{BaseURL: r.fj.baseURL(), BotUser: "factory-agent", BotPassword: "bot-pw"}
 }
 
 // post delivers one firing SigNoz alert as its webhook sends it.

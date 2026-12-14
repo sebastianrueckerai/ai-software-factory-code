@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -483,7 +484,7 @@ func TestRerunStallRerunsTheHeadsPendingRun(t *testing.T) {
 	}
 	r.setRun(run, "cancelled")
 	r.fail("POST", rerunPath(run), 404, `{"message":"Not Found"}`)
-	if err := r.poller.RerunStall(ctx, verdictDemo, sha); !errors.Is(err, factoryd.ErrNoRerun) {
+	if err := r.poller.RerunStall(ctx, verdictDemo, sha); !errors.Is(err, forge.ErrNoRerun) {
 		t.Fatalf("RerunStall on a 404 = %v, want ErrNoRerun", err)
 	}
 	r.fail("POST", rerunPath(run), 500, `{"message":"boom"}`)

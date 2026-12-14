@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -25,10 +25,10 @@ const (
 	ciOnPush  = "on:\n  push:\njobs:\n  b:\n    runs-on: x\n"
 )
 
-var landAttr = factoryd.Attribution{Role: "schema-copy", Task: "t1"}
+var landAttr = forge.Attribution{Role: "schema-copy", Task: "t1"}
 
 // landRig is a repository with one pull request of factory/t1 into main.
-func landRig(t *testing.T, files map[string]string) (f *forgetest.Forgejo, c *factoryd.Forgejo, head string, n int64) {
+func landRig(t *testing.T, files map[string]string) (f *forgetest.Forgejo, c *forge.Forgejo, head string, n int64) {
 	t.Helper()
 	f, c = newForge(t)
 	newRepo(t, f, "sf/r", map[string]string{"a.txt": "a\n", "clash.txt": "base\n"})
@@ -55,8 +55,8 @@ func mergeCalls(f *forgetest.Forgejo) []string {
 func TestLandMergesAPullRequestWithoutChecks(t *testing.T) {
 	t.Parallel()
 	f, c, head, n := landRig(t, nil)
-	var seen factoryd.PullRequestRef
-	why := c.LandPullRequest(context.Background(), sfr, n, landAttr, "land t1", func(pr factoryd.PullRequestRef) string { seen = pr; return "" })
+	var seen forge.PullRequestRef
+	why := c.LandPullRequest(context.Background(), sfr, n, landAttr, "land t1", func(pr forge.PullRequestRef) string { seen = pr; return "" })
 	if why != "" {
 		t.Fatal(why)
 	}
@@ -79,7 +79,7 @@ func TestLandMergesAPullRequestWithoutChecks(t *testing.T) {
 func TestLandStopsAtTheVetsReason(t *testing.T) {
 	t.Parallel()
 	f, c, _, n := landRig(t, nil)
-	why := c.LandPullRequest(context.Background(), sfr, n, landAttr, "s", func(factoryd.PullRequestRef) string { return "the diff touches policy" })
+	why := c.LandPullRequest(context.Background(), sfr, n, landAttr, "s", func(forge.PullRequestRef) string { return "the diff touches policy" })
 	if why != "the diff touches policy" {
 		t.Fatalf("why = %q", why)
 	}
@@ -103,7 +103,7 @@ func TestLandOfAClosedOrMissingPullRequest(t *testing.T) {
 	if got := mergeCalls(f); len(got) != 0 {
 		t.Fatalf("merged a closed pull request: %v", got)
 	}
-	why := c.LandPullRequest(ctx, sfr, 99, landAttr, "s", func(factoryd.PullRequestRef) string { t.Error("vet of a missing pull request"); return "" })
+	why := c.LandPullRequest(ctx, sfr, 99, landAttr, "s", func(forge.PullRequestRef) string { t.Error("vet of a missing pull request"); return "" })
 	if !strings.HasPrefix(why, "pull request #99 did not read: ") {
 		t.Fatalf("missing: %q", why)
 	}
@@ -354,7 +354,7 @@ func TestLandWaitsForAStatusOnlyWhereAWorkflowRunsOnPullRequests(t *testing.T) {
 // lets go within the wait, and says it is not mergeable when it does not.
 func TestLandWaitsForMergeable(t *testing.T) {
 	t.Parallel()
-	clash := func(t *testing.T) (*forgetest.Forgejo, *factoryd.Forgejo, int64) {
+	clash := func(t *testing.T) (*forgetest.Forgejo, *forge.Forgejo, int64) {
 		f, c := newForge(t)
 		newRepo(t, f, "sf/r", map[string]string{"clash.txt": "base\n"})
 		_, n := branchPull(f, "sf/r", "factory/t1", map[string]string{"clash.txt": "branch\n"})
@@ -380,7 +380,7 @@ func TestLandWaitsForMergeable(t *testing.T) {
 		f, c, n := clash(t)
 		ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 		defer cancel()
-		why := c.LandPullRequest(ctx, sfr, n, landAttr, "s", func(factoryd.PullRequestRef) string { t.Error("vet of a pull request that does not merge"); return "" })
+		why := c.LandPullRequest(ctx, sfr, n, landAttr, "s", func(forge.PullRequestRef) string { t.Error("vet of a pull request that does not merge"); return "" })
 		if !strings.HasPrefix(why, "pull request #1 did not read: ") || !strings.Contains(why, "deadline") {
 			t.Fatalf("why = %q", why)
 		}

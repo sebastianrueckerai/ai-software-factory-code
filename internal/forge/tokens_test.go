@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
@@ -17,7 +17,7 @@ import (
 
 // tokensForge is a fake with the repositories sf/a and sf/b, the bot
 // writing both.
-func tokensForge(t *testing.T) (*forgetest.Forgejo, *factoryd.Forgejo) {
+func tokensForge(t *testing.T) (*forgetest.Forgejo, *forge.Forgejo) {
 	t.Helper()
 	f, c := newForge(t)
 	newRepo(t, f, "sf/a", map[string]string{"README.md": "a"})

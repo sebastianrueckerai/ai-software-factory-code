@@ -10,6 +10,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
@@ -192,7 +193,7 @@ type world struct {
 	t    *testing.T
 	pg   *factoryd.PGStore
 	fj   *forgetest.Forgejo
-	f    *factoryd.Forgejo
+	f    *forge.Forgejo
 	tree policy.Tree
 	v    policy.Version
 	r    *factoryd.Runner
@@ -207,7 +208,7 @@ type world struct {
 func newWorld(t *testing.T, tr policy.Tree, change func(*policy.Tree)) *world {
 	t.Helper()
 	w := &world{t: t, pg: newStore(t), fj: forgetest.New(t), wf: &fakeWorkflows{}, tree: tr}
-	w.f = &factoryd.Forgejo{BaseURL: w.fj.URL, PublicURL: "https://git.example", BotUser: w.fj.BotUser, BotPassword: w.fj.BotPassword}
+	w.f = &forge.Forgejo{BaseURL: w.fj.URL, PublicURL: "https://git.example", BotUser: w.fj.BotUser, BotPassword: w.fj.BotPassword}
 	if change != nil {
 		change(&w.tree)
 	}
@@ -268,7 +269,7 @@ func (w *world) repo() {
 	w.fj.AddRepo("sf/"+codeProject, map[string]string{"README.md": "code\n"})
 	w.fj.Grant("sf/"+codeProject, w.fj.BotUser, "write")
 	tracks := w.tree.Processes[w.tree.Projects[codeProject].Process].Tracks
-	if _, err := w.f.EnsureProjectLabels(w.t.Context(), "sf", codeProject, tracks); err != nil {
+	if _, err := w.f.EnsureLabels(w.t.Context(), "sf", codeProject, factoryd.ProjectIssueLabels(tracks)); err != nil {
 		w.t.Fatal(err)
 	}
 }

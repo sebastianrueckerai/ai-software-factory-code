@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
 )
@@ -142,7 +143,7 @@ func RefuseWorkflowDirChange(g PushGit, own, base, head string) error {
 	if err != nil {
 		return err
 	}
-	for _, dir := range WorkflowDirs {
+	for _, dir := range kernel.WorkflowDirs {
 		if was[dir] != now[dir] {
 			return fmt.Errorf("%w: %s/ differs from the base (%s): revert the workflow directory change; the rule lets no agent change it", ErrPushRefused, dir, base)
 		}
@@ -162,7 +163,7 @@ func workflowTreeEntries(g PushGit, own, commit string) (map[string]string, erro
 	entries := map[string]string{}
 	for _, line := range strings.Split(out, "\n") {
 		_, name, _ := strings.Cut(line, "\t")
-		if dir, ok := WorkflowDir(name); ok {
+		if dir, ok := kernel.WorkflowDir(name); ok {
 			entries[dir] += line + "\n"
 		}
 	}

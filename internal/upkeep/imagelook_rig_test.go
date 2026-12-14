@@ -17,6 +17,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -295,7 +296,7 @@ func newImagelookRig(t *testing.T) *imagelookRig {
 		PolicyVersion:        func(context.Context, int64) (policy.Version, bool, error) { return r.version, true, nil },
 		Timeline:             r.tl,
 	}
-	forgejo := &factoryd.Forgejo{BaseURL: r.fj.URL, BotUser: r.fj.BotUser, BotPassword: r.fj.BotPassword}
+	forgejo := &forge.Forgejo{BaseURL: r.fj.URL, BotUser: r.fj.BotUser, BotPassword: r.fj.BotPassword}
 	supervisor := &factoryd.SupervisorModel{GatewayURL: r.gw.URL, Token: "gw-token", Budget: factoryd.TokenBudget{AnswerTokens: 1000, HeadroomTokens: 8000}}
 	r.runner, err = factoryd.NewRunner(cfg, r.store, kube, forgejo, nil, r.held, supervisor)
 	if err != nil {

@@ -155,7 +155,7 @@ func (r *ladder) HandUpRung2(ctx context.Context, taskID string, caseID int64, f
 	grounds := textutil.Truncate(r.scrub(strings.TrimSpace(rec.Grounds)), 1200)
 	lock, _ := r.caseLocks.LoadOrStore(c.ID, &sync.Mutex{})
 	lock.(*sync.Mutex).Lock()
-	err = r.store.EndCaseStep(ctx, CaseStep{ID: own.ID, Outcome: StepHandedUp, Found: found, Did: did, Decision: rec.Action, Grounds: grounds, Read: nonNil(reads)})
+	err = r.store.EndCaseStep(ctx, CaseStep{ID: own.ID, Outcome: StepHandedUp, Found: found, Did: did, Decision: rec.Action, Grounds: grounds, Read: kernel.NonNil(reads)})
 	lock.(*sync.Mutex).Unlock()
 	if errors.Is(err, kernel.ErrNotFound) {
 		return 0, nil

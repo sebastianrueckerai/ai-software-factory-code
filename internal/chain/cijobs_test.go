@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 )
@@ -39,7 +40,7 @@ func polls(t *testing.T, f *forgetest.Forgejo, m *telemetry.Metrics, runs factor
 	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
 		c := &factoryd.CIRuns{Owner: "sf", Repo: "code", Token: ciToken, Metrics: m, Runs: runs,
-			Forgejo: &factoryd.Forgejo{BaseURL: f.URL, HTTP: &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}}}
+			Forgejo: &forge.Forgejo{BaseURL: f.URL, HTTP: &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}}}
 		ctx, cancel := context.WithCancel(t.Context())
 		var done sync.WaitGroup
 		done.Go(func() { c.Run(ctx) })

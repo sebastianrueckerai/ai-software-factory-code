@@ -5,12 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
@@ -22,13 +21,6 @@ import (
 // with its own ServiceAccount whose Role holds exactly the deletes here
 // and whose ServiceAccount the admission policy that refuses DELETE on a
 // project's objects admits (k8s/factoryd.yaml's policy excepts it).
-
-// Deleted and Gone are a removal step's results: Deleted the object went
-// this run, Gone it was already missing (a former run's, or a hand's).
-const (
-	Deleted kube.Change = "deleted"
-	Gone    kube.Change = "already gone"
-)
 
 // RemovalStore is what remove-project reads and deletes of the store: the
 // project's row (the configuration's files joined in, so a file still in
@@ -80,7 +72,7 @@ type LiteLLMKeyDeleter interface {
 // happens with the admin's login, read from OpenBao for this run only,
 // as register does.
 type Remover struct {
-	Forgejo *Forgejo
+	Forgejo *forge.Forgejo
 	Kube    RemovalKube
 	Store   RemovalStore
 	// OpenBao holds the Forgejo site admin's login at AdminSecret.
@@ -138,7 +130,7 @@ func (rem *Remover) Remove(ctx context.Context, name string, dry bool) ([]string
 			return run.lines, errors.Join(run.errs...)
 		}
 	}
-	var a AdminAuth
+	var a forge.AdminAuth
 	if !dry {
 		if a, err = adminAuth(ctx, rem.OpenBao); err != nil {
 			run.fail("the Forgejo admin's login", err)
@@ -220,7 +212,7 @@ func (run *removalRun) work(ctx context.Context, repo kernel.Repo, dry bool) {
 		run.line("plan "+id, did("close", "closed"))
 	}
 	if len(w.Chats)+len(w.Cases)+len(w.Plans) == 0 {
-		run.line("work", Gone)
+		run.line("work", kube.Gone)
 	}
 }
 
@@ -231,7 +223,7 @@ func (run *removalRun) exportOff(ctx context.Context, repo kernel.Repo, dry bool
 	pms, err := rem.Forgejo.PushMirrors(ctx, repo)
 	switch {
 	case errors.Is(err, kernel.ErrNotFound): // the repository is already gone
-		run.line("github export", Gone)
+		run.line("github export", kube.Gone)
 		return
 	case run.fail("github export", err):
 		return
@@ -249,7 +241,7 @@ func (run *removalRun) exportOff(ctx context.Context, repo kernel.Repo, dry bool
 		if err := rem.Forgejo.DeletePushMirror(ctx, repo, pm.RemoteName); run.fail(object, err) {
 			return
 		}
-		run.line(object, Deleted)
+		run.line(object, kube.Deleted)
 	}
 }
 
@@ -275,10 +267,10 @@ func (run *removalRun) cluster(ctx context.Context, dry bool) {
 			return
 		}
 		if found {
-			run.line(object, Deleted)
+			run.line(object, kube.Deleted)
 			return
 		}
-		run.line(object, Gone)
+		run.line(object, kube.Gone)
 	}
 	for _, ns := range nss {
 		del(ns+" flux kustomization", "/apis/kustomize.toolkit.fluxcd.io/v1/namespaces/"+ns+"/kustomizations/"+name)
@@ -295,7 +287,7 @@ func (run *removalRun) cluster(ctx context.Context, dry bool) {
 // organisation, the CI user, and the project's tokens on factory-projects,
 // factory-merge, factory-gate and factory-chat. dry names each target
 // without a call.
-func (run *removalRun) forgejo(ctx context.Context, a AdminAuth, repo kernel.Repo, dry bool) {
+func (run *removalRun) forgejo(ctx context.Context, a forge.AdminAuth, repo kernel.Repo, dry bool) {
 	rem, name := run.rem, run.name
 	f := rem.Forgejo
 	ci := "ci-" + name
@@ -326,7 +318,7 @@ func (run *removalRun) forgejo(ctx context.Context, a AdminAuth, repo kernel.Rep
 		return
 	}
 	owner, prefix, _ := strings.Cut(imageRepository(name, ""), "/")
-	if n, err := f.AdminDeletePackages(ctx, a, owner, prefix, func(p PackageVersion) bool { return strings.HasPrefix(p.Name, prefix) }); !step("sandbox images", count(n), err) {
+	if n, err := f.AdminDeletePackages(ctx, a, owner, prefix, func(p forge.PackageVersion) bool { return strings.HasPrefix(p.Name, prefix) }); !step("sandbox images", count(n), err) {
 		return
 	}
 	if c, err := f.AdminDeleteRepo(ctx, a, repo); !step("repository "+repo.String(), c, err) {
@@ -372,7 +364,7 @@ func (run *removalRun) litellmKeys(ctx context.Context, repo kernel.Repo, dry bo
 	}
 	if len(ids) == 0 {
 		// no card ever ran, or a former run retired the cards (step 7)
-		run.line("litellm keys", Gone)
+		run.line("litellm keys", kube.Gone)
 		return
 	}
 	n, err := rem.LiteLLM.DeleteTaskKeys(ctx, ids)
@@ -396,7 +388,7 @@ func (run *removalRun) rows(ctx context.Context, repo kernel.Repo, dry bool) {
 		if ok {
 			run.line("row", kube.Change("would delete"))
 		} else {
-			run.line("row", Gone)
+			run.line("row", kube.Gone)
 		}
 		run.line("project_mirrors rows", kube.Change("would delete"))
 		run.line("image rows", kube.Change("would delete"))
@@ -408,9 +400,9 @@ func (run *removalRun) rows(ctx context.Context, repo kernel.Repo, dry bool) {
 		if err := rem.Store.DeleteProject(ctx, name); run.fail("row", err) {
 			return
 		}
-		run.line("row", Deleted)
+		run.line("row", kube.Deleted)
 	} else {
-		run.line("row", Gone)
+		run.line("row", kube.Gone)
 	}
 	n, err := rem.Store.DeleteProjectMirrors(ctx, name)
 	if run.fail("project_mirrors rows", err) {
@@ -432,7 +424,7 @@ func (run *removalRun) rows(ctx context.Context, repo kernel.Repo, dry bool) {
 		return
 	}
 	if n == 0 {
-		run.line("rows of "+repo.String(), Gone)
+		run.line("rows of "+repo.String(), kube.Gone)
 	} else {
 		run.line("rows of "+repo.String(), kube.Change(fmt.Sprintf("retired %d", n)))
 	}
@@ -440,110 +432,7 @@ func (run *removalRun) rows(ctx context.Context, repo kernel.Repo, dry bool) {
 
 func count(n int) kube.Change {
 	if n == 0 {
-		return Gone
+		return kube.Gone
 	}
 	return kube.Change(fmt.Sprintf("deleted %d", n))
-}
-
-// PackageVersion is one version of a package as Forgejo lists it.
-type PackageVersion struct {
-	Type      string    `json:"type"`
-	Name      string    `json:"name"`
-	Version   string    `json:"version"`
-	CreatedAt time.Time `json:"created_at"`
-}
-
-// AdminPackages lists, as the site admin, every version of owner's
-// packages whose name holds q ("" any).
-func (f *Forgejo) AdminPackages(ctx context.Context, a AdminAuth, owner, q string) ([]PackageVersion, error) {
-	return GetPages[PackageVersion](ctx, f.adminCall(a), "/api/v1/packages/"+url.PathEscape(owner)+"?q="+url.QueryEscape(q)+"&")
-}
-
-// AdminDeletePackage deletes version p of owner's packages as the site
-// admin; one already gone is no error.
-func (f *Forgejo) AdminDeletePackage(ctx context.Context, a AdminAuth, owner string, p PackageVersion) error {
-	path := fmt.Sprintf("/api/v1/packages/%s/%s/%s/%s", url.PathEscape(owner), url.PathEscape(p.Type), url.PathEscape(p.Name), url.PathEscape(p.Version))
-	if _, err := f.adminCall(a)(ctx, http.MethodDelete, path, nil, http.StatusNoContent); err != nil && !errors.Is(err, kernel.ErrNotFound) {
-		return err
-	}
-	return nil
-}
-
-// AdminDeletePackages deletes every version AdminPackages lists that drop
-// picks (nil: every one) and says how many; an owner already gone holds
-// none.
-func (f *Forgejo) AdminDeletePackages(ctx context.Context, a AdminAuth, owner, q string, drop func(PackageVersion) bool) (int, error) {
-	pkgs, err := f.AdminPackages(ctx, a, owner, q)
-	if errors.Is(err, kernel.ErrNotFound) {
-		return 0, nil
-	}
-	if err != nil {
-		return 0, err
-	}
-	n := 0
-	for _, p := range pkgs {
-		if drop != nil && !drop(p) {
-			continue
-		}
-		if err := f.AdminDeletePackage(ctx, a, owner, p); err != nil {
-			return n, err
-		}
-		n++
-	}
-	return n, nil
-}
-
-// adminDeletePath deletes the object at path with the site admin's
-// login; one already gone is Gone.
-func (f *Forgejo) adminDeletePath(ctx context.Context, a AdminAuth, path string) (kube.Change, error) {
-	call := f.adminCall(a)
-	_, err := call(ctx, http.MethodDelete, path, nil, http.StatusNoContent)
-	if errors.Is(err, kernel.ErrNotFound) {
-		return Gone, nil
-	}
-	if err != nil {
-		return "", err
-	}
-	return Deleted, nil
-}
-
-// AdminDeleteRepo deletes repo as the site admin; one already gone is
-// Gone (a removal's second run, or a hand's).
-func (f *Forgejo) AdminDeleteRepo(ctx context.Context, a AdminAuth, repo kernel.Repo) (kube.Change, error) {
-	return f.adminDeletePath(ctx, a, "/api/v1/repos/"+repo.String())
-}
-
-// AdminDeleteOrg deletes organisation org as the site admin; one already
-// gone is Gone.
-func (f *Forgejo) AdminDeleteOrg(ctx context.Context, a AdminAuth, org string) (kube.Change, error) {
-	return f.adminDeletePath(ctx, a, "/api/v1/orgs/"+url.PathEscape(org))
-}
-
-// AdminDeleteUser deletes user as the site admin (its tokens go with
-// it); one already gone is Gone.
-func (f *Forgejo) AdminDeleteUser(ctx context.Context, a AdminAuth, user string) (kube.Change, error) {
-	return f.adminDeletePath(ctx, a, "/api/v1/admin/users/"+url.PathEscape(user))
-}
-
-// AdminDeleteTokens revokes user's tokens named name, as the site admin
-// acting as user, and says how many; register minted git-<name> on
-// factory-projects and project-<name> on factory-merge.
-func (f *Forgejo) AdminDeleteTokens(ctx context.Context, a AdminAuth, user, name string) (int, error) {
-	call := f.adminCall(a)
-	tokens, err := GetPages[TokenRef](ctx, call, "/api/v1/users/"+url.PathEscape(user)+"/tokens?sudo="+url.QueryEscape(user)+"&")
-	if err != nil {
-		return 0, err
-	}
-	n := 0
-	for _, t := range tokens {
-		if t.Name != name {
-			continue
-		}
-		if _, err := call(ctx, http.MethodDelete, fmt.Sprintf("/api/v1/users/%s/tokens/%d?sudo=%s",
-			url.PathEscape(user), t.ID, url.QueryEscape(user)), nil, http.StatusNoContent); err != nil && !errors.Is(err, kernel.ErrNotFound) {
-			return n, err
-		}
-		n++
-	}
-	return n, nil
 }

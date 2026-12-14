@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -30,7 +31,7 @@ type rig struct {
 	s       *factoryd.PGStore
 	f       *forgetest.Forgejo
 	fault   *faulty
-	fj      *factoryd.Forgejo
+	fj      *forge.Forgejo
 	tl      *factoryd.Timeline
 	w       *factoryd.FreezeCard
 	base    time.Time
@@ -217,7 +218,7 @@ func (r *rig) fail(op string, n int) {
 func newRig(t *testing.T, repos ...string) *rig {
 	t.Helper()
 	s := pgStore(t)
-	f, _ := forge(t, repos...)
+	f, _ := newForge(t, repos...)
 	fl, fj := withFaults(t, f)
 	base := runBase
 	r := &rig{t: t, s: s, flaky: &flaky{PGStore: s, failing: map[string]int{}, calls: map[string]int{}, nth: map[string]int{}}, f: f, fault: fl, fj: fj, tl: timeline(t, s), base: base, now: base}

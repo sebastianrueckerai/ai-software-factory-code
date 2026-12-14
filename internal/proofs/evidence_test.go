@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
@@ -79,7 +80,7 @@ func newCheckinRig(t *testing.T, ch *chat, findings ...string) *checkinRig {
 		t.Fatal(err)
 	}
 	r.fj.AddStatus(r.repo, head, "ci / check", "success")
-	if err := r.f.CreateCommitStatus(ctx, "sf", "repo", head, factoryd.CommitStatus{State: "success", Context: "pr / test", Description: "TestSlugTrims passed."}); err != nil {
+	if err := r.f.CreateCommitStatus(ctx, "sf", "repo", head, forge.CommitStatus{State: "success", Context: "pr / test", Description: "TestSlugTrims passed."}); err != nil {
 		t.Fatal(err)
 	}
 	for _, e := range []kernel.Event{

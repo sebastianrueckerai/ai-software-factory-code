@@ -161,7 +161,7 @@ func briefMaintenance(g *digestWorld) {
 // briefLabels gives repository sf/name the labels of the factory's cards.
 func briefLabels(g *digestWorld, name string) {
 	g.t.Helper()
-	if _, err := g.f.EnsureProjectLabels(g.t.Context(), "sf", name, policy.Tracks{Direct: policy.Track{Class: policy.ClassCoder}, Plan: &policy.Track{Class: "planner"}}); err != nil {
+	if _, err := g.f.EnsureLabels(g.t.Context(), "sf", name, factoryd.ProjectIssueLabels(policy.Tracks{Direct: policy.Track{Class: policy.ClassCoder}, Plan: &policy.Track{Class: "planner"}})); err != nil {
 		g.t.Fatal(err)
 	}
 }
