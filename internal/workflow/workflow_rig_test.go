@@ -108,6 +108,7 @@ type rig struct {
 	ended         []string
 	dropTrips     []factoryd.GateTrip
 	autoNotes     []string
+	deps          func(now time.Time) factoryd.DepState // Dependencies' answer, empty by default
 	supervised    []factoryd.GateSupervision
 	infoAsked     []string
 	closed        int
@@ -364,8 +365,13 @@ func (h *rig) stubs() map[string]any {
 			}
 			return "the change set of " + head, nil
 		},
-		factoryd.ActivityDependencies: func(context.Context, string) (factoryd.DepState, error) { return factoryd.DepState{}, nil },
-		factoryd.ActivityEnterQueue:   func(_ context.Context, _ string) (int, error) { h.enterQueue++; return 0, nil },
+		factoryd.ActivityDependencies: func(context.Context, string) (factoryd.DepState, error) {
+			if h.deps != nil {
+				return h.deps(h.env.Now()), nil
+			}
+			return factoryd.DepState{}, nil
+		},
+		factoryd.ActivityEnterQueue: func(_ context.Context, _ string) (int, error) { h.enterQueue++; return 0, nil },
 		factoryd.ActivityAdmitResume: func(_ context.Context, _ string, since time.Time) (factoryd.ResumeSlot, error) {
 			h.admitSince = append(h.admitSince, since)
 			if len(h.admitResults) == 0 {
