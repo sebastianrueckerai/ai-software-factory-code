@@ -1188,7 +1188,7 @@ var replayCoverage = map[string]string{
 	"S3":  "internal/freeze TestAWakeSignalsEveryCardAliveCapWaitHoldsOnce",
 	"S4":  "open: the plan wait has no clock, by decision; a batch fixture takes a plan's question",
 	"S5":  "open: no fix is built, a human-lane card has no workflow; TestRollHeldCaseHoldsThePlansStates holds a roll's case, not this",
-	"S6":  "TestOpenTripRetriesAFailedDependencyOnce",
+	"S6":  "internal/ladder TestADependencyStopRetriesOnceThenHandsUp",
 	"S7":  "open: the impasse's refusal is tested for its words, not for the dependents it leaves waiting, and no fix is built",
 	"S8":  "internal/factoryd/pg TestACardWaitingOnAPlanAtTheHumanOpensOneCaseNamingThePlansAsk",
 	"S9":  "testdata/fixtures/1452.json",
