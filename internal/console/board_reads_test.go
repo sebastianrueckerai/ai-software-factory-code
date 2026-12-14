@@ -21,14 +21,6 @@ func boardReadsStore(t *testing.T) *factoryd.PGStore {
 	return s
 }
 
-func boardIDs(tasks []factoryd.BoardTask) []string {
-	var out []string
-	for _, b := range tasks {
-		out = append(out, b.ID)
-	}
-	return out
-}
-
 // A card's change is live when a green run covers it, and the board speaks the forge's run
 // numbers, not the API ids the store keeps. A carried card is held on the finished page and
 // off the board until a green run at or after its carry run; a card finished before the chain
