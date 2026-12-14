@@ -265,3 +265,16 @@ func cutPart(text string, max int) (string, string) {
 	}
 	return text[:cut], text[cut:]
 }
+
+// routes are the gateway's hand-overs of an agent's delegate, a session's
+// digest on the card's account, and the read of a session's card brief.
+func (r *digest) routes(op *OperatorModel) []Route {
+	return []Route{
+		{"POST /internal/delegations", BearerGateway, DelegationHandler(DelegationDeps{
+			Store: r.store, Forgejo: r.forgejo, Workflows: r.cfg.Workflows, Timeline: r.timeline,
+			Budget: func() policy.Budget { return r.cfg.Policy().Document.Budget },
+			Policy: func() policy.Tree { return r.cfg.Policy().Tree }, Tries: &r.briefs})},
+		{"POST /internal/digest", BearerGateway, r.DigestHandler(op)},
+		{"POST /internal/brief", BearerGateway, CardBriefHandler(r.store)},
+	}
+}

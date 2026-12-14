@@ -566,3 +566,12 @@ func DeploymentHealthHandler(store HealthStore, kube DeploymentHealthReader, now
 		}
 	}
 }
+
+// routes are the gateway's deployment_health read and a project's read of
+// its release, which carries its own read token.
+func (r *roll) routes(store *PGStore, kube *InClusterKube) []Route {
+	return []Route{
+		{"POST /internal/deployment-health", BearerGateway, DeploymentHealthHandler(store, kube, time.Now)},
+		{"GET /projects/{name}/release", BearerNone, ProjectReleaseHandler(store, store, time.Now)},
+	}
+}

@@ -979,3 +979,11 @@ func (a *ConfigAlarm) Resolve(ctx context.Context, v policy.Version) error {
 	}
 	return nil
 }
+
+// projectsRoutes are the intake API's reads of the policy and the costs.
+func projectsRoutes(store PolicyStore) []Route {
+	return []Route{
+		{"GET /policy", BearerIntake, PolicyHandler(store)},
+		{"GET /costs", BearerIntake, CostsHandler(store)},
+	}
+}

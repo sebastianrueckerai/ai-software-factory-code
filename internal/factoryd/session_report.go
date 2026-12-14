@@ -732,3 +732,13 @@ func (r *session) ScreenAnswer(ctx context.Context, taskID, text, question strin
 func trackFacts(lines int) (string, error) {
 	return fmt.Sprintf("The direct track's line bound: at most %d changed lines, added plus deleted. Which track fits the whole change the card in `state` needs?", lines), nil
 }
+
+// routes are the gateway's hand-overs of a session's answer object, the
+// text its first model call got, and an agent's escalate.
+func (r *session) routes(store *PGStore) []Route {
+	return []Route{
+		{"POST /internal/answers", BearerGateway, AnswerFileHandler(&Runner{runnerBase: r.runnerBase})},
+		{"POST /internal/session-brief", BearerGateway, SessionBriefHandler(store)},
+		{"POST /internal/escalations", BearerGateway, EscalationHandler(r.store, r)},
+	}
+}
