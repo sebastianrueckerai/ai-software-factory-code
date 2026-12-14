@@ -3,44 +3,55 @@ package planning_test
 import (
 	"context"
 	"errors"
-	"sync"
 	"testing"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
-// Two humans answering one question at once: one answer lands and stays, the other is
-// refused as answered, and the stored answer is never overwritten.
-func TestTwoBatchesAtOnceNeverOverwriteAnAnswer(t *testing.T) {
+// A batch never overwrites an answer that lands while it runs: its write waits on the
+// row, and once the other human's answer commits it stores nothing and answers as answered.
+func TestABatchNeverOverwritesAnAnswerThatLandsWhileItRuns(t *testing.T) {
 	ctx := context.Background()
-	for round := range 10 {
-		w := newWorld(t)
-		questAsking(w)
-		var wg sync.WaitGroup
-		errs := make([]error, 2)
-		start := make(chan struct{})
-		for i, by := range []string{"alice", "bob"} {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				<-start
-				errs[i] = factoryd.AnswerPlanQuestions(ctx, w.pg, &questSignals{}, "t-plan", 1, []factoryd.PlanAnswer{{Idx: 1, Text: "from " + by}}, by)
-			}()
+	w := newWorld(t)
+	questAsking(w)
+	db := w.pg.DB()
+	lock, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Rollback() // #nosec G104 -- a no-op after Commit
+	if _, err := lock.ExecContext(ctx, `SELECT 1 FROM plan_questions WHERE task_id = 't-plan' AND idx = 1 FOR UPDATE`); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- factoryd.AnswerPlanQuestions(ctx, w.pg, &questSignals{}, "t-plan", 1, []factoryd.PlanAnswer{{Idx: 1, Text: "5 minutes"}}, "bob")
+	}()
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		var waiting int
+		if err := db.QueryRowContext(ctx, `SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()
+			AND wait_event_type = 'Lock' AND query LIKE 'UPDATE plan_questions%'`).Scan(&waiting); err != nil {
+			t.Fatal(err)
 		}
-		close(start)
-		wg.Wait()
-		winners := 0
-		for _, err := range errs {
-			switch {
-			case err == nil:
-				winners++
-			case !errors.Is(err, factoryd.ErrAnswered):
-				t.Fatalf("round %d: %v, want ErrAnswered for the loser", round, err)
-			}
+		if waiting > 0 {
+			break
 		}
-		qs, err := w.pg.PlanQuestions(ctx, "t-plan", 1)
-		if err != nil || winners != 1 || qs[0].Answer != "from "+qs[0].AnsweredBy {
-			t.Fatalf("round %d: %d winners, stored %q by %q (%v); want one winner whose answer stands", round, winners, qs[0].Answer, qs[0].AnsweredBy, err)
+		if time.Now().After(deadline) {
+			t.Fatal("the batch never reached its write")
 		}
+	}
+	if _, err := lock.ExecContext(ctx, `UPDATE plan_questions SET answer = '60 seconds', answered_by = 'alice', answered_at = now() WHERE task_id = 't-plan' AND idx = 1`); err != nil {
+		t.Fatal(err)
+	}
+	if err := lock.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; !errors.Is(err, factoryd.ErrAnswered) {
+		t.Fatalf("the batch behind alice's answer: %v, want ErrAnswered", err)
+	}
+	qs, err := w.pg.PlanQuestions(ctx, "t-plan", 1)
+	if err != nil || qs[0].Answer != "60 seconds" || qs[0].AnsweredBy != "alice" {
+		t.Fatalf("the stored answer %q by %q (%v), want alice's 60 seconds", qs[0].Answer, qs[0].AnsweredBy, err)
 	}
 }
