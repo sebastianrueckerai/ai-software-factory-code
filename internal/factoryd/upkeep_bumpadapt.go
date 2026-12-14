@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"go.temporal.io/sdk/workflow"
@@ -97,16 +96,11 @@ func adaptCard(ctx workflow.Context, files workflow.Context, in RoutineRunInput,
 	return nil
 }
 
-// adaptStops are the stops of an adapt card that no human decides: its caps
-// and its gates' stops. The project agent judges them as it judges the stops
-// of every card, and a stop it does not solve ends the card.
-var adaptStops = []CaseKind{CaseSessionCap, CaseAgentTimeCap, CaseBudgetFloor, CaseCheckinShare, CaseCheckinFailed, CaseGateStop, CaseFindingsRepeated}
-
 // endsAdapt says case c, a stop no rung answered, ends its card t: t is an
 // adapt card, and a human has no answer to give that the sessions and the
 // project agent lack.
 func endsAdapt(t kernel.Task, c Case) bool {
-	return t.Source == kernel.SourceAdapt && slices.Contains(adaptStops, c.Kind)
+	return t.Source == kernel.SourceAdapt && kindRow(c.Kind).AdaptStop
 }
 
 // closeAdapt ends adapt card t instead of facing its stop c to a human: the

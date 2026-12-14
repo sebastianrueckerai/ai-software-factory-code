@@ -137,10 +137,6 @@ type resolver struct {
 	Hold  func(ctx context.Context, r *ladder, c Case) (held bool, err error)
 }
 
-// headKinds are the stops keyed on the card's head: the caps, the floor, the
-// check-in's spend stops and a gate stop.
-var headKinds = []CaseKind{CaseSessionCap, CaseAgentTimeCap, CaseBudgetFloor, CaseCheckinShare, CaseCheckinFailed, CaseGateStop}
-
 // rung0 is rung 0's table, in the order its rows are tried on a case whose
 // kind names them (caseKinds). Act carries a row's resolution out on rung
 // 0: it checks the action table again, runs what lives outside the run and
@@ -1808,7 +1804,7 @@ func TripCase(t kernel.Task, f CaseFacts, in TripInput, scrub func(string) strin
 // so a change of the register's copy opens no second case.
 func tripKey(kind CaseKind, reason string, asked *AskFacts, head string, f CaseFacts) string {
 	switch {
-	case slices.Contains(headKinds, kind) && head != "":
+	case kindRow(kind).Head && head != "":
 		return head
 	case kind == CaseDependencyFailed || kind == CaseDependencyClosed:
 		if d := tripDep(kind, f); d != nil {
@@ -1851,7 +1847,7 @@ func tripMoney(kind CaseKind, f CaseFacts) *CaseMoney {
 			buys += " on " + f.Model
 		}
 		return &CaseMoney{Kind: "budget", BudgetEUR: f.BudgetEUR, SpentEUR: f.SpentEUR, Buys: buys}
-	case slices.Contains(cardMoneyKinds, kind):
+	case kindRow(kind).CardMoney:
 		return &CaseMoney{Kind: string(kind), BudgetEUR: f.BudgetEUR, SpentEUR: f.SpentEUR}
 	}
 	return nil
@@ -1867,7 +1863,7 @@ func replyNext(c Case) string {
 		return "Reply on this issue to put the pull request back at the end of the merge queue, request changes on it to send the task back to the agent, or close the issue to end the task."
 	case factString(c, FactCapResumes) != "":
 		return "The task resumes on its own as above. Reply on this issue to start a new attempt sooner with your comment as guidance, or close the issue to end the task."
-	case c.Kind == CaseBudgetFloor || slices.Contains(capKinds, c.Kind):
+	case c.Kind == CaseBudgetFloor || kindRow(c.Kind).SpendCap:
 		// no answer can run: the card names why and the way out
 		return "An answer starts an attempt only once the budget can fund a call, as above. Close this issue to end the task."
 	}

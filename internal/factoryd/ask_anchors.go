@@ -35,11 +35,11 @@ type AskAnchor struct {
 // its record: its cases, the face steps (a rung-3 step the factory took,
 // carrying its comment), each case's newest question_asked row and its
 // newest withdrawal with a comment. Cases an answer on the card does not
-// end (ownAnswerKinds) take no anchor. Anchors come oldest comment first.
+// end (OwnAnswer) take no anchor. Anchors come oldest comment first.
 func askAnchorsOf(cases []Case, faces []CaseStep, asks map[int64]CaseAsk, withdrawals map[int64]int64) []AskAnchor {
 	var out []AskAnchor
 	for _, c := range cases {
-		if slices.Contains(ownAnswerKinds, c.Kind) {
+		if kindRow(c.Kind).OwnAnswer {
 			continue
 		}
 		ask := asks[c.ID]

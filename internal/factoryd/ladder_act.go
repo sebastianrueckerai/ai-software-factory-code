@@ -162,7 +162,7 @@ var keepsWaiting = []string{AnswerRerunAgain, AnswerPark, AnswerKeepWaiting, Ans
 func keepsOpen(c Case, t kernel.Task, res Resolution) bool {
 	return res.Action == ActNote || slices.Contains(keptCaseActions, res.Action) || slices.Contains(requestEnds, res.Action) && !ChoiceKind(c.Kind) ||
 		res.Action == ActRunCriteria && c.Kind == CasePlanCriteria ||
-		ChoiceKind(c.Kind) && slices.Contains(keepsWaiting, res.Action) || slices.Contains(questionKinds, c.Kind) && res.Action == ActExtend
+		ChoiceKind(c.Kind) && slices.Contains(keepsWaiting, res.Action) || kindRow(c.Kind).Question && res.Action == ActExtend
 }
 
 // Act is the one way a human, the chat or a rung answers a case. It reads
@@ -198,7 +198,7 @@ func (r *ladder) Act(ctx context.Context, in ActInput) (ActResult, error) {
 		in.By = kernel.ChatUser
 	}
 	out, err := r.act(ctx, in)
-	if in.CaseID != 0 && (err != nil || out.Case.Status == CaseAtHuman && slices.Contains(questionKinds, out.Case.Kind) && in.Res.Action == ActExtend) {
+	if in.CaseID != 0 && (err != nil || out.Case.Status == CaseAtHuman && kindRow(out.Case.Kind).Question && in.Res.Action == ActExtend) {
 		// a refused press, or a draw that left its question open: the face
 		// shows what fits the state now
 		r.refreshOffersOf(ctx, in.TaskID, in.CaseID)
@@ -558,7 +558,7 @@ func (r *ladder) StoreMissedOffers(ctx context.Context) {
 			}
 			ask, found := r.CaseAsk(ctx, c)
 			unweighed := ask.Detail[faceUnweighed] != nil
-			question := found && ask.Detail["story"] != nil && !unweighed && slices.Contains(questionKinds, c.Kind)
+			question := found && ask.Detail["story"] != nil && !unweighed && kindRow(c.Kind).Question
 			if !found || ask.Detail["story"] != nil && !question && !unweighed {
 				continue
 			}

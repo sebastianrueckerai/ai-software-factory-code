@@ -79,10 +79,6 @@ type Action struct {
 	InRun   bool // the run carries it out on case_resolved; false: Act runs it
 }
 
-// questionKinds are the agent's own questions, whose answer runs in a
-// session: where no session can run, each is its cap's case first.
-var questionKinds = []CaseKind{CaseAgentEscalate, CaseAgentRequestInfo}
-
 // RoomAsk is a room asked for: a count of sessions' worth and whether its
 // money is in it.
 type RoomAsk struct {
@@ -189,7 +185,7 @@ func lifts(f CaseFacts, r Resolution) bool {
 // in the run's order (noSession), one decision at a time. Any other f is
 // itself.
 func (f CaseFacts) atCap() CaseFacts {
-	if slices.Contains(questionKinds, f.Kind) {
+	if kindRow(f.Kind).Question {
 		if k, _ := f.authorGranted().noSession(false, false); k != "" {
 			f.Kind = k
 		}
@@ -212,20 +208,6 @@ func (f CaseFacts) authorGranted() CaseFacts {
 	}
 	return f
 }
-
-// extendKinds are the cases an extend answers: the caps, the money stop,
-// and the stops whose questions offer more room as an owner exit.
-var extendKinds = []CaseKind{CaseSessionCap, CaseAgentTimeCap, CaseBudgetFloor, CaseCheckinShare, CaseGateStop, CaseFindingsRepeated}
-
-// replyAloneKinds are the cases an answer row that names no action ends
-// never: every ask whose ladder line reads "A reply alone starts no attempt",
-// the five caps and the budget floor, and the factory's month cap card,
-// whose choices answer it. Such a row is the webhook's copy of a comment on
-// the card's issue; it stands as the recorded comment, the run reads it as
-// guidance and the card trips again at the cap or the floor. A row that
-// names its action — the console's and chat's Act answers, an extend, a
-// fund — and a session grant answer them as any other case.
-var replyAloneKinds = []CaseKind{CaseSessionCap, CaseAgentTimeCap, CaseDayCap, CaseMonthCap, CaseFactoryMonthCap, CaseProjectCap, CaseBudgetFloor}
 
 // reportRuns refuses a handover, an extend and a replan on a report card:
 // its run takes none of them, and runs the report again on its own model
@@ -341,9 +323,9 @@ var Actions = []Action{
 			return "this card ended " + f.Final + ": more room buys nothing, file a new card"
 		case f.Report:
 			return reportRuns
-		case slices.Contains(capKinds, f.Kind):
+		case kindRow(f.Kind).SpendCap:
 			return capLiftsNot
-		case f.Kind != "" && !slices.Contains(extendKinds, f.Kind):
+		case f.Kind != "" && !kindRow(f.Kind).Extend:
 			return "this card asked a question, not for room: answer it, or give room at its cap"
 		case !ask.Money && f.unfunded():
 			return "this card lacks the money to open a session: give the room with its money"
@@ -425,7 +407,7 @@ var Actions = []Action{
 	}},
 	{Name: ActSetDependency, Rungs: rungs(2, 3), Applies: func(f CaseFacts, r Resolution) string {
 		switch {
-		case f.Kind != "" && !slices.Contains(dependencyKinds, f.Kind), f.Final != "" || f.Running || f.Attempts > 0:
+		case f.Kind != "" && !kindRow(f.Kind).Dependency, f.Final != "" || f.Running || f.Attempts > 0:
 			return "`set_dependency` makes a card that has not started wait for another"
 		case strings.TrimSpace(argString(r.Args, "depends_on")) == "":
 			return "`set_dependency` names the card to wait for (`depends_on`)"
@@ -434,7 +416,7 @@ var Actions = []Action{
 	}},
 	{Name: ActRemoveDependency, Rungs: rungs(2, 3), Applies: func(f CaseFacts, r Resolution) string {
 		switch {
-		case f.Kind != "" && !slices.Contains(dependencyKinds, f.Kind), f.Final != "" || f.Running || f.Attempts > 0:
+		case f.Kind != "" && !kindRow(f.Kind).Dependency, f.Final != "" || f.Running || f.Attempts > 0:
 			return "`remove_dependency` frees a card that has not started"
 		case len(f.Dependencies) == 0 && argString(r.Args, "task_id") == "":
 			return "the card waits on no dependency, so there is no edge to remove"
@@ -445,7 +427,7 @@ var Actions = []Action{
 	}},
 	{Name: ActFileCard, Rungs: rungs(2, 3), Applies: func(f CaseFacts, r Resolution) string {
 		switch {
-		case !slices.Contains(fileCardKinds, f.Kind):
+		case !kindRow(f.Kind).FileCard:
 			return "`file_card` files the work of a root cause outside the card, and this ask names none"
 		case strings.TrimSpace(argString(r.Args, "title")) == "":
 			return "`file_card` needs a title"
@@ -547,10 +529,6 @@ var Actions = []Action{
 	}},
 }
 
-// capKinds are the stops at a spending limit of the factory or the project,
-// which no money for the card lifts.
-var capKinds = []CaseKind{CaseDayCap, CaseMonthCap, CaseProjectCap}
-
 // capLiftsNot is the refusal of room for a card at a spending limit.
 const capLiftsNot = "this card waits on a spending limit of the factory or the project, which more room for the card does not lift: reset the limit's count in the console's status panel, raise the limit by a commit, or wait for it to reset"
 
@@ -606,7 +584,7 @@ func conflictFit(f CaseFacts) string {
 	switch {
 	case f.Kind == CaseSessionCap || f.Kind == CaseAgentTimeCap || f.Kind == CaseBudgetFloor:
 		return session + stopAnswers(f.Kind, f)
-	case slices.Contains(extendKinds, f.Kind):
+	case kindRow(f.Kind).Extend:
 		return session + ", which `" + ActExtend + "` buys"
 	case f.Kind == CaseDayCap || f.Kind == CaseMonthCap || f.Kind == CaseProjectCap:
 		return "the card's next session, once the cap turns, merges main into the branch"
@@ -719,14 +697,6 @@ func CriteriaWordRefusal(k CaseKind) string {
 	}
 	return human + "hand the case up (`hand_up`) with `" + ActAnswerCriteria + "` as the recommendation"
 }
-
-// fileCardKinds are the cases whose cause may lie outside the card: the
-// work is filed as a card of its own.
-var fileCardKinds = []CaseKind{CaseDependencyFailed, CaseDependencyClosed, CaseFindingsRepeated, CaseAgentEscalate, CaseAgentRequestInfo}
-
-// dependencyKinds are the cases a dependency edge answers; an edge is also
-// set on a card that waits on no case.
-var dependencyKinds = []CaseKind{CaseDependencyFailed, CaseDependencyClosed}
 
 // argString is args' key as a string, "" for none.
 func argString(args map[string]any, key string) string {
@@ -870,7 +840,7 @@ func (a Action) refusal(f CaseFacts, rung int, r Resolution) string {
 		}
 	}
 	switch {
-	case rung < 3 && !f.AtHuman && slices.Contains(questionKinds, f.Kind) && a.Name == ActExtend:
+	case rung < 3 && !f.AtHuman && kindRow(f.Kind).Question && a.Name == ActExtend:
 		// a rung working the case by itself: a draw would leave it open
 		// with nobody on it
 		const waits = ". A human's draw waits until the question reaches the human"
