@@ -181,7 +181,7 @@ func (l *bumpLoopRig) record(t *testing.T) (factoryd.RoutineRun, string) {
 		t.Fatalf("%d runs, want one", len(runs))
 	}
 	var poke string
-	for _, e := range bumpEvents(t, l.bumpRig, runs[0].TaskID, factoryd.EventRoutineRan) {
+	for _, e := range bumpEvents(t, l.bumpRig, runs[0].TaskID, kernel.EventRoutineRan) {
 		if p, _ := e.Detail["poke"].(string); p != "" {
 			poke = p
 		}
@@ -258,7 +258,7 @@ func TestTheRunFilesAnAdaptCardForADroppedGroupWithinItsBound(t *testing.T) {
 	}
 	var adapt int
 	for _, c := range bumpCards(t, l.bumpRig) {
-		if c.Source == factoryd.SourceAdapt {
+		if c.Source == kernel.SourceAdapt {
 			adapt++
 		}
 	}

@@ -238,7 +238,7 @@ func (r *digest) readCard(ctx context.Context, taskID string) (cardRows, error) 
 	}
 	home := taskID
 	var plan Plan
-	if IsPlanCard(t) {
+	if kernel.IsPlanCard(t) {
 		if plan, _, err = planOfStore(ctx, r.store, t.Parent, taskID); err != nil {
 			return cardRows{}, err
 		}
@@ -323,7 +323,7 @@ func (r *digest) cardDigest(ctx context.Context, rows cardRows) (CardDigest, err
 	}
 	d := CardDigest{Head: head, Steps: steps, Waits: r.cfg.Policy().WaitsOf(t.Repository), caseSteps: rows.caseSteps, at: r.Clock(), cases: rows.cases, passedBy: rows.passedBy,
 		issueCloses: finishClosesIssue(t, t.Status, mergedBefore(rows.events)),
-		issueClosed: slices.ContainsFunc(rows.events, func(e kernel.Event) bool { return e.Kind == EventIssueClosed }), judged: rows.judged}
+		issueClosed: slices.ContainsFunc(rows.events, func(e kernel.Event) bool { return e.Kind == kernel.EventIssueClosed }), judged: rows.judged}
 	newest := newestLine(rows.timeline, "")
 	d.lastStep, d.LastStepAt = newest.Step, newest.Time
 	if t.Status == "running" {
@@ -358,7 +358,7 @@ func (r *digest) digestHead(ctx context.Context, t kernel.Task, events []kernel.
 		h.Hold = v.Line
 	}
 	for _, e := range events {
-		if e.Kind == EventTaskStatus {
+		if e.Kind == kernel.EventTaskStatus {
 			h.StatusSince = e.At
 		}
 	}
@@ -417,8 +417,8 @@ func filedStep(t kernel.Task, deps []Dependency) DigestStep {
 		}
 		parts = append(parts, "depends on "+strings.Join(on, ", "))
 	}
-	by := cmp.Or(t.Source, FactoryDecider)
-	if t.Source == SourcePlan {
+	by := cmp.Or(t.Source, kernel.FactoryDecider)
+	if t.Source == kernel.SourcePlan {
 		by = "planner"
 	}
 	return DigestStep{At: t.CreatedAt, Kind: "filed", Actor: by, Outcome: cmp.Or(strings.Join(parts, ", "), "direct card")}
@@ -428,7 +428,7 @@ func filedStep(t kernel.Task, deps []Dependency) DigestStep {
 // status move to waiting-human is the ask's, and a final one the
 // task_ended row's when the card has one.
 func eventSteps(scrub *redact.Scrubber, t kernel.Task, events []kernel.Event, cases []Case, deps []Dependency) []DigestStep {
-	ended := slices.ContainsFunc(events, func(e kernel.Event) bool { return e.Kind == EventTaskEnded })
+	ended := slices.ContainsFunc(events, func(e kernel.Event) bool { return e.Kind == kernel.EventTaskEnded })
 	issueOf := func(id string) string {
 		if i := slices.IndexFunc(deps, func(d Dependency) bool { return d.TaskID == id }); i >= 0 {
 			return fmt.Sprintf("#%d", deps[i].Issue)
@@ -447,22 +447,22 @@ func eventSteps(scrub *redact.Scrubber, t kernel.Task, events []kernel.Event, ca
 			s.Ref.Comment = strconv.Itoa(comment)
 		}
 		switch e.Kind {
-		case EventQuestionAsked:
+		case kernel.EventQuestionAsked:
 			i := askCaseIndex(t, e, cases)
 			s.Kind, s.Actor, s.Outcome = "ask", "", askOutcome(scrub, t, e, cases, i)
 			if i >= 0 {
 				s.Ref.Case = strconv.FormatInt(cases[i].ID, 10)
 			}
-		case EventQuestionAnswered, EventPlanQuestionAnswered:
+		case kernel.EventQuestionAnswered, kernel.EventPlanQuestionAnswered:
 			s.Kind, s.Outcome = "answer", digestText(scrub, cmp.Or(word("answer"), word("decision"), "answered"))
-		case EventSessionGranted:
+		case kernel.EventSessionGranted:
 			s.Kind, s.Outcome = "granted", "one more session"
-		case EventCardFunded:
+		case kernel.EventCardFunded:
 			s.Kind, s.Outcome = "funded", fmt.Sprintf("%s EUR", textutil.EUR(amount))
 			if ceiling, ok := e.Detail["ceiling_eur"].(float64); ok {
 				s.Kind, s.Outcome = "ceiling", fmt.Sprintf("raised to %s EUR", textutil.EUR(ceiling))
 			}
-		case EventCardExtended:
+		case kernel.EventCardExtended:
 			parts := []string{textutil.Plural(number("sessions"), "session", "sessions")}
 			if seconds := number("agent_time_s"); seconds > 0 {
 				parts = append(parts, minutesWord(time.Duration(seconds)*time.Second)+" of agent time")
@@ -475,11 +475,11 @@ func eventSteps(scrub *redact.Scrubber, t kernel.Task, events []kernel.Event, ca
 				break
 			}
 			s.Kind, s.Outcome = "extended", strings.Join(append(parts, fmt.Sprintf("%s EUR", textutil.EUR(amount))), ", ")
-		case EventCardRetried:
+		case kernel.EventCardRetried:
 			s.Kind, s.Outcome = "retried", fmt.Sprintf("as #%d", number("replacement"))
-		case EventCardReplanned:
+		case kernel.EventCardReplanned:
 			s.Kind, s.Outcome = "replanned", "asked for a new plan"
-		case EventCut:
+		case kernel.EventCut:
 			into, _ := e.Detail["into"].([]any)
 			issues := make([]string, len(into))
 			for i, n := range into {
@@ -487,23 +487,23 @@ func eventSteps(scrub *redact.Scrubber, t kernel.Task, events []kernel.Event, ca
 				issues[i] = fmt.Sprintf("#%d", v)
 			}
 			s.Kind, s.Outcome = "cut", fmt.Sprintf("revision %d into %s at session %d", number("revision"), strings.Join(issues, ", "), number("session"))
-		case EventProofsFiled, EventProofsStored:
+		case kernel.EventProofsFiled, kernel.EventProofsStored:
 			s = proofsEventStep(s, e)
-		case EventProofsJudged:
+		case kernel.EventProofsJudged:
 			s = judgedStep(s, e)
-		case EventProofOpened:
+		case kernel.EventProofOpened:
 			s = openedStep(s, e)
-		case EventCriterionDecided:
+		case kernel.EventCriterionDecided:
 			if word("verb") != "not_met" {
 				continue
 			}
 			s.Kind, s.Outcome = "criteria", word("criterion")+" not met"
-		case EventCardHeld:
+		case kernel.EventCardHeld:
 			s.Kind, s.Outcome = "held", digestText(scrub, word("reason"))
 			if n := number("release"); n > 0 {
 				s.Outcome = fmt.Sprintf("until #%d is merged or done: %s", n, s.Outcome)
 			}
-		case EventCardHoldEnded:
+		case kernel.EventCardHoldEnded:
 			s.Kind, s.Outcome = "hold ended", "released"
 			if n := number("release"); n > 0 {
 				s.Outcome = fmt.Sprintf("#%d %s", n, word("status"))
@@ -511,12 +511,12 @@ func eventSteps(scrub *redact.Scrubber, t kernel.Task, events []kernel.Event, ca
 			if moved := word("card_status"); moved != "" {
 				s.Outcome = "the card moved to " + moved
 			}
-		case EventDependencySet:
+		case kernel.EventDependencySet:
 			s.Kind, s.Outcome = "dependency", "depends on "+issueOf(word("depends_on"))
 			if removed, _ := e.Detail["removed"].(bool); removed {
 				s.Outcome = "no longer " + s.Outcome
 			}
-		case EventApprovalRequested:
+		case kernel.EventApprovalRequested:
 			parts := []string{word("kind")}
 			if pr := number("pr"); pr > 0 {
 				parts = append(parts, fmt.Sprintf("pull request #%d", pr))
@@ -525,12 +525,12 @@ func eventSteps(scrub *redact.Scrubber, t kernel.Task, events []kernel.Event, ca
 				parts = append(parts, fmt.Sprintf("revision %d", rev))
 			}
 			s.Kind, s.Actor, s.Outcome = "approval", "", strings.Join(parts, ", ")
-		case EventTaskEnded:
+		case kernel.EventTaskEnded:
 			s.Kind, s.Actor, s.Outcome = "ended", "", word("state")
 			if why := word("reason"); why != "" {
 				s.Outcome += ": " + digestText(scrub, why)
 			}
-		case EventTaskStatus:
+		case kernel.EventTaskStatus:
 			to := word("status")
 			moved := to != status
 			status = to
@@ -579,7 +579,7 @@ func helperResult(h kernel.Task) string {
 	switch {
 	case report == "":
 		return ""
-	case h.Source == SourceScreening:
+	case h.Source == kernel.SourceScreening:
 		res := parseScreening(report)
 		return strings.Join(append([]string{res.Verdict}, res.Reasons...)[:min(2, len(res.Reasons)+1)], ": ")
 	}
@@ -664,11 +664,11 @@ func proofsEventStep(s DigestStep, e kernel.Event) DigestStep {
 	d, ok := readProofsEvent(e)
 	s.Kind = "proofs"
 	switch {
-	case !ok && e.Kind == EventProofsFiled:
+	case !ok && e.Kind == kernel.EventProofsFiled:
 		s.Actor, s.Outcome = "prover", fmt.Sprintf("filing %d: unreadable detail", detailNumber(e.Detail["filing"]))
 		return s
 	case !ok:
-		s.Actor, s.Outcome = FactoryDecider, "unreadable detail"
+		s.Actor, s.Outcome = kernel.FactoryDecider, "unreadable detail"
 		return s
 	}
 	var parts []string
@@ -677,7 +677,7 @@ func proofsEventStep(s DigestStep, e kernel.Event) DigestStep {
 			parts = append(parts, fmt.Sprintf("%d %s", n, what))
 		}
 	}
-	if e.Kind == EventProofsFiled {
+	if e.Kind == kernel.EventProofsFiled {
 		at := map[string]int{}
 		for _, p := range d.Proofs {
 			if p.Outcome != "" {
@@ -701,7 +701,7 @@ func proofsEventStep(s DigestStep, e kernel.Event) DigestStep {
 	for _, f := range slices.Sorted(maps.Keys(flags)) {
 		counted(flags[f], "flagged "+f)
 	}
-	s.Actor, s.Outcome, s.state = FactoryDecider, strings.Join(parts, ", "), strings.Join(ids, " ")
+	s.Actor, s.Outcome, s.state = kernel.FactoryDecider, strings.Join(parts, ", "), strings.Join(ids, " ")
 	return s
 }
 
@@ -726,7 +726,7 @@ func askOutcome(scrub *redact.Scrubber, t kernel.Task, e kernel.Event, cases []C
 // factoryClosedReason is why the factory ended case c itself, on rung 0:
 // withdrawn or resolved, "" for any other end.
 func factoryClosedReason(c Case) string {
-	if r := c.Resolution; r != nil && r.By == FactoryDecider && r.Rung == 0 && (c.Status == CaseWithdrawn || c.Status == CaseResolved) {
+	if r := c.Resolution; r != nil && r.By == kernel.FactoryDecider && r.Rung == 0 && (c.Status == CaseWithdrawn || c.Status == CaseResolved) {
 		return r.Reason
 	}
 	return ""
@@ -786,7 +786,7 @@ func criteriaSteps(rows []CriterionVerdict) []DigestStep {
 // criteriaActor is who wrote a verdict row as the digest names it: the
 // source for the factory's rows, else the human.
 func criteriaActor(v CriterionVerdict) string {
-	if v.DecidedBy == FactoryDecider || v.DecidedBy == "" {
+	if v.DecidedBy == kernel.FactoryDecider || v.DecidedBy == "" {
 		return v.Source
 	}
 	return v.DecidedBy

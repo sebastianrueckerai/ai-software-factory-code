@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // A wake the console refuses because the chat is at its budget is held as a
@@ -18,7 +19,7 @@ func TestAWakeAStoppedChatRefusesIsHeldUntilFunded(t *testing.T) {
 		name, birth, text string
 		cause             func(t *testing.T, r *wakeRig) int64
 	}{
-		{"a climbed case", factoryd.EventCaseClimbed, "Use a replica?", func(t *testing.T, r *wakeRig) int64 {
+		{"a climbed case", kernel.EventCaseClimbed, "Use a replica?", func(t *testing.T, r *wakeRig) int64 {
 			return wakeClimb(t, r.s, "sf/wake", "t-1", "Use a replica?")
 		}},
 		{"a watched card", factoryd.WakeCard, "The watched card t-1 moved", func(t *testing.T, r *wakeRig) int64 {
@@ -29,7 +30,7 @@ func TestAWakeAStoppedChatRefusesIsHeldUntilFunded(t *testing.T) {
 			if err := r.s.AddChatWatch(t.Context(), "sf/wake", "sebastian", conv, "t-1"); err != nil {
 				t.Fatal(err)
 			}
-			return wakeMove(t, r.s, "sf/wake", "t-1", factoryd.ViaFactoryd)
+			return wakeMove(t, r.s, "sf/wake", "t-1", kernel.ViaFactoryd)
 		}},
 		{"a timer", factoryd.WakeTimer, "Timer: Check the build.", func(t *testing.T, r *wakeRig) int64 {
 			conv, err := r.s.NewConversation(t.Context(), "sf/wake", "sebastian")

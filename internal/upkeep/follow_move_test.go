@@ -8,6 +8,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
@@ -44,7 +45,7 @@ func (r *followRig) stepEvents() []string {
 	}
 	var out []string
 	for _, e := range events {
-		if e.Kind == factoryd.EventFollowStep {
+		if e.Kind == kernel.EventFollowStep {
 			out = append(out, e.Detail["step"].(string))
 		}
 	}
@@ -168,7 +169,7 @@ func TestAMoveOfTheHumanLaneAsksForTheMergeAndGoesOnOnceAHumanMerges(t *testing.
 	if card.SHA != in.Head {
 		t.Fatalf("the card judged head %q, want %q: the console merges only that", card.SHA, in.Head)
 	}
-	if card.Source != factoryd.SourceFollow || card.PRNumber != 2 || card.Kind != "human" || card.Repository != followRepo {
+	if card.Source != kernel.SourceFollow || card.PRNumber != 2 || card.Kind != "human" || card.Repository != followRepo {
 		t.Fatalf("card = %+v", card)
 	}
 	text := r.askOf(card.ID)

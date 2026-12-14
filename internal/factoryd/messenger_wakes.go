@@ -132,7 +132,7 @@ var ErrChatWakeCap = errors.New("this project's watches and timers are full")
 // wakeKinds are the events the Waker reads: the cases handed to rung 2, and
 // the task moves the watches judge. An ask wakes nobody: its case climbs to
 // rung 2 on case_climbed, or reaches the human with no rung able to run.
-var wakeKinds = []string{EventCaseClimbed, EventTaskStatus, EventTaskEnded}
+var wakeKinds = []string{kernel.EventCaseClimbed, kernel.EventTaskStatus, kernel.EventTaskEnded}
 
 // Loop passes every interval until ctx ends.
 func (w *Waker) Loop(ctx context.Context, every time.Duration) {
@@ -253,17 +253,17 @@ func (w *Waker) passProject(ctx context.Context, v policy.Version, name string, 
 	var watched []pendingCard
 	moved := map[string]bool{}
 	for _, e := range events {
-		if e.Kind == EventTaskEnded {
+		if e.Kind == kernel.EventTaskEnded {
 			// the card is gone however its end was filed: its watches and
 			// bound timers go with it
 			if err := w.Store.DeleteChatWatchesOfTask(ctx, p.Repository, e.TaskID); err != nil {
 				return err
 			}
 		}
-		if e.Via == ViaChat {
+		if e.Via == kernel.ViaChat {
 			continue // the agent's own doing wakes nobody
 		}
-		if e.Kind == EventCaseClimbed {
+		if e.Kind == kernel.EventCaseClimbed {
 			if worked, err := w.staleCaseEvent(ctx, e); err != nil {
 				return err
 			} else if worked {
@@ -278,7 +278,7 @@ func (w *Waker) passProject(ctx context.Context, v policy.Version, name string, 
 			pending = append(pending, pendingAsk{e, key})
 			continue
 		}
-		if e.Kind == EventTaskStatus && p.Autonomy != policy.AutonomyManual && !moved[e.TaskID] {
+		if e.Kind == kernel.EventTaskStatus && p.Autonomy != policy.AutonomyManual && !moved[e.TaskID] {
 			moved[e.TaskID] = true // one wake judges a card per batch
 			watches, err := w.Store.ChatWatchesFor(ctx, p.Repository, e.TaskID)
 			if err != nil {
@@ -344,7 +344,7 @@ func (w *Waker) passProject(ctx context.Context, v policy.Version, name string, 
 	}
 	asks, text := pending, w.askText(ctx, pending, p.Repository)
 	w.goWake(ctx, p.Repository, func(ctx context.Context) error {
-		if err := w.Start.StartWake(ctx, name, logins[0], conv, EventCaseClimbed, text, askCards(pending), wakeCaseIDs(pending)...); err != nil {
+		if err := w.Start.StartWake(ctx, name, logins[0], conv, kernel.EventCaseClimbed, text, askCards(pending), wakeCaseIDs(pending)...); err != nil {
 			log.Printf("wake %s: %v", name, err)
 			return w.Store.WakeMark(ctx, p.Repository, "cooldown", now)
 		}

@@ -14,7 +14,7 @@ const askedCap = "Card 1410 asks: grant one more session?"
 // ask records a card's question row as Escalate writes it.
 func (w *world) ask(taskID string, detail map[string]any) {
 	w.t.Helper()
-	w.record(taskID, factoryd.EventQuestionAsked, factoryd.FactoryDecider, factoryd.ViaFactoryd, detail)
+	w.record(taskID, kernel.EventQuestionAsked, kernel.FactoryDecider, kernel.ViaFactoryd, detail)
 }
 
 func (w *world) record(taskID, kind, actor, via string, detail map[string]any) {
@@ -108,7 +108,7 @@ func TestAnAnswerEndsTheOneAskItAnswersAndAWithdrawalEndsItsOwn(t *testing.T) {
 	}
 	older, newer := open[0], open[1]
 
-	w.record("t-ans", factoryd.EventQuestionAnswered, "sebastian", factoryd.ViaWebhook, map[string]any{"answer": "the shared one", "comment": int64(27050)})
+	w.record("t-ans", kernel.EventQuestionAnswered, "sebastian", kernel.ViaWebhook, map[string]any{"answer": "the shared one", "comment": int64(27050)})
 	if got := w.caseByID(newer.ID); got.Status != factoryd.CaseResolved || got.Resolution == nil || got.Resolution.By != "sebastian" || got.Resolution.Rung != 3 {
 		t.Fatalf("the newer ask = %+v, want it resolved by sebastian's answer on rung 3", got)
 	}
@@ -116,7 +116,7 @@ func TestAnAnswerEndsTheOneAskItAnswersAndAWithdrawalEndsItsOwn(t *testing.T) {
 		t.Fatalf("one answer comment ended both asks")
 	}
 
-	w.record("t-ans", factoryd.EventQuestionAnswered, "sebastian", factoryd.ViaChat, map[string]any{
+	w.record("t-ans", kernel.EventQuestionAnswered, "sebastian", kernel.ViaChat, map[string]any{
 		"action": factoryd.ActReplan, "case_id": older.ID, "comment": int64(27051)})
 	if got := w.caseByID(older.ID); got.Status != factoryd.CaseResolved || got.Resolution == nil || got.Resolution.Action != factoryd.ActReplan {
 		t.Fatalf("the answer naming the older case left it %+v", got)
@@ -125,7 +125,7 @@ func TestAnAnswerEndsTheOneAskItAnswersAndAWithdrawalEndsItsOwn(t *testing.T) {
 	w.task("t-wd", "waiting-human", func(t *kernel.Task) { t.IssueNumber = 1411 })
 	w.ask("t-wd", capAskRow(27060))
 	wd := w.openCases("t-wd")[0]
-	w.record("t-wd", factoryd.EventQuestionWithdrawn, factoryd.FactoryDecider, factoryd.ViaFactoryd, map[string]any{
+	w.record("t-wd", kernel.EventQuestionWithdrawn, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{
 		"case_id": wd.ID, "reason": "the wait ended"})
 	if got := w.caseByID(wd.ID); got.Status != factoryd.CaseWithdrawn {
 		t.Fatalf("a withdrawn ask left its case %s, want withdrawn", got.Status)
@@ -141,7 +141,7 @@ func TestAMergeCaseFollowsItsApprovalThroughEveryWayOutOfPending(t *testing.T) {
 	w.task("t-mg", "waiting-human", func(t *kernel.Task) { t.IssueNumber = 1412 })
 	file := func(head string) int64 {
 		id := w.openMerge("t-mg", head)
-		w.record("t-mg", factoryd.EventApprovalRequested, factoryd.FactoryDecider, factoryd.ViaFactoryd, map[string]any{
+		w.record("t-mg", kernel.EventApprovalRequested, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{
 			"approval": id, "kind": factoryd.ApprovalMerge, "pr": int64(1479), "class": "standard", "factory": false, "red_checks": true})
 		return id
 	}
@@ -164,7 +164,7 @@ func TestAMergeCaseFollowsItsApprovalThroughEveryWayOutOfPending(t *testing.T) {
 		t.Fatalf("the second case = %+v, want pr:1479@h2 following %d", second, first.ID)
 	}
 
-	w.record("t-mg", factoryd.EventQuestionAnswered, "sebastian", factoryd.ViaWebhook, map[string]any{"comment": int64(27009)})
+	w.record("t-mg", kernel.EventQuestionAnswered, "sebastian", kernel.ViaWebhook, map[string]any{"comment": int64(27009)})
 	if got := w.caseByID(second.ID); got.Status != factoryd.CaseOpen {
 		t.Fatalf("a comment answer ended the merge case: %+v", got)
 	}
@@ -197,7 +197,7 @@ func TestAMergeCaseFollowsItsApprovalThroughEveryWayOutOfPending(t *testing.T) {
 		t.Fatalf("the undone case = %+v, want case %d open again at rung 0 and due", again, third.ID)
 	}
 	steps := w.steps(again.ID)
-	if len(steps) != 1 || steps[0].Actor != factoryd.FactoryDecider || steps[0].Outcome != factoryd.StepHandedUp || steps[0].Found != "approval undone: the signal failed" {
+	if len(steps) != 1 || steps[0].Actor != kernel.FactoryDecider || steps[0].Outcome != factoryd.StepHandedUp || steps[0].Found != "approval undone: the signal failed" {
 		t.Fatalf("steps = %+v, want one hand-up by factoryd naming the undone approval", steps)
 	}
 }
@@ -217,14 +217,14 @@ func TestAReplyAloneLeavesACapAskLiveAndAnActionEndsIt(t *testing.T) {
 		row["case_kind"] = string(k.kind)
 		w.ask(k.task, row)
 		live[k.task] = w.openCases(k.task)[0]
-		w.record(k.task, factoryd.EventQuestionAnswered, "sebastian", factoryd.ViaWebhook, map[string]any{"comment": int64(28150 + n)})
+		w.record(k.task, kernel.EventQuestionAnswered, "sebastian", kernel.ViaWebhook, map[string]any{"comment": int64(28150 + n)})
 		if got := w.caseByID(live[k.task].ID); got.Status != factoryd.CaseOpen || got.Resolution != nil {
 			t.Fatalf("%s: a reply alone left the ask %+v, want it live", k.kind, got)
 		}
 	}
-	w.record("t-at", factoryd.EventQuestionAnswered, "sebastian", factoryd.ViaChat, map[string]any{
+	w.record("t-at", kernel.EventQuestionAnswered, "sebastian", kernel.ViaChat, map[string]any{
 		"action": factoryd.ActExtend, "agent_time_s": 1800, "comment": int64(28210)})
-	w.record("t-sc", factoryd.EventSessionGranted, "sebastian", factoryd.ViaButton, map[string]any{"comment": int64(28211)})
+	w.record("t-sc", kernel.EventSessionGranted, "sebastian", kernel.ViaButton, map[string]any{"comment": int64(28211)})
 	if got := w.caseByID(live["t-at"].ID); got.Status != factoryd.CaseResolved || got.Resolution.Action != factoryd.ActExtend {
 		t.Fatalf("the agent-time cap = %+v, want resolved by the extend", got)
 	}
@@ -236,8 +236,8 @@ func TestAReplyAloneLeavesACapAskLiveAndAnActionEndsIt(t *testing.T) {
 	}
 
 	other := live["t-dc"]
-	w.record("t-at", factoryd.EventQuestionAnswered, "sebastian", factoryd.ViaChat, map[string]any{"action": factoryd.ActContinue, "case_id": other.ID})
-	w.record("t-at", factoryd.EventQuestionWithdrawn, factoryd.FactoryDecider, factoryd.ViaFactoryd, map[string]any{"case_id": other.ID, "reason": "the wait ended"})
+	w.record("t-at", kernel.EventQuestionAnswered, "sebastian", kernel.ViaChat, map[string]any{"action": factoryd.ActContinue, "case_id": other.ID})
+	w.record("t-at", kernel.EventQuestionWithdrawn, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"case_id": other.ID, "reason": "the wait ended"})
 	if got := w.caseByID(other.ID); got.Status != factoryd.CaseOpen || got.Resolution != nil {
 		t.Fatalf("a row of another card ended its case: %+v", got)
 	}
@@ -276,14 +276,14 @@ func TestAPlansQuestionsEachHoldTheirOwnCase(t *testing.T) {
 		t.Fatalf("the first question's case = %+v, want a plan question at rung 0, due, with no step", first)
 	}
 
-	w.record("t-plan", factoryd.EventPlanQuestionAnswered, "sebastian", factoryd.ViaButton, map[string]any{"revision": rev, "index": 2, "answer": "none"})
+	w.record("t-plan", kernel.EventPlanQuestionAnswered, "sebastian", kernel.ViaButton, map[string]any{"revision": rev, "index": 2, "answer": "none"})
 	if n := len(w.openCases("t-plan")); n != 3 {
 		t.Fatalf("an answer row with no stored answer left %d live cases, want 3", n)
 	}
 	if err := w.pg.AnswerPlanQuestion(ctx, "t-plan", rev, 2, "", "none", "sebastian"); err != nil {
 		t.Fatal(err)
 	}
-	w.record("t-plan", factoryd.EventPlanQuestionAnswered, "sebastian", factoryd.ViaButton, map[string]any{"revision": rev, "index": 2, "answer": "none"})
+	w.record("t-plan", kernel.EventPlanQuestionAnswered, "sebastian", kernel.ViaButton, map[string]any{"revision": rev, "index": 2, "answer": "none"})
 	left := w.openCases("t-plan")
 	if len(left) != 2 || left[0].Problem != "Which database?" || left[1].Problem != "Which cache?" ||
 		left[0].Facts["recommended"] != "Postgres" || left[1].Facts["grounds"] != "no hot path" {
@@ -322,12 +322,12 @@ func TestAResolveWithNothingDecidedLeavesThePlansCriteriaCase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w.record("t-crit", factoryd.EventApprovalRequested, factoryd.FactoryDecider, factoryd.ViaFactoryd, map[string]any{"approval": id, "kind": factoryd.ApprovalCriteria})
+	w.record("t-crit", kernel.EventApprovalRequested, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"approval": id, "kind": factoryd.ApprovalCriteria})
 	open := w.openCases("t-crit")
 	if len(open) != 1 || open[0].Kind != factoryd.CasePlanCriteria {
 		t.Fatalf("cases = %+v, want the plan's criteria case", open)
 	}
-	if err := w.pg.ResolveApprovals(ctx, "t-crit", factoryd.ApprovalCriteriaRerun, "approved", factoryd.FactoryDecider, "every criterion has a verdict row"); err != nil {
+	if err := w.pg.ResolveApprovals(ctx, "t-crit", factoryd.ApprovalCriteriaRerun, "approved", kernel.FactoryDecider, "every criterion has a verdict row"); err != nil {
 		t.Fatal(err)
 	}
 	if got := w.caseByID(open[0].ID); got.Status != factoryd.CaseOpen || got.Resolution != nil {
@@ -377,7 +377,7 @@ func TestAnIdenticalPlanRefileResolvesItsConfirmationCase(t *testing.T) {
 		t.Fatalf("CasesOf = %+v, %v; want the confirmation's one case", cs, err)
 	}
 	c := cs[0]
-	if c.Kind != factoryd.CasePlanConfirmation || c.Status != factoryd.CaseResolved || c.Resolution == nil || c.Resolution.By != factoryd.FactoryDecider ||
+	if c.Kind != factoryd.CasePlanConfirmation || c.Status != factoryd.CaseResolved || c.Resolution == nil || c.Resolution.By != kernel.FactoryDecider ||
 		c.Resolution.Rung != 0 || c.Resolution.Args["answer"] != "the same plan as revision 1, confirmed there" || c.Resolution.Args["decision"] != factoryd.DecisionConfirm {
 		t.Fatalf("case = %+v, resolution %+v; want the confirmation resolved at rung 0 by the factory's answer", c, c.Resolution)
 	}

@@ -22,12 +22,12 @@ func TestMergeRowsOfASuccessorOfTheIntegrationCard(t *testing.T) {
 	}, Cards: []factoryd.PlanCard{{Key: "integration", Role: factoryd.RoleIntegration}}}), "r1"); err != nil {
 		t.Fatal(err)
 	}
-	g.task(kernel.Task{ID: "t-int", Kind: "agent", Repository: "sf/app", Parent: "t-plan", Source: factoryd.SourcePlan, PlanKey: "integration", Status: "failed", CreatedAt: g.start})
-	if err := g.pg.PutCriteriaVerdicts(t.Context(), "t-int", factoryd.CriteriaSourceGate, factoryd.FactoryDecider,
+	g.task(kernel.Task{ID: "t-int", Kind: "agent", Repository: "sf/app", Parent: "t-plan", Source: kernel.SourcePlan, PlanKey: "integration", Status: "failed", CreatedAt: g.start})
+	if err := g.pg.PutCriteriaVerdicts(t.Context(), "t-int", factoryd.CriteriaSourceGate, kernel.FactoryDecider,
 		[]factoryd.CriterionVerdict{{Criterion: "c1", Kind: "test", Verdict: "met", Evidence: "TestLink passed", CreatedAt: g.start}}); err != nil {
 		t.Fatal(err)
 	}
-	succ := kernel.Task{ID: "t-succ", Parent: "t-plan", Source: factoryd.SourceSuccessor, PlanKey: "integration"}
+	succ := kernel.Task{ID: "t-succ", Parent: "t-plan", Source: kernel.SourceSuccessor, PlanKey: "integration"}
 	rows, unsettled, integration, err := factoryd.MergeRows(t.Context(), g.pg, succ)
 	var got []string
 	for _, r := range rows {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -34,7 +35,7 @@ func exec(t *testing.T, s *factoryd.PGStore, q string, args ...any) {
 	}
 }
 
-func reportOf(t *testing.T, s *factoryd.PGStore, repo string) factoryd.MetricsReport {
+func reportOf(t *testing.T, s *factoryd.PGStore, repo string) metrics.MetricsReport {
 	t.Helper()
 	r, err := s.ProjectMetrics(context.Background(), repo, windowFrom, windowTo)
 	if err != nil {
@@ -105,12 +106,12 @@ func event(t *testing.T, s *factoryd.PGStore, repo, task, kind, via string, at t
 
 func merged(t *testing.T, s *factoryd.PGStore, repo, task string, at time.Time) {
 	t.Helper()
-	event(t, s, repo, task, factoryd.EventPullRequestMerged, factoryd.ViaFactoryd, at, nil)
+	event(t, s, repo, task, kernel.EventPullRequestMerged, kernel.ViaFactoryd, at, nil)
 }
 
 func status(t *testing.T, s *factoryd.PGStore, repo, task string, at time.Time, to string) {
 	t.Helper()
-	event(t, s, repo, task, factoryd.EventTaskStatus, factoryd.ViaFactoryd, at, map[string]any{"status": to})
+	event(t, s, repo, task, kernel.EventTaskStatus, kernel.ViaFactoryd, at, map[string]any{"status": to})
 }
 
 func ledgerRow(t *testing.T, s *factoryd.PGStore, task, day, kind, ref string, eur float64) {
@@ -146,7 +147,7 @@ func ciRun(t *testing.T, s *factoryd.PGStore, repo, commit string, pushed time.T
 func near(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
 
 // wantFigure compares a figure to want, floats within 1e-9.
-func wantFigure(t *testing.T, name string, got, want factoryd.Figure) {
+func wantFigure(t *testing.T, name string, got, want metrics.Figure) {
 	t.Helper()
 	ok := got.Has == want.Has && got.PrevHas == want.PrevHas && near(got.Value, want.Value) && near(got.Prev, want.Prev)
 	for i := range got.Weeks {
@@ -157,7 +158,7 @@ func wantFigure(t *testing.T, name string, got, want factoryd.Figure) {
 	}
 }
 
-func wantShares(t *testing.T, name string, got, want []factoryd.MixShare) {
+func wantShares(t *testing.T, name string, got, want []metrics.MixShare) {
 	t.Helper()
 	if len(got) != len(want) {
 		t.Fatalf("%s = %+v, want %+v", name, got, want)

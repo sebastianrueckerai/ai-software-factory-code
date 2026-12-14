@@ -87,7 +87,7 @@ func TestARefusedCommitFilesOneCardAndOneAlertHoweverOftenItIsRaisedAndTheNextVa
 		}
 	}
 	if task.Kind != "human" || task.Repository != "sf/ai-software-factory-infra" || task.IssueNumber != 0 ||
-		task.Source != factoryd.SourceConfig || task.SHA != commit || len(task.RequiredCapabilities) != 0 {
+		task.Source != kernel.SourceConfig || task.SHA != commit || len(task.RequiredCapabilities) != 0 {
 		t.Fatalf("task = %+v", task)
 	}
 	a, ok, err := rig.store.AlertByFingerprint(ctx, factoryd.AlertConfigRejected, commit)
@@ -184,11 +184,11 @@ func TestTheNextCommitThatLoadsWithdrawsTheCardsLiveAskFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	const reason = "the factory loaded commit cacacac as version 13, so this rejection is resolved"
-	rows, err := rig.store.TaskEventsOfKind(ctx, task.ID, factoryd.EventQuestionWithdrawn, 10)
+	rows, err := rig.store.TaskEventsOfKind(ctx, task.ID, kernel.EventQuestionWithdrawn, 10)
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("card %s has %d question_withdrawn rows (%v), want 1: %+v", task.ID, len(rows), err, rows)
 	}
-	if row := rows[0]; row.Actor != factoryd.FactoryDecider || row.Via != factoryd.ViaFactoryd || row.Detail["reason"] != reason {
+	if row := rows[0]; row.Actor != kernel.FactoryDecider || row.Via != kernel.ViaFactoryd || row.Detail["reason"] != reason {
 		t.Fatalf("withdrawn row = %+v, want the factory's with reason %q", row, reason)
 	}
 	c, err := rig.store.CaseByID(ctx, live.ID)

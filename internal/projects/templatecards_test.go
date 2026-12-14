@@ -43,7 +43,7 @@ func (r *templateRig) failCard(id string, reviewed bool) {
 	r.t.Helper()
 	ctx := context.Background()
 	if reviewed {
-		if _, err := r.pg.Record(ctx, kernel.Event{TaskID: id, Repository: templateRepo, Kind: factoryd.EventTaskStatus, Detail: map[string]any{"status": "in-review", "gate": factoryd.GateApproval}}); err != nil {
+		if _, err := r.pg.Record(ctx, kernel.Event{TaskID: id, Repository: templateRepo, Kind: kernel.EventTaskStatus, Detail: map[string]any{"status": "in-review", "gate": factoryd.GateApproval}}); err != nil {
 			r.t.Fatal(err)
 		}
 	}
@@ -88,7 +88,7 @@ func TestTheOpeningPassFilesACardForTheOpenedPullRequestAndStartsItsRun(t *testi
 		t.Fatalf("cards %v, want the opening pass's one", cards)
 	}
 	row := r.task(cards[0])
-	if row.Source != factoryd.SourceTemplateUpdate || row.PRNumber != 1 || row.IssueNumber != 2 || row.Repository != templateRepo ||
+	if row.Source != kernel.SourceTemplateUpdate || row.PRNumber != 1 || row.IssueNumber != 2 || row.Repository != templateRepo ||
 		row.Status != "queued" || row.Track != "direct" || row.Process != "" {
 		t.Fatalf("stored row = %+v, want a queued direct-track card with no process of pull request #1 and issue #2", row)
 	}
@@ -149,7 +149,7 @@ func TestACardItsFailureClosedIsFiledAgainOncePerPullRequest(t *testing.T) {
 		t.Fatalf("pull request %q, cards %v: want #1 reopened with a second card", r.state(1), cards)
 	}
 	again := r.task(cards[0])
-	if again.Source != factoryd.SourceTemplateUpdate || again.Status != "queued" || again.IssueNumber != 3 || !slices.Equal(r.wf.Started(), []string{first[0], again.ID}) {
+	if again.Source != kernel.SourceTemplateUpdate || again.Status != "queued" || again.IssueNumber != 3 || !slices.Equal(r.wf.Started(), []string{first[0], again.ID}) {
 		t.Fatalf("card %+v, started %v: want a queued card on issue #3 whose run started", again, r.wf.Started())
 	}
 	if want := "project demo-app: template update: reopened pull request #1: card " + first[0] + " failed before any gate judged it, filed again\n"; !strings.Contains(r.logs.String(), want) {
@@ -214,7 +214,7 @@ func TestACardTheGateRefusedAsForbiddenToAgentsIsFiledAgainAfterEveryClose(t *te
 		t.Fatalf("pull request %q, cards %v: want #1 reopened with a third card", r.state(1), cards)
 	}
 	again := r.task(cards[0])
-	if again.Source != factoryd.SourceTemplateUpdate || again.Status != "queued" || again.IssueNumber != 4 || r.wf.Started()[len(r.wf.Started())-1] != again.ID {
+	if again.Source != kernel.SourceTemplateUpdate || again.Status != "queued" || again.IssueNumber != 4 || r.wf.Started()[len(r.wf.Started())-1] != again.ID {
 		t.Fatalf("card %+v, started %v: want a queued card on issue #4 whose run started", again, r.wf.Started())
 	}
 	if want := "project demo-app: template update: reopened pull request #1: card " + refused + " was refused as forbidden to agents, which a factory pull request is not, filed again\n"; !strings.Contains(r.logs.String(), want) {
@@ -269,7 +269,7 @@ func TestAPullRequestsCardsComeNewestFirstAndOnlyAnInReviewCardReachedTheGates(t
 		id string
 		pr int64
 	}{{"t-new", 9}, {"t-old", 9}, {"t-other", 10}} {
-		if err := s.CreateTask(ctx, kernel.Task{ID: c.id, Kind: "agent", Status: "queued", Repository: "sf/r", Source: factoryd.SourceTemplateUpdate,
+		if err := s.CreateTask(ctx, kernel.Task{ID: c.id, Kind: "agent", Status: "queued", Repository: "sf/r", Source: kernel.SourceTemplateUpdate,
 			PRNumber: c.pr, CreatedAt: at.Add(-time.Duration(i) * time.Minute), Track: "direct"}); err != nil {
 			t.Fatal(err)
 		}

@@ -37,10 +37,6 @@ const editBatch = 20
 // can fix it, so a pass takes the case no more.
 const EditTerminal = "terminal: "
 
-// EventEditFailed is factoryd's record of a card editor that failed: the
-// card keeps the face code composed.
-const EventEditFailed = "edit_failed"
-
 // CardEdit is the card editor's text of a case. Effects holds the effect
 // sentence of each choice by the choice's value. AskAt is the time of the
 // ask the editor read: a newer ask makes the edit stale.
@@ -452,8 +448,8 @@ func (b *CardEditor) failed(ctx context.Context, t kernel.Task, c Case, err erro
 		return err
 	}
 	detail["error"] = text
-	_, err = b.Store.Record(context.WithoutCancel(ctx), kernel.Event{Repository: t.Repository, TaskID: t.ID, Kind: EventEditFailed, At: b.now(),
-		Actor: FactoryDecider, Via: ViaFactoryd, Detail: detail})
+	_, err = b.Store.Record(context.WithoutCancel(ctx), kernel.Event{Repository: t.Repository, TaskID: t.ID, Kind: kernel.EventEditFailed, At: b.now(),
+		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: detail})
 	return err
 }
 
@@ -489,7 +485,7 @@ func (s *cardStore) UneditedCases(ctx context.Context, perRepo int) ([]Case, err
 		AND (edit_error = '' OR edit_error NOT LIKE $2)
 		AND (edit IS NULL OR (edit->>'ask_at')::timestamptz IS DISTINCT FROM (SELECT e.at FROM events e
 			WHERE e.task_id = c.task_id AND e.kind = $4 AND e.detail->>'case_id' = c.id::text ORDER BY e.id DESC LIMIT 1))) c
-		WHERE n <= $3 ORDER BY id`, CaseAtHuman, EditTerminal+"%", perRepo, EventQuestionAsked)
+		WHERE n <= $3 ORDER BY id`, CaseAtHuman, EditTerminal+"%", perRepo, kernel.EventQuestionAsked)
 }
 
 func (s *cardStore) SetCaseEdit(ctx context.Context, id int64, e CardEdit) error {
@@ -511,7 +507,7 @@ func (s *cardStore) CaseAskOf(ctx context.Context, c Case) (CaseAsk, error) {
 	var detail []byte
 	err := s.db.QueryRowContext(ctx, `SELECT e.at, e.detail FROM events e
 		WHERE e.task_id = $1 AND e.kind = $2 AND e.detail->>'case_id' = $3 ORDER BY e.id DESC LIMIT 1`,
-		c.TaskID, EventQuestionAsked, strconv.FormatInt(c.ID, 10)).Scan(&a.At, &detail)
+		c.TaskID, kernel.EventQuestionAsked, strconv.FormatInt(c.ID, 10)).Scan(&a.At, &detail)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 	case err != nil:
@@ -523,7 +519,7 @@ func (s *cardStore) CaseAskOf(ctx context.Context, c Case) (CaseAsk, error) {
 	}
 	err = s.db.QueryRowContext(ctx, `SELECT e.detail FROM events e
 		WHERE e.task_id = $1 AND e.kind = $2 AND e.at >= $3 AND e.detail->>'case_id' = $4 ORDER BY e.id DESC LIMIT 1`,
-		c.TaskID, EventAnalysisAttached, c.OpenedAt, strconv.FormatInt(c.ID, 10)).Scan(&detail)
+		c.TaskID, kernel.EventAnalysisAttached, c.OpenedAt, strconv.FormatInt(c.ID, 10)).Scan(&detail)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return a, nil

@@ -1,4 +1,4 @@
-package factoryd
+package metrics
 
 import (
 	"context"
@@ -10,6 +10,7 @@ import (
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/interceptor"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 )
 
@@ -38,7 +39,7 @@ func (i *activitySpanInbound) ExecuteActivity(ctx context.Context, in *intercept
 		attribute.String("temporal.workflow_id", info.WorkflowExecution.ID),
 		attribute.Int("temporal.attempt", int(info.Attempt)),
 	}
-	if id, ok := strings.CutPrefix(info.WorkflowExecution.ID, WorkflowID("")); ok && id != "" {
+	if id, ok := strings.CutPrefix(info.WorkflowExecution.ID, kernel.WorkflowID("")); ok && id != "" {
 		attrs = append(attrs, telemetry.TaskID.String(id))
 	}
 	ctx, span := i.tracer.Start(ctx, info.ActivityType.Name, trace.WithAttributes(attrs...))

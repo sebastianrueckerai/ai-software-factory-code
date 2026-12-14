@@ -65,7 +65,7 @@ func TestAFailedCardsPokeNamesItsReason(t *testing.T) {
 	}
 	task, _, _ := g.pg.Task(t.Context(), cardID)
 	for _, e := range events {
-		if e.Kind != factoryd.EventTaskEnded {
+		if e.Kind != kernel.EventTaskEnded {
 			continue
 		}
 		m, ok := factoryd.PokeOf(e, task, kernel.Task{})
@@ -100,7 +100,7 @@ func TestACardMergedUnderAChainEndsMergedAndNotDone(t *testing.T) {
 	if task.Status != "merged" || task.MergeCommit != "m7" {
 		t.Fatalf("status %q, merge commit %q; want merged at m7", task.Status, task.MergeCommit)
 	}
-	if ends, err := g.pg.TaskEventsOfKind(t.Context(), cardID, factoryd.EventTaskEnded, 5); err != nil || len(ends) != 0 {
+	if ends, err := g.pg.TaskEventsOfKind(t.Context(), cardID, kernel.EventTaskEnded, 5); err != nil || len(ends) != 0 {
 		t.Fatalf("task_ended = %v, %v; want none until the chain covers the merge", ends, err)
 	}
 }
@@ -115,7 +115,7 @@ func TestARoutineCardsEndEndsItsRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g.task(kernel.Task{ID: cardID, Kind: "agent", Repository: "sf/app", IssueNumber: 1, Source: factoryd.SourceRoutine, Status: "running",
+	g.task(kernel.Task{ID: cardID, Kind: "agent", Repository: "sf/app", IssueNumber: 1, Source: kernel.SourceRoutine, Status: "running",
 		Track: policy.TrackDirect, BudgetEUR: 5, SpentEUR: 1.25, CreatedAt: g.start})
 	if err := g.pg.RoutineRunFiled(t.Context(), project, routine, filed.Run, cardID, 1, ""); err != nil {
 		t.Fatal(err)

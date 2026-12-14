@@ -13,6 +13,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -70,10 +71,10 @@ func g8seedReceipt(t *testing.T, r *rig) {
 	// the rows the human's extend on case 3 drew: 2 starts and 30 minutes,
 	// 1.50 EUR, and the spend limit raised to 7.50
 	for _, e := range []kernel.Event{
-		{Kind: factoryd.EventCardExtended, Detail: map[string]any{"case_id": int64(3), "sessions": 2, "agent_time_s": 1800}},
-		{Kind: factoryd.EventCardFunded, Detail: map[string]any{"case_id": int64(3), "ceiling_eur": 7.5, "amount_eur": 0.0}},
-		{Kind: factoryd.EventCardFunded, Detail: map[string]any{"case_id": int64(3), "amount_eur": 1.5}},
-		{Kind: factoryd.EventCardExtended, Detail: map[string]any{"case_id": int64(1), "sessions": 1}},
+		{Kind: kernel.EventCardExtended, Detail: map[string]any{"case_id": int64(3), "sessions": 2, "agent_time_s": 1800}},
+		{Kind: kernel.EventCardFunded, Detail: map[string]any{"case_id": int64(3), "ceiling_eur": 7.5, "amount_eur": 0.0}},
+		{Kind: kernel.EventCardFunded, Detail: map[string]any{"case_id": int64(3), "amount_eur": 1.5}},
+		{Kind: kernel.EventCardExtended, Detail: map[string]any{"case_id": int64(1), "sessions": 1}},
 	} {
 		e.Repository, e.TaskID, e.Actor = repoFull, r.task, "sebastian"
 		if _, err := r.pg.Record(ctx, e); err != nil {
@@ -82,7 +83,7 @@ func g8seedReceipt(t *testing.T, r *rig) {
 	}
 
 	// the gates' reading of the head, with the policy version it read
-	if _, err := r.pg.Record(ctx, factoryd.GateHeadFact{Task: r.task, Head: r.head, Gate: factoryd.GateMerge, Decision: "approval",
+	if _, err := r.pg.Record(ctx, metrics.GateHeadFact{Task: r.task, Head: r.head, Gate: factoryd.GateMerge, Decision: "approval",
 		Bound: 600, PolicyVersion: 7, Files: 3, Insertions: 120, Deletions: 20}.Event(repoFull, 4)); err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +101,7 @@ func g8seedReceipt(t *testing.T, r *rig) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.pg.DecideApproval(ctx, id2, factoryd.ApprovalMerge, "denied", factoryd.FactoryDecider, "superseded by a newer request"); err != nil {
+	if err := r.pg.DecideApproval(ctx, id2, factoryd.ApprovalMerge, "denied", kernel.FactoryDecider, "superseded by a newer request"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.pg.OpenApproval(ctx, factoryd.ApprovalRequest{Kind: factoryd.ApprovalMerge, TaskID: r.task, Project: repoFull, PRNumber: r.pr}); err != nil {
@@ -141,8 +142,8 @@ func g8seedReceipt(t *testing.T, r *rig) {
 		source, by string
 		rows       []factoryd.CriterionVerdict
 	}{
-		{factoryd.CriteriaSourceGate, factoryd.FactoryDecider, []factoryd.CriterionVerdict{{Criterion: "all_green", Verdict: "met", Evidence: "blind: criterion all_green: suite ./... passed", Kind: factoryd.CriterionInvariant}}},
-		{factoryd.CriteriaSourceJudgement, factoryd.FactoryDecider, []factoryd.CriterionVerdict{{Criterion: "reads_calm", Verdict: "met", Evidence: "the page keeps its calm with 200 rows on it", Kind: factoryd.CriterionJudgement}}},
+		{factoryd.CriteriaSourceGate, kernel.FactoryDecider, []factoryd.CriterionVerdict{{Criterion: "all_green", Verdict: "met", Evidence: "blind: criterion all_green: suite ./... passed", Kind: factoryd.CriterionInvariant}}},
+		{factoryd.CriteriaSourceJudgement, kernel.FactoryDecider, []factoryd.CriterionVerdict{{Criterion: "reads_calm", Verdict: "met", Evidence: "the page keeps its calm with 200 rows on it", Kind: factoryd.CriterionJudgement}}},
 		{factoryd.CriteriaSourceApprover, "sebastian", []factoryd.CriterionVerdict{{Criterion: "pages_ok", Verdict: "met", Evidence: "opened both pages", Kind: factoryd.CriterionHuman}}},
 	} {
 		if err := r.pg.PutCriteriaVerdicts(ctx, r.task, v.source, v.by, v.rows); err != nil {

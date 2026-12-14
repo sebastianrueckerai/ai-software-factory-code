@@ -137,7 +137,7 @@ func TestAQueuedCardIsPassedOverOnlyWhenTheQueueSkippedIt(t *testing.T) {
 // than its status move at +0:05.
 func TestARunningCardWithNoStepForTheBoundFlagsItsQuietRun(t *testing.T) {
 	g := newDigest(t, 60, nil)
-	g.event(5, factoryd.EventTaskStatus, factoryd.FactoryDecider, map[string]any{"status": "running", "gate": factoryd.GateSession})
+	g.event(5, kernel.EventTaskStatus, kernel.FactoryDecider, map[string]any{"status": "running", "gate": factoryd.GateSession})
 	g.session(10, 15, 1, "no_push")
 	g.line(20, "session_start", map[string]any{"session": "s-2", "model": "factory/small", "attempt": 2})
 	d := g.digest()

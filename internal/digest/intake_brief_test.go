@@ -80,7 +80,7 @@ func briefChatFiling(n int64, unchecked bool) kernel.Event {
 	if unchecked {
 		detail["brief_unchecked"] = true
 	}
-	return kernel.Event{Repository: "sf/app", IssueNumber: n, Kind: factoryd.EventCardFiled, Actor: "sebastian", Via: factoryd.ViaChat, Detail: detail}
+	return kernel.Event{Repository: "sf/app", IssueNumber: n, Kind: kernel.EventCardFiled, Actor: "sebastian", Via: kernel.ViaChat, Detail: detail}
 }
 
 // A chat filing's card_filed row names the project agent as the writer of the card's text, whoever posted the issue. The

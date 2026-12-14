@@ -24,7 +24,7 @@ func replanImpasse(t *testing.T) *replanFx {
 func TestImpassePassSendsAFailedCardWithLiveDependentsToItsPlanner(t *testing.T) {
 	x := replanImpasse(t)
 	x.runner.ImpassePass(context.Background())
-	want := []factoryd.ReplanStep{{Origin: factoryd.ReplanCut, Card: "c", Work: "the card failed and its dependents wait on it", Stops: []string{"c"}, Revision: 2}}
+	want := []factoryd.ReplanStep{{Origin: kernel.ReplanCut, Card: "c", Work: "the card failed and its dependents wait on it", Stops: []string{"c"}, Revision: 2}}
 	if got := x.steps("p"); len(got) != 1 || got[0].Origin != want[0].Origin || got[0].Card != "c" || got[0].Work != want[0].Work || !slices.Equal(got[0].Stops, want[0].Stops) {
 		t.Fatalf("the plan's replan steps %+v, want the cut of c with the impasse's work", got)
 	}
@@ -80,7 +80,7 @@ func TestAPlansFailedLeafIsACaseAtTheHumanUntilRetryOrClose(t *testing.T) {
 			w.f.Issue(repo, 5).Labels = append(w.f.Issue(repo, 5).Labels, "agent", "state/failed")
 			w.create(kernel.Task{ID: "p", Kind: "agent", Track: policy.TrackPlan, Source: "webhook", Repository: repo,
 				IssueNumber: 1, Status: "done", BudgetEUR: 5})
-			w.create(kernel.Task{ID: "c", Kind: "agent", Track: policy.TrackDirect, Source: factoryd.SourcePlan, Parent: "p",
+			w.create(kernel.Task{ID: "c", Kind: "agent", Track: policy.TrackDirect, Source: kernel.SourcePlan, Parent: "p",
 				Repository: repo, PlanKey: "links-api", IssueNumber: 5, Status: "failed",
 				Objective: "Mind the links api\n\nIts card failed before it started."})
 			if _, err := w.pg.AddPlanRevision(ctx, "p", json.RawMessage(`{"outline":["the next part"],"cards":[{"key":"links-api","role":"feature"}]}`), "sha-1"); err != nil {
@@ -118,7 +118,7 @@ func TestAPlansFailedLeafIsACaseAtTheHumanUntilRetryOrClose(t *testing.T) {
 				if status := x.world.task("p").Status; status != "queued" {
 					t.Fatalf("after the retry the plan is %s, want it requeued for its next round", status)
 				}
-				if got := x.steps("p"); len(got) != 1 || got[0].Origin != factoryd.ReplanRound {
+				if got := x.steps("p"); len(got) != 1 || got[0].Origin != kernel.ReplanRound {
 					t.Fatalf("the plan's replan steps %+v, want its next round's", got)
 				}
 			case "close":

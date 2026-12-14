@@ -1,0 +1,207 @@
+package kernel
+
+// SourceChainRepair is the source of the repair card the chain poller
+// files: a red head of a project's repository is code work, not a
+// verdict, and the repair runs the escalation ladder as its own agent
+// card.
+const SourceChainRepair = "chain-repair"
+
+// SourceChainStall is the source of the stall card, the stall ladder's
+// human step: a stall is operational, a person's call.
+const SourceChainStall = "chain-stall"
+
+// SourceDelegate is the source of a card a running agent filed with the
+// delegate tool (roadmap 222, item 6): a small direct card on the cheap
+// rung, a child of the caller's card, which it depends on.
+const SourceDelegate = "delegate"
+
+// SourceChatBudget is the source of the human-lane task filed when a
+// project's chat budget is spent.
+const SourceChatBudget = "chat_budget"
+
+// SourceFreezeCard is the source of the human-lane card the freeze watcher
+// files for a frozen model class.
+const SourceFreezeCard = "provider_freeze"
+
+// SourceMonthCap is the source of the human-lane task filed when the month
+// cap is reached.
+const SourceMonthCap = "month_cap"
+
+// SourceProviderOutage is the source of the human-lane card factoryd files
+// when the model provider keeps refusing the project agent's calls.
+const SourceProviderOutage = "provider_outage"
+
+// SourceAnswerRepair is the human repair card of a typed step no human
+// waits on, filed when no rung of its answer ladder gave an answer of its
+// shape (fileAnswerRepair): the step's fallback stands meanwhile.
+const SourceAnswerRepair = "answer-repair"
+
+// The sources of a card filed from outside: SourceWebhook an issue
+// labelled in Forgejo, by a human or the chat, SourceAPI the intake API's
+// POST /tasks.
+const (
+	SourceWebhook = "webhook"
+	SourceAPI     = "api"
+)
+
+// The sources of a pull request factoryd opened outside any card's
+// workflow (roadmap 187): each becomes a card of its own through
+// FileFactoryPRTask, so the chat, the board and the merge rule cover it.
+const (
+	// SourceGitHubSync is a Sync from GitHub pull request (Registrar.GitHubSync).
+	SourceGitHubSync = "github-sync"
+	// SourceSchemaCopy is a schema copy pull request (SchemaCopies).
+	SourceSchemaCopy = "schema-copy"
+	// SourceTemplateUpdate is a template update pull request (TemplateUpdates).
+	SourceTemplateUpdate = "template-update"
+	// SourceFollow is the pull request of a move of the follow routine, in a
+	// lane a human merges.
+	SourceFollow = "follow"
+	// SourceFollowFailed is the human card of a move of the follow routine
+	// that failed: the part, what failed and whether the return held.
+	SourceFollowFailed = "follow-failed"
+)
+
+// SourceAlert is the source of a task filed from a SigNoz alert.
+const SourceAlert = "alert"
+
+// SourceChat is the source of a human-lane card the chat's agent filed
+// as its escalation (roadmap 239).
+const SourceChat = "chat"
+
+// SourcePlatformDeaths is the source of the human-lane card factoryd files
+// when the platform ends sessions again and again.
+const SourcePlatformDeaths = "platform_deaths"
+
+// SourceConfig is the source of a task filed for a refused configuration
+// commit.
+const SourceConfig = "config"
+
+// The backstop of the cheap merge turn (roadmap 222, item 4): a red push
+// run of main pauses the project's merge queue and re-runs each failed job
+// once through Forgejo's job rerun API, so a flake (main's run 3176: the
+// build cache unreachable for seconds) files nothing. A re-run red too, or
+// one Forgejo refuses, files the fix-forward card, and when no fix lands
+// within mainRedBound of the pause, factoryd files the revert of the red
+// commit as a factory-PR card, which ends the fix-forward card: a red main
+// gets one automatic remedy at a time, and a red that outlives the
+// remedy's merge goes to a person (stillRed). A red whose every failed job
+// lost its runner (killed, shut down, or its docker daemon restarted) is
+// no commit's fault and reverts nothing: its card is the human one to
+// re-run it. The next green run of main ends the pause and the pause's
+// cards, unless a card's own merge made main green, then wakes the
+// queue's heads.
+const (
+	SourceMainFix = "mainfix"
+	SourceRerun   = "rerun"
+	SourceRevert  = "revert"
+	// SourceStillRed is the human card of a pause whose remedy merged
+	// while main stayed red (stillRed).
+	SourceStillRed = "still-red"
+	// SourceGroupRevert is the agent card of a plan's group revert whose
+	// plain git revert conflicts (RevertGroup).
+	SourceGroupRevert = "group-revert"
+)
+
+// SourceProductionHeld is the source of the human card that asks what to
+// do about held production.
+const SourceProductionHeld = "production-held"
+
+// SourceRoll is the source of a roll task: factoryd writes its
+// one commit, the digest bump under k8s/, and no agent session runs.
+const SourceRoll = "roll"
+
+// SourceRollRefused is the human card of a commit whose images the roller
+// refused unsigned (roadmap 46).
+const SourceRollRefused = "roll-refused"
+
+// SourceRollFailed is the human card of the roll ladder's end: rolls
+// failed past their bound since the last merged one. factoryd asks, and
+// the project agent wakes to attach its analysis.
+const SourceRollFailed = "roll-failed"
+
+// SourceRoutine is the source of a card a routine's run files.
+const SourceRoutine = "routine"
+
+// SourceBump is the source of the card a run of a routine of pass update
+// files with the bump's pull request (bumpPass): a factory pull request's
+// card, which no session works on.
+const SourceBump = "bump"
+
+// SourceAdapt is the source of the card a run of a routine of pass update
+// files for a group a trial dropped: an ordinary card, whose branch holds
+// the group's move and whose session adapts the code to it. The push rules
+// keep its session off the pin files (RefusePinChange).
+const SourceAdapt = "adapt"
+
+// Report tasks are sessions of a report class in report mode
+// on their parent's issue: the read token only, no push, the last message
+// kept on the task. SourceScreening reads an issue before the coder
+// starts; SourceProver writes a plan's blind proofs on main. SourceSizing
+// is the source of the sizing sessions that ran before the sizing became
+// a label step: no task is opened with it, and its rows stay report
+// tasks.
+const (
+	SourceScreening = "screening"
+	SourceProver    = "prover"
+	SourceSizing    = "sizing"
+)
+
+// SourcePlan is a card a plan filed; its parent is the plan task.
+const SourcePlan = "plan"
+
+// SourceImageRemoval is the source of the card that removes an image no
+// card ran on for unusedFor.
+const SourceImageRemoval = "image_removal"
+
+// SourceSuccessor is a card a stuck card closed into, carrying the patch
+// and the findings: it continues the old card's branch, or starts from
+// main's tip when the old card has none.
+const SourceSuccessor = "successor"
+
+// FactoryDecider is decided_by for the factory's own decisions.
+const FactoryDecider = "factoryd"
+
+// CheckinDecider is the actor of rung 1, the check-in judging a case.
+const CheckinDecider = "checkin"
+
+// AgentDecider resolves an alert the project agent judged for the member
+// at the autonomous level.
+const AgentDecider = "agent"
+
+// The origins of a replan: a person's, the cut of a running card, or the
+// next round of a plan whose round is done.
+const (
+	ReplanPerson = "person"
+	ReplanCut    = "cut"
+	ReplanRound  = "round"
+)
+
+// WorkflowID is a task's workflow id: Temporal refuses a second start for
+// the same task, so no application code has to.
+func WorkflowID(taskID string) string { return "task-" + taskID }
+
+// GroupOpenings is each plan's opening, its first actual child merge, a
+// successor's that carries a key among them: per child its earliest
+// pull_request_merged row, else its finish when it holds its own merge
+// commit, reverted children out, and the plan's earliest of those.
+// OpenGroups and the group-open panel read it.
+const GroupOpenings = `SELECT plan, repository, min(merged) AS first_merge FROM (
+		SELECT c.parent_task AS plan, c.repository,
+			COALESCE(min(e.at), min(c.finished_at) FILTER (WHERE c.merge_commit <> '')) AS merged
+		FROM tasks c
+		LEFT JOIN events e ON e.task_id = c.id AND e.kind = 'pull_request_merged'
+		WHERE ` + PlanCardRow + ` AND c.plan_key IS NOT NULL AND (c.merge_commit <> '' OR e.id IS NOT NULL) AND c.reverted_at IS NULL
+		GROUP BY c.parent_task, c.repository, c.id
+	) child GROUP BY plan, repository`
+
+// IsPlanCard reports whether card t is its key's card in its parent plan: a
+// card the plan filed, or the successor of one, which carries its key. Its
+// replan is its plan's, and it never turns plan-track.
+func IsPlanCard(t Task) bool {
+	return t.Parent != "" && (t.Source == SourcePlan || t.Source == SourceSuccessor && t.PlanKey != "")
+}
+
+// PlanCardRow is the SQL of Task.PlanCard for a row c: a card its plan
+// filed, or the successor that carries a key.
+const PlanCardRow = `(c.source = 'plan' OR c.source = 'successor' AND c.plan_key IS NOT NULL)`

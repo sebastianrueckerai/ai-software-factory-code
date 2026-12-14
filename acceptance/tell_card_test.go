@@ -148,7 +148,7 @@ func checkEvents(t *testing.T, r *AcceptanceRig, wants ...kernel.Event) {
 	}
 	for i, w := range wants {
 		got := rows[i]
-		w.ID, w.At, w.Actor, w.Via = got.ID, got.At, login, factoryd.ViaChat
+		w.ID, w.At, w.Actor, w.Via = got.ID, got.At, login, kernel.ViaChat
 		w.Repository = repository
 		if !reflect.DeepEqual(got, w) {
 			t.Errorf("row %d = %+v\nwant      %+v", i, got, w)
@@ -219,7 +219,7 @@ func TestTellCardAtRunningSession(t *testing.T) {
 	equal(t, "the text the session was handed", r.Steered(), []string{"t-r sebastian: Rebase on main first."})
 	equal(t, "the tell_card call's stored result", appliedResult(t, r),
 		"Told #11 (its session reads the message): The session of #11 has your message. It cannot be undone.")
-	checkEvents(t, r, kernel.Event{Repository: repository, TaskID: "t-r", IssueNumber: 11, Kind: factoryd.EventCardSteered,
+	checkEvents(t, r, kernel.Event{Repository: repository, TaskID: "t-r", IssueNumber: 11, Kind: kernel.EventCardSteered,
 		Detail: map[string]any{"text": "Rebase on main first.", "autonomy": "manual", "decider": "member", "merge_rule": "human",
 			"chat_task": factoryd.ChatTaskID("ai-software-factory-code", time.Time{}, time.Now()), "thread": int64(1)}})
 }
@@ -274,7 +274,7 @@ func TestTellCardAtApprovalGate(t *testing.T) {
 	}
 	equal(t, "the tell_card call's stored result", appliedResult(t, r),
 		"Told #15 (the text denies its merge request, changes requested): Denied pull request #12 (request changes). It cannot be undone.")
-	checkEvents(t, r, kernel.Event{Repository: repository, TaskID: "t-g", IssueNumber: 15, Kind: factoryd.EventMergeDenied,
+	checkEvents(t, r, kernel.Event{Repository: repository, TaskID: "t-g", IssueNumber: 15, Kind: kernel.EventMergeDenied,
 		Detail: map[string]any{"pr": int64(12), "action": "request_changes", "autonomy": "manual", "decider": "member", "merge_rule": "human",
 			"chat_task": factoryd.ChatTaskID("ai-software-factory-code", time.Time{}, time.Now())}})
 }

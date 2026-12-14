@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 func flagReadPointer(session string, n int) string { return fmt.Sprintf("read %s n %d", session, n) }
@@ -47,7 +48,7 @@ func TestADigestShowsTheGatesRunAsAProofsStep(t *testing.T) {
 			flagProof("state_guard", factoryd.CriterionTest, "./internal/auth", "TestState", "failed", false, flagStateGuardLine, "Failed\n--- FAIL: TestState (0.01s)"),
 			flagProof("all_green", factoryd.CriterionInvariant, "./...", "", "passed", true, allGreen, "1200 passed, 14 skipped")},
 		"holdouts": []map[string]any{{"id": "holdout-1", "verdict": "red"}}, "findings": []string{flagStateGuardLine}})
-	if err := g.pg.PutCriteriaVerdicts(t.Context(), cardID, factoryd.CriteriaSourceGate, factoryd.FactoryDecider, []factoryd.CriterionVerdict{
+	if err := g.pg.PutCriteriaVerdicts(t.Context(), cardID, factoryd.CriteriaSourceGate, kernel.FactoryDecider, []factoryd.CriterionVerdict{
 		{Criterion: "green_login", Verdict: "met", Evidence: loginLine},
 		{Criterion: "state_guard", Verdict: "unmet", Evidence: flagStateGuardLine}}); err != nil {
 		t.Fatal(err)

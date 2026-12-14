@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
@@ -107,7 +108,7 @@ func TestAnUnsignedImageRefusesTheCommitWithAHumanCard(t *testing.T) {
 		t.Fatalf("request = %+v, %v; want refused with its card", r, ok)
 	}
 	card, _, err := w.store.Task(context.Background(), r.TaskID)
-	if err != nil || card.Source != factoryd.SourceRollRefused || card.Kind != "human" {
+	if err != nil || card.Source != kernel.SourceRollRefused || card.Kind != "human" {
 		t.Fatalf("card = %+v, %v", card, err)
 	}
 	if st, d := w.status(sha); st != "failure" || !strings.Contains(d, "gateway") || !strings.Contains(d, "not signed") {

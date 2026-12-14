@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 const (
@@ -32,7 +32,7 @@ func TestAMainWhoseJobsLostTheirRunnerGoesToAHumanWhenTheReRunCannotRun(t *testi
 			w.Polls(1)
 			pause, _ := w.Pause()
 			card := w.Task(pause.FixTask)
-			if card.Source != factoryd.SourceRerun || !strings.Contains(card.Objective, c.why) || red.Jobs[0].Attempt != 1 {
+			if card.Source != kernel.SourceRerun || !strings.Contains(card.Objective, c.why) || red.Jobs[0].Attempt != 1 {
 				t.Fatalf("card %+v, attempt %d; want a re-run card saying %q with no re-run done", card, red.Jobs[0].Attempt, c.why)
 			}
 		})
@@ -53,7 +53,7 @@ func TestAMainRedInAStepGetsItsFixCardWhateverTheReRunDid(t *testing.T) {
 			w.Polls(1)
 			pause, _ := w.Pause()
 			card := w.Task(pause.FixTask)
-			if card.Source != factoryd.SourceMainFix || !strings.Contains(card.Objective, c.in) || red.Jobs[0].Attempt != 1 {
+			if card.Source != kernel.SourceMainFix || !strings.Contains(card.Objective, c.in) || red.Jobs[0].Attempt != 1 {
 				t.Fatalf("card %+v, attempt %d; want the fix card holding %q", card, red.Jobs[0].Attempt, c.in)
 			}
 		})
@@ -68,7 +68,7 @@ func TestAFailedJobWhoseLogCannotBeReadIsToldSo(t *testing.T) {
 	w.Polls(1)
 	pause, _ := w.Pause()
 	card := w.Task(pause.FixTask)
-	if card.Source != factoryd.SourceRerun || !strings.Contains(card.Objective, "ci / check (push), https://git.example/"+mfRepo+"/actions/runs/") ||
+	if card.Source != kernel.SourceRerun || !strings.Contains(card.Objective, "ci / check (push), https://git.example/"+mfRepo+"/actions/runs/") ||
 		!strings.Contains(card.Objective, "the factory cannot read its log (") {
 		t.Fatalf("card %+v; want a re-run card telling the log cannot be read", card)
 	}
@@ -82,7 +82,7 @@ func TestAFailedStatusOfAnotherRunsJobIsNoLostRunner(t *testing.T) {
 	w.Status(red.CommitSHA, "ci / check (push)", "failure", other, 0)
 	w.Polls(1)
 	pause, _ := w.Pause()
-	if card := w.Task(pause.FixTask); card.Source != factoryd.SourceMainFix {
+	if card := w.Task(pause.FixTask); card.Source != kernel.SourceMainFix {
 		t.Fatalf("card %+v, want the fix card: the status names no job of the red run", card)
 	}
 }

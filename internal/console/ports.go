@@ -9,6 +9,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -100,7 +101,7 @@ type Projects interface {
 // Metrics is the metrics page's seam (factoryd.PGStore.Metrics): one
 // project's figures over a window of UTC days and the one before it.
 type Metrics interface {
-	ProjectMetrics(ctx context.Context, repository string, from, to time.Time) (factoryd.MetricsReport, error)
+	ProjectMetrics(ctx context.Context, repository string, from, to time.Time) (metrics.MetricsReport, error)
 }
 
 // Events is the event spine (factoryd.Events): one row per action,

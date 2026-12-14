@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 // The spec's verdict as data (the spec-intake concept, pieces 7 and 8,
@@ -115,7 +116,7 @@ func (s *gatesStore) PutGateVerdicts(ctx context.Context, writer, taskID, source
 			return ErrCardEnded
 		}
 	}
-	if err := putCriteriaVerdicts(ctx, tx, taskID, source, FactoryDecider, rows); err != nil {
+	if err := putCriteriaVerdicts(ctx, tx, taskID, source, kernel.FactoryDecider, rows); err != nil {
 		return err
 	}
 	if len(drop) > 0 {
@@ -158,7 +159,7 @@ func (s *gatesStore) ClosePlanWithWaivers(ctx context.Context, plan, by string, 
 		return ErrNotDonePlan
 	}
 	var stands bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM events WHERE task_id = $1 AND kind = $2)`, plan, EventPlanClosed).Scan(&stands); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM events WHERE task_id = $1 AND kind = $2)`, plan, kernel.EventPlanClosed).Scan(&stands); err != nil {
 		return err
 	}
 	if stands {
@@ -405,7 +406,7 @@ func PlanCloseWords(by, note string, merged bool) string {
 type PlanVerdictReader interface {
 	planGateReader
 	// PlanMerged says whether a card of plan holds an unreverted merge: the
-	// rule that opens the plan's production group (groupOpenings).
+	// rule that opens the plan's production group (GroupOpenings).
 	PlanMerged(ctx context.Context, plan string) (bool, error)
 	CriteriaVerdicts(ctx context.Context, taskID string) ([]CriterionVerdict, error)
 }
@@ -668,7 +669,7 @@ func (r *gates) CloseHeldPlan(ctx context.Context, id, by, note string, approver
 		}
 		criteria, waived = len(p.Criteria), len(pc.Waive)
 		if len(cards) > 0 && !slices.ContainsFunc(cards, func(c kernel.Task) bool { return !kernel.Final(c.Status) }) {
-			pc.Closed = &kernel.Event{Repository: t.Repository, TaskID: id, IssueNumber: t.IssueNumber, Kind: EventPlanClosed, Actor: by, Via: ViaConsole,
+			pc.Closed = &kernel.Event{Repository: t.Repository, TaskID: id, IssueNumber: t.IssueNumber, Kind: kernel.EventPlanClosed, Actor: by, Via: kernel.ViaConsole,
 				Detail: map[string]any{"criteria": criteria, "waived": waived, "words": words}}
 			recorded = true
 		}
@@ -679,7 +680,7 @@ func (r *gates) CloseHeldPlan(ctx context.Context, id, by, note string, approver
 	}
 	if recorded {
 		if r.timeline != nil {
-			if err := r.timeline.Append(ctx, id, StepEvent, map[string]any{"event": EventPlanClosed, "criteria": criteria}); err != nil {
+			if err := r.timeline.Append(ctx, id, StepEvent, map[string]any{"event": kernel.EventPlanClosed, "criteria": criteria}); err != nil {
 				log.Printf("plan %s: timeline plan_closed: %v", id, err)
 			}
 		}
@@ -920,7 +921,9 @@ func IntegrationCard(ctx context.Context, store interface {
 // files it in a later round, so a plan in its first round of several has
 // none yet.
 func integrationCardOf(cards []kernel.Task, p Plan) (kernel.Task, bool) {
-	i := slices.IndexFunc(cards, func(c kernel.Task) bool { return c.Source == SourcePlan && roleOf(p, c.PlanKey) == RoleIntegration })
+	i := slices.IndexFunc(cards, func(c kernel.Task) bool {
+		return c.Source == kernel.SourcePlan && roleOf(p, c.PlanKey) == RoleIntegration
+	})
 	if i < 0 {
 		return kernel.Task{}, false
 	}
@@ -981,7 +984,7 @@ func planGateOf(ctx context.Context, store planGateReader, plan string, integrat
 	g := planGate{cards: cards, mark: cardsMark(rev.Revision, cards)}
 	runs = slices.DeleteFunc(runs, func(e kernel.Event) bool { m, _ := e.Detail["cards"].(string); return m != g.mark })
 	g.runs = ownRuns(runs)
-	if last, ok := newestCriteriaCard(cards, integration); ok && IsPlanCard(last) && landed(last) {
+	if last, ok := newestCriteriaCard(cards, integration); ok && kernel.IsPlanCard(last) && landed(last) {
 		same, err := judgedWhatMerged(ctx, store, last)
 		if err != nil {
 			return planGate{}, err
@@ -1017,9 +1020,9 @@ func (g planGate) settling(rows []CriterionVerdict) []CriterionVerdict {
 func settledBy(p Plan, a ApprovalRequest, rows []CriterionVerdict) string {
 	var spec CriteriaSpec
 	if err := json.Unmarshal(a.Spec, &spec); err != nil {
-		return FactoryDecider
+		return kernel.FactoryDecider
 	}
-	by, at := FactoryDecider, time.Time{}
+	by, at := kernel.FactoryDecider, time.Time{}
 	for _, c := range p.Criteria {
 		v, ok := StandingRow(rows, c)
 		if ok && slices.Contains(spec.Criteria, c.ID) && v.Source == CriteriaSourceApprover && v.DecidedBy != "" && !v.CreatedAt.Before(at) {
@@ -1076,11 +1079,11 @@ func landed(c kernel.Task) bool {
 // (pull_request_merged): not when main moved into the head after the gate,
 // a human merged another head, or either record is missing.
 func judgedWhatMerged(ctx context.Context, store planGateReader, c kernel.Task) (bool, error) {
-	judged, err := store.TaskEventsOfKind(ctx, c.ID, EventCriteriaJudged, 1)
+	judged, err := store.TaskEventsOfKind(ctx, c.ID, kernel.EventCriteriaJudged, 1)
 	if err != nil {
 		return false, err
 	}
-	merged, err := store.TaskEventsOfKind(ctx, c.ID, EventPullRequestMerged, 1)
+	merged, err := store.TaskEventsOfKind(ctx, c.ID, kernel.EventPullRequestMerged, 1)
 	if err != nil || len(judged) == 0 || len(merged) == 0 {
 		return false, err
 	}
@@ -1088,11 +1091,11 @@ func judgedWhatMerged(ctx context.Context, store planGateReader, c kernel.Task) 
 	return head != "" && head == merged[0].Detail["head"], nil
 }
 
-// cardMergedAt is when card c's own pull request merged, as groupOpenings
+// cardMergedAt is when card c's own pull request merged, as GroupOpenings
 // reads it: its earliest pull_request_merged event, else its finish when it
 // holds a merge commit; ok false when it holds neither.
 func cardMergedAt(ctx context.Context, store planGateReader, c kernel.Task) (at time.Time, ok bool, err error) {
-	merges, err := store.TaskEventsOfKind(ctx, c.ID, EventPullRequestMerged, 50)
+	merges, err := store.TaskEventsOfKind(ctx, c.ID, kernel.EventPullRequestMerged, 50)
 	switch {
 	case err != nil:
 		return time.Time{}, false, err
@@ -1272,7 +1275,7 @@ func neverJudged(p Plan, rows []CriterionVerdict) []PlanCriterion {
 func verdictHome(ctx context.Context, store interface {
 	PlanCards(ctx context.Context, plan string) ([]kernel.Task, error)
 }, t kernel.Task, p Plan) (string, error) {
-	if !IsPlanCard(t) || roleOf(p, t.PlanKey) != RoleIntegration {
+	if !kernel.IsPlanCard(t) || roleOf(p, t.PlanKey) != RoleIntegration {
 		return t.ID, nil
 	}
 	integration, err := IntegrationCard(ctx, store, t.Parent, p)
@@ -1502,7 +1505,7 @@ func (r *gates) draftDelta(ctx context.Context, t kernel.Task, repo kernel.Repo,
 			r.refuseDelta(ctx, t, repo, dues, "the answer is not a card: "+bad.Error())
 			return
 		case errors.Is(err, context.DeadlineExceeded):
-			why = fmt.Sprintf("the model call ran past its bound of %s", DurationText(bound))
+			why = fmt.Sprintf("the model call ran past its bound of %s", textutil.DurationText(bound))
 		case err != nil:
 			log.Printf("plan %s: the delta round's call: %v", t.ID, err)
 			return
@@ -1543,7 +1546,7 @@ func (r *gates) draftDelta(ctx context.Context, t kernel.Task, repo kernel.Repo,
 		log.Printf("plan %s: the delta card's record: %v", t.ID, err)
 		return
 	}
-	if _, err := r.fileChildren(ctx, t, repo, v, process, fmt.Sprintf("plan #%d", t.IssueNumber), merged, FactoryDecider, true, revision, "", old); err != nil {
+	if _, err := r.fileChildren(ctx, t, repo, v, process, fmt.Sprintf("plan #%d", t.IssueNumber), merged, kernel.FactoryDecider, true, revision, "", old); err != nil {
 		log.Printf("plan %s: file the delta card: %v", t.ID, err)
 		return
 	}
@@ -1763,7 +1766,7 @@ func (r *gates) planCloseCheck(ctx context.Context, parent string) {
 			return
 		}
 		for _, kind := range criteriaKinds {
-			if err := r.store.ResolveApprovals(ctx, parent, kind, "denied", FactoryDecider, "the plan card was closed"); err != nil {
+			if err := r.store.ResolveApprovals(ctx, parent, kind, "denied", kernel.FactoryDecider, "the plan card was closed"); err != nil {
 				log.Printf("plan %s: deny the %s approval: %v", parent, kind, err)
 			}
 		}
@@ -1794,7 +1797,7 @@ func (r *gates) planCloseCheck(ctx context.Context, parent string) {
 			return
 		}
 		comment := "Every card of this plan is done or closed, so the plan is closed."
-		if r.timeline.hasEvent(ctx, parent, EventAllChildrenDone, nil) {
+		if r.timeline.hasEvent(ctx, parent, kernel.EventAllChildrenDone, nil) {
 			comment = ""
 		}
 		r.closePlan(ctx, t, repo, 0, comment)
@@ -1832,7 +1835,7 @@ func (r *gates) planCloseCheck(ctx context.Context, parent string) {
 				log.Printf("plan %s: the close check: %v", parent, err)
 				return
 			}
-			by := FactoryDecider
+			by := kernel.FactoryDecider
 			if ok && a.Status == "pending" {
 				by = settledBy(p, a, rows)
 			}
@@ -1852,7 +1855,7 @@ func (r *gates) planCloseCheck(ctx context.Context, parent string) {
 		// a granted card answers the gap first; the ask, if it stands,
 		// is withdrawn and a gap still open after the card asks again
 		for _, kind := range criteriaKinds {
-			if err := r.store.ResolveApprovals(ctx, parent, kind, "approved", FactoryDecider, "withdrawn: a granted card answers the gap first"); err != nil {
+			if err := r.store.ResolveApprovals(ctx, parent, kind, "approved", kernel.FactoryDecider, "withdrawn: a granted card answers the gap first"); err != nil {
 				log.Printf("plan %s: withdraw the %s approval: %v", parent, kind, err)
 			}
 		}
@@ -1892,7 +1895,7 @@ func (r *gates) planCloseCheck(ctx context.Context, parent string) {
 	}
 	// a waiver or a confirmation judged what a rerun ask named: it has
 	// nothing left to run, and the gap ask names what stays open
-	if err := r.store.ResolveApprovals(ctx, parent, ApprovalCriteriaRerun, "approved", FactoryDecider, "every criterion has a verdict row"); err != nil {
+	if err := r.store.ResolveApprovals(ctx, parent, ApprovalCriteriaRerun, "approved", kernel.FactoryDecider, "every criterion has a verdict row"); err != nil {
 		log.Printf("plan %s: resolve the criteria rerun: %v", parent, err)
 		return
 	}
@@ -1911,7 +1914,7 @@ func (r *gates) endUndelivered(ctx context.Context, t kernel.Task, repo kernel.R
 	_, closed, err := r.store.PlanClosed(ctx, t.ID)
 	if err == nil && !closed {
 		for _, kind := range criteriaKinds {
-			if err := r.store.ResolveApprovals(ctx, t.ID, kind, "denied", FactoryDecider, undelivered); err != nil {
+			if err := r.store.ResolveApprovals(ctx, t.ID, kind, "denied", kernel.FactoryDecider, undelivered); err != nil {
 				log.Printf("plan %s: deny the %s approval: %v", t.ID, kind, err)
 			}
 		}
@@ -1997,7 +2000,7 @@ func holdPlanAsk(ctx context.Context, store Store, tl *Timeline, scrub *redact.S
 		return scrub.String(s)
 	})
 	ask, _ := face["ask"].(string)
-	tl.RecordRow(ctx, t.ID, EventQuestionAsked, FactoryDecider, ViaFactoryd, AskRow(c, t, c.Problem, ask, 0, face, nil, nil, scrub.String))
+	tl.RecordRow(ctx, t.ID, kernel.EventQuestionAsked, kernel.FactoryDecider, kernel.ViaFactoryd, AskRow(c, t, c.Problem, ask, 0, face, nil, nil, scrub.String))
 	return c, true, nil
 }
 
@@ -2043,7 +2046,7 @@ const CriteriaGatePassBound = criteriaGateBound + time.Minute
 func gateRunsOf(ctx context.Context, store interface {
 	TaskEventsOfKind(ctx context.Context, id, kind string, limit int) ([]kernel.Event, error)
 }, id, task string) ([]kernel.Event, error) {
-	rows, err := store.TaskEventsOfKind(ctx, id, EventCriteriaGateRun, 50)
+	rows, err := store.TaskEventsOfKind(ctx, id, kernel.EventCriteriaGateRun, 50)
 	return slices.DeleteFunc(rows, func(e kernel.Event) bool { return e.Detail["task"] != task }), err
 }
 
@@ -2220,12 +2223,12 @@ func (r *gates) rerunCriteriaGate(ctx context.Context, c Case) (bool, error) {
 	if i := slices.IndexFunc(g.runs, func(e kernel.Event) bool { return commit(e) != "" }); i >= 0 && commit(g.runs[i]) == head {
 		return false, nil
 	}
-	if err := r.timeline.WriteRow(ctx, plan.ID, EventCriteriaGateRun, FactoryDecider, ViaFactoryd,
+	if err := r.timeline.WriteRow(ctx, plan.ID, kernel.EventCriteriaGateRun, kernel.FactoryDecider, kernel.ViaFactoryd,
 		map[string]any{"task": integration.ID, "cards": g.mark, "outcome": gateRerun, "commit": head}); err != nil {
 		return false, err
 	}
 	r.queueGate(plan.ID)
-	if _, err := r.store.AppendCaseStep(ctx, CaseStep{CaseID: c.ID, Rung: 0, Actor: FactoryDecider, Found: rerunFound + head, Outcome: StepHandedUp}); err != nil {
+	if _, err := r.store.AppendCaseStep(ctx, CaseStep{CaseID: c.ID, Rung: 0, Actor: kernel.FactoryDecider, Found: rerunFound + head, Outcome: StepHandedUp}); err != nil {
 		return false, err
 	}
 	return hold()
@@ -2449,7 +2452,7 @@ func (e *tryWaits) Error() string { return "the required checks were still runni
 
 // recordTry records try's outcome at commit, why it stopped for a cut.
 func (r *gates) recordTry(ctx context.Context, try gateTry, outcome, commit, why string) {
-	r.timeline.recordEvent(ctx, try.plan.ID, EventCriteriaGateRun, try.detail(outcome, commit, why))
+	r.timeline.recordEvent(ctx, try.plan.ID, kernel.EventCriteriaGateRun, try.detail(outcome, commit, why))
 }
 
 func (try gateTry) detail(outcome, commit, why string) map[string]any {
@@ -2482,7 +2485,7 @@ func (r *gates) fundTry(ctx context.Context, try gateTry, commit string) bool {
 		return true
 	}
 	_, _, err := r.store.FundCard(ctx, try.card.ID, raise, CardCeiling(v.Document, project), kernel.Event{Repository: try.card.Repository, TaskID: try.card.ID,
-		IssueNumber: try.card.IssueNumber, Kind: EventCardFunded, Actor: FactoryDecider, Via: ViaFactoryd, Detail: map[string]any{"reason": "the criteria gate of a done plan"}})
+		IssueNumber: try.card.IssueNumber, Kind: kernel.EventCardFunded, Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: map[string]any{"reason": "the criteria gate of a done plan"}})
 	var capped *CardCapError
 	switch {
 	case errors.As(err, &capped):
@@ -2513,8 +2516,8 @@ func (r *gates) runTry(ctx context.Context, try *gateTry, commit string, run fun
 		r.gateRun = ""
 		r.gateMu.Unlock()
 	}()
-	if _, err := r.store.Record(ctx, kernel.Event{Repository: try.plan.Repository, TaskID: id, IssueNumber: try.plan.IssueNumber, Kind: EventCriteriaGateRun,
-		Actor: FactoryDecider, Via: ViaFactoryd, Detail: try.detail(gateStarted, commit, "")}); err != nil {
+	if _, err := r.store.Record(ctx, kernel.Event{Repository: try.plan.Repository, TaskID: id, IssueNumber: try.plan.IssueNumber, Kind: kernel.EventCriteriaGateRun,
+		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: try.detail(gateStarted, commit, "")}); err != nil {
 		log.Printf("plan %s: record the criteria gate's start: %s", id, r.Scrub.String(err.Error()))
 		return
 	}
@@ -2529,7 +2532,7 @@ func (r *gates) runTry(ctx context.Context, try *gateTry, commit string, run fun
 	case errors.As(err, &waits):
 		d := try.detail(waits.outcome, commit, "")
 		maps.Copy(d, waits.more)
-		r.timeline.recordEvent(ctx, id, EventCriteriaGateRun, d)
+		r.timeline.recordEvent(ctx, id, kernel.EventCriteriaGateRun, d)
 		return
 	}
 	log.Printf("plan %s: the criteria gate: %s", id, r.Scrub.String(err.Error()))
@@ -2556,7 +2559,7 @@ func (r *gates) closePlan(ctx context.Context, t kernel.Task, repo kernel.Repo, 
 	if t.IssueNumber != 0 && !r.closePlanIssue(ctx, t, repo, comment) {
 		return
 	}
-	r.timeline.recordEvent(ctx, t.ID, EventPlanClosed, map[string]any{"criteria": criteria})
+	r.timeline.recordEvent(ctx, t.ID, kernel.EventPlanClosed, map[string]any{"criteria": criteria})
 	r.wakeHeld(ctx, t.Repository)
 	r.record(ctx, t.ID, "plan_closed", map[string]any{"criteria": criteria})
 	r.ownFailedCard(ctx, t, kernel.Task{})
@@ -2780,7 +2783,7 @@ func (r *gates) openPlanAsk(ctx context.Context, t kernel.Task, kind string, spe
 		log.Printf("plan %s: the %s approval's row: %v", t.ID, kind, err)
 		return
 	}
-	r.timeline.RecordRow(ctx, t.ID, EventApprovalRequested, FactoryDecider, ViaFactoryd, row)
+	r.timeline.RecordRow(ctx, t.ID, kernel.EventApprovalRequested, kernel.FactoryDecider, kernel.ViaFactoryd, row)
 }
 
 // promisesNow keeps the case of plan t's pending request q holding its
@@ -2898,7 +2901,7 @@ func (r *gates) criteriaParents(ctx context.Context) []string {
 			log.Printf("criteria pass: task %s: %v", id, err)
 			continue
 		}
-		if ok && t.Source == SourcePlan && t.Parent != "" {
+		if ok && t.Source == kernel.SourcePlan && t.Parent != "" {
 			parents[t.Parent] = true
 		}
 	}
@@ -2951,7 +2954,7 @@ func (r *gates) finishPlanClose(ctx context.Context, id, words string) {
 			return
 		}
 	}
-	if err := r.store.EndClosed(ctx, id, []string{"done", "failed"}, answerReason(FactoryDecider, words)); err != nil {
+	if err := r.store.EndClosed(ctx, id, []string{"done", "failed"}, answerReason(kernel.FactoryDecider, words)); err != nil {
 		log.Printf("plan %s: finish its close: %v", id, err)
 	}
 }
@@ -3022,7 +3025,7 @@ type criteriaContext struct {
 // plan child of a plan without criteria, or a card whose review sees only
 // its own part of the feature.
 func (r *gates) criteriaContext(ctx context.Context, t kernel.Task) *criteriaContext {
-	if !IsPlanCard(t) {
+	if !kernel.IsPlanCard(t) {
 		return nil
 	}
 	p, revision, err := planOfStore(ctx, r.store, t.Parent, t.ID)

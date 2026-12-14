@@ -425,7 +425,7 @@ func (w *mfWorld) FailOnce(match func(*http.Request) bool) {
 // HumanRevert files a human-lane revert card with an open pull request.
 func (w *mfWorld) HumanRevert() (kernel.Task, *forgetest.Issue) {
 	w.t.Helper()
-	rev := w.Card(kernel.Task{Source: factoryd.SourceRevert, Kind: "human", Status: "waiting-human"})
+	rev := w.Card(kernel.Task{Source: kernel.SourceRevert, Kind: "human", Status: "waiting-human"})
 	w.F.Commit(mfRepo, "rev-"+rev.ID, "revert", map[string]string{"r.txt": "r"})
 	pr := w.F.AddPull(mfRepo, mfRepo, "rev-"+rev.ID, "main", w.F.BotUser, "Revert")
 	if _, err := w.S.DB().ExecContext(context.Background(), `UPDATE tasks SET pr_number = $2 WHERE id = $1`, rev.ID, pr.Number); err != nil {

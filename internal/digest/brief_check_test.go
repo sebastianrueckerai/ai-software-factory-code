@@ -297,15 +297,15 @@ func TestTheJobOfABriefFollowsItsSourceAndKind(t *testing.T) {
 		t    kernel.Task
 		want factoryd.BriefJob
 	}{
-		{kernel.Task{Source: factoryd.SourceWebhook}, factoryd.BriefHumanIssue},
-		{kernel.Task{Source: factoryd.SourceAPI}, factoryd.BriefHumanIssue},
-		{kernel.Task{Source: factoryd.SourceWebhook, Author: "sebastian", ChatFiled: true}, factoryd.BriefWork},
-		{kernel.Task{Source: factoryd.SourceWebhook, Author: "sebastian", ChatFiled: true, Kind: "human"}, factoryd.BriefAsk},
-		{kernel.Task{Source: factoryd.SourceWebhook, Author: "sebastian"}, factoryd.BriefHumanIssue},
-		{kernel.Task{Source: factoryd.SourceWebhook, Kind: "human"}, factoryd.BriefHumanIssue},
-		{kernel.Task{Source: factoryd.SourcePlan, Kind: "human"}, factoryd.BriefAsk},
-		{kernel.Task{Source: factoryd.SourcePlan}, factoryd.BriefWork},
-		{kernel.Task{Source: factoryd.SourceRoll}, factoryd.BriefWork},
+		{kernel.Task{Source: kernel.SourceWebhook}, factoryd.BriefHumanIssue},
+		{kernel.Task{Source: kernel.SourceAPI}, factoryd.BriefHumanIssue},
+		{kernel.Task{Source: kernel.SourceWebhook, Author: "sebastian", ChatFiled: true}, factoryd.BriefWork},
+		{kernel.Task{Source: kernel.SourceWebhook, Author: "sebastian", ChatFiled: true, Kind: "human"}, factoryd.BriefAsk},
+		{kernel.Task{Source: kernel.SourceWebhook, Author: "sebastian"}, factoryd.BriefHumanIssue},
+		{kernel.Task{Source: kernel.SourceWebhook, Kind: "human"}, factoryd.BriefHumanIssue},
+		{kernel.Task{Source: kernel.SourcePlan, Kind: "human"}, factoryd.BriefAsk},
+		{kernel.Task{Source: kernel.SourcePlan}, factoryd.BriefWork},
+		{kernel.Task{Source: kernel.SourceRoll}, factoryd.BriefWork},
 	} {
 		if got := factoryd.BriefJobOf(tc.t); got != tc.want {
 			t.Errorf("BriefJobOf(%s, %s) = %d, want %d", tc.t.Source, tc.t.Kind, got, tc.want)

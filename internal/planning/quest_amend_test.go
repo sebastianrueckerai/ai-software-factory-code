@@ -138,7 +138,7 @@ func TestFilePartRefileOfTheNewestRevisionIsANoopEvenWhenItsHashDrifted(t *testi
 	if catches, _ := w.pg.PlanCatches(ctx, "t-plan"); len(catches) != len(before) {
 		t.Fatalf("the re-file wrote records: %+v", catches)
 	}
-	if evs, _ := w.pg.TaskEventsOfKind(ctx, "t-plan", factoryd.EventPlanRevision, 10); len(evs) != 2 {
+	if evs, _ := w.pg.TaskEventsOfKind(ctx, "t-plan", kernel.EventPlanRevision, 10); len(evs) != 2 {
 		t.Fatalf("plan_revision rows %d, want one per filed revision", len(evs))
 	}
 
@@ -354,7 +354,7 @@ func TestFilePartRecordsTheRevisionRowOnceAndANewValueUnderAHeldShaIsNoRevision(
 	if res, err := questFile(w, again()); err != nil || res.Revision != 2 || len(res.Findings) != 0 {
 		t.Fatalf("filing revision 2 again: %+v (%v)", res, err)
 	}
-	evs, _ := w.pg.TaskEventsOfKind(ctx, "t-plan", factoryd.EventPlanRevision, 10)
+	evs, _ := w.pg.TaskEventsOfKind(ctx, "t-plan", kernel.EventPlanRevision, 10)
 	if len(evs) != 2 {
 		t.Fatalf("plan_revision rows = %d, want one per revision", len(evs))
 	}
@@ -367,7 +367,7 @@ func TestFilePartRecordsTheRevisionRowOnceAndANewValueUnderAHeldShaIsNoRevision(
 	if n, err := w.pg.AddPlanRevision(ctx, "t-plan", json.RawMessage(`{"summary":"by value another plan"}`), "sha-2-again"); err != nil || n != 2 {
 		t.Fatalf("AddPlanRevision under a held sha = %d (%v), want revision 2", n, err)
 	}
-	if evs, _ = w.pg.TaskEventsOfKind(ctx, "t-plan", factoryd.EventPlanRevision, 10); len(evs) != 2 {
+	if evs, _ = w.pg.TaskEventsOfKind(ctx, "t-plan", kernel.EventPlanRevision, 10); len(evs) != 2 {
 		t.Fatalf("plan_revision rows = %d after the held sha, want none new", len(evs))
 	}
 	if rev, _, _ := w.pg.PlanRevision(ctx, "t-plan", 2); !strings.Contains(string(rev.Plan), "read well, again") {
@@ -389,7 +389,7 @@ func TestRequestPlanRecordsTheCutsFactsOnceAndClosesTheGroupAtThePlansClose(t *t
 		attempts = 3 WHERE id = $1`, old.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := tl.Append(ctx, "t-plan", "replan", map[string]any{"origin": factoryd.ReplanCut, "card": old.ID, "work": "the links",
+	if err := tl.Append(ctx, "t-plan", "replan", map[string]any{"origin": kernel.ReplanCut, "card": old.ID, "work": "the links",
 		"stops": []string{old.ID}, "revision": 2, "session": 3, "spent": 4.2}); err != nil {
 		t.Fatal(err)
 	}
@@ -399,7 +399,7 @@ func TestRequestPlanRecordsTheCutsFactsOnceAndClosesTheGroupAtThePlansClose(t *t
 	questConfirmFile(w, 2)
 
 	rows := func() []kernel.Event {
-		ev, err := w.pg.TaskEventsOfKind(ctx, old.ID, factoryd.EventCut, 10)
+		ev, err := w.pg.TaskEventsOfKind(ctx, old.ID, kernel.EventCut, 10)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -419,7 +419,7 @@ func TestRequestPlanRecordsTheCutsFactsOnceAndClosesTheGroupAtThePlansClose(t *t
 	if _, closed, err := w.pg.PlanClosed(ctx, "t-plan"); err != nil || closed {
 		t.Fatalf("the cut's group reads closed before its close: %t (%v)", closed, err)
 	}
-	(&factoryd.Timeline{Objects: w.objects, Events: w.pg, Store: w.pg}).RecordRow(ctx, "t-plan", factoryd.EventPlanClosed, factoryd.FactoryDecider, factoryd.ViaFactoryd, map[string]any{"criteria": 2})
+	(&factoryd.Timeline{Objects: w.objects, Events: w.pg, Store: w.pg}).RecordRow(ctx, "t-plan", kernel.EventPlanClosed, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"criteria": 2})
 	closedAt, closed, err := w.pg.PlanClosed(ctx, "t-plan")
 	if err != nil || !closed || closedAt.IsZero() {
 		t.Fatalf("the closed group: %t at %v (%v)", closed, closedAt, err)

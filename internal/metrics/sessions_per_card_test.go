@@ -7,6 +7,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 )
 
 func dHeadCard(t *testing.T, s *factoryd.PGStore, id, repo string, issue int64) {
@@ -84,7 +85,7 @@ func TestSessionsPerCardAveragesLifetimeDistinctStartsOfFirstMergedCards(t *test
 	dStarted(t, s, "sq", "s7", repo, 1, to)
 	dStarted(t, s, "s-ongo", "s7", repo, 2, dDay(12))
 	// s8: a roll card is no cohort; o1: another repository's card
-	dCard(t, s, "s8", repo, factoryd.SourceRoll, 71)
+	dCard(t, s, "s8", repo, kernel.SourceRoll, 71)
 	dMerged(t, s, "s8", repo, dDay(7))
 	dStarted(t, s, "sr1", "s8", repo, 1, dDay(7))
 	dStarted(t, s, "sr2", "s8", repo, 2, dDay(7))
@@ -97,17 +98,17 @@ func TestSessionsPerCardAveragesLifetimeDistinctStartsOfFirstMergedCards(t *test
 	// window cards s1 2, s2 2, s3 2, s4 0, s5 3, s9 1, s10 3, s11 2 = 15 starts over 8 cards = 1.875.
 	// Previous: s6 alone, 1. Buckets: s6 merged Sep 20 -> 3 (1/1); s1 (Sep 30), s3 (Oct 2), s4 (Oct 4) ->
 	// bucket 5, (2+2+0)/3; s2 (Oct 6), s5 (Oct 11), s9, s10, s11 -> bucket 6, (2+3+1+3+2)/5 = 2.2.
-	want := factoryd.Figure{Value: 1.875, Prev: 1, Has: true, PrevHas: true, Weeks: [7]float64{0, 0, 0, 1, 0, 4.0 / 3, 2.2}}
+	want := metrics.Figure{Value: 1.875, Prev: 1, Has: true, PrevHas: true, Weeks: [7]float64{0, 0, 0, 1, 0, 4.0 / 3, 2.2}}
 	if got := r.DivideConquer.SessionsPerCard; got != want {
 		t.Fatalf("sessions per card = %+v, want %+v", got, want)
 	}
-	if cov := r.DivideConquer.SessionsCoverage; cov != (factoryd.SessionsCoverage{Cards: 8}) {
+	if cov := r.DivideConquer.SessionsCoverage; cov != (metrics.SessionsCoverage{Cards: 8}) {
 		t.Fatalf("sessions coverage = %+v, want the eight cards alone", cov)
 	}
 	// ends of the window: sa and se pushed, sb wall_clock; sc ends outside, not_started ends count nowhere
 	ends := r.DivideConquer.SessionEnds
-	if len(ends) != 2 || ends[0] != (factoryd.NamedCount{Name: string(factoryd.OutcomePushed), Count: 2}) ||
-		ends[1] != (factoryd.NamedCount{Name: string(factoryd.OutcomeWallClock), Count: 1}) {
+	if len(ends) != 2 || ends[0] != (metrics.NamedCount{Name: string(factoryd.OutcomePushed), Count: 2}) ||
+		ends[1] != (metrics.NamedCount{Name: string(factoryd.OutcomeWallClock), Count: 1}) {
 		t.Fatalf("session ends = %+v, want pushed 2 and wall_clock 1", ends)
 	}
 }
@@ -153,68 +154,22 @@ func TestACardWithMissingOrPartialStartEvidenceSitsOutTheAverage(t *testing.T) {
 	r := dMetrics(t, s, repo)
 	// evidenced window cards: e1 2, e2 2, e4 1, e7 0 -> 5/4 = 1.25. Previous: e8's 1. Bucket 3: e8 (Sep 20) = 1;
 	// bucket 5 (Sep 28..Oct 4): e1 (Sep 30), e2 (Oct 1), e4 (Oct 3) = 5/3; bucket 6: e7 (Oct 5) = 0.
-	want := factoryd.Figure{Value: 1.25, Prev: 1, Has: true, PrevHas: true, Weeks: [7]float64{0, 0, 0, 1, 0, 5.0 / 3, 0}}
+	want := metrics.Figure{Value: 1.25, Prev: 1, Has: true, PrevHas: true, Weeks: [7]float64{0, 0, 0, 1, 0, 5.0 / 3, 0}}
 	if got := r.DivideConquer.SessionsPerCard; got != want {
 		t.Fatalf("sessions per card = %+v, want %+v", got, want)
 	}
-	if cov := r.DivideConquer.SessionsCoverage; cov != (factoryd.SessionsCoverage{Cards: 6, MissingStarts: 1, PartialStarts: 1}) {
+	if cov := r.DivideConquer.SessionsCoverage; cov != (metrics.SessionsCoverage{Cards: 6, MissingStarts: 1, PartialStarts: 1}) {
 		t.Fatalf("sessions coverage = %+v, want six cards, one missing, one partial", cov)
 	}
 	ends := r.DivideConquer.SessionEnds
-	if len(ends) != 1 || ends[0] != (factoryd.NamedCount{Name: string(factoryd.OutcomePushed), Count: 2}) {
+	if len(ends) != 1 || ends[0] != (metrics.NamedCount{Name: string(factoryd.OutcomePushed), Count: 2}) {
 		t.Fatalf("session ends = %+v, want the two pushed ends", ends)
 	}
 	o := dMetrics(t, s, "sf/other9")
-	if got := o.DivideConquer.SessionsPerCard; got != (factoryd.Figure{Value: 2, Has: true, Weeks: [7]float64{0, 0, 0, 0, 0, 2, 0}}) {
+	if got := o.DivideConquer.SessionsPerCard; got != (metrics.Figure{Value: 2, Has: true, Weeks: [7]float64{0, 0, 0, 0, 0, 2, 0}}) {
 		t.Fatalf("other repository sessions per card = %+v, want 2 alone", got)
 	}
-	if o.DivideConquer.SessionsCoverage != (factoryd.SessionsCoverage{Cards: 1}) {
+	if o.DivideConquer.SessionsCoverage != (metrics.SessionsCoverage{Cards: 1}) {
 		t.Fatalf("other repository coverage = %+v", o.DivideConquer.SessionsCoverage)
-	}
-}
-
-// A platform_killed end is the cluster's: it counts in neither the ends nor the partial-start coverage.
-func TestAPlatformKilledEndCountsInNeitherPanel(t *testing.T) {
-	s := pgStore(t, dReset)
-	const repo = "sf/dc-pk"
-	dHeadCard(t, s, "k1", repo, 11)
-	dMerged(t, s, "k1", repo, dDay(2))
-	dStarted(t, s, "ka", "k1", repo, 1, dDay(1))
-	dEnded(t, s, "ka", factoryd.OutcomePushed, "k1", repo, 1, dDay(2))
-	dEnded(t, s, "kb", factoryd.OutcomePlatformKilled, "k1", repo, 2, dDay(2).Add(time.Hour)) // no start row
-	r := dMetrics(t, s, repo)
-	if cov := r.DivideConquer.SessionsCoverage; cov != (factoryd.SessionsCoverage{Cards: 1}) {
-		t.Fatalf("sessions coverage = %+v, want the card whole", cov)
-	}
-	if got := r.DivideConquer.SessionsPerCard.Value; got != 1 {
-		t.Fatalf("sessions per card = %v, want 1", got)
-	}
-	ends := r.DivideConquer.SessionEnds
-	if len(ends) != 1 || ends[0] != (factoryd.NamedCount{Name: string(factoryd.OutcomePushed), Count: 1}) {
-		t.Fatalf("session ends = %+v, want pushed 1 alone", ends)
-	}
-}
-
-// A window longer than the spark's reach has a previous window that starts before the spark.
-func TestSessionsPerCardOfALongWindowReadsAPreviousWindowBeforeTheSpark(t *testing.T) {
-	s := pgStore(t, dReset)
-	const repo = "sf/dc-long"
-	// window Sep 8..Oct 11 (34 days), previous Aug 5..Sep 8, spark from Aug 24
-	dHeadCard(t, s, "L1", repo, 1)
-	dMerged(t, s, "L1", repo, dDay(-49)) // Aug 10
-	for _, sess := range []string{"l1a", "l1b", "l1c"} {
-		dStarted(t, s, sess, "L1", repo, 1, dDay(-50))
-	}
-	dHeadCard(t, s, "L2", repo, 2)
-	dMerged(t, s, "L2", repo, dDay(0))
-	dStarted(t, s, "l2a", "L2", repo, 1, dDay(-1))
-	r, err := s.ProjectMetrics(context.Background(), repo, dDay(-20), dDay(13))
-	if err != nil {
-		t.Fatal(err)
-	}
-	// previous: L1's three starts; window: L2's one (bucket 5); L1 is before the spark's weeks
-	want := factoryd.Figure{Value: 1, Prev: 3, Has: true, PrevHas: true, Weeks: [7]float64{0, 0, 0, 0, 0, 1, 0}}
-	if got := r.DivideConquer.SessionsPerCard; got != want {
-		t.Fatalf("sessions per card = %+v, want %+v", got, want)
 	}
 }

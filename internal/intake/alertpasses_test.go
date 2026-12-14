@@ -94,7 +94,7 @@ func TestAFluxAlertFiresAfterTheGraceAndResolves(t *testing.T) {
 		t.Fatalf("issues %q, want one on demo-app/demo-app:\n%s", issues, want)
 	}
 	tasks := alertsTasks(r)
-	if len(tasks) != 1 || tasks[0].Kind != "agent" || tasks[0].Source != factoryd.SourceAlert || tasks[0].Objective != strings.Replace(want, head, "", 1) ||
+	if len(tasks) != 1 || tasks[0].Kind != "agent" || tasks[0].Source != kernel.SourceAlert || tasks[0].Objective != strings.Replace(want, head, "", 1) ||
 		tasks[0].AlertFingerprint != "flux/demo-staging/demo-app" || !slices.Equal(r.wf.Started(), []string{tasks[0].ID}) {
 		t.Fatalf("cards %+v, started %v; want one agent card started", tasks, r.wf.Started())
 	}

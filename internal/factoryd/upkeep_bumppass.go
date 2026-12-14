@@ -63,9 +63,9 @@ func bumpTaskID(project, routine string, n int, only string) string {
 // the code, with the dropped trial's checks in its text.
 func (r *upkeep) fileBump(ctx context.Context, p kernel.Project, rt policy.Routine, n int, only string, combined int64, adapt *AdaptInput, scan RoutineRunInput) (BumpFiled, error) {
 	id := bumpTaskID(p.Name, rt.Name, n, only)
-	source := SourceBump
+	source := kernel.SourceBump
 	if adapt != nil {
-		id, source = bumpTaskID(p.Name, rt.Name, n, adaptPrefix+only), SourceAdapt
+		id, source = bumpTaskID(p.Name, rt.Name, n, adaptPrefix+only), kernel.SourceAdapt
 	}
 	if f, ok, err := r.bumpFiled(ctx, id); err != nil || ok {
 		return f, err

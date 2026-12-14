@@ -45,7 +45,7 @@ func g7hold(t *testing.T, r *rig, p factoryd.Plan, statuses ...string) int64 {
 	for i, status := range statuses {
 		id := fmt.Sprintf("card-%d", i+1)
 		if err := r.pg.CreateTask(ctx, kernel.Task{ID: id, Kind: "agent", Track: "direct", Status: status, Repository: repoFull,
-			Parent: "t-plan", Source: factoryd.SourcePlan, PlanKey: id, BudgetEUR: 1, RequiredCapabilities: []string{policy.ClassCoder}}); err != nil {
+			Parent: "t-plan", Source: kernel.SourcePlan, PlanKey: id, BudgetEUR: 1, RequiredCapabilities: []string{policy.ClassCoder}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -56,10 +56,10 @@ func g7merge(t *testing.T, r *rig, id string) {
 	t.Helper()
 	fin := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
 	exec(t, r.pg, `UPDATE tasks SET merge_commit = 'abc', finished_at = $2 WHERE id = $1`, id, fin)
-	if _, err := r.pg.Record(t.Context(), kernel.Event{Repository: repoFull, TaskID: id, Kind: factoryd.EventCriteriaJudged, At: fin.Add(-time.Hour), Detail: map[string]any{"head": "h-" + id}}); err != nil {
+	if _, err := r.pg.Record(t.Context(), kernel.Event{Repository: repoFull, TaskID: id, Kind: kernel.EventCriteriaJudged, At: fin.Add(-time.Hour), Detail: map[string]any{"head": "h-" + id}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.pg.Record(t.Context(), kernel.Event{Repository: repoFull, TaskID: id, Kind: factoryd.EventPullRequestMerged, At: fin, Detail: map[string]any{"by": factoryd.MergeUser, "head": "h-" + id}}); err != nil {
+	if _, err := r.pg.Record(t.Context(), kernel.Event{Repository: repoFull, TaskID: id, Kind: kernel.EventPullRequestMerged, At: fin, Detail: map[string]any{"by": factoryd.MergeUser, "head": "h-" + id}}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -67,7 +67,7 @@ func g7merge(t *testing.T, r *rig, id string) {
 func g7unmerge(t *testing.T, r *rig, id string) {
 	t.Helper()
 	exec(t, r.pg, `UPDATE tasks SET merge_commit = '' WHERE id = $1`, id)
-	exec(t, r.pg, `DELETE FROM events WHERE task_id = $1 AND kind = $2`, id, factoryd.EventPullRequestMerged)
+	exec(t, r.pg, `DELETE FROM events WHERE task_id = $1 AND kind = $2`, id, kernel.EventPullRequestMerged)
 }
 
 // g7holds files the same shape twice, for the check against the Close.
@@ -96,7 +96,7 @@ func g7backdate(t *testing.T, r *rig) {
 // g7closes are t-plan's plan_closed event rows.
 func g7closes(t *testing.T, r *rig) []kernel.Event {
 	t.Helper()
-	rows, err := r.pg.TaskEventsOfKind(t.Context(), "t-plan", factoryd.EventPlanClosed, 10)
+	rows, err := r.pg.TaskEventsOfKind(t.Context(), "t-plan", kernel.EventPlanClosed, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +209,7 @@ func TestAPlanHoldingAMergeByARowAloneRefusesAWriter(t *testing.T) {
 	if merged, err := r.pg.PlanMerged(t.Context(), "t-plan"); err != nil || merged {
 		t.Fatalf("PlanMerged with no commit and no row = %t, %v; want false", merged, err)
 	}
-	if _, err := r.pg.Record(t.Context(), kernel.Event{Repository: repoFull, TaskID: "card-1", Kind: factoryd.EventPullRequestMerged}); err != nil {
+	if _, err := r.pg.Record(t.Context(), kernel.Event{Repository: repoFull, TaskID: "card-1", Kind: kernel.EventPullRequestMerged}); err != nil {
 		t.Fatal(err)
 	}
 	if merged, err := r.pg.PlanMerged(t.Context(), "t-plan"); err != nil || !merged {
@@ -231,7 +231,7 @@ func TestMetPromisesWaitForARunningCard(t *testing.T) {
 		{Criterion: "c1", Verdict: "met", Kind: factoryd.CriterionTest},
 		{Criterion: "c2", Verdict: "met", Kind: factoryd.CriterionHuman},
 		{Criterion: "c3", Verdict: "met", Kind: factoryd.CriterionInvariant}}
-	if err := r.pg.PutCriteriaVerdicts(t.Context(), "card-1", "review", factoryd.FactoryDecider, rows); err != nil {
+	if err := r.pg.PutCriteriaVerdicts(t.Context(), "card-1", "review", kernel.FactoryDecider, rows); err != nil {
 		t.Fatal(err)
 	}
 	r.runner.CriteriaPass(t.Context())
@@ -282,7 +282,7 @@ func TestTheHeldAskGivesWayToANewSetAndASettledAskHoldsThePlanOpen(t *testing.T)
 			id = c.ID
 		}
 	}
-	if _, err := r.runner.Act(t.Context(), factoryd.ActInput{TaskID: "t-plan", CaseID: id, By: "sebastian", Via: factoryd.ViaConsole, Rung: 3, Res: factoryd.Resolution{Action: factoryd.ActSettle}}); err != nil {
+	if _, err := r.runner.Act(t.Context(), factoryd.ActInput{TaskID: "t-plan", CaseID: id, By: "sebastian", Via: kernel.ViaConsole, Rung: 3, Res: factoryd.Resolution{Action: factoryd.ActSettle}}); err != nil {
 		t.Fatal(err)
 	}
 	r.runner.CriteriaPass(t.Context())

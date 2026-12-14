@@ -36,7 +36,7 @@ func skeleton(t *testing.T) *digestWorld {
 	}
 	g.task(kernel.Task{ID: "t1402", Kind: "agent", Repository: "sf/app", IssueNumber: 1402, Status: "done"})
 	g.card(func(c *kernel.Task) {
-		c.Source, c.Parent, c.PlanRevision = factoryd.SourcePlan, "t1344", 2
+		c.Source, c.Parent, c.PlanRevision = kernel.SourcePlan, "t1344", 2
 		c.Status, c.Gate, c.SpentEUR = "in-review", factoryd.GateApproval, 4.92
 	})
 	g.depends(cardID, "t1402")
@@ -54,9 +54,9 @@ func skeleton(t *testing.T) *digestWorld {
 	g.line(62, "checkin", map[string]any{"round": 1, "decision": factoryd.CheckHandover,
 		"verdicts": map[string]factoryd.CheckVerdict{findingA: {State: factoryd.CheckConfirmed}, findingB: {State: factoryd.CheckConfirmed}},
 		"record":   factoryd.CheckInRecord{Moment: factoryd.CheckInGate, Decision: factoryd.CheckHandover, ToolCalls: 4}})
-	g.event(130, factoryd.EventQuestionAsked, factoryd.FactoryDecider, map[string]any{"question": "Card 1410 asks: grant one more session?",
+	g.event(130, kernel.EventQuestionAsked, kernel.FactoryDecider, map[string]any{"question": "Card 1410 asks: grant one more session?",
 		"comment": 27001, "case_kind": string(factoryd.CaseSessionCap), "reason": "the card used its sessions"})
-	g.event(580, factoryd.EventQuestionAnswered, "sebastian", map[string]any{"answer": "Grant one session", "comment": 27002})
+	g.event(580, kernel.EventQuestionAnswered, "sebastian", map[string]any{"answer": "Grant one session", "comment": 27002})
 	g.session(581, 590, 4, "no_push")
 	g.session(600, 610, 5, "no_push")
 	g.spend(g.at(582), 0.10)

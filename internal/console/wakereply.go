@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // A wake turn that ends in text opens a case. The project agent reads it in
@@ -46,7 +47,7 @@ func (t *turn) startRead() {
 		ctx := context.WithoutCancel(t.r.Context())
 		text, err := t.c.replyStatement(ctx, id, t.a.level)
 		if err == nil {
-			err = t.c.StartWake(ctx, t.p.Name, t.owner, t.conv, factoryd.EventCaseClimbed, text, nil, id)
+			err = t.c.StartWake(ctx, t.p.Name, t.owner, t.conv, kernel.EventCaseClimbed, text, nil, id)
 		}
 		if err != nil {
 			log.Printf("console: the read of case %d on %s: %v", id, t.p.Name, err)

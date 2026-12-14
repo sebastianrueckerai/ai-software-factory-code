@@ -42,16 +42,16 @@ func flagFlags(t *testing.T, g *digestWorld, want ...factoryd.DigestFlag) {
 // the workflow's activity; the digest flags each, and a later row that ran clears its stage.
 func TestTheNotRunActivitysRowFlagsTheInReviewCard(t *testing.T) {
 	g := newDigest(t, 40, func(c *kernel.Task) { c.Status, c.Gate = "in-review", factoryd.GateChecks })
-	g.event(10, factoryd.EventSessionPushed, factoryd.FactoryDecider, map[string]any{"session": "s-1", "attempt": 1})
+	g.event(10, kernel.EventSessionPushed, kernel.FactoryDecider, map[string]any{"session": "s-1", "attempt": 1})
 	flagNotRun(g, policy.StageReview, 1, "litellm down")
 	flagFlags(t, g, factoryd.DigestFlag{Name: "review_refused_not_run", Detail: "review: litellm down"})
 	flagNotRun(g, policy.StageAudit, 2, "the audit failed: sandbox down")
 	both := []factoryd.DigestFlag{{Name: "review_refused_not_run", Detail: "audit: the audit failed: sandbox down"},
 		{Name: "review_refused_not_run", Detail: "review: litellm down"}}
 	flagFlags(t, g, both...)
-	g.event(50, factoryd.EventModelReview, factoryd.FactoryDecider, map[string]any{"commit": "c1", "round": 2, "verdict": "approve", "reviewed": true})
+	g.event(50, kernel.EventModelReview, kernel.FactoryDecider, map[string]any{"commit": "c1", "round": 2, "verdict": "approve", "reviewed": true})
 	flagFlags(t, g, both[:1]...)
-	g.event(51, factoryd.EventGateAudit, factoryd.FactoryDecider, map[string]any{"commit": "c1", "ran": true, "verdict": factoryd.AuditClear})
+	g.event(51, kernel.EventGateAudit, kernel.FactoryDecider, map[string]any{"commit": "c1", "ran": true, "verdict": factoryd.AuditClear})
 	flagFlags(t, g)
 }
 
@@ -60,10 +60,10 @@ func TestTheNotRunActivitysRowFlagsTheInReviewCard(t *testing.T) {
 // out of review carries neither.
 func TestReviewRefusedNotRunReadsBothRows(t *testing.T) {
 	g := newDigest(t, 60, func(c *kernel.Task) { c.Status, c.Gate = "in-review", factoryd.GateChecks })
-	g.event(10, factoryd.EventSessionPushed, factoryd.FactoryDecider, map[string]any{"session": "s-1", "attempt": 1})
-	g.event(20, factoryd.EventModelReview, factoryd.FactoryDecider, map[string]any{"commit": "c1", "round": 1, "verdict": "", "reviewed": false,
+	g.event(10, kernel.EventSessionPushed, kernel.FactoryDecider, map[string]any{"session": "s-1", "attempt": 1})
+	g.event(20, kernel.EventModelReview, kernel.FactoryDecider, map[string]any{"commit": "c1", "round": 1, "verdict": "", "reviewed": false,
 		"reason": "model review not run: the gateway refused the call"})
-	g.event(21, factoryd.EventGateAudit, factoryd.FactoryDecider, map[string]any{"commit": "c1", "ran": false, "verdict": "", "reason": flagAuditRefused})
+	g.event(21, kernel.EventGateAudit, kernel.FactoryDecider, map[string]any{"commit": "c1", "ran": false, "verdict": "", "reason": flagAuditRefused})
 	both := []factoryd.DigestFlag{{Name: "review_refused_not_run", Detail: "audit: " + flagAuditRefused},
 		{Name: "review_refused_not_run", Detail: "review: the gateway refused the call"}}
 	flagFlags(t, g, both...)
@@ -73,13 +73,13 @@ func TestReviewRefusedNotRunReadsBothRows(t *testing.T) {
 	flagFlags(t, g)
 	exec(t, g.pg, `UPDATE tasks SET status = 'in-review', gate = $2 WHERE id = $1`, cardID, factoryd.GateChecks)
 
-	g.event(30, factoryd.EventModelReview, factoryd.FactoryDecider, map[string]any{"commit": "c1", "round": 2, "verdict": "approve", "reviewed": true})
+	g.event(30, kernel.EventModelReview, kernel.FactoryDecider, map[string]any{"commit": "c1", "round": 2, "verdict": "approve", "reviewed": true})
 	flagFlags(t, g, both[:1]...)
-	g.event(31, factoryd.EventGateAudit, factoryd.FactoryDecider, map[string]any{"commit": "c1", "ran": true, "verdict": factoryd.AuditClear})
+	g.event(31, kernel.EventGateAudit, kernel.FactoryDecider, map[string]any{"commit": "c1", "ran": true, "verdict": factoryd.AuditClear})
 	flagFlags(t, g)
-	g.event(32, factoryd.EventGateAudit, factoryd.FactoryDecider, map[string]any{"commit": "c1", "ran": false, "verdict": "", "reason": flagAuditRefused})
+	g.event(32, kernel.EventGateAudit, kernel.FactoryDecider, map[string]any{"commit": "c1", "ran": false, "verdict": "", "reason": flagAuditRefused})
 	flagFlags(t, g, both[:1]...)
-	g.event(40, factoryd.EventSessionPushed, factoryd.FactoryDecider, map[string]any{"session": "s-2", "attempt": 2})
+	g.event(40, kernel.EventSessionPushed, kernel.FactoryDecider, map[string]any{"session": "s-2", "attempt": 2})
 	flagFlags(t, g)
 }
 

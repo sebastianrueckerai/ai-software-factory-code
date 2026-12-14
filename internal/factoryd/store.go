@@ -25,6 +25,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -33,7 +34,7 @@ import (
 // reportSources are the sources of the report tasks; reportSourcesSQL
 // is the same list in SQL.
 var (
-	reportSources    = []string{SourceScreening, SourceSizing, SourceProver}
+	reportSources    = []string{kernel.SourceScreening, kernel.SourceSizing, kernel.SourceProver}
 	reportSourcesSQL = "('" + strings.Join(reportSources, "', '") + "')"
 )
 
@@ -52,7 +53,7 @@ func AuthorStanding(t kernel.Task) string {
 	switch {
 	case t.Author == "":
 		return ""
-	case t.Source == SourceAlert:
+	case t.Source == kernel.SourceAlert:
 		return harness.StandingTelemetry
 	case t.AuthorWriter:
 		return harness.StandingWriter
@@ -908,16 +909,6 @@ type ApprovalRequest struct {
 	CreatedAt    time.Time
 }
 
-// FactoryDecider is decided_by for the factory's own decisions.
-const FactoryDecider = "factoryd"
-
-// CheckinDecider is the actor of rung 1, the check-in judging a case.
-const CheckinDecider = "checkin"
-
-// AgentDecider resolves an alert the project agent judged for the member
-// at the autonomous level.
-const AgentDecider = "agent"
-
 // storeBase is what every part's store holds: the pool, the event bus and
 // the seal key, with the SQL of the kernel's tables. PGStore is the sum of
 // the parts' stores over one base.
@@ -928,10 +919,6 @@ type storeBase struct {
 	// takes before it ends one, and answers false when Act holds it; main sets it
 	// from the Runner. Nil takes none.
 	TryLockCase func(id int64) (unlock func(), ok bool)
-	// SelfRepository is the factory's own repository (owner/name), the
-	// project whose deploys are its rolls; main sets it from the project
-	// file that lists factoryd's namespace.
-	SelfRepository string
 	// sealKey is the key the mirror tokens are sealed under, the console
 	// session key (CONSOLE_SESSION_KEY), set once by SetSealKey before
 	// factoryd serves; nil: no mirror token may be written or read. It
@@ -956,7 +943,7 @@ type PGStore struct {
 	*kube.KubeStore
 	*ladderStore
 	*messengerStore
-	*metricsStore
+	*metrics.MetricsStore
 	*planningStore
 	*projectsStore
 	*proofsStore
@@ -984,7 +971,7 @@ func newPGStore(base *storeBase) *PGStore {
 	s.KubeStore = kube.NewKubeStore(base.db)
 	s.ladderStore = &ladderStore{storeBase: base}
 	s.messengerStore = &messengerStore{storeBase: base, chainStore: s.chainStore}
-	s.metricsStore = &metricsStore{storeBase: base}
+	s.MetricsStore = metrics.NewMetricsStore(base.db)
 	s.planningStore = &planningStore{storeBase: base}
 	s.projectsStore = &projectsStore{storeBase: base}
 	s.proofsStore = &proofsStore{storeBase: base}
@@ -1242,7 +1229,7 @@ func (s *storeBase) ReportOf(ctx context.Context, parent, source string) (kernel
 // ordered by id, so a retried card's replacement sits in its place. The
 // plan's verdict, rounds and replan passes are its callers.
 func (s *storeBase) PlanCards(ctx context.Context, plan string) ([]kernel.Task, error) {
-	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks WHERE parent_task = $1 AND source = $2 AND plan_key IS NOT NULL ORDER BY id`, plan, SourcePlan)
+	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks WHERE parent_task = $1 AND source = $2 AND plan_key IS NOT NULL ORDER BY id`, plan, kernel.SourcePlan)
 }
 
 // PlanDelivered says whether every card plan filed is delivered — done,
@@ -1257,7 +1244,7 @@ func (s *storeBase) PlanDelivered(ctx context.Context, plan string) (bool, kerne
 func (s *storeBase) HeldPlanCards(ctx context.Context, repository string) ([]kernel.Task, error) {
 	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks WHERE repository = $1 AND parent_task IS NOT NULL
 		AND (source = $2 OR source = $3 AND plan_key IS NOT NULL) AND status = $4 AND gate = $5 ORDER BY id`,
-		repository, SourcePlan, SourceSuccessor, "waiting-human", GateApproval)
+		repository, kernel.SourcePlan, kernel.SourceSuccessor, "waiting-human", GateApproval)
 }
 
 // SetPlanName records plan id's short name; the naming pass is its sole
@@ -1297,7 +1284,7 @@ func (s *storeBase) OpenPlanNames(ctx context.Context, projectID, excludeID stri
 // prover's at each round it proves (proveAgain).
 func (s *storeBase) SetTaskPlanRevision(ctx context.Context, id string, revision int) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE tasks SET plan_revision = $2 WHERE id = $1 AND (plan_revision = 0 OR source = $3)`,
-		id, revision, SourceProver)
+		id, revision, kernel.SourceProver)
 	return err
 }
 
@@ -1559,7 +1546,7 @@ func (s *storeBase) DeleteIntakeEvent(ctx context.Context, id int64) error {
 func (s *storeBase) SetQuestionInfo(ctx context.Context, taskID string, commentID int64, info string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE events SET detail = jsonb_set(detail, '{info}', to_jsonb($3::text))
 		WHERE id = (SELECT id FROM events WHERE task_id = $1 AND kind = $4 AND detail->>'comment' = $2 ORDER BY id DESC LIMIT 1)`,
-		taskID, strconv.FormatInt(commentID, 10), info, EventQuestionAsked)
+		taskID, strconv.FormatInt(commentID, 10), info, kernel.EventQuestionAsked)
 	return err
 }
 
@@ -1576,7 +1563,7 @@ const askInfoSQL = `UPDATE events SET detail = jsonb_set(detail, '{info}', to_js
 // its own question_asked row, which the opened card reads, and
 // not a proposal's row beside it.
 func (s *storeBase) SetAskInfo(ctx context.Context, taskID, source, info string) error {
-	_, err := s.db.ExecContext(ctx, askInfoSQL, taskID, info, EventQuestionAsked, source, nil)
+	_, err := s.db.ExecContext(ctx, askInfoSQL, taskID, info, kernel.EventQuestionAsked, source, nil)
 	return err
 }
 
@@ -1585,7 +1572,7 @@ func (s *storeBase) SetAskInfo(ctx context.Context, taskID, source, info string)
 func (s *storeBase) AddAskLine(ctx context.Context, taskID, source, line string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE events SET detail = jsonb_set(detail, '{info}', to_jsonb(COALESCE(detail->>'info', '') || E'\n\n' || $2::text))
 		WHERE id = (SELECT id FROM events WHERE task_id = $1 AND kind = $3 AND detail->>'source' = $4 ORDER BY id DESC LIMIT 1)
-			AND strpos(COALESCE(detail->>'info', ''), $2::text) = 0`, taskID, line, EventQuestionAsked, source)
+			AND strpos(COALESCE(detail->>'info', ''), $2::text) = 0`, taskID, line, kernel.EventQuestionAsked, source)
 	return err
 }
 
@@ -1600,7 +1587,7 @@ func (s *storeBase) SetCaseFace(ctx context.Context, caseID int64, keys map[stri
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, caseFaceSQL, caseID, k, EventQuestionAsked)
+	_, err = s.db.ExecContext(ctx, caseFaceSQL, caseID, k, kernel.EventQuestionAsked)
 	return err
 }
 
@@ -1617,7 +1604,7 @@ func (s *storeBase) SetQuestionProposal(ctx context.Context, taskID string, case
 	if _, err := tx.ExecContext(ctx, `UPDATE events SET detail = detail || jsonb_build_object('recommendation', $2::text, 'recommended_by', $6::text, 'preselected', $3::jsonb)
 		WHERE id = (SELECT id FROM events WHERE task_id = $1 AND kind = $4
 			AND detail->>'case_id' = $5::text ORDER BY id DESC LIMIT 1)`,
-		taskID, recommendation, pre, EventQuestionAsked, strconv.FormatInt(caseID, 10), by); err != nil {
+		taskID, recommendation, pre, kernel.EventQuestionAsked, strconv.FormatInt(caseID, 10), by); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -1648,7 +1635,7 @@ func (s *storeBase) UnconfirmedFactoryCloses(ctx context.Context, olderThan time
 		`SELECT `+intakeColumns+`
 		 FROM intake_events WHERE kind = $1 AND confirmed_at IS NULL AND (comment_id = 0 OR created_at < now() - $2 * interval '1 second')
 		   AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.id = intake_events.task_id AND t.source = $4)
-		 ORDER BY id LIMIT $3`, IntakeFactoryClosed, olderThan.Seconds(), limit, SourceFreezeCard)
+		 ORDER BY id LIMIT $3`, IntakeFactoryClosed, olderThan.Seconds(), limit, kernel.SourceFreezeCard)
 	return scanIntakeEvents(rows, err)
 }
 
@@ -1668,7 +1655,7 @@ func (s *storeBase) TouchedByPerson(ctx context.Context, taskID string, bots ...
 	err := s.db.QueryRowContext(ctx,
 		`SELECT EXISTS (SELECT 1 FROM intake_events WHERE task_id = $1 AND author <> ALL($2))
 		     OR EXISTS (SELECT 1 FROM events WHERE task_id = $1 AND kind = $3)`,
-		taskID, append([]string{FactoryDecider}, bots...), EventQuestionAnswered).Scan(&touched)
+		taskID, append([]string{kernel.FactoryDecider}, bots...), kernel.EventQuestionAnswered).Scan(&touched)
 	return touched, err
 }
 
@@ -2147,7 +2134,7 @@ func (s *storeBase) raiseCeiling(ctx context.Context, tx *sql.Tx, taskID string,
 	detail := map[string]any{}
 	maps.Copy(detail, e.Detail)
 	detail["ceiling_eur"], detail["amount_eur"], detail["from_eur"], detail["to_eur"] = ceiling, 0.0, budget, budget
-	e.TaskID, e.Kind, e.Detail = taskID, EventCardFunded, detail
+	e.TaskID, e.Kind, e.Detail = taskID, kernel.EventCardFunded, detail
 	stored, _, err = s.insertEvent(ctx, tx, e)
 	return stored, err
 }
@@ -2317,9 +2304,9 @@ func (s *storeBase) CreateHumanCard(ctx context.Context, t kernel.Task, ask Huma
 			got, _, err := s.oneTask(ctx, `id = $1`, t.ID)
 			return got, false, err
 		}
-	case t.Source == SourcePlan:
+	case t.Source == kernel.SourcePlan:
 		var held string
-		err := tx.QueryRowContext(ctx, `SELECT id FROM tasks WHERE parent_task = $1 AND source = $2 AND plan_key = $3`, t.Parent, SourcePlan, t.PlanKey).Scan(&held)
+		err := tx.QueryRowContext(ctx, `SELECT id FROM tasks WHERE parent_task = $1 AND source = $2 AND plan_key = $3`, t.Parent, kernel.SourcePlan, t.PlanKey).Scan(&held)
 		if err == nil {
 			got, _, err := s.oneTask(ctx, `id = $1`, held)
 			return got, false, err
@@ -2634,7 +2621,7 @@ func (s *storeBase) changeStatus(ctx context.Context, set, where string, args ..
 // status nor gate, and the end of a hold the move took with it, to a
 // final status or to the human lane; and whether where matched a row.
 func changeStatusOn(ctx context.Context, q rowQuerier, set, where string, args ...any) ([]kernel.Event, bool, error) {
-	e := kernel.Event{Kind: EventTaskStatus, Actor: FactoryDecider, Via: ViaFactoryd}
+	e := kernel.Event{Kind: kernel.EventTaskStatus, Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd}
 	var status, gate, wasStatus, wasGate, wasHold string
 	var holdEnded bool
 	err := q.QueryRowContext(ctx, `UPDATE tasks SET `+set+`
@@ -2653,8 +2640,8 @@ func changeStatusOn(ctx context.Context, q rowQuerier, set, where string, args .
 		out = append(out, e)
 	}
 	if holdEnded {
-		out = append(out, kernel.Event{Kind: EventCardHoldEnded, TaskID: e.TaskID, Repository: e.Repository, IssueNumber: e.IssueNumber,
-			Actor: FactoryDecider, Via: ViaFactoryd, Detail: map[string]any{"reason": wasHold, "card_status": status}})
+		out = append(out, kernel.Event{Kind: kernel.EventCardHoldEnded, TaskID: e.TaskID, Repository: e.Repository, IssueNumber: e.IssueNumber,
+			Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: map[string]any{"reason": wasHold, "card_status": status}})
 	}
 	return out, true, nil
 }
@@ -3010,12 +2997,12 @@ func (s *storeBase) OpenApproval(ctx context.Context, a ApprovalRequest) (int64,
 	if a.Kind == ApprovalMerge || a.Kind == ApprovalPlan {
 		if _, err := tx.ExecContext(ctx,
 			`UPDATE approval_requests SET status = 'denied', decided_by = $2, decided_at = now(), decision_note = $4
-			 WHERE task_id = $1 AND kind = $3 AND status = 'pending'`, a.TaskID, FactoryDecider, a.Kind, supersededNote); err != nil {
+			 WHERE task_id = $1 AND kind = $3 AND status = 'pending'`, a.TaskID, kernel.FactoryDecider, a.Kind, supersededNote); err != nil {
 			return 0, err
 		}
 	}
 	if a.Kind == ApprovalMerge {
-		if err := endRequestCase(ctx, tx, a.TaskID, ApprovalMerge, "denied", FactoryDecider, supersededNote); err != nil {
+		if err := endRequestCase(ctx, tx, a.TaskID, ApprovalMerge, "denied", kernel.FactoryDecider, supersededNote); err != nil {
 			return 0, err
 		}
 	}

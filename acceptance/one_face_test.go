@@ -203,7 +203,7 @@ func TestOneFaceEveryAskingKind(t *testing.T) {
 	if q := r.Approval(41); q.Status != "approved" {
 		t.Errorf("the merge request is %s, want approved", q.Status)
 	}
-	if rs := rows(before); len(rs) != 1 || rs[0].Kind != factoryd.EventMergeApproved || rs[0].TaskID != mfx.Card.TaskID || budget(mfx.Card.TaskID) != mfx.Card.BudgetEUR {
+	if rs := rows(before); len(rs) != 1 || rs[0].Kind != kernel.EventMergeApproved || rs[0].TaskID != mfx.Card.TaskID || budget(mfx.Card.TaskID) != mfx.Card.BudgetEUR {
 		t.Errorf("the merge send landed %v, want the one approval row and the budget as it was", rs)
 	}
 
@@ -212,14 +212,14 @@ func TestOneFaceEveryAskingKind(t *testing.T) {
 	if q := r.Approval(42); q.Status != "approved" {
 		t.Errorf("the resource request is %s, want approved", q.Status)
 	}
-	if rs := rows(before); len(rs) != 1 || rs[0].Kind != factoryd.EventMergeApproved || rs[0].TaskID != rfx.Card.TaskID || budget(rfx.Card.TaskID) != rfx.Card.BudgetEUR {
+	if rs := rows(before); len(rs) != 1 || rs[0].Kind != kernel.EventMergeApproved || rs[0].TaskID != rfx.Card.TaskID || budget(rfx.Card.TaskID) != rfx.Card.BudgetEUR {
 		t.Errorf("the resource send landed %v, want the one approval row and the budget as it was", rs)
 	}
 
 	before = len(r.Events())
 	own := factoryd.ActContinue + "/own_words"
 	send("/tasks/t-e/resolve", url.Values{"case_id": {fmt.Sprint(escalationID)}, "action": {own}, own + ".note": {"the replica holds"}})
-	if rs := rows(before); len(rs) != 1 || rs[0].Kind != factoryd.EventQuestionAnswered || rs[0].TaskID != "t-e" ||
+	if rs := rows(before); len(rs) != 1 || rs[0].Kind != kernel.EventQuestionAnswered || rs[0].TaskID != "t-e" ||
 		fmt.Sprint(rs[0].Detail["answer"]) != "the replica holds" || budget("t-e") != 0 {
 		t.Errorf("the escalation send landed %v at budget %v, want the one answer row and no fund", rs, budget("t-e"))
 	}
@@ -228,7 +228,7 @@ func TestOneFaceEveryAskingKind(t *testing.T) {
 	// the press of the suggested answer: the send's guard reads the seated
 	// question and answers with its choice's own words
 	send("/tasks/t-bp/plan/answer", url.Values{"revision": {"2"}, "index": {"1"}, "choice": {"1"}})
-	if rs := rows(before); len(rs) != 1 || rs[0].Kind != factoryd.EventPlanQuestionAnswered || rs[0].TaskID != "t-bp" ||
+	if rs := rows(before); len(rs) != 1 || rs[0].Kind != kernel.EventPlanQuestionAnswered || rs[0].TaskID != "t-bp" ||
 		fmt.Sprint(rs[0].Detail["answer"]) != "Redis" || budget("t-bp") != 0 {
 		t.Errorf("the plan send landed %v at budget %v, want the one answer row and no fund", rs, budget("t-bp"))
 	}

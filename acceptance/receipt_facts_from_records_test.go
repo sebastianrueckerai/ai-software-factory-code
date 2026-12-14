@@ -167,14 +167,14 @@ func accSeedReceipt(ctx context.Context, t *testing.T, s *factoryd.PGStore, obje
 	// the human's room of 2 sessions' worth, its draw written as Act writes
 	// it in the resolution's own transaction: 2 starts and an hour
 	draw := &factoryd.CaseDraw{Rung: 3, Extend: policy.Draw{Sessions: 2, AgentTime: time.Hour},
-		Event: kernel.Event{Repository: "sf/code", TaskID: id, IssueNumber: issue, Actor: "sebastian", Via: factoryd.ViaConsole,
+		Event: kernel.Event{Repository: "sf/code", TaskID: id, IssueNumber: issue, Actor: "sebastian", Via: kernel.ViaConsole,
 			Detail: map[string]any{"pool": true, "rung": 3, "case_id": c.ID}}}
 	if err := s.ResolveCase(ctx, c.ID, factoryd.CaseResolution{By: "sebastian", Rung: 3, Action: factoryd.ActExtend,
 		Args: map[string]any{"sessions": 2, "money": false}, Reason: "the flaky checkout needs two more sessions"},
 		draw, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.PutCriteriaVerdicts(ctx, id, factoryd.CriteriaSourceJudgement, factoryd.FactoryDecider, []factoryd.CriterionVerdict{
+	if err := s.PutCriteriaVerdicts(ctx, id, factoryd.CriteriaSourceJudgement, kernel.FactoryDecider, []factoryd.CriterionVerdict{
 		{Criterion: "reads_calm", Verdict: "met", Evidence: "the page keeps its calm with 200 rows on it", Kind: factoryd.CriterionJudgement}}); err != nil {
 		t.Fatal(err)
 	}
@@ -326,7 +326,7 @@ func accReceiptDecisions(ctx context.Context, t *testing.T, s *factoryd.PGStore,
 	if err != nil {
 		t.Fatal(err)
 	}
-	rows, err := s.TaskEventsOfKind(ctx, id, factoryd.EventCardExtended, 100)
+	rows, err := s.TaskEventsOfKind(ctx, id, kernel.EventCardExtended, 100)
 	if err != nil {
 		t.Fatal(err)
 	}

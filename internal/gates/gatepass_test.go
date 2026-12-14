@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 const (
@@ -92,7 +93,7 @@ func TestAGateThatOutlivesThePassStillWritesItsRows(t *testing.T) {
 // ceiling bounds the reserve it raises.
 func TestTheGatePassRunsAndAsksOnWhatTheRunLeaves(t *testing.T) {
 	dropGateRecords := func(g *g4Rig, all bool) {
-		cond := `NEW.kind = '` + factoryd.EventCriteriaGateRun + `'`
+		cond := `NEW.kind = '` + kernel.EventCriteriaGateRun + `'`
 		if !all {
 			cond += ` AND NEW.detail->>'outcome' <> 'started'`
 		}

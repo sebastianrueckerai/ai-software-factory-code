@@ -1342,19 +1342,19 @@ func TestOneMessageAnswersAllPlanQuestionsInOneTurn(t *testing.T) {
 	if !strings.HasPrefix(row.DecisionNote, "superseded") {
 		t.Fatalf("the plan approval's note = %q, want it to start with 'superseded'", row.DecisionNote)
 	}
-	if row.DecidedBy != factoryd.FactoryDecider {
-		t.Fatalf("the plan approval decided by %q, want %q", row.DecidedBy, factoryd.FactoryDecider)
+	if row.DecidedBy != kernel.FactoryDecider {
+		t.Fatalf("the plan approval decided by %q, want %q", row.DecidedBy, kernel.FactoryDecider)
 	}
 
 	// 5. the flow's spine: three plan_question_answered event rows, and the
 	// plan's workflow signalled once per answer — never one call per
 	// question across turns.
-	evRows := r.eventRows(factoryd.EventPlanQuestionAnswered)
+	evRows := r.eventRows(kernel.EventPlanQuestionAnswered)
 	if len(evRows) != 3 {
 		t.Fatalf("%d plan_question_answered events, want 3: %+v", len(evRows), evRows)
 	}
 	for _, e := range evRows {
-		if e.TaskID != planTask || e.IssueNumber != planIssue || e.Actor != "sebastian" || e.Via != factoryd.ViaChat {
+		if e.TaskID != planTask || e.IssueNumber != planIssue || e.Actor != "sebastian" || e.Via != kernel.ViaChat {
 			t.Errorf("the event row = %+v, want %s #%d by sebastian via chat", e, planTask, planIssue)
 		}
 	}

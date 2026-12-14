@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -40,15 +41,15 @@ func TestAutoMergeAtFullAuto(t *testing.T) {
 		noReview     bool // AutoMerge reads an empty review
 		unmet        []string
 	}{
-		{"a roll", factoryd.SourceRoll, func(g *factoryd.GateResults) { g2HighClass(g); g.Policy.Changed = 2 }, true, nil},
-		{"a roll outside k8s/", factoryd.SourceRoll, func(g *factoryd.GateResults) { g.Policy.OutsideK8s = []string{"internal/x.go"} }, true,
+		{"a roll", kernel.SourceRoll, func(g *factoryd.GateResults) { g2HighClass(g); g.Policy.Changed = 2 }, true, nil},
+		{"a roll outside k8s/", kernel.SourceRoll, func(g *factoryd.GateResults) { g.Policy.OutsideK8s = []string{"internal/x.go"} }, true,
 			[]string{"the roll changes paths outside k8s/: internal/x.go"}},
-		{"a revert", factoryd.SourceRevert, mechanical, true, nil},
-		{"a template update", factoryd.SourceTemplateUpdate, mechanical, true, nil},
-		{"a schema copy", factoryd.SourceSchemaCopy, mechanical, true, nil},
-		{"a red revert under the human rule", factoryd.SourceRevert, mechanicalRed, true, ruleAndChecks},
-		{"a red template update under the human rule", factoryd.SourceTemplateUpdate, mechanicalRed, true, ruleAndChecks},
-		{"a red schema copy under the human rule", factoryd.SourceSchemaCopy, mechanicalRed, true, ruleAndChecks},
+		{"a revert", kernel.SourceRevert, mechanical, true, nil},
+		{"a template update", kernel.SourceTemplateUpdate, mechanical, true, nil},
+		{"a schema copy", kernel.SourceSchemaCopy, mechanical, true, nil},
+		{"a red revert under the human rule", kernel.SourceRevert, mechanicalRed, true, ruleAndChecks},
+		{"a red template update under the human rule", kernel.SourceTemplateUpdate, mechanicalRed, true, ruleAndChecks},
+		{"a red schema copy under the human rule", kernel.SourceSchemaCopy, mechanicalRed, true, ruleAndChecks},
 		{"class high, the audit clear", "api", func(g *factoryd.GateResults) { g2HighClass(g); g.Audit = clear }, false, nil},
 		{"class high, no audit", "api", g2HighClass, false, []string{highAudit}},
 		{"class high, audit findings", "api", func(g *factoryd.GateResults) { g2HighClass(g); g.Audit = findings }, false, []string{highAudit}},
@@ -99,9 +100,9 @@ func TestAutoMergeNamesWhatItFoundMet(t *testing.T) {
 		source string
 		met    []string
 	}{
-		"roll": {factoryd.GateResults{Policy: high, ChecksPassed: true}, factoryd.Review{}, factoryd.SourceRoll,
+		"roll": {factoryd.GateResults{Policy: high, ChecksPassed: true}, factoryd.Review{}, kernel.SourceRoll,
 			[]string{rule, checks, "mechanical source roll: factoryd wrote the change, no agent", "the roll changes only paths under k8s/"}},
-		"revert": {factoryd.GateResults{Policy: factoryd.PolicyGate{MergeRule: policy.MergeAuto, OutsideK8s: []string{"a.go"}}, ChecksPassed: true}, factoryd.Review{}, factoryd.SourceRevert,
+		"revert": {factoryd.GateResults{Policy: factoryd.PolicyGate{MergeRule: policy.MergeAuto, OutsideK8s: []string{"a.go"}}, ChecksPassed: true}, factoryd.Review{}, kernel.SourceRevert,
 			[]string{rule, checks, "mechanical source revert: factoryd wrote the change, no agent"}},
 		"normal, reproduced": {factoryd.GateResults{Policy: normal, ChecksPassed: true, Reproduction: factoryd.ReproResult{Ran: true, Command: "make repro", BaseExit: 2}}, approve, "api",
 			[]string{rule, checks, "risk class normal, whose outcome is auto (policy version 7)",
@@ -128,7 +129,7 @@ func TestAutoMergeReadsTheGatesStand(t *testing.T) {
 	rv := factoryd.Review{Verdict: "approve", Summary: "does what the brief asks", StrictImprovement: &yes}
 	g := factoryd.GateResults{Policy: factoryd.PolicyGate{Class: policy.ClassNormal, Outcome: policy.OutcomeAuto, MergeRule: policy.MergeAuto, PolicyVersion: 7}, ChecksPassed: true}
 	g.Criteria = &factoryd.CriteriaStand{IDs: []string{"size_bound", "pages_ok"}}
-	if ok, met, _ := factoryd.AutoMerge(g, rv, factoryd.SourcePlan); !ok || !slices.Contains(met, "the plan's criteria all stand met or waived: size_bound, pages_ok") {
+	if ok, met, _ := factoryd.AutoMerge(g, rv, kernel.SourcePlan); !ok || !slices.Contains(met, "the plan's criteria all stand met or waived: size_bound, pages_ok") {
 		t.Fatalf("ok %v, met %q: want the stand met", ok, met)
 	}
 	const one = "the plan's criterion pages_ok does not stand met or waived"
@@ -139,12 +140,12 @@ func TestAutoMergeReadsTheGatesStand(t *testing.T) {
 		"reproduced":       {Ran: true, Command: "make repro", BaseExit: 2},
 	} {
 		g.Criteria.Open, g.Reproduction = []string{"pages_ok"}, rp
-		if ok, _, unmet := factoryd.AutoMerge(g, rv, factoryd.SourcePlan); ok || !slices.Contains(unmet, one) {
+		if ok, _, unmet := factoryd.AutoMerge(g, rv, kernel.SourcePlan); ok || !slices.Contains(unmet, one) {
 			t.Fatalf("%s: ok %v, unmet %q: want %q", name, ok, unmet, one)
 		}
 	}
 	g.Criteria.Open, g.Reproduction = []string{"size_bound", "pages_ok"}, factoryd.ReproResult{}
-	if _, _, unmet := factoryd.AutoMerge(g, rv, factoryd.SourcePlan); !slices.Contains(unmet, "the plan's criteria size_bound and pages_ok do not stand met or waived") {
+	if _, _, unmet := factoryd.AutoMerge(g, rv, kernel.SourcePlan); !slices.Contains(unmet, "the plan's criteria size_bound and pages_ok do not stand met or waived") {
 		t.Fatalf("unmet %q, want both open criteria named", unmet)
 	}
 }

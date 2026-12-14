@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 const (
@@ -96,7 +96,7 @@ func TestAnAskForgejoRefusesForGoodEndsTheCardAndAReplacementAsksInItsPlace(t *t
 		!strings.Contains(gone.Objective, "The freeze started at "+stamp(r.base)+".") {
 		t.Fatalf("the given-up card is %s:\n%s", gone.Status, gone.Objective)
 	}
-	rows := events(t, r.s, first.ID, factoryd.EventFreezeIssueRefused)
+	rows := events(t, r.s, first.ID, kernel.EventFreezeIssueRefused)
 	if len(rows) != 1 || rows[0].Detail["class"] != "big" || rows[0].Detail["issue"] != float64(first.IssueNumber) || rows[0].Detail["error"] == "" {
 		t.Fatalf("the refusal's rows = %+v, want one naming class, issue and cause", rows)
 	}

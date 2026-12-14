@@ -246,7 +246,7 @@ func TestACardIsTouchedByAPersonNotByTheBot(t *testing.T) {
 	}
 	for _, e := range []factoryd.IntakeEvent{
 		{TaskID: "t-bot", Kind: "issue_comment", Author: "factory-bot", CommentID: 1},
-		{TaskID: "t-bot", Kind: factoryd.IntakeHandover, Author: factoryd.FactoryDecider, CommentID: 2},
+		{TaskID: "t-bot", Kind: factoryd.IntakeHandover, Author: kernel.FactoryDecider, CommentID: 2},
 		{TaskID: "t-member", Kind: "issue_comment", Author: "factory-bot", CommentID: 3},
 		{TaskID: "t-member", Kind: "issue_comment", Author: "sebastian", CommentID: 4},
 	} {
@@ -254,7 +254,7 @@ func TestACardIsTouchedByAPersonNotByTheBot(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := s.Record(ctx, kernel.Event{Repository: repo, TaskID: "t-park", Kind: factoryd.EventQuestionAnswered, Actor: "sebastian", Via: factoryd.ViaConsole}); err != nil {
+	if _, err := s.Record(ctx, kernel.Event{Repository: repo, TaskID: "t-park", Kind: kernel.EventQuestionAnswered, Actor: "sebastian", Via: kernel.ViaConsole}); err != nil {
 		t.Fatal(err)
 	}
 	for id, want := range map[string]bool{"t-bot": false, "t-member": true, "t-park": true, "t-none": false} {
@@ -270,7 +270,7 @@ func TestACardIsTouchedByAPersonNotByTheBot(t *testing.T) {
 func TestANewSessionStartsWithoutTheLastFilingAndAMergeCommitIsWrittenOnce(t *testing.T) {
 	ctx := context.Background()
 	s := newStore(t)
-	if err := s.CreateTask(ctx, kernel.Task{ID: "t-a", Kind: "agent", Status: "running", Track: "direct", Repository: repo, Source: factoryd.SourceAlert, Objective: "o"}); err != nil {
+	if err := s.CreateTask(ctx, kernel.Task{ID: "t-a", Kind: "agent", Status: "running", Track: "direct", Repository: repo, Source: kernel.SourceAlert, Objective: "o"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.InsertSession(ctx, factoryd.Session{ID: "s-1", TaskID: "t-a", Model: "factory/small"}); err != nil {

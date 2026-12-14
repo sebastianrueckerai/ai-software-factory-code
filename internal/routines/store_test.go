@@ -28,7 +28,7 @@ func TestTheRunRowsHoldAndRepoint(t *testing.T) {
 	// run 1 filed t-1, a routine card open: in flight
 	run1 := begin(1)
 	if err := w.pg.CreateTask(ctx, kernel.Task{ID: "t-1", Kind: "human", Status: "waiting-human", Repository: "sf/" + codeProject,
-		Source: factoryd.SourceRoutine, Objective: "Update the fixed versions"}); err != nil {
+		Source: kernel.SourceRoutine, Objective: "Update the fixed versions"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.pg.RoutineRunFiled(ctx, codeProject, "weekly-bump", run1.Run, "t-1", 781, ""); err != nil {
@@ -55,7 +55,7 @@ func TestTheRunRowsHoldAndRepoint(t *testing.T) {
 	// a bump's card that ended leaves the run in flight, whatever it did
 	run2 := begin(2)
 	if err := w.pg.CreateTask(ctx, kernel.Task{ID: "t-bump", Kind: "agent", Status: "closed", Track: policy.TrackDirect,
-		FinishedAt: &at, Repository: "sf/" + codeProject, Source: factoryd.SourceBump, Objective: "Move go to 1.26.11"}); err != nil {
+		FinishedAt: &at, Repository: "sf/" + codeProject, Source: kernel.SourceBump, Objective: "Move go to 1.26.11"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.pg.RoutineRunFiled(ctx, codeProject, "weekly-bump", run2.Run, "t-bump", 792, ""); err != nil {
@@ -67,7 +67,7 @@ func TestTheRunRowsHoldAndRepoint(t *testing.T) {
 
 	// the go hand-over moves the open run onto the card that runs the work
 	if err := w.pg.CreateTask(ctx, kernel.Task{ID: "t-work", Kind: "agent", Status: "queued", Track: policy.TrackDirect,
-		Repository: "sf/" + codeProject, Source: factoryd.SourceRoutine, Objective: "Move go to 1.26.11"}); err != nil {
+		Repository: "sf/" + codeProject, Source: kernel.SourceRoutine, Objective: "Move go to 1.26.11"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.pg.RepointRoutineRun(ctx, "t-bump", "t-work", 800); err != nil {
@@ -87,7 +87,7 @@ func TestTheRunRowsHoldAndRepoint(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := w.pg.CreateTask(ctx, kernel.Task{ID: "t-later", Kind: "agent", Status: "queued", Track: policy.TrackDirect,
-		Repository: "sf/" + codeProject, Source: factoryd.SourceRoutine, Objective: "Move go again"}); err != nil {
+		Repository: "sf/" + codeProject, Source: kernel.SourceRoutine, Objective: "Move go again"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.pg.RepointRoutineRun(ctx, "t-work", "t-later", 900); err != nil {

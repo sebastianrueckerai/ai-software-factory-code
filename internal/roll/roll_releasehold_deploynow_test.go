@@ -28,7 +28,7 @@ func heldRig(t *testing.T) (*rkRig, int64) {
 func TestDeployNowReleasesMainAndRunsThePromoteAgain(t *testing.T) {
 	ctx := context.Background()
 	r, n := heldRig(t)
-	commit, err := r.k.DeployNow(ctx, rkDemo, "sebastian", factoryd.ViaButton, "member")
+	commit, err := r.k.DeployNow(ctx, rkDemo, "sebastian", kernel.ViaButton, "member")
 	if err != nil || commit != rkCommit {
 		t.Fatalf("DeployNow = %q, %v; want %s", commit, err, rkCommit)
 	}
@@ -42,7 +42,7 @@ func TestDeployNowReleasesMainAndRunsThePromoteAgain(t *testing.T) {
 		t.Errorf("issue #%d %s with %q; want it closed with %q", n, state, comments, note)
 	}
 	rows := r.released(rkDemo)
-	wantRow := kernel.Event{At: rkAt(12, 0), Repository: rkDemo, Kind: factoryd.EventProductionReleased, Actor: "sebastian", Via: factoryd.ViaButton,
+	wantRow := kernel.Event{At: rkAt(12, 0), Repository: rkDemo, Kind: kernel.EventProductionReleased, Actor: "sebastian", Via: kernel.ViaButton,
 		Detail: map[string]any{"how": "deploy_now", "held_since": "2026-10-29T10:00:00Z", "hours": 2.0, "commit": rkCommit, "decider": "member"}}
 	if len(rows) != 1 || !rkEventIs(rows[0], wantRow) {
 		t.Errorf("rows %+v, want %+v", rows, wantRow)
@@ -57,7 +57,7 @@ func TestDeployNowReleasesMainAndRunsThePromoteAgain(t *testing.T) {
 		t.Errorf("AskedAt %v, want no ask", got)
 	}
 
-	if _, err := r.k.DeployNow(ctx, rkOther, "sebastian", factoryd.ViaButton, "member"); !errors.Is(err, factoryd.ErrNotHeld) {
+	if _, err := r.k.DeployNow(ctx, rkOther, "sebastian", kernel.ViaButton, "member"); !errors.Is(err, factoryd.ErrNotHeld) {
 		t.Errorf("DeployNow(%s) = %v, want ErrNotHeld", rkOther, err)
 	}
 }
@@ -67,7 +67,7 @@ func TestDeployNowWithNoPushRunChangesNothing(t *testing.T) {
 	r.endedHold(rkCommit)
 	r.reopenPlan("t-plan")
 	r.at(12, 5)
-	if _, err := r.k.DeployNow(context.Background(), rkDemo, "sebastian", factoryd.ViaButton, "member"); err == nil || errors.Is(err, factoryd.ErrNotHeld) {
+	if _, err := r.k.DeployNow(context.Background(), rkDemo, "sebastian", kernel.ViaButton, "member"); err == nil || errors.Is(err, factoryd.ErrNotHeld) {
 		t.Errorf("DeployNow with no push run = %v, want an error", err)
 	}
 	if got := r.row(rkDemo); got.DeployNow != "" || !got.HeldSince.Equal(rkAt(10, 0)) {
@@ -78,7 +78,7 @@ func TestDeployNowWithNoPushRunChangesNothing(t *testing.T) {
 // The agent's Deploy now says in its note that the factory agent chose it.
 func TestTheAgentsDeployNowSaysSo(t *testing.T) {
 	r, n := heldRig(t)
-	if _, err := r.k.DeployNow(context.Background(), rkDemo, "sebastian", factoryd.ViaChat, "agent"); err != nil {
+	if _, err := r.k.DeployNow(context.Background(), rkDemo, "sebastian", kernel.ViaChat, "agent"); err != nil {
 		t.Fatal(err)
 	}
 	note := "The factory agent chose Deploy now: main at commit 9d9d9d9 goes to production. Closing this issue."
@@ -97,14 +97,14 @@ func TestDeployNowIsNotHeldByAQueuedPlan(t *testing.T) {
 	r.demoPlan()
 	for _, c := range []struct{ repository, project string }{{rkCode, "ai-software-factory-code"}, {rkDemo, "sf-demo-app"}} {
 		r.task(kernel.Task{ID: "t-q" + c.project, IssueNumber: 7, Repository: c.repository, Track: policy.TrackPlan, Status: "running"})
-		r.task(kernel.Task{ID: "t-q1" + c.project, Source: factoryd.SourcePlan, Parent: "t-q" + c.project, PlanKey: "a", Repository: c.repository, Status: "in-review"})
+		r.task(kernel.Task{ID: "t-q1" + c.project, Source: kernel.SourcePlan, Parent: "t-q" + c.project, PlanKey: "a", Repository: c.repository, Status: "in-review"})
 		if _, err := r.s.EnterQueue(ctx, c.project, "t-q1"+c.project); err != nil {
 			t.Fatal(err)
 		}
 	}
 	r.closePlan(rkDemo, "t-plan", rkAt(10, 30))
 	for _, repository := range []string{rkCode, rkDemo} {
-		if _, err := r.k.DeployNow(ctx, repository, "sebastian", factoryd.ViaButton, "member"); !errors.Is(err, factoryd.ErrNotHeld) {
+		if _, err := r.k.DeployNow(ctx, repository, "sebastian", kernel.ViaButton, "member"); !errors.Is(err, factoryd.ErrNotHeld) {
 			t.Errorf("DeployNow(%s) = %v, want ErrNotHeld", repository, err)
 		}
 	}
@@ -121,7 +121,7 @@ func TestDeployNowRefusesARedMain(t *testing.T) {
 		t.Run(status, func(t *testing.T) {
 			r, n := heldRig(t)
 			r.pushRun(rkDemo, 22, "e2e2e2e2e2", status, rkJobs(22)...)
-			commit, err := r.k.DeployNow(context.Background(), rkDemo, "sebastian", factoryd.ViaButton, "member")
+			commit, err := r.k.DeployNow(context.Background(), rkDemo, "sebastian", kernel.ViaButton, "member")
 			if status == "running" {
 				if err != nil || commit != "e2e2e2e2e2" {
 					t.Fatalf("DeployNow = %q, %v; want the running head e2e2e2e2e2 taken", commit, err)
@@ -158,7 +158,7 @@ func TestDeployNowOutlivesAMoveOfMain(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r, _ := heldRig(t)
-			if _, err := r.k.DeployNow(context.Background(), rkDemo, "sebastian", factoryd.ViaButton, "member"); err != nil {
+			if _, err := r.k.DeployNow(context.Background(), rkDemo, "sebastian", kernel.ViaButton, "member"); err != nil {
 				t.Fatal(err)
 			}
 			repo := r.f.Repo(rkDemo)
@@ -195,7 +195,7 @@ func TestTheAsksCaseIsWithdrawnWhenNoPlanHoldsProduction(t *testing.T) {
 func TestADeployNowWritesNoWithdrawal(t *testing.T) {
 	r, _ := heldRig(t)
 	r.openCase("t-ask")
-	if _, err := r.k.DeployNow(context.Background(), rkDemo, "sebastian", factoryd.ViaButton, "member"); err != nil {
+	if _, err := r.k.DeployNow(context.Background(), rkDemo, "sebastian", kernel.ViaButton, "member"); err != nil {
 		t.Fatal(err)
 	}
 	if rows, _ := r.withdrawn("t-ask"); len(rows) != 0 {

@@ -29,6 +29,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -282,7 +283,7 @@ func (r *flow) EnsureIssue(ctx context.Context, taskID string) error {
 	if t.IssueNumber == 0 && !IsReport(t) {
 		return terminalError("task %s has no linked issue", taskID)
 	}
-	return r.timeline.Append(ctx, taskID, "intake", map[string]any{"source": t.Source, "issue": t.IssueNumber, "started": rfc3339(t.CreatedAt)})
+	return r.timeline.Append(ctx, taskID, "intake", map[string]any{"source": t.Source, "issue": t.IssueNumber, "started": textutil.RFC3339(t.CreatedAt)})
 }
 
 // SetState moves the task to running (a session starts) or in-review (its
@@ -325,7 +326,7 @@ func (r *flow) SetState(ctx context.Context, taskID, state string) error {
 	if state == "running" {
 		// the pull request's head is about to change: its approval
 		// request is moot
-		if err := r.store.ResolveApprovals(ctx, taskID, ApprovalMerge, "denied", FactoryDecider, "superseded: a new attempt changes the pull request"); err != nil {
+		if err := r.store.ResolveApprovals(ctx, taskID, ApprovalMerge, "denied", kernel.FactoryDecider, "superseded: a new attempt changes the pull request"); err != nil {
 			return err
 		}
 		err = r.store.MarkStarted(ctx, taskID)
@@ -420,11 +421,6 @@ type SuccessorInput struct {
 	PR       int64
 }
 
-// SourceSuccessor is a card a stuck card closed into, carrying the patch
-// and the findings: it continues the old card's branch, or starts from
-// main's tip when the old card has none.
-const SourceSuccessor = "successor"
-
 // successorFindings heads the findings a successor's objective carries.
 const successorFindings = "Findings so far:"
 
@@ -495,7 +491,7 @@ func (r *flow) Successor(ctx context.Context, in SuccessorInput) (string, error)
 		}
 		if t, err = fileEntry(p, kernel.Task{ID: SuccessorID(old.ID), Priority: old.Priority, RiskClass: old.RiskClass,
 			BudgetEUR: old.BudgetEUR, Objective: SuccessorObjective(old, in.Findings, pr, head != "", func(s string) string { return r.untrusted(old, s) }),
-			Repository: old.Repository, Source: SourceSuccessor, Parent: old.Parent, PlanKey: old.PlanKey, PlanRevision: old.PlanRevision, Rung: old.Rung,
+			Repository: old.Repository, Source: kernel.SourceSuccessor, Parent: old.Parent, PlanKey: old.PlanKey, PlanRevision: old.PlanRevision, Rung: old.Rung,
 			Image: old.Image, Author: old.Author, AuthorWriter: old.AuthorWriter, CarryPR: pr, ToolImage: old.ToolImage}); err != nil {
 			return "", err
 		}
@@ -536,7 +532,7 @@ func (r *flow) Successor(ctx context.Context, in SuccessorInput) (string, error)
 		if err := r.store.SetTaskIssue(ctx, t.ID, t.IssueNumber); err != nil {
 			return "", fmt.Errorf("the successor of %s: link its issue #%d: %w", old.ID, t.IssueNumber, err)
 		}
-		r.timeline.recordEvent(ctx, t.ID, EventCardCreated, map[string]any{"by": r.forgejo.BotUser, "issue": t.IssueNumber, "successor_of": old.ID, "track": t.Track, "budget_eur": t.BudgetEUR})
+		r.timeline.recordEvent(ctx, t.ID, kernel.EventCardCreated, map[string]any{"by": r.forgejo.BotUser, "issue": t.IssueNumber, "successor_of": old.ID, "track": t.Track, "budget_eur": t.BudgetEUR})
 		r.recordInherited(ctx, old, t)
 	}
 	r.showTakeOver(ctx, old, t)
@@ -578,7 +574,9 @@ func (r *flow) personAnswered(ctx context.Context, id string) bool {
 		log.Printf("task %s: the answer behind its time grant: %v", id, err)
 		return false
 	}
-	i := slices.IndexFunc(events, func(e kernel.Event) bool { return e.Kind == EventQuestionAnswered || e.Kind == EventSessionGranted })
+	i := slices.IndexFunc(events, func(e kernel.Event) bool {
+		return e.Kind == kernel.EventQuestionAnswered || e.Kind == kernel.EventSessionGranted
+	})
 	return i >= 0 && isPerson(eventActor(events[i]))
 }
 
@@ -667,12 +665,12 @@ func (r *flow) SessionAnswered(ctx context.Context, in SessionAnswerInput) (bool
 // activity's error, not a log line: its retry writes the row instead of
 // losing the start. The timeline line stays whatever the row does.
 func (r *flow) startFact(ctx context.Context, in SessionAnswerInput) error {
-	fact := SessionStartFact{Task: in.TaskID, Session: in.SessionID, Model: in.Model, Attempt: in.Attempt}
+	fact := metrics.SessionStartFact{Task: in.TaskID, Session: in.SessionID, Model: in.Model, Attempt: in.Attempt}
 	if r.timeline != nil {
-		entry := map[string]any{"event": EventSessionStarted}
-		maps.Copy(entry, fact.detail())
+		entry := map[string]any{"event": kernel.EventSessionStarted}
+		maps.Copy(entry, fact.Detail())
 		if err := r.timeline.Append(ctx, in.TaskID, StepEvent, entry); err != nil {
-			log.Printf("task %s: event %s: %v", in.TaskID, EventSessionStarted, err)
+			log.Printf("task %s: event %s: %v", in.TaskID, kernel.EventSessionStarted, err)
 		}
 	}
 	t, ok, err := r.store.Task(ctx, in.TaskID)
@@ -814,7 +812,7 @@ func capsRequest(v policy.Version, t kernel.Task) policy.HoldRequest {
 
 // needOf reads card t's attemptNeed on model under version v.
 func (r *flow) needOf(ctx context.Context, v policy.Version, t kernel.Task, model string, opening bool) (attemptNeed, error) {
-	alias := aliasOf(model)
+	alias := policy.AliasOf(model)
 	price, err := r.price(ctx, alias)
 	if err != nil {
 		// a model nobody can price is a hold nobody can bound: the
@@ -1077,7 +1075,7 @@ func (r *flow) RunSession(ctx context.Context, in SessionInput) (SessionResult, 
 		return SessionResult{}, named("plan card", err)
 	case planned:
 		s.cardRole, s.directories = pc.Role, pc.Directories
-	case IsPlanCard(t):
+	case kernel.IsPlanCard(t):
 		s.cardRole = RoleFeature
 	}
 	s.step = "coding"
@@ -1109,7 +1107,7 @@ func (r *flow) RunSession(ctx context.Context, in SessionInput) (SessionResult, 
 	// a plan card's first session, its successor's too, pins the revision
 	// it runs against (piece 10); the merge refuses a card the plan has
 	// since passed
-	if IsPlanCard(t) && t.PlanRevision == 0 {
+	if kernel.IsPlanCard(t) && t.PlanRevision == 0 {
 		rev, ok, err := r.store.PlanRevision(ctx, t.Parent, 0)
 		if err != nil {
 			return SessionResult{}, named("plan revision", err)
@@ -1125,7 +1123,7 @@ func (r *flow) RunSession(ctx context.Context, in SessionInput) (SessionResult, 
 		_, body, _ := strings.Cut(t.Objective, "\n\n")
 		s.directories = CardOf(body).Directories
 	}
-	if t.Source == SourceAdapt {
+	if t.Source == kernel.SourceAdapt {
 		if s.pins, err = r.pinFiles(ctx, repo); err != nil {
 			return SessionResult{}, named("pin files", err)
 		}
@@ -1135,7 +1133,7 @@ func (r *flow) RunSession(ctx context.Context, in SessionInput) (SessionResult, 
 	}
 	// a plan's work its first revert took off main is on its salvage
 	// branch, which a card that lands it again applies from
-	if IsPlanCard(t) {
+	if kernel.IsPlanCard(t) {
 		pair, err := r.salvagePair(ctx, repo, t.Parent)
 		if err != nil {
 			return SessionResult{}, named("salvage branch", err)
@@ -1306,7 +1304,7 @@ func (r *flow) RunSession(ctx context.Context, in SessionInput) (SessionResult, 
 	if live != nil && live.BudgetEUR != nil {
 		s.budget = *live.BudgetEUR
 	}
-	began := rfc3339(startedAt)
+	began := textutil.RFC3339(startedAt)
 	out, err := r.runSession(ctx, t, r.agentNamespace(t.ID), s, left, hb.update, activity.GetWorkerStopChannel(ctx), live)
 	superseded = out.superseded
 	if out.superseded {
@@ -1347,7 +1345,7 @@ func (r *flow) RunSession(ctx context.Context, in SessionInput) (SessionResult, 
 		}
 	}
 	if res.Outcome == OutcomePushed {
-		r.timeline.recordEvent(ctx, t.ID, EventSessionPushed, map[string]any{"session": s.id, "model": aliasOf(s.model), "attempt": in.Attempt,
+		r.timeline.recordEvent(ctx, t.ID, kernel.EventSessionPushed, map[string]any{"session": s.id, "model": policy.AliasOf(s.model), "attempt": in.Attempt,
 			"minutes": math.Round(time.Since(startedAt).Minutes()*10) / 10})
 	}
 	if res.Outcome != OutcomePushed {
@@ -1401,7 +1399,7 @@ func (r *flow) RunSession(ctx context.Context, in SessionInput) (SessionResult, 
 		// is the session's error, not a log line: the retry runs a new
 		// session whose own end is the fact the identity keeps single.
 		ended := time.Now()
-		fact := SessionEndFact{Session: s.id, Attempt: in.Attempt, Outcome: string(res.Outcome), Cause: cause, Started: startedAt}
+		fact := metrics.SessionEndFact{Session: s.id, Attempt: in.Attempt, Outcome: string(res.Outcome), Cause: cause, Started: startedAt}
 		if err := r.timeline.RecordFactRow(ctx, fact.Event(t.ID, t.Repository, t.IssueNumber, ended)); err != nil {
 			return SessionResult{}, named("session end fact", err)
 		}
@@ -1505,7 +1503,7 @@ func (r *flow) LimitResume(ctx context.Context, taskID, model string) (bool, err
 	if err != nil {
 		return false, err
 	}
-	return model != "" && !slices.Contains(tc.ClassModels, aliasOf(model)), nil
+	return model != "" && !slices.Contains(tc.ClassModels, policy.AliasOf(model)), nil
 }
 
 // startRef is where a session starts: the branch's head, else the given
@@ -2008,7 +2006,7 @@ func (r *flow) askRequest(ctx context.Context, t kernel.Task, a IntakeEvent) err
 	if err != nil {
 		return err
 	}
-	return r.timeline.WriteRow(ctx, t.ID, EventQuestionAsked, FactoryDecider, ViaFactoryd,
+	return r.timeline.WriteRow(ctx, t.ID, kernel.EventQuestionAsked, kernel.FactoryDecider, kernel.ViaFactoryd,
 		InfoRequestRow(t, f, a.Body, a.Asked, a.CommentID, a.CreatedAt, func(s string) string { return r.untrusted(t, s) }, r.scrub))
 }
 
@@ -2087,7 +2085,7 @@ func (r *flow) RecordNotRun(ctx context.Context, taskID, kind string, pr int64, 
 			Findings: []AuditFinding{{Item: auditNoVerdict, Why: reason}}}
 		return r.auditFact(ctx, t, PullRequest{Number: pr}, commit, round, res)
 	}
-	fact := ReviewAttemptFact{PR: pr, Commit: commit, Round: round, Model: r.callModel(t, policy.PurposeReview), Note: reviewNotStarted + reason}
+	fact := metrics.ReviewAttemptFact{PR: pr, Commit: commit, Round: round, Model: r.callModel(t, policy.PurposeReview), Note: reviewNotStarted + reason}
 	return r.reviewFact(ctx, t, fact)
 }
 
@@ -2114,7 +2112,7 @@ func finishClosesIssue(t kernel.Task, final string, afterMerge bool) bool {
 // mergedBefore reports whether a card's events hold its move to merged: a
 // card that ends done after it finishes after its merge.
 func mergedBefore(events []kernel.Event) bool {
-	return slices.ContainsFunc(events, func(e kernel.Event) bool { return e.Kind == EventTaskStatus && e.Detail["status"] == "merged" })
+	return slices.ContainsFunc(events, func(e kernel.Event) bool { return e.Kind == kernel.EventTaskStatus && e.Detail["status"] == "merged" })
 }
 
 func earliest(a, b time.Time) time.Time {
@@ -2150,7 +2148,7 @@ func (r *flow) RunningTime(ctx context.Context, taskID string, since time.Time) 
 			Time time.Time `json:"time"`
 			Ran  int64     `json:"ran_ms"`
 		}
-		if json.Unmarshal(line, &end) == nil && end.Step == EventSessionEnd && !end.Time.Before(since) {
+		if json.Unmarshal(line, &end) == nil && end.Step == kernel.EventSessionEnd && !end.Time.Before(since) {
 			ran += time.Duration(end.Ran) * time.Millisecond
 		}
 	}
@@ -2525,8 +2523,8 @@ func (r *flow) Reconcile(ctx context.Context, taskID string) (RunState, error) {
 	if err != nil {
 		return RunState{}, err
 	}
-	st := RunState{Status: t.Status, Usage: t.Usage, TrackOpen: t.TrackOpen, Standing: AuthorStanding(t), Report: IsReport(t), Stronger: t.Source == SourceScreening,
-		Roll: t.Source == SourceRoll, FactoryPR: factoryPRSources(t.Source), Bump: t.Source == SourceBump, Source: t.Source, PlanCard: IsPlanCard(t)}
+	st := RunState{Status: t.Status, Usage: t.Usage, TrackOpen: t.TrackOpen, Standing: AuthorStanding(t), Report: IsReport(t), Stronger: t.Source == kernel.SourceScreening,
+		Roll: t.Source == kernel.SourceRoll, FactoryPR: factoryPRSources(t.Source), Bump: t.Source == kernel.SourceBump, Source: t.Source, PlanCard: kernel.IsPlanCard(t)}
 	if t.Status == "closing" {
 		st.ClosingFinal, st.ClosingReason = t.ClosingFinal, t.ClosingReason
 	}
@@ -3690,21 +3688,21 @@ func (r *flow) finish(ctx context.Context, taskID, final, reason string, afterMe
 		// a bump card's branch holds the program's move alone, an adapt
 		// card's that move and a session's work, and no later card takes
 		// either up
-		if merged || t.Source == SourceBump || t.Source == SourceAdapt {
+		if merged || t.Source == kernel.SourceBump || t.Source == kernel.SourceAdapt {
 			fork := r.forgejo.Fork(repo)
 			if err := cleanup(taskID, "delete its branch", r.forgejo.DeleteBranch(ctx, fork.Owner, fork.Name, taskBranch(t))); err != nil {
 				return err
 			}
 		}
 	}
-	if err := r.store.ResolveApprovals(ctx, taskID, "", "denied", FactoryDecider, "the task ended "+state+": "+reason); err != nil {
+	if err := r.store.ResolveApprovals(ctx, taskID, "", "denied", kernel.FactoryDecider, "the task ended "+state+": "+reason); err != nil {
 		return err
 	}
 	if _, err := r.leaveQueue(ctx, taskID, "the task ended "+state); err != nil {
 		return err
 	}
 	v := alertVerdict(final, reason)
-	if v == VerdictNoise && t.Source == SourceAlert && repoErr == nil {
+	if v == VerdictNoise && t.Source == kernel.SourceAlert && repoErr == nil {
 		labels, err := r.forgejo.IssueLabels(ctx, repo.Owner, repo.Name, t.IssueNumber)
 		if err := cleanup(taskID, "read its issue's labels", err); err != nil {
 			return err
@@ -3713,10 +3711,10 @@ func (r *flow) finish(ctx context.Context, taskID, final, reason string, afterMe
 			v = VerdictReal
 		}
 	}
-	if err := r.store.JudgeTaskAlerts(ctx, taskID, AlertSigNoz, v, FactoryDecider); err != nil {
+	if err := r.store.JudgeTaskAlerts(ctx, taskID, AlertSigNoz, v, kernel.FactoryDecider); err != nil {
 		return err
 	}
-	if err := r.store.JudgeOpenTaskAlerts(ctx, taskID, VerdictUnjudged, FactoryDecider); err != nil {
+	if err := r.store.JudgeOpenTaskAlerts(ctx, taskID, VerdictUnjudged, kernel.FactoryDecider); err != nil {
 		return err
 	}
 	if err := r.completion.Complete(ctx, taskID, state, final, reason); err != nil {
@@ -3750,7 +3748,7 @@ func (r *flow) finish(ctx context.Context, taskID, final, reason string, afterMe
 // says so, before it finishes.
 func endsMerged(t kernel.Task, tree policy.Tree) bool {
 	_, p, ok := tree.ProjectOf(t.Repository)
-	return ok && t.PRNumber > 0 && t.Source != SourceRoll && p.Chain.Resolved().Mode == policy.ChainModeRun
+	return ok && t.PRNumber > 0 && t.Source != kernel.SourceRoll && p.Chain.Resolved().Mode == policy.ChainModeRun
 }
 
 // cardMerged tells whether card t's pull request merged: a recorded merge

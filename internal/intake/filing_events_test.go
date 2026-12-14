@@ -20,12 +20,12 @@ func TestTheCardCreatedRowCarriesItsActorItsViaAndItsCard(t *testing.T) {
 		kernel.Task{ID: "t-api", Source: "api", Author: r.fj.BotUser}); err != nil || ref.Number != 1 {
 		t.Fatal(ref, err)
 	}
-	rows, err := r.pg.TaskEventsOfKind(ctx, "t-api", factoryd.EventCardCreated, 10)
+	rows, err := r.pg.TaskEventsOfKind(ctx, "t-api", kernel.EventCardCreated, 10)
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("%d card_created rows, %v; want one", len(rows), err)
 	}
 	e := rows[0]
-	if e.Via != factoryd.ViaFactoryd || e.Actor != factoryd.FactoryDecider || e.Repository != codeRepo || e.IssueNumber != 1 {
+	if e.Via != kernel.ViaFactoryd || e.Actor != kernel.FactoryDecider || e.Repository != codeRepo || e.IssueNumber != 1 {
 		t.Fatalf("row is by %s via %s on %s#%d, want the factory's row on %s#1", e.Actor, e.Via, e.Repository, e.IssueNumber, codeRepo)
 	}
 }

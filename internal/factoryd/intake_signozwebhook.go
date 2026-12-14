@@ -27,9 +27,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
-// SourceAlert is the source of a task filed from a SigNoz alert.
-const SourceAlert = "alert"
-
 // refileAfter is how long after its task merged an alert still firing from
 // the same start is filed once more: the merged fix did not fix it.
 const refileAfter = 30 * time.Minute
@@ -1119,7 +1116,7 @@ func (in *AlertIntake) fileTask(ctx context.Context, a SigNozAlert, p kernel.Pro
 	}
 	b.Body = body
 	t := kernel.Task{ID: row.TaskID, RiskClass: "standard", BudgetEUR: policy.CardBudget(in.Budget(), p.Budget, policy.TrackDirect, 0),
-		Objective: IssueObjective(b.Title, body), SHA: sha, Source: SourceAlert,
+		Objective: IssueObjective(b.Title, body), SHA: sha, Source: kernel.SourceAlert,
 		// the reproduction runs against the tree that was live when the
 		// alert fired, even though main has moved on (roadmap 194)
 		ReproBase: base,
@@ -1340,7 +1337,7 @@ func AlertIssue(a SigNozAlert, project, ns string, hosts []string) BriefText {
 // alertBrief is the brief of alert a in namespace ns: its name on its
 // service, else on the namespace.
 func alertBrief(a SigNozAlert, ns string) BriefText {
-	return SourceBriefs[SourceAlert](BriefFacts{Name: textutil.OneLine(a.Labels["alertname"]), Of: cmp.Or(alertService(a.Labels), ns)})
+	return SourceBriefs[kernel.SourceAlert](BriefFacts{Name: textutil.OneLine(a.Labels["alertname"]), Of: cmp.Or(alertService(a.Labels), ns)})
 }
 
 // The final reasons of a task whose issue a human closed; the merge state

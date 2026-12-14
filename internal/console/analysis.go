@@ -60,7 +60,7 @@ func (t *turn) attachAnalysis(in toolInput) (string, error) {
 		}
 	}
 	err = t.c.cfg.AttachAnalysis(t.r.Context(), k.ID, found, recommendation,
-		kernel.Event{Repository: t.p.Repository, Actor: t.a.approver(), Via: factoryd.ViaChat})
+		kernel.Event{Repository: t.p.Repository, Actor: t.a.approver(), Via: kernel.ViaChat})
 	var settled *factoryd.AskSettledError
 	var unshown *factoryd.AskUnshownError
 	switch {

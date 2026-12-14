@@ -22,10 +22,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
-// SourceMonthCap is the source of the human-lane task filed when the month
-// cap is reached.
-const SourceMonthCap = "month_cap"
-
 // monthCapReached and projectCapReached open the escalation of a card
 // stopped at the month cap or at its project's, DayCapReached the day
 // cap's.
@@ -331,7 +327,7 @@ func (a *MonthAlarm) closeLifted(ctx context.Context, v policy.Version, m MonthS
 	}
 	var errs []error
 	for _, t := range open {
-		if t.Source != SourceMonthCap {
+		if t.Source != kernel.SourceMonthCap {
 			continue
 		}
 		row, ok, err := a.Store.AlertByTask(ctx, AlertMonthCap, t.ID)
@@ -409,7 +405,7 @@ func (a *MonthAlarm) file(ctx context.Context, v policy.Version, m MonthSpend, i
 	if outerGuardRefused(m.Refusal, m.EUR, limit) {
 		link = fmt.Sprintf("%s/%s/src/commit/%s/k8s/platform/litellm/helmrelease.yaml", a.Forgejo.PublicURL, a.Repo, v.Commit)
 	}
-	t := kernel.Task{ID: kernel.NewTaskID(), Kind: "human", RiskClass: "standard", SHA: v.Commit, Source: SourceMonthCap, Author: a.Forgejo.BotUser}
+	t := kernel.Task{ID: kernel.NewTaskID(), Kind: "human", RiskClass: "standard", SHA: v.Commit, Source: kernel.SourceMonthCap, Author: a.Forgejo.BotUser}
 	t, number, err := fileHumanTask(ctx, a.Store, a.Forgejo, a.Timeline, a.Repo, MonthCapCardQuestion(limit, m, link, now), nil, t, "")
 	if err != nil {
 		return err
@@ -425,12 +421,12 @@ func (a *MonthAlarm) file(ctx context.Context, v policy.Version, m MonthSpend, i
 func fileHumanTask(ctx context.Context, store humanCardStore, forgejo *forge.Forgejo, tl *Timeline, repo kernel.Repo, q HumanQuestion, labels []string, t kernel.Task, decider string) (kernel.Task, int64, error) {
 	b := HumanCardText(q, "", false)
 	t.Objective = IssueObjective(b.Title, b.Body)
-	ask := HumanAsk{Q: q, By: t.Source, Asker: t.Source, Via: ViaFactoryd, Decider: decider}
+	ask := HumanAsk{Q: q, By: t.Source, Asker: t.Source, Via: kernel.ViaFactoryd, Decider: decider}
 	t, ref, err := FileHumanCard(ctx, store, forgejo, repo, b, append([]string{"human"}, labels...), t, ask)
 	if err != nil {
 		return kernel.Task{}, 0, err
 	}
-	tl.recordEvent(ctx, t.ID, EventCardCreated, map[string]any{"by": cmp.Or(t.Author, forgejo.BotUser), "issue": ref.Number, "budget_eur": t.BudgetEUR})
+	tl.recordEvent(ctx, t.ID, kernel.EventCardCreated, map[string]any{"by": cmp.Or(t.Author, forgejo.BotUser), "issue": ref.Number, "budget_eur": t.BudgetEUR})
 	return t, ref.Number, nil
 }
 

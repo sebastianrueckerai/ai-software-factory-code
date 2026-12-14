@@ -24,7 +24,7 @@ func (w *rtWorld) rtOpenPlan(id string, issue int64) {
 	if err := w.store.CreateTask(ctx, kernel.Task{ID: id, IssueNumber: issue, Repository: rtCode, Kind: "agent", Track: policy.TrackPlan, Status: "running"}); err != nil {
 		w.t.Fatal(err)
 	}
-	if err := w.store.CreateTask(ctx, kernel.Task{ID: id + "-1", Source: factoryd.SourcePlan, Parent: id, PlanKey: "a", Repository: rtCode, Kind: "agent", Track: policy.TrackDirect, Status: "merged"}); err != nil {
+	if err := w.store.CreateTask(ctx, kernel.Task{ID: id + "-1", Source: kernel.SourcePlan, Parent: id, PlanKey: "a", Repository: rtCode, Kind: "agent", Track: policy.TrackDirect, Status: "merged"}); err != nil {
 		w.t.Fatal(err)
 	}
 	if _, err := w.store.DB().ExecContext(ctx, `UPDATE tasks SET merge_commit = 'a1a1', finished_at = $2 WHERE id = $1`, id+"-1", merged); err != nil {
@@ -34,7 +34,7 @@ func (w *rtWorld) rtOpenPlan(id string, issue int64) {
 
 func (w *rtWorld) rtClosePlan(id string) {
 	w.t.Helper()
-	if _, err := w.store.Record(context.Background(), kernel.Event{Repository: rtCode, TaskID: id, Kind: factoryd.EventPlanClosed, Actor: "sebastian", At: time.Now()}); err != nil {
+	if _, err := w.store.Record(context.Background(), kernel.Event{Repository: rtCode, TaskID: id, Kind: kernel.EventPlanClosed, Actor: "sebastian", At: time.Now()}); err != nil {
 		w.t.Fatal(err)
 	}
 }

@@ -86,7 +86,7 @@ func TestTheScanStartsTheUpdateForAFixAndKeepsOneCardForTheRest(t *testing.T) {
 		due = due.Add(time.Hour)
 	}
 	scanCards := func() []kernel.Task {
-		return slices.DeleteFunc(bumpCards(t, b), func(c kernel.Task) bool { return c.Source != factoryd.SourceRoutine || c.Kind != "human" })
+		return slices.DeleteFunc(bumpCards(t, b), func(c kernel.Task) bool { return c.Source != kernel.SourceRoutine || c.Kind != "human" })
 	}
 	run()
 	if want := []string{"\n", "Go\n"}; !slices.Equal(held, want) || !slices.Equal(copied, []string{"Go\n"}) || !slices.Equal(names, []string{"|"}) {

@@ -16,7 +16,7 @@ import (
 // from the row alone, before any namespace or token, even for a run an older factoryd began on
 // the agent's path.
 func TestNoSessionStartsOnTheCardOfAFactoryPullRequest(t *testing.T) {
-	for _, source := range []string{factoryd.SourceBump, factoryd.SourceFollow, factoryd.SourceRevert, factoryd.SourceTemplateUpdate} {
+	for _, source := range []string{kernel.SourceBump, kernel.SourceFollow, kernel.SourceRevert, kernel.SourceTemplateUpdate} {
 		w := newWorld(t)
 		w.task(kernel.Task{ID: "t1", Status: "running", Objective: "x", Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct", Source: source, PRNumber: 2400})
 		err := runActivity(t, w, factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"})
@@ -76,7 +76,7 @@ func TestASessionLeavesOneEndFact(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ends, err := w.pg.TaskEventsOfKind(t.Context(), "t1", factoryd.EventSessionEnd, 10)
+	ends, err := w.pg.TaskEventsOfKind(t.Context(), "t1", kernel.EventSessionEnd, 10)
 	if err != nil || len(ends) != 1 || ends[0].Detail["session"] != res.SessionID || ends[0].Detail["attempt"] != float64(1) || ends[0].Detail["outcome"] != "pushed" {
 		t.Fatalf("end facts = %+v, %v; want one naming the session and its attempt", ends, err)
 	}

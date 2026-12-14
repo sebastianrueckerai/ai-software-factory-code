@@ -42,7 +42,7 @@ func TestReplanCard(t *testing.T) {
 	r.tasks.tasks = append(r.tasks.tasks,
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-mg", Kind: "agent", Status: "merged", Track: policy.TrackDirect, Process: "maintenance",
 			Repository: "sf/code", IssueNumber: 40, PRNumber: 42, MergeCommit: "4f1c2a9", Objective: "Links."}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-roll", Kind: "agent", Status: "running", Track: policy.TrackDirect, Source: factoryd.SourceRoll,
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-roll", Kind: "agent", Status: "running", Track: policy.TrackDirect, Source: kernel.SourceRoll,
 			Repository: "sf/code", IssueNumber: 41, Objective: "Roll."}},
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-x", Kind: "agent", Status: "running", Track: policy.TrackDirect, Process: "maintenance",
 			Repository: "sf/code", Objective: "No issue yet."}},
@@ -51,9 +51,9 @@ func TestReplanCard(t *testing.T) {
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-pl", Kind: "agent", Status: "done", Track: policy.TrackPlan, Process: "spec",
 			Repository: "sf/code", IssueNumber: 50, Objective: "A plan."}},
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-ch", Kind: "agent", Status: "running", Track: policy.TrackDirect, Process: "spec",
-			Source: factoryd.SourcePlan, Parent: "t-pl", PlanKey: "api", Repository: "sf/code", IssueNumber: 51, Objective: "The plan's card."}},
+			Source: kernel.SourcePlan, Parent: "t-pl", PlanKey: "api", Repository: "sf/code", IssueNumber: 51, Objective: "The plan's card."}},
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-chs", Kind: "agent", Status: "running", Track: policy.TrackDirect, Process: "spec",
-			Source: factoryd.SourceSuccessor, Parent: "t-pl", PlanKey: "web", Repository: "sf/code", IssueNumber: 52, Objective: "The plan's card, carried on."}})
+			Source: kernel.SourceSuccessor, Parent: "t-pl", PlanKey: "web", Repository: "sf/code", IssueNumber: 52, Objective: "The plan's card, carried on."}})
 	r.tasks.mu.Unlock()
 	ck, s := r.loggedIn(t)
 
@@ -117,7 +117,7 @@ func TestReplanCard(t *testing.T) {
 	equal(t, "the note on #11", r.fg.commentBodies(issue), []string{note})
 	rows := r.events.all()[before:]
 	equal(t, "the button's row", []any{len(rows), rows[0].Kind, rows[0].TaskID, rows[0].IssueNumber, rows[0].Actor, rows[0].Via, rows[0].Detail},
-		[]any{1, factoryd.EventCardReplanned, "t-r", int64(11), "sebastian", factoryd.ViaButton, map[string]any{"comment": note}})
+		[]any{1, kernel.EventCardReplanned, "t-r", int64(11), "sebastian", kernel.ViaButton, map[string]any{"comment": note}})
 
 	// the issue gets the words the replan step holds: hidden text gone,
 	// a long note cut where factoryd cuts it
@@ -176,7 +176,7 @@ func TestReplanCard(t *testing.T) {
 	r.fg.failAPI = false
 	r.fg.mu.Unlock()
 	rows = r.events.all()[before:]
-	equal(t, "the refused post", []any{rec.Code, posts() - sent, len(rows), rows[0].Kind}, []any{http.StatusSeeOther, 1, 1, factoryd.EventCardReplanned})
+	equal(t, "the refused post", []any{rec.Code, posts() - sent, len(rows), rows[0].Kind}, []any{http.StatusSeeOther, 1, 1, kernel.EventCardReplanned})
 
 	// a card without an issue that factoryd fails is named by its id
 	status, msg = refused(t, r, "replan", toolInput{TaskID: "t-y", Note: note})

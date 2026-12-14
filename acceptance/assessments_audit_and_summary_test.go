@@ -83,7 +83,7 @@ func TestAssessmentsAuditAndSummary(t *testing.T) {
 		"deployment": true, "verdict": "clear"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.PutCriteriaVerdicts(ctx, id, factoryd.CriteriaSourceJudgement, factoryd.FactoryDecider, []factoryd.CriterionVerdict{
+	if err := s.PutCriteriaVerdicts(ctx, id, factoryd.CriteriaSourceJudgement, kernel.FactoryDecider, []factoryd.CriterionVerdict{
 		{Criterion: "reads_calm", Verdict: "met", Evidence: "the page keeps its calm with 200 rows on it", Kind: factoryd.CriterionJudgement},
 		{Criterion: "edits_safe", Verdict: "met", Evidence: "the edit path wrote every row it showed", Kind: factoryd.CriterionJudgement},
 	}); err != nil {

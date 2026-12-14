@@ -15,8 +15,8 @@ func mfStillRed(t *testing.T, fixStatus string, merge func(w *mfWorld) string) (
 	w := mfNewWorld(t)
 	bad := w.Commit("bad")
 	red := w.Run("failure", bad, mfJob("check", "failure", 1, "boom"))
-	fix := w.Card(kernel.Task{Source: factoryd.SourceMainFix, Status: fixStatus})
-	rev := w.Card(kernel.Task{Source: factoryd.SourceRevert, Status: "merged", MergeCommit: merge(w)})
+	fix := w.Card(kernel.Task{Source: kernel.SourceMainFix, Status: fixStatus})
+	rev := w.Card(kernel.Task{Source: kernel.SourceRevert, Status: "merged", MergeCommit: merge(w)})
 	w.PauseOf(red, bad, time.Now().Add(-mfBound-time.Minute), fix.ID, rev.ID)
 	p, _ := w.Pause()
 	return w, p, fix, rev
@@ -30,7 +30,7 @@ func TestARedAfterTheRevertMergedGoesToAHuman(t *testing.T) {
 	got, _ := w.Pause()
 	card := w.Task(got.FixTask)
 	if got.RunID != run.ID || got.SHA != merged || !got.Since.Equal(pause.Since) || got.RevertTask != rev.ID ||
-		card.Source != factoryd.SourceStillRed || card.Kind != "human" || card.SHA != merged || card.ID == fix.ID {
+		card.Source != kernel.SourceStillRed || card.Kind != "human" || card.SHA != merged || card.ID == fix.ID {
 		t.Fatalf("pause %+v, card %+v; want the pause on the new red run with the human card", got, card)
 	}
 	if !strings.HasPrefix(card.Objective, "Fix main by hand or revert the change, as main stays red after its remedy merged") ||
@@ -51,12 +51,12 @@ func TestARedAfterTheFixMergedLeavesTheFixCardsIssueAlone(t *testing.T) {
 	bad := w.Commit("bad")
 	red := w.Run("failure", bad, mfJob("check", "failure", 1, "boom"))
 	merged := w.Commit("fix")
-	fix := w.Card(kernel.Task{Source: factoryd.SourceMainFix, Status: "merged", MergeCommit: merged})
+	fix := w.Card(kernel.Task{Source: kernel.SourceMainFix, Status: "merged", MergeCommit: merged})
 	w.PauseOf(red, bad, time.Now(), fix.ID, "")
 	w.Run("failure", merged, mfJob("check", "failure", 1, "boom again"))
 	w.Polls(1)
 	got, _ := w.Pause()
-	if card := w.Task(got.FixTask); card.Source != factoryd.SourceStillRed {
+	if card := w.Task(got.FixTask); card.Source != kernel.SourceStillRed {
 		t.Fatalf("pause %+v, card %+v; want the human card", got, card)
 	}
 	if is := w.Issue(fix.IssueNumber); is.State != "open" || len(is.Comments) != 0 {
@@ -98,7 +98,7 @@ func TestARedAfterARevertMergedUnderK8sAloneIsTheRemedysRed(t *testing.T) {
 	w.Run("failure", tested, mfJob("check", "failure", 1, "boom again"))
 	w.Polls(1)
 	got, _ := w.Pause()
-	if card := w.Task(got.FixTask); card.Source != factoryd.SourceStillRed || w.Issue(fix.IssueNumber).State != "closed" {
+	if card := w.Task(got.FixTask); card.Source != kernel.SourceStillRed || w.Issue(fix.IssueNumber).State != "closed" {
 		t.Fatalf("pause %+v, card %+v; want the human card", got, card)
 	}
 }
@@ -107,7 +107,7 @@ func TestAHumanCardOfThePauseIsLeftToThePerson(t *testing.T) {
 	w := mfNewWorld(t)
 	bad := w.Commit("bad")
 	red := w.Run("failure", bad, mfJob("check", "failure", 1, "boom"))
-	card := w.Card(kernel.Task{Source: factoryd.SourceStillRed, Kind: "human", Track: "", Status: "waiting-human"})
+	card := w.Card(kernel.Task{Source: kernel.SourceStillRed, Kind: "human", Track: "", Status: "waiting-human"})
 	w.PauseOf(red, bad, time.Now().Add(-mfBound-time.Minute), card.ID, "")
 	w.Run("failure", w.Commit("other"), mfJob("check", "failure", 1, "boom"))
 	w.Polls(2)

@@ -792,7 +792,7 @@ func (f *fakeChat) ChatRequestsBefore(_ context.Context, repository, login strin
 		card := m.TaskID != ""
 		if m.ID < before && (m.Kind == factoryd.MessageAsk && factoryd.AskOpen(thread, i) ||
 			m.Kind == factoryd.MessageEscalation && card ||
-			m.Kind == factoryd.MessagePoke && card && m.BirthKind == factoryd.EventQuestionAsked ||
+			m.Kind == factoryd.MessagePoke && card && m.BirthKind == kernel.EventQuestionAsked ||
 			m.Kind == factoryd.MessagePoke && card && len(m.Choices) > 0 && !slices.ContainsFunc(thread[i+1:], func(n factoryd.ChatMessage) bool { return factoryd.Answers(n, m) })) {
 			out = append(out, m)
 		}
@@ -967,7 +967,7 @@ func (f *fakeChat) BudgetStoppedThreads(_ context.Context, repository string) ([
 			newest[m.Conversation] = m
 		}
 		for _, n := range slices.Sorted(maps.Keys(newest)) {
-			if m := newest[n]; m.Kind == factoryd.MessageBudget && m.BirthKind == factoryd.EventChatBudgetSpent && !f.archived[fmt.Sprint(k, " ", n)] {
+			if m := newest[n]; m.Kind == factoryd.MessageBudget && m.BirthKind == kernel.EventChatBudgetSpent && !f.archived[fmt.Sprint(k, " ", n)] {
 				out = append(out, factoryd.ChatConversation{Login: login, Number: n})
 			}
 		}
@@ -1645,7 +1645,7 @@ func chatRows(t *testing.T, ev *fakeEvents, before int, login string, wants ...k
 		t.Fatalf("%d event rows, want %d: %+v", len(rows), len(wants), rows)
 	}
 	for i, w := range wants {
-		w.ID, w.At, w.Actor, w.Via = rows[i].ID, rows[i].At, login, factoryd.ViaChat
+		w.ID, w.At, w.Actor, w.Via = rows[i].ID, rows[i].At, login, kernel.ViaChat
 		if fmt.Sprintf("%+v", rows[i]) != fmt.Sprintf("%+v", w) {
 			t.Errorf("row %d = %+v\nwant     %+v", i, rows[i], w)
 		}
@@ -2284,7 +2284,7 @@ func TestChatNamesACardByItsIssue(t *testing.T) {
 	g.replies = [][]string{{fetchCall(1, "history", `{"task_id":"#5"}`, "history", `{"task_id":5}`, "history", `{"task_id":"#3"}`,
 		"card", `{"task_id":"#99"}`, "close", `{"task_id":"#5"}`, "set_dependency", `{"task_id":"32","depends_on":31}`)}}
 	r.events.Record(t.Context(), kernel.Event{At: time.Date(2026, 10, 11, 9, 30, 0, 0, time.UTC), Repository: "sf/code", TaskID: "t-m",
-		IssueNumber: 5, Kind: factoryd.EventCardRetried, Actor: "sebastian", Via: factoryd.ViaButton})
+		IssueNumber: 5, Kind: kernel.EventCardRetried, Actor: "sebastian", Via: kernel.ViaButton})
 	_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"what about #5?"}})
 	moved := "2026-10-11 09:30 #5 t-m card_retried by sebastian via button"
 	equal(t, "stream", events, []string{
@@ -2312,7 +2312,7 @@ func TestChatNamesACardByItsConsoleLink(t *testing.T) {
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-y", Kind: "agent", Status: "queued", Repository: "sf/infra", IssueNumber: 4, Objective: "Pin the chart."}})
 	r.tasks.mu.Unlock()
 	r.events.Record(t.Context(), kernel.Event{At: time.Date(2026, 10, 11, 9, 30, 0, 0, time.UTC), Repository: "sf/code", TaskID: "t-m",
-		IssueNumber: 5, Kind: factoryd.EventCardRetried, Actor: "sebastian", Via: factoryd.ViaButton})
+		IssueNumber: 5, Kind: kernel.EventCardRetried, Actor: "sebastian", Via: kernel.ViaButton})
 	link := "https://console.aisoftwarefactory.world/#card="
 	g.replies = [][]string{{fetchCall(1, "history", `{"task_id":"`+link+`t-m"}`, "history", `{"task_id":"#card=t-m:receipt"}`,
 		"card", `{"task_id":"https://elsewhere.example/#card=t-x"}`,
@@ -2437,7 +2437,7 @@ func TestChatBoardDigestRendersTheBoard(t *testing.T) {
 func TestChatOpeningContextRestatesNoRead(t *testing.T) {
 	r, _, g := newChatRig(t)
 	r.events.Record(t.Context(), kernel.Event{At: time.Date(2026, 10, 11, 9, 12, 0, 0, time.UTC), Repository: "sf/code", TaskID: "t-r",
-		IssueNumber: 11, Kind: factoryd.EventCardRetried, Actor: "sebastian", Via: factoryd.ViaButton})
+		IssueNumber: 11, Kind: kernel.EventCardRetried, Actor: "sebastian", Via: kernel.ViaButton})
 	ck, s := r.loggedIn(t)
 	g.replies = [][]string{{fetchCall(1, "board", `{}`, "history", `{}`)}, {say("Read.")}}
 	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"what moved?"}})
@@ -2467,7 +2467,7 @@ func TestBoardWordsKeepsTheFinishedApart(t *testing.T) {
 	}
 	merge := &approvalCard{Request: factoryd.Request{ApprovalRequest: factoryd.ApprovalRequest{ID: 4, Kind: "merge", TaskID: "t-1"}}, Issue: 1}
 	sized := task(2, "running", "Speed up the board.")
-	sized.Helper = &kernel.Task{ID: "t-screen", Source: factoryd.SourceScreening, Status: "waiting-human"}
+	sized.Helper = &kernel.Task{ID: "t-screen", Source: kernel.SourceScreening, Status: "waiting-human"}
 	d := boardData{Columns: []column{
 		{Title: "Needs you", Needs: []need{{Approval: merge}, {Card: task(7, "waiting-human", "Use a replica?")}}},
 		{Title: "Queued", Cards: []card{task(1, "queued", "Fix the cache.")}},
@@ -2781,7 +2781,7 @@ func TestChatProposalRunsOnDoIt(t *testing.T) {
 		`tool {"arguments":` + args + `,"duration_ms":0,"name":"set_dependency","result":"` + set + `"}`,
 		`applied {"result":"` + set + `","tool":"set_dependency","undo":"TOKEN"}`, `done {}`})
 	row := func(removed bool) kernel.Event {
-		return kernel.Event{Repository: "sf/code", TaskID: "t-b", IssueNumber: 22, Kind: factoryd.EventDependencySet,
+		return kernel.Event{Repository: "sf/code", TaskID: "t-b", IssueNumber: 22, Kind: kernel.EventDependencySet,
 			Detail: map[string]any{"depends_on": "t-a", "removed": removed}}
 	}
 	chatRows(t, r.events, before, "sebastian", row(false))
@@ -2851,7 +2851,7 @@ func TestChatAppliedWithUndo(t *testing.T) {
 		`applied {"result":"The accent of #5 is set.","tool":"set_accent","undo":"TOKEN"}`,
 		`text {"text":"Done."}`, `done {}`})
 	accentSet := func(accent string) kernel.Event {
-		return kernel.Event{Repository: "sf/code", TaskID: "t-m", IssueNumber: 5, Kind: factoryd.EventAccentSet, Detail: map[string]any{"accent": accent}}
+		return kernel.Event{Repository: "sf/code", TaskID: "t-m", IssueNumber: 5, Kind: kernel.EventAccentSet, Detail: map[string]any{"accent": accent}}
 	}
 	chatRows(t, r.events, before, "sebastian", accentSet("blue"))
 	if k, _, _ := r.tasks.Task(t.Context(), "t-m"); k.Accent != "blue" {
@@ -3240,7 +3240,7 @@ func TestChatProposalIsTheMembersOnce(t *testing.T) {
 		t.Fatalf("sebastian's own Do it after anna's = %d", code)
 	}
 	chatRows(t, r.events, before, "sebastian",
-		kernel.Event{Repository: "sf/code", TaskID: "t-m", IssueNumber: 5, Kind: factoryd.EventCardClosed, Detail: map[string]any{"note": ""}})
+		kernel.Event{Repository: "sf/code", TaskID: "t-m", IssueNumber: 5, Kind: kernel.EventCardClosed, Detail: map[string]any{"note": ""}})
 }
 
 // A proposal is a row of the store, owned by the human on the project, and its
@@ -3299,7 +3299,7 @@ func TestChatProposalIsStored(t *testing.T) {
 	filed := "Filed sf/code#41 on track direct."
 	equal(t, "Do it", events, []string{`tool {"arguments":` + args + `,"duration_ms":0,"name":"new_card","result":"` + filed + `"}`,
 		`applied {"result":"` + filed + `","tool":"new_card"}`, `done {}`})
-	card := kernel.Event{Repository: "sf/code", IssueNumber: 41, Kind: factoryd.EventCardFiled, Detail: map[string]any{"track": "direct", "reason": "a small read", "title": "Cache metrics", "thread": int64(1)}}
+	card := kernel.Event{Repository: "sf/code", IssueNumber: 41, Kind: kernel.EventCardFiled, Detail: map[string]any{"track": "direct", "reason": "a small read", "title": "Cache metrics", "thread": int64(1)}}
 	chatRows(t, r.events, before, "sebastian", card)
 	stored, _ = chat.ChatMessages(t.Context(), "sf/code", "sebastian", 0, 1)
 	doRow := stored[0]
@@ -3322,7 +3322,7 @@ func TestChatProposalIsStored(t *testing.T) {
 // The history shows a card_filed row's code memory as its places' ranges, without the
 // excerpts, and every other detail as it stands.
 func TestEventLineNamesTheMemorysPlaces(t *testing.T) {
-	e := kernel.Event{At: time.Date(2026, 12, 9, 17, 5, 0, 0, time.UTC), TaskID: "t-1", IssueNumber: 4, Kind: factoryd.EventCardFiled, Actor: "sebastian", Via: factoryd.ViaChat,
+	e := kernel.Event{At: time.Date(2026, 12, 9, 17, 5, 0, 0, time.UTC), TaskID: "t-1", IssueNumber: 4, Kind: kernel.EventCardFiled, Actor: "sebastian", Via: kernel.ViaChat,
 		Detail: map[string]any{"track": "direct", "memory": []any{map[string]any{"path": "a.go", "from": float64(3), "to": float64(9), "excerpt": "x := 1", "why": "w"}}}}
 	want := `2026-12-09 17:05 #4 t-1 card_filed by sebastian via chat {"memory":["a.go:3-9"],"track":"direct"}`
 	if got := eventLine(e); got != want {
@@ -3350,7 +3350,7 @@ func TestNewCardMemoryTakesTheThreadsReads(t *testing.T) {
 	}
 	chatPost(t, r, ck, s, chatPath+"/proposals/"+tokens[0], nil)
 	rows := r.events.all()[before:]
-	if len(rows) != 1 || rows[0].Kind != factoryd.EventCardFiled {
+	if len(rows) != 1 || rows[0].Kind != kernel.EventCardFiled {
 		t.Fatalf("rows %+v, want one card_filed", rows)
 	}
 	want := []answers.Place{{Path: "internal/x.go", From: 3, To: 4, Excerpt: "func Read() int {\n\treturn 1", Why: "the read the fix changes"}}
@@ -3559,7 +3559,7 @@ func TestChatChoiceAsTextIsRefusedOnce(t *testing.T) {
 	}
 	for _, w := range []struct{ birth, text string }{
 		{factoryd.WakeTimer, "Timer: check the choice. Run the check it stood for."},
-		{factoryd.EventCaseClimbed, "Wake: 1 case waits for the factory agent: t-r."},
+		{kernel.EventCaseClimbed, "Wake: 1 case waits for the factory agent: t-r."},
 	} {
 		t.Run(w.birth, func(t *testing.T) {
 			r, chat, g := newChatRig(t)
@@ -3995,7 +3995,7 @@ func TestChatAskPress(t *testing.T) {
 	closeAsk := `{"ask":"Close #5 now?","choices":["close it","hold"],"tool":"close","args":{"task_id":"t-m"},"choice":"close it"}`
 	ranClose := []string{`tool {"arguments":{"task_id":"t-m"},"duration_ms":0,"name":"close","result":"` + closed + `"}`,
 		`applied {"result":"` + closed + `","tool":"close"}`, `done {}`}
-	cardClosed := kernel.Event{Repository: "sf/code", TaskID: "t-m", IssueNumber: 5, Kind: factoryd.EventCardClosed, Detail: map[string]any{"note": ""}}
+	cardClosed := kernel.Event{Repository: "sf/code", TaskID: "t-m", IssueNumber: 5, Kind: kernel.EventCardClosed, Detail: map[string]any{"note": ""}}
 	for _, tc := range []struct {
 		name, ask, message, bound string
 		offer, moved              func(r *rig)
@@ -4026,7 +4026,7 @@ func TestChatAskPress(t *testing.T) {
 				defer r.tasks.mu.Unlock()
 				for i := range r.tasks.tasks {
 					if r.tasks.tasks[i].ID == "t-m" {
-						r.tasks.tasks[i].Status, r.tasks.tasks[i].Source = "failed", factoryd.SourceWebhook
+						r.tasks.tasks[i].Status, r.tasks.tasks[i].Source = "failed", kernel.SourceWebhook
 					}
 				}
 			},
@@ -4405,7 +4405,7 @@ func TestCardAnswerInWordsLandsInAnOwnThread(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.replies = [][]string{{say("I read the card.")}}
-	note, err := r.c.doAnswerValue(ctx, actor{s: s, repository: "sf/code", via: factoryd.ViaButton}, "t-e", "use your own judgement on the replica", "", "")
+	note, err := r.c.doAnswerValue(ctx, actor{s: s, repository: "sf/code", via: kernel.ViaButton}, "t-e", "use your own judgement on the replica", "", "")
 	if err != nil || note != "The words are in the project chat; the agent answers there." {
 		t.Fatalf("the answer in words = %q, %v", note, err)
 	}
@@ -4760,7 +4760,7 @@ func TestReadAttachmentHeadRangesAndFind(t *testing.T) {
 		t.Fatal(err)
 	}
 	req := httptest.NewRequest(http.MethodPost, chatPath, nil)
-	trn := &turn{c: r.c, r: req, a: actor{s: s, repository: p.Repository, via: factoryd.ViaChat}, p: p, owner: s.user, conv: answer.Conversation}
+	trn := &turn{c: r.c, r: req, a: actor{s: s, repository: p.Repository, via: kernel.ViaChat}, p: p, owner: s.user, conv: answer.Conversation}
 	head := "doc1 (spec.md): 31 bytes, 3 lines, base_sha256 " + factoryd.ContentHash(doc) + "."
 	for _, w := range []struct {
 		name  string
@@ -4838,7 +4838,7 @@ func TestReadAttachmentRefusalNamesState(t *testing.T) {
 		t.Fatal(err)
 	}
 	req := httptest.NewRequest(http.MethodPost, chatPath, nil)
-	trn := &turn{c: r.c, r: req, a: actor{s: s, repository: p.Repository, via: factoryd.ViaChat}, p: p, owner: s.user, conv: answer.Conversation}
+	trn := &turn{c: r.c, r: req, a: actor{s: s, repository: p.Repository, via: kernel.ViaChat}, p: p, owner: s.user, conv: answer.Conversation}
 	if code, _, _ := chatPostDocs(t, r, ck, s, chatPath, url.Values{"message": {"doc1 again"}, "conversation": {conv}}, testFile{name: "newer.md", data: []byte("the newer one\n")}); code != 200 {
 		t.Fatalf("the second send = %d, want 200", code)
 	}
@@ -4965,13 +4965,13 @@ func TestChatUndoIsData(t *testing.T) {
 		return kernel.Event{Repository: "sf/code", TaskID: "t-m", IssueNumber: 5, Kind: kind, Detail: detail}
 	}
 	edge := func(removed bool) kernel.Event {
-		return kernel.Event{Repository: "sf/code", TaskID: "t-b", IssueNumber: 22, Kind: factoryd.EventDependencySet,
+		return kernel.Event{Repository: "sf/code", TaskID: "t-b", IssueNumber: 22, Kind: kernel.EventDependencySet,
 			Detail: map[string]any{"depends_on": "t-a", "removed": removed}}
 	}
 	chatRows(t, r.events, before, "sebastian",
-		ev(factoryd.EventAccentSet, map[string]any{"accent": "red"}), ev(factoryd.EventCardCommented, map[string]any{"comment": int64(1)}),
-		edge(false), ev(factoryd.EventAccentSet, map[string]any{"accent": "blue"}),
-		ev(factoryd.EventCommentDeleted, map[string]any{"comment": int64(1)}), edge(true))
+		ev(kernel.EventAccentSet, map[string]any{"accent": "red"}), ev(kernel.EventCardCommented, map[string]any{"comment": int64(1)}),
+		edge(false), ev(kernel.EventAccentSet, map[string]any{"accent": "blue"}),
+		ev(kernel.EventCommentDeleted, map[string]any{"comment": int64(1)}), edge(true))
 }
 
 // A token posted to the other kind's route finds none and stays: a
@@ -4986,7 +4986,7 @@ func TestChatTokenOfTheOtherKind(t *testing.T) {
 		t.Fatalf("a proposal posted as an undo = %d %q, want 404", code, body)
 	}
 	edge := func(removed bool) kernel.Event {
-		return kernel.Event{Repository: "sf/code", TaskID: "t-b", IssueNumber: 22, Kind: factoryd.EventDependencySet,
+		return kernel.Event{Repository: "sf/code", TaskID: "t-b", IssueNumber: 22, Kind: kernel.EventDependencySet,
 			Detail: map[string]any{"depends_on": "t-a", "removed": removed}}
 	}
 	code, _, undo := chatPost(t, r, ck, s, chatPath+"/proposals/"+tokens[0], nil)
@@ -5027,7 +5027,7 @@ func TestChatProposalSurvivesARestart(t *testing.T) {
 	restart()
 	chatPost(t, r, ck, s, chatPath+"/undo/"+undo[0], nil)
 	edge := func(removed bool) kernel.Event {
-		return kernel.Event{Repository: "sf/code", TaskID: "t-b", IssueNumber: 22, Kind: factoryd.EventDependencySet,
+		return kernel.Event{Repository: "sf/code", TaskID: "t-b", IssueNumber: 22, Kind: kernel.EventDependencySet,
 			Detail: map[string]any{"depends_on": "t-a", "removed": removed}}
 	}
 	chatRows(t, r.events, before, "sebastian", edge(false), edge(true))
@@ -5069,9 +5069,9 @@ func TestHistoryTakesAnOptionalCard(t *testing.T) {
 	ck, s := r.loggedIn(t)
 	at := time.Date(2026, 10, 11, 9, 30, 0, 0, time.UTC)
 	for _, e := range []kernel.Event{
-		{Repository: "sf/code", TaskID: "t-m", IssueNumber: 5, Kind: factoryd.EventCardRetried, Actor: "sebastian", Via: factoryd.ViaButton,
+		{Repository: "sf/code", TaskID: "t-m", IssueNumber: 5, Kind: kernel.EventCardRetried, Actor: "sebastian", Via: kernel.ViaButton,
 			Detail: map[string]any{"replacement": 9}, At: at},
-		{Repository: "sf/code", TaskID: "t-r", IssueNumber: 11, Kind: factoryd.EventTaskStatus, Actor: "factoryd", Via: factoryd.ViaFactoryd,
+		{Repository: "sf/code", TaskID: "t-r", IssueNumber: 11, Kind: kernel.EventTaskStatus, Actor: "factoryd", Via: kernel.ViaFactoryd,
 			Detail: map[string]any{"status": "running", "gate": ""}, At: at.Add(time.Minute)},
 	} {
 		r.events.Record(t.Context(), e)
@@ -5093,9 +5093,9 @@ func TestChatReads(t *testing.T) {
 	r.ledger.enforced = policy.Enforced{Month: 5.5}
 	ck, s := r.loggedIn(t)
 	for _, e := range []kernel.Event{
-		{Repository: "sf/code", TaskID: "t-m", IssueNumber: 5, Kind: factoryd.EventCardRetried, Actor: "sebastian", Via: factoryd.ViaButton,
+		{Repository: "sf/code", TaskID: "t-m", IssueNumber: 5, Kind: kernel.EventCardRetried, Actor: "sebastian", Via: kernel.ViaButton,
 			Detail: map[string]any{"replacement": 9}, At: at},
-		{Repository: "sf/code", TaskID: "t-r", IssueNumber: 11, Kind: factoryd.EventTaskStatus, Actor: "factoryd", Via: factoryd.ViaFactoryd,
+		{Repository: "sf/code", TaskID: "t-r", IssueNumber: 11, Kind: kernel.EventTaskStatus, Actor: "factoryd", Via: kernel.ViaFactoryd,
 			Detail: map[string]any{"status": "running", "gate": ""}, At: at.Add(time.Minute)},
 	} {
 		r.events.Record(t.Context(), e)
@@ -5144,7 +5144,7 @@ func TestTellCardStillRoutesARunningCard(t *testing.T) {
 		`applied {"result":"Commented on #5.","tool":"comment","undo":"TOKEN"}`,
 		`done {}`})
 	equal(t, "comments", r.fg.comments, map[string]string{"/api/v1/repos/sf/code/issues/5/comments": "Looks right."})
-	commented := kernel.Event{Repository: "sf/code", TaskID: "t-m", IssueNumber: 5, Kind: factoryd.EventCardCommented, Detail: map[string]any{"comment": int64(1)}}
+	commented := kernel.Event{Repository: "sf/code", TaskID: "t-m", IssueNumber: 5, Kind: kernel.EventCardCommented, Detail: map[string]any{"comment": int64(1)}}
 	chatRows(t, r.events, before, "sebastian", commented)
 	if len(steered) != 0 {
 		t.Fatalf("a proposed tell was sent: %q", steered)
@@ -5154,7 +5154,7 @@ func TestTellCardStillRoutesARunningCard(t *testing.T) {
 		`tool {"arguments":{"task_id":"t-r","text":"Rebase on main first.","seen":"card_steered"},"duration_ms":0,"name":"tell_card","result":"Told #11 (its session reads the message): The session of #11 has your message."}`,
 		`applied {"result":"Told #11 (its session reads the message): The session of #11 has your message.","tool":"tell_card"}`, `done {}`})
 	equal(t, "steered", steered, []string{"t-r sebastian: Rebase on main first."})
-	steer := kernel.Event{Repository: "sf/code", TaskID: "t-r", IssueNumber: 11, Kind: factoryd.EventCardSteered, Detail: map[string]any{"text": "Rebase on main first.", "thread": int64(1)}}
+	steer := kernel.Event{Repository: "sf/code", TaskID: "t-r", IssueNumber: 11, Kind: kernel.EventCardSteered, Detail: map[string]any{"text": "Rebase on main first.", "thread": int64(1)}}
 	chatRows(t, r.events, before, "sebastian", commented, steer)
 	stored, _ := chat.ChatMessages(t.Context(), "sf/code", "sebastian", 0, 1)
 	equal(t, "the tell's stored result", stored[0].ToolCalls[0].Result, "Told #11 (its session reads the message): The session of #11 has your message. It cannot be undone.")
@@ -5162,7 +5162,7 @@ func TestTellCardStillRoutesARunningCard(t *testing.T) {
 	equal(t, "undo", events, []string{`tool {"arguments":{},"duration_ms":0,"name":"undo comment","result":"Deleted the comment on #5."}`,
 		`applied {"result":"Deleted the comment on #5.","tool":"comment"}`, `done {}`})
 	chatRows(t, r.events, before, "sebastian", commented, steer,
-		kernel.Event{Repository: "sf/code", TaskID: "t-m", IssueNumber: 5, Kind: factoryd.EventCommentDeleted, Detail: map[string]any{"comment": int64(1)}})
+		kernel.Event{Repository: "sf/code", TaskID: "t-m", IssueNumber: 5, Kind: kernel.EventCommentDeleted, Detail: map[string]any{"comment": int64(1)}})
 	equal(t, "deleted", r.fg.deleted, []string{"/api/v1/repos/sf/code/issues/comments/1"})
 
 	r.c.clock = steerClock
@@ -5242,7 +5242,7 @@ func TestChatAnswersWithAChoice(t *testing.T) {
 		t.Fatalf("the comment = %q, want the second choice", got)
 	}
 	chatRows(t, r.events, before, "sebastian",
-		kernel.Event{Repository: "sf/code", TaskID: "t-e", IssueNumber: 13, Kind: factoryd.EventQuestionAnswered,
+		kernel.Event{Repository: "sf/code", TaskID: "t-e", IssueNumber: 13, Kind: kernel.EventQuestionAnswered,
 			Detail: map[string]any{"action": factoryd.ActContinue, "case_id": int64(1), "answer": "a shard", "comment": int64(1)}})
 }
 
@@ -5588,7 +5588,7 @@ func TestChatRefusalsNameTheState(t *testing.T) {
 		`proposal {"arguments":{"task_id":"t-mr","request":5},"description":"Approve a merge, #15 t-mr \"Add the index.\"","expires":"EXPIRES","id":"TOKEN","tool":"approve_merge"}`,
 		`done {}`})
 	chatRows(t, r.events, before, "sebastian",
-		kernel.Event{Repository: "sf/code", TaskID: "t-r", IssueNumber: 11, Kind: factoryd.EventCardSteered,
+		kernel.Event{Repository: "sf/code", TaskID: "t-r", IssueNumber: 11, Kind: kernel.EventCardSteered,
 			Detail: map[string]any{"text": "yes", "thread": 1}})
 	stored, _ := chat.ChatMessages(t.Context(), "sf/code", "sebastian", 0, 1)
 	equal(t, "the capped card", stored[0].ToolCalls[6].Result, "#14 · budget 0.00 spent 0.00 holds 0.00 EUR · waiting-human\nflags: none\n\n"+
@@ -5936,7 +5936,7 @@ func TestASettledAskNamesItsReasonInTheReadersZone(t *testing.T) {
 	}
 	const reason = "the month cap's count was reset at 07:30 UTC by sebastian"
 	at := time.Date(2026, 11, 24, 7, 30, 32, 0, time.UTC)
-	if _, err := r.events.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: "t-c", Kind: factoryd.EventQuestionWithdrawn, Actor: "factoryd", Via: factoryd.ViaFactoryd,
+	if _, err := r.events.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: "t-c", Kind: kernel.EventQuestionWithdrawn, Actor: "factoryd", Via: kernel.ViaFactoryd,
 		Detail: map[string]any{"reason": reason, "moments": kernel.Moments{{At: at, Layout: kernel.LayoutClock}}}}); err != nil {
 		t.Fatal(err)
 	}

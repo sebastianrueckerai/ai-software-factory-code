@@ -14,7 +14,7 @@ import (
 
 func TestAPlainRevertMergesWhateverItsSizeButAGroupRevertIsLargeToo(t *testing.T) {
 	const large = "large change: 1200 lines over 1000; approve it, or deny it (requesting changes sends it back to the agent)"
-	for source, wantLarge := range map[string]bool{factoryd.SourceRevert: false, factoryd.SourceGroupRevert: true} {
+	for source, wantLarge := range map[string]bool{kernel.SourceRevert: false, kernel.SourceGroupRevert: true} {
 		t.Run(source, func(t *testing.T) {
 			r := newRig(t, g1Classes(1000))
 			g1Pull(r, map[string]string{"README.md": "x\n"})
@@ -77,8 +77,8 @@ func TestAChangeToTheFactoryFilesHasThemCheckedAtItsHead(t *testing.T) {
 
 func TestTheApprovalCardNamesAFactoryPullRequestsForbiddenPathsFirst(t *testing.T) {
 	for _, tc := range []struct{ source, first string }{
-		{factoryd.SourceRevert, "The factory opened this pull request, not an agent: below full auto a human approves its change to paths forbidden to agents (risk class forbidden): .forgejo/workflows/ci.yml, .github/x.yml"},
-		{factoryd.SourceGitHubSync, "The factory opened this pull request from GitHub commits: a human approves its change to paths forbidden to agents at every position (risk class forbidden): .forgejo/workflows/ci.yml, .github/x.yml"},
+		{kernel.SourceRevert, "The factory opened this pull request, not an agent: below full auto a human approves its change to paths forbidden to agents (risk class forbidden): .forgejo/workflows/ci.yml, .github/x.yml"},
+		{kernel.SourceGitHubSync, "The factory opened this pull request from GitHub commits: a human approves its change to paths forbidden to agents at every position (risk class forbidden): .forgejo/workflows/ci.yml, .github/x.yml"},
 	} {
 		t.Run(tc.source, func(t *testing.T) {
 			r := newRig(t, g1Classes(0))

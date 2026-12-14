@@ -39,7 +39,7 @@ func TestCriteriaPassFollowsACardsSuccessor(t *testing.T) {
 	w.roundsSet("t-links-api", "failed")
 	succ := factoryd.SuccessorID("t-links-api")
 	if err := w.pg.CreateSuccessor(context.Background(), "t-links-api", kernel.Task{ID: succ, Kind: "agent", Track: "direct", Repository: repo, SHA: "abc123",
-		Parent: "t-plan", Source: factoryd.SourceSuccessor, PlanKey: "links-api", PlanRevision: 1, IssueNumber: 21, Status: "running"}); err != nil {
+		Parent: "t-plan", Source: kernel.SourceSuccessor, PlanKey: "links-api", PlanRevision: 1, IssueNumber: 21, Status: "running"}); err != nil {
 		t.Fatal(err)
 	}
 	w.runner.CriteriaPass(context.Background())
@@ -72,7 +72,7 @@ func TestCriteriaPassEndsAPlanWhoseIssueIsClosed(t *testing.T) {
 		w := roundsDoneWorld(t)
 		w.f.Close(repo, 1, "sebastian")
 		if written {
-			w.roundsAsk(map[string]any{"origin": factoryd.ReplanRound, "revision": 1, "round": 2})
+			w.roundsAsk(map[string]any{"origin": kernel.ReplanRound, "revision": 1, "round": 2})
 		}
 		before := len(w.roundsReplans())
 		for pass := 0; pass < 2; pass++ {
@@ -131,10 +131,10 @@ func TestCriteriaPassWaitsForTheRoundAndThePlan(t *testing.T) {
 		"the plan is queued": func(w *world) { w.roundsSet("t-plan", "queued") },
 		"the plan is closed": func(w *world) { w.roundsSet("t-plan", "closed") },
 		"a person's replan is pending": func(w *world) {
-			w.roundsAsk(map[string]any{"origin": factoryd.ReplanPerson, "by": "sebastian", "revision": 1})
+			w.roundsAsk(map[string]any{"origin": kernel.ReplanPerson, "by": "sebastian", "revision": 1})
 		},
 		"the plan_closed row": func(w *world) {
-			if _, err := w.pg.Record(ctx, kernel.Event{Repository: repo, TaskID: "t-plan", Kind: factoryd.EventPlanClosed, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd}); err != nil {
+			if _, err := w.pg.Record(ctx, kernel.Event{Repository: repo, TaskID: "t-plan", Kind: kernel.EventPlanClosed, Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd}); err != nil {
 				t.Fatal(err)
 			}
 		},
@@ -174,7 +174,7 @@ func TestCriteriaPassReopensAfterAFailedReopen(t *testing.T) {
 	for status, want := range map[string]int{"done": 1, "queued": 0} {
 		w := roundsDoneWorld(t)
 		w.roundsSet("t-plan", status)
-		w.roundsAsk(map[string]any{"origin": factoryd.ReplanRound, "revision": 1, "round": 2})
+		w.roundsAsk(map[string]any{"origin": kernel.ReplanRound, "revision": 1, "round": 2})
 		w.runner.CriteriaPass(context.Background())
 		if got := w.task("t-plan").Status; got != "queued" || len(w.roundsReopens()) != want {
 			t.Fatalf("plan %s: now %s with reopens %q; want queued and %d", status, got, w.roundsReopens(), want)

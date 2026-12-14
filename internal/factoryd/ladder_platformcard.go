@@ -16,10 +16,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
-// SourcePlatformDeaths is the source of the human-lane card factoryd files
-// when the platform ends sessions again and again.
-const SourcePlatformDeaths = "platform_deaths"
-
 // platformDeathsFile platform deaths within platformDeathsWindow, across
 // every card, file the card; its face lists the platformDeathsShown newest
 // since platformDeathsWindow before its filing.
@@ -138,13 +134,13 @@ func (w *PlatformCard) Check(ctx context.Context) error {
 		return err
 	}
 	q := PlatformDeathsQuestion(deaths, hit, repo.String())
-	t := kernel.Task{ID: kernel.NewTaskID(), RiskClass: "standard", Source: SourcePlatformDeaths, Author: w.Forgejo.BotUser, CreatedAt: w.Now()}
+	t := kernel.Task{ID: kernel.NewTaskID(), RiskClass: "standard", Source: kernel.SourcePlatformDeaths, Author: w.Forgejo.BotUser, CreatedAt: w.Now()}
 	got, _, err := FileHumanCard(ctx, w.Store, w.Forgejo, repo, BriefText{Title: q.Ask, Why: q.Why, Body: q.Info}, []string{"human"}, t,
-		HumanAsk{Q: q, By: "factoryd", Asker: SourcePlatformDeaths, Via: ViaFactoryd})
+		HumanAsk{Q: q, By: "factoryd", Asker: kernel.SourcePlatformDeaths, Via: kernel.ViaFactoryd})
 	if err != nil {
 		return err
 	}
-	w.Timeline.recordEvent(ctx, got.ID, EventCardCreated, map[string]any{"by": cmp.Or(got.Author, w.Forgejo.BotUser), "issue": got.IssueNumber})
+	w.Timeline.recordEvent(ctx, got.ID, kernel.EventCardCreated, map[string]any{"by": cmp.Or(got.Author, w.Forgejo.BotUser), "issue": got.IssueNumber})
 	log.Printf("platform card: %s filed #%d for %d platform deaths", repo, got.IssueNumber, len(deaths))
 	return nil
 }
@@ -272,7 +268,7 @@ func (w *PlatformCard) withoutColdStarts(ctx context.Context, deaths []kube.PodD
 
 // platformCardTitle is the platform card's title and ask, the same at
 // every filing, so a filing whose row failed finds its issue by it.
-var platformCardTitle = SourceBriefs[SourcePlatformDeaths](BriefFacts{}).Title
+var platformCardTitle = SourceBriefs[kernel.SourcePlatformDeaths](BriefFacts{}).Title
 
 // fileRepo is the repository a new card files on: the first of the
 // repositories the deaths' cards stand on, newest first, then the
@@ -320,7 +316,7 @@ func (w *PlatformCard) fileRepo(ctx context.Context, deaths []kube.PodDeath, hit
 // deaths, newest first, on repository repo; hit holds the cards they hit by
 // id. Its story names the deaths' span, which later deaths leave true.
 func PlatformDeathsQuestion(deaths []kube.PodDeath, hit map[string]kernel.Task, repo string) HumanQuestion {
-	b := SourceBriefs[SourcePlatformDeaths](BriefFacts{})
+	b := SourceBriefs[kernel.SourcePlatformDeaths](BriefFacts{})
 	q := HumanQuestion{Ask: b.Title, Why: b.Why, Choices: choices(ActClose+"/"+variantNoted, KeyPark)}
 	q.Info = platformDeathsInfo(deaths, hit, repo, &q.Moments)
 	if len(deaths) > 0 {
@@ -384,7 +380,7 @@ func platformCause(r kube.DeathRecord) string {
 // PlatformCards lists the platform cards, every repository's in any
 // status, newest first.
 func (s *ladderStore) PlatformCards(ctx context.Context) ([]kernel.Task, error) {
-	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks WHERE source = $1 ORDER BY created_at DESC, id DESC`, SourcePlatformDeaths)
+	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks WHERE source = $1 ORDER BY created_at DESC, id DESC`, kernel.SourcePlatformDeaths)
 }
 
 // FacePlatformCard writes objective on platform card id and info on the
@@ -396,11 +392,11 @@ func (s *ladderStore) FacePlatformCard(ctx context.Context, id, objective, info 
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	res, err := tx.ExecContext(ctx, sourceFaceSQL, id, objective, SourcePlatformDeaths, momentsJSON(said.In(objective)))
+	res, err := tx.ExecContext(ctx, sourceFaceSQL, id, objective, kernel.SourcePlatformDeaths, momentsJSON(said.In(objective)))
 	if err := oneRow(res, err, "platform card "+id); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, askInfoSQL, id, info, EventQuestionAsked, SourcePlatformDeaths, momentsJSON(said)); err != nil {
+	if _, err := tx.ExecContext(ctx, askInfoSQL, id, info, kernel.EventQuestionAsked, kernel.SourcePlatformDeaths, momentsJSON(said)); err != nil {
 		return err
 	}
 	return tx.Commit()

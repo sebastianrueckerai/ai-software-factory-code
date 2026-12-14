@@ -492,7 +492,7 @@ func PlanHumanAsk(plan kernel.Task, title string) HumanAsk {
 	q.Waits = "The plan waits for it."
 	q.Check = "The factory does not check this. The card closes, and the plan goes on."
 	q.Choices = choices(ActClose+"/"+variantDone, ActHandBack, KeyPark)
-	return HumanAsk{Q: q, By: "factoryd", Asker: SourcePlan, Via: ViaFactoryd, Facts: map[string]any{"plan": plan.ID}}
+	return HumanAsk{Q: q, By: "factoryd", Asker: kernel.SourcePlan, Via: kernel.ViaFactoryd, Facts: map[string]any{"plan": plan.ID}}
 }
 
 // splitReproSegments cuts a reproduction command at its chain operators
@@ -669,8 +669,8 @@ func (in *Intake) docsWritten(ctx context.Context, p pushPayload) error {
 				continue
 			}
 			c := changed[path]
-			in.Timeline.RecordProjectRow(ctx, kernel.Event{Repository: pc.Repository, Kind: EventDocWritten,
-				Actor: c.Author.who(), Via: ViaWebhook,
+			in.Timeline.RecordProjectRow(ctx, kernel.Event{Repository: pc.Repository, Kind: kernel.EventDocWritten,
+				Actor: c.Author.who(), Via: kernel.ViaWebhook,
 				Detail: map[string]any{"path": path, "commit": c.ID}})
 		}
 	}
@@ -963,7 +963,7 @@ func (in *Intake) intakeIssue(ctx context.Context, via, repo, defaultBranch stri
 		Repository:     repo,
 		Kind:           "agent",
 		IssueNumber:    issue.Index,
-		Source:         SourceWebhook,
+		Source:         kernel.SourceWebhook,
 		CreatedAt:      issue.CreatedAt,
 		Author:         poster,
 		AuthorWriter:   writer,
@@ -1019,7 +1019,7 @@ func (in *Intake) intakeIssue(ctx context.Context, via, repo, defaultBranch stri
 	var created error
 	if task.Kind == "human" {
 		var filed kernel.Task
-		filed, _, created = in.Store.CreateHumanCard(ctx, task, HumanAsk{Q: ask, By: "factoryd", Asker: SourceWebhook, Via: ViaFactoryd})
+		filed, _, created = in.Store.CreateHumanCard(ctx, task, HumanAsk{Q: ask, By: "factoryd", Asker: kernel.SourceWebhook, Via: kernel.ViaFactoryd})
 		task.Status = filed.Status
 	} else {
 		created = in.Store.CreateTask(ctx, task)
@@ -1043,7 +1043,7 @@ func (in *Intake) intakeIssue(ctx context.Context, via, repo, defaultBranch stri
 		}
 	}
 	log.Printf("%s: issue #%d on %s by %s: %s task %s", via, issue.Index, repo, poster, track, task.ID)
-	in.Timeline.recordEvent(ctx, task.ID, EventCardCreated, map[string]any{"by": poster, "issue": issue.Index, "track": track, "budget_eur": task.BudgetEUR})
+	in.Timeline.recordEvent(ctx, task.ID, kernel.EventCardCreated, map[string]any{"by": poster, "issue": issue.Index, "track": track, "budget_eur": task.BudgetEUR})
 	forge.MirrorTaskState(ctx, in.Forgejo, task, task.Status)
 	if task.Status == "queued" {
 		return in.Workflows.Start(ctx, task.ID)
@@ -1076,7 +1076,7 @@ func (in *Intake) humanLaneWithoutAgents(ctx context.Context, t kernel.Task) (mo
 	title, body, _ := strings.Cut(t.Objective, "\n\n")
 	q := MovedQuestion(title, body, poster)
 	t.Kind = "human"
-	if t, moved, err = in.Store.CreateHumanCard(ctx, t, HumanAsk{Q: q, By: "factoryd", Asker: t.Source, Via: ViaFactoryd}); err != nil || !moved {
+	if t, moved, err = in.Store.CreateHumanCard(ctx, t, HumanAsk{Q: q, By: "factoryd", Asker: t.Source, Via: kernel.ViaFactoryd}); err != nil || !moved {
 		return moved, err
 	}
 	log.Printf("intake: task %s: project %s is on agents none: queued task moved to the human lane", t.ID, p.Name)
@@ -1096,36 +1096,10 @@ func (in *Intake) baseSHA(ctx context.Context, repo, defaultBranch string) (stri
 	return sha, nil
 }
 
-// The sources of a card filed from outside: SourceWebhook an issue
-// labelled in Forgejo, by a human or the chat, SourceAPI the intake API's
-// POST /tasks.
-const (
-	SourceWebhook = "webhook"
-	SourceAPI     = "api"
-)
-
-// The sources of a pull request factoryd opened outside any card's
-// workflow (roadmap 187): each becomes a card of its own through
-// FileFactoryPRTask, so the chat, the board and the merge rule cover it.
-const (
-	// SourceGitHubSync is a Sync from GitHub pull request (Registrar.GitHubSync).
-	SourceGitHubSync = "github-sync"
-	// SourceSchemaCopy is a schema copy pull request (SchemaCopies).
-	SourceSchemaCopy = "schema-copy"
-	// SourceTemplateUpdate is a template update pull request (TemplateUpdates).
-	SourceTemplateUpdate = "template-update"
-	// SourceFollow is the pull request of a move of the follow routine, in a
-	// lane a human merges.
-	SourceFollow = "follow"
-	// SourceFollowFailed is the human card of a move of the follow routine
-	// that failed: the part, what failed and whether the return held.
-	SourceFollowFailed = "follow-failed"
-)
-
 // factoryPRSourceList are the sources of the card of a pull request
 // factoryd opened itself: no session works on it, so like a roll it runs
 // the direct track's class outside the work bound (unboundSources).
-var factoryPRSourceList = []string{SourceGitHubSync, SourceSchemaCopy, SourceTemplateUpdate, SourceRevert, SourceFollow, SourceBump}
+var factoryPRSourceList = []string{kernel.SourceGitHubSync, kernel.SourceSchemaCopy, kernel.SourceTemplateUpdate, kernel.SourceRevert, kernel.SourceFollow, kernel.SourceBump}
 
 // factoryPRSources reports whether source is one of factoryPRSourceList.
 func factoryPRSources(source string) bool { return slices.Contains(factoryPRSourceList, source) }
@@ -1135,7 +1109,7 @@ func factoryPRSources(source string) bool { return slices.Contains(factoryPRSour
 // review. A GitHub sync brings code committed on GitHub and is no such
 // source.
 func mechanicalSource(source string) bool {
-	return source == SourceRoll || source == SourceRevert || source == SourceSchemaCopy || source == SourceTemplateUpdate
+	return source == kernel.SourceRoll || source == kernel.SourceRevert || source == kernel.SourceSchemaCopy || source == kernel.SourceTemplateUpdate
 }
 
 // FileTask files task t of brief b the way the API, the alert intake, the
@@ -1311,7 +1285,7 @@ func FileAgentTask(ctx context.Context, store interface {
 		return kernel.Task{}, forge.IssueRef{}, err
 	}
 	if !IsUnbound(t) {
-		tl.recordEvent(ctx, t.ID, EventCardCreated, map[string]any{"by": cmp.Or(t.Author, forgejo.BotUser), "issue": ref.Number, "track": t.Track, "budget_eur": t.BudgetEUR})
+		tl.recordEvent(ctx, t.ID, kernel.EventCardCreated, map[string]any{"by": cmp.Or(t.Author, forgejo.BotUser), "issue": ref.Number, "track": t.Track, "budget_eur": t.BudgetEUR})
 	}
 	if err := workflows.Start(ctx, t.ID); err != nil {
 		log.Printf("task %s: start workflow: %v", t.ID, err)
@@ -1363,7 +1337,7 @@ func (in *Intake) handleIssueClosed(ctx context.Context, p issuesPayload) error 
 	}
 	if kernel.Final(t.Status) {
 		// the monitor's case that asks the issue closed ends with this row
-		in.Timeline.RecordRow(ctx, t.ID, EventIssueClosed, p.Sender.UserName, ViaWebhook, map[string]any{"issue": p.Issue.Index})
+		in.Timeline.RecordRow(ctx, t.ID, kernel.EventIssueClosed, p.Sender.UserName, kernel.ViaWebhook, map[string]any{"issue": p.Issue.Index})
 	}
 	_, err = in.issueClosed(ctx, t, p.Sender.UserName)
 	return err
@@ -1443,7 +1417,7 @@ func (in *Intake) healClosed(ctx context.Context, t kernel.Task, closer string, 
 	if err != nil || !fresh {
 		return err
 	}
-	in.Timeline.RecordRow(ctx, t.ID, EventIssueClosedWithoutWriteAccess, closer, ViaFactoryd, map[string]any{"issue": t.IssueNumber})
+	in.Timeline.RecordRow(ctx, t.ID, kernel.EventIssueClosedWithoutWriteAccess, closer, kernel.ViaFactoryd, map[string]any{"issue": t.IssueNumber})
 	return nil
 }
 
@@ -1534,7 +1508,7 @@ func (in *Intake) finishHumanTask(ctx context.Context, t kernel.Task, final, why
 	if !slices.Contains(humanCardWaits, t.Status) {
 		return nil
 	}
-	if t.Source == SourceAlert {
+	if t.Source == kernel.SourceAlert {
 		verdict := VerdictReal
 		if t.IssueNumber != 0 {
 			repo, err := kernel.SplitRepo(t.Repository)
@@ -1591,7 +1565,7 @@ func (in *Intake) prDecided(ctx context.Context, t kernel.Task, pr int64, merged
 	if merged {
 		final, why = "done", fmt.Sprintf("pull request #%d merged by %s", pr, by)
 	}
-	return in.endPRCard(ctx, t, final, why, &kernel.Event{Kind: EventQuestionAnswered, Actor: by, Via: via, Detail: map[string]any{"answer": why}})
+	return in.endPRCard(ctx, t, final, why, &kernel.Event{Kind: kernel.EventQuestionAnswered, Actor: by, Via: via, Detail: map[string]any{"answer": why}})
 }
 
 // WithdrawPRCard ends human card t, whose pull request pr factoryd closed
@@ -1611,7 +1585,7 @@ func (in *Intake) WithdrawPRCard(ctx context.Context, t kernel.Task, pr int64, w
 	if t.Status == "waiting-agent" {
 		detail["held"] = true
 	}
-	return in.endPRCard(ctx, t, "closed", reason, &kernel.Event{Kind: EventQuestionWithdrawn, Actor: FactoryDecider, Via: ViaFactoryd, Detail: detail})
+	return in.endPRCard(ctx, t, "closed", reason, &kernel.Event{Kind: kernel.EventQuestionWithdrawn, Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: detail})
 }
 
 // endPRCard ends human card t, its pull request merged or closed, as final
@@ -1641,7 +1615,7 @@ func (in *Intake) resyncPRCard(ctx context.Context, t kernel.Task, repo kernel.R
 		return false, err
 	}
 	if pr.Merged {
-		return true, in.prDecided(ctx, t, t.PRNumber, true, cmp.Or(pr.MergedBy, healAuthor), ViaFactoryd)
+		return true, in.prDecided(ctx, t, t.PRNumber, true, cmp.Or(pr.MergedBy, healAuthor), kernel.ViaFactoryd)
 	}
 	closer, _, err := in.Forgejo.IssueClosedBy(ctx, repo.Owner, repo.Name, t.PRNumber)
 	switch {
@@ -1650,7 +1624,7 @@ func (in *Intake) resyncPRCard(ctx context.Context, t kernel.Task, repo kernel.R
 	case closer == in.BotUser:
 		return true, in.WithdrawPRCard(ctx, t, t.PRNumber, "the heal pass found it closed by the factory")
 	}
-	return true, in.prDecided(ctx, t, t.PRNumber, false, closer, ViaFactoryd)
+	return true, in.prDecided(ctx, t, t.PRNumber, false, closer, kernel.ViaFactoryd)
 }
 
 // handlePullRequest signals a closed factory pull request to its task's
@@ -1684,7 +1658,7 @@ func (in *Intake) handlePullRequest(ctx context.Context, body []byte) error {
 	case err != nil:
 		return err
 	case t.Kind == "human" && p.PullRequest.Index == t.PRNumber:
-		return in.prDecided(ctx, t, t.PRNumber, p.PullRequest.Merged, p.Sender.UserName, ViaWebhook)
+		return in.prDecided(ctx, t, t.PRNumber, p.PullRequest.Merged, p.Sender.UserName, kernel.ViaWebhook)
 	case !ok:
 		return nil
 	}
@@ -1738,7 +1712,7 @@ func (in *Intake) withdrawMovedHead(ctx context.Context, p *pullRequestPayload) 
 		return
 	}
 	note := movedHeadWithdrawn(p.PullRequest.Head.SHA)
-	if err := in.Store.ResolveApprovals(ctx, taskID, ApprovalMerge, "denied", FactoryDecider, note); err != nil {
+	if err := in.Store.ResolveApprovals(ctx, taskID, ApprovalMerge, "denied", kernel.FactoryDecider, note); err != nil {
 		log.Printf("task %s: withdraw the merge approval on a moved head: %v", taskID, err)
 	}
 	in.Timeline.recordEvent(ctx, taskID, stepMergeMovedHead, map[string]any{"pr": p.PullRequest.Index, "head": p.PullRequest.Head.SHA, "note": note})
@@ -1749,7 +1723,7 @@ func (in *Intake) withdrawMovedHead(ctx context.Context, p *pullRequestPayload) 
 // Merge's.
 func (in *Intake) humanMerged(ctx context.Context, taskID, by string, pr int64, head string) {
 	if by != MergeUser {
-		in.Timeline.recordEvent(ctx, taskID, EventPullRequestMerged, map[string]any{"pr": pr, "by": by, "head": head})
+		in.Timeline.recordEvent(ctx, taskID, kernel.EventPullRequestMerged, map[string]any{"pr": pr, "by": by, "head": head})
 	}
 }
 
@@ -1934,7 +1908,7 @@ func (in *Intake) recordAnswer(ctx context.Context, t kernel.Task, author string
 	if commentID != 0 {
 		detail["comment"] = commentID
 	}
-	in.Timeline.RecordRow(ctx, t.ID, EventQuestionAnswered, author, ViaWebhook, detail)
+	in.Timeline.RecordRow(ctx, t.ID, kernel.EventQuestionAnswered, author, kernel.ViaWebhook, detail)
 }
 
 // intervened counts a human intervention of kind in task t by author. The

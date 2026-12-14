@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -31,7 +31,7 @@ func TestAGoneVenueDropsItsWatch(t *testing.T) {
 	wakeClimb(t, r.s, "sf/wake", "t-1", "Where does the cache live?")
 	r.drain(t)
 	calls := r.starter.recorded()
-	if len(calls) != 2 || calls[1].birth != factoryd.EventCaseClimbed {
+	if len(calls) != 2 || calls[1].birth != kernel.EventCaseClimbed {
 		t.Fatalf("the wakes are %+v, want the refused card wake then case_climbed", calls)
 	}
 }

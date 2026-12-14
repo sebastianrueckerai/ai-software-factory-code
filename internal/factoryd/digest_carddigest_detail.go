@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
@@ -54,7 +55,7 @@ func (r *digest) CardStep(ctx context.Context, taskID string, n int, cardRead st
 		filedDetail(&b, s.Actor, rows.task, d.Head, rows.deps)
 	case s.Kind == "criteria" && s.Ref.Event == "":
 		criteriaDetail(&b, s, rows.verdicts)
-	case s.Kind == "session" && rows.task.Source == SourceProver:
+	case s.Kind == "session" && rows.task.Source == kernel.SourceProver:
 		// a prover's transcript holds its tests: no read points at it
 		sessionDetail(&b, s.Ref.Session, lines, d.Steps[0].At, func(string, int) string { return "" })
 	case s.Kind == "session":
@@ -223,7 +224,7 @@ func askAnswer(rows []kernel.Event, i int) string {
 	index, _ := toInt(ask.Detail["index"])
 	ends := caseEnds(ask, rows)
 	for _, e := range events {
-		if e.Kind == EventQuestionAsked {
+		if e.Kind == kernel.EventQuestionAsked {
 			if movesOn(ask, e) {
 				return "Answer: none"
 			}
@@ -239,14 +240,14 @@ func askAnswer(rows []kernel.Event, i int) string {
 		rev, _ := toInt(e.Detail["revision"])
 		idx, _ := toInt(e.Detail["index"])
 		switch {
-		case revision > 0 && e.Kind == EventPlanQuestionAnswered && rev == revision && idx == index:
+		case revision > 0 && e.Kind == kernel.EventPlanQuestionAnswered && rev == revision && idx == index:
 			return answer()
 		case revision > 0:
-		case e.Kind == EventQuestionAnswered:
+		case e.Kind == kernel.EventQuestionAnswered:
 			return answer()
-		case e.Kind == EventSessionGranted:
+		case e.Kind == kernel.EventSessionGranted:
 			return fmt.Sprintf("Answer by %s: %s", e.Actor, cmp.Or(word("answer"), "one more session granted"))
-		case e.Kind == EventQuestionWithdrawn:
+		case e.Kind == kernel.EventQuestionWithdrawn:
 			return "Withdrawn: " + cmp.Or(word("reason"), "no reason given")
 		}
 	}
@@ -370,7 +371,7 @@ func judgementDetail(b *strings.Builder, raw []byte) {
 		return
 	}
 	fmt.Fprintf(b, "criterion %s, artifact %s\n", l.Criterion, l.Artifact)
-	fmt.Fprintf(b, "model %s, prompt %s, cost %s EUR\n", aliasOf(l.Model), l.PromptHash, textutil.EUR(l.Cost))
+	fmt.Fprintf(b, "model %s, prompt %s, cost %s EUR\n", policy.AliasOf(l.Model), l.PromptHash, textutil.EUR(l.Cost))
 	b.WriteString("reason: " + l.Reason + "\n")
 }
 
@@ -399,7 +400,7 @@ func proofsEventDetail(b *strings.Builder, e kernel.Event) {
 		b.WriteString("unreadable detail\n")
 		return
 	}
-	if e.Kind == EventProofsStored {
+	if e.Kind == kernel.EventProofsStored {
 		fmt.Fprintf(b, "prover %s at %s\n", d.Prover, d.Commit)
 		flags := map[string]string{}
 		for _, f := range d.Flagged {

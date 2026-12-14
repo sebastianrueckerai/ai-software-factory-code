@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/mock"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 func bumpState() factoryd.RunState {
@@ -85,7 +86,7 @@ func TestATrialCardIgnoresTheSignalsOfAnotherPullRequest(t *testing.T) {
 // press and closes only there, never PR-less.
 func TestAChangelessRoundKeepsItsPullRequest(t *testing.T) {
 	h := newRig(t, func(h *rig) {
-		h.state.Source = factoryd.SourcePlan
+		h.state.Source = kernel.SourcePlan
 		h.sessionResults = []factoryd.SessionResult{
 			stopped("s1", factoryd.OutcomeNoPush, &factoryd.CheckInOutcome{Decision: factoryd.CheckHandover, Handover: "nothing to merge on the branch",
 				Record: &factoryd.CheckInRecord{Moment: factoryd.CheckInSession}}),

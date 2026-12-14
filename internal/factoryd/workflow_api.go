@@ -105,7 +105,7 @@ func (f *flow) createTask(w http.ResponseWriter, r *http.Request) {
 	}
 	task, ref, err := FileAgentTask(ctx, store, forgejo, f.cfg.Workflows, f.timeline, p, b, []string{"agent"}, kernel.Task{
 		ID: id, Priority: in.Priority, RiskClass: "standard", BudgetEUR: in.BudgetEUR,
-		Objective: in.Objective, SHA: sha, Source: SourceAPI, ReproCommand: in.ReproCommand,
+		Objective: in.Objective, SHA: sha, Source: kernel.SourceAPI, ReproCommand: in.ReproCommand,
 		// the intake token's holder files as the bot, with a writer's standing
 		Author: forgejo.BotUser, AuthorWriter: true,
 	})

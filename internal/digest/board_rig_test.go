@@ -48,7 +48,7 @@ func (b *boardBoard) boardCard(id string, issue int64, status, gate string, m in
 
 // boardChild makes a card plan t1344's card under key.
 func boardChild(key string) func(*kernel.Task) {
-	return func(t *kernel.Task) { t.Source, t.Parent, t.PlanKey = factoryd.SourcePlan, "t1344", key }
+	return func(t *kernel.Task) { t.Source, t.Parent, t.PlanKey = kernel.SourcePlan, "t1344", key }
 }
 
 // boardPlan files plan card t1344 named name, with revision plan.
@@ -72,8 +72,8 @@ func (b *boardBoard) boardPlanCard(id string, issue int64, name string, m int) {
 // boardMoved records card id's move to status and gate ago before base.
 func (b *boardBoard) boardMoved(id, status, gate string, ago time.Duration) {
 	b.t.Helper()
-	if _, err := b.pg.Record(b.t.Context(), kernel.Event{At: b.ago(ago), Repository: "sf/app", TaskID: id, Kind: factoryd.EventTaskStatus,
-		Actor: factoryd.FactoryDecider, Detail: map[string]any{"status": status, "gate": gate}}); err != nil {
+	if _, err := b.pg.Record(b.t.Context(), kernel.Event{At: b.ago(ago), Repository: "sf/app", TaskID: id, Kind: kernel.EventTaskStatus,
+		Actor: kernel.FactoryDecider, Detail: map[string]any{"status": status, "gate": gate}}); err != nil {
 		b.t.Fatal(err)
 	}
 }

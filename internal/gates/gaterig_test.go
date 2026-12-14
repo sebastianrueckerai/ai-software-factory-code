@@ -118,7 +118,7 @@ func (g *gateRig) plan(p factoryd.Plan, rows ...factoryd.PlanProof) {
 func (g *gateRig) card(key, status string) {
 	g.t.Helper()
 	g.rig.card(func(t *kernel.Task) {
-		t.Source, t.Parent, t.PlanKey, t.Status = factoryd.SourcePlan, gateRigPlan, key, status
+		t.Source, t.Parent, t.PlanKey, t.Status = kernel.SourcePlan, gateRigPlan, key, status
 	})
 }
 

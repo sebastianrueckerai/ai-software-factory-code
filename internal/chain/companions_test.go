@@ -38,8 +38,8 @@ func companionRig(t *testing.T) (r *pollRig, pin string) {
 		t.Fatal(err)
 	}
 	for _, c := range []kernel.Task{
-		{ID: "t-card", Source: factoryd.SourcePlan},
-		{ID: "t-succ", Source: factoryd.SourceSuccessor},
+		{ID: "t-card", Source: kernel.SourcePlan},
+		{ID: "t-succ", Source: kernel.SourceSuccessor},
 	} {
 		c.Kind, c.Track, c.Status, c.Repository, c.BudgetEUR = "agent", "direct", "waiting-human", pollCode, 1
 		c.Parent, c.PlanKey, c.PlanRevision, c.Gate = "t-plan", "foundation", 1, factoryd.GateApproval

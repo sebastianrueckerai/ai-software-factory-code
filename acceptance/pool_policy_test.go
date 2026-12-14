@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // The acceptance proof of the escalation pool's write integrity (the
@@ -304,7 +304,7 @@ func TestPoolPolicyPR(t *testing.T) {
 	}
 	e := rows[0]
 	equal(t, "the row", []any{e.Kind, e.Actor, e.Via, e.Repository},
-		[]any{factoryd.EventPoolChanged, "sebastian", factoryd.ViaChat, "sf/code"})
+		[]any{kernel.EventPoolChanged, "sebastian", kernel.ViaChat, "sf/code"})
 	equal(t, "the row's detail", e.Detail, map[string]any{"action": "set", "from_eur": 10.0,
 		"confirmed_eur": 12.0, "to_eur": 12.0, "reason": "the findings cost money", "pr": "sf/infra#101"})
 	loaded, ok := r.LoadedPool()
@@ -417,7 +417,7 @@ func TestPoolPolicyPR(t *testing.T) {
 		t.Fatalf("%d event rows, want the set's and the top-up's: %+v", len(rows), rows)
 	}
 	equal(t, "the top-up's row", []any{rows[1].Kind, rows[1].Actor, rows[1].Detail},
-		[]any{factoryd.EventPoolChanged, "sebastian", map[string]any{"action": "top_up", "from_eur": 12.0,
+		[]any{kernel.EventPoolChanged, "sebastian", map[string]any{"action": "top_up", "from_eur": 12.0,
 			"confirmed_eur": 1.0, "to_eur": 13.0, "reason": "the last finding", "pr": "sf/infra#102"}})
 	loaded, ok = r.LoadedPool()
 	equal(t, "the loaded pool", []any{ok, loaded}, []any{true, 13.0})

@@ -93,7 +93,7 @@ func (x *readRig) ask(id string, n int64, kind factoryd.CaseKind, reason string,
 // askedAt is the time the face of kind's ask on card id was written.
 func (x *readRig) askedAt(id string) time.Time {
 	x.t.Helper()
-	asks, err := x.s.TaskEventsOfKind(context.Background(), id, factoryd.EventQuestionAsked, 10)
+	asks, err := x.s.TaskEventsOfKind(context.Background(), id, kernel.EventQuestionAsked, 10)
 	if err != nil || len(asks) == 0 {
 		x.t.Fatalf("ask rows of %s = %d, %v", id, len(asks), err)
 	}
@@ -148,7 +148,7 @@ func TestTheRunsStateReadsItsScreeningWaitAndItsAnswer(t *testing.T) {
 	}
 	comment := int64(1)
 	for _, ev := range func() []kernel.Event {
-		asks, _ := x.s.TaskEventsOfKind(ctx, "t1", factoryd.EventQuestionAsked, 10)
+		asks, _ := x.s.TaskEventsOfKind(ctx, "t1", kernel.EventQuestionAsked, 10)
 		return asks
 	}() {
 		if n, ok := ev.Detail["comment"].(float64); ok {

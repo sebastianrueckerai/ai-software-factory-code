@@ -60,21 +60,21 @@ func TestWhichCardsRunOutsideTheWorkBound(t *testing.T) {
 		source            string
 		unbound, slotFree bool
 	}{
-		{factoryd.SourceRoll, true, true},
-		{factoryd.SourceScreening, true, true},
-		{factoryd.SourceProver, true, true},
-		{factoryd.SourceGroupRevert, true, true},
-		{factoryd.SourceGitHubSync, true, true},
-		{factoryd.SourceSchemaCopy, true, true},
-		{factoryd.SourceTemplateUpdate, true, true},
-		{factoryd.SourceRevert, true, true},
-		{factoryd.SourceFollow, true, true},
-		{factoryd.SourceBump, true, true},
-		{factoryd.SourceMainFix, false, true},
-		{factoryd.SourcePlan, false, false},
-		{factoryd.SourceWebhook, false, false},
-		{factoryd.SourceAPI, false, false},
-		{factoryd.SourceAdapt, false, false},
+		{kernel.SourceRoll, true, true},
+		{kernel.SourceScreening, true, true},
+		{kernel.SourceProver, true, true},
+		{kernel.SourceGroupRevert, true, true},
+		{kernel.SourceGitHubSync, true, true},
+		{kernel.SourceSchemaCopy, true, true},
+		{kernel.SourceTemplateUpdate, true, true},
+		{kernel.SourceRevert, true, true},
+		{kernel.SourceFollow, true, true},
+		{kernel.SourceBump, true, true},
+		{kernel.SourceMainFix, false, true},
+		{kernel.SourcePlan, false, false},
+		{kernel.SourceWebhook, false, false},
+		{kernel.SourceAPI, false, false},
+		{kernel.SourceAdapt, false, false},
 		{"", false, false},
 	} {
 		task := kernel.Task{Source: c.source}
@@ -105,12 +105,12 @@ func TestAFiledCardEntersTheDirectTrackOfItsProcess(t *testing.T) {
 		}
 		return w.task(got.ID)
 	}
-	webhook := file(factoryd.SourceWebhook)
+	webhook := file(kernel.SourceWebhook)
 	if webhook.Kind != "agent" || webhook.Status != "queued" || webhook.Track != policy.TrackDirect || webhook.Process != "spec" ||
 		!slices.Equal(webhook.RequiredCapabilities, []string{policy.ClassCoder}) {
 		t.Fatalf("a webhook's card = %+v, want an agent card queued on the direct track of spec for a coder", webhook)
 	}
-	roll := file(factoryd.SourceRoll)
+	roll := file(kernel.SourceRoll)
 	if roll.Track != policy.TrackDirect || roll.Process != "" || !slices.Equal(roll.RequiredCapabilities, []string{policy.ClassCoder}) {
 		t.Fatalf("a roll's card = %+v, want the direct track's class and no process", roll)
 	}
@@ -121,7 +121,7 @@ func TestAFiledCardEntersTheDirectTrackOfItsProcess(t *testing.T) {
 	var created int
 	for _, id := range []string{webhook.ID, roll.ID} {
 		for _, e := range w.depsTimeline(id) {
-			if e["step"] == factoryd.StepEvent && e["event"] == factoryd.EventCardCreated {
+			if e["step"] == factoryd.StepEvent && e["event"] == kernel.EventCardCreated {
 				created++
 			}
 		}
@@ -139,7 +139,7 @@ func TestAProjectWithoutADirectTrackFilesNoCard(t *testing.T) {
 	w.depsLabels()
 	p := kernel.Project{Name: "linkshort", Repository: repo, Agents: "none"}
 	_, _, err := factoryd.FileAgentTask(ctx, w.pg, w.fj, w.wf, &factoryd.Timeline{Objects: w.objects}, p,
-		factoryd.BriefText{Title: "Fix the redirect", Body: "The redirect loops."}, []string{factoryd.LabelAgent}, kernel.Task{ID: "t-x", Source: factoryd.SourceWebhook, BudgetEUR: 2})
+		factoryd.BriefText{Title: "Fix the redirect", Body: "The redirect loops."}, []string{factoryd.LabelAgent}, kernel.Task{ID: "t-x", Source: kernel.SourceWebhook, BudgetEUR: 2})
 	if err == nil || err.Error() != "project linkshort follows no process with a direct track" {
 		t.Fatalf("FileAgentTask = %v, want the refusal naming the project", err)
 	}

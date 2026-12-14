@@ -34,6 +34,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -203,8 +204,8 @@ func TestLab(t *testing.T) {
 		docsFake.mu.Lock()
 		head := versionSHA(docsFake.version)
 		docsFake.mu.Unlock()
-		r.events.Record(req.Context(), kernel.Event{Repository: "sf/code", Kind: factoryd.EventDocWritten,
-			Actor: cmp.Or(q.Get("by"), "Sebastian"), Via: factoryd.ViaWebhook,
+		r.events.Record(req.Context(), kernel.Event{Repository: "sf/code", Kind: kernel.EventDocWritten,
+			Actor: cmp.Or(q.Get("by"), "Sebastian"), Via: kernel.ViaWebhook,
 			Detail: map[string]any{"path": path, "commit": head}})
 		w.WriteHeader(http.StatusNoContent)
 	})
@@ -232,8 +233,8 @@ func TestLab(t *testing.T) {
 			return
 		}
 		q := req.URL.Query()
-		r.events.bus.Publish(kernel.Event{At: time.Now(), Repository: "sf/code", TaskID: q.Get("task"), Kind: factoryd.EventSessionStep,
-			Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: map[string]any{"session": q.Get("session"), "step": ev}})
+		r.events.bus.Publish(kernel.Event{At: time.Now(), Repository: "sf/code", TaskID: q.Get("task"), Kind: kernel.EventSessionStep,
+			Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: map[string]any{"session": q.Get("session"), "step": ev}})
 		w.WriteHeader(http.StatusNoContent)
 	})
 	// a refused press (the card-room plan): Act refuses its next call with
@@ -440,7 +441,7 @@ type labScene struct {
 	routinesAt time.Time
 	// metrics is the figures the project's metrics page answers (round
 	// 13, C30); zero: every figure absent
-	metrics factoryd.MetricsReport
+	metrics metrics.MetricsReport
 	// costs is the costs page's ledger; nil gets labCosts of spend
 	costs *policy.Costs
 	// chatTokens are the human's chat tokens on the Notifications page
@@ -492,13 +493,13 @@ func pokeScene(now time.Time) labScene {
 	ago := func(d time.Duration) time.Time { return now.Add(-d) }
 	s.inbox, s.open = 5, 4
 	s.chat = append(s.chat,
-		s.poke(603, ago(28*time.Minute), kernel.Event{Kind: factoryd.EventQuestionAsked, Detail: map[string]any{
+		s.poke(603, ago(28*time.Minute), kernel.Event{Kind: kernel.EventQuestionAsked, Detail: map[string]any{
 			"question": "Which store keeps the nightly board snapshots?", "choices": []any{"Postgres", "SQLite", "Ask the author"}}}),
 		factoryd.ChatMessage{Conversation: 5, Role: "user", Content: "Postgres", At: ago(20 * time.Minute)},
 		factoryd.ChatMessage{Conversation: 5, Role: "assistant", Kind: factoryd.MessagePoke, TaskID: labID(603), At: ago(20 * time.Minute),
 			Content: "Answered #603 with “Postgres”; the card goes on."},
-		s.poke(606, ago(12*time.Minute), kernel.Event{Kind: factoryd.EventQuestionAsked, Detail: s.mergeFaceRow(606, map[string]any{"approval": float64(1), "pr": float64(612), "class": "high"})}),
-		s.poke(600, ago(time.Minute), kernel.Event{Kind: factoryd.EventTaskEnded, Detail: map[string]any{"state": "done"}}))
+		s.poke(606, ago(12*time.Minute), kernel.Event{Kind: kernel.EventQuestionAsked, Detail: s.mergeFaceRow(606, map[string]any{"approval": float64(1), "pr": float64(612), "class": "high"})}),
+		s.poke(600, ago(time.Minute), kernel.Event{Kind: kernel.EventTaskEnded, Detail: map[string]any{"state": "done"}}))
 	s.seen[5] = int64(len(s.chat) - 1)
 	s.archived = []int64{1}
 	return s
@@ -563,13 +564,13 @@ func escalationScene(now time.Time) labScene {
 	s.chat = append(s.chat,
 		factoryd.ChatMessage{Conversation: 5, Role: "assistant", Kind: factoryd.MessagePoke, TaskID: labID(617), At: ago(40 * time.Minute),
 			Content: `Started #617 "Chat form: center the Send button next to the two-row textarea".`, Decider: "autonomous level · started by the agent"},
-		s.poke(603, ago(28*time.Minute), kernel.Event{Kind: factoryd.EventQuestionAsked, Detail: map[string]any{
+		s.poke(603, ago(28*time.Minute), kernel.Event{Kind: kernel.EventQuestionAsked, Detail: map[string]any{
 			"question": "Which store keeps the nightly board snapshots?", "why": "Postgres shares the factory's backups, and SQLite keeps them beside the export and off the cluster.",
 			"choices": []any{"Postgres", "SQLite", "Ask the author"}}}),
 		factoryd.ChatMessage{Conversation: 5, Role: "assistant", Kind: factoryd.MessageAsk, At: ago(20 * time.Minute),
 			Content: "One snapshot a night, or one an hour?", Choices: []string{"One a night", "One an hour"}},
 		factoryd.ChatMessage{Conversation: 5, Role: "user", Content: "One a night", At: ago(18 * time.Minute)},
-		s.poke(597, end, kernel.Event{Kind: factoryd.EventTaskEnded, Detail: map[string]any{"state": "failed", "reason": "the session spent its 2.00 EUR budget before the checks passed"}}))
+		s.poke(597, end, kernel.Event{Kind: kernel.EventTaskEnded, Detail: map[string]any{"state": "failed", "reason": "the session spent its 2.00 EUR budget before the checks passed"}}))
 	s.seen[5] = int64(len(s.chat) - 1)
 	s.replies = []labReply{{{Say: "#597 stays failed: nothing retries it, and its card keeps the reason."}}}
 	return s
@@ -723,7 +724,7 @@ func assistedScene(now time.Time) labScene {
 			Content: `Started #8 "Fix the login redirect".`, Decider: "assisted level · started by the agent"},
 	}
 	events := []kernel.Event{
-		{Kind: factoryd.EventCardFiled, TaskID: "t-a2", IssueNumber: 8, Actor: "sebastian", Via: factoryd.ViaChat, At: ago(9 * time.Minute),
+		{Kind: kernel.EventCardFiled, TaskID: "t-a2", IssueNumber: 8, Actor: "sebastian", Via: kernel.ViaChat, At: ago(9 * time.Minute),
 			Detail: map[string]any{"track": "direct", "reason": "a small, clear fix", "title": "Fix the login redirect", "autonomy": "assisted", "merge_rule": "human", "decider": "agent",
 				"chat_task": factoryd.ChatTaskID("ai-software-factory-code", time.Time{}, now)}},
 	}
@@ -1115,7 +1116,7 @@ func labStatus(issue int64, status, gate string, at time.Time) kernel.Event {
 	if gate != "" {
 		d["gate"] = gate
 	}
-	return labEvent(issue, factoryd.EventTaskStatus, factoryd.FactoryDecider, factoryd.ViaFactoryd, at, d)
+	return labEvent(issue, kernel.EventTaskStatus, kernel.FactoryDecider, kernel.ViaFactoryd, at, d)
 }
 
 // jsonl is rows as JSON lines, a timeline or a transcript.
@@ -1265,7 +1266,7 @@ func busyScene(now time.Time) labScene {
 	planOpen.PlanName = "quota guard"
 	child := func(issue int64, status, key, title string, age time.Duration) kernel.Task {
 		k := labCard(now, issue, status, "direct", age, title, fmt.Sprintf("Card %s of plan #531, filed for sebastian. Written by the planner.", key))
-		k.Source, k.Parent, k.PlanKey = factoryd.SourcePlan, labID(531), key
+		k.Source, k.Parent, k.PlanKey = kernel.SourcePlan, labID(531), key
 		return k
 	}
 	// the chat's set_dependency proposal joins #617 to #606, which one plan's cards may do
@@ -1273,7 +1274,7 @@ func busyScene(now time.Time) labScene {
 		t   *kernel.Task
 		key string
 	}{{&drawer, "drawer-polish"}, {&queued.Task, "drawer-send"}} {
-		c.t.Source, c.t.Parent, c.t.PlanKey = factoryd.SourcePlan, labID(531), c.key
+		c.t.Source, c.t.Parent, c.t.PlanKey = kernel.SourcePlan, labID(531), c.key
 	}
 	review := labCard(now, 601, "in-review", "direct", 4*time.Hour, "Pulse: recompute on a card's status change",
 		"The pulse recomputes every ten minutes; a card that fails waits that long to show. Recompute on each task_status row, at most once a minute.")
@@ -1326,21 +1327,21 @@ func busyScene(now time.Time) labScene {
 	}
 
 	s.events = []kernel.Event{
-		labEvent(603, factoryd.EventQuestionAsked, factoryd.FactoryDecider, factoryd.ViaFactoryd, ago(28*time.Minute),
+		labEvent(603, kernel.EventQuestionAsked, kernel.FactoryDecider, kernel.ViaFactoryd, ago(28*time.Minute),
 			map[string]any{"question": "Which store keeps the nightly board snapshots?", "choices": esc.Choices}),
 		labStatus(606, "running", factoryd.GateSession, s2),
-		labEvent(606, factoryd.EventCardSteered, "sebastian", factoryd.ViaButton, ago(17*time.Minute),
+		labEvent(606, kernel.EventCardSteered, "sebastian", kernel.ViaButton, ago(17*time.Minute),
 			map[string]any{"text": "Keep the clamp CSS-only; the drawer shows the whole objective."}),
 		labStatus(607, "in-review", factoryd.GateApproval, ago(25*time.Minute)),
 		labStatus(611, "running", factoryd.GateSession, ago(21*time.Minute)),
-		labEvent(611, factoryd.EventCardSteered, "sebastian", factoryd.ViaChat, ago(3*time.Minute),
+		labEvent(611, kernel.EventCardSteered, "sebastian", kernel.ViaChat, ago(3*time.Minute),
 			map[string]any{"text": "Compare against the parent's merge base, not main."}),
 		labStatus(614, "running", factoryd.GateSession, ago(9*time.Minute)),
-		labEvent(616, factoryd.EventDependencySet, "sebastian", factoryd.ViaChat, ago(26*time.Minute), nil),
-		labEvent(617, factoryd.EventCardRetried, "sebastian", factoryd.ViaButton, ago(12*time.Minute), map[string]any{"replacement": 618}),
+		labEvent(616, kernel.EventDependencySet, "sebastian", kernel.ViaChat, ago(26*time.Minute), nil),
+		labEvent(617, kernel.EventCardRetried, "sebastian", kernel.ViaButton, ago(12*time.Minute), map[string]any{"replacement": 618}),
 		labStatus(533, "queued", "", ago(24*time.Minute)),
 		labStatus(601, "in-review", factoryd.GateMergeQueue, ago(8*time.Minute)),
-		labEvent(598, factoryd.EventCardFiled, "sebastian", factoryd.ViaChat, ago(50*time.Hour), nil),
+		labEvent(598, kernel.EventCardFiled, "sebastian", kernel.ViaChat, ago(50*time.Hour), nil),
 	}
 
 	s.chat, s.proposals, s.usedProposals = busyChat(now, drawer, queued.Task, factoryd.CardTitle)
@@ -1568,7 +1569,7 @@ func (s *labScene) addRoutines(now time.Time, held bool) {
 			track, body = "", body+"\n\n"+fmt.Sprintf("%s%s · run %d", factoryd.RoutineProvenance, rt.Name, r.Run)
 		}
 		t := labCard(now, r.Issue, status, track, at.Sub(r.Started), title, body)
-		t.Source, t.Author, t.AuthorWriter = factoryd.SourceRoutine, "factory-agent", false
+		t.Source, t.Author, t.AuthorWriter = kernel.SourceRoutine, "factory-agent", false
 		if rt.Files == policy.FilesHuman {
 			t.Kind, t.BudgetEUR, t.ModelAlias = "human", 0, ""
 		}
@@ -1659,8 +1660,8 @@ func criteriaScene(now time.Time) labScene {
 	plan.PlanName = "divide and conquer"
 	found := labCard(now, 1345, "done", "direct", 29*time.Hour, "Metrics: the panels' read model", "The figures behind the panels.")
 	integ := labCard(now, 1346, "done", "direct", 28*time.Hour, "Metrics: the panels on the page", "Render the twelve panels.")
-	found.Parent, found.Source, found.PlanKey = plan.ID, factoryd.SourcePlan, "foundation"
-	integ.Parent, integ.Source, integ.PlanKey = plan.ID, factoryd.SourcePlan, "integration"
+	found.Parent, found.Source, found.PlanKey = plan.ID, kernel.SourcePlan, "foundation"
+	integ.Parent, integ.Source, integ.PlanKey = plan.ID, kernel.SourcePlan, "integration"
 	criteria := []factoryd.PlanCriterion{
 		{ID: "size_bound_escape", Kind: factoryd.CriterionTest, Claim: "the panel counts the cards over their size bound",
 			Inputs: "a card over its bound, one unsized and one with no bound", Expected: "1 over, the unsized card counted as large"},
@@ -1678,7 +1679,7 @@ func criteriaScene(now time.Time) labScene {
 	// rows judge main
 	marks := []string{found.ID + ":done", integ.ID + ":done"}
 	slices.Sort(marks)
-	ran := labEvent(1344, factoryd.EventCriteriaGateRun, "factoryd", factoryd.ViaFactoryd, now.Add(-5*time.Minute),
+	ran := labEvent(1344, kernel.EventCriteriaGateRun, "factoryd", kernel.ViaFactoryd, now.Add(-5*time.Minute),
 		map[string]any{"task": integ.ID, "pr": 0, "cards": "rev 0 " + strings.Join(marks, " "), "outcome": "ran"})
 	return withRequestCases(labScene{
 		tasks:  []factoryd.BoardTask{{Task: plan}, {Task: found}, {Task: integ}},
@@ -1808,11 +1809,11 @@ func fireScene(now time.Time) labScene {
 	s.events = []kernel.Event{
 		labStatus(619, "running", factoryd.GateSession, ago(41*time.Minute)),
 		labStatus(620, "running", factoryd.GateSession, ago(14*time.Minute)),
-		labEvent(620, factoryd.EventCardSteered, "sebastian", factoryd.ViaButton, ago(4*time.Minute), map[string]any{"text": "Push what you have."}),
+		labEvent(620, kernel.EventCardSteered, "sebastian", kernel.ViaButton, ago(4*time.Minute), map[string]any{"text": "Push what you have."}),
 		labStatus(615, "running", factoryd.GateProvider, ago(2*time.Minute)),
 		labStatus(621, "running", factoryd.GateProvider, ago(time.Minute)),
-		labEvent(610, factoryd.EventQuestionAsked, factoryd.FactoryDecider, factoryd.ViaFactoryd, ago(12*time.Minute), nil),
-		labEvent(623, factoryd.EventDependencySet, "sebastian", factoryd.ViaButton, ago(20*time.Minute), nil),
+		labEvent(610, kernel.EventQuestionAsked, kernel.FactoryDecider, kernel.ViaFactoryd, ago(12*time.Minute), nil),
+		labEvent(623, kernel.EventDependencySet, "sebastian", kernel.ViaButton, ago(20*time.Minute), nil),
 		labStatus(604, "failed", "", ago(70*time.Minute)),
 		labStatus(609, "failed", "", ago(35*time.Minute)),
 	}
@@ -1836,7 +1837,7 @@ func quietScene(now time.Time) labScene {
 	s.objects["sessions/"+run.ID+"/s-1.jsonl"] = jsonl(map[string]any{"time": stamp(now.Add(-14 * time.Minute)), "kind": "model_call",
 		"detail": map[string]any{"text": "Reading README.md and docs/overview.md first."}})
 	roll := labCard(now, 626, "running", "direct", 9*time.Minute, "roll 5e1f0a2: factoryd, gateway, worker, ci-runner", "Roll the merged changes.")
-	roll.Source = factoryd.SourceRoll
+	roll.Source = kernel.SourceRoll
 	merged := finished(labCard(now, 623, "merged", "direct", 2*time.Hour, "Footer: link the licence", "Link the licence in the footer."), now, time.Hour, 0.12)
 	merged.PRNumber = 623
 	// the chain carries #625's change: its face names the run, its
@@ -1877,14 +1878,14 @@ func metricsScene(now time.Time) labScene {
 // rows' moves week-over-week (the deck's demo moves were invented). The
 // flat sparks seed equal weeks — a one-unit wiggle on small counts
 // swings the whole band under the widen rule and reads as motion.
-func labMetricsReport(now time.Time) factoryd.MetricsReport {
-	move := func(value, prev float64, weeks [7]float64) factoryd.Figure {
-		return factoryd.Figure{Value: value, Prev: prev, Has: true, PrevHas: true, Weeks: weeks}
+func labMetricsReport(now time.Time) metrics.MetricsReport {
+	move := func(value, prev float64, weeks [7]float64) metrics.Figure {
+		return metrics.Figure{Value: value, Prev: prev, Has: true, PrevHas: true, Weeks: weeks}
 	}
-	flat := func(value float64) factoryd.Figure {
-		return factoryd.Figure{Value: value, Has: true, Weeks: [7]float64{value, value, value, value, value, value, value}}
+	flat := func(value float64) metrics.Figure {
+		return metrics.Figure{Value: value, Has: true, Weeks: [7]float64{value, value, value, value, value, value, value}}
 	}
-	return factoryd.MetricsReport{
+	return metrics.MetricsReport{
 		Repository:    "sf/code",
 		From:          now.AddDate(0, 0, -27),
 		To:            now,
@@ -1893,14 +1894,14 @@ func labMetricsReport(now time.Time) factoryd.MetricsReport {
 		CardCycle:     move(21900000, 19500000, [7]float64{18600000, 19200000, 20100000, 19800000, 21000000, 21600000, 21900000}),
 		Throughput:    move(31, 25, [7]float64{21, 23, 25, 26, 28, 29, 31}),
 		ChangeFailure: move(0.06, 0.08, [7]float64{0.11, 0.10, 0.09, 0.08, 0.07, 0.06, 0.06}),
-		RevertedRefiled: factoryd.RevertedRefiled{Reverted: 2, Refiled: 1, Prev: [2]float64{2, 1}, Has: true,
+		RevertedRefiled: metrics.RevertedRefiled{Reverted: 2, Refiled: 1, Prev: [2]float64{2, 1}, Has: true,
 			Weeks: [7]float64{2, 2, 2, 2, 2, 2, 2}},
 		TimeToRestore: move(34200000, 37800000, [7]float64{44400000, 42000000, 40200000, 38400000, 36600000, 35400000, 34200000}),
 		Spend:         move(87.4, 82.6, [7]float64{61.2, 68.4, 74.9, 71.8, 79.2, 82.6, 87.4}),
 		PerCard:       move(2.6, 2.9, [7]float64{3.4, 3.3, 3.1, 3.0, 2.9, 2.7, 2.6}),
 		TokensPerCard: flat(84000),
-		ModelSpend:    []factoryd.MixShare{{Alias: "big", Share: 89}, {Alias: "small", Share: 11}},
-		ServedBy: []factoryd.MixShare{
+		ModelSpend:    []metrics.MixShare{{Alias: "big", Share: 89}, {Alias: "small", Share: 11}},
+		ServedBy: []metrics.MixShare{
 			{Alias: "zai/glm-5.3", Share: 71},
 			{Alias: "dashscope/qwen3.8-max", Share: 18},
 			{Alias: "zai/glm-5.3-flash", Share: 9},
@@ -1910,11 +1911,11 @@ func labMetricsReport(now time.Time) factoryd.MetricsReport {
 		Escalations:    flat(5),
 		EscalatedShare: move(0.16, 0.19, [7]float64{0.23, 0.22, 0.21, 0.20, 0.19, 0.18, 0.16}),
 		CasesPerCard:   move(1.6, 1.9, [7]float64{2.1, 2.0, 2.0, 1.9, 1.8, 1.7, 1.6}),
-		CasesByRung:    factoryd.CasesByRung{Rung: [4]float64{0.4, 0.2, 0.15, 0.2}, Withdrawn: 0.05, Prev: [5]float64{0.3, 0.2, 0.2, 0.25, 0.05}, Has: true, Weeks: [7]float64{0.7, 0.7, 0.72, 0.74, 0.75, 0.75, 0.75}},
+		CasesByRung:    metrics.CasesByRung{Rung: [4]float64{0.4, 0.2, 0.15, 0.2}, Withdrawn: 0.05, Prev: [5]float64{0.3, 0.2, 0.2, 0.25, 0.05}, Has: true, Weeks: [7]float64{0.7, 0.7, 0.72, 0.74, 0.75, 0.75, 0.75}},
 		HumanWait:      move(5400000, 7200000, [7]float64{9000000, 8400000, 7800000, 7200000, 6600000, 6000000, 5400000}),
-		CaseMoney:      factoryd.CaseMoneyFigure{AfterEUR: 1.2, ResolveEUR: 0.8, Prev: [2]float64{1.5, 0.9}, Has: true, PrevHas: true},
+		CaseMoney:      metrics.CaseMoneyFigure{AfterEUR: 1.2, ResolveEUR: 0.8, Prev: [2]float64{1.5, 0.9}, Has: true, PrevHas: true},
 		ToolSpend:      move(0.42, 0.37, [7]float64{0.28, 0.31, 0.35, 0.33, 0.36, 0.37, 0.42}),
-		ToolMix: []factoryd.MixShare{
+		ToolMix: []metrics.MixShare{
 			{Alias: "web_scrape", Share: 61},
 			{Alias: "web_search", Share: 35},
 			{Alias: "fal_run", Share: 4},
@@ -1922,9 +1923,9 @@ func labMetricsReport(now time.Time) factoryd.MetricsReport {
 		HumanBlocked:     move(0.18, 0.22, [7]float64{0.24, 0.23, 0.22, 0.21, 0.20, 0.19, 0.18}),
 		ReviewAcceptance: move(0.824, 0.794, [7]float64{0.74, 0.76, 0.77, 0.78, 0.79, 0.80, 0.824}),
 		SelfDeploys:      move(2, 1, [7]float64{1, 2, 1, 1, 2, 1, 2}),
-		DiffSize: factoryd.DiffSize{Files: 9, Insertions: 240, Deletions: 95, Prev: [3]float64{9, 240, 95}, Has: true,
+		DiffSize: metrics.DiffSize{Files: 9, Insertions: 240, Deletions: 95, Prev: [3]float64{9, 240, 95}, Has: true,
 			Weeks: [7]float64{9, 9, 9, 9, 9, 9, 9}},
-		ChatWork: factoryd.ChatWork{Calls: 312, Minutes: 41, PrevCalls: 274, PrevMinutes: 36,
+		ChatWork: metrics.ChatWork{Calls: 312, Minutes: 41, PrevCalls: 274, PrevMinutes: 36,
 			Weeks: [7]float64{238, 251, 262, 274, 288, 299, 312}},
 	}
 }
@@ -1937,7 +1938,7 @@ func TestSeedSceneProject(t *testing.T) {
 	s := labScene{project: labProject{"nord-booking", "nord/booking", "maria"}, remote: "nord/booking-mirror", github: "in sync",
 		projects: []kernel.Project{{Name: "nord-booking", Repository: "nord/booking"}}, config: &cfg, monthCap: 40,
 		prFiles: map[string]string{"/p": "x"},
-		events:  []kernel.Event{labEvent(1, factoryd.EventTaskStatus, "factory", factoryd.ViaFactoryd, now.Add(-time.Minute), nil)},
+		events:  []kernel.Event{labEvent(1, kernel.EventTaskStatus, "factory", kernel.ViaFactoryd, now.Add(-time.Minute), nil)},
 		chat:    []factoryd.ChatMessage{{Role: "user", Content: "hello", At: now.Add(-time.Minute)}}}
 	r.seedScene(s)
 	if got := r.events.rows[0].Repository; got != "nord/booking" {
@@ -2167,7 +2168,7 @@ func closedAsksScene(now time.Time) labScene {
 	var said kernel.Moments
 	reason := "the month cap's count was reset at " + said.Say(ago(30*time.Minute), kernel.LayoutClock) + " by sebastian"
 	withdrawn := func(issue int64, d time.Duration) kernel.Event {
-		return labEvent(issue, factoryd.EventQuestionWithdrawn, factoryd.FactoryDecider, factoryd.ViaFactoryd, ago(d),
+		return labEvent(issue, kernel.EventQuestionWithdrawn, kernel.FactoryDecider, kernel.ViaFactoryd, ago(d),
 			map[string]any{"reason": reason, "moments": said})
 	}
 	since := ago(28 * time.Minute)
@@ -2176,7 +2177,7 @@ func closedAsksScene(now time.Time) labScene {
 	run.Gate, run.GateSince, run.SpentEUR = factoryd.GateSession, &since, 0.92
 	capCard := finished(labCard(now, 641, "done", "direct", 4*time.Hour, "The month cap cannot fund a call",
 		"Reset the month's count, or raise the cap."), now, 20*time.Minute, 0)
-	capCard.Kind, capCard.Source, capCard.BudgetEUR, capCard.ModelAlias = "human", factoryd.SourceMonthCap, 0, ""
+	capCard.Kind, capCard.Source, capCard.BudgetEUR, capCard.ModelAlias = "human", kernel.SourceMonthCap, 0, ""
 	answered := finished(labCard(now, 642, "done", "direct", 5*time.Hour, "Which store keeps the nightly snapshots?",
 		"Pick the store."), now, time.Hour, 0)
 	answered.Kind, answered.BudgetEUR, answered.ModelAlias = "human", 0, ""
@@ -2185,12 +2186,12 @@ func closedAsksScene(now time.Time) labScene {
 	s.tasks = append(s.tasks, factoryd.BoardTask{Task: run}, factoryd.BoardTask{Task: capCard}, factoryd.BoardTask{Task: answered}, factoryd.BoardTask{Task: moved})
 	asked := map[string]any{"question": "The factory's spending limit for this month is reached. Wait for it to reset, or end the card?",
 		"why": "Reset the month's count in the status panel to resume it sooner, or it resumes when the month turns."}
-	s.chat = append(s.chat, s.poke(640, ago(90*time.Minute), kernel.Event{Kind: factoryd.EventQuestionAsked, Detail: asked}))
+	s.chat = append(s.chat, s.poke(640, ago(90*time.Minute), kernel.Event{Kind: kernel.EventQuestionAsked, Detail: asked}))
 	s.seen[5] = int64(len(s.chat))
-	s.events = append(s.events, labEvent(640, factoryd.EventQuestionAsked, factoryd.FactoryDecider, factoryd.ViaFactoryd, ago(90*time.Minute), asked),
+	s.events = append(s.events, labEvent(640, kernel.EventQuestionAsked, kernel.FactoryDecider, kernel.ViaFactoryd, ago(90*time.Minute), asked),
 		withdrawn(640, 29*time.Minute), labStatus(640, "running", factoryd.GateSession, ago(28*time.Minute)),
 		withdrawn(641, 29*time.Minute), labStatus(641, "done", "", ago(20*time.Minute)),
-		labEvent(642, factoryd.EventQuestionAnswered, "sebastian", factoryd.ViaButton, ago(70*time.Minute), map[string]any{"answer": "Postgres"}),
+		labEvent(642, kernel.EventQuestionAnswered, "sebastian", kernel.ViaButton, ago(70*time.Minute), map[string]any{"answer": "Postgres"}),
 		labStatus(642, "done", "", ago(time.Hour)),
 		withdrawn(643, 50*time.Minute), labStatus(643, "running", factoryd.GateSession, ago(49*time.Minute)),
 		labStatus(643, "done", "", ago(10*time.Minute)))
@@ -2297,7 +2298,7 @@ func roomChatScene(now time.Time) labScene {
 		BudgetEUR: 5, SpentEUR: 5}
 	q := factoryd.ChatBudgetQuestion(chat)
 	k := labCard(now, 642, "waiting-human", "direct", 2*time.Hour, q.Ask, q.Why)
-	k.Kind, k.Source, k.Parent, k.BudgetEUR, k.ModelAlias = "human", factoryd.SourceChatBudget, chat.ID, chat.BudgetEUR, ""
+	k.Kind, k.Source, k.Parent, k.BudgetEUR, k.ModelAlias = "human", kernel.SourceChatBudget, chat.ID, chat.BudgetEUR, ""
 	s.tasks = append([]factoryd.BoardTask{{Task: k, Escalation: q.Ask, EscalatedAt: now.Add(-2 * time.Hour), Question: &q}, {Task: chat}}, s.tasks...)
 	s.room = map[string]factoryd.CaseFacts{chat.ID: {BudgetEUR: chat.BudgetEUR, SpentEUR: chat.SpentEUR, LeftEUR: chat.Left(), MonthLeftEUR: 120 - s.spend}}
 	s.drawer = k.ID

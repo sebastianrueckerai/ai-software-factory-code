@@ -193,7 +193,7 @@ func (r *proofs) judgeProofs(ctx context.Context, plan kernel.Task) error {
 	}
 	replanned := false
 	for _, e := range events {
-		if e.Kind != EventProofsJudged {
+		if e.Kind != kernel.EventProofsJudged {
 			continue
 		}
 		if judgedRevision(e) == revision {
@@ -277,7 +277,7 @@ func (r *proofs) settleJudged(ctx context.Context, plan kernel.Task, judged []Pl
 		criteria = nil
 	}
 	if len(criteria) > 0 {
-		_, err := r.replanPlan(ctx, plan.ID, ReplanAsk{By: FactoryDecider, Comment: ReplanComment(judgmentFinding(criteria))})
+		_, err := r.replanPlan(ctx, plan.ID, ReplanAsk{By: kernel.FactoryDecider, Comment: ReplanComment(judgmentFinding(criteria))})
 		var refused ErrNoReplan
 		switch {
 		case errors.As(err, &refused):
@@ -292,7 +292,7 @@ func (r *proofs) settleJudged(ctx context.Context, plan kernel.Task, judged []Pl
 		}
 	}
 	detail["climbs"] = climbs
-	r.timeline.recordEvent(ctx, plan.ID, EventProofsJudged, detail)
+	r.timeline.recordEvent(ctx, plan.ID, kernel.EventProofsJudged, detail)
 	return nil
 }
 
@@ -370,7 +370,7 @@ func (r *proofs) dropPromises(ctx context.Context, t kernel.Task, f CaseFacts, i
 			continue
 		}
 		dropped = append(dropped, holdoutEntry(idx))
-		r.timeline.recordEvent(ctx, t.ID, EventHoldoutDecided,
+		r.timeline.recordEvent(ctx, t.ID, kernel.EventHoldoutDecided,
 			map[string]any{"index": idx, "verb": "drop", "by": in.By, "reason": judgmentDropReason})
 	}
 	if len(dropped) == 0 {
@@ -431,7 +431,7 @@ func judgedStep(s DigestStep, e kernel.Event) DigestStep {
 	if err == nil {
 		err = json.Unmarshal(b, &d)
 	}
-	s.Kind, s.Actor = "judged", FactoryDecider
+	s.Kind, s.Actor = "judged", kernel.FactoryDecider
 	if err != nil {
 		s.Outcome = "unreadable detail"
 		return s

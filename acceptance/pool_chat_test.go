@@ -83,7 +83,7 @@ func poolOffer(t *testing.T, r *AcceptanceRig, path string, ck *http.Cookie, csr
 func poolChangedRows(r *AcceptanceRig) []kernel.Event {
 	var out []kernel.Event
 	for _, e := range r.Events() {
-		if e.Kind == factoryd.EventPoolChanged {
+		if e.Kind == kernel.EventPoolChanged {
 			out = append(out, e)
 		}
 	}
@@ -134,7 +134,7 @@ func TestPoolChatProposal(t *testing.T) {
 	rows := poolChangedRows(r)
 	equal(t, "the rows", len(rows), 1)
 	equal(t, "the set's row", []any{rows[0].Actor, rows[0].Via, rows[0].Detail},
-		[]any{"sebastian", factoryd.ViaChat, map[string]any{"action": "set", "from_eur": 0.0,
+		[]any{"sebastian", kernel.ViaChat, map[string]any{"action": "set", "from_eur": 0.0,
 			"confirmed_eur": 10.0, "to_eur": 10.0, "reason": "Allow two small verified follow-ups", "pr": "sf/infra#101"}})
 
 	// the corrected confirmation merges 12 while the policy still holds

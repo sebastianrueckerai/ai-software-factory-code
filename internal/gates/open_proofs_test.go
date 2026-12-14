@@ -10,6 +10,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // g5proofsOf is the line's proofs of the gate_criteria step as maps.
@@ -54,7 +55,7 @@ func TestAnOpenProofRunsFromTheTreeAtTheHead(t *testing.T) {
 			t.Fatalf("comments = %q, want the line alone", c)
 		}
 		wantRow := factoryd.CriterionVerdict{Criterion: "group_open", Verdict: "unmet", Evidence: "open: " + line, Kind: factoryd.CriterionTest,
-			Source: factoryd.CriteriaSourceGate, DecidedBy: factoryd.FactoryDecider}
+			Source: factoryd.CriteriaSourceGate, DecidedBy: kernel.FactoryDecider}
 		if got := r.verdicts("t1"); !slices.Equal(got, []factoryd.CriterionVerdict{wantRow}) {
 			t.Fatalf("rows = %+v, want %+v", got, wantRow)
 		}

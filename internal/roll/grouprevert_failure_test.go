@@ -16,7 +16,7 @@ import (
 
 // A group revert's agent card has a session cap of its own; any other card has the policy's.
 func TestAGroupRevertCardHasASessionCapOfItsOwn(t *testing.T) {
-	if got := factoryd.SessionCap(kernel.Task{Source: factoryd.SourceGroupRevert}, 5); got != 2 {
+	if got := factoryd.SessionCap(kernel.Task{Source: kernel.SourceGroupRevert}, 5); got != 2 {
 		t.Errorf("cap of a group revert's card = %d, want 2", got)
 	}
 	if got := factoryd.SessionCap(kernel.Task{Source: "webhook"}, 5); got != 5 {
@@ -29,7 +29,7 @@ func TestAGroupRevertCardHasASessionCapOfItsOwn(t *testing.T) {
 func TestARevertThatCannotStartEndsTheReplanThatWaitedForIt(t *testing.T) {
 	g := newGrRig(t)
 	g.history("b.go", "package a\n\nfunc B() int { return 3 }\n")
-	g.step("replan", map[string]any{"origin": factoryd.ReplanPerson, "by": "sebastian", "comment": "the api is wrong", "revision": 1, "off_main": true})
+	g.step("replan", map[string]any{"origin": kernel.ReplanPerson, "by": "sebastian", "comment": "the api is wrong", "revision": 1, "off_main": true})
 	g.f.Fail("POST /factory-agent/repo.git/git-receive-pack", http.StatusInternalServerError, "the fork is gone")
 
 	for range 2 {
@@ -94,7 +94,7 @@ func TestTheRevertsEndStopsThePlansCardsThatStillRun(t *testing.T) {
 		id       string
 		revision int
 	}{{"k1", 1}, {"k2", 2}} {
-		if err := e.s.CreateTask(t.Context(), kernel.Task{ID: k.id, Kind: "agent", Track: policy.TrackDirect, Source: factoryd.SourcePlan, Parent: "p", Repository: grRepo,
+		if err := e.s.CreateTask(t.Context(), kernel.Task{ID: k.id, Kind: "agent", Track: policy.TrackDirect, Source: kernel.SourcePlan, Parent: "p", Repository: grRepo,
 			Status: "queued", RiskClass: "standard", BudgetEUR: 1, Objective: "o", PlanKey: k.id, PlanRevision: k.revision}); err != nil {
 			t.Fatal(err)
 		}

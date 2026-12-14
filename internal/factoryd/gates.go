@@ -23,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
@@ -290,7 +291,7 @@ func AutoMerge(g GateResults, rv Review, source string) (ok bool, met, unmet []s
 	if mechanicalSource(source) {
 		met = append(met, "mechanical source "+source+": factoryd wrote the change, no agent")
 		switch {
-		case source != SourceRoll:
+		case source != kernel.SourceRoll:
 		case len(g.Policy.OutsideK8s) > 0:
 			unmet = append(unmet, "the roll changes paths outside k8s/: "+strings.Join(g.Policy.OutsideK8s, ", "))
 		default:
@@ -483,7 +484,7 @@ func (r *gates) AutoMergeNote(ctx context.Context, taskID string, pr int64, comm
 // in Forgejo — stays unknown; nothing reconstructs its reading from the
 // policy in force now. A failed row is logged, never a failed decision.
 func (r *gates) recordGateHead(ctx context.Context, t kernel.Task, head, decision string, g PolicyGate) {
-	r.timeline.RecordFact(ctx, GateHeadFact{Task: t.ID, Head: head, Gate: GateMerge, Decision: decision,
+	r.timeline.RecordFact(ctx, metrics.GateHeadFact{Task: t.ID, Head: head, Gate: GateMerge, Decision: decision,
 		Bound: g.Bound, PolicyVersion: g.PolicyVersion,
 		Files: g.Files, Insertions: g.Insertions, Deletions: g.Deletions}.Event(t.Repository, t.IssueNumber))
 }
@@ -774,7 +775,7 @@ func (r *gates) GateReproduction(ctx context.Context, taskID string, pr int64, c
 	// the base or, in test, constructing the pre-fix state within the
 	// test itself (roadmap 194); no other issue does
 	byAgent, inTest := false, false
-	if t.ReproCommand == "" && t.Source == SourceAlert && t.AgentRepro.Command != "" {
+	if t.ReproCommand == "" && t.Source == kernel.SourceAlert && t.AgentRepro.Command != "" {
 		t.ReproCommand, inTest, byAgent = t.AgentRepro.Command, t.AgentRepro.InTest, true
 	}
 	note := t.AgentRepro.NotReproduced
@@ -783,7 +784,7 @@ func (r *gates) GateReproduction(ctx context.Context, taskID string, pr int64, c
 			"\n\nThe model review is asked whether the change is a strict improvement with no drawback.")
 	}
 	if t.ReproCommand == "" {
-		unfiled := t.Source == SourceAlert && note == ""
+		unfiled := t.Source == kernel.SourceAlert && note == ""
 		detail := map[string]any{"pr": pr, "commit": commit, "skipped": "no reproduction command"}
 		switch {
 		case note != "":
@@ -890,7 +891,7 @@ type planCards interface {
 // plan card the store cannot read, or a revision without the card, is an
 // error, for its pins are unknown, not absent.
 func cardCompanions(ctx context.Context, store planCards, t kernel.Task) ([]CardCompanion, error) {
-	if !IsPlanCard(t) || t.PlanKey == "" || t.PlanRevision == 0 {
+	if !kernel.IsPlanCard(t) || t.PlanKey == "" || t.PlanRevision == 0 {
 		return nil, nil
 	}
 	rev, ok, err := store.PlanRevision(ctx, t.Parent, t.PlanRevision)
@@ -2002,7 +2003,7 @@ func (r *gates) reviewOfTheHead(ctx context.Context, taskID, commit string, earl
 		return Review{}, false
 	}
 	events, err := r.store.TaskEvents(ctx, taskID, cardDigestEvents)
-	i := slices.IndexFunc(events, func(e kernel.Event) bool { return e.Kind == EventModelReview })
+	i := slices.IndexFunc(events, func(e kernel.Event) bool { return e.Kind == kernel.EventModelReview })
 	if err != nil || i < 0 {
 		return Review{}, false
 	}
@@ -2055,10 +2056,10 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr PullRequest, 
 	reviewEnd := func(detail map[string]any) map[string]any {
 		return besideEnd(ctx, t, GateReview, gates.Beside, detail)
 	}
-	if t.Source == SourceRoll {
+	if t.Source == kernel.SourceRoll {
 		rv := Review{Note: "no model review: a roll task only bumps image digests main CI built, and makes no model call"}
 		r.record(ctx, t.ID, "model_review", reviewEnd(map[string]any{"pr": pr.Number, "commit": commit, "note": rv.Note}))
-		r.record(ctx, t.ID, StepStageSkipped, map[string]any{"stage": policy.StageReview, "reason": "a roll task makes no model call"})
+		r.record(ctx, t.ID, metrics.StepStageSkipped, map[string]any{"stage": policy.StageReview, "reason": "a roll task makes no model call"})
 		return rv, nil
 	}
 	pinned, err := r.pinned(ctx, gates.Pin)
@@ -2075,7 +2076,7 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr PullRequest, 
 		rv := Review{Note: reviewNotStarted + why, GateCriteria: gate}
 		r.comment(ctx, t, repo, pr.Number, reviewComment(model, commit, rv, ""))
 		r.record(ctx, t.ID, "model_review", reviewEnd(map[string]any{"pr": pr.Number, "commit": commit, "note": rv.Note, "round": round}))
-		if err := r.reviewFact(ctx, t, ReviewAttemptFact{PR: pr.Number, Commit: commit, Round: round, Model: model, Note: rv.Note}); err != nil {
+		if err := r.reviewFact(ctx, t, metrics.ReviewAttemptFact{PR: pr.Number, Commit: commit, Round: round, Model: model, Note: rv.Note}); err != nil {
 			return Review{}, err
 		}
 		return rv, nil
@@ -2258,7 +2259,7 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr PullRequest, 
 		detail["thinking"] = thinkingLow
 	}
 	r.record(ctx, t.ID, "model_review", detail)
-	if err := r.reviewFact(ctx, t, ReviewAttemptFact{PR: pr.Number, Commit: commit, Round: round, Model: by,
+	if err := r.reviewFact(ctx, t, metrics.ReviewAttemptFact{PR: pr.Number, Commit: commit, Round: round, Model: by,
 		Verdict: rv.Verdict, TurnedFrom: rv.TurnedFrom, Note: rv.Note}); err != nil {
 		return Review{}, err
 	}
@@ -2274,7 +2275,7 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr PullRequest, 
 // keeps. A failed write is the caller's, and the activity's retry
 // writes the row the identity keeps single. A roll card's note records
 // none: it makes no model call, so it is no round of a review.
-func (r *gates) reviewFact(ctx context.Context, t kernel.Task, fact ReviewAttemptFact) error {
+func (r *gates) reviewFact(ctx context.Context, t kernel.Task, fact metrics.ReviewAttemptFact) error {
 	return r.timeline.RecordFactRow(ctx, fact.Event(t.ID, t.Repository, t.IssueNumber))
 }
 
@@ -2335,7 +2336,7 @@ func (r *gates) RequestApproval(ctx context.Context, taskID string, in ApprovalI
 	}
 	// a factory pull request card's red checks come here, never to a
 	// failure: a plan's plain revert goes to its agent card instead
-	if t.Source == SourceRevert && in.RedChecks {
+	if t.Source == kernel.SourceRevert && in.RedChecks {
 		if handed, err := r.handOverRevert(ctx, t); err != nil || handed {
 			return err
 		}
@@ -2398,7 +2399,7 @@ func (r *gates) openMergeRequest(ctx context.Context, t kernel.Task, pr int64, c
 	if err != nil {
 		return err
 	}
-	r.timeline.RecordRow(ctx, t.ID, EventApprovalRequested, FactoryDecider, ViaFactoryd, row)
+	r.timeline.RecordRow(ctx, t.ID, kernel.EventApprovalRequested, kernel.FactoryDecider, kernel.ViaFactoryd, row)
 	return nil
 }
 
@@ -2494,7 +2495,7 @@ func lastAttempt(ctx context.Context) bool {
 // which then cannot merge. stale is false for every task that is no
 // started plan card (Task.PlanCard, a successor that carries a key too).
 func (r *gates) staleRevision(ctx context.Context, t kernel.Task) (newest, started int, stale bool, err error) {
-	if !IsPlanCard(t) || t.PlanRevision == 0 {
+	if !kernel.IsPlanCard(t) || t.PlanRevision == 0 {
 		return 0, 0, false, nil
 	}
 	last, ok, err := r.store.PlanRevision(ctx, t.Parent, 0)
@@ -2641,7 +2642,7 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 		if serr == nil && st.State == "open" && !st.Mergeable {
 			why := err.Error()
 			switch {
-			case mergeWaitRefusal(err) && t.Source == SourceRoll:
+			case mergeWaitRefusal(err) && t.Source == kernel.SourceRoll:
 				// a roll merges from a branch behind main, as Forgejo allows:
 				// the gate never merges main into it
 				why = fmt.Sprintf("Forgejo still reported the pull request as not mergeable after %s", forge.MergeWaitBound)
@@ -2679,7 +2680,7 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 		log.Printf("task %s: resolve the approval request: %v", t.ID, err)
 	}
 	r.record(ctx, t.ID, "merged", gateEnd(t, GateMerge, map[string]any{"pr": pr, "commit": commit, "approver": approver, "merged_by": MergeUser}))
-	r.timeline.recordEvent(ctx, t.ID, EventPullRequestMerged, map[string]any{"pr": pr, "by": MergeUser, "head": commit})
+	r.timeline.recordEvent(ctx, t.ID, kernel.EventPullRequestMerged, map[string]any{"pr": pr, "by": MergeUser, "head": commit})
 	return MergeResult{Merged: true}, nil
 }
 
@@ -2694,7 +2695,7 @@ func (r *gates) mergedAlready(ctx context.Context, t kernel.Task, pr int64, comm
 			log.Printf("task %s: resolve the approval request: %v", t.ID, err)
 		}
 		r.record(ctx, t.ID, "merged", gateEnd(t, GateMerge, map[string]any{"pr": pr, "commit": commit, "approver": approver, "merged_by": MergeUser}))
-		r.timeline.recordEvent(ctx, t.ID, EventPullRequestMerged, map[string]any{"pr": pr, "by": MergeUser, "head": st.HeadSHA})
+		r.timeline.recordEvent(ctx, t.ID, kernel.EventPullRequestMerged, map[string]any{"pr": pr, "by": MergeUser, "head": st.HeadSHA})
 		return MergeResult{Merged: true}
 	}
 	by := cmp.Or(st.MergedBy, "an unknown user")
@@ -2832,7 +2833,7 @@ func (r *gates) movedHead(ctx context.Context, t kernel.Task, repo kernel.Repo, 
 	note := fmt.Sprintf("withdrawn: the head moved to %s after its gates. The new head is judged again, and a green head gets a new request", head)
 	r.comment(ctx, t, repo, pr, fmt.Sprintf("The merge of %s after %s's approval was refused: %s\n\nThe approval request is %s.",
 		commit, approver, res.Refusal, note))
-	if err := r.store.ResolveApprovals(ctx, t.ID, ApprovalMerge, "denied", FactoryDecider, note); err != nil {
+	if err := r.store.ResolveApprovals(ctx, t.ID, ApprovalMerge, "denied", kernel.FactoryDecider, note); err != nil {
 		log.Printf("task %s: void the approval request: %v", t.ID, err)
 	}
 	r.record(ctx, t.ID, stepMergeMovedHead, gateEnd(t, GateMerge, map[string]any{"pr": pr, "commit": commit, "head": head, "approver": approver}))

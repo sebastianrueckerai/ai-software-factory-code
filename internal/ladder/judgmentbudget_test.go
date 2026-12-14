@@ -31,7 +31,7 @@ func TestASpentJudgmentBudgetFacesTheHumanUnjudged(t *testing.T) {
 		t.Fatalf("%d model calls, want none: the budget is spent", len(calls))
 	}
 	if !slices.ContainsFunc(w.steps(c.ID), func(s factoryd.CaseStep) bool {
-		return s.Rung == 0 && s.Actor == factoryd.FactoryDecider && strings.HasPrefix(s.Found, "not judged, judgment budget spent") && s.Outcome == factoryd.StepHandedUp
+		return s.Rung == 0 && s.Actor == kernel.FactoryDecider && strings.HasPrefix(s.Found, "not judged, judgment budget spent") && s.Outcome == factoryd.StepHandedUp
 	}) {
 		t.Fatalf("steps %+v, want rung 0's hand-up naming the spent judgment budget", w.steps(c.ID))
 	}
@@ -54,7 +54,7 @@ func TestACardAtItsRung1CountGoesToRung2WithNoRung1Conversation(t *testing.T) {
 			"t-count", factoryd.CaseOther, "old"+string(rune('a'+i)))
 		for range 3 {
 			now := time.Now()
-			if _, err := w.pg.AppendCaseStep(ctx, factoryd.CaseStep{CaseID: c.ID, Rung: 1, Actor: factoryd.CheckinDecider, Outcome: factoryd.StepHandedUp, EndedAt: &now}); err != nil {
+			if _, err := w.pg.AppendCaseStep(ctx, factoryd.CaseStep{CaseID: c.ID, Rung: 1, Actor: kernel.CheckinDecider, Outcome: factoryd.StepHandedUp, EndedAt: &now}); err != nil {
 				t.Fatal(err)
 			}
 		}

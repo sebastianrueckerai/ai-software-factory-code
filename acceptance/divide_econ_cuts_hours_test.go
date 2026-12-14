@@ -11,6 +11,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 )
 
 // accEconCard inserts a card already merged on its own issue: finished
@@ -105,7 +106,7 @@ func TestDivideConquerEconomics(t *testing.T) {
 		if fit := dc.FixedEurPerCard; !fit.Available || fit.Cards != 5 || math.Abs(fit.EUR-22.0/17) > 1e-9 {
 			t.Errorf("fixed_eur_per_card = %+v, want 22/17 over 5 cards", fit)
 		}
-		same(t, "economics_coverage", dc.EconomicsCoverage, factoryd.EconomicsCoverage{Cards: 7, MissingCost: 1, MissingLines: 1})
+		same(t, "economics_coverage", dc.EconomicsCoverage, metrics.EconomicsCoverage{Cards: 7, MissingCost: 1, MissingLines: 1})
 		body := rig.page()
 		holds(t, panel(t, body, "EUR per merged line"), []string{"0.0200 EUR", "7 cards · 1 missing cost · 1 missing lines",
 			"TestDivideConquerEconomics in acceptance"}, []string{"0.0182 EUR", "0.0354 EUR"})
@@ -118,7 +119,7 @@ func TestDivideConquerEconomics(t *testing.T) {
 		accEconCard(t, s, db, "t-econ-z2", 0, 5, nil, 6, 412, accDay(23))
 		zero := rig.reportAt(accSpan(accDay(21), accDay(27))).DivideConquer
 		same(t, "zero-line eur_per_merged_line has", zero.EurPerMergedLine.Has, false)
-		same(t, "zero-line fits", zero.FixedEurPerCard, factoryd.Intercept{Cards: 2})
+		same(t, "zero-line fits", zero.FixedEurPerCard, metrics.Intercept{Cards: 2})
 		page := rig.pageQuery(accSpan(accDay(21), accDay(27)))
 		holds(t, panel(t, page, "EUR per merged line"), []string{">—<", "2 cards"}, []string{"0.0000 EUR"})
 		holds(t, panel(t, page, "fixed EUR per card"), []string{"unavailable"}, []string{"0.00"})
@@ -144,7 +145,7 @@ func TestDivideConquerCuts(t *testing.T) {
 	t.Run("store", func(t *testing.T) {
 		s, _ := divideStore(t)
 		cut := func(plan, card string, issue int64, at time.Time) int64 {
-			return accRecord(t, s, factoryd.CutFact{Plan: plan, Card: card, Issue: issue,
+			return accRecord(t, s, metrics.CutFact{Plan: plan, Card: card, Issue: issue,
 				Group: plan, Revision: 2, Into: []int64{71, 72}, Session: 5, Spent: 1.5}.Event("sf/code", issue), at)
 		}
 		group := func(plan, card string, planIssue, issue int64) {
@@ -165,11 +166,11 @@ func TestDivideConquerCuts(t *testing.T) {
 		cut("t-cut-p", "p1", 65, accDay(-1))
 		// c1's cut is only asked for: the console's replan request, no cut
 		accRecord(t, s, kernel.Event{Repository: "sf/code", TaskID: "c1", IssueNumber: 63, Kind: "card_replanned",
-			Actor: "sebastian", Via: factoryd.ViaButton, Detail: map[string]any{"verdict": "cut"}}, accDay(4))
+			Actor: "sebastian", Via: kernel.ViaButton, Detail: map[string]any{"verdict": "cut"}}, accDay(4))
 		// another repository's cut and closed group
 		accPlan(t, s, "t-cut-o", "sf/other", 56)
 		accPlanChild(t, s, "o1", "t-cut-o", "sf/other", 66)
-		accRecord(t, s, factoryd.CutFact{Plan: "t-cut-o", Card: "o1", Issue: 66, Group: "t-cut-o", Revision: 2}.Event("sf/other", 66), accDay(2))
+		accRecord(t, s, metrics.CutFact{Plan: "t-cut-o", Card: "o1", Issue: 66, Group: "t-cut-o", Revision: 2}.Event("sf/other", 66), accDay(2))
 		accClosed(t, s, "t-cut-o", "sf/other", accDay(3))
 		// a: closed in the window, twice; c and d: closed, never cut; p:
 		// closed inside the window before
@@ -180,7 +181,7 @@ func TestDivideConquerCuts(t *testing.T) {
 		accClosed(t, s, "t-cut-p", "sf/code", accDay(-1).Add(2*time.Hour))
 
 		rig := newDivideRig(t, s)
-		want := func(dc factoryd.DivideConquer) {
+		want := func(dc metrics.DivideConquer) {
 			t.Helper()
 			same(t, "cuts", dc.Cuts, accFig(2, 1, [7]float64{0, 0, 0, 0, 1, 2, 0}))
 			same(t, "cut_groups_closed", dc.CutGroupsClosed, accFig(1, 1, [7]float64{0, 0, 0, 0, 1, 1, 0}))
@@ -246,7 +247,7 @@ func TestDivideConquerGroupHours(t *testing.T) {
 		// the mean of 4 and 8 hours is 6: 21600000 milliseconds
 		same(t, "group_open_milliseconds", dc.GroupOpenMillis, accFig(21.6e6, 7.2e6, [7]float64{0, 0, 0, 7.2e6, 0, 21.6e6, 0}))
 		same(t, "group_open_hours", dc.GroupOpenHours, accFig(6, 2, [7]float64{0, 0, 0, 2, 0, 6, 0}))
-		same(t, "group_hours_coverage", dc.GroupHoursCoverage, factoryd.GroupHoursCoverage{Groups: 2, MissingStart: 1, Open: 1})
+		same(t, "group_hours_coverage", dc.GroupHoursCoverage, metrics.GroupHoursCoverage{Groups: 2, MissingStart: 1, Open: 1})
 		holds(t, panel(t, rig.page(), "group open hours"), []string{
 			">6.0 hours<",
 			"cohort 2 · open 1 · missing start 1",
@@ -271,7 +272,7 @@ func TestDivideConquerProductionHold(t *testing.T) {
 	t.Run("store", func(t *testing.T) {
 		s, db := divideStore(t)
 		hold := func(repository string, since, until time.Time, roundedHours float64) {
-			accRecord(t, s, factoryd.HoldIntervalFact{Repository: repository,
+			accRecord(t, s, metrics.HoldIntervalFact{Repository: repository,
 				HeldSince: since, How: "closed", Hours: roundedHours}.Event(), until)
 		}
 		// [d1, d1+1.5h); the same hold once more, written before the
@@ -279,8 +280,8 @@ func TestDivideConquerProductionHold(t *testing.T) {
 		// overlap: the union is 1.5 + 2.25 = 3.75 hours, 13500000
 		// milliseconds, whatever the rows' hours say
 		hold("sf/code", accDay(1), accDay(1).Add(90*time.Minute), 1)
-		accRecord(t, s, kernel.Event{Repository: "sf/code", Kind: factoryd.EventProductionReleased,
-			Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd,
+		accRecord(t, s, kernel.Event{Repository: "sf/code", Kind: kernel.EventProductionReleased,
+			Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd,
 			Detail: map[string]any{"how": "closed", "held_since": accDay(1).Format(time.RFC3339), "hours": 1.5}},
 			accDay(1).Add(90*time.Minute))
 		hold("sf/code", accDay(3), accDay(3).Add(2*time.Hour), 9)
@@ -289,15 +290,15 @@ func TestDivideConquerProductionHold(t *testing.T) {
 		// previous window's
 		hold("sf/code", accDay(-1), accDay(0), 1)
 		hold("sf/other", accDay(6), accDay(6).Add(5*time.Hour), 5)
-		accRecord(t, s, kernel.Event{Repository: "sf/code", Kind: factoryd.EventProductionReleased,
-			Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd,
+		accRecord(t, s, kernel.Event{Repository: "sf/code", Kind: kernel.EventProductionReleased,
+			Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd,
 			Detail: map[string]any{"how": "closed", "held_since": "not a time", "hours": 7}}, accDay(7))
 
 		rig := newDivideRig(t, s)
 		dc := rig.report()
 		same(t, "hold_wait_milliseconds", dc.HoldWaitMillis, accFig(13.5e6, 86.4e6, [7]float64{0, 0, 0, 0, 86.4e6, 13.5e6, 0}))
 		same(t, "hold_wait_hours", dc.HoldWaitHours, accFig(3.75, 24, [7]float64{0, 0, 0, 0, 24, 3.75, 0}))
-		same(t, "hold_wait_coverage", dc.HoldWaitCoverage, factoryd.HoldWaitCoverage{Ended: 4, Missing: 1})
+		same(t, "hold_wait_coverage", dc.HoldWaitCoverage, metrics.HoldWaitCoverage{Ended: 4, Missing: 1})
 		holds(t, panel(t, rig.page(), "production hold hours"), []string{
 			">3.75 hours<",
 			"ended 4 · missing 1",
@@ -312,7 +313,7 @@ func TestDivideConquerProductionHold(t *testing.T) {
 		}
 		oneDay := rig.reportAt(accSpan(open, open)).DivideConquer
 		same(t, "one-day hold_wait_milliseconds", oneDay.HoldWaitMillis.Value, 86.4e6)
-		same(t, "one-day coverage", oneDay.HoldWaitCoverage, factoryd.HoldWaitCoverage{Ended: 4, Open: 1, Missing: 1})
+		same(t, "one-day coverage", oneDay.HoldWaitCoverage, metrics.HoldWaitCoverage{Ended: 4, Open: 1, Missing: 1})
 		holds(t, panel(t, rig.pageQuery(accSpan(open, open)), "production hold hours"), []string{">24.0 hours<", "ended 4 · open 1 · missing 1"}, nil)
 
 		// a window that ends after the report is taken: the open hold ends

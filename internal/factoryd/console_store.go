@@ -147,7 +147,7 @@ var boardTaskFrom = `
 		        WHERE tasks.status = 'merged' AND ` + rollCarries + ` AND rr.state IN ('opened', 'merged')
 		        ORDER BY rr.created_at DESC LIMIT 1) rl ON true
 		 LEFT JOIN LATERAL (SELECT c.id AS case_id, a.at, a.detail AS ask, case_face_comment(c.id) AS comment_id
-		        FROM cases c LEFT JOIN LATERAL (SELECT ev.at, ev.detail FROM events ev WHERE ev.task_id = c.task_id AND ev.kind = '` + EventQuestionAsked + `'
+		        FROM cases c LEFT JOIN LATERAL (SELECT ev.at, ev.detail FROM events ev WHERE ev.task_id = c.task_id AND ev.kind = '` + kernel.EventQuestionAsked + `'
 		            AND ev.detail->>'case_id' = c.id::text ORDER BY ev.id DESC LIMIT 1) a ON true
 		        WHERE c.task_id = tasks.id AND c.status IN ` + caseLiveStatuses + ` AND c.kind NOT IN ` + ownAnswerKindsSQL + `
 		        ORDER BY c.id DESC LIMIT 1) esc ON true`
@@ -544,7 +544,7 @@ func (s *consoleStore) ChainFacts(ctx context.Context, repository string, pr int
 	for _, actor := range []struct {
 		source string
 		into   **kernel.Task
-	}{{SourceChainStall, &f.Stall}, {SourceChainRepair, &f.Repair}} {
+	}{{kernel.SourceChainStall, &f.Stall}, {kernel.SourceChainRepair, &f.Repair}} {
 		card, ok, err := s.ChainCard(ctx, repository, actor.source)
 		if err != nil {
 			return ChainFacts{}, err

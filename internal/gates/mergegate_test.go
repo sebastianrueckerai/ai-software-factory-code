@@ -37,7 +37,7 @@ func g1Plan(r *rig, p factoryd.Plan, key, source string) {
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	if err := r.pg.CreateTask(r.t.Context(), kernel.Task{ID: "t-plan", Kind: "agent", Track: policy.TrackPlan, Status: "planned", Repository: repoFull, IssueNumber: 7, Source: factoryd.SourceChat, BudgetEUR: 5}); err != nil {
+	if err := r.pg.CreateTask(r.t.Context(), kernel.Task{ID: "t-plan", Kind: "agent", Track: policy.TrackPlan, Status: "planned", Repository: repoFull, IssueNumber: 7, Source: kernel.SourceChat, BudgetEUR: 5}); err != nil {
 		r.t.Fatal(err)
 	}
 	rev, err := r.pg.AddPlanRevision(r.t.Context(), "t-plan", b, "sha1")
@@ -108,7 +108,7 @@ func TestAMergeRequestAsksOnceHoweverOftenItIsRequested(t *testing.T) {
 		spec.PRURL != in.PR.URL || spec.PolicyVersion != r.v.ID {
 		t.Fatalf("approval = %+v, spec %+v", a, spec)
 	}
-	events, err := r.pg.TaskEventsOfKind(t.Context(), r.task, factoryd.EventApprovalRequested, 10)
+	events, err := r.pg.TaskEventsOfKind(t.Context(), r.task, kernel.EventApprovalRequested, 10)
 	if err != nil || len(events) != 2 {
 		t.Fatalf("approval_requested events = %d, %v", len(events), err)
 	}
@@ -121,8 +121,8 @@ func TestTheHeldMergeCommentsOnceAndAsksForThePressAgain(t *testing.T) {
 	r := newRig(t, g1Classes(0))
 	p := g1CriteriaPlan()
 	p.Criteria[2].Kind = factoryd.CriterionHuman
-	g1Plan(r, p, "integration", factoryd.SourcePlan)
-	g1Verdicts(r, factoryd.CriteriaSourceReview, factoryd.FactoryDecider, factoryd.CriterionVerdict{Criterion: "c2", Evidence: "read it", Kind: factoryd.CriterionHuman})
+	g1Plan(r, p, "integration", kernel.SourcePlan)
+	g1Verdicts(r, factoryd.CriteriaSourceReview, kernel.FactoryDecider, factoryd.CriterionVerdict{Criterion: "c2", Evidence: "read it", Kind: factoryd.CriterionHuman})
 	g1Press(r, factoryd.MergeSpec{RiskClass: "normal", HeadSHA: r.head})
 	const refusal = "the merge is held: 2 criteria were never judged: c3 is yours to settle on this card. The criteria gate has not settled c1. Approving again runs it again."
 	if _, err := r.activity(t.Context(), factoryd.ActivityHoldMerge, r.task, r.pr, r.head, "sebastian"); err != nil {
@@ -134,7 +134,7 @@ func TestTheHeldMergeCommentsOnceAndAsksForThePressAgain(t *testing.T) {
 		len(pending) != 1 || pending[0].DecisionNote != "waiting: "+refusal {
 		t.Fatalf("comments %q, pending %+v: want the hold's comment and its note on the pressed ask", c, pending)
 	}
-	g1Verdicts(r, factoryd.CriteriaSourceReview, factoryd.FactoryDecider,
+	g1Verdicts(r, factoryd.CriteriaSourceReview, kernel.FactoryDecider,
 		factoryd.CriterionVerdict{Criterion: "c1", Verdict: "met", Kind: factoryd.CriterionTest},
 		factoryd.CriterionVerdict{Criterion: "c3", Verdict: "met", Kind: factoryd.CriterionHuman})
 	if _, err := r.activity(t.Context(), factoryd.ActivityHoldMerge, r.task, r.pr, r.head, "sebastian"); err != nil {
@@ -155,8 +155,8 @@ func TestUnjudgedSplitsTheGatesCriteriaFromTheHumans(t *testing.T) {
 		{ID: "pages_ok", Kind: factoryd.CriterionHuman, Claim: "the pages look right", Evidence: "a screenshot"},
 		{ID: "all_green", Kind: factoryd.CriterionInvariant, Suite: "./..."},
 	}
-	g1Plan(r, p, "integration", factoryd.SourcePlan)
-	g1Verdicts(r, factoryd.CriteriaSourceGate, factoryd.FactoryDecider, factoryd.CriterionVerdict{Criterion: "all_green", Verdict: "met", Kind: factoryd.CriterionInvariant})
+	g1Plan(r, p, "integration", kernel.SourcePlan)
+	g1Verdicts(r, factoryd.CriteriaSourceGate, kernel.FactoryDecider, factoryd.CriterionVerdict{Criterion: "all_green", Verdict: "met", Kind: factoryd.CriterionInvariant})
 	got, err := run[factoryd.Unjudged](t, r, factoryd.ActivityUnjudged, r.task)
 	if err != nil {
 		t.Fatal(err)
@@ -167,7 +167,7 @@ func TestUnjudgedSplitsTheGatesCriteriaFromTheHumans(t *testing.T) {
 	}
 	// a feature card has none
 	r.card(func(k *kernel.Task) {
-		k.Source, k.Parent, k.PlanKey, k.PlanRevision = factoryd.SourcePlan, "t-plan", "foundation", 1
+		k.Source, k.Parent, k.PlanKey, k.PlanRevision = kernel.SourcePlan, "t-plan", "foundation", 1
 	})
 	if got, err := run[factoryd.Unjudged](t, r, factoryd.ActivityUnjudged, r.task); err != nil {
 		t.Fatal(err)
@@ -185,9 +185,9 @@ func TestTheMergeGuardHoldsWhileACriterionHasNoRowAndMergesOnceJudged(t *testing
 			r := newRig(t, g1Classes(0))
 			p := g1CriteriaPlan()
 			p.Criteria = p.Criteria[1:2]
-			g1Plan(r, p, "integration", factoryd.SourcePlan)
+			g1Plan(r, p, "integration", kernel.SourcePlan)
 			if rows != nil {
-				g1Verdicts(r, factoryd.CriteriaSourceReview, factoryd.FactoryDecider, rows...)
+				g1Verdicts(r, factoryd.CriteriaSourceReview, kernel.FactoryDecider, rows...)
 			}
 			g1Green(r)
 			g1Press(r, factoryd.MergeSpec{RiskClass: "normal", HeadSHA: r.head, Review: factoryd.Review{Verdict: "approve", Summary: "fine"}})
@@ -238,7 +238,7 @@ func TestTheMergeNamesTheApproverAndItsTrailers(t *testing.T) {
 	if !strings.Contains(r.timeline(), `"step":"merged"`) {
 		t.Fatal("no merged step")
 	}
-	events, err := r.pg.TaskEventsOfKind(t.Context(), r.task, factoryd.EventPullRequestMerged, 10)
+	events, err := r.pg.TaskEventsOfKind(t.Context(), r.task, kernel.EventPullRequestMerged, 10)
 	if err != nil || len(events) != 1 || events[0].Detail["head"] != r.head {
 		t.Fatalf("events %+v, %v: want pull_request_merged naming the head it merged", events, err)
 	}

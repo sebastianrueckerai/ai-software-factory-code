@@ -1,10 +1,8 @@
-package factoryd
+package metrics
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -193,8 +191,8 @@ type GateBoundCoverage struct {
 // StepFact is a timeline fact's payload: the step's detail line and the
 // identity that makes the fact one fact.
 type StepFact interface {
-	detail() map[string]any
-	identity() map[string]any
+	Detail() map[string]any
+	Identity() map[string]any
 }
 
 // SessionEndFact is one session's end on a card, the session_end step:
@@ -211,38 +209,30 @@ type SessionEndFact struct {
 	Started time.Time
 }
 
-func (f SessionEndFact) detail() map[string]any {
+func (f SessionEndFact) Detail() map[string]any {
 	d := map[string]any{"session": f.Session, "parent": f.Parent, "model": f.Model, "attempt": f.Attempt,
-		"outcome": f.Outcome, "summary": f.Summary, "started": rfc3339(f.Started)}
+		"outcome": f.Outcome, "summary": f.Summary, "started": textutil.RFC3339(f.Started)}
 	if f.Cause != "" {
 		d["cause"] = f.Cause
 	}
 	return d
 }
 
-func (f SessionEndFact) identity() map[string]any {
+func (f SessionEndFact) Identity() map[string]any {
 	return map[string]any{"session": f.Session, "attempt": f.Attempt}
 }
-
-// EventSessionEnd is one session's terminal end on a card (roadmap 336),
-// the row the divide-and-conquer panels read. Detail {"session",
-// "attempt", "outcome", "started", "ended"}, and "cause" when the death
-// was read — no summary, which the timeline line alone keeps. Identity: the session and the attempt, so
-// a session a stopped factoryd detached from and its reattached end are
-// one fact.
-const EventSessionEnd = "session_end"
 
 // Event is the end's row of task's card in repository's issue, ended
 // when the session completed.
 func (f SessionEndFact) Event(task, repository string, issue int64, ended time.Time) kernel.Event {
 	detail := map[string]any{"session": f.Session, "attempt": f.Attempt, "outcome": f.Outcome,
-		"started": rfc3339(f.Started), "ended": rfc3339(ended)}
+		"started": textutil.RFC3339(f.Started), "ended": textutil.RFC3339(ended)}
 	if f.Cause != "" {
 		detail["cause"] = f.Cause
 	}
-	return kernel.Event{Repository: repository, TaskID: task, IssueNumber: issue, Kind: EventSessionEnd,
-		Actor: FactoryDecider, Via: ViaFactoryd, At: ended, Detail: detail,
-		IdentityKey: IdentityKey(EventSessionEnd, f.Session, fmt.Sprintf("%d", f.Attempt))}
+	return kernel.Event{Repository: repository, TaskID: task, IssueNumber: issue, Kind: kernel.EventSessionEnd,
+		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, At: ended, Detail: detail,
+		IdentityKey: IdentityKey(kernel.EventSessionEnd, f.Session, fmt.Sprintf("%d", f.Attempt))}
 }
 
 // SessionStartFact is one named session's start on a card: the moment a
@@ -258,8 +248,8 @@ type SessionStartFact struct {
 	Attempt int
 }
 
-func (f SessionStartFact) detail() map[string]any {
-	return map[string]any{"session": f.Session, "model": aliasOf(f.Model), "attempt": f.Attempt}
+func (f SessionStartFact) Detail() map[string]any {
+	return map[string]any{"session": f.Session, "model": policy.AliasOf(f.Model), "attempt": f.Attempt}
 }
 
 // Event is the start's row of task's card in repository's issue, the row
@@ -267,10 +257,10 @@ func (f SessionStartFact) detail() map[string]any {
 // the timeline line's own words. Identity: the card and the session, so
 // a retry and a reattached write leave one row.
 func (f SessionStartFact) Event(task, repository string, issue int64, at time.Time) kernel.Event {
-	return kernel.Event{Repository: repository, TaskID: task, IssueNumber: issue, Kind: EventSessionStarted,
-		Actor: FactoryDecider, Via: ViaFactoryd, At: at,
-		Detail:      f.detail(),
-		IdentityKey: IdentityKey(EventSessionStarted, task, f.Session)}
+	return kernel.Event{Repository: repository, TaskID: task, IssueNumber: issue, Kind: kernel.EventSessionStarted,
+		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, At: at,
+		Detail:      f.Detail(),
+		IdentityKey: IdentityKey(kernel.EventSessionStarted, task, f.Session)}
 }
 
 // ReviewAttemptFact is one model review of one head, the model_review
@@ -288,24 +278,14 @@ type ReviewAttemptFact struct {
 	Note       string
 }
 
-func (f ReviewAttemptFact) detail() map[string]any {
+func (f ReviewAttemptFact) Detail() map[string]any {
 	return map[string]any{"pr": f.PR, "commit": f.Commit, "round": f.Round, "model": f.Model,
 		"verdict": f.Verdict, "summary": f.Summary, "note": f.Note}
 }
 
-func (f ReviewAttemptFact) identity() map[string]any {
+func (f ReviewAttemptFact) Identity() map[string]any {
 	return map[string]any{"commit": f.Commit, "round": f.Round}
 }
-
-// EventModelReview is one review call's answer on a head (roadmap 336),
-// the row the divide-and-conquer panels read. Detail {"pr", "commit",
-// "round", "model", "verdict", "reviewed"} — reviewed false carries
-// "reason", the bounded note of the answer that never judged the head;
-// no summary, which the timeline line alone keeps. Identity: the card,
-// the commit and the round, so two genuine reviews of one head stay two,
-// and so do two cards' reviews of one head (a successor carries its
-// card's pull request).
-const EventModelReview = "model_review"
 
 // StepStageSkipped is the timeline step of a stage that does not run for
 // the task, and EventStageSkipped the events row beside it. Detail
@@ -315,41 +295,27 @@ const (
 	EventStageSkipped = "stage_skipped"
 )
 
-// EventGateAudit is one audit attempt on a head, the row beside the
-// audit's timeline line. Detail {"pr", "commit", "model", "ran",
-// "verdict"}: ran false when the audit gave no verdict, with "reason",
-// the bounded why of its first such finding, and no verdict. Identity:
-// the card, the commit and the stages' round, so a retried attempt writes
-// once.
-const EventGateAudit = "gate_audit"
-
-// maxFactReason bounds a fact row's reason; the notes it carries are
+// MaxFactReason bounds a fact row's reason; the notes it carries are
 // bounded again where they were written.
-const maxFactReason = 500
+const MaxFactReason = 500
 
 // Event is the answer's row of task's card in repository's issue; an
 // empty verdict is one the model never judged.
 func (f ReviewAttemptFact) Event(task, repository string, issue int64) kernel.Event {
-	detail := map[string]any{"pr": f.PR, "commit": f.Commit, "round": f.Round, "model": aliasOf(f.Model),
+	detail := map[string]any{"pr": f.PR, "commit": f.Commit, "round": f.Round, "model": policy.AliasOf(f.Model),
 		"verdict": f.Verdict, "reviewed": f.Verdict != ""}
 	if f.TurnedFrom != "" {
 		detail["turned_from"] = f.TurnedFrom
 	}
 	if f.Verdict == "" {
-		detail["reason"] = textutil.Truncate(f.Note, maxFactReason)
+		detail["reason"] = textutil.Truncate(f.Note, MaxFactReason)
 	}
-	return kernel.Event{Repository: repository, TaskID: task, IssueNumber: issue, Kind: EventModelReview,
-		Actor:       FactoryDecider,
-		Via:         ViaFactoryd,
+	return kernel.Event{Repository: repository, TaskID: task, IssueNumber: issue, Kind: kernel.EventModelReview,
+		Actor:       kernel.FactoryDecider,
+		Via:         kernel.ViaFactoryd,
 		Detail:      detail,
-		IdentityKey: IdentityKey(EventModelReview, task, f.Commit, fmt.Sprintf("%d", f.Round))}
+		IdentityKey: IdentityKey(kernel.EventModelReview, task, f.Commit, fmt.Sprintf("%d", f.Round))}
 }
-
-// EventGateHead is one card's reading at one head — its gate decision
-// and diff — recorded when a card reaches a gate: the merge gate's
-// cards-above-bound panel reads it. Detail {"gate", "head", "decision",
-// "bound", "policy_version", "files", "insertions", "deletions"}.
-const EventGateHead = "gate_head"
 
 // GateHeadFact is that reading: the merge decision's snapshot of the card
 // as the gates judged it — the effective bound under the policy the
@@ -371,12 +337,12 @@ type GateHeadFact struct {
 
 // Event is the reading's row of repository's issue.
 func (f GateHeadFact) Event(repository string, issue int64) kernel.Event {
-	return kernel.Event{Repository: repository, TaskID: f.Task, IssueNumber: issue, Kind: EventGateHead,
-		Actor: FactoryDecider, Via: ViaFactoryd,
+	return kernel.Event{Repository: repository, TaskID: f.Task, IssueNumber: issue, Kind: kernel.EventGateHead,
+		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd,
 		Detail: map[string]any{"gate": f.Gate, "head": f.Head, "decision": f.Decision,
 			"bound": f.Bound, "policy_version": f.PolicyVersion,
 			"files": f.Files, "insertions": f.Insertions, "deletions": f.Deletions},
-		IdentityKey: IdentityKey(EventGateHead, f.Task, f.Head)}
+		IdentityKey: IdentityKey(kernel.EventGateHead, f.Task, f.Head)}
 }
 
 // PlanFilingFact is one revision's filing on a plan — a person's, a
@@ -413,19 +379,10 @@ func (f PlanFilingFact) Event(repository string, issue int64, extra map[string]a
 	if f.Key != "" {
 		id += " " + f.Key
 	}
-	return kernel.Event{Repository: repository, TaskID: f.Plan, IssueNumber: issue, Kind: EventPlanReplanned,
-		Actor: FactoryDecider, Via: ViaFactoryd, Detail: detail,
-		IdentityKey: IdentityKey(EventPlanReplanned, f.Plan, id)}
+	return kernel.Event{Repository: repository, TaskID: f.Plan, IssueNumber: issue, Kind: kernel.EventPlanReplanned,
+		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: detail,
+		IdentityKey: IdentityKey(kernel.EventPlanReplanned, f.Plan, id)}
 }
-
-// EventCut is one applied cut — the cut step's row on the cut card's own:
-// what its revision was cut into, at which session and spend, and the
-// group the cut left (GroupOf the cut card: its plan for a plan's child,
-// itself for a direct card's conversion). A pending cut step is the
-// request, not the cut: the row comes with the record of the replan that
-// applied it. Detail {"plan", "group", "revision", "into", "session",
-// "spent"}.
-const EventCut = "cut"
 
 // CutFact is that cut. Identity: the plan and the cut card; one card, cut
 // once by one replan, however often its filing runs again.
@@ -442,10 +399,10 @@ type CutFact struct {
 
 // Event is the cut's row of repository's issue.
 func (f CutFact) Event(repository string, issue int64) kernel.Event {
-	return kernel.Event{Repository: repository, TaskID: f.Card, IssueNumber: issue, Kind: EventCut,
-		Actor: FactoryDecider, Via: ViaFactoryd,
+	return kernel.Event{Repository: repository, TaskID: f.Card, IssueNumber: issue, Kind: kernel.EventCut,
+		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd,
 		Detail:      map[string]any{"plan": f.Plan, "group": f.Group, "revision": f.Revision, "into": f.Into, "session": f.Session, "spent": f.Spent},
-		IdentityKey: IdentityKey(EventCut, f.Plan, f.Card)}
+		IdentityKey: IdentityKey(kernel.EventCut, f.Plan, f.Card)}
 }
 
 // HoldIntervalFact is one production hold's end, the production_released
@@ -460,80 +417,15 @@ type HoldIntervalFact struct {
 
 // Event is the hold's end row.
 func (f HoldIntervalFact) Event() kernel.Event {
-	return kernel.Event{Repository: f.Repository, Kind: EventProductionReleased, Actor: FactoryDecider, Via: ViaFactoryd,
-		Detail:      map[string]any{"how": f.How, "held_since": rfc3339(f.HeldSince), "hours": f.Hours},
-		IdentityKey: IdentityKey(EventProductionReleased, f.Repository, rfc3339(f.HeldSince))}
+	return kernel.Event{Repository: f.Repository, Kind: kernel.EventProductionReleased, Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd,
+		Detail:      map[string]any{"how": f.How, "held_since": textutil.RFC3339(f.HeldSince), "hours": f.Hours},
+		IdentityKey: IdentityKey(kernel.EventProductionReleased, f.Repository, textutil.RFC3339(f.HeldSince))}
 }
 
 // IdentityKey is the events row's identity: the kind and the fields
 // that make its fact one fact.
 func IdentityKey(kind string, fields ...string) string {
 	return strings.Join(append([]string{kind}, fields...), " ")
-}
-
-// AppendFactOnce appends fact's step unless the task's timeline holds a
-// line of that name carrying the fact's identity, the check and the
-// write under one lock; it tells whether it wrote. One identity, one
-// line, whichever retry writes it first.
-func (tl *Timeline) AppendFactOnce(ctx context.Context, taskID, step string, fact StepFact) (bool, error) {
-	defer tl.lock(taskID)()
-	return tl.append(ctx, taskID, step, fact.detail(), func(prev []byte) bool {
-		return stepHoldsIdentity(prev, step, fact.identity())
-	})
-}
-
-// RecordFactRow writes e, a fact's events row its payload built with its
-// identity. Unlike recordEvent a failure is returned, not logged: the
-// activity that owns the fact fails on it, and its retry writes the row
-// the identity keeps single — a fact the store did not take must not be
-// lost to a log line. A Timeline without a recorder records none.
-func (tl *Timeline) RecordFactRow(ctx context.Context, e kernel.Event) error {
-	if tl == nil || tl.Events == nil {
-		return nil
-	}
-	_, err := tl.Events.Record(ctx, e)
-	return err
-}
-
-// stepHoldsIdentity tells whether the timeline holds a line of step
-// carrying every identity key with its value.
-func stepHoldsIdentity(timeline []byte, step string, identity map[string]any) bool {
-	for line := range bytes.SplitSeq(timeline, []byte("\n")) {
-		var m map[string]any
-		if json.Unmarshal(line, &m) != nil || m["step"] != step {
-			continue
-		}
-		if holdsIdentity(m, identity) {
-			return true
-		}
-	}
-	return false
-}
-
-// holdsIdentity tells whether a detail line carries every identity key
-// with its value.
-func holdsIdentity(detail, identity map[string]any) bool {
-	for k, want := range identity {
-		got, ok := detail[k]
-		if !ok || !sameJSONValue(got, want) {
-			return false
-		}
-	}
-	return true
-}
-
-// sameJSONValue tells whether two values encode the same JSON — a
-// number equal across the kinds it unmarshals back as.
-func sameJSONValue(a, b any) bool {
-	ja, err := json.Marshal(a)
-	if err != nil {
-		return false
-	}
-	jb, err := json.Marshal(b)
-	if err != nil {
-		return false
-	}
-	return bytes.Equal(ja, jb)
 }
 
 // SessionsCoverage names how far the sessions panel reaches: the
@@ -935,7 +827,7 @@ func metricMeanOverCards(ctx context.Context, db *sql.DB, repo string, w metricW
 // The card filter every card figure shares: the project's cards — no chat
 // task, no roll card (the factory's rolls count under self-deploys) — and
 // the done ones finished in the span. $2 and $3 are the span bounds.
-const cardWhere = `repository = $1 AND kind <> 'chat' AND source <> '` + SourceRoll + `'`
+const cardWhere = `repository = $1 AND kind <> 'chat' AND source <> '` + kernel.SourceRoll + `'`
 const doneCardWhere = cardWhere + ` AND status = 'done' AND finished_at >= $2 AND finished_at < $3`
 
 func doneCardWeeks(order string) string {
@@ -1275,7 +1167,7 @@ func metricCaseMoney(ctx context.Context, db *sql.DB, repo string, w metricWindo
 	const resolve = `SELECT count(*)::float8,
 		COALESCE(sum((SELECT COALESCE(sum(s.cost_eur), 0) FROM case_steps s WHERE s.case_id = c.id)
 			+ (SELECT COALESCE(sum((e.detail ->> 'amount_eur')::numeric), 0) FROM events e
-				WHERE e.task_id = c.task_id AND e.kind IN ('` + EventCardFunded + `', '` + EventCardExtended + `') AND e.detail ->> 'case_id' = c.id::text)), 0)::float8
+				WHERE e.task_id = c.task_id AND e.kind IN ('` + kernel.EventCardFunded + `', '` + kernel.EventCardExtended + `') AND e.detail ->> 'case_id' = c.id::text)), 0)::float8
 		FROM cases c WHERE c.repository = $1 AND c.status = 'resolved' AND c.resolved_at >= $2 AND c.resolved_at < $3`
 	read := func(lo, hi time.Time) (afterEUR, resolveEUR float64, has bool, err error) {
 		var n float64
@@ -1306,7 +1198,7 @@ func metricSelfDeploys(ctx context.Context, db *sql.DB, repo string, w metricWin
 // last image live (the card's merge commit is the roll), the median over
 // the window's rolls.
 func metricSelfLeadTime(ctx context.Context, db *sql.DB, repo string, w metricWindow) (Figure, error) {
-	const pair = ` FROM ` + selfRolls + ` JOIN tasks t ON t.repository = $1 AND t.source = '` + SourceRoll + `' AND t.merge_commit = r.sha
+	const pair = ` FROM ` + selfRolls + ` JOIN tasks t ON t.repository = $1 AND t.source = '` + kernel.SourceRoll + `' AND t.merge_commit = r.sha
 		JOIN ci_runs c ON c.repository = $1 AND c.commit = t.sha
 		WHERE r.live >= %s AND r.live < $3`
 	const agg = `percentile_cont(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM (r.live - c.pushed_at)) * 1000)`
@@ -1358,7 +1250,7 @@ func metricChatWork(ctx context.Context, db *sql.DB, repo string, w metricWindow
 // metricSessionTime: where the window's session time went, from the
 // session_time rows (EventSessionTime).
 func metricSessionTime(ctx context.Context, db *sql.DB, repo string, w metricWindow) (SessionTime, error) {
-	const rows = ` FROM events WHERE kind = '` + EventSessionTime + `' AND repository = $1 AND at >= $2 AND at < $3`
+	const rows = ` FROM events WHERE kind = '` + kernel.EventSessionTime + `' AND repository = $1 AND at >= $2 AND at < $3`
 	const wall = `(detail ->> 'wall_ms')::float8`
 	var checks []string
 	for _, c := range policy.CheckClasses {
@@ -1380,7 +1272,7 @@ func metricSessionTime(ctx context.Context, db *sql.DB, repo string, w metricWin
 	if err := db.QueryRowContext(ctx, `SELECT count(*), COALESCE(sum(`+wall+`), 0) / 3600000`+rows, repo, w.From, w.To).Scan(&st.Sessions, &st.WallHours); err != nil {
 		return st, err
 	}
-	const each = ` WHERE e.kind = '` + EventSessionTime + `' AND e.repository = $1 AND e.at >= $2 AND e.at < $3`
+	const each = ` WHERE e.kind = '` + kernel.EventSessionTime + `' AND e.repository = $1 AND e.at >= $2 AND e.at < $3`
 	hours := func(query string) (map[string]float64, error) {
 		rs, err := db.QueryContext(ctx, query+each+` GROUP BY 1`, repo, w.From, w.To)
 		if err != nil {
@@ -1513,12 +1405,12 @@ func metricEconPull(ctx context.Context, db *sql.DB, repo string, lo, hi time.Ti
 	rows, err := db.QueryContext(ctx, `SELECT m.at, g.lines, s.eur
 		FROM (SELECT DISTINCT ON (e.task_id) e.task_id, e.at
 			FROM events e JOIN tasks t ON t.id = e.task_id
-			WHERE e.kind = '`+EventPullRequestMerged+`' AND t.repository = $1 AND t.kind <> 'chat'
-				AND t.source <> '`+SourceRoll+`' AND e.at < $3
+			WHERE e.kind = '`+kernel.EventPullRequestMerged+`' AND t.repository = $1 AND t.kind <> 'chat'
+				AND t.source <> '`+kernel.SourceRoll+`' AND e.at < $3
 			ORDER BY e.task_id, e.at, e.id) m
 		JOIN tasks t ON t.id = m.task_id
 		LEFT JOIN LATERAL (SELECT (gh.detail ->> 'insertions')::float8 + (gh.detail ->> 'deletions')::float8 AS lines
-			FROM events gh WHERE gh.kind = '`+EventGateHead+`' AND gh.task_id = m.task_id
+			FROM events gh WHERE gh.kind = '`+kernel.EventGateHead+`' AND gh.task_id = m.task_id
 				AND gh.detail ->> 'head' = t.sha
 			ORDER BY gh.id DESC LIMIT 1) g ON true
 		LEFT JOIN LATERAL (SELECT sum(l.eur)::float8 AS eur FROM ledger l WHERE l.task_id = m.task_id) s ON true
@@ -1782,13 +1674,21 @@ func metricReviewAcceptance(ctx context.Context, db *sql.DB, repo string, w metr
 	return f, nil
 }
 
-// metricsStore is the metrics part's store: its SQL on the base's pool.
-type metricsStore struct{ *storeBase }
+// MetricsStore is the metrics part's store: its SQL on the factory's pool.
+type MetricsStore struct {
+	db *sql.DB
+	// SelfRepository is the factory's own repository (owner/name), the
+	// project whose deploys are its rolls; main sets it from the project
+	// file that lists factoryd's namespace.
+	SelfRepository string
+}
+
+func NewMetricsStore(db *sql.DB) *MetricsStore { return &MetricsStore{db: db} }
 
 // Metrics assembles the report every figure function fills one field of.
 // The factory's own project deploys by its rolls: its deploys and lead
 // time read the rolls table.
-func (s *metricsStore) ProjectMetrics(ctx context.Context, repository string, from, to time.Time) (MetricsReport, error) {
+func (s *MetricsStore) ProjectMetrics(ctx context.Context, repository string, from, to time.Time) (MetricsReport, error) {
 	db, w := s.db, newMetricWindow(from, to)
 	r := MetricsReport{Repository: repository, From: w.From, To: w.To.AddDate(0, 0, -1)}
 	// asof is the instant this report was taken, captured once at the
@@ -1903,7 +1803,7 @@ func (s *metricsStore) ProjectMetrics(ctx context.Context, repository string, fr
 // (no chat task, no roll card). A span no row covers is unknown, never
 // zero: a target-of-none panel needs evidence before it can name none.
 
-const dcCardReach = `t.repository = $1 AND t.kind <> 'chat' AND t.source <> '` + SourceRoll + `'`
+const dcCardReach = `t.repository = $1 AND t.kind <> 'chat' AND t.source <> '` + kernel.SourceRoll + `'`
 
 // metricEvidenceCount is the shape of a target-of-none panel: the count
 // of the window's offending rows over the span's evidence, unknown when
@@ -1941,7 +1841,7 @@ func metricDivideConquer(ctx context.Context, db *sql.DB, repo string, w metricW
 	var covered sql.NullTime
 	if err := db.QueryRowContext(ctx,
 		`SELECT min(e.at) FROM events e JOIN tasks t ON t.id = e.task_id WHERE `+dcCardReach+` AND e.identity_key IS NOT NULL AND e.kind = ANY($2)`,
-		repo, []string{EventGateHead, EventSessionStarted, EventSessionEnd, EventModelReview}).Scan(&covered); err != nil {
+		repo, []string{kernel.EventGateHead, kernel.EventSessionStarted, kernel.EventSessionEnd, kernel.EventModelReview}).Scan(&covered); err != nil {
 		return d, err
 	}
 	if covered.Valid {
@@ -2227,7 +2127,7 @@ func metricDivideReviews(ctx context.Context, db *sql.DB, repo string, w metricW
 // the detail: only the identity tells it from the revision's, and it is
 // neither the revision's applied replan nor its evidence.
 func dcRevisionIdentity(a string) string {
-	return a + `.identity_key = ('` + EventPlanReplanned + ` ' || ` + a + `.task_id || ' ' || (` + a + `.detail->>'revision'))`
+	return a + `.identity_key = ('` + kernel.EventPlanReplanned + ` ' || ` + a + `.task_id || ' ' || (` + a + `.detail->>'revision'))`
 }
 
 // dcLegacyFiling keeps a plan_replanned row of the identity contract's
@@ -2514,7 +2414,7 @@ func metricDivideReplans(ctx context.Context, db *sql.DB, repo string, w metricW
 	transitions := func(cutoff string) string {
 		return `SELECT DISTINCT ON (e.task_id, e.detail->>'revision') e.at,
 				COALESCE((
-					SELECT CASE WHEN k.detail->>'origin' IN ('` + ReplanPerson + `', '` + ReplanCut + `', '` + ReplanRound + `')
+					SELECT CASE WHEN k.detail->>'origin' IN ('` + kernel.ReplanPerson + `', '` + kernel.ReplanCut + `', '` + kernel.ReplanRound + `')
 						THEN k.detail->>'origin' ELSE 'unknown' END
 					FROM events k
 					WHERE k.task_id = e.task_id AND k.repository = e.repository AND k.kind = 'plan_replanned'
@@ -2522,7 +2422,7 @@ func metricDivideReplans(ctx context.Context, db *sql.DB, repo string, w metricW
 						AND k.detail->>'revision' = e.detail->>'revision' AND k.at < ` + cutoff + `
 					ORDER BY k.at, k.id LIMIT 1
 				),
-				CASE WHEN e.detail->>'origin' IN ('` + ReplanPerson + `', '` + ReplanCut + `', '` + ReplanRound + `')
+				CASE WHEN e.detail->>'origin' IN ('` + kernel.ReplanPerson + `', '` + kernel.ReplanCut + `', '` + kernel.ReplanRound + `')
 					THEN e.detail->>'origin' ELSE 'unknown' END) AS name
 			FROM events e JOIN tasks t ON t.id = e.task_id
 			WHERE ` + dcCardReach + ` AND e.repository = $1 AND e.kind = 'plan_replanned' AND e.detail->>'card' IS NULL
@@ -2587,7 +2487,7 @@ func figureInHours(f Figure) Figure {
 // metricDivideGroupHours — panel 7: how long a group stayed open, the
 // mean milliseconds over the groups whose first plan_closed row lands
 // in the span. A group opens at its first actual child merge, the
-// opening OpenGroups reads (groupOpenings), and closes at its first
+// opening OpenGroups reads (GroupOpenings), and closes at its first
 // closure, so
 // duplicate merge or closure rows move nothing and a group opened
 // before the span counts its whole wait, never clipped to the span's
@@ -2598,7 +2498,7 @@ func figureInHours(f Figure) Figure {
 func metricDivideGroupHours(ctx context.Context, db *sql.DB, repo string, w metricWindow) (Figure, Figure, GroupHoursCoverage, error) {
 	// starts: each plan's first opening, OpenGroups' own contract;
 	// closed: each plan's first plan_closed row below the spark's end
-	const ctes = `WITH starts AS (` + groupOpenings + `), closed AS (
+	const ctes = `WITH starts AS (` + kernel.GroupOpenings + `), closed AS (
 			SELECT pc.task_id AS plan, min(pc.at) AS closed_at
 			FROM events pc JOIN tasks t ON t.id = pc.task_id
 			WHERE ` + dcCardReach + ` AND pc.kind = 'plan_closed' AND pc.at < $3
@@ -2643,7 +2543,7 @@ func metricDivideGroupHours(ctx context.Context, db *sql.DB, repo string, w metr
 	}
 	// open at the report: an opening the project holds and no closure
 	// ever closed, whatever window its closure would have landed in
-	if err := db.QueryRowContext(ctx, `SELECT count(*)::int FROM (`+groupOpenings+`) s
+	if err := db.QueryRowContext(ctx, `SELECT count(*)::int FROM (`+kernel.GroupOpenings+`) s
 		WHERE s.repository = $1 AND NOT EXISTS (SELECT 1 FROM events pc WHERE pc.task_id = s.plan AND pc.kind = 'plan_closed')`,
 		repo).Scan(&cov.Open); err != nil {
 		return ms, Figure{}, GroupHoursCoverage{}, err

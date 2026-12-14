@@ -6,6 +6,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 )
 
 // Panel 1, over the scripted Figures port and a real PostgreSQL store. A card that
@@ -43,8 +44,8 @@ func TestDivideConquerLineBounds(t *testing.T) {
 	accReading(t, s, "t-ok", "sf/code", "h4", 600, 100, 20, 53, accDay(8))
 	// a reading that measures nothing: no bound
 	card("t-nobound", 54)
-	accRecord(t, s, kernel.Event{Repository: "sf/code", TaskID: "t-nobound", IssueNumber: 54, Kind: factoryd.EventGateHead,
-		Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, IdentityKey: "gate_head t-nobound h5",
+	accRecord(t, s, kernel.Event{Repository: "sf/code", TaskID: "t-nobound", IssueNumber: 54, Kind: kernel.EventGateHead,
+		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, IdentityKey: "gate_head t-nobound h5",
 		Detail: map[string]any{"gate": factoryd.GateMerge, "head": "h5", "insertions": 400, "deletions": 50}}, accDay(4))
 	// outside the window: the day before it crossed (the previous span's),
 	// and one at its exclusive end
@@ -53,7 +54,7 @@ func TestDivideConquerLineBounds(t *testing.T) {
 	card("t-late", 58)
 	accReading(t, s, "t-late", "sf/code", "h9", 300, 400, 50, 58, accDay(14))
 	// another gate's reading of the crossed card, and another repository's
-	accRecord(t, s, factoryd.GateHeadFact{Task: "t-esc", Head: "h10", Gate: factoryd.GateReview, Decision: "auto", Bound: 300, PolicyVersion: 7, Files: 9, Insertions: 400, Deletions: 50}.Event("sf/code", 51), accDay(3))
+	accRecord(t, s, metrics.GateHeadFact{Task: "t-esc", Head: "h10", Gate: factoryd.GateReview, Decision: "auto", Bound: 300, PolicyVersion: 7, Files: 9, Insertions: 400, Deletions: 50}.Event("sf/code", 51), accDay(3))
 	accCard(t, s, "t-afar", "sf/other", "", 59)
 	accReading(t, s, "t-afar", "sf/other", "o1", 300, 400, 50, 59, accDay(4))
 
@@ -63,7 +64,7 @@ func TestDivideConquerLineBounds(t *testing.T) {
 	// review-gate h10 add none); h5 has no bound, so 4 measure; only t-esc
 	// crosses (301 and 350 over 300; h3 reads exactly 300, h4 120 under 600)
 	same(t, "gate_above_bound", dc.GateAboveBound, accFig(1, 1, [7]float64{0, 0, 0, 0, 1, 1, 0}))
-	same(t, "gate_bound_coverage", dc.GateBoundCoverage, factoryd.GateBoundCoverage{
+	same(t, "gate_bound_coverage", dc.GateBoundCoverage, metrics.GateBoundCoverage{
 		Readings: 5, Measured: 4, MissingBound: 1})
 	holds(t, panel(t, rig.page(), name), []string{
 		">1 · target 0<",
@@ -146,8 +147,8 @@ func TestDivideConquerSessions(t *testing.T) {
 	// average (3+2+1)/3 = 2.
 	wantPerCard := accFig(1.75, 4, [7]float64{0, 0, 0, 4, 0, 1, 2})
 	same(t, "sessions_per_card", dc.SessionsPerCard, wantPerCard)
-	same(t, "sessions_coverage", dc.SessionsCoverage, factoryd.SessionsCoverage{Cards: 4})
-	same(t, "session_ends", dc.SessionEnds, []factoryd.NamedCount{{Name: "pushed", Count: 2}, {Name: "wall_clock", Count: 1}})
+	same(t, "sessions_coverage", dc.SessionsCoverage, metrics.SessionsCoverage{Cards: 4})
+	same(t, "session_ends", dc.SessionEnds, []metrics.NamedCount{{Name: "pushed", Count: 2}, {Name: "wall_clock", Count: 1}})
 	holds(t, rig.page(), []string{
 		"pushed 2 · wall_clock 1",
 		"4 cards",
@@ -166,5 +167,5 @@ func TestDivideConquerSessions(t *testing.T) {
 	dc = rig.report()
 	same(t, "sessions_per_card after the reattachment", dc.SessionsPerCard, wantPerCard)
 	same(t, "session_ends after the reattachment", dc.SessionEnds,
-		[]factoryd.NamedCount{{Name: "pushed", Count: 2}, {Name: "wall_clock", Count: 1}})
+		[]metrics.NamedCount{{Name: "pushed", Count: 2}, {Name: "wall_clock", Count: 1}})
 }

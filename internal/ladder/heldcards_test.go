@@ -41,7 +41,7 @@ func (w *world) heldCard(source, ask string, choices []factoryd.QuestionChoice) 
 func TestMainStillRedIsClosedByRung2OnlyOnceItsPauseIsGone(t *testing.T) {
 	w := newWorld(t)
 	ctx := t.Context()
-	card, c := w.heldCard(factoryd.SourceStillRed, "main is still red at abcdef1 after the revert #12 merged: a person decides.",
+	card, c := w.heldCard(kernel.SourceStillRed, "main is still red at abcdef1 after the revert #12 merged: a person decides.",
 		[]factoryd.QuestionChoice{{Value: factoryd.AnswerClose, Label: "Fixed, close"}})
 	if c.Kind != factoryd.CaseRedMain {
 		t.Fatalf("the case = %s, want a red main", c.Kind)
@@ -49,7 +49,7 @@ func TestMainStillRedIsClosedByRung2OnlyOnceItsPauseIsGone(t *testing.T) {
 	if _, err := w.pg.PauseQueue(ctx, factoryd.QueuePause{Project: demoRepo, RunID: 5, SHA: "abcdef1234", Since: time.Now(), FixTask: card.ID}); err != nil {
 		t.Fatal(err)
 	}
-	act := factoryd.ActInput{TaskID: card.ID, CaseID: c.ID, By: factoryd.ChatUser, Via: factoryd.ViaChat, Rung: 2, Res: factoryd.Resolution{Action: factoryd.ActClose, Note: "Fixed, close"}}
+	act := factoryd.ActInput{TaskID: card.ID, CaseID: c.ID, By: factoryd.ChatUser, Via: kernel.ViaChat, Rung: 2, Res: factoryd.Resolution{Action: factoryd.ActClose, Note: "Fixed, close"}}
 	_, err := w.r.Act(ctx, act)
 	if err == nil || !strings.Contains(err.Error(), "main of "+demoRepo+" is red and its merge queue paused on it: hand the case up (`hand_up`) with `close` as the recommendation") {
 		t.Fatalf("rung 2's close with the pause standing = %v, want the refusal naming the hand-up", err)
@@ -85,9 +85,9 @@ func TestADeployNowResolvesTheHeldProductionCardWithNoIssue(t *testing.T) {
 		asked = append(asked, repository+" "+by+" "+via)
 		return "9d9d9d9", nil
 	}
-	card, c := w.heldCard(factoryd.SourceProductionHeld, "Deploys of demo-app to production wait for an open plan. How should they go on?",
+	card, c := w.heldCard(kernel.SourceProductionHeld, "Deploys of demo-app to production wait for an open plan. How should they go on?",
 		[]factoryd.QuestionChoice{{Value: factoryd.ActDeployNow, Label: "Deploy anyway"}})
-	if _, err := w.r.Act(ctx, factoryd.ActInput{TaskID: card.ID, CaseID: c.ID, By: factoryd.ChatUser, Via: factoryd.ViaChat, Rung: 2,
+	if _, err := w.r.Act(ctx, factoryd.ActInput{TaskID: card.ID, CaseID: c.ID, By: factoryd.ChatUser, Via: kernel.ViaChat, Rung: 2,
 		Res: factoryd.Resolution{Action: factoryd.ActDeployNow, Note: "Deploy anyway"}}); err != nil {
 		t.Fatalf("rung 2's deploy_now: %v", err)
 	}
@@ -108,7 +108,7 @@ func TestAHeldCardFilesItsIssueOnlyWhenItFacesTheHuman(t *testing.T) {
 	w := newWorld(t)
 	ctx := t.Context()
 	w.repo()
-	card, c := w.heldCard(factoryd.SourceStillRed, "main is still red at abcdef1 after the revert #12 merged: a person decides.",
+	card, c := w.heldCard(kernel.SourceStillRed, "main is still red at abcdef1 after the revert #12 merged: a person decides.",
 		[]factoryd.QuestionChoice{{Value: factoryd.AnswerClose, Label: "Fixed, close"}})
 	if _, err := w.r.HandUpRung2(ctx, card.ID, c.ID, "the revert merged and main's run 5 is red at abcdef1",
 		factoryd.RungTwoRecommendation{Action: factoryd.ActClose, Grounds: "fix main, then close"}, nil); err != nil {
@@ -125,7 +125,7 @@ func TestAHeldCardFilesItsIssueOnlyWhenItFacesTheHuman(t *testing.T) {
 	if got := w.caseByID(c.ID); got.Status != factoryd.CaseAtHuman {
 		t.Fatalf("the case = %s, want it at the human", got.Status)
 	}
-	asks := w.rows(card.ID, factoryd.EventQuestionAsked)
+	asks := w.rows(card.ID, kernel.EventQuestionAsked)
 	if len(asks) != 2 || asks[0].Detail["held"] != nil || asks[0].IssueNumber != faced.IssueNumber || asks[1].Detail["held"] != true {
 		t.Fatalf("asks = %+v, want the face's row, unheld, on the issue, and the held row before it", asks)
 	}
@@ -136,14 +136,14 @@ func TestAHeldCardFilesItsIssueOnlyWhenItFacesTheHuman(t *testing.T) {
 func TestOnlyAHumanHandsAHeldRoutineCardToAnAgent(t *testing.T) {
 	w := newWorld(t)
 	ctx := t.Context()
-	card, c := w.heldCard(factoryd.SourceRoutine, "Weekly docs: bump the pins?",
+	card, c := w.heldCard(kernel.SourceRoutine, "Weekly docs: bump the pins?",
 		[]factoryd.QuestionChoice{{Value: factoryd.AnswerGo, Label: "Have the factory do it"}, {Value: factoryd.AnswerClose, Label: "Done"}})
-	_, err := w.r.Act(ctx, factoryd.ActInput{TaskID: card.ID, CaseID: c.ID, By: factoryd.ChatUser, Via: factoryd.ViaChat, Rung: 2,
+	_, err := w.r.Act(ctx, factoryd.ActInput{TaskID: card.ID, CaseID: c.ID, By: factoryd.ChatUser, Via: kernel.ViaChat, Rung: 2,
 		Res: factoryd.Resolution{Action: factoryd.AnswerGo, Note: "Have the factory do it"}})
 	if err == nil || !strings.Contains(err.Error(), "only a human hands it to an agent: hand the case up (`hand_up`) with `go` as the recommendation") {
 		t.Fatalf("rung 2's go = %v, want the refusal naming the hand-up", err)
 	}
-	if _, err := w.r.Act(ctx, factoryd.ActInput{TaskID: card.ID, CaseID: c.ID, By: "sebastian", Via: factoryd.ViaConsole, Rung: 3,
+	if _, err := w.r.Act(ctx, factoryd.ActInput{TaskID: card.ID, CaseID: c.ID, By: "sebastian", Via: kernel.ViaConsole, Rung: 3,
 		Res: factoryd.Resolution{Action: factoryd.AnswerGo, Note: "Have the factory do it"}}); err != nil {
 		t.Fatalf("the human's go: %v", err)
 	}

@@ -142,7 +142,7 @@ type runnerBase struct {
 	*gates
 	*ladder
 	*messenger
-	*metrics
+	*metricsRun
 	*planning
 	*proofs
 	*roll
@@ -332,7 +332,7 @@ type forgeRun struct{ *runnerBase }
 type gates struct{ *runnerBase }
 type ladder struct{ *runnerBase }
 type messenger struct{ *runnerBase }
-type metrics struct{ *runnerBase }
+type metricsRun struct{ *runnerBase }
 type planning struct{ *runnerBase }
 type proofs struct{ *runnerBase }
 type roll struct{ *runnerBase }
@@ -349,7 +349,7 @@ func assemble(b *runnerBase) *Runner {
 	b.gates = &gates{b}
 	b.ladder = &ladder{b}
 	b.messenger = &messenger{b}
-	b.metrics = &metrics{b}
+	b.metricsRun = &metricsRun{b}
 	b.planning = &planning{b}
 	b.proofs = &proofs{b}
 	b.roll = &roll{b}
@@ -1385,8 +1385,8 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 		if err != nil {
 			log.Printf("task %s: record event: %v", t.ID, err)
 		} else if r.cfg.Bus != nil {
-			r.cfg.Bus.Publish(kernel.Event{At: kept.Time, Repository: t.Repository, TaskID: t.ID, IssueNumber: t.IssueNumber, Kind: EventSessionStep,
-				Actor: FactoryDecider, Via: ViaFactoryd, Detail: map[string]any{"session": s.id, "step": kept}})
+			r.cfg.Bus.Publish(kernel.Event{At: kept.Time, Repository: t.Repository, TaskID: t.ID, IssueNumber: t.IssueNumber, Kind: kernel.EventSessionStep,
+				Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: map[string]any{"session": s.id, "step": kept}})
 		}
 		if env.Event.Kind == harness.EventThinking {
 			return nil, false
@@ -1397,7 +1397,7 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 		case harness.EventFinished:
 			out.agentText, _ = env.Event.Detail["summary"].(string)
 		case harness.EventCompacted:
-			r.timeline.recordEvent(ctx, t.ID, EventCompacted, map[string]any{"session": s.id})
+			r.timeline.recordEvent(ctx, t.ID, kernel.EventCompacted, map[string]any{"session": s.id})
 		}
 		events++
 		return env.Event, false
@@ -2125,7 +2125,7 @@ func sizeBounded(t kernel.Task, s sessionSpec) bool {
 // smaller cards: a plan's card or its successor goes back to its plan, a
 // direct card only where its project's process has a plan track.
 func cuttable(t kernel.Task, s sessionSpec) bool {
-	return sizeBounded(t, s) && (IsPlanCard(t) || s.planTrack)
+	return sizeBounded(t, s) && (kernel.IsPlanCard(t) || s.planTrack)
 }
 
 // closeOffered: the check-in may close the session's card, because the run
@@ -2603,7 +2603,7 @@ const cheapAttemptCap = 8 * time.Minute
 // stronger rung or a class's session_model, and starts on the frontier
 // floor (budget.session_floor_frontier_eur).
 func (r *session) frontier(model string) bool {
-	return aliasOf(model) != aliasOf(r.cfg.Models.Start)
+	return policy.AliasOf(model) != policy.AliasOf(r.cfg.Models.Start)
 }
 
 // canClimb: the session runs on the ladder's start and a stronger rung
@@ -2620,21 +2620,21 @@ func (r *session) canClimb(s sessionSpec) bool {
 // record and the events table keep the switch.
 func (r *session) switchModel(ctx context.Context, t kernel.Task, s *sessionSpec, ns, pod string, sup *Supervisor, trip *Trip, d Decision) error {
 	from, to := s.model, r.cfg.Models.Stronger
-	if err := r.store.SetTaskModelAlias(ctx, t.ID, aliasOf(to)); err != nil {
+	if err := r.store.SetTaskModelAlias(ctx, t.ID, policy.AliasOf(to)); err != nil {
 		return err
 	}
-	text := fmt.Sprintf("factoryd: this session continues on the stronger model, %s: %s. Carry on from where you are.", aliasOf(to), d.Reason)
+	text := fmt.Sprintf("factoryd: this session continues on the stronger model, %s: %s. Carry on from where you are.", policy.AliasOf(to), d.Reason)
 	if err := r.postWorker(ctx, ns, pod, s.messageToken, "/message", map[string]string{"step": "supervisor-guidance", "text": text, "model": to}); err != nil {
-		if undo := r.store.SetTaskModelAlias(ctx, t.ID, aliasOf(from)); undo != nil {
+		if undo := r.store.SetTaskModelAlias(ctx, t.ID, policy.AliasOf(from)); undo != nil {
 			log.Printf("task %s: restore the session's alias: %v", t.ID, undo)
 		}
 		return err
 	}
 	s.model = to
 	minutes := time.Since(sup.started).Minutes()
-	detail := map[string]any{"session": s.id, "from": aliasOf(from), "to": aliasOf(to), "trip": string(trip.Kind), "reason": d.Reason, "minutes": math.Round(minutes*10) / 10}
+	detail := map[string]any{"session": s.id, "from": policy.AliasOf(from), "to": policy.AliasOf(to), "trip": string(trip.Kind), "reason": d.Reason, "minutes": math.Round(minutes*10) / 10}
 	r.record(ctx, t.ID, "model_switched", detail)
-	r.timeline.recordEvent(ctx, t.ID, EventModelSwitched, detail)
+	r.timeline.recordEvent(ctx, t.ID, kernel.EventModelSwitched, detail)
 	return nil
 }
 
@@ -3908,7 +3908,7 @@ func (r *session) RecordCommissioned(ctx context.Context) error {
 	}
 	for _, c := range cs {
 		r.record(ctx, c.TaskID, "commissioned", map[string]any{"resource": c.ID, "server_type": c.ServerType,
-			"started": rfc3339(c.Requested), "live": rfc3339(c.Live)})
+			"started": textutil.RFC3339(c.Requested), "live": textutil.RFC3339(c.Live)})
 	}
 	return nil
 }

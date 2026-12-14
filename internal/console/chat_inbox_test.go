@@ -19,7 +19,7 @@ import (
 // failedPoke is the inbox's row of card id, issue n, failed on its
 // checks, as the Poker writes it.
 func failedPoke(id string, n int64) factoryd.ChatMessage {
-	m, _ := factoryd.PokeOf(kernel.Event{Kind: factoryd.EventTaskEnded, TaskID: id, Detail: map[string]any{"state": "failed", "reason": "checks: the checks failed on c1."}},
+	m, _ := factoryd.PokeOf(kernel.Event{Kind: kernel.EventTaskEnded, TaskID: id, Detail: map[string]any{"state": "failed", "reason": "checks: the checks failed on c1."}},
 		kernel.Task{ID: id, Kind: "agent", IssueNumber: n}, kernel.Task{})
 	return m
 }
@@ -167,10 +167,10 @@ func TestChatInboxChoicePokeStandsUntilItsCardMovesOn(t *testing.T) {
 		reason string
 	}{
 		{"a press of Not now", nil, 0, "answered by sebastian · 09:50"},
-		{"a retry from the drawer", moved(factoryd.EventCardRetried, "sebastian", 10), 0, "moved on by sebastian · 09:40"},
-		{"a close", moved(factoryd.EventCardClosed, "sebastian", 15), 0, "answered by sebastian · 09:45"},
-		{"a status change", moved(factoryd.EventTaskStatus, factoryd.FactoryDecider, 20), 0, "moved on · 09:50"},
-		{"the task's end", moved(factoryd.EventTaskEnded, factoryd.FactoryDecider, 25), 0, "moved on · 09:55"},
+		{"a retry from the drawer", moved(kernel.EventCardRetried, "sebastian", 10), 0, "moved on by sebastian · 09:40"},
+		{"a close", moved(kernel.EventCardClosed, "sebastian", 15), 0, "answered by sebastian · 09:45"},
+		{"a status change", moved(kernel.EventTaskStatus, kernel.FactoryDecider, 20), 0, "moved on · 09:50"},
+		{"the task's end", moved(kernel.EventTaskEnded, kernel.FactoryDecider, 25), 0, "moved on · 09:55"},
 		{"the parent's end", nil, 28, "moved on · 09:58"},
 	} {
 		r, chat, g := newChatRig(t)
@@ -192,10 +192,10 @@ func TestChatInboxChoicePokeStandsUntilItsCardMovesOn(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		record(kernel.Event{Kind: factoryd.EventTaskStatus, Actor: factoryd.FactoryDecider, At: at})
-		record(kernel.Event{Kind: factoryd.EventTaskEnded, Actor: factoryd.FactoryDecider, At: at})
+		record(kernel.Event{Kind: kernel.EventTaskStatus, Actor: kernel.FactoryDecider, At: at})
+		record(kernel.Event{Kind: kernel.EventTaskEnded, Actor: kernel.FactoryDecider, At: at})
 		ids := inboxRows(t, chat, "sebastian", poke("#21 started.", "t-f"), failedPoke("t-f", 21))
-		record(kernel.Event{Kind: factoryd.EventCardCommented, Actor: "sebastian", At: at.Add(5 * time.Minute)})
+		record(kernel.Event{Kind: kernel.EventCardCommented, Actor: "sebastian", At: at.Add(5 * time.Minute)})
 		inbox, err := chat.EnsureInbox(ctx, "sf/code", "sebastian")
 		if err != nil {
 			t.Fatal(err)
@@ -256,7 +256,7 @@ func TestChoiceSettleTakesTheParentsEnd(t *testing.T) {
 	born := time.Date(2026, 11, 9, 20, 0, 0, 0, time.UTC)
 	m := failedPoke("t-f", 21)
 	m.At = born
-	moved := []kernel.Event{{ID: 7, Kind: factoryd.EventCardRetried, Actor: "anna", At: born.Add(10 * time.Minute)}}
+	moved := []kernel.Event{{ID: 7, Kind: kernel.EventCardRetried, Actor: "anna", At: born.Add(10 * time.Minute)}}
 	for _, c := range []struct {
 		name    string
 		pressed time.Duration // after the row's birth, 0: no press
@@ -401,8 +401,8 @@ func TestChatInboxNamesSettledReasons(t *testing.T) {
 	ids := inboxRows(t, chat, "sebastian",
 		escalation("#13 needs you: Use a replica?", "t-e"),
 		escalation("#11 needs you: rebase?", "t-r"))
-	if _, err := r.events.Record(t.Context(), kernel.Event{Repository: "sf/code", TaskID: "t-e", Kind: factoryd.EventQuestionAnswered,
-		Actor: "sebastian", Via: factoryd.ViaButton, At: at.Add(time.Hour)}); err != nil {
+	if _, err := r.events.Record(t.Context(), kernel.Event{Repository: "sf/code", TaskID: "t-e", Kind: kernel.EventQuestionAnswered,
+		Actor: "sebastian", Via: kernel.ViaButton, At: at.Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	out := reads(t, r, g, "inbox", `{}`)
@@ -422,11 +422,11 @@ func TestChatAskFactsReadAnEndedCardsNewestRows(t *testing.T) {
 	asks := map[string]string{"issue_open_after_end": "This card ended, and its issue is still open. Close the issue?", "checkin_cut": "This card's last session went unjudged because its check ended early."}
 	for i, flag := range []string{"issue_open_after_end", "checkin_cut"} {
 		question := asks[flag]
-		if _, err := r.events.Record(t.Context(), kernel.Event{Repository: "sf/code", TaskID: "t-d", Kind: factoryd.EventQuestionAsked, Actor: factoryd.FactoryDecider,
-			Via: factoryd.ViaFactoryd, At: at, Detail: map[string]any{"question": question, "case_id": float64(21 + i), "case_kind": string(factoryd.CaseMonitorFlag), "flag": flag}}); err != nil {
+		if _, err := r.events.Record(t.Context(), kernel.Event{Repository: "sf/code", TaskID: "t-d", Kind: kernel.EventQuestionAsked, Actor: kernel.FactoryDecider,
+			Via: kernel.ViaFactoryd, At: at, Detail: map[string]any{"question": question, "case_id": float64(21 + i), "case_kind": string(factoryd.CaseMonitorFlag), "flag": flag}}); err != nil {
 			t.Fatal(err)
 		}
-		rows = append(rows, factoryd.ChatMessage{Kind: factoryd.MessageEscalation, BirthKind: factoryd.EventQuestionAsked, TaskID: "t-d", At: at.Add(time.Second),
+		rows = append(rows, factoryd.ChatMessage{Kind: factoryd.MessageEscalation, BirthKind: kernel.EventQuestionAsked, TaskID: "t-d", At: at.Add(time.Second),
 			Content: "#17 needs you: " + question})
 	}
 	statuses, events, _ := askFacts(t.Context(), r.c, []string{"t-d"}, nil)

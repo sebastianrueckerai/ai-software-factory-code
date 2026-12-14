@@ -36,9 +36,9 @@ func verdictRig(r *rig) {
 		{Task: kernel.Task{ID: "t-plan", Kind: "agent", Status: "done", Process: "spec", Objective: "Shortener",
 			Repository: "sf/code", IssueNumber: 3, Track: policy.TrackPlan}},
 		{Task: kernel.Task{ID: "t-found", Kind: "agent", Status: "done", Repository: "sf/code", IssueNumber: 4,
-			Parent: "t-plan", Source: factoryd.SourcePlan, PlanKey: "foundation"}},
+			Parent: "t-plan", Source: kernel.SourcePlan, PlanKey: "foundation"}},
 		{Task: kernel.Task{ID: "t-int", Kind: "agent", Status: "done", Repository: "sf/code", IssueNumber: 5,
-			Parent: "t-plan", Source: factoryd.SourcePlan, PlanKey: "integration"}},
+			Parent: "t-plan", Source: kernel.SourcePlan, PlanKey: "integration"}},
 	}
 	r.tasks.plans = map[string][]factoryd.PlanRevision{"t-plan": {{TaskID: "t-plan", Revision: 1, Plan: plan, SHA256: "sha-1"}}}
 	r.tasks.criteria = map[string][]factoryd.CriterionVerdict{"t-int": {
@@ -54,7 +54,7 @@ func verdictRig(r *rig) {
 // gateRanOnMain records a run of plan's criteria gate at main's head for
 // the plan as mark names it, so the rows on card task judge main.
 func gateRanOnMain(r *rig, plan, task, mark string) {
-	r.events.rows = append(r.events.rows, kernel.Event{TaskID: plan, Repository: "sf/code", Kind: factoryd.EventCriteriaGateRun, At: time.Now(),
+	r.events.rows = append(r.events.rows, kernel.Event{TaskID: plan, Repository: "sf/code", Kind: kernel.EventCriteriaGateRun, At: time.Now(),
 		Detail: map[string]any{"task": task, "pr": 0, "cards": mark, "outcome": "ran"}})
 }
 
@@ -219,7 +219,7 @@ func TestCriteriaGapWaiveAndGrant(t *testing.T) {
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "The plan holds no criterion c9") {
 		t.Fatalf("an unknown criterion's waiver = %d %q", rec.Code, rec.Body.String())
 	}
-	a := actor{s: s, via: factoryd.ViaButton}
+	a := actor{s: s, via: kernel.ViaButton}
 	const (
 		met    = "This request records no Met for one criterion. Confirm the delivered cards with your evidence, which meets every open criterion, or waive this criterion with your reason."
 		notMet = "This request records no Not met for one criterion. Grant one more bounded card for the open criteria, or waive this criterion with your reason."
@@ -312,9 +312,9 @@ func TestCriteriaRerunDeliveredFollowsACutCardToItsSuccessor(t *testing.T) {
 	r := newRig(t)
 	verdictRig(r)
 	cut := factoryd.BoardTask{Task: kernel.Task{ID: "t-cut-card", Kind: "agent", Repository: "sf/code", Status: "closed",
-		Parent: "t-plan", Source: factoryd.SourcePlan, PlanKey: "cut"}}
+		Parent: "t-plan", Source: kernel.SourcePlan, PlanKey: "cut"}}
 	succ := factoryd.BoardTask{Task: kernel.Task{ID: factoryd.SuccessorID(cut.ID), Kind: "agent", Repository: "sf/code", Status: "merged",
-		Parent: "t-plan", Source: factoryd.SourceSuccessor, PlanKey: "cut"}}
+		Parent: "t-plan", Source: kernel.SourceSuccessor, PlanKey: "cut"}}
 	r.tasks.mu.Lock()
 	r.tasks.tasks = append(r.tasks.tasks, cut, succ)
 	r.tasks.mu.Unlock()
@@ -378,7 +378,7 @@ func TestCriteriaRerunConfirmsOverAClosedCard(t *testing.T) {
 	verdictRig(r)
 	r.approvals.rows[len(r.approvals.rows)-1].Kind = factoryd.ApprovalCriteriaRerun
 	closed := factoryd.BoardTask{Task: kernel.Task{ID: "t-cut-card", Kind: "agent", Repository: "sf/code", Status: "closed",
-		Parent: "t-plan", Source: factoryd.SourcePlan, PlanKey: "cut"}}
+		Parent: "t-plan", Source: kernel.SourcePlan, PlanKey: "cut"}}
 	r.tasks.mu.Lock()
 	r.tasks.tasks = append(r.tasks.tasks, closed)
 	r.tasks.mu.Unlock()
@@ -523,7 +523,7 @@ func TestCriteriaGapWaiveOfAMetOneRefuses(t *testing.T) {
 func decided(r *rig) []string {
 	var out []string
 	for _, e := range r.events.all() {
-		if e.Kind == factoryd.EventCriterionDecided {
+		if e.Kind == kernel.EventCriterionDecided {
 			out = append(out, fmt.Sprintf("%s #%d %v", e.TaskID, e.IssueNumber, e.Detail))
 		}
 	}
@@ -564,9 +564,9 @@ func humanBoard() labScene {
 			{Task: kernel.Task{ID: "t-plan", Kind: "agent", Status: "done", Process: "spec", Objective: "Sizes and doors",
 				Repository: "sf/code", IssueNumber: 3}},
 			{Task: kernel.Task{ID: "t-sizes", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 6, PRNumber: 13,
-				Parent: "t-plan", Source: factoryd.SourcePlan, PlanKey: "sizes"}},
+				Parent: "t-plan", Source: kernel.SourcePlan, PlanKey: "sizes"}},
 			{Task: kernel.Task{ID: "t-int", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 5, PRNumber: 12,
-				Parent: "t-plan", Source: factoryd.SourcePlan, PlanKey: "integration"}},
+				Parent: "t-plan", Source: kernel.SourcePlan, PlanKey: "integration"}},
 		},
 		plans: map[string][]factoryd.PlanRevision{"t-plan": {{TaskID: "t-plan", Revision: 1, Plan: plan, SHA256: "sha-1"}}},
 		criteria: map[string][]factoryd.CriterionVerdict{"t-int": {
@@ -627,7 +627,7 @@ func TestTheHumanRowsPresses(t *testing.T) {
 	press := func(t *testing.T, r *rig, id int64, cid, verb, reason string) (string, error) {
 		t.Helper()
 		_, s := r.loggedIn(t)
-		return r.c.doDecide(t.Context(), actor{s: s, via: factoryd.ViaButton}, id, cid, verb, reason)
+		return r.c.doDecide(t.Context(), actor{s: s, via: kernel.ViaButton}, id, cid, verb, reason)
 	}
 	pressed := func(t *testing.T, r *rig, id int64, cid, verb, reason, want string) {
 		t.Helper()
@@ -794,7 +794,7 @@ func TestTheHumanRowsPresses(t *testing.T) {
 		t.Helper()
 		_, s := r.loggedIn(t)
 		r.fg.calls = nil
-		if note, err := r.c.doApprove(t.Context(), actor{s: s, via: factoryd.ViaButton}, 31); err != nil || note != "Approved pull request #12; factoryd merges it." {
+		if note, err := r.c.doApprove(t.Context(), actor{s: s, via: kernel.ViaButton}, 31); err != nil || note != "Approved pull request #12; factoryd merges it." {
 			t.Fatalf("approve = %q, %v", note, err)
 		}
 		if !slices.Contains(r.fg.calls, "SIGNAL approved t-int #12 by sebastian") {

@@ -98,7 +98,7 @@ const doorClaim = "The door stays shut until a key that fits turns the lock"
 func TestARoundProposesClaimsWithoutCode(t *testing.T) {
 	r := planRig(t, holdoutCriteriaPlan())
 	ctx := context.Background()
-	if err := r.pg.CreateTask(ctx, kernel.Task{ID: "r1", Kind: "agent", Track: "direct", Status: "done", Repository: r.repo, Source: factoryd.SourceRevert, IssueNumber: 5000 + r.n,
+	if err := r.pg.CreateTask(ctx, kernel.Task{ID: "r1", Kind: "agent", Track: "direct", Status: "done", Repository: r.repo, Source: kernel.SourceRevert, IssueNumber: 5000 + r.n,
 		Objective: "the slug broke on BAD000\nsecond line"}); err != nil {
 		t.Fatal(err)
 	}

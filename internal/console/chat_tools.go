@@ -2597,7 +2597,7 @@ func (t *turn) requestImage(in toolInput) (string, error) {
 	what := fmt.Sprintf("The ask joined tool card #%d %s %q, which no session has started.", card.IssueNumber, card.ID, factoryd.CardTitle(card))
 	if ask.Filed {
 		what = fmt.Sprintf("Filed tool card #%d %s %q.", card.IssueNumber, card.ID, factoryd.CardTitle(card))
-		t.c.record(ctx, t.a, t.p.Repository, card.ID, card.IssueNumber, factoryd.EventCardFiled,
+		t.c.record(ctx, t.a, t.p.Repository, card.ID, card.IssueNumber, kernel.EventCardFiled,
 			map[string]any{"track": card.Track, "title": factoryd.CardTitle(card), "image": ask.Target, "tool": tool})
 	}
 	return what + " After it merges, the factory builds, signs and pins the image; cards can then name it in image.", nil

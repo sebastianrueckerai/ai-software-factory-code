@@ -57,7 +57,7 @@ func (r *rig) as(t *testing.T, user string) (*http.Cookie, *session) {
 func planTasks() []factoryd.BoardTask {
 	child := func(id string, n int64, status string) kernel.Task {
 		return kernel.Task{ID: id, Kind: "agent", Status: status, Track: "direct", Process: "spec", Objective: fmt.Sprintf("card %d", n),
-			Repository: "linkshort/linkshort", IssueNumber: n, Source: factoryd.SourcePlan, Parent: "t-plan", PlanKey: fmt.Sprintf("k%d", n)}
+			Repository: "linkshort/linkshort", IssueNumber: n, Source: kernel.SourcePlan, Parent: "t-plan", PlanKey: fmt.Sprintf("k%d", n)}
 	}
 	return []factoryd.BoardTask{
 		{Task: kernel.Task{ID: "t-plan", Kind: "agent", Status: "done", Track: "plan", Process: "spec", Objective: "Link shortener",
@@ -151,7 +151,7 @@ func TestBoardPlanParentOutsideItsCards(t *testing.T) {
 		{Task: kernel.Task{ID: "t-plan", Kind: "agent", Status: "queued", Track: "plan", Process: "spec", Objective: "Link shortener",
 			Repository: "sf/code", IssueNumber: 1, PlanName: "fix prod latency"}},
 		{Task: kernel.Task{ID: "t-c", Kind: "agent", Status: "running", Track: "direct", Process: "spec", Objective: "build the API",
-			Repository: "linkshort/linkshort", IssueNumber: 2, Source: factoryd.SourcePlan, Parent: "t-plan", PlanKey: "k2"}},
+			Repository: "linkshort/linkshort", IssueNumber: 2, Source: kernel.SourcePlan, Parent: "t-plan", PlanKey: "k2"}},
 	}
 	body := r.do(httptest.NewRequest(http.MethodGet, "/?project=linkshort", nil), ck).Body.String()
 	if !strings.Contains(faceOf(t, body, "t-c"), `<span class="it place"><a class="ref-link" href="#card=ai-software-factory-code/1">fix prod latency</a>`) {
@@ -359,7 +359,7 @@ func TestDonePlanShowsItsRound(t *testing.T) {
 	r := newRig(t)
 	withLinkshort(r)
 	r.tasks.tasks = append(planTasks(), factoryd.BoardTask{Task: kernel.Task{ID: "t-c9", Kind: "agent", Status: "done", Track: "direct",
-		Process: "spec", Objective: "card 9", Repository: "linkshort/linkshort", IssueNumber: 9, Source: factoryd.SourcePlan, Parent: "t-plan", PlanKey: "k9"}})
+		Process: "spec", Objective: "card 9", Repository: "linkshort/linkshort", IssueNumber: 9, Source: kernel.SourcePlan, Parent: "t-plan", PlanKey: "k9"}})
 	plan, _ := json.Marshal(factoryd.Plan{Round: 2, Outline: []string{"the console", "the scheduler"}, Cards: []factoryd.PlanCard{
 		{Key: "k9", Role: factoryd.RoleFoundation, Title: "card 9", Round: 1},
 		{Key: "k2", Role: factoryd.RoleFeature, Title: "card 2", Round: 2},
@@ -399,7 +399,7 @@ func TestDonePlanWithAnUnreadableRevisionKeepsItsRollup(t *testing.T) {
 // failedCard is card #7 of plan t-plan, failed.
 func failedCard() factoryd.BoardTask {
 	return factoryd.BoardTask{Task: kernel.Task{ID: "t-c7", Kind: "agent", Status: "failed", Track: "direct", Process: "spec", Objective: "card 7",
-		Repository: "linkshort/linkshort", IssueNumber: 7, Source: factoryd.SourcePlan, Parent: "t-plan", PlanKey: "k7"}}
+		Repository: "linkshort/linkshort", IssueNumber: 7, Source: kernel.SourcePlan, Parent: "t-plan", PlanKey: "k7"}}
 }
 
 // A failed plan card cut into a successor shows no Retry: its successor
@@ -408,7 +408,7 @@ func TestACardCutIntoASuccessorShowsNoRetry(t *testing.T) {
 	r := newRig(t)
 	withLinkshort(r)
 	succ := factoryd.BoardTask{Task: kernel.Task{ID: factoryd.SuccessorID("t-c7"), Kind: "agent", Status: "running", Track: "direct", Process: "spec",
-		Objective: "card 7 again", Repository: "linkshort/linkshort", IssueNumber: 15, Source: factoryd.SourceSuccessor, Parent: "t-plan", PlanKey: "k7"}}
+		Objective: "card 7 again", Repository: "linkshort/linkshort", IssueNumber: 15, Source: kernel.SourceSuccessor, Parent: "t-plan", PlanKey: "k7"}}
 	r.tasks.tasks = append(planTasks(), failedCard(), succ)
 	ck, _ := r.loggedIn(t)
 	if body := r.do(httptest.NewRequest(http.MethodGet, "/?project=linkshort", nil), ck).Body.String(); strings.Contains(body, "/tasks/t-c7/retry") {
@@ -427,7 +427,7 @@ func TestFailedPlanCardShowsRetry(t *testing.T) {
 	stopped.ID, stopped.IssueNumber, stopped.PlanKey = "t-c9", 9, ""
 	replacement := func(id string, n int64) factoryd.BoardTask {
 		return factoryd.BoardTask{Task: kernel.Task{ID: id, Kind: "agent", Status: "queued", Track: "direct", Process: "spec",
-			Objective: "again", Repository: "linkshort/linkshort", IssueNumber: n, Source: factoryd.SourcePlan, Parent: "t-plan", PlanKey: "k"}}
+			Objective: "again", Repository: "linkshort/linkshort", IssueNumber: n, Source: kernel.SourcePlan, Parent: "t-plan", PlanKey: "k"}}
 	}
 	r.tasks.tasks = append(planTasks(), failedCard(), retried, stopped, replacement("t-fcbf45070fe4", 14), replacement("t-806433097bea", 0),
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-fix", Kind: "agent",
@@ -466,10 +466,10 @@ func TestAFailedPlanCardsSuccessorShowsRetry(t *testing.T) {
 	withLinkshort(r)
 	succ := func(id string, n int64, key string) factoryd.BoardTask {
 		return factoryd.BoardTask{Task: kernel.Task{ID: id, Kind: "agent", Status: "failed", Track: "direct", Process: "spec", Objective: "card again",
-			Repository: "linkshort/linkshort", IssueNumber: n, Source: factoryd.SourceSuccessor, Parent: "t-plan", PlanKey: key}}
+			Repository: "linkshort/linkshort", IssueNumber: n, Source: kernel.SourceSuccessor, Parent: "t-plan", PlanKey: key}}
 	}
 	replacement := factoryd.BoardTask{Task: kernel.Task{ID: factoryd.RetryID("t-s9"), Kind: "agent", Status: "queued", Track: "direct", Process: "spec",
-		Objective: "again", Repository: "linkshort/linkshort", Source: factoryd.SourceSuccessor, Parent: "t-plan", PlanKey: "k9"}}
+		Objective: "again", Repository: "linkshort/linkshort", Source: kernel.SourceSuccessor, Parent: "t-plan", PlanKey: "k9"}}
 	r.tasks.tasks = append(planTasks(), succ("t-s8", 18, "k8"), succ("t-s9", 19, ""), replacement)
 	ck, _ := r.loggedIn(t)
 	for _, id := range []string{"t-s8", "t-s9"} {
@@ -524,7 +524,7 @@ func TestRetryFilesTheReplacement(t *testing.T) {
 func TestGoHandsTheWaitingCardOver(t *testing.T) {
 	r := newRig(t)
 	waiting := humanAsk("t-wait", 15, factoryd.QuestionChoice{Value: "go", Label: "Have the factory do it"}, factoryd.QuestionChoice{Value: "close", Label: "Done"})
-	waiting.Objective, waiting.Source = "Bump the weekly numbers.", factoryd.SourceRoutine
+	waiting.Objective, waiting.Source = "Bump the weekly numbers.", kernel.SourceRoutine
 	nogo := humanAsk("t-nogo", 17, factoryd.QuestionChoice{Value: "close", Label: "Done"})
 	r.tasks.tasks = append(planTasks(), waiting, nogo)
 	ck, s := r.loggedIn(t)
@@ -533,14 +533,14 @@ func TestGoHandsTheWaitingCardOver(t *testing.T) {
 		req.Header.Set("HX-Request", "true")
 		return r.do(req, ck)
 	}
-	rn := newRealAct(t, "t-nogo", 17, factoryd.SourceRoutine, *nogo.Question, policy.AutonomyManual)
+	rn := newRealAct(t, "t-nogo", 17, kernel.SourceRoutine, *nogo.Question, policy.AutonomyManual)
 	rn.wire(r, "t-nogo", false)
 	// the real Act refuses a value the question does not offer, before any work runs
 	if rec := hand("t-nogo", s.csrf); rec.Code != http.StatusConflict || strings.TrimSpace(rec.Body.String()) != "card #17 takes one of its choices, with your note beside it: Done (close)" || len(r.handed) != 0 {
 		t.Fatalf("the card that offers no go: %d %q, handed %v", rec.Code, rec.Body, r.handed)
 	}
 	// the card's case is the real store's, and the real Act judges each go
-	ra := newRealAct(t, "t-wait", 15, factoryd.SourceRoutine, *waiting.Question, policy.AutonomyManual)
+	ra := newRealAct(t, "t-wait", 15, kernel.SourceRoutine, *waiting.Question, policy.AutonomyManual)
 	ra.wire(r, "t-wait", false)
 	r.goErr = factoryd.ErrNoGo("Card #15 was already handed over.")
 	if rec := hand("t-wait", s.csrf); rec.Code != http.StatusConflict || strings.TrimSpace(rec.Body.String()) != "Card #15 was already handed over." {
@@ -621,7 +621,7 @@ func TestWordsThatNameTheGoChoiceHandTheCardOver(t *testing.T) {
 	newCard := func() *rig {
 		r := newRig(t)
 		waiting := humanAsk("t-wait", 15, factoryd.QuestionChoice{Value: "go", Label: "Have the factory do it"}, factoryd.QuestionChoice{Value: "close", Label: "Done"})
-		waiting.Objective, waiting.Source = "Bump the weekly numbers.", factoryd.SourceRoutine
+		waiting.Objective, waiting.Source = "Bump the weekly numbers.", kernel.SourceRoutine
 		r.tasks.tasks = []factoryd.BoardTask{waiting}
 		return r
 	}
@@ -645,7 +645,7 @@ func TestWordsThatNameTheGoChoiceHandTheCardOver(t *testing.T) {
 func TestGoTailSurvivesTheClientLeaving(t *testing.T) {
 	r := newRig(t)
 	waiting := humanAsk("t-wait", 15, factoryd.QuestionChoice{Value: "go", Label: "Have the factory do it"})
-	waiting.Source = factoryd.SourceRoutine
+	waiting.Source = kernel.SourceRoutine
 	r.tasks.tasks = []factoryd.BoardTask{waiting}
 	ctx, leave := context.WithCancel(t.Context())
 	defer leave()
@@ -678,7 +678,7 @@ func TestGoTailSurvivesTheClientLeaving(t *testing.T) {
 func TestGoClosesBeforeItPostsItsNote(t *testing.T) {
 	r := newRig(t)
 	waiting := humanAsk("t-wait", 15, factoryd.QuestionChoice{Value: "go", Label: "Have the factory do it"})
-	waiting.Source = factoryd.SourceRoutine
+	waiting.Source = kernel.SourceRoutine
 	r.tasks.tasks = []factoryd.BoardTask{waiting}
 	r.fg.mu.Lock()
 	r.fg.failEdit = true
@@ -718,7 +718,7 @@ func TestDonePlanListsEachKeysCard(t *testing.T) {
 	succ := factoryd.SuccessorID("t-c2")
 	r.tasks.tasks = append(planTasks(), factoryd.BoardTask{Task: kernel.Task{ID: succ, Kind: "agent", Status: "running",
 		Track: "direct", Process: "spec", Objective: "card 2, carried on", Repository: "linkshort/linkshort", IssueNumber: 7,
-		Source: factoryd.SourceSuccessor, Parent: "t-plan", PlanKey: "k2"}})
+		Source: kernel.SourceSuccessor, Parent: "t-plan", PlanKey: "k2"}})
 	r.tasks.tasks[1].Status = "failed"
 	plan, _ := json.Marshal(factoryd.Plan{Cards: []factoryd.PlanCard{
 		{Key: "k2", Role: factoryd.RoleFoundation, Title: "card 2"},
@@ -748,9 +748,9 @@ func TestDonePlanDrawerRoundsCountEachKeysCard(t *testing.T) {
 	succ := factoryd.SuccessorID("t-c9")
 	r.tasks.tasks = append(planTasks(),
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-c9", Kind: "agent", Status: "failed", Track: "direct", Process: "spec", Objective: "card 9",
-			Repository: "linkshort/linkshort", IssueNumber: 9, Source: factoryd.SourcePlan, Parent: "t-plan", PlanKey: "k9"}},
+			Repository: "linkshort/linkshort", IssueNumber: 9, Source: kernel.SourcePlan, Parent: "t-plan", PlanKey: "k9"}},
 		factoryd.BoardTask{Task: kernel.Task{ID: succ, Kind: "agent", Status: "done", Track: "direct", Process: "spec",
-			Objective: "card 9, carried on", Repository: "linkshort/linkshort", IssueNumber: 10, Source: factoryd.SourceSuccessor, Parent: "t-plan", PlanKey: "k9"}})
+			Objective: "card 9, carried on", Repository: "linkshort/linkshort", IssueNumber: 10, Source: kernel.SourceSuccessor, Parent: "t-plan", PlanKey: "k9"}})
 	plan, _ := json.Marshal(factoryd.Plan{Round: 2, Outline: []string{"the console"}, Cards: []factoryd.PlanCard{
 		{Key: "k9", Role: factoryd.RoleFoundation, Title: "card 9", Round: 1},
 		{Key: "k2", Role: factoryd.RoleFeature, Title: "card 2", Round: 2},
@@ -785,9 +785,9 @@ func TestTakeOffMainNamesEachKeysCard(t *testing.T) {
 	succ := factoryd.SuccessorID("t-c2")
 	r.tasks.tasks = append(r.tasks.tasks,
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-c2", Kind: "agent", Status: "failed", Track: "direct", Process: "spec", Objective: "card 2",
-			Repository: "linkshort/linkshort", IssueNumber: 2, Source: factoryd.SourcePlan, Parent: "t-plan", PlanKey: "k2"}},
+			Repository: "linkshort/linkshort", IssueNumber: 2, Source: kernel.SourcePlan, Parent: "t-plan", PlanKey: "k2"}},
 		factoryd.BoardTask{Task: kernel.Task{ID: succ, Kind: "agent", Status: "merged", MergeCommit: "m7", Track: "direct",
-			Process: "spec", Objective: "card 2, carried on", Repository: "linkshort/linkshort", IssueNumber: 7, Source: factoryd.SourceSuccessor,
+			Process: "spec", Objective: "card 2, carried on", Repository: "linkshort/linkshort", IssueNumber: 7, Source: kernel.SourceSuccessor,
 			Parent: "t-plan", PlanKey: "k2"}})
 	ck, _ := r.loggedIn(t)
 	want := `<button type="submit" class="pick">Confirm the plan</button> <span class="effect">Reverts <a class="ref-link" href="#card=linkshort/7">#7</a> ` +

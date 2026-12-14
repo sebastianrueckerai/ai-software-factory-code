@@ -47,12 +47,12 @@ const (
 )
 
 // pokeKinds are the events a poke may answer.
-var pokeKinds = []string{EventQuestionAsked, EventQuestionWithdrawn, EventTaskEnded, EventAllChildrenDone, EventAutonomyChanged,
-	EventCardFiled, EventCardRetried, EventSessionGranted, EventRoutineRan, EventChatBudgetSpent,
-	EventPullRequestMerged, EventCardHoldStranded}
+var pokeKinds = []string{kernel.EventQuestionAsked, kernel.EventQuestionWithdrawn, kernel.EventTaskEnded, kernel.EventAllChildrenDone, kernel.EventAutonomyChanged,
+	kernel.EventCardFiled, kernel.EventCardRetried, kernel.EventSessionGranted, kernel.EventRoutineRan, kernel.EventChatBudgetSpent,
+	kernel.EventPullRequestMerged, kernel.EventCardHoldStranded}
 
 // agentVerbs are the agent's own actions a poke tells, by event kind.
-var agentVerbs = map[string]string{EventCardFiled: "filed", EventCardRetried: "retried", EventSessionGranted: "granted"}
+var agentVerbs = map[string]string{kernel.EventCardFiled: "filed", kernel.EventCardRetried: "retried", kernel.EventSessionGranted: "granted"}
 
 // PokeDelivery is a poke's messenger half (roadmap 145): the member level
 // its row asks (empty for a row that never leaves the factory), the
@@ -138,12 +138,12 @@ func (p *Poker) Pass(ctx context.Context) error {
 					return err
 				}
 			}
-			if e.Kind == EventPullRequestMerged && !kernel.Final(t.Status) && endsMerged(t, tree) {
+			if e.Kind == kernel.EventPullRequestMerged && !kernel.Final(t.Status) && endsMerged(t, tree) {
 				// Finish lands the card in merged after its cleanup: a pass
 				// reading the merge first finds it on its way there
 				t.Status = "merged"
 			}
-			if e.Kind == EventPullRequestMerged && t.Status == "merged" {
+			if e.Kind == kernel.EventPullRequestMerged && t.Status == "merged" {
 				// the inform's words carry the chain's facts at poke time,
 				// not at merge: the poller may have concluded the chain
 				// between the two
@@ -187,7 +187,7 @@ func (p *Poker) poke(ctx context.Context, e kernel.Event, logins []string, m Cha
 		}
 		logins = joined
 	}
-	if e.Kind == EventAutonomyChanged {
+	if e.Kind == kernel.EventAutonomyChanged {
 		// the member who set the level knows it: the row tells the others
 		logins = slices.DeleteFunc(slices.Clone(logins), func(login string) bool { return login == e.Actor })
 	}
@@ -241,9 +241,9 @@ func deliveryLevel(m ChatMessage) string {
 		return LevelNeedsYou
 	}
 	switch m.BirthKind {
-	case EventTaskEnded, EventAllChildrenDone:
+	case kernel.EventTaskEnded, kernel.EventAllChildrenDone:
 		return LevelAll
-	case EventChatBudgetSpent, EventCardHoldStranded:
+	case kernel.EventChatBudgetSpent, kernel.EventCardHoldStranded:
 		return LevelNeedsYou
 	}
 	return ""
@@ -269,7 +269,7 @@ func PokeOf(e kernel.Event, t, parent kernel.Task) (ChatMessage, bool) {
 	name, bare, step := inboxName(e, t), inboxNumber(e, t), ""
 	if s := HelperStep(t.Source); s != "" && parent.ID != "" {
 		name, bare = s+" of "+inboxName(e, parent), s+" of "+inboxNumber(e, parent)
-		if e.Kind == EventQuestionAsked {
+		if e.Kind == kernel.EventQuestionAsked {
 			name, step = inboxName(e, parent), textutil.Capitalize(s)+" asks."
 		}
 	}
@@ -278,7 +278,7 @@ func PokeOf(e kernel.Event, t, parent kernel.Task) (ChatMessage, bool) {
 	bl := func(k string) bool { v, _ := e.Detail[k].(bool); return v }
 	m := ChatMessage{Role: "assistant", Kind: MessagePoke, TaskID: e.TaskID, BirthKind: e.Kind}
 	switch e.Kind {
-	case EventQuestionAsked:
+	case kernel.EventQuestionAsked:
 		if str("settled") != "" {
 			// the factory answered the ask as it asked it: no one is needed
 			return m, false
@@ -311,7 +311,7 @@ func PokeOf(e kernel.Event, t, parent kernel.Task) (ChatMessage, bool) {
 				}
 			}
 		}
-	case EventQuestionWithdrawn:
+	case kernel.EventQuestionWithdrawn:
 		// a row after the card's escalation: the inbox offers its answer
 		// row no more. A monitor's case sits beside the card's own ask, so
 		// its row names the flag; the case id stays in the event's detail
@@ -328,7 +328,7 @@ func PokeOf(e kernel.Event, t, parent kernel.Task) (ChatMessage, bool) {
 		}
 		reason := ": " + strings.TrimSuffix(str("reason"), ".") + "."
 		m.Content = notice(noMore(name)+reason, notice(noMore(bare)+reason, noMore(name)+"."))
-	case EventPullRequestMerged:
+	case kernel.EventPullRequestMerged:
 		// a card still merged informs once at its merge, its words the
 		// chain's facts as this poke reads them (chain, repair and covered
 		// in the detail); one already done — or already covered, the
@@ -343,7 +343,7 @@ func PokeOf(e kernel.Event, t, parent kernel.Task) (ChatMessage, bool) {
 				m.Content = notice(m.Content+fmt.Sprintf(" #%d repairs them.", repair), m.Content)
 			}
 		}
-	case EventTaskEnded:
+	case kernel.EventTaskEnded:
 		switch {
 		case t.Kind != "agent":
 			return m, false
@@ -363,9 +363,9 @@ func PokeOf(e kernel.Event, t, parent kernel.Task) (ChatMessage, bool) {
 		default:
 			return m, false
 		}
-	case EventAllChildrenDone:
+	case kernel.EventAllChildrenDone:
 		m.Content = fmt.Sprintf("%s The plan %s is done: all %d cards.", NothingForYou, name, num("cards"))
-	case EventCardHoldStranded:
+	case kernel.EventCardHoldStranded:
 		// a hold the human released, or one a retry's card took over,
 		// before the pass strands nothing
 		if !t.Held() || t.Hold.Release != str("release_task") {
@@ -378,20 +378,20 @@ func PokeOf(e kernel.Event, t, parent kernel.Task) (ChatMessage, bool) {
 		}
 		held := textutil.Capitalize(name) + " stays on hold: its release card "
 		m.Content = notice(held+str("release")+" "+ended+". "+fit, held+ended+". "+fit)
-	case EventChatBudgetSpent:
+	case kernel.EventChatBudgetSpent:
 		// the chat's own task is no card
 		m.TaskID = ""
 		budget, _ := e.Detail["budget_eur"].(float64)
 		spent, _ := e.Detail["spent_eur"].(float64)
 		m.Content = fmt.Sprintf("The chat's budget for this month is used up: %s of %s EUR spent. Its turns wait until it is funded or the month turns.",
 			textutil.EUR(spent), textutil.EUR(budget))
-	case EventRoutineRan:
+	case kernel.EventRoutineRan:
 		if str("poke") == "" {
 			return m, false
 		}
 		m.Content = str("poke")
 		m.Decider = RoutineDecider(str("routine"), int(num("run")), str("schedule"))
-	case EventAutonomyChanged:
+	case kernel.EventAutonomyChanged:
 		m.TaskID = ""
 		from, to := str("from"), str("to")
 		switch {
@@ -411,11 +411,11 @@ func PokeOf(e kernel.Event, t, parent kernel.Task) (ChatMessage, bool) {
 			level = policy.AutonomyFullAuto
 		}
 		switch e.Kind {
-		case EventCardFiled:
+		case kernel.EventCardFiled:
 			m.Content = NothingForYou + " The agent filed " + name + "."
-		case EventCardRetried:
+		case kernel.EventCardRetried:
 			m.Content = NothingForYou + " The agent tried " + name + " again."
-		case EventSessionGranted:
+		case kernel.EventSessionGranted:
 			m.Content = NothingForYou + " The agent gave " + name + " one more session."
 		}
 		m.Decider = level + " level · " + verb + " by the agent"
@@ -614,7 +614,7 @@ func (s *messengerStore) ChainInform(ctx context.Context, repository string, pr 
 	var repair int64
 	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE((SELECT status FROM chain_runs WHERE repository = $1 AND pr_number = $2), ''),
 		COALESCE((SELECT min(issue_number) FROM tasks WHERE repository = $1 AND source = $3 AND status <> ALL($4) AND status <> 'merged' AND issue_number > 0), 0)`,
-		repository, pr, SourceChainRepair, FinalStatuses).Scan(&state, &repair); err != nil {
+		repository, pr, kernel.SourceChainRepair, FinalStatuses).Scan(&state, &repair); err != nil {
 		return "", 0, false, err
 	}
 	covered, err := s.ChainCovered(ctx, repository)

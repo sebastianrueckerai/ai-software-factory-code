@@ -8,6 +8,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // everyRef resolves every card and every document heading: the fixtures'
@@ -22,8 +23,8 @@ func (everyRef) Err() error                       { return nil }
 
 // writtenSources are the card sources whose brief a model or a human
 // writes: the rest are Go code's.
-var writtenSources = []string{factoryd.SourceWebhook, factoryd.SourceAPI, factoryd.SourcePlan, factoryd.SourceDelegate,
-	factoryd.SourceChat, factoryd.SourceSuccessor}
+var writtenSources = []string{kernel.SourceWebhook, kernel.SourceAPI, kernel.SourcePlan, kernel.SourceDelegate,
+	kernel.SourceChat, kernel.SourceSuccessor}
 
 // Every card source Go code files has its brief in SourceBriefs, and each
 // fixture of the source stores that brief, written from the fixture's
@@ -66,7 +67,7 @@ func TestEveryCodeFiledSourceHasABrief(t *testing.T) {
 // project may carry, 37 characters by the policy's rule of a project's file.
 func TestTheHeldProductionsAskFitsTheLongestProjectName(t *testing.T) {
 	name := strings.Repeat("a", 37)
-	b := factoryd.SourceBriefs[factoryd.SourceProductionHeld](factoryd.BriefFacts{Name: name})
+	b := factoryd.SourceBriefs[kernel.SourceProductionHeld](factoryd.BriefFacts{Name: name})
 	if want := "Deploys of " + name + " to production wait for an open plan. How should they go on?"; b.Title != want {
 		t.Errorf("the ask %q, want %q", b.Title, want)
 	}

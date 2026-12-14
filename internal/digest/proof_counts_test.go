@@ -60,13 +60,13 @@ func TestTheHeadCountsThePlansProofs(t *testing.T) {
 func TestAMissingProofFlagsAnHourAfterTheProverIsDue(t *testing.T) {
 	foundation := func(status, merge string) func(g *digestWorld) {
 		return func(g *digestWorld) {
-			g.task(kernel.Task{ID: "t1411", Kind: "agent", Repository: "sf/app", IssueNumber: 1411, Source: factoryd.SourcePlan, Parent: cardID,
+			g.task(kernel.Task{ID: "t1411", Kind: "agent", Repository: "sf/app", IssueNumber: 1411, Source: kernel.SourcePlan, Parent: cardID,
 				PlanKey: "foundation", Status: status, MergeCommit: merge, CreatedAt: g.at(0)})
 		}
 	}
 	filed := func(m int) func(g *digestWorld) {
 		return func(g *digestWorld) {
-			g.task(kernel.Task{ID: "t1412", Kind: "agent", Repository: "sf/app", IssueNumber: 1412, Source: factoryd.SourcePlan, Parent: cardID,
+			g.task(kernel.Task{ID: "t1412", Kind: "agent", Repository: "sf/app", IssueNumber: 1412, Source: kernel.SourcePlan, Parent: cardID,
 				PlanKey: "sizes", Status: "queued", CreatedAt: g.at(m)})
 		}
 	}
@@ -98,7 +98,7 @@ func TestAMissingProofFlagsAnHourAfterTheProverIsDue(t *testing.T) {
 		{"3 of 4 stored", proofProverPlan(), 181, []func(*digestWorld){done, stored(proofKeyLog())},
 			[]factoryd.DigestFlag{proofFlag("proofs_missing", "1 of 4 wanted proofs without a store")}},
 		{"the store's event with no row stored", proofProverPlan(), 181, []func(*digestWorld){done, func(g *digestWorld) {
-			g.event(30, factoryd.EventProofsStored, factoryd.FactoryDecider, map[string]any{"prover": "t-prove", "commit": "m0", "stored": []any{"size_bound"}, "flagged": []any{}})
+			g.event(30, kernel.EventProofsStored, kernel.FactoryDecider, map[string]any{"prover": "t-prove", "commit": "m0", "stored": []any{"size_bound"}, "flagged": []any{}})
 		}}, []factoryd.DigestFlag{proofFlag("proofs_missing", "3 hours")}},
 		{"a foundation not done", proofProverPlan(), 181, []func(*digestWorld){foundation("in-review", "")}, nil},
 		{"a plan with no foundation card, its first card filed 61 minutes ago", noFoundation, 181, []func(*digestWorld){filed(120)},

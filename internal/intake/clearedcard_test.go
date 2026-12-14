@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/signoztest"
 )
@@ -51,7 +52,7 @@ func clearedHeal(t *testing.T, r *alertRig, table string) {
 // clearedAskRow is the detail of card id's newest question_asked row.
 func clearedAskRow(t *testing.T, r *alertRig, id string) map[string]any {
 	t.Helper()
-	rows := clearedEvents(t, r, id, factoryd.EventQuestionAsked)
+	rows := clearedEvents(t, r, id, kernel.EventQuestionAsked)
 	if len(rows) == 0 {
 		t.Fatalf("card %s has no question_asked row", id)
 	}
@@ -157,7 +158,7 @@ func TestAnAlertsCardAndItsAskRowChangeTogether(t *testing.T) {
 		rowAsk, _ := clearedAskRow(t, r, id)["ask"].(string)
 		return []string{factoryd.CardTitle(clearedTask(t, r, id)), caseAsk, rowAsk}
 	}
-	clearedFail(t, r, "events", fmt.Sprintf("kind <> %s OR detail->>'ask' IS DISTINCT FROM %s", clearedQuote(factoryd.EventQuestionAsked), clearedQuote(clearedCleared)))
+	clearedFail(t, r, "events", fmt.Sprintf("kind <> %s OR detail->>'ask' IS DISTINCT FROM %s", clearedQuote(kernel.EventQuestionAsked), clearedQuote(clearedCleared)))
 	r.postAlerts(sigAlert("resolved", "fp1", "demo-staging", clearedFiredAt, clearedResolvedAt))
 	if got := said(); !slices.Equal(got, []string{clearedFires, clearedFires, clearedFires}) || len(clearedComments(r, issue)) != 0 {
 		t.Fatalf("after the failed write: title, case and row say %q, comments %q; want all three firing and no comment", got, clearedComments(r, issue))

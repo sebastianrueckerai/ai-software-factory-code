@@ -281,7 +281,7 @@ func reverts(agent, later string) bool {
 func (s *rollStore) RevertCandidates(ctx context.Context, since time.Time) ([]kernel.Task, error) {
 	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks
 		WHERE status = 'done' AND pr_number <> 0 AND reverted_at IS NULL AND source <> $2 AND finished_at >= $1
-		ORDER BY finished_at, id`, since, SourceRoll)
+		ORDER BY finished_at, id`, since, kernel.SourceRoll)
 }
 
 func (s *rollStore) MarkReverted(ctx context.Context, id string, at time.Time) (bool, error) {

@@ -403,7 +403,7 @@ func (s *acceptanceStore) FreezeCards(_ context.Context, status string) ([]kerne
 	defer s.mu.Unlock()
 	var out []kernel.Task
 	for _, t := range s.tasks {
-		if t.Source == factoryd.SourceFreezeCard && t.Status == status {
+		if t.Source == kernel.SourceFreezeCard && t.Status == status {
 			out = append(out, t)
 		}
 	}
@@ -603,7 +603,7 @@ func (s *acceptanceStore) TouchedByPerson(_ context.Context, taskID string, bots
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, e := range s.events {
-		if e.TaskID == taskID && e.Author != factoryd.FactoryDecider && !slices.Contains(bots, e.Author) {
+		if e.TaskID == taskID && e.Author != kernel.FactoryDecider && !slices.Contains(bots, e.Author) {
 			return true, nil
 		}
 	}
@@ -1093,7 +1093,7 @@ func (s *acceptanceStore) CloseClearedCard(ctx context.Context, alertID int64, t
 	if !ok || !slices.Contains(waits, t.Status) || !open {
 		return fmt.Errorf("task %s or alert %d: %w", taskID, alertID, kernel.ErrNotFound)
 	}
-	if err := s.ResolveAlert(ctx, alertID, factoryd.AlertSigNoz, factoryd.VerdictUnjudged, factoryd.FactoryDecider, map[string]any{"closed": "cleared"}); err != nil {
+	if err := s.ResolveAlert(ctx, alertID, factoryd.AlertSigNoz, factoryd.VerdictUnjudged, kernel.FactoryDecider, map[string]any{"closed": "cleared"}); err != nil {
 		return err
 	}
 	return s.EndClosed(ctx, taskID, waits, reason)
@@ -1369,7 +1369,7 @@ func (s *acceptanceStore) MoveDependents(_ context.Context, from, to string) ([]
 	defer s.mu.Unlock()
 	var moved []string
 	for id, deps := range s.deps {
-		if t := s.tasks[id]; t.Source == factoryd.SourcePlan && t.Parent == to && slices.Contains(deps, from) {
+		if t := s.tasks[id]; t.Source == kernel.SourcePlan && t.Parent == to && slices.Contains(deps, from) {
 			s.deps[id] = append(slices.DeleteFunc(deps, func(d string) bool { return d == from || d == to }), to)
 			moved = append(moved, id)
 		}

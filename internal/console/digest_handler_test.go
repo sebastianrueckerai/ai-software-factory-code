@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // The fold of a card's life answers a writer of the card's project with the card's digest in plain words,
@@ -19,7 +20,7 @@ func TestCardLifeFoldReadsTheDigestAndTheOpenCases(t *testing.T) {
 	at := time.Date(2026, 11, 18, 10, 0, 0, 0, time.UTC)
 	r.c.cfg.CardDigest = func(context.Context, string) (factoryd.CardDigest, error) {
 		return factoryd.CardDigest{Steps: []factoryd.DigestStep{
-			{N: 1, At: at, Kind: "filed", Actor: factoryd.SourceWebhook, Outcome: "direct card", Count: 1},
+			{N: 1, At: at, Kind: "filed", Actor: kernel.SourceWebhook, Outcome: "direct card", Count: 1},
 			{N: 2, At: at.Add(time.Hour), Kind: "review", Outcome: "concerns, findings 4285c299662c d095c64ba7a3", Findings: []string{"4285c299662c", "d095c64ba7a3"}, Count: 1},
 			{N: 3, At: at.Add(2 * time.Hour), Kind: "handover", Outcome: "Fix the vet finding first.", Count: 1},
 		}}, nil
@@ -30,7 +31,7 @@ func TestCardLifeFoldReadsTheDigestAndTheOpenCases(t *testing.T) {
 		{ID: 11, TaskID: "t-c", Kind: factoryd.CaseBudgetFloor},
 	}}
 	r.caseSteps = map[int64][]factoryd.CaseStep{
-		4: {{Rung: 1, Actor: factoryd.CheckinDecider, Outcome: factoryd.StepHandedUp, Found: "the review & the tests disagree"}},
+		4: {{Rung: 1, Actor: kernel.CheckinDecider, Outcome: factoryd.StepHandedUp, Found: "the review & the tests disagree"}},
 		9: {{Rung: 2, Actor: factoryd.ChatUser, Outcome: factoryd.StepHandedUp}, {Rung: 3, Actor: "sebastian", Outcome: factoryd.StepInProgress}},
 	}
 	ak, _ := memberLogin(t, r, "alice")

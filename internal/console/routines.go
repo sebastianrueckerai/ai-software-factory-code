@@ -81,7 +81,7 @@ func (c *Console) doRoutineSkip(ctx context.Context, a actor, project, name stri
 		return "", routineFailed(err, project, name)
 	}
 	log.Printf("console: %s set the skip of routine %s of %s to %t via %s", a.s.user, name, project, !undo, a.via)
-	c.record(ctx, a, repository, "", 0, factoryd.EventRoutineSkipped, map[string]any{"project": project, "routine": name, "undo": undo})
+	c.record(ctx, a, repository, "", 0, kernel.EventRoutineSkipped, map[string]any{"project": project, "routine": name, "undo": undo})
 	if undo {
 		return "The skip is undone", nil
 	}
@@ -107,7 +107,7 @@ func (c *Console) doRoutineNeedsMe(ctx context.Context, a actor, project, name s
 		return routineFailed(err, project, name)
 	}
 	log.Printf("console: %s set the side of routine %s of %s via %s", a.s.user, name, project, a.via)
-	c.record(ctx, a, repository, "", 0, factoryd.EventRoutineNeedsMe,
+	c.record(ctx, a, repository, "", 0, kernel.EventRoutineNeedsMe,
 		map[string]any{"project": project, "routine": name, "undo": side == nil, "needs_me": side != nil && *side})
 	return nil
 }
@@ -140,7 +140,7 @@ func (c *Console) doRoutineRun(ctx context.Context, a actor, project, name strin
 	if ok {
 		outcome, note = run.Outcome, c.runNote(ctx, a, run)
 	}
-	c.record(ctx, a, repository, run.TaskID, run.Issue, factoryd.EventRoutineRunNow, map[string]any{"project": project, "routine": name, "outcome": outcome})
+	c.record(ctx, a, repository, run.TaskID, run.Issue, kernel.EventRoutineRunNow, map[string]any{"project": project, "routine": name, "outcome": outcome})
 	return note, nil
 }
 

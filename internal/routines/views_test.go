@@ -22,7 +22,7 @@ func TestTheBoardShowsTheRoutines(t *testing.T) {
 	}
 	// the bump's last run filed t-1, open
 	if err := w.pg.CreateTask(ctx, kernel.Task{ID: "t-1", Kind: "human", Status: "waiting-human", Repository: "sf/" + codeProject,
-		IssueNumber: 781, Source: factoryd.SourceRoutine, Objective: "Update the fixed versions"}); err != nil {
+		IssueNumber: 781, Source: kernel.SourceRoutine, Objective: "Update the fixed versions"}); err != nil {
 		t.Fatal(err)
 	}
 	run, _, err := w.pg.BeginRoutineRun(ctx, factoryd.RoutineRun{Project: codeProject, Routine: "weekly-bump", Due: at.Add(-7 * 24 * time.Hour), Trigger: "cron"}, true)

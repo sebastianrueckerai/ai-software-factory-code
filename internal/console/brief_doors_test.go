@@ -183,7 +183,7 @@ func TestEveryFilingDoorChecksTheBrief(t *testing.T) {
 			r, g, _, _ := routineRig(t)
 			results, _ := agentCalls(t, r, g, "/projects/demo-app/chat", "routine_write", jsonOf(t, map[string]any{"name": "close-check", "title": b.Title,
 				"schedule": []map[string]string{{"cron": "0 6 * * 4"}}, "files": "agent", "skill": "deps"}))
-			routine := factoryd.SourceBriefs[factoryd.SourceRoutine](factoryd.BriefFacts{Name: b.Title, Of: "close-check"})
+			routine := factoryd.SourceBriefs[kernel.SourceRoutine](factoryd.BriefFacts{Name: b.Title, Of: "close-check"})
 			if results[0] != "" {
 				return results[0], "", ""
 			}
@@ -204,7 +204,7 @@ func TestEveryFilingDoorChecksTheBrief(t *testing.T) {
 		t.Run(d.name, func(t *testing.T) {
 			live := liveBrief
 			if d.name == "routine file" {
-				live = factoryd.SourceBriefs[factoryd.SourceRoutine](factoryd.BriefFacts{Name: liveBrief.Title, Of: "close-check"})
+				live = factoryd.SourceBriefs[kernel.SourceRoutine](factoryd.BriefFacts{Name: liveBrief.Title, Of: "close-check"})
 			}
 			refusal, _, _ := d.file(t, liveBrief)
 			carriesCheck(t, refusal, live, d.job)
@@ -215,7 +215,7 @@ func TestEveryFilingDoorChecksTheBrief(t *testing.T) {
 			case "chat escalate":
 				want[1] = ""
 			case "routine file":
-				routine := factoryd.SourceBriefs[factoryd.SourceRoutine](factoryd.BriefFacts{Name: acceptedBrief.Title, Of: "close-check"})
+				routine := factoryd.SourceBriefs[kernel.SourceRoutine](factoryd.BriefFacts{Name: acceptedBrief.Title, Of: "close-check"})
 				want = [2]string{routine.Why, routine.Summary}
 			}
 			if refusal != "" || [2]string{why, summary} != want {
@@ -245,7 +245,7 @@ func TestTheThirdRefusedNewCardFilesMarkedUnchecked(t *testing.T) {
 		t.Fatalf("the three tries read %q", results)
 	}
 	rows := r.events.all()[before:]
-	if len(rows) != 1 || rows[0].Kind != factoryd.EventCardFiled || rows[0].Detail["brief_unchecked"] != true {
+	if len(rows) != 1 || rows[0].Kind != kernel.EventCardFiled || rows[0].Detail["brief_unchecked"] != true {
 		t.Fatalf("rows %+v, want one card_filed row marked unchecked", rows)
 	}
 	if body, _ := r.fg.issues[0]["body"].(string); !strings.HasPrefix(body, "Why: "+liveBrief.Why+"\n\nSummary: ") {
@@ -336,7 +336,7 @@ func TestARefusedNewCardKeepsTheRest(t *testing.T) {
 			}
 			equal(t, "the issue", []any{r.fg.issues[0]["title"], r.fg.issues[0]["body"]}, []any{tc.title, tc.body})
 			for _, e := range r.events.all()[before:] {
-				if e.Kind == factoryd.EventCardFiled && e.Detail["brief_unchecked"] != nil {
+				if e.Kind == kernel.EventCardFiled && e.Detail["brief_unchecked"] != nil {
 					t.Errorf("the filing %+v is marked unchecked, want it judged and passed", e)
 				}
 			}
@@ -695,7 +695,7 @@ func TestRestartedPlanCarriesTheBrief(t *testing.T) {
 	}
 	_, s := r.loggedIn(t)
 	plan, _, _ := r.tasks.Task(t.Context(), "t-br")
-	if _, err := r.c.restartPlan(t.Context(), actor{s: s, via: factoryd.ViaButton}, plan, "split it in two"); err != nil {
+	if _, err := r.c.restartPlan(t.Context(), actor{s: s, via: kernel.ViaButton}, plan, "split it in two"); err != nil {
 		t.Fatal(err)
 	}
 	body, _ := r.fg.issues[0]["body"].(string)
@@ -766,7 +766,7 @@ func TestCaseFormFilesAsWritten(t *testing.T) {
 	}
 	rows := r.events.all()[before:]
 	if len(r.fg.issues) != 1 || !slices.ContainsFunc(rows, func(e kernel.Event) bool {
-		return e.Kind == factoryd.EventCardFiled && e.Detail["brief_unchecked"] == true
+		return e.Kind == kernel.EventCardFiled && e.Detail["brief_unchecked"] == true
 	}) {
 		t.Fatalf("issues %v, rows %+v; want the card filed marked unchecked", r.fg.issues, rows)
 	}
@@ -800,11 +800,11 @@ func TestAConfirmedChatCardStaysTheAgents(t *testing.T) {
 	equal(t, "the human's Do it", done, ran("new_card", args, "Filed sf/code#41 on track direct."))
 	var filed []kernel.Event
 	for _, e := range r.events.all()[before:] {
-		if e.Kind == factoryd.EventCardFiled {
+		if e.Kind == kernel.EventCardFiled {
 			filed = append(filed, e)
 		}
 	}
-	if len(filed) != 1 || filed[0].Via != factoryd.ViaChat || filed[0].Actor != s.user || filed[0].Detail["brief_unchecked"] != true {
+	if len(filed) != 1 || filed[0].Via != kernel.ViaChat || filed[0].Actor != s.user || filed[0].Detail["brief_unchecked"] != true {
 		t.Fatalf("card_filed rows %+v, want one of the chat for %s, marked unchecked", filed, s.user)
 	}
 	r.fg.mu.Lock()
@@ -859,16 +859,16 @@ func TestAHumansTextPassesEveryHumanDoor(t *testing.T) {
 		t.Fatalf("the case form's file_card = %d: %s", rec.Code, rec.Body)
 	}
 	for _, e := range ev.all() {
-		if e.Kind == factoryd.EventCardFiled && e.Detail["brief_unchecked"] != nil {
+		if e.Kind == kernel.EventCardFiled && e.Detail["brief_unchecked"] != nil {
 			t.Errorf("a human's filing marked unchecked: %+v", e)
 		}
 	}
 
 	w, _ := newWritesRig(t)
 	w.tasks.set("", kernel.Task{ID: "t-h", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Repository: "sf/code", IssueNumber: 5,
-		Source: factoryd.SourceWebhook, Objective: "Fix the cache\n\nIt drops entries."})
+		Source: kernel.SourceWebhook, Objective: "Fix the cache\n\nIt drops entries."})
 	_, ws := w.loggedIn(t)
-	if note, err := w.c.doEdit(t.Context(), actor{s: ws, via: factoryd.ViaButton}, "t-h", factoryd.BriefText{Body: text}); err != nil {
+	if note, err := w.c.doEdit(t.Context(), actor{s: ws, via: kernel.ViaButton}, "t-h", factoryd.BriefText{Body: text}); err != nil {
 		t.Fatalf("the edit of a human's text = %q, %v", note, err)
 	}
 }
@@ -878,7 +878,7 @@ func TestAHumansTextPassesEveryHumanDoor(t *testing.T) {
 // rule, one files, and a failed call is a read that failed, not a no.
 func TestAChatAsksTitleIsJudgedByTheLabelModel(t *testing.T) {
 	r := newRig(t)
-	a := actor{s: &session{user: "sebastian"}, repository: "sf/code", via: factoryd.ViaChat, chatTask: "t-chat"}
+	a := actor{s: &session{user: "sebastian"}, repository: "sf/code", via: kernel.ViaChat, chatTask: "t-chat"}
 	b := factoryd.BriefText{Title: "Fund it? Park it?", Why: "The issue names none."}
 	for name, tc := range map[string]struct {
 		facts   factoryd.TextFacts

@@ -155,7 +155,7 @@ func (r *gates) unfunded(ctx context.Context, taskID, model, purpose string, cal
 	if err != nil {
 		return "", err
 	}
-	alias := aliasOf(model)
+	alias := policy.AliasOf(model)
 	at, ok, err := r.fanOutPrice(ctx, taskID, purpose, alias)
 	if !ok || err != nil {
 		return "", err

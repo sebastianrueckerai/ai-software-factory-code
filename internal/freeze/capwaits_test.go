@@ -52,7 +52,7 @@ func capCards(t *testing.T, s *factoryd.PGStore) {
 	}
 	due := time.Now().Add(time.Hour)
 	rung := func(id int64, rung int) {
-		_, err := s.StartRungStep(ctx, factoryd.CaseStep{CaseID: id, Rung: rung, Actor: factoryd.FactoryDecider, DueAt: &due})
+		_, err := s.StartRungStep(ctx, factoryd.CaseStep{CaseID: id, Rung: rung, Actor: kernel.FactoryDecider, DueAt: &due})
 		must(err)
 	}
 	open("m1", factoryd.CaseMonthCap, "k")

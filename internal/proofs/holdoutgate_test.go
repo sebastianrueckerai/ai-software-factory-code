@@ -36,7 +36,7 @@ func blindRig(t *testing.T, holdouts ...string) (*rig, string) {
 		t.Fatal(err)
 	}
 	card := "c-" + r.holdoutPlan()
-	if err := r.pg.CreateTask(ctx, kernel.Task{ID: card, Kind: "agent", Track: "direct", Status: "running", Repository: r.repo, Source: factoryd.SourcePlan,
+	if err := r.pg.CreateTask(ctx, kernel.Task{ID: card, Kind: "agent", Track: "direct", Status: "running", Repository: r.repo, Source: kernel.SourcePlan,
 		Parent: r.holdoutPlan(), PlanKey: "integ", Objective: "card", BudgetEUR: 5}); err != nil {
 		t.Fatal(err)
 	}

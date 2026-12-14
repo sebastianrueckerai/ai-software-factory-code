@@ -22,7 +22,7 @@ const stepSizing = "sizing"
 
 // issueSources are the sources of the cards filed from an issue or the
 // API, whose issue the thin-issue check reads before the first session.
-var issueSources = []string{SourceWebhook, SourceAPI}
+var issueSources = []string{kernel.SourceWebhook, kernel.SourceAPI}
 
 // TrackResult is the track step's answer to the workflow: the switch of a
 // card the step puts on the plan track, nil when the card stays direct.

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 
 	"go.temporal.io/sdk/client"
 )
@@ -52,7 +53,7 @@ func TestSignalStartsADeadWorkflowAndRetriesOnce(t *testing.T) {
 	if err := wf.Signal(context.Background(), cardID, factoryd.SignalPRMerged, factoryd.TaskSignal{Author: "sebastian"}); err != nil {
 		t.Fatalf("Signal: %v", err)
 	}
-	if len(ft.started) != 1 || ft.started[0] != factoryd.WorkflowID(cardID) {
+	if len(ft.started) != 1 || ft.started[0] != kernel.WorkflowID(cardID) {
 		t.Fatalf("starts = %v, want the dead run started once", ft.started)
 	}
 	if len(ft.signals) != 1 {

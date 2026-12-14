@@ -342,7 +342,7 @@ func (r *upkeep) issueImages(ctx context.Context, t kernel.Task, doc policy.Docu
 			assets = append(assets, ownedAsset{x, c.ID})
 		}
 	}
-	return r.lookAt(ctx, t, alias, append(assets, r.commentAssets(rctx, t, repo, comments)...), t.Source == SourceScreening)
+	return r.lookAt(ctx, t, alias, append(assets, r.commentAssets(rctx, t, repo, comments)...), t.Source == kernel.SourceScreening)
 }
 
 // visionAlias is the vision model of card t's class in doc, "" when it

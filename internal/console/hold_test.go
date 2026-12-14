@@ -173,7 +173,7 @@ func TestDeployNowButton(t *testing.T) {
 	if !pressRefreshes(rec) {
 		t.Fatalf("Deploy now = %d: %s", rec.Code, rec.Body)
 	}
-	if len(*calls) != 1 || (*calls)[0] != (deployCall{"sf/code", "sebastian", factoryd.ViaButton, "member"}) {
+	if len(*calls) != 1 || (*calls)[0] != (deployCall{"sf/code", "sebastian", kernel.ViaButton, "member"}) {
 		t.Fatalf("DeployNow calls = %+v, want one for sf/code by sebastian via the button", *calls)
 	}
 
@@ -246,7 +246,7 @@ func holdAsk() factoryd.BoardTask {
 		{Value: factoryd.ActDeployNow, Label: "Deploy anyway"},
 		{Value: factoryd.AnswerReplanOnTop + ":t-pl", Label: "Replan plan #12 on top"},
 		{Value: factoryd.AnswerTakeOffMain + ":t-pl", Label: "Take plan #12 off main and replan"}}}
-	return factoryd.BoardTask{Task: kernel.Task{ID: "t-ask", Kind: "human", Status: "waiting-human", Source: factoryd.SourceProductionHeld,
+	return factoryd.BoardTask{Task: kernel.Task{ID: "t-ask", Kind: "human", Status: "waiting-human", Source: kernel.SourceProductionHeld,
 		Repository: "sf/code", IssueNumber: 77, Objective: "needs you: production is held"}, Escalation: q.Ask, Question: q}
 }
 
@@ -294,7 +294,7 @@ func TestHoldAskDeployAnyway(t *testing.T) {
 	if len(*deploys) != 0 {
 		t.Errorf("the console called DeployNow %d times itself, want Act alone to", len(*deploys))
 	}
-	rows := askRows(ev, factoryd.EventQuestionAnswered)
+	rows := askRows(ev, kernel.EventQuestionAnswered)
 	if len(rows) != 1 || rows[0].Detail["value"] != factoryd.ActDeployNow || rows[0].TaskID != "t-ask" {
 		t.Fatalf("question_answered rows = %+v, want one on t-ask with value deploy_now", rows)
 	}
@@ -302,8 +302,8 @@ func TestHoldAskDeployAnyway(t *testing.T) {
 	r, ev, _, _ = holdAskRig(t)
 	wck, ws := memberLogin(t, r, "morgan")
 	rec = answerAsk(r, wck, ws.csrf, factoryd.ActDeployNow, "")
-	if rec.Code != http.StatusForbidden || len(r.acted) != 0 || len(askRows(ev, factoryd.EventQuestionAnswered)) != 0 {
-		t.Errorf("writer = %d with %d Act calls and %d rows, want 403, 0, 0", rec.Code, len(r.acted), len(askRows(ev, factoryd.EventQuestionAnswered)))
+	if rec.Code != http.StatusForbidden || len(r.acted) != 0 || len(askRows(ev, kernel.EventQuestionAnswered)) != 0 {
+		t.Errorf("writer = %d with %d Act calls and %d rows, want 403, 0, 0", rec.Code, len(r.acted), len(askRows(ev, kernel.EventQuestionAnswered)))
 	}
 
 	r, ev, _, _ = holdAskRig(t)
@@ -313,7 +313,7 @@ func TestHoldAskDeployAnyway(t *testing.T) {
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "is not held: every merge goes to production on its own") {
 		t.Fatalf("a free production = %d %q, want 409 with Act's words", rec.Code, rec.Body)
 	}
-	if n := len(askRows(ev, factoryd.EventQuestionAnswered)); n != 0 || askStatus(r) != "waiting-human" {
+	if n := len(askRows(ev, kernel.EventQuestionAnswered)); n != 0 || askStatus(r) != "waiting-human" {
 		t.Errorf("a refused Deploy anyway left %d answers, status %s; want none, waiting-human", n, askStatus(r))
 	}
 }
@@ -343,10 +343,10 @@ func TestHoldAskReplan(t *testing.T) {
 		if got := r.fg.commentBodies(plan); len(got) != 1 || !strings.Contains(got[0], comment) {
 			t.Errorf("%s: comments on the plan = %q, want the replan note", c.value, got)
 		}
-		if n := len(askRows(ev, factoryd.EventCardReplanned)); n != 1 {
+		if n := len(askRows(ev, kernel.EventCardReplanned)); n != 1 {
 			t.Errorf("%s: %d card_replanned rows, want 1", c.value, n)
 		}
-		if n := len(askRows(ev, factoryd.EventCardClosed)); n != 1 {
+		if n := len(askRows(ev, kernel.EventCardClosed)); n != 1 {
 			t.Errorf("%s: %d card_closed rows, want 1", c.value, n)
 		}
 	}
@@ -360,7 +360,7 @@ func TestHoldAskReplan(t *testing.T) {
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "Plan #12 is being replanned: wait for its revision.") {
 		t.Fatalf("a plan in replan = %d %q, want 409 with its text", rec.Code, rec.Body)
 	}
-	if askStatus(r) != "waiting-human" || len(askRows(ev, factoryd.EventCardClosed)) != 0 || len(r.fg.commentBodies(ask)) != 0 {
+	if askStatus(r) != "waiting-human" || len(askRows(ev, kernel.EventCardClosed)) != 0 || len(r.fg.commentBodies(ask)) != 0 {
 		t.Errorf("a refused replan closed or commented the ask: status %s", askStatus(r))
 	}
 
@@ -381,8 +381,8 @@ func TestHoldAskWait(t *testing.T) {
 	if got := r.fg.commentBodies("/api/v1/repos/sf/code/issues/77/comments"); len(got) != 1 || got[0] != "Wait" {
 		t.Errorf("comments on #77 = %q, want [Wait]", got)
 	}
-	if len(*deploys) != 0 || len(*replans) != 0 || len(askRows(ev, factoryd.EventCardClosed)) != 1 {
-		t.Errorf("wait: %d deploys, %d replans, %d closes; want 0, 0, 1", len(*deploys), len(*replans), len(askRows(ev, factoryd.EventCardClosed)))
+	if len(*deploys) != 0 || len(*replans) != 0 || len(askRows(ev, kernel.EventCardClosed)) != 1 {
+		t.Errorf("wait: %d deploys, %d replans, %d closes; want 0, 0, 1", len(*deploys), len(*replans), len(askRows(ev, kernel.EventCardClosed)))
 	}
 
 }
@@ -395,8 +395,8 @@ func TestHoldAskReplanNamesAFailedClose(t *testing.T) {
 	if !pressRefreshes(rec) {
 		t.Fatalf("a failed close = %d: %s", rec.Code, rec.Body)
 	}
-	if len(*replans) != 1 || len(askRows(ev, factoryd.EventCardClosed)) != 0 || askStatus(r) != "waiting-human" {
-		t.Errorf("%d replans, %d closes, status %s; want 1, 0, waiting-human", len(*replans), len(askRows(ev, factoryd.EventCardClosed)), askStatus(r))
+	if len(*replans) != 1 || len(askRows(ev, kernel.EventCardClosed)) != 0 || askStatus(r) != "waiting-human" {
+		t.Errorf("%d replans, %d closes, status %s; want 1, 0, waiting-human", len(*replans), len(askRows(ev, kernel.EventCardClosed)), askStatus(r))
 	}
 }
 
@@ -437,7 +437,7 @@ func TestAWakeTurnsDeployAnywayIsActsProposalAtAssisted(t *testing.T) {
 	r.openCases = map[string][]factoryd.Case{"t-ask": {{ID: 4, TaskID: "t-ask", Kind: factoryd.CaseRollHeld, Status: factoryd.CaseAtHuman}}}
 	r.actProposes = true
 	_, s := r.loggedIn(t)
-	a := actor{s: s, repository: "sf/code", via: factoryd.ViaChat, decider: "agent", level: policy.AutonomyAssisted, wake: true, birth: "case_climbed"}
+	a := actor{s: s, repository: "sf/code", via: kernel.ViaChat, decider: "agent", level: policy.AutonomyAssisted, wake: true, birth: "case_climbed"}
 	if _, err := r.c.doAnswerCase(t.Context(), a, "t-ask", 4, "", factoryd.ActDeployNow, nil); err != nil {
 		t.Fatal(err)
 	}

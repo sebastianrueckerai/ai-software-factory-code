@@ -60,7 +60,7 @@ func TestCardDrawerCarriesTheProvenanceLine(t *testing.T) {
 	r.routines.views = []factoryd.RoutineView{weeklyBump()}
 	r.routines.runs = map[string][]factoryd.RoutineRun{bumpKey: bumpRuns()}
 	r.tasks.set("which pins?",
-		kernel.Task{ID: "t-790", Kind: "human", Status: "waiting-human", Repository: "sf/code", IssueNumber: 790, Source: factoryd.SourceRoutine,
+		kernel.Task{ID: "t-790", Kind: "human", Status: "waiting-human", Repository: "sf/code", IssueNumber: 790, Source: kernel.SourceRoutine,
 			Objective: "Weekly bump\n\nBump the pins.\n\nfiled by the factory · routine weekly-bump · run 15"},
 		kernel.Task{ID: "t-455", Status: "queued", Repository: "sf/code", IssueNumber: 455, Track: policy.TrackDirect})
 	ck, _ := r.loggedIn(t)

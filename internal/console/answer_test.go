@@ -115,10 +115,10 @@ func TestChatAnswerRowEndsAnAgentCard(t *testing.T) {
 		t.Fatalf("the press = %d %q", code, body)
 	}
 	got, posts := actedOnce(t, r)
-	equal(t, "the close", []any{got, posts}, []any{factoryd.ActInput{TaskID: "t-a", CaseID: 1, By: "sebastian", Via: factoryd.ViaButton, Rung: 3,
+	equal(t, "the close", []any{got, posts}, []any{factoryd.ActInput{TaskID: "t-a", CaseID: 1, By: "sebastian", Via: kernel.ViaButton, Rung: 3,
 		Res: factoryd.Resolution{Action: factoryd.ActClose}}, false})
 	equal(t, "the comments", r.fg.commentBodies("/api/v1/repos/sf/code/issues/15/comments"), []string(nil))
-	checkRows(t, r.events, before, wantRow{kind: factoryd.EventQuestionAnswered, repo: "sf/code", taskID: "t-a",
+	checkRows(t, r.events, before, wantRow{kind: kernel.EventQuestionAnswered, repo: "sf/code", taskID: "t-a",
 		detail: map[string]any{"action": factoryd.ActClose, "case_id": int64(1), "answer": factoryd.ActClose}})
 	rows, _ := chat.ChatMessages(ctx, "sf/code", "sebastian", inbox, 10)
 	equal(t, "the factory's row", rows[len(rows)-1].Content, "Case 1 took close.")
@@ -311,7 +311,7 @@ func TestChatEscalateInACaseWakeNamesTheCase(t *testing.T) {
 	}
 	var events []string
 	trn := r.chatTurnOf(t, s, &events)
-	trn.a.wake, trn.a.birth = true, factoryd.EventCaseClimbed
+	trn.a.wake, trn.a.birth = true, kernel.EventCaseClimbed
 	r.c.books.add(trn.key(), []int64{61})
 	_, err := trn.runEscalate(toolInput{Ask: "Which store?", Why: "the ledger is short", Info: "the pool is dry", Recommendation: "Postgres", Choice: "Postgres", Choices: []string{"Postgres", "SQLite"}})
 	refusedAs(t, err, http.StatusConflict, "You hold case 61: hand it up with `attach_analysis`, its `case_id` and your recommendation, and it reaches the human with your analysis; a second card would ask twice.")
@@ -330,8 +330,8 @@ func TestChatEscalateAboutACardThatAsksFilesNone(t *testing.T) {
 		return 42, nil
 	}
 	r.tasks.tasks = append(r.tasks.tasks,
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-h", Kind: "human", Source: factoryd.SourceChat, Status: "waiting-human", Repository: "sf/code", IssueNumber: 40}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-p", Kind: "agent", Source: factoryd.SourceProver, Parent: "t-m", Status: "waiting-human", Repository: "sf/code", IssueNumber: 41}})
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-h", Kind: "human", Source: kernel.SourceChat, Status: "waiting-human", Repository: "sf/code", IssueNumber: 40}},
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-p", Kind: "agent", Source: kernel.SourceProver, Parent: "t-m", Status: "waiting-human", Repository: "sf/code", IssueNumber: 41}})
 	r.openCases = map[string][]factoryd.Case{
 		"t-e": {{ID: 7, TaskID: "t-e", Kind: factoryd.CaseAgentEscalate, Status: factoryd.CaseAtHuman}},
 		"t-h": {{ID: 8, TaskID: "t-h", Kind: factoryd.CaseHumanCard, Status: factoryd.CaseAtHuman,
@@ -381,15 +381,15 @@ func TestChatAnswerNeedsAnApprover(t *testing.T) {
 	ctx := t.Context()
 	inbox, _ := r.chat.EnsureInbox(ctx, "sf/code", "sebastian")
 	const question = "Merge PR #9, low risk."
-	if _, err := r.events.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: "t-e", IssueNumber: 13, Kind: factoryd.EventQuestionAsked,
-		Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: map[string]any{"question": question, "case_kind": string(factoryd.CaseMergeApproval)}}); err != nil {
+	if _, err := r.events.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: "t-e", IssueNumber: 13, Kind: kernel.EventQuestionAsked,
+		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: map[string]any{"question": question, "case_kind": string(factoryd.CaseMergeApproval)}}); err != nil {
 		t.Fatal(err)
 	}
 	for _, e := range []struct{ task, text, choice string }{
 		{"t-e", "#13 needs you. The factory's rules let only a human merge this change.", "Merge it"},
 	} {
 		if _, err := r.chat.AddChatMessage(ctx, "sf/code", "sebastian", factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessageEscalation,
-			Content: e.text, Choices: []string{e.choice}, TaskID: e.task, Conversation: inbox, BirthKind: factoryd.EventQuestionAsked}); err != nil {
+			Content: e.text, Choices: []string{e.choice}, TaskID: e.task, Conversation: inbox, BirthKind: kernel.EventQuestionAsked}); err != nil {
 			t.Fatal(err)
 		}
 		if code, body, _ := chatPost(t, r, ck, s, chatPath+"/answer", url.Values{"conversation": {strconv.FormatInt(inbox, 10)},
@@ -424,7 +424,7 @@ func TestChatAnswerRowOfAWithdrawnQuestion(t *testing.T) {
 	rows, _ := chat.ChatMessages(ctx, "sf/code", "sebastian", inbox, 10)
 	asked := rows[len(rows)-1]
 	if _, err := r.events.Record(ctx, kernel.Event{At: asked.At.Add(time.Minute), Repository: "sf/code", TaskID: "t-e", IssueNumber: 13,
-		Kind: factoryd.EventQuestionWithdrawn, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd,
+		Kind: kernel.EventQuestionWithdrawn, Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd,
 		Detail: map[string]any{"question": "Use a replica?", "comment": 601, "reason": "the checks failed"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -592,7 +592,7 @@ func TestChatRerunsAFactoryPullRequestsChecks(t *testing.T) {
 	inbox, _ := chat.EnsureInbox(ctx, "sf/code", "sebastian")
 	if _, err := chat.AddChatMessage(ctx, "sf/code", "sebastian", factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessageEscalation,
 		Content: "#5 (Fix the cache. It drops entries.) needs you. The change is of normal risk, and the factory's rules let only a human merge it.",
-		Choices: []string{"Run the failed checks again"}, TaskID: "t-m", Conversation: inbox, BirthKind: factoryd.EventApprovalRequested}); err != nil {
+		Choices: []string{"Run the failed checks again"}, TaskID: "t-m", Conversation: inbox, BirthKind: kernel.EventApprovalRequested}); err != nil {
 		t.Fatal(err)
 	}
 	r.fg.calls = nil
@@ -652,8 +652,8 @@ func TestChatSettlesRows(t *testing.T) {
 	say(factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessageEscalation, Content: "#15 needs you: Which port?",
 		Choices: []string{"8080", "80"}, TaskID: "t-w", Conversation: inbox})
 	for _, e := range []kernel.Event{
-		{Repository: "sf/code", TaskID: "t-r", Kind: factoryd.EventCardRetried, Actor: "the agent", Via: factoryd.ViaFactoryd, Detail: map[string]any{"replacement": 9}},
-		{Repository: "sf/code", TaskID: "t-e", Kind: factoryd.EventQuestionAnswered, Actor: "sebastian", Via: factoryd.ViaButton},
+		{Repository: "sf/code", TaskID: "t-r", Kind: kernel.EventCardRetried, Actor: "the agent", Via: kernel.ViaFactoryd, Detail: map[string]any{"replacement": 9}},
+		{Repository: "sf/code", TaskID: "t-e", Kind: kernel.EventQuestionAnswered, Actor: "sebastian", Via: kernel.ViaButton},
 	} {
 		if _, err := r.events.Record(ctx, e); err != nil {
 			t.Fatal(err)
@@ -726,8 +726,8 @@ func TestChatClearsOldRows(t *testing.T) {
 	failed := failedPoke("t-f", 21)
 	failed.Conversation = inbox
 	say(failed)
-	if _, err := r.events.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: "t-r", Kind: factoryd.EventQuestionAnswered,
-		Actor: "sebastian", Via: factoryd.ViaButton}); err != nil {
+	if _, err := r.events.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: "t-r", Kind: kernel.EventQuestionAnswered,
+		Actor: "sebastian", Via: kernel.ViaButton}); err != nil {
 		t.Fatal(err)
 	}
 	read := func() chatGetAnswer {
@@ -752,8 +752,8 @@ func TestChatClearsOldRows(t *testing.T) {
 	equal(t, "the sweep keeps the open ask and the open choices", []int{len(answer.Messages), int(answer.Thread.Cleared), int(answer.Thread.Unswept)}, []int{2, 2, 0})
 	equal(t, "the kept rows", []any{answer.Messages[0].TaskID, answer.Messages[0].Settled, answer.Messages[1].TaskID, answer.Messages[1].Settled, answer.Messages[1].Choices},
 		[]any{"t-w", false, "t-f", false, []string{"Try the failed card again", "Not now"}})
-	if _, err := r.events.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: "t-f", Kind: factoryd.EventCardRetried,
-		Actor: "sebastian", Via: factoryd.ViaButton, Detail: map[string]any{"replacement": 22}}); err != nil {
+	if _, err := r.events.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: "t-f", Kind: kernel.EventCardRetried,
+		Actor: "sebastian", Via: kernel.ViaButton, Detail: map[string]any{"replacement": 22}}); err != nil {
 		t.Fatal(err)
 	}
 	answer = read()

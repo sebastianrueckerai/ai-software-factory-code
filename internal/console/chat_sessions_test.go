@@ -155,7 +155,7 @@ func TestChatSessionReadsRefuseAProver(t *testing.T) {
 	r, g := newSessionsRig(t)
 	r.tasks.mu.Lock()
 	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-prove", Kind: "agent", Status: "running",
-		Source: factoryd.SourceProver, Parent: "t-plan", Track: policy.TrackDirect, Repository: "sf/code"}})
+		Source: kernel.SourceProver, Parent: "t-plan", Track: policy.TrackDirect, Repository: "sf/code"}})
 	r.tasks.mu.Unlock()
 	r.objects["sessions/t-prove/timeline.jsonl"] = []byte(sessionsTimeline)
 	r.objects["sessions/t-prove/s1.jsonl"] = []byte(strings.ReplaceAll(s1Transcript, "a.go", "proofs/key_log/key_log_test.go"))
@@ -477,12 +477,12 @@ func TestChatSessionStartedBecause(t *testing.T) {
 	r.objects["sessions/t-r/timeline.jsonl"] = []byte(startsTimeline)
 	at := func(s string) time.Time { v, _ := time.Parse(time.RFC3339, s); return v }
 	for _, e := range []kernel.Event{
-		{Kind: factoryd.EventSessionGranted, Actor: "sebastian", Via: factoryd.ViaChat, At: at("2026-10-11T10:25:00Z")},
-		{Kind: factoryd.EventQuestionAnswered, Actor: "alice", Via: factoryd.ViaWebhook, At: at("2026-10-11T10:42:00Z")},
-		{Kind: factoryd.EventQuestionAnswered, Actor: "sebastian", Via: factoryd.ViaButton, At: at("2026-10-11T11:01:00Z")},
-		{Kind: factoryd.EventMergeDenied, Actor: "sebastian", Via: factoryd.ViaButton, At: at("2026-10-11T11:16:00Z")},
-		{Kind: factoryd.EventQuestionAnswered, Actor: "alice", Via: factoryd.ViaWebhook, At: at("2026-10-11T11:18:00Z")},
-		{Kind: factoryd.EventQuestionAnswered, Actor: "sebastian", Via: factoryd.ViaChat, At: at("2026-10-11T11:21:00Z")},
+		{Kind: kernel.EventSessionGranted, Actor: "sebastian", Via: kernel.ViaChat, At: at("2026-10-11T10:25:00Z")},
+		{Kind: kernel.EventQuestionAnswered, Actor: "alice", Via: kernel.ViaWebhook, At: at("2026-10-11T10:42:00Z")},
+		{Kind: kernel.EventQuestionAnswered, Actor: "sebastian", Via: kernel.ViaButton, At: at("2026-10-11T11:01:00Z")},
+		{Kind: kernel.EventMergeDenied, Actor: "sebastian", Via: kernel.ViaButton, At: at("2026-10-11T11:16:00Z")},
+		{Kind: kernel.EventQuestionAnswered, Actor: "alice", Via: kernel.ViaWebhook, At: at("2026-10-11T11:18:00Z")},
+		{Kind: kernel.EventQuestionAnswered, Actor: "sebastian", Via: kernel.ViaChat, At: at("2026-10-11T11:21:00Z")},
 	} {
 		e.Repository, e.TaskID, e.IssueNumber = "sf/code", "t-r", 11
 		if _, err := r.events.Record(t.Context(), e); err != nil {
@@ -528,8 +528,8 @@ func TestChatSessionStartedBecause(t *testing.T) {
 {"step":"session_start","time":"2026-10-11T12:17:00Z","session":"p4","mode":"report"}
 `)
 	for _, e := range []kernel.Event{
-		{Kind: factoryd.EventPlanQuestionAnswered, Actor: "sebastian", Via: factoryd.ViaChat, At: at("2026-10-11T12:11:00Z")},
-		{Kind: factoryd.EventPlanChangesRequested, Actor: "alice", Via: factoryd.ViaButton, At: at("2026-10-11T12:16:00Z")},
+		{Kind: kernel.EventPlanQuestionAnswered, Actor: "sebastian", Via: kernel.ViaChat, At: at("2026-10-11T12:11:00Z")},
+		{Kind: kernel.EventPlanChangesRequested, Actor: "alice", Via: kernel.ViaButton, At: at("2026-10-11T12:16:00Z")},
 	} {
 		e.Repository, e.TaskID, e.IssueNumber = "sf/code", "t-m", 5
 		if _, err := r.events.Record(t.Context(), e); err != nil {

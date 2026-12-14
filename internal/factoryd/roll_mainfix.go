@@ -17,31 +17,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
-// The backstop of the cheap merge turn (roadmap 222, item 4): a red push
-// run of main pauses the project's merge queue and re-runs each failed job
-// once through Forgejo's job rerun API, so a flake (main's run 3176: the
-// build cache unreachable for seconds) files nothing. A re-run red too, or
-// one Forgejo refuses, files the fix-forward card, and when no fix lands
-// within mainRedBound of the pause, factoryd files the revert of the red
-// commit as a factory-PR card, which ends the fix-forward card: a red main
-// gets one automatic remedy at a time, and a red that outlives the
-// remedy's merge goes to a person (stillRed). A red whose every failed job
-// lost its runner (killed, shut down, or its docker daemon restarted) is
-// no commit's fault and reverts nothing: its card is the human one to
-// re-run it. The next green run of main ends the pause and the pause's
-// cards, unless a card's own merge made main green, then wakes the
-// queue's heads.
 const (
-	SourceMainFix = "mainfix"
-	SourceRerun   = "rerun"
-	SourceRevert  = "revert"
-	// SourceStillRed is the human card of a pause whose remedy merged
-	// while main stayed red (stillRed).
-	SourceStillRed = "still-red"
-	// SourceGroupRevert is the agent card of a plan's group revert whose
-	// plain git revert conflicts (RevertGroup).
-	SourceGroupRevert = "group-revert"
-	mainRedBound      = 2 * time.Hour
+	mainRedBound = 2 * time.Hour
 	// stallGrace is how long a main run stays blocked with a red job
 	// before stalledMain takes it as stalled: a runner that reports its
 	// job's failure has Forgejo free the jobs that need it within a second
@@ -239,7 +216,7 @@ func (r *Roller) mainState(ctx context.Context, runs []forge.ActionRun) error {
 // card, or the card of a red that outlived its remedy. Main's green ends
 // it, and no revert follows it.
 func humanPauseCard(t kernel.Task) bool {
-	return t.Source == SourceRerun || t.Source == SourceStillRed
+	return t.Source == kernel.SourceRerun || t.Source == kernel.SourceStillRed
 }
 
 // stillRed files the human card of pause once a remedy of it, the
@@ -294,7 +271,7 @@ func (r *Roller) stillRed(ctx context.Context, pause QueuePause, run forge.Actio
 	}
 	link := fmt.Sprintf("%s/%s/actions/runs/%d", r.Forgejo.PublicURL, r.Repo, run.Index)
 	t, err := EscalateToHuman(ctx, r.Store, r.Forgejo, p.Repo(), StillRedQuestion(run.Index, run.CommitSHA, remedy, link), "factoryd", kernel.Task{
-		SHA: run.CommitSHA, Source: SourceStillRed,
+		SHA: run.CommitSHA, Source: kernel.SourceStillRed,
 	})
 	if err != nil {
 		return false, err
@@ -440,7 +417,7 @@ func (r *Roller) pause(ctx context.Context, run forge.ActionRun, since time.Time
 		card = "re-run card"
 		why := RerunWhy(refused, unlisted, r.Scrub.String)
 		t, err = EscalateToHuman(ctx, r.Store, r.Forgejo, p.Repo(), RerunQuestion(run.Index, run.CommitSHA, failed, lost, said, why), "factoryd", kernel.Task{
-			SHA: run.CommitSHA, Source: SourceRerun,
+			SHA: run.CommitSHA, Source: kernel.SourceRerun,
 		})
 	} else {
 		b, said := MainFixCard(run.Index, run.CommitSHA, failed, fmt.Sprintf("%s/%s/actions/runs/%d", r.Forgejo.PublicURL, r.Repo, run.Index), since)
@@ -450,7 +427,7 @@ func (r *Roller) pause(ctx context.Context, run forge.ActionRun, since time.Time
 			b.Body += r.failedLogs(ctx, redJobs)
 		}
 		t, _, err = FileAgentTask(ctx, r.Store, r.Forgejo, r.Workflows, r.Timeline, p, b, nil, kernel.Task{
-			ID: kernel.NewTaskID(), RiskClass: "standard", BudgetEUR: policy.CardBudget(r.Budget(), p.Budget, policy.TrackDirect, 0), Objective: IssueObjective(b.Title, b.Body), SHA: run.CommitSHA, Source: SourceMainFix, Moments: said,
+			ID: kernel.NewTaskID(), RiskClass: "standard", BudgetEUR: policy.CardBudget(r.Budget(), p.Budget, policy.TrackDirect, 0), Objective: IssueObjective(b.Title, b.Body), SHA: run.CommitSHA, Source: kernel.SourceMainFix, Moments: said,
 		})
 	}
 	if err != nil {
@@ -533,7 +510,7 @@ func (r *Roller) endFixCard(ctx context.Context, pause QueuePause, green string)
 			return err
 		}
 		return closeIssueAsFactory(ctx, r.Store, r.Forgejo, t, msg)
-	case t.Source != SourceMainFix || t.Status != "failed" && !stoppable(t):
+	case t.Source != kernel.SourceMainFix || t.Status != "failed" && !stoppable(t):
 		return nil
 	}
 	if _, merged, err := remedyMerge(ctx, r.Forgejo, t); err != nil || merged {
@@ -775,7 +752,7 @@ func (r *Roller) revert(ctx context.Context, pause QueuePause) error {
 		pr, opened = &created, created.Number
 	}
 	t, _, err := FileFactoryPRTask(ctx, r.Store, r.Forgejo, r.Workflows, r.Timeline, r.Budget(), p, b, nil, kernel.Task{
-		ID: taskID, RiskClass: "standard", Objective: IssueObjective(b.Title, b.Body), SHA: pause.SHA, Source: SourceRevert, Moments: said,
+		ID: taskID, RiskClass: "standard", Objective: IssueObjective(b.Title, b.Body), SHA: pause.SHA, Source: kernel.SourceRevert, Moments: said,
 	}, pr.Number, "")
 	if err != nil {
 		if unfiled(ctx, r.Store, taskID) {
@@ -831,7 +808,7 @@ func remedyMerge(ctx context.Context, forgejo *forge.Forgejo, t kernel.Task) (co
 // and a red main's revert gives way to its fix-forward card whose merge
 // runs or ran (landing).
 func (r *roll) revertRefusal(ctx context.Context, t kernel.Task) (string, error) {
-	if t.Source != SourceRevert {
+	if t.Source != kernel.SourceRevert {
 		return "", nil
 	}
 	p, paused, err := r.store.QueuePause(ctx, t.Repository)
@@ -902,7 +879,7 @@ func RerunWhy(refused, unlisted error, scrub func(string) string) string {
 func MainFixCard(index int64, sha, failed, runURL string, since time.Time) (BriefText, kernel.Moments) {
 	short := textutil.ShortSHA(sha)
 	var said kernel.Moments
-	b := SourceBriefs[SourceMainFix](BriefFacts{Name: failed})
+	b := SourceBriefs[kernel.SourceMainFix](BriefFacts{Name: failed})
 	b.Body = fmt.Sprintf("CI run %d on main, at commit %s, failed: %s. The run: %s.\n\n"+
 		"The project's merge queue is paused until a push run of main is green. Read the run's log, find the cause in main at commit %s, "+
 		"fix it on this card's branch from main's head, and push: this card merges ahead of the queue, and main's next green run "+
@@ -917,7 +894,7 @@ func MainFixCard(index int64, sha, failed, runURL string, since time.Time) (Brie
 func RevertCard(pause QueuePause) (BriefText, kernel.Moments) {
 	short := textutil.ShortSHA(pause.SHA)
 	var said kernel.Moments
-	b := SourceBriefs[SourceRevert](BriefFacts{})
+	b := SourceBriefs[kernel.SourceRevert](BriefFacts{})
 	b.Body = fmt.Sprintf("Main's push run at commit %s failed on %s, and the fix-forward card %s did not land within %s. This pull request reverts commit %s. "+
 		"An approval merges it and main's next green run ends the queue's pause.", pause.SHA, said.Say(pause.Since, kernel.LayoutRFC3339), pause.FixTask, mainRedBound, short)
 	return b, said

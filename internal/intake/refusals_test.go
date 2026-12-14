@@ -21,7 +21,7 @@ const refusalRefile = "Add this line to the card block of this issue's descripti
 // refusalCard is card id of the code repository in status, on issue,
 // citing roadmap item item, its objective body.
 func refusalCard(id, status string, issue int64, item int, body string) kernel.Task {
-	return kernel.Task{ID: id, Status: status, Repository: codeRepo, Kind: "agent", Source: factoryd.SourceWebhook, Track: "direct",
+	return kernel.Task{ID: id, Status: status, Repository: codeRepo, Kind: "agent", Source: kernel.SourceWebhook, Track: "direct",
 		RoadmapItem: item, IssueNumber: issue, Objective: body}
 }
 

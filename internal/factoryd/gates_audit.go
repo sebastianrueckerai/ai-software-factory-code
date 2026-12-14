@@ -14,6 +14,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
@@ -194,7 +195,7 @@ func (r *gates) GateAudit(ctx context.Context, taskID string, pr PullRequest, co
 		return AuditResult{}, err
 	}
 	if _, p, _ := v.ProjectOf(t.Repository); !p.Audit {
-		r.record(ctx, t.ID, StepStageSkipped, map[string]any{"stage": policy.StageAudit, "reason": auditNotSwitchedOn})
+		r.record(ctx, t.ID, metrics.StepStageSkipped, map[string]any{"stage": policy.StageAudit, "reason": auditNotSwitchedOn})
 		return AuditResult{Skipped: auditNotSwitchedOn}, nil
 	}
 	confirmed, err := r.auditConfirmations(ctx, taskID)
@@ -464,10 +465,10 @@ func diffPath(file string, paths map[string]bool) string {
 // reason. A failed write is the caller's, and the activity's retry
 // writes the row the identity keeps single.
 func (r *gates) auditFact(ctx context.Context, t kernel.Task, pr PullRequest, commit string, round int, res AuditResult) error {
-	detail := map[string]any{"pr": pr.Number, "commit": commit, "model": aliasOf(res.Model), "ran": true, "verdict": res.Verdict}
+	detail := map[string]any{"pr": pr.Number, "commit": commit, "model": policy.AliasOf(res.Model), "ran": true, "verdict": res.Verdict}
 	if i := slices.IndexFunc(res.Findings, func(f AuditFinding) bool { return f.Item == auditNoVerdict }); i >= 0 {
-		detail["ran"], detail["verdict"], detail["reason"] = false, "", textutil.Truncate(res.Findings[i].Why, maxFactReason)
+		detail["ran"], detail["verdict"], detail["reason"] = false, "", textutil.Truncate(res.Findings[i].Why, metrics.MaxFactReason)
 	}
-	return r.timeline.RecordFactRow(ctx, kernel.Event{Repository: t.Repository, TaskID: t.ID, IssueNumber: t.IssueNumber, Kind: EventGateAudit,
-		Actor: FactoryDecider, Via: ViaFactoryd, Detail: detail, IdentityKey: IdentityKey(EventGateAudit, t.ID, commit, strconv.Itoa(round))})
+	return r.timeline.RecordFactRow(ctx, kernel.Event{Repository: t.Repository, TaskID: t.ID, IssueNumber: t.IssueNumber, Kind: kernel.EventGateAudit,
+		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: detail, IdentityKey: metrics.IdentityKey(kernel.EventGateAudit, t.ID, commit, strconv.Itoa(round))})
 }

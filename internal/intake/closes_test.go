@@ -33,7 +33,7 @@ func eventsClose(t *testing.T, r *rig, n int64, closer string) {
 func eventsFactoryClosed(t *testing.T, r *rig, id string, n int64, body string) {
 	t.Helper()
 	if _, err := r.pg.InsertIntakeEvent(context.Background(), factoryd.IntakeEvent{TaskID: id, Kind: factoryd.IntakeFactoryClosed,
-		Author: factoryd.FactoryDecider, CommentID: n, Body: body}); err != nil {
+		Author: kernel.FactoryDecider, CommentID: n, Body: body}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -166,9 +166,9 @@ func TestAnIssueCloseSignalsTheLiveCardOfARefiledIssue(t *testing.T) {
 func TestAnEndedCardsIssueCloseIsARow(t *testing.T) {
 	r := newRig(t, "events")
 	n := eventsIssue(r)
-	eventsCard(t, r, kernel.Task{ID: "t-pr", Kind: "human", Status: "done", Source: factoryd.SourceSchemaCopy, PRNumber: 5, IssueNumber: n})
+	eventsCard(t, r, kernel.Task{ID: "t-pr", Kind: "human", Status: "done", Source: kernel.SourceSchemaCopy, PRNumber: 5, IssueNumber: n})
 	eventsClose(t, r, n, writer)
-	if rows := eventsRows(t, r, "t-pr", ""); len(rows) != 1 || rows[0].Kind != factoryd.EventIssueClosed || rows[0].Actor != writer || rows[0].Via != factoryd.ViaWebhook {
+	if rows := eventsRows(t, r, "t-pr", ""); len(rows) != 1 || rows[0].Kind != kernel.EventIssueClosed || rows[0].Actor != writer || rows[0].Via != kernel.ViaWebhook {
 		t.Fatalf("rows %+v, want the issue's close by sebastian through the webhook", rows)
 	}
 }
@@ -291,7 +291,7 @@ func TestClosingADonePlansIssue(t *testing.T) {
 			t.Fatal(err)
 		}
 		// a merged card makes the plan hold production
-		eventsCard(t, r, kernel.Task{ID: id + "-card", Parent: id, Source: factoryd.SourcePlan, PlanKey: "foundation", Status: "done"})
+		eventsCard(t, r, kernel.Task{ID: id + "-card", Parent: id, Source: kernel.SourcePlan, PlanKey: "foundation", Status: "done"})
 		if err := r.pg.SetTaskMergeCommit(ctx, id+"-card", "abc"); err != nil {
 			t.Fatal(err)
 		}
@@ -334,7 +334,7 @@ func TestAHumanLaneAlertIsJudgedByItsClose(t *testing.T) {
 	} {
 		n := r.fj.AddIssue(infra, r.fj.BotUser, "5xx above 5 %", "the alert", tc.labels...).Number
 		id, fp := fmt.Sprintf("t-%d", n), fmt.Sprintf("fp%d", n)
-		eventsCard(t, r, kernel.Task{ID: id, Kind: "human", Status: "waiting-human", Repository: infra, IssueNumber: n, Source: factoryd.SourceAlert})
+		eventsCard(t, r, kernel.Task{ID: id, Kind: "human", Status: "waiting-human", Repository: infra, IssueNumber: n, Source: kernel.SourceAlert})
 		if _, err := r.pg.InsertAlert(ctx, factoryd.Alert{Kind: factoryd.AlertSigNoz, TaskID: id, Fingerprint: fp}); err != nil {
 			t.Fatal(err)
 		}

@@ -4,7 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -37,7 +36,7 @@ func TestACardStepReturnsASessionsLinesAndItsTranscriptRead(t *testing.T) {
 func TestACardStepPointsAtNoTranscriptOfAProver(t *testing.T) {
 	g := bareDigest(t, 20)
 	g.task(kernel.Task{ID: "t-plan", Kind: "agent", Repository: "sf/app", IssueNumber: 1300, Status: "running", Track: policy.TrackPlan})
-	g.card(func(c *kernel.Task) { c.Source, c.Parent, c.IssueNumber = factoryd.SourceProver, "t-plan", 0 })
+	g.card(func(c *kernel.Task) { c.Source, c.Parent, c.IssueNumber = kernel.SourceProver, "t-plan", 0 })
 	id := g.session(1, 5, 1, "reported")
 	got := g.stepStep(cardID, 2)
 	if !strings.Contains(got, "session "+id+", 2 timeline lines:") || strings.Contains(got, "transcript:") {

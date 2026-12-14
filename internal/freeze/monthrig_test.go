@@ -179,12 +179,12 @@ func (r *monthRig) issueText(n int64) string {
 // month cap, and its ask is the title of the card's issue.
 func (r *monthRig) wantAsked(c kernel.Task) {
 	r.t.Helper()
-	rows := events(r.t, r.s, c.ID, factoryd.EventQuestionAsked)
+	rows := events(r.t, r.s, c.ID, kernel.EventQuestionAsked)
 	if len(rows) != 1 {
 		r.t.Fatalf("card %s has %d question_asked rows, want 1", c.ID, len(rows))
 	}
 	d := rows[0].Detail
-	if rows[0].Via != factoryd.ViaFactoryd || d["by"] != factoryd.SourceMonthCap || d["source"] != factoryd.SourceMonthCap || d["ask"] != r.f.Issue(capRepo, c.IssueNumber).Title {
+	if rows[0].Via != kernel.ViaFactoryd || d["by"] != kernel.SourceMonthCap || d["source"] != kernel.SourceMonthCap || d["ask"] != r.f.Issue(capRepo, c.IssueNumber).Title {
 		r.t.Fatalf("question_asked row = %+v, want the month cap's ask %q", rows[0], r.f.Issue(capRepo, c.IssueNumber).Title)
 	}
 	if q := ask(r.t, r.s, c.ID); q.Ask != d["ask"] {

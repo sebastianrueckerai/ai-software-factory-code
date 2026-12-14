@@ -229,9 +229,9 @@ func typed(s string) string { return written("a person", s) }
 // copies the brief of the card it replaces, a person's.
 func briefAuthor(source string) string {
 	switch source {
-	case "", SourceWebhook, SourceAPI, SourceSuccessor:
+	case "", kernel.SourceWebhook, kernel.SourceAPI, kernel.SourceSuccessor:
 		return "a person"
-	case SourcePlan, SourceChat, SourceDelegate:
+	case kernel.SourcePlan, kernel.SourceChat, kernel.SourceDelegate:
 		return "a model"
 	}
 	return "factoryd"
@@ -287,9 +287,9 @@ func fixtureRole(rung int, actor, via string) string {
 		return RoleProjectAgent
 	case rung == 3:
 		return RoleHuman
-	case actor == FactoryDecider:
+	case actor == kernel.FactoryDecider:
 		return RoleFactoryd
-	case actor == ChatUser || via == ViaChat:
+	case actor == ChatUser || via == kernel.ViaChat:
 		return RoleProjectAgent
 	}
 	return RoleHuman
@@ -300,13 +300,13 @@ func (r *fixtureRun) card(ctx context.Context) (FixtureCard, error) {
 	_, project, _ := r.Policy.ProjectOf(t.Repository)
 	// a plan card's successor carries the planner's brief
 	author := briefAuthor(t.Source)
-	if IsPlanCard(t) {
-		author = briefAuthor(SourcePlan)
+	if kernel.IsPlanCard(t) {
+		author = briefAuthor(kernel.SourcePlan)
 	}
 	c := FixtureCard{Issue: t.IssueNumber, TaskID: t.ID, Repository: t.Repository, Kind: t.Kind, Track: t.Track, Source: t.Source,
 		Rung: t.Rung, BudgetEUR: t.BudgetEUR, CeilingEUR: t.CeilingEUR, Objective: written(author, t.Objective),
 		DependsOn: []FixtureDep{}, Autonomy: cmp.Or(project.Autonomy, policy.AutonomyManual), MergeRule: cmp.Or(project.MergeRule, policy.MergeHuman)}
-	if IsPlanCard(t) {
+	if kernel.IsPlanCard(t) {
 		plan, ok, err := r.Store.Task(ctx, t.Parent)
 		if err != nil {
 			return c, err
@@ -326,7 +326,7 @@ func (r *fixtureRun) card(ctx context.Context) (FixtureCard, error) {
 			if err != nil {
 				return c, err
 			}
-			if i := slices.IndexFunc(events, func(ev kernel.Event) bool { return ev.Kind == EventTaskEnded }); i >= 0 {
+			if i := slices.IndexFunc(events, func(ev kernel.Event) bool { return ev.Kind == kernel.EventTaskEnded }); i >= 0 {
 				reason, _ := events[i].Detail["reason"].(string)
 				dep.Why = r.text(reason)
 			}
@@ -407,7 +407,7 @@ func fixtureAskKind(t kernel.Task, ask kernel.Event, cases map[int64]Case) strin
 func (r *fixtureRun) asks(events []kernel.Event, cases map[int64]Case) []FixtureAsk {
 	out := []FixtureAsk{}
 	for _, ev := range events {
-		if ev.Kind != EventQuestionAsked {
+		if ev.Kind != kernel.EventQuestionAsked {
 			continue
 		}
 		out = append(out, FixtureAsk{AtS: int64(ev.At.Sub(r.t.CreatedAt) / time.Second), CaseKind: fixtureAskKind(r.t, ev, cases), Source: r.text(detailText(ev, "source")),
@@ -427,7 +427,7 @@ func approvalCaseKind(ev kernel.Event) string {
 	if kind := detailText(ev, "kind"); kind != "" && kind != ApprovalMerge && kind != ApprovalPlan {
 		return ""
 	}
-	if ev.Kind == EventPlanChangesRequested {
+	if ev.Kind == kernel.EventPlanChangesRequested {
 		return string(CasePlanConfirmation)
 	}
 	return string(CaseMergeApproval)
@@ -453,23 +453,23 @@ func (r *fixtureRun) answers(events []kernel.Event, cases map[int64]Case) []Fixt
 			a.Args = r.args(c.Resolution.Args, role)
 		}
 		switch ev.Kind {
-		case EventMergeApproved, EventMergeDenied, EventPlanChangesRequested:
+		case kernel.EventMergeApproved, kernel.EventMergeDenied, kernel.EventPlanChangesRequested:
 			a.CaseKind = approvalCaseKind(ev)
-		case EventCardClosed:
+		case kernel.EventCardClosed:
 			// a board close answers no case
 		default:
 			if named {
 				a.CaseKind = string(c.Kind)
 			}
 			for j := i - 1; j >= 0 && a.CaseKind == ""; j-- {
-				if events[j].Kind == EventQuestionAsked {
+				if events[j].Kind == kernel.EventQuestionAsked {
 					a.CaseKind = fixtureAskKind(r.t, events[j], cases)
 					break
 				}
 			}
 		}
 		for _, f := range events {
-			if n, _ := toInt(f.Detail["case_id"]); f.Kind == EventCardFunded && n == id && id != 0 {
+			if n, _ := toInt(f.Detail["case_id"]); f.Kind == kernel.EventCardFunded && n == id && id != 0 {
 				eur, _ := f.Detail["amount_eur"].(float64)
 				a.DrawnEUR += eur
 			}
@@ -525,7 +525,7 @@ func (r *fixtureRun) fromTimeline(ctx context.Context, tl []byte, events []kerne
 		if err != nil {
 			return err
 		}
-		fs := FixtureSession{Attempt: s.attempt, Model: aliasOf(s.model), Outcome: s.outcome, Commit: s.commit,
+		fs := FixtureSession{Attempt: s.attempt, Model: policy.AliasOf(s.model), Outcome: s.outcome, Commit: s.commit,
 			Pushed: s.outcome == string(OutcomePushed), CostEUR: w.EUR, Calls: w.Calls,
 			Summary: textutil.Truncate(r.text(ended[s.id].Summary), maxFixtureSummary), CheckIn: checkins[s.id], Refusals: refusals[s.id]}
 		if fs.Refusals == nil {
@@ -590,9 +590,9 @@ func (r *fixtureRun) gates(events []kernel.Event, lines []fixtureLine) []Fixture
 	for _, ev := range events {
 		var step, gate, ranKey string
 		switch ev.Kind {
-		case EventModelReview:
+		case kernel.EventModelReview:
 			step, gate, ranKey = "model_review", "review", "reviewed"
-		case EventGateAudit:
+		case kernel.EventGateAudit:
 			step, gate, ranKey = "audit", "audit", "ran"
 		default:
 			continue

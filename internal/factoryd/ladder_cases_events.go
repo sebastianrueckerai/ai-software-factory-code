@@ -30,10 +30,10 @@ func (s *storeBase) casesFromEvent(ctx context.Context, tx *sql.Tx, e kernel.Eve
 		return nil
 	}
 	switch e.Kind {
-	case EventQuestionAsked:
+	case kernel.EventQuestionAsked:
 		_, err := askCase(ctx, tx, e)
 		return err
-	case EventQuestionAnswered, EventSessionGranted:
+	case kernel.EventQuestionAnswered, kernel.EventSessionGranted:
 		// a grant is the console's answer at a session cap, as
 		// question_answered is the webhook's: one row per answer comment.
 		// Act's row names the case it resolved itself.
@@ -57,7 +57,7 @@ func (s *storeBase) casesFromEvent(ctx context.Context, tx *sql.Tx, e kernel.Eve
 		// issue, so it ends no live ask of a reply-alone kind. The event
 		// stands as the recorded comment; a grant is itself the action
 		// and refuses nothing.
-		if e.Kind == EventQuestionAnswered && action == "" {
+		if e.Kind == kernel.EventQuestionAnswered && action == "" {
 			alone, err := replyAloneAsk(ctx, tx, int64(id))
 			if err != nil || alone {
 				return err
@@ -65,7 +65,7 @@ func (s *storeBase) casesFromEvent(ctx context.Context, tx *sql.Tx, e kernel.Eve
 		}
 		return caseEnded(resolveCase(ctx, tx, int64(id), CaseResolution{By: e.Actor, Rung: caseRung(e.Actor), Action: cmp.Or(action, CaseAnswer),
 			Args: map[string]any{"answer": answer, "comment": comment}}))
-	case EventQuestionWithdrawn:
+	case kernel.EventQuestionWithdrawn:
 		// a row that names its case withdraws that one, a monitor's beside
 		// the card's own ask, else the card's newest ask
 		reason, _ := e.Detail["reason"].(string)
@@ -80,11 +80,11 @@ func (s *storeBase) casesFromEvent(ctx context.Context, tx *sql.Tx, e kernel.Eve
 			return err
 		}
 		return caseEnded(withdrawCase(ctx, tx, c.ID, reason))
-	case EventPlanQuestionAnswered:
+	case kernel.EventPlanQuestionAnswered:
 		return resolvePlanCase(ctx, tx, e)
-	case EventPlanClosed:
+	case kernel.EventPlanClosed:
 		return endHoldCase(ctx, tx, e)
-	case EventApprovalRequested:
+	case kernel.EventApprovalRequested:
 		id, _ := toInt(e.Detail["approval"])
 		_, err := openRequestCase(ctx, tx, int64(id))
 		return err
@@ -130,7 +130,7 @@ func askCase(ctx context.Context, tx *sql.Tx, e kernel.Event) (bool, error) {
 				if err := pendFaced(ctx, tx, int64(id), int64(comment)); err != nil {
 					return false, err
 				}
-				step := CaseStep{CaseID: int64(id), Rung: 3, Actor: FactoryDecider, CommentID: int64(comment)}
+				step := CaseStep{CaseID: int64(id), Rung: 3, Actor: kernel.FactoryDecider, CommentID: int64(comment)}
 				if again, _ := e.Detail["asked_again"].(string); again != "" {
 					step.Found = askedAgainFound(again)
 				}
@@ -162,7 +162,7 @@ func askCase(ctx context.Context, tx *sql.Tx, e kernel.Event) (bool, error) {
 	}
 	var head string
 	err = tx.QueryRowContext(ctx, `SELECT COALESCE(detail->>'head', '') FROM events WHERE task_id = $1 AND kind = $2 ORDER BY id DESC LIMIT 1`,
-		t.ID, EventGateHead).Scan(&head)
+		t.ID, kernel.EventGateHead).Scan(&head)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return false, err
 	}
@@ -172,7 +172,7 @@ func askCase(ctx context.Context, tx *sql.Tx, e kernel.Event) (bool, error) {
 		return false, err
 	}
 	comment, _ := toInt(e.Detail["comment"])
-	step := CaseStep{Rung: 3, Actor: FactoryDecider, CommentID: int64(comment)}
+	step := CaseStep{Rung: 3, Actor: kernel.FactoryDecider, CommentID: int64(comment)}
 	again, _ := e.Detail["asked_again"].(string)
 	healed := again != ""
 	if healed {
@@ -207,7 +207,7 @@ func askCase(ctx context.Context, tx *sql.Tx, e kernel.Event) (bool, error) {
 		return opened, err
 	}
 	if opened && atOnce {
-		if e.Via == ViaChat {
+		if e.Via == kernel.ViaChat {
 			recommendation, _ := e.Detail["recommendation"].(string)
 			why, _ := e.Detail["why"].(string)
 			if _, err := appendCaseStep(ctx, tx, CaseStep{CaseID: step.CaseID, Rung: 2, Actor: ChatUser, Outcome: StepHandedUp, Grounds: recommendation, Found: why}); err != nil {
@@ -226,7 +226,7 @@ func askCase(ctx context.Context, tx *sql.Tx, e kernel.Event) (bool, error) {
 // its opening: the chat's escalation, whose agent worked the problem and
 // chose to ask, and a kind the kind table names an exception.
 func asksAtOnce(e kernel.Event, k CaseKind) bool {
-	return e.Via == ViaChat || kindRow(k).Exception != ""
+	return e.Via == kernel.ViaChat || kindRow(k).Exception != ""
 }
 
 // HumanCardKind is the kind of an ask's case of source-given kind on card t:
@@ -306,13 +306,13 @@ func CaseFromAsk(t kernel.Task, e kernel.Event, head string) (Case, error) {
 // source and no kind: the factory's own human cards, and the rows written
 // before every ask named its kind.
 var caseSourceKinds = map[string]CaseKind{
-	"budget": CaseBudgetFloor, SourceMonthCap: CaseMonthCap, "project_cap": CaseProjectCap, "day_cap": CaseDayCap,
+	"budget": CaseBudgetFloor, kernel.SourceMonthCap: CaseMonthCap, "project_cap": CaseProjectCap, "day_cap": CaseDayCap,
 	"provider": CaseProviderRefused, "queue": CaseGateStop, "capacity": CasePodNeverStarted, "no_answer": CaseNoAnswer,
-	"content_filter": CaseContentFilter, "image": CaseImageWait, "agent": CaseAgentEscalate, SourceChat: CaseAgentEscalate, "author": CaseAgentRequestInfo,
+	"content_filter": CaseContentFilter, "image": CaseImageWait, "agent": CaseAgentEscalate, kernel.SourceChat: CaseAgentEscalate, "author": CaseAgentRequestInfo,
 	"stale": CaseWaitExpired, depFailedSource: CaseDependencyFailed,
-	SourceChatBudget: CaseJudgmentBudget, SourceProductionHeld: CaseRollHeld, SourceConfig: CaseConfigRefused, SourceStillRed: CaseRedMain,
-	SourceFreezeCard: CaseProviderFreeze, "platform": CasePlatformFault, SourcePlatformDeaths: CasePlatformDeaths,
-	SourceProviderOutage: CaseProviderOutage,
+	kernel.SourceChatBudget: CaseJudgmentBudget, kernel.SourceProductionHeld: CaseRollHeld, kernel.SourceConfig: CaseConfigRefused, kernel.SourceStillRed: CaseRedMain,
+	kernel.SourceFreezeCard: CaseProviderFreeze, "platform": CasePlatformFault, kernel.SourcePlatformDeaths: CasePlatformDeaths,
+	kernel.SourceProviderOutage: CaseProviderOutage,
 }
 
 // caseStateKey is sha256(kind + "|" + normalised ask)[:16], plus "@" +
@@ -510,7 +510,7 @@ func reopenMergeCase(ctx context.Context, q rowQuerier, id int64, reason string)
 	if err != nil {
 		return err
 	}
-	_, err = appendCaseStep(ctx, q, CaseStep{CaseID: caseID, Rung: 0, Actor: FactoryDecider, Found: found, Outcome: StepHandedUp})
+	_, err = appendCaseStep(ctx, q, CaseStep{CaseID: caseID, Rung: 0, Actor: kernel.FactoryDecider, Found: found, Outcome: StepHandedUp})
 	return err
 }
 
@@ -556,7 +556,7 @@ func endHoldCase(ctx context.Context, q rowQuerier, e kernel.Event) error {
 	if err != nil {
 		return err
 	}
-	if e.Actor == FactoryDecider {
+	if e.Actor == kernel.FactoryDecider {
 		return caseEnded(withdrawCase(ctx, q, id, HeldPlanSettled))
 	}
 	words, _ := e.Detail["words"].(string)
@@ -578,7 +578,7 @@ func revisePlanCases(ctx context.Context, q rowQuerier, taskID, by, note string)
 	}
 	for _, id := range ids {
 		var err error
-		if by == FactoryDecider {
+		if by == kernel.FactoryDecider {
 			err = withdrawCase(ctx, q, id, note)
 		} else {
 			err = resolveCase(ctx, q, id, CaseResolution{By: by, Rung: caseRung(by), Action: CaseAnswer,
@@ -595,7 +595,7 @@ func revisePlanCases(ctx context.Context, q rowQuerier, taskID, by, note string)
 // answers how it ended. The factory's denial (a superseded head, an ended
 // card, a queue left) decides nothing: it withdraws the case with note.
 func decideRequestCase(ctx context.Context, q rowQuerier, id int64, kind CaseKind, status, by, note string) (string, error) {
-	if by == FactoryDecider && status == "denied" {
+	if by == kernel.FactoryDecider && status == "denied" {
 		return CaseWithdrawn, withdrawCase(ctx, q, id, note)
 	}
 	action := ActAnswerCriteria
@@ -693,7 +693,7 @@ func newestEndedCase(ctx context.Context, q rowQuerier, taskID string) (int64, e
 // the project agent rung 2, a person rung 3.
 func caseRung(by string) int {
 	switch by {
-	case FactoryDecider:
+	case kernel.FactoryDecider:
 		return 0
 	case ChatUser:
 		return 2

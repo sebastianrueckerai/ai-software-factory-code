@@ -14,7 +14,7 @@ import (
 func TestACardStepReturnsTheFivePartsAndTheAnswerOfAnAsk(t *testing.T) {
 	g := newDigest(t, 100, nil)
 	id := g.stepClimbed(factoryd.Case{TaskID: cardID, Kind: factoryd.CaseSessionCap, StateKey: "k1", Status: factoryd.CaseOpen, Problem: "Grant one more session?", OpenedAt: g.at(29)})
-	g.event(30, factoryd.EventQuestionAsked, factoryd.FactoryDecider, map[string]any{"question": "Card 1410 asks: grant one more session?", "comment": 27001, "case_id": id,
+	g.event(30, kernel.EventQuestionAsked, kernel.FactoryDecider, map[string]any{"question": "Card 1410 asks: grant one more session?", "comment": 27001, "case_id": id,
 		"case_kind": string(factoryd.CaseSessionCap), "reason": "the card used its sessions", "ask": "Grant one more session?", "why": "The card used its 3 sessions.",
 		"info": "Session 3 pushed nothing.", "recommendation": "Grant one session.", "choices": []any{"Grant one session", "Stop the card"}})
 	g.caseStep(factoryd.CaseStep{CaseID: id, Rung: 3, Actor: "sebastian", Outcome: factoryd.StepInProgress})
@@ -33,10 +33,10 @@ func TestACardStepReturnsTheFivePartsAndTheAnswerOfAnAsk(t *testing.T) {
 	if open := g.stepStep(cardID, 2); open != want {
 		t.Fatalf("CardStep of the open ask =\n%s\nwant\n%s", open, want)
 	}
-	g.event(40, factoryd.EventQuestionAnswered, "sebastian", map[string]any{"answer": "Grant one session", "comment": 27002})
-	g.event(50, factoryd.EventQuestionAsked, factoryd.FactoryDecider, map[string]any{"question": "Card 1410 asks: grant one more?", "comment": 27003,
+	g.event(40, kernel.EventQuestionAnswered, "sebastian", map[string]any{"answer": "Grant one session", "comment": 27002})
+	g.event(50, kernel.EventQuestionAsked, kernel.FactoryDecider, map[string]any{"question": "Card 1410 asks: grant one more?", "comment": 27003,
 		"case_kind": string(factoryd.CaseSessionCap), "reason": "the card used its sessions"})
-	g.event(60, factoryd.EventQuestionAnswered, "anna", map[string]any{"answer": "Stop the card", "comment": 27004})
+	g.event(60, kernel.EventQuestionAnswered, "anna", map[string]any{"answer": "Stop the card", "comment": 27004})
 	answered := g.stepStep(cardID, 2)
 	if !strings.Contains(answered, "\nAnswer by sebastian: Grant one session\n") || strings.Contains(answered, "anna") {
 		t.Fatalf("CardStep of the answered ask =\n%s\nwant sebastian's answer, not the next ask's", answered)
@@ -47,9 +47,9 @@ func TestACardStepReturnsTheFivePartsAndTheAnswerOfAnAsk(t *testing.T) {
 // At the session cap the console's answer is a grant: it answers the ask.
 func TestACardStepShowsAGrantAsTheCapAsksAnswer(t *testing.T) {
 	g := newDigest(t, 100, nil)
-	g.event(30, factoryd.EventQuestionAsked, factoryd.FactoryDecider, map[string]any{"question": "Card 1410 asks: grant one more session?", "comment": 27001,
+	g.event(30, kernel.EventQuestionAsked, kernel.FactoryDecider, map[string]any{"question": "Card 1410 asks: grant one more session?", "comment": 27001,
 		"case_kind": string(factoryd.CaseSessionCap), "reason": "the card used its sessions"})
-	g.event(40, factoryd.EventSessionGranted, "sebastian", map[string]any{"comment": 27002})
+	g.event(40, kernel.EventSessionGranted, "sebastian", map[string]any{"comment": 27002})
 	stepContains(t, "CardStep of the granted ask", g.stepStep(cardID, 2), "\nAnswer by sebastian: one more session granted\n")
 }
 
@@ -58,18 +58,18 @@ func TestACardStepShowsAGrantAsTheCapAsksAnswer(t *testing.T) {
 // opened by the time it was asked.
 func TestACardStepShowsAPlanQuestionsAnswerAndCase(t *testing.T) {
 	g := newDigest(t, 100, nil)
-	g.stepRow(30, factoryd.EventQuestionAsked, factoryd.FactoryDecider, map[string]any{"question": "Which database?", "choices": []any{"Postgres", "SQLite"}, "revision": 1, "index": 1})
-	g.stepRow(30, factoryd.EventQuestionAsked, factoryd.FactoryDecider, map[string]any{"question": "Which cache?", "revision": 1, "index": 2})
-	g.stepRow(40, factoryd.EventPlanQuestionAnswered, "sebastian", map[string]any{"revision": 1, "index": 2, "answer": "Redis"})
-	g.stepRow(41, factoryd.EventPlanQuestionAnswered, "sebastian", map[string]any{"revision": 1, "index": 1, "answer": "Postgres"})
-	g.stepRow(50, factoryd.EventQuestionAsked, factoryd.FactoryDecider, map[string]any{"question": "Which database?", "revision": 2, "index": 1})
+	g.stepRow(30, kernel.EventQuestionAsked, kernel.FactoryDecider, map[string]any{"question": "Which database?", "choices": []any{"Postgres", "SQLite"}, "revision": 1, "index": 1})
+	g.stepRow(30, kernel.EventQuestionAsked, kernel.FactoryDecider, map[string]any{"question": "Which cache?", "revision": 1, "index": 2})
+	g.stepRow(40, kernel.EventPlanQuestionAnswered, "sebastian", map[string]any{"revision": 1, "index": 2, "answer": "Redis"})
+	g.stepRow(41, kernel.EventPlanQuestionAnswered, "sebastian", map[string]any{"revision": 1, "index": 1, "answer": "Postgres"})
+	g.stepRow(50, kernel.EventQuestionAsked, kernel.FactoryDecider, map[string]any{"question": "Which database?", "revision": 2, "index": 1})
 	answered := &factoryd.CaseResolution{By: "sebastian", Rung: 3, Action: "answer"}
 	db := g.caseRow(factoryd.Case{TaskID: cardID, Kind: factoryd.CasePlanQuestion, StateKey: "k@r1", Status: factoryd.CaseResolved, Problem: "Which database?",
 		OpenedAt: g.at(30), Resolution: answered})
 	cache := g.caseRow(factoryd.Case{TaskID: cardID, Kind: factoryd.CasePlanQuestion, StateKey: "c@r1", Status: factoryd.CaseResolved, Problem: "Which cache?",
 		OpenedAt: g.at(30), Resolution: answered})
 	again := g.caseRow(factoryd.Case{TaskID: cardID, Kind: factoryd.CasePlanQuestion, StateKey: "k@r2", Status: factoryd.CaseAtHuman, Problem: "Which database?", OpenedAt: g.at(50)})
-	g.caseStep(factoryd.CaseStep{CaseID: db, Rung: 3, Actor: factoryd.FactoryDecider, Outcome: factoryd.StepResolved})
+	g.caseStep(factoryd.CaseStep{CaseID: db, Rung: 3, Actor: kernel.FactoryDecider, Outcome: factoryd.StepResolved})
 	for _, tc := range []struct {
 		n    int
 		want string
@@ -88,8 +88,8 @@ func TestACardStepShowsAPlanQuestionsAnswerAndCase(t *testing.T) {
 func TestACardStepNamesWhyTheFactoryClosedACase(t *testing.T) {
 	g := newDigest(t, 100, nil)
 	id := g.caseRow(factoryd.Case{TaskID: cardID, Kind: factoryd.CaseMonthCap, StateKey: "k1", Status: factoryd.CaseResolved, Problem: "the month cap stops the card", OpenedAt: g.at(30),
-		Resolution: &factoryd.CaseResolution{By: factoryd.FactoryDecider, Rung: 0, Action: "resume", Reason: "the month cap's count was reset at 07:30 UTC by sebastian"}})
-	g.stepRow(30, factoryd.EventQuestionAsked, factoryd.FactoryDecider, map[string]any{"question": "The month cap stops the card.", "case_id": id})
+		Resolution: &factoryd.CaseResolution{By: kernel.FactoryDecider, Rung: 0, Action: "resume", Reason: "the month cap's count was reset at 07:30 UTC by sebastian"}})
+	g.stepRow(30, kernel.EventQuestionAsked, kernel.FactoryDecider, map[string]any{"question": "The month cap stops the card.", "case_id": id})
 	want := fmt.Sprintf("\ncase %d month_cap, resolved by factoryd: resume because the month cap's count was reset at 07:30 UTC by sebastian\n", id)
 	stepContains(t, "CardStep", g.stepStep(cardID, 2), want)
 }
@@ -99,7 +99,7 @@ func TestACardStepNamesWhyTheFactoryClosedACase(t *testing.T) {
 // asks and stops at a later revision.
 func TestAnAsksAnswerReadsTheRowsOfItsCase(t *testing.T) {
 	asked := func(detail map[string]any) stepEvent {
-		return stepEvent{factoryd.EventQuestionAsked, factoryd.FactoryDecider, detail}
+		return stepEvent{kernel.EventQuestionAsked, kernel.FactoryDecider, detail}
 	}
 	planAsk := func(question string, revision, index int) stepEvent {
 		return asked(map[string]any{"question": question, "revision": revision, "index": index})
@@ -107,8 +107,8 @@ func TestAnAsksAnswerReadsTheRowsOfItsCase(t *testing.T) {
 	own := asked(map[string]any{"question": "Use a replica?", "case_id": 5})
 	plain := asked(map[string]any{"question": "Which file?"})
 	flagged := asked(map[string]any{"question": "The monitor flagged this card.", "case_id": 12, "case_kind": string(factoryd.CaseMonitorFlag)})
-	withdrawn := stepEvent{factoryd.EventQuestionWithdrawn, factoryd.FactoryDecider, map[string]any{"case_id": 12, "reason": "the wait ended"}}
-	webhook := stepEvent{factoryd.EventQuestionAnswered, "sebastian", map[string]any{"answer": "use it", "comment": 77}}
+	withdrawn := stepEvent{kernel.EventQuestionWithdrawn, kernel.FactoryDecider, map[string]any{"case_id": 12, "reason": "the wait ended"}}
+	webhook := stepEvent{kernel.EventQuestionAnswered, "sebastian", map[string]any{"answer": "use it", "comment": 77}}
 	g := bareDigest(t, 100)
 	for i, tc := range []struct {
 		name string
@@ -122,7 +122,7 @@ func TestAnAsksAnswerReadsTheRowsOfItsCase(t *testing.T) {
 		{"an ask with no case", []stepEvent{plain, webhook}, 0, "Answer by sebastian: use it"},
 		{"an ask with no case after a monitor's", []stepEvent{flagged, plain, withdrawn, webhook}, 1, "Answer by sebastian: use it"},
 		{"a plan question past its revision's other asks", []stepEvent{planAsk("Which DB?", 2, 1), planAsk("Which cache?", 2, 2),
-			{factoryd.EventPlanQuestionAnswered, "sebastian", map[string]any{"revision": 2, "index": 1, "answer": "Postgres"}}}, 0, "Answer by sebastian: Postgres"},
+			{kernel.EventPlanQuestionAnswered, "sebastian", map[string]any{"revision": 2, "index": 1, "answer": "Postgres"}}}, 0, "Answer by sebastian: Postgres"},
 		{"the card's own ask past a plan question", []stepEvent{plain, planAsk("Which DB?", 2, 1), webhook}, 0, "Answer by sebastian: use it"},
 		{"a plan question before a later revision", []stepEvent{planAsk("Which DB?", 2, 1), planAsk("Which DB now?", 3, 1)}, 0, "Answer: none"},
 	} {

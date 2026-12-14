@@ -167,7 +167,7 @@ func (r *rkRig) demoPlan() {
 	r.asked(rkDemo, rkAt(9, 0))
 	r.task(kernel.Task{ID: "t-plan", IssueNumber: 12, Repository: rkDemo, Track: policy.TrackPlan, Status: "running"})
 	child := func(id, status string, issue int64, commit string, finished *time.Time) {
-		r.task(kernel.Task{ID: id, Source: factoryd.SourcePlan, Parent: "t-plan", PlanKey: id, Repository: rkDemo, Status: status,
+		r.task(kernel.Task{ID: id, Source: kernel.SourcePlan, Parent: "t-plan", PlanKey: id, Repository: rkDemo, Status: status,
 			IssueNumber: issue, MergeCommit: commit, FinishedAt: finished})
 	}
 	ten, tenThirty := rkAt(10, 0), rkAt(10, 30)
@@ -206,14 +206,14 @@ func (r *rkRig) task(task kernel.Task) {
 func (r *rkRig) openPlan(repository, id string, issue int64, merged time.Time) {
 	r.t.Helper()
 	r.task(kernel.Task{ID: id, IssueNumber: issue, Repository: repository, Track: policy.TrackPlan, Status: "running"})
-	r.task(kernel.Task{ID: id + "-1", Source: factoryd.SourcePlan, Parent: id, PlanKey: "a", Repository: repository, Status: "merged",
+	r.task(kernel.Task{ID: id + "-1", Source: kernel.SourcePlan, Parent: id, PlanKey: "a", Repository: repository, Status: "merged",
 		MergeCommit: "a1a1", FinishedAt: &merged})
 }
 
 // closePlan ends plan id's hold on main at at.
 func (r *rkRig) closePlan(repository, id string, at time.Time) {
 	r.t.Helper()
-	if _, err := r.s.Record(context.Background(), kernel.Event{Repository: repository, TaskID: id, Kind: factoryd.EventPlanClosed, Actor: "sebastian", At: at}); err != nil {
+	if _, err := r.s.Record(context.Background(), kernel.Event{Repository: repository, TaskID: id, Kind: kernel.EventPlanClosed, Actor: "sebastian", At: at}); err != nil {
 		r.t.Fatal(err)
 	}
 }
@@ -252,7 +252,7 @@ func (r *rkRig) asks(repository string) []kernel.Event {
 	}
 	var out []kernel.Event
 	for _, e := range evs {
-		if e.Kind == factoryd.EventQuestionAsked && e.Detail["source"] == factoryd.SourceProductionHeld {
+		if e.Kind == kernel.EventQuestionAsked && e.Detail["source"] == kernel.SourceProductionHeld {
 			out = append(out, e)
 		}
 	}
@@ -269,7 +269,7 @@ func (r *rkRig) released(repository string) []kernel.Event {
 	}
 	var out []kernel.Event
 	for _, e := range evs {
-		if e.Kind == factoryd.EventProductionReleased {
+		if e.Kind == kernel.EventProductionReleased {
 			out = append(out, e)
 		}
 	}
@@ -281,7 +281,7 @@ func (r *rkRig) released(repository string) []kernel.Event {
 // question_asked row carries.
 func (r *rkRig) card(repository string) (kernel.Task, factoryd.HumanQuestion) {
 	r.t.Helper()
-	card, ok, err := r.s.ChainCard(context.Background(), repository, factoryd.SourceProductionHeld)
+	card, ok, err := r.s.ChainCard(context.Background(), repository, kernel.SourceProductionHeld)
 	if err != nil || !ok {
 		r.t.Fatalf("no ask card: %v", err)
 	}
@@ -300,7 +300,7 @@ func (r *rkRig) card(repository string) (kernel.Task, factoryd.HumanQuestion) {
 }
 
 func (r *rkRig) hasCard(repository string) bool {
-	_, ok, err := r.s.ChainCard(context.Background(), repository, factoryd.SourceProductionHeld)
+	_, ok, err := r.s.ChainCard(context.Background(), repository, kernel.SourceProductionHeld)
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -324,7 +324,7 @@ func (r *rkRig) face(repository string) int64 {
 func (r *rkRig) standingAsk(repository string, created time.Time) int64 {
 	r.t.Helper()
 	is := r.f.AddIssue(repository, r.f.BotUser, "Production is held", "body")
-	r.task(kernel.Task{ID: "t-ask", Kind: "human", Source: factoryd.SourceProductionHeld, Status: "waiting-human", Repository: repository, IssueNumber: is.Number})
+	r.task(kernel.Task{ID: "t-ask", Kind: "human", Source: kernel.SourceProductionHeld, Status: "waiting-human", Repository: repository, IssueNumber: is.Number})
 	if _, err := r.s.DB().Exec(`UPDATE tasks SET created_at = $1 WHERE id = 't-ask'`, created); err != nil {
 		r.t.Fatal(err)
 	}
@@ -428,7 +428,7 @@ const (
 // closedAsk is a hold ask of demoRepo that closed at closed.
 func (r *rkRig) closedAsk(id string, asked, closed time.Time) {
 	r.t.Helper()
-	r.task(kernel.Task{ID: id, Kind: "human", Source: factoryd.SourceProductionHeld, Status: "closed", Repository: rkDemo, FinishedAt: &closed})
+	r.task(kernel.Task{ID: id, Kind: "human", Source: kernel.SourceProductionHeld, Status: "closed", Repository: rkDemo, FinishedAt: &closed})
 	if _, err := r.s.DB().Exec(`UPDATE tasks SET created_at = $2 WHERE id = $1`, id, asked); err != nil {
 		r.t.Fatal(err)
 	}
@@ -480,7 +480,7 @@ func (r *rkRig) reopenPlan(id string) {
 func (r *rkRig) withdrawn(id string) (rows []kernel.Event, reasons []string) {
 	r.t.Helper()
 	ctx := context.Background()
-	rows, err := r.s.TaskEventsOfKind(ctx, id, factoryd.EventQuestionWithdrawn, 100)
+	rows, err := r.s.TaskEventsOfKind(ctx, id, kernel.EventQuestionWithdrawn, 100)
 	if err != nil {
 		r.t.Fatal(err)
 	}

@@ -52,7 +52,7 @@ func g7Name(t *testing.T, r *rig, n *factoryd.Namer, task kernel.Task) string {
 // g7Repairs are the repair cards filed, by objective.
 func g7Repairs(t *testing.T, r *rig) []string {
 	t.Helper()
-	rows, err := r.pg.DB().QueryContext(t.Context(), `SELECT objective FROM tasks WHERE source = $1 ORDER BY id`, factoryd.SourceAnswerRepair)
+	rows, err := r.pg.DB().QueryContext(t.Context(), `SELECT objective FROM tasks WHERE source = $1 ORDER BY id`, kernel.SourceAnswerRepair)
 	if err != nil {
 		t.Fatal(err)
 	}

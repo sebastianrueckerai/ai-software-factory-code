@@ -49,7 +49,7 @@ func TestAGroupRevertResumesItsOwnPause(t *testing.T) {
 	if want := fmt.Sprintf("Plan #%d's 2 merged cards come off main: the merge queue waits for the revert, card #%d.", g.planIssue, card.IssueNumber); notes[0] != want || notes[1] != want {
 		t.Errorf("notes = %q, want %q twice", notes, want)
 	}
-	if card.Source != factoryd.SourceRevert || card.PRNumber == 0 {
+	if card.Source != kernel.SourceRevert || card.PRNumber == 0 {
 		t.Errorf("card t-rv = %+v, want the plain revert's", card)
 	}
 	if !reflect.DeepEqual(g.wf.started, []string{"t-rv"}) || len(g.revertBranches()) != 1 {
@@ -164,7 +164,7 @@ func TestAFailedGroupRevertLiftsThePauseOnlyWithoutItsCard(t *testing.T) {
 			g.history("b.go", "package a\n\nfunc B() int { return 3 }\n")
 			if tc.cardExists {
 				g.pauseFor("t-rv", time.Minute, "c1", "c2")
-				if err := g.s.CreateTask(t.Context(), kernel.Task{ID: "t-rv", Kind: "agent", Track: policy.TrackDirect, Source: factoryd.SourceRevert, Repository: grRepo, IssueNumber: 21, Status: "queued", RiskClass: "standard", BudgetEUR: 1, Objective: "o"}); err != nil {
+				if err := g.s.CreateTask(t.Context(), kernel.Task{ID: "t-rv", Kind: "agent", Track: policy.TrackDirect, Source: kernel.SourceRevert, Repository: grRepo, IssueNumber: 21, Status: "queued", RiskClass: "standard", BudgetEUR: 1, Objective: "o"}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -247,7 +247,7 @@ func TestAGroupRevertIsRefusedUnderAnotherPause(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tc.card != "" {
-				if err := g.s.CreateTask(t.Context(), kernel.Task{ID: "t-rv", Kind: "agent", Track: policy.TrackDirect, Source: factoryd.SourceRevert, Repository: grRepo, IssueNumber: 21, Status: "queued", RiskClass: "standard", BudgetEUR: 1, Objective: "o"}); err != nil {
+				if err := g.s.CreateTask(t.Context(), kernel.Task{ID: "t-rv", Kind: "agent", Track: policy.TrackDirect, Source: kernel.SourceRevert, Repository: grRepo, IssueNumber: 21, Status: "queued", RiskClass: "standard", BudgetEUR: 1, Objective: "o"}); err != nil {
 					t.Fatal(err)
 				}
 				if _, err := g.s.DB().Exec(`UPDATE tasks SET status = $1, finished_at = now() WHERE id = 't-rv'`, tc.card); err != nil {

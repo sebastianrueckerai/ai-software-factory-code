@@ -15,7 +15,7 @@ func proofQueueCard(t *testing.T, queue ...string) *digestWorld {
 	g := newDigest(t, 6*60+31, func(c *kernel.Task) { c.Status, c.Gate = "in-review", factoryd.GateMergeQueue })
 	g.task(kernel.Task{ID: "t1949", Kind: "agent", Repository: "sf/app", IssueNumber: 1949, Status: "in-review", Gate: factoryd.GateMergeQueue, CreatedAt: g.start})
 	exec(t, g.pg, `UPDATE tasks SET gate_since = NULL WHERE id = $1`, cardID)
-	g.event(30, factoryd.EventTaskStatus, factoryd.FactoryDecider, map[string]any{"status": "in-review", "gate": factoryd.GateMergeQueue})
+	g.event(30, kernel.EventTaskStatus, kernel.FactoryDecider, map[string]any{"status": "in-review", "gate": factoryd.GateMergeQueue})
 	for i, id := range queue {
 		exec(t, g.pg, `INSERT INTO merge_queue (project, task_id, entered_at) VALUES ('app', $1, $2)`, id, g.at(i))
 	}
@@ -84,7 +84,7 @@ func TestTheMonitorWatchesAHeldCardUntilItParks(t *testing.T) {
 		}, 51, []factoryd.DigestFlag{proofFlag("wait_over_bound", "run_quiet since +0:20")}},
 		{"in review", func(c *kernel.Task) { c.Status, c.Gate = "in-review", factoryd.GateReview }, func(g *digestWorld) {
 			exec(g.t, g.pg, `UPDATE tasks SET gate_since = NULL WHERE id = $1`, cardID)
-			g.event(30, factoryd.EventTaskStatus, factoryd.FactoryDecider, map[string]any{"status": "in-review", "gate": factoryd.GateReview})
+			g.event(30, kernel.EventTaskStatus, kernel.FactoryDecider, map[string]any{"status": "in-review", "gate": factoryd.GateReview})
 		}, 6*60 + 31, []factoryd.DigestFlag{proofFlag("wait_over_bound", "gate since +0:30")}},
 		{"parked", func(c *kernel.Task) { c.Status = "queued" }, func(g *digestWorld) {
 			g.proofHeld("on hold: after the split", g.at(60))

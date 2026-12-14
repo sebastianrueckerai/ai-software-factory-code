@@ -38,7 +38,7 @@ func flagPlanCard(t *testing.T, now int, key string, change func(*kernel.Task)) 
 	g := bareDigest(t, now)
 	g.task(kernel.Task{ID: "plan1", Kind: "agent", Repository: "sf/app", IssueNumber: 1340, Track: policy.TrackPlan, Status: "done", PlanName: "blind proofs"})
 	g.card(func(c *kernel.Task) {
-		c.Source, c.Parent, c.PlanKey = factoryd.SourcePlan, "plan1", key
+		c.Source, c.Parent, c.PlanKey = kernel.SourcePlan, "plan1", key
 		if change != nil {
 			change(c)
 		}
@@ -54,16 +54,16 @@ func flagPlanCard(t *testing.T, now int, key string, change func(*kernel.Task)) 
 // no row holds flags, and a human criterion does not.
 func TestADigestOfASuccessorReadsTheIntegrationCardsRows(t *testing.T) {
 	g := flagPlanCard(t, 60, "integ", func(c *kernel.Task) {
-		c.Source, c.Status, c.Gate = factoryd.SourceSuccessor, "in-review", factoryd.GateApproval
+		c.Source, c.Status, c.Gate = kernel.SourceSuccessor, "in-review", factoryd.GateApproval
 	})
-	g.task(kernel.Task{ID: "t-int", Kind: "agent", Repository: "sf/app", IssueNumber: 1400, Source: factoryd.SourcePlan, Parent: "plan1", PlanKey: "integ", Status: "failed"})
+	g.task(kernel.Task{ID: "t-int", Kind: "agent", Repository: "sf/app", IssueNumber: 1400, Source: kernel.SourcePlan, Parent: "plan1", PlanKey: "integ", Status: "failed"})
 	var rows []factoryd.CriterionVerdict
 	for _, c := range flagPlan().Criteria {
 		if c.ID != "pages_ok" && c.ID != "group_open" {
 			rows = append(rows, factoryd.CriterionVerdict{Criterion: c.ID, Verdict: "met", Kind: c.Kind})
 		}
 	}
-	if err := g.pg.PutCriteriaVerdicts(t.Context(), "t-int", factoryd.CriteriaSourceGate, factoryd.FactoryDecider, rows); err != nil {
+	if err := g.pg.PutCriteriaVerdicts(t.Context(), "t-int", factoryd.CriteriaSourceGate, kernel.FactoryDecider, rows); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := g.pg.PutPlanProofs(t.Context(), "plan1", 1, []factoryd.PlanProof{{Idx: 1, Origin: factoryd.ProofOriginCriterion, Criterion: "group_open", ID: "group_open",
@@ -98,13 +98,13 @@ func TestADigestShowsTheBlindTryAndTheOpening(t *testing.T) {
 		"proofs": []map[string]any{blindMet("t_a"), blindMet("t_b"), blindMet("t_c"), blindMet("t_d"), blindMet("t_e"), blindMet("t_f"), sizeBound, door, groupOpen,
 			flagProof("all_green", factoryd.CriterionInvariant, "./...", "", "passed", true, "criterion all_green: suite ./... passed", "")},
 		"opened": []string{"size_bound", "door"}})
-	g.event(31, factoryd.EventProofOpened, factoryd.FactoryDecider, map[string]any{"criterion": "size_bound", "head": "8e3a1b0c9d", "outcome": "failed",
+	g.event(31, kernel.EventProofOpened, kernel.FactoryDecider, map[string]any{"criterion": "size_bound", "head": "8e3a1b0c9d", "outcome": "failed",
 		"message": flagSizeBoundMsg, "path": "proofs/size_bound/size_bound_test.go", "suite": "./proofs/size_bound",
 		"name": "TestSizeBound", "code": flagSizeBoundCode, "at_main": "failed", "at_main_output": "Failed\nwant 400, got 404"})
-	g.event(32, factoryd.EventProofOpened, factoryd.FactoryDecider, map[string]any{"criterion": "reads_calm", "head": "8e3a1b0c9d",
+	g.event(32, kernel.EventProofOpened, kernel.FactoryDecider, map[string]any{"criterion": "reads_calm", "head": "8e3a1b0c9d",
 		"outcome": "no artifact", "message": "Failed\npanic: no page", "path": "proofs/reads_calm/reads_calm_test.go",
 		"suite": "./proofs/reads_calm", "name": "TestReadsCalm", "code": "package reads_calm"})
-	if err := g.pg.PutCriteriaVerdicts(t.Context(), cardID, factoryd.CriteriaSourceGate, factoryd.FactoryDecider, []factoryd.CriterionVerdict{
+	if err := g.pg.PutCriteriaVerdicts(t.Context(), cardID, factoryd.CriteriaSourceGate, kernel.FactoryDecider, []factoryd.CriterionVerdict{
 		{Criterion: "size_bound", Kind: factoryd.CriterionTest, Verdict: "unmet", Evidence: "blind: criterion size_bound: TestSizeBound in ./proofs/size_bound failed: want 3.75, got 3.5"},
 		{Criterion: "group_open", Kind: factoryd.CriterionTest, Verdict: "met", Evidence: "open: criterion group_open: TestGroupOpen in ./acceptance passed"},
 		{Criterion: "t_a", Kind: factoryd.CriterionTest, Verdict: "met", Evidence: "blind: criterion t_a: Testt_a in ./t_a passed"}}); err != nil {
@@ -141,7 +141,7 @@ func TestADigestShowsTheBlindTryAndTheOpening(t *testing.T) {
 // opening's step names the failing test's line.
 func TestAnOpeningNamesTheFailingTestNotAPassingSibling(t *testing.T) {
 	g := newDigest(t, 60, nil)
-	g.event(31, factoryd.EventProofOpened, factoryd.FactoryDecider, map[string]any{"criterion": "door", "head": "8e3a1b0c9d", "outcome": "failed",
+	g.event(31, kernel.EventProofOpened, kernel.FactoryDecider, map[string]any{"criterion": "door", "head": "8e3a1b0c9d", "outcome": "failed",
 		"message": "Failed\n--- PASS: TestOther (0.01s)\n--- FAIL: TestDoor (0.00s)\n    door_test.go:12: the door did not open",
 		"path":    "proofs/door/door_test.go", "suite": "./proofs/door", "name": "TestDoor", "code": "package door"})
 	d := g.digest()

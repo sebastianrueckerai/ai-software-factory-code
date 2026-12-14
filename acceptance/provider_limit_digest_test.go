@@ -69,7 +69,7 @@ func plRunningCard(t *testing.T, r *parkRig, id string, issue int64, since time.
 		t.Fatal(err)
 	}
 	if _, err := r.store.Record(ctx, kernel.Event{At: since, Repository: parkRepo, TaskID: id, IssueNumber: issue,
-		Kind: factoryd.EventCardCreated, Actor: parkBot, Via: factoryd.ViaFactoryd, Detail: map[string]any{"budget_eur": 5.0}}); err != nil {
+		Kind: kernel.EventCardCreated, Actor: parkBot, Via: kernel.ViaFactoryd, Detail: map[string]any{"budget_eur": 5.0}}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -104,7 +104,7 @@ func TestDigestQuietInsideFreeze(t *testing.T) {
 		at := func(m int) time.Time { return start.Add(time.Duration(m) * time.Minute) }
 		plRunningCard(t, r, id, int64(31+i), start)
 		if _, err := r.store.Record(ctx, kernel.Event{At: at(150), Repository: parkRepo, TaskID: id, IssueNumber: int64(31 + i),
-			Kind: factoryd.EventSessionGranted, Actor: parkMember, Via: factoryd.ViaConsole, Detail: map[string]any{"sessions": 1}}); err != nil {
+			Kind: kernel.EventSessionGranted, Actor: parkMember, Via: kernel.ViaConsole, Detail: map[string]any{"sessions": 1}}); err != nil {
 			t.Fatal(err)
 		}
 		lines := []map[string]any{
@@ -237,7 +237,7 @@ func TestEditWakeAtReset(t *testing.T) {
 	rows := func() (n int, backoff float64, why string) {
 		t.Helper()
 		if err := r.store.DB().QueryRowContext(ctx, `SELECT count(*), COALESCE(min((detail->>'backoff_s')::float8), 0), COALESCE(min(detail->>'error'), '')
-			FROM events WHERE kind = $1 AND (detail->>'case')::bigint = $2`, factoryd.EventEditFailed, c.ID).Scan(&n, &backoff, &why); err != nil {
+			FROM events WHERE kind = $1 AND (detail->>'case')::bigint = $2`, kernel.EventEditFailed, c.ID).Scan(&n, &backoff, &why); err != nil {
 			t.Fatal(err)
 		}
 		return n, backoff, why

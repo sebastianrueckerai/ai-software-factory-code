@@ -246,12 +246,12 @@ func clearedEvents(t *testing.T, r *alertRig, id, kind string) []kernel.Event {
 // names ended withdrawn with that reason.
 func clearedWithdrawn(t *testing.T, r *alertRig, id, reason string, said kernel.Moments) {
 	t.Helper()
-	rows := clearedEvents(t, r, id, factoryd.EventQuestionWithdrawn)
+	rows := clearedEvents(t, r, id, kernel.EventQuestionWithdrawn)
 	if len(rows) != 1 {
 		t.Fatalf("card %s has %d question_withdrawn rows, want 1: %+v", id, len(rows), rows)
 	}
 	row := rows[0]
-	if row.Actor != factoryd.FactoryDecider || row.Via != factoryd.ViaFactoryd || row.Detail["reason"] != reason {
+	if row.Actor != kernel.FactoryDecider || row.Via != kernel.ViaFactoryd || row.Detail["reason"] != reason {
 		t.Fatalf("withdrawn row = %+v, want the factory's with reason %q", row, reason)
 	}
 	got := factoryd.MomentsOf(row.Detail)
@@ -330,7 +330,7 @@ func TestAClearedAlertClosesItsUntouchedHumanCard(t *testing.T) {
 	}) {
 		t.Fatalf("intake events %+v: the bot's close of issue %d is not recorded", events, task.IssueNumber)
 	}
-	ends := clearedEvents(t, r, task.ID, factoryd.EventTaskEnded)
+	ends := clearedEvents(t, r, task.ID, kernel.EventTaskEnded)
 	if len(ends) != 1 || ends[0].Detail["state"] != "closed" || ends[0].Detail["reason"] != "the alert cleared at "+clearedResolvedAt {
 		t.Fatalf("task_ended %+v", ends)
 	}
@@ -372,7 +372,7 @@ func TestAClearedAlertKeepsATouchedCard(t *testing.T) {
 			r.fj.Label(demoRepo, task.IssueNumber, writer, factoryd.LabelNoise, true)
 		}, 2},
 		"a park": {func(t *testing.T, r *alertRig, task kernel.Task) {
-			if _, err := r.pg.Record(ctx, kernel.Event{Repository: demoRepo, TaskID: task.ID, Kind: factoryd.EventQuestionAnswered,
+			if _, err := r.pg.Record(ctx, kernel.Event{Repository: demoRepo, TaskID: task.ID, Kind: kernel.EventQuestionAnswered,
 				Actor: writer, Detail: map[string]any{"answer": factoryd.AnswerPark}}); err != nil {
 				t.Fatal(err)
 			}
@@ -509,13 +509,13 @@ func TestAClearedAlertLeavesACardThatDoesNotWait(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			r, task := setup(t)
-			before := len(clearedEvents(t, r, task.ID, factoryd.EventTaskEnded)) + len(clearedEvents(t, r, task.ID, factoryd.EventQuestionWithdrawn))
+			before := len(clearedEvents(t, r, task.ID, kernel.EventTaskEnded)) + len(clearedEvents(t, r, task.ID, kernel.EventQuestionWithdrawn))
 			from := len(r.fj.Requests())
 			if err := r.alerts.CloseCleared(ctx); err != nil {
 				t.Fatalf("CloseCleared = %v, want nil", err)
 			}
 			row := clearedRow(t, r, "fp1")
-			after := len(clearedEvents(t, r, task.ID, factoryd.EventTaskEnded)) + len(clearedEvents(t, r, task.ID, factoryd.EventQuestionWithdrawn))
+			after := len(clearedEvents(t, r, task.ID, kernel.EventTaskEnded)) + len(clearedEvents(t, r, task.ID, kernel.EventQuestionWithdrawn))
 			if row.Verdict != "" || clearedIssueCalls(r, from) != 0 || after != before {
 				t.Fatalf("row %+v, %d calls to the issues, %d new end rows: nothing should change", row, clearedIssueCalls(r, from), after-before)
 			}

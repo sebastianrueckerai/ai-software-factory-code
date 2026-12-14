@@ -13,6 +13,7 @@ import (
 	"go.temporal.io/sdk/temporal"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // grFinishFails is a store whose DeleteLiveSession, finish's first write,
@@ -74,7 +75,7 @@ func (e *endRig) finalSteps(id string) []string {
 // agentCards is the number of agent cards the group revert filed.
 func (e *endRig) agentCards() int {
 	var n int
-	if err := e.s.DB().QueryRow(`SELECT count(*) FROM tasks WHERE source = $1`, factoryd.SourceGroupRevert).Scan(&n); err != nil {
+	if err := e.s.DB().QueryRow(`SELECT count(*) FROM tasks WHERE source = $1`, kernel.SourceGroupRevert).Scan(&n); err != nil {
 		e.t.Fatal(err)
 	}
 	return n
@@ -101,7 +102,7 @@ func TestARedPlainRevertHandsOverToTheAgentCard(t *testing.T) {
 		t.Fatalf("pause = %+v, want it on the agent card", pause)
 	}
 	card := e.task(id)
-	if card.Source != factoryd.SourceGroupRevert || card.SHA != plain.SHA || card.Kind != "agent" || card.Status != "queued" || card.BudgetEUR <= 0 || card.PRNumber != 0 {
+	if card.Source != kernel.SourceGroupRevert || card.SHA != plain.SHA || card.Kind != "agent" || card.Status != "queued" || card.BudgetEUR <= 0 || card.PRNumber != 0 {
 		t.Errorf("card = %+v, want the agent card on the plain revert's base %s", card, plain.SHA)
 	}
 	title := "Revert plan link API from main"

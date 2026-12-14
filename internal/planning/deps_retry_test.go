@@ -47,7 +47,7 @@ func TestRetryKeepsTheCardsPlanPath(t *testing.T) {
 				t.Fatalf("plan cards %v, want the foundation, the replacement of A and B", slices.Sorted(depsKeys(cards)))
 			}
 			if n.Status != "queued" || n.Track != policy.TrackDirect || !slices.Equal(n.RequiredCapabilities, []string{policy.ClassCoder}) ||
-				n.Process != "spec" || n.Source != factoryd.SourcePlan || n.Parent != "t-plan" ||
+				n.Process != "spec" || n.Source != kernel.SourcePlan || n.Parent != "t-plan" ||
 				n.Kind != "agent" || n.Priority != 2 || n.RiskClass != "standard" || n.BudgetEUR != 2 || n.Author != "sebastian" || !n.AuthorWriter ||
 				n.SHA != "b0" || n.IssueNumber != 9 || n.Repository != repo || n.Objective != retryTitle+"\n\nContinues #5.\n\n"+retryBody+"\n\n"+failed {
 				t.Fatalf("replacement = %+v", n)
@@ -89,7 +89,7 @@ func TestRetryKeepsTheCardsPlanPath(t *testing.T) {
 			}
 			var created map[string]any
 			for _, e := range w.depsTimeline(n.ID) {
-				if e["step"] == factoryd.StepEvent && e["event"] == factoryd.EventCardCreated {
+				if e["step"] == factoryd.StepEvent && e["event"] == kernel.EventCardCreated {
 					created = e
 				}
 			}
@@ -154,7 +154,7 @@ func TestRetryReplacesAFailedCardOutsideAPlanOnce(t *testing.T) {
 		t.Fatalf("#5 %s, started %q, signals %q; want #5 closed, the replacement started and dep_ended to B", w.f.Issue(repo, 5).State, w.wf.startedIDs(), w.wf.signalLines())
 	}
 	for _, e := range w.depsTimeline(n.ID) {
-		if e["step"] == factoryd.StepEvent && e["event"] == factoryd.EventCardCreated && e["plan"] != nil {
+		if e["step"] == factoryd.StepEvent && e["event"] == kernel.EventCardCreated && e["plan"] != nil {
 			t.Fatalf("the replacement's card_created = %v, want one with no plan", e)
 		}
 	}
@@ -218,7 +218,7 @@ func TestRetryOfAPlanCardsSuccessorKeepsTheKey(t *testing.T) {
 		t.Fatalf("RetryCard of the successor = %d, %v; want #10", issue, err)
 	}
 	n := w.task(factoryd.RetryID(succ))
-	if n.Source != factoryd.SourceSuccessor || n.Parent != "t-plan" || n.PlanKey != "links-api" || n.Status != "queued" || w.task(succ).PlanKey != "" {
+	if n.Source != kernel.SourceSuccessor || n.Parent != "t-plan" || n.PlanKey != "links-api" || n.Status != "queued" || w.task(succ).PlanKey != "" {
 		t.Fatalf("replacement %+v, the successor's key %q; want the key moved to a queued replacement in t-plan", n, w.task(succ).PlanKey)
 	}
 	if d, _ := w.pg.Dependencies(ctx, "t-b"); len(d) != 1 || d[0].TaskID != n.ID {

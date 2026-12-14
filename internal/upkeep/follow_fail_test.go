@@ -142,7 +142,7 @@ func TestWhileTheFailureCardIsOpenARunDoesNothingAndASecondFailureFilesNoSecondC
 	}
 	asks := 0
 	for _, e := range events {
-		if e.Kind == factoryd.EventQuestionAsked && strings.HasPrefix(e.Detail["ask"].(string), "The follow move of ") {
+		if e.Kind == kernel.EventQuestionAsked && strings.HasPrefix(e.Detail["ask"].(string), "The follow move of ") {
 			asks++
 		}
 	}

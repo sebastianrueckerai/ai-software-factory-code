@@ -20,7 +20,7 @@ func (w *rtWorld) rtFailedAttempts(sha string, n int) []string {
 	for i := 0; i < n; i++ {
 		id := "t-fail-" + sha + string(rune('a'+i))
 		is := w.f.AddIssue(rtCode, w.f.BotUser, "Deploy the new images factoryd", "body")
-		if err := w.store.CreateTask(ctx, kernel.Task{ID: id, IssueNumber: is.Number, Repository: rtCode, Kind: "agent", Track: "direct", Source: factoryd.SourceRoll, Status: "running", Objective: "roll"}); err != nil {
+		if err := w.store.CreateTask(ctx, kernel.Task{ID: id, IssueNumber: is.Number, Repository: rtCode, Kind: "agent", Track: "direct", Source: kernel.SourceRoll, Status: "running", Objective: "roll"}); err != nil {
 			w.t.Fatal(err)
 		}
 		ids = append(ids, id)
@@ -66,7 +66,7 @@ func TestThreeFailedRollsFileOneCardThatNamesEachAttempt(t *testing.T) {
 	w := newRtWorld(t)
 	ids := w.rtFailedAttempts("aaaaaaa1", 3)
 	w.polls(2)
-	cards := w.rtCards(factoryd.SourceRollFailed)
+	cards := w.rtCards(kernel.SourceRollFailed)
 	if len(cards) != 1 {
 		t.Fatalf("%d roll-failed cards, want one\nlog: %s", len(cards), w.logged())
 	}
@@ -91,7 +91,7 @@ func TestTwoFailedRollsFileNoCard(t *testing.T) {
 	w := newRtWorld(t)
 	w.rtFailedAttempts("aaaaaaa2", 2)
 	w.polls(2)
-	if cards := w.rtCards(factoryd.SourceRollFailed); len(cards) != 0 {
+	if cards := w.rtCards(kernel.SourceRollFailed); len(cards) != 0 {
 		t.Fatalf("a card at two failures: %+v", cards)
 	}
 }
@@ -102,7 +102,7 @@ func TestRetryRollForgetsTheFailedAttemptsAndClosesTheCard(t *testing.T) {
 	w := newRtWorld(t)
 	w.rtFailedAttempts("aaaaaaa3", 3)
 	w.polls(1)
-	card := w.rtCards(factoryd.SourceRollFailed)[0]
+	card := w.rtCards(kernel.SourceRollFailed)[0]
 	if err := factoryd.RetryRoll(context.Background(), w.store.PGStore, w.fj, card); err != nil {
 		t.Fatal(err)
 	}
@@ -132,11 +132,11 @@ func TestAMergedRollClosesTheCardsItRetires(t *testing.T) {
 	w := newRtWorld(t)
 	ids := w.rtFailedAttempts("aaaaaaa4", 3)
 	w.polls(1)
-	ask := w.rtCards(factoryd.SourceRollFailed)[0]
+	ask := w.rtCards(kernel.SourceRollFailed)[0]
 	w.f.Edit(func() {})
 	is := w.f.AddIssue(rtCode, w.f.BotUser, "Deploy the new images gateway", "body")
 	ctx := context.Background()
-	if err := w.store.CreateTask(ctx, kernel.Task{ID: "t-good", IssueNumber: is.Number, Repository: rtCode, Kind: "agent", Track: "direct", Source: factoryd.SourceRoll, Status: "running", Objective: "roll"}); err != nil {
+	if err := w.store.CreateTask(ctx, kernel.Task{ID: "t-good", IssueNumber: is.Number, Repository: rtCode, Kind: "agent", Track: "direct", Source: kernel.SourceRoll, Status: "running", Objective: "roll"}); err != nil {
 		t.Fatal(err)
 	}
 	w.rtReq("bbbbbbb4", 9, factoryd.RollOpened, "t-good")

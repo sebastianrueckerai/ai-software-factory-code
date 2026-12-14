@@ -41,7 +41,7 @@ const (
 // asks, and every other card carries work.
 func BriefJobOf(t kernel.Task) BriefJob {
 	switch {
-	case (t.Source == SourceWebhook || t.Source == SourceAPI) && !t.ChatFiled:
+	case (t.Source == kernel.SourceWebhook || t.Source == kernel.SourceAPI) && !t.ChatFiled:
 		return BriefHumanIssue
 	case t.Kind == "human":
 		return BriefAsk

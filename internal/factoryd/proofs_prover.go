@@ -283,7 +283,7 @@ func (r *proofs) FileProofs(ctx context.Context, taskID string, proofs []FiledPr
 		return ProofsFiled{}, err
 	}
 	switch {
-	case t.Source != SourceProver || t.Parent == "":
+	case t.Source != kernel.SourceProver || t.Parent == "":
 		return ProofsFiled{Findings: []string{"file_proofs: the task is no plan's prover"}}, nil
 	case t.Status != "running":
 		return ProofsFiled{Findings: []string{"file_proofs: the task is " + t.Status + ", not running"}}, nil
@@ -366,7 +366,7 @@ func (r *proofs) startFiling(ctx context.Context, t kernel.Task, repo kernel.Rep
 	due := proofsDue(p, rows)
 	filing := filings + 1
 	if found := checkProofs(due, proofs); len(found) > 0 {
-		r.timeline.recordEvent(ctx, t.Parent, EventProofsFiled, filingDetail(t.ID, filing, due, proofs, nil, found))
+		r.timeline.recordEvent(ctx, t.Parent, kernel.EventProofsFiled, filingDetail(t.ID, filing, due, proofs, nil, found))
 		return filingAnswer(filing, found), nil, nil
 	}
 	session, worker, live := r.sessionEnd(t.ID)
@@ -482,7 +482,7 @@ func (r *proofs) fileRun(ctx context.Context, t kernel.Task, run *proofsRun, ses
 			return none
 		}
 	}
-	r.timeline.recordEvent(ctx, t.Parent, EventProofsFiled, filingDetail(t.ID, run.filing, due, proofs, filed, found))
+	r.timeline.recordEvent(ctx, t.Parent, kernel.EventProofsFiled, filingDetail(t.ID, run.filing, due, proofs, filed, found))
 	return filingAnswer(run.filing, found)
 }
 
@@ -693,7 +693,7 @@ func (r *proofs) filings(ctx context.Context, t kernel.Task) (n, passed int, err
 		return 0, 0, err
 	}
 	for _, e := range events {
-		if e.Kind != EventProofsFiled || e.Detail["prover"] != t.ID {
+		if e.Kind != kernel.EventProofsFiled || e.Detail["prover"] != t.ID {
 			continue
 		}
 		n++
@@ -996,7 +996,7 @@ func (r *proofs) storeProofs(ctx context.Context, t kernel.Task, plan kernel.Tas
 			flagged = append(flagged, map[string]any{"criterion": ids[i], "flag": pp.Flag})
 		}
 	}
-	r.timeline.recordEvent(ctx, plan.ID, EventProofsStored, map[string]any{"prover": t.ID, "commit": t.SHA, "stored": ids, "flagged": flagged})
+	r.timeline.recordEvent(ctx, plan.ID, kernel.EventProofsStored, map[string]any{"prover": t.ID, "commit": t.SHA, "stored": ids, "flagged": flagged})
 	return nil
 }
 
@@ -1034,7 +1034,7 @@ func (r *proofs) proverPass(ctx context.Context) {
 				log.Printf("prover pass: plan %s: the judgment of its proofs: %v", id, err)
 			}
 		}
-		prover, open, err := r.store.ReportOf(ctx, id, SourceProver)
+		prover, open, err := r.store.ReportOf(ctx, id, kernel.SourceProver)
 		switch {
 		case err != nil:
 			log.Printf("prover pass: plan %s: its prover: %v", id, err)
@@ -1065,7 +1065,7 @@ func (r *proofs) proverPass(ctx context.Context) {
 			}
 			continue
 		}
-		t, err := openReport(ctx, r.store, r.cfg.Workflows, v.Document.Budget, plan, SourceProver, policy.ClassProver, head)
+		t, err := openReport(ctx, r.store, r.cfg.Workflows, v.Document.Budget, plan, kernel.SourceProver, policy.ClassProver, head)
 		if err != nil {
 			log.Printf("prover pass: plan %s: %v", id, err)
 			continue

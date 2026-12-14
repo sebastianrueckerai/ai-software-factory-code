@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 const g4Note = "the cards moved to the rebuild"
@@ -45,7 +45,7 @@ func TestACloseRecordsThePlanClosedRowWithItsWaivers(t *testing.T) {
 		t.Errorf("%d waived rows, want 2 carrying the note", waived)
 	}
 	closes, err := g.pg.DB().QueryContext(t.Context(), `SELECT actor, detail->>'criteria', detail->>'waived', detail->>'words' FROM events
-		WHERE task_id = $1 AND kind = $2`, g4Plan, factoryd.EventPlanClosed)
+		WHERE task_id = $1 AND kind = $2`, g4Plan, kernel.EventPlanClosed)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func TestThePassFinishesAPlanClose(t *testing.T) {
 		t.Fatal(err)
 	}
 	words := "closed by sebastian: " + g4Note + "; its merged cards stay on main"
-	exec(g.t, g.pg, `UPDATE events SET at = now() - interval '2 minutes' WHERE task_id = $1 AND kind = $2`, g4Plan, factoryd.EventPlanClosed)
+	exec(g.t, g.pg, `UPDATE events SET at = now() - interval '2 minutes' WHERE task_id = $1 AND kind = $2`, g4Plan, kernel.EventPlanClosed)
 	for pass := 1; pass <= 2; pass++ {
 		g.pass()
 		var said []string

@@ -140,7 +140,7 @@ func TestTheHealPassSignalsWhatTheWebhooksMissed(t *testing.T) {
 	if n := eventsWriterReads(r) - reads; n != 2 {
 		t.Fatalf("permission reads %d, want one per new author (sebastian, reader)", n)
 	}
-	if rows := eventsRows(t, r, "t1", factoryd.EventPullRequestMerged); len(rows) != 1 || rows[0].Detail["by"] != writer {
+	if rows := eventsRows(t, r, "t1", kernel.EventPullRequestMerged); len(rows) != 1 || rows[0].Detail["by"] != writer {
 		t.Fatalf("pull_request_merged rows %+v, want one by sebastian", rows)
 	}
 
@@ -310,7 +310,7 @@ func TestTheHealPassRecordsAnUntrustedCloseOnce(t *testing.T) {
 				t.Fatalf("%s: %s %s, want no write to the issue", step, q.Method, q.Path)
 			}
 		}
-		notes := eventsRows(t, r, "t1", factoryd.EventIssueClosedWithoutWriteAccess)
+		notes := eventsRows(t, r, "t1", kernel.EventIssueClosedWithoutWriteAccess)
 		if reads != wantReads || len(notes) != wantNotes || notes[0].Actor != "mallory" {
 			t.Fatalf("%s: %d permission reads, %d notes in all; want %d reads this pass and %d notes", step, reads, len(notes), wantReads, wantNotes)
 		}
@@ -513,7 +513,7 @@ func TestTheHealPassFinishesTheFactorysUnconfirmedCloses(t *testing.T) {
 		if tc.closed {
 			r.fj.Close(codeRepo, n, writer)
 		}
-		row := eventsRecord(t, r, factoryd.IntakeEvent{TaskID: id, Kind: factoryd.IntakeFactoryClosed, Author: factoryd.FactoryDecider, CommentID: n, Body: body})
+		row := eventsRecord(t, r, factoryd.IntakeEvent{TaskID: id, Kind: factoryd.IntakeFactoryClosed, Author: kernel.FactoryDecider, CommentID: n, Body: body})
 		eventsAge(t, r, row, map[bool]time.Duration{true: 30 * time.Second, false: 3 * time.Minute}[tc.young])
 		if tc.confirmed {
 			if err := r.pg.ConfirmFactoryClose(ctx, id, n); err != nil {

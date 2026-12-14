@@ -169,7 +169,7 @@ func (r *gates) SuperviseGate(ctx context.Context, taskID string, in GateSupervi
 	switch {
 	case !r.cfg.Gates.Running(workflowID, in.Trip.ActivityID, in.Trip.Attempt):
 		d = attemptEnded
-	case t.Source == SourceRoll:
+	case t.Source == kernel.SourceRoll:
 		d = GateDecision{Action: ActionEscalate, Diagnosis: "a roll task makes no model call: its gate trip goes to a human",
 			Recommendation: fmt.Sprintf("look at %s of roll task %s yourself", in.Trip.Activity, t.ID)}
 		if in.Trip.Activity == ActivityWaitChecks {
@@ -275,7 +275,7 @@ func (r *gates) rollChecksLine(ctx context.Context, t kernel.Task, in GateSuperv
 // before it looked: the trip's run had ended. An alert resolved already
 // (a retry of this call) stays as it is.
 func (r *gates) DropTrip(ctx context.Context, taskID string, trip GateTrip) error {
-	err := r.store.ResolveAlert(ctx, trip.AlertID, AlertGateBound, attemptEnded.verdict(), FactoryDecider, attemptEnded.detail())
+	err := r.store.ResolveAlert(ctx, trip.AlertID, AlertGateBound, attemptEnded.verdict(), kernel.FactoryDecider, attemptEnded.detail())
 	if errors.Is(err, kernel.ErrNotFound) {
 		return nil
 	}
@@ -338,7 +338,7 @@ func (r *gates) withdrawQuestion(ctx context.Context, taskID string, comment int
 		detail["withdrawal"] = id
 	}
 	r.record(ctx, taskID, "question_withdrawn", detail)
-	r.timeline.RecordRow(ctx, taskID, EventQuestionWithdrawn, FactoryDecider, ViaFactoryd, detail)
+	r.timeline.RecordRow(ctx, taskID, kernel.EventQuestionWithdrawn, kernel.FactoryDecider, kernel.ViaFactoryd, detail)
 	return id, nil
 }
 

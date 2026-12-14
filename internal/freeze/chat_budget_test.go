@@ -63,7 +63,7 @@ func TestAChatStopFilesOneCardThatARaiseOrTheMonthsTurnCloses(t *testing.T) {
 		}
 	}
 	open := waiting(t, c.s)
-	if len(open) != 1 || open[0].Source != factoryd.SourceChatBudget || open[0].Kind != "human" || open[0].Parent != chatID || open[0].BudgetEUR != 50 ||
+	if len(open) != 1 || open[0].Source != kernel.SourceChatBudget || open[0].Kind != "human" || open[0].Parent != chatID || open[0].BudgetEUR != 50 ||
 		open[0].Repository != "sf/linkshort" || open[0].IssueNumber != 1 {
 		t.Fatalf("cards = %+v, want one human card of the chat task at 50 on sf/linkshort#1", open)
 	}
@@ -179,9 +179,9 @@ func TestTheCheckFilesTheCardOfAStopThatHasNone(t *testing.T) {
 	if err := c.cards.Check(ctx, nov10); err != nil || issues(c.f, "sf/linkshort") != 0 {
 		t.Fatalf("with no stop recorded Check = %v, issues %d, want nil and 0", err, issues(c.f, "sf/linkshort"))
 	}
-	record(t, c.s, kernel.Event{Repository: "sf/linkshort", TaskID: chatID, Kind: factoryd.EventChatBudgetSpent, Detail: map[string]any{"budget_eur": 50.0}})
+	record(t, c.s, kernel.Event{Repository: "sf/linkshort", TaskID: chatID, Kind: kernel.EventChatBudgetSpent, Detail: map[string]any{"budget_eur": 50.0}})
 	for range 3 {
-		record(t, c.s, kernel.Event{Repository: "sf/linkshort", TaskID: chatID, Kind: factoryd.EventChatFunded})
+		record(t, c.s, kernel.Event{Repository: "sf/linkshort", TaskID: chatID, Kind: kernel.EventChatFunded})
 	}
 	fl.set(http.StatusServiceUnavailable, anyRequest)
 	if err := c.cards.Check(ctx, nov10); err == nil || issues(c.f, "sf/linkshort") != 0 {
@@ -218,7 +218,7 @@ func TestTheCheckNamesAStopWithNoProject(t *testing.T) {
 	create(t, c.s, kernel.Task{ID: "t-chat-gone-2026-11", Kind: factoryd.KindChat, Status: "running", Repository: "sf/gone", BudgetEUR: 50},
 		kernel.Task{ID: "t-chat-linkshort-2026-10", Kind: factoryd.KindChat, Status: "running", Repository: "sf/linkshort", BudgetEUR: 50})
 	for _, id := range []string{"t-chat-gone-2026-11", "t-chat-linkshort-2026-10"} {
-		record(t, c.s, kernel.Event{Repository: "sf/linkshort", TaskID: id, Kind: factoryd.EventChatBudgetSpent, Detail: map[string]any{"budget_eur": 50.0}})
+		record(t, c.s, kernel.Event{Repository: "sf/linkshort", TaskID: id, Kind: kernel.EventChatBudgetSpent, Detail: map[string]any{"budget_eur": 50.0}})
 	}
 	if err := c.cards.Check(ctx, nov10); err != nil {
 		t.Fatalf("Check = %v; want nil: an unknown project's stop is skipped without error", err)
@@ -305,7 +305,7 @@ func TestTheChatBudgetLoopChecksEveryTick(t *testing.T) {
 	c := newChatBudget(t)
 	id := "t-chat-linkshort-" + time.Now().UTC().Format("2006-01")
 	create(t, c.s, kernel.Task{ID: id, Kind: factoryd.KindChat, Status: "running", Repository: "sf/linkshort", BudgetEUR: 50})
-	record(t, c.s, kernel.Event{Repository: "sf/linkshort", TaskID: id, Kind: factoryd.EventChatBudgetSpent, Detail: map[string]any{"budget_eur": 50.0}})
+	record(t, c.s, kernel.Event{Repository: "sf/linkshort", TaskID: id, Kind: kernel.EventChatBudgetSpent, Detail: map[string]any{"budget_eur": 50.0}})
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { c.cards.Loop(ctx, time.Millisecond); close(done) }()
@@ -325,12 +325,12 @@ func TestTheChatBudgetLoopChecksEveryTick(t *testing.T) {
 // withdrawn with that reason.
 func withdrawn(t *testing.T, s *factoryd.PGStore, id, reason string, said kernel.Moments) {
 	t.Helper()
-	rows := events(t, s, id, factoryd.EventQuestionWithdrawn)
+	rows := events(t, s, id, kernel.EventQuestionWithdrawn)
 	if len(rows) != 1 {
 		t.Fatalf("card %s has %d question_withdrawn rows, want 1: %+v", id, len(rows), rows)
 	}
 	row := rows[0]
-	if row.Actor != factoryd.FactoryDecider || row.Via != factoryd.ViaFactoryd || row.Detail["reason"] != reason {
+	if row.Actor != kernel.FactoryDecider || row.Via != kernel.ViaFactoryd || row.Detail["reason"] != reason {
 		t.Fatalf("withdrawn row = %+v, want the factory's with reason %q", row, reason)
 	}
 	got := factoryd.MomentsOf(row.Detail)

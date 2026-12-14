@@ -57,8 +57,8 @@ func TestBoardPlacesGhostsAtTheFootOfTheirLane(t *testing.T) {
 	r.tasks.set("which store?",
 		kernel.Task{ID: "t-603", Status: "waiting-human", Repository: "sf/code", IssueNumber: 603, Track: policy.TrackDirect},
 		kernel.Task{ID: "t-455", Status: "queued", Repository: "sf/code", IssueNumber: 455, Track: policy.TrackDirect},
-		kernel.Task{ID: "t-792", Status: "queued", Repository: "sf/code", IssueNumber: 792, Track: policy.TrackDirect, Source: factoryd.SourceRoutine},
-		kernel.Task{ID: "t-781", Status: "waiting-human", Repository: "sf/code", IssueNumber: 781, Source: factoryd.SourceRoutine})
+		kernel.Task{ID: "t-792", Status: "queued", Repository: "sf/code", IssueNumber: 792, Track: policy.TrackDirect, Source: kernel.SourceRoutine},
+		kernel.Task{ID: "t-781", Status: "waiting-human", Repository: "sf/code", IssueNumber: 781, Source: kernel.SourceRoutine})
 	ck, s := r.loggedIn(t)
 	body := r.do(httptest.NewRequest(http.MethodGet, codeBoard, nil), ck).Body.String()
 

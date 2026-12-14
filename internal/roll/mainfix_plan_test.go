@@ -101,7 +101,7 @@ func TestAQuietMainAndAYoungRedChangeNothing(t *testing.T) {
 		t.Fatalf("a main with only a running run paused or filed (%d issues)", len(w.Issues()))
 	}
 	red := w.Run("failure", w.Commit("two"), mfJob("check", "failure", 1, "boom"))
-	fix := w.Card(kernel.Task{Source: factoryd.SourceMainFix, Status: "running"})
+	fix := w.Card(kernel.Task{Source: kernel.SourceMainFix, Status: "running"})
 	w.PauseOf(red, red.CommitSHA, time.Now().Add(-time.Minute), fix.ID, "")
 	w.Polls(2)
 	if p, _ := w.Pause(); p.RevertTask != "" || len(w.Pulls()) != 0 || w.Issue(fix.IssueNumber).State != "open" {

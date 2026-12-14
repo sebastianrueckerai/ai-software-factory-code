@@ -57,9 +57,9 @@ func TestAHoldEndsAndTheToldPromoteJobRunsAgain(t *testing.T) {
 		t.Fatalf("production_released rows %+v, want one per ended hold", rows)
 	}
 	for _, want := range []kernel.Event{
-		{At: rkAt(18, 0), Repository: rkDemo, Kind: factoryd.EventProductionReleased, Actor: "factoryd", Via: factoryd.ViaFactoryd,
+		{At: rkAt(18, 0), Repository: rkDemo, Kind: kernel.EventProductionReleased, Actor: "factoryd", Via: kernel.ViaFactoryd,
 			Detail: map[string]any{"how": "closed", "held_since": "2026-10-29T10:00:00Z", "hours": 8.0}},
-		{At: rkAt(18, 0), Repository: rkCode, Kind: factoryd.EventProductionReleased, Actor: "factoryd", Via: factoryd.ViaFactoryd,
+		{At: rkAt(18, 0), Repository: rkCode, Kind: kernel.EventProductionReleased, Actor: "factoryd", Via: kernel.ViaFactoryd,
 			Detail: map[string]any{"how": "closed", "held_since": "2026-10-29T09:40:00Z", "hours": rkAt(18, 0).Sub(rkAt(9, 40)).Hours()}},
 	} {
 		i := slices.IndexFunc(rows, func(e kernel.Event) bool { return e.Repository == want.Repository })
@@ -128,7 +128,7 @@ func TestAHoldEndsThoughItsAskCannotClose(t *testing.T) {
 	r.pass()
 	r.now = rkAt(18, 30).Add(factoryd.HoldAskAfter)
 	r.pass()
-	card, ok, _ := r.s.ChainCard(context.Background(), rkDemo, factoryd.SourceProductionHeld)
+	card, ok, _ := r.s.ChainCard(context.Background(), rkDemo, kernel.SourceProductionHeld)
 	if !ok || card.ID == "t-ask" || card.Status != "waiting-agent" {
 		t.Errorf("newest ask %s %s, want a new ask of the next hold waiting for its face", card.ID, card.Status)
 	}

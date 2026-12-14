@@ -8,6 +8,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // rtMergedPull lands files on main as a merged pull request of the bot and
@@ -34,7 +35,7 @@ func rtRevert(t *testing.T, w *rtWorld, pr int64, why string) (factoryd.RollReve
 // that is approved and merged: main loses the roll's files again.
 func TestRevertRollMergesTheRevert(t *testing.T) {
 	w := newRtWorld(t)
-	w.rtTask("t-roll", factoryd.SourceRoll, "running")
+	w.rtTask("t-roll", kernel.SourceRoll, "running")
 	pr := w.rtMergedPull("roll one", map[string]string{"rolled.txt": "x\n"})
 	if _, ok := w.f.File(rtCode, "main", "rolled.txt"); !ok {
 		t.Fatal("the roll did not land")
@@ -63,7 +64,7 @@ func TestRevertRollMergesTheRevert(t *testing.T) {
 // names the conflict and opens nothing.
 func TestRevertRollNamesAConflict(t *testing.T) {
 	w := newRtWorld(t)
-	w.rtTask("t-roll", factoryd.SourceRoll, "running")
+	w.rtTask("t-roll", kernel.SourceRoll, "running")
 	pr := w.rtMergedPull("roll one", map[string]string{"shared.txt": "rolled\n"})
 	w.rtMergedPull("later", map[string]string{"shared.txt": "changed after\n"})
 	got, err := rtRevert(t, w, pr, "why")
@@ -78,7 +79,7 @@ func TestRevertRollNamesAConflict(t *testing.T) {
 // A pull request that never merged has no merge to revert.
 func TestRevertRollOfAnUnmergedPullRequest(t *testing.T) {
 	w := newRtWorld(t)
-	w.rtTask("t-roll", factoryd.SourceRoll, "running")
+	w.rtTask("t-roll", kernel.SourceRoll, "running")
 	w.f.Commit(rtCode, "b-open", "open", map[string]string{"o.txt": "x\n"})
 	is := w.f.AddPull(rtCode, "", "b-open", "main", w.f.BotUser, "open")
 	got, err := rtRevert(t, w, is.Number, "why")

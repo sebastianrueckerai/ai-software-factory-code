@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // The documents' live flow end to end (roadmap 277, the 2026-10-15 plan,
@@ -171,7 +172,7 @@ func docRows(t *testing.T, r *AcceptanceRig) []string {
 	t.Helper()
 	var out []string
 	for _, e := range r.Events() {
-		if e.Kind != factoryd.EventDocWritten {
+		if e.Kind != kernel.EventDocWritten {
 			t.Fatalf("an event row besides the writes: %+v", e)
 		}
 		out = append(out, strings.Join([]string{e.Actor, e.Via, e.Detail["path"].(string),

@@ -63,46 +63,46 @@ var writeCases = []writeCase{
 		setup: func(r *AcceptanceRig) {
 			r.ws.seatResource(cloudres.Resource{ID: 3, Repo: "sf/code", OwnerRef: "t-m", Kind: "server"})
 		},
-		result: "Resource 3 is standing now.", event: factoryd.EventResourcePromoted, calls: []string{"promote 3 by sebastian"}},
+		result: "Resource 3 is standing now.", event: kernel.EventResourcePromoted, calls: []string{"promote 3 by sebastian"}},
 	{name: "release_resource", tool: "release_resource", args: `{"id":3}`, confirm: true,
 		setup: func(r *AcceptanceRig) {
 			r.ws.seatResource(cloudres.Resource{ID: 3, Repo: "sf/code", OwnerRef: "t-m", Kind: "server"})
 		},
-		result: "Resource 3 is released; the collector deletes it.", event: factoryd.EventResourceReleased, calls: []string{"release 3 by sebastian"}},
+		result: "Resource 3 is released; the collector deletes it.", event: kernel.EventResourceReleased, calls: []string{"release 3 by sebastian"}},
 	{name: "new_card", tool: "new_card",
 		args: `{"title":"Cache the board","why":"So the board loads at once.","summary":"It caches the board's query. A test reads the board twice.",` +
 			`"track":"direct","track_reason":"one file","acceptance":["The board is cached"]}`,
 		confirm: true,
-		result:  "Filed sf/code#51 on track direct.", event: factoryd.EventCardFiled, calls: []string{"POST /api/v1/repos/sf/code/issues"}},
+		result:  "Filed sf/code#51 on track direct.", event: kernel.EventCardFiled, calls: []string{"POST /api/v1/repos/sf/code/issues"}},
 	{name: "request_image", tool: "request_image", args: `{"tool":"jq","need":"the cards parse JSON"}`, confirm: true,
 		setup: func(r *AcceptanceRig) {
 			r.ws.seatImageCard(kernel.Task{ID: "t-img", Repository: "sf/code", IssueNumber: 60, Objective: "Add jq to the default image"})
 		},
 		result: `Filed tool card #60 t-img "Add jq to the default image". After it merges, the factory builds, signs and pins the image; cards can then name it in image.`,
-		event:  factoryd.EventCardFiled, calls: []string{"image sf/code jq for the cards parse JSON by sebastian"}},
+		event:  kernel.EventCardFiled, calls: []string{"image sf/code jq for the cards parse JSON by sebastian"}},
 	{name: "answer", tool: "answer", args: `{"task_id":"t-e","text":"Use a replica."}`, confirm: true,
-		result: "Case 1 took " + factoryd.ActContinue + ".", event: factoryd.EventQuestionAnswered,
+		result: "Case 1 took " + factoryd.ActContinue + ".", event: kernel.EventQuestionAnswered,
 		calls: []string{"POST /api/v1/repos/sf/code/issues/13/comments"}},
 	{name: "comment", tool: "comment", args: `{"task_id":"t-r","text":"Looks right."}`,
-		result: "Commented on #11.", undo: true, undoResult: "Deleted the comment on #11.", event: factoryd.EventCardCommented,
+		result: "Commented on #11.", undo: true, undoResult: "Deleted the comment on #11.", event: kernel.EventCardCommented,
 		calls: []string{"POST /api/v1/repos/sf/code/issues/11/comments"}, undoCalls: []string{"DELETE /api/v1/repos/sf/code/issues/comments/1"}},
 	{name: "tell_card", tool: "tell_card", args: `{"task_id":"t-r","text":"Rebase on main first."}`, confirm: true,
-		result: "Told #11 (its session reads the message): The session of #11 has your message.", event: factoryd.EventCardSteered,
+		result: "Told #11 (its session reads the message): The session of #11 has your message.", event: kernel.EventCardSteered,
 		check: func(t *testing.T, r *AcceptanceRig, _ *AccDocs) {
 			equal(t, "the text the session was handed", r.Steered(), []string{"t-r sebastian: Rebase on main first."})
 		}},
 	{name: "retry", tool: "retry", args: `{"task_id":"t-f"}`, confirm: true,
 		setup: func(r *AcceptanceRig) {
-			r.AddCard(kernel.Task{ID: "t-f", Kind: "agent", Status: "failed", Track: policy.TrackDirect, Source: factoryd.SourceWebhook, IssueNumber: 31, Objective: "Add the cache."})
+			r.AddCard(kernel.Task{ID: "t-f", Kind: "agent", Status: "failed", Track: policy.TrackDirect, Source: kernel.SourceWebhook, IssueNumber: 31, Objective: "Add the cache."})
 		},
-		result: "Retried #31 as #61; it starts once a work slot is free.", event: factoryd.EventCardRetried, calls: []string{"retry t-f by sebastian"}},
+		result: "Retried #31 as #61; it starts once a work slot is free.", event: kernel.EventCardRetried, calls: []string{"retry t-f by sebastian"}},
 	{name: "request_changes", tool: "request_changes", args: `{"task_id":"t-pl","text":"Split it in two."}`, confirm: true,
 		setup:  func(r *AcceptanceRig) { r.AddCard(planCard()) },
-		result: "Your change request is on plan #30; the planner answers a new revision.", event: factoryd.EventPlanChangesRequested,
+		result: "Your change request is on plan #30; the planner answers a new revision.", event: kernel.EventPlanChangesRequested,
 		calls: []string{"POST /api/v1/repos/sf/code/issues/30/comments"}},
 	{name: "approve_merge", tool: "approve_merge", args: `{"task_id":"t-g"}`, confirm: true,
 		setup:  func(r *AcceptanceRig) { r.TellCard("t-g", 15, 12, 6, "Cache the board.", "c0ffee1") },
-		result: "Approved pull request #12; factoryd merges it.", event: factoryd.EventMergeApproved,
+		result: "Approved pull request #12; factoryd merges it.", event: kernel.EventMergeApproved,
 		calls: []string{"POST /api/v1/repos/sf/code/pulls/12/reviews", "approve t-g pr 12 by sebastian"},
 		check: func(t *testing.T, r *AcceptanceRig, _ *AccDocs) {
 			rv := r.Reviews()
@@ -112,7 +112,7 @@ var writeCases = []writeCase{
 		}},
 	{name: "deny_merge", tool: "deny_merge", args: `{"task_id":"t-g","note":"Drop the binary.","action":"request_changes"}`, confirm: true,
 		setup:  func(r *AcceptanceRig) { r.TellCard("t-g", 15, 12, 6, "Cache the board.", "c0ffee1") },
-		result: "Denied pull request #12 (request changes).", event: factoryd.EventMergeDenied,
+		result: "Denied pull request #12 (request changes).", event: kernel.EventMergeDenied,
 		calls: []string{"POST /api/v1/repos/sf/code/pulls/12/reviews"},
 		check: func(t *testing.T, r *AcceptanceRig, _ *AccDocs) {
 			if q := r.Approval(6); q.Status != "denied" || q.DecisionNote != "changes requested: Drop the binary." {
@@ -121,7 +121,7 @@ var writeCases = []writeCase{
 		}},
 	{name: "deny_merge reject", tool: "deny_merge", args: `{"task_id":"t-g","note":"Not wanted.","action":"reject"}`, confirm: true,
 		setup:  func(r *AcceptanceRig) { r.TellCard("t-g", 15, 12, 6, "Cache the board.", "c0ffee1") },
-		result: "Denied pull request #12 (reject).", event: factoryd.EventMergeDenied,
+		result: "Denied pull request #12 (reject).", event: kernel.EventMergeDenied,
 		calls: []string{"POST /api/v1/repos/sf/code/issues/12/comments", "PATCH /api/v1/repos/sf/code/pulls/12"},
 		check: func(t *testing.T, r *AcceptanceRig, _ *AccDocs) {
 			if q := r.Approval(6); q.Status != "denied" || q.DecisionNote != "rejected: Not wanted." {
@@ -133,20 +133,20 @@ var writeCases = []writeCase{
 			r.AddCard(kernel.Task{ID: "t-g", Kind: "agent", Status: "in-review", Gate: factoryd.GateApproval, IssueNumber: 15, PRNumber: 12})
 			r.PendRequest(6, factoryd.ApprovalMerge, "t-g", 12, `{"head_sha":"c0ffee1","factory":true,"red_checks":true}`)
 		},
-		result: "Running the checks of pull request #12 again; the card asks again once they settle.", event: factoryd.EventMergeDenied,
+		result: "Running the checks of pull request #12 again; the card asks again once they settle.", event: kernel.EventMergeDenied,
 		calls: []string{"rerun t-g pr 12 by " + factoryd.ChatUser}},
 	{name: "answer_criteria", tool: "answer_criteria", args: `{"task_id":"t-pl","action":"confirm"}`,
 		setup: func(r *AcceptanceRig) {
 			r.AddCard(planCard())
 			r.PendRequest(8, factoryd.ApprovalCriteria, "t-pl", 0, `{}`)
 		},
-		result: "Confirmed 1 criteria met on the delivered cards; the request closes on the next sweep.", event: factoryd.EventCriterionDecided,
+		result: "Confirmed 1 criteria met on the delivered cards; the request closes on the next sweep.", event: kernel.EventCriterionDecided,
 		calls: []string{"confirm t-pl by sebastian: do it"}},
 	{name: "set_accent", tool: "set_accent", args: `{"task_id":"t-m","accent":"blue"}`,
-		result: "The accent of #5 is set.", undo: true, undoResult: `The accent of #5 is back to "".`, event: factoryd.EventAccentSet},
+		result: "The accent of #5 is set.", undo: true, undoResult: `The accent of #5 is back to "".`, event: kernel.EventAccentSet},
 	{name: "invite", tool: "invite", args: `{"login":"anna-b"}`, confirm: true,
 		setup:  func(r *AcceptanceRig) { r.SeatFactoryObjects() },
-		result: "anna-b has write access; the console admits them within a minute.", event: factoryd.EventMemberInvited,
+		result: "anna-b has write access; the console admits them within a minute.", event: kernel.EventMemberInvited,
 		calls: []string{"collaborator sf/code anna-b write"}},
 	{name: "github_export", tool: "github_export", args: `{"remote":"acme/code"}`, confirm: true,
 		setup: func(r *AcceptanceRig) {
@@ -154,7 +154,7 @@ var writeCases = []writeCase{
 			r.ws.seatMirror(factoryd.Mirror{Project: accProjectName, Direction: factoryd.MirrorExport, Username: "gh-user", Token: "ghp_secret1234"})
 		},
 		result: "GitHub export of " + accProjectName + " to acme/code is set: Forgejo pushes every branch and tag on each commit and every 8 h.",
-		event:  factoryd.EventGithubExportSet, leaks: []string{"ghp_secret1234"},
+		event:  kernel.EventGithubExportSet, leaks: []string{"ghp_secret1234"},
 		calls: []string{"push mirror sf/code to " + factoryd.GitHubAddress("acme/code") + " as gh-user",
 			"mirror " + accProjectName + " export acme/code mode mirror"}},
 	{name: "github_sync", tool: "github_sync", args: `{}`, confirm: true,
@@ -163,15 +163,15 @@ var writeCases = []writeCase{
 			r.ws.seatMirror(factoryd.Mirror{Project: accProjectName, Direction: factoryd.MirrorExport, Remote: "acme/code", Username: "gh-user", Token: "ghp_secret1234"})
 		},
 		result: "Sync from GitHub of " + accProjectName + " started: its result arrives as an event and on the projects page's export row.",
-		event:  factoryd.EventGithubSynced, calls: []string{"sync " + accProjectName + " by sebastian"}, leaks: []string{"ghp_secret1234"}},
+		event:  kernel.EventGithubSynced, calls: []string{"sync " + accProjectName + " by sebastian"}, leaks: []string{"ghp_secret1234"}},
 	{name: "close", tool: "close", args: `{"task_id":"t-m","note":"Not needed."}`, confirm: true,
-		result: "Closed #5; factoryd ends the card.", event: factoryd.EventCardClosed,
+		result: "Closed #5; factoryd ends the card.", event: kernel.EventCardClosed,
 		calls: []string{"POST /api/v1/repos/sf/code/issues/5/comments", "PATCH /api/v1/repos/sf/code/issues/5"}},
 	{name: "edit", tool: "edit", args: `{"task_id":"t-m","title":"Fix the cache and the TTL","why":"So the board loads at once.","summary":"The cache keeps its entries for one TTL. A test reads them back."}`, confirm: true,
-		result: "Edited #5. The card's next session reads the edit.", event: factoryd.EventCardEdited,
+		result: "Edited #5. The card's next session reads the edit.", event: kernel.EventCardEdited,
 		calls: []string{"PATCH /api/v1/repos/sf/code/issues/5"}},
 	{name: "give_room", tool: "give_room", args: `{"task_id":"t-e","sessions":1,"money":true,"text":"One more session."}`, confirm: true,
-		result: "Case 1 took " + factoryd.ActExtend + ".", event: factoryd.EventCardExtended,
+		result: "Case 1 took " + factoryd.ActExtend + ".", event: kernel.EventCardExtended,
 		calls: []string{"POST /api/v1/repos/sf/code/issues/13/comments"}},
 	{name: "set_dependency", tool: "set_dependency", args: `{"task_id":"t-a","depends_on":"t-b"}`, confirm: true,
 		setup: func(r *AcceptanceRig) {
@@ -179,23 +179,23 @@ var writeCases = []writeCase{
 			r.AddCard(planChild("t-a", 21))
 			r.AddCard(planChild("t-b", 22))
 		},
-		result: "#21 depends on #22 now.", undo: true, undoResult: "#21 no longer depends on #22.", event: factoryd.EventDependencySet,
+		result: "#21 depends on #22 now.", undo: true, undoResult: "#21 no longer depends on #22.", event: kernel.EventDependencySet,
 		calls: []string{"issue dependency sf/code#21 on #22 remove false"}, undoCalls: []string{"issue dependency sf/code#21 on #22 remove true"}},
 	{name: "hold_card", tool: "hold_card", args: `{"task_id":"t-m","reason":"after the pg split"}`,
-		result: "#5 is on hold until a human releases it.", event: factoryd.EventCardHeld,
+		result: "#5 is on hold until a human releases it.", event: kernel.EventCardHeld,
 		calls: []string{`hold t-m on "" by sebastian: after the pg split`}},
 	{name: "release_hold", tool: "release_hold", args: `{"task_id":"t-h"}`,
 		setup: func(r *AcceptanceRig) {
 			r.AddCard(kernel.Task{ID: "t-h", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Repository: "sf/code", IssueNumber: 32,
 				Objective: "Prove the split.", Hold: &kernel.CardHold{Reason: "after the pg split", By: "sebastian"}})
 		},
-		result: "#32's hold is released: it queues for a work slot.", event: factoryd.EventCardHoldEnded,
+		result: "#32's hold is released: it queues for a work slot.", event: kernel.EventCardHoldEnded,
 		calls: []string{"release the hold of t-h"}},
 	{name: "replan", tool: "replan", args: `{"task_id":"t-f","note":"Plan it again."}`, confirm: true,
 		setup: func(r *AcceptanceRig) {
 			r.AddCard(kernel.Task{ID: "t-f", Kind: "agent", Status: "failed", IssueNumber: 31, Objective: "Add the cache."})
 		},
-		result: "Sent t-f back to the planner.", event: factoryd.EventCardReplanned,
+		result: "Sent t-f back to the planner.", event: kernel.EventCardReplanned,
 		calls: []string{"replan t-f by sebastian off_main false", "POST /api/v1/repos/sf/code/issues/31/comments"}},
 	{name: "set_pool", tool: "set_pool", args: `{"action":"set","eur":12,"reason":"Allow two small follow-ups"}`, confirm: true,
 		setup: func(r *AcceptanceRig) {
@@ -215,7 +215,7 @@ var writeCases = []writeCase{
 		}},
 	{name: "set_autonomy", tool: "set_autonomy", args: `{"autonomy":"assisted"}`, confirm: true,
 		setup:  func(r *AcceptanceRig) { r.PutInfraFile(accInfraFile, accPoolHead) },
-		result: "The project runs at assisted now.", event: factoryd.EventAutonomyChanged,
+		result: "The project runs at assisted now.", event: kernel.EventAutonomyChanged,
 		check: func(t *testing.T, r *AcceptanceRig, _ *AccDocs) {
 			if !strings.Contains(r.InfraFiles()[accInfraFile], "autonomy: assisted") {
 				t.Errorf("the project file after the change:\n%s", r.InfraFiles()[accInfraFile])
@@ -225,7 +225,7 @@ var writeCases = []writeCase{
 		args:   `{"name":"nightly","title":"Nightly review","schedule":[{"cron":"0 6 * * *"}],"files":"human"}`,
 		setup:  func(r *AcceptanceRig) { r.PutInfraFile(accInfraFile, accPoolHead) },
 		result: "Pull request #101 added routine nightly to projects/" + accProjectName + ".yaml. The board shows it once the factory loads the new configuration.",
-		event:  factoryd.EventRoutineWritten,
+		event:  kernel.EventRoutineWritten,
 		check: func(t *testing.T, r *AcceptanceRig, _ *AccDocs) {
 			if !strings.Contains(r.InfraFiles()[accInfraFile], "name: nightly") {
 				t.Errorf("the project file after the change:\n%s", r.InfraFiles()[accInfraFile])
@@ -236,7 +236,7 @@ var writeCases = []writeCase{
 			r.PutInfraFile(accInfraFile, accPoolHead+nightlyYAML)
 			r.SeatRoutine(nightly(), "")
 		},
-		result: "Pull request #101 deleted routine nightly from projects/" + accProjectName + ".yaml.", event: factoryd.EventRoutineDeleted,
+		result: "Pull request #101 deleted routine nightly from projects/" + accProjectName + ".yaml.", event: kernel.EventRoutineDeleted,
 		check: func(t *testing.T, r *AcceptanceRig, _ *AccDocs) {
 			if strings.Contains(r.InfraFiles()[accInfraFile], "nightly") {
 				t.Errorf("the project file after the change:\n%s", r.InfraFiles()[accInfraFile])
@@ -244,10 +244,10 @@ var writeCases = []writeCase{
 		}},
 	{name: "routine_run", tool: "routine_run", args: `{"name":"nightly"}`, confirm: true,
 		setup:  func(r *AcceptanceRig) { r.SeatRoutine(nightly(), "Mon 06:00") },
-		result: "The last card is still open", event: factoryd.EventRoutineRunNow, calls: []string{"run now " + accProjectName + " nightly"}},
+		result: "The last card is still open", event: kernel.EventRoutineRunNow, calls: []string{"run now " + accProjectName + " nightly"}},
 	{name: "routine_skip", tool: "routine_skip", args: `{"name":"nightly"}`, confirm: true,
 		setup:  func(r *AcceptanceRig) { r.SeatRoutine(nightly(), "Mon 06:00") },
-		result: "Skipped once · next Mon 06:00", event: factoryd.EventRoutineSkipped, calls: []string{"skip " + accProjectName + " nightly true by sebastian"}},
+		result: "Skipped once · next Mon 06:00", event: kernel.EventRoutineSkipped, calls: []string{"skip " + accProjectName + " nightly true by sebastian"}},
 	{name: "notes_write", tool: "notes_write", args: `{"text":"Remember the cache."}`,
 		result: "The scratchpad holds 19 of 16384 bytes now.", calls: []string{"notes Remember the cache."}},
 	{name: "escalate", tool: "escalate",
@@ -256,7 +256,7 @@ var writeCases = []writeCase{
 		calls:  []string{`escalate sf/code "Move the cache to Redis?" by sebastian`}},
 	{name: "attach_analysis", tool: "attach_analysis", args: `{"task_id":"t-e","found":"The replica lags 2 s.","recommendation":"Use it."}`,
 		setup:  func(r *AcceptanceRig) { r.SeatAsk("t-e", "Use a replica?") },
-		result: "Recorded the analysis on the card #13; the humans read it beside its ask there.", event: factoryd.EventAnalysisAttached},
+		result: "Recorded the analysis on the card #13; the humans read it beside its ask there.", event: kernel.EventAnalysisAttached},
 }
 
 func planCard() kernel.Task {
@@ -266,7 +266,7 @@ func planCard() kernel.Task {
 
 func planChild(id string, issue int64) kernel.Task {
 	return kernel.Task{ID: id, Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "maintenance",
-		IssueNumber: issue, Objective: "Add " + id + ".", Source: factoryd.SourcePlan, Parent: "t-pl"}
+		IssueNumber: issue, Objective: "Add " + id + ".", Source: kernel.SourcePlan, Parent: "t-pl"}
 }
 
 const nightlyYAML = "routines:\n  - name: nightly\n    title: Nightly review\n    schedule:\n      - cron: \"0 6 * * *\"\n    files: human\n"

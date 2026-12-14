@@ -3,7 +3,7 @@ package metrics_test
 import (
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 )
 
 // CI duration is the median run, push to finish, by the push instant.
@@ -21,6 +21,6 @@ func TestCIDurationIsTheMedianRun(t *testing.T) {
 	ciRun(t, s, "sf/other", "co", utc(10, 2, 9, 0), 500000)
 	r := reportOf(t, s, "sf/code")
 	// window 240, 300, 330 s -> 300; b6 holds 300 and 330 -> 315; previous 200, 210, 220 -> 210
-	wantFigure(t, "ci duration", r.CIDuration, factoryd.Figure{Value: 300000, Prev: 210000, Has: true, PrevHas: true,
+	wantFigure(t, "ci duration", r.CIDuration, metrics.Figure{Value: 300000, Prev: 210000, Has: true, PrevHas: true,
 		Weeks: [7]float64{0, 0, 0, 205000, 220000, 240000, 315000}})
 }

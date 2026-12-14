@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // clearedEventCards is an alert rig whose project runs no agents, one
@@ -113,7 +114,7 @@ func TestAJobFailedCardClosesWhenItsCronJobRunsAgain(t *testing.T) {
 		if got := clearedCloses(t, r, ids[fp]); !slices.Equal(got, []string{note}) {
 			t.Errorf("%s: factory closes %q, want %q", fp, got, note)
 		}
-		if rows := clearedEvents(t, r, ids[fp], factoryd.EventQuestionWithdrawn); len(rows) != 0 {
+		if rows := clearedEvents(t, r, ids[fp], kernel.EventQuestionWithdrawn); len(rows) != 0 {
 			t.Errorf("%s: a completed Job's close wrote %+v, want no withdrawal row", fp, rows)
 		}
 	}
@@ -161,7 +162,7 @@ func TestAClaimCardClosesWhenItsClaimIsBoundOrGone(t *testing.T) {
 	if got, want := clearedCloses(t, r, ids["fp-gone"]), []string{"The volume claim data-1 in demo-staging is gone. The card closes."}; !slices.Equal(got, want) {
 		t.Errorf("the held card: factory closes %q, want %q", got, want)
 	}
-	if rows := clearedEvents(t, r, ids["fp-bound"], factoryd.EventQuestionWithdrawn); len(rows) != 1 {
+	if rows := clearedEvents(t, r, ids["fp-bound"], kernel.EventQuestionWithdrawn); len(rows) != 1 {
 		t.Errorf("the faced card's close wrote %d withdrawal rows, want 1", len(rows))
 	}
 	if row := clearedRow(t, r, "fp-touched"); row.Detail["touched"] != true {

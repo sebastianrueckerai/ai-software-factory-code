@@ -63,7 +63,7 @@ func TestTheSalvageEndsTheStuckRunAndFilesTheSuccessor(t *testing.T) {
 func (w *world) successors() []kernel.Task {
 	w.t.Helper()
 	rows, err := w.pg.DB().QueryContext(w.t.Context(),
-		`SELECT id, coalesce(issue_number, 0) FROM tasks WHERE source = $1 ORDER BY created_at, id`, factoryd.SourceSuccessor)
+		`SELECT id, coalesce(issue_number, 0) FROM tasks WHERE source = $1 ORDER BY created_at, id`, kernel.SourceSuccessor)
 	if err != nil {
 		w.t.Fatal(err)
 	}

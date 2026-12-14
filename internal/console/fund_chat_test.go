@@ -48,12 +48,12 @@ func TestGiveRoomAtAWakeAnswersAsTheChatBot(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	tool, _ := r.c.chatTool("give_room")
 	if _, _, err := runWriteOn(tool, &turn{c: r.c, r: req.WithContext(context.WithValue(req.Context(), ctxKey{}, s)),
-		a: actor{s: s, repository: "sf/code", via: factoryd.ViaChat, wake: true, decider: "agent", level: policy.AutonomyAutonomous}, p: p},
+		a: actor{s: s, repository: "sf/code", via: kernel.ViaChat, wake: true, decider: "agent", level: policy.AutonomyAutonomous}, p: p},
 		toolInput{TaskID: "t-e", Sessions: 1, Money: true, Text: "go"}); err != nil {
 		t.Fatal(err)
 	}
 	got, posts := actedOnce(t, r)
-	want := roomOf(1, true, "go", 2, factoryd.ViaChat)
+	want := roomOf(1, true, "go", 2, kernel.ViaChat)
 	want.Detail = map[string]any{"autonomy": policy.AutonomyAutonomous, "decider": "agent"}
 	if !reflect.DeepEqual(got, want) || !posts {
 		t.Fatalf("Act took %+v (post %v), want %+v with a post", got, posts, want)

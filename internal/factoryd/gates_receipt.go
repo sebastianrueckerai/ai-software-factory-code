@@ -189,7 +189,7 @@ func (r *gates) BuildMergeReceipt(ctx context.Context, taskID string, pr int64) 
 	// rows the task reads (verdictHome: the integration key's card reads
 	// the plan's, a card of a plan without them has none)
 	home := taskID
-	if IsPlanCard(t) {
+	if kernel.IsPlanCard(t) {
 		p, _, err := planOfStore(ctx, r.store, t.Parent, t.ID)
 		if err != nil {
 			return MergeReceipt{}, err
@@ -223,7 +223,7 @@ func caseDrawWords(ctx context.Context, events interface {
 	TaskEventsOfKind(ctx context.Context, id, kind string, limit int) ([]kernel.Event, error)
 }, taskID string) (map[int64]string, error) {
 	drawn, limit := map[int64]policy.Draw{}, map[int64]float64{}
-	for _, kind := range []string{EventCardExtended, EventCardFunded} {
+	for _, kind := range []string{kernel.EventCardExtended, kernel.EventCardFunded} {
 		rows, err := events.TaskEventsOfKind(ctx, taskID, kind, receiptDraws)
 		if err != nil {
 			return nil, err
@@ -301,7 +301,7 @@ func (r *gates) recordReceipt(ctx context.Context, taskID string, pr int64) {
 // rule's (the gate's, the chat's, the auto approver's) are facts of the
 // gates, not decisions.
 func isPerson(by string) bool {
-	return by != "" && by != FactoryDecider && by != CheckinDecider && by != AgentDecider && by != AutoApprover && by != ChatUser && by != MergeUser
+	return by != "" && by != kernel.FactoryDecider && by != kernel.CheckinDecider && by != kernel.AgentDecider && by != AutoApprover && by != ChatUser && by != MergeUser
 }
 
 // receiptMarker marks the receipt's comment on the pull request.

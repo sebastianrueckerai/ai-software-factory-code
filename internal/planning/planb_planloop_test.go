@@ -227,7 +227,7 @@ func TestPlanLoopAsksAtTheSessionCapAndTakesAnExtend(t *testing.T) {
 // planbGrants are the grants the card's run recorded, as "by sessions agent-time".
 func (w *world) planbGrants(id string) []string {
 	var out []string
-	for _, e := range w.planbEvents(id, factoryd.EventCardExtended) {
+	for _, e := range w.planbEvents(id, kernel.EventCardExtended) {
 		out = append(out, fmt.Sprintf("%s %v %vs", e.Actor, e.Detail["sessions"], e.Detail["agent_time_s"]))
 	}
 	return out
@@ -309,7 +309,7 @@ func TestReportSessionRefusesAnOpeningTheBudgetCannotPay(t *testing.T) {
 		w.runner = r
 	}
 	ctx := context.Background()
-	w.create(kernel.Task{ID: "t-plan", Kind: "agent", Track: policy.TrackPlan, Source: factoryd.SourceWebhook,
+	w.create(kernel.Task{ID: "t-plan", Kind: "agent", Track: policy.TrackPlan, Source: kernel.SourceWebhook,
 		Repository: repo, IssueNumber: 1, Status: "queued", BudgetEUR: 2, SpentEUR: 1.9, Process: "spec"})
 	if err := w.objects.Put(ctx, "sessions/t-plan/timeline.jsonl", []byte("")); err != nil {
 		t.Fatal(err)

@@ -23,10 +23,10 @@ func TestTheMergePassCountsMergesAndFiresTheCount(t *testing.T) {
 	}
 	last := int64(0)
 	for _, e := range []kernel.Event{
-		{Repository: "sf/" + codeProject, Kind: factoryd.EventPullRequestMerged},
-		{Repository: "other/other", Kind: factoryd.EventPullRequestMerged},
-		{Repository: "sf/" + codeProject, Kind: factoryd.EventTaskEnded},
-		{Repository: "sf/" + codeProject, Kind: factoryd.EventPullRequestMerged},
+		{Repository: "sf/" + codeProject, Kind: kernel.EventPullRequestMerged},
+		{Repository: "other/other", Kind: kernel.EventPullRequestMerged},
+		{Repository: "sf/" + codeProject, Kind: kernel.EventTaskEnded},
+		{Repository: "sf/" + codeProject, Kind: kernel.EventPullRequestMerged},
 	} {
 		id, err := w.pg.Record(ctx, e)
 		if err != nil {
@@ -97,7 +97,7 @@ func TestACountThatFailsCountsNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, repo := range []string{"sf/" + codeProject, "linkshort/linkshort"} {
-		if _, err := w.pg.Record(ctx, kernel.Event{Repository: repo, Kind: factoryd.EventPullRequestMerged}); err != nil {
+		if _, err := w.pg.Record(ctx, kernel.Event{Repository: repo, Kind: kernel.EventPullRequestMerged}); err != nil {
 			t.Fatal(err)
 		}
 	}

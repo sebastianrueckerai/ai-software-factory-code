@@ -58,7 +58,7 @@ func TestACaseAtTheHumanStoresItsOffersAndARefusalRefreshesThem(t *testing.T) {
 	if got := storedOfferValues(t, w.faceOf(c)); len(got) != 0 {
 		t.Fatalf("offers after clearing = %v, want none", got)
 	}
-	_, err := w.r.Act(ctx, factoryd.ActInput{TaskID: "t-off", CaseID: c.ID, By: "sebastian", Via: factoryd.ViaConsole, Rung: 3,
+	_, err := w.r.Act(ctx, factoryd.ActInput{TaskID: "t-off", CaseID: c.ID, By: "sebastian", Via: kernel.ViaConsole, Rung: 3,
 		Res: factoryd.Resolution{Action: factoryd.ActRetry, Args: map[string]any{"task_id": "t-nobody"}}})
 	var refused factoryd.ErrActRefused
 	if !errors.As(err, &refused) {

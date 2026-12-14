@@ -16,7 +16,7 @@ func TestAnEscalationKeepsTheCardItBelongsTo(t *testing.T) {
 	w.repo()
 	got, err := factoryd.EscalateToHuman(w.t.Context(), w.pg, w.f, kernel.Repo{Owner: "demo-app", Name: "demo-app"},
 		factoryd.HumanQuestion{Ask: "Handle it?", Why: "w", Info: "i"}, "sebastian",
-		kernel.Task{ID: "t-given", Source: factoryd.SourceChat, Repository: demoRepo}, "bug")
+		kernel.Task{ID: "t-given", Source: kernel.SourceChat, Repository: demoRepo}, "bug")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,15 +41,15 @@ func TestTheFactorysOwnCardIsAskedInPlace(t *testing.T) {
 		factoryd.HumanQuestion{
 			Ask: "The chain is pending. Re-run it?", Why: "pending past the bound", Info: "a re-run moves it",
 			Choices: []factoryd.QuestionChoice{{Value: factoryd.AnswerRerunAgain, Label: "Re-run again"}, {Value: factoryd.AnswerDismiss, Label: "Dismiss"}},
-		}, "the chain poller", kernel.Task{Source: factoryd.SourceChainStall, SHA: "c2c2"})
+		}, "the chain poller", kernel.Task{Source: kernel.SourceChainStall, SHA: "c2c2"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Source != factoryd.SourceChainStall || got.SHA != "c2c2" || !strings.Contains(got.Objective, "\nThe factory asks. ") ||
+	if got.Source != kernel.SourceChainStall || got.SHA != "c2c2" || !strings.Contains(got.Objective, "\nThe factory asks. ") ||
 		strings.Contains(got.Objective, "agent asked") {
 		t.Fatalf("the card = %+v", got)
 	}
-	if rows := w.eventRows(factoryd.EventQuestionAsked); len(rows) != 1 {
+	if rows := w.eventRows(kernel.EventQuestionAsked); len(rows) != 1 {
 		t.Fatalf("%d question rows, want the factoryd one", len(rows))
 	}
 }

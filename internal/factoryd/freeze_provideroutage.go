@@ -19,10 +19,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
-// SourceProviderOutage is the source of the human-lane card factoryd files
-// when the model provider keeps refusing the project agent's calls.
-const SourceProviderOutage = "provider_outage"
-
 // providerOutageBound is how long the provider must refuse a project's
 // calls before its card asks a human: past the wake turn's own retries.
 const providerOutageBound = 16 * time.Minute
@@ -110,7 +106,7 @@ func (s *freezeStore) RearmCaseSteps(ctx context.Context, ids []int64, due time.
 // ProviderOutageCards lists the provider outage cards, every repository's
 // in any status, newest first.
 func (s *freezeStore) ProviderOutageCards(ctx context.Context) ([]kernel.Task, error) {
-	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks WHERE source = $1 ORDER BY created_at DESC, id DESC`, SourceProviderOutage)
+	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks WHERE source = $1 ORDER BY created_at DESC, id DESC`, kernel.SourceProviderOutage)
 }
 
 // ProviderOutageCards keeps the model provider's outage per project: while
@@ -238,7 +234,7 @@ func (c *ProviderOutageCards) check(ctx context.Context, repository string, wait
 			continue
 		}
 		w := mine[i]
-		r.timeline.RecordRow(ctx, w.TaskID, EventCaseClimbed, FactoryDecider, ViaFactoryd, map[string]any{
+		r.timeline.RecordRow(ctx, w.TaskID, kernel.EventCaseClimbed, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{
 			"case_id": w.CaseID, "rung": 2, "kind": string(w.Kind), "problem": textutil.Truncate(r.scrub(w.Problem), 300)})
 	}
 	if open == nil {
@@ -255,7 +251,7 @@ func (c *ProviderOutageCards) file(ctx context.Context, repository string, waiti
 	if err != nil || !ok {
 		return err
 	}
-	t := kernel.Task{ID: kernel.NewTaskID(), Kind: "human", RiskClass: "standard", Source: SourceProviderOutage, Author: r.forgejo.BotUser}
+	t := kernel.Task{ID: kernel.NewTaskID(), Kind: "human", RiskClass: "standard", Source: kernel.SourceProviderOutage, Author: r.forgejo.BotUser}
 	_, issue, err := fileHumanTask(ctx, r.store, r.forgejo, r.timeline, p.Repo(), ProviderOutageQuestion(waiting, since, now), nil, t, "")
 	if err != nil {
 		return err
@@ -286,7 +282,7 @@ func (c *ProviderOutageCards) close(ctx context.Context, card kernel.Task, back 
 // since since: the provider's newest words and the cards whose asks wait,
 // ten named at most.
 func ProviderOutageQuestion(waiting []WaitingStep, since, now time.Time) HumanQuestion {
-	b := SourceBriefs[SourceProviderOutage](BriefFacts{})
+	b := SourceBriefs[kernel.SourceProviderOutage](BriefFacts{})
 	q := HumanQuestion{Ask: b.Title, Why: b.Why, Choices: choices(ActClose+"/"+variantNoted, KeyPark)}
 	words := ""
 	var cards []string

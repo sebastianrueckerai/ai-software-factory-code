@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // A green push run whose images differ from main's pins files one roll task
@@ -22,7 +22,7 @@ func TestARollerFilesOneRollTaskForACommitWithNewImages(t *testing.T) {
 	if err != nil || !open {
 		t.Fatalf("OpenRollTask = %v, %v, %v; want the filed roll task\nlog: %s", task.ID, open, err, w.logged())
 	}
-	if task.Source != factoryd.SourceRoll || task.SHA != sha {
+	if task.Source != kernel.SourceRoll || task.SHA != sha {
 		t.Fatalf("task source %q sha %q, want roll at %s", task.Source, task.SHA, sha)
 	}
 	if !strings.Contains(task.Objective, "factoryd") || !strings.Contains(task.Objective, "gateway") {

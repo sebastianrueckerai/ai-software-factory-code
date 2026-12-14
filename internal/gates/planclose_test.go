@@ -23,7 +23,7 @@ func TestAPlanWithoutCriteriaClosesOnceEveryCardIsDoneOrClosed(t *testing.T) {
 	g3SeedNoCriteria(r, "done", "closed")
 	g3Merge(r, "card-1")
 	r.runner.CriteriaPass(t.Context())
-	if n := g3Count(r, g3Plan, factoryd.EventPlanClosed); n != 1 {
+	if n := g3Count(r, g3Plan, kernel.EventPlanClosed); n != 1 {
 		t.Fatalf("plan_closed recorded %d times, want 1", n)
 	}
 	if got := g3Open(r, g3PlanIssue(r)); got != "closed" {
@@ -34,7 +34,7 @@ func TestAPlanWithoutCriteriaClosesOnceEveryCardIsDoneOrClosed(t *testing.T) {
 		t.Fatalf("comments = %q, want the closing words once", c)
 	}
 	r.runner.CriteriaPass(t.Context())
-	if n := g3Count(r, g3Plan, factoryd.EventPlanClosed); n != 1 || len(g3IssueComments(r, g3PlanIssue(r))) != 1 {
+	if n := g3Count(r, g3Plan, kernel.EventPlanClosed); n != 1 || len(g3IssueComments(r, g3PlanIssue(r))) != 1 {
 		t.Errorf("the second pass closed or commented again: closes %d, comments %d", n, len(g3IssueComments(r, g3PlanIssue(r))))
 	}
 }
@@ -46,11 +46,11 @@ func TestAFailedIssueCloseLeavesTheCloseStandingForTheHealPass(t *testing.T) {
 	g3FailPATCH(r, 1)
 	g3Set(r, g3Plan, "failed")
 	r.runner.CriteriaPass(t.Context())
-	if n := g3Count(r, g3Plan, factoryd.EventPlanClosed); n != 1 || g3Open(r, g3PlanIssue(r)) != "open" {
+	if n := g3Count(r, g3Plan, kernel.EventPlanClosed); n != 1 || g3Open(r, g3PlanIssue(r)) != "open" {
 		t.Fatalf("a failed close: plan_closed %d times, issue %s; want the close recorded and the issue open",
 			n, g3Open(r, g3PlanIssue(r)))
 	}
-	g3Backdate(r, g3Plan, factoryd.EventPlanClosed)
+	g3Backdate(r, g3Plan, kernel.EventPlanClosed)
 	r.runner.CriteriaPass(t.Context())
 	if got := g3Open(r, g3PlanIssue(r)); got != "closed" {
 		t.Fatalf("the heal pass left the issue %q, want closed", got)
@@ -62,14 +62,14 @@ func TestAPlanWaitsForItsLeafsSuccessorAndClosesOnceItIsDone(t *testing.T) {
 	g3SeedNoCriteria(r, "done", "failed")
 	g3Merge(r, "card-1")
 	succ := factoryd.SuccessorID("card-2")
-	g3Task(r, kernel.Task{ID: succ, Status: "running", Source: factoryd.SourceSuccessor, Parent: g3Plan, PlanKey: "card-2"})
+	g3Task(r, kernel.Task{ID: succ, Status: "running", Source: kernel.SourceSuccessor, Parent: g3Plan, PlanKey: "card-2"})
 	r.runner.CriteriaPass(t.Context())
-	if n := g3Count(r, g3Plan, factoryd.EventPlanClosed); n != 0 {
+	if n := g3Count(r, g3Plan, kernel.EventPlanClosed); n != 0 {
 		t.Fatalf("while the successor runs: plan_closed %d times, want 0", n)
 	}
 	g3Set(r, succ, "done")
 	r.runner.CriteriaPass(t.Context())
-	if n := g3Count(r, g3Plan, factoryd.EventPlanClosed); n != 1 {
+	if n := g3Count(r, g3Plan, kernel.EventPlanClosed); n != 1 {
 		t.Fatalf("after the successor is done: plan_closed %d times, want 1", n)
 	}
 }
@@ -82,7 +82,7 @@ func TestAPlanUnderReplanNeitherClosesNorAsksUntilTheReplanFiles(t *testing.T) {
 		g3Set(r, g3Plan, status)
 		g3TL(r, "replan", map[string]any{"origin": "cut", "card": "card-2"})
 		r.runner.CriteriaPass(t.Context())
-		if n := g3Count(r, g3Plan, factoryd.EventPlanClosed); n != 0 {
+		if n := g3Count(r, g3Plan, kernel.EventPlanClosed); n != 0 {
 			t.Fatalf("plan %s under replan: plan_closed %d times, want 0", status, n)
 		}
 	}
@@ -93,7 +93,7 @@ func TestAPlanUnderReplanNeitherClosesNorAsksUntilTheReplanFiles(t *testing.T) {
 	g3TL(r, "replan", map[string]any{"origin": "cut", "card": "card-2"})
 	g3TL(r, "replanned", nil)
 	r.runner.CriteriaPass(t.Context())
-	if n := g3Count(r, g3Plan, factoryd.EventPlanClosed); n != 1 {
+	if n := g3Count(r, g3Plan, kernel.EventPlanClosed); n != 1 {
 		t.Fatalf("once the replan filed: plan_closed %d times, want 1", n)
 	}
 }
@@ -107,7 +107,7 @@ func TestAPlanWithLaterRoundsStaysOpenUntilItsLastRound(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.runner.CriteriaPass(t.Context())
-	if n := g3Count(r, g3Plan, factoryd.EventPlanClosed); n != 0 {
+	if n := g3Count(r, g3Plan, kernel.EventPlanClosed); n != 0 {
 		t.Fatalf("round 1 of more closed: %d rows", n)
 	}
 	p = factoryd.Plan{Summary: "the plan", Round: 1}
@@ -115,7 +115,7 @@ func TestAPlanWithLaterRoundsStaysOpenUntilItsLastRound(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.runner.CriteriaPass(t.Context())
-	if n := g3Count(r, g3Plan, factoryd.EventPlanClosed); n != 1 {
+	if n := g3Count(r, g3Plan, kernel.EventPlanClosed); n != 1 {
 		t.Fatalf("the last round: plan_closed %d times, want 1", n)
 	}
 }
@@ -123,9 +123,9 @@ func TestAPlanWithLaterRoundsStaysOpenUntilItsLastRound(t *testing.T) {
 func TestAPlanCardClosedWithOpenCriteriaAndAMergedCardKeepsItsHold(t *testing.T) {
 	r := g3Setup(t, "done")
 	g3Set(r, g3Plan, "closed")
-	g3Put(r, "t-int", "review", factoryd.FactoryDecider, factoryd.CriterionVerdict{Criterion: "c1", Verdict: "unmet", Evidence: "x", Kind: factoryd.CriterionTest})
+	g3Put(r, "t-int", "review", kernel.FactoryDecider, factoryd.CriterionVerdict{Criterion: "c1", Verdict: "unmet", Evidence: "x", Kind: factoryd.CriterionTest})
 	r.runner.CriteriaPass(t.Context())
-	if n := g3Count(r, g3Plan, factoryd.EventPlanClosed); n != 0 || len(g3Pending(r)) != 0 {
+	if n := g3Count(r, g3Plan, kernel.EventPlanClosed); n != 0 || len(g3Pending(r)) != 0 {
 		t.Fatalf("a closed plan with c1 unmet: closes %d, pending %+v; want no close and no question", n, g3Pending(r))
 	}
 }
@@ -134,7 +134,7 @@ func TestAFailedPlansGapAskSurvivesItsCardCloseUntilAnApproversCloseEndsIt(t *te
 	r := g3Setup(t, "done")
 	g3Set(r, g3Plan, "failed")
 	exec(r.t, r.pg, `UPDATE tasks SET track = 'plan' WHERE id = $1`, g3Plan)
-	g3Put(r, "t-int", "review", factoryd.FactoryDecider,
+	g3Put(r, "t-int", "review", kernel.FactoryDecider,
 		factoryd.CriterionVerdict{Criterion: "c1", Verdict: "met", Kind: factoryd.CriterionTest},
 		factoryd.CriterionVerdict{Criterion: "c2", Evidence: "read it", Kind: factoryd.CriterionHuman},
 		factoryd.CriterionVerdict{Criterion: "c3", Verdict: "unmet", Evidence: "times out", Kind: factoryd.CriterionInvariant})
@@ -146,7 +146,7 @@ func TestAFailedPlansGapAskSurvivesItsCardCloseUntilAnApproversCloseEndsIt(t *te
 		t.Fatal(err)
 	}
 	r.runner.CriteriaPass(t.Context())
-	if n := g3Count(r, g3Plan, factoryd.EventPlanClosed); n != 0 || len(g3Pending(r)) != 1 {
+	if n := g3Count(r, g3Plan, kernel.EventPlanClosed); n != 0 || len(g3Pending(r)) != 1 {
 		t.Fatalf("after the card's close: closes %d, pending %+v; want none and the ask standing", n, g3Pending(r))
 	}
 	n, _, _, err := r.runner.CloseHeldPlan(t.Context(), g3Plan, "sebastian", "moved on", true)
@@ -158,9 +158,9 @@ func TestAFailedPlansGapAskSurvivesItsCardCloseUntilAnApproversCloseEndsIt(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	if g3Count(r, g3Plan, factoryd.EventPlanClosed) != 1 || len(pending) != 0 || len(approved) != 1 || approved[0].DecidedBy != "sebastian" {
+	if g3Count(r, g3Plan, kernel.EventPlanClosed) != 1 || len(pending) != 0 || len(approved) != 1 || approved[0].DecidedBy != "sebastian" {
 		t.Fatalf("after the Close: closes %d, pending %+v, approved %+v; want 1, none, the ask approved by sebastian",
-			g3Count(r, g3Plan, factoryd.EventPlanClosed), pending, approved)
+			g3Count(r, g3Plan, kernel.EventPlanClosed), pending, approved)
 	}
 }
 
@@ -186,7 +186,7 @@ func TestACloseWhoseEventsRowFailsRecordsNothingUntilTheNextPassClosesAgain(t *t
 	undo := g3FailPlanClosedRows(r)
 	r.runner.CriteriaPass(t.Context())
 	undo()
-	if n := g3Count(r, g3Plan, factoryd.EventPlanClosed); n != 0 {
+	if n := g3Count(r, g3Plan, kernel.EventPlanClosed); n != 0 {
 		t.Fatalf("a failed events row still recorded: %d rows", n)
 	}
 	if got := g3Open(r, g3PlanIssue(r)); got != "closed" || len(g3IssueComments(r, g3PlanIssue(r))) != 1 {
@@ -194,7 +194,7 @@ func TestACloseWhoseEventsRowFailsRecordsNothingUntilTheNextPassClosesAgain(t *t
 			got, len(g3IssueComments(r, g3PlanIssue(r))))
 	}
 	r.runner.CriteriaPass(t.Context())
-	if n := g3Count(r, g3Plan, factoryd.EventPlanClosed); n != 1 || g3Open(r, g3PlanIssue(r)) != "closed" {
+	if n := g3Count(r, g3Plan, kernel.EventPlanClosed); n != 1 || g3Open(r, g3PlanIssue(r)) != "closed" {
 		t.Fatalf("the next pass: plan_closed %d, issue %s; want the close written and the issue closed",
 			n, g3Open(r, g3PlanIssue(r)))
 	}

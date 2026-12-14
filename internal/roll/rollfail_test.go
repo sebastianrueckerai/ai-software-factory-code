@@ -41,7 +41,7 @@ func (w *rtWorld) mergedRollWithRetiree() {
 	if _, err := w.store.PGStore.SettleRollRequests(ctx); err != nil {
 		w.t.Fatal(err)
 	}
-	w.rtTask("t-good", factoryd.SourceRoll, "running")
+	w.rtTask("t-good", kernel.SourceRoll, "running")
 	w.rtReq("bbbbbbb9", 9, factoryd.RollOpened, "t-good")
 	if err := w.store.MarkRollsCommitted(ctx, "t-good", []string{"bbbbbbb9"}, "h"); err != nil {
 		w.t.Fatal(err)
@@ -100,7 +100,7 @@ func TestRetryRollFailsWholeWhenTheStoreCannot(t *testing.T) {
 			w := newRtWorld(t)
 			w.rtFailedAttempts("aaaaaaa6", 3)
 			w.polls(1)
-			card := w.rtCards(factoryd.SourceRollFailed)[0]
+			card := w.rtCards(kernel.SourceRollFailed)[0]
 			breakIt(w)
 			if err := factoryd.RetryRoll(ctx, w.store.PGStore, w.fj, card); err == nil {
 				t.Fatal("RetryRoll succeeded with the store failing")
@@ -148,7 +148,7 @@ func TestAResumeRefusedWhileAQueuedCommitWaitsEndsThePoll(t *testing.T) {
 	if err := w.store.CreateTask(ctx, kernel.Task{ID: "t-plan", IssueNumber: 41, Repository: rtCode, Kind: "agent", Track: "plan", Status: "running"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.store.CreateTask(ctx, kernel.Task{ID: "t-c", Source: factoryd.SourcePlan, Parent: "t-plan", PlanKey: "a", Repository: rtCode, Kind: "agent", Track: "direct", Status: "in-review"}); err != nil {
+	if err := w.store.CreateTask(ctx, kernel.Task{ID: "t-c", Source: kernel.SourcePlan, Parent: "t-plan", PlanKey: "a", Repository: rtCode, Kind: "agent", Track: "direct", Status: "in-review"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.store.SetGate(ctx, "t-c", factoryd.GateMergeQueue, time.Now()); err != nil {
@@ -175,7 +175,7 @@ func TestAnUnreadableKustomizationCountsAsNotAppliedAndIsLoggedOnce(t *testing.T
 	if err := w.store.CreateTask(ctx, kernel.Task{ID: "t-plan", IssueNumber: 41, Repository: rtCode, Kind: "agent", Track: "plan", Status: "running"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.store.CreateTask(ctx, kernel.Task{ID: "t-c", Source: factoryd.SourcePlan, Parent: "t-plan", PlanKey: "a", Repository: rtCode, Kind: "agent", Track: "direct", Status: "in-review"}); err != nil {
+	if err := w.store.CreateTask(ctx, kernel.Task{ID: "t-c", Source: kernel.SourcePlan, Parent: "t-plan", PlanKey: "a", Repository: rtCode, Kind: "agent", Track: "direct", Status: "in-review"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.store.SetGate(ctx, "t-c", factoryd.GateMergeQueue, time.Now()); err != nil {
@@ -253,7 +253,7 @@ func TestARefusedSuspendIsNotedOnceOnTheHoldsAsk(t *testing.T) {
 	w := newRtWorld(t)
 	w.rtOpenPlan("t-plan", 40)
 	is := w.f.AddIssue(rtCode, w.f.BotUser, "Production is held", "body")
-	if err := w.store.CreateTask(context.Background(), kernel.Task{ID: "t-ask", IssueNumber: is.Number, Repository: rtCode, Kind: "human", Source: factoryd.SourceProductionHeld, Status: "waiting-human"}); err != nil {
+	if err := w.store.CreateTask(context.Background(), kernel.Task{ID: "t-ask", IssueNumber: is.Number, Repository: rtCode, Kind: "human", Source: kernel.SourceProductionHeld, Status: "waiting-human"}); err != nil {
 		t.Fatal(err)
 	}
 	w.kube.Fail(kubetest.Status(http.StatusForbidden, "no"), kubetest.Status(http.StatusForbidden, "no"), kubetest.Status(http.StatusForbidden, "no"))
@@ -267,9 +267,9 @@ func TestARefusedSuspendIsNotedOnceOnTheHoldsAsk(t *testing.T) {
 func TestAMergedRollClosesTheRefusedCardOfAnOlderRun(t *testing.T) {
 	w := newRtWorld(t)
 	ctx := context.Background()
-	w.rtTask("t-ref", factoryd.SourceRollRefused, "waiting-human")
+	w.rtTask("t-ref", kernel.SourceRollRefused, "waiting-human")
 	w.rtReq("ccccccc1", 2, factoryd.RollRefused, "t-ref")
-	w.rtTask("t-good", factoryd.SourceRoll, "running")
+	w.rtTask("t-good", kernel.SourceRoll, "running")
 	w.rtReq("ddddddd1", 9, factoryd.RollOpened, "t-good")
 	if err := w.store.MarkRollsCommitted(ctx, "t-good", []string{"ddddddd1"}, "h"); err != nil {
 		t.Fatal(err)
@@ -293,7 +293,7 @@ func TestRetryRollSaysWhenOnlyWhileAPlanIsOpen(t *testing.T) {
 			w := newRtWorld(t)
 			w.rtFailedAttempts("aaaaaaa7", 3)
 			w.polls(1)
-			card := w.rtCards(factoryd.SourceRollFailed)[0]
+			card := w.rtCards(kernel.SourceRollFailed)[0]
 			if open {
 				w.rtOpenPlan("t-plan", 40)
 			}
@@ -366,7 +366,7 @@ func TestACarriedPullRequestWhoseTitleFailsToReadStillListsByNumber(t *testing.T
 	w.f.Commit(rtCode, "b-keys", "Keys", map[string]string{"keys.go": "package keys\n"})
 	pr := w.f.AddPull(rtCode, "", "b-keys", "main", w.f.BotUser, "Keys").Number
 	merge := w.f.Commit(rtCode, "main", "Merge pull request 'Keys' (#"+strconv.FormatInt(pr, 10)+") from factory-agent/x:factory/t-agent1 into main", map[string]string{"keys.go": "package keys\n"})
-	w.rtTask("t-keys", factoryd.SourcePlan, "merged")
+	w.rtTask("t-keys", kernel.SourcePlan, "merged")
 	if _, err := w.store.DB().ExecContext(context.Background(), `UPDATE tasks SET pr_number = $2, merge_commit = $3, finished_at = now() WHERE id = $1`, "t-keys", pr, merge); err != nil {
 		t.Fatal(err)
 	}
@@ -551,7 +551,7 @@ func TestAFailedNoteOnTheHoldsAskIsLogged(t *testing.T) {
 	w := newRtWorld(t)
 	w.rtOpenPlan("t-plan", 40)
 	is := w.f.AddIssue(rtCode, w.f.BotUser, "Production is held", "body")
-	if err := w.store.CreateTask(context.Background(), kernel.Task{ID: "t-ask", IssueNumber: is.Number, Repository: rtCode, Kind: "human", Source: factoryd.SourceProductionHeld, Status: "waiting-human"}); err != nil {
+	if err := w.store.CreateTask(context.Background(), kernel.Task{ID: "t-ask", IssueNumber: is.Number, Repository: rtCode, Kind: "human", Source: kernel.SourceProductionHeld, Status: "waiting-human"}); err != nil {
 		t.Fatal(err)
 	}
 	w.kube.Fail(kubetest.Status(http.StatusForbidden, "no"), kubetest.Status(http.StatusForbidden, "no"))

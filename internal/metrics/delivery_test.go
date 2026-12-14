@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 )
 
 // Deploys are the project rolls a week holds (the last bucket answers, the
@@ -26,9 +26,9 @@ func TestDeploysCountPerWeekAndLeadTimeRunsFromTheMerge(t *testing.T) {
 	lead("m4", 10, 7, 61)                                         // b6
 	projectRoll(t, s, "sf/code", "d-bare", "", utc(10, 8, 12, 0)) // b6, no commit
 	r := reportOf(t, s, "sf/code")
-	wantFigure(t, "deploys", r.Deploys, factoryd.Figure{Value: 2, Prev: 1, Has: true, PrevHas: true, Weeks: [7]float64{1, 0, 0, 1, 1, 1, 2}})
+	wantFigure(t, "deploys", r.Deploys, metrics.Figure{Value: 2, Prev: 1, Has: true, PrevHas: true, Weeks: [7]float64{1, 0, 0, 1, 1, 1, 2}})
 	// window median of 60 and 61 minutes is 60.5, previous of 30 and 46 is 38
-	wantFigure(t, "lead time", r.LeadTime, factoryd.Figure{Value: 60.5 * minute, Prev: 38 * minute, Has: true, PrevHas: true,
+	wantFigure(t, "lead time", r.LeadTime, metrics.Figure{Value: 60.5 * minute, Prev: 38 * minute, Has: true, PrevHas: true,
 		Weeks: [7]float64{21 * minute, 0, 0, 30 * minute, 46 * minute, 60 * minute, 61 * minute}})
 }
 
@@ -53,11 +53,11 @@ func TestDoneCardsFeedThroughputCycleAndChangeFailure(t *testing.T) {
 	put(t, s, card{id: "x-roll", repo: "sf/code", source: "roll", created: utc(10, 1, 8, 0), finished: utc(10, 3, 8, 0)})
 	put(t, s, card{id: "x-other", repo: "sf/other", created: utc(10, 1, 8, 0), finished: utc(10, 3, 8, 0)})
 	r := reportOf(t, s, "sf/code")
-	wantFigure(t, "throughput", r.Throughput, factoryd.Figure{Value: 4, Prev: 1, Has: true, PrevHas: true, Weeks: [7]float64{0, 0, 0, 1, 0, 2, 2}})
+	wantFigure(t, "throughput", r.Throughput, metrics.Figure{Value: 4, Prev: 1, Has: true, PrevHas: true, Weeks: [7]float64{0, 0, 0, 1, 0, 2, 2}})
 	// the window's median of 12, 24, 36, 52 h is 30 h
-	wantFigure(t, "card cycle", r.CardCycle, factoryd.Figure{Value: 30 * hour, Prev: 50 * hour, Has: true, PrevHas: true,
+	wantFigure(t, "card cycle", r.CardCycle, metrics.Figure{Value: 30 * hour, Prev: 50 * hour, Has: true, PrevHas: true,
 		Weeks: [7]float64{0, 0, 0, 50 * hour, 0, 38 * hour, 24 * hour}})
-	wantFigure(t, "change failure", r.ChangeFailure, factoryd.Figure{Value: 0.5, Prev: 1, Has: true, PrevHas: true, Weeks: [7]float64{0, 0, 0, 1, 0, 0.5, 0.5}})
+	wantFigure(t, "change failure", r.ChangeFailure, metrics.Figure{Value: 0.5, Prev: 1, Has: true, PrevHas: true, Weeks: [7]float64{0, 0, 0, 1, 0, 0.5, 0.5}})
 }
 
 // A reverted card an alert refiled at the revert instant is refiled; the other
@@ -72,7 +72,7 @@ func TestRevertedCardsSplitIntoRefiledAndBare(t *testing.T) {
 	put(t, s, card{id: "e", repo: "sf/code", created: utc(9, 18, 8, 0), finished: utc(9, 20, 10, 0), reverted: utc(9, 22, 9, 0)})
 	put(t, s, card{id: "x", repo: "sf/code", status: "failed", created: utc(10, 1, 8, 0), finished: utc(10, 3, 8, 0), reverted: utc(10, 4, 8, 0)})
 	r := reportOf(t, s, "sf/code")
-	want := factoryd.RevertedRefiled{Reverted: 1, Refiled: 1, Prev: [2]float64{1, 0}, Has: true, Weeks: [7]float64{0, 0, 0, 0, 1, 1, 1}}
+	want := metrics.RevertedRefiled{Reverted: 1, Refiled: 1, Prev: [2]float64{1, 0}, Has: true, Weeks: [7]float64{0, 0, 0, 0, 1, 1, 1}}
 	if r.RevertedRefiled != want {
 		t.Fatalf("reverted/refiled = %+v, want %+v", r.RevertedRefiled, want)
 	}
@@ -94,6 +94,6 @@ func TestTimeToRestoreRunsFromTheAlertToTheDoneFix(t *testing.T) {
 	put(t, s, card{id: "fix-p", repo: "sf/code", fingerprint: "fp-p", created: utc(9, 15, 9, 0), finished: utc(9, 20, 10, 0)})
 	r := reportOf(t, s, "sf/code")
 	// 13 h in the window; 122 h in the previous window
-	wantFigure(t, "time to restore", r.TimeToRestore, factoryd.Figure{Value: 13 * hour, Prev: 122 * hour, Has: true, PrevHas: true,
+	wantFigure(t, "time to restore", r.TimeToRestore, metrics.Figure{Value: 13 * hour, Prev: 122 * hour, Has: true, PrevHas: true,
 		Weeks: [7]float64{0, 0, 0, 122 * hour, 0, 0, 13 * hour}})
 }

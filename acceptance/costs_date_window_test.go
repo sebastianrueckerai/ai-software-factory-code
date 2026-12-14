@@ -453,7 +453,7 @@ func (f *acceptEvents) FiledPR(_ context.Context, name string) (int64, bool, err
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for i := len(f.rows) - 1; i >= 0; i-- {
-		if r := f.rows[i]; r.Repository == name+"/"+name && r.Kind == factoryd.EventProjectFiled {
+		if r := f.rows[i]; r.Repository == name+"/"+name && r.Kind == kernel.EventProjectFiled {
 			pr, _ := r.Detail["pr"].(int64)
 			return pr, pr > 0, nil
 		}
@@ -1003,7 +1003,7 @@ func (f *acceptChat) BudgetStoppedThreads(_ context.Context, repository string) 
 			newest[m.Conversation] = m
 		}
 		for n, m := range newest {
-			if m.Kind == factoryd.MessageBudget && m.BirthKind == factoryd.EventChatBudgetSpent {
+			if m.Kind == factoryd.MessageBudget && m.BirthKind == kernel.EventChatBudgetSpent {
 				out = append(out, factoryd.ChatConversation{Login: login, Number: n})
 			}
 		}

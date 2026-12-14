@@ -14,6 +14,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -63,7 +64,7 @@ type labSceneJSON struct {
 	Routines      []factoryd.RoutineView
 	Runs          map[string][]factoryd.RoutineRun
 	RoutinesAt    time.Time
-	Metrics       factoryd.MetricsReport
+	Metrics       metrics.MetricsReport
 	Costs         *policy.Costs
 	Replies       []labReply
 }
@@ -371,7 +372,7 @@ func TestLabSceneWakesEmptyBoard(t *testing.T) {
 		}
 		if slices.Contains(got, "event: board") ||
 			slices.Contains(got, "event: event") && json.Unmarshal([]byte(strings.TrimPrefix(got[len(got)-1], "data: ")), &e) == nil &&
-				e.TaskID == "" && e.Kind != factoryd.EventSessionStep && e.Kind != factoryd.EventDocWritten {
+				e.TaskID == "" && e.Kind != kernel.EventSessionStep && e.Kind != kernel.EventDocWritten {
 			return
 		}
 	}

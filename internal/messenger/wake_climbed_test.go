@@ -27,7 +27,7 @@ func TestAClimbedCaseWakesOneTurnOnTheInbox(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := calls[0]
-	if c.project != "wake-proj" || c.login != "sebastian" || c.conversation != conv || c.birth != factoryd.EventCaseClimbed ||
+	if c.project != "wake-proj" || c.login != "sebastian" || c.conversation != conv || c.birth != kernel.EventCaseClimbed ||
 		!strings.Contains(c.text, "Raise the month cap?") || len(c.cases) != 1 {
 		t.Fatalf("the wake = %+v, want wake-proj sebastian on %d about the one case", c, conv)
 	}
@@ -50,7 +50,7 @@ func TestAClimbedCaseWakesAtEveryLevel(t *testing.T) {
 	r.drain(t)
 	var projects []string
 	for _, c := range r.starter.recorded() {
-		if c.birth != factoryd.EventCaseClimbed {
+		if c.birth != kernel.EventCaseClimbed {
 			t.Fatalf("a wake = %+v, want case_climbed", c)
 		}
 		projects = append(projects, c.project)
@@ -118,7 +118,7 @@ func TestApprovalRowsWakeNobody(t *testing.T) {
 	approval := func(task string, issue int64, detail map[string]any) {
 		t.Helper()
 		if _, err := r.s.Record(t.Context(), kernel.Event{Repository: "sf/wake", TaskID: task, IssueNumber: issue,
-			Kind: factoryd.EventApprovalRequested, Via: factoryd.ViaFactoryd, Detail: detail}); err != nil {
+			Kind: kernel.EventApprovalRequested, Via: kernel.ViaFactoryd, Detail: detail}); err != nil {
 			t.Fatalf("record the approval: %v", err)
 		}
 	}

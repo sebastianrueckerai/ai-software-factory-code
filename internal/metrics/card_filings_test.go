@@ -1,14 +1,13 @@
 package metrics_test
 
 import (
-	"context"
 	"slices"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 )
 
-var wantCardsByRound = []factoryd.NamedFigure{
+var wantCardsByRound = []metrics.NamedFigure{
 	dNamed("1", 4, 4, [7]float64{0, 0, 0, 4, 0, 4, 0}),
 	dNamed("2", 3, 1, [7]float64{0, 0, 0, 1, 0, 2, 1}),
 	dNamed("3", 0, 1, [7]float64{0, 0, 0, 1, 0, 0, 0}),
@@ -32,28 +31,5 @@ func TestCardFilingsCountOnceByTheirOriginalRound(t *testing.T) {
 	}
 	if !slices.Equal(d.CardsByRound, wantCardsByRound) {
 		t.Fatalf("cards by round = %+v, want %+v", d.CardsByRound, wantCardsByRound)
-	}
-}
-
-func TestTheFilingsOfAnEarlierWindowCarryItsOwnFirstAndLaterRounds(t *testing.T) {
-	s := pgStore(t, dReset)
-	seedPlans(t, s)
-	from, to := dWindow()
-	rp, err := s.ProjectMetrics(context.Background(), "sf/dc9", from.AddDate(0, 0, -14), to.AddDate(0, 0, -14))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rp.DivideConquer.CardsFirstRound.Value != 4 || rp.DivideConquer.CardsLaterRounds.Value != 2 {
-		t.Fatalf("previous filings = %v / %v, want 4 first and 2 later",
-			rp.DivideConquer.CardsFirstRound.Value, rp.DivideConquer.CardsLaterRounds.Value)
-	}
-	rw, err := s.ProjectMetrics(context.Background(), "sf/dc9", dDay(1), dDay(7))
-	if err != nil {
-		t.Fatal(err)
-	}
-	// days 1..7: first a1, a2 (day 1), b1, b2 (day 5); later e4, e5 (day 5); f2 on day 8 is outside
-	if rw.DivideConquer.CardsFirstRound.Value != 4 || rw.DivideConquer.CardsLaterRounds.Value != 2 {
-		t.Fatalf("weekly filings = %v / %v, want 4 first and 2 later",
-			rw.DivideConquer.CardsFirstRound.Value, rw.DivideConquer.CardsLaterRounds.Value)
 	}
 }

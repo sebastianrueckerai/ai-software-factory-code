@@ -260,7 +260,7 @@ type requestReads struct {
 // integration card or a delta card, each read at head in project as a's
 // human; nil for any other card.
 func (c *Console) openedProofsOf(ctx context.Context, a actor, t kernel.Task, project, head string) ([]proofView, error) {
-	if !factoryd.IsPlanCard(t) || head == "" {
+	if !kernel.IsPlanCard(t) || head == "" {
 		return nil, nil
 	}
 	_, p, ok, err := c.planTable(ctx, t.Parent, 0)

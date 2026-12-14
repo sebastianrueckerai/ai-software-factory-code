@@ -275,7 +275,7 @@ func (c *SchemaCopier) stamp() string {
 // the schemas build generates to paths of repo and which factoryd did not
 // merge for refusal: its text tells what the card carries and how it ends.
 func SchemaCopyCard(pr forge.PullRequestRef, repo, build string, paths []string, refusal string) BriefText {
-	b := SourceBriefs[SourceSchemaCopy](BriefFacts{Name: repo})
+	b := SourceBriefs[kernel.SourceSchemaCopy](BriefFacts{Name: repo})
 	b.Body = fmt.Sprintf("The factory opened pull request [#%d](%s) on %s: main's copies of the generated schemas and the upstream lists differ from what build %s carries.\n\nFiles: %s\n\nThe factory did not merge it itself: %s.\n\nThe card's work is that very pull request: its gates verify it, an approval merges it as the merge rule of the project says, and the merge closes this card.\n",
 		pr.Number, pr.URL, repo, build, strings.Join(paths, ", "), refusal)
 	return b
@@ -310,7 +310,7 @@ func (c *SchemaCopier) card(ctx context.Context, ref forge.PullRequestRef, paths
 	}
 	b := SchemaCopyCard(ref, repo, c.Build, paths, refusal)
 	if _, _, err := FileFactoryPRTask(ctx, c.Store, c.Forgejo, c.Workflows, c.Timeline, c.budget(), p, b, nil,
-		kernel.Task{ID: kernel.NewTaskID(), RiskClass: "standard", Objective: IssueObjective(b.Title, b.Body), SHA: c.Build, Source: SourceSchemaCopy}, ref.Number, refusal); err != nil {
+		kernel.Task{ID: kernel.NewTaskID(), RiskClass: "standard", Objective: IssueObjective(b.Title, b.Body), SHA: c.Build, Source: kernel.SourceSchemaCopy}, ref.Number, refusal); err != nil {
 		log.Printf("schema copies: file the card of pull request #%d: %v", ref.Number, err)
 	} else {
 		log.Printf("schema copies: filed the card of pull request #%d on %s", ref.Number, repo)
@@ -344,7 +344,7 @@ func (c *SchemaCopier) buildCards(ctx context.Context, repo string) ([]kernel.Ta
 			return nil, fmt.Errorf("the %s cards: %w", status, err)
 		}
 		for _, t := range tasks {
-			if t.Source == SourceSchemaCopy && t.Repository == repo && t.SHA == c.Build {
+			if t.Source == kernel.SourceSchemaCopy && t.Repository == repo && t.SHA == c.Build {
 				out = append(out, t)
 			}
 		}
@@ -372,7 +372,7 @@ func (c *SchemaCopier) forgetBuildCard(ctx context.Context, repo string, number 
 			return fmt.Errorf("the %s cards of %s: %w", status, repo, err)
 		}
 		for _, t := range tasks {
-			if t.Source != SourceSchemaCopy || t.Repository != repo || t.PRNumber != number {
+			if t.Source != kernel.SourceSchemaCopy || t.Repository != repo || t.PRNumber != number {
 				continue
 			}
 			if t.Kind == "human" && c.Cards == nil {
@@ -388,7 +388,7 @@ func (c *SchemaCopier) forgetBuildCard(ctx context.Context, repo string, number 
 			if t.SHA != c.Build {
 				continue
 			}
-			if err := c.Store.JudgeOpenTaskAlerts(ctx, t.ID, VerdictUnjudged, FactoryDecider); err != nil {
+			if err := c.Store.JudgeOpenTaskAlerts(ctx, t.ID, VerdictUnjudged, kernel.FactoryDecider); err != nil {
 				return fmt.Errorf("close the alerts of the card %s: %w", t.ID, err)
 			}
 			if err := c.Store.EndClosed(ctx, t.ID, []string{status}, fmt.Sprintf("the factory closed pull request #%d: %s", number, why)); err != nil {

@@ -168,7 +168,7 @@ func (w *world) roundsStored(n int) (factoryd.Plan, int) {
 func (w *world) roundsCardTask(key string, n int64, status, merge string) kernel.Task {
 	w.t.Helper()
 	task := w.create(kernel.Task{ID: "t-" + key, PlanKey: key, IssueNumber: n, Status: status, MergeCommit: merge, PlanRevision: 1, BudgetEUR: 2,
-		Objective: "Card " + key + "\n\nBuild " + key + ".", Kind: "agent", Track: policy.TrackDirect, Source: factoryd.SourcePlan, Parent: "t-plan",
+		Objective: "Card " + key + "\n\nBuild " + key + ".", Kind: "agent", Track: policy.TrackDirect, Source: kernel.SourcePlan, Parent: "t-plan",
 		Repository: repo, SHA: "abc123"})
 	if merge != "" {
 		if err := w.pg.SetTaskMergeCommit(context.Background(), task.ID, merge); err != nil {
@@ -227,7 +227,7 @@ func (w *world) roundsReplanAnswer(cards ...answers.Card) answers.ReplanAnswer {
 // its cards step.
 func (w *world) roundsFileSecondRound() factoryd.PlanResult {
 	w.t.Helper()
-	w.roundsAsk(map[string]any{"origin": factoryd.ReplanRound, "revision": 1, "round": 2})
+	w.roundsAsk(map[string]any{"origin": kernel.ReplanRound, "revision": 1, "round": 2})
 	res, err := w.roundsFile(roundsStepCards, answers.CardsAnswer{Cards: []answers.Card{roundsStatsCard(), roundsIntegration()}})
 	if err != nil {
 		w.t.Fatal(err)
@@ -353,7 +353,7 @@ func (w *world) roundsMergeByKeys(keys []string) {
 func (w *world) roundsRoundTwo() factoryd.PlanResult {
 	w.t.Helper()
 	w.roundsSet("t-plan", "running")
-	w.roundsAsk(map[string]any{"origin": factoryd.ReplanRound, "revision": 1, "round": 2})
+	w.roundsAsk(map[string]any{"origin": kernel.ReplanRound, "revision": 1, "round": 2})
 	res, err := w.roundsFile(roundsStepCards, answers.CardsAnswer{Cards: []answers.Card{roundsStatsCard(), roundsIntegration()}})
 	if err != nil || len(res.Findings) != 0 || res.Revision != 2 {
 		w.t.Fatalf("the round's filing: %+v, %v; want revision 2", res, err)

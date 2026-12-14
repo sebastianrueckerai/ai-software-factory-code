@@ -811,7 +811,7 @@ var _ PolicyStore = (*PGStore)(nil)
 // Aliases are the ladder's models as the gateway sees them: without the
 // opencode provider prefix ("factory/small" is "small").
 func (l ModelLadder) Aliases() []string {
-	return []string{aliasOf(l.Start), aliasOf(l.Stronger)}
+	return []string{policy.AliasOf(l.Start), policy.AliasOf(l.Stronger)}
 }
 
 // sessionModel is the model a plan or report session of t runs on under
@@ -822,29 +822,8 @@ func sessionModel(d policy.Document, t kernel.Task, model string) string {
 	if m == "" {
 		return model
 	}
-	return onAlias(model, m)
+	return policy.OnAlias(model, m)
 }
-
-// onAlias is alias under model's opencode provider, alias alone for a
-// model without one.
-func onAlias(model, alias string) string {
-	if provider, _, ok := strings.Cut(model, "/"); ok {
-		return provider + "/" + alias
-	}
-	return alias
-}
-
-// aliasOf is model without its opencode provider prefix.
-func aliasOf(model string) string {
-	if _, alias, ok := strings.Cut(model, "/"); ok {
-		return alias
-	}
-	return model
-}
-
-// SourceConfig is the source of a task filed for a refused configuration
-// commit.
-const SourceConfig = "config"
 
 // ConfigBook is what the configuration alarm keeps: the human task and
 // one alerts row per refused commit.
@@ -925,7 +904,7 @@ func (a *ConfigAlarm) Raise(ctx context.Context, commit string, reason error, cu
 	stays := ConfigStays(current, loaded)
 	link := fmt.Sprintf("%s/%s/src/commit/%s/%s", a.Forgejo.PublicURL, a.Repo, commit, a.Dir)
 	t, err := EscalateToHuman(ctx, a.Store, a.Forgejo, a.Repo, ConfigRejectedQuestion(a.Dir, short, link, stays, reason.Error()), "factoryd", kernel.Task{
-		SHA: commit, Source: SourceConfig,
+		SHA: commit, Source: kernel.SourceConfig,
 	})
 	if err != nil {
 		return err
@@ -954,7 +933,7 @@ func (a *ConfigAlarm) Resolve(ctx context.Context, v policy.Version) error {
 		open = append(open, waiting...)
 	}
 	for _, t := range open {
-		if t.Source != SourceConfig || t.Repository != a.Repo.String() {
+		if t.Source != kernel.SourceConfig || t.Repository != a.Repo.String() {
 			continue
 		}
 		row, ok, err := a.Store.AlertByFingerprint(ctx, AlertConfigRejected, t.SHA)

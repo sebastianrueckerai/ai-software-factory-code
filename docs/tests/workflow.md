@@ -99,6 +99,8 @@ the replan is the planning part's.
 | SessionTimeOf | a session's transcript reads as its time rows by tool and command class, the rows the panel shows | 2 | the human at the panel (a session whose time the panel shows wrong) | sessiontime_test.go |
 | Finish | a card's end judges the SigNoz alert it carries: merged real, its issue closed unmerged noise, given up unjudged | 6 | the human on the alerts screen (a fixed alert read as noise, or the reverse) | alertverdict_test.go |
 | Finish | a failed card's end carries the reason its issue comment gives, so the poke that tells the human names it without the gate's code word | 6 | the human told of the failure | finish_test.go |
+| Timeline.AppendFactOnce | a fact's step is one timeline line per identity and task, whichever retry writes it first, and an identity matches a number however the timeline encoded it | 2 | the human at the panel (a session's end or start shown twice) | factidentities_test.go |
+| Timeline.RecordFactRow | a fact row the store did not take is returned to the activity, not logged, so its retry writes it | 2 | the human at the panel (a fact lost to a log line) | factidentities_test.go |
 
 ## The client side
 

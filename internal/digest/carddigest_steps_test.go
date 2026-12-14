@@ -20,7 +20,7 @@ func TestADigestNamesThePlanOfASuccessorsParent(t *testing.T) {
 	if _, err := g.pg.AddPlanRevision(t.Context(), "t1344", mustJSON(factoryd.Plan{Summary: "s", Cards: []factoryd.PlanCard{{Key: "k1", Role: factoryd.RoleFeature}}}), "r1"); err != nil {
 		t.Fatal(err)
 	}
-	g.card(func(c *kernel.Task) { c.Source, c.Parent, c.PlanKey = factoryd.SourceSuccessor, "t1344", "k1" })
+	g.card(func(c *kernel.Task) { c.Source, c.Parent, c.PlanKey = kernel.SourceSuccessor, "t1344", "k1" })
 	if h := g.digest().Head; h.Plan != 1344 || h.PlanName != "session-metrics" {
 		t.Fatalf("Head = %+v, want plan #1344 session-metrics", h)
 	}
@@ -28,8 +28,8 @@ func TestADigestNamesThePlanOfASuccessorsParent(t *testing.T) {
 
 func TestADigestWithoutATimelineRendersTheEventsAlone(t *testing.T) {
 	g := newDigest(t, 35, func(c *kernel.Task) { c.Status, c.SpentEUR = "waiting-human", 1 })
-	g.event(30, factoryd.EventTaskStatus, factoryd.FactoryDecider, map[string]any{"status": "waiting-human", "gate": ""})
-	g.event(30, factoryd.EventQuestionAsked, factoryd.FactoryDecider, map[string]any{"question": "Which file should change?", "comment": 27003,
+	g.event(30, kernel.EventTaskStatus, kernel.FactoryDecider, map[string]any{"status": "waiting-human", "gate": ""})
+	g.event(30, kernel.EventQuestionAsked, kernel.FactoryDecider, map[string]any{"question": "Which file should change?", "comment": 27003,
 		"source": "agent", "reason": "Which file should change?"})
 	want := "#1410 · budget 5.00 spent 1.00 holds 0.00 EUR · waiting-human\n" +
 		"   1 +0:00   filed by webhook       → direct card\n" +
@@ -58,9 +58,9 @@ func TestADigestWithoutATimelineRendersTheEventsAlone(t *testing.T) {
 // sessions; an extend without agent time reads as it always did.
 func TestADigestReadsTheCeilingAndTheAgentTime(t *testing.T) {
 	g := newDigest(t, 15, func(c *kernel.Task) { c.BudgetEUR = 5.5 })
-	g.event(1, factoryd.EventCardFunded, "sebastian", map[string]any{"ceiling_eur": 9.0, "amount_eur": 0.0, "from_eur": 5.0, "to_eur": 5.0})
-	g.event(2, factoryd.EventCardExtended, "sebastian", map[string]any{"sessions": 1, "agent_time_s": 1800, "amount_eur": 0.0})
-	g.event(3, factoryd.EventCardExtended, "sebastian", map[string]any{"sessions": 2, "agent_time_s": 0, "amount_eur": 0.5})
+	g.event(1, kernel.EventCardFunded, "sebastian", map[string]any{"ceiling_eur": 9.0, "amount_eur": 0.0, "from_eur": 5.0, "to_eur": 5.0})
+	g.event(2, kernel.EventCardExtended, "sebastian", map[string]any{"sessions": 1, "agent_time_s": 1800, "amount_eur": 0.0})
+	g.event(3, kernel.EventCardExtended, "sebastian", map[string]any{"sessions": 2, "agent_time_s": 0, "amount_eur": 0.5})
 	want := "#1410 · budget 5.50 spent 0.00 holds 0.00 EUR · slot held · running\n" +
 		"   1 +0:00   filed by webhook       → direct card\n" +
 		"   2 +0:01   ceiling by sebastian   → raised to 9.00 EUR\n" +
@@ -102,27 +102,27 @@ func TestADigestReadsEveryStepKind(t *testing.T) {
 	g := newDigest(t, 25, func(c *kernel.Task) { c.Status, c.PRNumber, c.BudgetEUR = "done", 12, 6.5 })
 	g.task(kernel.Task{ID: "t9", Kind: "agent", Repository: "sf/app", IssueNumber: 1409, Status: "done"})
 	g.depends(cardID, "t9")
-	g.event(1, factoryd.EventDependencySet, "sebastian", map[string]any{"depends_on": "t9", "removed": false})
-	g.event(2, factoryd.EventTaskStatus, factoryd.FactoryDecider, map[string]any{"status": "queued", "gate": factoryd.GateIntake})
-	g.event(3, factoryd.EventTaskStatus, factoryd.FactoryDecider, map[string]any{"status": "running", "gate": factoryd.GateSession})
-	g.event(4, factoryd.EventTaskStatus, factoryd.FactoryDecider, map[string]any{"status": "running", "gate": factoryd.GateChecks})
-	g.event(5, factoryd.EventCardFunded, "sebastian", map[string]any{"amount_eur": 1.0})
-	g.event(6, factoryd.EventCardExtended, "sebastian", map[string]any{"sessions": 2, "amount_eur": 0.5})
+	g.event(1, kernel.EventDependencySet, "sebastian", map[string]any{"depends_on": "t9", "removed": false})
+	g.event(2, kernel.EventTaskStatus, kernel.FactoryDecider, map[string]any{"status": "queued", "gate": factoryd.GateIntake})
+	g.event(3, kernel.EventTaskStatus, kernel.FactoryDecider, map[string]any{"status": "running", "gate": factoryd.GateSession})
+	g.event(4, kernel.EventTaskStatus, kernel.FactoryDecider, map[string]any{"status": "running", "gate": factoryd.GateChecks})
+	g.event(5, kernel.EventCardFunded, "sebastian", map[string]any{"amount_eur": 1.0})
+	g.event(6, kernel.EventCardExtended, "sebastian", map[string]any{"sessions": 2, "amount_eur": 0.5})
 	g.line(7, "checks", map[string]any{"commit": "f00dfeed1234", "state": "failure", "findings": []string{"vet: x unused"}})
 	g.line(8, "audit", map[string]any{"commit": "f00dfeed1234", "verdict": factoryd.AuditFindings,
 		"findings": []factoryd.AuditFinding{{Item: "Token in a log line", Why: "leaks"}}})
 	g.line(9, "handover", map[string]any{"handover": "Fix the vet finding first.\nThen rerun.", "session": "s-1"})
 	g.line(10, "escalated", map[string]any{"reason": "the agent asks", "comment": 27009})
-	g.event(11, factoryd.EventApprovalRequested, factoryd.FactoryDecider, map[string]any{"approval": 3, "kind": factoryd.ApprovalMerge, "pr": 12})
-	g.event(12, factoryd.EventCardRetried, "sebastian", map[string]any{"replacement": 1411})
-	g.event(13, factoryd.EventCardReplanned, "sebastian", map[string]any{"comment": 27010})
-	g.event(14, factoryd.EventCut, factoryd.FactoryDecider, map[string]any{"plan": "t1344", "revision": 3, "into": []any{1412.0, 1413.0}, "session": 2})
-	g.event(15, factoryd.EventSessionGranted, "sebastian", map[string]any{"comment": 27011})
-	g.event(16, factoryd.EventPlanQuestionAnswered, "sebastian", map[string]any{"revision": 2, "index": 0, "answer": "Keep the table"})
-	g.event(17, factoryd.EventTaskStatus, factoryd.FactoryDecider, map[string]any{"status": "merged", "gate": factoryd.GateMerge})
-	g.event(18, factoryd.EventTaskStatus, factoryd.FactoryDecider, map[string]any{"status": "done", "gate": ""})
-	g.event(18, factoryd.EventTaskEnded, factoryd.FactoryDecider, map[string]any{"state": "done"})
-	g.criteria(factoryd.FinderReview, factoryd.FactoryDecider, 19,
+	g.event(11, kernel.EventApprovalRequested, kernel.FactoryDecider, map[string]any{"approval": 3, "kind": factoryd.ApprovalMerge, "pr": 12})
+	g.event(12, kernel.EventCardRetried, "sebastian", map[string]any{"replacement": 1411})
+	g.event(13, kernel.EventCardReplanned, "sebastian", map[string]any{"comment": 27010})
+	g.event(14, kernel.EventCut, kernel.FactoryDecider, map[string]any{"plan": "t1344", "revision": 3, "into": []any{1412.0, 1413.0}, "session": 2})
+	g.event(15, kernel.EventSessionGranted, "sebastian", map[string]any{"comment": 27011})
+	g.event(16, kernel.EventPlanQuestionAnswered, "sebastian", map[string]any{"revision": 2, "index": 0, "answer": "Keep the table"})
+	g.event(17, kernel.EventTaskStatus, kernel.FactoryDecider, map[string]any{"status": "merged", "gate": factoryd.GateMerge})
+	g.event(18, kernel.EventTaskStatus, kernel.FactoryDecider, map[string]any{"status": "done", "gate": ""})
+	g.event(18, kernel.EventTaskEnded, kernel.FactoryDecider, map[string]any{"state": "done"})
+	g.criteria(factoryd.FinderReview, kernel.FactoryDecider, 19,
 		factoryd.CriterionVerdict{Criterion: "C1", Verdict: "met"}, factoryd.CriterionVerdict{Criterion: "C2"})
 	g.criteria(factoryd.FinderApprover, "sebastian", 20, factoryd.CriterionVerdict{Criterion: "C2", Verdict: "met"})
 	want := "#1410 · budget 6.50 spent 0.00 holds 0.00 EUR · done\n" +

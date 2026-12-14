@@ -22,7 +22,7 @@ func TestARollsSummaryNamesItsImagesCommitsAndMergedPullRequests(t *testing.T) {
 	w.f.Commit(rtCode, "b-keys", "Keys are no longer blocked", map[string]string{"keys.go": "package keys\n"})
 	pr := w.f.AddPull(rtCode, "", "b-keys", "main", w.f.BotUser, "Keys are no longer blocked").Number
 	merge := w.f.Commit(rtCode, "main", fmt.Sprintf("Merge pull request 'Keys are no longer blocked' (#%d) from factory-agent/x:factory/t-agent1 into main", pr), map[string]string{"keys.go": "package keys\n"})
-	w.rtTask("t-keys", factoryd.SourcePlan, "merged")
+	w.rtTask("t-keys", kernel.SourcePlan, "merged")
 	if _, err := w.store.DB().ExecContext(context.Background(), `UPDATE tasks SET pr_number = $2, merge_commit = $3, finished_at = now() WHERE id = $1`, "t-keys", pr, merge); err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestAQueuedPlanCardSuspendsFluxAndTheEmptyQueueResumesIt(t *testing.T) {
 	if err := w.store.CreateTask(ctx, kernel.Task{ID: "t-plan", IssueNumber: 41, Repository: rtCode, Kind: "agent", Track: "plan", Status: "running"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.store.CreateTask(ctx, kernel.Task{ID: "t-c", Source: factoryd.SourcePlan, Parent: "t-plan", PlanKey: "a", Repository: rtCode, Kind: "agent", Track: "direct", Status: "in-review"}); err != nil {
+	if err := w.store.CreateTask(ctx, kernel.Task{ID: "t-c", Source: kernel.SourcePlan, Parent: "t-plan", PlanKey: "a", Repository: rtCode, Kind: "agent", Track: "direct", Status: "in-review"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.store.SetGate(ctx, "t-c", factoryd.GateMergeQueue, time.Now()); err != nil {
@@ -113,7 +113,7 @@ func TestAQueuedPlanMakesACommitWaitUntilFluxAppliedIt(t *testing.T) {
 	if err := w.store.CreateTask(ctx, kernel.Task{ID: "t-plan", IssueNumber: 41, Repository: rtCode, Kind: "agent", Track: "plan", Status: "running"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.store.CreateTask(ctx, kernel.Task{ID: "t-c", Source: factoryd.SourcePlan, Parent: "t-plan", PlanKey: "a", Repository: rtCode, Kind: "agent", Track: "direct", Status: "in-review"}); err != nil {
+	if err := w.store.CreateTask(ctx, kernel.Task{ID: "t-c", Source: kernel.SourcePlan, Parent: "t-plan", PlanKey: "a", Repository: rtCode, Kind: "agent", Track: "direct", Status: "in-review"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.store.SetGate(ctx, "t-c", factoryd.GateMergeQueue, time.Now()); err != nil {

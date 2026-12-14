@@ -774,7 +774,7 @@ func (s *fakeTasks) PlanCards(_ context.Context, plan string) ([]kernel.Task, er
 	defer s.mu.Unlock()
 	var out []kernel.Task
 	for _, t := range s.tasks {
-		if t.Parent == plan && t.Source == factoryd.SourcePlan {
+		if t.Parent == plan && t.Source == kernel.SourcePlan {
 			out = append(out, t.Task)
 		}
 	}
@@ -789,7 +789,7 @@ func (s *fakeTasks) PlanDelivered(_ context.Context, plan string) (bool, kernel.
 	defer s.mu.Unlock()
 	var open kernel.Task
 	for _, t := range s.tasks {
-		if t.Parent != plan || t.Source != factoryd.SourcePlan {
+		if t.Parent != plan || t.Source != kernel.SourcePlan {
 			continue
 		}
 		c := t.Task
@@ -936,7 +936,7 @@ func (s *fakeTasks) ChainFacts(_ context.Context, repository string, pr int64) (
 	for _, actor := range []struct {
 		source string
 		into   **kernel.Task
-	}{{factoryd.SourceChainStall, &f.Stall}, {factoryd.SourceChainRepair, &f.Repair}} {
+	}{{kernel.SourceChainStall, &f.Stall}, {kernel.SourceChainRepair, &f.Repair}} {
 		newest := -1
 		for i, t := range s.tasks {
 			if t.Repository == repository && t.Source == actor.source && (newest < 0 || t.CreatedAt.After(s.tasks[newest].CreatedAt)) {
@@ -1531,7 +1531,7 @@ func (r *rig) ownCasesOf(ctx context.Context, taskID string) ([]factoryd.Case, e
 		// the question rides on its case, as the ask that opens it stores it
 		kind = factoryd.CaseHumanCard
 		if q := bt.Question; q != nil {
-			facts = factoryd.HumanAsk{Q: *q, Asker: "agent", Via: factoryd.ViaChat}.Event(k).Detail
+			facts = factoryd.HumanAsk{Q: *q, Asker: "agent", Via: kernel.ViaChat}.Event(k).Detail
 		}
 	case k.Track == policy.TrackPlan:
 		kind = factoryd.CasePlanQuestion
@@ -1805,9 +1805,9 @@ func newRig(t *testing.T) *rig {
 					detail[k] = v
 				}
 			}
-			kind := factoryd.EventQuestionAnswered
+			kind := kernel.EventQuestionAnswered
 			if n, _ := in.Res.Args["sessions"].(int); in.Res.Action == factoryd.ActExtend && n > 0 {
-				kind = factoryd.EventSessionGranted
+				kind = kernel.EventSessionGranted
 			}
 			_, err := r.events.Record(ctx, kernel.Event{Repository: k.Repository, TaskID: in.TaskID, IssueNumber: k.IssueNumber,
 				Kind: kind, Actor: in.By, Via: in.Via, Detail: detail})
@@ -2471,7 +2471,7 @@ func TestBoardTracksEachCardsDeploy(t *testing.T) {
 			PRNumber: 13, Objective: "t-live change", FinishedAt: at(15)},
 			ChainState: "success", ChainRun: 3248, ChainGreen: 3248, ChainGreenAt: *at(10)},
 		card("t-skip", 14, "skipped", 10, "done", 0),
-		{Task: kernel.Task{ID: "t-rollcard", Kind: "agent", Status: "done", Source: factoryd.SourceRoll,
+		{Task: kernel.Task{ID: "t-rollcard", Kind: "agent", Status: "done", Source: kernel.SourceRoll,
 			Repository: "sf/code", PRNumber: 15, Objective: "the roll itself", FinishedAt: at(35)}},
 	}
 	body := r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck).Body.String()
@@ -2556,7 +2556,7 @@ func TestCardChainReadout(t *testing.T) {
 			tasks: []factoryd.BoardTask{
 				merged("t-red", 10, 3252),
 				{Task: kernel.Task{ID: "t-fix", Kind: "agent", Status: "running", Repository: "sf/code",
-					Source: factoryd.SourceChainRepair, IssueNumber: 625, Objective: "repair the red head", CreatedAt: at(8)}},
+					Source: kernel.SourceChainRepair, IssueNumber: 625, Objective: "repair the red head", CreatedAt: at(8)}},
 			},
 			chain: map[string]factoryd.ChainFacts{"sf/code 10": {CarryRun: 3252, CarryStatus: "failure", CarryAt: at(12)}},
 			open:  true,
@@ -2572,7 +2572,7 @@ func TestCardChainReadout(t *testing.T) {
 			tasks: []factoryd.BoardTask{
 				merged("t-stall", 11, 3253),
 				{Task: kernel.Task{ID: "t-ask", Kind: "agent", Status: "waiting-human", Repository: "sf/code",
-					Source: factoryd.SourceChainStall, IssueNumber: 209, Objective: "the chain stalled", CreatedAt: at(30)}},
+					Source: kernel.SourceChainStall, IssueNumber: 209, Objective: "the chain stalled", CreatedAt: at(30)}},
 			},
 			chain: map[string]factoryd.ChainFacts{"sf/code 11": {CarryRun: 3253, CarryStatus: "stalled", CarryAt: at(26*60 + 5)}},
 			open:  true,
@@ -3310,7 +3310,7 @@ func TestFactoryPullRequestApprovalFitsItsHead(t *testing.T) {
 	if a := r.approvals.get(4); a.Status != "approved" || a.DecidedBy != "sebastian" {
 		t.Errorf("the request = %q by %q, want approved by sebastian", a.Status, a.DecidedBy)
 	}
-	checkRows(t, r.events, before, wantRow{kind: factoryd.EventMergeApproved, repo: "sf/code", taskID: "t-m", detail: map[string]any{"pr": int64(9)}})
+	checkRows(t, r.events, before, wantRow{kind: kernel.EventMergeApproved, repo: "sf/code", taskID: "t-m", detail: map[string]any{"pr": int64(9)}})
 }
 
 // An agent card's merge request on red checks cannot merge. Its card offers the return to the
@@ -4073,11 +4073,11 @@ func TestBoardShowsARollLikeAnyCard(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
 	r.tasks.set("", []kernel.Task{
-		{ID: "t-checks", Kind: "agent", Source: factoryd.SourceRoll, Status: "in-review", Objective: "roll c1c1c1c: factoryd, gateway", Repository: "sf/code", PRNumber: 7},
+		{ID: "t-checks", Kind: "agent", Source: kernel.SourceRoll, Status: "in-review", Objective: "roll c1c1c1c: factoryd, gateway", Repository: "sf/code", PRNumber: 7},
 		// the rig's pending merge approval (ID 4) cards t-m: its merge
 		// decision is the one remaining action
-		{ID: "t-m", Kind: "agent", Source: factoryd.SourceRoll, Status: "in-review", Objective: "roll c2c2c2c: worker", Repository: "sf/code", PRNumber: 9},
-		{ID: "t-branch", Kind: "agent", Source: factoryd.SourceRoll, Status: "running", Objective: "roll c3c3c3c: console", Repository: "sf/code"},
+		{ID: "t-m", Kind: "agent", Source: kernel.SourceRoll, Status: "in-review", Objective: "roll c2c2c2c: worker", Repository: "sf/code", PRNumber: 9},
+		{ID: "t-branch", Kind: "agent", Source: kernel.SourceRoll, Status: "running", Objective: "roll c3c3c3c: console", Repository: "sf/code"},
 	}...)
 	body := r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck).Body.String()
 	progress := col(t, body, "In progress")
@@ -4171,7 +4171,7 @@ func TestPoolReadContract(t *testing.T) {
 	}
 	preq := httptest.NewRequest(http.MethodGet, "/chat/ai-software-factory-code", nil).WithContext(context.WithValue(t.Context(), ctxKey{}, s))
 	tn := &turn{c: c, r: preq,
-		a: actor{s: &session{user: "sebastian"}, repository: "sf/code", via: factoryd.ViaChat},
+		a: actor{s: &session{user: "sebastian"}, repository: "sf/code", via: kernel.ViaChat},
 		p: kernel.Project{Name: "ai-software-factory-code", Repository: "sf/code", Agents: "coder"}}
 	snap, err := tn.snapshot()
 	if err != nil {
@@ -4221,7 +4221,7 @@ func (s *fakeTasks) PlanMerged(_ context.Context, plan string) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, t := range s.tasks {
-		if t.Parent == plan && t.Source == factoryd.SourcePlan && t.PlanKey != "" && t.RevertedAt == nil && (t.MergeCommit != "" || s.mergedRows[t.ID]) {
+		if t.Parent == plan && t.Source == kernel.SourcePlan && t.PlanKey != "" && t.RevertedAt == nil && (t.MergeCommit != "" || s.mergedRows[t.ID]) {
 			return true, nil
 		}
 	}

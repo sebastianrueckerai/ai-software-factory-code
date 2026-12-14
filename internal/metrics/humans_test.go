@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 )
 
 // humansFixture seeds sf/code:
@@ -38,7 +40,7 @@ func humansFixture(t *testing.T) *factoryd.PGStore {
 func TestHumanBlockedIsTheShareOfLifetimeWaiting(t *testing.T) {
 	r := reportOf(t, humansFixture(t), "sf/code")
 	// (5 h + 24 h) / (96 + 48 + 54) h; b5 29 / 144; previous 11 / 50
-	wantFigure(t, "human blocked", r.HumanBlocked, factoryd.Figure{Value: 29.0 / 198, Prev: 0.22, Has: true, PrevHas: true, Weeks: [7]float64{0, 0, 0, 0.22, 0, 29.0 / 144, 0}})
+	wantFigure(t, "human blocked", r.HumanBlocked, metrics.Figure{Value: 29.0 / 198, Prev: 0.22, Has: true, PrevHas: true, Weeks: [7]float64{0, 0, 0, 0.22, 0, 29.0 / 144, 0}})
 }
 
 // Review acceptance is the share of reviewed done cards whose first review
@@ -46,7 +48,7 @@ func TestHumanBlockedIsTheShareOfLifetimeWaiting(t *testing.T) {
 func TestReviewAcceptanceCountsReviewsThatDidNotSendTheCardBack(t *testing.T) {
 	r := reportOf(t, humansFixture(t), "sf/code")
 	// h1 accepted, h3 sent back, h2 never reviewed -> 1 of 2; previous h4 1 of 1; weeks by the review's week
-	wantFigure(t, "review acceptance", r.ReviewAcceptance, factoryd.Figure{Value: 0.5, Prev: 1, Has: true, PrevHas: true, Weeks: [7]float64{0, 0, 0, 1, 0, 1, 0}})
+	wantFigure(t, "review acceptance", r.ReviewAcceptance, metrics.Figure{Value: 0.5, Prev: 1, Has: true, PrevHas: true, Weeks: [7]float64{0, 0, 0, 1, 0, 1, 0}})
 }
 
 // Interventions are the human-sourced events of the project's cards, or of a
@@ -60,21 +62,21 @@ func TestInterventionsCountHumanEventsPerDoneCard(t *testing.T) {
 		at        [4]int
 		repo      string
 	}{
-		{"h1", factoryd.ViaButton, [4]int{10, 1, 9, 0}, "sf/code"},
-		{"h1", factoryd.ViaChat, [4]int{10, 2, 9, 0}, "sf/code"},
-		{"h2", factoryd.ViaConsole, [4]int{10, 2, 10, 0}, "sf/code"},
-		{"ghost", factoryd.ViaChat, [4]int{10, 4, 10, 0}, "sf/code"},
-		{"h3", factoryd.ViaWebhook, [4]int{10, 7, 9, 0}, "sf/code"},
-		{"h4", factoryd.ViaButton, [4]int{9, 19, 9, 0}, "sf/code"},
-		{"r1", factoryd.ViaButton, [4]int{10, 3, 8, 30}, "sf/code"},
-		{"h1", factoryd.ViaFactoryd, [4]int{10, 2, 11, 0}, "sf/code"},
-		{"o1", factoryd.ViaButton, [4]int{10, 2, 12, 0}, "sf/other"},
+		{"h1", kernel.ViaButton, [4]int{10, 1, 9, 0}, "sf/code"},
+		{"h1", kernel.ViaChat, [4]int{10, 2, 9, 0}, "sf/code"},
+		{"h2", kernel.ViaConsole, [4]int{10, 2, 10, 0}, "sf/code"},
+		{"ghost", kernel.ViaChat, [4]int{10, 4, 10, 0}, "sf/code"},
+		{"h3", kernel.ViaWebhook, [4]int{10, 7, 9, 0}, "sf/code"},
+		{"h4", kernel.ViaButton, [4]int{9, 19, 9, 0}, "sf/code"},
+		{"r1", kernel.ViaButton, [4]int{10, 3, 8, 30}, "sf/code"},
+		{"h1", kernel.ViaFactoryd, [4]int{10, 2, 11, 0}, "sf/code"},
+		{"o1", kernel.ViaButton, [4]int{10, 2, 12, 0}, "sf/other"},
 	} {
 		event(t, s, e.repo, e.task, "comment", e.via, utc(e.at[0], e.at[1], e.at[2], e.at[3]), nil)
 	}
 	r := reportOf(t, s, "sf/code")
 	// 5 events over the window's 3 done cards (the roll card is none); previous 1 over 1; b5 4 over 2
-	wantFigure(t, "interventions", r.Interventions, factoryd.Figure{Value: 5.0 / 3, Prev: 1, Has: true, PrevHas: true, Weeks: [7]float64{0, 0, 0, 1, 0, 2, 1}})
+	wantFigure(t, "interventions", r.Interventions, metrics.Figure{Value: 5.0 / 3, Prev: 1, Has: true, PrevHas: true, Weeks: [7]float64{0, 0, 0, 1, 0, 2, 1}})
 }
 
 // Escalations count the project's escalation alerts per week; the escalated
@@ -88,7 +90,7 @@ func TestEscalationsAndTheEscalatedShare(t *testing.T) {
 	alertRow(t, s, "escalation", "h4", utc(9, 19, 9, 0), "")
 	alertRow(t, s, "escalation", "o1", utc(10, 2, 9, 0), "")
 	r := reportOf(t, s, "sf/code")
-	wantFigure(t, "escalations", r.Escalations, factoryd.Figure{Value: 3, Prev: 1, Has: true, PrevHas: true, Weeks: [7]float64{0, 0, 0, 1, 0, 2, 1}})
+	wantFigure(t, "escalations", r.Escalations, metrics.Figure{Value: 3, Prev: 1, Has: true, PrevHas: true, Weeks: [7]float64{0, 0, 0, 1, 0, 2, 1}})
 	// h1 and h2 of the window's 3 done cards; previous h4 of 1
-	wantFigure(t, "escalated share", r.EscalatedShare, factoryd.Figure{Value: 2.0 / 3, Prev: 1, Has: true, PrevHas: true, Weeks: [7]float64{0, 0, 0, 1, 0, 1, 0}})
+	wantFigure(t, "escalated share", r.EscalatedShare, metrics.Figure{Value: 2.0 / 3, Prev: 1, Has: true, PrevHas: true, Weeks: [7]float64{0, 0, 0, 1, 0, 1, 0}})
 }

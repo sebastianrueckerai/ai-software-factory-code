@@ -93,7 +93,7 @@ func TestChatProjectImagesRead(t *testing.T) {
 	for _, k := range []kernel.Task{
 		{ID: "t-tool", Status: "queued", IssueNumber: 50, Source: policy.SourceToolRequest, ToolImage: "video", Objective: "Add sox to image video\n\nRequested in the project chat by sebastian: mix."},
 		{ID: "t-old", Status: "merged", IssueNumber: 49, Source: policy.SourceToolRequest, ToolImage: "default", Objective: "Add jq to image default\n\nRequested."},
-		{ID: "t-succ", Status: "queued", IssueNumber: 51, Source: factoryd.SourceSuccessor, ToolImage: "docs", Objective: "Add pandoc to the image docs\n\nContinues #48."},
+		{ID: "t-succ", Status: "queued", IssueNumber: 51, Source: kernel.SourceSuccessor, ToolImage: "docs", Objective: "Add pandoc to the image docs\n\nContinues #48."},
 		{ID: "t-wait", Status: "waiting-image", IssueNumber: 41, Image: "video", Objective: "Mix the trailer."},
 		{ID: "t-w2", Status: "waiting-image", IssueNumber: 42, Image: "browser", Objective: "Shoot the page."},
 	} {
@@ -133,7 +133,7 @@ func TestChatNewCardImage(t *testing.T) {
 		`done {}`})
 	equal(t, "Do it", done, ran("new_card", args, "Filed sf/code#41 on track direct."))
 	equal(t, "the issue's body", r.fg.issues[0]["body"], briefHead+"Screenshot the landing page.\n\nAcceptance:\n- The page is shot\n\n```card\nimage: chromium\n```")
-	chatRows(t, r.events, before, "sebastian", kernel.Event{Repository: "sf/code", IssueNumber: 41, Kind: factoryd.EventCardFiled,
+	chatRows(t, r.events, before, "sebastian", kernel.Event{Repository: "sf/code", IssueNumber: 41, Kind: kernel.EventCardFiled,
 		Detail: map[string]any{"track": "direct", "reason": "one screenshot", "title": "Shoot the page", "image": "chromium", "thread": int64(1)}})
 
 	r, g = newWritesRig(t)
@@ -176,7 +176,7 @@ func TestChatRequestImage(t *testing.T) {
 		`done {}`})
 	equal(t, "Do it", done, ran("request_image", args, `Filed tool card #50 t-tool \"Add ffmpeg to image video\".`+after))
 	equal(t, "the ask", r.imageAsks, []string{"sf/code: ffmpeg | cut the demo video | video, by sebastian"})
-	chatRows(t, r.events, before, "sebastian", kernel.Event{Repository: "sf/code", TaskID: "t-tool", IssueNumber: 50, Kind: factoryd.EventCardFiled,
+	chatRows(t, r.events, before, "sebastian", kernel.Event{Repository: "sf/code", TaskID: "t-tool", IssueNumber: 50, Kind: kernel.EventCardFiled,
 		Detail: map[string]any{"track": "direct", "title": "Add ffmpeg to image video", "image": "video", "tool": "ffmpeg", "thread": int64(1)}})
 
 	r.imageAsk.Filed = false
@@ -219,7 +219,7 @@ func TestChatRequestImageAtAssisted(t *testing.T) {
 	if !strings.Contains(events[1], `"result":"Filed tool card #50 t-tool`) {
 		t.Fatalf("the unconfirmed ask did not run: %v", events)
 	}
-	chatRows(t, r.events, before, "sebastian", kernel.Event{Repository: "sf/code", TaskID: "t-tool", IssueNumber: 50, Kind: factoryd.EventCardFiled,
+	chatRows(t, r.events, before, "sebastian", kernel.Event{Repository: "sf/code", TaskID: "t-tool", IssueNumber: 50, Kind: kernel.EventCardFiled,
 		Detail: map[string]any{"track": "direct", "title": "Add ffmpeg to image ffmpeg", "image": "ffmpeg", "tool": "ffmpeg", "autonomy": "assisted", "merge_rule": "human",
 			"decider": "agent", "chat_task": factoryd.ChatTaskID("ai-software-factory-code", time.Time{}, time.Now()), "thread": int64(1)}})
 }

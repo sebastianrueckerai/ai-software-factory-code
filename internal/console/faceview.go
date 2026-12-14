@@ -326,7 +326,7 @@ func (c *Console) placeOf(ctx context.Context, v *boardView, k card, asks bool) 
 			words += fmt.Sprintf("%s%d %s", sep, len(p.Cards), plural(len(p.Cards), "card"))
 		}
 		return template.HTML(template.HTMLEscapeString(words)) // #nosec G203 -- the words are escaped above
-	case factoryd.IsPlanCard(t):
+	case kernel.IsPlanCard(t):
 		issue, name, repository := c.planIssue(ctx, v.byID, t.Parent)
 		if name = cmp.Or(k.PlanName, name); name == "" {
 			return ""
@@ -381,7 +381,7 @@ type planRead struct {
 
 // helperWords are the states a card reads while its helper task of each
 // source runs.
-var helperWords = map[string]string{factoryd.SourceScreening: "screening", factoryd.SourceProver: "writing the proofs"}
+var helperWords = map[string]string{kernel.SourceScreening: "screening", kernel.SourceProver: "writing the proofs"}
 
 // helperNote is what the opened card says of a page of helper task h:
 // whose ask it is and what its answers act on.

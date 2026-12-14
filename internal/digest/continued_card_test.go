@@ -18,7 +18,7 @@ func TestACardThatContinuesAnotherCarriesItsBrief(t *testing.T) {
 		i := briefNewIntake(t)
 		i.r = briefRunner(i.digestWorld, i.wf, &factoryd.SupervisorModel{})
 		issue := i.fj.AddIssue("sf/app", i.fj.BotUser, "Tidy the docs", "Tidy the console's docs.", "agent")
-		i.task(kernel.Task{ID: "t-a", Kind: kind, Status: status, Track: policy.TrackDirect, Repository: "sf/app", IssueNumber: issue.Number, Source: factoryd.SourceWebhook,
+		i.task(kernel.Task{ID: "t-a", Kind: kind, Status: status, Track: policy.TrackDirect, Repository: "sf/app", IssueNumber: issue.Number, Source: kernel.SourceWebhook,
 			RiskClass: "standard", Priority: 2, BudgetEUR: 2, Author: "sebastian", AuthorWriter: true, Objective: "Tidy the docs\n\nTidy the console's docs.",
 			Why: briefAcceptedBrief.Why, Summary: briefAcceptedBrief.Summary, ToolImage: "video", ChatFiled: true})
 		i.lineOf("t-a", i.at(0), "final", map[string]any{"state": "failed", "reason": "wall-clock cap reached"})

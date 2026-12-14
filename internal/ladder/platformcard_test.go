@@ -44,7 +44,7 @@ func TestThePlatformEndingWorkFilesOneCardAndKeepsItsFace(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := cards()
-	if len(first) != 1 || first[0].Repository != demoRepo || first[0].Source != factoryd.SourcePlatformDeaths {
+	if len(first) != 1 || first[0].Repository != demoRepo || first[0].Source != kernel.SourcePlatformDeaths {
 		t.Fatalf("three deaths filed %+v, want one platform card on the deaths' repository", first)
 	}
 	die(4, 10*time.Minute)

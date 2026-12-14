@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -32,14 +33,6 @@ const stepOffMainFailed = "off_main_failed"
 
 // replanClosers are the steps that end a pending replan.
 var replanClosers = []string{"replanned", "to_plan_refused", stepOffMainFailed}
-
-// The origins of a replan: a person's, the cut of a running card, or the
-// next round of a plan whose round is done.
-const (
-	ReplanPerson = "person"
-	ReplanCut    = "cut"
-	ReplanRound  = "round"
-)
 
 // ReplanStep is the replan step's detail. Card is the card whose work goes
 // back (the cut card, or a direct card replanned as itself), Stops the
@@ -124,7 +117,7 @@ func (r *planning) fundPlanner(ctx context.Context, id string) error {
 		return nil
 	}
 	_, _, err = r.store.FundCard(ctx, t.ID, float64(short)/100, 0, kernel.Event{Repository: t.Repository, TaskID: t.ID, IssueNumber: t.IssueNumber,
-		Kind: EventCardFunded, Actor: FactoryDecider, Via: ViaFactoryd, Detail: map[string]any{"reason": "the planner's session"}})
+		Kind: kernel.EventCardFunded, Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: map[string]any{"reason": "the planner's session"}})
 	return err
 }
 
@@ -217,7 +210,7 @@ func (r *planning) ReplanChild(ctx context.Context, childID, work string) (Repla
 	if err != nil {
 		return ReplanChildResult{}, err
 	}
-	if !IsPlanCard(k) {
+	if !kernel.IsPlanCard(k) {
 		return ReplanChildResult{}, terminalError("task %s belongs to no plan", childID)
 	}
 	p, _, err := r.task(ctx, k.Parent)
@@ -378,7 +371,7 @@ func (r *planning) gateChildRefusal(ctx context.Context, k, p kernel.Task, refus
 // timeline: the child, the work that goes back to the planner and the
 // revision it follows.
 func CutReplanDetail(child, work string, revision int) map[string]any {
-	return map[string]any{"origin": ReplanCut, "card": child, "work": work, "stops": []string{child}, "revision": revision}
+	return map[string]any{"origin": kernel.ReplanCut, "card": child, "work": work, "stops": []string{child}, "revision": revision}
 }
 
 // stepImpasse marks a failed card sent to its plan's planner for the
@@ -603,7 +596,7 @@ func (r *planning) replanStoppable(ctx context.Context, k, p kernel.Task, origin
 	if !stoppable(k) {
 		return false, nil
 	}
-	if origin == ReplanPerson {
+	if origin == kernel.ReplanPerson {
 		return true, nil
 	}
 	spared, refused, err := r.gateSpared(ctx, k, p)
@@ -755,7 +748,7 @@ func (r *planning) Replan(ctx context.Context, taskID string, ask ReplanAsk) (st
 		return "", err
 	}
 	switch {
-	case IsPlanCard(t):
+	case kernel.IsPlanCard(t):
 		ask.Card = t.ID
 		return r.replanPlan(ctx, t.Parent, ask)
 	case InPlan(t):
@@ -786,7 +779,7 @@ func ReplanRefusal(t kernel.Task) error {
 		return ErrNoReplan(personCardRefusal(t))
 	case IsUnbound(t):
 		return ErrNoReplan(unboundRefusal(t))
-	case IsPlanCard(t):
+	case kernel.IsPlanCard(t):
 		return nil
 	case InPlan(t):
 		return planReplanRefusal(t)
@@ -859,7 +852,7 @@ func (r *planning) replanPlan(ctx context.Context, planID string, ask ReplanAsk)
 	if err != nil {
 		return "", err
 	}
-	step = ReplanStep{Origin: ReplanPerson, By: ask.By, Comment: ask.Comment, OffMain: ask.OffMain, Revision: revision}
+	step = ReplanStep{Origin: kernel.ReplanPerson, By: ask.By, Comment: ask.Comment, OffMain: ask.OffMain, Revision: revision}
 	var spared []kernel.Task
 	for _, k := range cards {
 		if k.PlanRevision <= 0 || !stoppable(k) {
@@ -1051,7 +1044,7 @@ func (r *planning) completeReplan(ctx context.Context, p kernel.Task, step Repla
 		if err != nil {
 			return "", err
 		}
-		if stopped && step.Origin == ReplanPerson {
+		if stopped && step.Origin == kernel.ReplanPerson {
 			if trigger, refused, terr := r.gateSpared(ctx, k, p); terr == nil && refused == "" && trigger {
 				named = append(named, k)
 			}
@@ -1298,7 +1291,7 @@ func (r *planning) replanState(ctx context.Context, p kernel.Task, tl []byte, of
 			st.started[k.PlanKey] = ran.Cards[i]
 		}
 	}
-	if pending && step.Origin == ReplanCut {
+	if pending && step.Origin == kernel.ReplanCut {
 		st.cut = step.Card
 		head, err := r.workHead(ctx, step.Card)
 		if err != nil {
@@ -1506,7 +1499,7 @@ func sameEntry(a, b PlanCard) bool {
 // way, their identities holding each to one row. A round's step records
 // its round alone (recordRound).
 func (r *planning) recordReplan(ctx context.Context, p kernel.Task, repo kernel.Repo, revision int, next Plan, step ReplanStep, issues map[string]int64) error {
-	if step.Origin == ReplanRound {
+	if step.Origin == kernel.ReplanRound {
 		return r.recordRound(ctx, p, repo, revision, next, issues)
 	}
 	cards, err := r.oldCardsOf(ctx, p, step, true)
@@ -1572,7 +1565,7 @@ func (r *planning) recordReplan(ctx context.Context, p kernel.Task, repo kernel.
 	}
 	i := slices.IndexFunc(cards, func(k kernel.Task) bool { return k.ID == step.Card })
 	switch {
-	case step.Origin == ReplanPerson:
+	case step.Origin == kernel.ReplanPerson:
 		comment := sanitize.Inbound(step.Comment)
 		note += fmt.Sprintf("\nAsked by %s: %s", cmp.Or(step.By, "a person"), comment)
 		if step.OffMain && slices.ContainsFunc(cards, func(k kernel.Task) bool { return k.RevertedAt != nil && !k.RevertedAt.Before(step.Time) }) {
@@ -1581,13 +1574,13 @@ func (r *planning) recordReplan(ctx context.Context, p kernel.Task, repo kernel.
 			}
 			note += " Its merged cards came off main."
 		}
-	case step.Origin == ReplanCut && i >= 0:
+	case step.Origin == kernel.ReplanCut && i >= 0:
 		note += fmt.Sprintf("\nThe cut of #%d: %s", cards[i].IssueNumber, sanitize.Inbound(step.Work))
 	}
 	if err := r.forgejo.CommentOnce(ctx, repo.Owner, repo.Name, p.IssueNumber, textutil.Capitalize(r.untrusted(p, note))); err != nil {
 		return fmt.Errorf("comment the replan on #%d: %w", p.IssueNumber, err)
 	}
-	if step.Origin == ReplanCut && i >= 0 {
+	if step.Origin == kernel.ReplanCut && i >= 0 {
 		cut := cards[i]
 		session, spent, err := r.cutAt(ctx, p, cut)
 		if err != nil {
@@ -1604,7 +1597,7 @@ func (r *planning) recordReplan(ctx context.Context, p kernel.Task, repo kernel.
 		if _, err := r.timeline.AppendOnce(ctx, cut.ID, "cut", map[string]any{"into": cutInto, "session": session, "spent": spent}); err != nil {
 			return fmt.Errorf("record cut: %w", err)
 		}
-		fact := CutFact{Plan: p.ID, Card: cut.ID, Issue: cut.IssueNumber, Group: GroupOf(cut), Revision: revision, Into: cutInto, Session: session, Spent: spent}
+		fact := metrics.CutFact{Plan: p.ID, Card: cut.ID, Issue: cut.IssueNumber, Group: GroupOf(cut), Revision: revision, Into: cutInto, Session: session, Spent: spent}
 		if err := r.timeline.RecordFactRow(ctx, fact.Event(p.Repository, cut.IssueNumber)); err != nil {
 			return fmt.Errorf("record the cut's row: %w", err)
 		}
@@ -1629,7 +1622,7 @@ func (r *planning) recordReplan(ctx context.Context, p kernel.Task, repo kernel.
 	// the row before the step that ends the replan: a failure before it
 	// fails the filing, which runs again, and the row's identity holds it
 	// to one however often that happens
-	filing := PlanFilingFact{Plan: p.ID, Revision: revision, Origin: step.Origin}
+	filing := metrics.PlanFilingFact{Plan: p.ID, Revision: revision, Origin: step.Origin}
 	if err := r.timeline.RecordFactRow(ctx, filing.Event(p.Repository, p.IssueNumber, detail)); err != nil {
 		return fmt.Errorf("record the replan's row: %w", err)
 	}
@@ -1695,7 +1688,7 @@ func (r *planning) replanRecord(ctx context.Context, p kernel.Task, ptl []byte) 
 	}
 	var rec replanRecord
 	switch step.Origin {
-	case ReplanPerson:
+	case kernel.ReplanPerson:
 		opener := fmt.Sprintf("This is a replan of plan #%d, asked by %s", p.IssueNumber, cmp.Or(step.By, "a person"))
 		if comment := sanitize.Inbound(step.Comment); comment != "" {
 			opener += ": " + comment
@@ -1704,11 +1697,11 @@ func (r *planning) replanRecord(ctx context.Context, p kernel.Task, ptl []byte) 
 		if step.Round > 0 {
 			rec.findings = append(rec.findings, fmt.Sprintf("It files round %d: every card of round %d ended.", step.Round, step.Round-1))
 		}
-	case ReplanRound:
+	case kernel.ReplanRound:
 		rec.findings = append(rec.findings, fmt.Sprintf("This is round %d of plan #%d: the cards of round %d are done. Plan round %d from your outline, on top of what the earlier rounds built.",
 			step.Round, p.IssueNumber, step.Round-1, step.Round))
 	}
-	if i := slices.IndexFunc(cards, func(k kernel.Task) bool { return k.ID == step.Card }); step.Origin == ReplanCut && i >= 0 {
+	if i := slices.IndexFunc(cards, func(k kernel.Task) bool { return k.ID == step.Card }); step.Origin == kernel.ReplanCut && i >= 0 {
 		session, spent, err := r.cutAt(ctx, p, cards[i])
 		if err != nil {
 			return replanRecord{}, false, err

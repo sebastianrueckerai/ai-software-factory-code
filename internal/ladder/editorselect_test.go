@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 func caseIDsOf(cs []factoryd.Case) []int64 {
@@ -37,7 +38,7 @@ func TestTheEditorReadsTheCasesWhoseNewestAskHasNoWords(t *testing.T) {
 	askOf := func(id int64) time.Time {
 		t.Helper()
 		c := w.caseByID(id)
-		w.record(c.TaskID, factoryd.EventQuestionAsked, factoryd.FactoryDecider, factoryd.ViaFactoryd, map[string]any{"case_id": id})
+		w.record(c.TaskID, kernel.EventQuestionAsked, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"case_id": id})
 		a, err := w.pg.CaseAskOf(ctx, c)
 		if err != nil || a.At.IsZero() {
 			t.Fatalf("the ask of case %d = %+v, %v", id, a, err)
@@ -102,7 +103,7 @@ func TestTheDoorMovesOnlyAClimbedExceptedOrUnjudgedCase(t *testing.T) {
 		}
 	}
 	other := open(factoryd.CaseOther, "other")
-	if _, err := w.pg.AppendCaseStep(ctx, factoryd.CaseStep{CaseID: other.ID, Rung: 0, Actor: factoryd.FactoryDecider, Found: "no resolver fits", Outcome: factoryd.StepHandedUp}); err != nil {
+	if _, err := w.pg.AppendCaseStep(ctx, factoryd.CaseStep{CaseID: other.ID, Rung: 0, Actor: kernel.FactoryDecider, Found: "no resolver fits", Outcome: factoryd.StepHandedUp}); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.pg.ToHuman(ctx, other.ID); err == nil || err.Error() == "" {
@@ -126,7 +127,7 @@ func TestTheDoorMovesOnlyAClimbedExceptedOrUnjudgedCase(t *testing.T) {
 	atHuman("the judgment budget's case", budget.ID)
 
 	refused := open(factoryd.CaseOther, "refused")
-	if _, err := w.pg.AppendCaseStep(ctx, factoryd.CaseStep{CaseID: refused.ID, Rung: 0, Actor: factoryd.FactoryDecider,
+	if _, err := w.pg.AppendCaseStep(ctx, factoryd.CaseStep{CaseID: refused.ID, Rung: 0, Actor: kernel.FactoryDecider,
 		Found: "not judged: the model provider refused: the model refused the call (400)", Outcome: factoryd.StepHandedUp}); err != nil {
 		t.Fatal(err)
 	}

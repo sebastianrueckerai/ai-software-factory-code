@@ -80,7 +80,7 @@ func TestEveryConsolePageIsAChatTool(t *testing.T) {
 		}
 		req := httptest.NewRequest(http.MethodGet, "/", nil)
 		req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, s))
-		trn := &turn{c: r.c, r: req, a: actor{s: s, repository: p.Repository, via: factoryd.ViaChat}, p: p}
+		trn := &turn{c: r.c, r: req, a: actor{s: s, repository: p.Repository, via: kernel.ViaChat}, p: p}
 		for _, rt := range routes {
 			if rt.tool == "" {
 				continue
@@ -251,9 +251,9 @@ func TestPageWriteToolsProduceProposals(t *testing.T) {
 		rows                     []kernel.Event
 	}{
 		{"promote_resource", `{"id":11}`, "Make a resource standing, server 11 of sf/code", "Resource 11 is standing now.",
-			[]kernel.Event{{Repository: "sf/code", TaskID: "t-res", Kind: factoryd.EventResourcePromoted, Detail: map[string]any{"resource": 11, "kind": "server"}}}},
+			[]kernel.Event{{Repository: "sf/code", TaskID: "t-res", Kind: kernel.EventResourcePromoted, Detail: map[string]any{"resource": 11, "kind": "server"}}}},
 		{"release_resource", `{"id":12}`, "Release a resource, volume 12 of demo-app/demo-app", "Resource 12 is released; the collector deletes it.",
-			[]kernel.Event{{Repository: "demo-app/demo-app", TaskID: "t-vol", Kind: factoryd.EventResourceReleased, Detail: map[string]any{"resource": 12, "kind": "volume"}}}},
+			[]kernel.Event{{Repository: "demo-app/demo-app", TaskID: "t-vol", Kind: kernel.EventResourceReleased, Detail: map[string]any{"resource": 12, "kind": "volume"}}}},
 	} {
 		before := r.events.count()
 		proposed, done, _ := proposeAndDo(t, r, g, c.tool, c.args)
@@ -525,7 +525,7 @@ func TestChatClusterFactsOmitsAProversLastCommand(t *testing.T) {
 	r, g := newSessionsRig(t)
 	r.tasks.mu.Lock()
 	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-prove", Kind: "agent", Status: "running",
-		Source: factoryd.SourceProver, Parent: "t-plan", Track: policy.TrackDirect, Repository: "sf/code"}})
+		Source: kernel.SourceProver, Parent: "t-plan", Track: policy.TrackDirect, Repository: "sf/code"}})
 	r.tasks.mu.Unlock()
 	r.objects["sessions/t-prove/timeline.jsonl"] = []byte(sessionsTimeline)
 	rec := kube.DeathRecord{Class: kube.DeathOwnLimit, Rule: kube.RuleMemoryLimit, At: time.Date(2026, 10, 11, 10, 0, 0, 0, time.UTC),

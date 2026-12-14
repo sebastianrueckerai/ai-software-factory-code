@@ -73,7 +73,7 @@ func TestTheDigestFlagsACriterionNoRowHolds(t *testing.T) {
 	} {
 		t.Run(tc.key+" at "+tc.gate, func(t *testing.T) {
 			g := proofKeyCard(t, 40, tc.key, func(c *kernel.Task) { c.Status, c.Gate = "in-review", tc.gate })
-			if err := g.pg.PutCriteriaVerdicts(t.Context(), cardID, factoryd.CriteriaSourceGate, factoryd.FactoryDecider, rows); err != nil {
+			if err := g.pg.PutCriteriaVerdicts(t.Context(), cardID, factoryd.CriteriaSourceGate, kernel.FactoryDecider, rows); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := g.pg.PutPlanProofs(t.Context(), "plan1", 1, []factoryd.PlanProof{{Idx: 1, Origin: factoryd.ProofOriginCriterion, Criterion: "group_open", ID: "group_open",

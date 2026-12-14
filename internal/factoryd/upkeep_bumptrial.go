@@ -28,15 +28,6 @@ const (
 	ActivityBumpReport = "BumpReport"
 )
 
-// The events of a bump card: EventBumpFiled holds the moves of its pull
-// request, recorded under the card's ID before the card is filed
-// (bumpTaskID). EventBumpRed holds its checks still red after their one
-// re-run, recorded when the card closes on them.
-const (
-	EventBumpFiled = "bump_filed"
-	EventBumpRed   = "bump_red"
-)
-
 // bumpDay is how long after its run began a bump files a trial card, and
 // how long a trial card waits for a decision: at its end the card closes.
 const bumpDay = 24 * time.Hour
@@ -322,13 +313,13 @@ func (r *upkeep) BumpRed(ctx context.Context, taskID string, failed []FailedChec
 	if _, ok, err := r.bumpRedChecks(ctx, taskID); err != nil || ok {
 		return err
 	}
-	return r.timeline.WriteRow(ctx, taskID, EventBumpRed, FactoryDecider, ViaFactoryd, map[string]any{"red": failed})
+	return r.timeline.WriteRow(ctx, taskID, kernel.EventBumpRed, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"red": failed})
 }
 
 // bumpRedChecks are the checks bump card taskID closed on, ok false when
 // it recorded none.
 func (r *upkeep) bumpRedChecks(ctx context.Context, taskID string) (checks []FailedCheck, ok bool, err error) {
-	events, err := r.store.TaskEventsOfKind(ctx, taskID, EventBumpRed, 1)
+	events, err := r.store.TaskEventsOfKind(ctx, taskID, kernel.EventBumpRed, 1)
 	if err != nil || len(events) == 0 {
 		return nil, false, err
 	}
@@ -353,7 +344,7 @@ func (r *upkeep) recordBumpFiled(ctx context.Context, p kernel.Project, f BumpFi
 	if r.timeline == nil || r.timeline.Events == nil {
 		return errors.New("the update's filing: this factoryd records no events")
 	}
-	_, err := r.timeline.Events.Record(ctx, kernel.Event{Repository: p.Repository, TaskID: f.TaskID, Kind: EventBumpFiled, Actor: FactoryDecider, Via: ViaFactoryd,
+	_, err := r.timeline.Events.Record(ctx, kernel.Event{Repository: p.Repository, TaskID: f.TaskID, Kind: kernel.EventBumpFiled, Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd,
 		Detail: map[string]any{"filed": BumpFiled{Moves: f.Moves}}})
 	return err
 }
@@ -365,7 +356,7 @@ func (r *upkeep) bumpFiled(ctx context.Context, id string) (BumpFiled, bool, err
 	if err != nil || !ok {
 		return BumpFiled{}, false, err
 	}
-	events, err := r.store.TaskEventsOfKind(ctx, id, EventBumpFiled, 1)
+	events, err := r.store.TaskEventsOfKind(ctx, id, kernel.EventBumpFiled, 1)
 	if err != nil {
 		return BumpFiled{}, false, err
 	}
@@ -386,7 +377,7 @@ func (r *upkeep) bumpFiled(ctx context.Context, id string) (BumpFiled, bool, err
 // its run when it ends.
 func (r *upkeep) bumpRunOf(ctx context.Context, rt policy.Routine, run RoutineRun, loc *time.Location) (*BumpRun, error) {
 	t, ok, err := r.store.Task(ctx, run.TaskID)
-	if err != nil || !ok || t.Source != SourceBump {
+	if err != nil || !ok || t.Source != kernel.SourceBump {
 		return nil, err
 	}
 	f, _, err := r.bumpFiled(ctx, run.TaskID)

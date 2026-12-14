@@ -210,9 +210,9 @@ func (c *Console) resolveChoice(ctx context.Context, a actor, id, choice string,
 	}
 	s := factoryd.SettleOf(m, events, t.Status, factoryd.ApprovalWaits(pending, id))
 	switch {
-	case s.Event.ID != 0 && s.Event.Kind == factoryd.EventQuestionWithdrawn:
+	case s.Event.ID != 0 && s.Event.Kind == kernel.EventQuestionWithdrawn:
 		return fmt.Sprintf("#%d needs no answer: its question is withdrawn because %v.", t.IssueNumber, s.Event.Detail["reason"]), nil
-	case s.Event.ID != 0 && s.Event.Kind != factoryd.EventApprovalRequested:
+	case s.Event.ID != 0 && s.Event.Kind != kernel.EventApprovalRequested:
 		return fmt.Sprintf("#%d is answered already: %s by %s.", t.IssueNumber, strings.ReplaceAll(s.Event.Kind, "_", " "), s.Event.Actor), nil
 	case !s.Open:
 		return fmt.Sprintf("#%d waits no more: it was answered or moved on elsewhere.", t.IssueNumber), nil

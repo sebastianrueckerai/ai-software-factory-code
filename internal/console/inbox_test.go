@@ -29,7 +29,7 @@ func TestEveryBirthKindHasAnInboxRule(t *testing.T) {
 			t.Errorf("the inbox has a rule for %q, which BirthKinds lacks", birth)
 		}
 	}
-	for _, wake := range []string{factoryd.WakeAsk, factoryd.EventCaseClimbed, factoryd.WakeCard, factoryd.WakeTimer, factoryd.WakeRefill} {
+	for _, wake := range []string{factoryd.WakeAsk, kernel.EventCaseClimbed, factoryd.WakeCard, factoryd.WakeTimer, factoryd.WakeRefill} {
 		if inboxKinds[wake].ForHuman {
 			t.Errorf("the note %q shows to the human in full", wake)
 		}
@@ -71,7 +71,7 @@ func TestWakeNotesFoldToOneLine(t *testing.T) {
 		ck, _ := r.loggedIn(t)
 		r.tasks.set("", kernel.Task{ID: "t-g", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 2084,
 			Objective: "Build the criteria gate"})
-		rows := append([]factoryd.ChatMessage{{Role: "user", BirthKind: factoryd.EventCaseClimbed, Content: note, Cards: []string{"t-g"}}}, c.reply...)
+		rows := append([]factoryd.ChatMessage{{Role: "user", BirthKind: kernel.EventCaseClimbed, Content: note, Cards: []string{"t-g"}}}, c.reply...)
 		inboxRows(t, chat, "sebastian", rows...)
 		inbox, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
 		if err != nil {
@@ -123,7 +123,7 @@ func TestLongMessagesFold(t *testing.T) {
 		factoryd.ChatMessage{Role: "assistant", Content: long[:550]},
 		factoryd.ChatMessage{Role: "user", Content: "Give me the full report."},
 		factoryd.ChatMessage{Role: "assistant", Content: long},
-		factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessagePoke, BirthKind: factoryd.EventRoutineRan, Content: "Long waits\n\n" + long})
+		factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessagePoke, BirthKind: kernel.EventRoutineRan, Content: "Long waits\n\n" + long})
 	inbox, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
 	if err != nil {
 		t.Fatal(err)
@@ -157,7 +157,7 @@ func TestTheInboxSaysWhatTheCardAsks(t *testing.T) {
 			t.Fatal(err)
 		}
 		c.Facts["kind"], c.Facts["problem"] = fx.Approval.Kind, c.Problem
-		e := kernel.Event{Kind: factoryd.EventApprovalRequested, TaskID: fx.Task.ID, Repository: fx.Task.Repository, Detail: c.Facts}
+		e := kernel.Event{Kind: kernel.EventApprovalRequested, TaskID: fx.Task.ID, Repository: fx.Task.Repository, Detail: c.Facts}
 		// a request pokes nobody: its case's face does, with the ask row it
 		// writes as the case reaches the human
 		if m, ok := factoryd.PokeOf(e, fx.Task, kernel.Task{}); ok {
@@ -169,7 +169,7 @@ func TestTheInboxSaysWhatTheCardAsks(t *testing.T) {
 			}
 			continue
 		}
-		e = kernel.Event{Kind: factoryd.EventQuestionAsked, TaskID: fx.Task.ID, Repository: fx.Task.Repository, Detail: fx.Ask.Detail}
+		e = kernel.Event{Kind: kernel.EventQuestionAsked, TaskID: fx.Task.ID, Repository: fx.Task.Repository, Detail: fx.Ask.Detail}
 		m, ok := factoryd.PokeOf(e, fx.Task, kernel.Task{})
 		if !ok {
 			continue
@@ -201,10 +201,10 @@ func TestEveryInboxMessageFitsItsBound(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			events = append(events, kernel.Event{Kind: factoryd.EventApprovalRequested, Detail: row})
+			events = append(events, kernel.Event{Kind: kernel.EventApprovalRequested, Detail: row})
 		}
 		if fx.Ask != nil {
-			events = append(events, kernel.Event{Kind: factoryd.EventQuestionAsked, Detail: fx.Ask.Detail})
+			events = append(events, kernel.Event{Kind: kernel.EventQuestionAsked, Detail: fx.Ask.Detail})
 		}
 		var parent kernel.Task
 		if fx.Parent != nil {

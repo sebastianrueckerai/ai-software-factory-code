@@ -396,7 +396,7 @@ const ActivityExplore = "Explore"
 // reads, which stand in for the step. ran tells whether a session ran, whose agent time the card pays.
 func (r *planning) Explore(ctx context.Context, taskID, model string, pin int64, remaining time.Duration) (ran bool, err error) {
 	t, repo, err := r.task(ctx, taskID)
-	if err != nil || t.Track != policy.TrackDirect || t.Source != SourceWebhook {
+	if err != nil || t.Track != policy.TrackDirect || t.Source != kernel.SourceWebhook {
 		return false, err
 	}
 	if _, ok, err := r.store.CodeMemory(ctx, t.ID); err != nil || ok {

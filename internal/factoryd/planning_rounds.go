@@ -11,6 +11,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -152,10 +153,10 @@ func (r *planning) recordRound(ctx context.Context, p kernel.Task, repo kernel.R
 	if err := r.forgejo.CommentOnce(ctx, repo.Owner, repo.Name, p.IssueNumber, textutil.Capitalize(r.untrusted(p, note))); err != nil {
 		return fmt.Errorf("comment round %d on #%d: %w", next.Round, p.IssueNumber, err)
 	}
-	detail := map[string]any{"revision": revision, "origin": ReplanRound, "round": next.Round, "cards": cards}
+	detail := map[string]any{"revision": revision, "origin": kernel.ReplanRound, "round": next.Round, "cards": cards}
 	// the row before the step that ends the round's replan, as recordReplan
 	// writes its own
-	filing := PlanFilingFact{Plan: p.ID, Revision: revision, Origin: ReplanRound}
+	filing := metrics.PlanFilingFact{Plan: p.ID, Revision: revision, Origin: kernel.ReplanRound}
 	if err := r.timeline.RecordFactRow(ctx, filing.Event(p.Repository, p.IssueNumber, map[string]any{"round": next.Round})); err != nil {
 		return fmt.Errorf("record the round's row: %w", err)
 	}
@@ -281,7 +282,7 @@ func (r *planning) nextRound(ctx context.Context, parent string) error {
 		return err
 	}
 	step, pending, err := r.pendingReplan(ctx, t)
-	if err != nil || pending && step.Origin != ReplanRound {
+	if err != nil || pending && step.Origin != kernel.ReplanRound {
 		return err
 	}
 	counts, closer, closed, err := r.personClosedIssue(ctx, t, repo)
@@ -293,7 +294,7 @@ func (r *planning) nextRound(ctx context.Context, parent string) error {
 	}
 	if !pending {
 		wrote, err := r.timeline.AppendUnlessPending(ctx, t.ID, stepReplan,
-			map[string]any{"origin": ReplanRound, "revision": revision, "round": p.Round + 1}, replanClosers...)
+			map[string]any{"origin": kernel.ReplanRound, "revision": revision, "round": p.Round + 1}, replanClosers...)
 		if err != nil || !wrote {
 			return err
 		}

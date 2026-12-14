@@ -341,7 +341,7 @@ func (r *ladder) expireCardSteps(ctx context.Context, taskID string) ([]string, 
 			}
 			st.Found = found
 			expired = append(expired, st)
-			words := fmt.Sprintf("%s did not answer within %s", who(st.Rung), DurationText(st.DueAt.Sub(st.StartedAt).Round(time.Minute)))
+			words := fmt.Sprintf("%s did not answer within %s", who(st.Rung), textutil.DurationText(st.DueAt.Sub(st.StartedAt).Round(time.Minute)))
 			if took != "" {
 				words = expiredWords(st.Rung, took, st.DueAt.Sub(st.StartedAt))
 			}
@@ -764,7 +764,7 @@ func (r *ladder) stepOnce(ctx context.Context, c Case, steps []CaseStep, prefix,
 	}) {
 		return nil
 	}
-	_, err := r.store.AppendCaseStep(ctx, CaseStep{CaseID: c.ID, Rung: 0, Actor: FactoryDecider, Found: found, Outcome: StepHandedUp})
+	_, err := r.store.AppendCaseStep(ctx, CaseStep{CaseID: c.ID, Rung: 0, Actor: kernel.FactoryDecider, Found: found, Outcome: StepHandedUp})
 	return err
 }
 
@@ -785,7 +785,7 @@ func (r *ladder) FileJudgmentCard(ctx context.Context, t kernel.Task, chat kerne
 		}
 	}
 	log.Printf("task %s: the judgment budget's card: %s", t.ID, r.scrub(err.Error()))
-	stops, serr := r.store.TaskEventsOfKind(ctx, chat.ID, EventChatBudgetSpent, 1)
+	stops, serr := r.store.TaskEventsOfKind(ctx, chat.ID, kernel.EventChatBudgetSpent, 1)
 	if serr == nil && len(stops) > 0 {
 		if at, _ := stops[0].Detail["budget_eur"].(float64); at >= chat.BudgetEUR {
 			return
@@ -796,7 +796,7 @@ func (r *ladder) FileJudgmentCard(ctx context.Context, t kernel.Task, chat kerne
 	if err != nil {
 		log.Printf("task %s: read the chat spend: %s", t.ID, r.scrub(err.Error()))
 	}
-	if _, err := r.store.Record(ctx, kernel.Event{Repository: t.Repository, TaskID: chat.ID, Kind: EventChatBudgetSpent, Actor: FactoryDecider, Via: ViaFactoryd,
+	if _, err := r.store.Record(ctx, kernel.Event{Repository: t.Repository, TaskID: chat.ID, Kind: kernel.EventChatBudgetSpent, Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd,
 		Detail: map[string]any{"budget_eur": chat.BudgetEUR, "spent_eur": chat.EnforcedSpent(), "suggest_eur": SuggestFund(spent7, now)}}); err != nil {
 		log.Printf("task %s: record the judgment budget's stop: %s", t.ID, r.scrub(err.Error()))
 	}
@@ -907,7 +907,7 @@ func (r *ladder) startRung2(ctx context.Context, t kernel.Task, c Case) (started
 	if _, err := r.store.StartRungStep(ctx, CaseStep{CaseID: c.ID, Rung: 2, Actor: ChatUser, Outcome: StepInProgress, DueAt: &due}); err != nil {
 		return false, nil, err
 	}
-	r.timeline.RecordRow(ctx, t.ID, EventCaseClimbed, FactoryDecider, ViaFactoryd, map[string]any{
+	r.timeline.RecordRow(ctx, t.ID, kernel.EventCaseClimbed, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{
 		"case_id": c.ID, "rung": 2, "kind": string(c.Kind), "problem": textutil.Truncate(r.scrub(c.Problem), 300)})
 	return true, nil, nil
 }
@@ -985,7 +985,7 @@ func (r *ladder) judgeAgain(ctx context.Context, c Case) error {
 // facedSignal is the case_faced that tells a run the comment of case c's
 // face.
 func facedSignal(c Case, comment int64) TaskSignal {
-	return TaskSignal{Author: FactoryDecider, Comment: comment, Case: &CaseSignal{CaseID: c.ID, Rung: 3, By: FactoryDecider, Comment: comment, Again: asksAgain(c)}}
+	return TaskSignal{Author: kernel.FactoryDecider, Comment: comment, Case: &CaseSignal{CaseID: c.ID, Rung: 3, By: kernel.FactoryDecider, Comment: comment, Again: asksAgain(c)}}
 }
 
 // asksAgain is the case whose question case c asks again (its fact
@@ -1011,7 +1011,7 @@ func (r *ladder) momentStep(ctx context.Context, c Case) error {
 		return err
 	}
 	reason, _ := c.Facts["reason"].(string)
-	_, err = r.store.AppendCaseStep(ctx, CaseStep{CaseID: c.ID, Rung: 1, Actor: CheckinDecider, Outcome: StepHandedUp,
+	_, err = r.store.AppendCaseStep(ctx, CaseStep{CaseID: c.ID, Rung: 1, Actor: kernel.CheckinDecider, Outcome: StepHandedUp,
 		Decision: RungHandUp, Grounds: textutil.Truncate(r.scrub(reason), 1200)})
 	return err
 }
@@ -1351,7 +1351,7 @@ func (r *ladder) rungZero(ctx context.Context, t kernel.Task, c Case, f CaseFact
 	if err != nil || res == nil {
 		return nil, found, err
 	}
-	_, err = r.Act(ctx, ActInput{TaskID: t.ID, CaseID: c.ID, By: FactoryDecider, Via: ViaFactoryd, Rung: 0, Res: *res})
+	_, err = r.Act(ctx, ActInput{TaskID: t.ID, CaseID: c.ID, By: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Rung: 0, Res: *res})
 	var refused ErrActRefused
 	var noRetry ErrNoRetry
 	switch {
@@ -1471,7 +1471,7 @@ func (r *ladder) retake(ctx context.Context, c Case) (*Resolution, error) {
 		return nil, r.keptStep(ctx, c.ID, found)
 	}
 	res.Note = row.Took(c, f, *res)
-	_, err = r.Act(ctx, ActInput{TaskID: t.ID, CaseID: c.ID, By: FactoryDecider, Via: ViaFactoryd, Rung: 0, Res: *res})
+	_, err = r.Act(ctx, ActInput{TaskID: t.ID, CaseID: c.ID, By: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Rung: 0, Res: *res})
 	var refused ErrActRefused
 	var noRetry ErrNoRetry
 	var ended ErrCaseEnded
@@ -1497,7 +1497,7 @@ func (r *ladder) keptStep(ctx context.Context, id int64, found string) error {
 	if err != nil || slices.ContainsFunc(steps, func(s CaseStep) bool { return s.Rung == 0 && s.Found == found }) {
 		return err
 	}
-	_, err = r.store.AppendCaseStep(ctx, CaseStep{CaseID: id, Rung: 0, Actor: FactoryDecider, Found: found, Outcome: StepHandedUp})
+	_, err = r.store.AppendCaseStep(ctx, CaseStep{CaseID: id, Rung: 0, Actor: kernel.FactoryDecider, Found: found, Outcome: StepHandedUp})
 	return err
 }
 
@@ -1716,7 +1716,7 @@ func (r *ladder) tripStep(ctx context.Context, id int64, found string) error {
 	if n := len(steps); n > 0 && steps[n-1].Rung == 0 && steps[n-1].Found == found {
 		return nil
 	}
-	_, err = r.store.AppendCaseStep(ctx, CaseStep{CaseID: id, Rung: 0, Actor: FactoryDecider, Found: found, Outcome: StepHandedUp})
+	_, err = r.store.AppendCaseStep(ctx, CaseStep{CaseID: id, Rung: 0, Actor: kernel.FactoryDecider, Found: found, Outcome: StepHandedUp})
 	return err
 }
 
@@ -2239,7 +2239,7 @@ func (r *ladder) AskHuman(ctx context.Context, t kernel.Task, c Case, reason, ag
 		// verbatim: the blocker reaches the human with no agent-side
 		// reporting to lose it (card #1345). A prover's refusals name its
 		// hold-outs, so its ask is factoryd's words alone.
-		if t.Source != SourceProver && !planAsk(c) {
+		if t.Source != kernel.SourceProver && !planAsk(c) {
 			if tool, refusal, ok := r.lastToolRefusal(ctx, t.ID); ok {
 				view, _ := face["info"].(string)
 				face["info"] = strings.TrimSpace(view + "\n\nThe session's last tool call (" + tool + ") was refused:\n\n" + fenced(refusal))
@@ -2316,7 +2316,7 @@ func (r *ladder) AskHuman(ctx context.Context, t kernel.Task, c Case, reason, ag
 	}
 	// the ask's record comes before the wait: a card that waits on a human
 	// has its ask row, so a failed write fails the step
-	if err := r.timeline.WriteRow(ctx, t.ID, EventQuestionAsked, FactoryDecider, ViaFactoryd, asked); err != nil {
+	if err := r.timeline.WriteRow(ctx, t.ID, kernel.EventQuestionAsked, kernel.FactoryDecider, kernel.ViaFactoryd, asked); err != nil {
 		return 0, err
 	}
 	if !beside {
@@ -2476,7 +2476,7 @@ func (r *ladder) heldAsk(ctx context.Context, t kernel.Task, c Case) map[string]
 	if t.Kind != "human" || c.ID == 0 {
 		return nil
 	}
-	events, err := r.store.TaskEventsOfKind(ctx, t.ID, EventQuestionAsked, 50)
+	events, err := r.store.TaskEventsOfKind(ctx, t.ID, kernel.EventQuestionAsked, 50)
 	if err != nil {
 		log.Printf("case %d: its held ask: %v", c.ID, err)
 		return nil
@@ -2544,7 +2544,7 @@ var faceKeys = []string{"ask", "why", "story", "info", "recommendation", "recomm
 // repeatFace fills the face keys asked lacks from the newest ask of case c
 // that has them, so an ask repeated (a restart's) is a whole face too.
 func (r *ladder) repeatFace(ctx context.Context, t kernel.Task, c Case, asked map[string]any) {
-	events, err := r.store.TaskEventsOfKind(ctx, t.ID, EventQuestionAsked, 20)
+	events, err := r.store.TaskEventsOfKind(ctx, t.ID, kernel.EventQuestionAsked, 20)
 	if err != nil {
 		log.Printf("task %s: the ask a repeated ask repeats: %v", t.ID, err)
 		return

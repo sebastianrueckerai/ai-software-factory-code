@@ -52,7 +52,7 @@ func (f *fakeEvents) Record(_ context.Context, e kernel.Event) (int64, error) {
 		return 0, f.fail
 	}
 	answer := func(kind string) bool {
-		return kind == factoryd.EventQuestionAnswered || kind == factoryd.EventSessionGranted
+		return kind == kernel.EventQuestionAnswered || kind == kernel.EventSessionGranted
 	}
 	if answer(e.Kind) && e.Detail != nil && e.Detail["comment"] != nil {
 		comment := e.Detail["comment"]
@@ -76,7 +76,7 @@ func (f *fakeEvents) FiledPR(_ context.Context, name string) (int64, bool, error
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for i := len(f.rows) - 1; i >= 0; i-- {
-		if e := f.rows[i]; e.Repository == name+"/"+name && e.Kind == factoryd.EventProjectFiled {
+		if e := f.rows[i]; e.Repository == name+"/"+name && e.Kind == kernel.EventProjectFiled {
 			pr, _ := e.Detail["pr"].(int64)
 			return pr, pr > 0, nil
 		}
@@ -172,12 +172,12 @@ func (f *fakeEvents) ClosedAsks(_ context.Context, tasks []string) (map[string]f
 		}
 		e := f.rows[w]
 		reason, _ := e.Detail["reason"].(string)
-		if e.Kind != factoryd.EventQuestionWithdrawn || e.Actor != factoryd.FactoryDecider || reason == "" {
+		if e.Kind != kernel.EventQuestionWithdrawn || e.Actor != kernel.FactoryDecider || reason == "" {
 			continue
 		}
 		seen := map[string]bool{}
 		for _, later := range f.rows[w+1:] {
-			if later.TaskID == id && later.Kind == factoryd.EventTaskStatus {
+			if later.TaskID == id && later.Kind == kernel.EventTaskStatus {
 				seen[fmt.Sprint(later.Detail["status"])] = true
 			}
 		}
@@ -254,7 +254,7 @@ func escalatedCard(r *rig) {
 func failedPlanCard(r *rig) {
 	withLinkshort(r)
 	child := kernel.Task{ID: "t-c2", Kind: "agent", Status: "failed", Track: policy.TrackDirect, Process: "spec",
-		Repository: "linkshort/linkshort", IssueNumber: 2, Source: factoryd.SourcePlan, Parent: "t-plan", PlanKey: "k2"}
+		Repository: "linkshort/linkshort", IssueNumber: 2, Source: kernel.SourcePlan, Parent: "t-plan", PlanKey: "k2"}
 	r.tasks.tasks = []factoryd.BoardTask{
 		{Task: kernel.Task{ID: "t-plan", Kind: "agent", Status: "done", Track: policy.TrackPlan, Process: "spec",
 			Objective: "Link shortener", Repository: "linkshort/linkshort", IssueNumber: 1}},
@@ -271,42 +271,42 @@ func standingResource(r *rig) {
 // factoryd's own kinds, task_status among them, come from its store and
 // its Timeline (internal/factoryd).
 var actions = []action{
-	boardAction("createTask", "/tasks", factoryd.EventCardFiled, "sf/code", "",
+	boardAction("createTask", "/tasks", kernel.EventCardFiled, "sf/code", "",
 		map[string]any{"track": "direct", "title": "Fix the cache"}, nil,
 		url.Values{"project": {"ai-software-factory-code"}, "title": {"Fix the cache"}, "body": {"details"}, "track": {"direct"}}),
-	boardAction("answer", "/tasks/t-e/answer", factoryd.EventQuestionAnswered, "sf/code", "t-e",
+	boardAction("answer", "/tasks/t-e/answer", kernel.EventQuestionAnswered, "sf/code", "t-e",
 		map[string]any{"action": factoryd.ActContinue, "answer": "use the replica", "case_id": int64(1), "comment": int64(1)}, escalatedCard,
 		url.Values{"answer": {"use the replica"}}),
-	boardAction("planAnswer", "/tasks/t-plan/plan/answer", factoryd.EventPlanQuestionAnswered, "linkshort/linkshort", "t-plan",
+	boardAction("planAnswer", "/tasks/t-plan/plan/answer", kernel.EventPlanQuestionAnswered, "linkshort/linkshort", "t-plan",
 		map[string]any{"answer": "60 seconds", "index": 1, "revision": 2}, questionsRig,
 		url.Values{"revision": {"2"}, "index": {"1"}, "answer": {"60 seconds"}}),
-	boardAction("planChanges", "/tasks/t-plan/plan/changes", factoryd.EventPlanChangesRequested, "linkshort/linkshort", "t-plan",
+	boardAction("planChanges", "/tasks/t-plan/plan/changes", kernel.EventPlanChangesRequested, "linkshort/linkshort", "t-plan",
 		nil, planRig, url.Values{"text": {"Split the web pages into two cards."}}),
-	boardAction("retryCard", "/tasks/t-c2/resolve", factoryd.EventCardRetried, "linkshort/linkshort", "t-c2",
+	boardAction("retryCard", "/tasks/t-c2/resolve", kernel.EventCardRetried, "linkshort/linkshort", "t-c2",
 		map[string]any{"replacement": 9}, failedPlanCard, url.Values{"action": {factoryd.ActRetry}}),
-	boardAction("approve resource", "/approvals/3/approve", factoryd.EventMergeApproved, "sf/code", "t-res",
+	boardAction("approve resource", "/approvals/3/approve", kernel.EventMergeApproved, "sf/code", "t-res",
 		map[string]any{"approval": 3, "kind": "resource"}, nil, url.Values{}),
-	boardAction("approve merge", "/tasks/t-m/resolve", factoryd.EventMergeApproved, "sf/code", "t-m",
+	boardAction("approve merge", "/tasks/t-m/resolve", kernel.EventMergeApproved, "sf/code", "t-m",
 		map[string]any{"pr": 9}, nil, askForm("", 4, factoryd.ActApproveMerge)),
-	boardAction("deny resource", "/approvals/3/deny", factoryd.EventMergeDenied, "sf/code", "t-res",
+	boardAction("deny resource", "/approvals/3/deny", kernel.EventMergeDenied, "sf/code", "t-res",
 		map[string]any{"approval": 3, "kind": "resource"}, nil, url.Values{"note": {"wait for the envelope"}}),
-	boardAction("deny request changes", "/tasks/t-m/resolve", factoryd.EventMergeDenied, "sf/code", "t-m",
+	boardAction("deny request changes", "/tasks/t-m/resolve", kernel.EventMergeDenied, "sf/code", "t-m",
 		map[string]any{"pr": 9, "action": "request_changes"}, nil, askForm("", 4, factoryd.ActDenyMerge, "note", "split it")),
-	boardAction("deny reject", "/tasks/t-m/resolve", factoryd.EventMergeDenied, "sf/code", "t-m",
+	boardAction("deny reject", "/tasks/t-m/resolve", kernel.EventMergeDenied, "sf/code", "t-m",
 		map[string]any{"pr": 9, "action": "reject"}, nil, askForm("", 4, factoryd.ActDenyMerge+"/reject", "note", "not wanted")),
-	boardAction("editBrief", "/tasks/t-m/resolve", factoryd.EventCardEdited, "sf/code", "t-m",
+	boardAction("editBrief", "/tasks/t-m/resolve", kernel.EventCardEdited, "sf/code", "t-m",
 		map[string]any{"title": "Fix the cache eviction", "why": "So the board loads at once.", "summary": "The cache keeps its entries. A test reads them back."},
 		queuedCard, url.Values{"action": {factoryd.AnswerEditBrief}, "edit_brief.title": {"Fix the cache eviction"}, "edit_brief.why": {"So the board loads at once."},
 			"edit_brief.summary": {"The cache keeps its entries. A test reads them back."}}),
-	boardAction("closeCard", "/tasks/t-m/resolve", factoryd.EventCardClosed, "sf/code", "t-m",
+	boardAction("closeCard", "/tasks/t-m/resolve", kernel.EventCardClosed, "sf/code", "t-m",
 		map[string]any{"note": ""}, queuedCard, url.Values{"project": {"ai-software-factory-code"}, "action": {factoryd.ActClose}}),
-	boardAction("setAccent", "/tasks/t-m/resolve", factoryd.EventAccentSet, "sf/code", "t-m",
+	boardAction("setAccent", "/tasks/t-m/resolve", kernel.EventAccentSet, "sf/code", "t-m",
 		map[string]any{"accent": "blue"}, queuedCard, url.Values{"action": {factoryd.AnswerAccent}, "accent.accent": {"blue"}}),
-	boardAction("promote", "/resources/11/promote", factoryd.EventResourcePromoted, "sf/code", "t-res",
+	boardAction("promote", "/resources/11/promote", kernel.EventResourcePromoted, "sf/code", "t-res",
 		map[string]any{"resource": 11, "kind": "server"}, standingResource, url.Values{}),
-	boardAction("release", "/resources/11/release", factoryd.EventResourceReleased, "sf/code", "t-res",
+	boardAction("release", "/resources/11/release", kernel.EventResourceReleased, "sf/code", "t-res",
 		map[string]any{"resource": 11, "kind": "server"}, standingResource, url.Values{}),
-	{name: "createProject", kind: factoryd.EventProjectFiled, repo: "linkshort/linkshort",
+	{name: "createProject", kind: kernel.EventProjectFiled, repo: "linkshort/linkshort",
 		detail: map[string]any{"name": "linkshort", "pr": int64(12)},
 		setup: func(t *testing.T, r *rig) {
 			withInfra(t, r)
@@ -315,7 +315,7 @@ var actions = []action{
 		request: func(r *rig, s *session) *http.Request {
 			return post("/projects", url.Values{"csrf": {s.csrf}, "name": {"linkshort"}, "process": {"spec"}, "template": {"ts-go"}, "autonomy": {"manual"}})
 		}},
-	{name: "mergeProject", kind: factoryd.EventProjectMerged, repo: "linkshort/linkshort",
+	{name: "mergeProject", kind: kernel.EventProjectMerged, repo: "linkshort/linkshort",
 		detail: map[string]any{"name": "linkshort", "pr": int64(12)},
 		setup: func(t *testing.T, r *rig) {
 			f := withInfra(t, r)
@@ -347,7 +347,7 @@ func checkRows(t *testing.T, ev *fakeEvents, before int, wants ...wantRow) {
 		switch {
 		case e.Kind != w.kind:
 			t.Errorf("row %d: kind %s, want %s", i, e.Kind, w.kind)
-		case e.Via != factoryd.ViaButton:
+		case e.Via != kernel.ViaButton:
 			t.Errorf("row %d: via %q, want button", i, e.Via)
 		case e.Actor != "sebastian":
 			t.Errorf("row %d: actor %q, want sebastian", i, e.Actor)
@@ -425,8 +425,8 @@ func TestAnswerEventNamesTheCommentItPosted(t *testing.T) {
 func TestProjectFeedAnswers200JSONForWriter(t *testing.T) {
 	r, ev := newRigWithEvents(t)
 	ck, _ := r.loggedIn(t)
-	ev.Record(context.Background(), kernel.Event{Repository: "sf/code", Kind: factoryd.EventCardFiled, Actor: "alice", Via: factoryd.ViaButton})
-	ev.Record(context.Background(), kernel.Event{Repository: "sf/code", Kind: factoryd.EventCardRetried, Actor: "bob", Via: factoryd.ViaButton})
+	ev.Record(context.Background(), kernel.Event{Repository: "sf/code", Kind: kernel.EventCardFiled, Actor: "alice", Via: kernel.ViaButton})
+	ev.Record(context.Background(), kernel.Event{Repository: "sf/code", Kind: kernel.EventCardRetried, Actor: "bob", Via: kernel.ViaButton})
 	rec := r.do(httptest.NewRequest(http.MethodGet, "/projects/ai-software-factory-code/events?limit=50", nil), ck)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /projects/.../events = %d: %s", rec.Code, rec.Body)
@@ -441,10 +441,10 @@ func TestProjectFeedAnswers200JSONForWriter(t *testing.T) {
 	if len(events) != 2 {
 		t.Fatalf("events = %d, want 2", len(events))
 	}
-	if events[0].Kind != factoryd.EventCardRetried || events[1].Kind != factoryd.EventCardFiled {
+	if events[0].Kind != kernel.EventCardRetried || events[1].Kind != kernel.EventCardFiled {
 		t.Fatalf("order: %s, %s; want newest first", events[0].Kind, events[1].Kind)
 	}
-	if events[0].Repository != "sf/code" || events[0].Via != factoryd.ViaButton || events[0].Actor != "bob" {
+	if events[0].Repository != "sf/code" || events[0].Via != kernel.ViaButton || events[0].Actor != "bob" {
 		t.Fatalf("row: %+v", events[0])
 	}
 }
@@ -465,8 +465,8 @@ func TestProjectFeedLimitAndAfter(t *testing.T) {
 	ck, _ := r.loggedIn(t)
 	var ids []int64
 	for i := range 5 {
-		id, err := ev.Record(context.Background(), kernel.Event{Repository: "sf/code", Kind: factoryd.EventCardFiled, Actor: "alice",
-			Via: factoryd.ViaButton, Detail: map[string]any{"i": i}})
+		id, err := ev.Record(context.Background(), kernel.Event{Repository: "sf/code", Kind: kernel.EventCardFiled, Actor: "alice",
+			Via: kernel.ViaButton, Detail: map[string]any{"i": i}})
 		if err != nil {
 			t.Fatalf("Record %d: %v", i, err)
 		}
@@ -649,18 +649,18 @@ func TestStreamFollowsReadOnly(t *testing.T) {
 	r.c.cfg.HTTP = &http.Client{Transport: forgejo}
 	ctx := context.Background()
 	row := func(kind string, detail map[string]any) {
-		r.events.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: "t-c", IssueNumber: 5, Kind: kind, Actor: "alice", Via: factoryd.ViaButton, At: at, Detail: detail})
+		r.events.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: "t-c", IssueNumber: 5, Kind: kind, Actor: "alice", Via: kernel.ViaButton, At: at, Detail: detail})
 	}
-	row(factoryd.EventCardRetried, nil)
-	row(factoryd.EventCardRetried, nil)
+	row(kernel.EventCardRetried, nil)
+	row(kernel.EventCardRetried, nil)
 	memberLogin(t, r, "bob")
 	resp, br := streamOf(t, r, "1")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("bob, who reads the code project = %d, want 200", resp.StatusCode)
 	}
-	r.events.bus.Publish(kernel.Event{Repository: "sf/code", TaskID: "t-c", Kind: factoryd.EventSessionStep, Actor: factoryd.FactoryDecider,
-		Via: factoryd.ViaFactoryd, At: at, Detail: map[string]any{"session": "s-1", "step": harness.Event{Kind: harness.EventThinking, Detail: map[string]any{"text": "the agent's reasoning"}}}})
-	row(factoryd.EventCardSteered, map[string]any{"text": "a writer's steer"})
+	r.events.bus.Publish(kernel.Event{Repository: "sf/code", TaskID: "t-c", Kind: kernel.EventSessionStep, Actor: kernel.FactoryDecider,
+		Via: kernel.ViaFactoryd, At: at, Detail: map[string]any{"session": "s-1", "step": harness.Event{Kind: harness.EventThinking, Detail: map[string]any{"text": "the agent's reasoning"}}}})
+	row(kernel.EventCardSteered, map[string]any{"text": "a writer's steer"})
 	for got := skipPings(t, br); !slices.Equal(got, []string{"event: board", "data:"}); got = skipPings(t, br) {
 		if len(got) == 0 || got[0] != "event: counters" {
 			t.Fatalf("bob's stream sent %q before event board", got)
@@ -712,8 +712,8 @@ func TestStreamStopsRowsToAFormerWriter(t *testing.T) {
 				pings++
 			}
 		}
-		r.events.Record(context.Background(), kernel.Event{Repository: "demo/demo", TaskID: "t-x", Kind: factoryd.EventCardSteered, Actor: "alice",
-			Via: factoryd.ViaButton, At: at, Detail: map[string]any{"text": "a writer's steer"}})
+		r.events.Record(context.Background(), kernel.Event{Repository: "demo/demo", TaskID: "t-x", Kind: kernel.EventCardSteered, Actor: "alice",
+			Via: kernel.ViaButton, At: at, Detail: map[string]any{"text": "a writer's steer"}})
 		for pings := 0; pings < 2; {
 			switch got := nextMessage(t, br); {
 			case slices.Equal(got, pinged):
@@ -738,7 +738,7 @@ func TestStreamSendsAWriterNoBoardAfterEvents(t *testing.T) {
 	r.tasks.set("", running)
 	_, br := streamOf(t, r, "")
 	moved := func() {
-		r.events.Record(context.Background(), kernel.Event{Repository: "sf/code", TaskID: "t-run", Kind: factoryd.EventCardRetried, Actor: "alice", Via: factoryd.ViaButton, At: at})
+		r.events.Record(context.Background(), kernel.Event{Repository: "sf/code", TaskID: "t-run", Kind: kernel.EventCardRetried, Actor: "alice", Via: kernel.ViaButton, At: at})
 	}
 	moved()
 	for _, want := range []string{"id: 1", "event: counters"} {
@@ -750,8 +750,8 @@ func TestStreamSendsAWriterNoBoardAfterEvents(t *testing.T) {
 	r.tasks.set("", running)
 	moved()
 	time.Sleep(200 * time.Millisecond)
-	r.events.bus.Publish(kernel.Event{Repository: "sf/code", TaskID: "t-run", Kind: factoryd.EventSessionStep, Actor: factoryd.FactoryDecider,
-		Via: factoryd.ViaFactoryd, At: at, Detail: map[string]any{"session": "s-1", "step": harness.Event{Kind: harness.EventThinking, Detail: map[string]any{"text": "the sentinel"}}}})
+	r.events.bus.Publish(kernel.Event{Repository: "sf/code", TaskID: "t-run", Kind: kernel.EventSessionStep, Actor: kernel.FactoryDecider,
+		Via: kernel.ViaFactoryd, At: at, Detail: map[string]any{"session": "s-1", "step": harness.Event{Kind: harness.EventThinking, Detail: map[string]any{"text": "the sentinel"}}}})
 	for range 5 {
 		got := nextMessage(t, br)
 		if len(got) == 2 && strings.Contains(got[1], "the sentinel") {
@@ -775,8 +775,8 @@ func TestStreamHeartbeatReadsTheBoard(t *testing.T) {
 		CreatedAt: time.Now().Add(-5 * time.Minute)}
 	r.tasks.set("", running)
 	_, br := streamOf(t, r, "")
-	r.events.bus.Publish(kernel.Event{Repository: "sf/code", TaskID: "t-run", Kind: factoryd.EventSessionStep, Actor: factoryd.FactoryDecider,
-		Via: factoryd.ViaFactoryd, At: at, Detail: map[string]any{"session": "s-1", "step": harness.Event{Kind: harness.EventThinking, Detail: map[string]any{"text": "Reading."}}}})
+	r.events.bus.Publish(kernel.Event{Repository: "sf/code", TaskID: "t-run", Kind: kernel.EventSessionStep, Actor: kernel.FactoryDecider,
+		Via: kernel.ViaFactoryd, At: at, Detail: map[string]any{"session": "s-1", "step": harness.Event{Kind: harness.EventThinking, Detail: map[string]any{"text": "Reading."}}}})
 	if got := nextMessage(t, br); len(got) != 2 || got[0] != "event: event" {
 		t.Fatalf("first %q, want the session's step", got)
 	}
@@ -802,11 +802,11 @@ func TestStreamHeartbeatReadsTheBoard(t *testing.T) {
 func TestStreamCarriesARecordedEvent(t *testing.T) {
 	r := newRig(t)
 	ctx := context.Background()
-	r.events.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: "t-old", Kind: factoryd.EventCardFiled, Actor: "alice", Via: factoryd.ViaButton, At: at})
+	r.events.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: "t-old", Kind: kernel.EventCardFiled, Actor: "alice", Via: kernel.ViaButton, At: at})
 	_, br := streamOf(t, r, "")
-	r.events.Record(ctx, kernel.Event{Repository: "demo-app/demo-app", TaskID: "t-d", Kind: factoryd.EventCardRetried, Actor: "alice", Via: factoryd.ViaButton, At: at})
-	r.events.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: "t-x", IssueNumber: 4, Kind: factoryd.EventCardRetried, Actor: "alice",
-		Via: factoryd.ViaButton, At: at, Detail: map[string]any{"replacement": 9}})
+	r.events.Record(ctx, kernel.Event{Repository: "demo-app/demo-app", TaskID: "t-d", Kind: kernel.EventCardRetried, Actor: "alice", Via: kernel.ViaButton, At: at})
+	r.events.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: "t-x", IssueNumber: 4, Kind: kernel.EventCardRetried, Actor: "alice",
+		Via: kernel.ViaButton, At: at, Detail: map[string]any{"replacement": 9}})
 	want := []string{"id: 3", "event: event",
 		`data: {"id":3,"at":"2026-10-11T09:30:00Z","repository":"sf/code","task_id":"t-x","issue_number":4,"kind":"card_retried","actor":"alice","via":"button","detail":{"replacement":9}}`}
 	if got := nextMessage(t, br); !slices.Equal(got, want) {
@@ -820,7 +820,7 @@ func TestStreamReplaysAfterLastEventID(t *testing.T) {
 	r := newRig(t)
 	ctx := context.Background()
 	for _, task := range []string{"t-1", "t-2", "t-3"} {
-		r.events.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: task, Kind: factoryd.EventCardRetried, Actor: "alice", Via: factoryd.ViaButton, At: at})
+		r.events.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: task, Kind: kernel.EventCardRetried, Actor: "alice", Via: kernel.ViaButton, At: at})
 	}
 	_, br := streamOf(t, r, "1")
 	row := func(id int, task string) []string {
@@ -833,7 +833,7 @@ func TestStreamReplaysAfterLastEventID(t *testing.T) {
 		}
 	}
 	r.events.bus.Publish(r.events.all()[2])
-	r.events.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: "t-4", Kind: factoryd.EventCardRetried, Actor: "alice", Via: factoryd.ViaButton, At: at})
+	r.events.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: "t-4", Kind: kernel.EventCardRetried, Actor: "alice", Via: kernel.ViaButton, At: at})
 	if got, want := nextMessage(t, br), row(4, "t-4"); !slices.Equal(got, want) {
 		t.Fatalf("live after the replay %q, want %q", got, want)
 	}
@@ -846,14 +846,14 @@ func TestStreamKeepsOutOfOrderLiveEvents(t *testing.T) {
 	r := newRig(t)
 	ctx := context.Background()
 	for range 10 {
-		r.events.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: "t-x", Kind: factoryd.EventCardRetried, Actor: "alice", Via: factoryd.ViaButton, At: at})
+		r.events.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: "t-x", Kind: kernel.EventCardRetried, Actor: "alice", Via: kernel.ViaButton, At: at})
 	}
 	_, br := streamOf(t, r, "9")
 	if got := nextMessage(t, br); len(got) == 0 || got[0] != "id: 10" {
 		t.Fatalf("replayed %q, want id 10", got)
 	}
 	for _, id := range []int64{12, 11, 10, 13} {
-		r.events.bus.Publish(kernel.Event{ID: id, Repository: "sf/code", TaskID: "t-x", Kind: factoryd.EventCardRetried, Actor: "alice", Via: factoryd.ViaButton, At: at})
+		r.events.bus.Publish(kernel.Event{ID: id, Repository: "sf/code", TaskID: "t-x", Kind: kernel.EventCardRetried, Actor: "alice", Via: kernel.ViaButton, At: at})
 	}
 	for _, want := range []string{"id: 12", "id: 11", "id: 13"} {
 		if got := nextMessage(t, br); len(got) == 0 || got[0] != want {
@@ -870,7 +870,7 @@ func TestStreamKeepsOutOfOrderLiveEvents(t *testing.T) {
 // keeps it, its numbers JSON numbers.
 func TestStreamSendsALiveOnlyEvent(t *testing.T) {
 	r := newRig(t)
-	r.events.Record(context.Background(), kernel.Event{Repository: "sf/code", TaskID: "t-x", Kind: factoryd.EventCardRetried, Actor: "alice", Via: factoryd.ViaButton, At: at})
+	r.events.Record(context.Background(), kernel.Event{Repository: "sf/code", TaskID: "t-x", Kind: kernel.EventCardRetried, Actor: "alice", Via: kernel.ViaButton, At: at})
 	_, br := streamOf(t, r, "1")
 	for _, c := range []struct {
 		step   harness.Event
@@ -884,8 +884,8 @@ func TestStreamSendsALiveOnlyEvent(t *testing.T) {
 			`{"kind":"model_call","session":"s-1","tokens":116000}`},
 		{harness.Event{Kind: harness.EventCommand, Detail: map[string]any{"command": "go test ./...", "output": "ok"}}, `{"kind":"command","session":"s-1"}`},
 	} {
-		r.events.bus.Publish(kernel.Event{Repository: "sf/code", TaskID: "t-x", IssueNumber: 4, Kind: factoryd.EventSessionStep, Actor: factoryd.FactoryDecider,
-			Via: factoryd.ViaFactoryd, At: at, Detail: map[string]any{"session": "s-1", "step": c.step}})
+		r.events.bus.Publish(kernel.Event{Repository: "sf/code", TaskID: "t-x", IssueNumber: 4, Kind: kernel.EventSessionStep, Actor: kernel.FactoryDecider,
+			Via: kernel.ViaFactoryd, At: at, Detail: map[string]any{"session": "s-1", "step": c.step}})
 		want := []string{"event: event", `data: {"id":0,"at":"2026-10-11T09:30:00Z","repository":"sf/code","task_id":"t-x","issue_number":4,` +
 			`"kind":"session_step","actor":"factoryd","via":"factoryd","detail":` + c.detail + `}`}
 		if got := nextMessage(t, br); !slices.Equal(got, want) {
@@ -909,7 +909,7 @@ func TestStreamSendsTheCounters(t *testing.T) {
 	r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck)
 	_, br := streamOf(t, r, "")
 	moved := func() {
-		r.events.Record(context.Background(), kernel.Event{Repository: "sf/code", TaskID: "t-run", Kind: factoryd.EventCardRetried, Actor: "alice", Via: factoryd.ViaButton, At: at})
+		r.events.Record(context.Background(), kernel.Event{Repository: "sf/code", TaskID: "t-run", Kind: kernel.EventCardRetried, Actor: "alice", Via: kernel.ViaButton, At: at})
 	}
 	// next is the next counters message, past the events and the heartbeats
 	next := func(br *bufio.Reader) countersJSON {
@@ -1032,7 +1032,7 @@ func TestCardFragmentIsTheBoardsCard(t *testing.T) {
 	since := time.Now().Add(-90 * time.Minute)
 	r.tasks.tasks = append(planTasks(),
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-c7", Kind: "agent", Status: "failed", Track: "direct", Process: "spec", Objective: "card 7",
-			Repository: "linkshort/linkshort", IssueNumber: 7, Source: factoryd.SourcePlan, Parent: "t-plan", PlanKey: "k7"}},
+			Repository: "linkshort/linkshort", IssueNumber: 7, Source: kernel.SourcePlan, Parent: "t-plan", PlanKey: "k7"}},
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-e", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 13,
 			Objective: "add the feed", Accent: "teal", CreatedAt: since}, Escalation: "The agent asks: a replica or a shard?\nmore", AskCase: 3},
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-q", Kind: "agent", Status: "in-review", Repository: "linkshort/linkshort", IssueNumber: 14,
@@ -1040,8 +1040,8 @@ func TestCardFragmentIsTheBoardsCard(t *testing.T) {
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-blk", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 15,
 			Objective: "blocked work", BriefUnchecked: true, CreatedAt: since}, Dependencies: []factoryd.DepFact{{Issue: 3, Status: "queued"}, {Issue: 5, Status: "queued"}}},
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-h", Kind: "human", Status: "queued", Repository: "sf/code", IssueNumber: 16, Objective: "rotate the key"}})
-	if _, err := ev.Record(context.Background(), kernel.Event{Repository: "sf/code", TaskID: "t-run", Kind: factoryd.EventCardRetried,
-		Actor: "sebastian", Via: factoryd.ViaButton, At: since}); err != nil {
+	if _, err := ev.Record(context.Background(), kernel.Event{Repository: "sf/code", TaskID: "t-run", Kind: kernel.EventCardRetried,
+		Actor: "sebastian", Via: kernel.ViaButton, At: since}); err != nil {
 		t.Fatal(err)
 	}
 	ck, _ := r.loggedIn(t)
@@ -1810,12 +1810,12 @@ func TestBoardActivityLine(t *testing.T) {
 			Objective: "finished", Repository: "sf/code", IssueNumber: 15})
 	at := time.Now().Add(-5 * time.Minute)
 	for _, e := range []kernel.Event{
-		{TaskID: "t-run", Kind: factoryd.EventCardRetried, Actor: "sebastian", Via: factoryd.ViaButton},
-		{TaskID: "t-rev", Kind: factoryd.EventTaskStatus, Detail: map[string]any{"status": "in-review", "gate": "checks"}},
-		{TaskID: "t-fin", Kind: factoryd.EventTaskStatus, Detail: map[string]any{"status": "done", "gate": ""}},
+		{TaskID: "t-run", Kind: kernel.EventCardRetried, Actor: "sebastian", Via: kernel.ViaButton},
+		{TaskID: "t-rev", Kind: kernel.EventTaskStatus, Detail: map[string]any{"status": "in-review", "gate": "checks"}},
+		{TaskID: "t-fin", Kind: kernel.EventTaskStatus, Detail: map[string]any{"status": "done", "gate": ""}},
 	} {
 		if e.Actor == "" {
-			e.Actor, e.Via = factoryd.FactoryDecider, factoryd.ViaFactoryd
+			e.Actor, e.Via = kernel.FactoryDecider, kernel.ViaFactoryd
 		}
 		e.Repository, e.At = "sf/code", at
 		if _, err := ev.Record(context.Background(), e); err != nil {

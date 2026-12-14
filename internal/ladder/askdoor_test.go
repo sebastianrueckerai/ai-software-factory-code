@@ -15,7 +15,7 @@ func TestAHumanCardIsWrittenWithItsAskOrNotAtAll(t *testing.T) {
 	w := newWorld(t)
 	ctx := t.Context()
 	card := kernel.Task{ID: "t-h", Kind: "human", Status: "waiting-human", Repository: demoRepo, IssueNumber: 31, BudgetEUR: 1, Objective: "x"}
-	ask := factoryd.HumanAsk{Q: factoryd.HumanQuestion{Ask: "Which?"}, By: "factoryd", Asker: "webhook", Via: factoryd.ViaFactoryd}
+	ask := factoryd.HumanAsk{Q: factoryd.HumanQuestion{Ask: "Which?"}, By: "factoryd", Asker: "webhook", Via: kernel.ViaFactoryd}
 	bad := ask
 	bad.Facts = map[string]any{"unwritable": make(chan int)}
 	if _, _, err := w.pg.CreateHumanCard(ctx, card, bad); err == nil {
@@ -40,7 +40,7 @@ func TestAHumanCardIsWrittenWithItsAskOrNotAtAll(t *testing.T) {
 	}
 
 	plan := kernel.Task{ID: "t-p1", Kind: "human", Status: "waiting-human", Repository: demoRepo, IssueNumber: 41, BudgetEUR: 1, Objective: "y",
-		Source: factoryd.SourcePlan, Parent: "t-h", PlanKey: "wf"}
+		Source: kernel.SourcePlan, Parent: "t-h", PlanKey: "wf"}
 	if _, created, err := w.pg.CreateHumanCard(ctx, plan, ask); err != nil || !created {
 		t.Fatalf("plan card = %v, %v", created, err)
 	}
@@ -64,9 +64,9 @@ func TestEveryAskingCardHoldsALiveCase(t *testing.T) {
 		}
 	}
 	if got, created, err := w.pg.CreateHumanCard(ctx, kernel.Task{ID: "t-human", Kind: "human", Repository: demoRepo, BudgetEUR: 1,
-		Objective: "Renew the certificate", Source: factoryd.SourceWebhook},
+		Objective: "Renew the certificate", Source: kernel.SourceWebhook},
 		factoryd.HumanAsk{Q: factoryd.IssueQuestion("Renew the certificate", "It expires Friday.", "alice", true), By: "factoryd",
-			Asker: factoryd.SourceWebhook, Via: factoryd.ViaFactoryd}); err != nil || !created || got.Status != "waiting-agent" {
+			Asker: kernel.SourceWebhook, Via: kernel.ViaFactoryd}); err != nil || !created || got.Status != "waiting-agent" {
 		t.Fatalf("CreateHumanCard = %+v, %v, %v", got, created, err)
 	}
 	holds("a human card", "t-human", factoryd.CaseOpen)
@@ -79,8 +79,8 @@ func TestEveryAskingCardHoldsALiveCase(t *testing.T) {
 	named := w.openCase(factoryd.CaseAgentEscalate, "t-named", "Which store?")
 	face := map[string]any{"ask": "Which store?", "case_id": named.ID, "source": "agent"}
 	refusal := fmt.Sprintf("case %d (agent_escalate) has no rung 1 or rung 2 step and no exception: the case climbs first", named.ID)
-	_, err := w.pg.Record(ctx, kernel.Event{Repository: demoRepo, TaskID: "t-named", Kind: factoryd.EventQuestionAsked,
-		Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: face})
+	_, err := w.pg.Record(ctx, kernel.Event{Repository: demoRepo, TaskID: "t-named", Kind: kernel.EventQuestionAsked,
+		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: face})
 	if err == nil || err.Error() != refusal {
 		t.Fatalf("the face of a case no rung judged = %v, want %q", err, refusal)
 	}
@@ -92,12 +92,12 @@ func TestEveryAskingCardHoldsALiveCase(t *testing.T) {
 	holds("an ask that names its case at a rung, handed up", "t-named", factoryd.CaseAtHuman)
 
 	w.task("t-mute", "running", func(t *kernel.Task) { t.IssueNumber = 66 })
-	if _, err := w.pg.Record(ctx, kernel.Event{Repository: demoRepo, TaskID: "t-mute", Kind: factoryd.EventQuestionAsked,
-		Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: map[string]any{"source": "agent"}}); err == nil {
+	if _, err := w.pg.Record(ctx, kernel.Event{Repository: demoRepo, TaskID: "t-mute", Kind: kernel.EventQuestionAsked,
+		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: map[string]any{"source": "agent"}}); err == nil {
 		t.Error("an ask with no words was recorded")
 	}
 	if _, _, err := w.pg.CreateHumanCard(ctx, kernel.Task{ID: "t-mute-human", Kind: "human", Repository: demoRepo, IssueNumber: 67, BudgetEUR: 1, Objective: "x"},
-		factoryd.HumanAsk{Q: factoryd.HumanQuestion{}, By: "factoryd", Asker: factoryd.SourceWebhook, Via: factoryd.ViaFactoryd}); err == nil {
+		factoryd.HumanAsk{Q: factoryd.HumanQuestion{}, By: "factoryd", Asker: kernel.SourceWebhook, Via: kernel.ViaFactoryd}); err == nil {
 		t.Error("a human card was filed with an ask of no words")
 	}
 }
@@ -111,15 +111,15 @@ func TestTheThreeAsksAtOnceReachTheHumanThroughTheDoor(t *testing.T) {
 		kind              factoryd.CaseKind
 		rungs             []int
 	}{
-		{"h-budget", factoryd.SourceChatBudget, factoryd.ViaFactoryd, factoryd.CaseJudgmentBudget, []int{3}},
-		{"h-cap", factoryd.SourceMonthCap, factoryd.ViaFactoryd, factoryd.CaseFactoryMonthCap, []int{3}},
-		{"h-chat", "agent", factoryd.ViaChat, factoryd.CaseHumanCard, []int{2, 3}},
+		{"h-budget", kernel.SourceChatBudget, kernel.ViaFactoryd, factoryd.CaseJudgmentBudget, []int{3}},
+		{"h-cap", kernel.SourceMonthCap, kernel.ViaFactoryd, factoryd.CaseFactoryMonthCap, []int{3}},
+		{"h-chat", "agent", kernel.ViaChat, factoryd.CaseHumanCard, []int{2, 3}},
 	} {
 		if err := w.pg.CreateTask(t.Context(), kernel.Task{ID: tc.task, Kind: "human", Status: "waiting-human", Objective: "x",
 			Repository: demoRepo, Track: "direct", Source: tc.source}); err != nil {
 			t.Fatal(err)
 		}
-		w.record(tc.task, factoryd.EventQuestionAsked, factoryd.FactoryDecider, tc.via,
+		w.record(tc.task, kernel.EventQuestionAsked, kernel.FactoryDecider, tc.via,
 			map[string]any{"ask": "Raise it?", "source": tc.source, "recommendation": "raise it", "why": "the work stands"})
 		open := w.openCases(tc.task)
 		if len(open) != 1 || open[0].Kind != tc.kind || open[0].Status != factoryd.CaseAtHuman || open[0].OwnerRung != 3 || open[0].NextWakeAt != nil {

@@ -42,7 +42,7 @@ func TestChatHeaderShowsTheIntakeSwitchForAnApprover(t *testing.T) {
 		t.Errorf("the flipped switch names no setter with a time read in Europe/Berlin: %s", body)
 	}
 	rows := r.events.all()
-	if len(rows) == 0 || rows[len(rows)-1].Kind != factoryd.EventIntakeChanged ||
+	if len(rows) == 0 || rows[len(rows)-1].Kind != kernel.EventIntakeChanged ||
 		rows[len(rows)-1].Detail["from"] != "open" || rows[len(rows)-1].Detail["to"] != "closed" {
 		t.Errorf("the switch recorded %+v, want an intake_changed row from open to closed", rows)
 	}
@@ -92,7 +92,7 @@ func TestClosedIntakeRefusesTheRoadmapPullsFilings(t *testing.T) {
 		t.Errorf("the pull filed %v", r.fg.issues)
 	}
 	for _, e := range r.events.all()[before:] {
-		if e.Kind == factoryd.EventCardFiled {
+		if e.Kind == kernel.EventCardFiled {
 			t.Errorf("the pull's filing was recorded: %+v", e)
 		}
 	}
@@ -136,7 +136,7 @@ func TestAClosedIntakeStillTakesAReactiveWakesFiling(t *testing.T) {
 	}
 	filedRow := false
 	for _, e := range r.events.all()[before:] {
-		if e.Kind == factoryd.EventCardFiled {
+		if e.Kind == kernel.EventCardFiled {
 			filedRow = true
 		}
 	}
@@ -164,7 +164,7 @@ func TestMembersAskStillFilesAndStartsOnAClosedIntake(t *testing.T) {
 	}
 	equal(t, "the issue's body", r.fg.issues[0]["body"], briefHead+"Count hits.\n\nAcceptance:\n- The metrics work\n\n```card\nrung: frontier\nrung_reason: touches the queue\n```")
 	rows := r.events.all()[before:]
-	if len(rows) != 1 || rows[0].Kind != factoryd.EventCardFiled || rows[0].IssueNumber != 41 || rows[0].Detail["track"] != "direct" {
+	if len(rows) != 1 || rows[0].Kind != kernel.EventCardFiled || rows[0].IssueNumber != 41 || rows[0].Detail["track"] != "direct" {
 		t.Errorf("the member's filing recorded %+v, want one card_filed row of #41 on track direct", rows)
 	}
 }
@@ -196,7 +196,7 @@ func TestNewCardRefusesATakenRoadmapItem(t *testing.T) {
 	equal(t, "the issue's body", r.fg.issues[0]["body"], briefHead+"The plan's item.\n\nAcceptance:\n- The pull files it\n\n```card\nroadmap_item: 312\n```")
 	rows := r.events.all()
 	last := rows[len(rows)-1]
-	if last.Kind != factoryd.EventCardFiled || last.IssueNumber != 41 || last.Detail["roadmap_item"] != 312 {
+	if last.Kind != kernel.EventCardFiled || last.IssueNumber != 41 || last.Detail["roadmap_item"] != 312 {
 		t.Errorf("the pull's filing recorded %+v, want a card_filed row of #41 with roadmap_item 312", last)
 	}
 }

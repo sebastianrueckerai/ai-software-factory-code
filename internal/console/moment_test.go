@@ -157,7 +157,7 @@ func TestAnAsksTimesReadInTheBrowsersZone(t *testing.T) {
 		"t-day": {{ID: 2, TaskID: "t-day", Kind: factoryd.CaseDayCap, Status: factoryd.CaseAtHuman, Problem: "the day cap is reached",
 			OpenedAt: time.Date(2026, 7, 15, 10, 0, 0, 0, time.UTC)}},
 		"t-alert": {{ID: 3, TaskID: "t-alert", Kind: factoryd.CaseHumanCard, Status: factoryd.CaseAtHuman, Problem: alert.Ask,
-			Facts: factoryd.HumanAsk{Q: alert, Asker: factoryd.SourceAlert, Via: factoryd.ViaFactoryd}.Event(fires.Task).Detail}},
+			Facts: factoryd.HumanAsk{Q: alert, Asker: kernel.SourceAlert, Via: kernel.ViaFactoryd}.Event(fires.Task).Detail}},
 	}
 	resumes := `or it resumes at <time datetime="2026-07-16T00:00:00Z" data-layout="15:04 MST">02:00 CEST</time>.`
 	for id, wants := range map[string][]string{
@@ -196,9 +196,9 @@ func TestABriefsTimesReadInTheBrowsersZone(t *testing.T) {
 		"code", "prod", "the project runs no agents", factoryd.AlertIssue(factoryd.SigNozAlert{Fingerprint: "fp", Labels: map[string]string{"alertname": "disk full"}, StartsAt: start},
 			"code", "prod", nil).Body)
 	r.tasks.tasks = []factoryd.BoardTask{
-		{Task: kernel.Task{ID: "t-fix", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 31, Source: factoryd.SourceMainFix,
+		{Task: kernel.Task{ID: "t-fix", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 31, Source: kernel.SourceMainFix,
 			Objective: factoryd.IssueObjective(fixBrief.Title, fixBrief.Body), Moments: said}},
-		{Task: kernel.Task{ID: "t-alert", Kind: "human", Status: "waiting-human", Repository: "sf/code", IssueNumber: 32, Source: factoryd.SourceAlert,
+		{Task: kernel.Task{ID: "t-alert", Kind: "human", Status: "waiting-human", Repository: "sf/code", IssueNumber: 32, Source: kernel.SourceAlert,
 			Objective: factoryd.IssueObjective(alert.Ask, alert.Info), Moments: alert.Moments}},
 	}
 	for id, want := range map[string]string{

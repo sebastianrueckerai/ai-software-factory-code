@@ -194,7 +194,7 @@ func TestChatGithubExport(t *testing.T) {
 	equal(t, "the row", r.mirrors.rows["demo-app export"], factoryd.Mirror{Project: "demo-app",
 		Direction: factoryd.MirrorExport, Remote: "acme/app", Username: "u", Token: ghToken, State: "created", Mode: factoryd.ModeMirror})
 	chatRows(t, r.events, before, "sebastian",
-		kernel.Event{Repository: "demo-app/demo-app", Kind: factoryd.EventGithubExportSet, Detail: map[string]any{"remote": "acme/app", "autonomy": "manual", "merge_rule": "human", "decider": "member", "chat_task": factoryd.ChatTaskID("demo-app", time.Time{}, time.Now())}})
+		kernel.Event{Repository: "demo-app/demo-app", Kind: kernel.EventGithubExportSet, Detail: map[string]any{"remote": "acme/app", "autonomy": "manual", "merge_rule": "human", "decider": "member", "chat_task": factoryd.ChatTaskID("demo-app", time.Time{}, time.Now())}})
 
 	g.replies = [][]string{{call(1, "github_export", args)}, {say("Set it again.")}}
 	_, _, tokens = chatPost(t, r, ck, s, demo, url.Values{"message": {"export it again"}})
@@ -220,7 +220,7 @@ func TestChatGithubExport(t *testing.T) {
 		`text {"text":"It is the factory's own."}`, `done {}`})
 	equal(t, "Forgejo calls of the refused", r.mirrors.took(), []string(nil))
 	chatRows(t, r.events, before, "sebastian",
-		kernel.Event{Repository: "demo-app/demo-app", Kind: factoryd.EventGithubExportSet, Detail: map[string]any{"remote": "acme/app", "autonomy": "manual", "merge_rule": "human", "decider": "member", "chat_task": factoryd.ChatTaskID("demo-app", time.Time{}, time.Now())}})
+		kernel.Event{Repository: "demo-app/demo-app", Kind: kernel.EventGithubExportSet, Detail: map[string]any{"remote": "acme/app", "autonomy": "manual", "merge_rule": "human", "decider": "member", "chat_task": factoryd.ChatTaskID("demo-app", time.Time{}, time.Now())}})
 
 	said, _ := json.Marshal([]any{chat.msgs, chat.proposals, r.events.all(), g.calls(), events, done, gone, refused, seed})
 	if strings.Contains(string(said)+logs.String(), ghToken) {
@@ -286,7 +286,7 @@ func TestProjectsPageGithubExport(t *testing.T) {
 		t.Fatal("Remove kept the row")
 	}
 	rows := r.events.all()[before:]
-	equal(t, "event kinds", []string{rows[0].Kind, rows[1].Kind}, []string{factoryd.EventGithubExportSet, factoryd.EventGithubExportRemoved})
+	equal(t, "event kinds", []string{rows[0].Kind, rows[1].Kind}, []string{kernel.EventGithubExportSet, kernel.EventGithubExportRemoved})
 	equal(t, "event details", []any{rows[0].Detail, rows[1].Detail, len(rows)}, []any{map[string]any{"remote": "acme/app"}, map[string]any{"remote": "acme/app"}, 2})
 }
 
@@ -372,7 +372,7 @@ func TestNewProjectImportsFromGitHub(t *testing.T) {
 	var filed []map[string]any
 	r.events.mu.Lock()
 	for _, e := range r.events.rows {
-		if e.Kind == factoryd.EventProjectFiled {
+		if e.Kind == kernel.EventProjectFiled {
 			filed = append(filed, e.Detail)
 		}
 	}

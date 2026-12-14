@@ -486,7 +486,7 @@ func (e *cutAnswerError) Error() string {
 type answerTimeout time.Duration
 
 func (d answerTimeout) Error() string {
-	return "the model did not answer within " + DurationText(time.Duration(d))
+	return "the model did not answer within " + textutil.DurationText(time.Duration(d))
 }
 
 func (answerTimeout) Unwrap() error { return context.DeadlineExceeded }

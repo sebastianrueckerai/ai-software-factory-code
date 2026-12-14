@@ -134,7 +134,7 @@ func TestARefusedWakeHandsItsCasesUp(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, factoryd.EventCaseClimbed, "Rung 2: case 7.", nil, 7); err != nil {
+			if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, kernel.EventCaseClimbed, "Rung 2: case 7.", nil, 7); err != nil {
 				t.Fatalf("StartWake: %v", err)
 			}
 			if !slices.EqualFunc(handed, tc.hands, slices.Equal) || handDetail != tc.detail && len(tc.hands) > 0 ||
@@ -178,7 +178,7 @@ func TestAWakeRetriesAProviderThatRefuses(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, factoryd.EventCaseClimbed, "Rung 2: case 7.", nil, 7); err != nil {
+			if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, kernel.EventCaseClimbed, "Rung 2: case 7.", nil, 7); err != nil {
 				t.Fatalf("StartWake: %v", err)
 			}
 			rows, err := chat.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 10)
@@ -473,13 +473,13 @@ func TestAnApprovalTheAgentDecidedIsTheFactorysOwn(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return actor{s: s, repository: "sf/code", via: factoryd.ViaChat, wake: true, decider: "agent", level: policy.AutonomyAutonomous, mergeRule: policy.MergeAuto}
+		return actor{s: s, repository: "sf/code", via: kernel.ViaChat, wake: true, decider: "agent", level: policy.AutonomyAutonomous, mergeRule: policy.MergeAuto}
 	}
 	inTurn := func(t *testing.T, r *rig, decider string) actor {
 		t.Helper()
 		_, s := r.loggedIn(t)
 		r.fg.calls = nil
-		return actor{s: s, repository: "sf/code", via: factoryd.ViaChat, decider: decider, level: policy.AutonomyAutonomous, mergeRule: policy.MergeAuto}
+		return actor{s: s, repository: "sf/code", via: kernel.ViaChat, decider: decider, level: policy.AutonomyAutonomous, mergeRule: policy.MergeAuto}
 	}
 	approve := func(t *testing.T, r *rig, a actor, id int64) string {
 		t.Helper()
@@ -493,7 +493,7 @@ func TestAnApprovalTheAgentDecidedIsTheFactorysOwn(t *testing.T) {
 		t.Helper()
 		var rows []kernel.Event
 		for _, e := range r.events.all() {
-			if e.Kind == factoryd.EventMergeApproved {
+			if e.Kind == kernel.EventMergeApproved {
 				rows = append(rows, e)
 			}
 		}
@@ -579,7 +579,7 @@ func mergeWake(t *testing.T, rule string, inbox bool, setup func(*rig), replies 
 		conv = 1
 	}
 	g.replies = replies
-	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, factoryd.EventCaseClimbed,
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, kernel.EventCaseClimbed,
 		"Wake: 1 case waits for the factory agent.\n#5: merge of PR #9, high risk", nil); err != nil {
 		t.Fatalf("StartWake: %v", err)
 	}
@@ -699,7 +699,7 @@ func TestWakeApproveMergeAfterAHumanApprovedAnswers409(t *testing.T) {
 		}
 		r.tasks.mu.Unlock()
 		_, s := r.loggedIn(t)
-		if _, err := r.c.doApprove(t.Context(), actor{s: s, repository: "sf/code", via: factoryd.ViaConsole}, 4); err != nil {
+		if _, err := r.c.doApprove(t.Context(), actor{s: s, repository: "sf/code", via: kernel.ViaConsole}, 4); err != nil {
 			t.Fatalf("the human's approval: %v", err)
 		}
 		// the store's answer on a card whose merge request a human approved
@@ -731,7 +731,7 @@ func TestTheAgentsFilingInAHumansTurnIsTheChatBots(t *testing.T) {
 			r := newRig(t)
 			_, s := r.loggedIn(t)
 			r.fg.calls = nil
-			a := actor{s: s, repository: "sf/code", via: factoryd.ViaChat, decider: c.decider}
+			a := actor{s: s, repository: "sf/code", via: kernel.ViaChat, decider: c.decider}
 			if _, n, err := r.c.doFileCard(t.Context(), a, "ai-software-factory-code", bumpBrief, 1, "direct", "a routine bump", "", "", "", "", 0, 0, 0, nil); err != nil || n != 41 {
 				t.Fatalf("file = #%d, %v", n, err)
 			}
@@ -740,7 +740,7 @@ func TestTheAgentsFilingInAHumansTurnIsTheChatBots(t *testing.T) {
 			}
 			var filed []kernel.Event
 			for _, e := range r.events.all() {
-				if e.Kind == factoryd.EventCardFiled {
+				if e.Kind == kernel.EventCardFiled {
 					filed = append(filed, e)
 				}
 			}
@@ -761,7 +761,7 @@ func TestAWakesFilingIsTheWokenMembers(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		a := actor{s: s, repository: "sf/code", via: factoryd.ViaChat, wake: true, decider: "agent"}
+		a := actor{s: s, repository: "sf/code", via: kernel.ViaChat, wake: true, decider: "agent"}
 		_, n, err := r.c.doFileCard(t.Context(), a, "ai-software-factory-code", bumpBrief, 1, "direct", "a routine bump", "", "", "", "", 0, 0, 0, nil)
 		return n, err
 	}
@@ -775,7 +775,7 @@ func TestAWakesFilingIsTheWokenMembers(t *testing.T) {
 		}
 		var filed []kernel.Event
 		for _, e := range r.events.all() {
-			if e.Kind == factoryd.EventCardFiled {
+			if e.Kind == kernel.EventCardFiled {
 				filed = append(filed, e)
 			}
 		}
@@ -820,7 +820,7 @@ func TestTheAgentsMergeDenialIsTheChatBots(t *testing.T) {
 			r := newRig(t)
 			_, s := r.loggedIn(t)
 			r.fg.calls = nil
-			a := actor{s: s, repository: "sf/code", via: factoryd.ViaChat, decider: tc.decider, level: policy.AutonomyAutonomous, mergeRule: policy.MergeAuto}
+			a := actor{s: s, repository: "sf/code", via: kernel.ViaChat, decider: tc.decider, level: policy.AutonomyAutonomous, mergeRule: policy.MergeAuto}
 			if _, err := r.c.doDeny(t.Context(), a, 4, tc.action, "Split the handler."); err != nil {
 				t.Fatalf("deny: %v", err)
 			}

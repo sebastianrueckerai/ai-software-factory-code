@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 func TestAnOutboxRowJoinsItsLinkAndInboxRowAndKeepsItsTryBookkeeping(t *testing.T) {
@@ -17,7 +18,7 @@ func TestAnOutboxRowJoinsItsLinkAndInboxRowAndKeepsItsTryBookkeeping(t *testing.
 		t.Fatal(err)
 	}
 	row, err := s.AddChatMessage(ctx, "sf/code", "sebastian", factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessageEscalation,
-		Content: "#13 needs you", TaskID: "t1", Conversation: n, BirthKind: factoryd.EventQuestionAsked})
+		Content: "#13 needs you", TaskID: "t1", Conversation: n, BirthKind: kernel.EventQuestionAsked})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +37,7 @@ func TestAnOutboxRowJoinsItsLinkAndInboxRowAndKeepsItsTryBookkeeping(t *testing.
 	d := due[0]
 	if d.MessageID != row || d.LinkID != link || d.Venue != factoryd.VenueTelegram || d.Address != "4242" || d.Login != "sebastian" ||
 		d.Repository != "sf/code" || d.Content != "#13 needs you" || d.Kind != factoryd.MessageEscalation ||
-		d.BirthKind != factoryd.EventQuestionAsked || d.TaskID != "t1" || d.Conversation != n || d.Tries != 0 {
+		d.BirthKind != kernel.EventQuestionAsked || d.TaskID != "t1" || d.Conversation != n || d.Tries != 0 {
 		t.Fatalf("the due row = %+v", d)
 	}
 

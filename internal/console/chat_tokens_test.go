@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sealed"
 )
@@ -173,8 +174,8 @@ func TestMakeChatTokenShowsItOnce(t *testing.T) {
 	if len(r.fg.issues) != 0 {
 		t.Fatalf("the probes filed %+v", r.fg.issues)
 	}
-	evs := eventsOf(r, factoryd.EventChatTokenMade)
-	if len(evs) != 1 || evs[0].Actor != "sebastian" || evs[0].Via != factoryd.ViaButton {
+	evs := eventsOf(r, kernel.EventChatTokenMade)
+	if len(evs) != 1 || evs[0].Actor != "sebastian" || evs[0].Via != kernel.ViaButton {
 		t.Fatalf("events = %+v", evs)
 	}
 	equal(t, "the made event's detail", evs[0].Detail, map[string]any{"token": map[string]any{"id": int64(1), "name": "laptop"}, "project": "sf/code"})
@@ -257,7 +258,7 @@ func TestRevokeChatTokenOnlyOwn(t *testing.T) {
 	if rec = r.do(post("/notifications/tokens/revoke", url.Values{"csrf": {s.csrf}, "id": {"1"}}), ck); rec.Code != http.StatusBadRequest {
 		t.Fatalf("a second press = %d", rec.Code)
 	}
-	evs := eventsOf(r, factoryd.EventChatTokenRevoked)
+	evs := eventsOf(r, kernel.EventChatTokenRevoked)
 	if len(evs) != 1 || evs[0].Actor != "sebastian" {
 		t.Fatalf("events = %+v", evs)
 	}

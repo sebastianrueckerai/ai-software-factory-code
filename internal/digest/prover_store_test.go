@@ -14,7 +14,7 @@ import (
 func TestAProofTheRunAtMainFlaggedFlags(t *testing.T) {
 	t.Run("two flagged", func(t *testing.T) {
 		g := proofPlanWorld(t, 40, proofProverPlan())
-		g.event(30, factoryd.EventProofsStored, factoryd.FactoryDecider, proofDetail(t, `{"prover": "t-prove", "commit": "m0", "stored": ["size_bound", "door", "reads_calm", "holdout-4"],
+		g.event(30, kernel.EventProofsStored, kernel.FactoryDecider, proofDetail(t, `{"prover": "t-prove", "commit": "m0", "stored": ["size_bound", "door", "reads_calm", "holdout-4"],
 			"flagged": [{"criterion": "door", "flag": "unrunnable"}, {"criterion": "holdout-4", "flag": "unrunnable"}]}`))
 		d := g.digest()
 		if len(d.Steps) != 2 {
@@ -29,7 +29,7 @@ func TestAProofTheRunAtMainFlaggedFlags(t *testing.T) {
 	})
 	t.Run("a store with no flag", func(t *testing.T) {
 		g := proofPlanWorld(t, 40, proofProverPlan())
-		g.event(30, factoryd.EventProofsStored, factoryd.FactoryDecider, proofDetail(t, `{"prover": "t-prove", "commit": "m0", "stored": ["size_bound"], "flagged": []}`))
+		g.event(30, kernel.EventProofsStored, kernel.FactoryDecider, proofDetail(t, `{"prover": "t-prove", "commit": "m0", "stored": ["size_bound"], "flagged": []}`))
 		if d := g.digest(); len(d.Flags) != 0 || len(d.Steps) != 2 || d.Steps[1].Outcome != "1 stored" {
 			t.Fatalf("Flags = %v, step 2 %+v, want none and 1 stored", d.Flags, d.Steps[1])
 		}
@@ -40,8 +40,8 @@ func TestAProofTheRunAtMainFlaggedFlags(t *testing.T) {
 // detail a line that says so too.
 func TestAnUnreadableProofsEventIsAStepThatSaysSo(t *testing.T) {
 	g := proofPlanWorld(t, 60, proofProverPlan())
-	g.event(30, factoryd.EventProofsFiled, factoryd.FactoryDecider, map[string]any{"prover": "t-prove", "filing": 2, "proofs": "not a list"})
-	g.event(40, factoryd.EventProofsStored, factoryd.FactoryDecider, map[string]any{"prover": "t-prove", "stored": 4})
+	g.event(30, kernel.EventProofsFiled, kernel.FactoryDecider, map[string]any{"prover": "t-prove", "filing": 2, "proofs": "not a list"})
+	g.event(40, kernel.EventProofsStored, kernel.FactoryDecider, map[string]any{"prover": "t-prove", "stored": 4})
 	d := g.digest()
 	if len(d.Steps) != 3 {
 		t.Fatalf("Steps = %+v, want filed and the two proofs steps", d.Steps)
@@ -71,7 +71,7 @@ func TestTheProversSessionIsNamedByItsRole(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			g := bareDigest(t, 10)
 			g.task(kernel.Task{ID: "t-plan", Kind: "agent", Repository: "sf/app", IssueNumber: 1340, Status: "done", Track: "plan", CreatedAt: g.start})
-			g.card(func(c *kernel.Task) { c.Source, c.Parent, c.IssueNumber = factoryd.SourceProver, "t-plan", 0 })
+			g.card(func(c *kernel.Task) { c.Source, c.Parent, c.IssueNumber = kernel.SourceProver, "t-plan", 0 })
 			line := func(detail map[string]any) map[string]any { maps.Copy(detail, tc.role); return detail }
 			g.line(1, "session_start", line(map[string]any{"session": "s-p", "model": "factory/big", "mode": "report"}))
 			g.line(5, "session_end", line(map[string]any{"session": "s-p", "model": "factory/big", "mode": "report", "outcome": "reported",

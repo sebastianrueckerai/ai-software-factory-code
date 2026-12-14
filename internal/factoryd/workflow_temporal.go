@@ -76,7 +76,7 @@ func (w TemporalWorkflows) Start(ctx context.Context, taskID string) error {
 		return nil
 	}
 	if err == nil {
-		log.Printf("task %s: workflow %s started", taskID, WorkflowID(taskID))
+		log.Printf("task %s: workflow %s started", taskID, kernel.WorkflowID(taskID))
 	}
 	return err
 }
@@ -96,7 +96,7 @@ func (w TemporalWorkflows) Signal(ctx context.Context, taskID, name string, sig 
 	var err error
 	for attempt := 1; attempt <= 2; attempt++ {
 		attemptCtx, cancel := context.WithTimeout(ctx, signalTimeout)
-		_, err = w.Client.SignalWithStartWorkflow(attemptCtx, WorkflowID(taskID), name, sig, startOptions(taskID), "TaskWorkflow", taskID)
+		_, err = w.Client.SignalWithStartWorkflow(attemptCtx, kernel.WorkflowID(taskID), name, sig, startOptions(taskID), "TaskWorkflow", taskID)
 		cancel()
 		var started *serviceerror.WorkflowExecutionAlreadyStarted
 		if errors.As(err, &started) {
@@ -123,7 +123,7 @@ func (w TemporalWorkflows) SignalRunning(ctx context.Context, taskID, name strin
 	var err error
 	for attempt := 1; attempt <= 2; attempt++ {
 		attemptCtx, cancel := context.WithTimeout(ctx, signalTimeout)
-		err = w.Client.SignalWorkflow(attemptCtx, WorkflowID(taskID), "", name, TaskSignal{Author: "factoryd"})
+		err = w.Client.SignalWorkflow(attemptCtx, kernel.WorkflowID(taskID), "", name, TaskSignal{Author: "factoryd"})
 		cancel()
 		var missing *serviceerror.NotFound
 		if err == nil || errors.As(err, &missing) {
@@ -154,7 +154,7 @@ func (w TemporalWorkflows) Reopen(ctx context.Context, taskID, signal string, si
 	opts.WorkflowIDReusePolicy = enumspb.WORKFLOW_ID_REUSE_POLICY_ALLOW_DUPLICATE
 	var err error
 	if signal != "" {
-		_, err = w.Client.SignalWithStartWorkflow(ctx, WorkflowID(taskID), signal, sig, opts, "TaskWorkflow", taskID)
+		_, err = w.Client.SignalWithStartWorkflow(ctx, kernel.WorkflowID(taskID), signal, sig, opts, "TaskWorkflow", taskID)
 	} else {
 		_, err = w.Client.ExecuteWorkflow(ctx, opts, "TaskWorkflow", taskID)
 	}
@@ -163,7 +163,7 @@ func (w TemporalWorkflows) Reopen(ctx context.Context, taskID, signal string, si
 		return nil
 	}
 	if err == nil {
-		log.Printf("task %s: workflow %s reopened", taskID, WorkflowID(taskID))
+		log.Printf("task %s: workflow %s reopened", taskID, kernel.WorkflowID(taskID))
 	}
 	return err
 }
@@ -238,7 +238,7 @@ func (w TemporalWorkflows) RunningFollowMove(ctx context.Context, project string
 // Terminate ends the task's running workflow with reason. A workflow that is
 // missing or ended already is as ended as asked.
 func (w TemporalWorkflows) Terminate(ctx context.Context, taskID, runID, reason string) error {
-	err := w.Client.TerminateWorkflow(ctx, WorkflowID(taskID), runID, reason)
+	err := w.Client.TerminateWorkflow(ctx, kernel.WorkflowID(taskID), runID, reason)
 	var missing *serviceerror.NotFound
 	if errors.As(err, &missing) {
 		return nil
@@ -260,7 +260,7 @@ func (w TemporalWorkflows) RunningRuns(ctx context.Context) ([]RunningRun, error
 			return nil, err
 		}
 		for _, e := range res.GetExecutions() {
-			runs = append(runs, RunningRun{strings.TrimPrefix(e.GetExecution().GetWorkflowId(), WorkflowID("")), e.GetExecution().GetRunId()})
+			runs = append(runs, RunningRun{strings.TrimPrefix(e.GetExecution().GetWorkflowId(), kernel.WorkflowID("")), e.GetExecution().GetRunId()})
 		}
 		if token = res.GetNextPageToken(); len(token) == 0 {
 			return runs, nil
@@ -323,7 +323,7 @@ func (w TemporalWorkflows) Completed(ctx context.Context, taskID string) (bool, 
 // runStatus is the status of the task's last workflow run, unspecified
 // when it has none.
 func (w TemporalWorkflows) runStatus(ctx context.Context, taskID string) (enumspb.WorkflowExecutionStatus, error) {
-	res, err := w.Client.DescribeWorkflowExecution(ctx, WorkflowID(taskID), "")
+	res, err := w.Client.DescribeWorkflowExecution(ctx, kernel.WorkflowID(taskID), "")
 	var missing *serviceerror.NotFound
 	if errors.As(err, &missing) {
 		return enumspb.WORKFLOW_EXECUTION_STATUS_UNSPECIFIED, nil
@@ -336,7 +336,7 @@ func (w TemporalWorkflows) runStatus(ctx context.Context, taskID string) (enumsp
 
 func startOptions(taskID string) client.StartWorkflowOptions {
 	return client.StartWorkflowOptions{
-		ID:                    WorkflowID(taskID),
+		ID:                    kernel.WorkflowID(taskID),
 		TaskQueue:             TaskQueue,
 		WorkflowIDReusePolicy: enumspb.WORKFLOW_ID_REUSE_POLICY_ALLOW_DUPLICATE_FAILED_ONLY,
 		// without this the SDK hands back the running execution as a success
@@ -598,7 +598,7 @@ func restorePlanAsk(ctx context.Context, store Store, r *Runner, t kernel.Task) 
 		if q.Answered() {
 			continue
 		}
-		if err := r.timeline.WriteRow(ctx, t.ID, EventQuestionAsked, FactoryDecider, ViaFactoryd, PlanAskRow(q, rev.Revision, i+1)); err != nil {
+		if err := r.timeline.WriteRow(ctx, t.ID, kernel.EventQuestionAsked, kernel.FactoryDecider, kernel.ViaFactoryd, PlanAskRow(q, rev.Revision, i+1)); err != nil {
 			return n, err
 		}
 		n++
@@ -694,7 +694,7 @@ func endOrphanReport(ctx context.Context, store Store, wf Workflows, in *Intake,
 	if done {
 		return
 	}
-	if err := wf.Signal(ctx, c.ID, SignalIssueClosed, TaskSignal{Author: FactoryDecider}); err != nil {
+	if err := wf.Signal(ctx, c.ID, SignalIssueClosed, TaskSignal{Author: kernel.FactoryDecider}); err != nil {
 		log.Printf("heal pass: stop the run of %s task %s (%s): %s", c.Source, c.ID, reason, maskedErr(err))
 	}
 }
@@ -802,7 +802,7 @@ func StaleSweep(ctx context.Context, store StaleCards, wf Workflows, objects obj
 			case ok && time.Since(nudge) < StaleWindow:
 				// the nudge's grace: the workflow has a window to answer
 			default:
-				sig := TaskSignal{Author: FactoryDecider, Body: fmt.Sprintf("quiet for %s while %s", staleDuration(quiet), staleState(t.Status))}
+				sig := TaskSignal{Author: kernel.FactoryDecider, Body: fmt.Sprintf("quiet for %s while %s", staleDuration(quiet), staleState(t.Status))}
 				if err := wf.Signal(ctx, t.ID, SignalStaleNudge, sig); err != nil {
 					log.Printf("stale sweep: nudge task %s: %s", t.ID, maskedErr(err))
 					continue

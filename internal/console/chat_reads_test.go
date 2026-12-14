@@ -61,10 +61,10 @@ func newReadsRig(t *testing.T) (*rig, *chatGateway) {
 		{ID: "t-p", Status: "done", Track: policy.TrackPlan, Process: "spec", IssueNumber: 20, Objective: "Build the link shortener."},
 		{ID: "t-d", Status: "done", IssueNumber: 19, Objective: "Add the schema."},
 		{ID: "t-c1", Status: "running", Gate: factoryd.GateSession, Track: policy.TrackDirect, Process: "maintenance", IssueNumber: 21,
-			Source: factoryd.SourcePlan, Parent: "t-p", PlanKey: "api", BudgetEUR: 2, SpentEUR: 0.5,
+			Source: kernel.SourcePlan, Parent: "t-p", PlanKey: "api", BudgetEUR: 2, SpentEUR: 0.5,
 			Usage: kernel.TaskUsage{Attempts: 3, ExtraAttempts: 1}, Objective: "Build the API."},
 		{ID: "t-c2", Status: "waiting-deps", Track: policy.TrackDirect, Process: "maintenance", IssueNumber: 22,
-			Source: factoryd.SourcePlan, Parent: "t-p", PlanKey: "web", BudgetEUR: 2, Objective: "Build the web UI."},
+			Source: kernel.SourcePlan, Parent: "t-p", PlanKey: "web", BudgetEUR: 2, Objective: "Build the web UI."},
 	} {
 		k.Kind, k.Repository = "agent", "sf/code"
 		r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: k})
@@ -107,7 +107,7 @@ func refused(t *testing.T, r *rig, name string, in toolInput) (int, string) {
 	req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, s))
 	tool, _ := r.c.chatTool(name)
 	v, _ := r.c.inForce(req.Context())
-	_, _, err := runWriteOn(tool, &turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: factoryd.ViaChat},
+	_, _, err := runWriteOn(tool, &turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: kernel.ViaChat},
 		p: kernel.Project{Name: "ai-software-factory-code", Repository: "sf/code"}, cfg: v.Document.ChatOf(v.Projects["ai-software-factory-code"])}, in)
 	var no *refusal
 	if !errors.As(err, &no) {
@@ -129,7 +129,7 @@ func TestChatPlanRead(t *testing.T) {
 	// the successor that carries a plan card's key reads its plan's
 	r.tasks.mu.Lock()
 	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-s1", Kind: "agent", Repository: "sf/code", Status: "running",
-		Track: policy.TrackDirect, Process: "maintenance", IssueNumber: 25, Source: factoryd.SourceSuccessor, Parent: "t-p", PlanKey: "api",
+		Track: policy.TrackDirect, Process: "maintenance", IssueNumber: 25, Source: kernel.SourceSuccessor, Parent: "t-p", PlanKey: "api",
 		Objective: "Build the API, carried on."}})
 	r.tasks.mu.Unlock()
 	equal(t, "the successor's plan read", reads(t, r, g, "plan", `{"task_id":"t-s1"}`), []string{"card of plan #20\n" + plan})
@@ -211,7 +211,7 @@ func TestChatPlanReadReadsEachKeysCard(t *testing.T) {
 	}
 	succ := factoryd.SuccessorID("t-c1")
 	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: succ, Kind: "agent", Repository: "sf/code", Status: "done",
-		Track: policy.TrackDirect, Process: "maintenance", IssueNumber: 25, Source: factoryd.SourceSuccessor, Parent: "t-p", PlanKey: "api",
+		Track: policy.TrackDirect, Process: "maintenance", IssueNumber: 25, Source: kernel.SourceSuccessor, Parent: "t-p", PlanKey: "api",
 		BudgetEUR: 2, SpentEUR: 0.75, Objective: "Build the API, carried on."}})
 	r.tasks.mu.Unlock()
 	equal(t, "the plan read", reads(t, r, g, "plan", `{"task_id":"t-p"}`),
@@ -400,9 +400,9 @@ func TestChatCardNamesWhatItLeadsTo(t *testing.T) {
 		"/api/v1/repos/sf/code/issues/7": {"title": "A plain issue", "state": "open"}}
 	r.tasks.mu.Lock()
 	for _, k := range []kernel.Task{
-		{ID: "t-old", Status: "closed", IssueNumber: 30, Source: factoryd.SourcePlan, Parent: "t-p", PlanKey: "old", Objective: "Old work."},
-		{ID: "t-near", Status: "waiting-human", IssueNumber: 32, Source: factoryd.SourcePlan, Parent: "t-p", PlanKey: "near", Objective: "Not about #300."},
-		{ID: "t-new", Status: "waiting-human", IssueNumber: 31, Source: factoryd.SourcePlan, Parent: "t-p", PlanKey: "new", Objective: "New.\n\nStarts from the work of #30 (old), on this card's branch."},
+		{ID: "t-old", Status: "closed", IssueNumber: 30, Source: kernel.SourcePlan, Parent: "t-p", PlanKey: "old", Objective: "Old work."},
+		{ID: "t-near", Status: "waiting-human", IssueNumber: 32, Source: kernel.SourcePlan, Parent: "t-p", PlanKey: "near", Objective: "Not about #300."},
+		{ID: "t-new", Status: "waiting-human", IssueNumber: 31, Source: kernel.SourcePlan, Parent: "t-p", PlanKey: "new", Objective: "New.\n\nStarts from the work of #30 (old), on this card's branch."},
 		{ID: "t-rt", Status: "failed", IssueNumber: 40, Objective: "Retried."},
 		{ID: factoryd.RetryID("t-rt"), Status: "running", IssueNumber: 41, Objective: "Retry."},
 		{ID: "t-cut", Status: "closed", IssueNumber: 42, Objective: "Cut."},
@@ -447,7 +447,7 @@ func TestChatCardReadsAGroupRevertsCap(t *testing.T) {
 	r, g := newReadsRig(t)
 	r.tasks.mu.Lock()
 	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-gr", Kind: "agent", Repository: "sf/code", Status: "waiting-human",
-		Track: policy.TrackDirect, Process: "maintenance", IssueNumber: 23, Source: factoryd.SourceGroupRevert, BudgetEUR: 2,
+		Track: policy.TrackDirect, Process: "maintenance", IssueNumber: 23, Source: kernel.SourceGroupRevert, BudgetEUR: 2,
 		Usage: kernel.TaskUsage{Attempts: 2}, Objective: "Revert plan #20: 2 merges, newest first"},
 		Escalation: "the session cap is reached: every finding sent to the agent so far goes to a human\nlast: the checks failed"})
 	r.tasks.mu.Unlock()
@@ -567,7 +567,7 @@ func TestChatAskDigestsTheOtherReads(t *testing.T) {
 	v, _ := r.c.inForce(req.Context())
 	cfg := v.Document.ChatOf(v.Projects["ai-software-factory-code"])
 	cfg.DocRepo = "sf/docs"
-	out, _, err := runWriteOn(tool, &turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: factoryd.ViaChat},
+	out, _, err := runWriteOn(tool, &turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: kernel.ViaChat},
 		p: kernel.Project{Name: "ai-software-factory-code", Repository: "sf/code"}, cfg: cfg,
 		task: factoryd.ChatTaskID("ai-software-factory-code", time.Time{}, time.Now())}, toolInput{Path: "docs/plans/cache.md", Ask: "what is the store?"})
 	if err != nil || out != "docs/plans/cache.md: digest 3" {

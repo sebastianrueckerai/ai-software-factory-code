@@ -93,7 +93,7 @@ func readSeed(t *testing.T, s *factoryd.PGStore) (plan kernel.Task, cards []kern
 			deps = []factoryd.Dependency{{Issue: 2100, Key: "k1"}}
 		}
 		card := kernel.Task{ID: "t-k" + c.Key[1:], Kind: "agent", Status: "queued", Track: policy.TrackDirect, Repository: "sf/code", IssueNumber: int64(2100 + i),
-			Source: factoryd.SourcePlan, Parent: plan.ID, PlanKey: c.Key, Objective: c.Title + "\n\n" + factoryd.CardBody(c, p.Criteria, "plan #1947", i+1, 3, "controller", deps, ""),
+			Source: kernel.SourcePlan, Parent: plan.ID, PlanKey: c.Key, Objective: c.Title + "\n\n" + factoryd.CardBody(c, p.Criteria, "plan #1947", i+1, 3, "controller", deps, ""),
 			Why: c.Why, Summary: c.Summary, Author: "controller", AuthorWriter: true, BudgetEUR: 2}
 		if i == 0 {
 			card.Status = "done"
@@ -250,7 +250,7 @@ func TestSuccessorKeepsThePlan(t *testing.T) {
 			plan, cards := readSeed(t, s)
 			k2 := cards[1]
 			next := kernel.Task{ID: id(k2.ID), Kind: "agent", Status: "queued", Track: policy.TrackDirect, Repository: "sf/code", IssueNumber: 2201,
-				Source: factoryd.SourceSuccessor, Parent: k2.ID, PlanKey: k2.PlanKey, Objective: "Prove it again\n\nAgain."}
+				Source: kernel.SourceSuccessor, Parent: k2.ID, PlanKey: k2.PlanKey, Objective: "Prove it again\n\nAgain."}
 			delegated := kernel.Task{ID: "t-del", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Repository: "sf/code", IssueNumber: 2300, Parent: next.ID, Objective: "Count the parks"}
 			readCreate(t, s, next, delegated)
 
@@ -351,7 +351,7 @@ func TestAPlanBelongsToNoPlan(t *testing.T) {
 	plan, cards := readSeed(t, s)
 	readCreate(t, s,
 		kernel.Task{ID: "t-sub", Track: policy.TrackPlan, Parent: cards[1].ID, Objective: "Split the links API"},
-		kernel.Task{ID: "t-rep", Track: policy.TrackDirect, Source: factoryd.SourceScreening, Parent: plan.ID, PlanKey: "k2", Objective: "Screen it"})
+		kernel.Task{ID: "t-rep", Track: policy.TrackDirect, Source: kernel.SourceScreening, Parent: plan.ID, PlanKey: "k2", Objective: "Screen it"})
 	for _, id := range []string{"t-sub", "t-rep"} {
 		b, err := s.CardBrief(t.Context(), id)
 		if err != nil {
@@ -410,7 +410,7 @@ func TestCardBriefRefusesWhatItCannotRead(t *testing.T) {
 func TestARevisionThatIsNoPlanIsNoBrief(t *testing.T) {
 	s := newStore(t)
 	plan := kernel.Task{ID: "t-bad", Kind: "agent", Status: "running", Track: policy.TrackPlan, Repository: "sf/code", IssueNumber: 5, Objective: "Plan it"}
-	readCreate(t, s, plan, kernel.Task{ID: "t-c", Track: policy.TrackDirect, Parent: plan.ID, Source: factoryd.SourcePlan, PlanKey: "k1", Objective: "A card"})
+	readCreate(t, s, plan, kernel.Task{ID: "t-c", Track: policy.TrackDirect, Parent: plan.ID, Source: kernel.SourcePlan, PlanKey: "k1", Objective: "A card"})
 	if _, err := s.AddPlanRevision(t.Context(), plan.ID, json.RawMessage(`{"cards":"none"}`), "bad"); err != nil {
 		t.Fatal(err)
 	}
@@ -508,7 +508,7 @@ func TestReviewReadsTheWhy(t *testing.T) {
 	s := newStore(t)
 	readCreate(t, s, kernel.Task{ID: "t-rp", Kind: "agent", Status: "running", Track: policy.TrackPlan, Repository: "sf/repo", IssueNumber: 3, Objective: "Re-cut the criteria gate"})
 	readRevision(t, s, "t-rp", readPlan())
-	readCreate(t, s, kernel.Task{ID: "t-gate", Kind: "agent", Status: "running", Track: policy.TrackDirect, Repository: "sf/repo", IssueNumber: 4, Source: factoryd.SourceSuccessor,
+	readCreate(t, s, kernel.Task{ID: "t-gate", Kind: "agent", Status: "running", Track: policy.TrackDirect, Repository: "sf/repo", IssueNumber: 4, Source: kernel.SourceSuccessor,
 		Parent: "t-rp", PlanKey: "k2", Why: "A park that wakes again asks a human twice.", Objective: "Prove it\n\nProve it."})
 	b, err := s.CardBrief(t.Context(), "t-gate")
 	if err != nil {

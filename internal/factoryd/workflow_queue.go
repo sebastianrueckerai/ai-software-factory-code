@@ -216,7 +216,7 @@ func (r *flow) EnterQueue(ctx context.Context, taskID string) (int, error) {
 		}
 		return spot.Ahead, r.store.SetGate(ctx, t.ID, GateMergeQueue, spot.EnteredAt)
 	}
-	r.record(ctx, t.ID, "queue_turn", gateEnd(t, GateMergeQueue, map[string]any{"project": t.Repository, "entered": rfc3339(spot.EnteredAt)}))
+	r.record(ctx, t.ID, "queue_turn", gateEnd(t, GateMergeQueue, map[string]any{"project": t.Repository, "entered": textutil.RFC3339(spot.EnteredAt)}))
 	if t.Gate == GateMergeQueue {
 		return 0, r.store.SetGate(ctx, t.ID, "", time.Now())
 	}
@@ -695,7 +695,7 @@ func (t *taskRun) leaveRed(turns, moves, reruns int, red []string) (v verdict, s
 // an approval sent meanwhile finds no request open, and a green head gets
 // a new one.
 func (r *flow) WithdrawApproval(ctx context.Context, taskID string) error {
-	return r.store.ResolveApprovals(ctx, taskID, ApprovalMerge, "denied", FactoryDecider, approvalWithdrawn)
+	return r.store.ResolveApprovals(ctx, taskID, ApprovalMerge, "denied", kernel.FactoryDecider, approvalWithdrawn)
 }
 
 // leaveQueue takes the task out of its project's merge queue on its way

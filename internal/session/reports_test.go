@@ -32,7 +32,7 @@ func reportSeed(t *testing.T, w *world) kernel.Task {
 		t.Fatalf("CreateTask: %v", err)
 	}
 	report := kernel.Task{ID: "t1", Status: "running", Objective: "the slug breaks on BAD000", Repository: repo, SHA: "abc123",
-		Process: "maintenance", Parent: "t-parent", Source: factoryd.SourceScreening, Track: policy.TrackDirect,
+		Process: "maintenance", Parent: "t-parent", Source: kernel.SourceScreening, Track: policy.TrackDirect,
 		Author: "visitor", RequiredCapabilities: []string{policy.ClassAnalyzer}, BudgetEUR: 2}
 	if err := w.pg.CreateTask(context.Background(), report); err != nil {
 		t.Fatalf("CreateTask: %v", err)
@@ -100,12 +100,12 @@ func TestAReportSessionHoldsTheReadTokenOnly(t *testing.T) {
 func TestAReportOnAnAlertFiledCardRunsAsTelemetry(t *testing.T) {
 	w := reportWorld(t)
 	parent := reportParent()
-	parent.Source, parent.Author = factoryd.SourceAlert, "factory-agent"
+	parent.Source, parent.Author = kernel.SourceAlert, "factory-agent"
 	if err := w.pg.CreateTask(context.Background(), parent); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
 	if err := w.pg.CreateTask(context.Background(), kernel.Task{ID: "t1", Status: "running", Objective: "o", Repository: repo,
-		SHA: "abc123", Process: "maintenance", Parent: "t-parent", Source: factoryd.SourceScreening, Track: policy.TrackDirect,
+		SHA: "abc123", Process: "maintenance", Parent: "t-parent", Source: kernel.SourceScreening, Track: policy.TrackDirect,
 		Author: "factory-agent", RequiredCapabilities: []string{policy.ClassAnalyzer}, BudgetEUR: 2}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
@@ -271,7 +271,7 @@ func TestAReportTaskFilesItsRepro(t *testing.T) {
 	w := reportWorld(t)
 	ctx := context.Background()
 	for _, task := range []kernel.Task{
-		{ID: "t-alert", Status: "running", Repository: repo, Source: factoryd.SourceAlert, Track: policy.TrackDirect},
+		{ID: "t-alert", Status: "running", Repository: repo, Source: kernel.SourceAlert, Track: policy.TrackDirect},
 		{ID: "t-issue", Status: "running", Repository: repo, Source: "webhook", ReproCommand: "make repro", Track: policy.TrackDirect},
 		{ID: "t-plain", Status: "running", Repository: repo, Source: "webhook", Track: policy.TrackDirect},
 	} {

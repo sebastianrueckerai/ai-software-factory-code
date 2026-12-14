@@ -58,7 +58,7 @@ func TestFilePartSettlesAKeyItsSuccessorMerged(t *testing.T) {
 	w.roundsCardTask("links-api", 11, "done", "m-links-api")
 	w.roundsCardTask("redirects", 12, "done", "m-redirects")
 	if err := w.pg.CreateSuccessor(t.Context(), "t-foundation", kernel.Task{ID: factoryd.SuccessorID("t-foundation"), Kind: "agent", Track: "direct",
-		Source: factoryd.SourceSuccessor, Parent: "t-plan", PlanKey: "foundation", PlanRevision: 1, IssueNumber: 13, Status: "done", MergeCommit: "m13",
+		Source: kernel.SourceSuccessor, Parent: "t-plan", PlanKey: "foundation", PlanRevision: 1, IssueNumber: 13, Status: "done", MergeCommit: "m13",
 		Repository: repo, SHA: "abc123"}); err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestFilePartRefusesASettledKeyInTakeOffMain(t *testing.T) {
 	w := roundsWorld(t)
 	w.roundsMergeFirstRound()
 	w.roundsSet("t-plan", "running")
-	w.roundsAsk(map[string]any{"origin": factoryd.ReplanPerson, "by": "ana", "revision": 1, "round": 2, "off_main": true})
+	w.roundsAsk(map[string]any{"origin": kernel.ReplanPerson, "by": "ana", "revision": 1, "round": 2, "off_main": true})
 	res, err := w.roundsFile(roundsStepRevert, answers.RevertAnswer{Cards: []answers.Revert{{Key: "links-api", Reason: "its work breaks the redirects"}}})
 	if err != nil || len(res.Findings) != 0 {
 		t.Fatalf("the revert: %+v, %v", res, err)
@@ -117,7 +117,7 @@ func TestFilePartRefusesASettledKeyInTakeOffMain(t *testing.T) {
 	w2 := roundsWorld(t)
 	w2.roundsMergeFirstRound()
 	w2.roundsSet("t-plan", "running")
-	w2.roundsAsk(map[string]any{"origin": factoryd.ReplanPerson, "by": "ana", "revision": 1, "round": 2, "off_main": true})
+	w2.roundsAsk(map[string]any{"origin": kernel.ReplanPerson, "by": "ana", "revision": 1, "round": 2, "off_main": true})
 	res, err = w2.roundsFile(roundsStepRevert, answers.RevertAnswer{Cards: []answers.Revert{{Key: "links-api", Reason: "x"}, {Key: "links-api", Reason: "y"}}})
 	again := []string{"plan: the card links-api is named twice"}
 	if err != nil || !slices.Equal(res.Findings, again) {

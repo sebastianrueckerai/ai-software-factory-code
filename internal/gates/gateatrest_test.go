@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 )
 
@@ -52,7 +53,7 @@ func TestTheCriteriaPassReadsNoTimelineWhileThePlanLiesAtRest(t *testing.T) {
 	g3Merge(r, "card-1")
 	pass, _ := g3CountingRunner(r)
 	pass.CriteriaPass(t.Context())
-	if n := g3Count(r, g3Plan, factoryd.EventPlanClosed); n != 1 {
+	if n := g3Count(r, g3Plan, kernel.EventPlanClosed); n != 1 {
 		t.Fatalf("plan_closed %d times, want 1", n)
 	}
 	key := "sessions/" + g3Plan + "/timeline.jsonl"

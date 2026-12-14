@@ -91,10 +91,10 @@ func replanWorld(t *testing.T, status string, revisions int) *replanFx {
 		{ID: "c", PlanKey: "api", IssueNumber: 2, Status: "running"},
 		{ID: "s", PlanKey: "ui", IssueNumber: 3, Status: "waiting-deps"},
 	} {
-		c.Kind, c.Track, c.Source, c.Parent, c.Repository = "agent", policy.TrackDirect, factoryd.SourcePlan, "p", repo
+		c.Kind, c.Track, c.Source, c.Parent, c.Repository = "agent", policy.TrackDirect, kernel.SourcePlan, "p", repo
 		w.create(c)
 	}
-	w.create(kernel.Task{ID: "d", Kind: "agent", Track: policy.TrackDirect, Source: factoryd.SourceDelegate, Parent: "c", Repository: repo,
+	w.create(kernel.Task{ID: "d", Kind: "agent", Track: policy.TrackDirect, Source: kernel.SourceDelegate, Parent: "c", Repository: repo,
 		IssueNumber: 4, Status: "waiting-deps"})
 	for _, waiter := range []string{"s", "d"} {
 		if err := w.pg.AddTaskDeps(ctx, waiter, []string{"c"}); err != nil {
@@ -208,8 +208,8 @@ func (x *replanFx) steps(id string) []factoryd.ReplanStep {
 // closePlan records the close of plan id, as a person's close or the criteria's does.
 func (x *replanFx) closePlan(id string) {
 	x.t.Helper()
-	if _, err := x.pg.Record(context.Background(), kernel.Event{Repository: repo, TaskID: id, Kind: factoryd.EventPlanClosed,
-		Actor: "sebastian", Via: factoryd.ViaFactoryd}); err != nil {
+	if _, err := x.pg.Record(context.Background(), kernel.Event{Repository: repo, TaskID: id, Kind: kernel.EventPlanClosed,
+		Actor: "sebastian", Via: kernel.ViaFactoryd}); err != nil {
 		x.t.Fatal(err)
 	}
 }
@@ -251,7 +251,7 @@ func (x *replanFx) startedAt(id string, n int) {
 // cards adds cards of plan p: id, plan key, issue number, status and the revision they started at.
 func (x *replanFx) card(id, key string, issue int64, status string, revision int) {
 	x.t.Helper()
-	x.world.create(kernel.Task{ID: id, Kind: "agent", Track: policy.TrackDirect, Source: factoryd.SourcePlan, Parent: "p", Repository: repo,
+	x.world.create(kernel.Task{ID: id, Kind: "agent", Track: policy.TrackDirect, Source: kernel.SourcePlan, Parent: "p", Repository: repo,
 		PlanKey: key, IssueNumber: issue, Status: "queued", PlanRevision: revision})
 	x.setStatus(id, status)
 	x.putTimeline(id, nil)
@@ -302,7 +302,7 @@ func replanPending(t *testing.T, status string) *replanFx {
 	t.Helper()
 	x := replanWorld(t, status, 2)
 	x.startedAt("c", 1)
-	x.append("p", "replan", map[string]any{"origin": factoryd.ReplanCut, "card": "c", "stops": []string{"c"}, "revision": 2})
+	x.append("p", "replan", map[string]any{"origin": kernel.ReplanCut, "card": "c", "stops": []string{"c"}, "revision": 2})
 	x.f.Close(repo, 1, "alice")
 	return x
 }
@@ -321,7 +321,7 @@ func (x *replanFx) screening(id string) {
 	if err := x.pg.ToHuman(ctx, c.ID); err != nil {
 		x.t.Fatal(err)
 	}
-	if _, err := x.pg.AppendCaseStep(ctx, factoryd.CaseStep{CaseID: c.ID, Rung: 3, Actor: factoryd.FactoryDecider, CommentID: 606, Outcome: factoryd.StepHandedUp}); err != nil {
+	if _, err := x.pg.AppendCaseStep(ctx, factoryd.CaseStep{CaseID: c.ID, Rung: 3, Actor: kernel.FactoryDecider, CommentID: 606, Outcome: factoryd.StepHandedUp}); err != nil {
 		x.t.Fatal(err)
 	}
 }

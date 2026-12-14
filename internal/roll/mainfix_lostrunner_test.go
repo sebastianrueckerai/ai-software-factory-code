@@ -49,7 +49,7 @@ func TestAReRunThatLostItsRunnerTooFilesAHumanCardThatEndsWithTheRed(t *testing.
 	w.Polls(1)
 	pause, _ := w.Pause()
 	card := w.Task(pause.FixTask)
-	if card.Source != factoryd.SourceRerun || card.Kind != "human" || red.Jobs[0].Attempt != 2 {
+	if card.Source != kernel.SourceRerun || card.Kind != "human" || red.Jobs[0].Attempt != 2 {
 		t.Fatalf("pause %+v, card %+v, attempt %d; want the human re-run card and no second re-run", pause, card, red.Jobs[0].Attempt)
 	}
 	for _, want := range []string{"ci / check (push)", "its runner", "re-run"} {
@@ -80,7 +80,7 @@ func TestAReRunThatFailsAStepFilesTheFixCardAndTheBoundRevertsIt(t *testing.T) {
 	w.Status(red.CommitSHA, "ci / check (push)", "failure", red, 0)
 	w.Polls(1)
 	pause, _ := w.Pause()
-	if card := w.Task(pause.FixTask); card.Source != factoryd.SourceMainFix {
+	if card := w.Task(pause.FixTask); card.Source != kernel.SourceMainFix {
 		t.Fatalf("card %+v, want the fix-forward card", card)
 	}
 	w.Age(mfBound + time.Minute)
@@ -114,7 +114,7 @@ func TestEachKindOfLostRunnerIsToldFromAFailedStep(t *testing.T) {
 			w.Polls(1)
 			pause, _ := w.Pause()
 			card := w.Task(pause.FixTask)
-			if (card.Source == factoryd.SourceRerun) != c.card || c.card && !strings.Contains(card.Objective, c.in) {
+			if (card.Source == kernel.SourceRerun) != c.card || c.card && !strings.Contains(card.Objective, c.in) {
 				t.Fatalf("card %+v; want a re-run card %v naming %q", card, c.card, c.in)
 			}
 		})

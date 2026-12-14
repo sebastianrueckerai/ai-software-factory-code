@@ -92,7 +92,7 @@ func chatActorOf(t *testing.T, r *rig, s *session) actor {
 	if err != nil || !ok {
 		t.Fatalf("the chat's project: %v, %v", ok, err)
 	}
-	return actor{s: s, repository: p.Repository, via: factoryd.ViaChat}
+	return actor{s: s, repository: p.Repository, via: kernel.ViaChat}
 }
 
 // The answer, answers and hold-out refusals embed errText.

@@ -50,7 +50,7 @@ func TestADigestBoundsASessionWithNoEndAtTheNextStart(t *testing.T) {
 func TestADigestFlagsAGrantThatBoughtNothing(t *testing.T) {
 	bought := []factoryd.DigestFlag{{Name: "grant_bought_nothing", Detail: "session 4"}}
 	answer := func(g *digestWorld) {
-		g.event(10, factoryd.EventQuestionAnswered, "sebastian", map[string]any{"answer": "Grant one session"})
+		g.event(10, kernel.EventQuestionAnswered, "sebastian", map[string]any{"answer": "Grant one session"})
 	}
 	for _, tc := range []struct {
 		name   string
@@ -64,12 +64,12 @@ func TestADigestFlagsAGrantThatBoughtNothing(t *testing.T) {
 			g.spend(g.at(12), 0.05)
 		}, bought},
 		{"a granted session", 5, func(g *digestWorld) {
-			g.event(10, factoryd.EventSessionGranted, "sebastian", map[string]any{"comment": 27002})
+			g.event(10, kernel.EventSessionGranted, "sebastian", map[string]any{"comment": 27002})
 			g.session(11, 20, 4, "escalate")
 			g.spend(g.at(12), 0.05)
 		}, bought},
 		{"a fund", 6, func(g *digestWorld) {
-			g.event(10, factoryd.EventCardFunded, "sebastian", map[string]any{"amount_eur": 1.0, "from_eur": 5.0, "to_eur": 6.0})
+			g.event(10, kernel.EventCardFunded, "sebastian", map[string]any{"amount_eur": 1.0, "from_eur": 5.0, "to_eur": 6.0})
 			g.session(11, 20, 4, "no_push")
 			g.spend(g.at(12), 0.05)
 		}, bought},
@@ -85,7 +85,7 @@ func TestADigestFlagsAGrantThatBoughtNothing(t *testing.T) {
 			g.session(11, 20, 4, string(factoryd.OutcomeNotStarted))
 		}, nil},
 		{"a session a cap refused", 5, func(g *digestWorld) {
-			g.event(10, factoryd.EventSessionGranted, "sebastian", map[string]any{"comment": 27002})
+			g.event(10, kernel.EventSessionGranted, "sebastian", map[string]any{"comment": 27002})
 			g.session(11, 20, 4, "escalate")
 			g.refusedCall(g.at(12), policy.RefusedProjectCap)
 		}, nil},
@@ -96,7 +96,7 @@ func TestADigestFlagsAGrantThatBoughtNothing(t *testing.T) {
 			g.spend(g.at(22), 0.05)
 		}, []factoryd.DigestFlag{{Name: "grant_bought_nothing", Detail: "session 5"}}},
 		{"a report session that filed its report, then a planner session that runs", 6, func(g *digestWorld) {
-			g.event(10, factoryd.EventCardFunded, factoryd.FactoryDecider, map[string]any{"amount_eur": 1.0, "from_eur": 5.0, "to_eur": 6.0})
+			g.event(10, kernel.EventCardFunded, kernel.FactoryDecider, map[string]any{"amount_eur": 1.0, "from_eur": 5.0, "to_eur": 6.0})
 			g.line(11, "session_start", map[string]any{"session": "s-map", "model": "factory/small", "mode": "report", "role": "repo-map"})
 			g.line(20, "session_end", map[string]any{"session": "s-map", "model": "factory/small", "mode": "report", "role": "repo-map",
 				"outcome": "reported", "summary": "the map", "started": g.at(11).Format(time.RFC3339)})
@@ -133,7 +133,7 @@ func planAnswer(t *testing.T, outcome string) *digestWorld {
 	if _, err := g.pg.AddPlanRevision(t.Context(), cardID, mustJSON(factoryd.Plan{}), "r1"); err != nil {
 		t.Fatal(err)
 	}
-	g.event(10, factoryd.EventPlanQuestionAnswered, "sebastian", map[string]any{"revision": 1, "index": 0, "answer": "Keep the table"})
+	g.event(10, kernel.EventPlanQuestionAnswered, "sebastian", map[string]any{"revision": 1, "index": 0, "answer": "Keep the table"})
 	g.session(13, 20, 0, outcome)
 	g.spend(g.at(14), 0.05)
 	return g

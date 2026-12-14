@@ -79,7 +79,7 @@ func atMain(t *testing.T, key string, p factoryd.Plan, rows ...factoryd.PlanProo
 	t.Helper()
 	r := newRig(t, false)
 	r.seedPlanOf(p, append(rows, atMainHoldout())...)
-	r.cardOf("c-"+r.task, key, factoryd.SourcePlan)
+	r.cardOf("c-"+r.task, key, kernel.SourcePlan)
 	return r
 }
 
@@ -315,7 +315,7 @@ func TestProofsAtMainOfAPlanCardsSuccessor(t *testing.T) {
 	r := newRig(t, false)
 	r.seedPlanOf(atMainPlan(), atMainRows()...)
 	id := "succ-" + r.task
-	r.cardOf(id, "doors", factoryd.SourceSuccessor)
+	r.cardOf(id, "doors", kernel.SourceSuccessor)
 	r.cluster.script(runs(proofLines(passedRun(t, "door", "TestDoor"))))
 	if got, err := r.atMainRun(t, id); err != nil || !reflect.DeepEqual(got, wantMet(r, "door")) {
 		t.Fatalf("got %+v, %v, want %+v", got, err, wantMet(r, "door"))

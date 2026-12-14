@@ -135,7 +135,7 @@ func TestRungAnswersOnAHeldCaseAreRefusedNamingTheHold(t *testing.T) {
 		Actor: factoryd.ChatUser, Outcome: factoryd.StepInProgress}); err != nil {
 		t.Fatal(err)
 	}
-	_, err := w.r.Act(ctx, factoryd.ActInput{TaskID: "t-hold2", CaseID: out.CaseID, By: factoryd.ChatUser, Via: factoryd.ViaFactoryd, Rung: 2,
+	_, err := w.r.Act(ctx, factoryd.ActInput{TaskID: "t-hold2", CaseID: out.CaseID, By: factoryd.ChatUser, Via: kernel.ViaFactoryd, Rung: 2,
 		Res: factoryd.Resolution{Action: factoryd.ActResume}})
 	if err == nil || !strings.Contains(err.Error(), "hold") {
 		t.Fatalf("a resume on a held card's case = %v, want the hold named", err)

@@ -92,7 +92,7 @@ func TestActRefusesAnActionTheTableDoesNotOffer(t *testing.T) {
 	}
 	out = w.rung2Up("t-door", out)
 	// an unoffered action names the take
-	_, err := w.r.Act(ctx, factoryd.ActInput{TaskID: "t-door", CaseID: out.CaseID, By: "sebastian", Via: factoryd.ViaChat, Rung: 3,
+	_, err := w.r.Act(ctx, factoryd.ActInput{TaskID: "t-door", CaseID: out.CaseID, By: "sebastian", Via: kernel.ViaChat, Rung: 3,
 		Res: factoryd.Resolution{Action: factoryd.ActHandover, Note: "take it"}})
 	var refused factoryd.ErrActRefused
 	if !errors.As(err, &refused) || !strings.Contains(string(refused), "the human may take") {
@@ -126,8 +126,8 @@ func TestARetryNamesItsReplacementAndRouteApprovalNamesWhatItChecked(t *testing.
 	w.repo()
 	ctx := w.t.Context()
 	failedIssue := w.fj.AddIssue(demoRepo, "sebastian", "the dependency stopped", "work")
-	w.task("t-a", "failed", func(c *kernel.Task) { c.Source = factoryd.SourceWebhook; c.IssueNumber = failedIssue.Number })
-	w.task("t-b", "waiting-deps", func(c *kernel.Task) { c.Source = factoryd.SourceWebhook })
+	w.task("t-a", "failed", func(c *kernel.Task) { c.Source = kernel.SourceWebhook; c.IssueNumber = failedIssue.Number })
+	w.task("t-b", "waiting-deps", func(c *kernel.Task) { c.Source = kernel.SourceWebhook })
 	if err := w.pg.AddTaskDeps(ctx, "t-b", []string{"t-a"}); err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestARetryNamesItsReplacementAndRouteApprovalNamesWhatItChecked(t *testing.
 		t.Fatalf("the second stop's trip = %+v, want the case at rung 2", out)
 	}
 	out = w.rung2Up("t-b", out)
-	got, err := w.r.Act(ctx, factoryd.ActInput{TaskID: "t-b", CaseID: out.CaseID, By: "sebastian", Via: factoryd.ViaChat, Rung: 3,
+	got, err := w.r.Act(ctx, factoryd.ActInput{TaskID: "t-b", CaseID: out.CaseID, By: "sebastian", Via: kernel.ViaChat, Rung: 3,
 		Res: factoryd.Resolution{Action: factoryd.ActRetry, Args: map[string]any{"task_id": again}, Note: "try again"}})
 	if err != nil {
 		t.Fatal(err)

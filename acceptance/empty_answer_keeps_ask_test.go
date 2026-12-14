@@ -393,7 +393,7 @@ func (r *parkRig) seedAgentTimeCapAsk(t *testing.T, taskID string, issue, commen
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := factoryd.CaseFromAsk(card, kernel.Event{Kind: factoryd.EventQuestionAsked, Detail: ask}, "")
+	c, err := factoryd.CaseFromAsk(card, kernel.Event{Kind: kernel.EventQuestionAsked, Detail: ask}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -405,7 +405,7 @@ func (r *parkRig) seedAgentTimeCapAsk(t *testing.T, taskID string, issue, commen
 	}
 	ask["case_id"] = c.ID
 	if _, err := r.store.Record(ctx, kernel.Event{Repository: parkRepo, TaskID: taskID, IssueNumber: issue,
-		Kind: factoryd.EventQuestionAsked, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: ask}); err != nil {
+		Kind: kernel.EventQuestionAsked, Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: ask}); err != nil {
 		t.Fatalf("record %s's agent-time cap ask: %v", taskID, err)
 	}
 	open, err := r.store.OpenCasesOf(ctx, taskID)
@@ -651,7 +651,7 @@ func TestTheChatsGrantResolvesTheCapAsk(t *testing.T) {
 		t.Fatal(err)
 	}
 	// the cap trip's own step, which tells Act the run reads its raise from the card's row
-	if _, err := rig.store.AppendCaseStep(context.Background(), factoryd.CaseStep{CaseID: ask.ID, Rung: 0, Actor: factoryd.FactoryDecider,
+	if _, err := rig.store.AppendCaseStep(context.Background(), factoryd.CaseStep{CaseID: ask.ID, Rung: 0, Actor: kernel.FactoryDecider,
 		Found: "no resolver fits", Outcome: factoryd.StepHandedUp}); err != nil {
 		t.Fatal(err)
 	}
@@ -718,7 +718,7 @@ func TestTheChatsGrantResolvesTheCapAsk(t *testing.T) {
 	}
 	var answered *kernel.Event
 	for i := range rows {
-		if rows[i].Kind == factoryd.EventQuestionAnswered {
+		if rows[i].Kind == kernel.EventQuestionAnswered {
 			answered = &rows[i]
 		}
 	}

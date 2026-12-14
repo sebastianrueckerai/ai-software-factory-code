@@ -15,13 +15,13 @@ import (
 func TestAFreezeCardThatNeverAskedAsksOnceWhenFound(t *testing.T) {
 	r := newRig(t, "sf/acme")
 	start, reset := r.base.Add(-time.Hour), r.base.Add(5*time.Hour)
-	holding := kernel.Task{ID: "old-holding", Kind: "human", Status: "waiting-human", Source: factoryd.SourceFreezeCard, Repository: "sf/acme",
+	holding := kernel.Task{ID: "old-holding", Kind: "human", Status: "waiting-human", Source: kernel.SourceFreezeCard, Repository: "sf/acme",
 		Objective: "Model calls of the big class froze at the provider's limit\n\nClass: big\n\nThe provider said:\n\n```\n" + words + "\n```\n\nThe class resets at " +
 			stamp(reset) + " (in 5h 00m). 1 card of the class waits.\nThe freeze started at " + stamp(start) + ".\n\nThe provider's limit has held the class: raise waits.provider_limit.\n"}
 	resumedFace := "Model calls of the small class froze at the provider's limit\n\nClass: small\n\nThe model class resumed on its own at " + stamp(r.base) +
 		": the freeze held 1h 00m. The card closes itself at " + stamp(r.base.Add(5*time.Minute)) + ".\n\nThe freeze started at " + stamp(start) +
 		".\nThe reset the provider named was " + stamp(reset) + "."
-	resumed := kernel.Task{ID: "old-resumed", Kind: "human", Status: "waiting-human", Source: factoryd.SourceFreezeCard, Repository: "sf/acme", Objective: resumedFace}
+	resumed := kernel.Task{ID: "old-resumed", Kind: "human", Status: "waiting-human", Source: kernel.SourceFreezeCard, Repository: "sf/acme", Objective: resumedFace}
 	create(t, r.s, holding, resumed)
 	r.work("sf/acme", "w", "running", 3, "big")
 	r.check()

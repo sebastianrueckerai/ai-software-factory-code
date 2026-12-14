@@ -74,7 +74,7 @@ type Project struct {
 	// write:repository limited to it (MergeToken, the merge),
 	// factory-gate's (GateToken, the merge gate's approval) and
 	// factory-chat's write:repository and write:issue limited to it
-	// (ChatToken, the project agent's turns no member started).
+	// (ChatToken, the project agent's turns no human started).
 	ReadTokenHash  string
 	HookSecretHash string
 	// HostKeyHash is sha256 hex of the FACTORY_SSH_HOST_KEY secret set;

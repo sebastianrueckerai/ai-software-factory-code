@@ -205,7 +205,7 @@ func (r *digest) boardPlans(ctx context.Context, repository string) ([]BoardDige
 			return nil, err
 		}
 		for _, h := range helpers {
-			if h.Source == SourceProver && !kernel.Final(h.Status) {
+			if h.Source == kernel.SourceProver && !kernel.Final(h.Status) {
 				out[i].Prover = statusText(h.Status, h.Gate)
 			}
 		}
@@ -258,7 +258,7 @@ func (b BoardDigest) Render() string {
 		}
 		why := q.Reason
 		if age := q.Age.Truncate(time.Minute); age > 0 {
-			why += " for " + DurationText(age)
+			why += " for " + textutil.DurationText(age)
 		}
 		fmt.Fprintf(&s, "%-5s  %s\n", card, why)
 	}

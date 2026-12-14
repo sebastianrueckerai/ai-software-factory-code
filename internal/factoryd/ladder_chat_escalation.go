@@ -16,10 +16,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
-// SourceChat is the source of a human-lane card the chat's agent filed
-// as its escalation (roadmap 239).
-const SourceChat = "chat"
-
 // FactAbout is the fact of a chat escalation's ask row, and so of its
 // case, that names the task id of the card or plan the ask is about.
 const FactAbout = "about"
@@ -38,11 +34,11 @@ func EscalateToHuman(ctx context.Context, store humanCardStore, forgejo *forge.F
 // question_asked row carries beside its own keys and which the ask's case
 // holds as its facts.
 func EscalateToHumanWith(ctx context.Context, store humanCardStore, forgejo *forge.Forgejo, repo kernel.Repo, q HumanQuestion, by string, card kernel.Task, facts map[string]any, labels ...string) (kernel.Task, error) {
-	via, asker := ViaChat, "agent"
-	if card.Source != SourceChat {
-		via, asker = ViaFactoryd, card.Source
+	via, asker := kernel.ViaChat, "agent"
+	if card.Source != kernel.SourceChat {
+		via, asker = kernel.ViaFactoryd, card.Source
 	}
-	b := HumanCardText(q, by, card.Source == SourceChat)
+	b := HumanCardText(q, by, card.Source == kernel.SourceChat)
 	t := card
 	t.ID, t.RiskClass, t.Objective, t.Author = cmp.Or(card.ID, kernel.NewTaskID()), "standard", IssueObjective(b.Title, b.Body), forgejo.BotUser
 	t, _, err := FileHumanCard(ctx, store, forgejo, repo, b, append([]string{"human"}, labels...), t, HumanAsk{Q: q, By: by, Asker: asker, Via: via, Facts: facts})
@@ -55,7 +51,7 @@ func EscalateToHumanWith(ctx context.Context, store humanCardStore, forgejo *for
 // own calls, the provider freeze's card, whose limit may hold them, the
 // platform deaths' card, whose fix needs the nodes' admin key, and the
 // provider outage's card, whose waits no rung can judge.
-var askAtOnce = []string{SourceChat, SourceMonthCap, SourceChatBudget, SourceFreezeCard, SourcePlatformDeaths, SourceProviderOutage}
+var askAtOnce = []string{kernel.SourceChat, kernel.SourceMonthCap, kernel.SourceChatBudget, kernel.SourceFreezeCard, kernel.SourcePlatformDeaths, kernel.SourceProviderOutage}
 
 // humanCardWaits are the statuses a human card waits in before it ends:
 // for its case's face, and on a human.
@@ -193,7 +189,7 @@ func (a HumanAsk) Event(t kernel.Task) kernel.Event {
 	if t.Status == "waiting-agent" {
 		asked["held"] = true
 	}
-	return kernel.Event{Repository: t.Repository, TaskID: t.ID, IssueNumber: t.IssueNumber, Kind: EventQuestionAsked, Actor: FactoryDecider, Via: a.Via, Detail: asked}
+	return kernel.Event{Repository: t.Repository, TaskID: t.ID, IssueNumber: t.IssueNumber, Kind: kernel.EventQuestionAsked, Actor: kernel.FactoryDecider, Via: a.Via, Detail: asked}
 }
 
 // Question choice values a question's buttons post: close ends the card
@@ -378,7 +374,7 @@ func (r *ladder) waitOnAsk(ctx context.Context, c Case) (bool, error) {
 			log.Printf("task %s: issue #%d no longer on #%d: %s", t.ID, t.IssueNumber, h.IssueNumber, maskedErr(err))
 		}
 		r.record(ctx, t.ID, "dependencies_done", gateEnd(t, GateDependencies, map[string]any{"case": c.ID}))
-		if _, err := r.Act(ctx, ActInput{TaskID: t.ID, CaseID: c.ID, By: FactoryDecider, Via: ViaFactoryd, Rung: 0,
+		if _, err := r.Act(ctx, ActInput{TaskID: t.ID, CaseID: c.ID, By: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Rung: 0,
 			Res: Resolution{Action: ActResume, Note: note}}); err != nil {
 			return false, fmt.Errorf("%s, and the factory's resume was refused: %w", note, err)
 		}
@@ -417,7 +413,7 @@ func (r *ladder) waitOnAsk(ctx context.Context, c Case) (bool, error) {
 func (r *ladder) openAskAbout(ctx context.Context, t kernel.Task) (kernel.Task, bool, error) {
 	plan := ""
 	switch {
-	case IsPlanCard(t):
+	case kernel.IsPlanCard(t):
 		plan = t.Parent
 	case t.Track == policy.TrackPlan:
 		plan = t.ID
@@ -437,7 +433,7 @@ func (r *ladder) openAskAbout(ctx context.Context, t kernel.Task) (kernel.Task, 
 			if err != nil {
 				return kernel.Task{}, false, err
 			}
-			same = ok && IsPlanCard(a) && a.Parent == plan
+			same = ok && kernel.IsPlanCard(a) && a.Parent == plan
 		}
 		if !same {
 			continue
@@ -446,7 +442,7 @@ func (r *ladder) openAskAbout(ctx context.Context, t kernel.Task) (kernel.Task, 
 		if err != nil {
 			return kernel.Task{}, false, err
 		}
-		if ok && h.Source == SourceChat && h.Status == "waiting-human" {
+		if ok && h.Source == kernel.SourceChat && h.Status == "waiting-human" {
 			return h, true, nil
 		}
 	}

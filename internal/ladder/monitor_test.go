@@ -46,8 +46,8 @@ func (w *world) queuedCard(id string, issue int64) {
 
 func (w *world) filed(id string, issue int64) int64 {
 	w.t.Helper()
-	res, err := w.pg.Record(w.t.Context(), kernel.Event{Repository: demoRepo, TaskID: id, IssueNumber: issue, Kind: factoryd.EventCardCreated,
-		Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: map[string]any{"budget_eur": 3.0}})
+	res, err := w.pg.Record(w.t.Context(), kernel.Event{Repository: demoRepo, TaskID: id, IssueNumber: issue, Kind: kernel.EventCardCreated,
+		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: map[string]any{"budget_eur": 3.0}})
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -143,7 +143,7 @@ func TestTheMonitorOpensOneCasePerNewFlagAndFacesItOnce(t *testing.T) {
 		t.Fatal("the first pass read history")
 	}
 	for range 100 {
-		w.record("t-q", factoryd.EventTaskStatus, factoryd.FactoryDecider, factoryd.ViaFactoryd, nil)
+		w.record("t-q", kernel.EventTaskStatus, kernel.FactoryDecider, kernel.ViaFactoryd, nil)
 	}
 	filed := w.filed("t-q", issue)
 	w.pass(m)
@@ -166,13 +166,13 @@ func TestTheMonitorOpensOneCasePerNewFlagAndFacesItOnce(t *testing.T) {
 	if got := w.caseByID(c.ID); got.Status != factoryd.CaseOpen || w.commentCount(issue) != 0 {
 		t.Fatalf("after the failed face the case is %s with %d comments, want open with none", got.Status, w.commentCount(issue))
 	}
-	w.record("t-q", factoryd.EventMergeDenied, factoryd.FactoryDecider, factoryd.ViaFactoryd, nil)
+	w.record("t-q", kernel.EventMergeDenied, kernel.FactoryDecider, kernel.ViaFactoryd, nil)
 	w.pass(m)
 	if got := w.caseByID(c.ID); got.Status != factoryd.CaseAtHuman || w.commentCount(issue) != 1 {
 		t.Fatalf("after the next pass the case is %s with %d comments, want at the human with one face", got.Status, w.commentCount(issue))
 	}
 
-	w.record("t-q", factoryd.EventTaskStatus, factoryd.FactoryDecider, factoryd.ViaFactoryd, map[string]any{"status": "queued"})
+	w.record("t-q", kernel.EventTaskStatus, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"status": "queued"})
 	w.pass(m)
 	if err := m.Sweep(t.Context()); err != nil {
 		t.Fatal(err)
@@ -231,7 +231,7 @@ func TestTheMonitorFacesAQuietRunBesideIt(t *testing.T) {
 	if task, _, _ := w.pg.Task(t.Context(), "t-quiet"); task.Status != "running" || w.commentCount(issue) != 1 {
 		t.Fatalf("the card is %s with %d comments, want it running with one face", task.Status, w.commentCount(issue))
 	}
-	w.record("t-quiet", factoryd.EventMergeDenied, factoryd.FactoryDecider, factoryd.ViaFactoryd, nil)
+	w.record("t-quiet", kernel.EventMergeDenied, kernel.FactoryDecider, kernel.ViaFactoryd, nil)
 	w.pass(m)
 	if len(w.flags("t-quiet")) != 2 || w.commentCount(issue) != 1 {
 		t.Fatalf("a later event left %d flag keys and %d comments, want the one case and its face", len(w.flags("t-quiet")), w.commentCount(issue))
@@ -263,7 +263,7 @@ func TestTheMonitorWithdrawsACaseWhoseFlagNoLongerHolds(t *testing.T) {
 	if err := w.pg.SetAdmitted(ctx, "t-q"); err != nil {
 		t.Fatal(err)
 	}
-	w.record("t-q", factoryd.EventMergeDenied, factoryd.FactoryDecider, factoryd.ViaFactoryd, nil)
+	w.record("t-q", kernel.EventMergeDenied, kernel.FactoryDecider, kernel.ViaFactoryd, nil)
 	w.pass(m)
 	w.wantState(queue, factoryd.CaseWithdrawn, "the wait ended")
 	if got := w.caseByID(run.ID); got.Status != factoryd.CaseAtHuman {
@@ -272,7 +272,7 @@ func TestTheMonitorWithdrawsACaseWhoseFlagNoLongerHolds(t *testing.T) {
 	if n := w.commentCount(issue); n != 2 {
 		t.Fatalf("comments = %d, want the queue's face and its withdrawal", n)
 	}
-	rows := w.rows("t-q", factoryd.EventQuestionWithdrawn)
+	rows := w.rows("t-q", kernel.EventQuestionWithdrawn)
 	if len(rows) != 2 || rows[0].Detail["case_id"] != float64(queue.ID) || rows[0].Detail["reason"] != "the wait ended" || rows[0].Detail["withdrawal"] == nil {
 		t.Fatalf("withdrawal rows = %+v, want the stale flag's, then the queue's naming its comment", rows)
 	}
@@ -304,13 +304,13 @@ func TestTheMonitorsRungZeroClosesTheIssueOfAnEndedCard(t *testing.T) {
 	w.fj.Close(demoRepo, issues["t-done"], "sebastian")
 	w.pass(m)
 	for _, c := range cards {
-		w.record(c.id, factoryd.EventTaskEnded, factoryd.FactoryDecider, factoryd.ViaFactoryd, map[string]any{"state": c.state})
+		w.record(c.id, kernel.EventTaskEnded, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"state": c.state})
 	}
 	w.pass(m)
 
 	for id, result := range map[string]string{"t-closed": fmt.Sprintf("Closed #%d.", issues["t-closed"]), "t-done": fmt.Sprintf("#%d was closed already.", issues["t-done"])} {
 		c, ok := w.flags(id)["issue_open_after_end"]
-		if !ok || c.Status != factoryd.CaseResolved || c.Resolution == nil || c.Resolution.By != factoryd.FactoryDecider || c.Resolution.Rung != 0 || c.Resolution.Action != factoryd.ActClose {
+		if !ok || c.Status != factoryd.CaseResolved || c.Resolution == nil || c.Resolution.By != kernel.FactoryDecider || c.Resolution.Rung != 0 || c.Resolution.Action != factoryd.ActClose {
 			t.Fatalf("%s's flag case = %+v, want issue_open_after_end resolved by the factory on rung 0 with close", id, c)
 		}
 		steps := w.steps(c.ID)
@@ -332,7 +332,7 @@ func TestTheMonitorsRungZeroClosesTheIssueOfAnEndedCard(t *testing.T) {
 	if len(w.wf.signalled) != 0 {
 		t.Fatalf("signals %+v, want none: a flag's case signals no run", w.wf.signalled)
 	}
-	w.record("t-closed", factoryd.EventTaskStatus, factoryd.FactoryDecider, factoryd.ViaFactoryd, map[string]any{"status": "closed"})
+	w.record("t-closed", kernel.EventTaskStatus, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"status": "closed"})
 	w.pass(m)
 	if len(w.flags("t-closed")) != 2 || w.fj.Issue(demoRepo, issues["t-closed"]).State != "closed" || w.commentCount(issues["t-closed"]) != 1 {
 		t.Fatalf("another event opened or closed again: %+v", w.flags("t-closed"))
@@ -414,7 +414,7 @@ func TestAFlagsCaseJudgesTheBranchHeadNotTheHeadJudgedLast(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.pass(m)
-	w.record("t-br", factoryd.EventSessionEnd, factoryd.FactoryDecider, factoryd.ViaFactoryd, map[string]any{"session": "s3"})
+	w.record("t-br", kernel.EventSessionEnd, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"session": "s3"})
 	w.pass(m)
 	var cut []factoryd.Case
 	for _, c := range w.flags("t-br") {
@@ -448,9 +448,9 @@ func TestACardWaitingOnAPlanAtTheHumanOpensOneCaseNamingThePlansAsk(t *testing.T
 	for _, e := range []struct {
 		kind   string
 		detail map[string]any
-	}{{factoryd.EventCardCreated, map[string]any{"budget_eur": 3.0}}, {factoryd.EventTaskStatus, map[string]any{"status": "waiting-deps"}}} {
+	}{{kernel.EventCardCreated, map[string]any{"budget_eur": 3.0}}, {kernel.EventTaskStatus, map[string]any{"status": "waiting-deps"}}} {
 		if _, err := w.pg.Record(ctx, kernel.Event{Repository: demoRepo, TaskID: "t-dep", IssueNumber: issue, Kind: e.kind,
-			Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: e.detail, At: since}); err != nil {
+			Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: e.detail, At: since}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -537,7 +537,7 @@ func TestARungsStepPastItsBoundIsEndedAndTheCaseClimbs(t *testing.T) {
 	}
 	const ended = "ended the overdue step: the check-in did not answer within 35m"
 	if flag.Status != factoryd.CaseWithdrawn || flag.Facts["wait"] != "rung_answer" || flag.Facts["owner_rung"] != 1.0 ||
-		flag.Resolution == nil || flag.Resolution.By != factoryd.FactoryDecider || flag.Resolution.Rung != 0 || flag.Resolution.Reason != ended {
+		flag.Resolution == nil || flag.Resolution.By != kernel.FactoryDecider || flag.Resolution.Rung != 0 || flag.Resolution.Reason != ended {
 		t.Fatalf("t-over's flag case = %+v, want it ended by factoryd on rung 0 naming the step it ended", flag)
 	}
 	if steps := w.steps(flag.ID); len(steps) != 1 || steps[0].Rung != 0 || steps[0].Grounds != ended || steps[0].Outcome != factoryd.StepWithdrawn {
@@ -556,7 +556,7 @@ func TestARungsStepPastItsBoundIsEndedAndTheCaseClimbs(t *testing.T) {
 	if left := w.steps(other.ID); len(left) != 1 || left[0].Outcome != factoryd.StepInProgress {
 		t.Fatalf("the other card's step = %+v, want it in progress", left)
 	}
-	w.record("t-over", factoryd.EventMergeDenied, factoryd.FactoryDecider, factoryd.ViaFactoryd, nil)
+	w.record("t-over", kernel.EventMergeDenied, kernel.FactoryDecider, kernel.ViaFactoryd, nil)
 	w.pass(m)
 	if n := len(w.flags("t-over")); n != 2 {
 		t.Fatalf("another pass left %d flag keys, want the one case", n)
@@ -572,23 +572,23 @@ func TestTheMonitorsFirstReadPlantsItsCursorAndTheCursorOnlyMovesForward(t *test
 	m := w.monitor()
 	record := func(kind string) int64 {
 		t.Helper()
-		id, err := w.pg.Record(ctx, kernel.Event{Repository: demoRepo, TaskID: "t1", Kind: kind, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd})
+		id, err := w.pg.Record(ctx, kernel.Event{Repository: demoRepo, TaskID: "t1", Kind: kind, Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return id
 	}
-	newest := record(factoryd.EventSessionEnd)
+	newest := record(kernel.EventSessionEnd)
 	w.pass(m)
 	if got := w.cursor(); got != newest {
 		t.Fatalf("the first pass planted the cursor at %d, want the newest event %d", got, newest)
 	}
-	review := record(factoryd.EventModelReview)
-	record(factoryd.EventSessionStarted)
-	audit := record(factoryd.EventGateAudit)
+	review := record(kernel.EventModelReview)
+	record(kernel.EventSessionStarted)
+	audit := record(kernel.EventGateAudit)
 	read := func(after int64, limit int) []int64 {
 		t.Helper()
-		evs, err := w.pg.MonitorEvents(ctx, after, []string{factoryd.EventSessionEnd, factoryd.EventModelReview, factoryd.EventGateAudit}, limit)
+		evs, err := w.pg.MonitorEvents(ctx, after, []string{kernel.EventSessionEnd, kernel.EventModelReview, kernel.EventGateAudit}, limit)
 		if err != nil {
 			t.Fatal(err)
 		}

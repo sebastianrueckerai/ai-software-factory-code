@@ -61,7 +61,7 @@ func judgedRig(t *testing.T, status string, criteria []factoryd.PlanProof, holdo
 	if _, err := r.pg.AddPlanRevision(ctx, id, mustMarshal(judgedPlan()), "sha1"); err != nil {
 		t.Fatal(err)
 	}
-	r.cardOf("c-"+r.task, "sizes", factoryd.SourcePlan)
+	r.cardOf("c-"+r.task, "sizes", kernel.SourcePlan)
 	if len(holdouts) > 0 {
 		if _, err := r.pg.PutPlanProofs(ctx, id, 1, holdouts); err != nil {
 			t.Fatal(err)
@@ -117,7 +117,7 @@ func (r *rig) judgedOf(t *testing.T) []string {
 // judgedEvents are the plan's proofs_judged events.
 func (r *rig) judgedEvents(t *testing.T) []kernel.Event {
 	t.Helper()
-	events, err := r.pg.TaskEventsOfKind(context.Background(), planOf(r), factoryd.EventProofsJudged, 50)
+	events, err := r.pg.TaskEventsOfKind(context.Background(), planOf(r), kernel.EventProofsJudged, 50)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -32,7 +32,7 @@ func (s *storeBase) ReconcileCases(ctx context.Context, repository string) (Case
 	denied, err := s.db.ExecContext(ctx, `UPDATE approval_requests a SET status = 'denied', decided_by = $3, decided_at = now(),
 		decision_note = 'the card ended ' || t.status FROM tasks t
 		WHERE t.id = a.task_id AND t.repository = $1 AND a.kind = $2 AND a.status = 'pending' AND t.status IN ('done', 'failed', 'closed')`,
-		repository, ApprovalMerge, FactoryDecider)
+		repository, ApprovalMerge, kernel.FactoryDecider)
 	if err != nil {
 		return r, err
 	}
@@ -187,8 +187,8 @@ func (s *storeBase) withdrawRecorded(ctx context.Context, id int64, reason strin
 	if !ok {
 		return fmt.Errorf("case %d: no task %s: %w", id, c.TaskID, kernel.ErrNotFound)
 	}
-	_, err = s.Record(ctx, kernel.Event{Repository: c.Repository, TaskID: c.TaskID, IssueNumber: t.IssueNumber, Kind: EventQuestionWithdrawn,
-		Actor: FactoryDecider, Via: ViaFactoryd, Detail: WithdrawnRow(c, reason, nil)})
+	_, err = s.Record(ctx, kernel.Event{Repository: c.Repository, TaskID: c.TaskID, IssueNumber: t.IssueNumber, Kind: kernel.EventQuestionWithdrawn,
+		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: WithdrawnRow(c, reason, nil)})
 	return err
 }
 

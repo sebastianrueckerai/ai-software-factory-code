@@ -44,8 +44,8 @@ func TestARetryProposesAtAssistedAndRunsAbove(t *testing.T) {
 			atLevel(w, level)
 			ctx := w.t.Context()
 			issue := w.fj.AddIssue(demoRepo, "sebastian", "the dependency stopped", "work")
-			w.task("t-a", "failed", func(c *kernel.Task) { c.Source = factoryd.SourceWebhook; c.IssueNumber = issue.Number })
-			w.task("t-b", "waiting-deps", func(c *kernel.Task) { c.Source = factoryd.SourceWebhook })
+			w.task("t-a", "failed", func(c *kernel.Task) { c.Source = kernel.SourceWebhook; c.IssueNumber = issue.Number })
+			w.task("t-b", "waiting-deps", func(c *kernel.Task) { c.Source = kernel.SourceWebhook })
 			if err := w.pg.AddTaskDeps(ctx, "t-b", []string{"t-a"}); err != nil {
 				t.Fatal(err)
 			}
@@ -59,7 +59,7 @@ func TestARetryProposesAtAssistedAndRunsAbove(t *testing.T) {
 			out := w.trip(in)
 			out = w.rung2Up("t-b", out)
 			// rung 2 answers the retry: the level decides filing against proposing
-			res, err := w.r.Act(ctx, factoryd.ActInput{TaskID: "t-b", CaseID: out.CaseID, By: factoryd.ChatUser, Via: factoryd.ViaChat, Rung: 2,
+			res, err := w.r.Act(ctx, factoryd.ActInput{TaskID: "t-b", CaseID: out.CaseID, By: factoryd.ChatUser, Via: kernel.ViaChat, Rung: 2,
 				Res: factoryd.Resolution{Action: factoryd.ActRetry, Args: map[string]any{"task_id": again}, Note: "the dependency failed on a cap"}})
 			if err != nil {
 				t.Fatal(err)
@@ -93,9 +93,9 @@ func TestTheBoardKindsChoicesRunThroughAct(t *testing.T) {
 	atLevel(w, policy.AutonomyAssisted)
 	ctx := w.t.Context()
 	issue := w.fj.AddIssue(demoRepo, "sebastian", "the roll is held", "work")
-	w.task("t-h", "waiting-human", func(c *kernel.Task) { c.Kind = "human"; c.Source = factoryd.SourceRoll; c.IssueNumber = issue.Number })
+	w.task("t-h", "waiting-human", func(c *kernel.Task) { c.Kind = "human"; c.Source = kernel.SourceRoll; c.IssueNumber = issue.Number })
 	c := w.humanCase("t-h", factoryd.CaseRollHeld, "the roll waits on a human")
-	got, err := w.r.Act(ctx, factoryd.ActInput{TaskID: "t-h", CaseID: c.ID, By: "sebastian", Via: factoryd.ViaChat, Rung: 3,
+	got, err := w.r.Act(ctx, factoryd.ActInput{TaskID: "t-h", CaseID: c.ID, By: "sebastian", Via: kernel.ViaChat, Rung: 3,
 		Res: factoryd.Resolution{Action: factoryd.AnswerClose, Note: "Done"}})
 	if err != nil {
 		t.Fatal(err)
@@ -105,7 +105,7 @@ func TestTheBoardKindsChoicesRunThroughAct(t *testing.T) {
 	}
 	// a choice the question does not offer is refused
 	c2 := w.humanCase("t-h", factoryd.CaseRollHeld, "another roll waits")
-	_, err = w.r.Act(ctx, factoryd.ActInput{TaskID: "t-h", CaseID: c2.ID, By: "sebastian", Via: factoryd.ViaChat, Rung: 3,
+	_, err = w.r.Act(ctx, factoryd.ActInput{TaskID: "t-h", CaseID: c2.ID, By: "sebastian", Via: kernel.ViaChat, Rung: 3,
 		Res: factoryd.Resolution{Action: "deploy_anyway", Note: "no"}})
 	var refused factoryd.ErrActRefused
 	if !errors.As(err, &refused) {
@@ -121,8 +121,8 @@ func TestASecondProposalOnTheSameCaseIsRefused(t *testing.T) {
 	atLevel(w, policy.AutonomyAssisted)
 	ctx := w.t.Context()
 	issue := w.fj.AddIssue(demoRepo, "sebastian", "the dependency stopped", "work")
-	w.task("t-a", "failed", func(c *kernel.Task) { c.Source = factoryd.SourceWebhook; c.IssueNumber = issue.Number })
-	w.task("t-b", "waiting-deps", func(c *kernel.Task) { c.Source = factoryd.SourceWebhook })
+	w.task("t-a", "failed", func(c *kernel.Task) { c.Source = kernel.SourceWebhook; c.IssueNumber = issue.Number })
+	w.task("t-b", "waiting-deps", func(c *kernel.Task) { c.Source = kernel.SourceWebhook })
 	if err := w.pg.AddTaskDeps(ctx, "t-b", []string{"t-a"}); err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func TestASecondProposalOnTheSameCaseIsRefused(t *testing.T) {
 	out := w.trip(in)
 	out = w.rung2Up("t-b", out)
 	act := func() error {
-		_, err := w.r.Act(ctx, factoryd.ActInput{TaskID: "t-b", CaseID: out.CaseID, By: factoryd.ChatUser, Via: factoryd.ViaChat, Rung: 2,
+		_, err := w.r.Act(ctx, factoryd.ActInput{TaskID: "t-b", CaseID: out.CaseID, By: factoryd.ChatUser, Via: kernel.ViaChat, Rung: 2,
 			Res: factoryd.Resolution{Action: factoryd.ActRetry, Args: map[string]any{"task_id": again}, Note: "again"}})
 		return err
 	}
@@ -161,8 +161,8 @@ func TestTheProposalsNoteNamesNoMachinery(t *testing.T) {
 	atLevel(w, policy.AutonomyManual)
 	ctx := w.t.Context()
 	issue := w.fj.AddIssue(demoRepo, "sebastian", "the dependency stopped", "work")
-	w.task("t-a", "failed", func(c *kernel.Task) { c.Source = factoryd.SourceWebhook; c.IssueNumber = issue.Number })
-	w.task("t-b", "waiting-deps", func(c *kernel.Task) { c.Source = factoryd.SourceWebhook })
+	w.task("t-a", "failed", func(c *kernel.Task) { c.Source = kernel.SourceWebhook; c.IssueNumber = issue.Number })
+	w.task("t-b", "waiting-deps", func(c *kernel.Task) { c.Source = kernel.SourceWebhook })
 	if err := w.pg.AddTaskDeps(ctx, "t-b", []string{"t-a"}); err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +175,7 @@ func TestTheProposalsNoteNamesNoMachinery(t *testing.T) {
 	in.TaskID = "t-b"
 	out := w.trip(in)
 	out = w.rung2Up("t-b", out)
-	_, err := w.r.Act(ctx, factoryd.ActInput{TaskID: "t-b", CaseID: out.CaseID, By: "sebastian", Via: factoryd.ViaChat, Rung: 2,
+	_, err := w.r.Act(ctx, factoryd.ActInput{TaskID: "t-b", CaseID: out.CaseID, By: "sebastian", Via: kernel.ViaChat, Rung: 2,
 		Res: factoryd.Resolution{Action: factoryd.ActRetry, Args: map[string]any{"task_id": again},
 			Note: "The dependency failed on a cap, as factory-chat found."}})
 	var refused factoryd.ErrActRefused
@@ -195,16 +195,16 @@ func TestAnAnswersWorkRunsOnlyOnceActAccepts(t *testing.T) {
 	atLevel(w, policy.AutonomyAssisted)
 	ctx := w.t.Context()
 	issue := w.fj.AddIssue(demoRepo, "sebastian", "the roll is held", "work")
-	w.task("t-h", "waiting-human", func(c *kernel.Task) { c.Kind = "human"; c.Source = factoryd.SourceRoll; c.IssueNumber = issue.Number })
+	w.task("t-h", "waiting-human", func(c *kernel.Task) { c.Kind = "human"; c.Source = kernel.SourceRoll; c.IssueNumber = issue.Number })
 	c := w.humanCase("t-h", factoryd.CaseRollHeld, "the roll waits on a human")
 	ran := 0
-	got, err := w.r.Act(ctx, factoryd.ActInput{TaskID: "t-h", CaseID: c.ID, By: "sebastian", Via: factoryd.ViaChat, Rung: 3,
+	got, err := w.r.Act(ctx, factoryd.ActInput{TaskID: "t-h", CaseID: c.ID, By: "sebastian", Via: kernel.ViaChat, Rung: 3,
 		Res:  factoryd.Resolution{Action: factoryd.AnswerKeepWaiting, Note: "Keep waiting"},
 		Work: func(context.Context) (int64, error) { ran++; return 99, nil }})
 	if err != nil || ran != 1 || got.Comment != 99 {
 		t.Fatalf("the answer's work ran %d times (err %v, comment %d), want once with the comment 99", ran, err, got.Comment)
 	}
-	_, err = w.r.Act(ctx, factoryd.ActInput{TaskID: "t-h", CaseID: c.ID, By: "sebastian", Via: factoryd.ViaChat, Rung: 3,
+	_, err = w.r.Act(ctx, factoryd.ActInput{TaskID: "t-h", CaseID: c.ID, By: "sebastian", Via: kernel.ViaChat, Rung: 3,
 		Res:  factoryd.Resolution{Action: "deploy_anyway"},
 		Work: func(context.Context) (int64, error) { ran++; return 100, nil }})
 	if err == nil || ran != 1 {

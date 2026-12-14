@@ -346,7 +346,7 @@ func TestACapWaitSaysWhenItGoesOnByItself(t *testing.T) {
 		}
 		// the inbox and the card's issue read the words in UTC
 		row := factoryd.FaceKeys(face)
-		poke, _ := factoryd.PokeOf(kernel.Event{Kind: factoryd.EventQuestionAsked, TaskID: "t1", IssueNumber: 3, Detail: row}, kernel.Task{ID: "t1", IssueNumber: 3}, kernel.Task{})
+		poke, _ := factoryd.PokeOf(kernel.Event{Kind: kernel.EventQuestionAsked, TaskID: "t1", IssueNumber: 3, Detail: row}, kernel.Task{ID: "t1", IssueNumber: 3}, kernel.Task{})
 		for where, text := range map[string]string{"the inbox": poke.Content, "the issue": factoryd.IssueAsk(row)} {
 			if !strings.Contains(text, face.Why) {
 				t.Errorf("%s: %s reads %q, want %q", kind, where, text, face.Why)
@@ -374,10 +374,10 @@ func fixture(t *testing.T, group, kind string) faced {
 // No card has one button. A question with one choice is born with "Not now" beside it,
 // unless that is its choice. A face with one answer gets "End the card" where none ends the card.
 func TestAOneAnswerFaceAddsNoSecondEnd(t *testing.T) {
-	card := kernel.Task{ID: "t1", Kind: "human", IssueNumber: 7, Source: factoryd.SourceWebhook}
+	card := kernel.Task{ID: "t1", Kind: "human", IssueNumber: 7, Source: kernel.SourceWebhook}
 	face := func(value, label string) []string {
 		q := factoryd.HumanQuestion{Ask: "Is the bot token rotated?", Choices: []factoryd.QuestionChoice{{Value: value, Label: label}}}
-		c := factoryd.Case{Kind: factoryd.CaseHumanCard, Facts: factoryd.HumanAsk{Q: q, By: "factoryd", Asker: factoryd.SourceWebhook, Via: factoryd.ViaFactoryd}.Event(card).Detail}
+		c := factoryd.Case{Kind: factoryd.CaseHumanCard, Facts: factoryd.HumanAsk{Q: q, By: "factoryd", Asker: kernel.SourceWebhook, Via: kernel.ViaFactoryd}.Event(card).Detail}
 		return labels(factoryd.FaceOf(c, factoryd.Facts{Card: card}).Answers)
 	}
 	if got, want := face(factoryd.AnswerPark, "Not now"), []string{"Not now", "End the card"}; !slices.Equal(got, want) {
@@ -572,7 +572,7 @@ func TestBudgetFloorNamesItsProblemAndKeepsTheAmount(t *testing.T) {
 // card's work: no part of a title is cut away.
 func TestAHumanCardAsksWhetherItsTitledWorkIsDone(t *testing.T) {
 	ask := func(title string) string {
-		card := kernel.Task{ID: "t1", Kind: "human", IssueNumber: 7, Objective: factoryd.IssueObjective(title, "Make a new one in Forgejo."), Source: factoryd.SourceWebhook}
+		card := kernel.Task{ID: "t1", Kind: "human", IssueNumber: 7, Objective: factoryd.IssueObjective(title, "Make a new one in Forgejo."), Source: kernel.SourceWebhook}
 		c := factoryd.Case{Kind: factoryd.CaseHumanCard, Facts: map[string]any{"offers": []any{map[string]any{"value": factoryd.ActClose, "label": "I did it"}}}}
 		return factoryd.FaceOf(c, factoryd.Facts{Card: card}).Ask
 	}
@@ -667,15 +667,15 @@ func TestAnAgentsQuestionShowsWholeOnItsFace(t *testing.T) {
 func TestASuggestionIsTheStoredPickAlone(t *testing.T) {
 	q := factoryd.HumanQuestion{Ask: "Is the bot token rotated?", Recommendation: "Rotate it now, the old one expires Friday", Source: "the project agent",
 		Choices: []factoryd.QuestionChoice{{Value: "say:Rotate it now", Label: "Rotate it now"}, {Value: "say:Wait a week", Label: "Wait a week"}}}
-	card := kernel.Task{ID: "t1", Kind: "human", IssueNumber: 7, Source: factoryd.SourceChat}
+	card := kernel.Task{ID: "t1", Kind: "human", IssueNumber: 7, Source: kernel.SourceChat}
 	face := func(q factoryd.HumanQuestion) factoryd.AskFace {
-		detail := factoryd.HumanAsk{Q: q, By: "sebastian", Asker: "agent", Via: factoryd.ViaChat}.Event(card).Detail
+		detail := factoryd.HumanAsk{Q: q, By: "sebastian", Asker: "agent", Via: kernel.ViaChat}.Event(card).Detail
 		return factoryd.FaceOf(factoryd.Case{Kind: factoryd.CaseHumanCard, Facts: detail}, factoryd.Facts{Card: card, Recommend: factoryd.RecommendationOf(detail)})
 	}
 	if got := face(q); got.Suggested != "" || got.Grounds != "" || got.SuggestedBy != "" || got.Story.View != "The project agent's view: Rotate it now, the old one expires Friday" {
 		t.Errorf("words alone suggest %q, by %q on %q, view %q; want no suggestion and the words as the writer's view", got.Suggested, got.SuggestedBy, got.Grounds, got.Story.View)
 	}
-	detail := factoryd.HumanAsk{Q: q, By: "sebastian", Asker: "agent", Via: factoryd.ViaChat}.Event(card).Detail
+	detail := factoryd.HumanAsk{Q: q, By: "sebastian", Asker: "agent", Via: kernel.ViaChat}.Event(card).Detail
 	delete(detail, "recommended_by")
 	if got := factoryd.FaceOf(factoryd.Case{Kind: factoryd.CaseHumanCard, Facts: detail}, factoryd.Facts{Card: card, Recommend: factoryd.RecommendationOf(detail)}); got.Story.View != "" || got.Grounds != "" {
 		t.Errorf("words no one signs show as %q, %q", got.Story.View, got.Grounds)
@@ -688,7 +688,7 @@ func TestASuggestionIsTheStoredPickAlone(t *testing.T) {
 	if got := face(q); got.Suggested != "" {
 		t.Errorf("a pick that is none of the choices suggests %q", got.Suggested)
 	}
-	if x := fixture(t, "source", factoryd.SourceRollFailed+"/"+facefixtures.Columns[0].Name); x.face.Suggested != "choice:"+factoryd.AnswerRetryRoll || x.face.SuggestedBy != "the roller" {
+	if x := fixture(t, "source", kernel.SourceRollFailed+"/"+facefixtures.Columns[0].Name); x.face.Suggested != "choice:"+factoryd.AnswerRetryRoll || x.face.SuggestedBy != "the roller" {
 		t.Errorf("the roll card suggests %q by %q, want the roll again by the roller", x.face.Suggested, x.face.SuggestedBy)
 	}
 }
@@ -1003,7 +1003,7 @@ func TestTheAsksWithManyAnswersNameNoPair(t *testing.T) {
 			t.Errorf("%s: the ask %q, want %q", kind, got, ask)
 		}
 	}
-	if got, ask := fixture(t, "source", factoryd.SourceChainStall+"/needs-you").face.Ask, "The deploy chain of sf/code stalled. How should it go on?"; got != ask {
+	if got, ask := fixture(t, "source", kernel.SourceChainStall+"/needs-you").face.Ask, "The deploy chain of sf/code stalled. How should it go on?"; got != ask {
 		t.Errorf("the chain's stall: the ask %q, want %q", got, ask)
 	}
 }

@@ -600,7 +600,7 @@ func (r *ladder) tripFacts(ctx context.Context, t kernel.Task, head, model strin
 			return err
 		}},
 		{"criteria", func() error {
-			if !IsPlanCard(t) {
+			if !kernel.IsPlanCard(t) {
 				return nil
 			}
 			rev, ok, err := r.store.PlanRevision(ctx, t.Parent, 0)
@@ -800,13 +800,13 @@ func (r *ladder) monthFacts(ctx context.Context, v policy.Version, t kernel.Task
 // agent time, read the same way: the one an agent time stop weighs.
 func (f *CaseFacts) eventFacts(events []kernel.Event) {
 	word := func(e kernel.Event, k string) string { s, _ := e.Detail[k].(string); return s }
-	pushed := func(e kernel.Event) bool { return e.Kind == EventSessionPushed }
+	pushed := func(e kernel.Event) bool { return e.Kind == kernel.EventSessionPushed }
 	f.Pushed = slices.ContainsFunc(events, pushed)
-	if i := slices.IndexFunc(events, func(e kernel.Event) bool { return e.Kind == EventGateHead }); i >= 0 && f.Head == "" {
+	if i := slices.IndexFunc(events, func(e kernel.Event) bool { return e.Kind == kernel.EventGateHead }); i >= 0 && f.Head == "" {
 		f.Head = word(events[i], "head")
 	}
 	if i := slices.IndexFunc(events, func(e kernel.Event) bool {
-		return e.Kind == EventModelReview && f.Head != "" && word(e, "commit") == f.Head
+		return e.Kind == kernel.EventModelReview && f.Head != "" && word(e, "commit") == f.Head
 	}); i >= 0 {
 		reviewed, _ := events[i].Detail["reviewed"].(bool)
 		f.ReviewApproved = reviewed && word(events[i], "verdict") == "approve"
@@ -816,7 +816,7 @@ func (f *CaseFacts) eventFacts(events []kernel.Event) {
 			sessions, _ := toInt(e.Detail["sessions"])
 			seconds, _ := toInt(e.Detail["agent_time_s"])
 			eur, _ := e.Detail["amount_eur"].(float64)
-			return (e.Kind == EventCardFunded || e.Kind == EventCardExtended) && e.Detail["pool"] == true &&
+			return (e.Kind == kernel.EventCardFunded || e.Kind == kernel.EventCardExtended) && e.Detail["pool"] == true &&
 				(seconds != 0 || !timeOnly && (sessions != 0 || eur != 0))
 		})
 	}
@@ -840,7 +840,7 @@ func drawFactsAt(events []kernel.Event, i int, pushed func(kernel.Event) bool) *
 	}
 	from, _ := toInt(events[i].Detail["from_sessions"])
 	d := &DrawFacts{At: events[i].At, Head: head, Checks: checks, FromSessions: from, Pushed: slices.ContainsFunc(events[:i], pushed),
-		Revised: slices.ContainsFunc(events[:i], func(e kernel.Event) bool { return e.Kind == EventPlanRevision })}
+		Revised: slices.ContainsFunc(events[:i], func(e kernel.Event) bool { return e.Kind == kernel.EventPlanRevision })}
 	switch ids := events[i].Detail["findings"].(type) {
 	case []string:
 		d.Findings = append([]string{}, ids...)
@@ -1041,7 +1041,7 @@ func (r *ladder) depFacts(ctx context.Context, id string) ([]DepFact, error) {
 				return nil, err
 			}
 			fact.Plan = dep.Track == policy.TrackPlan
-			started, err := r.store.TaskEventsOfKind(ctx, d.TaskID, EventTaskStatus, 1)
+			started, err := r.store.TaskEventsOfKind(ctx, d.TaskID, kernel.EventTaskStatus, 1)
 			if err != nil {
 				return nil, err
 			}
@@ -1060,11 +1060,11 @@ func (r *ladder) depFacts(ctx context.Context, id string) ([]DepFact, error) {
 			if err != nil {
 				return nil, err
 			}
-			if i := slices.IndexFunc(events, func(e kernel.Event) bool { return e.Kind == EventTaskEnded }); i >= 0 {
+			if i := slices.IndexFunc(events, func(e kernel.Event) bool { return e.Kind == kernel.EventTaskEnded }); i >= 0 {
 				why, _ := events[i].Detail["reason"].(string)
 				fact.Why = r.Scrub.String(why)
 			}
-			if i := slices.IndexFunc(events, func(e kernel.Event) bool { return e.Kind == EventCardCreated }); i >= 0 {
+			if i := slices.IndexFunc(events, func(e kernel.Event) bool { return e.Kind == kernel.EventCardCreated }); i >= 0 {
 				fact.RetryOf, _ = events[i].Detail["replaces"].(string)
 			}
 		}
@@ -1094,7 +1094,7 @@ func (r *ladder) depFactOf(ctx context.Context, id string) (DepFact, error) {
 	if err != nil {
 		return DepFact{}, err
 	}
-	if i := slices.IndexFunc(events, func(e kernel.Event) bool { return e.Kind == EventTaskEnded }); i >= 0 {
+	if i := slices.IndexFunc(events, func(e kernel.Event) bool { return e.Kind == kernel.EventTaskEnded }); i >= 0 {
 		why, _ := events[i].Detail["reason"].(string)
 		fact.Why = r.Scrub.String(why)
 	}
@@ -1172,7 +1172,7 @@ func fundFor(need, left float64) float64 {
 // undated ladder's never does — the card of the class the policy holds t
 // under, its own repository's first; "" when no freeze holds t.
 func (r *ladder) freezeCardOf(ctx context.Context, t kernel.Task, refused lineMark, read bool) (card, none string, err error) {
-	if t.Source == SourceFreezeCard {
+	if t.Source == kernel.SourceFreezeCard {
 		if !FreezeCardHolds(t) {
 			return "", freezeEnded(t), nil
 		}

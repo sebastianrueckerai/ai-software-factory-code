@@ -30,12 +30,12 @@ func (r *monthRig) closeComments(c kernel.Task) []string {
 // case it names, which the row's reason withdrew.
 func (r *monthRig) withdrawn(id, reason string, said kernel.Moments) {
 	r.t.Helper()
-	rows := events(r.t, r.s, id, factoryd.EventQuestionWithdrawn)
+	rows := events(r.t, r.s, id, kernel.EventQuestionWithdrawn)
 	if len(rows) != 1 {
 		r.t.Fatalf("card %s has %d question_withdrawn rows, want 1: %+v", id, len(rows), rows)
 	}
 	row := rows[0]
-	if row.Actor != factoryd.FactoryDecider || row.Via != factoryd.ViaFactoryd || row.Detail["reason"] != reason {
+	if row.Actor != kernel.FactoryDecider || row.Via != kernel.ViaFactoryd || row.Detail["reason"] != reason {
 		r.t.Fatalf("withdrawn row = %+v, want the factory's with reason %q", row, reason)
 	}
 	got := factoryd.MomentsOf(row.Detail)

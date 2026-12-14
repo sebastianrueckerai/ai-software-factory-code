@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -90,7 +91,7 @@ func TestAWakeReplyOpensNoCaseFromATimerWakeOrACaseWake(t *testing.T) {
 		{"a timer wake's plain text", factoryd.WakeTimer, "", "Nothing to do.", [][]string{{say("Nothing to do.")}}},
 		// the first call of a tool hands out its skill and runs nothing
 		{"a timer wake's ask row", factoryd.WakeTimer, factoryd.MessageAsk, "Keep the file or move the line?", [][]string{{call(1, "ask", asked)}, {call(2, "ask", asked)}}},
-		{"a case wake's plain text", factoryd.EventCaseClimbed, "", "All read.", [][]string{{say("All read.")}}},
+		{"a case wake's plain text", kernel.EventCaseClimbed, "", "All read.", [][]string{{say("All read.")}}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r, chat, g := newChatRig(t)

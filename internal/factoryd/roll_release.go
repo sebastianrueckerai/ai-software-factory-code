@@ -61,7 +61,7 @@ func HoldReason(groups []Group) string {
 
 // fixSources are the sources of the cards that fix production: one merged
 // while held asks a person at once.
-var fixSources = []string{SourceAlert, SourceMainFix, SourceChainRepair}
+var fixSources = []string{kernel.SourceAlert, kernel.SourceMainFix, kernel.SourceChainRepair}
 
 const releaseColumns = `repository, asks_at, held_since, asked_at, told_held, deploy_now`
 

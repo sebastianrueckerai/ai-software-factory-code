@@ -31,14 +31,14 @@ func rollRetryRig(t *testing.T) (*rig, *realAct, func() []string) {
 	q := factoryd.HumanQuestion{Ask: "3 rolls failed since the last one merged: main's newest images are not live. Retry the roll, park it or close it?",
 		Choices: []factoryd.QuestionChoice{{Value: factoryd.AnswerRetryRoll, Label: "Retry the roll"}, {Value: factoryd.AnswerPark, Label: "Park"}, {Value: factoryd.AnswerClose, Label: "Close"}}}
 	r := newRig(t)
-	card := kernel.Task{ID: "t-hq", Kind: "human", Status: "waiting-human", Source: factoryd.SourceRollFailed,
+	card := kernel.Task{ID: "t-hq", Kind: "human", Status: "waiting-human", Source: kernel.SourceRollFailed,
 		Repository: "sf/code", IssueNumber: 51, SHA: "abc1234", Objective: "needs you"}
 	r.tasks.tasks = []factoryd.BoardTask{{Task: card, Escalation: q.Ask, Question: &q}}
-	ra := newRealAct(t, "t-hq", 51, factoryd.SourceRollFailed, q, policy.AutonomyManual)
+	ra := newRealAct(t, "t-hq", 51, kernel.SourceRollFailed, q, policy.AutonomyManual)
 	ra.wire(r, "t-hq", false)
 	for i := int64(1); i <= 3; i++ {
 		id := fmt.Sprintf("t-r%d", i)
-		if err := ra.pg.CreateTask(context.Background(), kernel.Task{ID: id, Kind: "agent", Status: "failed", Source: factoryd.SourceRoll, Track: policy.TrackDirect, Repository: "sf/code", IssueNumber: 60 + i}); err != nil {
+		if err := ra.pg.CreateTask(context.Background(), kernel.Task{ID: id, Kind: "agent", Status: "failed", Source: kernel.SourceRoll, Track: policy.TrackDirect, Repository: "sf/code", IssueNumber: 60 + i}); err != nil {
 			t.Fatal(err)
 		}
 		if err := ra.pg.InsertRollRequest(context.Background(), factoryd.RollRequest{SHA: fmt.Sprintf("%040d", i), Repository: "sf/code", RunID: 40 + i, State: factoryd.RollFailed, TaskID: id}); err != nil {
@@ -151,11 +151,11 @@ func TestRetryTheRollWhileAPlanIsOpenSaysWhen(t *testing.T) {
 	if err := ra.pg.CreateTask(ctx, kernel.Task{ID: "t-plan", Kind: "agent", Status: "done", Repository: "sf/code", IssueNumber: 40, Track: policy.TrackPlan}); err != nil {
 		t.Fatal(err)
 	}
-	if err := ra.pg.CreateTask(ctx, kernel.Task{ID: "t-c1", Kind: "agent", Status: "merged", Source: factoryd.SourcePlan, Parent: "t-plan", PlanKey: "a", Track: policy.TrackDirect,
+	if err := ra.pg.CreateTask(ctx, kernel.Task{ID: "t-c1", Kind: "agent", Status: "merged", Source: kernel.SourcePlan, Parent: "t-plan", PlanKey: "a", Track: policy.TrackDirect,
 		Repository: "sf/code", IssueNumber: 41}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ra.pg.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: "t-c1", IssueNumber: 41, Kind: "pull_request_merged", Actor: "factory-merge", Via: factoryd.ViaFactoryd}); err != nil {
+	if _, err := ra.pg.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: "t-c1", IssueNumber: 41, Kind: "pull_request_merged", Actor: "factory-merge", Via: kernel.ViaFactoryd}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := runTool(t, r, "answer", "member", toolInput{TaskID: "t-hq", CaseID: ra.caseID, Action: factoryd.AnswerRetryRoll}); err != nil {

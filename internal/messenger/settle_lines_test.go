@@ -15,23 +15,23 @@ func TestAReasonLineNamesTheFactorysAnswerAndItsWithdrawal(t *testing.T) {
 		return factoryd.PokeSettle{Word: factoryd.SettleWord(kind), By: by, At: at, Event: kernel.Event{Kind: kind, Actor: by}}
 	}
 	const reason = "the month cap's count was reset at 07:30 UTC by sebastian"
-	withReason := settle(factoryd.EventQuestionWithdrawn, factoryd.FactoryDecider)
+	withReason := settle(kernel.EventQuestionWithdrawn, kernel.FactoryDecider)
 	withReason.Event.Detail = map[string]any{"reason": reason}
 	for _, c := range []struct {
 		s          factoryd.PokeSettle
 		lead, want string
 	}{
 		{withReason, "withdrawn: " + reason, "withdrawn: " + reason + " · 09:30"},
-		{settle(factoryd.EventCardClosed, factoryd.FactoryDecider), "withdrawn", "withdrawn · 09:30"},
-		{settle(factoryd.EventPlanClosed, factoryd.FactoryDecider), "withdrawn", "withdrawn · 09:30"},
-		{settle(factoryd.EventQuestionWithdrawn, factoryd.FactoryDecider), "withdrawn", "withdrawn · 09:30"},
-		{settle(factoryd.EventQuestionAnswered, factoryd.FactoryDecider), "answered by the factory", "answered by the factory · 09:30"},
-		{settle(factoryd.EventPlanQuestionAnswered, factoryd.FactoryDecider), "answered by the factory", "answered by the factory · 09:30"},
-		{settle(factoryd.EventTaskEnded, factoryd.FactoryDecider), "moved on", "moved on · 09:30"},
-		{settle(factoryd.EventCardClosed, "sebastian"), "answered by sebastian", "answered by sebastian · 09:30"},
-		{settle(factoryd.EventQuestionAnswered, factoryd.ChatUser), "answered by the factory agent", "answered by the factory agent · 09:30"},
-		{settle(factoryd.EventQuestionAnswered, factoryd.CheckinDecider), "answered by the check-in", "answered by the check-in · 09:30"},
-		{settle(factoryd.EventQuestionAnswered, factoryd.FinderPlanner), "answered by the planner", "answered by the planner · 09:30"},
+		{settle(kernel.EventCardClosed, kernel.FactoryDecider), "withdrawn", "withdrawn · 09:30"},
+		{settle(kernel.EventPlanClosed, kernel.FactoryDecider), "withdrawn", "withdrawn · 09:30"},
+		{settle(kernel.EventQuestionWithdrawn, kernel.FactoryDecider), "withdrawn", "withdrawn · 09:30"},
+		{settle(kernel.EventQuestionAnswered, kernel.FactoryDecider), "answered by the factory", "answered by the factory · 09:30"},
+		{settle(kernel.EventPlanQuestionAnswered, kernel.FactoryDecider), "answered by the factory", "answered by the factory · 09:30"},
+		{settle(kernel.EventTaskEnded, kernel.FactoryDecider), "moved on", "moved on · 09:30"},
+		{settle(kernel.EventCardClosed, "sebastian"), "answered by sebastian", "answered by sebastian · 09:30"},
+		{settle(kernel.EventQuestionAnswered, factoryd.ChatUser), "answered by the factory agent", "answered by the factory agent · 09:30"},
+		{settle(kernel.EventQuestionAnswered, kernel.CheckinDecider), "answered by the check-in", "answered by the check-in · 09:30"},
+		{settle(kernel.EventQuestionAnswered, factoryd.FinderPlanner), "answered by the planner", "answered by the planner · 09:30"},
 	} {
 		if got := factoryd.ReasonLead(c.s); got != c.lead {
 			t.Errorf("ReasonLead(%s by %s) = %q, want %q", c.s.Event.Kind, c.s.By, got, c.lead)
@@ -44,10 +44,10 @@ func TestAReasonLineNamesTheFactorysAnswerAndItsWithdrawal(t *testing.T) {
 
 func TestASettleWordFallsBackToMovedOn(t *testing.T) {
 	for kind, want := range map[string]string{
-		factoryd.EventMergeApproved:     "approved",
-		factoryd.EventQuestionWithdrawn: "withdrawn",
-		factoryd.EventApprovalRequested: "superseded",
-		factoryd.EventCardRetried:       "moved on",
+		kernel.EventMergeApproved:     "approved",
+		kernel.EventQuestionWithdrawn: "withdrawn",
+		kernel.EventApprovalRequested: "superseded",
+		kernel.EventCardRetried:       "moved on",
 	} {
 		if got := factoryd.SettleWord(kind); got != want {
 			t.Errorf("SettleWord(%s) = %q, want %q", kind, got, want)
@@ -144,8 +144,8 @@ func TestOnlyAHumansTypedWordsOrOwnPressAnswerARow(t *testing.T) {
 
 func TestAskOrAnswerNamesTheEventsThatToldWhetherACardAsks(t *testing.T) {
 	for kind, want := range map[string]bool{
-		factoryd.EventQuestionAsked: true, factoryd.EventQuestionAnswered: true, factoryd.EventCardClosed: true,
-		factoryd.EventPlanClosed: true, factoryd.EventTaskEnded: false, factoryd.EventCardRetried: false,
+		kernel.EventQuestionAsked: true, kernel.EventQuestionAnswered: true, kernel.EventCardClosed: true,
+		kernel.EventPlanClosed: true, kernel.EventTaskEnded: false, kernel.EventCardRetried: false,
 	} {
 		if got := factoryd.AskOrAnswer(kind); got != want {
 			t.Errorf("AskOrAnswer(%s) = %v, want %v", kind, got, want)

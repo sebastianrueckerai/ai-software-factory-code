@@ -48,7 +48,7 @@ func TestGateCompanionReadsThePinsLiveAndRecordsAReadsCause(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.pg.CreateTask(t.Context(), kernel.Task{ID: "t-plan", Kind: "agent", Track: policy.TrackPlan, Status: "planned", Repository: repoFull, IssueNumber: 7, Source: factoryd.SourceChat, BudgetEUR: 5}); err != nil {
+	if err := r.pg.CreateTask(t.Context(), kernel.Task{ID: "t-plan", Kind: "agent", Track: policy.TrackPlan, Status: "planned", Repository: repoFull, IssueNumber: 7, Source: kernel.SourceChat, BudgetEUR: 5}); err != nil {
 		t.Fatal(err)
 	}
 	rev, err := r.pg.AddPlanRevision(t.Context(), "t-plan", b, "sha1")
@@ -56,7 +56,7 @@ func TestGateCompanionReadsThePinsLiveAndRecordsAReadsCause(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := r.pg.CreateTask(t.Context(), kernel.Task{ID: "t-card", Kind: "agent", Track: "direct", Status: "running", Repository: repoFull,
-		Parent: "t-plan", Source: factoryd.SourcePlan, PlanKey: "foundation", PlanRevision: rev, IssueNumber: 8, BudgetEUR: 5}); err != nil {
+		Parent: "t-plan", Source: kernel.SourcePlan, PlanKey: "foundation", PlanRevision: rev, IssueNumber: 8, BudgetEUR: 5}); err != nil {
 		t.Fatal(err)
 	}
 	cs, err := run[[]factoryd.CompanionGate](t, r, factoryd.ActivityGateCompanion, "t-card")
@@ -96,7 +96,7 @@ func TestGateCompanionReadsThePinsLiveAndRecordsAReadsCause(t *testing.T) {
 	}
 	// a successor carries its key's card's pins
 	if err := r.pg.CreateTask(t.Context(), kernel.Task{ID: "t-succ", Kind: "agent", Track: "direct", Status: "running", Repository: repoFull,
-		Parent: "t-plan", Source: factoryd.SourceSuccessor, PlanKey: "foundation", PlanRevision: rev, IssueNumber: 10, BudgetEUR: 5}); err != nil {
+		Parent: "t-plan", Source: kernel.SourceSuccessor, PlanKey: "foundation", PlanRevision: rev, IssueNumber: 10, BudgetEUR: 5}); err != nil {
 		t.Fatal(err)
 	}
 	if cs, err = run[[]factoryd.CompanionGate](t, r, factoryd.ActivityGateCompanion, "t-succ"); err != nil {

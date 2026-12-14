@@ -141,7 +141,7 @@ func startedBecause(all []sessionRef, s sessionRef, steps []map[string]any, even
 		case "plan_refused", "plan_invalid":
 			reason = "factoryd's findings on the plan"
 		case factoryd.StepEvent:
-			if m["event"] == factoryd.EventCardCreated && textAt(m, "replaces") != "" {
+			if m["event"] == kernel.EventCardCreated && textAt(m, "replaces") != "" {
 				reason = "a retry"
 			}
 		}
@@ -150,11 +150,11 @@ func startedBecause(all []sessionRef, s sessionRef, steps []map[string]any, even
 	for _, e := range events {
 		reason := ""
 		switch e.Kind {
-		case factoryd.EventQuestionAnswered, factoryd.EventPlanQuestionAnswered:
+		case kernel.EventQuestionAnswered, kernel.EventPlanQuestionAnswered:
 			reason = "the human's answer (" + e.Actor + ")"
-		case factoryd.EventSessionGranted:
+		case kernel.EventSessionGranted:
 			reason = "a granted session (" + e.Actor + ")"
-		case factoryd.EventMergeDenied, factoryd.EventPlanChangesRequested:
+		case kernel.EventMergeDenied, kernel.EventPlanChangesRequested:
 			reason = "a change request"
 		}
 		take(e.At, reason)
@@ -205,7 +205,7 @@ func sessionAt(all []sessionRef, n int) sessionRef {
 // is refused unread: it holds the plan's blind proofs, and every
 // transcript read of the console comes here.
 func (t *turn) transcript(k kernel.Task, s sessionRef) ([]byte, error) {
-	if k.Source == factoryd.SourceProver {
+	if k.Source == kernel.SourceProver {
 		return nil, refuse(http.StatusForbidden, fmt.Sprintf("Task %s is plan %s's prover: its sessions hold the plan's blind proofs, which no read outside the prover shows.", k.ID, k.Parent))
 	}
 	body, err := t.c.cfg.Timelines.Get(t.r.Context(), "sessions/"+k.ID+"/"+s.ID+".jsonl")

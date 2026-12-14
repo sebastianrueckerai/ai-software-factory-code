@@ -14,22 +14,10 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
-// SourceRoutine is the source of a card a routine's run files.
-const SourceRoutine = "routine"
-
-// SourceBump is the source of the card a run of a routine of pass update
-// files with the bump's pull request (bumpPass): a factory pull request's
-// card, which no session works on.
-const SourceBump = "bump"
-
-// SourceAdapt is the source of the card a run of a routine of pass update
-// files for a group a trial dropped: an ordinary card, whose branch holds
-// the group's move and whose session adapts the code to it. The push rules
-// keep its session off the pin files (RefusePinChange).
-const SourceAdapt = "adapt"
-
 // RoutineSource tells a card a routine's run filed, of either source.
-func RoutineSource(source string) bool { return source == SourceRoutine || source == SourceBump }
+func RoutineSource(source string) bool {
+	return source == kernel.SourceRoutine || source == kernel.SourceBump
+}
 
 // TriggerRunNow is the trigger of a member's Run now, the one run that
 // leaves a pending Skip once for the run it was set for.
@@ -365,7 +353,7 @@ func (s *routinesStore) SetBumpLoopRun(ctx context.Context, project, routine str
 // its card did.
 func (s *routinesStore) BumpRunsInFlight(ctx context.Context) ([]RoutineRun, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+routineRunColumns+` FROM routine_runs r WHERE ended IS NULL AND task_id <> ''
-		AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = r.task_id AND t.source = $1) ORDER BY project, routine, run`, SourceBump)
+		AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = r.task_id AND t.source = $1) ORDER BY project, routine, run`, kernel.SourceBump)
 	if err != nil {
 		return nil, err
 	}
@@ -390,7 +378,7 @@ func (s *routinesStore) BumpRunsInFlight(ctx context.Context) ([]RoutineRun, err
 func (s *routinesStore) OpenRoutineRun(ctx context.Context, project, routine string, before int) (RoutineRun, kernel.Task, bool, error) {
 	run, err := scanRoutineRun(s.db.QueryRowContext(ctx, `SELECT `+routineRunColumns+` FROM routine_runs r WHERE project = $1 AND routine = $2 AND run < $3
 		AND ended IS NULL AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = r.task_id AND (t.source = $4 OR t.status <> ALL($5)))
-		ORDER BY run DESC LIMIT 1`, project, routine, before, SourceBump, FinalStatuses).Scan)
+		ORDER BY run DESC LIMIT 1`, project, routine, before, kernel.SourceBump, FinalStatuses).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return RoutineRun{}, kernel.Task{}, false, nil
 	}
@@ -439,7 +427,7 @@ func (s *routinesStore) CountRoutineMerges(ctx context.Context, through int64, m
 // pass and ends on the short one.
 func (s *routinesStore) MergedEvents(ctx context.Context, after int64, limit int) ([]kernel.Event, error) {
 	return s.events(ctx, `SELECT `+eventColumns+` FROM events WHERE id > $1 AND kind = $2 ORDER BY id LIMIT $3`,
-		after, EventPullRequestMerged, limit)
+		after, kernel.EventPullRequestMerged, limit)
 }
 
 // RoutineRunStore is what a routine's run reads and writes besides the

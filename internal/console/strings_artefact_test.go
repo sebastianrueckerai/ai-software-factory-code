@@ -257,11 +257,11 @@ func galleryTexts(t *testing.T, e galleryEntry) []shownText {
 }
 
 // sourceFiles are the files a face's text comes from: the console's
-// templates and the Go files of the console, factoryd and the policy.
+// templates and the Go files of every internal package.
 func sourceFiles(t *testing.T) map[string]string {
 	t.Helper()
 	out := map[string]string{}
-	for _, glob := range []string{"templates/*.html", "*.go", "../factoryd/*.go", "../policy/*.go"} {
+	for _, glob := range []string{"templates/*.html", "*.go", "../*/*.go"} {
 		names, err := filepath.Glob(glob)
 		if err != nil {
 			t.Fatal(err)

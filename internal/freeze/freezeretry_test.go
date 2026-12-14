@@ -89,7 +89,7 @@ func TestARetryPressClosesBothRepositorysCardsThenWakesTheFrozenCards(t *testing
 		return nil
 	}
 
-	if err := r.sw.RetryFreeze(context.Background(), a.ID, "sebastian", factoryd.ViaButton); err != nil {
+	if err := r.sw.RetryFreeze(context.Background(), a.ID, "sebastian", kernel.ViaButton); err != nil {
 		t.Fatalf("the press: %v", err)
 	}
 	if got := r.woken(); !slices.Equal(got, []string{"t1", "t2", "t5"}) {
@@ -107,8 +107,8 @@ func TestARetryPressClosesBothRepositorysCardsThenWakesTheFrozenCards(t *testing
 	if got := resumeRows(t, r.rig); !slices.Equal(got, []string{"sf/acme/" + a.ID}) {
 		t.Fatalf("class_resumed rows %q, want the gateway's one on the pressing card of sf/acme", got)
 	}
-	rows := events(t, r.s, a.ID, factoryd.EventFreezeRetried)
-	if len(rows) != 1 || rows[0].Actor != "sebastian" || rows[0].Via != factoryd.ViaButton || rows[0].Detail["class"] != "big" ||
+	rows := events(t, r.s, a.ID, kernel.EventFreezeRetried)
+	if len(rows) != 1 || rows[0].Actor != "sebastian" || rows[0].Via != kernel.ViaButton || rows[0].Detail["class"] != "big" ||
 		rows[0].Detail["closed"] != float64(2) || rows[0].Detail["woken"] != float64(3) || rows[0].Detail["frozen"] != float64(3) {
 		t.Fatalf("the press's rows = %+v, want who, how, class big, 2 closed, 3 of 3 woken", rows)
 	}
@@ -122,7 +122,7 @@ func TestARetryPressClosesBothRepositorysCardsThenWakesTheFrozenCards(t *testing
 	// a class with an open card, no hold armed and no frozen card: the press closes that card alone
 	premium := r.neighbour("fc-premium", "sf/acme", "premium")
 	before := len(r.woken())
-	if err := r.sw.RetryFreeze(context.Background(), premium.ID, "sebastian", factoryd.ViaChat); err != nil {
+	if err := r.sw.RetryFreeze(context.Background(), premium.ID, "sebastian", kernel.ViaChat); err != nil {
 		t.Fatalf("the empty press: %v", err)
 	}
 	if got := resumeRows(t, r.rig); len(got) != 2 || got[1] != "sf/acme/"+premium.ID || r.card(premium.ID).Status != "done" || len(r.woken()) != before {
@@ -156,14 +156,14 @@ func TestARetryPressThatIsRefusedMovesNothingAndNamesWhatFits(t *testing.T) {
 
 	t.Run("a work card, a missing card and a done card", func(t *testing.T) {
 		r, card := frozenRig(t)
-		noFreeze(t, r.sw.RetryFreeze(ctx, "t1", "sebastian", factoryd.ViaButton),
+		noFreeze(t, r.sw.RetryFreeze(ctx, "t1", "sebastian", kernel.ViaButton),
 			"t1 is no freeze card: the retry switch ends a provider freeze from the class's open freeze card, and Retry files a failed card again")
-		noFreeze(t, r.sw.RetryFreeze(ctx, "nobody", "sebastian", factoryd.ViaButton),
+		noFreeze(t, r.sw.RetryFreeze(ctx, "nobody", "sebastian", kernel.ViaButton),
 			"no card nobody stands: the retry switch ends a provider freeze from the class's open freeze card")
-		if err := r.sw.RetryFreeze(ctx, card.ID, "sebastian", factoryd.ViaButton); err != nil {
+		if err := r.sw.RetryFreeze(ctx, card.ID, "sebastian", kernel.ViaButton); err != nil {
 			t.Fatalf("the press: %v", err)
 		}
-		noFreeze(t, r.sw.RetryFreeze(ctx, card.ID, "sebastian", factoryd.ViaButton),
+		noFreeze(t, r.sw.RetryFreeze(ctx, card.ID, "sebastian", kernel.ViaButton),
 			fmt.Sprintf("the freeze of #%d ended, the card is done: nothing waits for a retry, and a new limit on the class opens a freeze card again", card.IssueNumber))
 	})
 
@@ -174,7 +174,7 @@ func TestARetryPressThatIsRefusedMovesNothingAndNamesWhatFits(t *testing.T) {
 		r.check()
 		closesAt := r.now.Add(5 * time.Minute).UTC().Format(time.RFC3339)
 		want := fmt.Sprintf("the big class resumed on its own and #%d closes itself at %s: nothing waits for a retry, its frozen cards wake once the class has run for five minutes, and a new limit opens a freeze card again", card.IssueNumber, closesAt)
-		noFreeze(t, r.sw.RetryFreeze(ctx, card.ID, "sebastian", factoryd.ViaButton), want)
+		noFreeze(t, r.sw.RetryFreeze(ctx, card.ID, "sebastian", kernel.ViaButton), want)
 		if len(resumeRows(t, r.rig)) != 1 || len(r.woken()) != 0 {
 			t.Fatalf("the refused press moved something: rows %q, woken %q", resumeRows(t, r.rig), r.woken())
 		}
@@ -183,11 +183,11 @@ func TestARetryPressThatIsRefusedMovesNothingAndNamesWhatFits(t *testing.T) {
 	t.Run("a store that cannot read", func(t *testing.T) {
 		r, card := frozenRig(t)
 		r.fail("Task", 1)
-		if err := r.sw.RetryFreeze(ctx, card.ID, "sebastian", factoryd.ViaButton); !errors.Is(err, errInjected) || !strings.HasPrefix(err.Error(), "read card "+card.ID+": ") {
+		if err := r.sw.RetryFreeze(ctx, card.ID, "sebastian", kernel.ViaButton); !errors.Is(err, errInjected) || !strings.HasPrefix(err.Error(), "read card "+card.ID+": ") {
 			t.Fatalf("a press with an unreadable card = %v, want the read error", err)
 		}
 		r.fail("ListFrozenCards", 1)
-		if err := r.sw.RetryFreeze(ctx, card.ID, "sebastian", factoryd.ViaButton); !errors.Is(err, errInjected) || !strings.HasPrefix(err.Error(), "list the big class's frozen cards: ") {
+		if err := r.sw.RetryFreeze(ctx, card.ID, "sebastian", kernel.ViaButton); !errors.Is(err, errInjected) || !strings.HasPrefix(err.Error(), "list the big class's frozen cards: ") {
 			t.Fatalf("a press with unreadable frozen cards = %v, want the list error", err)
 		}
 		if got := resumeRows(t, r.rig); len(got) != 0 || r.card(card.ID).Status != "waiting-human" || len(r.woken()) != 0 {
@@ -198,7 +198,7 @@ func TestARetryPressThatIsRefusedMovesNothingAndNamesWhatFits(t *testing.T) {
 	t.Run("a watcher with no Signal", func(t *testing.T) {
 		r, card := frozenRig(t)
 		r.w.Signal = nil
-		if err := r.sw.RetryFreeze(ctx, card.ID, "sebastian", factoryd.ViaButton); err == nil || !strings.Contains(err.Error(), "no Signal") {
+		if err := r.sw.RetryFreeze(ctx, card.ID, "sebastian", kernel.ViaButton); err == nil || !strings.Contains(err.Error(), "no Signal") {
 			t.Fatalf("a press without Signal = %v, want the no-Signal refusal", err)
 		}
 		if got := resumeRows(t, r.rig); len(got) != 0 || r.card(card.ID).Status != "waiting-human" {
@@ -211,13 +211,13 @@ func TestARetryPressThatIsRefusedMovesNothingAndNamesWhatFits(t *testing.T) {
 		sandbox := *r.sw
 		sandbox.Token = "sandbox-t1"
 		var status *factoryd.StatusError
-		if err := sandbox.RetryFreeze(ctx, card.ID, "sebastian", factoryd.ViaButton); !errors.As(err, &status) || status.Code != http.StatusUnauthorized ||
+		if err := sandbox.RetryFreeze(ctx, card.ID, "sebastian", kernel.ViaButton); !errors.As(err, &status) || status.Code != http.StatusUnauthorized ||
 			!strings.HasPrefix(err.Error(), "end the big class's freeze: ") {
 			t.Fatalf("the press without the factoryd token = %v, want the door's 401", err)
 		}
 		gone := *r.sw
 		gone.GatewayURL = "http://127.0.0.1:1"
-		if err := gone.RetryFreeze(ctx, card.ID, "sebastian", factoryd.ViaButton); err == nil || !strings.HasPrefix(err.Error(), "end the big class's freeze: ") {
+		if err := gone.RetryFreeze(ctx, card.ID, "sebastian", kernel.ViaButton); err == nil || !strings.HasPrefix(err.Error(), "end the big class's freeze: ") {
 			t.Fatalf("the press with no gateway = %v, want the end-the-freeze error", err)
 		}
 		if got := resumeRows(t, r.rig); len(got) != 0 || len(r.woken()) != 0 || r.card(card.ID).Status != "waiting-human" {
@@ -247,7 +247,7 @@ func TestAPressWhoseWakesOrClosesFailFinishesAndReportsThem(t *testing.T) {
 	}
 	// the store refuses the first close, the first repository's
 	r.fail("EndFreezeCard", 1)
-	err := r.sw.RetryFreeze(context.Background(), a.ID, "sebastian", factoryd.ViaButton)
+	err := r.sw.RetryFreeze(context.Background(), a.ID, "sebastian", kernel.ViaButton)
 	var partial *factoryd.PartialPressError
 	if !errors.As(err, &partial) || !errors.Is(err, wakeErr) || !errors.Is(err, errInjected) ||
 		!strings.HasPrefix(err.Error(), "the freeze ended, but ") ||
@@ -260,7 +260,7 @@ func TestAPressWhoseWakesOrClosesFailFinishesAndReportsThem(t *testing.T) {
 	if got := []string{r.card(a.ID).Status, r.card(o.ID).Status}; !(got[0] == "done" && got[1] == "waiting-human") && !(got[0] == "waiting-human" && got[1] == "done") {
 		t.Errorf("cards %q, want the failed close left waiting and the other closed", got)
 	}
-	rows := events(t, r.s, a.ID, factoryd.EventFreezeRetried)
+	rows := events(t, r.s, a.ID, kernel.EventFreezeRetried)
 	if len(rows) != 1 || rows[0].Detail["closed"] != float64(1) || rows[0].Detail["woken"] != float64(1) || rows[0].Detail["frozen"] != float64(2) {
 		t.Fatalf("the press's rows = %+v, want 1 closed, 1 of 2 woken", rows)
 	}
@@ -276,7 +276,7 @@ func TestAPressWhoseOpenCardsCannotBeListedStillWakesTheFrozenCards(t *testing.T
 	r.check()
 	card := r.cardOf("sf/acme", "big")
 	r.fail("FreezeCards", 1)
-	err := r.sw.RetryFreeze(context.Background(), card.ID, "sebastian", factoryd.ViaButton)
+	err := r.sw.RetryFreeze(context.Background(), card.ID, "sebastian", kernel.ViaButton)
 	var partial *factoryd.PartialPressError
 	if !errors.As(err, &partial) || !errors.Is(err, errInjected) || !strings.Contains(err.Error(), "list the big class's freeze cards") {
 		t.Fatalf("the press = %v, want the partial press naming the list", err)
@@ -327,7 +327,7 @@ func TestAPressRunsOnWhenItsCallerLeavesAfterTheHoldClears(t *testing.T) {
 		return nil
 	}
 	sw := &factoryd.RetrySwitch{Freeze: r.w, GatewayURL: r.gw.URL, Token: gatewayToken, HTTP: &http.Client{Transport: cancelAfterClear{http.DefaultTransport, cancel}}}
-	if err := sw.RetryFreeze(ctx, a.ID, "sebastian", factoryd.ViaButton); err != nil {
+	if err := sw.RetryFreeze(ctx, a.ID, "sebastian", kernel.ViaButton); err != nil {
 		t.Fatalf("the press whose caller left after the clear = %v, want it run to its end", err)
 	}
 	for _, c := range []kernel.Task{a, o} {

@@ -20,10 +20,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
-// SourceFreezeCard is the source of the human-lane card the freeze watcher
-// files for a frozen model class.
-const SourceFreezeCard = "provider_freeze"
-
 // freezeResumeHold is how long a card whose class resumed on its own stays
 // open, the held time on its face, before it closes itself.
 const freezeResumeHold = 5 * time.Minute
@@ -110,7 +106,7 @@ func beforeReset(at time.Time, reset string) bool {
 // stands: open, and its face not the self-resume's, whose close is pending.
 // Only such a card takes the retry press.
 func FreezeCardHolds(t kernel.Task) bool {
-	return t.Source == SourceFreezeCard && t.Status == "waiting-human" && !strings.Contains(t.Objective, freezeResumedSentence)
+	return t.Source == kernel.SourceFreezeCard && t.Status == "waiting-human" && !strings.Contains(t.Objective, freezeResumedSentence)
 }
 
 // freezeSpokeLead opens the sentence a freeze card says once its freeze
@@ -290,11 +286,6 @@ const IntakeFactoryReopened = "factory_reopened"
 // freezeOwedSplit parts the two comments of an owed reopen's body.
 const freezeOwedSplit = "\n\x1f\n"
 
-// EventClassWoken is the watcher's record, on the events table, that it
-// woke a class's frozen cards for the class_resumed row its detail names
-// (resumed, the row's id).
-const EventClassWoken = "class_woken"
-
 // freezeClass is a pass's view of one class's card in one repository.
 type freezeClass struct {
 	repo      string
@@ -377,7 +368,7 @@ func (w *FreezeCard) Check(ctx context.Context) error {
 		}
 		if t, ok, err := w.Store.Task(ctx, ev.TaskID); err != nil {
 			return err
-		} else if ok && t.Source == SourceFreezeCard {
+		} else if ok && t.Source == kernel.SourceFreezeCard {
 			w.pressed[ev.Class] = ev.ID
 		}
 	}
@@ -889,7 +880,7 @@ func (w *FreezeCard) giveUp(ctx context.Context, st *freezeClass, cause error) (
 			return "", err
 		}
 		if moved {
-			w.Timeline.RecordRow(ctx, t.ID, EventFreezeIssueRefused, FactoryDecider, ViaFactoryd, map[string]any{"class": st.class, "issue": st.issue, "error": why})
+			w.Timeline.RecordRow(ctx, t.ID, kernel.EventFreezeIssueRefused, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"class": st.class, "issue": st.issue, "error": why})
 		}
 	}
 	delete(w.classes, st.repo+"/"+st.class)
@@ -928,7 +919,7 @@ func countHumanEnd(ctx context.Context, m *telemetry.Metrics, store interface {
 	taskReader
 	IntakeEvents(context.Context, string) ([]IntakeEvent, error)
 }, t kernel.Task, final string) {
-	if t.Source == SourceFreezeCard {
+	if t.Source == kernel.SourceFreezeCard {
 		events, err := store.IntakeEvents(ctx, t.ID)
 		if err != nil {
 			log.Printf("metrics: the earlier ends of freeze card %s: %v", t.ID, err)
@@ -1567,7 +1558,7 @@ func FreezeQuestion(ev FreezeEvent, count int, now, since time.Time) HumanQuesti
 // freezeQuestion is the freeze card of class as it asks, body its face,
 // which names the instants said.
 func freezeQuestion(class, body string, said kernel.Moments) HumanQuestion {
-	b := SourceBriefs[SourceFreezeCard](BriefFacts{Name: class})
+	b := SourceBriefs[kernel.SourceFreezeCard](BriefFacts{Name: class})
 	return HumanQuestion{Ask: b.Title, Why: b.Why, Info: body, Choices: choices(ActRetry+"/"+variantThaw, ActClose+"/"+variantNoted, KeyPark),
 		Happened: "The model provider refused a call of the " + class + " model class and named when its limit resets.",
 		Waits:    "The cards of the class wait until the limit resets.", Moments: said}
@@ -1575,7 +1566,7 @@ func freezeQuestion(class, body string, said kernel.Moments) HumanQuestion {
 
 // freezeAsk is the freeze card's ask q as the factory puts it.
 func freezeAsk(q HumanQuestion) HumanAsk {
-	return HumanAsk{Q: q, By: "factoryd", Asker: SourceFreezeCard, Via: ViaFactoryd}
+	return HumanAsk{Q: q, By: "factoryd", Asker: kernel.SourceFreezeCard, Via: kernel.ViaFactoryd}
 }
 
 // cardsWait words how many cards a class's hold freezes: "1 card of the
@@ -1613,12 +1604,12 @@ func (w *FreezeCard) file(ctx context.Context, st *freezeClass, ev FreezeEvent, 
 	}
 	title := freezeCardTitle(st.class)
 	t := kernel.Task{ID: kernel.NewTaskID(), RiskClass: "standard", Repository: ev.Repository,
-		Source: SourceFreezeCard, Author: w.Forgejo.BotUser, Objective: title + "\n\n" + q.Info}
+		Source: kernel.SourceFreezeCard, Author: w.Forgejo.BotUser, Objective: title + "\n\n" + q.Info}
 	got, _, err := FileHumanCard(ctx, w.Store, w.Forgejo, repo, BriefText{Title: q.Ask, Why: q.Why, Body: q.Info}, []string{"human"}, t, freezeAsk(q))
 	if err != nil {
 		return kernel.Task{}, err
 	}
-	w.Timeline.recordEvent(ctx, got.ID, EventCardCreated, map[string]any{"by": cmp.Or(got.Author, w.Forgejo.BotUser), "issue": got.IssueNumber})
+	w.Timeline.recordEvent(ctx, got.ID, kernel.EventCardCreated, map[string]any{"by": cmp.Or(got.Author, w.Forgejo.BotUser), "issue": got.IssueNumber})
 	return got, nil
 }
 
@@ -1698,7 +1689,7 @@ func (s *freezeStore) ListFrozenCards(ctx context.Context, class string) ([]kern
 // FreezeCards lists the freeze cards (source provider_freeze) in status,
 // every repository's, in id order.
 func (s *freezeStore) FreezeCards(ctx context.Context, status string) ([]kernel.Task, error) {
-	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks WHERE source = $1 AND status = $2 ORDER BY id`, SourceFreezeCard, status)
+	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks WHERE source = $1 AND status = $2 ORDER BY id`, kernel.SourceFreezeCard, status)
 }
 
 // EndFreezeCard ends waiting freeze card t in one transaction: the row
@@ -1715,13 +1706,13 @@ func (s *freezeStore) EndFreezeCard(ctx context.Context, t kernel.Task, face, co
 	defer func() { _ = tx.Rollback() }()
 	events, moved, err := changeStatusOn(ctx, tx, transitionSet+`, objective = CASE WHEN $4::text = '' THEN objective ELSE $4::text END,
 		moments = CASE WHEN $4::text = '' THEN moments ELSE $6::jsonb END`,
-		transitionWhere+` AND source = $5`, t.ID, "done", []string{"waiting-human"}, face, SourceFreezeCard, momentsJSON(said.In(face)))
+		transitionWhere+` AND source = $5`, t.ID, "done", []string{"waiting-human"}, face, kernel.SourceFreezeCard, momentsJSON(said.In(face)))
 	if err != nil || !moved {
 		return false, err
 	}
 	if comment != "" {
 		res, err := tx.ExecContext(ctx, `INSERT INTO intake_events (task_id, kind, author, body, comment_id)
-			VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`, t.ID, IntakeFactoryClosed, FactoryDecider, comment, t.IssueNumber)
+			VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`, t.ID, IntakeFactoryClosed, kernel.FactoryDecider, comment, t.IssueNumber)
 		if err != nil {
 			return false, err
 		}
@@ -1754,7 +1745,7 @@ func (s *freezeStore) ReopenFreezeCard(ctx context.Context, t kernel.Task, face,
 	}
 	defer func() { _ = tx.Rollback() }()
 	events, moved, err := changeStatusOn(ctx, tx, transitionSet+`, objective = $4, moments = $6::jsonb`,
-		transitionWhere+` AND source = $5`, t.ID, "waiting-human", []string{"done"}, face, SourceFreezeCard, momentsJSON(ask.Q.Moments.In(face)))
+		transitionWhere+` AND source = $5`, t.ID, "waiting-human", []string{"done"}, face, kernel.SourceFreezeCard, momentsJSON(ask.Q.Moments.In(face)))
 	if err != nil {
 		return "", err
 	}
@@ -1773,7 +1764,7 @@ func (s *freezeStore) ReopenFreezeCard(ctx context.Context, t kernel.Task, face,
 		VALUES ($1, $2, $3, COALESCE((SELECT c.body || $7::text FROM intake_events c
 			WHERE c.task_id = $1 AND c.kind = $6 AND c.comment_id = $5 AND c.confirmed_at IS NULL AND c.body <> ''), '') || $4::text, $5)
 		RETURNING body`,
-		t.ID, IntakeFactoryReopened, FactoryDecider, comment, t.IssueNumber, IntakeFactoryClosed, freezeOwedSplit).Scan(&owed); err != nil {
+		t.ID, IntakeFactoryReopened, kernel.FactoryDecider, comment, t.IssueNumber, IntakeFactoryClosed, freezeOwedSplit).Scan(&owed); err != nil {
 		return "", err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE intake_events SET comment_id = 0, confirmed_at = COALESCE(confirmed_at, now())
@@ -1802,11 +1793,11 @@ func (s *freezeStore) FaceFreezeCard(ctx context.Context, taskID, face, info str
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	res, err := tx.ExecContext(ctx, sourceFaceSQL, taskID, face, SourceFreezeCard, momentsJSON(said.In(face)))
+	res, err := tx.ExecContext(ctx, sourceFaceSQL, taskID, face, kernel.SourceFreezeCard, momentsJSON(said.In(face)))
 	if err := oneRow(res, err, "freeze card "+taskID); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, askInfoSQL, taskID, info, EventQuestionAsked, SourceFreezeCard, momentsJSON(said.In(info))); err != nil {
+	if _, err := tx.ExecContext(ctx, askInfoSQL, taskID, info, kernel.EventQuestionAsked, kernel.SourceFreezeCard, momentsJSON(said.In(info))); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -1820,7 +1811,7 @@ func (s *freezeStore) AskFreezeCard(ctx context.Context, t kernel.Task, face str
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	res, err := tx.ExecContext(ctx, sourceFaceSQL, t.ID, face, SourceFreezeCard, momentsJSON(ask.Q.Moments.In(face)))
+	res, err := tx.ExecContext(ctx, sourceFaceSQL, t.ID, face, kernel.SourceFreezeCard, momentsJSON(ask.Q.Moments.In(face)))
 	if err := oneRow(res, err, "freeze card "+t.ID); err != nil {
 		return err
 	}
@@ -1850,7 +1841,7 @@ func (s *freezeStore) UnconfirmedFreezeCloses(ctx context.Context, olderThan tim
 	rows, err := s.db.QueryContext(ctx, `SELECT `+intakeColumns+` FROM intake_events
 		WHERE kind = $1 AND comment_id <> 0 AND confirmed_at IS NULL AND created_at < now() - $2 * interval '1 second'
 		  AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = intake_events.task_id AND t.source = $3)
-		ORDER BY id`, IntakeFactoryClosed, olderThan.Seconds(), SourceFreezeCard)
+		ORDER BY id`, IntakeFactoryClosed, olderThan.Seconds(), kernel.SourceFreezeCard)
 	return scanIntakeEvents(rows, err)
 }
 
@@ -1871,7 +1862,7 @@ func (s *freezeStore) HeldResumes(ctx context.Context) ([]FreezeEvent, error) {
 func (s *freezeStore) RecordFreezeWake(ctx context.Context, resumed FreezeEvent) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO events (repository, kind, actor, via, detail)
 		VALUES ($1, $2, $3, $4, jsonb_build_object('class', $5::text, 'resumed', $6::text))`,
-		resumed.Repository, EventClassWoken, FactoryDecider, ViaFactoryd, resumed.Class, strconv.FormatInt(resumed.ID, 10))
+		resumed.Repository, kernel.EventClassWoken, kernel.FactoryDecider, kernel.ViaFactoryd, resumed.Class, strconv.FormatInt(resumed.ID, 10))
 	return err
 }
 

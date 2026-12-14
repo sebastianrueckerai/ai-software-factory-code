@@ -185,7 +185,7 @@ func recutRig(t *testing.T, fj *recutForgejo) (*factoryd.Runner, *factoryd.PGSto
 	if _, err := store.AddPlanRevision(ctx, "p", b, "sha-1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.CreateTask(ctx, kernel.Task{ID: "t-rc", Kind: "agent", Track: policy.TrackDirect, Source: factoryd.SourcePlan,
+	if err := store.CreateTask(ctx, kernel.Task{ID: "t-rc", Kind: "agent", Track: policy.TrackDirect, Source: kernel.SourcePlan,
 		Parent: "p", Repository: "demo-app/demo-app", PlanKey: "integration", PlanRevision: 1, IssueNumber: 11,
 		Status: "in-review", PRNumber: 12, SHA: "c7", BudgetEUR: 3}); err != nil {
 		t.Fatal(err)

@@ -107,7 +107,7 @@ func TestQueuedCardsOfAProjectWithoutAgentsMoveToTheHumanLane(t *testing.T) {
 			p := issuesOpen(r, writer, "Add the runner", "objective body", "agent")
 			n := issuesNumber(p)
 			if err := r.pg.CreateTask(ctx, kernel.Task{ID: "t-q", Repository: codeRepo, Status: "queued", Kind: "agent", Track: "direct", IssueNumber: n,
-				Objective: "Add the runner\n\nobjective body", Author: writer, Source: factoryd.SourceWebhook}); err != nil {
+				Objective: "Add the runner\n\nobjective body", Author: writer, Source: kernel.SourceWebhook}); err != nil {
 				t.Fatal(err)
 			}
 			issuesProject(r, none, "maintenance", directTracks, budget)
@@ -120,11 +120,11 @@ func TestQueuedCardsOfAProjectWithoutAgentsMoveToTheHumanLane(t *testing.T) {
 				t.Fatalf("card %+v, started %v", got, r.wf.Started())
 			}
 			issuesDeepAsk(r, "t-q", want)
-			rows, err := r.pg.TaskEventsOfKind(ctx, "t-q", factoryd.EventQuestionAsked, 10)
+			rows, err := r.pg.TaskEventsOfKind(ctx, "t-q", kernel.EventQuestionAsked, 10)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if d := rows[0].Detail; rows[0].Via != factoryd.ViaFactoryd || d["source"] != factoryd.SourceWebhook || !slices.Equal(want.Labels(), []string{"I did it", "Not now"}) ||
+			if d := rows[0].Detail; rows[0].Via != kernel.ViaFactoryd || d["source"] != kernel.SourceWebhook || !slices.Equal(want.Labels(), []string{"I did it", "Not now"}) ||
 				!slices.Equal(issuesStrings(d["choices"]), []string{"I did it", "Not now"}) {
 				t.Fatalf("question_asked row %+v", rows[0])
 			}

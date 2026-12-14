@@ -8,6 +8,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -30,26 +31,26 @@ func dPlan(t *testing.T, s *factoryd.PGStore, id, repo string, issue int64) {
 // dPlanChild inserts a card a plan filed: source plan, parent the plan, no plan key.
 func dPlanChild(t *testing.T, s *factoryd.PGStore, id, plan, repo string, issue int64) {
 	t.Helper()
-	dInsert(t, s, kernel.Task{ID: id, Status: "done", Repository: repo, Source: factoryd.SourcePlan, Parent: plan, IssueNumber: issue})
+	dInsert(t, s, kernel.Task{ID: id, Status: "done", Repository: repo, Source: kernel.SourcePlan, Parent: plan, IssueNumber: issue})
 }
 
 func dClosed(t *testing.T, s *factoryd.PGStore, plan, repo string, at time.Time) {
 	t.Helper()
-	dRecord(t, s, kernel.Event{Repository: repo, TaskID: plan, Kind: factoryd.EventPlanClosed,
-		Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: map[string]any{"criteria": 3}}, at)
+	dRecord(t, s, kernel.Event{Repository: repo, TaskID: plan, Kind: kernel.EventPlanClosed,
+		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: map[string]any{"criteria": 3}}, at)
 }
 
 // dRawReplan records a plan_replanned row exactly as detail says, without an identity.
 func dRawReplan(t *testing.T, s *factoryd.PGStore, plan, repo string, issue int64, detail map[string]any, at time.Time) int64 {
 	t.Helper()
-	return dRecord(t, s, kernel.Event{Repository: repo, TaskID: plan, IssueNumber: issue, Kind: factoryd.EventPlanReplanned,
-		Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: detail}, at)
+	return dRecord(t, s, kernel.Event{Repository: repo, TaskID: plan, IssueNumber: issue, Kind: kernel.EventPlanReplanned,
+		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: detail}, at)
 }
 
 // dFiling records a canonical filing row: revision-level when card is 0, a card's own otherwise.
 func dFiling(t *testing.T, s *factoryd.PGStore, plan, repo string, revision int, origin string, card int64, key string, extra map[string]any, at time.Time) int64 {
 	t.Helper()
-	return dRecord(t, s, factoryd.PlanFilingFact{Plan: plan, Revision: revision, Origin: origin, Card: card, Key: key}.Event(repo, 1, extra), at)
+	return dRecord(t, s, metrics.PlanFilingFact{Plan: plan, Revision: revision, Origin: origin, Card: card, Key: key}.Event(repo, 1, extra), at)
 }
 
 func dPlanRevision(t *testing.T, s *factoryd.PGStore, plan string, revision, round int, created time.Time) {

@@ -68,7 +68,7 @@ func issuesLabels(r *rig, n int64) []string {
 // issuesAsked are the questions of card id's question_asked rows.
 func issuesAsked(r *rig, id string) []factoryd.HumanQuestion {
 	r.t.Helper()
-	rows, err := r.pg.TaskEventsOfKind(context.Background(), id, factoryd.EventQuestionAsked, 10)
+	rows, err := r.pg.TaskEventsOfKind(context.Background(), id, kernel.EventQuestionAsked, 10)
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -114,7 +114,7 @@ func TestAWritersAgentIssueFilesAQueuedCard(t *testing.T) {
 	if !ok || issuesTaskCount(r) != 1 {
 		t.Fatalf("card of #%d: %v, %d tasks; want one", n, ok, issuesTaskCount(r))
 	}
-	if task.Kind != "agent" || task.Source != factoryd.SourceWebhook || task.Repository != codeRepo || task.Status != "queued" ||
+	if task.Kind != "agent" || task.Source != kernel.SourceWebhook || task.Repository != codeRepo || task.Status != "queued" ||
 		task.Track != "direct" || task.Author != writer || !task.AuthorWriter || task.Priority != 2 {
 		t.Fatalf("card = %+v, want a queued direct agent card of the webhook by the writer at priority 2", task)
 	}
@@ -429,7 +429,7 @@ func TestADirectIssueQueuesAndStarts(t *testing.T) {
 			t.Fatalf("calls %q, want no comment", r.fj.Calls("POST"))
 		}
 	}
-	rows, err := r.pg.TaskEventsOfKind(context.Background(), got.ID, factoryd.EventCardCreated, 10)
+	rows, err := r.pg.TaskEventsOfKind(context.Background(), got.ID, kernel.EventCardCreated, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -502,8 +502,8 @@ func TestALabelOnAFiledCardMovesNothing(t *testing.T) {
 	person := issuesOpen(r, r.fj.BotUser, "An alert", "body")
 	queued := issuesOpen(r, writer, "Queued", "body", "agent")
 	for _, task := range []kernel.Task{
-		{ID: "t-c", Kind: "agent", Status: "running", Track: "direct", Process: "spec", Repository: codeRepo, IssueNumber: issuesNumber(running), Source: factoryd.SourcePlan},
-		{ID: "t-h", Kind: "human", Status: "waiting-human", Repository: codeRepo, IssueNumber: issuesNumber(person), Source: factoryd.SourceAlert},
+		{ID: "t-c", Kind: "agent", Status: "running", Track: "direct", Process: "spec", Repository: codeRepo, IssueNumber: issuesNumber(running), Source: kernel.SourcePlan},
+		{ID: "t-h", Kind: "human", Status: "waiting-human", Repository: codeRepo, IssueNumber: issuesNumber(person), Source: kernel.SourceAlert},
 		{ID: "t-q", Kind: "agent", Status: "queued", Track: "direct", Repository: codeRepo, IssueNumber: issuesNumber(queued)},
 	} {
 		if err := r.pg.CreateTask(ctx, task); err != nil {

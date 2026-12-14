@@ -5,22 +5,23 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 func TestTheDigestShowsTheProversFilingsAndTheStore(t *testing.T) {
 	g := proofPlanWorld(t, 120, proofProverPlan(), proofProofRow(1, "size_bound", factoryd.ProofStored), proofProofRow(2, "door", factoryd.ProofStored),
 		proofProofRow(3, "reads_calm", factoryd.ProofStored), proofStoredKeyLog())
-	g.event(40, factoryd.EventProofsFiled, factoryd.FactoryDecider, proofDetail(t, `{"prover": "t-prove", "filing": 1,
+	g.event(40, kernel.EventProofsFiled, kernel.FactoryDecider, proofDetail(t, `{"prover": "t-prove", "filing": 1,
 		"proofs": [{"criterion": "size_bound", "path": "proofs/size_bound/size_bound_test.go", "suite": "./proofs/size_bound", "name": "TestSizeBound"},
 			{"criterion": "holdout-4"}],
 		"refusals": ["file_proofs: no proof for reads_calm", "file_proofs: no proof for door"]}`))
-	g.event(45, factoryd.EventProofsFiled, factoryd.FactoryDecider, proofDetail(t, `{"prover": "t-prove", "filing": 2,
+	g.event(45, kernel.EventProofsFiled, kernel.FactoryDecider, proofDetail(t, `{"prover": "t-prove", "filing": 2,
 		"proofs": [{"criterion": "size_bound", "path": "proofs/size_bound/size_bound_test.go", "suite": "./proofs/size_bound", "name": "TestSizeBound", "outcome": "failed"},
 			{"criterion": "door", "path": "proofs/door/door_test.go", "suite": "./proofs/door", "name": "TestDoor", "outcome": "missing"},
 			{"criterion": "reads_calm", "path": "proofs/reads_calm/reads_calm_test.go", "suite": "./proofs/reads_calm", "name": "TestReadsCalm", "outcome": "passed"},
 			{"criterion": "holdout-4", "outcome": "failed"}],
 		"refusals": []}`))
-	g.event(60, factoryd.EventProofsStored, factoryd.FactoryDecider, proofDetail(t, `{"prover": "t-prove", "commit": "m0", "stored": ["size_bound", "door", "reads_calm", "holdout-4"],
+	g.event(60, kernel.EventProofsStored, kernel.FactoryDecider, proofDetail(t, `{"prover": "t-prove", "commit": "m0", "stored": ["size_bound", "door", "reads_calm", "holdout-4"],
 		"flagged": [{"criterion": "door", "flag": "unrunnable"}]}`))
 
 	d := g.digest()

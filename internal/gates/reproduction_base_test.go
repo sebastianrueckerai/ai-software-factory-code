@@ -11,7 +11,7 @@ import (
 )
 
 func TestASignalCardReproducesAtTheBaseItsFilingPinned(t *testing.T) {
-	r, c := g8podRig(t, func(tk *kernel.Task) { tk.Source, tk.ReproBase = factoryd.SourceAlert, "roll-7" })
+	r, c := g8podRig(t, func(tk *kernel.Task) { tk.Source, tk.ReproBase = kernel.SourceAlert, "roll-7" })
 	c.script(g8reports(2, "panic: runtime error: invalid memory address"), g8reports(0, "ok"))
 	res, err := run[factoryd.ReproResult](t, r, factoryd.ActivityGateReproduction, r.task, r.pr, r.head)
 	if err != nil {
@@ -31,7 +31,7 @@ func TestASignalCardReproducesAtTheBaseItsFilingPinned(t *testing.T) {
 func TestAGuardClassCardReproducesInTestWithoutABasePod(t *testing.T) {
 	cmd := "cat > unwired_test.go <<'EOF'\npackage factoryd\nEOF\ngo test ./internal/factoryd -run TestReproUnwiredIntake"
 	r, c := g8podRig(t, func(tk *kernel.Task) {
-		tk.Source, tk.ReproBase, tk.ReproCommand = factoryd.SourceAlert, "roll-7", ""
+		tk.Source, tk.ReproBase, tk.ReproCommand = kernel.SourceAlert, "roll-7", ""
 	})
 	// a session files the reproduction, never the filing of the card
 	if err := r.pg.SetAgentRepro(t.Context(), r.task, answers.ReproAnswer{Command: cmd, InTest: true}); err != nil {

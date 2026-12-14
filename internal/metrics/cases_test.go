@@ -6,11 +6,13 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 )
 
 // The case window: Nov 1 to Nov 7 inclusive, [Nov 1, Nov 8); the previous
 // window is [Oct 25, Nov 1) and the last bucket spans Nov 1 to Nov 8.
-func caseReport(t *testing.T, s *factoryd.PGStore, repo string) factoryd.MetricsReport {
+func caseReport(t *testing.T, s *factoryd.PGStore, repo string) metrics.MetricsReport {
 	t.Helper()
 	r, err := s.ProjectMetrics(context.Background(), repo, utc(11, 1, 0, 0), utc(11, 7, 0, 0))
 	if err != nil {
@@ -69,7 +71,7 @@ func TestCasesPerCardCountsTheCasesOfEndedCards(t *testing.T) {
 	caseRow(t, s, "f2", "F", "sf/app", "gate_stop", "open", utc(11, 4, 8, 0), time.Time{}, 0)
 	r := caseReport(t, s, "sf/app")
 	// A 3, B 1, D 2, E 0, F 2 = 8 cases over 5 cards, all ended in the last bucket
-	wantFigure(t, "cases per card", r.CasesPerCard, factoryd.Figure{Value: 8.0 / 5, Has: true, Weeks: [7]float64{0, 0, 0, 0, 0, 0, 8.0 / 5}})
+	wantFigure(t, "cases per card", r.CasesPerCard, metrics.Figure{Value: 8.0 / 5, Has: true, Weeks: [7]float64{0, 0, 0, 0, 0, 0, 8.0 / 5}})
 	if e := caseReport(t, s, "sf/nothing"); e.CasesPerCard.Has {
 		t.Fatalf("a project without ended cards = %+v", e.CasesPerCard)
 	}
@@ -105,7 +107,7 @@ func TestCasesByRungSharesTheEndedCases(t *testing.T) {
 	r := caseReport(t, s, "sf/app")
 	// 11 ended in the window: rung 0 three, rung 1 two, rung 2 two, rung 3 three, one withdrawn;
 	// below the human 7 of 11 in the last bucket; the previous window holds one rung-0 case in b5
-	want := factoryd.CasesByRung{Rung: [4]float64{3.0 / 11, 2.0 / 11, 2.0 / 11, 3.0 / 11}, Withdrawn: 1.0 / 11,
+	want := metrics.CasesByRung{Rung: [4]float64{3.0 / 11, 2.0 / 11, 2.0 / 11, 3.0 / 11}, Withdrawn: 1.0 / 11,
 		Prev: [5]float64{1, 0, 0, 0, 0}, Has: true, Weeks: [7]float64{0, 0, 0, 0, 0, 1, 7.0 / 11}}
 	if r.CasesByRung != want {
 		t.Fatalf("cases by rung = %+v, want %+v", r.CasesByRung, want)
@@ -134,7 +136,7 @@ func TestHumanWaitRunsFromTheFirstHumanStep(t *testing.T) {
 	caseStep(t, s, o1, 3, utc(11, 2, 8, 0), 0)
 	r := caseReport(t, s, "sf/app")
 	// 120 min, 10 min and 30 min: the median is 30 min
-	wantFigure(t, "human wait", r.HumanWait, factoryd.Figure{Value: 30 * minute, Has: true, Weeks: [7]float64{0, 0, 0, 0, 0, 0, 30 * minute}})
+	wantFigure(t, "human wait", r.HumanWait, metrics.Figure{Value: 30 * minute, Has: true, Weeks: [7]float64{0, 0, 0, 0, 0, 0, 30 * minute}})
 	if e := caseReport(t, s, "sf/nothing"); e.HumanWait.Has {
 		t.Fatalf("a project without waits = %+v", e.HumanWait)
 	}
@@ -151,7 +153,7 @@ func draw(t *testing.T, s *factoryd.PGStore, repo, task, kind string, caseID int
 	if caseID != 0 {
 		detail["case_id"] = caseID
 	}
-	event(t, s, repo, task, kind, factoryd.ViaFactoryd, utc(11, 2, 9, 30), detail)
+	event(t, s, repo, task, kind, kernel.ViaFactoryd, utc(11, 2, 9, 30), detail)
 }
 
 // Case money has two figures over the cases resolved in the window. Resolution
@@ -182,11 +184,11 @@ func TestCaseMoneyCountsResolutionAndSpendAfter(t *testing.T) {
 	caseStep(t, s, a1, 2, utc(11, 2, 8, 20), 0.30)
 	caseStep(t, s, c8, 2, utc(11, 4, 10, 30), 0.50)
 	caseStep(t, s, o1, 2, utc(11, 2, 8, 0), 9)
-	draw(t, s, "sf/app", "A", factoryd.EventCardFunded, a1, 1.5)
-	draw(t, s, "sf/app", "A", factoryd.EventCardExtended, a2, 0.25)
-	draw(t, s, "sf/other", "O", factoryd.EventCardFunded, o1, 7)
-	draw(t, s, "sf/app", "A", factoryd.EventCardFunded, 0, 7) // names no case
-	ledgerAt(t, s, "A", "model", 5, utc(11, 2, 9, 0))         // before a1 resolved
+	draw(t, s, "sf/app", "A", kernel.EventCardFunded, a1, 1.5)
+	draw(t, s, "sf/app", "A", kernel.EventCardExtended, a2, 0.25)
+	draw(t, s, "sf/other", "O", kernel.EventCardFunded, o1, 7)
+	draw(t, s, "sf/app", "A", kernel.EventCardFunded, 0, 7) // names no case
+	ledgerAt(t, s, "A", "model", 5, utc(11, 2, 9, 0))       // before a1 resolved
 	ledgerAt(t, s, "A", "model", 0.84, utc(11, 2, 11, 0))
 	ledgerAt(t, s, "A", "tool", 0.10, utc(11, 2, 11, 10))
 	ledgerAt(t, s, "A", "resource", 0.20, utc(11, 2, 11, 20))
@@ -205,7 +207,7 @@ func TestCaseMoneyCountsResolutionAndSpendAfter(t *testing.T) {
 	// after: A 0.84 + 0.10 + 0.20 after a1 before a2 = 1.14 and 0.60 after a2 before a3 = 1.74;
 	// D 0.5 belongs to d1 and 0.7 to d2 = 1.2; C's 4 sits behind c8 and counts for none: 2.94.
 	// previous window: c9's newest-case row 0.30 and no resolution cost.
-	want := factoryd.CaseMoneyFigure{AfterEUR: 2.94, ResolveEUR: 2.17, Prev: [2]float64{0.30, 0}, Has: true, PrevHas: true}
+	want := metrics.CaseMoneyFigure{AfterEUR: 2.94, ResolveEUR: 2.17, Prev: [2]float64{0.30, 0}, Has: true, PrevHas: true}
 	got := r.CaseMoney
 	if !got.Has || !got.PrevHas || !near(got.AfterEUR, want.AfterEUR) || !near(got.ResolveEUR, want.ResolveEUR) ||
 		!near(got.Prev[0], want.Prev[0]) || !near(got.Prev[1], want.Prev[1]) {

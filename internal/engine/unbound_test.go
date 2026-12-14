@@ -22,7 +22,7 @@ func TestAFixForwardCardStartsPastAFullBound(t *testing.T) {
 		w.task(kernel.Task{ID: "t-rev", Kind: "agent", Track: "direct", Repository: repo,
 			Status: "in-review", Gate: factoryd.GateChecks, CreatedAt: base, IssueNumber: 4})
 		w.task(kernel.Task{ID: "t-fix", Kind: "agent", Track: "direct", Repository: repo,
-			Status: "queued", Source: factoryd.SourceMainFix, CreatedAt: base, IssueNumber: 5})
+			Status: "queued", Source: kernel.SourceMainFix, CreatedAt: base, IssueNumber: 5})
 		b := bounded(w.pg, 1, w.flows, nil, nil)
 		if err := b.Start(ctx, "t-fix"); err != nil {
 			t.Fatal(err)
@@ -43,7 +43,7 @@ func TestAFixForwardCardStartsPastAFullBound(t *testing.T) {
 		w.task(kernel.Task{ID: "t-run", Kind: "agent", Track: "direct", Repository: repo,
 			Status: "running", CreatedAt: base, IssueNumber: 1})
 		w.task(kernel.Task{ID: "t-roll", Kind: "agent", Track: "direct", Repository: repo,
-			Status: "queued", Source: factoryd.SourceRoll, CreatedAt: base, IssueNumber: 2})
+			Status: "queued", Source: kernel.SourceRoll, CreatedAt: base, IssueNumber: 2})
 		b := bounded(w.pg, 1, w.flows, nil, nil)
 		if err := b.Start(ctx, "t-roll"); err != nil {
 			t.Fatal(err)
@@ -62,7 +62,7 @@ func TestAFixForwardCardStartsPastAFullBound(t *testing.T) {
 		w.task(kernel.Task{ID: "t-dep", Kind: "agent", Track: "direct", Repository: repo,
 			Status: "running", CreatedAt: base, IssueNumber: 2})
 		w.task(kernel.Task{ID: "t-fix", Kind: "agent", Track: "direct", Repository: repo,
-			Status: "queued", Source: factoryd.SourceMainFix, CreatedAt: base, IssueNumber: 5})
+			Status: "queued", Source: kernel.SourceMainFix, CreatedAt: base, IssueNumber: 5})
 		if err := w.pg.AddTaskDeps(ctx, "t-fix", []string{"t-dep"}); err != nil {
 			t.Fatal(err)
 		}

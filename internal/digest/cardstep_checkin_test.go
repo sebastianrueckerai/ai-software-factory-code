@@ -40,7 +40,7 @@ func TestACardStepShowsAProofsEntryByItsIDAlone(t *testing.T) {
 	if _, err := g.pg.AddPlanRevision(t.Context(), cardID, mustJSON(factoryd.Plan{}), "r1"); err != nil {
 		t.Fatal(err)
 	}
-	g.event(40, factoryd.EventProofsFiled, factoryd.FactoryDecider, map[string]any{"prover": "t-prove", "filing": 1,
+	g.event(40, kernel.EventProofsFiled, kernel.FactoryDecider, map[string]any{"prover": "t-prove", "filing": 1,
 		"proofs":   []map[string]any{{"criterion": "door", "outcome": "failed"}, {}, {"criterion": "holdout-4", "outcome": "missing"}},
 		"refusals": []string{"file_proofs: an entry names no criterion or hold-out of this plan"}})
 	d := g.digest()

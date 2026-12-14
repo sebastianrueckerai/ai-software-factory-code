@@ -291,8 +291,8 @@ func TestAFactoryPullRequestCardHearsItsPullRequest(t *testing.T) {
 	pr := r.fj.AddPull(codeRepo, "", "factory/template-update", "main", r.fj.BotUser, "Template update").Number
 	r.fj.Commit(codeRepo, "factory/schema-update", "schema", map[string]string{"schema.sql": "--\n"})
 	orphan := r.fj.AddPull(codeRepo, "", "factory/schema-update", "main", r.fj.BotUser, "Schema update").Number
-	eventsCard(t, r, kernel.Task{ID: "t-tmpl", Status: "in-review", Source: factoryd.SourceTemplateUpdate, PRNumber: pr})
-	eventsCard(t, r, kernel.Task{ID: "t-done", Status: "done", Source: factoryd.SourceTemplateUpdate, PRNumber: 34})
+	eventsCard(t, r, kernel.Task{ID: "t-tmpl", Status: "in-review", Source: kernel.SourceTemplateUpdate, PRNumber: pr})
+	eventsCard(t, r, kernel.Task{ID: "t-done", Status: "done", Source: kernel.SourceTemplateUpdate, PRNumber: 34})
 
 	eventsDeliver(t, r, "pull_request_review_rejected", eventsReview(pr, "factory-projects/ai-software-factory-code", "factory/template-update",
 		writer, "pull_request_review_rejected", "redo the workflow file"))
@@ -410,7 +410,7 @@ func TestThePostersCommentIsInformation(t *testing.T) {
 // comment) is dropped: a human card records and signals no comment.
 func TestTheFailedRollCardsCommentIsDropped(t *testing.T) {
 	r := newRig(t, "events")
-	eventsCard(t, r, kernel.Task{ID: "t-roll-ask", Kind: "human", Status: "waiting-human", IssueNumber: 31, Source: factoryd.SourceRollFailed})
+	eventsCard(t, r, kernel.Task{ID: "t-roll-ask", Kind: "human", Status: "waiting-human", IssueNumber: 31, Source: kernel.SourceRollFailed})
 	eventsDeliver(t, r, "issue_comment", eventsComment("created", 31, writer, 90, "Retry the roll", false))
 	if ev, sig := eventsRecorded(t, r, "t-roll-ask"), eventsSignals(r); len(ev) != 0 || len(sig) != 0 {
 		t.Fatalf("intake events %+v, signals %q; want the comment dropped", ev, sig)
@@ -463,7 +463,7 @@ func TestAnAnswerLeavesOneWebhookRow(t *testing.T) {
 	ctx := context.Background()
 	answers := func(id string) []string {
 		var out []string
-		for _, e := range eventsRows(t, r, id, factoryd.EventQuestionAnswered) {
+		for _, e := range eventsRows(t, r, id, kernel.EventQuestionAnswered) {
 			c, _ := e.Detail["comment"].(float64)
 			out = append(out, fmt.Sprintf("%s %s %d", e.Actor, e.Via, int64(c)))
 		}
@@ -477,7 +477,7 @@ func TestAnAnswerLeavesOneWebhookRow(t *testing.T) {
 	}
 
 	eventsCard(t, r, kernel.Task{ID: "t2", Status: "waiting-human", IssueNumber: 13})
-	r.in.Timeline.RecordRow(ctx, "t2", factoryd.EventQuestionAnswered, writer, factoryd.ViaButton, map[string]any{"comment": int64(72)})
+	r.in.Timeline.RecordRow(ctx, "t2", kernel.EventQuestionAnswered, writer, kernel.ViaButton, map[string]any{"comment": int64(72)})
 	eventsDeliver(t, r, "issue_comment", eventsComment("created", 13, writer, 72, "use a replica", false))
 	if got := answers("t2"); !slices.Equal(got, []string{"sebastian button 72"}) {
 		t.Fatalf("the button's own comment was counted twice: %v", got)

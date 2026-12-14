@@ -227,7 +227,7 @@ func TestCriteriaNeverJudgedTellsWhy(t *testing.T) {
 		}
 	}
 	r.events.mu.Lock()
-	r.events.rows = append(r.events.rows, kernel.Event{TaskID: never.Task.ID, Kind: factoryd.EventCriteriaGateRun, At: time.Date(2026, 11, 17, 14, 2, 0, 0, time.UTC),
+	r.events.rows = append(r.events.rows, kernel.Event{TaskID: never.Task.ID, Kind: kernel.EventCriteriaGateRun, At: time.Date(2026, 11, 17, 14, 2, 0, 0, time.UTC),
 		Detail: map[string]any{"task": facefixtures.TaskID(never.Task.IssueNumber + 1), "outcome": "cut", "by": "sebastian", "why": "its sandbox did not run"}})
 	r.events.mu.Unlock()
 	_, answers, words := askParts(t, cardPages(t, r, ck, never.Task.ID, labCodeProject.Name)[0])

@@ -26,7 +26,7 @@ func TestCardDoesNotCloseBeforeMerge(t *testing.T) {
 		{Task: kernel.Task{ID: "t-plan", Kind: "agent", Status: "done", Process: "spec", Objective: "The criteria gate",
 			Repository: "sf/code", IssueNumber: 3}},
 		{Task: kernel.Task{ID: "t-int", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 5, PRNumber: 12,
-			Parent: "t-plan", Source: factoryd.SourcePlan, PlanKey: "integration"}},
+			Parent: "t-plan", Source: kernel.SourcePlan, PlanKey: "integration"}},
 	}
 	r.tasks.plans = map[string][]factoryd.PlanRevision{"t-plan": {{TaskID: "t-plan", Revision: 1, Plan: plan, SHA256: "sha-1"}}}
 	ck, s := r.loggedIn(t)
@@ -55,9 +55,9 @@ func TestASuccessorOfTheCriteriaCardDoesNotCloseBeforeMerge(t *testing.T) {
 		{Task: kernel.Task{ID: "t-plan", Kind: "agent", Status: "done", Process: "spec", Objective: "The criteria gate",
 			Repository: "sf/code", IssueNumber: 3}},
 		{Task: kernel.Task{ID: "t-int", Kind: "agent", Status: "failed", Repository: "sf/code", IssueNumber: 5,
-			Parent: "t-plan", Source: factoryd.SourcePlan, PlanKey: "integration"}},
+			Parent: "t-plan", Source: kernel.SourcePlan, PlanKey: "integration"}},
 		{Task: kernel.Task{ID: "t-is", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 6, PRNumber: 12,
-			Parent: "t-plan", Source: factoryd.SourceSuccessor, PlanKey: "integration"}},
+			Parent: "t-plan", Source: kernel.SourceSuccessor, PlanKey: "integration"}},
 	}
 	r.tasks.plans = map[string][]factoryd.PlanRevision{"t-plan": {{TaskID: "t-plan", Revision: 1, Plan: plan, SHA256: "sha-1"}}}
 	ck, s := r.loggedIn(t)
@@ -79,7 +79,7 @@ func TestCardWithoutCriteriaClosesBeforeMerge(t *testing.T) {
 		{Task: kernel.Task{ID: "t-plan", Kind: "agent", Status: "done", Process: "spec", Objective: "The criteria gate",
 			Repository: "sf/code", IssueNumber: 3}},
 		{Task: kernel.Task{ID: "t-int", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 5, PRNumber: 12,
-			Parent: "t-plan", Source: factoryd.SourcePlan, PlanKey: "integration"}},
+			Parent: "t-plan", Source: kernel.SourcePlan, PlanKey: "integration"}},
 	}
 	r.tasks.plans = map[string][]factoryd.PlanRevision{"t-plan": {{TaskID: "t-plan", Revision: 1, Plan: plan, SHA256: "sha-1"}}}
 	ck, s := r.loggedIn(t)

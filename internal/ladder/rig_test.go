@@ -370,7 +370,7 @@ func (w *world) act(in factoryd.ActInput) factoryd.ActResult {
 func (w *world) task(id, status string, change ...func(*kernel.Task)) kernel.Task {
 	w.t.Helper()
 	task := kernel.Task{ID: id, Kind: "agent", Status: status, Track: policy.TrackDirect,
-		Repository: demoRepo, Source: factoryd.SourceRoutine, Objective: "Do the work",
+		Repository: demoRepo, Source: kernel.SourceRoutine, Objective: "Do the work",
 		RequiredCapabilities: []string{policy.ClassCoder}}
 	for _, c := range change {
 		c(&task)
@@ -477,7 +477,7 @@ func (w *world) humanCase(taskID string, kind factoryd.CaseKind, problem string)
 		w.t.Fatal(err)
 	}
 	if _, err := w.pg.Record(w.t.Context(), kernel.Event{TaskID: taskID, Repository: demoRepo,
-		Kind: factoryd.EventQuestionAsked, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd,
+		Kind: kernel.EventQuestionAsked, Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd,
 		Detail: map[string]any{"case_id": c.ID, "ask": problem, "offers": []factoryd.QuestionChoice{
 			{Value: factoryd.AnswerKeepWaiting, Label: "Keep waiting"},
 			{Value: factoryd.AnswerClose, Label: "End the card"},
@@ -491,7 +491,7 @@ func (w *world) humanCase(taskID string, kind factoryd.CaseKind, problem string)
 // store keeps it.
 func (w *world) faceOf(c factoryd.Case) map[string]any {
 	w.t.Helper()
-	for _, e := range w.eventRows(factoryd.EventQuestionAsked) {
+	for _, e := range w.eventRows(kernel.EventQuestionAsked) {
 		if id, _ := e["case_id"].(float64); int64(id) == c.ID {
 			return e
 		}

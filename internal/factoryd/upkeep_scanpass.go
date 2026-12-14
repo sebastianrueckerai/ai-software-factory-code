@@ -289,7 +289,7 @@ func (r *upkeep) scanCard(ctx context.Context, rt policy.Routine, n int, p kerne
 		return fmt.Sprintf("%s: card %s now asks: %s.", p.Name, ShownName(card), q.Ask), nil
 	}
 	t, _, err := fileHumanTask(ctx, r.store, r.forgejo, r.timeline, p.Repo(), q, []string{"routine"},
-		kernel.Task{ID: kernel.NewTaskID(), Kind: "human", RiskClass: "standard", Source: SourceRoutine, Author: r.forgejo.BotUser, SHA: head}, RoutineDecider(rt.Name, n, rt.Words()))
+		kernel.Task{ID: kernel.NewTaskID(), Kind: "human", RiskClass: "standard", Source: kernel.SourceRoutine, Author: r.forgejo.BotUser, SHA: head}, RoutineDecider(rt.Name, n, rt.Words()))
 	if err != nil {
 		return "", err
 	}

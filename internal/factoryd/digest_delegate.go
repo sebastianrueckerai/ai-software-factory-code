@@ -17,11 +17,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 )
 
-// SourceDelegate is the source of a card a running agent filed with the
-// delegate tool (roadmap 222, item 6): a small direct card on the cheap
-// rung, a child of the caller's card, which it depends on.
-const SourceDelegate = "delegate"
-
 // DelegationStore is what the delegate hand-over reads and writes.
 type DelegationStore interface {
 	Task(ctx context.Context, id string) (kernel.Task, bool, error)
@@ -167,7 +162,7 @@ func fileDelegation(ctx context.Context, d DelegationDeps, p kernel.Project, par
 	b.Body = DelegationBody(parent, b.Body)
 	t, err := fileEntry(p, kernel.Task{
 		ID: kernel.NewTaskID(), Priority: parent.Priority, RiskClass: "standard", BudgetEUR: policy.CardBudget(d.Budget(), p.Budget, policy.TrackDirect, 0),
-		Objective: IssueObjective(b.Title, b.Body), Repository: parent.Repository, Source: SourceDelegate, Parent: parent.ID,
+		Objective: IssueObjective(b.Title, b.Body), Repository: parent.Repository, Source: kernel.SourceDelegate, Parent: parent.ID,
 		Rung: RungCheap, Author: parent.Author, AuthorWriter: true,
 	})
 	if err != nil {
@@ -185,7 +180,7 @@ func fileDelegation(ctx context.Context, d DelegationDeps, p kernel.Project, par
 			log.Printf("task %s: issue dependency on #%d: %v", t.ID, parent.IssueNumber, err)
 		}
 	}
-	d.Timeline.recordEvent(ctx, t.ID, EventCardCreated, map[string]any{"by": d.Forgejo.BotUser, "issue": ref.Number, "parent": parent.ID, "track": t.Track, "budget_eur": t.BudgetEUR})
+	d.Timeline.recordEvent(ctx, t.ID, kernel.EventCardCreated, map[string]any{"by": d.Forgejo.BotUser, "issue": ref.Number, "parent": parent.ID, "track": t.Track, "budget_eur": t.BudgetEUR})
 	if err := d.Workflows.Start(ctx, t.ID); err != nil {
 		log.Printf("task %s: start workflow: %v", t.ID, err)
 	}

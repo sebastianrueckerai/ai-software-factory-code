@@ -29,19 +29,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
-// SourceRoll is the source of a roll task: factoryd writes its
-// one commit, the digest bump under k8s/, and no agent session runs.
-const SourceRoll = "roll"
-
-// SourceRollRefused is the human card of a commit whose images the roller
-// refused unsigned (roadmap 46).
-const SourceRollRefused = "roll-refused"
-
-// SourceRollFailed is the human card of the roll ladder's end: rolls
-// failed past their bound since the last merged one. factoryd asks, and
-// the project agent wakes to attach its analysis.
-const SourceRollFailed = "roll-failed"
-
 // Roll request states: the task a commit's images opened or were folded
 // into, merged or failed with it, skipped when they changed nothing, or
 // refused when one carries no signature by the factory's key, its task the
@@ -241,7 +228,7 @@ func (s *rollStore) RebaseRolls(ctx context.Context, taskID, head string) (bool,
 // RollTaskPRs are the pull requests of repository's roll tasks.
 func (s *rollStore) RollTaskPRs(ctx context.Context, repository string) ([]int64, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT pr_number FROM tasks WHERE source = $1 AND repository = $2 AND pr_number <> 0 ORDER BY pr_number`,
-		SourceRoll, repository)
+		kernel.SourceRoll, repository)
 	if err != nil {
 		return nil, err
 	}
@@ -381,7 +368,7 @@ func (s *rollStore) RollRetirees(ctx context.Context, repository string) (roll k
 			OR source = $4 AND status = ANY($8) AND EXISTS (SELECT 1 FROM roll_requests r
 				WHERE r.task_id = tasks.id AND r.state = 'refused' AND r.run_id < $6))
 		AND NOT EXISTS (SELECT 1 FROM intake_events e WHERE e.task_id = tasks.id AND e.kind = $9 AND e.comment_id = tasks.issue_number)
-		ORDER BY created_at, id`, repository, SourceRoll, SourceRollFailed, SourceRollRefused, roll.CreatedAt, run, settled, humanCardWaits, IntakeFactoryClosed)
+		ORDER BY created_at, id`, repository, kernel.SourceRoll, kernel.SourceRollFailed, kernel.SourceRollRefused, roll.CreatedAt, run, settled, humanCardWaits, IntakeFactoryClosed)
 	return roll, cards, err
 }
 
@@ -872,7 +859,7 @@ const fluxRefusedNote = "The factory's Kustomization flux-system/factory could n
 // repository's newest card of SourceProductionHeld while it waits. Before
 // the keeper files the ask, the log alone says it.
 func (r *Roller) noteFluxRefused(ctx context.Context) error {
-	ask, ok, err := r.Store.ChainCard(ctx, r.Repo.String(), SourceProductionHeld)
+	ask, ok, err := r.Store.ChainCard(ctx, r.Repo.String(), kernel.SourceProductionHeld)
 	if err != nil || !ok || kernel.Final(ask.Status) || ask.IssueNumber == 0 || ask.IssueNumber == r.fluxNoted {
 		return err
 	}
@@ -975,7 +962,7 @@ func (r *Roller) escalateRolls(ctx context.Context) {
 		}
 	}
 	q := RollFailedQuestion(failed)
-	if _, err := EscalateToHuman(ctx, r.Store, r.Forgejo, r.Repo, q, "the roller", kernel.Task{Source: SourceRollFailed}); err != nil {
+	if _, err := EscalateToHuman(ctx, r.Store, r.Forgejo, r.Repo, q, "the roller", kernel.Task{Source: kernel.SourceRollFailed}); err != nil {
 		log.Printf("roller: escalate the failed rolls: %v", err)
 	}
 }
@@ -994,9 +981,9 @@ func (r *Roller) retireRolls(ctx context.Context) {
 	for _, t := range cards {
 		why := "was filed, so rolls work again"
 		switch t.Source {
-		case SourceRoll:
+		case kernel.SourceRoll:
 			why = "failed and carries newer images, so this card needs no retry"
-		case SourceRollRefused:
+		case kernel.SourceRollRefused:
 			why = "was filed and carries signed images of a newer commit"
 		}
 		msg := fmt.Sprintf("Roll card %s merged after this card %s. Closing this issue.", ShownName(roll), why)
@@ -1039,7 +1026,7 @@ func RollFailedQuestion(failed []RollFailure) HumanQuestion {
 	if len(cards) > 0 {
 		happened = "The failed roll cards: " + issueRefs(cards) + "."
 	}
-	b := SourceBriefs[SourceRollFailed](BriefFacts{Name: strconv.Itoa(len(failed))})
+	b := SourceBriefs[kernel.SourceRollFailed](BriefFacts{Name: strconv.Itoa(len(failed))})
 	return HumanQuestion{
 		Ask: b.Title,
 		Why: b.Why,
@@ -1451,7 +1438,7 @@ func RollSummary(run forge.ActionRun, changes, refs map[string]string, commits [
 // (RollSummary), which changes the images of changes: its text is the
 // summary's after the first line, which the roll's commit takes.
 func RollBrief(summary string, changes map[string]string) BriefText {
-	b := SourceBriefs[SourceRoll](BriefFacts{Name: strings.Join(rollNames(changes), ", ")})
+	b := SourceBriefs[kernel.SourceRoll](BriefFacts{Name: strings.Join(rollNames(changes), ", ")})
 	_, b.Body, _ = strings.Cut(summary, "\n\n")
 	return b
 }
@@ -1521,7 +1508,7 @@ func (r *Roller) file(ctx context.Context, req RollRequest) error {
 	b := RollBrief(req.Summary, req.Changes)
 	t, ref, err := FileAgentTask(ctx, r.Store, r.Forgejo, r.Workflows, r.Timeline, p, b, nil, kernel.Task{
 		ID: req.TaskID, RiskClass: "standard", BudgetEUR: policy.CardBudget(r.Budget(), p.Budget, policy.TrackDirect, 0),
-		Objective: IssueObjective(b.Title, b.Body), SHA: req.SHA, Source: SourceRoll,
+		Objective: IssueObjective(b.Title, b.Body), SHA: req.SHA, Source: kernel.SourceRoll,
 	})
 	if err != nil {
 		return errors.Join(err, r.Store.ForgetRollRequest(ctx, req.SHA))
@@ -1547,7 +1534,7 @@ func (r *Roller) refuse(ctx context.Context, run forge.ActionRun, req RollReques
 		return err
 	}
 	t, err := EscalateToHuman(ctx, r.Store, r.Forgejo, r.Repo, q, "factoryd", kernel.Task{
-		ID: req.TaskID, SHA: run.CommitSHA, Source: SourceRollRefused,
+		ID: req.TaskID, SHA: run.CommitSHA, Source: kernel.SourceRollRefused,
 	})
 	if err != nil {
 		return errors.Join(err, r.Store.ForgetRollRequest(ctx, req.SHA))
@@ -1599,7 +1586,7 @@ func (r *roll) RollCommit(ctx context.Context, taskID string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if t.Source != SourceRoll {
+	if t.Source != kernel.SourceRoll {
 		return "", terminalError("task %s is no roll task (source %q)", t.ID, t.Source)
 	}
 	pending, err := r.store.UncommittedRolls(ctx, t.ID)

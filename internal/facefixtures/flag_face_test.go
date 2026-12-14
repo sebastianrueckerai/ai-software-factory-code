@@ -158,9 +158,9 @@ func TestNoAnswerOnAnEndedCardIsRefused(t *testing.T) {
 // name the card. Its inbox message names the parent, the card the page stands on and the step.
 func TestAHelpersPageNamesItsStep(t *testing.T) {
 	want := map[string]struct{ ask, end, effect string }{
-		factoryd.SourceScreening: {"No machine could start the screening's session. Try again, or end the screening?", "End the screening",
+		kernel.SourceScreening: {"No machine could start the screening's session. Try again, or end the screening?", "End the screening",
 			"Ends the screening. You then decide whether an agent may work on this card."},
-		factoryd.SourceProver: {"No machine could start the proof writing's session. Try again, or end the proof writing?", "End the proof writing",
+		kernel.SourceProver: {"No machine could start the proof writing's session. Try again, or end the proof writing?", "End the proof writing",
 			"Ends the proof writing. The plan goes on without its tests."},
 	}
 	seen := 0
@@ -191,7 +191,7 @@ func TestAHelpersPageNamesItsStep(t *testing.T) {
 			t.Errorf("%s: the extra answers %v, want “Go on with my note” to start a session of %s", x.fx.Kind, x.face.More, step)
 		}
 		parent := x.fx.Parent
-		m, ok := factoryd.PokeOf(kernel.Event{Kind: factoryd.EventQuestionAsked, TaskID: x.fx.Task.ID, IssueNumber: parent.IssueNumber, Detail: x.fx.Ask.Detail},
+		m, ok := factoryd.PokeOf(kernel.Event{Kind: kernel.EventQuestionAsked, TaskID: x.fx.Task.ID, IssueNumber: parent.IssueNumber, Detail: x.fx.Ask.Detail},
 			x.fx.Task, *parent)
 		head := factoryd.CardName(*parent, 0) + " needs you. " + strings.ToUpper(step[:1]) + step[1:] + " asks."
 		if !ok || !strings.HasPrefix(m.Content, head) {

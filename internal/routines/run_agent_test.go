@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // An agent routine files an agent card on the project's direct track,
@@ -27,7 +28,7 @@ func TestARunFilesAnAgentCard(t *testing.T) {
 	if res.Outcome != "filed" || res.TaskID != card.ID || res.Issue == 0 {
 		t.Fatalf("the run %+v, want it filed on the card with its issue", res)
 	}
-	if card.Kind != "agent" || card.Status != "queued" || card.Source != factoryd.SourceRoutine || card.Track != "direct" ||
+	if card.Kind != "agent" || card.Status != "queued" || card.Source != kernel.SourceRoutine || card.Track != "direct" ||
 		card.BudgetEUR != 2 || card.IssueNumber == 0 || card.Author != "" {
 		t.Fatalf("the card %+v, want it queued on the direct track at the default budget", card)
 	}

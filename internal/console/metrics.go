@@ -14,9 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
 // metricsDays is the metrics page's default window of UTC days, today
@@ -162,7 +161,7 @@ func mShare(v float64) string {
 	return mCount(v) + " %"
 }
 
-func mDiff(d factoryd.DiffSize) string {
+func mDiff(d metrics.DiffSize) string {
 	if !d.Has {
 		return "—"
 	}
@@ -175,7 +174,7 @@ func mDiff(d factoryd.DiffSize) string {
 
 // mChat reads the chat's tool work: calls and minutes, seconds under a
 // minute.
-func mChat(c factoryd.ChatWork) string {
+func mChat(c metrics.ChatWork) string {
 	if c.Minutes < 1 {
 		return fmt.Sprintf("%s calls · %s s", mCount(c.Calls), mCount(c.Minutes*60))
 	}
@@ -186,7 +185,7 @@ func mChat(c factoryd.ChatWork) string {
 // its sessions, the hours by class and the three biggest tools, most
 // first, the full check's median run and the longest command; a dash
 // without sessions.
-func mSessionTime(st factoryd.SessionTime) string {
+func mSessionTime(st metrics.SessionTime) string {
 	if st.Sessions == 0 {
 		return "—"
 	}
@@ -245,7 +244,7 @@ func mHours(ms float64) string {
 
 func mHoursMove(d float64) string { return msign(d) + mHours(math.Abs(d)) }
 
-func mNamed(counts []factoryd.NamedCount) string {
+func mNamed(counts []metrics.NamedCount) string {
 	if len(counts) == 0 {
 		return "—"
 	}
@@ -270,13 +269,13 @@ func mRoundName(name string) string {
 
 // mRoundSpans lists a named round comparison's window counts: 1
 // round:1 / 2 rounds:1, the unknown bucket last.
-func mRoundSpans(figs []factoryd.NamedFigure) string {
+func mRoundSpans(figs []metrics.NamedFigure) string {
 	return mNamedSpans(figs, mRoundName)
 }
 
 // mOriginSpans lists the replans panel's origins: person:1 / cut:1 /
 // round:1, the unknown bucket last.
-func mOriginSpans(figs []factoryd.NamedFigure) string {
+func mOriginSpans(figs []metrics.NamedFigure) string {
 	return mNamedSpans(figs, func(name string) string { return name })
 }
 
@@ -284,11 +283,11 @@ func mOriginSpans(figs []factoryd.NamedFigure) string {
 // the explicit names with slashes, the unknown bucket apart at the end —
 // never collapsing one name into another; a count the window does not
 // hold reads its dash, never a measured zero.
-func mNamedSpans(figs []factoryd.NamedFigure, name func(string) string) string {
+func mNamedSpans(figs []metrics.NamedFigure, name func(string) string) string {
 	if len(figs) == 0 {
 		return "—"
 	}
-	count := func(f factoryd.Figure) string {
+	count := func(f metrics.Figure) string {
 		if f.Has {
 			return mCount(f.Value)
 		}
@@ -310,7 +309,7 @@ func mNamedSpans(figs []factoryd.NamedFigure, name func(string) string) string {
 
 // mGateCov words the line-bound panel's evidence: its readings, the
 // measured rest it stands on, and every hole by its own name.
-func mGateCov(c factoryd.GateBoundCoverage) string {
+func mGateCov(c metrics.GateBoundCoverage) string {
 	parts := []string{mInt(c.Readings) + " readings", mInt(c.Measured) + " measured"}
 	for _, hole := range []struct {
 		n    int
@@ -329,7 +328,7 @@ func mGateCov(c factoryd.GateBoundCoverage) string {
 
 // mSessCov words the sessions panel's cohort and the holes its averages
 // read around.
-func mSessCov(c factoryd.SessionsCoverage) string {
+func mSessCov(c metrics.SessionsCoverage) string {
 	parts := []string{mInt(c.Cards) + " cards"}
 	for _, hole := range []struct {
 		n    int
@@ -347,7 +346,7 @@ func mSessCov(c factoryd.SessionsCoverage) string {
 
 // mEconCov words the economics panels' cohort and its holes: a missing
 // cost is never a free card.
-func mEconCov(c factoryd.EconomicsCoverage) string {
+func mEconCov(c metrics.EconomicsCoverage) string {
 	parts := []string{mInt(c.Cards) + " cards"}
 	for _, hole := range []struct {
 		n    int
@@ -365,7 +364,7 @@ func mEconCov(c factoryd.EconomicsCoverage) string {
 
 // mGroupCov words the group-open panel's cohort and the groups its mean
 // never reads: the open and the startless, each its own label.
-func mGroupCov(c factoryd.GroupHoursCoverage) string {
+func mGroupCov(c metrics.GroupHoursCoverage) string {
 	parts := []string{"cohort " + mInt(c.Groups)}
 	if c.Open > 0 {
 		parts = append(parts, "open "+mInt(c.Open))
@@ -378,7 +377,7 @@ func mGroupCov(c factoryd.GroupHoursCoverage) string {
 
 // mHoldCov words the hold panel's evidence: the ended holds, the one
 // still running, and the rows no interval covers.
-func mHoldCov(c factoryd.HoldWaitCoverage) string {
+func mHoldCov(c metrics.HoldWaitCoverage) string {
 	parts := []string{"ended " + mInt(c.Ended)}
 	if c.Open > 0 {
 		parts = append(parts, "open "+mInt(c.Open))
@@ -391,7 +390,7 @@ func mHoldCov(c factoryd.HoldWaitCoverage) string {
 
 // mReviewCov words the review panel's holes: the rows no usable
 // evidence covers, unknown and never an inferred success.
-func mReviewCov(e factoryd.ReviewEvidence) string {
+func mReviewCov(e metrics.ReviewEvidence) string {
 	if !e.Unknown.Has || e.Unknown.Value == 0 {
 		return ""
 	}

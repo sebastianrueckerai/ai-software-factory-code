@@ -478,9 +478,9 @@ func (c *Console) resourceChange(ctx context.Context, a actor, what string, id i
 		}
 	}
 	log.Printf("console: %s %sd the commission of resource %d via %s", a.s.user, what, id, a.via)
-	kind := factoryd.EventResourcePromoted
+	kind := kernel.EventResourcePromoted
 	if what == "release" {
-		kind = factoryd.EventResourceReleased
+		kind = kernel.EventResourceReleased
 	}
 	c.resourceRecord(ctx, a, id, kind)
 	return nil
@@ -564,7 +564,7 @@ func (t *turn) clusterFacts(in toolInput) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		taskID, session, prover = k.ID, sessionAt(all, in.N).ID, k.Source == factoryd.SourceProver
+		taskID, session, prover = k.ID, sessionAt(all, in.N).ID, k.Source == kernel.SourceProver
 	}
 	return t.c.cfg.ClusterFacts(t.r.Context(), taskID, session, since, until, prover)
 }

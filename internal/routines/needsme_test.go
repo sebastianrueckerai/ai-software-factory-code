@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // The live toggle read when the run fires decides what it files: a routine
@@ -30,7 +31,7 @@ func TestTheNeedsMeToggleDecidesWhatARunFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	card := w.oneCard()
-	if card.Kind != "agent" || card.Status != "queued" || card.Source != factoryd.SourceRoutine || card.IssueNumber == 0 {
+	if card.Kind != "agent" || card.Status != "queued" || card.Source != kernel.SourceRoutine || card.IssueNumber == 0 {
 		t.Fatalf("the flipped bump's run filed %+v (%+v), want an agent card on an issue", res, card)
 	}
 	if first := strings.SplitN(card.Objective, "\n\n", 2)[0]; first != "Update the fixed versions of outside software every week" {
@@ -60,7 +61,7 @@ func TestTheNeedsMeToggleDecidesWhatARunFiles(t *testing.T) {
 		t.Fatalf("tasks %+v, want the agent card and the human card", cards)
 	}
 	for _, c := range cards {
-		if c.kind == "human" && (c.status != "waiting-agent" || c.source != factoryd.SourceRoutine || c.author != w.f.BotUser) {
+		if c.kind == "human" && (c.status != "waiting-agent" || c.source != kernel.SourceRoutine || c.author != w.f.BotUser) {
 			t.Fatalf("the flipped audit's card %+v, want it waiting for the face under the bot", c)
 		}
 	}

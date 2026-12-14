@@ -16,10 +16,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 )
 
-// SourceChatBudget is the source of the human-lane task filed when a
-// project's chat budget is spent.
-const SourceChatBudget = "chat_budget"
-
 // ChatBudgetBook is what the chat budget's cards read and keep.
 type ChatBudgetBook interface {
 	CreateTask(ctx context.Context, t kernel.Task) error
@@ -68,7 +64,7 @@ func chatMonth(id string) string {
 
 func ChatBudgetQuestion(chat kernel.Task) HumanQuestion {
 	month := chatMonth(chat.ID)
-	b := SourceBriefs[SourceChatBudget](BriefFacts{Name: month})
+	b := SourceBriefs[kernel.SourceChatBudget](BriefFacts{Name: month})
 	return HumanQuestion{
 		Ask: b.Title,
 		Why: b.Why,
@@ -97,11 +93,11 @@ func (c *ChatBudgetCards) File(ctx context.Context, p kernel.Project, chat kerne
 		return err
 	}
 	for _, t := range cards {
-		if t.Source == SourceChatBudget && t.BudgetEUR == chat.BudgetEUR {
+		if t.Source == kernel.SourceChatBudget && t.BudgetEUR == chat.BudgetEUR {
 			return nil
 		}
 	}
-	t := kernel.Task{ID: kernel.NewTaskID(), Kind: "human", RiskClass: "standard", Source: SourceChatBudget, Parent: chat.ID, BudgetEUR: chat.BudgetEUR, Author: c.Forgejo.BotUser}
+	t := kernel.Task{ID: kernel.NewTaskID(), Kind: "human", RiskClass: "standard", Source: kernel.SourceChatBudget, Parent: chat.ID, BudgetEUR: chat.BudgetEUR, Author: c.Forgejo.BotUser}
 	_, _, err = fileHumanTask(ctx, c.Store, c.Forgejo, c.Timeline, p.Repo(), ChatBudgetQuestion(chat), nil, t, "")
 	return err
 }
@@ -119,7 +115,7 @@ func (c *ChatBudgetCards) stoppedWithoutCard(ctx context.Context, now time.Time)
 		if chat.Kind != KindChat || chatMonth(chat.ID) < now.UTC().Format("2006-01") {
 			continue
 		}
-		stops, err := c.Store.TaskEventsOfKind(ctx, chat.ID, EventChatBudgetSpent, 1)
+		stops, err := c.Store.TaskEventsOfKind(ctx, chat.ID, kernel.EventChatBudgetSpent, 1)
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -156,7 +152,7 @@ func (c *ChatBudgetCards) Check(ctx context.Context, now time.Time) error {
 	}
 	errs := []error{c.stoppedWithoutCard(ctx, now)}
 	for _, t := range open {
-		if t.Source != SourceChatBudget {
+		if t.Source != kernel.SourceChatBudget {
 			continue
 		}
 		chat, ok, err := c.Store.Task(ctx, t.Parent)

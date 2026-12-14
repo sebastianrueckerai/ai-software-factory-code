@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 func TestReplanStoppedWaitsForTheCardsAReplanStops(t *testing.T) {
@@ -12,7 +13,7 @@ func TestReplanStoppedWaitsForTheCardsAReplanStops(t *testing.T) {
 	if got := x.stopped(); !reflect.DeepEqual(got, factoryd.ReplanWait{Stopped: true}) {
 		t.Fatalf("no replan pending: %+v; want stopped", got)
 	}
-	x.append("p", "replan", map[string]any{"origin": factoryd.ReplanPerson, "by": "ana", "comment": "too wide", "stops": []string{"c", "s"}})
+	x.append("p", "replan", map[string]any{"origin": kernel.ReplanPerson, "by": "ana", "comment": "too wide", "stops": []string{"c", "s"}})
 	x.setStatus("s", "closed")
 	want := factoryd.ReplanWait{Open: []string{"c"}, By: "ana", Comment: "too wide"}
 	if got := x.stopped(); !reflect.DeepEqual(got, want) {
@@ -61,15 +62,15 @@ func TestReplanStoppedReadsAReplanAsPendingUntilARefusedSwitchOrTheRevisionEndsI
 	for _, closer := range []string{"to_plan_refused", "replanned"} {
 		t.Run(closer, func(t *testing.T) {
 			x := replanWorld(t, "queued", 1)
-			x.append("p", "replan", map[string]any{"origin": factoryd.ReplanCut, "card": "c", "stops": []string{"c"}})
+			x.append("p", "replan", map[string]any{"origin": kernel.ReplanCut, "card": "c", "stops": []string{"c"}})
 			if got := x.stopped(); !reflect.DeepEqual(got, factoryd.ReplanWait{Open: []string{"c"}}) {
 				t.Fatalf("before %s: %+v; want c open", closer, got)
 			}
-			x.append("p", closer, map[string]any{"origin": factoryd.ReplanCut, "card": "c"})
+			x.append("p", closer, map[string]any{"origin": kernel.ReplanCut, "card": "c"})
 			if got := x.stopped(); !reflect.DeepEqual(got, factoryd.ReplanWait{Stopped: true}) {
 				t.Fatalf("after %s: %+v; want stopped, nothing pending", closer, got)
 			}
-			x.append("p", "replan", map[string]any{"origin": factoryd.ReplanPerson, "by": "ana", "comment": "too wide", "stops": []string{"s"}, "revision": 1})
+			x.append("p", "replan", map[string]any{"origin": kernel.ReplanPerson, "by": "ana", "comment": "too wide", "stops": []string{"s"}, "revision": 1})
 			want := factoryd.ReplanWait{Open: []string{"s"}, By: "ana", Comment: "too wide"}
 			if got := x.stopped(); !reflect.DeepEqual(got, want) {
 				t.Fatalf("a second replan after %s: %+v; want %+v", closer, got, want)

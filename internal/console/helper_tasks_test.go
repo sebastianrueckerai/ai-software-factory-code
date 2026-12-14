@@ -28,7 +28,7 @@ func helperRig(t *testing.T) (*rig, *http.Cookie, *session) {
 	}
 	card := func(id string, n int64, status, title string) kernel.Task {
 		return kernel.Task{ID: id, Kind: "agent", Status: status, Repository: "sf/code", IssueNumber: n, Objective: title, Track: policy.TrackDirect,
-			Source: factoryd.SourceWebhook, BudgetEUR: 2, CreatedAt: now.Add(-2 * time.Hour), AdmittedAt: ago(time.Hour)}
+			Source: kernel.SourceWebhook, BudgetEUR: 2, CreatedAt: now.Add(-2 * time.Hour), AdmittedAt: ago(time.Hour)}
 	}
 	helper := func(id, source, parent, status string, filed time.Duration) kernel.Task {
 		h := kernel.Task{ID: id, Kind: "agent", Status: status, Repository: "sf/code", Objective: factoryd.SourceBriefs[source](factoryd.BriefFacts{}).Title,
@@ -41,12 +41,12 @@ func helperRig(t *testing.T) (*rig, *http.Cookie, *session) {
 	plan := card("t-plan", 40, "done", "Board export: snapshots out and back in")
 	plan.Track, plan.PlanName, plan.FinishedAt = policy.TrackPlan, "board export", ago(30*24*time.Hour)
 	r.tasks.set("",
-		plan, helper("t-prove", factoryd.SourceProver, "t-plan", "running", 20*time.Minute),
+		plan, helper("t-prove", kernel.SourceProver, "t-plan", "running", 20*time.Minute),
 		card("t-c", 41, "running", "Board export: import a snapshot back"),
-		helper("t-screen", factoryd.SourceScreening, "t-c", "done", 10*time.Minute),
-		helper("t-rescreen", factoryd.SourceScreening, "t-c", "running", 3*time.Minute),
+		helper("t-screen", kernel.SourceScreening, "t-c", "done", 10*time.Minute),
+		helper("t-rescreen", kernel.SourceScreening, "t-c", "running", 3*time.Minute),
 		card("t-d", 42, "running", "Board export: keep the nightly snapshots"),
-		helper("t-screen-d", factoryd.SourceScreening, "t-d", "running", 4*time.Minute))
+		helper("t-screen-d", kernel.SourceScreening, "t-d", "running", 4*time.Minute))
 	return r, ck, s
 }
 
@@ -123,7 +123,7 @@ func TestAHelpersAskIsAPageOfItsParent(t *testing.T) {
 	if !strings.Contains(drawerBody, `<button type="submit" class="pick">End the screening</button>`) {
 		t.Errorf("the screening's page offers no end of the screening:\n%s", drawerBody)
 	}
-	pressed := answerForm(t, drawerBody, factoryd.ActClose+"/"+factoryd.SourceScreening)
+	pressed := answerForm(t, drawerBody, factoryd.ActClose+"/"+kernel.SourceScreening)
 	if pressed.Action != "/tasks/t-rescreen/resolve" || pressed.Values.Get("case_id") != "7" {
 		t.Fatalf("the screening's answer posts to %s with case %q, want /tasks/t-rescreen/resolve with case 7", pressed.Action, pressed.Values.Get("case_id"))
 	}
@@ -198,7 +198,7 @@ func TestTheBoardReadsEachAskingCardOnce(t *testing.T) {
 	r, ck := pastDonesPage(t, "t-prove")
 	r.tasks.mu.Lock()
 	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-pscreen", Kind: "agent", Status: "waiting-human", Repository: "sf/code",
-		Objective: "Screen the plan.", Track: policy.TrackDirect, Source: factoryd.SourceScreening, Parent: "t-plan", CreatedAt: time.Now().Add(-time.Hour)}})
+		Objective: "Screen the plan.", Track: policy.TrackDirect, Source: kernel.SourceScreening, Parent: "t-plan", CreatedAt: time.Now().Add(-time.Hour)}})
 	r.tasks.mu.Unlock()
 	r.openCases = map[string][]factoryd.Case{
 		"t-prove":   {proverAsk("t-prove")},

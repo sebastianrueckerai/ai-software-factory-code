@@ -19,17 +19,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
 )
-
-// SourceChainRepair is the source of the repair card the chain poller
-// files: a red head of a project's repository is code work, not a
-// verdict, and the repair runs the escalation ladder as its own agent
-// card.
-const SourceChainRepair = "chain-repair"
-
-// SourceChainStall is the source of the stall card, the stall ladder's
-// human step: a stall is operational, a person's call.
-const SourceChainStall = "chain-stall"
 
 // chainStore is the chain part's store: its SQL on the base's pool.
 type chainStore struct{ *storeBase }
@@ -1582,7 +1574,7 @@ func (p *ChainPoller) climb(ctx context.Context, proj kernel.Project, sha string
 		log.Printf("chain poller: %s: re-run at %s: %v: the stall card at once", repository, sha, err)
 		atOnce = true
 	}
-	card, ok, err := p.Store.ChainCard(ctx, repository, SourceChainStall)
+	card, ok, err := p.Store.ChainCard(ctx, repository, kernel.SourceChainStall)
 	if err != nil {
 		log.Printf("chain poller: %s: read the stall card: %v", repository, err)
 		return
@@ -1611,7 +1603,7 @@ func (p *ChainPoller) askStall(ctx context.Context, proj kernel.Project, sha str
 		return
 	}
 	t, err := EscalateToHuman(ctx, p.Store, p.Forgejo, proj.Repo(), StallQuestion(repository, sha, since, pending, cards),
-		"the chain poller", kernel.Task{Source: SourceChainStall, SHA: sha})
+		"the chain poller", kernel.Task{Source: kernel.SourceChainStall, SHA: sha})
 	if err != nil {
 		log.Printf("chain poller: %s: file the stall card: %v", repository, err)
 		return
@@ -1628,7 +1620,7 @@ func (p *ChainPoller) askStall(ctx context.Context, proj kernel.Project, sha str
 // recorded as factoryd's own before the issue closes, so intake ends the
 // card; a close already recorded is repeated, its comment not.
 func (p *ChainPoller) settleChainCards(ctx context.Context, repository, sha, verdict string) {
-	for _, source := range []string{SourceChainStall, SourceChainRepair} {
+	for _, source := range []string{kernel.SourceChainStall, kernel.SourceChainRepair} {
 		card, ok, err := p.Store.ChainCard(ctx, repository, source)
 		if err != nil {
 			log.Printf("chain poller: %s: read the %s card: %v", repository, source, err)
@@ -1637,7 +1629,7 @@ func (p *ChainPoller) settleChainCards(ctx context.Context, repository, sha, ver
 		if !ok || kernel.Final(card.Status) || card.IssueNumber == 0 && card.Kind != "human" {
 			continue
 		}
-		repair := source == SourceChainRepair
+		repair := source == kernel.SourceChainRepair
 		switch {
 		case repair && card.Status == "merged":
 		case repair && verdict == "success", !repair && card.SHA == sha && verdict != "pending":
@@ -1652,7 +1644,7 @@ func (p *ChainPoller) settleChainCards(ctx context.Context, repository, sha, ver
 // its comment's reason.
 func (p *ChainPoller) closeChainCard(ctx context.Context, repository string, card kernel.Task, why string) {
 	what := "this stall"
-	if card.Source == SourceChainRepair {
+	if card.Source == kernel.SourceChainRepair {
 		what = "the red this card was filed for"
 	}
 	if err := closeIssueAsFactory(ctx, p.Store, p.Forgejo, card, textutil.Capitalize(why)+", so "+what+" no longer stands. Closing this issue."); err != nil {
@@ -1780,7 +1772,7 @@ func (p *ChainPoller) fileRepair(ctx context.Context, repository string, run for
 	if p.Own.Name != "" && repository == p.Own.String() {
 		return
 	}
-	card, ok, err := p.Store.ChainCard(ctx, repository, SourceChainRepair)
+	card, ok, err := p.Store.ChainCard(ctx, repository, kernel.SourceChainRepair)
 	if err != nil {
 		log.Printf("chain poller: %s: read the open repair card: %v", repository, err)
 		return
@@ -1813,7 +1805,7 @@ func (p *ChainPoller) fileRepair(ctx context.Context, repository string, run for
 	}
 	if proj.Agents == policy.AgentsNone {
 		t, _, err := fileHumanTask(ctx, p.Store, p.Forgejo, p.Timeline, proj.Repo(), RepairQuestion(repository, run.CommitSHA, findings, runURL, issues), nil,
-			kernel.Task{ID: kernel.NewTaskID(), Kind: "human", RiskClass: "standard", SHA: run.CommitSHA, Source: SourceChainRepair, Author: p.Forgejo.BotUser}, "")
+			kernel.Task{ID: kernel.NewTaskID(), Kind: "human", RiskClass: "standard", SHA: run.CommitSHA, Source: kernel.SourceChainRepair, Author: p.Forgejo.BotUser}, "")
 		if err != nil {
 			log.Printf("chain poller: %s: file the repair card: %v", repository, err)
 			return
@@ -1824,7 +1816,7 @@ func (p *ChainPoller) fileRepair(ctx context.Context, repository string, run for
 	b := RepairCard(repository, run.CommitSHA, findings, runURL, issues)
 	t, ref, err := FileAgentTask(ctx, p.Store, p.Forgejo, p.Workflows, p.Timeline, proj, b, nil, kernel.Task{
 		ID: kernel.NewTaskID(), RiskClass: "standard", BudgetEUR: policy.CardBudget(p.Policy().Document.Budget, proj.Budget, policy.TrackDirect, 0),
-		Objective: IssueObjective(b.Title, b.Body), SHA: run.CommitSHA, Source: SourceChainRepair,
+		Objective: IssueObjective(b.Title, b.Body), SHA: run.CommitSHA, Source: kernel.SourceChainRepair,
 	})
 	if err != nil {
 		log.Printf("chain poller: %s: file the repair card: %v", repository, err)
@@ -1853,7 +1845,7 @@ func RepairCard(repository, sha string, findings []string, runURL string, cards 
 		b.WriteString("\nNo card's change rides this head; the chain alone is the work.\n")
 	}
 	b.WriteString("\nRead the run's log or the red status, find the cause, fix it on this card's branch from main's head, and push: the fix rides the chain again, and a green chain ends every wait.\n\nFiled by the factory.")
-	brief := SourceBriefs[SourceChainRepair](BriefFacts{Name: repository})
+	brief := SourceBriefs[kernel.SourceChainRepair](BriefFacts{Name: repository})
 	brief.Body = b.String()
 	return brief
 }
@@ -1884,4 +1876,23 @@ func issueRefs(issues []int64) string {
 		refs[i] = fmt.Sprintf("#%d", n)
 	}
 	return strings.Join(refs, ", ")
+}
+
+// RegisterPollAge exports factory.chain.poll_age{repository}: the seconds
+// since the poller's last successful tick of each repository, computed at
+// each export — never recorded at tick time, which would read 0 for as
+// long as the poller is dead.
+func (p *ChainPoller) RegisterPollAge(meter metric.Meter) error {
+	_, err := meter.Float64ObservableGauge("factory.chain.poll_age", metric.WithUnit("s"),
+		metric.WithDescription("seconds since the chain poller's last successful tick of a repository"),
+		metric.WithFloat64Callback(func(_ context.Context, obs metric.Float64Observer) error {
+			now := p.now()
+			p.pollMu.Lock()
+			defer p.pollMu.Unlock()
+			for repository, at := range p.polled {
+				obs.Observe(now.Sub(at).Seconds(), metric.WithAttributes(attribute.String("repository", repository)))
+			}
+			return nil
+		}))
+	return err
 }

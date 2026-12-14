@@ -4,14 +4,13 @@ import (
 	"cmp"
 	"slices"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // g7ProofOpened are the proof_opened events of card id, oldest first, by their details.
 func (g *gateRig) g7ProofOpened(id string) []map[string]any {
 	g.t.Helper()
-	events, err := g.pg.TaskEventsOfKind(g.t.Context(), id, factoryd.EventProofOpened, 50)
+	events, err := g.pg.TaskEventsOfKind(g.t.Context(), id, kernel.EventProofOpened, 50)
 	if err != nil {
 		g.t.Fatal(err)
 	}

@@ -102,8 +102,8 @@ func TestRequestPlanAnswersAnIdenticalRefilesConfirmationItself(t *testing.T) {
 			ref := w.planbRequest(plan.ID, 6)
 			qs, _ := w.pg.PlanQuestions(ctx, plan.ID, 6)
 			open, _ := w.pg.OpenPlanQuestions(ctx, plan.ID, 6)
-			asked := w.planbEvents(plan.ID, factoryd.EventQuestionAsked)
-			answered := w.planbEvents(plan.ID, factoryd.EventPlanQuestionAnswered)
+			asked := w.planbEvents(plan.ID, kernel.EventQuestionAsked)
+			answered := w.planbEvents(plan.ID, kernel.EventPlanQuestionAnswered)
 			if len(qs) != 1 || qs[0].Kind != factoryd.QuestionConfirmation || len(asked) != 1 || asked[0].Detail["kind"] != factoryd.QuestionConfirmation || asked[0].Detail["revision"] != float64(6) {
 				t.Fatalf("questions %+v, asked rows %+v; want revision 6's confirmation asked", qs, asked)
 			}
@@ -117,14 +117,14 @@ func TestRequestPlanAnswersAnIdenticalRefilesConfirmationItself(t *testing.T) {
 			if asked[0].Detail["settled"] != answer {
 				t.Fatalf("ask row %v, want it settled with %q", asked[0].Detail, answer)
 			}
-			if q := qs[0]; q.Decision != factoryd.DecisionConfirm || q.Answer != answer || q.AnsweredBy != factoryd.FactoryDecider || open != 0 {
+			if q := qs[0]; q.Decision != factoryd.DecisionConfirm || q.Answer != answer || q.AnsweredBy != kernel.FactoryDecider || open != 0 {
 				t.Fatalf("confirmation %+v, open %d; want it confirmed by the factory: %q", q, open, answer)
 			}
 			if poked {
 				t.Fatalf("the ask %+v pokes the inbox, want no poke for a confirmation the factory answered", asked[0])
 			}
 			want := map[string]any{"revision": float64(6), "index": float64(1), "answer": answer, "decision": factoryd.DecisionConfirm}
-			if len(answered) != 1 || answered[0].Actor != factoryd.FactoryDecider || answered[0].Via != factoryd.ViaFactoryd || !reflect.DeepEqual(answered[0].Detail, want) ||
+			if len(answered) != 1 || answered[0].Actor != kernel.FactoryDecider || answered[0].Via != kernel.ViaFactoryd || !reflect.DeepEqual(answered[0].Detail, want) ||
 				answered[0].TaskID != plan.ID || answered[0].IssueNumber != plan.IssueNumber {
 				t.Fatalf("answer rows %+v, want the factory's %v on %s", answered, want, plan.ID)
 			}
@@ -172,7 +172,7 @@ func TestAskConfirmationWritesTheFactorysAnswerRowOnceAcrossARetry(t *testing.T)
 	if err := w.runner.AskConfirmation(ctx, w.task(plan.ID), 2, testPlan()); err == nil || !strings.Contains(err.Error(), "the store is down") {
 		t.Fatalf("the first filing: %v, want the sweep's failure", err)
 	}
-	if rows := w.planbEvents(plan.ID, factoryd.EventPlanQuestionAnswered); len(rows) != 0 {
+	if rows := w.planbEvents(plan.ID, kernel.EventPlanQuestionAnswered); len(rows) != 0 {
 		t.Fatalf("answer rows %+v after the failed filing, want none yet", rows)
 	}
 	for range 2 {
@@ -181,11 +181,11 @@ func TestAskConfirmationWritesTheFactorysAnswerRowOnceAcrossARetry(t *testing.T)
 		}
 	}
 	want := map[string]any{"revision": float64(2), "index": float64(1), "answer": "the same plan as revision 1, confirmed there", "decision": factoryd.DecisionConfirm}
-	rows := w.planbEvents(plan.ID, factoryd.EventPlanQuestionAnswered)
-	if len(rows) != 1 || rows[0].Actor != factoryd.FactoryDecider || !reflect.DeepEqual(rows[0].Detail, want) {
+	rows := w.planbEvents(plan.ID, kernel.EventPlanQuestionAnswered)
+	if len(rows) != 1 || rows[0].Actor != kernel.FactoryDecider || !reflect.DeepEqual(rows[0].Detail, want) {
 		t.Fatalf("answer rows %+v, want the factory's one %v", rows, want)
 	}
-	if asks := w.planbEvents(plan.ID, factoryd.EventQuestionAsked); len(asks) != 1 {
+	if asks := w.planbEvents(plan.ID, kernel.EventQuestionAsked); len(asks) != 1 {
 		t.Fatalf("ask rows %+v, want the one the first filing wrote", asks)
 	}
 }
@@ -205,7 +205,7 @@ func TestAskConfirmationLeavesAHumansAnswerStanding(t *testing.T) {
 	if len(qs) != 1 || qs[0].Decision != factoryd.DecisionRevise || qs[0].Answer != "split the web card" || qs[0].AnsweredBy != "alice" {
 		t.Fatalf("confirmation %+v, want alice's revise standing", qs)
 	}
-	if rows := w.planbEvents(plan.ID, factoryd.EventPlanQuestionAnswered); len(rows) != 0 {
+	if rows := w.planbEvents(plan.ID, kernel.EventPlanQuestionAnswered); len(rows) != 0 {
 		t.Fatalf("answer rows %+v, want none from the factory", rows)
 	}
 }

@@ -165,13 +165,13 @@ func TestAReleaseAndItsFactLandTogether(t *testing.T) {
 	s := r.s
 	facts := func() (n int) {
 		t.Helper()
-		if err := s.DB().QueryRowContext(ctx, `SELECT count(*) FROM events WHERE repository = 'sf/tx' AND kind = $1`, factoryd.EventProductionReleased).Scan(&n); err != nil {
+		if err := s.DB().QueryRowContext(ctx, `SELECT count(*) FROM events WHERE repository = 'sf/tx' AND kind = $1`, kernel.EventProductionReleased).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		return n
 	}
 	fact := func(repository string, since, at time.Time, how string) kernel.Event {
-		return kernel.Event{At: at, Repository: repository, Kind: factoryd.EventProductionReleased, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd,
+		return kernel.Event{At: at, Repository: repository, Kind: kernel.EventProductionReleased, Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd,
 			Detail:      map[string]any{"how": how, "held_since": since.Format(time.RFC3339), "hours": at.Sub(since).Hours()},
 			IdentityKey: "production_released sf/tx " + since.Format(time.RFC3339)}
 	}
@@ -242,14 +242,14 @@ func TestTheFixesMergedSinceAreThoseOfTheRepository(t *testing.T) {
 		id, repository, source, status, commit string
 		merged, finished                       time.Time
 	}{
-		{"f1", "sf/a", factoryd.SourceAlert, "done", "a1", at(10, 30), at(11, 30)},
-		{"f2", "sf/a", factoryd.SourceMainFix, "done", "a2", at(11, 0), at(11, 5)},
-		{"f3", "sf/a", factoryd.SourceChainRepair, "done", "a3", at(9, 0), at(10, 10)},
-		{"f4", "sf/a", factoryd.SourceRevert, "done", "a4", at(10, 45), at(10, 46)},
+		{"f1", "sf/a", kernel.SourceAlert, "done", "a1", at(10, 30), at(11, 30)},
+		{"f2", "sf/a", kernel.SourceMainFix, "done", "a2", at(11, 0), at(11, 5)},
+		{"f3", "sf/a", kernel.SourceChainRepair, "done", "a3", at(9, 0), at(10, 10)},
+		{"f4", "sf/a", kernel.SourceRevert, "done", "a4", at(10, 45), at(10, 46)},
 		{"f5", "sf/a", "webhook", "done", "a5", at(10, 40), at(10, 41)},
-		{"f6", "sf/b", factoryd.SourceAlert, "done", "b6", at(10, 50), at(10, 51)},
-		{"f7", "sf/a", factoryd.SourceChainRepair, "done", "a7", time.Time{}, at(10, 50)},
-		{"f8", "sf/a", factoryd.SourceAlert, "failed", "", time.Time{}, at(10, 55)},
+		{"f6", "sf/b", kernel.SourceAlert, "done", "b6", at(10, 50), at(10, 51)},
+		{"f7", "sf/a", kernel.SourceChainRepair, "done", "a7", time.Time{}, at(10, 50)},
+		{"f8", "sf/a", kernel.SourceAlert, "failed", "", time.Time{}, at(10, 55)},
 	} {
 		issue := int64(31 + i)
 		if err := s.CreateTask(ctx, kernel.Task{ID: c.id, BudgetEUR: 1, Status: c.status, Repository: c.repository, Source: c.source,
@@ -263,7 +263,7 @@ func TestTheFixesMergedSinceAreThoseOfTheRepository(t *testing.T) {
 		}
 		if !c.merged.IsZero() {
 			if _, err := s.Record(ctx, kernel.Event{At: c.merged, Repository: c.repository, TaskID: c.id, IssueNumber: issue,
-				Kind: factoryd.EventPullRequestMerged, Actor: factoryd.MergeUser, Via: "factoryd"}); err != nil {
+				Kind: kernel.EventPullRequestMerged, Actor: factoryd.MergeUser, Via: "factoryd"}); err != nil {
 				t.Fatal(err)
 			}
 		}

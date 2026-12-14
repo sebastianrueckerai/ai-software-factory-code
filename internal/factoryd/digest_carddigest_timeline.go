@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -145,7 +146,7 @@ func lineSteps(scrub *redact.Scrubber, tl []byte) ([]DigestStep, []*digestSessio
 			}
 			step = proofsStep(scrub, step, l)
 		case "judgement":
-			step.Kind, step.Actor = "judgement", aliasOf(l.Model)
+			step.Kind, step.Actor = "judgement", policy.AliasOf(l.Model)
 			step.Outcome, step.CostEUR = cmp.Or(l.Verdict, "no verdict")+": "+digestText(scrub, l.Reason), l.Cost
 		case "proofs_at_main":
 			step.Kind, step.Actor, step.commit = "proofs", "runner", l.Head
@@ -259,9 +260,9 @@ func (r *digest) sessionStep(ctx context.Context, taskID string, s, next *digest
 	if s.cause != "" {
 		outcome += ": " + s.cause
 	}
-	actor := fmt.Sprintf("%d %s", s.attempt, aliasOf(s.model))
+	actor := fmt.Sprintf("%d %s", s.attempt, policy.AliasOf(s.model))
 	if s.role != "" {
-		actor = s.role + " " + aliasOf(s.model)
+		actor = s.role + " " + policy.AliasOf(s.model)
 	}
 	return DigestStep{At: s.start, Kind: "session", Actor: strings.TrimSpace(actor),
 		Outcome: outcome, CostEUR: w.EUR, Ref: DigestRef{Session: s.id, Step: strconv.Itoa(s.line)}, state: s.outcome, calls: w.Calls, notRun: notRunOf(s, w)}, nil

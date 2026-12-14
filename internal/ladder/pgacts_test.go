@@ -26,7 +26,7 @@ func TestAnExtendResolvesTheCaseAndRaisesTheCardInOneWrite(t *testing.T) {
 	w.task("t-cap", "waiting-human", func(c *kernel.Task) { c.BudgetEUR = 3 })
 	c := w.tripCapCase("t-cap")
 
-	got := w.act(factoryd.ActInput{TaskID: "t-cap", CaseID: c.ID, By: "sebastian", Via: factoryd.ViaConsole, Rung: 3, Res: oneSession})
+	got := w.act(factoryd.ActInput{TaskID: "t-cap", CaseID: c.ID, By: "sebastian", Via: kernel.ViaConsole, Rung: 3, Res: oneSession})
 	if got.Drawn.Sessions != 1 || got.Case.ID != c.ID {
 		t.Fatalf("result = %+v, want the case and one session with its time drawn", got)
 	}
@@ -72,8 +72,8 @@ func TestThePoolBoundsAgentDrawsAndAGrantIsWrittenOnce(t *testing.T) {
 	pool := w.tree.EscalationOf(demoRepo).Pool
 	w.task("t-other", "running")
 	w.task("t-cap", "waiting-human", func(c *kernel.Task) { c.BudgetEUR = 3 })
-	if _, err := w.pg.Record(ctx, kernel.Event{Repository: demoRepo, TaskID: "t-other", Kind: factoryd.EventCardExtended,
-		Actor: factoryd.ChatUser, Via: factoryd.ViaChat, Detail: map[string]any{"pool": true, "rung": 2, "sessions": pool.Sessions,
+	if _, err := w.pg.Record(ctx, kernel.Event{Repository: demoRepo, TaskID: "t-other", Kind: kernel.EventCardExtended,
+		Actor: factoryd.ChatUser, Via: kernel.ViaChat, Detail: map[string]any{"pool": true, "rung": 2, "sessions": pool.Sessions,
 			"agent_time_s": pool.AgentTime.Seconds(), "amount_eur": pool.EUR}}); err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +122,7 @@ func (w *world) drawRowsOf(id string) []map[string]any {
 	}
 	var out []map[string]any
 	for _, e := range rows {
-		if e.Kind == factoryd.EventCardExtended {
+		if e.Kind == kernel.EventCardExtended {
 			out = append(out, e.Detail)
 		}
 	}
@@ -171,14 +171,14 @@ func TestAnAnswerPostsOneCommentTellsTheRunAndWritesOneRow(t *testing.T) {
 		t.Fatalf("after a refusal and a note: case %s, %d comments, signals %v; want it open and nothing posted or sent", got.Status, comments(), w.wf.signalled)
 	}
 
-	got := w.act(factoryd.ActInput{TaskID: "t-cap", CaseID: c.ID, By: "sebastian", Via: factoryd.ViaConsole, Rung: 3, Res: oneSession})
+	got := w.act(factoryd.ActInput{TaskID: "t-cap", CaseID: c.ID, By: "sebastian", Via: kernel.ViaConsole, Rung: 3, Res: oneSession})
 	if got.Comment == 0 || comments() != 1 {
 		t.Fatalf("comment %d, %d on the issue; want factoryd's one comment", got.Comment, comments())
 	}
 	if want := []string{"t-cap " + factoryd.SignalCaseResolved, "t-cap " + factoryd.SignalAnswerWhole}; !slices.Equal(w.wf.signalled, want) {
 		t.Fatalf("the run was told %v, want %v", w.wf.signalled, want)
 	}
-	rows := w.eventRows(factoryd.EventSessionGranted)
+	rows := w.eventRows(kernel.EventSessionGranted)
 	if len(rows) != 1 || rows[0]["action"] != factoryd.ActExtend || rows[0]["case_id"] != float64(c.ID) || rows[0]["comment"] != float64(got.Comment) {
 		t.Fatalf("answer rows = %+v, want one session_granted naming extend, the case and the comment", rows)
 	}
@@ -213,12 +213,12 @@ func TestARoomPastTheCeilingRaisesTheCeilingThenFundsInOneWrite(t *testing.T) {
 	if err != nil || card.CeilingEUR != 6.4 || card.BudgetEUR != 6.4 || card.Usage.RaisedSessions != 1 {
 		t.Fatalf("ceiling %v, budget %v, raised %d, %v; want 6.40, 6.40 and 1", card.CeilingEUR, card.BudgetEUR, card.Usage.RaisedSessions, err)
 	}
-	funded := w.eventRows(factoryd.EventCardFunded)
+	funded := w.eventRows(kernel.EventCardFunded)
 	if len(funded) != 2 || funded[0]["ceiling_eur"] != 6.4 || funded[0]["pool"] != nil || funded[0]["case_id"] != float64(c.ID) ||
 		funded[1]["amount_eur"] != 3.4 || funded[1]["pool"] != true {
 		t.Fatalf("card_funded rows = %+v, want the ceiling of 6.40 off the pool, then a pool row of 3.40 EUR", funded)
 	}
-	if extended := w.eventRows(factoryd.EventCardExtended); len(extended) != 1 || extended[0]["sessions"] != 1.0 {
+	if extended := w.eventRows(kernel.EventCardExtended); len(extended) != 1 || extended[0]["sessions"] != 1.0 {
 		t.Fatalf("card_extended rows = %+v, want the one start", extended)
 	}
 	if drawn, err := w.pg.PoolDrawn(ctx, demoRepo, time.Now()); err != nil || !drawn.IsZero() {
@@ -262,7 +262,7 @@ func TestRung2DecidesNoMergeWhereAHumanKeepsIt(t *testing.T) {
 				if tc.class == "migration" && action == factoryd.ActDenyMerge {
 					continue
 				}
-				_, err = w.r.Act(t.Context(), factoryd.ActInput{TaskID: "t-merge", CaseID: c.ID, By: factoryd.ChatUser, Via: factoryd.ViaFactoryd, Rung: 2,
+				_, err = w.r.Act(t.Context(), factoryd.ActInput{TaskID: "t-merge", CaseID: c.ID, By: factoryd.ChatUser, Via: kernel.ViaFactoryd, Rung: 2,
 					Res: factoryd.Resolution{Action: action}})
 				var refused factoryd.ErrActRefused
 				if !errors.As(err, &refused) || !strings.Contains(err.Error(), tc.want) {
@@ -301,7 +301,7 @@ func TestAnAnswersSignalLostToTheRunIsSentAgainByTheHealPass(t *testing.T) {
 	w.r = w.build(w.pg, w.kube)
 	w.task("t-cap", "waiting-human", func(c *kernel.Task) { c.BudgetEUR = 3 })
 	c := w.tripCapCase("t-cap")
-	w.act(factoryd.ActInput{TaskID: "t-cap", CaseID: c.ID, By: "sebastian", Via: factoryd.ViaConsole, Rung: 3, Res: oneSession})
+	w.act(factoryd.ActInput{TaskID: "t-cap", CaseID: c.ID, By: "sebastian", Via: kernel.ViaConsole, Rung: 3, Res: oneSession})
 	if got := w.caseByID(c.ID); got.Status != factoryd.CaseResolved {
 		t.Fatalf("case %s, want resolved though the run was not told", got.Status)
 	}
@@ -334,7 +334,7 @@ func TestTwoAnswersToOneCaseRunOnce(t *testing.T) {
 	errs := make(chan error, 2)
 	for _, by := range []string{"sebastian", "ana"} {
 		go func() {
-			_, err := w.r.Act(w.t.Context(), factoryd.ActInput{TaskID: "t-cap", CaseID: c.ID, By: by, Via: factoryd.ViaConsole, Rung: 3, Res: oneSession})
+			_, err := w.r.Act(w.t.Context(), factoryd.ActInput{TaskID: "t-cap", CaseID: c.ID, By: by, Via: kernel.ViaConsole, Rung: 3, Res: oneSession})
 			errs <- err
 		}()
 	}
@@ -342,7 +342,7 @@ func TestTwoAnswersToOneCaseRunOnce(t *testing.T) {
 	if (first == nil) == (second == nil) {
 		t.Fatalf("the answers ended %v and %v, want exactly one refused", first, second)
 	}
-	if rows := w.eventRows(factoryd.EventCardExtended); len(rows) != 1 {
+	if rows := w.eventRows(kernel.EventCardExtended); len(rows) != 1 {
 		t.Fatalf("%d draw rows, want one", len(rows))
 	}
 	if got := w.caseByID(c.ID); got.Status != factoryd.CaseResolved {
@@ -365,7 +365,7 @@ func TestTheEndOfAWaitWithdrawsItsCaseAndReturnsTheCardToReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := w.caseByID(c.ID)
-	if got.Status != factoryd.CaseWithdrawn || got.Resolution == nil || got.Resolution.Reason != why || got.Resolution.By != factoryd.FactoryDecider {
+	if got.Status != factoryd.CaseWithdrawn || got.Resolution == nil || got.Resolution.Reason != why || got.Resolution.By != kernel.FactoryDecider {
 		t.Fatalf("case = %s, %+v; want withdrawn by factoryd for %q", got.Status, got.Resolution, why)
 	}
 	card, _, err := w.pg.Task(ctx, "t-cap")

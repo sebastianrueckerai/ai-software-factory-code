@@ -19,16 +19,13 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 // TaskQueue is the Temporal task queue factoryd's worker polls.
 const TaskQueue = "factory-tasks"
-
-// WorkflowID is a task's workflow id: Temporal refuses a second start for
-// the same task, so no application code has to.
-func WorkflowID(taskID string) string { return "task-" + taskID }
 
 // Signals the webhook intake delivers to a task's workflow.
 const (
@@ -1198,7 +1195,7 @@ const (
 // It goes last in a branch's condition, so a history that never reaches
 // the branch records no marker.
 func (t *taskRun) keysCard() bool {
-	return t.source == SourcePlan || t.planCard &&
+	return t.source == kernel.SourcePlan || t.planCard &&
 		workflow.GetVersion(t.ctx, "successor-is-its-keys-card", workflow.DefaultVersion, versionSuccessorIsItsKeysCard) >= versionSuccessorIsItsKeysCard
 }
 
@@ -1760,7 +1757,7 @@ func (t *taskRun) lifecycle() (string, error) {
 	// whose alert no longer fires closes itself before its first model
 	// call; a transient burst files no work. A dependency wait that ran
 	// here is over: only a card that would start or resume work checks.
-	if st.Source == SourceAlert && !st.Skip && !st.Merged &&
+	if st.Source == kernel.SourceAlert && !st.Skip && !st.Merged &&
 		!st.IssueClosed && !st.PRClosed && !st.Roll && st.Status != "closing" &&
 		st.Status != "waiting-human" && st.Status != "waiting-poster" && st.Status != "waiting-image" && st.PR.Number == 0 {
 		var firing bool
@@ -3374,7 +3371,7 @@ func (t *taskRun) recordAgentDraw(by string, d policy.Draw, u kernel.TaskUsage) 
 // it: the run and the grant's own counters, which every grant raises, so
 // two grants at one attempt are two rows and a retry of one meets its own.
 func GrantKey(runID string, u kernel.TaskUsage) string {
-	return IdentityKey(EventCardExtended, runID, strconv.Itoa(u.ExtraAttempts), u.ExtraTime.String())
+	return metrics.IdentityKey(kernel.EventCardExtended, runID, strconv.Itoa(u.ExtraAttempts), u.ExtraTime.String())
 }
 
 // recordUsage puts the usage on the task row for the next run; the row is
@@ -4875,7 +4872,7 @@ func (t *taskRun) awaitAnswer(question string, end waitEnd) (final, why string, 
 				// store holds when its signal is late or lost
 				switch face := t.caseState(); {
 				case face.Comment != 0:
-					if t.takeFaced(TaskSignal{Author: FactoryDecider, Comment: face.Comment, Case: &CaseSignal{CaseID: t.caseID, Rung: 3, By: FactoryDecider, Comment: face.Comment}}, question) {
+					if t.takeFaced(TaskSignal{Author: kernel.FactoryDecider, Comment: face.Comment, Case: &CaseSignal{CaseID: t.caseID, Rung: 3, By: kernel.FactoryDecider, Comment: face.Comment}}, question) {
 						kept := t.kept
 						t.kept = nil
 						for _, e := range kept {
@@ -5424,7 +5421,7 @@ func (t *taskRun) counted(name string, sig TaskSignal) bool {
 	// (only an approval wait sets approvalRequested): its step carries
 	// the wait's start, once
 	if counts && name != SignalHumanComment && !t.approvalRequested.IsZero() {
-		detail["started"] = rfc3339(t.approvalRequested)
+		detail["started"] = textutil.RFC3339(t.approvalRequested)
 		t.approvalRequested = time.Time{}
 	}
 	if name == SignalHumanComment {

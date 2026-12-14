@@ -25,7 +25,7 @@ func TestTheBoardDigestRendersLiveCardsQueueSlotsPlansAndCaps(t *testing.T) {
 	g := newU5Board(t, nil)
 	g.boardPlan("session-metrics", factoryd.Plan{})
 	g.boardPlanCard("t1300", 1300, "closed-plan", 0)
-	if _, err := g.pg.Record(t.Context(), kernel.Event{At: g.ago(48 * time.Hour), Repository: "sf/app", TaskID: "t1300", Kind: factoryd.EventPlanClosed, Actor: factoryd.FactoryDecider}); err != nil {
+	if _, err := g.pg.Record(t.Context(), kernel.Event{At: g.ago(48 * time.Hour), Repository: "sf/app", TaskID: "t1300", Kind: kernel.EventPlanClosed, Actor: kernel.FactoryDecider}); err != nil {
 		t.Fatal(err)
 	}
 	g.boardCard("t1440", 1440, "done", "", 1, boardChild("k1440"))
@@ -92,7 +92,7 @@ func TestTheBoardDigestCountsTheBlindRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	of := func(key string) func(*kernel.Task) {
-		return func(t *kernel.Task) { t.Source, t.Parent, t.PlanKey = factoryd.SourcePlan, "plan1", key }
+		return func(t *kernel.Task) { t.Source, t.Parent, t.PlanKey = kernel.SourcePlan, "plan1", key }
 	}
 	g.boardCard("t1346", 1346, "in-review", factoryd.GateApproval, 5, of("integ"))
 	g.boardMoved("t1346", "in-review", factoryd.GateApproval, 2*time.Hour)
@@ -105,7 +105,7 @@ func TestTheBoardDigestCountsTheBlindRows(t *testing.T) {
 		factoryd.CriterionVerdict{Criterion: "group_open", Verdict: "met", Evidence: "open: criterion group_open met", Kind: factoryd.CriterionTest, CreatedAt: at},
 		factoryd.CriterionVerdict{Criterion: "size_bound", Verdict: "unmet", Evidence: "blind: criterion size_bound red", Kind: factoryd.CriterionTest, CreatedAt: at},
 		factoryd.CriterionVerdict{Criterion: "door", Verdict: "unmet", Evidence: "open: criterion door red", Kind: factoryd.CriterionTest, CreatedAt: at})
-	if err := g.pg.PutCriteriaVerdicts(t.Context(), "t1346", factoryd.CriteriaSourceGate, factoryd.FactoryDecider, rows); err != nil {
+	if err := g.pg.PutCriteriaVerdicts(t.Context(), "t1346", factoryd.CriteriaSourceGate, kernel.FactoryDecider, rows); err != nil {
 		t.Fatal(err)
 	}
 	g.boardCard("t1472", 1472, "running", factoryd.GateSession, 6, of("sizes"))

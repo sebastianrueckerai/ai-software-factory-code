@@ -185,7 +185,7 @@ func (r *routines) routinePasses() map[passKey]routinePass {
 func (r *routines) fileHumanCard(ctx context.Context, rr *routineRun) (RoutineRunResult, error) {
 	q := RoutineQuestion(rr.rt, rr.brief, rr.provenance, rr.p.Agents != policy.AgentsNone)
 	t, issue, err := fileHumanTask(ctx, r.store, r.forgejo, r.timeline, rr.p.Repo(), q, []string{"routine"}, kernel.Task{ID: kernel.NewTaskID(), Kind: "human",
-		RiskClass: "standard", Source: SourceRoutine, Author: r.forgejo.BotUser}, RoutineDecider(rr.in.Routine, rr.run.Run, rr.rt.Words()))
+		RiskClass: "standard", Source: kernel.SourceRoutine, Author: r.forgejo.BotUser}, RoutineDecider(rr.in.Routine, rr.run.Run, rr.rt.Words()))
 	if err != nil {
 		return RoutineRunResult{}, err
 	}
@@ -199,7 +199,7 @@ func (r *routines) fileAgentCard(ctx context.Context, rr *routineRun) (RoutineRu
 	objective := IssueObjective(b.Title, b.Body)
 	b.Body += "\n\n" + rr.provenance
 	t, ref, err := FileAgentTask(ctx, r.store, r.forgejo, r.cfg.Workflows, r.timeline, rr.p, b, []string{"routine"},
-		kernel.Task{ID: kernel.NewTaskID(), RiskClass: "standard", BudgetEUR: rr.v.Document.Budget.ClampBudget(0), Objective: objective, Source: SourceRoutine})
+		kernel.Task{ID: kernel.NewTaskID(), RiskClass: "standard", BudgetEUR: rr.v.Document.Budget.ClampBudget(0), Objective: objective, Source: kernel.SourceRoutine})
 	if err != nil {
 		return RoutineRunResult{}, err
 	}
@@ -370,7 +370,7 @@ func RoutineProvenanceLine(name string, run int) string {
 // the why line its file holds, else the line that says the routine files
 // the card.
 func RoutineBrief(rt policy.Routine) BriefText {
-	return SourceBriefs[SourceRoutine](BriefFacts{Name: textutil.OneLine(rt.Title), Of: rt.Name, Why: rt.Why})
+	return SourceBriefs[kernel.SourceRoutine](BriefFacts{Name: textutil.OneLine(rt.Title), Of: rt.Name, Why: rt.Why})
 }
 
 // RoutineCard is the brief of the agent card routine rt files with
@@ -415,7 +415,7 @@ func (r *routines) RoutineRunFailed(ctx context.Context, in RoutineRunInput, not
 	// a routine card ends its run; a bump's loop ends its run, and this
 	// failure ended the loop
 	if run.TaskID != "" {
-		if t, ok, err := r.store.Task(ctx, run.TaskID); err != nil || !ok || t.Source != SourceBump {
+		if t, ok, err := r.store.Task(ctx, run.TaskID); err != nil || !ok || t.Source != kernel.SourceBump {
 			return err
 		}
 	}
@@ -462,8 +462,8 @@ func (r *routines) routineRan(ctx context.Context, repository string, in Routine
 	if poke != "" {
 		detail["poke"] = poke
 	}
-	if _, err := r.timeline.Events.Record(ctx, kernel.Event{Repository: repository, TaskID: taskID, IssueNumber: issue, Kind: EventRoutineRan,
-		Actor: FactoryDecider, Via: ViaFactoryd, Detail: detail}); err != nil {
+	if _, err := r.timeline.Events.Record(ctx, kernel.Event{Repository: repository, TaskID: taskID, IssueNumber: issue, Kind: kernel.EventRoutineRan,
+		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: detail}); err != nil {
 		log.Printf("routines: %s run %d: the event: %v", name, n, err)
 	}
 }

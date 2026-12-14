@@ -20,7 +20,7 @@ func StallQuestion(repository, sha string, since time.Time, pending []string, ca
 	if len(cards) > 0 {
 		held = "The stall holds " + issueRefs(cards) + ": merged, they wait for a green chain to cover them."
 	}
-	b := SourceBriefs[SourceChainStall](BriefFacts{Name: repository})
+	b := SourceBriefs[kernel.SourceChainStall](BriefFacts{Name: repository})
 	var said kernel.Moments
 	pendingSince := fmt.Sprintf("The chain of %s has been pending at commit %s since %s, past the stall bound. It waits on %s.",
 		repository, textutil.ShortSHA(sha), said.Say(since, kernel.LayoutStamp), textutil.AndList(pending))
@@ -51,7 +51,7 @@ func RepairQuestion(repository, sha string, findings []string, runURL string, ca
 	if runURL != "" {
 		carried = "The run: " + runURL + "\n\n" + carried
 	}
-	b := SourceBriefs[SourceChainRepair](BriefFacts{Name: repository})
+	b := SourceBriefs[kernel.SourceChainRepair](BriefFacts{Name: repository})
 	return HumanQuestion{
 		Ask: b.Title,
 		Why: b.Why,
@@ -157,7 +157,7 @@ func AlertClearedQuestion(source, name, of string, from, until time.Time) HumanQ
 // RollRefusedQuestion is the card of a green main CI run whose images the
 // roller will not roll: lines name each unsigned image and why.
 func RollRefusedQuestion(short string, names, lines []string, runURL string) HumanQuestion {
-	b := SourceBriefs[SourceRollRefused](BriefFacts{Name: strings.Join(names, ", ")})
+	b := SourceBriefs[kernel.SourceRollRefused](BriefFacts{Name: strings.Join(names, ", ")})
 	return HumanQuestion{
 		Ask: b.Title,
 		Why: b.Why,
@@ -178,7 +178,7 @@ func RollRefusedQuestion(short string, names, lines []string, runURL string) Hum
 // lost holds their records, which name the instants said, why says why
 // factoryd's own re-run did not end it.
 func RerunQuestion(index int64, sha, failed string, lost []string, said kernel.Moments, why string) HumanQuestion {
-	b := SourceBriefs[SourceRerun](BriefFacts{Name: failed})
+	b := SourceBriefs[kernel.SourceRerun](BriefFacts{Name: failed})
 	return HumanQuestion{
 		Ask: b.Title,
 		Why: b.Why,
@@ -198,7 +198,7 @@ func RerunQuestion(index int64, sha, failed string, lost []string, said kernel.M
 // StillRedQuestion is the human card of a red main whose remedy merged
 // while main's push run index at sha, at link, is red still.
 func StillRedQuestion(index int64, sha, remedy, link string) HumanQuestion {
-	b := SourceBriefs[SourceStillRed](BriefFacts{})
+	b := SourceBriefs[kernel.SourceStillRed](BriefFacts{})
 	return HumanQuestion{
 		Ask: b.Title,
 		Why: b.Why,
@@ -217,7 +217,7 @@ func StillRedQuestion(index int64, sha, remedy, link string) HumanQuestion {
 // rung of its answer ladder gave in the step's shape: refusal is the last
 // refusal's lines, fallback what the step does without the answer.
 func AnswerRepairQuestion(step, card string, refusal []string, fallback string) HumanQuestion {
-	b := SourceBriefs[SourceAnswerRepair](BriefFacts{Name: step})
+	b := SourceBriefs[kernel.SourceAnswerRepair](BriefFacts{Name: step})
 	return HumanQuestion{
 		Ask: b.Title,
 		Why: b.Why,
@@ -235,7 +235,7 @@ func AnswerRepairQuestion(step, card string, refusal []string, fallback string) 
 // refused at commit short: stays says which version holds, link is the
 // tree, reasons the loader's refusal.
 func ConfigRejectedQuestion(dir, short, link, stays, reasons string) HumanQuestion {
-	b := SourceBriefs[SourceConfig](BriefFacts{Name: dir + "/"})
+	b := SourceBriefs[kernel.SourceConfig](BriefFacts{Name: dir + "/"})
 	return HumanQuestion{
 		Ask: b.Title,
 		Why: b.Why,
@@ -274,7 +274,7 @@ func MonthCapCardQuestion(limit float64, m MonthSpend, link string, now time.Tim
 				m.Month, whole, since, count, capEUR)
 			happened = fmt.Sprintf("LiteLLM refused a model call at %s EUR of spend this month, %s EUR of it since %s reset the month's count.", whole, count, m.Reset.Login)
 		}
-		b := SourceBriefs[SourceMonthCap](BriefFacts{Name: capEUR + " EUR", Of: of})
+		b := SourceBriefs[kernel.SourceMonthCap](BriefFacts{Name: capEUR + " EUR", Of: of})
 		return HumanQuestion{
 			Ask: b.Title,
 			Why: b.Why,
@@ -299,7 +299,7 @@ func MonthCapCardQuestion(limit float64, m MonthSpend, link string, now time.Tim
 	if m.Refusal != "" {
 		info += "\n\nThe newest refusal:\n\n" + fenced(m.Refusal)
 	}
-	b := SourceBriefs[SourceMonthCap](BriefFacts{Name: capEUR + " EUR"})
+	b := SourceBriefs[kernel.SourceMonthCap](BriefFacts{Name: capEUR + " EUR"})
 	return HumanQuestion{
 		Ask:      b.Title,
 		Why:      b.Why,

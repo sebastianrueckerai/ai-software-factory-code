@@ -536,7 +536,7 @@ func TestRequestsBeforeAWindowAreTheRowsThatMayStillAsk(t *testing.T) {
 	add(factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessageEscalation, Content: "Unbound."})
 	add(factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessagePoke, Content: "#3 merged.", TaskID: "t-3"})
 	choice := add(factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessagePoke, Content: "#4 failed.", TaskID: "t-4", Choices: []string{"Try again", "Not now"}})
-	question := add(factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessagePoke, Content: "#5 asks: which port?", TaskID: "t-5", BirthKind: factoryd.EventQuestionAsked})
+	question := add(factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessagePoke, Content: "#5 asks: which port?", TaskID: "t-5", BirthKind: kernel.EventQuestionAsked})
 	add(factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessageAsk, Content: "Elsewhere?", Choices: []string{"Yes"}, Conversation: 2})
 	before := add(factoryd.ChatMessage{Role: "assistant", Content: "The window starts here."})
 	add(factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessageEscalation, Content: "#6 needs you.", TaskID: "t-6"})

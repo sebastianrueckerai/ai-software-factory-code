@@ -14,6 +14,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 // monitorKinds are the events that move a card's flags: task_status,
@@ -21,9 +22,9 @@ import (
 // card_funded, card_extended, question_asked, question_answered,
 // plan_question_answered, approval_requested, merge_approved, merge_denied,
 // pull_request_merged, card_created, issue_closed.
-var monitorKinds = []string{EventTaskStatus, EventTaskEnded, EventSessionEnd, EventSessionPushed, EventGateHead, EventModelReview,
-	EventGateAudit, EventCardFunded, EventCardExtended, EventQuestionAsked, EventQuestionAnswered, EventPlanQuestionAnswered,
-	EventApprovalRequested, EventMergeApproved, EventMergeDenied, EventPullRequestMerged, EventCardCreated, EventIssueClosed, EventProofsJudged}
+var monitorKinds = []string{kernel.EventTaskStatus, kernel.EventTaskEnded, kernel.EventSessionEnd, kernel.EventSessionPushed, kernel.EventGateHead, kernel.EventModelReview,
+	kernel.EventGateAudit, kernel.EventCardFunded, kernel.EventCardExtended, kernel.EventQuestionAsked, kernel.EventQuestionAnswered, kernel.EventPlanQuestionAnswered,
+	kernel.EventApprovalRequested, kernel.EventMergeApproved, kernel.EventMergeDenied, kernel.EventPullRequestMerged, kernel.EventCardCreated, kernel.EventIssueClosed, kernel.EventProofsJudged}
 
 // monitorBatch bounds the events one read takes and the due cases one
 // case-wake pass wakes.
@@ -330,8 +331,8 @@ func (m *Monitor) withdrawAtHuman(ctx context.Context, d CardDigest, c Case, rea
 	if id != 0 {
 		detail["withdrawal"] = id
 	}
-	_, err = m.Store.Record(ctx, kernel.Event{Repository: c.Repository, TaskID: c.TaskID, IssueNumber: int64(d.Head.Issue), Kind: EventQuestionWithdrawn,
-		Actor: FactoryDecider, Via: ViaFactoryd, Detail: detail})
+	_, err = m.Store.Record(ctx, kernel.Event{Repository: c.Repository, TaskID: c.TaskID, IssueNumber: int64(d.Head.Issue), Kind: kernel.EventQuestionWithdrawn,
+		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: detail})
 	return err
 }
 
@@ -420,7 +421,7 @@ func flagCase(d CardDigest, f DigestFlag) (string, map[string]any, bool) {
 	case f.Name == "wait_over_bound" || f.Name == "queued_over_bound":
 		w, ok := d.ownedWait()
 		since := w.Since.UTC().Format(time.RFC3339)
-		facts := map[string]any{"wait": w.Kind, "owner_rung": w.Rung, "since": since, "bound": DurationText(d.Waits.Bound(w.Kind))}
+		facts := map[string]any{"wait": w.Kind, "owner_rung": w.Rung, "since": since, "bound": textutil.DurationText(d.Waits.Bound(w.Kind))}
 		if f.Name == "queued_over_bound" && d.Head.QueueReason == QueueNoIssue {
 			facts["no_issue"] = true
 		}

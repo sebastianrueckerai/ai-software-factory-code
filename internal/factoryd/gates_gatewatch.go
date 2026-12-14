@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/manual"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 // The gates a task passes (stage 8 proposal 2.d); the task row's gate and
@@ -252,7 +253,7 @@ func (g *GateWatch) raise(info activity.Info, taskID string, started time.Time, 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	name := info.ActivityType.Name
-	detail := map[string]any{"attempt": info.Attempt, "started": rfc3339(started)}
+	detail := map[string]any{"attempt": info.Attempt, "started": textutil.RFC3339(started)}
 	if extended {
 		detail["extended"] = true
 	}
@@ -506,7 +507,7 @@ const fanOutTripMargin = 10 * time.Minute
 // activity was scheduled).
 func gateEnd(t kernel.Task, gate string, detail map[string]any) map[string]any {
 	if t.Gate == gate && t.GateSince != nil {
-		detail["started"] = rfc3339(*t.GateSince)
+		detail["started"] = textutil.RFC3339(*t.GateSince)
 	}
 	return detail
 }
@@ -518,8 +519,6 @@ func besideEnd(ctx context.Context, t kernel.Task, gate string, beside bool, det
 	if !beside {
 		return gateEnd(t, gate, detail)
 	}
-	detail["started"] = rfc3339(activity.GetInfo(ctx).ScheduledTime)
+	detail["started"] = textutil.RFC3339(activity.GetInfo(ctx).ScheduledTime)
 	return detail
 }
-
-func rfc3339(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }

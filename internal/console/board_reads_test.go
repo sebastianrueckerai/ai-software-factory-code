@@ -113,7 +113,7 @@ func TestAMergedCardReadsTheIssueOfTheNewestRollThatCarriesIt(t *testing.T) {
 		issue      int64
 	}{
 		{"m-a", "merged", 7, "", 0}, {"m-b", "merged", 8, "", 0},
-		{"roll-old", "done", 0, factoryd.SourceRoll, 1100}, {"roll-new", "running", 0, factoryd.SourceRoll, 1162},
+		{"roll-old", "done", 0, kernel.SourceRoll, 1100}, {"roll-new", "running", 0, kernel.SourceRoll, 1162},
 	} {
 		if err := s.CreateTask(ctx, kernel.Task{ID: c.id, Status: c.status, PRNumber: c.pr, Source: c.source, IssueNumber: c.issue, BudgetEUR: 1, Repository: repo, Kind: "agent", Objective: "x", Track: "direct"}); err != nil {
 			t.Fatal(err)
@@ -171,9 +171,9 @@ func TestTheBoardsReadsPutHelpersOnTheirParentAndNetTheHolds(t *testing.T) {
 		created                    time.Duration
 		spent                      float64
 	}{
-		{"h-card", "running", factoryd.SourceWebhook, "", 2 * time.Hour, 4.5},
-		{"h-size", "done", factoryd.SourceSizing, "h-card", 110 * time.Minute, 0},
-		{"h-screen", "waiting-human", factoryd.SourceScreening, "h-card", 100 * time.Minute, 0},
+		{"h-card", "running", kernel.SourceWebhook, "", 2 * time.Hour, 4.5},
+		{"h-size", "done", kernel.SourceSizing, "h-card", 110 * time.Minute, 0},
+		{"h-screen", "waiting-human", kernel.SourceScreening, "h-card", 100 * time.Minute, 0},
 	} {
 		tk := kernel.Task{ID: c.id, Status: c.status, BudgetEUR: 5, SpentEUR: c.spent, Repository: repo, Kind: "agent", Objective: "x", Track: policy.TrackDirect, Source: c.source, Parent: c.parent}
 		if err := s.CreateTask(ctx, tk); err != nil {
@@ -216,31 +216,31 @@ func TestAClosedAskNamesTheFactorysNewestClose(t *testing.T) {
 	moments := kernel.Moments{{At: at, Layout: kernel.LayoutClock}}
 	row := func(task, kind, actor string, detail map[string]any) {
 		t.Helper()
-		if _, err := s.Record(ctx, kernel.Event{Repository: "sf/asks", TaskID: task, Kind: kind, Actor: actor, Via: factoryd.ViaFactoryd, Detail: detail}); err != nil {
+		if _, err := s.Record(ctx, kernel.Event{Repository: "sf/asks", TaskID: task, Kind: kind, Actor: actor, Via: kernel.ViaFactoryd, Detail: detail}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	status := func(task, st, gate string) {
-		row(task, factoryd.EventTaskStatus, factoryd.FactoryDecider, map[string]any{"status": st, "gate": gate})
+		row(task, kernel.EventTaskStatus, kernel.FactoryDecider, map[string]any{"status": st, "gate": gate})
 	}
 	withdrawn := func(task, actor string) {
-		row(task, factoryd.EventQuestionWithdrawn, actor, map[string]any{"reason": reason, "moments": moments})
+		row(task, kernel.EventQuestionWithdrawn, actor, map[string]any{"reason": reason, "moments": moments})
 	}
 	closed := func(task string) {
-		row(task, factoryd.EventQuestionAsked, factoryd.FactoryDecider, map[string]any{"question": "q"})
+		row(task, kernel.EventQuestionAsked, kernel.FactoryDecider, map[string]any{"question": "q"})
 		status(task, "waiting-human", "ask")
 		status(task, "in-review", "resume")
-		withdrawn(task, factoryd.FactoryDecider)
+		withdrawn(task, kernel.FactoryDecider)
 	}
 	closed("a-a")
 	status("a-a", "running", "intake")
 	closed("a-b")
 	status("a-b", "running", "intake")
 	status("a-b", "in-review", "checks")
-	withdrawn("a-c", factoryd.FactoryDecider)
-	row("a-c", factoryd.EventQuestionAsked, factoryd.FactoryDecider, map[string]any{"question": "q"})
-	withdrawn("a-d", factoryd.FactoryDecider)
-	row("a-d", factoryd.EventQuestionAnswered, "sebastian", map[string]any{"answer": "a"})
+	withdrawn("a-c", kernel.FactoryDecider)
+	row("a-c", kernel.EventQuestionAsked, kernel.FactoryDecider, map[string]any{"question": "q"})
+	withdrawn("a-d", kernel.FactoryDecider)
+	row("a-d", kernel.EventQuestionAnswered, "sebastian", map[string]any{"answer": "a"})
 	withdrawn("a-e", "sebastian")
 
 	got, err := s.ClosedAsks(ctx, []string{"a-a", "a-b", "a-c", "a-d", "a-e", "a-none"})
