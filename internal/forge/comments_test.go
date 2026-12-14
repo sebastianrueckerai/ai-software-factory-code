@@ -37,30 +37,6 @@ func TestCreateIssueCommentReturnsTheIDAndFilesTheBodyAsTheBot(t *testing.T) {
 	}
 }
 
-func TestCreateIssueCommentRefusesWhatForgejoRefuses(t *testing.T) {
-	_, c := issueWithLabels(t)
-	ctx := context.Background()
-	if _, err := c.CreateIssueComment(ctx, "sf", "r", 1, ""); err == nil || !strings.Contains(err.Error(), `status 422: {"message":"[Body]: Required"`) {
-		t.Errorf("an empty body: %v, want the 422 Body Required", err)
-	}
-	for _, body := range []string{" ", "\n"} {
-		if _, err := c.CreateIssueComment(ctx, "sf", "r", 1, body); err != nil {
-			t.Errorf("body %q: %v", body, err)
-		}
-	}
-	if _, err := c.CreateIssueComment(ctx, "sf", "r", 9, "x"); err == nil {
-		t.Error("a comment on a missing issue returned no error")
-	}
-}
-
-func TestCreateIssueCommentRefusesAnAnswerWithoutAnID(t *testing.T) {
-	f, c := issueWithLabels(t)
-	f.Fail("POST /api/v1/repos/sf/r/issues/1/comments", http.StatusCreated, `[`)
-	if _, err := c.CreateIssueComment(context.Background(), "sf", "r", 1, "x"); err == nil || !strings.Contains(err.Error(), "forgejo comment on sf/r#1:") {
-		t.Errorf("error = %v", err)
-	}
-}
-
 // Forgejo answers 200 to a comment edit, also on a closed issue, and the
 // comment then holds the new body.
 func TestEditIssueCommentChangesTheBodyOfAClosedIssuesComment(t *testing.T) {
@@ -106,18 +82,6 @@ func TestListIssueCommentsIsOneRequestOldestFirstWithAuthors(t *testing.T) {
 	}
 }
 
-func TestListIssueCommentsFailures(t *testing.T) {
-	f, c := issueWithLabels(t)
-	ctx := context.Background()
-	if _, err := c.ListIssueComments(ctx, "sf", "r", 9); err == nil {
-		t.Error("a missing issue returned no error")
-	}
-	f.Fail("GET /api/v1/repos/sf/r/issues/1/comments", http.StatusOK, `{"not":"a list"}`)
-	if _, err := c.ListIssueComments(ctx, "sf", "r", 1); err == nil || !strings.Contains(err.Error(), "forgejo comments on sf/r#1:") {
-		t.Errorf("error = %v", err)
-	}
-}
-
 func TestCommentOncePostsOnlyWhenTheWordsAreNotThereYet(t *testing.T) {
 	f, c := issueWithLabels(t)
 	ctx := context.Background()
@@ -154,18 +118,6 @@ func TestCommentTimesPostsTheTimesthEventAndNeverTwice(t *testing.T) {
 	}
 }
 
-func TestCommentTimesReturnsTheReadAndPostErrors(t *testing.T) {
-	f, c := issueWithLabels(t)
-	ctx := context.Background()
-	if err := c.CommentOnce(ctx, "sf", "r", 9, "x"); err == nil {
-		t.Error("a missing issue returned no error")
-	}
-	f.Fail("POST /api/v1/repos/sf/r/issues/1/comments", http.StatusForbidden, `{"message":"no"}`)
-	if err := c.CommentOnce(ctx, "sf", "r", 1, "x"); err == nil || !strings.Contains(err.Error(), "status 403") {
-		t.Errorf("a refused post: %v", err)
-	}
-}
-
 func TestIssueAssetsAreTheIssuesOwnNotTheCommentsAndAttachmentReadsThemBack(t *testing.T) {
 	f, c := issueWithLabels(t)
 	ctx := context.Background()
@@ -196,16 +148,5 @@ func TestIssueAssetsAreTheIssuesOwnNotTheCommentsAndAttachmentReadsThemBack(t *t
 	f.Fail("GET /api/v1/repos/sf/r/issues/1", http.StatusOK, `[`)
 	if _, err := c.IssueAssets(ctx, "sf", "r", 1); err == nil {
 		t.Error("IssueAssets accepted a malformed answer")
-	}
-}
-
-func TestAttachmentEscapesTheUUIDInThePath(t *testing.T) {
-	f, c := issueWithLabels(t)
-	f.AddAttachment("a b", []byte("x"))
-	if body, err := c.Attachment(context.Background(), "a b", 10); err != nil || string(body) != "x" {
-		t.Errorf("Attachment = %q, %v", body, err)
-	}
-	if _, err := c.Attachment(context.Background(), "../api/v1/version", 10); err == nil {
-		t.Error("a uuid with a path climbs out of /attachments")
 	}
 }

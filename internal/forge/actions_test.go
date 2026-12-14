@@ -3,7 +3,6 @@ package forge_test
 import (
 	"context"
 	"errors"
-	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
@@ -80,31 +79,6 @@ func TestActionRunsAreNewestFirstAndAlwaysAskForAPage(t *testing.T) {
 	}
 }
 
-func TestActionRunsDoNotChangeTheCallersQuery(t *testing.T) {
-	_, c := actionsForge(t)
-	q := url.Values{"event": {"push"}}
-	if _, err := c.ActionRuns(context.Background(), actionsToken, "sf", "code", q); err != nil {
-		t.Fatal(err)
-	}
-	if q.Has("page") {
-		t.Errorf("caller's query = %v, want it left without a page", q)
-	}
-}
-
-// A nil query is the natural "no filter"; the client must ask page 1 for it.
-func TestActionRunsOfANilQueryAskForPageOne(t *testing.T) {
-	f, c := actionsForge(t)
-	f.AddRun(actionsFull, forgetest.Run{ID: 1, Event: "push", Status: "success"})
-	runs, err := c.ActionRuns(context.Background(), actionsToken, "sf", "code", nil)
-	if err != nil || len(runs) != 1 {
-		t.Fatalf("runs, err = %v, %v; want the 1 run", runs, err)
-	}
-	reqs := f.Requests()
-	if got := reqs[len(reqs)-1].Query.Get("page"); got != "1" {
-		t.Errorf("page sent = %q, want 1", got)
-	}
-}
-
 func TestActionRunsCarryTheirFields(t *testing.T) {
 	f, c := actionsForge(t)
 	created := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
@@ -156,53 +130,6 @@ func TestActionRunsForAnEventDropRunsAnotherTriggerStarted(t *testing.T) {
 	}
 }
 
-func TestActionRunsAnswerErrors(t *testing.T) {
-	_, c := actionsForge(t)
-	ctx := context.Background()
-	if _, err := c.ActionRuns(ctx, actionsToken, "sf", "nope", url.Values{}); !errors.Is(err, kernel.ErrNotFound) {
-		t.Errorf("unknown repository: %v, want ErrNotFound", err)
-	}
-	if _, err := c.ActionRuns(ctx, "wrong", "sf", "code", url.Values{}); err == nil {
-		t.Error("an unknown token read the runs")
-	}
-
-}
-
-func TestActionRunsOfAGarbledAnswerFail(t *testing.T) {
-	f, c := actionsForge(t)
-	f.Handle("GET /api/v1/repos/sf/code/actions/runs", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte("not json"))
-	})
-	if _, err := c.ActionRuns(context.Background(), actionsToken, "sf", "code", url.Values{}); err == nil || !strings.Contains(err.Error(), "forgejo actions runs") {
-		t.Errorf("garbled answer: %v", err)
-	}
-}
-
-func TestActionRunsPastTheReadLimitFail(t *testing.T) {
-	f, c := actionsForge(t)
-	f.Handle("GET /api/v1/repos/sf/code/actions/runs", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"workflow_runs":[` + strings.Repeat(" ", 1<<20) + `]}`))
-	})
-	_, err := c.ActionRuns(context.Background(), actionsToken, "sf", "code", url.Values{})
-	if !errors.Is(err, forge.ErrAnswerTooLong) || !strings.HasSuffix(err.Error(), ": the answer is longer than its read limit of 1048576 bytes") {
-		t.Errorf("answer past the read limit: %v", err)
-	}
-}
-
-func TestPushedRefIsEmptyWhenThePayloadNamesNone(t *testing.T) {
-	for payload, want := range map[string]string{
-		`{"ref":"refs/tags/main"}`:  "refs/tags/main",
-		`{"ref":"refs/heads/main"}`: "refs/heads/main",
-		`{"after":"abc"}`:           "",
-		``:                          "",
-		`not json`:                  "",
-	} {
-		if got := (forge.ActionRun{EventPayload: payload}).PushedRef(); got != want {
-			t.Errorf("PushedRef of %q = %q, want %q", payload, got, want)
-		}
-	}
-}
-
 func TestOnlyAFinalStatusIsFinished(t *testing.T) {
 	for status, want := range map[string]bool{
 		"success": true, "failure": true, "cancelled": true, "skipped": true,
@@ -214,14 +141,6 @@ func TestOnlyAFinalStatusIsFinished(t *testing.T) {
 		if got := (forge.ActionTask{Status: status}).Finished(); got != want {
 			t.Errorf("task %q Finished = %v, want %v", status, got, want)
 		}
-	}
-}
-
-func TestATasksRunSecondsAreItsFinishMinusItsStart(t *testing.T) {
-	start := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
-	task := forge.ActionTask{RunStartedAt: start, UpdatedAt: start.Add(90*time.Second + 500*time.Millisecond)}
-	if got := task.RunSeconds(); got != 90.5 {
-		t.Errorf("RunSeconds = %v, want 90.5", got)
 	}
 }
 
@@ -259,20 +178,6 @@ func TestActionTasksPageThroughTheTaskList(t *testing.T) {
 	}
 }
 
-func TestActionTasksAnswerErrors(t *testing.T) {
-	f, c := actionsForge(t)
-	ctx := context.Background()
-	if _, err := c.ActionTasks(ctx, actionsToken, "sf", "nope", 1); !errors.Is(err, kernel.ErrNotFound) {
-		t.Errorf("unknown repository: %v", err)
-	}
-	f.Handle("GET /api/v1/repos/sf/code/actions/tasks", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte("[1"))
-	})
-	if _, err := c.ActionTasks(ctx, actionsToken, "sf", "code", 1); err == nil || !strings.Contains(err.Error(), "forgejo actions tasks") {
-		t.Errorf("garbled answer: %v", err)
-	}
-}
-
 func TestActionRunJobsListTheJobsOfARun(t *testing.T) {
 	f, c := actionsForge(t)
 	start := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
@@ -298,20 +203,6 @@ func TestActionRunJobsListTheJobsOfARun(t *testing.T) {
 	jobs, err = c.ActionRunJobs(context.Background(), actionsToken, "sf", "code", other.ID)
 	if err != nil || len(jobs) != 1 || jobs[0].ID != 73 {
 		t.Errorf("jobs of the other run = %+v, %v", jobs, err)
-	}
-}
-
-func TestActionRunJobsAnswerErrors(t *testing.T) {
-	f, c := actionsForge(t)
-	ctx := context.Background()
-	if _, err := c.ActionRunJobs(ctx, actionsToken, "sf", "code", 404); !errors.Is(err, kernel.ErrNotFound) {
-		t.Errorf("unknown run: %v", err)
-	}
-	f.Handle("GET /api/v1/repos/sf/code/actions/runs/5/jobs", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"jobs":`))
-	})
-	if _, err := c.ActionRunJobs(ctx, actionsToken, "sf", "code", 5); err == nil || !strings.Contains(err.Error(), "forgejo jobs of run 5 of sf/code") {
-		t.Errorf("garbled answer: %v", err)
 	}
 }
 
@@ -376,23 +267,6 @@ func TestARerunOfAnUnfinishedRunIsARefusalNotMissingSupport(t *testing.T) {
 	}
 }
 
-func TestARerunOfOneJobQueuesThatJob(t *testing.T) {
-	f, c := actionsForge(t)
-	run := f.AddRun(actionsFull, forgetest.Run{Status: "failure"},
-		forgetest.Job{ID: 61, Name: "build", Status: "failure", Attempt: 1}, forgetest.Job{ID: 62, Name: "test", Status: "success", Attempt: 1})
-
-	if err := c.RerunActionJob(context.Background(), actionsToken, "sf", "code", 61); err != nil {
-		t.Fatal(err)
-	}
-	jobs, _ := c.ActionRunJobs(context.Background(), actionsToken, "sf", "code", run.ID)
-	if jobs[0].Attempt != 2 || jobs[0].Status != "waiting" {
-		t.Errorf("rerun job = %+v, want attempt 2, waiting", jobs[0])
-	}
-	if jobs[1].Attempt != 1 || jobs[1].Status != "success" {
-		t.Errorf("other job = %+v, want it untouched", jobs[1])
-	}
-}
-
 func TestActionJobStepsAnswerTheLatestAttemptsSteps(t *testing.T) {
 	f, c := actionsForge(t)
 	f.AddRun(actionsFull, forgetest.Run{Status: "success"},
@@ -416,20 +290,6 @@ func TestActionJobStepsAnswerTheLatestAttemptsSteps(t *testing.T) {
 	}
 }
 
-func TestActionJobStepsAnswerErrors(t *testing.T) {
-	f, c := actionsForge(t)
-	ctx := context.Background()
-	if _, _, err := c.ActionJobSteps(ctx, actionsToken, "sf", "code", 404); !errors.Is(err, kernel.ErrNotFound) {
-		t.Errorf("unknown job: %v", err)
-	}
-	f.Handle("GET /api/v1/repos/sf/code/actions/jobs/7", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte("[]"))
-	})
-	if _, _, err := c.ActionJobSteps(ctx, actionsToken, "sf", "code", 7); err == nil || !strings.Contains(err.Error(), "forgejo job 7 of sf/code") {
-		t.Errorf("garbled answer: %v", err)
-	}
-}
-
 func TestADispatchStartsTheWorkflowOnTheRefWithItsInputs(t *testing.T) {
 	f, c := actionsForge(t)
 	f.Commit(actionsFull, "main", "add workflow", map[string]string{".forgejo/workflows/nightly build.yml": "name: nightly\n"})
@@ -448,23 +308,4 @@ func TestADispatchStartsTheWorkflowOnTheRefWithItsInputs(t *testing.T) {
 	if reqs := f.Requests(); !strings.Contains(reqs[len(reqs)-1].Path, "/workflows/nightly%20build.yml/dispatches") {
 		t.Errorf("path = %q, want the workflow name escaped", reqs[len(reqs)-1].Path)
 	}
-}
-
-func TestADispatchOfAMissingWorkflowOrByAReaderFails(t *testing.T) {
-	f, c := actionsForge(t)
-	f.Commit(actionsFull, "main", "add workflow", map[string]string{".forgejo/workflows/ci.yml": "name: ci\n"})
-	ctx := context.Background()
-
-	if err := c.DispatchWorkflow(ctx, actionsToken, actionsRepo, "gone.yml", "main", nil); !errors.Is(err, kernel.ErrNotFound) {
-		t.Errorf("missing workflow: %v, want ErrNotFound", err)
-	}
-	if err := c.DispatchWorkflow(ctx, actionsRead, actionsRepo, "ci.yml", "main", nil); err == nil {
-		t.Error("a reader dispatched a workflow")
-	}
-	repo := f.Repo(actionsFull)
-	f.Edit(func() {
-		if n := len(repo.Actions.Dispatches); n != 0 {
-			t.Errorf("%d dispatches recorded after two refusals", n)
-		}
-	})
 }

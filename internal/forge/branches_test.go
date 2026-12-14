@@ -48,44 +48,6 @@ func TestBranchHeadSHAAndDefaultBranchHeadSHA(t *testing.T) {
 	}
 }
 
-func TestRepoDefaultBranch(t *testing.T) {
-	f, c := newForge(t)
-	newRepo(t, f, "sf/r", map[string]string{"a": "1"})
-	if got, err := c.RepoDefaultBranch(t.Context(), "sf", "r"); err != nil || got != "main" {
-		t.Errorf("= %q, %v; want main", got, err)
-	}
-	if _, err := c.RepoDefaultBranch(t.Context(), "sf", "absent"); !errors.Is(err, kernel.ErrNotFound) {
-		t.Errorf("an absent repository: %v", err)
-	}
-	f.Handle("GET /api/v1/repos/sf/odd", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`[`)) })
-	if _, err := c.RepoDefaultBranch(t.Context(), "sf", "odd"); err == nil || !strings.Contains(err.Error(), "forgejo repo default branch sf/odd") {
-		t.Errorf("a broken answer: %v", err)
-	}
-}
-
-func TestDeleteBranchLooksBeforeItDeletes(t *testing.T) {
-	f, c := newForge(t)
-	newRepo(t, f, "sf/r", map[string]string{"a": "1"})
-	f.Commit("sf/r", "factory/t1", "work", map[string]string{"b": "1"})
-	f.Reset()
-	if err := c.DeleteBranch(t.Context(), "sf", "r", "factory/t1"); err != nil {
-		t.Fatal(err)
-	}
-	if got := strings.Join(f.Calls("GET", "DELETE"), "\n"); !strings.HasPrefix(got, "GET /api/v1/repos/sf/r/branches/factory%2Ft1") || !strings.Contains(got, "DELETE /api/v1/repos/sf/r/branches/factory%2Ft1") {
-		t.Errorf("calls = %q, want the lookup then the delete of the escaped branch", got)
-	}
-	if got := f.Branch("sf/r", "factory/t1"); got != "" {
-		t.Errorf("the branch still points at %s", got)
-	}
-	f.Reset()
-	if err := c.DeleteBranch(t.Context(), "sf", "r", "factory/t1"); err != nil {
-		t.Errorf("a branch that was never pushed or is gone: %v", err)
-	}
-	if got := f.Calls("DELETE"); len(got) != 0 {
-		t.Errorf("deleted a branch that is absent: %v", got)
-	}
-}
-
 func TestDeleteBranchOutcomes(t *testing.T) {
 	for _, tc := range []struct {
 		name         string

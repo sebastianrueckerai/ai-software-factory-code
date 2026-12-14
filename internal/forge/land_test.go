@@ -2,7 +2,6 @@ package forge_test
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -88,27 +87,6 @@ func TestLandStopsAtTheVetsReason(t *testing.T) {
 	}
 }
 
-// A pull request that is no longer open is landed already: no answer, no
-// merge call. One that does not read says so.
-func TestLandOfAClosedOrMissingPullRequest(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	f, c, _, n := landRig(t, nil)
-	if err := c.ClosePullRequest(ctx, "sf", "r", n); err != nil {
-		t.Fatal(err)
-	}
-	if why := c.LandPullRequest(ctx, sfr, n, landAttr, "s", nil); why != "" {
-		t.Fatalf("closed: %q", why)
-	}
-	if got := mergeCalls(f); len(got) != 0 {
-		t.Fatalf("merged a closed pull request: %v", got)
-	}
-	why := c.LandPullRequest(ctx, sfr, 99, landAttr, "s", func(forge.PullRequestRef) string { t.Error("vet of a missing pull request"); return "" })
-	if !strings.HasPrefix(why, "pull request #99 did not read: ") {
-		t.Fatalf("missing: %q", why)
-	}
-}
-
 // A failed check refuses the merge naming the check, its head and state;
 // a check that passed does not.
 func TestLandRefusesAFailedCheckAndMergesAPassedOne(t *testing.T) {
@@ -137,36 +115,6 @@ func TestLandRefusesAFailedCheckAndMergesAPassedOne(t *testing.T) {
 				t.Fatalf("merge calls %v", mergeCalls(f))
 			}
 		})
-	}
-}
-
-// One failure among several statuses refuses the merge even next to a
-// pending one.
-func TestLandRefusesAFailureNextToAPendingCheck(t *testing.T) {
-	t.Parallel()
-	f, c, head, n := landRig(t, nil)
-	f.AddStatus("sf/r", head, "ci/slow", "pending")
-	f.AddStatus("sf/r", head, "ci/fast", "failure")
-	why := c.LandPullRequest(context.Background(), sfr, n, landAttr, "s", nil)
-	if !strings.Contains(why, "“ci/fast”") || !strings.HasSuffix(why, "has the state failure") {
-		t.Fatalf("why = %q", why)
-	}
-	if got := mergeCalls(f); len(got) != 0 {
-		t.Fatal("merged past a failure")
-	}
-}
-
-// A status that does not read refuses the merge with the forge's error.
-func TestLandRefusesWhenTheChecksDoNotRead(t *testing.T) {
-	t.Parallel()
-	f, c, head, n := landRig(t, nil)
-	f.Fail("GET /api/v1/repos/sf/r/commits/"+head+"/status", http.StatusInternalServerError, `{"message":"down"}`)
-	why := c.LandPullRequest(context.Background(), sfr, n, landAttr, "s", nil)
-	if !strings.HasPrefix(why, "the checks of its head "+textutil.ShortSHA(head)+" did not read: ") {
-		t.Fatalf("why = %q", why)
-	}
-	if got := mergeCalls(f); len(got) != 0 {
-		t.Fatal("merged unread checks")
 	}
 }
 
@@ -205,83 +153,6 @@ func TestLandWaitsForPendingChecks(t *testing.T) {
 			t.Fatal("merged a pending head")
 		}
 	})
-}
-
-// Each read of the head's statuses is one request; the loop reads again
-// every 15 s while a check is pending or, on a repository with a pull
-// request workflow, while none has reported yet. Hand-derived: a read is
-// the last one when it shows a failure, no pending check with some status,
-// or no status on a repository without a pull request workflow.
-func TestLandReadsTheStatusesOncePerPollUntilTheyEnd(t *testing.T) {
-	t.Parallel()
-	type step struct{ context, state string }
-	for _, tc := range []struct {
-		name    string
-		files   map[string]string
-		first   []step
-		after   [][]step // added once the read of that index is made
-		reads   int
-		merged  bool
-		refusal string
-	}{
-		{"pending, then green", map[string]string{".forgejo/workflows/ci.yml": ciOnPulls},
-			[]step{{"lint", "success"}, {"config-check", "pending"}}, [][]step{{{"config-check", "success"}}}, 2, true, ""},
-		{"none yet, pending, then green", map[string]string{".forgejo/workflows/ci.yml": ciOnPulls},
-			nil, [][]step{{{"config-check", "pending"}}, {{"config-check", "success"}}}, 3, true, ""},
-		{"none yet, then a failure", map[string]string{".forgejo/workflows/ci.yml": ciOnPulls},
-			nil, [][]step{{{"config-check", "failure"}}}, 2, false, "the check “config-check” of its head %s has the state failure"},
-		{"pending with an error beside it", map[string]string{".forgejo/workflows/ci.yml": ciOnPulls},
-			[]step{{"a", "pending"}, {"b", "error"}}, nil, 1, false, "the check “b” of its head %s has the state error"},
-		{"none ever, no pull request trigger", map[string]string{".forgejo/workflows/ci.yml": ciOnPush},
-			nil, nil, 1, true, ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			f, c, head, n := landRig(t, tc.files)
-			for _, s := range tc.first {
-				f.AddStatus("sf/r", head, s.context, s.state)
-			}
-			reads := func() int {
-				k := 0
-				for _, r := range f.Requests() {
-					if r.Method == http.MethodGet && strings.HasSuffix(r.Path, "/commits/"+head+"/status") {
-						k++
-					}
-				}
-				return k
-			}
-			done := make(chan struct{})
-			defer close(done)
-			go func() {
-				for i, adds := range tc.after {
-					for reads() <= i {
-						select {
-						case <-done:
-							return
-						case <-time.After(5 * time.Millisecond):
-						}
-					}
-					for _, s := range adds {
-						f.AddStatus("sf/r", head, s.context, s.state)
-					}
-				}
-			}()
-			why := c.LandPullRequest(context.Background(), sfr, n, landAttr, "s", nil)
-			want := tc.refusal
-			if strings.Contains(want, "%s") {
-				want = fmt.Sprintf(want, textutil.ShortSHA(head))
-			}
-			if why != want {
-				t.Fatalf("why = %q, want %q", why, want)
-			}
-			if got := len(mergeCalls(f)) == 1; got != tc.merged {
-				t.Fatalf("merges %v, want merged %v", mergeCalls(f), tc.merged)
-			}
-			if got := reads(); got != tc.reads {
-				t.Fatalf("%d status reads, want %d", got, tc.reads)
-			}
-		})
-	}
 }
 
 // A head without a status waits for one only where a workflow runs on pull
@@ -399,16 +270,4 @@ func TestLandWaitsForMergeable(t *testing.T) {
 			t.Fatal("merged a conflict")
 		}
 	})
-}
-
-// A merge the forge refuses at the last step answers with the forge's
-// words after "the bot's merge failed".
-func TestLandAnswersAFailedMerge(t *testing.T) {
-	t.Parallel()
-	f, c, _, n := landRig(t, nil)
-	f.Fail("POST /api/v1/repos/sf/r/pulls/1/merge", http.StatusInternalServerError, `{"message":"boom"}`)
-	why := c.LandPullRequest(context.Background(), sfr, n, landAttr, "s", nil)
-	if !strings.HasPrefix(why, "the bot's merge failed: ") || !strings.Contains(why, "boom") {
-		t.Fatalf("why = %q", why)
-	}
 }

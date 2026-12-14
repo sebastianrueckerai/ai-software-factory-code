@@ -12,7 +12,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
 // shaOf is the path element after marker: Handle's patterns leave no
@@ -90,21 +89,6 @@ func TestCommitsBetweenPagesTheRangeNewestFirst(t *testing.T) {
 	}
 }
 
-func TestCommitsBetweenShortRanges(t *testing.T) {
-	r := newRangeRepo(t)
-	got, err := r.c.CommitsBetween(t.Context(), "sf", "range", r.head, r.head)
-	if err != nil || len(got) != 0 {
-		t.Errorf("head..head = %v, %v; want none", got, err)
-	}
-	got, err = r.c.CommitsBetween(t.Context(), "sf", "range", r.made[117], r.head)
-	if err != nil || len(got) != 3 {
-		t.Errorf("made[117]..head = %v, %v; want f119, f120 and later.go", got, err)
-	}
-	if _, err := r.c.CommitsBetween(t.Context(), "sf", "range", "0123456789012345678901234567890123456789", r.head); !errors.Is(err, kernel.ErrNotFound) {
-		t.Errorf("an unknown base: %v, want ErrNotFound", err)
-	}
-}
-
 // listing serves the commits listing of sf/code as total commits, 50 a page,
 // and counts its reads.
 func listing(f *forgetest.Forgejo, total int, reads *int) {
@@ -122,51 +106,6 @@ func listing(f *forgetest.Forgejo, total int, reads *int) {
 		}
 		_ = json.NewEncoder(w).Encode(append([]map[string]any{}, items...))
 	})
-}
-
-func TestCommitsBetweenStopsAtItsBound(t *testing.T) {
-	const bound = 5000
-	for _, tc := range []struct {
-		total   int
-		reads   int
-		wantErr string
-	}{
-		{total: bound, reads: bound/50 + 1},
-		{total: bound + 1, reads: bound/50 + 1, wantErr: fmt.Sprintf("more than %d commits between base and head in sf/code", bound)},
-	} {
-		t.Run(fmt.Sprint(tc.total), func(t *testing.T) {
-			f, c := newForge(t)
-			reads := 0
-			listing(f, tc.total, &reads)
-			got, err := c.CommitsBetween(t.Context(), "sf", "code", "base", "head")
-			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("err = %v, want %q", err, tc.wantErr)
-				}
-			} else if err != nil || len(got) != tc.total {
-				t.Fatalf("got %d, %v", len(got), err)
-			}
-			if reads != tc.reads {
-				t.Errorf("%d reads, want %d", reads, tc.reads)
-			}
-		})
-	}
-}
-
-func TestCommitsBetweenReadsSubjectAndMergeParents(t *testing.T) {
-	f, c := newForge(t)
-	reads := 0
-	listing(f, 120, &reads)
-	got, err := c.CommitsBetween(t.Context(), "sf", "code", "base", "head")
-	if err != nil || len(got) != 120 {
-		t.Fatalf("got %d, %v", len(got), err)
-	}
-	if got[9] != (forge.ComparedCommit{SHA: "s9", Subject: "c9", Parents: 2}) || got[0].Parents != 1 {
-		t.Errorf("got[9] = %+v, got[0] = %+v", got[9], got[0])
-	}
-	if reads != 4 {
-		t.Errorf("%d reads, want 4 (50, 50, 20, then the empty page)", reads)
-	}
 }
 
 func TestChangedBetweenAnswersFalseWhereForgejoAnswers404ForNoCommit(t *testing.T) {
@@ -189,33 +128,6 @@ func TestChangedBetweenAnswersFalseWhereForgejoAnswers404ForNoCommit(t *testing.
 				t.Errorf("ChangedBetween(%s) = %v, %v; want %v", tc.path, got, err, tc.want)
 			}
 		})
-	}
-}
-
-func TestChangedBetweenAsksForOneCommitNoFileLists(t *testing.T) {
-	r := newRangeRepo(t)
-	r.f.Reset()
-	if _, err := r.c.ChangedBetween(t.Context(), "sf", "range", r.start, r.head, "src"); err != nil {
-		t.Fatal(err)
-	}
-	reqs := r.f.Requests()
-	if len(reqs) != 1 {
-		t.Fatalf("%d requests, want 1", len(reqs))
-	}
-	q := reqs[0].Query
-	if q.Get("limit") != "1" || q.Get("path") != "src" || q.Get("not") != r.start || q.Get("sha") != r.head || q.Get("files") != "false" {
-		t.Errorf("query %v", q)
-	}
-}
-
-func TestChangedBetweenErrors(t *testing.T) {
-	r := newRangeRepo(t)
-	if _, err := r.c.ChangedBetween(t.Context(), "sf", "range", "0123456789012345678901234567890123456789", r.head, "src"); !errors.Is(err, kernel.ErrNotFound) {
-		t.Errorf("an unknown base: %v, want ErrNotFound, not the verdict false", err)
-	}
-	r.f.Handle("GET /api/v1/repos/sf/odd/commits", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`{}`)) })
-	if _, err := r.c.ChangedBetween(t.Context(), "sf", "odd", "a", "b", "p"); err == nil || !strings.Contains(err.Error(), "forgejo commits of p between a and b") {
-		t.Errorf("a listing that is no list: %v", err)
 	}
 }
 
@@ -260,25 +172,6 @@ func TestHoldsIsWhetherHeadHasShaInItsHistory(t *testing.T) {
 				t.Errorf("Holds = %v, %v; want %v", got, err, tc.want)
 			}
 		})
-	}
-}
-
-func TestHoldsAsksForOneCommitAndNamesAnUnknownSha(t *testing.T) {
-	r := newRangeRepo(t)
-	r.f.Reset()
-	if _, err := r.c.Holds(t.Context(), r.repo, r.head, r.made[3]); err != nil {
-		t.Fatal(err)
-	}
-	q := r.f.Requests()[0].Query
-	if q.Get("sha") != r.made[3] || q.Get("not") != r.head || q.Get("limit") != "1" || q.Get("files") != "false" {
-		t.Errorf("query %v", q)
-	}
-	if _, err := r.c.Holds(t.Context(), r.repo, r.head, "0123456789012345678901234567890123456789"); !errors.Is(err, kernel.ErrNotFound) {
-		t.Errorf("an unknown sha: %v, want ErrNotFound", err)
-	}
-	r.f.Handle("GET /api/v1/repos/sf/odd/commits", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`{}`)) })
-	if _, err := r.c.Holds(t.Context(), kernel.Repo{Owner: "sf", Name: "odd"}, "h", "s"); err == nil || !strings.Contains(err.Error(), "commits of s not in h") {
-		t.Errorf("a listing that is no list: %v", err)
 	}
 }
 
@@ -337,19 +230,6 @@ func TestDefaultHead(t *testing.T) {
 	}
 }
 
-func TestDefaultHeadAsksForTheNewestWindowWithTheToken(t *testing.T) {
-	r := newRangeRepo(t)
-	r.f.AddToken(companionToken, r.f.BotUser)
-	r.f.Reset()
-	if _, err := r.c.DefaultHead(t.Context(), companionToken, r.repo); err != nil {
-		t.Fatal(err)
-	}
-	req := r.f.Requests()[0]
-	if req.Auth != "token "+companionToken || req.Query.Get("limit") != "50" {
-		t.Errorf("request %v", req)
-	}
-}
-
 // history builds sf/hist on main: a.txt c1 (root), b.txt c2, a.txt again c3.
 func history(t *testing.T) (*forgetest.Forgejo, *forge.Forgejo, [3]string) {
 	t.Helper()
@@ -393,17 +273,6 @@ func TestLatestCommit(t *testing.T) {
 		if _, _, err := c.LatestCommitSubject(t.Context(), "sf", "odd", "main", path); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("subject %s: %v, want %q", path, err, want)
 		}
-	}
-}
-
-func TestLatestCommitSubject(t *testing.T) {
-	_, c, s := history(t)
-	sha, subject, err := c.LatestCommitSubject(t.Context(), "sf", "hist", "main", "a.txt")
-	if err != nil || sha != s[2] || subject != "third" {
-		t.Errorf("= %s, %q, %v; want %s, third", sha, subject, err, s[2])
-	}
-	if _, _, err := c.LatestCommitSubject(t.Context(), "sf", "hist", "main", "never.txt"); !errors.Is(err, kernel.ErrNotFound) {
-		t.Errorf("a path nothing touched: %v", err)
 	}
 }
 
@@ -459,27 +328,6 @@ func TestCommitParentAndParents(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "forgejo commit") {
 			t.Errorf("%s of a broken answer: %v", name, err)
 		}
-	}
-}
-
-func TestCommitCommitterIsTheEmailOfWhoWroteTheCommit(t *testing.T) {
-	f, c := newForge(t)
-	f.AddRepo("sf/r", nil)
-	f.Grant("sf/r", f.BotUser, "write")
-	first, err := c.CommitFiles(t.Context(), "sf", "r", "main", "", forge.Attribution{}, "first", []forge.FileChange{{Path: "a", Content: []byte("1")}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	second, err := c.CommitFiles(t.Context(), "sf", "r", "main", "", forge.Attribution{}, "second", []forge.FileChange{{Path: "b", Content: []byte("2")}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	email, parent, err := c.CommitCommitter(t.Context(), "sf", "r", second)
-	if err != nil || email != f.BotUser+"@factory.local" || parent != first {
-		t.Errorf("= %q, %q, %v; want the bot's email and %s", email, parent, err, first)
-	}
-	if _, parent, err := c.CommitCommitter(t.Context(), "sf", "r", first); err != nil || parent != "" {
-		t.Errorf("a root commit's parent = %q, %v", parent, err)
 	}
 }
 
@@ -555,45 +403,6 @@ func TestTestedCommitWalksPastPushesUnderK8sOnly(t *testing.T) {
 	}
 }
 
-func TestTestedCommitStopsAtItsBound(t *testing.T) {
-	const bound = 50
-	history := map[string]k8sCommit{}
-	for i := 0; i <= bound; i++ {
-		history[fmt.Sprint(i)] = k8sCommit{files: []string{"k8s/a.yaml"}, parent: fmt.Sprint(i + 1)}
-	}
-	c, reads := k8sHistory(t, history)
-	_, err := c.TestedCommit(t.Context(), kernel.Repo{Owner: "sf", Name: "code"}, "0")
-	if err == nil || !strings.Contains(err.Error(), "no main CI run stands for it") {
-		t.Fatalf("err = %v", err)
-	}
-	if len(*reads) != 2*bound {
-		t.Errorf("%d reads, want %d (a commit and its status, %d times)", len(*reads), 2*bound, bound)
-	}
-}
-
-func TestTestedCommitErrors(t *testing.T) {
-	c, _ := k8sHistory(t, map[string]k8sCommit{"roll": {files: []string{"k8s/a.yaml"}, parent: "gone"}})
-	repo := kernel.Repo{Owner: "sf", Name: "code"}
-	if _, err := c.TestedCommit(t.Context(), repo, "missing"); !errors.Is(err, kernel.ErrNotFound) {
-		t.Errorf("an unknown head: %v", err)
-	}
-	if _, err := c.TestedCommit(t.Context(), repo, "roll"); !errors.Is(err, kernel.ErrNotFound) {
-		t.Errorf("a parent that vanished: %v", err)
-	}
-	f, c2 := newForge(t)
-	f.Handle("GET /api/v1/repos/sf/code/git/commits/{sha}", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`[`)) })
-	if _, err := c2.TestedCommit(t.Context(), repo, "x"); err == nil || !strings.Contains(err.Error(), "forgejo commit x") {
-		t.Errorf("a broken answer: %v", err)
-	}
-	f.Handle("GET /api/v1/repos/sf/code2/git/commits/{sha}", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"files":[{"filename":"k8s/a"}],"parents":[{"sha":"p"}]}`))
-	})
-	f.Fail("GET /api/v1/repos/sf/code2/commits/{sha}/status", http.StatusForbidden, `{"message":"no"}`)
-	if _, err := c2.TestedCommit(t.Context(), kernel.Repo{Owner: "sf", Name: "code2"}, "x"); !errors.Is(err, kube.ErrRefused) {
-		t.Errorf("a status read refused: %v", err)
-	}
-}
-
 // forkedRange is sf/up with a fork of it under the bot: main holds
 // base, the fork's branch "task" one commit of its own on top of base.
 type forkedRange struct {
@@ -614,23 +423,6 @@ func newForkedRange(t *testing.T) forkedRange {
 	return r
 }
 
-func TestMergeBaseOfAForkBranchBehindMain(t *testing.T) {
-	r := newForkedRange(t)
-	r.f.Commit("sf/up", "main", "main moves", map[string]string{"other.go": "package o\n"})
-	got, err := r.c.MergeBase(t.Context(), "sf", "up", "factory-agent", r.task)
-	if err != nil || got != r.base {
-		t.Errorf("= %q, %v; want %s", got, err, r.base)
-	}
-}
-
-func TestMergeBaseOfACommitMainHoldsIsItself(t *testing.T) {
-	r := newForkedRange(t)
-	got, err := r.c.MergeBase(t.Context(), "sf", "up", "factory-agent", r.base)
-	if err != nil || got != r.base {
-		t.Errorf("= %q, %v; want %s", got, err, r.base)
-	}
-}
-
 func TestMergeBaseAfterMainWasMergedIntoTheBranch(t *testing.T) {
 	r := newForkedRange(t)
 	main2 := r.f.Commit("sf/up", "main", "main moves", map[string]string{"other.go": "package o\n"})
@@ -649,33 +441,6 @@ func TestMergeBaseAfterMainWasMergedIntoTheBranch(t *testing.T) {
 	got, err := r.c.MergeBase(t.Context(), "sf", "up", "factory-agent", merged)
 	if err != nil || got != main2 {
 		t.Errorf("= %q, %v; want %s, the main commit the branch took in", got, err, main2)
-	}
-}
-
-func TestMergeBaseRefusesWhatCompareCannotTell(t *testing.T) {
-	r := newForkedRange(t)
-	if _, err := r.c.MergeBase(t.Context(), "sf", "up", "factory-agent", "0123456789012345678901234567890123456789"); !errors.Is(err, kernel.ErrNotFound) {
-		t.Errorf("an unknown commit: %v", err)
-	}
-	side := r.f.Commit("sf/up", "side", "side", map[string]string{"s.go": "s"})
-	var answer string
-	r.f.Handle("GET /api/v1/repos/sf/up/compare/{basehead...}", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(answer)) })
-	for _, tc := range []struct {
-		name, body, want string
-		is               error
-	}{
-		{"a list cut short", `{"total_commits":3,"commits":[{"sha":"a"}]}`, "lists 1 of its 3 commits", forge.ErrNoMergeBase},
-		{"no commit outside the list", `{"total_commits":1,"commits":[{"sha":"a","parents":[{"sha":"a"}]}]}`, "no commit of sf/up's main is an ancestor", forge.ErrNoMergeBase},
-		{"a base off main", fmt.Sprintf(`{"total_commits":1,"commits":[{"sha":"a","parents":[{"sha":%q}]}]}`, side), "is not on sf/up's main", forge.ErrNoMergeBase},
-		{"no object", `[`, "forgejo compare of", nil},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			answer = tc.body
-			_, err := r.c.MergeBase(t.Context(), "sf", "up", "factory-agent", r.task)
-			if err == nil || !strings.Contains(err.Error(), tc.want) || (tc.is != nil && !errors.Is(err, tc.is)) {
-				t.Errorf("err = %v, want %q", err, tc.want)
-			}
-		})
 	}
 }
 

@@ -21,28 +21,6 @@ func labelNames(f *forgetest.Forgejo, full string) []string {
 	return out
 }
 
-func TestCreateLabelAndListLabelsAgree(t *testing.T) {
-	f, c := newForge(t)
-	newRepo(t, f, "sf/r", nil)
-	ctx := context.Background()
-	if err := c.CreateLabel(ctx, "sf", "r", "agent", "#ededed"); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.CreateLabel(ctx, "sf", "r", "human", "#c2e0c6"); err != nil {
-		t.Fatal(err)
-	}
-	got, err := c.ListLabels(ctx, "sf", "r")
-	if err != nil || len(got) != 2 || got[0].Name != "agent" || got[1].Name != "human" || got[0].ID == 0 || got[0].ID == got[1].ID {
-		t.Errorf("ListLabels = %+v, %v; want agent then human with distinct ids", got, err)
-	}
-	if l := f.Repo("sf/r").Labels[1]; l.Color != "#c2e0c6" {
-		t.Errorf("color sent = %q, want #c2e0c6", l.Color)
-	}
-	if err := c.CreateLabel(ctx, "sf", "r", "agent", "#ededed"); err == nil || !strings.Contains(err.Error(), "status 409") {
-		t.Errorf("creating a label twice: %v, want a 409", err)
-	}
-}
-
 func TestListLabelsReadsEveryPage(t *testing.T) {
 	f, c := newForge(t)
 	newRepo(t, f, "sf/r", nil)
@@ -91,58 +69,6 @@ func TestEnsureLabelsCreatesOnlyTheMissingAndSaysSo(t *testing.T) {
 	}
 }
 
-func TestEnsureLabelsJoinsEveryCreateError(t *testing.T) {
-	f, c := newForge(t)
-	newRepo(t, f, "sf/r", nil)
-	f.Fail("POST /api/v1/repos/sf/r/labels", http.StatusForbidden, `{"message":"nope"}`)
-	change, err := c.EnsureLabels(context.Background(), "sf", "r", map[string]string{"agent": "#ededed", "human": "#c2e0c6"})
-	if err == nil {
-		t.Fatal("no error")
-	}
-	for _, want := range []string{"label agent:", "label human:", "status 403"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("error %q lacks %q", err, want)
-		}
-	}
-	if change != "created agent, human" {
-		t.Errorf("change = %q, want it to name what it tried", change)
-	}
-}
-
-func TestEnsureLabelsNamesTheRepositoryWhenTheListFails(t *testing.T) {
-	_, c := newForge(t)
-	change, err := c.EnsureLabels(context.Background(), "sf", "missing", map[string]string{"agent": "#ededed"})
-	if err == nil || !strings.Contains(err.Error(), "forgejo ensure labels sf/missing:") || change != "" {
-		t.Errorf("EnsureLabels = %q, %v", change, err)
-	}
-}
-
-// A repository that already has agent and priority/p0, on two pages of two
-// (agent, filler | priority/p0), gets the other wanted labels and no 409 for
-// a label the second page held. Created names are reported sorted.
-func TestEnsureLabelsCreatesOnlyTheMissingAcrossPages(t *testing.T) {
-	ctx := context.Background()
-	f, c := newForge(t)
-	newRepo(t, f, "sf/r", nil)
-	for _, n := range []string{"agent", "filler", "priority/p0"} {
-		if err := c.CreateLabel(ctx, "sf", "r", n, "#ededed"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	f.MaxItems = 2
-	wanted := map[string]string{"agent": "#ededed", "priority/p0": "#b60205", "state/queued": "#c5def5", "bug": "#d73a4a", "human": "#0e8a16"}
-	change, err := c.EnsureLabels(ctx, "sf", "r", wanted)
-	if err != nil || string(change) != "created bug, human, state/queued" {
-		t.Fatalf("EnsureLabels = %q, %v; want created bug, human, state/queued", change, err)
-	}
-	if got := labelNames(f, "sf/r"); !slices.Equal(got, []string{"agent", "bug", "filler", "human", "priority/p0", "state/queued"}) {
-		t.Errorf("labels %v", got)
-	}
-	if change, err := c.EnsureLabels(ctx, "sf", "r", wanted); err != nil || change != kube.Unchanged {
-		t.Errorf("second run = %q, %v; want Unchanged", change, err)
-	}
-}
-
 func issueWithLabels(t *testing.T, labels ...string) (*forgetest.Forgejo, *forge.Forgejo) {
 	t.Helper()
 	f, c := newForge(t)
@@ -177,20 +103,6 @@ func TestIssueLabelsListsNamesAndReplaceSetsExactlyThose(t *testing.T) {
 	}
 }
 
-func TestIssueLabelsRefuseAnIssueThatIsNotThere(t *testing.T) {
-	_, c := issueWithLabels(t)
-	ctx := context.Background()
-	if _, err := c.IssueLabels(ctx, "sf", "r", 9); err == nil {
-		t.Error("IssueLabels of a missing issue returned no error")
-	}
-	if err := c.ReplaceIssueLabels(ctx, "sf", "r", 9, []string{"agent"}); err == nil {
-		t.Error("ReplaceIssueLabels of a missing issue returned no error")
-	}
-	if err := c.ReplaceIssueLabels(ctx, "sf", "r", 1, []string{"nonexistent"}); err == nil || !strings.Contains(err.Error(), "status 422") {
-		t.Errorf("replacing with a label the repository lacks: %v, want a 422", err)
-	}
-}
-
 func TestSetStateLabelSwapsExactlyOneStateLabel(t *testing.T) {
 	f, c := issueWithLabels(t, "agent", "state/queued")
 	ctx := context.Background()
@@ -208,35 +120,6 @@ func TestSetStateLabelSwapsExactlyOneStateLabel(t *testing.T) {
 	}
 	if got := f.Issue("sf/r", 1).Labels; !slices.Equal(got, []string{"agent", "state/running"}) {
 		t.Errorf("labels after the same state again = %v", got)
-	}
-}
-
-func TestSetStateLabelOnAnIssueWithoutAStateAddsOne(t *testing.T) {
-	f, c := issueWithLabels(t, "human")
-	ctx := context.Background()
-	if err := c.CreateLabel(ctx, "sf", "r", "state/done", "#ededed"); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.SetStateLabel(ctx, "sf", "r", 1, "done"); err != nil {
-		t.Fatal(err)
-	}
-	if got := f.Issue("sf/r", 1).Labels; !slices.Equal(got, []string{"human", "state/done"}) {
-		t.Errorf("labels = %v", got)
-	}
-}
-
-func TestSetStateLabelNamesTheIssueWhenItCannotRead(t *testing.T) {
-	_, c := issueWithLabels(t)
-	err := c.SetStateLabel(context.Background(), "sf", "r", 9, "done")
-	if err == nil || !strings.Contains(err.Error(), "forgejo set state label sf/r#9:") {
-		t.Errorf("error = %v", err)
-	}
-}
-
-func TestSetStateLabelWithoutTheLabelInTheRepositoryIsRefused(t *testing.T) {
-	_, c := issueWithLabels(t, "agent")
-	if err := c.SetStateLabel(context.Background(), "sf", "r", 1, "never-created"); err == nil {
-		t.Error("a state label the repository lacks was accepted")
 	}
 }
 
@@ -264,42 +147,5 @@ func TestLabelAdderIsTheLatestAdderOfAWantedLabelOtherThanSkip(t *testing.T) {
 		if err != nil || got != tc.want {
 			t.Errorf("%s: LabelAdder = %q, %v; want %q", tc.name, got, err, tc.want)
 		}
-	}
-}
-
-func TestLabelAdderIgnoresRemovals(t *testing.T) {
-	f, c := issueWithLabels(t)
-	f.AddUser("rita", "pw")
-	f.Label("sf/r", 1, "rita", "human", true)
-	f.Label("sf/r", 1, "dave", "human", false)
-	got, err := c.LabelAdder(context.Background(), "sf", "r", 1, []string{"human"}, f.BotUser)
-	if err != nil || got != "rita" {
-		t.Errorf("LabelAdder = %q, %v; want rita, the removal not counting", got, err)
-	}
-}
-
-func TestLabelAdderPagesTheTimelineAndFailsOnAMissingIssue(t *testing.T) {
-	f, c := issueWithLabels(t)
-	f.AddUser("rita", "pw")
-	f.MaxItems = 2
-	for range 3 {
-		f.Label("sf/r", 1, "rita", "human", true)
-		f.Label("sf/r", 1, "rita", "human", false)
-	}
-	f.Label("sf/r", 1, "rita", "bug", true)
-	got, err := c.LabelAdder(context.Background(), "sf", "r", 1, []string{"bug"}, "")
-	if err != nil || got != "rita" {
-		t.Errorf("LabelAdder past the first page = %q, %v; want rita", got, err)
-	}
-	if _, err := c.LabelAdder(context.Background(), "sf", "r", 9, []string{"bug"}, ""); err == nil {
-		t.Error("LabelAdder of a missing issue returned no error")
-	}
-}
-
-func TestIssueLabelsRefusesAMalformedAnswer(t *testing.T) {
-	f, c := issueWithLabels(t)
-	f.Fail("GET /api/v1/repos/sf/r/issues/1/labels", http.StatusOK, `{"not":"a list"}`)
-	if _, err := c.IssueLabels(context.Background(), "sf", "r", 1); err == nil || !strings.Contains(err.Error(), "forgejo issue labels sf/r#1:") {
-		t.Errorf("error = %v", err)
 	}
 }

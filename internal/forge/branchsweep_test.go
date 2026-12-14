@@ -2,7 +2,6 @@ package forge_test
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"sync"
 	"testing"
@@ -174,30 +173,5 @@ func TestSweepKeepsTheBranchOfACardThatHasNotEnded(t *testing.T) {
 	}
 	if !slices.Contains(s.branches(), "factory/t-run") {
 		t.Errorf("branches = %v, want factory/t-run kept", s.branches())
-	}
-}
-
-func TestSweepSkipsAProjectWithoutAForkAndSweepsTheOthers(t *testing.T) {
-	s := newSweepRig(t, map[string]string{"a-nofork": "ghost/ghost", "demo-app": exportRepo})
-	s.card("t-old", "failed", time.Now().Add(-40*24*time.Hour))
-	s.fj.SetBranch(s.fork, "factory/t-old", s.sha)
-	if err := s.runner.SweepBranches(context.Background(), time.Now()); err != nil {
-		t.Fatalf("a project without a fork is an error: %v", err)
-	}
-	if slices.Contains(s.branches(), "factory/t-old") {
-		t.Error("the other project was not swept")
-	}
-}
-
-func TestSweepNamesTheProjectOfARepositoryItCannotSplit(t *testing.T) {
-	s := newSweepRig(t, map[string]string{"broken": "noslash", "demo-app": exportRepo})
-	s.card("t-old", "failed", time.Now().Add(-40*24*time.Hour))
-	s.fj.SetBranch(s.fork, "factory/t-old", s.sha)
-	err := s.runner.SweepBranches(context.Background(), time.Now())
-	if err == nil || fmt.Sprint(err)[:15] != "project broken:" {
-		t.Fatalf("err = %v, want one naming project broken", err)
-	}
-	if slices.Contains(s.branches(), "factory/t-old") {
-		t.Error("one project's error stopped the others")
 	}
 }

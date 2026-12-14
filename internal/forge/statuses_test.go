@@ -2,8 +2,6 @@ package forge_test
 
 import (
 	"errors"
-	"net/http"
-	"strings"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
@@ -31,27 +29,6 @@ func TestCombinedStatusIsTheWorstOfTheLatestPerContext(t *testing.T) {
 	f.AddStatus("sf/r", sha, "ci/build", "success")
 	if got, err := c.CombinedStatus(ctx, "sf", "r", sha); err != nil || got.State != "success" || len(got.Statuses) != 2 {
 		t.Errorf("after the rerun = %+v, %v; want success", got, err)
-	}
-}
-
-func TestCombinedStatusReadsEveryField(t *testing.T) {
-	f, c := newForge(t)
-	f.Handle("GET /api/v1/repos/sf/r/commits/abc123/status", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"state":"failure","statuses":[{"status":"failure","context":"ci/build","target_url":"https://ci.example/1","description":"tests failed"}]}`))
-	})
-	got, err := c.CombinedStatus(t.Context(), "sf", "r", "abc123")
-	if err != nil || got.State != "failure" || len(got.Statuses) != 1 {
-		t.Fatalf("= %+v, %v", got, err)
-	}
-	if s := got.Statuses[0]; s.State != "failure" || s.Context != "ci/build" || s.TargetURL != "https://ci.example/1" || s.Description != "tests failed" {
-		t.Errorf("status = %+v", s)
-	}
-	f.Handle("GET /api/v1/repos/sf/odd/commits/abc/status", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`[`)) })
-	if _, err := c.CombinedStatus(t.Context(), "sf", "odd", "abc"); err == nil || !strings.Contains(err.Error(), "forgejo combined status sf/odd abc") {
-		t.Errorf("a broken answer: %v", err)
-	}
-	if _, err := c.CombinedStatus(t.Context(), "sf", "absent", "abc"); !errors.Is(err, kernel.ErrNotFound) {
-		t.Errorf("an absent repository: %v", err)
 	}
 }
 

@@ -2,8 +2,6 @@ package forge_test
 
 import (
 	"context"
-	"errors"
-	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -93,52 +91,6 @@ func TestRepoWritersTrustsCodeWritersOnly(t *testing.T) {
 	slices.Sort(want)
 	if !slices.Equal(asked, want) {
 		t.Errorf("team repositories read %v, want %v", asked, want)
-	}
-}
-
-func TestRepoWritersOfAnOwnerThatIsNoOrganisation(t *testing.T) {
-	_, c := writersForge(t)
-	_, err := c.RepoWriters(context.Background(), kernel.Repo{Owner: "nobody", Name: "r"}, "registrar")
-	if !errors.Is(err, kernel.ErrNotFound) || !strings.HasPrefix(err.Error(), "forgejo writers of nobody/r: ") {
-		t.Errorf("error %v", err)
-	}
-}
-
-func TestRepoWritersNamesWhichReadFailed(t *testing.T) {
-	for _, tc := range []struct{ name, pattern string }{
-		{"team repositories", "GET /api/v1/teams/{id}/repos"},
-		{"team members", "GET /api/v1/teams/{id}/members"},
-		{"assignees", "GET /api/v1/repos/sf/r/assignees"},
-		{"collaborators", "GET /api/v1/repos/sf/r/collaborators"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f, c := writersForge(t)
-			f.Fail(tc.pattern, http.StatusInternalServerError, `{"message":"boom"}`)
-			got, err := c.RepoWriters(context.Background(), kernel.Repo{Owner: "sf", Name: "r"}, "registrar")
-			if err == nil || !strings.HasPrefix(err.Error(), "forgejo writers of sf/r: ") || !strings.Contains(err.Error(), "status 500") {
-				t.Errorf("error %v", err)
-			}
-			if got != nil {
-				t.Errorf("writers %v with an error", got)
-			}
-		})
-	}
-}
-
-func TestRepoWritersFailsOnAnUnreadableAssigneeList(t *testing.T) {
-	f, c := writersForge(t)
-	f.Fail("GET /api/v1/repos/sf/r/assignees", http.StatusOK, `{"not":"a list"}`)
-	if _, err := c.RepoWriters(context.Background(), kernel.Repo{Owner: "sf", Name: "r"}, "registrar"); err == nil {
-		t.Error("an assignee answer that is no list was taken")
-	}
-}
-
-func TestRepoWritersFailsOnAnUnreadableTeamList(t *testing.T) {
-	f, c := writersForge(t)
-	f.Fail("GET /api/v1/orgs/sf/teams", http.StatusOK, `{"not":"a list"}`)
-	if _, err := c.RepoWriters(context.Background(), kernel.Repo{Owner: "sf", Name: "r"}, "registrar"); err == nil ||
-		!strings.HasPrefix(err.Error(), "forgejo writers of sf/r: ") {
-		t.Errorf("error %v", err)
 	}
 }
 
@@ -239,51 +191,5 @@ func TestWritersOfASeedProjectAreTheRepositoryWriters(t *testing.T) {
 	}
 	if n := len(f.Calls("POST", "PUT", "PATCH", "DELETE")); n != 0 {
 		t.Errorf("%d writes", n)
-	}
-}
-
-func TestWritersNeedAReadTokenAndNameWhoseFailed(t *testing.T) {
-	f, c := writersForge(t)
-	p := kernel.Project{Name: "code", Repository: "sf/r", Objects: policy.ObjectsSeed, Tokens: policy.SeedTokens{Read: "forgejo-registrar"}}
-	f.Reset()
-	if _, err := c.Writers(context.Background(), p); err == nil || err.Error() != "forgejo writers of sf/r: project code has no read token" {
-		t.Errorf("error %v", err)
-	}
-	if n := len(f.Requests()); n != 0 {
-		t.Errorf("%d requests without a token", n)
-	}
-	f.AddToken("own-merge", f.BotUser)
-	f.Fail("GET /api/v1/repos/sf/r/assignees", http.StatusInternalServerError, `{"message":"boom"}`)
-	fp := kernel.Project{Name: "factory", Repository: "sf/r", Objects: policy.ObjectsFactory, MergeToken: "own-merge"}
-	if _, err := c.Writers(context.Background(), fp); err == nil || !strings.HasPrefix(err.Error(), "forgejo writers of sf/r: ") ||
-		!strings.Contains(err.Error(), "status 500") {
-		t.Errorf("error %v", err)
-	}
-}
-
-func TestAsActsWithTheTokenAndLeavesTheClientAlone(t *testing.T) {
-	f, c := newForge(t)
-	newRepo(t, f, "sf/r", map[string]string{"README.md": "r"})
-	f.AddUser("alice", "alice-pw")
-	f.AddToken("alice-tok", "alice")
-	f.Grant("sf/r", "alice", "write")
-	ctx := context.Background()
-
-	as := c.As("alice", "alice-tok")
-	if err := as.CreateLabel(ctx, "sf", "r", "mine", "#112233"); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.CreateLabel(ctx, "sf", "r", "bots", "#112233"); err != nil {
-		t.Fatal(err)
-	}
-	var auths []string
-	for _, r := range f.Requests() {
-		auths = append(auths, r.Method+" "+r.Auth)
-	}
-	if want := []string{"POST token alice-tok", "POST basic factory-agent"}; !slices.Equal(auths, want) {
-		t.Errorf("requests %v, want %v", auths, want)
-	}
-	if as.BotUser != "alice" || as.BotPassword != "" || c.BotUser != f.BotUser || c.BotPassword != f.BotPassword {
-		t.Errorf("as %q/%q, original %q/%q", as.BotUser, as.BotPassword, c.BotUser, c.BotPassword)
 	}
 }

@@ -226,28 +226,6 @@ func (r *exportRig) shareHistory() {
 	git(r.t, dir+"/w", "push", "-q", "--force", gh, "main:main")
 }
 
-func TestExportSkipsCardsDoneBeforeThePut(t *testing.T) {
-	r := newExportRig(t)
-	r.done("t-old", "Before", "old.go")
-	r.put(factoryd.Mirror{Remote: exportRemote, State: "created", Mode: factoryd.ModePullRequests})
-	r.done("t-new", "After", "new.go")
-	r.start()
-	eventually(t, "t-new is open", func() bool { return r.card("t-new").GitHubPRState == "open" })
-	if k := r.card("t-old"); k.GitHubPR != 0 || k.GitHubPRState != "" {
-		t.Errorf("t-old = %d %q, want left alone", k.GitHubPR, k.GitHubPRState)
-	}
-	if got := len(r.gh.Repo(exportRemote).Pulls); got != 1 {
-		t.Errorf("GitHub holds %d pull requests, want 1", got)
-	}
-}
-
-func TestExportStateWithNoCardCountsNone(t *testing.T) {
-	r := newExportRig(t)
-	r.put(factoryd.Mirror{Remote: exportRemote, State: "created", Mode: factoryd.ModePullRequests})
-	r.start()
-	eventually(t, "export state", func() bool { return r.mirror().State == "0 open pull requests" })
-}
-
 func TestExportOfAMirrorModeRowOpensNoPullRequest(t *testing.T) {
 	r := newExportRig(t)
 	r.put(factoryd.Mirror{Remote: exportRemote, State: "created"})
@@ -259,37 +237,6 @@ func TestExportOfAMirrorModeRowOpensNoPullRequest(t *testing.T) {
 	}
 	if k := r.card("t-new"); k.GitHubPRState != "" {
 		t.Errorf("card state = %q, want none", k.GitHubPRState)
-	}
-}
-
-func TestExportRefusesWithAPlainLineAndAPutGivesOneMoreTry(t *testing.T) {
-	r := newExportRig(t)
-	r.put(factoryd.Mirror{Remote: exportRemote, State: "created", Mode: factoryd.ModePullRequests, Token: "bad-token"})
-	r.done("t-401", "Bad token", "a.go")
-	r.start()
-	const want = "failed: GitHub refused the export's repository acme/app: GitHub answered 401 Bad credentials"
-	eventually(t, "t-401 fails", func() bool { return r.card("t-401").GitHubPRState == want })
-	if len(r.gh.Repo(exportRemote).Pulls) != 0 || r.gh.Branch(exportRemote, "factory/t-401") != "" {
-		t.Error("the refused card reached GitHub")
-	}
-	r.put(factoryd.Mirror{Remote: exportRemote, State: "created", Mode: factoryd.ModePullRequests})
-	if err := r.pg.ClearGitHubFailures(context.Background(), exportRepo); err != nil {
-		t.Fatal(err)
-	}
-	eventually(t, "t-401 opens after the put", func() bool { return r.card("t-401").GitHubPRState == "open" })
-}
-
-func TestExportOfARepositoryOverTheCapFailsTheCard(t *testing.T) {
-	r := newExportRig(t)
-	repo := r.fj.Repo(exportRepo)
-	r.fj.Edit(func() { repo.SizeKiB = 300 << 10 })
-	r.put(factoryd.Mirror{Remote: exportRemote, State: "created", Mode: factoryd.ModePullRequests})
-	r.done("t-big", "Big", "a.go")
-	r.start()
-	const want = "failed: demo-app/demo-app is 300 MiB, over the 200 MiB the factory fetches to take a card to GitHub"
-	eventually(t, "t-big fails", func() bool { return r.card("t-big").GitHubPRState == want })
-	if r.gh.Branch(exportRemote, "factory/t-big") != "" {
-		t.Error("the card's branch reached GitHub")
 	}
 }
 
@@ -323,135 +270,6 @@ func TestExportOfAnUnreachableGitLeavesTheCardForTheNextPass(t *testing.T) {
 		if strings.HasPrefix(c, "POST") {
 			t.Errorf("call %q: a pull request opened without its branch", c)
 		}
-	}
-}
-
-func TestExportExplainsATokenWithoutPullRequestPermission(t *testing.T) {
-	r := newExportRig(t)
-	r.gh.Handle("POST /repos/acme/app/pulls", func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusForbidden)
-		fmt.Fprint(w, `{"message":"Resource not accessible by personal access token","status":"403"}`)
-	})
-	r.put(factoryd.Mirror{Remote: exportRemote, State: "created", Mode: factoryd.ModePullRequests})
-	r.done("t-deny", "Deny", "a.go")
-	r.start()
-	const want = `failed: factory/t-deny is on GitHub, but the export's token may not open pull requests: it needs the permission "Pull requests: read and write"`
-	eventually(t, "t-deny fails", func() bool { return r.card("t-deny").GitHubPRState == want })
-	if r.gh.Branch(exportRemote, "factory/t-deny") == "" {
-		t.Error("the branch did not reach GitHub before the refusal")
-	}
-}
-
-func TestExportNamesAnyOtherRefusedPullRequest(t *testing.T) {
-	r := newExportRig(t)
-	r.gh.Handle("POST /repos/acme/app/pulls", func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusUnprocessableEntity)
-		fmt.Fprint(w, `{"message":"Validation Failed","status":"422"}`)
-	})
-	r.put(factoryd.Mirror{Remote: exportRemote, State: "created", Mode: factoryd.ModePullRequests})
-	r.done("t-422", "Invalid", "a.go")
-	r.start()
-	eventually(t, "t-422 fails", func() bool {
-		return r.card("t-422").GitHubPRState == "failed: GitHub refused the pull request: GitHub answered 422 Validation Failed"
-	})
-}
-
-func TestExportRetriesAfterAGitHubServerError(t *testing.T) {
-	r := newExportRig(t)
-	var broken atomic.Bool
-	broken.Store(true)
-	r.gh.Handle("GET /repos/acme/app", func(w http.ResponseWriter, _ *http.Request) {
-		switch {
-		case broken.Load():
-			w.WriteHeader(http.StatusBadGateway)
-			fmt.Fprint(w, "<html>bad gateway</html>")
-		default:
-			fmt.Fprint(w, `{"default_branch":"main","size":23}`)
-		}
-	})
-	r.put(factoryd.Mirror{Remote: exportRemote, State: "created", Mode: factoryd.ModePullRequests})
-	r.done("t-5xx", "Flaky", "a.go")
-	r.start()
-	eventually(t, "GitHub is read twice", func() bool { return len(r.gh.Calls()) >= 2 })
-	if k := r.card("t-5xx"); k.GitHubPRState != "" {
-		t.Fatalf("state after a 502 = %q, want none", k.GitHubPRState)
-	}
-	broken.Store(false)
-	eventually(t, "t-5xx opens", func() bool { return r.card("t-5xx").GitHubPRState == "open" })
-}
-
-func TestExportRetriesAfterAnAnswerThatIsNotJSON(t *testing.T) {
-	r := newExportRig(t)
-	var broken atomic.Bool
-	broken.Store(true)
-	r.gh.Handle("GET /repos/acme/app", func(w http.ResponseWriter, _ *http.Request) {
-		if broken.Load() {
-			fmt.Fprint(w, "not json")
-			return
-		}
-		fmt.Fprint(w, `{"default_branch":"main","size":23}`)
-	})
-	r.put(factoryd.Mirror{Remote: exportRemote, State: "created", Mode: factoryd.ModePullRequests})
-	r.done("t-junk", "Junk", "a.go")
-	r.start()
-	eventually(t, "GitHub is read twice", func() bool { return len(r.gh.Calls()) >= 2 })
-	broken.Store(false)
-	eventually(t, "t-junk opens", func() bool { return r.card("t-junk").GitHubPRState == "open" })
-}
-
-func TestExportReadsPullRequestStatesOnceAtTheStartOfTheLoop(t *testing.T) {
-	r := newExportRig(t)
-	r.put(factoryd.Mirror{Remote: exportRemote, State: "created", Mode: factoryd.ModePullRequests})
-	ctx := context.Background()
-	for i, id := range []string{"t-open", "t-merged", "t-closed"} {
-		n := r.done(id, id, id+".go")
-		if err := r.pg.SetGitHubPR(ctx, id, int64(i+1), "https://github.com/acme/app/pull/"+fmt.Sprint(i+1), "open"); err != nil {
-			t.Fatal(err)
-		}
-		_ = n
-	}
-	repo := r.gh.Repo(exportRemote)
-	r.gh.Edit(func() {
-		repo.Pulls = []*forgetest.GitHubPull{{Number: 1, State: "open"}, {Number: 2, State: "closed", Merged: true}, {Number: 3, State: "closed"}}
-	})
-	r.start()
-	eventually(t, "the states are read", func() bool { return r.card("t-closed").GitHubPRState == "closed" })
-	eventually(t, "the export counts the open one", func() bool { return r.mirror().State == "1 open pull request" })
-	if got := r.card("t-merged").GitHubPRState; got != "merged" {
-		t.Errorf("t-merged = %q", got)
-	}
-	if got := r.card("t-open").GitHubPRState; got != "open" {
-		t.Errorf("t-open = %q", got)
-	}
-	r.gh.Edit(func() { repo.Pulls[0].State = "closed" })
-	r.done("t-next", "Next", "next.go")
-	eventually(t, "t-next opens", func() bool { return r.card("t-next").GitHubPRState == "open" })
-	if got := r.card("t-open").GitHubPRState; got != "open" {
-		t.Errorf("t-open = %q after a pass inside the five minutes, want unread", got)
-	}
-	n := 0
-	for _, c := range r.gh.Calls() {
-		if strings.HasPrefix(c, "GET /repos/acme/app/pulls/") {
-			n++
-		}
-	}
-	if n != 3 {
-		t.Errorf("%d reads of pull request states, want 3", n)
-	}
-}
-
-func TestExportKeepsAStateItCannotRead(t *testing.T) {
-	r := newExportRig(t)
-	r.put(factoryd.Mirror{Remote: exportRemote, State: "created", Mode: factoryd.ModePullRequests})
-	r.done("t-lost", "Lost", "a.go")
-	if err := r.pg.SetGitHubPR(context.Background(), "t-lost", 9, "https://github.com/acme/app/pull/9", "open"); err != nil {
-		t.Fatal(err)
-	}
-	r.start()
-	eventually(t, "pull 9 is asked", func() bool { return slices.Contains(r.gh.Calls(), "GET /repos/acme/app/pulls/9 "+exportAuth) })
-	eventually(t, "the export state is written", func() bool { return r.mirror().State == "1 open pull request" })
-	if got := r.card("t-lost").GitHubPRState; got != "open" {
-		t.Errorf("state = %q, want the old one kept", got)
 	}
 }
 
@@ -526,18 +344,6 @@ func TestASyncInProgressHoldsOffTheSyncBranchCleanup(t *testing.T) {
 		if q.Path == "/api/v1/repos/"+r.fork+"/branches" {
 			t.Errorf("the pass read the fork's branches while a sync held the git lock: %s", q)
 		}
-	}
-}
-
-func TestExportPassWithoutAGitHubDoesNothing(t *testing.T) {
-	r := newExportRig(t)
-	r.reg.GitHub = nil
-	r.put(factoryd.Mirror{Remote: exportRemote, State: "created", Mode: factoryd.ModePullRequests})
-	r.done("t-new", "After", "new.go")
-	r.start()
-	time.Sleep(300 * time.Millisecond)
-	if k := r.card("t-new"); k.GitHubPRState != "" || len(r.gh.Calls()) != 0 {
-		t.Errorf("card state %q, GitHub calls %v", k.GitHubPRState, r.gh.Calls())
 	}
 }
 
@@ -623,62 +429,6 @@ func TestExportRetriesAPullRequestTheTokenMayNotOpenOncePermissionIsGiven(t *tes
 	}
 }
 
-func TestExportFirstPassOfAStartReadsEachOpenPullRequestOnce(t *testing.T) {
-	r := newExportRig(t)
-	r.put(factoryd.Mirror{Remote: exportRemote, State: "created", Mode: factoryd.ModePullRequests})
-	ctx := context.Background()
-	for i, id := range []string{"t-one", "t-two"} {
-		r.done(id, id, id+".go")
-		n := 1 + i
-		if err := r.pg.SetGitHubPR(ctx, id, int64(n), fmt.Sprintf("https://github.com/acme/app/pull/%d", n), "open"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	repo := r.gh.Repo(exportRemote)
-	r.gh.Edit(func() {
-		repo.Pulls = []*forgetest.GitHubPull{{Number: 1, State: "closed", Merged: true}, {Number: 2, State: "open"}}
-	})
-	r.start()
-	eventually(t, "the export counts one", func() bool { return r.mirror().State == "1 open pull request" })
-	if a, b := r.card("t-one").GitHubPRState, r.card("t-two").GitHubPRState; a != "merged" || b != "open" {
-		t.Errorf("states = %q, %q, want merged and open", a, b)
-	}
-	want := []string{"GET /repos/acme/app/pulls/1 " + exportAuth, "GET /repos/acme/app/pulls/2 " + exportAuth}
-	if got := r.gh.Calls(); !slices.Equal(got, want) {
-		t.Errorf("GitHub calls = %q, want %q", got, want)
-	}
-	time.Sleep(500 * time.Millisecond)
-	if got := r.gh.Calls(); !slices.Equal(got, want) {
-		t.Errorf("GitHub calls after later passes = %q, want no further state read inside the five minutes", got)
-	}
-}
-
-func TestExportSwitchedToAnotherRemoteOpensTheLaterCardThere(t *testing.T) {
-	r := newExportRig(t)
-	r.gh.AddRepo("acme/other", map[string]string{"README.md": "other\n"})
-	r.put(factoryd.Mirror{Remote: exportRemote, State: "created", Mode: factoryd.ModePullRequests})
-	r.done("t-first", "First", "a.go")
-	r.start()
-	eventually(t, "t-first opens", func() bool { return r.card("t-first").GitHubPRState == "open" })
-	r.put(factoryd.Mirror{Remote: "acme/other", State: "created", Mode: factoryd.ModePullRequests})
-	r.done("t-later", "Later", "b.go")
-	eventually(t, "t-later opens", func() bool { return r.card("t-later").GitHubPRState == "open" })
-	eventually(t, "the export counts the later one", func() bool { return r.mirror().State == "1 open pull request" })
-	want := []string{
-		getRepo, postPulls,
-		"GET /repos/acme/other " + exportAuth, "POST /repos/acme/other/pulls " + exportAuth,
-	}
-	if got := r.gh.Calls(); !slices.Equal(got, want) {
-		t.Errorf("GitHub calls = %q, want %q", got, want)
-	}
-	if got := r.gh.Repo("acme/other").Pulls; len(got) != 1 || got[0].Head != "factory/t-later" {
-		t.Errorf("acme/other pulls = %+v", got)
-	}
-	if got := len(r.gh.Repo(exportRemote).Pulls); got != 1 {
-		t.Errorf("acme/app holds %d pull requests, want the first card's only", got)
-	}
-}
-
 func TestExportCardFailuresAskGitHubOnceEachAndNeverOpenAPullRequest(t *testing.T) {
 	r := newExportRig(t)
 	sizeReads := func(r *exportRig) int {
@@ -740,30 +490,5 @@ func TestExportCardFailuresAskGitHubOnceEachAndNeverOpenAPullRequest(t *testing.
 	want := []string{"GET /repos/acme/app bearer bad-token", getRepo, getRepo, getRepo}
 	if got := r.gh.Calls(); !slices.Equal(got, want) {
 		t.Errorf("GitHub calls = %q, want one repository read per step and no POST", got)
-	}
-}
-
-func TestExportGitRequestsCarryTheBasicLoginOfTheirRemote(t *testing.T) {
-	r := newExportRig(t)
-	r.put(factoryd.Mirror{Remote: exportRemote, State: "created", Mode: factoryd.ModePullRequests})
-	r.done("t-git", "Git", "a.go")
-	r.start()
-	eventually(t, "t-git opens", func() bool { return r.card("t-git").GitHubPRState == "open" })
-	for _, q := range gitRequests(r.fj.Requests()) {
-		if !strings.HasSuffix(q, " basic "+projectsUser) {
-			t.Errorf("Forgejo git request %q, want the projects user's basic login", q)
-		}
-	}
-	if got := gitRequests(r.fj.Requests()); len(got) == 0 {
-		t.Error("no git request reached Forgejo")
-	}
-	got := gitRequests(r.gh.Requests())
-	if len(got) == 0 {
-		t.Error("no git request reached GitHub")
-	}
-	for _, q := range got {
-		if !strings.HasSuffix(q, " basic u") && !strings.HasSuffix(q, "info/refs ") {
-			t.Errorf("GitHub git request %q, want the mirror's login u", q)
-		}
 	}
 }

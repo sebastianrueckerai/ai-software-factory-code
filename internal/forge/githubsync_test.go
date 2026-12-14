@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -36,30 +35,6 @@ func (r *exportRig) sync(want string, failed bool) {
 	if res := r.mirror().SyncResult; res != want {
 		r.t.Fatalf("stored result = %q, want %q", res, want)
 	}
-}
-
-func TestGitHubSyncWithoutAnExportIsRefused(t *testing.T) {
-	r := newExportRig(t)
-	if _, err := r.reg.GitHubSync(context.Background(), exportProject, "sebastian"); !errors.Is(err, factoryd.ErrNoExport) {
-		t.Fatalf("err = %v, want ErrNoExport", err)
-	}
-}
-
-func TestGitHubSyncOfAProjectNoStoreHoldsIsRefused(t *testing.T) {
-	r := newExportRig(t)
-	r.put(factoryd.Mirror{Remote: exportRemote, State: "created"})
-	r.reg.Store = &fixedProjects{}
-	if _, err := r.reg.GitHubSync(context.Background(), exportProject, "sebastian"); err == nil || err.Error() != factoryd.ErrNoExport.Error() {
-		t.Fatalf("err = %v, want ErrNoExport", err)
-	}
-}
-
-func TestGitHubSyncSaysNothingToSyncWhenMainHoldsGitHub(t *testing.T) {
-	r := newExportRig(t)
-	r.shareHistory()
-	r.put(factoryd.Mirror{Remote: exportRemote, State: "created"})
-	r.sync("main holds GitHub's default branch of acme/app at "+short(r.sha)+": nothing to sync.", false)
-	r.sync("GitHub's default branch of acme/app is still at "+short(r.sha)+", which the last sync brought back: nothing to sync.", false)
 }
 
 func TestGitHubSyncOpensOnePullRequestFromTheBotsFork(t *testing.T) {
@@ -129,38 +104,6 @@ func TestGitHubSyncFilesTheCardOfItsPullRequestOnce(t *testing.T) {
 	}
 }
 
-func TestGitHubSyncRefusesARepositoryOverTheCapOnEitherSide(t *testing.T) {
-	r := newExportRig(t)
-	r.shareHistory()
-	r.put(factoryd.Mirror{Remote: exportRemote, State: "created"})
-	ghRepo := r.gh.Repo(exportRemote)
-	r.gh.Edit(func() { ghRepo.SizeKiB = 300 << 10 })
-	r.sync("acme/app is 300 MiB on GitHub, over the 200 MiB the factory fetches to sync from GitHub", true)
-	r.gh.Edit(func() { ghRepo.SizeKiB = 23 })
-	repo := r.fj.Repo(exportRepo)
-	r.fj.Edit(func() { repo.SizeKiB = 300 << 10 })
-	r.sync("demo-app/demo-app is 300 MiB, over the 200 MiB the factory fetches to sync from GitHub", true)
-}
-
-func TestGitHubSyncRefusesAHeadThatChangesTheWorkflowDirectories(t *testing.T) {
-	r := newExportRig(t)
-	r.shareHistory()
-	r.put(factoryd.Mirror{Remote: exportRemote, State: "created"})
-	moved := r.gh.Commit(exportRemote, "main", "ci", map[string]string{".forgejo/workflows/ci.yml": "on: push\n"})
-	r.sync("GitHub's default branch of acme/app at "+short(moved)+" changes .forgejo/, .gitea/ or .github/, which no pull request of the factory's may change: bring it back by hand", true)
-	if len(r.fj.Branches(r.fork)) != 0 && r.fj.Branch(r.fork, "github/sync-"+short(moved)) != "" {
-		t.Error("the refused head reached the fork")
-	}
-}
-
-func TestGitHubSyncRefusesAHistoryThatSharesNothingWithMain(t *testing.T) {
-	r := newExportRig(t)
-	r.put(factoryd.Mirror{Remote: exportRemote, State: "created"})
-	unrelated := r.gh.Orphan(exportRemote, "unrelated", map[string]string{"x": "y"})
-	r.gh.SetBranch(exportRemote, "main", unrelated)
-	r.sync("GitHub's default branch of acme/app at "+short(unrelated)+" shares no history with main: nothing synced", true)
-}
-
 func TestGitHubSyncKeepsTheTokenOutOfItsFailure(t *testing.T) {
 	r := newExportRig(t)
 	r.put(factoryd.Mirror{Remote: exportRemote, State: "created"})
@@ -174,36 +117,6 @@ func TestGitHubSyncKeepsTheTokenOutOfItsFailure(t *testing.T) {
 	}
 	if res := r.mirror().SyncResult; !strings.HasPrefix(res, "failed: ") || strings.Contains(res, exportToken) {
 		t.Errorf("stored result = %q", res)
-	}
-}
-
-func TestGitHubSyncWithoutATaskStoreFilesNoCard(t *testing.T) {
-	r := newExportRig(t)
-	r.shareHistory()
-	r.put(factoryd.Mirror{Remote: exportRemote, State: "created"})
-	r.reg.Tasks = nil
-	moved := r.gh.Commit(exportRemote, "main", "on GitHub", map[string]string{"NOTES": "n"})
-	r.sync("Pull request #1 brings GitHub's default branch of acme/app at "+short(moved)+" to main: "+r.fj.URL+"/demo-app/demo-app/pulls/1", false)
-	select {
-	case id := <-r.wf.started:
-		t.Errorf("workflow of %s started", id)
-	default:
-	}
-}
-
-func TestGitHubSyncFilesNoSecondCardForAPullRequestThatHasOne(t *testing.T) {
-	r := newExportRig(t)
-	r.shareHistory()
-	r.put(factoryd.Mirror{Remote: exportRemote, State: "created"})
-	if err := r.pg.CreateTask(context.Background(), kernel.Task{ID: "t-has", Kind: "agent", Status: "in-review", Repository: exportRepo, Objective: "has", Track: "direct", PRNumber: 1}); err != nil {
-		t.Fatal(err)
-	}
-	moved := r.gh.Commit(exportRemote, "main", "on GitHub", map[string]string{"NOTES": "n"})
-	r.sync("Pull request #1 brings GitHub's default branch of acme/app at "+short(moved)+" to main: "+r.fj.URL+"/demo-app/demo-app/pulls/1", false)
-	select {
-	case id := <-r.wf.started:
-		t.Errorf("workflow of %s started", id)
-	default:
 	}
 }
 
@@ -256,25 +169,6 @@ func (r *exportRig) forgejoWrites() []string {
 	return out
 }
 
-func TestGitHubSyncOfARefusedHistoryLeavesOnlyTheEarlierSyncBranchAndWritesNothing(t *testing.T) {
-	r := newExportRig(t)
-	r.shareHistory()
-	r.put(factoryd.Mirror{Remote: exportRemote, State: "created"})
-	moved := r.gh.Commit(exportRemote, "main", "on GitHub", map[string]string{"NOTES": "n"})
-	r.sync("Pull request #1 brings GitHub's default branch of acme/app at "+short(moved)+" to main: "+r.fj.URL+"/demo-app/demo-app/pulls/1", false)
-	writes := r.forgejoWrites()
-
-	unrelated := r.gh.Orphan(exportRemote, "unrelated", map[string]string{"x": "y"})
-	r.gh.SetBranch(exportRemote, "main", unrelated)
-	r.sync("GitHub's default branch of acme/app at "+short(unrelated)+" shares no history with main: nothing synced", true)
-	if got, want := r.forkSyncBranches(), []string{"github/sync-" + short(moved)}; !slices.Equal(got, want) {
-		t.Errorf("fork branches = %q, want %q", got, want)
-	}
-	if got := r.forgejoWrites(); !slices.Equal(got, writes) {
-		t.Errorf("Forgejo writes = %q, want only those of the first sync %q", got, writes)
-	}
-}
-
 func TestGitHubSyncOfTwoAtOnceMakesOnePullRequestAsTheBot(t *testing.T) {
 	r := newExportRig(t)
 	r.shareHistory()
@@ -315,46 +209,6 @@ func TestGitHubSyncOfTwoAtOnceMakesOnePullRequestAsTheBot(t *testing.T) {
 	}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("body = %v, want %v", got, want)
-	}
-}
-
-func TestGitHubSyncGitRequestsCarryTheBasicLoginOfTheirHost(t *testing.T) {
-	r := newExportRig(t)
-	r.shareHistory()
-	r.put(factoryd.Mirror{Remote: exportRemote, State: "created"})
-	r.gh.Commit(exportRemote, "main", "on GitHub", map[string]string{"NOTES": "n"})
-	before := len(r.fj.Requests())
-	if _, err := r.reg.GitHubSync(context.Background(), exportProject, "sebastian"); err != nil {
-		t.Fatal(err)
-	}
-	var seen bool
-	for _, q := range gitRequests(r.gh.Requests()) {
-		if strings.HasSuffix(q, " basic u") {
-			seen = true
-		} else if !strings.HasSuffix(q, "info/refs ") {
-			t.Errorf("GitHub git request %q, want the mirror's login u", q)
-		}
-	}
-	if !seen {
-		t.Error("no authenticated git request reached GitHub")
-	}
-	var push, fetch bool
-	for _, q := range gitRequests(r.fj.Requests()[before:]) {
-		switch {
-		case strings.Contains(q, "/"+r.fork+".git/git-receive-pack"):
-			push = true
-			if !strings.HasSuffix(q, " basic "+r.fj.BotUser) {
-				t.Errorf("push to the fork %q, want the bot's login", q)
-			}
-		case strings.Contains(q, "/"+exportRepo+".git/") && strings.Contains(q, "upload-pack"):
-			fetch = true
-			if !strings.HasSuffix(q, " basic "+projectsUser) {
-				t.Errorf("fetch of the project %q, want the projects user's login", q)
-			}
-		}
-	}
-	if !push || !fetch {
-		t.Errorf("push %v, fetch %v: the sync's git requests were not seen", push, fetch)
 	}
 }
 

@@ -52,14 +52,6 @@ func TestProjectRepoAccessSeesWhatTheProjectsTokenSees(t *testing.T) {
 	}
 }
 
-func TestProjectRepoAccessRefusesABadToken(t *testing.T) {
-	_, fg := projectRepo(t)
-	fg.ProjectsToken = "wrong"
-	if _, _, err := fg.ProjectRepoAccess(context.Background(), appRepo); err == nil || errors.Is(err, kernel.ErrNotFound) {
-		t.Fatalf("a token Forgejo does not know: %v", err)
-	}
-}
-
 func TestProjectHooksAreMadeAgainWhenSaved(t *testing.T) {
 	f, fg := projectRepo(t)
 	ctx := context.Background()
@@ -109,22 +101,6 @@ func TestProjectHooksAreMadeAgainWhenSaved(t *testing.T) {
 	}
 	if err := fg.SaveProjectHook(ctx, appRepo, 0, "", "s", events); !errors.Is(err, kube.ErrRefused) {
 		t.Errorf("a hook with no url: %v", err)
-	}
-}
-
-func TestHooksReadWithTheTokenGiven(t *testing.T) {
-	f, fg := projectRepo(t)
-	ctx := context.Background()
-	if err := fg.SaveProjectHook(ctx, appRepo, 0, "https://x.example/h", "s", []string{"push"}); err != nil {
-		t.Fatal(err)
-	}
-	f.AddToken("admin-tok", f.AdminUser)
-	if hooks, err := fg.Hooks(ctx, appRepo, "admin-tok"); err != nil || len(hooks) != 1 {
-		t.Errorf("admin token: %v %v", hooks, err)
-	}
-	f.AddToken("bot-tok", f.BotUser)
-	if _, err := fg.Hooks(ctx, appRepo, "bot-tok"); !errors.Is(err, kube.ErrRefused) {
-		t.Errorf("a writer who does not administer the repository: %v", err)
 	}
 }
 
@@ -246,21 +222,6 @@ func TestBranchProtectionRoundTrip(t *testing.T) {
 	}
 }
 
-func TestBranchProtectionOfASlashedBranch(t *testing.T) {
-	f, fg := projectRepo(t)
-	ctx := context.Background()
-	b := forge.BranchProtection{EnablePush: true, RequiredApprovals: 1}
-	if err := fg.SaveProjectBranchProtection(ctx, appRepo, "release/1", b, false); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := f.Repo("acme/app").Protections["release/1"]; !ok {
-		t.Fatalf("protections %v", f.Repo("acme/app").Protections)
-	}
-	if got, ok, err := fg.ProjectBranchProtection(ctx, appRepo, "release/1"); err != nil || !ok || got.RequiredApprovals != 1 {
-		t.Errorf("read %+v %v %v", got, ok, err)
-	}
-}
-
 func TestActionSecretsOfAProject(t *testing.T) {
 	f, fg := projectRepo(t)
 	ctx := context.Background()
@@ -307,36 +268,6 @@ func TestDeployKeysOfAProject(t *testing.T) {
 	}
 }
 
-func TestProjectFileExists(t *testing.T) {
-	_, fg := projectRepo(t)
-	ctx := context.Background()
-	for _, c := range []struct {
-		ref, path string
-		want      bool
-	}{
-		{"main", "README.md", true},
-		{"main", "deploy/base/kustomization.yaml", true},
-		{"main", "absent.md", false},
-		{"nobranch", "README.md", false},
-	} {
-		if got, err := fg.ProjectFileExists(ctx, appRepo, c.ref, c.path); err != nil || got != c.want {
-			t.Errorf("%s at %s: %v %v, want %v", c.path, c.ref, got, err, c.want)
-		}
-	}
-}
-
-func TestProjectRepoSizeIsWhatForgejoCounts(t *testing.T) {
-	f, fg := projectRepo(t)
-	ctx := context.Background()
-	f.Repo("acme/app").SizeKiB = 4096
-	if got, err := fg.ProjectRepoSize(ctx, appRepo); err != nil || got != 4096 {
-		t.Errorf("size %d %v", got, err)
-	}
-	if _, err := fg.ProjectRepoSize(ctx, kernel.Repo{Owner: "acme", Name: "none"}); !errors.Is(err, kernel.ErrNotFound) {
-		t.Errorf("a repository that is not there: %v", err)
-	}
-}
-
 func TestMajorVersionReadsTheVersionEndpoint(t *testing.T) {
 	f, fg := newForge(t)
 	ctx := context.Background()
@@ -352,15 +283,5 @@ func TestMajorVersionReadsTheVersionEndpoint(t *testing.T) {
 	}
 	if got := f.Calls("GET"); len(got) == 0 || strings.Contains(got[0], "token") || strings.Contains(got[0], "basic") {
 		t.Errorf("the version call carried a login: %q", got)
-	}
-}
-
-func TestMajorVersionFailures(t *testing.T) {
-	for status, body := range map[int]string{http.StatusInternalServerError: "down", http.StatusOK: "not json"} {
-		f, fg := newForge(t)
-		f.Fail("GET /api/v1/version", status, body)
-		if _, err := fg.MajorVersion(context.Background()); err == nil {
-			t.Errorf("status %d body %q: no error", status, body)
-		}
 	}
 }

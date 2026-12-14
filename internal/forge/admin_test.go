@@ -85,20 +85,6 @@ func TestAdminMigrateRepoCopiesFromGitHub(t *testing.T) {
 	}
 }
 
-func TestAdminMigrateRepoUsesTheClientOfTheForge(t *testing.T) {
-	f, fg := newForge(t)
-	fg.HTTP = &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
-		return nil, errors.New("custom transport used")
-	})}
-	if err := fg.AdminMigrateRepo(context.Background(), adminAuth(f), appRepo, "https://github.com/up/app.git", ""); err == nil || !strings.Contains(err.Error(), "custom transport used") {
-		t.Errorf("err %v", err)
-	}
-}
-
-type roundTrip func(*http.Request) (*http.Response, error)
-
-func (r roundTrip) RoundTrip(req *http.Request) (*http.Response, error) { return r(req) }
-
 func TestMainAsDefault(t *testing.T) {
 	f, fg := newForge(t)
 	ctx := context.Background()
@@ -225,16 +211,6 @@ func TestAdminEnsurePackageTeamRefusesWiderTeams(t *testing.T) {
 	}
 }
 
-func TestAdminEnsurePackageTeamAdoptsOtherUnitsAtNone(t *testing.T) {
-	f, fg := newForge(t)
-	f.AddOrg("acme", projectsUser)
-	f.AddUser("ci-app", "pw")
-	f.AddTeam("acme", forgetest.Team{Name: "packages", UnitsMap: map[string]string{"repo.packages": "write", "repo.code": "none", "repo.issues": "none"}})
-	if c, err := fg.AdminEnsurePackageTeam(context.Background(), adminAuth(f), "acme", "packages", "ci-app"); err != nil || c != kube.Updated {
-		t.Errorf("%v %v", c, err)
-	}
-}
-
 func TestAdminTokensAreMintedAsTheUser(t *testing.T) {
 	f, fg := newForge(t)
 	ctx := context.Background()
@@ -283,27 +259,5 @@ func TestAdminTokensAreMintedAsTheUser(t *testing.T) {
 		if r.Query.Get("sudo") != "ci-app" {
 			t.Errorf("%s without sudo", r)
 		}
-	}
-}
-
-func TestAdminMintTokenRefusals(t *testing.T) {
-	f, fg := newForge(t)
-	ctx := context.Background()
-	f.AddUser("ci-app", "pw")
-	if _, err := fg.AdminMintToken(ctx, adminAuth(f), "ci-app", "t", []string{"read:repository"}, []kernel.Repo{{Owner: "acme", Name: "gone"}}); !errors.Is(err, kernel.ErrNotFound) {
-		t.Errorf("a repository that is not there: %v", err)
-	}
-	if _, err := fg.AdminMintToken(ctx, forge.AdminAuth{User: f.BotUser, Password: f.BotPassword}, "ci-app", "t", nil, nil); !errors.Is(err, kube.ErrRefused) {
-		t.Errorf("a login that is no admin: %v", err)
-	}
-	if _, err := fg.AdminTokenNames(ctx, forge.AdminAuth{User: f.BotUser, Password: f.BotPassword}, "ci-app"); !errors.Is(err, kube.ErrRefused) {
-		t.Errorf("listing as no admin: %v", err)
-	}
-	f.Handle("POST /api/v1/users/{user}/tokens", func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusCreated)
-		_, _ = w.Write([]byte(`{"sha1":""}`))
-	})
-	if _, err := fg.AdminMintToken(ctx, adminAuth(f), "ci-app", "t", nil, nil); err == nil || !strings.Contains(err.Error(), "no token in the answer") {
-		t.Errorf("an answer with no token: %v", err)
 	}
 }

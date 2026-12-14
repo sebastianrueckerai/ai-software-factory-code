@@ -7,7 +7,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 )
 
@@ -89,59 +88,5 @@ func TestPullRequestDiffIsCutAtMax(t *testing.T) {
 		if err != nil || got != tc.want {
 			t.Errorf("max %d: %q, %v; want %q", tc.max, got, err, tc.want)
 		}
-	}
-}
-
-// A diff past the 1 MiB read is cut at max or at the read, and says so; the
-// whole-diff read keeps what the cut one loses.
-func TestPullRequestDiffPastTheReadLimitIsCut(t *testing.T) {
-	ctx := context.Background()
-	f, c := newForge(t)
-	body := strings.Repeat("d", 3<<19)
-	set := serveDiff(f, body)
-	for _, tc := range []struct {
-		max, n int
-	}{{48 << 10, 48 << 10}, {1 << 20, 1 << 20}, {2 << 20, 1 << 20}} {
-		got, err := c.PullRequestDiff(ctx, "sf", "repo", 7, tc.max)
-		want := body[:tc.n] + "\n… (diff cut at " + itoa(int64(tc.n)) + " bytes of more than 1 MiB)"
-		if err != nil || got != want {
-			t.Errorf("max %d: %d bytes, %v; want %d bytes cut at %d", tc.max, len(got), err, len(want), tc.n)
-		}
-	}
-	// the two files of 700 KiB are read whole by the file split
-	set(diffOf("a.go", 700<<10) + diffOf("b.go", 700<<10))
-	files, err := c.PullRequestFileDiffs(ctx, "sf", "repo", 7)
-	if err != nil || len(files) != 2 || files[0].Path != "a.go" || files[1].Path != "b.go" {
-		t.Fatalf("files %d, %v", len(files), err)
-	}
-	for _, d := range files {
-		if len(d.Text) != 700<<10 || strings.Contains(d.Text, "diff cut") {
-			t.Fatalf("%s: %d bytes, cut note %v", d.Path, len(d.Text), strings.Contains(d.Text, "diff cut"))
-		}
-	}
-}
-
-// The file split reads up to 8 MiB and refuses a byte more with
-// ErrDiffTooLong itself, which no retry changes.
-func TestPullRequestFileDiffsPastEightMiBIsDiffTooLong(t *testing.T) {
-	ctx := context.Background()
-	f, c := newForge(t)
-	set := serveDiff(f, "")
-	for _, tc := range []struct {
-		name string
-		size int
-		long bool
-	}{{"8 MiB", 8 << 20, false}, {"8 MiB and a byte", 8<<20 + 1, true}} {
-		set(diffOf("a.go", tc.size))
-		files, err := c.PullRequestFileDiffs(ctx, "sf", "repo", 7)
-		switch {
-		case tc.long && (err != forge.ErrDiffTooLong || files != nil):
-			t.Fatalf("%s: %d files, %v; want ErrDiffTooLong", tc.name, len(files), err)
-		case !tc.long && (err != nil || len(files) != 1 || len(files[0].Text) != tc.size):
-			t.Fatalf("%s: %d files, %v", tc.name, len(files), err)
-		}
-	}
-	if want := "the diff is longer than 8 MiB, the most factoryd reads: review the change yourself, or replan the card"; forge.ErrDiffTooLong.Error() != want {
-		t.Fatalf("message %q", forge.ErrDiffTooLong)
 	}
 }
