@@ -173,6 +173,30 @@ func (s *Server) Object(path string) (map[string]any, bool) {
 }
 
 // SetLog sets the log of the pod at podPath to text.
+// Delete removes the object at its path, as a client's delete does; a
+// namespace's delete takes its contents with it.
+func (s *Server) Delete(path string) {
+	r, ok := parse(path)
+	if !ok || r.name == "" || r.sub != "" {
+		s.t.Fatalf("kubetest: %s is no object's path", path)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.objects[r.key()]; !ok {
+		return
+	}
+	delete(s.objects, r.key())
+	delete(s.logs, r.key())
+	if r.resource == "namespaces" {
+		for k := range s.objects {
+			if strings.Contains(k, "/namespaces/"+r.name+"/") {
+				delete(s.objects, k)
+				delete(s.logs, k)
+			}
+		}
+	}
+}
+
 func (s *Server) SetLog(podPath, text string) {
 	r, ok := parse(podPath)
 	if !ok {

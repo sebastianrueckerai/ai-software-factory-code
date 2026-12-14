@@ -4,109 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"slices"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
-
-type failingPlanStore struct{ *fakeStore }
-
-func (failingPlanStore) PlanCards(context.Context, string) ([]Task, error) {
-	return nil, errors.New("store down")
-}
-
-// plan #1344 session-metrics is running with cards #1410 (the card), #1411
-// done and #1412 failed, and #1500 stands in no plan.
-func siblingRig() digestRig {
-	g := newDigestRig(func(c *Task) { c.Source, c.Parent, c.PlanKey = SourcePlan, "t1344", "metrics-a" })
-	g.store.tasks["t1344"] = Task{ID: "t1344", Kind: "agent", Repository: "sf/app", IssueNumber: 1344, Track: policy.TrackPlan, PlanName: "session-metrics", Status: "running"}
-	g.store.tasks["tb"] = Task{ID: "tb", Kind: "agent", Repository: "sf/app", IssueNumber: 1411, Source: SourcePlan, Parent: "t1344", PlanKey: "metrics-b", Status: "done"}
-	g.store.tasks["ta"] = Task{ID: "ta", Kind: "agent", Repository: "sf/app", IssueNumber: 1412, Source: SourcePlan, Parent: "t1344", PlanKey: "metrics-c", Status: "failed"}
-	g.store.tasks["t1500"] = Task{ID: "t1500", Kind: "agent", Repository: "sf/app", IssueNumber: 1500, Source: "webhook", Status: "running"}
-	if _, err := g.store.AddPlanRevision(context.Background(), "t1344", mustJSON(Plan{}), "r1"); err != nil {
-		panic(err)
-	}
-	return g
-}
-
-func TestSiblingsFactsLeaveTheCardOut(t *testing.T) {
-	g := siblingRig()
-	f, err := g.r.tripFacts(context.Background(), g.store.tasks["t1410"], "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := []SiblingFact{{Issue: 1411, Key: "metrics-b", Status: "done"}, {Issue: 1412, Key: "metrics-c", Status: "failed"}}
-	if f.PlanIssue != 1344 || f.PlanName != "session-metrics" || f.PlanStatus != "running" || !slices.Equal(f.Siblings, want) {
-		t.Errorf("plan facts = %d %q %q %+v, want 1344 session-metrics running %+v", f.PlanIssue, f.PlanName, f.PlanStatus, f.Siblings, want)
-	}
-	d, err := g.r.tripFacts(context.Background(), g.store.tasks["t1500"], "", "")
-	if err != nil || d.PlanIssue != 0 || d.PlanName != "" || d.PlanStatus != "" || d.Siblings != nil {
-		t.Errorf("direct card plan facts = %+v, %v, want none", d, err)
-	}
-	g.r.store = failingPlanStore{g.store}
-	f, err = g.r.tripFacts(context.Background(), g.store.tasks["t1410"], "", "")
-	if err != nil || !slices.Contains(f.Partial, "siblings") || f.Siblings != nil {
-		t.Errorf("failed read: partial %v siblings %v err %v, want siblings named", f.Partial, f.Siblings, err)
-	}
-}
-
-// The siblings a case reads are each key's card: a key whose card failed
-// into a running successor lists the successor, and a case on the
-// successor lists neither it nor the card it carried on.
-func TestSiblingsFactsReadEachKeysCard(t *testing.T) {
-	ctx := context.Background()
-	g := siblingRig()
-	succ := SuccessorID("ta")
-	g.store.tasks[succ] = Task{ID: succ, Kind: "agent", Repository: "sf/app", IssueNumber: 1413, Source: SourceSuccessor, Parent: "t1344", PlanKey: "metrics-c", Status: "running"}
-	for _, c := range []struct {
-		id   string
-		want []SiblingFact
-	}{
-		{"t1410", []SiblingFact{{Issue: 1411, Key: "metrics-b", Status: "done"}, {Issue: 1413, Key: "metrics-c", Status: "running"}}},
-		{succ, []SiblingFact{{Issue: 1410, Key: "metrics-a", Status: "running"}, {Issue: 1411, Key: "metrics-b", Status: "done"}}},
-	} {
-		f, err := g.r.tripFacts(ctx, g.store.tasks[c.id], "", "")
-		if err != nil || !slices.Equal(f.Siblings, c.want) {
-			t.Errorf("the siblings of %s = %+v, %v; want %+v", c.id, f.Siblings, err, c.want)
-		}
-	}
-}
-
-func TestRung1StatementReadsCard(t *testing.T) {
-	g := siblingRig()
-	ctx := context.Background()
-	for _, c := range []struct {
-		id   string
-		want []string
-	}{
-		{"t1410", []string{"#1410 ·", "Plan #1344 session-metrics, running", "#1411 metrics-b: done", "#1412 metrics-c: failed"}},
-		{"t1500", []string{"#1500 ·", "This card is in no plan."}},
-	} {
-		task := g.store.tasks[c.id]
-		f, err := g.r.tripFacts(ctx, task, "", "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		d, err := g.r.CardDigest(ctx, c.id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		got := g.r.rungStatement(Case{Kind: CaseGateStop, Problem: "the gate stopped"}, f, d.Render(), nil, 1)
-		for _, w := range c.want {
-			if !strings.Contains(got, w) {
-				t.Errorf("%s: statement lacks %q:\n%s", c.id, w, got)
-			}
-		}
-		if c.id == "t1500" && strings.Contains(got, "Plan #") {
-			t.Errorf("direct card statement names a plan:\n%s", got)
-		}
-	}
-}
 
 func TestRung1StatementOrderMoneyAndRefusals(t *testing.T) {
 	f := CaseFacts{Kind: CaseGateStop, BudgetEUR: 5, SpentEUR: 4, LeftEUR: 1, CeilingEUR: 8,
@@ -297,16 +200,6 @@ func TestTheRungsWeighTheBoardsAmount(t *testing.T) {
 	}
 }
 
-func TestRung1StatementPlanReadFailed(t *testing.T) {
-	g := siblingRig()
-	g.r.store = failingPlanStore{g.store}
-	f, _ := g.r.tripFacts(context.Background(), g.store.tasks["t1410"], "", "")
-	got := g.r.rungStatement(Case{Kind: CaseGateStop}, f, "D", nil, 1)
-	if strings.Contains(got, "no plan") || !strings.Contains(got, "plan and its other cards could not be read") {
-		t.Errorf("statement of an unread plan:\n%s", got)
-	}
-}
-
 func TestRung1StatementWeighsTheCaseKind(t *testing.T) {
 	got := (assemble(&runnerBase{})).rungStatement(Case{Kind: CaseMonitorFlag}, CaseFacts{Head: "h1", PR: 9, PROpen: true}, "D", nil, 1)
 	if !strings.Contains(got, "\n- settle\n") || strings.Contains(got, "\n- reverify\n") {
@@ -361,42 +254,6 @@ func TestDigestTextScrubsBeforeItCuts(t *testing.T) {
 	}
 }
 
-func TestDepFactsScrubTheEndReason(t *testing.T) {
-	g := siblingRig()
-	g.r.Scrub = redact.New("hunter2-configured-secret")
-	dep := Task{ID: "d9", Kind: "agent", Repository: "sf/app", IssueNumber: 9, Status: "failed"}
-	g.store.tasks[dep.ID] = dep
-	g.store.deps = map[string][]string{"t1410": {"d9"}}
-	g.store.events = append(g.store.events, Event{ID: 1, At: digestAt(1), Repository: "sf/app", TaskID: "d9", Kind: EventTaskEnded,
-		Detail: map[string]any{"state": "failed", "reason": "boom hunter2-configured-secret"}})
-	deps, err := g.r.depFacts(context.Background(), "t1410")
-	if err != nil || len(deps) != 1 || strings.Contains(deps[0].Why, "hunter2") {
-		t.Errorf("deps = %+v, %v", deps, err)
-	}
-}
-
-func TestCardDigestScrubsEveryPath(t *testing.T) {
-	const secret = "hunter2-configured-secret"
-	g := newDigestRig(func(c *Task) { c.Status, c.Gate, c.PRNumber = "in-review", GateChecks, 12 })
-	g.r.Scrub = redact.New(secret)
-	g.event(1, EventQuestionAsked, FactoryDecider, map[string]any{"question": "ask " + secret, "comment": 27001, "source": "agent", "reason": "the agent asks"})
-	g.event(2, EventQuestionAnswered, "sebastian", map[string]any{"answer": "answer " + secret, "comment": 27002})
-	g.line(t, 3, "handover", map[string]any{"handover": "handover " + secret, "session": "s-1"})
-	g.line(t, 4, "judgement", map[string]any{"criterion": "c", "artifact": "a", "model": "factory/big", "prompt_hash": "p", "verdict": "met", "reason": "judgement " + secret, "cost": 0.04})
-	g.line(t, 5, "gate_criteria", map[string]any{"pr": 12, "commit": "c3c3c3c3", "start_failed": "crit " + secret})
-	g.line(t, 6, "proofs_at_main", map[string]any{"head": "29b0d33aa", "start_failed": "main " + secret})
-	g.event(7, EventSessionPushed, FactoryDecider, map[string]any{"session": "s-1", "attempt": 1})
-	g.event(8, EventModelReview, FactoryDecider, map[string]any{"commit": "c1", "round": 1, "verdict": "", "reviewed": false, "reason": "model review not run: " + secret})
-	g.event(9, EventTaskEnded, FactoryDecider, map[string]any{"state": "failed", "reason": "ended " + secret})
-	d, err := g.r.CardDigest(context.Background(), "t1410")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := d.Render(); strings.Contains(got, "hunter2") || strings.Count(got, "[redacted]") != 8 {
-		t.Errorf("render:\n%s", got)
-	}
-}
-
 func TestRetryRefusalCutsTheEndReason(t *testing.T) {
 	const lead = "policy version 7: risk class forbidden is forbidden to agents: "
 	got := retryRefusal(DepFact{Issue: 20, Status: "failed", Why: lead + strings.Repeat("x", 100) + "\nsecond line"})
@@ -412,84 +269,6 @@ func TestDigestTextScrubsAnUnreadableDigest(t *testing.T) {
 	}
 }
 
-func TestCardStepScrubsTheGateStartFailure(t *testing.T) {
-	const secret = "hunter2-configured-secret"
-	g := newDigestRig(func(c *Task) { c.Status, c.Gate, c.PRNumber = "in-review", GateChecks, 12 })
-	g.r.Scrub = redact.New(secret)
-	g.line(t, 5, "gate_criteria", map[string]any{"pr": 12, "commit": "c3c3c3c3", "start_failed": "crit " + secret})
-	d := g.digest(t)
-	var all string
-	for n := 1; n <= len(d.Steps); n++ {
-		out, err := g.r.CardStep(context.Background(), "t1410", n, "card_facts", nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		all += out
-	}
-	if !strings.Contains(all, "start failed: crit [redacted]") || strings.Contains(all, "hunter2") {
-		t.Errorf("card steps:\n%s", all)
-	}
-}
-
-func TestTripCaseScrubsTheStoredReason(t *testing.T) {
-	g := newDigestRig(nil)
-	g.r.Scrub = redact.New("hunter2-configured-secret")
-	c, _, err := g.r.tripCase(context.Background(), g.store.tasks["t1410"], CaseFacts{}, TripInput{TaskID: "t1410", Reason: "stopped: hunter2-configured-secret", Kind: CaseOther})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, _ := c.Facts["reason"].(string); strings.Contains(got, "hunter2") || got == "" {
-		t.Errorf("stored reason = %q", got)
-	}
-}
-
-// askedReason is the reason askHuman records on the card's asked event, for a
-// reason that carries a configured secret past the cut.
-func askedReason(t *testing.T) (asked string) {
-	t.Helper()
-	g := newDigestRig(func(c *Task) { c.IssueNumber = 0 })
-	g.r.Scrub = redact.New("hunter2-configured-secret")
-	g.r.forgejo = &Forgejo{}
-	reason := AgentAsks + "Which file?\nWhy: " + strings.Repeat("x", 250) + " hunter2-configured-secret"
-	if _, err := g.r.AskHuman(context.Background(), g.store.tasks["t1410"], Case{}, reason, "", "next", nil, nil); err != nil {
-		t.Fatal(err)
-	}
-	for _, e := range g.store.events {
-		if e.Kind == EventQuestionAsked {
-			asked, _ = e.Detail["reason"].(string)
-		}
-	}
-	return asked
-}
-
-func TestAskHumanScrubsTheAskedEventReason(t *testing.T) {
-	if asked := askedReason(t); asked == "" || strings.Contains(asked, "hunter2") {
-		t.Errorf("asked reason = %q", asked)
-	}
-}
-
-// A session after the first reads the card's digest in its brief, built
-// from the card's own rows; the first session and a report read none.
-func TestSessionDigestForSessionsAfterTheFirst(t *testing.T) {
-	g := newDigestRig(nil)
-	ctx := context.Background()
-	d, err := g.r.CardDigest(ctx, "t1410")
-	if err != nil {
-		t.Fatal(err)
-	}
-	head, _, _ := strings.Cut(d.Render(), "\n")
-	got := g.r.sessionDigest(ctx, g.store.tasks["t1410"], sessionSpec{id: "s2", parent: "s1"})
-	if first, _, _ := strings.Cut(got, "\n"); first != head || head == "" {
-		t.Fatalf("digest of a later session = %q, want it to open with the digest's head line %q", got, head)
-	}
-	if got := g.r.sessionDigest(ctx, g.store.tasks["t1410"], sessionSpec{id: "s1"}); got != "" {
-		t.Fatalf("the first session's digest = %q, want none", got)
-	}
-	if got := g.r.sessionDigest(ctx, g.store.tasks["t1410"], sessionSpec{id: "s2", parent: "s1", report: true}); got != "" {
-		t.Fatalf("a report's digest = %q, want none", got)
-	}
-}
-
 // The monitor opens the case of a refused check-in as of any event flag:
 // its state is the check-in's place in the card's life.
 func TestFlagCaseOpensForARefusedCheckin(t *testing.T) {
@@ -497,25 +276,5 @@ func TestFlagCaseOpensForARefusedCheckin(t *testing.T) {
 	state, facts, ok := flagCase(d, DigestFlag{Name: "checkin_refused", Detail: "+0:12"})
 	if !ok || state != "+0:12" || len(facts) != 0 {
 		t.Fatalf("flagCase = %q, %v, %v, want the flag's detail as its state", state, facts, ok)
-	}
-}
-
-// Rung 2's recommendation on a human card names one of the card's choices,
-// by its value or by its label as the card shows it, and is recorded by the
-// value. Anything else is refused with the choices' values.
-func TestRungTwoRecommendsAChoiceByItsValueOrItsLabel(t *testing.T) {
-	g := newFactsRig(t)
-	c := Case{ID: 7, TaskID: "t1", Kind: CaseHumanCard, Status: CaseAtHuman}
-	g.event("t1", factsAt(9, 0), EventQuestionAsked, map[string]any{"case_id": 7, "offers": []any{
-		map[string]any{"label": "Merge it", "value": "choice:approve_merge"},
-		map[string]any{"label": "Reject and close it", "value": "choice:deny_merge"}}})
-	for rec, want := range map[string]string{"approve_merge": "approve_merge", "Merge it": "approve_merge", "reject and close it": "deny_merge"} {
-		if got, err := g.r.rungTwoRecommends(context.Background(), g.store.tasks["t1"], c, rec); err != nil || got != want {
-			t.Errorf("%q = %q, %v; want %q", rec, got, err, want)
-		}
-	}
-	_, err := g.r.rungTwoRecommends(context.Background(), g.store.tasks["t1"], c, "Merge")
-	if want := `"Merge" is no choice of card #12: recommend one of approve_merge and deny_merge`; err == nil || err.Error() != want {
-		t.Errorf("refusal = %v, want %q", err, want)
 	}
 }

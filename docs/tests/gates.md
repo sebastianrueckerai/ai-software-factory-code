@@ -21,6 +21,8 @@ session in what it reads (a face, a brief, a receipt, the timeline).
 | Unjudged | the press's unjudged read splits the plan's criteria by who settles them, the integration card's rows through a landed successor | 6 | mergegate_test.go |
 | AutoMergeNote | on the merge rule auto the gates approve the head naming what they found met; an automerge that cannot be approved is refused before any merge | 1 | automerge_test.go, mergefail_test.go |
 | ChangeSet | names a head's change by its trees at the merge base: the same trees the same change set, a moved tree another, an unreadable one "" that runs the gates again; the workflow compares it to skip the gates only on a head that changed nothing the gates judged | 1 | changeset_test.go |
+| AutoMergeNote, RequestApproval | the merge decision records its fact: one gate_head row per card and head with the reading it judged (the bound, the policy version and the file and line counts), keeping the first on a retry and reading a new head again | 6: the panel that answers how many cards crossed their bound reads nothing, or a reading the gates never made | facts_test.go |
+| GateReproduction | the reproduction pod carries no project cache: its go and npm caches are its own emptyDirs, so the command a card names cannot read cached state of any project | 4: a reproduction that runs beside another project's cache | repro_cache_test.go |
 | RecordMergeReceiptAndComment | the merge receipt derives from the records, builds identically with its version, is stored once, and posts one comment | 2 | receipt_test.go |
 
 ## The gates on a pull request

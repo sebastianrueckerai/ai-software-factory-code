@@ -3,8 +3,7 @@ package factoryd
 // The stop's taking of the session's work (takeStopWork, session_wippush.go): a
 // wall-clock stop whose worker's end push does not land takes the work
 // itself through the WIP machinery within the pod's remaining grace, on
-// the same seams the over-bound refusal's tests use (session_wippush_test.go's
-// TestEndPushRefusedOverTheBound tests).
+// the same seams the interim push's tests use (session_wippush.go).
 
 import (
 	"context"

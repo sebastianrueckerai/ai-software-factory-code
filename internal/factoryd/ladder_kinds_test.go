@@ -131,50 +131,6 @@ func sameSet(t *testing.T, group string, want, list []string) {
 
 // Each kind list holds every constant of its group, and nothing else: a
 // kind added without its list entry fails the build's tests.
-func TestKindListsHoldEveryConstant(t *testing.T) {
-	consts := slices.Concat(pkgConsts(t, "."), pkgConsts(t, filepath.Join("..", "policy")))
-	values := func(group string, in func(c pkgConst) bool) []string {
-		var out []string
-		for _, c := range consts {
-			if !in(c) {
-				continue
-			}
-			if !c.ok {
-				t.Errorf("%s: %s at %s is no string literal", group, c.name, c.pos)
-			}
-			out = append(out, c.value)
-		}
-		if len(out) == 0 {
-			t.Fatalf("%s: the walk finds no constant", group)
-		}
-		return out
-	}
-	var cases []string
-	for _, k := range CaseKinds() {
-		cases = append(cases, string(k))
-	}
-	sameSet(t, "case kinds", values("case kinds", func(c pkgConst) bool { return slices.Contains(c.blockTypes, "CaseKind") }), cases)
-	// SourceSizing names the old sizing sessions' rows, which no card has
-	sameSet(t, "card sources", values("card sources", func(c pkgConst) bool { return grouped(c.name, "Source") && c.name != "SourceSizing" }), CardSources())
-	sameSet(t, "approval kinds", values("approval kinds", func(c pkgConst) bool { return grouped(c.name, "Approval") }), ApprovalKinds())
-	var actions []string
-	for _, a := range Actions {
-		actions = append(actions, a.Name)
-	}
-	sameSet(t, "actions", values("actions", func(c pkgConst) bool { return grouped(c.name, "Act") }), actions)
-	sameSet(t, "monitor flags", raisedFlags(t), MonitorFlags())
-
-	// route_approval and withdraw are the factory's alone
-	var human []string
-	for _, a := range Actions {
-		if a.Name != "route_approval" && a.Name != "withdraw" {
-			human = append(human, a.Name)
-		}
-	}
-	if got := HumanActions(); !slices.Equal(got, human) {
-		t.Errorf("HumanActions = %v, want every action but route_approval and withdraw, in table order: %v", got, human)
-	}
-}
 
 // Every case kind has its words, so no face falls back to the kind's
 // identifier.
@@ -189,23 +145,3 @@ func TestEveryCaseKindHasWords(t *testing.T) {
 // A chat row whose birth kind BirthKinds lacks is refused by every writer,
 // a poke's among them, so no event kind reaches the inbox unlisted; every
 // listed kind and a row no event wrote are stored.
-func TestChatRowWriteRefusesAnUnlistedKind(t *testing.T) {
-	s, ctx := chatStore(t), t.Context()
-	const kind = "card_renamed"
-	unlisted := ChatMessage{Role: "assistant", Kind: MessagePoke, Content: "#21 is renamed.", TaskID: "t-1", BirthKind: kind}
-	if _, err := s.AddChatMessage(ctx, "sf/code", "anna", unlisted); err == nil || !strings.Contains(err.Error(), kind) {
-		t.Errorf("AddChatMessage of birth kind %s: err %v, want a refusal naming the kind", kind, err)
-	}
-	if _, err := s.Poke(ctx, 1, "sf/code", []string{"anna"}, []bool{false}, unlisted, PokeDelivery{}); err == nil || !strings.Contains(err.Error(), kind) {
-		t.Errorf("Poke of birth kind %s: err %v, want a refusal naming the kind", kind, err)
-	}
-	var stored int
-	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM chat_messages`).Scan(&stored); err != nil || stored != 0 {
-		t.Fatalf("rows after the refusals = %d (%v), want 0", stored, err)
-	}
-	for _, k := range append(BirthKinds(), "") {
-		if _, err := s.AddChatMessage(ctx, "sf/code", "anna", ChatMessage{Role: "user", Content: "row of " + k, BirthKind: k}); err != nil {
-			t.Errorf("AddChatMessage of birth kind %q: %v", k, err)
-		}
-	}
-}

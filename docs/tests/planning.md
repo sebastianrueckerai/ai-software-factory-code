@@ -40,6 +40,7 @@ face, the code memory, the plan record).
 | FilePart, CodeMemory | the exploration's map is stored as the card's code memory and outlives the draft; the planner and the later cards read it, and a remember adds to it | 2 | a later agent session (it plans without what the explorer read) | parts_map_test.go |
 | CardBrief, CardBody | a filed card's issue carries its brief and names its cited criteria by kind, and the gateway serves the brief to the session | 6, 1 | the human on the issue; the agent session on a wrong objective | parts_brief_test.go, planc_comment_test.go |
 | RoundLine, RoundItems | the board names a plan's rounds and what each holds | 6 | the human on the board | rounds_rounds_test.go |
+| Finish | a card's end is recorded once whatever often its finish runs, and a plan whose cards are all done records the plan's end once, tells its issue and closes the cards' issues | 2, 6 | the human (a card that failed with no end told, or asked twice; a plan closed twice) | endevents_test.go |
 
 ## The plan loop
 
