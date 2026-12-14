@@ -3,6 +3,7 @@ package console_test
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -180,5 +181,36 @@ func TestAMergedCardWaitsOnTheBoardForItsChainRun(t *testing.T) {
 	done, _, err := pg.FinishedTasks(ctx, factoryd.FinishedQuery{Repository: "sf/r", Statuses: factoryd.FinalStatuses, Since: time.Now().Add(-7 * 24 * time.Hour)})
 	if err != nil || !slices.Equal(boardIDs(done), []string{"t-green", "t-era"}) {
 		t.Fatalf("FinishedTasks = %v, %v; want the card of the green run and the one before the chain", boardIDs(done), err)
+	}
+}
+
+// A conversation's messages are read forward from the last one seen, within
+// that conversation alone, as many as the limit allows.
+func TestAConversationsMessagesPageForwardFromTheLastSeen(t *testing.T) {
+	ctx := context.Background()
+	pg := boardStore(t, "board_chat")
+	var ids []int64
+	for i := range 5 {
+		id, err := pg.AddChatMessage(ctx, "acme/app", "sebastian", factoryd.ChatMessage{Role: "user", Content: fmt.Sprint("m", i), Conversation: 2})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	if _, err := pg.AddChatMessage(ctx, "acme/app", "sebastian", factoryd.ChatMessage{Role: "user", Content: "elsewhere", Conversation: 3}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		after int64
+		want  []string
+	}{{ids[0], []string{"m1", "m2"}}, {ids[2], []string{"m3", "m4"}}, {ids[4], nil}} {
+		rows, err := pg.ChatMessagesAfter(ctx, "acme/app", "sebastian", 2, c.after, 2)
+		var got []string
+		for _, m := range rows {
+			got = append(got, m.Content)
+		}
+		if err != nil || !slices.Equal(got, c.want) {
+			t.Fatalf("after %d: %q, %v; want %q", c.after, got, err, c.want)
+		}
 	}
 }

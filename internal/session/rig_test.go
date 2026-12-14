@@ -91,6 +91,9 @@ stages:
 	if err != nil {
 		panic(err)
 	}
+	if editPolicy != nil {
+		editPolicy(&tree)
+	}
 	return policy.Version{ID: 7, Commit: "c7", Tree: tree}
 }
 
@@ -146,7 +149,7 @@ func (s rigStore) ProjectByRepository(_ context.Context, repository string) (fac
 		MergeRule: "human", Objects: "seed", Agents: "coder", File: true,
 		Tokens: policy.SeedTokens{Read: policy.SecretCIRegistrar, Actions: policy.SecretCIRegistrar,
 			Merge: policy.SecretMerge, Gate: policy.SecretGate, Chat: policy.SecretChat},
-		Process: "maintenance", Tracks: policy.Tracks{Direct: policy.Track{Class: policy.ClassCoder}}}, true, nil
+		Process: "maintenance", Tracks: policy.Tracks{Direct: policy.Track{Class: policy.ClassCoder}}, Companions: projectCompanions}, true, nil
 }
 
 // world is the rig of one session test: the runner over a Postgres store,
