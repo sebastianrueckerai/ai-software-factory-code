@@ -10,6 +10,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
 func pathAfter(r *http.Request, marker string) string {
@@ -135,14 +136,14 @@ func TestCommitFilesRefusals(t *testing.T) {
 		_, err := c.CommitFiles(ctx, "sf", "r", branch, "", factoryd.Attribution{}, "s", []factoryd.FileChange{ch})
 		return err
 	}
-	if err := one(factoryd.FileChange{Path: "a", Content: []byte("2")}, "main"); !errors.Is(err, factoryd.ErrRefused) || !errors.Is(err, errors.Unwrap(err)) {
+	if err := one(factoryd.FileChange{Path: "a", Content: []byte("2")}, "main"); !errors.Is(err, kube.ErrRefused) || !errors.Is(err, errors.Unwrap(err)) {
 		t.Errorf("creating a file that exists: %v, want ErrRefused (422)", err)
 	}
 	if err := one(factoryd.FileChange{Path: "zz", Content: []byte("2"), Blob: "abc"}, "main"); !errors.Is(err, kernel.ErrNotFound) {
 		t.Errorf("updating a file that is absent: %v, want ErrNotFound", err)
 	}
 	err := one(factoryd.FileChange{Path: "a", Content: []byte("2"), Blob: "stale"}, "main")
-	if err == nil || errors.Is(err, factoryd.ErrRefused) || !strings.Contains(err.Error(), "status 409") {
+	if err == nil || errors.Is(err, kube.ErrRefused) || !strings.Contains(err.Error(), "status 409") {
 		t.Errorf("a stale blob: %v, want the 409 as a plain failure", err)
 	}
 	if err := one(factoryd.FileChange{Path: "b", Content: []byte("x")}, "nobranch"); !errors.Is(err, kernel.ErrNotFound) {
@@ -241,7 +242,7 @@ func TestCreateFilesRefusesAFileThatExists(t *testing.T) {
 	newRepo(t, f, "sf/r", map[string]string{"a": "1"})
 	f.AddToken("seed-tok", f.BotUser)
 	_, err := c.CreateFiles(t.Context(), "seed-tok", factoryd.Repo{Owner: "sf", Name: "r"}, "main", factoryd.Attribution{}, "s", map[string][]byte{"a": []byte("2")})
-	if !errors.Is(err, factoryd.ErrRefused) {
+	if !errors.Is(err, kube.ErrRefused) {
 		t.Errorf("err = %v, want ErrRefused", err)
 	}
 	if got, _ := f.File("sf/r", "main", "a"); got != "1" {

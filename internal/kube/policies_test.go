@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 )
 
@@ -28,7 +28,7 @@ func TestANetworkPolicyIsCreatedAppliedAndRead(t *testing.T) {
 	if p["apiVersion"] != "cilium.io/v2" || p["kind"] != "CiliumNetworkPolicy" || p["spec"] == nil {
 		t.Fatalf("created policy = %v", p)
 	}
-	if err := k.CreateCiliumNetworkPolicy(ctx, "factory-agents-t1", "worker-egress", spec); err != factoryd.ErrAlreadyExists {
+	if err := k.CreateCiliumNetworkPolicy(ctx, "factory-agents-t1", "worker-egress", spec); err != kube.ErrAlreadyExists {
 		t.Fatalf("a second create: %v, want ErrAlreadyExists", err)
 	}
 	egress := map[string]any{"egress": []any{map[string]any{"toCIDR": []any{"203.0.113.7/32"}}}}
@@ -64,7 +64,7 @@ func TestCreatePostsTheObjectToItsCollection(t *testing.T) {
 	if q, ok := s.Object("/api/v1/namespaces/factory-agents-t1/resourcequotas/project"); !ok || q["kind"] != "ResourceQuota" {
 		t.Fatalf("quota = %v", q)
 	}
-	if err := k.Create(context.Background(), "/api/v1/namespaces/factory-agents-t1/resourcequotas", quota); err != factoryd.ErrAlreadyExists {
+	if err := k.Create(context.Background(), "/api/v1/namespaces/factory-agents-t1/resourcequotas", quota); err != kube.ErrAlreadyExists {
 		t.Fatalf("a second create: %v, want ErrAlreadyExists", err)
 	}
 }

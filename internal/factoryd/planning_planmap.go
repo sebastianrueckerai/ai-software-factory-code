@@ -298,7 +298,7 @@ func checkPlace(p answers.Place) (answers.Place, string) {
 
 // cutLine is s on one line, cut at max bytes.
 func cutLine(s string, max int) string {
-	return textutil.Truncate(oneLine(s), max)
+	return textutil.Truncate(textutil.OneLine(s), max)
 }
 
 // checkMapFiling is the exploration's filed answer checked and cleaned:

@@ -1032,7 +1032,7 @@ const (
 
 // convEnd is how a conversation ended. Detail is the scrubbed text of the
 // last refusal or parse error, Refusals every parse error in order, and
-// Evidence the evidence calls among Calls. Err is the last call's own
+// Evidence the evidence calls among Calls. Err is the last Call's own
 // error, unscrubbed, when the end is a refusal: it carries the refusal's
 // chain, whose named limit's reset the frozen record reads.
 type convEnd struct {
@@ -1119,7 +1119,7 @@ func converse(ctx context.Context, chat checkinChat, tools podTools, taskID, ali
 			if !last && ctx.Err() == nil && !time.Now().Before(due()) {
 				continue // the evidence call ran into the answer's reserve
 			}
-			return finish(convRefused, oneLine(c.Scrub(err.Error())), err)
+			return finish(convRefused, textutil.OneLine(c.Scrub(err.Error())), err)
 		}
 		answer := resp.Text
 		if resp.ToolName != "" && resp.Cut == 0 {
@@ -1166,7 +1166,7 @@ func converse(ctx context.Context, chat checkinChat, tools podTools, taskID, ali
 		} else if perr = c.Parse(answer); perr == nil {
 			return finish(convAnswered, "")
 		}
-		refusal := oneLine(c.Scrub(perr.Error()))
+		refusal := textutil.OneLine(c.Scrub(perr.Error()))
 		end.Refusals = append(end.Refusals, refusal)
 		if repairs == 1 || last && !c.RepairPastCap {
 			return finish(convUnreadable, refusal)

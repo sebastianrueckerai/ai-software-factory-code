@@ -20,6 +20,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -595,7 +596,7 @@ func (r *proofs) podsGone(ctx context.Context, t Task, own string) (why string, 
 		if err != nil {
 			return "", fmt.Errorf("list the namespace's pods: %w", err)
 		}
-		pods = slices.DeleteFunc(pods, func(p ServicePod) bool { return p.Name == own || p.Phase == "Succeeded" || p.Phase == "Failed" })
+		pods = slices.DeleteFunc(pods, func(p kube.ServicePod) bool { return p.Name == own || p.Phase == "Succeeded" || p.Phase == "Failed" })
 		switch {
 		case len(pods) == 0:
 			return "", nil

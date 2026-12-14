@@ -8,19 +8,20 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 )
 
 // kernelLog is a KernelSource that answers its kills and records the
 // window it was asked.
 type kernelLog struct {
-	kills    []factoryd.KernelKill
+	kills    []kube.KernelKill
 	err      error
 	from, to time.Time
 	uid      string
 }
 
-func (k *kernelLog) KernelLines(_ context.Context, from, to time.Time, podUID string) ([]factoryd.KernelKill, error) {
+func (k *kernelLog) KernelLines(_ context.Context, from, to time.Time, podUID string) ([]kube.KernelKill, error) {
 	k.from, k.to, k.uid = from, to, podUID
 	return k.kills, k.err
 }
@@ -48,20 +49,20 @@ func sweepCluster(t *testing.T, now time.Time) *kubetest.Server {
 }
 
 func sweepKills(now time.Time) *kernelLog {
-	return &kernelLog{kills: []factoryd.KernelKill{
+	return &kernelLog{kills: []kube.KernelKill{
 		{Source: "guard", Node: "sf-2", PodUID: "uid-k", Seq: 711, At: now.Add(-2 * time.Minute)},
 		{Source: "kernel", Node: "sf-2", PodUID: "uid-n", Seq: 712, Constraint: "CONSTRAINT_NONE", At: now.Add(-90*time.Second + 250*time.Millisecond)},
 		{Source: "kernel", Node: "sf-2", PodUID: "uid-m", Seq: 713, Constraint: "CONSTRAINT_MEMCG", At: now.Add(-80 * time.Second)},
 	}}
 }
 
-func incidentsByKey(t *testing.T, s *factoryd.PGStore, now time.Time) map[string]factoryd.PlatformIncident {
+func incidentsByKey(t *testing.T, s *factoryd.PGStore, now time.Time) map[string]kube.PlatformIncident {
 	t.Helper()
 	in, err := s.PlatformIncidents(t.Context(), now.Add(-60*24*time.Hour), now, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := map[string]factoryd.PlatformIncident{}
+	out := map[string]kube.PlatformIncident{}
 	for _, p := range in {
 		out[p.Key] = p
 	}
@@ -78,7 +79,7 @@ func TestASweepRecordsEachIncidentOnce(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	api, kernel := sweepCluster(t, now), sweepKills(now)
 	rec := &written{ClusterStore: s}
-	w := &factoryd.IncidentSweep{Store: rec, Kube: client(t, api), Kernel: kernel, Now: func() time.Time { return now }}
+	w := &kube.IncidentSweep{Store: rec, Kube: client(t, api), Kernel: kernel, Now: func() time.Time { return now }}
 	if err := w.Run(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +88,7 @@ func TestASweepRecordsEachIncidentOnce(t *testing.T) {
 			t.Errorf("wrote %s, which the retention prunes at once", k)
 		}
 	}
-	if !kernel.to.Equal(now) || !kernel.from.Equal(now.Add(-factoryd.KernelWindow)) || kernel.uid != "" {
+	if !kernel.to.Equal(now) || !kernel.from.Equal(now.Add(-kube.KernelWindow)) || kernel.uid != "" {
 		t.Errorf("kernel window %v..%v for pod %q, want every pod's last 15 minutes", kernel.from, kernel.to, kernel.uid)
 	}
 	later := now.Add(time.Minute)
@@ -101,41 +102,41 @@ func TestASweepRecordsEachIncidentOnce(t *testing.T) {
 	}
 	stamp := func(at time.Time) string { return at.Format(time.RFC3339Nano) }
 	kill := byKey["kmsg/sf-2/711/"+stamp(now.Add(-2*time.Minute))]
-	if kill.Kind != factoryd.IncidentGuardKill || kill.Subject != "uid-k" || kill.PodUID != "uid-k" || kill.Node != "sf-2" || len(kill.Detail) != 0 {
+	if kill.Kind != kube.IncidentGuardKill || kill.Subject != "uid-k" || kill.PodUID != "uid-k" || kill.Node != "sf-2" || len(kill.Detail) != 0 {
 		t.Errorf("guard row %+v", kill)
 	}
 	oomAt := now.Add(-90*time.Second + 250*time.Millisecond)
 	oom := byKey["kmsg/sf-2/712/"+oomAt.Format("2006-01-02T15:04:05")+".25Z"]
-	if oom.Kind != factoryd.IncidentKernelOOM || oom.Subject != "uid-n" || oom.Detail["constraint"] != "CONSTRAINT_NONE" || !oom.At.Equal(oomAt) {
+	if oom.Kind != kube.IncidentKernelOOM || oom.Subject != "uid-n" || oom.Detail["constraint"] != "CONSTRAINT_NONE" || !oom.At.Equal(oomAt) {
 		t.Errorf("node oom row %+v", oom)
 	}
-	if memcg := byKey["kmsg/sf-2/713/"+stamp(now.Add(-80*time.Second))]; memcg.Kind != factoryd.IncidentKernelOOM || memcg.Detail["constraint"] != "CONSTRAINT_MEMCG" {
+	if memcg := byKey["kmsg/sf-2/713/"+stamp(now.Add(-80*time.Second))]; memcg.Kind != kube.IncidentKernelOOM || memcg.Detail["constraint"] != "CONSTRAINT_MEMCG" {
 		t.Errorf("memcg row %+v", memcg)
 	}
 	fin := now.Add(-time.Hour)
 	restart := byKey["restart/uid-f/factoryd/"+stamp(fin)]
-	if restart.Kind != factoryd.IncidentRestart || restart.Subject != "factoryd" || restart.Node != "sf-1" || restart.Namespace != "factory" || restart.PodUID != "uid-f" ||
+	if restart.Kind != kube.IncidentRestart || restart.Subject != "factoryd" || restart.Node != "sf-1" || restart.Namespace != "factory" || restart.PodUID != "uid-f" ||
 		!restart.At.Equal(fin) || restart.Until == nil || !restart.Until.Equal(now.Add(-59*time.Minute)) ||
 		restart.Detail["container"] != "factoryd" || restart.Detail["reason"] != "OOMKilled" || restart.Detail["exit_code"] != float64(137) {
 		t.Errorf("restart row %+v", restart)
 	}
 	for _, k := range []string{"boot/sf-1/b1", "boot/sf-2/b2", "boot/sf-3/b3"} {
-		if boot := byKey[k]; boot.Kind != factoryd.IncidentNodeBoot || !boot.At.Equal(now) {
+		if boot := byKey[k]; boot.Kind != kube.IncidentNodeBoot || !boot.At.Equal(now) {
 			t.Errorf("%s: %+v, want a boot at the first pass", k, boot)
 		}
 	}
-	if nr := byKey["notready/sf-2/"+stamp(now.Add(-10*time.Minute))]; nr.Kind != factoryd.IncidentNodeNotReady || !nr.At.Equal(now.Add(-10*time.Minute)) || nr.Node != "sf-2" {
+	if nr := byKey["notready/sf-2/"+stamp(now.Add(-10*time.Minute))]; nr.Kind != kube.IncidentNodeNotReady || !nr.At.Equal(now.Add(-10*time.Minute)) || nr.Node != "sf-2" {
 		t.Errorf("not ready row %+v", nr)
 	}
 }
 
 // written records the keys of the incidents handed to the store.
 type written struct {
-	factoryd.ClusterStore
+	kube.ClusterStore
 	keys []string
 }
 
-func (w *written) AddPlatformIncidents(ctx context.Context, in []factoryd.PlatformIncident) (int, error) {
+func (w *written) AddPlatformIncidents(ctx context.Context, in []kube.PlatformIncident) (int, error) {
 	for _, p := range in {
 		w.keys = append(w.keys, p.Key)
 	}
@@ -150,7 +151,7 @@ func TestASweepKeepsGoingWhenOneSourceFails(t *testing.T) {
 	api, kernel := sweepCluster(t, now), sweepKills(now)
 	kernel.err = errors.New("signoz is down")
 	api.Fail(kubetest.Status(500, "apiserver busy"))
-	w := &factoryd.IncidentSweep{Store: s, Kube: client(t, api), Kernel: kernel, Now: func() time.Time { return now }}
+	w := &kube.IncidentSweep{Store: s, Kube: client(t, api), Kernel: kernel, Now: func() time.Time { return now }}
 	err := w.Run(t.Context())
 	if !errors.Is(err, kernel.err) || !strings.Contains(err.Error(), "kernel log: signoz is down") || !strings.Contains(err.Error(), "service factoryd: kube GET") {
 		t.Fatalf("Run = %v, want the kernel's and factoryd's errors", err)
@@ -172,7 +173,7 @@ func TestASweepKeepsGoingWhenOneSourceFails(t *testing.T) {
 func TestASweepNamesEveryWriteTheStoreRefused(t *testing.T) {
 	s := pgStore(t)
 	now := time.Now().UTC().Truncate(time.Second)
-	w := &factoryd.IncidentSweep{Store: s, Kube: client(t, sweepCluster(t, now)), Kernel: sweepKills(now)}
+	w := &kube.IncidentSweep{Store: s, Kube: client(t, sweepCluster(t, now)), Kernel: sweepKills(now)}
 	s.Close()
 	err := w.Run(t.Context())
 	for _, want := range []string{"kernel log: ", "service factoryd: ", "nodes: ", "prune: "} {
@@ -185,7 +186,7 @@ func TestASweepNamesEveryWriteTheStoreRefused(t *testing.T) {
 // The sweep watches factoryd, the gateway, LiteLLM, OpenBao, Forgejo and
 // the API server, each by its namespace and selector.
 func TestTheSweepWatchesThePlatformsServices(t *testing.T) {
-	want := []factoryd.WatchedService{
+	want := []kube.WatchedService{
 		{Name: "factoryd", Namespace: "factory", Selector: "app=factoryd"},
 		{Name: "factory-gateway", Namespace: "factory", Selector: "app=factory-gateway"},
 		{Name: "litellm", Namespace: "platform", Selector: "app.kubernetes.io/name=litellm,app.kubernetes.io/instance=litellm"},
@@ -193,12 +194,12 @@ func TestTheSweepWatchesThePlatformsServices(t *testing.T) {
 		{Name: "forgejo", Namespace: "forgejo", Selector: "app.kubernetes.io/name=forgejo,app.kubernetes.io/instance=forgejo"},
 		{Name: "kube-apiserver", Namespace: "kube-system", Selector: "k8s-app=kube-apiserver"},
 	}
-	if len(factoryd.WatchedServices) != len(want) {
-		t.Fatalf("%d services, want %d", len(factoryd.WatchedServices), len(want))
+	if len(kube.WatchedServices) != len(want) {
+		t.Fatalf("%d services, want %d", len(kube.WatchedServices), len(want))
 	}
 	for i, w := range want {
-		if factoryd.WatchedServices[i] != w {
-			t.Errorf("service %d = %+v, want %+v", i, factoryd.WatchedServices[i], w)
+		if kube.WatchedServices[i] != w {
+			t.Errorf("service %d = %+v, want %+v", i, kube.WatchedServices[i], w)
 		}
 	}
 }

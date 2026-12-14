@@ -10,6 +10,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -63,13 +64,13 @@ func newAgentdocWorld(t *testing.T, docs map[string]string, docsToken string, lo
 	}
 	w.fj.AddToken("docs-tok", "docs-writer")
 	w.fj.AddOrg("upstream", w.fj.AdminUser)
-	kube := kubetest.New(t)
-	kube.Put("/api/v1/namespaces/factory/secrets/forgejo-registry", `{"data":{".dockerconfigjson":"`+base64.StdEncoding.EncodeToString([]byte("{}"))+`"}}`)
-	old := factoryd.SaDirForTest(kube.Dir)
-	t.Cleanup(func() { factoryd.SaDirForTest(old) })
-	t.Setenv("KUBERNETES_SERVICE_HOST", kube.Host)
-	t.Setenv("KUBERNETES_SERVICE_PORT", kube.Port)
-	k, err := factoryd.NewInClusterKube()
+	kc := kubetest.New(t)
+	kc.Put("/api/v1/namespaces/factory/secrets/forgejo-registry", `{"data":{".dockerconfigjson":"`+base64.StdEncoding.EncodeToString([]byte("{}"))+`"}}`)
+	old := kube.SaDirForTest(kc.Dir)
+	t.Cleanup(func() { kube.SaDirForTest(old) })
+	t.Setenv("KUBERNETES_SERVICE_HOST", kc.Host)
+	t.Setenv("KUBERNETES_SERVICE_PORT", kc.Port)
+	k, err := kube.NewInClusterKube()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +82,7 @@ func newAgentdocWorld(t *testing.T, docs map[string]string, docsToken string, lo
 		Commit:      agentdocCommit, StoreHost: "store.example", Poll: time.Millisecond}
 	w.r.Config = liveConfig{"policy.yaml": []byte("time_zone: Europe/Berlin\n")}
 	w.r.DocsToken = docsToken
-	a := &agentdocWorld{world: w, kube: kube}
+	a := &agentdocWorld{world: w, kube: kc}
 	a.kubelet(t, log)
 	return a
 }

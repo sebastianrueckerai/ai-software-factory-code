@@ -9,6 +9,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -86,7 +87,7 @@ func TestEnsureLabelsCreatesOnlyTheMissingAndSaysSo(t *testing.T) {
 		t.Errorf("%d label posts, want 4 (the two seeded, then bug and human)", posts)
 	}
 	change, err = c.EnsureLabels(ctx, "sf", "r", wanted)
-	if err != nil || change != factoryd.Unchanged {
+	if err != nil || change != kube.Unchanged {
 		t.Errorf("second EnsureLabels = %q, %v; want Unchanged", change, err)
 	}
 }
@@ -122,7 +123,7 @@ func TestEnsureProjectLabelsCreatesBootLabelsAndOnlyAPlanTracksPlanLabel(t *test
 	f, c := newForge(t)
 	newRepo(t, f, "sf/direct", nil)
 	change, err := c.EnsureProjectLabels(ctx, "sf", "direct", policy.Tracks{})
-	if err != nil || change == factoryd.Unchanged {
+	if err != nil || change == kube.Unchanged {
 		t.Fatalf("EnsureProjectLabels = %q, %v", change, err)
 	}
 	direct := labelNames(f, "sf/direct")
@@ -139,7 +140,7 @@ func TestEnsureProjectLabelsCreatesBootLabelsAndOnlyAPlanTracksPlanLabel(t *test
 	if slices.Contains(direct, factoryd.LabelPlan) {
 		t.Error("a process without a plan track got the plan label")
 	}
-	if change, err := c.EnsureProjectLabels(ctx, "sf", "direct", policy.Tracks{}); err != nil || change != factoryd.Unchanged {
+	if change, err := c.EnsureProjectLabels(ctx, "sf", "direct", policy.Tracks{}); err != nil || change != kube.Unchanged {
 		t.Errorf("second run = %q, %v; want Unchanged", change, err)
 	}
 

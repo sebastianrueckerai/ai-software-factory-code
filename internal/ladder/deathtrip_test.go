@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
 // The death of the session before a stop reaches the stop's case as typed facts with the
@@ -13,7 +14,7 @@ func TestTheDeathBeforeAStopReachesItsCaseAsFacts(t *testing.T) {
 	w := newWorld(t)
 	w.task("t-death", "running")
 	w.task("t-plain", "running")
-	death := &factoryd.DeathRecord{Class: factoryd.DeathOwnLimit, Rule: factoryd.RuleMemoryLimit, Reason: "OOMKilled", ExitCode: 137,
+	death := &kube.DeathRecord{Class: kube.DeathOwnLimit, Rule: kube.RuleMemoryLimit, Reason: "OOMKilled", ExitCode: 137,
 		Container: "worker", Limit: "4Gi", LastCommand: "go test -race ./...", Lines: []string{"the line"}}
 	out := w.trip(factoryd.TripInput{TaskID: "t-death", Reason: factoryd.CapReached, Kind: factoryd.CaseSessionCap, Death: death})
 	d, _ := w.caseByID(out.CaseID).Facts["death"].(map[string]any)

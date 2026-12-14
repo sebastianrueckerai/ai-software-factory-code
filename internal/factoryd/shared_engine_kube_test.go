@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
 // fakeKube scripts the Kubernetes seam: pods are created with a phase and a
@@ -38,8 +39,8 @@ type fakeKube struct {
 	statusErr    map[string]error             // ns/name → injected PodStatus failure
 	initFinished map[string]time.Time         // ns/name → the first init container's successful finish
 	onDeletePod  func()                       // runs on every DeletePod
-	nodes        []NodeStorage                // the cluster's nodes; nil is one node nothing fills
-	unplaced     []UnplacedPod                // pods no node holds
+	nodes        []kube.NodeStorage           // the cluster's nodes; nil is one node nothing fills
+	unplaced     []kube.UnplacedPod           // pods no node holds
 	nodesErr     error                        // injected NodeStorage failure
 	nodeReads    int                          // NodeStorage calls
 	ops          []string                     // namespace deletions and pod creations, in order
@@ -51,20 +52,20 @@ type fakeKube struct {
 	// whose deletion the API server has not completed yet
 	keepDeleted bool
 	nsDelay     time.Duration // every CreateNamespace takes this long
-	pvs         []PersistentVolume
+	pvs         []kube.PersistentVolume
 	deletedPVs  []string
-	claims      map[string][]VolumeClaim  // namespace → its volume claims
-	cronJobs    map[string][]CronJobState // namespace → its CronJobs and ScheduledBackups
-	deployments map[string]string         // ns/name → Deployment JSON
-	events      map[string]string         // ns/pod → its newest event
-	podEvents   map[string][]PodEvent     // ns/pod → its events, oldest first
-	nodeStates  map[string]NodeState      // node name → its state; a missing one is ErrNotFound
-	stateReads  int                       // NodeState calls
-	servicePods map[string][]ServicePod   // ns/selector → its pods
-	cronJobsErr map[string]error          // "<kind> <namespace>" → injected failure of its read
-	tokenTaken  chan struct{}             // closed when a worker endpoint took a push token
-	gate        chan struct{}             // closed by a test to let a log go on past gateLogs
-	gate2       chan struct{}             // closed by a test to let a log go on past gate2Logs
+	claims      map[string][]kube.VolumeClaim  // namespace → its volume claims
+	cronJobs    map[string][]kube.CronJobState // namespace → its CronJobs and ScheduledBackups
+	deployments map[string]string              // ns/name → Deployment JSON
+	events      map[string]string              // ns/pod → its newest event
+	podEvents   map[string][]kube.PodEvent     // ns/pod → its events, oldest first
+	nodeStates  map[string]kube.NodeState      // node name → its state; a missing one is ErrNotFound
+	stateReads  int                            // NodeState calls
+	servicePods map[string][]kube.ServicePod   // ns/selector → its pods
+	cronJobsErr map[string]error               // "<kind> <namespace>" → injected failure of its read
+	tokenTaken  chan struct{}                  // closed when a worker endpoint took a push token
+	gate        chan struct{}                  // closed by a test to let a log go on past gateLogs
+	gate2       chan struct{}                  // closed by a test to let a log go on past gate2Logs
 	takeToken   sync.Once
 	nextLogs    []string // the log bodies the next created pods take at their creation, in order
 }
@@ -76,7 +77,7 @@ const hangLogs = "<hang>"
 type fakePod struct {
 	ns, name string
 	phase    string
-	wait     PodWait // what its container waits in
+	wait     kube.PodWait // what its container waits in
 	// logEnded is a phase Succeeded set by the scripted log's end: that
 	// log ends at once, before the runner has handled its lines, while a
 	// live pod's container runs on as they are read, so PodIP still
@@ -89,10 +90,10 @@ type fakePod struct {
 	opens           int           // log streams opened
 	deleted         bool          // deletion requested, grace period running
 	term            chan struct{} // closed at the deletion: the worker's SIGTERM
-	conditions      []PodCondition
-	containers      []ContainerState // init containers first, as PodDiagnosis reads them
-	uid, node       string           // metadata.uid, spec.nodeName
-	started         time.Time        // status.startTime
+	conditions      []kube.PodCondition
+	containers      []kube.ContainerState // init containers first, as PodDiagnosis reads them
+	uid, node       string                // metadata.uid, spec.nodeName
+	started         time.Time             // status.startTime
 }
 
 func newFakeKube() *fakeKube {
@@ -117,7 +118,7 @@ func (k *fakeKube) CreateNamespace(ctx context.Context, name string, labels map[
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if _, ok := k.namespaces[name]; ok {
-		return ErrAlreadyExists
+		return kube.ErrAlreadyExists
 	}
 	delete(k.terminating, name) // a recreated namespace has no deletionTimestamp
 	k.namespaces[name] = labels
@@ -157,12 +158,12 @@ func (k *fakeKube) NamespacesByLabel(ctx context.Context, key, value string) ([]
 	return names, nil
 }
 
-func (k *fakeKube) NodeStorage(context.Context) ([]NodeStorage, []UnplacedPod, error) {
+func (k *fakeKube) NodeStorage(context.Context) ([]kube.NodeStorage, []kube.UnplacedPod, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.nodeReads++
 	if k.nodes == nil && k.nodesErr == nil {
-		return []NodeStorage{{Name: "n1", Allocatable: 1 << 50, AllocatableCPU: 1 << 40, AllocatableMemory: 1 << 50}}, nil, nil
+		return []kube.NodeStorage{{Name: "n1", Allocatable: 1 << 50, AllocatableCPU: 1 << 40, AllocatableMemory: 1 << 50}}, nil, nil
 	}
 	nodes, unplaced := slices.Clone(k.nodes), slices.Clone(k.unplaced)
 	// the pods it created count as the cluster counts them: on the node a
@@ -172,9 +173,9 @@ func (k *fakeKube) NodeStorage(context.Context) ([]NodeStorage, []UnplacedPod, e
 			continue
 		}
 		need := podNeedOf(p.spec)
-		i := slices.IndexFunc(nodes, func(n NodeStorage) bool { return n.Name == pinnedTo(p.spec) })
+		i := slices.IndexFunc(nodes, func(n kube.NodeStorage) bool { return n.Name == pinnedTo(p.spec) })
 		if i < 0 {
-			unplaced = append(unplaced, UnplacedPod{Pod: p.ns + "/" + p.name, Need: need})
+			unplaced = append(unplaced, kube.UnplacedPod{Pod: p.ns + "/" + p.name, Need: need})
 			continue
 		}
 		nodes[i].Requested += need.Storage
@@ -197,17 +198,17 @@ func pinnedTo(pod map[string]any) string {
 // ListNamespacesByLabel reports the deletion state fakeKube's namespaces
 // carry: InClusterKube decodes metadata.deletionTimestamp, and reconcile is
 // the caller that needs it.
-func (k *fakeKube) ListNamespacesByLabel(ctx context.Context, key, value string) ([]NamespaceInfo, error) {
+func (k *fakeKube) ListNamespacesByLabel(ctx context.Context, key, value string) ([]kube.NamespaceInfo, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	var out []NamespaceInfo
+	var out []kube.NamespaceInfo
 	for name, labels := range k.namespaces {
 		v, ok := labels[key]
 		if value == "" && ok || v == value {
-			out = append(out, NamespaceInfo{Name: name, Terminating: k.terminating[name], Labels: maps.Clone(labels)})
+			out = append(out, kube.NamespaceInfo{Name: name, Terminating: k.terminating[name], Labels: maps.Clone(labels)})
 		}
 	}
-	slices.SortFunc(out, func(a, b NamespaceInfo) int { return cmp.Compare(a.Name, b.Name) })
+	slices.SortFunc(out, func(a, b kube.NamespaceInfo) int { return cmp.Compare(a.Name, b.Name) })
 	return out, nil
 }
 
@@ -288,10 +289,10 @@ func (k *fakeKube) CreatePod(ctx context.Context, namespace, name string, pod ma
 		return fmt.Errorf("%w: namespace %s", kernel.ErrNotFound, namespace)
 	}
 	if k.terminating[namespace] {
-		return fmt.Errorf("%w: namespace %s is being terminated", ErrForbidden, namespace)
+		return fmt.Errorf("%w: namespace %s is being terminated", kube.ErrForbidden, namespace)
 	}
 	if _, ok := k.pods[namespace+"/"+name]; ok {
-		return ErrAlreadyExists
+		return kube.ErrAlreadyExists
 	}
 	if k.createPodErr != nil {
 		return k.createPodErr
@@ -350,15 +351,15 @@ func (k *fakeKube) PodInitFinished(ctx context.Context, namespace, name string) 
 	return at, ok, nil
 }
 
-func (k *fakeKube) PodStatus(ctx context.Context, namespace, name string) (string, int32, PodWait, error) {
+func (k *fakeKube) PodStatus(ctx context.Context, namespace, name string) (string, int32, kube.PodWait, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if err, ok := k.statusErr[namespace+"/"+name]; ok {
-		return "", -1, PodWait{}, err
+		return "", -1, kube.PodWait{}, err
 	}
 	p, ok := k.pods[namespace+"/"+name]
 	if !ok {
-		return "", -1, PodWait{}, kernel.ErrNotFound
+		return "", -1, kube.PodWait{}, kernel.ErrNotFound
 	}
 	return p.phase, 0, p.wait, nil
 }
@@ -372,7 +373,7 @@ func (k *fakeKube) PodIP(ctx context.Context, namespace, name string) (string, e
 	if !ok {
 		return "", kernel.ErrNotFound
 	}
-	if err := podEnded(namespace, name, p.phase); err != nil && !p.logEnded {
+	if err := kube.PodEnded(namespace, name, p.phase); err != nil && !p.logEnded {
 		return "", err
 	}
 	return "127.0.0.1", nil
@@ -393,7 +394,7 @@ func (k *fakeKube) PodEnv(ctx context.Context, namespace, name, container string
 	return nil, kernel.ErrNotFound
 }
 
-func (k *fakeKube) PodDiagnosis(ctx context.Context, namespace, name string) (PodDiagnosis, error) {
+func (k *fakeKube) PodDiagnosis(ctx context.Context, namespace, name string) (kube.PodDiagnosis, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if k.onDiagnosis != nil {
@@ -401,9 +402,9 @@ func (k *fakeKube) PodDiagnosis(ctx context.Context, namespace, name string) (Po
 	}
 	p, ok := k.pods[namespace+"/"+name]
 	if !ok {
-		return PodDiagnosis{}, kernel.ErrNotFound
+		return kube.PodDiagnosis{}, kernel.ErrNotFound
 	}
-	return PodDiagnosis{Phase: p.phase, Reason: p.reason, Message: p.message, Conditions: p.conditions, Containers: p.containers,
+	return kube.PodDiagnosis{Phase: p.phase, Reason: p.reason, Message: p.message, Conditions: p.conditions, Containers: p.containers,
 		UID: p.uid, Node: p.node, StartedAt: p.started, Deleting: p.deleted}, nil
 }
 
@@ -428,39 +429,39 @@ func (k *fakeKube) NewestPodEvent(ctx context.Context, namespace, name string) (
 	return k.events[namespace+"/"+name], nil
 }
 
-func (k *fakeKube) PodEvents(ctx context.Context, namespace, pod string) ([]PodEvent, error) {
+func (k *fakeKube) PodEvents(ctx context.Context, namespace, pod string) ([]kube.PodEvent, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	return slices.Clone(k.podEvents[namespace+"/"+pod]), nil
 }
 
-func (k *fakeKube) NodeState(ctx context.Context, name string) (NodeState, error) {
+func (k *fakeKube) NodeState(ctx context.Context, name string) (kube.NodeState, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.stateReads++
 	n, ok := k.nodeStates[name]
 	if !ok {
-		return NodeState{}, kernel.ErrNotFound
+		return kube.NodeState{}, kernel.ErrNotFound
 	}
 	return n, nil
 }
 
-func (k *fakeKube) Nodes(ctx context.Context) ([]NodeState, error) {
+func (k *fakeKube) Nodes(ctx context.Context) ([]kube.NodeState, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	return slices.SortedFunc(maps.Values(k.nodeStates), func(a, b NodeState) int { return strings.Compare(a.Name, b.Name) }), nil
+	return slices.SortedFunc(maps.Values(k.nodeStates), func(a, b kube.NodeState) int { return strings.Compare(a.Name, b.Name) }), nil
 }
 
 // ServicePods serves the pods scripted for namespace and selector, or else
 // the namespace's pods whose labels hold every k=v of the selector, a
 // deleted one among them until it is gone.
-func (k *fakeKube) ServicePods(ctx context.Context, namespace, selector string) ([]ServicePod, error) {
+func (k *fakeKube) ServicePods(ctx context.Context, namespace, selector string) ([]kube.ServicePod, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if pods, ok := k.servicePods[namespace+"/"+selector]; ok {
 		return slices.Clone(pods), nil
 	}
-	var out []ServicePod
+	var out []kube.ServicePod
 	for _, p := range k.podOrder {
 		if p.ns != namespace || k.pods[p.ns+"/"+p.name] != p {
 			continue
@@ -471,7 +472,7 @@ func (k *fakeKube) ServicePods(ctx context.Context, namespace, selector string) 
 			key, value, _ := strings.Cut(kv, "=")
 			return labels[key] != value
 		}) {
-			out = append(out, ServicePod{Namespace: p.ns, Name: p.name, Phase: p.phase})
+			out = append(out, kube.ServicePod{Namespace: p.ns, Name: p.name, Phase: p.phase})
 		}
 	}
 	return out, nil
@@ -621,7 +622,7 @@ func (k *fakeKube) podAt(i int) *fakePod {
 	return k.podOrder[i]
 }
 
-func (k *fakeKube) PersistentVolumes(ctx context.Context) ([]PersistentVolume, error) {
+func (k *fakeKube) PersistentVolumes(ctx context.Context) ([]kube.PersistentVolume, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	return slices.Clone(k.pvs), nil
@@ -634,38 +635,38 @@ func (k *fakeKube) DeletePersistentVolume(ctx context.Context, name string) erro
 	return nil
 }
 
-func (k *fakeKube) VolumeClaims(ctx context.Context, namespace string) ([]VolumeClaim, error) {
+func (k *fakeKube) VolumeClaims(ctx context.Context, namespace string) ([]kube.VolumeClaim, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	return slices.Clone(k.claims[namespace]), nil
 }
 
-func (k *fakeKube) CronJobs(ctx context.Context, namespace string) ([]CronJobState, error) {
-	return k.jobsOf(KindCronJob, namespace)
+func (k *fakeKube) CronJobs(ctx context.Context, namespace string) ([]kube.CronJobState, error) {
+	return k.jobsOf(kube.KindCronJob, namespace)
 }
 
-func (k *fakeKube) ScheduledBackups(ctx context.Context, namespace string) ([]CronJobState, error) {
-	return k.jobsOf(KindScheduledBackup, namespace)
+func (k *fakeKube) ScheduledBackups(ctx context.Context, namespace string) ([]kube.CronJobState, error) {
+	return k.jobsOf(kube.KindScheduledBackup, namespace)
 }
 
-func (k *fakeKube) Deployment(ctx context.Context, namespace, name string) (Deployment, error) {
+func (k *fakeKube) Deployment(ctx context.Context, namespace, name string) (kube.Deployment, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	body, ok := k.deployments[namespace+"/"+name]
 	if !ok {
-		return Deployment{}, fmt.Errorf("deployment %s/%s: %w", namespace, name, kernel.ErrNotFound)
+		return kube.Deployment{}, fmt.Errorf("deployment %s/%s: %w", namespace, name, kernel.ErrNotFound)
 	}
-	var d Deployment
+	var d kube.Deployment
 	return d, json.Unmarshal([]byte(body), &d)
 }
 
-func (k *fakeKube) jobsOf(kind, namespace string) ([]CronJobState, error) {
+func (k *fakeKube) jobsOf(kind, namespace string) ([]kube.CronJobState, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if err := k.cronJobsErr[kind+" "+namespace]; err != nil {
 		return nil, err
 	}
-	var out []CronJobState
+	var out []kube.CronJobState
 	for _, j := range k.cronJobs[namespace] {
 		if j.Kind == kind {
 			out = append(out, j)
@@ -674,4 +675,4 @@ func (k *fakeKube) jobsOf(kind, namespace string) ([]CronJobState, error) {
 	return out, nil
 }
 
-var _ Kube = (*fakeKube)(nil)
+var _ kube.Kube = (*fakeKube)(nil)

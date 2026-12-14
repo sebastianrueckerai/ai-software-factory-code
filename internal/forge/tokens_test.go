@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
 // tokensForge is a fake with the repositories sf/a and sf/b, the bot
@@ -77,7 +78,7 @@ func TestMintTokenWithReadScopeCannotWrite(t *testing.T) {
 	if _, err := as.ListLabels(ctx, "sf", "a"); err != nil {
 		t.Errorf("the read token reads: %v", err)
 	}
-	if err := as.CreateLabel(ctx, "sf", "a", "nope", "#112233"); !errors.Is(err, factoryd.ErrRefused) {
+	if err := as.CreateLabel(ctx, "sf", "a", "nope", "#112233"); !errors.Is(err, kube.ErrRefused) {
 		t.Errorf("the read token writes: %v", err)
 	}
 }
@@ -101,7 +102,7 @@ func TestMintTokenRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := c.MintToken(ctx, "task-t1", "write:repository", a)
-	if !errors.Is(err, factoryd.ErrRefused) || !strings.Contains(err.Error(), "400") || !strings.Contains(err.Error(), "name has been used already") {
+	if !errors.Is(err, kube.ErrRefused) || !strings.Contains(err.Error(), "400") || !strings.Contains(err.Error(), "name has been used already") {
 		t.Errorf("a second token of one name: %v", err)
 	}
 	_, err = c.MintToken(ctx, "task-t2", "write:repository", []factoryd.Repo{{Owner: "sf", Name: "missing"}})
@@ -216,7 +217,7 @@ func TestRevokeTokenReportsARefusal(t *testing.T) {
 	f, c := tokensForge(t)
 	f.Fail("DELETE /api/v1/users/factory-agent/tokens/1", http.StatusForbidden, `{"message":"no"}`)
 	err := c.RevokeToken(context.Background(), 1)
-	if !errors.Is(err, factoryd.ErrRefused) || !strings.Contains(err.Error(), "status 403") {
+	if !errors.Is(err, kube.ErrRefused) || !strings.Contains(err.Error(), "status 403") {
 		t.Errorf("error %v", err)
 	}
 }
@@ -278,7 +279,7 @@ func TestRevokeTokenNamedReportsWhatFailed(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.Fail("DELETE /api/v1/users/factory-agent/tokens/{id}", http.StatusForbidden, `{"message":"no"}`)
-	if err := c.RevokeTokenNamed(ctx, "task-1"); !errors.Is(err, factoryd.ErrRefused) {
+	if err := c.RevokeTokenNamed(ctx, "task-1"); !errors.Is(err, kube.ErrRefused) {
 		t.Errorf("a refused delete: %v", err)
 	}
 	f.Fail("GET /api/v1/users/factory-agent/tokens", http.StatusInternalServerError, `{"message":"boom"}`)

@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
 func TestPushMirrorsRoundTrip(t *testing.T) {
@@ -96,13 +96,13 @@ func TestPushMirrorsRefuseAWriterWhoIsNoAdmin(t *testing.T) {
 	f.Grant("acme/app", "dev", "write")
 	f.AddToken("dev-tok", "dev")
 	fg.ProjectsToken = "dev-tok"
-	if err := fg.AddPushMirror(ctx, appRepo, "https://github.com/acme/app.git", "u", "t"); !errors.Is(err, factoryd.ErrRefused) {
+	if err := fg.AddPushMirror(ctx, appRepo, "https://github.com/acme/app.git", "u", "t"); !errors.Is(err, kube.ErrRefused) {
 		t.Errorf("add: %v", err)
 	}
-	if _, err := fg.PushMirrors(ctx, appRepo); !errors.Is(err, factoryd.ErrRefused) {
+	if _, err := fg.PushMirrors(ctx, appRepo); !errors.Is(err, kube.ErrRefused) {
 		t.Errorf("list: %v", err)
 	}
-	if err := fg.SyncPushMirrors(ctx, appRepo); !errors.Is(err, factoryd.ErrRefused) {
+	if err := fg.SyncPushMirrors(ctx, appRepo); !errors.Is(err, kube.ErrRefused) {
 		t.Errorf("sync: %v", err)
 	}
 }

@@ -24,6 +24,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -560,7 +561,7 @@ type Store interface {
 	SessionsStartedSince(ctx context.Context, since time.Time) (int, error)
 	// PlatformDeaths are the sessions, CI jobs and gate pods the platform
 	// ended since since, newest first.
-	PlatformDeaths(ctx context.Context, since time.Time) ([]PodDeath, error)
+	PlatformDeaths(ctx context.Context, since time.Time) ([]kube.PodDeath, error)
 	// SpendAndCallsBetween is what the task's audit rows in [from, to)
 	// hold: a session's cost and calls in the card digest, and whether
 	// its agent ran.
@@ -1177,7 +1178,7 @@ type PGStore struct {
 	*freezeStore
 	*gatesStore
 	*intakeStore
-	*kubeStore
+	*kube.KubeStore
 	*ladderStore
 	*messengerStore
 	*metricsStore
@@ -1193,6 +1194,8 @@ type PGStore struct {
 	*digestStore
 }
 
+var _ kube.ClusterStore = (*PGStore)(nil)
+
 // newPGStore sums every part's store over base.
 func newPGStore(base *storeBase) *PGStore {
 	s := &PGStore{storeBase: base}
@@ -1203,7 +1206,7 @@ func newPGStore(base *storeBase) *PGStore {
 	s.freezeStore = &freezeStore{storeBase: base}
 	s.gatesStore = &gatesStore{storeBase: base}
 	s.intakeStore = &intakeStore{storeBase: base}
-	s.kubeStore = &kubeStore{storeBase: base}
+	s.KubeStore = kube.NewKubeStore(base.db)
 	s.ladderStore = &ladderStore{storeBase: base}
 	s.messengerStore = &messengerStore{storeBase: base, chainStore: s.chainStore}
 	s.metricsStore = &metricsStore{storeBase: base}

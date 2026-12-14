@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
 // jobFailed is the closing line of a job that ran to its end.
@@ -76,7 +77,7 @@ func TestTheRunnerIsTheOneTheLogsFirstLineNames(t *testing.T) {
 		r := newGateRig(t, true)
 		r.status("failure", check, jobPath)
 		r.run(7, red(11, "check", "failure", tc.log(r)))
-		own := factoryd.DeathRecord{Class: factoryd.DeathOwnLimit, Rule: factoryd.RuleMemoryLimit}
+		own := kube.DeathRecord{Class: kube.DeathOwnLimit, Rule: kube.RuleMemoryLimit}
 		switch tc.named {
 		case recordedRunner:
 			r.death(recordedRunner, own)

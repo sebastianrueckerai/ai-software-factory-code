@@ -11,6 +11,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
@@ -228,16 +229,16 @@ func TestPlatformCardFaceIsPlain(t *testing.T) {
 		"t-other": {ID: "t-other", Repository: "sf/infra", IssueNumber: 14},
 	}
 	end := time.Date(2026, 11, 23, 14, 2, 0, 0, time.UTC)
-	rules := []factoryd.DeathRule{factoryd.RuleGuardKill, factoryd.RuleNodeOOM, factoryd.RuleNodePressure, factoryd.RuleNodeRebooted,
-		factoryd.RuleNodeNotReady, factoryd.RuleDisruption, factoryd.RuleGoneAfterRestart, factoryd.RuleDeleted}
-	var deaths []factoryd.PodDeath
+	rules := []kube.DeathRule{kube.RuleGuardKill, kube.RuleNodeOOM, kube.RuleNodePressure, kube.RuleNodeRebooted,
+		kube.RuleNodeNotReady, kube.RuleDisruption, kube.RuleGoneAfterRestart, kube.RuleDeleted}
+	var deaths []kube.PodDeath
 	for i := range 12 {
-		rec := factoryd.DeathRecord{Class: factoryd.DeathPlatform, Rule: rules[i%len(rules)], At: end.Add(-time.Duration(i) * 7 * time.Minute),
+		rec := kube.DeathRecord{Class: kube.DeathPlatform, Rule: rules[i%len(rules)], At: end.Add(-time.Duration(i) * 7 * time.Minute),
 			Node: "sf-" + strconv.Itoa(i%3+1), Resource: "memory"}
 		if i == 4 {
 			rec.Node = ""
 		}
-		d := factoryd.PodDeath{Kind: "session", TaskID: "t-own", SessionID: "s" + strconv.Itoa(i), Record: rec}
+		d := kube.PodDeath{Kind: "session", TaskID: "t-own", SessionID: "s" + strconv.Itoa(i), Record: rec}
 		switch i % 4 {
 		case 1:
 			d.Kind, d.TaskID, d.SessionID, d.Runner = "ci", "", "", "ci-job-"+strconv.Itoa(40+i)

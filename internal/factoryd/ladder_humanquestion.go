@@ -3,9 +3,10 @@ package factoryd
 import (
 	"cmp"
 	"fmt"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"strings"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -88,7 +89,7 @@ func FactoryPRQuestion(b BriefText, number int64, url, refusal string) HumanQues
 // (eventLabel) says that no resolve clears it and, by its rule, names the
 // object its labels carry and the fact that closes it (CloseGoneEvents).
 func AlertQuestion(a SigNozAlert, project, ns, why, body string) HumanQuestion {
-	name, of := oneLine(a.Labels["alertname"]), cmp.Or(alertService(a.Labels), ns)
+	name, of := textutil.OneLine(a.Labels["alertname"]), cmp.Or(alertService(a.Labels), ns)
 	_, _, source := alertParts(a)
 	if a.Labels[eventLabel] == "true" {
 		const event = "The alert is an event, not a state: SigNoz's resolve only means the rule's window moved on, so this card "
@@ -133,7 +134,7 @@ func firedLine(a SigNozAlert, said *Moments) string {
 		return ""
 	}
 	line := "It has fired since " + said.Say(a.StartsAt, LayoutWords)
-	if v := oneLine(a.Annotations["value"]); v != "" {
+	if v := textutil.OneLine(a.Annotations["value"]); v != "" {
 		line += ", at " + v
 	}
 	return line + "."
@@ -144,7 +145,7 @@ func firedLine(a SigNozAlert, said *Moments) string {
 // it still matters, and when it fired, from to until. Its answers stay
 // the firing card's.
 func AlertClearedQuestion(source, name, of string, from, until time.Time) HumanQuestion {
-	q := HumanQuestion{Ask: source + " cleared the alert \u201c" + oneLine(name) + "\u201d on " + of,
+	q := HumanQuestion{Ask: source + " cleared the alert \u201c" + textutil.OneLine(name) + "\u201d on " + of,
 		Why: "The fault behind it may still be there, though the alert no longer fires."}
 	if !from.IsZero() {
 		q.Happened = "It fired from " + q.Moments.Say(from, LayoutWords) + " until " + q.Moments.Say(until, LayoutWords) + "."
@@ -333,7 +334,7 @@ func MovedQuestion(title, body, poster string) HumanQuestion {
 // lane: the issue's title is the ask.
 func IssueQuestion(title, body, poster string, agents bool) HumanQuestion {
 	return HumanQuestion{
-		Ask:     oneLine(title),
+		Ask:     textutil.OneLine(title),
 		Why:     "filed by " + poster + " for a human, so no agent works on it",
 		Info:    body,
 		Choices: humanWorkChoices(agents),

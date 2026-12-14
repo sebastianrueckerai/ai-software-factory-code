@@ -368,7 +368,7 @@ func RoutineProvenanceLine(name string, run int) string {
 // the why line its file holds, else the line that says the routine files
 // the card.
 func RoutineBrief(rt policy.Routine) BriefText {
-	return SourceBriefs[SourceRoutine](BriefFacts{Name: oneLine(rt.Title), Of: rt.Name, Why: rt.Why})
+	return SourceBriefs[SourceRoutine](BriefFacts{Name: textutil.OneLine(rt.Title), Of: rt.Name, Why: rt.Why})
 }
 
 // RoutineCard is the brief of the agent card routine rt files with

@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
@@ -262,11 +263,11 @@ func newImagelookRig(t *testing.T) *imagelookRig {
 	r.tl = &factoryd.Timeline{Objects: r.s3, Events: r.store, Store: r.store}
 
 	ks := kubetest.New(t)
-	old := factoryd.SaDirForTest(ks.Dir)
-	t.Cleanup(func() { factoryd.SaDirForTest(old) })
+	old := kube.SaDirForTest(ks.Dir)
+	t.Cleanup(func() { kube.SaDirForTest(old) })
 	t.Setenv("KUBERNETES_SERVICE_HOST", ks.Host)
 	t.Setenv("KUBERNETES_SERVICE_PORT", ks.Port)
-	kube, err := factoryd.NewInClusterKube()
+	kube, err := kube.NewInClusterKube()
 	if err != nil {
 		t.Fatal(err)
 	}

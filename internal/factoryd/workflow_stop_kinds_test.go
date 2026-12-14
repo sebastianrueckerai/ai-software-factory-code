@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -34,7 +35,7 @@ func TestEveryStopNamesItsKindAndFacts(t *testing.T) {
 	repeat := func(kind string, granted bool) Stop {
 		return RepeatAsk(CheckinStopMark{Kind: kind, Tip: "c1", Granted: granted}, CheckinStopMark{Kind: kind, Tip: "c1"})
 	}
-	deaths := []DeathRecord{{Rule: RuleGuardKill, At: at}, {Rule: RuleGuardKill, At: at}, {Rule: RuleGuardKill, At: at}}
+	deaths := []kube.DeathRecord{{Rule: kube.RuleGuardKill, At: at}, {Rule: kube.RuleGuardKill, At: at}, {Rule: kube.RuleGuardKill, At: at}}
 	run := &taskRun{}
 	kinds := func(k string) map[string]any { return map[string]any{"reason_kind": k} }
 	for _, tc := range []struct {

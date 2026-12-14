@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/openbao"
 )
 
@@ -59,7 +60,7 @@ func removeProjectMain(args []string) {
 		log.Fatalf("open store: %v", err)
 	}
 	defer store.Close()
-	kube, err := factoryd.NewInClusterKube()
+	kube, err := kube.NewInClusterKube()
 	if err != nil {
 		log.Fatalf("kube client: %v", err)
 	}

@@ -15,6 +15,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
@@ -186,7 +187,7 @@ type rtWorld struct {
 	reg    *registrytest.Registry
 	key    *ecdsa.PrivateKey
 	kube   *kubetest.Server
-	kubeC  *factoryd.InClusterKube
+	kubeC  *kube.InClusterKube
 	store  *rtStore
 	wf     *rtWorkflows
 	roller *factoryd.Roller
@@ -239,11 +240,11 @@ func newRtWorld(t *testing.T) *rtWorld {
 	}
 	w.publish("pinned", w.pins, rtImages...)
 	w.kube = kubetest.New(t)
-	old := factoryd.SaDirForTest(w.kube.Dir)
-	t.Cleanup(func() { factoryd.SaDirForTest(old) })
+	old := kube.SaDirForTest(w.kube.Dir)
+	t.Cleanup(func() { kube.SaDirForTest(old) })
 	t.Setenv("KUBERNETES_SERVICE_HOST", w.kube.Host)
 	t.Setenv("KUBERNETES_SERVICE_PORT", w.kube.Port)
-	kube, err := factoryd.NewInClusterKube()
+	kube, err := kube.NewInClusterKube()
 	if err != nil {
 		t.Fatal(err)
 	}

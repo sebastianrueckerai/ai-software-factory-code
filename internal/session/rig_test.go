@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
@@ -193,8 +194,8 @@ func newWorldStore(t *testing.T, noProject bool) *world {
 	if err := truncate(pg.PGStore); err != nil {
 		t.Fatalf("truncate: %v", err)
 	}
-	kube := kubetest.New(t)
-	seedPullSecret(t, kube)
+	kc := kubetest.New(t)
+	seedPullSecret(t, kc)
 	fj := forgetest.New(t)
 	seedRepos(t, fj)
 	store := objectstest.New(t)
@@ -229,7 +230,7 @@ func newWorldStore(t *testing.T, noProject bool) *world {
 		Workflows:   flows,
 		Timeline:    &factoryd.Timeline{Objects: s3, Store: pg, Events: pg},
 	}
-	runner, err := factoryd.NewRunner(cfg, pg, kubeFrom(t, kube), &factoryd.Forgejo{BaseURL: fj.URL, BotUser: fj.BotUser, BotPassword: fj.BotPassword},
+	runner, err := factoryd.NewRunner(cfg, pg, kubeFrom(t, kc), &factoryd.Forgejo{BaseURL: fj.URL, BotUser: fj.BotUser, BotPassword: fj.BotPassword},
 		&factoryd.Completion{Store: pg, Forgejo: &factoryd.Forgejo{BaseURL: fj.URL, BotUser: fj.BotUser, BotPassword: fj.BotPassword},
 			LiteLLM: &factoryd.LiteLLMAdmin{BaseURL: gw.litellm, MasterKey: "mk"}},
 		s3, gw.sup)
@@ -240,12 +241,12 @@ func newWorldStore(t *testing.T, noProject bool) *world {
 	// the runner places each session's pod as main's factoryd does: one
 	// big node serves every session a row runs, and a row that tests the
 	// wait for room replaces it with a smaller one
-	runner.Placer = &factoryd.Placer{Kube: kubeFrom(t, kube), Repos: factoryd.CIReposOf(fjClient, pg),
+	runner.Placer = &factoryd.Placer{Kube: kubeFrom(t, kc), Repos: factoryd.CIReposOf(fjClient, pg),
 		Need: runner.TrackNeed, Namespace: runner.SessionNamespace}
-	kube.Put("/api/v1/nodes/sf-1", nodeJSON())
+	kc.Put("/api/v1/nodes/sf-1", nodeJSON())
 	worker := workertest.New(t)
 	runner.SetTestEndpoints(worker.Port(), gitBase)
-	return &world{t: t, pg: pg, runner: runner, kube: kube, fj: fj, worker: worker, flows: flows,
+	return &world{t: t, pg: pg, runner: runner, kube: kc, fj: fj, worker: worker, flows: flows,
 		gw: gw, sup: gw.sup, s3: s3, store: store}
 }
 
@@ -273,9 +274,9 @@ func nodeJSON() string {
 }
 
 // seedPullSecret puts the registry pull secret the sandbox pods copy.
-func seedPullSecret(t *testing.T, kube *kubetest.Server) {
+func seedPullSecret(t *testing.T, kc *kubetest.Server) {
 	t.Helper()
-	kube.Put("/api/v1/namespaces/factory/secrets/forgejo-registry",
+	kc.Put("/api/v1/namespaces/factory/secrets/forgejo-registry",
 		`{"data":{".dockerconfigjson":"e30="}}`)
 }
 
@@ -360,9 +361,9 @@ func (w *world) runPod(t *testing.T, done <-chan struct{}, taskID string, parts 
 
 // podEnvOf is the worker container's environment as the pod was created
 // with it.
-func podEnvOf(t *testing.T, kube *kubetest.Server, podPath string) map[string]string {
+func podEnvOf(t *testing.T, kc *kubetest.Server, podPath string) map[string]string {
 	t.Helper()
-	pod, ok := kube.Object(podPath)
+	pod, ok := kc.Object(podPath)
 	if !ok {
 		t.Fatalf("no pod at %s", podPath)
 	}
@@ -432,13 +433,13 @@ func joinParts(parts []string, i int) string {
 // kubeFrom joins the runner to the fake Kubernetes server through the
 // production client: the service-account directory the server serves and
 // its host and port in the environment.
-func kubeFrom(t *testing.T, kube *kubetest.Server) factoryd.Kube {
+func kubeFrom(t *testing.T, kc *kubetest.Server) kube.Kube {
 	t.Helper()
-	old := factoryd.SaDirForTest(kube.Dir)
-	t.Cleanup(func() { factoryd.SaDirForTest(old) })
-	t.Setenv("KUBERNETES_SERVICE_HOST", kube.Host)
-	t.Setenv("KUBERNETES_SERVICE_PORT", kube.Port)
-	k, err := factoryd.NewInClusterKube()
+	old := kube.SaDirForTest(kc.Dir)
+	t.Cleanup(func() { kube.SaDirForTest(old) })
+	t.Setenv("KUBERNETES_SERVICE_HOST", kc.Host)
+	t.Setenv("KUBERNETES_SERVICE_PORT", kc.Port)
+	k, err := kube.NewInClusterKube()
 	if err != nil {
 		t.Fatalf("NewInClusterKube: %v", err)
 	}

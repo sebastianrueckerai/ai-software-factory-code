@@ -2,11 +2,12 @@ package digest_test
 
 import (
 	"encoding/json"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
 // stored is detail as the events table gives it back: through JSON.

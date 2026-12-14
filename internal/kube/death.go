@@ -1,4 +1,4 @@
-package factoryd
+package kube
 
 import (
 	"cmp"
@@ -126,7 +126,7 @@ var (
 func Classify(f DeathFacts) DeathRecord {
 	r := DeathRecord{Class: DeathUnknown, Rule: RuleNone, At: f.Ended, Node: f.Pod.Node, PodUID: f.Pod.UID, LastCommand: f.LastCommand,
 		Decided: f.Decided}
-	failed := slices.IndexFunc(f.Pod.Containers, ContainerState.failed)
+	failed := slices.IndexFunc(f.Pod.Containers, ContainerState.Failed)
 	if failed >= 0 {
 		c := f.Pod.Containers[failed]
 		r.Container, r.Reason, r.ExitCode = c.Name, c.Reason, c.ExitCode
@@ -298,7 +298,7 @@ func GateLines(r DeathRecord, lastPush string, free bool) []string {
 }
 
 func classLine(r DeathRecord, lastPush string, free bool) string {
-	at := clock(r.At)
+	at := Clock(r.At)
 	switch r.Class {
 	case DeathPlatform:
 		if !free {
@@ -340,18 +340,18 @@ func classLine(r DeathRecord, lastPush string, free bool) string {
 		return "Your previous session did not fail on its own. " + sentence + " " + lost + " That session does not count against the card."
 	case DeathOwnLimit:
 		ran := ""
-		if c := oneLine(r.LastCommand); c != "" {
-			ran = " while it ran " + codeSpan(textutil.Truncate(c, commandCut))
+		if c := textutil.OneLine(r.LastCommand); c != "" {
+			ran = " while it ran " + textutil.CodeSpan(textutil.Truncate(c, commandCut))
 		}
 		switch r.Rule {
 		case RuleMemoryLimit:
 			limit := "its memory limit"
 			if r.Limit != "" {
-				limit = "its " + quantity(r.Limit) + " memory limit"
+				limit = "its " + Quantity(r.Limit) + " memory limit"
 			}
 			return "Your previous session's pod reached " + limit + ran + ", and the kernel killed it."
 		case RuleStorageLimit:
-			limit := quantity(r.Limit)
+			limit := Quantity(r.Limit)
 			if r.Resource == "ephemeral-storage" {
 				return "Your previous session's pod used more than its " + limit + " of local storage" + ran + ", and Kubernetes evicted it."
 			}
@@ -373,9 +373,9 @@ func restartLine(s ServiceRestart) string {
 	default:
 		return ""
 	}
-	l := name + " restarted at " + clock(s.From) + " UTC during your previous session."
+	l := name + " restarted at " + Clock(s.From) + " UTC during your previous session."
 	if !s.Until.IsZero() {
-		l = name + " restarted from " + clock(s.From) + " to " + clock(s.Until) + " UTC during your previous session."
+		l = name + " restarted from " + Clock(s.From) + " to " + Clock(s.Until) + " UTC during your previous session."
 	}
 	switch s.Cause {
 	case "guard":
@@ -386,7 +386,7 @@ func restartLine(s ServiceRestart) string {
 	return l + " " + errs + " in that window came from the restart."
 }
 
-func clock(t time.Time) string { return t.UTC().Format("15:04") }
+func Clock(t time.Time) string { return t.UTC().Format("15:04") }
 
 // disruptionWhy says why Kubernetes stopped a pod, by its DisruptionTarget
 // condition's reason.
@@ -400,7 +400,7 @@ var disruptionWhy = map[string]string{
 
 func (r DeathRecord) lowOn() string { return cmp.Or(r.Resource, "resources") }
 
-func quantity(q string) string {
+func Quantity(q string) string {
 	for _, u := range []string{"Ki", "Mi", "Gi", "Ti"} {
 		if n, ok := strings.CutSuffix(q, u); ok && n != "" {
 			return n + " " + u + "B"

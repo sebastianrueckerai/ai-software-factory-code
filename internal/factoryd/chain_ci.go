@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
@@ -52,8 +53,8 @@ type CIConfig struct {
 	// Cluster stores a runner pod's death record, which reads the
 	// incident log and the nodes' kernel kill lines of Kernel; nil
 	// Cluster records none.
-	Cluster ClusterStore
-	Kernel  KernelSource
+	Cluster kube.ClusterStore
+	Kernel  kube.KernelSource
 	// Scrub scrubs the errors the death records' reads and writes log.
 	Scrub *redact.Scrubber
 	// Placer places each runner pod on a node before it is created.
@@ -156,7 +157,7 @@ func CIReposOf(f *Forgejo, projects interface {
 // runner for the same job.
 type CISpawner struct {
 	cfg     CIConfig
-	kube    Kube
+	kube    kube.Kube
 	forgejo *Forgejo
 	builds  *BuildVMs
 	now     func() time.Time
@@ -255,7 +256,7 @@ func (s *CISpawner) hold(ctx context.Context, ns string, st *runnerStarts) {
 		st.unread = true
 		return
 	}
-	i := slices.IndexFunc(d.Conditions, func(c PodCondition) bool { return c.Type == "PodScheduled" })
+	i := slices.IndexFunc(d.Conditions, func(c kube.PodCondition) bool { return c.Type == "PodScheduled" })
 	if i < 0 || s.now().Sub(d.Conditions[i].Since) < ciStartWait {
 		return
 	}
@@ -275,7 +276,7 @@ func (s *CISpawner) hold(ctx context.Context, ns string, st *runnerStarts) {
 	key, words := "pending", "they stay Pending"
 	if d.Conditions[i].Status == "False" {
 		key, words = "unscheduled", "no node takes them"
-	} else if j := slices.IndexFunc(d.Containers, func(c ContainerState) bool { return c.State == "waiting" }); j >= 0 {
+	} else if j := slices.IndexFunc(d.Containers, func(c kube.ContainerState) bool { return c.State == "waiting" }); j >= 0 {
 		key, words = "wait/"+d.Containers[j].Reason, "a container waits with "+d.Containers[j].Reason
 	}
 	line := "the runner pod in " + ns + " waits: " + cmp.Or(waitsOn(d), "Pending")
@@ -310,7 +311,7 @@ const (
 	ciSecretName = "ci-runner-registration"
 )
 
-func NewCISpawner(cfg CIConfig, forgejo *Forgejo, kube Kube, builds *BuildVMs) (*CISpawner, error) {
+func NewCISpawner(cfg CIConfig, forgejo *Forgejo, kube kube.Kube, builds *BuildVMs) (*CISpawner, error) {
 	cfg.setDefaults()
 	if cfg.FactoryNamespace == "" || cfg.Repos == nil || cfg.RunnerImage == "" || cfg.GitBaseURL == "" {
 		return nil, fmt.Errorf("ci spawner: FactoryNamespace, Repos, RunnerImage, GitBaseURL are required")
@@ -552,16 +553,16 @@ func cacheReserve(repos []CIRepo) int64 {
 }
 
 // podNeedOf is what the first container of pod requests.
-func podNeedOf(pod map[string]any) PodNeed {
+func podNeedOf(pod map[string]any) kube.PodNeed {
 	c := pod["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any)
 	requests := c["resources"].(map[string]any)["requests"].(map[string]any)
 	storage, _ := requests["ephemeral-storage"].(string)
 	cpu, _ := requests["cpu"].(string)
 	mem, _ := requests["memory"].(string)
-	var need PodNeed
-	need.Storage, _ = parseBytes(storage)
-	need.CPU, _ = parseMilli(cpu)
-	need.Memory, _ = parseBytes(mem)
+	var need kube.PodNeed
+	need.Storage, _ = kube.ParseBytes(storage)
+	need.CPU, _ = kube.ParseMilli(cpu)
+	need.Memory, _ = kube.ParseBytes(mem)
 	return need
 }
 
@@ -846,7 +847,7 @@ func (s *CISpawner) reconcile(ctx context.Context, repos []CIRepo, st *runnerSta
 	}
 	if err == nil {
 		maps.DeleteFunc(s.pullSeen, func(name string, _ time.Time) bool {
-			return !slices.ContainsFunc(names, func(ns NamespaceInfo) bool { return ns.Name == name && !ns.Terminating })
+			return !slices.ContainsFunc(names, func(ns kube.NamespaceInfo) bool { return ns.Name == name && !ns.Terminating })
 		})
 	}
 	for _, ns := range names {
@@ -940,7 +941,7 @@ func (s *CISpawner) recordDeath(ctx context.Context, ns, phase string, gone bool
 	if runner == "" {
 		return
 	}
-	var pod PodDiagnosis
+	var pod kube.PodDiagnosis
 	if gone {
 		events, err := s.kube.PodEvents(rctx, ns, ciPodName)
 		if err != nil {
@@ -962,14 +963,14 @@ func (s *CISpawner) recordDeath(ctx context.Context, ns, phase string, gone bool
 	}
 	death := s.deaths.read(rctx, deathInput{ns: ns, pod: ciPodName, uid: pod.UID, node: pod.Node, started: started, ended: s.now()})
 	death.Started = pod.StartedAt
-	if err := s.deaths.cluster.PutPodDeath(ctx, PodDeath{Kind: "ci", Runner: runner, Record: death}); err != nil {
+	if err := s.deaths.cluster.PutPodDeath(ctx, kube.PodDeath{Kind: "ci", Runner: runner, Record: death}); err != nil {
 		log.Printf("ci spawner: %s: store the death of runner %s: %s", ns, runner, s.deaths.scrub.String(err.Error()))
 	}
 }
 
 // killedIn says whether the nodes' kernel logs hold a kill of pod in its
 // life.
-func (s *CISpawner) killedIn(ctx context.Context, ns string, pod PodDiagnosis) bool {
+func (s *CISpawner) killedIn(ctx context.Context, ns string, pod kube.PodDiagnosis) bool {
 	if s.deaths.kernel == nil || pod.UID == "" || pod.StartedAt.IsZero() {
 		return false
 	}
@@ -977,7 +978,7 @@ func (s *CISpawner) killedIn(ctx context.Context, ns string, pod PodDiagnosis) b
 	if err != nil {
 		log.Printf("ci spawner: %s: read the kernel lines of the ended runner pod: %v", ns, err)
 	}
-	return slices.ContainsFunc(kills, func(k KernelKill) bool { return k.PodUID == pod.UID })
+	return slices.ContainsFunc(kills, func(k kube.KernelKill) bool { return k.PodUID == pod.UID })
 }
 
 // ciPullWait is how long a runner pod may fail to pull its image before
@@ -1028,7 +1029,7 @@ func (s *CISpawner) pullHeld(id int64, label string, repo CIRepo) bool {
 // its image pull for longer than ciPullWait since the spawner first saw it
 // fail: it never starts, and holds its node's storage until its deadline.
 // A pod that waits in anything else has no failed pull to count from.
-func (s *CISpawner) pullFailed(ns string, wait PodWait) bool {
+func (s *CISpawner) pullFailed(ns string, wait kube.PodWait) bool {
 	if wait.Reason != "ErrImagePull" && wait.Reason != "ImagePullBackOff" {
 		delete(s.pullSeen, ns)
 		return false
@@ -1101,7 +1102,7 @@ func (s *CISpawner) teardown(ctx context.Context, ns string, repos []CIRepo) {
 	if err := s.kube.DeleteNamespace(ctx, ns); err != nil && !errors.Is(err, kernel.ErrNotFound) {
 		log.Printf("ci spawner: delete namespace %s: %v", ns, err)
 	}
-	deleteReleasedCaches(ctx, s.kube)
+	kube.DeleteReleasedCaches(ctx, s.kube)
 }
 
 // sweepOrphanRunners deregisters runners that spawn's own naming convention
@@ -1179,19 +1180,19 @@ const ciStorage = "7Gi"
 // account to factoryd-task in it: factoryd reads nothing in the namespace
 // without the binding, so no reconcile could tear down one that lacks it. A
 // namespace whose binding fails is deleted again.
-func createFactorydNamespace(ctx context.Context, kube Kube, factoryNamespace, ns string, labels map[string]string) error {
-	if err := kube.CreateNamespace(ctx, ns, labels); err != nil {
+func createFactorydNamespace(ctx context.Context, k kube.Kube, factoryNamespace, ns string, labels map[string]string) error {
+	if err := k.CreateNamespace(ctx, ns, labels); err != nil {
 		return fmt.Errorf("create namespace: %w", err)
 	}
-	if err := retryForbidden(ctx, func() error {
-		return kube.Create(ctx, "/apis/rbac.authorization.k8s.io/v1/namespaces/"+ns+"/rolebindings", map[string]any{
+	if err := kube.RetryForbidden(ctx, func() error {
+		return k.Create(ctx, "/apis/rbac.authorization.k8s.io/v1/namespaces/"+ns+"/rolebindings", map[string]any{
 			"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding",
 			"metadata": map[string]any{"name": "factoryd"},
 			"roleRef":  map[string]any{"apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole", "name": "factoryd-task"},
 			"subjects": []any{map[string]any{"kind": "ServiceAccount", "name": "factoryd", "namespace": factoryNamespace}},
 		})
-	}); err != nil && !errors.Is(err, ErrAlreadyExists) {
-		if derr := kube.DeleteNamespace(ctx, ns); derr != nil && !errors.Is(derr, kernel.ErrNotFound) {
+	}); err != nil && !errors.Is(err, kube.ErrAlreadyExists) {
+		if derr := k.DeleteNamespace(ctx, ns); derr != nil && !errors.Is(derr, kernel.ErrNotFound) {
 			log.Printf("delete namespace %s without its role binding: %v", ns, derr)
 		}
 		return fmt.Errorf("setup role binding: %w", err)
@@ -1201,7 +1202,7 @@ func createFactorydNamespace(ctx context.Context, kube Kube, factoryNamespace, n
 
 func runSetupSteps(ctx context.Context, steps []ciSetupStep) error {
 	for _, step := range steps {
-		if err := retryForbidden(ctx, step.do); err != nil && !errors.Is(err, ErrAlreadyExists) {
+		if err := kube.RetryForbidden(ctx, step.do); err != nil && !errors.Is(err, kube.ErrAlreadyExists) {
 			return fmt.Errorf("setup %s: %w", step.name, err)
 		}
 	}
@@ -1345,10 +1346,10 @@ func (s *CISpawner) runnerPodSpec(kind ciJobKind, repo CIRepo, vm *BuildVM, last
 	// /cache/go/bin (fault 14). The smoke runner, which staging admits,
 	// needs no cache at all.
 	if !kind.smoke {
-		for _, e := range cacheEnv {
+		for _, e := range kube.CacheEnv {
 			env = append(env, e)
 		}
-		mounts = append(mounts, cacheMounts...)
+		mounts = append(mounts, kube.CacheMounts...)
 		volumes = append(volumes,
 			map[string]any{"name": "cache", "emptyDir": map[string]any{"sizeLimit": "8Gi"}},
 			map[string]any{"name": "modcache", "emptyDir": map[string]any{"sizeLimit": "8Gi"}})
@@ -1416,7 +1417,7 @@ func (s *CISpawner) runnerPodSpec(kind ciJobKind, repo CIRepo, vm *BuildVM, last
 		"containers": []any{map[string]any{
 			"name":            "runner",
 			"image":           s.cfg.RunnerImage,
-			"command":         []any{"/bin/sh", "-c", cacheUmaskSh, "/usr/local/bin/forgejo-runner"},
+			"command":         []any{"/bin/sh", "-c", kube.CacheUmaskSh, "/usr/local/bin/forgejo-runner"},
 			"args":            args,
 			"env":             env,
 			"resources":       resources,
@@ -1443,8 +1444,7 @@ func (s *CISpawner) runnerPodSpec(kind ciJobKind, repo CIRepo, vm *BuildVM, last
 
 const (
 	buildReadyContainer = "buildkitd-ready"
-	buildReadyMessage   = "ready"
-	buildReadyScript    = `if timeout 180 sh -c 'until buildctl --tlsdir "$BUILDKIT_TLS_DIR" --tlsservername "$BUILDKIT_TLS_SERVERNAME" debug workers >/dev/null; do sleep 2; done'; then echo ` + buildReadyMessage + ` > /dev/termination-log; exit 0; fi; test -n "${BUILDKITD_LAST_TRY:-}"`
+	buildReadyScript    = `if timeout 180 sh -c 'until buildctl --tlsdir "$BUILDKIT_TLS_DIR" --tlsservername "$BUILDKIT_TLS_SERVERNAME" debug workers >/dev/null; do sleep 2; done'; then echo ` + kube.BuildReadyMessage + ` > /dev/termination-log; exit 0; fi; test -n "${BUILDKITD_LAST_TRY:-}"`
 )
 
 // buildCacheHost is the in-cluster registry pr.yml's image-build reads

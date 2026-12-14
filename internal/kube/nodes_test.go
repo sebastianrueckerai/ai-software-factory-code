@@ -6,8 +6,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 )
 
@@ -23,7 +23,7 @@ func TestANodesStateIsListedByItsName(t *testing.T) {
 	k := client(t, s)
 	ctx := context.Background()
 	n, err := k.NodeState(ctx, "sf-1")
-	if err != nil || n != (factoryd.NodeState{Name: "sf-1", BootID: "b1", Since: at("2026-11-20T10:00:00Z")}) {
+	if err != nil || n != (kube.NodeState{Name: "sf-1", BootID: "b1", Since: at("2026-11-20T10:00:00Z")}) {
 		t.Fatalf("NodeState = %+v, %v", n, err)
 	}
 	if r := s.Requests()[0]; r.Path != "/api/v1/nodes" || r.Query.Get("fieldSelector") != "metadata.name=sf-1" {
@@ -33,7 +33,7 @@ func TestANodesStateIsListedByItsName(t *testing.T) {
 		t.Fatalf("a missing node: %v, want ErrNotFound", err)
 	}
 	s.Fail(kubetest.Status(403, "no"))
-	if _, err := k.NodeState(ctx, "sf-1"); !errors.Is(err, factoryd.ErrForbidden) {
+	if _, err := k.NodeState(ctx, "sf-1"); !errors.Is(err, kube.ErrForbidden) {
 		t.Fatalf("a refused list: %v", err)
 	}
 }
@@ -44,7 +44,7 @@ func TestNodesReadsEveryNode(t *testing.T) {
 	s.Put("/api/v1/nodes/b", `{"status":{"nodeInfo":{"bootID":"bb"}}}`)
 	k := client(t, s)
 	ns, err := k.Nodes(context.Background())
-	want := []factoryd.NodeState{{Name: "a", BootID: "ba", Ready: true, Since: at("2026-11-20T10:00:00Z")}, {Name: "b", BootID: "bb"}}
+	want := []kube.NodeState{{Name: "a", BootID: "ba", Ready: true, Since: at("2026-11-20T10:00:00Z")}, {Name: "b", BootID: "bb"}}
 	if err != nil || !reflect.DeepEqual(ns, want) {
 		t.Fatalf("Nodes = %+v, %v", ns, err)
 	}
@@ -66,8 +66,8 @@ func TestServicePodsReadTheLastTermination(t *testing.T) {
 	s.Put("/api/v1/namespaces/proj/pods/db-1", `{"metadata":{"labels":{"app":"db"}}}`)
 	k := client(t, s)
 	ps, err := k.ServicePods(context.Background(), "proj", "app=web")
-	want := []factoryd.ServicePod{{Namespace: "proj", Name: "web-1", UID: "u9", Node: "sf-3", Phase: "Running", Owner: "Job",
-		Containers: []factoryd.ServiceContainer{
+	want := []kube.ServicePod{{Namespace: "proj", Name: "web-1", UID: "u9", Node: "sf-3", Phase: "Running", Owner: "Job",
+		Containers: []kube.ServiceContainer{
 			{Name: "web", Restarts: 2, LastReason: "OOMKilled", LastExitCode: 137, LastStarted: at("2026-11-20T10:00:00Z"),
 				LastFinished: at("2026-11-20T10:09:00Z"), RunningSince: at("2026-11-20T10:10:00Z")},
 			{Name: "side"}}}}

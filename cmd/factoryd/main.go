@@ -34,6 +34,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/hcloud"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/health"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
@@ -152,7 +153,7 @@ func main() {
 	// factoryd, and factoryd's model calls on a task's account
 	gatewayURL, gatewayToken := daemonURL("GATEWAY_URL"), secrets["GATEWAY_TOKEN"]
 
-	kube, err := factoryd.NewInClusterKube()
+	kubeClient, err := kube.NewInClusterKube()
 	if err != nil {
 		log.Fatalf("kube client: %v", err)
 	}
@@ -187,7 +188,7 @@ func main() {
 		RegistryHost:         registryHost,
 		PullSecret:           env("PULL_SECRET", "forgejo-registry"),
 		PriorityClass:        os.Getenv("SESSION_PRIORITY_CLASS"),
-		FactoryNamespace:     kube.Namespace(),
+		FactoryNamespace:     kubeClient.Namespace(),
 		GatewayURL:           gatewayURL,
 		GitBaseURL:           gitBase,
 		Models:               ladder,
@@ -226,7 +227,7 @@ func main() {
 		// kernel kill lines
 		Cluster: store,
 		Kernel:  signoz,
-	}, store, kube, forgejo, completion, objects, supervisorModel(gatewayURL, gatewayToken, timeline))
+	}, store, kubeClient, forgejo, completion, objects, supervisorModel(gatewayURL, gatewayToken, timeline))
 	if err != nil {
 		log.Fatalf("runner: %v", err)
 	}
@@ -242,7 +243,7 @@ func main() {
 		log.Fatalf("CI_BUILD_VM_SOURCES: %v", err)
 	}
 	ciCollector := &cloudres.Collector{Project: "ci", Registry: cloudRegistry, Provider: hetznerCI,
-		OwnerDone: factoryd.CIOwnerDone(kube), NodeIPs: nodeIPs, ReleaseAttempts: 1}
+		OwnerDone: factoryd.CIOwnerDone(kubeClient), NodeIPs: nodeIPs, ReleaseAttempts: 1}
 	// 60 minutes: a cold compile of the three images outran the old
 	// 45-minute deadline (run 2376 cancelled at 44m26s) while each
 	// buildctl still had budget of its own — pr.yml gives it 2700 s
@@ -299,11 +300,11 @@ func main() {
 	docsToken := secrets["FORGEJO_DOCS_TOKEN"]
 	scrub := redact.New(bootSecrets...)
 	runner.Scrub = scrub
-	placer := &factoryd.Placer{Kube: kube, Repos: factoryd.CIReposOf(forgejo, store), Need: runner.TrackNeed, Namespace: runner.SessionNamespace}
+	placer := &factoryd.Placer{Kube: kubeClient, Repos: factoryd.CIReposOf(forgejo, store), Need: runner.TrackNeed, Namespace: runner.SessionNamespace}
 	runner.Placer = placer
 	workflows.Places, runner.Places = placer.Read, placer.Read
 	ciSpawner, err := factoryd.NewCISpawner(factoryd.CIConfig{
-		FactoryNamespace: kube.Namespace(),
+		FactoryNamespace: kubeClient.Namespace(),
 		Repos:            factoryd.CIReposOf(forgejo, store),
 		RunnerImage:      mustEnv("CI_RUNNER_IMAGE"),
 		PullSecret:       env("PULL_SECRET", "forgejo-registry"),
@@ -317,7 +318,7 @@ func main() {
 		Scrub:            scrub,
 		Placer:           placer,
 		PriorityClass:    os.Getenv("CI_PRIORITY_CLASS"),
-	}, forgejo, kube, buildVMs)
+	}, forgejo, kubeClient, buildVMs)
 	if err != nil {
 		log.Fatalf("ci spawner: %v", err)
 	}
@@ -339,9 +340,9 @@ func main() {
 	// the factory's own project deploys into factoryd's namespace: its CI
 	// runs and its rolls are watched, its writers reach the console's
 	// factory-level pages
-	own, ok, err := factoryd.OwnProject(context.Background(), store, kube.Namespace())
+	own, ok, err := factoryd.OwnProject(context.Background(), store, kubeClient.Namespace())
 	if err != nil || !ok {
-		log.Fatalf("no project file lists factoryd's namespace %s (%v)", kube.Namespace(), err)
+		log.Fatalf("no project file lists factoryd's namespace %s (%v)", kubeClient.Namespace(), err)
 	}
 	store.SelfRepository = own.Repository
 
@@ -360,7 +361,7 @@ func main() {
 		}
 	})
 	begin.Do(func() { runner.BootSweep(ctx) })
-	registrar := newRegistrar(store, forgejo, kube, func() policy.Tree { return policyLoader.Current().Tree }, webhookSecret)
+	registrar := newRegistrar(store, forgejo, kubeClient, func() policy.Tree { return policyLoader.Current().Tree }, webhookSecret)
 	registrar.Cards, registrar.Infra = store, configSource
 	registrar.Workflows, registrar.Timeline = workflows, runner.Timeline()
 	webhookIntake.MainPushed = registrar.MainPushed
@@ -376,14 +377,14 @@ func main() {
 	// SigNoz's webhook channel factoryd (the signoz-objects job creates it),
 	// and the alerts of the factory projects' Kustomizations (roadmap 259)
 	alertIntake := &factoryd.AlertIntake{User: "signoz", Password: signozWebhookPassword,
-		Namespaces: kube, Projects: store, Store: store, Forgejo: forgejo, Workflows: workflows, Timeline: runner.Timeline(), Budget: policyLoader.Budget,
-		Kube: kube, Namespace: kube.Namespace(), Health: kube, Jobs: kube, Claims: kube,
+		Namespaces: kubeClient, Projects: store, Store: store, Forgejo: forgejo, Workflows: workflows, Timeline: runner.Timeline(), Budget: policyLoader.Budget,
+		Kube: kubeClient, Namespace: kubeClient.Namespace(), Health: kubeClient, Jobs: kubeClient, Claims: kubeClient,
 		// a signal card's filing pins the deployed build's commit as its
 		// reproduction base (roadmap 194), from the rolls this factoryd
 		// records of its own Deployments
 		Rolls:     store,
 		LinkHosts: func() []string { return policyLoader.Current().Document.LinkHosts },
-		Flux:      kube, SigNoz: signoz, Spans: signoz, Metrics: metrics}
+		Flux:      kubeClient, SigNoz: signoz, Spans: signoz, Metrics: metrics}
 	registrar.FluxAlerts = alertIntake.FluxPass
 	// runner pods that do not start raise their causes as alerts
 	ciSpawner.RaiseStarts(alertIntake.RunnerPass)
@@ -410,7 +411,7 @@ func main() {
 	// what a pushed head adds to the build inputs reaches the store before
 	// its checks read it, copied by a pod of its own in the CI runner image:
 	// factoryd reaches no upstream
-	upstream := &factoryd.UpstreamPod{Kube: kube, Forgejo: forgejo, OpenBao: registrar.OpenBao, Namespace: kube.Namespace(),
+	upstream := &factoryd.UpstreamPod{Kube: kubeClient, Forgejo: forgejo, OpenBao: registrar.OpenBao, Namespace: kubeClient.Namespace(),
 		PullSecret: env("PULL_SECRET", "forgejo-registry"), RunnerImage: mustEnv("CI_RUNNER_IMAGE"), WorkerImage: workerImage, Commit: commit,
 		StoreHost: registryHost, Scrub: runner.Scrub}
 	runner.Upstream, runner.Config, runner.DocsToken = upstream, configSource, docsToken
@@ -491,9 +492,9 @@ func main() {
 	passes.Run(ctx, "signoz", time.Minute, 2*time.Minute, func(ctx context.Context) error {
 		return alertIntake.SweepSigNoz(ctx, time.Now())
 	})
-	sweep := &factoryd.IncidentSweep{Store: store, Kube: kube, Kernel: signoz}
+	sweep := &kube.IncidentSweep{Store: store, Kube: kubeClient, Kernel: signoz}
 	passes.Run(ctx, "platform_incidents", time.Minute, 2*time.Minute, sweep.Run)
-	platformCard := &factoryd.PlatformCard{Store: store, Forgejo: forgejo, Repo: configRepo, Timeline: runner.Timeline(), Kube: kube, Now: time.Now}
+	platformCard := &factoryd.PlatformCard{Store: store, Forgejo: forgejo, Repo: configRepo, Timeline: runner.Timeline(), Kube: kubeClient, Now: time.Now}
 	passes.Run(ctx, "platform_card", time.Minute, 2*time.Minute, platformCard.Check)
 	outageCards := &factoryd.ProviderOutageCards{Runner: runner, Metrics: metrics, Now: time.Now}
 	passes.Run(ctx, "provider_outage", time.Minute, 2*time.Minute, outageCards.Check)
@@ -518,14 +519,14 @@ func main() {
 	ciRuns := &factoryd.CIRuns{Forgejo: forgejo, Owner: own.Repo().Owner, Repo: own.Repo().Name, Token: forgejo.Access(own).Actions, Metrics: metrics, Runs: store}
 	begin.Go(func() { ciRuns.Run(ctx) })
 	rolls := &factoryd.RollWatcher{Forgejo: forgejo, Owner: own.Repo().Owner, Repo: own.Repo().Name, Token: forgejo.Access(own).Actions, Branch: "main",
-		Namespace: kube.Namespace(), Kube: kube, Store: store, Metrics: metrics, Poll: 15 * time.Second, Timeout: 30 * time.Minute}
+		Namespace: kubeClient.Namespace(), Kube: kubeClient, Store: store, Metrics: metrics, Poll: 15 * time.Second, Timeout: 30 * time.Minute}
 	begin.Go(func() { rolls.Run(ctx) })
 	// the roll as a factory task: main CI's images of a green
 	// commit, read with a read:package token, open the roll's pull request
 	log.Printf("roller: reads main CI's images as %s (read:package)", registry.User)
 	roller := &factoryd.Roller{Forgejo: forgejo, Store: store, Workflows: workflows, Timeline: runner.Timeline(), Repo: own.Repo(), Token: forgejo.Access(own).Actions, Budget: policyLoader.Budget, Poll: 15 * time.Second,
 		LinkHosts: func() []string { return policyLoader.Current().Document.LinkHosts },
-		Registry:  registry, SigningKey: factoryKey, Scrub: scrub, Flux: kube, Kube: kube, Namespace: kube.Namespace()}
+		Registry:  registry, SigningKey: factoryKey, Scrub: scrub, Flux: kubeClient, Kube: kubeClient, Namespace: kubeClient.Namespace()}
 	begin.Go(func() { roller.Run(ctx) })
 	chainPoller := newChainPoller(forgejo, store, policyLoader.Current, workflows, runner.Timeline(), own.Repo(), runner.EndCovered)
 	if err := chainPoller.RegisterPollAge(metrics.Meter); err != nil {
@@ -567,7 +568,7 @@ func main() {
 	operator := &factoryd.OperatorModel{GatewayURL: gatewayURL, Token: gatewayToken}
 	runner.Vision = operator
 	bearers := map[factoryd.Bearer]string{factoryd.BearerIntake: intakeToken, factoryd.BearerGateway: gatewayToken}
-	for _, route := range factoryd.Routes(runner, store, kube, operator) {
+	for _, route := range factoryd.Routes(runner, store, kubeClient, operator) {
 		h := route.Handler
 		if token, ok := bearers[route.Bearer]; ok {
 			h = requireBearer(token, h.ServeHTTP)
@@ -587,7 +588,7 @@ func main() {
 	// Discord when its application is; their routes ride the console's
 	// public host
 	publicURL := daemonURL("CONSOLE_PUBLIC_URL")
-	lists := consoleWriters(store, forgejo.Writers, kube.Namespace(), time.Now)
+	lists := consoleWriters(store, forgejo.Writers, kubeClient.Namespace(), time.Now)
 	var messengers *console.Messengers
 	var telegram *factoryd.Telegram
 	var discord *factoryd.Discord
@@ -697,16 +698,16 @@ func main() {
 			return runner.Go(ctx, taskID, by)
 		},
 		Resources:    cloudres.AgentStore(store.CloudResources()),
-		Jobs:         factoryd.ClusterJobs{Kube: kube},
+		Jobs:         kube.ClusterJobs{Kube: kubeClient},
 		Caps:         store,
 		WakeCapWaits: capWaits.Wake,
 		Backstop:     litellm.ProxyBudget,
 		Alerts:       store,
 		DeploymentHealth: func(ctx context.Context, p factoryd.Project, deployment, namespace string) (string, error) {
-			return factoryd.DeploymentHealthText(ctx, kube, p, deployment, namespace, time.Now())
+			return factoryd.DeploymentHealthText(ctx, kubeClient, p, deployment, namespace, time.Now())
 		},
 		ClusterFacts: func(ctx context.Context, taskID, sessionID string, since, until time.Time, hideCommand bool) (string, error) {
-			return factoryd.ClusterFactsReader{Store: store, Live: store, Kube: kube}.Text(ctx, taskID, sessionID, since, until, time.Now(), hideCommand)
+			return factoryd.ClusterFactsReader{Store: store, Live: store, Kube: kubeClient}.Text(ctx, taskID, sessionID, since, until, time.Now(), hideCommand)
 		},
 		Projects:             store,
 		Events:               store,
@@ -731,7 +732,7 @@ func main() {
 			return forgejo.ProjectBranchExists(ctx, repo, "main")
 		},
 		ReconcileError: registrar.ReconcileError,
-		Kustomization:  kube.KustomizationState,
+		Kustomization:  kubeClient.KustomizationState,
 		Metrics:        metrics,
 		Steer:          runner.MessageSession,
 		SessionBriefs:  store.SessionBriefs,

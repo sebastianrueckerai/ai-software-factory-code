@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
 // The captures of three ends provoked on the live cluster under gVisor, in
@@ -31,8 +33,8 @@ func gvisorProbe(t *testing.T, name string) []byte {
 // ParseKernelLine; a call naming a pod gets the lines that name it.
 type gvisorKernel struct{ t *testing.T }
 
-func (k gvisorKernel) KernelLines(_ context.Context, from, to time.Time, podUID string) ([]KernelKill, error) {
-	var out []KernelKill
+func (k gvisorKernel) KernelLines(_ context.Context, from, to time.Time, podUID string) ([]kube.KernelKill, error) {
+	var out []kube.KernelKill
 	sc := bufio.NewScanner(bytes.NewReader(gvisorProbe(k.t, "kernel-lines.jsonl")))
 	for seq := int64(1); sc.Scan(); seq++ {
 		var row struct{ T, Body string }
@@ -43,7 +45,7 @@ func (k gvisorKernel) KernelLines(_ context.Context, from, to time.Time, podUID 
 		if err != nil {
 			return nil, err
 		}
-		if kill, ok := ParseKernelLine(row.Body, "sf-2", seq, at); ok && strings.Contains(row.Body, podUID) && !at.Before(from) && !at.After(to) {
+		if kill, ok := kube.ParseKernelLine(row.Body, "sf-2", seq, at); ok && strings.Contains(row.Body, podUID) && !at.Before(from) && !at.After(to) {
 			out = append(out, kill)
 		}
 	}
@@ -52,7 +54,7 @@ func (k gvisorKernel) KernelLines(_ context.Context, from, to time.Time, podUID 
 
 // gvisorAPI serves the captured pods, the namespace's captured events by
 // the pod they name, and node sf-2 Ready; a pod in gone answers 404.
-func gvisorAPI(t *testing.T, gone string) *InClusterKube {
+func gvisorAPI(t *testing.T, gone string) *kube.InClusterKube {
 	var events struct {
 		Items []map[string]any `json:"items"`
 	}
@@ -95,21 +97,21 @@ func TestTheLiveGVisorEndsClassify(t *testing.T) {
 	started, ended := time.Date(2026, 11, 24, 1, 35, 11, 0, time.UTC), time.Date(2026, 11, 24, 1, 35, 30, 0, time.UTC)
 	for name, tc := range map[string]struct {
 		pod, uid, gone string
-		want           DeathRecord
+		want           kube.DeathRecord
 		events         []string
 	}{
-		"memory": {pod: "probe-memory", want: DeathRecord{Class: DeathOwnLimit, Rule: RuleMemoryLimit, KillSource: "kernel", Limit: "512Mi",
+		"memory": {pod: "probe-memory", want: kube.DeathRecord{Class: kube.DeathOwnLimit, Rule: kube.RuleMemoryLimit, KillSource: "kernel", Limit: "512Mi",
 			Container: "worker", Reason: "OOMKilled", ExitCode: 128, PodUID: "9bc456d0-ef25-4148-98c5-c1285aa258f2"}},
-		"tmp": {pod: "probe-tmp", want: DeathRecord{Class: DeathOwnLimit, Rule: RuleStorageLimit, Resource: "tmp", Limit: "256Mi",
+		"tmp": {pod: "probe-tmp", want: kube.DeathRecord{Class: kube.DeathOwnLimit, Rule: kube.RuleStorageLimit, Resource: "tmp", Limit: "256Mi",
 			Container: "worker", Reason: "ContainerStatusUnknown", ExitCode: 137, PodUID: "05b5903d-92fc-477b-a3ef-b4681fd8341a"}},
 		"deleted": {pod: "probe-deleted", uid: "d0a5f95d-830e-4fb8-a8ab-bb24c309fd72", gone: "probe-deleted",
-			want:   DeathRecord{Class: DeathPlatform, Rule: RuleDeleted, PodUID: "d0a5f95d-830e-4fb8-a8ab-bb24c309fd72"},
+			want:   kube.DeathRecord{Class: kube.DeathPlatform, Rule: kube.RuleDeleted, PodUID: "d0a5f95d-830e-4fb8-a8ab-bb24c309fd72"},
 			events: []string{"Scheduled", "Pulling", "Pulled", "Created", "Started", "Killing"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			in := deathInput{ns: "cf-probe", pod: tc.pod, uid: tc.uid, node: "sf-2", started: started, ended: ended}
 			r := deathReader{kube: gvisorAPI(t, tc.gone), kernel: gvisorKernel{t}}.read(context.Background(), in)
-			got := DeathRecord{Class: r.Class, Rule: r.Rule, KillSource: r.KillSource, Resource: r.Resource, Limit: r.Limit,
+			got := kube.DeathRecord{Class: r.Class, Rule: r.Rule, KillSource: r.KillSource, Resource: r.Resource, Limit: r.Limit,
 				Container: r.Container, Reason: r.Reason, ExitCode: r.ExitCode, PodUID: r.PodUID}
 			if !reflect.DeepEqual(got, tc.want) || r.Node != "sf-2" {
 				t.Fatalf("record = %+v on %q, want %+v on sf-2", got, r.Node, tc.want)
@@ -135,23 +137,23 @@ func TestTheLiveGVisorEndsClassify(t *testing.T) {
 func TestASandboxKilledUnderGVisorWaitsForItsKillLine(t *testing.T) {
 	for name, tc := range map[string]struct {
 		reason string
-		class  DeathClass
-		rule   DeathRule
+		class  kube.DeathClass
+		rule   kube.DeathRule
 		reads  int
 	}{
-		"a lost sandbox":    {reason: "Error", class: DeathPlatform, rule: RuleGuardKill, reads: 2},
-		"a container start": {reason: "StartError", class: DeathUnknown, rule: RuleNone, reads: 1},
+		"a lost sandbox":    {reason: "Error", class: kube.DeathPlatform, rule: kube.RuleGuardKill, reads: 2},
+		"a container start": {reason: "StartError", class: kube.DeathUnknown, rule: kube.RuleNone, reads: 1},
 	} {
 		t.Run(name, func(t *testing.T) {
-			kube, in := deadPod()
-			kube.pods["ns/worker-s1"].containers = []ContainerState{{Name: "worker", State: "terminated", Reason: tc.reason, ExitCode: 128}}
-			kernel := &scriptedKernel{kills: func(call int) []KernelKill {
+			k, in := deadPod()
+			k.pods["ns/worker-s1"].containers = []kube.ContainerState{{Name: "worker", State: "terminated", Reason: tc.reason, ExitCode: 128}}
+			kernel := &scriptedKernel{kills: func(call int) []kube.KernelKill {
 				if call < 2 {
 					return nil
 				}
-				return []KernelKill{{Source: "guard", Node: "sf-1", PodUID: deathUID, At: in.ended.Add(-time.Second), Seq: 9}}
+				return []kube.KernelKill{{Source: "guard", Node: "sf-1", PodUID: deathUID, At: in.ended.Add(-time.Second), Seq: 9}}
 			}}
-			r := deathReader{kube: kube, kernel: kernel, wait: time.Hour, poll: 100 * time.Millisecond, margin: deathMargin}.read(context.Background(), in)
+			r := deathReader{kube: k, kernel: kernel, wait: time.Hour, poll: 100 * time.Millisecond, margin: deathMargin}.read(context.Background(), in)
 			if r.Class != tc.class || r.Rule != tc.rule || r.ExitCode != 128 || kernel.called() != tc.reads {
 				t.Fatalf("%s %s, exit %d after %d kernel reads; want %s %s after %d", r.Class, r.Rule, r.ExitCode, kernel.called(), tc.class, tc.rule, tc.reads)
 			}

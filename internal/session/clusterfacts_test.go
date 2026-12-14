@@ -1,4 +1,4 @@
-package kube_test
+package session_test
 
 import (
 	"context"
@@ -9,7 +9,9 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 var factsNow = time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
@@ -17,14 +19,50 @@ var factsNow = time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
 // factsMax is cluster_facts' bound on an answer, 12 KiB.
 const factsMax = 12 << 10
 
-func putDeath(t *testing.T, s *factoryd.PGStore, task, session string, d factoryd.DeathRecord) {
+// client is the pod's client as NewInClusterKube builds it, pointed at the
+// fake server by the service address and the service-account mount.
+func client(t *testing.T, s *kubetest.Server) *kube.InClusterKube {
 	t.Helper()
-	if err := s.PutPodDeath(t.Context(), factoryd.PodDeath{Kind: "session", TaskID: task, SessionID: session, Record: d}); err != nil {
+	old := kube.SaDirForTest(s.Dir)
+	t.Cleanup(func() { kube.SaDirForTest(old) })
+	t.Setenv("KUBERNETES_SERVICE_HOST", s.Host)
+	t.Setenv("KUBERNETES_SERVICE_PORT", s.Port)
+	k, err := kube.NewInClusterKube()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k
+}
+
+func pgStore(t *testing.T) *factoryd.PGStore {
+	t.Helper()
+	s, err := factoryd.OpenStore(context.Background(), schematest.DSN(t, "session"))
+	if err != nil {
+		t.Fatalf("OpenStore: %v", err)
+	}
+	t.Cleanup(func() { s.Close() })
+	if err := truncate(s); err != nil {
+		t.Fatalf("truncate: %v", err)
+	}
+	return s
+}
+
+// card stores a running agent card of repository o/app.
+func card(t *testing.T, s *factoryd.PGStore, id string) {
+	t.Helper()
+	if err := s.CreateTask(context.Background(), factoryd.Task{ID: id, Kind: "agent", Track: "direct", Status: "running", Repository: "o/app", BudgetEUR: 5}); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func addIncidents(t *testing.T, s *factoryd.PGStore, in ...factoryd.PlatformIncident) {
+func putDeath(t *testing.T, s *factoryd.PGStore, task, session string, d kube.DeathRecord) {
+	t.Helper()
+	if err := s.PutPodDeath(t.Context(), kube.PodDeath{Kind: "session", TaskID: task, SessionID: session, Record: d}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func addIncidents(t *testing.T, s *factoryd.PGStore, in ...kube.PlatformIncident) {
 	t.Helper()
 	if _, err := s.AddPlatformIncidents(t.Context(), in); err != nil {
 		t.Fatal(err)
@@ -53,16 +91,16 @@ func TestASessionsFactsHoldEveryFieldOfItsRecord(t *testing.T) {
 	started := at.Add(-30 * time.Minute)
 	until := at
 	addIncidents(t, s,
-		factoryd.PlatformIncident{Key: "k1", At: at.Add(-5 * time.Minute), Kind: factoryd.IncidentGuardKill, Subject: "pod/a", Node: "n1", Detail: map[string]any{"constraint": "CONSTRAINT_NONE"}},
-		factoryd.PlatformIncident{Key: "k2", At: at.Add(-time.Minute), Until: &until, Kind: factoryd.IncidentRestart, Subject: "litellm", Node: "n1"},
-		factoryd.PlatformIncident{Key: "k3", At: at.Add(-time.Minute), Kind: factoryd.IncidentGuardKill, Subject: "pod/b", Node: "n2"},
-		factoryd.PlatformIncident{Key: "k4", At: started.Add(-time.Hour), Kind: factoryd.IncidentNodeBoot, Subject: "n1", Node: "n1"})
-	putDeath(t, s, "t1", "s1", factoryd.DeathRecord{Class: factoryd.DeathPlatform, Rule: factoryd.RuleGuardKill, At: at, Started: started, Node: "n1", PodUID: "uid-1",
+		kube.PlatformIncident{Key: "k1", At: at.Add(-5 * time.Minute), Kind: kube.IncidentGuardKill, Subject: "pod/a", Node: "n1", Detail: map[string]any{"constraint": "CONSTRAINT_NONE"}},
+		kube.PlatformIncident{Key: "k2", At: at.Add(-time.Minute), Until: &until, Kind: kube.IncidentRestart, Subject: "litellm", Node: "n1"},
+		kube.PlatformIncident{Key: "k3", At: at.Add(-time.Minute), Kind: kube.IncidentGuardKill, Subject: "pod/b", Node: "n2"},
+		kube.PlatformIncident{Key: "k4", At: started.Add(-time.Hour), Kind: kube.IncidentNodeBoot, Subject: "n1", Node: "n1"})
+	putDeath(t, s, "t1", "s1", kube.DeathRecord{Class: kube.DeathPlatform, Rule: kube.RuleGuardKill, At: at, Started: started, Node: "n1", PodUID: "uid-1",
 		ExitCode: 137, Reason: "Error", Container: "agent", Condition: "DisruptionTarget", Resource: "memory", Limit: "2Gi",
 		KillSource: "guard", LastCommand: "go test ./...",
-		Restarts: []factoryd.ServiceRestart{{Service: factoryd.ServiceLiteLLM, From: at.Add(-time.Minute), Until: at, Cause: "guard"},
-			{Service: factoryd.ServiceForgejo, From: at.Add(-2 * time.Minute)}},
-		Events: []factoryd.PodEvent{{Reason: "Killing", Type: "Normal", Message: "secret kubelet text", At: at, Count: 2},
+		Restarts: []kube.ServiceRestart{{Service: kube.ServiceLiteLLM, From: at.Add(-time.Minute), Until: at, Cause: "guard"},
+			{Service: kube.ServiceForgejo, From: at.Add(-2 * time.Minute)}},
+		Events: []kube.PodEvent{{Reason: "Killing", Type: "Normal", Message: "secret kubelet text", At: at, Count: 2},
 			{Reason: "Evicted", Type: "Warning", Message: "low memory", At: at.Add(time.Second)}},
 		Lines: []string{"the platform ended this session", "no fault of yours"}})
 	api.Put("/api/v1/nodes/n1", `{"status":{"nodeInfo":{"bootID":"boot-9"},"conditions":[{"type":"Ready","status":"True","lastTransitionTime":"2026-11-18T10:05:00Z"}]}}`)
@@ -104,15 +142,15 @@ func TestTheKillAndExitLinesNameWhatTheRecordHolds(t *testing.T) {
 	s := pgStore(t)
 	card(t, s, "t1")
 	for session, c := range map[string]struct {
-		rec  factoryd.DeathRecord
+		rec  kube.DeathRecord
 		want string
 	}{
-		"s1": {factoryd.DeathRecord{KillSource: "kernel"}, "\nkill: kernel"},
-		"s2": {factoryd.DeathRecord{KillSource: "cgroup"}, "\nkill: cgroup"},
-		"s3": {factoryd.DeathRecord{ExitCode: 1}, "\nexit code: 1"},
-		"s4": {factoryd.DeathRecord{Reason: "OOMKilled"}, "\nexit code: 0 OOMKilled"},
+		"s1": {kube.DeathRecord{KillSource: "kernel"}, "\nkill: kernel"},
+		"s2": {kube.DeathRecord{KillSource: "cgroup"}, "\nkill: cgroup"},
+		"s3": {kube.DeathRecord{ExitCode: 1}, "\nexit code: 1"},
+		"s4": {kube.DeathRecord{Reason: "OOMKilled"}, "\nexit code: 0 OOMKilled"},
 	} {
-		c.rec.Class, c.rec.Rule, c.rec.At = factoryd.DeathPlatform, factoryd.RuleNodeOOM, factsNow
+		c.rec.Class, c.rec.Rule, c.rec.At = kube.DeathPlatform, kube.RuleNodeOOM, factsNow
 		putDeath(t, s, "t1", session, c.rec)
 		got, err := factoryd.ClusterFactsReader{Store: s}.SessionText(t.Context(), "t1", session, factsNow, false)
 		if err != nil || !strings.HasSuffix(got, c.want) {
@@ -128,9 +166,9 @@ func TestARecordWithoutItsStartReadsTwoHoursBack(t *testing.T) {
 	card(t, s, "t1")
 	at := time.Date(2026, 11, 20, 10, 5, 0, 0, time.UTC)
 	addIncidents(t, s,
-		factoryd.PlatformIncident{Key: "in", At: at.Add(-119 * time.Minute), Kind: factoryd.IncidentNodeBoot, Subject: "n1", Node: "n1"},
-		factoryd.PlatformIncident{Key: "out", At: at.Add(-121 * time.Minute), Kind: factoryd.IncidentNodeBoot, Subject: "n1b", Node: "n1"})
-	putDeath(t, s, "t1", "s1", factoryd.DeathRecord{Class: factoryd.DeathUnknown, Rule: factoryd.RuleNone, At: at, Node: "n1"})
+		kube.PlatformIncident{Key: "in", At: at.Add(-119 * time.Minute), Kind: kube.IncidentNodeBoot, Subject: "n1", Node: "n1"},
+		kube.PlatformIncident{Key: "out", At: at.Add(-121 * time.Minute), Kind: kube.IncidentNodeBoot, Subject: "n1b", Node: "n1"})
+	putDeath(t, s, "t1", "s1", kube.DeathRecord{Class: kube.DeathUnknown, Rule: kube.RuleNone, At: at, Node: "n1"})
 	got, err := factoryd.ClusterFactsReader{Store: s}.SessionText(t.Context(), "t1", "s1", factsNow, false)
 	want := "class: unknown\nrule: none\nat: 2026-11-20T10:05:00Z\nnode: n1\nincidents on its node:\n- 2026-11-20T08:06:00Z node_boot n1 on n1"
 	if err != nil || got != want {
@@ -144,12 +182,12 @@ func TestANodesIncidentsStopAtTwoHundred(t *testing.T) {
 	s := pgStore(t)
 	card(t, s, "t1")
 	at := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
-	var in []factoryd.PlatformIncident
+	var in []kube.PlatformIncident
 	for i := range 201 {
-		in = append(in, factoryd.PlatformIncident{Key: "k" + strconv.Itoa(i), At: at.Add(-time.Duration(i) * time.Second), Kind: factoryd.IncidentGuardKill, Subject: "p", Node: "n1"})
+		in = append(in, kube.PlatformIncident{Key: "k" + strconv.Itoa(i), At: at.Add(-time.Duration(i) * time.Second), Kind: kube.IncidentGuardKill, Subject: "p", Node: "n1"})
 	}
 	addIncidents(t, s, in...)
-	putDeath(t, s, "t1", "s1", factoryd.DeathRecord{Class: factoryd.DeathUnknown, Rule: factoryd.RuleNone, At: at, Node: "n1"})
+	putDeath(t, s, "t1", "s1", kube.DeathRecord{Class: kube.DeathUnknown, Rule: kube.RuleNone, At: at, Node: "n1"})
 	got, err := factoryd.ClusterFactsReader{Store: s}.SessionText(t.Context(), "t1", "s1", factsNow, false)
 	if err != nil || strings.Count(got, "\n- ") != 200 || !strings.HasSuffix(got, "\n[more than 200 incidents: ask a shorter window]") {
 		t.Fatalf("got (%v) %d rows, tail %q", err, strings.Count(got, "\n- "), got[max(0, len(got)-60):])
@@ -161,7 +199,7 @@ func TestANodesIncidentsStopAtTwoHundred(t *testing.T) {
 func TestASessionsFactsHideTheCommandAndTheLinesWhenAsked(t *testing.T) {
 	s := pgStore(t)
 	card(t, s, "t1")
-	putDeath(t, s, "t1", "s1", factoryd.DeathRecord{Class: factoryd.DeathOwnLimit, Rule: factoryd.RuleMemoryLimit, At: factsNow,
+	putDeath(t, s, "t1", "s1", kube.DeathRecord{Class: kube.DeathOwnLimit, Rule: kube.RuleMemoryLimit, At: factsNow,
 		LastCommand: "go test ./proofs/key_log", Lines: []string{"your command go test ./proofs/key_log ran out of memory"}})
 	r := factoryd.ClusterFactsReader{Store: s}
 	hidden, err := r.SessionText(t.Context(), "t1", "s1", factsNow, true)
@@ -185,7 +223,7 @@ func TestASessionsFactsAreCutAtTwelveKiB(t *testing.T) {
 	for i := range lines {
 		lines[i] = line
 	}
-	putDeath(t, s, "t1", "s1", factoryd.DeathRecord{Class: factoryd.DeathUnknown, Rule: factoryd.RuleNone, At: time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC), Lines: lines})
+	putDeath(t, s, "t1", "s1", kube.DeathRecord{Class: kube.DeathUnknown, Rule: kube.RuleNone, At: time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC), Lines: lines})
 	got, err := factoryd.ClusterFactsReader{Store: s}.SessionText(t.Context(), "t1", "s1", factsNow, false)
 	head := "class: unknown\nrule: none\nat: 2026-11-20T10:00:00Z\nlines given to the next session:\n"
 	total := len(head) + 200*100 - 1
@@ -204,7 +242,7 @@ func TestAnAnswerWithoutANewlineIsCutAtARuneStart(t *testing.T) {
 	at := factsNow.Add(-time.Hour)
 	prefix := "2026-11-23T11:00:00Z restart x v="
 	value := strings.Repeat("a", factsMax-1-len(prefix)) + "\u00e4" + "tail"
-	addIncidents(t, s, factoryd.PlatformIncident{Key: "a", At: at, Kind: factoryd.IncidentRestart, Subject: "x", Detail: map[string]any{"v": value}})
+	addIncidents(t, s, kube.PlatformIncident{Key: "a", At: at, Kind: kube.IncidentRestart, Subject: "x", Detail: map[string]any{"v": value}})
 	got, err := factoryd.ClusterFactsReader{Store: s}.IncidentsText(t.Context(), at.Add(-time.Hour), factsNow, factsNow)
 	line := prefix + value
 	want := line[:factsMax-1] + "\n[" + strconv.Itoa(len(line)-(factsMax-1)) + " bytes cut]"
@@ -220,8 +258,8 @@ func TestAWindowsIncidentsListOldestFirst(t *testing.T) {
 	at := factsNow.Add(-2 * time.Hour)
 	until := at.Add(3 * time.Minute)
 	addIncidents(t, s,
-		factoryd.PlatformIncident{Key: "b", At: at.Add(time.Minute), Until: &until, Kind: factoryd.IncidentRestart, Subject: "litellm", Detail: map[string]any{"cause": "guard", "after": "1m"}},
-		factoryd.PlatformIncident{Key: "a", At: at, Kind: factoryd.IncidentNodeBoot, Subject: "n1", Node: "n1"})
+		kube.PlatformIncident{Key: "b", At: at.Add(time.Minute), Until: &until, Kind: kube.IncidentRestart, Subject: "litellm", Detail: map[string]any{"cause": "guard", "after": "1m"}},
+		kube.PlatformIncident{Key: "a", At: at, Kind: kube.IncidentNodeBoot, Subject: "n1", Node: "n1"})
 	r := factoryd.ClusterFactsReader{Store: s}
 	got, err := r.IncidentsText(t.Context(), factsNow.Add(-3*time.Hour), factsNow, factsNow)
 	want := "2026-11-23T10:00:00Z node_boot n1 on n1\n2026-11-23T10:01:00Z restart litellm to 2026-11-23T10:03:00Z after=1m cause=guard"
@@ -238,9 +276,9 @@ func TestAWindowsIncidentsListOldestFirst(t *testing.T) {
 // more.
 func TestAWindowsIncidentsStopAtTwoHundred(t *testing.T) {
 	s := pgStore(t)
-	var in []factoryd.PlatformIncident
+	var in []kube.PlatformIncident
 	for i := range 201 {
-		in = append(in, factoryd.PlatformIncident{Key: "k" + strconv.Itoa(i), At: factsNow.Add(-time.Duration(i+1) * time.Second), Kind: factoryd.IncidentGuardKill, Subject: "p"})
+		in = append(in, kube.PlatformIncident{Key: "k" + strconv.Itoa(i), At: factsNow.Add(-time.Duration(i+1) * time.Second), Kind: kube.IncidentGuardKill, Subject: "p"})
 	}
 	addIncidents(t, s, in...)
 	got, err := factoryd.ClusterFactsReader{Store: s}.IncidentsText(t.Context(), factsNow.Add(-time.Hour), factsNow, factsNow)
@@ -264,7 +302,7 @@ func TestAWindowIsRefusedOutsideItsBounds(t *testing.T) {
 		{"too wide", h(-26 * time.Hour), h(-time.Hour), "a window holds at most 24 hours: ask with since and until at most 24 hours apart."},
 		{"just over 24 hours", h(-24*time.Hour - time.Second), factsNow, "a window holds at most 24 hours: ask with since and until at most 24 hours apart."},
 		{"too old", h(-31 * 24 * time.Hour), h(-31*24*time.Hour + time.Hour), "the incident log keeps 30 days: ask for a window after 2026-10-24."},
-		{"just too old", h(-factoryd.IncidentRetention - time.Second), h(-factoryd.IncidentRetention + time.Hour), "the incident log keeps 30 days: ask for a window after 2026-10-24."},
+		{"just too old", h(-kube.IncidentRetention - time.Second), h(-kube.IncidentRetention + time.Hour), "the incident log keeps 30 days: ask for a window after 2026-10-24."},
 		{"until missing", h(-time.Hour), time.Time{}, "ask with both since and until, or with a session."},
 		{"since missing", time.Time{}, h(-time.Hour), "ask with both since and until, or with a session."},
 	} {
@@ -275,7 +313,7 @@ func TestAWindowIsRefusedOutsideItsBounds(t *testing.T) {
 	}
 	for name, w := range map[string][2]time.Time{
 		"exactly 24 hours":   {h(-24 * time.Hour), factsNow},
-		"exactly 30 days":    {h(-factoryd.IncidentRetention), h(-factoryd.IncidentRetention + time.Hour)},
+		"exactly 30 days":    {h(-kube.IncidentRetention), h(-kube.IncidentRetention + time.Hour)},
 		"until equals since": {h(-time.Hour), h(-time.Hour)},
 	} {
 		if _, err := r.IncidentsText(t.Context(), w[0], w[1], factsNow); err != nil {
@@ -290,8 +328,8 @@ func TestAWindowIsRefusedOutsideItsBounds(t *testing.T) {
 func TestACallReadsASessionOrAWindowNotBoth(t *testing.T) {
 	s := pgStore(t)
 	card(t, s, "t1")
-	putDeath(t, s, "t1", "s1", factoryd.DeathRecord{Class: factoryd.DeathUnknown, Rule: factoryd.RuleNone, At: factsNow})
-	addIncidents(t, s, factoryd.PlatformIncident{Key: "a", At: factsNow.Add(-time.Minute), Kind: factoryd.IncidentNodeBoot, Subject: "n1"})
+	putDeath(t, s, "t1", "s1", kube.DeathRecord{Class: kube.DeathUnknown, Rule: kube.RuleNone, At: factsNow})
+	addIncidents(t, s, kube.PlatformIncident{Key: "a", At: factsNow.Add(-time.Minute), Kind: kube.IncidentNodeBoot, Subject: "n1"})
 	r := factoryd.ClusterFactsReader{Store: s, Live: s}
 	_, err := r.Text(t.Context(), "t1", "s1", factsNow.Add(-time.Hour), factsNow, factsNow, false)
 	if code, msg := refusal(t, err); code != 400 || msg != "ask for a session or for a window, not both." {
@@ -332,7 +370,7 @@ func TestACallReadsASessionOrAWindowNotBoth(t *testing.T) {
 func TestAStoresFailureIsTheCallsError(t *testing.T) {
 	s := pgStore(t)
 	card(t, s, "t1")
-	putDeath(t, s, "t1", "s1", factoryd.DeathRecord{Class: factoryd.DeathUnknown, Rule: factoryd.RuleNone, At: factsNow, Node: "n1"})
+	putDeath(t, s, "t1", "s1", kube.DeathRecord{Class: kube.DeathUnknown, Rule: kube.RuleNone, At: factsNow, Node: "n1"})
 	r := factoryd.ClusterFactsReader{Store: s}
 	s.Close()
 	var no *factoryd.FactsRefusal
@@ -354,7 +392,7 @@ func TestAStoresFailureIsTheCallsError(t *testing.T) {
 func TestAFailedIncidentOrLiveReadFailsTheSessionsAnswer(t *testing.T) {
 	s := pgStore(t)
 	card(t, s, "t1")
-	putDeath(t, s, "t1", "s1", factoryd.DeathRecord{Class: factoryd.DeathUnknown, Rule: factoryd.RuleNone, At: factsNow, Node: "n1"})
+	putDeath(t, s, "t1", "s1", kube.DeathRecord{Class: kube.DeathUnknown, Rule: kube.RuleNone, At: factsNow, Node: "n1"})
 	if err := s.PutLiveSession(t.Context(), factoryd.LiveSession{TaskID: "t1", SessionID: "s2", Namespace: "ns", Pod: "p", Node: "n1", StartedAt: factsNow.Add(-time.Hour), Deadline: factsNow}); err != nil {
 		t.Fatal(err)
 	}
@@ -390,9 +428,9 @@ func TestARunningSessionsFactsReadItsPodAndNodeNow(t *testing.T) {
 	card(t, s, "t1")
 	started := factsNow.Add(-20 * time.Minute)
 	addIncidents(t, s,
-		factoryd.PlatformIncident{Key: "on", At: started.Add(5 * time.Minute), Kind: factoryd.IncidentGuardKill, Subject: "pod/x", Node: "n1", Detail: map[string]any{"source": "guard"}},
-		factoryd.PlatformIncident{Key: "other", At: started.Add(5 * time.Minute), Kind: factoryd.IncidentGuardKill, Subject: "pod/y", Node: "n2"},
-		factoryd.PlatformIncident{Key: "before", At: started.Add(-time.Minute), Kind: factoryd.IncidentGuardKill, Subject: "pod/z", Node: "n1"})
+		kube.PlatformIncident{Key: "on", At: started.Add(5 * time.Minute), Kind: kube.IncidentGuardKill, Subject: "pod/x", Node: "n1", Detail: map[string]any{"source": "guard"}},
+		kube.PlatformIncident{Key: "other", At: started.Add(5 * time.Minute), Kind: kube.IncidentGuardKill, Subject: "pod/y", Node: "n2"},
+		kube.PlatformIncident{Key: "before", At: started.Add(-time.Minute), Kind: kube.IncidentGuardKill, Subject: "pod/z", Node: "n1"})
 	if err := s.PutLiveSession(t.Context(), factoryd.LiveSession{TaskID: "t1", SessionID: "s1", Namespace: "ns", Pod: "p", StartedAt: started, Deadline: factsNow.Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}

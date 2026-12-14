@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 )
 
@@ -59,17 +59,17 @@ func TestNodeStorageSumsThePodsOnEachSchedulableNode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []factoryd.NodeStorage{
+	want := []kube.NodeStorage{
 		{Name: "a", Allocatable: 100 * gi, Requested: gi + 2e9, AllocatableCPU: 4000, RequestedCPU: 2100 + 1000,
 			AllocatableMemory: 8 * gi, RequestedMemory: gi + 512*mi + 64*mi + 1e9, Pods: []string{"ns/p1", "ns/p2"},
-			Taints: []factoryd.NodeTaint{{Key: "k", Value: "v", Effect: "NoSchedule"}}},
+			Taints: []kube.NodeTaint{{Key: "k", Value: "v", Effect: "NoSchedule"}}},
 		{Name: "b", Allocatable: 10 * gi, Requested: 10 * gi, AllocatableCPU: 2000, RequestedCPU: 2000,
 			AllocatableMemory: 4 * gi, RequestedMemory: 4 * gi, Pods: []string{"ns/bad"}},
 	}
 	if !reflect.DeepEqual(nodes, want) {
 		t.Errorf("nodes = %+v\nwant %+v", nodes, want)
 	}
-	wantUnplaced := []factoryd.UnplacedPod{{Pod: "ns/p3", Need: factoryd.PodNeed{CPU: 1, Memory: 129e6}}, {Pod: "ns/p4", Need: factoryd.PodNeed{CPU: 1}}}
+	wantUnplaced := []kube.UnplacedPod{{Pod: "ns/p3", Need: kube.PodNeed{CPU: 1, Memory: 129e6}}, {Pod: "ns/p4", Need: kube.PodNeed{CPU: 1}}}
 	if !reflect.DeepEqual(unplaced, wantUnplaced) {
 		t.Errorf("unplaced = %+v, want %+v", unplaced, wantUnplaced)
 	}

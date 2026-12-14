@@ -3,12 +3,13 @@ package agentdoc_test
 import (
 	"context"
 	"errors"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"

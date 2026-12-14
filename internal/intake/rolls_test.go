@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
 // projectalertsRoll is one project_rolls row.
@@ -69,7 +70,7 @@ func TestAConfirmedPollRecordsOneRoll(t *testing.T) {
 	}
 	// not rolled out: the wait keeps waiting and records nothing
 	waiting := projectalertsDigest("d")
-	r.deploy("demo-staging", factoryd.DeploymentState{Name: "worker", Generation: 2, ObservedGeneration: 2, Replicas: 1, StatusReplicas: 1,
+	r.deploy("demo-staging", kube.DeploymentState{Name: "worker", Generation: 2, ObservedGeneration: 2, Replicas: 1, StatusReplicas: 1,
 		UpdatedReplicas: 1, AvailableReplicas: 0, Images: []string{"git.example/sf/linkshort@" + waiting}})
 	if got := r.list("/projects/demo-app/alerts?namespace=demo-staging&digest=" + waiting + "&commit=abc5678"); len(got) == 0 {
 		t.Fatal("the waiting poll answered []")

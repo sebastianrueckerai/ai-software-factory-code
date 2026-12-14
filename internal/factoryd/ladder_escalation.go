@@ -445,7 +445,7 @@ func closeBodyReason(body string) string {
 // line.
 func leadSentence(text string) string {
 	first, _, _ := strings.Cut(strings.TrimSpace(text), "\n\n")
-	return firstSentence(oneLine(first))
+	return firstSentence(textutil.OneLine(first))
 }
 
 // closeIssueAsFactory closes t's issue as the bot, the one way factoryd

@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"go.temporal.io/sdk/activity"
 	tlog "go.temporal.io/sdk/log"
@@ -335,11 +336,11 @@ func (acceptanceLeases) ClaimCommissioned(context.Context) ([]cloudres.Commissio
 
 // acceptanceKube stands where the cluster does: a card that never runs a
 // session creates no namespace, so deleting none is all it must answer.
-type acceptanceKube struct{ factoryd.Kube }
+type acceptanceKube struct{ kube.Kube }
 
 func (*acceptanceKube) DeleteNamespace(context.Context, string) error { return kernel.ErrNotFound }
 
-func (*acceptanceKube) PersistentVolumes(context.Context) ([]factoryd.PersistentVolume, error) {
+func (*acceptanceKube) PersistentVolumes(context.Context) ([]kube.PersistentVolume, error) {
 	return nil, nil
 }
 
@@ -431,8 +432,8 @@ func demoProjectWithoutAgents() factoryd.Project {
 type acceptanceNamespaces map[string]string
 
 func (m acceptanceNamespaces) NamespaceLabel(_ context.Context, name, key string) (string, error) {
-	if key != factoryd.ProjectLabel {
-		return "", fmt.Errorf("label %q, want %q", key, factoryd.ProjectLabel)
+	if key != kube.ProjectLabel {
+		return "", fmt.Errorf("label %q, want %q", key, kube.ProjectLabel)
 	}
 	return m[name], nil
 }

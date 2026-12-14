@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -1691,7 +1692,7 @@ func (s *acceptanceStore) SessionsStartedSince(context.Context, time.Time) (int,
 	return 0, nil
 }
 
-func (s *acceptanceStore) PlatformDeaths(context.Context, time.Time) ([]factoryd.PodDeath, error) {
+func (s *acceptanceStore) PlatformDeaths(context.Context, time.Time) ([]kube.PodDeath, error) {
 	return nil, nil
 }
 

@@ -22,6 +22,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/imagegen"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -903,7 +904,7 @@ func (i *Imager) merge(ctx context.Context, project string, pr PullRequestRef, h
 	if code == "" {
 		infra := i.Config.Repo
 		err := i.Forgejo.MergePullRequestAsBot(ctx, infra.Owner, infra.Name, pr.Number, pr.HeadSHA, Attribution{Role: pinRole}, pinTitle(project))
-		if !errors.Is(err, ErrRefused) {
+		if !errors.Is(err, kube.ErrRefused) {
 			if err == nil {
 				delete(i.refusals, project+" merge")
 				log.Printf("imager: merged pull request #%d, the images block of %s", pr.Number, project)

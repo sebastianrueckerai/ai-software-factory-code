@@ -21,6 +21,7 @@ import (
 	"go.temporal.io/sdk/activity"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
@@ -472,7 +473,7 @@ type RollerStore interface {
 
 // FluxSwitch reads and sets the suspend of a Flux Kustomization.
 type FluxSwitch interface {
-	KustomizationState(ctx context.Context, namespace, name string) (FluxState, error)
+	KustomizationState(ctx context.Context, namespace, name string) (kube.FluxState, error)
 	SuspendKustomization(ctx context.Context, namespace, name string, suspend bool) error
 }
 
@@ -790,7 +791,7 @@ func (r *Roller) setFlux(ctx context.Context, runs []ActionRun, groups []Group, 
 // what holds it. A refused resume is the error. A refused suspend is
 // logged and noted on the hold's ask, and is no error.
 func (r *Roller) setLevel(ctx context.Context, suspend bool, reason string) error {
-	if err := r.Flux.SuspendKustomization(ctx, fluxNamespace, factoryKustomization, suspend); err != nil {
+	if err := r.Flux.SuspendKustomization(ctx, kube.FluxNamespace, kube.FactoryKustomization, suspend); err != nil {
 		r.fluxLevel = "" // unknown: the next success says the level
 		if !suspend {
 			return fmt.Errorf("the factory's Kustomization could not be resumed: %w: no roll until it is", err)
@@ -849,7 +850,7 @@ func (r *Roller) fluxBehind(ctx context.Context, runs []ActionRun) bool {
 // run's commit or a newer push commit of main, by run order among runs. A
 // state Flux does not tell counts as not yet, logged once.
 func (r *Roller) fluxApplied(ctx context.Context, runs []ActionRun, run ActionRun) bool {
-	state, err := r.Flux.KustomizationState(ctx, fluxNamespace, factoryKustomization)
+	state, err := r.Flux.KustomizationState(ctx, kube.FluxNamespace, kube.FactoryKustomization)
 	if err != nil {
 		if err.Error() != r.fluxReadErr {
 			log.Printf("roller: the factory's Kustomization could not be read (%v): it stays resumed, and what goes out through it waits", err)
@@ -2100,7 +2101,7 @@ func (r *roll) ownCommit(ctx context.Context, fork Repo, head, at string, cut Ro
 
 // RolloutResult is what a roll's wait for its rollout answers:
 // Confirmed once every image its merge changed runs on its Deployment
-// and is available, Live the Deployments that went live.
+// and is available, Live the Deployments that went Live.
 type RolloutResult struct {
 	Confirmed bool
 	Live      []string
@@ -2196,13 +2197,13 @@ func liveDeployments(ctx context.Context, kube DeploymentReader, namespace strin
 		}
 		ready := true
 		for _, c := range changes {
-			ready = ready && d.carries(c.ref)
+			ready = ready && d.Carries(c.ref)
 		}
-		applied, ok := d.applied()
+		applied, ok := d.Applied()
 		if !ok {
 			return nil, fmt.Errorf("deployment %s has no kustomize-controller entry", dep)
 		}
-		liveAt, ok := d.live()
+		liveAt, ok := d.Live()
 		if ready && ok && !liveAt.Before(applied) {
 			live = append(live, dep)
 		}

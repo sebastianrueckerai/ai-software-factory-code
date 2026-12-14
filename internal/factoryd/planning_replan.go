@@ -1777,12 +1777,12 @@ func (r *planning) replanRecord(ctx context.Context, p Task, ptl []byte) (replan
 			if err != nil {
 				return replanRecord{}, false, err
 			}
-			state += ", " + oneLine(sanitize.Inbound(v.Line))
+			state += ", " + textutil.OneLine(sanitize.Inbound(v.Line))
 		}
 		// the title is planner text drawn from an issue, and a finding is
 		// one line
 		title, _, _ := strings.Cut(sanitize.Inbound(k.Objective), "\n")
-		title = oneLine(title)
+		title = textutil.OneLine(title)
 		name := fmt.Sprintf("card-%d.md", k.IssueNumber)
 		role, spend := roles[k.PlanKey], ""
 		if k.ID == p.ID {

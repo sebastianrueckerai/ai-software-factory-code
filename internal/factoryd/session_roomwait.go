@@ -13,6 +13,7 @@ import (
 	"go.temporal.io/sdk/temporal"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
 // NodeWaitReason starts the line of a card that waits for a node to have
@@ -91,7 +92,7 @@ type roomWaiter struct {
 	resumed bool
 	since   time.Time
 	pod     string
-	need    PodNeed
+	need    kube.PodNeed
 }
 
 // markResumed notes that card id came back from a wait and starts a
@@ -105,7 +106,7 @@ func (q *roomQueue) markResumed(id string) {
 	q.resumed[id] = true
 }
 
-func (q *roomQueue) enter(id, pod string, need PodNeed) *roomWaiter {
+func (q *roomQueue) enter(id, pod string, need kube.PodNeed) *roomWaiter {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	w := &roomWaiter{resumed: q.resumed[id], since: time.Now(), pod: pod, need: need}
@@ -171,7 +172,7 @@ func (q *roomQueue) leave(w *roomWaiter) {
 // card is running again when waitRoom returns. The wait ends on ctx and on
 // workerStop. what names the wait in the log. Nodes that cannot be read are
 // no room.
-func (r *session) waitRoom(ctx context.Context, t Task, pod string, need PodNeed, what string, workerStop <-chan struct{}) (release func(), err error) {
+func (r *session) waitRoom(ctx context.Context, t Task, pod string, need kube.PodNeed, what string, workerStop <-chan struct{}) (release func(), err error) {
 	w := r.rooms.enter(t.ID, pod, need)
 	defer r.rooms.leave(w)
 	var since time.Time

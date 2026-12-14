@@ -9,10 +9,11 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
 // upstreamKubeFailingDelete is the cluster with a namespace that will not go.
-type upstreamKubeFailingDelete struct{ factoryd.Kube }
+type upstreamKubeFailingDelete struct{ kube.Kube }
 
 func (upstreamKubeFailingDelete) DeleteNamespace(context.Context, string) error {
 	return context.DeadlineExceeded

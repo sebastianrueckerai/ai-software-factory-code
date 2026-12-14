@@ -21,6 +21,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
@@ -521,19 +522,9 @@ func listPaths(paths []string) string {
 			fmt.Fprintf(&b, "- … and %d more\n", len(paths)-maxListed)
 			break
 		}
-		fmt.Fprintf(&b, "- %s\n", codeSpan(p))
+		fmt.Fprintf(&b, "- %s\n", textutil.CodeSpan(p))
 	}
 	return b.String()
-}
-
-// codeSpan is s as a markdown code span whose delimiter is longer than any
-// backtick run in s, padded where s starts or ends with a backtick.
-func codeSpan(s string) string {
-	fence := strings.Repeat("`", longestBackticks(s)+1)
-	if strings.HasPrefix(s, "`") || strings.HasSuffix(s, "`") {
-		s = " " + s + " "
-	}
-	return fence + s + fence
 }
 
 // headIs refuses a pull request whose head is not the gated commit: the
@@ -1236,11 +1227,11 @@ func (r *gates) runnerPod(ctx context.Context, t Task, spec map[string]any, read
 	death := deathReader{kube: r.kube, cluster: r.cfg.Cluster, kernel: r.cfg.Kernel, margin: deathMargin, scrub: r.Scrub}.read(ctx,
 		deathInput{ns: ns, pod: podName, uid: pod.UID, node: pod.Node, started: started, ended: time.Now()})
 	if r.cfg.Cluster != nil {
-		if err := r.cfg.Cluster.PutPodDeath(ctx, PodDeath{Kind: "gate", TaskID: t.ID, Record: death}); err != nil {
+		if err := r.cfg.Cluster.PutPodDeath(ctx, kube.PodDeath{Kind: "gate", TaskID: t.ID, Record: death}); err != nil {
 			log.Printf("task %s: store the death of gate pod %s: %s", t.ID, podName, r.Scrub.String(err.Error()))
 		}
 	}
-	if death.Class == DeathPlatform {
+	if death.Class == kube.DeathPlatform {
 		return &platformEnd{error: err, cause: death.Short()}
 	}
 	return err
@@ -1330,14 +1321,14 @@ var errLogEnded = errors.New("the runner pod's log ended before its report")
 func (r *gates) readRunnerLog(ctx context.Context, ns, podName, taskID string, take func(harness.WorkerEnvelope) (read, done bool)) error {
 	logCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	lines := followPodLog(logCtx, r.kube, ns, podName, taskID, nil)
+	lines := kube.FollowPodLog(logCtx, r.kube, ns, podName, taskID, nil)
 	for {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case line, ok := <-lines.lines:
+		case line, ok := <-lines.Lines:
 			if !ok {
-				if err := lines.err(); err != nil {
+				if err := lines.Err(); err != nil {
 					return err
 				}
 				return errLogEnded
@@ -1393,23 +1384,10 @@ func OutboundHosts(v policy.Tree, publicURL, repository string) []string {
 	return hosts
 }
 
-func longestBackticks(s string) int {
-	run, longest := 0, 0
-	for _, c := range s {
-		if c == '`' {
-			run++
-			longest = max(longest, run)
-		} else {
-			run = 0
-		}
-	}
-	return longest
-}
-
 // fenced puts s in a markdown code fence longer than any backtick run in
 // it, so the text cannot close the fence early.
 func fenced(s string) string {
-	f := strings.Repeat("`", max(3, longestBackticks(s)+1))
+	f := strings.Repeat("`", max(3, textutil.LongestBackticks(s)+1))
 	return f + "\n" + strings.TrimRight(s, "\n") + "\n" + f
 }
 
@@ -2654,7 +2632,7 @@ func (r *gates) merge(ctx context.Context, t Task, repo Repo, pr int64, commit, 
 			err = r.forgejo.MergePullRequest(ctx, token, repo.Owner, repo.Name, pr, commit, Attribution{Role: "merge", Task: t.ID, Human: t.Author, Approver: approver}, msg)
 		}
 	}
-	if errors.Is(err, ErrRefused) {
+	if errors.Is(err, kube.ErrRefused) {
 		st, serr := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, pr)
 		if serr == nil && st.Merged {
 			return r.mergedAlready(ctx, t, pr, commit, approver, st), nil

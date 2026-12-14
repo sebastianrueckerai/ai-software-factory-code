@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
@@ -29,8 +30,8 @@ const (
 // PlatformCardStore is the store the platform card reads and writes.
 type PlatformCardStore interface {
 	humanCardStore
-	PlatformDeaths(ctx context.Context, since time.Time) ([]PodDeath, error)
-	PlatformIncidents(ctx context.Context, from, to time.Time, limit int) ([]PlatformIncident, error)
+	PlatformDeaths(ctx context.Context, since time.Time) ([]kube.PodDeath, error)
+	PlatformIncidents(ctx context.Context, from, to time.Time, limit int) ([]kube.PlatformIncident, error)
 	// PlatformCards lists the platform cards, every repository's in any
 	// status, newest first.
 	PlatformCards(ctx context.Context) ([]Task, error)
@@ -67,7 +68,7 @@ type PlatformCard struct {
 	// Timeline records the card's card_created; nil records none.
 	Timeline *Timeline
 	// Kube lists the nodes the cluster has.
-	Kube Kube
+	Kube kube.Kube
 	Now  func() time.Time
 }
 
@@ -95,7 +96,7 @@ func (w *PlatformCard) Check(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	deaths = slices.DeleteFunc(deaths, func(d PodDeath) bool { return !d.Record.At.After(ended) })
+	deaths = slices.DeleteFunc(deaths, func(d kube.PodDeath) bool { return !d.Record.At.After(ended) })
 	if deaths, err = w.withoutColdStarts(ctx, deaths); err != nil {
 		return err
 	}
@@ -153,7 +154,7 @@ const platformQuietLead = "No platform death since "
 // its filing, lies at least platformDeathsWindow back and
 // platformDeathsFile sessions started after it, unless the newest ended
 // card closed the same way. It reports whether it closed the card.
-func (w *PlatformCard) closeWhenQuiet(ctx context.Context, card Task, endedCard *Task, deaths []PodDeath) (bool, error) {
+func (w *PlatformCard) closeWhenQuiet(ctx context.Context, card Task, endedCard *Task, deaths []kube.PodDeath) (bool, error) {
 	last := card.CreatedAt
 	if len(deaths) > 0 {
 		last = deaths[0].Record.At
@@ -205,11 +206,11 @@ const coldStartSpread = 10 * time.Minute
 // coldStartSpread of the others there, by the incident log's first sight
 // of each boot, which a death read on factoryd's own start may precede by
 // as much. The records stay platform deaths; they file no card.
-func (w *PlatformCard) withoutColdStarts(ctx context.Context, deaths []PodDeath) ([]PodDeath, error) {
-	explained := func(d PodDeath) bool {
-		return d.Record.Rule == RuleNodeRebooted || d.Record.Rule == RuleGoneAfterRestart
+func (w *PlatformCard) withoutColdStarts(ctx context.Context, deaths []kube.PodDeath) ([]kube.PodDeath, error) {
+	explained := func(d kube.PodDeath) bool {
+		return d.Record.Rule == kube.RuleNodeRebooted || d.Record.Rule == kube.RuleGoneAfterRestart
 	}
-	began := func(r DeathRecord) time.Time {
+	began := func(r kube.DeathRecord) time.Time {
 		if r.Started.IsZero() {
 			return r.At
 		}
@@ -234,7 +235,7 @@ func (w *PlatformCard) withoutColdStarts(ctx context.Context, deaths []PodDeath)
 	}
 	boots := map[string][]time.Time{}
 	for _, p := range incidents {
-		if p.Kind == IncidentNodeBoot {
+		if p.Kind == kube.IncidentNodeBoot {
 			boots[p.Subject] = append(boots[p.Subject], p.At)
 		}
 	}
@@ -260,7 +261,7 @@ func (w *PlatformCard) withoutColdStarts(ctx context.Context, deaths []PodDeath)
 			}
 		}
 	}
-	return slices.DeleteFunc(deaths, func(d PodDeath) bool {
+	return slices.DeleteFunc(deaths, func(d kube.PodDeath) bool {
 		return explained(d) && slices.ContainsFunc(starts, func(c span) bool {
 			return !began(d.Record).After(c.last) && !c.first.After(d.Record.At.Add(coldStartSpread))
 		})
@@ -277,7 +278,7 @@ var platformCardTitle = SourceBriefs[SourcePlatformDeaths](BriefFacts{}).Title
 // title with no card, which a filing whose row failed left; else the
 // first of them whose search answered. A repository whose search fails is
 // passed over, and only when every search fails is the filing refused.
-func (w *PlatformCard) fileRepo(ctx context.Context, deaths []PodDeath, hit map[string]Task) (Repo, error) {
+func (w *PlatformCard) fileRepo(ctx context.Context, deaths []kube.PodDeath, hit map[string]Task) (Repo, error) {
 	var repos []Repo
 	for _, d := range deaths {
 		name := hit[d.TaskID].Repository
@@ -316,7 +317,7 @@ func (w *PlatformCard) fileRepo(ctx context.Context, deaths []PodDeath, hit map[
 // PlatformDeathsQuestion is the platform card's ask at its filing over
 // deaths, newest first, on repository repo; hit holds the cards they hit by
 // id. Its story names the deaths' span, which later deaths leave true.
-func PlatformDeathsQuestion(deaths []PodDeath, hit map[string]Task, repo string) HumanQuestion {
+func PlatformDeathsQuestion(deaths []kube.PodDeath, hit map[string]Task, repo string) HumanQuestion {
 	b := SourceBriefs[SourcePlatformDeaths](BriefFacts{})
 	q := HumanQuestion{Ask: b.Title, Why: b.Why, Choices: choices(ActClose+"/"+variantNoted, KeyPark)}
 	q.Info = platformDeathsInfo(deaths, hit, repo, &q.Moments)
@@ -334,7 +335,7 @@ func PlatformDeathsQuestion(deaths []PodDeath, hit map[string]Task, repo string)
 // platformDeathsInfo is the platform card's face on repository repo: the
 // count of deaths and the newest platformDeathsShown, one a line, the
 // instants it names kept in said.
-func platformDeathsInfo(deaths []PodDeath, hit map[string]Task, repo string, said *Moments) string {
+func platformDeathsInfo(deaths []kube.PodDeath, hit map[string]Task, repo string, said *Moments) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "The platform ended the factory's work %s, newest first:\n\n", textutil.Plural(len(deaths), "time", "times"))
 	for _, d := range deaths[:min(len(deaths), platformDeathsShown)] {
@@ -351,7 +352,7 @@ func platformDeathsInfo(deaths []PodDeath, hit map[string]Task, repo string, sai
 // platformDeathLine is death d as the card on repository repo lists it,
 // its time kept in said; card is the card it hit, a card of another
 // repository named with its repository.
-func platformDeathLine(d PodDeath, card Task, repo string, said *Moments) string {
+func platformDeathLine(d kube.PodDeath, card Task, repo string, said *Moments) string {
 	who := "a CI job"
 	if d.Kind != "ci" {
 		switch {
@@ -371,7 +372,7 @@ func platformDeathLine(d PodDeath, card Task, repo string, said *Moments) string
 
 // platformCause is what ended the pod, on its node when the record names
 // one.
-func platformCause(r DeathRecord) string {
+func platformCause(r kube.DeathRecord) string {
 	if r.Node == "" {
 		return r.Short()
 	}

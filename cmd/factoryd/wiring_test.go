@@ -81,9 +81,9 @@ func TestMainWiresTheCloseOfGoneEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, re := range map[string]string{
-		"the Jobs reader":   `(?s)&factoryd\.AlertIntake\{.*?\bJobs:\s+kube\b.*?\}\n`,
-		"the claims reader": `(?s)&factoryd\.AlertIntake\{.*?\bClaims:\s+kube\b.*?\}\n`,
-		"the Flux reader":   `(?s)&factoryd\.AlertIntake\{.*?\bFlux:\s+kube\b.*?\}\n`,
+		"the Jobs reader":   `(?s)&factoryd\.AlertIntake\{.*?\bJobs:\s+kubeClient\b.*?\}\n`,
+		"the claims reader": `(?s)&factoryd\.AlertIntake\{.*?\bClaims:\s+kubeClient\b.*?\}\n`,
+		"the Flux reader":   `(?s)&factoryd\.AlertIntake\{.*?\bFlux:\s+kubeClient\b.*?\}\n`,
 		"the pass":          `passes\.Run\(ctx, "event_alerts", time\.Minute, [^,]+, alertIntake\.CloseGoneEvents\)`,
 	} {
 		if !regexp.MustCompile(re).Match(mainGo) {

@@ -13,6 +13,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
@@ -116,7 +117,7 @@ func newRegisterRig(t *testing.T, db, file string) *registerRig {
 		r.forge.AddUser(bot, bot+"-pw")
 	}
 	r.forge.AddUser("sebastian", "sebastian-pw")
-	var k *factoryd.InClusterKube
+	var k *kube.InClusterKube
 	r.kube, k = newKube(t)
 	r.record(t, file)
 	r.reg = &factoryd.Registrar{Forgejo: fj, Kube: k, Store: r.store, Policy: func() policy.Tree { return r.tree }, OpenBao: r.kv,

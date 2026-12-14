@@ -17,6 +17,7 @@ import (
 	"go.temporal.io/sdk/activity"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -79,7 +80,7 @@ type TripInput struct {
 	Again string `json:",omitempty"`
 	// Death is the death record of the session before the stop, nil for
 	// none: the case's facts carry it.
-	Death *DeathRecord `json:",omitempty"`
+	Death *kube.DeathRecord `json:",omitempty"`
 	// Model is the model the run's next session opens on, whose opening
 	// floor the facts weigh; "" from a run that reads no floor (the plan
 	// loop) or from before versionTripModel.

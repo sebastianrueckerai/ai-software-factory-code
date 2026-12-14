@@ -1,11 +1,12 @@
 package planning_test
 
 import (
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )

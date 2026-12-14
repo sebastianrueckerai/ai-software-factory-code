@@ -3,7 +3,6 @@ package agentdoc_test
 import (
 	"encoding/json"
 	"errors"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +11,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 )

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
@@ -36,7 +37,7 @@ func card(t *testing.T, s *factoryd.PGStore, id string) {
 
 func clock(h, m int) time.Time { return time.Date(2026, 11, 20, h, m, 0, 0, time.UTC) }
 
-func keys(in []factoryd.PlatformIncident) []string {
+func keys(in []kube.PlatformIncident) []string {
 	var k []string
 	for _, p := range in {
 		k = append(k, p.Key)
@@ -48,7 +49,7 @@ func keys(in []factoryd.PlatformIncident) []string {
 // row and answers 0.
 func TestAnIncidentIsWrittenOncePerKey(t *testing.T) {
 	s, ctx := pgStore(t), t.Context()
-	in := []factoryd.PlatformIncident{{Key: "k1", At: clock(10, 0), Kind: factoryd.IncidentGuardKill, Subject: "pod/a"}}
+	in := []kube.PlatformIncident{{Key: "k1", At: clock(10, 0), Kind: kube.IncidentGuardKill, Subject: "pod/a"}}
 	for i, want := range []int{1, 0} {
 		if n, err := s.AddPlatformIncidents(ctx, in); err != nil || n != want {
 			t.Fatalf("add %d: %d, %v; want %d", i, n, err, want)
@@ -66,9 +67,9 @@ func TestAnIncidentIsWrittenOncePerKey(t *testing.T) {
 func TestTheIncidentsOfAWindowAreThoseThatOverlapIt(t *testing.T) {
 	s, ctx := pgStore(t), t.Context()
 	until := clock(10, 4)
-	if _, err := s.AddPlatformIncidents(ctx, []factoryd.PlatformIncident{
-		{Key: "kill", At: clock(10, 6), Kind: factoryd.IncidentGuardKill, Subject: "pod/a", Node: "n1", Namespace: "ns", PodUID: "uid-1"},
-		{Key: "restart", At: clock(10, 0), Until: &until, Kind: factoryd.IncidentRestart, Subject: "litellm", Detail: map[string]any{"cause": "guard"}},
+	if _, err := s.AddPlatformIncidents(ctx, []kube.PlatformIncident{
+		{Key: "kill", At: clock(10, 6), Kind: kube.IncidentGuardKill, Subject: "pod/a", Node: "n1", Namespace: "ns", PodUID: "uid-1"},
+		{Key: "restart", At: clock(10, 0), Until: &until, Kind: kube.IncidentRestart, Subject: "litellm", Detail: map[string]any{"cause": "guard"}},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +93,7 @@ func TestTheIncidentsOfAWindowAreThoseThatOverlapIt(t *testing.T) {
 	if r := got[0]; r.ID == 0 || r.Detail["cause"] != "guard" || r.Until == nil || !r.Until.Equal(until) {
 		t.Errorf("restart row %+v", r)
 	}
-	if k := got[1]; k.Until != nil || k.Detail == nil || len(k.Detail) != 0 || k.Node != "n1" || k.Namespace != "ns" || k.PodUID != "uid-1" || k.Kind != factoryd.IncidentGuardKill {
+	if k := got[1]; k.Until != nil || k.Detail == nil || len(k.Detail) != 0 || k.Node != "n1" || k.Namespace != "ns" || k.PodUID != "uid-1" || k.Kind != kube.IncidentGuardKill {
 		t.Errorf("kill row %+v, want its fields and an empty Detail", k)
 	}
 	pod, err := s.PodIncidents(ctx, "uid-1")
@@ -108,15 +109,15 @@ func TestTheIncidentsOfAWindowAreThoseThatOverlapIt(t *testing.T) {
 // write that has it running sets the end, and an end once written stays.
 func TestARestartGetsItsEndOnALaterPassAndKeepsIt(t *testing.T) {
 	s, ctx := pgStore(t), t.Context()
-	restart := factoryd.PlatformIncident{Key: "restart/p/forgejo/x", At: clock(14, 2), Kind: factoryd.IncidentRestart, Subject: factoryd.ServiceForgejo, PodUID: "p"}
+	restart := kube.PlatformIncident{Key: "restart/p/forgejo/x", At: clock(14, 2), Kind: kube.IncidentRestart, Subject: kube.ServiceForgejo, PodUID: "p"}
 	ended, later := restart, restart
 	end, after := clock(14, 4), clock(14, 9)
 	ended.Until, later.Until = &end, &after
 	for i, c := range []struct {
-		p    factoryd.PlatformIncident
+		p    kube.PlatformIncident
 		want int
 	}{{restart, 1}, {ended, 1}, {later, 0}, {restart, 0}} {
-		if n, err := s.AddPlatformIncidents(ctx, []factoryd.PlatformIncident{c.p}); err != nil || n != c.want {
+		if n, err := s.AddPlatformIncidents(ctx, []kube.PlatformIncident{c.p}); err != nil || n != c.want {
 			t.Fatalf("write %d: %d, %v; want %d", i, n, err, c.want)
 		}
 	}
@@ -129,9 +130,9 @@ func TestARestartGetsItsEndOnALaterPassAndKeepsIt(t *testing.T) {
 // An incident whose detail cannot be written as JSON fails the write.
 func TestAnIncidentWhoseDetailIsNoJSONIsRefused(t *testing.T) {
 	s := pgStore(t)
-	n, err := s.AddPlatformIncidents(t.Context(), []factoryd.PlatformIncident{
-		{Key: "ok", At: clock(10, 0), Kind: factoryd.IncidentRestart},
-		{Key: "bad", At: clock(10, 0), Kind: factoryd.IncidentRestart, Detail: map[string]any{"f": func() {}}},
+	n, err := s.AddPlatformIncidents(t.Context(), []kube.PlatformIncident{
+		{Key: "ok", At: clock(10, 0), Kind: kube.IncidentRestart},
+		{Key: "bad", At: clock(10, 0), Kind: kube.IncidentRestart, Detail: map[string]any{"f": func() {}}},
 	})
 	if err == nil || n != 1 {
 		t.Fatalf("added %d, %v; want the first and the error", n, err)
@@ -144,11 +145,11 @@ func TestAnIncidentWhoseDetailIsNoJSONIsRefused(t *testing.T) {
 func TestAPodsDeathIsKeptUnderItsKey(t *testing.T) {
 	s, ctx := pgStore(t), t.Context()
 	card(t, s, "t1")
-	rec := factoryd.DeathRecord{Class: factoryd.DeathPlatform, Rule: factoryd.RuleGuardKill, At: clock(10, 0), Started: clock(9, 30), Node: "n1", PodUID: "u1",
+	rec := kube.DeathRecord{Class: kube.DeathPlatform, Rule: kube.RuleGuardKill, At: clock(10, 0), Started: clock(9, 30), Node: "n1", PodUID: "u1",
 		ExitCode: 137, Reason: "Error", Container: "agent", Condition: "DisruptionTarget", Resource: "memory", Limit: "2Gi", KillSource: "guard",
-		LastCommand: "go test ./...", Decided: true, Restarts: []factoryd.ServiceRestart{{Service: factoryd.ServiceLiteLLM, From: clock(9, 59), Until: clock(10, 0), Cause: "guard"}},
-		Events: []factoryd.PodEvent{{Reason: "Killing", Type: "Normal", At: clock(10, 0), Count: 2}}, Lines: []string{"the platform ended this session"}}
-	if err := s.PutPodDeath(ctx, factoryd.PodDeath{Kind: "session", TaskID: "t1", SessionID: "s1", Record: rec}); err != nil {
+		LastCommand: "go test ./...", Decided: true, Restarts: []kube.ServiceRestart{{Service: kube.ServiceLiteLLM, From: clock(9, 59), Until: clock(10, 0), Cause: "guard"}},
+		Events: []kube.PodEvent{{Reason: "Killing", Type: "Normal", At: clock(10, 0), Count: 2}}, Lines: []string{"the platform ended this session"}}
+	if err := s.PutPodDeath(ctx, kube.PodDeath{Kind: "session", TaskID: "t1", SessionID: "s1", Record: rec}); err != nil {
 		t.Fatal(err)
 	}
 	if got, ok, err := s.SessionDeath(ctx, "t1", "s1"); err != nil || !ok || !reflect.DeepEqual(got, rec) {
@@ -158,27 +159,27 @@ func TestAPodsDeathIsKeptUnderItsKey(t *testing.T) {
 		t.Fatalf("another session: %v, %v", ok, err)
 	}
 	ci := rec
-	ci.Rule = factoryd.RuleNodeOOM
-	if err := s.PutPodDeath(ctx, factoryd.PodDeath{Kind: "ci", Runner: "runner-7", Record: ci}); err != nil {
+	ci.Rule = kube.RuleNodeOOM
+	if err := s.PutPodDeath(ctx, kube.PodDeath{Kind: "ci", Runner: "runner-7", Record: ci}); err != nil {
 		t.Fatal(err)
 	}
-	if got, ok, err := s.CIDeath(ctx, "runner-7"); err != nil || !ok || got.Rule != factoryd.RuleNodeOOM {
+	if got, ok, err := s.CIDeath(ctx, "runner-7"); err != nil || !ok || got.Rule != kube.RuleNodeOOM {
 		t.Fatalf("ci death %+v, %v, %v", got, ok, err)
 	}
 	if _, ok, err := s.CIDeath(ctx, "runner-8"); err != nil || ok {
 		t.Fatalf("another runner: %v, %v", ok, err)
 	}
-	rec.Class, rec.Rule = factoryd.DeathOwnLimit, factoryd.RuleMemoryLimit
-	if err := s.PutPodDeath(ctx, factoryd.PodDeath{Kind: "session", TaskID: "t1", SessionID: "s1", Record: rec}); err != nil {
+	rec.Class, rec.Rule = kube.DeathOwnLimit, kube.RuleMemoryLimit
+	if err := s.PutPodDeath(ctx, kube.PodDeath{Kind: "session", TaskID: "t1", SessionID: "s1", Record: rec}); err != nil {
 		t.Fatal(err)
 	}
-	if got, _, _ := s.SessionDeath(ctx, "t1", "s1"); got.Rule != factoryd.RuleMemoryLimit || got.Class != factoryd.DeathOwnLimit {
+	if got, _, _ := s.SessionDeath(ctx, "t1", "s1"); got.Rule != kube.RuleMemoryLimit || got.Class != kube.DeathOwnLimit {
 		t.Fatalf("second put left %+v; want it replaced", got)
 	}
-	for _, d := range []factoryd.PodDeath{
+	for _, d := range []kube.PodDeath{
 		{Kind: "session", TaskID: "t1"},
 		{Kind: "ci"},
-		{Kind: "gate", Record: factoryd.DeathRecord{Class: factoryd.DeathPlatform}},
+		{Kind: "gate", Record: kube.DeathRecord{Class: kube.DeathPlatform}},
 		{Kind: "other", Runner: "x"},
 	} {
 		if err := s.PutPodDeath(ctx, d); err == nil {
@@ -187,7 +188,7 @@ func TestAPodsDeathIsKeptUnderItsKey(t *testing.T) {
 			t.Errorf("%+v: %v, want the key's refusal", d, err)
 		}
 	}
-	if k, err := (factoryd.PodDeath{Kind: "gate", Record: factoryd.DeathRecord{PodUID: "u9"}}).Key(); err != nil || k != "gate/u9" {
+	if k, err := (kube.PodDeath{Kind: "gate", Record: kube.DeathRecord{PodUID: "u9"}}).Key(); err != nil || k != "gate/u9" {
 		t.Errorf("a gate death's key %q, %v", k, err)
 	}
 }
@@ -197,18 +198,18 @@ func TestAPodsDeathIsKeptUnderItsKey(t *testing.T) {
 func TestThePlatformsDeathsAreNewestFirstThenByKey(t *testing.T) {
 	s, ctx := pgStore(t), t.Context()
 	card(t, s, "t1")
-	rec := func(class factoryd.DeathClass, at time.Time, uid string) factoryd.DeathRecord {
-		return factoryd.DeathRecord{Class: class, At: at, PodUID: uid}
+	rec := func(class kube.DeathClass, at time.Time, uid string) kube.DeathRecord {
+		return kube.DeathRecord{Class: class, At: at, PodUID: uid}
 	}
-	for _, d := range []factoryd.PodDeath{
-		{Kind: "session", TaskID: "t1", SessionID: "s1", Record: rec(factoryd.DeathPlatform, clock(10, 0), "u1")},
-		{Kind: "session", TaskID: "t1", SessionID: "s2", Record: rec(factoryd.DeathOwnLimit, clock(10, 30), "u2")},
-		{Kind: "session", TaskID: "t1", SessionID: "s3", Record: rec(factoryd.DeathPlatform, clock(8, 0), "u3")},
-		{Kind: "gate", Record: rec(factoryd.DeathPlatform, clock(12, 0), "u5")},
-		{Kind: "ci", Runner: "b", Record: rec(factoryd.DeathPlatform, clock(11, 0), "")},
-		{Kind: "ci", Runner: "a", Record: rec(factoryd.DeathPlatform, clock(11, 0), "")},
-		{Kind: "ci", Runner: "ab", Record: rec(factoryd.DeathPlatform, clock(11, 0), "")},
-		{Kind: "ci", Runner: "a-c", Record: rec(factoryd.DeathPlatform, clock(11, 0), "")},
+	for _, d := range []kube.PodDeath{
+		{Kind: "session", TaskID: "t1", SessionID: "s1", Record: rec(kube.DeathPlatform, clock(10, 0), "u1")},
+		{Kind: "session", TaskID: "t1", SessionID: "s2", Record: rec(kube.DeathOwnLimit, clock(10, 30), "u2")},
+		{Kind: "session", TaskID: "t1", SessionID: "s3", Record: rec(kube.DeathPlatform, clock(8, 0), "u3")},
+		{Kind: "gate", Record: rec(kube.DeathPlatform, clock(12, 0), "u5")},
+		{Kind: "ci", Runner: "b", Record: rec(kube.DeathPlatform, clock(11, 0), "")},
+		{Kind: "ci", Runner: "a", Record: rec(kube.DeathPlatform, clock(11, 0), "")},
+		{Kind: "ci", Runner: "ab", Record: rec(kube.DeathPlatform, clock(11, 0), "")},
+		{Kind: "ci", Runner: "a-c", Record: rec(kube.DeathPlatform, clock(11, 0), "")},
 	} {
 		if err := s.PutPodDeath(ctx, d); err != nil {
 			t.Fatal(err)
@@ -232,29 +233,29 @@ func TestThePruneKeepsEachNodesNewestBootAndTheSessionsDeaths(t *testing.T) {
 	card(t, s, "t1")
 	now := time.Now().UTC()
 	day := 24 * time.Hour
-	if _, err := s.AddPlatformIncidents(ctx, []factoryd.PlatformIncident{
-		{Key: "old", At: now.Add(-31 * day), Kind: factoryd.IncidentNodeBoot, Subject: "n1"},
-		{Key: "new", At: now.Add(-29 * day), Kind: factoryd.IncidentNodeBoot, Subject: "n1"},
-		{Key: "quiet-old", At: now.Add(-40 * day), Kind: factoryd.IncidentNodeBoot, Subject: "n2"},
-		{Key: "quiet-older", At: now.Add(-50 * day), Kind: factoryd.IncidentNodeBoot, Subject: "n2"},
-		{Key: "quiet-restart", At: now.Add(-40 * day), Kind: factoryd.IncidentRestart, Subject: "n2"},
+	if _, err := s.AddPlatformIncidents(ctx, []kube.PlatformIncident{
+		{Key: "old", At: now.Add(-31 * day), Kind: kube.IncidentNodeBoot, Subject: "n1"},
+		{Key: "new", At: now.Add(-29 * day), Kind: kube.IncidentNodeBoot, Subject: "n1"},
+		{Key: "quiet-old", At: now.Add(-40 * day), Kind: kube.IncidentNodeBoot, Subject: "n2"},
+		{Key: "quiet-older", At: now.Add(-50 * day), Kind: kube.IncidentNodeBoot, Subject: "n2"},
+		{Key: "quiet-restart", At: now.Add(-40 * day), Kind: kube.IncidentRestart, Subject: "n2"},
 	}); err != nil {
 		t.Fatal(err)
 	}
 	old, recent := now.Add(-31*day), now.Add(-time.Hour)
-	for _, d := range []factoryd.PodDeath{
-		{Kind: "session", TaskID: "t1", SessionID: "s-old", Record: factoryd.DeathRecord{Class: factoryd.DeathPlatform, At: old}},
-		{Kind: "session", TaskID: "t1", SessionID: "s-new", Record: factoryd.DeathRecord{Class: factoryd.DeathPlatform, At: recent}},
-		{Kind: "ci", Runner: "r-old", Record: factoryd.DeathRecord{Class: factoryd.DeathPlatform, At: old}},
-		{Kind: "ci", Runner: "r-new", Record: factoryd.DeathRecord{Class: factoryd.DeathPlatform, At: recent}},
-		{Kind: "gate", Record: factoryd.DeathRecord{Class: factoryd.DeathPlatform, At: old, PodUID: "g-old"}},
-		{Kind: "gate", Record: factoryd.DeathRecord{Class: factoryd.DeathPlatform, At: recent, PodUID: "g-new"}},
+	for _, d := range []kube.PodDeath{
+		{Kind: "session", TaskID: "t1", SessionID: "s-old", Record: kube.DeathRecord{Class: kube.DeathPlatform, At: old}},
+		{Kind: "session", TaskID: "t1", SessionID: "s-new", Record: kube.DeathRecord{Class: kube.DeathPlatform, At: recent}},
+		{Kind: "ci", Runner: "r-old", Record: kube.DeathRecord{Class: kube.DeathPlatform, At: old}},
+		{Kind: "ci", Runner: "r-new", Record: kube.DeathRecord{Class: kube.DeathPlatform, At: recent}},
+		{Kind: "gate", Record: kube.DeathRecord{Class: kube.DeathPlatform, At: old, PodUID: "g-old"}},
+		{Kind: "gate", Record: kube.DeathRecord{Class: kube.DeathPlatform, At: recent, PodUID: "g-new"}},
 	} {
 		if err := s.PutPodDeath(ctx, d); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := s.PruneClusterFacts(ctx, factoryd.IncidentRetention); err != nil {
+	if err := s.PruneClusterFacts(ctx, kube.IncidentRetention); err != nil {
 		t.Fatal(err)
 	}
 	in, err := s.PlatformIncidents(ctx, now.Add(-60*day), now, 0)
@@ -287,7 +288,7 @@ func TestAClosedStoreAnswersAnError(t *testing.T) {
 	if _, _, err := s.SessionDeath(ctx, "t1", "s1"); err == nil {
 		t.Error("SessionDeath on a closed store: no error")
 	}
-	if err := s.PruneClusterFacts(ctx, factoryd.IncidentRetention); err == nil {
+	if err := s.PruneClusterFacts(ctx, kube.IncidentRetention); err == nil {
 		t.Error("PruneClusterFacts on a closed store: no error")
 	}
 }

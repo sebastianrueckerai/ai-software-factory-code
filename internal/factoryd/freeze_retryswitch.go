@@ -64,7 +64,7 @@ func freezeEnded(t Task) string {
 }
 
 // PartialPressError is a press that cleared the hold and then failed part
-// of what follows: Err joins the closes and the wakes that failed.
+// of what follows: Err joins the closes and the wakes that Failed.
 type PartialPressError struct{ Err error }
 
 func (e *PartialPressError) Error() string { return "the freeze ended, but " + e.Err.Error() }

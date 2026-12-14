@@ -16,6 +16,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -391,11 +392,11 @@ func TestCostsPageDateParams(t *testing.T) {
 
 type healthStub struct{}
 
-func (healthStub) DeploymentHealth(_ context.Context, ns, name string, _ time.Time) (factoryd.DeploymentHealth, error) {
-	return factoryd.DeploymentHealth{Namespace: ns, Name: name, Desired: 1, Ready: 1, Updated: 1, Available: 1}, nil
+func (healthStub) DeploymentHealth(_ context.Context, ns, name string, _ time.Time) (kube.DeploymentHealth, error) {
+	return kube.DeploymentHealth{Namespace: ns, Name: name, Desired: 1, Ready: 1, Updated: 1, Available: 1}, nil
 }
 
-func (healthStub) Deployments(context.Context, string) ([]factoryd.DeploymentState, error) {
+func (healthStub) Deployments(context.Context, string) ([]kube.DeploymentState, error) {
 	return nil, nil
 }
 
@@ -440,7 +441,7 @@ func TestDeploymentHealthIsRefusedToAProjectWithoutNamespaces(t *testing.T) {
 // takes, and refuses what the factory kept no record of.
 func TestChatClusterFactsReadsACardsSession(t *testing.T) {
 	r, g := newReadsRig(t)
-	r.deaths = map[[2]string]factoryd.DeathRecord{{"t-r", "s-1"}: {Class: factoryd.DeathPlatform, Rule: factoryd.RuleGuardKill,
+	r.deaths = map[[2]string]kube.DeathRecord{{"t-r", "s-1"}: {Class: kube.DeathPlatform, Rule: kube.RuleGuardKill,
 		At: time.Date(2026, 10, 11, 9, 40, 0, 0, time.UTC), Node: "n1", KillSource: "guard"}}
 	equal(t, "the reads", reads(t, r, g, "cluster_facts", `{"task_id":"t-r","n":1}`, "cluster_facts", `{"task_id":"t-r"}`,
 		"cluster_facts", `{"task_id":"t-r","n":2}`, "cluster_facts", `{"since":"2026-10-22T10:00:00Z","until":"2026-10-22T09:00:00Z"}`,
@@ -464,7 +465,7 @@ func TestChatClusterFactsWindowNeedsTheFactorysAccess(t *testing.T) {
 	r.tasks.set("", factoryd.Task{ID: "t-dm", Kind: "agent", Status: "running", Track: policy.TrackDirect, Process: "maintenance",
 		Repository: "demo/demo", IssueNumber: 3, Objective: "Fix the login."})
 	r.objects["sessions/t-dm/timeline.jsonl"] = []byte(readsTimeline)
-	r.deaths = map[[2]string]factoryd.DeathRecord{{"t-dm", "s-1"}: {Class: factoryd.DeathPlatform, Rule: factoryd.RuleGuardKill,
+	r.deaths = map[[2]string]kube.DeathRecord{{"t-dm", "s-1"}: {Class: kube.DeathPlatform, Rule: kube.RuleGuardKill,
 		At: time.Date(2026, 10, 11, 9, 40, 0, 0, time.UTC), Node: "n1", KillSource: "guard"}}
 	g.project = "demo"
 	ck, s := memberLogin(t, r, "bob")
@@ -526,13 +527,13 @@ func TestChatClusterFactsOmitsAProversLastCommand(t *testing.T) {
 		Source: factoryd.SourceProver, Parent: "t-plan", Track: policy.TrackDirect, Repository: "sf/code"}})
 	r.tasks.mu.Unlock()
 	r.objects["sessions/t-prove/timeline.jsonl"] = []byte(sessionsTimeline)
-	rec := factoryd.DeathRecord{Class: factoryd.DeathOwnLimit, Rule: factoryd.RuleMemoryLimit, At: time.Date(2026, 10, 11, 10, 0, 0, 0, time.UTC),
+	rec := kube.DeathRecord{Class: kube.DeathOwnLimit, Rule: kube.RuleMemoryLimit, At: time.Date(2026, 10, 11, 10, 0, 0, 0, time.UTC),
 		LastCommand: "go test ./proofs/key_log"}
-	rec.Lines = factoryd.GateLines(rec, "", true)
+	rec.Lines = kube.GateLines(rec, "", true)
 	if len(rec.Lines) == 0 || !strings.Contains(strings.Join(rec.Lines, "\n"), "proofs/key_log") {
 		t.Fatalf("lines = %q, want a class line that quotes the command", rec.Lines)
 	}
-	r.deaths = map[[2]string]factoryd.DeathRecord{{"t-prove", "s1"}: rec, {"t-r", "s1"}: rec}
+	r.deaths = map[[2]string]kube.DeathRecord{{"t-prove", "s1"}: rec, {"t-r", "s1"}: rec}
 	got := reads(t, r, g, "cluster_facts", `{"task_id":"t-prove","n":1}`, "cluster_facts", `{"task_id":"t-r","n":1}`)
 	if strings.Contains(got[0], "key_log") || strings.Contains(got[0], "lines given") || !strings.HasPrefix(got[0], "class: own_limit\nrule: memory_limit\n") {
 		t.Errorf("the prover's read = %q, want no command and no lines", got[0])

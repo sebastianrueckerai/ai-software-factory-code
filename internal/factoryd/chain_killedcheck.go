@@ -13,6 +13,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 // killMarkers match a line a tool killed by a signal ends on: the marker
@@ -214,12 +217,12 @@ func (r *chain) killedJob(ctx context.Context, token string, repo Repo, run int6
 	}
 	if marker != "" {
 		switch death := r.jobDeath(ctx, token, repo, j, body, wait); death.Class {
-		case DeathPlatform:
+		case kube.DeathPlatform:
 			if j.Attempt > ciPlatformReruns {
 				return false, fmt.Sprintf("job %q of CI run %d: the platform ended its pod again (%s) at attempt %d: no further re-run follows", j.Name, run, death.Short(), j.Attempt)
 			}
 			return r.rerunJob(ctx, token, repo, run, j, marker, fmt.Sprintf("job %q of CI run %d: the platform ended its pod (%s), so a re-run follows", j.Name, run, death.Short()), reran)
-		case DeathOwnLimit:
+		case kube.DeathOwnLimit:
 			return false, fmt.Sprintf("job %q of CI run %d was killed (%s): %s, which is the job's own use, so no re-run follows", j.Name, run, marker, ownLimit(death))
 		}
 	}
@@ -237,12 +240,12 @@ func (r *chain) killedJob(ctx context.Context, token string, repo Repo, run int6
 
 // ownLimit is how an own_limit death reads in a job's note: Short's words
 // with the limit's value when the record holds one.
-func ownLimit(d DeathRecord) string {
+func ownLimit(d kube.DeathRecord) string {
 	switch {
-	case d.Limit != "" && d.Rule == RuleMemoryLimit:
-		return "the pod reached its " + quantity(d.Limit) + " memory limit"
-	case d.Limit != "" && d.Rule == RuleStorageLimit:
-		return "the pod passed its " + quantity(d.Limit) + " storage limit"
+	case d.Limit != "" && d.Rule == kube.RuleMemoryLimit:
+		return "the pod reached its " + kube.Quantity(d.Limit) + " memory limit"
+	case d.Limit != "" && d.Rule == kube.RuleStorageLimit:
+		return "the pod passed its " + kube.Quantity(d.Limit) + " storage limit"
 	}
 	return d.Short()
 }
@@ -255,7 +258,7 @@ func (r *chain) rerunJob(ctx context.Context, token string, repo Repo, run int64
 	case errors.Is(err, ErrNoRerun):
 		return false, fmt.Sprintf("job %q of CI run %d was killed (%s) and no re-run was offered: forgejo has no rerun API, or the project's Actions token lacks the right", j.Name, run, marker)
 	case err != nil:
-		return false, fmt.Sprintf("job %q of CI run %d was killed (%s) and its re-run failed (%s)", j.Name, run, marker, oneLine(r.Scrub.String(err.Error())))
+		return false, fmt.Sprintf("job %q of CI run %d was killed (%s) and its re-run failed (%s)", j.Name, run, marker, textutil.OneLine(r.Scrub.String(err.Error())))
 	}
 	log.Printf("checks gate: %s", cmp.Or(note, fmt.Sprintf("job %s of run %d was killed (%s): re-run once", j.Name, run, marker)))
 	*reran = append(*reran, rerunNote{Job: j.Name, Run: run, Attempt: j.Attempt + 1, id: j.ID})
@@ -277,9 +280,9 @@ type recordWait struct {
 // whole log when shorter than the read, else its head is read for the
 // line. A record not written yet is asked for every ciDeathPoll as wait
 // allows. A zero record when there is none.
-func (r *chain) jobDeath(ctx context.Context, token string, repo Repo, j ActionJob, body []byte, wait recordWait) DeathRecord {
+func (r *chain) jobDeath(ctx context.Context, token string, repo Repo, j ActionJob, body []byte, wait recordWait) kube.DeathRecord {
 	if r.cfg.Cluster == nil {
-		return DeathRecord{}
+		return kube.DeathRecord{}
 	}
 	head := body
 	if len(body) >= mainLogRead {
@@ -292,7 +295,7 @@ func (r *chain) jobDeath(ctx context.Context, token string, repo Repo, j ActionJ
 	}
 	runner := runnerUUIDOfLog(head)
 	if runner == "" {
-		return DeathRecord{}
+		return kube.DeathRecord{}
 	}
 	attempt := [2]int64{j.ID, j.Attempt}
 	for {
@@ -300,16 +303,16 @@ func (r *chain) jobDeath(ctx context.Context, token string, repo Repo, j ActionJ
 		switch {
 		case err != nil:
 			log.Printf("checks gate: death of runner %s: %s", runner, r.Scrub.String(err.Error()))
-			return DeathRecord{}
+			return kube.DeathRecord{}
 		case ok:
 			return death
 		case wait.waited[attempt] || !time.Now().Before(wait.by):
 			wait.waited[attempt] = true
-			return DeathRecord{}
+			return kube.DeathRecord{}
 		}
 		select {
 		case <-ctx.Done():
-			return DeathRecord{}
+			return kube.DeathRecord{}
 		case <-time.After(min(r.ciDeathPoll, time.Until(wait.by))):
 		}
 	}

@@ -13,7 +13,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
 // sshServer listens with the host keys and refuses every login; want is
@@ -70,7 +70,7 @@ func TestAScanTakesTheEd25519KeyBeforeRSA(t *testing.T) {
 		prefix string
 	}{"both": {[]crypto.Signer{ed, rsaKey}, "ssh-ed25519 "}, "RSA only": {[]crypto.Signer{rsaKey}, "ssh-rsa "}} {
 		addr, want := sshServer(t, c.keys...)
-		got, err := factoryd.ScanHostKey(context.Background(), addr, 5*time.Second)
+		got, err := kube.ScanHostKey(context.Background(), addr, 5*time.Second)
 		if err != nil || got != want || !strings.HasPrefix(got, c.prefix) || len(strings.Fields(got)) != 2 {
 			t.Errorf("%s: %q, %v; want %q", name, got, err, want)
 		}
@@ -85,11 +85,11 @@ func TestAScanWithoutAHostKeyFails(t *testing.T) {
 	}
 	closed := ln.Addr().String()
 	ln.Close()
-	if got, err := factoryd.ScanHostKey(context.Background(), closed, time.Second); err == nil || got != "" {
+	if got, err := kube.ScanHostKey(context.Background(), closed, time.Second); err == nil || got != "" {
 		t.Errorf("no server: %q, %v", got, err)
 	}
 	silent := listen(t, func(net.Conn) {})
-	got, err := factoryd.ScanHostKey(context.Background(), silent, 5*time.Second)
+	got, err := kube.ScanHostKey(context.Background(), silent, 5*time.Second)
 	if err == nil || got != "" || !strings.HasPrefix(err.Error(), "ssh host key scan: no host key\n") {
 		t.Errorf("a server that hangs up: %q, %v", got, err)
 	}

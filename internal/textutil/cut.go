@@ -1,6 +1,9 @@
 package textutil
 
-import "unicode/utf8"
+import (
+	"strings"
+	"unicode/utf8"
+)
 
 // Truncate keeps at most s's first n bytes, cut on a character boundary and
 // marked "…" when cut. With n == 0 a non-empty s yields just "…", and a
@@ -26,4 +29,10 @@ func Tail(s string, n int) string {
 		i++
 	}
 	return "…" + s[i:]
+}
+
+// OneLine is s on one line, whitespace collapsed; sanitize.Outbound, Applied
+// to the whole issue or comment before it posts, neutralises any mention.
+func OneLine(s string) string {
+	return strings.Join(strings.Fields(s), " ")
 }

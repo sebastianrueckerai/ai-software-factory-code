@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 	"math"
 	"net/url"
 	"os"
@@ -14,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 )

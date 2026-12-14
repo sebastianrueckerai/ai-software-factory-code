@@ -9,16 +9,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
 // fakeJobs answers the cluster's jobs, or err.
 type fakeJobs struct {
-	rows []factoryd.CronJobState
+	rows []kube.CronJobState
 	err  error
 }
 
-func (f fakeJobs) CronJobs(context.Context) ([]factoryd.CronJobState, error) { return f.rows, f.err }
+func (f fakeJobs) CronJobs(context.Context) ([]kube.CronJobState, error) { return f.rows, f.err }
 
 // jobsSection is the page's section of the cluster's jobs, "" without one.
 func jobsSection(page string) string {
@@ -31,11 +31,11 @@ func jobsSection(page string) string {
 
 // testJobs are a backup, a suspended dump that last succeeded two days
 // ago, and a job never run, its cron one the factory cannot word.
-func testJobs(ran, dumped time.Time) []factoryd.CronJobState {
-	return []factoryd.CronJobState{
-		{Kind: factoryd.KindScheduledBackup, Namespace: "platform", Name: "sf-cluster-daily", Schedule: "0 0 2 * * *", LastScheduled: ran},
-		{Kind: factoryd.KindCronJob, Namespace: "platform", Name: "openbao-config", Schedule: "*/10 * * * *"},
-		{Kind: factoryd.KindCronJob, Namespace: "forgejo", Name: "forgejo-dump", Schedule: "30 2 * * *", Suspended: true,
+func testJobs(ran, dumped time.Time) []kube.CronJobState {
+	return []kube.CronJobState{
+		{Kind: kube.KindScheduledBackup, Namespace: "platform", Name: "sf-cluster-daily", Schedule: "0 0 2 * * *", LastScheduled: ran},
+		{Kind: kube.KindCronJob, Namespace: "platform", Name: "openbao-config", Schedule: "*/10 * * * *"},
+		{Kind: kube.KindCronJob, Namespace: "forgejo", Name: "forgejo-dump", Schedule: "30 2 * * *", Suspended: true,
 			LastScheduled: ran, LastSuccessful: dumped},
 	}
 }

@@ -12,6 +12,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
 const g5imageNotFound = `rpc error: code = NotFound desc = failed to pull and unpack image "reg/worker@sha256:abc": failed to resolve reference "reg/worker@sha256:abc": reg/worker@sha256:abc: not found`
@@ -95,10 +96,10 @@ func TestAListPastTheWorkersBoundFailsTheGateForGoodAndStartsNoPod(t *testing.T)
 }
 
 // g5kernel stands in for the nodes' kernel logs: each kill it holds is of the pod asked for, at the time of the asking.
-type g5kernel struct{ kills []factoryd.KernelKill }
+type g5kernel struct{ kills []kube.KernelKill }
 
-func (k g5kernel) KernelLines(_ context.Context, _, _ time.Time, uid string) ([]factoryd.KernelKill, error) {
-	var out []factoryd.KernelKill
+func (k g5kernel) KernelLines(_ context.Context, _, _ time.Time, uid string) ([]kube.KernelKill, error) {
+	var out []kube.KernelKill
 	for _, kill := range k.kills {
 		kill.PodUID, kill.At = uid, time.Now()
 		out = append(out, kill)

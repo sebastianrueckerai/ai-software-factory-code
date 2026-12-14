@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -61,7 +62,7 @@ func (r *Registrar) TemplateUpdates(ctx context.Context) (cards int, err error) 
 // them after. Its whole deploy/ comes when main has none and the project
 // registers staging. It keeps the pull request to the files that differ:
 // opened, brought to them, or closed when none does.
-func (r *Registrar) templateUpdate(ctx context.Context, p Project) (Change, error) {
+func (r *Registrar) templateUpdate(ctx context.Context, p Project) (kube.Change, error) {
 	if p.TemplateFiles == nil {
 		return "", fmt.Errorf("template %q is not in the configuration version in force", p.Template)
 	}
@@ -99,7 +100,7 @@ func (r *Registrar) templateUpdate(ctx context.Context, p Project) (Change, erro
 	case err != nil:
 		return "", err
 	case len(want) == 0 && pr == nil:
-		return Unchanged, nil
+		return kube.Unchanged, nil
 	case len(want) == 0:
 		return r.closeTemplateUpdate(ctx, f, repo, pr.Number, "main's files equal the template's")
 	case pr == nil:
@@ -114,7 +115,7 @@ func (r *Registrar) templateUpdate(ctx context.Context, p Project) (Change, erro
 // a closed pull request left goes to leftBranch instead. The new pull
 // request replaces the one closed last: a card that one was due (cardDue)
 // closes as factoryd's, its issue naming the new card.
-func (r *Registrar) openTemplateUpdate(ctx context.Context, p Project, want map[string][]byte, body string) (Change, error) {
+func (r *Registrar) openTemplateUpdate(ctx context.Context, p Project, want map[string][]byte, body string) (kube.Change, error) {
 	f, repo := r.Forgejo.As(r.ProjectsUser, r.Forgejo.ProjectsToken), p.Repo()
 	fork := f.Fork(repo)
 	_, err := f.BranchHeadSHA(ctx, fork.Owner, fork.Name, TemplateUpdateBranch)
@@ -161,7 +162,7 @@ func (r *Registrar) openTemplateUpdate(ctx context.Context, p Project, want map[
 			return "", err
 		}
 	}
-	return Change(fmt.Sprintf("created pull request #%d: %s", ref.Number, strings.Join(slices.Sorted(maps.Keys(want)), ", "))), nil
+	return kube.Change(fmt.Sprintf("created pull request #%d: %s", ref.Number, strings.Join(slices.Sorted(maps.Keys(want)), ", "))), nil
 }
 
 // TemplateUpdateCard is the brief of the card of template update pull
@@ -267,7 +268,7 @@ func (r *Registrar) fileDueCard(ctx context.Context, p Project, number int64, fa
 // deletes the branch, and the next pass opens the new pull request: Forgejo
 // closes a deleted branch's pull requests in the background, which could
 // take a new one with them.
-func (r *Registrar) leftBranch(ctx context.Context, f *Forgejo, p Project, want map[string][]byte) (Change, error) {
+func (r *Registrar) leftBranch(ctx context.Context, f *Forgejo, p Project, want map[string][]byte) (kube.Change, error) {
 	repo, fork := p.Repo(), f.Fork(p.Repo())
 	last, err := f.LastClosedPullRequestFrom(ctx, repo.Owner, repo.Name, f.BotUser, fork, TemplateUpdateBranch)
 	if err != nil {
@@ -284,7 +285,7 @@ func (r *Registrar) leftBranch(ctx context.Context, f *Forgejo, p Project, want 
 				return "", err
 			}
 			if failed == nil {
-				return Change(fmt.Sprintf("waiting: #%d closed unmerged; the template's next change reopens it", last.Number)), nil
+				return kube.Change(fmt.Sprintf("waiting: #%d closed unmerged; the template's next change reopens it", last.Number)), nil
 			}
 			if err := r.Forgejo.ReopenPullRequest(ctx, repo.Owner, repo.Name, last.Number); err != nil {
 				return "", err
@@ -292,10 +293,10 @@ func (r *Registrar) leftBranch(ctx context.Context, f *Forgejo, p Project, want 
 			if err := r.fileDueCard(ctx, p, last.Number, failed, want); err != nil {
 				return "", err
 			}
-			return Change(fmt.Sprintf("reopened pull request #%d: card %s %s, filed again", last.Number, failed.ID, why)), nil
+			return kube.Change(fmt.Sprintf("reopened pull request #%d: card %s %s, filed again", last.Number, failed.ID, why)), nil
 		}
 	}
-	return Change("waiting: deleted the branch " + fork.String() + ":" + TemplateUpdateBranch + " a closed pull request left; the next pass opens a new one"),
+	return kube.Change("waiting: deleted the branch " + fork.String() + ":" + TemplateUpdateBranch + " a closed pull request left; the next pass opens a new one"),
 		f.DeleteBranch(ctx, fork.Owner, fork.Name, TemplateUpdateBranch)
 }
 
@@ -304,13 +305,13 @@ func (r *Registrar) leftBranch(ctx context.Context, f *Forgejo, p Project, want 
 // changes or Forgejo finds it not mergeable (Forgejo merges nothing into a
 // branch up to date); a main that conflicts with the branch closes the
 // pull request, which the next pass opens anew from main.
-func (r *Registrar) keepTemplateUpdate(ctx context.Context, f *Forgejo, p Project, pr PullRequestRef, want map[string][]byte, body string) (Change, error) {
+func (r *Registrar) keepTemplateUpdate(ctx context.Context, f *Forgejo, p Project, pr PullRequestRef, want map[string][]byte, body string) (kube.Change, error) {
 	repo, fork := p.Repo(), f.Fork(p.Repo())
 	changes, err := branchChanges(ctx, f, repo, pr.Number, want)
 	if err != nil {
 		return "", err
 	}
-	c := Unchanged
+	c := kube.Unchanged
 	if len(changes) > 0 || !pr.Mergeable {
 		err := f.UpdatePullRequest(ctx, repo.Owner, repo.Name, pr.Number)
 		if errors.Is(err, ErrUpdateConflict) {
@@ -332,14 +333,14 @@ func (r *Registrar) keepTemplateUpdate(ctx context.Context, f *Forgejo, p Projec
 		if len(paths) == 0 {
 			paths = append(paths, "main merged in")
 		}
-		c = Change(fmt.Sprintf("updated pull request #%d: %s", pr.Number, strings.Join(paths, ", ")))
+		c = kube.Change(fmt.Sprintf("updated pull request #%d: %s", pr.Number, strings.Join(paths, ", ")))
 	}
 	if pr.Body != body {
 		if err := f.EditPullRequestBody(ctx, repo.Owner, repo.Name, pr.Number, body); err != nil {
 			return "", err
 		}
-		if c == Unchanged {
-			c = Change(fmt.Sprintf("updated pull request #%d: its description", pr.Number))
+		if c == kube.Unchanged {
+			c = kube.Change(fmt.Sprintf("updated pull request #%d: its description", pr.Number))
 		}
 	}
 	if failed, why, err := r.cardDue(ctx, repo, pr.Number); err != nil {
@@ -408,7 +409,7 @@ func fileChanges(ctx context.Context, f *Forgejo, repo Repo, ref string, files m
 // before all of these when one exists, as factoryd's recorded close with
 // why as its comment (roadmap 187): the close ends the card as an
 // approver's would.
-func (r *Registrar) closeTemplateUpdate(ctx context.Context, f *Forgejo, repo Repo, number int64, why string) (Change, error) {
+func (r *Registrar) closeTemplateUpdate(ctx context.Context, f *Forgejo, repo Repo, number int64, why string) (kube.Change, error) {
 	fork := f.Fork(repo)
 	if task, ok, err := r.cardByPR(ctx, repo, number); err != nil {
 		return "", err
@@ -426,7 +427,7 @@ func (r *Registrar) closeTemplateUpdate(ctx context.Context, f *Forgejo, repo Re
 	if err := f.ClosePullRequest(ctx, repo.Owner, repo.Name, number); err != nil {
 		return "", err
 	}
-	return Change(fmt.Sprintf("closed pull request #%d: %s", number, why)), nil
+	return kube.Change(fmt.Sprintf("closed pull request #%d: %s", number, why)), nil
 }
 
 // templateUpdateBody lists each file the pull request writes and why.

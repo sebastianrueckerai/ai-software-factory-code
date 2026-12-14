@@ -12,6 +12,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
 // branchPull makes branch off main with files and opens a pull request of
@@ -77,7 +78,7 @@ func TestMergeRefusalsAreErrRefused(t *testing.T) {
 
 	old, n := branchPull(f, "sf/r", "factory/t1", map[string]string{"b.txt": "b\n"})
 	f.Commit("sf/r", "factory/t1", "moves", map[string]string{"b.txt": "b2\n"})
-	if err := c.MergePullRequestAsBot(ctx, "sf", "r", n, old, a, "s"); !errors.Is(err, factoryd.ErrRefused) {
+	if err := c.MergePullRequestAsBot(ctx, "sf", "r", n, old, a, "s"); !errors.Is(err, kube.ErrRefused) {
 		t.Fatalf("a head that moved: %v, want ErrRefused", err)
 	}
 	if s, _ := c.PullRequestState(ctx, "sf", "r", n); s.Merged {
@@ -87,7 +88,7 @@ func TestMergeRefusalsAreErrRefused(t *testing.T) {
 	if err := c.ClosePullRequest(ctx, "sf", "r", n); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.MergePullRequestAsBot(ctx, "sf", "r", n, f.Branch("sf/r", "factory/t1"), a, "s"); !errors.Is(err, factoryd.ErrRefused) {
+	if err := c.MergePullRequestAsBot(ctx, "sf", "r", n, f.Branch("sf/r", "factory/t1"), a, "s"); !errors.Is(err, kube.ErrRefused) {
 		t.Fatalf("a closed pull request: %v, want ErrRefused", err)
 	}
 
@@ -96,7 +97,7 @@ func TestMergeRefusalsAreErrRefused(t *testing.T) {
 	if s, _ := c.PullRequestState(ctx, "sf", "r", m); s.Mergeable {
 		t.Fatal("a conflicting pull request reads mergeable")
 	}
-	if err := c.MergePullRequestAsBot(ctx, "sf", "r", m, head, a, "s"); !errors.Is(err, factoryd.ErrRefused) {
+	if err := c.MergePullRequestAsBot(ctx, "sf", "r", m, head, a, "s"); !errors.Is(err, kube.ErrRefused) {
 		t.Fatalf("a conflict: %v, want ErrRefused", err)
 	}
 
@@ -104,14 +105,14 @@ func TestMergeRefusalsAreErrRefused(t *testing.T) {
 	if err := c.MergePullRequestAsBot(ctx, "sf", "r", k, head, a, "s"); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.MergePullRequestAsBot(ctx, "sf", "r", k, head, a, "s"); !errors.Is(err, factoryd.ErrRefused) {
+	if err := c.MergePullRequestAsBot(ctx, "sf", "r", k, head, a, "s"); !errors.Is(err, kube.ErrRefused) {
 		t.Fatalf("an already merged pull request: %v, want ErrRefused", err)
 	}
 
 	head, j := branchPull(f, "sf/r", "factory/t4", map[string]string{"d.txt": "d\n"})
 	f.Fail("POST /api/v1/repos/sf/r/pulls/"+itoa(j)+"/merge", http.StatusInternalServerError, `{"message":"boom"}`)
 	err := c.MergePullRequestAsBot(ctx, "sf", "r", j, head, a, "s")
-	if err == nil || errors.Is(err, factoryd.ErrRefused) {
+	if err == nil || errors.Is(err, kube.ErrRefused) {
 		t.Fatalf("a server failure: %v, want an error that is not ErrRefused", err)
 	}
 }
@@ -138,7 +139,7 @@ func TestMergeWithATokenNeedsTheApprovalOfTheHead(t *testing.T) {
 	head, n := branchPull(f, "sf/r", "factory/t1", map[string]string{"b.txt": "b\n"})
 	a := factoryd.Attribution{Role: "merge", Task: "t1"}
 
-	if err := c.MergePullRequest(ctx, "merge-tok", "sf", "r", n, head, a, "s"); !errors.Is(err, factoryd.ErrRefused) {
+	if err := c.MergePullRequest(ctx, "merge-tok", "sf", "r", n, head, a, "s"); !errors.Is(err, kube.ErrRefused) {
 		t.Fatalf("without approval: %v, want ErrRefused", err)
 	}
 	if err := c.ApprovePullRequest(ctx, "ada-tok", "sf", "r", n, head, "looks right"); err != nil {
@@ -150,7 +151,7 @@ func TestMergeWithATokenNeedsTheApprovalOfTheHead(t *testing.T) {
 	}
 
 	moved := f.Commit("sf/r", "factory/t1", "moves", map[string]string{"b.txt": "b2\n"})
-	if err := c.MergePullRequest(ctx, "merge-tok", "sf", "r", n, moved, a, "s"); !errors.Is(err, factoryd.ErrRefused) {
+	if err := c.MergePullRequest(ctx, "merge-tok", "sf", "r", n, moved, a, "s"); !errors.Is(err, kube.ErrRefused) {
 		t.Fatalf("an approval of an older head: %v, want ErrRefused", err)
 	}
 	if err := c.ApprovePullRequest(ctx, "ada-tok", "sf", "r", n, moved, "again"); err != nil {
@@ -179,7 +180,7 @@ func TestApproveAndMergeNeedTheirUsers(t *testing.T) {
 		rule.Protections["main"] = map[string]any{"enable_merge_whitelist": true, "merge_whitelist_usernames": []any{f.BotUser}}
 	})
 	head, n := branchPull(f, "sf/r", "factory/t1", map[string]string{"b.txt": "b\n"})
-	if err := c.MergePullRequest(ctx, "other-tok", "sf", "r", n, head, factoryd.Attribution{}, "s"); !errors.Is(err, factoryd.ErrRefused) {
+	if err := c.MergePullRequest(ctx, "other-tok", "sf", "r", n, head, factoryd.Attribution{}, "s"); !errors.Is(err, kube.ErrRefused) {
 		t.Fatalf("a user off the whitelist: %v, want ErrRefused", err)
 	}
 	if err := c.ApprovePullRequest(ctx, "no-such-token", "sf", "r", n, head, "x"); err == nil {
@@ -277,7 +278,7 @@ func TestRollBranchCutBehindMain(t *testing.T) {
 			}
 			err = c.MergePullRequestAsBot(ctx, "sf", "r", n, head, factoryd.Attribution{Role: "merge", Task: "t-roll"}, "roll")
 			if !tc.mergeable {
-				if !errors.Is(err, factoryd.ErrRefused) {
+				if !errors.Is(err, kube.ErrRefused) {
 					t.Fatalf("merge: %v, want ErrRefused", err)
 				}
 				return

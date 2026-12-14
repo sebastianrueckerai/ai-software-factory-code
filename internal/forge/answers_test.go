@@ -9,6 +9,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
 // The status of an answer decides what a caller may do with the error: a 404
@@ -41,7 +42,7 @@ func TestAnAnswersStatusDecidesItsError(t *testing.T) {
 			if err == nil {
 				t.Fatal("no error")
 			}
-			if got := errors.Is(err, factoryd.ErrRefused); got != tc.refused {
+			if got := errors.Is(err, kube.ErrRefused); got != tc.refused {
 				t.Errorf("ErrRefused = %v, want %v: %v", got, tc.refused, err)
 			}
 			if got := errors.Is(err, kernel.ErrNotFound); got != tc.notFound {
@@ -153,7 +154,7 @@ func TestACallToAHostThatIsDownFailsWithoutAStatus(t *testing.T) {
 	bad := *c
 	bad.BaseURL = "http://127.0.0.1:1"
 	_, err := bad.RepoDefaultBranch(t.Context(), "sf", "r")
-	if err == nil || errors.Is(err, factoryd.ErrRefused) || errors.Is(err, kernel.ErrNotFound) || !strings.Contains(err.Error(), "forgejo GET /api/v1/repos/sf/r") {
+	if err == nil || errors.Is(err, kube.ErrRefused) || errors.Is(err, kernel.ErrNotFound) || !strings.Contains(err.Error(), "forgejo GET /api/v1/repos/sf/r") {
 		t.Errorf("err = %v", err)
 	}
 	_ = f

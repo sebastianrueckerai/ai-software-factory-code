@@ -3,12 +3,13 @@ package session_test
 import (
 	"context"
 	"encoding/json"
-	"go.temporal.io/sdk/testsuite"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"go.temporal.io/sdk/testsuite"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"

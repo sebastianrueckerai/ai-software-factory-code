@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
 // Roadmap 272: remove-project, register's inverse. The removal of
@@ -25,8 +26,8 @@ import (
 // Deleted and Gone are a removal step's results: Deleted the object went
 // this run, Gone it was already missing (a former run's, or a hand's).
 const (
-	Deleted Change = "deleted"
-	Gone    Change = "already gone"
+	Deleted kube.Change = "deleted"
+	Gone    kube.Change = "already gone"
 )
 
 // RemovalStore is what remove-project reads and deletes of the store: the
@@ -100,7 +101,7 @@ type removalRun struct {
 	errs  []error
 }
 
-func (run *removalRun) line(object string, c Change) {
+func (run *removalRun) line(object string, c kube.Change) {
 	run.lines = append(run.lines, fmt.Sprintf("project %s: %s: %s", run.name, object, c))
 	log.Printf("project %s: %s: %s", run.name, object, c)
 }
@@ -203,11 +204,11 @@ func (run *removalRun) work(ctx context.Context, repo Repo, dry bool) {
 	if run.fail("work", err) {
 		return
 	}
-	did := func(would, done string) Change {
+	did := func(would, done string) kube.Change {
 		if dry {
-			return Change("would " + would)
+			return kube.Change("would " + would)
 		}
-		return Change(done)
+		return kube.Change(done)
 	}
 	for _, id := range w.Chats {
 		run.line("chat "+id, did("close", "closed"))
@@ -236,13 +237,13 @@ func (run *removalRun) exportOff(ctx context.Context, repo Repo, dry bool) {
 		return
 	}
 	if len(pms) == 0 {
-		run.line("github export", Unchanged+": no push mirror")
+		run.line("github export", kube.Unchanged+": no push mirror")
 		return
 	}
 	for _, pm := range pms {
 		object := "github export " + pm.RemoteAddress
 		if dry {
-			run.line(object, Change("would delete mirror "+pm.RemoteName))
+			run.line(object, kube.Change("would delete mirror "+pm.RemoteName))
 			continue
 		}
 		if err := rem.Forgejo.DeletePushMirror(ctx, repo, pm.RemoteName); run.fail(object, err) {
@@ -259,14 +260,14 @@ func (run *removalRun) exportOff(ctx context.Context, repo Repo, dry bool) {
 // made), the GitRepository and its secret.
 func (run *removalRun) cluster(ctx context.Context, dry bool) {
 	rem, name := run.rem, run.name
-	nss, err := rem.Kube.NamespacesByLabel(ctx, ProjectLabel, name)
+	nss, err := rem.Kube.NamespacesByLabel(ctx, kube.ProjectLabel, name)
 	if run.fail("namespaces", err) {
 		return
 	}
 	slices.Sort(nss)
 	del := func(object, path string) {
 		if dry {
-			run.line(object, Change("would delete "+path))
+			run.line(object, kube.Change("would delete "+path))
 			return
 		}
 		found, err := rem.Kube.Delete(ctx, path)
@@ -301,20 +302,20 @@ func (run *removalRun) forgejo(ctx context.Context, a AdminAuth, repo Repo, dry 
 	forks := []Repo{{Owner: f.BotUser, Name: name}, {Owner: rem.ProjectsUser, Name: name}}
 	tokens := []struct{ user, token string }{{rem.ProjectsUser, "git-" + name}, {MergeUser, "project-" + name}, {GateUser, "project-" + name}, {ChatUser, "project-" + name}}
 	if dry {
-		run.line("packages", Change("would delete "+name+"'s packages"))
-		run.line("sandbox images", Change("would delete "+imageRepository(name, "*")))
-		run.line("repository "+repo.String(), Change("would delete"))
+		run.line("packages", kube.Change("would delete "+name+"'s packages"))
+		run.line("sandbox images", kube.Change("would delete "+imageRepository(name, "*")))
+		run.line("repository "+repo.String(), kube.Change("would delete"))
 		for _, fork := range forks {
-			run.line("fork "+fork.String(), Change("would delete"))
+			run.line("fork "+fork.String(), kube.Change("would delete"))
 		}
-		run.line("organisation "+name, Change("would delete"))
-		run.line("user "+ci, Change("would delete"))
+		run.line("organisation "+name, kube.Change("would delete"))
+		run.line("user "+ci, kube.Change("would delete"))
 		for _, t := range tokens {
-			run.line("tokens of "+t.user, Change("would delete "+t.token))
+			run.line("tokens of "+t.user, kube.Change("would delete "+t.token))
 		}
 		return
 	}
-	step := func(object string, c Change, err error) bool {
+	step := func(object string, c kube.Change, err error) bool {
 		if run.fail(object, err) {
 			return false
 		}
@@ -366,7 +367,7 @@ func (run *removalRun) litellmKeys(ctx context.Context, repo Repo, dry bool) {
 		ids[i] = t.ID
 	}
 	if dry {
-		run.line("litellm keys", Change(fmt.Sprintf("would delete the keys of %d task%s", len(ids), map[bool]string{true: "", false: "s"}[len(ids) == 1])))
+		run.line("litellm keys", kube.Change(fmt.Sprintf("would delete the keys of %d task%s", len(ids), map[bool]string{true: "", false: "s"}[len(ids) == 1])))
 		return
 	}
 	if len(ids) == 0 {
@@ -393,14 +394,14 @@ func (run *removalRun) rows(ctx context.Context, repo Repo, dry bool) {
 	}
 	if dry {
 		if ok {
-			run.line("row", Change("would delete"))
+			run.line("row", kube.Change("would delete"))
 		} else {
 			run.line("row", Gone)
 		}
-		run.line("project_mirrors rows", Change("would delete"))
-		run.line("image rows", Change("would delete"))
-		run.line("releases row", Change("would delete"))
-		run.line("rows of "+repo.String(), Change("would retire"))
+		run.line("project_mirrors rows", kube.Change("would delete"))
+		run.line("image rows", kube.Change("would delete"))
+		run.line("releases row", kube.Change("would delete"))
+		run.line("rows of "+repo.String(), kube.Change("would retire"))
 		return
 	}
 	if ok {
@@ -433,15 +434,15 @@ func (run *removalRun) rows(ctx context.Context, repo Repo, dry bool) {
 	if n == 0 {
 		run.line("rows of "+repo.String(), Gone)
 	} else {
-		run.line("rows of "+repo.String(), Change(fmt.Sprintf("retired %d", n)))
+		run.line("rows of "+repo.String(), kube.Change(fmt.Sprintf("retired %d", n)))
 	}
 }
 
-func count(n int) Change {
+func count(n int) kube.Change {
 	if n == 0 {
 		return Gone
 	}
-	return Change(fmt.Sprintf("deleted %d", n))
+	return kube.Change(fmt.Sprintf("deleted %d", n))
 }
 
 // PackageVersion is one version of a package as Forgejo lists it.
@@ -494,7 +495,7 @@ func (f *Forgejo) AdminDeletePackages(ctx context.Context, a AdminAuth, owner, q
 
 // adminDeletePath deletes the object at path with the site admin's
 // login; one already gone is Gone.
-func (f *Forgejo) adminDeletePath(ctx context.Context, a AdminAuth, path string) (Change, error) {
+func (f *Forgejo) adminDeletePath(ctx context.Context, a AdminAuth, path string) (kube.Change, error) {
 	call := f.adminCall(a)
 	_, err := call(ctx, http.MethodDelete, path, nil, http.StatusNoContent)
 	if errors.Is(err, kernel.ErrNotFound) {
@@ -508,19 +509,19 @@ func (f *Forgejo) adminDeletePath(ctx context.Context, a AdminAuth, path string)
 
 // AdminDeleteRepo deletes repo as the site admin; one already gone is
 // Gone (a removal's second run, or a hand's).
-func (f *Forgejo) AdminDeleteRepo(ctx context.Context, a AdminAuth, repo Repo) (Change, error) {
+func (f *Forgejo) AdminDeleteRepo(ctx context.Context, a AdminAuth, repo Repo) (kube.Change, error) {
 	return f.adminDeletePath(ctx, a, "/api/v1/repos/"+repo.String())
 }
 
 // AdminDeleteOrg deletes organisation org as the site admin; one already
 // gone is Gone.
-func (f *Forgejo) AdminDeleteOrg(ctx context.Context, a AdminAuth, org string) (Change, error) {
+func (f *Forgejo) AdminDeleteOrg(ctx context.Context, a AdminAuth, org string) (kube.Change, error) {
 	return f.adminDeletePath(ctx, a, "/api/v1/orgs/"+url.PathEscape(org))
 }
 
 // AdminDeleteUser deletes user as the site admin (its tokens go with
 // it); one already gone is Gone.
-func (f *Forgejo) AdminDeleteUser(ctx context.Context, a AdminAuth, user string) (Change, error) {
+func (f *Forgejo) AdminDeleteUser(ctx context.Context, a AdminAuth, user string) (kube.Change, error) {
 	return f.adminDeletePath(ctx, a, "/api/v1/admin/users/"+url.PathEscape(user))
 }
 

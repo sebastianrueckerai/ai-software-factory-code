@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
 // Three sessions the platform ended file one card for a human, with the
@@ -18,8 +19,8 @@ func TestThePlatformEndingWorkFilesOneCardAndKeepsItsFace(t *testing.T) {
 	w.task("t-hit", "running", func(c *factoryd.Task) { c.IssueNumber = issue.Number })
 	now := time.Now().UTC().Truncate(time.Second)
 	die := func(n int, ago time.Duration) {
-		d := factoryd.PodDeath{Kind: "session", TaskID: "t-hit", SessionID: fmt.Sprintf("s%d", n),
-			Record: factoryd.DeathRecord{Class: factoryd.DeathPlatform, Rule: factoryd.RuleNodeOOM, At: now.Add(-ago)}}
+		d := kube.PodDeath{Kind: "session", TaskID: "t-hit", SessionID: fmt.Sprintf("s%d", n),
+			Record: kube.DeathRecord{Class: kube.DeathPlatform, Rule: kube.RuleNodeOOM, At: now.Add(-ago)}}
 		if err := w.pg.PutPodDeath(t.Context(), d); err != nil {
 			t.Fatal(err)
 		}

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 )
 
@@ -24,8 +24,8 @@ func TestAnApplySaysWhetherItCreatedChangedOrLeftTheObject(t *testing.T) {
 	}
 	for i, c := range []struct {
 		obj  map[string]any
-		want factoryd.Change
-	}{{quota("10"), factoryd.Created}, {quota("10"), factoryd.Unchanged}, {quota("20"), factoryd.Updated}} {
+		want kube.Change
+	}{{quota("10"), kube.Created}, {quota("10"), kube.Unchanged}, {quota("20"), kube.Updated}} {
 		got, err := k.Apply(context.Background(), path, c.obj)
 		if err != nil || got != c.want {
 			t.Errorf("apply %d: %q, %v; want %q", i, got, err, c.want)
@@ -40,7 +40,7 @@ func TestAnApplySaysWhetherItCreatedChangedOrLeftTheObject(t *testing.T) {
 		}
 	}
 	s.Fail(kubetest.Status(403, "no"))
-	if _, err := k.Apply(context.Background(), path, quota("1")); !errors.Is(err, factoryd.ErrForbidden) {
+	if _, err := k.Apply(context.Background(), path, quota("1")); !errors.Is(err, kube.ErrForbidden) {
 		t.Fatalf("a refused read: %v", err)
 	}
 	s.Fail(nil, kubetest.Status(422, "invalid"))
@@ -52,16 +52,16 @@ func TestAnApplySaysWhetherItCreatedChangedOrLeftTheObject(t *testing.T) {
 // RolledOut is kubectl rollout status's test, saying what lags.
 func TestADeploymentIsRolledOutWhenEveryReplicaRunsItsNewestSpec(t *testing.T) {
 	for name, tc := range map[string]struct {
-		d   factoryd.DeploymentState
+		d   kube.DeploymentState
 		ok  bool
 		why string
 	}{
-		"done":              {factoryd.DeploymentState{Generation: 3, ObservedGeneration: 3, Replicas: 1, StatusReplicas: 1, UpdatedReplicas: 1, AvailableReplicas: 1}, true, ""},
-		"not observed":      {factoryd.DeploymentState{Generation: 4, ObservedGeneration: 3, Replicas: 1, StatusReplicas: 1, UpdatedReplicas: 1, AvailableReplicas: 1}, false, "observed generation 3 of 4"},
-		"new pod not ready": {factoryd.DeploymentState{Generation: 4, ObservedGeneration: 4, Replicas: 1, StatusReplicas: 2, UpdatedReplicas: 1, AvailableReplicas: 1}, false, "1 old replicas pending termination"},
-		"not updated":       {factoryd.DeploymentState{Generation: 4, ObservedGeneration: 4, Replicas: 2, StatusReplicas: 2, UpdatedReplicas: 1, AvailableReplicas: 2}, false, "1 of 2 replicas updated"},
-		"unavailable":       {factoryd.DeploymentState{Generation: 4, ObservedGeneration: 4, Replicas: 1, StatusReplicas: 1, UpdatedReplicas: 1, AvailableReplicas: 0}, false, "0 of 1 updated replicas available"},
-		"scaled to zero":    {factoryd.DeploymentState{Generation: 2, ObservedGeneration: 2}, true, ""},
+		"done":              {kube.DeploymentState{Generation: 3, ObservedGeneration: 3, Replicas: 1, StatusReplicas: 1, UpdatedReplicas: 1, AvailableReplicas: 1}, true, ""},
+		"not observed":      {kube.DeploymentState{Generation: 4, ObservedGeneration: 3, Replicas: 1, StatusReplicas: 1, UpdatedReplicas: 1, AvailableReplicas: 1}, false, "observed generation 3 of 4"},
+		"new pod not ready": {kube.DeploymentState{Generation: 4, ObservedGeneration: 4, Replicas: 1, StatusReplicas: 2, UpdatedReplicas: 1, AvailableReplicas: 1}, false, "1 old replicas pending termination"},
+		"not updated":       {kube.DeploymentState{Generation: 4, ObservedGeneration: 4, Replicas: 2, StatusReplicas: 2, UpdatedReplicas: 1, AvailableReplicas: 2}, false, "1 of 2 replicas updated"},
+		"unavailable":       {kube.DeploymentState{Generation: 4, ObservedGeneration: 4, Replicas: 1, StatusReplicas: 1, UpdatedReplicas: 1, AvailableReplicas: 0}, false, "0 of 1 updated replicas available"},
+		"scaled to zero":    {kube.DeploymentState{Generation: 2, ObservedGeneration: 2}, true, ""},
 	} {
 		if ok, why := tc.d.RolledOut(); ok != tc.ok || why != tc.why {
 			t.Errorf("%s: %v %q, want %v %q", name, ok, why, tc.ok, tc.why)
@@ -81,7 +81,7 @@ func TestDeploymentsReadTheirRolloutState(t *testing.T) {
 	s.Put("/apis/apps/v1/namespaces/other/deployments/x", `{"spec":{}}`)
 	k := client(t, s)
 	got, err := k.Deployments(context.Background(), "demo-staging")
-	want := []factoryd.DeploymentState{{Name: "demo-app", Generation: 5, ObservedGeneration: 5, Replicas: 2, StatusReplicas: 3, UpdatedReplicas: 2, AvailableReplicas: 2,
+	want := []kube.DeploymentState{{Name: "demo-app", Generation: 5, ObservedGeneration: 5, Replicas: 2, StatusReplicas: 3, UpdatedReplicas: 2, AvailableReplicas: 2,
 		Images: []string{image, "side:1"}}, {Name: "one", Generation: 1, Replicas: 1}}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("Deployments = %+v, %v; want %+v", got, err, want)
@@ -115,11 +115,11 @@ func TestADeploymentIsReadAsARollRecordReadsIt(t *testing.T) {
 // deleted by its name, a gone one ErrNotFound.
 func TestPersistentVolumesAreListedAndDeletedByName(t *testing.T) {
 	s := kubetest.New(t)
-	s.Put("/api/v1/persistentvolumes/pv-a", `{"spec":{"storageClassName":"`+factoryd.CacheClass+`"},"status":{"phase":"Released"}}`)
+	s.Put("/api/v1/persistentvolumes/pv-a", `{"spec":{"storageClassName":"`+kube.CacheClass+`"},"status":{"phase":"Released"}}`)
 	s.Put("/api/v1/persistentvolumes/pv-b", `{"spec":{"storageClassName":"local-path"},"status":{"phase":"Bound"}}`)
 	k := client(t, s)
 	got, err := k.PersistentVolumes(context.Background())
-	want := []factoryd.PersistentVolume{{Name: "pv-a", StorageClass: factoryd.CacheClass, Phase: "Released"}, {Name: "pv-b", StorageClass: "local-path", Phase: "Bound"}}
+	want := []kube.PersistentVolume{{Name: "pv-a", StorageClass: kube.CacheClass, Phase: "Released"}, {Name: "pv-b", StorageClass: "local-path", Phase: "Bound"}}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("PersistentVolumes = %+v, %v", got, err)
 	}

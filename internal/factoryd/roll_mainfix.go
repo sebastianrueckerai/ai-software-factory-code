@@ -443,7 +443,7 @@ func (r *Roller) pause(ctx context.Context, run ActionRun, since time.Time) erro
 	} else {
 		b, said := MainFixCard(run.Index, run.CommitSHA, failed, fmt.Sprintf("%s/%s/actions/runs/%d", r.Forgejo.PublicURL, r.Repo, run.Index), since)
 		if unlisted != nil {
-			b.Body += fmt.Sprintf("\n\nfactoryd cannot list the run's jobs, so this card carries no log lines (%s).", textutil.Truncate(oneLine(r.Scrub.String(unlisted.Error())), mainLogBytes))
+			b.Body += fmt.Sprintf("\n\nfactoryd cannot list the run's jobs, so this card carries no log lines (%s).", textutil.Truncate(textutil.OneLine(r.Scrub.String(unlisted.Error())), mainLogBytes))
 		} else {
 			b.Body += r.failedLogs(ctx, redJobs)
 		}
@@ -490,7 +490,7 @@ func (r *Roller) failedLogs(ctx context.Context, red []ActionJob) string {
 		blocks, err := jobLogBlocks(ctx, r.Forgejo, r.Token, r.Repo, j, r.Scrub.String)
 		if err != nil {
 			log.Printf("roller: log of main's job %s: %v", job, err)
-			fmt.Fprintf(&b, "\n\n%s: the factory cannot read its log (%s).", job, textutil.Truncate(oneLine(r.Scrub.String(err.Error())), each))
+			fmt.Fprintf(&b, "\n\n%s: the factory cannot read its log (%s).", job, textutil.Truncate(textutil.OneLine(r.Scrub.String(err.Error())), each))
 			continue
 		}
 		if tail := excerpt(blocks, mainLogLines, each); tail != "" {
@@ -885,7 +885,7 @@ func RerunWhy(refused, unlisted error, scrub func(string) string) string {
 	case errors.Is(refused, ErrNoRerun):
 		return "factoryd re-runs such a run once itself, but Forgejo offered no re-run: it has no rerun API (that came with Forgejo 17), or the project's Actions token lacks the right."
 	case unlisted != nil:
-		return fmt.Sprintf("The factory re-runs such a run once itself, but Forgejo did not list the run's jobs (%s).", oneLine(scrub(unlisted.Error())))
+		return fmt.Sprintf("The factory re-runs such a run once itself, but Forgejo did not list the run's jobs (%s).", textutil.OneLine(scrub(unlisted.Error())))
 	case refused != nil:
 		return fmt.Sprintf("The factory re-runs such a run once itself, but its re-run failed (%v).", refused)
 	}

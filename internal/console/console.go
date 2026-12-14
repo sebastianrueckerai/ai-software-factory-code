@@ -25,6 +25,7 @@ import (
 	"golang.org/x/sync/singleflight"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
@@ -393,7 +394,7 @@ type Config struct {
 	// Kustomization reads the Flux Kustomization name in namespace
 	// (factoryd's InClusterKube.KustomizationState); factoryd.ErrNotFound
 	// when there is none. nil shows no environment's deploy state.
-	Kustomization func(ctx context.Context, namespace, name string) (factoryd.FluxState, error)
+	Kustomization func(ctx context.Context, namespace, name string) (kube.FluxState, error)
 	HTTP          *http.Client // nil = 15 s timeout
 	// Metrics counts the verdict clicks (factory.human.intervention); nil
 	// counts none.

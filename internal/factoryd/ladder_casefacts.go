@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -205,7 +206,7 @@ type CaseFacts struct {
 	// the row of each (PlanProof.Idx): the promises drop_promise drops.
 	Holdouts []int `json:"holdouts,omitempty"`
 	// Death is the death record of the session before the stop.
-	Death *DeathRecord `json:"death,omitempty"`
+	Death *kube.DeathRecord `json:"death,omitempty"`
 	// PosterGrant: the issue author's answer to an information request
 	// still buys the session it starts (grantPoster).
 	PosterGrant bool `json:"poster_grant,omitempty"`

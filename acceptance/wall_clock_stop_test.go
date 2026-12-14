@@ -21,6 +21,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	tlog "go.temporal.io/sdk/log"
 	"go.temporal.io/sdk/testsuite"
@@ -136,7 +137,7 @@ type stopPod struct {
 // ends the pod and closes the stream, and PodIP keeps answering loopback
 // for a deleted pod, so the stop's take reaches the endpoint server.
 type stopKube struct {
-	factoryd.Kube
+	kube.Kube
 	mu   sync.Mutex
 	pods map[string]*stopPod
 	gone map[string]bool
@@ -159,11 +160,11 @@ func (k *stopKube) GetSecretData(context.Context, string, string) (map[string]st
 func (k *stopKube) NamespacesByLabel(context.Context, string, string) ([]string, error) {
 	return nil, nil
 }
-func (k *stopKube) ListNamespacesByLabel(context.Context, string, string) ([]factoryd.NamespaceInfo, error) {
+func (k *stopKube) ListNamespacesByLabel(context.Context, string, string) ([]kube.NamespaceInfo, error) {
 	return nil, nil
 }
 func (*stopKube) DeleteNamespace(context.Context, string) error { return kernel.ErrNotFound }
-func (*stopKube) PersistentVolumes(context.Context) ([]factoryd.PersistentVolume, error) {
+func (*stopKube) PersistentVolumes(context.Context) ([]kube.PersistentVolume, error) {
 	return nil, nil
 }
 func (*stopKube) DeletePersistentVolume(context.Context, string) error { return nil }
@@ -176,7 +177,7 @@ func (k *stopKube) CreatePod(_ context.Context, ns, name string, _ map[string]an
 	}
 	key := k.key(ns, name)
 	if _, ok := k.pods[key]; ok {
-		return factoryd.ErrAlreadyExists
+		return kube.ErrAlreadyExists
 	}
 	pr, pw := io.Pipe()
 	k.pods[key] = &stopPod{pr: pr, pw: pw}
@@ -207,14 +208,14 @@ func (k *stopKube) DeletePod(_ context.Context, ns, name string) error {
 
 // PodStatus answers Running while the pod lives, not-found once deleted,
 // so the log follow ends when the stream does.
-func (k *stopKube) PodStatus(_ context.Context, ns, name string) (string, int32, factoryd.PodWait, error) {
+func (k *stopKube) PodStatus(_ context.Context, ns, name string) (string, int32, kube.PodWait, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	key := k.key(ns, name)
 	if _, ok := k.pods[key]; !ok || k.gone[key] {
-		return "", -1, factoryd.PodWait{}, kernel.ErrNotFound
+		return "", -1, kube.PodWait{}, kernel.ErrNotFound
 	}
-	return "Running", 0, factoryd.PodWait{}, nil
+	return "Running", 0, kube.PodWait{}, nil
 }
 
 // PodIP keeps answering loopback for a deleted pod: the stop's ask of the
@@ -239,17 +240,17 @@ func (k *stopKube) PodLog(_ context.Context, ns, name string) (io.ReadCloser, er
 	return io.NopCloser(p.pr), nil
 }
 
-func (k *stopKube) PodDiagnosis(_ context.Context, ns, name string) (factoryd.PodDiagnosis, error) {
+func (k *stopKube) PodDiagnosis(_ context.Context, ns, name string) (kube.PodDiagnosis, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	key := k.key(ns, name)
 	if _, ok := k.pods[key]; !ok {
-		return factoryd.PodDiagnosis{}, kernel.ErrNotFound
+		return kube.PodDiagnosis{}, kernel.ErrNotFound
 	}
 	if k.gone[key] {
-		return factoryd.PodDiagnosis{Phase: "Succeeded"}, nil
+		return kube.PodDiagnosis{Phase: "Succeeded"}, nil
 	}
-	return factoryd.PodDiagnosis{Phase: "Running"}, nil
+	return kube.PodDiagnosis{Phase: "Running"}, nil
 }
 
 func (k *stopKube) PodInitFinished(context.Context, string, string) (time.Time, bool, error) {
@@ -262,7 +263,7 @@ func (k *stopKube) PodLogTail(context.Context, string, string, int) (string, err
 
 func (k *stopKube) NewestPodEvent(context.Context, string, string) (string, error) { return "", nil }
 
-func (k *stopKube) PodEvents(context.Context, string, string) ([]factoryd.PodEvent, error) {
+func (k *stopKube) PodEvents(context.Context, string, string) ([]kube.PodEvent, error) {
 	return nil, nil
 }
 

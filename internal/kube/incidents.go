@@ -1,4 +1,4 @@
-package factoryd
+package kube
 
 import (
 	"context"
@@ -21,8 +21,6 @@ const KernelWindow = 15 * time.Minute
 type KernelSource interface {
 	KernelLines(ctx context.Context, from, to time.Time, podUID string) ([]KernelKill, error)
 }
-
-var _ KernelSource = (*SigNoz)(nil)
 
 // WatchedService is a service whose containers' restarts the platform
 // records.
@@ -72,7 +70,7 @@ func (w *IncidentSweep) Run(ctx context.Context) error {
 		kills, err := w.Kernel.KernelLines(ctx, now.Add(-KernelWindow), now, "")
 		var rows []PlatformIncident
 		for _, k := range kills {
-			p := PlatformIncident{Key: kmsgKey(k), At: k.At, Kind: IncidentGuardKill, Subject: k.PodUID, Node: k.Node, PodUID: k.PodUID}
+			p := PlatformIncident{Key: KmsgKey(k), At: k.At, Kind: IncidentGuardKill, Subject: k.PodUID, Node: k.Node, PodUID: k.PodUID}
 			if k.Source == "kernel" {
 				p.Kind, p.Detail = IncidentKernelOOM, map[string]any{"constraint": k.Constraint}
 			}
@@ -116,4 +114,10 @@ func (w *IncidentSweep) Run(ctx context.Context) error {
 		errs = append(errs, fmt.Errorf("prune: %w", err))
 	}
 	return errors.Join(errs...)
+}
+
+// KmsgKey is a kernel line's key: its node, sequence number and time make
+// it unique.
+func KmsgKey(k KernelKill) string {
+	return fmt.Sprintf("kmsg/%s/%d/%s", k.Node, k.Seq, k.At.UTC().Format(time.RFC3339Nano))
 }

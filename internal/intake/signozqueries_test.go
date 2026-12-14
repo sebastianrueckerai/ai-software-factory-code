@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/signoztest"
 )
 
@@ -67,7 +68,7 @@ const signozKillLine = `[talos] Sending SIGKILL to cgroup {"component": "control
 // any other line dropped.
 func TestKernelLinesQueryTheWindowAndKeepTheKills(t *testing.T) {
 	to := time.Date(2026, 11, 23, 14, 5, 0, 0, time.UTC)
-	from := to.Add(-factoryd.KernelWindow)
+	from := to.Add(-kube.KernelWindow)
 	for name, tc := range map[string]struct{ uid, filter string }{
 		"every pod":    {"", signozKills},
 		"one pod":      {"91adbc7d-6406-4a24-ac91-c1979b028d36", signozKills + " AND body CONTAINS '91adbc7d-6406-4a24-ac91-c1979b028d36'"},
@@ -78,7 +79,7 @@ func TestKernelLinesQueryTheWindowAndKeepTheKills(t *testing.T) {
 			sz.AddLogs(signoztest.LogRow{Timestamp: time.Date(2026, 11, 23, 14, 2, 0, 500000000, time.UTC), Body: signozKillLine, Node: "sf-2", Seq: 711},
 				signoztest.LogRow{Timestamp: time.Date(2026, 11, 23, 14, 3, 0, 0, time.UTC), Body: "[talos] eth0: renamed from tmpff297\n", Node: "sf-2", Seq: 712})
 			got, err := signozClient(sz).KernelLines(context.Background(), from, to, tc.uid)
-			want := factoryd.KernelKill{Source: "guard", Node: "sf-2", PodUID: "91adbc7d-6406-4a24-ac91-c1979b028d36", Seq: 711, At: time.Date(2026, 11, 23, 14, 2, 0, 500000000, time.UTC)}
+			want := kube.KernelKill{Source: "guard", Node: "sf-2", PodUID: "91adbc7d-6406-4a24-ac91-c1979b028d36", Seq: 711, At: time.Date(2026, 11, 23, 14, 2, 0, 500000000, time.UTC)}
 			if err != nil || len(got) != 1 || got[0] != want {
 				t.Fatalf("KernelLines = %+v, %v; want [%+v]", got, err, want)
 			}

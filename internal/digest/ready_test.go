@@ -2,8 +2,9 @@ package digest_test
 
 import (
 	"context"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"testing"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )

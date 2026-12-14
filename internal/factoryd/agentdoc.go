@@ -22,6 +22,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
@@ -810,7 +811,7 @@ func (agentDocCardStore) LiveSession(context.Context, string) (LiveSession, bool
 
 // agentDocPod answers the session pod's address: the capture's loopback
 // worker.
-type agentDocPod struct{ Kube }
+type agentDocPod struct{ kube.Kube }
 
 func (agentDocPod) PodIP(context.Context, string, string) (string, error) { return "127.0.0.1", nil }
 

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/manual"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
@@ -100,9 +101,9 @@ func (r *ladder) statementOf(c Case, f CaseFacts, digest string, steps []CaseSte
 		textutil.EUR(f.BudgetEUR), textutil.EUR(f.SpentEUR), textutil.EUR(f.LeftEUR), textutil.EUR(f.CeilingEUR), drawText(f.CardDrawLeft), drawText(f.PoolLeft),
 		textutil.EUR(max(0, f.MonthLeftEUR)), minutesWord(est.Time), textutil.EUR(est.EUR), need)
 	line("%s", r.Scrub.String(digest))
-	if d := f.Death; d != nil && d.Rule == RuleMemoryLimit {
+	if d := f.Death; d != nil && d.Rule == kube.RuleMemoryLimit {
 		line("The sandbox killed the last session for its memory (%s, exit code %d) while it ran: %s", cut(d.Reason), d.ExitCode, cut(d.LastCommand))
-	} else if d != nil && d.Class != DeathUnknown {
+	} else if d != nil && d.Class != kube.DeathUnknown {
 		line("%s", lastSessionEnded(*d, cut))
 	}
 	if len(f.Findings) > 0 {
@@ -334,9 +335,9 @@ func (r *ladder) sessionParts(f CaseFacts, in ActInput) (before, after []string)
 	if f.Checks == "red" && len(f.FailedTests) > 0 {
 		after = append(after, r.scrub(ChecksLog(f, ChecksLogCut)))
 	}
-	if d := f.Death; d != nil && d.Rule == RuleMemoryLimit {
+	if d := f.Death; d != nil && d.Rule == kube.RuleMemoryLimit {
 		after = append(after, textutil.Truncate(r.scrub("The sandbox killed the last session for its memory while it ran: "+d.LastCommand), KillCut))
-	} else if d != nil && d.Class != DeathUnknown {
+	} else if d != nil && d.Class != kube.DeathUnknown {
 		after = append(after, textutil.Truncate(lastSessionEnded(*d, r.scrub), KillCut))
 	}
 	return before, after
@@ -344,7 +345,7 @@ func (r *ladder) sessionParts(f CaseFacts, in ActInput) (before, after []string)
 
 // lastSessionEnded names how the last session ended, and the command it
 // ran when one is known, passed through text.
-func lastSessionEnded(d DeathRecord, text func(string) string) string {
+func lastSessionEnded(d kube.DeathRecord, text func(string) string) string {
 	if d.LastCommand == "" {
 		return "The last session ended: " + d.Short() + "."
 	}

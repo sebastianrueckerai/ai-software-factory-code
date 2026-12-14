@@ -469,11 +469,11 @@ func (s *Supervisor) AgentAsk(a AgentAsk) *Trip {
 		}
 		// one line: the parts are bounded already, and the reason is cut so
 		// they always follow it
-		why := strings.TrimSuffix(oneLine(sanitize.Inbound(a.Reason)), ".")
+		why := strings.TrimSuffix(textutil.OneLine(sanitize.Inbound(a.Reason)), ".")
 		return s.trip(&Trip{Kind: TripAgentCut, Detail: "the agent asks to cut the card: " + textutil.Truncate(why, 1000) + ". Its parts: " + strings.Join(parts, "; ")})
 	case AskClose:
-		why := strings.TrimSuffix(oneLine(sanitize.Inbound(a.Reason)), ".")
-		evidence := strings.TrimSuffix(oneLine(sanitize.Inbound(a.Evidence)), ".")
+		why := strings.TrimSuffix(textutil.OneLine(sanitize.Inbound(a.Reason)), ".")
+		evidence := strings.TrimSuffix(textutil.OneLine(sanitize.Inbound(a.Evidence)), ".")
 		return s.trip(&Trip{Kind: TripAgentClose, Detail: "the agent asks to close the card: " + textutil.Truncate(why, 1000) + ". Its evidence: " + textutil.Truncate(evidence, 1000)})
 	}
 	return s.trip(&Trip{Kind: kind, Detail: detail, decided: &Decision{Action: action, Reason: a.reason(), Choices: a.Choices, Tool: a.Tool, Need: a.Need, Asked: a.facts()}})

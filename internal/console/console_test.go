@@ -31,6 +31,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 )
@@ -1354,7 +1355,7 @@ type rig struct {
 	chat       *fakeChat
 	chatTokens *fakeChatTokens
 	// deaths are the session death records by task id and session id
-	deaths map[[2]string]factoryd.DeathRecord
+	deaths map[[2]string]kube.DeathRecord
 	// lives are the running sessions by task id
 	lives map[string]factoryd.LiveSession
 	// cardSteps are card_step's answers by task id, step 1 first, and
@@ -4291,16 +4292,16 @@ func TestThePulsesBoardTextShowsARedMergeRequestWithNoSession(t *testing.T) {
 // rigCluster is the cluster store of the rig: the death records of
 // rig.deaths and no incident.
 type rigCluster struct {
-	factoryd.ClusterStore
+	kube.ClusterStore
 	r *rig
 }
 
-func (c rigCluster) SessionDeath(_ context.Context, taskID, sessionID string) (factoryd.DeathRecord, bool, error) {
+func (c rigCluster) SessionDeath(_ context.Context, taskID, sessionID string) (kube.DeathRecord, bool, error) {
 	d, ok := c.r.deaths[[2]string{taskID, sessionID}]
 	return d, ok, nil
 }
 
-func (rigCluster) PlatformIncidents(context.Context, time.Time, time.Time, int) ([]factoryd.PlatformIncident, error) {
+func (rigCluster) PlatformIncidents(context.Context, time.Time, time.Time, int) ([]kube.PlatformIncident, error) {
 	return nil, nil
 }
 

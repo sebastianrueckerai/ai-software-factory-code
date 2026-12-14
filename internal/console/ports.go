@@ -6,6 +6,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -46,7 +47,7 @@ type Resources interface {
 // Jobs are the cluster's CronJobs (factoryd.ClusterJobs), which the
 // Resources page lists read-only.
 type Jobs interface {
-	CronJobs(ctx context.Context) ([]factoryd.CronJobState, error)
+	CronJobs(ctx context.Context) ([]kube.CronJobState, error)
 }
 
 // Policies reads the policy version being enforced (policy_versions).

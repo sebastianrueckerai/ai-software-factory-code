@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
@@ -555,7 +556,7 @@ func codeLines(code string) int {
 func (r *gates) proofAtHead(ctx context.Context, repo Repo, commit, path string) (content []byte, present bool, err error) {
 	content, err = r.forgejo.FileAt(ctx, repo.Owner, repo.Name, commit, path)
 	switch {
-	case errors.Is(err, errForgejoNotFound):
+	case errors.Is(err, kube.ErrForgejoNotFound):
 		return nil, false, nil
 	case errors.Is(err, ErrAnswerTooLong):
 		// cut at Forgejo's answer bound, past any proof's code: it differs

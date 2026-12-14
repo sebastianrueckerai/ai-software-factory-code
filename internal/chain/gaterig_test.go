@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -284,8 +285,8 @@ func openedBy(runner, body string) string {
 }
 
 // death stores the death record of the CI runner pod of UUID runner.
-func (r *gateRig) death(runner string, rec factoryd.DeathRecord) {
-	if err := r.pg.PutPodDeath(context.Background(), factoryd.PodDeath{Kind: "ci", Runner: runner, Record: rec}); err != nil {
+func (r *gateRig) death(runner string, rec kube.DeathRecord) {
+	if err := r.pg.PutPodDeath(context.Background(), kube.PodDeath{Kind: "ci", Runner: runner, Record: rec}); err != nil {
 		r.t.Error(err)
 	}
 }

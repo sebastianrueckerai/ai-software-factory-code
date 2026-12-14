@@ -4,6 +4,8 @@ import (
 	"context"
 	"sync"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
 // scriptedKernel answers each call, counted from 1: kills names its
@@ -14,12 +16,12 @@ type scriptedKernel struct {
 	calls   int
 	expired int // calls whose context had ended when they came
 	uids    []string
-	kills   func(call int) []KernelKill
+	kills   func(call int) []kube.KernelKill
 	fail    func(call int) error
 	block   func(call int) bool
 }
 
-func (k *scriptedKernel) KernelLines(ctx context.Context, _, _ time.Time, podUID string) ([]KernelKill, error) {
+func (k *scriptedKernel) KernelLines(ctx context.Context, _, _ time.Time, podUID string) ([]kube.KernelKill, error) {
 	k.mu.Lock()
 	k.calls++
 	call := k.calls
@@ -54,10 +56,10 @@ func (k *scriptedKernel) called() int {
 
 // deadPod is a pod that ended Error 137 on sf-1, which is Ready.
 func deadPod() (*fakeKube, deathInput) {
-	kube := newFakeKube()
-	kube.nodeStates = map[string]NodeState{"sf-1": {Name: "sf-1", BootID: "b-1", Ready: true}}
-	kube.pods["ns/worker-s1"] = &fakePod{ns: "ns", name: "worker-s1", phase: "Failed", uid: deathUID, node: "sf-1",
-		containers: []ContainerState{{Name: "worker", State: "terminated", Reason: "Error", ExitCode: 137}}}
+	k := newFakeKube()
+	k.nodeStates = map[string]kube.NodeState{"sf-1": {Name: "sf-1", BootID: "b-1", Ready: true}}
+	k.pods["ns/worker-s1"] = &fakePod{ns: "ns", name: "worker-s1", phase: "Failed", uid: deathUID, node: "sf-1",
+		containers: []kube.ContainerState{{Name: "worker", State: "terminated", Reason: "Error", ExitCode: 137}}}
 	now := time.Now()
-	return kube, deathInput{ns: "ns", pod: "worker-s1", boot: "b-1", started: now.Add(-10 * time.Minute), ended: now}
+	return k, deathInput{ns: "ns", pod: "worker-s1", boot: "b-1", started: now.Add(-10 * time.Minute), ended: now}
 }

@@ -3,12 +3,13 @@ package proofs_test
 import (
 	"context"
 	"encoding/json"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"net/http"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"

@@ -27,6 +27,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -209,7 +210,7 @@ func named(step string, err error) error {
 
 // forgejoTerminal is a Forgejo answer no retry changes: a refusal or a 404.
 func forgejoTerminal(err error) bool {
-	return errors.Is(err, ErrRefused) || errors.Is(err, errForgejoNotFound)
+	return errors.Is(err, kube.ErrRefused) || errors.Is(err, kube.ErrForgejoNotFound)
 }
 
 // docRepo is the document repository of task t's project under the
@@ -1227,7 +1228,7 @@ func (r *flow) RunSession(ctx context.Context, in SessionInput) (SessionResult, 
 				death := r.deathOf(ctx, deathInput{ns: l.Namespace, pod: l.Pod, uid: l.PodUID, node: l.Node, boot: l.BootID,
 					started: l.StartedAt, ended: time.Now(), stoppedByFactory: l.StoppingAt != nil, afterRestart: true})
 				// a fresh session replaces it: its end went free
-				death.Lines = GateLines(death, last, true)
+				death.Lines = kube.GateLines(death, last, true)
 				r.putDeath(ctx, t.ID, l.SessionID, death)
 				s.findings = slices.Concat(s.findings, death.Lines)
 			}
@@ -1395,14 +1396,14 @@ func (r *flow) RunSession(ctx context.Context, in SessionInput) (SessionResult, 
 		"outcome": res.Outcome, "summary": res.Summary, "started": began, ranKey: out.ran.Milliseconds()}
 	cause := ""
 	if res.Death != nil {
-		res.Death.Lines = GateLines(*res.Death, lastPushOf(s, out), res.Outcome == OutcomePlatformKilled)
+		res.Death.Lines = kube.GateLines(*res.Death, lastPushOf(s, out), res.Outcome == OutcomePlatformKilled)
 		r.putDeath(ctx, t.ID, s.id, *res.Death)
 		// the pod's events stay on the stored record: the result rides the
 		// card's stops into the case facts, which a model reads
 		death := *res.Death
 		death.Events = nil
 		res.Death = &death
-		if death.Class != DeathUnknown {
+		if death.Class != kube.DeathUnknown {
 			cause = death.Short()
 			end["cause"] = cause
 		}
@@ -1677,7 +1678,7 @@ func sessionResult(s sessionSpec, out sessionOutcome) (res SessionResult) {
 		}
 		// the cluster ended a session this factoryd had not stopped for a
 		// decision: a stop it sent keeps its decision
-		if d := out.death; d != nil && d.Class == DeathPlatform && !d.Decided && res.Outcome == OutcomeNoPush {
+		if d := out.death; d != nil && d.Class == kube.DeathPlatform && !d.Decided && res.Outcome == OutcomeNoPush {
 			res.Outcome = OutcomePlatformKilled
 		}
 	}()
@@ -3485,7 +3486,7 @@ func jobLogBlocks(ctx context.Context, f *Forgejo, token string, repo Repo, j Ac
 			continue
 		}
 		if strings.TrimSpace(string(body)) != "" {
-			blocks = append(blocks, logBlock{head: fmt.Sprintf("Step %q failed. Its last lines:", textutil.Truncate(oneLine(scrub(s.Name)), stepNameMax)), log: scrub(string(body))})
+			blocks = append(blocks, logBlock{head: fmt.Sprintf("Step %q failed. Its last lines:", textutil.Truncate(textutil.OneLine(scrub(s.Name)), stepNameMax)), log: scrub(string(body))})
 		}
 	}
 	tail := logBlock{log: scrub(string(whole))}

@@ -1,10 +1,11 @@
 package digest_test
 
 import (
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
 // last_answer_suffix_gone_proven: no part of a case's face carries the

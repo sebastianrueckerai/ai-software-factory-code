@@ -11,6 +11,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
@@ -282,7 +283,7 @@ func TestACardOfNoProjectReadsNoJob(t *testing.T) {
 	}
 }
 
-var guard = factoryd.DeathRecord{Class: factoryd.DeathPlatform, Rule: factoryd.RuleGuardKill, At: time.Date(2026, 11, 23, 10, 5, 0, 0, time.UTC)}
+var guard = kube.DeathRecord{Class: kube.DeathPlatform, Rule: kube.RuleGuardKill, At: time.Date(2026, 11, 23, 10, 5, 0, 0, time.UTC)}
 
 // A job killed when the platform ended its pod is re-run at attempts 1 and
 // 2 with the platform's note; at attempt 3 it is red and says no further
@@ -320,17 +321,17 @@ func TestAPlatformKillIsRerunTwice(t *testing.T) {
 // its deadline says its time limit.
 func TestAnOwnLimitKillIsNotRerun(t *testing.T) {
 	for name, tc := range map[string]struct {
-		rec  factoryd.DeathRecord
+		rec  kube.DeathRecord
 		log  string
 		want string
 	}{
-		"deadline": {factoryd.DeathRecord{Class: factoryd.DeathOwnLimit, Rule: factoryd.RuleDeadline}, "=== RUN   TestSlow\n",
+		"deadline": {kube.DeathRecord{Class: kube.DeathOwnLimit, Rule: kube.RuleDeadline}, "=== RUN   TestSlow\n",
 			`job "check" of CI run 7 was killed (the runner died: its log holds no closing line and no FAIL line): the pod reached its time limit, which is the job's own use, so no re-run follows`},
-		"memory": {factoryd.DeathRecord{Class: factoryd.DeathOwnLimit, Rule: factoryd.RuleMemoryLimit, Limit: "5Gi"}, killed,
+		"memory": {kube.DeathRecord{Class: kube.DeathOwnLimit, Rule: kube.RuleMemoryLimit, Limit: "5Gi"}, killed,
 			`job "check" of CI run 7 was killed (signal: killed): the pod reached its 5 GiB memory limit, which is the job's own use, so no re-run follows`},
-		"storage": {factoryd.DeathRecord{Class: factoryd.DeathOwnLimit, Rule: factoryd.RuleStorageLimit, Resource: "tmp", Limit: "4Gi"}, killed,
+		"storage": {kube.DeathRecord{Class: kube.DeathOwnLimit, Rule: kube.RuleStorageLimit, Resource: "tmp", Limit: "4Gi"}, killed,
 			`job "check" of CI run 7 was killed (signal: killed): the pod passed its 4 GiB storage limit, which is the job's own use, so no re-run follows`},
-		"memory, no value": {factoryd.DeathRecord{Class: factoryd.DeathOwnLimit, Rule: factoryd.RuleMemoryLimit}, killed,
+		"memory, no value": {kube.DeathRecord{Class: kube.DeathOwnLimit, Rule: kube.RuleMemoryLimit}, killed,
 			`job "check" of CI run 7 was killed (signal: killed): the pod reached its memory limit, which is the job's own use, so no re-run follows`},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -347,7 +348,7 @@ func TestAnOwnLimitKillIsNotRerun(t *testing.T) {
 // log names no runner, or whose record cannot be read keeps the one
 // re-run: killed again at attempt 2, it is red with that note.
 func TestAKillWithoutACauseKeepsTheOneRerun(t *testing.T) {
-	unknown := factoryd.DeathRecord{Class: factoryd.DeathUnknown, Rule: factoryd.RuleNone}
+	unknown := kube.DeathRecord{Class: kube.DeathUnknown, Rule: kube.RuleNone}
 	const again = `job "check" of CI run 7 was killed again (signal: killed) at attempt 2, its one re-run: no second re-run follows`
 	for name, setup := range map[string]func(r *gateRig) (first, second string){
 		"a record of class unknown": func(r *gateRig) (string, string) {
@@ -394,7 +395,7 @@ func TestTheRunnerIsReadAtTheHeadOfALongLog(t *testing.T) {
 	r.status("failure", check, jobPath)
 	r.run(7, red(11, "check", "failure", long(r)))
 	r.death(r.uuid(1), guard)
-	r.death(r.uuid(9), factoryd.DeathRecord{Class: factoryd.DeathOwnLimit, Rule: factoryd.RuleMemoryLimit})
+	r.death(r.uuid(9), kube.DeathRecord{Class: kube.DeathOwnLimit, Rule: kube.RuleMemoryLimit})
 	r.passes()
 	logs := captureLog(t)
 	if res := r.waitChecks(); res.State != factoryd.ChecksSuccess || r.reruns(11) != 1 {
@@ -409,7 +410,7 @@ func TestTheRunnerIsReadAtTheHeadOfALongLog(t *testing.T) {
 	r.status("failure", check, jobPath)
 	log := long(r)
 	r.run(7, red(11, "check", "failure", log))
-	r.death(r.uuid(1), factoryd.DeathRecord{Class: factoryd.DeathOwnLimit, Rule: factoryd.RuleMemoryLimit})
+	r.death(r.uuid(1), kube.DeathRecord{Class: kube.DeathOwnLimit, Rule: kube.RuleMemoryLimit})
 	r.fj.Handle("GET /api/v1/repos/sf/repo/actions/jobs/11/logs", func(w http.ResponseWriter, req *http.Request) {
 		if req.Header.Get("Range") == "" {
 			http.Error(w, `{"message":"boom"}`, http.StatusInternalServerError)
@@ -436,7 +437,7 @@ func TestARecordWrittenWithinTheWaitNamesTheCause(t *testing.T) {
 	r.edit(11, func(j *forgetest.Job) { j.Logs["1"] = openedBy(r.uuid(1), killed) })
 	go func() {
 		time.Sleep(time.Second)
-		r.death(r.uuid(1), factoryd.DeathRecord{Class: factoryd.DeathOwnLimit, Rule: factoryd.RuleMemoryLimit, Limit: "5Gi"})
+		r.death(r.uuid(1), kube.DeathRecord{Class: kube.DeathOwnLimit, Rule: kube.RuleMemoryLimit, Limit: "5Gi"})
 	}()
 	began := time.Now()
 	redWith(t, r, r.waitChecks(), 0,

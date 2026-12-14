@@ -1,4 +1,4 @@
-package factoryd
+package kube
 
 import (
 	"context"
@@ -66,12 +66,12 @@ type ClusterStore interface {
 	PlatformDeaths(ctx context.Context, since time.Time) ([]PodDeath, error)
 }
 
-var _ ClusterStore = (*PGStore)(nil)
+// KubeStore is the kube part's store: its SQL on the factory's pool.
+type KubeStore struct{ db *sql.DB }
 
-// kubeStore is the kube part's store: its SQL on the base's pool.
-type kubeStore struct{ *storeBase }
+func NewKubeStore(db *sql.DB) *KubeStore { return &KubeStore{db: db} }
 
-func (s *kubeStore) AddPlatformIncidents(ctx context.Context, in []PlatformIncident) (int, error) {
+func (s *KubeStore) AddPlatformIncidents(ctx context.Context, in []PlatformIncident) (int, error) {
 	added := 0
 	for _, p := range in {
 		detail, err := json.Marshal(p.Detail)
@@ -99,7 +99,7 @@ func (s *kubeStore) AddPlatformIncidents(ctx context.Context, in []PlatformIncid
 
 const incidentSelect = `SELECT id, key, at, until, kind, subject, node, namespace, pod_uid, detail FROM platform_incidents `
 
-func (s *kubeStore) incidents(ctx context.Context, query string, args ...any) ([]PlatformIncident, error) {
+func (s *KubeStore) incidents(ctx context.Context, query string, args ...any) ([]PlatformIncident, error) {
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -124,11 +124,11 @@ func (s *kubeStore) incidents(ctx context.Context, query string, args ...any) ([
 
 // PlatformIncidents returns the incidents that overlap [from, to], oldest
 // first; limit <= 0 means all.
-func (s *kubeStore) PlatformIncidents(ctx context.Context, from, to time.Time, limit int) ([]PlatformIncident, error) {
+func (s *KubeStore) PlatformIncidents(ctx context.Context, from, to time.Time, limit int) ([]PlatformIncident, error) {
 	return s.incidents(ctx, incidentSelect+`WHERE at <= $1 AND coalesce(until, at) >= $2 ORDER BY at, id LIMIT CASE WHEN $3 > 0 THEN $3 END`, to, from, limit)
 }
 
-func (s *kubeStore) PodIncidents(ctx context.Context, podUID string) ([]PlatformIncident, error) {
+func (s *KubeStore) PodIncidents(ctx context.Context, podUID string) ([]PlatformIncident, error) {
 	if podUID == "" {
 		return nil, nil
 	}
@@ -140,7 +140,7 @@ func (s *kubeStore) PodIncidents(ctx context.Context, podUID string) ([]Platform
 // deletes the CI and gate deaths older than age too, which only the checks
 // gate and the platform card read; a session's death stays for
 // cluster_facts.
-func (s *kubeStore) PruneClusterFacts(ctx context.Context, age time.Duration) error {
+func (s *KubeStore) PruneClusterFacts(ctx context.Context, age time.Duration) error {
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM platform_incidents p WHERE coalesce(p.until, p.at) < now() - make_interval(secs => $1)
 		AND NOT (p.kind = 'node_boot' AND NOT EXISTS (
 			SELECT 1 FROM platform_incidents q WHERE q.kind = 'node_boot' AND q.subject = p.subject AND (q.at, q.id) > (p.at, p.id)))`, age.Seconds()); err != nil {
@@ -150,7 +150,7 @@ func (s *kubeStore) PruneClusterFacts(ctx context.Context, age time.Duration) er
 	return err
 }
 
-func (s *kubeStore) PutPodDeath(ctx context.Context, d PodDeath) error {
+func (s *KubeStore) PutPodDeath(ctx context.Context, d PodDeath) error {
 	key, err := d.Key()
 	if err != nil {
 		return err
@@ -167,7 +167,7 @@ func (s *kubeStore) PutPodDeath(ctx context.Context, d PodDeath) error {
 	return err
 }
 
-func (s *kubeStore) deathByKey(ctx context.Context, key string) (DeathRecord, bool, error) {
+func (s *KubeStore) deathByKey(ctx context.Context, key string) (DeathRecord, bool, error) {
 	var raw []byte
 	err := s.db.QueryRowContext(ctx, `SELECT record FROM pod_deaths WHERE key = $1`, key).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -180,15 +180,15 @@ func (s *kubeStore) deathByKey(ctx context.Context, key string) (DeathRecord, bo
 	return r, true, json.Unmarshal(raw, &r)
 }
 
-func (s *kubeStore) SessionDeath(ctx context.Context, taskID, sessionID string) (DeathRecord, bool, error) {
+func (s *KubeStore) SessionDeath(ctx context.Context, taskID, sessionID string) (DeathRecord, bool, error) {
 	return s.deathByKey(ctx, "session/"+taskID+"/"+sessionID)
 }
 
-func (s *kubeStore) CIDeath(ctx context.Context, runner string) (DeathRecord, bool, error) {
+func (s *KubeStore) CIDeath(ctx context.Context, runner string) (DeathRecord, bool, error) {
 	return s.deathByKey(ctx, "ci/"+runner)
 }
 
-func (s *kubeStore) PlatformDeaths(ctx context.Context, since time.Time) ([]PodDeath, error) {
+func (s *KubeStore) PlatformDeaths(ctx context.Context, since time.Time) ([]PodDeath, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT kind, coalesce(task_id, ''), session_id, runner, record FROM pod_deaths
 		WHERE class = 'platform' AND at >= $1 ORDER BY at DESC, key COLLATE "C"`, since)
 	if err != nil {

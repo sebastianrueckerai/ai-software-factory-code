@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 )
 
@@ -21,7 +22,7 @@ import (
 // names; with no script left it runs and its log ends at once.
 type proofsCluster struct {
 	api  *kubetest.Server
-	kube *factoryd.InClusterKube
+	kube *kube.InClusterKube
 
 	mu      sync.Mutex
 	scripts []proofsPodScript
@@ -46,11 +47,11 @@ func proofsRuns(log string) proofsPodScript {
 func newProofsCluster(t *testing.T) *proofsCluster {
 	t.Helper()
 	c := &proofsCluster{api: kubetest.New(t), labels: map[string]string{}}
-	old := factoryd.SaDirForTest(c.api.Dir)
-	t.Cleanup(func() { factoryd.SaDirForTest(old) })
+	old := kube.SaDirForTest(c.api.Dir)
+	t.Cleanup(func() { kube.SaDirForTest(old) })
 	t.Setenv("KUBERNETES_SERVICE_HOST", c.api.Host)
 	t.Setenv("KUBERNETES_SERVICE_PORT", c.api.Port)
-	k, err := factoryd.NewInClusterKube()
+	k, err := kube.NewInClusterKube()
 	if err != nil {
 		t.Fatal(err)
 	}

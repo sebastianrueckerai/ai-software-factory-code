@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 )
 
@@ -76,7 +76,7 @@ func TestPodEventsAreOldestFirstWithTheirCounts(t *testing.T) {
 	s.Put(events+"p.c", event("Pod", "p", `"reason":"Mid","type":"Normal","message":"m","eventTime":"2026-11-12T10:05:00Z","count":1,"series":{"count":4,"lastObservedTime":"2026-11-12T10:06:00Z"}`))
 	s.Put(events+"p.d", event("Pod", "p", `"reason":"Series","type":"Normal","message":"s","lastTimestamp":"2026-11-12T10:07:00Z","count":2,"series":{}`))
 	evs, err := client(t, s).PodEvents(context.Background(), "factory-agents-upstream-1-aa", "p")
-	want := []factoryd.PodEvent{
+	want := []kube.PodEvent{
 		{Reason: "First", Type: "Normal", Message: "m", At: at("2026-11-12T10:00:00Z")},
 		{Reason: "Mid", Type: "Normal", Message: "m", At: at("2026-11-12T10:06:00Z"), Count: 4},
 		{Reason: "Series", Type: "Normal", Message: "s", At: at("2026-11-12T10:07:00Z"), Count: 2},
@@ -111,7 +111,7 @@ func TestAnUnboundVolumeClaimCarriesItsNewestEvent(t *testing.T) {
 	s.Put(ns+"events/c", event("PersistentVolumeClaim", "data", `"reason":"Bound","message":"bound","lastTimestamp":"2026-11-26T04:16:00Z"`))
 	k := client(t, s)
 	got, err := k.VolumeClaims(context.Background(), "factory-agents-ci-7")
-	want := []factoryd.VolumeClaim{{Name: "cache-ci-demo", Phase: "Pending", Event: "ProvisioningFailed: the shared path needs its switch"}, {Name: "data", Phase: "Bound"}}
+	want := []kube.VolumeClaim{{Name: "cache-ci-demo", Phase: "Pending", Event: "ProvisioningFailed: the shared path needs its switch"}, {Name: "data", Phase: "Bound"}}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("VolumeClaims = %+v, %v; want %+v", got, err, want)
 	}

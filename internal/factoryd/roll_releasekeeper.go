@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
@@ -456,7 +457,7 @@ func (k *ReleaseKeeper) promoteAgain(ctx context.Context, repository, told strin
 		return nil
 	}
 	err = k.rerunPromote(ctx, p, *run)
-	if errors.Is(err, ErrNoRerun) || errors.Is(err, ErrRefused) {
+	if errors.Is(err, ErrNoRerun) || errors.Is(err, kube.ErrRefused) {
 		log.Printf("release keeper: %s: %v: production waits for main's next run", repository, err)
 	} else if err != nil {
 		return err

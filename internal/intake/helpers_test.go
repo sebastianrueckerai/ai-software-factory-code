@@ -18,6 +18,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
@@ -308,14 +309,14 @@ const (
 )
 
 // newKube is a fake Kubernetes API and the in-cluster client of it.
-func newKube(t *testing.T) (*kubetest.Server, *factoryd.InClusterKube) {
+func newKube(t *testing.T) (*kubetest.Server, *kube.InClusterKube) {
 	t.Helper()
 	s := kubetest.New(t)
-	old := factoryd.SaDirForTest(s.Dir)
-	t.Cleanup(func() { factoryd.SaDirForTest(old) })
+	old := kube.SaDirForTest(s.Dir)
+	t.Cleanup(func() { kube.SaDirForTest(old) })
 	t.Setenv("KUBERNETES_SERVICE_HOST", s.Host)
 	t.Setenv("KUBERNETES_SERVICE_PORT", s.Port)
-	k, err := factoryd.NewInClusterKube()
+	k, err := kube.NewInClusterKube()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -324,7 +325,7 @@ func newKube(t *testing.T) (*kubetest.Server, *factoryd.InClusterKube) {
 
 // namespace stores namespace name on api, labelled with its project.
 func namespace(api *kubetest.Server, name, project string) {
-	api.Put("/api/v1/namespaces/"+name, fmt.Sprintf(`{"metadata":{"labels":{%q:%q}}}`, factoryd.ProjectLabel, project))
+	api.Put("/api/v1/namespaces/"+name, fmt.Sprintf(`{"metadata":{"labels":{%q:%q}}}`, kube.ProjectLabel, project))
 }
 
 // alertRig is the SigNoz alert intake on a Postgres store, a fake Forgejo,
@@ -333,7 +334,7 @@ func namespace(api *kubetest.Server, name, project string) {
 type alertRig struct {
 	*rig
 	api    *kubetest.Server
-	kube   *factoryd.InClusterKube
+	kube   *kube.InClusterKube
 	signoz *signoztest.Server
 	sn     *factoryd.SigNoz
 	alerts *factoryd.AlertIntake

@@ -35,6 +35,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -607,9 +608,9 @@ func newHarness(t *testing.T, reg *registry) *harness {
 	}
 	// the production client re-reads the pod's service-account token from
 	// this directory per request; the acceptance run points it at a stub
-	old := factoryd.SaDirForTest(dir)
-	t.Cleanup(func() { factoryd.SaDirForTest(old) })
-	kube, err := factoryd.NewInClusterKube()
+	old := kube.SaDirForTest(dir)
+	t.Cleanup(func() { kube.SaDirForTest(old) })
+	kube, err := kube.NewInClusterKube()
 	if err != nil {
 		t.Fatal(err)
 	}

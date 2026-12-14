@@ -1,4 +1,4 @@
-package factoryd
+package kube
 
 import (
 	"bytes"
@@ -33,20 +33,20 @@ var (
 	ErrAlreadyExists = errors.New("kubernetes: already exists")
 	ErrForbidden     = errors.New("kubernetes: forbidden")
 	// ErrRefused is a Forgejo 4xx no retry can fix: everything but a 404
-	// (errForgejoNotFound) and the transient 408, 409 and 429.
+	// (ErrForgejoNotFound) and the transient 408, 409 and 429.
 	ErrRefused = errors.New("forgejo: refused")
-	// errForgejoForbidden is Forgejo's 403, one of ErrRefused: the
+	// ErrForgejoForbidden is Forgejo's 403, one of ErrRefused: the
 	// credential works but lacks the right (a reader listing hooks).
-	errForgejoForbidden = fmt.Errorf("%w (forbidden)", ErrRefused)
-	// errForgejoGone is Forgejo's 410 and errForgejoUnprocessable its 422,
+	ErrForgejoForbidden = fmt.Errorf("%w (forbidden)", ErrRefused)
+	// ErrForgejoGone is Forgejo's 410 and ErrForgejoUnprocessable its 422,
 	// both of ErrRefused: the object is gone, or Forgejo will not take the
 	// change, whoever asks.
-	errForgejoGone          = fmt.Errorf("%w (gone)", ErrRefused)
-	errForgejoUnprocessable = fmt.Errorf("%w (unprocessable)", ErrRefused)
-	// errForgejoNotFound is Forgejo's 404. It is also ErrNotFound, so a
+	ErrForgejoGone          = fmt.Errorf("%w (gone)", ErrRefused)
+	ErrForgejoUnprocessable = fmt.Errorf("%w (unprocessable)", ErrRefused)
+	// ErrForgejoNotFound is Forgejo's 404. It is also ErrNotFound, so a
 	// caller tolerating an absent object needs no second check, but only
 	// it, not a kube, S3 or store not-found, ends an activity's retries.
-	errForgejoNotFound = fmt.Errorf("forgejo: %w", kernel.ErrNotFound)
+	ErrForgejoNotFound = fmt.Errorf("forgejo: %w", kernel.ErrNotFound)
 )
 
 // saDir is where the pod's service-account token lives; a var so a test can
@@ -169,16 +169,16 @@ type ContainerState struct {
 	MemoryLimit string `json:"memory_limit,omitempty"`
 }
 
-// failed says whether the container ended in failure: a non-zero exit, or
+// Failed says whether the container ended in failure: a non-zero exit, or
 // any reason but Completed.
-func (c ContainerState) failed() bool {
+func (c ContainerState) Failed() bool {
 	return c.State == "terminated" && (c.ExitCode != 0 || c.Reason != "Completed")
 }
 
-// waiting says what the container waits with: the kubelet's reason and
+// Waiting says what the container waits with: the kubelet's reason and
 // message. A pod still Pending names its hold through it (waitsOn) and
 // a start failure its waiting step (awaitPodStart).
-func (c ContainerState) waiting() string {
+func (c ContainerState) Waiting() string {
 	s := "container " + c.Name + " waits with " + c.Reason
 	if c.Message != "" {
 		s += ": " + c.Message
@@ -231,7 +231,7 @@ func (k *InClusterKube) CreateNamespace(ctx context.Context, name string, labels
 		"apiVersion": "v1", "kind": "Namespace",
 		"metadata": map[string]any{"name": name, "labels": labels},
 	}
-	_, err := k.call(ctx, http.MethodPost, "/api/v1/namespaces", body, nil)
+	_, err := k.Call(ctx, http.MethodPost, "/api/v1/namespaces", body, nil)
 	return err
 }
 
@@ -240,7 +240,7 @@ func (k *InClusterKube) CreateNamespace(ctx context.Context, name string, labels
 // still answers it. The provision's failed setup rolls its namespace
 // back with it, the session and CI teardowns take theirs down.
 func (k *InClusterKube) DeleteNamespace(ctx context.Context, name string) error {
-	_, err := k.call(ctx, http.MethodDelete, "/api/v1/namespaces/"+name, nil, nil)
+	_, err := k.Call(ctx, http.MethodDelete, "/api/v1/namespaces/"+name, nil, nil)
 	return err
 }
 
@@ -255,7 +255,7 @@ func (k *InClusterKube) Delete(ctx context.Context, path string) (bool, error) {
 		}
 		return false, err
 	}
-	if _, err := k.call(ctx, http.MethodDelete, path, nil, nil); err != nil {
+	if _, err := k.Call(ctx, http.MethodDelete, path, nil, nil); err != nil {
 		if errors.Is(err, kernel.ErrNotFound) { // deleted between the read and the delete
 			return false, nil
 		}
@@ -351,7 +351,7 @@ func (k *InClusterKube) CreateServiceAccount(ctx context.Context, namespace, nam
 		"apiVersion": "v1", "kind": "ServiceAccount",
 		"metadata": map[string]any{"name": name, "namespace": namespace},
 	}
-	_, err := k.call(ctx, http.MethodPost, "/api/v1/namespaces/"+namespace+"/serviceaccounts", body, nil)
+	_, err := k.Call(ctx, http.MethodPost, "/api/v1/namespaces/"+namespace+"/serviceaccounts", body, nil)
 	return err
 }
 
@@ -368,7 +368,7 @@ func (k *InClusterKube) CreateSecret(ctx context.Context, namespace, name, secre
 		"metadata": map[string]any{"name": name, "namespace": namespace},
 		"type":     secretType, "stringData": stringData,
 	}
-	_, err := k.call(ctx, http.MethodPost, "/api/v1/namespaces/"+namespace+"/secrets", body, nil)
+	_, err := k.Call(ctx, http.MethodPost, "/api/v1/namespaces/"+namespace+"/secrets", body, nil)
 	return err
 }
 
@@ -450,7 +450,7 @@ func (k *InClusterKube) CreateCiliumNetworkPolicy(ctx context.Context, namespace
 		"metadata": map[string]any{"name": name, "namespace": namespace},
 		"spec":     spec,
 	}
-	_, err := k.call(ctx, http.MethodPost, "/apis/cilium.io/v2/namespaces/"+namespace+"/ciliumnetworkpolicies", body, nil)
+	_, err := k.Call(ctx, http.MethodPost, "/apis/cilium.io/v2/namespaces/"+namespace+"/ciliumnetworkpolicies", body, nil)
 	return err
 }
 
@@ -464,7 +464,7 @@ func (k *InClusterKube) ApplyCiliumNetworkPolicy(ctx context.Context, namespace,
 		"metadata": map[string]any{"name": name, "namespace": namespace},
 		"spec":     spec,
 	}
-	_, err := k.call(ctx, http.MethodPatch,
+	_, err := k.Call(ctx, http.MethodPatch,
 		"/apis/cilium.io/v2/namespaces/"+namespace+"/ciliumnetworkpolicies/"+name+"?fieldManager=factoryd&force=true", body, nil)
 	return err
 }
@@ -476,7 +476,7 @@ func (k *InClusterKube) CiliumNetworkPolicySpec(ctx context.Context, namespace, 
 	var out struct {
 		Spec map[string]any `json:"spec"`
 	}
-	_, err := k.call(ctx, http.MethodGet, "/apis/cilium.io/v2/namespaces/"+namespace+"/ciliumnetworkpolicies/"+name, nil, &out)
+	_, err := k.Call(ctx, http.MethodGet, "/apis/cilium.io/v2/namespaces/"+namespace+"/ciliumnetworkpolicies/"+name, nil, &out)
 	return out.Spec, err
 }
 
@@ -485,7 +485,7 @@ func (k *InClusterKube) CiliumNetworkPolicySpec(ctx context.Context, namespace, 
 // AdmitLeases create rolebindings, quotas, limit ranges and cache
 // claims with it. A name taken is ErrAlreadyExists.
 func (k *InClusterKube) Create(ctx context.Context, path string, obj map[string]any) error {
-	_, err := k.call(ctx, http.MethodPost, path, obj, nil)
+	_, err := k.Call(ctx, http.MethodPost, path, obj, nil)
 	return err
 }
 
@@ -503,7 +503,7 @@ func (k *InClusterKube) CreatePod(ctx context.Context, namespace, name string, p
 	meta["namespace"] = namespace
 	pod["apiVersion"] = "v1"
 	pod["kind"] = "Pod"
-	_, err := k.call(ctx, http.MethodPost, "/api/v1/namespaces/"+namespace+"/pods", pod, nil)
+	_, err := k.Call(ctx, http.MethodPost, "/api/v1/namespaces/"+namespace+"/pods", pod, nil)
 	return err
 }
 
@@ -511,7 +511,7 @@ func (k *InClusterKube) CreatePod(ctx context.Context, namespace, name string, p
 // still answers it. The session deletes its worker pod on every end
 // but a detach and on a stop, tolerating ErrNotFound.
 func (k *InClusterKube) DeletePod(ctx context.Context, namespace, name string) error {
-	_, err := k.call(ctx, http.MethodDelete, "/api/v1/namespaces/"+namespace+"/pods/"+name, nil, nil)
+	_, err := k.Call(ctx, http.MethodDelete, "/api/v1/namespaces/"+namespace+"/pods/"+name, nil, nil)
 	return err
 }
 
@@ -555,20 +555,20 @@ func (k *InClusterKube) PodStatus(ctx context.Context, namespace, name string) (
 	return pod.Status.Phase, exitCode, PodWait{}, nil
 }
 
-// errPodEnded is a pod whose phase is Succeeded or Failed: nothing serves
+// ErrPodEnded is a pod whose phase is Succeeded or Failed: nothing serves
 // at its address, which the cluster may give another pod.
-var errPodEnded = errors.New("it has ended, and its address may be another pod's")
+var ErrPodEnded = errors.New("it has ended, and its address may be another pod's")
 
-// podEnded is PodIP's refusal of a pod in phase, nil while it may run.
-func podEnded(namespace, name, phase string) error {
+// PodEnded is PodIP's refusal of a pod in phase, nil while it may run.
+func PodEnded(namespace, name, phase string) error {
 	if phase == "Succeeded" || phase == "Failed" {
-		return fmt.Errorf("pod %s/%s is %s: %w", namespace, name, phase, errPodEnded)
+		return fmt.Errorf("pod %s/%s is %s: %w", namespace, name, phase, ErrPodEnded)
 	}
 	return nil
 }
 
 // PodIP is the running pod's cluster address, ErrNotFound until it has
-// one, errPodEnded once it ended. The session's post to its worker's
+// one, ErrPodEnded once it ended. The session's post to its worker's
 // endpoint, the message push and a workspace file read all address the
 // pod by it.
 func (k *InClusterKube) PodIP(ctx context.Context, namespace, name string) (string, error) {
@@ -581,7 +581,7 @@ func (k *InClusterKube) PodIP(ctx context.Context, namespace, name string) (stri
 	if err := k.getJSON(ctx, "/api/v1/namespaces/"+namespace+"/pods/"+name, &pod); err != nil {
 		return "", err
 	}
-	if err := podEnded(namespace, name, pod.Status.Phase); err != nil {
+	if err := PodEnded(namespace, name, pod.Status.Phase); err != nil {
 		return "", err
 	}
 	if pod.Status.PodIP == "" {
@@ -642,7 +642,7 @@ func (k *InClusterKube) PodInitFinished(ctx context.Context, namespace, name str
 		return time.Time{}, false, nil
 	}
 	t := pod.Status.InitContainerStatuses[0].State.Terminated
-	if t == nil || t.ExitCode != 0 || strings.TrimSpace(t.Message) != buildReadyMessage {
+	if t == nil || t.ExitCode != 0 || strings.TrimSpace(t.Message) != BuildReadyMessage {
 		return time.Time{}, false, nil
 	}
 	return t.FinishedAt, true, nil
@@ -746,7 +746,7 @@ const podLogTailBytes = 64 << 10
 // by podLogTailBytes however long its lines are: the gate supervisor's
 // bundle carries its slice of a sandbox's log.
 func (k *InClusterKube) PodLogTail(ctx context.Context, namespace, name string, lines int) (string, error) {
-	b, err := k.call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/namespaces/%s/pods/%s/log?tailLines=%d&limitBytes=%d", namespace, name, lines, podLogTailBytes), nil, nil)
+	b, err := k.Call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/namespaces/%s/pods/%s/log?tailLines=%d&limitBytes=%d", namespace, name, lines, podLogTailBytes), nil, nil)
 	return string(b), err
 }
 
@@ -994,13 +994,13 @@ func (k *InClusterKube) ServicePods(ctx context.Context, namespace, selector str
 // reaches the same directory on a node, and Retain keeps it.
 const CacheClass = "factory-cache"
 
-// cacheClaim is the claim manifest of the cache of name, class
+// CacheClaim is the claim manifest of the cache of name, class
 // CacheClass, ReadWriteOnce, so every namespace's claim of one name
 // reaches one directory on a node. It requests the cache's cap of gib:
 // local-path does not enforce it, and infra's setup prunes the directory
 // to it. The provision Creates it: a session's cache is the only shared
 // one, and a CI job's cache is its own pod's emptyDir (fault 14).
-func cacheClaim(name string, gib int) map[string]any {
+func CacheClaim(name string, gib int) map[string]any {
 	return map[string]any{
 		"apiVersion": "v1", "kind": "PersistentVolumeClaim",
 		"metadata": map[string]any{"name": name},
@@ -1012,12 +1012,12 @@ func cacheClaim(name string, gib int) map[string]any {
 	}
 }
 
-// cacheEnv points Go's build cache, go install and npm's cache at the
+// CacheEnv points Go's build cache, go install and npm's cache at the
 // cache volume at /cache, and Go's module cache at the pod's own modcache:
 // the module unpack relies on file locks, which gVisor keeps inside each
 // sandbox. PATH is the sandbox's and the CI runner's own with
 // go install's target first.
-var cacheEnv = []map[string]any{
+var CacheEnv = []map[string]any{
 	{"name": "GOPATH", "value": "/cache/go"},
 	{"name": "GOMODCACHE", "value": "/modcache"},
 	{"name": "GOCACHE", "value": "/cache/go-build"},
@@ -1025,39 +1025,39 @@ var cacheEnv = []map[string]any{
 	{"name": "PATH", "value": "/cache/go/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"},
 }
 
-var cacheMounts = []any{
+var CacheMounts = []any{
 	map[string]any{"name": "cache", "mountPath": "/cache"},
 	map[string]any{"name": "modcache", "mountPath": "/modcache"},
 }
 
-// cacheUmaskSh runs a container command with umask 0000: gVisor's gofer
+// CacheUmaskSh runs a container command with umask 0000: gVisor's gofer
 // serves the cache volume to each sandbox on its own and checks an open
 // of a file another sandbox created against the group/other bits, so the
 // 0644 Go writes under umask 022 denies O_RDWR to the same uid in the
 // next pod sharing the claim, which cmd/go reports as `package X is not
 // in std` (debug-cache-race.md: 19/33 concurrent cold-cache pod-runs
-// failed; umask 0000 0/30, same speed). Run as `/bin/sh -c cacheUmaskSh
+// Failed; umask 0000 0/30, same speed). Run as `/bin/sh -c CacheUmaskSh
 // argv0` with the real command in argv0 and its args in args, both by
 // absolute path: PATH leads with /cache/go/bin. Only a session's claim is
 // shared now; a CI pod keeps the wrapper, which costs nothing and holds
 // one shape for every pod that writes a cache.
-const cacheUmaskSh = `umask 0000; exec "$0" "$@"`
+const CacheUmaskSh = `umask 0000; exec "$0" "$@"`
 
-// cacheVolumes is a pod spec's volumes for the cache claim of that name
+// CacheVolumes is a pod spec's volumes for the cache claim of that name
 // plus the pod's own modcache emptyDir, 8Gi: the module cache keeps its
 // file locks inside each sandbox. The worker pod spec mounts them.
-func cacheVolumes(claim string) []any {
+func CacheVolumes(claim string) []any {
 	return []any{
 		map[string]any{"name": "cache", "persistentVolumeClaim": map[string]any{"claimName": claim}},
 		map[string]any{"name": "modcache", "emptyDir": map[string]any{"sizeLimit": "8Gi"}},
 	}
 }
 
-// deleteReleasedCaches deletes the Released volumes of CacheClass —
+// DeleteReleasedCaches deletes the Released volumes of CacheClass —
 // Retain keeps their directory for the next claim; the session and CI
 // teardowns sweep it. Deletion is async, so each sweep takes the earlier
 // claims' and the last lingers: harmless, a Released volume never binds.
-func deleteReleasedCaches(ctx context.Context, kube Kube) {
+func DeleteReleasedCaches(ctx context.Context, kube Kube) {
 	pvs, err := kube.PersistentVolumes(ctx)
 	if err != nil {
 		log.Printf("cache volumes: list: %v", err)
@@ -1081,7 +1081,7 @@ type PersistentVolume struct {
 }
 
 // PersistentVolumes lists every volume's name, storage class and phase;
-// deleteReleasedCaches, its only caller, skips the volumes not of
+// DeleteReleasedCaches, its only caller, skips the volumes not of
 // CacheClass or not Released.
 func (k *InClusterKube) PersistentVolumes(ctx context.Context) ([]PersistentVolume, error) {
 	var list struct {
@@ -1108,11 +1108,11 @@ func (k *InClusterKube) PersistentVolumes(ctx context.Context) ([]PersistentVolu
 	return out, nil
 }
 
-// DeletePersistentVolume deletes the volume; deleteReleasedCaches
+// DeletePersistentVolume deletes the volume; DeleteReleasedCaches
 // tolerates ErrNotFound — a concurrent sweep or the API server's own
 // reclamation was first.
 func (k *InClusterKube) DeletePersistentVolume(ctx context.Context, name string) error {
-	_, err := k.call(ctx, http.MethodDelete, "/api/v1/persistentvolumes/"+name, nil, nil)
+	_, err := k.Call(ctx, http.MethodDelete, "/api/v1/persistentvolumes/"+name, nil, nil)
 	return err
 }
 
@@ -1312,7 +1312,7 @@ type FluxState struct {
 	Ready string
 	// Message is Flux's message on the Ready condition.
 	Message string
-	// Applied is the revision Flux last applied whole, set with Ready
+	// Applied is the revision Flux last Applied whole, set with Ready
 	// True: "" while it never has, as on a path no green build wrote.
 	Applied string
 }
@@ -1344,12 +1344,12 @@ func (k *InClusterKube) KustomizationState(ctx context.Context, namespace, name 
 	return s, nil
 }
 
-// fluxNamespace and factoryKustomization name the Flux Kustomization that
+// FluxNamespace and FactoryKustomization name the Flux Kustomization that
 // applies the code repository's k8s/, the one the roller suspends while a
 // plan is open on main.
 const (
-	fluxNamespace        = "flux-system"
-	factoryKustomization = "factory"
+	FluxNamespace        = "flux-system"
+	FactoryKustomization = "factory"
 )
 
 // SuspendKustomization sets spec.suspend of the Flux Kustomization name
@@ -1357,17 +1357,15 @@ const (
 // the value it has changes nothing. The roller's setLevel is its only
 // caller, suspend and resume both.
 func (k *InClusterKube) SuspendKustomization(ctx context.Context, namespace, name string, suspend bool) error {
-	_, err := k.call(ctx, http.MethodPatch, "/apis/kustomize.toolkit.fluxcd.io/v1/namespaces/"+namespace+"/kustomizations/"+name+"?fieldManager=factoryd&force=true",
+	_, err := k.Call(ctx, http.MethodPatch, "/apis/kustomize.toolkit.fluxcd.io/v1/namespaces/"+namespace+"/kustomizations/"+name+"?fieldManager=factoryd&force=true",
 		map[string]any{"apiVersion": "kustomize.toolkit.fluxcd.io/v1", "kind": "Kustomization",
 			"metadata": map[string]any{"name": name, "namespace": namespace}, "spec": map[string]any{"suspend": suspend}}, nil)
 	return err
 }
 
 // FluxRollouts are the newest rollouts of every HelmRelease and every
-// Kustomization but the factory's own, the one applying the roll targets'
-// Deployments in namespace, whose rolls those Deployments' own window
-// judges; the SigNoz intake's RolloutPass and rolloutAt read them.
-func (k *InClusterKube) FluxRollouts(ctx context.Context, namespace string) ([]Rollout, error) {
+// Kustomization; the SigNoz intake's RolloutPass and rolloutAt read them.
+func (k *InClusterKube) FluxRollouts(ctx context.Context) ([]Rollout, error) {
 	var ks struct {
 		Items []fluxKustomization `json:"items"`
 	}
@@ -1382,9 +1380,7 @@ func (k *InClusterKube) FluxRollouts(ctx context.Context, namespace string) ([]R
 	}
 	var out []Rollout
 	for _, item := range ks.Items {
-		if !item.appliesRollTargets(namespace) {
-			out = append(out, item.rollout())
-		}
+		out = append(out, item.rollout())
 	}
 	for _, item := range hrs.Items {
 		out = append(out, item.rollout())
@@ -1426,6 +1422,13 @@ func (ks fluxKustomization) rollout() Rollout {
 	if ks.Metadata.Labels[ProjectLabel] != "" {
 		r.Scope = ks.Metadata.Namespace
 	}
+	for _, e := range ks.Status.Inventory.Entries {
+		if ns, rest, ok := strings.Cut(e.ID, "_"); ok {
+			if name, ok := strings.CutSuffix(rest, "_apps_Deployment"); ok {
+				r.Deployments = append(r.Deployments, ns+"/"+name)
+			}
+		}
+	}
 	if len(h) == 0 {
 		return r
 	}
@@ -1435,21 +1438,6 @@ func (ks fluxKustomization) rollout() Rollout {
 		r.Applied, r.Settled = h[1].LastReconciled, h[1].LastReconciled.Add(interval)
 	}
 	return r
-}
-
-// appliesRollTargets reports whether the Kustomization's applied
-// inventory holds a roll target's Deployment of namespace:
-// FluxRollouts excludes the factory's own Kustomization by it, whose
-// rolls its Deployments' own window judges.
-func (ks fluxKustomization) appliesRollTargets(namespace string) bool {
-	for _, e := range ks.Status.Inventory.Entries {
-		for _, t := range RollTargets {
-			if e.ID == namespace+"_"+t.Deployment+"_apps_Deployment" {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // fluxHelmRelease is the slice of a Flux HelmRelease its rollout reads.
@@ -1505,18 +1493,18 @@ func (hr fluxHelmRelease) rollout() Rollout {
 // getJSON is the GET whose body decodes into out: the read behind every
 // listing and single object of this client.
 func (k *InClusterKube) getJSON(ctx context.Context, path string, out any) error {
-	_, err := k.call(ctx, http.MethodGet, path, nil, out)
+	_, err := k.Call(ctx, http.MethodGet, path, nil, out)
 	return err
 }
 
-// call performs one request — every method of this client speaks through
+// Call performs one request — every method of this client speaks through
 // it — and returns the raw body, a non-nil into decoded from it, the body
 // read bounded at 4 MiB. A 429 that carries a Retry-After of plain decimal
 // digits is sent again after that wait, held to 1 to 5 seconds, up to 3
 // times; the wait ends with the context, whose error call then returns. A 409 is
 // ErrAlreadyExists, a 404 ErrNotFound, a 403 ErrForbidden; any other
 // non-2xx, and a 429 left after the retries, names method, path, status, body.
-func (k *InClusterKube) call(ctx context.Context, method, path string, body any, into any) ([]byte, error) {
+func (k *InClusterKube) Call(ctx context.Context, method, path string, body any, into any) ([]byte, error) {
 	var res *http.Response
 	var raw []byte
 	for retries := 0; ; retries++ {
@@ -1619,7 +1607,7 @@ func (k *InClusterKube) Apply(ctx context.Context, path string, obj map[string]a
 	if err != nil && !errors.Is(err, kernel.ErrNotFound) {
 		return "", err
 	}
-	if _, err := k.call(ctx, http.MethodPatch, path+"?fieldManager=factoryd&force=true", obj, &after); err != nil {
+	if _, err := k.Call(ctx, http.MethodPatch, path+"?fieldManager=factoryd&force=true", obj, &after); err != nil {
 		return "", err
 	}
 	switch before.Metadata.ResourceVersion {
@@ -1789,15 +1777,15 @@ func (k *InClusterKube) NodeStorage(ctx context.Context) ([]NodeStorage, []Unpla
 		if n.Spec.Unschedulable || !ready {
 			continue
 		}
-		alloc, err := parseBytes(n.Status.Allocatable["ephemeral-storage"])
+		alloc, err := ParseBytes(n.Status.Allocatable["ephemeral-storage"])
 		if err != nil {
 			return nil, nil, fmt.Errorf("node %s ephemeral-storage: %w", n.Metadata.Name, err)
 		}
-		cpu, err := parseMilli(n.Status.Allocatable["cpu"])
+		cpu, err := ParseMilli(n.Status.Allocatable["cpu"])
 		if err != nil {
 			return nil, nil, fmt.Errorf("node %s cpu: %w", n.Metadata.Name, err)
 		}
-		mem, err := parseBytes(n.Status.Allocatable["memory"])
+		mem, err := ParseBytes(n.Status.Allocatable["memory"])
 		if err != nil {
 			return nil, nil, fmt.Errorf("node %s memory: %w", n.Metadata.Name, err)
 		}
@@ -1883,9 +1871,9 @@ func (k *InClusterKube) eachPod(ctx context.Context, fn func(namespace, name, no
 			var sum, most PodNeed
 			var bad error
 			read := func(requests map[string]string) PodNeed {
-				s, err1 := parseBytes(requests["ephemeral-storage"])
-				cpu, err2 := parseMilli(requests["cpu"])
-				mem, err3 := parseBytes(requests["memory"])
+				s, err1 := ParseBytes(requests["ephemeral-storage"])
+				cpu, err2 := ParseMilli(requests["cpu"])
+				mem, err3 := ParseBytes(requests["memory"])
 				bad = cmp.Or(bad, err1, err2, err3)
 				return PodNeed{s, cpu, mem}
 			}
@@ -1929,9 +1917,9 @@ var byteUnits = []struct {
 	{"P", big.NewRat(1e15, 1)}, {"E", big.NewRat(1e18, 1)},
 }
 
-// parseMilli reads a Kubernetes CPU quantity as whole millicores, rounded
+// ParseMilli reads a Kubernetes CPU Quantity as whole millicores, rounded
 // up: "1", "0.5", "500m"; "" is 0.
-func parseMilli(q string) (int64, error) {
+func ParseMilli(q string) (int64, error) {
 	if q == "" {
 		return 0, nil
 	}
@@ -1949,10 +1937,10 @@ func parseMilli(q string) (int64, error) {
 	return n.Int64(), nil
 }
 
-// parseBytes reads a Kubernetes quantity as whole bytes, rounded up: a
+// ParseBytes reads a Kubernetes Quantity as whole bytes, rounded up: a
 // decimal with an optional binary or decimal suffix or an exponent (1e9,
 // 129e6, 1.5Gi, 500m); "" is 0.
-func parseBytes(q string) (int64, error) {
+func ParseBytes(q string) (int64, error) {
 	if q == "" {
 		return 0, nil
 	}
@@ -1975,4 +1963,18 @@ func parseBytes(q string) (int64, error) {
 		return 0, fmt.Errorf("quantity %q is too large", q)
 	}
 	return n.Int64(), nil
+}
+
+// Namespace reads the pod's own namespace; the runner needs it to find the
+// pull secret. Empty outside the cluster.
+func (k *InClusterKube) Namespace() string {
+	b, err := os.ReadFile(filepath.Join(saDir, "namespace"))
+	if err != nil {
+		return ""
+	}
+	return string(bytes.TrimSpace(b))
+}
+
+func (n PodNeed) FitsIn(room PodNeed) bool {
+	return n.Storage <= room.Storage && n.CPU <= room.CPU && n.Memory <= room.Memory
 }

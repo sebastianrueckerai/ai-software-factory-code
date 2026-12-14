@@ -15,6 +15,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -22,7 +23,7 @@ var mfNow = time.Date(2026, 10, 22, 22, 0, 0, 0, time.UTC)
 
 // mfKube is the production Kubernetes client against an API server that
 // answers paths from routes, and 404 for any other.
-func mfKube(t *testing.T, code int, routes map[string]func(w http.ResponseWriter, r *http.Request)) *factoryd.InClusterKube {
+func mfKube(t *testing.T, code int, routes map[string]func(w http.ResponseWriter, r *http.Request)) *kube.InClusterKube {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if code != 0 {
@@ -40,9 +41,9 @@ func mfKube(t *testing.T, code int, routes map[string]func(w http.ResponseWriter
 	if err := os.WriteFile(filepath.Join(dir, "token"), []byte("tok"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	old := factoryd.SaDirForTest(dir)
-	t.Cleanup(func() { factoryd.SaDirForTest(old) })
-	return &factoryd.InClusterKube{Host: srv.URL, HTTP: srv.Client()}
+	old := kube.SaDirForTest(dir)
+	t.Cleanup(func() { kube.SaDirForTest(old) })
+	return &kube.InClusterKube{Host: srv.URL, HTTP: srv.Client()}
 }
 
 func mfJSON(body string) func(w http.ResponseWriter, r *http.Request) {
@@ -51,7 +52,7 @@ func mfJSON(body string) func(w http.ResponseWriter, r *http.Request) {
 
 // mfFactorydAPI is the API server of one Deployment, factoryd, whose
 // selector is the label app=factoryd, with pods and a paged event list.
-func mfFactorydAPI(t *testing.T, pods string) *factoryd.InClusterKube {
+func mfFactorydAPI(t *testing.T, pods string) *kube.InClusterKube {
 	t.Helper()
 	selected := func(body string) func(w http.ResponseWriter, r *http.Request) {
 		return func(w http.ResponseWriter, r *http.Request) {
@@ -114,7 +115,7 @@ Events of the last hour, oldest first (Kubernetes' own counts):
 - 2026-10-22T21:48:03Z Deployment factoryd ScalingReplicaSet x2: Scaled up replica set factoryd-5cf85f5cb8 to 1
 - 2026-10-22T21:48:04Z ReplicaSet factoryd-5cf85f5cb8 SuccessfulCreate x1: Created pod: factoryd-5cf85f5cb8-kqs8w
 - 2026-10-22T21:55:00Z Pod factoryd-5cf85f5cb8-kqs8w Unhealthy x5: Readiness probe failed`
-	if got := h.Text(); got != want {
+	if got := factoryd.HealthText(h); got != want {
 		t.Fatalf("Text\n%s\nwant\n%s", got, want)
 	}
 }
@@ -159,8 +160,8 @@ func TestDeploymentHealthNamesACrashedContainersLastTermination(t *testing.T) {
 		t.Fatalf("container = %+v, last %+v", c, c.Last)
 	}
 	line := "  container factoryd: 3 restarts, waiting: CrashLoopBackOff, last terminated 2026-10-18T13:47:20Z: Error, exit code 1"
-	if !strings.Contains(h.Text(), "Running, not ready, started 2026-10-22T21:48:05Z\n"+line+"\n") {
-		t.Fatalf("Text lacks %q:\n%s", line, h.Text())
+	if !strings.Contains(factoryd.HealthText(h), "Running, not ready, started 2026-10-22T21:48:05Z\n"+line+"\n") {
+		t.Fatalf("Text lacks %q:\n%s", line, factoryd.HealthText(h))
 	}
 }
 
@@ -171,8 +172,8 @@ func TestDeploymentHealthTextSaysOneRestartInTheSingular(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(h.Text(), "  container factoryd: 1 restart, running since") {
-		t.Fatalf("Text:\n%s", h.Text())
+	if !strings.Contains(factoryd.HealthText(h), "  container factoryd: 1 restart, running since") {
+		t.Fatalf("Text:\n%s", factoryd.HealthText(h))
 	}
 }
 
@@ -180,17 +181,17 @@ func TestDeploymentHealthMapsTheAPIsRefusals(t *testing.T) {
 	if _, err := mfFactorydAPI(t, mfLivePod).DeploymentHealth(context.Background(), "factory", "nope", mfNow); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("err = %v, want ErrNotFound", err)
 	}
-	if _, err := mfKube(t, http.StatusForbidden, nil).DeploymentHealth(context.Background(), "factory", "factoryd", mfNow); !errors.Is(err, factoryd.ErrForbidden) {
+	if _, err := mfKube(t, http.StatusForbidden, nil).DeploymentHealth(context.Background(), "factory", "factoryd", mfNow); !errors.Is(err, kube.ErrForbidden) {
 		t.Fatalf("err = %v, want ErrForbidden", err)
 	}
 }
 
 func TestDeploymentHealthTextIsCutOnALineBoundary(t *testing.T) {
-	h := factoryd.DeploymentHealth{Namespace: "factory", Name: "factoryd", Desired: 300}
+	h := kube.DeploymentHealth{Namespace: "factory", Name: "factoryd", Desired: 300}
 	for i := range 300 {
-		h.Pods = append(h.Pods, factoryd.HealthPod{Name: fmt.Sprintf("factoryd-5cf85f5cb8-p%03d", i), ReplicaSet: "factoryd-5cf85f5cb8", Phase: "Running"})
+		h.Pods = append(h.Pods, kube.HealthPod{Name: fmt.Sprintf("factoryd-5cf85f5cb8-p%03d", i), ReplicaSet: "factoryd-5cf85f5cb8", Phase: "Running"})
 	}
-	got := h.Text()
+	got := factoryd.HealthText(h)
 	i := strings.LastIndex(got, "\n")
 	kept, tail := got[:i], got[i+1:]
 	if len(kept) > 12<<10 || !strings.HasPrefix(tail, "[") || !strings.HasSuffix(tail, " bytes cut]") {
@@ -210,21 +211,21 @@ type mfHealthReader struct {
 	calls   []string
 }
 
-func (f *mfHealthReader) DeploymentHealth(_ context.Context, ns, name string, _ time.Time) (factoryd.DeploymentHealth, error) {
+func (f *mfHealthReader) DeploymentHealth(_ context.Context, ns, name string, _ time.Time) (kube.DeploymentHealth, error) {
 	f.calls = append(f.calls, ns+"/"+name)
 	if err := f.byNS[ns]; err != nil {
-		return factoryd.DeploymentHealth{}, err
+		return kube.DeploymentHealth{}, err
 	}
-	return factoryd.DeploymentHealth{Namespace: ns, Name: name, Desired: 1, Ready: 1, Updated: 1, Available: 1}, nil
+	return kube.DeploymentHealth{Namespace: ns, Name: name, Desired: 1, Ready: 1, Updated: 1, Available: 1}, nil
 }
 
-func (f *mfHealthReader) Deployments(_ context.Context, ns string) ([]factoryd.DeploymentState, error) {
+func (f *mfHealthReader) Deployments(_ context.Context, ns string) ([]kube.DeploymentState, error) {
 	if f.listErr != nil {
 		return nil, f.listErr
 	}
-	var ds []factoryd.DeploymentState
+	var ds []kube.DeploymentState
 	for _, n := range f.deps[ns] {
-		ds = append(ds, factoryd.DeploymentState{Name: n})
+		ds = append(ds, kube.DeploymentState{Name: n})
 	}
 	return ds, nil
 }
@@ -237,7 +238,7 @@ func TestDeploymentHealthTextScopesToTheProjectsNamespaces(t *testing.T) {
 		many = append(many, fmt.Sprintf("d%02d", i))
 	}
 	notFound := map[string]error{"platform": kernel.ErrNotFound, "forgejo": kernel.ErrNotFound}
-	forbidden := fmt.Errorf("%w: GET", factoryd.ErrForbidden)
+	forbidden := fmt.Errorf("%w: GET", kube.ErrForbidden)
 	const reads = "Deployment forgejo in namespace %s: 1 of 1 ready (1 updated, 1 available)\nReplicaSets: none\nPods: none\nEvents of the last hour: none"
 	const noRead = "factoryd may not read pods and events in namespace platform: bind ClusterRole factoryd-health to ServiceAccount factory/factoryd there"
 	const badName = "deployment must be a Deployment's name (lower-case letters, digits, '-' and '.', at most 253 characters), as the cluster lists it"

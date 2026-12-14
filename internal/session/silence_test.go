@@ -10,6 +10,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
 // A session whose worker goes silent is declared dead, its row closed and
@@ -34,7 +35,7 @@ func TestASessionWhoseWorkerGoesSilentIsDeclaredDeadAndItsTaskMovesOn(t *testing
 		t.Fatalf("RunSession: %v", err)
 	}
 	if res.Outcome != factoryd.OutcomeNoPush || res.Death == nil ||
-		res.Death.Class != factoryd.DeathUnknown || res.Death.Rule != factoryd.RuleNone {
+		res.Death.Class != kube.DeathUnknown || res.Death.Rule != kube.RuleNone {
 		t.Fatalf("result = %+v death %+v; want no_push with a death of no cluster cause", res, res.Death)
 	}
 	if _, ok, _ := w.pg.LiveSession(context.Background(), "t1"); ok {

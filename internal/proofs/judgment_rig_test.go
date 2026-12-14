@@ -7,12 +7,13 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+
+	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"

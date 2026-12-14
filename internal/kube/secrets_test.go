@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 )
 
@@ -25,7 +25,7 @@ func TestAServiceAccountIsCreatedInItsNamespace(t *testing.T) {
 	if !ok || sa["kind"] != "ServiceAccount" {
 		t.Fatalf("service account = %v", sa)
 	}
-	if err := k.CreateServiceAccount(context.Background(), "factory-agents-t1", "task-t1"); err != factoryd.ErrAlreadyExists {
+	if err := k.CreateServiceAccount(context.Background(), "factory-agents-t1", "task-t1"); err != kube.ErrAlreadyExists {
 		t.Fatalf("a second create: %v, want ErrAlreadyExists", err)
 	}
 }
@@ -80,7 +80,7 @@ func TestSecretsByLabelsSelectByEveryLabel(t *testing.T) {
 	k := client(t, s)
 	labels := map[string]string{"kustomize.toolkit.fluxcd.io/namespace": "demo-staging", "kustomize.toolkit.fluxcd.io/name": "demo-app"}
 	got, err := k.SecretsByLabels(context.Background(), "demo-staging", labels)
-	want := []factoryd.KubeSecret{{Name: "admin-token", Type: "Opaque", Data: map[string]string{"ADMIN_TOKEN": "x"}},
+	want := []kube.KubeSecret{{Name: "admin-token", Type: "Opaque", Data: map[string]string{"ADMIN_TOKEN": "x"}},
 		{Name: "registry", Type: "kubernetes.io/dockerconfigjson", Data: map[string]string{".dockerconfigjson": "{}"}}}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("SecretsByLabels = %+v, %v\nwant %+v", got, err, want)
@@ -93,7 +93,7 @@ func TestSecretsByLabelsSelectByEveryLabel(t *testing.T) {
 		t.Fatalf("with an undecodable secret = %+v, %v; want the error alone", got, err)
 	}
 	s.Fail(kubetest.Status(403, "no"))
-	if _, err := k.SecretsByLabels(context.Background(), "demo-staging", labels); !errors.Is(err, factoryd.ErrForbidden) {
+	if _, err := k.SecretsByLabels(context.Background(), "demo-staging", labels); !errors.Is(err, kube.ErrForbidden) {
 		t.Fatalf("a refused list: %v", err)
 	}
 }

@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 )
 
@@ -69,12 +69,12 @@ func TestPodStatusReadsThePhaseTheExitAndTheWait(t *testing.T) {
 	for name, want := range map[string]struct {
 		phase string
 		exit  int32
-		wait  factoryd.PodWait
+		wait  kube.PodWait
 	}{
-		"done": {"Succeeded", 3, factoryd.PodWait{}},
-		"init": {"Pending", 0, factoryd.PodWait{Reason: "ErrImagePull", Message: "unauthorized: authentication required"}},
-		"main": {"Pending", 0, factoryd.PodWait{Reason: "ImagePullBackOff", Message: "Back-off pulling image"}},
-		"new":  {"Pending", -1, factoryd.PodWait{}},
+		"done": {"Succeeded", 3, kube.PodWait{}},
+		"init": {"Pending", 0, kube.PodWait{Reason: "ErrImagePull", Message: "unauthorized: authentication required"}},
+		"main": {"Pending", 0, kube.PodWait{Reason: "ImagePullBackOff", Message: "Back-off pulling image"}},
+		"new":  {"Pending", -1, kube.PodWait{}},
 	} {
 		phase, exit, wait, err := k.PodStatus(context.Background(), "factory-agents-t1", name)
 		if err != nil || phase != want.phase || exit != want.exit || wait != want.wait {
@@ -200,10 +200,10 @@ func TestAPodsDiagnosisReadsItsStateAndPlace(t *testing.T) {
 	s.Put(podPath+"evicted", `{"status":{"phase":"Failed","reason":"Evicted","message":"The node was low on resource: ephemeral-storage."}}`)
 	k := client(t, s)
 	d, err := k.PodDiagnosis(context.Background(), "factory-agents-t1", "worker-s1")
-	want := factoryd.PodDiagnosis{Phase: "Running", UID: "u-1", Node: "sf-2", StartedAt: at("2026-11-20T10:00:00Z"), Deleting: true,
-		Conditions: []factoryd.PodCondition{{Type: "PodScheduled", Status: "True"},
+	want := kube.PodDiagnosis{Phase: "Running", UID: "u-1", Node: "sf-2", StartedAt: at("2026-11-20T10:00:00Z"), Deleting: true,
+		Conditions: []kube.PodCondition{{Type: "PodScheduled", Status: "True"},
 			{Type: "DisruptionTarget", Status: "True", Reason: "DeletionByTaintManager", Message: "taint", Since: at("2026-11-20T10:06:00Z")}},
-		Containers: []factoryd.ContainerState{
+		Containers: []kube.ContainerState{
 			{Name: "clone", State: "terminated", Reason: "Error", Message: "no space", ExitCode: 1, MemoryLimit: "1Gi"},
 			{Name: "worker", State: "waiting", Reason: "ImagePullBackOff", Message: "Back-off pulling image", Restarts: 2, MemoryLimit: "4Gi"},
 			{Name: "side", State: "running"},
@@ -212,7 +212,7 @@ func TestAPodsDiagnosisReadsItsStateAndPlace(t *testing.T) {
 		t.Fatalf("PodDiagnosis = %+v, %v\nwant %+v", d, err, want)
 	}
 	evicted, err := k.PodDiagnosis(context.Background(), "factory-agents-t1", "evicted")
-	if err != nil || !reflect.DeepEqual(evicted, factoryd.PodDiagnosis{Phase: "Failed", UID: "uid-evicted", Reason: "Evicted", Message: "The node was low on resource: ephemeral-storage."}) {
+	if err != nil || !reflect.DeepEqual(evicted, kube.PodDiagnosis{Phase: "Failed", UID: "uid-evicted", Reason: "Evicted", Message: "The node was low on resource: ephemeral-storage."}) {
 		t.Fatalf("evicted = %+v, %v", evicted, err)
 	}
 	if _, err := k.PodDiagnosis(context.Background(), "factory-agents-t1", "gone"); !errors.Is(err, kernel.ErrNotFound) {
@@ -242,15 +242,15 @@ func TestAPodsLogTailIsItsLastLinesUnfollowed(t *testing.T) {
 // init containers first, as PodDiagnosis lists them.
 func TestADeathRecordNamesTheContainerThatEndedInFailure(t *testing.T) {
 	for name, c := range map[string]struct {
-		containers []factoryd.ContainerState
+		containers []kube.ContainerState
 		want       string
 	}{
-		"exit 1":             {[]factoryd.ContainerState{{Name: "clone", State: "terminated", Reason: "Completed"}, {Name: "agent", State: "terminated", Reason: "Error", ExitCode: 1}}, "agent Error 1"},
-		"killed with exit 0": {[]factoryd.ContainerState{{Name: "agent", State: "terminated", Reason: "OOMKilled"}}, "agent OOMKilled 0"},
-		"exit 2, Completed":  {[]factoryd.ContainerState{{Name: "agent", State: "terminated", Reason: "Completed", ExitCode: 2}}, "agent Completed 2"},
-		"none failed":        {[]factoryd.ContainerState{{Name: "clone", State: "terminated", Reason: "Completed"}, {Name: "agent", State: "running"}, {Name: "side", State: "waiting", Reason: "CrashLoopBackOff", ExitCode: 1}}, "  0"},
+		"exit 1":             {[]kube.ContainerState{{Name: "clone", State: "terminated", Reason: "Completed"}, {Name: "agent", State: "terminated", Reason: "Error", ExitCode: 1}}, "agent Error 1"},
+		"killed with exit 0": {[]kube.ContainerState{{Name: "agent", State: "terminated", Reason: "OOMKilled"}}, "agent OOMKilled 0"},
+		"exit 2, Completed":  {[]kube.ContainerState{{Name: "agent", State: "terminated", Reason: "Completed", ExitCode: 2}}, "agent Completed 2"},
+		"none failed":        {[]kube.ContainerState{{Name: "clone", State: "terminated", Reason: "Completed"}, {Name: "agent", State: "running"}, {Name: "side", State: "waiting", Reason: "CrashLoopBackOff", ExitCode: 1}}, "  0"},
 	} {
-		r := factoryd.Classify(factoryd.DeathFacts{Pod: factoryd.PodDiagnosis{Containers: c.containers}})
+		r := kube.Classify(kube.DeathFacts{Pod: kube.PodDiagnosis{Containers: c.containers}})
 		if got := fmt.Sprintf("%s %s %d", r.Container, r.Reason, r.ExitCode); got != c.want {
 			t.Errorf("%s: %q, want %q", name, got, c.want)
 		}

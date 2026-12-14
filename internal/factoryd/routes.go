@@ -1,6 +1,10 @@
 package factoryd
 
-import "net/http"
+import (
+	"net/http"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
+)
 
 // Bearer names the token a route demands before its handler runs.
 type Bearer int
@@ -24,7 +28,7 @@ type Route struct {
 // Routes are every part's routes: each part lists its own, and this only
 // joins the lists. store holds the reads the routes serve, kube reads the
 // cluster's deployments, and op answers the sessions' looks and digests.
-func Routes(r *Runner, store *PGStore, kube *InClusterKube, op *OperatorModel) []Route {
+func Routes(r *Runner, store *PGStore, kube *kube.InClusterKube, op *OperatorModel) []Route {
 	var all []Route
 	all = append(all, r.flow.routes()...)
 	all = append(all, r.session.routes(store)...)

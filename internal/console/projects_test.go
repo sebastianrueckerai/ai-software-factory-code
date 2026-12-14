@@ -23,6 +23,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -149,26 +150,26 @@ func TestProjectsShowEachEnvironmentsDeployState(t *testing.T) {
 		factory("waiting", false, factoryd.Environment{Namespace: "waiting-staging", Path: "deploy/staging"}),
 	}
 	type ready struct {
-		s   factoryd.FluxState
+		s   kube.FluxState
 		err error
 	}
 	flux := map[string]ready{
-		"demo-staging/demo-app": {factoryd.FluxState{Ready: "True", Message: "Applied revision: deploy@sha1:5f6d735b077a3bd077e556109d5651d4abfb8456",
+		"demo-staging/demo-app": {kube.FluxState{Ready: "True", Message: "Applied revision: deploy@sha1:5f6d735b077a3bd077e556109d5651d4abfb8456",
 			Applied: "deploy@sha1:5f6d735b077a3bd077e556109d5651d4abfb8456"}, nil},
-		"demo-prod/demo-app": {factoryd.FluxState{Ready: "False",
+		"demo-prod/demo-app": {kube.FluxState{Ready: "False",
 			Message: "kustomization path not found: stat /tmp/kustomization-103304189/deploy/prod: no such file or directory"}, nil},
-		"broken-staging/broken": {factoryd.FluxState{Ready: "False", Message: "Deployment/broken-staging/app dry-run failed: no matches for kind Thing",
+		"broken-staging/broken": {kube.FluxState{Ready: "False", Message: "Deployment/broken-staging/app dry-run failed: no matches for kind Thing",
 			Applied: "deploy@sha1:5f6d735b077a3bd077e556109d5651d4abfb8456"}, nil},
 		"broken-prod/broken":   {},
 		"broken-new/broken":    {err: kernel.ErrNotFound},
-		"broken-locked/broken": {err: factoryd.ErrForbidden},
-		"broken-gone/broken": {factoryd.FluxState{Ready: "False", Message: "kustomization path not found: stat /tmp/kustomization-103304189/deploy/gone: no such file or directory",
+		"broken-locked/broken": {err: kube.ErrForbidden},
+		"broken-gone/broken": {kube.FluxState{Ready: "False", Message: "kustomization path not found: stat /tmp/kustomization-103304189/deploy/gone: no such file or directory",
 			Applied: "deploy@sha1:5f6d735b077a3bd077e556109d5651d4abfb8456"}, nil},
-		"broken-first/broken": {factoryd.FluxState{Ready: "False", Message: "Deployment/broken-first/app dry-run failed: no matches for kind Thing"}, nil},
+		"broken-first/broken": {kube.FluxState{Ready: "False", Message: "Deployment/broken-first/app dry-run failed: no matches for kind Thing"}, nil},
 	}
 	var mu sync.Mutex
 	var read []string
-	r.c.cfg.Kustomization = func(_ context.Context, namespace, name string) (factoryd.FluxState, error) {
+	r.c.cfg.Kustomization = func(_ context.Context, namespace, name string) (kube.FluxState, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		read = append(read, namespace+"/"+name)
@@ -243,7 +244,7 @@ func TestProjectsReadTheKustomizationsAtOnce(t *testing.T) {
 	all := make(chan struct{})
 	var mu sync.Mutex
 	started, inFlight, most := 0, 0, 0
-	r.c.cfg.Kustomization = func(context.Context, string, string) (factoryd.FluxState, error) {
+	r.c.cfg.Kustomization = func(context.Context, string, string) (kube.FluxState, error) {
 		mu.Lock()
 		started, inFlight = started+1, inFlight+1
 		most = max(most, inFlight)
@@ -258,7 +259,7 @@ func TestProjectsReadTheKustomizationsAtOnce(t *testing.T) {
 		mu.Lock()
 		inFlight--
 		mu.Unlock()
-		return factoryd.FluxState{Ready: "True"}, nil
+		return kube.FluxState{Ready: "True"}, nil
 	}
 	rec := r.do(httptest.NewRequest(http.MethodGet, "/settings?project=wide", nil), ck)
 	if rec.Code != http.StatusOK {
