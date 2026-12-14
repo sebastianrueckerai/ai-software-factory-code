@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -77,9 +78,9 @@ func TestAPlansFailedLeafIsACaseAtTheHumanUntilRetryOrClose(t *testing.T) {
 			w := x.world
 			w.f.Issue(repo, 1).Labels = append(w.f.Issue(repo, 1).Labels, "plan", "state/done")
 			w.f.Issue(repo, 5).Labels = append(w.f.Issue(repo, 5).Labels, "agent", "state/failed")
-			w.create(factoryd.Task{ID: "p", Kind: "agent", Track: policy.TrackPlan, Source: "webhook", Repository: repo,
+			w.create(kernel.Task{ID: "p", Kind: "agent", Track: policy.TrackPlan, Source: "webhook", Repository: repo,
 				IssueNumber: 1, Status: "done", BudgetEUR: 5})
-			w.create(factoryd.Task{ID: "c", Kind: "agent", Track: policy.TrackDirect, Source: factoryd.SourcePlan, Parent: "p",
+			w.create(kernel.Task{ID: "c", Kind: "agent", Track: policy.TrackDirect, Source: factoryd.SourcePlan, Parent: "p",
 				Repository: repo, PlanKey: "links-api", IssueNumber: 5, Status: "failed",
 				Objective: "Mind the links api\n\nIts card failed before it started."})
 			if _, err := w.pg.AddPlanRevision(ctx, "p", json.RawMessage(`{"outline":["the next part"],"cards":[{"key":"links-api","role":"feature"}]}`), "sha-1"); err != nil {

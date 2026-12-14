@@ -25,6 +25,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 )
@@ -343,8 +344,8 @@ func agentDocResearch(ctx context.Context, op *factoryd.OperatorModel, v policy.
 
 // agentDocProject is the fixture project: a coder project the human
 // writes, with a namespace its tools may read.
-func agentDocProject() factoryd.Project {
-	return factoryd.Project{Name: agentDocName, Repository: agentDocRepo, Agents: policy.AgentsCoder,
+func agentDocProject() kernel.Project {
+	return kernel.Project{Name: agentDocName, Repository: agentDocRepo, Agents: policy.AgentsCoder,
 		Objects: policy.ObjectsSeed, File: true, Namespaces: []string{"fixture-ns"}}
 }
 
@@ -450,8 +451,8 @@ func (s *agentDocChat) ChatIntake(context.Context, string) (factoryd.IntakeRow, 
 	return factoryd.IntakeRow{}, false, nil
 }
 
-func (s *agentDocChat) EnsureChatTask(context.Context, string, string, float64, time.Time) (factoryd.Task, error) {
-	return factoryd.Task{ID: agentDocTask, Kind: factoryd.KindChat, Status: "running"}, nil
+func (s *agentDocChat) EnsureChatTask(context.Context, string, string, float64, time.Time) (kernel.Task, error) {
+	return kernel.Task{ID: agentDocTask, Kind: factoryd.KindChat, Status: "running"}, nil
 }
 
 func (s *agentDocChat) AddChatMessage(_ context.Context, _ string, _ string, m factoryd.ChatMessage) (int64, error) {
@@ -530,14 +531,14 @@ func (p agentDocPolicies) CurrentPolicy(context.Context) (policy.Version, bool, 
 
 type agentDocProjects struct{}
 
-func (agentDocProjects) Projects(context.Context) ([]factoryd.Project, error) {
-	return []factoryd.Project{agentDocProject()}, nil
+func (agentDocProjects) Projects(context.Context) ([]kernel.Project, error) {
+	return []kernel.Project{agentDocProject()}, nil
 }
 
 type agentDocTasks struct{ Tasks }
 
-func (agentDocTasks) Task(context.Context, string) (factoryd.Task, bool, error) {
-	return factoryd.Task{}, false, nil
+func (agentDocTasks) Task(context.Context, string) (kernel.Task, bool, error) {
+	return kernel.Task{}, false, nil
 }
 
 func (agentDocTasks) BoardTasks(context.Context, string) ([]factoryd.BoardTask, error) {
@@ -550,7 +551,7 @@ func (agentDocTasks) FinishedTasks(context.Context, factoryd.FinishedQuery) ([]f
 
 type agentDocEvents struct{ Events }
 
-func (agentDocEvents) NewestTaskEvents(context.Context, []string) (map[string]factoryd.Event, error) {
+func (agentDocEvents) NewestTaskEvents(context.Context, []string) (map[string]kernel.Event, error) {
 	return nil, nil
 }
 

@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
@@ -82,8 +83,8 @@ type grRig struct {
 	wf      *grWorkflows
 	metrics *telemetry.Metrics
 	reader  func(name string) map[string]float64
-	plan    factoryd.Task
-	cards   []factoryd.Task
+	plan    kernel.Task
+	cards   []kernel.Task
 	// planIssue is the number of the plan's issue.
 	planIssue int64
 	// base is the head of main before any card merged.
@@ -146,7 +147,7 @@ func newGrRigOn(t *testing.T, wrap func(*factoryd.PGStore) factoryd.Store) *grRi
 	g.r = r
 	g.base = g.f.Branch(grRepo, "main")
 	g.planIssue = g.f.AddIssue(grRepo, g.f.BotUser, "the link API", "plan body").Number
-	g.plan = factoryd.Task{ID: "p", Kind: "agent", Track: policy.TrackPlan, Source: "webhook", Repository: grRepo, IssueNumber: g.planIssue, Status: "running", PlanName: "link API", RiskClass: "standard", BudgetEUR: 1, Objective: "o"}
+	g.plan = kernel.Task{ID: "p", Kind: "agent", Track: policy.TrackPlan, Source: "webhook", Repository: grRepo, IssueNumber: g.planIssue, Status: "running", PlanName: "link API", RiskClass: "standard", BudgetEUR: 1, Objective: "o"}
 	if err := g.s.CreateTask(context.Background(), g.plan); err != nil {
 		t.Fatal(err)
 	}
@@ -158,14 +159,14 @@ func newGrRigOn(t *testing.T, wrap func(*factoryd.PGStore) factoryd.Store) *grRi
 
 // card merges a pull request that writes text to file on main and files the
 // done plan card id that it merged, the pull request its issue.
-func (g *grRig) card(id, file, text string) factoryd.Task {
+func (g *grRig) card(id, file, text string) kernel.Task {
 	g.t.Helper()
 	n := grMerge(g.t, g.f, g.c, grRepo, id, map[string]string{file: text})
 	pr, err := g.c.PullRequestState(context.Background(), "sf", "repo", n)
 	if err != nil {
 		g.t.Fatal(err)
 	}
-	c := factoryd.Task{ID: id, Kind: "agent", Track: policy.TrackDirect, Source: factoryd.SourcePlan, Parent: "p", Repository: grRepo, Status: "queued",
+	c := kernel.Task{ID: id, Kind: "agent", Track: policy.TrackDirect, Source: factoryd.SourcePlan, Parent: "p", Repository: grRepo, Status: "queued",
 		IssueNumber: n, PRNumber: n, MergeCommit: pr.MergeCommit, RiskClass: "standard", BudgetEUR: 1, Objective: "o"}
 	if err := g.s.CreateTask(context.Background(), c); err != nil {
 		g.t.Fatal(err)
@@ -185,7 +186,7 @@ func (g *grRig) history(xFile, xText string) {
 	g.card("c1", "a.go", "package a\n\nfunc A() int { return 1 }\n")
 	g.card("x", xFile, xText)
 	g.card("c2", "a.go", "package a\n\nfunc A() int { return 2 }\n")
-	g.cards = []factoryd.Task{g.cards[0], g.cards[2]}
+	g.cards = []kernel.Task{g.cards[0], g.cards[2]}
 }
 
 func (g *grRig) revert() (string, error) {
@@ -203,7 +204,7 @@ func (g *grRig) pause() (factoryd.QueuePause, bool) {
 	return p, ok
 }
 
-func (g *grRig) task(id string) factoryd.Task {
+func (g *grRig) task(id string) kernel.Task {
 	g.t.Helper()
 	t, ok, err := g.s.Task(context.Background(), id)
 	if err != nil || !ok {
@@ -266,10 +267,10 @@ type grReadFailing struct {
 	fail  func(n int) bool
 }
 
-func (s *grReadFailing) Task(ctx context.Context, id string) (factoryd.Task, bool, error) {
+func (s *grReadFailing) Task(ctx context.Context, id string) (kernel.Task, bool, error) {
 	s.reads++
 	if s.fail(s.reads) {
-		return factoryd.Task{}, false, errors.New("the database is gone")
+		return kernel.Task{}, false, errors.New("the database is gone")
 	}
 	return s.PGStore.Task(ctx, id)
 }

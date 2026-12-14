@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 // rtDeploys puts the factory's three Deployments in the cluster running the
@@ -102,7 +103,7 @@ func TestAFailedRollWaitsOutItsBackoff(t *testing.T) {
 func TestARetriedCommitIsLiveOnlyOnceTheDeploymentsRunItsPins(t *testing.T) {
 	w := newRtWorld(t)
 	sha, pins := w.rtFailedRoll()
-	w.f.Commit(rtCode, "main", "roll "+factoryd.ShortSHA(sha)+": by hand\n\nMain CI's push run 99 published", rtManifests(pins, sha))
+	w.f.Commit(rtCode, "main", "roll "+textutil.ShortSHA(sha)+": by hand\n\nMain CI's push run 99 published", rtManifests(pins, sha))
 	w.rtDeploys(w.pins, false)
 	w.polls(3)
 	if r, _ := w.request(sha); r.State != factoryd.RollFailed {

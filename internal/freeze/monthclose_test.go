@@ -9,6 +9,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // lastMonth rewrites the alert of card fp to name the month before this one, as the earlier
@@ -21,13 +22,13 @@ func (r *monthRig) lastMonth(fp string) string {
 }
 
 // closeComments are the bodies of the comments on the cap card's issue.
-func (r *monthRig) closeComments(c factoryd.Task) []string {
+func (r *monthRig) closeComments(c kernel.Task) []string {
 	return comments(r.f, capRepo, c.IssueNumber)
 }
 
 // withdrawn is the one question_withdrawn row of card id, with its reason and moments, and the
 // case it names, which the row's reason withdrew.
-func (r *monthRig) withdrawn(id, reason string, said factoryd.Moments) {
+func (r *monthRig) withdrawn(id, reason string, said kernel.Moments) {
 	r.t.Helper()
 	rows := events(r.t, r.s, id, factoryd.EventQuestionWithdrawn)
 	if len(rows) != 1 {
@@ -201,7 +202,7 @@ func TestEachWayACapCardClosesWithdrawsItsAskWithTheReason(t *testing.T) {
 		name   string
 		act    func(r *monthRig)
 		reason func(r *monthRig) string
-		said   factoryd.Moments
+		said   kernel.Moments
 	}{
 		{"a raise", func(r *monthRig) { r.version(5, 600, time.Now().Add(-time.Minute)) },
 			func(*monthRig) string {
@@ -210,7 +211,7 @@ func TestEachWayACapCardClosesWithdrawsItsAskWithTheReason(t *testing.T) {
 		{"a reset", func(r *monthRig) { r.reset("sebastian", resetAt) },
 			func(*monthRig) string {
 				return "sebastian reset the month's count at " + resetAt.Format("15:04") + " UTC, so the cap card closes"
-			}, factoryd.Moments{{At: resetAt, Layout: factoryd.LayoutClock}}},
+			}, kernel.Moments{{At: resetAt, Layout: kernel.LayoutClock}}},
 		{"the month's turn", func(r *monthRig) { r.lastMonth(r.month + "/100/544") },
 			func(r *monthRig) string {
 				return "the UTC month " + r.start.AddDate(0, -1, 0).Format("2006-01") + " ended, so the cap card closes"

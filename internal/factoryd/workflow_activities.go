@@ -215,28 +215,28 @@ func forgejoTerminal(err error) bool {
 
 // docRepo is the document repository of task t's project under the
 // pinned policy version (chat.doc_repo); the zero Repo when it has none.
-func (r *flow) docRepo(ctx context.Context, t Task, pin int64) (Repo, error) {
+func (r *flow) docRepo(ctx context.Context, t kernel.Task, pin int64) (kernel.Repo, error) {
 	v, err := r.pinnedVersion(ctx, pin)
 	if err != nil {
-		return Repo{}, err
+		return kernel.Repo{}, err
 	}
 	return docsOf(v.Tree, t.Repository)
 }
 
 // docsOf is the document repository of repository's project under v
 // (chat.doc_repo); the zero Repo when it has none.
-func docsOf(v policy.Tree, repository string) (Repo, error) {
+func docsOf(v policy.Tree, repository string) (kernel.Repo, error) {
 	name, project, ok := v.ProjectOf(repository)
 	if !ok {
-		return Repo{}, nil
+		return kernel.Repo{}, nil
 	}
 	doc := v.Document.ChatOf(project).DocRepo
 	if doc == "" {
-		return Repo{}, nil
+		return kernel.Repo{}, nil
 	}
-	repo, err := SplitRepo(doc)
+	repo, err := kernel.SplitRepo(doc)
 	if err != nil {
-		return Repo{}, fmt.Errorf("project %s chat.doc_repo: %w", name, err)
+		return kernel.Repo{}, fmt.Errorf("project %s chat.doc_repo: %w", name, err)
 	}
 	return repo, nil
 }
@@ -245,7 +245,7 @@ func docsOf(v policy.Tree, repository string) (Repo, error) {
 // retry), through the filing door: old's title, why line and summary over
 // t's text. No writer corrects them now, so a brief that fails files
 // marked unchecked.
-func admitCarry(t *Task, old Task) error {
+func admitCarry(t *kernel.Task, old kernel.Task) error {
 	_, body, _ := strings.Cut(t.Objective, "\n\n")
 	return admit(t, BriefText{Title: CardTitle(*t), Why: old.Why, Summary: old.Summary, Body: body}, nil, BriefTries)
 }
@@ -254,7 +254,7 @@ func admitCarry(t *Task, old Task) error {
 // cards under tree, reading as f's bot, and asking facts of the text it
 // checks on task taskID's account.
 func botRefsOf(ctx context.Context, f *Forgejo, tree policy.Tree, repository string, facts TextFacts, taskID string) (*botRefs, error) {
-	repo, err := SplitRepo(repository)
+	repo, err := kernel.SplitRepo(repository)
 	if err != nil {
 		return nil, err
 	}
@@ -267,21 +267,21 @@ func botRefsOf(ctx context.Context, f *Forgejo, tree policy.Tree, repository str
 
 // botRefs is botRefsOf for card t's brief, whose text the runner's label
 // steps read.
-func (r *flow) botRefs(ctx context.Context, tree policy.Tree, t Task) (*botRefs, error) {
+func (r *flow) botRefs(ctx context.Context, tree policy.Tree, t kernel.Task) (*botRefs, error) {
 	return botRefsOf(ctx, r.forgejo, tree, t.Repository, taskFacts{r, t}, t.ID)
 }
 
-func (r *runnerBase) task(ctx context.Context, id string) (Task, Repo, error) {
+func (r *runnerBase) task(ctx context.Context, id string) (kernel.Task, kernel.Repo, error) {
 	t, ok, err := r.store.Task(ctx, id)
 	if err != nil {
-		return Task{}, Repo{}, err
+		return kernel.Task{}, kernel.Repo{}, err
 	}
 	if !ok {
-		return Task{}, Repo{}, terminalError("task %s not found", id)
+		return kernel.Task{}, kernel.Repo{}, terminalError("task %s not found", id)
 	}
-	repo, err := SplitRepo(t.Repository)
+	repo, err := kernel.SplitRepo(t.Repository)
 	if err != nil {
-		return Task{}, Repo{}, terminalError("%v", err)
+		return kernel.Task{}, kernel.Repo{}, terminalError("%v", err)
 	}
 	return t, repo, nil
 }
@@ -294,7 +294,7 @@ func (r *flow) EnsureIssue(ctx context.Context, taskID string) error {
 		return err
 	}
 	// a report task comments on its parent's issue
-	if t.IssueNumber == 0 && !t.Report() {
+	if t.IssueNumber == 0 && !IsReport(t) {
 		return terminalError("task %s has no linked issue", taskID)
 	}
 	return r.timeline.Append(ctx, taskID, "intake", map[string]any{"source": t.Source, "issue": t.IssueNumber, "started": rfc3339(t.CreatedAt)})
@@ -418,10 +418,10 @@ func (h *heartbeat) snapshot() sessionProgress {
 // ReadUsage reads the caps the task's row holds: the answer wake reloads
 // them, so a raise an answer made while the card waited (an extend)
 // is not overwritten by the usage snapshot the last session recorded.
-func (r *flow) ReadUsage(ctx context.Context, taskID string) (TaskUsage, error) {
+func (r *flow) ReadUsage(ctx context.Context, taskID string) (kernel.TaskUsage, error) {
 	t, _, err := r.store.Task(ctx, taskID)
 	if err != nil {
-		return TaskUsage{}, err
+		return kernel.TaskUsage{}, err
 	}
 	return t.Usage, nil
 }
@@ -448,7 +448,7 @@ const successorFindings = "Findings so far:"
 // findings so far (findings, "\n- " lines), the pull request pr it
 // carries, old's budget, and with onBranch the line that it
 // starts from old's work on its branch (workLine), masked by mask.
-func SuccessorObjective(old Task, findings string, pr int64, onBranch bool, mask func(string) string) string {
+func SuccessorObjective(old kernel.Task, findings string, pr int64, onBranch bool, mask func(string) string) string {
 	var lines []string
 	if findings != "" {
 		lines = append(lines, successorFindings+findings)
@@ -504,11 +504,11 @@ func (r *flow) Successor(ctx context.Context, in SuccessorInput) (string, error)
 		if !ok {
 			return "", errNoTrack(p)
 		}
-		head, err := r.ContinueBranch(ctx, old, Task{ID: SuccessorID(old.ID)})
+		head, err := r.ContinueBranch(ctx, old, kernel.Task{ID: SuccessorID(old.ID)})
 		if err != nil && !errors.Is(err, ErrNoBranch) {
 			return "", err
 		}
-		if t, err = fileEntry(p, Task{ID: SuccessorID(old.ID), Priority: old.Priority, RiskClass: old.RiskClass,
+		if t, err = fileEntry(p, kernel.Task{ID: SuccessorID(old.ID), Priority: old.Priority, RiskClass: old.RiskClass,
 			BudgetEUR: old.BudgetEUR, Objective: SuccessorObjective(old, in.Findings, pr, head != "", func(s string) string { return r.untrusted(old, s) }),
 			Repository: old.Repository, Source: SourceSuccessor, Parent: old.Parent, PlanKey: old.PlanKey, PlanRevision: old.PlanRevision, Rung: old.Rung,
 			Image: old.Image, Author: old.Author, AuthorWriter: old.AuthorWriter, CarryPR: pr, ToolImage: old.ToolImage}); err != nil {
@@ -567,7 +567,7 @@ func (r *flow) Successor(ctx context.Context, in SuccessorInput) (string, error)
 // decided that answer (personAnswered). The audit's draw and the refunds
 // are the factory's own, and a writer's change request at a cap counts in
 // RecordGrant.
-func (r *flow) RecordUsage(ctx context.Context, taskID string, u TaskUsage) error {
+func (r *flow) RecordUsage(ctx context.Context, taskID string, u kernel.TaskUsage) error {
 	t, _, err := r.store.Task(ctx, taskID)
 	if err != nil {
 		return err
@@ -593,14 +593,14 @@ func (r *flow) personAnswered(ctx context.Context, id string) bool {
 		log.Printf("task %s: the answer behind its time grant: %v", id, err)
 		return false
 	}
-	i := slices.IndexFunc(events, func(e Event) bool { return e.Kind == EventQuestionAnswered || e.Kind == EventSessionGranted })
+	i := slices.IndexFunc(events, func(e kernel.Event) bool { return e.Kind == EventQuestionAnswered || e.Kind == EventSessionGranted })
 	return i >= 0 && isPerson(eventActor(events[i]))
 }
 
 // eventActor is who acted in row e: the console writes the project
 // agent's own decision in a human's turn or a wake under that human's
 // login with decider agent, and that row's actor is the chat user.
-func eventActor(e Event) string {
+func eventActor(e kernel.Event) string {
 	if e.Detail["decider"] == "agent" {
 		return ChatUser
 	}
@@ -803,7 +803,7 @@ func (r *flow) Funding(ctx context.Context, taskID, model string) (Funding, erro
 	}
 	// the first line is the card's question row (escalationQuestion), cut
 	// at 300 characters: it carries the actions, the state follows
-	return Funding{Why: fmt.Sprintf("%s: %s\n%s, and %s needs %s EUR (%s). %s.", opens, act, state, n.call, textutil.EUR(need), n.measure, capitalize(n.then)), Decision: decision}, nil
+	return Funding{Why: fmt.Sprintf("%s: %s\n%s, and %s needs %s EUR (%s). %s.", opens, act, state, n.call, textutil.EUR(need), n.measure, textutil.Capitalize(n.then)), Decision: decision}, nil
 }
 
 // attemptNeed is what an attempt of card t on model needs free to start,
@@ -822,13 +822,13 @@ type attemptNeed struct {
 
 // capsRequest is card t's request under v's caps: the factory's day and
 // month caps and its project's month cap, as the gateway admits its calls.
-func capsRequest(v policy.Version, t Task) policy.HoldRequest {
+func capsRequest(v policy.Version, t kernel.Task) policy.HoldRequest {
 	project, projectEUR := v.ProjectCap(t.Repository)
 	return policy.HoldRequest{TaskID: t.ID, DayEUR: v.Document.Budget.DayEUR, MonthEUR: v.Document.Budget.MonthEUR, Project: project, ProjectEUR: projectEUR}
 }
 
 // needOf reads card t's attemptNeed on model under version v.
-func (r *flow) needOf(ctx context.Context, v policy.Version, t Task, model string, opening bool) (attemptNeed, error) {
+func (r *flow) needOf(ctx context.Context, v policy.Version, t kernel.Task, model string, opening bool) (attemptNeed, error) {
 	alias := aliasOf(model)
 	price, err := r.price(ctx, alias)
 	if err != nil {
@@ -911,9 +911,9 @@ type CapCheck struct {
 // it, and Moments are the instants Why names.
 type CapResumed struct {
 	Resume  bool
-	Settles time.Time `json:",omitzero"`
-	Why     string    `json:",omitempty"`
-	Moments Moments   `json:",omitempty"`
+	Settles time.Time      `json:",omitzero"`
+	Why     string         `json:",omitempty"`
+	Moments kernel.Moments `json:",omitempty"`
 }
 
 // CapResume is capLift's verdict on a wait on a cap. An end is on the
@@ -945,7 +945,7 @@ func (r *flow) capLift(ctx context.Context, in CapCheck) (CapResumed, error) {
 		return CapResumed{}, terminalError("no cap is named %q", in.Decision)
 	}
 	why := "the UTC " + o.period + " turned"
-	var said Moments
+	var said kernel.Moments
 	if !in.Turned {
 		if r.cfg.Prices == nil {
 			return CapResumed{}, nil
@@ -1059,7 +1059,7 @@ func (r *flow) RunSession(ctx context.Context, in SessionInput) (SessionResult, 
 		return SessionResult{}, terminalError("card %s verifies a pull request the factory opened, and no session works on it: its checks and gates decide it", t.ID)
 	}
 	info := activity.GetInfo(ctx)
-	s := sessionSpec{id: newID("s-"), owner: r.ownerID(), activity: info.WorkflowExecution.RunID + "/" + info.ActivityID, parent: in.ParentSessionID, parentStop: in.ParentStop, parentOutcome: in.ParentOutcome, parentTrip: in.ParentTrip, parentDeadEnd: in.ParentDeadEnd,
+	s := sessionSpec{id: kernel.NewID("s-"), owner: r.ownerID(), activity: info.WorkflowExecution.RunID + "/" + info.ActivityID, parent: in.ParentSessionID, parentStop: in.ParentStop, parentOutcome: in.ParentOutcome, parentTrip: in.ParentTrip, parentDeadEnd: in.ParentDeadEnd,
 		findings: in.Findings, answers: in.Answers, posterInfo: in.PosterInfo, model: in.Model, repo: repo, attempt: in.Attempt, checkInAsk: in.CheckInAsk,
 		lastGates: in.LastGates, handover: in.Handover, holdStop: in.HoldStop, close: in.Close}
 	v, err := r.pinnedVersion(ctx, in.PolicyVersion)
@@ -1092,7 +1092,7 @@ func (r *flow) RunSession(ctx context.Context, in SessionInput) (SessionResult, 
 		return SessionResult{}, named("plan card", err)
 	case planned:
 		s.cardRole, s.directories = pc.Role, pc.Directories
-	case t.PlanCard():
+	case IsPlanCard(t):
 		s.cardRole = RoleFeature
 	}
 	s.step = "coding"
@@ -1124,7 +1124,7 @@ func (r *flow) RunSession(ctx context.Context, in SessionInput) (SessionResult, 
 	// a plan card's first session, its successor's too, pins the revision
 	// it runs against (piece 10); the merge refuses a card the plan has
 	// since passed
-	if t.PlanCard() && t.PlanRevision == 0 {
+	if IsPlanCard(t) && t.PlanRevision == 0 {
 		rev, ok, err := r.store.PlanRevision(ctx, t.Parent, 0)
 		if err != nil {
 			return SessionResult{}, named("plan revision", err)
@@ -1136,7 +1136,7 @@ func (r *flow) RunSession(ctx context.Context, in SessionInput) (SessionResult, 
 			t.PlanRevision = rev.Revision
 		}
 	}
-	if !planned && t.Standing() == harness.StandingWriter {
+	if !planned && AuthorStanding(t) == harness.StandingWriter {
 		_, body, _ := strings.Cut(t.Objective, "\n\n")
 		s.directories = CardOf(body).Directories
 	}
@@ -1150,7 +1150,7 @@ func (r *flow) RunSession(ctx context.Context, in SessionInput) (SessionResult, 
 	}
 	// a plan's work its first revert took off main is on its salvage
 	// branch, which a card that lands it again applies from
-	if t.PlanCard() {
+	if IsPlanCard(t) {
 		pair, err := r.salvagePair(ctx, repo, t.Parent)
 		if err != nil {
 			return SessionResult{}, named("salvage branch", err)
@@ -1529,7 +1529,7 @@ func (r *flow) LimitResume(ctx context.Context, taskID, model string) (bool, err
 // existing stamp, the fork point the first stamp recorded, instead of
 // re-reading main's head: a main that moved during the session must not
 // re-stamp a base the branch was not cut from.
-func (r *flow) startRef(ctx context.Context, t *Task, repo Repo, given string) (string, error) {
+func (r *flow) startRef(ctx context.Context, t *kernel.Task, repo kernel.Repo, given string) (string, error) {
 	fork := r.forgejo.Fork(repo)
 	head, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, taskBranch(*t))
 	switch {
@@ -1562,7 +1562,7 @@ func (r *flow) startRef(ctx context.Context, t *Task, repo Repo, given string) (
 // result reads the push from the branch, and no interim push replaces it,
 // since none descends from it. A head from another history is no push of
 // this session: the start stays the pod's, and nothing landed.
-func (r *flow) reattachStart(ctx context.Context, t Task, repo Repo, l LiveSession) (string, *wipTip, error) {
+func (r *flow) reattachStart(ctx context.Context, t kernel.Task, repo kernel.Repo, l LiveSession) (string, *wipTip, error) {
 	env, err := r.kube.PodEnv(ctx, l.Namespace, l.Pod, workerContainer)
 	if err != nil {
 		return "", nil, err
@@ -1604,7 +1604,7 @@ const maxWipWalk = 32
 // committer is wipEmail), and its first parent. The one predicate every
 // path asks of a head: an interim commit is never judged, approved, opened
 // as a pull request or merged as finished work.
-func (r *flow) wipCommit(ctx context.Context, repo Repo, sha string) (wip bool, parent string, err error) {
+func (r *flow) wipCommit(ctx context.Context, repo kernel.Repo, sha string) (wip bool, parent string, err error) {
 	return r.wipCommitIn(ctx, r.forgejo.Fork(repo), sha)
 }
 
@@ -1612,11 +1612,11 @@ func (r *flow) wipCommit(ctx context.Context, repo Repo, sha string) (wip bool, 
 // base repository repo: Forgejo keeps the head there (refs/pull/N/head)
 // wherever the branch lives, and the fork that holds it may be one
 // factoryd's token cannot read, factory-projects' for a template update.
-func (r *flow) wipCommitOfPR(ctx context.Context, repo Repo, sha string) (wip bool, parent string, err error) {
+func (r *flow) wipCommitOfPR(ctx context.Context, repo kernel.Repo, sha string) (wip bool, parent string, err error) {
 	return r.wipCommitIn(ctx, repo, sha)
 }
 
-func (r *flow) wipCommitIn(ctx context.Context, holder Repo, sha string) (wip bool, parent string, err error) {
+func (r *flow) wipCommitIn(ctx context.Context, holder kernel.Repo, sha string) (wip bool, parent string, err error) {
 	email, parent, err := r.forgejo.CommitCommitter(ctx, holder.Owner, holder.Name, sha)
 	return email == wipEmail, parent, err
 }
@@ -1624,7 +1624,7 @@ func (r *flow) wipCommitIn(ctx context.Context, holder Repo, sha string) (wip bo
 // refuseWip is the refusal of a gate asked to judge, approve or merge an
 // interim commit, read on holder: the base repository for a pull request's
 // head (wipCommitOfPR), the agent's fork before the pull request opens.
-func (r *flow) refuseWip(ctx context.Context, holder Repo, sha string) error {
+func (r *flow) refuseWip(ctx context.Context, holder kernel.Repo, sha string) error {
 	if sha == "" {
 		return nil
 	}
@@ -1641,7 +1641,7 @@ func (r *flow) refuseWip(ctx context.Context, holder Repo, sha string) error {
 // says the interim commits stacked on it lead down to the card's base
 // without a session's push between, so no push credit is lost. A walk past
 // maxWipWalk commits counts as a push.
-func (r *flow) interimStart(ctx context.Context, repo Repo, start, base string) (wip, interim bool, err error) {
+func (r *flow) interimStart(ctx context.Context, repo kernel.Repo, start, base string) (wip, interim bool, err error) {
 	head := start
 	for i := 0; i < maxWipWalk && head != base && head != ""; i++ {
 		isWip, parent, err := r.wipCommit(ctx, repo, head)
@@ -1779,7 +1779,7 @@ func sessionResult(s sessionSpec, out sessionOutcome) (res SessionResult) {
 		res.Summary = out.noResult
 	}
 	if out.overHold != nil {
-		res.Summary = andSentence(res.Summary, capitalize(out.overHold.state()))
+		res.Summary = andSentence(res.Summary, textutil.Capitalize(out.overHold.state()))
 	}
 	res.Commit = cmp.Or(out.commit, out.wip)
 	if out.result != nil && out.result.Success && out.commit == "" && out.wip != "" && out.wip != s.startRef {
@@ -2011,7 +2011,7 @@ func (r *flow) newestInfoRequest(ctx context.Context, taskID string) (*IntakeEve
 // ask row opens the agent_request_info case at the human, whose answer
 // posts the human's words on the issue, where the wait reads them. A case
 // whose face is a's comment asked it already.
-func (r *flow) askRequest(ctx context.Context, t Task, a IntakeEvent) error {
+func (r *flow) askRequest(ctx context.Context, t kernel.Task, a IntakeEvent) error {
 	cases, err := r.store.CasesOf(ctx, t.ID)
 	if err != nil {
 		return err
@@ -2031,7 +2031,7 @@ func (r *flow) askRequest(ctx context.Context, t Task, a IntakeEvent) error {
 // named, the agent's request in a code block (a mention the agent wrote
 // rings no bell), or factoryd's own thin-issue request first, and every
 // notified user mentioned once.
-func infoRequestComment(t Task, reason string, notify []string) string {
+func infoRequestComment(t kernel.Task, reason string, notify []string) string {
 	var mentions []string
 	for _, u := range append([]string{t.Author}, notify...) {
 		if m := "@" + u; u != "" && !slices.Contains(mentions, m) {
@@ -2057,7 +2057,7 @@ func (r *flow) CloseNotReproduced(ctx context.Context, taskID string) error {
 	if closed, err := r.forgejo.IssueClosed(ctx, repo.Owner, repo.Name, t.IssueNumber); err != nil || closed {
 		return err
 	}
-	if err := closeIssueAsFactory(ctx, r.store, r.forgejo, t, capitalize(notReproducedClose)+
+	if err := closeIssueAsFactory(ctx, r.store, r.forgejo, t, textutil.Capitalize(notReproducedClose)+
 		". Closing this issue. A new issue with more detail starts a new task."); err != nil {
 		return err
 	}
@@ -2122,14 +2122,14 @@ func (r *flow) ProviderWait(ctx context.Context, taskID string, w ProviderWait) 
 // unless it ends after its merge. A failed card's waits for its retry, and
 // a card with no issue, a held human card that ended before its face, has
 // none to close.
-func finishClosesIssue(t Task, final string, afterMerge bool) bool {
+func finishClosesIssue(t kernel.Task, final string, afterMerge bool) bool {
 	return t.IssueNumber != 0 && (final == "closed" || final == "done" && !afterMerge && t.Track != policy.TrackPlan)
 }
 
 // mergedBefore reports whether a card's events hold its move to merged: a
 // card that ends done after it finishes after its merge.
-func mergedBefore(events []Event) bool {
-	return slices.ContainsFunc(events, func(e Event) bool { return e.Kind == EventTaskStatus && e.Detail["status"] == "merged" })
+func mergedBefore(events []kernel.Event) bool {
+	return slices.ContainsFunc(events, func(e kernel.Event) bool { return e.Kind == EventTaskStatus && e.Detail["status"] == "merged" })
 }
 
 func earliest(a, b time.Time) time.Time {
@@ -2268,7 +2268,7 @@ func (r *flow) CopyUpstreamHeads(ctx context.Context) error {
 	open := map[string]bool{}
 	var errs []error
 	for name, p := range r.cfg.Policy().Tree.Projects {
-		repo, err := SplitRepo(p.Repository)
+		repo, err := kernel.SplitRepo(p.Repository)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("project %s: %w", name, err))
 			continue
@@ -2302,7 +2302,7 @@ func (r *flow) CopyUpstreamHeads(ctx context.Context) error {
 // copyPullRequestHead copies what pr's head adds over its merge base and
 // posts the copy's status. A pull request's head is on its base
 // repository.
-func (r *flow) copyPullRequestHead(ctx context.Context, repo Repo, pr PullRequestRef) error {
+func (r *flow) copyPullRequestHead(ctx context.Context, repo kernel.Repo, pr PullRequestRef) error {
 	findings, copied, err := r.copyUpstreamHead(ctx, repo, repo, pr.MergeBase, pr.HeadSHA)
 	if err != nil || !copied {
 		return err
@@ -2322,7 +2322,7 @@ func (r *flow) copyPullRequestHead(ctx context.Context, repo Repo, pr PullReques
 // upstream-images.txt, or whose files equal its base's, copies nothing
 // (copied false), and one that lacks another of the files gets a finding
 // naming it.
-func (r *flow) copyUpstreamHead(ctx context.Context, repo, holder Repo, base, head string) (findings []string, copied bool, err error) {
+func (r *flow) copyUpstreamHead(ctx context.Context, repo, holder kernel.Repo, base, head string) (findings []string, copied bool, err error) {
 	if base == "" {
 		if base, err = r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, prBase); err != nil {
 			return nil, false, err
@@ -2372,7 +2372,7 @@ func (r *flow) copyUpstreamHead(ctx context.Context, repo, holder Repo, base, he
 // forward carries main's own workflow edits — the head's when it merged
 // the newest main, the merge-base's when main has moved past the main it
 // merged — and only an entry no main ever held is the task's own change.
-func (r *flow) refuseWorkflowDirChange(ctx context.Context, t Task, repo Repo, commit string) error {
+func (r *flow) refuseWorkflowDirChange(ctx context.Context, t kernel.Task, repo kernel.Repo, commit string) error {
 	base := t.SHA
 	mainHead, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, prBase)
 	if err != nil {
@@ -2438,7 +2438,7 @@ const (
 // base, so the base is its merge-base. The chain walk stops at the base —
 // a main older than the task is not the branch's merge — and the fork
 // walk stops at any chain commit it reaches, whose history is main's own.
-func (r *flow) mergeBase(ctx context.Context, repo, fork Repo, commit, base, mainHead string) (string, error) {
+func (r *flow) mergeBase(ctx context.Context, repo, fork kernel.Repo, commit, base, mainHead string) (string, error) {
 	if mainHead == base {
 		return base, nil
 	}
@@ -2510,9 +2510,9 @@ func (r *flow) TaskConfig(ctx context.Context, taskID string, pin int64) (TaskCo
 		tc.PlanShape = plan.Plan
 	}
 	switch track, ok := p.Tracks.Track(t.Track); {
-	case t.Report() && len(t.RequiredCapabilities) == 0:
+	case IsReport(t) && len(t.RequiredCapabilities) == 0:
 		return TaskConfig{}, terminalError("task %s: a report task with no class", t.ID)
-	case t.Report():
+	case IsReport(t):
 		tc.Class = t.RequiredCapabilities[0]
 	case !ok:
 		return TaskConfig{}, terminalError("task %s: process %s has no track %q in configuration version %d", t.ID, name, t.Track, v.ID)
@@ -2540,12 +2540,12 @@ func (r *flow) Reconcile(ctx context.Context, taskID string) (RunState, error) {
 	if err != nil {
 		return RunState{}, err
 	}
-	st := RunState{Status: t.Status, Usage: t.Usage, TrackOpen: t.TrackOpen, Standing: t.Standing(), Report: t.Report(), Stronger: t.Source == SourceScreening,
-		Roll: t.Source == SourceRoll, FactoryPR: factoryPRSources(t.Source), Bump: t.Source == SourceBump, Source: t.Source, PlanCard: t.PlanCard()}
+	st := RunState{Status: t.Status, Usage: t.Usage, TrackOpen: t.TrackOpen, Standing: AuthorStanding(t), Report: IsReport(t), Stronger: t.Source == SourceScreening,
+		Roll: t.Source == SourceRoll, FactoryPR: factoryPRSources(t.Source), Bump: t.Source == SourceBump, Source: t.Source, PlanCard: IsPlanCard(t)}
 	if t.Status == "closing" {
 		st.ClosingFinal, st.ClosingReason = t.ClosingFinal, t.ClosingReason
 	}
-	if Final(t.Status) || t.Kind == "human" {
+	if kernel.Final(t.Status) || t.Kind == "human" {
 		st.Skip = true
 		return st, nil
 	}
@@ -3095,7 +3095,7 @@ func noRunner(cs CombinedStatus) bool {
 // jobExcerptOf is excerptOf for a head's failed checks: the excerpt of a
 // check's job (jobLogBlocks), when its target is a job of an actions run of
 // the task's own repository (statusJob).
-func (r *flow) jobExcerptOf(ctx context.Context, t Task, repo Repo) func(target string) (string, error) {
+func (r *flow) jobExcerptOf(ctx context.Context, t kernel.Task, repo kernel.Repo) func(target string) (string, error) {
 	return func(target string) (string, error) {
 		token, j, err := r.statusJob(ctx, t, repo, target)
 		if err != nil {
@@ -3116,7 +3116,7 @@ func (r *flow) jobExcerptOf(ctx context.Context, t Task, repo Repo) func(target 
 // ("/owner/repo/actions/runs/{number}/jobs/{index}"), and the project's
 // Actions token that reads it. The index counts the run's jobs in the order
 // Forgejo lists them.
-func (r *flow) statusJob(ctx context.Context, t Task, repo Repo, target string) (string, ActionJob, error) {
+func (r *flow) statusJob(ctx context.Context, t kernel.Task, repo kernel.Repo, target string) (string, ActionJob, error) {
 	prefix := "/" + repo.Owner + "/" + repo.Name + "/actions/runs/"
 	run, index, ok := strings.Cut(strings.TrimPrefix(target, prefix), "/jobs/")
 	n, errRun := strconv.ParseInt(run, 10, 64)
@@ -3144,7 +3144,7 @@ func (r *flow) statusJob(ctx context.Context, t Task, repo Repo, target string) 
 // The bot collaborates on every project repository, so its session can
 // read any of their logs; a status could name one outside this task's own
 // run and pull another project's log (M1, review-task115.md).
-func (r *flow) jobLogOf(ctx context.Context, t Task, repo Repo) func(target string) ([]byte, error) {
+func (r *flow) jobLogOf(ctx context.Context, t kernel.Task, repo kernel.Repo) func(target string) ([]byte, error) {
 	prefix := "/" + repo.Owner + "/" + repo.Name + "/actions/runs/"
 	return func(target string) ([]byte, error) {
 		if !strings.HasPrefix(target, prefix) {
@@ -3212,7 +3212,7 @@ func (r *flow) workHead(ctx context.Context, taskID string) (string, error) {
 
 // branchHead is the task's branch head past the base, whoever pushed it.
 // A runner without a Forgejo client reads no branch.
-func (r *flow) branchHead(ctx context.Context, t Task, repo Repo) (string, error) {
+func (r *flow) branchHead(ctx context.Context, t kernel.Task, repo kernel.Repo) (string, error) {
 	if r.forgejo == nil {
 		return "", nil
 	}
@@ -3261,24 +3261,24 @@ func (r *flow) RerunChecks(ctx context.Context, taskID, sha string) (string, err
 // bot's fork, or for a factory pull request card (roadmap 264) its pull
 // request's head, on the fork of the bot or of the projects user that
 // opened it. A head on any other fork is no one's factoryd writes.
-func (r *flow) headBranch(ctx context.Context, t Task, repo Repo) (*Forgejo, Repo, string, error) {
+func (r *flow) headBranch(ctx context.Context, t kernel.Task, repo kernel.Repo) (*Forgejo, kernel.Repo, string, error) {
 	if !factoryPRSources(t.Source) {
 		return r.forgejo, r.forgejo.Fork(repo), taskBranch(t), nil
 	}
 	pr, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, t.PRNumber)
 	if err != nil {
-		return nil, Repo{}, "", fmt.Errorf("pull request #%d: %w", t.PRNumber, err)
+		return nil, kernel.Repo{}, "", fmt.Errorf("pull request #%d: %w", t.PRNumber, err)
 	}
-	fork, err := SplitRepo(pr.HeadRepo)
+	fork, err := kernel.SplitRepo(pr.HeadRepo)
 	switch {
 	case err != nil:
-		return nil, Repo{}, "", terminalError("pull request #%d's head repository %q: %v", t.PRNumber, pr.HeadRepo, err)
+		return nil, kernel.Repo{}, "", terminalError("pull request #%d's head repository %q: %v", t.PRNumber, pr.HeadRepo, err)
 	case fork.Owner == r.forgejo.BotUser:
 		return r.forgejo, fork, pr.Head, nil
 	case fork.Owner == r.cfg.ProjectsUser && r.cfg.ProjectsUser != "":
 		return r.forgejo.As(r.cfg.ProjectsUser, r.forgejo.ProjectsToken), fork, pr.Head, nil
 	}
-	return nil, Repo{}, "", terminalError("pull request #%d's head is on %s, a fork factoryd does not write: its checks run again from Forgejo's run page", t.PRNumber, pr.HeadRepo)
+	return nil, kernel.Repo{}, "", terminalError("pull request #%d's head is on %s, a fork factoryd does not write: its checks run again from Forgejo's run page", t.PRNumber, pr.HeadRepo)
 }
 
 // ChecksGreen says combined status cs reads green as the gates read it: a
@@ -3344,7 +3344,7 @@ const mainFailureSuffix = " (also failing on main: "
 // (no main branch, an unreadable status or log) logs and leaves the
 // findings as they are: a pre-existing red must never sink the gate's
 // verdict.
-func (r *flow) annotateMainFailures(ctx context.Context, t Task, repo Repo, head CombinedStatus, res *ChecksResult) {
+func (r *flow) annotateMainFailures(ctx context.Context, t kernel.Task, repo kernel.Repo, head CombinedStatus, res *ChecksResult) {
 	mainSHA, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, prBase)
 	if err == nil {
 		mainSHA, err = r.forgejo.TestedCommit(ctx, repo, mainSHA)
@@ -3386,7 +3386,7 @@ func (r *flow) annotateMainFailures(ctx context.Context, t Task, repo Repo, head
 // sameFailures says each failure of the head's job at headTarget is one of
 // the failures of main's job at mainTarget (failuresOf): false when either
 // is unknown.
-func (r *flow) sameFailures(ctx context.Context, t Task, repo Repo, headTarget, mainTarget string) bool {
+func (r *flow) sameFailures(ctx context.Context, t kernel.Task, repo kernel.Repo, headTarget, mainTarget string) bool {
 	var sets [2]map[string]bool
 	for k, target := range []string{headTarget, mainTarget} {
 		token, j, err := r.statusJob(ctx, t, repo, target)
@@ -3463,7 +3463,7 @@ type logBlock struct {
 // whose steps Forgejo lists for another attempt or not at all, has the
 // tail of its whole log alone. The log itself never divides the excerpt:
 // a pull request writes it.
-func jobLogBlocks(ctx context.Context, f *Forgejo, token string, repo Repo, j ActionJob, scrub func(string) string) ([]logBlock, error) {
+func jobLogBlocks(ctx context.Context, f *Forgejo, token string, repo kernel.Repo, j ActionJob, scrub func(string) string) ([]logBlock, error) {
 	whole, err := f.ActionJobLog(ctx, token, repo.Owner, repo.Name, j.ID, j.Attempt, wholeLog, mainLogRead)
 	if err != nil {
 		return nil, err
@@ -3656,7 +3656,7 @@ func (r *flow) finish(ctx context.Context, taskID, final, reason string, afterMe
 	if err != nil {
 		return err
 	}
-	if !ok || Final(t.Status) || (t.Status == "merged") != afterMerge {
+	if !ok || kernel.Final(t.Status) || (t.Status == "merged") != afterMerge {
 		return nil // nothing to finish here: gone, already final, or not this entry's
 	}
 	// the end the run decided is stored before any Forgejo read or
@@ -3668,7 +3668,7 @@ func (r *flow) finish(ctx context.Context, taskID, final, reason string, afterMe
 		}
 	}
 	// a malformed repository still completes the task, only uncommented
-	repo, repoErr := SplitRepo(t.Repository)
+	repo, repoErr := kernel.SplitRepo(t.Repository)
 	state := final
 	merged := afterMerge
 	if !afterMerge && final != "failed" && repoErr == nil && t.PRNumber > 0 {
@@ -3700,7 +3700,7 @@ func (r *flow) finish(ctx context.Context, taskID, final, reason string, afterMe
 			case final == "done" && merged:
 				closing = fmt.Sprintf("Pull request #%d merged, and this card ends with it.", t.PRNumber)
 			case final == "done":
-				closing = capitalize(why) + ". This card ends with it."
+				closing = textutil.Capitalize(why) + ". This card ends with it."
 			}
 			if err := cleanup(taskID, "close its issue", r.closeTaskIssue(ctx, repo, t, closing)); err != nil {
 				return err
@@ -3767,7 +3767,7 @@ func (r *flow) finish(ctx context.Context, taskID, final, reason string, afterMe
 // merged: one in a project of tree whose chain runs. A repository no
 // project file names runs no chain. A roll is live when its own rollout
 // says so, before it finishes.
-func endsMerged(t Task, tree policy.Tree) bool {
+func endsMerged(t kernel.Task, tree policy.Tree) bool {
 	_, p, ok := tree.ProjectOf(t.Repository)
 	return ok && t.PRNumber > 0 && t.Source != SourceRoll && p.Chain.Resolved().Mode == policy.ChainModeRun
 }
@@ -3781,7 +3781,7 @@ func endsMerged(t Task, tree policy.Tree) bool {
 // answer no retry changes (a refusal, a pull request Forgejo no longer
 // has) is logged and reads as no merge, whichever end the card takes:
 // its credentials are revoked, rather than failing its end every minute.
-func (r *flow) cardMerged(ctx context.Context, repo Repo, t Task) (bool, error) {
+func (r *flow) cardMerged(ctx context.Context, repo kernel.Repo, t kernel.Task) (bool, error) {
 	if t.MergeCommit != "" {
 		return true, nil
 	}
@@ -3816,7 +3816,7 @@ func cleanup(taskID, step string, err error) error {
 // closed reads closed on its issue as on the
 // board, and so does a done card whose end closed no issue. An issue a
 // human or the merge's "Closes #N" closed is left.
-func (r *flow) closeTaskIssue(ctx context.Context, repo Repo, t Task, msg string) error {
+func (r *flow) closeTaskIssue(ctx context.Context, repo kernel.Repo, t kernel.Task, msg string) error {
 	closed, err := r.forgejo.IssueClosed(ctx, repo.Owner, repo.Name, t.IssueNumber)
 	if err != nil || closed {
 		return err
@@ -3831,7 +3831,7 @@ func (r *flow) closeTaskIssue(ctx context.Context, repo Repo, t Task, msg string
 // A task whose number never got recorded (a crash between opening and
 // recording) is found by its branch on the fork; a recorded one Forgejo
 // no longer has leaves nothing to close.
-func (r *flow) closeTaskPullRequest(ctx context.Context, repo Repo, t Task, msg string) error {
+func (r *flow) closeTaskPullRequest(ctx context.Context, repo kernel.Repo, t kernel.Task, msg string) error {
 	var pr *PullRequestRef
 	if t.PRNumber != 0 {
 		state, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, t.PRNumber)

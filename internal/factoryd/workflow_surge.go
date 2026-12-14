@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"go.temporal.io/sdk/workflow"
 )
 
@@ -31,8 +32,8 @@ type ResumeSlot struct {
 // that a session start must pass the work bound: waiting on a person, a
 // cap, an image or a dependency, in the approval gate, or already waiting
 // queued to resume.
-func resumesIntoSlot(t Task) bool {
-	if t.Kind != "agent" || t.Unbound() {
+func resumesIntoSlot(t kernel.Task) bool {
+	if t.Kind != "agent" || IsUnbound(t) {
 		return false
 	}
 	switch t.Status {
@@ -95,7 +96,7 @@ func (r *flow) AdmitResume(ctx context.Context, taskID string, since time.Time) 
 // queue is pulled. A card that moved to queued has its issue mirrored. A
 // re-check of a parked card wakes no one, or each wake would send it back
 // here.
-func (r *flow) parkHeld(ctx context.Context, t Task, line string, since time.Time) (bool, error) {
+func (r *flow) parkHeld(ctx context.Context, t kernel.Task, line string, since time.Time) (bool, error) {
 	parked, err := r.store.SetResumeWait(ctx, t.ID, line, since)
 	if err != nil || !parked {
 		return parked, err
@@ -109,7 +110,7 @@ func (r *flow) parkHeld(ctx context.Context, t Task, line string, since time.Tim
 	return true, nil
 }
 
-func (r *flow) admitResume(ctx context.Context, t Task, since time.Time) (ResumeSlot, error) {
+func (r *flow) admitResume(ctx context.Context, t kernel.Task, since time.Time) (ResumeSlot, error) {
 	room := readPlaces(ctx, r.Places)
 	admitMu.Lock()
 	defer admitMu.Unlock()

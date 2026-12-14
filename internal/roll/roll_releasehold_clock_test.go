@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // The hold's clock starts at the plan's first merge and the keeper holds
@@ -57,7 +58,7 @@ func TestHoldNamesWhatHoldsProduction(t *testing.T) {
 	if h, err := r.k.Hold(ctx, rkCode); err != nil || !h.Since.Equal(rkAt(9, 40)) || !h.Held() {
 		t.Errorf("Hold(own) = %+v, %v; want held since 09:40", h, err)
 	}
-	if err := r.s.SetDeployNow(ctx, rkDemo, rkCommit, rkAt(11, 30), factoryd.Event{}); err != nil {
+	if err := r.s.SetDeployNow(ctx, rkDemo, rkCommit, rkAt(11, 30), kernel.Event{}); err != nil {
 		t.Fatal(err)
 	}
 	if h, err := r.k.Hold(ctx, rkDemo); err != nil || h.DeployNow != rkCommit || !h.DeployAt.Equal(rkAt(11, 30)) {

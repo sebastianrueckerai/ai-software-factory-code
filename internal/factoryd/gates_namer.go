@@ -11,6 +11,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -50,7 +51,7 @@ type NameStore interface {
 	// SetPlanName records the plan's short name.
 	SetPlanName(ctx context.Context, id, name string) error
 	// UnnamedOpenPlans are the open plans that hold no name yet.
-	UnnamedOpenPlans(ctx context.Context) ([]Task, error)
+	UnnamedOpenPlans(ctx context.Context) ([]kernel.Task, error)
 	// PlanRevision reads revision n of plan id, the newest for 0.
 	PlanRevision(ctx context.Context, id string, n int) (PlanRevision, bool, error)
 	// the repair card of a name no rung gave (fileAnswerRepair)
@@ -69,7 +70,7 @@ type Namer struct {
 // again, as a filing never waits on a broken gateway. Each is logged, and the latter files the step's
 // repair card (fileAnswerRepair). The return is the name, "" when no
 // answer held.
-func (n *Namer) Name(ctx context.Context, t Task, title, outcome, summary string) string {
+func (n *Namer) Name(ctx context.Context, t kernel.Task, title, outcome, summary string) string {
 	taken, err := n.Store.OpenPlanNames(ctx, t.Repository, t.ID)
 	if err != nil {
 		log.Printf("names: open plans of %s: %v", t.Repository, err)
@@ -133,7 +134,7 @@ func (n *Namer) NameOpenPlans(ctx context.Context) int {
 
 // record stores the plan's name; a store that refuses it leaves the
 // plan nameless for the next sweep, never an error for the filing.
-func (n *Namer) record(ctx context.Context, t Task, name string) {
+func (n *Namer) record(ctx context.Context, t kernel.Task, name string) {
 	// the write has a window of its own: the asks may have spent the
 	// caller's whole budget
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordWindow)

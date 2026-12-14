@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
@@ -152,7 +153,7 @@ func CapWaitReason(decision, by, state string, until time.Time) string {
 	}
 	o := capOpenings[decision]
 	return fmt.Sprintf("%s once a session fits under the cap, at the latest when the UTC %s turns at %s. "+
-		"Reset %s in the console's status panel, or raise %s in %s, to resume it sooner, or close the card.\n%s: %s", o.resumes, o.period, Moment{At: until, Layout: LayoutRFC3339}.Words(), count, cap, file, by, state)
+		"Reset %s in the console's status panel, or raise %s in %s, to resume it sooner, or close the card.\n%s: %s", o.resumes, o.period, kernel.Moment{At: until, Layout: kernel.LayoutRFC3339}.Words(), count, cap, file, by, state)
 }
 
 // capWaitOf is the wait on a cap the task's last ask holds (askAnchorsOf,
@@ -200,9 +201,9 @@ func (m MonthSpend) whole() float64 {
 
 // MonthBook is what the month alarm reads and keeps.
 type MonthBook interface {
-	CreateTask(ctx context.Context, t Task) error
-	CreateHumanCard(ctx context.Context, t Task, ask HumanAsk) (Task, bool, error)
-	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (Task, bool, error)
+	CreateTask(ctx context.Context, t kernel.Task) error
+	CreateHumanCard(ctx context.Context, t kernel.Task, ask HumanAsk) (kernel.Task, bool, error)
+	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
 	InsertIntakeEvent(ctx context.Context, e IntakeEvent) (int64, error)
 	MonthSpend(ctx context.Context, at time.Time) (MonthSpend, error)
 	ModelAnsweredSince(ctx context.Context, alias string, since time.Time) (time.Time, error)
@@ -211,7 +212,7 @@ type MonthBook interface {
 	SetAlertTask(ctx context.Context, id int64, taskID string, detail map[string]any) error
 	// AlertByTask is the newest alert of kind linked to task taskID.
 	AlertByTask(ctx context.Context, kind, taskID string) (Alert, bool, error)
-	ListTasksByStatus(ctx context.Context, status string) ([]Task, error)
+	ListTasksByStatus(ctx context.Context, status string) ([]kernel.Task, error)
 	TransitionTask(ctx context.Context, id string, from []string, to string) error
 	IntakeEvents(ctx context.Context, taskID string) ([]IntakeEvent, error)
 	ConfirmFactoryClose(ctx context.Context, taskID string, issue int64) error
@@ -229,7 +230,7 @@ type MonthAlarm struct {
 	Store   MonthBook
 	Forgejo *Forgejo
 	// Repo holds the tree in directory Dir, read through Config.
-	Repo    Repo
+	Repo    kernel.Repo
 	Dir     string
 	Config  *ForgejoConfig
 	Current func() policy.Version
@@ -345,7 +346,7 @@ func (a *MonthAlarm) closeLifted(ctx context.Context, v policy.Version, m MonthS
 		spent, _ := row.Detail["spent_eur"].(float64)
 		refusal, _ := row.Detail["refusal"].(string)
 		var msg string
-		var said Moments
+		var said kernel.Moments
 		switch {
 		case month < m.Month:
 			msg = fmt.Sprintf("The UTC month %s ended, so the cap card closes.", month)
@@ -407,7 +408,7 @@ func (a *MonthAlarm) file(ctx context.Context, v policy.Version, m MonthSpend, i
 	if outerGuardRefused(m.Refusal, m.EUR, limit) {
 		link = fmt.Sprintf("%s/%s/src/commit/%s/k8s/platform/litellm/helmrelease.yaml", a.Forgejo.PublicURL, a.Repo, v.Commit)
 	}
-	t := Task{ID: NewTaskID(), Kind: "human", RiskClass: "standard", SHA: v.Commit, Source: SourceMonthCap, Author: a.Forgejo.BotUser}
+	t := kernel.Task{ID: kernel.NewTaskID(), Kind: "human", RiskClass: "standard", SHA: v.Commit, Source: SourceMonthCap, Author: a.Forgejo.BotUser}
 	t, number, err := fileHumanTask(ctx, a.Store, a.Forgejo, a.Timeline, a.Repo, MonthCapCardQuestion(limit, m, link, now), nil, t, "")
 	if err != nil {
 		return err
@@ -420,13 +421,13 @@ func (a *MonthAlarm) file(ctx context.Context, v policy.Version, m MonthSpend, i
 // t's source. number is the issue's, filed or taken on (FileHumanCard), 0
 // for a card that waits for its face. The card records card_created and
 // its ask on tl, decider its poke's decider line ("" for none).
-func fileHumanTask(ctx context.Context, store humanCardStore, forgejo *Forgejo, tl *Timeline, repo Repo, q HumanQuestion, labels []string, t Task, decider string) (Task, int64, error) {
+func fileHumanTask(ctx context.Context, store humanCardStore, forgejo *Forgejo, tl *Timeline, repo kernel.Repo, q HumanQuestion, labels []string, t kernel.Task, decider string) (kernel.Task, int64, error) {
 	b := HumanCardText(q, "", false)
 	t.Objective = IssueObjective(b.Title, b.Body)
 	ask := HumanAsk{Q: q, By: t.Source, Asker: t.Source, Via: ViaFactoryd, Decider: decider}
 	t, ref, err := FileHumanCard(ctx, store, forgejo, repo, b, append([]string{"human"}, labels...), t, ask)
 	if err != nil {
-		return Task{}, 0, err
+		return kernel.Task{}, 0, err
 	}
 	tl.recordEvent(ctx, t.ID, EventCardCreated, map[string]any{"by": cmp.Or(t.Author, forgejo.BotUser), "issue": ref.Number, "budget_eur": t.BudgetEUR})
 	return t, ref.Number, nil

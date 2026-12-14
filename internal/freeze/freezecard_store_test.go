@@ -24,8 +24,8 @@ func freezeAsk(info string) factoryd.HumanAsk {
 func TestAFreezeCardsFaceAskAndCloseAreEachOneWrite(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t)
-	cards := map[string]factoryd.Task{}
-	for i, tk := range []factoryd.Task{
+	cards := map[string]kernel.Task{}
+	for i, tk := range []kernel.Task{
 		{ID: "fz", Status: "waiting-human", Source: factoryd.SourceFreezeCard},
 		{ID: "fz-human", Status: "waiting-human", Source: factoryd.SourceFreezeCard},
 		{ID: "fz-done", Status: "done", Source: factoryd.SourceFreezeCard},

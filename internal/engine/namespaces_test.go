@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // Boot keeps only the namespaces of live work: a task that ended takes its
@@ -16,8 +16,8 @@ func TestBootKeepsOnlyLiveTaskNamespaces(t *testing.T) {
 	ctx := context.Background()
 	w := newWorld(t, 1, nil)
 	base := time.Now()
-	card := func(id, status string, issue int64) factoryd.Task {
-		return factoryd.Task{ID: id, Kind: "agent", Track: "direct", Repository: repo,
+	card := func(id, status string, issue int64) kernel.Task {
+		return kernel.Task{ID: id, Kind: "agent", Track: "direct", Repository: repo,
 			Status: status, CreatedAt: base, IssueNumber: issue}
 	}
 	for _, id := range []string{"t-running", "t-queued", "t-review", "t-done", "t-ghost", "ci-87"} {

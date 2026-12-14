@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 // followCacheMove is a rig whose first move, of litellm, was closed, so that
@@ -58,9 +59,9 @@ func TestAMoveOfTheAloneLaneChecksMergesAndJudgesAndStartsTheNextRun(t *testing.
 	if !pr.Merged {
 		t.Fatalf("pull request #1 = %+v, want merged", pr)
 	}
-	merge := factoryd.ShortSHA(pr.MergeCommit)
+	merge := textutil.ShortSHA(pr.MergeCommit)
 	want := []string{
-		"the checks of pull request head " + factoryd.ShortSHA(in.Head) + " are green.",
+		"the checks of pull request head " + textutil.ShortSHA(in.Head) + " are green.",
 		"merged as " + merge + ".",
 		"the chain is green on " + merge + " or a later commit of main that holds it: CI and Flux applied it.",
 		"the dependencies answer and the small model class answers.",
@@ -95,7 +96,7 @@ func TestAMoveThatFailsItsChecksMergesNothingAndFilesTheCardWithoutAReturn(t *te
 		t.Fatalf("pull request #1 = %+v, want closed and not merged", pr)
 	}
 	run := r.lastRun()
-	if want := "part litellm: the check “" + followCheck + "” of its head " + factoryd.ShortSHA(in.Head) + " has the state failure"; run.Outcome != "failed" || run.Note != want {
+	if want := "part litellm: the check “" + followCheck + "” of its head " + textutil.ShortSHA(in.Head) + " has the state failure"; run.Outcome != "failed" || run.Note != want {
 		t.Fatalf("run = %+v, want %q", run, want)
 	}
 	if runs := r.wf.Runs(); len(runs) != 0 {
@@ -106,7 +107,7 @@ func TestAMoveThatFailsItsChecksMergesNothingAndFilesTheCardWithoutAReturn(t *te
 		t.Fatal("no failure card")
 	}
 	followWant(t, text,
-		"The move failed: the check “"+followCheck+"” of its head "+factoryd.ShortSHA(in.Head)+" has the state failure",
+		"The move failed: the check “"+followCheck+"” of its head "+textutil.ShortSHA(in.Head)+" has the state failure",
 		"The pull request did not merge, so nothing was returned.")
 }
 
@@ -115,7 +116,7 @@ func TestAPushToTheBranchAfterThePassFailsTheMoveOnTheHeadItDidNotPush(t *testin
 	pushed := r.fj.Commit(followFork, r.moveBranch("litellm"), "pushed", map[string]string{"extra.txt": "x\n"})
 	r.report(pushed, followStatus{followCheck, "success", ""})
 	followMove(t, r, in)
-	want := "part litellm: the head of pull request #1 is " + factoryd.ShortSHA(pushed) + ", and the pass pushed " + factoryd.ShortSHA(in.Head) + ": a push since then is not checked"
+	want := "part litellm: the head of pull request #1 is " + textutil.ShortSHA(pushed) + ", and the pass pushed " + textutil.ShortSHA(in.Head) + ": a push since then is not checked"
 	if run := r.lastRun(); run.Outcome != "failed" || run.Note != want {
 		t.Fatalf("run = %+v, want %q", run, want)
 	}
@@ -129,7 +130,7 @@ func TestAMergeIsRefusedWhenTheBranchWasPushedAfterTheChecks(t *testing.T) {
 	pushed := r.fj.Commit(followFork, r.moveBranch("litellm"), "pushed", map[string]string{"extra.txt": "x\n"})
 	r.report(pushed, followStatus{followCheck, "success", ""})
 	landed, err := r.runner.FollowLand(context.Background(), in)
-	want := "the head of pull request #1 is " + factoryd.ShortSHA(pushed) + ", and the pass pushed " + factoryd.ShortSHA(in.Head) + ": a push since then is not checked"
+	want := "the head of pull request #1 is " + textutil.ShortSHA(pushed) + ", and the pass pushed " + textutil.ShortSHA(in.Head) + ": a push since then is not checked"
 	if err != nil || landed.Why != want || r.pull(1).Merged {
 		t.Fatalf("landed = %+v, %v, merged %v; want %q", landed, err, r.pull(1).Merged, want)
 	}

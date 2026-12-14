@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 func TestAMainWithoutTheSmokeJobGetsOnePullRequestWithOnlyTheTemplatesFiles(t *testing.T) {
@@ -46,7 +47,7 @@ func TestAMainWithoutDeployGetsTheTemplatesWholeDeploy(t *testing.T) {
 
 func TestAProjectWithoutStagingGetsNoDeployAndNoPullRequest(t *testing.T) {
 	r := newTemplateRig(t, map[string]string{templateCI: templateRenderedCI, ".forgejo/workflows/pr.yml": "name: pr\n", "main.go": "package main\n"})
-	r.project(func(p *factoryd.Project) { p.Environments = nil })
+	r.project(func(p *kernel.Project) { p.Environments = nil })
 	r.pass(0)
 	if got := r.writes(); len(got) != 0 {
 		t.Errorf("writes %q", got)

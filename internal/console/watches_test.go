@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -215,7 +216,7 @@ func TestAHumansRowTakesTheTimersThatWaitForTheHuman(t *testing.T) {
 		}, []string{"Check the build"}},
 		{"a refused press of the bound choice", func(t *testing.T, r *rig, chat *fakeChat, g *chatGateway, ck *http.Cookie, s *session) {
 			id := askPress(t, r, chat, g, ck, s, "sebastian")
-			r.tasks.set("", factoryd.Task{ID: "t-m", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Repository: "linkshort/linkshort", IssueNumber: 5})
+			r.tasks.set("", kernel.Task{ID: "t-m", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Repository: "linkshort/linkshort", IssueNumber: 5})
 			seed(t, chat)
 			g.replies = [][]string{{say("The card is gone, so nothing closes.")}}
 			press(t, r, ck, s, strconv.FormatInt(id, 10), "close it")

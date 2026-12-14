@@ -32,7 +32,7 @@ const revertDiffMax = 1<<20 - 1
 type RevertBook interface {
 	// RevertCandidates are the merged agent tasks finished since since
 	// and not marked: done, with a pull request, not a roll.
-	RevertCandidates(ctx context.Context, since time.Time) ([]Task, error)
+	RevertCandidates(ctx context.Context, since time.Time) ([]kernel.Task, error)
 	// MarkReverted sets task id's reverted_at to at unless it has one,
 	// and reports whether it set it.
 	MarkReverted(ctx context.Context, id string, at time.Time) (bool, error)
@@ -40,7 +40,7 @@ type RevertBook interface {
 	// alert's fingerprint was filed again after the task finished and
 	// within within of it, at the first refiling, and returns the tasks it
 	// marked.
-	MarkRefiledFixes(ctx context.Context, since time.Time, within time.Duration) ([]Task, error)
+	MarkRefiledFixes(ctx context.Context, since time.Time, within time.Duration) ([]kernel.Task, error)
 	// SetDiffSize writes the task's diff size: the changed files and the
 	// hunks' inserted and deleted lines.
 	SetDiffSize(ctx context.Context, id string, files, insertions, deletions int) error
@@ -83,7 +83,7 @@ func (p *RevertPass) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	byRepo := map[string][]Task{}
+	byRepo := map[string][]kernel.Task{}
 	for _, t := range tasks {
 		byRepo[t.Repository] = append(byRepo[t.Repository], t)
 	}
@@ -101,8 +101,8 @@ func (p *RevertPass) Run(ctx context.Context) error {
 	return errors.Join(append(errs, err)...)
 }
 
-func (p *RevertPass) repository(ctx context.Context, repository string, tasks []Task) error {
-	repo, err := SplitRepo(repository)
+func (p *RevertPass) repository(ctx context.Context, repository string, tasks []kernel.Task) error {
+	repo, err := kernel.SplitRepo(repository)
 	if err != nil {
 		return err
 	}
@@ -146,7 +146,7 @@ func (p *RevertPass) repository(ctx context.Context, repository string, tasks []
 	return errors.Join(errs...)
 }
 
-func (p *RevertPass) task(ctx context.Context, t Task, prs []MergedPullRequest, diff func(int64) (string, error)) error {
+func (p *RevertPass) task(ctx context.Context, t kernel.Task, prs []MergedPullRequest, diff func(int64) (string, error)) error {
 	agent, err := diff(t.PRNumber)
 	if err != nil {
 		return err
@@ -277,7 +277,7 @@ func reverts(agent, later string) bool {
 	return changed
 }
 
-func (s *rollStore) RevertCandidates(ctx context.Context, since time.Time) ([]Task, error) {
+func (s *rollStore) RevertCandidates(ctx context.Context, since time.Time) ([]kernel.Task, error) {
 	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks
 		WHERE status = 'done' AND pr_number <> 0 AND reverted_at IS NULL AND source <> $2 AND finished_at >= $1
 		ORDER BY finished_at, id`, since, SourceRoll)
@@ -300,7 +300,7 @@ func (s *rollStore) SetDiffSize(ctx context.Context, id string, files, insertion
 	return err
 }
 
-func (s *rollStore) MarkRefiledFixes(ctx context.Context, since time.Time, within time.Duration) ([]Task, error) {
+func (s *rollStore) MarkRefiledFixes(ctx context.Context, since time.Time, within time.Duration) ([]kernel.Task, error) {
 	return s.tasks(ctx, `UPDATE tasks SET reverted_at = r.first
 		FROM (SELECT a1.task_id, min(a2.raised_at) AS first
 		      FROM alerts a1

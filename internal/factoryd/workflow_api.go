@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -49,7 +50,7 @@ func (f *flow) createTask(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "objective and repository are required", http.StatusBadRequest)
 		return
 	}
-	repoParts, err := SplitRepo(in.Repository)
+	repoParts, err := kernel.SplitRepo(in.Repository)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -86,7 +87,7 @@ func (f *flow) createTask(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "base sha: "+err.Error(), http.StatusBadGateway)
 		return
 	}
-	id := NewTaskID()
+	id := kernel.NewTaskID()
 	issueBody := in.Objective + "\n\nFiled by the factory's intake."
 	if in.ReproCommand != "" {
 		issueBody += "\n\nReproduction, run against the pull request head before approval:\n\n```repro\n" + in.ReproCommand + "\n```"
@@ -101,7 +102,7 @@ func (f *flow) createTask(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	task, ref, err := FileAgentTask(ctx, store, forgejo, f.cfg.Workflows, f.timeline, p, b, []string{"agent"}, Task{
+	task, ref, err := FileAgentTask(ctx, store, forgejo, f.cfg.Workflows, f.timeline, p, b, []string{"agent"}, kernel.Task{
 		ID: id, Priority: in.Priority, RiskClass: "standard", BudgetEUR: in.BudgetEUR,
 		Objective: in.Objective, SHA: sha, Source: SourceAPI, ReproCommand: in.ReproCommand,
 		// the intake token's holder files as the bot, with a writer's standing
@@ -139,7 +140,7 @@ func (f *flow) taskRow(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(task) // #nosec G104 -- best-effort response write
 }
 
-// sessionID is the shape factoryd gives session ids (newID("s-")).
+// sessionID is the shape factoryd gives session ids (NewID("s-")).
 var sessionID = regexp.MustCompile(`^s-[0-9a-f]{12}$`)
 
 // recordHandler serves a task's records: its timeline

@@ -11,13 +11,14 @@ import (
 	"go.temporal.io/sdk/temporal"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // planbDirect files a running direct card by ana and a run of its workflow
 // whose coding sessions end without a push after took each, counted in coded.
-func (w *world) planbDirect(store factoryd.Store, took time.Duration, coded *atomic.Int32) (*planbRun, factoryd.Task) {
+func (w *world) planbDirect(store factoryd.Store, took time.Duration, coded *atomic.Int32) (*planbRun, kernel.Task) {
 	w.t.Helper()
-	card := w.planbCard(factoryd.Task{ID: "t-card", Status: "running", Track: "direct", Author: "ana", Objective: "Too big\n\nDo it all."})
+	card := w.planbCard(kernel.Task{ID: "t-card", Status: "running", Track: "direct", Author: "ana", Objective: "Too big\n\nDo it all."})
 	w.planbEarlier(card.ID)
 	r := w.planbRunOver(card.ID, store)
 	r.env.OnActivity(factoryd.ActivityRunSession, mock.Anything, mock.Anything).Return(

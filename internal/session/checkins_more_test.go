@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 )
@@ -625,7 +626,7 @@ func TestTheCheckinTripAsksItsQuestionAndCarriesTheFigures(t *testing.T) {
 // at zero for a card past its budget: no negative money is spoken.
 func TestTheCheckinsStatementFloorsTheSpendLeftAtZero(t *testing.T) {
 	w := newWorld(t)
-	w.task(factoryd.Task{ID: "t1", Kind: "agent", Status: "running", Objective: "fix the leak",
+	w.task(kernel.Task{ID: "t1", Kind: "agent", Status: "running", Objective: "fix the leak",
 		Repository: repo, SHA: "abc123", BudgetEUR: 2, SpentEUR: 5.5, Track: "direct",
 		RequiredCapabilities: []string{policy.ClassCoder}})
 	script := &checkScript{answers: []checkinAnswer{
@@ -701,12 +702,12 @@ func TestTheStuckCheckinHandsTheWorkToTheStrongerModel(t *testing.T) {
 // planner.
 func TestTheScheduledCheckinOffersTheReplanOnAPlanCard(t *testing.T) {
 	w := newWorld(t)
-	w.task(factoryd.Task{ID: "tp", Kind: "plan", Status: "running", Objective: "the plan", Repository: repo,
+	w.task(kernel.Task{ID: "tp", Kind: "plan", Status: "running", Objective: "the plan", Repository: repo,
 		SHA: "abc123", BudgetEUR: 2, Track: "direct"})
 	if _, err := w.pg.AddPlanRevision(context.Background(), "tp", json.RawMessage(`{"summary":"the plan"}`), "sha-1"); err != nil {
 		t.Fatalf("AddPlanRevision: %v", err)
 	}
-	w.task(factoryd.Task{ID: "t1", Parent: "tp", Source: factoryd.SourcePlan, Kind: "agent", Status: "running",
+	w.task(kernel.Task{ID: "t1", Parent: "tp", Source: factoryd.SourcePlan, Kind: "agent", Status: "running",
 		Objective: "fix the leak", Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct",
 		RequiredCapabilities: []string{policy.ClassCoder}})
 	script := &checkScript{answers: []checkinAnswer{

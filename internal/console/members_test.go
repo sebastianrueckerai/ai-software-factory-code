@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -39,9 +40,9 @@ func members(r *rig) {
 	r.ledger.approvers = []string{"alice"}
 	r.ledger.files = map[string]policy.ProjectConfig{"demo": {Repository: "demo/demo", MergeRule: "human", Objects: "factory",
 		Agents: "coder", Process: "maintenance", Approvers: []string{"bob"}}}
-	r.projects.rows = append(r.projects.rows, factoryd.Project{Name: "demo", Repository: "demo/demo", MergeRule: "human",
+	r.projects.rows = append(r.projects.rows, kernel.Project{Name: "demo", Repository: "demo/demo", MergeRule: "human",
 		Objects: "factory", Agents: "coder", File: true, GitToken: "t", Process: "maintenance", Tracks: testProcesses()["maintenance"].Tracks})
-	r.tasks.set("", factoryd.Task{ID: "t-c", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "maintenance",
+	r.tasks.set("", kernel.Task{ID: "t-c", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "maintenance",
 		Repository: "sf/code", IssueNumber: 5, Objective: "Fix the cache."})
 }
 
@@ -182,7 +183,7 @@ func TestInvite(t *testing.T) {
 		`tool {"arguments":{"login":"dave"},"duration_ms":0,"name":"invite","result":"` + said + `"}`,
 		`applied {"result":"` + said + `","tool":"invite"}`, `done {}`})
 	equal(t, "invited", r.invited, []string{"demo/demo dave write"})
-	chatRows(t, r.events, before, "bob", factoryd.Event{Repository: "demo/demo", Kind: factoryd.EventMemberInvited, Detail: map[string]any{"login": "dave", "autonomy": "manual", "merge_rule": "human", "decider": "member", "chat_task": factoryd.ChatTaskID("demo", time.Time{}, time.Now())}})
+	chatRows(t, r.events, before, "bob", kernel.Event{Repository: "demo/demo", Kind: factoryd.EventMemberInvited, Detail: map[string]any{"login": "dave", "autonomy": "manual", "merge_rule": "human", "decider": "member", "chat_task": factoryd.ChatTaskID("demo", time.Time{}, time.Now())}})
 
 	r.repoWriters["demo/demo"] = append(r.repoWriters["demo/demo"], "alice")
 	r.forgetWriters()

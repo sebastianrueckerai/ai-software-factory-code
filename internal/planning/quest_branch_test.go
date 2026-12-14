@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 const (
@@ -30,7 +31,7 @@ func questFinish(w *world, id, sha string) {
 // questContinuing files plan t-plan, closes card links-api on base sha b0,
 // leaves branch factory/<its id> in the fork when keep is set and files
 // revision 2, which adds a card starting from the work from names.
-func questContinuing(w *world, keep bool, from string) (factoryd.Task, string) {
+func questContinuing(w *world, keep bool, from string) (kernel.Task, string) {
 	w.t.Helper()
 	if ref := questFiled(w, questPlan()); len(ref.Filed) != 4 {
 		w.t.Fatalf("the children: %+v", ref)
@@ -154,7 +155,7 @@ func TestRequestPlanCarriesTheRaisesOfTheCardItContinues(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var extended []factoryd.Event
+			var extended []kernel.Event
 			for _, e := range rows {
 				if e.Kind == factoryd.EventCardExtended {
 					extended = append(extended, e)

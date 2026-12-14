@@ -39,8 +39,8 @@ const (
 // tasks, events, cases, asks and chat among them, stay as history under a
 // key no registration holds).
 type RemovalStore interface {
-	Project(ctx context.Context, name string) (Project, bool, error)
-	ProjectTasks(ctx context.Context, repository string) ([]Task, error)
+	Project(ctx context.Context, name string) (kernel.Project, bool, error)
+	ProjectTasks(ctx context.Context, repository string) ([]kernel.Task, error)
 	EndProjectWork(ctx context.Context, repository, reason string, dry bool) (ProjectWork, error)
 	DeleteProject(ctx context.Context, name string) error
 	// DeleteProjectMirrors removes project's mirror rows and says how
@@ -166,19 +166,19 @@ func (rem *Remover) Remove(ctx context.Context, name string, dry bool) ([]string
 // and while a card of the project is open. Each refusal names the
 // state and what to do. It answers the project's repository,
 // <name>/<name>: a row without a file carries no repository of its own.
-func (run *removalRun) refusals(ctx context.Context) (Repo, error) {
+func (run *removalRun) refusals(ctx context.Context) (kernel.Repo, error) {
 	rem, name := run.rem, run.name
 	p, ok, err := rem.Store.Project(ctx, name)
 	if err != nil {
-		return Repo{}, err
+		return kernel.Repo{}, err
 	}
 	if ok && p.File {
-		return Repo{}, fmt.Errorf("projects/%s.yaml is in the configuration in force: remove the file from the configuration repository and let factoryd load the new version first, else the hourly reconcile registers the project again", name)
+		return kernel.Repo{}, fmt.Errorf("projects/%s.yaml is in the configuration in force: remove the file from the configuration repository and let factoryd load the new version first, else the hourly reconcile registers the project again", name)
 	}
-	repo := Repo{Owner: name, Name: name}
+	repo := kernel.Repo{Owner: name, Name: name}
 	tasks, err := rem.Store.ProjectTasks(ctx, repo.String())
 	if err != nil {
-		return Repo{}, err
+		return kernel.Repo{}, err
 	}
 	var open []string
 	for _, t := range tasks {
@@ -187,7 +187,7 @@ func (run *removalRun) refusals(ctx context.Context) (Repo, error) {
 		}
 	}
 	if len(open) > 0 {
-		return Repo{}, fmt.Errorf("%d card%s of %s still open (%s): finish or close them first, the removal keeps the tasks as history but an open card's session would fail mid-work",
+		return kernel.Repo{}, fmt.Errorf("%d card%s of %s still open (%s): finish or close them first, the removal keeps the tasks as history but an open card's session would fail mid-work",
 			len(open), map[bool]string{true: "", false: "s"}[len(open) == 1], repo, strings.Join(open, ", "))
 	}
 	return repo, nil
@@ -199,7 +199,7 @@ const RemovedReason = "the project was removed"
 // work is step 2: what the factory still does for the project once its
 // cards are final ends (PGStore.EndProjectWork), so no pass of the
 // daemon visits the project while its objects go.
-func (run *removalRun) work(ctx context.Context, repo Repo, dry bool) {
+func (run *removalRun) work(ctx context.Context, repo kernel.Repo, dry bool) {
 	w, err := run.rem.Store.EndProjectWork(ctx, repo.String(), RemovedReason, dry)
 	if run.fail("work", err) {
 		return
@@ -226,7 +226,7 @@ func (run *removalRun) work(ctx context.Context, repo Repo, dry bool) {
 
 // exportOff is step 3: the project's GitHub export (Forgejo's push mirror
 // of its repository) off, if one exists.
-func (run *removalRun) exportOff(ctx context.Context, repo Repo, dry bool) {
+func (run *removalRun) exportOff(ctx context.Context, repo kernel.Repo, dry bool) {
 	rem := run.rem
 	pms, err := rem.Forgejo.PushMirrors(ctx, repo)
 	switch {
@@ -295,11 +295,11 @@ func (run *removalRun) cluster(ctx context.Context, dry bool) {
 // organisation, the CI user, and the project's tokens on factory-projects,
 // factory-merge, factory-gate and factory-chat. dry names each target
 // without a call.
-func (run *removalRun) forgejo(ctx context.Context, a AdminAuth, repo Repo, dry bool) {
+func (run *removalRun) forgejo(ctx context.Context, a AdminAuth, repo kernel.Repo, dry bool) {
 	rem, name := run.rem, run.name
 	f := rem.Forgejo
 	ci := "ci-" + name
-	forks := []Repo{{Owner: f.BotUser, Name: name}, {Owner: rem.ProjectsUser, Name: name}}
+	forks := []kernel.Repo{{Owner: f.BotUser, Name: name}, {Owner: rem.ProjectsUser, Name: name}}
 	tokens := []struct{ user, token string }{{rem.ProjectsUser, "git-" + name}, {MergeUser, "project-" + name}, {GateUser, "project-" + name}, {ChatUser, "project-" + name}}
 	if dry {
 		run.line("packages", kube.Change("would delete "+name+"'s packages"))
@@ -353,7 +353,7 @@ func (run *removalRun) forgejo(ctx context.Context, a AdminAuth, repo Repo, dry 
 // litellmKeys is step 6: the LiteLLM keys of the project's tasks, closed
 // or open alike (the open ones cannot be: step 1 refused), so no spend
 // can happen after the removal.
-func (run *removalRun) litellmKeys(ctx context.Context, repo Repo, dry bool) {
+func (run *removalRun) litellmKeys(ctx context.Context, repo kernel.Repo, dry bool) {
 	rem := run.rem
 	if rem.LiteLLM == nil {
 		return
@@ -386,7 +386,7 @@ func (run *removalRun) litellmKeys(ctx context.Context, repo Repo, dry bool) {
 // project_mirrors rows, its image rows (image_pins, image_builds) and its
 // repository's releases row go; the registration's other rows stay as
 // history under a key no registration holds (PGStore.RetireProjectRows).
-func (run *removalRun) rows(ctx context.Context, repo Repo, dry bool) {
+func (run *removalRun) rows(ctx context.Context, repo kernel.Repo, dry bool) {
 	rem, name := run.rem, run.name
 	_, ok, err := rem.Store.Project(ctx, name)
 	if run.fail("row", err) {
@@ -509,7 +509,7 @@ func (f *Forgejo) adminDeletePath(ctx context.Context, a AdminAuth, path string)
 
 // AdminDeleteRepo deletes repo as the site admin; one already gone is
 // Gone (a removal's second run, or a hand's).
-func (f *Forgejo) AdminDeleteRepo(ctx context.Context, a AdminAuth, repo Repo) (kube.Change, error) {
+func (f *Forgejo) AdminDeleteRepo(ctx context.Context, a AdminAuth, repo kernel.Repo) (kube.Change, error) {
 	return f.adminDeletePath(ctx, a, "/api/v1/repos/"+repo.String())
 }
 

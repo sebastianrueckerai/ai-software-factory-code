@@ -11,6 +11,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 func runnersRepo(token string) factoryd.CIRepo {
@@ -120,7 +121,7 @@ func TestARunnerCannotBeManagedWithATokenThatMayNotWrite(t *testing.T) {
 func TestRunnerCallsOnAnUnknownRepositoryFail(t *testing.T) {
 	_, c := actionsForge(t)
 	ctx := context.Background()
-	r := factoryd.CIRepo{Repo: factoryd.Repo{Owner: "sf", Name: "nope"}, Token: actionsToken}
+	r := factoryd.CIRepo{Repo: kernel.Repo{Owner: "sf", Name: "nope"}, Token: actionsToken}
 	if _, err := c.RegisterCIRunner(ctx, r, "x"); err == nil {
 		t.Error("registered a runner in a missing repository")
 	}

@@ -9,6 +9,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 const (
@@ -28,7 +29,7 @@ func projectsForge(t *testing.T, files map[string]string) (*forgetest.Forgejo, *
 	return f, &factoryd.Forgejo{BaseURL: f.URL, ProjectsToken: projectsToken}
 }
 
-var code = factoryd.Repo{Owner: "sf", Name: "code"}
+var code = kernel.Repo{Owner: "sf", Name: "code"}
 
 // The workflow list names main's YAML files of both directories Forgejo
 // runs, .forgejo first; other files and other branches do not count.
@@ -91,7 +92,7 @@ func TestARepositoryIsVisibleOnlyToATokenThatMayReadIt(t *testing.T) {
 	if ok, err := c.RepoVisible(ctx, code); err != nil || !ok {
 		t.Fatalf("RepoVisible(sf/code) = %v, %v; want visible", ok, err)
 	}
-	for _, r := range []factoryd.Repo{{Owner: "sf", Name: "secret"}, {Owner: "sf", Name: "gone"}} {
+	for _, r := range []kernel.Repo{{Owner: "sf", Name: "secret"}, {Owner: "sf", Name: "gone"}} {
 		if ok, err := c.RepoVisible(ctx, r); err != nil || ok {
 			t.Fatalf("RepoVisible(%s) = %v, %v; want invisible", r, ok, err)
 		}

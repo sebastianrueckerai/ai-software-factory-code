@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -233,13 +234,13 @@ const EventSessionEnd = "session_end"
 
 // Event is the end's row of task's card in repository's issue, ended
 // when the session completed.
-func (f SessionEndFact) Event(task, repository string, issue int64, ended time.Time) Event {
+func (f SessionEndFact) Event(task, repository string, issue int64, ended time.Time) kernel.Event {
 	detail := map[string]any{"session": f.Session, "attempt": f.Attempt, "outcome": f.Outcome,
 		"started": rfc3339(f.Started), "ended": rfc3339(ended)}
 	if f.Cause != "" {
 		detail["cause"] = f.Cause
 	}
-	return Event{Repository: repository, TaskID: task, IssueNumber: issue, Kind: EventSessionEnd,
+	return kernel.Event{Repository: repository, TaskID: task, IssueNumber: issue, Kind: EventSessionEnd,
 		Actor: FactoryDecider, Via: ViaFactoryd, At: ended, Detail: detail,
 		IdentityKey: IdentityKey(EventSessionEnd, f.Session, fmt.Sprintf("%d", f.Attempt))}
 }
@@ -265,8 +266,8 @@ func (f SessionStartFact) detail() map[string]any {
 // the sessions panel counts: detail {"session", "model", "attempt"} —
 // the timeline line's own words. Identity: the card and the session, so
 // a retry and a reattached write leave one row.
-func (f SessionStartFact) Event(task, repository string, issue int64, at time.Time) Event {
-	return Event{Repository: repository, TaskID: task, IssueNumber: issue, Kind: EventSessionStarted,
+func (f SessionStartFact) Event(task, repository string, issue int64, at time.Time) kernel.Event {
+	return kernel.Event{Repository: repository, TaskID: task, IssueNumber: issue, Kind: EventSessionStarted,
 		Actor: FactoryDecider, Via: ViaFactoryd, At: at,
 		Detail:      f.detail(),
 		IdentityKey: IdentityKey(EventSessionStarted, task, f.Session)}
@@ -328,7 +329,7 @@ const maxFactReason = 500
 
 // Event is the answer's row of task's card in repository's issue; an
 // empty verdict is one the model never judged.
-func (f ReviewAttemptFact) Event(task, repository string, issue int64) Event {
+func (f ReviewAttemptFact) Event(task, repository string, issue int64) kernel.Event {
 	detail := map[string]any{"pr": f.PR, "commit": f.Commit, "round": f.Round, "model": aliasOf(f.Model),
 		"verdict": f.Verdict, "reviewed": f.Verdict != ""}
 	if f.TurnedFrom != "" {
@@ -337,7 +338,7 @@ func (f ReviewAttemptFact) Event(task, repository string, issue int64) Event {
 	if f.Verdict == "" {
 		detail["reason"] = textutil.Truncate(f.Note, maxFactReason)
 	}
-	return Event{Repository: repository, TaskID: task, IssueNumber: issue, Kind: EventModelReview,
+	return kernel.Event{Repository: repository, TaskID: task, IssueNumber: issue, Kind: EventModelReview,
 		Actor:       FactoryDecider,
 		Via:         ViaFactoryd,
 		Detail:      detail,
@@ -369,8 +370,8 @@ type GateHeadFact struct {
 }
 
 // Event is the reading's row of repository's issue.
-func (f GateHeadFact) Event(repository string, issue int64) Event {
-	return Event{Repository: repository, TaskID: f.Task, IssueNumber: issue, Kind: EventGateHead,
+func (f GateHeadFact) Event(repository string, issue int64) kernel.Event {
+	return kernel.Event{Repository: repository, TaskID: f.Task, IssueNumber: issue, Kind: EventGateHead,
 		Actor: FactoryDecider, Via: ViaFactoryd,
 		Detail: map[string]any{"gate": f.Gate, "head": f.Head, "decision": f.Decision,
 			"bound": f.Bound, "policy_version": f.PolicyVersion,
@@ -399,7 +400,7 @@ type PlanFilingFact struct {
 // A reserved extra can neither disagree with the row the identity
 // names nor forge a card's membership on a revision's row; the extras
 // no fact owns survive.
-func (f PlanFilingFact) Event(repository string, issue int64, extra map[string]any) Event {
+func (f PlanFilingFact) Event(repository string, issue int64, extra map[string]any) kernel.Event {
 	detail := make(map[string]any, len(extra)+2)
 	maps.Copy(detail, extra)
 	delete(detail, "card")
@@ -412,7 +413,7 @@ func (f PlanFilingFact) Event(repository string, issue int64, extra map[string]a
 	if f.Key != "" {
 		id += " " + f.Key
 	}
-	return Event{Repository: repository, TaskID: f.Plan, IssueNumber: issue, Kind: EventPlanReplanned,
+	return kernel.Event{Repository: repository, TaskID: f.Plan, IssueNumber: issue, Kind: EventPlanReplanned,
 		Actor: FactoryDecider, Via: ViaFactoryd, Detail: detail,
 		IdentityKey: IdentityKey(EventPlanReplanned, f.Plan, id)}
 }
@@ -440,8 +441,8 @@ type CutFact struct {
 }
 
 // Event is the cut's row of repository's issue.
-func (f CutFact) Event(repository string, issue int64) Event {
-	return Event{Repository: repository, TaskID: f.Card, IssueNumber: issue, Kind: EventCut,
+func (f CutFact) Event(repository string, issue int64) kernel.Event {
+	return kernel.Event{Repository: repository, TaskID: f.Card, IssueNumber: issue, Kind: EventCut,
 		Actor: FactoryDecider, Via: ViaFactoryd,
 		Detail:      map[string]any{"plan": f.Plan, "group": f.Group, "revision": f.Revision, "into": f.Into, "session": f.Session, "spent": f.Spent},
 		IdentityKey: IdentityKey(EventCut, f.Plan, f.Card)}
@@ -458,8 +459,8 @@ type HoldIntervalFact struct {
 }
 
 // Event is the hold's end row.
-func (f HoldIntervalFact) Event() Event {
-	return Event{Repository: f.Repository, Kind: EventProductionReleased, Actor: FactoryDecider, Via: ViaFactoryd,
+func (f HoldIntervalFact) Event() kernel.Event {
+	return kernel.Event{Repository: f.Repository, Kind: EventProductionReleased, Actor: FactoryDecider, Via: ViaFactoryd,
 		Detail:      map[string]any{"how": f.How, "held_since": rfc3339(f.HeldSince), "hours": f.Hours},
 		IdentityKey: IdentityKey(EventProductionReleased, f.Repository, rfc3339(f.HeldSince))}
 }
@@ -486,7 +487,7 @@ func (tl *Timeline) AppendFactOnce(ctx context.Context, taskID, step string, fac
 // activity that owns the fact fails on it, and its retry writes the row
 // the identity keeps single — a fact the store did not take must not be
 // lost to a log line. A Timeline without a recorder records none.
-func (tl *Timeline) RecordFactRow(ctx context.Context, e Event) error {
+func (tl *Timeline) RecordFactRow(ctx context.Context, e kernel.Event) error {
 	if tl == nil || tl.Events == nil {
 		return nil
 	}

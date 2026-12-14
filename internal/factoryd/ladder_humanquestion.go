@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -20,10 +21,10 @@ func StallQuestion(repository, sha string, since time.Time, pending []string, ca
 		held = "The stall holds " + issueRefs(cards) + ": merged, they wait for a green chain to cover them."
 	}
 	b := SourceBriefs[SourceChainStall](BriefFacts{Name: repository})
-	var said Moments
+	var said kernel.Moments
 	pendingSince := fmt.Sprintf("The chain of %s has been pending at commit %s since %s, past the stall bound. It waits on %s.",
-		repository, ShortSHA(sha), said.Say(since, LayoutStamp), textutil.AndList(pending))
-	happened := fmt.Sprintf("The chain at commit %s has been pending since %s, waiting on %s.", ShortSHA(sha), said.Say(since, LayoutWords), plural(len(pending), "check"))
+		repository, textutil.ShortSHA(sha), said.Say(since, kernel.LayoutStamp), textutil.AndList(pending))
+	happened := fmt.Sprintf("The chain at commit %s has been pending since %s, waiting on %s.", textutil.ShortSHA(sha), said.Say(since, kernel.LayoutWords), textutil.Plural(len(pending), "check", "checks"))
 	return HumanQuestion{
 		Ask: b.Title,
 		Why: b.Why,
@@ -42,7 +43,7 @@ func StallQuestion(repository, sha string, since time.Time, pending []string, ca
 // required context, runURL is the failing run's page ("" without one),
 // cards the issues of the cards whose change the head carried.
 func RepairQuestion(repository, sha string, findings []string, runURL string, cards []int64) HumanQuestion {
-	short := ShortSHA(sha)
+	short := textutil.ShortSHA(sha)
 	carried := "No card's change rides this head. The chain alone is the work."
 	if len(cards) > 0 {
 		carried = "The head carries " + issueRefs(cards) + ": merged, they wait for a green chain to cover them. This card is their repair."
@@ -58,7 +59,7 @@ func RepairQuestion(repository, sha string, findings []string, runURL string, ca
 			"\n\n" + carried + "\n\nRead the run's log or the red status, find the cause, fix it from main's head, and push: the fix rides the chain again, and a green chain ends every wait. " +
 			"A green head closes this card by itself, and so does a head that moves on. Closing it yourself dismisses the red at commit " + short + ": no new card asks until the head changes.",
 		Choices:  humanDoneChoices,
-		Happened: fmt.Sprintf("The chain of %s is red at commit %s, with %s.", repository, short, plural(len(findings), "failed check")),
+		Happened: fmt.Sprintf("The chain of %s is red at commit %s, with %s.", repository, short, textutil.Plural(len(findings), "failed check", "failed checks")),
 		Waits:    waitOnChain(cards),
 		Check:    fmt.Sprintf("Closes the card and lets the red at commit %s stand. A red chain at a newer head files a new card.", short),
 	}
@@ -121,7 +122,7 @@ func AlertQuestion(a SigNozAlert, project, ns, why, body string) HumanQuestion {
 		Info:    body,
 		Choices: choices(ActClose+"/"+variantNoted, KeyPark),
 		// the body's firing line names the start (AlertIssue)
-		Moments: Moments{AlertStart(a)}.In(body),
+		Moments: kernel.Moments{AlertStart(a)}.In(body),
 	}
 	q.Happened = firedLine(a, &q.Moments)
 	return q
@@ -129,11 +130,11 @@ func AlertQuestion(a SigNozAlert, project, ns, why, body string) HumanQuestion {
 
 // firedLine is the story line of alert a that fires, its start kept in
 // said; "" without its start.
-func firedLine(a SigNozAlert, said *Moments) string {
+func firedLine(a SigNozAlert, said *kernel.Moments) string {
 	if a.StartsAt.IsZero() {
 		return ""
 	}
-	line := "It has fired since " + said.Say(a.StartsAt, LayoutWords)
+	line := "It has fired since " + said.Say(a.StartsAt, kernel.LayoutWords)
 	if v := textutil.OneLine(a.Annotations["value"]); v != "" {
 		line += ", at " + v
 	}
@@ -148,7 +149,7 @@ func AlertClearedQuestion(source, name, of string, from, until time.Time) HumanQ
 	q := HumanQuestion{Ask: source + " cleared the alert \u201c" + textutil.OneLine(name) + "\u201d on " + of,
 		Why: "The fault behind it may still be there, though the alert no longer fires."}
 	if !from.IsZero() {
-		q.Happened = "It fired from " + q.Moments.Say(from, LayoutWords) + " until " + q.Moments.Say(until, LayoutWords) + "."
+		q.Happened = "It fired from " + q.Moments.Say(from, kernel.LayoutWords) + " until " + q.Moments.Say(until, kernel.LayoutWords) + "."
 	}
 	return q
 }
@@ -166,7 +167,7 @@ func RollRefusedQuestion(short string, names, lines []string, runURL string) Hum
 			"A signature by another key means the code repository's Actions secret `COSIGN_PRIVATE_KEY` is not the key k8s/cosign.pub holds. " +
 			"Find which, fix it, and close this issue. The next green push run of main is judged again, and an empty commit on main starts one.",
 		Choices:  humanDoneChoices,
-		Happened: fmt.Sprintf("Main's run is green at commit %s, and %s of it %s no signature by the factory's key.", short, plural(len(names), "image"), carry(len(names))),
+		Happened: fmt.Sprintf("Main's run is green at commit %s, and %s of it %s no signature by the factory's key.", short, textutil.Plural(len(names), "image", "images"), carry(len(names))),
 		Waits:    "The new images stay off the cluster until they are signed.",
 		Check:    "Closes the card. The factory judges the images of main's next green run again.",
 	}
@@ -176,13 +177,13 @@ func RollRefusedQuestion(short string, names, lines []string, runURL string) Hum
 // sha failed only in jobs that lost their runner: failed names the jobs,
 // lost holds their records, which name the instants said, why says why
 // factoryd's own re-run did not end it.
-func RerunQuestion(index int64, sha, failed string, lost []string, said Moments, why string) HumanQuestion {
+func RerunQuestion(index int64, sha, failed string, lost []string, said kernel.Moments, why string) HumanQuestion {
 	b := SourceBriefs[SourceRerun](BriefFacts{Name: failed})
 	return HumanQuestion{
 		Ask: b.Title,
 		Why: b.Why,
 		Info: fmt.Sprintf("CI run %d on main, at commit %s, failed, but none of its steps did: each failed job lost its runner while it ran "+
-			"(the runner killed or shut down, or its docker daemon restarted). No change to the code fixes that, so no agent works on this card. %s", index, ShortSHA(sha), why) +
+			"(the runner killed or shut down, or its docker daemon restarted). No change to the code fixes that, so no agent works on this card. %s", index, textutil.ShortSHA(sha), why) +
 			"\n\n" + strings.Join(lost, "\n\n") + "\n\n" +
 			"Re-run each job from its page. The project's merge queue is paused until a push run of main is green: the re-run's green " +
 			"result ends the pause, and the factory closes this issue.",
@@ -202,11 +203,11 @@ func StillRedQuestion(index int64, sha, remedy, link string) HumanQuestion {
 		Ask: b.Title,
 		Why: b.Why,
 		Info: fmt.Sprintf("CI run %d on main, at commit %s, failed after %s merged. The factory files one automatic remedy for a red main, "+
-			"the fix-forward card or the revert after it, and main stayed red after it, so a human decides.", index, ShortSHA(sha), remedy) +
+			"the fix-forward card or the revert after it, and main stayed red after it, so a human decides.", index, textutil.ShortSHA(sha), remedy) +
 			"\n\nThe run: " + link + "\n\nRead its log, then fix main or revert by hand. The project's merge queue is paused until a push run of " +
 			"main is green: that run ends the pause, and the factory closes this issue.",
 		Choices:  humanDoneChoices,
-		Happened: fmt.Sprintf("CI run %d on main failed at commit %s after %s merged.", index, ShortSHA(sha), remedy),
+		Happened: fmt.Sprintf("CI run %d on main failed at commit %s after %s merged.", index, textutil.ShortSHA(sha), remedy),
 		Waits:    queuePaused,
 		Check:    mainRunChecked,
 	}
@@ -254,7 +255,7 @@ func ConfigRejectedQuestion(dir, short, link, stays, reasons string) HumanQuesti
 // fired under the cap and link is the file that sets it.
 func MonthCapCardQuestion(limit float64, m MonthSpend, link string, now time.Time) HumanQuestion {
 	whole, count, capEUR := textutil.EUR(m.whole()), textutil.EUR(m.EUR), textutil.EUR(limit)
-	var said Moments
+	var said kernel.Moments
 	since := ""
 	if m.Reset != nil {
 		since = fmt.Sprintf("counted since %s, when %s reset the month's count", said.Say(m.Reset.At, resetLayout(m.Reset.At, now)), m.Reset.Login)

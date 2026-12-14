@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"go.temporal.io/sdk/activity"
 	tlog "go.temporal.io/sdk/log"
@@ -295,7 +296,7 @@ func TestWorkSurvivesTheDeadSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.CreateTask(ctx, factoryd.Task{ID: "t-wip", Status: "queued", Objective: "keep the work of a dead session", Repository: "demo-app/demo-app",
+	if err := store.CreateTask(ctx, kernel.Task{ID: "t-wip", Status: "queued", Objective: "keep the work of a dead session", Repository: "demo-app/demo-app",
 		Kind: "agent", Source: "api", Track: "direct", BudgetEUR: 5, IssueNumber: 4, SHA: wipBase, RequiredCapabilities: []string{policy.ClassCoder}}); err != nil {
 		t.Fatal(err)
 	}
@@ -369,8 +370,8 @@ func TestWorkSurvivesTheDeadSession(t *testing.T) {
 // every other read is the real store's.
 type mergeProject struct{ *factoryd.PGStore }
 
-func (mergeProject) ProjectByRepository(_ context.Context, repository string) (factoryd.Project, bool, error) {
-	return factoryd.Project{Name: "demo-app", Repository: repository, File: true, Objects: policy.ObjectsSeed,
+func (mergeProject) ProjectByRepository(_ context.Context, repository string) (kernel.Project, bool, error) {
+	return kernel.Project{Name: "demo-app", Repository: repository, File: true, Objects: policy.ObjectsSeed,
 		Tokens: policy.SeedTokens{Merge: policy.SecretMerge}}, true, nil
 }
 

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // A moment reads in Europe/Berlin until the browser reads it in its own zone: CET in
@@ -82,8 +83,8 @@ func TestTimeJSTimed(t *testing.T) {
 	if err != nil {
 		t.Skip("no node")
 	}
-	times, err := json.Marshal(screenTimes(factoryd.Moments{{At: time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC), Layout: factoryd.LayoutClock},
-		{At: time.Date(2026, 7, 1, 10, 30, 0, 0, time.UTC), Layout: factoryd.LayoutWords}, {At: time.Date(2026, 7, 1, 10, 30, 0, 0, time.UTC), Layout: factoryd.LayoutClock}}))
+	times, err := json.Marshal(screenTimes(kernel.Moments{{At: time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC), Layout: kernel.LayoutClock},
+		{At: time.Date(2026, 7, 1, 10, 30, 0, 0, time.UTC), Layout: kernel.LayoutWords}, {At: time.Date(2026, 7, 1, 10, 30, 0, 0, time.UTC), Layout: kernel.LayoutClock}}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +113,7 @@ console.log(c.timed(text, null) === text);`
 func TestTimed(t *testing.T) {
 	turn := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	summer := time.Date(2026, 7, 1, 10, 30, 0, 0, time.UTC)
-	ms := factoryd.Moments{{At: turn, Layout: factoryd.LayoutClock}, {At: turn, Layout: factoryd.LayoutWords}, {At: summer, Layout: factoryd.LayoutWords}}
+	ms := kernel.Moments{{At: turn, Layout: kernel.LayoutClock}, {At: turn, Layout: kernel.LayoutWords}, {At: summer, Layout: kernel.LayoutWords}}
 	in := template.HTML(`<p title="1 December at 00:00 UTC">Resets on 1 December at 00:00 UTC, &lt;or&gt; at 00:00 UTC; fired since 1 July at 10:30 UTC.</p>` +
 		`<pre><code>1 July at 10:30 UTC</code></pre>`)
 	want := `<p title="1 December at 00:00 UTC">Resets on <time datetime="2026-12-01T00:00:00Z" data-layout="2 January at 15:04 MST">1 December at 01:00 CET</time>, ` +
@@ -126,7 +127,7 @@ func TestTimed(t *testing.T) {
 		t.Errorf("without moments: %s", got)
 	}
 	// an RFC 3339 stamp reads as a stamp to the second
-	stamp := factoryd.Moments{{At: turn.Add(-90 * time.Second), Layout: factoryd.LayoutRFC3339}, {At: summer, Layout: factoryd.LayoutRFC3339}}
+	stamp := kernel.Moments{{At: turn.Add(-90 * time.Second), Layout: kernel.LayoutRFC3339}, {At: summer, Layout: kernel.LayoutRFC3339}}
 	in = template.HTML(`<p>Failed at 2026-11-30T23:58:30Z, reset 2026-07-01T10:30:00Z.</p>`)
 	want = `<p>Failed at <time datetime="2026-11-30T23:58:30Z" data-layout="2006-01-02 15:04:05 MST">2026-12-01 00:58:30 CET</time>, ` +
 		`reset <time datetime="2026-07-01T10:30:00Z" data-layout="2006-01-02 15:04:05 MST">2026-07-01 12:30:00 CEST</time>.</p>`
@@ -142,12 +143,12 @@ func TestAnAsksTimesReadInTheBrowsersZone(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
 	agentCard := func(id string, issue int64) factoryd.BoardTask {
-		return factoryd.BoardTask{Task: factoryd.Task{ID: id, Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: issue, Objective: "Count the skipped rows"},
+		return factoryd.BoardTask{Task: kernel.Task{ID: id, Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: issue, Objective: "Count the skipped rows"},
 			Escalation: "the spending limit cannot fund a call"}
 	}
 	alert := factoryd.AlertQuestion(factoryd.SigNozAlert{Fingerprint: "fp", Labels: map[string]string{"alertname": "disk full", "service": "db"},
 		StartsAt: time.Date(2026, 7, 1, 10, 30, 0, 0, time.UTC)}, "code", "prod", "the project runs no agents", "The disk of db is full.")
-	fires := factoryd.BoardTask{Task: factoryd.Task{ID: "t-alert", Kind: "human", Status: "waiting-human", Repository: "sf/code", IssueNumber: 23, Objective: alert.Ask},
+	fires := factoryd.BoardTask{Task: kernel.Task{ID: "t-alert", Kind: "human", Status: "waiting-human", Repository: "sf/code", IssueNumber: 23, Objective: alert.Ask},
 		Escalation: alert.Ask, Question: &alert}
 	r.tasks.tasks = []factoryd.BoardTask{agentCard("t-month", 21), agentCard("t-day", 22), fires}
 	r.openCases = map[string][]factoryd.Case{
@@ -195,9 +196,9 @@ func TestABriefsTimesReadInTheBrowsersZone(t *testing.T) {
 		"code", "prod", "the project runs no agents", factoryd.AlertIssue(factoryd.SigNozAlert{Fingerprint: "fp", Labels: map[string]string{"alertname": "disk full"}, StartsAt: start},
 			"code", "prod", nil).Body)
 	r.tasks.tasks = []factoryd.BoardTask{
-		{Task: factoryd.Task{ID: "t-fix", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 31, Source: factoryd.SourceMainFix,
+		{Task: kernel.Task{ID: "t-fix", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 31, Source: factoryd.SourceMainFix,
 			Objective: factoryd.IssueObjective(fixBrief.Title, fixBrief.Body), Moments: said}},
-		{Task: factoryd.Task{ID: "t-alert", Kind: "human", Status: "waiting-human", Repository: "sf/code", IssueNumber: 32, Source: factoryd.SourceAlert,
+		{Task: kernel.Task{ID: "t-alert", Kind: "human", Status: "waiting-human", Repository: "sf/code", IssueNumber: 32, Source: factoryd.SourceAlert,
 			Objective: factoryd.IssueObjective(alert.Ask, alert.Info), Moments: alert.Moments}},
 	}
 	for id, want := range map[string]string{

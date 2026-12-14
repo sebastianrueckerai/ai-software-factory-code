@@ -62,7 +62,7 @@ func (r *Registrar) TemplateUpdates(ctx context.Context) (cards int, err error) 
 // them after. Its whole deploy/ comes when main has none and the project
 // registers staging. It keeps the pull request to the files that differ:
 // opened, brought to them, or closed when none does.
-func (r *Registrar) templateUpdate(ctx context.Context, p Project) (kube.Change, error) {
+func (r *Registrar) templateUpdate(ctx context.Context, p kernel.Project) (kube.Change, error) {
 	if p.TemplateFiles == nil {
 		return "", fmt.Errorf("template %q is not in the configuration version in force", p.Template)
 	}
@@ -115,7 +115,7 @@ func (r *Registrar) templateUpdate(ctx context.Context, p Project) (kube.Change,
 // a closed pull request left goes to leftBranch instead. The new pull
 // request replaces the one closed last: a card that one was due (cardDue)
 // closes as factoryd's, its issue naming the new card.
-func (r *Registrar) openTemplateUpdate(ctx context.Context, p Project, want map[string][]byte, body string) (kube.Change, error) {
+func (r *Registrar) openTemplateUpdate(ctx context.Context, p kernel.Project, want map[string][]byte, body string) (kube.Change, error) {
 	f, repo := r.Forgejo.As(r.ProjectsUser, r.Forgejo.ProjectsToken), p.Repo()
 	fork := f.Fork(repo)
 	_, err := f.BranchHeadSHA(ctx, fork.Owner, fork.Name, TemplateUpdateBranch)
@@ -129,7 +129,7 @@ func (r *Registrar) openTemplateUpdate(ctx context.Context, p Project, want map[
 	if err != nil {
 		return "", err
 	}
-	var replaced *Task
+	var replaced *kernel.Task
 	if last != nil && !last.Merged {
 		if replaced, _, err = r.cardDue(ctx, repo, last.Number); err != nil {
 			return "", err
@@ -178,12 +178,12 @@ func TemplateUpdateCard(template string, number int64, files string) BriefText {
 // number on project p (roadmap 187): source template-update, so its run
 // verifies the open pull request instead of opening one. Without a card
 // store it files none. The pass counts the cards filed.
-func (r *Registrar) fileTemplateCard(ctx context.Context, p Project, number int64, files string) (Task, IssueRef, error) {
+func (r *Registrar) fileTemplateCard(ctx context.Context, p kernel.Project, number int64, files string) (kernel.Task, IssueRef, error) {
 	if r.Cards == nil {
-		return Task{}, IssueRef{}, nil
+		return kernel.Task{}, IssueRef{}, nil
 	}
 	t, ref, err := FileFactoryPRTask(ctx, r.Cards, r.Forgejo, r.Workflows, r.Timeline, r.Policy().Document.Budget, p, TemplateUpdateCard(p.Template, number, files), []string{"improvement"},
-		Task{ID: NewTaskID(), Source: SourceTemplateUpdate}, number, "")
+		kernel.Task{ID: kernel.NewTaskID(), Source: SourceTemplateUpdate}, number, "")
 	if err == nil {
 		r.templateCards++
 	}
@@ -193,13 +193,13 @@ func (r *Registrar) fileTemplateCard(ctx context.Context, p Project, number int6
 // cardByPR is the newest card the template update pull request number on
 // repo has, if any; a Registrar without a card store has none, and the
 // pass behaves as before roadmap 187.
-func (r *Registrar) cardByPR(ctx context.Context, repo Repo, number int64) (Task, bool, error) {
+func (r *Registrar) cardByPR(ctx context.Context, repo kernel.Repo, number int64) (kernel.Task, bool, error) {
 	if r.Cards == nil {
-		return Task{}, false, nil
+		return kernel.Task{}, false, nil
 	}
 	cards, err := r.Cards.TasksByPR(ctx, repo.String(), number)
 	if err != nil || len(cards) == 0 {
-		return Task{}, false, err
+		return kernel.Task{}, false, err
 	}
 	return cards[0], true, nil
 }
@@ -215,7 +215,7 @@ func (r *Registrar) cardByPR(ctx context.Context, repo Repo, number int64) (Task
 // and failed before any gate judged it (finding 224): a second card that
 // fails leaves it be, so the pass files again once per pull request.
 // Without a card store no card is due.
-func (r *Registrar) cardDue(ctx context.Context, repo Repo, number int64) (failed *Task, why string, err error) {
+func (r *Registrar) cardDue(ctx context.Context, repo kernel.Repo, number int64) (failed *kernel.Task, why string, err error) {
 	if r.Cards == nil {
 		return nil, "", nil
 	}
@@ -252,7 +252,7 @@ const refusedToAgents = " is forbidden to agents: "
 // fileDueCard files the card pull request number is due (cardDue). The
 // failed card it replaces closes as factoryd's recorded close, its comment
 // naming the card filed again.
-func (r *Registrar) fileDueCard(ctx context.Context, p Project, number int64, failed *Task, want map[string][]byte) error {
+func (r *Registrar) fileDueCard(ctx context.Context, p kernel.Project, number int64, failed *kernel.Task, want map[string][]byte) error {
 	card, _, err := r.fileTemplateCard(ctx, p, number, strings.Join(slices.Sorted(maps.Keys(want)), ", "))
 	if err != nil || failed == nil {
 		return err
@@ -268,7 +268,7 @@ func (r *Registrar) fileDueCard(ctx context.Context, p Project, number int64, fa
 // deletes the branch, and the next pass opens the new pull request: Forgejo
 // closes a deleted branch's pull requests in the background, which could
 // take a new one with them.
-func (r *Registrar) leftBranch(ctx context.Context, f *Forgejo, p Project, want map[string][]byte) (kube.Change, error) {
+func (r *Registrar) leftBranch(ctx context.Context, f *Forgejo, p kernel.Project, want map[string][]byte) (kube.Change, error) {
 	repo, fork := p.Repo(), f.Fork(p.Repo())
 	last, err := f.LastClosedPullRequestFrom(ctx, repo.Owner, repo.Name, f.BotUser, fork, TemplateUpdateBranch)
 	if err != nil {
@@ -305,7 +305,7 @@ func (r *Registrar) leftBranch(ctx context.Context, f *Forgejo, p Project, want 
 // changes or Forgejo finds it not mergeable (Forgejo merges nothing into a
 // branch up to date); a main that conflicts with the branch closes the
 // pull request, which the next pass opens anew from main.
-func (r *Registrar) keepTemplateUpdate(ctx context.Context, f *Forgejo, p Project, pr PullRequestRef, want map[string][]byte, body string) (kube.Change, error) {
+func (r *Registrar) keepTemplateUpdate(ctx context.Context, f *Forgejo, p kernel.Project, pr PullRequestRef, want map[string][]byte, body string) (kube.Change, error) {
 	repo, fork := p.Repo(), f.Fork(p.Repo())
 	changes, err := branchChanges(ctx, f, repo, pr.Number, want)
 	if err != nil {
@@ -355,7 +355,7 @@ func (r *Registrar) keepTemplateUpdate(ctx context.Context, f *Forgejo, p Projec
 
 // branchChanges bring the pull request's branch to want, and every other
 // file it changes back to main's, so its diff carries nothing else.
-func branchChanges(ctx context.Context, f *Forgejo, repo Repo, number int64, want map[string][]byte) ([]FileChange, error) {
+func branchChanges(ctx context.Context, f *Forgejo, repo kernel.Repo, number int64, want map[string][]byte) ([]FileChange, error) {
 	files, err := f.PullRequestFiles(ctx, repo.Owner, repo.Name, number)
 	if err != nil {
 		return nil, err
@@ -381,7 +381,7 @@ func branchChanges(ctx context.Context, f *Forgejo, repo Repo, number int64, wan
 
 // fileChanges are the changes that bring ref of repo to files and delete
 // the paths of gone it has.
-func fileChanges(ctx context.Context, f *Forgejo, repo Repo, ref string, files map[string][]byte, gone []string) ([]FileChange, error) {
+func fileChanges(ctx context.Context, f *Forgejo, repo kernel.Repo, ref string, files map[string][]byte, gone []string) ([]FileChange, error) {
 	var out []FileChange
 	for _, path := range slices.Concat(slices.Sorted(maps.Keys(files)), gone) {
 		have, blob, err := f.FileContent(ctx, repo.Owner, repo.Name, ref, path)
@@ -409,7 +409,7 @@ func fileChanges(ctx context.Context, f *Forgejo, repo Repo, ref string, files m
 // before all of these when one exists, as factoryd's recorded close with
 // why as its comment (roadmap 187): the close ends the card as an
 // approver's would.
-func (r *Registrar) closeTemplateUpdate(ctx context.Context, f *Forgejo, repo Repo, number int64, why string) (kube.Change, error) {
+func (r *Registrar) closeTemplateUpdate(ctx context.Context, f *Forgejo, repo kernel.Repo, number int64, why string) (kube.Change, error) {
 	fork := f.Fork(repo)
 	if task, ok, err := r.cardByPR(ctx, repo, number); err != nil {
 		return "", err

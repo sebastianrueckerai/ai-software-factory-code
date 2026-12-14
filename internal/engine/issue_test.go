@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
@@ -21,7 +20,7 @@ func TestAnIssueReadsAsItsLiveCardThenItsNewest(t *testing.T) {
 		id, status string
 		created    time.Time
 	}{{"t-old", "done", at}, {"t-live", "in-review", at.Add(time.Hour)}} {
-		if err := s.CreateTask(ctx, factoryd.Task{ID: c.id, Repository: repo, Kind: "agent", Track: "direct", Status: c.status, Objective: "b", IssueNumber: 7, CreatedAt: c.created}); err != nil {
+		if err := s.CreateTask(ctx, kernel.Task{ID: c.id, Repository: repo, Kind: "agent", Track: "direct", Status: c.status, Objective: "b", IssueNumber: 7, CreatedAt: c.created}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -44,7 +43,7 @@ func TestAnIssueReadsAsItsLiveCardThenItsNewest(t *testing.T) {
 func TestACardEndsClosedWithItsReasonOrNotAtAll(t *testing.T) {
 	ctx := context.Background()
 	s := newStore(t)
-	if err := s.CreateTask(ctx, factoryd.Task{ID: "t-a", Repository: repo, Kind: "agent", Track: "direct", Status: "failed", Objective: "a"}); err != nil {
+	if err := s.CreateTask(ctx, kernel.Task{ID: "t-a", Repository: repo, Kind: "agent", Track: "direct", Status: "failed", Objective: "a"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.TransitionTask(ctx, "t-a", []string{"failed"}, "closed"); err == nil {
@@ -69,17 +68,17 @@ func TestACardEndsClosedWithItsReasonOrNotAtAll(t *testing.T) {
 func TestAResetStartsACardsCountersOver(t *testing.T) {
 	ctx := context.Background()
 	s := newStore(t)
-	if err := s.CreateTask(ctx, factoryd.Task{ID: "t1", Kind: "agent", Status: "running", Objective: "x", Repository: repo, Track: "direct",
-		Usage: factoryd.TaskUsage{RaisedSessions: 1, RaisedTime: time.Hour}}); err != nil {
+	if err := s.CreateTask(ctx, kernel.Task{ID: "t1", Kind: "agent", Status: "running", Objective: "x", Repository: repo, Track: "direct",
+		Usage: kernel.TaskUsage{RaisedSessions: 1, RaisedTime: time.Hour}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetTaskUsage(ctx, "t1", factoryd.TaskUsage{AgentTime: time.Minute, Attempts: 2}); err != nil {
+	if err := s.SetTaskUsage(ctx, "t1", kernel.TaskUsage{AgentTime: time.Minute, Attempts: 2}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.ResetTaskUsage(ctx, "t1"); err != nil {
 		t.Fatal(err)
 	}
-	if got, _, err := s.Task(ctx, "t1"); err != nil || got.Usage != (factoryd.TaskUsage{}) {
+	if got, _, err := s.Task(ctx, "t1"); err != nil || got.Usage != (kernel.TaskUsage{}) {
 		t.Fatalf("usage after the reset = %+v, %v; want every counter at zero", got.Usage, err)
 	}
 }

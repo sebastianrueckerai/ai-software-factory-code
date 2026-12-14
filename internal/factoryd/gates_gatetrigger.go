@@ -3,6 +3,8 @@ package factoryd
 import (
 	"context"
 	"fmt"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // The criteria gate's trigger: the fact every replan stop and every
@@ -32,8 +34,8 @@ type CheckInPRFacts struct {
 // forge read fails, gateTrigger returns the error and never a false — a
 // caller must never read an unreadable pull request as no open pull
 // request. With no pull request to read it returns false, nil.
-func (r *gates) gateTrigger(ctx context.Context, t Task, p Plan) (bool, error) {
-	if !t.PlanCard() || !CriteriaCard(p, t.PlanKey) {
+func (r *gates) gateTrigger(ctx context.Context, t kernel.Task, p Plan) (bool, error) {
+	if !IsPlanCard(t) || !CriteriaCard(p, t.PlanKey) {
 		return false, nil
 	}
 	if t.PRNumber == 0 {
@@ -54,7 +56,7 @@ func (r *gates) gateTrigger(ctx context.Context, t Task, p Plan) (bool, error) {
 	if len(openCriteria(p, g.settling(rows))) == 0 {
 		return false, nil
 	}
-	repo, err := SplitRepo(t.Repository)
+	repo, err := kernel.SplitRepo(t.Repository)
 	if err != nil {
 		return false, terminalError("%v", err)
 	}
@@ -70,8 +72,8 @@ func (r *gates) gateTrigger(ctx context.Context, t Task, p Plan) (bool, error) {
 // and gateTrigger. A forge read failure is the error, never a missing
 // pull request. Cards off a plan hold no facts; a plan's card without a
 // pull request holds none either.
-func (r *gates) checkinPRFacts(ctx context.Context, t Task) (*CheckInPRFacts, error) {
-	if !t.PlanCard() {
+func (r *gates) checkinPRFacts(ctx context.Context, t kernel.Task) (*CheckInPRFacts, error) {
+	if !IsPlanCard(t) {
 		return nil, nil
 	}
 	p, _, err := planOfStore(ctx, r.store, t.Parent, t.ID)
@@ -86,7 +88,7 @@ func (r *gates) checkinPRFacts(ctx context.Context, t Task) (*CheckInPRFacts, er
 		return nil, nil
 	}
 	f := &CheckInPRFacts{Number: t.PRNumber, GateTrigger: trigger, Checks: ChecksPending}
-	repo, err := SplitRepo(t.Repository)
+	repo, err := kernel.SplitRepo(t.Repository)
 	if err != nil {
 		return nil, terminalError("%v", err)
 	}

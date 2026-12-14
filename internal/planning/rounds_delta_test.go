@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // roundsDeltaKey is the key of the card the round for t-plan's revision
@@ -209,7 +210,7 @@ func (w *world) roundsGateRun(t *testing.T, reason, mark string) {
 		slices.Sort(marks)
 		mark = fmt.Sprintf("rev %d %s", rev.Revision, strings.Join(marks, " "))
 	}
-	if _, err := w.pg.Record(context.Background(), factoryd.Event{Repository: repo, TaskID: "t-plan", Kind: factoryd.EventCriteriaGateRun,
+	if _, err := w.pg.Record(context.Background(), kernel.Event{Repository: repo, TaskID: "t-plan", Kind: factoryd.EventCriteriaGateRun,
 		Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd,
 		Detail: map[string]any{"task": w.cardsByKey()["integration"].ID, "outcome": "started", "reason": reason, "cards": mark}}); err != nil {
 		t.Fatal(err)

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
@@ -278,7 +279,7 @@ func (c *Console) policyText(ctx context.Context, a actor) (string, error) {
 	}
 	for _, name := range names {
 		if p := v.Projects[name]; p.Repository != "" {
-			fmt.Fprintf(&b, "  project %s %s\n", name, c.poolChat(ctx, v, factoryd.Project{Name: name, Repository: p.Repository}))
+			fmt.Fprintf(&b, "  project %s %s\n", name, c.poolChat(ctx, v, kernel.Project{Name: name, Repository: p.Repository}))
 		}
 	}
 	r := d.Risk
@@ -502,7 +503,7 @@ func (c *Console) resourceRecord(ctx context.Context, a actor, id int64, kind st
 
 // deploymentHealthText is the Deployment of project p as factoryd reads it;
 // a refusal keeps its status and sentence.
-func (c *Console) deploymentHealthText(ctx context.Context, p factoryd.Project, deployment, namespace string) (string, error) {
+func (c *Console) deploymentHealthText(ctx context.Context, p kernel.Project, deployment, namespace string) (string, error) {
 	text, err := c.cfg.DeploymentHealth(ctx, p, strings.TrimSpace(deployment), strings.TrimSpace(namespace))
 	var no *factoryd.HealthRefusal
 	if errors.As(err, &no) {

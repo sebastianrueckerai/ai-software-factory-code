@@ -22,6 +22,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
@@ -620,8 +621,8 @@ func agentDocTextFact(ctx context.Context, gwURL string, v policy.Version, hc *h
 	})
 }
 
-func agentDocCard() Task {
-	return Task{ID: agentDocTask, Objective: "Fix the counter so it counts the skipped rows too.",
+func agentDocCard() kernel.Task {
+	return kernel.Task{ID: agentDocTask, Objective: "Fix the counter so it counts the skipped rows too.",
 		Repository: "owner/name", IssueNumber: 42, Author: "fixture-author", RequiredCapabilities: agentDocClasses}
 }
 
@@ -671,7 +672,7 @@ func agentDocCardEditor(ctx context.Context, gwURL string, v policy.Version, hc 
 		return nil, err
 	}
 	// the capture's answer may be no edit; the call is what the map records
-	if _, err := w.ask(ctx, c, t, Task{ID: t.ID}); err != nil {
+	if _, err := w.ask(ctx, c, t, kernel.Task{ID: t.ID}); err != nil {
 		var noEdit *noEditError
 		if !errors.As(err, &noEdit) {
 			return nil, err
@@ -788,20 +789,20 @@ func agentDocNamer(ctx context.Context, gwURL string, v policy.Version, hc *http
 // session, its project's chat task, and no earlier proofs.
 type agentDocCardStore struct{ Store }
 
-func (agentDocCardStore) Task(_ context.Context, id string) (Task, bool, error) {
+func (agentDocCardStore) Task(_ context.Context, id string) (kernel.Task, bool, error) {
 	return agentDocCard(), id == agentDocTask, nil
 }
 
 func (agentDocCardStore) InsertAlert(context.Context, Alert) (int64, error) { return 0, nil }
 
-func (agentDocCardStore) ProjectByRepository(context.Context, string) (Project, bool, error) {
-	return Project{}, false, nil
+func (agentDocCardStore) ProjectByRepository(context.Context, string) (kernel.Project, bool, error) {
+	return kernel.Project{}, false, nil
 }
 
 func (agentDocCardStore) PlanProofs(context.Context, string) ([]PlanProof, error) { return nil, nil }
 
-func (agentDocCardStore) EnsureChatTask(_ context.Context, _, repository string, _ float64, _ time.Time) (Task, error) {
-	return Task{ID: agentDocTask, Repository: repository, RequiredCapabilities: []string{policy.ClassChat}}, nil
+func (agentDocCardStore) EnsureChatTask(_ context.Context, _, repository string, _ float64, _ time.Time) (kernel.Task, error) {
+	return kernel.Task{ID: agentDocTask, Repository: repository, RequiredCapabilities: []string{policy.ClassChat}}, nil
 }
 
 func (agentDocCardStore) LiveSession(context.Context, string) (LiveSession, bool, error) {
@@ -879,8 +880,8 @@ func agentDocImageLook(ctx context.Context, gwURL string, v policy.Version, hc *
 // agentDocRoutines serves the follow the fixture project.
 type agentDocRoutines struct{ RoutineRunStore }
 
-func (agentDocRoutines) Project(_ context.Context, name string) (Project, bool, error) {
-	return Project{Name: name, Repository: "owner/name"}, true, nil
+func (agentDocRoutines) Project(_ context.Context, name string) (kernel.Project, bool, error) {
+	return kernel.Project{Name: name, Repository: "owner/name"}, true, nil
 }
 
 // agentDocFollow drives the follow judgment's liveness call after a move

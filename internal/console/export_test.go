@@ -96,7 +96,7 @@ func (f *fakeMirrors) DeleteMirror(_ context.Context, project, direction string)
 }
 
 // call records one Forgejo call and changes repo's push mirrors by edit.
-func (f *fakeMirrors) call(repo factoryd.Repo, call string, edit func([]factoryd.PushMirror) []factoryd.PushMirror) []factoryd.PushMirror {
+func (f *fakeMirrors) call(repo kernel.Repo, call string, edit func([]factoryd.PushMirror) []factoryd.PushMirror) []factoryd.PushMirror {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, call)
@@ -106,11 +106,11 @@ func (f *fakeMirrors) call(repo factoryd.Repo, call string, edit func([]factoryd
 
 func same(ms []factoryd.PushMirror) []factoryd.PushMirror { return ms }
 
-func (f *fakeMirrors) PushMirrors(_ context.Context, repo factoryd.Repo) ([]factoryd.PushMirror, error) {
+func (f *fakeMirrors) PushMirrors(_ context.Context, repo kernel.Repo) ([]factoryd.PushMirror, error) {
 	return f.call(repo, "PushMirrors "+repo.String(), same), nil
 }
 
-func (f *fakeMirrors) AddPushMirror(_ context.Context, repo factoryd.Repo, address, username, token string) error {
+func (f *fakeMirrors) AddPushMirror(_ context.Context, repo kernel.Repo, address, username, token string) error {
 	f.call(repo, "AddPushMirror "+repo.String()+" "+address+" "+username+" "+token, func(ms []factoryd.PushMirror) []factoryd.PushMirror {
 		if f.fail != nil {
 			return ms
@@ -120,12 +120,12 @@ func (f *fakeMirrors) AddPushMirror(_ context.Context, repo factoryd.Repo, addre
 	return f.fail
 }
 
-func (f *fakeMirrors) SyncPushMirrors(_ context.Context, repo factoryd.Repo) error {
+func (f *fakeMirrors) SyncPushMirrors(_ context.Context, repo kernel.Repo) error {
 	f.call(repo, "SyncPushMirrors "+repo.String(), same)
 	return nil
 }
 
-func (f *fakeMirrors) DeletePushMirror(_ context.Context, repo factoryd.Repo, name string) error {
+func (f *fakeMirrors) DeletePushMirror(_ context.Context, repo kernel.Repo, name string) error {
 	f.call(repo, "DeletePushMirror "+repo.String()+" "+name, func(ms []factoryd.PushMirror) []factoryd.PushMirror {
 		return slices.DeleteFunc(ms, func(m factoryd.PushMirror) bool { return m.RemoteName == name })
 	})
@@ -193,7 +193,7 @@ func TestChatGithubExport(t *testing.T) {
 	equal(t, "the row", r.mirrors.rows["demo-app export"], factoryd.Mirror{Project: "demo-app",
 		Direction: factoryd.MirrorExport, Remote: "acme/app", Username: "u", Token: ghToken, State: "created", Mode: factoryd.ModeMirror})
 	chatRows(t, r.events, before, "sebastian",
-		factoryd.Event{Repository: "demo-app/demo-app", Kind: factoryd.EventGithubExportSet, Detail: map[string]any{"remote": "acme/app", "autonomy": "manual", "merge_rule": "human", "decider": "member", "chat_task": factoryd.ChatTaskID("demo-app", time.Time{}, time.Now())}})
+		kernel.Event{Repository: "demo-app/demo-app", Kind: factoryd.EventGithubExportSet, Detail: map[string]any{"remote": "acme/app", "autonomy": "manual", "merge_rule": "human", "decider": "member", "chat_task": factoryd.ChatTaskID("demo-app", time.Time{}, time.Now())}})
 
 	g.replies = [][]string{{call(1, "github_export", args)}, {say("Set it again.")}}
 	_, _, tokens = chatPost(t, r, ck, s, demo, url.Values{"message": {"export it again"}})
@@ -219,7 +219,7 @@ func TestChatGithubExport(t *testing.T) {
 		`text {"text":"It is the factory's own."}`, `done {}`})
 	equal(t, "Forgejo calls of the refused", r.mirrors.took(), []string(nil))
 	chatRows(t, r.events, before, "sebastian",
-		factoryd.Event{Repository: "demo-app/demo-app", Kind: factoryd.EventGithubExportSet, Detail: map[string]any{"remote": "acme/app", "autonomy": "manual", "merge_rule": "human", "decider": "member", "chat_task": factoryd.ChatTaskID("demo-app", time.Time{}, time.Now())}})
+		kernel.Event{Repository: "demo-app/demo-app", Kind: factoryd.EventGithubExportSet, Detail: map[string]any{"remote": "acme/app", "autonomy": "manual", "merge_rule": "human", "decider": "member", "chat_task": factoryd.ChatTaskID("demo-app", time.Time{}, time.Now())}})
 
 	said, _ := json.Marshal([]any{chat.msgs, chat.proposals, r.events.all(), g.calls(), events, done, gone, refused, seed})
 	if strings.Contains(string(said)+logs.String(), ghToken) {

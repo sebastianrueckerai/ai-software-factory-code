@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // BoardTask is a task on the console's board with the reason of its live
@@ -36,7 +38,7 @@ import (
 // what the forge's own pages and the board's links speak, not the API ids
 // the store keeps.
 type BoardTask struct {
-	Task
+	kernel.Task
 	// Escalation, EscalatedAt, Choices, Question and QuestionComment are the
 	// card's live ask case as the board shows it: the stop's words, when its
 	// face was asked, the agent's choices, the ask's five parts and the
@@ -307,7 +309,7 @@ func (s *consoleStore) fillCards(ctx context.Context, tasks []BoardTask) error {
 func HelpersOf(tasks []BoardTask, id string) []BoardTask {
 	var out []BoardTask
 	for _, h := range tasks {
-		if h.Parent == id && h.Report() && !Final(h.Status) {
+		if h.Parent == id && IsReport(h.Task) && !kernel.Final(h.Status) {
 			out = append(out, h)
 		}
 	}
@@ -390,14 +392,14 @@ func setSlotWaits(tasks []BoardTask) {
 
 // RollCarries are the cards the requests of roll task id carry: those
 // whose pull request one of them lists, by issue.
-func (s *consoleStore) RollCarries(ctx context.Context, id string) ([]Task, error) {
+func (s *consoleStore) RollCarries(ctx context.Context, id string) ([]kernel.Task, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+taskColumns+` FROM tasks WHERE EXISTS (SELECT 1 FROM roll_requests rr
 		WHERE (rr.task_id = $1 OR $1 = ANY(rr.failed_tasks)) AND `+rollCarries+`) ORDER BY tasks.issue_number, tasks.id`, id)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []Task
+	var out []kernel.Task
 	for rows.Next() {
 		t, err := scanTask(rows.Scan)
 		if err != nil {
@@ -430,11 +432,11 @@ type Cursor struct {
 }
 
 // CursorOf is the cursor of t, the last card of a page.
-func CursorOf(t Task) Cursor { return Cursor{At: arrival(t), ID: t.ID} }
+func CursorOf(t kernel.Task) Cursor { return Cursor{At: arrival(t), ID: t.ID} }
 
 // arrival is when finished card t arrived in its column, as the console
 // orders it: its finish stamp, else its filing.
-func arrival(t Task) time.Time {
+func arrival(t kernel.Task) time.Time {
 	if t.FinishedAt != nil {
 		return *t.FinishedAt
 	}
@@ -511,7 +513,7 @@ type ChainFacts struct {
 	Dismissed     bool
 	GreenRun      int64
 	GreenAt       time.Time
-	Stall, Repair *Task
+	Stall, Repair *kernel.Task
 }
 
 // ChainFacts reads the chain behind repository's pull request pr: its
@@ -541,7 +543,7 @@ func (s *consoleStore) ChainFacts(ctx context.Context, repository string, pr int
 	f.HeadRun, f.HeadStatus, f.HeadAt, f.RerunAt, f.GreenAt = headRun.Int64, headStatus.String, headAt.Time, rerunAt.Time, greenAt.Time
 	for _, actor := range []struct {
 		source string
-		into   **Task
+		into   **kernel.Task
 	}{{SourceChainStall, &f.Stall}, {SourceChainRepair, &f.Repair}} {
 		card, ok, err := s.ChainCard(ctx, repository, actor.source)
 		if err != nil {
@@ -572,7 +574,7 @@ func SortBoardTasks(tasks []BoardTask) {
 // ChainState at its arrival. A helper task is no card, and a card whose
 // helper has not ended stays past the window with its helpers on it.
 func FinishedPage(tasks []BoardTask, q FinishedQuery) ([]BoardTask, int) {
-	order := func(a, b Task) int {
+	order := func(a, b kernel.Task) int {
 		by := arrival(b).Compare(arrival(a))
 		if q.Oldest {
 			by = -by
@@ -582,8 +584,8 @@ func FinishedPage(tasks []BoardTask, q FinishedQuery) ([]BoardTask, int) {
 	var out []BoardTask
 	for _, t := range tasks {
 		t.Helpers = HelpersOf(tasks, t.ID)
-		if t.Repository == q.Repository && slices.Contains(q.Statuses, t.Status) && t.Kind != KindChat && !t.Report() &&
-			(t.FinishedAt == nil || t.FinishedAt.After(q.Since) || len(t.Helpers) > 0) && (q.After.ID == "" || order(Task{ID: q.After.ID, FinishedAt: &q.After.At}, t.Task) < 0) &&
+		if t.Repository == q.Repository && slices.Contains(q.Statuses, t.Status) && t.Kind != KindChat && !IsReport(t.Task) &&
+			(t.FinishedAt == nil || t.FinishedAt.After(q.Since) || len(t.Helpers) > 0) && (q.After.ID == "" || order(kernel.Task{ID: q.After.ID, FinishedAt: &q.After.At}, t.Task) < 0) &&
 			(t.Status != "done" || DeployLive(tasks, t)) {
 			out = append(out, t)
 		}
@@ -598,7 +600,7 @@ func FinishedPage(tasks []BoardTask, q FinishedQuery) ([]BoardTask, int) {
 
 // byFinish compares two cards by their finish stamps, newest first, a
 // stamp missing last.
-func byFinish(a, b Task) int {
+func byFinish(a, b kernel.Task) int {
 	switch {
 	case a.FinishedAt == nil && b.FinishedAt == nil:
 		return 0

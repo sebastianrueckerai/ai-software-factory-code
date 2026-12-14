@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
@@ -17,10 +18,10 @@ func TestThePlatformCardKeepsOneAskAndClosesAfterAQuietDay(t *testing.T) {
 	w.repo()
 	ctx := t.Context()
 	issue := w.fj.AddIssue(demoRepo, "sebastian", "the work", "work")
-	w.task("t-hit", "running", func(c *factoryd.Task) { c.IssueNumber = issue.Number })
+	w.task("t-hit", "running", func(c *kernel.Task) { c.IssueNumber = issue.Number })
 	now := time.Now().UTC().Truncate(time.Second)
 	var clock time.Duration
-	card := &factoryd.PlatformCard{Store: w.pg, Forgejo: w.f, Repo: factoryd.Repo{Owner: "sf", Name: codeProject}, Kube: w.kube,
+	card := &factoryd.PlatformCard{Store: w.pg, Forgejo: w.f, Repo: kernel.Repo{Owner: "sf", Name: codeProject}, Kube: w.kube,
 		Timeline: &factoryd.Timeline{Objects: w.obj, Events: w.pg, Store: w.pg}, Now: func() time.Time { return now.Add(clock) }}
 	for n := 1; n <= 3; n++ {
 		err := w.pg.PutPodDeath(ctx, kube.PodDeath{Kind: "session", TaskID: "t-hit", SessionID: fmt.Sprintf("s%d", n),
@@ -37,7 +38,7 @@ func TestThePlatformCardKeepsOneAskAndClosesAfterAQuietDay(t *testing.T) {
 		t.Fatalf("PlatformCards = %+v, %v; want the one card", cards, err)
 	}
 	filed := cards[0]
-	chat := factoryd.Task{ID: "t-chat", Kind: "human", Status: "waiting-human", Track: "direct", Source: "chat", Repository: demoRepo, IssueNumber: 900, Objective: "chat's words"}
+	chat := kernel.Task{ID: "t-chat", Kind: "human", Status: "waiting-human", Track: "direct", Source: "chat", Repository: demoRepo, IssueNumber: 900, Objective: "chat's words"}
 	if _, created, err := w.pg.CreateHumanCard(ctx, chat, factoryd.HumanAsk{Q: factoryd.HumanQuestion{Ask: "Which?"}, By: "sebastian", Asker: "agent", Via: factoryd.ViaChat}); err != nil || !created {
 		t.Fatalf("the chat's card = %v, %v", created, err)
 	}

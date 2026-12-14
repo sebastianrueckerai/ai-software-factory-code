@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // accAssessmentStep is one timeline record's assessment fields as anyone
@@ -64,7 +65,7 @@ func TestAssessmentsAuditAndSummary(t *testing.T) {
 	objects := &accObjects{files: map[string][]byte{}}
 	r := accReceiptRunner(t, s, fj, objects)
 	const id = "ra1"
-	if err := s.CreateTask(ctx, factoryd.Task{ID: id, Status: "merged", Objective: "the assessments proof's card",
+	if err := s.CreateTask(ctx, kernel.Task{ID: id, Status: "merged", Objective: "the assessments proof's card",
 		Repository: "sf/code", Kind: "agent", Source: "api", Track: "direct", BudgetEUR: 5, IssueNumber: 86,
 		SHA: "c0-base", PRNumber: 9, RequiredCapabilities: []string{"coder"}}); err != nil {
 		t.Fatal(err)

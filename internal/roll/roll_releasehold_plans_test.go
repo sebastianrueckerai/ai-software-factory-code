@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 func TestReplanChoiceReadsAReplanAnswer(t *testing.T) {
@@ -32,7 +33,7 @@ func TestReplanChoiceReadsAReplanAnswer(t *testing.T) {
 func TestTheHoldNamesTheSuccessorACardWasCutInto(t *testing.T) {
 	r := newRkRig(t)
 	r.demoPlan()
-	r.task(factoryd.Task{ID: factoryd.SuccessorID("t-b"), Source: factoryd.SourceSuccessor, Parent: "t-plan", PlanKey: "t-b", Repository: rkDemo, Status: "running", IssueNumber: 50})
+	r.task(kernel.Task{ID: factoryd.SuccessorID("t-b"), Source: factoryd.SourceSuccessor, Parent: "t-plan", PlanKey: "t-b", Repository: rkDemo, Status: "running", IssueNumber: 50})
 	r.at(16, 0)
 	r.pass()
 	asks := r.asks(rkDemo)

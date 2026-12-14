@@ -16,6 +16,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
@@ -33,18 +34,18 @@ const (
 // fixedProjects lists the projects it holds and registers none.
 type fixedProjects struct {
 	factoryd.ProjectStore
-	list []factoryd.Project
+	list []kernel.Project
 }
 
-func (f *fixedProjects) Projects(context.Context) ([]factoryd.Project, error) { return f.list, nil }
+func (f *fixedProjects) Projects(context.Context) ([]kernel.Project, error) { return f.list, nil }
 
-func (f *fixedProjects) Project(_ context.Context, name string) (factoryd.Project, bool, error) {
+func (f *fixedProjects) Project(_ context.Context, name string) (kernel.Project, bool, error) {
 	for _, p := range f.list {
 		if p.Name == name {
 			return p, true, nil
 		}
 	}
-	return factoryd.Project{}, false, nil
+	return kernel.Project{}, false, nil
 }
 
 func (f *fixedProjects) EnsureProjectRows(context.Context, []string) ([]string, error) {
@@ -93,11 +94,11 @@ func newExportRig(t *testing.T) *exportRig {
 	fj.Grant(exportRepo, projectsUser, "admin")
 	gh.AddRepo(exportRemote, map[string]string{"README.md": "demo\n"})
 	wf := &startedWorkflows{started: make(chan string, 8)}
-	p := factoryd.Project{Name: exportProject, Repository: exportRepo, Agents: policy.AgentsCoder, File: true,
+	p := kernel.Project{Name: exportProject, Repository: exportRepo, Agents: policy.AgentsCoder, File: true,
 		Process: "maintenance", Tracks: policy.Tracks{Direct: policy.Track{Class: policy.ClassCoder}}}
 	r := &exportRig{t: t, fj: fj, f: f, gh: gh, pg: pg, wf: wf, fork: fj.BotUser + "/demo-app", sha: fj.Branch(exportRepo, "main")}
 	r.reg = &factoryd.Registrar{
-		Forgejo: f, Store: &fixedProjects{list: []factoryd.Project{p}}, Mirrors: pg, Tasks: pg, Workflows: wf,
+		Forgejo: f, Store: &fixedProjects{list: []kernel.Project{p}}, Mirrors: pg, Tasks: pg, Workflows: wf,
 		GitHub: &factoryd.GitHub{API: gh.URL, Git: gh.URL, Forgejo: fj.URL}, ProjectsUser: projectsUser,
 		Policy: func() policy.Tree { return policy.Tree{} },
 	}
@@ -153,7 +154,7 @@ func (r *exportRig) mirror() factoryd.Mirror {
 	return m
 }
 
-func (r *exportRig) card(id string) factoryd.Task {
+func (r *exportRig) card(id string) kernel.Task {
 	r.t.Helper()
 	k, _, err := r.pg.Task(context.Background(), id)
 	if err != nil {
@@ -170,7 +171,7 @@ func (r *exportRig) done(id, objective, file string) int64 {
 	r.fj.SetBranch(exportRepo, branch, r.sha)
 	r.fj.Commit(exportRepo, branch, "add "+file, map[string]string{file: id})
 	n := r.fj.AddPull(exportRepo, "", branch, "main", r.fj.BotUser, objective).Number
-	if err := r.pg.CreateTask(ctx, factoryd.Task{ID: id, Kind: "agent", Status: "in-review", Repository: exportRepo, Objective: objective, Track: "direct"}); err != nil {
+	if err := r.pg.CreateTask(ctx, kernel.Task{ID: id, Kind: "agent", Status: "in-review", Repository: exportRepo, Objective: objective, Track: "direct"}); err != nil {
 		r.t.Fatal(err)
 	}
 	if err := errors.Join(r.pg.SetTaskPR(ctx, id, n), r.pg.TransitionTask(ctx, id, []string{"in-review"}, "done")); err != nil {
@@ -455,7 +456,7 @@ func TestExportKeepsAStateItCannotRead(t *testing.T) {
 
 func TestExportDropsSyncBranchesWithoutAnOpenPullRequest(t *testing.T) {
 	r := newExportRig(t)
-	if err := r.f.EnsureFork(context.Background(), factoryd.Repo{Owner: "demo-app", Name: "demo-app"}); err != nil {
+	if err := r.f.EnsureFork(context.Background(), kernel.Repo{Owner: "demo-app", Name: "demo-app"}); err != nil {
 		t.Fatal(err)
 	}
 	for _, b := range []string{"github/sync-aaaaaaa", "github/sync-bbbbbbb", "factory/t-x"} {
@@ -489,7 +490,7 @@ func (r *exportRig) pushMirrorReads() int {
 // runs meanwhile leaves the sync branches alone.
 func TestASyncInProgressHoldsOffTheSyncBranchCleanup(t *testing.T) {
 	r := newExportRig(t)
-	if err := r.f.EnsureFork(context.Background(), factoryd.Repo{Owner: "demo-app", Name: "demo-app"}); err != nil {
+	if err := r.f.EnsureFork(context.Background(), kernel.Repo{Owner: "demo-app", Name: "demo-app"}); err != nil {
 		t.Fatal(err)
 	}
 	r.fj.SetBranch(r.fork, "github/sync-aaaaaaa", r.sha)

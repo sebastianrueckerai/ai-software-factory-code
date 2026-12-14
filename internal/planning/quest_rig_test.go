@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/fakemodel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
@@ -100,7 +101,7 @@ func questParts(t *testing.T, p factoryd.Plan) map[string]json.RawMessage {
 
 // questTask stores the running plan card t-plan on issue 1 of the project,
 // with its empty timeline.
-func questTask(w *world) factoryd.Task {
+func questTask(w *world) kernel.Task {
 	w.t.Helper()
 	questClean(w)
 	for i, name := range []string{factoryd.LabelAgent, factoryd.LabelHuman, "plan", "state/queued", "state/running", "state/done", "state/failed", "state/waiting-human", "state/closed", "state/waiting-agent"} {
@@ -111,7 +112,7 @@ func questTask(w *world) factoryd.Task {
 		w.t.Fatal(err)
 	}
 	questBuild(w)
-	return w.create(factoryd.Task{ID: "t-plan", Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: "linkshort/linkshort",
+	return w.create(kernel.Task{ID: "t-plan", Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: "linkshort/linkshort",
 		IssueNumber: 1, Author: "alice", AuthorWriter: true, Priority: 2, BudgetEUR: 2, Objective: "Link shortener\n\nBuild a link shortener."})
 }
 
@@ -328,7 +329,7 @@ func questConfirmFile(w *world, revision int) factoryd.PlanRef {
 func questWaiting(w *world, id string, number int64, summaries ...string) {
 	w.t.Helper()
 	questClean(w)
-	w.create(factoryd.Task{ID: id, Status: "waiting-human", Kind: "agent", Repository: "sf/r", BudgetEUR: 1, Track: policy.TrackPlan, IssueNumber: number})
+	w.create(kernel.Task{ID: id, Status: "waiting-human", Kind: "agent", Repository: "sf/r", BudgetEUR: 1, Track: policy.TrackPlan, IssueNumber: number})
 	for i, s := range summaries {
 		if _, err := w.pg.AddPlanRevision(context.Background(), id, json.RawMessage(fmt.Sprintf(`{"summary": %q}`, s)), fmt.Sprintf("%s-sha-%d", id, i+1)); err != nil {
 			w.t.Fatal(err)

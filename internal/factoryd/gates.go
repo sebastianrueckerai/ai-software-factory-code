@@ -281,9 +281,9 @@ func AutoMerge(g GateResults, rv Review, source string) (ok bool, met, unmet []s
 		case c.Unread != "":
 			unmet = append(unmet, c.Unread)
 		case c.Met:
-			met = append(met, fmt.Sprintf("the companion %s is at or after %s", c.Repository, ShortSHA(c.Pin)))
+			met = append(met, fmt.Sprintf("the companion %s is at or after %s", c.Repository, textutil.ShortSHA(c.Pin)))
 		default:
-			unmet = append(unmet, fmt.Sprintf("the companion %s is still behind %s, at %s", c.Repository, ShortSHA(c.Pin), ShortSHA(c.Head)))
+			unmet = append(unmet, fmt.Sprintf("the companion %s is still behind %s, at %s", c.Repository, textutil.ShortSHA(c.Pin), textutil.ShortSHA(c.Head)))
 		}
 	}
 	if mechanicalSource(source) {
@@ -481,7 +481,7 @@ func (r *gates) AutoMergeNote(ctx context.Context, taskID string, pr int64, comm
 // A head no snapshot covers — a merge factoryd never decided, a human's
 // in Forgejo — stays unknown; nothing reconstructs its reading from the
 // policy in force now. A failed row is logged, never a failed decision.
-func (r *gates) recordGateHead(ctx context.Context, t Task, head, decision string, g PolicyGate) {
+func (r *gates) recordGateHead(ctx context.Context, t kernel.Task, head, decision string, g PolicyGate) {
 	r.timeline.RecordFact(ctx, GateHeadFact{Task: t.ID, Head: head, Gate: GateMerge, Decision: decision,
 		Bound: g.Bound, PolicyVersion: g.PolicyVersion,
 		Files: g.Files, Insertions: g.Insertions, Deletions: g.Deletions}.Event(t.Repository, t.IssueNumber))
@@ -533,7 +533,7 @@ func listPaths(paths []string) string {
 // request holds: the workflow holds the moved head, and the model gates
 // note it, run no model, and name it (versionAutoMovedHead). st is the
 // pull request as read, its merge base the base of the diff read before.
-func (r *gates) headIs(ctx context.Context, repo Repo, pr int64, commit string) (st PullRequestRef, err error) {
+func (r *gates) headIs(ctx context.Context, repo kernel.Repo, pr int64, commit string) (st PullRequestRef, err error) {
 	st, err = r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, pr)
 	if err != nil {
 		return PullRequestRef{}, err
@@ -686,7 +686,7 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 // (ParseUpdateFile), at the gated commit of pull request pr of repo (its
 // head for a run that passes none), for each one among its files; none
 // where the pull request removes it.
-func (r *gates) factoryFileFindings(ctx context.Context, repo Repo, pr int64, commit string, files []PRFile) ([]string, error) {
+func (r *gates) factoryFileFindings(ctx context.Context, repo kernel.Repo, pr int64, commit string, files []PRFile) ([]string, error) {
 	var out []string
 	var head *PullRequestRef
 	for _, ff := range []struct {
@@ -888,8 +888,8 @@ type planCards interface {
 // successor carrying its key's. A task with no plan card carries none; a
 // plan card the store cannot read, or a revision without the card, is an
 // error, for its pins are unknown, not absent.
-func cardCompanions(ctx context.Context, store planCards, t Task) ([]CardCompanion, error) {
-	if !t.PlanCard() || t.PlanKey == "" || t.PlanRevision == 0 {
+func cardCompanions(ctx context.Context, store planCards, t kernel.Task) ([]CardCompanion, error) {
+	if !IsPlanCard(t) || t.PlanKey == "" || t.PlanRevision == 0 {
 		return nil, nil
 	}
 	rev, ok, err := store.PlanRevision(ctx, t.Parent, t.PlanRevision)
@@ -936,7 +936,7 @@ func (r *gates) GateCompanion(ctx context.Context, taskID string) ([]CompanionGa
 	var reads []string
 	for _, pin := range pins {
 		owner, name, _ := strings.Cut(pin.Repository, "/")
-		met, head, err := r.forgejo.MainAtLeast(ctx, token, Repo{Owner: owner, Name: name}, pin.At)
+		met, head, err := r.forgejo.MainAtLeast(ctx, token, kernel.Repo{Owner: owner, Name: name}, pin.At)
 		if err != nil {
 			cs = append(cs, CompanionGate{Repository: pin.Repository, Pin: pin.At, Unread: companionUnread(pin.Repository)})
 			reads = append(reads, pin.Repository+": "+err.Error())
@@ -956,7 +956,7 @@ func (r *gates) GateCompanion(ctx context.Context, taskID string) ([]CompanionGa
 // credentials revoked, a read token on repo for the fetch, the namespace
 // on t's image, whose missing pin is a *startFailure at stepImagePin. done
 // tears it down and revokes the token, however the runs end.
-func (r *gates) reproSandbox(ctx context.Context, t *Task, repo Repo) (done func(), err error) {
+func (r *gates) reproSandbox(ctx context.Context, t *kernel.Task, repo kernel.Repo) (done func(), err error) {
 	if err := r.completion.reconcile(ctx, t.ID); err != nil {
 		return nil, fmt.Errorf("revoke leftover credentials: %w", err)
 	}
@@ -967,7 +967,7 @@ func (r *gates) reproSandbox(ctx context.Context, t *Task, repo Repo) (done func
 			log.Printf("task %s: revoke the reproduction sandbox's credentials: %v", t.ID, err)
 		}
 	}
-	base, err := r.forgejo.MintToken(ctx, BaseTokenName(t.ID), "read:repository", []Repo{repo})
+	base, err := r.forgejo.MintToken(ctx, BaseTokenName(t.ID), "read:repository", []kernel.Repo{repo})
 	if err == nil {
 		_, _, err = r.setupNamespace(ctx, t, base)
 	}
@@ -986,19 +986,19 @@ func (r *gates) reproSandbox(ctx context.Context, t *Task, repo Repo) (done func
 // task's namespace at the pull request head commit, or at a commit of its
 // history (the base) when given. A sandbox that cannot start is a
 // *startFailure.
-func (r *gates) runRepro(ctx context.Context, t Task, repo Repo, ref, commit, at string) (harness.Repro, error) {
+func (r *gates) runRepro(ctx context.Context, t kernel.Task, repo kernel.Repo, ref, commit, at string) (harness.Repro, error) {
 	return r.reproPod(ctx, t, r.reproPodSpec(t, repo, ref, commit, at))
 }
 
 // runArgv runs argv, no shell, in one sandbox pod of the task's namespace
 // as runRepro runs the reproduction command.
-func (r *gates) runArgv(ctx context.Context, t Task, repo Repo, ref, commit, at string, argv []string, overlay string) (harness.Repro, error) {
+func (r *gates) runArgv(ctx context.Context, t kernel.Task, repo kernel.Repo, ref, commit, at string, argv []string, overlay string) (harness.Repro, error) {
 	return r.reproPod(ctx, t, r.argvPodSpec(t, repo, ref, commit, at, argv, overlay))
 }
 
 // reproPod runs the reproduction pod of spec to its report. A pod that
 // ended before it says so, naming the platform when it ended the pod.
-func (r *gates) reproPod(ctx context.Context, t Task, spec map[string]any) (harness.Repro, error) {
+func (r *gates) reproPod(ctx context.Context, t kernel.Task, spec map[string]any) (harness.Repro, error) {
 	var rep harness.Repro
 	err := r.runnerPod(ctx, t, spec, func(ns, podName string) error {
 		var err error
@@ -1028,7 +1028,7 @@ const proofsBudget = reproActivityTimeout - 15*time.Minute
 // that cannot start is a *startFailure; a pod that does not take the list
 // is an error; a log that ends before the closing line keeps the runs
 // read, with errLogEnded.
-func (r *gates) proofRuns(ctx context.Context, t Task, repo Repo, ref, commit, at string, entries []harness.Proof, budget time.Duration) (runs map[string]harness.ProofRun, runErr string, err error) {
+func (r *gates) proofRuns(ctx context.Context, t kernel.Task, repo kernel.Repo, ref, commit, at string, entries []harness.Proof, budget time.Duration) (runs map[string]harness.ProofRun, runErr string, err error) {
 	list, err := json.Marshal(entries)
 	if err != nil {
 		return nil, "", err
@@ -1061,7 +1061,7 @@ func (r *gates) proofRuns(ctx context.Context, t Task, repo Repo, ref, commit, a
 // reported every entry returns them with a *proofsEnded: the entries it
 // reached keep theirs, the rest are no report. A worker that ran no entry
 // and says why, as a fetch that failed for good, is a *startFailure.
-func (r *gates) runProofs(ctx context.Context, t Task, repo Repo, ref, commit, at string, entries []harness.Proof, budget time.Duration) (runs map[string]harness.ProofRun, outcomes map[string]proofOutcome, err error) {
+func (r *gates) runProofs(ctx context.Context, t kernel.Task, repo kernel.Repo, ref, commit, at string, entries []harness.Proof, budget time.Duration) (runs map[string]harness.ProofRun, outcomes map[string]proofOutcome, err error) {
 	runs, runErr, err := r.proofRuns(ctx, t, repo, ref, commit, at, entries, budget)
 	ended := errors.Is(err, errLogEnded)
 	if err != nil && !ended {
@@ -1195,8 +1195,8 @@ func (e *podRefused) Unwrap() error { return e.error }
 // its death read and stored; a platform death wraps read's error in a
 // *platformEnd. A pod that did not start, or that ctx ends, is deleted, so
 // it holds no share of the namespace's quota.
-func (r *gates) runnerPod(ctx context.Context, t Task, spec map[string]any, read func(ns, podName string) error) error {
-	ns, podName := r.agentNamespace(t.ID), runnerPodPrefix+strings.TrimPrefix(newID("s-"), "s-")
+func (r *gates) runnerPod(ctx context.Context, t kernel.Task, spec map[string]any, read func(ns, podName string) error) error {
+	ns, podName := r.agentNamespace(t.ID), runnerPodPrefix+strings.TrimPrefix(kernel.NewID("s-"), "s-")
 	created := time.Now()
 	if err := r.kube.CreatePod(ctx, ns, podName, spec); err != nil {
 		return &podRefused{fmt.Errorf("create pod: %w", err)}
@@ -1258,7 +1258,7 @@ func endCause(err error) string {
 
 // commentOnce posts body on the pull request unless it is there already:
 // a re-gate of the same note says nothing new.
-func (r *gates) commentOnce(ctx context.Context, t Task, repo Repo, pr int64, body string) {
+func (r *gates) commentOnce(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, body string) {
 	if r.forgejo == nil {
 		return
 	}
@@ -1352,13 +1352,13 @@ func (r *gates) readRunnerLog(ctx context.Context, ns, podName, taskID string, t
 
 // untrusted is agent-, model- or issue-written text as factoryd posts it on
 // t's repository: sanitize.Outbound, links allowed to linkHosts.
-func (r *runnerBase) untrusted(t Task, s string) string {
+func (r *runnerBase) untrusted(t kernel.Task, s string) string {
 	return sanitize.Outbound(s, r.linkHosts(t))
 }
 
 // linkHosts are the hosts a link in text factoryd posts on t's repository
 // may point at (OutboundHosts).
-func (r *runnerBase) linkHosts(t Task) []string {
+func (r *runnerBase) linkHosts(t kernel.Task) []string {
 	public := ""
 	if r.forgejo != nil {
 		public = r.forgejo.PublicURL
@@ -1393,7 +1393,7 @@ func fenced(s string) string {
 
 // reproPodSpec is the runner pod in repro mode: the task's reproduction
 // command.
-func (r *gates) reproPodSpec(t Task, repo Repo, ref, commit, at string) map[string]any {
+func (r *gates) reproPodSpec(t kernel.Task, repo kernel.Repo, ref, commit, at string) map[string]any {
 	return r.runnerPodSpec(t, repo, ref, commit, at, []map[string]any{
 		{"name": "MODE", "value": "repro"},
 		{"name": "REPRO_COMMAND", "value": t.ReproCommand},
@@ -1404,7 +1404,7 @@ func (r *gates) reproPodSpec(t Task, repo Repo, ref, commit, at string) map[stri
 // executes directly, where reproPodSpec's command goes through a shell.
 // A non-empty overlay is a package directory whose test files of the head
 // the fetch writes over the tree of at.
-func (r *gates) argvPodSpec(t Task, repo Repo, ref, commit, at string, argv []string, overlay string) map[string]any {
+func (r *gates) argvPodSpec(t kernel.Task, repo kernel.Repo, ref, commit, at string, argv []string, overlay string) map[string]any {
 	list, _ := json.Marshal(argv)
 	pod := r.runnerPodSpec(t, repo, ref, commit, at, []map[string]any{
 		{"name": "MODE", "value": "repro"},
@@ -1423,7 +1423,7 @@ func (r *gates) argvPodSpec(t Task, repo Repo, ref, commit, at string, argv []st
 // proofsPodSpec is the runner pod in proofs mode, each entry bounded by
 // the reproduction timeout, all by budget. Its list comes over the
 // message port under bearer, of which the worker holds the hash alone.
-func (r *gates) proofsPodSpec(t Task, repo Repo, ref, commit, at, bearer string, budget time.Duration) map[string]any {
+func (r *gates) proofsPodSpec(t kernel.Task, repo kernel.Repo, ref, commit, at, bearer string, budget time.Duration) map[string]any {
 	return r.runnerPodSpec(t, repo, ref, commit, at, []map[string]any{
 		{"name": "MODE", "value": "proofs"},
 		{"name": "PROOFS_BUDGET", "value": strconv.Itoa(int(budget.Seconds()))},
@@ -1443,7 +1443,7 @@ func (r *gates) proofsPodSpec(t Task, repo Repo, ref, commit, at, bearer string,
 // request's head ref; a run at a commit of a branch has none and fetches
 // commit by itself, which Git's protocol v2 serves though the branch has
 // moved on since its head was read.
-func (r *gates) runnerPodSpec(t Task, repo Repo, ref, commit, at string, mode []map[string]any) map[string]any {
+func (r *gates) runnerPodSpec(t kernel.Task, repo kernel.Repo, ref, commit, at string, mode []map[string]any) map[string]any {
 	pod := r.sandboxPodSpec(t, "", r.sandboxImage(t), "", slices.Concat(mode, []map[string]any{
 		{"name": "TASK_ID", "value": t.ID},
 		{"name": "REPRO_TIMEOUT", "value": strconv.Itoa(int(r.cfg.ReproTimeout.Seconds()))},
@@ -1774,7 +1774,7 @@ func carriedByPart(carried []carriedRun, parts [][]fileDiff) [][]reviewCarried {
 // every check's context and state, a red one's description beside. A
 // status that cannot be read leaves none — the review judges what it
 // has, and the checks gate holds the merge on a head no status names.
-func (r *gates) reviewChecks(ctx context.Context, repo Repo, commit string) []reviewCheck {
+func (r *gates) reviewChecks(ctx context.Context, repo kernel.Repo, commit string) []reviewCheck {
 	cs, err := r.forgejo.CombinedStatus(ctx, repo.Owner, repo.Name, commit)
 	if err != nil {
 		log.Printf("review checks of %s: %v", commit, err)
@@ -2001,7 +2001,7 @@ func (r *gates) reviewOfTheHead(ctx context.Context, taskID, commit string, earl
 		return Review{}, false
 	}
 	events, err := r.store.TaskEvents(ctx, taskID, cardDigestEvents)
-	i := slices.IndexFunc(events, func(e Event) bool { return e.Kind == EventModelReview })
+	i := slices.IndexFunc(events, func(e kernel.Event) bool { return e.Kind == EventModelReview })
 	if err != nil || i < 0 {
 		return Review{}, false
 	}
@@ -2101,7 +2101,7 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr PullRequest, 
 	if st.MergeBase == "" {
 		log.Printf("task %s: pull request #%d names no merge base: the review runs without the tests it removes", t.ID, pr.Number)
 	} else if lost, err = r.lostTestsAt(ctx, repo, st.MergeBase, commit, prFiles); err != nil {
-		return Review{}, fmt.Errorf("the tests %s removes: %w", ShortSHA(commit), err)
+		return Review{}, fmt.Errorf("the tests %s removes: %w", textutil.ShortSHA(commit), err)
 	}
 	var rv Review
 	read := ""
@@ -2119,7 +2119,7 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr PullRequest, 
 		return Review{}, fmt.Errorf("the brief of %s: %w", t.ID, err)
 	}
 	first := reviewInput{
-		Brief: InboundBrief(harness.TaskBrief{Objective: brief.AgentText(), Repository: t.Repository, SHA: t.SHA, Author: t.Author, AuthorStanding: t.Standing()}),
+		Brief: InboundBrief(harness.TaskBrief{Objective: brief.AgentText(), Repository: t.Repository, SHA: t.SHA, Author: t.Author, AuthorStanding: AuthorStanding(t)}),
 		PR:    pr.Number, Commit: commit, Concurrency: concurrencyBlock(concurrencySites(prFiles)),
 		Gates: reviewGates{Policy: reviewPolicyOf(gates.Policy), Reproduction: reviewRepro(gates.Reproduction), Audit: gates.Audit, Companions: gates.Companions}, LastReview: last,
 		CarriedRuns: carriedParts[0], Checks: checks, LostTests: namedLost(lost),
@@ -2273,7 +2273,7 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr PullRequest, 
 // keeps. A failed write is the caller's, and the activity's retry
 // writes the row the identity keeps single. A roll card's note records
 // none: it makes no model call, so it is no round of a review.
-func (r *gates) reviewFact(ctx context.Context, t Task, fact ReviewAttemptFact) error {
+func (r *gates) reviewFact(ctx context.Context, t kernel.Task, fact ReviewAttemptFact) error {
 	return r.timeline.RecordFactRow(ctx, fact.Event(t.ID, t.Repository, t.IssueNumber))
 }
 
@@ -2356,7 +2356,7 @@ func (r *gates) RequestApproval(ctx context.Context, taskID string, in ApprovalI
 // MergeRequest is the merge request of card t the gates in hand to a
 // human: its reason and its spec, failed the tests its red checks failed
 // (failedMore those past the list).
-func MergeRequest(t Task, in ApprovalInput, failed []FailedTest, failedMore int) (string, MergeSpec) {
+func MergeRequest(t kernel.Task, in ApprovalInput, failed []FailedTest, failedMore int) (string, MergeSpec) {
 	g := in.Gates.Policy
 	reason, whyHuman := namedReview(fmt.Sprintf("pull request #%d at %s is on the card (risk class %s): a human decides the merge", in.PR.Number, in.Commit, g.Class),
 		in.WhyHuman, in.Review)
@@ -2383,7 +2383,7 @@ func MergeRequest(t Task, in ApprovalInput, failed []FailedTest, failedMore int)
 // openMergeRequest files task t's merge request of spec for pull request
 // pr at commit, and records it: the timeline's step and the
 // approval_requested row that opens its case.
-func (r *gates) openMergeRequest(ctx context.Context, t Task, pr int64, commit string, spec MergeSpec, reason string) error {
+func (r *gates) openMergeRequest(ctx context.Context, t kernel.Task, pr int64, commit string, spec MergeSpec, reason string) error {
 	b, err := json.Marshal(spec)
 	if err != nil {
 		return err
@@ -2428,7 +2428,7 @@ func (r *gates) Merge(ctx context.Context, taskID string, pr int64, commit, appr
 
 // mergeAttempt is one Merge attempt; last reports a transient failure
 // instead of returning it.
-func (r *gates) mergeAttempt(ctx context.Context, t Task, repo Repo, pr int64, commit, approver, checkedHead string, met []string, last bool) (MergeResult, error) {
+func (r *gates) mergeAttempt(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit, approver, checkedHead string, met []string, last bool) (MergeResult, error) {
 	res, err := r.merge(ctx, t, repo, pr, commit, approver, checkedHead, met)
 	if err != nil && !isTerminal(err) && !forgejoTerminal(err) && last {
 		res = MergeResult{Failed: textutil.Truncate(err.Error(), 500)}
@@ -2466,7 +2466,7 @@ func (r *gates) ReportMergeRetriesExhausted(ctx context.Context, taskID string, 
 	return nil
 }
 
-func (r *gates) reportMergeFailure(ctx context.Context, t Task, repo Repo, pr int64, commit, approver, reason string) {
+func (r *gates) reportMergeFailure(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit, approver, reason string) {
 	r.comment(ctx, t, repo, pr, fmt.Sprintf("The merge of %s after %s's approval failed: %s\n\nThe approval stands, and the factory tries again in %s.",
 		commit, approver, reason, mergeRetryAfter))
 	r.note(ctx, t, "waiting: the merge after "+approver+"'s approval failed and is retried: "+reason)
@@ -2475,7 +2475,7 @@ func (r *gates) reportMergeFailure(ctx context.Context, t Task, repo Repo, pr in
 
 // note puts the console's merge card back with why the approval has not
 // merged: it waits for an approval again.
-func (r *gates) note(ctx context.Context, t Task, note string) {
+func (r *gates) note(ctx context.Context, t kernel.Task, note string) {
 	if err := r.store.ReopenApproval(ctx, t.ID, ApprovalMerge, note); err != nil {
 		log.Printf("task %s: note the approval request: %v", t.ID, err)
 	}
@@ -2492,8 +2492,8 @@ func lastAttempt(ctx context.Context) bool {
 // started against (piece 10): stale when the newest drops the card's key,
 // which then cannot merge. stale is false for every task that is no
 // started plan card (Task.PlanCard, a successor that carries a key too).
-func (r *gates) staleRevision(ctx context.Context, t Task) (newest, started int, stale bool, err error) {
-	if !t.PlanCard() || t.PlanRevision == 0 {
+func (r *gates) staleRevision(ctx context.Context, t kernel.Task) (newest, started int, stale bool, err error) {
+	if !IsPlanCard(t) || t.PlanRevision == 0 {
 		return 0, 0, false, nil
 	}
 	last, ok, err := r.store.PlanRevision(ctx, t.Parent, 0)
@@ -2530,7 +2530,7 @@ func RevisionDrops(started, newest PlanRevision, key string) (bool, error) {
 	return !kept, err
 }
 
-func (r *gates) merge(ctx context.Context, t Task, repo Repo, pr int64, commit, approver, checkedHead string, met []string) (MergeResult, error) {
+func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit, approver, checkedHead string, met []string) (MergeResult, error) {
 	st, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, pr)
 	if err != nil {
 		return MergeResult{}, err
@@ -2685,7 +2685,7 @@ func (r *gates) merge(ctx context.Context, t Task, repo Repo, pr int64, commit, 
 // mergedAlready credits a pull request found merged to whoever merged it:
 // factory-merge (an earlier attempt whose answer was lost) on approver's
 // approval, or a human, at whatever head they merged.
-func (r *gates) mergedAlready(ctx context.Context, t Task, pr int64, commit, approver string, st PullRequestRef) MergeResult {
+func (r *gates) mergedAlready(ctx context.Context, t kernel.Task, pr int64, commit, approver string, st PullRequestRef) MergeResult {
 	r.writeMergeCommit(ctx, t.ID, st.MergeCommit)
 	r.recordReceipt(ctx, t.ID, pr)
 	if st.MergedBy == MergeUser {
@@ -2711,7 +2711,7 @@ func (r *gates) mergedAlready(ctx context.Context, t Task, pr int64, commit, app
 // recordMergeCommit reads the merged pull request once more for the
 // commit its merge made on the base, then writes it to the card. The
 // write is a metric fact (roadmap 147): it never fails the merge.
-func (r *gates) recordMergeCommit(ctx context.Context, t Task, repo Repo, pr int64) {
+func (r *gates) recordMergeCommit(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64) {
 	st, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, pr)
 	if err != nil {
 		log.Printf("task %s: read the merged pull request: %v", t.ID, err)
@@ -2735,7 +2735,7 @@ func (r *gates) writeMergeCommit(ctx context.Context, taskID, commit string) {
 // request the workflow opens next. Any other approval decided its request,
 // so the console has none left to approve: what fits is a merge by hand
 // in Forgejo by a human on main's merge whitelist, or the card's close.
-func (r *gates) refuseMerge(ctx context.Context, t Task, repo Repo, pr int64, commit, approver, why string) MergeResult {
+func (r *gates) refuseMerge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit, approver, why string) MergeResult {
 	res := MergeResult{Refusal: textutil.Truncate(r.Scrub.String(why), 500)}
 	next := "The task keeps waiting: its approval request is decided, so the console has none to approve. A human on main's merge whitelist merges this head here in Forgejo, or closes the card."
 	if approver == AutoApprover {
@@ -2795,7 +2795,7 @@ func (r *gates) HoldMerge(ctx context.Context, taskID string, pr int64, commit, 
 // have no verdict row (never): it names the human for a human criterion,
 // then the gate, which the next press runs again, for its own, and files
 // no ask — the pressed one is noted again.
-func (r *gates) holdMerge(ctx context.Context, t Task, repo Repo, pr int64, commit, approver string, never []PlanCriterion) MergeResult {
+func (r *gates) holdMerge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit, approver string, never []PlanCriterion) MergeResult {
 	gate, human := judgeIDs(never)
 	var parts []string
 	if len(human) > 0 {
@@ -2814,7 +2814,7 @@ func (r *gates) holdMerge(ctx context.Context, t Task, repo Repo, pr int64, comm
 	}
 	why := fmt.Sprintf("the merge is held: %s never judged: %s", textutil.Plural(len(never), "criterion was", "criteria were"), strings.Join(parts, " "))
 	res := MergeResult{Refusal: textutil.Truncate(why, 500)}
-	r.comment(ctx, t, repo, pr, capitalize(res.Refusal))
+	r.comment(ctx, t, repo, pr, textutil.Capitalize(res.Refusal))
 	r.record(ctx, t.ID, "merge_refused", gateEnd(t, GateMerge, map[string]any{"pr": pr, "commit": commit, "approver": approver, "refusal": res.Refusal}))
 	r.awaitApprovalAgain(ctx, t)
 	r.note(ctx, t, "waiting: "+res.Refusal)
@@ -2825,7 +2825,7 @@ func (r *gates) holdMerge(ctx context.Context, t Task, repo Repo, pr int64, comm
 // its gates, whoever moved it: the granted approval is voided with a note
 // naming the new head, the pull request says what the workflow does next,
 // and the task goes back to the approval on the branch's new head.
-func (r *gates) movedHead(ctx context.Context, t Task, repo Repo, pr int64, commit, approver, head string) MergeResult {
+func (r *gates) movedHead(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit, approver, head string) MergeResult {
 	why := fmt.Sprintf("a head that moved after its gates: the pull request's head is %s, not the gated %s", head, commit)
 	res := MergeResult{MovedHead: true, Refusal: textutil.Truncate(why, 500)}
 	note := fmt.Sprintf("withdrawn: the head moved to %s after its gates. The new head is judged again, and a green head gets a new request", head)
@@ -2860,7 +2860,7 @@ func (r *gates) ChangeSet(ctx context.Context, taskID, commit string) (string, e
 	return set, err
 }
 
-func (r *gates) changeSet(ctx context.Context, t Task, repo Repo, commit string) (string, error) {
+func (r *gates) changeSet(ctx context.Context, t kernel.Task, repo kernel.Repo, commit string) (string, error) {
 	f, fork, _, err := r.headBranch(ctx, t, repo)
 	if err != nil {
 		return "", err
@@ -2933,9 +2933,9 @@ func changeSetOf(base, head []TreeEntry) (string, error) {
 // redHead refuses the merge of a head whose checks are not green (every
 // merge passes here: an approval, the rule auto, a roll), whatever path
 // brought it to the card: the approval stays and waits for a new one.
-func (r *gates) redHead(ctx context.Context, t Task, repo Repo, pr int64, commit, approver, state string) MergeResult {
+func (r *gates) redHead(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit, approver, state string) MergeResult {
 	line := fmt.Sprintf("the checks are red on %s: the merge waits for a green head", commit)
-	r.comment(ctx, t, repo, pr, capitalize(line)+".")
+	r.comment(ctx, t, repo, pr, textutil.Capitalize(line)+".")
 	r.note(ctx, t, line)
 	r.record(ctx, t.ID, "merge_red_head", gateEnd(t, GateMerge, map[string]any{"pr": pr, "commit": commit, "approver": approver, "state": state}))
 	r.awaitApprovalAgain(ctx, t)
@@ -2951,7 +2951,7 @@ func mergeWaitRefusal(err error) bool {
 // mergeConflict is a merge refused because the pull request no longer
 // merges into main: the workflow sends the task back to the agent,
 // whose new session supersedes the card.
-func (r *gates) mergeConflict(ctx context.Context, t Task, repo Repo, pr int64, commit, approver, why string) MergeResult {
+func (r *gates) mergeConflict(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit, approver, why string) MergeResult {
 	res := MergeResult{Refusal: textutil.Truncate(r.Scrub.String(why), 500), Conflict: true}
 	r.comment(ctx, t, repo, pr, fmt.Sprintf(
 		"The merge of %s after %s's approval was refused: the pull request no longer merges into main (%s). The task goes back to the agent to merge main into the branch.",
@@ -2962,7 +2962,7 @@ func (r *gates) mergeConflict(ctx context.Context, t Task, repo Repo, pr int64, 
 
 // awaitApprovalAgain puts the task back in the approval gate, whose card
 // holds no work slot: its merge waits for a new approval.
-func (r *gates) awaitApprovalAgain(ctx context.Context, t Task) {
+func (r *gates) awaitApprovalAgain(ctx context.Context, t kernel.Task) {
 	if err := r.store.SetGate(ctx, t.ID, GateApproval, time.Now()); err != nil {
 		log.Printf("task %s: back to the approval gate: %v", t.ID, err)
 		return
@@ -2972,7 +2972,7 @@ func (r *gates) awaitApprovalAgain(ctx context.Context, t Task) {
 
 // comment posts on the pull request; a failure is logged, the comment is
 // evidence, not a step.
-func (r *gates) comment(ctx context.Context, t Task, repo Repo, pr int64, body string) {
+func (r *gates) comment(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, body string) {
 	if _, err := r.forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, pr, body); err != nil {
 		log.Printf("task %s: comment on #%d: %v", t.ID, pr, err)
 	}
@@ -3056,7 +3056,7 @@ func PolicyAtPin(current func() policy.Version, read func(ctx context.Context, i
 // unlistedStages are the review and audit stages that the process of task t
 // does not list in version v (found: v was read); none when the version or
 // the process cannot be found, which leaves both required.
-func unlistedStages(t Task, v policy.Version, found bool) map[string]bool {
+func unlistedStages(t kernel.Task, v policy.Version, found bool) map[string]bool {
 	if !found {
 		return nil
 	}

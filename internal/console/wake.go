@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
@@ -337,7 +338,7 @@ func (t *turn) settleCost() {
 // and answers the note the answer route reads to land the member on the
 // chat page, where the agent reads the card and answers with its own
 // judgement.
-func (c *Console) answerInChatTurn(ctx context.Context, a actor, t factoryd.Task, text string) (string, error) {
+func (c *Console) answerInChatTurn(ctx context.Context, a actor, t kernel.Task, text string) (string, error) {
 	p, ok, err := c.projectAt(ctx, t.Repository)
 	switch {
 	case err != nil:
@@ -405,7 +406,7 @@ func (c *Console) answerInChatTurn(ctx context.Context, a actor, t factoryd.Task
 // the member's request, a wake's or a fund's resume: its rows the
 // member's, its Forgejo calls the project agent's own on p's chat token
 // (wakeSession), the member never having asked.
-func (c *Console) wakeTurn(ctx context.Context, p factoryd.Project, login string, conversation int64) (*turn, error) {
+func (c *Console) wakeTurn(ctx context.Context, p kernel.Project, login string, conversation int64) (*turn, error) {
 	s, err := c.wakeSession(p, login)
 	if err != nil {
 		return nil, err
@@ -417,7 +418,7 @@ func (c *Console) wakeTurn(ctx context.Context, p factoryd.Project, login string
 
 // sessionTurn is s's turn on their thread conversation of project p with
 // no browser behind it: a wake's, a card answer's or a chat token's.
-func (c *Console) sessionTurn(ctx context.Context, p factoryd.Project, s *session, conversation int64) *turn {
+func (c *Console) sessionTurn(ctx context.Context, p kernel.Project, s *session, conversation int64) *turn {
 	v, _ := c.inForce(ctx)
 	t := &turn{c: c, p: p, conv: conversation, owner: s.user, tree: v.Tree, cfg: v.Document.ChatOf(v.Projects[p.Name]),
 		a: actor{s: s, repository: p.Repository, via: factoryd.ViaChat, chatTask: factoryd.ChatTaskID(p.Name, p.CreatedAt, time.Now()), thread: conversation}}
@@ -434,7 +435,7 @@ func (c *Console) sessionTurn(ctx context.Context, p factoryd.Project, s *sessio
 // name, so the turn's rows and events stay theirs, on p's chat token, so
 // every Forgejo call goes out as factoryd.ChatUser whether or not the
 // member is logged in. Without a chat token the wake is refused.
-func (c *Console) wakeSession(p factoryd.Project, login string) (*session, error) {
+func (c *Console) wakeSession(p kernel.Project, login string) (*session, error) {
 	var token string
 	if c.cfg.ChatToken != nil {
 		token = c.cfg.ChatToken(p)

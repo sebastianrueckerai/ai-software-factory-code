@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // imagelookCard is a card whose issue carries img1.png and whose comment carries two image.png and a notes.txt:
@@ -24,7 +24,7 @@ func imagelookCard(t *testing.T) (r *imagelookRig, n int64) {
 	r.serve(imagelookUUIDC, imagelookGIF)
 	r.serve(imagelookUUIDD, []byte("just words"))
 	r.task("t-1", n)
-	r.task("t-2", r.issue(nil), func(t *factoryd.Task) { t.Parent = "t-1" })
+	r.task("t-2", r.issue(nil), func(t *kernel.Task) { t.Parent = "t-1" })
 	return r, n
 }
 

@@ -78,7 +78,7 @@ func TestAPlainGroupRevertFilesAFactoryPullRequestCard(t *testing.T) {
 func TestAnExistingSalvageBranchIsKept(t *testing.T) {
 	g := newGrRig(t)
 	g.history("b.go", "package a\n\nfunc B() int { return 3 }\n")
-	if err := g.c.EnsureFork(t.Context(), factoryd.Repo{Owner: "sf", Name: "repo"}); err != nil {
+	if err := g.c.EnsureFork(t.Context(), kernel.Repo{Owner: "sf", Name: "repo"}); err != nil {
 		t.Fatal(err)
 	}
 	g.f.SetBranch(g.f.BotUser+"/repo", "salvage/p", g.base)
@@ -196,7 +196,7 @@ func TestAGroupRevertRefusesACommitOffMain(t *testing.T) {
 	g := newGrRig(t)
 	g.card("c1", "a.go", "package a\n")
 	off := g.f.Commit(grRepo, "elsewhere", "off main", map[string]string{"c.go": "package a\n"})
-	if err := g.s.CreateTask(t.Context(), factoryd.Task{ID: "off", Kind: "agent", Track: policy.TrackDirect, Source: factoryd.SourcePlan, Parent: "p", Repository: grRepo,
+	if err := g.s.CreateTask(t.Context(), kernel.Task{ID: "off", Kind: "agent", Track: policy.TrackDirect, Source: factoryd.SourcePlan, Parent: "p", Repository: grRepo,
 		Status: "queued", IssueNumber: 99, RiskClass: "standard", BudgetEUR: 1, Objective: "o"}); err != nil {
 		t.Fatal(err)
 	}

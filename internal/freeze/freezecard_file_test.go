@@ -5,8 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // One hold on the big class with nine frozen cards files one freeze card at once. It names the words, the
@@ -87,7 +88,7 @@ func TestAHoldFilesOneFreezeCardThatAnswersTheHoldToItsEnd(t *testing.T) {
 			t.Errorf("the spoken ask lacks %q:\n%s", want, got)
 		}
 	}
-	if slices.ContainsFunc(r.freezeCards("waiting-human"), func(c2 factoryd.Task) bool { return c2.ID != second[0].ID }) {
+	if slices.ContainsFunc(r.freezeCards("waiting-human"), func(c2 kernel.Task) bool { return c2.ID != second[0].ID }) {
 		t.Errorf("another freeze card waits")
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 var durationField = regexp.MustCompile(`"duration_ms":\d+`)
@@ -139,7 +140,7 @@ func appliedResult(t *testing.T, r *AcceptanceRig) string {
 
 // checkEvents answers the event spine's rows to exactly wants: kind,
 // task, issue and detail, each by chat as the member on the code project.
-func checkEvents(t *testing.T, r *AcceptanceRig, wants ...factoryd.Event) {
+func checkEvents(t *testing.T, r *AcceptanceRig, wants ...kernel.Event) {
 	t.Helper()
 	rows := r.Events()
 	if len(rows) != len(wants) {
@@ -218,7 +219,7 @@ func TestTellCardAtRunningSession(t *testing.T) {
 	equal(t, "the text the session was handed", r.Steered(), []string{"t-r sebastian: Rebase on main first."})
 	equal(t, "the tell_card call's stored result", appliedResult(t, r),
 		"Told #11 (its session reads the message): The session of #11 has your message. It cannot be undone.")
-	checkEvents(t, r, factoryd.Event{Repository: repository, TaskID: "t-r", IssueNumber: 11, Kind: factoryd.EventCardSteered,
+	checkEvents(t, r, kernel.Event{Repository: repository, TaskID: "t-r", IssueNumber: 11, Kind: factoryd.EventCardSteered,
 		Detail: map[string]any{"text": "Rebase on main first.", "autonomy": "manual", "decider": "member", "merge_rule": "human",
 			"chat_task": factoryd.ChatTaskID("ai-software-factory-code", time.Time{}, time.Now()), "thread": int64(1)}})
 }
@@ -273,7 +274,7 @@ func TestTellCardAtApprovalGate(t *testing.T) {
 	}
 	equal(t, "the tell_card call's stored result", appliedResult(t, r),
 		"Told #15 (the text denies its merge request, changes requested): Denied pull request #12 (request changes). It cannot be undone.")
-	checkEvents(t, r, factoryd.Event{Repository: repository, TaskID: "t-g", IssueNumber: 15, Kind: factoryd.EventMergeDenied,
+	checkEvents(t, r, kernel.Event{Repository: repository, TaskID: "t-g", IssueNumber: 15, Kind: factoryd.EventMergeDenied,
 		Detail: map[string]any{"pr": int64(12), "action": "request_changes", "autonomy": "manual", "decider": "member", "merge_rule": "human",
 			"chat_task": factoryd.ChatTaskID("ai-software-factory-code", time.Time{}, time.Now())}})
 }

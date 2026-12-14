@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -90,7 +91,7 @@ func TestCountQueue(t *testing.T) {
 		{"t-human", "waiting-human", "human", "", "webhook", false},
 		{"t-roll", "queued", "agent", "direct", factoryd.SourceRoll, false},
 	} {
-		if err := s.InsertTask(ctx, factoryd.Task{ID: tt.id, Repository: "o/r", Kind: tt.kind, Track: tt.track, Source: tt.source, Status: tt.status, Objective: "b"}, ""); err != nil {
+		if err := s.InsertTask(ctx, kernel.Task{ID: tt.id, Repository: "o/r", Kind: tt.kind, Track: tt.track, Source: tt.source, Status: tt.status, Objective: "b"}, ""); err != nil {
 			t.Fatal(err)
 		}
 		if tt.admitted {

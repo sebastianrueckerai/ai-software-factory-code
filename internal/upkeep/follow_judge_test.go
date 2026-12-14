@@ -7,6 +7,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 func followAlertAt(source, namespace string, at time.Time, extra map[string]any) factoryd.Alert {
@@ -60,7 +61,7 @@ func TestAJudgmentThatFindsAFaultNamesWhatFailedWithItsText(t *testing.T) {
 				during = func(landed factoryd.FollowLanded) { tc.setup(r, landed) }
 			}
 			v, landed := followJudge(t, r, in, during)
-			want := tc.want(factoryd.ShortSHA(landed.Commit))
+			want := tc.want(textutil.ShortSHA(landed.Commit))
 			if v.Ok || !strings.HasPrefix(v.Why, want) {
 				t.Fatalf("verdict = %+v, want %q", v, want)
 			}
@@ -135,7 +136,7 @@ func TestAJudgmentReadsTheLaterCommitsOfMainThatHoldTheMerge(t *testing.T) {
 				later = r.fj.Commit(followRepo, "main", "later", map[string]string{"later.txt": "x\n"})
 				r.report(later, tc.status...)
 			})
-			want := tc.want(factoryd.ShortSHA(landed.Commit), factoryd.ShortSHA(later))
+			want := tc.want(textutil.ShortSHA(landed.Commit), textutil.ShortSHA(later))
 			if (want == "") != v.Ok || !strings.HasPrefix(v.Why, want) {
 				t.Fatalf("verdict = %+v, want %q", v, want)
 			}
@@ -150,7 +151,7 @@ func TestAHeadOfMainThatLacksTheMergeCountsForNothing(t *testing.T) {
 		r.fj.SetBranch(followRepo, "main", r.main)
 		r.report(r.main, followFluxGreen...)
 	})
-	want := "the chain is not green on the merge commit " + factoryd.ShortSHA(landed.Commit) + " within 30m0s: required context flux/flux-system: not reported; required context flux/platform: not reported"
+	want := "the chain is not green on the merge commit " + textutil.ShortSHA(landed.Commit) + " within 30m0s: required context flux/flux-system: not reported; required context flux/platform: not reported"
 	if v.Ok || !strings.HasPrefix(v.Why, want) {
 		t.Fatalf("verdict = %+v, want %q", v, want)
 	}

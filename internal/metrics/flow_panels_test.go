@@ -7,11 +7,12 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 func dDone(t *testing.T, s *factoryd.PGStore, id, repo string, issue int64, created time.Time) {
 	t.Helper()
-	dInsert(t, s, factoryd.Task{ID: id, Status: "done", Repository: repo, Source: "api", IssueNumber: issue, CreatedAt: created, SHA: id + "-h"})
+	dInsert(t, s, kernel.Task{ID: id, Status: "done", Repository: repo, Source: "api", IssueNumber: issue, CreatedAt: created, SHA: id + "-h"})
 }
 
 // Every flow panel reads the window, the equal window before it and seven weekly buckets, and holds to its repository.

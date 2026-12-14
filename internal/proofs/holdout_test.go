@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -30,7 +31,7 @@ func planRig(t *testing.T, p factoryd.Plan) *rig {
 	for issue < r.n {
 		issue = r.fj.AddIssue(r.repo, r.fj.BotUser, "the plan", "body").Number
 	}
-	if err := r.pg.CreateTask(ctx, factoryd.Task{ID: r.holdoutPlan(), Kind: "agent", Track: policy.TrackPlan, Status: "running", Repository: r.repo,
+	if err := r.pg.CreateTask(ctx, kernel.Task{ID: r.holdoutPlan(), Kind: "agent", Track: policy.TrackPlan, Status: "running", Repository: r.repo,
 		IssueNumber: issue, Process: "maintenance", RequiredCapabilities: []string{policy.ClassCoder}, BudgetEUR: 2}); err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +98,7 @@ const doorClaim = "The door stays shut until a key that fits turns the lock"
 func TestARoundProposesClaimsWithoutCode(t *testing.T) {
 	r := planRig(t, holdoutCriteriaPlan())
 	ctx := context.Background()
-	if err := r.pg.CreateTask(ctx, factoryd.Task{ID: "r1", Kind: "agent", Track: "direct", Status: "done", Repository: r.repo, Source: factoryd.SourceRevert, IssueNumber: 5000 + r.n,
+	if err := r.pg.CreateTask(ctx, kernel.Task{ID: "r1", Kind: "agent", Track: "direct", Status: "done", Repository: r.repo, Source: factoryd.SourceRevert, IssueNumber: 5000 + r.n,
 		Objective: "the slug broke on BAD000\nsecond line"}); err != nil {
 		t.Fatal(err)
 	}
@@ -353,7 +354,7 @@ func (w *signalLog) Signal(_ context.Context, taskID, name string, sig factoryd.
 func TestTheHoldoutPageShortensALongClaim(t *testing.T) {
 	claim := strings.Repeat("word ", 60)
 	page := factoryd.OnHoldout(factoryd.Case{Kind: factoryd.CasePlanConfirmation, TaskID: "t-plan"}, factoryd.HoldoutFact{Idx: 1, Claim: claim})
-	face := factoryd.FaceOf(page, factoryd.Facts{CaseFacts: factoryd.FactsOf(page), Card: factoryd.Task{ID: "t-plan", Track: policy.TrackPlan}, Case: page})
+	face := factoryd.FaceOf(page, factoryd.Facts{CaseFacts: factoryd.FactsOf(page), Card: kernel.Task{ID: "t-plan", Track: policy.TrackPlan}, Case: page})
 	if want := "The extra promise: " + strings.Repeat("word ", 43) + "word…"; face.Story.Happened != want {
 		t.Errorf("the story says %q, want %q", face.Story.Happened, want)
 	}

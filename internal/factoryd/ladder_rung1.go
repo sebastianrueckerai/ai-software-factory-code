@@ -199,7 +199,7 @@ func (r *ladder) CaseAsk(ctx context.Context, c Case) (CaseAsk, bool) {
 
 // caseAskIn is case c's ask row among the asks events holds.
 func caseAskIn(ctx context.Context, events interface {
-	TaskEventsOfKind(ctx context.Context, id, kind string, limit int) ([]Event, error)
+	TaskEventsOfKind(ctx context.Context, id, kind string, limit int) ([]kernel.Event, error)
 }, c Case) (CaseAsk, bool) {
 	rows, err := events.TaskEventsOfKind(ctx, c.TaskID, EventQuestionAsked, 50)
 	if err != nil {
@@ -382,10 +382,10 @@ func CaseEvidence() []CheckinTool {
 // records and the repository through the forge, with no pod.
 type CaseTools struct {
 	r    *ladder
-	t    Task
+	t    kernel.Task
 	c    Case
 	f    CaseFacts
-	repo Repo
+	repo kernel.Repo
 
 	once     sync.Once
 	session  string
@@ -571,7 +571,7 @@ func (p *CaseTools) fetch(ctx context.Context) error {
 			}
 			var sha string
 			sha, p.checkout.err = gitRun(ctx, p.checkout.dir, "", nil, grepLimits, "rev-parse", n.Rev)
-			p.checkout.commits[n.Name] = ShortSHA(strings.TrimSpace(sha))
+			p.checkout.commits[n.Name] = textutil.ShortSHA(strings.TrimSpace(sha))
 		}
 	})
 	if p.checkout.err != nil {
@@ -612,7 +612,7 @@ func (p *CaseTools) readFile(ctx context.Context, args map[string]any) (string, 
 	if err != nil {
 		return "", fmt.Errorf("read %s at %s: %w", path, ref, err)
 	}
-	return fmt.Sprintf("%s at %s %s:\n%s", path, name, ShortSHA(ref), b), nil
+	return fmt.Sprintf("%s at %s %s:\n%s", path, name, textutil.ShortSHA(ref), b), nil
 }
 
 // grep searches the checkout of the head and main, or of main alone for a
@@ -738,7 +738,7 @@ func (r *ladder) rungWorks(ctx context.Context, c Case) (int, error) {
 // that holds a step of rung 1 already starts none, and neither does a card
 // whose cases hold limit steps of rung 1 (atLimit): the count and the step
 // are one write in the store.
-func (r *ladder) startRung1(ctx context.Context, t Task, c Case, limit int) (started, atLimit bool, err error) {
+func (r *ladder) startRung1(ctx context.Context, t kernel.Task, c Case, limit int) (started, atLimit bool, err error) {
 	lock, _ := r.caseLocks.LoadOrStore(c.ID, &sync.Mutex{})
 	lock.(*sync.Mutex).Lock()
 	defer lock.(*sync.Mutex).Unlock()
@@ -855,18 +855,18 @@ func (r *ladder) rung1Run(ctx context.Context, caseID, stepID int64) {
 
 // JudgmentTask is the project's chat task of this month, which pays the
 // judgment calls: rung 1's and the check-in moments'.
-func (r *ladder) JudgmentTask(ctx context.Context, t Task) (Task, error) {
+func (r *ladder) JudgmentTask(ctx context.Context, t kernel.Task) (kernel.Task, error) {
 	return judgmentTaskOf(ctx, r.store, r.cfg.Policy(), t.Repository, r.Clock())
 }
 
 // judgmentTaskOf is the chat task of repository's project for the month of
 // at, in the version v: the judgment budget.
 func judgmentTaskOf(ctx context.Context, s interface {
-	EnsureChatTask(ctx context.Context, name, repository string, budget float64, at time.Time) (Task, error)
-}, v policy.Version, repository string, at time.Time) (Task, error) {
+	EnsureChatTask(ctx context.Context, name, repository string, budget float64, at time.Time) (kernel.Task, error)
+}, v policy.Version, repository string, at time.Time) (kernel.Task, error) {
 	name, project, ok := v.ProjectOf(repository)
 	if !ok {
-		return Task{}, fmt.Errorf("repository %s names no project: add the repository to a project in the policy", repository)
+		return kernel.Task{}, fmt.Errorf("repository %s names no project: add the repository to a project in the policy", repository)
 	}
 	return s.EnsureChatTask(ctx, name, repository, v.Document.ChatOf(project).MonthlyEUR, at)
 }
@@ -874,7 +874,7 @@ func judgmentTaskOf(ctx context.Context, s interface {
 // rungConversation runs rung 1's conversation on case c: the statement
 // from the card's facts, digest and steps, the check-in's alias and caps,
 // and the calls booked on the project's chat task.
-func (r *ladder) rungConversation(ctx context.Context, t Task, repo Repo, c Case, f CaseFacts, stepID int64) (RungOutcome, error) {
+func (r *ladder) rungConversation(ctx context.Context, t kernel.Task, repo kernel.Repo, c Case, f CaseFacts, stepID int64) (RungOutcome, error) {
 	steps, err := r.store.CaseSteps(ctx, c.ID)
 	if err != nil {
 		return RungOutcome{}, err
@@ -898,7 +898,7 @@ func (r *ladder) rungConversation(ctx context.Context, t Task, repo Repo, c Case
 // are in: the statement from f, the card's digest and the earlier steps,
 // the check-in's alias and caps under the policy in force, and the case's
 // evidence tools answered by tools, the calls booked on chat task chatID.
-func (r *ladder) rung1Converse(ctx context.Context, chat checkinChat, chatID string, t Task, c Case, f CaseFacts, digest string, steps []CaseStep, tools podTools) RungOutcome {
+func (r *ladder) rung1Converse(ctx context.Context, chat checkinChat, chatID string, t kernel.Task, c Case, f CaseFacts, digest string, steps []CaseStep, tools podTools) RungOutcome {
 	limits := r.cfg.Policy().Document.Limits
 	system, err := prompts.Build("case-checkin", nil)
 	if err != nil {
@@ -912,7 +912,7 @@ func (r *ladder) rung1Converse(ctx context.Context, chat checkinChat, chatID str
 // answer made as the decision and grounds, and found as the rung found
 // it, and climbs: the human is asked once, with the recommendation. A step
 // that ended already (expired) was climbed from by its end.
-func (r *ladder) rungUp(ctx context.Context, t Task, c Case, f CaseFacts, stepID int64, out RungOutcome, decision, grounds, found string, did []CaseAction) {
+func (r *ladder) rungUp(ctx context.Context, t kernel.Task, c Case, f CaseFacts, stepID int64, out RungOutcome, decision, grounds, found string, did []CaseAction) {
 	found = textutil.Truncate(r.scrub(found), 1200)
 	err := r.store.EndCaseStep(ctx, CaseStep{ID: stepID, Outcome: StepHandedUp, Found: found, Did: nonNil(did), Decision: decision,
 		Grounds: textutil.Truncate(grounds, 1200), CostEUR: out.CostEUR, Read: nonNil(out.Read)})

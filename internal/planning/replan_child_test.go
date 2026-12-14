@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 func TestReplanChildCutsItsPlanAndASecondCutJoinsIt(t *testing.T) {
@@ -30,7 +31,7 @@ func TestReplanChildCutsItsPlanAndASecondCutJoinsIt(t *testing.T) {
 		t.Fatalf("the plan's replan steps %+v, want %+v", got, want)
 	}
 	p := x.task("p")
-	if p.Status != "queued" || p.Usage != (factoryd.TaskUsage{}) || p.FinishedAt != nil {
+	if p.Status != "queued" || p.Usage != (kernel.TaskUsage{}) || p.FinishedAt != nil {
 		t.Fatalf("plan %s with usage %+v, finished %v; want queued with none", p.Status, p.Usage, p.FinishedAt)
 	}
 	if got := x.wf.reopened(); len(got) != 1 || got[0] != (replanReopen{ID: "p"}) {

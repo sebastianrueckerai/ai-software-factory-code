@@ -13,6 +13,7 @@ import (
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -125,7 +126,7 @@ func TestABumpCardsRedChecksAndItsClose(t *testing.T) {
 	}
 	id := res.TaskID
 	open, err := b.runner.BumpCard(ctx, id)
-	if err != nil || factoryd.Final(open.Status) || open.Red || open.SpentEUR != 0 {
+	if err != nil || kernel.Final(open.Status) || open.Red || open.SpentEUR != 0 {
 		t.Fatalf("an open card reads %+v %v", open, err)
 	}
 	for range 2 {

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // The merge pass counts the merges after its cursor into their projects'
@@ -21,7 +22,7 @@ func TestTheMergePassCountsMergesAndFiresTheCount(t *testing.T) {
 		t.Fatal(err)
 	}
 	last := int64(0)
-	for _, e := range []factoryd.Event{
+	for _, e := range []kernel.Event{
 		{Repository: "sf/" + codeProject, Kind: factoryd.EventPullRequestMerged},
 		{Repository: "other/other", Kind: factoryd.EventPullRequestMerged},
 		{Repository: "sf/" + codeProject, Kind: factoryd.EventTaskEnded},
@@ -96,7 +97,7 @@ func TestACountThatFailsCountsNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, repo := range []string{"sf/" + codeProject, "linkshort/linkshort"} {
-		if _, err := w.pg.Record(ctx, factoryd.Event{Repository: repo, Kind: factoryd.EventPullRequestMerged}); err != nil {
+		if _, err := w.pg.Record(ctx, kernel.Event{Repository: repo, Kind: factoryd.EventPullRequestMerged}); err != nil {
 			t.Fatal(err)
 		}
 	}

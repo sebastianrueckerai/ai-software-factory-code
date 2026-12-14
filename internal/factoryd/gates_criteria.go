@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -342,7 +343,7 @@ func criteriaReport(p Plan, head string, runs []criterionRun, results map[string
 				rep.findings = append(rep.findings, finding)
 			}
 		case res.absent:
-			g.Line = fmt.Sprintf("%s: its open proof is not at %s in %s", c.label(), c.stored.Path, ShortSHA(head))
+			g.Line = fmt.Sprintf("%s: its open proof is not at %s in %s", c.label(), c.stored.Path, textutil.ShortSHA(head))
 			rep.findings = append(rep.findings, g.Line+": commit the test below there.\n"+c.name+" in "+c.suite+":\n"+fenced(c.stored.Code))
 		default:
 			if !ok {
@@ -355,7 +356,7 @@ func criteriaReport(p Plan, head string, runs []criterionRun, results map[string
 			output := proofOutput(o, res.output)
 			switch {
 			case c.kind == CriterionJudgement || c.kind == CriterionHuman:
-				name, at := c.stored.Artifact, ShortSHA(head)
+				name, at := c.stored.Artifact, textutil.ShortSHA(head)
 				content, wrote := res.artifacts[name]
 				g.Met = false
 				switch {
@@ -429,7 +430,7 @@ func claimText(p Plan, c criterionRun) string {
 // why, where to commit its test and what to do, its claim, its code and
 // the output of its run.
 func openedFinding(o openedProof, head string) string {
-	at := ShortSHA(head)
+	at := textutil.ShortSHA(head)
 	why := map[string]string{
 		proofFailed:     "its blind proof ran red at " + at,
 		proofMissing:    "its blind proof ran no test of its name at " + at,
@@ -533,8 +534,8 @@ func CriteriaCard(p Plan, key string) bool {
 }
 
 // openedProofs are the proofs in state opened of p, t's plan, when t is its integration card or a delta card; nil for any other task.
-func (r *gates) openedProofs(ctx context.Context, t Task, p Plan) ([]PlanProof, error) {
-	if !t.PlanCard() || !CriteriaCard(p, t.PlanKey) {
+func (r *gates) openedProofs(ctx context.Context, t kernel.Task, p Plan) ([]PlanProof, error) {
+	if !IsPlanCard(t) || !CriteriaCard(p, t.PlanKey) {
 		return nil, nil
 	}
 	rows, err := r.store.PlanProofs(ctx, t.Parent)
@@ -553,7 +554,7 @@ func codeLines(code string) int {
 
 // proofAtHead reads path at commit: present false when the path holds no
 // file.
-func (r *gates) proofAtHead(ctx context.Context, repo Repo, commit, path string) (content []byte, present bool, err error) {
+func (r *gates) proofAtHead(ctx context.Context, repo kernel.Repo, commit, path string) (content []byte, present bool, err error) {
 	content, err = r.forgejo.FileAt(ctx, repo.Owner, repo.Name, commit, path)
 	switch {
 	case errors.Is(err, kube.ErrForgejoNotFound):
@@ -593,7 +594,7 @@ func (r *gates) GateCriteria(ctx context.Context, taskID string, pr int64, commi
 	if err != nil {
 		return CriteriaResult{}, err
 	}
-	if !t.PlanCard() {
+	if !IsPlanCard(t) {
 		r.record(ctx, t.ID, "gate_criteria", gateEnd(t, GateCriteria, map[string]any{"pr": pr, "commit": commit, "skipped": "no plan filed"}))
 		return CriteriaResult{Skipped: "no plan filed"}, nil
 	}
@@ -799,7 +800,7 @@ func (r *gates) criteriaStand(ctx context.Context, home string, p Plan) (*Criter
 // the store answers: a retry after a stop between the two records no
 // second event. The detail carries the proof's run at main when the
 // prover filed it, if its row kept one.
-func (r *gates) openProof(ctx context.Context, t Task, head string, o openedProof) error {
+func (r *gates) openProof(ctx context.Context, t kernel.Task, head string, o openedProof) error {
 	pp := o.run.stored
 	id := cmp.Or(pp.Criterion, pp.ID)
 	detail := map[string]any{"criterion": id, "head": head, "outcome": o.outcome, "message": o.output,
@@ -827,17 +828,17 @@ func (r *gates) openProof(ctx context.Context, t Task, head string, o openedProo
 // prover is open and not final, or not opened yet under a policy that can
 // run one while the plan's foundation card, when it names one, has not
 // ended other than done (proverDue opens none then).
-func (r *gates) proofsPending(ctx context.Context, t Task, rows []PlanProof, p Plan) (bool, error) {
+func (r *gates) proofsPending(ctx context.Context, t kernel.Task, rows []PlanProof, p Plan) (bool, error) {
 	if len(proofsDue(p, nil)) == 0 ||
 		slices.ContainsFunc(rows, func(pp PlanProof) bool { return pp.State == ProofStored || pp.State == ProofOpened }) {
 		return false, nil
 	}
 	prover, ok, err := r.store.ReportOf(ctx, t.Parent, SourceProver)
 	if err != nil || ok {
-		return ok && !Final(prover.Status), err
+		return ok && !kernel.Final(prover.Status), err
 	}
 	card, named, err := r.foundationCard(ctx, t.Parent, p)
-	if err != nil || (named && Final(card.Status) && card.Status != "done") {
+	if err != nil || (named && kernel.Final(card.Status) && card.Status != "done") {
 		return false, err
 	}
 	return proverUnfit(r.cfg.Policy()) == "", nil

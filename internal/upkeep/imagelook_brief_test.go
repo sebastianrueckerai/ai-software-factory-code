@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -49,7 +50,7 @@ func imagelookFiled(t *testing.T) *imagelookRig {
 	r.serve(imagelookUUIDA, imagelookPNG)
 	r.task("t-1", n)
 	for _, id := range []string{"t-2", "t-7"} {
-		r.task(id, r.issue(nil), func(t *factoryd.Task) { t.Parent = "t-1" })
+		r.task(id, r.issue(nil), func(t *kernel.Task) { t.Parent = "t-1" })
 	}
 	return r
 }
@@ -221,7 +222,7 @@ func TestALookThatGaveNoDescriptionStandsForAnHourAndIsThenAskedAgain(t *testing
 
 func TestAScreeningsLookIsTheCardsSoTheCardsOwnBriefLooksNoMore(t *testing.T) {
 	r := imagelookFiled(t)
-	r.task("t-5", 0, func(t *factoryd.Task) { t.Parent = "t-1"; t.Source = factoryd.SourceScreening })
+	r.task("t-5", 0, func(t *kernel.Task) { t.Parent = "t-1"; t.Source = factoryd.SourceScreening })
 	want := []harness.IssueImage{{Name: "img1.png", Text: imagelookGrey}}
 	if got := imagelookThin(t, r, "t-5"); !slices.Equal(got, want) {
 		t.Fatalf("the screening's images %+v, want %+v", got, want)
@@ -234,7 +235,7 @@ func TestAScreeningsLookIsTheCardsSoTheCardsOwnBriefLooksNoMore(t *testing.T) {
 func TestAnImageNoScreeningSawIsLeftOutOfAScreenedCardsBrief(t *testing.T) {
 	r := imagelookFiled(t)
 	ctx := context.Background()
-	r.task("t-5", 0, func(t *factoryd.Task) { t.Parent = "t-1"; t.Source = factoryd.SourceScreening })
+	r.task("t-5", 0, func(t *kernel.Task) { t.Parent = "t-1"; t.Source = factoryd.SourceScreening })
 	imagelookThin(t, r, "t-5")
 	if err := r.tl.Append(ctx, "t-1", factoryd.StepScreening, map[string]any{"verdict": factoryd.ScreenClear}); err != nil {
 		t.Fatal(err)

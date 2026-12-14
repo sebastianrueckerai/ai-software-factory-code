@@ -12,6 +12,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // refusalRefile is the refusal's instruction for a holder of issue 1547.
@@ -19,8 +20,8 @@ const refusalRefile = "Add this line to the card block of this issue's descripti
 
 // refusalCard is card id of the code repository in status, on issue,
 // citing roadmap item item, its objective body.
-func refusalCard(id, status string, issue int64, item int, body string) factoryd.Task {
-	return factoryd.Task{ID: id, Status: status, Repository: codeRepo, Kind: "agent", Source: factoryd.SourceWebhook, Track: "direct",
+func refusalCard(id, status string, issue int64, item int, body string) kernel.Task {
+	return kernel.Task{ID: id, Status: status, Repository: codeRepo, Kind: "agent", Source: factoryd.SourceWebhook, Track: "direct",
 		RoadmapItem: item, IssueNumber: issue, Objective: body}
 }
 
@@ -360,7 +361,7 @@ func TestTheRefusalCommentMasksCredentials(t *testing.T) {
 func TestARefileTakesTheRoadmapItemOverFromAClosedOrFailedCard(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "refusal")
-	for _, c := range []factoryd.Task{
+	for _, c := range []kernel.Task{
 		refusalCard("t-closed", "closed", 1547, 66, "plan"),
 		refusalCard("t-failed", "failed", 1646, 342, "plan"),
 		refusalCard("t-done", "done", 1700, 400, "plan"),

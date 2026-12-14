@@ -6,6 +6,9 @@ import (
 	"log"
 	"regexp"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 // landChecksBound is how long LandPullRequest waits for the checks of a
@@ -26,7 +29,7 @@ var (
 // landChecksBound. vet answers why a human must look at the pull request,
 // "" when it passes; nil vets nothing. LandPullRequest answers why a human merges it, "" when no
 // human needs to: it merged, or it closed.
-func (f *Forgejo) LandPullRequest(ctx context.Context, repo Repo, number int64, a Attribution, subject string, vet func(PullRequestRef) string) string {
+func (f *Forgejo) LandPullRequest(ctx context.Context, repo kernel.Repo, number int64, a Attribution, subject string, vet func(PullRequestRef) string) string {
 	pr, err := f.PullRequestState(ctx, repo.Owner, repo.Name, number)
 	for waits := 0; err == nil && pr.State == "open" && !pr.Mergeable && waits < maxMergeWaits; waits++ {
 		select {
@@ -56,26 +59,26 @@ func (f *Forgejo) LandPullRequest(ctx context.Context, repo Repo, number int64, 
 	if err := f.MergePullRequestAsBot(ctx, repo.Owner, repo.Name, number, pr.HeadSHA, a, subject); err != nil {
 		return "the bot's merge failed: " + err.Error()
 	}
-	log.Printf("land %s: merged pull request #%d at %s", repo, number, ShortSHA(pr.HeadSHA))
+	log.Printf("land %s: merged pull request #%d at %s", repo, number, textutil.ShortSHA(pr.HeadSHA))
 	return ""
 }
 
 // awaitChecks reads the statuses of head until none is pending, and
 // answers why they refuse the merge: one failed, one stayed pending past
 // landChecksBound, or they did not read. "" when none fails.
-func (f *Forgejo) awaitChecks(ctx context.Context, repo Repo, head string) string {
+func (f *Forgejo) awaitChecks(ctx context.Context, repo kernel.Repo, head string) string {
 	start := time.Now()
 	var noChecks *bool // whether the repository has no pull request check, read once
 	for {
 		st, err := f.CombinedStatus(ctx, repo.Owner, repo.Name, head)
 		if err != nil {
-			return fmt.Sprintf("the checks of its head %s did not read: %v", ShortSHA(head), err)
+			return fmt.Sprintf("the checks of its head %s did not read: %v", textutil.ShortSHA(head), err)
 		}
 		var pending *CommitStatus
 		for i, s := range st.Statuses {
 			switch s.State {
 			case "failure", "error":
-				return fmt.Sprintf("the check “%s” of its head %s has the state %s", s.Context, ShortSHA(head), s.State)
+				return fmt.Sprintf("the check “%s” of its head %s has the state %s", s.Context, textutil.ShortSHA(head), s.State)
 			case "pending":
 				if pending == nil {
 					pending = &st.Statuses[i]
@@ -94,13 +97,13 @@ func (f *Forgejo) awaitChecks(ctx context.Context, repo Repo, head string) strin
 		}
 		switch {
 		case pending != nil && waited >= landChecksBound:
-			return fmt.Sprintf("the check “%s” of its head %s has the state pending", pending.Context, ShortSHA(head))
+			return fmt.Sprintf("the check “%s” of its head %s has the state pending", pending.Context, textutil.ShortSHA(head))
 		case pending == nil && (len(st.Statuses) > 0 || waited >= landNoStatusGrace):
 			return ""
 		}
 		select {
 		case <-ctx.Done():
-			return fmt.Sprintf("the checks of its head %s did not read: %v", ShortSHA(head), ctx.Err())
+			return fmt.Sprintf("the checks of its head %s did not read: %v", textutil.ShortSHA(head), ctx.Err())
 		case <-time.After(landChecksPoll):
 		}
 	}
@@ -113,7 +116,7 @@ var pullRequestTrigger = regexp.MustCompile(`\bpull_request(_target)?\b`)
 // the chain poller lists them, names a pull request trigger: only then does
 // a head's status come a moment after its pull request opens. A list or a
 // file that does not read says yes, so the grace stays.
-func (f *Forgejo) runsOnPullRequests(ctx context.Context, repo Repo) bool {
+func (f *Forgejo) runsOnPullRequests(ctx context.Context, repo kernel.Repo) bool {
 	files, err := f.WorkflowList(ctx, repo)
 	if err != nil {
 		return true

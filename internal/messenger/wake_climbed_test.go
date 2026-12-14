@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -116,7 +117,7 @@ func TestApprovalRowsWakeNobody(t *testing.T) {
 	})
 	approval := func(task string, issue int64, detail map[string]any) {
 		t.Helper()
-		if _, err := r.s.Record(t.Context(), factoryd.Event{Repository: "sf/wake", TaskID: task, IssueNumber: issue,
+		if _, err := r.s.Record(t.Context(), kernel.Event{Repository: "sf/wake", TaskID: task, IssueNumber: issue,
 			Kind: factoryd.EventApprovalRequested, Via: factoryd.ViaFactoryd, Detail: detail}); err != nil {
 			t.Fatalf("record the approval: %v", err)
 		}

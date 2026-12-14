@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -333,7 +334,7 @@ func gitGrep(ctx context.Context, dir string, refs []namedRef, symbol string) ([
 // 1 without a working tree, into a temporary directory and names the two
 // refs to search; with no pull request (pr 0) it fetches main alone. A
 // test substitutes it, git being no fake's. The head must still be commit.
-var CheckoutRefs = func(ctx context.Context, f *Forgejo, repo Repo, pr int64, commit string) (dir string, refs []namedRef, cleanup func(), err error) {
+var CheckoutRefs = func(ctx context.Context, f *Forgejo, repo kernel.Repo, pr int64, commit string) (dir string, refs []namedRef, cleanup func(), err error) {
 	tmp, err := os.MkdirTemp("", "claims-")
 	if err != nil {
 		return "", nil, nil, err
@@ -366,7 +367,7 @@ var CheckoutRefs = func(ctx context.Context, f *Forgejo, repo Repo, pr int64, co
 // a run in the task's sandbox at its ref. cache answers a claim whose
 // substance an earlier run this round settled (a carried claim's) without a
 // second run.
-func (r *gates) dropContradicted(ctx context.Context, t Task, repo Repo, pr int64, commit string, call time.Duration, told int, rv Review, files []fileDiff, cache map[Claim]claimOutcome) Review {
+func (r *gates) dropContradicted(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit string, call time.Duration, told int, rv Review, files []fileDiff, cache map[Claim]claimOutcome) Review {
 	if len(rv.Claims) == 0 {
 		return rv
 	}
@@ -436,7 +437,7 @@ type carriedRun struct {
 // reads, each once in the task's sandbox, before the review's model
 // call. The cache it answers an identical re-filed claim without a
 // second run (dropContradicted reads it).
-func (r *gates) settleCarried(ctx context.Context, t Task, repo Repo, pr int64, commit string, call time.Duration, told int, earlier []Review) ([]carriedRun, map[Claim]claimOutcome) {
+func (r *gates) settleCarried(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit string, call time.Duration, told int, earlier []Review) ([]carriedRun, map[Claim]claimOutcome) {
 	found := lastVerdict(earlier)
 	if found == nil || len(found[0].Pending) == 0 {
 		return nil, nil
@@ -499,7 +500,7 @@ func dropCarried(rv Review, carried []carriedRun) Review {
 // claimed package over the base's tree: the question is whether the head's
 // test fails on the base's code. The sandbox is built on the first run and torn down by done; a
 // sandbox that cannot start fails every run. Its output is scrubbed.
-func (r *gates) testSettler(ctx context.Context, t Task, repo Repo, pr int64, commit string) (settle func(Claim) (claimRun, error), done func()) {
+func (r *gates) testSettler(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit string) (settle func(Claim) (claimRun, error), done func()) {
 	var (
 		sandboxDone func()
 		sandboxErr  error

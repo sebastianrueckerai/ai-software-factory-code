@@ -13,6 +13,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -22,7 +23,7 @@ const infraProject = "ai-software-factory-infra"
 // project, which runs no agents: its case waits at the human with Merge it
 // and Reject and close it, and pull request #14's head is abc1234.
 // sebastian writes sf/infra and approves it, as he does sf/code.
-func infraPR(t *testing.T) (*rig, *http.Cookie, *session, factoryd.Task) {
+func infraPR(t *testing.T) (*rig, *http.Cookie, *session, kernel.Task) {
 	t.Helper()
 	all := facefixtures.All()
 	i := slices.IndexFunc(all, func(fx facefixtures.Fixture) bool {
@@ -161,7 +162,7 @@ func TestAProjectWithoutAgentsTakesNoFiledCardAndNoDependency(t *testing.T) {
 func TestTheChatReadsTheBoardOfAProjectWithoutAgents(t *testing.T) {
 	r, _, s, card := infraPR(t)
 	req := httptest.NewRequest(http.MethodGet, "/", nil).WithContext(context.WithValue(t.Context(), ctxKey{}, s))
-	i := slices.IndexFunc(r.projects.rows, func(p factoryd.Project) bool { return p.Name == infraProject })
+	i := slices.IndexFunc(r.projects.rows, func(p kernel.Project) bool { return p.Name == infraProject })
 	a, q := actor{s: s}, fmt.Sprintf("#%d", card.IssueNumber)
 	line := fmt.Sprintf("#%d %s ", card.IssueNumber, card.ID)
 	if text, err := r.c.boardText(req, r.projects.rows[i], a); err != nil || !strings.Contains(text, "Needs you (1):\n  "+line) {
@@ -225,7 +226,7 @@ func TestTheChatHeaderOfAProjectWithoutAgentsOffersNoAgentControl(t *testing.T) 
 		t.Fatal("there is no set_autonomy tool")
 	}
 	req := httptest.NewRequest(http.MethodGet, "/", nil).WithContext(context.WithValue(t.Context(), ctxKey{}, s))
-	i := slices.IndexFunc(r.projects.rows, func(p factoryd.Project) bool { return p.Name == infraProject })
+	i := slices.IndexFunc(r.projects.rows, func(p kernel.Project) bool { return p.Name == infraProject })
 	_, _, err := runWriteOn(tool, &turn{c: r.c, r: req, a: actor{s: s, repository: "sf/infra", via: factoryd.ViaChat, decider: "member"}, p: r.projects.rows[i]},
 		toolInput{Autonomy: policy.AutonomyFullAuto})
 	if no := refusedWith(err); no == nil || no.status != http.StatusConflict || no.msg != why {

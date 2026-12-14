@@ -17,6 +17,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/signoztest"
 )
@@ -145,7 +146,7 @@ func alertsRow(r *alertRig, fingerprint string) factoryd.Alert {
 }
 
 // alertsTasks are the cards, oldest first.
-func alertsTasks(r *alertRig) []factoryd.Task {
+func alertsTasks(r *alertRig) []kernel.Task {
 	r.t.Helper()
 	ctx := context.Background()
 	rows, err := r.pg.DB().QueryContext(ctx, `SELECT id FROM tasks ORDER BY created_at, id`)
@@ -161,7 +162,7 @@ func alertsTasks(r *alertRig) []factoryd.Task {
 		ids = append(ids, id)
 	}
 	rows.Close()
-	var out []factoryd.Task
+	var out []kernel.Task
 	for _, id := range ids {
 		out = append(out, alertsTask(r, id))
 	}
@@ -169,7 +170,7 @@ func alertsTasks(r *alertRig) []factoryd.Task {
 }
 
 // alertsTask is card id; a missing card is the zero task.
-func alertsTask(r *alertRig, id string) factoryd.Task {
+func alertsTask(r *alertRig, id string) kernel.Task {
 	r.t.Helper()
 	t, _, err := r.pg.Task(context.Background(), id)
 	if err != nil {
@@ -368,12 +369,12 @@ func TestAFiringFilesABugIssueThatStartsAnAgentCard(t *testing.T) {
 	task := tasks[0]
 	if task.Repository != demoRepo || task.IssueNumber != 1 || task.Kind != "agent" || task.Status != "queued" ||
 		task.SHA != r.fj.Branch(demoRepo, "main") || task.Source != factoryd.SourceAlert || task.ReproCommand != "" || task.BudgetEUR != 1.5 ||
-		task.Author != r.fj.BotUser || task.AuthorWriter || task.Standing() != harness.StandingTelemetry || task.Objective != strings.Replace(want, head, "", 1) {
+		task.Author != r.fj.BotUser || task.AuthorWriter || factoryd.AuthorStanding(task) != harness.StandingTelemetry || task.Objective != strings.Replace(want, head, "", 1) {
 		t.Fatalf("task %+v", task)
 	}
 	// the card keeps the alert's start beside its firing line, which a
 	// screen shows in the reader's zone
-	if want := (factoryd.Moments{{At: time.Date(2026, 9, 28, 20, 1, 29, 0, time.UTC), Layout: factoryd.LayoutRFC3339}}); !reflect.DeepEqual(task.Moments, want) {
+	if want := (kernel.Moments{{At: time.Date(2026, 9, 28, 20, 1, 29, 0, time.UTC), Layout: kernel.LayoutRFC3339}}); !reflect.DeepEqual(task.Moments, want) {
 		t.Fatalf("the card's moments %+v, want %+v", task.Moments, want)
 	}
 	if got := r.wf.Started(); !slices.Equal(got, []string{task.ID}) {
@@ -687,7 +688,7 @@ func TestTheFactorysOwnNamespacesRouteLikeAProjects(t *testing.T) {
 	if len(codeIssues) != 1 || alertsAllIssues(r) != 1 {
 		t.Fatalf("issues: %q on the code repository, %d in all; want one, on the code repository", codeIssues, alertsAllIssues(r))
 	}
-	byRepo := map[string]factoryd.Task{}
+	byRepo := map[string]kernel.Task{}
 	tasks := alertsTasks(r)
 	for _, task := range tasks {
 		byRepo[task.Repository] = task
@@ -706,7 +707,7 @@ func TestTheFactorysOwnNamespacesRouteLikeAProjects(t *testing.T) {
 	if got := alertsLabels(r, codeRepo, 1); !slices.Equal(got, []string{"bug", "state/queued"}) || !slices.Equal(alertsHeldLabels(r, infra.ID), []string{"human", "bug"}) {
 		t.Fatalf("labels %v, held labels %v", got, alertsHeldLabels(r, infra.ID))
 	}
-	if code.Kind != "agent" || code.Status != "queued" || code.Standing() != harness.StandingTelemetry ||
+	if code.Kind != "agent" || code.Status != "queued" || factoryd.AuthorStanding(code) != harness.StandingTelemetry ||
 		infra.Kind != "human" || infra.Status != "waiting-agent" || infra.IssueNumber != 0 || len(tasks) != 2 {
 		t.Fatalf("tasks %+v", tasks)
 	}
@@ -746,7 +747,7 @@ func TestAnAlertOnTheFactoryReproducesAtItsDeployedCommit(t *testing.T) {
 	unrolled["labels"].(map[string]string)["alertname"] = "a slow query"
 	unrolled["labels"].(map[string]string)["service.name"] = "factoryd"
 	alertsDeliver(r, gateway, unrolled)
-	cards := map[string]factoryd.Task{}
+	cards := map[string]kernel.Task{}
 	for _, task := range alertsTasks(r) {
 		cards[strings.SplitN(task.Objective, "\n", 2)[0]] = task
 	}

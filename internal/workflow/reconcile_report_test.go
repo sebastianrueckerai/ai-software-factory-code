@@ -7,12 +7,13 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 func reportCard(t *testing.T, g *workflowWorld) {
 	t.Helper()
-	g.task(factoryd.Task{ID: "t-rep", Kind: "agent", Repository: "sf/app", Parent: cardID,
+	g.task(kernel.Task{ID: "t-rep", Kind: "agent", Repository: "sf/app", Parent: cardID,
 		Source: factoryd.SourceScreening, Track: policy.TrackDirect, Status: "queued"})
 }
 

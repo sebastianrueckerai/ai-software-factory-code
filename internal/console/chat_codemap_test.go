@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // codemapOnPath builds cmd/codemap into a temporary directory first on
@@ -148,7 +149,7 @@ func TestChatCodemapWaitsBeforeTheFetch(t *testing.T) {
 	cancel()
 	tool, _ := r.c.chatTool("outline")
 	_, _, err := runWriteOn(tool, &turn{c: r.c, r: httptest.NewRequest(http.MethodGet, "/", nil).WithContext(ctx),
-		a: actor{s: s, repository: "sf/code", via: factoryd.ViaChat}, p: factoryd.Project{Name: "ai-software-factory-code", Repository: "sf/code"}},
+		a: actor{s: s, repository: "sf/code", via: factoryd.ViaChat}, p: kernel.Project{Name: "ai-software-factory-code", Repository: "sf/code"}},
 		toolInput{Ref: "main"})
 	if err != context.Canceled { // a fetch's failure would wrap it
 		t.Fatalf("a read cancelled while it waits = %v, want context.Canceled itself", err)

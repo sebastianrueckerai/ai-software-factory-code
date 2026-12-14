@@ -15,6 +15,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -44,8 +45,8 @@ type poolLine struct {
 // explicit instant the read-helper's contract takes: the project face,
 // the settings, the policy page and the chat's pool line all read this
 // one projection at their own now.
-func (c *Console) ProjectPool(ctx context.Context, v policy.Version, p factoryd.Project, now time.Time) poolLine {
-	out := poolLine{Month: now.UTC().Format("2006-01"), Policy: fmt.Sprintf("policy version %d (commit %s)", v.ID, factoryd.ShortSHA(v.Commit)),
+func (c *Console) ProjectPool(ctx context.Context, v policy.Version, p kernel.Project, now time.Time) poolLine {
+	out := poolLine{Month: now.UTC().Format("2006-01"), Policy: fmt.Sprintf("policy version %d (commit %s)", v.ID, textutil.ShortSHA(v.Commit)),
 		Pool: v.Tree.EscalationOf(p.Repository).Pool}
 	if pc, ok := v.Tree.Projects[p.Name]; ok && pc.Escalation != nil {
 		out.Present = factoryd.Cents(pc.Escalation.Pool.EUR) > 0
@@ -109,7 +110,7 @@ func agentHours(d time.Duration) string {
 // poolChat is the pool line a chat page read shows: the loaded policy's
 // identity and the month with the same words the settings, policy and
 // project pages read — one projection through them all.
-func (c *Console) poolChat(ctx context.Context, v policy.Version, p factoryd.Project) string {
+func (c *Console) poolChat(ctx context.Context, v policy.Version, p kernel.Project) string {
 	pl := c.ProjectPool(ctx, v, p, time.Now())
 	return fmt.Sprintf("Pool (%s, %s UTC): %s", pl.Policy, pl.Month, pl.Words)
 }
@@ -216,7 +217,7 @@ func (c *Console) doSetPool(ctx context.Context, name string, ch poolChange, a a
 	}
 	detail := map[string]any{"action": ch.action, "from_eur": res.from, "confirmed_eur": res.confirmed, "to_eur": res.to,
 		"reason": ch.reason, "pr": c.cfg.InfraRepo.String() + "#" + strconv.FormatInt(pr, 10)}
-	if _, err := c.cfg.Events.Record(context.WithoutCancel(ctx), factoryd.Event{Repository: repo, Kind: factoryd.EventPoolChanged,
+	if _, err := c.cfg.Events.Record(context.WithoutCancel(ctx), kernel.Event{Repository: repo, Kind: factoryd.EventPoolChanged,
 		Actor: a.approver(), Via: cmp.Or(a.via, factoryd.ViaChat), Detail: detail}); err != nil {
 		return res, refuse(http.StatusInternalServerError, fmt.Sprintf(
 			"The pool change is merged as %s#%d, but its record could not be written: %v. The change stands, so do not repeat it. The missing record: %s from %s EUR, confirmed %s EUR, to %s EUR, reason %q.",

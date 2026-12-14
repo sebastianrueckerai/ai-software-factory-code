@@ -15,6 +15,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -497,14 +498,14 @@ type forCardKey struct{}
 // check-in on the project's chat task names t's classes, so the gateway's
 // provider-limit hold holds it under t's class, and a typed answer's
 // refusal names t.
-func forCard(ctx context.Context, t Task) context.Context {
+func forCard(ctx context.Context, t kernel.Task) context.Context {
 	return context.WithValue(ctx, forCardKey{}, t)
 }
 
 // cardOf is the card ctx's calls run for, taskID when they run for their
 // own task.
 func cardOf(ctx context.Context, taskID string) string {
-	if t, ok := ctx.Value(forCardKey{}).(Task); ok {
+	if t, ok := ctx.Value(forCardKey{}).(kernel.Task); ok {
 		return t.ID
 	}
 	return taskID
@@ -513,7 +514,7 @@ func cardOf(ctx context.Context, taskID string) string {
 // cardHeader is the X-Factory-Card value of the card ctx carries: its
 // classes, comma-separated, "" for none.
 func cardHeader(ctx context.Context) string {
-	t, _ := ctx.Value(forCardKey{}).(Task)
+	t, _ := ctx.Value(forCardKey{}).(kernel.Task)
 	return strings.Join(t.RequiredCapabilities, ",")
 }
 

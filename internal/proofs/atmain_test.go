@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 func atMainPlan() factoryd.Plan {
@@ -46,7 +47,7 @@ func TestACardClosesOnAFullPassAtMain(t *testing.T) {
 		t.Fatal(err)
 	}
 	main := r.fj.Branch(r.repo, "main")
-	want := factoryd.ProofsAtMain{Head: main, Met: true, Reason: "proofs met at " + factoryd.ShortSHA(main) + ": size_bound"}
+	want := factoryd.ProofsAtMain{Head: main, Met: true, Reason: "proofs met at " + textutil.ShortSHA(main) + ": size_bound"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, want %+v", got, want)
 	}

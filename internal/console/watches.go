@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // watch_card, unwatch_card and set_timer (the timers concept): the
@@ -19,7 +20,7 @@ import (
 // when the thing it watches still needs it, which is the rearm.
 
 // watchNamed is the tool's card, named as every tool names it.
-func (t *turn) watchNamed(in toolInput) (factoryd.Task, string, error) {
+func (t *turn) watchNamed(in toolInput) (kernel.Task, string, error) {
 	task, err := t.card(in)
 	if err != nil {
 		return task, "", err
@@ -29,9 +30,9 @@ func (t *turn) watchNamed(in toolInput) (factoryd.Task, string, error) {
 
 // liveNamed is watchNamed for a card that has not ended: an ended card
 // moves no more, and its end took the thread's watches and timers of it.
-func (t *turn) liveNamed(in toolInput) (factoryd.Task, string, error) {
+func (t *turn) liveNamed(in toolInput) (kernel.Task, string, error) {
 	task, name, err := t.watchNamed(in)
-	if err == nil && factoryd.Final(task.Status) {
+	if err == nil && kernel.Final(task.Status) {
 		err = refuse(http.StatusConflict, fmt.Sprintf("Card #%d %s, so it moves no more and wakes no thread. Read it with `card`, or name a card that has not ended.",
 			task.IssueNumber, factoryd.StatusMeaning(task.Status)))
 	}

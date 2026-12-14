@@ -11,6 +11,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 const chatID = "t-chat-linkshort-2026-11"
@@ -21,7 +22,7 @@ type chatBudget struct {
 	s     *factoryd.PGStore
 	f     *forgetest.Forgejo
 	cards *factoryd.ChatBudgetCards
-	p     factoryd.Project
+	p     kernel.Project
 }
 
 func newChatBudget(t *testing.T) *chatBudget {
@@ -30,13 +31,13 @@ func newChatBudget(t *testing.T) *chatBudget {
 	f, fj := forge(t, "sf/linkshort")
 	projects(t, s, "linkshort")
 	return &chatBudget{s: s, f: f, cards: &factoryd.ChatBudgetCards{Store: s, Forgejo: fj, Timeline: timeline(t, s)},
-		p: factoryd.Project{Name: "linkshort", Repository: "sf/linkshort"}}
+		p: kernel.Project{Name: "linkshort", Repository: "sf/linkshort"}}
 }
 
 // chat stores the running chat task of November at budget and spent.
-func (c *chatBudget) chat(t *testing.T, budget, spent float64) factoryd.Task {
+func (c *chatBudget) chat(t *testing.T, budget, spent float64) kernel.Task {
 	t.Helper()
-	chat := factoryd.Task{ID: chatID, Kind: factoryd.KindChat, Status: "running", Repository: "sf/linkshort", BudgetEUR: budget, SpentEUR: spent}
+	chat := kernel.Task{ID: chatID, Kind: factoryd.KindChat, Status: "running", Repository: "sf/linkshort", BudgetEUR: budget, SpentEUR: spent}
 	create(t, c.s, chat)
 	return chat
 }
@@ -178,9 +179,9 @@ func TestTheCheckFilesTheCardOfAStopThatHasNone(t *testing.T) {
 	if err := c.cards.Check(ctx, nov10); err != nil || issues(c.f, "sf/linkshort") != 0 {
 		t.Fatalf("with no stop recorded Check = %v, issues %d, want nil and 0", err, issues(c.f, "sf/linkshort"))
 	}
-	record(t, c.s, factoryd.Event{Repository: "sf/linkshort", TaskID: chatID, Kind: factoryd.EventChatBudgetSpent, Detail: map[string]any{"budget_eur": 50.0}})
+	record(t, c.s, kernel.Event{Repository: "sf/linkshort", TaskID: chatID, Kind: factoryd.EventChatBudgetSpent, Detail: map[string]any{"budget_eur": 50.0}})
 	for range 3 {
-		record(t, c.s, factoryd.Event{Repository: "sf/linkshort", TaskID: chatID, Kind: factoryd.EventChatFunded})
+		record(t, c.s, kernel.Event{Repository: "sf/linkshort", TaskID: chatID, Kind: factoryd.EventChatFunded})
 	}
 	fl.set(http.StatusServiceUnavailable, anyRequest)
 	if err := c.cards.Check(ctx, nov10); err == nil || issues(c.f, "sf/linkshort") != 0 {
@@ -214,10 +215,10 @@ func TestTheCheckFilesTheCardOfAStopThatHasNone(t *testing.T) {
 func TestTheCheckNamesAStopWithNoProject(t *testing.T) {
 	ctx := context.Background()
 	c := newChatBudget(t)
-	create(t, c.s, factoryd.Task{ID: "t-chat-gone-2026-11", Kind: factoryd.KindChat, Status: "running", Repository: "sf/gone", BudgetEUR: 50},
-		factoryd.Task{ID: "t-chat-linkshort-2026-10", Kind: factoryd.KindChat, Status: "running", Repository: "sf/linkshort", BudgetEUR: 50})
+	create(t, c.s, kernel.Task{ID: "t-chat-gone-2026-11", Kind: factoryd.KindChat, Status: "running", Repository: "sf/gone", BudgetEUR: 50},
+		kernel.Task{ID: "t-chat-linkshort-2026-10", Kind: factoryd.KindChat, Status: "running", Repository: "sf/linkshort", BudgetEUR: 50})
 	for _, id := range []string{"t-chat-gone-2026-11", "t-chat-linkshort-2026-10"} {
-		record(t, c.s, factoryd.Event{Repository: "sf/linkshort", TaskID: id, Kind: factoryd.EventChatBudgetSpent, Detail: map[string]any{"budget_eur": 50.0}})
+		record(t, c.s, kernel.Event{Repository: "sf/linkshort", TaskID: id, Kind: factoryd.EventChatBudgetSpent, Detail: map[string]any{"budget_eur": 50.0}})
 	}
 	if err := c.cards.Check(ctx, nov10); err != nil {
 		t.Fatalf("Check = %v; want nil: an unknown project's stop is skipped without error", err)
@@ -303,8 +304,8 @@ func TestAChatBudgetCardsCloseWithdrawsItsAskWithTheReason(t *testing.T) {
 func TestTheChatBudgetLoopChecksEveryTick(t *testing.T) {
 	c := newChatBudget(t)
 	id := "t-chat-linkshort-" + time.Now().UTC().Format("2006-01")
-	create(t, c.s, factoryd.Task{ID: id, Kind: factoryd.KindChat, Status: "running", Repository: "sf/linkshort", BudgetEUR: 50})
-	record(t, c.s, factoryd.Event{Repository: "sf/linkshort", TaskID: id, Kind: factoryd.EventChatBudgetSpent, Detail: map[string]any{"budget_eur": 50.0}})
+	create(t, c.s, kernel.Task{ID: id, Kind: factoryd.KindChat, Status: "running", Repository: "sf/linkshort", BudgetEUR: 50})
+	record(t, c.s, kernel.Event{Repository: "sf/linkshort", TaskID: id, Kind: factoryd.EventChatBudgetSpent, Detail: map[string]any{"budget_eur": 50.0}})
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { c.cards.Loop(ctx, time.Millisecond); close(done) }()
@@ -322,7 +323,7 @@ func TestTheChatBudgetLoopChecksEveryTick(t *testing.T) {
 // withdrawn checks that card id has one question_withdrawn row, the
 // factory's, with reason and the moments said, and that its case is
 // withdrawn with that reason.
-func withdrawn(t *testing.T, s *factoryd.PGStore, id, reason string, said factoryd.Moments) {
+func withdrawn(t *testing.T, s *factoryd.PGStore, id, reason string, said kernel.Moments) {
 	t.Helper()
 	rows := events(t, s, id, factoryd.EventQuestionWithdrawn)
 	if len(rows) != 1 {

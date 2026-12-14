@@ -16,6 +16,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 )
@@ -137,7 +138,7 @@ func newPolicyRig(t *testing.T) *policyRig {
 	front := *fj
 	front.BaseURL = proxy.URL
 	return &policyRig{forge: forge, fj: &front, store: store, down: down,
-		src: &factoryd.ForgejoConfig{Forgejo: &front, Token: "cfg-tok", Repo: factoryd.Repo{Owner: "sf", Name: "ai-software-factory-infra"}, Branch: "main", Dir: "factory"}}
+		src: &factoryd.ForgejoConfig{Forgejo: &front, Token: "cfg-tok", Repo: kernel.Repo{Owner: "sf", Name: "ai-software-factory-infra"}, Branch: "main", Dir: "factory"}}
 }
 
 // push commits files under factory/ on main and answers the commit.

@@ -7,13 +7,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"log"
 	"net/http"
 	"slices"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
@@ -27,7 +29,7 @@ var chatSendWait = 50 * time.Second // a var so tests shorten it
 // the session its human's request runs as.
 type tokenCall struct {
 	row factoryd.ChatToken
-	p   factoryd.Project
+	p   kernel.Project
 	s   *session
 }
 

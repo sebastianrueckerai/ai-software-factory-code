@@ -10,6 +10,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -18,7 +19,7 @@ import (
 func partsWorld(t *testing.T) *world {
 	t.Helper()
 	w := newWorld(t)
-	w.create(factoryd.Task{ID: "t-plan", Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: repo,
+	w.create(kernel.Task{ID: "t-plan", Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: repo,
 		SHA: "abc123", IssueNumber: 1, Author: "alice", AuthorWriter: true, RequiredCapabilities: []string{"planner"}, BudgetEUR: 5,
 		Objective: "Link shortener\n\nBuild a link shortener."})
 	if _, err := w.fj.EnsureLabels(context.Background(), "linkshort", "linkshort", factoryd.BootLabels); err != nil {
@@ -186,7 +187,7 @@ func (w *world) askOnly() factoryd.PlanRef {
 
 // confirmAt confirms revision 1 at question idx and files its cards, which
 // it returns by plan key.
-func (w *world) confirmAt(idx int) map[string]factoryd.Task {
+func (w *world) confirmAt(idx int) map[string]kernel.Task {
 	w.t.Helper()
 	ctx := context.Background()
 	if err := w.pg.AnswerPlanQuestion(ctx, "t-plan", 1, idx, factoryd.DecisionConfirm, "", "sebastian"); err != nil {
@@ -200,7 +201,7 @@ func (w *world) confirmAt(idx int) map[string]factoryd.Task {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	out := map[string]factoryd.Task{}
+	out := map[string]kernel.Task{}
 	for _, c := range cards {
 		out[c.PlanKey] = c
 	}
@@ -208,7 +209,7 @@ func (w *world) confirmAt(idx int) map[string]factoryd.Task {
 }
 
 // confirmAndFile asks a plan without questions, confirms it and files its cards.
-func (w *world) confirmAndFile() map[string]factoryd.Task {
+func (w *world) confirmAndFile() map[string]kernel.Task {
 	w.t.Helper()
 	w.askOnly()
 	return w.confirmAt(1)

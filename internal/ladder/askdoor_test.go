@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // A human card is written with its ask in one transaction or not at all, and
@@ -13,7 +14,7 @@ import (
 func TestAHumanCardIsWrittenWithItsAskOrNotAtAll(t *testing.T) {
 	w := newWorld(t)
 	ctx := t.Context()
-	card := factoryd.Task{ID: "t-h", Kind: "human", Status: "waiting-human", Repository: demoRepo, IssueNumber: 31, BudgetEUR: 1, Objective: "x"}
+	card := kernel.Task{ID: "t-h", Kind: "human", Status: "waiting-human", Repository: demoRepo, IssueNumber: 31, BudgetEUR: 1, Objective: "x"}
 	ask := factoryd.HumanAsk{Q: factoryd.HumanQuestion{Ask: "Which?"}, By: "factoryd", Asker: "webhook", Via: factoryd.ViaFactoryd}
 	bad := ask
 	bad.Facts = map[string]any{"unwritable": make(chan int)}
@@ -38,7 +39,7 @@ func TestAHumanCardIsWrittenWithItsAskOrNotAtAll(t *testing.T) {
 		t.Fatalf("card events = %+v, %v; want its one ask", evs, err)
 	}
 
-	plan := factoryd.Task{ID: "t-p1", Kind: "human", Status: "waiting-human", Repository: demoRepo, IssueNumber: 41, BudgetEUR: 1, Objective: "y",
+	plan := kernel.Task{ID: "t-p1", Kind: "human", Status: "waiting-human", Repository: demoRepo, IssueNumber: 41, BudgetEUR: 1, Objective: "y",
 		Source: factoryd.SourcePlan, Parent: "t-h", PlanKey: "wf"}
 	if _, created, err := w.pg.CreateHumanCard(ctx, plan, ask); err != nil || !created {
 		t.Fatalf("plan card = %v, %v", created, err)
@@ -62,7 +63,7 @@ func TestEveryAskingCardHoldsALiveCase(t *testing.T) {
 			t.Errorf("%s: live cases of %s = %+v, want one %s", name, taskID, cs, status)
 		}
 	}
-	if got, created, err := w.pg.CreateHumanCard(ctx, factoryd.Task{ID: "t-human", Kind: "human", Repository: demoRepo, BudgetEUR: 1,
+	if got, created, err := w.pg.CreateHumanCard(ctx, kernel.Task{ID: "t-human", Kind: "human", Repository: demoRepo, BudgetEUR: 1,
 		Objective: "Renew the certificate", Source: factoryd.SourceWebhook},
 		factoryd.HumanAsk{Q: factoryd.IssueQuestion("Renew the certificate", "It expires Friday.", "alice", true), By: "factoryd",
 			Asker: factoryd.SourceWebhook, Via: factoryd.ViaFactoryd}); err != nil || !created || got.Status != "waiting-agent" {
@@ -70,15 +71,15 @@ func TestEveryAskingCardHoldsALiveCase(t *testing.T) {
 	}
 	holds("a human card", "t-human", factoryd.CaseOpen)
 
-	w.task("t-words", "running", func(t *factoryd.Task) { t.IssueNumber = 62 })
+	w.task("t-words", "running", func(t *kernel.Task) { t.IssueNumber = 62 })
 	w.ask("t-words", map[string]any{"ask": "Which store?", "question": "Which store?", "source": "agent", "reason": factoryd.AgentAsks + "Which store?"})
 	holds("an agent's ask by its words", "t-words", factoryd.CaseOpen)
 
-	w.task("t-named", "running", func(t *factoryd.Task) { t.IssueNumber = 63 })
+	w.task("t-named", "running", func(t *kernel.Task) { t.IssueNumber = 63 })
 	named := w.openCase(factoryd.CaseAgentEscalate, "t-named", "Which store?")
 	face := map[string]any{"ask": "Which store?", "case_id": named.ID, "source": "agent"}
 	refusal := fmt.Sprintf("case %d (agent_escalate) has no rung 1 or rung 2 step and no exception: the case climbs first", named.ID)
-	_, err := w.pg.Record(ctx, factoryd.Event{Repository: demoRepo, TaskID: "t-named", Kind: factoryd.EventQuestionAsked,
+	_, err := w.pg.Record(ctx, kernel.Event{Repository: demoRepo, TaskID: "t-named", Kind: factoryd.EventQuestionAsked,
 		Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: face})
 	if err == nil || err.Error() != refusal {
 		t.Fatalf("the face of a case no rung judged = %v, want %q", err, refusal)
@@ -90,12 +91,12 @@ func TestEveryAskingCardHoldsALiveCase(t *testing.T) {
 	w.ask("t-named", face)
 	holds("an ask that names its case at a rung, handed up", "t-named", factoryd.CaseAtHuman)
 
-	w.task("t-mute", "running", func(t *factoryd.Task) { t.IssueNumber = 66 })
-	if _, err := w.pg.Record(ctx, factoryd.Event{Repository: demoRepo, TaskID: "t-mute", Kind: factoryd.EventQuestionAsked,
+	w.task("t-mute", "running", func(t *kernel.Task) { t.IssueNumber = 66 })
+	if _, err := w.pg.Record(ctx, kernel.Event{Repository: demoRepo, TaskID: "t-mute", Kind: factoryd.EventQuestionAsked,
 		Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: map[string]any{"source": "agent"}}); err == nil {
 		t.Error("an ask with no words was recorded")
 	}
-	if _, _, err := w.pg.CreateHumanCard(ctx, factoryd.Task{ID: "t-mute-human", Kind: "human", Repository: demoRepo, IssueNumber: 67, BudgetEUR: 1, Objective: "x"},
+	if _, _, err := w.pg.CreateHumanCard(ctx, kernel.Task{ID: "t-mute-human", Kind: "human", Repository: demoRepo, IssueNumber: 67, BudgetEUR: 1, Objective: "x"},
 		factoryd.HumanAsk{Q: factoryd.HumanQuestion{}, By: "factoryd", Asker: factoryd.SourceWebhook, Via: factoryd.ViaFactoryd}); err == nil {
 		t.Error("a human card was filed with an ask of no words")
 	}
@@ -114,7 +115,7 @@ func TestTheThreeAsksAtOnceReachTheHumanThroughTheDoor(t *testing.T) {
 		{"h-cap", factoryd.SourceMonthCap, factoryd.ViaFactoryd, factoryd.CaseFactoryMonthCap, []int{3}},
 		{"h-chat", "agent", factoryd.ViaChat, factoryd.CaseHumanCard, []int{2, 3}},
 	} {
-		if err := w.pg.CreateTask(t.Context(), factoryd.Task{ID: tc.task, Kind: "human", Status: "waiting-human", Objective: "x",
+		if err := w.pg.CreateTask(t.Context(), kernel.Task{ID: tc.task, Kind: "human", Status: "waiting-human", Objective: "x",
 			Repository: demoRepo, Track: "direct", Source: tc.source}); err != nil {
 			t.Fatal(err)
 		}

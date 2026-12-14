@@ -15,6 +15,7 @@ import (
 	"go.temporal.io/sdk/testsuite"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // drive runs one RunSession to its end while do, inside the same synctest
@@ -127,7 +128,7 @@ func notesOf(posts []string) (notes []string) {
 func TestABudgetNoteComesOnceAndAgainAfterARaiseAndTheCrossing(t *testing.T) {
 	w := newWorld(t)
 	ctx := context.Background()
-	w.task(factoryd.Task{ID: "t1", Status: "running", Objective: "fix it", Repository: repo,
+	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "fix it", Repository: repo,
 		SHA: "abc123", BudgetEUR: 2, Track: "direct"})
 	if _, err := w.pg.SettleSpend(ctx, "t1", 1.8); err != nil {
 		t.Fatalf("SettleSpend: %v", err)
@@ -180,7 +181,7 @@ func TestABudgetNoteComesOnceAndAgainAfterARaiseAndTheCrossing(t *testing.T) {
 func TestAnUnsentNoteComesAgainUntilTheWorkerTakesIt(t *testing.T) {
 	w := newWorld(t)
 	ctx := context.Background()
-	w.task(factoryd.Task{ID: "t1", Status: "running", Objective: "fix it", Repository: repo,
+	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "fix it", Repository: repo,
 		SHA: "abc123", BudgetEUR: 2, Track: "direct"})
 	if _, err := w.pg.SettleSpend(ctx, "t1", 1.8); err != nil {
 		t.Fatalf("SettleSpend: %v", err)
@@ -230,7 +231,7 @@ func TestAnUnsentNoteComesAgainUntilTheWorkerTakesIt(t *testing.T) {
 func TestARaiseIsToldInTheRoomLineWithTheShareTheWindowLeaves(t *testing.T) {
 	w := newWorld(t)
 	ctx := context.Background()
-	w.task(factoryd.Task{ID: "t1", Status: "running", Objective: "fix it", Repository: repo,
+	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "fix it", Repository: repo,
 		SHA: "abc123", BudgetEUR: 2, Track: "direct"})
 	if _, err := w.pg.SettleSpend(ctx, "t1", 1.8); err != nil {
 		t.Fatalf("SettleSpend: %v", err)
@@ -243,7 +244,7 @@ func TestARaiseIsToldInTheRoomLineWithTheShareTheWindowLeaves(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			if err := w.pg.SetTaskUsage(ctx, "t1", factoryd.TaskUsage{ExtraTime: 200 * time.Minute}); err != nil {
+			if err := w.pg.SetTaskUsage(ctx, "t1", kernel.TaskUsage{ExtraTime: 200 * time.Minute}); err != nil {
 				return err
 			}
 			// a busy worker prints events, which keeps the supervisor's
@@ -313,7 +314,7 @@ func TestARaiseIsToldInTheRoomLineWithTheShareTheWindowLeaves(t *testing.T) {
 // wrap-up note at the first tick past it.
 func TestTheTimeNoteComesAtTheCodingShareAndWhatHasNoBudgetWarnsNot(t *testing.T) {
 	w := newWorld(t)
-	w.task(factoryd.Task{ID: "t1", Status: "running", Objective: "fix it", Repository: repo,
+	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "fix it", Repository: repo,
 		SHA: "abc123", BudgetEUR: 0, Track: "direct"})
 	res, err := w.drive(factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"},
 		func() error {

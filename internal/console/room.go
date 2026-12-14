@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // roomView is a room's control on the opened card (C48): the count's
@@ -132,7 +133,7 @@ func (c *Console) roomReadout(w http.ResponseWriter, r *http.Request) {
 // roomFactsOf are card t's room facts (Config.RoomFacts), read once in
 // v's render; a read that fails, which it does only once the request
 // ended, is logged and leaves what it read.
-func (c *Console) roomFactsOf(ctx context.Context, v *boardView, t factoryd.Task) factoryd.CaseFacts {
+func (c *Console) roomFactsOf(ctx context.Context, v *boardView, t kernel.Task) factoryd.CaseFacts {
 	if f, ok := v.rooms[t.ID]; ok {
 		return f
 	}
@@ -162,7 +163,7 @@ type fundView struct {
 
 // fundOf is the money row of chat budget card t's raise of amount, read
 // as the press reads it, an empty amount at its default.
-func (c *Console) fundOf(ctx context.Context, t factoryd.Task, amount string) fundView {
+func (c *Console) fundOf(ctx context.Context, t kernel.Task, amount string) fundView {
 	v := fundView{Name: moneyName()}
 	chat, ok, err := c.cfg.Tasks.Task(ctx, t.Parent)
 	if err != nil || !ok {

@@ -27,6 +27,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
@@ -121,7 +122,7 @@ type turn struct {
 	c   *Console
 	r   *http.Request
 	a   actor
-	p   factoryd.Project
+	p   kernel.Project
 	cfg policy.ChatConfig
 	// tree is the configuration in force: the chat's commands
 	tree policy.Tree
@@ -561,8 +562,8 @@ const endedEvents = 20
 // unless a poke with choices names the card, whose buttons stand until an
 // event moves the card on or its parent ends. One query per fact and
 // state, whatever the cards' number.
-func askFacts(ctx context.Context, c *Console, asks, pokes []string) (map[string]string, map[string][]factoryd.Event, map[string]time.Time) {
-	events := map[string][]factoryd.Event{}
+func askFacts(ctx context.Context, c *Console, asks, pokes []string) (map[string]string, map[string][]kernel.Event, map[string]time.Time) {
+	events := map[string][]kernel.Event{}
 	ends, err := c.cfg.Tasks.ParentEnds(ctx, pokes)
 	if err != nil {
 		log.Printf("console: the cards' parents: %v", err)
@@ -574,7 +575,7 @@ func askFacts(ctx context.Context, c *Console, asks, pokes []string) (map[string
 	var live, ended []string
 	for _, id := range asks {
 		switch {
-		case factoryd.Final(statuses[id]) && !slices.Contains(pokes, id):
+		case kernel.Final(statuses[id]) && !slices.Contains(pokes, id):
 			ended = append(ended, id)
 		case statuses[id] != "":
 			live = append(live, id)
@@ -709,8 +710,8 @@ var cardMoves = []string{factoryd.EventTaskStatus, factoryd.EventTaskEnded, fact
 // time; so does parentEnd, the end of the card a step's card stands on,
 // zero while it runs, as "moved on" at the later of it and the row's
 // birth; whichever came first.
-func choiceSettle(m factoryd.ChatMessage, pressed time.Time, events []factoryd.Event, parentEnd time.Time, login string) factoryd.PokeSettle {
-	var first factoryd.Event
+func choiceSettle(m factoryd.ChatMessage, pressed time.Time, events []kernel.Event, parentEnd time.Time, login string) factoryd.PokeSettle {
+	var first kernel.Event
 	for _, e := range events {
 		if e.At.Before(m.At) || !slices.Contains(cardMoves, e.Kind) {
 			continue
@@ -1095,7 +1096,7 @@ func (c *Console) chatStopPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if c.stops.cancel(t.key(), t.a.s.user) {
-		c.event(context.WithoutCancel(r.Context()), factoryd.Event{Repository: t.p.Repository, Kind: factoryd.EventChatStopped,
+		c.event(context.WithoutCancel(r.Context()), kernel.Event{Repository: t.p.Repository, Kind: factoryd.EventChatStopped,
 			Actor: t.a.s.user, Via: factoryd.ViaButton, Detail: map[string]any{"thread": t.conv}})
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -2832,7 +2833,7 @@ func (t *turn) agentFacts(now string) agentFacts {
 // imagesFact is the context's line on project p's sandbox images, pins in
 // force: each with its tools, and what a card without an image runs; ""
 // for a project without agents, whose cards run in no sandbox.
-func imagesFact(p factoryd.Project) string {
+func imagesFact(p kernel.Project) string {
 	pins := p.Images
 	switch {
 	case p.Agents == policy.AgentsNone:
@@ -2876,7 +2877,7 @@ const noBoard = "no board, factoryd does not work on its repository"
 
 // spendLine is project p's spend this UTC month against its month cap,
 // the chat's own part apart under its file's cap.
-func (c *Console) spendLine(ctx context.Context, p factoryd.Project) (string, error) {
+func (c *Console) spendLine(ctx context.Context, p kernel.Project) (string, error) {
 	now := c.clock()
 	e, err := c.cfg.Costs.Enforced(ctx, now.UTC())
 	if err != nil {
@@ -2902,7 +2903,7 @@ func objectArgs(args string) string {
 }
 
 // eventLine is event e as the agent reads it.
-func eventLine(e factoryd.Event) string {
+func eventLine(e kernel.Event) string {
 	card := ""
 	if e.TaskID != "" {
 		card = fmt.Sprintf(" #%d %s", e.IssueNumber, e.TaskID)

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 
@@ -124,7 +125,7 @@ func accReceiptRunner(t *testing.T, s *factoryd.PGStore, fj string, objects *acc
 // case resolution and the judgement criteria's verdict rows.
 func accSeedReceipt(ctx context.Context, t *testing.T, s *factoryd.PGStore, objects *accObjects, id string, issue int64) {
 	t.Helper()
-	task := factoryd.Task{ID: id, Status: "merged", Objective: "the receipt proof's card", Repository: "sf/code",
+	task := kernel.Task{ID: id, Status: "merged", Objective: "the receipt proof's card", Repository: "sf/code",
 		Kind: "agent", Source: "api", Track: "direct", BudgetEUR: 5, IssueNumber: issue, SHA: "c0-base", PRNumber: 9,
 		RequiredCapabilities: []string{"coder"}}
 	if err := s.CreateTask(ctx, task); err != nil {
@@ -165,7 +166,7 @@ func accSeedReceipt(ctx context.Context, t *testing.T, s *factoryd.PGStore, obje
 	// the human's room of 2 sessions' worth, its draw written as Act writes
 	// it in the resolution's own transaction: 2 starts and an hour
 	draw := &factoryd.CaseDraw{Rung: 3, Extend: policy.Draw{Sessions: 2, AgentTime: time.Hour},
-		Event: factoryd.Event{Repository: "sf/code", TaskID: id, IssueNumber: issue, Actor: "sebastian", Via: factoryd.ViaConsole,
+		Event: kernel.Event{Repository: "sf/code", TaskID: id, IssueNumber: issue, Actor: "sebastian", Via: factoryd.ViaConsole,
 			Detail: map[string]any{"pool": true, "rung": 3, "case_id": c.ID}}}
 	if err := s.ResolveCase(ctx, c.ID, factoryd.CaseResolution{By: "sebastian", Rung: 3, Action: factoryd.ActExtend,
 		Args: map[string]any{"sessions": 2, "money": false}, Reason: "the flaky checkout needs two more sessions"},

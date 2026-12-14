@@ -23,7 +23,7 @@ const (
 	actionsRead  = "reader-tok"
 )
 
-var actionsRepo = factoryd.Repo{Owner: "sf", Name: "code"}
+var actionsRepo = kernel.Repo{Owner: "sf", Name: "code"}
 
 // actionsForge is a repository sf/code with a writer's token and a
 // reader's token.

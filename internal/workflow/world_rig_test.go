@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
@@ -163,10 +164,10 @@ func bareWorld(t *testing.T) *workflowWorld {
 
 // newCardWorld is a bareWorld with the running card cardID; change edits the
 // card before it is stored.
-func newCardWorld(t *testing.T, change func(*factoryd.Task)) *workflowWorld {
+func newCardWorld(t *testing.T, change func(*kernel.Task)) *workflowWorld {
 	t.Helper()
 	g := bareWorld(t)
-	card := factoryd.Task{ID: cardID, Kind: "agent", Repository: "sf/app", IssueNumber: 1, Source: "webhook", Status: "running", Track: policy.TrackDirect, BudgetEUR: 5, CreatedAt: g.start}
+	card := kernel.Task{ID: cardID, Kind: "agent", Repository: "sf/app", IssueNumber: 1, Source: "webhook", Status: "running", Track: policy.TrackDirect, BudgetEUR: 5, CreatedAt: g.start}
 	if change != nil {
 		change(&card)
 	}
@@ -180,7 +181,7 @@ func newCardWorld(t *testing.T, change func(*factoryd.Task)) *workflowWorld {
 func (g *workflowWorld) at(m int) time.Time { return g.start.Add(time.Duration(m) * time.Minute) }
 
 // task stores card t.
-func (w *world) task(t factoryd.Task) {
+func (w *world) task(t kernel.Task) {
 	w.t.Helper()
 	if err := w.pg.CreateTask(w.t.Context(), t); err != nil {
 		w.t.Fatal(err)
@@ -215,7 +216,7 @@ func (w *world) lineOf(id string, at time.Time, step string, detail map[string]a
 // event records an event of the card at minute m.
 func (g *workflowWorld) event(m int, kind, actor string, detail map[string]any) {
 	g.t.Helper()
-	if _, err := g.pg.Record(g.t.Context(), factoryd.Event{At: g.at(m), Repository: "sf/app", TaskID: cardID, IssueNumber: 1900, Kind: kind, Actor: actor, Detail: detail}); err != nil {
+	if _, err := g.pg.Record(g.t.Context(), kernel.Event{At: g.at(m), Repository: "sf/app", TaskID: cardID, IssueNumber: 1900, Kind: kind, Actor: actor, Detail: detail}); err != nil {
 		g.t.Fatal(err)
 	}
 }

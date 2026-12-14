@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -90,15 +91,15 @@ func CapResetWords(r policy.CapReset, now time.Time) string {
 // ResetStamp is the time in UTC of a reset pressed at at, dated when that
 // was on another UTC day than now's.
 func ResetStamp(at, now time.Time) string {
-	return Moment{At: at, Layout: resetLayout(at, now)}.Words()
+	return kernel.Moment{At: at, Layout: resetLayout(at, now)}.Words()
 }
 
 // resetLayout is the layout of ResetStamp.
 func resetLayout(at, now time.Time) string {
 	if at.UTC().Format(time.DateOnly) != now.UTC().Format(time.DateOnly) {
-		return LayoutDay
+		return kernel.LayoutDay
 	}
-	return LayoutClock
+	return kernel.LayoutClock
 }
 
 // BoardDigest builds repository's board digest at the runner's clock: one
@@ -204,7 +205,7 @@ func (r *digest) boardPlans(ctx context.Context, repository string) ([]BoardDige
 			return nil, err
 		}
 		for _, h := range helpers {
-			if h.Source == SourceProver && !Final(h.Status) {
+			if h.Source == SourceProver && !kernel.Final(h.Status) {
 				out[i].Prover = statusText(h.Status, h.Gate)
 			}
 		}
@@ -216,7 +217,7 @@ func (r *digest) boardPlans(ctx context.Context, repository string) ([]BoardDige
 // the live statuses in the reverse of their order in Statuses, then
 // failed and closed.
 var planStatusOrder = func() []string {
-	live := slices.DeleteFunc(slices.Clone(Statuses), Final)
+	live := slices.DeleteFunc(slices.Clone(Statuses), kernel.Final)
 	slices.Reverse(live)
 	return slices.Concat([]string{"done"}, live, []string{"failed", "closed"})
 }()

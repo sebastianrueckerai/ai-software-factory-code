@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -92,7 +93,7 @@ func TestBoardPageCarriesTheFiguresOfTheStatusPanel(t *testing.T) {
 			bt.AdmittedAt, bt.GateSince, bt.Gate = &admitted, &gate, "merge queue"
 		}
 	}
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-planning", Kind: "agent", Status: "running",
+	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-planning", Kind: "agent", Status: "running",
 		Track: policy.TrackPlan, Repository: "sf/code", Objective: "plan it", CreatedAt: now.Add(-8 * time.Minute)}})
 
 	req := httptest.NewRequest(http.MethodGet, "/", nil)

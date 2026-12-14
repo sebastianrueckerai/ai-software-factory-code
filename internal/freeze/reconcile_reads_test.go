@@ -7,6 +7,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -68,7 +69,7 @@ func (x *readRig) ask(id string, n int64, kind factoryd.CaseKind, reason string,
 	x.t.Helper()
 	ctx := context.Background()
 	if _, ok, _ := x.s.Task(ctx, id); !ok {
-		create(x.t, x.s, factoryd.Task{ID: id, Kind: "agent", Status: "waiting-human", Objective: "x", Repository: "sf/acme",
+		create(x.t, x.s, kernel.Task{ID: id, Kind: "agent", Status: "waiting-human", Objective: "x", Repository: "sf/acme",
 			IssueNumber: n, Track: policy.TrackDirect})
 	}
 	x.f.AddIssue("sf/acme", "sebastian", id, "body")
@@ -146,7 +147,7 @@ func TestTheRunsStateReadsItsScreeningWaitAndItsAnswer(t *testing.T) {
 		t.Fatalf("screening %v answered %v, want a card waiting on its screening with no answer", st.Screening, st.ScreeningAnswered)
 	}
 	comment := int64(1)
-	for _, ev := range func() []factoryd.Event {
+	for _, ev := range func() []kernel.Event {
 		asks, _ := x.s.TaskEventsOfKind(ctx, "t1", factoryd.EventQuestionAsked, 10)
 		return asks
 	}() {

@@ -5,6 +5,7 @@ import (
 	"maps"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // tokenOf is the chat token the context's session came in by, nil for a
@@ -19,7 +20,7 @@ func tokenOf(ctx context.Context) *session {
 // stamped is ev with the chat token behind ctx's session named in its
 // detail; the event's actor stays the human. A token already in the
 // detail stays.
-func stamped(ctx context.Context, ev factoryd.Event) factoryd.Event {
+func stamped(ctx context.Context, ev kernel.Event) kernel.Event {
 	s := tokenOf(ctx)
 	if s == nil {
 		return ev
@@ -39,7 +40,7 @@ func stamped(ctx context.Context, ev factoryd.Event) factoryd.Event {
 // records.
 type stampedEvents struct{ Events }
 
-func (e stampedEvents) Record(ctx context.Context, ev factoryd.Event) (int64, error) {
+func (e stampedEvents) Record(ctx context.Context, ev kernel.Event) (int64, error) {
 	return e.Events.Record(ctx, stamped(ctx, ev))
 }
 
@@ -62,8 +63,8 @@ func (c stampedChat) AddAsk(ctx context.Context, repository, login string, m fac
 
 // stampedAttach stamps the analysis_attached row the store writes in its
 // own transaction.
-func stampedAttach(attach func(ctx context.Context, taskID, found, recommendation string, e factoryd.Event) error) func(ctx context.Context, taskID, found, recommendation string, e factoryd.Event) error {
-	return func(ctx context.Context, taskID, found, recommendation string, e factoryd.Event) error {
+func stampedAttach(attach func(ctx context.Context, taskID, found, recommendation string, e kernel.Event) error) func(ctx context.Context, taskID, found, recommendation string, e kernel.Event) error {
+	return func(ctx context.Context, taskID, found, recommendation string, e kernel.Event) error {
 		return attach(ctx, taskID, found, recommendation, stamped(ctx, e))
 	}
 }

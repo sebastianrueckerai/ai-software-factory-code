@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -107,7 +108,7 @@ type rerunNote struct {
 // for; a sibling job that merely runs holds nothing back. notes name, for the red verdict, each kill and the
 // re-run or the missing one, and a job that failed again at its re-run.
 // Anything it cannot read leaves the check red as it stands.
-func (r *chain) killedChecks(ctx context.Context, t Task, repo Repo, cs CombinedStatus, logOf func(string) ([]byte, error), reran *[]rerunNote, waited map[[2]int64]bool) (unsettled bool, notes []string) {
+func (r *chain) killedChecks(ctx context.Context, t kernel.Task, repo kernel.Repo, cs CombinedStatus, logOf func(string) ([]byte, error), reran *[]rerunNote, waited map[[2]int64]bool) (unsettled bool, notes []string) {
 	p, ok, err := r.store.ProjectByRepository(ctx, t.Repository)
 	if err != nil || !ok {
 		log.Printf("task %s: killed checks: no project for %s (%v)", t.ID, t.Repository, err)
@@ -157,7 +158,7 @@ func (r *chain) killedChecks(ctx context.Context, t Task, repo Repo, cs Combined
 
 // runNumberOf is the number of the actions run of repo that failing status
 // s points at.
-func runNumberOf(s CommitStatus, repo Repo) (int64, bool) {
+func runNumberOf(s CommitStatus, repo kernel.Repo) (int64, bool) {
 	prefix := "/" + repo.Owner + "/" + repo.Name + "/actions/runs/"
 	if s.State != "failure" && s.State != "error" || !strings.HasPrefix(s.TargetURL, prefix) {
 		return 0, false
@@ -185,7 +186,7 @@ func killMarkerOf(logOf func(string) ([]byte, error), target string) string {
 }
 
 // runJobs lists the jobs of run number n.
-func (r *chain) runJobs(ctx context.Context, token string, repo Repo, n int64) ([]ActionJob, error) {
+func (r *chain) runJobs(ctx context.Context, token string, repo kernel.Repo, n int64) ([]ActionJob, error) {
 	runs, err := r.forgejo.ActionRuns(ctx, token, repo.Owner, repo.Name, url.Values{"run_number": {strconv.FormatInt(n, 10)}})
 	if err != nil {
 		return nil, err
@@ -202,7 +203,7 @@ func (r *chain) runJobs(ctx context.Context, token string, repo Repo, n int64) (
 // as wait says: the platform's at each attempt up to ciPlatformReruns, the
 // pod's own limit never, and a kill without that cause at its first
 // attempt only. It answers the note the red verdict carries.
-func (r *chain) killedJob(ctx context.Context, token string, repo Repo, run int64, j ActionJob, wait recordWait, reran *[]rerunNote) (asked bool, note string) {
+func (r *chain) killedJob(ctx context.Context, token string, repo kernel.Repo, run int64, j ActionJob, wait recordWait, reran *[]rerunNote) (asked bool, note string) {
 	if slices.ContainsFunc(*reran, func(n rerunNote) bool { return n.id == j.ID && n.Attempt > j.Attempt }) {
 		return true, "" // asked; Forgejo still lists the attempt
 	}
@@ -252,7 +253,7 @@ func ownLimit(d kube.DeathRecord) string {
 
 // rerunJob asks Forgejo to re-run killed job j and answers note with the
 // ask.
-func (r *chain) rerunJob(ctx context.Context, token string, repo Repo, run int64, j ActionJob, marker, note string, reran *[]rerunNote) (asked bool, _ string) {
+func (r *chain) rerunJob(ctx context.Context, token string, repo kernel.Repo, run int64, j ActionJob, marker, note string, reran *[]rerunNote) (asked bool, _ string) {
 	err := r.forgejo.RerunActionJob(ctx, token, repo.Owner, repo.Name, j.ID)
 	switch {
 	case errors.Is(err, ErrNoRerun):
@@ -280,7 +281,7 @@ type recordWait struct {
 // whole log when shorter than the read, else its head is read for the
 // line. A record not written yet is asked for every ciDeathPoll as wait
 // allows. A zero record when there is none.
-func (r *chain) jobDeath(ctx context.Context, token string, repo Repo, j ActionJob, body []byte, wait recordWait) kube.DeathRecord {
+func (r *chain) jobDeath(ctx context.Context, token string, repo kernel.Repo, j ActionJob, body []byte, wait recordWait) kube.DeathRecord {
 	if r.cfg.Cluster == nil {
 		return kube.DeathRecord{}
 	}

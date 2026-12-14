@@ -10,6 +10,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // A card's re-cut revokes the live push token of its running session. The
@@ -17,7 +18,7 @@ import (
 // mint carries the push.
 func TestASessionWhoseTokenIsRevokedMidPushKeepsAWorkingPush(t *testing.T) {
 	w := newWorld(t)
-	w.task(factoryd.Task{ID: "t1", Status: "running", Objective: "fix it", Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
+	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "fix it", Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
 	var cut atomic.Bool
 	w.worker.OnPush(func() {
 		if !cut.CompareAndSwap(false, true) {

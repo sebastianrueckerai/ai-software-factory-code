@@ -11,6 +11,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/doclinks"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -26,9 +27,9 @@ type cardRefs struct {
 	ctx    context.Context
 	c      *Console
 	a      actor
-	t      factoryd.Task
+	t      kernel.Task
 	err    error
-	docs   factoryd.Repo
+	docs   kernel.Repo
 	tree   []string
 	issues map[int]resolvedIssue
 }
@@ -38,7 +39,7 @@ type cardRefs struct {
 type resolvedIssue struct {
 	title, state string
 	ok           bool
-	card         factoryd.Task
+	card         kernel.Task
 	pull, merged bool
 }
 
@@ -76,7 +77,7 @@ func (r *cardRefs) issue(n int) (resolvedIssue, error) {
 	} else if ok {
 		return resolvedIssue{title: factoryd.CardTitle(k), state: k.Status, ok: true, card: k}, nil
 	}
-	repo, err := factoryd.SplitRepo(r.t.Repository)
+	repo, err := kernel.SplitRepo(r.t.Repository)
 	if err != nil {
 		return resolvedIssue{}, refuse(http.StatusInternalServerError, fmt.Sprintf("The brief's references cannot be checked: the card's repository %q is no owner/name.", r.t.Repository))
 	}
@@ -107,7 +108,7 @@ func (r *cardRefs) Files(path string) []string {
 	if docRepo == "" {
 		return []string{path}
 	}
-	repo, err := factoryd.SplitRepo(docRepo)
+	repo, err := kernel.SplitRepo(docRepo)
 	switch {
 	case err != nil:
 		r.unreachable(fmt.Sprintf("its chat.doc_repo %q is no owner/name", docRepo))
@@ -128,7 +129,7 @@ func (r *cardRefs) Files(path string) []string {
 
 // Heading reads file of the document repository Files resolved it in.
 func (r *cardRefs) Heading(file, id string) bool {
-	if r.docs == (factoryd.Repo{}) {
+	if r.docs == (kernel.Repo{}) {
 		return true
 	}
 	content, _, present, err := r.c.docFile(r.ctx, r.docs, file)

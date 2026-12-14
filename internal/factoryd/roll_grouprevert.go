@@ -17,6 +17,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 // groupRevertSessions caps a group revert's agent card: after its second
@@ -25,7 +26,7 @@ const groupRevertSessions = 2
 
 // SessionCap is card t's cap of sessions under limit, the policy's: a
 // group revert's agent card has its own.
-func SessionCap(t Task, limit int) int {
+func SessionCap(t kernel.Task, limit int) int {
 	if t.Source == SourceGroupRevert {
 		return groupRevertSessions
 	}
@@ -61,7 +62,7 @@ func salvageBranch(plan string) string { return "salvage/" + plan }
 
 // salvagePair is the clone's branch pair of plan's salvage branch on
 // repo's fork, salvage/<plan>:salvage, when the fork holds it, else "".
-func (r *roll) salvagePair(ctx context.Context, repo Repo, plan string) (string, error) {
+func (r *roll) salvagePair(ctx context.Context, repo kernel.Repo, plan string) (string, error) {
 	fork := r.forgejo.Fork(repo)
 	switch _, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, salvageBranch(plan)); {
 	case errors.Is(err, kernel.ErrNotFound):
@@ -79,7 +80,7 @@ func (r *roll) salvagePair(ctx context.Context, repo Repo, plan string) (string,
 // or salvageExists. A revert that fails is aborted and answered as
 // conflict, and the reverts are not pushed; else they go to the fork's
 // branch. It makes no API call; a test substitutes it.
-var groupRevertBranch = func(ctx context.Context, f *Forgejo, repo Repo, shas []string, salvage string, salvageExists bool, branch string) (conflict string, err error) {
+var groupRevertBranch = func(ctx context.Context, f *Forgejo, repo kernel.Repo, shas []string, salvage string, salvageExists bool, branch string) (conflict string, err error) {
 	dir, err := os.MkdirTemp("", "revert-")
 	if err != nil {
 		return "", err
@@ -142,8 +143,8 @@ var groupRevertBranch = func(ctx context.Context, f *Forgejo, repo Repo, shas []
 // that waits for the revert (revertUnstarted), unless the card exists.
 // The answer is the note for the person. Calls for one project run one at
 // a time: a replan's filing and the minute pass's heal may meet.
-func (r *roll) RevertGroup(ctx context.Context, p Task, cards []Task, why string) (string, error) {
-	repo, err := SplitRepo(p.Repository)
+func (r *roll) RevertGroup(ctx context.Context, p kernel.Task, cards []kernel.Task, why string) (string, error) {
+	repo, err := kernel.SplitRepo(p.Repository)
 	if err != nil {
 		return "", err
 	}
@@ -177,7 +178,7 @@ func (r *roll) RevertGroup(ctx context.Context, p Task, cards []Task, why string
 	if len(cards) == 1 {
 		verb = "comes"
 	}
-	return fmt.Sprintf("Plan #%d's %s %s off main: the merge queue waits for the revert, card %s.", p.IssueNumber, plural(len(cards), "merged card"), verb, ShownName(Task{ID: id, IssueNumber: issue})), nil
+	return fmt.Sprintf("Plan #%d's %s %s off main: the merge queue waits for the revert, card %s.", p.IssueNumber, textutil.Plural(len(cards), "merged card", "merged cards"), verb, ShownName(kernel.Task{ID: id, IssueNumber: issue})), nil
 }
 
 // revertUnstarted ends plan p's pending replan that waits with off_main
@@ -185,7 +186,7 @@ func (r *roll) RevertGroup(ctx context.Context, p Task, cards []Task, why string
 // step names the error and the plan is told once; it stays done, so a
 // person can replan again. A failure is logged: the next press starts the
 // revert again (awaitOffMain).
-func (r *roll) revertUnstarted(ctx context.Context, p Task, cause error) {
+func (r *roll) revertUnstarted(ctx context.Context, p kernel.Task, cause error) {
 	ctx = context.WithoutCancel(ctx)
 	tl, err := r.timeline.Objects.Get(ctx, "sessions/"+p.ID+"/timeline.jsonl")
 	if err != nil {
@@ -204,7 +205,7 @@ func (r *roll) revertUnstarted(ctx context.Context, p Task, cause error) {
 		log.Printf("plan %s: record %s: %v", p.ID, stepOffMainFailed, err)
 		return
 	}
-	repo, err := SplitRepo(p.Repository)
+	repo, err := kernel.SplitRepo(p.Repository)
 	if err != nil {
 		log.Printf("plan %s: %v", p.ID, err)
 		return
@@ -216,7 +217,7 @@ func (r *roll) revertUnstarted(ctx context.Context, p Task, cause error) {
 // failed before it filed the card undoes what it began. A read that fails
 // tells nothing, and nothing is undone.
 func unfiled(ctx context.Context, store interface {
-	Task(ctx context.Context, id string) (Task, bool, error)
+	Task(ctx context.Context, id string) (kernel.Task, bool, error)
 }, id string) bool {
 	_, ok, err := store.Task(context.WithoutCancel(ctx), id)
 	if err != nil {
@@ -228,7 +229,7 @@ func unfiled(ctx context.Context, store interface {
 // closeOpened closes pull request pr of repo, which a call that failed
 // before it filed the pull request's card opened, past ctx's end; 0 is
 // none. A failure is logged.
-func closeOpened(ctx context.Context, f *Forgejo, repo Repo, pr int64) {
+func closeOpened(ctx context.Context, f *Forgejo, repo kernel.Repo, pr int64) {
 	if pr == 0 {
 		return
 	}
@@ -240,8 +241,8 @@ func closeOpened(ctx context.Context, f *Forgejo, repo Repo, pr int64) {
 // revertPause pauses p's project's merge queue for the revert of cards and
 // answers the id of the revert's card: a new one, or the card of a pause
 // that names p and the same cards already, while that card has not ended.
-func (r *roll) revertPause(ctx context.Context, p Task, cards []Task) (string, error) {
-	pause := QueuePause{Project: p.Repository, Since: time.Now(), Plan: p.ID, RevertTask: NewTaskID()}
+func (r *roll) revertPause(ctx context.Context, p kernel.Task, cards []kernel.Task) (string, error) {
+	pause := QueuePause{Project: p.Repository, Since: time.Now(), Plan: p.ID, RevertTask: kernel.NewTaskID()}
 	for _, c := range cards {
 		pause.Reverts = append(pause.Reverts, c.ID)
 	}
@@ -264,7 +265,7 @@ func (r *roll) revertPause(ctx context.Context, p Task, cards []Task) (string, e
 		if err != nil {
 			return "", err
 		}
-		if !filed || !Final(card.Status) {
+		if !filed || !kernel.Final(card.Status) {
 			return standing.RevertTask, nil
 		}
 	}
@@ -273,7 +274,7 @@ func (r *roll) revertPause(ctx context.Context, p Task, cards []Task) (string, e
 
 // pauseRefusal refuses the revert of plan p's cards under pause, which
 // stands in its project: main red since its time, or a plan's revert.
-func (r *roll) pauseRefusal(ctx context.Context, p Task, pause QueuePause) error {
+func (r *roll) pauseRefusal(ctx context.Context, p kernel.Task, pause QueuePause) error {
 	cause := "main is red since " + pause.Since.UTC().Format(time.RFC3339)
 	if pause.Plan != "" {
 		other, _, err := r.task(ctx, pause.Plan)
@@ -293,7 +294,7 @@ func (r *roll) pauseRefusal(ctx context.Context, p Task, pause QueuePause) error
 // revert's hand-over reads the merges' order from it. It answers the
 // card's issue, and the pull request it opened, 0 for none, also with an
 // error.
-func (r *roll) fileGroupRevert(ctx context.Context, p Task, repo Repo, cards []Task, why, id string) (issue, opened int64, err error) {
+func (r *roll) fileGroupRevert(ctx context.Context, p kernel.Task, repo kernel.Repo, cards []kernel.Task, why, id string) (issue, opened int64, err error) {
 	project, ok, err := r.store.ProjectByRepository(ctx, p.Repository)
 	if err != nil {
 		return 0, 0, err
@@ -311,7 +312,7 @@ func (r *roll) fileGroupRevert(ctx context.Context, p Task, repo Repo, cards []T
 	if err != nil {
 		return 0, 0, err
 	}
-	bySHA := map[string]Task{}
+	bySHA := map[string]kernel.Task{}
 	shas := make([]string, len(cards))
 	for i, c := range cards {
 		shas[i], bySHA[c.MergeCommit] = c.MergeCommit, c
@@ -323,7 +324,7 @@ func (r *roll) fileGroupRevert(ctx context.Context, p Task, repo Repo, cards []T
 	if err := r.timeline.Append(ctx, p.ID, stepGroupRevert, map[string]any{"card": id, "shas": shas, "salvage": salvage, "conflict": conflict}); err != nil {
 		return 0, 0, fmt.Errorf("record %s: %w", stepGroupRevert, err)
 	}
-	merges := make([]Task, len(shas))
+	merges := make([]kernel.Task, len(shas))
 	for i, sha := range shas {
 		merges[i] = bySHA[sha]
 	}
@@ -348,7 +349,7 @@ func (r *roll) fileGroupRevert(ctx context.Context, p Task, repo Repo, cards []T
 			}
 			pr, opened = &created, created.Number
 		}
-		_, ref, err = FileFactoryPRTask(ctx, r.store, r.forgejo, r.cfg.Workflows, r.timeline, r.cfg.Policy().Document.Budget, project, b, nil, Task{
+		_, ref, err = FileFactoryPRTask(ctx, r.store, r.forgejo, r.cfg.Workflows, r.timeline, r.cfg.Policy().Document.Budget, project, b, nil, kernel.Task{
 			ID: id, RiskClass: "standard", Objective: IssueObjective(b.Title, b.Body), SHA: main, Source: SourceRevert,
 		}, pr.Number, "")
 	} else {
@@ -362,9 +363,9 @@ func (r *roll) fileGroupRevert(ctx context.Context, p Task, repo Repo, cards []T
 
 // fileRevertAgent files agent card id, based on base, that takes plan p's
 // merges off main, newest first; situation is what the card starts from.
-func (r *roll) fileRevertAgent(ctx context.Context, p Task, project Project, merges []Task, situation, id, base string) (Task, IssueRef, error) {
+func (r *roll) fileRevertAgent(ctx context.Context, p kernel.Task, project kernel.Project, merges []kernel.Task, situation, id, base string) (kernel.Task, IssueRef, error) {
 	b := GroupRevertBrief(p, merges, situation)
-	return FileAgentTask(ctx, r.store, r.forgejo, r.cfg.Workflows, r.timeline, project, b, nil, Task{
+	return FileAgentTask(ctx, r.store, r.forgejo, r.cfg.Workflows, r.timeline, project, b, nil, kernel.Task{
 		ID: id, RiskClass: "standard", BudgetEUR: policy.CardBudget(r.cfg.Policy().Document.Budget, project.Budget, policy.TrackDirect, 0),
 		Objective: IssueObjective(b.Title, b.Body), SHA: base, Source: SourceGroupRevert,
 	})
@@ -378,7 +379,7 @@ func RevertConflict(conflict string) string {
 
 // GroupRevertBrief is the brief of the agent card that takes plan p's
 // merges off main, newest first; situation is what the card starts from.
-func GroupRevertBrief(p Task, merges []Task, situation string) BriefText {
+func GroupRevertBrief(p kernel.Task, merges []kernel.Task, situation string) BriefText {
 	named := make([]string, len(merges))
 	for i, m := range merges {
 		named[i] = fmt.Sprintf("%s (#%d)", m.MergeCommit, m.IssueNumber)
@@ -415,7 +416,7 @@ func GroupRevertBrief(p Task, merges []Task, situation string) BriefText {
 // idempotent. finish runs it twice for a merged card with a chain (merged,
 // then EndCovered): the first call clears the pause, so the second finds
 // no pause naming the card.
-func (r *roll) revertEnded(ctx context.Context, t Task, final string, merged bool) {
+func (r *roll) revertEnded(ctx context.Context, t kernel.Task, final string, merged bool) {
 	if t.Source != SourceRevert && t.Source != SourceGroupRevert {
 		return
 	}
@@ -431,7 +432,7 @@ func (r *roll) revertEnded(ctx context.Context, t Task, final string, merged boo
 }
 
 // endGroupRevert is revertEnded's work on pause, which names t.
-func (r *roll) endGroupRevert(ctx context.Context, t Task, pause QueuePause, final string, landed bool) error {
+func (r *roll) endGroupRevert(ctx context.Context, t kernel.Task, pause QueuePause, final string, landed bool) error {
 	p, repo, err := r.task(ctx, pause.Plan)
 	if err != nil {
 		return err
@@ -521,7 +522,7 @@ func (r *roll) RevertPausePass(ctx context.Context) {
 		switch {
 		case err != nil:
 			log.Printf("revert pause pass: the revert card %s of %s: %v", pause.RevertTask, pause.Project, err)
-		case filed && (Final(card.Status) || card.Status == "merged"):
+		case filed && (kernel.Final(card.Status) || card.Status == "merged"):
 			if card.FinishedAt == nil || time.Since(*card.FinishedAt) >= revertHookOwns {
 				r.revertEnded(ctx, card, card.Status, card.Status == "merged")
 			}
@@ -541,7 +542,7 @@ func (r *roll) refileRevert(ctx context.Context, pause QueuePause) (string, erro
 	if err != nil {
 		return "", err
 	}
-	cards := make([]Task, len(pause.Reverts))
+	cards := make([]kernel.Task, len(pause.Reverts))
 	for i, id := range pause.Reverts {
 		if cards[i], _, err = r.task(ctx, id); err != nil {
 			return "", err
@@ -559,7 +560,7 @@ func (r *roll) refileRevert(ctx context.Context, pause QueuePause) (string, erro
 // links the pause if it still names t, and finishes t whatever the pause
 // says: the agent card may have ended and its end cleared the pause. With
 // no card filed, any other pause, or none, leaves t to a person: false.
-func (r *roll) handOverRevert(ctx context.Context, t Task) (bool, error) {
+func (r *roll) handOverRevert(ctx context.Context, t kernel.Task) (bool, error) {
 	own, err := r.timeline.Objects.Get(ctx, "sessions/"+t.ID+"/timeline.jsonl")
 	if err != nil {
 		return false, fmt.Errorf("the timeline of %s: %w", t.ID, err)
@@ -570,7 +571,7 @@ func (r *roll) handOverRevert(ctx context.Context, t Task) (bool, error) {
 		return false, err
 	}
 	held := paused && pause.Plan != "" && pause.RevertTask == t.ID
-	card, filed := Task{}, false
+	card, filed := kernel.Task{}, false
 	if id != "" {
 		if card, filed, err = r.store.Task(ctx, id); err != nil {
 			return false, err
@@ -582,7 +583,7 @@ func (r *roll) handOverRevert(ctx context.Context, t Task) (bool, error) {
 		return false, nil
 	default:
 		if id == "" {
-			id = NewTaskID()
+			id = kernel.NewTaskID()
 			if err := r.timeline.Append(ctx, t.ID, stepGroupRevertHandover, map[string]any{"card": id}); err != nil {
 				return false, fmt.Errorf("record %s: %w", stepGroupRevertHandover, err)
 			}
@@ -605,14 +606,14 @@ func (r *roll) handOverRevert(ctx context.Context, t Task) (bool, error) {
 // branch first continues t's, as the card's issue can start it. Merges it
 // cannot name, or t's branch gone, are terminal: no retry changes them,
 // and t's failure lifts the pause.
-func (r *roll) fileHandover(ctx context.Context, t Task, pause QueuePause, id string) (Task, error) {
+func (r *roll) fileHandover(ctx context.Context, t kernel.Task, pause QueuePause, id string) (kernel.Task, error) {
 	p, _, err := r.task(ctx, pause.Plan)
 	if err != nil {
-		return Task{}, err
+		return kernel.Task{}, err
 	}
 	tl, err := r.timeline.Objects.Get(ctx, "sessions/"+p.ID+"/timeline.jsonl")
 	if err != nil {
-		return Task{}, fmt.Errorf("the timeline of %s: %w", p.ID, err)
+		return kernel.Task{}, fmt.Errorf("the timeline of %s: %w", p.ID, err)
 	}
 	var shas []string
 	for line := range bytes.SplitSeq(tl, []byte("\n")) {
@@ -626,35 +627,35 @@ func (r *roll) fileHandover(ctx context.Context, t Task, pause QueuePause, id st
 	}
 	project, ok, err := r.store.ProjectByRepository(ctx, t.Repository)
 	if err != nil {
-		return Task{}, err
+		return kernel.Task{}, err
 	}
 	if !ok {
-		return Task{}, fmt.Errorf("no project has the repository %s", t.Repository)
+		return kernel.Task{}, fmt.Errorf("no project has the repository %s", t.Repository)
 	}
 	reverts := pause.Reverts
-	bySHA := map[string]Task{}
+	bySHA := map[string]kernel.Task{}
 	for _, c := range reverts {
 		card, _, err := r.task(ctx, c)
 		if err != nil {
-			return Task{}, err
+			return kernel.Task{}, err
 		}
 		bySHA[card.MergeCommit] = card
 	}
-	merges := make([]Task, len(shas))
+	merges := make([]kernel.Task, len(shas))
 	for i, sha := range shas {
 		m, ok := bySHA[sha]
 		if !ok {
-			return Task{}, terminalError("plan #%d's revert %s reverted %s, a merge of none of its cards %q", p.IssueNumber, t.ID, sha, reverts)
+			return kernel.Task{}, terminalError("plan #%d's revert %s reverted %s, a merge of none of its cards %q", p.IssueNumber, t.ID, sha, reverts)
 		}
 		merges[i] = m
 	}
 	if len(merges) != len(reverts) {
-		return Task{}, terminalError("plan #%d's timeline records the merges of revert %s for %d of its %d cards", p.IssueNumber, t.ID, len(merges), len(reverts))
+		return kernel.Task{}, terminalError("plan #%d's timeline records the merges of revert %s for %d of its %d cards", p.IssueNumber, t.ID, len(merges), len(reverts))
 	}
-	if _, err := r.ContinueBranch(ctx, t, Task{ID: id}); errors.Is(err, ErrNoBranch) {
-		return Task{}, terminalError("continue the branch of %s: %v", t.ID, err)
+	if _, err := r.ContinueBranch(ctx, t, kernel.Task{ID: id}); errors.Is(err, ErrNoBranch) {
+		return kernel.Task{}, terminalError("continue the branch of %s: %v", t.ID, err)
 	} else if err != nil {
-		return Task{}, fmt.Errorf("continue the branch of %s: %w", t.ID, err)
+		return kernel.Task{}, fmt.Errorf("continue the branch of %s: %w", t.ID, err)
 	}
 	card, _, err := r.fileRevertAgent(ctx, p, project, merges, "The plain revert is on this card's branch; its checks failed: make main build green.", id, t.SHA)
 	return card, err

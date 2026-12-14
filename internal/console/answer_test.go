@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -23,7 +24,7 @@ import (
 // closes with the choice.
 func TestChatAnswerRow(t *testing.T) {
 	r, chat, _ := newChatRig(t)
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-h", Kind: "human", Status: "waiting-human", Repository: "sf/code",
+	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-h", Kind: "human", Status: "waiting-human", Repository: "sf/code",
 		IssueNumber: 14, Objective: "needs you: which store?"},
 		Question: &factoryd.HumanQuestion{Ask: "Which store?", Choices: []factoryd.QuestionChoice{{Value: "say:Postgres", Label: "Postgres"}, {Value: "say:SQLite", Label: "SQLite"}}}})
 	ck, s := r.loggedIn(t)
@@ -88,7 +89,7 @@ func TestChatAnswerRow(t *testing.T) {
 // agentEndsAsk is an agent card waiting on its agent's question, the
 // factory's park and close behind the agent's own choice.
 func agentEndsAsk() factoryd.BoardTask {
-	return factoryd.BoardTask{Task: factoryd.Task{ID: "t-a", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 15, Objective: "Add the replica."},
+	return factoryd.BoardTask{Task: kernel.Task{ID: "t-a", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 15, Objective: "Add the replica."},
 		Escalation: factoryd.AgentAsks + "Use a replica?",
 		Question: &factoryd.HumanQuestion{Ask: "Use a replica?", Why: "The reads grow.", Info: "An answer starts the attempt again.",
 			Choices: []factoryd.QuestionChoice{{Value: "say:Yes", Label: "Yes"}, {Value: factoryd.AnswerPark, Label: "Leave it waiting"}, {Value: factoryd.AnswerClose, Label: "End the card"}}}}
@@ -329,8 +330,8 @@ func TestChatEscalateAboutACardThatAsksFilesNone(t *testing.T) {
 		return 42, nil
 	}
 	r.tasks.tasks = append(r.tasks.tasks,
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-h", Kind: "human", Source: factoryd.SourceChat, Status: "waiting-human", Repository: "sf/code", IssueNumber: 40}},
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-p", Kind: "agent", Source: factoryd.SourceProver, Parent: "t-m", Status: "waiting-human", Repository: "sf/code", IssueNumber: 41}})
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-h", Kind: "human", Source: factoryd.SourceChat, Status: "waiting-human", Repository: "sf/code", IssueNumber: 40}},
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-p", Kind: "agent", Source: factoryd.SourceProver, Parent: "t-m", Status: "waiting-human", Repository: "sf/code", IssueNumber: 41}})
 	r.openCases = map[string][]factoryd.Case{
 		"t-e": {{ID: 7, TaskID: "t-e", Kind: factoryd.CaseAgentEscalate, Status: factoryd.CaseAtHuman}},
 		"t-h": {{ID: 8, TaskID: "t-h", Kind: factoryd.CaseHumanCard, Status: factoryd.CaseAtHuman,
@@ -380,7 +381,7 @@ func TestChatAnswerNeedsAnApprover(t *testing.T) {
 	ctx := t.Context()
 	inbox, _ := r.chat.EnsureInbox(ctx, "sf/code", "sebastian")
 	const question = "Merge PR #9, low risk."
-	if _, err := r.events.Record(ctx, factoryd.Event{Repository: "sf/code", TaskID: "t-e", IssueNumber: 13, Kind: factoryd.EventQuestionAsked,
+	if _, err := r.events.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: "t-e", IssueNumber: 13, Kind: factoryd.EventQuestionAsked,
 		Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: map[string]any{"question": question, "case_kind": string(factoryd.CaseMergeApproval)}}); err != nil {
 		t.Fatal(err)
 	}
@@ -422,7 +423,7 @@ func TestChatAnswerRowOfAWithdrawnQuestion(t *testing.T) {
 	}
 	rows, _ := chat.ChatMessages(ctx, "sf/code", "sebastian", inbox, 10)
 	asked := rows[len(rows)-1]
-	if _, err := r.events.Record(ctx, factoryd.Event{At: asked.At.Add(time.Minute), Repository: "sf/code", TaskID: "t-e", IssueNumber: 13,
+	if _, err := r.events.Record(ctx, kernel.Event{At: asked.At.Add(time.Minute), Repository: "sf/code", TaskID: "t-e", IssueNumber: 13,
 		Kind: factoryd.EventQuestionWithdrawn, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd,
 		Detail: map[string]any{"question": "Use a replica?", "comment": 601, "reason": "the checks failed"}}); err != nil {
 		t.Fatal(err)
@@ -633,7 +634,7 @@ func TestChatSettlesRows(t *testing.T) {
 	ck, _ := r.loggedIn(t)
 	ctx := t.Context()
 	r.tasks.mu.Lock()
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-w", Kind: "agent", Status: "waiting-human",
+	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-w", Kind: "agent", Status: "waiting-human",
 		Repository: "sf/code", IssueNumber: 15, Objective: "Which port?"}})
 	r.tasks.mu.Unlock()
 	inbox, _ := chat.EnsureInbox(ctx, "sf/code", "sebastian")
@@ -650,7 +651,7 @@ func TestChatSettlesRows(t *testing.T) {
 	say(factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessagePoke, Content: "#11 started.", TaskID: "t-r", Conversation: inbox})
 	say(factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessageEscalation, Content: "#15 needs you: Which port?",
 		Choices: []string{"8080", "80"}, TaskID: "t-w", Conversation: inbox})
-	for _, e := range []factoryd.Event{
+	for _, e := range []kernel.Event{
 		{Repository: "sf/code", TaskID: "t-r", Kind: factoryd.EventCardRetried, Actor: "the agent", Via: factoryd.ViaFactoryd, Detail: map[string]any{"replacement": 9}},
 		{Repository: "sf/code", TaskID: "t-e", Kind: factoryd.EventQuestionAnswered, Actor: "sebastian", Via: factoryd.ViaButton},
 	} {
@@ -706,9 +707,9 @@ func TestChatClearsOldRows(t *testing.T) {
 	ck, s := r.loggedIn(t)
 	ctx := t.Context()
 	r.tasks.mu.Lock()
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-w", Kind: "agent", Status: "waiting-human",
+	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-w", Kind: "agent", Status: "waiting-human",
 		Repository: "sf/code", IssueNumber: 15, Objective: "Which port?"}},
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-f", Kind: "agent", Status: "failed", Repository: "sf/code", IssueNumber: 21}})
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-f", Kind: "agent", Status: "failed", Repository: "sf/code", IssueNumber: 21}})
 	r.tasks.mu.Unlock()
 	inbox, _ := chat.EnsureInbox(ctx, "sf/code", "sebastian")
 	say := func(m factoryd.ChatMessage) {
@@ -725,7 +726,7 @@ func TestChatClearsOldRows(t *testing.T) {
 	failed := failedPoke("t-f", 21)
 	failed.Conversation = inbox
 	say(failed)
-	if _, err := r.events.Record(ctx, factoryd.Event{Repository: "sf/code", TaskID: "t-r", Kind: factoryd.EventQuestionAnswered,
+	if _, err := r.events.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: "t-r", Kind: factoryd.EventQuestionAnswered,
 		Actor: "sebastian", Via: factoryd.ViaButton}); err != nil {
 		t.Fatal(err)
 	}
@@ -751,7 +752,7 @@ func TestChatClearsOldRows(t *testing.T) {
 	equal(t, "the sweep keeps the open ask and the open choices", []int{len(answer.Messages), int(answer.Thread.Cleared), int(answer.Thread.Unswept)}, []int{2, 2, 0})
 	equal(t, "the kept rows", []any{answer.Messages[0].TaskID, answer.Messages[0].Settled, answer.Messages[1].TaskID, answer.Messages[1].Settled, answer.Messages[1].Choices},
 		[]any{"t-w", false, "t-f", false, []string{"Try the failed card again", "Not now"}})
-	if _, err := r.events.Record(ctx, factoryd.Event{Repository: "sf/code", TaskID: "t-f", Kind: factoryd.EventCardRetried,
+	if _, err := r.events.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: "t-f", Kind: factoryd.EventCardRetried,
 		Actor: "sebastian", Via: factoryd.ViaButton, Detail: map[string]any{"replacement": 22}}); err != nil {
 		t.Fatal(err)
 	}
@@ -802,7 +803,7 @@ func TestChatRequestsPastTheWindowStayInView(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
 	r.tasks.mu.Lock()
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-f", Kind: "agent", Status: "failed", Repository: "sf/code", IssueNumber: 21}})
+	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-f", Kind: "agent", Status: "failed", Repository: "sf/code", IssueNumber: 21}})
 	r.tasks.mu.Unlock()
 	inbox, _ := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
 	add := func(m factoryd.ChatMessage) int64 {

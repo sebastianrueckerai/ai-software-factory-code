@@ -31,7 +31,7 @@ func fixtureAt(m int) time.Time { return fixtureStart.Add(time.Duration(m) * tim
 
 // recordAll moved to the pg package with draws_pg_test.go; this copy stays
 // for the fixture seeds that still record here.
-func recordAll(t *testing.T, s *factoryd.PGStore, events ...factoryd.Event) {
+func recordAll(t *testing.T, s *factoryd.PGStore, events ...kernel.Event) {
 	t.Helper()
 	for _, e := range events {
 		if _, err := s.Record(context.Background(), e); err != nil {
@@ -50,7 +50,7 @@ func newFixtureSeed(t *testing.T, id string, issue int64) fixtureSeed {
 	t.Helper()
 	ctx := context.Background()
 	s := pgStore(t, "fixture", `TRUNCATE tasks, events, audit, approval_requests, cases CASCADE`)
-	if err := s.CreateTask(ctx, factoryd.Task{ID: id, Kind: "agent", BudgetEUR: 5, Status: "running", Repository: "sf/r", IssueNumber: issue,
+	if err := s.CreateTask(ctx, kernel.Task{ID: id, Kind: "agent", BudgetEUR: 5, Status: "running", Repository: "sf/r", IssueNumber: issue,
 		Track: "direct", Source: "webhook", CreatedAt: fixtureStart, Objective: "Filter the divide panels by repository."}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
@@ -133,11 +133,11 @@ func TestExportFixtureOfASeededCardEqualsItsGolden(t *testing.T) {
 	detail := map[string]any{"pool": true, "rung": 3, "case_id": c.ID}
 	if err := g.store.ResolveCase(ctx, c.ID, factoryd.CaseResolution{By: "sebastian", Rung: 3, Action: factoryd.ActExtend, Args: map[string]any{"sessions": 1, "answer": "extend it by one"}, Reason: "the third attempt was close"},
 		&factoryd.CaseDraw{Rung: 3, Extend: policy.Draw{Sessions: 1}, FundEUR: 1.5, PolicyCeiling: 10,
-			Event: factoryd.Event{Repository: "sf/r", TaskID: "t-fx", IssueNumber: 1410, Actor: "sebastian", Via: factoryd.ViaConsole, Detail: detail}},
+			Event: kernel.Event{Repository: "sf/r", TaskID: "t-fx", IssueNumber: 1410, Actor: "sebastian", Via: factoryd.ViaConsole, Detail: detail}},
 		&factoryd.CaseStep{Rung: 3, Actor: "sebastian", Decision: factoryd.ActExtend, Grounds: "one more session", Outcome: factoryd.StepResolved}, nil); err != nil {
 		t.Fatalf("ResolveCase: %v", err)
 	}
-	recordAll(t, g.store, factoryd.Event{Repository: "sf/r", TaskID: "t-fx", IssueNumber: 1410, Kind: factoryd.EventSessionGranted, Actor: "sebastian", Via: factoryd.ViaConsole,
+	recordAll(t, g.store, kernel.Event{Repository: "sf/r", TaskID: "t-fx", IssueNumber: 1410, Kind: factoryd.EventSessionGranted, Actor: "sebastian", Via: factoryd.ViaConsole,
 		At: fixtureAt(50), Detail: map[string]any{"action": factoryd.ActExtend, "case_id": c.ID, "answer": "one more session, 1.50 EUR"}})
 
 	got, err := g.ex.Export(ctx, "sf/r", 1410)
@@ -169,7 +169,7 @@ func TestExportFixtureOfASeededCardEqualsItsGolden(t *testing.T) {
 }
 
 // extra creates another card of the seed's database.
-func (g fixtureSeed) extra(t *testing.T, task factoryd.Task) {
+func (g fixtureSeed) extra(t *testing.T, task kernel.Task) {
 	t.Helper()
 	task.Kind, task.Status, task.Repository, task.CreatedAt = "agent", cmp.Or(task.Status, "running"), "sf/r", fixtureStart
 	task.Track, task.Source = cmp.Or(task.Track, "direct"), cmp.Or(task.Source, "webhook")
@@ -180,7 +180,7 @@ func (g fixtureSeed) extra(t *testing.T, task factoryd.Task) {
 
 func (g fixtureSeed) event(t *testing.T, id string, issue int64, m int, kind, actor, via string, detail map[string]any) {
 	t.Helper()
-	recordAll(t, g.store, factoryd.Event{Repository: "sf/r", TaskID: id, IssueNumber: issue, Kind: kind, Actor: actor, Via: via, At: fixtureAt(m), Detail: detail})
+	recordAll(t, g.store, kernel.Event{Repository: "sf/r", TaskID: id, IssueNumber: issue, Kind: kind, Actor: actor, Via: via, At: fixtureAt(m), Detail: detail})
 }
 
 func (g fixtureSeed) export(t *testing.T, issue int64) (factoryd.Fixture, string) {
@@ -207,14 +207,14 @@ func TestExportFixtureMasksEveryTextPath(t *testing.T) {
 		n++
 		return fmt.Sprintf("https://user:pass@h%d.example.org/x Authorization: Bearer abc123def456 Ｂｅａｒｅｒ wide789ghi012 Ａｕｔｈｏｒｉｚａｔｉｏｎ: ｔｏｋｅｎ ｗｉｄｅ０１２３４５６７８９ａｂｃｄｅｆ", n)
 	}
-	g.extra(t, factoryd.Task{ID: "t-plan", IssueNumber: 1400, Track: "plan", Source: "webhook"})
+	g.extra(t, kernel.Task{ID: "t-plan", IssueNumber: 1400, Track: "plan", Source: "webhook"})
 	if _, err := g.store.DB().ExecContext(ctx, `UPDATE tasks SET plan_name = $1 WHERE id = 't-plan'`, canary()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := g.store.DB().ExecContext(ctx, `UPDATE tasks SET source = 'plan', parent_task = 't-plan' WHERE id = 't-lk'`); err != nil {
 		t.Fatal(err)
 	}
-	g.extra(t, factoryd.Task{ID: "t-dep", IssueNumber: 1401, Status: "closed"})
+	g.extra(t, kernel.Task{ID: "t-dep", IssueNumber: 1401, Status: "closed"})
 	if err := g.store.AddTaskDeps(ctx, "t-lk", []string{"t-dep"}); err != nil {
 		t.Fatal(err)
 	}
@@ -589,7 +589,7 @@ func TestExportFixtureRefusalNamesTheClassPositionAndAction(t *testing.T) {
 func TestExportFixtureOfAPlanCardsSuccessorNamesItsPlan(t *testing.T) {
 	ctx := context.Background()
 	g := newFixtureSeed(t, "t-sc", 1430)
-	g.extra(t, factoryd.Task{ID: "t-plan", IssueNumber: 1400, Track: "plan", Source: "webhook"})
+	g.extra(t, kernel.Task{ID: "t-plan", IssueNumber: 1400, Track: "plan", Source: "webhook"})
 	if _, err := g.store.DB().ExecContext(ctx, `UPDATE tasks SET plan_name = 'divide panels' WHERE id = 't-plan';
 		UPDATE tasks SET source = 'successor', parent_task = 't-plan', plan_key = 'panels' WHERE id = 't-sc'`); err != nil {
 		t.Fatal(err)
@@ -964,7 +964,7 @@ func TestExportFixtureRoleOfACaseStepFollowsItsRung(t *testing.T) {
 // A card an alert opened has factoryd as the author of its objective.
 func TestExportFixtureNamesFactorydAsTheAuthorOfAnAlertsObjective(t *testing.T) {
 	g := newFixtureSeed(t, "t-al", 1630)
-	g.extra(t, factoryd.Task{ID: "t-al2", IssueNumber: 1631, Source: factoryd.SourceAlert, Objective: "Disk is full."})
+	g.extra(t, kernel.Task{ID: "t-al2", IssueNumber: 1631, Source: factoryd.SourceAlert, Objective: "Disk is full."})
 	got, _ := g.export(t, 1631)
 	if want := "[written by factoryd, 13 bytes]"; got.Card.Objective != want {
 		t.Fatalf("objective = %q, want %q", got.Card.Objective, want)

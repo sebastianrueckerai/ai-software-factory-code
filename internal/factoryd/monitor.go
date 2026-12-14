@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -96,7 +97,7 @@ func (m *Monitor) Sweep(ctx context.Context) error {
 	var errs []error
 	tree := m.Policy()
 	for _, status := range Statuses {
-		if Final(status) || status == "merged" || status == "closing" {
+		if kernel.Final(status) || status == "merged" || status == "closing" {
 			continue
 		}
 		cards, err := m.Store.ListTasksByStatus(ctx, status)
@@ -329,7 +330,7 @@ func (m *Monitor) withdrawAtHuman(ctx context.Context, d CardDigest, c Case, rea
 	if id != 0 {
 		detail["withdrawal"] = id
 	}
-	_, err = m.Store.Record(ctx, Event{Repository: c.Repository, TaskID: c.TaskID, IssueNumber: int64(d.Head.Issue), Kind: EventQuestionWithdrawn,
+	_, err = m.Store.Record(ctx, kernel.Event{Repository: c.Repository, TaskID: c.TaskID, IssueNumber: int64(d.Head.Issue), Kind: EventQuestionWithdrawn,
 		Actor: FactoryDecider, Via: ViaFactoryd, Detail: detail})
 	return err
 }
@@ -354,7 +355,7 @@ func (m *Monitor) closedOnForge(ctx context.Context, taskID string, d CardDigest
 	if err != nil || !ok || t.IssueNumber == 0 {
 		return false
 	}
-	repo, err := SplitRepo(t.Repository)
+	repo, err := kernel.SplitRepo(t.Repository)
 	if err != nil {
 		return false
 	}
@@ -407,7 +408,7 @@ var eventFlags = []string{"checkin_cut", "checkin_refused", "session_no_push", "
 // about the head's state, on the head.
 func flagCase(d CardDigest, f DigestFlag) (string, map[string]any, bool) {
 	switch status := d.Head.Status; {
-	case Final(status):
+	case kernel.Final(status):
 		if f.Name != "faced_unjudged" && (!slices.Contains(DonePlanFlags, f.Name) || status != "done") &&
 			(f.Name != "issue_open_after_end" || !d.issueCloses || d.issueClosed) {
 			return "", nil, false
@@ -455,7 +456,7 @@ func digestHeadCommit(d CardDigest) string {
 // MonitorEvents are the events of kinds past the monitor's cursor and past
 // after, oldest first, at most limit. The first read plants the cursor at
 // the newest event, so no history raises a flag.
-func (s *storeBase) MonitorEvents(ctx context.Context, after int64, kinds []string, limit int) ([]Event, error) {
+func (s *storeBase) MonitorEvents(ctx context.Context, after int64, kinds []string, limit int) ([]kernel.Event, error) {
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO monitor_cursor (event_id) SELECT coalesce(max(id), 0) FROM events
 		ON CONFLICT DO NOTHING`); err != nil {
 		return nil, err

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -36,7 +37,7 @@ func (r *routines) RoutineRun(ctx context.Context, in RoutineRunInput) (RoutineR
 	}
 	// policy.yaml's routines (project "") are passes over every project:
 	// they file on no project and poke nobody
-	var p Project
+	var p kernel.Project
 	if in.Project != "" {
 		if p, ok, err = r.Routines.Project(ctx, in.Project); err != nil || !ok {
 			return RoutineRunResult{}, cmp.Or(err, fmt.Errorf("routine %s/%s: no project %s in the store", in.Project, in.Routine, in.Project))
@@ -87,7 +88,7 @@ func (r *routines) RoutineRun(ctx context.Context, in RoutineRunInput) (RoutineR
 		return RoutineRunResult{}, err
 	} else if ok && rt.WhileOpenRule() == policy.WhileOpenHold {
 		note := fmt.Sprintf("held: %s is still open", ShownName(card))
-		if Final(card.Status) {
+		if kernel.Final(card.Status) {
 			note = fmt.Sprintf("held: run %d still tries the units of %s alone", open.Run, ShownName(card))
 		}
 		return end("held", note, "")
@@ -118,7 +119,7 @@ func (r *routines) RoutineRun(ctx context.Context, in RoutineRunInput) (RoutineR
 // the inbox's words.
 type routineRun struct {
 	in         RoutineRunInput
-	p          Project
+	p          kernel.Project
 	rt         policy.Routine
 	v          policy.Version
 	run        RoutineRun
@@ -182,7 +183,7 @@ func (r *routines) routinePasses() map[passKey]routinePass {
 
 func (r *routines) fileHumanCard(ctx context.Context, rr *routineRun) (RoutineRunResult, error) {
 	q := RoutineQuestion(rr.rt, rr.brief, rr.provenance, rr.p.Agents != policy.AgentsNone)
-	t, issue, err := fileHumanTask(ctx, r.store, r.forgejo, r.timeline, rr.p.Repo(), q, []string{"routine"}, Task{ID: NewTaskID(), Kind: "human",
+	t, issue, err := fileHumanTask(ctx, r.store, r.forgejo, r.timeline, rr.p.Repo(), q, []string{"routine"}, kernel.Task{ID: kernel.NewTaskID(), Kind: "human",
 		RiskClass: "standard", Source: SourceRoutine, Author: r.forgejo.BotUser}, RoutineDecider(rr.in.Routine, rr.run.Run, rr.rt.Words()))
 	if err != nil {
 		return RoutineRunResult{}, err
@@ -197,7 +198,7 @@ func (r *routines) fileAgentCard(ctx context.Context, rr *routineRun) (RoutineRu
 	objective := IssueObjective(b.Title, b.Body)
 	b.Body += "\n\n" + rr.provenance
 	t, ref, err := FileAgentTask(ctx, r.store, r.forgejo, r.cfg.Workflows, r.timeline, rr.p, b, []string{"routine"},
-		Task{ID: NewTaskID(), RiskClass: "standard", BudgetEUR: rr.v.Document.Budget.ClampBudget(0), Objective: objective, Source: SourceRoutine})
+		kernel.Task{ID: kernel.NewTaskID(), RiskClass: "standard", BudgetEUR: rr.v.Document.Budget.ClampBudget(0), Objective: objective, Source: SourceRoutine})
 	if err != nil {
 		return RoutineRunResult{}, err
 	}
@@ -242,7 +243,7 @@ func (r *routines) reportAgentdoc(ctx context.Context, rr *routineRun) (RoutineR
 	if files == 0 {
 		return rr.end("no change", "the map and the card flow are current", "")
 	}
-	did := fmt.Sprintf("%s, commit %s", textutil.Plural(files, "file", "files"), ShortSHA(commit))
+	did := fmt.Sprintf("%s, commit %s", textutil.Plural(files, "file", "files"), textutil.ShortSHA(commit))
 	return rr.end("reported", "regenerated "+did, rr.told(fmt.Sprintf("%s Regenerated the agent context map and the card flow: %s.", NothingForYou, did)))
 }
 
@@ -253,7 +254,7 @@ func (r *routines) reportAgentdoc(ctx context.Context, rr *routineRun) (RoutineR
 // repository's default branch, as the docs writer. It returns the count of
 // files the commit moved and its sha, 0 when the map and the card flow are
 // current.
-func (r *routines) agentdocPass(ctx context.Context, p Project, rt policy.Routine, v policy.Version) (int, string, error) {
+func (r *routines) agentdocPass(ctx context.Context, p kernel.Project, rt policy.Routine, v policy.Version) (int, string, error) {
 	switch {
 	case r.Upstream == nil || r.Config == nil:
 		return 0, "", terminalError("routine %s: the agentdoc pass runs in the upstream pod over the configuration tree, and this factoryd has neither", rt.Name)
@@ -261,7 +262,7 @@ func (r *routines) agentdocPass(ctx context.Context, p Project, rt policy.Routin
 		return 0, "", terminalError("routine %s: the agentdoc pass commits as the docs writer, and this factoryd has no FORGEJO_DOCS_TOKEN", rt.Name)
 	}
 	docs, err := docsOf(v.Tree, p.Repository)
-	if err == nil && docs == (Repo{}) {
+	if err == nil && docs == (kernel.Repo{}) {
 		err = fmt.Errorf("project %s names no document repository to commit into: set chat.doc_repo", p.Name)
 	}
 	if err != nil {
@@ -290,7 +291,7 @@ func (r *routines) agentdocPass(ctx context.Context, p Project, rt policy.Routin
 		return 0, "", err
 	}
 	commit, err := f.CommitFiles(ctx, docs.Owner, docs.Name, branch, "", Attribution{Role: "routine"},
-		"agents: the map and the card flow regenerate at code "+ShortSHA(r.Upstream.Commit), changes)
+		"agents: the map and the card flow regenerate at code "+textutil.ShortSHA(r.Upstream.Commit), changes)
 	if err != nil {
 		return 0, "", fmt.Errorf("commit the regeneration into %s: %w", docs, err)
 	}
@@ -305,7 +306,7 @@ const longWait = 24 * time.Hour
 // human for more than longWait when run began, the oldest wait first, one
 // line each. The list is "" with the note saying why when none waits that
 // long or the routine reported already on run's day.
-func (r *routines) longWaits(ctx context.Context, p Project, in RoutineRunInput, run RoutineRun, loc *time.Location) (list, note string, err error) {
+func (r *routines) longWaits(ctx context.Context, p kernel.Project, in RoutineRunInput, run RoutineRun, loc *time.Location) (list, note string, err error) {
 	runs, err := r.Routines.RoutineRuns(ctx, in.Project, in.Routine, 10)
 	if err != nil {
 		return "", "", err
@@ -347,7 +348,7 @@ func (r *routines) longWaits(ctx context.Context, p Project, in RoutineRunInput,
 		if err != nil {
 			return "", "", err
 		}
-		waits = append(waits, wait{since, fmt.Sprintf("- %s %q · %s · since %s · waits for: %s", cardRef(Event{TaskID: c.TaskID}, t), CardTitle(t), in.Project,
+		waits = append(waits, wait{since, fmt.Sprintf("- %s %q · %s · since %s · waits for: %s", cardRef(kernel.Event{TaskID: c.TaskID}, t), CardTitle(t), in.Project,
 			since.In(loc).Format("Mon 2 Jan 15:04"), textutil.Truncate(strings.Join(strings.Fields(c.Problem), " "), 160))})
 	}
 	slices.SortFunc(waits, func(a, b wait) int { return a.since.Compare(b.since) })
@@ -460,7 +461,7 @@ func (r *routines) routineRan(ctx context.Context, repository string, in Routine
 	if poke != "" {
 		detail["poke"] = poke
 	}
-	if _, err := r.timeline.Events.Record(ctx, Event{Repository: repository, TaskID: taskID, IssueNumber: issue, Kind: EventRoutineRan,
+	if _, err := r.timeline.Events.Record(ctx, kernel.Event{Repository: repository, TaskID: taskID, IssueNumber: issue, Kind: EventRoutineRan,
 		Actor: FactoryDecider, Via: ViaFactoryd, Detail: detail}); err != nil {
 		log.Printf("routines: %s run %d: the event: %v", name, n, err)
 	}
@@ -469,7 +470,7 @@ func (r *routines) routineRan(ctx context.Context, repository string, in Routine
 // endRoutineRun ends the run that filed routine card t, which ended in
 // state final: the state is the run's outcome, the card's spend its cost.
 // A failure is logged, as taskEnded's are.
-func endRoutineRun(ctx context.Context, store Store, t Task, final string) {
+func endRoutineRun(ctx context.Context, store Store, t kernel.Task, final string) {
 	run, ok, err := store.RoutineRunOfTask(ctx, t.ID)
 	if err == nil && ok {
 		err = store.EndRoutineRun(ctx, run.Project, run.Routine, run.Run, final, run.Note, t.ID, t.IssueNumber, t.SpentEUR)

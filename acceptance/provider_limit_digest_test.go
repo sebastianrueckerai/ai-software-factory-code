@@ -21,6 +21,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	factorygateway "github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -59,7 +60,7 @@ func plStep(step string, at time.Time, detail map[string]any) map[string]any {
 func plRunningCard(t *testing.T, r *parkRig, id string, issue int64, since time.Time) {
 	t.Helper()
 	ctx := context.Background()
-	if err := r.store.CreateTask(ctx, factoryd.Task{ID: id, Kind: "agent", Track: policy.TrackDirect, Source: "webhook",
+	if err := r.store.CreateTask(ctx, kernel.Task{ID: id, Kind: "agent", Track: policy.TrackDirect, Source: "webhook",
 		Repository: parkRepo, IssueNumber: issue, Status: "running", BudgetEUR: 5, Objective: "build the frozen card's work",
 		RequiredCapabilities: []string{policy.ClassCoder}}); err != nil {
 		t.Fatal(err)
@@ -67,7 +68,7 @@ func plRunningCard(t *testing.T, r *parkRig, id string, issue int64, since time.
 	if _, err := r.store.DB().ExecContext(ctx, `UPDATE tasks SET created_at = $2, admitted_at = $2 WHERE id = $1`, id, since); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.store.Record(ctx, factoryd.Event{At: since, Repository: parkRepo, TaskID: id, IssueNumber: issue,
+	if _, err := r.store.Record(ctx, kernel.Event{At: since, Repository: parkRepo, TaskID: id, IssueNumber: issue,
 		Kind: factoryd.EventCardCreated, Actor: parkBot, Via: factoryd.ViaFactoryd, Detail: map[string]any{"budget_eur": 5.0}}); err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +103,7 @@ func TestDigestQuietInsideFreeze(t *testing.T) {
 		start := time.Now().Add(-time.Duration(m) * time.Minute)
 		at := func(m int) time.Time { return start.Add(time.Duration(m) * time.Minute) }
 		plRunningCard(t, r, id, int64(31+i), start)
-		if _, err := r.store.Record(ctx, factoryd.Event{At: at(150), Repository: parkRepo, TaskID: id, IssueNumber: int64(31 + i),
+		if _, err := r.store.Record(ctx, kernel.Event{At: at(150), Repository: parkRepo, TaskID: id, IssueNumber: int64(31 + i),
 			Kind: factoryd.EventSessionGranted, Actor: parkMember, Via: factoryd.ViaConsole, Detail: map[string]any{"sessions": 1}}); err != nil {
 			t.Fatal(err)
 		}
@@ -302,7 +303,7 @@ func TestEditWakeAtReset(t *testing.T) {
 	// a check-in for the card inside the hold, in the check-in client's
 	// shape: the gateway refuses it with the reset, and its not-run record
 	// raises no flag
-	chat, err := r.runner.JudgmentTask(ctx, factoryd.Task{Repository: parkRepo})
+	chat, err := r.runner.JudgmentTask(ctx, kernel.Task{Repository: parkRepo})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -15,7 +16,7 @@ import (
 func TestTheBumpRowsNameTheLoopAndWriteTheDrops(t *testing.T) {
 	w := newWorld(t, fixtureTree(t), nil)
 	ctx := t.Context()
-	bump := factoryd.Task{ID: "t-bump", Kind: "agent", Status: "closed", Track: policy.TrackDirect,
+	bump := kernel.Task{ID: "t-bump", Kind: "agent", Status: "closed", Track: policy.TrackDirect,
 		FinishedAt: &at, Repository: "sf/" + codeProject, Source: factoryd.SourceBump, Objective: "Move go to 1.26.11"}
 	if err := w.pg.CreateTask(ctx, bump); err != nil {
 		t.Fatal(err)

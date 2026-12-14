@@ -7,12 +7,13 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // rtTask files a roll task row in status.
 func (w *rtWorld) rtTask(id, source, status string) {
 	w.t.Helper()
-	t := factoryd.Task{ID: id, Repository: rtCode, Kind: "agent", Track: "direct", Source: source, Status: status, Objective: "o " + id}
+	t := kernel.Task{ID: id, Repository: rtCode, Kind: "agent", Track: "direct", Source: source, Status: status, Objective: "o " + id}
 	if source == factoryd.SourceRollFailed || source == factoryd.SourceRollRefused {
 		t.Kind, t.Track = "human", ""
 	}

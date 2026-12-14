@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -18,7 +19,7 @@ func TestTripFactsReadTheLiveState(t *testing.T) {
 	w.repo()
 	ctx := w.t.Context()
 	issue := w.fj.AddIssue(demoRepo, "sebastian", "the checks are red", "work")
-	w.task("t-facts", "waiting-agent", func(c *factoryd.Task) { c.IssueNumber = issue.Number })
+	w.task("t-facts", "waiting-agent", func(c *kernel.Task) { c.IssueNumber = issue.Number })
 	head := w.fj.Commit(demoRepo, "card", "the card's work", map[string]string{"x.go": "package x\n"})
 	pull := w.fj.AddPull(demoRepo, demoRepo, "card", "main", w.fj.BotUser, "the card")
 	w.exec(`UPDATE tasks SET pr_number = $1 WHERE id = 't-facts'`, pull.Number)
@@ -69,7 +70,7 @@ func TestAFactThatCannotBeReadIsNamed(t *testing.T) {
 	w.obj = unreadObjects{w.obj, "sessions/t-partial/timeline.jsonl"}
 	w.r = w.build(w.pg, w.kube)
 	issue := w.fj.AddIssue(demoRepo, "sebastian", "the cap stopped the card", "work")
-	w.task("t-partial", "waiting-agent", func(c *factoryd.Task) { c.IssueNumber = issue.Number })
+	w.task("t-partial", "waiting-agent", func(c *kernel.Task) { c.IssueNumber = issue.Number })
 	out := w.trip(factoryd.TripInput{TaskID: "t-partial", Reason: factoryd.CapReached, Kind: factoryd.CaseSessionCap})
 	if out.Resolution != nil {
 		t.Fatalf("the trip resolved %+v, want rung 0 to take nothing on the partial read", out.Resolution)

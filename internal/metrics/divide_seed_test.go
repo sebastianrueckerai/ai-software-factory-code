@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 const dReset = `TRUNCATE events, tasks, ledger, plan_revisions, releases CASCADE`
@@ -28,7 +29,7 @@ func dCard(t *testing.T, s *factoryd.PGStore, id, repo, source string, issue int
 	if source == "" {
 		source = "api"
 	}
-	task := factoryd.Task{ID: id, Status: "in-review", Objective: "the divide panels' fixture", Repository: repo,
+	task := kernel.Task{ID: id, Status: "in-review", Objective: "the divide panels' fixture", Repository: repo,
 		Kind: "agent", Source: source, Track: "direct", BudgetEUR: 5, IssueNumber: issue}
 	if err := s.InsertTask(context.Background(), task, ""); err != nil {
 		t.Fatal(err)
@@ -36,7 +37,7 @@ func dCard(t *testing.T, s *factoryd.PGStore, id, repo, source string, issue int
 }
 
 // dRecord records e at at and answers its id: 0 for a row its identity already holds.
-func dRecord(t *testing.T, s *factoryd.PGStore, e factoryd.Event, at time.Time) int64 {
+func dRecord(t *testing.T, s *factoryd.PGStore, e kernel.Event, at time.Time) int64 {
 	t.Helper()
 	e.At = at
 	id, err := s.Record(context.Background(), e)
@@ -48,7 +49,7 @@ func dRecord(t *testing.T, s *factoryd.PGStore, e factoryd.Event, at time.Time) 
 
 func dMerged(t *testing.T, s *factoryd.PGStore, task, repo string, at time.Time) {
 	t.Helper()
-	dRecord(t, s, factoryd.Event{Repository: repo, TaskID: task, Kind: factoryd.EventPullRequestMerged,
+	dRecord(t, s, kernel.Event{Repository: repo, TaskID: task, Kind: factoryd.EventPullRequestMerged,
 		Actor: factoryd.MergeUser, Via: factoryd.ViaFactoryd, Detail: map[string]any{"pr": 9, "commit": "m"}}, at)
 }
 
@@ -62,7 +63,7 @@ func dStarted(t *testing.T, s *factoryd.PGStore, session, task, repo string, att
 // reattachment left one: the same session again.
 func dStartedRaw(t *testing.T, s *factoryd.PGStore, session, task, repo string, attempt int, at time.Time) {
 	t.Helper()
-	dRecord(t, s, factoryd.Event{Repository: repo, TaskID: task, Kind: factoryd.EventSessionStarted,
+	dRecord(t, s, kernel.Event{Repository: repo, TaskID: task, Kind: factoryd.EventSessionStarted,
 		Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd,
 		Detail: map[string]any{"session": session, "model": "big", "attempt": attempt}}, at)
 }
@@ -104,7 +105,7 @@ func dBound(t *testing.T, s *factoryd.PGStore, card, repo, head, gate string, bo
 // dRawGate records a gate_head row exactly as detail says; keyed false leaves it identity-less.
 func dRawGate(t *testing.T, s *factoryd.PGStore, card, repo, head string, keyed bool, detail map[string]any, at time.Time) int64 {
 	t.Helper()
-	e := factoryd.Event{Repository: repo, TaskID: card, Kind: factoryd.EventGateHead,
+	e := kernel.Event{Repository: repo, TaskID: card, Kind: factoryd.EventGateHead,
 		Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: detail}
 	if keyed {
 		e.IdentityKey = factoryd.IdentityKey(factoryd.EventGateHead, card, head)
@@ -115,7 +116,7 @@ func dRawGate(t *testing.T, s *factoryd.PGStore, card, repo, head string, keyed 
 // dRawReview records a model_review row exactly as detail says.
 func dRawReview(t *testing.T, s *factoryd.PGStore, card, repo, commit, round string, keyed bool, detail map[string]any, at time.Time) int64 {
 	t.Helper()
-	e := factoryd.Event{Repository: repo, TaskID: card, Kind: factoryd.EventModelReview,
+	e := kernel.Event{Repository: repo, TaskID: card, Kind: factoryd.EventModelReview,
 		Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: detail}
 	if keyed {
 		e.IdentityKey = factoryd.IdentityKey(factoryd.EventModelReview, card, commit, round)

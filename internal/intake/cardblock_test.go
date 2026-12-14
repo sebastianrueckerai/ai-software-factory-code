@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -118,21 +119,21 @@ func TestCardTitleIsTheIssueTitleWhole(t *testing.T) {
 	long := strings.TrimSuffix(strings.Repeat("abcdefghij ", 10), " ")
 	for _, tc := range []struct {
 		name string
-		t    factoryd.Task
+		t    kernel.Task
 		want string
 	}{
 		{"a period-less title over a long body first sentence",
-			factoryd.Task{Objective: factoryd.IssueObjective("Merge approval only on a green staged head",
+			kernel.Task{Objective: factoryd.IssueObjective("Merge approval only on a green staged head",
 				"A merge approval request reaches the merge gate after its checks pass, and the approver should see a green staged head before approving it.")},
 			"Merge approval only on a green staged head"},
 		{"a title with an internal period shows in full",
-			factoryd.Task{Objective: factoryd.IssueObjective("Fix the cache. It drops entries.", "Then update the tests.")},
+			kernel.Task{Objective: factoryd.IssueObjective("Fix the cache. It drops entries.", "Then update the tests.")},
 			"Fix the cache. It drops entries."},
-		{"a title of 109 runes shows whole", factoryd.Task{Objective: factoryd.IssueObjective(long, "Then the tests.")}, long},
+		{"a title of 109 runes shows whole", kernel.Task{Objective: factoryd.IssueObjective(long, "Then the tests.")}, long},
 		{"a plan's card shows its title, not its key",
-			factoryd.Task{PlanKey: "web-pages", Objective: factoryd.IssueObjective("Build the web pages", "")}, "Build the web pages"},
+			kernel.Task{PlanKey: "web-pages", Objective: factoryd.IssueObjective("Build the web pages", "")}, "Build the web pages"},
 		{"an objective with an empty body shows its title",
-			factoryd.Task{Objective: factoryd.IssueObjective("Speed up the board", "")}, "Speed up the board"},
+			kernel.Task{Objective: factoryd.IssueObjective("Speed up the board", "")}, "Speed up the board"},
 	} {
 		if got := factoryd.CardTitle(tc.t); got != tc.want {
 			t.Errorf("%s: CardTitle = %q, want %q", tc.name, got, tc.want)

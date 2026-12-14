@@ -31,7 +31,7 @@ func EachLine(f CaseFacts) string {
 	est := SessionEstimate(f)
 	from := "the policy's estimate before its first session"
 	if est.FromSessions > 0 {
-		from = "from its " + plural(est.FromSessions, "session") + " so far"
+		from = "from its " + textutil.Plural(est.FromSessions, "session", "sessions") + " so far"
 	}
 	return fmt.Sprintf("Each is about %s and %s EUR, %s.", minText(est.Time), textutil.EUR(est.EUR), from)
 }

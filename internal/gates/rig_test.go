@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -180,9 +181,9 @@ func (r *rig) build() {
 
 // card stores card t1, in review on pull request pr, replacing it if it exists; change edits it
 // first.
-func (r *rig) card(change func(*factoryd.Task)) {
+func (r *rig) card(change func(*kernel.Task)) {
 	r.t.Helper()
-	t := factoryd.Task{ID: r.task, Kind: "agent", Track: "direct", Status: "in-review", Repository: repoFull, Objective: "Add a make check target",
+	t := kernel.Task{ID: r.task, Kind: "agent", Track: "direct", Status: "in-review", Repository: repoFull, Objective: "Add a make check target",
 		SHA: r.base, IssueNumber: 4, Source: "api", PRNumber: r.pr, BudgetEUR: 5, RequiredCapabilities: []string{policy.ClassCoder}}
 	if change != nil {
 		change(&t)

@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 type fakeSessions struct {
@@ -142,7 +143,7 @@ func TestSessionSurvivesARestart(t *testing.T) {
 	ck, s := r.loggedIn(t)
 	before := r.events.count()
 	r.tasks.set("cannot reach the database",
-		factoryd.Task{ID: "t-e", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 13})
+		kernel.Task{ID: "t-e", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 13})
 	// a second Console value over the same store: factoryd rolled, the
 	// human's cookie did not change.
 	restarted, err := New(r.c.cfg)
@@ -428,7 +429,7 @@ func TestRestartRefreshesTheStoredTokens(t *testing.T) {
 	}
 	restarted.writers, restarted.writersT = r.c.writers, time.Now().Add(time.Hour)
 	r.tasks.set("cannot reach the database",
-		factoryd.Task{ID: "t-e", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 13})
+		kernel.Task{ID: "t-e", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 13})
 	req := post("/tasks/t-e/answer", url.Values{"csrf": {s.csrf}, "answer": {"use the replica"}})
 	req.AddCookie(ck)
 	rec := httptest.NewRecorder()

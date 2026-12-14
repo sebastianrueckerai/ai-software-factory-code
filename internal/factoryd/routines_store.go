@@ -104,7 +104,7 @@ type RoutineStore interface {
 	RoutineRunOfTask(ctx context.Context, taskID string) (RoutineRun, bool, error)
 	// OpenRoutineRun is the newest run of the routine numbered below
 	// before that is in flight, with its card.
-	OpenRoutineRun(ctx context.Context, project, routine string, before int) (RoutineRun, Task, bool, error)
+	OpenRoutineRun(ctx context.Context, project, routine string, before int) (RoutineRun, kernel.Task, bool, error)
 	// SetBumpLoopRun names the workflow execution that runs the loop of
 	// run, workflowID and runID.
 	SetBumpLoopRun(ctx context.Context, project, routine string, run int, workflowID, runID string) error
@@ -387,19 +387,19 @@ func (s *routinesStore) BumpRunsInFlight(ctx context.Context) ([]RoutineRun, err
 // whose run ends with it. A bump's run stays in flight while its loop
 // runs, whatever its combined card did. A later run holds while one is in
 // flight, and the schedule listing shows its card.
-func (s *routinesStore) OpenRoutineRun(ctx context.Context, project, routine string, before int) (RoutineRun, Task, bool, error) {
+func (s *routinesStore) OpenRoutineRun(ctx context.Context, project, routine string, before int) (RoutineRun, kernel.Task, bool, error) {
 	run, err := scanRoutineRun(s.db.QueryRowContext(ctx, `SELECT `+routineRunColumns+` FROM routine_runs r WHERE project = $1 AND routine = $2 AND run < $3
 		AND ended IS NULL AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = r.task_id AND (t.source = $4 OR t.status <> ALL($5)))
 		ORDER BY run DESC LIMIT 1`, project, routine, before, SourceBump, FinalStatuses).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
-		return RoutineRun{}, Task{}, false, nil
+		return RoutineRun{}, kernel.Task{}, false, nil
 	}
 	if err != nil {
-		return RoutineRun{}, Task{}, false, err
+		return RoutineRun{}, kernel.Task{}, false, err
 	}
 	t, ok, err := s.Task(ctx, run.TaskID)
 	if err != nil || !ok {
-		return RoutineRun{}, Task{}, false, cmp.Or(err, fmt.Errorf("routine run %s/%s #%d: task %s: %w", project, routine, run.Run, run.TaskID, kernel.ErrNotFound))
+		return RoutineRun{}, kernel.Task{}, false, cmp.Or(err, fmt.Errorf("routine run %s/%s #%d: task %s: %w", project, routine, run.Run, run.TaskID, kernel.ErrNotFound))
 	}
 	return run, t, true, nil
 }
@@ -437,7 +437,7 @@ func (s *routinesStore) CountRoutineMerges(ctx context.Context, through int64, m
 // MergedEvents is the pull_request_merged events with an id above
 // after, oldest first, at most limit: countMerges reads one batch a
 // pass and ends on the short one.
-func (s *routinesStore) MergedEvents(ctx context.Context, after int64, limit int) ([]Event, error) {
+func (s *routinesStore) MergedEvents(ctx context.Context, after int64, limit int) ([]kernel.Event, error) {
 	return s.events(ctx, `SELECT `+eventColumns+` FROM events WHERE id > $1 AND kind = $2 ORDER BY id LIMIT $3`,
 		after, EventPullRequestMerged, limit)
 }
@@ -446,8 +446,8 @@ func (s *routinesStore) MergedEvents(ctx context.Context, after int64, limit int
 // task rows: the runs and the project it files on.
 type RoutineRunStore interface {
 	RoutineStore
-	Project(ctx context.Context, name string) (Project, bool, error)
-	Projects(ctx context.Context) ([]Project, error)
+	Project(ctx context.Context, name string) (kernel.Project, bool, error)
+	Projects(ctx context.Context) ([]kernel.Project, error)
 }
 
 func (s *routinesStore) BumpDrops(ctx context.Context, project, routine string) ([]BumpDrop, error) {

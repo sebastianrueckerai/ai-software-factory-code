@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 )
 
@@ -15,7 +16,7 @@ import (
 func TestAMonitorFaceMasksASecretAndNeutralisesAMention(t *testing.T) {
 	scrub := redact.New("hunter2-configured-secret")
 	reason := "Monitor flag: hunter2-configured-secret Authorization: Bearer abcdefghijklmnop1234567890 @everyone https://user:pass@host.example/x"
-	card := factoryd.Task{ID: "t-1", Repository: "linkshort/linkshort", IssueNumber: 7}
+	card := kernel.Task{ID: "t-1", Repository: "linkshort/linkshort", IssueNumber: 7}
 	c, err := factoryd.TripCase(card, factoryd.CaseFacts{}, factoryd.TripInput{TaskID: card.ID, Reason: reason, Kind: factoryd.CaseMonitorFlag,
 		StateKey: "k", Extra: map[string]any{"flag": "wait_over_bound"}}, scrub.String)
 	if err != nil {

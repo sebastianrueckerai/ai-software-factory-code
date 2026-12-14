@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -37,7 +38,7 @@ func g4New(t *testing.T) *g4Rig { return g4NewIn(t, nil) }
 func g4NewIn(t *testing.T, change func(*policy.Tree)) *g4Rig {
 	t.Helper()
 	g := &g4Rig{newRig(t, change)}
-	if err := g.pg.CreateTask(t.Context(), factoryd.Task{ID: g4Plan, Kind: "agent", Track: policy.TrackPlan, Status: "done", Repository: repoFull,
+	if err := g.pg.CreateTask(t.Context(), kernel.Task{ID: g4Plan, Kind: "agent", Track: policy.TrackPlan, Status: "done", Repository: repoFull,
 		Process: "maintenance", RequiredCapabilities: []string{policy.ClassCoder}, BudgetEUR: 2, CreatedAt: g4At(6, 0)}); err != nil {
 		t.Fatal(err)
 	}
@@ -71,9 +72,9 @@ func (g *g4Rig) filePlan(p factoryd.Plan) {
 // card files card id of plan t-plan under key, in status, ended at finished.
 func (g *g4Rig) card(id, key, status string, finished time.Time) {
 	g.t.Helper()
-	task := factoryd.Task{ID: id, Kind: "agent", Track: "direct", Status: status, Repository: repoFull, Source: factoryd.SourcePlan, Parent: g4Plan, PlanKey: key,
+	task := kernel.Task{ID: id, Kind: "agent", Track: "direct", Status: status, Repository: repoFull, Source: factoryd.SourcePlan, Parent: g4Plan, PlanKey: key,
 		Objective: id, BudgetEUR: 5, RequiredCapabilities: []string{policy.ClassCoder}, CreatedAt: finished}
-	if factoryd.Final(status) || status == "merged" {
+	if kernel.Final(status) || status == "merged" {
 		task.FinishedAt = &finished
 	}
 	if err := g.pg.CreateTask(g.t.Context(), task); err != nil {
@@ -115,7 +116,7 @@ func (g *g4Rig) merged(id, head string, at time.Time) {
 // record stores an event of card id at at.
 func (g *g4Rig) record(id, kind string, at time.Time, detail map[string]any) {
 	g.t.Helper()
-	if _, err := g.pg.Record(g.t.Context(), factoryd.Event{Repository: repoFull, TaskID: id, Kind: kind, At: at, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: detail}); err != nil {
+	if _, err := g.pg.Record(g.t.Context(), kernel.Event{Repository: repoFull, TaskID: id, Kind: kind, At: at, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: detail}); err != nil {
 		g.t.Fatal(err)
 	}
 }

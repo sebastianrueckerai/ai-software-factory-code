@@ -10,13 +10,14 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // seedAsk records t-e's open ask as the worker files it: the five parts
 // and the choices.
 func seedAsk(t *testing.T, r *rig) {
 	t.Helper()
-	if _, err := r.events.Record(t.Context(), factoryd.Event{Repository: "sf/code", TaskID: "t-e",
+	if _, err := r.events.Record(t.Context(), kernel.Event{Repository: "sf/code", TaskID: "t-e",
 		Kind: factoryd.EventQuestionAsked, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd,
 		Detail: map[string]any{"question": "use a replica?", "why": "the shard costs more every month",
 			"info": "the plan names one store", "recommendation": "a replica",
@@ -96,7 +97,7 @@ func TestDrawerShowsDoorAndSessionTab(t *testing.T) {
 // writes: the thread's first row carries it, not an empty ask.
 func TestCardDoorSeedsTheAskSentence(t *testing.T) {
 	r, _, _ := newChatRig(t)
-	if _, err := r.events.Record(t.Context(), factoryd.Event{Repository: "sf/code", TaskID: "t-e",
+	if _, err := r.events.Record(t.Context(), kernel.Event{Repository: "sf/code", TaskID: "t-e",
 		Kind: factoryd.EventQuestionAsked, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd,
 		Detail: map[string]any{"ask": "use a replica?"}}); err != nil {
 		t.Fatal(err)
@@ -131,7 +132,7 @@ func TestCardDoorSeedsTheAskSentence(t *testing.T) {
 func TestCardDoorSeedsTheCardsOwnAskNotAMonitors(t *testing.T) {
 	r, _, _ := newChatRig(t)
 	seedAsk(t, r)
-	if _, err := r.events.Record(t.Context(), factoryd.Event{Repository: "sf/code", TaskID: "t-e",
+	if _, err := r.events.Record(t.Context(), kernel.Event{Repository: "sf/code", TaskID: "t-e",
 		Kind: factoryd.EventQuestionAsked, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd,
 		Detail: map[string]any{"ask": "This card's run has not moved or answered for more than 30 minutes. Rescue the work into a new card?",
 			"case_id": 7, "case_kind": string(factoryd.CaseMonitorFlag)}}); err != nil {
@@ -159,8 +160,8 @@ func TestCardDoorSeedsTheCardsOwnAskNotAMonitors(t *testing.T) {
 // row, never by its task id.
 func TestCardThreadNamesACardWithoutIssueByItsTitle(t *testing.T) {
 	r, _, _ := newChatRig(t)
-	r.tasks.set("", factoryd.Task{ID: "t-n", Kind: "agent", Status: "waiting-human", Repository: "sf/code", Objective: "Pick the store"})
-	if _, err := r.events.Record(t.Context(), factoryd.Event{Repository: "sf/code", TaskID: "t-n",
+	r.tasks.set("", kernel.Task{ID: "t-n", Kind: "agent", Status: "waiting-human", Repository: "sf/code", Objective: "Pick the store"})
+	if _, err := r.events.Record(t.Context(), kernel.Event{Repository: "sf/code", TaskID: "t-n",
 		Kind: factoryd.EventQuestionAsked, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd,
 		Detail: map[string]any{"question": "use a replica?", "why": "the shard costs more every month"}}); err != nil {
 		t.Fatal(err)

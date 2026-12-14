@@ -82,7 +82,7 @@ type fixtureLine struct {
 // fixtureRun is one export: the card, and the logins its records name.
 type fixtureRun struct {
 	*FixtureExporter
-	t      Task
+	t      kernel.Task
 	logins map[string]bool
 }
 
@@ -300,13 +300,13 @@ func (r *fixtureRun) card(ctx context.Context) (FixtureCard, error) {
 	_, project, _ := r.Policy.ProjectOf(t.Repository)
 	// a plan card's successor carries the planner's brief
 	author := briefAuthor(t.Source)
-	if t.PlanCard() {
+	if IsPlanCard(t) {
 		author = briefAuthor(SourcePlan)
 	}
 	c := FixtureCard{Issue: t.IssueNumber, TaskID: t.ID, Repository: t.Repository, Kind: t.Kind, Track: t.Track, Source: t.Source,
 		Rung: t.Rung, BudgetEUR: t.BudgetEUR, CeilingEUR: t.CeilingEUR, Objective: written(author, t.Objective),
 		DependsOn: []FixtureDep{}, Autonomy: cmp.Or(project.Autonomy, policy.AutonomyManual), MergeRule: cmp.Or(project.MergeRule, policy.MergeHuman)}
-	if t.PlanCard() {
+	if IsPlanCard(t) {
 		plan, ok, err := r.Store.Task(ctx, t.Parent)
 		if err != nil {
 			return c, err
@@ -321,12 +321,12 @@ func (r *fixtureRun) card(ctx context.Context) (FixtureCard, error) {
 	}
 	for _, d := range deps {
 		dep := FixtureDep{Issue: d.Issue, Status: d.Status}
-		if Final(d.Status) {
+		if kernel.Final(d.Status) {
 			events, err := r.Store.TaskEvents(ctx, d.TaskID, cardDigestEvents)
 			if err != nil {
 				return c, err
 			}
-			if i := slices.IndexFunc(events, func(ev Event) bool { return ev.Kind == EventTaskEnded }); i >= 0 {
+			if i := slices.IndexFunc(events, func(ev kernel.Event) bool { return ev.Kind == EventTaskEnded }); i >= 0 {
 				reason, _ := events[i].Detail["reason"].(string)
 				dep.Why = r.text(reason)
 			}
@@ -375,7 +375,7 @@ func (r *fixtureRun) cases(ctx context.Context) (exportedCases, error) {
 	return res, nil
 }
 
-func detailText(ev Event, keys ...string) string {
+func detailText(ev kernel.Event, keys ...string) string {
 	for _, k := range keys {
 		if s, _ := ev.Detail[k].(string); s != "" {
 			return s
@@ -388,7 +388,7 @@ func detailText(ev Event, keys ...string) string {
 // else the case_kind it carries (a monitor's ask), else the kind the ladder
 // gives it (caseFromAsk, which the writers' own rows open cases by), none
 // when it names no ask.
-func fixtureAskKind(t Task, ask Event, cases map[int64]Case) string {
+func fixtureAskKind(t kernel.Task, ask kernel.Event, cases map[int64]Case) string {
 	if id, _ := toInt(ask.Detail["case_id"]); id != 0 {
 		if c, ok := cases[int64(id)]; ok {
 			return string(c.Kind)
@@ -404,7 +404,7 @@ func fixtureAskKind(t Task, ask Event, cases map[int64]Case) string {
 }
 
 // asks are the card's question_asked rows in order.
-func (r *fixtureRun) asks(events []Event, cases map[int64]Case) []FixtureAsk {
+func (r *fixtureRun) asks(events []kernel.Event, cases map[int64]Case) []FixtureAsk {
 	out := []FixtureAsk{}
 	for _, ev := range events {
 		if ev.Kind != EventQuestionAsked {
@@ -423,7 +423,7 @@ func (r *fixtureRun) asks(events []Event, cases map[int64]Case) []FixtureAsk {
 // approval, a plan's changes the plan confirmation, whatever request is open
 // beside it. A decision of another kind (a resource request's) settles no
 // case: none, like a close.
-func approvalCaseKind(ev Event) string {
+func approvalCaseKind(ev kernel.Event) string {
 	if kind := detailText(ev, "kind"); kind != "" && kind != ApprovalMerge && kind != ApprovalPlan {
 		return ""
 	}
@@ -438,7 +438,7 @@ func approvalCaseKind(ev Event) string {
 // ask before it; a merge or plan decision the kind of its approval request;
 // a board close none. The case's resolution args and the money its pool
 // draws are added.
-func (r *fixtureRun) answers(events []Event, cases map[int64]Case) []FixtureAnswer {
+func (r *fixtureRun) answers(events []kernel.Event, cases map[int64]Case) []FixtureAnswer {
 	out := []FixtureAnswer{}
 	for i, ev := range events {
 		if !slices.Contains(answerKinds, ev.Kind) {
@@ -481,7 +481,7 @@ func (r *fixtureRun) answers(events []Event, cases map[int64]Case) []FixtureAnsw
 
 // fromTimeline fills f's sessions, gates and checks from the card's
 // timeline tl and its events.
-func (r *fixtureRun) fromTimeline(ctx context.Context, tl []byte, events []Event, f *Fixture) error {
+func (r *fixtureRun) fromTimeline(ctx context.Context, tl []byte, events []kernel.Event, f *Fixture) error {
 	var lines []fixtureLine
 	for raw := range bytes.SplitSeq(tl, []byte("\n")) {
 		var l fixtureLine
@@ -570,7 +570,7 @@ func (r *fixtureRun) fromTimeline(ctx context.Context, tl []byte, events []Event
 // give the verdict or the reason it did not run; the timeline line of the
 // same head gives the findings. A line with no row, from before the rows,
 // stands alone.
-func (r *fixtureRun) gates(events []Event, lines []fixtureLine) []FixtureGate {
+func (r *fixtureRun) gates(events []kernel.Event, lines []fixtureLine) []FixtureGate {
 	type gateAt struct {
 		at time.Time
 		g  FixtureGate

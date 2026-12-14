@@ -18,6 +18,7 @@ import (
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // planbRun is the task workflow run against the world's real activities: only
@@ -150,7 +151,7 @@ func (r *planbRun) planbGiven() [][]string {
 }
 
 // planbCard files card id on a fresh issue of the fake Forgejo.
-func (w *world) planbCard(t factoryd.Task) factoryd.Task {
+func (w *world) planbCard(t kernel.Task) kernel.Task {
 	w.t.Helper()
 	proc, ok := w.version.Tree.Processes["spec"]
 	if !ok {
@@ -249,9 +250,9 @@ func (w *world) planbPlanSteps(id string) []string {
 }
 
 // planbPlanTask files a running plan task by author on its issue.
-func (w *world) planbPlanTask(author string) factoryd.Task {
+func (w *world) planbPlanTask(author string) kernel.Task {
 	w.t.Helper()
-	return w.planbCard(factoryd.Task{ID: "t-plan", Status: "running", Track: "plan", Author: author})
+	return w.planbCard(kernel.Task{ID: "t-plan", Status: "running", Track: "plan", Author: author})
 }
 
 // planbPlanN is planbPlan with its summary changed, so a plan of the same
@@ -263,7 +264,7 @@ func planbPlanN(n int) factoryd.Plan {
 }
 
 // planbComments are the bodies of the comments on task id's issue.
-func (w *world) planbComments(t factoryd.Task) []string {
+func (w *world) planbComments(t kernel.Task) []string {
 	var out []string
 	for _, c := range w.f.Issue(repo, t.IssueNumber).Comments {
 		out = append(out, c.Body)
@@ -299,7 +300,7 @@ func (w *world) planbRequest(id string, n int) factoryd.PlanRef {
 }
 
 // planbEvents are task id's events of kind, oldest first.
-func (w *world) planbEvents(id, kind string) []factoryd.Event {
+func (w *world) planbEvents(id, kind string) []kernel.Event {
 	w.t.Helper()
 	evs, err := w.pg.TaskEventsOfKind(context.Background(), id, kind, 100)
 	if err != nil {
@@ -352,7 +353,7 @@ func (r *planbRun) resolveAt(d time.Duration, note string, comment, again int64)
 // filler, revision 3 a plan of another spec with a question, asked about by
 // RequestPlan, and attempts planner sessions are spent. A planner session that
 // stores a plan of revision 1's spec files it by that earlier confirmation.
-func (w *world) planbWaiting(attempts int) factoryd.Task {
+func (w *world) planbWaiting(attempts int) kernel.Task {
 	w.t.Helper()
 	plan := w.planbPlanTask("alice")
 	w.planbAdd(plan.ID, planbPlanN(1), "")

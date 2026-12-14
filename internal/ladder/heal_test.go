@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 var now = time.Now()
@@ -16,10 +17,10 @@ var now = time.Now()
 func TestTheHealWithdrawsTheCasesOfAnEndedCard(t *testing.T) {
 	w := newWorld(t)
 	ctx := w.t.Context()
-	w.task("t-ended", "done", func(t *factoryd.Task) { t.Source = "" })
+	w.task("t-ended", "done", func(t *kernel.Task) { t.Source = "" })
 	plain := w.openCase(factoryd.CaseOther, "t-ended", "a stop the card outlived")
 	flag := w.openCase(factoryd.CaseMonitorFlag, "t-ended", "checks stay red")
-	w.task("t-live", "waiting-agent", func(t *factoryd.Task) { t.Source = "" })
+	w.task("t-live", "waiting-agent", func(t *kernel.Task) { t.Source = "" })
 	live := w.openCase(factoryd.CaseOther, "t-live", "a stop on a live card")
 	report, err := w.pg.ReconcileCases(ctx, demoRepo)
 	if err != nil || report.Withdrawn != 1 {
@@ -42,7 +43,7 @@ func TestTheHealWithdrawsTheCasesOfAnEndedCard(t *testing.T) {
 func TestTheHealDecidesAMergeCaseOnItsApproval(t *testing.T) {
 	w := newWorld(t)
 	ctx := w.t.Context()
-	w.task("t-merge", "waiting-agent", func(t *factoryd.Task) { t.Source = "" })
+	w.task("t-merge", "waiting-agent", func(t *kernel.Task) { t.Source = "" })
 	approveID := w.openMerge("t-merge", "abc1479")
 	w.backdateApproval(approveID)
 	report, err := w.pg.ReconcileCases(ctx, demoRepo)
@@ -67,7 +68,7 @@ func TestTheHealDecidesAMergeCaseOnItsApproval(t *testing.T) {
 	}
 
 	// the factory's denial decides no merge
-	w.task("t-merge2", "waiting-agent", func(t *factoryd.Task) { t.Source = "" })
+	w.task("t-merge2", "waiting-agent", func(t *kernel.Task) { t.Source = "" })
 	denyID := w.openMerge("t-merge2", "abc1480")
 	w.backdateApproval(denyID)
 	if report, err := w.pg.ReconcileCases(ctx, demoRepo); err != nil || report.Opened != 1 {
@@ -91,7 +92,7 @@ func TestTheHealDecidesAMergeCaseOnItsApproval(t *testing.T) {
 func TestAYoungMergeApprovalWaitsForItsEvent(t *testing.T) {
 	w := newWorld(t)
 	ctx := w.t.Context()
-	w.task("t-missing", "in-review", func(t *factoryd.Task) { t.Source = "" })
+	w.task("t-missing", "in-review", func(t *kernel.Task) { t.Source = "" })
 	id := w.openMerge("t-missing", "abc1481")
 	w.exec(`UPDATE approval_requests SET created_at = now() - interval '30 seconds' WHERE id = $1`, id)
 	if report, err := w.pg.ReconcileCases(ctx, demoRepo); err != nil || report.Opened != 0 {

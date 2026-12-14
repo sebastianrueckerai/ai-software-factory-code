@@ -7,6 +7,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // answer is a filled answer of action name: the note and the arguments a
@@ -60,13 +61,13 @@ func TestFixturesNameEachKindOnceAndActionsApply(t *testing.T) {
 // fixture holds a dependency or a plan question.
 type fixtureReads []facefixtures.Fixture
 
-func (r fixtureReads) Task(_ context.Context, id string) (factoryd.Task, bool, error) {
+func (r fixtureReads) Task(_ context.Context, id string) (kernel.Task, bool, error) {
 	for _, fx := range r {
 		if fx.Task.ID == id {
 			return fx.Task, true, nil
 		}
 	}
-	return factoryd.Task{}, false, nil
+	return kernel.Task{}, false, nil
 }
 
 func (r fixtureReads) Dependencies(context.Context, string) ([]factoryd.Dependency, error) {
@@ -83,8 +84,8 @@ func (r fixtureReads) PlanRevision(_ context.Context, id string, _ int) (factory
 	return factoryd.PlanRevision{}, false, nil
 }
 
-func (r fixtureReads) PlanCards(_ context.Context, plan string) ([]factoryd.Task, error) {
-	var out []factoryd.Task
+func (r fixtureReads) PlanCards(_ context.Context, plan string) ([]kernel.Task, error) {
+	var out []kernel.Task
 	for _, fx := range r {
 		if t := fx.Task; t.Parent == plan && t.Source == factoryd.SourcePlan && t.PlanKey != "" {
 			out = append(out, t)
@@ -119,7 +120,7 @@ func TestEveryFixtureHasACardBrief(t *testing.T) {
 		if b.Text.Title == "" {
 			t.Errorf("%s %s: no title", fx.Group, fx.Kind)
 		}
-		if fx.Task.Parent != plan || fx.Task.Report() {
+		if fx.Task.Parent != plan || factoryd.IsReport(fx.Task) {
 			continue
 		}
 		if p := b.Plan; p == nil || p.Issue != 1947 || p.Index == 0 || p.Of != 6 || p.Outcome == "" || len(p.Cards) != 6 {

@@ -13,6 +13,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -84,16 +85,16 @@ func replanWorld(t *testing.T, status string, revisions int) *replanFx {
 		w.f.Issue(repo, n).DependsOn = append(w.f.Issue(repo, n).DependsOn, forgetest.IssueRef{Repo: repo, Number: 2})
 	}
 	w.f.Issue(repo, 1).Labels = append(w.f.Issue(repo, 1).Labels, "plan", "state/"+status)
-	w.create(factoryd.Task{ID: "p", Kind: "agent", Track: policy.TrackPlan, Source: "webhook", Repository: repo, IssueNumber: 1,
-		Status: status, BudgetEUR: 5, Usage: factoryd.TaskUsage{Attempts: 1}})
-	for _, c := range []factoryd.Task{
+	w.create(kernel.Task{ID: "p", Kind: "agent", Track: policy.TrackPlan, Source: "webhook", Repository: repo, IssueNumber: 1,
+		Status: status, BudgetEUR: 5, Usage: kernel.TaskUsage{Attempts: 1}})
+	for _, c := range []kernel.Task{
 		{ID: "c", PlanKey: "api", IssueNumber: 2, Status: "running"},
 		{ID: "s", PlanKey: "ui", IssueNumber: 3, Status: "waiting-deps"},
 	} {
 		c.Kind, c.Track, c.Source, c.Parent, c.Repository = "agent", policy.TrackDirect, factoryd.SourcePlan, "p", repo
 		w.create(c)
 	}
-	w.create(factoryd.Task{ID: "d", Kind: "agent", Track: policy.TrackDirect, Source: factoryd.SourceDelegate, Parent: "c", Repository: repo,
+	w.create(kernel.Task{ID: "d", Kind: "agent", Track: policy.TrackDirect, Source: factoryd.SourceDelegate, Parent: "c", Repository: repo,
 		IssueNumber: 4, Status: "waiting-deps"})
 	for _, waiter := range []string{"s", "d"} {
 		if err := w.pg.AddTaskDeps(ctx, waiter, []string{"c"}); err != nil {
@@ -207,7 +208,7 @@ func (x *replanFx) steps(id string) []factoryd.ReplanStep {
 // closePlan records the close of plan id, as a person's close or the criteria's does.
 func (x *replanFx) closePlan(id string) {
 	x.t.Helper()
-	if _, err := x.pg.Record(context.Background(), factoryd.Event{Repository: repo, TaskID: id, Kind: factoryd.EventPlanClosed,
+	if _, err := x.pg.Record(context.Background(), kernel.Event{Repository: repo, TaskID: id, Kind: factoryd.EventPlanClosed,
 		Actor: "sebastian", Via: factoryd.ViaFactoryd}); err != nil {
 		x.t.Fatal(err)
 	}
@@ -250,7 +251,7 @@ func (x *replanFx) startedAt(id string, n int) {
 // cards adds cards of plan p: id, plan key, issue number, status and the revision they started at.
 func (x *replanFx) card(id, key string, issue int64, status string, revision int) {
 	x.t.Helper()
-	x.world.create(factoryd.Task{ID: id, Kind: "agent", Track: policy.TrackDirect, Source: factoryd.SourcePlan, Parent: "p", Repository: repo,
+	x.world.create(kernel.Task{ID: id, Kind: "agent", Track: policy.TrackDirect, Source: factoryd.SourcePlan, Parent: "p", Repository: repo,
 		PlanKey: key, IssueNumber: issue, Status: "queued", PlanRevision: revision})
 	x.setStatus(id, status)
 	x.putTimeline(id, nil)

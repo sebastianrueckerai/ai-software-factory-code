@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
@@ -90,7 +91,7 @@ func (r *digest) CardStep(ctx context.Context, taskID string, n int, cardRead st
 
 // filedDetail is the card's filing: by whom, its track, rung and
 // budget, its plan, its dependencies and its objective.
-func filedDetail(b *strings.Builder, by string, t Task, h DigestHead, deps []Dependency) {
+func filedDetail(b *strings.Builder, by string, t kernel.Task, h DigestHead, deps []Dependency) {
 	parts := []string{"filed by " + by}
 	for _, f := range [][2]string{{"track", t.Track}, {"rung", t.Rung}} {
 		if f[1] != "" {
@@ -216,7 +217,7 @@ func (r *digest) askDetail(ctx context.Context, b *strings.Builder, s DigestStep
 // answer of its revision and index; any other ask's is the answer, grant
 // or withdrawal among the rows that end its case (caseEnds over all of
 // the card's rows, a monitor's ask before it among them).
-func askAnswer(rows []Event, i int) string {
+func askAnswer(rows []kernel.Event, i int) string {
 	ask, events := rows[i], rows[i+1:]
 	revision, _ := toInt(ask.Detail["revision"])
 	index, _ := toInt(ask.Detail["index"])
@@ -337,7 +338,7 @@ func proofsDetail(b *strings.Builder, raw []byte) {
 // openedDetail is a proof_opened event in full: what opened at the head,
 // its proof, its hold-out's claim, its code, its output, and its run at
 // main when the prover filed it.
-func openedDetail(b *strings.Builder, e Event) {
+func openedDetail(b *strings.Builder, e kernel.Event) {
 	word := func(k string) string { v, _ := e.Detail[k].(string); return v }
 	fmt.Fprintf(b, "%s opened at %s: %s\n", word("criterion"), word("head"), word("outcome"))
 	if word("name") != "" {
@@ -392,7 +393,7 @@ func mainDetail(b *strings.Builder, raw []byte) {
 // entries, each as the event logs it, a hold-out's by its id and outcome
 // alone, and its refusals; the store's ids, each with its flag; one line
 // for a detail that does not decode.
-func proofsEventDetail(b *strings.Builder, e Event) {
+func proofsEventDetail(b *strings.Builder, e kernel.Event) {
 	d, ok := readProofsEvent(e)
 	if !ok {
 		b.WriteString("unreadable detail\n")
@@ -484,8 +485,8 @@ func lineFields(raw []byte) map[string]any {
 }
 
 // eventIndex is the index of the event of id among events, -1 for none.
-func eventIndex(events []Event, id string) int {
-	return slices.IndexFunc(events, func(e Event) bool { return strconv.FormatInt(e.ID, 10) == id })
+func eventIndex(events []kernel.Event, id string) int {
+	return slices.IndexFunc(events, func(e kernel.Event) bool { return strconv.FormatInt(e.ID, 10) == id })
 }
 
 // valueText is v as text: a string as it stands, anything else as JSON.

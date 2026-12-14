@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"golang.org/x/net/html"
 )
@@ -28,7 +29,7 @@ const budgetReason = "free headroom 0.04 EUR (task 0.038793 of 15.000000) fits 0
 // crumbsChat files the project's chat task of this month with 14.96 of its
 // 15 EUR spent, as the gateway leaves it: it shrinks every call to what is
 // left, so the spend never reaches the budget.
-func crumbsChat(t *testing.T, r *rig) factoryd.Task {
+func crumbsChat(t *testing.T, r *rig) kernel.Task {
 	t.Helper()
 	task, err := r.chat.EnsureChatTask(t.Context(), "ai-software-factory-code", "sf/code", 15, time.Now())
 	if err != nil {
@@ -47,16 +48,16 @@ func crumbsChat(t *testing.T, r *rig) factoryd.Task {
 
 // stoppedChat is crumbsChat with its stop recorded as the gateway's first
 // refusal records it (askFund).
-func stoppedChat(t *testing.T, r *rig) factoryd.Task {
+func stoppedChat(t *testing.T, r *rig) kernel.Task {
 	t.Helper()
 	task := crumbsChat(t, r)
-	r.c.askFund(t.Context(), factoryd.Project{Name: "ai-software-factory-code", Repository: "sf/code"}, task)
+	r.c.askFund(t.Context(), kernel.Project{Name: "ai-software-factory-code", Repository: "sf/code"}, task)
 	return task
 }
 
 // eventsOf are the rig's event rows of kind so far.
-func eventsOf(r *rig, kind string) []factoryd.Event {
-	var rows []factoryd.Event
+func eventsOf(r *rig, kind string) []kernel.Event {
+	var rows []kernel.Event
 	for _, e := range r.events.all() {
 		if e.Kind == kind {
 			rows = append(rows, e)
@@ -244,7 +245,7 @@ func TestChatStopLiftsOnAFundOrAPolicyRaise(t *testing.T) {
 func TestChatFundRaisesTheChatBudget(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
-		chat    func(*testing.T, *rig) factoryd.Task
+		chat    func(*testing.T, *rig) kernel.Task
 		stopped bool
 	}{
 		{"stopped", stoppedChat, true},
@@ -427,7 +428,7 @@ func TestChatBudgetStopFilesOneCard(t *testing.T) {
 	}
 	r.tasks.mu.Unlock()
 	var filed []string
-	r.c.cfg.FileChatBudgetCard = func(_ context.Context, p factoryd.Project, k factoryd.Task) error {
+	r.c.cfg.FileChatBudgetCard = func(_ context.Context, p kernel.Project, k kernel.Task) error {
 		filed = append(filed, fmt.Sprintf("%s %s %.2f", p.Name, k.ID, k.BudgetEUR))
 		return nil
 	}
@@ -459,7 +460,7 @@ func TestChatBudgetStopStandsWhenTheCardFails(t *testing.T) {
 	ck, s := r.loggedIn(t)
 	crumbsChat(t, r)
 	calls := 0
-	r.c.cfg.FileChatBudgetCard = func(context.Context, factoryd.Project, factoryd.Task) error {
+	r.c.cfg.FileChatBudgetCard = func(context.Context, kernel.Project, kernel.Task) error {
 		calls++
 		return errors.New("forgejo is down")
 	}
@@ -484,7 +485,7 @@ func TestChatStopIsFoundPastManyEvents(t *testing.T) {
 	r, _, _ := newChatRig(t)
 	task := stoppedChat(t, r)
 	for range 80 {
-		r.events.Record(t.Context(), factoryd.Event{Repository: "sf/code", TaskID: task.ID, Kind: factoryd.EventChatFunded, Actor: "sebastian", Via: factoryd.ViaChat})
+		r.events.Record(t.Context(), kernel.Event{Repository: "sf/code", TaskID: task.ID, Kind: factoryd.EventChatFunded, Actor: "sebastian", Via: factoryd.ViaChat})
 	}
 	s, err := r.c.chatStopOf(t.Context(), task)
 	if err != nil || !s.stopped {
@@ -500,7 +501,7 @@ func TestTheChatBudgetCardAddsMoneyToTheChat(t *testing.T) {
 	ck, s := r.loggedIn(t)
 	chat := stoppedChat(t, r)
 	q := factoryd.ChatBudgetQuestion(chat)
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-cb", Kind: "human", Status: "waiting-human",
+	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-cb", Kind: "human", Status: "waiting-human",
 		Source: factoryd.SourceChatBudget, Repository: "sf/code", IssueNumber: 61, Objective: q.Ask, BudgetEUR: chat.BudgetEUR}, Escalation: q.Ask, Question: &q})
 	var offers []any
 	for _, c := range q.Choices {
@@ -587,7 +588,7 @@ func TestTheChatBudgetCardShowsTheMoneyRow(t *testing.T) {
 	ck, _ := r.loggedIn(t)
 	chat := stoppedChat(t, r)
 	q := factoryd.ChatBudgetQuestion(chat)
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-cb", Kind: "human", Status: "waiting-human",
+	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-cb", Kind: "human", Status: "waiting-human",
 		Source: factoryd.SourceChatBudget, Parent: chat.ID, Repository: "sf/code", IssueNumber: 61, Objective: q.Ask, BudgetEUR: chat.BudgetEUR}, Escalation: q.Ask, Question: &q})
 	var offers []any
 	for _, c := range q.Choices {
@@ -621,7 +622,7 @@ func TestTheChatBudgetCardShowsTheMoneyRow(t *testing.T) {
 	}
 	// an agent card is a card the console shows, so only the readout's own
 	// guard answers it 404, as a button answers every 404
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-ag", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 62,
+	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-ag", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 62,
 		Objective: "Cache the board", BudgetEUR: 4}})
 	for _, tc := range []struct {
 		path string

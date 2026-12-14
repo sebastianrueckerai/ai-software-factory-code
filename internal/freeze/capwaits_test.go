@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -34,7 +35,7 @@ func capCards(t *testing.T, s *factoryd.PGStore) {
 	ctx := context.Background()
 	for id, status := range map[string]string{"m1": "waiting-human", "d1": "waiting-human", "a1": "waiting-human", "r1": "running",
 		"l1": "waiting-human", "w1": "running", "b1": "waiting-human", "x1": "done"} {
-		create(t, s, factoryd.Task{ID: id, Status: status, Track: "direct"})
+		create(t, s, kernel.Task{ID: id, Status: status, Track: "direct"})
 	}
 	open := func(id string, kind factoryd.CaseKind, key string) int64 {
 		c, opened, err := s.OpenCase(ctx, factoryd.Case{TaskID: id, Kind: kind, StateKey: key, Problem: "p"})

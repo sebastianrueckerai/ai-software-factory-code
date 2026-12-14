@@ -15,14 +15,15 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/fakemodel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // checkinTask seeds the card row the check-in's figures and digests read:
 // a direct agent card of the rig's project, coded for by its class.
-func checkinTask(t *testing.T, w *world) factoryd.Task {
+func checkinTask(t *testing.T, w *world) kernel.Task {
 	t.Helper()
-	return w.task(factoryd.Task{ID: "t1", Kind: "agent", Status: "running", Objective: "fix the leak",
+	return w.task(kernel.Task{ID: "t1", Kind: "agent", Status: "running", Objective: "fix the leak",
 		Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct",
 		RequiredCapabilities: []string{policy.ClassCoder}})
 }

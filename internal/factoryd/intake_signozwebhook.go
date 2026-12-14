@@ -169,7 +169,7 @@ type AlertBook interface {
 	// SetAskFace writes card t's objective and why line, merges facts into
 	// its live case caseID and stores face on its ask row, in one
 	// transaction.
-	SetAskFace(ctx context.Context, t Task, caseID int64, facts, face map[string]any) error
+	SetAskFace(ctx context.Context, t kernel.Task, caseID int64, facts, face map[string]any) error
 }
 
 // AlertIntake serves POST /webhooks/signoz, SigNoz's webhook channel
@@ -308,7 +308,7 @@ func (in *AlertIntake) replays(ctx context.Context, row Alert, a SigNozAlert) bo
 		return true
 	}
 	t, filed, err := in.Store.Task(ctx, row.TaskID)
-	return err == nil && filed && row.Detail["issue"] != nil && !Final(t.Status)
+	return err == nil && filed && row.Detail["issue"] != nil && !kernel.Final(t.Status)
 }
 
 // take judges alert a at now, the time of its delivery or of the pass that
@@ -358,12 +358,12 @@ func (in *AlertIntake) take(ctx context.Context, a SigNozAlert, now time.Time) e
 		}
 		// the card first: a failure here leaves the row unresolved, so the
 		// next delivery or the sweep walks the whole resolve again
-		if filed && t.Kind == "human" && !Final(t.Status) && row.Detail["event"] != true {
+		if filed && t.Kind == "human" && !kernel.Final(t.Status) && row.Detail["event"] != true {
 			if err := in.alertOnCard(ctx, t, p, clearedQuestion(row, a.EndsAt), map[string]any{"resolved_at": at}); err != nil {
 				return err
 			}
 		}
-		if filed && ok && t.IssueNumber != 0 && !(a.swept && Final(t.Status)) && row.Detail["event"] != true {
+		if filed && ok && t.IssueNumber != 0 && !(a.swept && kernel.Final(t.Status)) && row.Detail["event"] != true {
 			if _, err := in.Forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, t.IssueNumber, "Resolved at "+at); err != nil {
 				return err
 			}
@@ -412,7 +412,7 @@ func (in *AlertIntake) take(ctx context.Context, a SigNozAlert, now time.Time) e
 		}
 		return nil
 	}
-	if !Final(t.Status) {
+	if !kernel.Final(t.Status) {
 		// the card first, as a resolve's, whatever the row says: a resolve
 		// whose comment failed wrote the card and not the row
 		if t.Kind == "human" {
@@ -442,7 +442,7 @@ func (in *AlertIntake) take(ctx context.Context, a SigNozAlert, now time.Time) e
 // mid-reconcile, changes nothing. A fired alert's start is its alerts
 // row's, so a restart of factoryd neither fires it anew nor misses its
 // resolve.
-func (in *AlertIntake) FluxPass(ctx context.Context, p Project, now time.Time) {
+func (in *AlertIntake) FluxPass(ctx context.Context, p kernel.Project, now time.Time) {
 	for _, e := range p.Environments {
 		s, err := in.Flux.KustomizationState(ctx, e.Namespace, p.Name)
 		if err == nil {
@@ -455,7 +455,7 @@ func (in *AlertIntake) FluxPass(ctx context.Context, p Project, now time.Time) {
 }
 
 // flux is FluxPass on environment e, whose Kustomization name reads s.
-func (in *AlertIntake) flux(ctx context.Context, name string, e Environment, s kube.FluxState, now time.Time) error {
+func (in *AlertIntake) flux(ctx context.Context, name string, e kernel.Environment, s kube.FluxState, now time.Time) error {
 	fp := fluxPrefix + e.Namespace + "/" + name
 	in.mu.Lock()
 	defer in.mu.Unlock()
@@ -606,7 +606,7 @@ func (in *AlertIntake) CloseCleared(ctx context.Context) error {
 // answer or park, a comment on its issue by anyone but the bot, or the
 // noise label, a verdict that waits on the person's close. A card with no
 // issue has only its rows.
-func (in *AlertIntake) touched(ctx context.Context, t Task, repo Repo) (bool, error) {
+func (in *AlertIntake) touched(ctx context.Context, t kernel.Task, repo kernel.Repo) (bool, error) {
 	if touched, err := in.Store.TouchedByPerson(ctx, t.ID, in.Forgejo.BotUser); err != nil || touched || t.IssueNumber == 0 {
 		return touched, err
 	}
@@ -626,7 +626,7 @@ func (in *AlertIntake) closeCleared(ctx context.Context, row Alert, at string) e
 	if err != nil || !ok || t.Kind != "human" || !slices.Contains(humanCardWaits, t.Status) {
 		return err
 	}
-	var said Moments
+	var said kernel.Moments
 	words := at
 	if cleared, err := time.Parse(time.RFC3339, at); err == nil {
 		words = said.Say(cleared, resetLayout(cleared, time.Now()))
@@ -639,8 +639,8 @@ func (in *AlertIntake) closeCleared(ctx context.Context, row Alert, at string) e
 // is marked on the row, so a touched card is never read again. Its live
 // ask is withdrawn for sentence, which names the moments said, and its end
 // records reason and note (endCard).
-func (in *AlertIntake) closeQuiet(ctx context.Context, row Alert, t Task, sentence string, said Moments, reason, note string) error {
-	repo, err := SplitRepo(t.Repository)
+func (in *AlertIntake) closeQuiet(ctx context.Context, row Alert, t kernel.Task, sentence string, said kernel.Moments, reason, note string) error {
+	repo, err := kernel.SplitRepo(t.Repository)
 	if err != nil {
 		return err
 	}
@@ -660,7 +660,7 @@ func (in *AlertIntake) closeQuiet(ctx context.Context, row Alert, t Task, senten
 // recording why as the end's reason and the note as the issue's last
 // comment, the card storing the note's first sentence as why it closed. A
 // card that left waiting-human meanwhile stays as it is.
-func (in *AlertIntake) endCard(ctx context.Context, row Alert, t Task, reason, note string) error {
+func (in *AlertIntake) endCard(ctx context.Context, row Alert, t kernel.Task, reason, note string) error {
 	if err := in.Store.CloseClearedCard(ctx, row.ID, t.ID, closeBodyReason(note)); err != nil {
 		if errors.Is(err, kernel.ErrNotFound) {
 			return nil
@@ -987,7 +987,7 @@ func held(row Alert) bool {
 // files it once no window holds; a resolve before that judges it the
 // rollout's noise. An event (eventLabel) files at once: a Job that failed
 // during a rollout still failed.
-func (in *AlertIntake) fileUnlessHeld(ctx context.Context, a SigNozAlert, p Project, ns, at, name string) error {
+func (in *AlertIntake) fileUnlessHeld(ctx context.Context, a SigNozAlert, p kernel.Project, ns, at, name string) error {
 	if a.Labels[eventLabel] == "true" {
 		return in.file(ctx, a, p, ns, at, false)
 	}
@@ -1057,7 +1057,7 @@ func (in *AlertIntake) rolloutAt(ctx context.Context, at time.Time, name, ns str
 // task of the last one. A delivery that fails after the row is written is
 // accepted (ServeHTTP) and finished by the sweep, or a redelivery, under
 // the same task id (take).
-func (in *AlertIntake) file(ctx context.Context, a SigNozAlert, p Project, ns, at string, refiled bool) error {
+func (in *AlertIntake) file(ctx context.Context, a SigNozAlert, p kernel.Project, ns, at string, refiled bool) error {
 	row := alertRow(a, p, ns, at, refiled)
 	var err error
 	if row.ID, err = in.Store.InsertAlert(ctx, row); err != nil {
@@ -1070,7 +1070,7 @@ func (in *AlertIntake) file(ctx context.Context, a SigNozAlert, p Project, ns, a
 // an agent card takes it. A capacity alert goes to a human card even on a
 // project with agents: a coding agent can only raise a limit, the decision
 // needs evidence.
-func AlertHumanWhy(p Project, a SigNozAlert) string {
+func AlertHumanWhy(p kernel.Project, a SigNozAlert) string {
 	switch {
 	case p.Agents == policy.AgentsNone:
 		return "the project runs no agents"
@@ -1084,12 +1084,12 @@ func AlertHumanWhy(p Project, a SigNozAlert) string {
 
 // alertRow is the alerts row of a on project p, with the id of the task
 // it files.
-func alertRow(a SigNozAlert, p Project, ns, at string, refiled bool) Alert {
+func alertRow(a SigNozAlert, p kernel.Project, ns, at string, refiled bool) Alert {
 	link := ""
 	if safeLink(a.GeneratorURL) {
 		link = a.GeneratorURL
 	}
-	return Alert{Kind: AlertSigNoz, Source: textutil.OneLine(a.Labels["alertname"]), TaskID: NewTaskID(), Fingerprint: a.Fingerprint,
+	return Alert{Kind: AlertSigNoz, Source: textutil.OneLine(a.Labels["alertname"]), TaskID: kernel.NewTaskID(), Fingerprint: a.Fingerprint,
 		Detail: map[string]any{"project": p.Name, "namespace": ns, "repository": p.Repo().String(),
 			"starts_at": at, "link": link, "labels": a.Labels, "refiled": refiled, "event": a.Labels[eventLabel] == "true",
 			"summary": textutil.OneLine(cmp.Or(a.Annotations["summary"], a.Annotations["description"], a.Annotations["value"]))}}
@@ -1098,7 +1098,7 @@ func alertRow(a SigNozAlert, p Project, ns, at string, refiled bool) Alert {
 // fileTask files the issue and task of the alert a on project p whose row,
 // written first, names the task's id: a delivery that fails here leaves the
 // row, so the sweep or a redelivery files the same one task (take).
-func (in *AlertIntake) fileTask(ctx context.Context, a SigNozAlert, p Project, ns string, row Alert) error {
+func (in *AlertIntake) fileTask(ctx context.Context, a SigNozAlert, p kernel.Project, ns string, row Alert) error {
 	repo := p.Repo()
 	sha, err := in.Forgejo.DefaultBranchHeadSHA(ctx, repo.Owner, repo.Name, "")
 	if err != nil {
@@ -1117,7 +1117,7 @@ func (in *AlertIntake) fileTask(ctx context.Context, a SigNozAlert, p Project, n
 		body = "The alert fired while " + w + " rolled out and still fires " + rolloutSettle.String() + " after the rollouts settled.\n\n" + body
 	}
 	b.Body = body
-	t := Task{ID: row.TaskID, RiskClass: "standard", BudgetEUR: policy.CardBudget(in.Budget(), p.Budget, policy.TrackDirect, 0),
+	t := kernel.Task{ID: row.TaskID, RiskClass: "standard", BudgetEUR: policy.CardBudget(in.Budget(), p.Budget, policy.TrackDirect, 0),
 		Objective: IssueObjective(b.Title, body), SHA: sha, Source: SourceAlert,
 		// the reproduction runs against the tree that was live when the
 		// alert fired, even though main has moved on (roadmap 194)
@@ -1126,7 +1126,7 @@ func (in *AlertIntake) fileTask(ctx context.Context, a SigNozAlert, p Project, n
 		// first model call (roadmap 181, Stage 18 item 3.12)
 		AlertFingerprint: a.Fingerprint,
 		// factoryd files as the bot; the brief marks the text as telemetry
-		Author: in.Forgejo.BotUser, Moments: Moments{AlertStart(a)}}
+		Author: in.Forgejo.BotUser, Moments: kernel.Moments{AlertStart(a)}}
 	if why := AlertHumanWhy(p, a); why != "" {
 		q := AlertQuestion(a, p.Name, ns, why, body)
 		q.Ask, q.Why = sanitize.Outbound(q.Ask, in.hostsFor(p)), sanitize.Outbound(q.Why, in.hostsFor(p))
@@ -1172,7 +1172,7 @@ func (in *AlertIntake) reproBase(ctx context.Context, a SigNozAlert, ns, mainHea
 // hostsFor is Outbound's hosts argument for an alert on project p: the
 // policy's link_hosts, the Forgejo host and p's own environment hosts
 // (the same hosts (*runnerBase).untrusted allows an agent's posted text).
-func (in *AlertIntake) hostsFor(p Project) []string {
+func (in *AlertIntake) hostsFor(p kernel.Project) []string {
 	var hosts []string
 	if in.LinkHosts != nil {
 		hosts = append(hosts, in.LinkHosts()...)
@@ -1190,21 +1190,21 @@ func (in *AlertIntake) hostsFor(p Project) []string {
 
 // project is the project owning namespace ns: its factory/project label,
 // read once, naming an active project that lists ns.
-func (in *AlertIntake) project(ctx context.Context, ns string) (Project, bool, error) {
+func (in *AlertIntake) project(ctx context.Context, ns string) (kernel.Project, bool, error) {
 	if !dnsLabel.MatchString(ns) {
-		return Project{}, false, nil
+		return kernel.Project{}, false, nil
 	}
 	name, ok := in.projectOf[ns]
 	if !ok {
 		label, err := in.Namespaces.NamespaceLabel(ctx, ns, kube.ProjectLabel)
 		if errors.Is(err, kernel.ErrNotFound) {
-			return Project{}, false, nil
+			return kernel.Project{}, false, nil
 		}
 		if err != nil {
-			return Project{}, false, fmt.Errorf("namespace %s: %w", ns, err)
+			return kernel.Project{}, false, fmt.Errorf("namespace %s: %w", ns, err)
 		}
 		if label == "" {
-			return Project{}, false, nil
+			return kernel.Project{}, false, nil
 		}
 		if in.projectOf == nil {
 			in.projectOf = map[string]string{}
@@ -1213,7 +1213,7 @@ func (in *AlertIntake) project(ctx context.Context, ns string) (Project, bool, e
 	}
 	p, ok, err := in.Projects.Project(ctx, name)
 	if err != nil || !ok {
-		return Project{}, false, err
+		return kernel.Project{}, false, err
 	}
 	return p, p.Active() && slices.Contains(p.Namespaces, ns), nil
 }
@@ -1221,7 +1221,7 @@ func (in *AlertIntake) project(ctx context.Context, ns string) (Project, bool, e
 // healthSection is the Deployment of the alert's service as factoryd reads
 // it, for the filed card: "" without a reader, a service or a namespace of
 // the project.
-func (in *AlertIntake) healthSection(ctx context.Context, a SigNozAlert, p Project, ns string) string {
+func (in *AlertIntake) healthSection(ctx context.Context, a SigNozAlert, p kernel.Project, ns string) string {
 	dep := alertService(a.Labels)
 	if in.Health == nil || dep == "" || !slices.Contains(p.Namespaces, ns) {
 		return ""
@@ -1301,7 +1301,9 @@ func alertParts(a SigNozAlert) (name, on, source string) {
 }
 
 // AlertStart is when alert a started firing, as its issue's body names it.
-func AlertStart(a SigNozAlert) Moment { return Moment{At: a.StartsAt.UTC(), Layout: LayoutRFC3339} }
+func AlertStart(a SigNozAlert) kernel.Moment {
+	return kernel.Moment{At: a.StartsAt.UTC(), Layout: kernel.LayoutRFC3339}
+}
 
 // AlertIssue is the brief of the bug issue of alert a in namespace ns of
 // project: the alert's brief (alertBrief) and a body with the firing time,
@@ -1386,7 +1388,7 @@ func stamp(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 // and the case, and the ask's face stored again on them goes on its row,
 // in one write, so the card says whether its alert still fires. A card
 // with no live ask keeps its face.
-func (in *AlertIntake) alertOnCard(ctx context.Context, t Task, p Project, q HumanQuestion, facts map[string]any) error {
+func (in *AlertIntake) alertOnCard(ctx context.Context, t kernel.Task, p kernel.Project, q HumanQuestion, facts map[string]any) error {
 	c, err := in.Store.NewestAskCase(ctx, t.ID)
 	if err != nil || c.ID == 0 {
 		return err
@@ -1404,7 +1406,7 @@ func (in *AlertIntake) alertOnCard(ctx context.Context, t Task, p Project, q Hum
 // stands, with facts beside q's words: the card (Refaced), the facts its
 // case takes, and the face its ask row, asked, stores again on them, the
 // factory's own pick on the old facts dropped.
-func AlertOnCard(t Task, c Case, q HumanQuestion, facts, asked map[string]any) (Task, map[string]any, map[string]any) {
+func AlertOnCard(t kernel.Task, c Case, q HumanQuestion, facts, asked map[string]any) (kernel.Task, map[string]any, map[string]any) {
 	card, set := Refaced(t, q)
 	maps.Copy(set, facts)
 	c.Facts = maps.Clone(c.Facts)

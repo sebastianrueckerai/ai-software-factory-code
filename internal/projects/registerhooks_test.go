@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 func registerHookEvents(r *registerRig) []string {
@@ -104,7 +105,7 @@ func TestAHookThatDiffersIsMadeAgain(t *testing.T) {
 		!slices.Equal(slices.Sorted(slices.Values(hooks[0].Events)), slices.Sorted(slices.Values(old.Events))) || hooks[0].Config["url"] != r.reg.WebhookURL {
 		t.Fatalf("new secret: calls %v, hooks %+v, was %+v; want hook %d deleted and made again", registerHookCalls(r), hooks, old, old.ID)
 	}
-	if r.row(t).HookSecretHash != factoryd.HashToken("re-seeded") {
+	if r.row(t).HookSecretHash != kernel.HashToken("re-seeded") {
 		t.Error("the new hook secret's hash was not stored")
 	}
 }

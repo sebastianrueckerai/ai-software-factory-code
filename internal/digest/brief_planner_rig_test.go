@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -31,7 +32,7 @@ func briefNewPlanner(t *testing.T, docs map[string]string) *briefPlanner {
 	briefLabels(g, "plans")
 	briefDependencies(g)
 	g.fj.AddIssue("sf/plans", "alice", "Link shortener", "Build a link shortener.")
-	g.task(factoryd.Task{ID: briefPlanID, Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: "sf/plans", IssueNumber: 1,
+	g.task(kernel.Task{ID: briefPlanID, Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: "sf/plans", IssueNumber: 1,
 		Author: "alice", AuthorWriter: true, Priority: 2, RequiredCapabilities: []string{"planner"}, BudgetEUR: 2,
 		Objective: "Link shortener\n\nBuild a link shortener."})
 	g.lineOf(briefPlanID, g.at(0), "session_start", map[string]any{"session": "s-1", "model": "factory/small", "attempt": 1})
@@ -114,16 +115,16 @@ func briefWithBrief(b factoryd.BriefText) factoryd.Plan {
 
 // filePlanCard files the plan with its links-api card under brief b, as the planner's cards filing does: the findings
 // of a refusal, else the card the plan's first revision files.
-func (p *briefPlanner) filePlanCard(b factoryd.BriefText) (string, factoryd.Task) {
+func (p *briefPlanner) filePlanCard(b factoryd.BriefText) (string, kernel.Task) {
 	p.t.Helper()
 	return p.fileCard(briefWithBrief(b))
 }
 
-func (p *briefPlanner) fileCard(plan factoryd.Plan) (string, factoryd.Task) {
+func (p *briefPlanner) fileCard(plan factoryd.Plan) (string, kernel.Task) {
 	p.t.Helper()
 	res := p.file(plan)
 	if res.Revision == 0 {
-		return strings.Join(res.Findings, "\n"), factoryd.Task{}
+		return strings.Join(res.Findings, "\n"), kernel.Task{}
 	}
 	if res.Gate {
 		if _, _, err := p.pg.PutPlanConfirmation(p.t.Context(), briefPlanID, res.Revision, factoryd.PlanQuestion{Text: "Confirmation of the spec"}); err != nil {
@@ -150,7 +151,7 @@ func (p *briefPlanner) fileCard(plan factoryd.Plan) (string, factoryd.Task) {
 		}
 	}
 	p.t.Fatal("the plan filed no links-api card")
-	return "", factoryd.Task{}
+	return "", kernel.Task{}
 }
 
 // briefPlan is a plan of a foundation, two feature cards and an integration card.

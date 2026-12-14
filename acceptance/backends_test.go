@@ -190,7 +190,7 @@ func (o *stubObjects) Delete(_ context.Context, key string) error {
 // answers, so every activity runs its real code.
 type acceptanceStore struct {
 	mu     sync.Mutex
-	tasks  map[string]factoryd.Task
+	tasks  map[string]kernel.Task
 	alerts []factoryd.Alert
 	events []factoryd.IntakeEvent
 	// confirmedCloses are the factory_closed rows ConfirmFactoryClose marked, by task and issue.
@@ -204,10 +204,10 @@ type acceptanceStore struct {
 }
 
 func newAcceptanceStore() *acceptanceStore {
-	return &acceptanceStore{tasks: map[string]factoryd.Task{}, deps: map[string][]string{}, receipts: map[string]factoryd.MergeReceipt{}}
+	return &acceptanceStore{tasks: map[string]kernel.Task{}, deps: map[string][]string{}, receipts: map[string]factoryd.MergeReceipt{}}
 }
 
-func (s *acceptanceStore) CreateTask(_ context.Context, t factoryd.Task) error {
+func (s *acceptanceStore) CreateTask(_ context.Context, t kernel.Task) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if t.Kind == "" {
@@ -223,7 +223,7 @@ func (s *acceptanceStore) CreateTask(_ context.Context, t factoryd.Task) error {
 	return nil
 }
 
-func (s *acceptanceStore) Task(_ context.Context, id string) (factoryd.Task, bool, error) {
+func (s *acceptanceStore) Task(_ context.Context, id string) (kernel.Task, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t, ok := s.tasks[id]
@@ -253,7 +253,7 @@ func (s *acceptanceStore) transition(id string, from []string, to, reason string
 		return fmt.Errorf("task %s: %w (not in %v, cannot move to %s)", id, kernel.ErrNotFound, from, to)
 	}
 	t.Status = to
-	if factoryd.Final(to) {
+	if kernel.Final(to) {
 		now := time.Now()
 		t.FinishedAt, t.Gate, t.GateSince = &now, "", nil
 	}
@@ -320,10 +320,10 @@ func (s *acceptanceStore) SetQueueReason(_ context.Context, id, reason string, n
 	return nil
 }
 
-func (s *acceptanceStore) SlotHolders(context.Context) ([]factoryd.Task, error) {
+func (s *acceptanceStore) SlotHolders(context.Context) ([]kernel.Task, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var out []factoryd.Task
+	var out []kernel.Task
 	for _, t := range s.tasks {
 		if factoryd.HoldsSlot(t) {
 			out = append(out, t)
@@ -337,7 +337,7 @@ func (s *acceptanceStore) CountAdmitted(_ context.Context, repository string) (i
 	defer s.mu.Unlock()
 	n := 0
 	for _, t := range s.tasks {
-		if repository != "" && t.Repository != repository || t.Kind != "agent" || t.Unbound() {
+		if repository != "" && t.Repository != repository || t.Kind != "agent" || factoryd.IsUnbound(t) {
 			continue
 		}
 		if slices.Contains([]string{"running", "closing"}, t.Status) || (t.Status == "in-review" && t.Gate != factoryd.GateApproval) ||
@@ -352,20 +352,20 @@ func (s *acceptanceStore) SetResumeWait(context.Context, string, string, time.Ti
 	panic("unused")
 }
 
-func (s *acceptanceStore) ResumeWaiters(context.Context, string) ([]factoryd.Task, error) {
+func (s *acceptanceStore) ResumeWaiters(context.Context, string) ([]kernel.Task, error) {
 	return nil, nil
 }
 
-func (s *acceptanceStore) ListQueuedByRepository(_ context.Context, repository string) ([]factoryd.Task, error) {
+func (s *acceptanceStore) ListQueuedByRepository(_ context.Context, repository string) ([]kernel.Task, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var out []factoryd.Task
+	var out []kernel.Task
 	for _, t := range s.tasks {
-		if t.Repository == repository && t.Kind == "agent" && !t.Unbound() && t.Status == "queued" {
+		if t.Repository == repository && t.Kind == "agent" && !factoryd.IsUnbound(t) && t.Status == "queued" {
 			out = append(out, t)
 		}
 	}
-	slices.SortFunc(out, func(a, b factoryd.Task) int {
+	slices.SortFunc(out, func(a, b kernel.Task) int {
 		if !a.CreatedAt.Equal(b.CreatedAt) {
 			return a.CreatedAt.Compare(b.CreatedAt)
 		}
@@ -385,10 +385,10 @@ func (s *acceptanceStore) ListQueuedByRepository(_ context.Context, repository s
 	return out, nil
 }
 
-func (s *acceptanceStore) ListTasksByStatus(_ context.Context, status string) ([]factoryd.Task, error) {
+func (s *acceptanceStore) ListTasksByStatus(_ context.Context, status string) ([]kernel.Task, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var out []factoryd.Task
+	var out []kernel.Task
 	for _, t := range s.tasks {
 		if t.Status == status {
 			out = append(out, t)
@@ -397,16 +397,16 @@ func (s *acceptanceStore) ListTasksByStatus(_ context.Context, status string) ([
 	return out, nil
 }
 
-func (s *acceptanceStore) FreezeCards(_ context.Context, status string) ([]factoryd.Task, error) {
+func (s *acceptanceStore) FreezeCards(_ context.Context, status string) ([]kernel.Task, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var out []factoryd.Task
+	var out []kernel.Task
 	for _, t := range s.tasks {
 		if t.Source == factoryd.SourceFreezeCard && t.Status == status {
 			out = append(out, t)
 		}
 	}
-	slices.SortFunc(out, func(a, b factoryd.Task) int { return strings.Compare(a.ID, b.ID) })
+	slices.SortFunc(out, func(a, b kernel.Task) int { return strings.Compare(a.ID, b.ID) })
 	return out, nil
 }
 
@@ -439,7 +439,7 @@ func (s *acceptanceStore) TaskCallTotals(_ context.Context, _ string) (factoryd.
 	return factoryd.TaskCallTotals{}, nil
 }
 
-func (s *acceptanceStore) TaskByPR(_ context.Context, repository string, number int64) (factoryd.Task, bool, error) {
+func (s *acceptanceStore) TaskByPR(_ context.Context, repository string, number int64) (kernel.Task, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, t := range s.tasks {
@@ -447,22 +447,22 @@ func (s *acceptanceStore) TaskByPR(_ context.Context, repository string, number 
 			return t, true, nil
 		}
 	}
-	return factoryd.Task{}, false, nil
+	return kernel.Task{}, false, nil
 }
 
 // TasksByPR lists every card linked to number on repository, newest first,
 // as the SQL store does: a webhook on a factory pull request picks the
 // open card among them.
-func (s *acceptanceStore) TasksByPR(_ context.Context, repository string, number int64) ([]factoryd.Task, error) {
+func (s *acceptanceStore) TasksByPR(_ context.Context, repository string, number int64) ([]kernel.Task, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var cards []factoryd.Task
+	var cards []kernel.Task
 	for _, t := range s.tasks {
 		if t.Repository == repository && t.PRNumber == number && number != 0 {
 			cards = append(cards, t)
 		}
 	}
-	slices.SortFunc(cards, func(a, b factoryd.Task) int {
+	slices.SortFunc(cards, func(a, b kernel.Task) int {
 		if !a.CreatedAt.Equal(b.CreatedAt) {
 			return b.CreatedAt.Compare(a.CreatedAt)
 		}
@@ -474,16 +474,16 @@ func (s *acceptanceStore) TasksByPR(_ context.Context, repository string, number
 // TasksByRuling lists repository's cards citing design ruling ruling on
 // their Ships line, oldest first, whatever their status, as the SQL
 // store does: the review gate unions their stated clauses.
-func (s *acceptanceStore) TasksByRuling(_ context.Context, repository, ruling string) ([]factoryd.Task, error) {
+func (s *acceptanceStore) TasksByRuling(_ context.Context, repository, ruling string) ([]kernel.Task, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var cards []factoryd.Task
+	var cards []kernel.Task
 	for _, t := range s.tasks {
 		if t.Repository == repository && t.ShipsRuling == ruling {
 			cards = append(cards, t)
 		}
 	}
-	slices.SortFunc(cards, func(a, b factoryd.Task) int {
+	slices.SortFunc(cards, func(a, b kernel.Task) int {
 		if !a.CreatedAt.Equal(b.CreatedAt) {
 			return a.CreatedAt.Compare(b.CreatedAt)
 		}
@@ -502,17 +502,17 @@ func (s *acceptanceStore) IntakeRefusals(context.Context, string, int64) ([]fact
 
 // TaskByIssue mirrors PGStore.TaskByIssue: the live card first, the
 // newest one among the rest.
-func (s *acceptanceStore) TaskByIssue(_ context.Context, repository string, issueNumber int64) (factoryd.Task, bool, error) {
+func (s *acceptanceStore) TaskByIssue(_ context.Context, repository string, issueNumber int64) (kernel.Task, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var held []factoryd.Task
+	var held []kernel.Task
 	for _, t := range s.tasks {
 		if t.Repository == repository && t.IssueNumber == issueNumber && issueNumber != 0 {
 			held = append(held, t)
 		}
 	}
-	slices.SortFunc(held, func(a, b factoryd.Task) int {
-		if da, db := factoryd.Final(a.Status), factoryd.Final(b.Status); da != db {
+	slices.SortFunc(held, func(a, b kernel.Task) int {
+		if da, db := kernel.Final(a.Status), kernel.Final(b.Status); da != db {
 			if da {
 				return 1
 			}
@@ -521,7 +521,7 @@ func (s *acceptanceStore) TaskByIssue(_ context.Context, repository string, issu
 		return cmp.Or(b.CreatedAt.Compare(a.CreatedAt), strings.Compare(b.ID, a.ID))
 	})
 	if len(held) == 0 {
-		return factoryd.Task{}, false, nil
+		return kernel.Task{}, false, nil
 	}
 	return held[0], true, nil
 }
@@ -701,7 +701,7 @@ func (s *acceptanceStore) BoardTasks(context.Context, string) ([]factoryd.BoardT
 	return nil, nil
 }
 
-func (s *acceptanceStore) OpenPlans(context.Context, string) ([]factoryd.Task, error) {
+func (s *acceptanceStore) OpenPlans(context.Context, string) ([]kernel.Task, error) {
 	return nil, nil
 }
 
@@ -715,12 +715,12 @@ func (s *acceptanceStore) NewestCapReset(context.Context, string, string, time.T
 }
 
 // TaskEvents: the acceptance store keeps no event rows.
-func (s *acceptanceStore) TaskEvents(context.Context, string, int) ([]factoryd.Event, error) {
+func (s *acceptanceStore) TaskEvents(context.Context, string, int) ([]kernel.Event, error) {
 	return nil, nil
 }
 
 // TaskEventsOfKind: the acceptance store keeps no event rows.
-func (s *acceptanceStore) TaskEventsOfKind(context.Context, string, string, int) ([]factoryd.Event, error) {
+func (s *acceptanceStore) TaskEventsOfKind(context.Context, string, string, int) ([]kernel.Event, error) {
 	return nil, nil
 }
 
@@ -791,7 +791,7 @@ func (s *acceptanceStore) TakeLiveSession(context.Context, string, string, strin
 // recorded leaves no card.
 // StandingQuestion is repository's human card still waiting whose
 // objective holds marker, as PGStore.StandingQuestion reads it.
-func (s *acceptanceStore) StandingQuestion(ctx context.Context, repository, marker string) (factoryd.Task, bool, error) {
+func (s *acceptanceStore) StandingQuestion(ctx context.Context, repository, marker string) (kernel.Task, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, t := range s.tasks {
@@ -799,10 +799,10 @@ func (s *acceptanceStore) StandingQuestion(ctx context.Context, repository, mark
 			return t, true, nil
 		}
 	}
-	return factoryd.Task{}, false, nil
+	return kernel.Task{}, false, nil
 }
 
-func (s *acceptanceStore) CreateHumanCard(ctx context.Context, t factoryd.Task, ask factoryd.HumanAsk) (factoryd.Task, bool, error) {
+func (s *acceptanceStore) CreateHumanCard(ctx context.Context, t kernel.Task, ask factoryd.HumanAsk) (kernel.Task, bool, error) {
 	t.Kind, t.Status = "human", factoryd.HumanCardStatus(t.Source)
 	s.mu.Lock()
 	have, ok := s.tasks[t.ID]
@@ -811,7 +811,7 @@ func (s *acceptanceStore) CreateHumanCard(ctx context.Context, t factoryd.Task, 
 		return have, false, nil
 	}
 	if _, err := s.Record(ctx, ask.Event(t)); err != nil {
-		return factoryd.Task{}, false, err
+		return kernel.Task{}, false, err
 	}
 	if ok {
 		s.mu.Lock()
@@ -827,13 +827,13 @@ func (s *acceptanceStore) SwitchToPlan(context.Context, string, []string) (bool,
 	return false, nil
 }
 
-func (s *acceptanceStore) ProjectByRepository(context.Context, string) (factoryd.Project, bool, error) {
-	return factoryd.Project{}, false, nil
+func (s *acceptanceStore) ProjectByRepository(context.Context, string) (kernel.Project, bool, error) {
+	return kernel.Project{}, false, nil
 }
 
 // SetTaskUsage keeps the console's raises and the proof lines, as the
 // store does.
-func (s *acceptanceStore) SetTaskUsage(_ context.Context, id string, u factoryd.TaskUsage) error {
+func (s *acceptanceStore) SetTaskUsage(_ context.Context, id string, u kernel.TaskUsage) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t := s.tasks[id]
@@ -847,7 +847,7 @@ func (s *acceptanceStore) ResetTaskUsage(_ context.Context, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t := s.tasks[id]
-	t.Usage = factoryd.TaskUsage{}
+	t.Usage = kernel.TaskUsage{}
 	s.tasks[id] = t
 	return nil
 }
@@ -937,7 +937,7 @@ func (s *acceptanceStore) ParkImage(context.Context, factoryd.ImagePark, bool) (
 	panic("unused")
 }
 
-func (s *acceptanceStore) OpenToolCard(context.Context, string, string) (factoryd.Task, bool, error) {
+func (s *acceptanceStore) OpenToolCard(context.Context, string, string) (kernel.Task, bool, error) {
 	panic("unused")
 }
 
@@ -1006,7 +1006,7 @@ func (s *acceptanceStore) SetGate(_ context.Context, id, gate string, since time
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t, ok := s.tasks[id]
-	if !ok || factoryd.Final(t.Status) {
+	if !ok || kernel.Final(t.Status) {
 		return nil
 	}
 	t.Gate, t.GateSince = gate, &since
@@ -1069,7 +1069,7 @@ func (s *acceptanceStore) MergeAlertDetail(_ context.Context, id int64, detail m
 	return nil
 }
 
-func (s *acceptanceStore) SetAskFace(_ context.Context, t factoryd.Task, _ int64, _, _ map[string]any) error {
+func (s *acceptanceStore) SetAskFace(_ context.Context, t kernel.Task, _ int64, _, _ map[string]any) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	cur, ok := s.tasks[t.ID]
@@ -1149,7 +1149,7 @@ func (s *acceptanceStore) ScreeningLetRun(_ context.Context, taskID string) (boo
 	}), nil
 }
 
-func (s *acceptanceStore) OpenReportTask(_ context.Context, t factoryd.Task) (factoryd.Task, error) {
+func (s *acceptanceStore) OpenReportTask(_ context.Context, t kernel.Task) (kernel.Task, error) {
 	have, ok, _ := s.ReportOf(context.Background(), t.Parent, t.Source)
 	if ok {
 		return have, nil
@@ -1157,10 +1157,10 @@ func (s *acceptanceStore) OpenReportTask(_ context.Context, t factoryd.Task) (fa
 	return t, s.CreateTask(context.Background(), t)
 }
 
-func (s *acceptanceStore) TasksByParent(_ context.Context, id string) ([]factoryd.Task, error) {
+func (s *acceptanceStore) TasksByParent(_ context.Context, id string) ([]kernel.Task, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var out []factoryd.Task
+	var out []kernel.Task
 	for _, t := range s.tasks {
 		if t.Parent == id {
 			out = append(out, t)
@@ -1169,7 +1169,7 @@ func (s *acceptanceStore) TasksByParent(_ context.Context, id string) ([]factory
 	return out, nil
 }
 
-func (s *acceptanceStore) ReportOf(_ context.Context, parent, source string) (factoryd.Task, bool, error) {
+func (s *acceptanceStore) ReportOf(_ context.Context, parent, source string) (kernel.Task, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, t := range s.tasks {
@@ -1177,15 +1177,15 @@ func (s *acceptanceStore) ReportOf(_ context.Context, parent, source string) (fa
 			return t, true, nil
 		}
 	}
-	return factoryd.Task{}, false, nil
+	return kernel.Task{}, false, nil
 }
 
-func (s *acceptanceStore) PlanCards(context.Context, string) ([]factoryd.Task, error) {
+func (s *acceptanceStore) PlanCards(context.Context, string) ([]kernel.Task, error) {
 	return nil, nil
 }
 
-func (s *acceptanceStore) PlanDelivered(context.Context, string) (bool, factoryd.Task, error) {
-	return true, factoryd.Task{}, nil
+func (s *acceptanceStore) PlanDelivered(context.Context, string) (bool, kernel.Task, error) {
+	return true, kernel.Task{}, nil
 }
 
 func (s *acceptanceStore) OpenGroups(context.Context) (map[string][]factoryd.Group, error) {
@@ -1224,7 +1224,7 @@ func (s *acceptanceStore) PutReleaseHold(context.Context, string, time.Time, tim
 	return true, nil
 }
 
-func (s *acceptanceStore) SetDeployNow(context.Context, string, string, time.Time, factoryd.Event) error {
+func (s *acceptanceStore) SetDeployNow(context.Context, string, string, time.Time, kernel.Event) error {
 	return nil
 }
 
@@ -1232,7 +1232,7 @@ func (s *acceptanceStore) ClearDeployNow(context.Context, string, string) error 
 	return nil
 }
 
-func (s *acceptanceStore) EndReleaseHold(context.Context, string, factoryd.Event) error {
+func (s *acceptanceStore) EndReleaseHold(context.Context, string, kernel.Event) error {
 	return nil
 }
 
@@ -1240,7 +1240,7 @@ func (s *acceptanceStore) ClearToldHeld(context.Context, string, string) error {
 	return nil
 }
 
-func (s *acceptanceStore) FixesMergedSince(context.Context, string, time.Time) ([]factoryd.Task, error) {
+func (s *acceptanceStore) FixesMergedSince(context.Context, string, time.Time) ([]kernel.Task, error) {
 	return nil, nil
 }
 
@@ -1248,7 +1248,7 @@ func (s *acceptanceStore) SetTaskPlanRevision(context.Context, string, int) erro
 	return nil
 }
 
-func (s *acceptanceStore) UpdatePlanCardBrief(context.Context, string, factoryd.Task) error {
+func (s *acceptanceStore) UpdatePlanCardBrief(context.Context, string, kernel.Task) error {
 	return nil
 }
 
@@ -1342,11 +1342,11 @@ func (s *acceptanceStore) Dependents(ctx context.Context, id string) ([]factoryd
 	return out, nil
 }
 
-func (s *acceptanceStore) ReplaceCard(context.Context, string, string, factoryd.Task) (bool, error) {
+func (s *acceptanceStore) ReplaceCard(context.Context, string, string, kernel.Task) (bool, error) {
 	return false, nil
 }
 
-func (s *acceptanceStore) CreateSuccessor(ctx context.Context, id string, t factoryd.Task) error {
+func (s *acceptanceStore) CreateSuccessor(ctx context.Context, id string, t kernel.Task) error {
 	if err := s.CreateTask(ctx, t); err != nil {
 		return err
 	}
@@ -1377,7 +1377,7 @@ func (s *acceptanceStore) MoveDependents(_ context.Context, from, to string) ([]
 	return moved, nil
 }
 
-func (s *acceptanceStore) FundCard(_ context.Context, id string, eur, ceiling float64, _ factoryd.Event) (float64, float64, error) {
+func (s *acceptanceStore) FundCard(_ context.Context, id string, eur, ceiling float64, _ kernel.Event) (float64, float64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t, ok := s.tasks[id]
@@ -1557,7 +1557,7 @@ func (s *acceptanceStore) PastReverts(context.Context, string) ([]string, error)
 	return nil, nil
 }
 
-func (s *acceptanceStore) CreatePlanCard(_ context.Context, t factoryd.Task) (factoryd.Task, error) {
+func (s *acceptanceStore) CreatePlanCard(_ context.Context, t kernel.Task) (kernel.Task, error) {
 	return t, s.CreateTask(context.Background(), t)
 }
 
@@ -1650,13 +1650,13 @@ func (s *acceptanceStore) MonthSpend(context.Context, time.Time) (factoryd.Month
 	return factoryd.MonthSpend{}, nil
 }
 
-func (s *acceptanceStore) Record(_ context.Context, e factoryd.Event) (int64, error) {
+func (s *acceptanceStore) Record(_ context.Context, e kernel.Event) (int64, error) {
 	return s.InsertIntakeEvent(context.Background(), factoryd.IntakeEvent{TaskID: e.TaskID, Kind: e.Kind, Author: e.Actor, CreatedAt: time.Now()})
 }
 
 // read-back helpers the acceptance assertions use
 
-func (s *acceptanceStore) taskByID(id string) (factoryd.Task, bool) {
+func (s *acceptanceStore) taskByID(id string) (kernel.Task, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t, ok := s.tasks[id]
@@ -1698,12 +1698,12 @@ func (s *acceptanceStore) PlatformDeaths(context.Context, time.Time) ([]kube.Pod
 
 func (s *acceptanceStore) CountQueue(context.Context, string) (int, error) { return 0, nil }
 
-func (*acceptanceStore) PassedOver(context.Context, factoryd.Task, time.Time) (int64, error) {
+func (*acceptanceStore) PassedOver(context.Context, kernel.Task, time.Time) (int64, error) {
 	return 0, nil
 }
 
 // The holds: no acceptance run holds a card.
-func (s *acceptanceStore) SetCardHold(context.Context, string, factoryd.CardHold) (bool, error) {
+func (s *acceptanceStore) SetCardHold(context.Context, string, kernel.CardHold) (bool, error) {
 	return false, nil
 }
 
@@ -1711,7 +1711,7 @@ func (s *acceptanceStore) EndCardHold(context.Context, string, string) (bool, er
 	return false, nil
 }
 
-func (s *acceptanceStore) HeldOn(context.Context, string) ([]factoryd.Task, error) {
+func (s *acceptanceStore) HeldOn(context.Context, string) ([]kernel.Task, error) {
 	return nil, nil
 }
 
@@ -1726,7 +1726,7 @@ func (s *acceptanceStore) RearmCaseSteps(context.Context, []int64, time.Time) ([
 	return nil, nil
 }
 
-func (s *acceptanceStore) ProviderOutageCards(context.Context) ([]factoryd.Task, error) {
+func (s *acceptanceStore) ProviderOutageCards(context.Context) ([]kernel.Task, error) {
 	return nil, nil
 }
 
@@ -1754,8 +1754,8 @@ func (s *acceptanceStore) EndCaseStep(context.Context, factoryd.CaseStep) error 
 	return nil
 }
 
-func (s *acceptanceStore) EnsureChatTask(context.Context, string, string, float64, time.Time) (factoryd.Task, error) {
-	return factoryd.Task{}, nil
+func (s *acceptanceStore) EnsureChatTask(context.Context, string, string, float64, time.Time) (kernel.Task, error) {
+	return kernel.Task{}, nil
 }
 
 func (s *acceptanceStore) ToHuman(context.Context, int64) error { return nil }
@@ -1784,7 +1784,7 @@ func (s *acceptanceStore) ExpireSteps(context.Context, time.Time) ([]factoryd.Ca
 	return nil, nil
 }
 
-func (s *acceptanceStore) MonitorEvents(context.Context, int64, []string, int) ([]factoryd.Event, error) {
+func (s *acceptanceStore) MonitorEvents(context.Context, int64, []string, int) ([]kernel.Event, error) {
 	return nil, nil
 }
 

@@ -12,6 +12,7 @@ import (
 	"go.temporal.io/sdk/worker"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -40,7 +41,7 @@ func flagFlags(t *testing.T, g *digestWorld, want ...factoryd.DigestFlag) {
 // A review or an audit that failed for want of a model leaves its did-not-run row through
 // the workflow's activity; the digest flags each, and a later row that ran clears its stage.
 func TestTheNotRunActivitysRowFlagsTheInReviewCard(t *testing.T) {
-	g := newDigest(t, 40, func(c *factoryd.Task) { c.Status, c.Gate = "in-review", factoryd.GateChecks })
+	g := newDigest(t, 40, func(c *kernel.Task) { c.Status, c.Gate = "in-review", factoryd.GateChecks })
 	g.event(10, factoryd.EventSessionPushed, factoryd.FactoryDecider, map[string]any{"session": "s-1", "attempt": 1})
 	flagNotRun(g, policy.StageReview, 1, "litellm down")
 	flagFlags(t, g, factoryd.DigestFlag{Name: "review_refused_not_run", Detail: "review: litellm down"})
@@ -58,7 +59,7 @@ func TestTheNotRunActivitysRowFlagsTheInReviewCard(t *testing.T) {
 // when they did not run. A later row that ran clears its stage's, a push clears both, and a card
 // out of review carries neither.
 func TestReviewRefusedNotRunReadsBothRows(t *testing.T) {
-	g := newDigest(t, 60, func(c *factoryd.Task) { c.Status, c.Gate = "in-review", factoryd.GateChecks })
+	g := newDigest(t, 60, func(c *kernel.Task) { c.Status, c.Gate = "in-review", factoryd.GateChecks })
 	g.event(10, factoryd.EventSessionPushed, factoryd.FactoryDecider, map[string]any{"session": "s-1", "attempt": 1})
 	g.event(20, factoryd.EventModelReview, factoryd.FactoryDecider, map[string]any{"commit": "c1", "round": 1, "verdict": "", "reviewed": false,
 		"reason": "model review not run: the gateway refused the call"})
@@ -88,23 +89,23 @@ func TestReviewRefusedNotRunReadsBothRows(t *testing.T) {
 func TestNoFlagInsideTheBound(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
-		change func(*factoryd.Task)
+		change func(*kernel.Task)
 		seed   func(g *digestWorld)
 		now    int
 	}{
-		{"queued 1 h of 2 h", func(c *factoryd.Task) { c.Status = "queued" }, func(g *digestWorld) {
+		{"queued 1 h of 2 h", func(c *kernel.Task) { c.Status = "queued" }, func(g *digestWorld) {
 			since := g.at(60)
 			flagQueue(g, cardID, "waits on #7", &since, nil, nil)
 		}, 120},
-		{"queued 1 h 59 m of 2 h", func(c *factoryd.Task) { c.Status = "queued" }, func(g *digestWorld) {
+		{"queued 1 h 59 m of 2 h", func(c *kernel.Task) { c.Status = "queued" }, func(g *digestWorld) {
 			since := g.at(60)
 			flagQueue(g, cardID, "waits on #7", &since, nil, nil)
 		}, 179},
 		{"a run quiet 20 m of 30 m", nil, func(g *digestWorld) {
 			g.line(40, "session_start", map[string]any{"session": "s-1", "model": "factory/small", "attempt": 1})
 		}, 60},
-		{"a dependency wait of 47 h of 48 h", func(c *factoryd.Task) { c.Status = "waiting-deps" }, nil, 47 * 60},
-		{"a gate of 5 h of 6 h", func(c *factoryd.Task) { c.Status, c.Gate = "in-review", factoryd.GateChecks }, nil, 5 * 60},
+		{"a dependency wait of 47 h of 48 h", func(c *kernel.Task) { c.Status = "waiting-deps" }, nil, 47 * 60},
+		{"a gate of 5 h of 6 h", func(c *kernel.Task) { c.Status, c.Gate = "in-review", factoryd.GateChecks }, nil, 5 * 60},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g := newDigest(t, tc.now, tc.change)

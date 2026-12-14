@@ -9,6 +9,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -125,7 +126,7 @@ func depsKeys[K comparable, V any](m map[K]V) func(func(K) bool) {
 func TestRetryReplacesAFailedCardOutsideAPlanOnce(t *testing.T) {
 	const objective = "Fix the redirect loop\n\nThe redirect loops."
 	ctx := context.Background()
-	w := retryWorld(t, func(c *factoryd.Task) {
+	w := retryWorld(t, func(c *kernel.Task) {
 		if c.ID == "t-a" || c.ID == "t-b" {
 			c.Source, c.Parent, c.PlanKey = "webhook", "", ""
 		}
@@ -224,7 +225,7 @@ func TestRetryOfAPlanCardsSuccessorKeepsTheKey(t *testing.T) {
 		t.Fatalf("B depends on %+v, want the replacement %s", d, n.ID)
 	}
 	waits, err := factoryd.PlanWaits(ctx, w.pg, "t-plan")
-	if i := slices.IndexFunc(waits, func(c factoryd.Task) bool { return c.PlanKey == "links-api" }); err != nil || i < 0 || waits[i].ID != n.ID {
+	if i := slices.IndexFunc(waits, func(c kernel.Task) bool { return c.PlanKey == "links-api" }); err != nil || i < 0 || waits[i].ID != n.ID {
 		t.Fatalf("the plan's waits %+v, %v; want key links-api read as the replacement %s", waits, err, n.ID)
 	}
 }

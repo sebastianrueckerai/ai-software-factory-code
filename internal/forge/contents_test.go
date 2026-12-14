@@ -207,7 +207,7 @@ func TestCreateFilesStartsTheBranchOfAnEmptyRepository(t *testing.T) {
 	f.AddRepo("sf/empty", nil)
 	f.Grant("sf/empty", f.BotUser, "write")
 	f.AddToken("seed-tok", f.BotUser)
-	repo := factoryd.Repo{Owner: "sf", Name: "empty"}
+	repo := kernel.Repo{Owner: "sf", Name: "empty"}
 	if len(f.Branches("sf/empty")) != 0 {
 		t.Fatal("the repository is not empty")
 	}
@@ -241,7 +241,7 @@ func TestCreateFilesRefusesAFileThatExists(t *testing.T) {
 	f, c := newForge(t)
 	newRepo(t, f, "sf/r", map[string]string{"a": "1"})
 	f.AddToken("seed-tok", f.BotUser)
-	_, err := c.CreateFiles(t.Context(), "seed-tok", factoryd.Repo{Owner: "sf", Name: "r"}, "main", factoryd.Attribution{}, "s", map[string][]byte{"a": []byte("2")})
+	_, err := c.CreateFiles(t.Context(), "seed-tok", kernel.Repo{Owner: "sf", Name: "r"}, "main", factoryd.Attribution{}, "s", map[string][]byte{"a": []byte("2")})
 	if !errors.Is(err, kube.ErrRefused) {
 		t.Errorf("err = %v, want ErrRefused", err)
 	}

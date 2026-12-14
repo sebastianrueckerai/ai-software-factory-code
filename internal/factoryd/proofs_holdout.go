@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -176,7 +177,7 @@ type holdoutProposal struct {
 // rows land proposed. The zone shows what landed; the human's only clicks
 // are okay and drop. A failure leaves the round empty, the confirmation
 // question stands on its own, and the timeline names why.
-func (r *proofs) askHoldouts(ctx context.Context, t Task, revision int, p Plan) error {
+func (r *proofs) askHoldouts(ctx context.Context, t kernel.Task, revision int, p Plan) error {
 	defer beatUntilDone(ctx, "holdouts")()
 	rows, err := r.store.PlanProofs(ctx, t.ID)
 	if err != nil {
@@ -223,7 +224,7 @@ func (r *proofs) askHoldouts(ctx context.Context, t Task, revision int, p Plan) 
 // proposed row of origin hold-out, its texts whole. Ids off the charset are dropped, as is a claim holding a
 // question mark, an ask rather than a claim; an id a plan criterion or an
 // earlier row holds gains _h.
-func (r *proofs) proposeHoldouts(ctx context.Context, t Task, revision int, p Plan, alias string, reverts []string) ([]PlanProof, error) {
+func (r *proofs) proposeHoldouts(ctx context.Context, t kernel.Task, revision int, p Plan, alias string, reverts []string) ([]PlanProof, error) {
 	spec := p.Spec
 	if spec == nil {
 		spec = &Spec{}

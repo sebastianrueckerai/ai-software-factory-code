@@ -11,13 +11,14 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // briefWorld files linkPlan with one question, answered as recommended,
 // through the plan's confirmation, and ends its foundation card with a
 // summary of its agent's.
-func briefWorld(t *testing.T) (*world, map[string]factoryd.Task) {
+func briefWorld(t *testing.T) (*world, map[string]kernel.Task) {
 	t.Helper()
 	w := partsWorld(t)
 	p := linkPlan()
@@ -97,7 +98,7 @@ func TestCardBriefOfAPlanChild(t *testing.T) {
 // 400 for a body that names none.
 func TestCardBriefHandlerAnswersTheAgentText(t *testing.T) {
 	w := partsWorld(t)
-	w.create(factoryd.Task{ID: "t-h", Kind: "agent", Track: policy.TrackDirect, Repository: repo, IssueNumber: 9, Objective: "Tidy the docs\n\nTidy them.", Why: "They drift."})
+	w.create(kernel.Task{ID: "t-h", Kind: "agent", Track: policy.TrackDirect, Repository: repo, IssueNumber: 9, Objective: "Tidy the docs\n\nTidy them.", Why: "They drift."})
 	h := factoryd.CardBriefHandler(w.pg)
 	for body, want := range map[string]struct {
 		status int

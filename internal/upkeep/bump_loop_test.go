@@ -12,6 +12,7 @@ import (
 	"go.temporal.io/sdk/testsuite"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -117,7 +118,7 @@ func (l *bumpLoopRig) readCard(ctx context.Context, id string) (factoryd.BumpCar
 	if len(steps) > 0 {
 		step = steps[min(n, len(steps)-1)]
 	}
-	if !factoryd.Final(step.status) && l.closedByFactory(id) {
+	if !kernel.Final(step.status) && l.closedByFactory(id) {
 		step.status = "closed"
 	}
 	if err := bumpSetCardErr(ctx, l.bumpRig, id, step.status, step.spent); err != nil {

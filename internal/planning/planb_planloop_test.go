@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -308,7 +309,7 @@ func TestReportSessionRefusesAnOpeningTheBudgetCannotPay(t *testing.T) {
 		w.runner = r
 	}
 	ctx := context.Background()
-	w.create(factoryd.Task{ID: "t-plan", Kind: "agent", Track: policy.TrackPlan, Source: factoryd.SourceWebhook,
+	w.create(kernel.Task{ID: "t-plan", Kind: "agent", Track: policy.TrackPlan, Source: factoryd.SourceWebhook,
 		Repository: repo, IssueNumber: 1, Status: "queued", BudgetEUR: 2, SpentEUR: 1.9, Process: "spec"})
 	if err := w.objects.Put(ctx, "sessions/t-plan/timeline.jsonl", []byte("")); err != nil {
 		t.Fatal(err)

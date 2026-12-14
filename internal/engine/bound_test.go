@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -17,8 +18,8 @@ import (
 // start as their own heal.
 func TestTheWorkBoundHoldsAQueuedCardsStart(t *testing.T) {
 	ctx := context.Background()
-	card := func(id, status string, at time.Time, issue int64) factoryd.Task {
-		return factoryd.Task{ID: id, Kind: "agent", Track: "direct", Repository: repo,
+	card := func(id, status string, at time.Time, issue int64) kernel.Task {
+		return kernel.Task{ID: id, Kind: "agent", Track: "direct", Repository: repo,
 			Status: status, CreatedAt: at, IssueNumber: issue}
 	}
 	base := time.Now()

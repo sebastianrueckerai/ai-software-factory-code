@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // A card whose merge approval pends speaks for itself in Needs you, and the four-column view
@@ -21,7 +22,7 @@ import (
 // the same way.
 func TestMergeApprovalYieldsTheCardInNeedsYou(t *testing.T) {
 	r := newRig(t)
-	r.tasks.set("", factoryd.Task{ID: "t-m", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 7, PRNumber: 9})
+	r.tasks.set("", kernel.Task{ID: "t-m", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 7, PRNumber: 9})
 	ck, _ := r.loggedIn(t)
 	body := r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck).Body.String()
 	if strings.Contains(col(t, body, "In progress"), `data-card="t-m"`) {
@@ -38,7 +39,7 @@ func TestMergeApprovalYieldsTheCardInNeedsYou(t *testing.T) {
 func TestAHeldHumanCardWaitsInProgressUntilItsFace(t *testing.T) {
 	r := newRig(t)
 	withLinkshort(r)
-	r.tasks.set("", factoryd.Task{ID: "t-h", Kind: "human", Status: "waiting-agent", Repository: "linkshort/linkshort", Source: factoryd.SourceChainStall,
+	r.tasks.set("", kernel.Task{ID: "t-h", Kind: "human", Status: "waiting-agent", Repository: "linkshort/linkshort", Source: factoryd.SourceChainStall,
 		Objective: "The chain is pending. Re-run it?"})
 	r.openCases = map[string][]factoryd.Case{"t-h": {{ID: 51, TaskID: "t-h", Repository: "linkshort/linkshort", Kind: factoryd.CaseHumanCard,
 		Status: factoryd.CaseOpen, OwnerRung: 2, Problem: "The chain is pending. Re-run it?"}}}
@@ -66,7 +67,7 @@ func TestAHeldHumanCardWaitsInProgressUntilItsFace(t *testing.T) {
 			t.Fatalf("the status line lacks %q while the case climbs", want)
 		}
 	}
-	r.tasks.set("", factoryd.Task{ID: "t-h", Kind: "human", Status: "waiting-human", Repository: "linkshort/linkshort", Source: factoryd.SourceChainStall,
+	r.tasks.set("", kernel.Task{ID: "t-h", Kind: "human", Status: "waiting-human", Repository: "linkshort/linkshort", Source: factoryd.SourceChainStall,
 		IssueNumber: 33, Objective: "The chain is pending. Re-run it?"})
 	r.openCases["t-h"][0].Status = factoryd.CaseAtHuman
 	body = board()
@@ -86,7 +87,7 @@ func TestMergeDrawerRendersTheAskAndItsActions(t *testing.T) {
 	ap := factoryd.ApprovalRequest{ID: 6, Kind: factoryd.ApprovalMerge, TaskID: "t-red", Project: "sf/code", PRNumber: 10, Status: "pending",
 		Spec: json.RawMessage(`{"risk_class":"normal","red_checks":true,"why_human":["checks round 1 failed","review round 2 said the same"]}`)}
 	r.approvals.rows = append(r.approvals.rows, ap)
-	r.tasks.set("", factoryd.Task{ID: "t-red", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 8, PRNumber: 10})
+	r.tasks.set("", kernel.Task{ID: "t-red", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 8, PRNumber: 10})
 	k, err := factoryd.RequestCase(ap)
 	if err != nil {
 		t.Fatal(err)
@@ -139,8 +140,8 @@ func TestDrawerShowsTheOpenedProofBesideTheRepositorysVersion(t *testing.T) {
 				{Key: "integration", Role: factoryd.RoleIntegration, Title: "Integration"},
 			}})
 			r.tasks.set("",
-				factoryd.Task{ID: "t-plan", Kind: "agent", Status: "done", Process: "spec", Objective: "Opening hours", Repository: "sf/code", IssueNumber: 3},
-				factoryd.Task{ID: "t-int", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 12, Parent: "t-plan",
+				kernel.Task{ID: "t-plan", Kind: "agent", Status: "done", Process: "spec", Objective: "Opening hours", Repository: "sf/code", IssueNumber: 3},
+				kernel.Task{ID: "t-int", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 12, Parent: "t-plan",
 					Source: factoryd.SourcePlan, PlanKey: map[bool]string{true: "hours", false: "integration"}[tc.name == "a feature card"], PlanRevision: 1, PRNumber: 14})
 			r.tasks.plans = map[string][]factoryd.PlanRevision{"t-plan": {{TaskID: "t-plan", Revision: 1, Plan: plan, SHA256: "sha-1"}}}
 			r.tasks.proofs = map[string][]factoryd.PlanProof{"t-plan": {
@@ -182,14 +183,14 @@ func TestDrawerShowsTheOpenedProofBesideTheRepositorysVersion(t *testing.T) {
 func TestDrawerPillReadsTheState(t *testing.T) {
 	r := newRig(t)
 	r.tasks.set("",
-		factoryd.Task{ID: "t-merged", Kind: "agent", Status: "merged", Repository: "sf/code", IssueNumber: 7, PRNumber: 9},
-		factoryd.Task{ID: "t-done", Kind: "agent", Status: "done", Repository: "sf/code", IssueNumber: 8, PRNumber: 10},
-		factoryd.Task{ID: "t-closed", Kind: "agent", Status: "closed", Repository: "sf/code", IssueNumber: 11, ClosingReason: "closed by sebastian: Superseded."},
-		factoryd.Task{ID: "t-forge", Kind: "agent", Status: "closed", Repository: "sf/code", IssueNumber: 13, ClosingReason: "closed in Forgejo by alice"},
-		factoryd.Task{ID: "t-cleared", Kind: "human", Status: "closed", Repository: "sf/code", IssueNumber: 14, ClosingReason: "The alert cleared at 2026-11-19T22:35:56Z."},
-		factoryd.Task{ID: "t-replan", Kind: "agent", Status: "closed", Repository: "sf/code", IssueNumber: 15, ClosingReason: "stopped for the replan of the plan"},
-		factoryd.Task{ID: "t-down", Kind: "agent", Status: "closed", Repository: "sf/code", IssueNumber: 16, ClosingReason: "closedown of the service"},
-		factoryd.Task{ID: "t-shut", Kind: "agent", Status: "closed", Repository: "sf/code", IssueNumber: 12})
+		kernel.Task{ID: "t-merged", Kind: "agent", Status: "merged", Repository: "sf/code", IssueNumber: 7, PRNumber: 9},
+		kernel.Task{ID: "t-done", Kind: "agent", Status: "done", Repository: "sf/code", IssueNumber: 8, PRNumber: 10},
+		kernel.Task{ID: "t-closed", Kind: "agent", Status: "closed", Repository: "sf/code", IssueNumber: 11, ClosingReason: "closed by sebastian: Superseded."},
+		kernel.Task{ID: "t-forge", Kind: "agent", Status: "closed", Repository: "sf/code", IssueNumber: 13, ClosingReason: "closed in Forgejo by alice"},
+		kernel.Task{ID: "t-cleared", Kind: "human", Status: "closed", Repository: "sf/code", IssueNumber: 14, ClosingReason: "The alert cleared at 2026-11-19T22:35:56Z."},
+		kernel.Task{ID: "t-replan", Kind: "agent", Status: "closed", Repository: "sf/code", IssueNumber: 15, ClosingReason: "stopped for the replan of the plan"},
+		kernel.Task{ID: "t-down", Kind: "agent", Status: "closed", Repository: "sf/code", IssueNumber: 16, ClosingReason: "closedown of the service"},
+		kernel.Task{ID: "t-shut", Kind: "agent", Status: "closed", Repository: "sf/code", IssueNumber: 12})
 	ck, _ := r.loggedIn(t)
 	for id, want := range map[string]string{
 		"t-merged":  `<p class="o-line"><span class="it"><span class="st st-merged"><i class="dot" aria-hidden="true"></i>waiting for the chain</span></span>`,
@@ -215,7 +216,7 @@ func TestAMergedCardWearsItsChainState(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
 	card := func(id, state string) factoryd.BoardTask {
-		return factoryd.BoardTask{Task: factoryd.Task{ID: id, Kind: "agent", Status: "merged", Repository: "sf/code",
+		return factoryd.BoardTask{Task: kernel.Task{ID: id, Kind: "agent", Status: "merged", Repository: "sf/code",
 			PRNumber: 9, Objective: id + " change"}, ChainState: state}
 	}
 	r.tasks.tasks = []factoryd.BoardTask{card("t-red", "failure"), card("t-run", "running"), card("t-stall", "stalled")}
@@ -239,7 +240,7 @@ func TestAMergedCardNamesItsRoll(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
 	card := func(id string, roll int64, state string) factoryd.BoardTask {
-		b := factoryd.BoardTask{Task: factoryd.Task{ID: id, Kind: "agent", Status: "merged", Repository: "sf/code",
+		b := factoryd.BoardTask{Task: kernel.Task{ID: id, Kind: "agent", Status: "merged", Repository: "sf/code",
 			PRNumber: 9, Objective: id + " change"}, ChainState: state, RollIssue: roll}
 		if roll > 0 {
 			b.RollID = "t-r"
@@ -282,9 +283,9 @@ func TestARollCardShowsOnTheBoard(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
 	r.tasks.tasks = []factoryd.BoardTask{
-		{Task: factoryd.Task{ID: "t-roll", Kind: "agent", Source: factoryd.SourceRoll, Status: "running", Repository: "sf/code",
+		{Task: kernel.Task{ID: "t-roll", Kind: "agent", Source: factoryd.SourceRoll, Status: "running", Repository: "sf/code",
 			IssueNumber: 1162, Objective: "roll abc1234: factoryd, gateway, worker, ci-runner"}},
-		{Task: factoryd.Task{ID: "t-m", Kind: "agent", Status: "merged", Repository: "sf/code", IssueNumber: 7, PRNumber: 9, Objective: "feed page"}, RollID: "t-roll", RollIssue: 1162},
+		{Task: kernel.Task{ID: "t-m", Kind: "agent", Status: "merged", Repository: "sf/code", IssueNumber: 7, PRNumber: 9, Objective: "feed page"}, RollID: "t-roll", RollIssue: 1162},
 	}
 	r.tasks.carries = map[string][]string{"t-roll": {"t-m"}}
 	body := r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck).Body.String()
@@ -305,7 +306,7 @@ func TestARollCardShowsOnTheBoard(t *testing.T) {
 func TestAFiledRollCardIsQueued(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
-	r.tasks.tasks = []factoryd.BoardTask{{Task: factoryd.Task{ID: "t-roll", Kind: "agent", Source: factoryd.SourceRoll, Status: "queued",
+	r.tasks.tasks = []factoryd.BoardTask{{Task: kernel.Task{ID: "t-roll", Kind: "agent", Source: factoryd.SourceRoll, Status: "queued",
 		Repository: "sf/code", IssueNumber: 1162, Objective: "roll abc1234: factoryd, gateway, worker, ci-runner"}}}
 	body := r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck).Body.String()
 	if q := col(t, body, "Queued"); !strings.Contains(q, `data-card="t-roll"`) {
@@ -318,7 +319,7 @@ func TestAFiledRollCardIsQueued(t *testing.T) {
 // board's refresh alone when htmx sends it, while a browser's form keeps its redirect.
 func TestCardPressAnswersWithTheBoardAlone(t *testing.T) {
 	r := newRig(t)
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-card", Kind: "agent", Status: "in-review",
+	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-card", Kind: "agent", Status: "in-review",
 		Repository: "sf/code", IssueNumber: 9, PRNumber: 9}})
 	r.approvals.rows = append(r.approvals.rows, factoryd.ApprovalRequest{ID: 31, Kind: factoryd.ApprovalMerge, TaskID: "t-card",
 		Project: "sf/code", PRNumber: 9, Status: "pending", Spec: json.RawMessage(`{"head_sha":"b7e04c19d2a3"}`)})
@@ -365,10 +366,10 @@ func TestDrawerOfAnIntegrationSuccessorShowsTheOpenedProof(t *testing.T) {
 		{Key: "integration", Role: factoryd.RoleIntegration, Title: "Integration"},
 	}})
 	r.tasks.set("",
-		factoryd.Task{ID: "t-plan", Kind: "agent", Status: "done", Process: "spec", Objective: "Opening hours", Repository: "sf/code", IssueNumber: 3},
-		factoryd.Task{ID: "t-int", Kind: "agent", Status: "failed", Repository: "sf/code", IssueNumber: 12, Parent: "t-plan",
+		kernel.Task{ID: "t-plan", Kind: "agent", Status: "done", Process: "spec", Objective: "Opening hours", Repository: "sf/code", IssueNumber: 3},
+		kernel.Task{ID: "t-int", Kind: "agent", Status: "failed", Repository: "sf/code", IssueNumber: 12, Parent: "t-plan",
 			Source: factoryd.SourcePlan, PlanKey: "integration", PlanRevision: 1},
-		factoryd.Task{ID: "t-is", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 13, Parent: "t-plan",
+		kernel.Task{ID: "t-is", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 13, Parent: "t-plan",
 			Source: factoryd.SourceSuccessor, PlanKey: "integration", PlanRevision: 1, PRNumber: 14})
 	r.tasks.plans = map[string][]factoryd.PlanRevision{"t-plan": {{TaskID: "t-plan", Revision: 1, Plan: plan, SHA256: "sha-1"}}}
 	r.tasks.proofs = map[string][]factoryd.PlanProof{"t-plan": {{Idx: 1, Origin: factoryd.ProofOriginCriterion, Criterion: "group_open", ID: "group_open",
@@ -397,7 +398,7 @@ func TestAMergeAskHoldsNoTailOfItsLongParts(t *testing.T) {
 	}
 	deep := func(word string) string { return pad(40) + " " + word + " tail" }
 	reco := "`bash check` exits 0 and one `tofu -check` block holds.\n```go\n" + deep("RECO_TAIL_MARKER") + "\n```"
-	r.tasks.tasks = []factoryd.BoardTask{{Task: factoryd.Task{ID: "t-m", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 33, Objective: "add the column"}}}
+	r.tasks.tasks = []factoryd.BoardTask{{Task: kernel.Task{ID: "t-m", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 33, Objective: "add the column"}}}
 	r.approvals.rows = []factoryd.ApprovalRequest{{
 		ID: 4, Kind: "merge", TaskID: "t-m", Project: "sf/code", PRNumber: 9, Status: "pending",
 		Spec: json.RawMessage(`{"risk_class":"normal","head_sha":"abc123","verdict_summary":"the change is safe. ` + deep("SUMMARY_TAIL_MARKER") + `",` +
@@ -483,7 +484,7 @@ func TestACriteriaRequestWaitsForItsCasesFace(t *testing.T) {
 				r.tasks.tasks[0].FinishedAt = &done
 				for i := range 51 {
 					at := now.Add(-time.Duration(i+1) * time.Minute)
-					r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: fmt.Sprintf("t-f%02d", i), Kind: "agent", Status: "done",
+					r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: fmt.Sprintf("t-f%02d", i), Kind: "agent", Status: "done",
 						Repository: "sf/code", IssueNumber: int64(100 + i), Objective: "Ship it.", CreatedAt: at.Add(-time.Hour), FinishedAt: &at}})
 				}
 			}
@@ -527,7 +528,7 @@ func TestACriteriaRequestWaitsForItsCasesFace(t *testing.T) {
 // row in Needs you asks the merge with the rungs' view and suggested answer.
 func TestAMergeRequestWaitsForItsCasesFace(t *testing.T) {
 	r := newRig(t)
-	r.tasks.set("", factoryd.Task{ID: "t-m", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 7, PRNumber: 9})
+	r.tasks.set("", kernel.Task{ID: "t-m", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 7, PRNumber: 9})
 	// the case as the request opens it, open at rung 0
 	k, err := factoryd.RequestCase(r.approvals.get(4))
 	if err != nil || k.Status != factoryd.CaseOpen {
@@ -613,7 +614,7 @@ func TestAPlanRequestWaitsForItsCasesFace(t *testing.T) {
 // and its opened card, each with nothing of the merge.
 func TestAClimbingMergeRidesNoOtherCasesRow(t *testing.T) {
 	r := newRig(t)
-	r.tasks.set("", factoryd.Task{ID: "t-m", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 7, PRNumber: 9})
+	r.tasks.set("", kernel.Task{ID: "t-m", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 7, PRNumber: 9})
 	r.openCases = map[string][]factoryd.Case{"t-m": {
 		{ID: 41, TaskID: "t-m", Repository: "sf/code", Kind: factoryd.CaseMergeApproval, Status: factoryd.CaseOpen, OwnerRung: 2,
 			Problem: "Pull request #9 waits for a merge approval", Facts: map[string]any{"approval": 4.0, "class": "high"}},

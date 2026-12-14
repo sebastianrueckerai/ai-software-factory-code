@@ -10,6 +10,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -55,7 +56,7 @@ type sweepRig struct {
 func newSweepRig(t *testing.T, projects map[string]string) *sweepRig {
 	t.Helper()
 	r := newExportRig(t)
-	if err := r.f.EnsureFork(context.Background(), factoryd.Repo{Owner: "demo-app", Name: "demo-app"}); err != nil {
+	if err := r.f.EnsureFork(context.Background(), kernel.Repo{Owner: "demo-app", Name: "demo-app"}); err != nil {
 		t.Fatal(err)
 	}
 	files, err := policy.ReadDir("../policy/testdata/tree")
@@ -110,7 +111,7 @@ func (s *sweepRig) branches() []string {
 func (s *sweepRig) card(id, status string, ended time.Time) {
 	s.t.Helper()
 	ctx := context.Background()
-	if err := s.pg.CreateTask(ctx, factoryd.Task{ID: id, Kind: "agent", Status: "in-review", Repository: exportRepo, Objective: id, Track: "direct"}); err != nil {
+	if err := s.pg.CreateTask(ctx, kernel.Task{ID: id, Kind: "agent", Status: "in-review", Repository: exportRepo, Objective: id, Track: "direct"}); err != nil {
 		s.t.Fatal(err)
 	}
 	if status != "in-review" {
@@ -132,7 +133,7 @@ func (s *sweepRig) plan(id string, closed time.Time) {
 	if closed.IsZero() {
 		return
 	}
-	if _, err := s.pg.Record(context.Background(), factoryd.Event{Repository: exportRepo, TaskID: id, Kind: factoryd.EventPlanClosed, Actor: "sebastian", At: closed}); err != nil {
+	if _, err := s.pg.Record(context.Background(), kernel.Event{Repository: exportRepo, TaskID: id, Kind: factoryd.EventPlanClosed, Actor: "sebastian", At: closed}); err != nil {
 		s.t.Fatal(err)
 	}
 	if _, err := s.pg.DB().Exec(`UPDATE events SET at = $2 WHERE task_id = $1 AND kind = 'plan_closed'`, id, closed); err != nil {

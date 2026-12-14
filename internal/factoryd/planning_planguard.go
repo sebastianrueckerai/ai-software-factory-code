@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 const planAgentStep = " Record your analysis and the option you recommend (`attach_analysis`)."
@@ -24,7 +25,7 @@ func PlanAnswerRefusal(rung int, autonomy string, confirming, takesOffMain bool)
 	case rung == 3:
 		return ""
 	case rung != 2:
-		return capitalize(who(rung)) + " decides no plan answer: it is the factory agent's at full auto, or the human's, made on the plan's card."
+		return textutil.Capitalize(who(rung)) + " decides no plan answer: it is the factory agent's at full auto, or the human's, made on the plan's card."
 	case autonomy == "":
 		return "The project's autonomy level could not be read, so a plan's answer stays the human's, made on the plan's card with its choices, Confirm the plan or Ask for changes." + planAgentStep
 	case autonomy != policy.AutonomyFullAuto && confirming:
@@ -47,7 +48,7 @@ func HoldoutRefusal(rung int, autonomy string) string {
 	const press = "kept or dropped with Keep it or Drop it on its page of the plan's card."
 	switch {
 	case rung != 2:
-		return capitalize(who(rung)) + " decides no extra promise: it is the factory agent's at full auto, or the human's, " + press
+		return textutil.Capitalize(who(rung)) + " decides no extra promise: it is the factory agent's at full auto, or the human's, " + press
 	case autonomy == "":
 		return "The project's autonomy level could not be read, so an extra promise stays the human's, " + press + planAgentStep
 	}

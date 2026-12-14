@@ -79,7 +79,7 @@ type AcceptanceRig struct {
 	mu        sync.Mutex
 	tasks     []factoryd.BoardTask
 	approvals []factoryd.ApprovalRequest
-	events    []factoryd.Event
+	events    []kernel.Event
 	msgs      []accMessage
 	openQ     map[string]openQuestion
 	atts      []factoryd.ChatAttachment
@@ -222,12 +222,12 @@ func newAcceptanceRig(t *testing.T, steer bool, docs map[string]string, figures 
 		caseSteps: map[int64][]factoryd.CaseStep{}, caseAsks: map[int64]factoryd.CaseAsk{},
 		plans: map[string][]factoryd.PlanRevision{}, questions: map[string][]factoryd.PlanQuestion{}, caseNext: 4000}
 	a.tasks = []factoryd.BoardTask{
-		{Task: factoryd.Task{ID: "t-m", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "maintenance",
+		{Task: kernel.Task{ID: "t-m", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "maintenance",
 			Repository: "sf/code", IssueNumber: 5, BudgetEUR: 3, SpentEUR: 0.4,
 			Objective: "Fix the cache. It drops entries.\n\nAcceptance:\n- The cache keeps entries across a restart\n"}},
-		{Task: factoryd.Task{ID: "t-r", Kind: "agent", Status: "running", Gate: factoryd.GateSession, Track: policy.TrackDirect,
+		{Task: kernel.Task{ID: "t-r", Kind: "agent", Status: "running", Gate: factoryd.GateSession, Track: policy.TrackDirect,
 			Process: "maintenance", Repository: "sf/code", IssueNumber: 11, PRNumber: 9, Objective: "Speed up the board."}},
-		{Task: factoryd.Task{ID: "t-e", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 13,
+		{Task: kernel.Task{ID: "t-e", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 13,
 			Objective: "Use a replica?"}},
 	}
 	fg := httptest.NewServer(http.HandlerFunc(a.serveForgejo))
@@ -253,9 +253,9 @@ func newAcceptanceRig(t *testing.T, steer bool, docs map[string]string, figures 
 		},
 		AttachAnalysis: a.AttachAnalysis,
 		// every project's chat token: the project agent's own decisions go out with it
-		ChatToken: func(factoryd.Project) string { return "chat-token" },
+		ChatToken: func(kernel.Project) string { return "chat-token" },
 		Operator:  &factoryd.OperatorModel{GatewayURL: gw.URL, Token: "gw-token"},
-		InfraRepo: factoryd.Repo{Owner: "sf", Name: "infra"}, InfraToken: "config-token",
+		InfraRepo: kernel.Repo{Owner: "sf", Name: "infra"}, InfraToken: "config-token",
 		ConfigRepo: "https://git.example/sf/infra", ConfigDir: "factory",
 		CheckChange: func(_ context.Context, changes map[string][]byte) ([]string, error) {
 			a.mu.Lock()
@@ -459,7 +459,7 @@ func cardReads(cfg *console.Config, rig *AcceptanceRig, tasks console.Tasks) {
 		return factoryd.ActResult{}, factoryd.ErrActRefused("this rig answers no case")
 	}
 	cfg.PoolDrawn = func(context.Context, string, time.Time) (policy.Draw, error) { return policy.Draw{}, nil }
-	cfg.RoomFacts = func(ctx context.Context, t factoryd.Task) (factoryd.CaseFacts, error) {
+	cfg.RoomFacts = func(ctx context.Context, t kernel.Task) (factoryd.CaseFacts, error) {
 		v, _, err := cfg.Policies.CurrentPolicy(ctx)
 		return roomFacts(t, v), err
 	}
@@ -467,7 +467,7 @@ func cardReads(cfg *console.Config, rig *AcceptanceRig, tasks console.Tasks) {
 	cfg.CheckMerge = func(context.Context, string, int64, string) error { return nil }
 	// the rest of the seams New requires: a rig that drives one wires its own
 	// over these; those that wire theirs later replace them
-	cfg.DeploymentHealth = func(context.Context, factoryd.Project, string, string) (string, error) { return "", nil }
+	cfg.DeploymentHealth = func(context.Context, kernel.Project, string, string) (string, error) { return "", nil }
 	cfg.ClusterFacts = func(context.Context, string, string, time.Time, time.Time, bool) (string, error) { return "", nil }
 	if cfg.AnswerPlan == nil {
 		cfg.AnswerPlan = func(context.Context, string, int, int, string, string, string) error { return nil }
@@ -490,15 +490,15 @@ func cardReads(cfg *console.Config, rig *AcceptanceRig, tasks console.Tasks) {
 	cfg.DropCloseAnswer = func(context.Context, int64) error { return nil }
 	cfg.RerunStall = func(context.Context, string, string) error { return nil }
 	cfg.DismissStall = func(context.Context, string, string, string) error { return nil }
-	cfg.RetryRoll = func(context.Context, factoryd.Task) error { return nil }
-	cfg.RetryFollow = func(context.Context, factoryd.Task) error { return nil }
+	cfg.RetryRoll = func(context.Context, kernel.Task) error { return nil }
+	cfg.RetryFollow = func(context.Context, kernel.Task) error { return nil }
 	cfg.Replan = func(context.Context, string, string, string, bool) (string, error) { return "", nil }
 	cfg.DeployNow = func(context.Context, string, string, string, string) (string, error) { return "", factoryd.ErrNotHeld }
 	cfg.CheckProject = func(context.Context, string, []byte) ([]string, error) { return nil, nil }
-	cfg.MainExists = func(context.Context, factoryd.Repo) (bool, error) { return false, nil }
+	cfg.MainExists = func(context.Context, kernel.Repo) (bool, error) { return false, nil }
 	cfg.ReconcileError = func(string) string { return "" }
-	cfg.AddCollaborator = func(context.Context, factoryd.Repo, string, string) error { return nil }
-	cfg.SetIssueDependency = func(context.Context, factoryd.Repo, int64, int64, bool) error { return nil }
+	cfg.AddCollaborator = func(context.Context, kernel.Repo, string, string) error { return nil }
+	cfg.SetIssueDependency = func(context.Context, kernel.Repo, int64, int64, bool) error { return nil }
 }
 
 // Login logs the member in as Forgejo answers the OAuth flow and answers
@@ -690,7 +690,7 @@ func (d *AccDocs) serve(w http.ResponseWriter, req *http.Request, proxy *httputi
 func (a *AcceptanceRig) TellCard(taskID string, issue, pr, id int64, objective, headSHA string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.tasks = append(a.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: taskID, Kind: "agent", Status: "in-review",
+	a.tasks = append(a.tasks, factoryd.BoardTask{Task: kernel.Task{ID: taskID, Kind: "agent", Status: "in-review",
 		Gate: factoryd.GateApproval, Track: policy.TrackDirect, Process: "maintenance", Repository: "sf/code",
 		IssueNumber: issue, PRNumber: pr, Objective: objective}})
 	a.approvals = append(a.approvals, factoryd.ApprovalRequest{ID: id, Kind: factoryd.ApprovalMerge, TaskID: taskID,
@@ -728,7 +728,7 @@ func (a *AcceptanceRig) Reviews() []map[string]string {
 }
 
 // Events answers the event spine's rows, oldest first.
-func (a *AcceptanceRig) Events() []factoryd.Event {
+func (a *AcceptanceRig) Events() []kernel.Event {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return slices.Clone(a.events)
@@ -952,7 +952,7 @@ func (a *AcceptanceRig) PurgeConsoleSessions(_ context.Context, at time.Time) (i
 
 // Tasks: the board's cards in memory.
 
-func (a *AcceptanceRig) Task(_ context.Context, id string) (factoryd.Task, bool, error) {
+func (a *AcceptanceRig) Task(_ context.Context, id string) (kernel.Task, bool, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for _, t := range a.tasks {
@@ -960,7 +960,7 @@ func (a *AcceptanceRig) Task(_ context.Context, id string) (factoryd.Task, bool,
 			return t.Task, true, nil
 		}
 	}
-	return factoryd.Task{}, false, nil
+	return kernel.Task{}, false, nil
 }
 
 func (a *AcceptanceRig) ParentEnds(_ context.Context, ids []string) (map[string]time.Time, error) {
@@ -985,17 +985,17 @@ func (a *AcceptanceRig) TaskStatuses(_ context.Context, ids []string) (map[strin
 
 // TaskByIssue mirrors PGStore.TaskByIssue: the live card first, the
 // newest one among the rest.
-func (a *AcceptanceRig) TaskByIssue(_ context.Context, repository string, issue int64) (factoryd.Task, bool, error) {
+func (a *AcceptanceRig) TaskByIssue(_ context.Context, repository string, issue int64) (kernel.Task, bool, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	var held []factoryd.Task
+	var held []kernel.Task
 	for _, t := range a.tasks {
 		if t.Repository == repository && t.IssueNumber == issue {
 			held = append(held, t.Task)
 		}
 	}
-	slices.SortFunc(held, func(a, b factoryd.Task) int {
-		if da, db := factoryd.Final(a.Status), factoryd.Final(b.Status); da != db {
+	slices.SortFunc(held, func(a, b kernel.Task) int {
+		if da, db := kernel.Final(a.Status), kernel.Final(b.Status); da != db {
 			if da {
 				return 1
 			}
@@ -1004,7 +1004,7 @@ func (a *AcceptanceRig) TaskByIssue(_ context.Context, repository string, issue 
 		return cmp.Or(b.CreatedAt.Compare(a.CreatedAt), strings.Compare(b.ID, a.ID))
 	})
 	if len(held) == 0 {
-		return factoryd.Task{}, false, nil
+		return kernel.Task{}, false, nil
 	}
 	return held[0], true, nil
 }
@@ -1013,7 +1013,7 @@ func (a *AcceptanceRig) BoardTasks(_ context.Context, repository string) ([]fact
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	cards := slices.DeleteFunc(slices.Clone(a.tasks), func(t factoryd.BoardTask) bool {
-		return t.Repository != repository || t.Kind == factoryd.KindChat || factoryd.Final(t.Status)
+		return t.Repository != repository || t.Kind == factoryd.KindChat || kernel.Final(t.Status)
 	})
 	factoryd.SortBoardTasks(cards)
 	return cards, nil
@@ -1081,9 +1081,9 @@ func (a *AcceptanceRig) PlanProofs(context.Context, string) ([]factoryd.PlanProo
 	return nil, nil
 }
 
-func (a *AcceptanceRig) PlanCards(context.Context, string) ([]factoryd.Task, error) { return nil, nil }
-func (a *AcceptanceRig) PlanDelivered(context.Context, string) (bool, factoryd.Task, error) {
-	return true, factoryd.Task{}, nil
+func (a *AcceptanceRig) PlanCards(context.Context, string) ([]kernel.Task, error) { return nil, nil }
+func (a *AcceptanceRig) PlanDelivered(context.Context, string) (bool, kernel.Task, error) {
+	return true, kernel.Task{}, nil
 }
 func (a *AcceptanceRig) CriteriaVerdicts(context.Context, string) ([]factoryd.CriterionVerdict, error) {
 	return nil, nil
@@ -1103,7 +1103,7 @@ func (a *AcceptanceRig) Dependents(context.Context, string) ([]factoryd.Dependen
 	return nil, nil
 }
 
-func (a *AcceptanceRig) RollCarries(context.Context, string) ([]factoryd.Task, error) {
+func (a *AcceptanceRig) RollCarries(context.Context, string) ([]kernel.Task, error) {
 	return nil, nil
 }
 
@@ -1179,17 +1179,17 @@ func (a *AcceptanceRig) Act(ctx context.Context, in factoryd.ActInput) (factoryd
 		return out, kernel.ErrNotFound
 	}
 	k := &a.tasks[i]
-	row := func(kind string, detail map[string]any) (factoryd.Event, error) {
+	row := func(kind string, detail map[string]any) (kernel.Event, error) {
 		for key, v := range in.Detail {
 			if _, set := detail[key]; !set {
 				detail[key] = v
 			}
 		}
-		return a.appendEventLocked(factoryd.Event{Repository: k.Repository, TaskID: k.ID, IssueNumber: k.IssueNumber, Kind: kind,
+		return a.appendEventLocked(kernel.Event{Repository: k.Repository, TaskID: k.ID, IssueNumber: k.IssueNumber, Kind: kind,
 			Actor: in.By, Via: in.Via, Detail: detail})
 	}
-	var rows []factoryd.Event
-	add := func(e factoryd.Event, err error) error {
+	var rows []kernel.Event
+	add := func(e kernel.Event, err error) error {
 		rows = append(rows, e)
 		return err
 	}
@@ -1271,7 +1271,7 @@ func roomAsk(res factoryd.Resolution) (n int, money, ok bool) {
 // roomFacts are card t's facts as Runner.RoomFacts reads them under v,
 // with no ledger rows: its card facts, its agent-time cap, the
 // policy's session floor and the month the caps leave.
-func roomFacts(t factoryd.Task, v policy.Version) factoryd.CaseFacts {
+func roomFacts(t kernel.Task, v policy.Version) factoryd.CaseFacts {
 	f := factoryd.CardFacts(t, v, "")
 	f.AgentTimeCapS = (v.Document.Limits.AgentTime + t.Usage.TimeAdded()).Seconds()
 	f.FloorEUR = v.Document.Budget.SessionFloor(false)
@@ -1321,7 +1321,7 @@ func accWholeCents(eur float64) bool {
 // issue, the found text and the agent as its source — which the card
 // shows; no inbox row changes. A card that asks nothing in the chat holds
 // no ask: ErrNoAsk.
-func (a *AcceptanceRig) AttachAnalysis(_ context.Context, taskID, found, recommendation string, e factoryd.Event) error {
+func (a *AcceptanceRig) AttachAnalysis(_ context.Context, taskID, found, recommendation string, e kernel.Event) error {
 	a.mu.Lock()
 	i := slices.IndexFunc(a.tasks, func(t factoryd.BoardTask) bool { return t.Task.ID == taskID })
 	if i < 0 {
@@ -1468,9 +1468,9 @@ func (a *AcceptanceRig) ExpireProposal(token string) {
 // shares, so a write and its audit row commit as one — a spine that
 // refuses the row (FailRecords) stores nothing and answers its error,
 // the caller's own mutation never made. It answers the stored row.
-func (a *AcceptanceRig) appendEventLocked(e factoryd.Event) (factoryd.Event, error) {
+func (a *AcceptanceRig) appendEventLocked(e kernel.Event) (kernel.Event, error) {
 	if a.recordFail != nil {
-		return factoryd.Event{}, a.recordFail
+		return kernel.Event{}, a.recordFail
 	}
 	e.ID = int64(len(a.events) + 1)
 	if e.At.IsZero() {
@@ -1480,7 +1480,7 @@ func (a *AcceptanceRig) appendEventLocked(e factoryd.Event) (factoryd.Event, err
 	return e, nil
 }
 
-func (a *AcceptanceRig) Record(_ context.Context, e factoryd.Event) (int64, error) {
+func (a *AcceptanceRig) Record(_ context.Context, e kernel.Event) (int64, error) {
 	if e.Repository == "" || e.Kind == "" {
 		return 0, fmt.Errorf("event: repository and kind are required")
 	}
@@ -1533,10 +1533,10 @@ func (a *AcceptanceRig) FailPoolReads(err error) {
 	a.drawnErr = err
 }
 
-func (a *AcceptanceRig) ProjectEvents(_ context.Context, repository string, after int64, limit int) ([]factoryd.Event, error) {
+func (a *AcceptanceRig) ProjectEvents(_ context.Context, repository string, after int64, limit int) ([]kernel.Event, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	var out []factoryd.Event
+	var out []kernel.Event
 	for i := len(a.events) - 1; i >= 0; i-- {
 		e := a.events[i]
 		if e.Repository == repository && e.ID > after {
@@ -1561,10 +1561,10 @@ func (a *AcceptanceRig) FiledPR(_ context.Context, name string) (int64, bool, er
 	return 0, false, nil
 }
 
-func (a *AcceptanceRig) TaskEvents(_ context.Context, id string, limit int) ([]factoryd.Event, error) {
+func (a *AcceptanceRig) TaskEvents(_ context.Context, id string, limit int) ([]kernel.Event, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	var out []factoryd.Event
+	var out []kernel.Event
 	for i := len(a.events) - 1; i >= 0 && len(out) < limit; i-- {
 		if a.events[i].TaskID == id {
 			out = append(out, a.events[i])
@@ -1573,8 +1573,8 @@ func (a *AcceptanceRig) TaskEvents(_ context.Context, id string, limit int) ([]f
 	return out, nil
 }
 
-func (a *AcceptanceRig) TaskEventsFor(ctx context.Context, ids []string, limit int) (map[string][]factoryd.Event, error) {
-	out := map[string][]factoryd.Event{}
+func (a *AcceptanceRig) TaskEventsFor(ctx context.Context, ids []string, limit int) (map[string][]kernel.Event, error) {
+	out := map[string][]kernel.Event{}
 	for _, id := range ids {
 		evs, err := a.TaskEvents(ctx, id, limit)
 		if err != nil {
@@ -1585,10 +1585,10 @@ func (a *AcceptanceRig) TaskEventsFor(ctx context.Context, ids []string, limit i
 	return out, nil
 }
 
-func (a *AcceptanceRig) TaskEventsOfKind(_ context.Context, id, kind string, limit int) ([]factoryd.Event, error) {
+func (a *AcceptanceRig) TaskEventsOfKind(_ context.Context, id, kind string, limit int) ([]kernel.Event, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	var out []factoryd.Event
+	var out []kernel.Event
 	for i := len(a.events) - 1; i >= 0 && len(out) < limit; i-- {
 		if a.events[i].TaskID == id && a.events[i].Kind == kind {
 			out = append(out, a.events[i])
@@ -1601,10 +1601,10 @@ func (a *AcceptanceRig) ClosedAsks(context.Context, []string) (map[string]factor
 	return map[string]factoryd.ClosedAsk{}, nil
 }
 
-func (a *AcceptanceRig) NewestTaskEvents(_ context.Context, tasks []string) (map[string]factoryd.Event, error) {
+func (a *AcceptanceRig) NewestTaskEvents(_ context.Context, tasks []string) (map[string]kernel.Event, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	out := map[string]factoryd.Event{}
+	out := map[string]kernel.Event{}
 	for i := len(a.events) - 1; i >= 0; i-- {
 		e := a.events[i]
 		if slices.Contains(tasks, e.TaskID) {
@@ -1618,7 +1618,7 @@ func (a *AcceptanceRig) NewestTaskEvents(_ context.Context, tasks []string) (map
 
 // Chat: the conversations, proposals and spend in memory.
 
-func (a *AcceptanceRig) EnsureChatTask(_ context.Context, name, repository string, budget float64, at time.Time) (factoryd.Task, error) {
+func (a *AcceptanceRig) EnsureChatTask(_ context.Context, name, repository string, budget float64, at time.Time) (kernel.Task, error) {
 	id := factoryd.ChatTaskID(name, time.Time{}, at)
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -1628,7 +1628,7 @@ func (a *AcceptanceRig) EnsureChatTask(_ context.Context, name, repository strin
 			return a.tasks[i].Task, nil
 		}
 	}
-	t := factoryd.Task{ID: id, Kind: factoryd.KindChat, Status: "running", BudgetEUR: budget, Repository: repository}
+	t := kernel.Task{ID: id, Kind: factoryd.KindChat, Status: "running", BudgetEUR: budget, Repository: repository}
 	a.tasks = append(a.tasks, factoryd.BoardTask{Task: t})
 	return t, nil
 }
@@ -1979,12 +1979,12 @@ func askDead(rows []factoryd.ChatMessage, p factoryd.ChatProposal) bool {
 
 // Projects: the code project, a coder of maintenance, and no others.
 
-func (a *AcceptanceRig) Projects(ctx context.Context) ([]factoryd.Project, error) {
+func (a *AcceptanceRig) Projects(ctx context.Context) ([]kernel.Project, error) {
 	v, _, _ := a.CurrentPolicy(ctx)
 	a.mu.Lock()
 	objects := a.objects()
 	a.mu.Unlock()
-	return []factoryd.Project{{Name: accProjectName, Repository: "sf/code", MergeRule: "human", Objects: objects,
+	return []kernel.Project{{Name: accProjectName, Repository: "sf/code", MergeRule: "human", Objects: objects,
 		Agents: "coder", File: true, Process: "maintenance", Tracks: v.Tree.Processes["maintenance"].Tracks,
 		Namespaces: []string{"factory"},
 		Tokens:     policy.SeedTokens{Read: policy.SecretCIRegistrar, Actions: policy.SecretCIRegistrar, Merge: policy.SecretMerge}}}, nil
@@ -2063,7 +2063,7 @@ func (a *AcceptanceRig) CountAdmitted(_ context.Context, repository string) (int
 	n := 0
 	for _, bt := range a.tasks {
 		t := bt.Task
-		if t.Repository != repository || t.Kind != "agent" || t.Unbound() {
+		if t.Repository != repository || t.Kind != "agent" || factoryd.IsUnbound(t) {
 			continue
 		}
 		if slices.Contains([]string{"running", "closing"}, t.Status) || (t.Status == "in-review" && t.Gate != factoryd.GateApproval) ||
@@ -2080,7 +2080,7 @@ func (a *AcceptanceRig) CountQueue(_ context.Context, repository string) (int, e
 	n := 0
 	for _, bt := range a.tasks {
 		t := bt.Task
-		if t.Repository == repository && t.Kind == "agent" && !t.Unbound() && t.Status == "queued" && t.AdmittedAt == nil {
+		if t.Repository == repository && t.Kind == "agent" && !factoryd.IsUnbound(t) && t.Status == "queued" && t.AdmittedAt == nil {
 			n++
 		}
 	}
@@ -2092,8 +2092,8 @@ func (a *AcceptanceRig) IntakeRefusals(context.Context, string, int64) ([]factor
 	return nil, nil
 }
 
-func (a *AcceptanceRig) RoadmapHolder(context.Context, string, int, int64) (factoryd.Task, bool, error) {
-	return factoryd.Task{}, false, nil
+func (a *AcceptanceRig) RoadmapHolder(context.Context, string, int, int64) (kernel.Task, bool, error) {
+	return kernel.Task{}, false, nil
 }
 
 func (a *AcceptanceRig) Conversation(_ context.Context, _, _ string, n int64) (factoryd.ChatConversation, bool, error) {

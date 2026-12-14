@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -93,7 +94,7 @@ func wholeMemory(a answers.MapAnswer) answers.MapAnswer {
 // the sites of the spec of t's plan: t's own memory, else its plan's.
 // Without either, owner is t, whose first remembered place starts a memory
 // of its own.
-func (r *planning) codeMemory(ctx context.Context, t Task) (m CodeMemory, owner string, sites []int, err error) {
+func (r *planning) codeMemory(ctx context.Context, t kernel.Task) (m CodeMemory, owner string, sites []int, err error) {
 	plan, p, _, err := cardPlan(ctx, r.store, t)
 	if err != nil {
 		return CodeMemory{}, "", nil, err
@@ -126,13 +127,13 @@ type planRun struct {
 // which replace the memory held, and explore stamps head on them. filed
 // is false when the session ended without a filing: the memory held
 // stays, and end says how the session ended.
-func (r *planning) explore(ctx context.Context, t Task, repo Repo, head string, run planRun) (end reportEnd, filed bool, err error) {
+func (r *planning) explore(ctx context.Context, t kernel.Task, repo kernel.Repo, head string, run planRun) (end reportEnd, filed bool, err error) {
 	held, ok, err := r.store.CodeMemory(ctx, t.ID)
 	if err != nil || (ok && held.Head == head) {
 		return reportEnd{}, err == nil, err
 	}
 	t.SHA = head
-	end, err = r.reportSession(ctx, t, repo, run.model, t.Standing(), stepRepoMap, run.pin, "", nil, nil,
+	end, err = r.reportSession(ctx, t, repo, run.model, AuthorStanding(t), stepRepoMap, run.pin, "", nil, nil,
 		reportExtra{role: stepRepoMap, alias: policy.Small, directories: []string{"."}, memory: memoryText(held, nil, false), room: run.room, added: run.added, remaining: run.remaining})
 	if err != nil {
 		return end, false, err
@@ -151,7 +152,7 @@ func (r *planning) explore(ctx context.Context, t Task, repo Repo, head string, 
 // escalated, or the provider or a cap refused it, returns the run's
 // result as stop, as that step does; one that filed nothing for another
 // reason is an error.
-func (r *planning) planMap(ctx context.Context, t Task, repo Repo, head string, run planRun) (stop *PlanResult, err error) {
+func (r *planning) planMap(ctx context.Context, t kernel.Task, repo kernel.Repo, head string, run planRun) (stop *PlanResult, err error) {
 	began := time.Now()
 	end, filed, err := r.explore(ctx, t, repo, head, run)
 	switch {
@@ -244,7 +245,7 @@ func memoryText(m CodeMemory, sites []int, only bool) string {
 
 // fileMap is the hand-over of file_map: the running card's exploration
 // step files its map and its memory, which replace the card's memory.
-func (r *planning) fileMap(ctx context.Context, t Task, raw json.RawMessage) ([]string, error) {
+func (r *planning) fileMap(ctx context.Context, t kernel.Task, raw json.RawMessage) ([]string, error) {
 	if t.Status != "running" {
 		return []string{policy.ToolFileMap + ": the task is " + t.Status + ", not running"}, nil
 	}
@@ -257,7 +258,7 @@ func (r *planning) fileMap(ctx context.Context, t Task, raw json.RawMessage) ([]
 
 // remember is the hand-over of remember: place p joins the code memory
 // the running card t reads, its plan's when the card has none of its own.
-func (r *planning) remember(ctx context.Context, t Task, raw json.RawMessage) ([]string, error) {
+func (r *planning) remember(ctx context.Context, t kernel.Task, raw json.RawMessage) ([]string, error) {
 	const tool = policy.ToolRemember
 	if t.Status != "running" {
 		return []string{tool + ": the task is " + t.Status + ", not running"}, nil

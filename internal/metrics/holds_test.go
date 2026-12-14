@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 func dHold(t *testing.T, s *factoryd.PGStore, repo string, since, at time.Time) {
@@ -18,7 +19,7 @@ func seedHolds(t *testing.T, s *factoryd.PGStore) {
 	const repo = "sf/dc13"
 	// 1.5 hours on day 2 10:00 to 11:30, and its legacy double: the same interval waits once
 	dHold(t, s, repo, dDay(2).Add(10*time.Hour), dDay(2).Add(11*time.Hour+30*time.Minute))
-	dRecord(t, s, factoryd.Event{Repository: repo, Kind: factoryd.EventProductionReleased, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd,
+	dRecord(t, s, kernel.Event{Repository: repo, Kind: factoryd.EventProductionReleased, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd,
 		Detail: map[string]any{"how": "closed", "held_since": "2026-09-30T10:00:00Z", "hours": 1.5}}, dDay(2).Add(11*time.Hour+30*time.Minute))
 	// 2.25 hours on day 8 09:00 to 11:15 with a half hour nested inside
 	dHold(t, s, repo, dDay(8).Add(9*time.Hour), dDay(8).Add(11*time.Hour+15*time.Minute))
@@ -28,7 +29,7 @@ func seedHolds(t *testing.T, s *factoryd.PGStore) {
 	dHold(t, s, repo, dDay(-1).Add(23*time.Hour), dDay(0))
 	// one starting at the window's exclusive end, and one whose held_since names no instant
 	dHold(t, s, repo, dEnd(), dEnd().Add(time.Hour))
-	dRecord(t, s, factoryd.Event{Repository: repo, Kind: factoryd.EventProductionReleased, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd,
+	dRecord(t, s, kernel.Event{Repository: repo, Kind: factoryd.EventProductionReleased, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd,
 		Detail: map[string]any{"how": "closed", "hours": 2}}, dDay(10).Add(8*time.Hour))
 	dHold(t, s, "sf/other13", dDay(9).Add(time.Hour), dDay(9).Add(2*time.Hour))
 }
@@ -108,7 +109,7 @@ func TestOverlappingHoldsWaitTheirUnion(t *testing.T) {
 	dHold(t, s, repo, dDay(3).Add(10*time.Hour), dDay(3).Add(12*time.Hour))
 	dHold(t, s, repo, dDay(3).Add(11*time.Hour), dDay(3).Add(13*time.Hour+30*time.Minute))
 	dHold(t, s, repo, dDay(4).Add(8*time.Hour), dDay(4).Add(9*time.Hour))
-	dRecord(t, s, factoryd.Event{Repository: repo, Kind: factoryd.EventProductionReleased, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd,
+	dRecord(t, s, kernel.Event{Repository: repo, Kind: factoryd.EventProductionReleased, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd,
 		Detail: map[string]any{"how": "closed", "held_since": "2026-10-02T08:00:00Z", "hours": 2}}, dDay(4).Add(10*time.Hour))
 	d := dMetrics(t, s, repo).DivideConquer
 	want := factoryd.Figure{Value: 5.5 * hourMs, Has: true, PrevHas: true, Weeks: [7]float64{5: 5.5 * hourMs}}

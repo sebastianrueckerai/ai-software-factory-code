@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -89,7 +89,7 @@ func TestChatCaseFilingUploadsItsImagesAsItsDecider(t *testing.T) {
 func TestChatNewCardWithoutTheAgentsTokenForItsImages(t *testing.T) {
 	r, _, _, post := assetRig(t)
 	reads := 0
-	r.c.cfg.ChatToken = func(factoryd.Project) string {
+	r.c.cfg.ChatToken = func(kernel.Project) string {
 		if reads++; reads > 1 {
 			return ""
 		}

@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // The merge decision records its fact: one gate_head row per card and head
@@ -17,7 +18,7 @@ func TestTheMergeDecisionRecordsItsFactOncePerHead(t *testing.T) {
 		return factoryd.GateResults{Policy: factoryd.PolicyGate{Bound: bound, PolicyVersion: version, Files: 3, Insertions: 40, Deletions: 10}}
 	}
 	in := factoryd.ApprovalInput{PR: factoryd.PullRequest{Number: r.pr}, Commit: r.head}
-	facts := func() []factoryd.Event {
+	facts := func() []kernel.Event {
 		t.Helper()
 		rows, err := r.pg.TaskEventsOfKind(ctx, r.task, factoryd.EventGateHead, 10)
 		if err != nil {

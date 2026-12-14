@@ -19,12 +19,13 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // stallCard is sf/code's chain stall card, #41, as the poller files it.
 func stallCard() factoryd.BoardTask {
-	return factoryd.BoardTask{Task: factoryd.Task{ID: "t-stall", Kind: "human", Status: "waiting-human", Source: factoryd.SourceChainStall,
+	return factoryd.BoardTask{Task: kernel.Task{ID: "t-stall", Kind: "human", Status: "waiting-human", Source: factoryd.SourceChainStall,
 		Repository: "sf/code", IssueNumber: 41, SHA: "c2c2c2c", Objective: "needs you: the chain of sf/code has been pending"},
 		Escalation: "The chain of sf/code has been pending. Re-run it, check again or dismiss?",
 		Question: &factoryd.HumanQuestion{Ask: "The chain of sf/code has been pending. Re-run it, check again or dismiss?",
@@ -40,7 +41,7 @@ func stallCard() factoryd.BoardTask {
 // and "Reject and close it" comments the reason and closes. A rejection with no reason is refused.
 func TestAHumanCardsWayOutAndItsPullRequest(t *testing.T) {
 	all := facefixtures.All()
-	seat := func(t *testing.T, kind string) (*rig, *http.Cookie, string, factoryd.Task) {
+	seat := func(t *testing.T, kind string) (*rig, *http.Cookie, string, kernel.Task) {
 		t.Helper()
 		i := slices.IndexFunc(all, func(fx facefixtures.Fixture) bool { return fx.Group == facefixtures.GroupCard && fx.Kind == kind })
 		if i < 0 {
@@ -51,7 +52,7 @@ func TestAHumanCardsWayOutAndItsPullRequest(t *testing.T) {
 		r.seedScene(fixtureScene(all[i], all))
 		return r, ck, s.csrf, all[i].Task
 	}
-	answer := func(r *rig, ck *http.Cookie, csrf string, card factoryd.Task, value, words string) *httptest.ResponseRecorder {
+	answer := func(r *rig, ck *http.Cookie, csrf string, card kernel.Task, value, words string) *httptest.ResponseRecorder {
 		return r.do(post("/tasks/"+card.ID+"/answer", url.Values{"csrf": {csrf}, "value": {value}, "answer": {words}}), ck)
 	}
 
@@ -382,7 +383,7 @@ func rollFailedCard() factoryd.BoardTask {
 			{Value: factoryd.AnswerPark, Label: "Park"},
 			{Value: factoryd.AnswerClose, Label: "Close"},
 		}}
-	return factoryd.BoardTask{Task: factoryd.Task{ID: "t-roll", Kind: "human", Status: "waiting-human", Source: factoryd.SourceRollFailed,
+	return factoryd.BoardTask{Task: kernel.Task{ID: "t-roll", Kind: "human", Status: "waiting-human", Source: factoryd.SourceRollFailed,
 		Repository: "sf/code", IssueNumber: 42, Objective: "needs you: 3 rolls failed since the last one merged"},
 		Escalation: q.Ask, Question: q}
 }
@@ -555,7 +556,7 @@ func TestHumanAnswerParksClosesAndComments(t *testing.T) {
 func TestAParkedCardStillAnswers(t *testing.T) {
 	const comments = "/api/v1/repos/sf/code/issues/15/comments"
 	r, ev := newRigWithEvents(t)
-	r.tasks.tasks = []factoryd.BoardTask{{Task: factoryd.Task{ID: "t-q", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 15, Objective: "add the feed"},
+	r.tasks.tasks = []factoryd.BoardTask{{Task: kernel.Task{ID: "t-q", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 15, Objective: "add the feed"},
 		Escalation: "the card's spend is above the policy's bound",
 		Question: &factoryd.HumanQuestion{Ask: "The card's spend is above the policy's bound: 0.90 EUR of the 6.00 EUR budget. Which way on?",
 			Why:  "the card's spend is above the policy's bound: sessions bought on now would overrun the card's budget",
@@ -749,7 +750,7 @@ func TestExtendRouteTakesTheCountAndTheTick(t *testing.T) {
 
 // setStatus puts card t-e of fundRig in status.
 func setStatus(r *rig, status string) {
-	r.tasks.set("", factoryd.Task{ID: "t-e", Kind: "agent", Status: status,
+	r.tasks.set("", kernel.Task{ID: "t-e", Kind: "agent", Status: status,
 		Repository: "sf/code", IssueNumber: 13, Objective: "Use a replica?", BudgetEUR: 2, ModelAlias: "factory/small"})
 }
 
@@ -786,7 +787,7 @@ func TestExtendRefusesADoneCard(t *testing.T) {
 	if !errors.As(err, &no) || no.status != http.StatusConflict || !strings.Contains(no.msg, "not a live card to give room") || len(r.acted) != 0 {
 		t.Fatalf("the room of a done card = %v, Act took %+v; want a 409 refusal before Act", err, r.acted)
 	}
-	if task, _, _ := r.tasks.Task(t.Context(), "t-e"); task.BudgetEUR != 2 || task.Usage != (factoryd.TaskUsage{}) {
+	if task, _, _ := r.tasks.Task(t.Context(), "t-e"); task.BudgetEUR != 2 || task.Usage != (kernel.TaskUsage{}) {
 		t.Errorf("a refused extend moved the card: budget %v, usage %+v", task.BudgetEUR, task.Usage)
 	}
 }
@@ -827,7 +828,7 @@ func TestAgentCannotApproveAFactoryPullRequest(t *testing.T) {
 	factoryRig := func(t *testing.T, source string) *rig {
 		t.Helper()
 		r := newRig(t)
-		r.tasks.set("", factoryd.Task{ID: "t-m", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 5, PRNumber: 9, Source: source})
+		r.tasks.set("", kernel.Task{ID: "t-m", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 5, PRNumber: 9, Source: source})
 		r.approvals.rows[1].Spec = json.RawMessage(`{"risk_class":"high","head_sha":"abc123","factory":true}`)
 		return r
 	}
@@ -836,7 +837,7 @@ func TestAgentCannotApproveAFactoryPullRequest(t *testing.T) {
 	}
 	inWake := func(t *testing.T, r *rig) actor {
 		t.Helper()
-		s, err := r.c.wakeSession(factoryd.Project{Name: "ai-software-factory-code", Repository: "sf/code"}, "sebastian")
+		s, err := r.c.wakeSession(kernel.Project{Name: "ai-software-factory-code", Repository: "sf/code"}, "sebastian")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1018,7 +1019,7 @@ const planWaitReason = "A dependency failed: #5 (links-api), card t-a, ended fai
 func planWaitCard(t *testing.T) *rig {
 	t.Helper()
 	r := newRig(t)
-	r.tasks.set(planWaitReason, factoryd.Task{ID: "t-p", Kind: "agent", Status: "done", Track: policy.TrackPlan,
+	r.tasks.set(planWaitReason, kernel.Task{ID: "t-p", Kind: "agent", Status: "done", Track: policy.TrackPlan,
 		Repository: "sf/code", IssueNumber: 1, Objective: "Link shortener"})
 	r.openCases = map[string][]factoryd.Case{"t-p": {{ID: 1, TaskID: "t-p", Kind: factoryd.CaseDependencyFailed, StateKey: "t-a",
 		Status: factoryd.CaseAtHuman, Facts: roomyFacts(func(f *factoryd.CaseFacts) { f.Final = "done" })}}}
@@ -1060,7 +1061,7 @@ func TestThePlansWaitAnswersOnItsOwnFace(t *testing.T) {
 func TestAnAnswerValueTheQuestionNoLongerOffersIsRefused(t *testing.T) {
 	r := newRig(t)
 	ck, s := r.loggedIn(t)
-	r.tasks.tasks = []factoryd.BoardTask{{Task: factoryd.Task{ID: "t-w", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 31, Objective: "Card W"},
+	r.tasks.tasks = []factoryd.BoardTask{{Task: kernel.Task{ID: "t-w", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 31, Objective: "Card W"},
 		Escalation: "The card is out of money.", Question: &factoryd.HumanQuestion{Ask: "The card is out of money. How should it go on?",
 			Choices: []factoryd.QuestionChoice{{Value: "successor", Label: "Close into a successor"}}}}}
 	rec := r.do(post("/tasks/t-w/answer", url.Values{"csrf": {s.csrf}, "value": {"successor"}}), ck)
@@ -1079,11 +1080,11 @@ type catchStore struct {
 	catches []string
 }
 
-func (s *catchStore) TaskEventsOfKind(ctx context.Context, id, kind string, limit int) ([]factoryd.Event, error) {
+func (s *catchStore) TaskEventsOfKind(ctx context.Context, id, kind string, limit int) ([]kernel.Event, error) {
 	return s.e.TaskEventsOfKind(ctx, id, kind, limit)
 }
 
-func (s *catchStore) Task(ctx context.Context, id string) (factoryd.Task, bool, error) {
+func (s *catchStore) Task(ctx context.Context, id string) (kernel.Task, bool, error) {
 	return s.t.Task(ctx, id)
 }
 
@@ -1091,7 +1092,7 @@ func (s *catchStore) PlanRevision(ctx context.Context, id string, n int) (factor
 	return s.t.PlanRevision(ctx, id, n)
 }
 
-func (s *catchStore) PlanCards(ctx context.Context, plan string) ([]factoryd.Task, error) {
+func (s *catchStore) PlanCards(ctx context.Context, plan string) ([]kernel.Task, error) {
 	return s.t.PlanCards(ctx, plan)
 }
 
@@ -1149,7 +1150,7 @@ func followFailedCard() factoryd.BoardTask {
 			{Value: factoryd.AnswerRetryFollow, Label: "Try the move again"},
 			{Value: factoryd.AnswerClose, Label: "End the card"},
 		}}
-	return factoryd.BoardTask{Task: factoryd.Task{ID: "t-follow", Kind: "human", Status: "waiting-human", Source: factoryd.SourceFollowFailed,
+	return factoryd.BoardTask{Task: kernel.Task{ID: "t-follow", Kind: "human", Status: "waiting-human", Source: factoryd.SourceFollowFailed,
 		Repository: "sf/code", IssueNumber: 43, Objective: "needs you: The follow move of part litellm failed"},
 		Escalation: q.Ask, Question: q}
 }

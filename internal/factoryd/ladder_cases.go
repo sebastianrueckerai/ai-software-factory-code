@@ -626,7 +626,7 @@ func (s *storeBase) StartRung1Step(ctx context.Context, taskID string, limit int
 // step alone (ExpireSteps). ErrNotFound when the case is not live.
 func (s *storeBase) StartRungStep(ctx context.Context, st CaseStep) (int64, error) {
 	var id int64
-	err := s.commitRows(ctx, func(tx *sql.Tx) ([]Event, error) {
+	err := s.commitRows(ctx, func(tx *sql.Tx) ([]kernel.Event, error) {
 		res, err := tx.ExecContext(ctx, `UPDATE cases SET owner_rung = CASE WHEN status = $4 THEN $2 ELSE owner_rung END,
 			wake_on = CASE WHEN status = $4 THEN '{}' ELSE wake_on END, next_wake_at = CASE WHEN status = $4 THEN $3 ELSE next_wake_at END
 			WHERE id = $1 AND `+caseLive, st.CaseID, st.Rung, st.DueAt, CaseOpen)
@@ -817,11 +817,11 @@ func (e ErrCaseEnded) Error() string {
 
 // Moments are the instants the refusal names: when the case ended, none
 // for a case with no resolution.
-func (e ErrCaseEnded) Moments() Moments {
+func (e ErrCaseEnded) Moments() kernel.Moments {
 	if e.Case.Resolution == nil || e.Case.ResolvedAt == nil {
 		return nil
 	}
-	return Moments{{At: e.Case.ResolvedAt.UTC(), Layout: LayoutClock}}
+	return kernel.Moments{{At: e.Case.ResolvedAt.UTC(), Layout: kernel.LayoutClock}}
 }
 
 // CaseDraw is what an answer on Rung draws beside its resolution: a raise
@@ -846,7 +846,7 @@ type CaseDraw struct {
 	Pool          policy.Draw
 	Below         []Room
 	RunGrants     bool
-	Event         Event
+	Event         kernel.Event
 }
 
 // amount is what d takes from the pool: its sessions, agent time and
@@ -857,7 +857,7 @@ func (d CaseDraw) amount() policy.Draw {
 
 // rows are d's events: the ceiling's, the extend's and the fund's. A
 // raise moves no money, so its row is no draw from the pool.
-func (d CaseDraw) rows() (ceiling, extend, fund Event) {
+func (d CaseDraw) rows() (ceiling, extend, fund kernel.Event) {
 	ceiling, extend, fund = d.Event, d.Event, d.Event
 	ceiling.Detail = maps.Clone(d.Event.Detail)
 	delete(ceiling.Detail, "pool")
@@ -880,7 +880,7 @@ func (s *storeBase) ResolveCase(ctx context.Context, id int64, r CaseResolution,
 	if r.Action == ActWithdraw {
 		status, outcome = CaseWithdrawn, StepWithdrawn
 	}
-	return s.commitRows(ctx, func(tx *sql.Tx) ([]Event, error) {
+	return s.commitRows(ctx, func(tx *sql.Tx) ([]kernel.Event, error) {
 		taskID, err := endCase(ctx, tx, id, status, outcome, r, int64(comment))
 		if errors.Is(err, kernel.ErrNotFound) {
 			c, cerr := scanCase(tx.QueryRowContext(ctx, `SELECT `+caseColumns+` FROM cases WHERE id = $1`, id))
@@ -895,7 +895,7 @@ func (s *storeBase) ResolveCase(ctx context.Context, id int64, r CaseResolution,
 		if err != nil {
 			return nil, err
 		}
-		var rows []Event
+		var rows []kernel.Event
 		if d != nil {
 			if rows, err = s.drawCase(ctx, tx, taskID, *d); err != nil {
 				return nil, err
@@ -942,13 +942,13 @@ func endOwnStep(ctx context.Context, tx *sql.Tx, st CaseStep) error {
 // drawCase writes d for card taskID inside tx once its rung's bounds fit
 // it (drawFits), the raise first, and answers the rows it wrote: a row its
 // identity dropped (ID 0) is no row to publish.
-func (s *storeBase) drawCase(ctx context.Context, tx *sql.Tx, taskID string, d CaseDraw) ([]Event, error) {
+func (s *storeBase) drawCase(ctx context.Context, tx *sql.Tx, taskID string, d CaseDraw) ([]kernel.Event, error) {
 	if err := s.drawFits(ctx, tx, taskID, d); err != nil {
 		return nil, err
 	}
 	ceiling, extend, fund := d.rows()
-	var rows []Event
-	wrote := func(stored Event) {
+	var rows []kernel.Event
+	wrote := func(stored kernel.Event) {
 		if stored.ID != 0 {
 			rows = append(rows, stored)
 		}

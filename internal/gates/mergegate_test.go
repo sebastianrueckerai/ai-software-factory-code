@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -36,14 +37,14 @@ func g1Plan(r *rig, p factoryd.Plan, key, source string) {
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	if err := r.pg.CreateTask(r.t.Context(), factoryd.Task{ID: "t-plan", Kind: "agent", Track: policy.TrackPlan, Status: "planned", Repository: repoFull, IssueNumber: 7, Source: factoryd.SourceChat, BudgetEUR: 5}); err != nil {
+	if err := r.pg.CreateTask(r.t.Context(), kernel.Task{ID: "t-plan", Kind: "agent", Track: policy.TrackPlan, Status: "planned", Repository: repoFull, IssueNumber: 7, Source: factoryd.SourceChat, BudgetEUR: 5}); err != nil {
 		r.t.Fatal(err)
 	}
 	rev, err := r.pg.AddPlanRevision(r.t.Context(), "t-plan", b, "sha1")
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	r.card(func(k *factoryd.Task) {
+	r.card(func(k *kernel.Task) {
 		k.Source, k.Parent, k.PlanKey, k.PlanRevision = source, "t-plan", key, rev
 	})
 }
@@ -165,7 +166,7 @@ func TestUnjudgedSplitsTheGatesCriteriaFromTheHumans(t *testing.T) {
 		t.Fatalf("unjudged = %+v, want %+v", got, want)
 	}
 	// a feature card has none
-	r.card(func(k *factoryd.Task) {
+	r.card(func(k *kernel.Task) {
 		k.Source, k.Parent, k.PlanKey, k.PlanRevision = factoryd.SourcePlan, "t-plan", "foundation", 1
 	})
 	if got, err := run[factoryd.Unjudged](t, r, factoryd.ActivityUnjudged, r.task); err != nil {
@@ -213,7 +214,7 @@ func TestTheMergeGuardHoldsWhileACriterionHasNoRowAndMergesOnceJudged(t *testing
 
 func TestTheMergeNamesTheApproverAndItsTrailers(t *testing.T) {
 	r := newRig(t, g1Classes(0))
-	r.card(func(k *factoryd.Task) { k.Author = "alice" })
+	r.card(func(k *kernel.Task) { k.Author = "alice" })
 	g1Green(r)
 	g1Press(r, factoryd.MergeSpec{RiskClass: "normal", HeadSHA: r.head})
 	g1InGate(r, factoryd.GateMerge)

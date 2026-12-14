@@ -29,11 +29,11 @@ func drawAt(t *testing.T, s string) time.Time {
 func TestThePoolAndTheCardCountTheirOwnDraws(t *testing.T) {
 	w := newWorld(t)
 	ctx := w.t.Context()
-	w.task("t-p", "running", func(c *factoryd.Task) { c.IssueNumber = 9 })
-	w.task("t-o", "running", func(c *factoryd.Task) { c.IssueNumber = 10 })
+	w.task("t-p", "running", func(c *kernel.Task) { c.IssueNumber = 9 })
+	w.task("t-o", "running", func(c *kernel.Task) { c.IssueNumber = 10 })
 	row := func(at, repository, task, kind string, detail map[string]any) {
 		t.Helper()
-		if _, err := w.pg.Record(ctx, factoryd.Event{At: drawAt(t, at), Repository: repository, TaskID: task, Kind: kind,
+		if _, err := w.pg.Record(ctx, kernel.Event{At: drawAt(t, at), Repository: repository, TaskID: task, Kind: kind,
 			Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: detail}); err != nil {
 			t.Fatal(err)
 		}
@@ -61,11 +61,11 @@ func TestThePoolAndTheCardCountTheirOwnDraws(t *testing.T) {
 	}
 
 	now := time.Now().UTC()
-	if _, err := w.pg.Record(ctx, factoryd.Event{At: now.Add(-time.Hour), Repository: demoRepo, TaskID: "t-p", Kind: factoryd.EventCardFunded,
+	if _, err := w.pg.Record(ctx, kernel.Event{At: now.Add(-time.Hour), Repository: demoRepo, TaskID: "t-p", Kind: factoryd.EventCardFunded,
 		Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: map[string]any{"amount_eur": 6, "pool": true, "rung": 1}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.pg.Record(ctx, factoryd.Event{At: now.Add(-time.Hour), Repository: "sf/other", TaskID: "t-o", Kind: factoryd.EventCardFunded,
+	if _, err := w.pg.Record(ctx, kernel.Event{At: now.Add(-time.Hour), Repository: "sf/other", TaskID: "t-o", Kind: factoryd.EventCardFunded,
 		Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: map[string]any{"amount_eur": 7, "pool": true, "rung": 1}}); err != nil {
 		t.Fatal(err)
 	}
@@ -90,10 +90,10 @@ func TestThePoolAndTheCardCountTheirOwnDraws(t *testing.T) {
 func TestACardsCeilingBoundsEveryFundAndAGrantLeavesTheGateReserve(t *testing.T) {
 	w := newWorld(t)
 	ctx := w.t.Context()
-	w.task("t-f", "running", func(c *factoryd.Task) { c.IssueNumber = 9; c.BudgetEUR = 5 })
+	w.task("t-f", "running", func(c *kernel.Task) { c.IssueNumber = 9; c.BudgetEUR = 5 })
 	raise := func(id string, eur, policyCeiling float64) error {
 		_, err := w.pg.DrawCard(ctx, id, factoryd.CaseDraw{Rung: 3, Raise: eur, PolicyCeiling: policyCeiling,
-			Event: factoryd.Event{Repository: demoRepo, Actor: "sebastian", Via: factoryd.ViaConsole, Detail: map[string]any{"pool": true, "rung": 3}}})
+			Event: kernel.Event{Repository: demoRepo, Actor: "sebastian", Via: factoryd.ViaConsole, Detail: map[string]any{"pool": true, "rung": 3}}})
 		return err
 	}
 	if err := raise("t-f", 1, 5); err != nil {
@@ -103,7 +103,7 @@ func TestACardsCeilingBoundsEveryFundAndAGrantLeavesTheGateReserve(t *testing.T)
 	if err != nil || card.CeilingEUR != 6 || card.BudgetEUR != 5 {
 		t.Fatalf("the card = ceiling %v, budget %v, %v; want 6 and 5: a raise moves no money", card.CeilingEUR, card.BudgetEUR, err)
 	}
-	fund := factoryd.Event{Repository: demoRepo, TaskID: "t-f", IssueNumber: 9, Kind: factoryd.EventCardFunded, Actor: "sebastian", Via: factoryd.ViaConsole}
+	fund := kernel.Event{Repository: demoRepo, TaskID: "t-f", IssueNumber: 9, Kind: factoryd.EventCardFunded, Actor: "sebastian", Via: factoryd.ViaConsole}
 	var capped *factoryd.CardCapError
 	if _, _, err := w.pg.FundCard(ctx, "t-f", 2, 0, fund); !errors.As(err, &capped) || capped.Budget != 5 {
 		t.Fatalf("a fund of 2 past the ceiling = %v, want a CardCapError at 5", err)
@@ -123,7 +123,7 @@ func TestACardsCeilingBoundsEveryFundAndAGrantLeavesTheGateReserve(t *testing.T)
 		t.Fatalf("the ceiling is %v after the refused raises, want 6", card.CeilingEUR)
 	}
 
-	w.task("t-g", "running", func(c *factoryd.Task) { c.IssueNumber = 10; c.BudgetEUR = 2 })
+	w.task("t-g", "running", func(c *kernel.Task) { c.IssueNumber = 10; c.BudgetEUR = 2 })
 	fund.TaskID, fund.IssueNumber = "t-g", 10
 	if _, _, err := w.pg.FundCard(ctx, "t-g", 1.5, 3, fund); !errors.As(err, &capped) || capped.Budget != 2 {
 		t.Fatalf("a fund of 1.5 on 2 under the policy's 3 = %v, want a CardCapError at 2", err)
@@ -137,7 +137,7 @@ func TestACardsCeilingBoundsEveryFundAndAGrantLeavesTheGateReserve(t *testing.T)
 		t.Fatalf("a fund of 5 on 2 under its own ceiling of 3 + 4 + 1 = %v, %v; want 7", to, err)
 	}
 
-	w.task("t-x", "running", func(c *factoryd.Task) { c.IssueNumber = 11; c.BudgetEUR = 5 })
+	w.task("t-x", "running", func(c *kernel.Task) { c.IssueNumber = 11; c.BudgetEUR = 5 })
 	w.exec(`UPDATE tasks SET spent_eur = 4.60 WHERE id = 't-x'`)
 	reserve := policy.DefaultGateReserveEUR
 	check := func(stage string, wantBudget, wantCeiling float64) {
@@ -158,13 +158,13 @@ func TestACardsCeilingBoundsEveryFundAndAGrantLeavesTheGateReserve(t *testing.T)
 		}
 	}
 	check("before", 5, 0)
-	if _, _, err := w.pg.FundCard(ctx, "t-x", 1, 0, factoryd.Event{Kind: factoryd.EventCardFunded, Repository: demoRepo, Actor: "sebastian", Via: factoryd.ViaConsole}); err != nil {
+	if _, _, err := w.pg.FundCard(ctx, "t-x", 1, 0, kernel.Event{Kind: factoryd.EventCardFunded, Repository: demoRepo, Actor: "sebastian", Via: factoryd.ViaConsole}); err != nil {
 		t.Fatal(err)
 	}
 	check("after the fund", 6, 1)
 
 	if _, err := w.pg.DrawCard(ctx, "t-x", factoryd.CaseDraw{Rung: 3, Extend: policy.Draw{Sessions: 1, AgentTime: 20 * time.Minute},
-		Event: factoryd.Event{Repository: demoRepo, TaskID: "t-x", IssueNumber: 11, Actor: "sebastian", Via: factoryd.ViaConsole, Detail: map[string]any{"pool": true, "rung": 3}}}); err != nil {
+		Event: kernel.Event{Repository: demoRepo, TaskID: "t-x", IssueNumber: 11, Actor: "sebastian", Via: factoryd.ViaConsole, Detail: map[string]any{"pool": true, "rung": 3}}}); err != nil {
 		t.Fatal(err)
 	}
 	card, _, err = w.pg.Task(ctx, "t-x")

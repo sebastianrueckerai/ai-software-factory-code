@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -19,16 +20,16 @@ func flagQueue(g *digestWorld, id, reason string, since, resumed, admitted *time
 // flagOther stores a running card of sf/app, filed at minute filed and admitted at minute admitted.
 func flagOther(g *digestWorld, id string, issue int64, filed, admitted int) {
 	g.t.Helper()
-	g.task(factoryd.Task{ID: id, Kind: "agent", Repository: "sf/app", IssueNumber: issue, Status: "running", CreatedAt: g.at(filed)})
+	g.task(kernel.Task{ID: id, Kind: "agent", Repository: "sf/app", IssueNumber: issue, Status: "running", CreatedAt: g.at(filed)})
 	at := g.at(admitted)
 	flagQueue(g, id, "", nil, nil, &at)
 }
 
 // flagQueued is the card queued since minute 60 for reason; change edits it before it is stored.
-func flagQueued(t *testing.T, now int, change func(c *factoryd.Task)) (*digestWorld, time.Time) {
+func flagQueued(t *testing.T, now int, change func(c *kernel.Task)) (*digestWorld, time.Time) {
 	g := bareDigest(t, now)
 	since := g.at(60)
-	g.card(func(c *factoryd.Task) {
+	g.card(func(c *kernel.Task) {
 		c.Status = "queued"
 		if change != nil {
 			change(c)
@@ -111,7 +112,7 @@ func TestAQueuedCardIsPassedOverOnlyWhenTheQueueSkippedIt(t *testing.T) {
 			want: []factoryd.DigestFlag{{Name: "queued_over_bound", Detail: "no issue for 3h"}, waited}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			g, since := flagQueued(t, 240, func(c *factoryd.Task) {
+			g, since := flagQueued(t, 240, func(c *kernel.Task) {
 				if tt.noIssue {
 					c.IssueNumber = 0
 				}

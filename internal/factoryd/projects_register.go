@@ -91,10 +91,10 @@ type Registrar struct {
 	// FileFactoryPRTask; nil files none. Workflows starts its workflow
 	// (nil: Temporal's) and Timeline records its events.
 	Tasks interface {
-		CreateTask(ctx context.Context, t Task) error
-		TaskByPR(ctx context.Context, repository string, pr int64) (Task, bool, error)
-		CreateHumanCard(ctx context.Context, t Task, ask HumanAsk) (Task, bool, error)
-		TaskByIssue(ctx context.Context, repository string, issueNumber int64) (Task, bool, error)
+		CreateTask(ctx context.Context, t kernel.Task) error
+		TaskByPR(ctx context.Context, repository string, pr int64) (kernel.Task, bool, error)
+		CreateHumanCard(ctx context.Context, t kernel.Task, ask HumanAsk) (kernel.Task, bool, error)
+		TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
 	}
 	// Cards is the store's task side, which the template pass files its
 	// cards through (roadmap 187); nil files none.
@@ -111,7 +111,7 @@ type Registrar struct {
 	// FluxAlerts raises and resolves the alerts of a ready factory
 	// project's environments every poll (AlertIntake.FluxPass, roadmap
 	// 259); nil raises none.
-	FluxAlerts func(ctx context.Context, p Project, now time.Time)
+	FluxAlerts func(ctx context.Context, p kernel.Project, now time.Time)
 	// PushRoutines starts a project's push-main routines at each push to
 	// its main (Routines.MainPushed), nil starts none.
 	PushRoutines func(ctx context.Context, project string) error
@@ -193,12 +193,12 @@ const (
 	SecretStagingSecrets = "STAGING_SECRETS" // #nosec G101 -- an Actions secret name, not a credential value
 )
 
-// Waiting is an object that needs the project's registration first.
+// Waiting is an Object that needs the project's registration first.
 const Waiting kube.Change = "waiting: registration makes it with the Forgejo admin's login from OpenBao"
 
 type reconcileRun struct {
 	r    *Registrar
-	p    Project
+	p    kernel.Project
 	errs []error
 	// unclean: a line waited, failed or reported anything but in place
 	unclean bool
@@ -360,7 +360,7 @@ func (r *Registrar) filingGone(ctx context.Context, m Mirror) (string, error) {
 
 // refreshStaging writes p's staging secrets when their lines changed. A
 // ready project has both; the reconcile restores one deleted by hand.
-func (r *Registrar) refreshStaging(ctx context.Context, p Project) {
+func (r *Registrar) refreshStaging(ctx context.Context, p kernel.Project) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	run := &reconcileRun{r: r, p: p}
@@ -379,11 +379,11 @@ func (r *Registrar) refreshStaging(ctx context.Context, p Project) {
 // does not exist yet: a new project's first push. A
 // repository of no project is nothing to do.
 func (r *Registrar) MainPushed(ctx context.Context, repository string) error {
-	repo, err := SplitRepo(strings.ToLower(repository))
+	repo, err := kernel.SplitRepo(strings.ToLower(repository))
 	if err != nil {
 		return err
 	}
-	p, ok, err := findProject(ctx, r.Store, func(p Project) bool { return p.File && p.Repository == repo.String() })
+	p, ok, err := findProject(ctx, r.Store, func(p kernel.Project) bool { return p.File && p.Repository == repo.String() })
 	if err != nil || !ok {
 		return err
 	}
@@ -407,11 +407,11 @@ func (r *Registrar) MainPushed(ctx context.Context, repository string) error {
 // project's are kept, registered first while its row lacks a token: a
 // failed Forgejo step skips the Forgejo steps after it, the cluster steps
 // run regardless.
-func (r *Registrar) Reconcile(ctx context.Context, p Project) error {
+func (r *Registrar) Reconcile(ctx context.Context, p kernel.Project) error {
 	return r.reconcile(ctx, p, false)
 }
 
-func (r *Registrar) reconcile(ctx context.Context, p Project, rotate bool) error {
+func (r *Registrar) reconcile(ctx context.Context, p kernel.Project, rotate bool) error {
 	if !p.File {
 		log.Printf("project %s: no file projects/%s.yaml in the configuration: nothing reconciled, its row keeps its tokens", p.Name, p.Name)
 		return nil
@@ -692,7 +692,7 @@ func (run *reconcileRun) seedFromTemplate(ctx context.Context) (kube.Change, err
 
 // renderTemplate renders p's template with p's values. deploy/ is what
 // staging runs: a project whose file registers no staging gets none of it.
-func (r *Registrar) renderTemplate(p Project) (map[string][]byte, error) {
+func (r *Registrar) renderTemplate(p kernel.Project) (map[string][]byte, error) {
 	data := policy.TemplateData{Name: p.Name, Repository: p.Repository, Image: r.RegistryHost + "/" + p.Repository, Namespaces: map[string]string{}}
 	for _, e := range p.Environments {
 		data.Namespaces[e.Path] = e.Namespace
@@ -712,7 +712,7 @@ func (run *reconcileRun) webhook(ctx context.Context) (kube.Change, error) {
 	if err != nil {
 		return "", err
 	}
-	secretHash := HashToken(run.r.WebhookSecret)
+	secretHash := kernel.HashToken(run.r.WebhookSecret)
 	i := slices.IndexFunc(hooks, func(h Hook) bool { return h.Config.URL == run.r.WebhookURL })
 	events := run.r.hookEvents(ctx, hooks, i)
 	c, id := kube.Created, int64(0)
@@ -904,7 +904,7 @@ func (run *reconcileRun) hostKey(ctx context.Context, secrets []string) (kube.Ch
 	if err != nil {
 		return "", err
 	}
-	hash := HashToken(key)
+	hash := kernel.HashToken(key)
 	has := slices.Contains(secrets, SecretSSHHostKey)
 	if has && run.p.HostKeyHash == hash {
 		return kube.Unchanged, nil
@@ -973,7 +973,7 @@ func (run *reconcileRun) staging(ctx context.Context, secrets []string) (kube.Ch
 		lines.WriteString("# projects/" + p.Name + ".yaml names no secrets\n")
 	}
 	url := "http://" + p.Name + "." + e.Namespace + ".svc.cluster.local:8080"
-	hash := HashToken(url + "\n" + lines.String())
+	hash := kernel.HashToken(url + "\n" + lines.String())
 	has := slices.Contains(secrets, SecretStagingURL) && slices.Contains(secrets, SecretStagingSecrets)
 	if has && p.StagingHash == hash {
 		return kube.Unchanged, nil
@@ -1123,7 +1123,7 @@ func (run *reconcileRun) cluster(ctx context.Context) {
 // staging, the project's smoke runners on 8080 (the smoke test); out, to its
 // own namespace, DNS, the API server (CNPG's instance manager), the SigNoz
 // collector and the project file's egress hosts on 443.
-func ProjectNetworkPolicy(p Project, ns string) map[string]any {
+func ProjectNetworkPolicy(p kernel.Project, ns string) map[string]any {
 	egress := p.Egress
 	own := []any{map[string]any{"matchLabels": map[string]string{"k8s:io.kubernetes.pod.namespace": ns}}}
 	ports := func(proto string, ps ...string) []any {
@@ -1171,7 +1171,7 @@ func ProjectNetworkPolicy(p Project, ns string) map[string]any {
 // flux account. It lives in that namespace because Flux takes
 // the account from the Kustomization's own namespace; the deployer role
 // covers no Flux kind, so the project cannot change it.
-func Kustomization(project string, e Environment, labels map[string]string) map[string]any {
+func Kustomization(project string, e kernel.Environment, labels map[string]string) map[string]any {
 	return map[string]any{
 		"apiVersion": "kustomize.toolkit.fluxcd.io/v1", "kind": "Kustomization",
 		"metadata": map[string]any{"name": project, "namespace": e.Namespace, "labels": labels},
@@ -1257,7 +1257,7 @@ func (run *reconcileRun) register(ctx context.Context, rotate bool) {
 // whose end reconciles again: a failure is the last reconcile's, and a
 // copy still running elsewhere is one too, its tokens not minted yet. A
 // second run changes nothing.
-func (r *Registrar) Register(ctx context.Context, name string, rotate bool) (Project, error) {
+func (r *Registrar) Register(ctx context.Context, name string, rotate bool) (kernel.Project, error) {
 	p, err := r.stored(ctx, name)
 	if err != nil {
 		return p, err
@@ -1298,7 +1298,7 @@ func (r *Registrar) Register(ctx context.Context, name string, rotate bool) (Pro
 // write:repository and factory-chat's write:repository and write:issue,
 // each limited to the repository. A token p already has is kept unless
 // rotate.
-func (r *Registrar) admin(ctx context.Context, p *Project, rotate bool) error {
+func (r *Registrar) admin(ctx context.Context, p *kernel.Project, rotate bool) error {
 	a, err := adminAuth(ctx, r.OpenBao)
 	if err != nil {
 		return err
@@ -1337,7 +1337,7 @@ func (r *Registrar) admin(ctx context.Context, p *Project, rotate bool) error {
 		}
 	}
 	var t ProjectTokens
-	mint := func(have *string, into *string, user, name string, scopes []string, repos []Repo) error {
+	mint := func(have *string, into *string, user, name string, scopes []string, repos []kernel.Repo) error {
 		if *have != "" && !rotate {
 			return nil
 		}
@@ -1351,10 +1351,10 @@ func (r *Registrar) admin(ctx context.Context, p *Project, rotate bool) error {
 	}
 	if err := errors.Join(
 		mint(&p.PullToken, &t.PullToken, ci, "pull", []string{"read:package"}, nil),
-		mint(&p.GitToken, &t.GitToken, r.ProjectsUser, "git-"+p.Name, []string{"read:repository"}, []Repo{repo}),
-		mint(&p.MergeToken, &t.MergeToken, MergeUser, "project-"+p.Name, []string{"write:repository"}, []Repo{repo}),
-		mint(&p.GateToken, &t.GateToken, GateUser, "project-"+p.Name, []string{"write:repository"}, []Repo{repo}),
-		mint(&p.ChatToken, &t.ChatToken, ChatUser, "project-"+p.Name, []string{"write:repository", "write:issue"}, []Repo{repo}),
+		mint(&p.GitToken, &t.GitToken, r.ProjectsUser, "git-"+p.Name, []string{"read:repository"}, []kernel.Repo{repo}),
+		mint(&p.MergeToken, &t.MergeToken, MergeUser, "project-"+p.Name, []string{"write:repository"}, []kernel.Repo{repo}),
+		mint(&p.GateToken, &t.GateToken, GateUser, "project-"+p.Name, []string{"write:repository"}, []kernel.Repo{repo}),
+		mint(&p.ChatToken, &t.ChatToken, ChatUser, "project-"+p.Name, []string{"write:repository", "write:issue"}, []kernel.Repo{repo}),
 	); err != nil {
 		return err
 	}
@@ -1404,7 +1404,7 @@ func (r *Registrar) admin(ctx context.Context, p *Project, rotate bool) error {
 // fills whole; one with a commit was cut. A refused or cut copy's
 // repository is deleted by the admin, if a second read still finds it as
 // the first did, and the copy starts again.
-func (r *Registrar) ensureRepo(ctx context.Context, a AdminAuth, name string, repo Repo) (kube.Change, error) {
+func (r *Registrar) ensureRepo(ctx context.Context, a AdminAuth, name string, repo kernel.Repo) (kube.Change, error) {
 	m, ok, err := Mirror{}, false, error(nil)
 	if r.Mirrors != nil {
 		m, ok, err = r.Mirrors.MirrorToken(ctx, name, MirrorImport)
@@ -1449,7 +1449,7 @@ func (r *Registrar) ensureRepo(ctx context.Context, a AdminAuth, name string, re
 	if _, err := call(ctx, http.MethodDelete, "/api/v1/repos/"+repo.String(), nil, http.StatusNoContent); err != nil {
 		return "", fmt.Errorf("delete the empty repository a cut or refused copy of github.com/%s left: %w", m.Remote, err)
 	}
-	log.Printf("project %s: repository %s: deleted, empty since %s: the copy of github.com/%s was cut or refused, it copies again", name, repo, Moment{At: res.Created, Layout: LayoutStamp}.Words(), m.Remote)
+	log.Printf("project %s: repository %s: deleted, empty since %s: the copy of github.com/%s was cut or refused, it copies again", name, repo, kernel.Moment{At: res.Created, Layout: kernel.LayoutStamp}.Words(), m.Remote)
 	return "", r.copy(ctx, a, name, repo, m)
 }
 
@@ -1460,7 +1460,7 @@ type repoRead struct {
 	Created time.Time `json:"created_at"`
 }
 
-func readRepo(ctx context.Context, call func(context.Context, string, string, []byte, int) ([]byte, error), repo Repo) (repoRead, bool, error) {
+func readRepo(ctx context.Context, call func(context.Context, string, string, []byte, int) ([]byte, error), repo kernel.Repo) (repoRead, bool, error) {
 	var res repoRead
 	exists, body, err := adminExists(ctx, call, "/api/v1/repos/"+repo.String())
 	if err == nil && exists {
@@ -1499,7 +1499,7 @@ func (r *Registrar) sourceEmpty(ctx context.Context, m Mirror) (bool, error) {
 var errCopying = errors.New("copying")
 
 func copyingSince(m Mirror) error {
-	return fmt.Errorf("%w github.com/%s since %s", errCopying, m.Remote, Moment{At: m.LastUpdate, Layout: LayoutStamp}.Words())
+	return fmt.Errorf("%w github.com/%s since %s", errCopying, m.Remote, kernel.Moment{At: m.LastUpdate, Layout: kernel.LayoutStamp}.Words())
 }
 
 // copy writes name's import row m copying since now and starts its
@@ -1510,9 +1510,9 @@ func copyingSince(m Mirror) error {
 // project again, or failed with the error, which is the project's
 // reconcile error until a reconcile, at least hourly, finds Forgejo's
 // leftover over 20 minutes old and copies again.
-func (r *Registrar) copy(ctx context.Context, a AdminAuth, name string, repo Repo, m Mirror) error {
+func (r *Registrar) copy(ctx context.Context, a AdminAuth, name string, repo kernel.Repo, m Mirror) error {
 	m.LastUpdate = time.Now()
-	m.State = "copying since " + Moment{At: m.LastUpdate, Layout: LayoutStamp}.Words()
+	m.State = "copying since " + kernel.Moment{At: m.LastUpdate, Layout: kernel.LayoutStamp}.Words()
 	if err := r.Mirrors.SetMirrorState(ctx, name, MirrorImport, m.State, "", m.LastUpdate); err != nil {
 		return err
 	}
@@ -1568,7 +1568,7 @@ func (r *Registrar) copied(ctx context.Context, name string, m Mirror, err error
 func (r *Registrar) imported(ctx context.Context, name string, m Mirror) (kube.Change, error) {
 	now := time.Now()
 	return kube.Change("imported from " + m.Remote), errors.Join(r.Mirrors.SetMirrorToken(ctx, name, MirrorImport, ""),
-		r.Mirrors.SetMirrorState(ctx, name, MirrorImport, "imported "+Moment{At: now, Layout: LayoutStamp}.Words(), "", now))
+		r.Mirrors.SetMirrorState(ctx, name, MirrorImport, "imported "+kernel.Moment{At: now, Layout: kernel.LayoutStamp}.Words(), "", now))
 }
 
 // adminAuth reads the site admin's login from OpenBao; the caller holds it
@@ -1588,7 +1588,7 @@ func adminAuth(ctx context.Context, openBao SecretReader) (AdminAuth, error) {
 	return a, nil
 }
 
-func (r *Registrar) stored(ctx context.Context, name string) (Project, error) {
+func (r *Registrar) stored(ctx context.Context, name string) (kernel.Project, error) {
 	p, ok, err := r.Store.Project(ctx, name)
 	if err == nil && !ok {
 		err = fmt.Errorf("project %s: %w", name, kernel.ErrNotFound)

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -19,12 +20,12 @@ import (
 func TestHealPassEndsTheOpenReportTasksOfAnEndedCard(t *testing.T) {
 	g := newCardWorld(t, nil)
 	ctx := context.Background()
-	card := func(t factoryd.Task) factoryd.Task {
+	card := func(t kernel.Task) kernel.Task {
 		t.Kind, t.Repository = "agent", "sf/app"
 		t.Track = cmpOr(t.Track, policy.TrackDirect)
 		return t
 	}
-	parents := []factoryd.Task{
+	parents := []kernel.Task{
 		{ID: "p-root", Status: "running"},
 		{ID: "p-card", Parent: "p-root", Status: "running"},
 		{ID: "p-failed", Parent: "p-root", Status: "running"},
@@ -40,7 +41,7 @@ func TestHealPassEndsTheOpenReportTasksOfAnEndedCard(t *testing.T) {
 		{ID: "t-done-plan", Parent: "p-done", Status: "done", Track: policy.TrackPlan},
 		{ID: "t-failed-plan", Parent: "p-fplan", Status: "failed", Track: policy.TrackPlan},
 	}
-	reports := []factoryd.Task{
+	reports := []kernel.Task{
 		{ID: "t-frozen", Status: "running", Source: factoryd.SourceScreening, Parent: "t-card"},
 		{ID: "t-screen", Status: "queued", Source: factoryd.SourceScreening, Parent: "t-failed"},
 		{ID: "t-closing", Status: "closing", Source: factoryd.SourceScreening, Parent: "t-failed2"},
@@ -59,7 +60,7 @@ func TestHealPassEndsTheOpenReportTasksOfAnEndedCard(t *testing.T) {
 		if err := g.pg.DB().QueryRowContext(ctx, `SELECT status FROM tasks WHERE id = $1`, id).Scan(&from); err != nil {
 			t.Fatal(err)
 		}
-		if !factoryd.Final(from) {
+		if !kernel.Final(from) {
 			if err := g.pg.EndClosed(ctx, id, []string{from}, "closed by hand"); err != nil {
 				t.Fatal(err)
 			}

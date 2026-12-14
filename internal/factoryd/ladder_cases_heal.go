@@ -187,7 +187,7 @@ func (s *storeBase) withdrawRecorded(ctx context.Context, id int64, reason strin
 	if !ok {
 		return fmt.Errorf("case %d: no task %s: %w", id, c.TaskID, kernel.ErrNotFound)
 	}
-	_, err = s.Record(ctx, Event{Repository: c.Repository, TaskID: c.TaskID, IssueNumber: t.IssueNumber, Kind: EventQuestionWithdrawn,
+	_, err = s.Record(ctx, kernel.Event{Repository: c.Repository, TaskID: c.TaskID, IssueNumber: t.IssueNumber, Kind: EventQuestionWithdrawn,
 		Actor: FactoryDecider, Via: ViaFactoryd, Detail: WithdrawnRow(c, reason, nil)})
 	return err
 }
@@ -285,7 +285,7 @@ func resendCaseSignals(ctx context.Context, store Store, wf Workflows, now time.
 	}
 	scrub := redact.New()
 	for _, p := range rows {
-		done := Final(p.Status) || p.Kind == "human"
+		done := kernel.Final(p.Status) || p.Kind == "human"
 		if !done {
 			err := wf.Signal(ctx, p.TaskID, p.Name, p.Signal)
 			done = err == nil
@@ -308,7 +308,7 @@ func resendCaseSignals(ctx context.Context, store Store, wf Workflows, now time.
 // reconcileCases runs ReconcileCases on every project's repository and
 // logs what it changed.
 func reconcileCases(ctx context.Context, store Store, projects interface {
-	Projects(ctx context.Context) ([]Project, error)
+	Projects(ctx context.Context) ([]kernel.Project, error)
 }) {
 	if projects == nil {
 		return

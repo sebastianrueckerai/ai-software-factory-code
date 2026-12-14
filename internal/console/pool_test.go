@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -62,7 +63,7 @@ func poolFace(t *testing.T, r *rig) (pool poolLine, board, html, snap string) {
 		t.Fatalf("GET /board = %d: %s", rec.Code, rec.Body)
 	}
 	snap, err = (&turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: factoryd.ViaChat, decider: "agent"},
-		p: factoryd.Project{Name: "ai-software-factory-code", Repository: "sf/code"}}).snapshot()
+		p: kernel.Project{Name: "ai-software-factory-code", Repository: "sf/code"}}).snapshot()
 	if err != nil {
 		t.Fatalf("the project's status line: %v", err)
 	}
@@ -120,7 +121,7 @@ func poolTool(t *testing.T, r *rig, name string) string {
 	req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, s))
 	tool, _ := r.c.chatTool(name)
 	out, _, err := runWriteOn(tool, &turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: factoryd.ViaChat},
-		p: factoryd.Project{Name: "ai-software-factory-code", Repository: "sf/code"}}, toolInput{})
+		p: kernel.Project{Name: "ai-software-factory-code", Repository: "sf/code"}}, toolInput{})
 	if err != nil {
 		t.Fatalf("%s: %v", name, err)
 	}
@@ -507,11 +508,11 @@ func TestPoolChangeAudit(t *testing.T) {
 
 	rows := r.events.all()[before:]
 	equal(t, "the rows", len(rows), 2)
-	equal(t, "the set's row", rows[0], factoryd.Event{ID: rows[0].ID, At: rows[0].At, Repository: "demo-app/demo-app",
+	equal(t, "the set's row", rows[0], kernel.Event{ID: rows[0].ID, At: rows[0].At, Repository: "demo-app/demo-app",
 		Kind: factoryd.EventPoolChanged, Actor: "sebastian", Via: factoryd.ViaChat,
 		Detail: map[string]any{"action": "set", "from_eur": 10.0, "confirmed_eur": 12.0, "to_eur": 12.0,
 			"reason": "the load test needs a bigger pool", "pr": "sf/infra#12"}})
-	equal(t, "the top-up's row", rows[1], factoryd.Event{ID: rows[1].ID, At: rows[1].At, Repository: "demo-app/demo-app",
+	equal(t, "the top-up's row", rows[1], kernel.Event{ID: rows[1].ID, At: rows[1].At, Repository: "demo-app/demo-app",
 		Kind: factoryd.EventPoolChanged, Actor: "sebastian", Via: factoryd.ViaChat,
 		Detail: map[string]any{"action": "top_up", "from_eur": 8.0, "confirmed_eur": 4.0, "to_eur": 12.0,
 			"reason": "corrected: the pool grows by the load test's need", "pr": "sf/infra#12"}})

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // A chat task with no money left sends a case to the human unjudged: no conversation
@@ -15,7 +16,7 @@ import (
 func TestASpentJudgmentBudgetFacesTheHumanUnjudged(t *testing.T) {
 	w := newWorld(t)
 	ctx := t.Context()
-	chat, err := w.r.JudgmentTask(ctx, factoryd.Task{Repository: demoRepo})
+	chat, err := w.r.JudgmentTask(ctx, kernel.Task{Repository: demoRepo})
 	if err != nil {
 		t.Fatal(err)
 	}

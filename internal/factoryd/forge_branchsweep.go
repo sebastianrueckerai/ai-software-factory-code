@@ -30,7 +30,7 @@ func (r *forge) SweepBranches(ctx context.Context, now time.Time) error {
 }
 
 func (r *forge) sweepProjectBranches(ctx context.Context, repository string, now time.Time) error {
-	repo, err := SplitRepo(repository)
+	repo, err := kernel.SplitRepo(repository)
 	if err != nil {
 		return err
 	}
@@ -72,7 +72,7 @@ func (r *forge) branchOutlived(ctx context.Context, name string, now time.Time) 
 		return false, nil
 	}
 	t, found, err := r.store.Task(ctx, id)
-	if err != nil || !found || !Final(t.Status) {
+	if err != nil || !found || !kernel.Final(t.Status) {
 		return false, err
 	}
 	return t.FinishedAt != nil && now.Sub(*t.FinishedAt) >= BranchRetention, nil

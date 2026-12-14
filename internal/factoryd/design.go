@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"strings"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // designDecisionsPath is the design rulings' file in the project's
@@ -78,7 +80,7 @@ func findRuling(doc []byte, id string) *rulingEntry {
 // citation naming no clause, an entry or file the document repository
 // does not hold. nil findings: the ruling's whole screen after is
 // shipped. A card citing no ruling checks nothing.
-func (r *gates) designScope(ctx context.Context, t Task, pin int64) ([]string, error) {
+func (r *gates) designScope(ctx context.Context, t kernel.Task, pin int64) ([]string, error) {
 	if t.ShipsRuling == "" {
 		return nil, nil
 	}

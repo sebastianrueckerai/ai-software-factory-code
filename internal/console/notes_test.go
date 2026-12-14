@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // fakeNotes keeps the scratchpads as factoryd's table does: a write
@@ -109,7 +110,7 @@ func TestDrawerNamesTheChatThread(t *testing.T) {
 	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"Have #11 rebase"}})
 	steered := func(who string) {
 		t.Helper()
-		if _, err := r.events.Record(t.Context(), factoryd.Event{Repository: "sf/code", TaskID: "t-r", IssueNumber: 11, Kind: factoryd.EventCardSteered,
+		if _, err := r.events.Record(t.Context(), kernel.Event{Repository: "sf/code", TaskID: "t-r", IssueNumber: 11, Kind: factoryd.EventCardSteered,
 			Actor: who, Via: factoryd.ViaChat, Detail: map[string]any{"text": "Rebase.", "thread": float64(1)}}); err != nil {
 			t.Fatal(err)
 		}

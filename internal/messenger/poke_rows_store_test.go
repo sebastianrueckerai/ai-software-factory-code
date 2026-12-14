@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // The card's own ask and a monitor's reach the inbox in one pass. The monitor's
@@ -17,7 +18,7 @@ import (
 func TestTheInboxSettlesAMonitorsAskByItsCase(t *testing.T) {
 	r := newPokeRig(t, "poke", pokeTree("sebastian"))
 	ctx, s := r.ctx, r.s
-	r.task(factoryd.Task{ID: "t-1", Kind: "agent", Repository: "sf/code", IssueNumber: 603, Status: "waiting-human", Objective: "Session store", Track: "direct"})
+	r.task(kernel.Task{ID: "t-1", Kind: "agent", Repository: "sf/code", IssueNumber: 603, Status: "waiting-human", Objective: "Session store", Track: "direct"})
 	r.pass()
 	const flagged = "This card's run has not moved or answered for more than 30 minutes. Rescue the work into a new card?"
 	flag, _, err := s.OpenCase(ctx, factoryd.Case{TaskID: "t-1", Repository: "sf/code", Kind: factoryd.CaseMonitorFlag, StateKey: "wait_over_bound|x", Problem: flagged})
@@ -30,7 +31,7 @@ func TestTheInboxSettlesAMonitorsAskByItsCase(t *testing.T) {
 	}
 	record := func(kind string, detail map[string]any) {
 		t.Helper()
-		r.record(factoryd.Event{Repository: "sf/code", TaskID: "t-1", IssueNumber: 603, Kind: kind, Detail: detail})
+		r.record(kernel.Event{Repository: "sf/code", TaskID: "t-1", IssueNumber: 603, Kind: kind, Detail: detail})
 	}
 	record(factoryd.EventQuestionAsked, map[string]any{"question": "Use a replica?"})
 	record(factoryd.EventQuestionAsked, map[string]any{"question": flagged, "case_id": flag.ID, "case_kind": string(factoryd.CaseMonitorFlag)})
@@ -170,7 +171,7 @@ func TestTheChoiceLabelsMigrationRenamesTheOldButtons(t *testing.T) {
 func TestAChatRowKeepsItsMoments(t *testing.T) {
 	s := pgStore(t, "poke", `TRUNCATE chat_messages, chat_conversations CASCADE`)
 	ctx := t.Context()
-	said := factoryd.Moments{{At: time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC), Layout: factoryd.LayoutClock}, {At: time.Date(2026, 7, 1, 10, 30, 5, 0, time.UTC), Layout: factoryd.LayoutRFC3339}}
+	said := kernel.Moments{{At: time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC), Layout: kernel.LayoutClock}, {At: time.Date(2026, 7, 1, 10, 30, 5, 0, time.UTC), Layout: kernel.LayoutRFC3339}}
 	for _, m := range []factoryd.ChatMessage{{Role: "assistant", Kind: factoryd.MessagePoke, Content: "Back at 00:00 UTC, reset 2026-07-01T10:30:05Z.", Moments: said},
 		{Role: "user", Content: "ok"}} {
 		if _, err := s.AddChatMessage(ctx, "sf/code", "sebastian", m); err != nil {

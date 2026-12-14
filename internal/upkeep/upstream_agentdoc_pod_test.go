@@ -19,7 +19,7 @@ import (
 	"go.temporal.io/sdk/temporal"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 const (
@@ -28,8 +28,8 @@ const (
 )
 
 var (
-	upstreamCodeRepo   = factoryd.Repo{Owner: "sf", Name: "ai-software-factory-code"}
-	upstreamDesignRepo = factoryd.Repo{Owner: "sf", Name: "ai-software-factory"}
+	upstreamCodeRepo   = kernel.Repo{Owner: "sf", Name: "ai-software-factory-code"}
+	upstreamDesignRepo = kernel.Repo{Owner: "sf", Name: "ai-software-factory"}
 	upstreamLiveConfig = map[string][]byte{"policy.yaml": []byte("time_zone: Europe/Berlin\n"), "projects/ai-software-factory-code.yaml": []byte("repository: sf/ai-software-factory-code\n")}
 	// upstreamRegeneration is what the pod's agentdoc hands back, its paths in
 	// the pod's clone of the document repository.
@@ -40,7 +40,7 @@ var (
 	}, Gone: []string{"../design/docs/agents/old.md"}}
 )
 
-func upstreamURLOf(r factoryd.Repo) string { return upstreamGitBase + "/" + r.String() + ".git" }
+func upstreamURLOf(r kernel.Repo) string { return upstreamGitBase + "/" + r.String() + ".git" }
 
 // upstreamResultLog is the pod's log: what agentdoc printed, then res.
 func upstreamResultLog(t *testing.T, printed string, res agentdoc.Result) string {
@@ -82,7 +82,7 @@ func upstreamUntar(t *testing.T, s string) map[string][]byte {
 // answering by fn, and returns the pods it saw.
 func (r *upstreamRig) agentdoc(fn func(upstreamPod) (string, int32)) (agentdoc.Result, error, []upstreamSeen) {
 	var seen []upstreamSeen
-	for _, repo := range []factoryd.Repo{upstreamCodeRepo, upstreamDesignRepo} {
+	for _, repo := range []kernel.Repo{upstreamCodeRepo, upstreamDesignRepo} {
 		if r.forge.Repo(repo.String()) == nil {
 			r.forge.AddRepo(repo.String(), map[string]string{"README.md": "x\n"})
 		}

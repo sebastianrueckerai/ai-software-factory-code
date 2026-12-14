@@ -55,7 +55,7 @@ func clearedHeld(t *testing.T) *alertRig {
 
 // clearedFaced is clearedHeld with the card faced and fp1 cleared: the
 // card waits for the human on issue 1, whose one comment is the resolve's.
-func clearedFaced(t *testing.T) (*alertRig, factoryd.Task) {
+func clearedFaced(t *testing.T) (*alertRig, kernel.Task) {
 	t.Helper()
 	r := clearedHeld(t)
 	id := clearedRow(t, r, "fp1").TaskID
@@ -125,7 +125,7 @@ func clearedRow(t *testing.T, r *alertRig, fp string) factoryd.Alert {
 }
 
 // clearedTask is card id.
-func clearedTask(t *testing.T, r *alertRig, id string) factoryd.Task {
+func clearedTask(t *testing.T, r *alertRig, id string) kernel.Task {
 	t.Helper()
 	task, ok, err := r.pg.Task(context.Background(), id)
 	if err != nil || !ok {
@@ -232,7 +232,7 @@ func clearedConfirmed(t *testing.T, r *alertRig, id string, issue int64) bool {
 }
 
 // clearedEvents are card id's events of kind, newest first.
-func clearedEvents(t *testing.T, r *alertRig, id, kind string) []factoryd.Event {
+func clearedEvents(t *testing.T, r *alertRig, id, kind string) []kernel.Event {
 	t.Helper()
 	events, err := r.pg.TaskEventsOfKind(context.Background(), id, kind, 50)
 	if err != nil {
@@ -244,7 +244,7 @@ func clearedEvents(t *testing.T, r *alertRig, id, kind string) []factoryd.Event 
 // clearedWithdrawn fails unless card id's one question_withdrawn row, by
 // the factory, carries reason and the moments said, and the live ask it
 // names ended withdrawn with that reason.
-func clearedWithdrawn(t *testing.T, r *alertRig, id, reason string, said factoryd.Moments) {
+func clearedWithdrawn(t *testing.T, r *alertRig, id, reason string, said kernel.Moments) {
 	t.Helper()
 	rows := clearedEvents(t, r, id, factoryd.EventQuestionWithdrawn)
 	if len(rows) != 1 {
@@ -346,10 +346,10 @@ func TestAClearedAlertClosesItsUntouchedHumanCard(t *testing.T) {
 func TestAClearedAlertKeepsATouchedCard(t *testing.T) {
 	ctx := context.Background()
 	for name, tt := range map[string]struct {
-		touch func(*testing.T, *alertRig, factoryd.Task)
+		touch func(*testing.T, *alertRig, kernel.Task)
 		reads int
 	}{
-		"a human's comment": {func(t *testing.T, r *alertRig, task factoryd.Task) {
+		"a human's comment": {func(t *testing.T, r *alertRig, task kernel.Task) {
 			req, err := http.NewRequest(http.MethodPost, fmt.Sprintf("%s/api/v1/repos/%s/issues/%d/comments", r.fj.URL, demoRepo, task.IssueNumber),
 				strings.NewReader(`{"body":"on it"}`))
 			if err != nil {
@@ -363,16 +363,16 @@ func TestAClearedAlertKeepsATouchedCard(t *testing.T) {
 			}
 			res.Body.Close()
 		}, 1},
-		"an intake row": {func(t *testing.T, r *alertRig, task factoryd.Task) {
+		"an intake row": {func(t *testing.T, r *alertRig, task kernel.Task) {
 			if _, err := r.pg.InsertIntakeEvent(ctx, factoryd.IntakeEvent{TaskID: task.ID, Kind: "issue_comment", Author: writer, CommentID: 5}); err != nil {
 				t.Fatal(err)
 			}
 		}, 0},
-		"the noise label": {func(_ *testing.T, r *alertRig, task factoryd.Task) {
+		"the noise label": {func(_ *testing.T, r *alertRig, task kernel.Task) {
 			r.fj.Label(demoRepo, task.IssueNumber, writer, factoryd.LabelNoise, true)
 		}, 2},
-		"a park": {func(t *testing.T, r *alertRig, task factoryd.Task) {
-			if _, err := r.pg.Record(ctx, factoryd.Event{Repository: demoRepo, TaskID: task.ID, Kind: factoryd.EventQuestionAnswered,
+		"a park": {func(t *testing.T, r *alertRig, task kernel.Task) {
+			if _, err := r.pg.Record(ctx, kernel.Event{Repository: demoRepo, TaskID: task.ID, Kind: factoryd.EventQuestionAnswered,
 				Actor: writer, Detail: map[string]any{"answer": factoryd.AnswerPark}}); err != nil {
 				t.Fatal(err)
 			}
@@ -482,26 +482,26 @@ func TestAClearedAlertAlreadyJudgedKeepsItsCard(t *testing.T) {
 // keep everything as it is.
 func TestAClearedAlertLeavesACardThatDoesNotWait(t *testing.T) {
 	ctx := context.Background()
-	for name, setup := range map[string]func(*testing.T) (*alertRig, factoryd.Task){
-		"a final card": func(t *testing.T) (*alertRig, factoryd.Task) {
+	for name, setup := range map[string]func(*testing.T) (*alertRig, kernel.Task){
+		"a final card": func(t *testing.T) (*alertRig, kernel.Task) {
 			r, task := clearedFaced(t)
 			if _, err := r.pg.DB().ExecContext(ctx, `UPDATE tasks SET status = 'done', finished_at = now() WHERE id = $1`, task.ID); err != nil {
 				t.Fatal(err)
 			}
 			return r, clearedTask(t, r, task.ID)
 		},
-		"a missing card": func(t *testing.T) (*alertRig, factoryd.Task) {
+		"a missing card": func(t *testing.T) (*alertRig, kernel.Task) {
 			r, task := clearedFaced(t)
 			if _, err := r.pg.DB().ExecContext(ctx, `DELETE FROM tasks WHERE id = $1`, task.ID); err != nil {
 				t.Fatal(err)
 			}
 			return r, task
 		},
-		"no resolved_at": func(t *testing.T) (*alertRig, factoryd.Task) {
+		"no resolved_at": func(t *testing.T) (*alertRig, kernel.Task) {
 			r := clearedHeld(t)
 			return r, clearedTask(t, r, clearedRow(t, r, "fp1").TaskID)
 		},
-		"fired again": func(t *testing.T) (*alertRig, factoryd.Task) {
+		"fired again": func(t *testing.T) (*alertRig, kernel.Task) {
 			r, task := clearedFaced(t)
 			clearedPost(t, r, sigAlert("firing", "fp1", "demo-staging", "2026-09-28T21:00:00Z", clearedNever))
 			return r, clearedTask(t, r, task.ID)
@@ -538,8 +538,8 @@ func TestAClearedAlertWithdrawsItsAsk(t *testing.T) {
 		reason string
 		layout string
 	}{
-		{"today", today, "the alert cleared at 07:30 UTC", factoryd.LayoutClock},
-		{"another day", old, "the alert cleared at 28 Sep 20:40 UTC", factoryd.LayoutDay},
+		{"today", today, "the alert cleared at 07:30 UTC", kernel.LayoutClock},
+		{"another day", old, "the alert cleared at 28 Sep 20:40 UTC", kernel.LayoutDay},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := clearedHeld(t)
@@ -554,7 +554,7 @@ func TestAClearedAlertWithdrawsItsAsk(t *testing.T) {
 			if got := clearedTask(t, r, id).Status; got != "closed" {
 				t.Fatalf("card is %s, want closed", got)
 			}
-			clearedWithdrawn(t, r, id, tc.reason, factoryd.Moments{{At: tc.at, Layout: tc.layout}})
+			clearedWithdrawn(t, r, id, tc.reason, kernel.Moments{{At: tc.at, Layout: tc.layout}})
 		})
 	}
 }

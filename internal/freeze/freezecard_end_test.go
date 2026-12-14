@@ -14,6 +14,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 )
 
@@ -125,7 +126,7 @@ func TestAFreezeCardWithdrawsItsAskWhenItsFreezeEndsAndNotOnAPressOrAGiveUp(t *t
 	r.at(26 * time.Hour)
 	r.frozen("sf/acme", "plain", 40*time.Hour)
 	r.check()
-	for _, c := range []factoryd.Task{small, plain} {
+	for _, c := range []kernel.Task{small, plain} {
 		if got := events(t, r.s, c.ID, factoryd.EventQuestionWithdrawn); len(got) != 0 {
 			t.Errorf("%s's card has withdrawals %+v after a press or a give-up, want none", c.Objective[:60], got)
 		}

@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // The project agent's panel sits beside the board. A writer's project page holds it with
@@ -109,7 +109,7 @@ func TestChatPanel(t *testing.T) {
 	if body := page(bk, "/"); !strings.Contains(body, `id="chat"`) || !strings.Contains(body, `<span class="chat-who">project agent · ai-software-factory-infra</span>`) {
 		t.Error("bob, who writes the infra project, has no panel with its agent")
 	}
-	r.projects.rows = append(r.projects.rows, factoryd.Project{Name: "unborn", Repository: "unborn/unborn", MergeRule: "human", Objects: "factory", Agents: "coder", File: true})
+	r.projects.rows = append(r.projects.rows, kernel.Project{Name: "unborn", Repository: "unborn/unborn", MergeRule: "human", Objects: "factory", Agents: "coder", File: true})
 	r.repoWriters["unborn/unborn"] = []string{"carol"}
 	cc, _ := memberLogin(t, r, "carol")
 	none := func(who, body string) {

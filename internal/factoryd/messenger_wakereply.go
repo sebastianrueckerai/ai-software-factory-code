@@ -44,7 +44,7 @@ func (r *messenger) OpenWakeReply(ctx context.Context, taskID, key, text string)
 	return c.ID, r.startRead(ctx, t, c.ID)
 }
 
-func (r *messenger) startRead(ctx context.Context, t Task, caseID int64) error {
+func (r *messenger) startRead(ctx context.Context, t kernel.Task, caseID int64) error {
 	due := r.Clock().Add(r.cfg.Policy().WaitsOf(t.Repository).RungAnswer)
 	_, err := r.store.StartRungStep(ctx, CaseStep{CaseID: caseID, Rung: 2, Actor: ChatUser, Outcome: StepInProgress, DueAt: &due})
 	return err

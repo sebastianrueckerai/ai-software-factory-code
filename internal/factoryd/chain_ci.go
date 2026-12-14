@@ -102,7 +102,7 @@ func (c *CIConfig) setDefaults() {
 // project, whose main workflow runs here too and reaches
 // factoryd and Forgejo's SSH.
 type CIRepo struct {
-	Repo    Repo
+	Repo    kernel.Repo
 	Token   string
 	Project string
 	// AgentCache is the claim of the project's agents' cache. A CI job has
@@ -120,7 +120,7 @@ type CIRepo struct {
 
 // CIReposOf serves every project agents work on.
 func CIReposOf(f *Forgejo, projects interface {
-	Projects(ctx context.Context) ([]Project, error)
+	Projects(ctx context.Context) ([]kernel.Project, error)
 }) func(ctx context.Context) ([]CIRepo, error) {
 	return func(ctx context.Context) ([]CIRepo, error) {
 		ps, err := projects.Projects(ctx)

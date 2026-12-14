@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -73,13 +74,13 @@ func TestPlansClosedWithoutRoundsFillTheUnknownSpans(t *testing.T) {
 	s := freshStore(t)
 	ctx := context.Background()
 	for i, plan := range []string{"p1", "p2"} {
-		if err := s.InsertTask(ctx, factoryd.Task{ID: plan, Status: "done", Objective: "plan", Repository: "sf/rounds", Kind: "agent",
+		if err := s.InsertTask(ctx, kernel.Task{ID: plan, Status: "done", Objective: "plan", Repository: "sf/rounds", Kind: "agent",
 			Source: "api", Track: policy.TrackPlan, BudgetEUR: 5, IssueNumber: int64(100 + i)}, ""); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for plan, at := range map[string]time.Time{"p1": time.Date(2026, 10, 6, 9, 0, 0, 0, time.UTC), "p2": time.Date(2026, 9, 20, 9, 0, 0, 0, time.UTC)} {
-		if _, err := s.Record(ctx, factoryd.Event{Repository: "sf/rounds", TaskID: plan, Kind: factoryd.EventPlanClosed,
+		if _, err := s.Record(ctx, kernel.Event{Repository: "sf/rounds", TaskID: plan, Kind: factoryd.EventPlanClosed,
 			Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: map[string]any{"criteria": 3}, At: at}); err != nil {
 			t.Fatal(err)
 		}

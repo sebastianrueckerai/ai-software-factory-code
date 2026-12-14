@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -27,8 +28,8 @@ func TestADependencyStopRetriesOnceThenHandsUp(t *testing.T) {
 	w.repo()
 	ctx := w.t.Context()
 	failed := w.fj.AddIssue(demoRepo, "sebastian", "the dependency stopped", "the card's work")
-	w.task("t-a", "failed", func(c *factoryd.Task) { c.Source = factoryd.SourceWebhook; c.IssueNumber = failed.Number })
-	w.task("t-b", "waiting-deps", func(c *factoryd.Task) { c.Source = factoryd.SourceWebhook })
+	w.task("t-a", "failed", func(c *kernel.Task) { c.Source = factoryd.SourceWebhook; c.IssueNumber = failed.Number })
+	w.task("t-b", "waiting-deps", func(c *kernel.Task) { c.Source = factoryd.SourceWebhook })
 	if err := w.pg.AddTaskDeps(ctx, "t-b", []string{"t-a"}); err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +90,7 @@ func TestAReviewDeadlockOffersTheExits(t *testing.T) {
 		CardDrawLeft: policy.Draw{Sessions: 2, AgentTime: time.Hour, EUR: 4}, PoolLeft: policy.Draw{Sessions: 30, AgentTime: 30 * time.Hour, EUR: 60}}
 	keys := func(c factoryd.Case) []string {
 		var out []string
-		for _, a := range factoryd.FaceOf(c, factoryd.Facts{CaseFacts: f, Card: factoryd.Task{ID: "t1", IssueNumber: 3}}).Answers {
+		for _, a := range factoryd.FaceOf(c, factoryd.Facts{CaseFacts: f, Card: kernel.Task{ID: "t1", IssueNumber: 3}}).Answers {
 			out = append(out, a.Key())
 		}
 		return out
@@ -139,7 +140,7 @@ func TestTheCapRowsSayAHumanLiftsTheCap(t *testing.T) {
 	w := newWorld(t)
 	w.repo()
 	capIssue := w.fj.AddIssue(demoRepo, "sebastian", "the cap is reached", "the card's work")
-	w.task("t-cap", "waiting-agent", func(c *factoryd.Task) { c.IssueNumber = capIssue.Number })
+	w.task("t-cap", "waiting-agent", func(c *kernel.Task) { c.IssueNumber = capIssue.Number })
 	for _, kind := range []factoryd.CaseKind{factoryd.CaseDayCap, factoryd.CaseMonthCap, factoryd.CaseProjectCap} {
 		out := w.trip(factoryd.TripInput{TaskID: "t-cap", Reason: "the cap is reached", Kind: kind})
 		if out.Rung != 2 {
@@ -175,8 +176,8 @@ func TestRungZeroTakesNothingOnFactsReadPartly(t *testing.T) {
 	w.obj = unreadObjects{w.obj, "sessions/t1/timeline.jsonl"}
 	w.r = w.build(w.pg, w.kube)
 	partIssue := w.fj.AddIssue(demoRepo, "sebastian", "the session cap stopped the card", "the card's work")
-	w.task("t1", "waiting-agent", func(c *factoryd.Task) { c.IssueNumber = partIssue.Number })
-	if _, err := w.pg.Record(ctx, factoryd.Event{TaskID: "t1", Repository: demoRepo, Kind: factoryd.EventGateHead,
+	w.task("t1", "waiting-agent", func(c *kernel.Task) { c.IssueNumber = partIssue.Number })
+	if _, err := w.pg.Record(ctx, kernel.Event{TaskID: "t1", Repository: demoRepo, Kind: factoryd.EventGateHead,
 		Actor: "the checks", Via: factoryd.ViaFactoryd, Detail: map[string]any{"head": "h2"}}); err != nil {
 		t.Fatal(err)
 	}

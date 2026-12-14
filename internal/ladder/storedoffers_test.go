@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -43,7 +44,7 @@ func TestACaseAtTheHumanStoresItsOffersAndARefusalRefreshesThem(t *testing.T) {
 	w.repo()
 	ctx := t.Context()
 	issue := w.fj.AddIssue(demoRepo, "sebastian", "the card stopped", "work")
-	w.task("t-off", "waiting-agent", func(c *factoryd.Task) { c.IssueNumber = issue.Number })
+	w.task("t-off", "waiting-agent", func(c *kernel.Task) { c.IssueNumber = issue.Number })
 	out := w.rung2Up("t-off", w.trip(factoryd.TripInput{TaskID: "t-off", Reason: "the review stopped the card", Kind: factoryd.CaseGateStop}))
 	c := w.caseByID(out.CaseID)
 	ask := w.faceOf(c)

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 const mfBound = 2 * time.Hour
@@ -18,7 +19,7 @@ func TestAFixCardPastTheBoundGivesWayToTheRevert(t *testing.T) {
 	w.Commit("base")
 	bad := w.Commit("bad")
 	red := w.Run("failure", bad, mfJob("check", "failure", 1, "boom"))
-	fix := w.Card(factoryd.Task{Source: factoryd.SourceMainFix, Status: "running"})
+	fix := w.Card(kernel.Task{Source: factoryd.SourceMainFix, Status: "running"})
 	w.PauseOf(red, bad, time.Now().Add(-mfBound-time.Minute), fix.ID, "")
 	w.Polls(1)
 	p, _ := w.Pause()
@@ -47,11 +48,11 @@ func TestAFixCardPastTheBoundGivesWayToTheRevert(t *testing.T) {
 func TestACardInItsMergeOrMergedFilesNoRevert(t *testing.T) {
 	for _, c := range []struct {
 		name string
-		fix  factoryd.Task
+		fix  kernel.Task
 	}{
-		{"in its merge gate", factoryd.Task{Status: "in-review", Gate: factoryd.GateMerge}},
-		{"merged", factoryd.Task{Status: "merged", MergeCommit: mfC3}},
-		{"a human card of a re-run", factoryd.Task{Source: factoryd.SourceRerun, Kind: "human", Track: "", Status: "waiting-human"}},
+		{"in its merge gate", kernel.Task{Status: "in-review", Gate: factoryd.GateMerge}},
+		{"merged", kernel.Task{Status: "merged", MergeCommit: mfC3}},
+		{"a human card of a re-run", kernel.Task{Source: factoryd.SourceRerun, Kind: "human", Track: "", Status: "waiting-human"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w := mfNewWorld(t)
@@ -74,7 +75,7 @@ func TestAFixCardMergedOnTheForgeAloneFilesNoRevert(t *testing.T) {
 	w := mfNewWorld(t)
 	bad := w.Commit("bad")
 	red := w.Run("failure", bad, mfJob("check", "failure", 1, "boom"))
-	fix := w.Card(factoryd.Task{Source: factoryd.SourceMainFix, Status: "in-review"})
+	fix := w.Card(kernel.Task{Source: factoryd.SourceMainFix, Status: "in-review"})
 	w.FixPull(fix, true)
 	w.PauseOf(red, bad, time.Now().Add(-mfBound-time.Minute), fix.ID, "")
 	w.Polls(1)
@@ -87,7 +88,7 @@ func TestAFixCardThatFailedIsLeftAsItIsByTheRevert(t *testing.T) {
 	w := mfNewWorld(t)
 	bad := w.Commit("bad")
 	red := w.Run("failure", bad, mfJob("check", "failure", 1, "boom"))
-	fix := w.Card(factoryd.Task{Source: factoryd.SourceMainFix, Status: "failed"})
+	fix := w.Card(kernel.Task{Source: factoryd.SourceMainFix, Status: "failed"})
 	w.PauseOf(red, bad, time.Now().Add(-mfBound-time.Minute), fix.ID, "")
 	w.Polls(1)
 	if p, _ := w.Pause(); p.RevertTask == "" {
@@ -102,9 +103,9 @@ func TestAFixCardThatEntersItsMergeWhileTheRevertFilesKeepsItsIssue(t *testing.T
 	w := mfNewWorld(t)
 	bad := w.Commit("bad")
 	red := w.Run("failure", bad, mfJob("check", "failure", 1, "boom"))
-	fix := w.Card(factoryd.Task{Source: factoryd.SourceMainFix, Status: "in-review"})
+	fix := w.Card(kernel.Task{Source: factoryd.SourceMainFix, Status: "in-review"})
 	w.PauseOf(red, bad, time.Now().Add(-mfBound-time.Minute), fix.ID, "")
-	w.Hook().onCreateTask = func(factoryd.Task) error {
+	w.Hook().onCreateTask = func(kernel.Task) error {
 		return w.S.SetGate(context.Background(), fix.ID, factoryd.GateMerge, time.Now())
 	}
 	w.Polls(1)
@@ -119,7 +120,7 @@ func TestARevertThatConflictsFilesNothing(t *testing.T) {
 	bad := w.Write("x.txt", "2\n")
 	red := w.Run("failure", bad, mfJob("check", "failure", 1, "boom"))
 	w.Write("x.txt", "3\n")
-	fix := w.Card(factoryd.Task{Source: factoryd.SourceMainFix, Status: "running"})
+	fix := w.Card(kernel.Task{Source: factoryd.SourceMainFix, Status: "running"})
 	w.PauseOf(red, bad, time.Now().Add(-mfBound-time.Minute), fix.ID, "")
 	w.Polls(2)
 	if len(w.Pulls()) != 0 {
@@ -139,7 +140,7 @@ func TestARevertLinksThePauseToItsCardBeforeFilingIt(t *testing.T) {
 	w := mfNewWorld(t)
 	bad := w.Commit("bad")
 	red := w.Run("failure", bad, mfJob("check", "failure", 1, "boom"))
-	fix := w.Card(factoryd.Task{Source: factoryd.SourceMainFix, Status: "running"})
+	fix := w.Card(kernel.Task{Source: factoryd.SourceMainFix, Status: "running"})
 	w.PauseOf(red, bad, time.Now().Add(-mfBound-time.Minute), fix.ID, "")
 	w.Hook().onSetQueuePauseRev = func() error { return errors.New("link refused") }
 	w.Polls(1)
@@ -152,9 +153,9 @@ func TestARevertWhoseCardFailsToFileClosesItsPullRequest(t *testing.T) {
 	w := mfNewWorld(t)
 	bad := w.Commit("bad")
 	red := w.Run("failure", bad, mfJob("check", "failure", 1, "boom"))
-	fix := w.Card(factoryd.Task{Source: factoryd.SourceMainFix, Status: "running"})
+	fix := w.Card(kernel.Task{Source: factoryd.SourceMainFix, Status: "running"})
 	w.PauseOf(red, bad, time.Now().Add(-mfBound-time.Minute), fix.ID, "")
-	w.Hook().onCreateTask = func(factoryd.Task) error { return errors.New("store down") }
+	w.Hook().onCreateTask = func(kernel.Task) error { return errors.New("store down") }
 	w.Polls(1)
 	pulls := w.Pulls()
 	if len(pulls) != 1 || pulls[0].State != "closed" {
@@ -172,8 +173,8 @@ func TestARevertAlreadyFiledOnlyEndsTheFixCard(t *testing.T) {
 	w := mfNewWorld(t)
 	bad := w.Commit("bad")
 	red := w.Run("failure", bad, mfJob("check", "failure", 1, "boom"))
-	fix := w.Card(factoryd.Task{Source: factoryd.SourceMainFix, Status: "running"})
-	rev := w.Card(factoryd.Task{Source: factoryd.SourceRevert, Status: "queued"})
+	fix := w.Card(kernel.Task{Source: factoryd.SourceMainFix, Status: "running"})
+	rev := w.Card(kernel.Task{Source: factoryd.SourceRevert, Status: "queued"})
 	w.PauseOf(red, bad, time.Now().Add(-mfBound-time.Minute), fix.ID, rev.ID)
 	w.Polls(1)
 	if is := w.Issue(fix.IssueNumber); is.State != "closed" || len(w.Pulls()) != 0 {
@@ -191,17 +192,17 @@ func TestARevertAlreadyFiledOnlyEndsTheFixCard(t *testing.T) {
 func TestARevertDoesNotMergeWhileTheFixForwardCardLanded(t *testing.T) {
 	for _, c := range []struct {
 		name    string
-		fix     factoryd.Task
+		fix     kernel.Task
 		pause   bool
 		refused bool
 		source  string
 	}{
-		{"the fix merged", factoryd.Task{Status: "merged", MergeCommit: mfC1}, true, true, ""},
-		{"the fix is in its merge", factoryd.Task{Status: "in-review", Gate: factoryd.GateMerge}, true, true, ""},
-		{"the fix is still at work", factoryd.Task{Status: "running"}, true, false, ""},
-		{"the fix failed", factoryd.Task{Status: "failed"}, true, false, ""},
-		{"no pause names the revert", factoryd.Task{Status: "merged", MergeCommit: mfC1}, false, false, ""},
-		{"the card is no revert", factoryd.Task{Status: "merged", MergeCommit: mfC1}, true, false, factoryd.SourceRoll},
+		{"the fix merged", kernel.Task{Status: "merged", MergeCommit: mfC1}, true, true, ""},
+		{"the fix is in its merge", kernel.Task{Status: "in-review", Gate: factoryd.GateMerge}, true, true, ""},
+		{"the fix is still at work", kernel.Task{Status: "running"}, true, false, ""},
+		{"the fix failed", kernel.Task{Status: "failed"}, true, false, ""},
+		{"no pause names the revert", kernel.Task{Status: "merged", MergeCommit: mfC1}, false, false, ""},
+		{"the card is no revert", kernel.Task{Status: "merged", MergeCommit: mfC1}, true, false, factoryd.SourceRoll},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w := mfNewWorld(t)
@@ -210,7 +211,7 @@ func TestARevertDoesNotMergeWhileTheFixForwardCardLanded(t *testing.T) {
 			c.fix.Source = factoryd.SourceMainFix
 			fix := w.Card(c.fix)
 			revSource := cmp.Or(c.source, factoryd.SourceRevert)
-			rev := w.Card(factoryd.Task{Source: revSource, Status: "in-review", Gate: factoryd.GateMerge})
+			rev := w.Card(kernel.Task{Source: revSource, Status: "in-review", Gate: factoryd.GateMerge})
 			head := w.F.Commit(mfRepo, "rev", "revert", map[string]string{"r.txt": "r"})
 			pr := w.F.AddPull(mfRepo, mfRepo, "rev", "main", w.F.BotUser, "Revert")
 			if _, err := w.S.DB().ExecContext(context.Background(), `UPDATE tasks SET pr_number = $2 WHERE id = $1`, rev.ID, pr.Number); err != nil {

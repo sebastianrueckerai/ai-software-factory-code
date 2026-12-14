@@ -12,6 +12,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
@@ -108,7 +109,7 @@ type countedProjects struct {
 	reads atomic.Int32
 }
 
-func (c *countedProjects) Projects(ctx context.Context) ([]factoryd.Project, error) {
+func (c *countedProjects) Projects(ctx context.Context) ([]kernel.Project, error) {
 	c.reads.Add(1)
 	return c.fixedProjects.Projects(ctx)
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -88,7 +89,7 @@ func TestTheReleaseRowGoesThroughItsWriters(t *testing.T) {
 	want.AskedAt = at(10, 20)
 	check("the ask", want)
 
-	must(s.SetDeployNow(ctx, "sf/a", "c9", at(10, 30), factoryd.Event{}))
+	must(s.SetDeployNow(ctx, "sf/a", "c9", at(10, 30), kernel.Event{}))
 	want.DeployNow, want.HeldSince, want.AskedAt = "c9", at(10, 30), time.Time{}
 	check("Deploy now", want)
 	hold("sf/a", at(10, 0), at(10, 35), at(10, 20), at(10, 0), false)
@@ -108,8 +109,8 @@ func TestTheReleaseRowGoesThroughItsWriters(t *testing.T) {
 	check("ClearDeployNow", want)
 	must(s.ClearDeployNow(ctx, "sf/none", "c9"))
 
-	must(s.SetDeployNow(ctx, "sf/a", "c9", at(11, 0), factoryd.Event{}))
-	must(s.EndReleaseHold(ctx, "sf/a", factoryd.Event{}))
+	must(s.SetDeployNow(ctx, "sf/a", "c9", at(11, 0), kernel.Event{}))
+	must(s.EndReleaseHold(ctx, "sf/a", kernel.Event{}))
 	want.HeldSince, want.AskedAt = time.Time{}, time.Time{}
 	check("the release", want)
 
@@ -122,7 +123,7 @@ func TestTheReleaseRowGoesThroughItsWriters(t *testing.T) {
 	hold("sf/c", at(10, 0), at(10, 20), at(9, 0), at(9, 0), true)
 	newHold := factoryd.Release{Repository: "sf/c", HeldSince: at(10, 0), AskedAt: at(10, 20)}
 	check("PutReleaseHold on no row", newHold)
-	must(s.SetDeployNow(ctx, "sf/d", "d9", at(11, 0), factoryd.Event{}))
+	must(s.SetDeployNow(ctx, "sf/d", "d9", at(11, 0), kernel.Event{}))
 	newDeploy := factoryd.Release{Repository: "sf/d", HeldSince: at(11, 0), DeployNow: "d9"}
 	check("SetDeployNow on no row", newDeploy)
 
@@ -169,8 +170,8 @@ func TestAReleaseAndItsFactLandTogether(t *testing.T) {
 		}
 		return n
 	}
-	fact := func(repository string, since, at time.Time, how string) factoryd.Event {
-		return factoryd.Event{At: at, Repository: repository, Kind: factoryd.EventProductionReleased, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd,
+	fact := func(repository string, since, at time.Time, how string) kernel.Event {
+		return kernel.Event{At: at, Repository: repository, Kind: factoryd.EventProductionReleased, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd,
 			Detail:      map[string]any{"how": how, "held_since": since.Format(time.RFC3339), "hours": at.Sub(since).Hours()},
 			IdentityKey: "production_released sf/tx " + since.Format(time.RFC3339)}
 	}
@@ -178,7 +179,7 @@ func TestAReleaseAndItsFactLandTogether(t *testing.T) {
 	end := func(repository string) error {
 		return s.EndReleaseHold(ctx, "sf/tx", fact(repository, held, held.Add(time.Hour), "closed"))
 	}
-	if err := s.SetDeployNow(ctx, "sf/tx", "t9", held, factoryd.Event{}); err != nil {
+	if err := s.SetDeployNow(ctx, "sf/tx", "t9", held, kernel.Event{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := end(""); err == nil {
@@ -206,7 +207,7 @@ func TestAReleaseAndItsFactLandTogether(t *testing.T) {
 	press := func(at time.Time) error {
 		return s.SetDeployNow(ctx, "sf/tx", "t9", at, fact("sf/tx", next, at, "deploy_now"))
 	}
-	if err := s.SetDeployNow(ctx, "sf/tx", "t9", next, factoryd.Event{}); err != nil {
+	if err := s.SetDeployNow(ctx, "sf/tx", "t9", next, kernel.Event{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := press(next.Add(time.Hour)); err != nil {
@@ -251,7 +252,7 @@ func TestTheFixesMergedSinceAreThoseOfTheRepository(t *testing.T) {
 		{"f8", "sf/a", factoryd.SourceAlert, "failed", "", time.Time{}, at(10, 55)},
 	} {
 		issue := int64(31 + i)
-		if err := s.CreateTask(ctx, factoryd.Task{ID: c.id, BudgetEUR: 1, Status: c.status, Repository: c.repository, Source: c.source,
+		if err := s.CreateTask(ctx, kernel.Task{ID: c.id, BudgetEUR: 1, Status: c.status, Repository: c.repository, Source: c.source,
 			Track: policy.TrackDirect, IssueNumber: issue, CreatedAt: c.finished}); err != nil {
 			t.Fatal(err)
 		}
@@ -261,7 +262,7 @@ func TestTheFixesMergedSinceAreThoseOfTheRepository(t *testing.T) {
 			}
 		}
 		if !c.merged.IsZero() {
-			if _, err := s.Record(ctx, factoryd.Event{At: c.merged, Repository: c.repository, TaskID: c.id, IssueNumber: issue,
+			if _, err := s.Record(ctx, kernel.Event{At: c.merged, Repository: c.repository, TaskID: c.id, IssueNumber: issue,
 				Kind: factoryd.EventPullRequestMerged, Actor: factoryd.MergeUser, Via: "factoryd"}); err != nil {
 				t.Fatal(err)
 			}

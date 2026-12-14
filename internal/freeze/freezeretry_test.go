@@ -13,6 +13,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
@@ -94,7 +95,7 @@ func TestARetryPressClosesBothRepositorysCardsThenWakesTheFrozenCards(t *testing
 	if got := r.woken(); !slices.Equal(got, []string{"t1", "t2", "t5"}) {
 		t.Fatalf("the press woke %q, want the three running cards of the class in both repositories", got)
 	}
-	for _, c := range []factoryd.Task{a, o} {
+	for _, c := range []kernel.Task{a, o} {
 		if got := r.card(c.ID).Status; got != "done" || state(r.f, c.Repository, c.IssueNumber) != "closed" {
 			t.Errorf("%s's card is %s over a %s issue, want closed at once", c.Repository, got, state(r.f, c.Repository, c.IssueNumber))
 		}
@@ -145,7 +146,7 @@ func TestARetryPressThatIsRefusedMovesNothingAndNamesWhatFits(t *testing.T) {
 			t.Fatalf("the press = %v, want the no-freeze refusal %q", err, want)
 		}
 	}
-	frozenRig := func(t *testing.T) (*switchRig, factoryd.Task) {
+	frozenRig := func(t *testing.T) (*switchRig, kernel.Task) {
 		r := newSwitchRig(t, "sf/acme")
 		create(t, r.s, agent("t1", "sf/acme", "running", "big"))
 		r.frozen("sf/acme", "big", 2*time.Hour)
@@ -286,8 +287,8 @@ func TestAPressWhoseOpenCardsCannotBeListedStillWakesTheFrozenCards(t *testing.T
 }
 
 // agent is a work card of status that holds classes.
-func agent(id, repository, status string, classes ...string) factoryd.Task {
-	return factoryd.Task{ID: id, Kind: "agent", Track: policy.TrackDirect, Status: status, Repository: repository, RequiredCapabilities: classes}
+func agent(id, repository, status string, classes ...string) kernel.Task {
+	return kernel.Task{ID: id, Kind: "agent", Track: policy.TrackDirect, Status: status, Repository: repository, RequiredCapabilities: classes}
 }
 
 // cancelAfterClear is a transport that cancels the press's context once the gateway answered the hold's
@@ -329,7 +330,7 @@ func TestAPressRunsOnWhenItsCallerLeavesAfterTheHoldClears(t *testing.T) {
 	if err := sw.RetryFreeze(ctx, a.ID, "sebastian", factoryd.ViaButton); err != nil {
 		t.Fatalf("the press whose caller left after the clear = %v, want it run to its end", err)
 	}
-	for _, c := range []factoryd.Task{a, o} {
+	for _, c := range []kernel.Task{a, o} {
 		if got := r.card(c.ID).Status; got != "done" || state(r.f, c.Repository, c.IssueNumber) != "closed" {
 			t.Fatalf("%s's card is %s over a %s issue, want closed", c.Repository, got, state(r.f, c.Repository, c.IssueNumber))
 		}

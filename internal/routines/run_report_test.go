@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -58,7 +59,7 @@ func TestTheLongWaitsListNamesTheCardsPastADay(t *testing.T) {
 	now := time.Now()
 	hand := func(id string, issue int64, title, problem, status string, since time.Duration) {
 		t.Helper()
-		if err := w.pg.CreateTask(ctx, factoryd.Task{ID: id, Kind: "human", Status: "waiting-human", Repository: "sf/" + codeProject,
+		if err := w.pg.CreateTask(ctx, kernel.Task{ID: id, Kind: "human", Status: "waiting-human", Repository: "sf/" + codeProject,
 			IssueNumber: issue, Objective: title, Source: factoryd.SourceRoutine}); err != nil {
 			t.Fatal(err)
 		}

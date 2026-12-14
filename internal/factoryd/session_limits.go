@@ -96,7 +96,7 @@ func (w *limitWatch) roomLine() string {
 	share := ""
 	if m := int(w.owedTime / time.Minute); m > 0 {
 		card := int(w.owedCard / time.Minute)
-		got = append(got, plural(card, "more minute")+" of agent time")
+		got = append(got, textutil.Plural(card, "more minute", "more minutes")+" of agent time")
 		if card != m {
 			share = fmt.Sprintf("; this session may use %d of the minutes", m)
 		}

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // accEconCard inserts a card already merged on its own issue: finished
@@ -19,7 +20,7 @@ import (
 // at at.
 func accEconCard(t *testing.T, s *factoryd.PGStore, db *sql.DB, id string, lines int, budget float64, models []float64, final float64, issue int64, at time.Time) {
 	t.Helper()
-	task := factoryd.Task{ID: id, Status: "merged", Objective: "the divide panels' fixture",
+	task := kernel.Task{ID: id, Status: "merged", Objective: "the divide panels' fixture",
 		Repository: "sf/code", Kind: "agent", Source: "api", Track: "direct", BudgetEUR: budget,
 		IssueNumber: issue, SHA: "h" + id, CreatedAt: at}
 	if err := s.CreateTask(context.Background(), task); err != nil {
@@ -73,7 +74,7 @@ func TestDivideConquerEconomics(t *testing.T) {
 		accMerged(t, s, "t-econ-1", "sf/code", accDay(3).Add(2*time.Hour))
 		// an unmerged card with spend and a reading, and another
 		// repository's merged card, belong to no cohort of this window
-		if err := s.CreateTask(context.Background(), factoryd.Task{ID: "t-econ-x", Status: "in-review", Objective: "the divide panels' fixture",
+		if err := s.CreateTask(context.Background(), kernel.Task{ID: "t-econ-x", Status: "in-review", Objective: "the divide panels' fixture",
 			Repository: "sf/code", Kind: "agent", Source: "api", Track: "direct", BudgetEUR: 4, IssueNumber: 407, SHA: "hx"}); err != nil {
 			t.Fatal(err)
 		}
@@ -163,7 +164,7 @@ func TestDivideConquerCuts(t *testing.T) {
 		cut("t-cut-b", "b1", 62, accDay(3))
 		cut("t-cut-p", "p1", 65, accDay(-1))
 		// c1's cut is only asked for: the console's replan request, no cut
-		accRecord(t, s, factoryd.Event{Repository: "sf/code", TaskID: "c1", IssueNumber: 63, Kind: "card_replanned",
+		accRecord(t, s, kernel.Event{Repository: "sf/code", TaskID: "c1", IssueNumber: 63, Kind: "card_replanned",
 			Actor: "sebastian", Via: factoryd.ViaButton, Detail: map[string]any{"verdict": "cut"}}, accDay(4))
 		// another repository's cut and closed group
 		accPlan(t, s, "t-cut-o", "sf/other", 56)
@@ -278,7 +279,7 @@ func TestDivideConquerProductionHold(t *testing.T) {
 		// overlap: the union is 1.5 + 2.25 = 3.75 hours, 13500000
 		// milliseconds, whatever the rows' hours say
 		hold("sf/code", accDay(1), accDay(1).Add(90*time.Minute), 1)
-		accRecord(t, s, factoryd.Event{Repository: "sf/code", Kind: factoryd.EventProductionReleased,
+		accRecord(t, s, kernel.Event{Repository: "sf/code", Kind: factoryd.EventProductionReleased,
 			Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd,
 			Detail: map[string]any{"how": "closed", "held_since": accDay(1).Format(time.RFC3339), "hours": 1.5}},
 			accDay(1).Add(90*time.Minute))
@@ -288,7 +289,7 @@ func TestDivideConquerProductionHold(t *testing.T) {
 		// previous window's
 		hold("sf/code", accDay(-1), accDay(0), 1)
 		hold("sf/other", accDay(6), accDay(6).Add(5*time.Hour), 5)
-		accRecord(t, s, factoryd.Event{Repository: "sf/code", Kind: factoryd.EventProductionReleased,
+		accRecord(t, s, kernel.Event{Repository: "sf/code", Kind: factoryd.EventProductionReleased,
 			Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd,
 			Detail: map[string]any{"how": "closed", "held_since": "not a time", "hours": 7}}, accDay(7))
 

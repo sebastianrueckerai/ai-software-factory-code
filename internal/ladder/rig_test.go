@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
@@ -365,9 +366,9 @@ func (w *world) act(in factoryd.ActInput) factoryd.ActResult {
 }
 
 // task puts a card in the store.
-func (w *world) task(id, status string, change ...func(*factoryd.Task)) factoryd.Task {
+func (w *world) task(id, status string, change ...func(*kernel.Task)) kernel.Task {
 	w.t.Helper()
-	task := factoryd.Task{ID: id, Kind: "agent", Status: status, Track: policy.TrackDirect,
+	task := kernel.Task{ID: id, Kind: "agent", Status: status, Track: policy.TrackDirect,
 		Repository: demoRepo, Source: factoryd.SourceRoutine, Objective: "Do the work",
 		RequiredCapabilities: []string{policy.ClassCoder}}
 	for _, c := range change {
@@ -474,7 +475,7 @@ func (w *world) humanCase(taskID string, kind factoryd.CaseKind, problem string)
 	if err := w.pg.ToHuman(w.t.Context(), c.ID); err != nil {
 		w.t.Fatal(err)
 	}
-	if _, err := w.pg.Record(w.t.Context(), factoryd.Event{TaskID: taskID, Repository: demoRepo,
+	if _, err := w.pg.Record(w.t.Context(), kernel.Event{TaskID: taskID, Repository: demoRepo,
 		Kind: factoryd.EventQuestionAsked, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd,
 		Detail: map[string]any{"case_id": c.ID, "ask": problem, "offers": []factoryd.QuestionChoice{
 			{Value: factoryd.AnswerKeepWaiting, Label: "Keep waiting"},

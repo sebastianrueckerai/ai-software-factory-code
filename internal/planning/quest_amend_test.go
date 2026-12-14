@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
@@ -59,7 +61,7 @@ func TestFilePartRefusesABrokenAmendmentAndTakesTheSameBytesAgain(t *testing.T) 
 
 // questStarted marks card key started against revision 1, as its first
 // session would.
-func questStarted(w *world, key string) factoryd.Task {
+func questStarted(w *world, key string) kernel.Task {
 	w.t.Helper()
 	c := w.cardsByKey()[key]
 	questSetCard(w, c.ID, "running", 1)
@@ -396,7 +398,7 @@ func TestRequestPlanRecordsTheCutsFactsOnceAndClosesTheGroupAtThePlansClose(t *t
 	}
 	questConfirmFile(w, 2)
 
-	rows := func() []factoryd.Event {
+	rows := func() []kernel.Event {
 		ev, err := w.pg.TaskEventsOfKind(ctx, old.ID, factoryd.EventCut, 10)
 		if err != nil {
 			t.Fatal(err)

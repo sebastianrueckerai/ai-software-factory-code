@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 const askedCap = "Card 1410 asks: grant one more session?"
@@ -18,7 +19,7 @@ func (w *world) ask(taskID string, detail map[string]any) {
 
 func (w *world) record(taskID, kind, actor, via string, detail map[string]any) {
 	w.t.Helper()
-	if _, err := w.pg.Record(w.t.Context(), factoryd.Event{Repository: demoRepo, TaskID: taskID, IssueNumber: w.issueOf(taskID),
+	if _, err := w.pg.Record(w.t.Context(), kernel.Event{Repository: demoRepo, TaskID: taskID, IssueNumber: w.issueOf(taskID),
 		Kind: kind, Actor: actor, Via: via, Detail: detail}); err != nil {
 		w.t.Fatalf("Record %s: %v", kind, err)
 	}
@@ -58,7 +59,7 @@ func (w *world) caseOf(taskID string, status string) []factoryd.Case {
 // asks of a card that has no row open nothing.
 func TestAnAskOpensOneCaseThatAnAskAgainOnlyAddsAStepTo(t *testing.T) {
 	w := newWorld(t)
-	w.task("t-ask", "waiting-human", func(t *factoryd.Task) { t.IssueNumber = 1410; t.BudgetEUR = 5 })
+	w.task("t-ask", "waiting-human", func(t *kernel.Task) { t.IssueNumber = 1410; t.BudgetEUR = 5 })
 	w.ask("t-ask", capAskRow(27001))
 	open := w.openCases("t-ask")
 	if len(open) != 1 {
@@ -97,7 +98,7 @@ func TestAnAskOpensOneCaseThatAnAskAgainOnlyAddsAStepTo(t *testing.T) {
 // case ends that case.
 func TestAnAnswerEndsTheOneAskItAnswersAndAWithdrawalEndsItsOwn(t *testing.T) {
 	w := newWorld(t)
-	w.task("t-ans", "waiting-human", func(t *factoryd.Task) { t.IssueNumber = 1410; t.BudgetEUR = 5 })
+	w.task("t-ans", "waiting-human", func(t *kernel.Task) { t.IssueNumber = 1410; t.BudgetEUR = 5 })
 	w.ask("t-ans", capAskRow(27001))
 	w.ask("t-ans", map[string]any{"question": factoryd.AgentAsks + "which file?", "ask": factoryd.AgentAsks + "which file?",
 		"comment": int64(27002), "source": "agent", "reason": factoryd.AgentAsks + "which file?"})
@@ -121,7 +122,7 @@ func TestAnAnswerEndsTheOneAskItAnswersAndAWithdrawalEndsItsOwn(t *testing.T) {
 		t.Fatalf("the answer naming the older case left it %+v", got)
 	}
 
-	w.task("t-wd", "waiting-human", func(t *factoryd.Task) { t.IssueNumber = 1411 })
+	w.task("t-wd", "waiting-human", func(t *kernel.Task) { t.IssueNumber = 1411 })
 	w.ask("t-wd", capAskRow(27060))
 	wd := w.openCases("t-wd")[0]
 	w.record("t-wd", factoryd.EventQuestionWithdrawn, factoryd.FactoryDecider, factoryd.ViaFactoryd, map[string]any{
@@ -137,7 +138,7 @@ func TestAnAnswerEndsTheOneAskItAnswersAndAWithdrawalEndsItsOwn(t *testing.T) {
 func TestAMergeCaseFollowsItsApprovalThroughEveryWayOutOfPending(t *testing.T) {
 	w := newWorld(t)
 	ctx := t.Context()
-	w.task("t-mg", "waiting-human", func(t *factoryd.Task) { t.IssueNumber = 1412 })
+	w.task("t-mg", "waiting-human", func(t *kernel.Task) { t.IssueNumber = 1412 })
 	file := func(head string) int64 {
 		id := w.openMerge("t-mg", head)
 		w.record("t-mg", factoryd.EventApprovalRequested, factoryd.FactoryDecider, factoryd.ViaFactoryd, map[string]any{
@@ -211,7 +212,7 @@ func TestAReplyAloneLeavesACapAskLiveAndAnActionEndsIt(t *testing.T) {
 	}{{"t-at", factoryd.CaseAgentTimeCap}, {"t-sc", factoryd.CaseSessionCap}, {"t-dc", factoryd.CaseDayCap}}
 	live := map[string]factoryd.Case{}
 	for n, k := range kinds {
-		w.task(k.task, "waiting-human", func(t *factoryd.Task) { t.IssueNumber = int64(1600 + n) })
+		w.task(k.task, "waiting-human", func(t *kernel.Task) { t.IssueNumber = int64(1600 + n) })
 		row := capAskRow(int64(28100 + n))
 		row["case_kind"] = string(k.kind)
 		w.ask(k.task, row)
@@ -249,7 +250,7 @@ func TestAReplyAloneLeavesACapAskLiveAndAnActionEndsIt(t *testing.T) {
 func TestAPlansQuestionsEachHoldTheirOwnCase(t *testing.T) {
 	w := newWorld(t)
 	ctx := t.Context()
-	w.task("t-plan", "waiting-human", func(t *factoryd.Task) { t.IssueNumber = 1413 })
+	w.task("t-plan", "waiting-human", func(t *kernel.Task) { t.IssueNumber = 1413 })
 	rev, err := w.pg.AddPlanRevision(ctx, "t-plan", json.RawMessage(`{"summary": "one"}`), "s1")
 	if err != nil {
 		t.Fatal(err)
@@ -311,7 +312,7 @@ func TestAPlansQuestionsEachHoldTheirOwnCase(t *testing.T) {
 func TestAResolveWithNothingDecidedLeavesThePlansCriteriaCase(t *testing.T) {
 	w := newWorld(t)
 	ctx := t.Context()
-	w.task("t-crit", "done", func(t *factoryd.Task) { t.IssueNumber = 1414; t.Track = "plan" })
+	w.task("t-crit", "done", func(t *kernel.Task) { t.IssueNumber = 1414; t.Track = "plan" })
 	spec, err := json.Marshal(factoryd.CriteriaSpec{Task: "t-crit"})
 	if err != nil {
 		t.Fatal(err)
@@ -347,7 +348,7 @@ func TestAnIdenticalPlanRefileResolvesItsConfirmationCase(t *testing.T) {
 	w.cfg.Timeline = &factoryd.Timeline{Objects: w.obj, Events: w.pg, Store: w.pg}
 	w.r = w.build(w.pg, w.kube)
 	ctx := t.Context()
-	w.task("t-refile", "waiting-human", func(t *factoryd.Task) { t.IssueNumber = 1415; t.Track = "plan" })
+	w.task("t-refile", "waiting-human", func(t *kernel.Task) { t.IssueNumber = 1415; t.Track = "plan" })
 	plan := factoryd.Plan{Summary: "the plan", Criteria: []factoryd.PlanCriterion{{ID: "all_green", Kind: factoryd.CriterionInvariant, Promise: "The existing tests stay green.", Suite: "./..."}}}
 	raw, err := json.Marshal(plan)
 	if err != nil {

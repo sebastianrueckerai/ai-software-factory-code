@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // questEvents is the detail lines of task t-plan's events of kind, oldest first.
@@ -17,7 +18,7 @@ func questAsked(t *testing.T, w *world, confirmation bool) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	slices.SortFunc(ev, func(a, b factoryd.Event) int { return int(a.ID - b.ID) })
+	slices.SortFunc(ev, func(a, b kernel.Event) int { return int(a.ID - b.ID) })
 	var rows []string
 	for _, e := range ev {
 		if (e.Detail["kind"] == "confirmation") != confirmation || e.Via != factoryd.ViaFactoryd {

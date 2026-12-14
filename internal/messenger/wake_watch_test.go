@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -132,7 +133,7 @@ func TestWatchesDieWithTheirCard(t *testing.T) {
 	if _, err := r.s.AddChatTimer(t.Context(), "sf/wake", "sebastian", conv, r.clock.Add(time.Hour), "free", "", "time"); err != nil {
 		t.Fatal(err)
 	}
-	idEnd, err := r.s.Record(t.Context(), factoryd.Event{Repository: "sf/wake", TaskID: "t-1", Kind: factoryd.EventTaskEnded, Via: factoryd.ViaChat})
+	idEnd, err := r.s.Record(t.Context(), kernel.Event{Repository: "sf/wake", TaskID: "t-1", Kind: factoryd.EventTaskEnded, Via: factoryd.ViaChat})
 	if err != nil {
 		t.Fatal(err)
 	}

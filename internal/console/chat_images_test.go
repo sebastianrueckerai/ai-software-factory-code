@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -89,7 +90,7 @@ func TestChatProjectImagesRead(t *testing.T) {
 		"default": {Digest: "sha256:" + strings.Repeat("d", 64), Key: "k-" + strings.Repeat("e", 24), Tools: []string{"jq"}},
 	}
 	r.tasks.mu.Lock()
-	for _, k := range []factoryd.Task{
+	for _, k := range []kernel.Task{
 		{ID: "t-tool", Status: "queued", IssueNumber: 50, Source: policy.SourceToolRequest, ToolImage: "video", Objective: "Add sox to image video\n\nRequested in the project chat by sebastian: mix."},
 		{ID: "t-old", Status: "merged", IssueNumber: 49, Source: policy.SourceToolRequest, ToolImage: "default", Objective: "Add jq to image default\n\nRequested."},
 		{ID: "t-succ", Status: "queued", IssueNumber: 51, Source: factoryd.SourceSuccessor, ToolImage: "docs", Objective: "Add pandoc to the image docs\n\nContinues #48."},
@@ -132,7 +133,7 @@ func TestChatNewCardImage(t *testing.T) {
 		`done {}`})
 	equal(t, "Do it", done, ran("new_card", args, "Filed sf/code#41 on track direct."))
 	equal(t, "the issue's body", r.fg.issues[0]["body"], briefHead+"Screenshot the landing page.\n\nAcceptance:\n- The page is shot\n\n```card\nimage: chromium\n```")
-	chatRows(t, r.events, before, "sebastian", factoryd.Event{Repository: "sf/code", IssueNumber: 41, Kind: factoryd.EventCardFiled,
+	chatRows(t, r.events, before, "sebastian", kernel.Event{Repository: "sf/code", IssueNumber: 41, Kind: factoryd.EventCardFiled,
 		Detail: map[string]any{"track": "direct", "reason": "one screenshot", "title": "Shoot the page", "image": "chromium", "thread": int64(1)}})
 
 	r, g = newWritesRig(t)
@@ -164,7 +165,7 @@ func TestChatNewCardImage(t *testing.T) {
 // card is recorded as the chat's filing, a join records nothing, and a refusal reaches the agent.
 func TestChatRequestImage(t *testing.T) {
 	const after = " After it merges, the factory builds, signs and pins the image; cards can then name it in image."
-	tool := factoryd.Task{ID: "t-tool", IssueNumber: 50, Track: policy.TrackDirect, Objective: "Add ffmpeg to image video\n\nRequested in the project chat by sebastian: ffmpeg, cut it."}
+	tool := kernel.Task{ID: "t-tool", IssueNumber: 50, Track: policy.TrackDirect, Objective: "Add ffmpeg to image video\n\nRequested in the project chat by sebastian: ffmpeg, cut it."}
 	r, g := newWritesRig(t)
 	r.imageAsk = factoryd.ImageAsk{Card: tool, Target: "video", Filed: true}
 	before := r.events.count()
@@ -175,7 +176,7 @@ func TestChatRequestImage(t *testing.T) {
 		`done {}`})
 	equal(t, "Do it", done, ran("request_image", args, `Filed tool card #50 t-tool \"Add ffmpeg to image video\".`+after))
 	equal(t, "the ask", r.imageAsks, []string{"sf/code: ffmpeg | cut the demo video | video, by sebastian"})
-	chatRows(t, r.events, before, "sebastian", factoryd.Event{Repository: "sf/code", TaskID: "t-tool", IssueNumber: 50, Kind: factoryd.EventCardFiled,
+	chatRows(t, r.events, before, "sebastian", kernel.Event{Repository: "sf/code", TaskID: "t-tool", IssueNumber: 50, Kind: factoryd.EventCardFiled,
 		Detail: map[string]any{"track": "direct", "title": "Add ffmpeg to image video", "image": "video", "tool": "ffmpeg", "thread": int64(1)}})
 
 	r.imageAsk.Filed = false
@@ -206,7 +207,7 @@ func TestChatRequestImage(t *testing.T) {
 func TestChatRequestImageAtAssisted(t *testing.T) {
 	r, _, g := newChatRig(t)
 	r.ledger.files = map[string]policy.ProjectConfig{"ai-software-factory-code": {Repository: "sf/code", Autonomy: policy.AutonomyAssisted, MergeRule: policy.MergeHuman}}
-	r.imageAsk = factoryd.ImageAsk{Card: factoryd.Task{ID: "t-tool", IssueNumber: 50, Track: policy.TrackDirect, Objective: "Add ffmpeg to image ffmpeg\n\nRequested."},
+	r.imageAsk = factoryd.ImageAsk{Card: kernel.Task{ID: "t-tool", IssueNumber: 50, Track: policy.TrackDirect, Objective: "Add ffmpeg to image ffmpeg\n\nRequested."},
 		Target: "ffmpeg", Filed: true}
 	ck, s := r.loggedIn(t)
 	before := r.events.count()
@@ -218,7 +219,7 @@ func TestChatRequestImageAtAssisted(t *testing.T) {
 	if !strings.Contains(events[1], `"result":"Filed tool card #50 t-tool`) {
 		t.Fatalf("the unconfirmed ask did not run: %v", events)
 	}
-	chatRows(t, r.events, before, "sebastian", factoryd.Event{Repository: "sf/code", TaskID: "t-tool", IssueNumber: 50, Kind: factoryd.EventCardFiled,
+	chatRows(t, r.events, before, "sebastian", kernel.Event{Repository: "sf/code", TaskID: "t-tool", IssueNumber: 50, Kind: factoryd.EventCardFiled,
 		Detail: map[string]any{"track": "direct", "title": "Add ffmpeg to image ffmpeg", "image": "ffmpeg", "tool": "ffmpeg", "autonomy": "assisted", "merge_rule": "human",
 			"decider": "agent", "chat_task": factoryd.ChatTaskID("ai-software-factory-code", time.Time{}, time.Now()), "thread": int64(1)}})
 }
@@ -229,7 +230,7 @@ func TestChatRequestImageAtAssisted(t *testing.T) {
 func TestChatRequestImageAdmission(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	r.ledger.files = map[string]policy.ProjectConfig{"ai-software-factory-code": {Repository: "sf/code", Autonomy: policy.AutonomyAssisted, MergeRule: policy.MergeHuman}}
-	r.imageAsk = factoryd.ImageAsk{Card: factoryd.Task{ID: "t-tool", IssueNumber: 50, Track: policy.TrackDirect, Objective: "Add ffmpeg to image ffmpeg\n\nRequested."}, Target: "ffmpeg", Filed: true}
+	r.imageAsk = factoryd.ImageAsk{Card: kernel.Task{ID: "t-tool", IssueNumber: 50, Track: policy.TrackDirect, Objective: "Add ffmpeg to image ffmpeg\n\nRequested."}, Target: "ffmpeg", Filed: true}
 	ck, s := r.loggedIn(t)
 	if rec := r.do(post("/projects/ai-software-factory-code/intake", url.Values{"csrf": {s.csrf}, "intake": {"closed"}}), ck); rec.Code != http.StatusNoContent {
 		t.Fatalf("the intake switch's POST = %d: %s", rec.Code, rec.Body.String())
@@ -258,7 +259,7 @@ func TestChatRequestImageAdmission(t *testing.T) {
 
 	// t-m and two more queued cards, none admitted, fill a cap of 3
 	for _, id := range []string{"t-q1", "t-q2"} {
-		r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: id, Kind: "agent", Status: "queued", Track: policy.TrackDirect, Repository: "sf/code"}})
+		r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: id, Kind: "agent", Status: "queued", Track: policy.TrackDirect, Repository: "sf/code"}})
 	}
 	r.ledger.files = map[string]policy.ProjectConfig{"ai-software-factory-code": {Repository: "sf/code", MergeRule: policy.MergeHuman, QueueCap: 3}}
 	code, msg := refused(t, r, "request_image", toolInput{Tool: "ffmpeg", Need: "cut"})

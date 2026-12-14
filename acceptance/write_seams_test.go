@@ -32,7 +32,7 @@ type writeSeams struct {
 	runs      []factoryd.RoutineRun
 	deps      map[string][]string
 	nextIssue int64
-	imageCard factoryd.Task
+	imageCard kernel.Task
 	redChecks bool
 }
 
@@ -122,11 +122,11 @@ func (w *writeSeams) wire(cfg *console.Config) {
 		w.log("sync %s by %s", project, by)
 		return "synced", nil
 	}
-	cfg.AddCollaborator = func(_ context.Context, repo factoryd.Repo, user, permission string) error {
+	cfg.AddCollaborator = func(_ context.Context, repo kernel.Repo, user, permission string) error {
 		w.log("collaborator %s %s %s", repo, user, permission)
 		return nil
 	}
-	cfg.SetIssueDependency = func(_ context.Context, repo factoryd.Repo, number, dependency int64, remove bool) error {
+	cfg.SetIssueDependency = func(_ context.Context, repo kernel.Repo, number, dependency int64, remove bool) error {
 		w.log("issue dependency %s#%d on #%d remove %t", repo, number, dependency, remove)
 		return nil
 	}
@@ -195,16 +195,16 @@ func (w *writeSeams) PutMirror(_ context.Context, m factoryd.Mirror) error {
 	return nil
 }
 
-func (w *writeSeams) SetImportPR(context.Context, string, int64) error     { return nil }
-func (w *writeSeams) DeleteMirror(context.Context, string, string) error   { return nil }
-func (w *writeSeams) ClearGitHubFailures(context.Context, string) error    { return nil }
-func (w *writeSeams) SyncPushMirrors(context.Context, factoryd.Repo) error { return nil }
-func (w *writeSeams) PushMirrors(context.Context, factoryd.Repo) ([]factoryd.PushMirror, error) {
+func (w *writeSeams) SetImportPR(context.Context, string, int64) error   { return nil }
+func (w *writeSeams) DeleteMirror(context.Context, string, string) error { return nil }
+func (w *writeSeams) ClearGitHubFailures(context.Context, string) error  { return nil }
+func (w *writeSeams) SyncPushMirrors(context.Context, kernel.Repo) error { return nil }
+func (w *writeSeams) PushMirrors(context.Context, kernel.Repo) ([]factoryd.PushMirror, error) {
 	return nil, nil
 }
-func (w *writeSeams) DeletePushMirror(context.Context, factoryd.Repo, string) error { return nil }
+func (w *writeSeams) DeletePushMirror(context.Context, kernel.Repo, string) error { return nil }
 
-func (w *writeSeams) AddPushMirror(_ context.Context, repo factoryd.Repo, address, username, _ string) error {
+func (w *writeSeams) AddPushMirror(_ context.Context, repo kernel.Repo, address, username, _ string) error {
 	w.log("push mirror %s to %s as %s", repo, address, username)
 	return nil
 }
@@ -362,7 +362,7 @@ func (a *AcceptanceRig) SeatRoutine(rt policy.Routine, nextWords string) {
 }
 
 // AddCard puts card k on the code project's board.
-func (a *AcceptanceRig) AddCard(k factoryd.Task) {
+func (a *AcceptanceRig) AddCard(k kernel.Task) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	k.Repository = "sf/code"
@@ -407,7 +407,7 @@ func (w *writeSeams) seatResource(res cloudres.Resource) {
 	w.resources[res.ID] = res
 }
 
-func (w *writeSeams) seatImageCard(k factoryd.Task) {
+func (w *writeSeams) seatImageCard(k kernel.Task) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.imageCard = k

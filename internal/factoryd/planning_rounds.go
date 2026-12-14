@@ -9,8 +9,10 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 // filingRound is the planning round the next revision of a plan files:
@@ -30,7 +32,7 @@ func filingRound(step ReplanStep, prev *Plan) int {
 // settledCards are the entries of prev that a revision of round keeps as
 // they are: those of earlier rounds whose card in cards is done and still
 // on main, the integration card's aside, in prev's order.
-func settledCards(prev Plan, cards []Task, round int) []PlanCard {
+func settledCards(prev Plan, cards []kernel.Task, round int) []PlanCard {
 	done := map[string]bool{}
 	for _, k := range cards {
 		if k.PlanKey != "" && k.Status == "done" && k.RevertedAt == nil {
@@ -87,12 +89,12 @@ func planView(p Plan, settled []PlanCard) Plan {
 }
 
 // roundTasks are the tasks of cards that file a card of p's round.
-func roundTasks(p Plan, cards []Task) []Task {
+func roundTasks(p Plan, cards []kernel.Task) []kernel.Task {
 	keys := map[string]bool{}
 	for _, c := range roundCards(p) {
 		keys[c.Key] = true
 	}
-	var out []Task
+	var out []kernel.Task
 	for _, k := range cards {
 		if keys[k.PlanKey] {
 			out = append(out, k)
@@ -104,24 +106,24 @@ func roundTasks(p Plan, cards []Task) []Task {
 // roundComplete tells whether p's round is over: each of its cards ended
 // done or closed, one at least done, and no card outside p's keys, a
 // delta card, is still open.
-func roundComplete(p Plan, cards []Task) bool {
+func roundComplete(p Plan, cards []kernel.Task) bool {
 	round := roundTasks(p, cards)
-	if !slices.ContainsFunc(round, func(k Task) bool { return k.Status == "done" }) ||
-		slices.ContainsFunc(round, func(k Task) bool { return k.Status != "done" && k.Status != "closed" }) {
+	if !slices.ContainsFunc(round, func(k kernel.Task) bool { return k.Status == "done" }) ||
+		slices.ContainsFunc(round, func(k kernel.Task) bool { return k.Status != "done" && k.Status != "closed" }) {
 		return false
 	}
 	keys := map[string]bool{}
 	for _, c := range p.Cards {
 		keys[c.Key] = true
 	}
-	return !slices.ContainsFunc(cards, func(k Task) bool { return !keys[k.PlanKey] && !Final(k.Status) })
+	return !slices.ContainsFunc(cards, func(k kernel.Task) bool { return !keys[k.PlanKey] && !kernel.Final(k.Status) })
 }
 
 // askRound is the round a person's replan of a plan files, given its
 // newest revision and its cards: the next once the newest's round is
 // complete, else 0 for the newest's own. A plan filed before rounds
 // answers 0.
-func askRound(newest Plan, cards []Task) int {
+func askRound(newest Plan, cards []kernel.Task) int {
 	if newest.Round > 0 && roundComplete(newest, cards) {
 		return newest.Round + 1
 	}
@@ -131,7 +133,7 @@ func askRound(newest Plan, cards []Task) int {
 // recordRound is recordReplan of a round's replan step: the cards of
 // next's round in filing order and what is still to plan, on plan p's
 // issue once, then the plan's replanned step and its event.
-func (r *planning) recordRound(ctx context.Context, p Task, repo Repo, revision int, next Plan, issues map[string]int64) error {
+func (r *planning) recordRound(ctx context.Context, p kernel.Task, repo kernel.Repo, revision int, next Plan, issues map[string]int64) error {
 	var cards []int64
 	var refs []string
 	for _, c := range planOrder(next, planEdges(next)) {
@@ -140,13 +142,13 @@ func (r *planning) recordRound(ctx context.Context, p Task, repo Repo, revision 
 			refs = append(refs, fmt.Sprintf("#%d", issues[c.Key]))
 		}
 	}
-	note := fmt.Sprintf("round %d planned at revision %d, %s: %s.", next.Round, revision, plural(len(cards), "card"), strings.Join(refs, ", "))
+	note := fmt.Sprintf("round %d planned at revision %d, %s: %s.", next.Round, revision, textutil.Plural(len(cards), "card", "cards"), strings.Join(refs, ", "))
 	if len(next.Outline) > 0 {
 		note += " Still to plan: " + strings.Join(next.Outline, ", ") + "."
 	} else {
 		note += " It is the last round."
 	}
-	if err := r.forgejo.CommentOnce(ctx, repo.Owner, repo.Name, p.IssueNumber, capitalize(r.untrusted(p, note))); err != nil {
+	if err := r.forgejo.CommentOnce(ctx, repo.Owner, repo.Name, p.IssueNumber, textutil.Capitalize(r.untrusted(p, note))); err != nil {
 		return fmt.Errorf("comment round %d on #%d: %w", next.Round, p.IssueNumber, err)
 	}
 	detail := map[string]any{"revision": revision, "origin": ReplanRound, "round": next.Round, "cards": cards}
@@ -163,20 +165,20 @@ func (r *planning) recordRound(ctx context.Context, p Task, repo Repo, revision 
 }
 
 // cardsDone is "<n> card(s), <d> done" of tasks.
-func cardsDone(tasks []Task) string {
+func cardsDone(tasks []kernel.Task) string {
 	done := 0
 	for _, k := range tasks {
 		if k.Status == "done" {
 			done++
 		}
 	}
-	return fmt.Sprintf("%s, %d done", plural(len(tasks), "card"), done)
+	return fmt.Sprintf("%s, %d done", textutil.Plural(len(tasks), "card", "cards"), done)
 }
 
 // RoundLine is the board's line of p's round, given the plan's cards: its
 // cards and how many are done, then the parts still to plan. "" for a
 // plan of one round, and for one filed before rounds.
-func RoundLine(p Plan, cards []Task) string {
+func RoundLine(p Plan, cards []kernel.Task) string {
 	if p.Round <= 1 && len(p.Outline) == 0 {
 		return ""
 	}
@@ -198,7 +200,7 @@ type RoundItem struct {
 // RoundItems are the board's lines of p's rounds, given the plan's cards:
 // one per round with a card in p, then one per part still to plan. nil
 // when RoundLine is "".
-func RoundItems(p Plan, cards []Task) []RoundItem {
+func RoundItems(p Plan, cards []kernel.Task) []RoundItem {
 	if RoundLine(p, cards) == "" {
 		return nil
 	}
@@ -211,7 +213,7 @@ func RoundItems(p Plan, cards []Task) []RoundItem {
 		if !slices.ContainsFunc(p.Cards, func(c PlanCard) bool { return c.Round == n }) {
 			continue
 		}
-		var tasks []Task
+		var tasks []kernel.Task
 		for _, k := range cards {
 			if rounds[k.PlanKey] == n {
 				tasks = append(tasks, k)
@@ -301,7 +303,7 @@ func (r *planning) nextRound(ctx context.Context, parent string) error {
 // personClosedIssue reads plan t's issue: closed says it is closed, counts
 // that a close that counts (closeCounts) closed it, as a webhook would
 // have told, closer who.
-func (r *planning) personClosedIssue(ctx context.Context, t Task, repo Repo) (counts bool, closer string, closed bool, err error) {
+func (r *planning) personClosedIssue(ctx context.Context, t kernel.Task, repo kernel.Repo) (counts bool, closer string, closed bool, err error) {
 	if t.IssueNumber == 0 {
 		return false, "", false, nil
 	}
@@ -342,14 +344,14 @@ func leavesRounds(ctx context.Context, store planRevisions, id string) (bool, er
 
 // DonePlan tells whether card t is a plan whose rounds are over for now:
 // a person's close ends it closed, as a failed card's does, in any round.
-func DonePlan(t Task) bool {
+func DonePlan(t kernel.Task) bool {
 	return t.Track == policy.TrackPlan && t.Status == "done"
 }
 
 // ClosablePlan tells whether card t is a plan the console's Close takes:
 // one at rest, done, failed or closed. A plan with open criteria holds
 // production whatever its status, until an approver's Close.
-func ClosablePlan(t Task) bool {
+func ClosablePlan(t kernel.Task) bool {
 	return t.Track == policy.TrackPlan && (t.Status == "done" || t.Status == "failed" || t.Status == "closed")
 }
 
@@ -361,7 +363,7 @@ type planHolder struct {
 	forgejo   *Forgejo
 	timeline  *Timeline
 	scrub     *redact.Scrubber
-	untrusted func(Task, string) string
+	untrusted func(kernel.Task, string) string
 }
 
 // endDonePlan takes a close that counts, closer's, of done plan t's
@@ -372,7 +374,7 @@ type planHolder struct {
 // closed plan asks (holdPlanAsk), its issue hears that ask once
 // (HeldPlanComment) and opens again, since a close of the issue drops
 // nothing. A comment that failed is tried again with the next close.
-func (h planHolder) endDonePlan(ctx context.Context, t Task, closer string) error {
+func (h planHolder) endDonePlan(ctx context.Context, t kernel.Task, closer string) error {
 	_, closed, err := h.store.PlanClosed(ctx, t.ID)
 	if err != nil {
 		return err
@@ -391,7 +393,7 @@ func (h planHolder) endDonePlan(ctx context.Context, t Task, closer string) erro
 			if err != nil {
 				return err
 			}
-			repo, err := SplitRepo(t.Repository)
+			repo, err := kernel.SplitRepo(t.Repository)
 			if err != nil {
 				return err
 			}

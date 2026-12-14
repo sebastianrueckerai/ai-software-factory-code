@@ -31,7 +31,7 @@ const companionToken = "companion-tok"
 type rangeRepo struct {
 	f                  *forgetest.Forgejo
 	c                  *factoryd.Forgejo
-	repo               factoryd.Repo
+	repo               kernel.Repo
 	start, side, later string
 	head               string
 	made               []string
@@ -41,7 +41,7 @@ func newRangeRepo(t *testing.T) rangeRepo {
 	t.Helper()
 	f, c := newForge(t)
 	newRepo(t, f, "sf/range", map[string]string{"README.md": "r\n"})
-	r := rangeRepo{f: f, c: c, repo: factoryd.Repo{Owner: "sf", Name: "range"}, start: f.Branch("sf/range", "main")}
+	r := rangeRepo{f: f, c: c, repo: kernel.Repo{Owner: "sf", Name: "range"}, start: f.Branch("sf/range", "main")}
 	for i := 1; i <= 120; i++ {
 		path := fmt.Sprintf("src/f%03d.go", i)
 		if i == 70 {
@@ -277,7 +277,7 @@ func TestHoldsAsksForOneCommitAndNamesAnUnknownSha(t *testing.T) {
 		t.Errorf("an unknown sha: %v, want ErrNotFound", err)
 	}
 	r.f.Handle("GET /api/v1/repos/sf/odd/commits", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`{}`)) })
-	if _, err := r.c.Holds(t.Context(), factoryd.Repo{Owner: "sf", Name: "odd"}, "h", "s"); err == nil || !strings.Contains(err.Error(), "commits of s not in h") {
+	if _, err := r.c.Holds(t.Context(), kernel.Repo{Owner: "sf", Name: "odd"}, "h", "s"); err == nil || !strings.Contains(err.Error(), "commits of s not in h") {
 		t.Errorf("a listing that is no list: %v", err)
 	}
 }
@@ -310,7 +310,7 @@ func TestMainAtLeast(t *testing.T) {
 	})
 	t.Run("a listing that is no list", func(t *testing.T) {
 		r.f.Handle("GET /api/v1/repos/sf/odd/commits", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`{}`)) })
-		_, _, err := r.c.MainAtLeast(ctx, companionToken, factoryd.Repo{Owner: "sf", Name: "odd"}, "s")
+		_, _, err := r.c.MainAtLeast(ctx, companionToken, kernel.Repo{Owner: "sf", Name: "odd"}, "s")
 		if err == nil || !strings.Contains(err.Error(), "companion sf/odd") {
 			t.Errorf("err = %v", err)
 		}
@@ -327,7 +327,7 @@ func TestDefaultHead(t *testing.T) {
 		t.Errorf("= %q, %v; want %s", head, err, r.head)
 	}
 	for _, name := range []string{"locked", "gone", "empty"} {
-		_, err := r.c.DefaultHead(t.Context(), companionToken, factoryd.Repo{Owner: "sf", Name: name})
+		_, err := r.c.DefaultHead(t.Context(), companionToken, kernel.Repo{Owner: "sf", Name: name})
 		if err == nil || !strings.Contains(err.Error(), "companion sf/"+name) {
 			t.Errorf("%s: err = %v, want one naming the companion", name, err)
 		}
@@ -438,7 +438,7 @@ func TestCommitParentAndParents(t *testing.T) {
 		}
 		_, _ = w.Write([]byte(`[`))
 	})
-	odd := factoryd.Repo{Owner: "sf", Name: "odd"}
+	odd := kernel.Repo{Owner: "sf", Name: "odd"}
 	if ps, err := c.CommitParents(ctx, odd.Owner, odd.Name, "merge"); err != nil || len(ps) != 2 || ps[0] != "p1" || ps[1] != "p2" {
 		t.Errorf("a merge's parents = %v, %v; want p1 then p2", ps, err)
 	}
@@ -544,7 +544,7 @@ func TestTestedCommitWalksPastPushesUnderK8sOnly(t *testing.T) {
 	} {
 		t.Run(tc.head, func(t *testing.T) {
 			c, reads := k8sHistory(t, history)
-			got, err := c.TestedCommit(t.Context(), factoryd.Repo{Owner: "sf", Name: "code"}, tc.head)
+			got, err := c.TestedCommit(t.Context(), kernel.Repo{Owner: "sf", Name: "code"}, tc.head)
 			if err != nil || got != tc.want {
 				t.Fatalf("= %q, %v; want %s", got, err, tc.want)
 			}
@@ -562,7 +562,7 @@ func TestTestedCommitStopsAtItsBound(t *testing.T) {
 		history[fmt.Sprint(i)] = k8sCommit{files: []string{"k8s/a.yaml"}, parent: fmt.Sprint(i + 1)}
 	}
 	c, reads := k8sHistory(t, history)
-	_, err := c.TestedCommit(t.Context(), factoryd.Repo{Owner: "sf", Name: "code"}, "0")
+	_, err := c.TestedCommit(t.Context(), kernel.Repo{Owner: "sf", Name: "code"}, "0")
 	if err == nil || !strings.Contains(err.Error(), "no main CI run stands for it") {
 		t.Fatalf("err = %v", err)
 	}
@@ -573,7 +573,7 @@ func TestTestedCommitStopsAtItsBound(t *testing.T) {
 
 func TestTestedCommitErrors(t *testing.T) {
 	c, _ := k8sHistory(t, map[string]k8sCommit{"roll": {files: []string{"k8s/a.yaml"}, parent: "gone"}})
-	repo := factoryd.Repo{Owner: "sf", Name: "code"}
+	repo := kernel.Repo{Owner: "sf", Name: "code"}
 	if _, err := c.TestedCommit(t.Context(), repo, "missing"); !errors.Is(err, kernel.ErrNotFound) {
 		t.Errorf("an unknown head: %v", err)
 	}
@@ -589,7 +589,7 @@ func TestTestedCommitErrors(t *testing.T) {
 		_, _ = w.Write([]byte(`{"files":[{"filename":"k8s/a"}],"parents":[{"sha":"p"}]}`))
 	})
 	f.Fail("GET /api/v1/repos/sf/code2/commits/{sha}/status", http.StatusForbidden, `{"message":"no"}`)
-	if _, err := c2.TestedCommit(t.Context(), factoryd.Repo{Owner: "sf", Name: "code2"}, "x"); !errors.Is(err, kube.ErrRefused) {
+	if _, err := c2.TestedCommit(t.Context(), kernel.Repo{Owner: "sf", Name: "code2"}, "x"); !errors.Is(err, kube.ErrRefused) {
 		t.Errorf("a status read refused: %v", err)
 	}
 }
@@ -606,7 +606,7 @@ func newForkedRange(t *testing.T) forkedRange {
 	t.Helper()
 	f, c := newForge(t)
 	newRepo(t, f, "sf/up", map[string]string{"README.md": "r\n"})
-	if err := c.EnsureFork(t.Context(), factoryd.Repo{Owner: "sf", Name: "up"}); err != nil {
+	if err := c.EnsureFork(t.Context(), kernel.Repo{Owner: "sf", Name: "up"}); err != nil {
 		t.Fatal(err)
 	}
 	r := forkedRange{f: f, c: c, base: f.Branch("sf/up", "main")}

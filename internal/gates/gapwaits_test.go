@@ -5,13 +5,14 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 func TestTheGapWaitsForASuccessorAndAsksOnceItEnds(t *testing.T) {
 	r := g3Setup(t, "done")
 	g3Set(r, "card-foundation", "failed")
 	succ := factoryd.SuccessorID("card-foundation")
-	g3Task(r, factoryd.Task{ID: succ, Status: "running", Source: factoryd.SourceSuccessor, Parent: g3Plan, PlanKey: "foundation"})
+	g3Task(r, kernel.Task{ID: succ, Status: "running", Source: factoryd.SourceSuccessor, Parent: g3Plan, PlanKey: "foundation"})
 	g3Put(r, "t-int", "review", factoryd.FactoryDecider,
 		g3Verdict("c1", "review", "met", factoryd.CriterionTest),
 		factoryd.CriterionVerdict{Criterion: "c2", Verdict: "met", Kind: factoryd.CriterionHuman},
@@ -45,7 +46,7 @@ func TestAGrantedCardAnswersTheGapBeforeTheNextAsk(t *testing.T) {
 	if _, err := r.pg.PutPlanCatches(ctx, g3Plan, rev, factoryd.CatchDeltaFiled, factoryd.FinderApprover, []string{"c3 grant 9"}); err != nil {
 		t.Fatal(err)
 	}
-	g3Task(r, factoryd.Task{ID: "card-delta", Status: "in-review", Source: factoryd.SourcePlan, Parent: g3Plan, PlanKey: "delta-1"})
+	g3Task(r, kernel.Task{ID: "card-delta", Status: "in-review", Source: factoryd.SourcePlan, Parent: g3Plan, PlanKey: "delta-1"})
 	id, err := r.pg.OpenApproval(ctx, factoryd.ApprovalRequest{Kind: factoryd.ApprovalCriteria, TaskID: g3Plan, Project: repoFull,
 		Reason: g3GapPrefix + "c3"})
 	if err != nil {

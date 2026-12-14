@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -164,16 +165,16 @@ func bareDigest(t *testing.T, now int) *digestWorld {
 
 // newDigest is a bareDigest with card t1410, medium, budget 5, running, filed at minute 0 by a
 // webhook; change edits the card before it is stored.
-func newDigest(t *testing.T, now int, change func(*factoryd.Task)) *digestWorld {
+func newDigest(t *testing.T, now int, change func(*kernel.Task)) *digestWorld {
 	g := bareDigest(t, now)
 	g.card(change)
 	return g
 }
 
 // card stores card t1410; its parent and dependencies must exist before.
-func (g *digestWorld) card(change func(*factoryd.Task)) {
+func (g *digestWorld) card(change func(*kernel.Task)) {
 	g.t.Helper()
-	card := factoryd.Task{ID: cardID, Kind: "agent", Repository: "sf/app", IssueNumber: 1410, Source: "webhook", Status: "running", Track: policy.TrackDirect,
+	card := kernel.Task{ID: cardID, Kind: "agent", Repository: "sf/app", IssueNumber: 1410, Source: "webhook", Status: "running", Track: policy.TrackDirect,
 		BudgetEUR: 5, CreatedAt: g.start}
 	if change != nil {
 		change(&card)
@@ -209,7 +210,7 @@ func (g *world) lineOf(id string, at time.Time, step string, detail map[string]a
 // event records an event of the card at minute m, as the store's writer does.
 func (g *digestWorld) event(m int, kind, actor string, detail map[string]any) {
 	g.t.Helper()
-	if _, err := g.pg.Record(g.t.Context(), factoryd.Event{At: g.at(m), Repository: "sf/app", TaskID: cardID, IssueNumber: 1410, Kind: kind, Actor: actor, Detail: detail}); err != nil {
+	if _, err := g.pg.Record(g.t.Context(), kernel.Event{At: g.at(m), Repository: "sf/app", TaskID: cardID, IssueNumber: 1410, Kind: kind, Actor: actor, Detail: detail}); err != nil {
 		g.t.Fatal(err)
 	}
 }
@@ -249,7 +250,7 @@ func (noLeases) ClaimCommissioned(context.Context) ([]cloudres.Commissioned, err
 type noWorkflows struct{ factoryd.Workflows }
 
 // task stores card t as it is, with the status, gate and spend it names.
-func (w *world) task(t factoryd.Task) {
+func (w *world) task(t kernel.Task) {
 	w.t.Helper()
 	status, gate, spent := t.Status, t.Gate, t.SpentEUR
 	if t.Kind == "agent" && t.Track == "" {

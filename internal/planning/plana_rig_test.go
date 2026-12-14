@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -104,7 +105,7 @@ func (w *world) newPlanTaskBy(author string, writer bool) planned {
 		id += "-" + strconv.Itoa(n)
 	}
 	is := w.f.AddIssue(repo, author, "Link shortener", "Build a link shortener.")
-	w.create(factoryd.Task{ID: id, Kind: "agent", Status: "running", Track: "plan", Process: "spec", Repository: repo,
+	w.create(kernel.Task{ID: id, Kind: "agent", Status: "running", Track: "plan", Process: "spec", Repository: repo,
 		IssueNumber: is.Number, Author: author, AuthorWriter: writer, Priority: 2, Objective: "Link shortener\n\nBuild a link shortener."})
 	return planned{w, id}
 }
@@ -150,13 +151,13 @@ func (p planned) request(n int) factoryd.PlanRef {
 }
 
 // cards are the plan's filed cards by key.
-func (p planned) cards() map[string]factoryd.Task {
+func (p planned) cards() map[string]kernel.Task {
 	p.w.t.Helper()
 	cs, err := p.w.pg.PlanCards(context.Background(), p.id)
 	if err != nil {
 		p.w.t.Fatal(err)
 	}
-	out := map[string]factoryd.Task{}
+	out := map[string]kernel.Task{}
 	for _, c := range cs {
 		out[c.PlanKey] = c
 	}

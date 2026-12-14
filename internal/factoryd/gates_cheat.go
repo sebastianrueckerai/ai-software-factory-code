@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 const maxCheats = 10
@@ -176,7 +177,7 @@ func lostTests(base, head map[string]string) []string {
 // unchanged. A directory the head holds no test file in loses none. A
 // changed test file past Forgejo's answer bound is named instead of
 // compared; an unchanged one holds the same tests at both ends.
-func (r *gates) lostTestsAt(ctx context.Context, repo Repo, base, head string, files []fileDiff) ([]string, error) {
+func (r *gates) lostTestsAt(ctx context.Context, repo kernel.Repo, base, head string, files []fileDiff) ([]string, error) {
 	was, is := map[string]string{}, map[string]string{}
 	unread := map[string]string{}
 	// read is test file p at ref into into; false past the read bound
@@ -191,7 +192,7 @@ func (r *gates) lostTestsAt(ctx context.Context, repo Repo, base, head string, f
 		case errors.Is(err, ErrAnswerTooLong):
 			return false, nil
 		case err != nil:
-			return false, fmt.Errorf("read %s at %s: %w", p, ShortSHA(ref), err)
+			return false, fmt.Errorf("read %s at %s: %w", p, textutil.ShortSHA(ref), err)
 		}
 		into[p] = string(b)
 		return true, nil
@@ -207,7 +208,7 @@ func (r *gates) lostTestsAt(ctx context.Context, repo Repo, base, head string, f
 				return nil, err
 			}
 			if !ok {
-				unread[at.p] = fmt.Sprintf("%s at %s is past the %d MiB a read takes: compare its tests in the diff", at.p, ShortSHA(at.ref), maxForgejoAnswer>>20)
+				unread[at.p] = fmt.Sprintf("%s at %s is past the %d MiB a read takes: compare its tests in the diff", at.p, textutil.ShortSHA(at.ref), maxForgejoAnswer>>20)
 				delete(was, old)
 			}
 		}

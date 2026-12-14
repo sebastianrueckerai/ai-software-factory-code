@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -54,7 +55,7 @@ func seedFundRow(t *testing.T, r *AcceptanceRig, eur float64, at time.Time) {
 // in the UTC month of at.
 func seedRow(t *testing.T, r *AcceptanceRig, repository, kind string, detail map[string]any, at time.Time) {
 	t.Helper()
-	if _, err := r.Record(t.Context(), factoryd.Event{Repository: repository, TaskID: "t-e", Kind: kind,
+	if _, err := r.Record(t.Context(), kernel.Event{Repository: repository, TaskID: "t-e", Kind: kind,
 		Via: factoryd.ViaChat, At: at, Detail: detail}); err != nil {
 		t.Fatalf("seed the %s row of %s: %v", kind, repository, err)
 	}
@@ -253,7 +254,7 @@ func TestPoolEscalationFallback(t *testing.T) {
 		t.Fatalf("the asks = %d, %v; want the card's one", len(asks), err)
 	}
 	equal(t, "the ask as written", asks[0].Content, "#13 needs you: fund?")
-	var notes []factoryd.Event
+	var notes []kernel.Event
 	for _, e := range r.Events() {
 		if e.Kind == factoryd.EventAnalysisAttached {
 			notes = append(notes, e)
@@ -360,7 +361,7 @@ func TestPoolReadouts(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("the policy in force = %v, %v", ok, err)
 	}
-	p2 := factoryd.Project{Name: accProjectName, Repository: "sf/code"}
+	p2 := kernel.Project{Name: accProjectName, Repository: "sf/code"}
 	readout := func(at time.Time) []any {
 		pl := r2.c.ProjectPool(t.Context(), v2, p2, at)
 		return []any{pl.Pool.EUR, pl.Drawn.EUR, pl.Month, pl.Words}

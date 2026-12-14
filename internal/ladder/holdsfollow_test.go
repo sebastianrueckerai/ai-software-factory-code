@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -18,7 +19,7 @@ func TestAHoldFollowsItsReleaseCardAndEndsWithTheCard(t *testing.T) {
 	w := newWorld(t)
 	ctx := t.Context()
 	at := time.Date(2026, 11, 17, 10, 15, 0, 0, time.UTC)
-	for _, k := range []factoryd.Task{
+	for _, k := range []kernel.Task{
 		{ID: "t-pl", Status: "waiting-human", IssueNumber: 1915, Track: policy.TrackPlan},
 		{ID: "t-r", Status: "running", IssueNumber: 2062, Source: factoryd.SourcePlan, Parent: "t-pl"},
 		{ID: "t-f", Status: "failed", IssueNumber: 2063},
@@ -54,19 +55,19 @@ func TestAHoldFollowsItsReleaseCardAndEndsWithTheCard(t *testing.T) {
 		return n
 	}
 	for id, release := range map[string]string{"t-q": "t-r", "t-q2": "t-f", "t-noissue": ""} {
-		if ok, err := w.pg.SetCardHold(ctx, id, factoryd.CardHold{Reason: "needs the split " + id, Release: release, By: "sebastian", At: at}); err != nil || !ok {
+		if ok, err := w.pg.SetCardHold(ctx, id, kernel.CardHold{Reason: "needs the split " + id, Release: release, By: "sebastian", At: at}); err != nil || !ok {
 			t.Fatalf("SetCardHold(%s) = %v, %v", id, ok, err)
 		}
 	}
 	w.exec(`UPDATE tasks SET status = 'failed', finished_at = now() WHERE id = 't-r'`)
-	if err := w.pg.CreateSuccessor(ctx, "t-r", factoryd.Task{ID: "t-s", Status: "queued", IssueNumber: 2070, BudgetEUR: 1, Repository: demoRepo, Kind: "agent",
+	if err := w.pg.CreateSuccessor(ctx, "t-r", kernel.Task{ID: "t-s", Status: "queued", IssueNumber: 2070, BudgetEUR: 1, Repository: demoRepo, Kind: "agent",
 		Track: policy.TrackDirect, Source: factoryd.SourceSuccessor, Parent: "t-pl"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := releaseOf("t-q"); got != "t-s" {
 		t.Fatalf("after the successor the hold waits for %q, want t-s", got)
 	}
-	if ok, err := w.pg.ReplaceCard(ctx, "t-f", "failed", factoryd.Task{ID: "t-f2", Status: "queued", BudgetEUR: 1, Repository: demoRepo, Kind: "agent",
+	if ok, err := w.pg.ReplaceCard(ctx, "t-f", "failed", kernel.Task{ID: "t-f2", Status: "queued", BudgetEUR: 1, Repository: demoRepo, Kind: "agent",
 		Track: policy.TrackDirect, Source: "webhook"}); err != nil || !ok {
 		t.Fatalf("ReplaceCard = %v, %v", ok, err)
 	}
@@ -86,7 +87,7 @@ func TestAHoldFollowsItsReleaseCardAndEndsWithTheCard(t *testing.T) {
 	if err := w.pg.EndClosed(ctx, "t-q2", []string{"closing"}, "the human closed it"); err != nil {
 		t.Fatal(err)
 	}
-	if _, moved, err := w.pg.CreateHumanCard(ctx, factoryd.Task{ID: "t-noissue", Kind: "human", Repository: demoRepo, BudgetEUR: 1, Objective: "x"},
+	if _, moved, err := w.pg.CreateHumanCard(ctx, kernel.Task{ID: "t-noissue", Kind: "human", Repository: demoRepo, BudgetEUR: 1, Objective: "x"},
 		factoryd.HumanAsk{Q: factoryd.HumanQuestion{Ask: "Which?"}, By: "factoryd", Asker: "webhook", Via: factoryd.ViaFactoryd}); err != nil || !moved {
 		t.Fatalf("the move to the human lane = %v, %v", moved, err)
 	}

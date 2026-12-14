@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -18,9 +19,9 @@ func TestAFixForwardCardStartsPastAFullBound(t *testing.T) {
 	base := time.Now()
 	t.Run("the fix-forward starts and holds no slot", func(t *testing.T) {
 		w := newWorld(t, 1, nil)
-		w.task(factoryd.Task{ID: "t-rev", Kind: "agent", Track: "direct", Repository: repo,
+		w.task(kernel.Task{ID: "t-rev", Kind: "agent", Track: "direct", Repository: repo,
 			Status: "in-review", Gate: factoryd.GateChecks, CreatedAt: base, IssueNumber: 4})
-		w.task(factoryd.Task{ID: "t-fix", Kind: "agent", Track: "direct", Repository: repo,
+		w.task(kernel.Task{ID: "t-fix", Kind: "agent", Track: "direct", Repository: repo,
 			Status: "queued", Source: factoryd.SourceMainFix, CreatedAt: base, IssueNumber: 5})
 		b := bounded(w.pg, 1, w.flows, nil, nil)
 		if err := b.Start(ctx, "t-fix"); err != nil {
@@ -30,8 +31,8 @@ func TestAFixForwardCardStartsPastAFullBound(t *testing.T) {
 			t.Fatalf("starts = %v, want the fix-forward card started past the full bound", got)
 		}
 		fix, _, _ := w.pg.Task(ctx, "t-fix")
-		if fix.AdmittedAt == nil || !fix.TakesNoSlot() {
-			t.Fatalf("admitted at %v, takesNoSlot %v; want the stamp and a card that takes no slot", fix.AdmittedAt, fix.TakesNoSlot())
+		if fix.AdmittedAt == nil || !factoryd.IsSlotFree(fix) {
+			t.Fatalf("admitted at %v, takesNoSlot %v; want the stamp and a card that takes no slot", fix.AdmittedAt, factoryd.IsSlotFree(fix))
 		}
 		if n, _ := w.pg.CountAdmitted(ctx, repo); n != 1 {
 			t.Fatalf("admitted = %d, want the review card alone", n)
@@ -39,9 +40,9 @@ func TestAFixForwardCardStartsPastAFullBound(t *testing.T) {
 	})
 	t.Run("a roll starts and holds no slot", func(t *testing.T) {
 		w := newWorld(t, 1, nil)
-		w.task(factoryd.Task{ID: "t-run", Kind: "agent", Track: "direct", Repository: repo,
+		w.task(kernel.Task{ID: "t-run", Kind: "agent", Track: "direct", Repository: repo,
 			Status: "running", CreatedAt: base, IssueNumber: 1})
-		w.task(factoryd.Task{ID: "t-roll", Kind: "agent", Track: "direct", Repository: repo,
+		w.task(kernel.Task{ID: "t-roll", Kind: "agent", Track: "direct", Repository: repo,
 			Status: "queued", Source: factoryd.SourceRoll, CreatedAt: base, IssueNumber: 2})
 		b := bounded(w.pg, 1, w.flows, nil, nil)
 		if err := b.Start(ctx, "t-roll"); err != nil {
@@ -58,9 +59,9 @@ func TestAFixForwardCardStartsPastAFullBound(t *testing.T) {
 			demo.Budget = budget
 			tree.Projects["demo"] = demo
 		})
-		w.task(factoryd.Task{ID: "t-dep", Kind: "agent", Track: "direct", Repository: repo,
+		w.task(kernel.Task{ID: "t-dep", Kind: "agent", Track: "direct", Repository: repo,
 			Status: "running", CreatedAt: base, IssueNumber: 2})
-		w.task(factoryd.Task{ID: "t-fix", Kind: "agent", Track: "direct", Repository: repo,
+		w.task(kernel.Task{ID: "t-fix", Kind: "agent", Track: "direct", Repository: repo,
 			Status: "queued", Source: factoryd.SourceMainFix, CreatedAt: base, IssueNumber: 5})
 		if err := w.pg.AddTaskDeps(ctx, "t-fix", []string{"t-dep"}); err != nil {
 			t.Fatal(err)
@@ -76,7 +77,7 @@ func TestAFixForwardCardStartsPastAFullBound(t *testing.T) {
 		if err := w.pg.EndClosed(ctx, "t-dep", []string{"running"}, "closed by hand"); err != nil {
 			t.Fatal(err)
 		}
-		w.task(factoryd.Task{ID: "t-spent", Kind: "agent", Track: "direct", Repository: repo,
+		w.task(kernel.Task{ID: "t-spent", Kind: "agent", Track: "direct", Repository: repo,
 			Status: "running", CreatedAt: base, IssueNumber: 9})
 		if _, err := w.pg.DB().ExecContext(ctx,
 			`INSERT INTO ledger (task_id, day, kind, ref, eur) VALUES ('t-spent', $2::date, $1, 'litellm', 10)`,

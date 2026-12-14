@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -18,10 +19,10 @@ import (
 // amount. The filing's budget is the one its card_created row records.
 // A card filed before the rows recorded it starts from the policy's
 // (policy.CardBudget, as intake and the planner file a card).
-func (r *digest) expectedBudget(ctx context.Context, t Task, events []Event) (float64, error) {
+func (r *digest) expectedBudget(ctx context.Context, t kernel.Task, events []kernel.Event) (float64, error) {
 	var eur float64
 	filed := false
-	if i := slices.IndexFunc(events, func(e Event) bool { return e.Kind == EventCardCreated }); i >= 0 {
+	if i := slices.IndexFunc(events, func(e kernel.Event) bool { return e.Kind == EventCardCreated }); i >= 0 {
 		eur, filed = events[i].Detail["budget_eur"].(float64)
 	}
 	if !filed {
@@ -44,8 +45,8 @@ func (r *digest) expectedBudget(ctx context.Context, t Task, events []Event) (fl
 // copiesBudget reports whether card t took its budget from another card:
 // a successor, or a retry's replacement, whose funding rows stay with the
 // card it replaces.
-func copiesBudget(t Task, events []Event) bool {
-	return t.Source == SourceSuccessor || slices.ContainsFunc(events, func(e Event) bool {
+func copiesBudget(t kernel.Task, events []kernel.Event) bool {
+	return t.Source == SourceSuccessor || slices.ContainsFunc(events, func(e kernel.Event) bool {
 		replaces, _ := e.Detail["replaces"].(string)
 		return e.Kind == EventCardCreated && replaces != ""
 	})
@@ -326,7 +327,7 @@ func digestFlags(scrub *redact.Scrubber, d CardDigest, rows cardRows, budget flo
 		}) {
 			add("answer_changed_nothing", c.StateKey)
 		}
-		if Final(t.Status) {
+		if kernel.Final(t.Status) {
 			add("issue_open_after_end", string(c.Kind))
 		}
 		own := slices.DeleteFunc(slices.Clone(rows.caseSteps), func(s CaseStep) bool { return s.CaseID != c.ID })
@@ -362,7 +363,7 @@ func digestFlags(scrub *redact.Scrubber, d CardDigest, rows cardRows, budget flo
 	// the newest review and audit rows on the head, the head a session's
 	// newest push: the queue's merge of main moves the commit and runs
 	// neither again
-	var reviewRow, auditRow *Event
+	var reviewRow, auditRow *kernel.Event
 	for i, e := range events {
 		switch e.Kind {
 		case EventSessionPushed:
@@ -375,7 +376,7 @@ func digestFlags(scrub *redact.Scrubber, d CardDigest, rows cardRows, budget flo
 	}
 	for _, row := range []struct {
 		stage, key string
-		e          *Event
+		e          *kernel.Event
 	}{{"review", "reviewed", reviewRow}, {"audit", "ran", auditRow}} {
 		if row.e == nil || t.Status != "in-review" {
 			continue
@@ -398,7 +399,7 @@ func digestFlags(scrub *redact.Scrubber, d CardDigest, rows cardRows, budget flo
 // not switched on for the project) is not required, as is a stage the card's
 // process does not list (unlisted), and a gate row of a
 // stage after its skip makes it required again.
-func unreadGates(events []Event, unlisted map[string]bool) []string {
+func unreadGates(events []kernel.Event, unlisted map[string]bool) []string {
 	ran := map[string]bool{}
 	skipped := map[string]bool{}
 	for _, e := range events {

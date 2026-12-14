@@ -2,6 +2,7 @@ package textutil
 
 import (
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -35,4 +36,13 @@ func Tail(s string, n int) string {
 // to the whole issue or comment before it posts, neutralises any mention.
 func OneLine(s string) string {
 	return strings.Join(strings.Fields(s), " ")
+}
+
+// Capitalize is s with its first letter up.
+func Capitalize(s string) string {
+	r, n := utf8.DecodeRuneInString(s)
+	if n == 0 {
+		return s
+	}
+	return string(unicode.ToUpper(r)) + s[n:]
 }

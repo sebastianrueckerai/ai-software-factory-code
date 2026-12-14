@@ -23,6 +23,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // docRead answers GET /projects/{name}/docs/{path...}: the document
@@ -87,7 +88,7 @@ type docAnswer struct {
 }
 
 // docRendered answers one document rendered with its facts.
-func (c *Console) docRendered(w http.ResponseWriter, r *http.Request, repo factoryd.Repo, docPath, text string) {
+func (c *Console) docRendered(w http.ResponseWriter, r *http.Request, repo kernel.Repo, docPath, text string) {
 	commit, at, err := c.docCommit(r.Context(), repo, docPath)
 	if err != nil {
 		c.fail(w, r, err)
@@ -108,7 +109,7 @@ func (c *Console) docRendered(w http.ResponseWriter, r *http.Request, repo facto
 }
 
 // docCommit is path's head commit on master and that commit's time.
-func (c *Console) docCommit(ctx context.Context, repo factoryd.Repo, docPath string) (string, time.Time, error) {
+func (c *Console) docCommit(ctx context.Context, repo kernel.Repo, docPath string) (string, time.Time, error) {
 	var rows []struct {
 		SHA    string `json:"sha"`
 		Commit struct {
@@ -130,7 +131,7 @@ func (c *Console) docCommit(ctx context.Context, repo factoryd.Repo, docPath str
 // RoadmapHead is docRepo's docs/roadmap.md head commit: the Waker's
 // roadmap pull reads it, an unchanged head no wake.
 func (c *Console) RoadmapHead(ctx context.Context, docRepo string) (string, error) {
-	repo, err := factoryd.SplitRepo(docRepo)
+	repo, err := kernel.SplitRepo(docRepo)
 	if err != nil {
 		return "", err
 	}
@@ -142,7 +143,7 @@ func (c *Console) RoadmapHead(ctx context.Context, docRepo string) (string, erro
 // changed the document last and when, the stale save's merge and clash
 // facts (the 2026-10-15 plan, item 5). The author is the commit's Forgejo
 // account, else the name git recorded.
-func (c *Console) docAuthor(ctx context.Context, repo factoryd.Repo, docPath string) (string, time.Time, error) {
+func (c *Console) docAuthor(ctx context.Context, repo kernel.Repo, docPath string) (string, time.Time, error) {
 	var rows []struct {
 		Author struct {
 			Login string `json:"login"`

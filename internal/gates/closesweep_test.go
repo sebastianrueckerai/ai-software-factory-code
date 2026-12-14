@@ -11,6 +11,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -34,7 +35,7 @@ func g7hold(t *testing.T, r *rig, p factoryd.Plan, statuses ...string) int64 {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.pg.CreateTask(ctx, factoryd.Task{ID: "t-plan", Kind: "agent", Track: policy.TrackPlan, Status: "done", Repository: repoFull,
+	if err := r.pg.CreateTask(ctx, kernel.Task{ID: "t-plan", Kind: "agent", Track: policy.TrackPlan, Status: "done", Repository: repoFull,
 		Source: "webhook", IssueNumber: issue.Number, BudgetEUR: 2, RequiredCapabilities: []string{policy.ClassCoder}}); err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +44,7 @@ func g7hold(t *testing.T, r *rig, p factoryd.Plan, statuses ...string) int64 {
 	}
 	for i, status := range statuses {
 		id := fmt.Sprintf("card-%d", i+1)
-		if err := r.pg.CreateTask(ctx, factoryd.Task{ID: id, Kind: "agent", Track: "direct", Status: status, Repository: repoFull,
+		if err := r.pg.CreateTask(ctx, kernel.Task{ID: id, Kind: "agent", Track: "direct", Status: status, Repository: repoFull,
 			Parent: "t-plan", Source: factoryd.SourcePlan, PlanKey: id, BudgetEUR: 1, RequiredCapabilities: []string{policy.ClassCoder}}); err != nil {
 			t.Fatal(err)
 		}
@@ -55,10 +56,10 @@ func g7merge(t *testing.T, r *rig, id string) {
 	t.Helper()
 	fin := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
 	exec(t, r.pg, `UPDATE tasks SET merge_commit = 'abc', finished_at = $2 WHERE id = $1`, id, fin)
-	if _, err := r.pg.Record(t.Context(), factoryd.Event{Repository: repoFull, TaskID: id, Kind: factoryd.EventCriteriaJudged, At: fin.Add(-time.Hour), Detail: map[string]any{"head": "h-" + id}}); err != nil {
+	if _, err := r.pg.Record(t.Context(), kernel.Event{Repository: repoFull, TaskID: id, Kind: factoryd.EventCriteriaJudged, At: fin.Add(-time.Hour), Detail: map[string]any{"head": "h-" + id}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.pg.Record(t.Context(), factoryd.Event{Repository: repoFull, TaskID: id, Kind: factoryd.EventPullRequestMerged, At: fin, Detail: map[string]any{"by": factoryd.MergeUser, "head": "h-" + id}}); err != nil {
+	if _, err := r.pg.Record(t.Context(), kernel.Event{Repository: repoFull, TaskID: id, Kind: factoryd.EventPullRequestMerged, At: fin, Detail: map[string]any{"by": factoryd.MergeUser, "head": "h-" + id}}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -93,7 +94,7 @@ func g7backdate(t *testing.T, r *rig) {
 }
 
 // g7closes are t-plan's plan_closed event rows.
-func g7closes(t *testing.T, r *rig) []factoryd.Event {
+func g7closes(t *testing.T, r *rig) []kernel.Event {
 	t.Helper()
 	rows, err := r.pg.TaskEventsOfKind(t.Context(), "t-plan", factoryd.EventPlanClosed, 10)
 	if err != nil {
@@ -118,7 +119,7 @@ func g7held(t *testing.T, r *rig) []factoryd.Case {
 	return out
 }
 
-func g7status(t *testing.T, r *rig, id string) factoryd.Task {
+func g7status(t *testing.T, r *rig, id string) kernel.Task {
 	t.Helper()
 	task, ok, err := r.pg.Task(t.Context(), id)
 	if err != nil || !ok {
@@ -208,7 +209,7 @@ func TestAPlanHoldingAMergeByARowAloneRefusesAWriter(t *testing.T) {
 	if merged, err := r.pg.PlanMerged(t.Context(), "t-plan"); err != nil || merged {
 		t.Fatalf("PlanMerged with no commit and no row = %t, %v; want false", merged, err)
 	}
-	if _, err := r.pg.Record(t.Context(), factoryd.Event{Repository: repoFull, TaskID: "card-1", Kind: factoryd.EventPullRequestMerged}); err != nil {
+	if _, err := r.pg.Record(t.Context(), kernel.Event{Repository: repoFull, TaskID: "card-1", Kind: factoryd.EventPullRequestMerged}); err != nil {
 		t.Fatal(err)
 	}
 	if merged, err := r.pg.PlanMerged(t.Context(), "t-plan"); err != nil || !merged {

@@ -21,6 +21,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"golang.org/x/net/html"
 )
@@ -48,8 +49,8 @@ func screenRig(t *testing.T) (*rig, *http.Cookie) {
 	ck, _ := r.loggedIn(t)
 	now := time.Now()
 	ago := func(d time.Duration) *time.Time { at := now.Add(-d); return &at }
-	task := func(id, status, track string) factoryd.Task {
-		return factoryd.Task{ID: id, Kind: "agent", Status: status, Track: track, Repository: "sf/code", Objective: id, CreatedAt: now}
+	task := func(id, status, track string) kernel.Task {
+		return kernel.Task{ID: id, Kind: "agent", Status: status, Track: track, Repository: "sf/code", Objective: id, CreatedAt: now}
 	}
 	esc := factoryd.BoardTask{Task: task("t-esc", "waiting-human", "direct"), Escalation: factoryd.AgentAsks + "which region?",
 		EscalatedAt: now.Add(-2 * time.Hour), AskCase: 7}
@@ -64,11 +65,11 @@ func screenRig(t *testing.T) (*rig, *http.Cookie) {
 		return k
 	}
 	r.tasks.tasks = []factoryd.BoardTask{esc, me, other,
-		{Task: factoryd.Task{ID: "t-human", Kind: "human", Status: "queued", Repository: "sf/code", Objective: "rotate the key", CreatedAt: now.Add(-20 * time.Minute)}},
+		{Task: kernel.Task{ID: "t-human", Kind: "human", Status: "queued", Repository: "sf/code", Objective: "rotate the key", CreatedAt: now.Add(-20 * time.Minute)}},
 		{Task: task("t-queue", "queued", "direct")}, {Task: task("t-deps", "waiting-deps", "direct"), WaitingOn: "#9"},
 		{Task: task("t-run", "running", "direct")}, {Task: task("t-close", "closing", "direct")}, {Task: task("t-rev", "in-review", "direct")},
 		finished("t-done", "done", time.Minute), finished("t-fail", "failed", 2*time.Minute), finished("t-closed", "closed", 3*time.Minute),
-		{Task: factoryd.Task{ID: "t-elsewhere", Kind: "agent", Status: "running", Repository: "demo-app/demo-app", Objective: "elsewhere", CreatedAt: now}},
+		{Task: kernel.Task{ID: "t-elsewhere", Kind: "agent", Status: "running", Repository: "demo-app/demo-app", Objective: "elsewhere", CreatedAt: now}},
 	}
 	r.approvals.rows[0].CreatedAt = now.Add(-time.Hour)
 	r.approvals.rows[1].CreatedAt = now.Add(-4 * time.Hour)
@@ -182,7 +183,7 @@ func TestNeedsYouCardShowsTheQuestionNotTheHistory(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
 	now := time.Now()
-	r.tasks.tasks = []factoryd.BoardTask{{Task: factoryd.Task{ID: "t-cap", Kind: "agent", Status: "waiting-human",
+	r.tasks.tasks = []factoryd.BoardTask{{Task: kernel.Task{ID: "t-cap", Kind: "agent", Status: "waiting-human",
 		Track: "direct", Repository: "sf/code", Objective: "the card", CreatedAt: now, IssueNumber: 13},
 		Escalation: body, EscalatedAt: now.Add(-2 * time.Hour)}}
 	page := r.do(httptest.NewRequest(http.MethodGet, "/cards/t-cap/drawer?tab=overview", nil), ck).Body.String()
@@ -239,8 +240,8 @@ func TestStatusLineFigures(t *testing.T) {
 		t.Errorf("board: status line\n%s\nwant\n%s", got, code)
 	}
 	r.tasks.tasks = append(r.tasks.tasks,
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-ask", Kind: "agent", Status: "waiting-poster", Author: "sebastian", Repository: "demo-app/demo-app"}},
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-old", Kind: "agent", Status: "done", Repository: "linkshort/linkshort"}})
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-ask", Kind: "agent", Status: "waiting-poster", Author: "sebastian", Repository: "demo-app/demo-app"}},
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-old", Kind: "agent", Status: "done", Repository: "linkshort/linkshort"}})
 	r.tasks.tasks = slices.DeleteFunc(r.tasks.tasks, func(b factoryd.BoardTask) bool { return b.ID == "t-elsewhere" })
 	if got, want := line("?project=demo-app"), `<details id="status-line" class="status" aria-label="Status"><summary class="strip">
 <span class="cell state" data-state="waiting on you"><i class="dot" aria-hidden="true"></i>waiting on you</span>
@@ -390,7 +391,7 @@ func TestBoardShowsOneProjectTheViewerWrites(t *testing.T) {
 	}
 	// carol writes only the repository of a project whose registration has
 	// not run, which factoryd does not work on yet
-	r.projects.rows = append(r.projects.rows, factoryd.Project{Name: "unborn", Repository: "unborn/unborn", MergeRule: "human", Objects: "factory", Agents: "coder", File: true})
+	r.projects.rows = append(r.projects.rows, kernel.Project{Name: "unborn", Repository: "unborn/unborn", MergeRule: "human", Objects: "factory", Agents: "coder", File: true})
 	r.repoWriters["unborn/unborn"] = []string{"carol"}
 	cc, _ := memberLogin(t, r, "carol")
 	body = r.do(httptest.NewRequest(http.MethodGet, "/", nil), cc).Body.String()
@@ -408,7 +409,7 @@ func TestCardFineChips(t *testing.T) {
 	ck, _ := r.loggedIn(t)
 	now := time.Now()
 	task := func(id, status, track string) factoryd.BoardTask {
-		return factoryd.BoardTask{Task: factoryd.Task{ID: id, Kind: "agent", Status: status, Track: track, Repository: "sf/code", Objective: id, CreatedAt: now}}
+		return factoryd.BoardTask{Task: kernel.Task{ID: id, Kind: "agent", Status: status, Track: track, Repository: "sf/code", Objective: id, CreatedAt: now}}
 	}
 	other, stale := task("t-other", "waiting-poster", "direct"), task("t-stale", "running", "direct")
 	other.Author, stale.CreatedAt = "alice", now.Add(-50*time.Minute)
@@ -449,7 +450,7 @@ func TestCardWaitingOnTheProvider(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
 	r.approvals.rows = nil
-	r.tasks.tasks = []factoryd.BoardTask{{Task: factoryd.Task{ID: "t-wait", Kind: "agent", Status: "running", Track: "direct", Repository: "sf/code", Objective: "t-wait", CreatedAt: time.Now()}}}
+	r.tasks.tasks = []factoryd.BoardTask{{Task: kernel.Task{ID: "t-wait", Kind: "agent", Status: "running", Track: "direct", Repository: "sf/code", Objective: "t-wait", CreatedAt: time.Now()}}}
 	refused := `{"step":"session_start","attempt":1}
 {"step":"session_end","attempt":1,"outcome":"provider_refused"}
 {"step":"provider_refused","status":429,"reason":"budget exhausted","backoff_s":120}
@@ -475,7 +476,7 @@ func TestCardWaitingOnTheProvider(t *testing.T) {
 		t.Errorf("after the session_start the board does not show the card working:\n%s", body)
 	}
 	// the sixth refusal asked a human: the card waits on them, not the provider
-	r.tasks.tasks = []factoryd.BoardTask{{Task: factoryd.Task{ID: "t-wait", Kind: "agent", Status: "waiting-human", Track: "direct", Repository: "sf/code", Objective: "t-wait", PRNumber: 5, CreatedAt: time.Now()}}}
+	r.tasks.tasks = []factoryd.BoardTask{{Task: kernel.Task{ID: "t-wait", Kind: "agent", Status: "waiting-human", Track: "direct", Repository: "sf/code", Objective: "t-wait", PRNumber: 5, CreatedAt: time.Now()}}}
 	r.objects["sessions/t-wait/timeline.jsonl"] = []byte(refused)
 	r.c.mu.Lock()
 	r.c.checks = nil
@@ -491,7 +492,7 @@ func TestCardWaitingOnTheProvider(t *testing.T) {
 func TestKeysAndDrawerOnThePage(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
-	r.tasks.set("", factoryd.Task{ID: "t-run", Kind: "agent", Status: "running", Repository: "sf/code", Objective: "Fix the cache.", IssueNumber: 11})
+	r.tasks.set("", kernel.Task{ID: "t-run", Kind: "agent", Status: "running", Repository: "sf/code", Objective: "Fix the cache.", IssueNumber: 11})
 	body := r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck).Body.String()
 	for _, want := range []string{`<aside id="drawer" class="drawer" aria-label="The card" hidden></aside>`,
 		`<a class="open" href="#card=ai-software-factory-code/11"><span class="visually-hidden">Open #11</span></a>` + "\n" + `<p class="para"><strong class="title">Fix the cache.</strong></p>`,
@@ -537,8 +538,8 @@ func drawerRig(t *testing.T) (*rig, *http.Cookie) {
 	r := newRig(t)
 	withLinkshort(r)
 	r.tasks.tasks = append(planTasks(),
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-m", Kind: "agent", Status: "in-review", Repository: "sf/code", Objective: "Add the column", IssueNumber: 20, PRNumber: 9}},
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-pr", Kind: "agent", Status: "in-review", Repository: "sf/code", Objective: "Draw the drawer", IssueNumber: 21, PRNumber: 31}})
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-m", Kind: "agent", Status: "in-review", Repository: "sf/code", Objective: "Add the column", IssueNumber: 20, PRNumber: 9}},
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-pr", Kind: "agent", Status: "in-review", Repository: "sf/code", Objective: "Draw the drawer", IssueNumber: 21, PRNumber: 31}})
 	for i := range r.tasks.tasks {
 		if r.tasks.tasks[i].ID == "t-c4" {
 			r.tasks.tasks[i].Objective = "Links API\n\nCard links-api of plan #1 (3 of 4), filed for sebastian. Written by the planner.\n\nBuild the links API.\nDepends on: #3"
@@ -739,7 +740,7 @@ func TestDrawerFiles(t *testing.T) {
 		t.Errorf("a card without a pull request: calls %v\n%s", r.fg.calls, none)
 	}
 	// ten pages of fifty and no more: the first 500 files
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-big", Kind: "agent", Status: "in-review", Repository: "sf/code",
+	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-big", Kind: "agent", Status: "in-review", Repository: "sf/code",
 		Objective: "Vendor the generator", IssueNumber: 22, PRNumber: 32}})
 	r.fg.calls = nil
 	big := drawer(t, r, ck, "t-big", "files")
@@ -784,7 +785,7 @@ func TestDrawerChat(t *testing.T) {
 		v, _ := time.Parse(time.RFC3339, "2026-10-11T"+hhmm+":00Z")
 		return v
 	}
-	for _, e := range []factoryd.Event{
+	for _, e := range []kernel.Event{
 		{TaskID: "t-run", At: at("09:10"), Kind: factoryd.EventCardSteered, Actor: "alice", Detail: map[string]any{"text": "to the first session"}},
 		{TaskID: "t-run", At: at("10:03"), Kind: factoryd.EventCardSteered, Actor: "sebastian", Detail: map[string]any{"text": "Rebase first."}},
 		{TaskID: "t-run", At: at("10:03"), Kind: factoryd.EventCardRetried, Actor: "sebastian"},
@@ -862,7 +863,7 @@ result: package cache</pre></details>` + later + `
 // of the session's model text, which holds the plan's blind proofs.
 func TestDrawerChatShowsNoProversTranscript(t *testing.T) {
 	r, ck := drawerRig(t)
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-prove", Kind: "agent", Status: "running",
+	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-prove", Kind: "agent", Status: "running",
 		Source: factoryd.SourceProver, Parent: "t-plan", Track: policy.TrackDirect, Repository: "sf/code"}})
 	r.objects["sessions/t-prove/timeline.jsonl"] = []byte(`{"time":"2026-10-11T10:00:00Z","step":"session_start","session":"s-1","model":"big","attempt":1,"role":"prover"}
 `)
@@ -904,7 +905,7 @@ func TestTellTheRunningSession(t *testing.T) {
 		t.Fatalf("the steer = %d, %d rows: %s", rec.Code, len(rows), rec.Body)
 	}
 	row := rows[0]
-	if want := (factoryd.Event{ID: row.ID, At: row.At, Repository: "sf/code", TaskID: "t-run", IssueNumber: 11, Kind: factoryd.EventCardSteered,
+	if want := (kernel.Event{ID: row.ID, At: row.At, Repository: "sf/code", TaskID: "t-run", IssueNumber: 11, Kind: factoryd.EventCardSteered,
 		Actor: "sebastian", Via: factoryd.ViaButton, Detail: map[string]any{"text": "Rebase on main first."}}); !reflect.DeepEqual(row, want) {
 		t.Errorf("the steer's row = %+v, want %+v", row, want)
 	}
@@ -1027,8 +1028,8 @@ func TestApprovalFormsKeepTheBoard(t *testing.T) {
 	r.approvals.rows = append(r.approvals.rows, factoryd.ApprovalRequest{ID: 30, Kind: factoryd.ApprovalMerge, TaskID: "t-lm", Project: "linkshort/linkshort",
 		PRNumber: 12, Status: "pending", Spec: json.RawMessage(`{"risk_class":"low","head_sha":"def456","review":{"verdict":"approve"}}`)})
 	r.tasks.tasks = append(r.tasks.tasks,
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-lm", Kind: "agent", Status: "in-review", Repository: "linkshort/linkshort", IssueNumber: 12}},
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-res", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 21}})
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-lm", Kind: "agent", Status: "in-review", Repository: "linkshort/linkshort", IssueNumber: 12}},
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-res", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 21}})
 	ask := askBlockOf(t, r.do(httptest.NewRequest(http.MethodGet, "/cards/t-lm/drawer?project=linkshort", nil), ck).Body.String())
 	filter := `<input type="hidden" name="csrf" value="` + s.csrf + `"><input type="hidden" name="project" value="linkshort">`
 	if forms, got := strings.Count(ask, "<form "), strings.Count(ask, filter); forms != 3 || got != forms {
@@ -1075,7 +1076,7 @@ func TestApprovalFormsKeepTheBoard(t *testing.T) {
 func TestNeedsYouMergeItemIsBrief(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-m", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 9}})
+	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-m", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 9}})
 	face := faceOf(t, r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck).Body.String(), "t-m")
 	if !strings.Contains(face, `<strong class="title">Merge this card&#39;s pull request?</strong>`) {
 		t.Errorf("the merge item does not ask its merge:\n%s", face)
@@ -1143,15 +1144,15 @@ func TestColumnsHoldTheNewestCardOnTop(t *testing.T) {
 	ck, _ := r.loggedIn(t)
 	now := time.Now()
 	ago := func(d time.Duration) *time.Time { at := now.Add(-d); return &at }
-	task := func(id, status string, filed time.Duration) factoryd.Task {
-		return factoryd.Task{ID: id, Kind: "agent", Status: status, Track: "direct", Repository: "sf/code", Objective: id, CreatedAt: now.Add(-filed)}
+	task := func(id, status string, filed time.Duration) kernel.Task {
+		return kernel.Task{ID: id, Kind: "agent", Status: status, Track: "direct", Repository: "sf/code", Objective: id, CreatedAt: now.Add(-filed)}
 	}
-	run := func(id string, filed, admitted time.Duration) factoryd.Task {
+	run := func(id string, filed, admitted time.Duration) kernel.Task {
 		k := task(id, "running", filed)
 		k.AdmittedAt = ago(admitted)
 		return k
 	}
-	done := func(id, status string, filed, finished time.Duration) factoryd.Task {
+	done := func(id, status string, filed, finished time.Duration) kernel.Task {
 		k := task(id, status, filed)
 		if finished > 0 {
 			k.FinishedAt = ago(finished)
@@ -1316,8 +1317,8 @@ func TestColumnMenusOrderAndShow(t *testing.T) {
 	ck, _ := r.loggedIn(t)
 	now := time.Now()
 	ago := func(d time.Duration) *time.Time { at := now.Add(-d); return &at }
-	task := func(id, status, track string, filed time.Duration) factoryd.Task {
-		return factoryd.Task{ID: id, Kind: "agent", Status: status, Track: track, Repository: "sf/code", Objective: id, CreatedAt: now.Add(-filed), BudgetEUR: 2}
+	task := func(id, status, track string, filed time.Duration) kernel.Task {
+		return kernel.Task{ID: id, Kind: "agent", Status: status, Track: track, Repository: "sf/code", Objective: id, CreatedAt: now.Add(-filed), BudgetEUR: 2}
 	}
 	plan := task("t-plan", "done", "plan", 10*time.Hour)
 	plan.IssueNumber, plan.FinishedAt = 7, ago(9*time.Hour)
@@ -1413,7 +1414,7 @@ func TestDonePagesItsFinishedCards(t *testing.T) {
 	// t-d048, t-d049 and t-d050 share a stamp across the first page's end
 	fin := func(i int) *time.Time { at := now.Add(-time.Duration(i/3) * time.Minute); return &at }
 	task := func(id, status string, finished *time.Time) factoryd.BoardTask {
-		return factoryd.BoardTask{Task: factoryd.Task{ID: id, Kind: "agent", Status: status, Track: "direct", Repository: "sf/code", Objective: id,
+		return factoryd.BoardTask{Task: kernel.Task{ID: id, Kind: "agent", Status: status, Track: "direct", Repository: "sf/code", Objective: id,
 			CreatedAt: now.Add(-3 * time.Hour), FinishedAt: finished}}
 	}
 	ids := func(n, m int) []string {
@@ -1559,7 +1560,7 @@ func TestFinishedPageReadsItsColumnAlone(t *testing.T) {
 	now, at := time.Now(), time.Now().Add(-time.Hour)
 	r.tasks.mu.Lock()
 	for i := range 60 {
-		r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{
+		r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{
 			ID: fmt.Sprintf("t-d%02d", i), Kind: "agent", Status: "done", Track: "direct", Repository: "sf/code",
 			Objective: "a done card", CreatedAt: now.Add(-2 * time.Hour), FinishedAt: &at}})
 	}
@@ -1701,7 +1702,7 @@ func TestCardFrozenOnAProviderLimitSplitsItsClocks(t *testing.T) {
 	now := time.Date(2026, 11, 20, 14, 30, 45, 0, time.UTC)
 	r.c.clock = func() time.Time { return now }
 	admitted := now.Add(-10 * time.Hour)
-	r.tasks.set("", factoryd.Task{ID: "t-frozen", Kind: "agent", Status: "running", Track: "direct", Repository: "sf/code",
+	r.tasks.set("", kernel.Task{ID: "t-frozen", Kind: "agent", Status: "running", Track: "direct", Repository: "sf/code",
 		Objective: "t-frozen", CreatedAt: admitted, AdmittedAt: &admitted})
 	refused := admitted.Add(192 * time.Minute) // 3 h 12 m into the stage, 07:42:45 UTC
 	line, err := json.Marshal(map[string]any{"step": "provider_refused", "time": refused.UTC().Format(time.RFC3339Nano),

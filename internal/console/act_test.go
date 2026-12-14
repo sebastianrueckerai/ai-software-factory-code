@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -25,7 +26,7 @@ import (
 // agent's ask on #13, with its live cases: 5, at the human, and the merge
 // case 9, which its own door answers.
 func caseCard(r *rig) {
-	r.tasks.set(factoryd.AgentAsks+"Use a replica?", factoryd.Task{ID: "t-e", Kind: "agent", Status: "waiting-human", Repository: "sf/code",
+	r.tasks.set(factoryd.AgentAsks+"Use a replica?", kernel.Task{ID: "t-e", Kind: "agent", Status: "waiting-human", Repository: "sf/code",
 		IssueNumber: 13, BudgetEUR: 2})
 	r.openCases = map[string][]factoryd.Case{"t-e": {
 		{ID: 5, TaskID: "t-e", Kind: factoryd.CaseAgentEscalate, Status: factoryd.CaseAtHuman},
@@ -58,7 +59,7 @@ func runTool(t *testing.T, r *rig, name, decider string, in toolInput) (string, 
 		t.Fatalf("there is no %s tool", name)
 	}
 	note, _, err := runWriteOn(tool, &turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: factoryd.ViaChat, decider: decider},
-		p: factoryd.Project{Name: "ai-software-factory-code", Repository: "sf/code"}}, in)
+		p: kernel.Project{Name: "ai-software-factory-code", Repository: "sf/code"}}, in)
 	return note, err
 }
 
@@ -66,7 +67,7 @@ func runTool(t *testing.T, r *rig, name, decider string, in toolInput) (string, 
 // waiting on a human at its gate stop, case 7.
 func reportCard(r *rig) {
 	r.tasks.set("The gate supervisor stopped RunReport (attempt 1) past its bound of 10m0s: the session made no call",
-		factoryd.Task{ID: "t-r", Kind: "agent", Status: "waiting-human", Repository: "sf/code", Source: factoryd.SourceScreening, Parent: "t-p", BudgetEUR: 2})
+		kernel.Task{ID: "t-r", Kind: "agent", Status: "waiting-human", Repository: "sf/code", Source: factoryd.SourceScreening, Parent: "t-p", BudgetEUR: 2})
 	r.openCases = map[string][]factoryd.Case{"t-r": {{ID: 7, TaskID: "t-r", Kind: factoryd.CaseGateStop, Status: factoryd.CaseAtHuman}}}
 }
 
@@ -299,8 +300,8 @@ func TestAnActionMeetsTheAnswersGates(t *testing.T) {
 		Res: factoryd.Resolution{Action: factoryd.ActClose, Note: "Moved to the ops board."}}, true})
 
 	r = newRig(t)
-	run := factoryd.Task{ID: "t-run", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 11, Track: policy.TrackDirect, BudgetEUR: 5}
-	rev := factoryd.Task{ID: "t-rev", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 12, Track: policy.TrackDirect, BudgetEUR: 5}
+	run := kernel.Task{ID: "t-run", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 11, Track: policy.TrackDirect, BudgetEUR: 5}
+	rev := kernel.Task{ID: "t-rev", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 12, Track: policy.TrackDirect, BudgetEUR: 5}
 	r.tasks.tasks = []factoryd.BoardTask{{Task: run}, {Task: rev}}
 	ra := newRealRunner(t, policy.AutonomyManual)
 	ra.seed(t, run)
@@ -403,7 +404,7 @@ func retryRig(t *testing.T) *rig {
 		id    string
 		issue int64
 	}{{"t-d1", 21}, {"t-d2", 22}} {
-		r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: d.id, Kind: "agent", Status: "waiting-human",
+		r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: d.id, Kind: "agent", Status: "waiting-human",
 			Repository: "linkshort/linkshort", IssueNumber: d.issue}})
 		r.tasks.deps[d.id] = []string{"t-c7"}
 	}
@@ -606,7 +607,7 @@ func TestEveryChoiceFitsTheActionTable(t *testing.T) {
 			facts["choices"] = tc.choices
 		}
 		k := factoryd.Case{ID: 1, TaskID: "t-k", Kind: tc.kind, Status: factoryd.CaseAtHuman, Facts: facts}
-		card := factoryd.Task{ID: "t-k", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 13, BudgetEUR: 2}
+		card := kernel.Task{ID: "t-k", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 13, BudgetEUR: 2}
 		face := factoryd.FaceOf(k, factoryd.Facts{CaseFacts: tc.facts, Card: card})
 		if len(face.Answers) < 2 {
 			t.Errorf("%s: the face offers %d answers", tc.kind, len(face.Answers))
@@ -708,7 +709,7 @@ func TestHumanCardsTypedAnswerMeetsActsRefusal(t *testing.T) {
 // and what fits it, and nothing reaches Act.
 func TestGiveRoomOnAnEndedCardNamesWhatFits(t *testing.T) {
 	r := newRig(t)
-	r.tasks.set("", factoryd.Task{ID: "t-d", Kind: "agent", Status: "done", Repository: "sf/code", IssueNumber: 13})
+	r.tasks.set("", kernel.Task{ID: "t-d", Kind: "agent", Status: "done", Repository: "sf/code", IssueNumber: 13})
 	_, err := runTool(t, r, "give_room", "member", toolInput{TaskID: "t-d", Sessions: 1, Money: true, Text: "one more"})
 	var no *refusal
 	if want := "Card #13 " + factoryd.StatusMeaning("done") + ", not a live card to give room: a new card continues the work."; !errors.As(err, &no) ||
@@ -722,14 +723,14 @@ func TestGiveRoomOnAnEndedCardNamesWhatFits(t *testing.T) {
 func TestTimeCappedCardNamesItsGrant(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
-	r.tasks.set("the agent time is used up: every finding sent to the agent so far goes to a human", factoryd.Task{ID: "t-tc", Kind: "agent",
+	r.tasks.set("the agent time is used up: every finding sent to the agent so far goes to a human", kernel.Task{ID: "t-tc", Kind: "agent",
 		Status: "waiting-human", Repository: "sf/code", IssueNumber: 13, Objective: "Trim the logs."})
 	seatAsk(r, "t-tc", factoryd.CaseAgentTimeCap, roomyFacts(func(f *factoryd.CaseFacts) { f.Attempts, f.AgentTimeS = 1, 7200 }))
 	esc := escalationOf(t, r, ck, "t-tc")
 	if first := strings.Index(esc, `data-answer="`); first < 0 || !strings.HasPrefix(esc[first:], `data-answer="extend"`) || !strings.Contains(esc, `name="extend.sessions"`) {
 		t.Fatalf("the time-capped card's answer form =\n%s\nwant the room first, with its count", esc)
 	}
-	if got, want := fitting(factoryd.Task{Status: "waiting-human", IssueNumber: 13}, capFacts{capped: true, timeCap: true}),
+	if got, want := fitting(kernel.Task{Status: "waiting-human", IssueNumber: 13}, capFacts{capped: true, timeCap: true}),
 		"more room answers it (`give_room`), as does an answer with the findings (answer). Close ends it"; got != want {
 		t.Fatalf("fitting = %q, want %q", got, want)
 	}
@@ -789,9 +790,9 @@ func TestAPressWithNoWordsPostsItsSentence(t *testing.T) {
 // card is refused before Act, naming the card's live cases with their kinds.
 func TestTheChatAnswersAMonitorCaseByItsNumber(t *testing.T) {
 	r := newRig(t)
-	r.tasks.tasks = []factoryd.BoardTask{{Task: factoryd.Task{ID: "t-run", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 11}},
-		{Task: factoryd.Task{ID: "t-other", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 14}},
-		{Task: factoryd.Task{ID: "t-idle", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 15}}}
+	r.tasks.tasks = []factoryd.BoardTask{{Task: kernel.Task{ID: "t-run", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 11}},
+		{Task: kernel.Task{ID: "t-other", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 14}},
+		{Task: kernel.Task{ID: "t-idle", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 15}}}
 	r.openCases = map[string][]factoryd.Case{"t-run": {{ID: 7, TaskID: "t-run", Repository: "sf/code", Kind: factoryd.CaseMonitorFlag, Status: factoryd.CaseAtHuman}},
 		"t-other": {{ID: 5, TaskID: "t-other", Repository: "sf/code", Kind: factoryd.CaseAgentEscalate, Status: factoryd.CaseAtHuman}},
 		"t-far":   {{ID: 3, TaskID: "t-far", Repository: "sf/else", Kind: factoryd.CaseAgentEscalate, Status: factoryd.CaseAtHuman}}}
@@ -952,7 +953,7 @@ func TestTheAgentsSteerIsTheChatUsers(t *testing.T) {
 // sessions and the agent time its runs left on it, and the stop its case
 // waits at, none for a card waiting on no case.
 type roomCard struct {
-	task      factoryd.Task
+	task      kernel.Task
 	attempts  int
 	agentTime time.Duration
 	stop      factoryd.CaseKind
@@ -971,7 +972,7 @@ func roomRig(t *testing.T, level string, cards ...roomCard) (*rig, *realAct, map
 	r := newRig(t)
 	ra := newRealRunner(t, level)
 	cases := map[string]int64{}
-	var tasks []factoryd.Task
+	var tasks []kernel.Task
 	for _, k := range cards {
 		card := k.task
 		card.Kind, card.Track, card.Process, card.Objective = "agent", policy.TrackDirect, "maintenance", "Speed up the board."
@@ -1007,7 +1008,7 @@ func roomRig(t *testing.T, level string, cards ...roomCard) (*rig, *realAct, map
 }
 
 // stored is card id as the real store holds it.
-func (ra *realAct) stored(t *testing.T, id string) factoryd.Task {
+func (ra *realAct) stored(t *testing.T, id string) kernel.Task {
 	t.Helper()
 	k, ok, err := ra.pg.Task(context.Background(), id)
 	if err != nil || !ok {
@@ -1017,13 +1018,13 @@ func (ra *realAct) stored(t *testing.T, id string) factoryd.Task {
 }
 
 // drawRows are card id's draw rows, oldest first.
-func (ra *realAct) drawRows(t *testing.T, id string) []factoryd.Event {
+func (ra *realAct) drawRows(t *testing.T, id string) []kernel.Event {
 	t.Helper()
 	events, err := ra.pg.TaskEvents(context.Background(), id, 100)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var out []factoryd.Event
+	var out []kernel.Event
 	for _, e := range slices.Backward(events) {
 		if e.Kind == factoryd.EventCardExtended || e.Kind == factoryd.EventCardFunded {
 			out = append(out, e)
@@ -1036,10 +1037,10 @@ func (ra *realAct) drawRows(t *testing.T, id string) []factoryd.Event {
 // out, and its result names them. A count Act cannot take is refused and changes nothing.
 func TestGiveRoomAtAStopAndAheadOfTime(t *testing.T) {
 	r, ra, cases := roomRig(t, policy.AutonomyManual,
-		roomCard{task: factoryd.Task{ID: "t-cap", Status: "waiting-human", IssueNumber: 31, BudgetEUR: 2, SpentEUR: 0.9},
+		roomCard{task: kernel.Task{ID: "t-cap", Status: "waiting-human", IssueNumber: 31, BudgetEUR: 2, SpentEUR: 0.9},
 			attempts: 3, agentTime: 15 * time.Minute, stop: factoryd.CaseSessionCap},
-		roomCard{task: factoryd.Task{ID: "t-run", Status: "running", IssueNumber: 32, BudgetEUR: 6, SpentEUR: 3.6, CeilingEUR: 10,
-			Usage: factoryd.TaskUsage{RaisedSessions: 1, RaisedTime: 40 * time.Minute}}, attempts: 3, agentTime: 42 * time.Minute})
+		roomCard{task: kernel.Task{ID: "t-run", Status: "running", IssueNumber: 32, BudgetEUR: 6, SpentEUR: 3.6, CeilingEUR: 10,
+			Usage: kernel.TaskUsage{RaisedSessions: 1, RaisedTime: 40 * time.Minute}}, attempts: 3, agentTime: 42 * time.Minute})
 
 	said, err := runTool(t, r, "give_room", "member", toolInput{TaskID: "t-cap", Sessions: 1, Money: true, Text: "Finish the cache."})
 	if err != nil {
@@ -1124,7 +1125,7 @@ func TestGiveRoomNeedsAnApprover(t *testing.T) {
 		r.openCases = map[string][]factoryd.Case{"t-g": {{ID: 91, TaskID: "t-g", Kind: factoryd.CaseGateStop, Status: factoryd.CaseAtHuman,
 			Facts: roomyFacts(func(f *factoryd.CaseFacts) { f.Kind, f.Gate, f.Attempts = factoryd.CaseGateStop, "review", 1 })}}}
 		r.tasks.tasks = append(r.tasks.tasks,
-			factoryd.BoardTask{Task: factoryd.Task{ID: "t-g", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 24, BudgetEUR: 2}})
+			factoryd.BoardTask{Task: kernel.Task{ID: "t-g", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 24, BudgetEUR: 2}})
 		r.fg.user, r.repoWriters["sf/code"] = tc.who, []string{"sebastian", "alice"}
 		r.forgetWriters()
 		ck, s := r.loggedIn(t)
@@ -1133,7 +1134,7 @@ func TestGiveRoomNeedsAnApprover(t *testing.T) {
 		_, err := runTool(t, r, "give_room", "member", toolInput{TaskID: "t-g", Sessions: 1, Money: true, Text: "Go on"})
 		req := httptest.NewRequest(http.MethodGet, "/", nil)
 		trn := &turn{c: r.c, r: req.WithContext(context.WithValue(req.Context(), ctxKey{}, s)),
-			a: actor{s: s, repository: "sf/code", via: factoryd.ViaChat}, p: factoryd.Project{Name: "ai-software-factory-code", Repository: "sf/code"}}
+			a: actor{s: s, repository: "sf/code", via: factoryd.ViaChat}, p: kernel.Project{Name: "ai-software-factory-code", Repository: "sf/code"}}
 		if door := trn.admitTool("give_room", toolInput{TaskID: "t-g"}); door != nil {
 			t.Errorf("%s, a writer of the card: the chat's door = %v, want it admitted", tc.who, door)
 		}
@@ -1160,12 +1161,12 @@ func TestGiveRoomNeedsAnApprover(t *testing.T) {
 // human whose turn it takes. The Waker, woken as a writer who approves nothing, gives
 // a session's worth without money on rung 2, and the pool counts it.
 func TestTheWakerAsAWriterGivesRoomFromThePool(t *testing.T) {
-	r, ra, cases := roomRig(t, policy.AutonomyAutonomous, roomCard{task: factoryd.Task{ID: "t-wk", Status: "waiting-human", Repository: "linkshort/linkshort",
+	r, ra, cases := roomRig(t, policy.AutonomyAutonomous, roomCard{task: kernel.Task{ID: "t-wk", Status: "waiting-human", Repository: "linkshort/linkshort",
 		IssueNumber: 36, BudgetEUR: 2, SpentEUR: 0.9}, attempts: 3, agentTime: 15 * time.Minute, stop: factoryd.CaseSessionCap})
 	withLinkshort(r)
 	r.repoWriters["linkshort/linkshort"] = []string{"sebastian", "alice"}
 	r.forgetWriters()
-	p := factoryd.Project{Name: "linkshort", Repository: "linkshort/linkshort"}
+	p := kernel.Project{Name: "linkshort", Repository: "linkshort/linkshort"}
 	s, err := r.c.wakeSession(p, "alice")
 	if err != nil {
 		t.Fatal(err)
@@ -1201,8 +1202,8 @@ func TestTheWakerAsAWriterGivesRoomFromThePool(t *testing.T) {
 // The human's confirmed one is rung 3's and its rows do not.
 func TestTheChatAgentsRoomIsRungTwo(t *testing.T) {
 	ran := func(id string, issue int64) roomCard {
-		return roomCard{task: factoryd.Task{ID: id, Status: "running", IssueNumber: issue, BudgetEUR: 6, SpentEUR: 3.6, CeilingEUR: 10,
-			Usage: factoryd.TaskUsage{RaisedSessions: 1, RaisedTime: 40 * time.Minute}}, attempts: 3, agentTime: 42 * time.Minute}
+		return roomCard{task: kernel.Task{ID: id, Status: "running", IssueNumber: issue, BudgetEUR: 6, SpentEUR: 3.6, CeilingEUR: 10,
+			Usage: kernel.TaskUsage{RaisedSessions: 1, RaisedTime: 40 * time.Minute}}, attempts: 3, agentTime: 42 * time.Minute}
 	}
 	r, ra, _ := roomRig(t, policy.AutonomyManual, ran("t-agent", 33), ran("t-human", 34))
 	want := policy.Draw{Sessions: 1, AgentTime: 10 * time.Minute, EUR: 0.4}
@@ -1239,7 +1240,7 @@ func TestTheChatAgentsRoomIsRungTwo(t *testing.T) {
 // Words typed at an agent-time cap give one session's worth with its money, as RoomFor
 // works it out, not the card draw's hour.
 func TestWordsAloneAtACapGiveOneSessionsWorth(t *testing.T) {
-	r, ra, cases := roomRig(t, policy.AutonomyManual, roomCard{task: factoryd.Task{ID: "t-time", Status: "waiting-human", IssueNumber: 35, BudgetEUR: 2, SpentEUR: 0.6},
+	r, ra, cases := roomRig(t, policy.AutonomyManual, roomCard{task: kernel.Task{ID: "t-time", Status: "waiting-human", IssueNumber: 35, BudgetEUR: 2, SpentEUR: 0.6},
 		attempts: 2, agentTime: 20 * time.Minute, stop: factoryd.CaseAgentTimeCap})
 	if _, err := runTool(t, r, "answer", "member", toolInput{TaskID: "t-time", Text: "The last test needs ten more minutes."}); err != nil {
 		t.Fatalf("words at the agent-time cap: %v", err)

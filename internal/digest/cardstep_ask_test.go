@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // An ask's step holds its five parts, the answer before the next ask, and its case with the
@@ -126,7 +127,7 @@ func TestAnAsksAnswerReadsTheRowsOfItsCase(t *testing.T) {
 		{"a plan question before a later revision", []stepEvent{planAsk("Which DB?", 2, 1), planAsk("Which DB now?", 3, 1)}, 0, "Answer: none"},
 	} {
 		id := fmt.Sprintf("t-ask-%d", i)
-		g.task(factoryd.Task{ID: id, Kind: "agent", Repository: "sf/app", IssueNumber: int64(2000 + i), Status: "running", CreatedAt: g.start})
+		g.task(kernel.Task{ID: id, Kind: "agent", Repository: "sf/app", IssueNumber: int64(2000 + i), Status: "running", CreatedAt: g.start})
 		for m, e := range tc.rows {
 			g.stepRowOf(id, 10+m, e.kind, e.actor, e.detail)
 		}

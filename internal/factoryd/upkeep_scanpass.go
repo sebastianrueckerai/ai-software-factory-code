@@ -36,13 +36,13 @@ func (r *upkeep) scanPass(ctx context.Context, rt policy.Routine, n int, due tim
 		return "", "", err
 	}
 	type scanned struct {
-		p    Project
+		p    kernel.Project
 		head string
 		res  ScanResult
 	}
 	var done []scanned
 	var lines, unscanned []string
-	scan := func(p Project, head string) (ScanResult, error) {
+	scan := func(p kernel.Project, head string) (ScanResult, error) {
 		repo := p.Repo()
 		return r.Upstream.Scan(ctx, ScanRun{Repo: repo, URL: r.repoURL(repo), Commit: head, DB: db,
 			Store: strings.TrimSuffix(r.cfg.GitBaseURL, "/") + "/api/packages/" + upstreamOrg + "/generic/" + databasePackage + "/" + db.Version})
@@ -152,7 +152,7 @@ func (r *upkeep) scanDatabase(ctx context.Context, day string, more []string) (D
 // line for each act. The findings with a fixed version whose package a
 // unit of the update list names start one run of p's update routine for
 // those units. The rest go on p's scan card (scanCard).
-func (r *upkeep) actOnFindings(ctx context.Context, rt policy.Routine, n int, due time.Time, p Project, head string, findings []Finding) ([]string, error) {
+func (r *upkeep) actOnFindings(ctx context.Context, rt policy.Routine, n int, due time.Time, p kernel.Project, head string, findings []Finding) ([]string, error) {
 	update, units, why, err := r.scanUnits(ctx, p, head, findings)
 	if err != nil {
 		return nil, err
@@ -184,7 +184,7 @@ func (r *upkeep) actOnFindings(ctx context.Context, rt policy.Routine, n int, du
 		return lines, nil
 	}
 	slices.Sort(moved)
-	text := fmt.Sprintf("The daily scan of main %s found:\n- %s", ShortSHA(head), strings.Join(found, "\n- "))
+	text := fmt.Sprintf("The daily scan of main %s found:\n- %s", textutil.ShortSHA(head), strings.Join(found, "\n- "))
 	err = r.cfg.Workflows.StartRoutineRun(ctx, RoutineRunInput{Project: p.Name, Routine: update.Name, Trigger: TriggerScan, Due: due, Units: moved, Found: text})
 	if err != nil {
 		return nil, fmt.Errorf("start %s's update routine %s for %s: %w", p.Name, update.Name, strings.Join(moved, ", "), err)
@@ -196,7 +196,7 @@ func (r *upkeep) actOnFindings(ctx context.Context, rt policy.Routine, n int, du
 // name, read when a finding has a fixed version, with p's update routine.
 // When there are none, why says so, the reason a fixable finding goes to
 // the ladder.
-func (r *upkeep) scanUnits(ctx context.Context, p Project, head string, findings []Finding) (policy.Routine, map[ScanPackage]string, string, error) {
+func (r *upkeep) scanUnits(ctx context.Context, p kernel.Project, head string, findings []Finding) (policy.Routine, map[ScanPackage]string, string, error) {
 	if !slices.ContainsFunc(findings, func(f Finding) bool { return len(f.Fixed) > 0 }) {
 		return policy.Routine{}, nil, "", nil
 	}
@@ -208,16 +208,16 @@ func (r *upkeep) scanUnits(ctx context.Context, p Project, head string, findings
 	repo := p.Repo()
 	raw, err := r.forgejo.FileAt(ctx, repo.Owner, repo.Name, head, policy.UpdatePath)
 	if errors.Is(err, kernel.ErrNotFound) {
-		return update, nil, fmt.Sprintf("Main %s holds no %s, whose list would name the unit that moves the package.", ShortSHA(head), policy.UpdatePath), nil
+		return update, nil, fmt.Sprintf("Main %s holds no %s, whose list would name the unit that moves the package.", textutil.ShortSHA(head), policy.UpdatePath), nil
 	}
 	if err != nil {
 		return update, nil, "", fmt.Errorf("main's %s: %w", policy.UpdatePath, err)
 	}
 	file, bad := policy.ParseUpdateFile(raw)
 	if len(bad) > 0 {
-		return update, nil, fmt.Sprintf("Main %s's %s is broken: %s.", ShortSHA(head), policy.UpdatePath, strings.Join(bad, "; ")), nil
+		return update, nil, fmt.Sprintf("Main %s's %s is broken: %s.", textutil.ShortSHA(head), policy.UpdatePath, strings.Join(bad, "; ")), nil
 	}
-	image, _, err := r.taskImage(ctx, Task{Repository: p.Repository})
+	image, _, err := r.taskImage(ctx, kernel.Task{Repository: p.Repository})
 	if err != nil {
 		return update, nil, "", err
 	}
@@ -235,7 +235,7 @@ func (r *upkeep) scanUnits(ctx context.Context, p Project, head string, findings
 			units[pkg] = u.Group
 		}
 	}
-	return update, units, fmt.Sprintf("No unit of the update's list at main %s moves the package now.", ShortSHA(head)), nil
+	return update, units, fmt.Sprintf("No unit of the update's list at main %s moves the package now.", textutil.ShortSHA(head)), nil
 }
 
 // findingWords name finding f: its ID, its package and version, and its
@@ -259,7 +259,7 @@ const scanMarker = " no update moves"
 // current list; an empty list closes the card. A card a human or the agent
 // closed while findings remain is followed by a new one. It returns the
 // report's line, "" for a card that stays as it was.
-func (r *upkeep) scanCard(ctx context.Context, rt policy.Routine, n int, p Project, head string, left []Finding, why string) (string, error) {
+func (r *upkeep) scanCard(ctx context.Context, rt policy.Routine, n int, p kernel.Project, head string, left []Finding, why string) (string, error) {
 	card, open, err := r.store.StandingQuestion(ctx, p.Repository, scanMarker)
 	if err != nil {
 		return "", err
@@ -268,7 +268,7 @@ func (r *upkeep) scanCard(ctx context.Context, rt policy.Routine, n int, p Proje
 		if !open {
 			return "", nil
 		}
-		msg := fmt.Sprintf("The daily scan of main %s finds no known vulnerability left that no update moves, so this card closes.", ShortSHA(head))
+		msg := fmt.Sprintf("The daily scan of main %s finds no known vulnerability left that no update moves, so this card closes.", textutil.ShortSHA(head))
 		if err := r.timeline.WithdrawAsk(ctx, card, msg, nil); err != nil {
 			return "", err
 		}
@@ -289,7 +289,7 @@ func (r *upkeep) scanCard(ctx context.Context, rt policy.Routine, n int, p Proje
 		return fmt.Sprintf("%s: card %s now asks: %s.", p.Name, ShownName(card), q.Ask), nil
 	}
 	t, _, err := fileHumanTask(ctx, r.store, r.forgejo, r.timeline, p.Repo(), q, []string{"routine"},
-		Task{ID: NewTaskID(), Kind: "human", RiskClass: "standard", Source: SourceRoutine, Author: r.forgejo.BotUser, SHA: head}, RoutineDecider(rt.Name, n, rt.Words()))
+		kernel.Task{ID: kernel.NewTaskID(), Kind: "human", RiskClass: "standard", Source: SourceRoutine, Author: r.forgejo.BotUser, SHA: head}, RoutineDecider(rt.Name, n, rt.Words()))
 	if err != nil {
 		return "", err
 	}
@@ -300,8 +300,8 @@ func (r *upkeep) scanCard(ctx context.Context, rt policy.Routine, n int, p Proje
 // scanQuestion is the ask of p's scan card on left, the findings of p's
 // main at head no update moves (scanList); why is why no update moves a
 // fixable one.
-func scanQuestion(rt policy.Routine, n int, p Project, head string, left []Finding, why string) HumanQuestion {
-	info := fmt.Sprintf("The daily scan of main %s finds%s", ShortSHA(head), scanList(left))
+func scanQuestion(rt policy.Routine, n int, p kernel.Project, head string, left []Finding, why string) HumanQuestion {
+	info := fmt.Sprintf("The daily scan of main %s finds%s", textutil.ShortSHA(head), scanList(left))
 	if slices.ContainsFunc(left, func(f Finding) bool { return len(f.Fixed) > 0 }) {
 		info += why + "\n\n"
 	}
@@ -311,7 +311,7 @@ func scanQuestion(rt policy.Routine, n int, p Project, head string, left []Findi
 		Ask:      fmt.Sprintf("Decide what %s does about %s%s", p.Name, count, scanMarker),
 		Why:      "Known vulnerabilities stand in main, and no update of the factory moves them away.",
 		Info:     info,
-		Happened: fmt.Sprintf("The scan of main %s against OSV's database found %s%s.", ShortSHA(head), count, scanMarker),
+		Happened: fmt.Sprintf("The scan of main %s against OSV's database found %s%s.", textutil.ShortSHA(head), count, scanMarker),
 		Choices:  humanWorkChoices(p.Agents != policy.AgentsNone),
 	}
 }
@@ -352,7 +352,7 @@ func scanList(left []Finding) string {
 // text, its live ask with its case and face (AlertOnCard), in one write.
 // It reports whether it wrote; a card whose ask ended since its read keeps
 // its face.
-func (r *upkeep) refaceScanCard(ctx context.Context, repo Repo, t Task, q HumanQuestion, left []Finding) (bool, error) {
+func (r *upkeep) refaceScanCard(ctx context.Context, repo kernel.Repo, t kernel.Task, q HumanQuestion, left []Finding) (bool, error) {
 	if strings.Contains(t.Objective, scanList(left)) {
 		return false, nil
 	}

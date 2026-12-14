@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // templateCards are the ids of pull request #1's cards, newest first.
@@ -26,7 +27,7 @@ func (r *templateRig) cards() []string {
 	return ids
 }
 
-func (r *templateRig) task(id string) factoryd.Task {
+func (r *templateRig) task(id string) kernel.Task {
 	r.t.Helper()
 	task, ok, err := r.pg.Task(context.Background(), id)
 	if err != nil || !ok {
@@ -42,7 +43,7 @@ func (r *templateRig) failCard(id string, reviewed bool) {
 	r.t.Helper()
 	ctx := context.Background()
 	if reviewed {
-		if _, err := r.pg.Record(ctx, factoryd.Event{TaskID: id, Repository: templateRepo, Kind: factoryd.EventTaskStatus, Detail: map[string]any{"status": "in-review", "gate": factoryd.GateApproval}}); err != nil {
+		if _, err := r.pg.Record(ctx, kernel.Event{TaskID: id, Repository: templateRepo, Kind: factoryd.EventTaskStatus, Detail: map[string]any{"status": "in-review", "gate": factoryd.GateApproval}}); err != nil {
 			r.t.Fatal(err)
 		}
 	}
@@ -268,7 +269,7 @@ func TestAPullRequestsCardsComeNewestFirstAndOnlyAnInReviewCardReachedTheGates(t
 		id string
 		pr int64
 	}{{"t-new", 9}, {"t-old", 9}, {"t-other", 10}} {
-		if err := s.CreateTask(ctx, factoryd.Task{ID: c.id, Kind: "agent", Status: "queued", Repository: "sf/r", Source: factoryd.SourceTemplateUpdate,
+		if err := s.CreateTask(ctx, kernel.Task{ID: c.id, Kind: "agent", Status: "queued", Repository: "sf/r", Source: factoryd.SourceTemplateUpdate,
 			PRNumber: c.pr, CreatedAt: at.Add(-time.Duration(i) * time.Minute), Track: "direct"}); err != nil {
 			t.Fatal(err)
 		}

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // A card the newest revision drops cannot merge (piece 10): its merge
@@ -29,9 +30,9 @@ func TestStaleCardMergeApprovalRefuses(t *testing.T) {
 		{Key: "links-api", Role: "feature", Title: "Links API"},
 	}})
 	r.tasks.tasks = []factoryd.BoardTask{
-		{Task: factoryd.Task{ID: "t-plan", Kind: "agent", Status: "done", Process: "spec", Objective: "Shortener",
+		{Task: kernel.Task{ID: "t-plan", Kind: "agent", Status: "done", Process: "spec", Objective: "Shortener",
 			Repository: "sf/code", IssueNumber: 3}},
-		{Task: factoryd.Task{ID: "t-card", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 9,
+		{Task: kernel.Task{ID: "t-card", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 9,
 			Parent: "t-plan", Source: factoryd.SourcePlan, PlanKey: "links-api", PlanRevision: 1, PRNumber: 9}},
 	}
 	r.tasks.plans = map[string][]factoryd.PlanRevision{"t-plan": {
@@ -91,11 +92,11 @@ func TestASuccessorsMergeApprovalReadsItsKey(t *testing.T) {
 		{Key: "foundation", Role: "foundation", Title: "Foundation"},
 	}})
 	r.tasks.tasks = []factoryd.BoardTask{
-		{Task: factoryd.Task{ID: "t-plan", Kind: "agent", Status: "done", Process: "spec", Objective: "Shortener",
+		{Task: kernel.Task{ID: "t-plan", Kind: "agent", Status: "done", Process: "spec", Objective: "Shortener",
 			Repository: "sf/code", IssueNumber: 3}},
-		{Task: factoryd.Task{ID: "t-int", Kind: "agent", Status: "failed", Repository: "sf/code", IssueNumber: 8,
+		{Task: kernel.Task{ID: "t-int", Kind: "agent", Status: "failed", Repository: "sf/code", IssueNumber: 8,
 			Parent: "t-plan", Source: factoryd.SourcePlan, PlanKey: "integration", PlanRevision: 1}},
-		{Task: factoryd.Task{ID: "t-is", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 9,
+		{Task: kernel.Task{ID: "t-is", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 9,
 			Parent: "t-plan", Source: factoryd.SourceSuccessor, PlanKey: "integration", PlanRevision: 1, PRNumber: 9}},
 	}
 	r.tasks.plans = map[string][]factoryd.PlanRevision{"t-plan": {
@@ -135,7 +136,7 @@ func TestASuccessorsMergeApprovalReadsItsKey(t *testing.T) {
 // approving review is posted, so it half-happens nowhere.
 func TestApproveReadsTheGateRowsBeforeTheReview(t *testing.T) {
 	r := newRig(t)
-	r.tasks.tasks = []factoryd.BoardTask{{Task: factoryd.Task{ID: "t-card", Kind: "agent", Status: "in-review",
+	r.tasks.tasks = []factoryd.BoardTask{{Task: kernel.Task{ID: "t-card", Kind: "agent", Status: "in-review",
 		Repository: "sf/code", IssueNumber: 9, PRNumber: 9}}}
 	r.approvals.rows = append(r.approvals.rows, factoryd.ApprovalRequest{ID: 31, Kind: factoryd.ApprovalMerge, TaskID: "t-card",
 		Project: "sf/code", PRNumber: 9, Status: "pending", Spec: json.RawMessage(`{"head_sha":"b7e04c19d2a3"}`)})
@@ -158,20 +159,20 @@ func TestUnreviewedRefusalPicksTheRemedy(t *testing.T) {
 	const state = "The audit did not run, so the project agent cannot approve this merge."
 	for _, c := range []struct {
 		name string
-		task factoryd.Task
+		task kernel.Task
 		spec factoryd.MergeSpec
 		want string
 	}{
-		{"agent card", factoryd.Task{}, factoryd.MergeSpec{}, state + " Leave the call to a human, or deny the merge with a request for changes (deny_merge with request_changes), which sends the card back so the gates run on its next head."},
-		{"factory pull request", factoryd.Task{}, factoryd.MergeSpec{Factory: true}, state + " Leave the call to a human: no agent works on this pull request."},
-		{"roll", factoryd.Task{Source: factoryd.SourceRoll}, factoryd.MergeSpec{}, state + " Leave the call to a human: no agent works on this pull request."},
+		{"agent card", kernel.Task{}, factoryd.MergeSpec{}, state + " Leave the call to a human, or deny the merge with a request for changes (deny_merge with request_changes), which sends the card back so the gates run on its next head."},
+		{"factory pull request", kernel.Task{}, factoryd.MergeSpec{Factory: true}, state + " Leave the call to a human: no agent works on this pull request."},
+		{"roll", kernel.Task{Source: factoryd.SourceRoll}, factoryd.MergeSpec{}, state + " Leave the call to a human: no agent works on this pull request."},
 	} {
 		got, ok := unreviewedRefusal(fmt.Errorf("approve: %w", err), c.task, c.spec)
 		if r, isRefusal := got.(*refusal); !ok || !isRefusal || r.status != http.StatusConflict || r.msg != c.want {
 			t.Errorf("%s: %v, want 409 %q", c.name, got, c.want)
 		}
 	}
-	if _, ok := unreviewedRefusal(fmt.Errorf("the store is down"), factoryd.Task{}, factoryd.MergeSpec{}); ok {
+	if _, ok := unreviewedRefusal(fmt.Errorf("the store is down"), kernel.Task{}, factoryd.MergeSpec{}); ok {
 		t.Error("another error read as a refusal")
 	}
 }

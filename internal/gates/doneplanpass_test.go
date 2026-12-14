@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -54,7 +55,7 @@ func TestAnIntegrationCardThatPushedNothingLeavesTheCriteriaToTheGateOnMain(t *t
 	failedIntoDone := func(g *g4Rig) {
 		g.integ("failed", false)
 		fin := g4At(11, 0)
-		if err := g.pg.CreateTask(t.Context(), factoryd.Task{ID: factoryd.SuccessorID("t-int"), Kind: "agent", Track: "direct", Status: "done", Repository: repoFull, Source: factoryd.SourceSuccessor,
+		if err := g.pg.CreateTask(t.Context(), kernel.Task{ID: factoryd.SuccessorID("t-int"), Kind: "agent", Track: "direct", Status: "done", Repository: repoFull, Source: factoryd.SourceSuccessor,
 			Parent: g4Plan, PlanKey: "integ", Objective: "o", BudgetEUR: 5, PRNumber: 12, MergeCommit: "m0", RequiredCapabilities: []string{policy.ClassCoder}, CreatedAt: fin, FinishedAt: &fin}); err != nil {
 			t.Fatal(err)
 		}
@@ -113,7 +114,7 @@ func TestAnIntegrationCardThatPushedNothingLeavesTheCriteriaToTheGateOnMain(t *t
 func g4Second(g *g4Rig) {
 	g.t.Helper()
 	ctx := context.Background()
-	if err := g.pg.CreateTask(ctx, factoryd.Task{ID: "t-plan2", Kind: "agent", Track: policy.TrackPlan, Status: "done", Repository: repoFull,
+	if err := g.pg.CreateTask(ctx, kernel.Task{ID: "t-plan2", Kind: "agent", Track: policy.TrackPlan, Status: "done", Repository: repoFull,
 		Process: "maintenance", RequiredCapabilities: []string{policy.ClassCoder}, BudgetEUR: 2, CreatedAt: g4At(6, 0)}); err != nil {
 		g.t.Fatal(err)
 	}
@@ -130,7 +131,7 @@ func g4Second(g *g4Rig) {
 			status = "closed"
 		}
 		fin := g4At(9, 0)
-		if err := g.pg.CreateTask(ctx, factoryd.Task{ID: id, Kind: "agent", Track: "direct", Status: status, Repository: repoFull, Source: factoryd.SourcePlan, Parent: "t-plan2",
+		if err := g.pg.CreateTask(ctx, kernel.Task{ID: id, Kind: "agent", Track: "direct", Status: status, Repository: repoFull, Source: factoryd.SourcePlan, Parent: "t-plan2",
 			PlanKey: key, Objective: id, BudgetEUR: 5, CeilingEUR: 6, RequiredCapabilities: []string{policy.ClassCoder}, CreatedAt: fin, FinishedAt: &fin}); err != nil {
 			g.t.Fatal(err)
 		}

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -23,7 +24,7 @@ func TestAccessTableRefusesEveryWrite(t *testing.T) {
 	members(r)
 	r.routines.views = []factoryd.RoutineView{weeklyBump()}
 	// the card of the pending resource request 3, which its door's refusal names
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-res", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 21}})
+	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-res", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 21}})
 	bk, bs := memberLogin(t, r, "bob")
 	ak, as := memberLogin(t, r, "alice")
 
@@ -111,7 +112,7 @@ func TestAccessTableRefusesEveryWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	turnOf := func(s *session, p factoryd.Project) *turn {
+	turnOf := func(s *session, p kernel.Project) *turn {
 		req := httptest.NewRequest(http.MethodPost, "/projects/"+p.Name+"/chat", nil)
 		req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, s))
 		return &turn{c: r.c, r: req, a: actor{s: s, repository: p.Repository, via: factoryd.ViaChat}, p: p}
@@ -270,7 +271,7 @@ func TestAccessTableAdmitsRoleHolders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	turnOf := func(s *session, p factoryd.Project) *turn {
+	turnOf := func(s *session, p kernel.Project) *turn {
 		req := httptest.NewRequest(http.MethodPost, "/projects/"+p.Name+"/chat", nil)
 		req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, s))
 		return &turn{c: r.c, r: req, a: actor{s: s, repository: p.Repository, via: factoryd.ViaChat}, p: p}
@@ -329,9 +330,9 @@ func TestCardInResolvesACardsLink(t *testing.T) {
 	ck, s := r.loggedIn(t)
 	r.tasks.mu.Lock()
 	r.tasks.tasks = append(r.tasks.tasks,
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-n", Kind: "agent", Status: "queued", Repository: "sf/code", IssueNumber: 2442, Objective: "Warm the cache."}},
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-i", Kind: "agent", Status: "queued", Repository: "sf/infra", IssueNumber: 7, Objective: "Pin the chart."}},
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-0", Kind: "agent", Status: "queued", Repository: "sf/code", Objective: "Repair the chain."}})
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-n", Kind: "agent", Status: "queued", Repository: "sf/code", IssueNumber: 2442, Objective: "Warm the cache."}},
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-i", Kind: "agent", Status: "queued", Repository: "sf/infra", IssueNumber: 7, Objective: "Pin the chart."}},
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-0", Kind: "agent", Status: "queued", Repository: "sf/code", Objective: "Repair the chain."}})
 	r.tasks.mu.Unlock()
 	chat, button := actor{s: s, repository: "sf/code", via: factoryd.ViaChat}, actor{s: s, via: factoryd.ViaButton}
 	for _, c := range []struct {
@@ -389,9 +390,9 @@ func TestAWriterPressesNoApproversAnswer(t *testing.T) {
 	r.openCases = map[string][]factoryd.Case{"t-m": {k}, "t-g": {{ID: 91, TaskID: "t-g", Kind: factoryd.CaseGateStop, Status: factoryd.CaseAtHuman,
 		Facts: roomyFacts(func(f *factoryd.CaseFacts) { f.Kind, f.Gate, f.Attempts = factoryd.CaseGateStop, "review", 1 })}}}
 	r.tasks.tasks = append(r.tasks.tasks,
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-run", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 22, BudgetEUR: 2}},
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-f", Kind: "agent", Status: "failed", Repository: "sf/code", IssueNumber: 23}},
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-g", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 24, BudgetEUR: 2}})
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-run", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 22, BudgetEUR: 2}},
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-f", Kind: "agent", Status: "failed", Repository: "sf/code", IssueNumber: 23}},
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-g", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 24, BudgetEUR: 2}})
 	r.fg.user, r.repoWriters["sf/code"] = "alice", []string{"sebastian", "alice"}
 	r.forgetWriters()
 	ck, s := r.loggedIn(t)

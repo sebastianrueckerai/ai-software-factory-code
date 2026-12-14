@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -35,7 +36,7 @@ type labChunk struct {
 type labSceneJSON struct {
 	Project       labProject
 	Remote        string
-	Projects      []factoryd.Project
+	Projects      []kernel.Project
 	Config        *policy.ProjectConfig
 	MonthCap      float64
 	PRFiles       map[string]string
@@ -45,7 +46,7 @@ type labSceneJSON struct {
 	Questions     map[string][]factoryd.PlanQuestion
 	Approvals     []factoryd.ApprovalRequest
 	Objects       map[string]string
-	Events        []factoryd.Event
+	Events        []kernel.Event
 	Chat          []factoryd.ChatMessage
 	Proposals     []factoryd.ChatProposal
 	UsedProposals []factoryd.ChatProposal
@@ -268,14 +269,14 @@ func nordScene(tasks ...factoryd.BoardTask) labScene {
 		objects["sessions/"+t.ID+"/timeline.jsonl"] = ""
 	}
 	return labScene{project: labProject{"nord-booking", "nord/booking", "sebastian"},
-		projects: []factoryd.Project{{Name: "nord-booking", Repository: "nord/booking", MergeRule: "human", Objects: "factory", Agents: "coder",
+		projects: []kernel.Project{{Name: "nord-booking", Repository: "nord/booking", MergeRule: "human", Objects: "factory", Agents: "coder",
 			GitToken: "minted", Process: "spec", Tracks: testProcesses()["spec"].Tracks, File: true}},
 		tasks: tasks, objects: objects}
 }
 
 // nordCard is card #n of nord/booking in status on track.
 func nordCard(n int64, status, track string) factoryd.BoardTask {
-	return factoryd.BoardTask{Task: factoryd.Task{ID: labID(n), Kind: "agent", Status: status, Track: track, Process: "spec",
+	return factoryd.BoardTask{Task: kernel.Task{ID: labID(n), Kind: "agent", Status: status, Track: track, Process: "spec",
 		Repository: "nord/booking", IssueNumber: n, Objective: fmt.Sprintf("Card %d", n), CreatedAt: time.Now().Add(-time.Hour)}}
 }
 

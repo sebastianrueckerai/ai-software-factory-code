@@ -19,6 +19,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registrytest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
@@ -159,13 +160,13 @@ func newImagerRig(t *testing.T, o imagerOpts) *imagerRig {
 	f := &factoryd.Forgejo{BaseURL: forge.URL, BotUser: forge.BotUser, BotPassword: forge.BotPassword, HTTP: client}
 	r.Imager = &factoryd.Imager{
 		Forgejo:    f,
-		Config:     &factoryd.ForgejoConfig{Forgejo: f, Token: "config-tok", Repo: factoryd.Repo{Owner: "sf", Name: "ai-software-factory-infra"}, Branch: "main", Dir: "factory"},
+		Config:     &factoryd.ForgejoConfig{Forgejo: f, Token: "config-tok", Repo: kernel.Repo{Owner: "sf", Name: "ai-software-factory-infra"}, Branch: "main", Dir: "factory"},
 		Policy:     r.version,
 		Store:      store,
 		Registry:   &factoryd.Registry{BaseURL: reg.URL, HTTP: client, User: "puller", Password: "pull-pw"},
 		Key:        &key.PublicKey,
 		Base:       imagerBase,
-		Builder:    factoryd.Repo{Owner: "sf", Name: "ai-software-factory-code"},
+		Builder:    kernel.Repo{Owner: "sf", Name: "ai-software-factory-code"},
 		BuildToken: "ci-tok",
 		Ladder:     factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"}.Aliases(),
 		Now:        time.Now,
@@ -368,7 +369,7 @@ func (r *imagerRig) Comments(n int64) []string {
 // Park parks the card parker (running unless it says otherwise) on image
 // target of demo-app, as the tool card, when not nil, adds: the card's row
 // is inserted too.
-func (r *imagerRig) Park(parker factoryd.Task, target, tool string, card *factoryd.Task) {
+func (r *imagerRig) Park(parker kernel.Task, target, tool string, card *kernel.Task) {
 	r.T.Helper()
 	p := factoryd.ImagePark{Task: parker.ID, Project: "demo-app", Target: target, Tool: tool}
 	if card != nil {
@@ -383,7 +384,7 @@ func (r *imagerRig) Park(parker factoryd.Task, target, tool string, card *factor
 }
 
 // Task inserts a card of demo-app.
-func (r *imagerRig) Task(t factoryd.Task) {
+func (r *imagerRig) Task(t kernel.Task) {
 	r.T.Helper()
 	t.Repository, t.Objective, t.Track = cmp.Or(t.Repository, imagerDemoRepo), cmp.Or(t.Objective, t.ID), "direct"
 	if t.CreatedAt.IsZero() {
@@ -517,7 +518,7 @@ func (r *imagerRig) Finish(id, status string, at time.Time) {
 }
 
 // Card is the task row id, and whether there is one.
-func (r *imagerRig) Card(id string) (factoryd.Task, bool) {
+func (r *imagerRig) Card(id string) (kernel.Task, bool) {
 	r.T.Helper()
 	t, ok, err := r.Store.Task(r.Ctx, id)
 	if err != nil {

@@ -13,6 +13,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -303,7 +304,7 @@ func TestBudgetFloorWithFindingsAsksOnce(t *testing.T) {
 		texts = append(texts, s)
 	}
 	c := factoryd.Case{Kind: factoryd.CaseBudgetFloor, Facts: map[string]any{}}
-	face := factoryd.FaceOf(c, factoryd.Facts{CaseFacts: f, Card: factoryd.Task{Kind: "agent", Objective: "Prove the three money faults end to end"}})
+	face := factoryd.FaceOf(c, factoryd.Facts{CaseFacts: f, Card: kernel.Task{Kind: "agent", Objective: "Prove the three money faults end to end"}})
 	if want := "The card's money left does not pay its next session, and 8 review findings are open. How should it go on?"; face.Ask != want {
 		t.Errorf("ask %q, want %q", face.Ask, want)
 	}
@@ -325,7 +326,7 @@ func TestACapWaitSaysWhenItGoesOnByItself(t *testing.T) {
 	turn := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	for kind, when := range map[factoryd.CaseKind]string{factoryd.CaseMonthCap: "1 December at 00:00 UTC", factoryd.CaseDayCap: "1 December at 00:00 UTC",
 		factoryd.CaseProjectCap: "1 December at 00:00 UTC"} {
-		face := factoryd.FaceOf(factoryd.Case{Kind: kind, OpenedAt: opened}, factoryd.Facts{Card: factoryd.Task{ID: "t1", Kind: "agent", IssueNumber: 3}})
+		face := factoryd.FaceOf(factoryd.Case{Kind: kind, OpenedAt: opened}, factoryd.Facts{Card: kernel.Task{ID: "t1", Kind: "agent", IssueNumber: 3}})
 		var keys []string
 		for _, a := range face.Answers {
 			keys = append(keys, a.Key())
@@ -336,23 +337,23 @@ func TestACapWaitSaysWhenItGoesOnByItself(t *testing.T) {
 		if want := "The card waits and goes on by itself when the limit resets on " + when + "."; face.Answers[0].Effect != want {
 			t.Errorf("%s: Not now says %q, want %q", kind, face.Answers[0].Effect, want)
 		}
-		want := factoryd.Moments{{At: turn, Layout: factoryd.LayoutWords}}
+		want := kernel.Moments{{At: turn, Layout: kernel.LayoutWords}}
 		if kind == factoryd.CaseDayCap {
-			want = factoryd.Moments{{At: turn, Layout: factoryd.LayoutClock}, {At: turn, Layout: factoryd.LayoutWords}}
+			want = kernel.Moments{{At: turn, Layout: kernel.LayoutClock}, {At: turn, Layout: kernel.LayoutWords}}
 		}
 		if !reflect.DeepEqual(face.Moments, want) {
 			t.Errorf("%s: moments %+v, want %+v", kind, face.Moments, want)
 		}
 		// the inbox and the card's issue read the words in UTC
 		row := factoryd.FaceKeys(face)
-		poke, _ := factoryd.PokeOf(factoryd.Event{Kind: factoryd.EventQuestionAsked, TaskID: "t1", IssueNumber: 3, Detail: row}, factoryd.Task{ID: "t1", IssueNumber: 3}, factoryd.Task{})
+		poke, _ := factoryd.PokeOf(kernel.Event{Kind: factoryd.EventQuestionAsked, TaskID: "t1", IssueNumber: 3, Detail: row}, kernel.Task{ID: "t1", IssueNumber: 3}, kernel.Task{})
 		for where, text := range map[string]string{"the inbox": poke.Content, "the issue": factoryd.IssueAsk(row)} {
 			if !strings.Contains(text, face.Why) {
 				t.Errorf("%s: %s reads %q, want %q", kind, where, text, face.Why)
 			}
 		}
 	}
-	day := factoryd.FaceOf(factoryd.Case{Kind: factoryd.CaseDayCap, OpenedAt: opened}, factoryd.Facts{Card: factoryd.Task{ID: "t1", Kind: "agent", IssueNumber: 3}})
+	day := factoryd.FaceOf(factoryd.Case{Kind: factoryd.CaseDayCap, OpenedAt: opened}, factoryd.Facts{Card: kernel.Task{ID: "t1", Kind: "agent", IssueNumber: 3}})
 	if want := "Reset today's count in the status panel to resume it sooner, or it resumes at 00:00 UTC."; day.Why != want {
 		t.Errorf("the day cap's why = %q, want %q", day.Why, want)
 	}
@@ -373,7 +374,7 @@ func fixture(t *testing.T, group, kind string) faced {
 // No card has one button. A question with one choice is born with "Not now" beside it,
 // unless that is its choice. A face with one answer gets "End the card" where none ends the card.
 func TestAOneAnswerFaceAddsNoSecondEnd(t *testing.T) {
-	card := factoryd.Task{ID: "t1", Kind: "human", IssueNumber: 7, Source: factoryd.SourceWebhook}
+	card := kernel.Task{ID: "t1", Kind: "human", IssueNumber: 7, Source: factoryd.SourceWebhook}
 	face := func(value, label string) []string {
 		q := factoryd.HumanQuestion{Ask: "Is the bot token rotated?", Choices: []factoryd.QuestionChoice{{Value: value, Label: label}}}
 		c := factoryd.Case{Kind: factoryd.CaseHumanCard, Facts: factoryd.HumanAsk{Q: q, By: "factoryd", Asker: factoryd.SourceWebhook, Via: factoryd.ViaFactoryd}.Event(card).Detail}
@@ -551,7 +552,7 @@ func TestBudgetFloorNamesItsProblemAndKeepsTheAmount(t *testing.T) {
 			MonthLeftEUR: 40, Head: "7eaf7c73121dd332c52b95bb5b024a08b3757146", PR: 9, PROpen: true, Pushed: true, Checks: "green",
 			ReviewFindings: tc.review, AuditFindings: tc.audit, Findings: slices.Concat(tc.review, tc.audit),
 			PoolLeft: policy.Draw{Sessions: 30, AgentTime: 30 * time.Hour, EUR: 60}, CardDrawLeft: policy.Draw{Sessions: 2, AgentTime: time.Hour, EUR: 4}}
-		facts := factoryd.Facts{CaseFacts: f, Card: factoryd.Task{ID: "t1", Kind: "agent", IssueNumber: 5}}
+		facts := factoryd.Facts{CaseFacts: f, Card: kernel.Task{ID: "t1", Kind: "agent", IssueNumber: 5}}
 		face := factoryd.FaceOf(factoryd.Case{Kind: factoryd.CaseBudgetFloor}, facts)
 		if face.Ask != tc.ask {
 			t.Errorf("%s: ask %q, want %q", tc.name, face.Ask, tc.ask)
@@ -571,7 +572,7 @@ func TestBudgetFloorNamesItsProblemAndKeepsTheAmount(t *testing.T) {
 // card's work: no part of a title is cut away.
 func TestAHumanCardAsksWhetherItsTitledWorkIsDone(t *testing.T) {
 	ask := func(title string) string {
-		card := factoryd.Task{ID: "t1", Kind: "human", IssueNumber: 7, Objective: factoryd.IssueObjective(title, "Make a new one in Forgejo."), Source: factoryd.SourceWebhook}
+		card := kernel.Task{ID: "t1", Kind: "human", IssueNumber: 7, Objective: factoryd.IssueObjective(title, "Make a new one in Forgejo."), Source: factoryd.SourceWebhook}
 		c := factoryd.Case{Kind: factoryd.CaseHumanCard, Facts: map[string]any{"offers": []any{map[string]any{"value": factoryd.ActClose, "label": "I did it"}}}}
 		return factoryd.FaceOf(c, factoryd.Facts{Card: card}).Ask
 	}
@@ -592,7 +593,7 @@ func TestAHumanCardAsksWhetherItsTitledWorkIsDone(t *testing.T) {
 // counts the ones not filed yet.
 func TestAHumanCardNamesTheCardsItWaitsFor(t *testing.T) {
 	c := factoryd.Case{Kind: factoryd.CaseHumanCard}
-	card := factoryd.Task{ID: "t1", Kind: "human", IssueNumber: 7, Objective: "Rotate the bot token"}
+	card := kernel.Task{ID: "t1", Kind: "human", IssueNumber: 7, Objective: "Rotate the bot token"}
 	filed := func(n int64) factoryd.DepFact {
 		return factoryd.DepFact{TaskID: fmt.Sprintf("t-%d", n), Issue: n, Status: "queued"}
 	}
@@ -666,7 +667,7 @@ func TestAnAgentsQuestionShowsWholeOnItsFace(t *testing.T) {
 func TestASuggestionIsTheStoredPickAlone(t *testing.T) {
 	q := factoryd.HumanQuestion{Ask: "Is the bot token rotated?", Recommendation: "Rotate it now, the old one expires Friday", Source: "the project agent",
 		Choices: []factoryd.QuestionChoice{{Value: "say:Rotate it now", Label: "Rotate it now"}, {Value: "say:Wait a week", Label: "Wait a week"}}}
-	card := factoryd.Task{ID: "t1", Kind: "human", IssueNumber: 7, Source: factoryd.SourceChat}
+	card := kernel.Task{ID: "t1", Kind: "human", IssueNumber: 7, Source: factoryd.SourceChat}
 	face := func(q factoryd.HumanQuestion) factoryd.AskFace {
 		detail := factoryd.HumanAsk{Q: q, By: "sebastian", Asker: "agent", Via: factoryd.ViaChat}.Event(card).Detail
 		return factoryd.FaceOf(factoryd.Case{Kind: factoryd.CaseHumanCard, Facts: detail}, factoryd.Facts{Card: card, Recommend: factoryd.RecommendationOf(detail)})
@@ -755,7 +756,7 @@ func TestTheAgentsViewShowsBesideARungsRecommendation(t *testing.T) {
 		factoryd.FactAsked: factoryd.AskFacts{Question: "Which store keeps the snapshots?", Why: "two fit", Recommendation: "SQLite, one file is enough"},
 		"choices":          []any{"Postgres", "SQLite"}}}
 	f := factoryd.Facts{CaseFacts: factoryd.CaseFacts{Kind: factoryd.CaseAgentEscalate, Attempts: 1, SessionCap: 3, AgentTimeS: 600, AgentTimeCapS: 7200, SessionLeastS: 300,
-		BudgetEUR: 2, LeftEUR: 1.5, FloorEUR: 0.3, CeilingEUR: 18}, Card: factoryd.Task{ID: "t1", Kind: "agent", IssueNumber: 4},
+		BudgetEUR: 2, LeftEUR: 1.5, FloorEUR: 0.3, CeilingEUR: 18}, Card: kernel.Task{ID: "t1", Kind: "agent", IssueNumber: 4},
 		Recommend: factoryd.Recommendation{Action: factoryd.ActClose, By: "the factory agent", Grounds: "the work is on main"}}
 	face := factoryd.FaceOf(c, f)
 	if face.Suggested != factoryd.ActClose || face.Story.View != "The agent's view: SQLite, one file is enough" {
@@ -792,7 +793,7 @@ func TestAFactoryPullRequestsMergeFaceClosesIt(t *testing.T) {
 	} {
 		c := factoryd.Case{Kind: factoryd.CaseMergeApproval, Facts: map[string]any{"approval": 4, "pr": 31, "head": "def456", "pr_open": true,
 			"checks": tc.checks, "factory": tc.factory}}
-		face := factoryd.FaceOf(c, factoryd.Facts{CaseFacts: factoryd.FactsOf(c), Card: factoryd.Task{ID: "t1", Kind: "agent", IssueNumber: 4, PRNumber: 31}})
+		face := factoryd.FaceOf(c, factoryd.Facts{CaseFacts: factoryd.FactsOf(c), Card: kernel.Task{ID: "t1", Kind: "agent", IssueNumber: 4, PRNumber: 31}})
 		if got := labels(face.Answers); face.Ask != tc.ask || !slices.Equal(got, tc.want) {
 			t.Errorf("factory %v, checks %s: %q %v, want %q %v", tc.factory, tc.checks, face.Ask, got, tc.ask, tc.want)
 		}
@@ -803,7 +804,7 @@ func TestAFactoryPullRequestsMergeFaceClosesIt(t *testing.T) {
 // own machinery. Grounds that fail leave the face, live and stored alike. Plain words stay.
 func TestAFaceShowsOnlyGroundsThatNameNoMachinery(t *testing.T) {
 	c := factoryd.Case{ID: 3, TaskID: "t1", Kind: factoryd.CaseGateStop, Status: factoryd.CaseAtHuman, Facts: map[string]any{"gate": "review"}}
-	card := factoryd.Task{ID: "t1", Kind: "agent", Status: "waiting-human", IssueNumber: 4}
+	card := kernel.Task{ID: "t1", Kind: "agent", Status: "waiting-human", IssueNumber: 4}
 	for grounds, want := range map[string]string{
 		"The deciding rung (factory-chat) chose successor.":                  "",
 		"Card t-e758758121d7 merged the fix.":                                "",
@@ -843,7 +844,7 @@ func TestAResourceRequestsWhyIsTheKindsOwnAndItsPurposeWhole(t *testing.T) {
 	} {
 		c := factoryd.Case{TaskID: "t1", Facts: map[string]any{"approval": 3, "approval_kind": factoryd.ApprovalResource, "server_type": "cx33",
 			"lease_minutes": 300, "reservation_eur": 0.072, "purpose": purpose}}
-		face := factoryd.FaceOf(c, factoryd.Facts{CaseFacts: factoryd.FactsOf(c), Card: factoryd.Task{ID: "t1", Kind: "agent"}})
+		face := factoryd.FaceOf(c, factoryd.Facts{CaseFacts: factoryd.FactsOf(c), Card: kernel.Task{ID: "t1", Kind: "agent"}})
 		if face.Why != "The card needs a server it may not rent without a human." || face.Story.Reason != reason {
 			t.Errorf("purpose %q: why %q, reason %q; want the kind's why line and the purpose whole", purpose, face.Why, face.Story.Reason)
 		}
@@ -1029,7 +1030,7 @@ func TestTheBudgetStopAnswersWithRoom(t *testing.T) {
 	} {
 		f := roomCard(factoryd.CaseBudgetFloor)
 		f.CeilingEUR = tc.ceiling
-		facts := factoryd.Facts{CaseFacts: f, Card: factoryd.Task{ID: "t1", Kind: "agent", IssueNumber: 5}}
+		facts := factoryd.Facts{CaseFacts: f, Card: kernel.Task{ID: "t1", Kind: "agent", IssueNumber: 5}}
 		face := factoryd.FaceOf(factoryd.Case{Kind: factoryd.CaseBudgetFloor}, facts)
 		if face.Ask != tc.ask {
 			t.Errorf("%s: ask %q, want %q", tc.name, face.Ask, tc.ask)
@@ -1063,7 +1064,7 @@ func TestRoomOpensAtTheProposal(t *testing.T) {
 	f.SessionCap, f.AgentTimeCapS, f.BudgetEUR, f.LeftEUR = 3, 60*60, 6, 2.4
 	detail := map[string]any{"preselected": map[string]any{"action": factoryd.ActExtend, "args": map[string]any{"sessions": 3.0, "money": false}},
 		"recommendation": "The flaky checkout needs three more sessions.", "recommended_by": "the factory agent"}
-	facts := factoryd.Facts{CaseFacts: f, Card: factoryd.Task{ID: "t1", Kind: "agent", IssueNumber: 5}, Recommend: factoryd.RecommendationOf(detail)}
+	facts := factoryd.Facts{CaseFacts: f, Card: kernel.Task{ID: "t1", Kind: "agent", IssueNumber: 5}, Recommend: factoryd.RecommendationOf(detail)}
 	face := factoryd.FaceOf(factoryd.Case{Kind: factoryd.CaseSessionCap}, facts)
 	if face.Suggested != factoryd.ActExtend || face.SuggestedBy != "the factory agent" || face.Answers[0].Label != "Give more room" {
 		t.Fatalf("face suggests %q by %q, first %q; want the room by the factory agent", face.Suggested, face.SuggestedBy, face.Answers[0].Label)
@@ -1091,18 +1092,18 @@ func TestRoomOpensAtTheProposal(t *testing.T) {
 // A done or closed card offers its thread alone, and a done plan its close
 // before it; a failed card keeps its brief and its colour for the retry.
 func TestMoreOfLeavesADoneCardOnlyItsThread(t *testing.T) {
-	actions := func(task factoryd.Task) []string {
+	actions := func(task kernel.Task) []string {
 		var out []string
 		for _, a := range factoryd.MoreOf(task, factoryd.Facts{}) {
 			out = append(out, a.Action)
 		}
 		return out
 	}
-	card := factoryd.Task{ID: "t", Kind: "agent", Track: policy.TrackDirect, Process: "spec", IssueNumber: 5}
+	card := kernel.Task{ID: "t", Kind: "agent", Track: policy.TrackDirect, Process: "spec", IssueNumber: 5}
 	plan := card
 	plan.Track = policy.TrackPlan
 	for _, c := range []struct {
-		task   factoryd.Task
+		task   kernel.Task
 		status string
 		want   []string
 	}{
@@ -1122,15 +1123,15 @@ func TestMoreOfLeavesADoneCardOnlyItsThread(t *testing.T) {
 // started lines; a card that has not started keeps its own.
 func TestMoreOfPicksTheHoldsVariantByWhetherTheCardStarted(t *testing.T) {
 	then := time.Now().Add(-time.Hour)
-	hold := &factoryd.CardHold{Reason: "wait", By: "sebastian"}
-	effects := func(task factoryd.Task) map[string]string {
+	hold := &kernel.CardHold{Reason: "wait", By: "sebastian"}
+	effects := func(task kernel.Task) map[string]string {
 		out := map[string]string{}
 		for _, a := range factoryd.MoreOf(task, factoryd.Facts{}) {
 			out[a.Action] = a.Effect
 		}
 		return out
 	}
-	base := factoryd.Task{ID: "t", Kind: "agent", Track: policy.TrackDirect, Process: "spec", IssueNumber: 5}
+	base := kernel.Task{ID: "t", Kind: "agent", Track: policy.TrackDirect, Process: "spec", IssueNumber: 5}
 	const (
 		holdStarted    = "The session stops now and keeps its work. The card waits in Queued until you release it, or until the card you name is merged or done."
 		releaseStarted = "The card goes on from its saved work, ahead of the cards that have not started."

@@ -28,20 +28,20 @@ import (
 )
 
 type fakeProjects struct {
-	rows []factoryd.Project
+	rows []kernel.Project
 }
 
 // Projects answers a fresh slice, as the store does: coderProjects
 // filters its answer in place.
-func (f *fakeProjects) Projects(context.Context) ([]factoryd.Project, error) {
+func (f *fakeProjects) Projects(context.Context) ([]kernel.Project, error) {
 	return slices.Clone(f.rows), nil
 }
 
 // projectRows are the factory's code (seed, coder), the demo app (factory,
 // registered), the infra repository (seed, agents none) and a row whose
 // file is gone.
-func projectRows() []factoryd.Project {
-	return []factoryd.Project{
+func projectRows() []kernel.Project {
+	return []kernel.Project{
 		{Name: "ai-software-factory-code", Repository: "sf/code", MergeRule: "human", Objects: "seed", Agents: "coder", File: true,
 			Process: "maintenance", Tracks: testProcesses()["maintenance"].Tracks,
 			Namespaces: []string{"factory"}, Tokens: policy.SeedTokens{Read: policy.SecretCIRegistrar, Actions: policy.SecretCIRegistrar, Merge: policy.SecretMerge}},
@@ -50,7 +50,7 @@ func projectRows() []factoryd.Project {
 		{Name: "demo-app", Repository: "demo-app/demo-app", MergeRule: "auto", Objects: "factory", Agents: "coder", File: true,
 			Process: "maintenance", Tracks: testProcesses()["maintenance"].Tracks,
 			Namespaces:   []string{"demo-staging", "demo-prod"},
-			Environments: []factoryd.Environment{{Namespace: "demo-staging", Path: "deploy/staging", Hostname: "demo-staging.aisoftwarefactory.world"}},
+			Environments: []kernel.Environment{{Namespace: "demo-staging", Path: "deploy/staging", Hostname: "demo-staging.aisoftwarefactory.world"}},
 			Quota:        policy.Quota{CPU: "2", Memory: "4Gi", Storage: "10Gi"}, ReadTokenHash: "h", GitToken: "secret-git-token", MergeToken: "secret-merge-token", GateToken: "secret-gate-token",
 			ChatToken: "secret-chat-token"},
 		{Name: "gone", PullToken: "secret-pull-token"},
@@ -132,22 +132,22 @@ func TestSettingsPage(t *testing.T) {
 func TestProjectsShowEachEnvironmentsDeployState(t *testing.T) {
 	r, _, g := newChatRig(t)
 	ck, _ := r.loggedIn(t)
-	factory := func(name string, minted bool, envs ...factoryd.Environment) factoryd.Project {
-		p := factoryd.Project{Name: name, Repository: name + "/" + name, MergeRule: "auto", Objects: policy.ObjectsFactory, Agents: "coder",
+	factory := func(name string, minted bool, envs ...kernel.Environment) kernel.Project {
+		p := kernel.Project{Name: name, Repository: name + "/" + name, MergeRule: "auto", Objects: policy.ObjectsFactory, Agents: "coder",
 			File: true, Environments: envs}
 		if minted {
 			p.GitToken = "g"
 		}
 		return p
 	}
-	r.projects.rows = []factoryd.Project{projectRows()[0],
-		factory("demo-app", true, factoryd.Environment{Namespace: "demo-staging", Path: "deploy/staging", Hostname: "demo-staging.aisoftwarefactory.world"},
-			factoryd.Environment{Namespace: "demo-prod", Path: "deploy/prod"}),
-		factory("broken", true, factoryd.Environment{Namespace: "broken-staging", Path: "deploy/staging"},
-			factoryd.Environment{Namespace: "broken-prod", Path: "deploy/prod"}, factoryd.Environment{Namespace: "broken-new", Path: "deploy/new"},
-			factoryd.Environment{Namespace: "broken-locked", Path: "deploy/locked"}, factoryd.Environment{Namespace: "broken-gone", Path: "deploy/gone"},
-			factoryd.Environment{Namespace: "broken-first", Path: "deploy/first"}),
-		factory("waiting", false, factoryd.Environment{Namespace: "waiting-staging", Path: "deploy/staging"}),
+	r.projects.rows = []kernel.Project{projectRows()[0],
+		factory("demo-app", true, kernel.Environment{Namespace: "demo-staging", Path: "deploy/staging", Hostname: "demo-staging.aisoftwarefactory.world"},
+			kernel.Environment{Namespace: "demo-prod", Path: "deploy/prod"}),
+		factory("broken", true, kernel.Environment{Namespace: "broken-staging", Path: "deploy/staging"},
+			kernel.Environment{Namespace: "broken-prod", Path: "deploy/prod"}, kernel.Environment{Namespace: "broken-new", Path: "deploy/new"},
+			kernel.Environment{Namespace: "broken-locked", Path: "deploy/locked"}, kernel.Environment{Namespace: "broken-gone", Path: "deploy/gone"},
+			kernel.Environment{Namespace: "broken-first", Path: "deploy/first"}),
+		factory("waiting", false, kernel.Environment{Namespace: "waiting-staging", Path: "deploy/staging"}),
 	}
 	type ready struct {
 		s   kube.FluxState
@@ -233,12 +233,12 @@ func TestProjectsShowEachEnvironmentsDeployState(t *testing.T) {
 func TestProjectsReadTheKustomizationsAtOnce(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
-	wide := factoryd.Project{Name: "wide", Repository: "wide/wide", MergeRule: "auto", Objects: policy.ObjectsFactory, Agents: "coder",
+	wide := kernel.Project{Name: "wide", Repository: "wide/wide", MergeRule: "auto", Objects: policy.ObjectsFactory, Agents: "coder",
 		File: true, GitToken: "g"}
 	for i := range fluxReads + 2 {
-		wide.Environments = append(wide.Environments, factoryd.Environment{Namespace: fmt.Sprintf("wide-%d", i), Path: "deploy/staging"})
+		wide.Environments = append(wide.Environments, kernel.Environment{Namespace: fmt.Sprintf("wide-%d", i), Path: "deploy/staging"})
 	}
-	r.projects.rows = []factoryd.Project{wide}
+	r.projects.rows = []kernel.Project{wide}
 	deadline, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	all := make(chan struct{})
@@ -484,7 +484,7 @@ func withInfra(t *testing.T, r *rig) *infraFake {
 	}))
 	t.Cleanup(srv.Close)
 	r.c.cfg.ForgejoURL = srv.URL
-	r.c.cfg.InfraRepo = factoryd.Repo{Owner: "sf", Name: "infra"}
+	r.c.cfg.InfraRepo = kernel.Repo{Owner: "sf", Name: "infra"}
 	r.c.cfg.InfraToken = "config-token"
 	return f
 }
@@ -695,8 +695,8 @@ func newStatusRig(t *testing.T) *statusRig {
 	r := newRig(t)
 	s := &statusRig{rig: r, infra: withInfra(t, r), force: &inForce{base: r.ledger}}
 	r.c.cfg.Policies = s.force
-	r.c.cfg.MainExists = func(_ context.Context, repo factoryd.Repo) (bool, error) {
-		if repo != (factoryd.Repo{Owner: "linkshort", Name: "linkshort"}) {
+	r.c.cfg.MainExists = func(_ context.Context, repo kernel.Repo) (bool, error) {
+		if repo != (kernel.Repo{Owner: "linkshort", Name: "linkshort"}) {
 			t.Errorf("MainExists(%v)", repo)
 		}
 		return s.main, s.mainErr
@@ -717,13 +717,13 @@ func newStatusRig(t *testing.T) *statusRig {
 // createProject writes.
 func (r *rig) filed(t *testing.T, number int64) {
 	t.Helper()
-	if _, err := r.events.Record(context.Background(), factoryd.Event{Repository: "linkshort/linkshort", Kind: factoryd.EventProjectFiled,
+	if _, err := r.events.Record(context.Background(), kernel.Event{Repository: "linkshort/linkshort", Kind: factoryd.EventProjectFiled,
 		Actor: "sebastian", Via: factoryd.ViaButton, Detail: map[string]any{"name": "linkshort", "pr": number}}); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func (s *statusRig) row(p factoryd.Project) {
+func (s *statusRig) row(p kernel.Project) {
 	s.projects.rows = append(projectRows(), p)
 }
 
@@ -743,7 +743,7 @@ var openPull = map[string]any{"number": 12, "state": "open", "merged": false, "h
 // the pull request, the version in force, the project row and main, the merge,
 // the registration's last error and ready_at.
 func TestStatusStepsFromSources(t *testing.T) {
-	minted := factoryd.Project{Name: "linkshort", Repository: "linkshort/linkshort", Objects: "factory", Agents: "coder", File: true, GitToken: "g"}
+	minted := kernel.Project{Name: "linkshort", Repository: "linkshort/linkshort", Objects: "factory", Agents: "coder", File: true, GitToken: "g"}
 	ready := minted
 	ready.ReadyAt = time.Date(2026, 10, 2, 9, 30, 0, 0, time.UTC)
 	for _, c := range []struct {
@@ -861,7 +861,7 @@ func TestStatusStopsPolling(t *testing.T) {
 		t.Fatalf("htmx's request got:\n%s", part)
 	}
 	s.force.load("linkshort")
-	s.row(factoryd.Project{Name: "linkshort", Repository: "linkshort/linkshort", File: true, GitToken: "g", ReadyAt: time.Now()})
+	s.row(kernel.Project{Name: "linkshort", Repository: "linkshort/linkshort", File: true, GitToken: "g", ReadyAt: time.Now()})
 	s.main = true
 	if body := s.status(t); strings.Contains(body, "hx-trigger") || strings.Contains(body, "hx-get") {
 		t.Fatalf("the final panel still polls:\n%s", body)
@@ -1158,7 +1158,7 @@ func TestMergeRetriesAfter405(t *testing.T) {
 // No render of the new project's panel asks for a password or offers a
 // registration: the reconcile registers; the old route is gone.
 func TestNewProjectPanelHasNoPassword(t *testing.T) {
-	minted := factoryd.Project{Name: "linkshort", Repository: "linkshort/linkshort", Objects: "factory", Agents: "coder", File: true, GitToken: "g"}
+	minted := kernel.Project{Name: "linkshort", Repository: "linkshort/linkshort", Objects: "factory", Agents: "coder", File: true, GitToken: "g"}
 	for _, setup := range []func(s *statusRig){
 		func(s *statusRig) {},
 		func(s *statusRig) { s.infra.set(openPull) },

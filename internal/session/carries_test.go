@@ -10,6 +10,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // carryAt is one record's event time.
@@ -52,7 +53,7 @@ func carryRecord(t *testing.T, evs ...harness.Event) []byte {
 func resumed(t *testing.T, outcome factoryd.SessionOutcome, trip, stop string, deadEnd bool, evs ...harness.Event) harness.BriefPush {
 	t.Helper()
 	w := newWorld(t)
-	w.task(factoryd.Task{ID: "t1", Status: "running", Objective: "carry on", Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
+	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "carry on", Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
 	w.store.Put("sessions/t1/s-parent.jsonl", carryRecord(t, evs...))
 	if _, err := w.run(factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small",
 		ParentSessionID: "s-parent", ParentStop: stop, ParentOutcome: outcome, ParentTrip: trip, ParentDeadEnd: deadEnd},
@@ -162,7 +163,7 @@ func TestTheWorkingStateCutsOnRuneBoundaries(t *testing.T) {
 // and a todo without a status shows its content alone.
 func TestTheWorkingStateNamesNoTimeWithoutTimesAndDropsNoStatus(t *testing.T) {
 	w := newWorld(t)
-	w.task(factoryd.Task{ID: "t1", Status: "running", Objective: "carry on", Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
+	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "carry on", Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
 	line, err := json.Marshal(carryTodo([2]string{"", "write it"}))
 	if err != nil {
 		t.Fatal(err)

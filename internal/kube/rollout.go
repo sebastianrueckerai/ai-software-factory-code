@@ -2,8 +2,8 @@ package kube
 
 import "time"
 
-// Rollout is one object's newest rollout as its status tells it: Flux
-// applied a change to it at Applied, and it settled at Settled, zero while
+// Rollout is one Object's newest rollout as its status tells it: Flux
+// Applied a change to it at Applied, and it settled at Settled, zero while
 // it still runs.
 type Rollout struct {
 	Kind, Namespace, Name string
@@ -16,7 +16,7 @@ type Rollout struct {
 	// Ready says a HelmRelease's Ready condition reads True for its
 	// generation.
 	Ready bool
-	// Deployments are the Deployments a Kustomization applied, as
+	// Deployments are the Deployments a Kustomization Applied, as
 	// namespace/name.
 	Deployments []string
 }

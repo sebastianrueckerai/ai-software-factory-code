@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -65,10 +66,10 @@ type PokeDelivery struct {
 
 // PokeStore is what the poke writer reads and writes.
 type PokeStore interface {
-	Task(ctx context.Context, id string) (Task, bool, error)
+	Task(ctx context.Context, id string) (kernel.Task, bool, error)
 	// PokeEvents are the poke events after the poke cursor, oldest first,
 	// at most limit.
-	PokeEvents(ctx context.Context, limit int) ([]Event, error)
+	PokeEvents(ctx context.Context, limit int) ([]kernel.Event, error)
 	EnsureInbox(ctx context.Context, repository, login string) (int64, error)
 	// PokeRecipients are a poke's recipients on repository: base plus every
 	// member whose explicit level row (needs-you or all) joins them.
@@ -131,13 +132,13 @@ func (p *Poker) Pass(ctx context.Context) error {
 		}
 		tree := p.Current().Tree
 		for _, e := range events {
-			var t Task
+			var t kernel.Task
 			if e.TaskID != "" {
 				if t, _, err = p.Store.Task(ctx, e.TaskID); err != nil {
 					return err
 				}
 			}
-			if e.Kind == EventPullRequestMerged && !Final(t.Status) && endsMerged(t, tree) {
+			if e.Kind == EventPullRequestMerged && !kernel.Final(t.Status) && endsMerged(t, tree) {
 				// Finish lands the card in merged after its cleanup: a pass
 				// reading the merge first finds it on its way there
 				t.Status = "merged"
@@ -155,7 +156,7 @@ func (p *Poker) Pass(ctx context.Context) error {
 				}
 				e.Detail["chain"], e.Detail["repair"], e.Detail["covered"] = state, float64(repair), covered
 			}
-			var parent Task
+			var parent kernel.Task
 			if HelperStep(t.Source) != "" && t.Parent != "" {
 				if parent, _, err = p.Store.Task(ctx, t.Parent); err != nil {
 					return err
@@ -178,7 +179,7 @@ func (p *Poker) Pass(ctx context.Context) error {
 
 // poke writes m into the inbox of each of logins behind a turn in flight
 // there and moves the cursor past event e.
-func (p *Poker) poke(ctx context.Context, e Event, logins []string, m ChatMessage, plan PokeDelivery) error {
+func (p *Poker) poke(ctx context.Context, e kernel.Event, logins []string, m ChatMessage, plan PokeDelivery) error {
 	if plan.On && len(logins) > 0 {
 		joined, err := p.Store.PokeRecipients(ctx, e.Repository, logins)
 		if err != nil {
@@ -264,12 +265,12 @@ func pokeTo(tree policy.Tree, repository string) []string {
 // runes. A helper
 // task's message names its step on parent, the card the step stands on:
 // its ask is the parent's, and says which step asks.
-func PokeOf(e Event, t, parent Task) (ChatMessage, bool) {
+func PokeOf(e kernel.Event, t, parent kernel.Task) (ChatMessage, bool) {
 	name, bare, step := inboxName(e, t), inboxNumber(e, t), ""
 	if s := HelperStep(t.Source); s != "" && parent.ID != "" {
 		name, bare = s+" of "+inboxName(e, parent), s+" of "+inboxNumber(e, parent)
 		if e.Kind == EventQuestionAsked {
-			name, step = inboxName(e, parent), capitalize(s)+" asks."
+			name, step = inboxName(e, parent), textutil.Capitalize(s)+" asks."
 		}
 	}
 	str := func(k string) string { s, _ := e.Detail[k].(string); return s }
@@ -323,7 +324,7 @@ func PokeOf(e Event, t, parent Task) (ChatMessage, bool) {
 			if e.Detail["case_kind"] == string(CaseMonitorFlag) {
 				return "The flag on " + card + " needs you no more"
 			}
-			return capitalize(card) + " needs you no more"
+			return textutil.Capitalize(card) + " needs you no more"
 		}
 		reason := ": " + strings.TrimSuffix(str("reason"), ".") + "."
 		m.Content = notice(noMore(name)+reason, notice(noMore(bare)+reason, noMore(name)+"."))
@@ -352,8 +353,8 @@ func PokeOf(e Event, t, parent Task) (ChatMessage, bool) {
 				// the gate's code word leads a machine's reason, not a human's line
 				reason = rest
 			}
-			m.Content = notice(capitalize(name)+" failed: "+strings.TrimSuffix(reason, ".")+".", capitalize(name)+" failed.")
-			if !t.Report() {
+			m.Content = notice(textutil.Capitalize(name)+" failed: "+strings.TrimSuffix(reason, ".")+".", textutil.Capitalize(name)+" failed.")
+			if !IsReport(t) {
 				// a helper's report is no work card: no retry files it again
 				m.Choices = []string{LabelOf(ActRetry), LabelOf(ActNote)}
 			}
@@ -375,7 +376,7 @@ func PokeOf(e Event, t, parent Task) (ChatMessage, bool) {
 			// a retry of the release card takes the hold over (takeOverEdges)
 			ended, fit = "failed", fmt.Sprintf("Retry #%d or release the hold.", num("release_issue"))
 		}
-		held := capitalize(name) + " stays on hold: its release card "
+		held := textutil.Capitalize(name) + " stays on hold: its release card "
 		m.Content = notice(held+str("release")+" "+ended+". "+fit, held+ended+". "+fit)
 	case EventChatBudgetSpent:
 		// the chat's own task is no card
@@ -455,7 +456,7 @@ func notice(line, short string) string {
 // stays on the card, which holds the rest.
 func askMessage(name, ask, why, suggested string) string {
 	head, tail := name+" needs you."+then(ask), then(suggested)
-	if full := head + then(capitalize(why)) + tail; utf8.RuneCountInString(full) <= messageMax {
+	if full := head + then(textutil.Capitalize(why)) + tail; utf8.RuneCountInString(full) <= messageMax {
 		return full
 	}
 	return head + tail
@@ -489,7 +490,7 @@ func suggestion(detail map[string]any, offers []AskOffer) string {
 		}
 		label = a.Label
 	}
-	return capitalize(r.By) + " suggests “" + label + "”."
+	return textutil.Capitalize(r.By) + " suggests “" + label + "”."
 }
 
 // offersOf are the answers an ask row stores under offers.
@@ -543,7 +544,7 @@ func RoutineDecider(routine string, n int, schedule string) string {
 // and the answer the inbox can press. A merge whose promises a human
 // judges first opens on the first one's page, as its card does, and
 // offers no press.
-func mergePoke(e Event, t Task) (ask, why, suggested string, choices []string) {
+func mergePoke(e kernel.Event, t kernel.Task) (ask, why, suggested string, choices []string) {
 	c := Case{TaskID: e.TaskID, Repository: e.Repository, Status: CaseAtHuman, Kind: CaseMergeApproval, Facts: e.Detail}
 	if open := factStrings(c, "open"); len(open) > 0 {
 		c = OnPromise(c, PromiseFact{ID: open[0], Kind: CriterionHuman})
@@ -563,14 +564,14 @@ func mergePoke(e Event, t Task) (ask, why, suggested string, choices []string) {
 
 // inboxName is how the inbox names e's card (CardName), "A card" for a
 // card with neither issue nor title.
-func inboxName(e Event, t Task) string {
+func inboxName(e kernel.Event, t kernel.Task) string {
 	return cmp.Or(CardName(t, e.IssueNumber), "A card")
 }
 
 // inboxNumber is inboxName without the card's title: its number alone,
 // the whole name for a card with none.
-func inboxNumber(e Event, t Task) string {
-	return cmp.Or(CardName(Task{IssueNumber: t.IssueNumber}, e.IssueNumber), inboxName(e, t))
+func inboxNumber(e kernel.Event, t kernel.Task) string {
+	return cmp.Or(CardName(kernel.Task{IssueNumber: t.IssueNumber}, e.IssueNumber), inboxName(e, t))
 }
 
 // nameTitleMax bounds the title a line names a card by, in runes.
@@ -580,7 +581,7 @@ const nameTitleMax = 70
 // title cut at a word to nameTitleMax runes; the title alone, quoted, for
 // a card with no issue; "" for neither. issue stands in for a card with
 // no issue of its own.
-func CardName(t Task, issue int64) string {
+func CardName(t kernel.Task, issue int64) string {
 	if t.IssueNumber != 0 {
 		issue = t.IssueNumber
 	}
@@ -598,7 +599,7 @@ func CardName(t Task, issue int64) string {
 
 // cardRef is how the agent's wake names e's card: its issue, else its
 // task id.
-func cardRef(e Event, t Task) string {
+func cardRef(e kernel.Event, t kernel.Task) string {
 	switch {
 	case t.IssueNumber != 0:
 		return fmt.Sprintf("#%d", t.IssueNumber)
@@ -623,7 +624,7 @@ func (s *messengerStore) ChainInform(ctx context.Context, repository string, pr 
 	return state, repair, covered[taskID] > 0, nil
 }
 
-func (s *messengerStore) PokeEvents(ctx context.Context, limit int) ([]Event, error) {
+func (s *messengerStore) PokeEvents(ctx context.Context, limit int) ([]kernel.Event, error) {
 	// the first read starts at the newest event: no history pokes
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO chat_poke_cursor (event_id) SELECT coalesce(max(id), 0) FROM events
 		ON CONFLICT DO NOTHING`); err != nil {

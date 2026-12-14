@@ -22,6 +22,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -128,8 +129,8 @@ func newU4Env(t *testing.T) *stepEnv {
 	_, port, _ := net.SplitHostPort(worker.Listener.Addr().String())
 	e.kube.Put("/api/v1/namespaces/"+stepNs+"/pods/"+stepPod, `{"status":{"phase":"Running","podIP":"127.0.0.1"}}`)
 	e.runner = e.stepRunner(t, port)
-	e.task(factoryd.Task{ID: "t1411", Kind: "agent", Repository: "sf/app", IssueNumber: 1411, Status: "running", Track: policy.TrackDirect, CreatedAt: e.start})
-	e.task(factoryd.Task{ID: "t1412", Kind: "agent", Repository: "sf/app", IssueNumber: 1412, Status: "done", Track: policy.TrackDirect, CreatedAt: e.start})
+	e.task(kernel.Task{ID: "t1411", Kind: "agent", Repository: "sf/app", IssueNumber: 1411, Status: "running", Track: policy.TrackDirect, CreatedAt: e.start})
+	e.task(kernel.Task{ID: "t1412", Kind: "agent", Repository: "sf/app", IssueNumber: 1412, Status: "done", Track: policy.TrackDirect, CreatedAt: e.start})
 	if err := e.pg.PutLiveSession(t.Context(), factoryd.LiveSession{TaskID: cardID, SessionID: "s1", Namespace: stepNs, Pod: stepPod, MessageToken: stepToken}); err != nil {
 		t.Fatal(err)
 	}

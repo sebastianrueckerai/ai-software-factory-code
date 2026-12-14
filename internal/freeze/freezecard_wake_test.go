@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // wakes is how many class_woken rows the events table holds.
@@ -122,7 +123,7 @@ func TestARowOfNoRepositoryStopsNoOtherAndAPastResetCountsFromZero(t *testing.T)
 
 	r2 := newRig(t, "sf/acme")
 	start := stamp(r2.base.Add(-time.Hour))
-	create(t, r2.s, factoryd.Task{ID: "bad", Kind: "human", Status: "waiting-human", Source: factoryd.SourceFreezeCard, Repository: "noslash", IssueNumber: 1,
+	create(t, r2.s, kernel.Task{ID: "bad", Kind: "human", Status: "waiting-human", Source: factoryd.SourceFreezeCard, Repository: "noslash", IssueNumber: 1,
 		Objective: "Model calls of the big class froze at the provider's limit\n\nClass: big\n\nThe class resets at " + stamp(r2.base.Add(5*time.Hour)) +
 			" (in 5h 00m). 1 card of the class waits.\nThe freeze started at " + start + ".\n"})
 	if err := r2.pass(); err == nil || !strings.Contains(err.Error(), "repository") {

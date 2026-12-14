@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
@@ -16,7 +17,7 @@ func TestThePlatformEndingWorkFilesOneCardAndKeepsItsFace(t *testing.T) {
 	w := newWorld(t)
 	w.repo()
 	issue := w.fj.AddIssue(demoRepo, "sebastian", "the work", "work")
-	w.task("t-hit", "running", func(c *factoryd.Task) { c.IssueNumber = issue.Number })
+	w.task("t-hit", "running", func(c *kernel.Task) { c.IssueNumber = issue.Number })
 	now := time.Now().UTC().Truncate(time.Second)
 	die := func(n int, ago time.Duration) {
 		d := kube.PodDeath{Kind: "session", TaskID: "t-hit", SessionID: fmt.Sprintf("s%d", n),
@@ -25,8 +26,8 @@ func TestThePlatformEndingWorkFilesOneCardAndKeepsItsFace(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	card := &factoryd.PlatformCard{Store: w.pg, Forgejo: w.f, Repo: factoryd.Repo{Owner: "sf", Name: codeProject}, Kube: w.kube, Now: func() time.Time { return now }}
-	cards := func() []factoryd.Task {
+	card := &factoryd.PlatformCard{Store: w.pg, Forgejo: w.f, Repo: kernel.Repo{Owner: "sf", Name: codeProject}, Kube: w.kube, Now: func() time.Time { return now }}
+	cards := func() []kernel.Task {
 		got, err := w.pg.PlatformCards(t.Context())
 		if err != nil {
 			t.Fatal(err)

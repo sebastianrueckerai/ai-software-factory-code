@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -45,17 +46,17 @@ func alertsReady(r *alertRig) {
 // alertsFluxRig is the alert rig with demo-app's environments:
 // deploy/staging applied once and now failing, deploy/prod never written
 // by a green build; and that project as FluxPass takes it.
-func alertsFluxRig(t *testing.T) (*alertRig, factoryd.Project) {
+func alertsFluxRig(t *testing.T) (*alertRig, kernel.Project) {
 	t.Helper()
 	r := newAlertRig(t, "alerts")
 	alertsBroken(r)
 	alertsFlux(r, "demo-prod", "False", "kustomization path not found: stat /tmp/kustomization-103304189/deploy/prod: no such file or directory", "")
-	return r, factoryd.Project{Name: "demo-app", Environments: []factoryd.Environment{{Namespace: "demo-staging", Path: "deploy/staging"},
+	return r, kernel.Project{Name: "demo-app", Environments: []kernel.Environment{{Namespace: "demo-staging", Path: "deploy/staging"},
 		{Namespace: "demo-prod", Path: "deploy/prod"}}}
 }
 
 // alertsPass runs in's FluxPass on p at offset after alertsT0.
-func alertsPass(in *factoryd.AlertIntake, p factoryd.Project, offset time.Duration) {
+func alertsPass(in *factoryd.AlertIntake, p kernel.Project, offset time.Duration) {
 	in.FluxPass(context.Background(), p, alertsT0.Add(offset))
 }
 
@@ -235,7 +236,7 @@ func TestRunnerPodsThatDoNotStartFileOneHumanCardPerCause(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cards := map[string]factoryd.Task{}
+	cards := map[string]kernel.Task{}
 	for _, row := range alertsRows(r) {
 		cards[row.Fingerprint] = alertsTask(r, row.TaskID)
 	}

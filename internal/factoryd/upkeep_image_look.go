@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -80,7 +81,7 @@ func (r *upkeep) ImageLookHandler(v Visioner) http.HandlerFunc {
 			http.Error(w, "no task "+in.TaskID, http.StatusNotFound)
 			return
 		}
-		if Final(t.Status) {
+		if kernel.Final(t.Status) {
 			http.Error(w, "task "+in.TaskID+" is "+t.Status, http.StatusConflict)
 			return
 		}
@@ -134,8 +135,8 @@ func (r *upkeep) ImageLookHandler(v Visioner) http.HandlerFunc {
 // cardImage is the image ref names among those attached to task t's issue
 // and its comments, then its parent card's: by uuid when ref holds one,
 // else by name, with or without its extension.
-func (r *upkeep) cardImage(ctx context.Context, t Task, ref string) (string, []byte, error) {
-	repo, err := SplitRepo(t.Repository)
+func (r *upkeep) cardImage(ctx context.Context, t kernel.Task, ref string) (string, []byte, error) {
+	repo, err := kernel.SplitRepo(t.Repository)
 	if err != nil {
 		return ref, nil, err
 	}
@@ -230,7 +231,7 @@ func imageNames(images []IssueAsset) string {
 // the pod's worker reads at route (POST /image, POST /file), refused with
 // tooLarge past max bytes: the worker's refusal is its sentence with its
 // status.
-func (r *upkeep) workspaceFile(ctx context.Context, t Task, route, p string, max int, tooLarge string) ([]byte, error) {
+func (r *upkeep) workspaceFile(ctx context.Context, t kernel.Task, route, p string, max int, tooLarge string) ([]byte, error) {
 	live, ok, err := r.store.LiveSession(ctx, t.ID)
 	if err != nil {
 		return nil, err
@@ -312,13 +313,13 @@ type ownedAsset struct {
 // comments, the answers the workflow's screening passed, whose text the
 // brief quotes. A class without a vision model describes none, and an
 // issue Forgejo does not list adds none.
-func (r *upkeep) issueImages(ctx context.Context, t Task, doc policy.Document, comments []int64) []harness.IssueImage {
+func (r *upkeep) issueImages(ctx context.Context, t kernel.Task, doc policy.Document, comments []int64) []harness.IssueImage {
 	alias := r.visionAlias(t, doc)
-	repo, err := SplitRepo(t.Repository)
+	repo, err := kernel.SplitRepo(t.Repository)
 	if alias == "" || err != nil {
 		return nil
 	}
-	var parent Task
+	var parent kernel.Task
 	if t.Parent != "" {
 		if p, ok, err := r.store.Task(ctx, t.Parent); err == nil && ok && p.Repository == t.Repository && p.IssueNumber != t.IssueNumber {
 			parent = p
@@ -327,7 +328,7 @@ func (r *upkeep) issueImages(ctx context.Context, t Task, doc policy.Document, c
 	rctx, cancel := context.WithTimeout(ctx, fileReadTimeout)
 	defer cancel()
 	var assets []ownedAsset
-	for _, c := range []Task{t, parent} {
+	for _, c := range []kernel.Task{t, parent} {
 		if c.IssueNumber == 0 {
 			continue
 		}
@@ -345,7 +346,7 @@ func (r *upkeep) issueImages(ctx context.Context, t Task, doc policy.Document, c
 
 // visionAlias is the vision model of card t's class in doc, "" when it
 // names none or factoryd has no vision door.
-func (r *upkeep) visionAlias(t Task, doc policy.Document) string {
+func (r *upkeep) visionAlias(t kernel.Task, doc policy.Document) string {
 	if r.Vision == nil {
 		return ""
 	}
@@ -353,7 +354,7 @@ func (r *upkeep) visionAlias(t Task, doc policy.Document) string {
 }
 
 // commentAssets are the attachments of the comments ids on card t's issue.
-func (r *upkeep) commentAssets(ctx context.Context, t Task, repo Repo, ids []int64) []ownedAsset {
+func (r *upkeep) commentAssets(ctx context.Context, t kernel.Task, repo kernel.Repo, ids []int64) []ownedAsset {
 	if len(ids) == 0 || t.IssueNumber == 0 {
 		return nil
 	}
@@ -378,7 +379,7 @@ func (r *upkeep) commentAssets(ctx context.Context, t Task, repo Repo, ids []int
 // them on card t's account, the first maxBriefImages, and one line for the
 // rest. screening is a look the screening takes, which judges the images
 // with the text they belong to (look).
-func (r *upkeep) lookAt(ctx context.Context, t Task, alias string, assets []ownedAsset, screening bool) []harness.IssueImage {
+func (r *upkeep) lookAt(ctx context.Context, t kernel.Task, alias string, assets []ownedAsset, screening bool) []harness.IssueImage {
 	var images []ownedAsset
 	for _, a := range assets {
 		if slices.Contains(imageExts, strings.ToLower(path.Ext(a.Name))) && !slices.ContainsFunc(images, func(o ownedAsset) bool { return o.UUID == a.UUID }) {
@@ -405,7 +406,7 @@ func (r *upkeep) lookAt(ctx context.Context, t Task, alias string, assets []owne
 // no description stands for lookAgainAfter. On a card a screening judged,
 // an image no screening saw (attached after it, or its look failed) is not
 // looked at outside a screening.
-func (r *upkeep) look(ctx context.Context, t Task, alias string, a ownedAsset, screening bool) imageLook {
+func (r *upkeep) look(ctx context.Context, t kernel.Task, alias string, a ownedAsset, screening bool) imageLook {
 	v, _, _ := r.lookFlight.Do(fmt.Sprintf("%s/%s/%t", a.card, a.UUID, screening), func() (any, error) {
 		looks, judged, err := r.imageLooks(ctx, a.card)
 		l := looks[a.UUID]
@@ -474,7 +475,7 @@ func (r *upkeep) imageLooks(ctx context.Context, taskID string) (map[string]imag
 // describeImage is the vision model's description of card t's image a by
 // alias, the look a session's analyze_image takes with issueImageAsk, or
 // why there is none.
-func (r *upkeep) describeImage(ctx context.Context, t Task, alias string, a IssueAsset) (text, missing string) {
+func (r *upkeep) describeImage(ctx context.Context, t kernel.Task, alias string, a IssueAsset) (text, missing string) {
 	const tooLarge = "it is larger than 8 MiB"
 	if a.Size > policy.MaxLookBytes {
 		return "", tooLarge

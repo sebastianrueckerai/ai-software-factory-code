@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -60,7 +61,7 @@ func TestAHoldRoutineHoldsWhileItsCardIsOpen(t *testing.T) {
 func TestAHeldRunNamesTheUnitsTheLoopStillTries(t *testing.T) {
 	w := newWorld(t, bumpAsHuman(t), nil)
 	ctx := t.Context()
-	bump := factoryd.Task{ID: "t-bump", Kind: "agent", Status: "closed", Repository: "sf/" + codeProject,
+	bump := kernel.Task{ID: "t-bump", Kind: "agent", Status: "closed", Repository: "sf/" + codeProject,
 		Source: factoryd.SourceBump, Track: policy.TrackDirect, FinishedAt: &at, Objective: "Move go to 1.26.11"}
 	if err := w.pg.CreateTask(ctx, bump); err != nil {
 		t.Fatal(err)

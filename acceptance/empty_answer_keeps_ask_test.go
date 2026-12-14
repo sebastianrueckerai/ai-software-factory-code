@@ -23,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/console"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	factorygateway "github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -301,7 +302,7 @@ func newParkRig(t *testing.T) *parkRig {
 		ChatTokens:       store,
 		Notes:            store,
 		Operator:         &factoryd.OperatorModel{GatewayURL: op.URL, Token: "gw-token"},
-		ChatToken:        func(p factoryd.Project) string { return forgejo.Access(p).Chat },
+		ChatToken:        func(p kernel.Project) string { return forgejo.Access(p).Chat },
 		Writers: func(ctx context.Context) (string, map[string][]string, error) {
 			ps, err := store.Projects(ctx)
 			if err != nil {
@@ -372,7 +373,7 @@ func (r *parkRig) loadPolicy(t *testing.T, commit string, tree policy.Tree) poli
 // answer.
 func (r *parkRig) seedWaitingCard(t *testing.T, id string, issue int64) {
 	t.Helper()
-	if err := r.store.CreateTask(context.Background(), factoryd.Task{ID: id, Kind: "agent", Track: policy.TrackDirect,
+	if err := r.store.CreateTask(context.Background(), kernel.Task{ID: id, Kind: "agent", Track: policy.TrackDirect,
 		Source: "webhook", Repository: parkRepo, IssueNumber: issue, Status: "waiting-human", BudgetEUR: 5}); err != nil {
 		t.Fatal(err)
 	}
@@ -391,7 +392,7 @@ func (r *parkRig) seedAgentTimeCapAsk(t *testing.T, taskID string, issue, commen
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := factoryd.CaseFromAsk(card, factoryd.Event{Kind: factoryd.EventQuestionAsked, Detail: ask}, "")
+	c, err := factoryd.CaseFromAsk(card, kernel.Event{Kind: factoryd.EventQuestionAsked, Detail: ask}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -402,7 +403,7 @@ func (r *parkRig) seedAgentTimeCapAsk(t *testing.T, taskID string, issue, commen
 		t.Fatal(err)
 	}
 	ask["case_id"] = c.ID
-	if _, err := r.store.Record(ctx, factoryd.Event{Repository: parkRepo, TaskID: taskID, IssueNumber: issue,
+	if _, err := r.store.Record(ctx, kernel.Event{Repository: parkRepo, TaskID: taskID, IssueNumber: issue,
 		Kind: factoryd.EventQuestionAsked, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: ask}); err != nil {
 		t.Fatalf("record %s's agent-time cap ask: %v", taskID, err)
 	}
@@ -714,7 +715,7 @@ func TestTheChatsGrantResolvesTheCapAsk(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var answered *factoryd.Event
+	var answered *kernel.Event
 	for i := range rows {
 		if rows[i].Kind == factoryd.EventQuestionAnswered {
 			answered = &rows[i]

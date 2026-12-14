@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // No ask wakes the agent: the Waker reads none of a factory card's, a month
@@ -28,7 +29,7 @@ func TestNoAskWakesTheAgent(t *testing.T) {
 		{"ask": "3 rolls failed since the last one merged. Retry the roll?", "source": factoryd.SourceRollFailed, "held": true},
 		{"ask": "Use a replica?", "comment": 27247},
 	} {
-		if _, err := r.s.Record(t.Context(), factoryd.Event{Repository: "sf/wake", TaskID: "t-ask", Kind: factoryd.EventQuestionAsked, Via: factoryd.ViaFactoryd, Detail: detail}); err != nil {
+		if _, err := r.s.Record(t.Context(), kernel.Event{Repository: "sf/wake", TaskID: "t-ask", Kind: factoryd.EventQuestionAsked, Via: factoryd.ViaFactoryd, Detail: detail}); err != nil {
 			t.Fatal(err)
 		}
 		r.drain(t)

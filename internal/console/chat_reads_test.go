@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -55,12 +56,12 @@ func newReadsRig(t *testing.T) (*rig, *chatGateway) {
 			k.BudgetEUR, k.SpentEUR, k.Usage.Attempts = 5, 1.23, 1
 		}
 	}
-	for _, k := range []factoryd.Task{
+	for _, k := range []kernel.Task{
 		{ID: "t-p", Status: "done", Track: policy.TrackPlan, Process: "spec", IssueNumber: 20, Objective: "Build the link shortener."},
 		{ID: "t-d", Status: "done", IssueNumber: 19, Objective: "Add the schema."},
 		{ID: "t-c1", Status: "running", Gate: factoryd.GateSession, Track: policy.TrackDirect, Process: "maintenance", IssueNumber: 21,
 			Source: factoryd.SourcePlan, Parent: "t-p", PlanKey: "api", BudgetEUR: 2, SpentEUR: 0.5,
-			Usage: factoryd.TaskUsage{Attempts: 3, ExtraAttempts: 1}, Objective: "Build the API."},
+			Usage: kernel.TaskUsage{Attempts: 3, ExtraAttempts: 1}, Objective: "Build the API."},
 		{ID: "t-c2", Status: "waiting-deps", Track: policy.TrackDirect, Process: "maintenance", IssueNumber: 22,
 			Source: factoryd.SourcePlan, Parent: "t-p", PlanKey: "web", BudgetEUR: 2, Objective: "Build the web UI."},
 	} {
@@ -106,7 +107,7 @@ func refused(t *testing.T, r *rig, name string, in toolInput) (int, string) {
 	tool, _ := r.c.chatTool(name)
 	v, _ := r.c.inForce(req.Context())
 	_, _, err := runWriteOn(tool, &turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: factoryd.ViaChat},
-		p: factoryd.Project{Name: "ai-software-factory-code", Repository: "sf/code"}, cfg: v.Document.ChatOf(v.Projects["ai-software-factory-code"])}, in)
+		p: kernel.Project{Name: "ai-software-factory-code", Repository: "sf/code"}, cfg: v.Document.ChatOf(v.Projects["ai-software-factory-code"])}, in)
 	var no *refusal
 	if !errors.As(err, &no) {
 		t.Fatalf("%s %+v = %v, want a refusal", name, in, err)
@@ -126,7 +127,7 @@ func TestChatPlanRead(t *testing.T) {
 	equal(t, "the refusal's status", status, http.StatusConflict)
 	// the successor that carries a plan card's key reads its plan's
 	r.tasks.mu.Lock()
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-s1", Kind: "agent", Repository: "sf/code", Status: "running",
+	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-s1", Kind: "agent", Repository: "sf/code", Status: "running",
 		Track: policy.TrackDirect, Process: "maintenance", IssueNumber: 25, Source: factoryd.SourceSuccessor, Parent: "t-p", PlanKey: "api",
 		Objective: "Build the API, carried on."}})
 	r.tasks.mu.Unlock()
@@ -208,7 +209,7 @@ func TestChatPlanReadReadsEachKeysCard(t *testing.T) {
 		}
 	}
 	succ := factoryd.SuccessorID("t-c1")
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: succ, Kind: "agent", Repository: "sf/code", Status: "done",
+	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: succ, Kind: "agent", Repository: "sf/code", Status: "done",
 		Track: policy.TrackDirect, Process: "maintenance", IssueNumber: 25, Source: factoryd.SourceSuccessor, Parent: "t-p", PlanKey: "api",
 		BudgetEUR: 2, SpentEUR: 0.75, Objective: "Build the API, carried on."}})
 	r.tasks.mu.Unlock()
@@ -325,7 +326,7 @@ func TestChatCardInFull(t *testing.T) {
 func TestChatCardReadsItsComments(t *testing.T) {
 	r, g := newReadsRig(t)
 	r.tasks.mu.Lock()
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-x", Kind: "agent", Status: "closed", Repository: "sf/code",
+	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-x", Kind: "agent", Status: "closed", Repository: "sf/code",
 		IssueNumber: 42, BudgetEUR: 2, Objective: "Drop the old images.", ClosingReason: "closed in Forgejo by sebastian: Not needed: the image went with #2440."}})
 	r.tasks.mu.Unlock()
 	at := time.Date(2026, 12, 2, 18, 5, 0, 0, time.UTC)
@@ -397,7 +398,7 @@ func TestChatCardNamesWhatItLeadsTo(t *testing.T) {
 		"/api/v1/repos/sf/code/issues/8": {"title": "Draft", "state": "open", "pull_request": map[string]any{"merged": false}},
 		"/api/v1/repos/sf/code/issues/7": {"title": "A plain issue", "state": "open"}}
 	r.tasks.mu.Lock()
-	for _, k := range []factoryd.Task{
+	for _, k := range []kernel.Task{
 		{ID: "t-old", Status: "closed", IssueNumber: 30, Source: factoryd.SourcePlan, Parent: "t-p", PlanKey: "old", Objective: "Old work."},
 		{ID: "t-near", Status: "waiting-human", IssueNumber: 32, Source: factoryd.SourcePlan, Parent: "t-p", PlanKey: "near", Objective: "Not about #300."},
 		{ID: "t-new", Status: "waiting-human", IssueNumber: 31, Source: factoryd.SourcePlan, Parent: "t-p", PlanKey: "new", Objective: "New.\n\nStarts from the work of #30 (old), on this card's branch."},
@@ -444,9 +445,9 @@ func TestChatCardNamesWhatItLeadsTo(t *testing.T) {
 func TestChatCardReadsAGroupRevertsCap(t *testing.T) {
 	r, g := newReadsRig(t)
 	r.tasks.mu.Lock()
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-gr", Kind: "agent", Repository: "sf/code", Status: "waiting-human",
+	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-gr", Kind: "agent", Repository: "sf/code", Status: "waiting-human",
 		Track: policy.TrackDirect, Process: "maintenance", IssueNumber: 23, Source: factoryd.SourceGroupRevert, BudgetEUR: 2,
-		Usage: factoryd.TaskUsage{Attempts: 2}, Objective: "Revert plan #20: 2 merges, newest first"},
+		Usage: kernel.TaskUsage{Attempts: 2}, Objective: "Revert plan #20: 2 merges, newest first"},
 		Escalation: "the session cap is reached: every finding sent to the agent so far goes to a human\nlast: the checks failed"})
 	r.tasks.mu.Unlock()
 	if got := reads(t, r, g, "card", `{"task_id":"t-gr"}`)[0]; !strings.Contains(got, "\nsessions: 2 of 2\nat its session cap: 2 of 2 sessions used, 0 granted\n") {
@@ -471,7 +472,7 @@ func TestChatPRRead(t *testing.T) {
 	status, _ := refused(t, r, "pr", toolInput{TaskID: "t-m"})
 	equal(t, "the refusal's status", status, http.StatusConflict)
 	r.tasks.mu.Lock()
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-big", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 30, PRNumber: 32}})
+	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-big", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 30, PRNumber: 32}})
 	r.tasks.mu.Unlock()
 	big := "pull request #32 of card #30\nchecks: none\nreview: none\naudit: none"
 	for page := 1; page <= filesPages; page++ {
@@ -566,7 +567,7 @@ func TestChatAskDigestsTheOtherReads(t *testing.T) {
 	cfg := v.Document.ChatOf(v.Projects["ai-software-factory-code"])
 	cfg.DocRepo = "sf/docs"
 	out, _, err := runWriteOn(tool, &turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: factoryd.ViaChat},
-		p: factoryd.Project{Name: "ai-software-factory-code", Repository: "sf/code"}, cfg: cfg,
+		p: kernel.Project{Name: "ai-software-factory-code", Repository: "sf/code"}, cfg: cfg,
 		task: factoryd.ChatTaskID("ai-software-factory-code", time.Time{}, time.Now())}, toolInput{Path: "docs/plans/cache.md", Ask: "what is the store?"})
 	if err != nil || out != "docs/plans/cache.md: digest 3" {
 		t.Fatalf("the asked read_doc = %q, %v", out, err)

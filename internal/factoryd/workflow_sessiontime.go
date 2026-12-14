@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
@@ -96,7 +97,7 @@ func SessionTimeOf(events []harness.Event, classOf func(command string) string) 
 
 // Event is the session's time row on task's card in repository's issue,
 // the session ended at ended.
-func (f SessionTimeFact) Event(task, repository string, issue int64, ended time.Time) Event {
+func (f SessionTimeFact) Event(task, repository string, issue int64, ended time.Time) kernel.Event {
 	classes := map[string]any{}
 	for name, c := range f.Classes {
 		row := map[string]any{"ms": c.Total.Milliseconds(), "count": c.Count}
@@ -118,7 +119,7 @@ func (f SessionTimeFact) Event(task, repository string, issue int64, ended time.
 	if f.Longest != nil {
 		detail["longest"] = map[string]any{"class": f.Longest.Class, "ms": f.Longest.Took.Milliseconds(), "command": f.Longest.Command}
 	}
-	return Event{Repository: repository, TaskID: task, IssueNumber: issue, Kind: EventSessionTime,
+	return kernel.Event{Repository: repository, TaskID: task, IssueNumber: issue, Kind: EventSessionTime,
 		Actor: FactoryDecider, Via: ViaFactoryd, At: ended, Detail: detail,
 		IdentityKey: IdentityKey(EventSessionTime, f.Session, fmt.Sprintf("%d", f.Attempt))}
 }

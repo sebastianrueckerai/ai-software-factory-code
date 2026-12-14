@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -35,9 +36,9 @@ func newU5Board(t *testing.T, change func(*policy.ProjectConfig)) *boardBoard {
 func (b *boardBoard) ago(d time.Duration) time.Time { return b.base.Add(-d) }
 
 // boardCard files an agent card of sf/app with budget 5, m minutes into the day before base.
-func (b *boardBoard) boardCard(id string, issue int64, status, gate string, m int, change func(*factoryd.Task)) {
+func (b *boardBoard) boardCard(id string, issue int64, status, gate string, m int, change func(*kernel.Task)) {
 	b.t.Helper()
-	t := factoryd.Task{ID: id, Kind: "agent", Repository: "sf/app", IssueNumber: issue, Status: status, Gate: gate, BudgetEUR: 5,
+	t := kernel.Task{ID: id, Kind: "agent", Repository: "sf/app", IssueNumber: issue, Status: status, Gate: gate, BudgetEUR: 5,
 		CreatedAt: b.base.Add(-24*time.Hour + time.Duration(m)*time.Minute)}
 	if change != nil {
 		change(&t)
@@ -46,8 +47,8 @@ func (b *boardBoard) boardCard(id string, issue int64, status, gate string, m in
 }
 
 // boardChild makes a card plan t1344's card under key.
-func boardChild(key string) func(*factoryd.Task) {
-	return func(t *factoryd.Task) { t.Source, t.Parent, t.PlanKey = factoryd.SourcePlan, "t1344", key }
+func boardChild(key string) func(*kernel.Task) {
+	return func(t *kernel.Task) { t.Source, t.Parent, t.PlanKey = factoryd.SourcePlan, "t1344", key }
 }
 
 // boardPlan files plan card t1344 named name, with revision plan.
@@ -62,7 +63,7 @@ func (b *boardBoard) boardPlan(name string, plan any) {
 // boardPlanCard files done plan card id of the issue named name, m minutes into the day before base.
 func (b *boardBoard) boardPlanCard(id string, issue int64, name string, m int) {
 	b.t.Helper()
-	b.boardCard(id, issue, "done", "", m, func(t *factoryd.Task) { t.Track = policy.TrackPlan })
+	b.boardCard(id, issue, "done", "", m, func(t *kernel.Task) { t.Track = policy.TrackPlan })
 	if err := b.pg.SetPlanName(b.t.Context(), id, name); err != nil {
 		b.t.Fatal(err)
 	}
@@ -71,7 +72,7 @@ func (b *boardBoard) boardPlanCard(id string, issue int64, name string, m int) {
 // boardMoved records card id's move to status and gate ago before base.
 func (b *boardBoard) boardMoved(id, status, gate string, ago time.Duration) {
 	b.t.Helper()
-	if _, err := b.pg.Record(b.t.Context(), factoryd.Event{At: b.ago(ago), Repository: "sf/app", TaskID: id, Kind: factoryd.EventTaskStatus,
+	if _, err := b.pg.Record(b.t.Context(), kernel.Event{At: b.ago(ago), Repository: "sf/app", TaskID: id, Kind: factoryd.EventTaskStatus,
 		Actor: factoryd.FactoryDecider, Detail: map[string]any{"status": status, "gate": gate}}); err != nil {
 		b.t.Fatal(err)
 	}

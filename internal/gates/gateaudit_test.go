@@ -15,6 +15,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -205,7 +206,7 @@ func (p g6pricer) Price(context.Context, string) (policy.Price, error) { return 
 
 func TestG6AuditTheCardCannotPayForIsOneFinding(t *testing.T) {
 	r := g6AuditRig(t, g6parts(4))
-	r.card(func(t *factoryd.Task) { t.BudgetEUR = 0.30 })
+	r.card(func(t *kernel.Task) { t.BudgetEUR = 0.30 })
 	r.cfg.Prices = g6pricer{policy.Price{In: 1e-9, Out: 1e-5}}
 	r.build()
 	res := g6Audit(t, r)

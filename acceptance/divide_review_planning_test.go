@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // TestDivideConquerReviewCoverage proves panel 9: the model reviews that answered not reviewed.
@@ -88,7 +89,7 @@ func TestDivideConquerPlanning(t *testing.T) {
 		filing("t-plan-1", 2, factoryd.ReplanPerson, 0, "", 1, accDay(2))
 		filing("t-plan-1", 2, factoryd.ReplanPerson, 93, "k3", 1, accDay(2))
 		filing("t-plan-1", 2, factoryd.ReplanPerson, 91, "k1", 1, accDay(2))
-		accRecord(t, s, factoryd.Event{Repository: "sf/code", TaskID: "t-plan-1", IssueNumber: 81, Kind: factoryd.EventPlanReplanned,
+		accRecord(t, s, kernel.Event{Repository: "sf/code", TaskID: "t-plan-1", IssueNumber: 81, Kind: factoryd.EventPlanReplanned,
 			Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: map[string]any{"revision": 3, "origin": "", "round": 7}},
 			accDay(3).Add(8*time.Hour))
 		filing("t-plan-1", 3, factoryd.ReplanCut, 0, "", 2, accDay(3).Add(9*time.Hour))
@@ -109,7 +110,7 @@ func TestDivideConquerPlanning(t *testing.T) {
 		// canonical replacement arrives on day 20, after the window
 		plan("t-plan-3", 83)
 		filing("t-plan-3", 1, "", 98, "u1", 0, accDay(4))
-		accRecord(t, s, factoryd.Event{Repository: "sf/code", TaskID: "t-plan-3", IssueNumber: 83, Kind: factoryd.EventPlanReplanned,
+		accRecord(t, s, kernel.Event{Repository: "sf/code", TaskID: "t-plan-3", IssueNumber: 83, Kind: factoryd.EventPlanReplanned,
 			Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: map[string]any{"revision": 1, "origin": "legacy"}}, accDay(6))
 		accClosed(t, s, "t-plan-3", "sf/code", accDay(8))
 		filing("t-plan-3", 1, factoryd.ReplanCut, 0, "", 4, accDay(20))
@@ -251,7 +252,7 @@ func TestDivideConquerMetricsCompatibility(t *testing.T) {
 	s, _ := divideStore(t)
 	done := func(id, repository string, issue int64, at time.Time) {
 		t.Helper()
-		if err := s.CreateTask(t.Context(), factoryd.Task{ID: id, Status: "done", Objective: "the divide panels' fixture",
+		if err := s.CreateTask(t.Context(), kernel.Task{ID: id, Status: "done", Objective: "the divide panels' fixture",
 			Repository: repository, Kind: "agent", Source: "api", Track: "direct", BudgetEUR: 5, IssueNumber: issue,
 			CreatedAt: at.Add(-time.Hour), FinishedAt: &at}); err != nil {
 			t.Fatal(err)

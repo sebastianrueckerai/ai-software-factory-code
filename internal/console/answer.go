@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
@@ -489,7 +490,7 @@ func (t *turn) escalate(in toolInput) (string, error) {
 // ask about it: one of k's own, its helpers' among them, or one of a human
 // card the chat filed about k. It names the card that asks and its
 // question as the page shows them.
-func (t *turn) asksAlready(k factoryd.Task) error {
+func (t *turn) asksAlready(k kernel.Task) error {
 	ctx := t.r.Context()
 	unread := func(err error) error {
 		log.Printf("console: the asks about %s: %v", k.ID, err)

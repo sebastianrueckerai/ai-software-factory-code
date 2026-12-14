@@ -181,7 +181,7 @@ func (r *ladder) HandUpRung2(ctx context.Context, taskID string, caseID int64, f
 // label, any answer where it offers none, every other case an action the
 // human may take. It answers the recommendation as the case takes it: a
 // choice's value.
-func (r *ladder) rungTwoRecommends(ctx context.Context, t Task, c Case, rec string) (string, error) {
+func (r *ladder) rungTwoRecommends(ctx context.Context, t kernel.Task, c Case, rec string) (string, error) {
 	if ChoiceKind(c.Kind) {
 		ask, _ := r.CaseAsk(ctx, c)
 		offers := AskOffers(ask.Detail)

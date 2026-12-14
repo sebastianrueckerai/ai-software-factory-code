@@ -5,6 +5,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // A released cache volume is swept at the session's end: the volumes of
@@ -13,7 +14,7 @@ import (
 // cache.
 func TestAReleasedCacheVolumeIsSweptAtTheSessionsEnd(t *testing.T) {
 	w := newWorld(t)
-	w.task(factoryd.Task{ID: "t1", Status: "running", Objective: "add a README line",
+	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "add a README line",
 		Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
 	pv := func(name, class, phase string) string {
 		w.kube.Put("/api/v1/persistentvolumes/"+name,

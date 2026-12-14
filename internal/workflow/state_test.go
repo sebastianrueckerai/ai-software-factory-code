@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 func cardStatus(t *testing.T, g *workflowWorld) string {
@@ -36,7 +37,7 @@ func TestSetStateMovesTheRow(t *testing.T) {
 // A card whose end is stored refuses any further move: the move fails the
 // activity terminally and the row keeps its end.
 func TestSetStateRefusesAFinishingCard(t *testing.T) {
-	g := newCardWorld(t, func(task *factoryd.Task) { task.Status = "done" })
+	g := newCardWorld(t, func(task *kernel.Task) { task.Status = "done" })
 	env := g.actEnv()
 	if _, err := env.ExecuteActivity(factoryd.ActivitySetState, cardID, "in-review"); err == nil {
 		t.Fatal("SetState on a finished card answered nil, want a terminal refusal")

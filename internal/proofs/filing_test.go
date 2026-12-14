@@ -9,6 +9,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -60,7 +61,7 @@ func filingValid() []factoryd.FiledProof {
 func (r *rig) filingSeed() {
 	r.t.Helper()
 	ctx := context.Background()
-	if err := r.pg.CreateTask(ctx, factoryd.Task{ID: r.plan(), Kind: "agent", Track: policy.TrackPlan, Status: "running", Repository: r.repo}); err != nil {
+	if err := r.pg.CreateTask(ctx, kernel.Task{ID: r.plan(), Kind: "agent", Track: policy.TrackPlan, Status: "running", Repository: r.repo}); err != nil {
 		r.t.Fatal(err)
 	}
 	b, err := json.Marshal(filingPlan())
@@ -83,7 +84,7 @@ func (r *rig) prover() string { return "t-prove-" + r.task }
 
 func (r *rig) filingTask(id, status string) {
 	r.t.Helper()
-	if err := r.pg.CreateTask(context.Background(), factoryd.Task{ID: id, Kind: "agent", Track: policy.TrackDirect, Status: status, Repository: r.repo,
+	if err := r.pg.CreateTask(context.Background(), kernel.Task{ID: id, Kind: "agent", Track: policy.TrackDirect, Status: status, Repository: r.repo,
 		Source: factoryd.SourceProver, Parent: r.plan(), Process: "maintenance", Objective: "size the doors", SHA: proverSHA, RequiredCapabilities: []string{policy.ClassProver}, BudgetEUR: 2}); err != nil {
 		r.t.Fatal(err)
 	}
@@ -205,13 +206,13 @@ func (r *rig) filedRows() map[string]factoryd.PlanProof {
 }
 
 // filings are the plan's proofs_filed events, the first filing first.
-func (r *rig) filings() []factoryd.Event {
+func (r *rig) filings() []kernel.Event {
 	r.t.Helper()
 	events, err := r.pg.TaskEventsOfKind(context.Background(), r.plan(), factoryd.EventProofsFiled, 100)
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	out := make([]factoryd.Event, len(events))
+	out := make([]kernel.Event, len(events))
 	for _, e := range events {
 		out[int(e.Detail["filing"].(float64))-1] = e
 	}

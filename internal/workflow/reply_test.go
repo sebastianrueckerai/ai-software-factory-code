@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // A human's comment at a card stopped on its session cap, its agent-time cap
@@ -13,13 +14,13 @@ import (
 // an answer through the case buys room, so a comment never spends past a cap.
 func TestAReplyAtACapStartsNoSession(t *testing.T) {
 	for name, tc := range map[string]struct {
-		usage   factoryd.TaskUsage
+		usage   kernel.TaskUsage
 		funding string
 		asked   string
 	}{
-		"session cap":    {factoryd.TaskUsage{Attempts: 3, AgentTime: time.Minute}, "", factoryd.CapReachedLadder},
-		"agent-time cap": {factoryd.TaskUsage{Attempts: 1, AgentTime: 20 * time.Minute}, "", factoryd.TimeCapReachedLadder},
-		"budget floor":   {factoryd.TaskUsage{Attempts: 1, AgentTime: time.Minute}, factoryd.BudgetRefused + ": raise the budget", factoryd.BudgetRefused},
+		"session cap":    {kernel.TaskUsage{Attempts: 3, AgentTime: time.Minute}, "", factoryd.CapReachedLadder},
+		"agent-time cap": {kernel.TaskUsage{Attempts: 1, AgentTime: 20 * time.Minute}, "", factoryd.TimeCapReachedLadder},
+		"budget floor":   {kernel.TaskUsage{Attempts: 1, AgentTime: time.Minute}, factoryd.BudgetRefused + ": raise the budget", factoryd.BudgetRefused},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newRig(t, func(h *rig) {

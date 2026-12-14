@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -184,7 +185,7 @@ func (r *rig) seedProver(p factoryd.Plan, status, caps string, rows ...factoryd.
 	r.t.Helper()
 	ctx := context.Background()
 	issue := r.fj.AddIssue(r.repo, "sebastian", "size the doors", "the plan")
-	if err := r.pg.CreateTask(ctx, factoryd.Task{ID: plan1, Kind: "agent", Track: policy.TrackPlan, Status: status, Repository: r.repo, Objective: "size the doors",
+	if err := r.pg.CreateTask(ctx, kernel.Task{ID: plan1, Kind: "agent", Track: policy.TrackPlan, Status: status, Repository: r.repo, Objective: "size the doors",
 		IssueNumber: issue.Number, Source: "webhook", RequiredCapabilities: []string{caps}}); err != nil {
 		r.t.Fatal(err)
 	}
@@ -205,7 +206,7 @@ func (r *rig) seedProver(p factoryd.Plan, status, caps string, rows ...factoryd.
 // proverCard creates plan1's card key with status.
 func (r *rig) proverCard(key, status string) {
 	r.t.Helper()
-	if err := r.pg.CreateTask(context.Background(), factoryd.Task{ID: "c-" + key, Status: status, Repository: r.repo, Kind: "agent", Source: factoryd.SourcePlan,
+	if err := r.pg.CreateTask(context.Background(), kernel.Task{ID: "c-" + key, Status: status, Repository: r.repo, Kind: "agent", Source: factoryd.SourcePlan,
 		Parent: plan1, PlanKey: key, Track: policy.TrackDirect}); err != nil {
 		r.t.Fatal(err)
 	}
@@ -215,7 +216,7 @@ func (r *rig) proverCard(key, status string) {
 func (r *rig) newProver(summary string) {
 	r.t.Helper()
 	ctx := context.Background()
-	if err := r.pg.CreateTask(ctx, factoryd.Task{ID: proverTaskID, Status: "running", Objective: "size the doors", Repository: r.repo, SHA: "m0", Parent: plan1,
+	if err := r.pg.CreateTask(ctx, kernel.Task{ID: proverTaskID, Status: "running", Objective: "size the doors", Repository: r.repo, SHA: "m0", Parent: plan1,
 		Process: "maintenance", Source: factoryd.SourceProver, Track: policy.TrackDirect, Kind: "agent", RequiredCapabilities: []string{policy.ClassProver}, BudgetEUR: 2}); err != nil {
 		r.t.Fatal(err)
 	}

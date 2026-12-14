@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -468,7 +469,7 @@ func TestAWakeOnAProjectWithoutAChatTokenIsRefused(t *testing.T) {
 func TestAnApprovalTheAgentDecidedIsTheFactorysOwn(t *testing.T) {
 	inWake := func(t *testing.T, r *rig) actor {
 		t.Helper()
-		s, err := r.c.wakeSession(factoryd.Project{Name: "ai-software-factory-code", Repository: "sf/code"}, "sebastian")
+		s, err := r.c.wakeSession(kernel.Project{Name: "ai-software-factory-code", Repository: "sf/code"}, "sebastian")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -490,7 +491,7 @@ func TestAnApprovalTheAgentDecidedIsTheFactorysOwn(t *testing.T) {
 	}
 	approved := func(t *testing.T, r *rig, decider string) {
 		t.Helper()
-		var rows []factoryd.Event
+		var rows []kernel.Event
 		for _, e := range r.events.all() {
 			if e.Kind == factoryd.EventMergeApproved {
 				rows = append(rows, e)
@@ -702,7 +703,7 @@ func TestWakeApproveMergeAfterAHumanApprovedAnswers409(t *testing.T) {
 			t.Fatalf("the human's approval: %v", err)
 		}
 		// the store's answer on a card whose merge request a human approved
-		r.c.cfg.AttachAnalysis = func(_ context.Context, taskID, _, _ string, _ factoryd.Event) error {
+		r.c.cfg.AttachAnalysis = func(_ context.Context, taskID, _, _ string, _ kernel.Event) error {
 			if q := r.approvals.get(4); q.TaskID == taskID && q.Status == "approved" {
 				return &factoryd.AskSettledError{Word: "approved", By: q.DecidedBy}
 			}
@@ -737,7 +738,7 @@ func TestTheAgentsFilingInAHumansTurnIsTheChatBots(t *testing.T) {
 			if !slices.Contains(r.fg.calls, "POST /api/v1/repos/sf/code/issues Bearer "+c.bearer) {
 				t.Fatalf("calls %q: want the issue filed with %s", r.fg.calls, c.bearer)
 			}
-			var filed []factoryd.Event
+			var filed []kernel.Event
 			for _, e := range r.events.all() {
 				if e.Kind == factoryd.EventCardFiled {
 					filed = append(filed, e)
@@ -756,7 +757,7 @@ func TestTheAgentsFilingInAHumansTurnIsTheChatBots(t *testing.T) {
 func TestAWakesFilingIsTheWokenMembers(t *testing.T) {
 	file := func(t *testing.T, r *rig) (int64, error) {
 		t.Helper()
-		s, err := r.c.wakeSession(factoryd.Project{Name: "ai-software-factory-code", Repository: "sf/code"}, "sebastian")
+		s, err := r.c.wakeSession(kernel.Project{Name: "ai-software-factory-code", Repository: "sf/code"}, "sebastian")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -772,7 +773,7 @@ func TestAWakesFilingIsTheWokenMembers(t *testing.T) {
 		if !slices.Contains(r.fg.calls, "POST /api/v1/repos/sf/code/issues Bearer chat-token") {
 			t.Fatalf("calls %q: want the issue filed with the chat token", r.fg.calls)
 		}
-		var filed []factoryd.Event
+		var filed []kernel.Event
 		for _, e := range r.events.all() {
 			if e.Kind == factoryd.EventCardFiled {
 				filed = append(filed, e)

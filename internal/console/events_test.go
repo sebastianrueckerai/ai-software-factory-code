@@ -24,6 +24,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -34,14 +35,14 @@ import (
 // instead of passing silently.
 type fakeEvents struct {
 	mu   sync.Mutex
-	rows []factoryd.Event
+	rows []kernel.Event
 	next int64
 	bus  *factoryd.EventBus
 	// fail, when set, is every Record's answer
 	fail error
 }
 
-func (f *fakeEvents) Record(_ context.Context, e factoryd.Event) (int64, error) {
+func (f *fakeEvents) Record(_ context.Context, e kernel.Event) (int64, error) {
 	if e.Repository == "" || e.Kind == "" {
 		return 0, fmt.Errorf("event: repository and kind are required")
 	}
@@ -83,10 +84,10 @@ func (f *fakeEvents) FiledPR(_ context.Context, name string) (int64, bool, error
 	return 0, false, nil
 }
 
-func (f *fakeEvents) ProjectEvents(_ context.Context, repository string, after int64, limit int) ([]factoryd.Event, error) {
+func (f *fakeEvents) ProjectEvents(_ context.Context, repository string, after int64, limit int) ([]kernel.Event, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	var out []factoryd.Event
+	var out []kernel.Event
 	for i := len(f.rows) - 1; i >= 0; i-- {
 		e := f.rows[i]
 		if e.Repository == repository && e.ID > after {
@@ -99,10 +100,10 @@ func (f *fakeEvents) ProjectEvents(_ context.Context, repository string, after i
 	return out, nil
 }
 
-func (f *fakeEvents) TaskEvents(_ context.Context, id string, limit int) ([]factoryd.Event, error) {
+func (f *fakeEvents) TaskEvents(_ context.Context, id string, limit int) ([]kernel.Event, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	var out []factoryd.Event
+	var out []kernel.Event
 	for i := len(f.rows) - 1; i >= 0 && len(out) < limit; i-- {
 		if f.rows[i].TaskID == id {
 			out = append(out, f.rows[i])
@@ -111,10 +112,10 @@ func (f *fakeEvents) TaskEvents(_ context.Context, id string, limit int) ([]fact
 	return out, nil
 }
 
-func (f *fakeEvents) TaskEventsOfKind(_ context.Context, id, kind string, limit int) ([]factoryd.Event, error) {
+func (f *fakeEvents) TaskEventsOfKind(_ context.Context, id, kind string, limit int) ([]kernel.Event, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	var out []factoryd.Event
+	var out []kernel.Event
 	for i := len(f.rows) - 1; i >= 0 && len(out) < limit; i-- {
 		if f.rows[i].TaskID == id && f.rows[i].Kind == kind {
 			out = append(out, f.rows[i])
@@ -123,8 +124,8 @@ func (f *fakeEvents) TaskEventsOfKind(_ context.Context, id, kind string, limit 
 	return out, nil
 }
 
-func (f *fakeEvents) TaskEventsFor(ctx context.Context, ids []string, limit int) (map[string][]factoryd.Event, error) {
-	out := map[string][]factoryd.Event{}
+func (f *fakeEvents) TaskEventsFor(ctx context.Context, ids []string, limit int) (map[string][]kernel.Event, error) {
+	out := map[string][]kernel.Event{}
 	for _, id := range ids {
 		evs, err := f.TaskEvents(ctx, id, limit)
 		if err != nil {
@@ -135,14 +136,14 @@ func (f *fakeEvents) TaskEventsFor(ctx context.Context, ids []string, limit int)
 	return out, nil
 }
 
-func (f *fakeEvents) NewestTaskEvents(_ context.Context, tasks []string) (map[string]factoryd.Event, error) {
+func (f *fakeEvents) NewestTaskEvents(_ context.Context, tasks []string) (map[string]kernel.Event, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	set := map[string]bool{}
 	for _, t := range tasks {
 		set[t] = true
 	}
-	out := map[string]factoryd.Event{}
+	out := map[string]kernel.Event{}
 	for i := len(f.rows) - 1; i >= 0; i-- {
 		e := f.rows[i]
 		if e.TaskID != "" && set[e.TaskID] {
@@ -191,10 +192,10 @@ func (f *fakeEvents) count() int {
 	return len(f.rows)
 }
 
-func (f *fakeEvents) all() []factoryd.Event {
+func (f *fakeEvents) all() []kernel.Event {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return append([]factoryd.Event(nil), f.rows...)
+	return append([]kernel.Event(nil), f.rows...)
 }
 
 func newRigWithEvents(t *testing.T) (*rig, *fakeEvents) {
@@ -233,7 +234,7 @@ func boardAction(name, path, kind, repo, taskID string, detail map[string]any, s
 // linkshort at revision 2, waiting for its approver.
 func planRig(r *rig) {
 	withLinkshort(r)
-	r.tasks.tasks = []factoryd.BoardTask{{Task: factoryd.Task{ID: "t-plan", Kind: "agent", Status: "waiting-human", Track: policy.TrackPlan,
+	r.tasks.tasks = []factoryd.BoardTask{{Task: kernel.Task{ID: "t-plan", Kind: "agent", Status: "waiting-human", Track: policy.TrackPlan,
 		Process: "spec", Objective: "Link shortener", Repository: "linkshort/linkshort", IssueNumber: 1}}}
 	r.tasks.plans = map[string][]factoryd.PlanRevision{"t-plan": {planRevision("t-plan", 1, "sha-1"), planRevision("t-plan", 2, "sha-2")}}
 	r.approvals.rows = append(r.approvals.rows, factoryd.ApprovalRequest{ID: 20, Kind: factoryd.ApprovalPlan, TaskID: "t-plan",
@@ -241,21 +242,21 @@ func planRig(r *rig) {
 }
 
 func queuedCard(r *rig) {
-	r.tasks.set("", factoryd.Task{ID: "t-m", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "maintenance",
+	r.tasks.set("", kernel.Task{ID: "t-m", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "maintenance",
 		Repository: "sf/code", IssueNumber: 5})
 }
 
 func escalatedCard(r *rig) {
-	r.tasks.set("the agent asks: use a replica?", factoryd.Task{ID: "t-e", Kind: "agent", Status: "waiting-human",
+	r.tasks.set("the agent asks: use a replica?", kernel.Task{ID: "t-e", Kind: "agent", Status: "waiting-human",
 		Repository: "sf/code", IssueNumber: 13})
 }
 
 func failedPlanCard(r *rig) {
 	withLinkshort(r)
-	child := factoryd.Task{ID: "t-c2", Kind: "agent", Status: "failed", Track: policy.TrackDirect, Process: "spec",
+	child := kernel.Task{ID: "t-c2", Kind: "agent", Status: "failed", Track: policy.TrackDirect, Process: "spec",
 		Repository: "linkshort/linkshort", IssueNumber: 2, Source: factoryd.SourcePlan, Parent: "t-plan", PlanKey: "k2"}
 	r.tasks.tasks = []factoryd.BoardTask{
-		{Task: factoryd.Task{ID: "t-plan", Kind: "agent", Status: "done", Track: policy.TrackPlan, Process: "spec",
+		{Task: kernel.Task{ID: "t-plan", Kind: "agent", Status: "done", Track: policy.TrackPlan, Process: "spec",
 			Objective: "Link shortener", Repository: "linkshort/linkshort", IssueNumber: 1}},
 		{Task: child},
 	}
@@ -424,8 +425,8 @@ func TestAnswerEventNamesTheCommentItPosted(t *testing.T) {
 func TestProjectFeedAnswers200JSONForWriter(t *testing.T) {
 	r, ev := newRigWithEvents(t)
 	ck, _ := r.loggedIn(t)
-	ev.Record(context.Background(), factoryd.Event{Repository: "sf/code", Kind: factoryd.EventCardFiled, Actor: "alice", Via: factoryd.ViaButton})
-	ev.Record(context.Background(), factoryd.Event{Repository: "sf/code", Kind: factoryd.EventCardRetried, Actor: "bob", Via: factoryd.ViaButton})
+	ev.Record(context.Background(), kernel.Event{Repository: "sf/code", Kind: factoryd.EventCardFiled, Actor: "alice", Via: factoryd.ViaButton})
+	ev.Record(context.Background(), kernel.Event{Repository: "sf/code", Kind: factoryd.EventCardRetried, Actor: "bob", Via: factoryd.ViaButton})
 	rec := r.do(httptest.NewRequest(http.MethodGet, "/projects/ai-software-factory-code/events?limit=50", nil), ck)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /projects/.../events = %d: %s", rec.Code, rec.Body)
@@ -464,7 +465,7 @@ func TestProjectFeedLimitAndAfter(t *testing.T) {
 	ck, _ := r.loggedIn(t)
 	var ids []int64
 	for i := range 5 {
-		id, err := ev.Record(context.Background(), factoryd.Event{Repository: "sf/code", Kind: factoryd.EventCardFiled, Actor: "alice",
+		id, err := ev.Record(context.Background(), kernel.Event{Repository: "sf/code", Kind: factoryd.EventCardFiled, Actor: "alice",
 			Via: factoryd.ViaButton, Detail: map[string]any{"i": i}})
 		if err != nil {
 			t.Fatalf("Record %d: %v", i, err)
@@ -648,7 +649,7 @@ func TestStreamFollowsReadOnly(t *testing.T) {
 	r.c.cfg.HTTP = &http.Client{Transport: forgejo}
 	ctx := context.Background()
 	row := func(kind string, detail map[string]any) {
-		r.events.Record(ctx, factoryd.Event{Repository: "sf/code", TaskID: "t-c", IssueNumber: 5, Kind: kind, Actor: "alice", Via: factoryd.ViaButton, At: at, Detail: detail})
+		r.events.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: "t-c", IssueNumber: 5, Kind: kind, Actor: "alice", Via: factoryd.ViaButton, At: at, Detail: detail})
 	}
 	row(factoryd.EventCardRetried, nil)
 	row(factoryd.EventCardRetried, nil)
@@ -657,7 +658,7 @@ func TestStreamFollowsReadOnly(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("bob, who reads the code project = %d, want 200", resp.StatusCode)
 	}
-	r.events.bus.Publish(factoryd.Event{Repository: "sf/code", TaskID: "t-c", Kind: factoryd.EventSessionStep, Actor: factoryd.FactoryDecider,
+	r.events.bus.Publish(kernel.Event{Repository: "sf/code", TaskID: "t-c", Kind: factoryd.EventSessionStep, Actor: factoryd.FactoryDecider,
 		Via: factoryd.ViaFactoryd, At: at, Detail: map[string]any{"session": "s-1", "step": harness.Event{Kind: harness.EventThinking, Detail: map[string]any{"text": "the agent's reasoning"}}}})
 	row(factoryd.EventCardSteered, map[string]any{"text": "a writer's steer"})
 	for got := skipPings(t, br); !slices.Equal(got, []string{"event: board", "data:"}); got = skipPings(t, br) {
@@ -711,7 +712,7 @@ func TestStreamStopsRowsToAFormerWriter(t *testing.T) {
 				pings++
 			}
 		}
-		r.events.Record(context.Background(), factoryd.Event{Repository: "demo/demo", TaskID: "t-x", Kind: factoryd.EventCardSteered, Actor: "alice",
+		r.events.Record(context.Background(), kernel.Event{Repository: "demo/demo", TaskID: "t-x", Kind: factoryd.EventCardSteered, Actor: "alice",
 			Via: factoryd.ViaButton, At: at, Detail: map[string]any{"text": "a writer's steer"}})
 		for pings := 0; pings < 2; {
 			switch got := nextMessage(t, br); {
@@ -732,12 +733,12 @@ func TestStreamSendsAWriterNoBoardAfterEvents(t *testing.T) {
 	countersWait, heartbeat = 10*time.Millisecond, time.Hour
 	t.Cleanup(func() { countersWait, heartbeat = wait, beat })
 	r := newRig(t)
-	running := factoryd.Task{ID: "t-run", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 11, Objective: "fix the cache",
+	running := kernel.Task{ID: "t-run", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 11, Objective: "fix the cache",
 		CreatedAt: time.Now().Add(-5 * time.Minute)}
 	r.tasks.set("", running)
 	_, br := streamOf(t, r, "")
 	moved := func() {
-		r.events.Record(context.Background(), factoryd.Event{Repository: "sf/code", TaskID: "t-run", Kind: factoryd.EventCardRetried, Actor: "alice", Via: factoryd.ViaButton, At: at})
+		r.events.Record(context.Background(), kernel.Event{Repository: "sf/code", TaskID: "t-run", Kind: factoryd.EventCardRetried, Actor: "alice", Via: factoryd.ViaButton, At: at})
 	}
 	moved()
 	for _, want := range []string{"id: 1", "event: counters"} {
@@ -749,7 +750,7 @@ func TestStreamSendsAWriterNoBoardAfterEvents(t *testing.T) {
 	r.tasks.set("", running)
 	moved()
 	time.Sleep(200 * time.Millisecond)
-	r.events.bus.Publish(factoryd.Event{Repository: "sf/code", TaskID: "t-run", Kind: factoryd.EventSessionStep, Actor: factoryd.FactoryDecider,
+	r.events.bus.Publish(kernel.Event{Repository: "sf/code", TaskID: "t-run", Kind: factoryd.EventSessionStep, Actor: factoryd.FactoryDecider,
 		Via: factoryd.ViaFactoryd, At: at, Detail: map[string]any{"session": "s-1", "step": harness.Event{Kind: harness.EventThinking, Detail: map[string]any{"text": "the sentinel"}}}})
 	for range 5 {
 		got := nextMessage(t, br)
@@ -770,11 +771,11 @@ func TestStreamHeartbeatReadsTheBoard(t *testing.T) {
 	countersWait, heartbeat = 10*time.Millisecond, 300*time.Millisecond
 	t.Cleanup(func() { countersWait, heartbeat = wait, beat })
 	r := newRig(t)
-	running := factoryd.Task{ID: "t-run", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 11, Objective: "fix the cache",
+	running := kernel.Task{ID: "t-run", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 11, Objective: "fix the cache",
 		CreatedAt: time.Now().Add(-5 * time.Minute)}
 	r.tasks.set("", running)
 	_, br := streamOf(t, r, "")
-	r.events.bus.Publish(factoryd.Event{Repository: "sf/code", TaskID: "t-run", Kind: factoryd.EventSessionStep, Actor: factoryd.FactoryDecider,
+	r.events.bus.Publish(kernel.Event{Repository: "sf/code", TaskID: "t-run", Kind: factoryd.EventSessionStep, Actor: factoryd.FactoryDecider,
 		Via: factoryd.ViaFactoryd, At: at, Detail: map[string]any{"session": "s-1", "step": harness.Event{Kind: harness.EventThinking, Detail: map[string]any{"text": "Reading."}}}})
 	if got := nextMessage(t, br); len(got) != 2 || got[0] != "event: event" {
 		t.Fatalf("first %q, want the session's step", got)
@@ -801,10 +802,10 @@ func TestStreamHeartbeatReadsTheBoard(t *testing.T) {
 func TestStreamCarriesARecordedEvent(t *testing.T) {
 	r := newRig(t)
 	ctx := context.Background()
-	r.events.Record(ctx, factoryd.Event{Repository: "sf/code", TaskID: "t-old", Kind: factoryd.EventCardFiled, Actor: "alice", Via: factoryd.ViaButton, At: at})
+	r.events.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: "t-old", Kind: factoryd.EventCardFiled, Actor: "alice", Via: factoryd.ViaButton, At: at})
 	_, br := streamOf(t, r, "")
-	r.events.Record(ctx, factoryd.Event{Repository: "demo-app/demo-app", TaskID: "t-d", Kind: factoryd.EventCardRetried, Actor: "alice", Via: factoryd.ViaButton, At: at})
-	r.events.Record(ctx, factoryd.Event{Repository: "sf/code", TaskID: "t-x", IssueNumber: 4, Kind: factoryd.EventCardRetried, Actor: "alice",
+	r.events.Record(ctx, kernel.Event{Repository: "demo-app/demo-app", TaskID: "t-d", Kind: factoryd.EventCardRetried, Actor: "alice", Via: factoryd.ViaButton, At: at})
+	r.events.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: "t-x", IssueNumber: 4, Kind: factoryd.EventCardRetried, Actor: "alice",
 		Via: factoryd.ViaButton, At: at, Detail: map[string]any{"replacement": 9}})
 	want := []string{"id: 3", "event: event",
 		`data: {"id":3,"at":"2026-10-11T09:30:00Z","repository":"sf/code","task_id":"t-x","issue_number":4,"kind":"card_retried","actor":"alice","via":"button","detail":{"replacement":9}}`}
@@ -819,7 +820,7 @@ func TestStreamReplaysAfterLastEventID(t *testing.T) {
 	r := newRig(t)
 	ctx := context.Background()
 	for _, task := range []string{"t-1", "t-2", "t-3"} {
-		r.events.Record(ctx, factoryd.Event{Repository: "sf/code", TaskID: task, Kind: factoryd.EventCardRetried, Actor: "alice", Via: factoryd.ViaButton, At: at})
+		r.events.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: task, Kind: factoryd.EventCardRetried, Actor: "alice", Via: factoryd.ViaButton, At: at})
 	}
 	_, br := streamOf(t, r, "1")
 	row := func(id int, task string) []string {
@@ -832,7 +833,7 @@ func TestStreamReplaysAfterLastEventID(t *testing.T) {
 		}
 	}
 	r.events.bus.Publish(r.events.all()[2])
-	r.events.Record(ctx, factoryd.Event{Repository: "sf/code", TaskID: "t-4", Kind: factoryd.EventCardRetried, Actor: "alice", Via: factoryd.ViaButton, At: at})
+	r.events.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: "t-4", Kind: factoryd.EventCardRetried, Actor: "alice", Via: factoryd.ViaButton, At: at})
 	if got, want := nextMessage(t, br), row(4, "t-4"); !slices.Equal(got, want) {
 		t.Fatalf("live after the replay %q, want %q", got, want)
 	}
@@ -845,14 +846,14 @@ func TestStreamKeepsOutOfOrderLiveEvents(t *testing.T) {
 	r := newRig(t)
 	ctx := context.Background()
 	for range 10 {
-		r.events.Record(ctx, factoryd.Event{Repository: "sf/code", TaskID: "t-x", Kind: factoryd.EventCardRetried, Actor: "alice", Via: factoryd.ViaButton, At: at})
+		r.events.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: "t-x", Kind: factoryd.EventCardRetried, Actor: "alice", Via: factoryd.ViaButton, At: at})
 	}
 	_, br := streamOf(t, r, "9")
 	if got := nextMessage(t, br); len(got) == 0 || got[0] != "id: 10" {
 		t.Fatalf("replayed %q, want id 10", got)
 	}
 	for _, id := range []int64{12, 11, 10, 13} {
-		r.events.bus.Publish(factoryd.Event{ID: id, Repository: "sf/code", TaskID: "t-x", Kind: factoryd.EventCardRetried, Actor: "alice", Via: factoryd.ViaButton, At: at})
+		r.events.bus.Publish(kernel.Event{ID: id, Repository: "sf/code", TaskID: "t-x", Kind: factoryd.EventCardRetried, Actor: "alice", Via: factoryd.ViaButton, At: at})
 	}
 	for _, want := range []string{"id: 12", "id: 11", "id: 13"} {
 		if got := nextMessage(t, br); len(got) == 0 || got[0] != want {
@@ -869,7 +870,7 @@ func TestStreamKeepsOutOfOrderLiveEvents(t *testing.T) {
 // keeps it, its numbers JSON numbers.
 func TestStreamSendsALiveOnlyEvent(t *testing.T) {
 	r := newRig(t)
-	r.events.Record(context.Background(), factoryd.Event{Repository: "sf/code", TaskID: "t-x", Kind: factoryd.EventCardRetried, Actor: "alice", Via: factoryd.ViaButton, At: at})
+	r.events.Record(context.Background(), kernel.Event{Repository: "sf/code", TaskID: "t-x", Kind: factoryd.EventCardRetried, Actor: "alice", Via: factoryd.ViaButton, At: at})
 	_, br := streamOf(t, r, "1")
 	for _, c := range []struct {
 		step   harness.Event
@@ -883,7 +884,7 @@ func TestStreamSendsALiveOnlyEvent(t *testing.T) {
 			`{"kind":"model_call","session":"s-1","tokens":116000}`},
 		{harness.Event{Kind: harness.EventCommand, Detail: map[string]any{"command": "go test ./...", "output": "ok"}}, `{"kind":"command","session":"s-1"}`},
 	} {
-		r.events.bus.Publish(factoryd.Event{Repository: "sf/code", TaskID: "t-x", IssueNumber: 4, Kind: factoryd.EventSessionStep, Actor: factoryd.FactoryDecider,
+		r.events.bus.Publish(kernel.Event{Repository: "sf/code", TaskID: "t-x", IssueNumber: 4, Kind: factoryd.EventSessionStep, Actor: factoryd.FactoryDecider,
 			Via: factoryd.ViaFactoryd, At: at, Detail: map[string]any{"session": "s-1", "step": c.step}})
 		want := []string{"event: event", `data: {"id":0,"at":"2026-10-11T09:30:00Z","repository":"sf/code","task_id":"t-x","issue_number":4,` +
 			`"kind":"session_step","actor":"factoryd","via":"factoryd","detail":` + c.detail + `}`}
@@ -901,14 +902,14 @@ func TestStreamSendsTheCounters(t *testing.T) {
 	countersWait, heartbeat = 10*time.Millisecond, 50*time.Millisecond
 	t.Cleanup(func() { countersWait, heartbeat = wait, beat })
 	r := newRig(t)
-	running := factoryd.Task{ID: "t-run", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 11, Objective: "fix the cache"}
+	running := kernel.Task{ID: "t-run", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 11, Objective: "fix the cache"}
 	r.tasks.set("", running)
 	// the member's write rights are read once, before two streams read the board
 	ck, _ := r.loggedIn(t)
 	r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck)
 	_, br := streamOf(t, r, "")
 	moved := func() {
-		r.events.Record(context.Background(), factoryd.Event{Repository: "sf/code", TaskID: "t-run", Kind: factoryd.EventCardRetried, Actor: "alice", Via: factoryd.ViaButton, At: at})
+		r.events.Record(context.Background(), kernel.Event{Repository: "sf/code", TaskID: "t-run", Kind: factoryd.EventCardRetried, Actor: "alice", Via: factoryd.ViaButton, At: at})
 	}
 	// next is the next counters message, past the events and the heartbeats
 	next := func(br *bufio.Reader) countersJSON {
@@ -949,7 +950,7 @@ func TestStreamSendsTheCounters(t *testing.T) {
 			pings++
 		}
 	}
-	queued := factoryd.Task{ID: "t-q", Kind: "agent", Status: "queued", Repository: "sf/code", IssueNumber: 12, Objective: "queue it"}
+	queued := kernel.Task{ID: "t-q", Kind: "agent", Status: "queued", Repository: "sf/code", IssueNumber: 12, Objective: "queue it"}
 	r.tasks.set("", running, queued)
 	moved()
 	if got := next(br); !status(got.Status) || !slices.Equal(got.Counts, []string{"2", "1", "1", "0"}) {
@@ -1030,16 +1031,16 @@ func TestCardFragmentIsTheBoardsCard(t *testing.T) {
 	withLinkshort(r)
 	since := time.Now().Add(-90 * time.Minute)
 	r.tasks.tasks = append(planTasks(),
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-c7", Kind: "agent", Status: "failed", Track: "direct", Process: "spec", Objective: "card 7",
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-c7", Kind: "agent", Status: "failed", Track: "direct", Process: "spec", Objective: "card 7",
 			Repository: "linkshort/linkshort", IssueNumber: 7, Source: factoryd.SourcePlan, Parent: "t-plan", PlanKey: "k7"}},
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-e", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 13,
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-e", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 13,
 			Objective: "add the feed", Accent: "teal", CreatedAt: since}, Escalation: "The agent asks: a replica or a shard?\nmore", AskCase: 3},
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-q", Kind: "agent", Status: "in-review", Repository: "linkshort/linkshort", IssueNumber: 14,
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-q", Kind: "agent", Status: "in-review", Repository: "linkshort/linkshort", IssueNumber: 14,
 			PRNumber: 21, Objective: "queue it", CreatedAt: since, Gate: factoryd.GateMergeQueue, GateSince: &since}, QueueAhead: 2},
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-blk", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 15,
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-blk", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 15,
 			Objective: "blocked work", BriefUnchecked: true, CreatedAt: since}, Dependencies: []factoryd.DepFact{{Issue: 3, Status: "queued"}, {Issue: 5, Status: "queued"}}},
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-h", Kind: "human", Status: "queued", Repository: "sf/code", IssueNumber: 16, Objective: "rotate the key"}})
-	if _, err := ev.Record(context.Background(), factoryd.Event{Repository: "sf/code", TaskID: "t-run", Kind: factoryd.EventCardRetried,
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-h", Kind: "human", Status: "queued", Repository: "sf/code", IssueNumber: 16, Objective: "rotate the key"}})
+	if _, err := ev.Record(context.Background(), kernel.Event{Repository: "sf/code", TaskID: "t-run", Kind: factoryd.EventCardRetried,
 		Actor: "sebastian", Via: factoryd.ViaButton, At: since}); err != nil {
 		t.Fatal(err)
 	}
@@ -1081,7 +1082,7 @@ func TestCardFragmentIsTheBoardsCard(t *testing.T) {
 
 func TestCardFragmentAnswers404ForNonWriter(t *testing.T) {
 	r := newRig(t)
-	r.tasks.set("", factoryd.Task{ID: "t-x", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 99})
+	r.tasks.set("", kernel.Task{ID: "t-x", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 99})
 	ck, _ := r.loggedIn(t)
 	r.repoWriters["sf/code"] = []string{"someone-else"}
 	r.forgetWriters()
@@ -1794,21 +1795,21 @@ console.log(JSON.stringify(out));
 // question as its title in Needs you.
 func TestBoardActivityLine(t *testing.T) {
 	r, ev := newRigWithEvents(t)
-	r.projects.rows = append(r.projects.rows, factoryd.Project{Name: "code", Repository: "sf/code", MergeRule: "human",
+	r.projects.rows = append(r.projects.rows, kernel.Project{Name: "code", Repository: "sf/code", MergeRule: "human",
 		Objects: "factory", Agents: "coder", File: true, GitToken: "t", Process: "maintenance", Tracks: testProcesses()["maintenance"].Tracks})
 	r.tasks.set("The agent asks: use a replica or a shard?",
-		factoryd.Task{ID: "t-run", Kind: "agent", Status: "running", Track: policy.TrackDirect, Process: "maintenance",
+		kernel.Task{ID: "t-run", Kind: "agent", Status: "running", Track: policy.TrackDirect, Process: "maintenance",
 			Objective: "fix the cache", Repository: "sf/code", IssueNumber: 11},
-		factoryd.Task{ID: "t-e", Kind: "agent", Status: "waiting-human", Process: "maintenance",
+		kernel.Task{ID: "t-e", Kind: "agent", Status: "waiting-human", Process: "maintenance",
 			Objective: "add the feed", Repository: "sf/code", IssueNumber: 12, CreatedAt: time.Now()},
-		factoryd.Task{ID: "t-b", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "maintenance",
+		kernel.Task{ID: "t-b", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "maintenance",
 			Objective: "an improvement", Repository: "sf/code", IssueNumber: 13},
-		factoryd.Task{ID: "t-rev", Kind: "agent", Status: "in-review", Process: "maintenance",
+		kernel.Task{ID: "t-rev", Kind: "agent", Status: "in-review", Process: "maintenance",
 			Objective: "review it", Repository: "sf/code", IssueNumber: 14, CreatedAt: time.Now()},
-		factoryd.Task{ID: "t-fin", Kind: "agent", Status: "done", Process: "maintenance",
+		kernel.Task{ID: "t-fin", Kind: "agent", Status: "done", Process: "maintenance",
 			Objective: "finished", Repository: "sf/code", IssueNumber: 15})
 	at := time.Now().Add(-5 * time.Minute)
-	for _, e := range []factoryd.Event{
+	for _, e := range []kernel.Event{
 		{TaskID: "t-run", Kind: factoryd.EventCardRetried, Actor: "sebastian", Via: factoryd.ViaButton},
 		{TaskID: "t-rev", Kind: factoryd.EventTaskStatus, Detail: map[string]any{"status": "in-review", "gate": "checks"}},
 		{TaskID: "t-fin", Kind: factoryd.EventTaskStatus, Detail: map[string]any{"status": "done", "gate": ""}},

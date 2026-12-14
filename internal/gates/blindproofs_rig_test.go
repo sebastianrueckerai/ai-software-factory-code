@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 const (
@@ -71,7 +72,7 @@ func (g *gateRig) g5ProofOpened(id string) []map[string]any {
 	if err != nil {
 		g.t.Fatal(err)
 	}
-	slices.SortFunc(events, func(a, b factoryd.Event) int { return cmp.Compare(a.ID, b.ID) })
+	slices.SortFunc(events, func(a, b kernel.Event) int { return cmp.Compare(a.ID, b.ID) })
 	var out []map[string]any
 	for _, e := range events {
 		out = append(out, e.Detail)

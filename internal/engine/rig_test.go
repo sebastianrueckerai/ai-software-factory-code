@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
@@ -256,7 +257,7 @@ func newWorld(t *testing.T, wip int, change func(*policy.Tree, *factoryd.RunnerC
 }
 
 // task stores card t.
-func (w *world) task(t factoryd.Task) factoryd.Task {
+func (w *world) task(t kernel.Task) kernel.Task {
 	if err := w.pg.CreateTask(w.t.Context(), t); err != nil {
 		w.t.Fatal(err)
 	}

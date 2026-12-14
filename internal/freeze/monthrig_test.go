@@ -9,6 +9,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -39,10 +40,10 @@ func (b *failingBook) TransitionTask(ctx context.Context, id string, from []stri
 	return b.PGStore.TransitionTask(ctx, id, from, to)
 }
 
-func (b *failingBook) CreateHumanCard(ctx context.Context, t factoryd.Task, a factoryd.HumanAsk) (factoryd.Task, bool, error) {
+func (b *failingBook) CreateHumanCard(ctx context.Context, t kernel.Task, a factoryd.HumanAsk) (kernel.Task, bool, error) {
 	if b.fail > 0 {
 		b.fail--
-		return factoryd.Task{}, false, errCapFail
+		return kernel.Task{}, false, errCapFail
 	}
 	return b.PGStore.CreateHumanCard(ctx, t, a)
 }
@@ -72,7 +73,7 @@ func newMonthRig(t *testing.T, limit float64) *monthRig {
 	sha := f.Commit(capRepo, "main", "policy", map[string]string{"factory/policy.yaml": capPolicy})
 	now := time.Now().UTC()
 	start := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
-	repo := factoryd.Repo{Owner: "sf", Name: "ai-software-factory-infra"}
+	repo := kernel.Repo{Owner: "sf", Name: "ai-software-factory-infra"}
 	book := &failingBook{PGStore: s}
 	r := &monthRig{t: t, s: s, book: book, f: f, fault: fault, sha: sha, month: start.Format("2006-01"), start: start}
 	r.alarm = &factoryd.MonthAlarm{Store: book, Forgejo: fj, Repo: repo, Dir: "factory",
@@ -148,7 +149,7 @@ func (r *monthRig) alerts() []string {
 }
 
 // card is the card of the alert with fingerprint fp.
-func (r *monthRig) card(fp string) factoryd.Task {
+func (r *monthRig) card(fp string) kernel.Task {
 	r.t.Helper()
 	a, ok, err := r.s.AlertByFingerprint(context.Background(), factoryd.AlertMonthCap, fp)
 	if err != nil || !ok || a.TaskID == "" {
@@ -176,7 +177,7 @@ func (r *monthRig) issueText(n int64) string {
 
 // wantAsked fails unless card c's one question_asked row is the factory's own, by and from the
 // month cap, and its ask is the title of the card's issue.
-func (r *monthRig) wantAsked(c factoryd.Task) {
+func (r *monthRig) wantAsked(c kernel.Task) {
 	r.t.Helper()
 	rows := events(r.t, r.s, c.ID, factoryd.EventQuestionAsked)
 	if len(rows) != 1 {

@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -57,7 +58,7 @@ func TestOneFaceEveryAskingKind(t *testing.T) {
 		if m, ok := fx.Cases[0].Facts["monthly_eur"].(float64); ok {
 			q.MonthlyEUR = &m
 		}
-		task := factoryd.Task{ID: c.TaskID, Kind: cmp.Or(c.Kind, "agent"), Track: cmp.Or(c.Track, policy.TrackDirect),
+		task := kernel.Task{ID: c.TaskID, Kind: cmp.Or(c.Kind, "agent"), Track: cmp.Or(c.Track, policy.TrackDirect),
 			Status: status, Repository: c.Repository, IssueNumber: c.Issue, Objective: c.Objective,
 			BudgetEUR: c.BudgetEUR, CreatedAt: time.Now().Add(-time.Minute)}
 		r.mu.Lock()
@@ -95,7 +96,7 @@ func TestOneFaceEveryAskingKind(t *testing.T) {
 		OpenedAt: time.Now().Add(-90 * time.Second)}}
 	r.caseNext++
 	planID := r.caseNext
-	r.tasks = append(r.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-bp", Kind: "agent", Status: "waiting-human",
+	r.tasks = append(r.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-bp", Kind: "agent", Status: "waiting-human",
 		Track: policy.TrackPlan, Repository: "sf/code", IssueNumber: 531, Objective: "Plan the board's cache"}})
 	r.cases["t-bp"] = []factoryd.Case{{ID: planID, TaskID: "t-bp", Repository: "sf/code",
 		Kind: factoryd.CasePlanQuestion, Status: factoryd.CaseAtHuman, Problem: "Which cache holds the reads?",
@@ -195,7 +196,7 @@ func TestOneFaceEveryAskingKind(t *testing.T) {
 		}
 		return k.BudgetEUR
 	}
-	rows := func(before int) []factoryd.Event { return r.Events()[before:] }
+	rows := func(before int) []kernel.Event { return r.Events()[before:] }
 
 	before := len(r.Events())
 	send("/tasks/"+mfx.Card.TaskID+"/resolve", url.Values{"case_id": {"7041"}, "action": {factoryd.ActApproveMerge}})

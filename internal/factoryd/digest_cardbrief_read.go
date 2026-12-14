@@ -78,10 +78,10 @@ type AnsweredQuestion struct{ Question, Answer string }
 
 // BriefReads are the store's reads a card's brief is built from.
 type BriefReads interface {
-	Task(ctx context.Context, id string) (Task, bool, error)
+	Task(ctx context.Context, id string) (kernel.Task, bool, error)
 	Dependencies(ctx context.Context, id string) ([]Dependency, error)
 	PlanRevision(ctx context.Context, id string, n int) (PlanRevision, bool, error)
-	PlanCards(ctx context.Context, plan string) ([]Task, error)
+	PlanCards(ctx context.Context, plan string) ([]kernel.Task, error)
 	PlanQuestions(ctx context.Context, id string, revision int) ([]PlanQuestion, error)
 }
 
@@ -140,7 +140,7 @@ func ReadCardBrief(ctx context.Context, s BriefReads, id string) (CardBrief, err
 // ReadPlanBrief is plan's own plan as a brief names it, for the plan's
 // card: its cards with none of them its own; nil while it holds no
 // revision.
-func ReadPlanBrief(ctx context.Context, s BriefReads, plan Task) (*BriefPlan, error) {
+func ReadPlanBrief(ctx context.Context, s BriefReads, plan kernel.Task) (*BriefPlan, error) {
 	rev, ok, err := s.PlanRevision(ctx, plan.ID, 0)
 	if err != nil || !ok {
 		return nil, err
@@ -155,7 +155,7 @@ func ReadPlanBrief(ctx context.Context, s BriefReads, plan Task) (*BriefPlan, er
 // PlanCardRefs are plan p's cards, plan task plan's, in filing order: each
 // the card its key filed, read through the successors it was cut into, or
 // its title alone while none is filed.
-func PlanCardRefs(ctx context.Context, s BriefReads, plan Task, p Plan) ([]CardRef, error) {
+func PlanCardRefs(ctx context.Context, s BriefReads, plan kernel.Task, p Plan) ([]CardRef, error) {
 	rows, err := s.PlanCards(ctx, plan.ID)
 	if err != nil {
 		return nil, fmt.Errorf("the cards of plan %s: %w", plan.ID, err)
@@ -163,7 +163,7 @@ func PlanCardRefs(ctx context.Context, s BriefReads, plan Task, p Plan) ([]CardR
 	var out []CardRef
 	for _, c := range p.FilingOrder() {
 		ref := CardRef{Title: c.Title}
-		if row := slices.IndexFunc(rows, func(r Task) bool { return r.PlanKey == c.Key }); row >= 0 {
+		if row := slices.IndexFunc(rows, func(r kernel.Task) bool { return r.PlanKey == c.Key }); row >= 0 {
 			end, ok, err := ThroughSuccessors(ctx, s, rows[row])
 			if err != nil {
 				return nil, err
@@ -180,7 +180,7 @@ func PlanCardRefs(ctx context.Context, s BriefReads, plan Task, p Plan) ([]CardR
 
 // planOfBrief is plan p, at revision of plan task plan, as card t reads it,
 // t's acceptance items and their criteria set on b.
-func planOfBrief(ctx context.Context, s BriefReads, t, plan Task, p Plan, revision int, b *CardBrief) (*BriefPlan, error) {
+func planOfBrief(ctx context.Context, s BriefReads, t, plan kernel.Task, p Plan, revision int, b *CardBrief) (*BriefPlan, error) {
 	bp := &BriefPlan{Task: plan.ID, Issue: int(plan.IssueNumber), Name: cmp.Or(plan.PlanName, CardTitle(plan)), Key: t.PlanKey,
 		Summary: strings.TrimSpace(p.Summary), Brief: storedBrief(plan)}
 	if p.Spec != nil {
@@ -238,37 +238,37 @@ func planOfBrief(ctx context.Context, s BriefReads, t, plan Task, p Plan, revisi
 // of its parent card, whose guide carries what its job reads of a plan,
 // and belongs to none; nor does a plan itself, whatever its parent.
 func cardPlan(ctx context.Context, s interface {
-	Task(ctx context.Context, id string) (Task, bool, error)
+	Task(ctx context.Context, id string) (kernel.Task, bool, error)
 	PlanRevision(ctx context.Context, id string, n int) (PlanRevision, bool, error)
-}, t Task) (plan Task, p Plan, revision int, err error) {
-	if t.Report() || t.Track == policy.TrackPlan {
-		return Task{}, Plan{}, 0, nil
+}, t kernel.Task) (plan kernel.Task, p Plan, revision int, err error) {
+	if IsReport(t) || t.Track == policy.TrackPlan {
+		return kernel.Task{}, Plan{}, 0, nil
 	}
 	seen := map[string]bool{t.ID: true}
 	for id := t.Parent; id != "" && !seen[id]; id = plan.Parent {
 		seen[id] = true
 		var ok bool
 		if plan, ok, err = s.Task(ctx, id); err != nil || !ok {
-			return Task{}, Plan{}, 0, err
+			return kernel.Task{}, Plan{}, 0, err
 		}
 		rev, has, err := s.PlanRevision(ctx, id, 0)
 		if err != nil {
-			return Task{}, Plan{}, 0, err
+			return kernel.Task{}, Plan{}, 0, err
 		}
 		if has {
 			p, err = revisionPlan(rev)
 			return plan, p, rev.Revision, err
 		}
 	}
-	return Task{}, Plan{}, 0, nil
+	return kernel.Task{}, Plan{}, 0, nil
 }
 
 // planCardOf is card t's card in the plan its parent chain reaches, and
 // that plan; ok false for a card that is none of a plan's cards.
 func planCardOf(ctx context.Context, s interface {
-	Task(ctx context.Context, id string) (Task, bool, error)
+	Task(ctx context.Context, id string) (kernel.Task, bool, error)
 	PlanRevision(ctx context.Context, id string, n int) (PlanRevision, bool, error)
-}, t Task) (c PlanCard, p Plan, ok bool, err error) {
+}, t kernel.Task) (c PlanCard, p Plan, ok bool, err error) {
 	if _, p, _, err = cardPlan(ctx, s, t); err != nil {
 		return PlanCard{}, Plan{}, false, err
 	}
@@ -282,7 +282,7 @@ func planCardOf(ctx context.Context, s interface {
 // storedBrief is t's brief as the store holds it: its title, why line and
 // summary, and its full text without the lines the intake reads into the
 // card's fields (briefBody).
-func storedBrief(t Task) BriefText {
+func storedBrief(t kernel.Task) BriefText {
 	_, body, _ := strings.Cut(t.Objective, "\n\n")
 	return BriefText{Title: CardTitle(t), Why: strings.TrimSpace(t.Why), Summary: strings.TrimSpace(t.Summary), Body: briefBody(body)}
 }

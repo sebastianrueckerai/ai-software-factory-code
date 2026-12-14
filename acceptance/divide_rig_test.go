@@ -13,6 +13,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/console"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 
 	_ "github.com/jackc/pgx/v5/stdlib" // the store's driver, for the seeds no writer exports
 )
@@ -189,7 +190,7 @@ func divideStore(t *testing.T) (*factoryd.PGStore, *sql.DB) {
 
 // accRecord records e at at, answering its id (0 when an identity holds
 // the row).
-func accRecord(t *testing.T, s *factoryd.PGStore, e factoryd.Event, at time.Time) int64 {
+func accRecord(t *testing.T, s *factoryd.PGStore, e kernel.Event, at time.Time) int64 {
 	t.Helper()
 	e.At = at
 	id, err := s.Record(context.Background(), e)
@@ -202,7 +203,7 @@ func accRecord(t *testing.T, s *factoryd.PGStore, e factoryd.Event, at time.Time
 // accCard inserts an open card of repository on its own issue at head.
 func accCard(t *testing.T, s *factoryd.PGStore, id, repository, head string, issue int64) {
 	t.Helper()
-	task := factoryd.Task{ID: id, Status: "in-review", Objective: "the divide panels' fixture", Repository: repository,
+	task := kernel.Task{ID: id, Status: "in-review", Objective: "the divide panels' fixture", Repository: repository,
 		Kind: "agent", Source: "api", Track: "direct", BudgetEUR: 5, IssueNumber: issue, SHA: head,
 		RequiredCapabilities: []string{"coder"}}
 	if err := s.CreateTask(context.Background(), task); err != nil {
@@ -214,7 +215,7 @@ func accCard(t *testing.T, s *factoryd.PGStore, id, repository, head string, iss
 // filed cards.
 func accPlan(t *testing.T, s *factoryd.PGStore, id, repository string, issue int64) {
 	t.Helper()
-	task := factoryd.Task{ID: id, Status: "done", Objective: "the divide panels' fixture", Repository: repository,
+	task := kernel.Task{ID: id, Status: "done", Objective: "the divide panels' fixture", Repository: repository,
 		Kind: "agent", Source: "api", Track: "plan", BudgetEUR: 5, IssueNumber: issue}
 	if err := s.CreateTask(context.Background(), task); err != nil {
 		t.Fatal(err)
@@ -223,7 +224,7 @@ func accPlan(t *testing.T, s *factoryd.PGStore, id, repository string, issue int
 
 func accPlanChild(t *testing.T, s *factoryd.PGStore, id, plan, repository string, issue int64) {
 	t.Helper()
-	task := factoryd.Task{ID: id, Status: "done", Objective: "the divide panels' fixture", Repository: repository,
+	task := kernel.Task{ID: id, Status: "done", Objective: "the divide panels' fixture", Repository: repository,
 		Kind: "agent", Source: factoryd.SourcePlan, Parent: plan, PlanKey: id + "-key", Track: "direct", BudgetEUR: 5, IssueNumber: issue}
 	if err := s.CreateTask(context.Background(), task); err != nil {
 		t.Fatal(err)
@@ -241,7 +242,7 @@ func accReading(t *testing.T, s *factoryd.PGStore, card, repository, head string
 // accMerged records the card's pull_request_merged row at at.
 func accMerged(t *testing.T, s *factoryd.PGStore, task, repository string, at time.Time) {
 	t.Helper()
-	accRecord(t, s, factoryd.Event{Repository: repository, TaskID: task, Kind: factoryd.EventPullRequestMerged,
+	accRecord(t, s, kernel.Event{Repository: repository, TaskID: task, Kind: factoryd.EventPullRequestMerged,
 		Actor: factoryd.MergeUser, Via: factoryd.ViaFactoryd, Detail: map[string]any{"pr": 9, "commit": "m"}}, at)
 }
 
@@ -263,7 +264,7 @@ func accEnded(t *testing.T, s *factoryd.PGStore, session, outcome, task, reposit
 // pass does.
 func accClosed(t *testing.T, s *factoryd.PGStore, plan, repository string, at time.Time) {
 	t.Helper()
-	accRecord(t, s, factoryd.Event{Repository: repository, TaskID: plan, Kind: factoryd.EventPlanClosed,
+	accRecord(t, s, kernel.Event{Repository: repository, TaskID: plan, Kind: factoryd.EventPlanClosed,
 		Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: map[string]any{"criteria": 3}}, at)
 }
 

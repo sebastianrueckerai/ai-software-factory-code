@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -50,7 +51,7 @@ func boardWorks(k factoryd.Case, res factoryd.Resolution) bool {
 // boardAct answers case k of card t with board action res through Act,
 // which has the work done under the case's lock once every refusal has
 // passed; what the work says is the answer, a failure of it masked.
-func (c *Console) boardAct(ctx context.Context, a actor, t factoryd.Task, k factoryd.Case, res factoryd.Resolution) (string, error) {
+func (c *Console) boardAct(ctx context.Context, a actor, t kernel.Task, k factoryd.Case, res factoryd.Resolution) (string, error) {
 	var say string
 	out, err := c.actOnWork(ctx, a, t, k.ID, res, nil, func(ctx context.Context) (int64, error) {
 		var err error
@@ -92,7 +93,7 @@ func approvalIDOf(k factoryd.Case) int64 {
 	return id
 }
 
-func (c *Console) boardWork(ctx context.Context, a actor, t factoryd.Task, k factoryd.Case, res factoryd.Resolution) (string, error) {
+func (c *Console) boardWork(ctx context.Context, a actor, t kernel.Task, k factoryd.Case, res factoryd.Resolution) (string, error) {
 	arg := func(key string) string { s, _ := res.Args[key].(string); return s }
 	switch res.Action {
 	case factoryd.ActApproveMerge, factoryd.ActDenyMerge, factoryd.ActAnswerCriteria, factoryd.ActGrantCriteria, factoryd.ActConfirmCriteria, factoryd.ActRerunChecks:
@@ -147,7 +148,7 @@ type uploadsKey struct{}
 // filing passes the door on the try ctx carries; a human's on its first,
 // or with as_written ticked on the last, which files a refused brief
 // marked unchecked, as the New task form's File as written does.
-func (c *Console) fileFromCase(ctx context.Context, a actor, t factoryd.Task, k factoryd.Case, args map[string]any) (string, error) {
+func (c *Console) fileFromCase(ctx context.Context, a actor, t kernel.Task, k factoryd.Case, args map[string]any) (string, error) {
 	str := func(key string) string { s, _ := args[key].(string); return s }
 	num := func(key string) int64 {
 		b, _ := json.Marshal(args[key])
@@ -177,7 +178,7 @@ func (c *Console) fileFromCase(ctx context.Context, a actor, t factoryd.Task, k 
 		return "", err
 	}
 	say := fmt.Sprintf("Filed %s#%d.", repo, issue)
-	if up, ok := ctx.Value(uploadsKey{}).(func(context.Context, factoryd.Repo, int64) string); ok {
+	if up, ok := ctx.Value(uploadsKey{}).(func(context.Context, kernel.Repo, int64) string); ok {
 		say += up(ctx, repo, issue)
 	}
 	return say, nil
@@ -186,7 +187,7 @@ func (c *Console) fileFromCase(ctx context.Context, a actor, t factoryd.Task, k 
 // restartPlan ends the plan of card t as its Close does and files its
 // brief anew as a plan that continues it, with note the shape to take:
 // the old plan's text, which no writer corrects now, files as it stands.
-func (c *Console) restartPlan(ctx context.Context, a actor, t factoryd.Task, note string) (string, error) {
+func (c *Console) restartPlan(ctx context.Context, a actor, t kernel.Task, note string) (string, error) {
 	plan := t
 	if factoryd.InPlan(t) && t.Track != policy.TrackPlan {
 		var err error

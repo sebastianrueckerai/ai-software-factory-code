@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -79,8 +80,8 @@ func poolOffer(t *testing.T, r *AcceptanceRig, path string, ck *http.Cookie, csr
 }
 
 // poolChangedRows answers the pool_changed rows the spine holds.
-func poolChangedRows(r *AcceptanceRig) []factoryd.Event {
-	var out []factoryd.Event
+func poolChangedRows(r *AcceptanceRig) []kernel.Event {
+	var out []kernel.Event
 	for _, e := range r.Events() {
 		if e.Kind == factoryd.EventPoolChanged {
 			out = append(out, e)
@@ -98,7 +99,7 @@ func poolLineOf(t *testing.T, r *AcceptanceRig, now time.Time) []any {
 	if err != nil || !ok {
 		t.Fatalf("the policy in force = %v, %v", ok, err)
 	}
-	pl := r.c.ProjectPool(t.Context(), v, factoryd.Project{Name: accProjectName, Repository: "sf/code"}, now)
+	pl := r.c.ProjectPool(t.Context(), v, kernel.Project{Name: accProjectName, Repository: "sf/code"}, now)
 	return []any{pl.Pool.EUR, pl.Drawn.EUR, pl.Present, pl.Overdrawn, pl.Words}
 }
 

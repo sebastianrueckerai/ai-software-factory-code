@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sealed"
 )
 
@@ -51,7 +52,7 @@ func chatTokenHash(bearer string) string {
 // it binds the body, so 403 says the scope is missing and 422, the failed
 // binding, says it is there, whatever the option's field rules. A 2xx
 // means Forgejo filed something after all, which a human must clear.
-func (c *Console) checkForgejoToken(ctx context.Context, login string, p factoryd.Project, tok string) error {
+func (c *Console) checkForgejoToken(ctx context.Context, login string, p kernel.Project, tok string) error {
 	var me struct {
 		Login string `json:"login"`
 	}

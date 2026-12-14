@@ -24,6 +24,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/hcloud"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/hcloudtest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
@@ -110,7 +111,7 @@ func newCIRig(t *testing.T) *ciRig {
 	r.hc = &hcloud.Client{Token: hcloudtest.Token, BaseURL: r.cloud.URL, HTTP: &http.Client{Transport: noKeepAlive(http.DefaultTransport)}}
 	r.reg = cloudres.NewMemory()
 
-	r.repos = []factoryd.CIRepo{{Repo: factoryd.Repo{Owner: "sf", Name: "code"}, Token: ciCodeToken}}
+	r.repos = []factoryd.CIRepo{{Repo: kernel.Repo{Owner: "sf", Name: "code"}, Token: ciCodeToken}}
 	r.cfg = factoryd.CIConfig{FactoryNamespace: "factory", RunnerImage: ciImage, PullSecret: "forgejo-registry", GitBaseURL: ciGitBase,
 		PollInterval: time.Minute}
 

@@ -13,14 +13,15 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // filingRepo is the code repository as the filing functions take it.
-var filingRepo = factoryd.Repo{Owner: "sf", Name: "ai-software-factory-code"}
+var filingRepo = kernel.Repo{Owner: "sf", Name: "ai-software-factory-code"}
 
 // filingProject is the code project in force on r's store.
-func filingProject(t *testing.T, r *rig) factoryd.Project {
+func filingProject(t *testing.T, r *rig) kernel.Project {
 	t.Helper()
 	p, ok, err := r.pg.ProjectByRepository(context.Background(), codeRepo)
 	if err != nil || !ok {
@@ -103,7 +104,7 @@ func TestFileAgentTaskEntersTheDirectTrack(t *testing.T) {
 	p := filingProject(t, r)
 	tl := newTimeline(t, r.pg)
 	got, ref, err := factoryd.FileAgentTask(ctx, r.pg, r.f, r.wf, tl, p, factoryd.BriefText{Title: "Fix it", Body: "body"}, []string{"agent"},
-		factoryd.Task{ID: "t-api", Source: "api", Author: r.fj.BotUser})
+		kernel.Task{ID: "t-api", Source: "api", Author: r.fj.BotUser})
 	if err != nil || ref.Number != 1 {
 		t.Fatal(ref, err)
 	}
@@ -120,7 +121,7 @@ func TestFileAgentTaskEntersTheDirectTrack(t *testing.T) {
 		t.Fatalf("%d card_created rows, want 1", n)
 	}
 	p.Tracks = policy.Tracks{}
-	if _, _, err := factoryd.FileAgentTask(ctx, r.pg, r.f, r.wf, tl, p, factoryd.BriefText{Title: "x", Body: "y"}, nil, factoryd.Task{ID: "t-none"}); err == nil ||
+	if _, _, err := factoryd.FileAgentTask(ctx, r.pg, r.f, r.wf, tl, p, factoryd.BriefText{Title: "x", Body: "y"}, nil, kernel.Task{ID: "t-none"}); err == nil ||
 		err.Error() != "project code follows no process with a direct track" {
 		t.Fatalf("no direct track: %v", err)
 	}
@@ -140,7 +141,7 @@ func TestACardWhoseIssueCannotBeLabelledIsFiledAllTheSame(t *testing.T) {
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	r.fj.FailTimes("PUT /api/v1/repos/"+codeRepo+"/issues/1/labels", 1, http.StatusInternalServerError, `{"message":"labels are down"}`)
 	got, ref, err := factoryd.FileAgentTask(ctx, r.pg, r.f, r.wf, newTimeline(t, r.pg), filingProject(t, r), factoryd.BriefText{Title: "Fix it", Body: "body"},
-		[]string{"agent"}, factoryd.Task{ID: "t-unlabelled", Source: "api", Author: r.fj.BotUser})
+		[]string{"agent"}, kernel.Task{ID: "t-unlabelled", Source: "api", Author: r.fj.BotUser})
 	if err != nil || ref.Number != 1 || got.IssueNumber != 1 || got.Status != "queued" {
 		t.Fatalf("FileAgentTask = %+v, %+v, %v; want the queued card on issue 1", got, ref, err)
 	}
@@ -163,11 +164,11 @@ func TestARollRunsOutsideTheBound(t *testing.T) {
 	r := newRig(t, "filing")
 	tl := newTimeline(t, r.pg)
 	got, _, err := factoryd.FileAgentTask(ctx, r.pg, r.f, r.wf, tl, filingProject(t, r), factoryd.BriefText{Title: "roll abc", Body: "body"}, nil,
-		factoryd.Task{ID: "t-roll", Source: factoryd.SourceRoll})
+		kernel.Task{ID: "t-roll", Source: factoryd.SourceRoll})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if is := filingIssue(r.fj, 1); got.Status != "queued" || got.Track != policy.TrackDirect || got.Process != "" || !got.Unbound() ||
+	if is := filingIssue(r.fj, 1); got.Status != "queued" || got.Track != policy.TrackDirect || got.Process != "" || !factoryd.IsUnbound(got) ||
 		!slices.Equal(got.RequiredCapabilities, []string{policy.ClassCoder}) || is == nil ||
 		!slices.Equal(is.Labels, []string{"state/queued"}) || !slices.Equal(r.wf.Started(), []string{"t-roll"}) {
 		t.Fatalf("roll = %+v, issue %+v, started %v", got, is, r.wf.Started())
@@ -176,7 +177,7 @@ func TestARollRunsOutsideTheBound(t *testing.T) {
 		t.Fatalf("%d card_created rows for a roll, want none", n)
 	}
 	got, ref, err := factoryd.FileHumanCard(ctx, r.pg, r.f, filingRepo, factoryd.BriefText{Title: "config", Body: "body"}, []string{"human"},
-		factoryd.Task{ID: "t-h", Source: factoryd.SourceConfig},
+		kernel.Task{ID: "t-h", Source: factoryd.SourceConfig},
 		factoryd.HumanAsk{Q: factoryd.HumanQuestion{Ask: "Config?", Why: "w", Info: "i"}, By: "factoryd", Asker: factoryd.SourceConfig, Via: factoryd.ViaFactoryd})
 	if err != nil {
 		t.Fatal(err)
@@ -192,7 +193,7 @@ func TestARollRunsOutsideTheBound(t *testing.T) {
 func TestFileTaskRefusesAHumanCard(t *testing.T) {
 	r := newRig(t, "filing")
 	_, _, err := factoryd.FileTask(context.Background(), r.pg, r.f, filingRepo, factoryd.BriefText{Title: "config", Body: "body"}, nil,
-		factoryd.Task{ID: "t-h", Kind: "human"})
+		kernel.Task{ID: "t-h", Kind: "human"})
 	if err == nil || err.Error() != "task t-h is a human card: FileHumanCard files it with its ask" {
 		t.Fatalf("FileTask = %v, want the refusal naming FileHumanCard", err)
 	}
@@ -207,7 +208,7 @@ func TestFileTaskRefusesAHumanCard(t *testing.T) {
 func TestFileTaskClosesTheIssueOfAnAgentCardTheStoreRefuses(t *testing.T) {
 	r := newRig(t, "filing")
 	_, _, err := factoryd.FileTask(context.Background(), r.pg, r.f, filingRepo, factoryd.BriefText{Title: "config", Body: "body"}, []string{"agent"},
-		factoryd.Task{ID: "t-a", Source: factoryd.SourceConfig, Kind: "agent", Status: "queued"})
+		kernel.Task{ID: "t-a", Source: factoryd.SourceConfig, Kind: "agent", Status: "queued"})
 	if err == nil || !strings.Contains(err.Error(), "tasks_agent_track") {
 		t.Fatalf("FileTask = %v, want the track refusal", err)
 	}
@@ -229,7 +230,7 @@ func TestFactoryPRCardsEnterLikeARoll(t *testing.T) {
 		t.Run(source, func(t *testing.T) {
 			id := "t-" + source
 			got, ref, err := factoryd.FileFactoryPRTask(ctx, r.pg, r.f, r.wf, tl, budget, p, factoryd.BriefText{Title: "Schema copies for abc123", Body: "body"},
-				[]string{"improvement"}, factoryd.Task{ID: id, Source: source}, 9, "")
+				[]string{"improvement"}, kernel.Task{ID: id, Source: source}, 9, "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -239,7 +240,7 @@ func TestFactoryPRCardsEnterLikeARoll(t *testing.T) {
 			}
 			row, _, err := r.pg.Task(ctx, id)
 			if err != nil || row.PRNumber != 9 || row.IssueNumber != want || row.Kind != "agent" || row.Status != "queued" || row.Source != source ||
-				row.Track != policy.TrackDirect || row.Process != "" || !row.Unbound() || !slices.Equal(row.RequiredCapabilities, []string{policy.ClassCoder}) {
+				row.Track != policy.TrackDirect || row.Process != "" || !factoryd.IsUnbound(row) || !slices.Equal(row.RequiredCapabilities, []string{policy.ClassCoder}) {
 				t.Fatalf("stored row = %+v (%v), want the roll's entry with pull request 9 linked", row, err)
 			}
 			if is := filingIssue(r.fj, want); is == nil || !slices.Equal(is.Labels, []string{"improvement", "state/queued"}) {
@@ -265,7 +266,7 @@ func TestFileFactoryPRTaskInsertsThePullRequestWithTheRow(t *testing.T) {
 	p := filingProject(t, r)
 	file := func(id, source string, pr int64) error {
 		_, _, err := factoryd.FileFactoryPRTask(ctx, r.pg, r.f, r.wf, nil, budget, p, factoryd.BriefText{Title: "title", Body: "body"}, nil,
-			factoryd.Task{ID: id, Source: source}, pr, "")
+			kernel.Task{ID: id, Source: source}, pr, "")
 		return err
 	}
 	if err := file("t0", factoryd.SourceSchemaCopy, 0); err == nil || err.Error() != "a schema-copy card needs its pull request" || filingIssues(r.fj) != 0 {
@@ -301,7 +302,7 @@ func TestAFactoryPRCardFundsItsGates(t *testing.T) {
 	for _, source := range []string{factoryd.SourceGitHubSync, factoryd.SourceSchemaCopy, factoryd.SourceTemplateUpdate, factoryd.SourceRevert} {
 		id := "t-gates-" + source
 		card, _, err := factoryd.FileFactoryPRTask(ctx, r.pg, r.f, r.wf, nil, budget, p, factoryd.BriefText{Title: "title", Body: "body"}, nil,
-			factoryd.Task{ID: id, Source: source}, 9, "")
+			kernel.Task{ID: id, Source: source}, 9, "")
 		if err != nil {
 			t.Fatal(err)
 		}

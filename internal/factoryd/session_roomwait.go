@@ -13,6 +13,7 @@ import (
 	"go.temporal.io/sdk/temporal"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
@@ -172,7 +173,7 @@ func (q *roomQueue) leave(w *roomWaiter) {
 // card is running again when waitRoom returns. The wait ends on ctx and on
 // workerStop. what names the wait in the log. Nodes that cannot be read are
 // no room.
-func (r *session) waitRoom(ctx context.Context, t Task, pod string, need kube.PodNeed, what string, workerStop <-chan struct{}) (release func(), err error) {
+func (r *session) waitRoom(ctx context.Context, t kernel.Task, pod string, need kube.PodNeed, what string, workerStop <-chan struct{}) (release func(), err error) {
 	w := r.rooms.enter(t.ID, pod, need)
 	defer r.rooms.leave(w)
 	var since time.Time
@@ -225,7 +226,7 @@ func (r *session) waitRoom(ctx context.Context, t Task, pod string, need kube.Po
 // running when the work bound lets it: a card holding no slot passes
 // admitResume, which counts the slots, the resumed cards ahead and the
 // nodes; a card that holds none moves at once.
-func (r *session) leaveRoomWait(ctx context.Context, t Task, since time.Time) (bool, error) {
+func (r *session) leaveRoomWait(ctx context.Context, t kernel.Task, since time.Time) (bool, error) {
 	cur, _, err := r.task(ctx, t.ID)
 	if err != nil {
 		return false, err
@@ -292,7 +293,7 @@ const errRoomLost = "room_lost"
 // has none or a card is ahead in line. An activity of a run from before the
 // wait step waits here itself. With no node bound (Placer nil) it waits for
 // nothing.
-func (r *session) takeRoom(ctx context.Context, t Task, s sessionSpec, workerStop <-chan struct{}) (release func(), err error) {
+func (r *session) takeRoom(ctx context.Context, t kernel.Task, s sessionSpec, workerStop <-chan struct{}) (release func(), err error) {
 	if r.Placer == nil {
 		return func() {}, nil
 	}

@@ -160,7 +160,7 @@ func (s *Server) Put(path, obj string) {
 	s.objects[r.key()] = o
 }
 
-// Object is the stored object at path, and whether it exists.
+// Object is the stored Object at path, and whether it exists.
 func (s *Server) Object(path string) (map[string]any, bool) {
 	r, ok := parse(path)
 	if !ok {

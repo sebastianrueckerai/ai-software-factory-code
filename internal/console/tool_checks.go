@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -171,7 +172,7 @@ func (t *turn) checkAnswer(in *toolInput) error {
 		t.briefDone(factoryd.ActFileCard, err)
 		return err
 	case t.offering && in.Action == factoryd.ActApproveMerge && k.Kind == "human" && k.PRNumber != 0:
-		repo, err := factoryd.SplitRepo(k.Repository)
+		repo, err := kernel.SplitRepo(k.Repository)
 		if err != nil {
 			return err
 		}
@@ -189,13 +190,13 @@ func (t *turn) checkAnswer(in *toolInput) error {
 
 // askCase is card k's open ask: its newest case (newestCase), the zero
 // Case for none.
-func (t *turn) askCase(k factoryd.Task) (factoryd.Case, error) {
+func (t *turn) askCase(k kernel.Task) (factoryd.Case, error) {
 	return t.c.newestCase(t.r.Context(), k)
 }
 
 // askSeen is card k's open ask as a check holds it: its newest case's
 // id (askCase).
-func (t *turn) askSeen(k factoryd.Task) (string, error) {
+func (t *turn) askSeen(k kernel.Task) (string, error) {
 	c, err := t.askCase(k)
 	if err != nil {
 		return "", err
@@ -206,7 +207,7 @@ func (t *turn) askSeen(k factoryd.Task) (string, error) {
 // askMoved is the refusal of an answer's press after card k's open ask
 // changed. It names the ask the card holds now, the newest case c's face,
 // so the agent offers the answer that fits it.
-func askMoved(k factoryd.Task, c factoryd.Case) string {
+func askMoved(k kernel.Task, c factoryd.Case) string {
 	if c.ID == 0 {
 		return fmt.Sprintf("Card #%d asks nothing since the offer. Read the card, then offer the action its state needs.", k.IssueNumber)
 	}
@@ -386,7 +387,7 @@ func (t *turn) checkSync(*toolInput) error {
 // closeDecider is the actor of a close of card k: a held card's close and
 // a plan's, which waives its open criteria, are the human's, whose typed
 // line is their word (planDecider).
-func (t *turn) closeDecider(k factoryd.Task) (actor, error) {
+func (t *turn) closeDecider(k kernel.Task) (actor, error) {
 	if k.Held() || factoryd.ClosablePlan(k) {
 		return t.planDecider()
 	}
@@ -421,7 +422,7 @@ func (t *turn) checkEdit(in *toolInput) error {
 
 // briefSeen is card k's brief as a check holds it: its objective, which
 // holds its title and its body, its why line and its summary.
-func briefSeen(k factoryd.Task) string {
+func briefSeen(k kernel.Task) string {
 	return factoryd.ContentHash(k.Objective + "\n" + k.Why + "\n" + k.Summary)
 }
 
@@ -465,7 +466,7 @@ func (t *turn) checkDependency(in *toolInput) error {
 
 // holdSeen is card k's hold as a check holds it: its reason, its release
 // card and its time, or none.
-func holdSeen(k factoryd.Task) string {
+func holdSeen(k kernel.Task) string {
 	if !k.Held() {
 		return "none"
 	}
@@ -473,7 +474,7 @@ func holdSeen(k factoryd.Task) string {
 }
 
 // holdMoved is the refusal of a hold's press after card k's hold changed.
-func holdMoved(k factoryd.Task) string {
+func holdMoved(k kernel.Task) string {
 	now := "it holds none now"
 	if k.Held() {
 		now = fmt.Sprintf("it is held now for “%s”", k.Hold.Reason)

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // proofHeld writes the queue reason and the time it has held since onto the card.
@@ -21,8 +22,8 @@ func (g *digestWorld) proofHeld(reason string, since time.Time) {
 // Each row of the owned wait, read just past its bound, is taken in order. The first row that holds wins, a
 // failed merge's retry before its gate, and a rung's step only on a card no earlier row holds.
 func TestTheOwnedWaitTakesTheFirstRowThatHolds(t *testing.T) {
-	inReview := func(gate string) func(*factoryd.Task) {
-		return func(c *factoryd.Task) { c.Status, c.Gate = "in-review", gate }
+	inReview := func(gate string) func(*kernel.Task) {
+		return func(c *kernel.Task) { c.Status, c.Gate = "in-review", gate }
 	}
 	moved := func(m int, status, gate string) func(g *digestWorld) {
 		return func(g *digestWorld) {
@@ -40,14 +41,14 @@ func TestTheOwnedWaitTakesTheFirstRowThatHolds(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name   string
-		change func(*factoryd.Task)
+		change func(*kernel.Task)
 		seed   func(g *digestWorld)
 		at     int
 		flags  []factoryd.DigestFlag
 	}{
-		{"queued with a reason", func(c *factoryd.Task) { c.Status = "queued" }, func(g *digestWorld) { queued(g, "waits on #7") }, 90, nil},
-		{"queued with no reason", func(c *factoryd.Task) { c.Status = "queued" }, nil, 90, nil},
-		{"waiting on dependencies", func(c *factoryd.Task) { c.Status = "waiting-deps" }, moved(10, "waiting-deps", factoryd.GateDependencies), 48*60 + 11,
+		{"queued with a reason", func(c *kernel.Task) { c.Status = "queued" }, func(g *digestWorld) { queued(g, "waits on #7") }, 90, nil},
+		{"queued with no reason", func(c *kernel.Task) { c.Status = "queued" }, nil, 90, nil},
+		{"waiting on dependencies", func(c *kernel.Task) { c.Status = "waiting-deps" }, moved(10, "waiting-deps", factoryd.GateDependencies), 48*60 + 11,
 			[]factoryd.DigestFlag{proofFlag("wait_over_bound", "dependency since +0:10")}},
 		{"in a gate with no gate time of its own", inReview(factoryd.GateReview), func(g *digestWorld) {
 			exec(g.t, g.pg, `UPDATE tasks SET gate_since = NULL WHERE id = $1`, cardID)
@@ -75,7 +76,7 @@ func TestTheOwnedWaitTakesTheFirstRowThatHolds(t *testing.T) {
 		{"a quiet run", nil, func(g *digestWorld) {
 			g.line(20, "session_start", map[string]any{"session": "s-1", "model": "factory/small", "attempt": 1})
 		}, 51, []factoryd.DigestFlag{proofFlag("wait_over_bound", "run_quiet since +0:20")}},
-		{"queued while its next session waits for a node", func(c *factoryd.Task) { c.Status = "queued" },
+		{"queued while its next session waits for a node", func(c *kernel.Task) { c.Status = "queued" },
 			func(g *digestWorld) { queued(g, factoryd.NodeWaitReason+"no node has 4Gi of memory free") }, 90 * 24 * 60, nil},
 		{"a run that moves", nil, func(g *digestWorld) {
 			g.line(40, "session_start", map[string]any{"session": "s-1", "model": "factory/small", "attempt": 1})
@@ -103,7 +104,7 @@ func TestTheOwnedWaitTakesTheFirstRowThatHolds(t *testing.T) {
 			ended := g.at(6)
 			g.caseStep(factoryd.CaseStep{CaseID: id, Rung: 2, StartedAt: g.at(5), EndedAt: &ended, Outcome: factoryd.StepHandedUp})
 		}, 46, nil},
-		{"a rung's step past its due on a queued card", func(c *factoryd.Task) { c.Status = "queued" }, func(g *digestWorld) {
+		{"a rung's step past its due on a queued card", func(c *kernel.Task) { c.Status = "queued" }, func(g *digestWorld) {
 			queued(g, "waits on #7")
 			rungStep(factoryd.CaseAtHuman, 1, 45)(g)
 		}, 46, nil},

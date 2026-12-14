@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -38,7 +39,7 @@ func TestASessionReadsTheProjectsDocumentsAndSandboxCompanions(t *testing.T) {
 					w.fj.AddRepo(r, map[string]string{"README.md": "# " + r + "\n"}).Private = false
 				}
 			}
-			w.task(factoryd.Task{ID: "t1", Status: "running", Objective: "fix it", Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
+			w.task(kernel.Task{ID: "t1", Status: "running", Objective: "fix it", Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
 			if _, err := w.run(factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"},
 				resultLine(true, "pushed branch factory/t1 at c0ffee")); err != nil {
 				t.Fatalf("RunSession: %v", err)

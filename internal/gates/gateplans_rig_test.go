@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 const g3Plan = "t-plan"
@@ -40,7 +41,7 @@ func g3Seed(r *rig, p factoryd.Plan, status string) {
 		r.t.Fatal(err)
 	}
 	issue := r.fj.AddIssue(repoFull, r.fj.BotUser, "the plan", "the plan body")
-	g3Task(r, factoryd.Task{ID: g3Plan, Status: status, Source: factoryd.SourceChat, IssueNumber: issue.Number})
+	g3Task(r, kernel.Task{ID: g3Plan, Status: status, Source: factoryd.SourceChat, IssueNumber: issue.Number})
 	exec(r.t, r.pg, `UPDATE tasks SET track = 'plan' WHERE id = $1`, g3Plan)
 	if _, err := r.pg.AddPlanRevision(r.t.Context(), g3Plan, b, "sha"); err != nil {
 		r.t.Fatal(err)
@@ -48,7 +49,7 @@ func g3Seed(r *rig, p factoryd.Plan, status string) {
 }
 
 // g3Task stores a task of the rig's repository; an ended one carries its finish.
-func g3Task(r *rig, t factoryd.Task) {
+func g3Task(r *rig, t kernel.Task) {
 	r.t.Helper()
 	t.Kind, t.Track, t.Repository, t.BudgetEUR = "agent", "direct", repoFull, 5
 	if t.Objective == "" {
@@ -66,7 +67,7 @@ func g3Task(r *rig, t factoryd.Task) {
 // g3Card files card key of plan t-plan under id in status status.
 func g3Card(r *rig, id, key, status string) {
 	r.t.Helper()
-	g3Task(r, factoryd.Task{ID: id, Status: status, Source: factoryd.SourcePlan, Parent: g3Plan, PlanKey: key})
+	g3Task(r, kernel.Task{ID: id, Status: status, Source: factoryd.SourcePlan, Parent: g3Plan, PlanKey: key})
 }
 
 // g3Merge gives card id a merge commit and the records of a pull request that merged at
@@ -87,7 +88,7 @@ func g3Judged(r *rig, id string, at time.Time, head string) {
 
 func g3Event(r *rig, id, kind string, at time.Time, detail map[string]any) {
 	r.t.Helper()
-	if _, err := r.pg.Record(r.t.Context(), factoryd.Event{TaskID: id, Repository: repoFull, Kind: kind, At: at, Detail: detail}); err != nil {
+	if _, err := r.pg.Record(r.t.Context(), kernel.Event{TaskID: id, Repository: repoFull, Kind: kind, At: at, Detail: detail}); err != nil {
 		r.t.Fatal(err)
 	}
 }
@@ -281,7 +282,7 @@ func g3Backdate(r *rig, id, kind string) {
 func unmarshalInto(b []byte, p *factoryd.Plan) error { return jsonUnmarshal(string(b), p) }
 
 // mustTask is task id, which must exist.
-func mustTask(t *testing.T, r *rig, id string) factoryd.Task {
+func mustTask(t *testing.T, r *rig, id string) kernel.Task {
 	t.Helper()
 	tk, ok, err := r.pg.Task(r.t.Context(), id)
 	if err != nil || !ok {

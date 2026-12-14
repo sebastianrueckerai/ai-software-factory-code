@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -29,7 +30,7 @@ type run struct {
 	Model   string
 	Notes   []string
 	// Moments are the instants the notes name.
-	Moments factoryd.Moments
+	Moments kernel.Moments
 }
 
 // Duration is the run's length in minutes, or hours and minutes.
@@ -86,7 +87,7 @@ type point struct {
 	end     bool // a session's end: note is its outcome
 	calls   int  // a session's attempt number
 	model   string
-	moments factoryd.Moments
+	moments kernel.Moments
 }
 
 // runsOf is card t's life as runs of its stages, in order, from its
@@ -97,7 +98,7 @@ type point struct {
 // question and its withdrawal are notes on the run they fall in, a stall
 // on the provider a note inside the run (the card's state did not
 // change). The last run ends at the card's end, or now.
-func runsOf(t factoryd.Task, events []factoryd.Event, steps []map[string]any, calls []policy.ModelCall, now time.Time) []run {
+func runsOf(t kernel.Task, events []kernel.Event, steps []map[string]any, calls []policy.ModelCall, now time.Time) []run {
 	var pts []point
 	for _, e := range events {
 		switch e.Kind {
@@ -281,7 +282,7 @@ func lifeLine(runs []run, spent float64) string {
 
 // lifeOf is card t's runs from its events, its timeline's steps and its
 // model calls; a read that fails leaves its part out and is logged.
-func (c *Console) lifeOf(ctx context.Context, t factoryd.Task, steps []map[string]any) []run {
+func (c *Console) lifeOf(ctx context.Context, t kernel.Task, steps []map[string]any) []run {
 	events, err := c.cfg.Events.TaskEvents(ctx, t.ID, eventLimitMax)
 	if err != nil {
 		log.Printf("console: the events of %s: %v", t.ID, err)

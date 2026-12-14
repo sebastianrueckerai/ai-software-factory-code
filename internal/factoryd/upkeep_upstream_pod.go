@@ -282,7 +282,7 @@ func (u *UpstreamPod) wholeLog(ctx context.Context, ns string, job podRun, phase
 // and its last log lines, scrubbed, for good when agentdoc itself refused
 // or handed back a path outside the map and the card flow; code without
 // Commit is refused for good.
-func (u *UpstreamPod) Agentdoc(ctx context.Context, code, docs Repo, urlOf func(Repo) string, policy map[string][]byte) (agentdoc.Result, error) {
+func (u *UpstreamPod) Agentdoc(ctx context.Context, code, docs kernel.Repo, urlOf func(kernel.Repo) string, policy map[string][]byte) (agentdoc.Result, error) {
 	tree, err := tarball(policy)
 	if err != nil {
 		return agentdoc.Result{}, err
@@ -298,7 +298,7 @@ func (u *UpstreamPod) Agentdoc(ctx context.Context, code, docs Repo, urlOf func(
 	var res agentdoc.Result
 	refused, missing := false, false
 	job := podRun{pod: agentdocPodName, container: "agentdoc", image: u.WorkerImage, imageEnv: "WORKER_IMAGE", program: agentdocProgram, files: map[string][]byte{"policy": []byte(tree)},
-		login:  &podLogin{user: u.Forgejo.BotUser, prefix: agentdocTokenPrefix, scopes: []string{"read:repository"}, repos: []Repo{code, docs}},
+		login:  &podLogin{user: u.Forgejo.BotUser, prefix: agentdocTokenPrefix, scopes: []string{"read:repository"}, repos: []kernel.Repo{code, docs}},
 		egress: forgeOnlyEgressSpec(agentdocPodName, git.Hostname()),
 		env: []any{
 			map[string]any{"name": "HOME", "value": "/home/runner"},
@@ -417,7 +417,7 @@ type podRun struct {
 type podLogin struct {
 	user, prefix string
 	scopes       []string
-	repos        []Repo
+	repos        []kernel.Repo
 }
 
 // runLogins are the users and name prefixes of the tokens runs mint: the

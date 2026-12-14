@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -26,15 +27,15 @@ func skeleton(t *testing.T) *digestWorld {
 	g.setTree(func(tr *policy.Tree) {
 		tr.Projects["app"] = policy.ProjectConfig{Repository: "sf/app", Objects: policy.ObjectsFactory, Waits: &policy.Waits{NoPushSessions: 2}}
 	})
-	g.task(factoryd.Task{ID: "t1344", Kind: "agent", Repository: "sf/app", IssueNumber: 1344, Status: "running", Track: policy.TrackPlan})
+	g.task(kernel.Task{ID: "t1344", Kind: "agent", Repository: "sf/app", IssueNumber: 1344, Status: "running", Track: policy.TrackPlan})
 	if err := g.pg.SetPlanName(t.Context(), "t1344", "session-metrics"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := g.pg.AddPlanRevision(t.Context(), "t1344", mustJSON(factoryd.Plan{}), "r1"); err != nil {
 		t.Fatal(err)
 	}
-	g.task(factoryd.Task{ID: "t1402", Kind: "agent", Repository: "sf/app", IssueNumber: 1402, Status: "done"})
-	g.card(func(c *factoryd.Task) {
+	g.task(kernel.Task{ID: "t1402", Kind: "agent", Repository: "sf/app", IssueNumber: 1402, Status: "done"})
+	g.card(func(c *kernel.Task) {
 		c.Source, c.Parent, c.PlanRevision = factoryd.SourcePlan, "t1344", 2
 		c.Status, c.Gate, c.SpentEUR = "in-review", factoryd.GateApproval, 4.92
 	})

@@ -8,9 +8,10 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
-var scanRepo = factoryd.Repo{Owner: "shop", Name: "shop"}
+var scanRepo = kernel.Repo{Owner: "shop", Name: "shop"}
 
 const (
 	scanRepoURL  = "http://" + scanForgeHost + ":3000/shop/shop.git"

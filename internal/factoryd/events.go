@@ -12,6 +12,8 @@ import (
 	"sync"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // The events (stage11-design.md section 2): the fixed list a later triggers
@@ -200,7 +202,7 @@ func (tl *Timeline) WriteRow(ctx context.Context, taskID, event, actor, via stri
 	if !ok {
 		return fmt.Errorf("event %s: no such task", event)
 	}
-	e := Event{Repository: t.Repository, TaskID: t.ID, IssueNumber: t.IssueNumber, Kind: event,
+	e := kernel.Event{Repository: t.Repository, TaskID: t.ID, IssueNumber: t.IssueNumber, Kind: event,
 		Actor: actor, Via: via, Detail: detail}
 	if _, err := tl.Events.Record(ctx, e); err != nil {
 		return fmt.Errorf("event %s: the row: %w", event, err)
@@ -213,7 +215,7 @@ func (tl *Timeline) WriteRow(ctx context.Context, taskID, event, actor, via stri
 // writer ends the case by; said holds the moments the reason names. A card
 // with no live ask, or a Timeline with no store, writes none: a second pass
 // after a failed close finds the case ended and writes no second row.
-func (tl *Timeline) WithdrawAsk(ctx context.Context, t Task, sentence string, said Moments) error {
+func (tl *Timeline) WithdrawAsk(ctx context.Context, t kernel.Task, sentence string, said kernel.Moments) error {
 	if tl == nil || tl.Events == nil || tl.Store == nil {
 		return nil
 	}
@@ -246,7 +248,7 @@ func clause(sentence string) string {
 // carries — an outside push to a document repository (the 2026-10-15
 // plan, item 6). e's repository, actor and via stand as given; a Timeline
 // with no recorder writes none (a failure is logged).
-func (tl *Timeline) RecordProjectRow(ctx context.Context, e Event) {
+func (tl *Timeline) RecordProjectRow(ctx context.Context, e kernel.Event) {
 	if tl == nil || tl.Events == nil {
 		return
 	}
@@ -259,7 +261,7 @@ func (tl *Timeline) RecordProjectRow(ctx context.Context, e Event) {
 // IdentityKey makes it one row per fact, whichever retry records it
 // first. A failed write is logged — a fact never fails the decision it
 // records, and the decision is never retried for the fact's sake.
-func (tl *Timeline) RecordFact(ctx context.Context, e Event) {
+func (tl *Timeline) RecordFact(ctx context.Context, e kernel.Event) {
 	if tl == nil || tl.Events == nil {
 		return
 	}
@@ -281,7 +283,7 @@ const ReasonCardGone = "its card is gone: "
 // closed, or failed for a screening, whose gate belongs to the card's
 // run. A failed plan keeps its prover, which a replan of the
 // plan takes up again, and a done plan's prover still writes its proofs.
-func cardGone(ctx context.Context, store Store, c Task) (string, error) {
+func cardGone(ctx context.Context, store Store, c kernel.Task) (string, error) {
 	parent, ok, err := store.Task(ctx, c.Parent)
 	switch {
 	case err != nil:
@@ -302,7 +304,7 @@ func cardGone(ctx context.Context, store Store, c Task) (string, error) {
 // to turn done, a card cut into a successor done through it, and the
 // plan's newest revision leaves no part to a later round, the plan records
 // all_children_done and its issue says so.
-func taskEnded(ctx context.Context, tl *Timeline, store Store, forgejo *Forgejo, wf Workflows, t Task, final, why string) {
+func taskEnded(ctx context.Context, tl *Timeline, store Store, forgejo *Forgejo, wf Workflows, t kernel.Task, final, why string) {
 	detail := map[string]any{"state": final}
 	if why != "" {
 		detail["reason"] = why
@@ -317,7 +319,7 @@ func taskEnded(ctx context.Context, tl *Timeline, store Store, forgejo *Forgejo,
 	signalDependents(ctx, store, wf, t.ID)
 	// the freed slot goes to the oldest queued card of the same project
 	pullQueued(ctx, store, wf, t.Repository)
-	if !t.PlanCard() || final != "done" {
+	if !IsPlanCard(t) || final != "done" {
 		return
 	}
 	allDoneMu.Lock()
@@ -335,7 +337,7 @@ func taskEnded(ctx context.Context, tl *Timeline, store Store, forgejo *Forgejo,
 		log.Printf("task %s: the cards of plan %s: %v", t.ID, t.Parent, err)
 		return
 	}
-	if len(cards) == 0 || slices.ContainsFunc(cards, func(c Task) bool { return c.Status != "done" }) {
+	if len(cards) == 0 || slices.ContainsFunc(cards, func(c kernel.Task) bool { return c.Status != "done" }) {
 		return
 	}
 	switch later, err := leavesRounds(ctx, store, t.Parent); {
@@ -351,7 +353,7 @@ func taskEnded(ctx context.Context, tl *Timeline, store Store, forgejo *Forgejo,
 		log.Printf("task %s: plan %s has no issue to tell (%v)", t.ID, t.Parent, err)
 		return
 	}
-	repo, err := SplitRepo(plan.Repository)
+	repo, err := kernel.SplitRepo(plan.Repository)
 	if err == nil {
 		_, err = forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, plan.IssueNumber, fmt.Sprintf("All %d cards of this plan are done.", len(cards)))
 	}

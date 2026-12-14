@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 func g1Models(r *rig) []string {
@@ -17,7 +18,7 @@ func g1Models(r *rig) []string {
 	return out
 }
 
-func g1ReviewEvents(t *testing.T, r *rig) []factoryd.Event {
+func g1ReviewEvents(t *testing.T, r *rig) []kernel.Event {
 	t.Helper()
 	events, err := r.pg.TaskEventsOfKind(t.Context(), r.task, factoryd.EventModelReview, 10)
 	if err != nil {

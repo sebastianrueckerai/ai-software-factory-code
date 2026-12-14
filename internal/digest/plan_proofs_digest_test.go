@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -32,11 +33,11 @@ func flagPlan() factoryd.Plan {
 }
 
 // flagPlanCard is card t1410 as plan1's card under key, plan1 done with flagPlan as its revision 1.
-func flagPlanCard(t *testing.T, now int, key string, change func(*factoryd.Task)) *digestWorld {
+func flagPlanCard(t *testing.T, now int, key string, change func(*kernel.Task)) *digestWorld {
 	t.Helper()
 	g := bareDigest(t, now)
-	g.task(factoryd.Task{ID: "plan1", Kind: "agent", Repository: "sf/app", IssueNumber: 1340, Track: policy.TrackPlan, Status: "done", PlanName: "blind proofs"})
-	g.card(func(c *factoryd.Task) {
+	g.task(kernel.Task{ID: "plan1", Kind: "agent", Repository: "sf/app", IssueNumber: 1340, Track: policy.TrackPlan, Status: "done", PlanName: "blind proofs"})
+	g.card(func(c *kernel.Task) {
 		c.Source, c.Parent, c.PlanKey = factoryd.SourcePlan, "plan1", key
 		if change != nil {
 			change(c)
@@ -52,10 +53,10 @@ func flagPlanCard(t *testing.T, now int, key string, change func(*factoryd.Task)
 // criteria and reads their rows on the integration card. At its approval the test criterion
 // no row holds flags, and a human criterion does not.
 func TestADigestOfASuccessorReadsTheIntegrationCardsRows(t *testing.T) {
-	g := flagPlanCard(t, 60, "integ", func(c *factoryd.Task) {
+	g := flagPlanCard(t, 60, "integ", func(c *kernel.Task) {
 		c.Source, c.Status, c.Gate = factoryd.SourceSuccessor, "in-review", factoryd.GateApproval
 	})
-	g.task(factoryd.Task{ID: "t-int", Kind: "agent", Repository: "sf/app", IssueNumber: 1400, Source: factoryd.SourcePlan, Parent: "plan1", PlanKey: "integ", Status: "failed"})
+	g.task(kernel.Task{ID: "t-int", Kind: "agent", Repository: "sf/app", IssueNumber: 1400, Source: factoryd.SourcePlan, Parent: "plan1", PlanKey: "integ", Status: "failed"})
 	var rows []factoryd.CriterionVerdict
 	for _, c := range flagPlan().Criteria {
 		if c.ID != "pages_ok" && c.ID != "group_open" {

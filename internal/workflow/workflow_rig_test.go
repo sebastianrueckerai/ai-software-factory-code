@@ -15,6 +15,7 @@ import (
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -61,7 +62,7 @@ type rig struct {
 
 	// state is Reconcile's answer; usageRow what ReadUsage reads back.
 	state    factoryd.RunState
-	usageRow factoryd.TaskUsage
+	usageRow kernel.TaskUsage
 
 	// what the stubs recorded, in order
 	sessions      []factoryd.SessionInput
@@ -112,7 +113,7 @@ type rig struct {
 	supervised    []factoryd.GateSupervision
 	infoAsked     []string
 	closed        int
-	usageRows     []factoryd.TaskUsage
+	usageRows     []kernel.TaskUsage
 	rollouts      int
 	watches       int
 	reverts       []string
@@ -230,11 +231,11 @@ func (h *rig) stubs() map[string]any {
 			return nil
 		},
 		factoryd.ActivityReconcile: func(context.Context, string) (factoryd.RunState, error) { return h.state, nil },
-		factoryd.ActivityRecordUsage: func(_ context.Context, _ string, u factoryd.TaskUsage) error {
+		factoryd.ActivityRecordUsage: func(_ context.Context, _ string, u kernel.TaskUsage) error {
 			h.usageRow, h.usageRows = u, append(h.usageRows, u)
 			return nil
 		},
-		factoryd.ActivityReadUsage: func(context.Context, string) (factoryd.TaskUsage, error) { return h.usageRow, nil },
+		factoryd.ActivityReadUsage: func(context.Context, string) (kernel.TaskUsage, error) { return h.usageRow, nil },
 		factoryd.ActivitySuccessor: func(_ context.Context, in factoryd.SuccessorInput) (string, error) {
 			h.successors = append(h.successors, in)
 			return "#41", nil
@@ -441,7 +442,7 @@ func (h *rig) stubs() map[string]any {
 			return factoryd.CapResumed{Resume: in.Turned}, nil
 		},
 		factoryd.ActivityLimitResume: func(context.Context, string, string) (bool, error) { return false, nil },
-		factoryd.ActivityEndCase: func(_ context.Context, caseID int64, reason string, _ factoryd.Moments) error {
+		factoryd.ActivityEndCase: func(_ context.Context, caseID int64, reason string, _ kernel.Moments) error {
 			h.ended = append(h.ended, fmt.Sprintf("%d %s", caseID, reason))
 			return nil
 		},

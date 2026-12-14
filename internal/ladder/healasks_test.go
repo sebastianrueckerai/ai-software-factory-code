@@ -10,14 +10,15 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // waitingCard is a card at the human whose one ask ended endedAgo ago.
-func (w *world) waitingCard(id string, endedAgo time.Duration) (factoryd.Task, factoryd.Case) {
+func (w *world) waitingCard(id string, endedAgo time.Duration) (kernel.Task, factoryd.Case) {
 	w.t.Helper()
 	issue := w.fj.AddIssue(demoRepo, "sebastian", "the card stopped", "work")
-	w.card(id, "waiting-human", func(t *factoryd.Task) { t.IssueNumber = issue.Number })
+	w.card(id, "waiting-human", func(t *kernel.Task) { t.IssueNumber = issue.Number })
 	c := w.humanCase(id, factoryd.CaseSessionCap, askedCap)
 	w.record(id, factoryd.EventQuestionAnswered, "sebastian", factoryd.ViaChat, map[string]any{
 		"action": factoryd.ActExtend, "agent_time_s": 1800, "comment": int64(27002)})

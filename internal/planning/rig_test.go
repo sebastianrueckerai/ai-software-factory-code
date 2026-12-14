@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
@@ -203,7 +204,7 @@ func (w *world) activity(name string, out any, args ...any) error {
 }
 
 // create stores task t, failing the test when the store refuses it.
-func (w *world) create(t factoryd.Task) factoryd.Task {
+func (w *world) create(t kernel.Task) kernel.Task {
 	w.t.Helper()
 	if err := w.pg.CreateTask(context.Background(), t); err != nil {
 		w.t.Fatal(err)
@@ -212,7 +213,7 @@ func (w *world) create(t factoryd.Task) factoryd.Task {
 }
 
 // task reads task id back.
-func (w *world) task(id string) factoryd.Task {
+func (w *world) task(id string) kernel.Task {
 	w.t.Helper()
 	t, ok, err := w.pg.Task(context.Background(), id)
 	if err != nil || !ok {

@@ -13,24 +13,25 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 )
 
 // reportParent is the card a report task reads: the webhook's task of an
 // outsider on the repository.
-func reportParent() factoryd.Task {
-	return factoryd.Task{ID: "t-parent", Status: "queued", Objective: "the slug breaks on BAD000", Repository: repo, SHA: "abc123",
+func reportParent() kernel.Task {
+	return kernel.Task{ID: "t-parent", Status: "queued", Objective: "the slug breaks on BAD000", Repository: repo, SHA: "abc123",
 		IssueNumber: 5, Author: "visitor", Source: "webhook", Track: policy.TrackDirect, RequiredCapabilities: []string{policy.ClassCoder}}
 }
 
 // reportSeed seeds the parent card and its running screening report task.
-func reportSeed(t *testing.T, w *world) factoryd.Task {
+func reportSeed(t *testing.T, w *world) kernel.Task {
 	t.Helper()
 	if err := w.pg.CreateTask(context.Background(), reportParent()); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	report := factoryd.Task{ID: "t1", Status: "running", Objective: "the slug breaks on BAD000", Repository: repo, SHA: "abc123",
+	report := kernel.Task{ID: "t1", Status: "running", Objective: "the slug breaks on BAD000", Repository: repo, SHA: "abc123",
 		Process: "maintenance", Parent: "t-parent", Source: factoryd.SourceScreening, Track: policy.TrackDirect,
 		Author: "visitor", RequiredCapabilities: []string{policy.ClassAnalyzer}, BudgetEUR: 2}
 	if err := w.pg.CreateTask(context.Background(), report); err != nil {
@@ -103,7 +104,7 @@ func TestAReportOnAnAlertFiledCardRunsAsTelemetry(t *testing.T) {
 	if err := w.pg.CreateTask(context.Background(), parent); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	if err := w.pg.CreateTask(context.Background(), factoryd.Task{ID: "t1", Status: "running", Objective: "o", Repository: repo,
+	if err := w.pg.CreateTask(context.Background(), kernel.Task{ID: "t1", Status: "running", Objective: "o", Repository: repo,
 		SHA: "abc123", Process: "maintenance", Parent: "t-parent", Source: factoryd.SourceScreening, Track: policy.TrackDirect,
 		Author: "factory-agent", RequiredCapabilities: []string{policy.ClassAnalyzer}, BudgetEUR: 2}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
@@ -269,7 +270,7 @@ func TestAReportTaskFilesItsScreeningAnswer(t *testing.T) {
 func TestAReportTaskFilesItsRepro(t *testing.T) {
 	w := reportWorld(t)
 	ctx := context.Background()
-	for _, task := range []factoryd.Task{
+	for _, task := range []kernel.Task{
 		{ID: "t-alert", Status: "running", Repository: repo, Source: factoryd.SourceAlert, Track: policy.TrackDirect},
 		{ID: "t-issue", Status: "running", Repository: repo, Source: "webhook", ReproCommand: "make repro", Track: policy.TrackDirect},
 		{ID: "t-plain", Status: "running", Repository: repo, Source: "webhook", Track: policy.TrackDirect},

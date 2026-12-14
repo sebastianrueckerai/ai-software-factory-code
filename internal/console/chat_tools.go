@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/manual"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
@@ -329,7 +330,7 @@ func isPriced(name string) bool {
 }
 
 // card is the tool's card, refused unless it is the chat project's.
-func (t *turn) card(in toolInput) (factoryd.Task, error) {
+func (t *turn) card(in toolInput) (kernel.Task, error) {
 	return t.c.cardIn(t.r.Context(), t.a, in.TaskID)
 }
 
@@ -682,7 +683,7 @@ func (t *turn) describe(tool chatTool, in *toolInput) (string, error) {
 		return sanitize.Inbound(t.poolDesc(tool.title)), nil
 	}
 	parts := []string{tool.title}
-	var k factoryd.Task
+	var k kernel.Task
 	if in.TaskID != "" {
 		var err error
 		if k, err = t.card(*in); err != nil {
@@ -788,7 +789,7 @@ func (t *turn) describe(tool chatTool, in *toolInput) (string, error) {
 			Head string `json:"head"`
 		}
 		if json.Unmarshal(in.Args, &args) == nil && args.Head != "" {
-			parts = append(parts, fmt.Sprintf("merges %s of pull request #%d", factoryd.ShortSHA(args.Head), k.PRNumber))
+			parts = append(parts, fmt.Sprintf("merges %s of pull request #%d", textutil.ShortSHA(args.Head), k.PRNumber))
 		}
 		if len(in.Answers) > 0 {
 			lines := make([]string, 0, len(in.Answers))
@@ -893,7 +894,7 @@ func numbered(choices []string) string {
 
 // planQuestions are the questions of plan card t's newest revision; none
 // for a card that is no plan.
-func (c *Console) planQuestions(ctx context.Context, t factoryd.Task) ([]factoryd.PlanQuestion, error) {
+func (c *Console) planQuestions(ctx context.Context, t kernel.Task) ([]factoryd.PlanQuestion, error) {
 	if t.Track != policy.TrackPlan {
 		return nil, nil
 	}
@@ -963,7 +964,7 @@ func (t *turn) answerIn(ctx context.Context, in toolInput) (string, error) {
 // decideHoldout keeps or drops the extra promise in.Holdout of plan k's
 // revision in.Revision through the door a human's press uses, in.Text the
 // reason the event records.
-func (t *turn) decideHoldout(ctx context.Context, k factoryd.Task, in toolInput) (string, error) {
+func (t *turn) decideHoldout(ctx context.Context, k kernel.Task, in toolInput) (string, error) {
 	a, err := t.planActor()
 	if err != nil {
 		return "", err
@@ -1000,7 +1001,7 @@ func (t *turn) fileForCase(in toolInput, body string, ups []upload, try int) (st
 	}
 	args := map[string]any{"title": in.Title, "why": in.Why, "summary": in.Summary, "body": body, "track": in.Track, "track_reason": in.TrackReason,
 		"rung": in.Rung, "rung_reason": in.RungReason, "image": in.Image, "carry_pr": in.CarryPR, "roadmap_item": in.RoadmapItem, "refile_of": in.RefileOf}
-	ctx = context.WithValue(ctx, uploadsKey{}, func(ctx context.Context, repo factoryd.Repo, issue int64) string {
+	ctx = context.WithValue(ctx, uploadsKey{}, func(ctx context.Context, repo kernel.Repo, issue int64) string {
 		path := fmt.Sprintf("/api/v1/repos/%s/%s/issues/%d/assets", url.PathEscape(repo.Owner), url.PathEscape(repo.Name), issue)
 		return t.c.uploadAssets(context.WithoutCancel(ctx), t.a, repo.String(), path, ups)
 	})
@@ -1041,7 +1042,7 @@ func actionNames() []string {
 }
 
 // cardLine is t on one line for the agent.
-func cardLine(t factoryd.Task) string {
+func cardLine(t kernel.Task) string {
 	s := fmt.Sprintf("#%d %s %q %s (%s)", t.IssueNumber, t.ID, factoryd.CardTitle(t), t.Status, factoryd.StatusMeaning(t.Status))
 	if t.Gate != "" {
 		s += fmt.Sprintf(", gate %s (%s)", t.Gate, factoryd.GateMeaning(t.Gate))
@@ -1075,7 +1076,7 @@ func boardLine(k card) string {
 // reason; "" for an agent card, an open one or a done one.
 func endWords(k card) string {
 	switch {
-	case k.Kind != "human" || !factoryd.Final(k.Status):
+	case k.Kind != "human" || !kernel.Final(k.Status):
 		return ""
 	case k.Closed.Reason != "":
 		return "needed you no more: " + k.Closed.Reason
@@ -1099,7 +1100,7 @@ const findTerms = "A find matches a card when every term matches it. A term is a
 // foundText is the find q over project p's cards, open and finished of
 // every age, as the board's find box matches them, for the agent. a is
 // the chat's actor, as boardText's is.
-func (c *Console) foundText(r *http.Request, p factoryd.Project, a actor, q string) (string, error) {
+func (c *Console) foundText(r *http.Request, p kernel.Project, a actor, q string) (string, error) {
 	if strings.TrimSpace(q) == "" {
 		return "", refuse(http.StatusBadRequest, "The find needs a query. "+findTerms)
 	}
@@ -1145,7 +1146,7 @@ func foundWords(project, q string, cards []card) string {
 // agent: each column with its cards and the approval requests waiting. a
 // is the chat's actor, whose human its approval cards read a healed
 // head's checks as.
-func (c *Console) boardText(r *http.Request, p factoryd.Project, a actor) (string, error) {
+func (c *Console) boardText(r *http.Request, p kernel.Project, a actor) (string, error) {
 	d, err := c.boardOf(r, boardFilter{Project: p.Name}, a)
 	if errors.Is(err, errNoProject) {
 		return "Project " + p.Name + ": " + noBoard + ".", nil
@@ -1236,7 +1237,7 @@ func (in toolInput) limit() int {
 
 // pending is the pending approval request of card in's in the chat's
 // project whose kind is one of kinds, the card, and whether one pends.
-func (t *turn) pending(in toolInput, kinds ...string) (factoryd.ApprovalRequest, factoryd.Task, bool, error) {
+func (t *turn) pending(in toolInput, kinds ...string) (factoryd.ApprovalRequest, kernel.Task, bool, error) {
 	k, err := t.card(in)
 	if err != nil {
 		return factoryd.ApprovalRequest{}, k, false, err
@@ -1267,7 +1268,7 @@ func (t *turn) mergeRequest(in toolInput) (factoryd.ApprovalRequest, error) {
 		var spec factoryd.MergeSpec
 		json.Unmarshal(q.Spec, &spec) // #nosec G104 -- a spec that does not decode names no head
 		err = refuse(http.StatusConflict, fmt.Sprintf("A newer merge request of #%d is pending since the offer: request %d at head %s, not request %d. Offer the choice again for the new head.",
-			k.IssueNumber, q.ID, factoryd.ShortSHA(spec.HeadSHA), in.Request))
+			k.IssueNumber, q.ID, textutil.ShortSHA(spec.HeadSHA), in.Request))
 	}
 	if err == nil {
 		err = t.mergeOnRungs(k, q)
@@ -1295,7 +1296,7 @@ func (t *turn) planRequest(in toolInput) (int64, error) {
 // case climbs its rungs: the merge reaches a human only through the
 // case's face, once a rung hands it up. In rung 2's wake the refusal names
 // the case's own ends.
-func (t *turn) mergeOnRungs(k factoryd.Task, q factoryd.ApprovalRequest) error {
+func (t *turn) mergeOnRungs(k kernel.Task, q factoryd.ApprovalRequest) error {
 	c, climbs, err := t.c.climbing(t.r.Context(), q)
 	switch {
 	case err != nil:
@@ -1315,7 +1316,7 @@ func (t *turn) mergeOnRungs(k factoryd.Task, q factoryd.ApprovalRequest) error {
 // a question of plan k whose case climbs its rungs: the question reaches
 // a human only through the case's face, once a rung hands it up. The case
 // is the one of the answer's revision and question.
-func (t *turn) planOnRungs(k factoryd.Task, in toolInput) error {
+func (t *turn) planOnRungs(k kernel.Task, in toolInput) error {
 	if t.a.caseWake() {
 		return nil
 	}
@@ -1412,7 +1413,7 @@ func (t *turn) humanWord(refused, tool, button string) (actor, error) {
 	return a, err
 }
 
-func eventLines(events []factoryd.Event) string {
+func eventLines(events []kernel.Event) string {
 	if len(events) == 0 {
 		return "No events."
 	}
@@ -2027,7 +2028,7 @@ func init() {
 					if err != nil {
 						return "", nil, err
 					}
-					repo, err := factoryd.SplitRepo(card.Repository)
+					repo, err := kernel.SplitRepo(card.Repository)
 					if err != nil {
 						return "", nil, err
 					}
@@ -2109,7 +2110,7 @@ func init() {
 				return note, nil, err
 			}},
 		{name: "set_accent", title: "Set a card's accent", write: true, check: (*turn).checkAccent,
-			params:   map[string]any{"task_id": taskParam, "accent": enum("colour, empty removes it", append([]string{""}, factoryd.Accents...)...)},
+			params:   map[string]any{"task_id": taskParam, "accent": enum("colour, empty removes it", append([]string{""}, kernel.Accents...)...)},
 			required: []string{"task_id"},
 			about:    "Set a card's colour label.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
@@ -2616,7 +2617,7 @@ func (t *turn) diff(in toolInput) (string, error) {
 	if k.PRNumber == 0 {
 		return "", refuse(http.StatusConflict, fmt.Sprintf("Card #%d has no pull request.", k.IssueNumber))
 	}
-	repo, err := factoryd.SplitRepo(k.Repository)
+	repo, err := kernel.SplitRepo(k.Repository)
 	if err != nil {
 		return "", refuse(http.StatusInternalServerError, "the task names no repository")
 	}

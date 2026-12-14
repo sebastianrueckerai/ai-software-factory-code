@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/doclinks"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -37,7 +38,7 @@ const (
 // BriefJobOf is the job of t's brief: a human's issue or API call keeps
 // its title (the project agent's issue is no human's), a human's card
 // asks, and every other card carries work.
-func BriefJobOf(t Task) BriefJob {
+func BriefJobOf(t kernel.Task) BriefJob {
 	switch {
 	case (t.Source == SourceWebhook || t.Source == SourceAPI) && !t.ChatFiled:
 		return BriefHumanIssue
@@ -398,7 +399,7 @@ var continuesLine = regexp.MustCompile(`^Continues #\d+\.(?:\n\n|$)`)
 // first, then old's own text without the line it opened with when it
 // continued another card. A card with no issue, factoryd's own human card
 // before its face, gives its text alone.
-func ContinuesBody(old Task) string {
+func ContinuesBody(old kernel.Task) string {
 	_, body, _ := strings.Cut(old.Objective, "\n\n")
 	body = continuesLine.ReplaceAllString(body, "")
 	if old.IssueNumber == 0 {
@@ -492,7 +493,7 @@ func (b *BriefTally) Reset(key string) {
 // writer's try. On a pass, or on the try that files anyway, t takes the
 // brief's why line, summary and unchecked mark, and admit answers nil;
 // else the refusal, which goes back to the writer (pass).
-func admit(t *Task, b BriefText, refs RefResolver, try int) error {
+func admit(t *kernel.Task, b BriefText, refs RefResolver, try int) error {
 	unchecked, err := pass(b, BriefJobOf(*t), refs, try)
 	if err != nil {
 		return err
@@ -598,7 +599,7 @@ func (filedRefs) Err() error                       { return nil }
 type botRefs struct {
 	ctx        context.Context
 	f          *Forgejo
-	repo, docs Repo
+	repo, docs kernel.Repo
 	err        error
 	tree       []string
 	facts      TextFacts
@@ -622,7 +623,7 @@ func (r *botRefs) Issue(n int) (string, string, bool) {
 }
 
 func (r *botRefs) Files(path string) []string {
-	if r.docs == (Repo{}) {
+	if r.docs == (kernel.Repo{}) {
 		return []string{path}
 	}
 	if r.tree == nil {
@@ -640,7 +641,7 @@ func (r *botRefs) Files(path string) []string {
 }
 
 func (r *botRefs) Heading(file, id string) bool {
-	if r.docs == (Repo{}) {
+	if r.docs == (kernel.Repo{}) {
 		return true
 	}
 	content, _, err := r.f.FileContent(r.ctx, r.docs.Owner, r.docs.Name, "", file)

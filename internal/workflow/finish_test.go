@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -27,7 +28,7 @@ func TestFinishStoresTheEndAndClosesTheIssue(t *testing.T) {
 
 // A failed card's open pull request closes with the card.
 func TestFinishClosesTheOpenPullRequestOfAFailedCard(t *testing.T) {
-	g := newCardWorld(t, func(task *factoryd.Task) { task.Status = "in-review" })
+	g := newCardWorld(t, func(task *kernel.Task) { task.Status = "in-review" })
 	fork := g.fj.AddRepo("factory-agent/factory-t1900", map[string]string{"README.md": "# the fork\n"})
 	fork.Collaborators[g.fj.BotUser] = "write"
 	sha := g.fj.Commit("factory-agent/factory-t1900", "factory/t1900", "the card's work", map[string]string{"app/app.go": "package app\n"})
@@ -45,7 +46,7 @@ func TestFinishClosesTheOpenPullRequestOfAFailedCard(t *testing.T) {
 // An issueless card ends as its close decides: the issue-less end still
 // stores the card's state.
 func TestFinishEndsAnIssuelessCard(t *testing.T) {
-	g := newCardWorld(t, func(task *factoryd.Task) { task.IssueNumber = 0 })
+	g := newCardWorld(t, func(task *kernel.Task) { task.IssueNumber = 0 })
 	g.runAct(factoryd.ActivityFinish, cardID, "done", "the work was already on main")
 	if status := cardStatus(t, g); status != "done" {
 		t.Fatalf("status = %q, want done without an issue", status)
@@ -55,7 +56,7 @@ func TestFinishEndsAnIssuelessCard(t *testing.T) {
 // A failed card's end carries the reason its issue comment gives, so the poke
 // that tells the human names it.
 func TestAFailedCardsPokeNamesItsReason(t *testing.T) {
-	g := newCardWorld(t, func(task *factoryd.Task) { task.Objective = "Add a make check target\n\nand wire it into CI" })
+	g := newCardWorld(t, func(task *kernel.Task) { task.Objective = "Add a make check target\n\nand wire it into CI" })
 	const reason = "policy: policy version 669: risk class forbidden is forbidden to agents: .forgejo/workflows/ci.yml"
 	g.runAct(factoryd.ActivityFinish, cardID, "failed", reason)
 	events, err := g.pg.TaskEvents(t.Context(), cardID, 10)
@@ -67,7 +68,7 @@ func TestAFailedCardsPokeNamesItsReason(t *testing.T) {
 		if e.Kind != factoryd.EventTaskEnded {
 			continue
 		}
-		m, ok := factoryd.PokeOf(e, task, factoryd.Task{})
+		m, ok := factoryd.PokeOf(e, task, kernel.Task{})
 		if !ok || !strings.Contains(m.Content, "failed: policy version 669: risk class forbidden is forbidden to agents") {
 			t.Fatalf("the poke = %+v, %t; want it to name the reason without the gate's code word", m, ok)
 		}
@@ -89,7 +90,7 @@ func TestACardMergedUnderAChainEndsMergedAndNotDone(t *testing.T) {
 	g.fj.Commit("sf/app", "card", "the work", map[string]string{"a.go": "package a\n"})
 	pr := g.fj.AddPull("sf/app", "sf/app", "card", "main", "factory-agent", "the card")
 	pr.Pull.Merged, pr.Pull.MergeCommit, pr.Pull.MergedBy = true, "m7", "factory-merge"
-	g.task(factoryd.Task{ID: cardID, Kind: "agent", Repository: "sf/app", IssueNumber: 1, Source: "webhook", Status: "in-review",
+	g.task(kernel.Task{ID: cardID, Kind: "agent", Repository: "sf/app", IssueNumber: 1, Source: "webhook", Status: "in-review",
 		Track: policy.TrackDirect, BudgetEUR: 5, PRNumber: pr.Number, CreatedAt: g.start})
 	g.runAct(factoryd.ActivityFinish, cardID, "done", "pull request merged by factory-merge")
 	task, _, err := g.pg.Task(t.Context(), cardID)
@@ -114,7 +115,7 @@ func TestARoutineCardsEndEndsItsRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g.task(factoryd.Task{ID: cardID, Kind: "agent", Repository: "sf/app", IssueNumber: 1, Source: factoryd.SourceRoutine, Status: "running",
+	g.task(kernel.Task{ID: cardID, Kind: "agent", Repository: "sf/app", IssueNumber: 1, Source: factoryd.SourceRoutine, Status: "running",
 		Track: policy.TrackDirect, BudgetEUR: 5, SpentEUR: 1.25, CreatedAt: g.start})
 	if err := g.pg.RoutineRunFiled(t.Context(), project, routine, filed.Run, cardID, 1, ""); err != nil {
 		t.Fatal(err)

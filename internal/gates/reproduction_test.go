@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -56,7 +57,7 @@ func TestACardWithoutAReproductionCommandRunsNothing(t *testing.T) {
 }
 
 func g2ReproCard(r *rig, command string) {
-	r.card(func(task *factoryd.Task) { task.ReproCommand = command })
+	r.card(func(task *kernel.Task) { task.ReproCommand = command })
 }
 
 func TestTheReproductionRunsItsCommandAtTheBaseThenTheHeadInASandbox(t *testing.T) {
@@ -164,7 +165,7 @@ func TestTheReproductionTakesTheAgentsFiledCommandOfAnAlert(t *testing.T) {
 		t.Run("issue command "+fmt.Sprint(command == ""), func(t *testing.T) {
 			r := newRig(t, nil)
 			c := g2Pods(t, r)
-			r.card(func(task *factoryd.Task) { task.Source, task.ReproCommand = factoryd.SourceAlert, command })
+			r.card(func(task *kernel.Task) { task.Source, task.ReproCommand = factoryd.SourceAlert, command })
 			if err := r.pg.SetAgentRepro(t.Context(), r.task, answers.ReproAnswer{Command: filed}); err != nil {
 				t.Fatal(err)
 			}
@@ -224,7 +225,7 @@ func TestAReproductionOnAnUnpinnedImageEscalatesWithoutAPod(t *testing.T) {
 		tree.Projects["repo"] = p
 	})
 	c := g2Pods(t, r)
-	r.card(func(task *factoryd.Task) { task.ReproCommand, task.Image = "go test ./x", "video" })
+	r.card(func(task *kernel.Task) { task.ReproCommand, task.Image = "go test ./x", "video" })
 	want := "the sandbox cannot start at image pin, and no session can fix it: see that factory/images.yaml on main declares the image and that its build lands, so the factory pins it, " +
 		"then answer to run the reproduction again, or close the card.\nimage video of project repo has no pin in force: no sandbox runs on it until the factory pins it"
 	res, err := g2Reproduction(t, r)

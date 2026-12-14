@@ -284,7 +284,7 @@ func TestGitHubCardsAreTheDoneCardsWithAPullRequestSinceTheSinceTimeWithoutAClos
 	const repo = "demo-app/demo-app"
 	file := func(id, repository string, pr int64, state string) {
 		t.Helper()
-		if err := pg.CreateTask(ctx, factoryd.Task{ID: id, Kind: "agent", Status: "in-review", Repository: repository, Objective: id, Track: "direct"}); err != nil {
+		if err := pg.CreateTask(ctx, kernel.Task{ID: id, Kind: "agent", Status: "in-review", Repository: repository, Objective: id, Track: "direct"}); err != nil {
 			t.Fatal(err)
 		}
 		if pr > 0 {
@@ -334,7 +334,7 @@ func TestClearGitHubFailuresGivesFailedCardsWithoutAPullRequestOneMoreTry(t *tes
 		pr       int64
 		state    string
 	}{{"t-f", "demo-app/demo-app", 0, failed}, {"t-o", "demo-app/demo-app", 4, "open"}, {"t-x", "linkshort/linkshort", 0, failed}, {"t-fpr", "demo-app/demo-app", 5, failed}} {
-		if err := pg.CreateTask(ctx, factoryd.Task{ID: c.id, Kind: "agent", Status: "in-review", Repository: c.repo, Objective: c.id, Track: "direct"}); err != nil {
+		if err := pg.CreateTask(ctx, kernel.Task{ID: c.id, Kind: "agent", Status: "in-review", Repository: c.repo, Objective: c.id, Track: "direct"}); err != nil {
 			t.Fatal(err)
 		}
 		if err := pg.SetGitHubPR(ctx, c.id, c.pr, "", c.state); err != nil {

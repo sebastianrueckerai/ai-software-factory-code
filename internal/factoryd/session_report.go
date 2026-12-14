@@ -17,6 +17,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
@@ -50,28 +51,28 @@ const maxReport = 64 << 10
 // Like every agent card it is on a track, the direct one, though it runs
 // its own class. Its brief is its source's, its text the parent's, which
 // its session reads.
-func openReport(ctx context.Context, store Store, workflows Workflows, budget policy.Budget, parent Task, source, class, sha string) (Task, error) {
+func openReport(ctx context.Context, store Store, workflows Workflows, budget policy.Budget, parent kernel.Task, source, class, sha string) (kernel.Task, error) {
 	b := SourceBriefs[source](BriefFacts{})
-	t, err := store.OpenReportTask(ctx, Task{ID: NewTaskID(), Priority: parent.Priority, RequiredCapabilities: []string{class}, Track: policy.TrackDirect,
+	t, err := store.OpenReportTask(ctx, kernel.Task{ID: kernel.NewTaskID(), Priority: parent.Priority, RequiredCapabilities: []string{class}, Track: policy.TrackDirect,
 		RiskClass: "standard", BudgetEUR: budget.ClampBudget(0), Status: "queued", Objective: IssueObjective(b.Title, parent.Objective), Repository: parent.Repository,
 		SHA: sha, Kind: "agent", Source: source, Author: parent.Author, AuthorWriter: parent.AuthorWriter, Parent: parent.ID, Why: b.Why, Summary: b.Summary})
 	if err != nil {
-		return Task{}, fmt.Errorf("open the %s task of %s: %w", source, parent.ID, err)
+		return kernel.Task{}, fmt.Errorf("open the %s task of %s: %w", source, parent.ID, err)
 	}
 	switch {
 	case t.Status == "closed" && strings.HasPrefix(t.ClosingReason, ReasonCardGone):
 		// the card's earlier end closed its report task (endOrphanReport);
 		// the card lives again and needs the report: a new run
 		if err := store.TransitionTask(ctx, t.ID, []string{"closed"}, "queued"); err != nil {
-			return Task{}, fmt.Errorf("open the %s task %s again: %w", source, t.ID, err)
+			return kernel.Task{}, fmt.Errorf("open the %s task %s again: %w", source, t.ID, err)
 		}
 		t.Status = "queued"
 		if err := workflows.Reopen(ctx, t.ID, "", TaskSignal{}); err != nil {
-			return Task{}, fmt.Errorf("start the %s task %s again: %w", source, t.ID, err)
+			return kernel.Task{}, fmt.Errorf("start the %s task %s again: %w", source, t.ID, err)
 		}
-	case !Final(t.Status):
+	case !kernel.Final(t.Status):
 		if err := workflows.Start(ctx, t.ID); err != nil {
-			return Task{}, fmt.Errorf("start the %s task %s: %w", source, t.ID, err)
+			return kernel.Task{}, fmt.Errorf("start the %s task %s: %w", source, t.ID, err)
 		}
 	}
 	return t, nil
@@ -94,7 +95,7 @@ func (r *session) RunReport(ctx context.Context, taskID, model string, pin int64
 	if err != nil {
 		return ReportResult{}, err
 	}
-	if !t.Report() {
+	if !IsReport(t) {
 		return ReportResult{}, terminalError("task %s is no report task", taskID)
 	}
 	parent, _, err := r.task(ctx, t.Parent)
@@ -127,7 +128,7 @@ func (r *session) RunReport(ctx context.Context, taskID, model string, pin int64
 			// the session reads the parent's text, which its card's brief heads
 			reads := t
 			reads.Objective = parent.Objective
-			end, err := r.reportSession(ctx, reads, repo, model, parent.Standing(), step, pin, guide, nil, answers, extra)
+			end, err := r.reportSession(ctx, reads, repo, model, AuthorStanding(parent), step, pin, guide, nil, answers, extra)
 			if err != nil {
 				return ReportResult{}, err
 			}
@@ -231,8 +232,8 @@ func reportLatest(activityDeadline time.Time, room time.Duration) time.Time {
 // findings, a human's answers and extra, in the task's own sandbox: the read token on
 // the repository and the project's document repository, and on the bot's
 // fork when extra has branches to fetch; no push token.
-func (r *session) reportSession(ctx context.Context, t Task, repo Repo, model, standing, step string, pin int64, guide string, findings, answers []string, extra reportExtra) (end reportEnd, err error) {
-	s := sessionSpec{id: newID("s-"), owner: r.ownerID(), model: model, repo: repo, startRef: t.SHA, step: step, report: true, guide: guide, standing: standing, findings: findings, answers: answers, planner: slices.Contains(plannerSteps, step),
+func (r *session) reportSession(ctx context.Context, t kernel.Task, repo kernel.Repo, model, standing, step string, pin int64, guide string, findings, answers []string, extra reportExtra) (end reportEnd, err error) {
+	s := sessionSpec{id: kernel.NewID("s-"), owner: r.ownerID(), model: model, repo: repo, startRef: t.SHA, step: step, report: true, guide: guide, standing: standing, findings: findings, answers: answers, planner: slices.Contains(plannerSteps, step),
 		branches: extra.branches, record: extra.record, directories: extra.directories, memory: extra.memory}
 	v, err := r.pinnedVersion(ctx, pin)
 	if err != nil {
@@ -344,7 +345,7 @@ func (r *session) reportSession(ctx context.Context, t Task, repo Repo, model, s
 			return reportEnd{}, err
 		}
 		if over != nil {
-			end.why = andSentence(end.why, capitalize(over.state()))
+			end.why = andSentence(end.why, textutil.Capitalize(over.state()))
 		}
 		if end.capped, err = r.store.CapRefusal(ctx, t.ID, startedAt); err != nil {
 			return reportEnd{}, err
@@ -368,7 +369,7 @@ func (r *session) reportSession(ctx context.Context, t Task, repo Repo, model, s
 
 // reportOf opens t's report task of source, an analyzer session at t's
 // commit, and waits until it is final.
-func (r *session) reportOf(ctx context.Context, t Task, source string) (Task, error) {
+func (r *session) reportOf(ctx context.Context, t kernel.Task, source string) (kernel.Task, error) {
 	return awaitReport(ctx, r.store, r.cfg.Workflows, r.cfg.Policy().Document.Budget, r.cfg.ChecksPoll, t, source)
 }
 
@@ -376,24 +377,24 @@ func (r *session) reportOf(ctx context.Context, t Task, source string) (Task, er
 // A report task that ends closed under the wait was ended for a card that
 // was gone when the heal pass read it and lives now: it is opened once
 // more.
-func awaitReport(ctx context.Context, store Store, workflows Workflows, budget policy.Budget, poll time.Duration, t Task, source string) (Task, error) {
+func awaitReport(ctx context.Context, store Store, workflows Workflows, budget policy.Budget, poll time.Duration, t kernel.Task, source string) (kernel.Task, error) {
 	for again := false; ; again = true {
 		child, err := openReport(ctx, store, workflows, budget, t, source, policy.ClassAnalyzer, t.SHA)
 		if err != nil {
-			return Task{}, err
+			return kernel.Task{}, err
 		}
-		for !Final(child.Status) {
+		for !kernel.Final(child.Status) {
 			select {
 			case <-ctx.Done():
-				return Task{}, ctx.Err()
+				return kernel.Task{}, ctx.Err()
 			case <-time.After(poll):
 			}
 			got, ok, err := store.Task(ctx, child.ID)
 			if err != nil {
-				return Task{}, err
+				return kernel.Task{}, err
 			}
 			if !ok {
-				return Task{}, terminalError("task %s not found", child.ID)
+				return kernel.Task{}, terminalError("task %s not found", child.ID)
 			}
 			child = got
 		}
@@ -424,7 +425,7 @@ func (r *session) Screen(ctx context.Context, taskID string) (ScreenResult, erro
 	res.Report = child.ID
 	r.record(ctx, t.ID, StepScreening, gateEnd(t, GateScreening, map[string]any{"verdict": res.Verdict, "reasons": res.Reasons, "report": child.ID}))
 	if res.Verdict == ScreenSuspect {
-		if _, err := r.store.InsertAlert(ctx, Alert{Kind: AlertScreening, Source: t.Standing(), TaskID: t.ID,
+		if _, err := r.store.InsertAlert(ctx, Alert{Kind: AlertScreening, Source: AuthorStanding(t), TaskID: t.ID,
 			Detail: map[string]any{"reasons": res.Reasons, "report": child.ID}}); err != nil {
 			log.Printf("task %s: record the screening alert: %v", t.ID, err)
 		}
@@ -505,7 +506,7 @@ func (r *session) FileAnswer(ctx context.Context, taskID, tool string, raw json.
 // last filing standing. A command is checked as the issue's is at intake,
 // and only a card an alert filed takes one: every other card's gate runs
 // its issue's command or none.
-func (r *session) fileRepro(ctx context.Context, t Task, raw json.RawMessage) ([]string, error) {
+func (r *session) fileRepro(ctx context.Context, t kernel.Task, raw json.RawMessage) ([]string, error) {
 	const tool = policy.ToolFileRepro
 	if t.Status != "running" {
 		return []string{tool + ": the task is " + t.Status + ", not running"}, nil
@@ -672,7 +673,7 @@ func (r *session) ScreenAnswer(ctx context.Context, taskID, text, question strin
 		return ScreenResult{}, err
 	}
 	if alias := r.visionAlias(t, pinned); alias != "" && comment != 0 {
-		if repo, err := SplitRepo(t.Repository); err == nil {
+		if repo, err := kernel.SplitRepo(t.Repository); err == nil {
 			for _, im := range r.lookAt(ctx, t, alias, r.commentAssets(ctx, t, repo, []int64{comment}), true) {
 				if im.Text != "" {
 					text += fmt.Sprintf("\n\nImage %q:\n%s", im.Name, im.Text)
@@ -719,7 +720,7 @@ func (r *session) ScreenAnswer(ctx context.Context, taskID, text, question strin
 	}
 	r.record(ctx, t.ID, StepScreening, gateEnd(t, GateScreening, step))
 	if res.Verdict == ScreenSuspect {
-		if _, err := r.store.InsertAlert(ctx, Alert{Kind: AlertScreening, Source: t.Standing(), TaskID: t.ID,
+		if _, err := r.store.InsertAlert(ctx, Alert{Kind: AlertScreening, Source: AuthorStanding(t), TaskID: t.ID,
 			Detail: map[string]any{"reasons": res.Reasons, "answer": true}}); err != nil {
 			log.Printf("task %s: record the screening alert: %v", t.ID, err)
 		}

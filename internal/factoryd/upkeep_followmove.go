@@ -14,8 +14,10 @@ import (
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/workflow"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 // The memo keys of a move's workflow: the input it started with, and the
@@ -231,24 +233,24 @@ func followOptions(bound, heartbeat time.Duration) workflow.ActivityOptions {
 }
 
 // followRepo is the repository of the move's project.
-func (r *upkeep) followRepo(ctx context.Context, in FollowMoveInput) (Repo, error) {
+func (r *upkeep) followRepo(ctx context.Context, in FollowMoveInput) (kernel.Repo, error) {
 	p, ok, err := r.Routines.Project(ctx, in.Project)
 	if err != nil || !ok {
-		return Repo{}, errors.Join(err, terminalError("move %s: no project %s in the store", in.Part, in.Project))
+		return kernel.Repo{}, errors.Join(err, terminalError("move %s: no project %s in the store", in.Part, in.Project))
 	}
 	return p.Repo(), nil
 }
 
 // followStep records a step of a move, in words: a comment on its pull
 // request, where a human reads the move, and an event.
-func (r *upkeep) followStep(ctx context.Context, repo Repo, in FollowMoveInput, step string) {
+func (r *upkeep) followStep(ctx context.Context, repo kernel.Repo, in FollowMoveInput, step string) {
 	if err := r.forgejo.CommentOnce(ctx, repo.Owner, repo.Name, in.PR, "Follow routine: "+step); err != nil {
 		log.Printf("follow %s: comment on #%d: %v", in.Part, in.PR, err)
 	}
 	if r.timeline == nil || r.timeline.Events == nil {
 		return
 	}
-	if _, err := r.timeline.Events.Record(ctx, Event{Repository: repo.String(), Kind: EventFollowStep, Actor: FactoryDecider, Via: ViaFactoryd,
+	if _, err := r.timeline.Events.Record(ctx, kernel.Event{Repository: repo.String(), Kind: EventFollowStep, Actor: FactoryDecider, Via: ViaFactoryd,
 		Detail: map[string]any{"project": in.Project, "routine": in.Routine, "run": in.Run, "part": in.Part, "pr": in.PR, "step": step}}); err != nil {
 		log.Printf("follow %s: the step's event: %v", in.Part, err)
 	}
@@ -277,7 +279,7 @@ func (r *upkeep) FollowChecks(ctx context.Context, in FollowMoveInput) (FollowVe
 	if why := r.forgejo.awaitChecks(ctx, repo, pr.HeadSHA); why != "" {
 		return FollowVerdict{Why: why}, nil
 	}
-	r.followStep(ctx, repo, in, "the checks of pull request head "+ShortSHA(pr.HeadSHA)+" are green.")
+	r.followStep(ctx, repo, in, "the checks of pull request head "+textutil.ShortSHA(pr.HeadSHA)+" are green.")
 	return FollowVerdict{Ok: true}, nil
 }
 
@@ -294,7 +296,7 @@ func (r *upkeep) FollowLand(ctx context.Context, in FollowMoveInput) (FollowLand
 	case err != nil:
 		return FollowLanded{}, err
 	case pr.Merged:
-		r.followStep(ctx, repo, in, "merged as "+ShortSHA(pr.MergeCommit)+".")
+		r.followStep(ctx, repo, in, "merged as "+textutil.ShortSHA(pr.MergeCommit)+".")
 		return FollowLanded{Commit: pr.MergeCommit, At: r.Clock()}, nil
 	case why == "":
 		why = fmt.Sprintf("pull request #%d was closed without a merge", in.PR)
@@ -323,7 +325,7 @@ func (r *upkeep) FollowJudge(ctx context.Context, in FollowMoveInput, landed Fol
 	if why, err := r.followChain(ctx, repo, landed); err != nil || why != "" {
 		return FollowVerdict{Why: why}, err
 	}
-	r.followStep(ctx, repo, in, "the chain is green on "+ShortSHA(landed.Commit)+" or a later commit of main that holds it: CI and Flux applied it.")
+	r.followStep(ctx, repo, in, "the chain is green on "+textutil.ShortSHA(landed.Commit)+" or a later commit of main that holds it: CI and Flux applied it.")
 	if why := r.followAnswers(ctx, in); why != "" {
 		return FollowVerdict{Why: why}, nil
 	}
@@ -375,7 +377,7 @@ func (r *upkeep) followNamespaces(ctx context.Context, in FollowMoveInput) []str
 // status on the revision it applied, which is main's head then: when main
 // moved on between the merge and Flux's run, Flux may skip the merge commit
 // and post on the newer head alone.
-func (r *upkeep) followCommits(ctx context.Context, repo Repo, commit string) []string {
+func (r *upkeep) followCommits(ctx context.Context, repo kernel.Repo, commit string) []string {
 	out := []string{commit}
 	head, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, prBase)
 	if err != nil || head == commit {
@@ -400,7 +402,7 @@ func (r *upkeep) followCommits(ctx context.Context, repo Repo, commit string) []
 // contexts chain.requires). It answers why not: a red commit at once, with
 // the run's name and link or the context and its text, and a chain that is
 // not green rolloutCap after the merge.
-func (r *upkeep) followChain(ctx context.Context, repo Repo, landed FollowLanded) (string, error) {
+func (r *upkeep) followChain(ctx context.Context, repo kernel.Repo, landed FollowLanded) (string, error) {
 	until := landed.At.Add(rolloutCap)
 	for {
 		var red, waiting string
@@ -417,9 +419,9 @@ func (r *upkeep) followChain(ctx context.Context, repo Repo, landed FollowLanded
 				good = true
 			case "failure":
 				if red == "" {
-					where := "the merge commit " + ShortSHA(c)
+					where := "the merge commit " + textutil.ShortSHA(c)
 					if c != landed.Commit {
-						where = "commit " + ShortSHA(c) + " after the merge commit " + ShortSHA(landed.Commit)
+						where = "commit " + textutil.ShortSHA(c) + " after the merge commit " + textutil.ShortSHA(landed.Commit)
 					}
 					red = fmt.Sprintf("the chain is red on %s: %s", where, strings.Join(findings, "; "))
 				}
@@ -440,10 +442,10 @@ func (r *upkeep) followChain(ctx context.Context, repo Repo, landed FollowLanded
 			if readErr != nil {
 				return "", readErr
 			}
-			return fmt.Sprintf("the chain is not green on the merge commit %s within %s: %s", ShortSHA(landed.Commit), rolloutCap, waiting), nil
+			return fmt.Sprintf("the chain is not green on the merge commit %s within %s: %s", textutil.ShortSHA(landed.Commit), rolloutCap, waiting), nil
 		}
 		if readErr != nil {
-			log.Printf("follow: the chain of %s: %v", ShortSHA(landed.Commit), readErr)
+			log.Printf("follow: the chain of %s: %v", textutil.ShortSHA(landed.Commit), readErr)
 		}
 		activity.RecordHeartbeat(ctx)
 		if err := r.pause(ctx, min(rollPoll, until.Sub(now))); err != nil {
@@ -540,7 +542,7 @@ func (r *upkeep) FollowAsk(ctx context.Context, in FollowMoveInput) error {
 	if err != nil {
 		return err
 	}
-	if slices.ContainsFunc(have, func(t Task) bool { return t.Source == SourceFollow }) {
+	if slices.ContainsFunc(have, func(t kernel.Task) bool { return t.Source == SourceFollow }) {
 		return nil
 	}
 	b := SourceBriefs[SourceFollow](BriefFacts{Name: in.Part})
@@ -554,7 +556,7 @@ func (r *upkeep) FollowAsk(ctx context.Context, in FollowMoveInput) error {
 	}
 	refusal += ". Reject closes the pull request and leaves the part as it is until the lists carry its next version"
 	card, _, err := FileFactoryPRTask(ctx, r.store, r.forgejo, r.cfg.Workflows, r.timeline, r.cfg.Policy().Document.Budget, p, b, nil,
-		Task{ID: NewTaskID(), RiskClass: "standard", Objective: IssueObjective(b.Title, b.Body), Source: SourceFollow, SHA: in.Head}, in.PR, refusal)
+		kernel.Task{ID: kernel.NewTaskID(), RiskClass: "standard", Objective: IssueObjective(b.Title, b.Body), Source: SourceFollow, SHA: in.Head}, in.PR, refusal)
 	if err != nil {
 		return err
 	}
@@ -574,7 +576,7 @@ func (r *upkeep) FollowPR(ctx context.Context, in FollowMoveInput) (FollowPullRe
 		return FollowPullRequest{}, err
 	}
 	if pr.Merged {
-		r.followStep(ctx, repo, in, "merged by "+cmp.Or(pr.MergedBy, "a human")+" as "+ShortSHA(pr.MergeCommit)+".")
+		r.followStep(ctx, repo, in, "merged by "+cmp.Or(pr.MergedBy, "a human")+" as "+textutil.ShortSHA(pr.MergeCommit)+".")
 	}
 	return FollowPullRequest{Open: pr.State == "open", Merged: pr.Merged, Commit: pr.MergeCommit, At: pr.MergedAt}, nil
 }

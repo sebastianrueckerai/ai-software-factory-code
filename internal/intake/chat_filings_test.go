@@ -9,6 +9,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 )
 
@@ -26,7 +27,7 @@ func TestAChatFilingTakesItsAuthorFromTheConsolesRow(t *testing.T) {
 	if c := issuesTaskCount(r); c != 0 {
 		t.Fatalf("%d cards before the console's row, want none", c)
 	}
-	if _, err := r.pg.Record(ctx, factoryd.Event{Repository: codeRepo, IssueNumber: n, Kind: factoryd.EventCardFiled,
+	if _, err := r.pg.Record(ctx, kernel.Event{Repository: codeRepo, IssueNumber: n, Kind: factoryd.EventCardFiled,
 		Actor: writer, Via: factoryd.ViaChat}); err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +57,7 @@ func TestTheChatBotAnswersAsAWriterAndCountsNoIntervention(t *testing.T) {
 		id    string
 		issue int64
 	}{{"t-w", 22}, {"t-h", 23}} {
-		if err := r.pg.CreateTask(ctx, factoryd.Task{ID: c.id, Repository: codeRepo, Status: "waiting-human", Kind: "agent", Track: "direct",
+		if err := r.pg.CreateTask(ctx, kernel.Task{ID: c.id, Repository: codeRepo, Status: "waiting-human", Kind: "agent", Track: "direct",
 			IssueNumber: c.issue, Source: factoryd.SourceWebhook}); err != nil {
 			t.Fatal(err)
 		}

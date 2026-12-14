@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/mock"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 func factoryPRCard(h *rig, st factoryd.RunState) {
@@ -174,7 +175,7 @@ func TestAFactoryPullRequestCardTakesItsFindingsToAHuman(t *testing.T) {
 // is adopted at its head; merged, the card is told so; with no number it
 // adopts no branch's pull request.
 func TestAFactoryPullRequestCardIsAdoptedFromItsRowsNumber(t *testing.T) {
-	g := newCardWorld(t, func(task *factoryd.Task) { task.Status, task.Source = "queued", factoryd.SourceSchemaCopy })
+	g := newCardWorld(t, func(task *kernel.Task) { task.Status, task.Source = "queued", factoryd.SourceSchemaCopy })
 	sha := g.fj.Commit("sf/app", "factory/schema-abc", "the copy", map[string]string{"schemas/a.sql": "select 1;\n"})
 	pr := g.fj.AddPull("sf/app", "", "factory/schema-abc", "main", g.fj.BotUser, "Copy the schemas")
 	read := func() factoryd.RunState {
@@ -199,7 +200,7 @@ func TestAFactoryPullRequestCardIsAdoptedFromItsRowsNumber(t *testing.T) {
 // A card on the human lane has no run: Reconcile marks it to skip, so no
 // session starts whatever is said on its issue.
 func TestAHumanCardRunsNoSession(t *testing.T) {
-	g := newCardWorld(t, func(task *factoryd.Task) { task.Kind = "human" })
+	g := newCardWorld(t, func(task *kernel.Task) { task.Kind = "human" })
 	var st factoryd.RunState
 	actOut(t, g.actEnv(), factoryd.ActivityReconcile, &st, cardID)
 	if !st.Skip {

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 )
@@ -366,7 +367,7 @@ const SourceAnswerRepair = "answer-repair"
 // names a further card on it.
 type answerRepairStore interface {
 	humanCardStore
-	StandingQuestion(ctx context.Context, repository, marker string) (Task, bool, error)
+	StandingQuestion(ctx context.Context, repository, marker string) (kernel.Task, bool, error)
 	AddAskLine(ctx context.Context, taskID, source, line string) error
 }
 
@@ -379,7 +380,7 @@ type answerRepairStore interface {
 // without its refusal; a repeat of the filed miss adds none. A failed
 // filing is logged: the step goes on with its fallback either way. The return is the line a step's record names
 // the card in, "" for any other err.
-func fileAnswerRepair(ctx context.Context, store answerRepairStore, t Task, err error, fallback string) string {
+func fileAnswerRepair(ctx context.Context, store answerRepairStore, t kernel.Task, err error, fallback string) string {
 	var bad *badAnswerError
 	if !errors.As(err, &bad) {
 		return ""
@@ -400,10 +401,10 @@ func fileAnswerRepair(ctx context.Context, store answerRepairStore, t Task, err 
 		return asks
 	}
 	b := HumanCardText(q, "factoryd", false)
-	card := Task{ID: NewTaskID(), RiskClass: "standard", Source: SourceAnswerRepair, Objective: IssueObjective(b.Title, b.Body)}
+	card := kernel.Task{ID: kernel.NewTaskID(), RiskClass: "standard", Source: SourceAnswerRepair, Objective: IssueObjective(b.Title, b.Body)}
 	// factoryd's own filing, which no writer's try corrects
 	ctx = context.WithValue(ctx, briefTryKey{}, nil)
-	if _, _, err := FileHumanCard(ctx, store, nil, Project{Repository: t.Repository}.Repo(), b, []string{"human"}, card,
+	if _, _, err := FileHumanCard(ctx, store, nil, kernel.Project{Repository: t.Repository}.Repo(), b, []string{"human"}, card,
 		HumanAsk{Q: q, By: "factoryd", Asker: SourceAnswerRepair, Via: ViaFactoryd}); err != nil {
 		log.Printf("task %s: file the repair card of step %s: %v", t.ID, bad.step, err)
 		return "the step's repair card could not be filed: " + err.Error()

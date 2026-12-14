@@ -418,7 +418,7 @@ func TestWallClockStopShipsTheWork(t *testing.T) {
 			_, port, _ := net.SplitHostPort(ep.Listener.Addr().String())
 			workerPort, _ := strconv.Atoi(port)
 			runner.SetTestEndpoints(workerPort, gitDir)
-			if err := store.CreateTask(ctx, factoryd.Task{ID: "t-wip", Status: "queued", Objective: "ship the work a wall-clock stop took", Repository: "demo-app/demo-app",
+			if err := store.CreateTask(ctx, kernel.Task{ID: "t-wip", Status: "queued", Objective: "ship the work a wall-clock stop took", Repository: "demo-app/demo-app",
 				Kind: "agent", Source: "api", Track: "direct", BudgetEUR: 5, IssueNumber: 4, SHA: base, RequiredCapabilities: []string{policy.ClassCoder}}); err != nil {
 				t.Fatal(err)
 			}

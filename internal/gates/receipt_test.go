@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -43,7 +44,7 @@ func g8diff(t *testing.T, r *rig) string {
 func g8seedReceipt(t *testing.T, r *rig) {
 	t.Helper()
 	ctx := r.t.Context()
-	r.card(func(tk *factoryd.Task) { tk.RiskClass, tk.SpentEUR = "large", 3.5 })
+	r.card(func(tk *kernel.Task) { tk.RiskClass, tk.SpentEUR = "large", 3.5 })
 
 	// the timeline's steps as the writer wrote them
 	steps := []map[string]any{
@@ -68,7 +69,7 @@ func g8seedReceipt(t *testing.T, r *rig) {
 
 	// the rows the human's extend on case 3 drew: 2 starts and 30 minutes,
 	// 1.50 EUR, and the spend limit raised to 7.50
-	for _, e := range []factoryd.Event{
+	for _, e := range []kernel.Event{
 		{Kind: factoryd.EventCardExtended, Detail: map[string]any{"case_id": int64(3), "sessions": 2, "agent_time_s": 1800}},
 		{Kind: factoryd.EventCardFunded, Detail: map[string]any{"case_id": int64(3), "ceiling_eur": 7.5, "amount_eur": 0.0}},
 		{Kind: factoryd.EventCardFunded, Detail: map[string]any{"case_id": int64(3), "amount_eur": 1.5}},
@@ -119,7 +120,7 @@ func g8seedReceipt(t *testing.T, r *rig) {
 		{factoryd.CaseSessionCap, &factoryd.CaseResolution{By: "sebastian", Rung: 3, Action: factoryd.ActExtend, Reason: "the flaky checkout needs two more sessions",
 			Args: map[string]any{"sessions": 2, "agent_time_s": 1800}},
 			&factoryd.CaseDraw{Rung: 3, Extend: policy.Draw{Sessions: 2, AgentTime: 30 * time.Minute}, FundEUR: 1.5, PolicyCeiling: 7.5,
-				Event: factoryd.Event{Repository: repoFull, TaskID: r.task, Actor: "sebastian"}}, ""},
+				Event: kernel.Event{Repository: repoFull, TaskID: r.task, Actor: "sebastian"}}, ""},
 		{factoryd.CaseCheckinShare, nil, nil, "still open"},
 	} {
 		opened, _, err := r.pg.OpenCase(ctx, factoryd.Case{TaskID: r.task, Repository: repoFull, Kind: c.kind})

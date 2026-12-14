@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -231,7 +232,7 @@ func holdAskRig(t *testing.T) (*rig, *fakeEvents, *[]deployCall, *[]replanCall) 
 		return "The planner replans on top of what is merged.", nil
 	}
 	r.tasks.tasks = []factoryd.BoardTask{holdAsk(),
-		{Task: factoryd.Task{ID: "t-pl", Kind: "agent", Status: "done", Track: policy.TrackPlan, Process: "spec",
+		{Task: kernel.Task{ID: "t-pl", Kind: "agent", Status: "done", Track: policy.TrackPlan, Process: "spec",
 			Repository: "sf/code", IssueNumber: 12, Objective: "A plan."}},
 	}
 	return r, r.events, deploys, replans
@@ -245,7 +246,7 @@ func holdAsk() factoryd.BoardTask {
 		{Value: factoryd.ActDeployNow, Label: "Deploy anyway"},
 		{Value: factoryd.AnswerReplanOnTop + ":t-pl", Label: "Replan plan #12 on top"},
 		{Value: factoryd.AnswerTakeOffMain + ":t-pl", Label: "Take plan #12 off main and replan"}}}
-	return factoryd.BoardTask{Task: factoryd.Task{ID: "t-ask", Kind: "human", Status: "waiting-human", Source: factoryd.SourceProductionHeld,
+	return factoryd.BoardTask{Task: kernel.Task{ID: "t-ask", Kind: "human", Status: "waiting-human", Source: factoryd.SourceProductionHeld,
 		Repository: "sf/code", IssueNumber: 77, Objective: "needs you: production is held"}, Escalation: q.Ask, Question: q}
 }
 
@@ -267,8 +268,8 @@ func askStatus(r *rig) string {
 	return ""
 }
 
-func askRows(ev *fakeEvents, kind string) []factoryd.Event {
-	var out []factoryd.Event
+func askRows(ev *fakeEvents, kind string) []kernel.Event {
+	var out []kernel.Event
 	for _, e := range ev.all() {
 		if e.Kind == kind {
 			out = append(out, e)

@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -468,7 +469,7 @@ func (r *followRig) comments(n int64) []string {
 }
 
 // failureCard is the project's standing failure card and its ask text.
-func (r *followRig) failureCard() (factoryd.Task, string, bool) {
+func (r *followRig) failureCard() (kernel.Task, string, bool) {
 	r.t.Helper()
 	ctx := context.Background()
 	card, ok, err := r.pg.StandingQuestion(ctx, followRepo, "The follow move of ")
@@ -476,7 +477,7 @@ func (r *followRig) failureCard() (factoryd.Task, string, bool) {
 		r.t.Fatal(err)
 	}
 	if !ok {
-		return factoryd.Task{}, "", false
+		return kernel.Task{}, "", false
 	}
 	return card, r.askOf(card.ID), true
 }

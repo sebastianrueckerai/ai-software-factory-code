@@ -24,7 +24,7 @@ import (
 )
 
 type projectRow struct {
-	factoryd.Project
+	kernel.Project
 	// NotifyList is who gets pinged, NotifyDefault when that is the
 	// policy's approvers.
 	NotifyList    []string
@@ -45,7 +45,7 @@ type projectRow struct {
 
 // envRow is an environment with its deploy state (deployState).
 type envRow struct {
-	factoryd.Environment
+	kernel.Environment
 	State string
 }
 
@@ -67,7 +67,7 @@ const fluxReads = 8
 // envRows are the environments of each factory project of ps with their
 // deploy states, by ps's index; the Kustomizations are read at once, at
 // most fluxReads at a time, so a slow read does not add up across them.
-func (c *Console) envRows(ctx context.Context, ps []factoryd.Project) [][]envRow {
+func (c *Console) envRows(ctx context.Context, ps []kernel.Project) [][]envRow {
 	rows := make([][]envRow, len(ps))
 	var g errgroup.Group
 	g.SetLimit(fluxReads)
@@ -101,7 +101,7 @@ const fluxNotReconciled = "Flux has not reconciled it yet"
 // green build having written e's path when the deploy branch lacks it,
 // else with Flux's message. Registration makes the Kustomization once
 // the project is minted. "" without a reader.
-func (c *Console) deployState(ctx context.Context, p factoryd.Project, e factoryd.Environment) string {
+func (c *Console) deployState(ctx context.Context, p kernel.Project, e kernel.Environment) string {
 	if c.cfg.Kustomization == nil {
 		return ""
 	}
@@ -383,7 +383,7 @@ func (c *Console) createProject(w http.ResponseWriter, r *http.Request) {
 	if p.Source != "" {
 		detail["source"] = p.Source
 	}
-	if _, err := c.cfg.Events.Record(r.Context(), factoryd.Event{Repository: p.Name + "/" + p.Name, Kind: factoryd.EventProjectFiled,
+	if _, err := c.cfg.Events.Record(r.Context(), kernel.Event{Repository: p.Name + "/" + p.Name, Kind: factoryd.EventProjectFiled,
 		Actor: user, Via: factoryd.ViaButton, Detail: detail}); err != nil {
 		log.Printf("console: event %s of %s: %v", factoryd.EventProjectFiled, p.Name, err)
 		c.failFiling(w, r, p, undo{commit: made, row: p.Source != "", pr: pull.Number}, http.StatusInternalServerError, err,
@@ -552,8 +552,8 @@ const (
 
 type step struct {
 	Name, Tip, State, Detail, Link string
-	Since                          template.HTML    // the board ready step's moment, before its Detail
-	Moments                        factoryd.Moments // the instants Detail names
+	Since                          template.HTML  // the board ready step's moment, before its Detail
+	Moments                        kernel.Moments // the instants Detail names
 }
 
 type statusPanel struct {
@@ -628,8 +628,8 @@ func (c *Console) panel(r *http.Request, name string) (statusPanel, error) {
 		if err != nil {
 			return out, err
 		}
-		var row factoryd.Project
-		if i := slices.IndexFunc(ps, func(p factoryd.Project) bool { return p.Name == name }); i >= 0 {
+		var row kernel.Project
+		if i := slices.IndexFunc(ps, func(p kernel.Project) bool { return p.Name == name }); i >= 0 {
 			row = ps[i]
 		}
 		hasMain, mainErr := false, error(nil)
@@ -676,11 +676,11 @@ func (c *Console) panel(r *http.Request, name string) (statusPanel, error) {
 			from := "github.com/" + m.Remote
 			switch {
 			case strings.HasPrefix(m.State, "imported"):
-				imported.State, imported.Detail, imported.Moments = stepDone, from+", "+m.State+".", factoryd.Moments{{At: m.LastUpdate, Layout: factoryd.LayoutStamp}}
+				imported.State, imported.Detail, imported.Moments = stepDone, from+", "+m.State+".", kernel.Moments{{At: m.LastUpdate, Layout: kernel.LayoutStamp}}
 			case strings.HasPrefix(m.State, "failed"):
 				imported.State, imported.Detail = stepFailed, "The copy of "+from+" "+m.State+". The reconcile tries again at least hourly."
 			case strings.HasPrefix(m.State, "copying"):
-				imported.State, imported.Detail, imported.Moments = stepRunning, from+", "+m.State+".", factoryd.Moments{{At: m.LastUpdate, Layout: factoryd.LayoutStamp}}
+				imported.State, imported.Detail, imported.Moments = stepRunning, from+", "+m.State+".", kernel.Moments{{At: m.LastUpdate, Layout: kernel.LayoutStamp}}
 			case merged.State == stepDone:
 				imported.State, imported.Detail = stepRunning, "Registration copies "+from+" into the repository within a minute of the load."
 			}
@@ -804,7 +804,7 @@ func (c *Console) mergeProject(w http.ResponseWriter, r *http.Request) {
 }
 
 // pullHead is the head commit of pull request number of repo, read as s.
-func (c *Console) pullHead(ctx context.Context, s *session, repo factoryd.Repo, number int64) (string, error) {
+func (c *Console) pullHead(ctx context.Context, s *session, repo kernel.Repo, number int64) (string, error) {
 	var pr struct {
 		Head struct {
 			SHA string `json:"sha"`
@@ -825,7 +825,7 @@ func (c *Console) pullHead(ctx context.Context, s *session, repo factoryd.Repo, 
 // starts from. Forgejo answers a number that is an issue with the 404 of a
 // number that is nothing, as it finds no pull request row for either, so
 // the refusal reads the issue's path to tell the two apart.
-func (c *Console) carryCheck(ctx context.Context, s *session, repo factoryd.Repo, number int64) error {
+func (c *Console) carryCheck(ctx context.Context, s *session, repo kernel.Repo, number int64) error {
 	var pr struct {
 		State  string `json:"state"`
 		Merged bool   `json:"merged"`
@@ -854,7 +854,7 @@ func (c *Console) carryCheck(ctx context.Context, s *session, repo factoryd.Repo
 // deleted, at head when head is set: Forgejo refuses the merge of a head
 // that moved. Forgejo's 405 while it still checks the pull request's
 // mergeability is retried.
-func (c *Console) mergePull(ctx context.Context, s *session, repo factoryd.Repo, number int64, head string) error {
+func (c *Console) mergePull(ctx context.Context, s *session, repo kernel.Repo, number int64, head string) error {
 	path := fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/merge", url.PathEscape(repo.Owner), url.PathEscape(repo.Name), number)
 	body := map[string]any{"Do": "merge", "delete_branch_after_merge": true}
 	if head != "" {
@@ -890,7 +890,7 @@ var (
 // console exports (exportable), and a remote, a login, a token and a mode
 // of GitHub's form. GitHub judges the token and the repository only at the
 // export.
-func (c *Console) exportCheck(ctx context.Context, a actor, p factoryd.Project, remote, username, token, mode string) error {
+func (c *Console) exportCheck(ctx context.Context, a actor, p kernel.Project, remote, username, token, mode string) error {
 	if err := c.exportable(ctx, a, p); err != nil {
 		return err
 	}
@@ -913,7 +913,7 @@ func (c *Console) exportCheck(ctx context.Context, a actor, p factoryd.Project, 
 // Forgejo pushes it on every commit and every 8 h, in mode pull_requests
 // factoryd takes each merged card there as a pull request. An approver's
 // action, as a token leaves the factory.
-func (c *Console) doGithubExport(ctx context.Context, a actor, p factoryd.Project, remote, username, token, mode string) (string, error) {
+func (c *Console) doGithubExport(ctx context.Context, a actor, p kernel.Project, remote, username, token, mode string) (string, error) {
 	mode = cmp.Or(mode, factoryd.ModeMirror)
 	if err := c.exportCheck(ctx, a, p, remote, username, token, mode); err != nil {
 		return "", err
@@ -953,7 +953,7 @@ func (c *Console) doGithubExport(ctx context.Context, a actor, p factoryd.Projec
 
 // exportable refuses a GitHub export of a seed project; the access
 // table has judged the approver.
-func (c *Console) exportable(ctx context.Context, a actor, p factoryd.Project) error {
+func (c *Console) exportable(ctx context.Context, a actor, p kernel.Project) error {
 	if p.Objects != policy.ObjectsFactory {
 		return refuse(http.StatusBadRequest, p.Name+" is the factory's own: infra's push-mirrors CronJob mirrors it")
 	}
@@ -968,7 +968,7 @@ func (c *Console) exportForm(project string) string {
 
 // syncCheck is the check of a sync of project p from GitHub: an export
 // to sync from. GitHub answers the sync only after it starts.
-func (c *Console) syncCheck(ctx context.Context, p factoryd.Project) error {
+func (c *Console) syncCheck(ctx context.Context, p kernel.Project) error {
 	_, ok, err := c.cfg.Mirrors.Mirror(ctx, p.Name, factoryd.MirrorExport)
 	switch {
 	case err != nil:
@@ -984,7 +984,7 @@ func (c *Console) syncCheck(ctx context.Context, p factoryd.Project) error {
 // a pull request to main, which outlasts the request: its result, or why
 // it failed, is one github_synced event and the export row's last sync.
 // An approver's action, as it reads with the export's token.
-func (c *Console) doGithubSync(ctx context.Context, a actor, p factoryd.Project) (string, error) {
+func (c *Console) doGithubSync(ctx context.Context, a actor, p kernel.Project) (string, error) {
 	if err := c.syncCheck(ctx, p); err != nil {
 		return "", err
 	}
@@ -1003,12 +1003,12 @@ func (c *Console) doGithubSync(ctx context.Context, a actor, p factoryd.Project)
 // githubSync answers POST /projects/{name}/export/sync, the export row's
 // Sync latest.
 func (c *Console) githubSync(w http.ResponseWriter, r *http.Request) {
-	c.projectAction(w, r, func(p factoryd.Project) (string, error) { return c.doGithubSync(r.Context(), button(r), p) })
+	c.projectAction(w, r, func(p kernel.Project) (string, error) { return c.doGithubSync(r.Context(), button(r), p) })
 }
 
 // doRemoveGithubExport deletes project p's push mirror to GitHub and its
 // row: an approver's action.
-func (c *Console) doRemoveGithubExport(ctx context.Context, a actor, p factoryd.Project) (string, error) {
+func (c *Console) doRemoveGithubExport(ctx context.Context, a actor, p kernel.Project) (string, error) {
 	m, ok, err := c.cfg.Mirrors.Mirror(ctx, p.Name, factoryd.MirrorExport)
 	switch {
 	case err != nil:
@@ -1029,7 +1029,7 @@ func (c *Console) doRemoveGithubExport(ctx context.Context, a actor, p factoryd.
 }
 
 // dropPushMirrors deletes repo's push mirrors to any of addresses.
-func (c *Console) dropPushMirrors(ctx context.Context, repo factoryd.Repo, addresses ...string) error {
+func (c *Console) dropPushMirrors(ctx context.Context, repo kernel.Repo, addresses ...string) error {
 	ms, err := c.cfg.Mirrors.PushMirrors(ctx, repo)
 	if err != nil {
 		return &forgejoRefusal{what: "list the push mirrors", err: err}
@@ -1047,7 +1047,7 @@ func (c *Console) dropPushMirrors(ctx context.Context, repo factoryd.Repo, addre
 // githubExport answers POST /projects/{name}/export, the projects page's
 // export form.
 func (c *Console) githubExport(w http.ResponseWriter, r *http.Request) {
-	c.projectAction(w, r, func(p factoryd.Project) (string, error) {
+	c.projectAction(w, r, func(p kernel.Project) (string, error) {
 		return c.doGithubExport(r.Context(), button(r), p, r.PostFormValue("remote"), r.PostFormValue("username"), r.PostFormValue("token"),
 			r.PostFormValue("mode"))
 	})
@@ -1055,12 +1055,12 @@ func (c *Console) githubExport(w http.ResponseWriter, r *http.Request) {
 
 // removeGithubExport answers POST /projects/{name}/export/remove.
 func (c *Console) removeGithubExport(w http.ResponseWriter, r *http.Request) {
-	c.projectAction(w, r, func(p factoryd.Project) (string, error) { return c.doRemoveGithubExport(r.Context(), button(r), p) })
+	c.projectAction(w, r, func(p kernel.Project) (string, error) { return c.doRemoveGithubExport(r.Context(), button(r), p) })
 }
 
 // projectAction runs do on the project the path names, which the member
 // writes, and sends them back to the projects page.
-func (c *Console) projectAction(w http.ResponseWriter, r *http.Request, do func(factoryd.Project) (string, error)) {
+func (c *Console) projectAction(w http.ResponseWriter, r *http.Request, do func(kernel.Project) (string, error)) {
 	p, ok := c.pathProject(w, r)
 	if !ok {
 		return

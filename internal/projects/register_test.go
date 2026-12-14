@@ -426,7 +426,7 @@ func TestRegistrationFollowsSettings(t *testing.T) {
 	if want := map[string]any{"limits.cpu": "1", "limits.memory": "2Gi", "requests.cpu": "1", "requests.memory": "2Gi", "requests.storage": "5Gi"}; !reflect.DeepEqual(spec["hard"], want) {
 		t.Errorf("staging quota = %v, want %v", spec["hard"], want)
 	}
-	if r.row(t).HookSecretHash != factoryd.HashToken("re-seeded") {
+	if r.row(t).HookSecretHash != kernel.HashToken("re-seeded") {
 		t.Error("the new hook secret's hash was not stored")
 	}
 }
@@ -455,10 +455,10 @@ func TestReconcileGivesARegisteredProjectItsBotTokens(t *testing.T) {
 	for _, c := range []struct {
 		user, column string
 		scopes       []string
-		token        func(factoryd.Project) string
+		token        func(kernel.Project) string
 	}{
-		{"factory-gate", "gate_token", []string{"write:repository"}, func(p factoryd.Project) string { return p.GateToken }},
-		{"factory-chat", "chat_token", []string{"write:repository", "write:issue"}, func(p factoryd.Project) string { return p.ChatToken }},
+		{"factory-gate", "gate_token", []string{"write:repository"}, func(p kernel.Project) string { return p.GateToken }},
+		{"factory-chat", "chat_token", []string{"write:repository", "write:issue"}, func(p kernel.Project) string { return p.ChatToken }},
 	} {
 		t.Run(c.user, func(t *testing.T) {
 			r := newRegisterRig(t, "register", registerDemoFile(""))
@@ -562,13 +562,13 @@ func TestReadTokenRace(t *testing.T) {
 	r := newRegisterRig(t, "register", registerDemoFile(""))
 	r.register(t)
 	ctx := t.Context()
-	if err := r.store.ForgetReadToken(ctx, "demo-app", factoryd.HashToken(r.forge.Repo(registerRepo).Secrets["FACTORY_READ_TOKEN"])); err != nil {
+	if err := r.store.ForgetReadToken(ctx, "demo-app", kernel.HashToken(r.forge.Repo(registerRepo).Secrets["FACTORY_READ_TOKEN"])); err != nil {
 		t.Fatal(err)
 	}
 	repo := r.forge.Repo(registerRepo)
 	r.forge.Edit(func() { delete(repo.Secrets, "FACTORY_READ_TOKEN") })
 	r.reg.Store = &registerRaceStore{ProjectStore: r.store, other: func() {
-		if ok, err := r.store.ClaimReadToken(ctx, "demo-app", factoryd.HashToken("theirs")); err != nil || !ok {
+		if ok, err := r.store.ClaimReadToken(ctx, "demo-app", kernel.HashToken("theirs")); err != nil || !ok {
 			t.Errorf("the other claim = %v, %v", ok, err)
 		}
 		r.forge.Edit(func() { repo.Secrets["FACTORY_READ_TOKEN"] = "theirs" })

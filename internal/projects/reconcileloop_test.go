@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -91,7 +91,7 @@ func TestPollRaisesTheFluxAlertsOfReadyFactoryProjects(t *testing.T) {
 	}
 	var mu sync.Mutex
 	counts := map[string]int{}
-	r.reg.FluxAlerts = func(_ context.Context, p factoryd.Project, _ time.Time) {
+	r.reg.FluxAlerts = func(_ context.Context, p kernel.Project, _ time.Time) {
 		mu.Lock()
 		counts[p.Name]++
 		mu.Unlock()

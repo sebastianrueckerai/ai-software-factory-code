@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // seededReceipt is a merged task's stored receipt holding one of every
@@ -44,9 +45,9 @@ func seededReceipt() factoryd.MergeReceipt {
 func TestCardDrawerReceiptTab(t *testing.T) {
 	r := newRig(t)
 	r.tasks.tasks = []factoryd.BoardTask{
-		{Task: factoryd.Task{ID: "t-rcpt", Kind: "agent", Status: "done", Track: "direct", Repository: "sf/code",
+		{Task: kernel.Task{ID: "t-rcpt", Kind: "agent", Status: "done", Track: "direct", Repository: "sf/code",
 			IssueNumber: 77, PRNumber: 9, Objective: "Add the column"}},
-		{Task: factoryd.Task{ID: "t-bare", Kind: "agent", Status: "done", Track: "direct", Repository: "sf/code",
+		{Task: kernel.Task{ID: "t-bare", Kind: "agent", Status: "done", Track: "direct", Repository: "sf/code",
 			IssueNumber: 78, PRNumber: 10, Objective: "No receipt on this one"}},
 	}
 	r.receipts.rows = map[string]factoryd.MergeReceipt{"t-rcpt": seededReceipt()}

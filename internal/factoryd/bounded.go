@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -134,12 +135,12 @@ func (w BoundedWorkflows) admit(ctx context.Context, taskID string) (bool, error
 		return false, w.Store.SetQueueReason(ctx, taskID, why, at)
 	}
 	var room *nodeRoom
-	if !t.TakesNoSlot() {
+	if !IsSlotFree(t) {
 		room = readPlaces(ctx, w.Places)
 	}
 	admitMu.Lock()
 	defer admitMu.Unlock()
-	if !t.TakesNoSlot() {
+	if !IsSlotFree(t) {
 		why, _, err := slotWait(ctx, w.Store, w.Policy(), room, t, false)
 		if err != nil || why != "" {
 			if err == nil {
@@ -184,7 +185,7 @@ func (w BoundedWorkflows) slotRoom(ctx context.Context, taskID string) (bool, er
 // pods the slot holders of every project need (room nil: no node bound),
 // and while a resumed card that could take a slot is ahead of it. resumed is whether t is one back from
 // a wait. The caller holds admitMu.
-func slotWait(ctx context.Context, store Store, tree policy.Tree, room *nodeRoom, t Task, resumed bool) (why string, ahead int, err error) {
+func slotWait(ctx context.Context, store Store, tree policy.Tree, room *nodeRoom, t kernel.Task, resumed bool) (why string, ahead int, err error) {
 	n, err := store.CountAdmitted(ctx, t.Repository)
 	if err != nil {
 		return "", 0, err
@@ -227,7 +228,7 @@ func slotWait(ctx context.Context, store Store, tree policy.Tree, room *nodeRoom
 // card t in the queue: the oldest resumption first. A resumed card of
 // another project whose slots are all held takes none, so it is ahead of
 // no one. A card that waits in no queue yet comes after all of them.
-func resumedAhead(ctx context.Context, store Store, tree policy.Tree, t Task) (int, error) {
+func resumedAhead(ctx context.Context, store Store, tree policy.Tree, t kernel.Task) (int, error) {
 	waiters, err := store.ResumeWaiters(ctx, "")
 	if err != nil {
 		return 0, err
@@ -254,8 +255,8 @@ func resumedAhead(ctx context.Context, store Store, tree policy.Tree, t Task) (i
 
 // unheld is the cards of ts that no hold holds: a held card waits for a
 // human or its release card, so it is ahead of no one.
-func unheld(ts []Task) []Task {
-	return slices.DeleteFunc(slices.Clone(ts), Task.Held)
+func unheld(ts []kernel.Task) []kernel.Task {
+	return slices.DeleteFunc(slices.Clone(ts), kernel.Task.Held)
 }
 
 // wakeResumed tells every card waiting queued to resume in repository that
@@ -290,8 +291,8 @@ func wakeResumed(ctx context.Context, store Store, wf Workflows, repository stri
 
 // waitsForSlot reports whether card t is one admit judges: a queued agent
 // card in the bound's reach, not admitted yet.
-func waitsForSlot(t Task) bool {
-	return t.Kind == "agent" && !t.Unbound() && t.Status == "queued" && t.AdmittedAt == nil && t.ResumedAt == nil
+func waitsForSlot(t kernel.Task) bool {
+	return t.Kind == "agent" && !IsUnbound(t) && t.Status == "queued" && t.AdmittedAt == nil && t.ResumedAt == nil
 }
 
 // admissionWait is what keeps card t, one waitsForSlot names, from a
@@ -301,7 +302,7 @@ func waitsForSlot(t Task) bool {
 // "project month cap"; "" when none does.
 // admit runs it and records its answer on the card, which the board digest
 // reads.
-func admissionWait(ctx context.Context, store Store, tree policy.Tree, now time.Time, t Task) (string, error) {
+func admissionWait(ctx context.Context, store Store, tree policy.Tree, now time.Time, t kernel.Task) (string, error) {
 	// a plan files its card row first and its issue last; the half-made
 	// card holds no slot until its issue is filed, and the next sweep
 	// starts it. A report card never reaches here: it is unbound.

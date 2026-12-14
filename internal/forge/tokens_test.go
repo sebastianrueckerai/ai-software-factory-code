@@ -36,7 +36,7 @@ func tokenNames(f *forgetest.Forgejo) []string {
 func TestMintTokenIsScopedToItsRepositoriesAndScope(t *testing.T) {
 	f, c := tokensForge(t)
 	ctx := context.Background()
-	tok, err := c.MintToken(ctx, "task-t1", "write:repository", []factoryd.Repo{{Owner: "sf", Name: "a"}})
+	tok, err := c.MintToken(ctx, "task-t1", "write:repository", []kernel.Repo{{Owner: "sf", Name: "a"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestMintTokenIsScopedToItsRepositoriesAndScope(t *testing.T) {
 func TestMintTokenWithReadScopeCannotWrite(t *testing.T) {
 	f, c := tokensForge(t)
 	ctx := context.Background()
-	tok, err := c.MintToken(ctx, "task-t1-base", "read:repository", []factoryd.Repo{{Owner: "sf", Name: "a"}})
+	tok, err := c.MintToken(ctx, "task-t1-base", "read:repository", []kernel.Repo{{Owner: "sf", Name: "a"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestMintTokenNeedsARepositoryAndCallsNothingWithout(t *testing.T) {
 func TestMintTokenRefusals(t *testing.T) {
 	f, c := tokensForge(t)
 	ctx := context.Background()
-	a := []factoryd.Repo{{Owner: "sf", Name: "a"}}
+	a := []kernel.Repo{{Owner: "sf", Name: "a"}}
 	if _, err := c.MintToken(ctx, "task-t1", "write:repository", a); err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestMintTokenRefusals(t *testing.T) {
 	if !errors.Is(err, kube.ErrRefused) || !strings.Contains(err.Error(), "400") || !strings.Contains(err.Error(), "name has been used already") {
 		t.Errorf("a second token of one name: %v", err)
 	}
-	_, err = c.MintToken(ctx, "task-t2", "write:repository", []factoryd.Repo{{Owner: "sf", Name: "missing"}})
+	_, err = c.MintToken(ctx, "task-t2", "write:repository", []kernel.Repo{{Owner: "sf", Name: "missing"}})
 	if !errors.Is(err, kernel.ErrNotFound) {
 		t.Errorf("a token for a repository that does not exist: %v", err)
 	}
@@ -115,7 +115,7 @@ func TestMintTokenRefusals(t *testing.T) {
 }
 
 func TestMintTokenRefusesAnAnswerWithoutASecret(t *testing.T) {
-	a := []factoryd.Repo{{Owner: "sf", Name: "a"}}
+	a := []kernel.Repo{{Owner: "sf", Name: "a"}}
 	for _, tc := range []struct{ answer, want string }{
 		{`{"id":5}`, "response carries no token secret"},
 		{`{"sha1":"s"}`, "response carries no token secret"},
@@ -138,7 +138,7 @@ func TestListTokensReadsEveryPage(t *testing.T) {
 	for i := range 5 {
 		name := fmt.Sprintf("t%d", i)
 		want = append(want, name)
-		if _, err := c.MintToken(ctx, name, "write:repository", []factoryd.Repo{{Owner: "sf", Name: "a"}}); err != nil {
+		if _, err := c.MintToken(ctx, name, "write:repository", []kernel.Repo{{Owner: "sf", Name: "a"}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -190,7 +190,7 @@ func TestListTokensFailsOnAnUnreadableAnswer(t *testing.T) {
 func TestRevokeTokenDeletesByID(t *testing.T) {
 	f, c := tokensForge(t)
 	ctx := context.Background()
-	a := []factoryd.Repo{{Owner: "sf", Name: "a"}}
+	a := []kernel.Repo{{Owner: "sf", Name: "a"}}
 	keep, _ := c.MintToken(ctx, "keep", "write:repository", a)
 	gone, err := c.MintToken(ctx, "gone", "write:repository", a)
 	if err != nil {
@@ -225,7 +225,7 @@ func TestRevokeTokenReportsARefusal(t *testing.T) {
 func TestRevokeTokenNamedRevokesEveryTokenOfTheName(t *testing.T) {
 	f, c := tokensForge(t)
 	ctx := context.Background()
-	a := []factoryd.Repo{{Owner: "sf", Name: "a"}}
+	a := []kernel.Repo{{Owner: "sf", Name: "a"}}
 	t1, _ := c.MintToken(ctx, "task-1", "write:repository", a)
 	t2, _ := c.MintToken(ctx, "task-2", "write:repository", a)
 	t3, err := c.MintToken(ctx, "other", "write:repository", a)
@@ -274,7 +274,7 @@ func TestRevokeTokenNamedRevokesEveryTokenOfTheName(t *testing.T) {
 func TestRevokeTokenNamedReportsWhatFailed(t *testing.T) {
 	f, c := tokensForge(t)
 	ctx := context.Background()
-	tok, err := c.MintToken(ctx, "task-1", "write:repository", []factoryd.Repo{{Owner: "sf", Name: "a"}})
+	tok, err := c.MintToken(ctx, "task-1", "write:repository", []kernel.Repo{{Owner: "sf", Name: "a"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -292,7 +292,7 @@ func TestRevokeTokenNamedReportsWhatFailed(t *testing.T) {
 }
 
 func TestRepoStringIsOwnerSlashName(t *testing.T) {
-	if got := (factoryd.Repo{Owner: "sf", Name: "r"}).String(); got != "sf/r" {
+	if got := (kernel.Repo{Owner: "sf", Name: "r"}).String(); got != "sf/r" {
 		t.Errorf("String = %q", got)
 	}
 }

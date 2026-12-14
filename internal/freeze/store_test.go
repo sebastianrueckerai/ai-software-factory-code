@@ -14,6 +14,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -131,7 +132,7 @@ func ask(t *testing.T, s *factoryd.PGStore, id string) factoryd.HumanQuestion {
 }
 
 // events are card id's rows of kind, oldest first.
-func events(t *testing.T, s *factoryd.PGStore, id, kind string) []factoryd.Event {
+func events(t *testing.T, s *factoryd.PGStore, id, kind string) []kernel.Event {
 	t.Helper()
 	evs, err := s.TaskEventsOfKind(context.Background(), id, kind, 1000)
 	if err != nil {
@@ -184,7 +185,7 @@ func state(f *forgetest.Forgejo, repo string, n int64) string {
 }
 
 // task reads card id, failing when it is missing.
-func task(t *testing.T, s *factoryd.PGStore, id string) factoryd.Task {
+func task(t *testing.T, s *factoryd.PGStore, id string) kernel.Task {
 	t.Helper()
 	got, ok, err := s.Task(context.Background(), id)
 	if err != nil || !ok {
@@ -194,7 +195,7 @@ func task(t *testing.T, s *factoryd.PGStore, id string) factoryd.Task {
 }
 
 // create stores tasks.
-func create(t *testing.T, s *factoryd.PGStore, tasks ...factoryd.Task) {
+func create(t *testing.T, s *factoryd.PGStore, tasks ...kernel.Task) {
 	t.Helper()
 	for _, tk := range tasks {
 		if err := s.CreateTask(context.Background(), tk); err != nil {
@@ -225,7 +226,7 @@ func projects(t *testing.T, s *factoryd.PGStore, names ...string) policy.Version
 }
 
 // record stores event e.
-func record(t *testing.T, s *factoryd.PGStore, e factoryd.Event) {
+func record(t *testing.T, s *factoryd.PGStore, e kernel.Event) {
 	t.Helper()
 	if _, err := s.Record(context.Background(), e); err != nil {
 		t.Fatal(err)
@@ -233,7 +234,7 @@ func record(t *testing.T, s *factoryd.PGStore, e factoryd.Event) {
 }
 
 // waiting are the cards waiting on a human.
-func waiting(t *testing.T, s *factoryd.PGStore) []factoryd.Task {
+func waiting(t *testing.T, s *factoryd.PGStore) []kernel.Task {
 	t.Helper()
 	open, err := s.ListTasksByStatus(context.Background(), "waiting-human")
 	if err != nil {

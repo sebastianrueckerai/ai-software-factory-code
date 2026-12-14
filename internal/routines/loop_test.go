@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -25,14 +26,14 @@ func captureLog(t *testing.T) *bytes.Buffer {
 // fakeMerges are the merged events, or the failure while err stands; each
 // read runs hook.
 type fakeMerges struct {
-	rows  []factoryd.Event
+	rows  []kernel.Event
 	err   error
 	reads int
 	hook  func(reads int)
 }
 
-func (f *fakeMerges) MergedEvents(_ context.Context, after int64, limit int) ([]factoryd.Event, error) {
-	var out []factoryd.Event
+func (f *fakeMerges) MergedEvents(_ context.Context, after int64, limit int) ([]kernel.Event, error) {
+	var out []kernel.Event
 	for _, e := range f.rows {
 		if e.ID > after && len(out) < limit {
 			out = append(out, e)
@@ -51,7 +52,7 @@ func (f *fakeMerges) MergedEvents(_ context.Context, after int64, limit int) ([]
 // once per version; it passes the merges every poll.
 func TestTheLoopRunsTheClocks(t *testing.T) {
 	w := newWorld(t, fixtureTree(t), nil)
-	merges := &fakeMerges{rows: []factoryd.Event{{ID: 9, Repository: "sf/" + codeProject, Kind: factoryd.EventPullRequestMerged}}}
+	merges := &fakeMerges{rows: []kernel.Event{{ID: 9, Repository: "sf/" + codeProject, Kind: factoryd.EventPullRequestMerged}}}
 	now := at
 	tree := w.tree
 	v := policy.Version{ID: 7, Tree: tree, ActivatedAt: at.Add(-time.Hour)}

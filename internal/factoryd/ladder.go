@@ -154,7 +154,7 @@ func init() {
 		{Name: "route_approval", Needs: []string{"events", partialTimeline, "checks"}, Fire: func(_ context.Context, _ *ladder, c Case, f CaseFacts) (*Resolution, error) {
 			return rungZeroTakes(f, Resolution{Action: ActRouteApproval}), nil
 		}, Took: func(_ Case, f CaseFacts, _ Resolution) string {
-			found := "every check on head " + ShortSHA(f.Head) + " is green"
+			found := "every check on head " + textutil.ShortSHA(f.Head) + " is green"
 			if f.Kind != CasePolicyClass {
 				found += ", its newest review approved it"
 			}
@@ -164,7 +164,7 @@ func init() {
 		{Name: "rerun_checks", Needs: []string{"checks", partialTimeline, "cases"}, Fire: func(_ context.Context, _ *ladder, c Case, f CaseFacts) (*Resolution, error) {
 			return rungZeroTakes(f, Resolution{Action: ActRerunChecks}), nil
 		}, Took: func(_ Case, f CaseFacts, _ Resolution) string {
-			return "a check on head " + ShortSHA(f.Head) + " failed, so the factory ran the checks again"
+			return "a check on head " + textutil.ShortSHA(f.Head) + " failed, so the factory ran the checks again"
 		}},
 		// a checks wait's stop whose checks are green, or whose jobs a runner
 		// took after none had: the wait runs again, each once per head
@@ -182,9 +182,9 @@ func init() {
 			return nil, nil
 		}, Took: func(_ Case, f CaseFacts, _ Resolution) string {
 			if f.Checks != "green" {
-				return "a runner took the jobs of the checks on head " + ShortSHA(f.Head) + ", so the factory resumed the checks wait"
+				return "a runner took the jobs of the checks on head " + textutil.ShortSHA(f.Head) + ", so the factory resumed the checks wait"
 			}
-			return "every check on head " + ShortSHA(f.Head) + " is green, so the factory resumed the checks wait"
+			return "every check on head " + textutil.ShortSHA(f.Head) + " is green, so the factory resumed the checks wait"
 		}},
 		// a day's, a month's or a project's cap: the run's own wait (capWait)
 		// ends it once the cap no longer binds a session or its period turns,
@@ -221,7 +221,7 @@ func init() {
 			if err != nil || at.IsZero() {
 				return nil, err
 			}
-			var said Moments
+			var said kernel.Moments
 			note := "a call on " + model + " answered at " + said.Say(at, resetLayout(at, r.Clock())) + ", so the provider answers again"
 			return rungZeroMay(f, Resolution{Action: ActResume, Note: note, Moments: said})
 		}, Took: func(_ Case, _ CaseFacts, res Resolution) string { return res.Note }},
@@ -237,7 +237,7 @@ func init() {
 			if deaths, err := r.store.PlatformDeaths(ctx, c.OpenedAt); err != nil || len(deaths) > 0 {
 				return nil, err
 			}
-			return rungZeroMay(f, Resolution{Action: ActResume, Note: plural(n, "session") + " started since the stop and the platform ended none, so sessions run again"})
+			return rungZeroMay(f, Resolution{Action: ActResume, Note: textutil.Plural(n, "session", "sessions") + " started since the stop and the platform ended none, so sessions run again"})
 		}, Took: func(_ Case, _ CaseFacts, res Resolution) string { return res.Note }},
 		// a failed dependency outside a plan is filed again once, and a retry
 		// that failed in turn goes to the human; one filed again outside the
@@ -507,7 +507,7 @@ func (r *ladder) waitsOnRung(ctx context.Context, c Case) (TripOutcome, bool, er
 // The card keeps its status while a rung works: only the face moves it. A
 // case at the human climbs nowhere, but rung 2's hand-up on it faces it
 // again, unless no rung judged it, and its face stands.
-func (r *ladder) Climb(ctx context.Context, t Task, c Case, f CaseFacts, from int, found string) (TripOutcome, error) {
+func (r *ladder) Climb(ctx context.Context, t kernel.Task, c Case, f CaseFacts, from int, found string) (TripOutcome, error) {
 	if c.Kind == CaseWakeReply {
 		// the reply text stands in the human's thread already: a read that
 		// did not answer leaves it there
@@ -610,7 +610,7 @@ func (r *ladder) Climb(ctx context.Context, t Task, c Case, f CaseFacts, from in
 // rung 1 conversation because the judgment budget is spent: the one money
 // case is filed, the case says so, and a step of rung 0 says why. Nil when
 // rung 1 may take the case: money is left, or rung 1 judged it already.
-func (r *ladder) spentJudgment(ctx context.Context, t Task, c Case) (*HandUp, error) {
+func (r *ladder) spentJudgment(ctx context.Context, t kernel.Task, c Case) (*HandUp, error) {
 	steps, err := r.store.CaseSteps(ctx, c.ID)
 	if err != nil || slices.ContainsFunc(steps, func(s CaseStep) bool { return s.Rung == 1 }) {
 		return nil, err
@@ -623,7 +623,7 @@ func (r *ladder) spentJudgment(ctx context.Context, t Task, c Case) (*HandUp, er
 
 // unreadJudgment is the hand-up of case c of card t, whose repository names
 // no project, so no judgment budget can be read and no rung judges it.
-func (r *ladder) unreadJudgment(ctx context.Context, t Task, c Case, steps []CaseStep) (*HandUp, error) {
+func (r *ladder) unreadJudgment(ctx context.Context, t kernel.Task, c Case, steps []CaseStep) (*HandUp, error) {
 	found := r.scrub(fmt.Sprintf("%s: repository %s names no project, so its judgment budget cannot be read", markJudgmentUnread, t.Repository))
 	seen := r.scrub(fmt.Sprintf("The factory agent did not judge it: %s names no project, so the factory cannot read its judgment budget.", t.Repository))
 	return r.notJudged(ctx, c, steps, markJudgmentUnread, found, seen)
@@ -690,7 +690,7 @@ const noJudgmentLine = "The factory agent did not judge it: the judgment budget 
 // on model: nil when the chat task holds the money one call needs. A case no
 // rung judged is marked; one a rung judged is not, and the hand-up carries
 // noJudgmentLine instead.
-func (r *ladder) judgmentSpent(ctx context.Context, t Task, c Case, model string) (*HandUp, error) {
+func (r *ladder) judgmentSpent(ctx context.Context, t kernel.Task, c Case, model string) (*HandUp, error) {
 	steps, err := r.store.CaseSteps(ctx, c.ID)
 	if err != nil {
 		return nil, err
@@ -726,7 +726,7 @@ func (r *ladder) judgmentSpent(ctx context.Context, t Task, c Case, model string
 // judged carries the line instead. Nil when the caps leave the call room,
 // or no price or headroom is read: the rung then runs, and its own call
 // meets the caps at the gateway.
-func (r *ladder) capRefusesJudgment(ctx context.Context, c Case, steps []CaseStep, chat Task, model string) (*HandUp, error) {
+func (r *ladder) capRefusesJudgment(ctx context.Context, c Case, steps []CaseStep, chat kernel.Task, model string) (*HandUp, error) {
 	if r.cfg.Prices == nil {
 		return nil, nil
 	}
@@ -770,7 +770,7 @@ func (r *ladder) stepOnce(ctx context.Context, c Case, steps []CaseStep, prefix,
 // FileJudgmentCard files the judgment budget's money card. A failure does
 // not hold the case from its human: the chat's stop at this budget is
 // recorded, which the card loop files from on its own.
-func (r *ladder) FileJudgmentCard(ctx context.Context, t Task, chat Task) {
+func (r *ladder) FileJudgmentCard(ctx context.Context, t kernel.Task, chat kernel.Task) {
 	if r.ChatBudget == nil {
 		return
 	}
@@ -795,7 +795,7 @@ func (r *ladder) FileJudgmentCard(ctx context.Context, t Task, chat Task) {
 	if err != nil {
 		log.Printf("task %s: read the chat spend: %s", t.ID, r.scrub(err.Error()))
 	}
-	if _, err := r.store.Record(ctx, Event{Repository: t.Repository, TaskID: chat.ID, Kind: EventChatBudgetSpent, Actor: FactoryDecider, Via: ViaFactoryd,
+	if _, err := r.store.Record(ctx, kernel.Event{Repository: t.Repository, TaskID: chat.ID, Kind: EventChatBudgetSpent, Actor: FactoryDecider, Via: ViaFactoryd,
 		Detail: map[string]any{"budget_eur": chat.BudgetEUR, "spent_eur": chat.EnforcedSpent(), "suggest_eur": SuggestFund(spent7, now)}}); err != nil {
 		log.Printf("task %s: record the judgment budget's stop: %s", t.ID, r.scrub(err.Error()))
 	}
@@ -881,7 +881,7 @@ func rungTwoTakes(c Case) bool {
 // (rungTwoWorked); a judgment budget that is spent, or unreadable on a
 // repository that names no project, starts nothing either and answers the
 // case's unjudged hand-up (spent).
-func (r *ladder) startRung2(ctx context.Context, t Task, c Case) (started bool, spent *HandUp, err error) {
+func (r *ladder) startRung2(ctx context.Context, t kernel.Task, c Case) (started bool, spent *HandUp, err error) {
 	if !rungTwoTakes(c) {
 		return false, nil, nil
 	}
@@ -995,7 +995,7 @@ func asksAgain(c Case) int64 {
 }
 
 // rungOneJudges reports whether rung 1 takes the case c, on facts f.
-func (r *ladder) rungOneJudges(t Task, c Case, f CaseFacts) bool {
+func (r *ladder) rungOneJudges(t kernel.Task, c Case, f CaseFacts) bool {
 	if human, _ := humanOnly(c, f); human || kindRow(c.Kind).NoRung1 != "" || rungTwoFlag(c) {
 		return false
 	}
@@ -1063,7 +1063,7 @@ type HandUp struct {
 // recommendation is the face's recommendation line for hand-up up, masked
 // and fenced as agent text: "" when the rung recommended no action or gave
 // no grounds. recommendedBy names its writer.
-func (r *ladder) recommendation(t Task, up *HandUp) string {
+func (r *ladder) recommendation(t kernel.Task, up *HandUp) string {
 	return up.recommendation(func(s string) string { return r.untrusted(t, s) }, r.scrub)
 }
 
@@ -1264,7 +1264,7 @@ func (e errNoWait) Error() string {
 // Face, and the case ends. s is the stop the face asks: its reason, and
 // Again for a case that asks its card's question again with no face of its
 // own (askedAgainOf).
-func (r *ladder) Face(ctx context.Context, t Task, c Case, s Stop, next string, choices []string, up *HandUp) (TripOutcome, error) {
+func (r *ladder) Face(ctx context.Context, t kernel.Task, c Case, s Stop, next string, choices []string, up *HandUp) (TripOutcome, error) {
 	live, err := r.store.CaseByID(ctx, c.ID)
 	if err != nil {
 		return TripOutcome{}, err
@@ -1331,7 +1331,7 @@ func (r *ladder) ClimbExpired(ctx context.Context, steps []CaseStep) error {
 // resolution taken, or nil and what rung 0 found, "" for a case a row
 // holds: a row Act refused or failed, or a hold that failed, hands the
 // case up with why, so rung 0 never keeps the human from being asked.
-func (r *ladder) rungZero(ctx context.Context, t Task, c Case, f CaseFacts, cases []Case) (*Resolution, string, error) {
+func (r *ladder) rungZero(ctx context.Context, t kernel.Task, c Case, f CaseFacts, cases []Case) (*Resolution, string, error) {
 	for _, row := range rung0 {
 		if row.Hold == nil || !row.tries(c) {
 			continue
@@ -1528,7 +1528,7 @@ func askedAgainFound(again string) string {
 // way the case takes the reason's step of rung 0, a trip under the gate's
 // mark (runGrants), and climbs from rung 0 with no resolver: the stop's
 // own rung 0 ran when it was first asked.
-func (r *ladder) healedTrip(ctx context.Context, t Task, in TripInput, trip string) (TripOutcome, error) {
+func (r *ladder) healedTrip(ctx context.Context, t kernel.Task, in TripInput, trip string) (TripOutcome, error) {
 	found := askedAgainFound(in.Again)
 	c, err := r.store.NewestAskCase(ctx, t.ID)
 	if err != nil {
@@ -1619,7 +1619,7 @@ func (r *ladder) refreshDraftInfo(ctx context.Context, taskID, have, note string
 // and the case that asked it: its newest ask's words, with that case's
 // kind, the facts of its kind and the typed facts of its question, else
 // in's own reason asking again as a case of kind other, and 0 for the case.
-func (r *ladder) restartedStop(ctx context.Context, t Task, in TripInput) (Stop, int64, error) {
+func (r *ladder) restartedStop(ctx context.Context, t kernel.Task, in TripInput) (Stop, int64, error) {
 	asks, err := r.store.AskAnchors(ctx, t.ID)
 	if err != nil {
 		return Stop{}, 0, err
@@ -1687,7 +1687,7 @@ func StopOfCase(c Case) Stop {
 // trip alone, not the key or the kind: rung 0's retry of a dependency moves
 // the key the trip reads, and a retry that runs on a newer binary may read
 // the stop as another kind than the attempt before it.
-func (r *ladder) retriedTrip(ctx context.Context, t Task, cases []Case, trip string) (TripOutcome, bool, error) {
+func (r *ladder) retriedTrip(ctx context.Context, t kernel.Task, cases []Case, trip string) (TripOutcome, bool, error) {
 	i := slices.IndexFunc(cases, func(c Case) bool { return c.Facts["trip"] == trip })
 	if i < 0 {
 		return TripOutcome{}, false, nil
@@ -1723,7 +1723,7 @@ func (r *ladder) tripStep(ctx context.Context, id int64, found string) error {
 // on rung 0 that found found and handed up, the card waiting on the human
 // unless c sits beside its run, and the comment of the case's newest ask,
 // which no new face follows.
-func (r *ladder) waitsAtHuman(ctx context.Context, t Task, c Case, found string) (TripOutcome, error) {
+func (r *ladder) waitsAtHuman(ctx context.Context, t kernel.Task, c Case, found string) (TripOutcome, error) {
 	if err := r.tripStep(ctx, c.ID, found); err != nil {
 		return TripOutcome{}, err
 	}
@@ -1742,7 +1742,7 @@ func (r *ladder) waitsAtHuman(ctx context.Context, t Task, c Case, found string)
 // f with the reason and in's extra facts, the money the card's for a stop
 // on its own budget, with what the next opening needs at the floor. The
 // case follows the card's newest ended one.
-func (r *ladder) tripCase(ctx context.Context, t Task, f CaseFacts, in TripInput) (Case, []Case, error) {
+func (r *ladder) tripCase(ctx context.Context, t kernel.Task, f CaseFacts, in TripInput) (Case, []Case, error) {
 	cases, err := r.store.CasesOf(ctx, t.ID)
 	if err != nil {
 		return Case{}, nil, err
@@ -1762,7 +1762,7 @@ func (r *ladder) tripCase(ctx context.Context, t Task, f CaseFacts, in TripInput
 // TripCase is the case trip in opens on card t with facts f, before it
 // follows any case: tripCase's, its texts masked by scrub. A trip that
 // names no kind opens none.
-func TripCase(t Task, f CaseFacts, in TripInput, scrub func(string) string) (Case, error) {
+func TripCase(t kernel.Task, f CaseFacts, in TripInput, scrub func(string) string) (Case, error) {
 	if in.Kind == "" {
 		return Case{}, fmt.Errorf("task %s: the stop %q names no case kind", t.ID, textutil.Truncate(in.Reason, 80))
 	}
@@ -2113,7 +2113,7 @@ func QuotedWriter(lead string) (writer, what string) {
 
 // PlanWaitCase says case c is the case of plan t's wait on its failed card
 // (ownFailedCard): it sits beside the plan, which no run holds.
-func PlanWaitCase(c Case, t Task) bool {
+func PlanWaitCase(c Case, t kernel.Task) bool {
 	return c.Kind == CaseDependencyFailed && t.Track == policy.TrackPlan
 }
 
@@ -2121,9 +2121,9 @@ func PlanWaitCase(c Case, t Task) bool {
 // left: the issue it left open (issue_open_after_end), or a promise of a
 // done plan without a test its cards can make pass (DonePlanFlags). It
 // stands beside the card at rest.
-func EndedCardCase(c Case, t Task) bool {
+func EndedCardCase(c Case, t kernel.Task) bool {
 	flag, _ := c.Facts["flag"].(string)
-	return Final(t.Status) && c.Kind == CaseMonitorFlag && (flag == "issue_open_after_end" || slices.Contains(DonePlanFlags, flag))
+	return kernel.Final(t.Status) && c.Kind == CaseMonitorFlag && (flag == "issue_open_after_end" || slices.Contains(DonePlanFlags, flag))
 }
 
 // DonePlanFlags are the monitor flags a done plan opens a case for: its
@@ -2134,7 +2134,7 @@ func EndedCardCase(c Case, t Task) bool {
 var DonePlanFlags = []string{"proof_cannot_pass", "prover_refused_thrice", "proofs_missing"}
 
 // endedAlsoOf is endedAlso of case c on card t.
-func endedAlsoOf(c Case, t Task) string {
+func endedAlsoOf(c Case, t kernel.Task) string {
 	flag, _ := c.Facts["flag"].(string)
 	return endedAlso(c.Kind, t.Track == policy.TrackPlan, flag)
 }
@@ -2146,13 +2146,13 @@ func endedAlsoOf(c Case, t Task) string {
 // confirmation, whose run waits on its answer and moved the card itself.
 // Its face moves no card, writes no escalated step and sends no
 // case_faced.
-func caseBesideRun(c Case, t Task) bool {
+func caseBesideRun(c Case, t kernel.Task) bool {
 	return c.Kind == CaseMonitorFlag || c.Kind == CasePlanCriteria || c.Kind == CaseMergeApproval || planAsk(c) || PlanWaitCase(c, t)
 }
 
 // outlivesCard says case c stays live after card t ended: it is woken,
 // climbed and faced on a card that cannot wait for a human.
-func outlivesCard(c Case, t Task) bool {
+func outlivesCard(c Case, t kernel.Task) bool {
 	return c.Kind == CaseMonitorFlag || c.Kind == CasePlanCriteria || PlanWaitCase(c, t)
 }
 
@@ -2174,9 +2174,9 @@ func outlivesCard(c Case, t Task) bool {
 // on a case that has no face yet, and on a case at the human repeats the
 // face it had (repeatFace); its row names how it asks again. It returns the
 // comment's id: only later comments answer it.
-func (r *ladder) AskHuman(ctx context.Context, t Task, c Case, reason, again, next string, choices []string, up *HandUp) (int64, error) {
+func (r *ladder) AskHuman(ctx context.Context, t kernel.Task, c Case, reason, again, next string, choices []string, up *HandUp) (int64, error) {
 	beside := caseBesideRun(c, t)
-	repo, err := SplitRepo(t.Repository)
+	repo, err := kernel.SplitRepo(t.Repository)
 	if err != nil {
 		return 0, terminalError("%v", err)
 	}
@@ -2335,7 +2335,7 @@ func (r *ladder) AskHuman(ctx context.Context, t Task, c Case, reason, again, ne
 // card's own ask stays the card's, its thread seeds from that, and the
 // settle reads the ask of an ended card's open issue and the closed
 // plan's as open.
-func AskRow(c Case, t Task, reason, question string, comment int64, face map[string]any, choices []string, up *HandUp, scrub func(string) string) map[string]any {
+func AskRow(c Case, t kernel.Task, reason, question string, comment int64, face map[string]any, choices []string, up *HandUp, scrub func(string) string) map[string]any {
 	asked := map[string]any{"comment": comment, "reason": textutil.Truncate(scrub(reason), 300)}
 	if c.ID != 0 {
 		asked["case_id"] = c.ID
@@ -2375,7 +2375,7 @@ func AskRow(c Case, t Task, reason, question string, comment int64, face map[str
 // register's face on facts f with up's recommendation, and as its info the
 // agent's view, note before it. fence fences agent text, scrub masks
 // secrets.
-func FaceRow(c Case, t Task, f CaseFacts, note string, up *HandUp, fence, scrub func(string) string) map[string]any {
+func FaceRow(c Case, t kernel.Task, f CaseFacts, note string, up *HandUp, fence, scrub func(string) string) map[string]any {
 	rec := up.recommend(fence, scrub)
 	if c.Kind == CasePlanQuestion && rec.Action != "" {
 		// a rung recommends a plan question's choice by its words
@@ -2392,7 +2392,7 @@ func FaceRow(c Case, t Task, f CaseFacts, note string, up *HandUp, fence, scrub 
 // reason on card t, asked by comment at asked, with the register's face of
 // its case on facts f: the row opens the agent_request_info case at the
 // human (askCase). fence fences agent text, scrub masks secrets.
-func InfoRequestRow(t Task, f CaseFacts, reason string, words *AskFacts, comment int64, asked time.Time, fence, scrub func(string) string) map[string]any {
+func InfoRequestRow(t kernel.Task, f CaseFacts, reason string, words *AskFacts, comment int64, asked time.Time, fence, scrub func(string) string) map[string]any {
 	at := asked.UTC().Format(time.RFC3339)
 	c := Case{TaskID: t.ID, Repository: t.Repository, Kind: CaseAgentRequestInfo, Status: CaseAtHuman, Facts: map[string]any{"reason": reason, "asked_at": at}}
 	if words != nil {
@@ -2413,7 +2413,7 @@ func InfoRequestRow(t Task, f CaseFacts, reason string, words *AskFacts, comment
 // fencedChoices is case c with the agent's choices as a face shows them:
 // sanitised as every agent text, since a press posts one as the human's
 // answer.
-func (r *ladder) fencedChoices(t Task, c Case) Case {
+func (r *ladder) fencedChoices(t kernel.Task, c Case) Case {
 	raw := factStrings(c, "choices")
 	if len(raw) == 0 {
 		return c
@@ -2465,13 +2465,13 @@ func agentView(note string, up *HandUp, fence, scrub func(string) string) string
 // of its own: a merge's face posts none, a plan's ask has its revision's
 // one face comment, and a card without an issue (a report task) has its
 // question on the card alone.
-func facesByComment(t Task, c Case) bool {
+func facesByComment(t kernel.Task, c Case) bool {
 	return t.IssueNumber != 0 && c.Kind != CaseMergeApproval && !planAsk(c)
 }
 
 // heldAsk is the held question_asked row of case c of card t: factoryd's
 // own human card's ask, which its face asks again; nil for any other case.
-func (r *ladder) heldAsk(ctx context.Context, t Task, c Case) map[string]any {
+func (r *ladder) heldAsk(ctx context.Context, t kernel.Task, c Case) map[string]any {
 	if t.Kind != "human" || c.ID == 0 {
 		return nil
 	}
@@ -2495,7 +2495,7 @@ func (r *ladder) heldAsk(ctx context.Context, t Task, c Case) map[string]any {
 // and the wait on a human. A face that failed after its issue
 // was filed takes that issue on again. A routine's run follows its card to
 // the issue.
-func (r *ladder) fileFace(ctx context.Context, t Task, repo Repo, held, face map[string]any) (Task, error) {
+func (r *ladder) fileFace(ctx context.Context, t kernel.Task, repo kernel.Repo, held, face map[string]any) (kernel.Task, error) {
 	q := *questionOfAsk(held)
 	str := func(k string) string { s, _ := face[k].(string); return s }
 	q.Info = strings.TrimSpace(q.Info + "\n\n" + str("info"))
@@ -2522,7 +2522,7 @@ func (r *ladder) fileFace(ctx context.Context, t Task, repo Repo, held, face map
 	}
 	asking := t
 	asking.Status = "waiting-human"
-	filed, _, err := fileOnIssue(ctx, r.forgejo, repo, b, stringsOf(held["labels"]), asking, reuse, func(f Task) (Task, error) {
+	filed, _, err := fileOnIssue(ctx, r.forgejo, repo, b, stringsOf(held["labels"]), asking, reuse, func(f kernel.Task) (kernel.Task, error) {
 		return f, r.store.SetTaskIssue(ctx, f.ID, f.IssueNumber)
 	})
 	if err != nil {
@@ -2542,7 +2542,7 @@ var faceKeys = []string{"ask", "why", "story", "info", "recommendation", "recomm
 
 // repeatFace fills the face keys asked lacks from the newest ask of case c
 // that has them, so an ask repeated (a restart's) is a whole face too.
-func (r *ladder) repeatFace(ctx context.Context, t Task, c Case, asked map[string]any) {
+func (r *ladder) repeatFace(ctx context.Context, t kernel.Task, c Case, asked map[string]any) {
 	events, err := r.store.TaskEventsOfKind(ctx, t.ID, EventQuestionAsked, 20)
 	if err != nil {
 		log.Printf("task %s: the ask a repeated ask repeats: %v", t.ID, err)
@@ -2568,7 +2568,7 @@ func (r *ladder) repeatFace(ctx context.Context, t Task, c Case, asked map[strin
 
 // waitOnHuman moves card t to waiting-human, mirrored on its issue, unless
 // it waits there already.
-func (r *ladder) waitOnHuman(ctx context.Context, t Task) error {
+func (r *ladder) waitOnHuman(ctx context.Context, t kernel.Task) error {
 	if t.Status == "waiting-human" {
 		return nil
 	}

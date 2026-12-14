@@ -3,6 +3,7 @@ package factoryd
 import (
 	"strings"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 )
 
@@ -12,7 +13,7 @@ import (
 // (CardName). The objective is
 // sanitised as a brief carries it, so a hidden comment in it shows on no
 // face.
-func CardTitle(t Task) string {
+func CardTitle(t kernel.Task) string {
 	var words []string
 	for _, line := range strings.Split(sanitize.Inbound(t.Objective), "\n") {
 		if strings.TrimSpace(line) == "" {

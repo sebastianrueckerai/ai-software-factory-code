@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // Rows that a pass reads together act as the passes that would have read them one by one: a freeze, its
@@ -82,7 +83,7 @@ func TestAReArmOfACardOfNoRepositoryReopensItInTheStore(t *testing.T) {
 	r := newRig(t, "sf/acme")
 	reset := r.base.Add(5 * time.Hour)
 	face, said := factoryd.FreezePressedFace("big", "sebastian", r.base, stamp(reset))
-	create(t, r.s, factoryd.Task{ID: "pressed", Kind: "human", Status: "done", Source: factoryd.SourceFreezeCard, Repository: "noslash", IssueNumber: 7, Objective: face, Moments: said})
+	create(t, r.s, kernel.Task{ID: "pressed", Kind: "human", Status: "done", Source: factoryd.SourceFreezeCard, Repository: "noslash", IssueNumber: 7, Objective: face, Moments: said})
 	if _, err := r.s.InsertIntakeEvent(context.Background(), factoryd.IntakeEvent{TaskID: "pressed", Kind: factoryd.IntakeFactoryClosed, Author: "factoryd", CommentID: 7,
 		Body: "sebastian's retry press cleared the big class's freeze: the freeze card closes at once."}); err != nil {
 		t.Fatal(err)

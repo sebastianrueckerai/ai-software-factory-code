@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // rkAPI is the /release endpoint on the rig's store, served on the route a
@@ -26,7 +27,7 @@ func newRkAPI(t *testing.T) *rkAPI {
 	if err := r.s.SetProjectTokens(context.Background(), "sf-demo-app", factoryd.ProjectTokens{ReadTokenHash: hash}); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.s.SetProjectTokens(context.Background(), "other", factoryd.ProjectTokens{ReadTokenHash: factoryd.HashToken("other-token")}); err != nil {
+	if err := r.s.SetProjectTokens(context.Background(), "other", factoryd.ProjectTokens{ReadTokenHash: kernel.HashToken("other-token")}); err != nil {
 		t.Fatal(err)
 	}
 	return &rkAPI{rkRig: r, h: rkRoute(factoryd.ProjectReleaseHandler(r.s, r.s, func() time.Time { return r.now })), token: token}
@@ -50,8 +51,8 @@ func rkGet(h http.Handler, path, token string) *httptest.ResponseRecorder {
 
 type rkFailingProjects struct{ factoryd.ProjectReader }
 
-func (rkFailingProjects) Project(context.Context, string) (factoryd.Project, bool, error) {
-	return factoryd.Project{}, false, errors.New("db down")
+func (rkFailingProjects) Project(context.Context, string) (kernel.Project, bool, error) {
+	return kernel.Project{}, false, errors.New("db down")
 }
 
 // rkFailingGroups fails the read of the open groups.
@@ -143,7 +144,7 @@ func TestTheReleaseEndpointAnswersWhetherACommitIsHeld(t *testing.T) {
 		t.Errorf("two plans: %s", got)
 	}
 
-	if err := a.s.SetDeployNow(ctx, rkDemo, "abc1234", rkAt(9, 50), factoryd.Event{}); err != nil {
+	if err := a.s.SetDeployNow(ctx, rkDemo, "abc1234", rkAt(9, 50), kernel.Event{}); err != nil {
 		t.Fatal(err)
 	}
 	if got := ask("abc1234"); got != `{"held":false}` {

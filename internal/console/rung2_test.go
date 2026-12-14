@@ -17,6 +17,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -93,7 +94,7 @@ func TestAttachAnalysisHandsUpACaseRungTwoHolds(t *testing.T) {
 		return 0, handErr
 	}
 	var attached int
-	r.c.cfg.AttachAnalysis = func(context.Context, string, string, string, factoryd.Event) error { attached++; return nil }
+	r.c.cfg.AttachAnalysis = func(context.Context, string, string, string, kernel.Event) error { attached++; return nil }
 
 	in := toolInput{TaskID: "13", CaseID: 7, Found: "The pull request merged.", Recommendation: "nothing is left",
 		Recommended: &recommended{Action: "close", Args: map[string]any{"why": "done"}}}
@@ -148,7 +149,7 @@ func TestAWakeTurnRecordsItsReadsAndBooksItsOwnCost(t *testing.T) {
 	chat.totals = map[string][2]float64{thread: {9, 1.0}}
 	chat.mu.Unlock()
 	var reads []factoryd.CaseRead
-	r.c.cfg.AttachAnalysis = func(context.Context, string, string, string, factoryd.Event) error { return nil }
+	r.c.cfg.AttachAnalysis = func(context.Context, string, string, string, kernel.Event) error { return nil }
 	r.c.cfg.HandUpRung2 = func(_ context.Context, _ string, caseID int64, _ string, _ factoryd.RungTwoRecommendation, got []factoryd.CaseRead) (int64, error) {
 		reads = got
 		chat.mu.Lock()
@@ -227,8 +228,8 @@ func TestOnlyTheWakersAnswerOnACaseSkipsTheChatsConfirm(t *testing.T) {
 	// #13's room facts as factoryd reads a card's, which name no ask, so
 	// its room meets Act's table at Do it alone
 	r.roomFacts = map[string]factoryd.CaseFacts{"t-e": {}}
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-run", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 14}},
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-fail", Kind: "agent", Status: "failed", Track: policy.TrackDirect, Source: factoryd.SourceWebhook, Repository: "sf/code", IssueNumber: 15}})
+	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-run", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 14}},
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-fail", Kind: "agent", Status: "failed", Track: policy.TrackDirect, Source: factoryd.SourceWebhook, Repository: "sf/code", IssueNumber: 15}})
 	_, s := r.loggedIn(t)
 	var events []string
 	answer := `{"task_id":"13","case_id":5,"text":"go on"}`

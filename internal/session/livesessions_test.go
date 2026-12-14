@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // A running session's row is a lease: one runner takes it at a time, the
@@ -15,7 +16,7 @@ import (
 func TestALiveSessionIsOneRunnersLease(t *testing.T) {
 	w := newWorld(t)
 	ctx := context.Background()
-	w.task(factoryd.Task{ID: "t1", Status: "running", Objective: "add a README line", Repository: repo, Track: "direct"})
+	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "add a README line", Repository: repo, Track: "direct"})
 	row := factoryd.LiveSession{TaskID: "t1", SessionID: "s-1", Namespace: "factory-agents-t1", Pod: "worker-s-1",
 		MessageToken: "mt", Owner: "own-1", Activity: "w1/a1", StartedAt: time.Now().UTC(), Deadline: time.Now().UTC().Add(time.Hour)}
 	if err := w.pg.PutLiveSession(ctx, row); err != nil {

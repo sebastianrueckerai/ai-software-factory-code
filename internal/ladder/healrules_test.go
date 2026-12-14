@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 var issueNo atomic.Int64
@@ -20,9 +21,9 @@ func (w *world) heal() factoryd.CaseHealReport {
 	return report
 }
 
-func (w *world) card(id, status string, change ...func(*factoryd.Task)) {
+func (w *world) card(id, status string, change ...func(*kernel.Task)) {
 	w.t.Helper()
-	w.task(id, status, append([]func(*factoryd.Task){func(t *factoryd.Task) { t.Source = ""; t.IssueNumber = issueNo.Add(1) }}, change...)...)
+	w.task(id, status, append([]func(*kernel.Task){func(t *kernel.Task) { t.Source = ""; t.IssueNumber = issueNo.Add(1) }}, change...)...)
 }
 
 func (w *world) planAsk(taskID, question string, revision, index int, kind string) {
@@ -83,7 +84,7 @@ func TestTheHealDeniesTheMergeOfAnEndedCardAndKeepsAPlansWait(t *testing.T) {
 	if _, err := w.pg.AppendCaseStep(t.Context(), factoryd.CaseStep{CaseID: direct.ID, Rung: 3, Actor: factoryd.FactoryDecider, Outcome: factoryd.StepInProgress}); err != nil {
 		t.Fatal(err)
 	}
-	w.card("t-plan", "done", func(t *factoryd.Task) { t.Track = "plan" })
+	w.card("t-plan", "done", func(t *kernel.Task) { t.Track = "plan" })
 	plan := w.humanCase("t-plan", factoryd.CaseDependencyFailed, "A dependency failed: #5")
 
 	w.heal()
@@ -114,7 +115,7 @@ func TestTheHealDeniesTheMergeOfAnEndedCardAndKeepsAPlansWait(t *testing.T) {
 // the question it asks again; a plan with no revision row keeps its case.
 func TestTheHealWithdrawsThePlanQuestionsANewerRevisionReplaced(t *testing.T) {
 	w := newWorld(t)
-	w.card("t-rev", "waiting-human", func(t *factoryd.Task) { t.Track = "plan" })
+	w.card("t-rev", "waiting-human", func(t *kernel.Task) { t.Track = "plan" })
 	w.planRevisions("t-rev", 2)
 	w.planAsk("t-rev", "Which database?", 1, 1, "")
 	w.planAsk("t-rev", "Does the spec hold?", 1, 2, factoryd.QuestionConfirmation)
@@ -124,7 +125,7 @@ func TestTheHealWithdrawsThePlanQuestionsANewerRevisionReplaced(t *testing.T) {
 	if len(open) != 4 {
 		t.Fatalf("four asks opened %d cases", len(open))
 	}
-	w.card("t-norev", "waiting-human", func(t *factoryd.Task) { t.Track = "plan" })
+	w.card("t-norev", "waiting-human", func(t *kernel.Task) { t.Track = "plan" })
 	w.planAsk("t-norev", "Which database?", 1, 1, "")
 	norev := w.openCases("t-norev")[0]
 
@@ -215,7 +216,7 @@ func TestAClosedPlansAskStandsUntilItsCloseRowEndsIt(t *testing.T) {
 	const words = "Closed by sebastian: the panels moved to the next plan."
 	w := newWorld(t)
 	held := func(id string) factoryd.Case {
-		w.card(id, "closed", func(t *factoryd.Task) { t.Track = "plan" })
+		w.card(id, "closed", func(t *kernel.Task) { t.Track = "plan" })
 		return w.humanCase(id, factoryd.CasePlanHeld, "the plan holds production with open promises")
 	}
 	byFactory, byHuman := held("t-hf"), held("t-hh")

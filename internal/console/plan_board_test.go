@@ -14,13 +14,14 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // withLinkshort adds the project linkshort, which follows process spec, to
 // the rig's projects.
 func withLinkshort(r *rig) {
-	r.projects.rows = append(r.projects.rows, factoryd.Project{Name: "linkshort", Repository: "linkshort/linkshort", MergeRule: "human",
+	r.projects.rows = append(r.projects.rows, kernel.Project{Name: "linkshort", Repository: "linkshort/linkshort", MergeRule: "human",
 		Objects: "factory", Agents: "coder", File: true, GitToken: "t", Process: "spec", Tracks: testProcesses()["spec"].Tracks})
 }
 
@@ -54,22 +55,22 @@ func (r *rig) as(t *testing.T, user string) (*http.Cookie, *session) {
 // queued on the plan track; and two cards of the code project, #11
 // running and #12 queued.
 func planTasks() []factoryd.BoardTask {
-	child := func(id string, n int64, status string) factoryd.Task {
-		return factoryd.Task{ID: id, Kind: "agent", Status: status, Track: "direct", Process: "spec", Objective: fmt.Sprintf("card %d", n),
+	child := func(id string, n int64, status string) kernel.Task {
+		return kernel.Task{ID: id, Kind: "agent", Status: status, Track: "direct", Process: "spec", Objective: fmt.Sprintf("card %d", n),
 			Repository: "linkshort/linkshort", IssueNumber: n, Source: factoryd.SourcePlan, Parent: "t-plan", PlanKey: fmt.Sprintf("k%d", n)}
 	}
 	return []factoryd.BoardTask{
-		{Task: factoryd.Task{ID: "t-plan", Kind: "agent", Status: "done", Track: "plan", Process: "spec", Objective: "Link shortener",
+		{Task: kernel.Task{ID: "t-plan", Kind: "agent", Status: "done", Track: "plan", Process: "spec", Objective: "Link shortener",
 			Repository: "linkshort/linkshort", IssueNumber: 1}},
 		{Task: child("t-c2", 2, "queued")},
 		{Task: child("t-c3", 3, "queued")},
 		{Task: child("t-c4", 4, "waiting-deps"), WaitingOn: "#3, #5"},
 		{Task: child("t-c5", 5, "done")},
-		{Task: factoryd.Task{ID: "t-spec2", Kind: "agent", Status: "queued", Track: "plan", Process: "spec", Objective: "Another spec",
+		{Task: kernel.Task{ID: "t-spec2", Kind: "agent", Status: "queued", Track: "plan", Process: "spec", Objective: "Another spec",
 			Repository: "linkshort/linkshort", IssueNumber: 6}},
-		{Task: factoryd.Task{ID: "t-run", Kind: "agent", Status: "running", Track: "direct", Process: "maintenance", Objective: "fix the cache",
+		{Task: kernel.Task{ID: "t-run", Kind: "agent", Status: "running", Track: "direct", Process: "maintenance", Objective: "fix the cache",
 			Repository: "sf/code", IssueNumber: 11}},
-		{Task: factoryd.Task{ID: "t-b", Kind: "agent", Status: "queued", Track: "direct", Process: "maintenance", Objective: "an improvement",
+		{Task: kernel.Task{ID: "t-b", Kind: "agent", Status: "queued", Track: "direct", Process: "maintenance", Objective: "an improvement",
 			Repository: "sf/code", IssueNumber: 12}},
 	}
 }
@@ -147,9 +148,9 @@ func TestBoardPlanParentOutsideItsCards(t *testing.T) {
 	withLinkshort(r)
 	ck, _ := r.loggedIn(t)
 	r.tasks.tasks = []factoryd.BoardTask{
-		{Task: factoryd.Task{ID: "t-plan", Kind: "agent", Status: "queued", Track: "plan", Process: "spec", Objective: "Link shortener",
+		{Task: kernel.Task{ID: "t-plan", Kind: "agent", Status: "queued", Track: "plan", Process: "spec", Objective: "Link shortener",
 			Repository: "sf/code", IssueNumber: 1, PlanName: "fix prod latency"}},
-		{Task: factoryd.Task{ID: "t-c", Kind: "agent", Status: "running", Track: "direct", Process: "spec", Objective: "build the API",
+		{Task: kernel.Task{ID: "t-c", Kind: "agent", Status: "running", Track: "direct", Process: "spec", Objective: "build the API",
 			Repository: "linkshort/linkshort", IssueNumber: 2, Source: factoryd.SourcePlan, Parent: "t-plan", PlanKey: "k2"}},
 	}
 	body := r.do(httptest.NewRequest(http.MethodGet, "/?project=linkshort", nil), ck).Body.String()
@@ -357,7 +358,7 @@ func TestDonePlanRollsUpItsChildren(t *testing.T) {
 func TestDonePlanShowsItsRound(t *testing.T) {
 	r := newRig(t)
 	withLinkshort(r)
-	r.tasks.tasks = append(planTasks(), factoryd.BoardTask{Task: factoryd.Task{ID: "t-c9", Kind: "agent", Status: "done", Track: "direct",
+	r.tasks.tasks = append(planTasks(), factoryd.BoardTask{Task: kernel.Task{ID: "t-c9", Kind: "agent", Status: "done", Track: "direct",
 		Process: "spec", Objective: "card 9", Repository: "linkshort/linkshort", IssueNumber: 9, Source: factoryd.SourcePlan, Parent: "t-plan", PlanKey: "k9"}})
 	plan, _ := json.Marshal(factoryd.Plan{Round: 2, Outline: []string{"the console", "the scheduler"}, Cards: []factoryd.PlanCard{
 		{Key: "k9", Role: factoryd.RoleFoundation, Title: "card 9", Round: 1},
@@ -397,7 +398,7 @@ func TestDonePlanWithAnUnreadableRevisionKeepsItsRollup(t *testing.T) {
 
 // failedCard is card #7 of plan t-plan, failed.
 func failedCard() factoryd.BoardTask {
-	return factoryd.BoardTask{Task: factoryd.Task{ID: "t-c7", Kind: "agent", Status: "failed", Track: "direct", Process: "spec", Objective: "card 7",
+	return factoryd.BoardTask{Task: kernel.Task{ID: "t-c7", Kind: "agent", Status: "failed", Track: "direct", Process: "spec", Objective: "card 7",
 		Repository: "linkshort/linkshort", IssueNumber: 7, Source: factoryd.SourcePlan, Parent: "t-plan", PlanKey: "k7"}}
 }
 
@@ -406,7 +407,7 @@ func failedCard() factoryd.BoardTask {
 func TestACardCutIntoASuccessorShowsNoRetry(t *testing.T) {
 	r := newRig(t)
 	withLinkshort(r)
-	succ := factoryd.BoardTask{Task: factoryd.Task{ID: factoryd.SuccessorID("t-c7"), Kind: "agent", Status: "running", Track: "direct", Process: "spec",
+	succ := factoryd.BoardTask{Task: kernel.Task{ID: factoryd.SuccessorID("t-c7"), Kind: "agent", Status: "running", Track: "direct", Process: "spec",
 		Objective: "card 7 again", Repository: "linkshort/linkshort", IssueNumber: 15, Source: factoryd.SourceSuccessor, Parent: "t-plan", PlanKey: "k7"}}
 	r.tasks.tasks = append(planTasks(), failedCard(), succ)
 	ck, _ := r.loggedIn(t)
@@ -425,11 +426,11 @@ func TestFailedPlanCardShowsRetry(t *testing.T) {
 	retried.ID, retried.IssueNumber, retried.PlanKey = "t-c8", 8, ""
 	stopped.ID, stopped.IssueNumber, stopped.PlanKey = "t-c9", 9, ""
 	replacement := func(id string, n int64) factoryd.BoardTask {
-		return factoryd.BoardTask{Task: factoryd.Task{ID: id, Kind: "agent", Status: "queued", Track: "direct", Process: "spec",
+		return factoryd.BoardTask{Task: kernel.Task{ID: id, Kind: "agent", Status: "queued", Track: "direct", Process: "spec",
 			Objective: "again", Repository: "linkshort/linkshort", IssueNumber: n, Source: factoryd.SourcePlan, Parent: "t-plan", PlanKey: "k"}}
 	}
 	r.tasks.tasks = append(planTasks(), failedCard(), retried, stopped, replacement("t-fcbf45070fe4", 14), replacement("t-806433097bea", 0),
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-fix", Kind: "agent",
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-fix", Kind: "agent",
 			Status: "failed", Track: "direct", Process: "maintenance", Objective: "a fix", Repository: "sf/code", IssueNumber: 13}})
 	ck, s := r.loggedIn(t)
 	opened := func(ck *http.Cookie, id string) string {
@@ -464,10 +465,10 @@ func TestAFailedPlanCardsSuccessorShowsRetry(t *testing.T) {
 	r := newRig(t)
 	withLinkshort(r)
 	succ := func(id string, n int64, key string) factoryd.BoardTask {
-		return factoryd.BoardTask{Task: factoryd.Task{ID: id, Kind: "agent", Status: "failed", Track: "direct", Process: "spec", Objective: "card again",
+		return factoryd.BoardTask{Task: kernel.Task{ID: id, Kind: "agent", Status: "failed", Track: "direct", Process: "spec", Objective: "card again",
 			Repository: "linkshort/linkshort", IssueNumber: n, Source: factoryd.SourceSuccessor, Parent: "t-plan", PlanKey: key}}
 	}
-	replacement := factoryd.BoardTask{Task: factoryd.Task{ID: factoryd.RetryID("t-s9"), Kind: "agent", Status: "queued", Track: "direct", Process: "spec",
+	replacement := factoryd.BoardTask{Task: kernel.Task{ID: factoryd.RetryID("t-s9"), Kind: "agent", Status: "queued", Track: "direct", Process: "spec",
 		Objective: "again", Repository: "linkshort/linkshort", Source: factoryd.SourceSuccessor, Parent: "t-plan", PlanKey: "k9"}}
 	r.tasks.tasks = append(planTasks(), succ("t-s8", 18, "k8"), succ("t-s9", 19, ""), replacement)
 	ck, _ := r.loggedIn(t)
@@ -715,7 +716,7 @@ func TestDonePlanListsEachKeysCard(t *testing.T) {
 	r := newRig(t)
 	withLinkshort(r)
 	succ := factoryd.SuccessorID("t-c2")
-	r.tasks.tasks = append(planTasks(), factoryd.BoardTask{Task: factoryd.Task{ID: succ, Kind: "agent", Status: "running",
+	r.tasks.tasks = append(planTasks(), factoryd.BoardTask{Task: kernel.Task{ID: succ, Kind: "agent", Status: "running",
 		Track: "direct", Process: "spec", Objective: "card 2, carried on", Repository: "linkshort/linkshort", IssueNumber: 7,
 		Source: factoryd.SourceSuccessor, Parent: "t-plan", PlanKey: "k2"}})
 	r.tasks.tasks[1].Status = "failed"
@@ -746,9 +747,9 @@ func TestDonePlanDrawerRoundsCountEachKeysCard(t *testing.T) {
 	withLinkshort(r)
 	succ := factoryd.SuccessorID("t-c9")
 	r.tasks.tasks = append(planTasks(),
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-c9", Kind: "agent", Status: "failed", Track: "direct", Process: "spec", Objective: "card 9",
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-c9", Kind: "agent", Status: "failed", Track: "direct", Process: "spec", Objective: "card 9",
 			Repository: "linkshort/linkshort", IssueNumber: 9, Source: factoryd.SourcePlan, Parent: "t-plan", PlanKey: "k9"}},
-		factoryd.BoardTask{Task: factoryd.Task{ID: succ, Kind: "agent", Status: "done", Track: "direct", Process: "spec",
+		factoryd.BoardTask{Task: kernel.Task{ID: succ, Kind: "agent", Status: "done", Track: "direct", Process: "spec",
 			Objective: "card 9, carried on", Repository: "linkshort/linkshort", IssueNumber: 10, Source: factoryd.SourceSuccessor, Parent: "t-plan", PlanKey: "k9"}})
 	plan, _ := json.Marshal(factoryd.Plan{Round: 2, Outline: []string{"the console"}, Cards: []factoryd.PlanCard{
 		{Key: "k9", Role: factoryd.RoleFoundation, Title: "card 9", Round: 1},
@@ -783,9 +784,9 @@ func TestTakeOffMainNamesEachKeysCard(t *testing.T) {
 	r.tasks.plans["t-plan"][1].Plan = plan
 	succ := factoryd.SuccessorID("t-c2")
 	r.tasks.tasks = append(r.tasks.tasks,
-		factoryd.BoardTask{Task: factoryd.Task{ID: "t-c2", Kind: "agent", Status: "failed", Track: "direct", Process: "spec", Objective: "card 2",
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-c2", Kind: "agent", Status: "failed", Track: "direct", Process: "spec", Objective: "card 2",
 			Repository: "linkshort/linkshort", IssueNumber: 2, Source: factoryd.SourcePlan, Parent: "t-plan", PlanKey: "k2"}},
-		factoryd.BoardTask{Task: factoryd.Task{ID: succ, Kind: "agent", Status: "merged", MergeCommit: "m7", Track: "direct",
+		factoryd.BoardTask{Task: kernel.Task{ID: succ, Kind: "agent", Status: "merged", MergeCommit: "m7", Track: "direct",
 			Process: "spec", Objective: "card 2, carried on", Repository: "linkshort/linkshort", IssueNumber: 7, Source: factoryd.SourceSuccessor,
 			Parent: "t-plan", PlanKey: "k2"}})
 	ck, _ := r.loggedIn(t)

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -25,14 +26,14 @@ func helperRig(t *testing.T) (*rig, *http.Cookie, *session) {
 		at := now.Add(-d)
 		return &at
 	}
-	card := func(id string, n int64, status, title string) factoryd.Task {
-		return factoryd.Task{ID: id, Kind: "agent", Status: status, Repository: "sf/code", IssueNumber: n, Objective: title, Track: policy.TrackDirect,
+	card := func(id string, n int64, status, title string) kernel.Task {
+		return kernel.Task{ID: id, Kind: "agent", Status: status, Repository: "sf/code", IssueNumber: n, Objective: title, Track: policy.TrackDirect,
 			Source: factoryd.SourceWebhook, BudgetEUR: 2, CreatedAt: now.Add(-2 * time.Hour), AdmittedAt: ago(time.Hour)}
 	}
-	helper := func(id, source, parent, status string, filed time.Duration) factoryd.Task {
-		h := factoryd.Task{ID: id, Kind: "agent", Status: status, Repository: "sf/code", Objective: factoryd.SourceBriefs[source](factoryd.BriefFacts{}).Title,
+	helper := func(id, source, parent, status string, filed time.Duration) kernel.Task {
+		h := kernel.Task{ID: id, Kind: "agent", Status: status, Repository: "sf/code", Objective: factoryd.SourceBriefs[source](factoryd.BriefFacts{}).Title,
 			Track: policy.TrackDirect, Source: source, Parent: parent, BudgetEUR: 1, CreatedAt: now.Add(-filed)}
-		if factoryd.Final(status) {
+		if kernel.Final(status) {
 			h.FinishedAt = ago(filed - 2*time.Minute)
 		}
 		return h
@@ -196,7 +197,7 @@ func TestAPlanPastDonesPageHoldsItsWaitAndItsProversAsk(t *testing.T) {
 func TestTheBoardReadsEachAskingCardOnce(t *testing.T) {
 	r, ck := pastDonesPage(t, "t-prove")
 	r.tasks.mu.Lock()
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-pscreen", Kind: "agent", Status: "waiting-human", Repository: "sf/code",
+	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-pscreen", Kind: "agent", Status: "waiting-human", Repository: "sf/code",
 		Objective: "Screen the plan.", Track: policy.TrackDirect, Source: factoryd.SourceScreening, Parent: "t-plan", CreatedAt: time.Now().Add(-time.Hour)}})
 	r.tasks.mu.Unlock()
 	r.openCases = map[string][]factoryd.Case{
@@ -230,7 +231,7 @@ func pastDonesPage(t *testing.T, prover string) (*rig, *http.Cookie) {
 	}
 	for i := range 51 {
 		at := now.Add(-time.Duration(i+1) * time.Minute)
-		r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: fmt.Sprintf("t-f%02d", i), Kind: "agent", Status: "done",
+		r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: fmt.Sprintf("t-f%02d", i), Kind: "agent", Status: "done",
 			Repository: "sf/code", IssueNumber: int64(100 + i), Objective: "Ship it.", CreatedAt: at.Add(-time.Hour), FinishedAt: &at}})
 	}
 	r.tasks.mu.Unlock()

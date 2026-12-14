@@ -11,6 +11,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -295,7 +296,7 @@ func TestTheLastSessionClaimsNoFixItsGateHasNotJudged(t *testing.T) {
 	c := factoryd.Case{Kind: factoryd.CaseSessionCap}
 	f := factoryd.Facts{CaseFacts: factoryd.CaseFacts{Kind: factoryd.CaseSessionCap, Attempts: 3, SessionCap: 3, BudgetEUR: 2, SpentEUR: 1.5, LeftEUR: 0.5,
 		FloorEUR: 0.3, CeilingEUR: 18, Head: "h2", Checks: "green", Findings: review[1:], ReviewFindings: review[1:]},
-		Card: factoryd.Task{Kind: "agent", Objective: "Import a snapshot back"}}
+		Card: kernel.Task{Kind: "agent", Objective: "Import a snapshot back"}}
 	for _, tc := range []struct {
 		judged     []string
 		happened   string

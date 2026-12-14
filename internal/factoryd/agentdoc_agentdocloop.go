@@ -23,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/fakemodel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
@@ -124,7 +125,7 @@ func agentDocLoopBrief(id string, v policy.Version) harness.TaskBrief {
 	b.PosterInfo, b.LeftOut = agentDocLoopPosters()
 	if id == "coding" || id == "message-responder" {
 		b.Facts = SessionFacts{BudgetEUR: 5, SpentEUR: 1.25, ReserveEUR: v.Document.Limits.GateReserve(), TimeLeft: 97 * time.Minute,
-			Attempt: 2, Sessions: 3, LineBound: EffectiveLineBound(v.Document, TaskUsage{})}.Line()
+			Attempt: 2, Sessions: 3, LineBound: EffectiveLineBound(v.Document, kernel.TaskUsage{})}.Line()
 	} else {
 		b.Facts = SessionFacts{BudgetEUR: 5, ReserveEUR: v.Document.Limits.GateReserve(), TimeLeft: 29 * time.Minute}.Line()
 	}
@@ -548,7 +549,7 @@ func agentDocLoopSessionModel(id string, v policy.Version) string {
 	if v.Document.Classes[class].Session == policy.SessionCode {
 		return base
 	}
-	return sessionModel(v.Document, Task{RequiredCapabilities: []string{class}}, base)
+	return sessionModel(v.Document, kernel.Task{RequiredCapabilities: []string{class}}, base)
 }
 
 // loopDayLine is the harness's environment-block line that carries the

@@ -12,6 +12,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -55,12 +56,12 @@ func (s *rkStore) take(e *error) error {
 	return err
 }
 
-func (s *rkStore) CreateHumanCard(ctx context.Context, t factoryd.Task, ask factoryd.HumanAsk) (factoryd.Task, bool, error) {
+func (s *rkStore) CreateHumanCard(ctx context.Context, t kernel.Task, ask factoryd.HumanAsk) (kernel.Task, bool, error) {
 	if err := s.take(&s.createErr); err != nil {
-		return factoryd.Task{}, false, err
+		return kernel.Task{}, false, err
 	}
 	if err := ctx.Err(); err != nil {
-		return factoryd.Task{}, false, err
+		return kernel.Task{}, false, err
 	}
 	return s.PGStore.CreateHumanCard(ctx, t, ask)
 }
@@ -72,14 +73,14 @@ func (s *rkStore) InsertIntakeEvent(ctx context.Context, e factoryd.IntakeEvent)
 	return s.PGStore.InsertIntakeEvent(ctx, e)
 }
 
-func (s *rkStore) EndReleaseHold(ctx context.Context, repository string, ended factoryd.Event) error {
+func (s *rkStore) EndReleaseHold(ctx context.Context, repository string, ended kernel.Event) error {
 	if err := s.take(&s.endErr); err != nil {
 		return err
 	}
 	return s.PGStore.EndReleaseHold(ctx, repository, ended)
 }
 
-func (s *rkStore) SetDeployNow(ctx context.Context, repository, commit string, since time.Time, ended factoryd.Event) error {
+func (s *rkStore) SetDeployNow(ctx context.Context, repository, commit string, since time.Time, ended kernel.Event) error {
 	if err := s.take(&s.pressErr); err != nil {
 		return err
 	}
@@ -148,7 +149,7 @@ func newRkRig(t *testing.T) *rkRig {
 	fj := &factoryd.Forgejo{BaseURL: f.URL, PublicURL: "https://git.example", BotUser: f.BotUser, BotPassword: f.BotPassword, ProjectsToken: "projects-tok"}
 	o := objectstest.New(t)
 	tl := &factoryd.Timeline{Objects: &objects.S3{Endpoint: o.URL, Region: o.Region, Bucket: o.Bucket, AccessKey: o.AccessKey, SecretKey: o.SecretKey, HTTP: o.Client()}, Store: pg, Events: pg}
-	own, _ := factoryd.SplitRepo(rkCode)
+	own, _ := kernel.SplitRepo(rkCode)
 	r := &rkRig{t: t, s: &rkStore{PGStore: pg}, f: f, now: rkAt(11, 0), logs: &strings.Builder{}}
 	r.k = &factoryd.ReleaseKeeper{Store: r.s, Forgejo: fj, Timeline: tl, Own: own, Now: func() time.Time { return r.now }}
 	old := log.Writer()
@@ -163,9 +164,9 @@ func newRkRig(t *testing.T) *rkRig {
 func (r *rkRig) demoPlan() {
 	r.t.Helper()
 	r.asked(rkDemo, rkAt(9, 0))
-	r.task(factoryd.Task{ID: "t-plan", IssueNumber: 12, Repository: rkDemo, Track: policy.TrackPlan, Status: "running"})
+	r.task(kernel.Task{ID: "t-plan", IssueNumber: 12, Repository: rkDemo, Track: policy.TrackPlan, Status: "running"})
 	child := func(id, status string, issue int64, commit string, finished *time.Time) {
-		r.task(factoryd.Task{ID: id, Source: factoryd.SourcePlan, Parent: "t-plan", PlanKey: id, Repository: rkDemo, Status: status,
+		r.task(kernel.Task{ID: id, Source: factoryd.SourcePlan, Parent: "t-plan", PlanKey: id, Repository: rkDemo, Status: status,
 			IssueNumber: issue, MergeCommit: commit, FinishedAt: finished})
 	}
 	ten, tenThirty := rkAt(10, 0), rkAt(10, 30)
@@ -183,7 +184,7 @@ func (r *rkRig) asked(repository string, at time.Time) {
 	}
 }
 
-func (r *rkRig) task(task factoryd.Task) {
+func (r *rkRig) task(task kernel.Task) {
 	r.t.Helper()
 	if task.Status == "" {
 		task.Status = "queued"
@@ -203,15 +204,15 @@ func (r *rkRig) task(task factoryd.Task) {
 // at merged.
 func (r *rkRig) openPlan(repository, id string, issue int64, merged time.Time) {
 	r.t.Helper()
-	r.task(factoryd.Task{ID: id, IssueNumber: issue, Repository: repository, Track: policy.TrackPlan, Status: "running"})
-	r.task(factoryd.Task{ID: id + "-1", Source: factoryd.SourcePlan, Parent: id, PlanKey: "a", Repository: repository, Status: "merged",
+	r.task(kernel.Task{ID: id, IssueNumber: issue, Repository: repository, Track: policy.TrackPlan, Status: "running"})
+	r.task(kernel.Task{ID: id + "-1", Source: factoryd.SourcePlan, Parent: id, PlanKey: "a", Repository: repository, Status: "merged",
 		MergeCommit: "a1a1", FinishedAt: &merged})
 }
 
 // closePlan ends plan id's hold on main at at.
 func (r *rkRig) closePlan(repository, id string, at time.Time) {
 	r.t.Helper()
-	if _, err := r.s.Record(context.Background(), factoryd.Event{Repository: repository, TaskID: id, Kind: factoryd.EventPlanClosed, Actor: "sebastian", At: at}); err != nil {
+	if _, err := r.s.Record(context.Background(), kernel.Event{Repository: repository, TaskID: id, Kind: factoryd.EventPlanClosed, Actor: "sebastian", At: at}); err != nil {
 		r.t.Fatal(err)
 	}
 }
@@ -219,7 +220,7 @@ func (r *rkRig) closePlan(repository, id string, at time.Time) {
 // fix is a merged fixing card of demoRepo.
 func (r *rkRig) fix(id, source string, issue int64, merged time.Time) {
 	r.t.Helper()
-	r.task(factoryd.Task{ID: id, Source: source, IssueNumber: issue, Repository: rkDemo, Status: "merged", MergeCommit: "f" + id, FinishedAt: &merged})
+	r.task(kernel.Task{ID: id, Source: source, IssueNumber: issue, Repository: rkDemo, Status: "merged", MergeCommit: "f" + id, FinishedAt: &merged})
 }
 
 func (r *rkRig) at(h, m int) { r.now = rkAt(h, m) }
@@ -242,13 +243,13 @@ func (r *rkRig) row(repository string) factoryd.Release {
 
 // asks are the hold's asks the keeper filed, oldest first: each ask card's
 // question_asked row.
-func (r *rkRig) asks(repository string) []factoryd.Event {
+func (r *rkRig) asks(repository string) []kernel.Event {
 	r.t.Helper()
 	evs, err := r.s.ProjectEvents(context.Background(), repository, 0, 500)
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	var out []factoryd.Event
+	var out []kernel.Event
 	for _, e := range evs {
 		if e.Kind == factoryd.EventQuestionAsked && e.Detail["source"] == factoryd.SourceProductionHeld {
 			out = append(out, e)
@@ -259,13 +260,13 @@ func (r *rkRig) asks(repository string) []factoryd.Event {
 }
 
 // released are repository's production_released facts, oldest first.
-func (r *rkRig) released(repository string) []factoryd.Event {
+func (r *rkRig) released(repository string) []kernel.Event {
 	r.t.Helper()
 	evs, err := r.s.ProjectEvents(context.Background(), repository, 0, 500)
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	var out []factoryd.Event
+	var out []kernel.Event
 	for _, e := range evs {
 		if e.Kind == factoryd.EventProductionReleased {
 			out = append(out, e)
@@ -277,7 +278,7 @@ func (r *rkRig) released(repository string) []factoryd.Event {
 
 // card is repository's newest ask card and the question its newest
 // question_asked row carries.
-func (r *rkRig) card(repository string) (factoryd.Task, factoryd.HumanQuestion) {
+func (r *rkRig) card(repository string) (kernel.Task, factoryd.HumanQuestion) {
 	r.t.Helper()
 	card, ok, err := r.s.ChainCard(context.Background(), repository, factoryd.SourceProductionHeld)
 	if err != nil || !ok {
@@ -322,7 +323,7 @@ func (r *rkRig) face(repository string) int64 {
 func (r *rkRig) standingAsk(repository string, created time.Time) int64 {
 	r.t.Helper()
 	is := r.f.AddIssue(repository, r.f.BotUser, "Production is held", "body")
-	r.task(factoryd.Task{ID: "t-ask", Kind: "human", Source: factoryd.SourceProductionHeld, Status: "waiting-human", Repository: repository, IssueNumber: is.Number})
+	r.task(kernel.Task{ID: "t-ask", Kind: "human", Source: factoryd.SourceProductionHeld, Status: "waiting-human", Repository: repository, IssueNumber: is.Number})
 	if _, err := r.s.DB().Exec(`UPDATE tasks SET created_at = $1 WHERE id = 't-ask'`, created); err != nil {
 		r.t.Fatal(err)
 	}
@@ -426,7 +427,7 @@ const (
 // closedAsk is a hold ask of demoRepo that closed at closed.
 func (r *rkRig) closedAsk(id string, asked, closed time.Time) {
 	r.t.Helper()
-	r.task(factoryd.Task{ID: id, Kind: "human", Source: factoryd.SourceProductionHeld, Status: "closed", Repository: rkDemo, FinishedAt: &closed})
+	r.task(kernel.Task{ID: id, Kind: "human", Source: factoryd.SourceProductionHeld, Status: "closed", Repository: rkDemo, FinishedAt: &closed})
 	if _, err := r.s.DB().Exec(`UPDATE tasks SET created_at = $2 WHERE id = $1`, id, asked); err != nil {
 		r.t.Fatal(err)
 	}
@@ -450,7 +451,7 @@ func (r *rkRig) factoryCloses(id string) []string {
 }
 
 // taskOf reads card id.
-func (r *rkRig) taskOf(id string) factoryd.Task {
+func (r *rkRig) taskOf(id string) kernel.Task {
 	r.t.Helper()
 	t, ok, err := r.s.Task(context.Background(), id)
 	if err != nil || !ok {
@@ -461,7 +462,7 @@ func (r *rkRig) taskOf(id string) factoryd.Task {
 
 // rkEventIs compares the fact an event states: its place, kind, who, when
 // and detail, not the row's id.
-func rkEventIs(got, want factoryd.Event) bool {
+func rkEventIs(got, want kernel.Event) bool {
 	return got.At.Equal(want.At) && got.Repository == want.Repository && got.Kind == want.Kind && got.Actor == want.Actor && got.Via == want.Via && reflect.DeepEqual(got.Detail, want.Detail)
 }
 
@@ -475,7 +476,7 @@ func (r *rkRig) reopenPlan(id string) {
 
 // withdrawn are the question_withdrawn rows of card id and the withdrawn
 // cases of it, as their reasons.
-func (r *rkRig) withdrawn(id string) (rows []factoryd.Event, reasons []string) {
+func (r *rkRig) withdrawn(id string) (rows []kernel.Event, reasons []string) {
 	r.t.Helper()
 	ctx := context.Background()
 	rows, err := r.s.TaskEventsOfKind(ctx, id, factoryd.EventQuestionWithdrawn, 100)

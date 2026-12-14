@@ -25,6 +25,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
@@ -415,7 +416,7 @@ const (
 )
 
 // bumpCards are the code project's cards in the store.
-func bumpCards(t *testing.T, b *bumpRig) []factoryd.Task {
+func bumpCards(t *testing.T, b *bumpRig) []kernel.Task {
 	t.Helper()
 	cards, err := b.store.ProjectTasks(t.Context(), bumpRepo)
 	if err != nil {
@@ -425,7 +426,7 @@ func bumpCards(t *testing.T, b *bumpRig) []factoryd.Task {
 }
 
 // bumpOnlyCard is the one card of the code project.
-func bumpOnlyCard(t *testing.T, b *bumpRig) factoryd.Task {
+func bumpOnlyCard(t *testing.T, b *bumpRig) kernel.Task {
 	t.Helper()
 	cards := bumpCards(t, b)
 	if len(cards) != 1 {
@@ -484,7 +485,7 @@ func (b *bumpRig) runInActivity(due time.Time) (factoryd.RoutineRunResult, error
 }
 
 // bumpEvents are the events of kind on card id.
-func bumpEvents(t *testing.T, b *bumpRig, id, kind string) []factoryd.Event {
+func bumpEvents(t *testing.T, b *bumpRig, id, kind string) []kernel.Event {
 	t.Helper()
 	events, err := b.store.TaskEventsOfKind(t.Context(), id, kind, 20)
 	if err != nil {
@@ -516,6 +517,6 @@ func bumpSetCardErr(ctx context.Context, b *bumpRig, id, status string, spent fl
 		}
 	}
 	_, err := db.ExecContext(ctx, `UPDATE tasks SET status = $2, finished_at = CASE WHEN $3 THEN now() END, spent_eur = (SELECT COALESCE(sum(eur), 0) FROM ledger WHERE task_id = $1) WHERE id = $1`,
-		id, status, factoryd.Final(status))
+		id, status, kernel.Final(status))
 	return err
 }

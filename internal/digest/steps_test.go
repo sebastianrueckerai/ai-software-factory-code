@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // proofSteps is the digest's step lines: the rendered text between its head and its flags.
@@ -75,7 +76,7 @@ func TestTheDigestNamesWhyTheFactoryClosedAnAsk(t *testing.T) {
 // was filed, by its source, with where it stands, and a finished one with its result.
 func TestTheDigestListsTheHelperTasks(t *testing.T) {
 	g := newDigest(t, 20, nil)
-	g.task(factoryd.Task{ID: "t-screen", Kind: "agent", Repository: "sf/app", Source: factoryd.SourceScreening, Parent: cardID, Status: "running",
+	g.task(kernel.Task{ID: "t-screen", Kind: "agent", Repository: "sf/app", Source: factoryd.SourceScreening, Parent: cardID, Status: "running",
 		Gate: factoryd.GateSession, CreatedAt: g.at(1)})
 	want := "   1 +0:00   filed by webhook       → direct card\n" +
 		"   2 +0:01   screening              → running, session\n"
@@ -97,7 +98,7 @@ func TestTheDigestListsTheHelperTasks(t *testing.T) {
 // report's first line.
 func TestTheDigestListsThePlansProver(t *testing.T) {
 	g := proofPlanWorld(t, 30, proofProverPlan())
-	g.task(factoryd.Task{ID: "t-prove", Kind: "agent", Repository: "sf/app", Source: factoryd.SourceProver, Parent: cardID, Status: "running",
+	g.task(kernel.Task{ID: "t-prove", Kind: "agent", Repository: "sf/app", Source: factoryd.SourceProver, Parent: cardID, Status: "running",
 		Gate: factoryd.GateSession, CreatedAt: g.at(20), SpentEUR: 0.31})
 	line := func() string {
 		for _, l := range strings.Split(g.digest().Render(), "\n") {

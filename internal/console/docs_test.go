@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -704,7 +705,7 @@ func TestDocWrittenForEveryDoorWrite(t *testing.T) {
 		t.Fatalf("the write_doc ran: %v", events)
 	}
 	chatRows(t, r.events, before, "sebastian",
-		factoryd.Event{Repository: "sf/code", Kind: factoryd.EventDocWritten,
+		kernel.Event{Repository: "sf/code", Kind: factoryd.EventDocWritten,
 			Detail: map[string]any{"path": "docs/plans/cache.md", "hash": factoryd.ContentHash(edited), "commit": "c0ffee0"}})
 	edited2 := strings.Replace(edited, "two weeks", "three weeks", 1)
 	g.replies = [][]string{{call(1, "write_doc", `{"path":"docs/plans/cache.md","old":"two weeks","new":"three weeks","base_sha256":"`+
@@ -715,8 +716,8 @@ func TestDocWrittenForEveryDoorWrite(t *testing.T) {
 	}
 	chatPost(t, r, ck, s, chatPath+"/proposals/"+tokens[0], nil)
 	chatRows(t, r.events, before, "sebastian",
-		factoryd.Event{Repository: "sf/code", Kind: factoryd.EventDocWritten,
+		kernel.Event{Repository: "sf/code", Kind: factoryd.EventDocWritten,
 			Detail: map[string]any{"path": "docs/plans/cache.md", "hash": factoryd.ContentHash(edited), "commit": "c0ffee0"}},
-		factoryd.Event{Repository: "sf/code", Kind: factoryd.EventDocWritten,
+		kernel.Event{Repository: "sf/code", Kind: factoryd.EventDocWritten,
 			Detail: map[string]any{"path": "docs/plans/cache.md", "hash": factoryd.ContentHash(edited2), "commit": "c0ffee00"}})
 }

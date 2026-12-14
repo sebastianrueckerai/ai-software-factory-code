@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // The ways an event reached the factory (one event whatever
@@ -197,26 +199,6 @@ const (
 	EventPulse          = "pulse"
 )
 
-// Event is one row of the events table: what happened, to which card or
-// project, who did it, and how it reached the factory. Repository is
-// owner/name, the project the event belongs to; TaskID and IssueNumber are
-// empty for a project-level event. Detail is free-form JSON. IdentityKey
-// is the fact's identity, the metrics contracts' one-row-per-fact key;
-// empty leaves the row unkeyed, as every row before the contracts is.
-// The key is written, never read back: reads go by kind and detail.
-type Event struct {
-	ID          int64
-	At          time.Time
-	Repository  string
-	TaskID      string
-	IssueNumber int64
-	Kind        string
-	Actor       string
-	Via         string
-	Detail      map[string]any
-	IdentityKey string
-}
-
 // Events is the event spine: one function records every event, whatever
 // the input. The console holds it as a port like the other stores;
 // factoryd's Timeline writes a row beside each timeline line. A nil
@@ -224,29 +206,29 @@ type Event struct {
 type Events interface {
 	// Record inserts e and returns its id, or 0 and no error when e
 	// names an answer comment already recorded for its task.
-	Record(ctx context.Context, e Event) (int64, error)
+	Record(ctx context.Context, e kernel.Event) (int64, error)
 	// ProjectEvents lists repository's events newest first: those with an
 	// id above after (0 = every event), at most limit, the pulse's own
 	// (historical) kinds aside.
-	ProjectEvents(ctx context.Context, repository string, after int64, limit int) ([]Event, error)
+	ProjectEvents(ctx context.Context, repository string, after int64, limit int) ([]kernel.Event, error)
 	// TaskEvents lists task id's events newest first, at most limit.
-	TaskEvents(ctx context.Context, id string, limit int) ([]Event, error)
+	TaskEvents(ctx context.Context, id string, limit int) ([]kernel.Event, error)
 	// TaskEventsOfKind lists task id's events of kind newest first, at
 	// most limit, however many events of other kinds follow them.
-	TaskEventsOfKind(ctx context.Context, id, kind string, limit int) ([]Event, error)
+	TaskEventsOfKind(ctx context.Context, id, kind string, limit int) ([]kernel.Event, error)
 	// TaskEventsFor is TaskEvents over many cards at once, keyed by task
 	// id. A card with no event gets no entry.
-	TaskEventsFor(ctx context.Context, ids []string, limit int) (map[string][]Event, error)
+	TaskEventsFor(ctx context.Context, ids []string, limit int) (map[string][]kernel.Event, error)
 	// NewestTaskEvents are the newest event of each of tasks, keyed by task
 	// id: what the board's cards read their failure and stale ring from. A
 	// task with no event gets no entry.
-	NewestTaskEvents(ctx context.Context, tasks []string) (map[string]Event, error)
+	NewestTaskEvents(ctx context.Context, tasks []string) (map[string]kernel.Event, error)
 	// ClosedAsks lists the cards of tasks whose newest ask or answer is the
 	// factory's withdrawal of an ask with a reason, keyed by task id.
 	ClosedAsks(ctx context.Context, tasks []string) (map[string]ClosedAsk, error)
 }
 
-func (s *storeBase) Record(ctx context.Context, e Event) (int64, error) {
+func (s *storeBase) Record(ctx context.Context, e kernel.Event) (int64, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
@@ -263,7 +245,7 @@ func (s *storeBase) Record(ctx context.Context, e Event) (int64, error) {
 	return e.ID, nil
 }
 
-func (s *storeBase) publish(e Event) {
+func (s *storeBase) publish(e kernel.Event) {
 	if s.bus != nil {
 		s.bus.Publish(e)
 	}
@@ -277,7 +259,7 @@ type rowQuerier interface {
 // insertEvent writes e as a row of tx, and the cases it opens, appends
 // to or ends (casesFromEvent); inserted is false for the row a conflict
 // dropped, which touches no case.
-func (s *storeBase) insertEvent(ctx context.Context, tx *sql.Tx, e Event) (_ Event, inserted bool, _ error) {
+func (s *storeBase) insertEvent(ctx context.Context, tx *sql.Tx, e kernel.Event) (_ kernel.Event, inserted bool, _ error) {
 	if e.Repository == "" || e.Kind == "" {
 		return e, false, errors.New("event: repository and kind are required")
 	}
@@ -331,21 +313,21 @@ func nullTime(t time.Time) any {
 
 const eventColumns = `id, at, repository, COALESCE(task_id, ''), COALESCE(issue_number, 0), kind, actor, via, detail`
 
-func scanEvent(scan func(dest ...any) error) (Event, error) {
-	var e Event
+func scanEvent(scan func(dest ...any) error) (kernel.Event, error) {
+	var e kernel.Event
 	var detail []byte
 	if err := scan(&e.ID, &e.At, &e.Repository, &e.TaskID, &e.IssueNumber, &e.Kind, &e.Actor, &e.Via, &detail); err != nil {
-		return Event{}, err
+		return kernel.Event{}, err
 	}
 	if len(detail) > 0 {
 		if err := json.Unmarshal(detail, &e.Detail); err != nil {
-			return Event{}, err
+			return kernel.Event{}, err
 		}
 	}
 	return e, nil
 }
 
-func (s *storeBase) ProjectEvents(ctx context.Context, repository string, after int64, limit int) ([]Event, error) {
+func (s *storeBase) ProjectEvents(ctx context.Context, repository string, after int64, limit int) ([]kernel.Event, error) {
 	return s.events(ctx, `SELECT `+eventColumns+` FROM events WHERE repository = $1 AND id > $2
 		AND kind NOT IN ('`+EventPulse+`', '`+EventPulseComputing+`') ORDER BY id DESC LIMIT $3`,
 		repository, after, limit)
@@ -399,20 +381,20 @@ func (s *storeBase) MarkChatFiled(ctx context.Context, repository string, issue 
 	return err
 }
 
-func (s *storeBase) TaskEvents(ctx context.Context, id string, limit int) ([]Event, error) {
+func (s *storeBase) TaskEvents(ctx context.Context, id string, limit int) ([]kernel.Event, error) {
 	return s.events(ctx, `SELECT `+eventColumns+` FROM events WHERE task_id = $1 ORDER BY id DESC LIMIT $2`, id, limit)
 }
 
 // TaskEventsOfKind is task id's events of kind newest first, at most limit.
-func (s *storeBase) TaskEventsOfKind(ctx context.Context, id, kind string, limit int) ([]Event, error) {
+func (s *storeBase) TaskEventsOfKind(ctx context.Context, id, kind string, limit int) ([]kernel.Event, error) {
 	return s.events(ctx, `SELECT `+eventColumns+` FROM events WHERE task_id = $1 AND kind = $2 ORDER BY id DESC LIMIT $3`, id, kind, limit)
 }
 
 // TaskEventsFor is TaskEvents over many cards at once, keyed by task id:
 // one query, each card its own newest-first rows under its own limit. A
 // card with no event gets no entry.
-func (s *storeBase) TaskEventsFor(ctx context.Context, ids []string, limit int) (map[string][]Event, error) {
-	out := map[string][]Event{}
+func (s *storeBase) TaskEventsFor(ctx context.Context, ids []string, limit int) (map[string][]kernel.Event, error) {
+	out := map[string][]kernel.Event{}
 	if len(ids) == 0 {
 		return out, nil
 	}
@@ -457,13 +439,13 @@ func (s *storeBase) FiledPR(ctx context.Context, name string) (int64, bool, erro
 }
 
 // events runs query, which returns eventColumns, and scans its rows.
-func (s *storeBase) events(ctx context.Context, query string, args ...any) ([]Event, error) {
+func (s *storeBase) events(ctx context.Context, query string, args ...any) ([]kernel.Event, error) {
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []Event
+	var out []kernel.Event
 	for rows.Next() {
 		e, err := scanEvent(rows.Scan)
 		if err != nil {
@@ -474,8 +456,8 @@ func (s *storeBase) events(ctx context.Context, query string, args ...any) ([]Ev
 	return out, rows.Err()
 }
 
-func (s *storeBase) NewestTaskEvents(ctx context.Context, tasks []string) (map[string]Event, error) {
-	out := map[string]Event{}
+func (s *storeBase) NewestTaskEvents(ctx context.Context, tasks []string) (map[string]kernel.Event, error) {
+	out := map[string]kernel.Event{}
 	if len(tasks) == 0 {
 		return out, nil
 	}
@@ -501,7 +483,7 @@ func (s *storeBase) NewestTaskEvents(ctx context.Context, tasks []string) (map[s
 type ClosedAsk struct {
 	At       time.Time
 	Reason   string
-	Moments  Moments
+	Moments  kernel.Moments
 	Statuses int
 }
 
@@ -554,5 +536,5 @@ func (s *storeBase) SessionsStartedSince(ctx context.Context, since time.Time) (
 // events into rows beside their timeline lines. A nil recorder records
 // nothing, so a Timeline without one keeps writing only timeline lines.
 type eventRecorder interface {
-	Record(ctx context.Context, e Event) (int64, error)
+	Record(ctx context.Context, e kernel.Event) (int64, error)
 }

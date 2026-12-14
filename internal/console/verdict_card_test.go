@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -32,11 +33,11 @@ func verdictRig(r *rig) {
 		{Key: "integration", Role: "integration", Title: "Integration"},
 	}})
 	r.tasks.tasks = []factoryd.BoardTask{
-		{Task: factoryd.Task{ID: "t-plan", Kind: "agent", Status: "done", Process: "spec", Objective: "Shortener",
+		{Task: kernel.Task{ID: "t-plan", Kind: "agent", Status: "done", Process: "spec", Objective: "Shortener",
 			Repository: "sf/code", IssueNumber: 3, Track: policy.TrackPlan}},
-		{Task: factoryd.Task{ID: "t-found", Kind: "agent", Status: "done", Repository: "sf/code", IssueNumber: 4,
+		{Task: kernel.Task{ID: "t-found", Kind: "agent", Status: "done", Repository: "sf/code", IssueNumber: 4,
 			Parent: "t-plan", Source: factoryd.SourcePlan, PlanKey: "foundation"}},
-		{Task: factoryd.Task{ID: "t-int", Kind: "agent", Status: "done", Repository: "sf/code", IssueNumber: 5,
+		{Task: kernel.Task{ID: "t-int", Kind: "agent", Status: "done", Repository: "sf/code", IssueNumber: 5,
 			Parent: "t-plan", Source: factoryd.SourcePlan, PlanKey: "integration"}},
 	}
 	r.tasks.plans = map[string][]factoryd.PlanRevision{"t-plan": {{TaskID: "t-plan", Revision: 1, Plan: plan, SHA256: "sha-1"}}}
@@ -53,7 +54,7 @@ func verdictRig(r *rig) {
 // gateRanOnMain records a run of plan's criteria gate at main's head for
 // the plan as mark names it, so the rows on card task judge main.
 func gateRanOnMain(r *rig, plan, task, mark string) {
-	r.events.rows = append(r.events.rows, factoryd.Event{TaskID: plan, Repository: "sf/code", Kind: factoryd.EventCriteriaGateRun, At: time.Now(),
+	r.events.rows = append(r.events.rows, kernel.Event{TaskID: plan, Repository: "sf/code", Kind: factoryd.EventCriteriaGateRun, At: time.Now(),
 		Detail: map[string]any{"task": task, "pr": 0, "cards": mark, "outcome": "ran"}})
 }
 
@@ -310,9 +311,9 @@ func TestCriteriaGapConfirm(t *testing.T) {
 func TestCriteriaRerunDeliveredFollowsACutCardToItsSuccessor(t *testing.T) {
 	r := newRig(t)
 	verdictRig(r)
-	cut := factoryd.BoardTask{Task: factoryd.Task{ID: "t-cut-card", Kind: "agent", Repository: "sf/code", Status: "closed",
+	cut := factoryd.BoardTask{Task: kernel.Task{ID: "t-cut-card", Kind: "agent", Repository: "sf/code", Status: "closed",
 		Parent: "t-plan", Source: factoryd.SourcePlan, PlanKey: "cut"}}
-	succ := factoryd.BoardTask{Task: factoryd.Task{ID: factoryd.SuccessorID(cut.ID), Kind: "agent", Repository: "sf/code", Status: "merged",
+	succ := factoryd.BoardTask{Task: kernel.Task{ID: factoryd.SuccessorID(cut.ID), Kind: "agent", Repository: "sf/code", Status: "merged",
 		Parent: "t-plan", Source: factoryd.SourceSuccessor, PlanKey: "cut"}}
 	r.tasks.mu.Lock()
 	r.tasks.tasks = append(r.tasks.tasks, cut, succ)
@@ -376,7 +377,7 @@ func TestCriteriaRerunConfirmsOverAClosedCard(t *testing.T) {
 	r := newRig(t)
 	verdictRig(r)
 	r.approvals.rows[len(r.approvals.rows)-1].Kind = factoryd.ApprovalCriteriaRerun
-	closed := factoryd.BoardTask{Task: factoryd.Task{ID: "t-cut-card", Kind: "agent", Repository: "sf/code", Status: "closed",
+	closed := factoryd.BoardTask{Task: kernel.Task{ID: "t-cut-card", Kind: "agent", Repository: "sf/code", Status: "closed",
 		Parent: "t-plan", Source: factoryd.SourcePlan, PlanKey: "cut"}}
 	r.tasks.mu.Lock()
 	r.tasks.tasks = append(r.tasks.tasks, closed)
@@ -560,11 +561,11 @@ func humanBoard() labScene {
 	spec := json.RawMessage(`{"risk_class":"standard","head_sha":"8e3a1b0c"}`)
 	return labScene{
 		tasks: []factoryd.BoardTask{
-			{Task: factoryd.Task{ID: "t-plan", Kind: "agent", Status: "done", Process: "spec", Objective: "Sizes and doors",
+			{Task: kernel.Task{ID: "t-plan", Kind: "agent", Status: "done", Process: "spec", Objective: "Sizes and doors",
 				Repository: "sf/code", IssueNumber: 3}},
-			{Task: factoryd.Task{ID: "t-sizes", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 6, PRNumber: 13,
+			{Task: kernel.Task{ID: "t-sizes", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 6, PRNumber: 13,
 				Parent: "t-plan", Source: factoryd.SourcePlan, PlanKey: "sizes"}},
-			{Task: factoryd.Task{ID: "t-int", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 5, PRNumber: 12,
+			{Task: kernel.Task{ID: "t-int", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 5, PRNumber: 12,
 				Parent: "t-plan", Source: factoryd.SourcePlan, PlanKey: "integration"}},
 		},
 		plans: map[string][]factoryd.PlanRevision{"t-plan": {{TaskID: "t-plan", Revision: 1, Plan: plan, SHA256: "sha-1"}}},
@@ -947,7 +948,7 @@ func TestTheMergeCardHoldsARowPerCriterion(t *testing.T) {
 // is once nothing is open; Drop them and close is an approver's.
 func TestACriteriaCasesPageTakesThePlansClose(t *testing.T) {
 	v := &boardView{csrf: "c1", user: "ana"}
-	k := card{Task: factoryd.Task{ID: "t-plan", Repository: "sf/code", Status: "done", Track: policy.TrackPlan}}
+	k := card{Task: kernel.Task{ID: "t-plan", Repository: "sf/code", Status: "done", Track: policy.TrackPlan}}
 	row := caseRow{Case: factoryd.Case{ID: 41, TaskID: "t-plan", Kind: factoryd.CasePlanCriteria, Status: factoryd.CaseAtHuman}}
 	closePlan, _ := factoryd.AnswerOf(factoryd.AnswerClosePlan)
 	if p, name := casePress(v, k, row, closePlan, closePlan.Key()); p == nil || p.Post != "/tasks/t-plan/resolve" || len(p.Values) != 1 || p.Values[0] != (hidden{"action", factoryd.ActClose}) ||
@@ -963,7 +964,7 @@ func TestACriteriaCasesPageTakesThePlansClose(t *testing.T) {
 // not as rows it could not read.
 func TestAMergeRequestWhoseSpecDoesNotReadSaysSo(t *testing.T) {
 	r := newRig(t)
-	r.tasks.set("", factoryd.Task{ID: "t-res", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 21, Track: policy.TrackDirect})
+	r.tasks.set("", kernel.Task{ID: "t-res", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 21, Track: policy.TrackDirect})
 	r.approvals.rows = append(r.approvals.rows, factoryd.ApprovalRequest{ID: 77, Kind: factoryd.ApprovalMerge, TaskID: "t-res", Project: "sf/code",
 		Status: "pending", PRNumber: 9, Spec: json.RawMessage(`[]`)})
 	ck, _ := r.loggedIn(t)

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // A pull request's row follows the newest run that carries it: an older
@@ -134,8 +134,8 @@ func TestAMergeCommitMapsToItsCardsPullRequest(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t)
 	merged(t, s, "t-12", codeRepo, 12, 0)
-	file(t, s, factoryd.Task{ID: "t-14", Kind: "agent", Track: "direct", BudgetEUR: 1, Status: "in-review", Repository: codeRepo, PRNumber: 14})
-	file(t, s, factoryd.Task{ID: "t-none", Kind: "agent", Track: "direct", BudgetEUR: 1, Status: "queued", Repository: codeRepo})
+	file(t, s, kernel.Task{ID: "t-14", Kind: "agent", Track: "direct", BudgetEUR: 1, Status: "in-review", Repository: codeRepo, PRNumber: 14})
+	file(t, s, kernel.Task{ID: "t-none", Kind: "agent", Track: "direct", BudgetEUR: 1, Status: "queued", Repository: codeRepo})
 	merged(t, s, "t-web", webRepo, 3, 0)
 	for id, sha := range map[string]string{"t-12": "m12", "t-14": "m14", "t-none": "m0", "t-web": "mw"} {
 		must(t, s.SetTaskMergeCommit(ctx, id, sha))
@@ -157,7 +157,7 @@ func TestTheMergedCardsWithoutACarryRowAreListed(t *testing.T) {
 	must(t, s.SetTaskMergeCommit(ctx, "t-a", "m13"))
 	merged(t, s, "t-carried", codeRepo, 14, 0)
 	must(t, s.RecordChainRun(ctx, codeRepo, 14, "c", 5, 0, "pending"))
-	file(t, s, factoryd.Task{ID: "t-open", Kind: "agent", Track: "direct", BudgetEUR: 1, Status: "in-review", Repository: codeRepo, PRNumber: 15})
+	file(t, s, kernel.Task{ID: "t-open", Kind: "agent", Track: "direct", BudgetEUR: 1, Status: "in-review", Repository: codeRepo, PRNumber: 15})
 	merged(t, s, "t-nopr", codeRepo, 0, 0)
 	merged(t, s, "t-web", webRepo, 12, 0)
 
@@ -185,7 +185,7 @@ func TestTheIssuesACommitCarriesAreItsCardsIssues(t *testing.T) {
 	s := pgStore(t)
 	merged(t, s, "t-12", codeRepo, 12, 30)
 	done := time.Now()
-	file(t, s, factoryd.Task{ID: "t-14", Kind: "agent", Track: "direct", BudgetEUR: 1, Status: "done", FinishedAt: &done, Repository: codeRepo, PRNumber: 14, IssueNumber: 21})
+	file(t, s, kernel.Task{ID: "t-14", Kind: "agent", Track: "direct", BudgetEUR: 1, Status: "done", FinishedAt: &done, Repository: codeRepo, PRNumber: 14, IssueNumber: 21})
 	merged(t, s, "t-13", codeRepo, 13, 21)
 	merged(t, s, "t-15", codeRepo, 15, 0)
 	merged(t, s, "t-16", codeRepo, 16, 40)

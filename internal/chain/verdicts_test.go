@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -79,7 +80,7 @@ func TestARequiredContextDecidesBesideTheRuns(t *testing.T) {
 	} {
 		t.Run(c.verdict+"-"+c.state, func(t *testing.T) {
 			r := newVerdictRig(t, map[string]policy.ProjectConfig{"demo": project(verdictDemo, "factory/roll")})
-			r.poller.Own = factoryd.Repo{Owner: "sf", Name: "demo"} // no repair card: the verdict alone
+			r.poller.Own = kernel.Repo{Owner: "sf", Name: "demo"} // no repair card: the verdict alone
 			sha := r.push(verdictDemo)
 			r.run(verdictDemo, sha, "success")
 			if c.state != "" {

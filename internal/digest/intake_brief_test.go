@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // An issue a human opens keeps its title as written. Its why line is the opening sentence of the body's first paragraph
@@ -74,12 +75,12 @@ func TestAHumansBriefOfEveryShapeIsStoredThroughItsMirror(t *testing.T) {
 
 // briefChatFiling is the console's card_filed row of a chat filing of issue n for the human sebastian, which the door filed
 // unchecked or not.
-func briefChatFiling(n int64, unchecked bool) factoryd.Event {
+func briefChatFiling(n int64, unchecked bool) kernel.Event {
 	detail := map[string]any{"title": briefTitle2100, "track": "direct", "decider": "member"}
 	if unchecked {
 		detail["brief_unchecked"] = true
 	}
-	return factoryd.Event{Repository: "sf/app", IssueNumber: n, Kind: factoryd.EventCardFiled, Actor: "sebastian", Via: factoryd.ViaChat, Detail: detail}
+	return kernel.Event{Repository: "sf/app", IssueNumber: n, Kind: factoryd.EventCardFiled, Actor: "sebastian", Via: factoryd.ViaChat, Detail: detail}
 }
 
 // A chat filing's card_filed row names the project agent as the writer of the card's text, whoever posted the issue. The

@@ -1,28 +1,32 @@
 package factoryd
 
-import "sync"
+import (
+	"sync"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+)
 
 // EventBus fans each recorded event out to the console streams of its
 // project, in process: factoryd runs as one replica, so every Record and
 // every stream meet in this one bus.
 type EventBus struct {
 	mu   sync.RWMutex
-	subs map[string]map[chan Event]struct{} // by repository
+	subs map[string]map[chan kernel.Event]struct{} // by repository
 }
 
 // NewEventBus builds an empty bus.
 func NewEventBus() *EventBus {
-	return &EventBus{subs: map[string]map[chan Event]struct{}{}}
+	return &EventBus{subs: map[string]map[chan kernel.Event]struct{}{}}
 }
 
 // Subscribe registers ch for repository's events. cancel removes it and
 // closes ch, unless Publish dropped it first.
-func (b *EventBus) Subscribe(repository string, ch chan Event) (cancel func()) {
+func (b *EventBus) Subscribe(repository string, ch chan kernel.Event) (cancel func()) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	set := b.subs[repository]
 	if set == nil {
-		set = map[chan Event]struct{}{}
+		set = map[chan kernel.Event]struct{}{}
 		b.subs[repository] = set
 	}
 	set[ch] = struct{}{}
@@ -30,7 +34,7 @@ func (b *EventBus) Subscribe(repository string, ch chan Event) (cancel func()) {
 }
 
 // drop removes ch from repository's subscribers and closes it, once.
-func (b *EventBus) drop(repository string, ch chan Event) {
+func (b *EventBus) drop(repository string, ch chan kernel.Event) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	set := b.subs[repository]
@@ -48,8 +52,8 @@ func (b *EventBus) drop(repository string, ch chan Event) {
 // Record. A subscriber whose buffer is full is dropped: its stream ends,
 // the browser reconnects with Last-Event-ID, and the replay reads the
 // rows it missed from the table.
-func (b *EventBus) Publish(e Event) {
-	var full []chan Event
+func (b *EventBus) Publish(e kernel.Event) {
+	var full []chan kernel.Event
 	b.mu.RLock()
 	for ch := range b.subs[e.Repository] {
 		select {

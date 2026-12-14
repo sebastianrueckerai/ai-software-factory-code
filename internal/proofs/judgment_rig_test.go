@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
@@ -53,7 +54,7 @@ func judgedRig(t *testing.T, status string, criteria []factoryd.PlanProof, holdo
 	}
 	issue := r.fj.AddIssue(r.repo, r.fj.BotUser, "plan", "the plan", "plan", "state/"+status)
 	id := planOf(r)
-	if err := r.pg.CreateTask(ctx, factoryd.Task{ID: id, Kind: "agent", Track: policy.TrackPlan, Status: status, Repository: r.repo, IssueNumber: issue.Number,
+	if err := r.pg.CreateTask(ctx, kernel.Task{ID: id, Kind: "agent", Track: policy.TrackPlan, Status: status, Repository: r.repo, IssueNumber: issue.Number,
 		RequiredCapabilities: []string{policy.ClassCoder}, BudgetEUR: 5}); err != nil {
 		t.Fatal(err)
 	}
@@ -114,24 +115,24 @@ func (r *rig) judgedOf(t *testing.T) []string {
 }
 
 // judgedEvents are the plan's proofs_judged events.
-func (r *rig) judgedEvents(t *testing.T) []factoryd.Event {
+func (r *rig) judgedEvents(t *testing.T) []kernel.Event {
 	t.Helper()
 	events, err := r.pg.TaskEventsOfKind(context.Background(), planOf(r), factoryd.EventProofsJudged, 50)
 	if err != nil {
 		t.Fatal(err)
 	}
-	slices.SortFunc(events, func(a, b factoryd.Event) int { return cmp.Compare(a.ID, b.ID) })
+	slices.SortFunc(events, func(a, b kernel.Event) int { return cmp.Compare(a.ID, b.ID) })
 	return events
 }
 
-func detailJSON(e factoryd.Event) string {
+func detailJSON(e kernel.Event) string {
 	b, _ := json.Marshal(e.Detail)
 	return string(b)
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 
-func (r *rig) planTask(t *testing.T) factoryd.Task {
+func (r *rig) planTask(t *testing.T) kernel.Task {
 	t.Helper()
 	p, ok, err := r.pg.Task(context.Background(), planOf(r))
 	if err != nil || !ok {

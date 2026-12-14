@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -47,14 +48,14 @@ func TestGateCompanionReadsThePinsLiveAndRecordsAReadsCause(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.pg.CreateTask(t.Context(), factoryd.Task{ID: "t-plan", Kind: "agent", Track: policy.TrackPlan, Status: "planned", Repository: repoFull, IssueNumber: 7, Source: factoryd.SourceChat, BudgetEUR: 5}); err != nil {
+	if err := r.pg.CreateTask(t.Context(), kernel.Task{ID: "t-plan", Kind: "agent", Track: policy.TrackPlan, Status: "planned", Repository: repoFull, IssueNumber: 7, Source: factoryd.SourceChat, BudgetEUR: 5}); err != nil {
 		t.Fatal(err)
 	}
 	rev, err := r.pg.AddPlanRevision(t.Context(), "t-plan", b, "sha1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.pg.CreateTask(t.Context(), factoryd.Task{ID: "t-card", Kind: "agent", Track: "direct", Status: "running", Repository: repoFull,
+	if err := r.pg.CreateTask(t.Context(), kernel.Task{ID: "t-card", Kind: "agent", Track: "direct", Status: "running", Repository: repoFull,
 		Parent: "t-plan", Source: factoryd.SourcePlan, PlanKey: "foundation", PlanRevision: rev, IssueNumber: 8, BudgetEUR: 5}); err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +86,7 @@ func TestGateCompanionReadsThePinsLiveAndRecordsAReadsCause(t *testing.T) {
 		t.Fatalf("gate_companion reads = %v, want the locked companion's cause", causes)
 	}
 	// a direct card carries no pins
-	if err := r.pg.CreateTask(t.Context(), factoryd.Task{ID: "t-direct", Kind: "agent", Track: "direct", Status: "running", Repository: repoFull, IssueNumber: 9, BudgetEUR: 5}); err != nil {
+	if err := r.pg.CreateTask(t.Context(), kernel.Task{ID: "t-direct", Kind: "agent", Track: "direct", Status: "running", Repository: repoFull, IssueNumber: 9, BudgetEUR: 5}); err != nil {
 		t.Fatal(err)
 	}
 	if cs, err = run[[]factoryd.CompanionGate](t, r, factoryd.ActivityGateCompanion, "t-direct"); err != nil {
@@ -94,7 +95,7 @@ func TestGateCompanionReadsThePinsLiveAndRecordsAReadsCause(t *testing.T) {
 		t.Fatalf("a direct card's companions = %+v, want none", cs)
 	}
 	// a successor carries its key's card's pins
-	if err := r.pg.CreateTask(t.Context(), factoryd.Task{ID: "t-succ", Kind: "agent", Track: "direct", Status: "running", Repository: repoFull,
+	if err := r.pg.CreateTask(t.Context(), kernel.Task{ID: "t-succ", Kind: "agent", Track: "direct", Status: "running", Repository: repoFull,
 		Parent: "t-plan", Source: factoryd.SourceSuccessor, PlanKey: "foundation", PlanRevision: rev, IssueNumber: 10, BudgetEUR: 5}); err != nil {
 		t.Fatal(err)
 	}

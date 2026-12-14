@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
@@ -31,7 +32,7 @@ func newContextSeed(t *testing.T, objective string) *factoryd.FixtureExporter {
 			t.Fatal(err)
 		}
 	}
-	if err := s.CreateTask(ctx, factoryd.Task{ID: "t-ctx", Kind: "agent", BudgetEUR: 5, Status: "running", Repository: "sf/r",
+	if err := s.CreateTask(ctx, kernel.Task{ID: "t-ctx", Kind: "agent", BudgetEUR: 5, Status: "running", Repository: "sf/r",
 		IssueNumber: 1777, Track: "direct", Source: "webhook", Author: "poster", CreatedAt: fixtureAt(0), Objective: objective}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}

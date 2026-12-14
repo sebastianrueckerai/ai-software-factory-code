@@ -15,6 +15,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
@@ -105,7 +106,7 @@ func newRealAct(t *testing.T, id string, issue int64, source string, q factoryd.
 	t.Helper()
 	ra := newRealRunner(t, level)
 	ctx := context.Background()
-	if err := ra.pg.CreateTask(ctx, factoryd.Task{ID: id, Kind: "human", Status: "waiting-human", Source: source, Repository: raRepo,
+	if err := ra.pg.CreateTask(ctx, kernel.Task{ID: id, Kind: "human", Status: "waiting-human", Source: source, Repository: raRepo,
 		IssueNumber: issue, Objective: "needs you", SHA: "abc1234"}); err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +116,7 @@ func newRealAct(t *testing.T, id string, issue int64, source string, q factoryd.
 	if err != nil {
 		t.Fatal(err)
 	}
-	k, err := factoryd.CaseFromAsk(card, factoryd.Event{Kind: factoryd.EventQuestionAsked, Detail: ask}, "")
+	k, err := factoryd.CaseFromAsk(card, kernel.Event{Kind: factoryd.EventQuestionAsked, Detail: ask}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +127,7 @@ func newRealAct(t *testing.T, id string, issue int64, source string, q factoryd.
 		t.Fatal(err)
 	}
 	ask["case_id"] = k.ID
-	if _, err := ra.pg.Record(ctx, factoryd.Event{Repository: raRepo, TaskID: id, IssueNumber: issue, Kind: factoryd.EventQuestionAsked,
+	if _, err := ra.pg.Record(ctx, kernel.Event{Repository: raRepo, TaskID: id, IssueNumber: issue, Kind: factoryd.EventQuestionAsked,
 		Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: ask}); err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +264,7 @@ func newRealRunner(t *testing.T, level string) *realAct {
 
 // seed puts card k in the database, the card a console rig seats in its own
 // fake: the real Act reads it there.
-func (ra *realAct) seed(t *testing.T, k factoryd.Task) {
+func (ra *realAct) seed(t *testing.T, k kernel.Task) {
 	t.Helper()
 	k.Repository = raRepo
 	if err := ra.pg.CreateTask(context.Background(), k); err != nil {
@@ -314,7 +315,7 @@ func raHeldQuestion() factoryd.HumanQuestion {
 // held is holdAskRig with card t-hq #51 held-production asking q
 func raHeldRig(t *testing.T, q factoryd.HumanQuestion) (*rig, *[]replanCall, *[]deployCall) {
 	r, _, deploys, replans := holdAskRig(t)
-	bt := factoryd.BoardTask{Task: factoryd.Task{ID: "t-hq", Kind: "human", Status: "waiting-human", Source: factoryd.SourceProductionHeld,
+	bt := factoryd.BoardTask{Task: kernel.Task{ID: "t-hq", Kind: "human", Status: "waiting-human", Source: factoryd.SourceProductionHeld,
 		Repository: "sf/code", IssueNumber: 51, Objective: "needs you: production is held"}, Escalation: q.Ask, Question: &q}
 	r.tasks.tasks = append(r.tasks.tasks, bt)
 	return r, replans, deploys
@@ -352,7 +353,7 @@ func TestEveryHumanCardChoiceMeetsTheRealAct(t *testing.T) {
 						default:
 							r = newRig(t)
 							replans, deploys = &[]replanCall{}, &[]deployCall{}
-							bt := factoryd.BoardTask{Task: factoryd.Task{ID: su.task, Kind: "human", Status: "waiting-human", Source: su.source,
+							bt := factoryd.BoardTask{Task: kernel.Task{ID: su.task, Kind: "human", Status: "waiting-human", Source: su.source,
 								Repository: "sf/code", IssueNumber: su.issue, SHA: "abc1234", Objective: "needs you"}, Escalation: su.q.Ask, Question: &su.q}
 							r.tasks.tasks = append(r.tasks.tasks, bt)
 						}
@@ -444,13 +445,13 @@ func TestAHumanCardCloseOrdersItsWorkAndMeetsTheLevel(t *testing.T) {
 // naming the card it waits for, and nothing is posted or closed. End the card ends it with the
 // human's own words.
 func TestIDidItWaitsAndEndTheCardTakesTheHumansWords(t *testing.T) {
-	q := factoryd.PlanHumanAsk(factoryd.Task{ID: "t-plan", IssueNumber: 12}, "Change two lines in the runner's build files").Q
+	q := factoryd.PlanHumanAsk(kernel.Task{ID: "t-plan", IssueNumber: 12}, "Change two lines in the runner's build files").Q
 	const comments = "/api/v1/repos/sf/code/issues/51/comments"
 	newCard := func(t *testing.T) (*rig, *realAct) {
 		r := newRig(t)
 		r.tasks.tasks = []factoryd.BoardTask{humanAsk("t-hd", 51, q.Choices...)}
 		ra := newRealAct(t, "t-hd", 51, "", q, policy.AutonomyFullAuto)
-		ra.seed(t, factoryd.Task{ID: "t-dep", Kind: "agent", Track: policy.TrackPlan, Status: "queued", IssueNumber: 50, Objective: "the build files"})
+		ra.seed(t, kernel.Task{ID: "t-dep", Kind: "agent", Track: policy.TrackPlan, Status: "queued", IssueNumber: 50, Objective: "the build files"})
 		if err := ra.pg.AddTaskDeps(t.Context(), "t-hd", []string{"t-dep"}); err != nil {
 			t.Fatal(err)
 		}
@@ -548,7 +549,7 @@ func TestAPressOnAnEndedCaseRunsNoWorkAtAnyLevel(t *testing.T) {
 						ra := newRealAct(t, "t-hq", 51, factoryd.SourceProductionHeld, q, level)
 						ctx := context.Background()
 						if end == "resolved" {
-							if _, err := ra.pg.Record(ctx, factoryd.Event{Repository: raRepo, TaskID: "t-hq", IssueNumber: 51, Kind: factoryd.EventQuestionAnswered,
+							if _, err := ra.pg.Record(ctx, kernel.Event{Repository: raRepo, TaskID: "t-hq", IssueNumber: 51, Kind: factoryd.EventQuestionAnswered,
 								Actor: "sebastian", Via: "webhook", Detail: map[string]any{"answer": "done by hand", "comment": 77}}); err != nil {
 								t.Fatal(err)
 							}
@@ -580,7 +581,7 @@ func TestAMonthCapHumanCardClosesByItsChoice(t *testing.T) {
 	q := factoryd.HumanQuestion{Ask: "The month cap is reached: raise it, or let the factory stand?",
 		Choices: []factoryd.QuestionChoice{{Value: factoryd.AnswerPark, Label: "Let it stand"}, {Value: factoryd.AnswerClose, Label: "Decided, close"}}}
 	r := newRig(t)
-	r.tasks.tasks = []factoryd.BoardTask{{Task: factoryd.Task{ID: "t-hq", Kind: "human", Status: "waiting-human", Source: factoryd.SourceMonthCap,
+	r.tasks.tasks = []factoryd.BoardTask{{Task: kernel.Task{ID: "t-hq", Kind: "human", Status: "waiting-human", Source: factoryd.SourceMonthCap,
 		Repository: "sf/code", IssueNumber: 51, SHA: "abc1234", Objective: "needs you"}, Escalation: q.Ask, Question: &q}}
 	ra := newRealAct(t, "t-hq", 51, factoryd.SourceMonthCap, q, policy.AutonomyManual)
 	ra.wire(r, "t-hq", false)
@@ -608,7 +609,7 @@ func TestTheChatClosesAMonthCapCardByItsCase(t *testing.T) {
 	q := factoryd.HumanQuestion{Ask: "The month cap is reached: raise it, or let the factory stand?",
 		Choices: []factoryd.QuestionChoice{{Value: factoryd.AnswerPark, Label: "Let it stand"}, {Value: factoryd.AnswerClose, Label: "Decided, close"}}}
 	r := newRig(t)
-	r.tasks.tasks = []factoryd.BoardTask{{Task: factoryd.Task{ID: "t-hq", Kind: "human", Status: "waiting-human", Source: factoryd.SourceMonthCap,
+	r.tasks.tasks = []factoryd.BoardTask{{Task: kernel.Task{ID: "t-hq", Kind: "human", Status: "waiting-human", Source: factoryd.SourceMonthCap,
 		Repository: "sf/code", IssueNumber: 51, SHA: "abc1234", Objective: "needs you"}, Escalation: q.Ask, Question: &q}}
 	ra := newRealAct(t, "t-hq", 51, factoryd.SourceMonthCap, q, policy.AutonomyManual)
 	ra.wire(r, "t-hq", false)
@@ -636,7 +637,7 @@ func TestFreeWordsOnAChoiceCardMeetActsRefusal(t *testing.T) {
 		t.Run(su.source, func(t *testing.T) {
 			r, ev := newRigWithEvents(t)
 			q := su.q
-			r.tasks.tasks = []factoryd.BoardTask{{Task: factoryd.Task{ID: "t-hq", Kind: "human", Status: "waiting-human", Source: su.source,
+			r.tasks.tasks = []factoryd.BoardTask{{Task: kernel.Task{ID: "t-hq", Kind: "human", Status: "waiting-human", Source: su.source,
 				Repository: "sf/code", IssueNumber: 51, SHA: "abc1234", Objective: "needs you"}, Escalation: q.Ask, Question: &q}}
 			ra := newRealAct(t, "t-hq", 51, su.source, q, policy.AutonomyManual)
 			ra.wire(r, "t-hq", false)

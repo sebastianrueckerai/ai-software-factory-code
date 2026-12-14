@@ -8,6 +8,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 )
@@ -107,7 +108,7 @@ func (r *gates) trackStep(ctx context.Context, taskID string) (map[string]any, e
 // trackDecision is card t's track step on the answers info, its gate's
 // end included: the track, who answered as its reason (labeled.line), the
 // alias and the label's probability.
-func (r *gates) trackDecision(ctx context.Context, t Task, info []string) (map[string]any, error) {
+func (r *gates) trackDecision(ctx context.Context, t kernel.Task, info []string) (map[string]any, error) {
 	stays := func(reason string) map[string]any {
 		return gateEnd(t, GateTrack, map[string]any{"track": policy.TrackDirect, "reason": reason})
 	}

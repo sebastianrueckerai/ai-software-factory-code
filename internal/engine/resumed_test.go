@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // A card back from a wait takes its slot again at the bound, over it, and
@@ -16,9 +17,9 @@ func TestACardBackFromAWaitTakesItsSlotBack(t *testing.T) {
 	ctx := context.Background()
 	base := time.Now()
 	w := newWorld(t, 1, nil)
-	w.task(factoryd.Task{ID: "t-run", Kind: "agent", Track: "direct", Repository: repo,
+	w.task(kernel.Task{ID: "t-run", Kind: "agent", Track: "direct", Repository: repo,
 		Status: "running", CreatedAt: base, IssueNumber: 1})
-	w.task(factoryd.Task{ID: "t-appr", Kind: "agent", Track: "direct", Repository: repo,
+	w.task(kernel.Task{ID: "t-appr", Kind: "agent", Track: "direct", Repository: repo,
 		Status: "in-review", Gate: factoryd.GateApproval, CreatedAt: base, IssueNumber: 2})
 	if err := w.pg.SetGate(ctx, "t-appr", factoryd.GateApproval, base); err != nil {
 		t.Fatal(err)
@@ -26,7 +27,7 @@ func TestACardBackFromAWaitTakesItsSlotBack(t *testing.T) {
 	if err := w.pg.SetAdmitted(ctx, "t-appr"); err != nil {
 		t.Fatal(err)
 	}
-	w.task(factoryd.Task{ID: "t-deps", Kind: "agent", Track: "direct", Repository: repo,
+	w.task(kernel.Task{ID: "t-deps", Kind: "agent", Track: "direct", Repository: repo,
 		Status: "waiting-deps", Gate: factoryd.GateDependencies, CreatedAt: base, IssueNumber: 3})
 	if err := w.pg.SetAdmitted(ctx, "t-deps"); err != nil {
 		t.Fatal(err)
@@ -35,7 +36,7 @@ func TestACardBackFromAWaitTakesItsSlotBack(t *testing.T) {
 	first := *appr.AdmittedAt
 	deps, _, _ := w.pg.Task(ctx, "t-deps")
 	depsFirst := *deps.AdmittedAt
-	w.task(factoryd.Task{ID: "t-q", Kind: "agent", Track: "direct", Repository: repo,
+	w.task(kernel.Task{ID: "t-q", Kind: "agent", Track: "direct", Repository: repo,
 		Status: "queued", CreatedAt: base, IssueNumber: 4})
 	count := func(step string, want int) {
 		t.Helper()

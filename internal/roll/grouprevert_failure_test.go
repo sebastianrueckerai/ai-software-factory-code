@@ -10,15 +10,16 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // A group revert's agent card has a session cap of its own; any other card has the policy's.
 func TestAGroupRevertCardHasASessionCapOfItsOwn(t *testing.T) {
-	if got := factoryd.SessionCap(factoryd.Task{Source: factoryd.SourceGroupRevert}, 5); got != 2 {
+	if got := factoryd.SessionCap(kernel.Task{Source: factoryd.SourceGroupRevert}, 5); got != 2 {
 		t.Errorf("cap of a group revert's card = %d, want 2", got)
 	}
-	if got := factoryd.SessionCap(factoryd.Task{Source: "webhook"}, 5); got != 5 {
+	if got := factoryd.SessionCap(kernel.Task{Source: "webhook"}, 5); got != 5 {
 		t.Errorf("cap of another card = %d, want the policy's 5", got)
 	}
 }
@@ -93,7 +94,7 @@ func TestTheRevertsEndStopsThePlansCardsThatStillRun(t *testing.T) {
 		id       string
 		revision int
 	}{{"k1", 1}, {"k2", 2}} {
-		if err := e.s.CreateTask(t.Context(), factoryd.Task{ID: k.id, Kind: "agent", Track: policy.TrackDirect, Source: factoryd.SourcePlan, Parent: "p", Repository: grRepo,
+		if err := e.s.CreateTask(t.Context(), kernel.Task{ID: k.id, Kind: "agent", Track: policy.TrackDirect, Source: factoryd.SourcePlan, Parent: "p", Repository: grRepo,
 			Status: "queued", RiskClass: "standard", BudgetEUR: 1, Objective: "o", PlanKey: k.id, PlanRevision: k.revision}); err != nil {
 			t.Fatal(err)
 		}

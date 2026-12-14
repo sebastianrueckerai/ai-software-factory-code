@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sealed"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -181,7 +182,7 @@ func (s *forgeStore) SetMirrorSynced(ctx context.Context, project, sha, result s
 // GitHubCards are repository's done cards with a pull request that
 // finished since since and have no GitHub pull request yet or an open
 // one, oldest first.
-func (s *forgeStore) GitHubCards(ctx context.Context, repository string, since time.Time) ([]Task, error) {
+func (s *forgeStore) GitHubCards(ctx context.Context, repository string, since time.Time) ([]kernel.Task, error) {
 	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks WHERE repository = $1 AND status = 'done' AND pr_number > 0
 		AND finished_at >= $2 AND github_pr_state IN ('', 'open') ORDER BY finished_at, id`, repository, since)
 }
@@ -244,7 +245,7 @@ type MirrorStore interface {
 	WaitingImports(ctx context.Context, files []string) ([]Mirror, error)
 	DeleteImport(ctx context.Context, project string, pr int64) error
 	SetMirrorSynced(ctx context.Context, project, sha, result string) error
-	GitHubCards(ctx context.Context, repository string, since time.Time) ([]Task, error)
+	GitHubCards(ctx context.Context, repository string, since time.Time) ([]kernel.Task, error)
 	SetGitHubPR(ctx context.Context, id string, number int64, url, state string) error
 }
 

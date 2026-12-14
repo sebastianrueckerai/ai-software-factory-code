@@ -9,6 +9,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 )
@@ -25,7 +26,7 @@ const (
 
 // projectLookup finds the project a repository belongs to.
 type projectLookup interface {
-	ProjectByRepository(ctx context.Context, repository string) (Project, bool, error)
+	ProjectByRepository(ctx context.Context, repository string) (kernel.Project, bool, error)
 }
 
 // projectLabels are the project name and merge rule a task's metrics
@@ -44,13 +45,13 @@ func projectLabels(ctx context.Context, store projectLookup, repository string) 
 
 // taskReader reads a task row.
 type taskReader interface {
-	Task(ctx context.Context, id string) (Task, bool, error)
+	Task(ctx context.Context, id string) (kernel.Task, bool, error)
 }
 
 // processTrack are the process and track a task's metrics carry, none
 // where its row holds none: a report task carries its parent's.
-func processTrack(ctx context.Context, store taskReader, t Task) (process, track string) {
-	if t.Report() {
+func processTrack(ctx context.Context, store taskReader, t kernel.Task) (process, track string) {
+	if IsReport(t) {
 		parent, ok, err := store.Task(ctx, t.Parent)
 		if err != nil {
 			log.Printf("metrics: parent %s of task %s: %v", t.Parent, t.ID, err)
@@ -70,7 +71,7 @@ func processTrack(ctx context.Context, store taskReader, t Task) (process, track
 func countOutcome(ctx context.Context, m *telemetry.Metrics, store interface {
 	projectLookup
 	taskReader
-}, t Task, final string) {
+}, t kernel.Task, final string) {
 	if m == nil {
 		return
 	}

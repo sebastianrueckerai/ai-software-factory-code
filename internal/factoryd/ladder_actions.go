@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -61,7 +62,7 @@ type Resolution struct {
 	Room   *RoomAsk       `json:"room,omitempty"`
 	Note   string         `json:"note,omitempty"`
 	// Moments are the instants Note names.
-	Moments Moments `json:"moments,omitempty"`
+	Moments kernel.Moments `json:"moments,omitempty"`
 	// Verdicts are a rung's verdicts on the findings it judged, keyed by
 	// the finding's text.
 	Verdicts map[string]CheckVerdict `json:"verdicts,omitempty"`
@@ -130,13 +131,13 @@ func (r Resolution) RoomRefusal() string {
 
 // Said are the instants a refusal on f names (HumanRefusal): the turn of
 // the cap it waits on and the time of its last draw.
-func (f CaseFacts) Said() Moments {
-	var said Moments
+func (f CaseFacts) Said() kernel.Moments {
+	var said kernel.Moments
 	if f.CapWait != "" && !f.CapTurn.IsZero() {
-		said.Say(f.CapTurn, LayoutRFC3339)
+		said.Say(f.CapTurn, kernel.LayoutRFC3339)
 	}
 	if d, _ := weighedDraw(f); !d.At.IsZero() {
-		said.Say(d.At, LayoutClock)
+		said.Say(d.At, kernel.LayoutClock)
 	}
 	return said
 }
@@ -405,7 +406,7 @@ var Actions = []Action{
 		case !f.PROpen:
 			return "the pull request is not open, so there is nothing to approve"
 		case f.Checks != "green":
-			return fmt.Sprintf("the checks on %s are %s, not green: `approve_merge` waits for green checks on the head", ShortSHA(f.Head), cmp.Or(f.Checks, "not known yet"))
+			return fmt.Sprintf("the checks on %s are %s, not green: `approve_merge` waits for green checks on the head", textutil.ShortSHA(f.Head), cmp.Or(f.Checks, "not known yet"))
 		}
 		return ""
 	}},
@@ -455,7 +456,7 @@ var Actions = []Action{
 		switch {
 		case f.Plan == "":
 			return "`restart_plan` ends a plan and files it anew, and this card is neither a plan nor a plan's card"
-		case !ClosablePlan(Task{Track: policy.TrackPlan, Status: f.PlanStatus}):
+		case !ClosablePlan(kernel.Task{Track: policy.TrackPlan, Status: f.PlanStatus}):
 			return "the plan is not at rest, so it cannot be closed to restart it: wait for its cards to end, or replan it"
 		case strings.TrimSpace(r.Note) == "":
 			return "`restart_plan` carries the shape the new plan takes: the note"
@@ -591,7 +592,7 @@ func checksRunRefusal(f CaseFacts, rung int, action string, args map[string]any)
 		return factsUnread("the checks on the head", "they still run", action, rung)
 	case f.Checks == "pending":
 		return fmt.Sprintf("the checks on %s are pending: a replan would close pull request #%d before they judge its work, so %s takes no `replan` until they settle. "+
-			"Once they settle red on a test outside the diff, `rerun_checks` runs them again", ShortSHA(f.Head), f.PR, who(rung))
+			"Once they settle red on a test outside the diff, `rerun_checks` runs them again", textutil.ShortSHA(f.Head), f.PR, who(rung))
 	}
 	return ""
 }
@@ -1253,7 +1254,7 @@ func boughtNothingText(f CaseFacts) string {
 	if f.Planner {
 		since = "plan revision"
 	}
-	return "the last " + what + " at " + (Moment{At: d.At, Layout: LayoutClock}).Words() + " bought nothing, with no " + since + " since and the head, " +
+	return "the last " + what + " at " + (kernel.Moment{At: d.At, Layout: kernel.LayoutClock}).Words() + " bought nothing, with no " + since + " since and the head, " +
 		"the checks and the findings unchanged: hand over, start a successor, replan or close"
 }
 

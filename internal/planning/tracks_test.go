@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -76,9 +77,9 @@ func TestWhichCardsRunOutsideTheWorkBound(t *testing.T) {
 		{factoryd.SourceAdapt, false, false},
 		{"", false, false},
 	} {
-		task := factoryd.Task{Source: c.source}
-		if task.Unbound() != c.unbound || task.TakesNoSlot() != c.slotFree {
-			t.Errorf("source %q: Unbound %v, TakesNoSlot %v; want %v and %v", c.source, task.Unbound(), task.TakesNoSlot(), c.unbound, c.slotFree)
+		task := kernel.Task{Source: c.source}
+		if factoryd.IsUnbound(task) != c.unbound || factoryd.IsSlotFree(task) != c.slotFree {
+			t.Errorf("source %q: Unbound %v, TakesNoSlot %v; want %v and %v", c.source, factoryd.IsUnbound(task), factoryd.IsSlotFree(task), c.unbound, c.slotFree)
 		}
 	}
 }
@@ -91,11 +92,11 @@ func TestAFiledCardEntersTheDirectTrackOfItsProcess(t *testing.T) {
 	w := newWorld(t)
 	w.depsLabels()
 	tl := &factoryd.Timeline{Objects: w.objects}
-	p := factoryd.Project{Name: "linkshort", Repository: repo, Agents: "coder", Process: "spec", Tracks: specTracks}
-	file := func(source string) factoryd.Task {
+	p := kernel.Project{Name: "linkshort", Repository: repo, Agents: "coder", Process: "spec", Tracks: specTracks}
+	file := func(source string) kernel.Task {
 		t.Helper()
 		got, ref, err := factoryd.FileAgentTask(ctx, w.pg, w.fj, w.wf, tl, p, factoryd.BriefText{Title: "Fix the redirect", Body: "The redirect loops."},
-			[]string{factoryd.LabelAgent}, factoryd.Task{ID: factoryd.NewTaskID(), Source: source, BudgetEUR: 2})
+			[]string{factoryd.LabelAgent}, kernel.Task{ID: kernel.NewTaskID(), Source: source, BudgetEUR: 2})
 		if err != nil {
 			t.Fatalf("FileAgentTask(%s): %v", source, err)
 		}
@@ -136,9 +137,9 @@ func TestAProjectWithoutADirectTrackFilesNoCard(t *testing.T) {
 	ctx := context.Background()
 	w := newWorld(t)
 	w.depsLabels()
-	p := factoryd.Project{Name: "linkshort", Repository: repo, Agents: "none"}
+	p := kernel.Project{Name: "linkshort", Repository: repo, Agents: "none"}
 	_, _, err := factoryd.FileAgentTask(ctx, w.pg, w.fj, w.wf, &factoryd.Timeline{Objects: w.objects}, p,
-		factoryd.BriefText{Title: "Fix the redirect", Body: "The redirect loops."}, []string{factoryd.LabelAgent}, factoryd.Task{ID: "t-x", Source: factoryd.SourceWebhook, BudgetEUR: 2})
+		factoryd.BriefText{Title: "Fix the redirect", Body: "The redirect loops."}, []string{factoryd.LabelAgent}, kernel.Task{ID: "t-x", Source: factoryd.SourceWebhook, BudgetEUR: 2})
 	if err == nil || err.Error() != "project linkshort follows no process with a direct track" {
 		t.Fatalf("FileAgentTask = %v, want the refusal naming the project", err)
 	}

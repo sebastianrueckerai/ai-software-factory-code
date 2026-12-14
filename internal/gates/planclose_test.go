@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 const g3NoCriteriaWords = "Every card of this plan is done or closed, so the plan is closed."
@@ -61,7 +62,7 @@ func TestAPlanWaitsForItsLeafsSuccessorAndClosesOnceItIsDone(t *testing.T) {
 	g3SeedNoCriteria(r, "done", "failed")
 	g3Merge(r, "card-1")
 	succ := factoryd.SuccessorID("card-2")
-	g3Task(r, factoryd.Task{ID: succ, Status: "running", Source: factoryd.SourceSuccessor, Parent: g3Plan, PlanKey: "card-2"})
+	g3Task(r, kernel.Task{ID: succ, Status: "running", Source: factoryd.SourceSuccessor, Parent: g3Plan, PlanKey: "card-2"})
 	r.runner.CriteriaPass(t.Context())
 	if n := g3Count(r, g3Plan, factoryd.EventPlanClosed); n != 0 {
 		t.Fatalf("while the successor runs: plan_closed %d times, want 0", n)

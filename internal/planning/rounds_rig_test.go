@@ -8,6 +8,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -79,7 +80,7 @@ func roundsStart(t *testing.T, before func(*world)) *world {
 			t.Fatal(err)
 		}
 	}
-	w.create(factoryd.Task{ID: "t-plan", Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: repo,
+	w.create(kernel.Task{ID: "t-plan", Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: repo,
 		SHA: "abc123", IssueNumber: 1, Author: "alice", AuthorWriter: true, RequiredCapabilities: []string{"planner"}, BudgetEUR: 5,
 		Objective: "Link shortener\n\nBuild a link shortener."})
 	w.f.AddIssue(repo, "alice", "Link shortener", "Build a link shortener.")
@@ -164,9 +165,9 @@ func (w *world) roundsStored(n int) (factoryd.Plan, int) {
 
 // roundsCardTask makes plan t-plan's card key a task of revision 1, in
 // status, merged as merge when merge is set, on issue n.
-func (w *world) roundsCardTask(key string, n int64, status, merge string) factoryd.Task {
+func (w *world) roundsCardTask(key string, n int64, status, merge string) kernel.Task {
 	w.t.Helper()
-	task := w.create(factoryd.Task{ID: "t-" + key, PlanKey: key, IssueNumber: n, Status: status, MergeCommit: merge, PlanRevision: 1, BudgetEUR: 2,
+	task := w.create(kernel.Task{ID: "t-" + key, PlanKey: key, IssueNumber: n, Status: status, MergeCommit: merge, PlanRevision: 1, BudgetEUR: 2,
 		Objective: "Card " + key + "\n\nBuild " + key + ".", Kind: "agent", Track: policy.TrackDirect, Source: factoryd.SourcePlan, Parent: "t-plan",
 		Repository: repo, SHA: "abc123"})
 	if merge != "" {

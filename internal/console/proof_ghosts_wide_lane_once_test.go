@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // ghosts_wide_lane_once: the one board stands its routines' ghosts in the column titled
@@ -16,9 +17,9 @@ func TestProofGhostsAndAskInTheWideLane(t *testing.T) {
 	r := newRig(t)
 	r.routines.views = []factoryd.RoutineView{audit(), soonBump()}
 	r.tasks.tasks = []factoryd.BoardTask{
-		{Task: factoryd.Task{ID: "t-ask", Kind: "human", Status: "waiting-human", Repository: "sf/code", IssueNumber: 13, Objective: "pick the region"},
+		{Task: kernel.Task{ID: "t-ask", Kind: "human", Status: "waiting-human", Repository: "sf/code", IssueNumber: 13, Objective: "pick the region"},
 			Question: &factoryd.HumanQuestion{Ask: "which region?", Choices: []factoryd.QuestionChoice{{Value: "fsn1", Label: "fsn1"}}}},
-		{Task: factoryd.Task{ID: "t-do", Kind: "human", Status: "waiting-human", Repository: "sf/code", IssueNumber: 14, Objective: "rotate the key"}},
+		{Task: kernel.Task{ID: "t-do", Kind: "human", Status: "waiting-human", Repository: "sf/code", IssueNumber: 14, Objective: "rotate the key"}},
 	}
 	ck, _ := r.loggedIn(t)
 	body := r.do(httptest.NewRequest(http.MethodGet, codeBoard, nil), ck).Body.String()

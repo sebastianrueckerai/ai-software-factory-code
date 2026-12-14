@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"go.temporal.io/sdk/temporal"
@@ -112,7 +113,7 @@ var endedCardActions = []string{ActClose, ActNote, ActSettle, ActWithdraw, ActRe
 // and also, the one more action its kind takes (endedAlso). "" for a live
 // card, or an action the case takes. Act and every face read it.
 func endedRefusal(status, also, action string) string {
-	if !Final(status) || also != "" && action == also || slices.Contains(endedCardActions, action) {
+	if !kernel.Final(status) || also != "" && action == also || slices.Contains(endedCardActions, action) {
 		return ""
 	}
 	if _, known := ActionByName(action); !known {
@@ -158,7 +159,7 @@ var keepsWaiting = []string{AnswerRerunAgain, AnswerPark, AnswerKeepWaiting, Ans
 // a plan's tests, whose results settle its request, a human card's choice
 // that keeps the card waiting, or a draw on the agent's question, which
 // buys its answer room and answers nothing.
-func keepsOpen(c Case, t Task, res Resolution) bool {
+func keepsOpen(c Case, t kernel.Task, res Resolution) bool {
 	return res.Action == ActNote || slices.Contains(keptCaseActions, res.Action) || slices.Contains(requestEnds, res.Action) && !ChoiceKind(c.Kind) ||
 		res.Action == ActRunCriteria && c.Kind == CasePlanCriteria ||
 		ChoiceKind(c.Kind) && slices.Contains(keepsWaiting, res.Action) || slices.Contains(questionKinds, c.Kind) && res.Action == ActExtend
@@ -599,7 +600,7 @@ func (r *ladder) StoreMissedOffers(ctx context.Context) {
 // can never be answered. A newer case still on a rung replaces nothing
 // yet, as its rung may settle it. A case Act is answering is Act's to
 // end, and the next pass takes it. It answers the cases left.
-func (r *ladder) withdrawReplaced(ctx context.Context, t Task, cases []Case) []Case {
+func (r *ladder) withdrawReplaced(ctx context.Context, t kernel.Task, cases []Case) []Case {
 	var newest int64
 	for _, c := range cases {
 		if AnsweredOnCard(c.Kind) && c.Status == CaseAtHuman {
@@ -651,7 +652,7 @@ func (r *ladder) refreshOffersOf(ctx context.Context, taskID string, caseID int6
 // refreshOffers stores the face of case c anew on facts f; on facts whose
 // timeline could not be read it stores nothing, so the offers pass weighs
 // them again.
-func (r *ladder) refreshOffers(ctx context.Context, t Task, c Case, f CaseFacts) {
+func (r *ladder) refreshOffers(ctx context.Context, t kernel.Task, c Case, f CaseFacts) {
 	if slices.Contains(f.Partial, partialTimeline) {
 		return
 	}
@@ -667,7 +668,7 @@ func (r *ladder) refreshOffers(ctx context.Context, t Task, c Case, f CaseFacts)
 // liveFace is case c's face on facts f with the recommendation the rungs
 // left in its steps: the steps are its record, which an ask row only
 // renders, so a face that could not lead it loses it from no later one.
-func (r *ladder) liveFace(ctx context.Context, t Task, c Case, f CaseFacts) (AskFace, error) {
+func (r *ladder) liveFace(ctx context.Context, t kernel.Task, c Case, f CaseFacts) (AskFace, error) {
 	steps, err := r.store.CaseSteps(ctx, c.ID)
 	if err != nil {
 		return AskFace{}, err
@@ -710,7 +711,7 @@ func Proposes(state, action string) bool {
 }
 
 // autonomyOf is the autonomy state of card t's project.
-func (r *ladder) autonomyOf(t Task) string {
+func (r *ladder) autonomyOf(t kernel.Task) string {
 	_, project, _ := r.cfg.Policy().ProjectOf(t.Repository)
 	return project.AutonomyState()
 }
@@ -722,7 +723,7 @@ func (r *ladder) autonomyOf(t Task) string {
 // or one at the human whose rung 2 step own ends, climbs and faces once;
 // any other case at the human has its face updated and one comment posted.
 // The case's lock is held.
-func (r *ladder) propose(ctx context.Context, t Task, c Case, in ActInput, own int64, note string) (ActResult, error) {
+func (r *ladder) propose(ctx context.Context, t kernel.Task, c Case, in ActInput, own int64, note string) (ActResult, error) {
 	if faults := GroundsFaults(strings.TrimSpace(note)); len(faults) > 0 {
 		return ActResult{}, ErrActRefused("the note, which the human reads as the grounds of your proposal: " + strings.Join(faults, " "))
 	}
@@ -765,14 +766,14 @@ func (r *ladder) propose(ctx context.Context, t Task, c Case, in ActInput, own i
 // proposeAtHuman puts rung 2's proposal on the face card t's case already
 // has at the human: the face of that case carries the recommendation and
 // the preselected action, and one comment on the issue names the proposal.
-func (r *ladder) proposeAtHuman(ctx context.Context, t Task, c Case, up HandUp) error {
+func (r *ladder) proposeAtHuman(ctx context.Context, t kernel.Task, c Case, up HandUp) error {
 	if err := r.store.SetQuestionProposal(ctx, t.ID, c.ID, r.recommendation(t, &up), recommendedBy(&up), up.Preselected.preselected()); err != nil {
 		return err
 	}
 	if t.IssueNumber == 0 {
 		return nil
 	}
-	repo, err := SplitRepo(t.Repository)
+	repo, err := kernel.SplitRepo(t.Repository)
 	if err != nil {
 		return err
 	}
@@ -786,7 +787,7 @@ func (r *ladder) proposeAtHuman(ctx context.Context, t Task, c Case, up HandUp) 
 // actCase is the case in answers on card t: case id when it is live and
 // t's, else none for 0. An answer with no case on a card that waits on a
 // live ask case is refused: it would draw and leave the case waiting.
-func (r *ladder) actCase(ctx context.Context, t Task, in ActInput) (Case, error) {
+func (r *ladder) actCase(ctx context.Context, t kernel.Task, in ActInput) (Case, error) {
 	if in.CaseID == 0 {
 		c, err := r.store.NewestAskCase(ctx, t.ID)
 		if err == nil && c.ID != 0 {
@@ -814,7 +815,7 @@ func (r *ladder) actCase(ctx context.Context, t Task, in ActInput) (Case, error)
 // withdrawal with the draw and the step in one transaction; with none, the
 // draw alone, and a note's step, which stays in progress. A draw past its
 // rung's bounds is refused.
-func (r *ladder) actWrite(ctx context.Context, t Task, c Case, in ActInput, own int64, did []CaseAction, comment int64, draw *CaseDraw, ends bool) error {
+func (r *ladder) actWrite(ctx context.Context, t kernel.Task, c Case, in ActInput, own int64, did []CaseAction, comment int64, draw *CaseDraw, ends bool) error {
 	res := in.Res
 	step := CaseStep{CaseID: c.ID, Rung: in.Rung, Actor: in.By, Did: did, Decision: res.Action, Grounds: res.Note, Outcome: StepResolved,
 		Read: in.Read, Found: in.Found, CostEUR: in.CostEUR}
@@ -915,8 +916,8 @@ func ranErr(did []CaseAction, err error) error {
 // runHears reports whether card t's run hears case c's answer: a human card
 // runs no workflow, an ended card's run is over and no run waits on a
 // monitor case, so a signal would start one.
-func runHears(t Task, c Case) bool {
-	return t.Kind != "human" && !Final(t.Status) && c.Kind != CaseMonitorFlag
+func runHears(t kernel.Task, c Case) bool {
+	return t.Kind != "human" && !kernel.Final(t.Status) && c.Kind != CaseMonitorFlag
 }
 
 // resolvedSignal is the case_resolved of answer in, res as the run takes
@@ -954,7 +955,7 @@ func (r *ladder) settleSignal(ctx context.Context, caseID int64, name string) {
 // the moments said holds for it, and a comment, so a retry after a
 // failure posts the note the first try did not. A case still open ends
 // with no row. A case that ended already, and no case (0), are no error.
-func (r *ladder) EndCase(ctx context.Context, caseID int64, reason string, said Moments) error {
+func (r *ladder) EndCase(ctx context.Context, caseID int64, reason string, said kernel.Moments) error {
 	if caseID == 0 {
 		return nil
 	}
@@ -1004,7 +1005,7 @@ func answersACase(a Action) bool {
 // and settles its verdict past the findings they name, on this attempt and
 // a fresh one alike, until the head's audit clears on its own. A
 // confirmation stands once: one already recorded is not recorded again.
-func (r *ladder) confirmAudit(ctx context.Context, t Task, in ActInput, f CaseFacts) error {
+func (r *ladder) confirmAudit(ctx context.Context, t kernel.Task, in ActInput, f CaseFacts) error {
 	seen, err := r.auditConfirmations(ctx, t.ID)
 	if err != nil {
 		return err
@@ -1083,7 +1084,7 @@ func actRefusal(f CaseFacts, in ActInput, card string) string {
 // room beside it. The factory's own pull request merges or closes at a
 // human's press alone, and "I did it" waits for the card's open
 // dependencies.
-func (r *ladder) humanChoice(ctx context.Context, t Task, c Case, in ActInput) (string, error) {
+func (r *ladder) humanChoice(ctx context.Context, t kernel.Task, c Case, in ActInput) (string, error) {
 	switch {
 	case in.Rung != 2 && in.Rung != 3:
 		return fmt.Sprintf("%s may not answer a human card: the factory agent and the human may", who(in.Rung)), nil
@@ -1167,7 +1168,7 @@ func humanEnd(action string) string {
 // newest ask's answer recorded (humanEnd), done for a close no answer made,
 // such as a human's close in the forge, which the cards' texts ask for once
 // the work is done.
-func humanEndOf(ctx context.Context, store Store, t Task) (string, error) {
+func humanEndOf(ctx context.Context, store Store, t kernel.Task) (string, error) {
 	cases, err := store.CasesOf(ctx, t.ID)
 	if err != nil {
 		return "", err
@@ -1193,7 +1194,7 @@ var heldEnds = []string{AnswerClose, AnswerCheckAgain, AnswerHoldWait, AnswerDis
 // factoryd finds its condition standing, or with no check of it, one that
 // leaves the card waiting where no human sees it, and a hand-over to an
 // agent of a card its filer routed to a human. "" when rung 2 may.
-func (r *ladder) heldRefusal(ctx context.Context, t Task, in ActInput) string {
+func (r *ladder) heldRefusal(ctx context.Context, t kernel.Task, in ActInput) string {
 	choice := in.Res.Action
 	if t.Status != "waiting-agent" || in.Rung != 2 {
 		return ""
@@ -1221,7 +1222,7 @@ func (r *ladder) heldRefusal(ctx context.Context, t Task, in ActInput) string {
 // conditionGone tells whether the condition human card t was filed for is
 // gone, read from the fact its source's own closer ends it on; why says
 // what stands, or that no code checks a source with no such fact.
-func (r *ladder) conditionGone(ctx context.Context, t Task) (gone bool, why string, err error) {
+func (r *ladder) conditionGone(ctx context.Context, t kernel.Task) (gone bool, why string, err error) {
 	stands := func(format string, args ...any) string {
 		return fmt.Sprintf("card %s's condition stands: ", ShownName(t)) + fmt.Sprintf(format, args...)
 	}
@@ -1264,7 +1265,7 @@ func (r *ladder) conditionGone(ctx context.Context, t Task) (gone bool, why stri
 }
 
 // choiceRefusal says card t takes one of offers, with a note beside it.
-func choiceRefusal(t Task, offers []QuestionChoice) string {
+func choiceRefusal(t kernel.Task, offers []QuestionChoice) string {
 	choices := make([]string, 0, len(offers))
 	for _, o := range offers {
 		choices = append(choices, fmt.Sprintf("%s (%s)", o.Label, o.Value))
@@ -1274,7 +1275,7 @@ func choiceRefusal(t Task, offers []QuestionChoice) string {
 
 // wordsRefusal is why free words alone answer no human card whose question
 // offers choices: the answer is a choice, and a note rides with it.
-func (r *ladder) wordsRefusal(ctx context.Context, t Task, c Case) string {
+func (r *ladder) wordsRefusal(ctx context.Context, t kernel.Task, c Case) string {
 	ask, _ := r.CaseAsk(ctx, c)
 	offers := AskOffers(ask.Detail)
 	if len(offers) == 0 {
@@ -1309,7 +1310,7 @@ func (r *ladder) endFreeze(ctx context.Context, card string, in ActInput) ([]Cas
 // a replan sends the card to the planner, or a failed dependency's work to
 // its plan's planner, which the card then waits on. It answers what ran,
 // with its result.
-func (r *ladder) actOutside(ctx context.Context, t Task, f CaseFacts, in ActInput) ([]CaseAction, error) {
+func (r *ladder) actOutside(ctx context.Context, t kernel.Task, f CaseFacts, in ActInput) ([]CaseAction, error) {
 	switch in.Res.Action {
 	case ActDeployNow:
 		return r.deployNow(ctx, t, in)
@@ -1371,7 +1372,7 @@ func (r *ladder) actOutside(ctx context.Context, t Task, f CaseFacts, in ActInpu
 // deployNow releases held production of card t's repository for in.By: the
 // agent decides for rung 2, the stored member for the human. Its refusals
 // come back as Act's, the secrets of any other failure masked.
-func (r *ladder) deployNow(ctx context.Context, t Task, in ActInput) ([]CaseAction, error) {
+func (r *ladder) deployNow(ctx context.Context, t kernel.Task, in ActInput) ([]CaseAction, error) {
 	if r.DeployNow == nil {
 		return nil, errors.New("no release keeper is wired to deploy")
 	}
@@ -1385,12 +1386,12 @@ func (r *ladder) deployNow(ctx context.Context, t Task, in ActInput) ([]CaseActi
 	case errors.Is(err, ErrNotHeld):
 		return nil, ErrActRefused("production of " + t.Repository + " is not held: every merge goes to production on its own")
 	case errors.As(err, &red):
-		return nil, ErrActRefused(fmt.Sprintf("main of %s at commit %s is red: `deploy_now` waits for a green run on main", t.Repository, ShortSHA(red.Commit)))
+		return nil, ErrActRefused(fmt.Sprintf("main of %s at commit %s is red: `deploy_now` waits for a green run on main", t.Repository, textutil.ShortSHA(red.Commit)))
 	case err != nil:
 		return nil, ErrActRefused("production of " + t.Repository + " could not be released: " + r.scrub(err.Error()))
 	}
 	return []CaseAction{{Action: ActDeployNow, Result: fmt.Sprintf("Deploy now: main of %s at commit %s goes to production. A merge after it waits for the open plans again.",
-		t.Repository, ShortSHA(commit))}}, nil
+		t.Repository, textutil.ShortSHA(commit))}}, nil
 }
 
 // salvage ends card t's stuck run for in.By, in an order the heal pass cannot
@@ -1400,7 +1401,7 @@ func (r *ladder) deployNow(ctx context.Context, t Task, in ActInput) ([]CaseActi
 // failed step goes on from it. A terminate that fails is no failure of the
 // salvage: the card is closed, and the heal pass ends a run that outlives its
 // final card.
-func (r *ladder) salvage(ctx context.Context, t Task, f CaseFacts, in ActInput) ([]CaseAction, error) {
+func (r *ladder) salvage(ctx context.Context, t kernel.Task, f CaseFacts, in ActInput) ([]CaseAction, error) {
 	id := SuccessorID(t.ID)
 	if _, filed, err := r.store.Task(ctx, id); err != nil {
 		return nil, err
@@ -1449,7 +1450,7 @@ func (r *ladder) salvage(ctx context.Context, t Task, f CaseFacts, in ActInput) 
 // replanDependency sends failed dependency id of card t to its plan's
 // planner (impasse) and answers what ran. It is refused when the card
 // still waits on it after, as when its plan takes no replan.
-func (r *ladder) replanDependency(ctx context.Context, t Task, id string) ([]CaseAction, error) {
+func (r *ladder) replanDependency(ctx context.Context, t kernel.Task, id string) ([]CaseAction, error) {
 	dep, _, err := r.task(ctx, id)
 	if err != nil {
 		return nil, err
@@ -1475,7 +1476,7 @@ func (r *ladder) replanDependency(ctx context.Context, t Task, id string) ([]Cas
 // answer is recorded first (recordCloseAnswer), so the end the close
 // drives says why before Act writes the answer's rows; a close that fails
 // deletes it, so no later close reads it.
-func (r *ladder) closeCard(ctx context.Context, t Task, in ActInput, posted bool) (_ CaseAction, err error) {
+func (r *ladder) closeCard(ctx context.Context, t kernel.Task, in ActInput, posted bool) (_ CaseAction, err error) {
 	answer, err := recordCloseAnswer(ctx, r.store, t.ID, in.By, in.Res.Note)
 	if err != nil {
 		return CaseAction{}, err
@@ -1488,7 +1489,7 @@ func (r *ladder) closeCard(ctx context.Context, t Task, in ActInput, posted bool
 			log.Printf("task %s: delete the close answer of %s's failed close: %v", t.ID, in.By, derr)
 		}
 	}()
-	if Final(t.Status) {
+	if kernel.Final(t.Status) {
 		return r.closeEnded(ctx, t, in, posted)
 	}
 	if t.IssueNumber == 0 {
@@ -1513,11 +1514,11 @@ func (r *ladder) closeCard(ctx context.Context, t Task, in ActInput, posted bool
 // close posts it, or factoryd's own words for rung 0, and none when the
 // caller posts its own. On an issue closed already a person's answer is
 // posted alone.
-func (r *ladder) closeEnded(ctx context.Context, t Task, in ActInput, posted bool) (CaseAction, error) {
+func (r *ladder) closeEnded(ctx context.Context, t kernel.Task, in ActInput, posted bool) (CaseAction, error) {
 	if t.IssueNumber == 0 {
 		return CaseAction{Action: ActClose, Result: fmt.Sprintf("Card %s has no issue to close.", ShownName(t))}, nil
 	}
-	repo, err := SplitRepo(t.Repository)
+	repo, err := kernel.SplitRepo(t.Repository)
 	if err != nil {
 		return CaseAction{}, err
 	}
@@ -1554,7 +1555,7 @@ func (r *ladder) closeEnded(ctx context.Context, t Task, in ActInput, posted boo
 // of in's rung for case c, with the room asked, the estimate it was
 // worked out by, and the head, the checks and, when the timeline was
 // read, the findings they were weighed on (boughtNothing).
-func (r *ladder) caseDraw(t Task, f CaseFacts, c Case, in ActInput, via string) *CaseDraw {
+func (r *ladder) caseDraw(t kernel.Task, f CaseFacts, c Case, in ActInput, via string) *CaseDraw {
 	room, ok := in.Res.room(f)
 	if !ok {
 		return nil
@@ -1571,7 +1572,7 @@ func (r *ladder) caseDraw(t Task, f CaseFacts, c Case, in ActInput, via string) 
 	esc := v.EscalationOf(t.Repository)
 	return &CaseDraw{Rung: in.Rung, Raise: room.Limit, Extend: policy.Draw{Sessions: room.Starts, AgentTime: room.AgentTime}, FundEUR: room.EUR,
 		PolicyCeiling: CardCeiling(v.Document, project), CardBound: esc.CardDraw, Pool: esc.Pool, Below: below(f, room),
-		Event: Event{Repository: t.Repository, TaskID: t.ID, IssueNumber: t.IssueNumber, Actor: in.By, Via: via, Detail: detail}}
+		Event: kernel.Event{Repository: t.Repository, TaskID: t.ID, IssueNumber: t.IssueNumber, Actor: in.By, Via: via, Detail: detail}}
 }
 
 // RecordGrant records grant d, which card taskID's run made itself on
@@ -1620,7 +1621,7 @@ func (r *ladder) AgentDraw(ctx context.Context, taskID, by string, d policy.Draw
 // grantDraw draws grant d, which card taskID's run made itself, as by's
 // draw on rung against the pool (DrawCard), keyed key, and answers the
 // card and whether the draw wrote its row.
-func (r *ladder) grantDraw(ctx context.Context, taskID string, rung int, by string, d policy.Draw, key string) (Task, bool, error) {
+func (r *ladder) grantDraw(ctx context.Context, taskID string, rung int, by string, d policy.Draw, key string) (kernel.Task, bool, error) {
 	t, _, err := r.task(ctx, taskID)
 	if err != nil {
 		return t, false, err
@@ -1629,7 +1630,7 @@ func (r *ladder) grantDraw(ctx context.Context, taskID string, rung int, by stri
 	_, project, _ := v.ProjectOf(t.Repository)
 	esc := v.EscalationOf(t.Repository)
 	wrote, err := r.store.DrawCard(ctx, t.ID, CaseDraw{Rung: rung, Extend: d, PolicyCeiling: CardCeiling(v.Document, project), CardBound: esc.CardDraw,
-		Pool: esc.Pool, RunGrants: true, Event: Event{Repository: t.Repository, TaskID: t.ID, IssueNumber: t.IssueNumber, Actor: by, Via: ViaFactoryd,
+		Pool: esc.Pool, RunGrants: true, Event: kernel.Event{Repository: t.Repository, TaskID: t.ID, IssueNumber: t.IssueNumber, Actor: by, Via: ViaFactoryd,
 			Detail: map[string]any{"pool": true, "rung": rung}, IdentityKey: key}})
 	return t, wrote, err
 }
@@ -1717,7 +1718,7 @@ func AnswerWords(action string) string {
 
 // answerComment is factoryd's record on t's issue of by's answer res: the
 // action in words, and the note fenced below it.
-func (r *ladder) answerComment(t Task, by string, res Resolution, note, added string) string {
+func (r *ladder) answerComment(t kernel.Task, by string, res Resolution, note, added string) string {
 	body := fmt.Sprintf("%s answered with %s.", deciderLead(by), res.Sentence())
 	if note = strings.TrimSpace(note); note != "" {
 		body += "\n\n" + fenced(r.untrusted(t, note))
@@ -1740,7 +1741,7 @@ func caseRef(via, card string, c Case) string {
 
 // actText is the line an answer res on card t's case c leaves the human
 // or the chat, with what ran outside the run.
-func actText(in ActInput, t Task, c Case, res Resolution, did []CaseAction) string {
+func actText(in ActInput, t kernel.Task, c Case, res Resolution, did []CaseAction) string {
 	var text string
 	ref := caseRef(in.Via, ShownName(t), c)
 	switch {
@@ -1749,11 +1750,11 @@ func actText(in ActInput, t Task, c Case, res Resolution, did []CaseAction) stri
 	case res.Action == ActNote:
 		text = fmt.Sprintf("The note is on %s, which stays open.", ref)
 	case keepsOpen(c, t, res):
-		text = fmt.Sprintf("%s took %s and stays open.", capitalize(ref), res.Sentence())
+		text = fmt.Sprintf("%s took %s and stays open.", textutil.Capitalize(ref), res.Sentence())
 	case res.Action == ActWithdraw:
-		text = fmt.Sprintf("%s is withdrawn.", capitalize(ref))
+		text = fmt.Sprintf("%s is withdrawn.", textutil.Capitalize(ref))
 	default:
-		text = fmt.Sprintf("%s is resolved with %s.", capitalize(ref), res.Sentence())
+		text = fmt.Sprintf("%s is resolved with %s.", textutil.Capitalize(ref), res.Sentence())
 	}
 	for _, a := range did {
 		if slices.Contains(outsideActions, a.Action) {
@@ -1764,12 +1765,12 @@ func actText(in ActInput, t Task, c Case, res Resolution, did []CaseAction) stri
 }
 
 // cardName is how a log line names card t: its issue, else its task id.
-func cardName(t Task) string { return cardRef(Event{TaskID: t.ID}, t) }
+func cardName(t kernel.Task) string { return cardRef(kernel.Event{TaskID: t.ID}, t) }
 
 // ShownName is how a comment, a result or a refusal a human reads names
 // card t: its issue; its title, quoted, for a card with no issue, as one
 // that waits for its face is; its task id for a card with neither.
-func ShownName(t Task) string {
+func ShownName(t kernel.Task) string {
 	if t.IssueNumber != 0 {
 		return fmt.Sprintf("#%d", t.IssueNumber)
 	}
@@ -1778,7 +1779,7 @@ func ShownName(t Task) string {
 
 // AgentName is ShownName as an agent reads it: the task id, which its
 // tools take, stands after the title of a card with no issue.
-func AgentName(t Task) string {
+func AgentName(t kernel.Task) string {
 	name := ShownName(t)
 	if t.IssueNumber != 0 || name == t.ID {
 		return name
@@ -1797,6 +1798,6 @@ func CardLink(project, id string, issue int64) string {
 
 // ForAgent is refusal why of card t as an agent reads it: the card's name
 // with its task id (AgentName).
-func ForAgent(why string, t Task) string {
+func ForAgent(why string, t kernel.Task) string {
 	return strings.Replace(why, ShownName(t), AgentName(t), 1)
 }

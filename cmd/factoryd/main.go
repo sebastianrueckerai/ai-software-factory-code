@@ -34,6 +34,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/hcloud"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/health"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -90,7 +91,7 @@ func main() {
 	// the last valid version holds
 	ladder := ladder()
 	forgejo := newForgejo()
-	configRepo, err := factoryd.SplitRepo(mustEnv("CONFIG_REPO"))
+	configRepo, err := kernel.SplitRepo(mustEnv("CONFIG_REPO"))
 	if err != nil {
 		log.Fatalf("CONFIG_REPO: %v", err)
 	}
@@ -703,7 +704,7 @@ func main() {
 		WakeCapWaits: capWaits.Wake,
 		Backstop:     litellm.ProxyBudget,
 		Alerts:       store,
-		DeploymentHealth: func(ctx context.Context, p factoryd.Project, deployment, namespace string) (string, error) {
+		DeploymentHealth: func(ctx context.Context, p kernel.Project, deployment, namespace string) (string, error) {
 			return factoryd.DeploymentHealthText(ctx, kubeClient, p, deployment, namespace, time.Now())
 		},
 		ClusterFacts: func(ctx context.Context, taskID, sessionID string, since, until time.Time, hideCommand bool) (string, error) {
@@ -717,7 +718,7 @@ func main() {
 		ConfigDir:            configDir,
 		InfraRepo:            configRepo,
 		InfraToken:           forgejo.Seeded[policy.SecretConfig],
-		ChatToken:            func(p factoryd.Project) string { return forgejo.Access(p).Chat },
+		ChatToken:            func(p kernel.Project) string { return forgejo.Access(p).Chat },
 		FileChatBudgetCard:   chatBudgetCards.File,
 		CheckChatBudgetCards: chatBudgetCards.Check,
 		DocsToken:            docsToken,
@@ -728,7 +729,7 @@ func main() {
 			return checkChange(ctx, configSource, changes, ladder.Aliases())
 		},
 		PolicyReload: policyLoader.Load,
-		MainExists: func(ctx context.Context, repo factoryd.Repo) (bool, error) {
+		MainExists: func(ctx context.Context, repo kernel.Repo) (bool, error) {
 			return forgejo.ProjectBranchExists(ctx, repo, "main")
 		},
 		ReconcileError: registrar.ReconcileError,
@@ -749,7 +750,7 @@ func main() {
 		ChatTokens:     store,
 		Notes:          store,
 		Escalate: func(ctx context.Context, repository string, q factoryd.HumanQuestion, by, about string) (int64, error) {
-			repo, err := factoryd.SplitRepo(repository)
+			repo, err := kernel.SplitRepo(repository)
 			if err != nil {
 				return 0, err
 			}
@@ -760,7 +761,7 @@ func main() {
 			if about != "" {
 				facts = map[string]any{factoryd.FactAbout: about}
 			}
-			t, err := factoryd.EscalateToHumanWith(ctx, store, forgejo, repo, q, by, factoryd.Task{Source: factoryd.SourceChat}, facts)
+			t, err := factoryd.EscalateToHumanWith(ctx, store, forgejo, repo, q, by, kernel.Task{Source: factoryd.SourceChat}, facts)
 			return t.IssueNumber, err
 		},
 		AttachAnalysis:     store.AttachAnalysis,
@@ -789,7 +790,7 @@ func main() {
 		DismissStall:       store.DismissChainStall,
 		HoldCard:           runner.HoldCard,
 		ReleaseCardHold:    runner.ReleaseCardHold,
-		RetryRoll: func(ctx context.Context, card factoryd.Task) error {
+		RetryRoll: func(ctx context.Context, card kernel.Task) error {
 			return factoryd.RetryRoll(ctx, store, forgejo, card)
 		},
 		RetryFollow: runner.RetryFollow,
@@ -927,8 +928,8 @@ func runShutdown(ciRunCtx context.Context, ciRunCancel context.CancelCauseFunc, 
 // project's failure fails the lists, and the console serves its last ones
 // for as long.
 func consoleWriters(store interface {
-	Projects(ctx context.Context) ([]factoryd.Project, error)
-}, writersOf func(context.Context, factoryd.Project) ([]string, error), ns string, now func() time.Time) func(context.Context) (string, map[string][]string, error) {
+	Projects(ctx context.Context) ([]kernel.Project, error)
+}, writersOf func(context.Context, kernel.Project) ([]string, error), ns string, now func() time.Time) func(context.Context) (string, map[string][]string, error) {
 	type listed struct {
 		users []string
 		at    time.Time
@@ -1179,7 +1180,7 @@ func workerOptions(scrub *redact.Scrubber, extra ...interceptor.WorkerIntercepto
 // the roll stays the factory's own repository's engine and writes none of
 // it.
 func newChainPoller(forgejo *factoryd.Forgejo, store *factoryd.PGStore, current func() policy.Version, workflows factoryd.BoundedWorkflows,
-	timeline *factoryd.Timeline, own factoryd.Repo, end func(ctx context.Context, taskID string, run int64) error) *factoryd.ChainPoller {
+	timeline *factoryd.Timeline, own kernel.Repo, end func(ctx context.Context, taskID string, run int64) error) *factoryd.ChainPoller {
 	return &factoryd.ChainPoller{Forgejo: forgejo, Store: store, Projects: store, Policy: current,
 		Workflows: workflows, Timeline: timeline, Own: own, End: end, Now: time.Now, Poll: 15 * time.Second}
 }

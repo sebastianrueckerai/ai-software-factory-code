@@ -13,6 +13,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -97,7 +98,7 @@ func eventsMissed(t *testing.T, r *rig, closer string) (pr, issue int64) {
 	if closer == "" {
 		r.fj.Edit(func() { r.fj.Issue(codeRepo, issue).State = "closed" })
 	}
-	eventsCard(t, r, factoryd.Task{ID: "t1", Status: "in-review", IssueNumber: issue, PRNumber: pr})
+	eventsCard(t, r, kernel.Task{ID: "t1", Status: "in-review", IssueNumber: issue, PRNumber: pr})
 	return pr, issue
 }
 
@@ -206,7 +207,7 @@ func TestTheHealPassResignalsAStrandedDecision(t *testing.T) {
 func TestTheHealPassKeepsADecisionOnItsOwnPullRequest(t *testing.T) {
 	r := newRig(t, "events")
 	pr := eventsPull(t, r, "factory/t1")
-	eventsCard(t, r, factoryd.Task{ID: "t1", Status: "in-review", PRNumber: pr})
+	eventsCard(t, r, kernel.Task{ID: "t1", Status: "in-review", PRNumber: pr})
 	for _, e := range []factoryd.IntakeEvent{
 		{TaskID: "t1", Kind: "pull_request_closed", Author: writer, CommentID: pr + 100, Trusted: true, Signalled: true},
 		{TaskID: "t1", Kind: "pull_request_closed", Author: writer, CommentID: pr + 99, Trusted: true},
@@ -230,7 +231,7 @@ func TestTheHealPassTrustsTheIssueCloser(t *testing.T) {
 		want   bool
 	}{{reader, false}, {writer, true}, {r.fj.BotUser, true}} {
 		agent, human := "t-agent-"+tc.closer, "t-human-"+tc.closer
-		for _, k := range []factoryd.Task{{ID: agent, Status: "in-review"}, {ID: human, Kind: "human", Status: "waiting-human"}} {
+		for _, k := range []kernel.Task{{ID: agent, Status: "in-review"}, {ID: human, Kind: "human", Status: "waiting-human"}} {
 			k.IssueNumber = eventsIssue(r)
 			eventsCard(t, r, k)
 			eventsFactoryClosed(t, r, k.ID, k.IssueNumber, "")
@@ -252,7 +253,7 @@ func TestTheHealPassReadsCommentsPastAnUnknownCloser(t *testing.T) {
 	issue := eventsIssue(r)
 	eventsSay(r, issue, 80, writer, "answer: do X", eventsAt(10, 1))
 	eventsClosedSilently(r, issue)
-	eventsCard(t, r, factoryd.Task{ID: "t1", Status: "waiting-human", IssueNumber: issue})
+	eventsCard(t, r, kernel.Task{ID: "t1", Status: "waiting-human", IssueNumber: issue})
 	if err := r.in.Resync(context.Background(), eventsTask(t, r, "t1")); err == nil || !strings.Contains(err.Error(), "closed with no close event on its timeline") {
 		t.Fatalf("Resync %v, want the issue's missing closer", err)
 	}
@@ -293,7 +294,7 @@ func TestTheHealPassSkipsCommentsOlderThanAnIdlessEvent(t *testing.T) {
 func TestTheHealPassRecordsAnUntrustedCloseOnce(t *testing.T) {
 	r := newRig(t, "events")
 	issue := eventsIssue(r)
-	eventsCard(t, r, factoryd.Task{ID: "t1", Status: "running", IssueNumber: issue})
+	eventsCard(t, r, kernel.Task{ID: "t1", Status: "running", IssueNumber: issue})
 	first := forgetest.Event{Type: "close", User: "mallory", CreatedAt: eventsAt(8, 0)}
 	eventsTimeline(r, issue, first)
 	pass := func(step string, wantReads, wantNotes int) {
@@ -353,7 +354,7 @@ func TestAClaimedEventIsSignalledOnce(t *testing.T) {
 	r := newRig(t, "events")
 	ctx := context.Background()
 	issue := eventsIssue(r)
-	eventsCard(t, r, factoryd.Task{ID: "t1", Status: "waiting-human", IssueNumber: issue})
+	eventsCard(t, r, kernel.Task{ID: "t1", Status: "waiting-human", IssueNumber: issue})
 	eventsRecord(t, r, factoryd.IntakeEvent{TaskID: "t1", Kind: "issue_comment", Author: writer, Body: "do X", CommentID: 80, Trusted: true})
 	flaky := &eventsFlaky{workflows: r.wf, down: true}
 	r.in.Workflows = flaky
@@ -409,7 +410,7 @@ func TestTheHealPassTakesInTheIssuesTheWebhooksMissed(t *testing.T) {
 	taken := issue("outsider", "A wish a writer took", "", "improvement")
 	r.fj.Label(codeRepo, taken, writer, "agent", true)
 	unvouched := issue("outsider", "A wish labelled by no writer", "", "improvement", "agent")
-	eventsCard(t, r, factoryd.Task{ID: "t-linked", Status: "in-review", IssueNumber: linked})
+	eventsCard(t, r, kernel.Task{ID: "t-linked", Status: "in-review", IssueNumber: linked})
 	for range 2 {
 		if err := r.in.ResyncIssues(ctx); err != nil {
 			t.Fatalf("ResyncIssues: %v", err)
@@ -424,7 +425,7 @@ func TestTheHealPassTakesInTheIssuesTheWebhooksMissed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	byIssue := map[int64]factoryd.Task{}
+	byIssue := map[int64]kernel.Task{}
 	for rows.Next() {
 		var n int64
 		if err := rows.Scan(&n); err != nil {
@@ -505,7 +506,7 @@ func TestTheHealPassFinishesTheFactorysUnconfirmedCloses(t *testing.T) {
 		}
 		issues[tc.name] = n
 		id := "t-" + tc.name
-		eventsCard(t, r, factoryd.Task{ID: id, Status: "failed", IssueNumber: n, Repository: cmp.Or(tc.repo, codeRepo)})
+		eventsCard(t, r, kernel.Task{ID: id, Status: "failed", IssueNumber: n, Repository: cmp.Or(tc.repo, codeRepo)})
 		if tc.commented {
 			eventsSay(r, n, 7000+n, r.fj.BotUser, body, eventsAt(9, 0))
 		}

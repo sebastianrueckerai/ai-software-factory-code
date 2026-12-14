@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -20,7 +21,7 @@ func TestTheCheckinStopsNameTheirCauseOnTheTrip(t *testing.T) {
 	})
 	w.repo()
 	issue := w.fj.AddIssue(demoRepo, "sebastian", "the check-in failed", "work")
-	w.task("t-check", "waiting-agent", func(c *factoryd.Task) { c.IssueNumber = issue.Number; c.BudgetEUR = 5 })
+	w.task("t-check", "waiting-agent", func(c *kernel.Task) { c.IssueNumber = issue.Number; c.BudgetEUR = 5 })
 	cases := []struct {
 		kind   factoryd.CaseKind
 		reason string
@@ -52,7 +53,7 @@ func TestTheCheckinFacesMatchWhatAReplyDoes(t *testing.T) {
 	w := newWorld(t)
 	w.repo()
 	issue := w.fj.AddIssue(demoRepo, "sebastian", "the check-in failed", "work")
-	w.task("t-face", "waiting-agent", func(c *factoryd.Task) { c.IssueNumber = issue.Number })
+	w.task("t-face", "waiting-agent", func(c *kernel.Task) { c.IssueNumber = issue.Number })
 	spent := factoryd.Case{Kind: factoryd.CaseCheckinFailed, Facts: map[string]any{"attempts": 1, "session_cap": 3, "agent_time_s": 1800, "agent_time_cap_s": 1800, "session_least_s": 300}}
 	if said := factoryd.TripNext(spent); !strings.Contains(said, "A reply alone starts no attempt") ||
 		!strings.Contains(said, "asks the agent-time cap next") {

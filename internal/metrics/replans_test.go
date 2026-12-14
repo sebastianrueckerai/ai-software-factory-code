@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 var wantReplansByOrigin = []factoryd.NamedCount{{Name: "cut", Count: 3}, {Name: "person", Count: 3}, {Name: "round", Count: 1}, {Name: "unknown", Count: 1}}
@@ -115,7 +116,7 @@ func TestLaterEvidenceRewritesNoEarlierOriginAnswer(t *testing.T) {
 	// op-early-person's revision seen again on day 12 naming another origin, a canonical row there, and another repository's row on op-unknown
 	dRawReplan(t, s, "op-early-person", "sf/dc-origin", 441, map[string]any{"revision": 2, "origin": factoryd.ReplanCut}, dDay(12))
 	dFiling(t, s, "op-early-person", "sf/dc-origin", 2, factoryd.ReplanRound, 0, "", map[string]any{"round": 9, "cards": []int64{}}, dDay(12))
-	if id := dRecord(t, s, factoryd.Event{Repository: "sf/other-origin", TaskID: "op-unknown", IssueNumber: 438,
+	if id := dRecord(t, s, kernel.Event{Repository: "sf/other-origin", TaskID: "op-unknown", IssueNumber: 438,
 		Kind: factoryd.EventPlanReplanned, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd,
 		Detail:      map[string]any{"revision": 2, "origin": factoryd.ReplanPerson},
 		IdentityKey: factoryd.IdentityKey(factoryd.EventPlanReplanned, "op-unknown", "2")}, dDay(13)); id == 0 {

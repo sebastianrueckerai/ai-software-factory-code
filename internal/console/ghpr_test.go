@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // An export in mode pull_requests adds no push mirror, stores its mode and shows it on the
@@ -97,7 +98,7 @@ func TestChatGithubSync(t *testing.T) {
 	_, done, _ := chatPost(t, r, ck, s, demo+"/proposals/"+tokens[0], nil)
 	started := "Sync from GitHub of demo-app started: its result arrives as an event and on the projects page's export row."
 	equal(t, "Do it", done[1:], []string{`applied {"result":"` + started + `","tool":"github_sync"}`, `done {}`})
-	for deadline := time.Now().Add(5 * time.Second); !slices.ContainsFunc(r.events.all()[before:], func(e factoryd.Event) bool {
+	for deadline := time.Now().Add(5 * time.Second); !slices.ContainsFunc(r.events.all()[before:], func(e kernel.Event) bool {
 		return e.Kind == factoryd.EventGithubSynced
 	}) && time.Now().Before(deadline); {
 		time.Sleep(10 * time.Millisecond)
@@ -109,9 +110,9 @@ func TestChatGithubSync(t *testing.T) {
 // the chat's card read, or why it has none.
 func TestCardGitHubPullRequest(t *testing.T) {
 	r, _, g := newChatRig(t)
-	r.tasks.set("", factoryd.Task{ID: "t-x", Kind: "agent", Status: "done", Repository: "sf/code", IssueNumber: 99, PRNumber: 7,
+	r.tasks.set("", kernel.Task{ID: "t-x", Kind: "agent", Status: "done", Repository: "sf/code", IssueNumber: 99, PRNumber: 7,
 		GitHubPR: 12, GitHubPRURL: "https://github.com/acme/app/pull/12", GitHubPRState: "merged"},
-		factoryd.Task{ID: "t-y", Kind: "agent", Status: "done", Repository: "sf/code", IssueNumber: 98, PRNumber: 6,
+		kernel.Task{ID: "t-y", Kind: "agent", Status: "done", Repository: "sf/code", IssueNumber: 98, PRNumber: 6,
 			GitHubPRState: "failed: GitHub refused the pull request: GitHub answered 422 Validation Failed"})
 	ck, _ := r.loggedIn(t)
 	for id, want := range map[string]string{

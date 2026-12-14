@@ -10,7 +10,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -155,7 +155,7 @@ func (c *Console) policy(w http.ResponseWriter, r *http.Request) {
 	for _, name := range slices.Sorted(maps.Keys(v.Projects)) {
 		pc := v.Projects[name]
 		projects = append(projects, project{name, pc,
-			c.ProjectPool(r.Context(), v, factoryd.Project{Name: name, Repository: pc.Repository}, now)})
+			c.ProjectPool(r.Context(), v, kernel.Project{Name: name, Repository: pc.Repository}, now)})
 	}
 	s := current(r)
 	c.render(w, "policy.html", map[string]any{"User": s.user, "CSRF": s.csrf, "Factory": true, "Version": v, "Projects": projects,

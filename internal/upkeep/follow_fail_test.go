@@ -8,11 +8,13 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 // followFailed is a rig whose first move failed its checks: its pull request
 // is closed and the failure card stands.
-func followFailed(t *testing.T) (*followRig, factoryd.FollowMoveInput, factoryd.Task) {
+func followFailed(t *testing.T) (*followRig, factoryd.FollowMoveInput, kernel.Task) {
 	t.Helper()
 	r, in := followOpened(t, followBehind())
 	r.report(in.Head, followStatus{followCheck, "failure", ""})
@@ -30,13 +32,13 @@ func TestAMergedMoveWhoseJudgmentFailsIsRevertedAndOneCardTellsIt(t *testing.T) 
 	r.report(in.Head, followStatus{followCheck, "success", ""})
 	followMove(t, r, in)
 	move, back := r.pull(1), r.pull(2)
-	if want := "factory/follow-return-" + factoryd.ShortSHA(move.MergeCommit); back.Head != want || !back.Merged {
+	if want := "factory/follow-return-" + textutil.ShortSHA(move.MergeCommit); back.Head != want || !back.Merged {
 		t.Fatalf("the return = %+v, want its pull request %s merged", back, want)
 	}
 	if got := r.fj.Issue(followRepo, 2).Title; got != "Return the follow routine's move of part litellm" {
 		t.Fatalf("title = %q", got)
 	}
-	m := factoryd.ShortSHA(move.MergeCommit)
+	m := textutil.ShortSHA(move.MergeCommit)
 	_, text, _ := r.failureCard()
 	followWant(t, text,
 		"The follow move of part litellm failed. Try it again?",
@@ -59,7 +61,7 @@ func TestAReturnWhoseFluxStatusIsRedSaysSoOnTheCard(t *testing.T) {
 	r.statuses(followFluxRed, []followStatus{{"flux/flux-system", "error", "still not ready"}, {"flux/platform", "success", ""}})
 	r.report(in.Head, followStatus{followCheck, "success", ""})
 	followMove(t, r, in)
-	back := factoryd.ShortSHA(r.pull(2).MergeCommit)
+	back := textutil.ShortSHA(r.pull(2).MergeCommit)
 	_, text, _ := r.failureCard()
 	followWant(t, text, "The factory could not return the move: the revert merged as "+back+", and the chain is red on the merge commit "+back+": required context flux/flux-system: error (still not ready). Pull request #2, the revert, stands. The cluster may still run the new versions: look at it first.")
 }
@@ -80,7 +82,7 @@ func TestARevertThatConflictsWithMainIsNoReturnAndTheCardSaysSo(t *testing.T) {
 	r, _ := followConflictingMove(t)
 	move := r.pull(1)
 	_, text, _ := r.failureCard()
-	followWant(t, text, "The factory could not return the move: the revert of "+factoryd.ShortSHA(move.MergeCommit)+" conflicts with main, which moved on since the merge. The cluster may still run the new versions: look at it first.")
+	followWant(t, text, "The factory could not return the move: the revert of "+textutil.ShortSHA(move.MergeCommit)+" conflicts with main, which moved on since the merge. The cluster may still run the new versions: look at it first.")
 	if _, err := r.f.PullRequestState(context.Background(), "sf", followProject, 2); err == nil {
 		t.Fatal("a conflicting revert opened a pull request")
 	}
@@ -103,7 +105,7 @@ func TestAMoveWhoseMergeIsRevertedAndRedOnItsPushCheckNamesTheRunAndTheCheck(t *
 	if back := r.pull(2); !back.Merged {
 		t.Fatalf("the return = %+v, want its pull request merged", back)
 	}
-	m := factoryd.ShortSHA(r.pull(1).MergeCommit)
+	m := textutil.ShortSHA(r.pull(1).MergeCommit)
 	_, text, _ := r.failureCard()
 	followWant(t, text,
 		"The move failed: the chain is red on the merge commit "+m+": CI run 12 failure (https://git.example/sf/ai-software-factory-infra/actions/runs/12); check “"+followPush+"” failure (the store's copy of a line or a bootstrap line by its digest)",
@@ -118,7 +120,7 @@ func TestAMoveWhoseJudgmentDidNotRunSaysTheFactoryDidNotReturnIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, text, _ := r.failureCard()
-	followWant(t, text, "The move merged as "+factoryd.ShortSHA(merge)+", and the factory did not return it: the judgment itself did not run. Look at the cluster, and revert the merge by hand if it needs it.")
+	followWant(t, text, "The move merged as "+textutil.ShortSHA(merge)+", and the factory did not return it: the judgment itself did not run. Look at the cluster, and revert the merge by hand if it needs it.")
 }
 
 func TestWhileTheFailureCardIsOpenARunDoesNothingAndASecondFailureFilesNoSecondCard(t *testing.T) {

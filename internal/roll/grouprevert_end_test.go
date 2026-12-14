@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -45,7 +46,7 @@ func newEndRigOn(t *testing.T, wrap func(*factoryd.PGStore) factoryd.Store) *end
 		t.Fatal(err)
 	}
 	g.step("replan", map[string]any{"origin": factoryd.ReplanPerson, "by": "sebastian", "comment": "the api is wrong", "revision": 1, "off_main": true})
-	w1 := factoryd.Task{ID: "w1", Kind: "agent", Track: policy.TrackDirect, Source: "webhook", Repository: grRepo, IssueNumber: 30, PRNumber: 75, Status: "queued", RiskClass: "standard", BudgetEUR: 1, Objective: "o"}
+	w1 := kernel.Task{ID: "w1", Kind: "agent", Track: policy.TrackDirect, Source: "webhook", Repository: grRepo, IssueNumber: 30, PRNumber: 75, Status: "queued", RiskClass: "standard", BudgetEUR: 1, Objective: "o"}
 	if err := g.s.CreateTask(ctx, w1); err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +222,7 @@ func (e *endRig) agedBy(d time.Duration) {
 func TestARevertsEndWakesTheHeldCards(t *testing.T) {
 	e := newEndRig(t)
 	e.land()
-	if err := e.s.CreateTask(t.Context(), factoryd.Task{ID: "held", Kind: "agent", Track: policy.TrackDirect, Repository: grRepo, Status: "queued", RiskClass: "standard", BudgetEUR: 1, Objective: "o"}); err != nil {
+	if err := e.s.CreateTask(t.Context(), kernel.Task{ID: "held", Kind: "agent", Track: policy.TrackDirect, Repository: grRepo, Status: "queued", RiskClass: "standard", BudgetEUR: 1, Objective: "o"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.s.DB().Exec(`UPDATE tasks SET status = 'in-review', gate = $1 WHERE id = 'held'`, factoryd.GateMergeQueue); err != nil {
@@ -292,7 +293,7 @@ func TestTheMinutePassHealsALostHookOfAMergedRevert(t *testing.T) {
 	if ok, err := e.s.PauseQueueForRevert(t.Context(), running); err != nil || !ok {
 		t.Fatalf("PauseQueueForRevert = %t, %v", ok, err)
 	}
-	if err := e.s.CreateTask(t.Context(), factoryd.Task{ID: "t-q", Kind: "agent", Track: policy.TrackDirect, Source: factoryd.SourceGroupRevert, Repository: "sf/other", IssueNumber: 5, Status: "queued", RiskClass: "standard", BudgetEUR: 1, Objective: "o"}); err != nil {
+	if err := e.s.CreateTask(t.Context(), kernel.Task{ID: "t-q", Kind: "agent", Track: policy.TrackDirect, Source: factoryd.SourceGroupRevert, Repository: "sf/other", IssueNumber: 5, Status: "queued", RiskClass: "standard", BudgetEUR: 1, Objective: "o"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.s.DB().Exec(`UPDATE tasks SET status = 'running' WHERE id = 't-q'`); err != nil {
@@ -406,8 +407,8 @@ func TestTheMinutePassFilesALostRevertCardAgain(t *testing.T) {
 
 // A group revert's agent card runs outside the work bound and offers no replan.
 func TestAGroupRevertsCardIsUnboundAndNotReplanned(t *testing.T) {
-	c := factoryd.Task{Kind: "agent", Track: policy.TrackDirect, Source: factoryd.SourceGroupRevert, Status: "running"}
-	if !c.Unbound() {
+	c := kernel.Task{Kind: "agent", Track: policy.TrackDirect, Source: factoryd.SourceGroupRevert, Status: "running"}
+	if !factoryd.IsUnbound(c) {
 		t.Error("the group revert's card is in the work bound")
 	}
 	if factoryd.MayReplan(c, true) {

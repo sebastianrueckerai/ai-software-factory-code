@@ -16,6 +16,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // eventLimitDefault is the project feed's page size when the query names
@@ -27,7 +28,7 @@ const (
 
 // reads reports whether member s reads project p: they write it, or
 // Forgejo shows them its repository.
-func (c *Console) reads(ctx context.Context, s *session, p factoryd.Project) (bool, error) {
+func (c *Console) reads(ctx context.Context, s *session, p kernel.Project) (bool, error) {
 	if s.user == "" {
 		return false, nil
 	}
@@ -48,12 +49,12 @@ func (c *Console) reads(ctx context.Context, s *session, p factoryd.Project) (bo
 // effect is never undone by its own event row, and the human already has
 // their answer.
 func (c *Console) act(r *http.Request, repository, taskID string, issueNumber int64, kind string, detail map[string]any) {
-	c.event(r.Context(), factoryd.Event{Repository: repository, TaskID: taskID, IssueNumber: issueNumber,
+	c.event(r.Context(), kernel.Event{Repository: repository, TaskID: taskID, IssueNumber: issueNumber,
 		Kind: kind, Actor: current(r).user, Via: factoryd.ViaButton, Detail: detail})
 }
 
 // event writes e.
-func (c *Console) event(ctx context.Context, e factoryd.Event) {
+func (c *Console) event(ctx context.Context, e kernel.Event) {
 	if _, err := c.cfg.Events.Record(ctx, e); err != nil {
 		log.Printf("console: event %s of %s: %v", e.Kind, e.Repository, err)
 	}
@@ -83,23 +84,23 @@ type eventJSON struct {
 
 // projectOf is the project of that name among the configuration's; false
 // when no project has it.
-func (c *Console) projectOf(ctx context.Context, name string) (factoryd.Project, bool, error) {
-	return c.projectWhere(ctx, func(p factoryd.Project) bool { return p.Name == name })
+func (c *Console) projectOf(ctx context.Context, name string) (kernel.Project, bool, error) {
+	return c.projectWhere(ctx, func(p kernel.Project) bool { return p.Name == name })
 }
 
 // projectAt is the project of repository.
-func (c *Console) projectAt(ctx context.Context, repository string) (factoryd.Project, bool, error) {
-	return c.projectWhere(ctx, func(p factoryd.Project) bool { return p.Repository == repository })
+func (c *Console) projectAt(ctx context.Context, repository string) (kernel.Project, bool, error) {
+	return c.projectWhere(ctx, func(p kernel.Project) bool { return p.Repository == repository })
 }
 
-func (c *Console) projectWhere(ctx context.Context, match func(factoryd.Project) bool) (factoryd.Project, bool, error) {
+func (c *Console) projectWhere(ctx context.Context, match func(kernel.Project) bool) (kernel.Project, bool, error) {
 	ps, err := c.cfg.Projects.Projects(ctx)
 	if err != nil {
-		return factoryd.Project{}, false, err
+		return kernel.Project{}, false, err
 	}
 	i := slices.IndexFunc(ps, match)
 	if i < 0 {
-		return factoryd.Project{}, false, nil
+		return kernel.Project{}, false, nil
 	}
 	return ps[i], true, nil
 }
@@ -124,7 +125,7 @@ func (c *Console) projectRepository(r *http.Request, name string) string {
 // pathProject is the project the path names; false once the refusal is
 // written. The route's access-table rule judges who may act on it; this
 // only resolves the path.
-func (c *Console) pathProject(w http.ResponseWriter, r *http.Request) (factoryd.Project, bool) {
+func (c *Console) pathProject(w http.ResponseWriter, r *http.Request) (kernel.Project, bool) {
 	p, ok, err := c.projectOf(r.Context(), r.PathValue("name"))
 	switch {
 	case err != nil:
@@ -140,7 +141,7 @@ func (c *Console) pathProject(w http.ResponseWriter, r *http.Request) (factoryd.
 
 // feedRow is e as the feed and the stream answer it: a missing detail is
 // {}, a session's step what the Session tab reads of it (liveStep).
-func feedRow(e factoryd.Event) eventJSON {
+func feedRow(e kernel.Event) eventJSON {
 	detail := e.Detail
 	if detail == nil {
 		detail = map[string]any{}
@@ -263,7 +264,7 @@ func (c *Console) counters(d boardData) string {
 // follows reports whether the request's member sees project p's board,
 // which its stream follows, and whether they write it: they write it,
 // write the factory's own code, or read its repository (boardOf's rule).
-func (c *Console) follows(r *http.Request, p factoryd.Project) (sees, writes bool, err error) {
+func (c *Console) follows(r *http.Request, p kernel.Project) (sees, writes bool, err error) {
 	s := current(r)
 	if writes, err = c.writesRepo(r.Context(), s.user, p.Repository); err != nil || writes {
 		return writes, writes, err
@@ -305,7 +306,7 @@ var (
 // EventSource for good, while an outage cannot hold connects open
 // either; a refusal is never retried, and the answer is whatever the
 // last ask said.
-func (c *Console) sight(r *http.Request, p factoryd.Project) (sees, writes bool, err error) {
+func (c *Console) sight(r *http.Request, p kernel.Project) (sees, writes bool, err error) {
 	deadline := time.Now().Add(sightWait)
 	for {
 		sees, writes, err = c.follows(r, p)
@@ -364,12 +365,12 @@ func (c *Console) projectEventsStream(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "you read no project "+p.Name, http.StatusForbidden)
 		return
 	}
-	ch := make(chan factoryd.Event, streamBuffer)
+	ch := make(chan kernel.Event, streamBuffer)
 	cancel := c.cfg.Bus.Subscribe(p.Repository, ch)
 	defer cancel()
 	// each write may take two heartbeats, so a stalled client is cut off
 	write := sseWriter(w, 2*heartbeat)
-	send := func(e factoryd.Event) error {
+	send := func(e kernel.Event) error {
 		b, err := json.Marshal(feedRow(e))
 		if err != nil {
 			return err

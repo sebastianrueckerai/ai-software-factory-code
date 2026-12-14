@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // staleWorld answers the sweep's reads from rows a test set.
@@ -19,21 +20,21 @@ type staleWorld struct {
 	calls []string        // the signals the sweep pressed
 }
 
-func (w *staleWorld) ListTasksByStatus(_ context.Context, status string) ([]factoryd.Task, error) {
-	var out []factoryd.Task
+func (w *staleWorld) ListTasksByStatus(_ context.Context, status string) ([]kernel.Task, error) {
+	var out []kernel.Task
 	for id, st := range w.tasks {
 		if st == status {
-			out = append(out, factoryd.Task{ID: id, Status: st})
+			out = append(out, kernel.Task{ID: id, Status: st})
 		}
 	}
 	return out, nil
 }
 
-func (w *staleWorld) NewestTaskEvents(_ context.Context, tasks []string) (map[string]factoryd.Event, error) {
-	out := map[string]factoryd.Event{}
+func (w *staleWorld) NewestTaskEvents(_ context.Context, tasks []string) (map[string]kernel.Event, error) {
+	out := map[string]kernel.Event{}
 	for _, id := range tasks {
 		if e, ok := w.events[id]; ok {
-			out[id] = factoryd.Event{Kind: e.kind, At: e.at}
+			out[id] = kernel.Event{Kind: e.kind, At: e.at}
 		}
 	}
 	return out, nil

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
@@ -30,7 +31,7 @@ func TestTheBoardReadsAChainCoverageAndTheForgesRunNumbers(t *testing.T) {
 	ctx := context.Background()
 	s := boardReadsStore(t)
 	const repo = "sf/chain"
-	for _, tk := range []factoryd.Task{
+	for _, tk := range []kernel.Task{
 		{ID: "c-hold", Status: "done", PRNumber: 7},
 		{ID: "c-era", Status: "done", PRNumber: 8},
 		{ID: "c-nopr", Status: "done"},
@@ -114,7 +115,7 @@ func TestAMergedCardReadsTheIssueOfTheNewestRollThatCarriesIt(t *testing.T) {
 		{"m-a", "merged", 7, "", 0}, {"m-b", "merged", 8, "", 0},
 		{"roll-old", "done", 0, factoryd.SourceRoll, 1100}, {"roll-new", "running", 0, factoryd.SourceRoll, 1162},
 	} {
-		if err := s.CreateTask(ctx, factoryd.Task{ID: c.id, Status: c.status, PRNumber: c.pr, Source: c.source, IssueNumber: c.issue, BudgetEUR: 1, Repository: repo, Kind: "agent", Objective: "x", Track: "direct"}); err != nil {
+		if err := s.CreateTask(ctx, kernel.Task{ID: c.id, Status: c.status, PRNumber: c.pr, Source: c.source, IssueNumber: c.issue, BudgetEUR: 1, Repository: repo, Kind: "agent", Objective: "x", Track: "direct"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -174,7 +175,7 @@ func TestTheBoardsReadsPutHelpersOnTheirParentAndNetTheHolds(t *testing.T) {
 		{"h-size", "done", factoryd.SourceSizing, "h-card", 110 * time.Minute, 0},
 		{"h-screen", "waiting-human", factoryd.SourceScreening, "h-card", 100 * time.Minute, 0},
 	} {
-		tk := factoryd.Task{ID: c.id, Status: c.status, BudgetEUR: 5, SpentEUR: c.spent, Repository: repo, Kind: "agent", Objective: "x", Track: policy.TrackDirect, Source: c.source, Parent: c.parent}
+		tk := kernel.Task{ID: c.id, Status: c.status, BudgetEUR: 5, SpentEUR: c.spent, Repository: repo, Kind: "agent", Objective: "x", Track: policy.TrackDirect, Source: c.source, Parent: c.parent}
 		if err := s.CreateTask(ctx, tk); err != nil {
 			t.Fatal(err)
 		}
@@ -212,10 +213,10 @@ func TestAClosedAskNamesTheFactorysNewestClose(t *testing.T) {
 	s := boardReadsStore(t)
 	at := time.Date(2026, 11, 24, 7, 30, 32, 0, time.UTC)
 	reason := "the month cap's count was reset at 07:30 UTC by sebastian"
-	moments := factoryd.Moments{{At: at, Layout: factoryd.LayoutClock}}
+	moments := kernel.Moments{{At: at, Layout: kernel.LayoutClock}}
 	row := func(task, kind, actor string, detail map[string]any) {
 		t.Helper()
-		if _, err := s.Record(ctx, factoryd.Event{Repository: "sf/asks", TaskID: task, Kind: kind, Actor: actor, Via: factoryd.ViaFactoryd, Detail: detail}); err != nil {
+		if _, err := s.Record(ctx, kernel.Event{Repository: "sf/asks", TaskID: task, Kind: kind, Actor: actor, Via: factoryd.ViaFactoryd, Detail: detail}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -248,7 +249,7 @@ func TestAClosedAskNamesTheFactorysNewestClose(t *testing.T) {
 	}
 	for id, statuses := range map[string]int{"a-a": 1, "a-b": 2} {
 		c := got[id]
-		if c.Reason != reason || c.Statuses != statuses || len(c.Moments) != 1 || !c.Moments[0].At.Equal(at) || c.Moments[0].Layout != factoryd.LayoutClock || c.At.IsZero() {
+		if c.Reason != reason || c.Statuses != statuses || len(c.Moments) != 1 || !c.Moments[0].At.Equal(at) || c.Moments[0].Layout != kernel.LayoutClock || c.At.IsZero() {
 			t.Errorf("ClosedAsks[%s] = %+v, want the reason, its moment and %d statuses", id, c, statuses)
 		}
 	}

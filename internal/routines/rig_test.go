@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -346,7 +347,7 @@ func (w *world) runs(project, routine string) []factoryd.RoutineRun {
 }
 
 // oneCard is the store's one task.
-func (w *world) oneCard() factoryd.Task {
+func (w *world) oneCard() kernel.Task {
 	w.t.Helper()
 	var n int
 	var id string

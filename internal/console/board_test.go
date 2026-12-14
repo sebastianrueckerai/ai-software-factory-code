@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // A step's time reads as the gates table's start: to the second, in
@@ -145,9 +146,9 @@ func TestBoardNamesTheCardAheadInTheMergeQueue(t *testing.T) {
 	ck, _ := r.loggedIn(t)
 	old := time.Now().Add(-4 * time.Hour)
 	r.tasks.set("",
-		factoryd.Task{ID: "t-behind", Kind: "agent", Status: "in-review", Gate: factoryd.GateMergeQueue, Repository: "sf/code", Objective: "behind", CreatedAt: old},
-		factoryd.Task{ID: "t-held", Kind: "agent", Status: "in-review", Gate: factoryd.GateMergeQueue, Repository: "sf/code", Objective: "held", CreatedAt: old},
-		factoryd.Task{ID: "t-front", Kind: "agent", Status: "in-review", Gate: factoryd.GateMergeQueue, Repository: "sf/code", Objective: "front", CreatedAt: old})
+		kernel.Task{ID: "t-behind", Kind: "agent", Status: "in-review", Gate: factoryd.GateMergeQueue, Repository: "sf/code", Objective: "behind", CreatedAt: old},
+		kernel.Task{ID: "t-held", Kind: "agent", Status: "in-review", Gate: factoryd.GateMergeQueue, Repository: "sf/code", Objective: "held", CreatedAt: old},
+		kernel.Task{ID: "t-front", Kind: "agent", Status: "in-review", Gate: factoryd.GateMergeQueue, Repository: "sf/code", Objective: "front", CreatedAt: old})
 	for i := range r.tasks.tasks {
 		switch r.tasks.tasks[i].ID {
 		case "t-behind":
@@ -156,7 +157,7 @@ func TestBoardNamesTheCardAheadInTheMergeQueue(t *testing.T) {
 			r.tasks.tasks[i].HeldFor = 1939
 		}
 	}
-	for id, e := range map[string]factoryd.Event{
+	for id, e := range map[string]kernel.Event{
 		"t-behind": {Kind: factoryd.EventTaskStatus, Detail: map[string]any{"status": "in-review", "gate": factoryd.GateMergeQueue}},
 		"t-front":  {Kind: factoryd.EventTaskStatus, Detail: map[string]any{"status": "in-review", "gate": factoryd.GateMergeQueue}},
 		"t-held":   {Kind: factoryd.EventCardRetried},
