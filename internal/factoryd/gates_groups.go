@@ -246,11 +246,12 @@ func (s *gatesStore) PlansBetweenRounds(ctx context.Context) ([]string, error) {
 }
 
 // UnnamedOpenPlans are the open plans — plan-track tasks without a
-// plan_closed event — that hold no name yet, oldest first: the naming
-// pass's queue.
+// plan_closed event whose card did not fail or close — that hold no name
+// yet, oldest first: the naming pass's queue. A done plan stays: the
+// gateway serves a done card's review.
 func (s *gatesStore) UnnamedOpenPlans(ctx context.Context) ([]Task, error) {
 	candidates, err := s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks
-		WHERE track = 'plan' AND COALESCE(plan_name, '') = ''
+		WHERE track = 'plan' AND COALESCE(plan_name, '') = '' AND status NOT IN ('failed', 'closed')
 		ORDER BY created_at, issue_number, id`)
 	if err != nil {
 		return nil, err

@@ -112,7 +112,7 @@ session in what it reads (a face, a brief, a receipt, the timeline).
 | DecideTrack | the track step sends a plan card to the plan loop once and keeps a card that carries a pull request direct; an answer that is no track keeps the card direct and asks for the repair; no answer starts no session | 1 | trackstep_test.go |
 | GateCompanion | reads the pins live and records the read's cause; companion pins hold and release the merge | 1 | gatecompanion_test.go, mergegate_test.go |
 | ThinIssue | the thin-issue check asks the card's author once when the issue is thin, records the check once and first, and answers from the record without a second call; a reproducible issue runs as filed, and a check whose answer is no yes or no files the step's repair card | 6 | thinissue_test.go |
-| Namer | a filed open plan is named once per sweep; a name another open plan holds is refused and the retry lists it, a closed plan's name is free again; a cut to a taken name leaves no name and files a repair card; no rung makes a name leaves the plan unnamed; a second missed plan is named once on the standing repair card | 1 | plannames_test.go |
+| Namer | a filed open plan is named once per sweep, and a plan whose card failed or closed costs no call; a name another open plan holds is refused and the retry lists it, a closed plan's name is free again; a cut to a taken name leaves no name and files a repair card; no rung makes a name leaves the plan unnamed; a second missed plan is named once on the standing repair card | 1 | plannames_test.go |
 | GateEvidence | a verdict row's evidence reads back in its parts on the card | 6 | evidence_test.go |
 
 ## Failed reads
