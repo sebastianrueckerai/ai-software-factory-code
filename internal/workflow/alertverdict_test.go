@@ -9,14 +9,15 @@ import (
 
 // A card that ends with its pull request merged judges the SigNoz alert it
 // fixed real; one that ends because the alert's issue was closed unmerged
-// judges it noise, and a card that gave up judges it nothing.
+// judges it noise; one whose merge state is unknown, or that gave up, judges it nothing.
 func TestTheEndOfAnAlertsCardJudgesItsAlert(t *testing.T) {
 	for _, tc := range []struct{ final, reason, want string }{
 		{"done", "pull request merged", factoryd.VerdictReal},
 		{"failed", factoryd.ReasonIssueClosed + " without merge", factoryd.VerdictNoise},
+		{"failed", factoryd.ReasonIssueClosed + factoryd.ReasonMergeUnknown + ": boom", factoryd.VerdictUnjudged},
 		{"failed", "attempts exhausted", factoryd.VerdictUnjudged},
 	} {
-		t.Run(tc.want, func(t *testing.T) {
+		t.Run(tc.reason, func(t *testing.T) {
 			g := newCardWorld(t, nil)
 			if _, err := g.pg.InsertAlert(context.Background(), factoryd.Alert{Kind: factoryd.AlertSigNoz, Source: "5xx", TaskID: cardID, Fingerprint: "fp1"}); err != nil {
 				t.Fatal(err)
