@@ -27,7 +27,7 @@ func pkgConsts(t *testing.T) []pkgConst {
 	t.Helper()
 	fset := token.NewFileSet()
 	var out []pkgConst
-	for _, dir := range []string{filepath.Join("..", "factoryd"), filepath.Join("..", "policy")} {
+	for _, dir := range []string{filepath.Join("..", "factoryd"), filepath.Join("..", "policy"), filepath.Join("..", "kernel")} {
 		paths, err := filepath.Glob(filepath.Join(dir, "*.go"))
 		if err != nil {
 			t.Fatal(err)
