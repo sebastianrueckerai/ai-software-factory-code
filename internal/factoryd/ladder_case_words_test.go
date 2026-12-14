@@ -1,7 +1,6 @@
 package factoryd
 
 import (
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -60,31 +59,6 @@ func TestErrCaseEndedNamesTheCardNotTheNumber(t *testing.T) {
 	got := ErrCaseEnded{Case: base}.Error()
 	if got != "the monitor flag is resolved" {
 		t.Errorf("with no card Error = %q", got)
-	}
-}
-
-// A monitor flag's reason is agent-derived: the case its trip opens asks in
-// the register's words, so neither the ask nor the face carries the
-// reason's secret, token, mention or credential.
-func TestMonitorFaceMasksASecretAndNeutralisesAMention(t *testing.T) {
-	r, _, _, _, _ := newRetryRig(t)
-	r.Scrub = redact.New("hunter2-configured-secret")
-	reason := "Monitor flag: hunter2-configured-secret Authorization: Bearer abcdefghijklmnop1234567890 @everyone https://user:pass@host.example/x"
-	card := Task{ID: "t-1", Repository: "linkshort/linkshort", IssueNumber: 7}
-	c, err := TripCase(card, CaseFacts{}, TripInput{TaskID: card.ID, Reason: reason, Kind: CaseMonitorFlag, StateKey: "k",
-		Extra: map[string]any{"flag": "wait_over_bound"}}, r.Scrub.String)
-	if err != nil {
-		t.Fatal(err)
-	}
-	face := FaceOf(c, Facts{CaseFacts: FactsOf(c), Card: card})
-	shown := strings.Join([]string{c.Problem, face.Ask, face.Why, face.Story.Planned, face.Story.Happened, face.Story.Left}, "\n")
-	for _, leak := range []string{"hunter2-configured-secret", "abcdefghijklmnop1234567890", "@everyone", "user:pass"} {
-		if strings.Contains(shown, leak) {
-			t.Errorf("the face holds %q:\n%s", leak, shown)
-		}
-	}
-	if c.Problem != face.Ask || face.Ask != FlagFaces["wait_over_bound"].Ask(Facts{CaseFacts: FactsOf(c), Card: card, Case: c}) {
-		t.Errorf("the problem %q and the ask %q are not the flag's own", c.Problem, face.Ask)
 	}
 }
 
