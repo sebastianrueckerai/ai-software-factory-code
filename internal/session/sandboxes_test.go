@@ -2,12 +2,109 @@ package session_test
 
 import (
 	"encoding/json"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 )
+
+func sandboxLogs() string {
+	return envLine(harness.Event{Kind: harness.EventFileChange, Detail: map[string]any{"path": "README.md"}}) + "\n" +
+		resultLine(true, "pushed branch factory/t1 at c0ffee")
+}
+
+// Each session runs in its own throwaway gVisor pod: uid 1000, no
+// capabilities, a read-only root, emptyDir volumes and the quota.
+func TestASessionsPodRunsSandboxed(t *testing.T) {
+	w := newWorld(t)
+	w.task(factoryd.Task{ID: "t1", Status: "running", Objective: "add a README line",
+		Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
+	if _, err := w.run(factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"}, sandboxLogs()); err != nil {
+		t.Fatalf("RunSession: %v", err)
+	}
+	if len(w.podSpecs) != 1 {
+		t.Fatalf("%d pods, want the session's one", len(w.podSpecs))
+	}
+	spec := w.podSpecs[0]
+	if spec["runtimeClassName"] != "gvisor" || spec["restartPolicy"] != "Never" || spec["automountServiceAccountToken"] != false {
+		t.Fatalf("pod spec hardening: gvisor %v, restart %v, automount %v", spec["runtimeClassName"], spec["restartPolicy"], spec["automountServiceAccountToken"])
+	}
+	sc, _ := securityContextOf(t, spec)
+	if sc["runAsUser"] != float64(1000) || sc["runAsGroup"] != float64(1000) {
+		t.Fatalf("uid = %v/%v, want 1000/1000", sc["runAsUser"], sc["runAsGroup"])
+	}
+	caps, _ := sc["capabilities"].(map[string]any)
+	if drops, _ := caps["drop"].([]any); !slices.Equal(drops, []any{"ALL"}) || caps["add"] != nil {
+		t.Fatalf("capabilities = %v, want drop ALL and none added", caps)
+	}
+	for _, key := range []string{"runAsNonRoot", "readOnlyRootFilesystem"} {
+		if sc[key] != true {
+			t.Fatalf("%s = %v, want true", key, sc[key])
+		}
+	}
+	if sc["allowPrivilegeEscalation"] != false {
+		t.Fatalf("allowPrivilegeEscalation = %v, want false", sc["allowPrivilegeEscalation"])
+	}
+	volumes, _ := spec["volumes"].([]any)
+	data := 0
+	for _, v := range volumes {
+		kind := v.(map[string]any)
+		switch {
+		case kind["emptyDir"] != nil:
+			data++
+		case kind["persistentVolumeClaim"] != nil:
+			if !strings.HasPrefix(fmt.Sprint(kind["persistentVolumeClaim"]), "map[claimName:cache-") {
+				t.Fatalf("a claim that is no project cache: %v", kind)
+			}
+		case kind["projected"] != nil:
+			if !strings.Contains(fmt.Sprint(kind), "gateway") {
+				t.Fatalf("a projected volume that is no gateway token: %v", kind)
+			}
+		default:
+			t.Fatalf("a volume that is no emptyDir: %v", kind)
+		}
+	}
+	if data < 4 {
+		t.Fatalf("%d emptyDir volumes, want the workspace, the home, the tmp and the harness", data)
+	}
+	if !hasObject(t, w, "resourcequotas") || !hasObject(t, w, "limitranges") {
+		t.Fatal("the namespace carries no quota and no limit range")
+	}
+}
+
+// A session pod's egress is denied by default and allowed by name — every
+// allow rule names its endpoints and every resolved name is in the DNS
+// allowlist — and the metadata address is denied outright.
+func TestASessionsPodEgressIsNamedOrDenied(t *testing.T) {
+	w := newWorld(t)
+	w.task(factoryd.Task{ID: "t1", Status: "running", Objective: "add a README line",
+		Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
+	if _, err := w.run(factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"}, sandboxLogs()); err != nil {
+		t.Fatalf("RunSession: %v", err)
+	}
+	egress := ciliumRule(t, w, "egress")
+	if strings.Contains(egress, "matchPattern") || strings.Contains(egress, "0.0.0.0/0") || strings.Contains(egress, "::/0") {
+		t.Fatalf("the egress allows more than named endpoints: %s", egress)
+	}
+	for _, name := range []string{
+		`{"port":"8081","protocol":"TCP"}`, "app\":\"factory-gateway",
+		`"k8s:app.kubernetes.io/name":"forgejo"`, `"port":"3000"`,
+		`{"matchName":"registry.npmjs.org"}`, `"port":"443"`,
+		`{"matchName":"forgejo-http.forgejo.svc.cluster.local"}`,
+		`{"matchName":"athens.platform.svc.cluster.local"}`,
+	} {
+		if !strings.Contains(egress, name) {
+			t.Fatalf("the egress does not admit %s: %s", name, egress)
+		}
+	}
+	deny := ciliumDeny(t, w)
+	if !strings.Contains(deny, "169.254.169.254") {
+		t.Fatalf("the metadata address is not denied outright: %s", deny)
+	}
+}
 
 // A session's sandbox is a boundary: its namespace admits the factoryd
 // caller alone on the worker's message port, denies the node's metadata
