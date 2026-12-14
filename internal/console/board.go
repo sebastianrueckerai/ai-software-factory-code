@@ -23,6 +23,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -2970,7 +2971,7 @@ func (c *Console) userCall(s *session) func(context.Context, string, string, []b
 
 // labels lists repo's labels as member s, all pages.
 func (c *Console) labels(ctx context.Context, s *session, repo kernel.Repo) (map[string]int64, error) {
-	ls, err := factoryd.GetPages[factoryd.RepoLabel](ctx, c.userCall(s),
+	ls, err := forge.GetPages[forge.RepoLabel](ctx, c.userCall(s),
 		fmt.Sprintf("/api/v1/repos/%s/%s/labels?", url.PathEscape(repo.Owner), url.PathEscape(repo.Name)))
 	if err != nil {
 		return nil, err
@@ -3760,7 +3761,7 @@ func (c *Console) prFiles(r *http.Request, repository string, pr int64) ([]prFil
 	if err != nil {
 		return nil, false, err
 	}
-	return factoryd.GetPagesUpTo[prFile](r.Context(), c.userCall(current(r)),
+	return forge.GetPagesUpTo[prFile](r.Context(), c.userCall(current(r)),
 		fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/files?", url.PathEscape(repo.Owner), url.PathEscape(repo.Name), pr), filesPages)
 }
 

@@ -14,6 +14,7 @@ import (
 
 	pins "github.com/sebastianrueckerai/ai-software-factory-code"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/follow"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -73,7 +74,7 @@ func (r *upkeep) fileBump(ctx context.Context, p kernel.Project, rt policy.Routi
 		return BumpFiled{}, terminalError("routine %s: the update runs in the upstream pod, and this factoryd has none", rt.Name)
 	}
 	repo := p.Repo()
-	base, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, prBase)
+	base, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, kernel.MainBranch)
 	if err != nil {
 		return BumpFiled{}, fmt.Errorf("main's head: %w", err)
 	}
@@ -144,14 +145,14 @@ func (r *upkeep) fileBump(ctx context.Context, p kernel.Project, rt policy.Routi
 	if err := r.forgejo.SyncFork(ctx, fork); err != nil {
 		return BumpFiled{}, err
 	}
-	changes, err := fileChanges(ctx, r.forgejo, fork, prBase, l.want, l.gone)
+	changes, err := fileChanges(ctx, r.forgejo, fork, kernel.MainBranch, l.want, l.gone)
 	if err != nil {
 		return BumpFiled{}, err
 	}
-	if _, err := r.forgejo.CommitFiles(ctx, fork.Owner, fork.Name, prBase, branch, Attribution{Role: "routine", Task: t.ID}, title, changes); err != nil {
+	if _, err := r.forgejo.CommitFiles(ctx, fork.Owner, fork.Name, kernel.MainBranch, branch, forge.Attribution{Role: "routine", Task: t.ID}, title, changes); err != nil {
 		return BumpFiled{}, err
 	}
-	pr, err := r.forgejo.CreatePullRequest(ctx, repo.Owner, repo.Name, fork.Owner+":"+branch, prBase, title, text)
+	pr, err := r.forgejo.CreatePullRequest(ctx, repo.Owner, repo.Name, fork.Owner+":"+branch, kernel.MainBranch, title, text)
 	if err != nil {
 		return BumpFiled{}, errors.Join(err, r.forgejo.DeleteBranch(context.WithoutCancel(ctx), fork.Owner, fork.Name, branch))
 	}

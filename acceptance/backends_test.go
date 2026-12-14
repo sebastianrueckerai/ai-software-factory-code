@@ -17,6 +17,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -33,7 +34,7 @@ type stubForgejo struct {
 	num      int64
 	labels   map[int64][]string
 	comments []stubComment
-	tokens   []factoryd.TokenRef
+	tokens   []forge.TokenRef
 }
 
 // stubComment is one posted comment, the bot its author.
@@ -134,7 +135,7 @@ func (f *stubForgejo) server(t *testing.T) *httptest.Server {
 			list, _ := json.Marshal(f.tokens)
 			w.Write(list) // #nosec G104 -- a test stub's answer
 		case r.Method == http.MethodDelete && fmtScan(r.URL.Path, "/api/v1/users/factory-agent/tokens/%d", &n):
-			f.tokens = slices.DeleteFunc(f.tokens, func(tok factoryd.TokenRef) bool { return tok.ID == n })
+			f.tokens = slices.DeleteFunc(f.tokens, func(tok forge.TokenRef) bool { return tok.ID == n })
 			w.WriteHeader(http.StatusNoContent)
 		default:
 			t.Errorf("unexpected forgejo call %s %s", r.Method, r.URL.Path)

@@ -16,6 +16,7 @@ import (
 
 	"go.temporal.io/sdk/workflow"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -334,7 +335,7 @@ func (r *planning) Dependencies(ctx context.Context, taskID string) (DepState, e
 	if err := r.store.SetGate(ctx, taskID, GateDependencies, time.Now()); err != nil {
 		return DepState{}, err
 	}
-	mirrorTaskState(ctx, r.forgejo, t, "waiting-deps")
+	forge.MirrorTaskState(ctx, r.forgejo, t, "waiting-deps")
 	wait := map[string]any{"on": st.Waiting}
 	if st.Hold != "" {
 		wait["hold"] = st.Hold
@@ -656,7 +657,7 @@ func (r *planning) RetryCard(ctx context.Context, taskID, by string) (int64, err
 		}
 		title, body, _ := strings.Cut(t.Objective, "\n\n")
 		marker := retryMarker(old.ID)
-		if i := slices.IndexFunc(all, func(is webhookIssue) bool {
+		if i := slices.IndexFunc(all, func(is forge.WebhookIssue) bool {
 			return is.Poster.UserName == r.forgejo.BotUser && strings.Contains(is.Body, marker)
 		}); i >= 0 {
 			t.IssueNumber = all[i].Index

@@ -13,6 +13,7 @@ import (
 
 	"go.temporal.io/sdk/workflow"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -272,7 +273,7 @@ func (r *flow) SyncWithMain(ctx context.Context, taskID string, pr int64, from s
 	if err != nil {
 		return SyncResult{}, err
 	}
-	main, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, prBase)
+	main, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, kernel.MainBranch)
 	if err != nil {
 		return SyncResult{}, fmt.Errorf("main's head: %w", err)
 	}
@@ -285,7 +286,7 @@ func (r *flow) SyncWithMain(ctx context.Context, taskID string, pr int64, from s
 	// costs an update that moves nothing
 	if st.MergeBase != main {
 		err := r.forgejo.UpdatePullRequest(ctx, repo.Owner, repo.Name, pr)
-		if errors.Is(err, ErrUpdateConflict) {
+		if errors.Is(err, forge.ErrUpdateConflict) {
 			res.Conflict = textutil.Truncate(r.Scrub.String(err.Error()), 500)
 			r.record(ctx, t.ID, stepMergeConflict, map[string]any{"pr": pr, "commit": from, "refusal": res.Conflict})
 			return res, nil
@@ -659,7 +660,7 @@ func (t *taskRun) restage(commit string, g GateResults, review Review, reviewed 
 			case len(red) > 0:
 				checks := make([]string, len(red))
 				for i, f := range red {
-					checks[i] = FirstLine(f)
+					checks[i] = textutil.FirstLine(f)
 				}
 				detail := map[string]any{"commit": from, "head": commit, "checks": checks}
 				if err := workflow.ExecuteActivity(t.short, ActivityRecordStep, t.taskID, "checks_flaky", detail).Get(t.ctx, nil); err != nil {

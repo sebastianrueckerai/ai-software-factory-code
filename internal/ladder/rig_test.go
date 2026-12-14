@@ -16,6 +16,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
@@ -41,7 +42,7 @@ type world struct {
 	t    *testing.T
 	pg   *factoryd.PGStore
 	fj   *forgetest.Forgejo
-	f    *factoryd.Forgejo
+	f    *forge.Forgejo
 	obj  objects.ObjectStore
 	gw   *gatewayFake
 	cfg  factoryd.RunnerConfig
@@ -246,7 +247,7 @@ func newWorldFor(t *testing.T, change func(*policy.Tree)) *world {
 		t.Fatal(err)
 	}
 	w.v = v
-	w.f = &factoryd.Forgejo{BaseURL: w.fj.URL, PublicURL: "https://git.example", BotUser: w.fj.BotUser, BotPassword: w.fj.BotPassword}
+	w.f = &forge.Forgejo{BaseURL: w.fj.URL, PublicURL: "https://git.example", BotUser: w.fj.BotUser, BotPassword: w.fj.BotPassword}
 	w.gw = newGatewayFake(t)
 	cfg := factoryd.RunnerConfig{
 		AgentNamespacePrefix: "factory-agents-",
@@ -307,7 +308,7 @@ func (w *world) repo() {
 	w.t.Helper()
 	w.fj.Grant(demoRepo, w.fj.BotUser, "write")
 	tracks := w.tree.Processes[w.tree.Projects[demoProject].Process].Tracks
-	if _, err := w.f.EnsureProjectLabels(w.t.Context(), "demo-app", "demo-app", tracks); err != nil {
+	if _, err := w.f.EnsureLabels(w.t.Context(), "demo-app", "demo-app", factoryd.ProjectIssueLabels(tracks)); err != nil {
 		w.t.Fatal(err)
 	}
 }

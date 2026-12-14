@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"go.temporal.io/sdk/converter"
@@ -99,7 +100,7 @@ func (s *mfPolls) SettleRollRequests(ctx context.Context) ([]factoryd.RollReques
 type mfWorld struct {
 	t      *testing.T
 	F      *forgetest.Forgejo
-	Client *factoryd.Forgejo
+	Client *forge.Forgejo
 	S      *factoryd.PGStore
 	WF     *mfWorkflows
 	Flux   *mfFlux
@@ -134,9 +135,9 @@ func mfNewWorld(t *testing.T) *mfWorld {
 	f.AddRepo(mfRepo, nil)
 	f.Grant(mfRepo, f.BotUser, "admin")
 	f.AddToken("actions-token", f.BotUser)
-	client := &factoryd.Forgejo{BaseURL: f.URL, PublicURL: "https://git.example", BotUser: f.BotUser, BotPassword: f.BotPassword,
+	client := &forge.Forgejo{BaseURL: f.URL, PublicURL: "https://git.example", BotUser: f.BotUser, BotPassword: f.BotPassword,
 		Seeded: map[string]string{policy.SecretCIRegistrar: "actions-token", policy.SecretMerge: "actions-token", policy.SecretGate: "actions-token", policy.SecretChat: "actions-token"}}
-	if _, err := client.EnsureProjectLabels(context.Background(), "sf", "ai-software-factory-code", policy.Tracks{}); err != nil {
+	if _, err := client.EnsureLabels(context.Background(), "sf", "ai-software-factory-code", factoryd.ProjectIssueLabels(policy.Tracks{})); err != nil {
 		t.Fatal(err)
 	}
 	o := objectstest.New(t)

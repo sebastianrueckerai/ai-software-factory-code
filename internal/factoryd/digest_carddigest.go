@@ -583,7 +583,7 @@ func helperResult(h kernel.Task) string {
 		res := parseScreening(report)
 		return strings.Join(append([]string{res.Verdict}, res.Reasons...)[:min(2, len(res.Reasons)+1)], ": ")
 	}
-	return FirstLine(report)
+	return textutil.FirstLine(report)
 }
 
 // openedStep is a proof_opened event's step: the criterion that opened,
@@ -798,7 +798,7 @@ func digestText(scrub *redact.Scrubber, s string) string { return firstLineCut(s
 
 // firstLineCut is the first line of s, cut to fit a digest line: for a text
 // already scrubbed.
-func firstLineCut(s string) string { return textutil.Truncate(FirstLine(s), 120) }
+func firstLineCut(s string) string { return textutil.Truncate(textutil.FirstLine(s), 120) }
 
 // FindingID names a finding by its words alone: the first 12 hex of the
 // sha256 of its text lowercased, runs of white space one space, trimmed.

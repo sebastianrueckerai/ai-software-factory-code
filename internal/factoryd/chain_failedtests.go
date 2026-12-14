@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
@@ -224,7 +225,7 @@ func (r *chain) failedTests(ctx context.Context, t kernel.Task, repo kernel.Repo
 			}
 			name := r.Scrub.String(j.Name)
 			scan := newFailScan()
-			err := r.forgejo.ScanActionJobLog(ctx, token, repo.Owner, repo.Name, j.ID, j.Attempt, wholeLog, maxJobLog, scan.line)
+			err := r.forgejo.ScanActionJobLog(ctx, token, repo.Owner, repo.Name, j.ID, j.Attempt, forge.WholeLog, maxJobLog, scan.line)
 			scan.end()
 			for _, f := range scan.out {
 				f.Job, f.Package = name, r.Scrub.String(f.Package)
@@ -233,7 +234,7 @@ func (r *chain) failedTests(ctx context.Context, t kernel.Task, repo kernel.Repo
 			more += scan.more
 			kind := ""
 			switch {
-			case errors.Is(err, ErrLogCut):
+			case errors.Is(err, forge.ErrLogCut):
 				kind = failKindLogCut
 			case err != nil && timedOut(err):
 				kind = failKindLogSlow
@@ -261,7 +262,7 @@ func (r *chain) failedTests(ctx context.Context, t kernel.Task, repo kernel.Repo
 // log names none. A failed step that wrote no line never ran. An error
 // when Forgejo lists the steps of another attempt, when no failed step
 // wrote a line, or when a log is not read whole: no failure is known then.
-func failuresOf(ctx context.Context, f *Forgejo, token string, repo kernel.Repo, j ActionJob) (map[string]bool, error) {
+func failuresOf(ctx context.Context, f *forge.Forgejo, token string, repo kernel.Repo, j forge.ActionJob) (map[string]bool, error) {
 	attempt, steps, err := f.ActionJobSteps(ctx, token, repo.Owner, repo.Name, j.ID)
 	if err != nil {
 		return nil, err

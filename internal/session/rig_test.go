@@ -15,6 +15,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
@@ -231,14 +232,14 @@ func newWorldStore(t *testing.T, noProject bool) *world {
 		Workflows:   flows,
 		Timeline:    &factoryd.Timeline{Objects: s3, Store: pg, Events: pg},
 	}
-	runner, err := factoryd.NewRunner(cfg, pg, kubeFrom(t, kc), &factoryd.Forgejo{BaseURL: fj.URL, BotUser: fj.BotUser, BotPassword: fj.BotPassword},
-		&factoryd.Completion{Store: pg, Forgejo: &factoryd.Forgejo{BaseURL: fj.URL, BotUser: fj.BotUser, BotPassword: fj.BotPassword},
+	runner, err := factoryd.NewRunner(cfg, pg, kubeFrom(t, kc), &forge.Forgejo{BaseURL: fj.URL, BotUser: fj.BotUser, BotPassword: fj.BotPassword},
+		&factoryd.Completion{Store: pg, Forgejo: &forge.Forgejo{BaseURL: fj.URL, BotUser: fj.BotUser, BotPassword: fj.BotPassword},
 			LiteLLM: &factoryd.LiteLLMAdmin{BaseURL: gw.litellm, MasterKey: "mk"}},
 		s3, gw.sup)
 	if err != nil {
 		t.Fatalf("NewRunner: %v", err)
 	}
-	fjClient := &factoryd.Forgejo{BaseURL: fj.URL, BotUser: fj.BotUser, BotPassword: fj.BotPassword}
+	fjClient := &forge.Forgejo{BaseURL: fj.URL, BotUser: fj.BotUser, BotPassword: fj.BotPassword}
 	// the runner places each session's pod as main's factoryd does: one
 	// big node serves every session a row runs, and a row that tests the
 	// wait for room replaces it with a smaller one

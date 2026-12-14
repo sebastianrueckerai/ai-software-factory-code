@@ -1,7 +1,6 @@
 package factoryd
 
 import (
-	"cmp"
 	"fmt"
 	"path"
 	"regexp"
@@ -10,128 +9,18 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
-// fileDiff is one file's part of a unified git diff, its header and every
-// hunk byte for byte. Path is the new path (a deleted file's old one);
-// OldPath is the old path of a rename or copy. Added and Removed count the
-// hunks' + and - lines. Piece and Pieces are 0 for a whole file; else the
-// file is piece Piece of Pieces (1-based) and the counts are the piece's own.
-type fileDiff struct {
-	Path, OldPath  string
-	Text           string
-	Added, Removed int
-	Piece, Pieces  int
-}
-
-// splitDiff cuts diff at its "diff --git" lines; text before the first one
-// is a file without a path.
-func splitDiff(diff string) []fileDiff {
-	var files []fileDiff
-	for rest := diff; rest != ""; {
-		end := len(rest)
-		if i := strings.Index(rest[1:], "\ndiff --git "); i >= 0 {
-			end = i + 2
-		}
-		files = append(files, parseFileDiff(rest[:end]))
-		rest = rest[end:]
-	}
-	return files
-}
-
-func parseFileDiff(text string) fileDiff {
-	f := fileDiff{Text: text}
-	var oldPath, newPath string
-	inHunk := false
-	for _, l := range strings.Split(text, "\n") {
-		switch {
-		case strings.HasPrefix(l, "@@ "):
-			inHunk = true
-		case inHunk && strings.HasPrefix(l, "+"):
-			f.Added++
-		case inHunk && strings.HasPrefix(l, "-"):
-			f.Removed++
-		case inHunk:
-		case strings.HasPrefix(l, "diff --git "):
-			oldPath, newPath = gitHeaderPaths(strings.TrimPrefix(l, "diff --git "))
-		case strings.HasPrefix(l, "rename from "), strings.HasPrefix(l, "copy from "):
-			_, oldPath, _ = strings.Cut(l, " from ")
-			oldPath = unquoteGit(oldPath)
-		case strings.HasPrefix(l, "rename to "), strings.HasPrefix(l, "copy to "):
-			_, newPath, _ = strings.Cut(l, " to ")
-			newPath = unquoteGit(newPath)
-		case l == "--- /dev/null":
-			oldPath = ""
-		case strings.HasPrefix(l, "--- a/"), strings.HasPrefix(l, `--- "a/`):
-			oldPath = strings.TrimPrefix(unquoteGit(strings.TrimSuffix(strings.TrimPrefix(l, "--- "), "\t")), "a/")
-		case l == "+++ /dev/null":
-			newPath = ""
-		case strings.HasPrefix(l, "+++ b/"), strings.HasPrefix(l, `+++ "b/`):
-			newPath = strings.TrimPrefix(unquoteGit(strings.TrimSuffix(strings.TrimPrefix(l, "+++ "), "\t")), "b/")
-		}
-	}
-	f.Path = cmp.Or(newPath, oldPath)
-	if oldPath != f.Path {
-		f.OldPath = oldPath
-	}
-	return f
-}
-
-// unquoteGit is s with git's C-style quoting undone: git quotes a path
-// that holds a quote, a backslash, a control character or, by default, a
-// byte above 0x7f. An unquoted s is returned as it is.
-func unquoteGit(s string) string {
-	if !strings.HasPrefix(s, `"`) {
-		return s
-	}
-	if u, err := strconv.Unquote(s); err == nil {
-		return u
-	}
-	return s
-}
-
-// gitHeaderPaths are the old and new path of a "diff --git" line's
-// remainder. Of an unquoted header whose paths differ the first " b/" cut
-// is a guess that a rename line corrects; one whose two paths are equal
-// is found exactly, even where the path holds " b/".
-func gitHeaderPaths(rest string) (oldPath, newPath string) {
-	if strings.HasPrefix(rest, `"`) {
-		end := 1
-		for end < len(rest) && rest[end] != '"' {
-			if rest[end] == '\\' {
-				end++
-			}
-			end++
-		}
-		if end >= len(rest) {
-			return "", ""
-		}
-		oldPath = strings.TrimPrefix(unquoteGit(rest[:end+1]), "a/")
-		return oldPath, strings.TrimPrefix(unquoteGit(strings.TrimPrefix(rest[end+1:], " ")), "b/")
-	}
-	if strings.HasPrefix(rest, "a/") {
-		for i := 0; i < len(rest); i++ {
-			if strings.HasPrefix(rest[i:], " b/") && rest[2:i] == rest[i+3:] {
-				return rest[2:i], rest[i+3:]
-			}
-		}
-	}
-	if a, b, ok := strings.Cut(rest, ` "b/`); ok {
-		return strings.TrimPrefix(a, "a/"), strings.TrimPrefix(unquoteGit(`"b/`+b), "b/")
-	}
-	a, b, _ := strings.Cut(rest, " b/")
-	return strings.TrimPrefix(a, "a/"), b
-}
-
 // packFiles fills chunks in order, each with files whose texts together
 // stay within limit; a file larger than limit alone is a chunk of its own.
-func packFiles(files []fileDiff, limit int) (chunks [][]fileDiff) {
+func packFiles(files []forge.FileDiff, limit int) (chunks [][]forge.FileDiff) {
 	size := 0
 	for _, f := range files {
 		if n := len(f.Text); len(chunks) == 0 || size+n > limit {
-			chunks, size = append(chunks, []fileDiff{f}), n
+			chunks, size = append(chunks, []forge.FileDiff{f}), n
 		} else {
 			chunks[len(chunks)-1] = append(chunks[len(chunks)-1], f)
 			size += n
@@ -143,15 +32,15 @@ func packFiles(files []fileDiff, limit int) (chunks [][]fileDiff) {
 // diffParts cuts the files larger than limit (cutFile) and packs the
 // result into parts of at most limit bytes, one model call each, at least
 // one part: no files are one empty part.
-func diffParts(files []fileDiff, limit int) [][]fileDiff {
-	var cut []fileDiff
+func diffParts(files []forge.FileDiff, limit int) [][]forge.FileDiff {
+	var cut []forge.FileDiff
 	for _, f := range files {
 		cut = append(cut, cutFile(f, limit)...)
 	}
 	if parts := packFiles(cut, limit); len(parts) > 0 {
 		return parts
 	}
-	return [][]fileDiff{nil}
+	return [][]forge.FileDiff{nil}
 }
 
 // subHeaderRoom is the room a recomputed hunk header needs.
@@ -166,9 +55,9 @@ var hunkHeader = regexp.MustCompile(`^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@
 // cut at rune boundaries into lines that keep its prefix. A file without a
 // hunk, or with a header too large to leave room for one, is cut at rune
 // boundaries into pieces that have no header.
-func cutFile(f fileDiff, limit int) []fileDiff {
+func cutFile(f forge.FileDiff, limit int) []forge.FileDiff {
 	if len(f.Text) <= limit {
-		return []fileDiff{f}
+		return []forge.FileDiff{f}
 	}
 	var texts []string
 	if at := strings.Index(f.Text, "\n@@ "); at < 0 || at+1+subHeaderRoom+8 > limit {
@@ -203,9 +92,9 @@ func cutFile(f fileDiff, limit int) []fileDiff {
 		}
 		texts = append(texts, cur.String())
 	}
-	pieces := make([]fileDiff, len(texts))
+	pieces := make([]forge.FileDiff, len(texts))
 	for i, t := range texts {
-		p := parseFileDiff(t)
+		p := forge.ParseFileDiff(t)
 		p.Path, p.OldPath = f.Path, f.OldPath
 		if len(texts) > 1 {
 			p.Piece, p.Pieces = i+1, len(texts)
@@ -351,7 +240,7 @@ type nameIndex struct {
 }
 
 // newNameIndex scans the added lines of every part once.
-func newNameIndex(parts [][]fileDiff) *nameIndex {
+func newNameIndex(parts [][]forge.FileDiff) *nameIndex {
 	n := &nameIndex{}
 	for _, part := range parts {
 		byKind := map[string][]string{}
@@ -410,7 +299,7 @@ func (n *nameIndex) list(skip int) string {
 
 // partLabel names part i of parts and its files among all. A file's
 // ordinal counts a cut file once, at its first piece.
-func partLabel(parts [][]fileDiff, i, all int) string {
+func partLabel(parts [][]forge.FileDiff, i, all int) string {
 	ordinal := 0
 	for _, p := range parts[:i] {
 		for _, f := range p {
@@ -443,7 +332,7 @@ func partLabel(parts [][]fileDiff, i, all int) string {
 // and removed lines and its group, at most maxListLines; the entries past
 // them are one line a directory, at most maxListDirs, then one line for the
 // rest. unit names a group: "part" or "card".
-func fileList(groups [][]fileDiff, unit string) string {
+func fileList(groups [][]forge.FileDiff, unit string) string {
 	type dirTotal struct {
 		files, added, removed, from, to int
 	}
@@ -499,7 +388,7 @@ func fileList(groups [][]fileDiff, unit string) string {
 // partOf is the index of the part holding the file s names: the longest
 // path it names, else the one part holding a file whose base name it
 // names; 0 when it names none, or a base name more than one part holds.
-func partOf(s string, parts [][]fileDiff) int {
+func partOf(s string, parts [][]forge.FileDiff) int {
 	at, longest := 0, 0
 	var byBase []int
 	for k, part := range parts {
@@ -542,7 +431,7 @@ func names(s, name string) bool {
 }
 
 // diffBytes is the length of files' diff text.
-func diffBytes(files []fileDiff) int {
+func diffBytes(files []forge.FileDiff) int {
 	n := 0
 	for _, f := range files {
 		n += len(f.Text)
@@ -550,7 +439,7 @@ func diffBytes(files []fileDiff) int {
 	return n
 }
 
-func joinFiles(files []fileDiff) string {
+func joinFiles(files []forge.FileDiff) string {
 	var b strings.Builder
 	for _, f := range files {
 		b.WriteString(f.Text)
@@ -588,7 +477,7 @@ const concurrencyHead = "every goroutine, channel, lock, select and atomic the d
 
 // concurrencySites are the diff's added lines of each kind, at most one
 // site per line, in the new files' lines.
-func concurrencySites(files []fileDiff) []site {
+func concurrencySites(files []forge.FileDiff) []site {
 	var out []site
 	for _, f := range files {
 		redact.Added(f.Text, func(file string, line int, text string) {

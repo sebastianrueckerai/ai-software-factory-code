@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 )
 
 // plancMerge merges a pull request of the card key that writes text to file
@@ -14,7 +15,7 @@ func (w *world) plancMerge(key, file, text string) string {
 	branch := "merge-" + key
 	w.f.Commit(repo, branch, key, map[string]string{file: text})
 	is := w.f.AddPull(repo, "", branch, "main", w.f.BotUser, key)
-	if err := w.fj.MergePullRequestAsBot(context.Background(), "linkshort", "linkshort", is.Number, w.f.Branch(repo, branch), factoryd.Attribution{}, key); err != nil {
+	if err := w.fj.MergePullRequestAsBot(context.Background(), "linkshort", "linkshort", is.Number, w.f.Branch(repo, branch), forge.Attribution{}, key); err != nil {
 		w.t.Fatal(err)
 	}
 	pr, err := w.fj.PullRequestState(context.Background(), "linkshort", "linkshort", is.Number)

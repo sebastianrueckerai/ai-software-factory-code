@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -80,24 +81,24 @@ func (r *roll) salvagePair(ctx context.Context, repo kernel.Repo, plan string) (
 // or salvageExists. A revert that fails is aborted and answered as
 // conflict, and the reverts are not pushed; else they go to the fork's
 // branch. It makes no API call; a test substitutes it.
-var groupRevertBranch = func(ctx context.Context, f *Forgejo, repo kernel.Repo, shas []string, salvage string, salvageExists bool, branch string) (conflict string, err error) {
+var groupRevertBranch = func(ctx context.Context, f *forge.Forgejo, repo kernel.Repo, shas []string, salvage string, salvageExists bool, branch string) (conflict string, err error) {
 	dir, err := os.MkdirTemp("", "revert-")
 	if err != nil {
 		return "", err
 	}
 	defer os.RemoveAll(dir)
-	login := basicLogin(f.BotUser, f.BotPassword)
+	login := forge.BasicLogin(f.BotUser, f.BotPassword)
 	src := filepath.Join(dir, "src")
-	if _, err := git(ctx, dir, login, "clone", "-q", "--single-branch", "--branch", prBase, f.BaseURL+"/"+repo.String()+".git", src); err != nil {
+	if _, err := forge.Git(ctx, dir, login, "clone", "-q", "--single-branch", "--branch", kernel.MainBranch, f.BaseURL+"/"+repo.String()+".git", src); err != nil {
 		return "", err
 	}
 	fork := f.BaseURL + "/" + f.Fork(repo).String() + ".git"
 	if salvage != "" && !salvageExists {
-		if _, err := git(ctx, src, login, "push", "-q", fork, "HEAD:refs/heads/"+salvage); err != nil {
+		if _, err := forge.Git(ctx, src, login, "push", "-q", fork, "HEAD:refs/heads/"+salvage); err != nil {
 			return "", err
 		}
 	}
-	history, err := git(ctx, src, "", "rev-list", "--first-parent", "HEAD")
+	history, err := forge.Git(ctx, src, "", "rev-list", "--first-parent", "HEAD")
 	if err != nil {
 		return "", err
 	}
@@ -107,12 +108,12 @@ var groupRevertBranch = func(ctx context.Context, f *Forgejo, repo kernel.Repo, 
 	}
 	for _, sha := range shas {
 		if _, ok := place[sha]; !ok {
-			return "", fmt.Errorf("commit %s is not on %s's first-parent history", sha, prBase)
+			return "", fmt.Errorf("commit %s is not on %s's first-parent history", sha, kernel.MainBranch)
 		}
 	}
 	slices.SortFunc(shas, func(a, b string) int { return cmp.Compare(place[a], place[b]) })
 	for _, sha := range shas {
-		parents, err := git(ctx, src, "", "show", "-s", "--format=%P", sha)
+		parents, err := forge.Git(ctx, src, "", "show", "-s", "--format=%P", sha)
 		if err != nil {
 			return "", err
 		}
@@ -120,15 +121,15 @@ var groupRevertBranch = func(ctx context.Context, f *Forgejo, repo kernel.Repo, 
 		if len(strings.Fields(parents)) > 1 {
 			args = append(args, "-m", "1")
 		}
-		if _, err := git(ctx, src, "", append(args, sha)...); err != nil {
-			if _, err := git(ctx, src, "", "revert", "--abort"); err != nil {
+		if _, err := forge.Git(ctx, src, "", append(args, sha)...); err != nil {
+			if _, err := forge.Git(ctx, src, "", "revert", "--abort"); err != nil {
 				return "", err
 			}
 			return sha, nil
 		}
 	}
 	// forced: a retry before the revert's card exists finds its branch
-	_, err = git(ctx, src, login, "push", "-q", fork, "+HEAD:refs/heads/"+branch)
+	_, err = forge.Git(ctx, src, login, "push", "-q", fork, "+HEAD:refs/heads/"+branch)
 	return "", err
 }
 
@@ -229,7 +230,7 @@ func unfiled(ctx context.Context, store interface {
 // closeOpened closes pull request pr of repo, which a call that failed
 // before it filed the pull request's card opened, past ctx's end; 0 is
 // none. A failure is logged.
-func closeOpened(ctx context.Context, f *Forgejo, repo kernel.Repo, pr int64) {
+func closeOpened(ctx context.Context, f *forge.Forgejo, repo kernel.Repo, pr int64) {
 	if pr == 0 {
 		return
 	}
@@ -308,7 +309,7 @@ func (r *roll) fileGroupRevert(ctx context.Context, p kernel.Task, repo kernel.R
 	if err != nil && !errors.Is(err, kernel.ErrNotFound) {
 		return 0, 0, err
 	}
-	main, err := r.forgejo.DefaultBranchHeadSHA(ctx, repo.Owner, repo.Name, prBase)
+	main, err := r.forgejo.DefaultBranchHeadSHA(ctx, repo.Owner, repo.Name, kernel.MainBranch)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -328,7 +329,7 @@ func (r *roll) fileGroupRevert(ctx context.Context, p kernel.Task, repo kernel.R
 	for i, sha := range shas {
 		merges[i] = bySHA[sha]
 	}
-	var ref IssueRef
+	var ref forge.IssueRef
 	if conflict == "" {
 		named := make([]string, len(merges))
 		for i, m := range merges {
@@ -338,13 +339,13 @@ func (r *roll) fileGroupRevert(ctx context.Context, p kernel.Task, repo kernel.R
 		b.Body = fmt.Sprintf("Takes plan #%d's merged cards off main, newest first: %s.\n\nWhy: %s\n\n"+
 			"The merge queue of %s waits for this revert. A salvage branch of the bot's fork keeps main as it stood before the plan's first revert.",
 			p.IssueNumber, strings.Join(named, ", "), why, p.Repository)
-		var pr *PullRequestRef
+		var pr *forge.PullRequestRef
 		if pr, err = r.forgejo.FindOpenPullRequestForBranch(ctx, repo.Owner, repo.Name, fork, branch); err != nil {
 			return 0, 0, err
 		}
 		if pr == nil {
-			var created PullRequestRef
-			if created, err = r.forgejo.CreatePullRequest(ctx, repo.Owner, repo.Name, fork.Owner+":"+branch, prBase, b.Title, b.Body); err != nil {
+			var created forge.PullRequestRef
+			if created, err = r.forgejo.CreatePullRequest(ctx, repo.Owner, repo.Name, fork.Owner+":"+branch, kernel.MainBranch, b.Title, b.Body); err != nil {
 				return 0, 0, err
 			}
 			pr, opened = &created, created.Number
@@ -363,7 +364,7 @@ func (r *roll) fileGroupRevert(ctx context.Context, p kernel.Task, repo kernel.R
 
 // fileRevertAgent files agent card id, based on base, that takes plan p's
 // merges off main, newest first; situation is what the card starts from.
-func (r *roll) fileRevertAgent(ctx context.Context, p kernel.Task, project kernel.Project, merges []kernel.Task, situation, id, base string) (kernel.Task, IssueRef, error) {
+func (r *roll) fileRevertAgent(ctx context.Context, p kernel.Task, project kernel.Project, merges []kernel.Task, situation, id, base string) (kernel.Task, forge.IssueRef, error) {
 	b := GroupRevertBrief(p, merges, situation)
 	return FileAgentTask(ctx, r.store, r.forgejo, r.cfg.Workflows, r.timeline, project, b, nil, kernel.Task{
 		ID: id, RiskClass: "standard", BudgetEUR: policy.CardBudget(r.cfg.Policy().Document.Budget, project.Budget, policy.TrackDirect, 0),

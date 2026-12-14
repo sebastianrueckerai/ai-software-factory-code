@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/manual"
@@ -537,7 +538,7 @@ func (p *CaseTools) fileEvidence(ctx context.Context, name string, args map[stri
 	if i < 0 {
 		return "", fmt.Errorf("ref %q is not searched here: use head or main", ref)
 	}
-	sha, err := gitRun(ctx, p.checkout.dir, "", nil, grepLimits, "rev-parse", "--verify", p.checkout.refs[i].Rev+"^{commit}")
+	sha, err := forge.GitRun(ctx, p.checkout.dir, "", nil, grepLimits, "rev-parse", "--verify", p.checkout.refs[i].Rev+"^{commit}")
 	if err != nil {
 		return "", fmt.Errorf("read the commit of %s: %w", ref, err)
 	}
@@ -570,7 +571,7 @@ func (p *CaseTools) fetch(ctx context.Context) error {
 				return
 			}
 			var sha string
-			sha, p.checkout.err = gitRun(ctx, p.checkout.dir, "", nil, grepLimits, "rev-parse", n.Rev)
+			sha, p.checkout.err = forge.GitRun(ctx, p.checkout.dir, "", nil, grepLimits, "rev-parse", n.Rev)
 			p.checkout.commits[n.Name] = textutil.ShortSHA(strings.TrimSpace(sha))
 		}
 	})
@@ -583,7 +584,7 @@ func (p *CaseTools) fetch(ctx context.Context) error {
 // evidenceGit is the checkout's git for the reads of a verdict's file
 // evidence.
 func (p *CaseTools) evidenceGit(ctx context.Context, args ...string) (string, int, error) {
-	out, err := gitRun(ctx, p.checkout.dir, "", nil, grepLimits, args...)
+	out, err := forge.GitRun(ctx, p.checkout.dir, "", nil, grepLimits, args...)
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
 		return out, exit.ExitCode(), err
@@ -602,11 +603,11 @@ func (p *CaseTools) readFile(ctx context.Context, args map[string]any) (string, 
 	}
 	name, ref := "head", p.f.Head
 	if ref == "" {
-		main, err := p.r.forgejo.BranchHeadSHA(ctx, p.repo.Owner, p.repo.Name, prBase)
+		main, err := p.r.forgejo.BranchHeadSHA(ctx, p.repo.Owner, p.repo.Name, kernel.MainBranch)
 		if err != nil {
-			return "", fmt.Errorf("read the head of %s: %w", prBase, err)
+			return "", fmt.Errorf("read the head of %s: %w", kernel.MainBranch, err)
 		}
-		name, ref = prBase, main
+		name, ref = kernel.MainBranch, main
 	}
 	b, err := p.r.forgejo.FileAt(ctx, p.repo.Owner, p.repo.Name, ref, path)
 	if err != nil {
@@ -838,7 +839,7 @@ func (r *ladder) rung1Run(ctx context.Context, caseID, stepID int64) {
 	found := r.answerFound(a)
 	res := rungResolution(a, f)
 	_, err = r.Act(ctx, ActInput{TaskID: t.ID, CaseID: c.ID, By: CheckinDecider, Via: ViaFactoryd, Rung: 1, Res: res,
-		Read: nonNil(out.Read), Found: found, CostEUR: out.CostEUR, Did: r.verdictDid(a)})
+		Read: kernel.NonNil(out.Read), Found: found, CostEUR: out.CostEUR, Did: r.verdictDid(a)})
 	var refused ErrActRefused
 	var ended ErrCaseEnded
 	switch {
@@ -914,8 +915,8 @@ func (r *ladder) rung1Converse(ctx context.Context, chat checkinChat, chatID str
 // that ended already (expired) was climbed from by its end.
 func (r *ladder) rungUp(ctx context.Context, t kernel.Task, c Case, f CaseFacts, stepID int64, out RungOutcome, decision, grounds, found string, did []CaseAction) {
 	found = textutil.Truncate(r.scrub(found), 1200)
-	err := r.store.EndCaseStep(ctx, CaseStep{ID: stepID, Outcome: StepHandedUp, Found: found, Did: nonNil(did), Decision: decision,
-		Grounds: textutil.Truncate(grounds, 1200), CostEUR: out.CostEUR, Read: nonNil(out.Read)})
+	err := r.store.EndCaseStep(ctx, CaseStep{ID: stepID, Outcome: StepHandedUp, Found: found, Did: kernel.NonNil(did), Decision: decision,
+		Grounds: textutil.Truncate(grounds, 1200), CostEUR: out.CostEUR, Read: kernel.NonNil(out.Read)})
 	if errors.Is(err, kernel.ErrNotFound) {
 		return
 	}

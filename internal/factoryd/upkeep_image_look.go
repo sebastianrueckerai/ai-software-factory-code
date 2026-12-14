@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -156,14 +157,14 @@ func (r *upkeep) cardImage(ctx context.Context, t kernel.Task, ref string) (stri
 	if len(issues) == 0 {
 		return ref, nil, &lookRefusal{http.StatusConflict, fmt.Sprintf("task %s has no issue, so no card image: look at a workspace file with path", t.ID)}
 	}
-	var images []IssueAsset
+	var images []forge.IssueAsset
 	for _, n := range issues {
 		assets, err := r.forgejo.IssueAssets(ctx, repo.Owner, repo.Name, n)
 		if err != nil {
 			return ref, nil, err
 		}
 		comments, err := r.forgejo.ListIssueComments(ctx, repo.Owner, repo.Name, n)
-		if errors.Is(err, ErrAnswerTooLong) {
+		if errors.Is(err, forge.ErrAnswerTooLong) {
 			return ref, nil, &lookRefusal{http.StatusConflict, fmt.Sprintf("the comments of card %s#%d are over 1 MiB, so their images are not read: look at an image of the issue itself or a workspace file", t.Repository, n)}
 		}
 		if err != nil {
@@ -183,7 +184,7 @@ func (r *upkeep) cardImage(ctx context.Context, t kernel.Task, ref string) (stri
 		return ref, nil, &lookRefusal{http.StatusNotFound, fmt.Sprintf("%s carries no image: a workspace file is looked at with path", card)}
 	}
 	uuid := attachmentUUID.FindString(ref)
-	var found []IssueAsset
+	var found []forge.IssueAsset
 	for _, a := range images {
 		if uuid != "" && a.UUID == uuid || uuid == "" && (a.Name == ref || strings.TrimSuffix(a.Name, path.Ext(a.Name)) == ref) {
 			found = append(found, a)
@@ -204,7 +205,7 @@ func (r *upkeep) cardImage(ctx context.Context, t kernel.Task, ref string) (stri
 		return a.Name, nil, &lookRefusal{http.StatusRequestEntityTooLarge, policy.LookSizeRefusal(a.Name + " on " + card)}
 	}
 	data, err := r.forgejo.Attachment(ctx, a.UUID, policy.MaxLookBytes)
-	if errors.Is(err, ErrAnswerTooLong) {
+	if errors.Is(err, forge.ErrAnswerTooLong) {
 		return a.Name, nil, &lookRefusal{http.StatusRequestEntityTooLarge, policy.LookSizeRefusal(a.Name + " on " + card)}
 	}
 	return a.Name, data, err
@@ -212,7 +213,7 @@ func (r *upkeep) cardImage(ctx context.Context, t kernel.Task, ref string) (stri
 
 // imageNames lists a card's images by name, a name several share with
 // each one's link.
-func imageNames(images []IssueAsset) string {
+func imageNames(images []forge.IssueAsset) string {
 	n := map[string]int{}
 	for _, a := range images {
 		n[a.Name]++
@@ -303,7 +304,7 @@ const unscreenedImage = "no screening saw it: ask the issue's author what it sho
 
 // ownedAsset is an attachment and the card whose timeline keeps its looks.
 type ownedAsset struct {
-	IssueAsset
+	forge.IssueAsset
 	card string
 }
 
@@ -475,7 +476,7 @@ func (r *upkeep) imageLooks(ctx context.Context, taskID string) (map[string]imag
 // describeImage is the vision model's description of card t's image a by
 // alias, the look a session's analyze_image takes with issueImageAsk, or
 // why there is none.
-func (r *upkeep) describeImage(ctx context.Context, t kernel.Task, alias string, a IssueAsset) (text, missing string) {
+func (r *upkeep) describeImage(ctx context.Context, t kernel.Task, alias string, a forge.IssueAsset) (text, missing string) {
 	const tooLarge = "it is larger than 8 MiB"
 	if a.Size > policy.MaxLookBytes {
 		return "", tooLarge
@@ -484,7 +485,7 @@ func (r *upkeep) describeImage(ctx context.Context, t kernel.Task, alias string,
 	data, err := r.forgejo.Attachment(rctx, a.UUID, policy.MaxLookBytes)
 	cancel()
 	switch {
-	case errors.Is(err, ErrAnswerTooLong):
+	case errors.Is(err, forge.ErrAnswerTooLong):
 		return "", tooLarge
 	case err != nil:
 		log.Printf("task %s: read image %s for the brief: %v", t.ID, a.Name, err)

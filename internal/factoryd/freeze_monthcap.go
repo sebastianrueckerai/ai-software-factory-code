@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -228,7 +229,7 @@ type MonthBook interface {
 // ends.
 type MonthAlarm struct {
 	Store   MonthBook
-	Forgejo *Forgejo
+	Forgejo *forge.Forgejo
 	// Repo holds the tree in directory Dir, read through Config.
 	Repo    kernel.Repo
 	Dir     string
@@ -421,7 +422,7 @@ func (a *MonthAlarm) file(ctx context.Context, v policy.Version, m MonthSpend, i
 // t's source. number is the issue's, filed or taken on (FileHumanCard), 0
 // for a card that waits for its face. The card records card_created and
 // its ask on tl, decider its poke's decider line ("" for none).
-func fileHumanTask(ctx context.Context, store humanCardStore, forgejo *Forgejo, tl *Timeline, repo kernel.Repo, q HumanQuestion, labels []string, t kernel.Task, decider string) (kernel.Task, int64, error) {
+func fileHumanTask(ctx context.Context, store humanCardStore, forgejo *forge.Forgejo, tl *Timeline, repo kernel.Repo, q HumanQuestion, labels []string, t kernel.Task, decider string) (kernel.Task, int64, error) {
 	b := HumanCardText(q, "", false)
 	t.Objective = IssueObjective(b.Title, b.Body)
 	ask := HumanAsk{Q: q, By: t.Source, Asker: t.Source, Via: ViaFactoryd, Decider: decider}

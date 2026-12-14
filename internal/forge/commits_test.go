@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
@@ -30,7 +30,7 @@ const companionToken = "companion-tok"
 // later.go, after it.
 type rangeRepo struct {
 	f                  *forgetest.Forgejo
-	c                  *factoryd.Forgejo
+	c                  *forge.Forgejo
 	repo               kernel.Repo
 	start, side, later string
 	head               string
@@ -161,7 +161,7 @@ func TestCommitsBetweenReadsSubjectAndMergeParents(t *testing.T) {
 	if err != nil || len(got) != 120 {
 		t.Fatalf("got %d, %v", len(got), err)
 	}
-	if got[9] != (factoryd.ComparedCommit{SHA: "s9", Subject: "c9", Parents: 2}) || got[0].Parents != 1 {
+	if got[9] != (forge.ComparedCommit{SHA: "s9", Subject: "c9", Parents: 2}) || got[0].Parents != 1 {
 		t.Errorf("got[9] = %+v, got[0] = %+v", got[9], got[0])
 	}
 	if reads != 4 {
@@ -351,7 +351,7 @@ func TestDefaultHeadAsksForTheNewestWindowWithTheToken(t *testing.T) {
 }
 
 // history builds sf/hist on main: a.txt c1 (root), b.txt c2, a.txt again c3.
-func history(t *testing.T) (*forgetest.Forgejo, *factoryd.Forgejo, [3]string) {
+func history(t *testing.T) (*forgetest.Forgejo, *forge.Forgejo, [3]string) {
 	t.Helper()
 	f, c := newForge(t)
 	f.AddRepo("sf/hist", nil)
@@ -466,11 +466,11 @@ func TestCommitCommitterIsTheEmailOfWhoWroteTheCommit(t *testing.T) {
 	f, c := newForge(t)
 	f.AddRepo("sf/r", nil)
 	f.Grant("sf/r", f.BotUser, "write")
-	first, err := c.CommitFiles(t.Context(), "sf", "r", "main", "", factoryd.Attribution{}, "first", []factoryd.FileChange{{Path: "a", Content: []byte("1")}})
+	first, err := c.CommitFiles(t.Context(), "sf", "r", "main", "", forge.Attribution{}, "first", []forge.FileChange{{Path: "a", Content: []byte("1")}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := c.CommitFiles(t.Context(), "sf", "r", "main", "", factoryd.Attribution{}, "second", []factoryd.FileChange{{Path: "b", Content: []byte("2")}})
+	second, err := c.CommitFiles(t.Context(), "sf", "r", "main", "", forge.Attribution{}, "second", []forge.FileChange{{Path: "b", Content: []byte("2")}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -491,7 +491,7 @@ type k8sCommit struct {
 	status bool
 }
 
-func k8sHistory(t *testing.T, commits map[string]k8sCommit) (*factoryd.Forgejo, *[]string) {
+func k8sHistory(t *testing.T, commits map[string]k8sCommit) (*forge.Forgejo, *[]string) {
 	t.Helper()
 	f, c := newForge(t)
 	var reads []string
@@ -598,7 +598,7 @@ func TestTestedCommitErrors(t *testing.T) {
 // base, the fork's branch "task" one commit of its own on top of base.
 type forkedRange struct {
 	f          *forgetest.Forgejo
-	c          *factoryd.Forgejo
+	c          *forge.Forgejo
 	base, task string
 }
 
@@ -664,9 +664,9 @@ func TestMergeBaseRefusesWhatCompareCannotTell(t *testing.T) {
 		name, body, want string
 		is               error
 	}{
-		{"a list cut short", `{"total_commits":3,"commits":[{"sha":"a"}]}`, "lists 1 of its 3 commits", factoryd.ErrNoMergeBase},
-		{"no commit outside the list", `{"total_commits":1,"commits":[{"sha":"a","parents":[{"sha":"a"}]}]}`, "no commit of sf/up's main is an ancestor", factoryd.ErrNoMergeBase},
-		{"a base off main", fmt.Sprintf(`{"total_commits":1,"commits":[{"sha":"a","parents":[{"sha":%q}]}]}`, side), "is not on sf/up's main", factoryd.ErrNoMergeBase},
+		{"a list cut short", `{"total_commits":3,"commits":[{"sha":"a"}]}`, "lists 1 of its 3 commits", forge.ErrNoMergeBase},
+		{"no commit outside the list", `{"total_commits":1,"commits":[{"sha":"a","parents":[{"sha":"a"}]}]}`, "no commit of sf/up's main is an ancestor", forge.ErrNoMergeBase},
+		{"a base off main", fmt.Sprintf(`{"total_commits":1,"commits":[{"sha":"a","parents":[{"sha":%q}]}]}`, side), "is not on sf/up's main", forge.ErrNoMergeBase},
 		{"no object", `[`, "forgejo compare of", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

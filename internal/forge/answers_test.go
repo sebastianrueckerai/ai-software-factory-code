@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
@@ -78,7 +78,7 @@ func TestAnAnswerPastItsReadLimit(t *testing.T) {
 		_, _ = w.Write([]byte(`{"default_branch":"` + strings.Repeat("a", 1<<20) + `"}`))
 	})
 	_, err := c.RepoDefaultBranch(t.Context(), "sf", "big")
-	if !errors.Is(err, factoryd.ErrAnswerTooLong) || !strings.HasSuffix(err.Error(), ": the answer is longer than its read limit of 1048576 bytes") {
+	if !errors.Is(err, forge.ErrAnswerTooLong) || !strings.HasSuffix(err.Error(), ": the answer is longer than its read limit of 1048576 bytes") {
 		t.Errorf("err = %v", err)
 	}
 	f.Handle("GET /api/v1/repos/sf/exact", func(w http.ResponseWriter, _ *http.Request) {

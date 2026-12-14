@@ -15,6 +15,7 @@ import (
 	"go.temporal.io/sdk/workflow"
 	"gopkg.in/yaml.v3"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -254,7 +255,7 @@ func (r *flow) RequestImage(ctx context.Context, repository, tool, need, image, 
 // imagesOnMain is repo's images.yaml on main and the images it declares,
 // nil and none where it has no file.
 func (r *flow) imagesOnMain(ctx context.Context, repo kernel.Repo) ([]byte, map[string]policy.ImageSpec, error) {
-	raw, _, err := r.forgejo.FileContent(ctx, repo.Owner, repo.Name, prBase, imagesPath)
+	raw, _, err := r.forgejo.FileContent(ctx, repo.Owner, repo.Name, kernel.MainBranch, imagesPath)
 	if errors.Is(err, kernel.ErrNotFound) {
 		return nil, nil, nil
 	}
@@ -469,7 +470,7 @@ func (r *flow) parkWaits(ctx context.Context, t kernel.Task, p ImagePark) (ToolP
 		if err := r.store.TransitionTask(ctx, t.ID, []string{"running"}, "waiting-image"); err != nil {
 			return ToolPark{}, terminalError("task %s is %s, cannot wait for an image: %v", t.ID, t.Status, err)
 		}
-		mirrorTaskState(ctx, r.forgejo, t, "waiting-image")
+		forge.MirrorTaskState(ctx, r.forgejo, t, "waiting-image")
 		pullQueued(ctx, r.store, r.cfg.Workflows, t.Repository)
 	}
 	r.record(ctx, t.ID, "image_park", map[string]any{"image": p.Target, "tool": p.Tool, "need": p.Need, "tool_card": p.ToolTask, "issue": p.ToolIssue})

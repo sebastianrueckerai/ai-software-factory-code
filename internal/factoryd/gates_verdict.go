@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
@@ -2211,7 +2212,7 @@ func (r *gates) rerunCriteriaGate(ctx context.Context, c Case) (bool, error) {
 	if may, err := r.gateMayRun(ctx, plan, openCriteria(p, g.settling(rows)), g); err != nil || !may {
 		return false, err
 	}
-	head, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, prBase)
+	head, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, kernel.MainBranch)
 	if err != nil {
 		return false, err
 	}
@@ -2351,10 +2352,10 @@ func (r *gates) runCriteriaGate(ctx context.Context, id string) {
 	var head, checked string
 	var err error
 	if try.pr != 0 {
-		var ref PullRequestRef
+		var ref forge.PullRequestRef
 		ref, err = r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, try.pr)
 		head, checked = ref.HeadSHA, ref.HeadSHA
-	} else if head, err = r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, prBase); err == nil {
+	} else if head, err = r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, kernel.MainBranch); err == nil {
 		checked, err = r.forgejo.TestedCommit(ctx, repo, head)
 	}
 	if err != nil {

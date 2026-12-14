@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -290,7 +291,7 @@ func (r *routines) agentdocPass(ctx context.Context, p kernel.Project, rt policy
 	if err != nil || len(changes) == 0 {
 		return 0, "", err
 	}
-	commit, err := f.CommitFiles(ctx, docs.Owner, docs.Name, branch, "", Attribution{Role: "routine"},
+	commit, err := f.CommitFiles(ctx, docs.Owner, docs.Name, branch, "", forge.Attribution{Role: "routine"},
 		"agents: the map and the card flow regenerate at code "+textutil.ShortSHA(r.Upstream.Commit), changes)
 	if err != nil {
 		return 0, "", fmt.Errorf("commit the regeneration into %s: %w", docs, err)

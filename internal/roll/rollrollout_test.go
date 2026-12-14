@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 )
 
 // rtDeployment is a Deployment of the factory's namespace as the cluster
@@ -47,7 +48,7 @@ func (w *rtWorld) rtMergedRoll() (task string, pr int64, ref string) {
 	}
 	pr = w.openPull(task)
 	branch := "factory/" + task
-	if err := w.fj.MergePullRequestAsBot(context.Background(), "sf", "ai-software-factory-code", pr, w.f.Branch(w.f.BotUser+"/ai-software-factory-code", branch), factoryd.Attribution{}, "roll"); err != nil {
+	if err := w.fj.MergePullRequestAsBot(context.Background(), "sf", "ai-software-factory-code", pr, w.f.Branch(w.f.BotUser+"/ai-software-factory-code", branch), forge.Attribution{}, "roll"); err != nil {
 		w.t.Fatal(err)
 	}
 	return task, pr, rtRegistry + "factory-gateway@" + next["factory-gateway"].digest("factory-gateway")

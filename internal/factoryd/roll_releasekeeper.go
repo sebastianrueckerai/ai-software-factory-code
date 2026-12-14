@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -93,7 +94,7 @@ type ReleaseStore interface {
 // told held run again, and Deploy now.
 type ReleaseKeeper struct {
 	Store    ReleaseStore
-	Forgejo  *Forgejo
+	Forgejo  *forge.Forgejo
 	Timeline *Timeline
 	Own      kernel.Repo
 	Now      func() time.Time
@@ -447,7 +448,7 @@ func (k *ReleaseKeeper) promoteAgain(ctx context.Context, repository, told strin
 		return err
 	}
 	if held {
-		runs = slices.DeleteFunc(runs, func(r ActionRun) bool { return r.CommitSHA != told })
+		runs = slices.DeleteFunc(runs, func(r forge.ActionRun) bool { return r.CommitSHA != told })
 	}
 	run := newestMain(runs)
 	switch {
@@ -457,7 +458,7 @@ func (k *ReleaseKeeper) promoteAgain(ctx context.Context, repository, told strin
 		return nil
 	}
 	err = k.rerunPromote(ctx, p, *run)
-	if errors.Is(err, ErrNoRerun) || errors.Is(err, kube.ErrRefused) {
+	if errors.Is(err, forge.ErrNoRerun) || errors.Is(err, kube.ErrRefused) {
 		log.Printf("release keeper: %s: %v: production waits for main's next run", repository, err)
 	} else if err != nil {
 		return err
@@ -471,16 +472,16 @@ func (k *ReleaseKeeper) promoteAgain(ctx context.Context, repository, told strin
 // rerunPromote re-runs run's promote job, and no other. A job list Forgejo
 // does not serve (before Forgejo 17) answers ErrNoRerun; a run without a
 // promote job has nothing to run again.
-func (k *ReleaseKeeper) rerunPromote(ctx context.Context, p kernel.Project, run ActionRun) error {
+func (k *ReleaseKeeper) rerunPromote(ctx context.Context, p kernel.Project, run forge.ActionRun) error {
 	repo, token := p.Repo(), k.Forgejo.Access(p).Actions
 	jobs, err := k.Forgejo.ActionRunJobs(ctx, token, repo.Owner, repo.Name, run.ID)
 	if errors.Is(err, kernel.ErrNotFound) {
-		return fmt.Errorf("jobs of run %d of %s: %w: %v", run.ID, repo, ErrNoRerun, err)
+		return fmt.Errorf("jobs of run %d of %s: %w: %v", run.ID, repo, forge.ErrNoRerun, err)
 	}
 	if err != nil {
 		return err
 	}
-	i := slices.IndexFunc(jobs, func(j ActionJob) bool { return j.Name == promoteJob })
+	i := slices.IndexFunc(jobs, func(j forge.ActionJob) bool { return j.Name == promoteJob })
 	if i < 0 {
 		log.Printf("release keeper: %s: run %d has no %s job to run again", repo, run.ID, promoteJob)
 		return nil
@@ -576,7 +577,7 @@ func (k *ReleaseKeeper) MainCommit(ctx context.Context, repository string) (stri
 
 // pushRuns are repository's project and its newest push runs, read with
 // the project's Actions token.
-func (k *ReleaseKeeper) pushRuns(ctx context.Context, repository string) (kernel.Project, []ActionRun, error) {
+func (k *ReleaseKeeper) pushRuns(ctx context.Context, repository string) (kernel.Project, []forge.ActionRun, error) {
 	p, err := k.project(ctx, repository)
 	if err != nil {
 		return kernel.Project{}, nil, err

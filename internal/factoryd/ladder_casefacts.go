@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -899,12 +900,12 @@ func pushedCommit(tl []byte) string {
 // push ends there, one that does not (the push is no longer in the branch)
 // lists none. Forgejo lists newest first; one that lists oldest first is
 // read as it comes.
-func commitsAfter(commits []PRCommit, head, pushed string, scrub *redact.Scrubber) []string {
+func commitsAfter(commits []forge.PRCommit, head, pushed string, scrub *redact.Scrubber) []string {
 	if n := len(commits); n > 1 && commits[n-1].SHA == head {
 		commits = slices.Clone(commits)
 		slices.Reverse(commits)
 	}
-	i := slices.IndexFunc(commits, func(c PRCommit) bool { return c.SHA == pushed })
+	i := slices.IndexFunc(commits, func(c forge.PRCommit) bool { return c.SHA == pushed })
 	if i <= 0 {
 		return nil
 	}

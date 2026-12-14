@@ -32,8 +32,10 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/doclinks"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/imagegen"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
@@ -1371,7 +1373,7 @@ func (g *workflowDirGuard) observe(ev harness.Event) {
 // sits under, if any.
 func workflowDirOf(rel string) (string, bool) {
 	top, _, _ := strings.Cut(rel, "/")
-	return factoryd.WorkflowDir(top)
+	return kernel.WorkflowDir(top)
 }
 
 // refuseMisnamedMigrations is the migration-naming rule, now factoryd's
@@ -1433,7 +1435,7 @@ func commitMessage(e workerEnv) string {
 	if len(subject) > 72 {
 		subject = subject[:72]
 	}
-	return factoryd.Attribution{Role: "agent", Task: e.taskID, Session: e.sessionID, Human: e.author}.Message(
+	return forge.Attribution{Role: "agent", Task: e.taskID, Session: e.sessionID, Human: e.author}.Message(
 		fmt.Sprintf("factory task %s: %s", e.taskID, sanitize.Outbound(subject, nil)))
 }
 

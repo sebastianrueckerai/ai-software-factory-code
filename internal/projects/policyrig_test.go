@@ -15,6 +15,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -106,7 +107,7 @@ func policyLadder() []string {
 // switch, and the Postgres store that holds the versions.
 type policyRig struct {
 	forge *forgetest.Forgejo
-	fj    *factoryd.Forgejo
+	fj    *forge.Forgejo
 	src   *factoryd.ForgejoConfig
 	store *factoryd.PGStore
 	down  *atomic.Bool

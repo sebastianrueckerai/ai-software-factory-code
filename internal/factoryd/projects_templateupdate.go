@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -145,7 +146,7 @@ func (r *Registrar) openTemplateUpdate(ctx context.Context, p kernel.Project, wa
 	if err != nil {
 		return "", err
 	}
-	if _, err := f.CommitFiles(ctx, fork.Owner, fork.Name, "main", TemplateUpdateBranch, Attribution{Role: "registration"}, "Template update from "+p.Template+" (registration)", changes); err != nil {
+	if _, err := f.CommitFiles(ctx, fork.Owner, fork.Name, "main", TemplateUpdateBranch, forge.Attribution{Role: "registration"}, "Template update from "+p.Template+" (registration)", changes); err != nil {
 		return "", err
 	}
 	ref, err := f.CreatePullRequest(ctx, repo.Owner, repo.Name, fork.Owner+":"+TemplateUpdateBranch, "main", TemplateUpdateTitle, body)
@@ -178,9 +179,9 @@ func TemplateUpdateCard(template string, number int64, files string) BriefText {
 // number on project p (roadmap 187): source template-update, so its run
 // verifies the open pull request instead of opening one. Without a card
 // store it files none. The pass counts the cards filed.
-func (r *Registrar) fileTemplateCard(ctx context.Context, p kernel.Project, number int64, files string) (kernel.Task, IssueRef, error) {
+func (r *Registrar) fileTemplateCard(ctx context.Context, p kernel.Project, number int64, files string) (kernel.Task, forge.IssueRef, error) {
 	if r.Cards == nil {
-		return kernel.Task{}, IssueRef{}, nil
+		return kernel.Task{}, forge.IssueRef{}, nil
 	}
 	t, ref, err := FileFactoryPRTask(ctx, r.Cards, r.Forgejo, r.Workflows, r.Timeline, r.Policy().Document.Budget, p, TemplateUpdateCard(p.Template, number, files), []string{"improvement"},
 		kernel.Task{ID: kernel.NewTaskID(), Source: SourceTemplateUpdate}, number, "")
@@ -268,7 +269,7 @@ func (r *Registrar) fileDueCard(ctx context.Context, p kernel.Project, number in
 // deletes the branch, and the next pass opens the new pull request: Forgejo
 // closes a deleted branch's pull requests in the background, which could
 // take a new one with them.
-func (r *Registrar) leftBranch(ctx context.Context, f *Forgejo, p kernel.Project, want map[string][]byte) (kube.Change, error) {
+func (r *Registrar) leftBranch(ctx context.Context, f *forge.Forgejo, p kernel.Project, want map[string][]byte) (kube.Change, error) {
 	repo, fork := p.Repo(), f.Fork(p.Repo())
 	last, err := f.LastClosedPullRequestFrom(ctx, repo.Owner, repo.Name, f.BotUser, fork, TemplateUpdateBranch)
 	if err != nil {
@@ -305,7 +306,7 @@ func (r *Registrar) leftBranch(ctx context.Context, f *Forgejo, p kernel.Project
 // changes or Forgejo finds it not mergeable (Forgejo merges nothing into a
 // branch up to date); a main that conflicts with the branch closes the
 // pull request, which the next pass opens anew from main.
-func (r *Registrar) keepTemplateUpdate(ctx context.Context, f *Forgejo, p kernel.Project, pr PullRequestRef, want map[string][]byte, body string) (kube.Change, error) {
+func (r *Registrar) keepTemplateUpdate(ctx context.Context, f *forge.Forgejo, p kernel.Project, pr forge.PullRequestRef, want map[string][]byte, body string) (kube.Change, error) {
 	repo, fork := p.Repo(), f.Fork(p.Repo())
 	changes, err := branchChanges(ctx, f, repo, pr.Number, want)
 	if err != nil {
@@ -314,14 +315,14 @@ func (r *Registrar) keepTemplateUpdate(ctx context.Context, f *Forgejo, p kernel
 	c := kube.Unchanged
 	if len(changes) > 0 || !pr.Mergeable {
 		err := f.UpdatePullRequest(ctx, repo.Owner, repo.Name, pr.Number)
-		if errors.Is(err, ErrUpdateConflict) {
+		if errors.Is(err, forge.ErrUpdateConflict) {
 			return r.closeTemplateUpdate(ctx, f, repo, pr.Number, "main conflicts with its branch, and the next pass opens it anew from main")
 		}
 		if err == nil {
 			changes, err = branchChanges(ctx, f, repo, pr.Number, want)
 		}
 		if err == nil && len(changes) > 0 {
-			_, err = f.CommitFiles(ctx, fork.Owner, fork.Name, TemplateUpdateBranch, "", Attribution{Role: "registration"}, "Template update from "+p.Template+" (registration)", changes)
+			_, err = f.CommitFiles(ctx, fork.Owner, fork.Name, TemplateUpdateBranch, "", forge.Attribution{Role: "registration"}, "Template update from "+p.Template+" (registration)", changes)
 		}
 		if err != nil {
 			return "", err
@@ -355,7 +356,7 @@ func (r *Registrar) keepTemplateUpdate(ctx context.Context, f *Forgejo, p kernel
 
 // branchChanges bring the pull request's branch to want, and every other
 // file it changes back to main's, so its diff carries nothing else.
-func branchChanges(ctx context.Context, f *Forgejo, repo kernel.Repo, number int64, want map[string][]byte) ([]FileChange, error) {
+func branchChanges(ctx context.Context, f *forge.Forgejo, repo kernel.Repo, number int64, want map[string][]byte) ([]forge.FileChange, error) {
 	files, err := f.PullRequestFiles(ctx, repo.Owner, repo.Name, number)
 	if err != nil {
 		return nil, err
@@ -381,8 +382,8 @@ func branchChanges(ctx context.Context, f *Forgejo, repo kernel.Repo, number int
 
 // fileChanges are the changes that bring ref of repo to files and delete
 // the paths of gone it has.
-func fileChanges(ctx context.Context, f *Forgejo, repo kernel.Repo, ref string, files map[string][]byte, gone []string) ([]FileChange, error) {
-	var out []FileChange
+func fileChanges(ctx context.Context, f *forge.Forgejo, repo kernel.Repo, ref string, files map[string][]byte, gone []string) ([]forge.FileChange, error) {
+	var out []forge.FileChange
 	for _, path := range slices.Concat(slices.Sorted(maps.Keys(files)), gone) {
 		have, blob, err := f.FileContent(ctx, repo.Owner, repo.Name, ref, path)
 		if err != nil && !errors.Is(err, kernel.ErrNotFound) {
@@ -391,9 +392,9 @@ func fileChanges(ctx context.Context, f *Forgejo, repo kernel.Repo, ref string, 
 		content, keep := files[path]
 		switch {
 		case !keep && blob != "":
-			out = append(out, FileChange{Path: path, Blob: blob, Delete: true})
+			out = append(out, forge.FileChange{Path: path, Blob: blob, Delete: true})
 		case keep && (blob == "" || !bytes.Equal(have, content)):
-			out = append(out, FileChange{Path: path, Content: content, Blob: blob})
+			out = append(out, forge.FileChange{Path: path, Content: content, Blob: blob})
 		}
 	}
 	return out, nil
@@ -409,7 +410,7 @@ func fileChanges(ctx context.Context, f *Forgejo, repo kernel.Repo, ref string, 
 // before all of these when one exists, as factoryd's recorded close with
 // why as its comment (roadmap 187): the close ends the card as an
 // approver's would.
-func (r *Registrar) closeTemplateUpdate(ctx context.Context, f *Forgejo, repo kernel.Repo, number int64, why string) (kube.Change, error) {
+func (r *Registrar) closeTemplateUpdate(ctx context.Context, f *forge.Forgejo, repo kernel.Repo, number int64, why string) (kube.Change, error) {
 	fork := f.Fork(repo)
 	if task, ok, err := r.cardByPR(ctx, repo, number); err != nil {
 		return "", err

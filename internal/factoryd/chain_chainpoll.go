@@ -4,12 +4,10 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
 	"maps"
-	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
@@ -17,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -373,35 +372,6 @@ func (s *chainStore) RefreshChainStatus(ctx context.Context, repository, sha, st
 	return err
 }
 
-// WorkflowList names repo's workflow files, of .forgejo/workflows and
-// the .gitea one Forgejo also honours, at main's head: an empty list is
-// a repository whose pushes run nothing.
-func (f *Forgejo) WorkflowList(ctx context.Context, repo kernel.Repo) ([]string, error) {
-	var out []string
-	for _, dir := range []string{".forgejo/workflows", ".gitea/workflows"} {
-		body, err := f.projectsCall(ctx, http.MethodGet,
-			fmt.Sprintf("/api/v1/repos/%s/contents/%s?ref=%s", repo, dir, prBase), nil, http.StatusOK)
-		if errors.Is(err, kernel.ErrNotFound) {
-			continue // a repository without the directory
-		}
-		if err != nil {
-			return nil, err
-		}
-		var entries []struct {
-			Name string `json:"name"`
-		}
-		if err := json.Unmarshal(body, &entries); err != nil {
-			return nil, fmt.Errorf("forgejo workflows %s: %w", repo, err)
-		}
-		for _, e := range entries {
-			if strings.HasSuffix(e.Name, ".yml") || strings.HasSuffix(e.Name, ".yaml") {
-				out = append(out, dir+"/"+e.Name)
-			}
-		}
-	}
-	return out, nil
-}
-
 // ChainStore is the chain's rows — what the poller reads and writes of
 // chain_runs, the covered merged cards among them, the head row's stall
 // ladder — and the repair and stall cards its head files.
@@ -491,7 +461,7 @@ type chainEpisode struct {
 // a workflow degrades to none for itself; a chain block the poller
 // cannot read leaves its repository unrecorded.
 type ChainPoller struct {
-	Forgejo  *Forgejo
+	Forgejo  *forge.Forgejo
 	Store    ChainStore
 	Projects ChainProjects
 	// Policy is the version in force: the repository's project file
@@ -850,21 +820,6 @@ func (p *ChainPoller) serves(ctx context.Context, proj kernel.Project) (bool, po
 	return true, chain, nil
 }
 
-// RepoVisible reports whether the projects token can see repo at all:
-// a contents call answers 404 alike for a missing workflows directory
-// and a repository the token has no access to, and the two must not
-// read alike on the board.
-func (f *Forgejo) RepoVisible(ctx context.Context, repo kernel.Repo) (bool, error) {
-	_, err := f.projectsCall(ctx, http.MethodGet, "/api/v1/repos/"+repo.String(), nil, http.StatusOK)
-	switch {
-	case err == nil:
-		return true, nil
-	case errors.Is(err, kernel.ErrNotFound):
-		return false, nil
-	}
-	return false, err
-}
-
 // watching reads whether repository's pushes run a workflow at all: a
 // repository whose workflow list is empty has no chain to record —
 // PR-only CI and mode run cannot produce one — and degrades to none for
@@ -1062,16 +1017,16 @@ func (p *ChainPoller) record(ctx context.Context, proj kernel.Project, cfg polic
 
 // mainRuns are proj's newest push runs on main, oldest first: each carry
 // reads the run before it.
-func (p *ChainPoller) mainRuns(ctx context.Context, proj kernel.Project) ([]ActionRun, error) {
+func (p *ChainPoller) mainRuns(ctx context.Context, proj kernel.Project) ([]forge.ActionRun, error) {
 	repo := proj.Repo()
 	runs, err := p.Forgejo.ActionRuns(ctx, p.Forgejo.Access(proj).Actions, repo.Owner, repo.Name,
 		url.Values{"event": {"push"}, "limit": {strconv.Itoa(runsPage)}})
 	if err != nil {
 		return nil, err
 	}
-	var seen []ActionRun
+	var seen []forge.ActionRun
 	for i := len(runs) - 1; i >= 0; i-- {
-		if runs[i].PrettyRef == prBase && len(runs[i].CommitSHA) >= 7 {
+		if runs[i].PrettyRef == kernel.MainBranch && len(runs[i].CommitSHA) >= 7 {
 			seen = append(seen, runs[i])
 		}
 	}
@@ -1151,7 +1106,7 @@ func (p *ChainPoller) backfillRepository(ctx context.Context, proj kernel.Projec
 
 // chainCarried lists the pull requests of the cards whose own merge
 // commit lies in run's compare range, ascending.
-func (p *ChainPoller) chainCarried(ctx context.Context, repo kernel.Repo, run ActionRun, prev string) ([]int64, error) {
+func (p *ChainPoller) chainCarried(ctx context.Context, repo kernel.Repo, run forge.ActionRun, prev string) ([]int64, error) {
 	shas, err := p.rangeSHAs(ctx, repo, run, prev)
 	if err != nil || len(shas) == 0 {
 		return nil, err
@@ -1167,7 +1122,7 @@ func (p *ChainPoller) chainCarried(ctx context.Context, repo kernel.Repo, run Ac
 // has no run before it to compare: it reads its own first parent, so its
 // merge's pull requests still map. A compare of two commits never
 // changes, so its answer is kept for the cards a later tick maps late.
-func (p *ChainPoller) rangeSHAs(ctx context.Context, repo kernel.Repo, run ActionRun, prev string) ([]string, error) {
+func (p *ChainPoller) rangeSHAs(ctx context.Context, repo kernel.Repo, run forge.ActionRun, prev string) ([]string, error) {
 	key := [3]string{repo.String(), prev, run.CommitSHA}
 	if shas, ok := p.ranges[key]; ok {
 		return shas, nil
@@ -1207,7 +1162,7 @@ const chainRangesKept = 512
 // while no run's range holds it, the run of the commit it was tested as
 // (TestedCommit) records it. Only a card without a row is written, so no
 // row moves, and nothing is read while no such card exists.
-func (p *ChainPoller) recordLate(ctx context.Context, proj kernel.Project, seen []ActionRun, verdictOf func(string) (string, error), superseded func(ActionRun) (bool, error), uncarried *uncarriedCards) error {
+func (p *ChainPoller) recordLate(ctx context.Context, proj kernel.Project, seen []forge.ActionRun, verdictOf func(string) (string, error), superseded func(forge.ActionRun) (bool, error), uncarried *uncarriedCards) error {
 	if err := uncarried.load(ctx, p.Store, proj.Repository); err != nil {
 		return err
 	}
@@ -1261,7 +1216,7 @@ func (p *ChainPoller) recordLate(ctx context.Context, proj kernel.Project, seen 
 		if err != nil {
 			return err
 		}
-		i := slices.IndexFunc(seen, func(r ActionRun) bool { return r.CommitSHA == tested })
+		i := slices.IndexFunc(seen, func(r forge.ActionRun) bool { return r.CommitSHA == tested })
 		if tested == sha || i < 0 {
 			continue
 		}
@@ -1303,8 +1258,8 @@ func (p *ChainPoller) testedCommit(ctx context.Context, repo kernel.Repo, sha st
 // that tested them. A finished run's test context no longer changes, so
 // the answer is kept across ticks. A failed read counts as not
 // superseded, logged once per run.
-func (p *ChainPoller) supersededOf(ctx context.Context, repo kernel.Repo, cfg policy.ChainConfig, seen []ActionRun) func(ActionRun) (bool, error) {
-	return func(run ActionRun) (bool, error) {
+func (p *ChainPoller) supersededOf(ctx context.Context, repo kernel.Repo, cfg policy.ChainConfig, seen []forge.ActionRun) func(forge.ActionRun) (bool, error) {
+	return func(run forge.ActionRun) (bool, error) {
 		if cfg.TestContext == "" || run.Status != "success" || seen[len(seen)-1].CommitSHA == run.CommitSHA {
 			return false, nil
 		}
@@ -1333,7 +1288,7 @@ func (p *ChainPoller) supersededOf(ctx context.Context, repo kernel.Repo, cfg po
 // passOver is the prev a superseded run leaves: the one it found, or its
 // own parent when it opens the window, so the next run's compare covers
 // the run's commits.
-func (p *ChainPoller) passOver(ctx context.Context, repo kernel.Repo, run ActionRun, prev string) (string, error) {
+func (p *ChainPoller) passOver(ctx context.Context, repo kernel.Repo, run forge.ActionRun, prev string) (string, error) {
 	if prev != "" {
 		return prev, nil
 	}
@@ -1344,7 +1299,7 @@ func (p *ChainPoller) passOver(ctx context.Context, repo kernel.Repo, run Action
 func (p *ChainPoller) reportedContexts(ctx context.Context, repo kernel.Repo, sha string) (map[string]string, error) {
 	combined, err := p.Forgejo.CombinedStatus(ctx, repo.Owner, repo.Name, sha)
 	if errors.Is(err, kernel.ErrNotFound) {
-		combined, err = CombinedStatus{}, nil // a commit nothing reported on yet
+		combined, err = forge.CombinedStatus{}, nil // a commit nothing reported on yet
 	}
 	if err != nil {
 		return nil, err
@@ -1378,7 +1333,7 @@ func RequiredContextLine(context, state string) string {
 // and context of a red head, each pending one of a pending head, a
 // pending run with its link; stuck are the runs on the commit still
 // running or cancelled, what a re-run moves: a skipped run concluded.
-func (p *ChainPoller) headVerdict(ctx context.Context, repo kernel.Repo, cfg policy.ChainConfig, seen []ActionRun, sha string) (verdict string, findings []string, stuck []ActionRun, err error) {
+func (p *ChainPoller) headVerdict(ctx context.Context, repo kernel.Repo, cfg policy.ChainConfig, seen []forge.ActionRun, sha string) (verdict string, findings []string, stuck []forge.ActionRun, err error) {
 	var red, pending []string
 	for _, run := range seen {
 		if run.CommitSHA != sha {
@@ -1480,7 +1435,7 @@ func (p *ChainPoller) CommitVerdict(ctx context.Context, repository, sha string)
 // arms from the head row's own updated_at — frozen while its verdict
 // stands still — so a factoryd restart reads the time the pending was
 // first recorded instead of re-arming the stall.
-func (p *ChainPoller) watch(ctx context.Context, proj kernel.Project, verdict string, stall time.Duration, run ActionRun, findings []string, stuck []ActionRun) {
+func (p *ChainPoller) watch(ctx context.Context, proj kernel.Project, verdict string, stall time.Duration, run forge.ActionRun, findings []string, stuck []forge.ActionRun) {
 	repository, sha := proj.Repository, run.CommitSHA
 	for k := range p.episodes {
 		if k.repository == repository && k.sha != sha {
@@ -1531,8 +1486,8 @@ func (p *ChainPoller) watch(ctx context.Context, proj kernel.Project, verdict st
 // runner took its next job, whose runner pod may wait for a node), which
 // is no stall. A run's jobs are read only once its own start lies past
 // bound; a failed read leaves its start.
-func (p *ChainPoller) headClock(ctx context.Context, proj kernel.Project, stuck []ActionRun, since time.Time, bound time.Duration) (time.Time, bool) {
-	if len(stuck) > 0 && !slices.ContainsFunc(stuck, func(r ActionRun) bool { return r.Status != "waiting" }) {
+func (p *ChainPoller) headClock(ctx context.Context, proj kernel.Project, stuck []forge.ActionRun, since time.Time, bound time.Duration) (time.Time, bool) {
+	if len(stuck) > 0 && !slices.ContainsFunc(stuck, func(r forge.ActionRun) bool { return r.Status != "waiting" }) {
 		return since, false
 	}
 	later := func(t time.Time) {
@@ -1565,8 +1520,8 @@ func (p *ChainPoller) headClock(ctx context.Context, proj kernel.Project, stuck 
 
 // endedRuns are the runs of runs that ended, the ones Forgejo runs again: it
 // refuses a run that still runs or waits ("workflow is still running").
-func endedRuns(runs []ActionRun) []ActionRun {
-	return slices.DeleteFunc(slices.Clone(runs), func(r ActionRun) bool { return !r.Finished() })
+func endedRuns(runs []forge.ActionRun) []forge.ActionRun {
+	return slices.DeleteFunc(slices.Clone(runs), func(r forge.ActionRun) bool { return !r.Finished() })
 }
 
 func (p *ChainPoller) now() time.Time {
@@ -1603,7 +1558,7 @@ func (p *ChainPoller) stalled(ctx context.Context, repository, sha string) {
 // which Forgejo does not run again, a skipped run, a required status:
 // never re-run). One stall card stands per repository; a closed one of
 // this commit ("check again") holds the next a bound after its close.
-func (p *ChainPoller) climb(ctx context.Context, proj kernel.Project, sha string, bound time.Duration, since time.Time, l ChainLadder, pending []string, stuck []ActionRun) {
+func (p *ChainPoller) climb(ctx context.Context, proj kernel.Project, sha string, bound time.Duration, since time.Time, l ChainLadder, pending []string, stuck []forge.ActionRun) {
 	repository := proj.Repository
 	atOnce := false
 	if stuck = endedRuns(stuck); l.RerunAt.IsZero() && len(stuck) > 0 {
@@ -1616,7 +1571,7 @@ func (p *ChainPoller) climb(ctx context.Context, proj kernel.Project, sha string
 			log.Printf("chain poller: %s: stamp the re-run of %s: %v", repository, sha, err)
 			return
 		}
-		if !errors.Is(err, ErrNoRerun) {
+		if !errors.Is(err, forge.ErrNoRerun) {
 			if err != nil {
 				log.Printf("chain poller: %s: re-run at %s: %v: the stall card follows a bound later", repository, sha, err)
 			} else {
@@ -1713,17 +1668,17 @@ var errRunsAgain = errors.New("the run runs again")
 // Forgejo re-runs none (no rerun API, or an actions token without the
 // right), the other failures joined, a refusal of a run whose jobs then
 // show it runs again among them as errRunsAgain.
-func (p *ChainPoller) rerun(ctx context.Context, proj kernel.Project, runs []ActionRun) error {
+func (p *ChainPoller) rerun(ctx context.Context, proj kernel.Project, runs []forge.ActionRun) error {
 	repo := proj.Repo()
 	token := p.Forgejo.Access(proj).Actions
 	var errs []error
 	for _, run := range runs {
 		err := p.Forgejo.RerunActionRun(ctx, token, repo.Owner, repo.Name, run.ID)
-		if errors.Is(err, ErrNoRerun) {
+		if errors.Is(err, forge.ErrNoRerun) {
 			return err
 		}
 		if err != nil {
-			if jobs, jerr := p.Forgejo.ActionRunJobs(ctx, token, repo.Owner, repo.Name, run.ID); jerr == nil && slices.ContainsFunc(jobs, func(j ActionJob) bool { return !doneStatus(j.Status) }) {
+			if jobs, jerr := p.Forgejo.ActionRunJobs(ctx, token, repo.Owner, repo.Name, run.ID); jerr == nil && slices.ContainsFunc(jobs, func(j forge.ActionJob) bool { return !forge.DoneStatus(j.Status) }) {
 				err = fmt.Errorf("run %d: %w: %v", run.Index, errRunsAgain, err)
 			}
 		}
@@ -1798,7 +1753,7 @@ func (p *ChainPoller) projectOf(ctx context.Context, repository string) (kernel.
 // repair is the red head's seam: the head row of repository that run
 // concludes failed; findings name each red run and each red required
 // context.
-func (p *ChainPoller) repair(ctx context.Context, repository string, run ActionRun, findings []string) {
+func (p *ChainPoller) repair(ctx context.Context, repository string, run forge.ActionRun, findings []string) {
 	log.Printf("chain poller: %s head %s red: %s", repository, run.CommitSHA, strings.Join(findings, "; "))
 	p.raiseChainAlert(ctx, repository, AlertChainRed, map[string]any{"sha": run.CommitSHA, "run": run.ID, "findings": findings})
 	p.fileRepair(ctx, repository, run, findings)
@@ -1821,7 +1776,7 @@ func (p *ChainPoller) raiseChainAlert(ctx context.Context, repository, kind stri
 // a human card asking the same (RepairQuestion). The factory's own
 // repository files none: mainfix owns a red push run there and the roll
 // task a red roll, each with its own card.
-func (p *ChainPoller) fileRepair(ctx context.Context, repository string, run ActionRun, findings []string) {
+func (p *ChainPoller) fileRepair(ctx context.Context, repository string, run forge.ActionRun, findings []string) {
 	if p.Own.Name != "" && repository == p.Own.String() {
 		return
 	}

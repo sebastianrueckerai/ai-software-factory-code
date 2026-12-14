@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
@@ -20,7 +20,7 @@ var appRepo = kernel.Repo{Owner: "acme", Name: "app"}
 
 // projectRepo is acme/app, owned by the projects user through its
 // organisation, holding main with two files.
-func projectRepo(t *testing.T) (*forgetest.Forgejo, *factoryd.Forgejo) {
+func projectRepo(t *testing.T) (*forgetest.Forgejo, *forge.Forgejo) {
 	t.Helper()
 	f, fg := newForge(t)
 	f.AddOrg("acme", projectsUser)
@@ -140,7 +140,7 @@ func TestCollaboratorsOfAProject(t *testing.T) {
 	if err := fg.AddProjectCollaborator(ctx, appRepo, "dev", "write"); err != nil {
 		t.Fatal(err)
 	}
-	if err := fg.AdminAddCollaborator(ctx, factoryd.AdminAuth{User: f.AdminUser, Password: f.AdminPassword}, appRepo, "cia", "read"); err != nil {
+	if err := fg.AdminAddCollaborator(ctx, forge.AdminAuth{User: f.AdminUser, Password: f.AdminPassword}, appRepo, "cia", "read"); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := fg.ProjectCollaborators(ctx, appRepo); !slices.Equal(got, []string{"cia", "dev", f.BotUser}) {
@@ -169,7 +169,7 @@ func TestCollaboratorsOfAProject(t *testing.T) {
 	if err := fg.AddProjectCollaborator(ctx, appRepo, "ghost", "write"); !errors.Is(err, kube.ErrRefused) {
 		t.Errorf("an unknown user: %v", err)
 	}
-	if err := fg.AdminAddCollaborator(ctx, factoryd.AdminAuth{User: f.BotUser, Password: f.BotPassword}, appRepo, "dev", "write"); err == nil {
+	if err := fg.AdminAddCollaborator(ctx, forge.AdminAuth{User: f.BotUser, Password: f.BotPassword}, appRepo, "dev", "write"); err == nil {
 		t.Error("a writer made a collaborator")
 	}
 }
@@ -187,7 +187,7 @@ func TestBranchesOfAProject(t *testing.T) {
 	if c, err := fg.EnsureBranchFrom(ctx, appRepo, "main", "main"); err != nil || c != kube.Unchanged {
 		t.Errorf("existing: %v %v", c, err)
 	}
-	if c, err := fg.EnsureBranchFrom(ctx, appRepo, "deploy", "absent"); err != nil || c != factoryd.NoMain {
+	if c, err := fg.EnsureBranchFrom(ctx, appRepo, "deploy", "absent"); err != nil || c != forge.NoMain {
 		t.Errorf("no source: %v %v", c, err)
 	}
 	if f.Branch("acme/app", "deploy") != "" {
@@ -210,7 +210,7 @@ func TestBranchProtectionRoundTrip(t *testing.T) {
 	if _, ok, err := fg.ProjectBranchProtection(ctx, appRepo, "main"); err != nil || ok {
 		t.Fatalf("none yet: %v %v", ok, err)
 	}
-	want := factoryd.BranchProtection{
+	want := forge.BranchProtection{
 		EnablePush: true, EnablePushWhitelist: true, PushWhitelistUsernames: []string{"factory-agent"},
 		EnableMergeWhitelist: true, MergeWhitelistUsernames: []string{"merger"}, EnableApprovalsWhitelist: true,
 		ApprovalsWhitelistUsernames: []string{"gate"}, RequiredApprovals: 1, ApplyToAdmins: true, BlockOnRejectedReviews: true,
@@ -231,12 +231,12 @@ func TestBranchProtectionRoundTrip(t *testing.T) {
 		t.Errorf("creating twice: %v", err)
 	}
 
-	edit := factoryd.BranchProtection{EnablePush: true, RequiredApprovals: 2}
+	edit := forge.BranchProtection{EnablePush: true, RequiredApprovals: 2}
 	if err := fg.SaveProjectBranchProtection(ctx, appRepo, "main", edit, true); err != nil {
 		t.Fatal(err)
 	}
 	got, _, _ = fg.ProjectBranchProtection(ctx, appRepo, "main")
-	wantEdit := factoryd.BranchProtection{EnablePush: true, RequiredApprovals: 2,
+	wantEdit := forge.BranchProtection{EnablePush: true, RequiredApprovals: 2,
 		PushWhitelistUsernames: []string{}, MergeWhitelistUsernames: []string{}, ApprovalsWhitelistUsernames: []string{}}
 	if !reflect.DeepEqual(got, wantEdit) {
 		t.Errorf("edited %+v, want absent lists sent empty: %+v", got, wantEdit)
@@ -249,7 +249,7 @@ func TestBranchProtectionRoundTrip(t *testing.T) {
 func TestBranchProtectionOfASlashedBranch(t *testing.T) {
 	f, fg := projectRepo(t)
 	ctx := context.Background()
-	b := factoryd.BranchProtection{EnablePush: true, RequiredApprovals: 1}
+	b := forge.BranchProtection{EnablePush: true, RequiredApprovals: 1}
 	if err := fg.SaveProjectBranchProtection(ctx, appRepo, "release/1", b, false); err != nil {
 		t.Fatal(err)
 	}

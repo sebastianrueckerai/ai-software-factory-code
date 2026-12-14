@@ -29,6 +29,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/console"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	gwpack "github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -574,7 +575,7 @@ func (p *acceptProjects) Projects(context.Context) ([]kernel.Project, error) { r
 type acceptMirrors struct {
 	mu   sync.Mutex
 	rows map[string]factoryd.Mirror
-	push map[string][]factoryd.PushMirror
+	push map[string][]forge.PushMirror
 }
 
 func (m *acceptMirrors) ClearGitHubFailures(_ context.Context, _ string) error { return nil }
@@ -610,7 +611,7 @@ func (m *acceptMirrors) DeleteMirror(_ context.Context, project, direction strin
 	return nil
 }
 
-func (m *acceptMirrors) PushMirrors(_ context.Context, repo kernel.Repo) ([]factoryd.PushMirror, error) {
+func (m *acceptMirrors) PushMirrors(_ context.Context, repo kernel.Repo) ([]forge.PushMirror, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return slices.Clone(m.push[repo.String()]), nil
@@ -620,7 +621,7 @@ func (m *acceptMirrors) AddPushMirror(_ context.Context, repo kernel.Repo, addre
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	key := repo.String()
-	m.push[key] = append(m.push[key], factoryd.PushMirror{RemoteName: fmt.Sprintf("remote_mirror_%d", len(m.push[key])), RemoteAddress: address})
+	m.push[key] = append(m.push[key], forge.PushMirror{RemoteName: fmt.Sprintf("remote_mirror_%d", len(m.push[key])), RemoteAddress: address})
 	return nil
 }
 
@@ -630,7 +631,7 @@ func (m *acceptMirrors) DeletePushMirror(_ context.Context, repo kernel.Repo, na
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	key := repo.String()
-	m.push[key] = slices.DeleteFunc(m.push[key], func(p factoryd.PushMirror) bool { return p.RemoteName == name })
+	m.push[key] = slices.DeleteFunc(m.push[key], func(p forge.PushMirror) bool { return p.RemoteName == name })
 	return nil
 }
 
@@ -1257,7 +1258,7 @@ func newRig(t *testing.T) *rig {
 			MergeRule: "human", Objects: policy.ObjectsSeed, Agents: "coder", File: true, Process: "maintenance",
 			Tracks: policy.Tracks{Direct: policy.Track{Class: "coder"}}}}},
 		Events: evs, Bus: evs.bus, Chat: ch,
-		Mirrors:  &acceptMirrors{rows: map[string]factoryd.Mirror{}, push: map[string][]factoryd.PushMirror{}},
+		Mirrors:  &acceptMirrors{rows: map[string]factoryd.Mirror{}, push: map[string][]forge.PushMirror{}},
 		Operator: &factoryd.OperatorModel{GatewayURL: gwsrv.URL, Token: "gw-token"},
 	}
 	cardReads(&cfg, nil, tasks)

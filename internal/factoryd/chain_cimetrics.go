@@ -13,6 +13,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 )
 
@@ -27,7 +28,7 @@ type CIRunRecorder interface {
 // in memory: after a restart it starts from the newest page, and what
 // finished while it was down is lost.
 type CIRuns struct {
-	Forgejo     *Forgejo
+	Forgejo     *forge.Forgejo
 	Owner, Repo string
 	Token       string // reads the repository's Actions
 	Metrics     *telemetry.Metrics
@@ -137,14 +138,14 @@ func (c *CIRuns) poll(ctx context.Context) {
 }
 
 func (c *CIRuns) pollJobs(ctx context.Context) error {
-	taskID := func(t ActionTask) int64 { return t.ID }
-	tasks, err := readPages(ctx, &c.jobs, func(ctx context.Context, page int) ([]ActionTask, error) {
+	taskID := func(t forge.ActionTask) int64 { return t.ID }
+	tasks, err := readPages(ctx, &c.jobs, func(ctx context.Context, page int) ([]forge.ActionTask, error) {
 		return c.Forgejo.ActionTasks(ctx, c.Token, c.Owner, c.Repo, page)
 	}, taskID)
 	if err != nil {
 		return err
 	}
-	for _, t := range fresh(&c.jobs, tasks, taskID, ActionTask.Finished) {
+	for _, t := range fresh(&c.jobs, tasks, taskID, forge.ActionTask.Finished) {
 		c.Metrics.CIJobDuration.Record(ctx, t.RunSeconds(), metric.WithAttributes(
 			attribute.String("job", t.Name), attribute.String("event", t.Event), attribute.String("status", t.Status)))
 	}
@@ -154,14 +155,14 @@ func (c *CIRuns) pollJobs(ctx context.Context) error {
 // pollRuns emits each finished run's wall time, from the event that
 // created it (the push) to its last job's finish: queue time included.
 func (c *CIRuns) pollRuns(ctx context.Context) error {
-	runID := func(r ActionRun) int64 { return r.ID }
-	runs, err := readPages(ctx, &c.runs, func(ctx context.Context, page int) ([]ActionRun, error) {
+	runID := func(r forge.ActionRun) int64 { return r.ID }
+	runs, err := readPages(ctx, &c.runs, func(ctx context.Context, page int) ([]forge.ActionRun, error) {
 		return c.Forgejo.ActionRuns(ctx, c.Token, c.Owner, c.Repo, url.Values{"page": {strconv.Itoa(page)}, "limit": {strconv.Itoa(runsPage)}})
 	}, runID)
 	if err != nil {
 		return err
 	}
-	for _, r := range fresh(&c.runs, runs, runID, ActionRun.Finished) {
+	for _, r := range fresh(&c.runs, runs, runID, forge.ActionRun.Finished) {
 		c.Metrics.CIRunDuration.Record(ctx, r.Stopped.Sub(r.Created).Seconds(), metric.WithAttributes(
 			attribute.String("event", r.Event), attribute.String("status", r.Status)))
 		if c.Runs != nil && r.CommitSHA != "" {
@@ -211,7 +212,7 @@ func NewCIQueue(m *telemetry.Metrics) *CIQueue {
 // waiting (cancelled, or taken and finished between two polls) is dropped
 // unmeasured. At a label's first poll the jobs already taken were queued
 // before factoryd looked: neither measured nor counted.
-func (q *CIQueue) Observe(ctx context.Context, label string, jobs []CIJob) {
+func (q *CIQueue) Observe(ctx context.Context, label string, jobs []forge.CIJob) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	now := q.now()
@@ -296,8 +297,8 @@ const ciJobsPages = 3
 
 // CIJobsOf lists the finished jobs of the runs on sha, oldest first: name,
 // status, queue seconds where the queue measured them and run seconds.
-func CIJobsOf(ctx context.Context, f *Forgejo, token, owner, repo, sha string, queue *CIQueue) ([]map[string]any, error) {
-	var matched []ActionTask
+func CIJobsOf(ctx context.Context, f *forge.Forgejo, token, owner, repo, sha string, queue *CIQueue) ([]map[string]any, error) {
+	var matched []forge.ActionTask
 	for page := 1; page <= ciJobsPages; page++ {
 		items, err := f.ActionTasks(ctx, token, owner, repo, page)
 		if err != nil {
@@ -313,7 +314,7 @@ func CIJobsOf(ctx context.Context, f *Forgejo, token, owner, repo, sha string, q
 			break
 		}
 	}
-	slices.SortFunc(matched, func(a, b ActionTask) int { return cmp.Compare(a.ID, b.ID) })
+	slices.SortFunc(matched, func(a, b forge.ActionTask) int { return cmp.Compare(a.ID, b.ID) })
 	jobs := make([]map[string]any, 0, len(matched))
 	for _, t := range matched {
 		j := map[string]any{"name": t.Name, "status": t.Status, "run_s": t.RunSeconds()}

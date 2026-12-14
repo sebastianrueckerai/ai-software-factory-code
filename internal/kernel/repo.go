@@ -33,3 +33,14 @@ func NewID(prefix string) string {
 	}
 	return prefix + hex.EncodeToString(b)
 }
+
+// MainBranch is the branch every task pull request targets.
+const MainBranch = "main"
+
+// NonNil is s, or an empty slice for nil: JSON writes [] instead of null.
+func NonNil[T any](s []T) []T {
+	if s == nil {
+		return []T{}
+	}
+	return s
+}

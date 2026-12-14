@@ -29,7 +29,7 @@ type readRig struct {
 func newReadRig(t *testing.T) *readRig {
 	t.Helper()
 	s := pgStore(t)
-	f, fj := forge(t, "sf/acme")
+	f, fj := newForge(t, "sf/acme")
 	tree := policy.Tree{Projects: map[string]policy.ProjectConfig{
 		"acme": {Repository: "sf/acme", WorkInProgress: 5}}}
 	tree.Document.Limits.AgentTime = time.Hour

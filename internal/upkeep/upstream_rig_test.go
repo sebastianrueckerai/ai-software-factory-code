@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
@@ -63,13 +64,13 @@ type upstreamRig struct {
 func newUpstreamRig(t *testing.T) *upstreamRig {
 	t.Helper()
 	kube := kubetest.New(t)
-	forge := forgetest.New(t)
-	forge.AddOrg("upstream", forge.AdminUser)
+	fake := forgetest.New(t)
+	fake.AddOrg("upstream", fake.AdminUser)
 	kube.Put("/api/v1/namespaces/factory/secrets/forgejo-registry", `{"data":{".dockerconfigjson":"`+base64.StdEncoding.EncodeToString([]byte("{}"))+`"}}`)
-	return &upstreamRig{t: t, kube: kube, forge: forge, pod: &factoryd.UpstreamPod{
+	return &upstreamRig{t: t, kube: kube, forge: fake, pod: &factoryd.UpstreamPod{
 		Kube:        upstreamKube(t, kube),
-		Forgejo:     &factoryd.Forgejo{BaseURL: forge.URL, BotUser: forge.BotUser, BotPassword: forge.BotPassword},
-		OpenBao:     upstreamBao{kv: map[string]string{"username": forge.AdminUser, "password": forge.AdminPassword}},
+		Forgejo:     &forge.Forgejo{BaseURL: fake.URL, BotUser: fake.BotUser, BotPassword: fake.BotPassword},
+		OpenBao:     upstreamBao{kv: map[string]string{"username": fake.AdminUser, "password": fake.AdminPassword}},
 		Namespace:   "factory",
 		PullSecret:  "forgejo-registry",
 		RunnerImage: upstreamRunnerImage,
@@ -265,8 +266,8 @@ func upstreamWrite(t *testing.T, dir, name, body string, mode os.FileMode) {
 	}
 }
 
-func upstreamAdmin(r *upstreamRig) factoryd.AdminAuth {
-	return factoryd.AdminAuth{User: r.forge.AdminUser, Password: r.forge.AdminPassword}
+func upstreamAdmin(r *upstreamRig) forge.AdminAuth {
+	return forge.AdminAuth{User: r.forge.AdminUser, Password: r.forge.AdminPassword}
 }
 
 // upstreamEnsureUsers makes the copy's user, as the first run does.

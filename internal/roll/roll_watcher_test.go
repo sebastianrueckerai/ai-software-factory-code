@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
@@ -168,7 +169,7 @@ func grMergeRoll(t *testing.T, w *grWatch, pushed string) (merge string, number 
 	first.worker = grWorkerNew
 	w.f.Commit(grCode, "roll", "roll the worker", first.files())
 	is := w.f.AddPull(grCode, "", "roll", "main", w.f.BotUser, "roll")
-	if err := w.c.MergePullRequestAsBot(t.Context(), "sf", "code", is.Number, w.f.Branch(grCode, "roll"), factoryd.Attribution{}, "roll"); err != nil {
+	if err := w.c.MergePullRequestAsBot(t.Context(), "sf", "code", is.Number, w.f.Branch(grCode, "roll"), forge.Attribution{}, "roll"); err != nil {
 		t.Fatal(err)
 	}
 	pr, err := w.c.PullRequestState(t.Context(), "sf", "code", is.Number)
@@ -228,7 +229,7 @@ func TestARollsMergePastTheClosedPageIsFoundByItsRecordedPullRequest(t *testing.
 	for i := range 3 {
 		w.f.Commit(grCode, fmt.Sprintf("later-%d", i), "later", map[string]string{fmt.Sprintf("later-%d.txt", i): "x\n"})
 		later := w.f.AddPull(grCode, "", fmt.Sprintf("later-%d", i), "main", w.f.BotUser, "later")
-		if err := w.c.MergePullRequestAsBot(t.Context(), "sf", "code", later.Number, w.f.Branch(grCode, fmt.Sprintf("later-%d", i)), factoryd.Attribution{}, "later"); err != nil {
+		if err := w.c.MergePullRequestAsBot(t.Context(), "sf", "code", later.Number, w.f.Branch(grCode, fmt.Sprintf("later-%d", i)), forge.Attribution{}, "later"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -333,7 +334,7 @@ func TestAMergedPullRequestOfAnotherHeadIsNotTheRollsMerge(t *testing.T) {
 	w := newGrWatch(t, time.Hour)
 	w.f.Commit(grCode, "other", "other work", map[string]string{"other.txt": "x\n"})
 	other := w.f.AddPull(grCode, "", "other", "main", w.f.BotUser, "other")
-	if err := w.c.MergePullRequestAsBot(t.Context(), "sf", "code", other.Number, w.f.Branch(grCode, "other"), factoryd.Attribution{}, "other"); err != nil {
+	if err := w.c.MergePullRequestAsBot(t.Context(), "sf", "code", other.Number, w.f.Branch(grCode, "other"), forge.Attribution{}, "other"); err != nil {
 		t.Fatal(err)
 	}
 	pins := grOldPins()

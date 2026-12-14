@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -330,15 +331,15 @@ func TestChatCardReadsItsComments(t *testing.T) {
 		IssueNumber: 42, BudgetEUR: 2, Objective: "Drop the old images.", ClosingReason: "closed in Forgejo by sebastian: Not needed: the image went with #2440."}})
 	r.tasks.mu.Unlock()
 	at := time.Date(2026, 12, 2, 18, 5, 0, 0, time.UTC)
-	var cs []factoryd.IssueComment
+	var cs []forge.IssueComment
 	for i := range 6 {
-		c := factoryd.IssueComment{Body: fmt.Sprintf("note %d", i+1), CreatedAt: at.Add(time.Duration(i) * time.Minute)}
+		c := forge.IssueComment{Body: fmt.Sprintf("note %d", i+1), CreatedAt: at.Add(time.Duration(i) * time.Minute)}
 		c.User.UserName = "factory-agent"
 		cs = append(cs, c)
 	}
 	cs[5].User.UserName, cs[5].Body = "sebastian", "Not needed:\nthe image went with #2440. "+strings.Repeat("x", 700)
 	r.fg.mu.Lock()
-	r.fg.listed = map[string][]factoryd.IssueComment{"/api/v1/repos/sf/code/issues/42/comments": cs}
+	r.fg.listed = map[string][]forge.IssueComment{"/api/v1/repos/sf/code/issues/42/comments": cs}
 	r.fg.mu.Unlock()
 	got := reads(t, r, g, "card", `{"task_id":"t-x"}`)[0]
 	_, tail, _ := strings.Cut(got, "\nobjective: Drop the old images.")

@@ -198,7 +198,7 @@ func checkProofs(due []proofDue, proofs []FiledProof) []proofFinding {
 		const inside = "a relative path inside the repository"
 		p := path.Clean(e.Path)
 		first, _, _ := strings.Cut(p, "/")
-		_, workflows := WorkflowDir(first)
+		_, workflows := kernel.WorkflowDir(first)
 		switch other, taken := paths[p]; {
 		case path.IsAbs(p) || p == "." || p == ".." || strings.HasPrefix(p, "../"):
 			refuse("path "+quote(e.Path)+": "+inside, "path: "+inside)

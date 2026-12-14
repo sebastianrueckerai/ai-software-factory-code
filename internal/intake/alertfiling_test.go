@@ -258,7 +258,7 @@ func alertsSeedProjects(r *alertRig) {
 	r.fj.AddRepo(alertsInfraRepo, map[string]string{"README.md": "infra\n"})
 	r.fj.Grant(alertsInfraRepo, r.fj.BotUser, "write")
 	r.fj.Grant(alertsInfraRepo, registrarUser, "admin")
-	if _, err := r.f.EnsureProjectLabels(context.Background(), "sf", "ai-software-factory-infra", directTracks); err != nil {
+	if _, err := r.f.EnsureLabels(context.Background(), "sf", "ai-software-factory-infra", factoryd.ProjectIssueLabels(directTracks)); err != nil {
 		r.t.Fatal(err)
 	}
 	infra := seedProject(alertsInfraRepo)

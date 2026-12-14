@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
@@ -99,7 +100,7 @@ func grDay(day int, hour int) *time.Time {
 type grPassRig struct {
 	t       *testing.T
 	f       *forgetest.Forgejo
-	c       *factoryd.Forgejo
+	c       *forge.Forgejo
 	s       *factoryd.PGStore
 	pass    *factoryd.RevertPass
 	reader  func(name string) map[string]float64

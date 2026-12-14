@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -247,7 +248,7 @@ var errNoPolicyReader = errors.New("the freeze card watcher has no policy reader
 // rows, so a watcher built anew passes as the old one would.
 type FreezeCard struct {
 	Store   FreezeCardStore
-	Forgejo *Forgejo
+	Forgejo *forge.Forgejo
 	// Current hands the policy version in force: its classes say which
 	// cards a class's hold freezes, its waits.provider_limit bounds the
 	// silence. Required: Check and the frozen cards' read refuse a watcher

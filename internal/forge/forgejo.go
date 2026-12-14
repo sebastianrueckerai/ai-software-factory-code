@@ -1,4 +1,4 @@
-package factoryd
+package forge
 
 import (
 	"bufio"
@@ -123,7 +123,7 @@ func (f *Forgejo) Writers(ctx context.Context, p kernel.Project) ([]string, erro
 		return nil, fmt.Errorf("forgejo writers of %s: project %s has no read token", p.Repository, p.Name)
 	}
 	if p.Objects == policy.ObjectsFactory {
-		writers, err := assignedCollaborators(ctx, f.tokenCall(token), p.Repository)
+		writers, err := assignedCollaborators(ctx, f.TokenCall(token), p.Repository)
 		if err != nil {
 			return nil, fmt.Errorf("forgejo writers of %s: %w", p.Repository, err)
 		}
@@ -154,7 +154,7 @@ func (f *Forgejo) MintToken(ctx context.Context, name, scope string, repos []ker
 	if err != nil {
 		return tok, err
 	}
-	body, err := f.call(ctx, http.MethodPost,
+	body, err := f.Call(ctx, http.MethodPost,
 		fmt.Sprintf("/api/v1/users/%s/tokens", f.BotUser), payload, http.StatusCreated)
 	if err != nil {
 		return tok, err
@@ -183,7 +183,7 @@ type TokenRef struct {
 // tokens by name: completion and the boot sweep must revoke a task's token
 // even when the mint's ID was lost to a crash.
 func (f *Forgejo) ListTokens(ctx context.Context) ([]TokenRef, error) {
-	return GetPages[TokenRef](ctx, f.call, fmt.Sprintf("/api/v1/users/%s/tokens?", f.BotUser))
+	return GetPages[TokenRef](ctx, f.Call, fmt.Sprintf("/api/v1/users/%s/tokens?", f.BotUser))
 }
 
 // GetPages reads every page of a paged Forgejo list through call; path
@@ -219,7 +219,7 @@ func GetPagesUpTo[T any](ctx context.Context, call func(context.Context, string,
 // RevokeToken deletes a token. A 404 means it is already gone — a revoke
 // racing another revoke (or a completion retry) has nothing left to do.
 func (f *Forgejo) RevokeToken(ctx context.Context, id int64) error {
-	_, err := f.call(ctx, http.MethodDelete,
+	_, err := f.Call(ctx, http.MethodDelete,
 		fmt.Sprintf("/api/v1/users/%s/tokens/%d", f.BotUser, id), nil, http.StatusNoContent)
 	if errors.Is(err, kernel.ErrNotFound) {
 		return nil
@@ -247,7 +247,7 @@ func (f *Forgejo) RevokeTokenNamed(ctx context.Context, name string) error {
 	return nil
 }
 
-func (f *Forgejo) call(ctx context.Context, method, path string, payload []byte, wantStatus int) ([]byte, error) {
+func (f *Forgejo) Call(ctx context.Context, method, path string, payload []byte, wantStatus int) ([]byte, error) {
 	return f.do(ctx, method, path, payload, wantStatus, f.callAuth())
 }
 
@@ -270,8 +270,8 @@ func (f *Forgejo) orgCall(ctx context.Context, method, path string, payload []by
 // wraps it names: an error for every caller.
 var ErrAnswerTooLong = errors.New("the answer is longer than its read limit")
 
-// maxForgejoAnswer bounds a Forgejo answer factoryd reads.
-const maxForgejoAnswer = 1 << 20
+// MaxForgejoAnswer bounds a Forgejo answer factoryd reads.
+const MaxForgejoAnswer = 1 << 20
 
 // forgejoTimeout bounds a Forgejo call but the diff read (diffReadTimeout).
 const forgejoTimeout = 15 * time.Second
@@ -280,7 +280,7 @@ const forgejoTimeout = 15 * time.Second
 const anySuccess = 0
 
 func (f *Forgejo) do(ctx context.Context, method, path string, payload []byte, wantStatus int, auth func(*http.Request)) ([]byte, error) {
-	return f.doLimit(ctx, method, path, payload, wantStatus, auth, maxForgejoAnswer, forgejoTimeout)
+	return f.doLimit(ctx, method, path, payload, wantStatus, auth, MaxForgejoAnswer, forgejoTimeout)
 }
 
 // doLimit is do with an answer of at most limit bytes: a longer one is cut
@@ -421,7 +421,7 @@ func (f *Forgejo) RepoWriters(ctx context.Context, r kernel.Repo, token string) 
 		}
 		maps.Copy(into, logins(members))
 	}
-	collaborators, err := assignedCollaborators(ctx, f.tokenCall(token), full)
+	collaborators, err := assignedCollaborators(ctx, f.TokenCall(token), full)
 	if err != nil {
 		return fail(err)
 	}
@@ -485,9 +485,9 @@ type CIJob struct {
 // label must not. The spawner names one namespace per job id (its
 // idempotency key), but the runner it starts registers by label only and
 // the server, not the caller, assigns it whichever waiting job it serves.
-func (f *Forgejo) RunJobs(ctx context.Context, r CIRepo, label string) ([]CIJob, error) {
-	path := fmt.Sprintf("/api/v1/repos/%s/actions/runners/jobs?labels=%s", r.Repo, url.QueryEscape(label))
-	body, err := f.tokenCall(r.Token)(ctx, http.MethodGet, path, nil, http.StatusOK)
+func (f *Forgejo) RunJobs(ctx context.Context, repo kernel.Repo, token string, label string) ([]CIJob, error) {
+	path := fmt.Sprintf("/api/v1/repos/%s/actions/runners/jobs?labels=%s", repo, url.QueryEscape(label))
+	body, err := f.TokenCall(token)(ctx, http.MethodGet, path, nil, http.StatusOK)
 	if err != nil {
 		return nil, err
 	}
@@ -513,10 +513,10 @@ type ActionTask struct {
 	RunStartedAt time.Time `json:"run_started_at"`
 }
 
-func (t ActionTask) Finished() bool { return doneStatus(t.Status) }
+func (t ActionTask) Finished() bool { return DoneStatus(t.Status) }
 
-// doneStatus is a final Actions status.
-func doneStatus(status string) bool {
+// DoneStatus is a final Actions status.
+func DoneStatus(status string) bool {
 	switch status {
 	case "success", "failure", "cancelled", "skipped":
 		return true
@@ -531,7 +531,7 @@ func (t ActionTask) RunSeconds() float64 { return t.UpdatedAt.Sub(t.RunStartedAt
 // newest first.
 func (f *Forgejo) ActionTasks(ctx context.Context, token, owner, repo string, page int) ([]ActionTask, error) {
 	path := fmt.Sprintf("/api/v1/repos/%s/%s/actions/tasks?page=%d&limit=%d", owner, repo, page, actionTasksPage)
-	body, err := f.tokenCall(token)(ctx, http.MethodGet, path, nil, http.StatusOK)
+	body, err := f.TokenCall(token)(ctx, http.MethodGet, path, nil, http.StatusOK)
 	if err != nil {
 		return nil, err
 	}
@@ -568,7 +568,7 @@ type ActionRun struct {
 	EventPayload string `json:"event_payload"`
 }
 
-func (r ActionRun) Finished() bool { return doneStatus(r.Status) }
+func (r ActionRun) Finished() bool { return DoneStatus(r.Status) }
 
 // PushedRef is a push run's full ref from its payload, "" when it names
 // none: unlike PrettyRef, which reads "main" for a tag named main too, it
@@ -594,7 +594,7 @@ func (f *Forgejo) ActionRuns(ctx context.Context, token, owner, repo string, que
 		query = maps.Collect(maps.All(query))
 		query.Set("page", "1")
 	}
-	body, err := f.tokenCall(token)(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/actions/runs?%s", owner, repo, query.Encode()), nil, http.StatusOK)
+	body, err := f.TokenCall(token)(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/actions/runs?%s", owner, repo, query.Encode()), nil, http.StatusOK)
 	if err != nil {
 		return nil, err
 	}
@@ -618,7 +618,7 @@ const companionWindow = 50
 // defaultCommits lists the newest commits of r's default branch, newest
 // first, as bare shas.
 func (f *Forgejo) defaultCommits(ctx context.Context, token string, r kernel.Repo) ([]string, error) {
-	body, err := f.tokenCall(token)(ctx, http.MethodGet,
+	body, err := f.TokenCall(token)(ctx, http.MethodGet,
 		fmt.Sprintf("/api/v1/repos/%s/%s/commits?limit=%d", r.Owner, r.Name, companionWindow), nil, http.StatusOK)
 	if err != nil {
 		return nil, fmt.Errorf("companion %s: %w", r, err)
@@ -644,7 +644,7 @@ func (f *Forgejo) MainAtLeast(ctx context.Context, token string, r kernel.Repo, 
 	if err != nil {
 		return false, "", err
 	}
-	met, err := holds(ctx, f.tokenCall(token), r, head, sha)
+	met, err := holds(ctx, f.TokenCall(token), r, head, sha)
 	if err != nil {
 		return false, "", fmt.Errorf("companion %s: %w", r, err)
 	}
@@ -654,7 +654,7 @@ func (f *Forgejo) MainAtLeast(ctx context.Context, token string, r kernel.Repo, 
 // Holds reports whether head's history in r holds sha, head itself
 // included, as the bot reads r.
 func (f *Forgejo) Holds(ctx context.Context, r kernel.Repo, head, sha string) (bool, error) {
-	return holds(ctx, f.call, r, head, sha)
+	return holds(ctx, f.Call, r, head, sha)
 }
 
 // holds lists one commit of sha's history that head's lacks: none, and
@@ -692,7 +692,7 @@ var ErrNoRerun = errors.New("forgejo offers no re-run of an action run")
 // RerunActionRun re-runs owner/repo's action run runID through Forgejo
 // 17's rerun API; a 404 or a 403 answers ErrNoRerun.
 func (f *Forgejo) RerunActionRun(ctx context.Context, token, owner, repo string, runID int64) error {
-	_, err := f.tokenCall(token)(ctx, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/actions/runs/%d/rerun", owner, repo, runID), nil, anySuccess)
+	_, err := f.TokenCall(token)(ctx, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/actions/runs/%d/rerun", owner, repo, runID), nil, anySuccess)
 	if errors.Is(err, kernel.ErrNotFound) || errors.Is(err, kube.ErrForgejoForbidden) {
 		return fmt.Errorf("run %d of %s/%s: %w: %v", runID, owner, repo, ErrNoRerun, err)
 	}
@@ -716,7 +716,7 @@ type ActionJob struct {
 // ActionRunJobs lists the jobs of owner/repo's action run runID, the id
 // actions/runs answers, not the run's number.
 func (f *Forgejo) ActionRunJobs(ctx context.Context, token, owner, repo string, runID int64) ([]ActionJob, error) {
-	body, err := f.tokenCall(token)(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/actions/runs/%d/jobs", owner, repo, runID), nil, http.StatusOK)
+	body, err := f.TokenCall(token)(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/actions/runs/%d/jobs", owner, repo, runID), nil, http.StatusOK)
 	if err != nil {
 		return nil, err
 	}
@@ -731,7 +731,7 @@ func (f *Forgejo) ActionRunJobs(ctx context.Context, token, owner, repo string, 
 // need it, through Forgejo 17's rerun API; a 404 or a 403 answers
 // ErrNoRerun.
 func (f *Forgejo) RerunActionJob(ctx context.Context, token, owner, repo string, jobID int64) error {
-	_, err := f.tokenCall(token)(ctx, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/actions/jobs/%d/rerun", owner, repo, jobID), nil, anySuccess)
+	_, err := f.TokenCall(token)(ctx, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/actions/jobs/%d/rerun", owner, repo, jobID), nil, anySuccess)
 	if errors.Is(err, kernel.ErrNotFound) || errors.Is(err, kube.ErrForgejoForbidden) {
 		return fmt.Errorf("job %d of %s/%s: %w: %v", jobID, owner, repo, ErrNoRerun, err)
 	}
@@ -751,7 +751,7 @@ type ActionStep struct {
 // ActionJobSteps reads the steps of owner/repo's job jobID and the attempt
 // they belong to, the job's latest. A job no runner took lists none.
 func (f *Forgejo) ActionJobSteps(ctx context.Context, token, owner, repo string, jobID int64) (attempt int64, steps []ActionStep, err error) {
-	body, err := f.tokenCall(token)(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/actions/jobs/%d", owner, repo, jobID), nil, http.StatusOK)
+	body, err := f.TokenCall(token)(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/actions/jobs/%d", owner, repo, jobID), nil, http.StatusOK)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -765,14 +765,14 @@ func (f *Forgejo) ActionJobSteps(ctx context.Context, token, owner, repo string,
 	return job.Attempt, job.Steps, nil
 }
 
-// wholeLog is jobLogPath's step for the job's whole log.
-const wholeLog = -1
+// WholeLog is jobLogPath's step for the job's whole log.
+const WholeLog = -1
 
 // jobLogPath is the API path of the log of owner/repo's job jobID at
 // attempt: the whole log, or only the lines of step number step.
 func jobLogPath(owner, repo string, jobID, attempt, step int64) string {
 	path := fmt.Sprintf("/api/v1/repos/%s/%s/actions/jobs/%d/logs?attempt=%d", owner, repo, jobID, attempt)
-	if step != wholeLog {
+	if step != WholeLog {
 		path += fmt.Sprintf("&step=%d", step)
 	}
 	return path
@@ -853,8 +853,8 @@ const (
 // DispatchWorkflow runs workflow, a file of repo's .forgejo/workflows/, on
 // ref with inputs through token (workflow_dispatch).
 func (f *Forgejo) DispatchWorkflow(ctx context.Context, token string, repo kernel.Repo, workflow, ref string, inputs map[string]string) error {
-	_, err := f.tokenCall(token)(ctx, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/actions/workflows/%s/dispatches", repo, url.PathEscape(workflow)),
-		mustJSON(map[string]any{"ref": ref, "inputs": inputs}), anySuccess)
+	_, err := f.TokenCall(token)(ctx, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/actions/workflows/%s/dispatches", repo, url.PathEscape(workflow)),
+		MustJSON(map[string]any{"ref": ref, "inputs": inputs}), anySuccess)
 	return err
 }
 
@@ -862,7 +862,7 @@ func (f *Forgejo) DispatchWorkflow(ctx context.Context, token string, repo kerne
 // first parent ("" for a root commit).
 func (f *Forgejo) LatestCommit(ctx context.Context, owner, repo, branch, path string) (sha, parent string, err error) {
 	q := url.Values{"sha": {branch}, "path": {path}, "limit": {"1"}, "stat": {"false"}, "verification": {"false"}, "files": {"false"}}
-	body, err := f.call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/commits?%s", owner, repo, q.Encode()), nil, http.StatusOK)
+	body, err := f.Call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/commits?%s", owner, repo, q.Encode()), nil, http.StatusOK)
 	if err != nil {
 		return "", "", err
 	}
@@ -888,7 +888,7 @@ func (f *Forgejo) LatestCommit(ctx context.Context, owner, repo, branch, path st
 // its subject.
 func (f *Forgejo) LatestCommitSubject(ctx context.Context, owner, repo, branch, path string) (sha, subject string, err error) {
 	q := url.Values{"sha": {branch}, "path": {path}, "limit": {"1"}, "stat": {"false"}, "verification": {"false"}, "files": {"false"}}
-	body, err := f.call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/commits?%s", owner, repo, q.Encode()), nil, http.StatusOK)
+	body, err := f.Call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/commits?%s", owner, repo, q.Encode()), nil, http.StatusOK)
 	if err != nil {
 		return "", "", err
 	}
@@ -904,12 +904,12 @@ func (f *Forgejo) LatestCommitSubject(ctx context.Context, owner, repo, branch, 
 	if len(commits) == 0 || commits[0].SHA == "" {
 		return "", "", fmt.Errorf("forgejo: no commit on %s touched %s", branch, path)
 	}
-	return commits[0].SHA, FirstLine(commits[0].Commit.Message), nil
+	return commits[0].SHA, textutil.FirstLine(commits[0].Commit.Message), nil
 }
 
 // CommitParent is sha's first parent, "" for a root commit.
 func (f *Forgejo) CommitParent(ctx context.Context, owner, repo, sha string) (string, error) {
-	body, err := f.call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/git/commits/%s", owner, repo, sha), nil, http.StatusOK)
+	body, err := f.Call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/git/commits/%s", owner, repo, sha), nil, http.StatusOK)
 	if err != nil {
 		return "", err
 	}
@@ -929,7 +929,7 @@ func (f *Forgejo) CommitParent(ctx context.Context, owner, repo, sha string) (st
 
 // FileAt reads path at ref.
 func (f *Forgejo) FileAt(ctx context.Context, owner, repo, ref, path string) ([]byte, error) {
-	return f.call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/raw/%s?ref=%s", owner, repo, (&url.URL{Path: path}).EscapedPath(), url.QueryEscape(ref)), nil, http.StatusOK)
+	return f.Call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/raw/%s?ref=%s", owner, repo, (&url.URL{Path: path}).EscapedPath(), url.QueryEscape(ref)), nil, http.StatusOK)
 }
 
 // CIRunnerRegistration is a freshly registered ephemeral runner. Secret is
@@ -948,7 +948,7 @@ type CIRunnerRegistration struct {
 // the runner process itself with the label it must serve. Forgejo's
 // scheduler, not this call, then decides which waiting job the runner
 // instance actually serves.
-func (f *Forgejo) RegisterCIRunner(ctx context.Context, r CIRepo, name string) (CIRunnerRegistration, error) {
+func (f *Forgejo) RegisterCIRunner(ctx context.Context, repo kernel.Repo, token string, name string) (CIRunnerRegistration, error) {
 	var reg CIRunnerRegistration
 	payload, err := json.Marshal(map[string]any{
 		"name":      name,
@@ -957,8 +957,8 @@ func (f *Forgejo) RegisterCIRunner(ctx context.Context, r CIRepo, name string) (
 	if err != nil {
 		return reg, err
 	}
-	path := fmt.Sprintf("/api/v1/repos/%s/actions/runners", r.Repo)
-	body, err := f.tokenCall(r.Token)(ctx, http.MethodPost, path, payload, http.StatusCreated)
+	path := fmt.Sprintf("/api/v1/repos/%s/actions/runners", repo)
+	body, err := f.TokenCall(token)(ctx, http.MethodPost, path, payload, http.StatusCreated)
 	if err != nil {
 		return reg, err
 	}
@@ -979,9 +979,9 @@ func (f *Forgejo) RegisterCIRunner(ctx context.Context, r CIRepo, name string) (
 // DeleteCIRunner removes a runner registration. A 404 means it is already
 // gone — an ephemeral runner deregisters itself on exit, so cleanup racing
 // that self-deregistration has nothing left to do.
-func (f *Forgejo) DeleteCIRunner(ctx context.Context, r CIRepo, id int64) error {
-	path := fmt.Sprintf("/api/v1/repos/%s/actions/runners/%d", r.Repo, id)
-	_, err := f.tokenCall(r.Token)(ctx, http.MethodDelete, path, nil, http.StatusNoContent)
+func (f *Forgejo) DeleteCIRunner(ctx context.Context, repo kernel.Repo, token string, id int64) error {
+	path := fmt.Sprintf("/api/v1/repos/%s/actions/runners/%d", repo, id)
+	_, err := f.TokenCall(token)(ctx, http.MethodDelete, path, nil, http.StatusNoContent)
 	if errors.Is(err, kernel.ErrNotFound) {
 		return nil
 	}
@@ -999,9 +999,9 @@ type CIRunnerRef struct {
 // Forgejo's own durable record of a registration: the reconciler's last
 // resort for a runner spawn registered but crashed before writing anything
 // local to recover it from.
-func (f *Forgejo) ListCIRunners(ctx context.Context, r CIRepo) ([]CIRunnerRef, error) {
-	path := fmt.Sprintf("/api/v1/repos/%s/actions/runners", r.Repo)
-	body, err := f.tokenCall(r.Token)(ctx, http.MethodGet, path, nil, http.StatusOK)
+func (f *Forgejo) ListCIRunners(ctx context.Context, repo kernel.Repo, token string) ([]CIRunnerRef, error) {
+	path := fmt.Sprintf("/api/v1/repos/%s/actions/runners", repo)
+	body, err := f.TokenCall(token)(ctx, http.MethodGet, path, nil, http.StatusOK)
 	if err != nil {
 		return nil, err
 	}
@@ -1027,7 +1027,7 @@ func (f *Forgejo) CreateIssue(ctx context.Context, owner, repo, title, body stri
 		return IssueRef{}, err
 	}
 	path := fmt.Sprintf("/api/v1/repos/%s/%s/issues", owner, repo)
-	resBody, err := f.call(ctx, http.MethodPost, path, payload, http.StatusCreated)
+	resBody, err := f.Call(ctx, http.MethodPost, path, payload, http.StatusCreated)
 	if err != nil {
 		return IssueRef{}, err
 	}
@@ -1052,7 +1052,7 @@ type RepoLabel struct {
 
 // ListLabels lists owner/repo's currently defined labels, all pages.
 func (f *Forgejo) ListLabels(ctx context.Context, owner, repo string) ([]RepoLabel, error) {
-	return GetPages[RepoLabel](ctx, f.call, fmt.Sprintf("/api/v1/repos/%s/%s/labels?", owner, repo))
+	return GetPages[RepoLabel](ctx, f.Call, fmt.Sprintf("/api/v1/repos/%s/%s/labels?", owner, repo))
 }
 
 // CreateLabel defines a new repository label. color is a hex RGB string
@@ -1063,7 +1063,7 @@ func (f *Forgejo) CreateLabel(ctx context.Context, owner, repo, name, color stri
 		return err
 	}
 	path := fmt.Sprintf("/api/v1/repos/%s/%s/labels", owner, repo)
-	_, err = f.call(ctx, http.MethodPost, path, payload, http.StatusCreated)
+	_, err = f.Call(ctx, http.MethodPost, path, payload, http.StatusCreated)
 	return err
 }
 
@@ -1101,18 +1101,10 @@ func (f *Forgejo) EnsureLabels(ctx context.Context, owner, repo string, wanted m
 	return kube.Change(fmt.Sprintf("created %s", strings.Join(missing, ", "))), errors.Join(errs...)
 }
 
-// EnsureProjectLabels is a project's labels step: BootLabels and the
-// track labels of tracks, the project's process's, created where missing.
-func (f *Forgejo) EnsureProjectLabels(ctx context.Context, owner, repo string, tracks policy.Tracks) (kube.Change, error) {
-	wanted := maps.Clone(BootLabels)
-	maps.Copy(wanted, trackLabels(tracks))
-	return f.EnsureLabels(ctx, owner, repo, wanted)
-}
-
 // IssueLabels lists the names of the labels currently on issue number.
 func (f *Forgejo) IssueLabels(ctx context.Context, owner, repo string, issueNumber int64) ([]string, error) {
 	path := fmt.Sprintf("/api/v1/repos/%s/%s/issues/%d/labels", owner, repo, issueNumber)
-	body, err := f.call(ctx, http.MethodGet, path, nil, http.StatusOK)
+	body, err := f.Call(ctx, http.MethodGet, path, nil, http.StatusOK)
 	if err != nil {
 		return nil, err
 	}
@@ -1134,7 +1126,7 @@ func (f *Forgejo) ReplaceIssueLabels(ctx context.Context, owner, repo string, is
 		return err
 	}
 	path := fmt.Sprintf("/api/v1/repos/%s/%s/issues/%d/labels", owner, repo, issueNumber)
-	_, err = f.call(ctx, http.MethodPut, path, payload, http.StatusOK)
+	_, err = f.Call(ctx, http.MethodPut, path, payload, http.StatusOK)
 	return err
 }
 
@@ -1158,14 +1150,14 @@ func (f *Forgejo) SetStateLabel(ctx context.Context, owner, repo string, issueNu
 	return f.ReplaceIssueLabels(ctx, owner, repo, issueNumber, next)
 }
 
-// mirrorTaskState swaps a task's linked Forgejo issue onto exactly one
+// MirrorTaskState swaps a task's linked Forgejo issue onto exactly one
 // state/* label. A task with no linked issue (IssueNumber == 0) has nothing
 // to mirror. Mirroring failures are logged, never returned: a Forgejo
 // hiccup must never fail the caller's own transition. The one helper behind
 // every mirror call site: the runner (state/running), completion
 // (state/done, state/failed, ...), and the webhook intake (state/queued,
 // state/waiting-human).
-func mirrorTaskState(ctx context.Context, forgejo *Forgejo, t kernel.Task, state string) {
+func MirrorTaskState(ctx context.Context, forgejo *Forgejo, t kernel.Task, state string) {
 	if t.IssueNumber == 0 {
 		return
 	}
@@ -1192,10 +1184,10 @@ func (f *Forgejo) Fork(upstream kernel.Repo) kernel.Repo {
 func (f *Forgejo) EnsureFork(ctx context.Context, upstream kernel.Repo) error {
 	fork := f.Fork(upstream)
 	path := fmt.Sprintf("/api/v1/repos/%s/%s", fork.Owner, fork.Name)
-	body, err := f.call(ctx, http.MethodGet, path, nil, http.StatusOK)
+	body, err := f.Call(ctx, http.MethodGet, path, nil, http.StatusOK)
 	if errors.Is(err, kernel.ErrNotFound) {
 		payload, _ := json.Marshal(map[string]string{"name": fork.Name})
-		body, err = f.call(ctx, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/forks", upstream.Owner, upstream.Name), payload, http.StatusAccepted)
+		body, err = f.Call(ctx, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/forks", upstream.Owner, upstream.Name), payload, http.StatusAccepted)
 	}
 	if err != nil {
 		return err
@@ -1213,7 +1205,7 @@ func (f *Forgejo) EnsureFork(ctx context.Context, upstream kernel.Repo) error {
 	}
 	if res.Actions {
 		payload, _ := json.Marshal(map[string]bool{"has_actions": false})
-		if body, err = f.call(ctx, http.MethodPatch, path, payload, http.StatusOK); err != nil {
+		if body, err = f.Call(ctx, http.MethodPatch, path, payload, http.StatusOK); err != nil {
 			return err
 		}
 		if err := json.Unmarshal(body, &res); err != nil {
@@ -1231,13 +1223,13 @@ func (f *Forgejo) EnsureFork(ctx context.Context, upstream kernel.Repo) error {
 // rather than 404, so the branch is looked up first.
 func (f *Forgejo) DeleteBranch(ctx context.Context, owner, repo, branch string) error {
 	path := fmt.Sprintf("/api/v1/repos/%s/%s/branches/%s", owner, repo, url.PathEscape(branch))
-	if _, err := f.call(ctx, http.MethodGet, path, nil, http.StatusOK); err != nil {
+	if _, err := f.Call(ctx, http.MethodGet, path, nil, http.StatusOK); err != nil {
 		if errors.Is(err, kernel.ErrNotFound) {
 			return nil
 		}
 		return err
 	}
-	_, err := f.call(ctx, http.MethodDelete, path, nil, http.StatusNoContent)
+	_, err := f.Call(ctx, http.MethodDelete, path, nil, http.StatusNoContent)
 	if errors.Is(err, kernel.ErrNotFound) {
 		return nil
 	}
@@ -1251,8 +1243,8 @@ func (f *Forgejo) CopyBranch(ctx context.Context, repo kernel.Repo, from, to str
 	if _, err := f.BranchHeadSHA(ctx, repo.Owner, repo.Name, to); !errors.Is(err, kernel.ErrNotFound) {
 		return err
 	}
-	_, err := f.call(ctx, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/branches", repo.Owner, repo.Name),
-		mustJSON(map[string]string{"new_branch_name": to, "old_branch_name": from}), http.StatusCreated)
+	_, err := f.Call(ctx, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/branches", repo.Owner, repo.Name),
+		MustJSON(map[string]string{"new_branch_name": to, "old_branch_name": from}), http.StatusCreated)
 	if errors.Is(err, kernel.ErrNotFound) {
 		return nil
 	}
@@ -1261,8 +1253,8 @@ func (f *Forgejo) CopyBranch(ctx context.Context, repo kernel.Repo, from, to str
 
 // CreateBranchAt creates branch on repo at ref, a commit, branch or tag.
 func (f *Forgejo) CreateBranchAt(ctx context.Context, repo kernel.Repo, branch, ref string) error {
-	_, err := f.call(ctx, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/branches", repo.Owner, repo.Name),
-		mustJSON(map[string]string{"new_branch_name": branch, "old_ref_name": ref}), http.StatusCreated)
+	_, err := f.Call(ctx, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/branches", repo.Owner, repo.Name),
+		MustJSON(map[string]string{"new_branch_name": branch, "old_ref_name": ref}), http.StatusCreated)
 	return err
 }
 
@@ -1270,7 +1262,7 @@ func (f *Forgejo) CreateBranchAt(ctx context.Context, repo kernel.Repo, branch, 
 // stamp a new task's base SHA to the default branch's head at intake time.
 func (f *Forgejo) BranchHeadSHA(ctx context.Context, owner, repo, branch string) (string, error) {
 	path := fmt.Sprintf("/api/v1/repos/%s/%s/branches/%s", owner, repo, url.PathEscape(branch))
-	body, err := f.call(ctx, http.MethodGet, path, nil, http.StatusOK)
+	body, err := f.Call(ctx, http.MethodGet, path, nil, http.StatusOK)
 	if err != nil {
 		return "", err
 	}
@@ -1311,8 +1303,8 @@ type PullRequestRef struct {
 	Body      string
 }
 
-// wirePR is Forgejo's pull request JSON, as far as the factory reads it.
-type wirePR struct {
+// WirePR is Forgejo's pull request JSON, as far as the factory reads it.
+type WirePR struct {
 	Number    int64     `json:"number"`
 	Title     string    `json:"title"`
 	HTMLURL   string    `json:"html_url"`
@@ -1338,7 +1330,7 @@ type wirePR struct {
 	} `json:"head"`
 }
 
-func (w wirePR) ref() PullRequestRef {
+func (w WirePR) ref() PullRequestRef {
 	ref := PullRequestRef{Number: w.Number, Title: w.Title, URL: w.HTMLURL, Head: w.Head.Ref, HeadRepo: w.Head.Repo.FullName, HeadSHA: w.Head.SHA,
 		State: w.State, Merged: w.Merged, Mergeable: w.Mergeable, Base: w.Base.Ref, MergeCommit: w.MergeSHA, MergedAt: w.MergedAt, MergeBase: w.MergeBase, Body: w.Body}
 	if w.MergedBy != nil {
@@ -1362,11 +1354,11 @@ func (f *Forgejo) CreatePullRequest(ctx context.Context, owner, repo, head, base
 		return PullRequestRef{}, err
 	}
 	path := fmt.Sprintf("/api/v1/repos/%s/%s/pulls", owner, repo)
-	resBody, err := f.call(ctx, http.MethodPost, path, payload, http.StatusCreated)
+	resBody, err := f.Call(ctx, http.MethodPost, path, payload, http.StatusCreated)
 	if err != nil {
 		return PullRequestRef{}, err
 	}
-	var res wirePR
+	var res WirePR
 	if err := json.Unmarshal(resBody, &res); err != nil {
 		return PullRequestRef{}, fmt.Errorf("forgejo create pull request %s/%s %s: %w", owner, repo, head, err)
 	}
@@ -1395,7 +1387,7 @@ func (f *Forgejo) FindOpenPullRequestForBranch(ctx context.Context, owner, repo 
 
 // OpenPullRequests lists owner/repo's open pull requests.
 func (f *Forgejo) OpenPullRequests(ctx context.Context, owner, repo string) ([]PullRequestRef, error) {
-	all, err := GetPages[wirePR](ctx, f.call, fmt.Sprintf("/api/v1/repos/%s/%s/pulls?state=open&", owner, repo))
+	all, err := GetPages[WirePR](ctx, f.Call, fmt.Sprintf("/api/v1/repos/%s/%s/pulls?state=open&", owner, repo))
 	var out []PullRequestRef
 	for _, pr := range all {
 		out = append(out, pr.ref())
@@ -1408,11 +1400,11 @@ func (f *Forgejo) OpenPullRequests(ctx context.Context, owner, repo string) ([]P
 // (Forgejo 15's base and head lookup answers the oldest.)
 func (f *Forgejo) LastClosedPullRequestFrom(ctx context.Context, owner, repo, poster string, headRepo kernel.Repo, branch string) (*PullRequestRef, error) {
 	path := fmt.Sprintf("/api/v1/repos/%s/%s/pulls?state=closed&sort=recentclose&poster=%s&page=1&limit=50", owner, repo, url.QueryEscape(poster))
-	body, err := f.call(ctx, http.MethodGet, path, nil, http.StatusOK)
+	body, err := f.Call(ctx, http.MethodGet, path, nil, http.StatusOK)
 	if err != nil {
 		return nil, err
 	}
-	var prs []wirePR
+	var prs []WirePR
 	if err := json.Unmarshal(body, &prs); err != nil {
 		return nil, fmt.Errorf("forgejo closed pull requests of %s/%s: %w", owner, repo, err)
 	}
@@ -1432,14 +1424,14 @@ func (f *Forgejo) LastClosedPullRequestFrom(ctx context.Context, owner, repo, po
 // it.
 func (f *Forgejo) FindPullRequestByHead(ctx context.Context, owner, repo, base string, headRepo kernel.Repo, branch string) (*PullRequestRef, error) {
 	path := fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%s/%s:%s", owner, repo, url.PathEscape(base), headRepo.String(), branch)
-	body, err := f.call(ctx, http.MethodGet, path, nil, http.StatusOK)
+	body, err := f.Call(ctx, http.MethodGet, path, nil, http.StatusOK)
 	if errors.Is(err, kernel.ErrNotFound) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	var pr wirePR
+	var pr WirePR
 	if err := json.Unmarshal(body, &pr); err != nil {
 		return nil, fmt.Errorf("forgejo find pull request %s/%s %s: %w", owner, repo, branch, err)
 	}
@@ -1470,7 +1462,7 @@ type CombinedStatus struct {
 // (architecture 7: Forgejo Actions is the first verification gate).
 func (f *Forgejo) CombinedStatus(ctx context.Context, owner, repo, sha string) (CombinedStatus, error) {
 	path := fmt.Sprintf("/api/v1/repos/%s/%s/commits/%s/status", owner, repo, sha)
-	body, err := f.call(ctx, http.MethodGet, path, nil, http.StatusOK)
+	body, err := f.Call(ctx, http.MethodGet, path, nil, http.StatusOK)
 	if err != nil {
 		return CombinedStatus{}, err
 	}
@@ -1493,12 +1485,12 @@ func (f *Forgejo) CreateCommitStatus(ctx context.Context, owner, repo, sha strin
 		return err
 	}
 	path := fmt.Sprintf("/api/v1/repos/%s/%s/statuses/%s", owner, repo, sha)
-	_, err = f.call(ctx, http.MethodPost, path, payload, http.StatusCreated)
+	_, err = f.Call(ctx, http.MethodPost, path, payload, http.StatusCreated)
 	return err
 }
 
 // JobLog fetches the tail of a finished job's raw log, its last
-// maxForgejoAnswer bytes, where a failed step's error and the runner's
+// MaxForgejoAnswer bytes, where a failed step's error and the runner's
 // own lines stand; a log cut there starts mid-line. Forgejo 15.0.9 has
 // no /api/v1 route for it (its own swagger lists none, and the design's
 // guessed GET /api/v1/repos/{owner}/{repo}/actions/jobs/{job_id}/logs
@@ -1592,20 +1584,20 @@ func (f *Forgejo) JobLog(ctx context.Context, targetURL string) ([]byte, error) 
 	if err != nil {
 		return nil, err
 	}
-	logsReq.Header.Set("Range", fmt.Sprintf("bytes=-%d", maxForgejoAnswer))
+	logsReq.Header.Set("Range", fmt.Sprintf("bytes=-%d", MaxForgejoAnswer))
 	res, err = client.Do(logsReq)
 	if err != nil {
 		return nil, fmt.Errorf("forgejo job log %s: %w", targetURL, err)
 	}
 	defer res.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(res.Body, maxForgejoAnswer+1))
+	body, err := io.ReadAll(io.LimitReader(res.Body, MaxForgejoAnswer+1))
 	if err != nil {
 		return nil, fmt.Errorf("forgejo job log %s: %w", targetURL, err)
 	}
 	if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusPartialContent {
 		return nil, fmt.Errorf("forgejo job log %s: status %d", targetURL, res.StatusCode)
 	}
-	if len(body) > maxForgejoAnswer {
+	if len(body) > MaxForgejoAnswer {
 		// the Range went unheeded: the body is the log's head
 		return nil, fmt.Errorf("forgejo job log %s: %w", targetURL, ErrAnswerTooLong)
 	}
@@ -1625,7 +1617,7 @@ func (f *Forgejo) WorkflowTreeEntries(ctx context.Context, owner, repo, commit s
 	}
 	entries := map[string]string{}
 	for _, e := range tree {
-		if dir, ok := WorkflowDir(e.Path); ok {
+		if dir, ok := kernel.WorkflowDir(e.Path); ok {
 			entries[dir] += e.Path + " " + e.SHA + "\n"
 		}
 	}
@@ -1658,7 +1650,7 @@ func (f *Forgejo) treeEntries(ctx context.Context, owner, repo, commit string, r
 		if recursive {
 			path += "&recursive=true"
 		}
-		body, err := f.call(ctx, http.MethodGet, path, nil, http.StatusOK)
+		body, err := f.Call(ctx, http.MethodGet, path, nil, http.StatusOK)
 		if err != nil {
 			return nil, err
 		}
@@ -1689,8 +1681,8 @@ var ErrTreeCut = errors.New("the tree's pages ended")
 // merge base is the one of them each other one reaches, which must be on
 // main. Forgejo 17's compare answer names no merge base.
 func (f *Forgejo) MergeBase(ctx context.Context, owner, repo, headOwner, commit string) (string, error) {
-	body, err := f.call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/compare/%s...%s:%s?verification=false&files=false",
-		owner, repo, prBase, url.PathEscape(headOwner), url.PathEscape(commit)), nil, http.StatusOK)
+	body, err := f.Call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/compare/%s...%s:%s?verification=false&files=false",
+		owner, repo, kernel.MainBranch, url.PathEscape(headOwner), url.PathEscape(commit)), nil, http.StatusOK)
 	if err != nil {
 		return "", err
 	}
@@ -1729,7 +1721,7 @@ func (f *Forgejo) MergeBase(ctx context.Context, owner, repo, headOwner, commit 
 		}
 		base = outside[0]
 		for _, p := range outside[1:] {
-			behind, err := f.reaches(ctx, owner, repo, p, base)
+			behind, err := f.Reaches(ctx, owner, repo, p, base)
 			if err != nil {
 				return "", err
 			}
@@ -1738,7 +1730,7 @@ func (f *Forgejo) MergeBase(ctx context.Context, owner, repo, headOwner, commit 
 			}
 		}
 	}
-	onMain, err := f.reaches(ctx, owner, repo, prBase, base)
+	onMain, err := f.Reaches(ctx, owner, repo, kernel.MainBranch, base)
 	if err != nil {
 		return "", err
 	}
@@ -1753,8 +1745,8 @@ var ErrNoMergeBase = errors.New("no merge base")
 
 // reaches reports whether ancestor is head or one of its ancestors in
 // owner/repo: head lacks none of ancestor's commits.
-func (f *Forgejo) reaches(ctx context.Context, owner, repo, head, ancestor string) (bool, error) {
-	body, err := f.call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/commits?%s", owner, repo,
+func (f *Forgejo) Reaches(ctx context.Context, owner, repo, head, ancestor string) (bool, error) {
+	body, err := f.Call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/commits?%s", owner, repo,
 		commitsQuery(ancestor, head, url.Values{"limit": {"1"}})), nil, http.StatusOK)
 	if err != nil {
 		return false, err
@@ -1772,25 +1764,25 @@ func (f *Forgejo) ClosePullRequest(ctx context.Context, owner, repo string, numb
 	if err != nil {
 		return err
 	}
-	_, err = f.call(ctx, http.MethodPatch, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d", owner, repo, number), payload, http.StatusCreated)
+	_, err = f.Call(ctx, http.MethodPatch, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d", owner, repo, number), payload, http.StatusCreated)
 	return err
 }
 
 // ReopenPullRequest reopens closed pull request number.
 func (f *Forgejo) ReopenPullRequest(ctx context.Context, owner, repo string, number int64) error {
-	_, err := f.call(ctx, http.MethodPatch, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d", owner, repo, number), mustJSON(map[string]string{"state": "open"}), http.StatusCreated)
+	_, err := f.Call(ctx, http.MethodPatch, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d", owner, repo, number), MustJSON(map[string]string{"state": "open"}), http.StatusCreated)
 	return err
 }
 
 // EditPullRequestBody sets pull request number's description.
 func (f *Forgejo) EditPullRequestBody(ctx context.Context, owner, repo string, number int64, body string) error {
-	_, err := f.call(ctx, http.MethodPatch, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d", owner, repo, number), mustJSON(map[string]string{"body": body}), http.StatusCreated)
+	_, err := f.Call(ctx, http.MethodPatch, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d", owner, repo, number), MustJSON(map[string]string{"body": body}), http.StatusCreated)
 	return err
 }
 
 // EditIssue sets issue number's title and body as the bot.
 func (f *Forgejo) EditIssue(ctx context.Context, owner, repo string, number int64, title, body string) error {
-	_, err := f.call(ctx, http.MethodPatch, fmt.Sprintf("/api/v1/repos/%s/%s/issues/%d", owner, repo, number), mustJSON(map[string]string{"title": title, "body": body}), http.StatusCreated)
+	_, err := f.Call(ctx, http.MethodPatch, fmt.Sprintf("/api/v1/repos/%s/%s/issues/%d", owner, repo, number), MustJSON(map[string]string{"title": title, "body": body}), http.StatusCreated)
 	return err
 }
 
@@ -1800,13 +1792,13 @@ func (f *Forgejo) CloseIssue(ctx context.Context, owner, repo string, number int
 	if err != nil {
 		return err
 	}
-	_, err = f.call(ctx, http.MethodPatch, fmt.Sprintf("/api/v1/repos/%s/%s/issues/%d", owner, repo, number), payload, http.StatusCreated)
+	_, err = f.Call(ctx, http.MethodPatch, fmt.Sprintf("/api/v1/repos/%s/%s/issues/%d", owner, repo, number), payload, http.StatusCreated)
 	return err
 }
 
 // ReopenIssue opens issue number again as the bot.
 func (f *Forgejo) ReopenIssue(ctx context.Context, owner, repo string, number int64) error {
-	_, err := f.call(ctx, http.MethodPatch, fmt.Sprintf("/api/v1/repos/%s/%s/issues/%d", owner, repo, number), mustJSON(map[string]string{"state": "open"}), http.StatusCreated)
+	_, err := f.Call(ctx, http.MethodPatch, fmt.Sprintf("/api/v1/repos/%s/%s/issues/%d", owner, repo, number), MustJSON(map[string]string{"state": "open"}), http.StatusCreated)
 	return err
 }
 
@@ -1819,7 +1811,7 @@ func (f *Forgejo) CreateIssueComment(ctx context.Context, owner, repo string, is
 		return 0, err
 	}
 	path := fmt.Sprintf("/api/v1/repos/%s/%s/issues/%d/comments", owner, repo, issueNumber)
-	res, err := f.call(ctx, http.MethodPost, path, payload, http.StatusCreated)
+	res, err := f.Call(ctx, http.MethodPost, path, payload, http.StatusCreated)
 	if err != nil {
 		return 0, err
 	}
@@ -1855,7 +1847,7 @@ type IssueAsset struct {
 // IssueAssets are the files attached to issue number itself, its comments'
 // left out.
 func (f *Forgejo) IssueAssets(ctx context.Context, owner, repo string, number int64) ([]IssueAsset, error) {
-	body, err := f.call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/issues/%d", owner, repo, number), nil, http.StatusOK)
+	body, err := f.Call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/issues/%d", owner, repo, number), nil, http.StatusOK)
 	if err != nil {
 		return nil, err
 	}
@@ -1906,7 +1898,7 @@ func (f *Forgejo) CommentTimes(ctx context.Context, owner, repo string, number i
 // ListIssueComments lists every comment on issue or pull request number,
 // oldest first. Forgejo does not page this list: one request holds all.
 func (f *Forgejo) ListIssueComments(ctx context.Context, owner, repo string, number int64) ([]IssueComment, error) {
-	body, err := f.call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/issues/%d/comments", owner, repo, number), nil, http.StatusOK)
+	body, err := f.Call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/issues/%d/comments", owner, repo, number), nil, http.StatusOK)
 	if err != nil {
 		return nil, err
 	}
@@ -1923,11 +1915,11 @@ func (f *Forgejo) ListIssueComments(ctx context.Context, owner, repo string, num
 // PullRequestState reads pull request number: open, closed or merged, and
 // its head commit.
 func (f *Forgejo) PullRequestState(ctx context.Context, owner, repo string, number int64) (PullRequestRef, error) {
-	body, err := f.call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d", owner, repo, number), nil, http.StatusOK)
+	body, err := f.Call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d", owner, repo, number), nil, http.StatusOK)
 	if err != nil {
 		return PullRequestRef{}, err
 	}
-	var res wirePR
+	var res WirePR
 	if err := json.Unmarshal(body, &res); err != nil {
 		return PullRequestRef{}, fmt.Errorf("forgejo pull request %s/%s #%d: %w", owner, repo, number, err)
 	}
@@ -1936,7 +1928,7 @@ func (f *Forgejo) PullRequestState(ctx context.Context, owner, repo string, numb
 
 // IssueClosed reports whether issue number is closed.
 func (f *Forgejo) IssueClosed(ctx context.Context, owner, repo string, number int64) (bool, error) {
-	body, err := f.call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/issues/%d", owner, repo, number), nil, http.StatusOK)
+	body, err := f.Call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/issues/%d", owner, repo, number), nil, http.StatusOK)
 	if err != nil {
 		return false, err
 	}
@@ -1952,7 +1944,7 @@ func (f *Forgejo) IssueClosed(ctx context.Context, owner, repo string, number in
 // Issue is issue or pull request number of owner/repo: its title and
 // state, ok false when there is none.
 func (f *Forgejo) Issue(ctx context.Context, owner, repo string, number int64) (title, state string, ok bool, err error) {
-	body, err := f.call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/issues/%d", owner, repo, number), nil, http.StatusOK)
+	body, err := f.Call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/issues/%d", owner, repo, number), nil, http.StatusOK)
 	if errors.Is(err, kernel.ErrNotFound) {
 		return "", "", false, nil
 	}
@@ -1966,12 +1958,12 @@ func (f *Forgejo) Issue(ctx context.Context, owner, repo string, number int64) (
 	return res.Title, res.State, true, nil
 }
 
-// errNoCloser is a closed issue whose timeline names no one who closed it.
-var errNoCloser = errors.New("closed with no close event on its timeline")
+// ErrNoCloser is a closed issue whose timeline names no one who closed it.
+var ErrNoCloser = errors.New("closed with no close event on its timeline")
 
 // IssueClosedBy is the user who closed issue number, "" while it is open,
 // and when: the last close event on its timeline, who a webhook's sender
-// would have been. A closed issue with no close event is errNoCloser
+// would have been. A closed issue with no close event is ErrNoCloser
 // rather than a closer to trust.
 func (f *Forgejo) IssueClosedBy(ctx context.Context, owner, repo string, number int64) (string, time.Time, error) {
 	closed, err := f.IssueClosed(ctx, owner, repo, number)
@@ -1984,7 +1976,7 @@ func (f *Forgejo) IssueClosedBy(ctx context.Context, owner, repo string, number 
 		User      struct {
 			UserName string `json:"login"`
 		} `json:"user"`
-	}](ctx, f.call, fmt.Sprintf("/api/v1/repos/%s/%s/issues/%d/timeline?", owner, repo, number))
+	}](ctx, f.Call, fmt.Sprintf("/api/v1/repos/%s/%s/issues/%d/timeline?", owner, repo, number))
 	if err != nil {
 		return "", time.Time{}, err
 	}
@@ -1995,7 +1987,7 @@ func (f *Forgejo) IssueClosedBy(ctx context.Context, owner, repo string, number 
 		}
 	}
 	if closer == "" {
-		return "", time.Time{}, fmt.Errorf("forgejo issue %s/%s#%d: %w", owner, repo, number, errNoCloser)
+		return "", time.Time{}, fmt.Errorf("forgejo issue %s/%s#%d: %w", owner, repo, number, ErrNoCloser)
 	}
 	return closer, at, nil
 }
@@ -2014,7 +2006,7 @@ func (f *Forgejo) LabelAdder(ctx context.Context, owner, repo string, number int
 			Name string `json:"name"`
 		} `json:"label"`
 		Body string `json:"body"`
-	}](ctx, f.call, fmt.Sprintf("/api/v1/repos/%s/%s/issues/%d/timeline?", owner, repo, number))
+	}](ctx, f.Call, fmt.Sprintf("/api/v1/repos/%s/%s/issues/%d/timeline?", owner, repo, number))
 	if err != nil {
 		return "", err
 	}
@@ -2028,28 +2020,28 @@ func (f *Forgejo) LabelAdder(ctx context.Context, owner, repo string, number int
 }
 
 // OpenIssues lists owner/repo's open issues, not pull requests.
-func (f *Forgejo) OpenIssues(ctx context.Context, owner, repo string) ([]webhookIssue, error) {
-	return GetPages[webhookIssue](ctx, f.call, fmt.Sprintf("/api/v1/repos/%s/%s/issues?state=open&type=issues&", owner, repo))
+func (f *Forgejo) OpenIssues(ctx context.Context, owner, repo string) ([]WebhookIssue, error) {
+	return GetPages[WebhookIssue](ctx, f.Call, fmt.Sprintf("/api/v1/repos/%s/%s/issues?state=open&type=issues&", owner, repo))
 }
 
-// searchPages bounds SearchOpenIssues: the exact-title issues are the
+// SearchPages bounds SearchOpenIssues: the exact-title issues are the
 // newest few, so the first pages hold them.
-const searchPages = 2
+const SearchPages = 2
 
 // SearchOpenIssues lists the open issues of owner/repo that the bot filed
-// and whose title or body matches q, the first searchPages pages of them;
+// and whose title or body matches q, the first SearchPages pages of them;
 // more says the pages ran out first. Forgejo's search is loose, so the
 // caller keeps the exact titles.
-func (f *Forgejo) SearchOpenIssues(ctx context.Context, owner, repo, q string) (issues []webhookIssue, more bool, err error) {
-	return GetPagesUpTo[webhookIssue](ctx, f.call, fmt.Sprintf("/api/v1/repos/%s/%s/issues?state=open&type=issues&created_by=%s&q=%s&",
-		owner, repo, url.QueryEscape(f.BotUser), url.QueryEscape(q)), searchPages)
+func (f *Forgejo) SearchOpenIssues(ctx context.Context, owner, repo, q string) (issues []WebhookIssue, more bool, err error) {
+	return GetPagesUpTo[WebhookIssue](ctx, f.Call, fmt.Sprintf("/api/v1/repos/%s/%s/issues?state=open&type=issues&created_by=%s&q=%s&",
+		owner, repo, url.QueryEscape(f.BotUser), url.QueryEscape(q)), SearchPages)
 }
 
 // Issues lists owner/repo's issues, open and closed alike, not pull
 // requests: an idempotent filing searching for its marker must find the
 // issue it filed even after something closed it.
-func (f *Forgejo) Issues(ctx context.Context, owner, repo string) ([]webhookIssue, error) {
-	return GetPages[webhookIssue](ctx, f.call, fmt.Sprintf("/api/v1/repos/%s/%s/issues?state=all&type=issues&", owner, repo))
+func (f *Forgejo) Issues(ctx context.Context, owner, repo string) ([]WebhookIssue, error) {
+	return GetPages[WebhookIssue](ctx, f.Call, fmt.Sprintf("/api/v1/repos/%s/%s/issues?state=all&type=issues&", owner, repo))
 }
 
 // DefaultBranchHeadSHA is the head of owner/repo's default branch, the base
@@ -2070,7 +2062,7 @@ func (f *Forgejo) DefaultBranchHeadSHA(ctx context.Context, owner, repo, branch 
 // is empty (the payload shape is reconstructed, not documented upstream).
 func (f *Forgejo) RepoDefaultBranch(ctx context.Context, owner, repo string) (string, error) {
 	path := fmt.Sprintf("/api/v1/repos/%s/%s", owner, repo)
-	body, err := f.call(ctx, http.MethodGet, path, nil, http.StatusOK)
+	body, err := f.Call(ctx, http.MethodGet, path, nil, http.StatusOK)
 	if err != nil {
 		return "", err
 	}
@@ -2112,7 +2104,7 @@ func (c PRCommit) Author() string {
 // PullCommits are the commits of pull request number, as the forge lists
 // them.
 func (f *Forgejo) PullCommits(ctx context.Context, owner, repo string, number int64) ([]PRCommit, error) {
-	return GetPages[PRCommit](ctx, f.call, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/commits?verification=false&files=false&", owner, repo, number))
+	return GetPages[PRCommit](ctx, f.Call, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/commits?verification=false&files=false&", owner, repo, number))
 }
 
 type PRFile struct {
@@ -2125,7 +2117,7 @@ type PRFile struct {
 // PullRequestFiles lists the files pull request number changes, every
 // page. (The compare API's file list carries no previous name.)
 func (f *Forgejo) PullRequestFiles(ctx context.Context, owner, repo string, number int64) ([]PRFile, error) {
-	return GetPages[PRFile](ctx, f.call, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/files?", owner, repo, number))
+	return GetPages[PRFile](ctx, f.Call, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/files?", owner, repo, number))
 }
 
 // diffCut opens the note PullRequestDiff appends to a diff it cut.
@@ -2134,7 +2126,7 @@ const diffCut = "\n… (diff cut at "
 // PullRequestDiff is pull request number's unified diff, at most max bytes
 // and at most the 1 MiB read (the rest cut, and said so).
 func (f *Forgejo) PullRequestDiff(ctx context.Context, owner, repo string, number int64, max int) (string, error) {
-	body, err := f.call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d.diff", owner, repo, number), nil, http.StatusOK)
+	body, err := f.Call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d.diff", owner, repo, number), nil, http.StatusOK)
 	if errors.Is(err, ErrAnswerTooLong) {
 		n := min(max, len(body))
 		return string(body[:n]) + diffCut + fmt.Sprintf("%d bytes of more than 1 MiB)", n), nil
@@ -2148,23 +2140,23 @@ func (f *Forgejo) PullRequestDiff(ctx context.Context, owner, repo string, numbe
 	return string(body), nil
 }
 
-// maxDiffRead bounds the diff PullRequestFileDiffs reads, and what one
+// MaxDiffRead bounds the diff PullRequestFileDiffs reads, and what one
 // review reads of a feature's cards together: factoryd's memory sets it,
 // as a review and an audit beside it hold a few times their diff.
-const maxDiffRead = 8 << 20
+const MaxDiffRead = 8 << 20
 
 // diffReadTimeout bounds the diff read inside the policy gate's two
 // minutes (finishOptions).
 const diffReadTimeout = time.Minute
 
-// ErrDiffTooLong is a diff past maxDiffRead, which no gate reads: each one
+// ErrDiffTooLong is a diff past MaxDiffRead, which no gate reads: each one
 // turns it into its outcome for a person, never an error a retry repeats.
-var ErrDiffTooLong = fmt.Errorf("the diff is longer than %d MiB, the most factoryd reads: review the change yourself, or replan the card", maxDiffRead>>20)
+var ErrDiffTooLong = fmt.Errorf("the diff is longer than %d MiB, the most factoryd reads: review the change yourself, or replan the card", MaxDiffRead>>20)
 
 // PullRequestFileDiffs is pull request number's unified diff, whole, split
-// per file; ErrDiffTooLong past maxDiffRead.
-func (f *Forgejo) PullRequestFileDiffs(ctx context.Context, owner, repo string, number int64) ([]fileDiff, error) {
-	body, err := f.doLimit(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d.diff", owner, repo, number), nil, http.StatusOK, f.callAuth(), maxDiffRead, diffReadTimeout)
+// per file; ErrDiffTooLong past MaxDiffRead.
+func (f *Forgejo) PullRequestFileDiffs(ctx context.Context, owner, repo string, number int64) ([]FileDiff, error) {
+	body, err := f.doLimit(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d.diff", owner, repo, number), nil, http.StatusOK, f.callAuth(), MaxDiffRead, diffReadTimeout)
 	if errors.Is(err, ErrAnswerTooLong) {
 		return nil, ErrDiffTooLong
 	}
@@ -2180,13 +2172,13 @@ func (f *Forgejo) PullRequestFileDiffs(ctx context.Context, owner, repo string, 
 // approval of a human on main's approvals whitelist, where main requires
 // one (every repository on the merge rule human).
 func (f *Forgejo) MergePullRequest(ctx context.Context, token, owner, repo string, number int64, head string, a Attribution, subject string) error {
-	return mergePullRequest(ctx, f.tokenCall(token), owner, repo, number, head, a, subject)
+	return mergePullRequest(ctx, f.TokenCall(token), owner, repo, number, head, a, subject)
 }
 
 // MergePullRequestAsBot is MergePullRequest as the bot, the merge of the
 // pull requests factoryd opens and judges itself (the imager's pins).
 func (f *Forgejo) MergePullRequestAsBot(ctx context.Context, owner, repo string, number int64, head string, a Attribution, subject string) error {
-	return mergePullRequest(ctx, f.call, owner, repo, number, head, a, subject)
+	return mergePullRequest(ctx, f.Call, owner, repo, number, head, a, subject)
 }
 
 func mergePullRequest(ctx context.Context, call func(context.Context, string, string, []byte, int) ([]byte, error), owner, repo string, number int64, head string, a Attribution, subject string) error {
@@ -2210,7 +2202,7 @@ func (f *Forgejo) ApprovePullRequest(ctx context.Context, token, owner, repo str
 	if err != nil {
 		return err
 	}
-	_, err = f.tokenCall(token)(ctx, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/reviews", owner, repo, number), payload, http.StatusOK)
+	_, err = f.TokenCall(token)(ctx, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/reviews", owner, repo, number), payload, http.StatusOK)
 	return err
 }
 
@@ -2223,7 +2215,7 @@ var ErrUpdateConflict = errors.New("the branch conflicts with its base")
 // repoUpdatePullRequest, style merge); a conflict answers 409, which do
 // takes for transient.
 func (f *Forgejo) UpdatePullRequest(ctx context.Context, owner, repo string, number int64) error {
-	_, err := f.call(ctx, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/update?style=merge", owner, repo, number), nil, http.StatusOK)
+	_, err := f.Call(ctx, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/update?style=merge", owner, repo, number), nil, http.StatusOK)
 	if err != nil && strings.Contains(err.Error(), ": status 409: ") {
 		return fmt.Errorf("%w: %v", ErrUpdateConflict, err)
 	}
@@ -2235,7 +2227,7 @@ func (f *Forgejo) UpdatePullRequest(ctx context.Context, owner, repo string, num
 // sync 400, so the state is read first.
 func (f *Forgejo) SyncFork(ctx context.Context, fork kernel.Repo) error {
 	path := fmt.Sprintf("/api/v1/repos/%s/%s/sync_fork", fork.Owner, fork.Name)
-	body, err := f.call(ctx, http.MethodGet, path, nil, http.StatusOK)
+	body, err := f.Call(ctx, http.MethodGet, path, nil, http.StatusOK)
 	if err != nil {
 		return err
 	}
@@ -2252,7 +2244,7 @@ func (f *Forgejo) SyncFork(ctx context.Context, fork kernel.Repo) error {
 	if !st.Allowed {
 		return fmt.Errorf("forgejo: %s is %d commits behind its upstream and cannot be synced", fork, st.Behind)
 	}
-	_, err = f.call(ctx, http.MethodPost, path, nil, http.StatusNoContent)
+	_, err = f.Call(ctx, http.MethodPost, path, nil, http.StatusNoContent)
 	return err
 }
 
@@ -2260,7 +2252,7 @@ func (f *Forgejo) SyncFork(ctx context.Context, fork kernel.Repo) error {
 // file must name. Forgejo answers a directory, and any path of a repository
 // without a commit, with a list: no file there, ErrNotFound.
 func (f *Forgejo) FileContent(ctx context.Context, owner, repo, ref, path string) (content []byte, blob string, err error) {
-	body, err := f.call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/contents/%s?ref=%s", owner, repo, path, url.QueryEscape(ref)), nil, http.StatusOK)
+	body, err := f.Call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/contents/%s?ref=%s", owner, repo, path, url.QueryEscape(ref)), nil, http.StatusOK)
 	if err != nil {
 		return nil, "", err
 	}
@@ -2350,9 +2342,9 @@ func (f *Forgejo) CreateFiles(ctx context.Context, token string, repo kernel.Rep
 // past the usual bound.
 func (f *Forgejo) postContents(ctx context.Context, r kernel.Repo, req map[string]any) (string, error) {
 	owner, repo := r.Owner, r.Name
-	payload := mustJSON(req)
+	payload := MustJSON(req)
 	body, err := f.doLimit(ctx, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/contents", owner, repo), payload, http.StatusCreated, f.callAuth(),
-		maxForgejoAnswer+len(payload), forgejoTimeout)
+		MaxForgejoAnswer+len(payload), forgejoTimeout)
 	if err != nil {
 		return "", err
 	}
@@ -2407,7 +2399,7 @@ func (f *Forgejo) CommitsBetween(ctx context.Context, owner, repo, base, head st
 		Parents []struct{} `json:"parents"`
 	}
 	path := fmt.Sprintf("/api/v1/repos/%s/%s/commits?%s&", owner, repo, commitsQuery(head, base, nil))
-	all, _, err := GetPagesUpTo[listed](ctx, f.call, path, maxRangeCommits/rangePageSize+1)
+	all, _, err := GetPagesUpTo[listed](ctx, f.Call, path, maxRangeCommits/rangePageSize+1)
 	if err != nil {
 		return nil, err
 	}
@@ -2416,7 +2408,7 @@ func (f *Forgejo) CommitsBetween(ctx context.Context, owner, repo, base, head st
 	}
 	out := make([]ComparedCommit, len(all))
 	for i, c := range all {
-		out[i] = ComparedCommit{SHA: c.SHA, Subject: FirstLine(c.Commit.Message), Parents: len(c.Parents)}
+		out[i] = ComparedCommit{SHA: c.SHA, Subject: textutil.FirstLine(c.Commit.Message), Parents: len(c.Parents)}
 	}
 	return out, nil
 }
@@ -2430,7 +2422,7 @@ var errNoCommitsForPath = errors.New("no commit in the range touched the path")
 // ChangedBetween reports whether a commit between base and head touched
 // path: one commit asked for, never a file list.
 func (f *Forgejo) ChangedBetween(ctx context.Context, owner, repo, base, head, path string) (bool, error) {
-	body, err := f.call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/commits?%s", owner, repo,
+	body, err := f.Call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/commits?%s", owner, repo,
 		commitsQuery(head, base, url.Values{"path": {path}, "limit": {"1"}})), nil, http.StatusOK)
 	if errors.Is(err, errNoCommitsForPath) {
 		return false, nil
@@ -2447,7 +2439,7 @@ func (f *Forgejo) ChangedBetween(ctx context.Context, owner, repo, base, head, p
 
 // CommitChangedFiles are the files one commit changes, against its first parent.
 func (f *Forgejo) CommitChangedFiles(ctx context.Context, owner, repo, sha string) ([]string, error) {
-	body, err := f.call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/git/commits/%s?stat=false&verification=false&files=true", owner, repo, url.PathEscape(sha)), nil, http.StatusOK)
+	body, err := f.Call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/git/commits/%s?stat=false&verification=false&files=true", owner, repo, url.PathEscape(sha)), nil, http.StatusOK)
 	if err != nil {
 		return nil, err
 	}
@@ -2478,7 +2470,7 @@ const maxUntestedCommits = 50
 func (f *Forgejo) TestedCommit(ctx context.Context, repo kernel.Repo, sha string) (string, error) {
 	at := sha
 	for range maxUntestedCommits {
-		body, err := f.call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/git/commits/%s?stat=false&verification=false&files=true", repo.Owner, repo.Name, url.PathEscape(at)), nil, http.StatusOK)
+		body, err := f.Call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/git/commits/%s?stat=false&verification=false&files=true", repo.Owner, repo.Name, url.PathEscape(at)), nil, http.StatusOK)
 		if err != nil {
 			return "", err
 		}
@@ -2511,7 +2503,7 @@ func (f *Forgejo) TestedCommit(ctx context.Context, repo kernel.Repo, sha string
 
 // CommitParents are a commit's parents, the first parent first.
 func (f *Forgejo) CommitParents(ctx context.Context, owner, repo, sha string) ([]string, error) {
-	body, err := f.call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/git/commits/%s?stat=false&verification=false&files=false", owner, repo, url.PathEscape(sha)), nil, http.StatusOK)
+	body, err := f.Call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/git/commits/%s?stat=false&verification=false&files=false", owner, repo, url.PathEscape(sha)), nil, http.StatusOK)
 	if err != nil {
 		return nil, err
 	}
@@ -2533,7 +2525,7 @@ func (f *Forgejo) CommitParents(ctx context.Context, owner, repo, sha string) ([
 // CommitCommitter is a commit's committer email and first parent ("" for a
 // root commit): one commit object, no files.
 func (f *Forgejo) CommitCommitter(ctx context.Context, owner, repo, sha string) (email, parent string, err error) {
-	body, err := f.call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/git/commits/%s?stat=false&verification=false&files=false", owner, repo, url.PathEscape(sha)), nil, http.StatusOK)
+	body, err := f.Call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/git/commits/%s?stat=false&verification=false&files=false", owner, repo, url.PathEscape(sha)), nil, http.StatusOK)
 	if err != nil {
 		return "", "", err
 	}
@@ -2586,7 +2578,7 @@ type wireClosedPR struct {
 // closedPullRequests is page of repository's closed pull requests, the
 // last updated first.
 func (f *Forgejo) closedPullRequests(ctx context.Context, owner, repo string, page int) ([]wireClosedPR, error) {
-	body, err := f.call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/pulls?state=closed&sort=recentupdate&limit=50&page=%d", owner, repo, page), nil, http.StatusOK)
+	body, err := f.Call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/pulls?state=closed&sort=recentupdate&limit=50&page=%d", owner, repo, page), nil, http.StatusOK)
 	if err != nil {
 		return nil, err
 	}

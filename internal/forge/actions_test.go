@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
@@ -27,7 +27,7 @@ var actionsRepo = kernel.Repo{Owner: "sf", Name: "code"}
 
 // actionsForge is a repository sf/code with a writer's token and a
 // reader's token.
-func actionsForge(t *testing.T) (*forgetest.Forgejo, *factoryd.Forgejo) {
+func actionsForge(t *testing.T) (*forgetest.Forgejo, *forge.Forgejo) {
 	t.Helper()
 	f, c := newForge(t)
 	newRepo(t, f, actionsFull, map[string]string{"README.md": "x\n"})
@@ -40,7 +40,7 @@ func actionsForge(t *testing.T) (*forgetest.Forgejo, *factoryd.Forgejo) {
 	return f, c
 }
 
-func actionRunIDs(runs []factoryd.ActionRun) []int64 {
+func actionRunIDs(runs []forge.ActionRun) []int64 {
 	var ids []int64
 	for _, r := range runs {
 		ids = append(ids, r.ID)
@@ -184,7 +184,7 @@ func TestActionRunsPastTheReadLimitFail(t *testing.T) {
 		_, _ = w.Write([]byte(`{"workflow_runs":[` + strings.Repeat(" ", 1<<20) + `]}`))
 	})
 	_, err := c.ActionRuns(context.Background(), actionsToken, "sf", "code", url.Values{})
-	if !errors.Is(err, factoryd.ErrAnswerTooLong) || !strings.HasSuffix(err.Error(), ": the answer is longer than its read limit of 1048576 bytes") {
+	if !errors.Is(err, forge.ErrAnswerTooLong) || !strings.HasSuffix(err.Error(), ": the answer is longer than its read limit of 1048576 bytes") {
 		t.Errorf("answer past the read limit: %v", err)
 	}
 }
@@ -197,7 +197,7 @@ func TestPushedRefIsEmptyWhenThePayloadNamesNone(t *testing.T) {
 		``:                          "",
 		`not json`:                  "",
 	} {
-		if got := (factoryd.ActionRun{EventPayload: payload}).PushedRef(); got != want {
+		if got := (forge.ActionRun{EventPayload: payload}).PushedRef(); got != want {
 			t.Errorf("PushedRef of %q = %q, want %q", payload, got, want)
 		}
 	}
@@ -208,10 +208,10 @@ func TestOnlyAFinalStatusIsFinished(t *testing.T) {
 		"success": true, "failure": true, "cancelled": true, "skipped": true,
 		"waiting": false, "running": false, "blocked": false, "": false,
 	} {
-		if got := (factoryd.ActionRun{Status: status}).Finished(); got != want {
+		if got := (forge.ActionRun{Status: status}).Finished(); got != want {
 			t.Errorf("run %q Finished = %v, want %v", status, got, want)
 		}
-		if got := (factoryd.ActionTask{Status: status}).Finished(); got != want {
+		if got := (forge.ActionTask{Status: status}).Finished(); got != want {
 			t.Errorf("task %q Finished = %v, want %v", status, got, want)
 		}
 	}
@@ -219,7 +219,7 @@ func TestOnlyAFinalStatusIsFinished(t *testing.T) {
 
 func TestATasksRunSecondsAreItsFinishMinusItsStart(t *testing.T) {
 	start := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
-	task := factoryd.ActionTask{RunStartedAt: start, UpdatedAt: start.Add(90*time.Second + 500*time.Millisecond)}
+	task := forge.ActionTask{RunStartedAt: start, UpdatedAt: start.Add(90*time.Second + 500*time.Millisecond)}
 	if got := task.RunSeconds(); got != 90.5 {
 		t.Errorf("RunSeconds = %v, want 90.5", got)
 	}
@@ -349,7 +349,7 @@ func TestARerunAnswersNoRerunWhenForgejoOffersNone(t *testing.T) {
 		"a job, token with no write right": c.RerunActionJob(ctx, actionsRead, "sf", "code", 81),
 		"an unknown job":                   c.RerunActionJob(ctx, actionsToken, "sf", "code", 999),
 	} {
-		if !errors.Is(err, factoryd.ErrNoRerun) {
+		if !errors.Is(err, forge.ErrNoRerun) {
 			t.Errorf("rerun of %s: %v, want ErrNoRerun", name, err)
 		}
 	}
@@ -370,7 +370,7 @@ func TestARerunOfAnUnfinishedRunIsARefusalNotMissingSupport(t *testing.T) {
 		"run": c.RerunActionRun(ctx, actionsToken, "sf", "code", run.ID),
 		"job": c.RerunActionJob(ctx, actionsToken, "sf", "code", 91),
 	} {
-		if err == nil || errors.Is(err, factoryd.ErrNoRerun) || !errors.Is(err, kube.ErrRefused) {
+		if err == nil || errors.Is(err, forge.ErrNoRerun) || !errors.Is(err, kube.ErrRefused) {
 			t.Errorf("rerun of a running %s: %v, want ErrRefused and not ErrNoRerun", name, err)
 		}
 	}
@@ -405,7 +405,7 @@ func TestActionJobStepsAnswerTheLatestAttemptsSteps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []factoryd.ActionStep{{Number: 0, Name: "Set up job", Status: "success"}, {Number: 1, Name: "go test", Status: "success"}, {Number: 2, Name: "Complete job", Status: "success"}}
+	want := []forge.ActionStep{{Number: 0, Name: "Set up job", Status: "success"}, {Number: 1, Name: "go test", Status: "success"}, {Number: 2, Name: "Complete job", Status: "success"}}
 	if attempt != 3 || !slices.Equal(steps, want) {
 		t.Errorf("steps = attempt %d, %+v; want attempt 3, %+v", attempt, steps, want)
 	}

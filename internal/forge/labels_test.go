@@ -7,10 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 func labelNames(f *forgetest.Forgejo, full string) []string {
@@ -118,58 +117,10 @@ func TestEnsureLabelsNamesTheRepositoryWhenTheListFails(t *testing.T) {
 	}
 }
 
-func TestEnsureProjectLabelsCreatesBootLabelsAndOnlyAPlanTracksPlanLabel(t *testing.T) {
-	ctx := context.Background()
-	f, c := newForge(t)
-	newRepo(t, f, "sf/direct", nil)
-	change, err := c.EnsureProjectLabels(ctx, "sf", "direct", policy.Tracks{})
-	if err != nil || change == kube.Unchanged {
-		t.Fatalf("EnsureProjectLabels = %q, %v", change, err)
-	}
-	direct := labelNames(f, "sf/direct")
-	for name, color := range factoryd.BootLabels {
-		if !slices.Contains(direct, name) {
-			t.Errorf("boot label %s missing", name)
-		}
-		for _, l := range f.Repo("sf/direct").Labels {
-			if l.Name == name && l.Color != color {
-				t.Errorf("label %s has color %s, want %s", name, l.Color, color)
-			}
-		}
-	}
-	if slices.Contains(direct, factoryd.LabelPlan) {
-		t.Error("a process without a plan track got the plan label")
-	}
-	if change, err := c.EnsureProjectLabels(ctx, "sf", "direct", policy.Tracks{}); err != nil || change != kube.Unchanged {
-		t.Errorf("second run = %q, %v; want Unchanged", change, err)
-	}
-
-	newRepo(t, f, "sf/planned", nil)
-	if _, err := c.EnsureProjectLabels(ctx, "sf", "planned", policy.Tracks{Plan: &policy.Track{}}); err != nil {
-		t.Fatal(err)
-	}
-	planned := labelNames(f, "sf/planned")
-	if !slices.Contains(planned, factoryd.LabelPlan) {
-		t.Error("a process with a plan track lacks the plan label")
-	}
-	if extra := slices.DeleteFunc(slices.Clone(planned), func(n string) bool { return slices.Contains(direct, n) }); !slices.Equal(extra, []string{factoryd.LabelPlan}) {
-		t.Errorf("the plan track adds %v, want just plan", extra)
-	}
-}
-
-func TestBootLabelsNameTheStatesAGateAndTheIntakeUse(t *testing.T) {
-	for _, name := range []string{"agent", "human", "bug", "improvement", "priority/p1", "priority/p2", "priority/p3", "severity/critical", "severity/high", "severity/medium", "severity/low", "state/queued", "state/running", "state/done", "state/failed", "state/in-review"} {
-		if _, ok := factoryd.BootLabels[name]; !ok {
-			t.Errorf("BootLabels lacks %s", name)
-		}
-	}
-}
-
-// BootLabels holds 27 names. A repository that already has agent and
-// priority/p0, on two pages of two (agent, filler | priority/p0), gets the
-// other 25 and no 409 for a label the second page held. Created names are
-// reported sorted by byte order.
-func TestBootLabelsCoverPriorityAndSeverityAcrossPages(t *testing.T) {
+// A repository that already has agent and priority/p0, on two pages of two
+// (agent, filler | priority/p0), gets the other wanted labels and no 409 for
+// a label the second page held. Created names are reported sorted.
+func TestEnsureLabelsCreatesOnlyTheMissingAcrossPages(t *testing.T) {
 	ctx := context.Background()
 	f, c := newForge(t)
 	newRepo(t, f, "sf/r", nil)
@@ -179,25 +130,20 @@ func TestBootLabelsCoverPriorityAndSeverityAcrossPages(t *testing.T) {
 		}
 	}
 	f.MaxItems = 2
-	change, err := c.EnsureLabels(ctx, "sf", "r", factoryd.BootLabels)
-	if err != nil {
-		t.Fatal(err)
+	wanted := map[string]string{"agent": "#ededed", "priority/p0": "#b60205", "state/queued": "#c5def5", "bug": "#d73a4a", "human": "#0e8a16"}
+	change, err := c.EnsureLabels(ctx, "sf", "r", wanted)
+	if err != nil || string(change) != "created bug, human, state/queued" {
+		t.Fatalf("EnsureLabels = %q, %v; want created bug, human, state/queued", change, err)
 	}
-	want := "created " + strings.Join([]string{
-		"bug", "human", "improvement", "noise", "priority/p1", "priority/p2", "priority/p3", "real", "routine",
-		"severity/critical", "severity/high", "severity/low", "severity/medium",
-		"state/closed", "state/done", "state/failed", "state/in-review", "state/queued", "state/refused", "state/running",
-		"state/waiting-agent", "state/waiting-deps", "state/waiting-human", "state/waiting-image", "state/waiting-poster",
-	}, ", ")
-	if string(change) != want {
-		t.Errorf("change = %q\nwant     %q", change, want)
+	if got := labelNames(f, "sf/r"); !slices.Equal(got, []string{"agent", "bug", "filler", "human", "priority/p0", "state/queued"}) {
+		t.Errorf("labels %v", got)
 	}
-	if got := len(labelNames(f, "sf/r")); got != 28 {
-		t.Errorf("%d labels, want 28 (27 boot labels and filler)", got)
+	if change, err := c.EnsureLabels(ctx, "sf", "r", wanted); err != nil || change != kube.Unchanged {
+		t.Errorf("second run = %q, %v; want Unchanged", change, err)
 	}
 }
 
-func issueWithLabels(t *testing.T, labels ...string) (*forgetest.Forgejo, *factoryd.Forgejo) {
+func issueWithLabels(t *testing.T, labels ...string) (*forgetest.Forgejo, *forge.Forgejo) {
 	t.Helper()
 	f, c := newForge(t)
 	newRepo(t, f, "sf/r", nil)

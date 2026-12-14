@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
@@ -559,7 +560,7 @@ func (r *gates) proofAtHead(ctx context.Context, repo kernel.Repo, commit, path 
 	switch {
 	case errors.Is(err, kube.ErrForgejoNotFound):
 		return nil, false, nil
-	case errors.Is(err, ErrAnswerTooLong):
+	case errors.Is(err, forge.ErrAnswerTooLong):
 		// cut at Forgejo's answer bound, past any proof's code: it differs
 		return content, true, nil
 	}

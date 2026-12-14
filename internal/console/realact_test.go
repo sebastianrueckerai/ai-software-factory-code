@@ -15,6 +15,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
@@ -254,7 +255,7 @@ func newRealRunner(t *testing.T, level string) *realAct {
 		LastFailure:   func(context.Context, string, string) (string, error) { return "", nil },
 		Workflows:     raWorkflows{},
 	}
-	fj := &factoryd.Forgejo{BaseURL: srv.URL, BotUser: "factory-agent", BotPassword: "bot-pw"}
+	fj := &forge.Forgejo{BaseURL: srv.URL, BotUser: "factory-agent", BotPassword: "bot-pw"}
 	ra.runner, err = factoryd.NewRunner(cfg, pg, nil, fj, nil, &raObjects{}, &factoryd.SupervisorModel{})
 	if err != nil {
 		t.Fatal(err)

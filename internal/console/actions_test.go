@@ -19,6 +19,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -285,7 +286,7 @@ func TestStallCardAnswers(t *testing.T) {
 	for _, cause := range []string{"forgejo: not found", "forgejo: refused: status 403: user does not have permission"} {
 		r, ev = newRigWithEvents(t)
 		r.tasks.tasks = []factoryd.BoardTask{stallCard()}
-		r.rerunErr = fmt.Errorf("run 21 of sf/code: %w: %s", factoryd.ErrNoRerun, cause)
+		r.rerunErr = fmt.Errorf("run 21 of sf/code: %w: %s", forge.ErrNoRerun, cause)
 		ck, s := r.loggedIn(t)
 		before = ev.count()
 		var logs bytes.Buffer
@@ -296,7 +297,7 @@ func TestStallCardAnswers(t *testing.T) {
 		if rec.Code != http.StatusConflict || !strings.HasPrefix(rec.Body.String(), want) {
 			t.Fatalf("re-run again on %q = %d %q, want 409 %q", cause, rec.Code, rec.Body.String(), want)
 		}
-		if n := strings.Count(logs.String(), "console: sebastian re-runs the stall of sf/code: run 21 of sf/code: "+factoryd.ErrNoRerun.Error()+": "+cause+"\n"); n != 1 {
+		if n := strings.Count(logs.String(), "console: sebastian re-runs the stall of sf/code: run 21 of sf/code: "+forge.ErrNoRerun.Error()+": "+cause+"\n"); n != 1 {
 			t.Fatalf("the cause logged %d times, want once:\n%s", n, logs.String())
 		}
 		if ev.count() != before || len(r.fg.patched) != 0 {

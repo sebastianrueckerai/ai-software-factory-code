@@ -19,6 +19,7 @@ import (
 
 	"go.temporal.io/sdk/activity"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
@@ -69,7 +70,7 @@ type PolicyGate struct {
 	// factory/update.yaml at the head of a pull request that changes them
 	// (factoryFileFindings): for the agent, as Cheats.
 	FactoryFiles []string `json:"Images,omitempty"`
-	// Unread is the finding on a diff past maxDiffRead, which no gate
+	// Unread is the finding on a diff past MaxDiffRead, which no gate
 	// reads: a person approves the change (Outcome requires_approval).
 	Unread string `json:",omitempty"`
 	// OverBound is the line-bound refusal a run from before
@@ -533,10 +534,10 @@ func listPaths(paths []string) string {
 // request holds: the workflow holds the moved head, and the model gates
 // note it, run no model, and name it (versionAutoMovedHead). st is the
 // pull request as read, its merge base the base of the diff read before.
-func (r *gates) headIs(ctx context.Context, repo kernel.Repo, pr int64, commit string) (st PullRequestRef, err error) {
+func (r *gates) headIs(ctx context.Context, repo kernel.Repo, pr int64, commit string) (st forge.PullRequestRef, err error) {
 	st, err = r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, pr)
 	if err != nil {
-		return PullRequestRef{}, err
+		return forge.PullRequestRef{}, err
 	}
 	if st.HeadSHA != commit {
 		return st, headMovedError("pull request #%d's head moved to %s after its checks passed on %s", pr, st.HeadSHA, commit)
@@ -561,7 +562,7 @@ func outcomeWords(outcome string) string {
 // task and comments it on the pull request. A forbidden class is returned,
 // not an error: the workflow fails the task with the reason. It is
 // forbidden to agents only: on a card of a pull request factoryd opened
-// it requires a human's approval (Factory). A diff past maxDiffRead,
+// it requires a human's approval (Factory). A diff past MaxDiffRead,
 // which no gate reads, requires one too, and Unread says why.
 func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit string, pin int64) (PolicyGate, error) {
 	t, repo, err := r.task(ctx, taskID)
@@ -573,7 +574,7 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 		return PolicyGate{}, err
 	}
 	diffFiles, err := r.forgejo.PullRequestFileDiffs(ctx, repo.Owner, repo.Name, pr)
-	unread := errors.Is(err, ErrDiffTooLong)
+	unread := errors.Is(err, forge.ErrDiffTooLong)
 	if err != nil && !unread {
 		return PolicyGate{}, err
 	}
@@ -633,7 +634,7 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 	}
 	g.Bound = EffectiveLineBound(v.Document, t.Usage)
 	if unread {
-		g.Unread = fmt.Sprintf("the diff of %d changed lines is longer than %d MiB, the most the factory reads: no anti-cheat scan, model review or audit reads it. Review the change yourself, or replan the card.", lines, maxDiffRead>>20)
+		g.Unread = fmt.Sprintf("the diff of %d changed lines is longer than %d MiB, the most the factory reads: no anti-cheat scan, model review or audit reads it. Review the change yourself, or replan the card.", lines, forge.MaxDiffRead>>20)
 		if g.Outcome == policy.OutcomeAuto {
 			g.Outcome = policy.OutcomeRequiresApproval
 		}
@@ -686,9 +687,9 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 // (ParseUpdateFile), at the gated commit of pull request pr of repo (its
 // head for a run that passes none), for each one among its files; none
 // where the pull request removes it.
-func (r *gates) factoryFileFindings(ctx context.Context, repo kernel.Repo, pr int64, commit string, files []PRFile) ([]string, error) {
+func (r *gates) factoryFileFindings(ctx context.Context, repo kernel.Repo, pr int64, commit string, files []forge.PRFile) ([]string, error) {
 	var out []string
-	var head *PullRequestRef
+	var head *forge.PullRequestRef
 	for _, ff := range []struct {
 		path  string
 		parse func([]byte) []string
@@ -696,7 +697,7 @@ func (r *gates) factoryFileFindings(ctx context.Context, repo kernel.Repo, pr in
 		{imagesPath, func(b []byte) []string { _, f := policy.ParseImagesFile(b); return f }},
 		{policy.UpdatePath, func(b []byte) []string { _, f := policy.ParseUpdateFile(b); return f }},
 	} {
-		if !slices.ContainsFunc(files, func(f PRFile) bool { return f.Filename == ff.path }) {
+		if !slices.ContainsFunc(files, func(f forge.PRFile) bool { return f.Filename == ff.path }) {
 			continue
 		}
 		if head == nil {
@@ -1761,7 +1762,7 @@ func reviewPolicyOf(g PolicyGate) reviewPolicy {
 // carriedByPart is the carried runs of each part, each to the part
 // holding the file its finding names (partOf), so the call that reads
 // the file judges the run; the first part keeps what no file names.
-func carriedByPart(carried []carriedRun, parts [][]fileDiff) [][]reviewCarried {
+func carriedByPart(carried []carriedRun, parts [][]forge.FileDiff) [][]reviewCarried {
 	byPart := make([][]reviewCarried, len(parts))
 	for _, c := range carried {
 		k := partOf(c.pending.Finding, parts)
@@ -1805,7 +1806,7 @@ func lastVerdict(reviews []Review) []Review {
 // approval covered reads as any other. Its findings go by part, each to
 // the part holding the file it names (partOf), so the call that reads the
 // file judges it; the review keeps part 1's.
-func lastReview(earlier []Review, parts [][]fileDiff) (*Review, [][]string) {
+func lastReview(earlier []Review, parts [][]forge.FileDiff) (*Review, [][]string) {
 	byPart := make([][]string, len(parts))
 	found := lastVerdict(earlier)
 	if found == nil {
@@ -2091,7 +2092,7 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr PullRequest, 
 		rv.MovedTo = st.HeadSHA
 		return rv, err
 	}
-	if errors.Is(err, ErrDiffTooLong) {
+	if errors.Is(err, forge.ErrDiffTooLong) {
 		return notRun(err.Error())
 	}
 	if err != nil {
@@ -2562,8 +2563,8 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 	} else if len(never) > 0 {
 		return r.holdMerge(ctx, t, repo, pr, commit, approver, never), nil
 	}
-	if st.Base != prBase {
-		return r.refuseMerge(ctx, t, repo, pr, commit, approver, fmt.Sprintf("the pull request merges into %q, not %s", st.Base, prBase)), nil
+	if st.Base != kernel.MainBranch {
+		return r.refuseMerge(ctx, t, repo, pr, commit, approver, fmt.Sprintf("the pull request merges into %q, not %s", st.Base, kernel.MainBranch)), nil
 	}
 	cs, err := r.forgejo.CombinedStatus(ctx, repo.Owner, repo.Name, cmp.Or(checkedHead, commit))
 	if err != nil {
@@ -2614,13 +2615,13 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 	if approver == AutoApprover {
 		msg = fmt.Sprintf("factoryd task %s (issue #%d): merged by %s on the project's merge rule auto", t.ID, t.IssueNumber, MergeUser)
 	}
-	err = r.forgejo.MergePullRequest(ctx, token, repo.Owner, repo.Name, pr, commit, Attribution{Role: "merge", Task: t.ID, Human: t.Author, Approver: approver}, msg)
+	err = r.forgejo.MergePullRequest(ctx, token, repo.Owner, repo.Name, pr, commit, forge.Attribution{Role: "merge", Task: t.ID, Human: t.Author, Approver: approver}, msg)
 	// Forgejo answers 405 "Please try again later" and reports not
 	// mergeable while its own check runs, which every push to the head or
 	// to the base restarts: a wait, not a conflict. The gate sleeps, reads
 	// the pull request, and merges again once it reads mergeable.
-	for waits := 0; mergeWaitRefusal(err) && waits < maxMergeWaits; waits++ {
-		time.Sleep(mergeWaitBound / maxMergeWaits)
+	for waits := 0; mergeWaitRefusal(err) && waits < forge.MaxMergeWaits; waits++ {
+		time.Sleep(forge.MergeWaitBound / forge.MaxMergeWaits)
 		st, serr := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, pr)
 		if serr != nil {
 			continue
@@ -2629,7 +2630,7 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 			break
 		}
 		if st.Mergeable {
-			err = r.forgejo.MergePullRequest(ctx, token, repo.Owner, repo.Name, pr, commit, Attribution{Role: "merge", Task: t.ID, Human: t.Author, Approver: approver}, msg)
+			err = r.forgejo.MergePullRequest(ctx, token, repo.Owner, repo.Name, pr, commit, forge.Attribution{Role: "merge", Task: t.ID, Human: t.Author, Approver: approver}, msg)
 		}
 	}
 	if errors.Is(err, kube.ErrRefused) {
@@ -2643,7 +2644,7 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 			case mergeWaitRefusal(err) && t.Source == SourceRoll:
 				// a roll merges from a branch behind main, as Forgejo allows:
 				// the gate never merges main into it
-				why = fmt.Sprintf("Forgejo still reported the pull request as not mergeable after %s", mergeWaitBound)
+				why = fmt.Sprintf("Forgejo still reported the pull request as not mergeable after %s", forge.MergeWaitBound)
 			case mergeWaitRefusal(err):
 				// a head still not mergeable after the wait gets one update
 				// for a stale merge base; only an update that moves nothing
@@ -2659,7 +2660,7 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 				case sync.To != commit:
 					return r.movedHead(ctx, t, repo, pr, commit, approver, sync.To), nil
 				default:
-					why = fmt.Sprintf("Forgejo still reported the pull request as not mergeable after %s, and merging main into the branch moved nothing", mergeWaitBound)
+					why = fmt.Sprintf("Forgejo still reported the pull request as not mergeable after %s, and merging main into the branch moved nothing", forge.MergeWaitBound)
 				}
 			}
 			return r.mergeConflict(ctx, t, repo, pr, commit, approver, why), nil
@@ -2685,7 +2686,7 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 // mergedAlready credits a pull request found merged to whoever merged it:
 // factory-merge (an earlier attempt whose answer was lost) on approver's
 // approval, or a human, at whatever head they merged.
-func (r *gates) mergedAlready(ctx context.Context, t kernel.Task, pr int64, commit, approver string, st PullRequestRef) MergeResult {
+func (r *gates) mergedAlready(ctx context.Context, t kernel.Task, pr int64, commit, approver string, st forge.PullRequestRef) MergeResult {
 	r.writeMergeCommit(ctx, t.ID, st.MergeCommit)
 	r.recordReceipt(ctx, t.ID, pr)
 	if st.MergedBy == MergeUser {
@@ -2852,8 +2853,8 @@ func (r *gates) ChangeSet(ctx context.Context, taskID, commit string) (string, e
 		return "", err
 	}
 	set, err := r.changeSet(ctx, t, repo, commit)
-	if forgejoTerminal(err) || isTerminal(err) || errors.Is(err, ErrAnswerTooLong) || errors.Is(err, ErrTreeCut) ||
-		errors.Is(err, ErrNoMergeBase) || errors.Is(err, errNoObject) {
+	if forgejoTerminal(err) || isTerminal(err) || errors.Is(err, forge.ErrAnswerTooLong) || errors.Is(err, forge.ErrTreeCut) ||
+		errors.Is(err, forge.ErrNoMergeBase) || errors.Is(err, errNoObject) {
 		log.Printf("task %s: the change set at %s cannot be read: %s", taskID, commit, r.Scrub.String(err.Error()))
 		return "", nil
 	}
@@ -2888,8 +2889,8 @@ var errNoObject = errors.New("a tree entry names no object")
 // trees base and head: added, changed, deleted, a rename's two ends, a new
 // mode. Each path, sorted, is written with base's entry and head's, "none"
 // where a tree lacks it, each part ending in a NUL.
-func changeSetOf(base, head []TreeEntry) (string, error) {
-	entries := func(tree []TreeEntry) (map[string]string, error) {
+func changeSetOf(base, head []forge.TreeEntry) (string, error) {
+	entries := func(tree []forge.TreeEntry) (map[string]string, error) {
 		m := map[string]string{}
 		for _, e := range tree {
 			switch {

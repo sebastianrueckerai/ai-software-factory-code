@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -118,7 +119,7 @@ func newPollRig(t *testing.T, repositories ...string) *pollRig {
 func (r *pollRig) newPoller() *factoryd.ChainPoller {
 	own, _ := kernel.SplitRepo(pollCode)
 	return &factoryd.ChainPoller{
-		Forgejo: &factoryd.Forgejo{BaseURL: r.forge.URL, PublicURL: "https://git.example", BotUser: r.forge.BotUser, BotPassword: r.forge.BotPassword,
+		Forgejo: &forge.Forgejo{BaseURL: r.forge.URL, PublicURL: "https://git.example", BotUser: r.forge.BotUser, BotPassword: r.forge.BotPassword,
 			ProjectsToken: pollProjectsToken, Seeded: map[string]string{policy.SecretCIRegistrar: actionsToken, policy.SecretConfig: configToken}},
 		Store: r.store, Projects: r.projects, Workflows: r.wf, Own: own, Poll: time.Hour,
 		Policy: func() policy.Version {

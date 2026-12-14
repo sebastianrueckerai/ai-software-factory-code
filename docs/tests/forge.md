@@ -7,4 +7,3 @@ Before the list: actions_test.go, admin_test.go, answers_test.go, branches_test.
 
 | Entry point | Behaviour | What breaks when it is wrong | Test file |
 | --- | --- | --- | --- |
-| `Completion` (the live revocation) | Against a live Forgejo and LiteLLM, a task's Forgejo tokens and its LiteLLM key work before the completion reconcile and are refused after it. | 4 — a finished card's credentials stay valid | `forge_revoke_live_test.go` (old; behind the unexported reconcile, and skipped without the live variables) |

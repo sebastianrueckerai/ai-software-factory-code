@@ -15,6 +15,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -275,8 +276,8 @@ func botCloseRecorded(events []IntakeEvent, t kernel.Task) bool {
 // DependencyEdges are the Forgejo calls that read and remove an issue's
 // dependencies: Forgejo itself, or a human's session.
 type DependencyEdges interface {
-	IssueDependencies(ctx context.Context, owner, repo string, number int64) ([]IssueDependency, error)
-	RemoveIssueDependency(ctx context.Context, repo kernel.Repo, number int64, dep IssueDependency) error
+	IssueDependencies(ctx context.Context, owner, repo string, number int64) ([]forge.IssueDependency, error)
+	RemoveIssueDependency(ctx context.Context, repo kernel.Repo, number int64, dep forge.IssueDependency) error
 }
 
 // DropOpenDependencies removes the open issues issue number of repo depends
@@ -303,7 +304,7 @@ func DropOpenDependencies(ctx context.Context, e DependencyEdges, repo kernel.Re
 
 // DependencyRefusal is the removal of dependency Dep that failed.
 type DependencyRefusal struct {
-	Dep IssueDependency
+	Dep forge.IssueDependency
 	Err error
 }
 
@@ -472,7 +473,7 @@ func closeIssueAsFactory(ctx context.Context, store interface {
 	InsertIntakeEvent(context.Context, IntakeEvent) (int64, error)
 	IntakeEvents(context.Context, string) ([]IntakeEvent, error)
 	ConfirmFactoryClose(context.Context, string, int64) error
-}, forgejo *Forgejo, t kernel.Task, comment string) error {
+}, forgejo *forge.Forgejo, t kernel.Task, comment string) error {
 	if t.IssueNumber == 0 {
 		// a card with no issue, factoryd's own human card before its face:
 		// the record alone, once, which the heal pass ends the card on
@@ -527,7 +528,7 @@ func closeIssueAsFactory(ctx context.Context, store interface {
 // refuses (forgejoTerminal) is logged, and the close goes on.
 func finishClose(ctx context.Context, store interface {
 	ConfirmFactoryClose(context.Context, string, int64) error
-}, forgejo *Forgejo, t kernel.Task, comment string, closes int) error {
+}, forgejo *forge.Forgejo, t kernel.Task, comment string, closes int) error {
 	repo, err := kernel.SplitRepo(t.Repository)
 	if err != nil {
 		return err

@@ -6,10 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 )
 
-func issueForge(t *testing.T) (*factoryd.Forgejo, func(number int64) (title, body, state string)) {
+func issueForge(t *testing.T) (*forge.Forgejo, func(number int64) (title, body, state string)) {
 	t.Helper()
 	f, c := newForge(t)
 	newRepo(t, f, "sf/r", map[string]string{"README.md": "r"})

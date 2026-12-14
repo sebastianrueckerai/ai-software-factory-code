@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 )
 
 // An interim commit is never judged, approved, merged or waited on as finished work: every
@@ -13,9 +14,9 @@ func TestEveryGateRefusesAnInterimHead(t *testing.T) {
 	r := newRig(t, g1Classes(0))
 	r.fj.AddUser("factory-wip", "wip-pw")
 	r.fj.Grant(repoFull, "factory-wip", "write")
-	wip := &factoryd.Forgejo{BaseURL: r.fj.URL, BotUser: "factory-wip", BotPassword: "wip-pw"}
-	head, err := wip.CommitFiles(t.Context(), "sf", "repo", "card", "", factoryd.Attribution{}, "wip",
-		[]factoryd.FileChange{{Path: "wip.go", Content: []byte("package x\n")}})
+	wip := &forge.Forgejo{BaseURL: r.fj.URL, BotUser: "factory-wip", BotPassword: "wip-pw"}
+	head, err := wip.CommitFiles(t.Context(), "sf", "repo", "card", "", forge.Attribution{}, "wip",
+		[]forge.FileChange{{Path: "wip.go", Content: []byte("package x\n")}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,4 +1,4 @@
-package factoryd
+package forge
 
 import (
 	"context"
@@ -11,31 +11,31 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
-// landChecksBound is how long LandPullRequest waits for the checks of a
+// LandChecksBound is how long LandPullRequest waits for the checks of a
 // head to leave pending, landChecksPoll how often it reads them, and
 // landNoStatusGrace how long it waits for a head that has reported no
 // status at all: a check that a pull request triggers reports a moment
 // after the pull request opens.
 var (
-	landChecksBound   = 20 * time.Minute
+	LandChecksBound   = 20 * time.Minute
 	landChecksPoll    = 15 * time.Second
 	landNoStatusGrace = time.Minute
 )
 
 // LandPullRequest merges the factory's own pull request number of repo as
 // the bot at the head it checked: Forgejo reports it mergeable (read again
-// for up to mergeWaitBound), vet finds nothing to refuse, and no check of
+// for up to MergeWaitBound), vet finds nothing to refuse, and no check of
 // the head fails. Checks that are pending are waited for, up to
-// landChecksBound. vet answers why a human must look at the pull request,
+// LandChecksBound. vet answers why a human must look at the pull request,
 // "" when it passes; nil vets nothing. LandPullRequest answers why a human merges it, "" when no
 // human needs to: it merged, or it closed.
 func (f *Forgejo) LandPullRequest(ctx context.Context, repo kernel.Repo, number int64, a Attribution, subject string, vet func(PullRequestRef) string) string {
 	pr, err := f.PullRequestState(ctx, repo.Owner, repo.Name, number)
-	for waits := 0; err == nil && pr.State == "open" && !pr.Mergeable && waits < maxMergeWaits; waits++ {
+	for waits := 0; err == nil && pr.State == "open" && !pr.Mergeable && waits < MaxMergeWaits; waits++ {
 		select {
 		case <-ctx.Done():
 			err = ctx.Err()
-		case <-time.After(mergeWaitBound / maxMergeWaits):
+		case <-time.After(MergeWaitBound / MaxMergeWaits):
 			pr, err = f.PullRequestState(ctx, repo.Owner, repo.Name, number)
 		}
 	}
@@ -46,14 +46,14 @@ func (f *Forgejo) LandPullRequest(ctx context.Context, repo kernel.Repo, number 
 		log.Printf("land %s: pull request #%d is no longer open (merged: %v)", repo, number, pr.Merged)
 		return ""
 	case !pr.Mergeable:
-		return fmt.Sprintf("Forgejo still reported pull request #%d as not mergeable after %s", number, mergeWaitBound)
+		return fmt.Sprintf("Forgejo still reported pull request #%d as not mergeable after %s", number, MergeWaitBound)
 	}
 	if vet != nil {
 		if why := vet(pr); why != "" {
 			return why
 		}
 	}
-	if why := f.awaitChecks(ctx, repo, pr.HeadSHA); why != "" {
+	if why := f.AwaitChecks(ctx, repo, pr.HeadSHA); why != "" {
 		return why
 	}
 	if err := f.MergePullRequestAsBot(ctx, repo.Owner, repo.Name, number, pr.HeadSHA, a, subject); err != nil {
@@ -63,10 +63,10 @@ func (f *Forgejo) LandPullRequest(ctx context.Context, repo kernel.Repo, number 
 	return ""
 }
 
-// awaitChecks reads the statuses of head until none is pending, and
+// AwaitChecks reads the statuses of head until none is pending, and
 // answers why they refuse the merge: one failed, one stayed pending past
-// landChecksBound, or they did not read. "" when none fails.
-func (f *Forgejo) awaitChecks(ctx context.Context, repo kernel.Repo, head string) string {
+// LandChecksBound, or they did not read. "" when none fails.
+func (f *Forgejo) AwaitChecks(ctx context.Context, repo kernel.Repo, head string) string {
 	start := time.Now()
 	var noChecks *bool // whether the repository has no pull request check, read once
 	for {
@@ -96,7 +96,7 @@ func (f *Forgejo) awaitChecks(ctx context.Context, repo kernel.Repo, head string
 			}
 		}
 		switch {
-		case pending != nil && waited >= landChecksBound:
+		case pending != nil && waited >= LandChecksBound:
 			return fmt.Sprintf("the check “%s” of its head %s has the state pending", pending.Context, textutil.ShortSHA(head))
 		case pending == nil && (len(st.Statuses) > 0 || waited >= landNoStatusGrace):
 			return ""
@@ -122,10 +122,20 @@ func (f *Forgejo) runsOnPullRequests(ctx context.Context, repo kernel.Repo) bool
 		return true
 	}
 	for _, name := range files {
-		body, err := f.FileAt(ctx, repo.Owner, repo.Name, prBase, name)
+		body, err := f.FileAt(ctx, repo.Owner, repo.Name, kernel.MainBranch, name)
 		if err != nil || pullRequestTrigger.Match(body) {
 			return true
 		}
 	}
 	return false
 }
+
+// MergeWaitBound is how long a merge refused with 405 "Please try again
+// later" (Forgejo's check of the head still running) waits in all, in
+// MaxMergeWaits sleeps, each followed by a read of the pull request. It
+// is not yet sized from a measurement of production's check time: the
+// value is a guess.
+var MergeWaitBound = 10 * time.Second
+
+// MaxMergeWaits is the number of those sleeps.
+const MaxMergeWaits = 5

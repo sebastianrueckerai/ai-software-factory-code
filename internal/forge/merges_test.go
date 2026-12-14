@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
@@ -30,7 +30,7 @@ func TestMergePullRequestAsBotLandsTheHeadWithItsTrailers(t *testing.T) {
 	newRepo(t, f, "sf/r", map[string]string{"a.txt": "a\n"})
 	head, n := branchPull(f, "sf/r", "factory/t1", map[string]string{"b.txt": "b\n"})
 
-	a := factoryd.Attribution{Role: "merge", Task: "t1", Session: "s1", Human: "ada", Approver: "bob"}
+	a := forge.Attribution{Role: "merge", Task: "t1", Session: "s1", Human: "ada", Approver: "bob"}
 	if err := c.MergePullRequestAsBot(ctx, "sf", "r", n, head, a, "land it"); err != nil {
 		t.Fatal(err)
 	}
@@ -51,13 +51,13 @@ func TestMergePullRequestAsBotLandsTheHeadWithItsTrailers(t *testing.T) {
 
 func TestAttributionMessageNamesOnlyTheTrailersGiven(t *testing.T) {
 	cases := []struct {
-		a    factoryd.Attribution
+		a    forge.Attribution
 		want string
 	}{
-		{factoryd.Attribution{}, "s\n"},
-		{factoryd.Attribution{Role: "merge", Task: "t1"}, "s\n\nFactory-Role: merge\nFactory-Task: t1\n"},
-		{factoryd.Attribution{Human: "ada", Approver: "bob"}, "s\n\nRequested-by: ada\nApproved-by: bob\n"},
-		{factoryd.Attribution{Role: "r", Task: "t", Session: "x", Human: "h", Approver: "a"},
+		{forge.Attribution{}, "s\n"},
+		{forge.Attribution{Role: "merge", Task: "t1"}, "s\n\nFactory-Role: merge\nFactory-Task: t1\n"},
+		{forge.Attribution{Human: "ada", Approver: "bob"}, "s\n\nRequested-by: ada\nApproved-by: bob\n"},
+		{forge.Attribution{Role: "r", Task: "t", Session: "x", Human: "h", Approver: "a"},
 			"s\n\nFactory-Role: r\nFactory-Task: t\nFactory-Session: x\nRequested-by: h\nApproved-by: a\n"},
 	}
 	for _, tc := range cases {
@@ -74,7 +74,7 @@ func TestMergeRefusalsAreErrRefused(t *testing.T) {
 	ctx := context.Background()
 	f, c := newForge(t)
 	newRepo(t, f, "sf/r", map[string]string{"a.txt": "a\n", "clash.txt": "base\n"})
-	a := factoryd.Attribution{Role: "merge"}
+	a := forge.Attribution{Role: "merge"}
 
 	old, n := branchPull(f, "sf/r", "factory/t1", map[string]string{"b.txt": "b\n"})
 	f.Commit("sf/r", "factory/t1", "moves", map[string]string{"b.txt": "b2\n"})
@@ -137,7 +137,7 @@ func TestMergeWithATokenNeedsTheApprovalOfTheHead(t *testing.T) {
 		rule.Protections["main"] = map[string]any{"required_approvals": float64(1), "dismiss_stale_approvals": true}
 	})
 	head, n := branchPull(f, "sf/r", "factory/t1", map[string]string{"b.txt": "b\n"})
-	a := factoryd.Attribution{Role: "merge", Task: "t1"}
+	a := forge.Attribution{Role: "merge", Task: "t1"}
 
 	if err := c.MergePullRequest(ctx, "merge-tok", "sf", "r", n, head, a, "s"); !errors.Is(err, kube.ErrRefused) {
 		t.Fatalf("without approval: %v, want ErrRefused", err)
@@ -180,13 +180,13 @@ func TestApproveAndMergeNeedTheirUsers(t *testing.T) {
 		rule.Protections["main"] = map[string]any{"enable_merge_whitelist": true, "merge_whitelist_usernames": []any{f.BotUser}}
 	})
 	head, n := branchPull(f, "sf/r", "factory/t1", map[string]string{"b.txt": "b\n"})
-	if err := c.MergePullRequest(ctx, "other-tok", "sf", "r", n, head, factoryd.Attribution{}, "s"); !errors.Is(err, kube.ErrRefused) {
+	if err := c.MergePullRequest(ctx, "other-tok", "sf", "r", n, head, forge.Attribution{}, "s"); !errors.Is(err, kube.ErrRefused) {
 		t.Fatalf("a user off the whitelist: %v, want ErrRefused", err)
 	}
 	if err := c.ApprovePullRequest(ctx, "no-such-token", "sf", "r", n, head, "x"); err == nil {
 		t.Fatal("an unknown token approved")
 	}
-	if err := c.MergePullRequestAsBot(ctx, "sf", "r", n, head, factoryd.Attribution{}, "s"); err != nil {
+	if err := c.MergePullRequestAsBot(ctx, "sf", "r", n, head, forge.Attribution{}, "s"); err != nil {
 		t.Fatalf("the whitelisted bot: %v", err)
 	}
 }
@@ -232,7 +232,7 @@ func TestUpdatePullRequestMergesMainIntoTheForkBranch(t *testing.T) {
 
 	f.Commit("sf/r", "main", "main's line", map[string]string{"clash.txt": "main\n"})
 	branch := f.Commit(fork.String(), "task-1", "branch's line", map[string]string{"clash.txt": "branch\n"})
-	if err := c.UpdatePullRequest(ctx, "sf", "r", pr.Number); !errors.Is(err, factoryd.ErrUpdateConflict) {
+	if err := c.UpdatePullRequest(ctx, "sf", "r", pr.Number); !errors.Is(err, forge.ErrUpdateConflict) {
 		t.Fatalf("a conflict: %v, want ErrUpdateConflict", err)
 	}
 	if got := f.Branch(fork.String(), "task-1"); got != branch {
@@ -242,7 +242,7 @@ func TestUpdatePullRequestMergesMainIntoTheForkBranch(t *testing.T) {
 	if err := c.ClosePullRequest(ctx, "sf", "r", pr.Number); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.UpdatePullRequest(ctx, "sf", "r", pr.Number); err == nil || errors.Is(err, factoryd.ErrUpdateConflict) {
+	if err := c.UpdatePullRequest(ctx, "sf", "r", pr.Number); err == nil || errors.Is(err, forge.ErrUpdateConflict) {
 		t.Fatalf("a closed pull request updated: %v", err)
 	}
 	if err := c.UpdatePullRequest(ctx, "sf", "r", 99); err == nil {
@@ -276,7 +276,7 @@ func TestRollBranchCutBehindMain(t *testing.T) {
 			if err != nil || s.Mergeable != tc.mergeable {
 				t.Fatalf("mergeable = %v, %v; want %v", s.Mergeable, err, tc.mergeable)
 			}
-			err = c.MergePullRequestAsBot(ctx, "sf", "r", n, head, factoryd.Attribution{Role: "merge", Task: "t-roll"}, "roll")
+			err = c.MergePullRequestAsBot(ctx, "sf", "r", n, head, forge.Attribution{Role: "merge", Task: "t-roll"}, "roll")
 			if !tc.mergeable {
 				if !errors.Is(err, kube.ErrRefused) {
 					t.Fatalf("merge: %v, want ErrRefused", err)
@@ -376,7 +376,7 @@ func TestRecentMergedPullRequestsListsTheMergedOnes(t *testing.T) {
 	ctx := context.Background()
 	f, c := newForge(t)
 	newRepo(t, f, "sf/r", map[string]string{"a.txt": "a\n"})
-	a := factoryd.Attribution{Role: "merge"}
+	a := forge.Attribution{Role: "merge"}
 	h1, n1 := branchPull(f, "sf/r", "b1", map[string]string{"b1.txt": "1\n"})
 	h2, n2 := branchPull(f, "sf/r", "b2", map[string]string{"b2.txt": "2\n"})
 	_, n3 := branchPull(f, "sf/r", "b3", map[string]string{"b3.txt": "3\n"})
@@ -426,8 +426,8 @@ func TestMergedPullRequestsSinceReadsPagesUntilTheCut(t *testing.T) {
 	f, c := newForge(t)
 	f.MaxItems, f.DefaultItems = 1, 1
 	newRepo(t, f, "sf/r", map[string]string{"a.txt": "a\n"})
-	a := factoryd.Attribution{Role: "merge"}
-	var merged []factoryd.PullRequestRef
+	a := forge.Attribution{Role: "merge"}
+	var merged []forge.PullRequestRef
 	for _, b := range []string{"b1", "b2", "b3"} {
 		h, n := branchPull(f, "sf/r", b, map[string]string{b + ".txt": b + "\n"})
 		if err := c.MergePullRequestAsBot(ctx, "sf", "r", n, h, a, b); err != nil {

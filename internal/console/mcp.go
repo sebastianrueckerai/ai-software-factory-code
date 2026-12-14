@@ -25,7 +25,7 @@ import (
 // chatSendWait bounds chat_send's wait for its turn's end.
 var chatSendWait = 50 * time.Second // a var so tests shorten it
 
-// tokenCall is the chat token a /mcp request came with, its project and
+// TokenCall is the chat token a /mcp request came with, its project and
 // the session its human's request runs as.
 type tokenCall struct {
 	row factoryd.ChatToken

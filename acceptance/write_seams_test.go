@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/console"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -199,7 +200,7 @@ func (w *writeSeams) SetImportPR(context.Context, string, int64) error   { retur
 func (w *writeSeams) DeleteMirror(context.Context, string, string) error { return nil }
 func (w *writeSeams) ClearGitHubFailures(context.Context, string) error  { return nil }
 func (w *writeSeams) SyncPushMirrors(context.Context, kernel.Repo) error { return nil }
-func (w *writeSeams) PushMirrors(context.Context, kernel.Repo) ([]factoryd.PushMirror, error) {
+func (w *writeSeams) PushMirrors(context.Context, kernel.Repo) ([]forge.PushMirror, error) {
 	return nil, nil
 }
 func (w *writeSeams) DeletePushMirror(context.Context, kernel.Repo, string) error { return nil }

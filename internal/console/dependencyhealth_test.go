@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
@@ -49,7 +50,7 @@ func TestADependencyIsDownAfterTwoFailuresAndUpAtTheNextSuccess(t *testing.T) {
 	control := scriptedControl{make(chan struct{}), make(chan error)}
 	p := &factoryd.DepProber{Store: pg, Control: control,
 		Objects: &objects.S3{Endpoint: store.URL, Region: store.Region, Bucket: store.Bucket, AccessKey: store.AccessKey, SecretKey: store.SecretKey, HTTP: store.Client()},
-		Forgejo: &factoryd.Forgejo{BaseURL: fj.URL, BotUser: fj.BotUser, BotPassword: fj.BotPassword},
+		Forgejo: &forge.Forgejo{BaseURL: fj.URL, BotUser: fj.BotUser, BotPassword: fj.BotPassword},
 		Owner:   "sf", RepoName: "ai-software-factory-code", Branch: "main", PG: ok, Temporal: ok,
 		Interval: time.Millisecond, SlowAfter: time.Hour, Cap: 5 * time.Second}
 	ctx, stop := context.WithCancel(t.Context())

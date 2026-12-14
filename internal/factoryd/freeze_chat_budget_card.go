@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 
@@ -43,7 +44,7 @@ type ChatBudgetCards struct {
 	mu       sync.Mutex
 	checking sync.Mutex
 	Store    ChatBudgetBook
-	Forgejo  *Forgejo
+	Forgejo  *forge.Forgejo
 	Timeline *Timeline
 	Metrics  *telemetry.Metrics
 }

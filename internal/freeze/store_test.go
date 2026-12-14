@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
@@ -44,9 +45,9 @@ func exec(t *testing.T, s *factoryd.PGStore, query string, args ...any) {
 	}
 }
 
-// forge is the fake Forgejo with repositories repos, and the factory's
+// newForge is the fake Forgejo with repositories repos, and the factory's
 // client of it as its bot.
-func forge(t *testing.T, repos ...string) (*forgetest.Forgejo, *factoryd.Forgejo) {
+func newForge(t *testing.T, repos ...string) (*forgetest.Forgejo, *forge.Forgejo) {
 	t.Helper()
 	f := forgetest.New(t)
 	c := client(f.URL, f)
@@ -54,15 +55,15 @@ func forge(t *testing.T, repos ...string) (*forgetest.Forgejo, *factoryd.Forgejo
 		f.AddRepo(r, nil)
 		f.Grant(r, f.BotUser, "write")
 		owner, name, _ := strings.Cut(r, "/")
-		if _, err := c.EnsureProjectLabels(context.Background(), owner, name, policy.Tracks{}); err != nil {
+		if _, err := c.EnsureLabels(context.Background(), owner, name, factoryd.ProjectIssueLabels(policy.Tracks{})); err != nil {
 			t.Fatal(err)
 		}
 	}
 	return f, c
 }
 
-func client(url string, f *forgetest.Forgejo) *factoryd.Forgejo {
-	return &factoryd.Forgejo{BaseURL: url, PublicURL: "https://git.example", BotUser: f.BotUser, BotPassword: f.BotPassword}
+func client(url string, f *forgetest.Forgejo) *forge.Forgejo {
+	return &forge.Forgejo{BaseURL: url, PublicURL: "https://git.example", BotUser: f.BotUser, BotPassword: f.BotPassword}
 }
 
 // faulty stands in front of f: a request that fault answers true for gets
@@ -74,7 +75,7 @@ type faulty struct {
 	code  int
 }
 
-func withFaults(t *testing.T, f *forgetest.Forgejo) (*faulty, *factoryd.Forgejo) {
+func withFaults(t *testing.T, f *forgetest.Forgejo) (*faulty, *forge.Forgejo) {
 	t.Helper()
 	target, err := url.Parse(f.URL)
 	if err != nil {

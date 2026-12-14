@@ -9,6 +9,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 // routes are the intake API's filing of a task, its read of a task, and its
@@ -93,7 +94,7 @@ func (f *flow) createTask(w http.ResponseWriter, r *http.Request) {
 		issueBody += "\n\nReproduction, run against the pull request head before approval:\n\n```repro\n" + in.ReproCommand + "\n```"
 	}
 	_, rest, _ := strings.Cut(in.Objective, "\n")
-	b := HumanIssueBrief(FirstLine(in.Objective), rest)
+	b := HumanIssueBrief(textutil.FirstLine(in.Objective), rest)
 	b.Body = issueBody
 	// a human's issue, as the webhook files one: on the last try, marked
 	// when its brief fails

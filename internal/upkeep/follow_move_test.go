@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
@@ -26,7 +27,7 @@ func followCacheMove(t *testing.T) (*followRig, factoryd.FollowMoveInput) {
 	return r, started[1]
 }
 
-func (r *followRig) pull(n int64) factoryd.PullRequestRef {
+func (r *followRig) pull(n int64) forge.PullRequestRef {
 	r.t.Helper()
 	pr, err := r.f.PullRequestState(context.Background(), "sf", followProject, n)
 	if err != nil {
@@ -152,7 +153,7 @@ func TestAHumanCardOfAHeadThePassDidNotPushIsRefused(t *testing.T) {
 func TestAMoveOfTheHumanLaneAsksForTheMergeAndGoesOnOnceAHumanMerges(t *testing.T) {
 	r, in := followCacheMove(t)
 	merge := func() {
-		if err := r.f.MergePullRequestAsBot(context.Background(), "sf", followProject, 2, in.Head, factoryd.Attribution{Role: "human"}, "merged by a human"); err != nil {
+		if err := r.f.MergePullRequestAsBot(context.Background(), "sf", followProject, 2, in.Head, forge.Attribution{Role: "human"}, "merged by a human"); err != nil {
 			t.Error(err)
 			return
 		}

@@ -86,7 +86,7 @@ func TestRollCommitRefusesATaskThatIsNoRoll(t *testing.T) {
 	}
 }
 
-// openPull opens the roll's pull request from its branch, as the roll
+// OpenPull opens the roll's pull request from its branch, as the roll
 // workflow does after RollCommit.
 func (w *rtWorld) openPull(task string) int64 {
 	w.t.Helper()

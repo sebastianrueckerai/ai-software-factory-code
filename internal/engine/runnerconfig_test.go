@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -51,7 +52,7 @@ func TestNewRunnerRefusesAConfigurationItCannotServe(t *testing.T) {
 	} {
 		cfg := good()
 		cfg.EgressCanary, cfg.EgressDirectIP = tc.canary, tc.directIP
-		if _, err := factoryd.NewRunner(cfg, newStore(t), nil, &factoryd.Forgejo{}, &factoryd.Completion{}, nil, &factoryd.SupervisorModel{}); err == nil || err.Error() != tc.want {
+		if _, err := factoryd.NewRunner(cfg, newStore(t), nil, &forge.Forgejo{}, &factoryd.Completion{}, nil, &factoryd.SupervisorModel{}); err == nil || err.Error() != tc.want {
 			t.Errorf("canary %q, direct IP %q: err = %v, want %s", tc.canary, tc.directIP, err, tc.want)
 		}
 	}
@@ -62,11 +63,11 @@ func TestNewRunnerRefusesAConfigurationItCannotServe(t *testing.T) {
 	} {
 		cfg := good()
 		unset(&cfg)
-		if _, err := factoryd.NewRunner(cfg, newStore(t), nil, &factoryd.Forgejo{}, &factoryd.Completion{}, nil, &factoryd.SupervisorModel{}); err == nil || err.Error() != required {
+		if _, err := factoryd.NewRunner(cfg, newStore(t), nil, &forge.Forgejo{}, &factoryd.Completion{}, nil, &factoryd.SupervisorModel{}); err == nil || err.Error() != required {
 			t.Fatalf("err = %v, want %s", err, required)
 		}
 	}
-	if _, err := factoryd.NewRunner(good(), newStore(t), nil, &factoryd.Forgejo{}, &factoryd.Completion{}, nil, &factoryd.SupervisorModel{}); err != nil {
+	if _, err := factoryd.NewRunner(good(), newStore(t), nil, &forge.Forgejo{}, &factoryd.Completion{}, nil, &factoryd.SupervisorModel{}); err != nil {
 		t.Fatalf("example.com:443 and 192.0.2.7:443: %v", err)
 	}
 }

@@ -1,4 +1,4 @@
-package factoryd
+package forge
 
 import (
 	"context"
@@ -30,7 +30,7 @@ func (f *Forgejo) projectsCall(ctx context.Context, method, path string, payload
 	})
 }
 
-func (f *Forgejo) tokenCall(token string) func(context.Context, string, string, []byte, int) ([]byte, error) {
+func (f *Forgejo) TokenCall(token string) func(context.Context, string, string, []byte, int) ([]byte, error) {
 	return func(ctx context.Context, method, path string, payload []byte, wantStatus int) ([]byte, error) {
 		return f.do(ctx, method, path, payload, wantStatus, func(r *http.Request) {
 			r.Header.Set("Authorization", "token "+token)
@@ -42,13 +42,13 @@ func (f *Forgejo) tokenCall(token string) func(context.Context, string, string, 
 // registration and never stored.
 type AdminAuth struct{ User, Password string }
 
-func (f *Forgejo) adminCall(a AdminAuth) func(context.Context, string, string, []byte, int) ([]byte, error) {
+func (f *Forgejo) AdminCall(a AdminAuth) func(context.Context, string, string, []byte, int) ([]byte, error) {
 	return func(ctx context.Context, method, path string, payload []byte, wantStatus int) ([]byte, error) {
 		return f.do(ctx, method, path, payload, wantStatus, func(r *http.Request) { r.SetBasicAuth(a.User, a.Password) })
 	}
 }
 
-func mustJSON(v any) []byte {
+func MustJSON(v any) []byte {
 	b, err := json.Marshal(v)
 	if err != nil {
 		panic(err) // only maps and structs of plain fields reach here
@@ -95,7 +95,7 @@ func (f *Forgejo) ProjectHooks(ctx context.Context, repo kernel.Repo) ([]Hook, e
 
 // Hooks lists repo's webhooks with token, whose user must administer it.
 func (f *Forgejo) Hooks(ctx context.Context, repo kernel.Repo, token string) ([]Hook, error) {
-	return GetPages[Hook](ctx, f.tokenCall(token), "/api/v1/repos/"+repo.String()+"/hooks?")
+	return GetPages[Hook](ctx, f.TokenCall(token), "/api/v1/repos/"+repo.String()+"/hooks?")
 }
 
 // SaveProjectHook creates the webhook, after deleting hook id (0: none).
@@ -111,7 +111,7 @@ func (f *Forgejo) SaveProjectHook(ctx context.Context, repo kernel.Repo, id int6
 	}
 	opt := map[string]any{"type": "forgejo", "active": true, "branch_filter": "*", "events": events,
 		"config": map[string]string{"url": hookURL, "content_type": "json", "secret": secret}}
-	_, err := f.projectsCall(ctx, http.MethodPost, "/api/v1/repos/"+repo.String()+"/hooks", mustJSON(opt), http.StatusCreated)
+	_, err := f.projectsCall(ctx, http.MethodPost, "/api/v1/repos/"+repo.String()+"/hooks", MustJSON(opt), http.StatusCreated)
 	return err
 }
 
@@ -140,7 +140,7 @@ func collaboratorPermission(ctx context.Context, call func(context.Context, stri
 
 func addCollaborator(ctx context.Context, call func(context.Context, string, string, []byte, int) ([]byte, error), repo kernel.Repo, user, permission string) error {
 	_, err := call(ctx, http.MethodPut, "/api/v1/repos/"+repo.String()+"/collaborators/"+url.PathEscape(user),
-		mustJSON(map[string]string{"permission": permission}), http.StatusNoContent)
+		MustJSON(map[string]string{"permission": permission}), http.StatusNoContent)
 	return err
 }
 
@@ -188,10 +188,10 @@ type BranchProtection struct {
 	PushWhitelistDeployKeys     bool     `json:"push_whitelist_deploy_keys"`
 }
 
-func (b BranchProtection) equal(o BranchProtection) bool {
+func (b BranchProtection) Equal(o BranchProtection) bool {
 	norm := func(p BranchProtection) BranchProtection {
 		for _, l := range []*[]string{&p.PushWhitelistUsernames, &p.MergeWhitelistUsernames, &p.ApprovalsWhitelistUsernames} {
-			*l = slices.Sorted(slices.Values(nonNil(*l)))
+			*l = slices.Sorted(slices.Values(kernel.NonNil(*l)))
 		}
 		return p
 	}
@@ -248,23 +248,23 @@ func (f *Forgejo) EnsureBranchFrom(ctx context.Context, repo kernel.Repo, branch
 		return NoMain, nil
 	}
 	_, err = f.projectsCall(ctx, http.MethodPost, "/api/v1/repos/"+repo.String()+"/branches",
-		mustJSON(map[string]string{"new_branch_name": branch, "old_branch_name": from}), http.StatusCreated)
+		MustJSON(map[string]string{"new_branch_name": branch, "old_branch_name": from}), http.StatusCreated)
 	return kube.Created, err
 }
 
 // SaveProjectBranchProtection creates branch's protection or edits it to b.
 func (f *Forgejo) SaveProjectBranchProtection(ctx context.Context, repo kernel.Repo, branch string, b BranchProtection, exists bool) error {
 	// an absent list leaves Forgejo's as it is on edit
-	b.PushWhitelistUsernames, b.MergeWhitelistUsernames = nonNil(b.PushWhitelistUsernames), nonNil(b.MergeWhitelistUsernames)
-	b.ApprovalsWhitelistUsernames = nonNil(b.ApprovalsWhitelistUsernames)
+	b.PushWhitelistUsernames, b.MergeWhitelistUsernames = kernel.NonNil(b.PushWhitelistUsernames), kernel.NonNil(b.MergeWhitelistUsernames)
+	b.ApprovalsWhitelistUsernames = kernel.NonNil(b.ApprovalsWhitelistUsernames)
 	if !exists {
 		opt := map[string]any{}
-		json.Unmarshal(mustJSON(b), &opt) // #nosec G104 -- round trip of a struct just marshalled
+		json.Unmarshal(MustJSON(b), &opt) // #nosec G104 -- round trip of a struct just marshalled
 		opt["rule_name"] = branch
-		_, err := f.projectsCall(ctx, http.MethodPost, "/api/v1/repos/"+repo.String()+"/branch_protections", mustJSON(opt), http.StatusCreated)
+		_, err := f.projectsCall(ctx, http.MethodPost, "/api/v1/repos/"+repo.String()+"/branch_protections", MustJSON(opt), http.StatusCreated)
 		return err
 	}
-	_, err := f.projectsCall(ctx, http.MethodPatch, "/api/v1/repos/"+repo.String()+"/branch_protections/"+url.PathEscape(branch), mustJSON(b), http.StatusOK)
+	_, err := f.projectsCall(ctx, http.MethodPatch, "/api/v1/repos/"+repo.String()+"/branch_protections/"+url.PathEscape(branch), MustJSON(b), http.StatusOK)
 	return err
 }
 
@@ -286,7 +286,7 @@ func (f *Forgejo) ActionSecretNames(ctx context.Context, repo kernel.Repo) ([]st
 // PutActionSecret creates or replaces repo's Actions secret name.
 func (f *Forgejo) PutActionSecret(ctx context.Context, repo kernel.Repo, name, value string) error {
 	_, err := f.projectsCall(ctx, http.MethodPut, "/api/v1/repos/"+repo.String()+"/actions/secrets/"+url.PathEscape(name),
-		mustJSON(map[string]string{"data": value}), anySuccess)
+		MustJSON(map[string]string{"data": value}), anySuccess)
 	return err
 }
 
@@ -302,7 +302,7 @@ func (f *Forgejo) IsCollaborator(ctx context.Context, repo kernel.Repo, user str
 // AdminAddCollaborator makes user a collaborator on repo with the site
 // admin's login.
 func (f *Forgejo) AdminAddCollaborator(ctx context.Context, a AdminAuth, repo kernel.Repo, user, permission string) error {
-	return addCollaborator(ctx, f.adminCall(a), repo, user, permission)
+	return addCollaborator(ctx, f.AdminCall(a), repo, user, permission)
 }
 
 // DeployKey is a repository deploy key.
@@ -327,11 +327,11 @@ func (f *Forgejo) DeleteDeployKey(ctx context.Context, repo kernel.Repo, id int6
 // AddDeployKey adds a deploy key with write.
 func (f *Forgejo) AddDeployKey(ctx context.Context, repo kernel.Repo, title, publicKey string) error {
 	_, err := f.projectsCall(ctx, http.MethodPost, "/api/v1/repos/"+repo.String()+"/keys",
-		mustJSON(map[string]any{"title": title, "key": publicKey, "read_only": false}), http.StatusCreated)
+		MustJSON(map[string]any{"title": title, "key": publicKey, "read_only": false}), http.StatusCreated)
 	return err
 }
 
-func adminExists(ctx context.Context, call func(context.Context, string, string, []byte, int) ([]byte, error), path string) (bool, []byte, error) {
+func AdminExists(ctx context.Context, call func(context.Context, string, string, []byte, int) ([]byte, error), path string) (bool, []byte, error) {
 	body, err := call(ctx, http.MethodGet, path, nil, http.StatusOK)
 	if errors.Is(err, kernel.ErrNotFound) {
 		return false, nil, nil
@@ -342,14 +342,14 @@ func adminExists(ctx context.Context, call func(context.Context, string, string,
 // AdminEnsureOrg creates organisation org owned by owner, private; an
 // existing one must have owner among its owners.
 func (f *Forgejo) AdminEnsureOrg(ctx context.Context, a AdminAuth, org, owner string) (kube.Change, error) {
-	call := f.adminCall(a)
-	exists, _, err := adminExists(ctx, call, "/api/v1/orgs/"+url.PathEscape(org))
+	call := f.AdminCall(a)
+	exists, _, err := AdminExists(ctx, call, "/api/v1/orgs/"+url.PathEscape(org))
 	if err != nil {
 		return "", err
 	}
 	if !exists {
 		_, err := call(ctx, http.MethodPost, "/api/v1/admin/users/"+url.PathEscape(owner)+"/orgs",
-			mustJSON(map[string]string{"username": org, "visibility": "private"}), http.StatusCreated)
+			MustJSON(map[string]string{"username": org, "visibility": "private"}), http.StatusCreated)
 		return kube.Created, err
 	}
 	body, err := call(ctx, http.MethodGet, "/api/v1/users/"+url.PathEscape(owner)+"/orgs/"+url.PathEscape(org)+"/permissions", nil, http.StatusOK)
@@ -371,19 +371,19 @@ func (f *Forgejo) AdminEnsureOrg(ctx context.Context, a AdminAuth, org, owner st
 // AdminEnsureRepo creates repo in its organisation, private and empty:
 // main's first commit is the project's own, so DeployBranch starts from it.
 func (f *Forgejo) AdminEnsureRepo(ctx context.Context, a AdminAuth, repo kernel.Repo) (kube.Change, error) {
-	call := f.adminCall(a)
-	exists, _, err := adminExists(ctx, call, "/api/v1/repos/"+repo.String())
+	call := f.AdminCall(a)
+	exists, _, err := AdminExists(ctx, call, "/api/v1/repos/"+repo.String())
 	if err != nil || exists {
 		return kube.Unchanged, err
 	}
 	_, err = call(ctx, http.MethodPost, "/api/v1/orgs/"+url.PathEscape(repo.Owner)+"/repos",
-		mustJSON(map[string]any{"name": repo.Name, "private": true, "default_branch": "main"}), http.StatusCreated)
+		MustJSON(map[string]any{"name": repo.Name, "private": true, "default_branch": "main"}), http.StatusCreated)
 	return kube.Created, err
 }
 
-// migrateTimeout bounds Forgejo's migrate, which answers once the clone is
+// MigrateTimeout bounds Forgejo's migrate, which answers once the clone is
 // done and finishes it even when the caller stops waiting.
-const migrateTimeout = 10 * time.Minute
+const MigrateTimeout = 10 * time.Minute
 
 // AdminMigrateRepo makes repo, private, Forgejo's copy of the GitHub
 // repository at cloneAddr, read with token ("" for a public one): no
@@ -393,10 +393,10 @@ func (f *Forgejo) AdminMigrateRepo(ctx context.Context, a AdminAuth, repo kernel
 	if f.HTTP != nil {
 		client = *f.HTTP
 	}
-	client.Timeout = migrateTimeout
+	client.Timeout = MigrateTimeout
 	g := *f
 	g.HTTP = &client
-	_, err := g.adminCall(a)(ctx, http.MethodPost, "/api/v1/repos/migrate", mustJSON(map[string]any{"clone_addr": cloneAddr, "auth_token": token,
+	_, err := g.AdminCall(a)(ctx, http.MethodPost, "/api/v1/repos/migrate", MustJSON(map[string]any{"clone_addr": cloneAddr, "auth_token": token,
 		"repo_owner": repo.Owner, "repo_name": repo.Name, "service": "github", "private": true, "mirror": false}), http.StatusCreated)
 	return err
 }
@@ -418,7 +418,7 @@ func (f *Forgejo) MainAsDefault(ctx context.Context, repo kernel.Repo) (bool, er
 	if _, err := f.EnsureBranchFrom(ctx, repo, "main", res.DefaultBranch); err != nil {
 		return false, err
 	}
-	_, err = f.projectsCall(ctx, http.MethodPatch, "/api/v1/repos/"+repo.String(), mustJSON(map[string]string{"default_branch": "main"}), http.StatusOK)
+	_, err = f.projectsCall(ctx, http.MethodPatch, "/api/v1/repos/"+repo.String(), MustJSON(map[string]string{"default_branch": "main"}), http.StatusOK)
 	return err == nil, err
 }
 
@@ -434,8 +434,8 @@ func (f *Forgejo) ProjectFileExists(ctx context.Context, repo kernel.Repo, ref, 
 // AdminEnsureUser creates user with a random password nobody keeps: its
 // tokens are minted with sudo.
 func (f *Forgejo) AdminEnsureUser(ctx context.Context, a AdminAuth, user string) (kube.Change, error) {
-	call := f.adminCall(a)
-	exists, body, err := adminExists(ctx, call, "/api/v1/users/"+url.PathEscape(user))
+	call := f.AdminCall(a)
+	exists, body, err := AdminExists(ctx, call, "/api/v1/users/"+url.PathEscape(user))
 	if err != nil {
 		return "", err
 	}
@@ -455,7 +455,7 @@ func (f *Forgejo) AdminEnsureUser(ctx context.Context, a AdminAuth, user string)
 	if _, err := rand.Read(pw); err != nil {
 		panic(err) // crypto/rand never fails on Linux
 	}
-	_, err = call(ctx, http.MethodPost, "/api/v1/admin/users", mustJSON(map[string]any{"username": user,
+	_, err = call(ctx, http.MethodPost, "/api/v1/admin/users", MustJSON(map[string]any{"username": user,
 		"email": ciUserEmail(user), "password": hex.EncodeToString(pw), "must_change_password": false, "visibility": "private"}),
 		http.StatusCreated)
 	return kube.Created, err
@@ -482,7 +482,7 @@ func packageWriteOnly(allRepos bool, units map[string]string) bool {
 // AdminEnsurePackageTeam keeps team in org with package write on no
 // repository, and member in it.
 func (f *Forgejo) AdminEnsurePackageTeam(ctx context.Context, a AdminAuth, org, team, member string) (kube.Change, error) {
-	call := f.adminCall(a)
+	call := f.AdminCall(a)
 	teams, err := GetPages[struct {
 		ID       int64             `json:"id"`
 		Name     string            `json:"name"`
@@ -502,7 +502,7 @@ func (f *Forgejo) AdminEnsurePackageTeam(ctx context.Context, a AdminAuth, org, 
 		}
 	}
 	if id == 0 {
-		body, err := call(ctx, http.MethodPost, "/api/v1/orgs/"+url.PathEscape(org)+"/teams", mustJSON(map[string]any{
+		body, err := call(ctx, http.MethodPost, "/api/v1/orgs/"+url.PathEscape(org)+"/teams", MustJSON(map[string]any{
 			"name": team, "permission": "write", "includes_all_repositories": false, "can_create_org_repo": false,
 			"units": []string{"repo.packages"}, "units_map": map[string]string{"repo.packages": "write"}}), http.StatusCreated)
 		if err != nil {
@@ -516,7 +516,7 @@ func (f *Forgejo) AdminEnsurePackageTeam(ctx context.Context, a AdminAuth, org, 
 		}
 		c, id = kube.Created, t.ID
 	}
-	inTeam, _, err := adminExists(ctx, call, fmt.Sprintf("/api/v1/teams/%d/members/%s", id, url.PathEscape(member)))
+	inTeam, _, err := AdminExists(ctx, call, fmt.Sprintf("/api/v1/teams/%d/members/%s", id, url.PathEscape(member)))
 	if err != nil || inTeam {
 		return c, err
 	}
@@ -532,7 +532,7 @@ func (f *Forgejo) AdminEnsurePackageTeam(ctx context.Context, a AdminAuth, org, 
 // AdminTokenNames are the names of user's tokens, as the site admin acting as
 // user.
 func (f *Forgejo) AdminTokenNames(ctx context.Context, a AdminAuth, user string) ([]string, error) {
-	tokens, err := GetPages[TokenRef](ctx, f.adminCall(a), "/api/v1/users/"+url.PathEscape(user)+"/tokens?sudo="+url.QueryEscape(user)+"&")
+	tokens, err := GetPages[TokenRef](ctx, f.AdminCall(a), "/api/v1/users/"+url.PathEscape(user)+"/tokens?sudo="+url.QueryEscape(user)+"&")
 	names := make([]string, 0, len(tokens))
 	for _, t := range tokens {
 		names = append(names, t.Name)
@@ -544,7 +544,7 @@ func (f *Forgejo) AdminTokenNames(ctx context.Context, a AdminAuth, user string)
 // with scopes, limited to repos when given, as the site admin acting as
 // user.
 func (f *Forgejo) AdminMintToken(ctx context.Context, a AdminAuth, user, name string, scopes []string, repos []kernel.Repo) (string, error) {
-	call := f.adminCall(a)
+	call := f.AdminCall(a)
 	tokens, err := GetPages[TokenRef](ctx, call, "/api/v1/users/"+url.PathEscape(user)+"/tokens?sudo="+url.QueryEscape(user)+"&")
 	if err != nil {
 		return "", err
@@ -562,7 +562,7 @@ func (f *Forgejo) AdminMintToken(ctx context.Context, a AdminAuth, user, name st
 	if len(repos) > 0 {
 		opt["repositories"] = repos
 	}
-	body, err := call(ctx, http.MethodPost, "/api/v1/users/"+url.PathEscape(user)+"/tokens?sudo="+url.QueryEscape(user), mustJSON(opt), http.StatusCreated)
+	body, err := call(ctx, http.MethodPost, "/api/v1/users/"+url.PathEscape(user)+"/tokens?sudo="+url.QueryEscape(user), MustJSON(opt), http.StatusCreated)
 	if err != nil {
 		return "", err
 	}
@@ -604,7 +604,7 @@ func (f *Forgejo) PushMirrors(ctx context.Context, repo kernel.Repo) ([]PushMirr
 // AddPushMirror makes Forgejo push repo to address as username with
 // token on every commit and every 8 h.
 func (f *Forgejo) AddPushMirror(ctx context.Context, repo kernel.Repo, address, username, token string) error {
-	_, err := f.projectsCall(ctx, http.MethodPost, "/api/v1/repos/"+repo.String()+"/push_mirrors", mustJSON(map[string]any{
+	_, err := f.projectsCall(ctx, http.MethodPost, "/api/v1/repos/"+repo.String()+"/push_mirrors", MustJSON(map[string]any{
 		"remote_address": address, "remote_username": username, "remote_password": token, "interval": "8h", "sync_on_commit": true}), anySuccess)
 	return err
 }

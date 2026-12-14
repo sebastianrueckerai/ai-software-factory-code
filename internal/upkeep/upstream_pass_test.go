@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 )
 
@@ -90,13 +90,13 @@ func TestAHeadThatLacksAFileTheCopyReadsGetsAFailureNamingIt(t *testing.T) {
 	b := newBumpRig(t)
 	b.fj.SetBranch(bumpRepo, "lacks", b.fj.Branch(bumpRepo, "main"))
 	b.fj.Commit(bumpRepo, "lacks", "a new input", map[string]string{"upstream-files.txt": bumpGosecLine})
-	f := &factoryd.Forgejo{BaseURL: b.fj.URL, BotUser: b.fj.BotUser, BotPassword: b.fj.BotPassword}
+	f := &forge.Forgejo{BaseURL: b.fj.URL, BotUser: b.fj.BotUser, BotPassword: b.fj.BotPassword}
 	_, blob, err := f.FileContent(t.Context(), "sf", "ai-software-factory-code", "lacks", "go.sum")
 	if err != nil {
 		t.Fatal(err)
 	}
-	head, err := f.CommitFiles(t.Context(), "sf", "ai-software-factory-code", "lacks", "", factoryd.Attribution{}, "drop go.sum",
-		[]factoryd.FileChange{{Path: "go.sum", Blob: blob, Delete: true}})
+	head, err := f.CommitFiles(t.Context(), "sf", "ai-software-factory-code", "lacks", "", forge.Attribution{}, "drop go.sum",
+		[]forge.FileChange{{Path: "go.sum", Blob: blob, Delete: true}})
 	if err != nil {
 		t.Fatal(err)
 	}

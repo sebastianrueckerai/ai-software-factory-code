@@ -52,7 +52,7 @@ func (r *upkeep) scanPass(ctx context.Context, rt policy.Routine, n int, due tim
 			continue
 		}
 		repo := p.Repo()
-		head, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, prBase)
+		head, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, kernel.MainBranch)
 		if err == nil {
 			var res ScanResult
 			if res, err = scan(p, head); err == nil {

@@ -3,7 +3,7 @@ package forge_test
 import (
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 )
 
@@ -16,12 +16,12 @@ const (
 
 // newForge starts a fake Forgejo with the projects user and its token,
 // and answers it with a client of it as the bot.
-func newForge(t *testing.T) (*forgetest.Forgejo, *factoryd.Forgejo) {
+func newForge(t *testing.T) (*forgetest.Forgejo, *forge.Forgejo) {
 	t.Helper()
 	f := forgetest.New(t)
 	f.AddUser(projectsUser, "projects-pw")
 	f.AddToken(projectsToken, projectsUser)
-	return f, &factoryd.Forgejo{BaseURL: f.URL, PublicURL: "https://git.example", BotUser: f.BotUser, BotPassword: f.BotPassword, ProjectsToken: projectsToken}
+	return f, &forge.Forgejo{BaseURL: f.URL, PublicURL: "https://git.example", BotUser: f.BotUser, BotPassword: f.BotPassword, ProjectsToken: projectsToken}
 }
 
 // newRepo makes full with main holding files, the bot a writer on it.

@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -60,7 +61,7 @@ func rollRetryRig(t *testing.T) (*rig, *realAct, func() []string) {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	fj := &factoryd.Forgejo{BaseURL: srv.URL, BotUser: "factory-agent", BotPassword: "bot-pw"}
+	fj := &forge.Forgejo{BaseURL: srv.URL, BotUser: "factory-agent", BotPassword: "bot-pw"}
 	r.c.cfg.RetryRoll = func(ctx context.Context, card kernel.Task) error { return factoryd.RetryRoll(ctx, ra.pg, fj, card) }
 	return r, ra, func() []string {
 		mu.Lock()

@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -136,7 +137,7 @@ func (r *gates) BuildMergeReceipt(ctx context.Context, taskID string, pr int64) 
 		Issue: t.IssueNumber, PR: pr, Base: t.SHA, Head: st.HeadSHA, MergeCommit: st.MergeCommit, CostEUR: t.SpentEUR}}
 	files, err := r.forgejo.PullRequestFileDiffs(ctx, repo.Owner, repo.Name, pr)
 	switch {
-	case errors.Is(err, ErrDiffTooLong):
+	case errors.Is(err, forge.ErrDiffTooLong):
 	case err != nil:
 		return MergeReceipt{}, err
 	default:
@@ -464,7 +465,7 @@ func receiptNumber(e map[string]any, key string) (float64, bool) {
 // diffHash is sha256 over the pull request's unified diff, its files'
 // texts in the order the diff carries them: byte for byte the diff the
 // gate read, which anyone can read and hash again.
-func diffHash(files []fileDiff) string {
+func diffHash(files []forge.FileDiff) string {
 	h := sha256.New()
 	for _, f := range files {
 		h.Write([]byte(f.Text))

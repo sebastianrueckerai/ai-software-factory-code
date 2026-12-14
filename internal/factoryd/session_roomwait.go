@@ -12,6 +12,7 @@ import (
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/temporal"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
@@ -207,7 +208,7 @@ func (r *session) waitRoom(ctx context.Context, t kernel.Task, pod string, need 
 				if since.IsZero() {
 					log.Printf("task %s: %s %s", t.ID, what, line)
 					since = at
-					mirrorTaskState(ctx, r.forgejo, t, "queued")
+					forge.MirrorTaskState(ctx, r.forgejo, t, "queued")
 				}
 				shown = line
 			}
@@ -242,7 +243,7 @@ func (r *session) leaveRoomWait(ctx context.Context, t kernel.Task, since time.T
 		return false, err
 	}
 	if granted {
-		mirrorTaskState(ctx, r.forgejo, cur, "running")
+		forge.MirrorTaskState(ctx, r.forgejo, cur, "running")
 	}
 	return granted, nil
 }

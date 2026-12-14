@@ -1591,6 +1591,10 @@ const (
 	Created   Change = "created"
 	Updated   Change = "updated"
 	Unchanged Change = "no change"
+	// Deleted and Gone are a removal's results: Deleted the object went
+	// this run, Gone it was already missing (a former run's, or a hand's).
+	Deleted Change = "deleted"
+	Gone    Change = "already gone"
 )
 
 // Apply creates or brings the object at path to obj by server-side

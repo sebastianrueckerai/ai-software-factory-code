@@ -124,7 +124,7 @@ func (r *upkeep) closeAdapt(ctx context.Context, t kernel.Task, c Case) (TripOut
 // of factory/update.yaml at main of repo, whose lines hold the versions the
 // card's branch moves. A main with no such file has none.
 func (r *upkeep) pinFiles(ctx context.Context, repo kernel.Repo) ([]string, error) {
-	raw, err := r.forgejo.FileAt(ctx, repo.Owner, repo.Name, prBase, policy.UpdatePath)
+	raw, err := r.forgejo.FileAt(ctx, repo.Owner, repo.Name, kernel.MainBranch, policy.UpdatePath)
 	if errors.Is(err, kernel.ErrNotFound) {
 		return nil, nil
 	}

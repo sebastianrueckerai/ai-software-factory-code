@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
@@ -85,7 +85,7 @@ func TestCommitFilesCreatesUpdatesAndDeletes(t *testing.T) {
 	_, editBlob, _ := c.FileContent(t.Context(), "sf", "r", "main", "edit.txt")
 	_, dropBlob, _ := c.FileContent(t.Context(), "sf", "r", "main", "drop.txt")
 	before := f.Branch("sf/r", "main")
-	sha, err := c.CommitFiles(t.Context(), "sf", "r", "main", "", factoryd.Attribution{Role: "routine", Task: "t1"}, "agents: three changes", []factoryd.FileChange{
+	sha, err := c.CommitFiles(t.Context(), "sf", "r", "main", "", forge.Attribution{Role: "routine", Task: "t1"}, "agents: three changes", []forge.FileChange{
 		{Path: "new/n.txt", Content: []byte("n\n")},
 		{Path: "edit.txt", Content: []byte("new\n"), Blob: editBlob},
 		{Path: "drop.txt", Blob: dropBlob, Delete: true},
@@ -116,14 +116,14 @@ func TestCommitFilesOnANewBranchLeavesTheBranch(t *testing.T) {
 	f, c := newForge(t)
 	newRepo(t, f, "sf/r", map[string]string{"a": "1"})
 	main := f.Branch("sf/r", "main")
-	sha, err := c.CommitFiles(t.Context(), "sf", "r", "main", "task", factoryd.Attribution{}, "work", []factoryd.FileChange{{Path: "b", Content: []byte("2")}})
+	sha, err := c.CommitFiles(t.Context(), "sf", "r", "main", "task", forge.Attribution{}, "work", []forge.FileChange{{Path: "b", Content: []byte("2")}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if f.Branch("sf/r", "main") != main || f.Branch("sf/r", "task") != sha {
 		t.Errorf("main = %s, task = %s; want main kept at %s and task at %s", f.Branch("sf/r", "main"), f.Branch("sf/r", "task"), main, sha)
 	}
-	if _, err := c.CommitFiles(t.Context(), "sf", "r", "main", "task", factoryd.Attribution{}, "again", []factoryd.FileChange{{Path: "c", Content: []byte("3")}}); err == nil {
+	if _, err := c.CommitFiles(t.Context(), "sf", "r", "main", "task", forge.Attribution{}, "again", []forge.FileChange{{Path: "c", Content: []byte("3")}}); err == nil {
 		t.Error("a new branch that exists: no error")
 	}
 }
@@ -132,21 +132,21 @@ func TestCommitFilesRefusals(t *testing.T) {
 	f, c := newForge(t)
 	newRepo(t, f, "sf/r", map[string]string{"a": "1"})
 	ctx := t.Context()
-	one := func(ch factoryd.FileChange, branch string) error {
-		_, err := c.CommitFiles(ctx, "sf", "r", branch, "", factoryd.Attribution{}, "s", []factoryd.FileChange{ch})
+	one := func(ch forge.FileChange, branch string) error {
+		_, err := c.CommitFiles(ctx, "sf", "r", branch, "", forge.Attribution{}, "s", []forge.FileChange{ch})
 		return err
 	}
-	if err := one(factoryd.FileChange{Path: "a", Content: []byte("2")}, "main"); !errors.Is(err, kube.ErrRefused) || !errors.Is(err, errors.Unwrap(err)) {
+	if err := one(forge.FileChange{Path: "a", Content: []byte("2")}, "main"); !errors.Is(err, kube.ErrRefused) || !errors.Is(err, errors.Unwrap(err)) {
 		t.Errorf("creating a file that exists: %v, want ErrRefused (422)", err)
 	}
-	if err := one(factoryd.FileChange{Path: "zz", Content: []byte("2"), Blob: "abc"}, "main"); !errors.Is(err, kernel.ErrNotFound) {
+	if err := one(forge.FileChange{Path: "zz", Content: []byte("2"), Blob: "abc"}, "main"); !errors.Is(err, kernel.ErrNotFound) {
 		t.Errorf("updating a file that is absent: %v, want ErrNotFound", err)
 	}
-	err := one(factoryd.FileChange{Path: "a", Content: []byte("2"), Blob: "stale"}, "main")
+	err := one(forge.FileChange{Path: "a", Content: []byte("2"), Blob: "stale"}, "main")
 	if err == nil || errors.Is(err, kube.ErrRefused) || !strings.Contains(err.Error(), "status 409") {
 		t.Errorf("a stale blob: %v, want the 409 as a plain failure", err)
 	}
-	if err := one(factoryd.FileChange{Path: "b", Content: []byte("x")}, "nobranch"); !errors.Is(err, kernel.ErrNotFound) {
+	if err := one(forge.FileChange{Path: "b", Content: []byte("x")}, "nobranch"); !errors.Is(err, kernel.ErrNotFound) {
 		t.Errorf("a branch that is absent: %v", err)
 	}
 	if got := f.Branch("sf/r", "main"); got != f.Branch("sf/r", "main") || len(f.Branches("sf/r")) != 1 {
@@ -160,7 +160,7 @@ func TestCommitFilesAnswerWithoutACommit(t *testing.T) {
 		w.WriteHeader(http.StatusCreated)
 		_, _ = w.Write([]byte(`{"commit":{}}`))
 	})
-	_, err := c.CommitFiles(t.Context(), "sf", "odd", "main", "", factoryd.Attribution{}, "s", []factoryd.FileChange{{Path: "a"}})
+	_, err := c.CommitFiles(t.Context(), "sf", "odd", "main", "", forge.Attribution{}, "s", []forge.FileChange{{Path: "a"}})
 	if err == nil || !strings.Contains(err.Error(), "forgejo contents commit on sf/odd: no commit in the answer") {
 		t.Errorf("err = %v", err)
 	}
@@ -171,12 +171,12 @@ func TestCommitFilesAnswerWithoutACommit(t *testing.T) {
 func TestABigCommitAnswersItsSHA(t *testing.T) {
 	f, c := newForge(t)
 	newRepo(t, f, "sf/big", map[string]string{"a": "1"})
-	var changes []factoryd.FileChange
+	var changes []forge.FileChange
 	for i := range 30 {
-		changes = append(changes, factoryd.FileChange{Path: fmt.Sprintf("docs/agents/f%02d.md", i), Content: []byte(strings.Repeat("line of text\n", 3000))})
+		changes = append(changes, forge.FileChange{Path: fmt.Sprintf("docs/agents/f%02d.md", i), Content: []byte(strings.Repeat("line of text\n", 3000))})
 	}
 	f.Reset()
-	sha, err := c.CommitFiles(t.Context(), "sf", "big", "main", "", factoryd.Attribution{Role: "routine"}, "agents: 30 files", changes)
+	sha, err := c.CommitFiles(t.Context(), "sf", "big", "main", "", forge.Attribution{Role: "routine"}, "agents: 30 files", changes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,11 +193,11 @@ func TestABigCommitAnswersItsSHA(t *testing.T) {
 	})
 	pad := fmt.Sprintf(`{"commit":{"sha":"abc"},"pad":"%s"}`, strings.Repeat("x", 1<<20+4096))
 	answer = json.RawMessage(pad)
-	if _, err := c.CommitFiles(t.Context(), "sf", "padded", "main", "", factoryd.Attribution{}, "s", []factoryd.FileChange{{Path: "a", Content: []byte("small")}}); !errors.Is(err, factoryd.ErrAnswerTooLong) {
+	if _, err := c.CommitFiles(t.Context(), "sf", "padded", "main", "", forge.Attribution{}, "s", []forge.FileChange{{Path: "a", Content: []byte("small")}}); !errors.Is(err, forge.ErrAnswerTooLong) {
 		t.Errorf("a small request, an answer past 1 MiB: %v, want ErrAnswerTooLong", err)
 	}
-	big := []factoryd.FileChange{{Path: "a", Content: []byte(strings.Repeat("y", 1<<20))}}
-	if got, err := c.CommitFiles(t.Context(), "sf", "padded", "main", "", factoryd.Attribution{}, "s", big); err != nil || got != "abc" {
+	big := []forge.FileChange{{Path: "a", Content: []byte(strings.Repeat("y", 1<<20))}}
+	if got, err := c.CommitFiles(t.Context(), "sf", "padded", "main", "", forge.Attribution{}, "s", big); err != nil || got != "abc" {
 		t.Errorf("a request as big as the answer: %q, %v", got, err)
 	}
 }
@@ -212,7 +212,7 @@ func TestCreateFilesStartsTheBranchOfAnEmptyRepository(t *testing.T) {
 		t.Fatal("the repository is not empty")
 	}
 	files := map[string][]byte{".forgejo/workflows/pr.yml": []byte("name: pr\n"), "deploy/base/kustomization.yaml": []byte("resources: []\n")}
-	sha, err := c.CreateFiles(t.Context(), "seed-tok", repo, "main", factoryd.Attribution{Role: "registration"}, "Seed from template ts-go (registration)", files)
+	sha, err := c.CreateFiles(t.Context(), "seed-tok", repo, "main", forge.Attribution{Role: "registration"}, "Seed from template ts-go (registration)", files)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +241,7 @@ func TestCreateFilesRefusesAFileThatExists(t *testing.T) {
 	f, c := newForge(t)
 	newRepo(t, f, "sf/r", map[string]string{"a": "1"})
 	f.AddToken("seed-tok", f.BotUser)
-	_, err := c.CreateFiles(t.Context(), "seed-tok", kernel.Repo{Owner: "sf", Name: "r"}, "main", factoryd.Attribution{}, "s", map[string][]byte{"a": []byte("2")})
+	_, err := c.CreateFiles(t.Context(), "seed-tok", kernel.Repo{Owner: "sf", Name: "r"}, "main", forge.Attribution{}, "s", map[string][]byte{"a": []byte("2")})
 	if !errors.Is(err, kube.ErrRefused) {
 		t.Errorf("err = %v, want ErrRefused", err)
 	}
@@ -319,7 +319,7 @@ func TestTreeEntriesOfACutListing(t *testing.T) {
 		_, _ = w.Write([]byte(`{"total_count":3,"tree":[]}`))
 	})
 	f.Handle("GET /api/v1/repos/sf/odd/git/trees/{sha}", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`[`)) })
-	if _, err := c.TreeEntries(t.Context(), "sf", "cut", "c"); !errors.Is(err, factoryd.ErrTreeCut) || !strings.Contains(err.Error(), "at 1 of 3 entries") {
+	if _, err := c.TreeEntries(t.Context(), "sf", "cut", "c"); !errors.Is(err, forge.ErrTreeCut) || !strings.Contains(err.Error(), "at 1 of 3 entries") {
 		t.Errorf("a listing that ends short: %v, want ErrTreeCut at 1 of 3", err)
 	}
 	if _, err := c.WorkflowTreeEntries(t.Context(), "sf", "odd", "c"); err == nil || !strings.Contains(err.Error(), "forgejo tree sf/odd c") {

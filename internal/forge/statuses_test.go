@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
@@ -59,7 +59,7 @@ func TestCreateCommitStatus(t *testing.T) {
 	f, c := newForge(t)
 	newRepo(t, f, "sf/r", map[string]string{"a": "1"})
 	sha := f.Branch("sf/r", "main")
-	err := c.CreateCommitStatus(t.Context(), "sf", "r", sha, factoryd.CommitStatus{State: "success", Context: "factory/roll", Description: "rolled"})
+	err := c.CreateCommitStatus(t.Context(), "sf", "r", sha, forge.CommitStatus{State: "success", Context: "factory/roll", Description: "rolled"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,11 +67,11 @@ func TestCreateCommitStatus(t *testing.T) {
 	if err != nil || got.State != "success" || len(got.Statuses) != 1 || got.Statuses[0].Context != "factory/roll" || got.Statuses[0].Description != "rolled" {
 		t.Errorf("= %+v, %v", got, err)
 	}
-	err = c.CreateCommitStatus(t.Context(), "sf", "r", sha, factoryd.CommitStatus{State: "bogus", Context: "x"})
+	err = c.CreateCommitStatus(t.Context(), "sf", "r", sha, forge.CommitStatus{State: "bogus", Context: "x"})
 	if !errors.Is(err, kube.ErrRefused) {
 		t.Errorf("an unknown state: %v, want ErrRefused", err)
 	}
-	if err := c.CreateCommitStatus(t.Context(), "sf", "absent", sha, factoryd.CommitStatus{State: "success"}); !errors.Is(err, kernel.ErrNotFound) {
+	if err := c.CreateCommitStatus(t.Context(), "sf", "absent", sha, forge.CommitStatus{State: "success"}); !errors.Is(err, kernel.ErrNotFound) {
 		t.Errorf("an absent repository: %v", err)
 	}
 }

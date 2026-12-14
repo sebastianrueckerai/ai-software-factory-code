@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/follow"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -116,7 +117,7 @@ func (r *upkeep) followTargetGone(ctx context.Context, p kernel.Project, card ke
 	why := "Part " + part + " is not behind the lists any more"
 	if i := slices.IndexFunc(tree.results, func(res follow.Result) bool { return res.Part.Name == part }); i >= 0 && tree.results[i].Behind() > 0 {
 		repo := p.Repo()
-		pr, err := r.forgejo.FindPullRequestByHead(ctx, repo.Owner, repo.Name, prBase, r.forgejo.Fork(repo), followBranch(part, tree.results[i].Changes, 1))
+		pr, err := r.forgejo.FindPullRequestByHead(ctx, repo.Owner, repo.Name, kernel.MainBranch, r.forgejo.Fork(repo), followBranch(part, tree.results[i].Changes, 1))
 		if err != nil || pr != nil {
 			return false, err
 		}
@@ -206,7 +207,7 @@ func (r *upkeep) RetryFollow(ctx context.Context, t kernel.Task) error {
 		repo, fork := p.Repo(), r.forgejo.Fork(p.Repo())
 		attempt := 1
 		for ; ; attempt++ {
-			pr, err := r.forgejo.FindPullRequestByHead(ctx, repo.Owner, repo.Name, prBase, fork, followBranch(part, res.Changes, attempt))
+			pr, err := r.forgejo.FindPullRequestByHead(ctx, repo.Owner, repo.Name, kernel.MainBranch, fork, followBranch(part, res.Changes, attempt))
 			if err != nil {
 				return err
 			}
@@ -232,11 +233,11 @@ func (r *upkeep) RetryFollow(ctx context.Context, t kernel.Task) error {
 // itself, so the factory's own gate approves the revert as it approves a
 // card's merge (factory-gate). Without a gate token the revert stops at
 // its pull request and why names it, because a merge would be refused.
-func (r *upkeep) landRevert(ctx context.Context, repo kernel.Repo, commit, branch, title, body, role string, opened func(number int64)) (PullRequestRef, string, error) {
+func (r *upkeep) landRevert(ctx context.Context, repo kernel.Repo, commit, branch, title, body, role string, opened func(number int64)) (forge.PullRequestRef, string, error) {
 	fork := r.forgejo.Fork(repo)
-	pr, err := r.forgejo.FindPullRequestByHead(ctx, repo.Owner, repo.Name, prBase, fork, branch)
+	pr, err := r.forgejo.FindPullRequestByHead(ctx, repo.Owner, repo.Name, kernel.MainBranch, fork, branch)
 	if err != nil {
-		return PullRequestRef{}, "", err
+		return forge.PullRequestRef{}, "", err
 	}
 	switch {
 	case pr != nil && pr.Merged:
@@ -247,23 +248,23 @@ func (r *upkeep) landRevert(ctx context.Context, repo kernel.Repo, commit, branc
 	// the revert is made again and pushed over the branch, so the head that
 	// is checked and merged is the one read right after the push
 	if err := r.forgejo.EnsureFork(ctx, repo); err != nil {
-		return PullRequestRef{}, "", err
+		return forge.PullRequestRef{}, "", err
 	}
 	conflict, err := groupRevertBranch(ctx, r.forgejo, repo, []string{commit}, "", false, branch)
 	if err != nil {
-		return PullRequestRef{}, "", err
+		return forge.PullRequestRef{}, "", err
 	}
 	if conflict != "" {
-		return PullRequestRef{}, "the revert of " + textutil.ShortSHA(conflict) + " conflicts with main, which moved on since the merge", nil
+		return forge.PullRequestRef{}, "the revert of " + textutil.ShortSHA(conflict) + " conflicts with main, which moved on since the merge", nil
 	}
 	head, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, branch)
 	if err != nil {
-		return PullRequestRef{}, "", err
+		return forge.PullRequestRef{}, "", err
 	}
 	if pr == nil {
-		created, err := r.forgejo.CreatePullRequest(ctx, repo.Owner, repo.Name, fork.Owner+":"+branch, prBase, title, body)
+		created, err := r.forgejo.CreatePullRequest(ctx, repo.Owner, repo.Name, fork.Owner+":"+branch, kernel.MainBranch, title, body)
 		if err != nil {
-			return PullRequestRef{}, "", err
+			return forge.PullRequestRef{}, "", err
 		}
 		pr = &created
 	}
@@ -271,10 +272,10 @@ func (r *upkeep) landRevert(ctx context.Context, repo kernel.Repo, commit, branc
 	if why := r.approveRevert(ctx, repo, *pr, title); why != "" {
 		return *pr, why, nil
 	}
-	why := r.forgejo.LandPullRequest(ctx, repo, pr.Number, Attribution{Role: role}, title, headVet(head))
+	why := r.forgejo.LandPullRequest(ctx, repo, pr.Number, forge.Attribution{Role: role}, title, headVet(head))
 	state, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, pr.Number)
 	if err != nil {
-		return PullRequestRef{}, "", err
+		return forge.PullRequestRef{}, "", err
 	}
 	if !state.Merged {
 		return state, cmp.Or(why, fmt.Sprintf("pull request #%d was closed without a merge", pr.Number)), nil
@@ -285,7 +286,7 @@ func (r *upkeep) landRevert(ctx context.Context, repo kernel.Repo, commit, branc
 // approveRevert is the gate's approval of a revert's pull request, which
 // main's one required approval asks for and a bot merge does not carry.
 // Why names what stands in the way, "" when the approval stands.
-func (r *upkeep) approveRevert(ctx context.Context, repo kernel.Repo, pr PullRequestRef, subject string) string {
+func (r *upkeep) approveRevert(ctx context.Context, repo kernel.Repo, pr forge.PullRequestRef, subject string) string {
 	p, ok, err := r.store.ProjectByRepository(ctx, repo.String())
 	if err != nil {
 		return "the project of " + repo.String() + " did not read: " + err.Error()

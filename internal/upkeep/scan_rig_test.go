@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
@@ -97,7 +98,7 @@ func newScanRig(t *testing.T) *scanRig {
 	f.AddOrg(scanOrg, f.AdminUser)
 	r := &scanRig{t: t, Kube: k, Forge: f}
 	r.Pod = &factoryd.UpstreamPod{
-		Kube: kube, OpenBao: scanBao{f.AdminUser, f.AdminPassword}, Forgejo: &factoryd.Forgejo{BaseURL: f.URL, BotUser: f.BotUser, BotPassword: f.BotPassword},
+		Kube: kube, OpenBao: scanBao{f.AdminUser, f.AdminPassword}, Forgejo: &forge.Forgejo{BaseURL: f.URL, BotUser: f.BotUser, BotPassword: f.BotPassword},
 		Namespace: "factory", RunnerImage: scanRunnerImage, WorkerImage: scanWorkerImage, StoreHost: scanStoreHost, Poll: 2 * time.Millisecond,
 	}
 	ctx, cancel := context.WithCancel(context.Background())

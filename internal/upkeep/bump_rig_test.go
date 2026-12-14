@@ -24,6 +24,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
@@ -173,7 +174,7 @@ func newBumpRigTree(t *testing.T, files map[string]string, tweak func(*policy.Tr
 	if _, _, err := b.store.RecordPolicy(ctx, "c1", tree); err != nil {
 		t.Fatal(err)
 	}
-	fg := &factoryd.Forgejo{BaseURL: b.fj.URL, PublicURL: "https://git.example", BotUser: b.fj.BotUser, BotPassword: b.fj.BotPassword}
+	fg := &forge.Forgejo{BaseURL: b.fj.URL, PublicURL: "https://git.example", BotUser: b.fj.BotUser, BotPassword: b.fj.BotPassword}
 	version := func() policy.Version {
 		v, _, err := b.store.CurrentPolicy(context.Background())
 		if err != nil {

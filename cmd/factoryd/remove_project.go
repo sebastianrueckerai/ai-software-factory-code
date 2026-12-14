@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/openbao"
 )
@@ -65,7 +66,7 @@ func removeProjectMain(args []string) {
 		log.Fatalf("kube client: %v", err)
 	}
 	rem := &factoryd.Remover{
-		Forgejo: &factoryd.Forgejo{BaseURL: daemonURL("FORGEJO_URL"),
+		Forgejo: &forge.Forgejo{BaseURL: daemonURL("FORGEJO_URL"),
 			BotUser: env("FORGEJO_BOT_USER", "factory-agent"), ProjectsToken: mustSecret("FORGEJO_PROJECTS_TOKEN")},
 		Kube:  kube,
 		Store: store,

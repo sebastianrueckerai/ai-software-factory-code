@@ -19,6 +19,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
@@ -76,7 +77,7 @@ func (grNoLeases) ClaimCommissioned(context.Context) ([]cloudres.Commissioned, e
 type grRig struct {
 	t       *testing.T
 	f       *forgetest.Forgejo
-	c       *factoryd.Forgejo
+	c       *forge.Forgejo
 	s       *factoryd.PGStore
 	r       *factoryd.Runner
 	objs    *objectstest.Store

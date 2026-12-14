@@ -21,6 +21,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
@@ -174,7 +175,7 @@ func (followNoLeases) ClaimCommissioned(context.Context) ([]cloudres.Commissione
 type followRig struct {
 	t       *testing.T
 	fj      *forgetest.Forgejo
-	f       *factoryd.Forgejo
+	f       *forge.Forgejo
 	pg      *factoryd.PGStore
 	runner  *factoryd.Runner
 	moves   *followMoves
@@ -187,7 +188,7 @@ type followRig struct {
 	mu        sync.Mutex
 	probe     []string
 	models    []string
-	onMerge   func(pr factoryd.PullRequestRef)
+	onMerge   func(pr forge.PullRequestRef)
 	modelArgs string
 	// what the statuses of a merge commit become once a pull request merges
 	moveStatus, returnStatus []followStatus
@@ -231,7 +232,7 @@ func newFollowRig(t *testing.T, files map[string]string) *followRig {
 	}))
 	t.Cleanup(gw.Close)
 
-	r.f = &factoryd.Forgejo{BaseURL: fj.URL, PublicURL: "https://git.example", BotUser: fj.BotUser, BotPassword: fj.BotPassword,
+	r.f = &forge.Forgejo{BaseURL: fj.URL, PublicURL: "https://git.example", BotUser: fj.BotUser, BotPassword: fj.BotPassword,
 		Seeded: map[string]string{policy.SecretGate: "gate-tok", policy.SecretMerge: "merge-tok", policy.SecretCIRegistrar: "actions-tok"}, HTTP: followClient()}
 	pg, err := factoryd.OpenStore(ctx, schematest.Scratch(t, fmt.Sprintf("follow%d", followRigs.Add(1))))
 	if err != nil {
@@ -540,7 +541,7 @@ func (r *followRig) runAsActivity(t *testing.T, trigger string) factoryd.Routine
 
 // whenMerged runs hook after each merge of a pull request, once Flux's
 // statuses stand on its merge commit.
-func (r *followRig) whenMerged(hook func(pr factoryd.PullRequestRef)) {
+func (r *followRig) whenMerged(hook func(pr forge.PullRequestRef)) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.onMerge = hook

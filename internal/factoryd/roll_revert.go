@@ -13,6 +13,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 )
@@ -56,7 +57,7 @@ type RevertBook interface {
 // the SigNoz intake), within the same window.
 type RevertPass struct {
 	Book    RevertBook
-	Forgejo *Forgejo
+	Forgejo *forge.Forgejo
 	Metrics *telemetry.Metrics
 	Now     func() time.Time
 }
@@ -120,7 +121,7 @@ func (p *RevertPass) repository(ctx context.Context, repository string, tasks []
 	if err != nil {
 		return err
 	}
-	slices.SortFunc(prs, func(a, b MergedPullRequest) int { return a.MergedAt.Compare(b.MergedAt) })
+	slices.SortFunc(prs, func(a, b forge.MergedPullRequest) int { return a.MergedAt.Compare(b.MergedAt) })
 	diffs := map[int64]string{}
 	diff := func(n int64) (string, error) {
 		if d, ok := diffs[n]; ok {
@@ -146,7 +147,7 @@ func (p *RevertPass) repository(ctx context.Context, repository string, tasks []
 	return errors.Join(errs...)
 }
 
-func (p *RevertPass) task(ctx context.Context, t kernel.Task, prs []MergedPullRequest, diff func(int64) (string, error)) error {
+func (p *RevertPass) task(ctx context.Context, t kernel.Task, prs []forge.MergedPullRequest, diff func(int64) (string, error)) error {
 	agent, err := diff(t.PRNumber)
 	if err != nil {
 		return err
@@ -158,7 +159,7 @@ func (p *RevertPass) task(ctx context.Context, t kernel.Task, prs []MergedPullRe
 		}
 	}
 	for _, pr := range prs {
-		if pr.Number == t.PRNumber || pr.Base != prBase || !pr.MergedAt.After(*t.FinishedAt) || pr.MergedAt.After(t.FinishedAt.Add(RevertWindow)) {
+		if pr.Number == t.PRNumber || pr.Base != kernel.MainBranch || !pr.MergedAt.After(*t.FinishedAt) || pr.MergedAt.After(t.FinishedAt.Add(RevertWindow)) {
 			continue
 		}
 		later, err := diff(pr.Number)

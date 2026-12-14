@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
@@ -176,7 +176,7 @@ func TestIssueAssetsAreTheIssuesOwnNotTheCommentsAndAttachmentReadsThemBack(t *t
 	})
 	f.AddAttachment("u-1", []byte("PNG!!"))
 	got, err := c.IssueAssets(ctx, "sf", "r", 1)
-	want := []factoryd.IssueAsset{{Name: "shot.png", Size: 5, UUID: "u-1"}, {Name: "log.txt", Size: 3, UUID: "u-2"}}
+	want := []forge.IssueAsset{{Name: "shot.png", Size: 5, UUID: "u-1"}, {Name: "log.txt", Size: 3, UUID: "u-2"}}
 	if err != nil || len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
 		t.Errorf("IssueAssets = %+v, %v; want %+v", got, err, want)
 	}
@@ -184,7 +184,7 @@ func TestIssueAssetsAreTheIssuesOwnNotTheCommentsAndAttachmentReadsThemBack(t *t
 	if err != nil || string(body) != "PNG!!" {
 		t.Errorf("Attachment = %q, %v", body, err)
 	}
-	if _, err := c.Attachment(ctx, "u-1", 4); !errors.Is(err, factoryd.ErrAnswerTooLong) {
+	if _, err := c.Attachment(ctx, "u-1", 4); !errors.Is(err, forge.ErrAnswerTooLong) {
 		t.Errorf("Attachment over its limit: %v, want ErrAnswerTooLong", err)
 	}
 	if _, err := c.Attachment(ctx, "gone", 100); !errors.Is(err, kernel.ErrNotFound) {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
@@ -28,7 +29,7 @@ type world struct {
 	store    *objectstest.Store
 	objects  *objects.S3
 	fj       *forgetest.Forgejo
-	f        *factoryd.Forgejo
+	f        *forge.Forgejo
 	tree     policy.Tree
 	v        policy.Version
 	r        *factoryd.Runner
@@ -88,7 +89,7 @@ func newWorld(t *testing.T, change func(*policy.Tree)) *world {
 	t.Helper()
 	w := &world{t: t, pg: newStore(t), store: objectstest.New(t), fj: forgetest.New(t)}
 	w.objects = &objects.S3{Endpoint: w.store.URL, Region: w.store.Region, Bucket: w.store.Bucket, AccessKey: w.store.AccessKey, SecretKey: w.store.SecretKey}
-	w.f = &factoryd.Forgejo{BaseURL: w.fj.URL, PublicURL: "https://git.example", BotUser: w.fj.BotUser, BotPassword: w.fj.BotPassword}
+	w.f = &forge.Forgejo{BaseURL: w.fj.URL, PublicURL: "https://git.example", BotUser: w.fj.BotUser, BotPassword: w.fj.BotPassword}
 	files, err := policy.ReadDir("../policy/testdata/tree")
 	if err != nil {
 		t.Fatal(err)

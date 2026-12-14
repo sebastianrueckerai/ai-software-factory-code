@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"net/url"
 	"path"
 	"regexp"
@@ -18,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
@@ -183,7 +183,7 @@ func (u *UpstreamPod) Database(ctx context.Context) (Database, []string, error) 
 	if len(versions) == 0 {
 		return Database{}, nil, nil
 	}
-	files, err := u.Forgejo.AdminPackageFiles(ctx, admin, upstreamOrg, PackageVersion{Type: "generic", Name: databasePackage, Version: versions[0]})
+	files, err := u.Forgejo.AdminPackageFiles(ctx, admin, upstreamOrg, forge.PackageVersion{Type: "generic", Name: databasePackage, Version: versions[0]})
 	if err != nil {
 		return Database{}, nil, fmt.Errorf("the files of the database copy %s: %w", versions[0], err)
 	}
@@ -245,7 +245,7 @@ func (u *UpstreamPod) CopyDatabase(ctx context.Context, version string, ecosyste
 
 // pruneDatabase deletes every copy of the database but the newest
 // databaseKeep, which hold version.
-func (u *UpstreamPod) pruneDatabase(ctx context.Context, admin AdminAuth, version string) error {
+func (u *UpstreamPod) pruneDatabase(ctx context.Context, admin forge.AdminAuth, version string) error {
 	_, versions, err := u.Database(ctx)
 	if err != nil {
 		return err
@@ -254,7 +254,7 @@ func (u *UpstreamPod) pruneDatabase(ctx context.Context, admin AdminAuth, versio
 		return nil
 	}
 	keep := versions[:databaseKeep]
-	_, err = u.Forgejo.AdminDeletePackages(ctx, admin, upstreamOrg, databasePackage, func(p PackageVersion) bool {
+	_, err = u.Forgejo.AdminDeletePackages(ctx, admin, upstreamOrg, databasePackage, func(p forge.PackageVersion) bool {
 		return p.Type == "generic" && p.Name == databasePackage && p.Version != version && !slices.Contains(keep, p.Version)
 	})
 	return err
@@ -454,25 +454,4 @@ func databaseEgressSpec(storeHost string) map[string]any {
 		},
 		"egress": []any{forgejoHTTPEgress(), fqdnEgress(osv), edgeGatewayEgress(), dnsEgress(append(osv, matchNames(storeHost)...))},
 	}
-}
-
-// AdminPackageFiles lists, as the site admin, the names of the files of
-// version p of owner's packages.
-func (f *Forgejo) AdminPackageFiles(ctx context.Context, a AdminAuth, owner string, p PackageVersion) ([]string, error) {
-	body, err := f.adminCall(a)(ctx, http.MethodGet, fmt.Sprintf("/api/v1/packages/%s/%s/%s/%s/files", url.PathEscape(owner), url.PathEscape(p.Type),
-		url.PathEscape(p.Name), url.PathEscape(p.Version)), nil, http.StatusOK)
-	if err != nil {
-		return nil, err
-	}
-	var files []struct {
-		Name string `json:"name"`
-	}
-	if err := json.Unmarshal(body, &files); err != nil {
-		return nil, err
-	}
-	names := make([]string, 0, len(files))
-	for _, f := range files {
-		names = append(names, f.Name)
-	}
-	return names, nil
 }

@@ -9,20 +9,16 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
-
-func runnersRepo(token string) factoryd.CIRepo {
-	return factoryd.CIRepo{Repo: actionsRepo, Token: token, Project: "demo"}
-}
 
 func TestARegisteredRunnerIsEphemeralAndHandsBackItsSecretOnce(t *testing.T) {
 	f, c := actionsForge(t)
 	ctx := context.Background()
 
-	reg, err := c.RegisterCIRunner(ctx, runnersRepo(actionsToken), "spawn-17")
+	reg, err := c.RegisterCIRunner(ctx, actionsRepo, actionsToken, "spawn-17")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,11 +38,11 @@ func TestARegisteredRunnerIsEphemeralAndHandsBackItsSecretOnce(t *testing.T) {
 		t.Errorf("body = %s (%v), want name spawn-17 and ephemeral", last.Body, err)
 	}
 
-	refs, err := c.ListCIRunners(ctx, runnersRepo(actionsToken))
+	refs, err := c.ListCIRunners(ctx, actionsRepo, actionsToken)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []factoryd.CIRunnerRef{{ID: reg.ID, Name: "spawn-17"}}; !slices.Equal(refs, want) {
+	if want := []forge.CIRunnerRef{{ID: reg.ID, Name: "spawn-17"}}; !slices.Equal(refs, want) {
 		t.Errorf("listed runners = %+v, want %+v", refs, want)
 	}
 	if strings.Contains(string(mustMarshal(t, refs)), reg.Secret) {
@@ -57,24 +53,24 @@ func TestARegisteredRunnerIsEphemeralAndHandsBackItsSecretOnce(t *testing.T) {
 func TestRunnersAreListedInRegistrationOrderAndDeletedOneByOne(t *testing.T) {
 	_, c := actionsForge(t)
 	ctx := context.Background()
-	r := runnersRepo(actionsToken)
+	repo, token := actionsRepo, actionsToken
 
 	var ids []int64
 	for _, name := range []string{"a", "b", "c"} {
-		reg, err := c.RegisterCIRunner(ctx, r, name)
+		reg, err := c.RegisterCIRunner(ctx, repo, token, name)
 		if err != nil {
 			t.Fatal(err)
 		}
 		ids = append(ids, reg.ID)
 	}
-	if err := c.DeleteCIRunner(ctx, r, ids[1]); err != nil {
+	if err := c.DeleteCIRunner(ctx, repo, token, ids[1]); err != nil {
 		t.Fatal(err)
 	}
-	refs, err := c.ListCIRunners(ctx, r)
+	refs, err := c.ListCIRunners(ctx, repo, token)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []factoryd.CIRunnerRef{{ID: ids[0], Name: "a"}, {ID: ids[2], Name: "c"}}; !slices.Equal(refs, want) {
+	if want := []forge.CIRunnerRef{{ID: ids[0], Name: "a"}, {ID: ids[2], Name: "c"}}; !slices.Equal(refs, want) {
 		t.Errorf("runners after deleting b = %+v, want %+v", refs, want)
 	}
 }
@@ -82,13 +78,13 @@ func TestRunnersAreListedInRegistrationOrderAndDeletedOneByOne(t *testing.T) {
 func TestDeletingARunnerAlreadyGoneIsNotAnError(t *testing.T) {
 	_, c := actionsForge(t)
 	ctx := context.Background()
-	r := runnersRepo(actionsToken)
-	reg, err := c.RegisterCIRunner(ctx, r, "self-deregistering")
+	repo, token := actionsRepo, actionsToken
+	reg, err := c.RegisterCIRunner(ctx, repo, token, "self-deregistering")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for i := range 2 {
-		if err := c.DeleteCIRunner(ctx, r, reg.ID); err != nil {
+		if err := c.DeleteCIRunner(ctx, repo, token, reg.ID); err != nil {
 			t.Errorf("delete no. %d: %v, want nil: an ephemeral runner deregisters itself", i+1, err)
 		}
 	}
@@ -97,22 +93,22 @@ func TestDeletingARunnerAlreadyGoneIsNotAnError(t *testing.T) {
 func TestARunnerCannotBeManagedWithATokenThatMayNotWrite(t *testing.T) {
 	_, c := actionsForge(t)
 	ctx := context.Background()
-	reg, err := c.RegisterCIRunner(ctx, runnersRepo(actionsToken), "kept")
+	reg, err := c.RegisterCIRunner(ctx, actionsRepo, actionsToken, "kept")
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := runnersRepo(actionsRead)
+	repo, token := actionsRepo, actionsRead
 
-	if _, err := c.RegisterCIRunner(ctx, r, "x"); err == nil {
+	if _, err := c.RegisterCIRunner(ctx, repo, token, "x"); err == nil {
 		t.Error("a reader registered a runner")
 	}
-	if err := c.DeleteCIRunner(ctx, r, reg.ID); err == nil {
+	if err := c.DeleteCIRunner(ctx, repo, token, reg.ID); err == nil {
 		t.Error("a reader deleted a runner")
 	}
-	if _, err := c.ListCIRunners(ctx, r); err == nil {
+	if _, err := c.ListCIRunners(ctx, repo, token); err == nil {
 		t.Error("a reader listed the runners")
 	}
-	refs, err := c.ListCIRunners(ctx, runnersRepo(actionsToken))
+	refs, err := c.ListCIRunners(ctx, actionsRepo, actionsToken)
 	if err != nil || len(refs) != 1 {
 		t.Errorf("runners after the refusals = %+v, %v; want the one kept", refs, err)
 	}
@@ -121,17 +117,17 @@ func TestARunnerCannotBeManagedWithATokenThatMayNotWrite(t *testing.T) {
 func TestRunnerCallsOnAnUnknownRepositoryFail(t *testing.T) {
 	_, c := actionsForge(t)
 	ctx := context.Background()
-	r := factoryd.CIRepo{Repo: kernel.Repo{Owner: "sf", Name: "nope"}, Token: actionsToken}
-	if _, err := c.RegisterCIRunner(ctx, r, "x"); err == nil {
+	repo, token := kernel.Repo{Owner: "sf", Name: "nope"}, actionsToken
+	if _, err := c.RegisterCIRunner(ctx, repo, token, "x"); err == nil {
 		t.Error("registered a runner in a missing repository")
 	}
-	if _, err := c.ListCIRunners(ctx, r); err == nil {
+	if _, err := c.ListCIRunners(ctx, repo, token); err == nil {
 		t.Error("listed the runners of a missing repository")
 	}
-	if _, err := c.RunJobs(ctx, r, "ubuntu"); err == nil {
+	if _, err := c.RunJobs(ctx, repo, token, "ubuntu"); err == nil {
 		t.Error("listed the jobs of a missing repository")
 	}
-	if err := c.DeleteCIRunner(ctx, r, 1); err != nil {
+	if err := c.DeleteCIRunner(ctx, repo, token, 1); err != nil {
 		t.Errorf("delete in a missing repository: %v, want nil: 404 means gone", err)
 	}
 }
@@ -148,7 +144,7 @@ func TestARegistrationWithoutIdentityIsRefused(t *testing.T) {
 				w.WriteHeader(http.StatusCreated)
 				_, _ = w.Write([]byte(body))
 			})
-			_, err := c.RegisterCIRunner(context.Background(), runnersRepo(actionsToken), "r")
+			_, err := c.RegisterCIRunner(context.Background(), actionsRepo, actionsToken, "r")
 			if err == nil || !strings.Contains(err.Error(), "forgejo register ci runner r: response carries no registration") {
 				t.Errorf("err = %v", err)
 			}
@@ -167,10 +163,10 @@ func TestARegistrationAnsweredWithGarbageOrTheWrongStatusFails(t *testing.T) {
 		_, _ = w.Write([]byte(`{"id":3,"uuid":"u","token":"s"}`))
 	})
 	ctx := context.Background()
-	if _, err := c.RegisterCIRunner(ctx, runnersRepo(actionsToken), "garbage"); err == nil || !strings.Contains(err.Error(), "forgejo register ci runner garbage") {
+	if _, err := c.RegisterCIRunner(ctx, actionsRepo, actionsToken, "garbage"); err == nil || !strings.Contains(err.Error(), "forgejo register ci runner garbage") {
 		t.Errorf("garbled answer: %v", err)
 	}
-	if _, err := c.RegisterCIRunner(ctx, runnersRepo(actionsToken), "ok"); err == nil {
+	if _, err := c.RegisterCIRunner(ctx, actionsRepo, actionsToken, "ok"); err == nil {
 		t.Error("a 200 answer registered a runner; Forgejo answers 201")
 	}
 }
@@ -180,7 +176,7 @@ func TestAGarbledRunnerListingFails(t *testing.T) {
 	f.Handle("GET /api/v1/repos/sf/code/actions/runners", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"runners":[]}`))
 	})
-	if _, err := c.ListCIRunners(context.Background(), runnersRepo(actionsToken)); err == nil || !strings.Contains(err.Error(), "forgejo list ci runners") {
+	if _, err := c.ListCIRunners(context.Background(), actionsRepo, actionsToken); err == nil || !strings.Contains(err.Error(), "forgejo list ci runners") {
 		t.Errorf("err = %v", err)
 	}
 }
@@ -192,11 +188,11 @@ func TestRunJobsListsTheJobsOfALabelInEveryStateTheyShow(t *testing.T) {
 		forgetest.Job{ID: 12, Name: "test", Status: "running", RunsOn: []string{"ubuntu-latest", "docker"}, TaskID: 55, Handle: "h12"},
 		forgetest.Job{ID: 13, Name: "deploy", Status: "waiting", RunsOn: []string{"arm"}})
 
-	jobs, err := c.RunJobs(context.Background(), runnersRepo(actionsToken), "ubuntu-latest")
+	jobs, err := c.RunJobs(context.Background(), actionsRepo, actionsToken, "ubuntu-latest")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []factoryd.CIJob{
+	want := []forge.CIJob{
 		{ID: 11, Name: "build", RunsOn: []string{"ubuntu-latest"}, Status: "waiting", Handle: "h11"},
 		{ID: 12, Name: "test", RunsOn: []string{"ubuntu-latest", "docker"}, Status: "running", TaskID: 55, Handle: "h12"},
 	}
@@ -209,7 +205,7 @@ func TestRunJobsListsTheJobsOfALabelInEveryStateTheyShow(t *testing.T) {
 	}
 }
 
-func jobEqual(a, b factoryd.CIJob) bool {
+func jobEqual(a, b forge.CIJob) bool {
 	return a.ID == b.ID && a.Name == b.Name && a.Status == b.Status && a.TaskID == b.TaskID && a.Handle == b.Handle && slices.Equal(a.RunsOn, b.RunsOn)
 }
 
@@ -217,7 +213,7 @@ func TestRunJobsEscapesItsLabel(t *testing.T) {
 	f, c := actionsForge(t)
 	f.AddRun(actionsFull, forgetest.Run{Status: "running"}, forgetest.Job{ID: 1, Status: "waiting", RunsOn: []string{"a&b=c"}})
 
-	jobs, err := c.RunJobs(context.Background(), runnersRepo(actionsToken), "a&b=c")
+	jobs, err := c.RunJobs(context.Background(), actionsRepo, actionsToken, "a&b=c")
 	if err != nil || len(jobs) != 1 {
 		t.Errorf("jobs, err = %+v, %v; want the 1 job of the label", jobs, err)
 	}
@@ -228,7 +224,7 @@ func TestRunJobsOfAGarbledAnswerFails(t *testing.T) {
 	f.Handle("GET /api/v1/repos/sf/code/actions/runners/jobs", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"jobs":[]}`))
 	})
-	if _, err := c.RunJobs(context.Background(), runnersRepo(actionsToken), "x"); err == nil || !strings.Contains(err.Error(), "forgejo run jobs") {
+	if _, err := c.RunJobs(context.Background(), actionsRepo, actionsToken, "x"); err == nil || !strings.Contains(err.Error(), "forgejo run jobs") {
 		t.Errorf("err = %v", err)
 	}
 }

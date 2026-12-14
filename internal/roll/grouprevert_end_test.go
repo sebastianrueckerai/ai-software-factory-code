@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -68,7 +69,7 @@ func (e *endRig) land() {
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	if err := e.c.MergePullRequestAsBot(e.t.Context(), "sf", "repo", card.PRNumber, pr.HeadSHA, factoryd.Attribution{}, "revert"); err != nil {
+	if err := e.c.MergePullRequestAsBot(e.t.Context(), "sf", "repo", card.PRNumber, pr.HeadSHA, forge.Attribution{}, "revert"); err != nil {
 		e.t.Fatal(err)
 	}
 	merged, err := e.c.PullRequestState(e.t.Context(), "sf", "repo", card.PRNumber)

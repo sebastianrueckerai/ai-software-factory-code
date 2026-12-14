@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
@@ -139,8 +140,8 @@ func reportWorld(t *testing.T) *world {
 		Workflows:   flows,
 		Timeline:    &factoryd.Timeline{Objects: s3, Store: pg, Events: pg},
 	}
-	runner, err := factoryd.NewRunner(cfg, pg, kubeFrom(t, kube), &factoryd.Forgejo{BaseURL: fj.URL, BotUser: fj.BotUser, BotPassword: fj.BotPassword},
-		&factoryd.Completion{Store: pg, Forgejo: &factoryd.Forgejo{BaseURL: fj.URL, BotUser: fj.BotUser, BotPassword: fj.BotPassword},
+	runner, err := factoryd.NewRunner(cfg, pg, kubeFrom(t, kube), &forge.Forgejo{BaseURL: fj.URL, BotUser: fj.BotUser, BotPassword: fj.BotPassword},
+		&factoryd.Completion{Store: pg, Forgejo: &forge.Forgejo{BaseURL: fj.URL, BotUser: fj.BotUser, BotPassword: fj.BotPassword},
 			LiteLLM: &factoryd.LiteLLMAdmin{BaseURL: gw.litellm, MasterKey: "mk"}},
 		s3, gw.sup)
 	if err != nil {

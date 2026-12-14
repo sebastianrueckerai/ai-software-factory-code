@@ -24,6 +24,7 @@ import (
 
 	pins "github.com/sebastianrueckerai/ai-software-factory-code"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
@@ -186,7 +187,7 @@ type UpstreamPod struct {
 	Kube kube.Kube
 	// Forgejo mints and revokes the run's token; OpenBao holds the site
 	// admin's login that does it, which never leaves factoryd.
-	Forgejo *Forgejo
+	Forgejo *forge.Forgejo
 	OpenBao SecretReader
 	// Namespace is factoryd's own, whose pull secret the pod's namespace
 	// copies.
@@ -257,7 +258,7 @@ func (u *UpstreamPod) Copy(ctx context.Context, files map[string][]byte) ([]stri
 	return findings, u.scrubbed(err, token)
 }
 
-// wholeLog is the ended pod of job's log, at most resultLogBytes of it:
+// WholeLog is the ended pod of job's log, at most resultLogBytes of it:
 // what its program printed and the result it ends with.
 func (u *UpstreamPod) wholeLog(ctx context.Context, ns string, job podRun, phase string, exit int32) (string, error) {
 	rc, err := u.Kube.PodLog(ctx, ns, job.pod)
@@ -431,7 +432,7 @@ func (u *UpstreamPod) runLogins() []podLogin {
 // run runs job in a namespace of its own and hands the ended pod to read,
 // before the namespace goes. It returns the token it minted, for the
 // caller's scrub.
-func (u *UpstreamPod) run(ctx context.Context, job podRun, admin AdminAuth, read func(ns, phase string, exit int32) error) (token string, err error) {
+func (u *UpstreamPod) run(ctx context.Context, job podRun, admin forge.AdminAuth, read func(ns, phase string, exit int32) error) (token string, err error) {
 	if !strings.Contains(job.image, "@sha256:") {
 		return "", fmt.Errorf("the %s pod's image %q carries no digest: pin %s as name@sha256:<digest>, which a roll writes", job.container, job.image, job.imageEnv)
 	}
@@ -515,7 +516,7 @@ func (u *UpstreamPod) run(ctx context.Context, job podRun, admin AdminAuth, read
 // bearer drawn from a token at /v2/token stays valid up to 24 hours after the
 // token's revocation (Forgejo 17.0.1's bearer lifetime), so this user's narrow
 // rights are the bound, and the revocation only ends new bearers.
-func (u *UpstreamPod) ensureUser(ctx context.Context, admin AdminAuth) error {
+func (u *UpstreamPod) ensureUser(ctx context.Context, admin forge.AdminAuth) error {
 	if _, err := u.Forgejo.AdminEnsureUser(ctx, admin, UpstreamUser); err != nil {
 		return fmt.Errorf("the copy's user %s: %w", UpstreamUser, err)
 	}
@@ -572,7 +573,7 @@ func startedAt(name, prefix string) (time.Time, bool) {
 // start, factoryd's boot). A run's namespace exists before its token does, so
 // the tokens are listed before the namespaces.
 func (u *UpstreamPod) Sweep(ctx context.Context, force bool) {
-	var admin AdminAuth
+	var admin forge.AdminAuth
 	var tokens [][]string
 	u.sweepMu.Lock()
 	due := (force || time.Since(u.tokenSwept) >= upstreamTokenSweepEvery) && u.Forgejo != nil

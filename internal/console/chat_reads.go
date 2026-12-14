@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -231,7 +232,7 @@ func (t *turn) commentLines(k kernel.Task) string {
 	if err != nil {
 		return "\ncomments: " + errText(err)
 	}
-	var cs []factoryd.IssueComment
+	var cs []forge.IssueComment
 	if err := t.c.as(t.r.Context(), t.a.s, http.MethodGet, path, nil, http.StatusOK, &cs); err != nil {
 		return "\ncomments: Forgejo refused the read: " + forgejoCause(err)
 	}
@@ -609,8 +610,8 @@ func (t *turn) ciText(in toolInput) (string, error) {
 		sha, head = branch.Commit.ID, ref+" at "
 	}
 	var cs struct {
-		State    string                  `json:"state"`
-		Statuses []factoryd.CommitStatus `json:"statuses"`
+		State    string               `json:"state"`
+		Statuses []forge.CommitStatus `json:"statuses"`
 	}
 	if err := t.c.as(ctx, t.a.s, http.MethodGet, at+"commits/"+url.PathEscape(sha)+"/status", nil, http.StatusOK, &cs); err != nil {
 		return "", &forgejoRefusal{what: "read the commit's status", err: err}

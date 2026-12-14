@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 )
 
@@ -60,7 +61,7 @@ func newImportRig(t *testing.T, o importOpts) *importRig {
 	gh.AddRepoOn(importRemote, o.branch, o.source)
 	r.forge.MigrateFrom(gh)
 	r.reg.Mirrors = r.store
-	r.reg.GitHub = &factoryd.GitHub{API: gh.URL, Git: gh.URL, Forgejo: r.forge.URL}
+	r.reg.GitHub = &forge.GitHub{API: gh.URL, Git: gh.URL, Forgejo: r.forge.URL}
 	row := factoryd.Mirror{Project: "demo-app", Direction: factoryd.MirrorImport, Remote: importRemote, Token: importToken, State: "pending"}
 	if err := r.store.PutMirror(t.Context(), row); err != nil {
 		t.Fatal(err)

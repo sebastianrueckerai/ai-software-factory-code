@@ -16,6 +16,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	gwhdr "github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
@@ -160,7 +161,7 @@ func TestDivideConquerLedgerIntegrity(t *testing.T) {
 		t.Cleanup(runs.Close)
 		own, _ := kernel.SplitRepo("sf/code")
 		store := &accKeeperStore{ReleaseStore: s}
-		k := &factoryd.ReleaseKeeper{Store: store, Forgejo: &factoryd.Forgejo{BaseURL: runs.URL}, Own: own,
+		k := &factoryd.ReleaseKeeper{Store: store, Forgejo: &forge.Forgejo{BaseURL: runs.URL}, Own: own,
 			Timeline: &factoryd.Timeline{Store: s, Events: s}, Now: func() time.Time { return now }}
 		pass := func(h, m int) error { now = at(h, m); return k.Pass(ctx) }
 		openPlan := func(plan string, issue int64, merged time.Time) {
@@ -521,7 +522,7 @@ func newLedgerRunner(t *testing.T, ledger *accLedger, forgejoURL, gatewayURL str
 		LastFailure: func(context.Context, string, string) (string, error) { return "", nil },
 		Timeline:    &factoryd.Timeline{Objects: objects, Events: ledger, Store: ledger},
 	}
-	forgejo := &factoryd.Forgejo{BaseURL: fj, BotUser: "factory-agent", BotPassword: "bot-pw"}
+	forgejo := &forge.Forgejo{BaseURL: fj, BotUser: "factory-agent", BotPassword: "bot-pw"}
 	completion := &factoryd.Completion{Store: ledger, Forgejo: forgejo,
 		LiteLLM: &factoryd.LiteLLMAdmin{BaseURL: litellm, MasterKey: "mk"}}
 	if gatewayURL == "" {

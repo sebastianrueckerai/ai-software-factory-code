@@ -27,6 +27,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/imagegen"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/procgroup"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -226,8 +227,8 @@ func (o *Opencode) Run(ctx context.Context, p prompts.Prompt, emit func(harness.
 	// opencode and everything the agent starts share one process group, so
 	// nothing it leaves behind outlives the session; a leftover holding the
 	// output pipe gets WaitDelay before the group dies.
-	ownProcessGroup(cmd)
-	cmd.Cancel = func() error { return killProcessGroup(cmd) }
+	procgroup.Own(cmd)
+	cmd.Cancel = func() error { return procgroup.Kill(cmd) }
 	cmd.WaitDelay = 2 * time.Second
 	if err := cmd.Start(); err != nil {
 		return o.finish(emit, false, err.Error())
@@ -248,7 +249,7 @@ func (o *Opencode) Run(ctx context.Context, p prompts.Prompt, emit func(harness.
 	case <-ctx.Done():
 		serveErr = ctx.Err()
 	}
-	killProcessGroup(cmd) // #nosec G104 -- best-effort: the server never exits on its own; ESRCH once it has
+	procgroup.Kill(cmd) // #nosec G104 -- best-effort: the server never exits on its own; ESRCH once it has
 	<-exited
 	// a cancelled run reports the cancel alone, whichever call saw it first
 	cancelled := serveErr != nil && ctx.Err() != nil

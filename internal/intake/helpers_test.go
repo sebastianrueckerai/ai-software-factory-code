@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
@@ -88,7 +89,7 @@ func pgStore(t *testing.T, db string) *factoryd.PGStore {
 // newForge is a fake Forgejo holding the code repository, the bot a writer
 // of it, writer a writer, reader a reader, and the seeded tokens' users;
 // and the bot's client of it.
-func newForge(t *testing.T) (*forgetest.Forgejo, *factoryd.Forgejo) {
+func newForge(t *testing.T) (*forgetest.Forgejo, *forge.Forgejo) {
 	t.Helper()
 	fj := forgetest.New(t)
 	fj.AddUser(registrarUser, "registrar-pw")
@@ -109,9 +110,9 @@ func newForge(t *testing.T) (*forgetest.Forgejo, *factoryd.Forgejo) {
 	fj.Grant(codeRepo, reader, "read")
 	fj.Grant(codeRepo, factoryd.GateUser, "write")
 	fj.Grant(codeRepo, factoryd.ChatUser, "write")
-	f := &factoryd.Forgejo{BaseURL: fj.URL, PublicURL: "https://git.example", BotUser: fj.BotUser, BotPassword: fj.BotPassword, Seeded: seeded}
+	f := &forge.Forgejo{BaseURL: fj.URL, PublicURL: "https://git.example", BotUser: fj.BotUser, BotPassword: fj.BotPassword, Seeded: seeded}
 	owner, name, _ := strings.Cut(codeRepo, "/")
-	if _, err := f.EnsureProjectLabels(context.Background(), owner, name, directTracks); err != nil {
+	if _, err := f.EnsureLabels(context.Background(), owner, name, factoryd.ProjectIssueLabels(directTracks)); err != nil {
 		t.Fatalf("labels: %v", err)
 	}
 	return fj, f
@@ -208,7 +209,7 @@ func (w *workflows) Signals() []signal {
 type rig struct {
 	t    *testing.T
 	fj   *forgetest.Forgejo
-	f    *factoryd.Forgejo
+	f    *forge.Forgejo
 	pg   *factoryd.PGStore
 	wf   *workflows
 	in   *factoryd.Intake
@@ -350,7 +351,7 @@ func newAlertRig(t *testing.T, db string) *alertRig {
 	r.fj.Grant(demoRepo, registrarUser, "admin")
 	r.fj.Grant(demoRepo, writer, "write")
 	owner, name, _ := strings.Cut(demoRepo, "/")
-	if _, err := r.f.EnsureProjectLabels(context.Background(), owner, name, directTracks); err != nil {
+	if _, err := r.f.EnsureLabels(context.Background(), owner, name, factoryd.ProjectIssueLabels(directTracks)); err != nil {
 		t.Fatalf("labels: %v", err)
 	}
 	code := seedProject(codeRepo)

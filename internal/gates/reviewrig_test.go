@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -103,7 +104,7 @@ func g1Edit(r *rig, base, head map[string]string, diff string) {
 		if err != nil {
 			r.t.Fatal(err)
 		}
-		sha, err := r.f.CommitFiles(r.t.Context(), "sf", "repo", "g1-branch", "", factoryd.Attribution{}, "delete "+p, []factoryd.FileChange{{Path: p, Blob: blob, Delete: true}})
+		sha, err := r.f.CommitFiles(r.t.Context(), "sf", "repo", "g1-branch", "", forge.Attribution{}, "delete "+p, []forge.FileChange{{Path: p, Blob: blob, Delete: true}})
 		if err != nil {
 			r.t.Fatal(err)
 		}

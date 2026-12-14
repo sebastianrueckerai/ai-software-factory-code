@@ -18,6 +18,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
@@ -81,7 +82,7 @@ type rig struct {
 	t       *testing.T
 	pg      *factoryd.PGStore
 	fj      *forgetest.Forgejo
-	f       *factoryd.Forgejo
+	f       *forge.Forgejo
 	objects *objects.S3
 	gateway *gatewayFake
 	tree    policy.Tree
@@ -131,7 +132,7 @@ func newRig(t *testing.T, change func(*policy.Tree)) *rig {
 	r.pr = fj.AddPull(repoFull, repoFull, "card", "main", fj.BotUser, "the card").Number
 	o := objectstest.New(t)
 	r.objects = &objects.S3{Endpoint: o.URL, Region: o.Region, Bucket: o.Bucket, AccessKey: o.AccessKey, SecretKey: o.SecretKey}
-	r.f = &factoryd.Forgejo{BaseURL: fj.URL, PublicURL: "https://git.example", BotUser: fj.BotUser, BotPassword: fj.BotPassword}
+	r.f = &forge.Forgejo{BaseURL: fj.URL, PublicURL: "https://git.example", BotUser: fj.BotUser, BotPassword: fj.BotPassword}
 	r.cfg = factoryd.RunnerConfig{
 		AgentNamespacePrefix: "factory-agents-",
 		WorkerImage:          "reg/worker@sha256:abc",

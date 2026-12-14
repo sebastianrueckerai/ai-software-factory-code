@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
@@ -29,7 +30,7 @@ import (
 type fakeMirrors struct {
 	mu    sync.Mutex
 	rows  map[string]factoryd.Mirror
-	push  map[string][]factoryd.PushMirror
+	push  map[string][]forge.PushMirror
 	calls []string
 	fail  error // AddPushMirror's answer
 	put   error // PutMirror's answer
@@ -96,7 +97,7 @@ func (f *fakeMirrors) DeleteMirror(_ context.Context, project, direction string)
 }
 
 // call records one Forgejo call and changes repo's push mirrors by edit.
-func (f *fakeMirrors) call(repo kernel.Repo, call string, edit func([]factoryd.PushMirror) []factoryd.PushMirror) []factoryd.PushMirror {
+func (f *fakeMirrors) call(repo kernel.Repo, call string, edit func([]forge.PushMirror) []forge.PushMirror) []forge.PushMirror {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, call)
@@ -104,18 +105,18 @@ func (f *fakeMirrors) call(repo kernel.Repo, call string, edit func([]factoryd.P
 	return slices.Clone(f.push[repo.String()])
 }
 
-func same(ms []factoryd.PushMirror) []factoryd.PushMirror { return ms }
+func same(ms []forge.PushMirror) []forge.PushMirror { return ms }
 
-func (f *fakeMirrors) PushMirrors(_ context.Context, repo kernel.Repo) ([]factoryd.PushMirror, error) {
+func (f *fakeMirrors) PushMirrors(_ context.Context, repo kernel.Repo) ([]forge.PushMirror, error) {
 	return f.call(repo, "PushMirrors "+repo.String(), same), nil
 }
 
 func (f *fakeMirrors) AddPushMirror(_ context.Context, repo kernel.Repo, address, username, token string) error {
-	f.call(repo, "AddPushMirror "+repo.String()+" "+address+" "+username+" "+token, func(ms []factoryd.PushMirror) []factoryd.PushMirror {
+	f.call(repo, "AddPushMirror "+repo.String()+" "+address+" "+username+" "+token, func(ms []forge.PushMirror) []forge.PushMirror {
 		if f.fail != nil {
 			return ms
 		}
-		return append(ms, factoryd.PushMirror{RemoteName: fmt.Sprintf("remote_mirror_%d", len(f.calls)), RemoteAddress: address})
+		return append(ms, forge.PushMirror{RemoteName: fmt.Sprintf("remote_mirror_%d", len(f.calls)), RemoteAddress: address})
 	})
 	return f.fail
 }
@@ -126,8 +127,8 @@ func (f *fakeMirrors) SyncPushMirrors(_ context.Context, repo kernel.Repo) error
 }
 
 func (f *fakeMirrors) DeletePushMirror(_ context.Context, repo kernel.Repo, name string) error {
-	f.call(repo, "DeletePushMirror "+repo.String()+" "+name, func(ms []factoryd.PushMirror) []factoryd.PushMirror {
-		return slices.DeleteFunc(ms, func(m factoryd.PushMirror) bool { return m.RemoteName == name })
+	f.call(repo, "DeletePushMirror "+repo.String()+" "+name, func(ms []forge.PushMirror) []forge.PushMirror {
+		return slices.DeleteFunc(ms, func(m forge.PushMirror) bool { return m.RemoteName == name })
 	})
 	return nil
 }
@@ -152,7 +153,7 @@ func TestChatGithubExport(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	g.project = "demo-app"
 	const demo = "/projects/demo-app/chat"
-	r.mirrors.push["demo-app/demo-app"] = []factoryd.PushMirror{{RemoteName: "remote_mirror_old", RemoteAddress: "https://github.com/Acme/App.git"},
+	r.mirrors.push["demo-app/demo-app"] = []forge.PushMirror{{RemoteName: "remote_mirror_old", RemoteAddress: "https://github.com/Acme/App.git"},
 		{RemoteName: "remote_mirror_other", RemoteAddress: "https://github.com/acme/other.git"}}
 	ck, s := r.loggedIn(t)
 	before := r.events.count()

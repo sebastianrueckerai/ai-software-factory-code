@@ -147,3 +147,24 @@ func TestAProjectWithoutADirectTrackFilesNoCard(t *testing.T) {
 		t.Fatalf("the refused filing left a card (%v) or a workflow (%v)", found, w.wf.startedIDs())
 	}
 }
+
+// Every project's repository carries the boot labels and backlog; the plan
+// label comes only with a plan track.
+func TestAProjectCarriesThePlanLabelOnlyWithAPlanTrack(t *testing.T) {
+	direct := factoryd.ProjectIssueLabels(maintenanceTracks)
+	for name, color := range factoryd.BootLabels {
+		if direct[name] != color {
+			t.Errorf("label %s = %q, want the boot label's %q", name, direct[name], color)
+		}
+	}
+	if _, ok := direct[factoryd.LabelBacklog]; !ok {
+		t.Error("a project without a plan track lacks backlog")
+	}
+	if _, ok := direct[factoryd.LabelPlan]; ok {
+		t.Error("a project without a plan track carries plan")
+	}
+	planned := factoryd.ProjectIssueLabels(specTracks)
+	if _, ok := planned[factoryd.LabelPlan]; !ok || len(planned) != len(direct)+1 {
+		t.Errorf("a plan track adds %d labels, want plan alone", len(planned)-len(direct))
+	}
+}

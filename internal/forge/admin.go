@@ -1,0 +1,138 @@
+package forge
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
+)
+
+// PackageVersion is one version of a package as Forgejo lists it.
+type PackageVersion struct {
+	Type      string    `json:"type"`
+	Name      string    `json:"name"`
+	Version   string    `json:"version"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// AdminPackages lists, as the site admin, every version of owner's
+// packages whose name holds q ("" any).
+func (f *Forgejo) AdminPackages(ctx context.Context, a AdminAuth, owner, q string) ([]PackageVersion, error) {
+	return GetPages[PackageVersion](ctx, f.AdminCall(a), "/api/v1/packages/"+url.PathEscape(owner)+"?q="+url.QueryEscape(q)+"&")
+}
+
+// AdminDeletePackage deletes version p of owner's packages as the site
+// admin; one already gone is no error.
+func (f *Forgejo) AdminDeletePackage(ctx context.Context, a AdminAuth, owner string, p PackageVersion) error {
+	path := fmt.Sprintf("/api/v1/packages/%s/%s/%s/%s", url.PathEscape(owner), url.PathEscape(p.Type), url.PathEscape(p.Name), url.PathEscape(p.Version))
+	if _, err := f.AdminCall(a)(ctx, http.MethodDelete, path, nil, http.StatusNoContent); err != nil && !errors.Is(err, kernel.ErrNotFound) {
+		return err
+	}
+	return nil
+}
+
+// AdminDeletePackages deletes every version AdminPackages lists that drop
+// picks (nil: every one) and says how many; an owner already gone holds
+// none.
+func (f *Forgejo) AdminDeletePackages(ctx context.Context, a AdminAuth, owner, q string, drop func(PackageVersion) bool) (int, error) {
+	pkgs, err := f.AdminPackages(ctx, a, owner, q)
+	if errors.Is(err, kernel.ErrNotFound) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, p := range pkgs {
+		if drop != nil && !drop(p) {
+			continue
+		}
+		if err := f.AdminDeletePackage(ctx, a, owner, p); err != nil {
+			return n, err
+		}
+		n++
+	}
+	return n, nil
+}
+
+// adminDeletePath deletes the object at path with the site admin's
+// login; one already gone is Gone.
+func (f *Forgejo) adminDeletePath(ctx context.Context, a AdminAuth, path string) (kube.Change, error) {
+	call := f.AdminCall(a)
+	_, err := call(ctx, http.MethodDelete, path, nil, http.StatusNoContent)
+	if errors.Is(err, kernel.ErrNotFound) {
+		return kube.Gone, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return kube.Deleted, nil
+}
+
+// AdminDeleteRepo deletes repo as the site admin; one already gone is
+// Gone (a removal's second run, or a hand's).
+func (f *Forgejo) AdminDeleteRepo(ctx context.Context, a AdminAuth, repo kernel.Repo) (kube.Change, error) {
+	return f.adminDeletePath(ctx, a, "/api/v1/repos/"+repo.String())
+}
+
+// AdminDeleteOrg deletes organisation org as the site admin; one already
+// gone is Gone.
+func (f *Forgejo) AdminDeleteOrg(ctx context.Context, a AdminAuth, org string) (kube.Change, error) {
+	return f.adminDeletePath(ctx, a, "/api/v1/orgs/"+url.PathEscape(org))
+}
+
+// AdminDeleteUser deletes user as the site admin (its tokens go with
+// it); one already gone is Gone.
+func (f *Forgejo) AdminDeleteUser(ctx context.Context, a AdminAuth, user string) (kube.Change, error) {
+	return f.adminDeletePath(ctx, a, "/api/v1/admin/users/"+url.PathEscape(user))
+}
+
+// AdminDeleteTokens revokes user's tokens named name, as the site admin
+// acting as user, and says how many; register minted git-<name> on
+// factory-projects and project-<name> on factory-merge.
+func (f *Forgejo) AdminDeleteTokens(ctx context.Context, a AdminAuth, user, name string) (int, error) {
+	call := f.AdminCall(a)
+	tokens, err := GetPages[TokenRef](ctx, call, "/api/v1/users/"+url.PathEscape(user)+"/tokens?sudo="+url.QueryEscape(user)+"&")
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, t := range tokens {
+		if t.Name != name {
+			continue
+		}
+		if _, err := call(ctx, http.MethodDelete, fmt.Sprintf("/api/v1/users/%s/tokens/%d?sudo=%s",
+			url.PathEscape(user), t.ID, url.QueryEscape(user)), nil, http.StatusNoContent); err != nil && !errors.Is(err, kernel.ErrNotFound) {
+			return n, err
+		}
+		n++
+	}
+	return n, nil
+}
+
+// AdminPackageFiles lists, as the site admin, the names of the files of
+// version p of owner's packages.
+func (f *Forgejo) AdminPackageFiles(ctx context.Context, a AdminAuth, owner string, p PackageVersion) ([]string, error) {
+	body, err := f.AdminCall(a)(ctx, http.MethodGet, fmt.Sprintf("/api/v1/packages/%s/%s/%s/%s/files", url.PathEscape(owner), url.PathEscape(p.Type),
+		url.PathEscape(p.Name), url.PathEscape(p.Version)), nil, http.StatusOK)
+	if err != nil {
+		return nil, err
+	}
+	var files []struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(body, &files); err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(files))
+	for _, f := range files {
+		names = append(names, f.Name)
+	}
+	return names, nil
+}

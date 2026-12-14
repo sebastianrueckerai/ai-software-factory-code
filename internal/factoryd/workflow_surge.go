@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"go.temporal.io/sdk/workflow"
 )
@@ -86,7 +87,7 @@ func (r *flow) AdmitResume(ctx context.Context, taskID string, since time.Time) 
 		r.rooms.markResumed(taskID)
 		wakeResumed(ctx, r.store, r.cfg.Workflows, t.Repository)
 	} else if t.ResumedAt == nil {
-		mirrorTaskState(ctx, r.forgejo, t, "queued")
+		forge.MirrorTaskState(ctx, r.forgejo, t, "queued")
 	}
 	return slot, nil
 }
@@ -105,7 +106,7 @@ func (r *flow) parkHeld(ctx context.Context, t kernel.Task, line string, since t
 		pullQueued(ctx, r.store, r.cfg.Workflows, t.Repository)
 	}
 	if t.Status != "queued" {
-		mirrorTaskState(ctx, r.forgejo, t, "queued")
+		forge.MirrorTaskState(ctx, r.forgejo, t, "queued")
 	}
 	return true, nil
 }

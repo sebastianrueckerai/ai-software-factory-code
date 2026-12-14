@@ -15,6 +15,7 @@ import (
 
 	"go.temporal.io/sdk/activity"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -231,7 +232,7 @@ func (r *gates) rollChecksLine(ctx context.Context, t kernel.Task, in GateSuperv
 	if len(in.Input) > 1 {
 		sha, _ = in.Input[1].(string)
 	}
-	var cs CombinedStatus
+	var cs forge.CombinedStatus
 	if err == nil {
 		ctx, cancel := context.WithTimeout(ctx, bundleReads)
 		defer cancel()
@@ -243,16 +244,16 @@ func (r *gates) rollChecksLine(ctx context.Context, t kernel.Task, in GateSuperv
 	line := "checks: combined status " + cs.State
 	for _, g := range []struct {
 		label string
-		is    func(CommitStatus) bool
+		is    func(forge.CommitStatus) bool
 	}{
-		{"green", func(s CommitStatus) bool { return s.State == "success" }},
-		{"failed", func(s CommitStatus) bool { return s.State == "failure" }},
-		{"errored", func(s CommitStatus) bool { return s.State == "error" }},
-		{"warning", func(s CommitStatus) bool { return s.State == "warning" }},
-		{"skipped", func(s CommitStatus) bool { return s.State == "skipped" }},
-		{"waiting for a runner", func(s CommitStatus) bool { return s.State == "pending" && s.Description == statusWaitsForRunner }},
-		{"waiting for a job before it", func(s CommitStatus) bool { return s.State == "pending" && s.Description == statusWaitsForJob }},
-		{"running", func(s CommitStatus) bool {
+		{"green", func(s forge.CommitStatus) bool { return s.State == "success" }},
+		{"failed", func(s forge.CommitStatus) bool { return s.State == "failure" }},
+		{"errored", func(s forge.CommitStatus) bool { return s.State == "error" }},
+		{"warning", func(s forge.CommitStatus) bool { return s.State == "warning" }},
+		{"skipped", func(s forge.CommitStatus) bool { return s.State == "skipped" }},
+		{"waiting for a runner", func(s forge.CommitStatus) bool { return s.State == "pending" && s.Description == statusWaitsForRunner }},
+		{"waiting for a job before it", func(s forge.CommitStatus) bool { return s.State == "pending" && s.Description == statusWaitsForJob }},
+		{"running", func(s forge.CommitStatus) bool {
 			return s.State == "pending" && s.Description != statusWaitsForRunner && s.Description != statusWaitsForJob
 		}},
 	} {
@@ -325,7 +326,7 @@ func (r *gates) withdrawQuestion(ctx context.Context, taskID string, comment int
 		if err := r.store.TransitionTask(ctx, taskID, []string{"waiting-human"}, "in-review"); err != nil {
 			return 0, err
 		}
-		mirrorTaskState(ctx, r.forgejo, t, "in-review")
+		forge.MirrorTaskState(ctx, r.forgejo, t, "in-review")
 	}
 	id, err := r.postWithdrawal(ctx, t, c, why)
 	if err != nil {

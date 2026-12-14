@@ -20,6 +20,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
@@ -128,7 +129,7 @@ func grT(s string) time.Time {
 type grWatch struct {
 	t       *testing.T
 	f       *forgetest.Forgejo
-	c       *factoryd.Forgejo
+	c       *forge.Forgejo
 	api     *kubetest.Server
 	s       *factoryd.PGStore
 	w       *factoryd.RollWatcher
@@ -173,7 +174,7 @@ func newGrWatchOn(t *testing.T, timeout time.Duration, files map[string]string) 
 		httputil.NewSingleHostReverseProxy(&url.URL{Scheme: "http", Host: strings.TrimPrefix(w.f.URL, "http://")}).ServeHTTP(rw, r)
 	}))
 	t.Cleanup(proxy.Close)
-	w.c = &factoryd.Forgejo{BaseURL: proxy.URL, PublicURL: "https://git.example", BotUser: w.f.BotUser, BotPassword: w.f.BotPassword, ProjectsToken: grProjectsToken}
+	w.c = &forge.Forgejo{BaseURL: proxy.URL, PublicURL: "https://git.example", BotUser: w.f.BotUser, BotPassword: w.f.BotPassword, ProjectsToken: grProjectsToken}
 	w.api = kubetest.New(t)
 	w.s, _ = grStore(t, map[string]string{"demo": grRepo})
 	log.SetOutput(w.logs)

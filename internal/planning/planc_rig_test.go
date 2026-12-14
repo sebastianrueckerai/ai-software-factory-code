@@ -64,7 +64,7 @@ func plancWorld(t *testing.T) *world {
 	t.Helper()
 	w := newWorld(t)
 	w.plancBuild()
-	if _, err := w.fj.EnsureProjectLabels(context.Background(), "linkshort", "linkshort", policy.Tracks{}); err != nil {
+	if _, err := w.fj.EnsureLabels(context.Background(), "linkshort", "linkshort", factoryd.ProjectIssueLabels(policy.Tracks{})); err != nil {
 		t.Fatal(err)
 	}
 	w.f.AddIssue(repo, "alice", "Link shortener", "Build a link shortener.")

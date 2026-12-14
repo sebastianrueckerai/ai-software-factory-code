@@ -13,6 +13,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/doclinks"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -598,7 +599,7 @@ func (filedRefs) Err() error                       { return nil }
 // its links pass. err keeps the first read that failed.
 type botRefs struct {
 	ctx        context.Context
-	f          *Forgejo
+	f          *forge.Forgejo
 	repo, docs kernel.Repo
 	err        error
 	tree       []string

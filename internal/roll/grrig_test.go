@@ -12,6 +12,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
@@ -64,7 +65,7 @@ func grStore(t *testing.T, projects map[string]string) (*factoryd.PGStore, polic
 
 // grForge is a fake Forgejo holding sf/repo, the bot a writer on it, and
 // the client of it as the bot.
-func grForge(t *testing.T, repos ...string) (*forgetest.Forgejo, *factoryd.Forgejo) {
+func grForge(t *testing.T, repos ...string) (*forgetest.Forgejo, *forge.Forgejo) {
 	t.Helper()
 	f := forgetest.New(t)
 	f.AddUser(grProjectsUser, "projects-pw")
@@ -73,18 +74,18 @@ func grForge(t *testing.T, repos ...string) (*forgetest.Forgejo, *factoryd.Forge
 		f.AddRepo(full, map[string]string{"README.md": "# demo\n"})
 		f.Grant(full, f.BotUser, "write")
 	}
-	return f, &factoryd.Forgejo{BaseURL: f.URL, PublicURL: "https://git.example", BotUser: f.BotUser, BotPassword: f.BotPassword, ProjectsToken: grProjectsToken}
+	return f, &forge.Forgejo{BaseURL: f.URL, PublicURL: "https://git.example", BotUser: f.BotUser, BotPassword: f.BotPassword, ProjectsToken: grProjectsToken}
 }
 
 // grMerge lands files on main of full as a merged pull request from a branch of
 // its own, and answers the pull request's number.
-func grMerge(t *testing.T, f *forgetest.Forgejo, c *factoryd.Forgejo, full, title string, files map[string]string) int64 {
+func grMerge(t *testing.T, f *forgetest.Forgejo, c *forge.Forgejo, full, title string, files map[string]string) int64 {
 	t.Helper()
 	branch := "b-" + strings.ReplaceAll(strings.ToLower(title), " ", "-")
 	f.Commit(full, branch, title, files)
 	is := f.AddPull(full, "", branch, "main", f.BotUser, title)
 	owner, name, _ := strings.Cut(full, "/")
-	if err := c.MergePullRequestAsBot(context.Background(), owner, name, is.Number, f.Branch(full, branch), factoryd.Attribution{}, title); err != nil {
+	if err := c.MergePullRequestAsBot(context.Background(), owner, name, is.Number, f.Branch(full, branch), forge.Attribution{}, title); err != nil {
 		t.Fatal(err)
 	}
 	return is.Number

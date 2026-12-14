@@ -16,6 +16,7 @@ import (
 
 	"go.temporal.io/sdk/activity"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -2580,7 +2581,7 @@ func (r *ladder) waitOnHuman(ctx context.Context, t kernel.Task) error {
 	if err := r.store.TransitionTask(ctx, t.ID, []string{"queued", "waiting-deps", "running", "in-review", "waiting-poster", "waiting-image", "waiting-agent"}, "waiting-human"); err != nil {
 		return terminalError("task %s is %s, cannot wait for a human: %v", t.ID, t.Status, err)
 	}
-	mirrorTaskState(ctx, r.forgejo, t, "waiting-human")
+	forge.MirrorTaskState(ctx, r.forgejo, t, "waiting-human")
 	if t.Kind != "human" {
 		// a parked card holds no slot: the next queued card takes it; a
 		// human card never held one

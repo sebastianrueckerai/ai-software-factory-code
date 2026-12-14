@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
@@ -423,7 +424,7 @@ func fitsLadder(t policy.Tree, ladder []string) error {
 // Repo's Branch, read with Token, a read-only token that reaches Repo only.
 type ForgejoConfig struct {
 	// Forgejo is the Forgejo the tree's repository lives on.
-	Forgejo *Forgejo
+	Forgejo *forge.Forgejo
 	// Token reads the tree's repository: a read-only token that reaches
 	// Repo only.
 	Token string
@@ -439,11 +440,11 @@ type ForgejoConfig struct {
 // call is one GET of Repo's API under path with Token, the read-only
 // token that reaches Repo only.
 func (c *ForgejoConfig) call(ctx context.Context, path string) ([]byte, error) {
-	return c.Forgejo.tokenCall(c.Token)(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/%s", c.Repo.Owner, c.Repo.Name, path), nil, http.StatusOK)
+	return c.Forgejo.TokenCall(c.Token)(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/%s", c.Repo.Owner, c.Repo.Name, path), nil, http.StatusOK)
 }
 
 // PullRequest reads Repo's pull request number: open, closed or merged.
-func (c *ForgejoConfig) PullRequest(ctx context.Context, number int64) (PullRequestRef, error) {
+func (c *ForgejoConfig) PullRequest(ctx context.Context, number int64) (forge.PullRequestRef, error) {
 	return c.Forgejo.As("", c.Token).PullRequestState(ctx, c.Repo.Owner, c.Repo.Name, number)
 }
 
@@ -886,7 +887,7 @@ type ConfigAlarm struct {
 	// Store keeps the alarm's tasks and alerts.
 	Store ConfigBook
 	// Forgejo files the issues a refused commit raises.
-	Forgejo *Forgejo
+	Forgejo *forge.Forgejo
 	// Repo holds the tree in directory Dir.
 	Repo kernel.Repo
 	// Dir is the tree's directory in Repo, what the issues link to.

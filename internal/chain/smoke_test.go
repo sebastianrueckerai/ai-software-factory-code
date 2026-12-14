@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -245,7 +246,7 @@ func (l projectList) Projects(context.Context) ([]kernel.Project, error) { retur
 // registered and a row without a file are not served.
 func TestEveryProjectAgentsWorkOnIsServed(t *testing.T) {
 	sizes := &policy.CIConfig{Jobs: map[string]policy.CIJob{"test": {Memory: "2Gi", CPU: "1"}}}
-	f := &factoryd.Forgejo{ProjectsToken: "projects-tok", Seeded: map[string]string{"code-actions": "code-tok"}}
+	f := &forge.Forgejo{ProjectsToken: "projects-tok", Seeded: map[string]string{"code-actions": "code-tok"}}
 	l := projectList{ps: []kernel.Project{
 		{Name: "demo", Repository: "demo/demo", Objects: policy.ObjectsFactory, Agents: policy.AgentsCoder, File: true, GitToken: "g", CacheGiB: 10, CI: sizes,
 			Environments: []kernel.Environment{{Namespace: "demo-prod", Path: "deploy/prod"}, {Namespace: "demo-staging", Path: "deploy/staging"}}},
