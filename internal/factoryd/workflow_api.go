@@ -179,7 +179,8 @@ func (f *flow) records(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/x-ndjson")
-	w.Write(body) // #nosec G104 -- best-effort response write
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Write(body) // #nosec G104,G705 -- best-effort response write; JSON lines with nosniff, which no browser renders as HTML
 }
 
 // escalationRoute is the gateway's hand-over of escalate, behind
