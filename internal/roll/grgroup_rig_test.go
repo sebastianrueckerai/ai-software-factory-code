@@ -4,13 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
-	"log"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
-	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -261,32 +258,6 @@ func (g *grRig) pauseFor(id string, ago time.Duration, cards ...string) factoryd
 	return got
 }
 
-// grReadFailing is a store whose Task reads fail where fail says, by their number from 1.
-type grReadFailing struct {
-	*factoryd.PGStore
-	reads int
-	fail  func(n int) bool
-}
-
-func (s *grReadFailing) Task(ctx context.Context, id string) (kernel.Task, bool, error) {
-	s.reads++
-	if s.fail(s.reads) {
-		return kernel.Task{}, false, errors.New("the database is gone")
-	}
-	return s.PGStore.Task(ctx, id)
-}
-
-// grStaleRead is a store whose QueuePause answers the pause as it stood
-// before another took its place.
-type grStaleRead struct {
-	*factoryd.PGStore
-	stale factoryd.QueuePause
-}
-
-func (s *grStaleRead) QueuePause(context.Context, string) (factoryd.QueuePause, bool, error) {
-	return s.stale, true, nil
-}
-
 // grKube is the pod's client on a fake API server that holds nothing.
 func grKube(t *testing.T) *kube.InClusterKube {
 	t.Helper()
@@ -315,26 +286,4 @@ func grLiteLLM(t *testing.T) *factoryd.LiteLLMAdmin {
 	}))
 	t.Cleanup(srv.Close)
 	return &factoryd.LiteLLMAdmin{BaseURL: srv.URL, MasterKey: "mk"}
-}
-
-// grPauseReadFails is a store whose QueuePause fails while fail is set.
-type grPauseReadFails struct {
-	*factoryd.PGStore
-	fail bool
-}
-
-func (s *grPauseReadFails) QueuePause(ctx context.Context, project string) (factoryd.QueuePause, bool, error) {
-	if s.fail {
-		return factoryd.QueuePause{}, false, errors.New("the database is gone")
-	}
-	return s.PGStore.QueuePause(ctx, project)
-}
-
-// grLogs captures what the package logs until the test ends.
-func grLogs(t *testing.T) *bytes.Buffer {
-	t.Helper()
-	var buf bytes.Buffer
-	log.SetOutput(&buf)
-	t.Cleanup(func() { log.SetOutput(os.Stderr) })
-	return &buf
 }

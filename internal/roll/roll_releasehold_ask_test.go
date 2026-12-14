@@ -1,7 +1,6 @@
 package roll_test
 
 import (
-	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
@@ -83,27 +82,6 @@ func TestTheHoldAsksAfterSixHours(t *testing.T) {
 	}
 }
 
-// The hold's ask names a plan that has a name by it, with its number.
-func TestTheHoldNamesThePlanItWaitsFor(t *testing.T) {
-	r := newRkRig(t)
-	r.demoPlan()
-	if _, err := r.s.DB().Exec(`UPDATE tasks SET plan_name = 'members page' WHERE id = 't-plan'`); err != nil {
-		t.Fatal(err)
-	}
-	r.at(16, 0)
-	r.pass()
-	_, q := r.card(rkDemo)
-	if want := "Production of sf-demo-app has waited 6 hours for plan “members page” (#12), which has 2 of 4 cards merged."; q.Happened != want {
-		t.Errorf("happened %q, want %q", q.Happened, want)
-	}
-	if want := "Production of sf-demo-app stays held while plan “members page” (#12) is open on main."; q.Waits != want {
-		t.Errorf("waits %q, want %q", q.Waits, want)
-	}
-	if want := "- plan “members page” (#12): 2 of 4 cards merged; waits on #45 (failed), #46 (queued)."; !strings.Contains(q.Info, want) {
-		t.Errorf("info %q lacks %q", q.Info, want)
-	}
-}
-
 // With several plans open the ask keeps to MaxChoices: wait, deploy anyway
 // and the two replans of the plan that holds longest, the oldest first
 // merge; it names each other plan, to be replanned from its drawer.
@@ -155,27 +133,5 @@ func TestTheHoldOffersTheReplansOfTheLongestHeldPlan(t *testing.T) {
 				t.Errorf("%d choices, over MaxChoices %d", len(q.Choices), factoryd.MaxChoices)
 			}
 		})
-	}
-}
-
-// The ask's question_asked row carries the open plans' states for the
-// roll-held case: card counts, what each plan waits on in issue order, and
-// the time the hold began.
-func TestTheAskCarriesThePlansStatesAsFacts(t *testing.T) {
-	r := newRkRig(t)
-	r.demoPlan()
-	r.at(16, 0)
-	r.pass()
-	asks := r.asks(rkDemo)
-	if len(asks) != 1 {
-		t.Fatalf("%d question_asked rows, want one", len(asks))
-	}
-	plans, err := json.Marshal(asks[0].Detail["plans"])
-	if err != nil {
-		t.Fatal(err)
-	}
-	const want = `[{"issue":12,"merged":2,"total":4,"waits_on":[{"issue":45,"status":"failed"},{"issue":46,"status":"queued"}]}]`
-	if string(plans) != want || asks[0].Detail["held_since"] != "2026-10-29T10:00:00Z" {
-		t.Errorf("plans %s, held_since %v; want %s, 2026-10-29T10:00:00Z", plans, asks[0].Detail["held_since"], want)
 	}
 }

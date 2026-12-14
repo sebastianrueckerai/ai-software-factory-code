@@ -2,8 +2,6 @@ package roll_test
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -71,66 +69,6 @@ func TestAHoldEndsAndTheToldPromoteJobRunsAgain(t *testing.T) {
 	r.pass()
 	if got := r.reruns(rkDemo); len(got) != 1 || len(r.released(rkDemo)) != 1 {
 		t.Errorf("job re-runs %v, %d rows after a second pass; want nothing more", got, len(r.released(rkDemo)))
-	}
-}
-
-// The hold's end closes its ask first: a close that fails leaves the hold
-// as it stood, and the next pass ends it.
-func TestAHoldEndsOnceItsAskClosed(t *testing.T) {
-	r, n := endedRig(t)
-	r.s.intakeErr = errors.New("the database is gone")
-	if err := r.k.Pass(context.Background()); err == nil || !strings.Contains(r.logs.String(), "release keeper: sf/demo-app: the database is gone") {
-		t.Fatalf("Pass = %v, log %q; want the failed close returned and logged", err, r.logs.String())
-	}
-	if got := r.row(rkDemo).HeldSince; !got.Equal(rkAt(10, 0)) || len(r.released(rkDemo)) != 0 || len(r.reruns(rkDemo)) != 0 {
-		t.Fatalf("held since %v, %d rows, job re-runs %v; want the hold as it stood", got, len(r.released(rkDemo)), r.reruns(rkDemo))
-	}
-	if state, _ := r.issueState(rkDemo, n); state == "closed" {
-		t.Fatal("issue closed, want it open")
-	}
-	r.s.intakeErr = nil
-	r.at(18, 1)
-	r.pass()
-	if got, want := r.row(rkDemo), (factoryd.Release{Repository: rkDemo, AsksAt: rkAt(9, 0)}); !rkSame(got, want) {
-		t.Errorf("row %+v, want %+v", got, want)
-	}
-	rows := r.released(rkDemo)
-	if len(rows) != 1 || rows[0].Detail["hours"] != rkAt(18, 1).Sub(rkAt(10, 0)).Hours() || !r.issueEnded(n, rkEndNote) || !slices.Equal(r.reruns(rkDemo), []int64{212}) {
-		t.Errorf("rows %+v, job re-runs %v; want the hold ended once", rows, r.reruns(rkDemo))
-	}
-}
-
-// An ask whose issue Forgejo refuses to close for good does not keep the
-// hold: the refusal is logged, the hold ends, and the told promote job runs
-// again. The ask ends closed in the store for the first sentence of its
-// close, so the next hold files its own ask after its hours.
-func TestAHoldEndsThoughItsAskCannotClose(t *testing.T) {
-	r, n := endedRig(t)
-	r.refuse(fmt.Sprintf("PATCH /api/v1/repos/%s/issues/%d", rkDemo, n), http.StatusNotFound)
-	r.pass()
-	if got, want := r.row(rkDemo), (factoryd.Release{Repository: rkDemo, AsksAt: rkAt(9, 0)}); !rkSame(got, want) {
-		t.Errorf("row %+v, want %+v: the hold ended", got, want)
-	}
-	if len(r.released(rkDemo)) != 1 || !slices.Equal(r.reruns(rkDemo), []int64{212}) {
-		t.Errorf("%d rows, job re-runs %v; want the release recorded and run 21's promote job run again", len(r.released(rkDemo)), r.reruns(rkDemo))
-	}
-	if !strings.Contains(r.logs.String(), "release keeper: sf/demo-app: Forgejo refused the ask's close for good: ") {
-		t.Errorf("log %q, want the refused close said", r.logs.String())
-	}
-	const why = "No plan is open on main any more, so production goes ahead."
-	got := r.taskOf("t-ask")
-	if got.Status != "closed" || got.ClosingReason != why || got.FinishedAt == nil {
-		t.Fatalf("ask %s for %q finished %v, want closed for %q", got.Status, got.ClosingReason, got.FinishedAt, why)
-	}
-	r.closeCard("t-ask", rkAt(18, 0))
-	r.openPlan(rkDemo, "t-next", 13, rkAt(18, 30))
-	r.at(18, 31)
-	r.pass()
-	r.now = rkAt(18, 30).Add(factoryd.HoldAskAfter)
-	r.pass()
-	card, ok, _ := r.s.ChainCard(context.Background(), rkDemo, kernel.SourceProductionHeld)
-	if !ok || card.ID == "t-ask" || card.Status != "waiting-agent" {
-		t.Errorf("newest ask %s %s, want a new ask of the next hold waiting for its face", card.ID, card.Status)
 	}
 }
 

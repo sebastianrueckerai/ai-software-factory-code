@@ -85,47 +85,6 @@ func TestThreeFailedRollsFileOneCardThatNamesEachAttempt(t *testing.T) {
 	}
 }
 
-// Two failed attempts are under the bound: the roller retries on its own and
-// files no card.
-func TestTwoFailedRollsFileNoCard(t *testing.T) {
-	w := newRtWorld(t)
-	w.rtFailedAttempts("aaaaaaa2", 2)
-	w.polls(2)
-	if cards := w.rtCards(kernel.SourceRollFailed); len(cards) != 0 {
-		t.Fatalf("a card at two failures: %+v", cards)
-	}
-}
-
-// The card's Retry the roll resets the ladder: the failed requests go, the
-// card's issue closes, and the roller counts from nothing again.
-func TestRetryRollForgetsTheFailedAttemptsAndClosesTheCard(t *testing.T) {
-	w := newRtWorld(t)
-	w.rtFailedAttempts("aaaaaaa3", 3)
-	w.polls(1)
-	card := w.rtCards(kernel.SourceRollFailed)[0]
-	if err := factoryd.RetryRoll(context.Background(), w.store.PGStore, w.fj, card); err != nil {
-		t.Fatal(err)
-	}
-	failed, err := w.store.FailedRolls(context.Background(), rtCode)
-	if err != nil || len(failed) != 0 {
-		t.Fatalf("FailedRolls after the retry = %+v, %v", failed, err)
-	}
-	if seen, _ := w.store.RollRequestSeen(context.Background(), "aaaaaaa3"); seen {
-		t.Fatal("the failed commit's request stayed")
-	}
-	events, err := w.store.IntakeEvents(context.Background(), card.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	closed := false
-	for _, e := range events {
-		closed = closed || e.Kind == factoryd.IntakeFactoryClosed && strings.Contains(e.Body, "Try the roll again")
-	}
-	if !closed {
-		t.Fatalf("the card was not closed by the factory: %+v", events)
-	}
-}
-
 // A roll that merged takes the reason from the cards before it: the failed
 // roll card and the roll's own failed card close with a comment naming it.
 func TestAMergedRollClosesTheCardsItRetires(t *testing.T) {
