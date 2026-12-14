@@ -23,3 +23,4 @@ point; this list holds the rest.
 | `PGStore.FundCard` | A raise of a card's budget and its card_funded row are one write, parallel raises stop at the card's ceiling, and a ledger row that cannot be written raises nothing. | 1 — the card spends money no ledger row records, or past its ceiling | records_test.go |
 | `EventBus` | A console stream that stops reading is dropped and closed alone: the project's other streams get every event. | 3 — one slow screen stalls every write of the factory | records_test.go |
 | `PGStore.PutNotes` | A project's scratchpad takes a write only on the base its writer read: a write on a stale base is refused and the first writer's text stands. | 6 — two humans overwrite each other's notes unseen | records_test.go |
+| `AdmitLeases` | The lease pass leaves an upstream copy's namespace alone: no card's egress policy is written over the policy its pod set. | 4 — the copy's egress is widened or replaced by a card's | upstreamns_test.go |

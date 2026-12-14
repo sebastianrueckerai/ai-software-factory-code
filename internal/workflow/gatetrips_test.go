@@ -175,3 +175,27 @@ func TestAnAnsweredMergeEscalationMergesOnTheStandingApproval(t *testing.T) {
 		t.Fatalf("approvals asked %v, merges %v; want one approval and the merge on it", h.askedBy, merges)
 	}
 }
+
+// A trip of an activity that is not running, or left from one that ended, never reaches the
+// supervisor, and its alert is resolved: an alert left open would page a human for a gate that
+// is long past.
+func TestATripNoRunTakesResolvesItsAlertAndAsksNoSupervisor(t *testing.T) {
+	h := newRig(t, nil)
+	slowChecks(h, 30*time.Minute)
+	var offered []string
+	supervisorAnswers(h, &offered, factoryd.GateDecision{Action: factoryd.ActionWait, Diagnosis: "running"})
+	tripAfter(h, 5*time.Minute, factoryd.ActivityMerge, 1, 41)
+	tripAfter(h, 6*time.Minute, factoryd.ActivityRunSession, 9, 42)
+	h.signalAfter(time.Hour, factoryd.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 9})
+	h.runLoose()
+	if len(offered) != 0 {
+		t.Fatalf("offered = %q, want no supervisor call", offered)
+	}
+	var alerts []int64
+	for _, d := range h.dropTrips {
+		alerts = append(alerts, d.AlertID)
+	}
+	if !slices.Contains(alerts, 41) || !slices.Contains(alerts, 42) {
+		t.Fatalf("resolved alerts = %v, want 41 and 42", alerts)
+	}
+}

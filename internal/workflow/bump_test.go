@@ -79,3 +79,26 @@ func TestATrialCardIgnoresTheSignalsOfAnotherPullRequest(t *testing.T) {
 		t.Fatalf("the card ended %v in, before its own approval", waited)
 	}
 }
+
+// A card of a plan whose branch carries no change keeps its open pull request: when main
+// already holds its work (the proofs it cites pass there), the round runs on to the merge
+// press and closes only there, never PR-less.
+func TestAChangelessRoundKeepsItsPullRequest(t *testing.T) {
+	h := newRig(t, func(h *rig) {
+		h.state.Source = factoryd.SourcePlan
+		h.sessionResults = []factoryd.SessionResult{
+			stopped("s1", factoryd.OutcomeNoPush, &factoryd.CheckInOutcome{Decision: factoryd.CheckHandover, Handover: "nothing to merge on the branch",
+				Record: &factoryd.CheckInRecord{Moment: factoryd.CheckInSession}}),
+			{Outcome: factoryd.OutcomePushed, SessionID: "s2", Commit: "c2"},
+		}
+	})
+	h.env.OnActivity(factoryd.ActivityProofsAtMain, mock.Anything, "t1").Return(factoryd.ProofsAtMain{Head: "29b0d33aa", Met: true, Reason: "proofs met at 29b0d33"}, nil)
+	h.signalAfter(time.Hour, factoryd.SignalHumanComment, factoryd.TaskSignal{Author: "sebastian", Body: "go on", Comment: 602})
+	h.signalAfter(2*time.Hour, factoryd.SignalPRMerged, factoryd.TaskSignal{Author: "sebastian", PR: 9})
+	if final := h.runLoose(); final != "done" || h.finals[0][1] != "pull request merged" {
+		t.Fatalf("finals %v, want the card kept for its merge press, not closed PR-less", h.finals)
+	}
+	if len(h.sessions) != 2 {
+		t.Fatalf("sessions %d, want the round to run on", len(h.sessions))
+	}
+}

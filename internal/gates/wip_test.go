@@ -51,3 +51,23 @@ func TestEveryGateRefusesAnInterimHead(t *testing.T) {
 		t.Fatalf("main moved to %s, want %s", main, r.base)
 	}
 }
+
+// A failed read of the head's commit is no refusal and no merge: the activity errors so the
+// workflow retries, the standing approval is untouched, and the second read merges.
+func TestAFailedCommitReadRetriesTheMerge(t *testing.T) {
+	r := newRig(t, g1Classes(0))
+	g1Green(r)
+	g1Press(r, factoryd.MergeSpec{RiskClass: "normal", HeadSHA: r.head})
+	g1InGate(r, factoryd.GateMerge)
+	r.fj.FailTimes("GET /api/v1/repos/sf/repo/git/commits/"+r.head, 1, 500, `{"message":"blip"}`)
+	if _, err := run[factoryd.MergeResult](t, r, factoryd.ActivityMerge, r.task, r.pr, r.head, "sebastian", "", []string(nil)); err == nil {
+		t.Fatal("the first read failed and the merge neither merged nor errored")
+	}
+	if main := r.fj.Branch(repoFull, "main"); main != r.base {
+		t.Fatalf("main moved to %s after a failed read", main)
+	}
+	res, err := run[factoryd.MergeResult](t, r, factoryd.ActivityMerge, r.task, r.pr, r.head, "sebastian", "", []string(nil))
+	if err != nil || !res.Merged {
+		t.Fatalf("second try = %+v, %v; want it merged", res, err)
+	}
+}

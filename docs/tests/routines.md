@@ -4,7 +4,7 @@ The part runs the factory's scheduled work: the clocks that start a routine's ru
 schedules, merge counters, event triggers, Run now), the run itself (one row per due, the
 skip, the missed and hold rules, the pass that files), the routine's rows in the store, the
 board's routine cards, and the run workflow. The update, scan, follow and bump-loop passes
-are upkeep's; the agentdoc pass is this part's and stays with the old test that holds it.
+are upkeep's; the agentdoc pass is this part's.
 The damage column names the measure's six and who notices within a week: a human on their
 screen (a board card, a press, the inbox), the factory in its own work (a run that never
 fires, work done twice, a hold that never frees), or a later agent session in what it reads.
@@ -43,8 +43,8 @@ fires, work done twice, a hold that never frees), or a later agent session in wh
 | `reportBrief`, `reportLongWaits` | A report routine files no card and ends reported with the inbox told under tell inbox; the long-waits list names the cards whose case has waited on a human for over a day, oldest first, once a day, a case resolved or still at a rung not listed. | 6: what a human must decide is hidden, or they hear nothing of a run. | `run_report_test.go` |
 | `templateRoutine` | policy.yaml's template pass runs the registrar's pass over every project: the card count is the run's note, no event and no poke, and a failed pass leaves the run open for the retry. | 3 and 1: a run closed after a failed pass drops the configuration work; the human waits on cards that never come. | `run_template_test.go` |
 | `RoutineRunFailed` | A run that failed for good ends failed with the error's words and records its event, a run that filed a routine card staying open; a failure before the run began leaves a pending Skip once standing. | 2 and 3: a run left open holds every later run; a lost skip lies on the board. | `run_failed_test.go` |
-| `endRoutineRun` | A routine's card that ends ends the run that filed it, with the card's final state as its outcome and its spend as the run's cost; a held run stands. | 3: a run that never ends holds every later run of the routine. | the old test stays: `routines_cardend_test.go` (`TestTaskEndedFinishesTheRun`, behind the unexported `taskEnded`) |
-| pass table | Every routine's run finds a pass — the kind's pass by name, else the kind's default, else a report — and each pass is one part's own. | 3: a run whose kind names no pass fails for good, every time. | the old test stays: `routines_run_test.go` (`TestEveryRoutinePassIsOnePartOwn`, behind the unexported `routinePasses` and `passOf`) |
+| `endRoutineRun` | A routine's card that ends ends the run that filed it, with the card's final state as its outcome and its spend as the run's cost; a held run stands. | 3: a run that never ends holds every later run of the routine. | the workflow part's fresh `TestARoutineCardsEndEndsItsRun` |
+| pass table | Every routine's run finds a pass — the kind's pass by name, else the kind's default, else a report — and each pass is one part's own. | 3: a run whose kind names no pass fails for good, every time. | the old test stays: `internal/factoryd/routines_run_test.go` (`TestEveryRoutinePassIsOnePartOwn`, behind the unexported `routinePasses` and `passOf`) |
 
 ## The store rows
 
@@ -73,4 +73,4 @@ fires, work done twice, a hold that never frees), or a later agent session in wh
 
 | Entry point | Behaviour | What breaks when it is wrong | Test |
 |---|---|---|---|
-| `agentdocPass` | The pass runs agentdoc in its pod over the code at the built commit, the document repository and the configuration tree in force, and commits what the regeneration moves onto the document repository's default branch as the docs writer — a factoryd without the docs writer's token, or a project with no document repository, is refused for good before any pod. | 1: a repository written under the wrong identity, or a stale map a later agent session reads. | the old test stays: `upkeep_agentdocpass_test.go` (`TestRoutineRunAgentdocCommitsTheRegeneration`, `...CommitsNothingMasterHolds`, `...FailsLoud`), behind the unexported pod fake (`newUpstreamPod`, `podKube`): kubetest gives a pod no phase and no log |
+| `agentdocPass` | The pass runs agentdoc in its pod over the code at the built commit, the document repository and the configuration tree in force, and commits what the regeneration moves onto the document repository's default branch as the docs writer — a factoryd without the docs writer's token, or a project with no document repository, is refused for good before any pod. | 1: a repository written under the wrong identity, or a stale map a later agent session reads. | `agentdoc_test.go`, rig `agentdoc_rig_test.go` |

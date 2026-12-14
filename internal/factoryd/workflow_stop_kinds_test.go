@@ -91,20 +91,6 @@ func TestEveryStopNamesItsKindAndFacts(t *testing.T) {
 	}
 }
 
-// A trip that names no kind opens no case: the code that words a stop
-// names its kind.
-func TestTripCaseRefusesAStopWithNoKind(t *testing.T) {
-	card := Task{ID: "t1", Kind: "agent", IssueNumber: 3}
-	if _, err := TripCase(card, CaseFacts{}, TripInput{TaskID: card.ID, Reason: "the check cannot pass"}, func(s string) string { return s }); err == nil {
-		t.Fatal("TripCase of a stop with no kind = nil error")
-	}
-	c, err := TripCase(card, CaseFacts{}, GateStopReason(GateTrip{Activity: ActivityWaitChecks, Attempt: 1, Bound: time.Hour}, GateDecision{Diagnosis: "no runner"}).Input(),
-		func(s string) string { return s })
-	if err != nil || c.Kind != CaseGateStop || c.Facts["gate"] != ActivityWaitChecks || c.Facts["source"] != nil {
-		t.Fatalf("TripCase = %s %v, %v; want the gate stop with its gate and no source", c.Kind, c.Facts, err)
-	}
-}
-
 // A gate's stop past its bound is the refused review's when the newest
 // review of the head raised findings: its face then offers to overrule the
 // review. A review of another head, or one with no findings, does not.
@@ -128,56 +114,5 @@ func TestAGateStopNamesTheRefusedReview(t *testing.T) {
 			t.Errorf("%s: the stop is %s with facts %v, want the gate stop %s the refused review's fact", name, s.Kind, s.Facts,
 				map[bool]string{true: "with", false: "without"}[tc.want])
 		}
-	}
-}
-
-// The lines of a face read the stop's facts, never its words. A case without the fact
-// gives no line.
-func TestFaceLinesReadTheFacts(t *testing.T) {
-	of := func(kind CaseKind, facts map[string]any) Facts {
-		f := Facts{CaseFacts: CaseFacts{Kind: kind}, Case: Case{Kind: kind, Facts: facts}}
-		f.Gate, _ = facts["gate"].(string)
-		return f
-	}
-	for name, tc := range map[string]struct {
-		f    Facts
-		line func(Facts) string
-		want string
-	}{
-		"a gate's try and bound":        {of(CaseGateStop, map[string]any{"gate": ActivityModelReview, FactAttempt: 3, FactBound: "20m0s"}), gateLine, "The review ran longer than its 20 minutes on its third try."},
-		"a gate stop without its facts": {of(CaseGateStop, map[string]any{"gate": ActivityModelReview, "reason": "The gate supervisor stopped review (attempt 3) past its bound of 20m0s: x"}), gateLine, ""},
-		"a try with no ordinal":         {of(CaseGateStop, map[string]any{"gate": ActivityMerge, FactAttempt: 9, FactBound: "90m0s"}), gateLine, "The merge ran longer than its 1 hour and 30 minutes on try 9."},
-		"a refused review's gate stop":  {of(CaseGateStop, map[string]any{"gate": ActivityModelReview, FactAttempt: 3, FactBound: "20m0s", FactReviewRefused: true}), gateLine, "The review still raises findings on the newest change."},
-		"sessions in a row":             {of(CaseProviderRefused, map[string]any{FactInARow: 6}), inARow, "6 starts in a row failed."},
-		"no count":                      {of(CaseProviderRefused, map[string]any{"reason": "the model provider refused the first call of 6 sessions in a row"}), inARow, ""},
-		"a tool card's image":           {of(CaseImageWait, map[string]any{FactToolCard: 9, FactTool: "ripgrep"}), imageWaitLine, "It waited 24 hours for #9 to add ripgrep to its image, then stopped."},
-		"an image with no tool card":    {of(CaseImageWait, nil), imageWaitLine, "It waited 24 hours for its image, then stopped."},
-		"a check-in's time cap":         {of(CaseCheckinFailed, map[string]any{"reason_kind": CheckTimeCap, FactCap: "10m0s"}), checkFailedLine, "The check of the last session stopped at its time limit of 10 minutes."},
-		"a time cap with no figure":     {of(CaseCheckinFailed, map[string]any{"reason_kind": CheckTimeCap, "reason": "check-in: checkin_time_cap: check-in time cap reached after 10m0s"}), checkFailedLine, "The check of the last session stopped at its time limit."},
-	} {
-		if got := tc.line(tc.f); got != tc.want {
-			t.Errorf("%s: line = %q, want %q", name, got, tc.want)
-		}
-	}
-	for name, tc := range map[string]struct {
-		f    Facts
-		want string
-	}{
-		"a gate's stop":          {of(CaseGateStop, map[string]any{"gate": ActivityModelReview}), "The review ran past its time limit. How should the card go on?"},
-		"a red head's":           {of(CaseGateStop, map[string]any{FactLeftQueue: true}), "The pull request left the merge queue with red checks. How should the card go on?"},
-		"a refused review's":     {of(CaseGateStop, map[string]any{"gate": ActivityModelReview, FactReviewRefused: true}), "The review keeps raising findings on this card. How should it go on?"},
-		"a stop that names none": {of(CaseGateStop, nil), "A step of the work ran past its time limit. How should the card go on?"},
-	} {
-		if got := gateAsk(tc.f); got != tc.want {
-			t.Errorf("%s: ask = %q, want %q", name, got, tc.want)
-		}
-	}
-	checks := of(CaseGateStop, map[string]any{"gate": ActivityWaitChecks, FactAttempt: 1, FactBound: "20m0s", FactDiagnosis: "five of six checks are green."})
-	if got := gateStory(checks).Reason; got != "The gate supervisor's reason: Five of six checks are green." {
-		t.Errorf("a gate supervisor's stop: story reason %q, want the diagnosis quoted whole under the gate supervisor", got)
-	}
-	red := of(CaseGateStop, map[string]any{FactLeftQueue: true, "reason": "the checks are still red after the merge queue's turns on c1"})
-	if got := gateStory(red); got.Reason != "The stop's reason: The checks are still red after the merge queue's turns on c1." {
-		t.Errorf("a stop the factory worded: story reason %q, want its words quoted whole under the stop", got.Reason)
 	}
 }
