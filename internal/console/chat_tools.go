@@ -2732,8 +2732,8 @@ func limitLines(d policy.Document) string {
 	}
 	after, nudges := l.Nudge()
 	return fmt.Sprintf("  task budget: %s EUR default, %s EUR maximum\n  sessions per card: %d\n  agent time: %s\n  check-in: %s\n"+
-		"  supervisor calls per session: %d\n  supervisor timeout: %s\n  returns before the stronger model: %d\n  steps per session: %d\n"+
+		"  check-in calls per conversation: %d\n  supervisor timeout: %s\n  returns before the stronger model: %d\n  steps per session: %d\n"+
 		"  identical calls before a nudge: %d, nudges: %d\n  identical calls that trip the supervisor: %d\n",
 		textutil.EUR(d.Budget.TaskDefaultEUR), textutil.EUR(d.Budget.TaskMaxEUR), l.Sessions, l.AgentTime, checkIn,
-		l.SupervisorCalls, l.SupervisorTimeout, l.StrongerAfter, l.StepCap(), after, nudges, l.SameCallAfter())
+		l.CheckinCallCap(), l.SupervisorTimeout, l.StrongerAfter, l.StepCap(), after, nudges, l.SameCallAfter())
 }

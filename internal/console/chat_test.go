@@ -2729,7 +2729,7 @@ func TestManualToolsFactoryTopic(t *testing.T) {
 			"  full auto: autonomous with the merge rule on auto: nothing waits for a person but direction and money beyond the pool\n",
 		"\nProcess maintenance:\n  track direct, class coder\n  merge rule: human\n  approvers: sebastian\n"+
 			"  task budget: 2.00 EUR default, 5.00 EUR maximum\n  sessions per card: 3\n  agent time: 20m0s\n  check-in: none\n"+
-			"  supervisor calls per session: 3\n  supervisor timeout: 6m0s\n  returns before the stronger model: 1\n  steps per session: 200\n"+
+			"  check-in calls per conversation: 20\n  supervisor timeout: 6m0s\n  returns before the stronger model: 1\n  steps per session: 200\n"+
 			"  identical calls before a nudge: 3, nudges: 1\n  identical calls that trip the supervisor: 4\n"+
 			"\nChat bounds:\n  message size: 8 KiB\n  model calls: as many as the task's budget holds\n")
 	at := -1

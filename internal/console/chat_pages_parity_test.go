@@ -191,7 +191,7 @@ func TestPageReadToolsOverFixtures(t *testing.T) {
 			"ready-app (ready/app): objects factory; process none; merge rule auto; ready since 2026-10-11 09:30 UTC; GitHub export acme/ready (mirror, mirrored); " + defaultPoolRead(),
 		"Policy version 4 (commit c9d98bb0aa11).\nLimits and budgets:\n" +
 			"  task budget: 2.00 EUR default, 5.00 EUR maximum\n  sessions per card: 3\n  agent time: 20m0s\n  check-in: none\n" +
-			"  supervisor calls per session: 3\n  supervisor timeout: 6m0s\n  returns before the stronger model: 1\n  steps per session: 200\n" +
+			"  check-in calls per conversation: 20\n  supervisor timeout: 6m0s\n  returns before the stronger model: 1\n  steps per session: 200\n" +
 			"  identical calls before a nudge: 3, nudges: 1\n  identical calls that trip the supervisor: 4\n" +
 			"  day cap: 20.00 EUR\n  month cap: 50.00 EUR\n  project demo-app month cap: 25.00 EUR\n  project infra month cap: 10.00 EUR\n" +
 			"  project demo-app " + defaultPoolRead() + "\n  project infra " + defaultPoolRead() + "\n  project linkshort " + defaultPoolRead() + "\n" +
