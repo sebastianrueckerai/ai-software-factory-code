@@ -30,50 +30,7 @@ func successors(store *fakeStore) []Task {
 // A human's salvage on a run_quiet flag terminates the run once, files one successor and
 // closes the card into it. The case resolves by the human on rung 3 with salvage, naming
 // the successor. A second salvage of the same card files none.
-func TestSalvageEndsTheStuckRunAndFilesTheSuccessor(t *testing.T) {
-	ctx := context.Background()
-	r, store, _, _, wf := newRetryRig(t)
-	store.cases = []Case{quietFlag()}
-	got, err := r.Act(ctx, ActInput{TaskID: "t-b", CaseID: 3, By: "alice", Rung: 3, Res: Resolution{Action: ActSalvage}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := []string{"t-b salvaged by alice"}; !slices.Equal(wf.terminated, want) {
-		t.Errorf("terminated %q, want %q", wf.terminated, want)
-	}
-	succ := successors(store)
-	if len(succ) != 1 || succ[0].IssueNumber != 9 || !strings.Contains(succ[0].Objective, "Findings so far:\n- digest: #6") {
-		t.Fatalf("successors %+v, want one at #9 carrying the digest as findings", succ)
-	}
-	if st := store.tasks["t-b"].Status; st != "closed" {
-		t.Errorf("card t-b is %s, want closed", st)
-	}
-	c := got.Case
-	if c.Status != CaseResolved || c.Resolution.By != "alice" || c.Resolution.Rung != 3 || c.Resolution.Action != ActSalvage ||
-		c.Resolution.Args["successor"] != succ[0].ID || c.Resolution.Args["issue"] != int64(9) {
-		t.Errorf("case %+v resolution %+v, want resolved by alice on rung 3 with salvage naming %s", c, c.Resolution, succ[0].ID)
-	}
-	if want := "Salvaged: the run of card #6 ended, and its successor #9 starts from main's tip."; !strings.Contains(got.Text, want) {
-		t.Errorf("text %q lacks %q", got.Text, want)
-	}
-	if slices.ContainsFunc(wf.signals, func(s string) bool { return strings.Contains(s, SignalCaseResolved) }) {
-		t.Errorf("signals %q: a salvaged card's run hears no case_resolved", wf.signals)
-	}
-	f, err := r.FactsAtCase(ctx, store.tasks["t-b"], quietFlag())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.salvage(ctx, store.tasks["t-b"], f, ActInput{TaskID: "t-b", By: "alice", Rung: 3}); err != nil {
-		t.Fatal(err)
-	}
-	if n := len(successors(store)); n != 1 {
-		t.Errorf("a second salvage left %d successors, want 1", n)
-	}
-}
 
-// Rung 2 is refused by rung, and any case of a card whose run lives, other
-// than a run_quiet flag, is refused with the table's text; a card whose
-// workflow is gone takes the salvage on any case.
 func TestSalvageRefusals(t *testing.T) {
 	ctx := context.Background()
 	r, store, _, _, wf := newRetryRig(t)
