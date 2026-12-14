@@ -1,0 +1,68 @@
+package console_test
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
+)
+
+// A card's refusal keeps the time of its first refusal until the reason
+// changes for real, and once the card is admitted no refusal re-stamps:
+// the board's age tells the human how long the card has really waited.
+func TestACardsRefusalKeepsItsFirstTime(t *testing.T) {
+	ctx := context.Background()
+	pg, err := factoryd.OpenStore(ctx, schematest.DSN(t, "queue_reason"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { pg.Close() })
+	if err := pg.CreateTask(ctx, factoryd.Task{ID: "t-q", Repository: "linkshort/linkshort", Kind: "agent", Track: "direct", Status: "queued", Objective: "b", IssueNumber: 3}); err != nil {
+		t.Fatal(err)
+	}
+	t0 := time.Date(2026, 11, 4, 9, 0, 0, 0, time.UTC)
+	text := func(at *time.Time) string {
+		if at == nil {
+			return "none"
+		}
+		return at.UTC().Format(time.RFC3339)
+	}
+	read := func(step, reason string, since *time.Time) {
+		t.Helper()
+		q, _, err := pg.Task(ctx, "t-q")
+		if err != nil || q.QueueReason != reason || text(q.QueueSince) != text(since) {
+			t.Fatalf("%s: Task = %q since %s (err %v), want %q since %s", step, q.QueueReason, text(q.QueueSince), err, reason, text(since))
+		}
+		board, err := pg.BoardTasks(ctx, "linkshort/linkshort")
+		if err != nil || len(board) != 1 || board[0].QueueReason != reason || text(board[0].QueueSince) != text(since) {
+			t.Fatalf("%s: BoardTasks = %+v (err %v), want %q since %s", step, board, err, reason, text(since))
+		}
+	}
+	set := func(reason string, after time.Duration) {
+		t.Helper()
+		if err := pg.SetQueueReason(ctx, "t-q", reason, t0.Add(after)); err != nil {
+			t.Fatalf("SetQueueReason(%q): %v", reason, err)
+		}
+	}
+	at := func(d time.Duration) *time.Time { v := t0.Add(d); return &v }
+
+	read("a new card", "", nil)
+	set("waits on #7", 0)
+	read("the first refusal", "waits on #7", at(0))
+	set("waits on #7", time.Hour)
+	read("the same reason again", "waits on #7", at(0))
+	set("work bound 2 of 2", 2*time.Hour)
+	read("a new reason", "work bound 2 of 2", at(2*time.Hour))
+	set("work bound 3 of 2", 2*time.Hour+30*time.Minute)
+	read("the count's reason at new numbers", "work bound 3 of 2", at(2*time.Hour))
+	set("no issue", 4*time.Hour)
+	read("a plain reason after the count's", "no issue", at(4*time.Hour))
+	if err := pg.SetAdmitted(ctx, "t-q"); err != nil {
+		t.Fatal(err)
+	}
+	read("the admission's stamp", "", nil)
+	set("work bound 2 of 2", 6*time.Hour)
+	read("a refusal read before the card's admission", "", nil)
+}

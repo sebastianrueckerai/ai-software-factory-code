@@ -98,7 +98,7 @@ func reportWorld(t *testing.T) *world {
 	if err != nil {
 		t.Fatalf("OpenStore: %v", err)
 	}
-	pg := &rigStore{raw}
+	pg := &rigStore{PGStore: raw}
 	t.Cleanup(func() { pg.Close() })
 	if err := truncate(pg.PGStore); err != nil {
 		t.Fatalf("truncate: %v", err)

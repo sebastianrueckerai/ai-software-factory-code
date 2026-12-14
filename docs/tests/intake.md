@@ -1,0 +1,11 @@
+# The behaviours of intake that count
+
+The list holds the rows added after the suite was merged. The rest of the part's rows come with the pruning round.
+
+Before the list: agent_filing_test.go, alertfiling_test.go, alertissue_test.go, alertpasses_test.go, alertstore_test.go, alertsweep_test.go, alertwindow_test.go, cardblock_test.go, chat_filings_test.go, clearedcard_test.go, clearedclose_test.go, clearedgone_test.go, closes_test.go, comments_test.go, doc_test.go, healpass_test.go, helpers_test.go, human_filing_test.go, human_lane_test.go, intakeswitch_test.go, issue_cards_test.go, projectalerts_test.go, pullrequests_test.go, refusals_test.go, repro_test.go, rolls_test.go, signozclient_test.go, signozqueries_test.go, webhook_test.go
+
+## The spine's rows
+
+| Entry point | Behaviour | What breaks when it is wrong | Test file |
+| --- | --- | --- | --- |
+| `FileAgentTask` | The card_created row the factory's own filing leaves carries the factory as its actor and via, and the card's repository and issue: every reader of the spine places the row by them. | 6: a poke or a digest line that lands on no card, or on the wrong one. | `filing_events_test.go` |

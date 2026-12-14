@@ -135,9 +135,13 @@ func (b *flowBook) ExecutionStatus(context.Context, string, string) (string, err
 // no project part registers one in a session test.
 type rigStore struct {
 	*factoryd.PGStore
+	noProject bool
 }
 
 func (s rigStore) ProjectByRepository(_ context.Context, repository string) (factoryd.Project, bool, error) {
+	if s.noProject {
+		return factoryd.Project{}, false, nil
+	}
 	return factoryd.Project{Name: strings.ReplaceAll(repository, "/", "-"), Repository: repository,
 		MergeRule: "human", Objects: "seed", Agents: "coder", File: true,
 		Tokens: policy.SeedTokens{Read: policy.SecretCIRegistrar, Actions: policy.SecretCIRegistrar,
@@ -170,14 +174,18 @@ type world struct {
 // newWorld builds the rig: one Postgres database (truncated), the fake
 // Kubernetes server, the fake Forgejo with the task's repository and its
 // fork, the fake object store, the fake gateway and the runner over them.
-func newWorld(t *testing.T) *world {
+func newWorld(t *testing.T) *world { return newWorldStore(t, false) }
+
+// newWorldStore builds the world over a store whose ProjectByRepository
+// answers no project when noProject is set.
+func newWorldStore(t *testing.T, noProject bool) *world {
 	t.Helper()
 	ctx := context.Background()
 	raw, err := factoryd.OpenStore(ctx, schematest.DSN(t, "session"))
 	if err != nil {
 		t.Fatalf("OpenStore: %v", err)
 	}
-	pg := &rigStore{raw}
+	pg := &rigStore{PGStore: raw, noProject: noProject}
 	t.Cleanup(func() { pg.Close() })
 	if err := truncate(pg.PGStore); err != nil {
 		t.Fatalf("truncate: %v", err)
@@ -443,6 +451,7 @@ type gatewayFake struct {
 	url     string
 	litellm string
 	calls   []string
+	tasks   []string // each call's X-Factory-Task, the account the call books on
 	sup     *factoryd.SupervisorModel
 	answer  func(w http.ResponseWriter, r *http.Request)
 }
@@ -452,6 +461,7 @@ func newGateway(t *testing.T) *gatewayFake {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/chat/completions", func(w http.ResponseWriter, r *http.Request) {
 		g.calls = append(g.calls, r.Header.Get(gateway.HeaderFactoryPurpose))
+		g.tasks = append(g.tasks, r.Header.Get(gateway.HeaderFactoryTask))
 		if r.Header.Get(gateway.HeaderFactoryPurpose) == policy.PurposeSeveralAsks {
 			fakemodel.Answer(w, false, 1, prompts.AnswerToolName, map[string]any{"several": false}, "")
 			return
