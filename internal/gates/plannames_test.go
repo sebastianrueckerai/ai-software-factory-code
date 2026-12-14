@@ -1,7 +1,7 @@
 package gates_test
 
 import (
-	"context"
+	"encoding/json"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -126,29 +126,30 @@ func TestAPlanStaysUnnamedWhenNoRungMakesAName(t *testing.T) {
 	}
 }
 
-// g7FailingNames is the rig's store with the reads that fail named: none of the reads is
-// reachable on a real database.
-type g7FailingNames struct {
-	factoryd.NameStore
-	unnamed  error
-	revision map[string]error
-	// uncancelled reads the open plans past a cancelled context, as a read that ended before the cancel
-	uncancelled bool
-}
-
-func (f g7FailingNames) UnnamedOpenPlans(ctx context.Context) ([]factoryd.Task, error) {
-	if f.unnamed != nil {
-		return nil, f.unnamed
+// The start's sweep names each plan that is open and filed: a done plan, as the
+// gateway serves a done card's review. A plan whose card failed or was closed is
+// no open plan, even with no plan_closed event, and costs no call.
+func TestTheSweepNamesTheFiledOpenPlansAndAsksNothingForAnEndedCard(t *testing.T) {
+	r := newRig(t, nil)
+	ctx := t.Context()
+	b, _ := json.Marshal(factoryd.Plan{Summary: "the plan"})
+	for _, id := range []string{"p-done", "p-closed", "p-failed"} {
+		g7Plan(t, r, id, "Fix the check!")
+		if _, err := r.pg.AddPlanRevision(ctx, id, b, "sha"); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if f.uncancelled {
-		ctx = context.WithoutCancel(ctx)
+	if err := r.pg.TransitionTask(ctx, "p-failed", []string{"done"}, "failed"); err != nil {
+		t.Fatal(err)
 	}
-	return f.NameStore.UnnamedOpenPlans(ctx)
-}
-
-func (f g7FailingNames) PlanRevision(ctx context.Context, id string, n int) (factoryd.PlanRevision, bool, error) {
-	if err := f.revision[id]; err != nil {
-		return factoryd.PlanRevision{}, false, err
+	if err := r.pg.EndClosed(ctx, "p-closed", []string{"done"}, "closed in Forgejo by alice"); err != nil {
+		t.Fatal(err)
 	}
-	return f.NameStore.PlanRevision(ctx, id, n)
+	r.gateway.answer(`{"name":"fix the check"}`)
+	if named := g7Namer(r).NameOpenPlans(ctx); named != 1 || len(r.gateway.asked()) != 1 {
+		t.Fatalf("named %d plans with %d calls, want the done plan named with one", named, len(r.gateway.asked()))
+	}
+	if got := g7PlanName(t, r, "p-done"); got != "fix the check" {
+		t.Fatalf("the done plan holds %q, want fix the check", got)
+	}
 }
